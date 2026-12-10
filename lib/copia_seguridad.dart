@@ -17,6 +17,7 @@ import 'dart:io';
 
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
+import 'package:sqflite/sqflite.dart';
 
 import 'auth.dart';
 import 'localdb.dart';
@@ -146,7 +147,10 @@ Future<File> _copiarConCandado({File? destinoDirecto}) async {
     if (destinoDirecto != null) {
       final dirD = destinoDirecto.parent;
       if (!await dirD.exists()) await dirD.create(recursive: true);
-      await origen.copy(destinoDirecto.path);
+      // F1E-21: publicación atómica verificada (ver
+      // _copiarVerificado): la vía automática tampoco
+      // escribe directo al nombre final.
+      await _copiarVerificado(origen, destinoDirecto);
       return destinoDirecto;
     }
     // 1.29 (Oleada 6, D-B3-06): destino DURADERO en el
@@ -168,6 +172,43 @@ Future<File> _copiarConCandado({File? destinoDirecto}) async {
           dir.path, base.replaceFirst('.db', '-$n.db')));
       n++;
     }
-    await origen.copy(destino.path);
+    // F1E-21: publicación atómica verificada.
+    await _copiarVerificado(origen, destino);
     return destino;
+}
+
+/// F1E-21: copia [origen] a [destino] con publicación
+/// ATÓMICA VERIFICADA — el mismo patrón que la importación
+/// ya usa (YB-TRA-02): se copia a un temporal EN EL MISMO
+/// directorio, se le pasa `PRAGMA integrity_check` y solo
+/// entonces se renombra sobre el nombre final. Antes ambas
+/// vías copiaban directo al nombre final: si la copia moría
+/// a mitad, el parcial quedaba con nombre válido, contaba
+/// en la rotación de la vía automática y podía expulsar
+/// una copia buena. Un parcial nunca lleva el nombre final
+/// ni cuenta en la rotación.
+Future<void> _copiarVerificado(File origen, File destino) async {
+  final tmp = File('${destino.path}.tmp-copia');
+  try {
+    if (await tmp.exists()) await tmp.delete();
+    await origen.copy(tmp.path);
+    final chkDb = await openDatabase(tmp.path, readOnly: true);
+    try {
+      final integ = await chkDb.rawQuery('PRAGMA integrity_check');
+      final integOk = integ.isNotEmpty &&
+          '${integ.first.values.first}'.toLowerCase() == 'ok';
+      if (!integOk) {
+        throw StateError(
+            'La copia quedó dañada al escribirla; no se guardó.');
+      }
+    } finally {
+      await chkDb.close();
+    }
+    await tmp.rename(destino.path);
+  } catch (e) {
+    try {
+      if (await tmp.exists()) await tmp.delete();
+    } catch (_) {}
+    rethrow;
+  }
 }

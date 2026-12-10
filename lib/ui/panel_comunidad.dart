@@ -206,15 +206,24 @@ class _ComunidadPanelScreenState extends State<ComunidadPanelScreen> {
       final json = await (widget.cargarPerfiles ?? _cargarReal)();
       if (!mounted) return;
       final raiz = parseRaizComunidad(json);
+      // F1E-09: ok:true con partes malformadas (parser en
+      // null) es «no se pudo saber»: se pinta como fallo de
+      // carga, no como ceros.
+      final perfiles = parsePerfilesComunidad(json);
+      final ids = parseIdsReportesPendientes(json);
       setState(() {
-        _perfiles = parsePerfilesComunidad(json);
-        _totalClientes = raiz.totalClientes;
-        _reportesPendientes = raiz.reportesPendientes;
-        _idsReportesPendientes = parseIdsReportesPendientes(json);
+        _perfiles = perfiles ?? const [];
+        _totalClientes = raiz?.totalClientes ?? _totalClientes;
+        _reportesPendientes =
+            raiz?.reportesPendientes ?? _reportesPendientes;
+        _idsReportesPendientes = ids ?? const [];
         _cargando = false;
         // 1.28 (M5-A2 ★): un {ok:false} ES un fallo de
         // carga aunque el mapa venga vacío.
-        _falloCarga = json['ok'] != true;
+        _falloCarga = json['ok'] != true ||
+            perfiles == null ||
+            ids == null ||
+            raiz == null;
       });
       if (json['ok'] == true) _marcarReportesVistos();
     } catch (_) {
@@ -253,11 +262,13 @@ class _ComunidadPanelScreenState extends State<ComunidadPanelScreen> {
       final json =
           await (widget.cargarReportes ?? _reportesReal)();
       if (!mounted) return;
+      // F1E-09: parser en null (ok:true malformado) = fallo.
+      final reportes = parseReportesComunidad(json);
       setState(() {
-        _reportes = parseReportesComunidad(json);
+        _reportes = reportes ?? const [];
         _reportesCargados = true;
-        _falloReportes = json['ok'] != true;
-        if (json['ok'] == true) {
+        _falloReportes = json['ok'] != true || reportes == null;
+        if (json['ok'] == true && reportes != null) {
           _reportesPendientes = _reportes.length;
         }
       });
@@ -276,10 +287,12 @@ class _ComunidadPanelScreenState extends State<ComunidadPanelScreen> {
       final json =
           await (widget.cargarHistorial ?? _historialReal)();
       if (!mounted) return;
+      // F1E-09: parser en null (ok:true malformado) = fallo.
+      final historial = parseHistorialComunidad(json);
       setState(() {
-        _historial = parseHistorialComunidad(json);
+        _historial = historial ?? const [];
         _historialCargado = true;
-        _falloHistorial = json['ok'] != true;
+        _falloHistorial = json['ok'] != true || historial == null;
       });
     } catch (_) {
       if (mounted) {

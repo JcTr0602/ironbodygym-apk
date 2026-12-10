@@ -320,7 +320,10 @@ String textoResumenSemanal({
   }
 
   int? boteDe(Map<String, dynamic> r) {
-    final pomoId = (r['pomo_id'] as num?)?.toInt();
+    // F1E-11: ids tolerantes a texto, como el resto del
+    // archivo (_tidToleranteEst): un pomo_id como cadena
+    // tumbaba TODO el bloque 1B en vez de degradar la fila.
+    final pomoId = _tidToleranteEst(r['pomo_id']);
     if (pomoId != null) {
       final sup = suplementoDePomo?[pomoId];
       if (sup != null) {
@@ -334,7 +337,7 @@ String textoResumenSemanal({
       final porPomo = boteDePomo?[pomoId];
       if (porPomo != null) return porPomo;
     }
-    return boteDeLote[(r['lote_id'] as num?)?.toInt()];
+    return boteDeLote[_tidToleranteEst(r['lote_id'])];
   }
 
   final costoDosisPorBote = <int, double>{};
@@ -435,8 +438,16 @@ String textoResumenSemanal({
   for (final s in salidas) {
     if ('${s['motivo']}' != 'merma') continue;
     final boteId = boteDe(s);
-    mermasCosto += ((s['dosis'] as num?)?.toDouble() ?? 0) *
+    final costo = ((s['dosis'] as num?)?.toDouble() ?? 0) *
         (costoDosisPorBote[boteId] ?? 0);
+    mermasCosto += costo;
+    // F1E-10: la merma también es costo DE SU BOTE — sin
+    // esto, indicadoresBote (que lee costoBoteV) inflaba el
+    // margen y el punto de equilibrio de cada bote con
+    // mermas, contra la base común del margen global.
+    if (boteId != null) {
+      costoBoteV[boteId] = (costoBoteV[boteId] ?? 0) + costo;
+    }
   }
   var casaCosto = 0.0, casaN = 0;
   for (final v in ventas) {
@@ -498,8 +509,13 @@ int diasDesdePrimeraVenta(
   // Terra stats MEDIO: difference() mide periodos de 24 h, no días
   // calendario (una primera venta a las 23:00 contaba un día menos).
   // Se truncan ambas fechas a día calendario antes de restar.
-  final inicio = DateTime(primera.year, primera.month, primera.day);
-  final fin = DateTime(hoy.year, hoy.month, hoy.day);
+  // F1E-11: la resta va en UTC, como rangoPeriodoAnterior —
+  // con DateTime locales, el día del salto de primavera de
+  // America/Havana (47 h entre medianoche y medianoche)
+  // perdía un día y el ritmo dosis/día se inflaba.
+  final inicio =
+      DateTime.utc(primera.year, primera.month, primera.day);
+  final fin = DateTime.utc(hoy.year, hoy.month, hoy.day);
   final dias = fin.difference(inicio).inDays + 1;
   return dias > 0 ? dias : 1;
 }
@@ -526,6 +542,19 @@ int? botePorVentana(
   int? respaldo,
 }) {
   if (fecha == null || fecha.length < 10) return respaldo;
+  // F1E-10: si la venta trae HORA, la ventana se resuelve
+  // por INSTANTE (apertura/cierre con su hora), no solo
+  // por día: el día de rotación, el bote cerrado a las
+  // 12:00 quedaba fuera para todo su día y el sucesor
+  // recibía también las ventas de antes de abrirse. Con
+  // fecha sin hora se mantiene la comparación por día.
+  if (fecha.length > 10) {
+    final fInst = DateTime.tryParse(fecha);
+    if (fInst != null) {
+      return _botePorVentanaInstante(
+          botesDelSuplemento, fInst, respaldo);
+    }
+  }
   final f = fecha.substring(0, 10);
   int? enVentana;
   String? aperturaEnVentana;
@@ -557,6 +586,47 @@ int? botePorVentana(
             ap.compareTo(aperturaUltimoAntes) > 0)) {
       ultimoAntes = id;
       aperturaUltimoAntes = ap;
+    }
+  }
+  return enVentana ?? ultimoAntes ?? respaldo;
+}
+
+/// F1E-10: la ventana del bote comparada por INSTANTE
+/// (la venta trae hora): [abierto_en, cerrado_en) con sus
+/// horas. Mismas reglas que la vía por día: manda la
+/// apertura más reciente entre las ventanas que contienen
+/// el instante; el respaldo «último abierto antes» solo
+/// vale sin cierre utilizable.
+int? _botePorVentanaInstante(
+  List<Map<String, dynamic>> botesDelSuplemento,
+  DateTime fInst,
+  int? respaldo,
+) {
+  int? enVentana;
+  DateTime? aperturaEnVentana;
+  int? ultimoAntes;
+  DateTime? aperturaUltimoAntes;
+  for (final b in botesDelSuplemento) {
+    final id = (b['id'] as num?)?.toInt();
+    final aperturaTxt = (b['abierto_en'] as String?) ?? '';
+    final apertura = DateTime.tryParse(aperturaTxt);
+    if (id == null || apertura == null) continue;
+    if (apertura.isAfter(fInst)) continue; // abierto después
+    final cierreTxt = (b['cerrado_en'] as String?) ?? '';
+    final cierre =
+        cierreTxt.isEmpty ? null : DateTime.tryParse(cierreTxt);
+    final dentro = cierre == null || fInst.isBefore(cierre);
+    if (dentro &&
+        (aperturaEnVentana == null ||
+            apertura.isAfter(aperturaEnVentana))) {
+      enVentana = id;
+      aperturaEnVentana = apertura;
+    }
+    if (cierre == null &&
+        (aperturaUltimoAntes == null ||
+            apertura.isAfter(aperturaUltimoAntes))) {
+      ultimoAntes = id;
+      aperturaUltimoAntes = apertura;
     }
   }
   return enVentana ?? ultimoAntes ?? respaldo;
@@ -601,11 +671,16 @@ String csvEstadisticas(
   String esc(String s) {
     var v = s;
     final esNumero = patronNumero.hasMatch(v.trim());
+    // F1E-11: el carácter peligroso se detecta sobre el
+    // valor RECORTADO — " =…" o "\t=…" escapaban la
+    // neutralización porque startsWith miraba el crudo y
+    // las hojas de cálculo sí recortan al interpretar.
+    final recortado = v.trim();
     if (!esNumero &&
-        (v.startsWith('=') ||
-            v.startsWith('+') ||
-            v.startsWith('-') ||
-            v.startsWith('@'))) {
+        (recortado.startsWith('=') ||
+            recortado.startsWith('+') ||
+            recortado.startsWith('-') ||
+            recortado.startsWith('@'))) {
       v = "'$v";
     }
     if (v.contains(',') ||

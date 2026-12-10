@@ -129,9 +129,14 @@ String? _textoTolerante(dynamic v) {
 List<InvitadoResumen> _resumenSeguro(dynamic j) {
   try {
     if (j is! Map) return const [];
-    return [
-      InvitadoResumen.fromJson(j.map((k, v) => MapEntry('$k', v))),
-    ];
+    final r =
+        InvitadoResumen.fromJson(j.map((k, v) => MapEntry('$k', v)));
+    // F1E-04: una fila sin id válido NO es un invitado: es
+    // una fila omitida (el llamador la cuenta en
+    // omitidasUltimaLista). Antes un {} entraba como
+    // fantasma id='' estado='activo'.
+    if (r.id.trim().isEmpty) return const [];
+    return [r];
   } catch (_) {
     return const [];
   }
@@ -317,24 +322,36 @@ class InvitadoResumen {
     );
   }
 
+  // F1E-05: los instantes se serializan como el instante
+  // UTC real (con 'Z'): los campos ya vienen convertidos
+  // por aHabana (PARED habanera en un DateTime local sin
+  // offset) y su toIso8601String desnudo, al releerse con
+  // _ts/aHabana, convertía DOS veces y desplazaba las
+  // fechas en teléfonos fuera del huso de Cuba.
+  // instanteUtcDeHabana interpreta la pared como Habana y
+  // devuelve el instante; _ts lo devuelve a pared una
+  // sola vez.
+  static String? _isoInstanteUtc(DateTime? d) =>
+      d == null ? null : instanteUtcDeHabana(d).toIso8601String();
+
   Map<String, dynamic> toJson() => {
         'id': id,
         'nombre': nombre,
         'telefono': telefono,
         'estado': estado,
-        'creado_en': creadoEn?.toIso8601String(),
-        'caduca_en': caducaEn?.toIso8601String(),
+        'creado_en': _isoInstanteUtc(creadoEn),
+        'caduca_en': _isoInstanteUtc(caducaEn),
         'dias_restantes': diasRestantes,
-        'convertido_en': convertidoEn?.toIso8601String(),
+        'convertido_en': _isoInstanteUtc(convertidoEn),
         'cliente_id': clienteId,
         'conversion_origen': conversionOrigen,
         'plus_activo': plusActivo,
-        'plus_hasta': plusHasta?.toIso8601String(),
+        'plus_hasta': _isoInstanteUtc(plusHasta),
         'plus_dias_restantes': plusDiasRestantes,
         'plus_origen': plusOrigen,
         'telefono_ya_cliente': telefonoYaCliente,
         'tiene_solicitud_pendiente': tieneSolicitudPendiente,
-        'solicitud_desde': solicitudDesde?.toIso8601String(),
+        'solicitud_desde': _isoInstanteUtc(solicitudDesde),
       };
 
   bool get convertido => estado == 'convertido';
@@ -1384,6 +1401,50 @@ class AccionLoteInvitados {
   String _huella = '';
   bool _enVuelo = false;
 
+  /// F1E-02: la pareja (huella, op_id) se PERSISTE en meta
+  /// hasta el desenlace del lote. La definición VIVA de
+  /// `invitado_accion_lote` (verificada con
+  /// pg_get_functiondef, 2026-12-10) deduplica SOLO por
+  /// op_id dentro de 24 h y `plus_cortesia` apila días
+  /// (GREATEST(activo_hasta, now()) + p_dias): si el
+  /// proceso moría tras aplicar el servidor y el reintento
+  /// manual generaba un op_id nuevo, los días se apilaban.
+  /// Con la pareja durable, el reintento idéntico tras la
+  /// muerte del proceso reutiliza el MISMO op_id y el
+  /// servidor devuelve el resultado cacheado.
+  static const _metaLotePendiente = 'invitado_lote_pendiente_v1';
+
+  Future<void> _cargarLotePersistido() async {
+    if (_huella.isNotEmpty) return;
+    try {
+      final raw =
+          await LocalDb.instance.getMeta(_metaLotePendiente);
+      if (raw == null || raw.isEmpty) return;
+      final j = jsonDecode(raw);
+      if (j is Map &&
+          '${j['huella'] ?? ''}'.isNotEmpty &&
+          '${j['op_id'] ?? ''}'.isNotEmpty) {
+        _huella = '${j['huella']}';
+        _opId = '${j['op_id']}';
+      }
+    } catch (_) {}
+  }
+
+  Future<void> _persistirLote() async {
+    try {
+      await LocalDb.instance.setMeta(
+          _metaLotePendiente,
+          jsonEncode({'huella': _huella, 'op_id': _opId}));
+    } catch (_) {}
+  }
+
+  Future<void> _limpiarLotePersistido() async {
+    _huella = '';
+    try {
+      await LocalDb.instance.setMeta(_metaLotePendiente, '');
+    } catch (_) {}
+  }
+
   /// El op_id (UUID de idempotencia) usado por la última llamada a
   /// [ejecutar]. E4 lo persiste como lote_id junto al resultado
   /// ANTES de pintar el resumen.
@@ -1425,10 +1486,14 @@ class AccionLoteInvitados {
     }
     _enVuelo = true;
     try {
+      // F1E-02: recuperar la intención persistida de un
+      // proceso anterior antes de decidir el op_id.
+      await _cargarLotePersistido();
       final huella = _huellaDe(ids, accion, dias, motivo);
       if (huella != _huella) {
         _opId = const Uuid().v4();
         _huella = huella;
+        await _persistirLote();
       }
       try {
         final r = await svc.accionLote(
@@ -1438,7 +1503,8 @@ class AccionLoteInvitados {
           motivo: motivo,
           opId: _opId,
         );
-        _huella = ''; // respuesta válida: la intención se consumió
+        // respuesta válida: la intención se consumió
+        await _limpiarLotePersistido();
         return r;
       } catch (e) {
         // (136-709) el op_id SOLO se reutiliza si el fallo fue de
@@ -1447,7 +1513,9 @@ class AccionLoteInvitados {
         // o una respuesta inesperada — consume la intención:
         // reusar el op_id devolvería el resultado cacheado del
         // lote original y los fallidos jamás se ejecutarían.
-        if (!esErrorTransporteInvitado(e)) _huella = '';
+        if (!esErrorTransporteInvitado(e)) {
+          await _limpiarLotePersistido();
+        }
         rethrow;
       }
     } finally {
@@ -1577,7 +1645,14 @@ class InvitadosService {
       'p_limite': limite,
       'p_desde': desde,
     });
-    final lista = res is Map ? res['invitados'] : null;
+    // F1E-04 (triestado de la casa): respuesta malformada
+    // ≠ lista vacía real. Sin mapa o sin la clave de lista
+    // es un fallo de respuesta, no «no hay invitados».
+    if (res is! Map || res['invitados'] is! List) {
+      throw const InvitadoError(
+          'RED', 'Respuesta inesperada del servidor.');
+    }
+    final lista = res['invitados'];
     // 1.28 (M4-A11): fila a fila con red de seguridad — una
     // fila sucia se salta; la lista sobrevive.
     final crudas = lista is List ? lista : const [];
@@ -1603,11 +1678,21 @@ class InvitadosService {
   Future<InvitadosConteos?> resumen() async {
     try {
       final res = await _rpcLectura('invitados_resumen');
-      errorUltimoResumen = null;
-      if (res is Map) {
+      if (res is Map && res.isNotEmpty) {
+        errorUltimoResumen = null;
         return InvitadosConteos.fromJson(
             res.map((k, v) => MapEntry('$k', v)));
       }
+      if (res is Map) {
+        // F1E-04: un Map vacío NO son conteos a cero (este
+        // resumen es la fuente única de «Plus vigentes»):
+        // es una respuesta malformada y se declara como
+        // error, devolviendo null como el fallo de red.
+        errorUltimoResumen =
+            'El servidor devolvió un resumen vacío.';
+        return null;
+      }
+      errorUltimoResumen = null;
     } catch (e) {
       // 1.36 H-B3 (136-711): el fallo queda distinguible de
       // «la RPC aún no existe» (res no-Map → null sin error).
@@ -1637,7 +1722,11 @@ class InvitadosService {
           'El lote supera el máximo de 50 invitados.');
     }
     final res = await _rpc('invitado_accion_lote', {
-      'p_ids': ids,
+      // F1E-02: ids deduplicados, como la huella presupone —
+      // la RPC viva recorre p_ids SIN deduplicar y un id
+      // repetido recibía la acción dos veces en el mismo
+      // lote (en plus_cortesia, días apilados).
+      'p_ids': ids.toSet().toList(),
       'p_accion': accion,
       if (dias != null) 'p_dias': dias,
       if (motivo != null && motivo.isNotEmpty) 'p_motivo': motivo,
@@ -1740,15 +1829,22 @@ class InvitadosService {
       throw const InvitadoError(
           'RED', 'Respuesta inesperada del servidor.');
     }
-    // D5: la respuesta cruda queda en caché local para abrir el
-    // detalle sin red (con marca de frescura). Nunca se cachea un
-    // detalle de otro invitado bajo esta clave.
-    try {
-      await LocalDb.instance.guardarDetalleCacheInvitado(
-          invitadoId, jsonEncode(res));
-    } catch (_) {}
-    return InvitadoDetalle.fromJson(
+    final detalle = InvitadoDetalle.fromJson(
         res.map((k, v) => MapEntry('$k', v)));
+    // F1E-04: solo se cachea un detalle con id válido y
+    // coincidente con el pedido — una respuesta vacía o
+    // parcial NO sobrescribe el último detalle bueno (la
+    // ficha offline pintaba el fantasma).
+    if (detalle.id.isNotEmpty && detalle.id == invitadoId) {
+      // D5: la respuesta cruda queda en caché local para abrir el
+      // detalle sin red (con marca de frescura). Nunca se cachea un
+      // detalle de otro invitado bajo esta clave.
+      try {
+        await LocalDb.instance.guardarDetalleCacheInvitado(
+            invitadoId, jsonEncode(res));
+      } catch (_) {}
+    }
+    return detalle;
   }
 
   /// D5: detalle cacheado (solo lectura offline) con su marca de
@@ -1781,7 +1877,10 @@ class InvitadosService {
         'invitados_purgar_vencidos', {'p_dias_convertido': diasConvertido});
     if (res is Map) {
       final n = res['purgados'] ?? res['eliminados'] ?? res['borrados'];
-      final ok = res['ok'] != false;
+      // F1E-03: una purga DESTRUCTIVA solo anuncia éxito con
+      // `ok` explícito true; su ausencia es fallo con motivo,
+      // nunca (ok: true, purgados: 0).
+      final ok = res['ok'] == true;
       // 1.36 H-B3 (136-711): motivo legible cuando no hay éxito.
       motivoUltimoPurgar = ok
           ? null
@@ -2051,7 +2150,16 @@ class InvitadosService {
     // igual que el resto de lecturas del servicio.
     final res = await _rpcLectura('info_publica_listar');
     final info = res is Map ? res['info_publica'] : null;
-    if (info is! Map) return {};
+    // F1E-04 (triestado): sin la clave `info_publica` como
+    // mapa la respuesta es malformada, no «sin información
+    // pública» — un {} como éxito dejaba «sin dato» y
+    // «vacío real» indistinguibles. Los llamadores ya
+    // tratan el fallo (la reconciliación lo reintenta; el
+    // panel pinta su error).
+    if (info is! Map) {
+      throw const InvitadoError(
+          'RED', 'Respuesta inesperada del servidor.');
+    }
     return info.map((k, v) => MapEntry('$k', '${v ?? ''}'));
   }
 
@@ -2130,20 +2238,43 @@ class InvitadosService {
   /// del panel: el precio del App Plus guardado sin conexión).
   /// NUNCA lanza: el guardado local del ajuste no depende de
   /// la red.
+  /// F1E-07: motivo del último guardado de info pública que
+  /// NO quedó marcado como pendiente (la marca es la única
+  /// garantía de reintento: sin ella el valor se pierde en
+  /// silencio). null si el último guardado marcó bien.
+  String? errorUltimoGuardadoInfoPublica;
+
   Future<void> guardarInfoPublicaConReintento(
       String clave, String valor) async {
+    // F1E-07: marcar y republicar son pasos DISTINTOS. Antes
+    // iban en un único try y, si lo que fallaba era la MARCA,
+    // el catch afirmaba «la marca ya quedó escrita» y
+    // devolvía normalidad: sin marca ni reintento, el valor
+    // público quedaba viejo en silencio. Ahora el fallo de
+    // la marca se registra y se hace visible en
+    // [errorUltimoGuardadoInfoPublica] (la vía en bloque,
+    // guardarInfoPublicaEnBloque, ya distinguía marcadas de
+    // no marcadas: este es el mismo patrón).
     try {
-      // En serie (delta del panel): marcar y republicar forman
-      // una sola sección crítica con el resto de operaciones
-      // sobre las marcas; un guardado concurrente espera su
-      // turno en vez de competir con una republicación en
-      // vuelo. La marca se sigue escribiendo ANTES de intentar
-      // publicar, y un fallo de red no se propaga.
       await _enSerieInfoPublica(() async {
         await LocalDb.instance
             .marcarInfoPublicaPendiente(clave, valor);
-        await _republicarInfoPublicaPendienteEnSerie();
       });
+      errorUltimoGuardadoInfoPublica = null;
+    } catch (e) {
+      errorUltimoGuardadoInfoPublica =
+          'No se pudo marcar «$clave» como pendiente de '
+          'publicar: el cambio no quedó guardado para '
+          'reintento ($e).';
+      return;
+    }
+    try {
+      // En serie (delta del panel): la republicación espera
+      // su turno en la misma cadena que el resto de
+      // operaciones sobre las marcas. Un fallo de red no se
+      // propaga: la marca queda y el fin de sync reintenta.
+      await _enSerieInfoPublica(
+          _republicarInfoPublicaPendienteEnSerie);
     } catch (_) {
       // La marca ya quedó escrita antes del intento; el próximo
       // fin de sync reintenta. Nada que propagar.
@@ -2182,6 +2313,10 @@ class InvitadosService {
     for (final e in pendientes.entries) {
       if (quedan.containsKey(e.key)) continue;
       await db.limpiarInfoPublicaPendiente(e.key, e.value);
+      // F1E-07: el valor publicado queda en el registro
+      // durable, verdad de referencia de la reconciliación
+      // para las claves sin ajuste local.
+      await _registrarPublicadaInfoPublica(e.key, e.value);
     }
   }
 
@@ -2217,9 +2352,58 @@ class InvitadosService {
 
   /// Núcleo de la reconciliación; quien llama ya va dentro de
   /// la cadena. Sin ajustes locales gestionados no toca la red.
+  /// F1E-07: registro durable (meta) del último valor
+  /// PUBLICADO con éxito por la vía durable, por clave. Es
+  /// la verdad de referencia de las claves SIN ajuste local
+  /// (grupo, Instagram, teléfonos, textos): sin él, una RPC
+  /// lenta de otro isolate que completaba tras el guardado
+  /// nuevo dejaba el servidor en el valor viejo sin marca
+  /// ni detector. Con el registro, la reconciliación
+  /// detecta la inversión y re-marca el valor bueno.
+  static const _metaRegistroInfoPublica =
+      'info_publica_registro_v1';
+
+  Future<Map<String, String>> _registroInfoPublica() async {
+    try {
+      final raw = await LocalDb.instance
+          .getMeta(_metaRegistroInfoPublica);
+      if (raw == null || raw.isEmpty) return {};
+      final j = jsonDecode(raw);
+      if (j is! Map) return {};
+      return {
+        for (final e in j.entries) '${e.key}': '${e.value}',
+      };
+    } catch (_) {
+      return {};
+    }
+  }
+
+  Future<void> _registrarPublicadaInfoPublica(
+      String clave, String valor) async {
+    try {
+      final reg = await _registroInfoPublica();
+      if (reg[clave] == valor) return;
+      reg[clave] = valor;
+      await LocalDb.instance.setMeta(
+          _metaRegistroInfoPublica, jsonEncode(reg));
+    } catch (_) {}
+  }
+
   Future<void> _reconciliarInfoPublicaEnSerie() async {
+    // F1E-07: el gancho de fin de sync solo reconcilia con
+    // rol admin — un teléfono que hereda los ajustes del
+    // dueño sin serlo no debe imponer sus valores a lo
+    // público.
+    if (!AuthService().isAdmin) return;
     final locales = ajustesComoInfoPublica(
         await LocalDb.instance.getAjustes());
+    // F1E-07: las claves sin ajuste local entran por el
+    // registro de publicadas (ver _registroInfoPublica);
+    // el ajuste local, cuando existe, manda sobre él.
+    final registro = await _registroInfoPublica();
+    for (final e in registro.entries) {
+      locales.putIfAbsent(e.key, () => e.value);
+    }
     if (locales.isEmpty) return;
     final Map<String, String> publicos;
     try {
@@ -2233,11 +2417,17 @@ class InvitadosService {
     // marcas pendientes durables: una marca vieja que ya no
     // refleja el ajuste local se sobrescribe en este pase,
     // antes de la republicación, en vez de salir una vez.
-    var pendientes = const <String, String>{};
+    final Map<String, String> pendientes;
     try {
       pendientes = await LocalDb.instance.infoPublicaPendientes();
     } catch (_) {
-      // Sin lectura de marcas, la deriva clásica sigue.
+      // F1E-07: una lectura de pendientes FALLIDA nunca vale
+      // «sin pendientes»: con el conjunto vacío la deriva no
+      // vería la marca vieja que debía sobrescribir y la
+      // republicación inmediata publicaría el valor viejo.
+      // Se aborta la reconciliación de esta pasada; la
+      // siguiente sync reintenta.
+      return;
     }
     final deriva = derivaInfoPublica(
         locales: locales, publicos: publicos, pendientes: pendientes);
@@ -2440,7 +2630,9 @@ const clavesInfoPublica = <({String clave, String etiqueta, String ayuda})>[
   (
     clave: 'precio_mensualidad',
     etiqueta: 'Precio: mensualidad',
-    ayuda: 'Texto libre que ve el invitado (ej. 2000 CUP)',
+    // F1E-08: el ejemplo cita la tarifa vigente desde
+    // 2026-12-01 (4000 CUP en efectivo), no la retirada.
+    ayuda: 'Texto libre que ve el invitado (ej. 4000 CUP)',
   ),
   (
     clave: 'precio_diario',
@@ -2512,6 +2704,16 @@ String? validarValorInfoPublica(String clave, String valor) {
             host.endsWith('.whatsapp.com') ||
             host == 'wa.me')) {
       return 'debe ser un enlace válido de WhatsApp '
+          '(https://chat.whatsapp.com/…)';
+    }
+    // F1E-08: el enlace del grupo exige el código de
+    // invitación tras el dominio: 'https://chat.whatsapp.com/'
+    // desnudo pasaba y se publicaba un enlace sin grupo.
+    if (host == 'chat.whatsapp.com' &&
+        uri.pathSegments
+            .where((s) => s.trim().isNotEmpty)
+            .isEmpty) {
+      return 'debe incluir el código de invitación del grupo '
           '(https://chat.whatsapp.com/…)';
     }
     return null;

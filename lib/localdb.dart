@@ -9520,6 +9520,21 @@ class LocalDb {
             conflictAlgorithm: ConflictAlgorithm.replace);
         n += await d.delete('auditoria_local');
         n += await d.delete('meta', where: "k = 'usuarios_apk'");
+        // F1E-06: los datos de INVITADOS también son datos de
+        // personas y salen al cerrar sesión: la caché de la
+        // bandeja (invitados_cache_v1), la tabla de detalles
+        // cacheados (teléfono, carnet, medidas) y las metas
+        // de conversión sobrevivían a la purga y otra cuenta
+        // del mismo teléfono podía leerlos sin conexión.
+        try {
+          n += await d.delete('invitados_detalle_cache');
+        } catch (_) {}
+        n += await d.delete('meta',
+            where: "k = 'invitados_cache_v1'");
+        n += await d.delete('meta',
+            where: "k LIKE 'conversion_invitado_%'");
+        n += await d.delete('meta',
+            where: "k = 'invitado_lote_pendiente_v1'");
         // Argón P2#8: al cerrar sesión tampoco pueden quedar las
         // tablas exclusivas del dueño en un teléfono compartido.
         for (final t in [

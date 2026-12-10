@@ -430,6 +430,14 @@ String? errorCtaAnuncio({
   if ((texto ?? '').trim().isEmpty) {
     return 'Escribe el texto del botón.';
   }
+  // F1E-14: la validación local ES el contrato del
+  // servidor (CTA_INVALIDO): texto de 1 a 40 caracteres y
+  // WhatsApp de 8 a 15 dígitos. Sin estos topes, el editor
+  // dejaba guardar lo que el servidor iba a rechazar.
+  if ((texto ?? '').trim().length > 40) {
+    return 'El texto del botón admite como máximo '
+        '40 caracteres.';
+  }
   final d = (destino ?? '').trim();
   switch (tipo) {
     case 'web':
@@ -440,9 +448,9 @@ String? errorCtaAnuncio({
       return null;
     case 'whatsapp':
       final digitos = d.replaceAll(RegExp(r'\D'), '');
-      if (digitos.length < 8) {
+      if (digitos.length < 8 || digitos.length > 15) {
         return 'Escribe el número de WhatsApp del botón '
-            '(dígitos, con código de país).';
+            '(de 8 a 15 dígitos, con código de país).';
       }
       return null;
     case 'pantalla':

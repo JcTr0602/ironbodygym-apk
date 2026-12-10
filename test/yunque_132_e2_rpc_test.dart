@@ -95,12 +95,12 @@ void main() {
         'creado_en': '2026-11-06T10:00:00Z',
       };
       expect(
-        parseHistorialComunidad({'ok': true, 'eventos': [fila]}).length,
+        parseHistorialComunidad({'ok': true, 'eventos': [fila]})!.length,
         1,
       );
       expect(
         parseHistorialComunidad({'ok': true, 'historial': [fila]}),
-        isEmpty,
+        isNull,
         reason: 'la clave `historial` NO es el contrato vivo: '
             'un doble que la use quedaría verde con producción '
             'vacía (la lección de congelaciones, en espejo)',

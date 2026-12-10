@@ -104,13 +104,14 @@ void main() {
 
       final hoy = ahoraHabana();
       final delCliente =
-          await CongelacionesService.instance.deCliente(20);
+          (await CongelacionesService.instance.deClienteTri(20))
+              .datos;
       expect(delCliente, hasLength(1));
       expect(delCliente.single.enCursoEn(hoy), isTrue);
       expect(delCliente.single.etiquetaEstado(hoy), 'En curso');
       expect(
           await CongelacionesService.instance
-              .idsCongeladosEnCurso(hoy),
+              .idsCongeladosEnCurso(hoy).then((r) => r.datos),
           contains(20));
       // La exclusión que importa a diario: vencido por
       // fecha, pero la bandeja de WhatsApp NO lo propone

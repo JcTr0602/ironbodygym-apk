@@ -181,13 +181,16 @@ List<PerfilComunidadAdmin> filtrarPerfilesComunidad(
 }
 
 /// Interpreta {ok, perfiles:[...]} de
-/// admin_comunidad_perfiles. Si ok no es true o la
-/// forma no es la esperada, devuelve lista vacía.
-List<PerfilComunidadAdmin> parsePerfilesComunidad(
+/// admin_comunidad_perfiles. Si ok no es true, devuelve
+/// lista vacía (el llamador pinta el fallo por su cuenta).
+/// F1E-09 (triestado): con ok:true pero la lista ausente o
+/// malformada devuelve null — «no se pudo saber» — en vez
+/// de un cero indistinguible del vacío real.
+List<PerfilComunidadAdmin>? parsePerfilesComunidad(
     Map<String, dynamic> json) {
   if (json['ok'] != true) return const [];
   final lista = json['perfiles'];
-  if (lista is! List) return const [];
+  if (lista is! List) return null;
   final out = <PerfilComunidadAdmin>[];
   for (final e in lista) {
     if (e is! Map) continue;
@@ -230,12 +233,19 @@ List<PerfilComunidadAdmin> parsePerfilesComunidad(
 /// admin_comunidad_perfiles — el denominador de
 /// clientes del gym (COM-24) y los reportes
 /// pendientes (COM-25: el distintivo de la tarjeta).
-({int totalClientes, int reportesPendientes})
+({int totalClientes, int reportesPendientes})?
     parseRaizComunidad(Map<String, dynamic> json) {
   int entero(dynamic v) =>
       v is num ? v.toInt() : int.tryParse('${v ?? ''}') ?? 0;
   if (json['ok'] != true) {
     return (totalClientes: 0, reportesPendientes: 0);
+  }
+  // F1E-09: con ok:true y AMBOS contadores ausentes la
+  // respuesta está malformada: null («no se pudo saber»),
+  // no un doble cero inventado.
+  if (json['total_clientes'] == null &&
+      json['reportes_pendientes'] == null) {
+    return null;
   }
   return (
     totalClientes: entero(json['total_clientes']),
@@ -258,10 +268,12 @@ int reportesNuevosComunidad(List<int> idsPendientes, int maxIdVisto) {
 
 /// Los ids de los reportes pendientes, del payload
 /// de admin_comunidad_perfiles (A1-M5-01).
-List<int> parseIdsReportesPendientes(Map<String, dynamic> json) {
+/// F1E-09: con ok:true y la clave ausente/malformada
+/// devuelve null («no se pudo saber»), no cero ids.
+List<int>? parseIdsReportesPendientes(Map<String, dynamic> json) {
   if (json['ok'] != true) return const [];
   final lista = json['reportes_pendientes_ids'];
-  if (lista is! List) return const [];
+  if (lista is! List) return null;
   final out = <int>[];
   for (final e in lista) {
     final id = e is num ? e.toInt() : int.tryParse('${e ?? ''}');
@@ -283,8 +295,11 @@ int? reportesNuevosDesdeRespuesta(Object? res, int maxIdVisto) {
   if (res is! Map) return null;
   final json = Map<String, dynamic>.from(res);
   if (json['ok'] != true) return null;
-  return reportesNuevosComunidad(
-      parseIdsReportesPendientes(json), maxIdVisto);
+  // F1E-09: ok:true con los ids ausentes/malformados
+  // tampoco es «0 nuevos»: es «no se pudo saber».
+  final ids = parseIdsReportesPendientes(json);
+  if (ids == null) return null;
+  return reportesNuevosComunidad(ids, maxIdVisto);
 }
 
 /// La clave de la marca de vistos de reportes
@@ -384,11 +399,13 @@ class ReporteComunidadAdmin {
       ];
 }
 
-List<ReporteComunidadAdmin> parseReportesComunidad(
+/// F1E-09: con ok:true y la lista ausente/malformada
+/// devuelve null («no se pudo saber»), no lista vacía.
+List<ReporteComunidadAdmin>? parseReportesComunidad(
     Map<String, dynamic> json) {
   if (json['ok'] != true) return const [];
   final lista = json['reportes'];
-  if (lista is! List) return const [];
+  if (lista is! List) return null;
   final out = <ReporteComunidadAdmin>[];
   for (final e in lista) {
     if (e is! Map) continue;
@@ -476,11 +493,13 @@ class EventoModeracionComunidad {
   }
 }
 
-List<EventoModeracionComunidad> parseHistorialComunidad(
+/// F1E-09: con ok:true y la lista ausente/malformada
+/// devuelve null («no se pudo saber»), no lista vacía.
+List<EventoModeracionComunidad>? parseHistorialComunidad(
     Map<String, dynamic> json) {
   if (json['ok'] != true) return const [];
   final lista = json['eventos'];
-  if (lista is! List) return const [];
+  if (lista is! List) return null;
   final out = <EventoModeracionComunidad>[];
   for (final e in lista) {
     if (e is! Map) continue;

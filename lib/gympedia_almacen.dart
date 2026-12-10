@@ -14,6 +14,7 @@ import 'package:http/http.dart' as http;
 
 import 'auth.dart';
 import 'config.dart';
+import 'gympedia_validacion.dart';
 
 abstract class AlmacenImagenesGympedia {
   /// Sube (upsert) el objeto `<slug>.webp` con [bytes].
@@ -44,6 +45,12 @@ class AlmacenImagenesGympediaHttp implements AlmacenImagenesGympedia {
 
   @override
   Future<int> subir(String slug, List<int> bytes) async {
+    // F1E-12 (defensa en profundidad en la costura): el
+    // slug se interpola CRUDO en la URL del objeto; aunque
+    // el editor ya valida antes de llamar, el almacén no
+    // construye ninguna URL con un slug que no pase
+    // slugValido.
+    if (!GympediaValidacion.slugValido(slug)) return -1;
     try {
       final r = await http
           .post(
@@ -65,6 +72,10 @@ class AlmacenImagenesGympediaHttp implements AlmacenImagenesGympedia {
 
   @override
   Future<bool> borrar(String slug) async {
+    // F1E-12: misma guarda que subir — slug inválido, ni
+    // se construye la URL (false = no borrado, reintentar
+    // no aplica: el llamador valida el slug).
+    if (!GympediaValidacion.slugValido(slug)) return false;
     try {
       // DELETE de un objeto, la misma vía que el puente usa
       // para las fotos (sync_bridge.py): 404 = ya no existía.

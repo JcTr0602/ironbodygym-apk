@@ -149,15 +149,25 @@ class CongelacionGestion {
   /// ¿La pausa está corriendo en `hoy`? (aprobada, ya empezó
   /// y aún no terminó). Una programada NO cuenta: su
   /// pagado_hasta aún no llegó al inicio.
+  /// F1E-23 (F1-46-04): los derivados parten del rango
+  /// ANUNCIADO (efectivo con respaldo en el pedido): con
+  /// fechas efectivas nulas, `enCursoEn`,
+  /// `esVigenteCerrable` y `etiquetaEstado` coinciden —
+  /// antes la misma fila salía a la vez cerrable, no
+  /// congelada para listados y etiquetada «Terminada».
+  /// Sin fin conocido, una pausa ya empezada sigue en
+  /// curso (abierta), no terminada.
   bool enCursoEn(DateTime hoy) {
-    if (!esAprobada || inicioEfectivo == null) return false;
+    if (!esAprobada) return false;
+    final inicio = inicioAnunciado;
+    if (inicio == null) return false;
     final h = DateTime.utc(hoy.year, hoy.month, hoy.day);
-    final i = DateTime.utc(
-        inicioEfectivo!.year, inicioEfectivo!.month, inicioEfectivo!.day);
-    final f = finEfectivo;
-    if (f == null) return false;
+    final i = DateTime.utc(inicio.year, inicio.month, inicio.day);
+    if (h.isBefore(i)) return false;
+    final f = finAnunciado;
+    if (f == null) return true;
     final fu = DateTime.utc(f.year, f.month, f.day);
-    return !h.isBefore(i) && !h.isAfter(fu);
+    return !h.isAfter(fu);
   }
 
   bool get materializada => diasMaterializados != null;
@@ -177,7 +187,11 @@ class CongelacionGestion {
   /// siga diciendo 'aprobada'.
   bool esVigenteCerrable(DateTime hoy) {
     if (!esAprobada || materializada || cerrada) return false;
-    final fin = finEfectivo;
+    // F1E-23: el fin es el ANUNCIADO (efectivo o, en su
+    // defecto, el pedido): con el fin efectivo nulo y el
+    // pedido ya pasado, la fila NO es vigente aunque
+    // finEfectivo saliera nulo.
+    final fin = finAnunciado;
     if (fin == null) return true;
     final h = DateTime.utc(hoy.year, hoy.month, hoy.day);
     final f = DateTime.utc(fin.year, fin.month, fin.day);
@@ -205,10 +219,15 @@ class CongelacionGestion {
         return 'Cancelada';
       case 'aprobada':
         if (materializada) return 'Terminada · días aplicados';
-        if (inicioEfectivo == null) return 'Aprobada';
+        // F1E-23: el inicio es el ANUNCIADO (efectivo o
+        // pedido): con el efectivo nulo la etiqueta ya no
+        // cae a un «Aprobada» genérico que contradice a
+        // enCursoEn/esVigenteCerrable.
+        final inicio = inicioAnunciado;
+        if (inicio == null) return 'Aprobada';
         final h = DateTime.utc(hoy.year, hoy.month, hoy.day);
-        final i = DateTime.utc(inicioEfectivo!.year,
-            inicioEfectivo!.month, inicioEfectivo!.day);
+        final i = DateTime.utc(
+            inicio.year, inicio.month, inicio.day);
         if (h.isBefore(i)) return 'Programada';
         if (enCursoEn(hoy)) return 'En curso';
         return 'Terminada · sincronizando días';
@@ -279,11 +298,9 @@ class CongelacionesService {
     }
   }
 
-  Future<List<CongelacionGestion>> deCliente(int clienteId) async {
-    final r = await leerEspejo();
-    if (!r.ok) return const [];
-    return [for (final f in r.datos) if (f.clienteId == clienteId) f];
-  }
+  // F1E-23: el wrapper legacy `deCliente` (que colapsaba
+  // el fallo de lectura a «sin congelaciones») se retira:
+  // queda solo deClienteTri, que propaga el triestado.
 
   /// 1.39 (Argón M2-05): deCliente con el triestado de la
   /// casa PROPAGADO: ok=false es FALLO de lectura del
@@ -355,13 +372,23 @@ class CongelacionesService {
   /// teléfono de un entrenador el espejo está vacío por
   /// diseño (prohibido): el conjunto sale vacío y sus
   /// listados no cambian (la exclusión es cosa del dueño).
-  Future<Set<int>> idsCongeladosEnCurso(DateTime hoy) async {
+  /// F1E-23 (F1-46-01): propaga el TRIESTADO de la casa —
+  /// ok=false es FALLO de lectura del espejo, jamás «nadie
+  /// congelado»: con el espejo ilegible, un cliente en
+  /// pausa vigente podía cobrarse como vencido en listas,
+  /// búsqueda y el diálogo de cobro. Esos llamadores
+  /// pintan «sin verificar» ante ok=false.
+  Future<({bool ok, Set<int> datos})> idsCongeladosEnCurso(
+      DateTime hoy) async {
     final r = await leerEspejo();
-    if (!r.ok) return const {};
-    return {
-      for (final f in r.datos)
-        if (f.enCursoEn(hoy)) f.clienteId,
-    };
+    if (!r.ok) return (ok: false, datos: const <int>{});
+    return (
+      ok: true,
+      datos: {
+        for (final f in r.datos)
+          if (f.enCursoEn(hoy)) f.clienteId,
+      },
+    );
   }
 
   /// Desenvuelve el sobre de `admin_listar_congelaciones`.
@@ -375,13 +402,26 @@ class CongelacionesService {
   static ({bool ok, List<CongelacionGestion> datos, String? error})
       parsearRespuestaListar(Object? res) {
     if (res is Map && res['ok'] == true) {
-      final lista = (res['lista'] as List?) ?? const [];
+      // F1E-23 (F1-46-03): la clave 'lista' debe estar
+      // PRESENTE y ser una lista, y ninguna entrada puede
+      // descartarse en silencio: con ok:true y 'lista'
+      // ausente/nula o con entradas no-Map, el contrato
+      // del servidor está roto y eso es FALLO (ok:false),
+      // no una bandeja vacía sana.
+      final cruda = res['lista'];
+      if (cruda is! List || cruda.any((e) => e is! Map)) {
+        return (
+          ok: false,
+          datos: const <CongelacionGestion>[],
+          error: mensajeListarCongelacionesFallido(null),
+        );
+      }
       return (
         ok: true,
         datos: [
-          for (final e in lista)
-            if (e is Map)
-              CongelacionGestion.fromJson(Map<String, dynamic>.from(e)),
+          for (final e in cruda)
+            CongelacionGestion.fromJson(
+                Map<String, dynamic>.from(e as Map)),
         ],
         error: null,
       );
@@ -434,15 +474,13 @@ class CongelacionesService {
     }
   }
 
-  /// La congelación aprobada vigente de un cliente, SIN
-  /// motivo ni categoría (RPC congelacion_vigente_staff):
-  /// la vía del entrenador en la ficha — puede ver la pausa
-  /// y cerrarla, jamás el porqué. null = sin aprobada o sin
-  /// conexión (la sección simplemente no se pinta).
-  Future<Map<String, dynamic>?> vigenteStaff(int clienteId) async {
-    final r = await vigenteStaffTri(clienteId);
-    return r.ok ? r.datos : null;
-  }
+  // F1E-23: el wrapper legacy `vigenteStaff` (que
+  // colapsaba el fallo a null = «sin aprobada») se retira:
+  // queda solo vigenteStaffTri. La vía del entrenador en
+  // la ficha lee la congelación aprobada vigente de un
+  // cliente SIN motivo ni categoría (RPC
+  // congelacion_vigente_staff): puede ver la pausa y
+  // cerrarla, jamás el porqué.
 
   /// 1.39 (Argón M2-05): vigenteStaff con el fallo
   /// PROPAGADO: ok=false es que la RPC no respondió
@@ -457,14 +495,19 @@ class CongelacionesService {
         'congelacion_vigente_staff',
         params: {'p_cliente_id': clienteId},
       ).timeout(_timeout);
-      if (res is Map) {
-        final a = res['ok'] == true ? res['aprobada'] : null;
+      // F1E-23 (F1-46-02): un sobre {ok:false} o una
+      // respuesta que no es el sobre es FALLO (ok:false),
+      // no «sin aprobada»: antes ambos mapeaban a
+      // (ok:true, datos:null) y la sección desaparecía
+      // como si no hubiera pausa.
+      if (res is Map && res['ok'] == true) {
+        final a = res['aprobada'];
         return (
           ok: true,
           datos: a is Map ? Map<String, dynamic>.from(a) : null,
         );
       }
-      return (ok: true, datos: null);
+      return (ok: false, datos: null);
     } catch (_) {
       return (ok: false, datos: null);
     }

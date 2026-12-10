@@ -204,10 +204,24 @@ Future<List<Map<String, dynamic>>> medicionesClienteLocal(
   // de creación (creado_en); la fecha_medicion solo desempata
   // (dos filas del mismo día se ordenaban antes por fecha
   // plana y la «última» podía ser la más vieja del día).
+  // F1E-25: la comparación es por el INSTANTE PARSEADO, no
+  // por el texto ISO: la fila espejada trae el created_at
+  // del servidor (UTC, con Z u offset) y la op pendiente su
+  // creada_ts local — comparar los textos mezclaba marcos
+  // y una medición recién registrada podía quedar por
+  // debajo de una sincronizada más vieja. Ambos pasan por
+  // el mismo parser; si alguno no parsea, manda el texto.
   final lista = porId.values.toList()
     ..sort((a, b) {
-      final c = '${b['creado_en']}'.compareTo('${a['creado_en']}');
-      if (c != 0) return c;
+      final ia = DateTime.tryParse('${a['creado_en'] ?? ''}');
+      final ib = DateTime.tryParse('${b['creado_en'] ?? ''}');
+      if (ia != null && ib != null) {
+        final c = ib.compareTo(ia);
+        if (c != 0) return c;
+      } else {
+        final c = '${b['creado_en']}'.compareTo('${a['creado_en']}');
+        if (c != 0) return c;
+      }
       return '${b['fecha_medicion']}'.compareTo('${a['fecha_medicion']}');
     });
   return lista;

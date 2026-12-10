@@ -554,9 +554,22 @@ class _BuscarScreenState extends State<BuscarScreen>
     // y los conteos del directorio no clasifiquen como vencido
     // a quien está en pausa aprobada — la misma exclusión de
     // los predicados centrales de negocio.dart.
-    final pausados = await CongelacionesService.instance
+    // F1E-23: triestado — con el espejo ilegible el
+    // conjunto sale vacío PERO marcado sin verificar, y
+    // la carga lo dice: nadie se clasifica «vencido» a
+    // ciegas sin que quede constancia en pantalla.
+    final pausadosR = await CongelacionesService.instance
         .idsCongeladosEnCurso(ahoraHabana());
+    final pausados = pausadosR.datos;
     if (gen != _gen) return;
+    if (!pausadosR.ok && mounted) {
+      mostrarSnack(
+          context,
+          'Las pausas por congelación quedaron sin '
+          'verificar en esta carga (fallo de lectura '
+          'local).',
+          significado: SignificadoChip.alerta);
+    }
     // Filtros de estado de mensualidad.
     // v1.3.1: sin fecha = vencido (no "al día").
     // 1.43: la familia «ficha incompleta» (sinfoto,
@@ -1964,9 +1977,22 @@ class _BuscarScreenState extends State<BuscarScreen>
     // mensaje) no se toca: hablar con él sigue permitido.
     if (conMensaje) {
       final cid = (c['id'] as num?)?.toInt();
-      final congelados = await CongelacionesService.instance
+      // F1E-23: triestado — sin poder verificar la pausa,
+      // el aviso de vencimiento NO sale: se dice «sin
+      // verificar» en vez de dar por hecho que no hay
+      // congelación.
+      final congeladosR = await CongelacionesService.instance
           .idsCongeladosEnCurso(ahoraHabana());
       if (!mounted) return;
+      if (!congeladosR.ok) {
+        mostrarSnack(
+            context,
+            'No se pudo verificar si este cliente está en '
+            'congelación; el aviso no se envió.',
+            significado: SignificadoChip.alerta);
+        return;
+      }
+      final congelados = congeladosR.datos;
       // 136-601: también el legado 'congelado', no solo las
       // aprobadas que devuelve el servicio.
       if ((cid != null && congelados.contains(cid)) ||

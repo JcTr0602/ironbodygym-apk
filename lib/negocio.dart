@@ -555,8 +555,10 @@ Future<int> conteoInsigniaVencimientosDatos() async {
 /// sin ella). El conjunto sale del espejo solo-dueño: en el
 /// teléfono de un entrenador viene vacío por diseño y sus
 /// listados no cambian.
-Future<Set<int>> _congeladosEnCurso() =>
-    CongelacionesService.instance.idsCongeladosEnCurso(ahoraHabana());
+Future<Set<int>> _congeladosEnCurso() async => (await CongelacionesService
+        .instance
+        .idsCongeladosEnCurso(ahoraHabana()))
+    .datos;
 
 bool _enPausa(Map<String, dynamic> c, Set<int> congelados) =>
     congelados.contains((c['id'] as num?)?.toInt());
@@ -2062,7 +2064,11 @@ bool esPagoCasa(Map<String, dynamic> p, Set<int> casas) =>
 /// esto, un pago anulado seguía contando en ingresos, caja y
 /// nómina hasta que el pull retiraba la fila del espejo.
 bool esPagoAnulado(Map<String, dynamic> p, Set<int> anuladosEnCola) {
-  if (p['anulado'] == 1 || p['anulado'] == true) return true;
+  // F1E-01: la réplica de auditoría y esta función comparten
+  // contrato: el flag también vale como texto '1'.
+  if (p['anulado'] == 1 || p['anulado'] == true || p['anulado'] == '1') {
+    return true;
+  }
   final id = p['id'];
   if (id is num) return anuladosEnCola.contains(id.toInt());
   if (id is String) {
@@ -4419,8 +4425,9 @@ Future<List<Map<String, dynamic>>> avisosWhatsappHoy() async {
   // social, no de cobro). El conjunto sale del espejo
   // solo-dueño: en el teléfono de un entrenador viene vacío
   // por diseño y sus secciones no cambian.
-  final congeladosHoy = await CongelacionesService.instance
-      .idsCongeladosEnCurso(ahoraHabana());
+  final congeladosHoy = (await CongelacionesService.instance
+          .idsCongeladosEnCurso(ahoraHabana()))
+      .datos;
 
   // 1.36 H-C3 (136-1050, GF-087): nombre visible de la casa.
   String nombreDe(Map<String, dynamic> c) => nombreVisibleCliente(c);

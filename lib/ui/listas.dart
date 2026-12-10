@@ -755,8 +755,20 @@ class _ListasScreenState extends State<ListasScreen>
     final especiales = await tarifasActivasPorCliente('mensual');
     // 1.36 (136-241): el conjunto de pausados en curso,
     // para la señal `enPausa` de la fila.
-    final pausados = await CongelacionesService.instance
+    // F1E-23: triestado — con el espejo ilegible la señal
+    // queda SIN VERIFICAR y la carga lo dice, en vez de
+    // pintar «nadie en pausa» como un hecho.
+    final pausadosR = await CongelacionesService.instance
         .idsCongeladosEnCurso(ahoraHabana());
+    final pausados = pausadosR.datos;
+    if (!pausadosR.ok && mounted) {
+      mostrarSnack(
+          context,
+          'Las pausas por congelación quedaron sin '
+          'verificar en esta carga (fallo de lectura '
+          'local).',
+          significado: SignificadoChip.alerta);
+    }
     // 1.36 (136-252): cobrados persistidos de visitas
     // anteriores — siguen colocados según su nuevo
     // vencimiento mientras el espejo traiga el ANTERIOR;

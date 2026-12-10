@@ -427,7 +427,7 @@ void main() {
         reason: 'la marca de pausa se consume tal cual: '
             'aprobada y en curso hoy');
     final ids = await CongelacionesService.instance
-        .idsCongeladosEnCurso(hoy);
+        .idsCongeladosEnCurso(hoy).then((r) => r.datos);
     expect(ids, contains(8));
     expect(
         clienteVencidoCobrable(

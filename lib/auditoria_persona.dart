@@ -76,7 +76,13 @@ bool filaEsDePersona(Map<String, dynamic> fila, PersonaApk p) {
   if (tg != null) {
     return p.telegramId != null && tg == p.telegramId;
   }
-  final nombre = fila['registrado_por_nombre'] ?? fila['entrenador_nombre'];
+  // F1E-01: `registrado_por` también es respaldo de nombre
+  // (así lo reconoce nombreEntrenadorDeFila): si el único
+  // rastro del actor es ese campo con un nombre, la fila se
+  // atribuye por él en vez de quedar huérfana.
+  final nombre = fila['registrado_por_nombre'] ??
+      fila['entrenador_nombre'] ??
+      fila['registrado_por'];
   if (nombre is String && nombre.trim().isNotEmpty) {
     return normalizarNombreTurno(nombre) ==
         normalizarNombreTurno(p.nombre);
@@ -305,7 +311,9 @@ bool _esFiadoSinSaldarAuditoria(Map<String, dynamic> v) {
 
 bool _pagoAnuladoAuditoria(
     Map<String, dynamic> p, Set<int> anuladosEnCola) {
-  if (p['anulado'] == 1 || p['anulado'] == true) return true;
+  // F1E-01: mismo chequeo tolerante que el resto del
+  // archivo (_flagUno acepta también el texto '1').
+  if (_flagUno(p['anulado'])) return true;
   final id = p['id'];
   if (id is num) return anuladosEnCola.contains(id.toInt());
   if (id is String) {
@@ -325,6 +333,10 @@ DineroAuditado auditarDineroPersona({
   required List<Map<String, dynamic>> ventasServicios,
   required List<Map<String, dynamic>> cierres,
   Set<int> anuladosEnCola = const {},
+  // F1E-01: CAMPO-15 también en esta réplica — el dueño no
+  // se entrega efectivo a sí mismo, así que su propio
+  // efectivo nunca genera «pendiente a entregar».
+  bool esDueno = false,
 }) {
   final d = DineroAuditado();
   for (final p in pagos) {
@@ -341,7 +353,7 @@ DineroAuditado auditarDineroPersona({
       // transferencias van directo a la cuenta del dueño).
       if (_flagUno(p['entregado'])) {
         d.entregadoConfirmado += monto;
-      } else {
+      } else if (!esDueno) {
         d.pendienteGenerado += monto;
       }
     }

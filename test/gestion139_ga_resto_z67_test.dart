@@ -49,7 +49,7 @@ void main() {
           },
         ],
       });
-      expect(reportes.length, 1);
+      expect(reportes!.length, 1);
       expect(reportes.single.bloquesProyeccion,
           ['Logros', 'Foto', 'Cumpleaños']);
     });
@@ -72,7 +72,7 @@ void main() {
           },
         ],
       });
-      expect(reportes.single.bloquesProyeccion, ['Marcas']);
+      expect(reportes!.single.bloquesProyeccion, ['Marcas']);
     });
   });
 

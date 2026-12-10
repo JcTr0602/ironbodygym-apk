@@ -1558,7 +1558,7 @@ class _FichaScreenState extends State<FichaScreen> {
       try {
         enPausaCongelacion = clienteCongeladoEnCurso(
             await CongelacionesService.instance
-                .deCliente(widget.clienteId),
+                .deClienteTri(widget.clienteId).then((r) => r.datos),
             widget.clienteId,
             ahoraHabana());
       } catch (_) {}

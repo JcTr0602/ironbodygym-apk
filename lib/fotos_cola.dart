@@ -66,6 +66,10 @@ Future<Map<String, String>> _generarVariantes(
     for (final sufijo in const [
       '-thumb.webp', '-thumb.tmp.webp',
       '-display.webp', '-display.tmp.webp',
+      // F1E-17: los nombres del respaldo JPEG de la display
+      // (los que _generarVariantesInterno sí crea) también
+      // se limpian: sin ellos quedaban huérfanos en disco.
+      '-display.tmp.jpg', '-display.jpg', '-display.jpg.tmp',
       '-original.webp', '-original.tmp.webp',
       '-original.jpg', '-original.jpg.tmp',
       // Nombres pre-1.34 (por si un parcial viejo comparte base).
@@ -416,7 +420,40 @@ class FotosColaService {
             d: '$e');
       }
     }
+    // F1E-17: si la transacción de encolado FALLA, las
+    // variantes ya creadas en disco se borran: la `base`
+    // es local a esta función y sin este catch los
+    // archivos quedaban huérfanos hasta el barrido.
+    try {
     await db.transaction((txn) async {
+      // F1E-17: la invalidación de la foto anterior no
+      // depende SOLO de la prelectura fuera de la
+      // transacción (cuyo catch dejaba opUuidAnterior en
+      // null y una fila de inscripción con ids NULL y otro
+      // op_uuid no casaba por ninguna rama): dentro de la
+      // transacción se relee el foto_uuid del espejo y
+      // manda el más fresco de los dos.
+      if (clienteId != null || suplementoId != null) {
+        try {
+          final tabla = clienteId != null ? 'clientes' : 'suplementos';
+          final rowsTxn = await txn.query(
+            tabla,
+            columns: ['data'],
+            where: 'id = ?',
+            whereArgs: [clienteId ?? suplementoId],
+            limit: 1,
+          );
+          if (rowsTxn.isNotEmpty) {
+            final raw = rowsTxn.first['data'];
+            final data = Map<String, dynamic>.from(
+                raw is String ? jsonDecode(raw) : raw as Map);
+            final enTxn = data['foto_uuid'] as String?;
+            if (enTxn != null && enTxn.isNotEmpty) {
+              opUuidAnterior = enTxn;
+            }
+          }
+        } catch (_) {}
+      }
       // Caza Fotos L1-ALTA (Argón): una foto NUEVA invalida las
       // variantes 'pendiente' de fotos anteriores del mismo
       // cliente/suplemento. Sin esto, cambiar la foto 3 veces deja
@@ -582,6 +619,18 @@ class FotosColaService {
         }
       }
     });
+    } catch (e) {
+      // F1E-17: rollback hecho — las variantes creadas para
+      // ESTE encolado no tienen fila: se borran y el fallo
+      // sube al llamador como siempre.
+      for (final ruta in variantes.values) {
+        try {
+          final f = File(ruta);
+          if (await f.exists()) await f.delete();
+        } catch (_) {}
+      }
+      rethrow;
+    }
     // B-21: commit hecho — ahora sí se borran los archivos de
     // las variantes invalidadas. Si la transacción lanzó, esta
     // línea no se alcanza y los archivos (y las filas que el
@@ -731,6 +780,13 @@ class FotosColaService {
           d: 'otro despachador tiene el lease; ciclo omitido');
       return 0;
     }
+    // F1E-17: desde aquí TODO corre dentro del try/finally
+    // que libera el lease (el try del bucle, más abajo).
+    // Antes los tres barridos iniciales iban FUERA: si uno
+    // propagaba, el ciclo salía sin liberar y la cola de
+    // fotos quedaba bloqueada hasta 10 min sin quemar
+    // intentos.
+    try {
     // v1.13.0 (G5): barrido de huérfanas viejas (filas en 'error'
     // por problemas del op padre, escritas por el código anterior).
     await _descartarHuerfanasViejas(db);
@@ -784,7 +840,7 @@ class FotosColaService {
     // backoff) y su turno sigue siendo la puerta QoS en un ciclo
     // posterior, como hasta ahora.
     final originalesDiferidasEsteCiclo = <int>{};
-    try {
+    // (el try se abrió antes de los barridos — F1E-17)
       while (true) {
         // 1.32 (O2F2S, adjudicación F-25): punto de control
         // por iteración — si el ciclo del motor que nos
@@ -1022,9 +1078,25 @@ class FotosColaService {
               if (restantes < 0) restantes = 0;
             }
           }
-          if (!originalInmediataPermitida(
-              tamanoBytes: restantes,
-              opsPendientesNoFoto: opsPendientes)) {
+          // F1E-20: escape por antigüedad — una 'original'
+          // legada diferida con más de
+          // kAntiguedadEscapeOriginalDias se reclama en
+          // este ciclo aunque la puerta QoS no se haya
+          // abierto ni la vía inmediata aplique.
+          final escapeAntiguedad = originalEscapePorAntiguedad(
+            creadoEn: DateTime.tryParse('${f['creado_en'] ?? ''}'),
+            ahora: ahoraUtcReal(),
+          );
+          if (escapeAntiguedad) {
+            AppLog.aviso('fotos', 'original_escape_antiguedad',
+                d: 'id=${f['id']}: original legada con más de '
+                    '$kAntiguedadEscapeOriginalDias días '
+                    'diferida; se reclama sin puerta QoS');
+          }
+          if (!escapeAntiguedad &&
+              !originalInmediataPermitida(
+                  tamanoBytes: restantes,
+                  opsPendientesNoFoto: opsPendientes)) {
             originalesDiferidasEsteCiclo.add(f['id'] as int);
             AppLog.aviso('fotos', 'original_diferida_qos',
                 d: 'id=${f['id']} bytes=$restantes: ni puerta QoS '
@@ -2311,6 +2383,35 @@ class FotosColaService {
           // (idempotente por UUID determinista).
         }
       }
+      // F1E-18: la guarda SA-10 también para SUPLEMENTOS —
+      // el fallback de cliente la tenía y el de suplemento
+      // no: si el espejo del suplemento ya enlaza ESTA foto
+      // con ESTE path, la vinculación ya se hizo y no se
+      // reinserta la op (el replace retrocedía el estado
+      // local a pendiente y re-empujaba sin necesidad).
+      final sidOrig = orig.first['suplemento_id'] as int?;
+      if (sidOrig != null) {
+        try {
+          final filasSup = await db.query('suplementos',
+              columns: ['data'],
+              where: 'id = ?',
+              whereArgs: [sidOrig],
+              limit: 1);
+          if (filasSup.isNotEmpty) {
+            final rawSup = filasSup.first['data'];
+            final dataSup = Map<String, dynamic>.from(rawSup is String
+                ? jsonDecode(rawSup)
+                : rawSup as Map);
+            if (dataSup['foto_uuid'] == opUuid &&
+                dataSup['foto_storage'] ==
+                    orig.first['storage_path']) {
+              return;
+            }
+          }
+        } catch (_) {
+          // Espejo ilegible: vinculación normal (idempotente).
+        }
+      }
       try {
         await db.transaction((txn) async {
           await _vincularEnTransaccion(
@@ -2514,6 +2615,15 @@ class FotosColaService {
 
     final otro = await creadoDe(otroOpUuid);
     final actual = await creadoDe(opUuidActual);
+    // F1E-18: si la vigente NO tiene filas locales (sin
+    // evidencia temporal) pero la que se vincula SÍ — es
+    // la foto recién tomada en ESTE teléfono — la nueva
+    // NO sale superada por una vigente sin evidencia: el
+    // fail-safe «sin evidencia ⇒ no pisar» protege contra
+    // pisar una foto con historia, no contra vincular la
+    // única foto con historia local. Sin evidencia de
+    // NINGUNA de las dos se mantiene el criterio histórico.
+    if (otro == null && actual != null) return false;
     if (otro == null || actual == null) return true;
     return otro.compareTo(actual) >= 0;
   }
@@ -2665,8 +2775,13 @@ class FotosColaService {
       if (est == 'rechazada' || est == 'necesita_revision') {
         return 'sin_vinculo';
       }
+      return 'confirmando';
     }
-    return 'confirmando';
+    // F1E-18: completada SIN op determinista (llegó por la
+    // vía 'superada') — no hay confirmación que esperar:
+    // el estado propio es 'sin_vinculo', no un
+    // 'confirmando' perpetuo.
+    return 'sin_vinculo';
   }
 
   /// FOTO-IMPL-4: de los [opUuids] dados, cuáles tienen su op
@@ -2988,7 +3103,8 @@ class FotosColaService {
   /// Sin ninguna de las dos, la foto sigue siendo candidata
   /// legítima de la red de autocura.
   Future<bool> _fotoConfirmadaOBorrada(
-      dynamic db, int clienteId, String opUuid, String tipo) async {
+      dynamic db, int clienteId, String opUuid, String tipo,
+      {bool suplemento = false}) async {
     try {
       final opUuidDeterminista = const Uuid().v5(
           '6ba7b811-9dad-11d1-80b4-00c04fd430c8',
@@ -3013,6 +3129,23 @@ class FotosColaService {
         }
         creadaOpFoto = ops.first['creada_ts'] as String?;
       }
+      // F1E-18: la fecha de la PROPIA foto candidata — si la
+      // op determinista no existe, el borrado se contrasta
+      // contra ella: antes CUALQUIER eliminar_foto de la
+      // entidad (incluso anterior a la foto) bloqueaba el
+      // rescate para siempre.
+      String? creadaFoto;
+      try {
+        final filasFoto = await db.query('fotos_cola',
+            columns: ['creado_en'],
+            where: 'op_uuid = ? AND tipo = ?',
+            whereArgs: [opUuid, tipo],
+            limit: 1);
+        if (filasFoto.isNotEmpty) {
+          creadaFoto = filasFoto.first['creado_en'] as String?;
+        }
+      } catch (_) {}
+      final referencia = creadaOpFoto ?? creadaFoto;
       final borrados = await db.query('ops_queue',
           columns: ['payload', 'creada_ts'],
           where: "tipo = 'eliminar_foto'");
@@ -3020,17 +3153,52 @@ class FotosColaService {
         try {
           final p = jsonDecode(b['payload'] as String)
               as Map<String, dynamic>;
-          if ((p['cliente_id'] as num?)?.toInt() != clienteId) {
+          final claveEntidad =
+              suplemento ? 'suplemento_id' : 'cliente_id';
+          if ((p[claveEntidad] as num?)?.toInt() != clienteId) {
             continue;
           }
           final tsB = '${b['creada_ts'] ?? ''}';
-          if (creadaOpFoto == null || tsB.compareTo(creadaOpFoto) >= 0) {
+          if (referencia == null || tsB.compareTo(referencia) >= 0) {
             return true;
           }
         } catch (_) {}
       }
     } catch (_) {}
     return false;
+  }
+
+  /// F1E-18: la gemela de [_espejoEnlazaFoto] para el
+  /// espejo de SUPLEMENTOS (la autocura y la protección
+  /// anti-purga solo miraban clientes: una foto de
+  /// suplemento completada sin enlace no tenía red y a los
+  /// 7 días se purgaban fila y archivo sin haberse visto
+  /// en ningún teléfono). Misma semántica: true enlaza
+  /// esta u otra · false no enlaza ninguna · null no se
+  /// puede concluir.
+  Future<bool?> _espejoEnlazaFotoSuplemento(
+      dynamic db, int suplementoId, String opUuid) async {
+    final rows = await db.query('suplementos',
+        columns: ['data'],
+        where: 'id = ?',
+        whereArgs: [suplementoId],
+        limit: 1);
+    if (rows.isEmpty) return null;
+    try {
+      final raw = rows.first['data'];
+      final data = Map<String, dynamic>.from(
+          raw is String ? jsonDecode(raw) : raw as Map);
+      final fotoUuid = data['foto_uuid'] as String?;
+      final fotoStorage = data['foto_storage'] as String?;
+      if (fotoUuid == opUuid) return true;
+      if ((fotoUuid != null && fotoUuid.isNotEmpty) ||
+          (fotoStorage != null && fotoStorage.isNotEmpty)) {
+        return true;
+      }
+      return false;
+    } catch (_) {
+      return null;
+    }
   }
 
   /// 1.35 (SP-01): red de autocura de vinculaciones perdidas.
@@ -3109,6 +3277,66 @@ class FotosColaService {
                   're-encolada conservando storage_path');
         }
       }
+      // F1E-18: la misma red para SUPLEMENTOS — la autocura
+      // solo filtraba cliente_id IS NOT NULL y la foto de
+      // suplemento completada sin enlace quedaba sin rescate.
+      final candidatasSup = await db.query(
+        'fotos_cola',
+        columns: [
+          'id', 'op_uuid', 'tipo', 'suplemento_id', 'storage_path'
+        ],
+        where: "estado = 'completada' AND suplemento_id IS NOT NULL "
+            "AND storage_path IS NOT NULL AND storage_path != '' "
+            "AND tipo IN ('display', 'original')",
+        orderBy: 'creado_en ASC',
+        limit: 200,
+      );
+      for (final fila in candidatasSup) {
+        if (reencoladas >= 50) break;
+        final opUuid = fila['op_uuid'] as String;
+        final suplementoId = fila['suplemento_id'] as int;
+        final tipo = fila['tipo'] as String;
+        final enlaza = await _espejoEnlazaFotoSuplemento(
+            db, suplementoId, opUuid);
+        if (enlaza != false) continue;
+        if (await _fotoConfirmadaOBorrada(db, suplementoId, opUuid,
+            tipo,
+            suplemento: true)) {
+          continue;
+        }
+        if (tipo == 'original') {
+          final disp = await db.query('fotos_cola',
+              columns: ['estado'],
+              where: 'op_uuid = ? AND tipo = ?',
+              whereArgs: [opUuid, 'display'],
+              limit: 1);
+          if (disp.isNotEmpty && disp.first['estado'] != 'error') {
+            continue;
+          }
+        }
+        final n = await db.update(
+          'fotos_cola',
+          {
+            'estado': 'pendiente',
+            'intentos': 0,
+            'ultimo_error': null,
+            'worker_id': null,
+            'lease_hasta': null,
+            'proximo_intento_en': null,
+            'actualizado_en': isoHabana(ahoraHabana()),
+          },
+          where: "id = ? AND estado = 'completada'",
+          whereArgs: [fila['id']],
+        );
+        if (n == 1) {
+          reencoladas++;
+          AppLog.aviso('fotos', 'vinculacion_rescatada',
+              d: 'id=${fila['id']} op=$opUuid tipo=$tipo '
+                  'suplemento=$suplementoId: completada sin '
+                  'enlace en el espejo; re-encolada '
+                  'conservando storage_path');
+        }
+      }
     } catch (e) {
       AppLog.error('fotos', 'autocura_vinculacion_fallo', d: '$e');
     }
@@ -3170,6 +3398,22 @@ class FotosColaService {
               await _fotoConfirmadaOBorrada(db, cliIdPre,
                   v['op_uuid'] as String, v['tipo'] as String);
           if (enlazaPre == false && !confirmadaOBorrada) {
+            continue;
+          }
+        }
+        // F1E-18: la misma protección anti-purga para
+        // SUPLEMENTOS — su completada sin enlace tampoco se
+        // purga mientras sea rescatable.
+        final supIdPre = v['suplemento_id'] as int?;
+        if (supIdPre != null &&
+            (v['tipo'] == 'display' || v['tipo'] == 'original')) {
+          final enlazaPreSup = await _espejoEnlazaFotoSuplemento(
+              db, supIdPre, v['op_uuid'] as String);
+          final confirmadaOBorradaSup = enlazaPreSup == false &&
+              await _fotoConfirmadaOBorrada(db, supIdPre,
+                  v['op_uuid'] as String, v['tipo'] as String,
+                  suplemento: true);
+          if (enlazaPreSup == false && !confirmadaOBorradaSup) {
             continue;
           }
         }

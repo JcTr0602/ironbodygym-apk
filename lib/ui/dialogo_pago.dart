@@ -274,10 +274,33 @@ bool clienteEnCongelacionParaCobro(Map<String, dynamic> cliente,
 Future<bool> confirmarCobroEnCongelacion(
     BuildContext context, Map<String, dynamic> cliente) async {
   var idsPausaNueva = const <int>{};
+  var pausaVerificada = true;
   try {
-    idsPausaNueva = await CongelacionesService.instance
+    // F1E-23: triestado — si el espejo no se pudo leer, la
+    // pausa queda SIN VERIFICAR y se dice antes de cobrar:
+    // antes el fallo salía como «nadie congelado» y el
+    // cobro recortaba la pausa en silencio.
+    final r = await CongelacionesService.instance
         .idsCongeladosEnCurso(ahoraHabana());
-  } catch (_) {}
+    pausaVerificada = r.ok;
+    idsPausaNueva = r.datos;
+  } catch (_) {
+    pausaVerificada = false;
+  }
+  if (!pausaVerificada) {
+    if (!context.mounted) return false;
+    final sigue = await DialogoApp.confirmar(context,
+        titulo: 'Congelación sin verificar',
+        mensaje: 'No se pudo comprobar si este cliente '
+            'está en congelación aprobada (fallo de '
+            'lectura local). Si le cobras y estaba en '
+            'pausa, su vigencia se relanza desde este '
+            'pago y los días de pausa restantes no se le '
+            'devolverán.',
+        aceptar: 'Cobrar de todos modos',
+        cancelar: 'Cancelar');
+    if (!sigue) return false;
+  }
   if (!clienteEnCongelacionParaCobro(cliente,
       idsPausaNueva: idsPausaNueva)) {
     return true;

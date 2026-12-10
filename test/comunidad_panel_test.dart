@@ -70,12 +70,15 @@ void main() {
     await Supabase.initialize(url: 'http://127.0.0.1:9', anonKey: 'dummy');
   });
   group('parsePerfilesComunidad', () {
-    test('ok falso o forma rara: lista vacía', () {
+    test('ok falso: lista vacía; ok:true malformado: null '
+        '(F1E-09)', () {
       expect(parsePerfilesComunidad(const {'ok': false}), isEmpty);
       expect(parsePerfilesComunidad(const {}), isEmpty);
+      // F1E-09: ok:true sin la lista = «no se pudo saber».
       expect(
           parsePerfilesComunidad(const {'ok': true, 'perfiles': 42}),
-          isEmpty);
+          isNull);
+      expect(parsePerfilesComunidad(const {'ok': true}), isNull);
     });
 
     test('lee los perfiles con sus interruptores', () {
@@ -105,12 +108,13 @@ void main() {
           {'nombre': 'Sin id'}, // fila rara: se salta.
         ],
       });
-      expect(perfiles.length, 2);
-      expect(perfiles.first.nombre, 'Ana');
-      expect(perfiles.first.bloquesActivos,
+      expect(perfiles!.length, 2);
+      expect(perfiles!.first.nombre, 'Ana');
+      expect(perfiles!.first.bloquesActivos,
           ['Marcas', 'Rutina', 'Constancia']);
-      expect(perfiles.last.ocultoAdmin, isTrue);
-      expect(perfiles.last.bloquesActivos, isEmpty);
+      expect(perfiles!.last.ocultoAdmin, isTrue);
+      expect(perfiles!.last.bloquesActivos, isEmpty);
+
     });
   });
 
@@ -166,11 +170,13 @@ void main() {
         'reportes_pendientes': 3,
         'perfiles': [],
       });
-      expect(raiz.totalClientes, 179);
+      expect(raiz!.totalClientes, 179);
       expect(raiz.reportesPendientes, 3);
       final degradada = parseRaizComunidad(const {'ok': false});
-      expect(degradada.totalClientes, 0);
+      expect(degradada!.totalClientes, 0);
       expect(degradada.reportesPendientes, 0);
+      // F1E-09: ok:true sin ningún contador = malformada.
+      expect(parseRaizComunidad(const {'ok': true}), isNull);
     });
 
     test('el perfil lee nick, alta y los interruptores '
@@ -194,7 +200,7 @@ void main() {
           },
         ],
       });
-      final p = perfiles.single;
+      final p = perfiles!.single;
       expect(p.nick, 'MarioFit');
       expect(p.bloquesActivos, ['Marcas', 'Nivel', 'Logros']);
       expect(
@@ -234,7 +240,7 @@ void main() {
           {'id': 'malo'}, // fila rara: se salta.
         ],
       });
-      expect(reportes.length, 1);
+      expect(reportes!.length, 1);
       final r = reportes.single;
       expect(r.reportadoNick, 'MarioFit');
       expect(r.reportadoNickAnterior, 'MarioX');
@@ -260,7 +266,7 @@ void main() {
           },
         ],
       });
-      expect(eventos.single.accionTexto, 'Nick retirado');
+      expect(eventos!.single.accionTexto, 'Nick retirado');
     });
 
     test('ver perfil lee la proyección bajo «perfil» '
@@ -302,9 +308,14 @@ void main() {
         }),
         [5, 9, 12],
       );
+      // F1E-09: ok:true sin la clave de ids = null.
       expect(
         parseIdsReportesPendientes(const {'ok': true}),
-        isEmpty,
+        isNull,
+      );
+      expect(
+        reportesNuevosDesdeRespuesta(const {'ok': true}, 0),
+        isNull,
       );
       expect(
         parseIdsReportesPendientes(const {
