@@ -494,8 +494,8 @@ class _ServiciosPreciosScreenState
     }
     // P-GES-88 (B-05): confirmación antiguo→nuevo.
     if (!await _confirmarCambios('¿Guardar esta comisión?', [
-      'Comisión por dosis: ${_textoMonto(guardada ?? 0)} → '
-          '${_textoMonto(comision)} CUP',
+      'Comisión por dosis: ${_textoMonto((guardada ?? 0).toDouble())} → '
+          '${_textoMonto(comision.toDouble())} CUP',
     ])) {
       return;
     }
@@ -516,7 +516,7 @@ class _ServiciosPreciosScreenState
     // P-GES-88 (A-01): sin recarga total — solo la foto de la
     // comisión se actualiza; los borradores de precios quedan.
     setState(() {
-      _baseComision = comision;
+      _baseComision = comision.toDouble();
       _erroresCampo.remove('comision');
       _guardadoEn['comision'] = _horaHabana();
     });

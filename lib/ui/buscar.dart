@@ -12,7 +12,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../auth.dart';
 import '../caja_reglas.dart';
-import '../clientes_cli.dart';
+import '../clientes_cli.dart' hide clientePorId; // INTEGRACIÓN 1.48: se usa el clientePorId async de negocio.dart
 import '../congelaciones_gestion.dart';
 import '../fotos.dart';
 import '../fotos_cola.dart';

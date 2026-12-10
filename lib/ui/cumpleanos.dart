@@ -594,12 +594,12 @@ class _CumpleanosScreenState extends State<CumpleanosScreen>
         // fecha nueva: Jc regaló un mes sin querer probando
         // la app (2026-12-03) porque nada le enseñó el
         // efecto antes de subir.
-        content: Text('A $nombre le regalas 1 mes gratis por '
+        contenido: Text('A $nombre le regalas 1 mes gratis por '
             'su cumpleaños (30 días).\n\n'
             'Su vencimiento pasa del '
             '${pagadoHastaActual != null ? fmtFecha(pagadoHastaActual) : 'sin vencimiento vigente'} '
             'al $hastaFmt.'),
-        actions: [
+        acciones: [
           TextButton(
             onPressed: () => Navigator.of(ctx).pop(false),
             child: const Text('Cancelar'),

@@ -31,7 +31,7 @@ import '../negocio.dart';
 import '../servicios.dart' as servicios_svc;
 import '../sync.dart';
 import '../cliente_protegido.dart';
-import '../clientes_cli.dart';
+import '../clientes_cli.dart' hide clientePorId; // INTEGRACIÓN 1.48: se usa el clientePorId async de negocio.dart
 import 'app_bar.dart';
 import 'componentes.dart';
 import 'hoja_accion.dart';

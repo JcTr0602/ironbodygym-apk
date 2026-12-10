@@ -19,7 +19,7 @@ import '../app_log.dart';
 import '../errores_sync.dart';
 import '../auth.dart';
 import '../cliente_protegido.dart';
-import '../clientes_cli.dart';
+import '../clientes_cli.dart' hide clientePorId; // INTEGRACIÓN 1.48: se usa el clientePorId async de negocio.dart
 import '../localdb.dart';
 import '../negocio.dart';
 import '../sync.dart';

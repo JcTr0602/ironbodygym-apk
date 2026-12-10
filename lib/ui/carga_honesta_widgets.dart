@@ -10,6 +10,7 @@ import 'package:flutter/material.dart';
 import '../carga_honesta.dart';
 import '../tiempo.dart';
 import 'componentes.dart';
+import 'diseno.dart'; // INTEGRACIÓN 1.48: AppEspacio vive en diseno.dart desde F2S
 
 /// Banda de error que se pinta SOBRE el contenido bueno cuando
 /// una recarga falla: nombra la hora del fallo (La Habana) y

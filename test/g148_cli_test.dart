@@ -111,7 +111,7 @@ void main() {
       const oferta =
           TipoPago(id: 'oferta50', nombre: 'Oferta 50%', monto: 1500, dias: 30);
       final r = tipoInicialPago([oferta, menores], menor: true);
-      expect(r.id, 'menores');
+      expect(r!.id, 'menores');
       expect(r.monto, 3000);
     });
     test('carnet con formato imposible NO bloquea', () {

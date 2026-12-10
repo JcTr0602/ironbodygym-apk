@@ -609,7 +609,7 @@ class _DialogoAprobarAdelantoState
               groupValue: _destinoEfectivo,
               onChanged: _metodo == 'transferencia'
                   ? null
-                  : (v) => setState(() => _destino = v),
+                  : (String? v) => setState(() => _destino = v),
               child: Column(
                 children: [
                   const RadioListTile<String>(

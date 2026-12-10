@@ -13,7 +13,7 @@ import 'package:flutter/material.dart';
 
 import '../auth.dart';
 import '../errores_sync.dart';
-import '../clientes_cli.dart';
+import '../clientes_cli.dart' hide PuntoSerie; // INTEGRACIÓN 1.48: PuntoSerie es la clase de grafico_metrica.dart
 import '../mediciones_cliente.dart';
 import '../negocio.dart' show fmtFecha;
 import '../permisos_entrenador.dart';

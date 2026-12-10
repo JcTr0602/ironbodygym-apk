@@ -1511,20 +1511,20 @@ class _EditorPlanNutricionalState
                     children: [
                       Expanded(
                           child: _campoMacro(_ctrlKcal, 'Kcal',
-                              (puedeEditar && !_guardando)),
+                              (puedeEditar && !_guardando))),
                       const SizedBox(width: 8),
                       Expanded(
                           child: _campoMacro(
                               _ctrlProteina, 'Proteína (g)',
-                              (puedeEditar && !_guardando)),
+                              (puedeEditar && !_guardando))),
                       const SizedBox(width: 8),
                       Expanded(
                           child: _campoMacro(
-                              _ctrlCarbos, 'Carbos (g)', (puedeEditar && !_guardando)),
+                              _ctrlCarbos, 'Carbos (g)', (puedeEditar && !_guardando))),
                       const SizedBox(width: 8),
                       Expanded(
                           child: _campoMacro(
-                              _ctrlGrasas, 'Grasas (g)', (puedeEditar && !_guardando)),
+                              _ctrlGrasas, 'Grasas (g)', (puedeEditar && !_guardando))),
                     ],
                   ),
                 ),
