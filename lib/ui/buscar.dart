@@ -1075,11 +1075,15 @@ class _BuscarScreenState extends State<BuscarScreen>
       // conserva foco y texto) y el RefreshIndicator, que
       // antes solo envolvía la lista, ahora cubre la vista
       // entera, también en vacío.
-      body: RefrescoIron(
-        onRefresh: _actualizar,
-        child: CustomScrollView(
-          controller: _scroll,
-          slivers: [
+      // 1.48 (F2A-01): buscador, franja, filtros, cartel de
+      // frescura, avanzada y barra de selección viven FUERA
+      // del scroll, en una cabecera fija sobre la lista — no
+      // se pierden al bajar (revierte la decisión 1.32 por
+      // mandato de la adjudicación F2-A1; el veredicto visual
+      // final es de Jc en banco). El RefreshIndicator sigue
+      // envolviendo la lista.
+      body: Column(
+        children: [
             // 1.24.2 (cabecera compacta): banner en su variante
             // estrecha y buscador con las acciones en la misma fila
             // (embudo = búsqueda avanzada, orden, densidad y
@@ -1091,11 +1095,10 @@ class _BuscarScreenState extends State<BuscarScreen>
             // cabecera del marco) la banda se queda: es su
             // única voz de sync.
             if (!widget.embebida)
-              const SliverToBoxAdapter(
-                child: SyncBanner(compact: true),
-              ),
-            SliverToBoxAdapter(
-              child:           Padding(
+              const 
+                SyncBanner(compact: true),
+            
+              Padding(
             // 1.38 (G14): la fila del buscador pierde el
             // aire vertical que no aportaba (el campo manda
             // en el alto; los iconos van en densidad
@@ -1192,22 +1195,28 @@ class _BuscarScreenState extends State<BuscarScreen>
               ],
             ),
           ),
-            ),
-            SliverToBoxAdapter(
-              child:           // 1.30 (Oleada D6, UI130-20): fuera el héroe
+            
+              // 1.30 (Oleada D6, UI130-20): fuera el héroe
           // carbón de la 1.25 T51 — en su lugar, la franja
           // de resumen de UNA línea (total + frescura);
           // los conteos por estado viven en el botón
           // «Filtros» y su hoja (1.38 G14: la fila de
           // chips se plegó).
           FranjaResumenLista(
-            principal: '${_conteos['todos'] ?? 0} clientes',
+            // 1.48 (F2A-01): con filtro, búsqueda o rango de
+            // edad activos la franja cuenta lo FILTRADO sobre
+            // el total, no el total a pelo sobre una lista
+            // filtrada (013-02).
+            principal: (_filtro != 'todos' ||
+                    _rangoEdad != 'todas' ||
+                    _q.text.trim().isNotEmpty)
+                ? '${_res.length} de ${_conteos['todos'] ?? 0} clientes'
+                : '${_conteos['todos'] ?? 0} clientes',
             // DES-BU-01: con lista vieja manda el cartel.
             secundario: listaVieja ? null : _frescura,
           ),
-            ),
-            SliverToBoxAdapter(
-              child:           Padding(
+            
+              Padding(
             // 1.38 (G14): los filtros de estado van
             // PLEGADOS (regla de Jc del 2026-11-13: lo
             // ocasional no ocupa fila permanente). Fuera la
@@ -1271,15 +1280,14 @@ class _BuscarScreenState extends State<BuscarScreen>
               ),
             ),
           ),
-            ),
             // Bloque 1: cartel de lista vieja a las 24 h sin bajar
             // cambios (12 h alertaría cada mañana; 24 h no).
             // DES-BU-01: la condición es [listaVieja], calculada
             // al inicio del build (la misma que silencia la
             // frescura de la franja).
             if (listaVieja)
-              SliverToBoxAdapter(
-                child:             Padding(
+              
+                Padding(
               // 1.39 (GC-02): eje de la casa (lg), como el
               // buscador y las tarjetas de esta pantalla.
               padding: const EdgeInsets.fromLTRB(AppEspacio.lg,
@@ -1311,14 +1319,13 @@ class _BuscarScreenState extends State<BuscarScreen>
                 ),
               ),
             ),
-              ),
             // v1.0.15: búsqueda avanzada (notas + rango de edad).
             // 1.24.2: vive tras el botón de embudo de la cabecera
             // (antes un ExpansionTile siempre visible que comía
             // alto de lista aunque no se usara).
             if (_mostrarAvanzada)
-              SliverToBoxAdapter(
-                child:             SwitchListTile(
+              
+                SwitchListTile(
               dense: true,
               visualDensity: VisualDensity.compact,
               title: const Text('Buscar también en notas',
@@ -1329,10 +1336,9 @@ class _BuscarScreenState extends State<BuscarScreen>
                 _buscar();
               },
             ),
-              ),
             if (_mostrarAvanzada)
-              SliverToBoxAdapter(
-                child:             Padding(
+              
+                Padding(
               padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -1342,6 +1348,9 @@ class _BuscarScreenState extends State<BuscarScreen>
                   const SizedBox(height: 4),
                   Wrap(
                     spacing: 6,
+                    // 1.48 (F2A-01): aire vertical entre filas
+                    // de chips de edad (013-19).
+                    runSpacing: 6,
                     children: [
                       _chipEdad('todas', 'Todas'),
                       _chipEdad('menores', '<18 · Menores'),
@@ -1354,11 +1363,10 @@ class _BuscarScreenState extends State<BuscarScreen>
                 ],
               ),
             ),
-              ),
             // 1.24.2: barra de selección múltiple para avisar.
             if (_modoSeleccion)
-              SliverToBoxAdapter(
-                child:             Container(
+              
+                Container(
               color: AppColores.naranja.withValues(alpha: 0.12),
               padding: const EdgeInsets.symmetric(
                   horizontal: AppEspacio.md, vertical: AppEspacio.xs),
@@ -1375,7 +1383,10 @@ class _BuscarScreenState extends State<BuscarScreen>
                         overflow: TextOverflow.ellipsis),
                   ),
                   const Spacer(),
-                  TextButton.icon(
+                  // 1.48 (F2A-01): la acción principal de la
+                  // barra de selección es un botón LLENO, no un
+                  // fantasma (013-14).
+                  FilledButton.icon(
                     icon: const Icon(Icons.chat_rounded, size: 18),
                     label: const Text('Avisar por WhatsApp'),
                     onPressed: _seleccionados.isEmpty
@@ -1393,13 +1404,17 @@ class _BuscarScreenState extends State<BuscarScreen>
                 ],
               ),
             ),
-              ),
             // 1.23 (W1): si el espejo de clientes está vacío
             // habiendo tenido clientes, la tarjeta de diagnóstico
             // va sobre la lista (se auto-oculta si está sano).
-            const SliverToBoxAdapter(
-              child: TarjetaDiagnosticoEspejo(),
-            ),
+            const 
+              TarjetaDiagnosticoEspejo(),
+          Expanded(
+            child: RefrescoIron(
+              onRefresh: _actualizar,
+              child: CustomScrollView(
+                controller: _scroll,
+                slivers: [
             // 1.35 (UI-06): «Recientes» — los últimos
             // clientes abiertos, solo con el campo vacío y
             // fuera del modo selección; al teclear manda el
@@ -1479,7 +1494,18 @@ class _BuscarScreenState extends State<BuscarScreen>
                           ),
                           child: FilaCliente(
                             cliente: c,
-                            compacta: true,
+                            // 1.48 (F2A-01): Recientes usa la
+                            // MISMA fila que el resultado — misma
+                            // densidad elegida y su acción
+                            // principal (cobro por fila) — no una
+                            // fila compacta sin cobro (013-03).
+                            compacta: _compacta,
+                            diasRestantesPre:
+                                diasRestantes(c['pagado_hasta'] as String?),
+                            accionPrincipal: _accionFilaBuscar(c,
+                                dias: diasRestantes(
+                                    c['pagado_hasta'] as String?),
+                                protegido: esVistaProtegida(c)),
                             desambiguar: !esVistaProtegida(c),
                             // ARGON-RESTO-A (D4): la fila
                             // del panel recibe la MISMA
@@ -1593,6 +1619,9 @@ class _BuscarScreenState extends State<BuscarScreen>
             ],
           ],
         ),
+      ),
+          ),
+        ],
       ),
     );
   }
@@ -2063,28 +2092,19 @@ class _BuscarScreenState extends State<BuscarScreen>
           final d = diasRestantes(c['pagado_hasta'] as String?);
           final casa = esCuentaCasa(c);
           final urgente = !casa && (d == null || d <= 7);
-          const meses = [
-            'ene', 'feb', 'mar', 'abr', 'may', 'jun',
-            'jul', 'ago', 'sep', 'oct', 'nov', 'dic'
-          ];
-          String fechaVence() {
-            final f = DateTime.tryParse('${c['pagado_hasta']}');
-            return f == null
-                ? ''
-                : ' · ${f.day} ${meses[f.month - 1]}';
-          }
-
+          // 1.48 (F2A-02): el vencimiento se dice con el
+          // MISMO formato de la fila (chipEstadoFila) — un
+          // solo formato en toda la app (014-02). La Casa
+          // conserva su texto propio.
+          final chipMenu = chipEstadoFila(
+              dias: d,
+              pagadoHasta: c['pagado_hasta'] as String?,
+              enPausa: _enPausaFila(c));
           final estado = casa
               ? 'Cuenta a la Casa · no paga mensualidad'
-              : d == null
-                  ? 'Sin fecha de vencimiento'
-                  : d < 0
-                      ? 'Vencido hace ${d.abs()} '
-                          '${d.abs() == 1 ? 'día' : 'días'}'
-                      : d == 0
-                          ? 'Vence hoy'
-                          : 'Vence en $d ${d == 1 ? 'día' : 'días'}'
-                              '${fechaVence()}';
+              : chipMenu.fecha == null
+                  ? chipMenu.texto
+                  : '${chipMenu.texto} ${chipMenu.fecha}';
           final telLocal = telefonoEfectivoLocal(c);
           final telFmt = telLocal.length == 8
               ? '${telLocal.substring(0, 4)} ${telLocal.substring(4)}'
@@ -2129,6 +2149,31 @@ class _BuscarScreenState extends State<BuscarScreen>
             children: [
               Text(estado, style: AppTexto.secundario),
               const SizedBox(height: AppEspacio.md),
+              // 1.48 (F2A-02, ALTA): el héroe de cobro SOLO
+              // existe si el cliente es cobrable — la Cuenta
+              // a la Casa no paga mensualidad y la pausa
+              // aprobada frena el cobro; para ellos el héroe
+              // es el estado, sin acción de cobro (014-01).
+              if (casa || _enPausaFila(c))
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.symmetric(
+                      horizontal: AppEspacio.lg,
+                      vertical: AppEspacio.md),
+                  decoration: BoxDecoration(
+                    color: AppColores.superficieHundida(ctx),
+                    borderRadius:
+                        BorderRadius.circular(AppRadio.md),
+                    border: Border.all(
+                        color: AppColores.bordeTarjeta(ctx)),
+                  ),
+                  child: Text(
+                      casa
+                          ? 'Cuenta a la Casa · no se le cobra mensualidad'
+                          : 'En congelación · el cobro está en pausa',
+                      style: AppTexto.etiqueta),
+                )
+              else
               // El héroe: Cobrar, a un toque y con el
               // estado de la mensualidad debajo.
               InkWell(
@@ -2239,6 +2284,15 @@ class _BuscarScreenState extends State<BuscarScreen>
       case 'editar':
         await _ejecutarSwipe(accion, c);
       case 'whatsapp':
+        // 1.48 (F2A-02): la vía manual respeta el mismo
+        // corte «ya avisado hoy» que la cadena guiada
+        // (014-07): no se le escribe dos veces el mismo día.
+        final cidWa = (c['id'] as num?)?.toInt();
+        if (cidWa != null && _avisadosHoyIds.contains(cidWa)) {
+          mostrarSnack(context, 'Ya fue avisado hoy.',
+              significado: SignificadoChip.alerta);
+          break;
+        }
         final d = diasRestantes(c['pagado_hasta'] as String?);
         final urgente =
             !esCuentaCasa(c) && (d == null || d <= 7);
@@ -2412,31 +2466,45 @@ class _BuscarScreenState extends State<BuscarScreen>
               Text('${c['nombre'] ?? 'Cliente'}',
                   style: AppTexto.subtitulo),
               Text(detalle, style: AppTexto.secundario),
+              // 1.48 (F2A-02): la pasada enseña el teléfono al
+              // que se escribe (014-05), con el mismo formato
+              // agrupado del menú rápido.
+              Builder(builder: (_) {
+                final telP = telefonoEfectivoLocal(c);
+                final telFmtP = telP.length == 8
+                    ? '${telP.substring(0, 4)} ${telP.substring(4)}'
+                    : telP;
+                return Text('WhatsApp · $telFmtP',
+                    style: AppTexto.secundario);
+              }),
               const SizedBox(height: 12),
               SizedBox(
                 width: double.infinity,
-                child: FilledButton.icon(
+                child: OutlinedButton.icon(
                   icon: const Icon(Icons.chat_rounded),
                   label: const Text('Abrir WhatsApp'),
                   onPressed: () => Navigator.pop(ctx, 'abrir'),
                 ),
               ),
-              Row(
-                children: [
-                  Expanded(
-                    child: OutlinedButton(
-                      onPressed: () => Navigator.pop(ctx, 'avise'),
-                      child: const Text('Ya avisé · Siguiente'),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: OutlinedButton(
-                      onPressed: () => Navigator.pop(ctx, 'saltar'),
-                      child: const Text('Saltar'),
-                    ),
-                  ),
-                ],
+              const SizedBox(height: 8),
+              // 1.48 (F2A-02): el registro «Ya avisé» es la
+              // acción que cierra el paso — botón lleno
+              // principal, no secundario bajo «Abrir
+              // WhatsApp» (014-06).
+              SizedBox(
+                width: double.infinity,
+                child: FilledButton(
+                  onPressed: () => Navigator.pop(ctx, 'avise'),
+                  child: const Text('Ya avisé · Siguiente'),
+                ),
+              ),
+              const SizedBox(height: 8),
+              SizedBox(
+                width: double.infinity,
+                child: OutlinedButton(
+                  onPressed: () => Navigator.pop(ctx, 'saltar'),
+                  child: const Text('Saltar'),
+                ),
               ),
               Center(
                 child: TextButton(
@@ -3564,11 +3632,15 @@ double fraccionBarraAtraso(int dias) =>
 /// pestaña (3 días) para que anillo y chip no contradigan
 /// al rótulo en la pestaña «Al día»; el defecto conserva
 /// los 7 días de las demás superficies.
+/// 1.48 (F2A-02): UNA ventana de «por vencer» para toda la
+/// app: 7 días. Ninguna superficie define la suya (014-10).
+const int kVentanaPorVencerDias = 7;
+
 ({EstadoMembresia estado, String texto, String? fecha}) chipEstadoFila({
   required int? dias,
   required String? pagadoHasta,
   bool enPausa = false,
-  int umbralPorVencer = 7,
+  int umbralPorVencer = kVentanaPorVencerDias,
 }) {
   // Yunque de cambios 1.31 (M1): en pausa aprobada en curso
   // el chip dice la pausa, no el vencimiento que no corre.
@@ -3644,7 +3716,9 @@ String? accionPrincipalBuscar({
   // de esta misma fila ya excluía la pausa).
   if (enPausa) return null;
   if (dias == null || dias < 0) return 'cobrar';
-  if (dias <= 7) return tieneTelefonoWa ? 'avisar' : null;
+  if (dias <= kVentanaPorVencerDias) {
+    return tieneTelefonoWa ? 'avisar' : null;
+  }
   return null;
 }
 

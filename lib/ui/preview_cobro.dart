@@ -147,9 +147,12 @@ class _PreviewCobroScreenState extends State<PreviewCobroScreen> {
                                     fontWeight: FontWeight.w700)),
                           ),
                           if (widget.selloTexto != null)
+                            // 1.48 (F2A-18): el sello del precio
+                            // es un dato NEUTRO — no usa el
+                            // color de alerta (032).
                             ChipEstado.libre(
                               texto: widget.selloTexto!,
-                              color: AppColores.alerta,
+                              color: AppColores.info,
                             ),
                         ],
                       ),
@@ -168,8 +171,13 @@ class _PreviewCobroScreenState extends State<PreviewCobroScreen> {
                       _filaMetodo(context),
                       if (widget.conComprobante) ...[
                         const Divider(),
+                        // 1.48 (F2A-18): en la REVISIÓN el
+                        // comprobante aún no está en cola —
+                        // no se certifica «Adjunto ✓» antes
+                        // de tiempo; la fila dice lo que
+                        // pasará al confirmar (032).
                         _fila(context, 'Comprobante',
-                            'Adjunto ✓'),
+                            'Se adjunta al confirmar'),
                       ],
                       const Divider(),
                       _fila(context, 'Período', widget.periodoTexto),
@@ -214,9 +222,13 @@ class _PreviewCobroScreenState extends State<PreviewCobroScreen> {
                                               AppColores.alerta),
                                       const SizedBox(width: 8),
                                       Expanded(
+                                        // 1.48 (F2A-18): los
+                                        // avisos que mueven el
+                                        // precio no se degradan
+                                        // a texto secundario
+                                        // sobre el tinte (032).
                                         child: Text(aviso,
-                                            style: AppTexto
-                                                .secundario),
+                                            style: AppTexto.cuerpo),
                                       ),
                                     ],
                                   ),

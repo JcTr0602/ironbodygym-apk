@@ -790,10 +790,16 @@ class _PremiosClientesTabState extends State<PremiosClientesTab> {
             style: AppTexto.secundario,
           )
         else ...[
+          // 1.48 (F2A-12): la cifra clave del ciclo
+          // («X de Y días verificados») sale de la prosa
+          // secundaria y manda con rango propio.
           Text(
-            '${tituloLogroPremio(d.logroBarraId!)}: '
+            tituloLogroPremio(d.logroBarraId!),
+            style: AppTexto.subtitulo,
+          ),
+          Text(
             '${d.dias} de ${d.metaDias} días verificados',
-            style: AppTexto.cuerpo,
+            style: AppTexto.titulo,
           ),
           const SizedBox(height: 6),
           LinearProgressIndicator(
@@ -965,8 +971,16 @@ class _PremiosClientesTabState extends State<PremiosClientesTab> {
             else
               Align(
                 alignment: Alignment.centerRight,
-                child: TextButton.icon(
+                // 1.48 (F2A-12): «Anular vale» tiene
+                // consecuencia (deshace un canje con pago):
+                // no queda como enlace fantasma — botón con
+                // borde y color de peligro.
+                child: OutlinedButton.icon(
                   onPressed: _operando ? null : () => _anular(v),
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: AppColores.error,
+                    side: const BorderSide(color: AppColores.error),
+                  ),
                   icon: const Icon(Icons.undo_rounded, size: 18),
                   label: const Text('Anular vale'),
                 ),

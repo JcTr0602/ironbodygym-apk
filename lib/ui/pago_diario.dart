@@ -1126,25 +1126,32 @@ class _PagoDiarioScreenState extends State<PagoDiarioScreen> {
                 ],
               ),
               const SizedBox(height: 16),
-              // Total del día
-              Tarjeta(
-                color: AppColores.naranja,
-                child: Column(
-                  children: [
-                    Text(
-                      '${fmtMonto(total)} CUP',
-                      style: AppTexto.metrica.copyWith(
-                          color: Colors.white),
-                    ),
-                    Text(
-                      '${cantMan + cantTar} pagos en el día',
-                      style: const TextStyle(
-                          color: Colors.white70),
-                    ),
-                  ],
+              // 1.48 (F2A-17): el cero se pinta o se oculta
+              // con UN criterio — la tarjeta «Total 0 CUP»
+              // no vive junto a bloques que sí se ocultan en
+              // cero: sin pagos en el día, no hay tarjeta de
+              // total (031).
+              if (cantMan + cantTar > 0) ...[
+                // Total del día
+                Tarjeta(
+                  color: AppColores.naranja,
+                  child: Column(
+                    children: [
+                      Text(
+                        '${fmtMonto(total)} CUP',
+                        style: AppTexto.metrica.copyWith(
+                            color: Colors.white),
+                      ),
+                      Text(
+                        '${cantMan + cantTar} pagos en el día',
+                        style: const TextStyle(
+                            color: Colors.white70),
+                      ),
+                    ],
+                  ),
                 ),
-              ),
-              const SizedBox(height: 12),
+                const SizedBox(height: 12),
+              ],
               // Desglose por turno. SL-4 · G10-8 (regla de
               // Jc: lo que está en cero no se pinta): la
               // tarjeta de un turno sin cobros no aparece.

@@ -291,6 +291,10 @@ class _PagosPorMetodoState
                     ),
                   ],
                   const SizedBox(height: 24),
+                  // 1.48 (F2A-17): el mismo total de dinero
+                  // tiene el mismo rango (metrica) en el
+                  // registro, el reporte diario y aquí —
+                  // antes aquí salía en tituloPagina (031).
                   Tarjeta(
                     child: Row(
                       mainAxisAlignment:
@@ -302,7 +306,7 @@ class _PagosPorMetodoState
                         ),
                         Text(
                           '${fmtMonto(total)} CUP',
-                          style: AppTexto.tituloPagina.copyWith(color: AppColores.naranja, fontWeight: FontWeight.w700),
+                          style: AppTexto.metrica.copyWith(color: AppColores.naranja, fontWeight: FontWeight.w700),
                         ),
                       ],
                     ),
@@ -346,7 +350,7 @@ class _PagosPorMetodoState
                           ),
                           Text(
                             '${fmtMonto(_efectivoUsd + _transferenciaUsd)} USD',
-                            style: AppTexto.tituloPagina.copyWith(color: AppColores.naranja, fontWeight: FontWeight.w700),
+                            style: AppTexto.metrica.copyWith(color: AppColores.naranja, fontWeight: FontWeight.w700),
                           ),
                         ],
                       ),

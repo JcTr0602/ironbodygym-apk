@@ -86,7 +86,11 @@ class _InscribirScreenState extends State<InscribirScreen> {
   // antes se creaba dentro de build y el FutureBuilder se reiniciaba
   // (con su parpadeo) en cada reconstrucción.
   late Future<Map<String, double>> _preciosFut;
-  String _sexo = 'M';
+  // 1.48 (F2A-09): el sexo NO nace precontestado como
+  // «Masculino» — nace sin elegir y los chips nacen sin
+  // selección; si no se elige, el payload lleva null (la
+  // ficha ya pinta «—» para el sexo sin dato).
+  String _sexo = '';
   String _periodo = 'mensual';
   int _meses = 1;
   List<TipoPago> _tiposCustom = [];
@@ -530,17 +534,30 @@ class _InscribirScreenState extends State<InscribirScreen> {
           // cambiar período/método/monto, no salta.
           child: AnimatedSwitcher(
             duration: AppMovimiento.corta,
-            child: Text(
-              '${_etiquetaPeriodo()} · '
-              '${fmtMonto(_montoPeriodo(pr))} CUP · '
-              '${_metodoPago == 'transferencia' ? 'Transferencia' : 'Efectivo'}'
-              '${_inicioEsExcepcion ? ' · comenzó el ${fmtFecha(_inicioIso)}' : ''}'
-              '${vence != null ? ' · vence el $vence' : ''}',
+            // 1.48 (F2A-09): la cifra de dinero es la HÉROE
+            // del resumen — su propia línea en grande; el
+            // período, el método y el vencimiento van en la
+            // línea secundaria, no todo en un único texto
+            // secundario al mismo peso.
+            child: Column(
               key: ValueKey(
                   '${_etiquetaPeriodo()}|${_montoPeriodo(pr)}|$_metodoPago|$_inicioIso|$vence'),
-              style: AppTexto.secundario
-                  .copyWith(fontWeight: FontWeight.w700),
-              textAlign: TextAlign.center,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  '${fmtMonto(_montoPeriodo(pr))} CUP',
+                  style: AppTexto.titulo,
+                  textAlign: TextAlign.center,
+                ),
+                Text(
+                  '${_etiquetaPeriodo()} · '
+                  '${_metodoPago == 'transferencia' ? 'Transferencia' : 'Efectivo'}'
+                  '${_inicioEsExcepcion ? ' · comenzó el ${fmtFecha(_inicioIso)}' : ''}'
+                  '${vence != null ? ' · vence el $vence' : ''}',
+                  style: AppTexto.secundario,
+                  textAlign: TextAlign.center,
+                ),
+              ],
             ),
           ),
         );
@@ -800,7 +817,11 @@ class _InscribirScreenState extends State<InscribirScreen> {
         context,
         nombre: nombre,
         esCasa: true,
-        sexo: _sexo == 'F' ? 'Femenino' : 'Masculino',
+        sexo: _sexo == 'F'
+            ? 'Femenino'
+            : _sexo == 'M'
+                ? 'Masculino'
+                : 'Sin especificar',
         telefono: tel,
         carnet: carnet,
         fotoPath: _foto?.path,
@@ -810,7 +831,7 @@ class _InscribirScreenState extends State<InscribirScreen> {
       try {
         final payloadCasa = <String, dynamic>{
           'nombre': nombre,
-          'sexo': _sexo,
+          'sexo': _sexo.isEmpty ? null : _sexo,
           'telefono': tel.isEmpty ? null : tel,
           'carnet': carnet.isEmpty ? null : carnet,
           // Fecha de negocio en hora de La Habana (regla de la casa).
@@ -920,7 +941,7 @@ class _InscribirScreenState extends State<InscribirScreen> {
       String? fotoPath = _foto?.path;
       final payload = <String, dynamic>{
         'nombre': nombre,
-        'sexo': _sexo,
+        'sexo': _sexo.isEmpty ? null : _sexo,
         'periodo': _periodo,
         'meses': _meses,
         // Argón P1#5-parte: `dias` también cuando el periodo es
@@ -1930,14 +1951,42 @@ class _InscribirScreenState extends State<InscribirScreen> {
                       const SizedBox(
                           height: AppEspacio.md),
                       if (_foto != null)
-                        ClipRRect(
-                          borderRadius:
-                              BorderRadius.circular(
-                                  AppRadio.md),
-                          child: Image.file(_foto!,
-                              height: 200,
-                              width: double.infinity,
-                              fit: BoxFit.cover),
+                        // 1.48 (F2A-10): la foto de inscripción
+                        // se puede ver COMPLETA al tocarla, no
+                        // solo el recorte cover de 200 dp
+                        // (024-04).
+                        GestureDetector(
+                          onTap: () => showDialog<void>(
+                            context: context,
+                            builder: (ctx) => Dialog(
+                              child: Column(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Flexible(
+                                    child: Image.file(_foto!,
+                                        fit: BoxFit.contain),
+                                  ),
+                                  Align(
+                                    alignment: Alignment.centerRight,
+                                    child: TextButton(
+                                      onPressed: () =>
+                                          Navigator.pop(ctx),
+                                      child: const Text('Cerrar'),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                          child: ClipRRect(
+                            borderRadius:
+                                BorderRadius.circular(
+                                    AppRadio.md),
+                            child: Image.file(_foto!,
+                                height: 200,
+                                width: double.infinity,
+                                fit: BoxFit.cover),
+                          ),
                         ),
                       if (_foto != null)
                         const SizedBox(

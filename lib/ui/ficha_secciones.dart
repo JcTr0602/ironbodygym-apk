@@ -646,8 +646,14 @@ class CabeceraFicha extends StatelessWidget {
           // plana sin período también mide 4). Animada
           // hasta su valor, como el anillo al volver de
           // un cobro, con la misma semántica.
+          // 1.48 (F2A-08): sin fracción de período la barra
+          // pinta solo el CARRIL (vacía), no una barra llena
+          // en el color del estado (022-04).
           fraccionPeriodo == null
-              ? Container(height: 4, color: colorMarco)
+              ? Container(
+                  height: 4,
+                  color: AppColores.grafitoTactico
+                      .withValues(alpha: 0.35))
               : TweenAnimationBuilder<double>(
                   duration: AppMovimiento.larga,
                   curve: AppMovimiento.curvaSuave,
@@ -795,6 +801,11 @@ class FilaInfoFicha extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // 1.48 (F2A-08): la fila protege sus ceros — un valor
+    // vacío o «—» no se pinta: la fila no existe (022-11).
+    if (valor.trim().isEmpty || valor.trim() == '—') {
+      return const SizedBox.shrink();
+    }
     // Etapa 4 · F3: hairline inferior sutil entre filas.
     return Container(
       decoration: BoxDecoration(
@@ -1449,7 +1460,10 @@ class FilaTimelineFicha extends StatelessWidget {
                   Row(
                     children: [
                       Expanded(
-                        child: Text('${e['titulo']}',
+                        // 1.48 (F2A-08): título/subtítulo
+                        // jamás pintan el literal «null»
+                        // (022-25).
+                        child: Text('${e['titulo'] ?? ''}',
                             style: AppTexto.cuerpo),
                       ),
                       // 1.36 H-C1 (136-511): el trailing va
@@ -1526,7 +1540,7 @@ class FilaTimelineFicha extends StatelessWidget {
                         ),
                     ],
                   ),
-                  Text('${e['subtitulo']}',
+                  Text('${e['subtitulo'] ?? ''}',
                       style: AppTexto.secundario),
                   // T4 (1.20): chip de conciliación en pagos
                   // por transferencia (el histórico también se
@@ -1626,8 +1640,14 @@ class LineaPeriodoFicha extends StatelessWidget {
                 ? 'Vencido hace ${-diasRest} día${-diasRest == 1 ? '' : 's'}'
                 : diasRest == 0
                     ? 'Vence hoy'
-                    : 'Quedan $diasRest días '
-                        '${total <= 7 ? 'de la semana pagada' : total <= 15 ? 'de la quincena pagada' : total <= 31 ? 'del mes pagado' : 'del período pagado'}',
+                    // 1.48 (F2A-08): gramática del singular —
+                    // «Queda 1 día», no «Quedan 1 días»
+                    // (022-23).
+                    : diasRest == 1
+                        ? 'Queda 1 día '
+                            '${total <= 7 ? 'de la semana pagada' : total <= 15 ? 'de la quincena pagada' : total <= 31 ? 'del mes pagado' : 'del período pagado'}'
+                        : 'Quedan $diasRest días '
+                            '${total <= 7 ? 'de la semana pagada' : total <= 15 ? 'de la quincena pagada' : total <= 31 ? 'del mes pagado' : 'del período pagado'}',
         style: AppTexto.secundario,
       ),
     );
@@ -1777,8 +1797,12 @@ String textoResumenMesFicha({
   required int nMovimientos,
 }) {
   final partes = <String>[
+    // 1.48 (F2A-08): un mes de solo cortesías no pinta
+    // «0 CUP» — el importe solo va si suma (022-17).
     if (nPagos > 0)
-      '$nPagos pago${nPagos == 1 ? '' : 's'} · ${fmtMonto(sumaPagos)} CUP',
+      sumaPagos > 0
+          ? '$nPagos pago${nPagos == 1 ? '' : 's'} · ${fmtMonto(sumaPagos)} CUP'
+          : '$nPagos pago${nPagos == 1 ? '' : 's'}',
     if (nVentas > 0)
       // N141-02-05 (pieza hermana): solo las monedas con
       // importe — un mes de ventas solo en USD se leía

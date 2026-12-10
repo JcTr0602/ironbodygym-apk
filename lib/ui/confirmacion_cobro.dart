@@ -403,8 +403,27 @@ class _ConfirmacionOperacionScreenState
 
   @override
   Widget build(BuildContext context) {
+    // 1.48 (F2A-14, ALTA): las filas del ticket con valor
+    // vacío o «—» no se pintan (028: filas vacías fuera).
+    final detallesVisibles = widget.detalles
+        .where((d) => d.valor.trim().isNotEmpty && d.valor.trim() != '—')
+        .toList();
     return Scaffold(
       backgroundColor: AppColores.fondo(context),
+      // 1.48 (F2A-14, ALTA): la salida principal
+      // («Entendido») vive en una BARRA FIJA inferior —
+      // nunca enterrada al final del scroll bajo las
+      // acciones secundarias (028-01).
+      bottomNavigationBar: SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(48, AppEspacio.sm, 48, AppEspacio.md),
+          child: BotonPrimario(
+            texto: 'Entendido',
+            onPressed: () => Navigator.of(context)
+                .pop(_deshecho ? 'deshecho' : null),
+          ),
+        ),
+      ),
       body: SafeArea(
         child: Center(
           child: SingleChildScrollView(
@@ -492,17 +511,17 @@ class _ConfirmacionOperacionScreenState
                           // — línea punteada con las muescas
                           // laterales del ticket rasgado.
                           const _CorteTicket(),
-                          if (widget.detalles.isNotEmpty)
+                          if (detallesVisibles.isNotEmpty)
                             Padding(
                               padding: const EdgeInsets.fromLTRB(16, 0, 16, 4),
                               child: Column(
                                 children: [
                                   for (var i = 0;
-                                      i < widget.detalles.length;
+                                      i < detallesVisibles.length;
                                       i++) ...[
                                     if (i > 0) const Divider(),
-                                    _fila(context, widget.detalles[i].etiqueta,
-                                        widget.detalles[i].valor),
+                                    _fila(context, detallesVisibles[i].etiqueta,
+                                        detallesVisibles[i].valor),
                                   ],
                                 ],
                               ),
@@ -790,16 +809,9 @@ class _ConfirmacionOperacionScreenState
                     ),
                   ),
                 ),
-                Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 48),
-                  child: BotonPrimario(
-                    texto: 'Entendido',
-                    // P-GES-25 (1.48): si se deshizo, la
-                    // salida lleva el resultado de siempre.
-                    onPressed: () => Navigator.of(context)
-                        .pop(_deshecho ? 'deshecho' : null),
-                  ),
-                ),
+                // 1.48 (F2A-14): la salida «Entendido» ya no
+                // vive al final del scroll: está en la barra
+                // fija inferior del Scaffold (ver arriba).
                 const SizedBox(height: AppEspacio.xl),
               ],
             ),

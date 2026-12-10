@@ -211,6 +211,9 @@ class _FichaAccesoScreenState extends State<FichaAccesoScreen> {
         nombre,
         acciones: [
           IconButton(
+            // 1.48 (F2A-06): el refresco de la AppBar se
+            // anuncia con tooltip (020-20).
+            tooltip: 'Actualizar datos del acceso',
             icon: const Icon(Icons.refresh_rounded),
             onPressed: _cargando ? null : _cargar,
           ),
@@ -364,21 +367,34 @@ class _FichaAccesoScreenState extends State<FichaAccesoScreen> {
               ),
             ],
           ),
-          _dato('Teléfono', '${a['telefono'] ?? '—'}'),
-          _dato('Último acceso',
-              '${tiempoRelativo(a['ultimo_acceso_en']?.toString())} (${_fmtFecha(a['ultimo_acceso_en'])})'),
-          _dato('Total de accesos', '${a['total_accesos'] ?? 0}'),
-          _dato('Dispositivo', '${a['ultimo_dispositivo'] ?? '—'}'),
-          _dato('Versión de la app', '${a['ultima_app_version'] ?? '—'}'),
+          // 1.48 (F2A-06): las ausencias NO se pintan con
+          // guiones ni ceros inventados — la fila sin dato
+          // se omite, como ya hacían Motivo de bloqueo y
+          // Revocado el (020-12).
+          if ('${a['telefono'] ?? ''}'.trim().isNotEmpty)
+            _dato('Teléfono', '${a['telefono']}'),
+          if (a['ultimo_acceso_en'] != null)
+            _dato('Último acceso',
+                '${tiempoRelativo(a['ultimo_acceso_en']?.toString())} (${_fmtFecha(a['ultimo_acceso_en'])})'),
+          if (((a['total_accesos'] as num?) ?? 0) > 0)
+            _dato('Total de accesos', '${a['total_accesos']}'),
+          if ('${a['ultimo_dispositivo'] ?? ''}'.trim().isNotEmpty)
+            _dato('Dispositivo', '${a['ultimo_dispositivo']}'),
+          if ('${a['ultima_app_version'] ?? ''}'.trim().isNotEmpty)
+            _dato('Versión de la app', '${a['ultima_app_version']}'),
           _dato('Acceso creado',
-              '${_fmtFecha(a['created_at'])} · por ${a['creado_por'] ?? '—'}'),
-          _dato('PIN cambiado', _fmtFecha(a['pin_cambiado_en'])),
+              a['creado_por'] == null
+                  ? _fmtFecha(a['created_at'])
+                  : '${_fmtFecha(a['created_at'])} · por ${a['creado_por']}'),
+          if (a['pin_cambiado_en'] != null)
+            _dato('PIN cambiado', _fmtFecha(a['pin_cambiado_en'])),
           _dato('PIN temporal sin cambiar',
               a['debe_cambiar_pin'] == true ? 'Sí' : 'No'),
           _dato('Cambio de PIN forzado',
               a['forzar_cambio_pin'] == true ? 'Sí' : 'No'),
-          _dato('Intentos fallidos',
-              '${a['intentos_fallidos'] ?? 0} · último: ${_fmtFecha(a['ultimo_intento_fallido_en'])}'),
+          if (((a['intentos_fallidos'] as num?) ?? 0) > 0)
+            _dato('Intentos fallidos',
+                '${a['intentos_fallidos']} · último: ${_fmtFecha(a['ultimo_intento_fallido_en'])}'),
           if (a['motivo_bloqueo'] != null)
             _dato('Motivo de bloqueo', '${a['motivo_bloqueo']}'),
           if (a['bloqueado_hasta'] != null)

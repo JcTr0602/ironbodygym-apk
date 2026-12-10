@@ -15,7 +15,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import '../auth.dart';
 import '../config.dart';
 import '../errores_sync.dart' show mensajeErrorAmable;
-import '../negocio.dart' show clientePorId, esCuentaCasa;
+import '../negocio.dart' show clientePorId, esCuentaCasa, fmtMonto;
 import 'diseno.dart';
 import 'horario_gym.dart';
 
@@ -136,20 +136,13 @@ String? textoSeguro(Object? v) => v?.toString();
 Map<String, dynamic> mapaSeguro(Object? v) =>
     v is Map ? Map<String, dynamic>.from(v) : <String, dynamic>{};
 
-/// Formatea un monto sin el «.0» que ensuciaba la previa: enteros sin
-/// decimales; con decimales, hasta 2 y sin ceros de relleno a la derecha.
-String formatoMonto(Object? v) {
-  if (v == null) return '—';
-  final n = v is num ? v.toDouble() : double.tryParse('$v');
-  if (n == null) return '$v';
-  if (n == n.roundToDouble()) return '${n.toInt()}';
-  var s = n.toStringAsFixed(2);
-  while (s.endsWith('0')) {
-    s = s.substring(0, s.length - 1);
-  }
-  if (s.endsWith('.')) s = s.substring(0, s.length - 1);
-  return s;
-}
+/// 1.48 (F2A-13): el dinero de la vista previa usa el
+/// formato ÚNICO de la casa (fmtMonto: miles con «.» y
+/// decimales con «,») — la previa tenía su propio formato
+/// sin agrupar («2000», «35.5») y un valor no numérico se
+/// pintaba tal cual como si fuera dinero. Un valor
+/// ausente o no numérico se lee «—», nunca como cifra.
+String formatoMonto(Object? v) => fmtMonto(v);
 
 /// 'YYYY-MM-DD' → 'DD/MM/YYYY' (si no parsea, devuelve el texto tal cual).
 String fechaHumana(Object? v) {

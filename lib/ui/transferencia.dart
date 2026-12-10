@@ -331,8 +331,12 @@ class TarjetaDatosTransferir extends StatelessWidget {
           IconButton(
             icon: const Icon(Icons.copy_rounded, size: 18),
             color: AppColores.textoSobreOscuroSuave,
-            tooltip: 'Copiar número',
-            onPressed: () => _copiar(context, digitos, 'Número'),
+            // 1.48 (F2A-18): copiar NOMBRA la tarjeta
+            // (BANDEC/BPA) en el tooltip y en el aviso —
+            // no un genérico «Número» (032).
+            tooltip: 'Copiar número de la tarjeta $etiqueta',
+            onPressed: () =>
+                _copiar(context, digitos, 'Tarjeta $etiqueta'),
           ),
         ],
       ),
@@ -378,9 +382,14 @@ class TarjetaDatosTransferir extends StatelessWidget {
               ],
               if (movil.trim().isNotEmpty) ...[
                 const SizedBox(height: AppEspacio.xs),
+                // 1.48 (F2A-18): el móvil de confirmación es
+                // un DATO DE PAGO, no texto accesorio — va
+                // con el mismo peso que los números de
+                // tarjeta (032).
                 Text('Móvil para confirmar: ${movil.trim()}',
-                    style: AppTexto.cuerpo.copyWith(
-                        color: AppColores.textoSobreOscuroSuave)),
+                    style: AppTexto.subtitulo.copyWith(
+                        color: AppColores.textoSobreOscuro,
+                        letterSpacing: 1.0)),
               ],
             ],
           ),
@@ -394,7 +403,10 @@ class TarjetaDatosTransferir extends StatelessWidget {
               Expanded(
                 child: OutlinedButton.icon(
                   icon: const Icon(Icons.chat_rounded, size: 18),
-                  label: const Text('WhatsApp'),
+                  // 1.48 (F2A-18): el botón nombra la ACCIÓN
+                  // (enviar los datos al cliente), no solo
+                  // el canal (032).
+                  label: const Text('Enviar por WhatsApp'),
                   onPressed: () => _enviar(context, porWhatsapp: true),
                 ),
               ),
@@ -402,7 +414,7 @@ class TarjetaDatosTransferir extends StatelessWidget {
               Expanded(
                 child: OutlinedButton.icon(
                   icon: const Icon(Icons.sms_rounded, size: 18),
-                  label: const Text('SMS'),
+                  label: const Text('Enviar por SMS'),
                   onPressed: () => _enviar(context, porWhatsapp: false),
                 ),
               ),

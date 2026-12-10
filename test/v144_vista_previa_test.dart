@@ -75,21 +75,25 @@ void main() {
   });
 
   group('formatoMonto', () {
-    test('enteros sin decimales (el bug «2000.0» no vuelve)', () {
-      expect(formatoMonto(2000.0), '2000');
+    // 1.48 (F2A-13): contrato ACTUALIZADO a lo adjudicado —
+    // el dinero de la previa usa el formato único de la
+    // casa (fmtMonto): miles agrupados con «.» y decimales
+    // con «,»; lo no numérico no se pinta como dinero.
+    test('enteros con el formato de la casa (miles con «.»)', () {
+      expect(formatoMonto(2000.0), '2.000');
       expect(formatoMonto(35), '35');
-      expect(formatoMonto('2500'), '2500');
+      expect(formatoMonto('2500'), '2.500');
     });
 
-    test('decimales reales se conservan sin relleno', () {
-      expect(formatoMonto(35.5), '35.5');
-      expect(formatoMonto(35.55), '35.55');
-      expect(formatoMonto(0.25), '0.25');
+    test('decimales con «,» de la casa', () {
+      expect(formatoMonto(35.5), '35,5');
+      expect(formatoMonto(35.55), '35,55');
+      expect(formatoMonto(0.25), '0,25');
     });
 
-    test('nulo y no numérico', () {
+    test('nulo y no numérico no se pintan como dinero', () {
       expect(formatoMonto(null), '—');
-      expect(formatoMonto('abc'), 'abc');
+      expect(formatoMonto('abc'), '—');
     });
   });
 

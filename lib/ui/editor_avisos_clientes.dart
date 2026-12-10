@@ -514,6 +514,31 @@ class _EditorAvisosClientesScreenState
                                   children: [
                                     Text(a.titulo,
                                         style: AppTexto.subtitulo),
+                                    // 1.48 (F2A-05): importante
+                                    // y caducado se leen en
+                                    // TEXTO, no solo en el
+                                    // icono y el color (019-10).
+                                    if (a.importante ||
+                                        (a.fechaFin != null &&
+                                            a.fechaFin!.compareTo(
+                                                    hoyHabanaIso()) <
+                                                0)) ...[
+                                      const SizedBox(height: 2),
+                                      Text(
+                                        [
+                                          if (a.importante)
+                                            'Importante',
+                                          if (a.fechaFin != null &&
+                                              a.fechaFin!.compareTo(
+                                                      hoyHabanaIso()) <
+                                                  0)
+                                            'Caducado',
+                                        ].join(' · '),
+                                        style: AppTexto.etiqueta
+                                            .copyWith(
+                                                color: AppColores.error),
+                                      ),
+                                    ],
                                     const SizedBox(height: 2),
                                     Text(a.cuerpo,
                                         style: AppTexto.secundario,
@@ -918,8 +943,11 @@ class _FormularioAvisoScreenState extends State<_FormularioAvisoScreen> {
           const SizedBox(height: AppEspacio.lg),
           ElevatedButton(
             onPressed: _guardando ? null : _guardar,
+            // 1.48 (F2A-05): el «guardando» nombra la
+            // operación REAL — al editar no se «publica»,
+            // se guardan cambios (019-13).
             child: Text(_guardando
-                ? 'Publicando…'
+                ? (esEdicion ? 'Guardando cambios…' : 'Publicando…')
                 : (esEdicion ? 'Guardar cambios' : 'Publicar aviso')),
           ),
           if (esEdicion) ...[

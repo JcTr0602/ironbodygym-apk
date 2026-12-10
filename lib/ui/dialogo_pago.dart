@@ -1230,6 +1230,31 @@ class _DialogoPaso1PagoState extends State<_DialogoPaso1Pago> {
               ),
             ),
             const SizedBox(height: 8),
+            const Text('Método:'), // 1.48 (F2A-15): el método que determina el precio se elige ANTES de enseñar precios — el selector sube sobre el de Período (029).
+            Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                if (aceptaEfectivo)
+                  ChoiceChip(
+                      label: const Text('Efectivo'),
+                      avatar: const Icon(Icons.payments_rounded,
+                          size: 18),
+                      selected: metodo == 'efectivo',
+                      onSelected: (_) =>
+                          setState(() => metodo = 'efectivo')),
+                if (aceptaEfectivo && aceptaTransfer)
+                  const SizedBox(width: 8),
+                if (aceptaTransfer)
+                  ChoiceChip(
+                      label: const Text('Transferencia'),
+                      avatar: const Icon(
+                          Icons.smartphone_rounded,
+                          size: 18),
+                      selected: metodo == 'transferencia',
+                      onSelected: (_) => setState(
+                          () => metodo = 'transferencia')),
+              ],
+            ),
             const Text('Período:'),
             SelectorIron<String>(
               // Pieza 3 (1.48): si los meses vinieron de la
@@ -1386,31 +1411,6 @@ class _DialogoPaso1PagoState extends State<_DialogoPaso1Pago> {
               ),
             ],
             const SizedBox(height: 8),
-            const Text('Método:'),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                if (aceptaEfectivo)
-                  ChoiceChip(
-                      label: const Text('Efectivo'),
-                      avatar: const Icon(Icons.payments_rounded,
-                          size: 18),
-                      selected: metodo == 'efectivo',
-                      onSelected: (_) =>
-                          setState(() => metodo = 'efectivo')),
-                if (aceptaEfectivo && aceptaTransfer)
-                  const SizedBox(width: 8),
-                if (aceptaTransfer)
-                  ChoiceChip(
-                      label: const Text('Transferencia'),
-                      avatar: const Icon(
-                          Icons.smartphone_rounded,
-                          size: 18),
-                      selected: metodo == 'transferencia',
-                      onSelected: (_) => setState(
-                          () => metodo = 'transferencia')),
-              ],
-            ),
             // F1 (1.20): comprobante opcional de la
             // transferencia (foto de la captura del banco).
             if (metodo == 'transferencia') ...[
@@ -1496,7 +1496,34 @@ class _DialogoPaso1PagoState extends State<_DialogoPaso1Pago> {
               else
                 Row(
                   children: [
-                    ClipRRect(
+                    // 1.48 (F2A-15): la miniatura del
+                    // comprobante se puede AMPLIAR al tocarla
+                    // — una miniatura de 40×40 no certifica
+                    // nada (029).
+                    GestureDetector(
+                      onTap: () => showDialog<void>(
+                        context: context,
+                        builder: (ctx) => Dialog(
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Flexible(
+                                child: Image.file(
+                                    File(comprobanteRuta!),
+                                    fit: BoxFit.contain),
+                              ),
+                              Align(
+                                alignment: Alignment.centerRight,
+                                child: TextButton(
+                                  onPressed: () => Navigator.pop(ctx),
+                                  child: const Text('Cerrar'),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                      child: ClipRRect(
                       borderRadius: BorderRadius.circular(6),
                       child: Image.file(
                         File(comprobanteRuta!),
@@ -1514,6 +1541,7 @@ class _DialogoPaso1PagoState extends State<_DialogoPaso1Pago> {
                                     Icons.image_rounded,
                                     size: 40),
                       ),
+                    ),
                     ),
                     const SizedBox(width: 8),
                     const Expanded(
@@ -1548,8 +1576,12 @@ class _DialogoPaso1PagoState extends State<_DialogoPaso1Pago> {
                 key: ValueKey('${s.monto}|$nuevo'),
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
+                  // 1.48 (F2A-15): en el Resumen el dinero
+                  // manda — el monto va en rango de título,
+                  // no al mismo peso que el vencimiento
+                  // (029).
                   Text('Monto: ${fmtMonto(s.monto)} CUP',
-                      style: AppTexto.cifraFila),
+                      style: AppTexto.titulo),
                   Text('Nuevo vencimiento: ${fmtFecha(nuevo)}',
                       style: AppTexto.cifraFila),
                 ],
