@@ -274,23 +274,37 @@ class _PilarNegocioState extends State<PilarNegocio> {
 
   Widget _filaEnlaces(
       List<(String, IconData, VoidCallback)> enlaces) {
+    // F2E-35: los enlaces del pilar son FILAS-puerta en
+    // Tarjeta (insignia + título + chevron), como el resto
+    // de destinos — fuera el ActionChip suelto permanente
+    // sobre la pestaña («Registrar gasto» del entrenador
+    // pesaba distinto que la fila del dueño hacia la
+    // misma pantalla).
     return Padding(
       padding: const EdgeInsets.fromLTRB(
           AppEspacio.lg, AppEspacio.md, AppEspacio.lg, 0),
-      child: Wrap(
-        spacing: AppEspacio.sm,
-        runSpacing: AppEspacio.sm,
+      child: Column(
         children: [
           for (final (titulo, icono, accion) in enlaces)
-            ActionChip(
-              avatar: Icon(icono, size: 18),
-              label: Text(titulo),
-              // 1.32 (integración, RD-5): enlaces de uso
-              // diario del Pilar 4 («Cierre de mes»,
-              // «Registrar gasto»…): objetivo táctil
-              // acolchado de 48 en vez de los ≈36 visuales.
-              materialTapTargetSize: MaterialTapTargetSize.padded,
-              onPressed: accion,
+            Padding(
+              padding:
+                  const EdgeInsets.only(bottom: AppEspacio.sm),
+              child: Tarjeta(
+                onTap: accion,
+                child: Row(
+                  children: [
+                    IconoModuloBadge.naranja(icono),
+                    const SizedBox(width: AppEspacio.md),
+                    Expanded(
+                      child:
+                          Text(titulo, style: AppTexto.cuerpo),
+                    ),
+                    Icon(Icons.chevron_right_rounded,
+                        color:
+                            AppColores.textoSecundario(context)),
+                  ],
+                ),
+              ),
             ),
         ],
       ),
