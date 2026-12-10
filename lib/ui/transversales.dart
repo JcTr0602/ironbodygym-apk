@@ -289,3 +289,60 @@ class ZonaRiesgo extends StatelessWidget {
     );
   }
 }
+
+// ---------------------------------------------------------------------------
+// F3B-24 · Confirmaciones: la consecuencia va en el botón
+// ---------------------------------------------------------------------------
+
+/// Confirmación destructiva de la casa sobre [DialogoApp]:
+/// el título es verbo + persona, la PRIMERA línea del cuerpo
+/// es la consecuencia crítica (importe exacto, conteo,
+/// duración) y el botón destructivo la nombra en corto
+/// ([etiquetaBoton], p. ej. «Purgar 12 caducados» o
+/// «Suspender a Ana») en vez de un «Confirmar» genérico.
+/// Devuelve true solo si se pulsa el botón destructivo.
+Future<bool> mostrarConfirmacionConsecuencia(
+  BuildContext context, {
+  required String titulo,
+  required String consecuencia,
+  required String etiquetaBoton,
+  String? detalle,
+  String cancelar = 'Cancelar',
+  IconData icono = Icons.warning_amber_rounded,
+}) async {
+  final ok = await showDialog<bool>(
+    context: context,
+    builder: (ctx) => DialogoApp(
+      titulo: titulo,
+      iconoTitulo: icono,
+      colorIconoTitulo: AppColores.error,
+      contenido: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(consecuencia,
+              style: AppTexto.cuerpo
+                  .copyWith(fontWeight: FontWeight.w600)),
+          if (detalle != null && detalle.isNotEmpty) ...[
+            const SizedBox(height: AppEspacio.sm),
+            Text(detalle, style: AppTexto.secundario),
+          ],
+        ],
+      ),
+      acciones: [
+        BotonSecundario(
+          texto: cancelar,
+          expandido: false,
+          onPressed: () => Navigator.pop(ctx, false),
+        ),
+        BotonPeligro(
+          texto: etiquetaBoton,
+          icono: null,
+          expandido: false,
+          onPressed: () => Navigator.pop(ctx, true),
+        ),
+      ],
+    ),
+  );
+  return ok == true;
+}
