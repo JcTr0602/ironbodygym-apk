@@ -94,7 +94,7 @@ class FotoInvitadosInicio {
   /// hasta agotar y esta lista ES el universo completo —
   /// el «100+» convivía con un monto que sumaba los 150
   /// reales y con la señal de Home, que contaba exacto.
-  String get reportesTxt => '$reportes';
+  String get reportesTxt => fmtMonto(reportes);
 
   /// D2: el dinero en juego de los reportes pendientes.
   double get montoReportes =>
@@ -163,17 +163,25 @@ resolverResumenPaseInvitados({
 }
 
 /// Una celda tocable de la rejilla (D1/D11): su filtro de
-/// la lista (`null` = abre la bandeja de reportes).
+/// la lista. (Nota F2D-21/077-14: ninguna celda emite hoy
+/// filtro null; si llegara, `_celda` abre la lista en
+/// «todos» — la bandeja es destino de la fila de reportes
+/// y de los segmentos plegados, no de las celdas.)
 class CeldaInvitadosInicio {
   final String id;
   final String valorTxt;
   final String etiqueta;
   final String? filtro;
+
+  /// F2D-21 (077-08): urgencia ≠ volumen — las celdas que
+  /// vencen se distinguen visualmente de los contadores.
+  final bool urgente;
   const CeldaInvitadosInicio({
     required this.id,
     required this.valorTxt,
     required this.etiqueta,
     required this.filtro,
+    this.urgente = false,
   });
 }
 
@@ -186,39 +194,45 @@ class CeldaInvitadosInicio {
 List<CeldaInvitadosInicio> celdasInvitadosInicio(FotoInvitadosInicio foto) {
   final r = foto.resumen;
   if (r == null) return const [];
+  // F2D-21 (077-11/077-12): las etiquetas nombran el
+  // subconjunto («cuentas de invitados…») y los contadores
+  // llevan el formato de miles de la casa (fmtMonto), como
+  // el dinero de la misma tarjeta — fuera el «1000» crudo.
   return [
     if (r.plusPorVencer > 0)
       CeldaInvitadosInicio(
         id: 'plus_por_vencer',
-        valorTxt: '${r.plusPorVencer}',
+        valorTxt: fmtMonto(r.plusPorVencer),
         etiqueta: 'Plus por vencer',
         filtro: 'plus_por_vencer',
+        urgente: true,
       ),
     if (r.porExpirar > 0)
       CeldaInvitadosInicio(
         id: 'por_expirar',
-        valorTxt: '${r.porExpirar}',
-        etiqueta: 'Cuentas por expirar',
+        valorTxt: fmtMonto(r.porExpirar),
+        etiqueta: 'Cuentas de invitados por expirar',
         filtro: 'por_expirar',
+        urgente: true,
       ),
     if (r.total > 0)
       CeldaInvitadosInicio(
         id: 'todos',
-        valorTxt: '${r.total}',
+        valorTxt: fmtMonto(r.total),
         etiqueta: 'Invitados',
         filtro: 'todos',
       ),
     if (r.nuevos > 0)
       CeldaInvitadosInicio(
         id: 'nuevos',
-        valorTxt: '${r.nuevos}',
+        valorTxt: fmtMonto(r.nuevos),
         etiqueta: 'Nuevos (7 días)',
         filtro: 'nuevos',
       ),
     if (r.plus > 0)
       CeldaInvitadosInicio(
         id: 'plus',
-        valorTxt: '${r.plus}',
+        valorTxt: fmtMonto(r.plus),
         etiqueta: 'Plus activos',
         filtro: 'plus',
       ),
@@ -248,21 +262,23 @@ List<SegmentoPlegadoInvitados> segmentosPlegadosInvitados(
   return [
     if ((r?.caducados ?? 0) > 0)
       SegmentoPlegadoInvitados(
-        texto: r!.caducados == 1 ? '1 caducado' : '${r.caducados} caducados',
+        texto: r!.caducados == 1
+            ? '1 caducado'
+            : '${fmtMonto(r.caducados)} caducados',
         filtro: 'caducados',
       ),
     if ((r?.convertidos ?? 0) > 0)
       SegmentoPlegadoInvitados(
         texto: r!.convertidos == 1
             ? '1 ya es cliente'
-            : '${r.convertidos} ya son clientes',
+            : '${fmtMonto(r.convertidos)} ya son clientes',
         filtro: 'convertidos',
       ),
     if (venc.isNotEmpty)
       SegmentoPlegadoInvitados(
         texto: venc.length == 1
             ? '1 reporte vencido'
-            : '${venc.length} reportes vencidos',
+            : '${fmtMonto(venc.length)} reportes vencidos',
       ),
   ];
 }
@@ -415,7 +431,10 @@ class TarjetaInvitadosPlus extends StatelessWidget {
                   ),
                   const SizedBox(width: AppEspacio.sm),
                   const Expanded(
-                    child: Text('Invitados · App Plus', style: AppTexto.titulo),
+                    // F2D-21 (077-04): la cabecera genérica baja
+                    // de peso — los reportes (dinero) mandan.
+                    child: Text('Invitados · App Plus',
+                        style: AppTexto.subtitulo),
                   ),
                   const Icon(Icons.chevron_right_rounded, size: 22),
                 ],
@@ -451,6 +470,10 @@ class TarjetaInvitadosPlus extends StatelessWidget {
                         Expanded(
                           child: Text(
                             textoReportesPorConfirmar(foto),
+                            // F2D-21 (077-10): recorte también
+                            // para el texto largo del dinero.
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
                             style: AppTexto.conTabulares(
                               AppTexto.cuerpo.copyWith(
                                 fontWeight: FontWeight.w700,
@@ -502,17 +525,32 @@ class TarjetaInvitadosPlus extends StatelessWidget {
                     onTap: () => s.filtro != null
                         ? onAbrirLista(s.filtro!)
                         : onAbrirReportes(),
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: AppEspacio.xs,
-                        vertical: AppEspacio.xs,
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Text(s.texto, style: AppTexto.secundario),
-                          const Icon(Icons.chevron_right_rounded, size: 16),
-                        ],
+                    child: ConstrainedBox(
+                      // F2D-21 (077-07/077-13): los segmentos
+                      // son ACCIONES — diana de 48 dp y estilo
+                      // de acción, no de nota al pie.
+                      constraints: const BoxConstraints(minHeight: 48),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: AppEspacio.xs,
+                          vertical: AppEspacio.sm,
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              s.texto,
+                              style: AppTexto.subtitulo.copyWith(
+                                color: AppColores.doradoPlusDe(context),
+                              ),
+                            ),
+                            Icon(
+                              Icons.chevron_right_rounded,
+                              size: 16,
+                              color: AppColores.doradoPlusDe(context),
+                            ),
+                          ],
+                        ),
                       ),
                     ),
                   ),
@@ -569,7 +607,11 @@ class TarjetaInvitadosPlus extends StatelessWidget {
   Widget _celda(BuildContext context, CeldaInvitadosInicio celda) {
     return Material(
       key: ValueKey('invitados-inicio-celda-${celda.id}'),
-      color: AppColores.superficieElevada(context),
+      // F2D-21 (077-08): la urgencia se distingue del
+      // volumen — tinte de alerta en las celdas que vencen.
+      color: celda.urgente
+          ? AppColores.alerta.withValues(alpha: 0.12)
+          : AppColores.superficieElevada(context),
       borderRadius: BorderRadius.circular(AppRadio.md),
       child: InkWell(
         borderRadius: BorderRadius.circular(AppRadio.md),
@@ -634,9 +676,13 @@ class TarjetaInvitadosPlus extends StatelessWidget {
           TextButton(
             onPressed: onReintentar,
             style: TextButton.styleFrom(
-              padding: EdgeInsets.zero,
-              minimumSize: Size.zero,
-              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              // F2D-21 (077-03): diana de 48 dp — fuera el
+              // botón enano con padding cero y shrinkWrap.
+              padding: const EdgeInsets.symmetric(
+                horizontal: AppEspacio.md,
+              ),
+              minimumSize: const Size(48, 48),
+              tapTargetSize: MaterialTapTargetSize.padded,
             ),
             child: const Text('Reintentar'),
           ),
