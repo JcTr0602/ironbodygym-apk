@@ -1859,6 +1859,10 @@ class _AjustesScreenState extends State<AjustesScreen> {
     // distinguen en la propia fila: icono atenuado y sin
     // chevron, frente a las filas-acción.
     bool esDato = false,
+    // F2E-06: los estados que exigen acción llevan señal
+    // propia en la fila (icono de aviso en el trailing y
+    // subtítulo en color de alerta), no solo un subtítulo.
+    bool aviso = false,
   }) {
     // 1.25 T113: filtro del buscador de ajustes.
     if (!coincideBusquedaAjuste(titulo, _busquedaAjustes)) {
@@ -1880,12 +1884,18 @@ class _AjustesScreenState extends State<AjustesScreen> {
                   : null)),
       subtitle: subtitulo != null
           ? Text(subtitulo,
-              style: AppTexto.metadato)
+              style: aviso
+                  ? AppTexto.metadato.copyWith(
+                      color: AppColores.alertaOscuro)
+                  : AppTexto.metadato)
           : null,
       trailing: trailing ??
-          (onTap != null
-              ? const Icon(Icons.chevron_right_rounded)
-              : null),
+          (aviso
+              ? Icon(Icons.warning_amber_rounded,
+                  color: AppColores.alertaOscuro)
+              : onTap != null
+                  ? const Icon(Icons.chevron_right_rounded)
+                  : null),
       onTap: onTap,
     );
   }
@@ -2373,7 +2383,7 @@ class _AjustesScreenState extends State<AjustesScreen> {
                     icono: Icons.sync_problem_rounded,
                     titulo: 'Avisar si falla la sincronización',
                     subtitulo:
-                        'Te alerta en pantalla cuando un ciclo de sync no logra completarse',
+                        'Te alerta en pantalla cuando una sincronización no logra completarse',
                     valor: _avisoFalloSync,
                     onChanged: (v) async {
                       await _perfil.setAvisoFalloSync(v);
@@ -2415,6 +2425,7 @@ class _AjustesScreenState extends State<AjustesScreen> {
                   ),
                   _opcion(
                     icono: Icons.pin_rounded,
+                    aviso: _pinDanado,
                     titulo: 'PIN rápido',
                     subtitulo: _tienePin
                         ? _pinDanado
@@ -2490,23 +2501,31 @@ class _AjustesScreenState extends State<AjustesScreen> {
                     icono: Icons.battery_saver_rounded,
                     titulo: 'Subida en segundo plano',
                     subtitulo: switch (_exencionBateria) {
-                      null => 'Comprobando la exención de batería…',
+                      null => 'Comprobando…',
                       EstadoExencionBateria.activa =>
-                        'Exención de batería activa: la subida '
-                            'de fondo no se duerme',
+                        'La app puede subir aunque esté cerrada',
                       EstadoExencionBateria.inactiva =>
-                        'Sin exención de batería: el sistema '
-                            'puede dormir la subida de fondo. '
-                            'Toca para pedirla',
+                        'El teléfono puede detener la subida '
+                            'cuando la app está cerrada. '
+                            'Toca para pedir que no la detenga',
                       EstadoExencionBateria.desconocida =>
-                        'No se pudo comprobar la exención de '
-                            'batería. Toca para intentarlo',
+                        'No se pudo comprobar. '
+                            'Toca para intentarlo',
                     },
+                    trailing: _exencionBateria == null
+                        ? const SizedBox(
+                            width: 18,
+                            height: 18,
+                            child: CircularProgressIndicator(
+                                strokeWidth: 2),
+                          )
+                        : null,
                     onTap: _pedirExencionBateria,
                   ),
                   if (_auth.isOwner)
                     _opcion(
                       icono: Icons.backup_rounded,
+                      aviso: _archivosSinSubir > 0,
                       titulo: 'Exportar respaldo',
                       // 136-836: el subtítulo refleja los
                       // archivos pendientes REALES.
@@ -2688,6 +2707,7 @@ class _AjustesScreenState extends State<AjustesScreen> {
                   // / lista).
                   _opcion(
                     icono: Icons.system_update_rounded,
+                    aviso: _ofertaActualizacion != null,
                     titulo: 'Actualización',
                     subtitulo: textoEstadoFilaActualizacion(
                       oferta: _ofertaActualizacion,
