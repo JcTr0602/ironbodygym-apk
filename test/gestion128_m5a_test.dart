@@ -239,7 +239,7 @@ void main() {
         ],
       });
       expect(perfiles, hasLength(2));
-      expect(perfiles.first.clienteId, 42);
+      expect(perfiles!.first.clienteId, 42);
       expect(perfiles.first.nombre, 'Sin nombre');
     });
   });
