@@ -75,6 +75,93 @@ class AccionExtraConfirmacion {
   });
 }
 
+/// F3B-05 (1.48): el esqueleto ÚNICO del ticket del cobro,
+/// compartido por sus tres fases — la revisión
+/// (PreviewCobroScreen), la tarjeta de transferencia que
+/// vive dentro de la revisión y el éxito
+/// (ConfirmacionOperacionScreen): papel centrado con la
+/// cabecera opcional, el importe HÉROE arriba, el corte
+/// punteado, solo las filas que existen (el llamador ya
+/// filtró las vacías), un slot extra (avisos / tarjeta de
+/// transferencia) y el pie firmado opcional. Antes cada
+/// fase armaba su propio papel y la jerarquía saltaba de
+/// sitio entre revisar y confirmar.
+/// La barra inferior fija de cada fase (Confirmar cobro /
+/// salida) NO vive aquí: es la primitiva de barra fija de
+/// F3B-02 (E-F3B-TRANS), que cada pantalla monta en su
+/// Scaffold; este esqueleto es solo el papel.
+/// ⚠️ PROPUESTA para el veredicto visual de Jc sobre
+/// capturas reales del banco; no se cierra por compilar.
+class TicketCobro extends StatelessWidget {
+  /// Cabecera del papel (la grafito de la casa en el
+  /// éxito; la fila del cliente en la revisión).
+  final Widget? cabecera;
+
+  /// El importe héroe, arriba del corte.
+  final Widget heroe;
+
+  /// Las filas de detalle, ya filtradas (sin vacías).
+  final List<Widget> filas;
+
+  /// Slot bajo las filas: avisos del cálculo o la tarjeta
+  /// de datos para transferir.
+  final Widget? extra;
+
+  /// Pie del papel (la firma del recibo en el éxito).
+  final Widget? pie;
+
+  const TicketCobro({
+    super.key,
+    this.cabecera,
+    required this.heroe,
+    this.filas = const [],
+    this.extra,
+    this.pie,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      decoration: BoxDecoration(
+        color: AppColores.superficie(context),
+        borderRadius: BorderRadius.circular(AppRadio.lg),
+        border: Border.all(color: AppColores.bordeTarjeta(context)),
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (cabecera != null) cabecera!,
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 10, 16, 0),
+            child: heroe,
+          ),
+          const SizedBox(height: AppEspacio.xs),
+          const _CorteTicket(),
+          if (filas.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 4),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  for (var i = 0; i < filas.length; i++) ...[
+                    if (i > 0) const Divider(),
+                    filas[i],
+                  ],
+                ],
+              ),
+            ),
+          if (extra != null)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
+              child: extra!,
+            ),
+          if (pie != null) pie!,
+        ],
+      ),
+    );
+  }
+}
+
 /// Pantalla compartida de éxito de una operación (cobro, venta).
 class ConfirmacionOperacionScreen extends StatefulWidget {
   /// Título de la confirmación («¡Cobro registrado!»,
@@ -487,79 +574,61 @@ class _ConfirmacionOperacionScreenState
                     // El ticket se aísla en su propia capa: el
                     // monto animado repinta sin arrastrar al
                     // resto de la pantalla.
-                    child: Container(
-                      decoration: BoxDecoration(
-                        color: AppColores.superficie(context),
-                        borderRadius: BorderRadius.circular(AppRadio.lg),
-                        border:
-                            Border.all(color: AppColores.bordeTarjeta(context)),
-                      ),
-                      child: Column(
-                        children: [
-                          // 1.35 (UX-05/UX-07): la cabecera
-                          // grafito de la plantilla «tarjeta
-                          // Iron Body» DENTRO del ticket: la
-                          // foto del comprobante hereda la
-                          // cabecera, no solo el pie.
-                          const CabeceraTarjetaIron(),
-                          Padding(
-                            padding: const EdgeInsets.fromLTRB(16, 10, 16, 0),
-                            child: _filaMonto(context),
-                          ),
-                          const SizedBox(height: AppEspacio.xs),
-                          // 1.35 (UX-05): el corte del papel
-                          // — línea punteada con las muescas
-                          // laterales del ticket rasgado.
-                          const _CorteTicket(),
-                          if (detallesVisibles.isNotEmpty)
-                            Padding(
-                              padding: const EdgeInsets.fromLTRB(16, 0, 16, 4),
-                              child: Column(
-                                children: [
-                                  for (var i = 0;
-                                      i < detallesVisibles.length;
-                                      i++) ...[
-                                    if (i > 0) const Divider(),
-                                    _fila(context, detallesVisibles[i].etiqueta,
-                                        detallesVisibles[i].valor),
-                                  ],
-                                ],
-                              ),
+                    // F3B-05 (1.48): el papel es el
+                    // esqueleto compartido TicketCobro —
+                    // la misma anatomía que la revisión:
+                    // cabecera grafito de la plantilla
+                    // «tarjeta Iron Body» (1.35 UX-05/07:
+                    // la foto del comprobante la hereda),
+                    // importe héroe, corte y solo las filas
+                    // existentes.
+                    child: TicketCobro(
+                      cabecera: const CabeceraTarjetaIron(),
+                      heroe: _filaMonto(context),
+                      filas: [
+                        for (final d in detallesVisibles)
+                          _fila(context, d.etiqueta, d.valor),
+                      ],
+                      // 1.32 (Fase 3): cuando el ticket es
+                      // un comprobante compartible (hay
+                      // pie de recibo), la FOTO firma al
+                      // pie con la línea oficial y el
+                      // 58191577 (plano §6 y pieza
+                      // premium 7): el número viaja EN
+                      // la imagen, no solo en el texto
+                      // que la acompaña. Sin comprobante
+                      // (confirmaciones internas) el
+                      // ticket no se firma.
+                      pie: widget.comprobantePie == null
+                          ? null
+                          : Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                const SizedBox(height: AppEspacio.xs),
+                                SizedBox(
+                                  height: 1.2,
+                                  width: double.infinity,
+                                  child: CustomPaint(
+                                    painter: _PunteadaPainter(
+                                        AppColores.borde(context)),
+                                  ),
+                                ),
+                                Padding(
+                                  padding: const EdgeInsets.fromLTRB(
+                                      16, 8, 16, 12),
+                                  child: PieTarjetaImagen(
+                                    colorPrincipal:
+                                        AppColores.texto(context),
+                                    colorSuave: AppColores.textoSecundario(
+                                        context),
+                                    // 1.36 H-C1 (136-389): SIN
+                                    // wordmark — la cabecera del
+                                    // ticket ya lo pinta; salía
+                                    // dos veces en el comprobante.
+                                  ),
+                                ),
+                              ],
                             ),
-                          // 1.32 (Fase 3): cuando el ticket es
-                          // un comprobante compartible (hay
-                          // pie de recibo), la FOTO firma al
-                          // pie con la línea oficial y el
-                          // 58191577 (plano §6 y pieza
-                          // premium 7): el número viaja EN
-                          // la imagen, no solo en el texto
-                          // que la acompaña. Sin comprobante
-                          // (confirmaciones internas) el
-                          // ticket no se firma.
-                          if (widget.comprobantePie != null) ...[
-                            const SizedBox(height: AppEspacio.xs),
-                            SizedBox(
-                              height: 1.2,
-                              width: double.infinity,
-                              child: CustomPaint(
-                                painter:
-                                    _PunteadaPainter(AppColores.borde(context)),
-                              ),
-                            ),
-                            Padding(
-                              padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
-                              child: PieTarjetaImagen(
-                                colorPrincipal: AppColores.texto(context),
-                                colorSuave: AppColores.textoSecundario(context),
-                                // 1.36 H-C1 (136-389): SIN
-                                // wordmark — la cabecera del
-                                // ticket ya lo pinta; salía
-                                // dos veces en el comprobante.
-                              ),
-                            ),
-                          ],
-                        ],
-                      ),
                     ),
                   ),
                 ),
