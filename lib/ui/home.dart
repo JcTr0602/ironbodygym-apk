@@ -2188,10 +2188,14 @@ class _HomeScreenState extends State<HomeScreen>
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 Expanded(child: _celdaBuzon(partes[f])),
-                if (f + 1 < partes.length) ...[
-                  const SizedBox(width: AppEspacio.sm),
-                  Expanded(child: _celdaBuzon(partes[f + 1])),
-                ],
+                const SizedBox(width: AppEspacio.sm),
+                // 1.48 (F3H-05): la celda impar conserva su
+                // media rejilla (su hueco queda declarado),
+                // no se expande al 100 %.
+                Expanded(
+                    child: f + 1 < partes.length
+                        ? _celdaBuzon(partes[f + 1])
+                        : const SizedBox.shrink()),
               ],
             ),
           ),
@@ -2203,6 +2207,11 @@ class _HomeScreenState extends State<HomeScreen>
   /// Una celda de la rejilla del Buzón: icono + cifra
   /// protagonista + etiqueta corta, a su bandeja en un
   /// toque (el mismo destino de siempre, [_abrirBuzon]).
+  /// Una celda del Buzón como DATO (F3H-05): conteo a la
+  /// izquierda en su cifra, la etiqueta a su lado y el
+  /// icono al fondo — sin la gramática de puerta de la
+  /// rejilla de Accesos (icono sobre rótulo, centrado).
+  /// El toque conserva su destino de siempre.
   Widget _celdaBuzon(ParteBuzon parte) {
     return Material(
       color: AppColores.superficieElevada(context),
@@ -2212,23 +2221,19 @@ class _HomeScreenState extends State<HomeScreen>
         onTap: () => _abrirBuzon(parte.destino),
         child: Padding(
           padding: const EdgeInsets.all(AppEspacio.sm),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+          child: Row(
             children: [
-              Row(
-                children: [
-                  Icon(_iconoBuzon(parte.destino),
-                      size: 18, color: AppColores.naranja),
-                  const SizedBox(width: AppEspacio.xs),
-                  Text('${parte.conteo}',
-                      style: AppTexto.displayPequeno.copyWith(
-                        fontWeight: FontWeight.w800,
-                      )),
-                ],
+              Text('${parte.conteo}',
+                  style: AppTexto.displayPequeno.copyWith(
+                    fontWeight: FontWeight.w800,
+                  )),
+              const SizedBox(width: AppEspacio.sm),
+              Expanded(
+                child: Text(parte.etiqueta,
+                    style: AppTexto.secundario, maxLines: 2),
               ),
-              const SizedBox(height: 2),
-              Text(parte.etiqueta,
-                  style: AppTexto.secundario, maxLines: 2),
+              Icon(_iconoBuzon(parte.destino),
+                  size: 18, color: AppColores.naranja),
             ],
           ),
         ),
@@ -5546,11 +5551,6 @@ class _HomeScreenState extends State<HomeScreen>
                 tabListas: urg.tabInicial))));
       }
     }
-    if (_cumpleHoy > 0) {
-      filas.add((icono: Icons.cake_rounded,
-          texto: 'Cumpleaños', conteo: _cumpleHoy, color: AppColores.info,
-          ir: () => _ir(const CumpleanosScreen())));
-    }
     // E3 (C6-01): la fila «Incidencias» también sale: es
     // una fila de «Por Decidir» con el mismo conteo y el
     // mismo destino. El conteo sigue alimentando Por
@@ -5566,6 +5566,13 @@ class _HomeScreenState extends State<HomeScreen>
           conteo: _planesPendientes!.length,
           color: AppColores.exito,
           ir: () => _ir(const PlanesPendientesScreen())));
+    }
+    // 1.48 (F3H-05): el cumpleaños cierra la tira como
+    // segmento NEUTRO (se nombra, no cuenta como espera).
+    if (_cumpleHoy > 0) {
+      filas.add((icono: Icons.cake_rounded,
+          texto: 'Cumpleaños', conteo: _cumpleHoy, color: AppColores.info,
+          ir: () => _ir(const CumpleanosScreen())));
     }
     return filas;
   }
@@ -5610,6 +5617,12 @@ class _HomeScreenState extends State<HomeScreen>
   /// rechazada): las alertas se leen de un vistazo y la
   /// zona deja de crecer una fila por alerta. Cada
   /// segmento conserva el destino de su fila.
+  /// 1.48 (F3H-05 · F2H-12): con 5 alertas la tira pasa a
+  /// RETÍCULA declarada 3+2 (la tercera celda de la segunda
+  /// fila queda vacía: las posiciones no bailan); con otro
+  /// conteo, la fila única de siempre. Alto fijo por fila
+  /// y cada segmento pinta POR FIN el icono que su modelo
+  /// ya calcula.
   Widget _tiraSegmentadaAlertas(
       List<
               ({
@@ -5620,18 +5633,36 @@ class _HomeScreenState extends State<HomeScreen>
                 VoidCallback ir
               })>
           filas) {
-    return IntrinsicHeight(
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          for (var i = 0; i < filas.length; i++) ...[
-            if (i > 0)
-              Container(width: 1, color: AppColores.borde(context)),
-            Expanded(child: _segmentoAlerta(filas[i])),
+    Widget filaDe(List<int> idx) {
+      return SizedBox(
+        height: 92,
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            for (var k = 0; k < idx.length; k++) ...[
+              if (k > 0)
+                Container(width: 1, color: AppColores.borde(context)),
+              Expanded(
+                  child: idx[k] < 0
+                      ? const SizedBox.shrink()
+                      : _segmentoAlerta(filas[idx[k]])),
+            ],
           ],
+        ),
+      );
+    }
+
+    if (filas.length == 5) {
+      return Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          filaDe(const [0, 1, 2]),
+          const Divider(height: 1),
+          filaDe(const [3, 4, -1]),
         ],
-      ),
-    );
+      );
+    }
+    return filaDe([for (var i = 0; i < filas.length; i++) i]);
   }
 
   Widget _segmentoAlerta(
@@ -5660,6 +5691,8 @@ class _HomeScreenState extends State<HomeScreen>
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
+            Icon(f.icono, size: 18, color: colorCifra),
+            const SizedBox(height: 2),
             Text('${f.conteo}',
                 style: AppTexto.displayPequeno.copyWith(
                     fontWeight: FontWeight.w800, color: colorCifra)),
@@ -5891,7 +5924,11 @@ class _HomeScreenState extends State<HomeScreen>
     );
     final hayBuzon = _buzon.verificado && _buzon.hay;
     final hayMano = _bandejaTiene || filas.isNotEmpty || hayWhats;
-    final hayBloque = hayMano || hayBuzon;
+    // 1.48 (F3H-05): el aviso de turnos sin reporte vive
+    // DENTRO de «Te espera», así que también sostiene el
+    // bloque por sí solo.
+    final hayTurnosSinReporte = _turnosSinReporteVisibles.isNotEmpty;
+    final hayBloque = hayMano || hayBuzon || hayTurnosSinReporte;
     // 1.41 (pieza 6): el titular cuenta SOLO lo que
     // exige la mano del dueño — decisiones de la
     // bandeja sin el catálogo, Buzón, vencen hoy y
@@ -5900,13 +5937,29 @@ class _HomeScreenState extends State<HomeScreen>
     // dentro del panel, en su fila, sin inflar el
     // número; si nada lo necesita, el titular no
     // grita ningún número.
-    final totalEspera = conteoTitularEspera(
+    // 1.48 (F3H-05 · X-8): el titular pasa a FÓRMULA en
+    // dos grupos nombrados — «N por decidir · M vencen o
+    // atrasados» — donde por decidir = Por Decidir + Buzón
+    // + planes pedidos (F2H-13: entran por fin) y el
+    // cumpleaños se nombra en su segmento, neutro, sin
+    // contar como espera. Los turnos sin reporte NO suman
+    // (son descartables e informativos: fuera el «72»
+    // inflado de la 1.41-6 por la otra puerta).
+    final gruposTitular = gruposTitularTeEspera(
       bandejaAccion: _bandejaConteoAccion,
       buzon: hayBuzon ? _buzon.total : 0,
-      muestraAlertas: muestraAlertas,
-      vencenHoy: _vencen,
-      cumpleHoy: _cumpleHoy,
+      planes: muestraAlertas && hayPlanesPendientes(_planesPendientes)
+          ? _planesPendientes!.length
+          : 0,
+      vencenHoy: muestraAlertas ? _vencen : 0,
+      atrasados: muestraAlertas ? _atras : 0,
     );
+    final textoTitular = [
+      if (gruposTitular.porDecidir > 0)
+        '${gruposTitular.porDecidir} por decidir',
+      if (gruposTitular.vencenOAtrasados > 0)
+        '${gruposTitular.vencenOAtrasados} vencen o atrasados',
+    ].join(' · ');
     // 1.39 (Hydrogen H-04, adjudicado): con TODOS los
     // bloques ocultos, la línea «al día» no se pinta —
     // la vista pinta en su lugar el texto de vacío de
@@ -5969,44 +6022,28 @@ class _HomeScreenState extends State<HomeScreen>
                               letterSpacing: 1.1,
                               color: AppColores.naranja,
                             )),
-                        if (totalEspera > 0)
+                        if (textoTitular.isNotEmpty)
                           Text(
-                            totalEspera == 1
-                                ? '1 cosa te espera'
-                                : '$totalEspera cosas te esperan',
+                            textoTitular,
                             style: AppTexto.titulo.copyWith(
                                 fontWeight: FontWeight.w800),
                           ),
-                        // --- Zona de la mano ---
-                        if (hayMano) ...[
+                        // --- Zona Por Decidir (la mano) ---
+                        if (_bandejaTiene) ...[
                           const SizedBox(
                               height: AppEspacio.md),
                           if (hayBuzon)
                             _rotuloZonaAccion('Por decidir'),
                           bandeja,
-                          if (filas.isNotEmpty || hayWhats) ...[
-                            if (_bandejaTiene)
-                              const SizedBox(
-                                  height: AppEspacio.md),
-                            if (filas.isNotEmpty)
-                              _tiraSegmentadaAlertas(filas),
-                            if (filas.isNotEmpty && hayWhats)
-                              const Divider(height: 1),
-                            if (hayWhats) _filaBandejaWhatsapp(),
-                          ],
                         ] else
                           bandeja,
-                        // --- Zona del Buzón ---
+                        // --- Zona del Buzón (como dato) ---
                         if (hayBuzon) ...[
-                          if (hayMano) ...[
-                            const SizedBox(
-                                height: AppEspacio.md),
-                            const Divider(height: 1),
-                            const SizedBox(
-                                height: AppEspacio.md),
-                          ] else
-                            const SizedBox(
-                                height: AppEspacio.md),
+                          const SizedBox(
+                              height: AppEspacio.md),
+                          const Divider(height: 1),
+                          const SizedBox(
+                              height: AppEspacio.md),
                           Row(
                             children: [
                               const Icon(
@@ -6026,6 +6063,29 @@ class _HomeScreenState extends State<HomeScreen>
                           const SizedBox(height: AppEspacio.sm),
                           _rejillaBuzon(),
                         ],
+                        // --- Turnos sin reporte (F2H-15):
+                        // fila DENTRO de la tarjeta, con el
+                        // tratamiento común de avisos de
+                        // turno, no tarjeta suelta debajo.
+                        if (hayTurnosSinReporte) ...[
+                          const SizedBox(
+                              height: AppEspacio.md),
+                          _avisoTurnosSinReporte(),
+                        ],
+                        // --- Tira de clientes ---
+                        if (filas.isNotEmpty) ...[
+                          const SizedBox(
+                              height: AppEspacio.md),
+                          _tiraSegmentadaAlertas(filas),
+                        ],
+                        // --- WhatsApp cierra: es el canal
+                        // con el que se actúa sobre lo que
+                        // la tira acaba de enseñar.
+                        if (hayWhats) ...[
+                          if (filas.isNotEmpty)
+                            const Divider(height: 1),
+                          _filaBandejaWhatsapp(),
+                        ],
                       ],
                     ),
                   ),
@@ -6035,10 +6095,6 @@ class _HomeScreenState extends State<HomeScreen>
           ),
         ] else
           bandeja,
-        if (_turnosSinReporteVisibles.isNotEmpty) ...[
-          const SizedBox(height: AppEspacio.md),
-          _avisoTurnosSinReporte(),
-        ],
       ],
     );
   }
@@ -6412,6 +6468,27 @@ class _VistaHoyEntrenador extends StatelessWidget {
 /// captura de Jc (16 de catálogo + 56 de WhatsApp)
 /// con esta fórmula habría sido 0: nada de eso le
 /// esperaba a él.
+/// 1.48 (F3H-05 · X-8, PURO): la fórmula del titular de
+/// «Te espera» en dos grupos nombrados. *Por decidir* =
+/// decisiones de la bandeja (sin catálogo) + Buzón +
+/// planes pedidos — lo que exige la mano o mueve dinero.
+/// *Vencen o atrasados* = vencen hoy + atrasados de la
+/// tira visible. El cumpleaños NO entra (se nombra en su
+/// segmento, neutro) y los turnos sin reporte tampoco
+/// (descartables e informativos).
+({int porDecidir, int vencenOAtrasados}) gruposTitularTeEspera({
+  required int bandejaAccion,
+  required int buzon,
+  required int planes,
+  required int vencenHoy,
+  required int atrasados,
+}) {
+  return (
+    porDecidir: bandejaAccion + buzon + planes,
+    vencenOAtrasados: vencenHoy + atrasados,
+  );
+}
+
 int conteoTitularEspera({
   required int bandejaAccion,
   required int buzon,
