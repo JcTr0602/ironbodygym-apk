@@ -340,12 +340,58 @@ class _DiferenciasCajaScreenState
     }
   }
 
+  /// F2C-14 (1.48): tocar una fila abre su ventana de
+  /// detalle con la explicación y todos sus datos (regla
+  /// de la casa para notificaciones y filas con estado).
+  Future<void> _mostrarDetalleDiferencia(
+      Map<String, dynamic> e) async {
+    final resuelta = '${e['estado']}' == 'resuelta';
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => DialogoApp(
+        titulo: 'Diferencia de caja',
+        iconoTitulo: Icons.receipt_long_rounded,
+        contenido: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('Entrenador: ${e['entrenador_nombre'] ?? ''}',
+                style: AppTexto.cuerpo),
+            Text(
+                'Faltan ${fmtMonto(e['monto'])} '
+                '${e['moneda'] ?? 'CUP'} · liquidación del '
+                '${fmtFecha('${e['fecha'] ?? ''}')}',
+                style: AppTexto.cuerpo),
+            Text(resuelta ? 'Estado: resuelta' : 'Estado: abierta',
+                style: AppTexto.cuerpo),
+            if ('${e['explicacion'] ?? ''}'.trim().isNotEmpty)
+              Text('Explicación: ${e['explicacion']}',
+                  style: AppTexto.cuerpo),
+            if (resuelta &&
+                '${e['resolucion_nota'] ?? ''}'.trim().isNotEmpty)
+              Text('Nota de resolución: ${e['resolucion_nota']}',
+                  style: AppTexto.cuerpo),
+          ],
+        ),
+        acciones: [
+          BotonSecundario(
+            texto: 'Cerrar',
+            expandido: false,
+            onPressed: () => Navigator.pop(ctx),
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _fila(Map<String, dynamic> e) {
     final resuelta = '${e['estado']}' == 'resuelta';
     final notaRes = '${e['resolucion_nota'] ?? ''}'.trim();
     return Padding(
       padding: const EdgeInsets.only(bottom: AppEspacio.sm),
       child: Tarjeta(
+        child: InkWell(
+        onTap: () => _mostrarDetalleDiferencia(e),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -353,6 +399,8 @@ class _DiferenciasCajaScreenState
               children: [
                 Expanded(
                   child: Text('${e['entrenador_nombre'] ?? ''}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
                       style: AppTexto.subtitulo),
                 ),
                 chipExpedienteDiferencia(e),
@@ -394,6 +442,7 @@ class _DiferenciasCajaScreenState
               ),
             ],
           ],
+        ),
         ),
       ),
     );

@@ -168,6 +168,37 @@ class _DetallePendienteScreenState extends State<DetallePendienteScreen> {
                 ((e['tipo'] == 'pago' ? e['monto'] : e['total']) as num)
                     .toDouble() *
                     ((e['moneda'] as String? ?? 'CUP') == 'USD' ? 0 : 1));
+    // F2C-14 (1.48): el desglose reconcilia TAMBIÉN el
+    // USD — mismas categorías, su moneda (antes suma()
+    // multiplicaba el USD por 0 y todo se etiquetaba CUP).
+    double sumaUsd(bool Function(Map<String, dynamic>) f) =>
+        _items.where(f).fold(
+            0.0,
+            (s, e) =>
+                s +
+                ((e['tipo'] == 'pago' ? e['monto'] : e['total']) as num)
+                        .toDouble() *
+                    ((e['moneda'] as String? ?? 'CUP') == 'USD' ? 1 : 0));
+    final filasUsd = <(String, double)>[
+      ('Mensualidades USD', sumaUsd((e) => e['tipo'] == 'pago')),
+      ('Pagos diarios USD', sumaUsd((e) => e['tipo'] == 'diario')),
+      ('Suplementos USD', sumaUsd((e) => e['tipo'] == 'suplemento')),
+      (
+        'Dosis USD',
+        sumaUsd((e) =>
+            e['tipo'] == 'servicio' && e['servicio_tipo'] == 'dosis_sin_agua')
+      ),
+      (
+        'Dosis con agua USD',
+        sumaUsd((e) =>
+            e['tipo'] == 'servicio' && e['servicio_tipo'] == 'dosis_con_agua')
+      ),
+      (
+        'Agua USD',
+        sumaUsd((e) =>
+            e['tipo'] == 'servicio' && e['servicio_tipo'] == 'agua_suelta')
+      ),
+    ]..removeWhere((f) => f.$2 == 0);
     final filas = <(String, double)>[
       ('Mensualidades', suma((e) => e['tipo'] == 'pago')),
       ('Pagos diarios', suma((e) => e['tipo'] == 'diario')),
@@ -200,6 +231,7 @@ class _DetallePendienteScreenState extends State<DetallePendienteScreen> {
     // USD completa — con SOLO arrastre o cubierto USD, el
     // resumen tiene qué explicar y debe nacer.
     if (filas.isEmpty &&
+        filasUsd.isEmpty &&
         _adelantos <= 0 &&
         _cubiertoCup <= 0 &&
         _cubiertoUsd <= 0 &&
@@ -216,6 +248,10 @@ class _DetallePendienteScreenState extends State<DetallePendienteScreen> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
+            // F2C-14 (1.48): el resumen se titula y cierra
+            // con su línea de total, atada al héroe.
+            const Text('Resumen', style: AppTexto.subtitulo),
+            const SizedBox(height: AppEspacio.xs),
             for (final f in filas)
               Padding(
                 padding: const EdgeInsets.symmetric(vertical: 2),
@@ -326,6 +362,32 @@ class _DetallePendienteScreenState extends State<DetallePendienteScreen> {
                 ],
               ),
             ],
+            for (final f in filasUsd)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 2),
+                child: Row(
+                  children: [
+                    Text(f.$1),
+                    const Spacer(),
+                    Text('${fmtMonto(f.$2)} USD',
+                        style: const TextStyle(
+                            fontWeight: FontWeight.w600)),
+                  ],
+                ),
+              ),
+            const Divider(height: 14),
+            Row(
+              children: [
+                const Text('Total pendiente',
+                    style: TextStyle(fontWeight: FontWeight.w700)),
+                const Spacer(),
+                Text(
+                    '${fmtMonto(_totalCup)} CUP'
+                    '${_totalUsd > 0 ? ' + ${fmtMonto(_totalUsd)} USD' : ''}',
+                    style: const TextStyle(
+                        fontWeight: FontWeight.w700)),
+              ],
+            ),
             // P-GES-20 (1.48): CAMPO-15 dicho en pantalla, donde
             // se mira el pendiente a entregar.
             const Divider(height: 14),
