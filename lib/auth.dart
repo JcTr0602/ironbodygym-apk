@@ -779,6 +779,11 @@ class AuthService {
       if (tg != null) {
         await LocalDb.instance
             .setMeta('ultimo_telegram_id_activo', '$tg');
+      } else {
+        // F1D-14: sin telegram propio, limpiar el heredado para
+        // que el respaldo nunca mezcle uid y telegram ajenos.
+        await LocalDb.instance
+            .setMeta('ultimo_telegram_id_activo', '');
       }
     } catch (_) {}
   }
