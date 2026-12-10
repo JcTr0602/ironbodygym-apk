@@ -392,7 +392,7 @@ class _RepararSyncScreenState extends State<RepararSyncScreen> {
         // llega: sin hallazgos, la vista cierra con su
         // estado (el fallo es de la sincronización, arriba).
         const AvisoEstado(
-          tipo: TipoAviso.alerta,
+          tipo: TipoAviso.aviso,
           texto: 'La revisión no encontró nada que reparar '
               'en este teléfono: el problema está en la '
               'sincronización (el aviso de arriba).',
