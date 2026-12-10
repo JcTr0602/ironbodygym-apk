@@ -1593,12 +1593,15 @@ class _InvitadosScreenState extends State<InvitadosScreen> {
     }
     final n = total;
     final conBusqueda = _busqueda.isNotEmpty;
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Limpiar cuentas vencidas'),
-        content: Text(
-          'Se eliminarán las $n cuentas vencidas que hay en '
+    // F2D-04 (073-05): la confirmación de la purga usa el
+    // sistema de peligro de la casa (DialogoApp.confirmar
+    // con peligro) y el botón nombra la consecuencia con
+    // su cifra — fuera el AlertDialog a mano con un
+    // FilledButton neutro.
+    final ok = await DialogoApp.confirmar(
+      context,
+      titulo: 'Limpiar cuentas vencidas',
+      mensaje: 'Se eliminarán las $n cuentas vencidas que hay en '
           'el servidor — también las que no ves en esta lista '
           '(aquí se ven ${_listaVisible.length}).'
           '${conBusqueda ? '\n\nOjo: tienes una búsqueda activa, '
@@ -1606,18 +1609,9 @@ class _InvitadosScreenState extends State<InvitadosScreen> {
               'ves.' : ''}\n\nLas ya convertidas en clientes '
           'se conservan 90 días desde su conversión y no se tocan '
           'aquí. Esta acción no se puede deshacer.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(false),
-            child: const Text('Cancelar'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(ctx).pop(true),
-            child: const Text('Limpiar'),
-          ),
-        ],
-      ),
+      aceptar: 'Limpiar las $n cuentas',
+      icono: Icons.delete_sweep_rounded,
+      peligro: true,
     );
     if (ok != true || !mounted) return;
     try {
@@ -2037,13 +2031,22 @@ class _InvitadosScreenState extends State<InvitadosScreen> {
               child: Align(
                 alignment: Alignment.centerLeft,
                 child: OutlinedButton.icon(
+                  // F2D-04 (073-05): la purga global e
+                  // irreversible no se viste de botón neutro
+                  // de filtro — lleva la señal de peligro a
+                  // plena intensidad desde la puerta.
                   icon: const Icon(
-                      Icons.cleaning_services_rounded,
-                      size: 18),
+                      Icons.delete_sweep_rounded,
+                      size: 18,
+                      color: AppColores.error),
                   // SIN número: la purga es GLOBAL en el
                   // servidor y el conteo visible (filtrado)
                   // mentiría el alcance real.
-                  label: const Text('Limpiar cuentas vencidas'),
+                  label: const Text('Limpiar cuentas vencidas',
+                      style: TextStyle(color: AppColores.error)),
+                  style: OutlinedButton.styleFrom(
+                    side: const BorderSide(color: AppColores.error),
+                  ),
                   onPressed: _limpiarCaducados,
                 ),
               ),
@@ -3026,15 +3029,33 @@ class _DialogoLoteState extends State<_DialogoLote> {
           onPressed: () => Navigator.of(context).pop(),
           child: const Text('Cancelar'),
         ),
-        FilledButton(
-          onPressed: n == 0 ||
-                  (_motivoObligatorio && _motivo.isEmpty) ||
-                  _diasInvalido
-              ? null
-              : () => Navigator.of(context)
-                  .pop((dias: _diasEfectivos, motivo: _motivo)),
-          child: const Text('Confirmar'),
-        ),
+        // F2D-04 (074-09): para «Quitar el Plus» el botón
+        // NO es el «Confirmar» genérico de la cortesía —
+        // es el BotonPeligro de la casa y nombra la acción
+        // (con un Plus pagado, el aviso del dinero no
+        // reembolsable ya vive en el primer viewport del
+        // contenido, sobre este botón).
+        if (widget.accion == 'plus_quitar')
+          BotonPeligro(
+            texto: 'Quitar el Plus',
+            expandido: false,
+            onPressed: n == 0 ||
+                    (_motivoObligatorio && _motivo.isEmpty) ||
+                    _diasInvalido
+                ? null
+                : () => Navigator.of(context)
+                    .pop((dias: _diasEfectivos, motivo: _motivo)),
+          )
+        else
+          FilledButton(
+            onPressed: n == 0 ||
+                    (_motivoObligatorio && _motivo.isEmpty) ||
+                    _diasInvalido
+                ? null
+                : () => Navigator.of(context)
+                    .pop((dias: _diasEfectivos, motivo: _motivo)),
+            child: const Text('Confirmar'),
+          ),
       ],
     );
   }
@@ -4945,18 +4966,16 @@ class _InvitadoDetalleScreenState extends State<InvitadoDetalleScreen> {
               SizedBox(
                 width: double.infinity,
                 child: OutlinedButton.icon(
-                  icon: Icon(Icons.star_border_rounded,
-                      size: 18,
-                      color: AppColores.error
-                          .withValues(alpha: 0.75)),
-                  label: Text('Quitar Plus',
-                      style: TextStyle(
-                          color: AppColores.error
-                              .withValues(alpha: 0.85))),
+                  // F2D-04 (075-17): la señal de peligro va
+                  // a plena intensidad — fuera los alfas
+                  // rebajados (0.75/0.85/0.45) que la
+                  // dejaban a medio decir.
+                  icon: const Icon(Icons.star_border_rounded,
+                      size: 18, color: AppColores.error),
+                  label: const Text('Quitar Plus',
+                      style: TextStyle(color: AppColores.error)),
                   style: OutlinedButton.styleFrom(
-                    side: BorderSide(
-                        color: AppColores.error
-                            .withValues(alpha: 0.45)),
+                    side: const BorderSide(color: AppColores.error),
                   ),
                   onPressed: _actuando || plusBloqueado
                       ? null
@@ -5402,13 +5421,12 @@ class _InvitadoDetalleScreenState extends State<InvitadoDetalleScreen> {
           TextButton(
               onPressed: () => Navigator.pop(ctx, false),
               child: const Text('Cancelar')),
-          ElevatedButton(
-              onPressed: () => Navigator.pop(ctx, true),
-              style: ElevatedButton.styleFrom(
-                backgroundColor: AppColores.error,
-                foregroundColor: Colors.white,
-              ),
-              child: const Text('Eliminar')),
+          // F2D-04: la destructiva usa el BotonPeligro de
+          // la casa, como las demás de la familia.
+          BotonPeligro(
+              texto: 'Eliminar',
+              expandido: false,
+              onPressed: () => Navigator.pop(ctx, true)),
         ],
       ),
     );
