@@ -1506,25 +1506,41 @@ class _EditorPlanNutricionalState
                 Padding(
                   padding: const EdgeInsets.symmetric(
                       horizontal: AppEspacio.lg),
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
+                  // F2C-09 (1.48): las macros van en 2×2,
+                  // no cuatro campos densos forzados en
+                  // una sola fila ilegible a 360 dp.
+                  child: Column(
                     children: [
-                      Expanded(
-                          child: _campoMacro(_ctrlKcal, 'Kcal',
-                              (puedeEditar && !_guardando))),
-                      const SizedBox(width: 8),
-                      Expanded(
-                          child: _campoMacro(
-                              _ctrlProteina, 'Proteína (g)',
-                              (puedeEditar && !_guardando))),
-                      const SizedBox(width: 8),
-                      Expanded(
-                          child: _campoMacro(
-                              _ctrlCarbos, 'Carbos (g)', (puedeEditar && !_guardando))),
-                      const SizedBox(width: 8),
-                      Expanded(
-                          child: _campoMacro(
-                              _ctrlGrasas, 'Grasas (g)', (puedeEditar && !_guardando))),
+                      Row(
+                        crossAxisAlignment:
+                            CrossAxisAlignment.start,
+                        children: [
+                          Expanded(
+                              child: _campoMacro(_ctrlKcal, 'Kcal',
+                                  (puedeEditar && !_guardando))),
+                          const SizedBox(width: 8),
+                          Expanded(
+                              child: _campoMacro(
+                                  _ctrlProteina, 'Proteína (g)',
+                                  (puedeEditar && !_guardando))),
+                        ],
+                      ),
+                      const SizedBox(height: 8),
+                      Row(
+                        crossAxisAlignment:
+                            CrossAxisAlignment.start,
+                        children: [
+                          Expanded(
+                              child: _campoMacro(
+                                  _ctrlCarbos, 'Carbos (g)',
+                                  (puedeEditar && !_guardando))),
+                          const SizedBox(width: 8),
+                          Expanded(
+                              child: _campoMacro(
+                                  _ctrlGrasas, 'Grasas (g)',
+                                  (puedeEditar && !_guardando))),
+                        ],
+                      ),
                     ],
                   ),
                 ),
