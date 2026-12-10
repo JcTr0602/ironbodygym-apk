@@ -7369,12 +7369,20 @@ Future<Map<String, dynamic>> pendienteDetalleHoy(
   final anuladosCola = await LocalDb.instance.pagosAnuladosEnCola();
   // (M2-A A2) ni lo ya liquidado ni lo cubierto por el libro
   // C1: el detalle sumaba dinero ya entregado por el bot.
-  final liquidadosHoy = telegramId == null
-      ? const <String>{}
-      : await idsLiquidados(telegramId);
-  final libroHoy = telegramId == null
-      ? const <String>{}
-      : await idsCubiertosLibroC1(telegramId);
+  // F1A-06 (1.48): en vista global (telegramId null) los conjuntos
+  // se resuelven POR EL ENTRENADOR DE CADA ÍTEM (antes quedaban
+  // vacíos y lo ya entregado hoy volvía a sumar en el desglose).
+  final liqCacheHoy = <int, Set<String>>{};
+  final libroCacheHoy = <int, Set<String>>{};
+  Future<Set<String>> liquidadosDeHoy(int? tid) async {
+    if (tid == null) return const <String>{};
+    return liqCacheHoy[tid] ??= await idsLiquidados(tid);
+  }
+
+  Future<Set<String>> libroDeHoy(int? tid) async {
+    if (tid == null) return const <String>{};
+    return libroCacheHoy[tid] ??= await idsCubiertosLibroC1(tid);
+  }
   // (136-1068) Casa y dueño fuera también aquí: en la vista
   // global (telegramId null) el desglose sumaba el efectivo
   // del dueño, que el pendiente canónico jamás cuenta
@@ -7388,8 +7396,10 @@ Future<Map<String, dynamic>> pendienteDetalleHoy(
     final tidH = LocalDb.normalizarTelegramId(
         p['telegram_user_id'] ?? p['registrado_por']);
     if (tidH != null && AuthService.esDelDueno(tidH)) continue;
-    if (liquidadosHoy.contains('pagos:${p['id']}')) continue;
-    if (libroHoy.contains('pagos:${p['id']}')) continue;
+    if ((await liquidadosDeHoy(tidH)).contains('pagos:${p['id']}')) {
+      continue;
+    }
+    if ((await libroDeHoy(tidH)).contains('pagos:${p['id']}')) continue;
     mens += (p['monto'] as num?)?.toDouble() ?? 0;
     n++;
   }
@@ -7398,9 +7408,16 @@ Future<Map<String, dynamic>> pendienteDetalleHoy(
     // (M2-A) un diario por transferencia no es efectivo por
     // entregar: este bucle lo sumaba como pendiente del día.
     if (!esPagoDiarioEfectivo(d)) continue;
-    if (liquidadosHoy.contains('pagos_diarios:${d['id']}')) continue;
-    if (libroHoy.contains('pagos_diarios:${d['id']}')) continue;
-    final tidDiario = LocalDb.normalizarTelegramId(d['registrado_por']);
+    final tidDiarioPre = LocalDb.normalizarTelegramId(d['registrado_por']);
+    if ((await liquidadosDeHoy(tidDiarioPre))
+        .contains('pagos_diarios:${d['id']}')) {
+      continue;
+    }
+    if ((await libroDeHoy(tidDiarioPre))
+        .contains('pagos_diarios:${d['id']}')) {
+      continue;
+    }
+    final tidDiario = tidDiarioPre;
     // (136-1068) el diario del dueño tampoco es pendiente.
     if (tidDiario != null && AuthService.esDelDueno(tidDiario)) {
       continue;
@@ -8328,6 +8345,31 @@ Future<List<Map<String, dynamic>>> pendientePorEntrenador(
     e['n'] = (e['n'] as int) + 1;
   }
 
+  // F1A-06 (1.48): un ítem cubierto por el libro C1 suma su importe
+  // (que al final se resta vía contribucionLibroC1, como siempre)
+  // pero NO cuenta en `n` ni fija la fecha más vieja: el conteo y
+  // los «días sin entregar» no se inflan con dinero ya entregado.
+  void sumaSoloImporte(int id, String nombre, double monto,
+      {bool usd = false}) {
+    final e = entrada(id, nombre);
+    mejoraNombre(e, id, nombre);
+    if (usd) {
+      e['total_usd'] = (e['total_usd'] as double) + monto;
+    } else {
+      e['total'] = (e['total'] as double) + monto;
+    }
+  }
+
+  final libroPorTidP = <int, Set<String>>{};
+  Future<Set<String>> libroDeP(int tid) async {
+    var st = libroPorTidP[tid];
+    if (st == null) {
+      st = await idsCubiertosLibroC1(tid);
+      libroPorTidP[tid] = st;
+    }
+    return st;
+  }
+
   // 1.36 H-C3 (136-1070, GF-109): MISMA resolución de nombre
   // que el detalle (pagosPendientesDetalle): directorio
   // usuarios_apk por tid primero; el nombre de la fila solo
@@ -8406,9 +8448,13 @@ Future<List<Map<String, dynamic>>> pendientePorEntrenador(
     if (tid == null) continue;
     if (excluido(tid)) continue;
     if ((await cubiertosDe(tid)).contains('pagos:${p['id']}')) continue;
+    final montoP = (p['monto'] as num?)?.toDouble() ?? 0;
+    if ((await libroDeP(tid)).contains('pagos:${p['id']}')) {
+      sumaSoloImporte(tid, nombrePend(tid, p), montoP);
+      continue;
+    }
     registraFecha(tid, p['fecha']);
-    suma(tid, nombrePend(tid, p),
-        (p['monto'] as num?)?.toDouble() ?? 0);
+    suma(tid, nombrePend(tid, p), montoP);
   }
   for (final d in await LocalDb.instance.allMirror('pagos_diarios')) {
     if (!esPendiente(d['entregado'])) continue;
@@ -8421,9 +8467,13 @@ Future<List<Map<String, dynamic>>> pendientePorEntrenador(
     if ((await cubiertosDe(tid)).contains('pagos_diarios:${d['id']}')) {
       continue;
     }
+    final montoD = (d['total'] as num?)?.toDouble() ?? 0;
+    if ((await libroDeP(tid)).contains('pagos_diarios:${d['id']}')) {
+      sumaSoloImporte(tid, nombrePend(tid, d), montoD);
+      continue;
+    }
     registraFecha(tid, d['fecha']);
-    suma(tid, nombrePend(tid, d),
-        (d['total'] as num?)?.toDouble() ?? 0);
+    suma(tid, nombrePend(tid, d), montoD);
   }
   // Gemini: incluir ventas de suplementos en CUP pendientes.
   for (final v in await ventasSuplementosCup()) {
@@ -8437,6 +8487,10 @@ Future<List<Map<String, dynamic>>> pendientePorEntrenador(
     if (excluido(tid)) continue;
     if ((await cubiertosDe(tid))
         .contains('ventas_suplementos:${v['id']}')) {
+      continue;
+    }
+    if ((await libroDeP(tid)).contains('ventas_suplementos:${v['id']}')) {
+      sumaSoloImporte(tid, nombrePend(tid, v), totalVentaCup(v));
       continue;
     }
     registraFecha(tid, v['creada_en']);
@@ -8455,6 +8509,11 @@ Future<List<Map<String, dynamic>>> pendientePorEntrenador(
     if (excluido(tid)) continue;
     if ((await cubiertosDe(tid))
         .contains('ventas_suplementos:${v['id']}')) {
+      continue;
+    }
+    if ((await libroDeP(tid)).contains('ventas_suplementos:${v['id']}')) {
+      sumaSoloImporte(tid, nombrePend(tid, v), totalVentaUsd(v),
+          usd: true);
       continue;
     }
     registraFecha(tid, v['creada_en']);
@@ -8478,10 +8537,14 @@ Future<List<Map<String, dynamic>>> pendientePorEntrenador(
     if ((await cubiertosDe(tid)).contains('servicio_ventas:${v['id']}')) {
       continue;
     }
+    final montoS = ((v['precio_unitario'] as num?)?.toDouble() ?? 0) *
+        ((v['cantidad'] as num?)?.toDouble() ?? 0);
+    if ((await libroDeP(tid)).contains('servicio_ventas:${v['id']}')) {
+      sumaSoloImporte(tid, nombrePend(tid, v), montoS);
+      continue;
+    }
     registraFecha(tid, v['fecha']);
-    suma(tid, nombrePend(tid, v),
-        ((v['precio_unitario'] as num?)?.toDouble() ?? 0) *
-            ((v['cantidad'] as num?)?.toDouble() ?? 0));
+    suma(tid, nombrePend(tid, v), montoS);
   }
   // 1.15 (Panel A1): descuentos y arrastre (misma regla que
   // pendienteArqueo): adelantos en pendiente y libro C1 restan; el
