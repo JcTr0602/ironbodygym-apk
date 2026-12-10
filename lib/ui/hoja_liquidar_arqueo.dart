@@ -316,7 +316,20 @@ class _HojaLiquidarArqueoState extends State<HojaLiquidarArqueo> {
       v.toStringAsFixed(v == v.roundToDouble() ? 0 : 2);
 
   Future<void> _cargar() async {
-    if (mounted) setState(() => _errorCarga = false);
+    // DIN-A-08 (1.48, origen DIN-8-04): TODA recarga entra
+    // en estado de carga, no solo la inicial — mientras se
+    // lee, el cuerpo es el esqueleto (pad y selectores
+    // fuera de pantalla, no una foto vieja editable) y el
+    // conteo tecleado se CONSERVA: la recarga no lo
+    // sobrescribe en silencio con el esperado nuevo.
+    final esRecarga = !_cargaInicial;
+    final contadoPrevio = _contado;
+    if (mounted) {
+      setState(() {
+        _errorCarga = false;
+        if (esRecarga) _cargando = true;
+      });
+    }
     try {
       final pend = await _pendArqueo();
       // El delta C1 se lee SIEMPRE: el selector de modo
@@ -352,7 +365,13 @@ class _HojaLiquidarArqueoState extends State<HojaLiquidarArqueo> {
           _modo = ModoHojaArqueo.entregaC1;
         }
         _cargaInicial = false;
-        _contado = _esperado > 0 ? _fmt(_esperado) : '';
+        // DIN-A-08: la siembra del contado es solo de la
+        // carga INICIAL; en recarga manda lo tecleado (la
+        // diferencia se repinta contra el esperado nuevo y
+        // el aviso de cambio lo da la vía que recargó).
+        _contado = esRecarga
+            ? contadoPrevio
+            : (_esperado > 0 ? _fmt(_esperado) : '');
         _cargando = false;
       });
     } catch (_) {
