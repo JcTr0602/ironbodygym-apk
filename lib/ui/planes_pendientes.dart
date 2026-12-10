@@ -18,6 +18,7 @@ import 'app_bar.dart';
 import 'componentes.dart';
 import 'diseno.dart';
 import 'editor_plan_nutricional.dart';
+import 'hoja_accion.dart';
 
 class PlanesPendientesScreen extends StatefulWidget {
   /// Inyectables en tests: el lector y la apertura del
@@ -39,6 +40,20 @@ class PlanesPendientesScreen extends StatefulWidget {
   State<PlanesPendientesScreen> createState() =>
       _PlanesPendientesScreenState();
 }
+
+/// F3B-19 (1.48): el estado de una solicitud DICHO EN
+/// PALABRAS, sin códigos internos (`iaEstado` crudo
+/// nunca se pinta). PURO.
+String estadoPlanEnPalabras(String? iaEstado) => switch (iaEstado) {
+      null => 'Sin borrador todavía',
+      'pedido' => 'Esperando a la IA',
+      'armando' => 'La IA está armando el borrador',
+      'listo' => 'Borrador listo para revisar',
+      'fallo' => 'La IA no pudo armar el borrador',
+      'descartado' => 'Borrador descartado',
+      'aprobado' => 'Plan ya aprobado',
+      _ => 'Sin borrador todavía',
+    };
 
 class _PlanesPendientesScreenState extends State<PlanesPendientesScreen> {
   late final PlanesSolicitudesService _svc =
@@ -251,7 +266,11 @@ class _PlanesPendientesScreenState extends State<PlanesPendientesScreen> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           InkWell(
-            onTap: () => _abrirReal(s),
+            // F3B-19 (1.48): tocar abre la VENTANA de la
+            // solicitud (objetivo completo, estado en
+            // palabras y las acciones al pie); el editor
+            // se abre desde su acción, como antes.
+            onTap: () => _abrirDetalle(s),
             child: Row(
               children: [
                 Icon(Icons.restaurant_menu_rounded,
@@ -276,10 +295,15 @@ class _PlanesPendientesScreenState extends State<PlanesPendientesScreen> {
                       if (objetivo.isNotEmpty) ...[
                         const SizedBox(height: 2),
                         Text(
-                          // F2C-06 (1.48): el objetivo se
-                          // lee ENTERO en la fila, sin corte
-                          // a dos líneas.
+                          // F3B-19 (1.48): en la fila el
+                          // objetivo se lee hasta TRES
+                          // líneas; el texto completo vive
+                          // en la ventana de detalle al tocar
+                          // (sustituye el «entero en la fila»
+                          // de F2C-06 para esta cola).
                           objetivo,
+                          maxLines: 3,
+                          overflow: TextOverflow.ellipsis,
                           style: AppTexto.secundario,
                         ),
                       ],
@@ -294,6 +318,56 @@ class _PlanesPendientesScreenState extends State<PlanesPendientesScreen> {
           // IA de esta solicitud (o su botón de encargo).
           ..._bloqueIa(s),
         ],
+      ),
+    );
+  }
+
+  /// F3B-19 (1.48): la ventana de detalle de la
+  /// solicitud — objetivo COMPLETO, estado sin códigos,
+  /// metadatos reales y las acciones existentes al pie.
+  /// (La solicitud no trae precio en su modelo: no se
+  /// pinta ninguno, en vez de inventarlo.)
+  Future<void> _abrirDetalle(SolicitudPlanPendiente s) async {
+    final objetivo = s.objetivo?.trim() ?? '';
+    final tipo = s.rotuloTipo;
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      builder: (ctx) => HojaAccion(
+        titulo: s.nombre,
+        icono: Icons.restaurant_menu_rounded,
+        cuerpo: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              [
+                s.esInvitado ? 'Invitado' : 'Cliente',
+                if (tipo != null) tipo,
+                'pidió ${hace(s.creadoEn)}',
+              ].join(' · '),
+              style: AppTexto.secundario,
+            ),
+            const SizedBox(height: AppEspacio.sm),
+            Text('Estado: ${estadoPlanEnPalabras(s.iaEstado)}',
+                style: AppTexto.cuerpo
+                    .copyWith(fontWeight: FontWeight.w600)),
+            if (objetivo.isNotEmpty) ...[
+              const SizedBox(height: AppEspacio.sm),
+              const Text('Objetivo', style: AppTexto.subtitulo),
+              const SizedBox(height: AppEspacio.xs),
+              Text(objetivo, style: AppTexto.cuerpo),
+            ],
+          ],
+        ),
+        pie: BotonPrimario(
+          texto: 'Hacer el plan',
+          icono: Icons.restaurant_menu_rounded,
+          onPressed: () {
+            Navigator.of(ctx).pop();
+            _abrirReal(s);
+          },
+        ),
       ),
     );
   }

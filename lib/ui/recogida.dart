@@ -564,6 +564,25 @@ String subtituloSelectorRecogida(String cup, String? usd) {
 /// Selector de entrenador para registrar una recogida sin
 /// tarjeta previa: lista el roster COMPLETO (también quien
 /// aún no subió ningún pago, con «Sin pendiente»).
+/// F3B-18 (1.48): el conteo de cabecera del roster de
+/// recogida — «recogidos/total» dicho en palabras de la
+/// casa: cuántos tienen pendiente (van desplegados
+/// primero) y cuántos ya entregaron (recogido sin
+/// aplicar, van en una línea). PURO.
+String resumenRosterRecogida({
+  required int total,
+  required int conPendiente,
+  required int conRecogidoSinAplicar,
+}) {
+  final partes = <String>[
+    '$conPendiente con pendiente',
+    if (conRecogidoSinAplicar > 0)
+      '$conRecogidoSinAplicar ya recogido'
+          '${conRecogidoSinAplicar == 1 ? '' : 's'} sin aplicar',
+  ];
+  return '${partes.join(' · ')} · $total en total';
+}
+
 class DialogoSelectorRecogida extends StatelessWidget {
   final List<({int telegramId, String nombre, double pendiente})>
       opciones;
@@ -622,6 +641,17 @@ class DialogoSelectorRecogida extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // F3B-18 (1.48): conteo de cabecera del roster —
+    // pendientes desplegados primero (fila completa) y
+    // ya recogidos en una línea compacta.
+    final conPendiente =
+        opciones.where((o) => o.pendiente > 0.01).length;
+    final conRecogido = opciones
+        .where((o) =>
+            o.pendiente <= 0.01 &&
+            ((sinAplicarPorTid[o.telegramId] ?? 0) > 0.01 ||
+                (sinAplicarUsdPorTid[o.telegramId] ?? 0) > 0.01))
+        .length;
     return DialogoApp(
       titulo: 'Registrar recogida',
       iconoTitulo: Icons.handshake_rounded,
@@ -635,6 +665,15 @@ class DialogoSelectorRecogida extends StatelessWidget {
             'ningún pago: se descuenta solo cuando sincronice.',
             style: AppTexto.metadato,
           ),
+          const SizedBox(height: 4),
+          Text(
+            resumenRosterRecogida(
+                total: opciones.length,
+                conPendiente: conPendiente,
+                conRecogidoSinAplicar: conRecogido),
+            style: AppTexto.secundario
+                .copyWith(fontWeight: FontWeight.w700),
+          ),
           const SizedBox(height: 8),
           // F2C-07 (1.48): lista desplazable con altura
           // máxima (antes un Column sin scroll con todo
@@ -647,6 +686,10 @@ class DialogoSelectorRecogida extends StatelessWidget {
                 children: [
           for (final o in _ordenadas)
             ListTile(
+              // F3B-18 (1.48): quien ya recogió (o no debe
+              // nada) va en UNA línea compacta; el de
+              // pendiente conserva la fila completa.
+              dense: o.pendiente <= 0.01,
               contentPadding: EdgeInsets.zero,
               leading: CircleAvatar(
                 backgroundColor:

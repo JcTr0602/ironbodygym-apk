@@ -30,6 +30,7 @@ import 'app_bar.dart';
 import 'componentes.dart';
 import 'diseno.dart';
 import 'publicador_cache.dart';
+import 'editor_contenido.dart';
 
 class AvisoCliente {
   final int id;
@@ -940,16 +941,10 @@ class _FormularioAvisoScreenState extends State<_FormularioAvisoScreen> {
               ],
             ],
           ),
-          const SizedBox(height: AppEspacio.lg),
-          ElevatedButton(
-            onPressed: _guardando ? null : _guardar,
-            // 1.48 (F2A-05): el «guardando» nombra la
-            // operación REAL — al editar no se «publica»,
-            // se guardan cambios (019-13).
-            child: Text(_guardando
-                ? (esEdicion ? 'Guardando cambios…' : 'Publicando…')
-                : (esEdicion ? 'Guardar cambios' : 'Publicar aviso')),
-          ),
+          // F3B-22 (1.48): el guardar vive FIJO al pie
+          // (bottomNavigationBar, cáscara común de
+          // editores); en el scroll queda solo la
+          // destructiva, en su zona.
           if (esEdicion) ...[
             const SizedBox(height: AppEspacio.sm),
             TextButton(
@@ -959,6 +954,18 @@ class _FormularioAvisoScreenState extends State<_FormularioAvisoScreen> {
             ),
           ],
         ],
+      ),
+      // F3B-22 (1.48): guardar fijo al pie del editor.
+      bottomNavigationBar: PieFijoEditorContenido(
+        child: ElevatedButton(
+          onPressed: _guardando ? null : _guardar,
+          // 1.48 (F2A-05): el «guardando» nombra la
+          // operación REAL — al editar no se «publica»,
+          // se guardan cambios (019-13).
+          child: Text(_guardando
+              ? (esEdicion ? 'Guardando cambios…' : 'Publicando…')
+              : (esEdicion ? 'Guardar cambios' : 'Publicar aviso')),
+        ),
       ),
       ),
     );
