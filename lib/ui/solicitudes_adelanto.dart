@@ -312,7 +312,9 @@ class _SolicitudesAdelantoScreenState
                             valor: totalPendiente,
                             formato: (v) =>
                                 '${fmtMonto(v)} CUP pedidos',
-                            style: AppTexto.cuerpo,
+                            // F2G-31: el total con peso de
+                            // cifra, no cuerpo llano.
+                            style: AppTexto.subtitulo,
                           ),
                         ],
                       ),
@@ -336,17 +338,34 @@ class _SolicitudesAdelantoScreenState
           itemCount: _lista.length,
           itemBuilder: (ctx, i) {
             final s = _lista[i];
+            final nombreCrudo =
+                (s.entrenadorNombre ?? s.entrenador)?.trim() ?? '';
+            // F2G-31: sin nombre o sin monto la fila NO es
+            // decidible — no se fabrica un «Entrenador»
+            // genérico sobre el que aprobar dinero.
             final nombre =
-                s.entrenadorNombre ?? s.entrenador ?? 'Entrenador';
+                nombreCrudo.isEmpty ? 'Solicitud sin nombre' : nombreCrudo;
+            final decidible = s.pendiente &&
+                nombreCrudo.isNotEmpty &&
+                s.monto > 0;
             // 1.39 (Argón M6-02): con una decisión viva en la
             // cola (encolada o en error) la fila no se puede
             // volver a decidir; si el servidor la RECHAZÓ, la
             // fila vuelve a ser accionable y el motivo se ve.
             final overlay = s.estadoOpResolucion;
-            final accionable = s.pendiente &&
+            final accionable = decidible &&
                 overlay != 'encolada' &&
                 overlay != 'error';
-            return Padding(
+            // F2G-31: la lista se separa en dos secciones
+            // nombradas — «Por decidir» y «Resueltas» — con
+            // su rótulo donde cambia el grupo (la ordenación
+            // ya trae pendientes primero).
+            final encabezado = i == 0
+                ? (s.pendiente ? 'Por decidir' : 'Resueltas')
+                : (!s.pendiente && _lista[i - 1].pendiente)
+                    ? 'Resueltas'
+                    : null;
+            final tarjetaFila = Padding(
               padding: const EdgeInsets.only(bottom: AppEspacio.md),
               child: Tarjeta(
                 color: s.pendiente
@@ -370,8 +389,22 @@ class _SolicitudesAdelantoScreenState
                       ],
                     ),
                     const SizedBox(height: 4),
+                    // F2G-31: un solo «Motivo» etiquetado en
+                    // toda la pantalla (antes el de la
+                    // solicitud iba sin etiqueta y el de la
+                    // resolución con ella).
                     if (s.motivo.isNotEmpty)
-                      Text('«${s.motivo}»', style: AppTexto.cuerpo),
+                      Text('Motivo: «${s.motivo}»',
+                          style: AppTexto.cuerpo),
+                    if (s.pendiente && !decidible)
+                      Text(
+                        nombreCrudo.isEmpty
+                            ? 'Falta el nombre del entrenador: no se puede decidir hasta que la solicitud llegue completa.'
+                            : 'Falta el monto: no se puede decidir hasta que la solicitud llegue completa.',
+                        style: AppTexto.secundario.copyWith(
+                            color: AppColores.alertaTexto(context),
+                            fontWeight: FontWeight.w600),
+                      ),
                     if (overlay == 'encolada')
                       Text(
                         'Decisión de '
@@ -388,14 +421,19 @@ class _SolicitudesAdelantoScreenState
                         'La decisión no pudo subirse'
                         '${(s.motivoOpResolucion ?? '').isNotEmpty ? ': ${s.motivoOpResolucion}' : ''}. '
                         'El motor lo reintenta solo.',
-                        style: AppTexto.secundario,
+                        // F2G-31: el error con peso de error.
+                        style: AppTexto.secundario.copyWith(
+                            color: AppColores.errorTexto(context),
+                            fontWeight: FontWeight.w600),
                       ),
                     if (overlay == 'rechazada')
                       Text(
                         'El servidor rechazó la decisión'
                         '${(s.motivoOpResolucion ?? '').isNotEmpty ? ': ${s.motivoOpResolucion}' : ''}. '
                         'La solicitud sigue pendiente.',
-                        style: AppTexto.secundario,
+                        style: AppTexto.secundario.copyWith(
+                            color: AppColores.errorTexto(context),
+                            fontWeight: FontWeight.w600),
                       ),
                     if (s.creadoEn != null)
                       Text('Pedida el ${fmtFecha(s.creadoEn)}',
@@ -469,6 +507,19 @@ class _SolicitudesAdelantoScreenState
                   ],
                 ),
               ),
+            );
+            if (encabezado == null) return tarjetaFila;
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Padding(
+                  padding: EdgeInsets.only(
+                      top: i == 0 ? 0 : AppEspacio.md,
+                      bottom: AppEspacio.sm),
+                  child: Text(encabezado, style: AppTexto.titulo),
+                ),
+                tarjetaFila,
+              ],
             );
           },
         ),
