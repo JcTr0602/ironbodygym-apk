@@ -8,6 +8,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite/sqflite.dart';
 
 import 'localdb.dart';
+import 'tiempo.dart';
 
 /// Bitácora local v3.0 (v1.3.1).
 /// Telemetría robusta y desacoplada para diagnóstico forense.
@@ -69,7 +70,9 @@ class AppLog {
       if (ult['modulo'] == modulo &&
           ult['mensaje'] == mensaje &&
           ult['nivel'] == nivel) {
-        ult['ts'] = DateTime.now().toIso8601String();
+        // F1E-22: los ts de AppLog salen de ahoraHabana()
+        // (estándar de la casa), no de DateTime.now() crudo.
+        ult['ts'] = isoHabana();
         ult['repetido'] = ((ult['repetido'] as int?) ?? 1) + 1;
         return;
       }
@@ -82,7 +85,7 @@ class AppLog {
         : ctxSanitizado.map((k, v) =>
             MapEntry(k, v is String ? _cortar(v, 200) : v));
     _ring.add({
-      'ts': DateTime.now().toIso8601String(),
+      'ts': isoHabana(),
       'nivel': nivel,
       'modulo': modulo,
       'mensaje': _sanitizarTexto(mensaje),
@@ -278,7 +281,7 @@ class AppLog {
       stackRecortado = _cortar(stackRecortado, 4096);
     }
 
-    final ts = DateTime.now().toIso8601String();
+    final ts = isoHabana();
     return {
       'ts': ts,
       'modulo': modulo,
@@ -325,19 +328,32 @@ class AppLog {
       Map<String, dynamic> ctx) {
     final out = <String, dynamic>{};
     for (final e in ctx.entries) {
+      // F1E-22: redacción por NOMBRE de clave primero:
+      // `{'password': '…'}` pasaba intacto porque la
+      // redacción solo buscaba patrones en el valor.
+      if (_claveSensible.hasMatch(e.key)) {
+        out[e.key] = '***';
+        continue;
+      }
       var v = '${e.value}';
       v = v.replaceAll(
           RegExp(r'Bearer\s+\S+',
               caseSensitive: false),
           'Bearer ***');
       v = v.replaceAllMapped(
-          RegExp(r'(token|api_key|password)=([^&\s]+)',
+          RegExp(r'(token|api_key|apikey|password|secret)=([^&\s]+)',
               caseSensitive: false),
           (m) => '${m[1]}=***');
       out[e.key] = v;
     }
     return out;
   }
+
+  /// F1E-22: claves cuyo VALOR es secreto por el NOMBRE,
+  /// sin mirar el contenido.
+  static final RegExp _claveSensible = RegExp(
+      r'token|password|passwd|secret|api_?key|apikey|auth|session|cookie',
+      caseSensitive: false);
 
   static String _sanitizarTexto(String t) {
     var v = t;
@@ -347,12 +363,15 @@ class AppLog {
         'Bearer ***');
     // M1 (Argón): también ocultar token/api_key/password en texto.
     v = v.replaceAllMapped(
-        RegExp(r'(token|api_key|password)\s*[:=]\s*\S+',
+        RegExp(r'(token|api_key|apikey|password|secret)\s*[:=]\s*\S+',
             caseSensitive: false),
         (m) => '${m[1]}=***');
     // v1.3.2 (Argón #19): también con comillas JSON ("password": "...").
+    // F1E-22: la lista cubre access_token/refresh_token/
+    // apikey/secret — `{"access_token":"…"}` y `?apikey=`
+    // pasaban intactos a la bitácora exportable.
     v = v.replaceAllMapped(
-        RegExp(r'"(token|api_key|password)"\s*:\s*"[^"]*"',
+        RegExp(r'"(access_token|refresh_token|token|api_?key|apikey|password|secret)"\s*:\s*"[^"]*"',
             caseSensitive: false),
         (m) => '"${m[1]}":"***"');
     return v;
@@ -383,8 +402,16 @@ class AppLog {
     if (inmediato || _buffer.length >= 25) {
       unawaited(_flush());
     } else {
+      // F1E-22: el callback ANULA la referencia al
+      // dispararse: si el Timer expiraba durante un flush
+      // largo, _flush rebotaba en la guarda _flushing sin
+      // tocar _flushTimer y la referencia muerta quedaba
+      // puesta — ningún _encolar posterior programaba otro
+      // Timer y los logs se quedaban en RAM hasta el umbral
+      // de 25 o un reinicio.
       _flushTimer ??=
           Timer(const Duration(seconds: 3), () {
+        _flushTimer = null;
         unawaited(_flush());
       });
     }
@@ -455,9 +482,11 @@ class AppLog {
       // para no bloquear el buffer con logs imposibles de guardar).
       if (_fallosFlush <= 3) {
         _buffer.insertAll(0, lote);
-        // Reintentar en 10 segundos.
+        // Reintentar en 10 segundos (F1E-22: el callback
+        // anula la referencia al dispararse).
         _flushTimer ??= Timer(
             const Duration(seconds: 10), () {
+          _flushTimer = null;
           unawaited(_flush());
         });
       } else {
@@ -474,11 +503,20 @@ class AppLog {
     } finally {
       _flushing = false;
       // v1.3.1 (M2): si llegaron logs durante el flush, reprogramar.
+      // F1E-22: el callback anula la referencia al dispararse.
       if (_buffer.isNotEmpty && _flushTimer == null) {
-        _flushTimer = Timer(const Duration(seconds: 2), _flush);
+        _flushTimer = Timer(const Duration(seconds: 2), () {
+          _flushTimer = null;
+          unawaited(_flush());
+        });
       }
     }
   }
+
+  /// F1E-22: vacía el buffer AHORA y espera a que quede
+  /// persistido (para quien necesita la garantía antes de
+  /// seguir, p. ej. el centinela de arranque).
+  static Future<void> flushAhora() => _flush();
 
   /// Genera un ID corto para correlación (Gemini #3).
   static String nuevoOpId(String prefijo) =>
@@ -579,7 +617,7 @@ class AppLog {
           ? error.substring(0, 2000)
           : error;
       final mapa = <String, dynamic>{
-        'ts': DateTime.now().toIso8601String(),
+        'ts': isoHabana(),
         'tipo': tipo,
         'error': _sanitizarTexto(err),
         'stack': stack == null
@@ -1008,6 +1046,14 @@ class CentinelaApp {
             'iniciada_en':
                 partes.length > 1 ? partes[1] : '?',
           });
+      // F1E-22: la marca NO se borra hasta que el aviso
+      // queda PERSISTIDO: antes se encolaba el flush
+      // diferido y se borraba la marca al instante — en un
+      // bucle de cierres anormales el proceso moría antes
+      // del flush y el aviso se perdía PARA SIEMPRE.
+      try {
+        await AppLog.flushAhora();
+      } catch (_) {}
       await prefs.remove(_key);
     }
   }
