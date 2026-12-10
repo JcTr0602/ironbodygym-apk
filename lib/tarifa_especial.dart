@@ -11,8 +11,13 @@
 /// publica el espejo sync_tarifas_especiales (Fase A 2026-10-25)
 /// y la app lo baja a `espejo_tarifas_especiales`, que los
 /// lectores de este archivo fusionan con la tabla local (el
-/// espejo gana por id). La siembra (seed_esp_145, seed_esp_70) NO
-/// encola ops: vive solo en la migración v41.
+/// espejo gana por id). F1B-01 (1.48): la siembra histórica
+/// (seed_esp_145, seed_esp_70) se RETIRÓ de localdb — las
+/// tarifas de Kevin y Yennifer se revocaron el 2026-12-01 y la
+/// semilla nacía con la hora de instalación, ganando por
+/// actualizada_ts a la revocación. Toda fila sembrada que aún
+/// viva en un teléfono queda SUBORDINADA al espejo en la
+/// fusión (ver fusionarTarifasEspeciales).
 library;
 
 import 'dart:convert';
@@ -24,9 +29,19 @@ import 'app_log.dart';
 import 'localdb.dart';
 import 'tiempo.dart';
 
-/// IDs deterministas de la siembra (Argón ajuste 3).
+/// IDs deterministas de la siembra histórica (Argón ajuste 3),
+/// RETIRADA en 1.48 (F1B-01). Las constantes quedan SOLO para
+/// reconocer los restos sembrados que ya viven en teléfonos en
+/// campo y subordinarlos al espejo en la fusión: ninguna
+/// siembra nueva usa estos ids.
 const kSeedTarifaYennifer = 'seed_esp_145';
 const kSeedTarifaKevin = 'seed_esp_70';
+
+/// ¿Es [id] una fila SEMBRADA (no otorgada por el usuario ni
+/// nacida en el servidor)? Las filas sembradas no tienen op ni
+/// vida propia: en la fusión nunca ganan al espejo.
+bool esIdSemillaTarifa(String id) =>
+    id == kSeedTarifaYennifer || id == kSeedTarifaKevin;
 
 /// Compara dos marcas `actualizada_ts` por INSTANTE (auditoría
 /// 1.21 B-14): los ISO locales llevan offset Habana y los del
@@ -57,6 +72,21 @@ int cmpTsTarifa(dynamic a, dynamic b) {
 /// «algún registro» para que la siembra legacy no resucite. El
 /// historial del espejo llega como lista JSON y se normaliza a
 /// texto JSON, como lo guarda la tabla local.
+///
+/// F1B-01 (1.48) — SUBORDINACIÓN DE LAS SEMBRADAS: una fila
+/// local sembrada (esIdSemillaTarifa) NUNCA gana por
+/// actualizada_ts: si el espejo trae su id, manda el espejo
+/// aunque su sello sea más viejo (la semilla nacía con la hora
+/// de instalación y pisaba la revocación del servidor); y si el
+/// espejo ya bajó (no vacío) y NO trae ninguna fila para ese
+/// cliente, la sembrada se descarta de la fusión — el conjunto
+/// del servidor es la verdad completa de las tarifas y ese
+/// cliente no tiene ninguna (así se neutraliza el resto
+/// sembrado en el primer pull, sin tocar la fila física). Con
+/// el espejo aún vacío (ningún pull todavía) la sembrada se
+/// conserva: no hay evidencia del servidor contra la que
+/// subordinarla. Las filas NO sembradas no cambian de regla, y
+/// una tarifa vigente en el espejo siempre sobrevive.
 List<Map<String, dynamic>> fusionarTarifasEspeciales(
     List<Map<String, dynamic>> locales,
     List<Map<String, dynamic>> espejo) {
@@ -69,6 +99,7 @@ List<Map<String, dynamic>> fusionarTarifasEspeciales(
     if (id.isEmpty) continue;
     final local = porId[id];
     if (local != null &&
+        !esIdSemillaTarifa(id) &&
         cmpTsTarifa(local['actualizada_ts'], e['actualizada_ts']) > 0) {
       continue;
     }
@@ -94,6 +125,20 @@ List<Map<String, dynamic>> fusionarTarifasEspeciales(
       'creada_ts': '${e['creada_ts'] ?? ''}',
       'actualizada_ts': '${e['actualizada_ts'] ?? ''}',
     };
+  }
+  // F1B-01: descarte de la sembrada sin respaldo en el espejo.
+  // Solo con espejo no vacío (ya hubo pull): si el servidor no
+  // trae NINGUNA fila para el cliente de la sembrada, esa tarifa
+  // no existe en el servidor (retirada) y la sembrada sale de la
+  // fusión. Si el espejo SÍ trae una fila para ese cliente (la
+  // misma u otra vigente), la sembrada también sale: manda la
+  // del espejo, que ya está en porId con su propio id.
+  if (espejo.isNotEmpty) {
+    final idsEspejo = <String>{
+      for (final e in espejo) '${e['id'] ?? ''}',
+    };
+    porId.removeWhere((id, fila) =>
+        esIdSemillaTarifa(id) && !idsEspejo.contains(id));
   }
   return porId.values.toList();
 }

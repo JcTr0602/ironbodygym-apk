@@ -1,8 +1,9 @@
 /// Prueba de migración v40 → v41 (v1.10.0, Bloque 2 NÚCLEO).
 ///
 /// Instalación limpia trae:
-/// - tarifa_especial (con índice único parcial activa=1 y siembra
-///   determinista seed_esp_145 / seed_esp_70, sin ops encoladas).
+/// - tarifa_especial (con índice único parcial activa=1; desde
+///   1.48/F1B-01 SIN siembra: seed_esp_145 / seed_esp_70 se
+///   retiraron porque resucitaban tarifas revocadas).
 /// - plantilla_mensaje.
 /// - compras (manuales del Centro de Compras).
 ///
@@ -89,25 +90,14 @@ void main() {
     expect('${idx.first['sql']}', contains('WHERE activa = 1'));
   });
 
-  test('siembra determinista: Yennifer y Kevin, sin ops encoladas',
+  test('F1B-01: instalación limpia SIN semillas de tarifa especial',
       () async {
     final db = await _abrirDbVacia();
-    final yen = await db.query('tarifa_especial',
-        where: 'id=?', whereArgs: ['seed_esp_145']);
-    expect(yen.length, 1);
-    expect(yen.first['cliente_id'], 145);
-    expect(yen.first['monto_transferencia'], 2000);
-    expect(yen.first['monto_efectivo'], isNull);
-    expect(yen.first['periodo'], 'mensual');
-    expect(yen.first['vigente_desde'], '2026-10-24');
-    expect(yen.first['activa'], 1);
-    final kev = await db.query('tarifa_especial',
-        where: 'id=?', whereArgs: ['seed_esp_70']);
-    expect(kev.length, 1);
-    expect(kev.first['cliente_id'], 70);
-    expect(kev.first['monto_efectivo'], 1000);
-    expect(kev.first['monto_transferencia'], isNull);
-    // La siembra NO encola sync_ops.
+    // Las semillas seed_esp_145 (Yennifer) y seed_esp_70 (Kevin)
+    // se retiraron en 1.48: sus tarifas especiales se revocaron
+    // el 2026-12-01 y la semilla las resucitaba en cada teléfono
+    // nuevo. La tabla nace vacía y sin ops encoladas.
+    expect(await db.query('tarifa_especial'), isEmpty);
     final ops = await db.query('ops_queue',
         where: "tipo LIKE 'upsert_tarifa_especial'");
     expect(ops, isEmpty);

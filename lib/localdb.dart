@@ -3728,7 +3728,15 @@ class LocalDb {
         'motivo_anulacion TEXT, '
         'creada_ts TEXT NOT NULL, '
         'op_uuid TEXT)');
-    await _sembrarTarifasEspeciales(db);
+    // F1B-01 (1.48): SIN siembra de tarifas especiales. Las
+    // semillas seed_esp_145/seed_esp_70 (Yennifer/Kevin) se
+    // retiraron: sus tarifas especiales se revocaron el
+    // 2026-12-01 y la semilla nacía con actualizada_ts = hora de
+    // instalación, ganando en la fusión a la revocación del
+    // servidor y resucitando precios retirados en cada teléfono
+    // nuevo. Los restos sembrados que ya vivan en un teléfono se
+    // subordinan al espejo en fusionarTarifasEspeciales
+    // (lib/tarifa_especial.dart).
   }
 
   /// Tablas locales del Bloque 2 RESTO (v1.11.0, Argón AMARILLO).
@@ -4143,64 +4151,6 @@ class LocalDb {
     final d = await db;
     return d.query('envios_transferencia',
         orderBy: 'enviada_ts DESC, id DESC', limit: limite);
-  }
-
-  /// Siembra inicial D6 (Argón ajuste 3): IDs deterministas, INSERT OR
-  /// IGNORE, SIN encolar ningún sync_op. Si un teléfono ya tiene la
-  /// fila (o la tuvo y se inactivó), el IGNORE no la reescribe ni la
-  /// reactiva: correr la siembra dos veces no duplica ni resucita.
-  /// Yennifer Gandara (145): transferencia 2000, efectivo null.
-  /// Kevin Vera Martinez (70): efectivo 1000, transferencia null
-  /// (por transferencia rige la estándar 2500; confirmado por Jc).
-  static Future<void> _sembrarTarifasEspeciales(DatabaseExecutor db) async {
-    // vigente_desde fijo por diseño (2026-10-24); creada_ts con la
-    // hora real de la migración (no se sincroniza ni se compara).
-    final ts = isoHabana(ahoraHabana());
-    const vigenteDesde = '2026-10-24';
-    await db.rawInsert(
-        'INSERT OR IGNORE INTO tarifa_especial '
-        '(id, cliente_id, nombre, monto_efectivo, monto_transferencia, '
-        'periodo, vigente_desde, vigente_hasta, motivo, otorgado_por, '
-        'activa, historial, creada_ts, actualizada_ts) '
-        'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?)',
-        [
-          'seed_esp_145',
-          145,
-          'Yennifer transfer 2000',
-          null,
-          2000,
-          'mensual',
-          vigenteDesde,
-          null,
-          'pactada',
-          // nosemgrep: ironbody-telegram-id-dueno-hardcodeado — semilla de la tarifa especial de Yennifer: otorgado_por es el dueño, es un DATO de la semilla, no lógica.
-          735772141,
-          '[]',
-          ts,
-          ts,
-        ]);
-    await db.rawInsert(
-        'INSERT OR IGNORE INTO tarifa_especial '
-        '(id, cliente_id, nombre, monto_efectivo, monto_transferencia, '
-        'periodo, vigente_desde, vigente_hasta, motivo, otorgado_por, '
-        'activa, historial, creada_ts, actualizada_ts) '
-        'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?)',
-        [
-          'seed_esp_70',
-          70,
-          'Kevin 1000',
-          1000,
-          null,
-          'mensual',
-          vigenteDesde,
-          null,
-          'pactada',
-          // nosemgrep: ironbody-telegram-id-dueno-hardcodeado — semilla de la tarifa especial de Kevin: otorgado_por es el dueño, es un DATO de la semilla, no lógica.
-          735772141,
-          '[]',
-          ts,
-          ts,
-        ]);
   }
 
   /// F5 (1.20): espejo de ajustes de stock (mismo método
