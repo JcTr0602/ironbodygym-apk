@@ -7,6 +7,7 @@ import 'app_log.dart';
 import 'auth.dart';
 import 'localdb.dart';
 import 'sync.dart';
+import 'tiempo.dart';
 
 /// 1.21 — Candado de acceso (diseño aprobado por Argón, paquete
 /// 121B-02; ajustes CD-01..CD-03 incorporados).
@@ -70,13 +71,13 @@ Duration? plazoReevaluacionExpiracion(
 /// adelante (cambio de zona, ajuste manual, error de NTP)
 /// adelantaba la estimación sin cota y una pausa temporal se
 /// levantaba antes de tiempo. Regla: el transcurrido de pared
-/// solo se usa si es plausible (≤ 24 h, el cierre largo
+/// solo se usa si es plausible (≤ 1 h (F1D-04), el cierre corto
 /// razonable entre dos aperturas de la app en el gym); ante
 /// un salto implausible se devuelve el ancla SIN adelantar —
 /// la estimación queda corta, nunca larga: el candado puede
 /// durar de más hasta el próximo pull que refresque el ancla,
 /// jamás de menos.
-const Duration kMaxAdelantoAnclaPared = Duration(hours: 24);
+const Duration kMaxAdelantoAnclaPared = Duration(hours: 1); // F1D-04: acotado muy por debajo de 24 h
 
 /// Hora estimada del servidor desde el ancla persistida y el
 /// reloj de pared (función pura; ver [kMaxAdelantoAnclaPared]).
@@ -226,7 +227,7 @@ class AccesoBloqueoService {
   /// sin filas conocidas no hay caducidad que proteger.
   DateTime ahoraServidorEstimada() {
     final ancla = _anclaServer;
-    if (ancla == null) return DateTime.now().toUtc();
+    if (ancla == null) return ahoraUtcReal();
     final reloj = _reloj;
     if (reloj != null && reloj.isRunning) {
       return ancla.add(reloj.elapsed);
@@ -238,7 +239,7 @@ class AccesoBloqueoService {
     return estimarHoraServidorDesdeAncla(
       anclaServidor: ancla,
       paredGuardada: pared,
-      ahoraPared: DateTime.now(),
+      ahoraPared: ahoraUtcReal(),
     );
   }
 
@@ -264,7 +265,7 @@ class AccesoBloqueoService {
         final estimada = ahoraServidorEstimada();
         if (estimada.isAfter(_anclaServer!)) {
           _anclaServer = estimada;
-          _anclaPared = DateTime.now();
+          _anclaPared = ahoraUtcReal();
           _reloj = Stopwatch()..start();
           final db2 = LocalDb.instance;
           unawaited(db2.setMeta(
@@ -279,7 +280,7 @@ class AccesoBloqueoService {
       final estimada = ahoraServidorEstimada();
       if (estimada.isAfter(_anclaServer!)) {
         _anclaServer = estimada;
-        _anclaPared = DateTime.now();
+        _anclaPared = ahoraUtcReal();
         _reloj = Stopwatch()..start();
         final db2 = LocalDb.instance;
         unawaited(db2.setMeta(
@@ -290,7 +291,7 @@ class AccesoBloqueoService {
       return;
     }
     _anclaServer = maxTs;
-    _anclaPared = DateTime.now();
+    _anclaPared = ahoraUtcReal();
     _reloj = Stopwatch()..start();
     final db = LocalDb.instance;
     unawaited(db.setMeta(_kAnclaServer, maxTs.toUtc().toIso8601String()));
@@ -322,9 +323,9 @@ class AccesoBloqueoService {
         _anclaServer = estimarHoraServidorDesdeAncla(
           anclaServidor: server,
           paredGuardada: paredGuardada,
-          ahoraPared: DateTime.now(),
+          ahoraPared: ahoraUtcReal(),
         );
-        _anclaPared = DateTime.now();
+        _anclaPared = ahoraUtcReal();
         // F1D-03: persistir la pareja corregida: sin esto cada
         // reinicio re-estimaba desde la ancla vieja y una pausa
         // vencida re-bloqueaba tras >24 h fuera.
