@@ -336,6 +336,18 @@ class _MiDiaScreenState extends State<MiDiaScreen> {
   /// v1.3.3: carga el detalle de un día (desglose por turno).
   /// Usa el campo explícito `turno`, NUNCA la hora del pago.
   /// Para hoy incluye los pagos optimistas en cola (diariosDeHoy).
+  /// F2G-21 (126-01): el reintento de ESTA vista — Hoy carga
+  /// Hoy, Mes carga Mes y el Detalle recarga su día.
+  void _reintentarModoActual() {
+    if (_modo == 1) {
+      _cargarMes();
+    } else if (_modo == 2 && _diaDetalle != null) {
+      _cargarDiaDetalle(_diaDetalle!);
+    } else {
+      _cargar();
+    }
+  }
+
   Future<void> _cargarDiaDetalle(String fechaIso) async {
     // 136-635: misma red que _cargarMes.
     try {
@@ -464,15 +476,10 @@ class _MiDiaScreenState extends State<MiDiaScreen> {
         acciones: [
           IconButton(
             icon: const Icon(Icons.refresh_rounded),
-            onPressed: () {
-              if (_modo == 1) {
-                _cargarMes();
-              } else if (_modo == 2 && _diaDetalle != null) {
-                _cargarDiaDetalle(_diaDetalle!);
-              } else {
-                _cargar();
-              }
-            },
+            // F2G-21 (126-03): el gesto de refresco lleva
+            // tooltip, como en Pagaron Mes.
+            tooltip: 'Actualizar',
+            onPressed: _reintentarModoActual,
           ),
         ],
       ),
@@ -485,7 +492,9 @@ class _MiDiaScreenState extends State<MiDiaScreen> {
                       'los cobros y vencimientos de hoy no se '
                       'pudieron comprobar, así que no se afirma '
                       'que todo esté al día.',
-                  onReintentar: _cargar,
+                  // F2G-21 (126-01): reintentar reintenta lo
+                  // que falló (Mes o Detalle), no siempre Hoy.
+                  onReintentar: _reintentarModoActual,
                 )
               : Column(
               children: [
@@ -869,12 +878,32 @@ class _MiDiaScreenState extends State<MiDiaScreen> {
                         // etiquetados (antes «$X · $Y» sin
                         // decir cuál era efectivo).
                         Text(
+                            // F2G-21 (126-18): métodos deletreados,
+                            // como la lista los nombra.
                             '${_cobrados.length} cobros · '
-                            'Ef. ${fmtMonto(_efectivo)} · '
-                            'Transf. ${fmtMonto(_transferencia)}',
+                            'Efectivo ${fmtMonto(_efectivo)} · '
+                            'Transferencia ${fmtMonto(_transferencia)}',
                             style: AppTexto.minuscula.copyWith(
                                 color: Colors.white.withValues(
                                     alpha: 0.85))),
+                        // F2G-21 (126-04): si el total canónico y
+                        // la lista visible no coinciden (cobros
+                        // en cola aún sin reflejar), la diferencia
+                        // se NOMBRA en el héroe, no se esconde.
+                        if ((_totalHoy -
+                                    _cobrados.fold<double>(
+                                        0,
+                                        (a, c) =>
+                                            a +
+                                            (c['monto'] as double)))
+                                .abs() >
+                            0.009)
+                          Text(
+                              'Incluye ${fmtMonto(_totalHoy - _cobrados.fold<double>(0, (a, c) => a + (c['monto'] as double)))} CUP '
+                              'de cobros aún sin reflejar en la lista de abajo.',
+                              style: AppTexto.minuscula.copyWith(
+                                  color: Colors.white,
+                                  fontWeight: FontWeight.w700)),
                         // 1.25 T31: el hoy cuenta TODOS los
                         // cobros (no solo los diarios): se
                         // dice aquí, espejo de la etiqueta del
