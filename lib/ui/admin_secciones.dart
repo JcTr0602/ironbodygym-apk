@@ -1378,6 +1378,74 @@ class _SeccionDiagnosticoScreenState extends State<SeccionDiagnosticoScreen> {
   /// teléfono que puede estar operando sin que su trabajo
   /// llegue al servidor. «Inactivo» (>24 h sin turno) va en
   /// alerta. El resto conserva la fila F4 de siempre.
+  /// F2D-28 (081-32): la tarjeta «Estado» se ordena por
+  /// gravedad y cada fila lleva semáforo icono+palabra —
+  /// fuera el muro plano donde un ERROR se veía como un OK.
+  /// Las filas a cero no se pintan.
+  List<MapEntry<String, String>> _datosOrdenadosDiag() {
+    int rango(MapEntry<String, String> e) =>
+        e.value.startsWith('ERROR')
+            ? 0
+            : e.value.startsWith('SIN VERIFICAR')
+                ? 1
+                : 2;
+    final lista =
+        _datos.entries.where((e) => e.value.trim() != '0').toList();
+    lista.sort((a, b) => rango(a).compareTo(rango(b)));
+    return lista;
+  }
+
+  Widget _filaEstadoDiag(String etiqueta, String valor) {
+    final grave = valor.startsWith('ERROR');
+    final sinVerificar = valor.startsWith('SIN VERIFICAR');
+    final (IconData icono, Color color) = grave
+        ? (Icons.error_rounded, AppColores.error)
+        : sinVerificar
+            ? (Icons.warning_amber_rounded, AppColores.alerta)
+            : (Icons.check_circle_rounded, AppColores.exito);
+    return Padding(
+      padding: const EdgeInsets.only(bottom: AppEspacio.sm),
+      child: Row(
+        children: [
+          Icon(icono, size: 18, color: color),
+          const SizedBox(width: AppEspacio.sm),
+          Expanded(child: Text(etiqueta)),
+          Flexible(
+            child: Text(valor,
+                textAlign: TextAlign.right,
+                style: TextStyle(
+                    fontWeight: FontWeight.w600,
+                    color: grave || sinVerificar ? color : null)),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// F2D-28 (081-35): «Teléfonos con sync vieja» lista SOLO
+  /// los viejos, con lo grave (atrasado en turno) primero.
+  List<Map<String, dynamic>> _telefonosViejosOrdenados() {
+    int rango(Map<String, dynamic> f) {
+      final tid = LocalDb.normalizarTelegramId(f['telegram_user_id']);
+      final e = clasificarSyncTelefono(
+        ultimoSyncAt: f['ultimo_sync_at'] as String?,
+        ahoraServidorUtc: _ahoraServidor,
+        enTurno: tid != null && _enTurnoHoy.contains(tid),
+      );
+      return switch (e) {
+        EstadoSyncTelefono.atrasado => 0,
+        EstadoSyncTelefono.sinRegistro => 1,
+        EstadoSyncTelefono.inactivo => 2,
+        EstadoSyncTelefono.sinVerificar => 3,
+        EstadoSyncTelefono.alDia => 4,
+      };
+    }
+
+    final lista = _ultimoSync.where((f) => rango(f) < 4).toList();
+    lista.sort((a, b) => rango(a).compareTo(rango(b)));
+    return lista;
+  }
+
   Widget _filaTelefonoSync(Map<String, dynamic> f) {
     final tid = LocalDb.normalizarTelegramId(f['telegram_user_id']);
     final estado = clasificarSyncTelefono(
@@ -1710,9 +1778,12 @@ class _SeccionDiagnosticoScreenState extends State<SeccionDiagnosticoScreen> {
             onPressed: () => Navigator.pop(ctx, false),
             child: const Text('Cancelar'),
           ),
-          FilledButton(
+          // F2D-28 (081-37): la acción va con la primitiva
+          // de la casa, como el resto del archivo.
+          BotonPrimario(
+            texto: 'Reparar',
+            expandido: false,
             onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Reparar'),
           ),
         ],
       ),
@@ -1808,8 +1879,8 @@ class _SeccionDiagnosticoScreenState extends State<SeccionDiagnosticoScreen> {
                 padding: const EdgeInsets.all(AppEspacio.lg),
                 children: [
                   seccionAdmin(context, Icons.monitor_heart_rounded, 'Estado', [
-                    for (final e in _datos.entries)
-                      filaAdmin(context, null, e.key, e.value),
+                    for (final e in _datosOrdenadosDiag())
+                      _filaEstadoDiag(e.key, e.value),
                   ]),
                   // Módulo 6 (estado único): sync por teléfono, antes
                   // en EstadoSyncScreen (F4). Solo el dueño ve otros
@@ -1876,7 +1947,15 @@ class _SeccionDiagnosticoScreenState extends State<SeccionDiagnosticoScreen> {
                               ],
                             ),
                           ),
-                        ..._ultimoSync.map(_filaTelefonoSync),
+                        if (_telefonosViejosOrdenados().isEmpty)
+                          const Text(
+                            'Ningún teléfono con sync vieja: '
+                            'todos están al día.',
+                            style: AppTexto.secundario,
+                          )
+                        else
+                          ..._telefonosViejosOrdenados()
+                              .map(_filaTelefonoSync),
                         // Delta del panel: en turno SIN fila =
                         // nunca sincronizó: riesgo visible, no
                         // ausencia silenciosa.
@@ -2100,9 +2179,19 @@ class _HistorialSyncScreenState extends State<HistorialSyncScreen> {
               : _eventos.isEmpty
               // 1.36 H-B3 (136-830): el vacío confirmado con
               // la primitiva de la casa.
-              ? const EstadoVacio(
-                  icono: Icons.sync_rounded,
-                  titulo: 'Sin eventos de sync recientes.',
+              // F2D-28 (081-38): el vacío también se puede
+              // refrescar tirando, como la rama con datos.
+              ? RefrescoIron(
+                  onRefresh: () => refrescoGeneralIron(releer: _cargar),
+                  child: ListView(
+                    children: const [
+                      SizedBox(height: 120),
+                      EstadoVacio(
+                        icono: Icons.sync_rounded,
+                        titulo: 'Sin eventos de sync recientes.',
+                      ),
+                    ],
+                  ),
                 )
               : RefrescoIron(
                   onRefresh: () => refrescoGeneralIron(releer: _cargar),
@@ -2120,6 +2209,11 @@ class _HistorialSyncScreenState extends State<HistorialSyncScreen> {
                                 _significadoNivel('${e['nivel']}') ==
                                 SignificadoChip.error)
                             .length;
+                        final avisos = _eventos
+                            .where((e) =>
+                                _significadoNivel('${e['nivel']}') ==
+                                SignificadoChip.alerta)
+                            .length;
                         return Padding(
                           padding:
                               const EdgeInsets.only(bottom: AppEspacio.md),
@@ -2133,12 +2227,19 @@ class _HistorialSyncScreenState extends State<HistorialSyncScreen> {
                                       style: AppTexto.cuerpo),
                                 ),
                                 ChipEstado.semantico(
-                                  texto: errores == 0
-                                      ? 'Sin errores'
-                                      : '$errores con error',
-                                  significado: errores == 0
-                                      ? SignificadoChip.exito
-                                      : SignificadoChip.error,
+                                  // F2D-28 (081-39): el chip
+                                  // no dice «Sin errores» en
+                                  // verde con avisos vivos.
+                                  texto: errores > 0
+                                      ? '$errores con error'
+                                      : avisos > 0
+                                          ? '$avisos con aviso'
+                                          : 'Sin errores ni avisos',
+                                  significado: errores > 0
+                                      ? SignificadoChip.error
+                                      : avisos > 0
+                                          ? SignificadoChip.alerta
+                                          : SignificadoChip.exito,
                                 ),
                               ],
                             ),
