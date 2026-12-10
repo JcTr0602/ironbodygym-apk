@@ -1355,6 +1355,21 @@ class _DialogoEditorAnuncio extends StatefulWidget {
       _DialogoEditorAnuncioState();
 }
 
+/// F2E-24: nombre comprensible de cada pantalla destino
+/// del botón (la ruta interna es un código, no una
+/// etiqueta para el dueño).
+String _nombrePantallaCta(String ruta) => switch (ruta) {
+      'inicio' => 'Inicio',
+      'vitrina' => 'Vitrina',
+      'entrenar' => 'Entrenar',
+      'plan' => 'Mi plan',
+      'progreso' => 'Mi progreso',
+      'comunidad' => 'Comunidad',
+      'gympedia' => 'GymPedia',
+      'suplementos' => 'Suplementos',
+      _ => ruta,
+    };
+
 class _DialogoEditorAnuncioState extends State<_DialogoEditorAnuncio> {
   late final TextEditingController _tituloCtrl;
   late final TextEditingController _cuerpoCtrl;
@@ -2327,8 +2342,12 @@ class _DialogoEditorAnuncioState extends State<_DialogoEditorAnuncio> {
                       'mostrar»), llega además como '
                       'notificación al teléfono de su '
                       'audiencia'),
-              value:
-                  _esEdicion && !_republicar ? false : _enviarPush,
+              // F2E-24: el interruptor pinta el valor real
+              // que lleva el formulario; si está
+              // deshabilitado es porque esta edición no
+              // publicará (el subtítulo lo dice), no porque
+              // el valor sea otro.
+              value: _enviarPush,
               onChanged: _esEdicion && !_republicar
                   ? null
                   : (v) => setState(() => _enviarPush = v),
@@ -2338,6 +2357,7 @@ class _DialogoEditorAnuncioState extends State<_DialogoEditorAnuncio> {
             const SizedBox(height: 4),
             Wrap(
               spacing: 6,
+              runSpacing: 6,
               children: [
                 for (final (valor, etiqueta) in const [
                   (null, 'Sin categoría'),
@@ -2345,11 +2365,14 @@ class _DialogoEditorAnuncioState extends State<_DialogoEditorAnuncio> {
                   ('oferta', 'Oferta'),
                   ('urgente', 'Urgente'),
                 ])
-                  ChoiceChip(
-                    label: Text(etiqueta),
-                    selected: _categoria == valor,
-                    onSelected: (_) =>
-                        setState(() => _categoria = valor),
+                  SizedBox(
+                    height: 48,
+                    child: ChoiceChip(
+                      label: Text(etiqueta),
+                      selected: _categoria == valor,
+                      onSelected: (_) =>
+                          setState(() => _categoria = valor),
+                    ),
                   ),
               ],
             ),
@@ -2364,43 +2387,78 @@ class _DialogoEditorAnuncioState extends State<_DialogoEditorAnuncio> {
               onChanged: (v) => setState(() => _ctaActivo = v),
             ),
             if (_ctaActivo) ...[
+              // F2E-24: el bloque del botón se agrupa como
+              // hijo de su interruptor (borde de marca a la
+              // izquierda) y cada grupo lleva su encabezado.
+              Container(
+                decoration: BoxDecoration(
+                  border: Border(
+                    left: BorderSide(
+                        color: AppColores.naranja, width: 2),
+                  ),
+                ),
+                padding: const EdgeInsets.only(left: AppEspacio.md),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
               CampoTexto(
                 controller: _ctaTextoCtrl,
                 etiqueta: 'Texto del botón (p. ej. Ver en la Vitrina)',
               ),
               const SizedBox(height: 8),
+              const Text('Tipo de botón', style: AppTexto.cuerpo),
+              const SizedBox(height: 4),
               Wrap(
                 spacing: 6,
+                runSpacing: 6,
                 children: [
                   for (final (valor, etiqueta) in const [
                     ('pantalla', 'Pantalla de la app'),
                     ('whatsapp', 'WhatsApp'),
                     ('web', 'Web'),
                   ])
-                    ChoiceChip(
-                      label: Text(etiqueta),
-                      selected: _ctaTipo == valor,
-                      onSelected: (_) =>
-                          setState(() => _ctaTipo = valor),
+                    SizedBox(
+                      height: 48,
+                      child: ChoiceChip(
+                        label: Text(etiqueta),
+                        selected: _ctaTipo == valor,
+                        onSelected: (_) =>
+                            setState(() => _ctaTipo = valor),
+                      ),
                     ),
                 ],
               ),
               const SizedBox(height: 8),
-              if (_ctaTipo == 'pantalla')
+              const Text('Destino', style: AppTexto.cuerpo),
+              const SizedBox(height: 4),
+              if (_ctaTipo == 'pantalla') ...[
                 Wrap(
                   spacing: 6,
-                  runSpacing: 4,
+                  runSpacing: 6,
                   children: [
                     for (final ruta in rutasCtaAnuncio)
-                      ChoiceChip(
-                        label: Text(ruta),
-                        selected:
-                            _ctaDestinoCtrl.text.trim() == ruta,
-                        onSelected: (_) => setState(() =>
-                            _ctaDestinoCtrl.text = ruta),
+                      SizedBox(
+                        height: 48,
+                        child: ChoiceChip(
+                          // F2E-24: la pantalla se elige
+                          // por su nombre comprensible; la
+                          // ruta interna no se enseña.
+                          label: Text(_nombrePantallaCta(ruta)),
+                          selected:
+                              _ctaDestinoCtrl.text.trim() == ruta,
+                          onSelected: (_) => setState(() =>
+                              _ctaDestinoCtrl.text = ruta),
+                        ),
                       ),
                   ],
-                )
+                ),
+                if (_ctaDestinoCtrl.text.trim().isNotEmpty)
+                  Text(
+                    'Destino elegido: '
+                    '${_nombrePantallaCta(_ctaDestinoCtrl.text.trim())}',
+                    style: AppTexto.secundario,
+                  ),
+              ]
               else
                 CampoTexto(
                   controller: _ctaDestinoCtrl,
@@ -2416,6 +2474,9 @@ class _DialogoEditorAnuncioState extends State<_DialogoEditorAnuncio> {
                   etiqueta: 'Mensaje prellenado (opcional)',
                 ),
               ],
+                  ],
+                ),
+              ),
             ],
             // ANUNCIOS J-07: UNA foto controlada, con su
             // hueco fijo y opción de quitarla.
