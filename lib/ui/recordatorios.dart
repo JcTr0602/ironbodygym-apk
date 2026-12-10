@@ -38,12 +38,19 @@ class RecordatoriosScreen extends StatefulWidget {
   State<RecordatoriosScreen> createState() => _RecordatoriosScreenState();
 }
 
-class _RecordatoriosScreenState extends State<RecordatoriosScreen> {
+class _RecordatoriosScreenState extends State<RecordatoriosScreen>
+    with WidgetsBindingObserver {
   bool _cargando = true;
   bool _falloCarga = false;
   bool _empujePendiente = false;
   List<RecordatorioDebido> _debidos = [];
   List<Map<String, dynamic>> _configs = [];
+
+  /// P-GES-66: generación de carga — una respuesta vieja
+  /// no pisa la foto de una carga más nueva (la secuencia
+  /// de _cargar no tenía guarda y dos refrescos solapados
+  /// podían dejar pintada la lista anterior).
+  int _genCarga = 0;
 
   /// 1.29 (Oleada 4, FB-10): fila del espejo de cada cliente
   /// con debido hoy (para su teléfono efectivo y el mensaje
@@ -55,8 +62,8 @@ class _RecordatoriosScreenState extends State<RecordatoriosScreen> {
   /// automáticos (la lee el servicio de su meta).
   int _horaAvisos = 8;
 
-  String get _horaAvisosTxt =>
-      '${_horaAvisos.toString().padLeft(2, '0')}:00';
+  /// P-GES-66: HH:MM por el formateador único.
+  String get _horaAvisosTxt => formatoHoraAvisos(_horaAvisos);
 
   /// 1.22 R-9: permiso de notificaciones denegado (las
   /// alarmas se programan pero Android no las muestra).
@@ -73,11 +80,34 @@ class _RecordatoriosScreenState extends State<RecordatoriosScreen> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _cargar();
   }
 
-  Future<void> _cargar() async {
-    setState(() => _cargando = true);
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  /// P-GES-66: al volver a primer plano se RE-COMPRUEBA el
+  /// permiso (pudo cambiar en Ajustes mientras la app
+  /// estaba detrás) con un refresco silencioso que
+  /// conserva la lista pintada.
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && mounted) {
+      unawaited(_cargar(silencioso: true));
+    }
+  }
+
+  /// P-GES-66: [silencioso] = refresco que conserva la
+  /// lista (no vuelve al spinner ni vacía lo pintado si la
+  /// lectura falla: el error solo se declara en la carga
+  /// inicial).
+  Future<void> _cargar({bool silencioso = false}) async {
+    final gen = ++_genCarga;
+    if (!silencioso) setState(() => _cargando = true);
     try {
       final debidos =
           await RecordatoriosService.instance.debidosHoy();
@@ -96,7 +126,8 @@ class _RecordatoriosScreenState extends State<RecordatoriosScreen> {
       // está denegado AHORA (triestado: el canal roto ya no
       // se funde con «hay permiso») o si quedó la señal
       // persistente de denegación de la última sincronización.
-      final permiso = await AvisosRecordatorios.estadoPermiso();
+      // P-GES-66: el estado se lee como ENUM cerrado.
+      final permiso = await AvisosRecordatorios.estadoPermisoEnum();
       final denegadoPersistente =
           await AvisosRecordatorios.permisoDenegadoPersistente();
       // 1.29 (FB-10): filas de los clientes debidos, del
@@ -122,15 +153,17 @@ class _RecordatoriosScreenState extends State<RecordatoriosScreen> {
       final empujeFallo = await LocalDb.instance
               .getMeta(kMetaRecordatoriosPushFallo) ==
           '1';
-      if (mounted) {
+      // P-GES-66: si una carga más nueva ya aterrizó, esta
+      // respuesta vieja se descarta entera.
+      if (mounted && gen == _genCarga) {
         setState(() {
           _debidos = debidos;
           _configs = visibles;
           _clientesDebidos = clientesDebidos;
           _horaAvisos = hora;
           _sinPermisoNotif =
-              permiso == 'denegado' || denegadoPersistente;
-          _permisoDesconocido = permiso == 'desconocido';
+              permiso == PermisoNotif.denegado || denegadoPersistente;
+          _permisoDesconocido = permiso == PermisoNotif.desconocido;
           _empujePendiente = empujeFallo;
           _cargando = false;
           _falloCarga = false;
@@ -139,14 +172,43 @@ class _RecordatoriosScreenState extends State<RecordatoriosScreen> {
     } catch (e) {
       // (1.36 H-B4 136-977) el fallo se VE con reintento;
       // la lista vieja/vacía no se presenta como normal.
+      // P-GES-66: en un refresco SILENCIOSO la lista buena
+      // se conserva (el fallo no la sustituye por el error).
       AppLog.error('ui', 'recordatorios_carga_fallo', d: '$e');
-      if (mounted) {
+      if (mounted && gen == _genCarga) {
         setState(() {
           _cargando = false;
-          _falloCarga = true;
+          if (!silencioso) _falloCarga = true;
         });
       }
     }
+  }
+
+  /// P-GES-66: «Comprobar» el permiso — re-lee SOLO el
+  /// estado del permiso (enum cerrado) y repinta las
+  /// tarjetas de permiso, sin recargar toda la pantalla.
+  Future<void> _comprobarPermiso() async {
+    final permiso = await AvisosRecordatorios.estadoPermisoEnum();
+    final denegadoPersistente =
+        await AvisosRecordatorios.permisoDenegadoPersistente();
+    if (!mounted) return;
+    setState(() {
+      _sinPermisoNotif =
+          permiso == PermisoNotif.denegado || denegadoPersistente;
+      _permisoDesconocido = permiso == PermisoNotif.desconocido;
+    });
+    mostrarSnack(
+      context,
+      switch (permiso) {
+        PermisoNotif.concedido => 'Permiso de notificaciones: concedido.',
+        PermisoNotif.denegado => 'Permiso de notificaciones: denegado.',
+        PermisoNotif.desconocido =>
+          'El permiso sigue sin poderse comprobar.',
+      },
+      significado: permiso == PermisoNotif.denegado
+          ? SignificadoChip.alerta
+          : SignificadoChip.info,
+    );
   }
 
   /// 1.28 (M5-A6/R1M5-H1): ¿puede ESTA sesión pausar o
@@ -235,6 +297,10 @@ class _RecordatoriosScreenState extends State<RecordatoriosScreen> {
     return Tarjeta(
       child: ListTile(
         contentPadding: EdgeInsets.zero,
+        // P-GES-66: el debido es ACCIONABLE — tocarlo abre
+        // su detalle con la vista previa del mensaje ANTES
+        // de enviar nada.
+        onTap: () => _abrirDetalleDebido(d),
         leading: Icon(
             d.yaDisparado
                 ? Icons.check_circle_rounded
@@ -279,6 +345,89 @@ class _RecordatoriosScreenState extends State<RecordatoriosScreen> {
                               FichaScreen(clienteId: d.clienteId!))),
                   child: const Text('Ver ficha')),
           ],
+        ),
+      ),
+    );
+  }
+
+  /// P-GES-66: el detalle de un debido — qué es, para
+  /// quién, su estado de hoy y la VISTA PREVIA del mensaje
+  /// de WhatsApp tal como saldría, antes de enviar. Las
+  /// acciones (WhatsApp / Disparar / Ver ficha) viven aquí
+  /// además de en la fila.
+  void _abrirDetalleDebido(RecordatorioDebido d) {
+    final cliente =
+        d.clienteId != null ? _clientesDebidos[d.clienteId] : null;
+    final telWa = cliente != null ? telefonoEfectivoWa(cliente) : '';
+    final mensaje = cliente != null
+        ? mensajeWaRecordatorio(
+            tipo: d.tipo,
+            cliente: cliente,
+            nombre: d.clienteNombre ?? '${cliente['nombre'] ?? ''}',
+          )
+        : null;
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      builder: (ctx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.all(AppEspacio.lg),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(d.titulo, style: AppTexto.titulo),
+              const SizedBox(height: AppEspacio.sm),
+              Text(
+                  '${_tipoLegible(d.tipo)} · '
+                  '${d.clienteNombre ?? d.targetKey}'
+                  '${d.yaDisparado ? ' · ya disparado hoy' : ''}'
+                  '${!d.yaDisparado && !d.puedoDisparar ? ' · lo dispara el dueño' : ''}',
+                  style: AppTexto.cuerpo),
+              if (mensaje != null) ...[
+                const SizedBox(height: AppEspacio.md),
+                const Text('Mensaje que saldría:',
+                    style: AppTexto.etiqueta),
+                const SizedBox(height: AppEspacio.xs),
+                Text(mensaje, style: AppTexto.secundario),
+              ],
+              const SizedBox(height: AppEspacio.lg),
+              Wrap(
+                spacing: AppEspacio.sm,
+                children: [
+                  if (telWa.isNotEmpty)
+                    FilledButton.icon(
+                      icon: const Icon(Icons.chat_rounded, size: 18),
+                      label: const Text('WhatsApp'),
+                      onPressed: () {
+                        Navigator.pop(ctx);
+                        _avisarWhatsApp(d);
+                      },
+                    ),
+                  if (d.puedoDisparar)
+                    OutlinedButton(
+                      onPressed: () {
+                        Navigator.pop(ctx);
+                        _disparar(d);
+                      },
+                      child: const Text('Disparar'),
+                    ),
+                  if (d.clienteId != null)
+                    TextButton(
+                      onPressed: () {
+                        Navigator.pop(ctx);
+                        Navigator.push(
+                            context,
+                            RutaIron(
+                                builder: (_) => FichaScreen(
+                                    clienteId: d.clienteId!)));
+                      },
+                      child: const Text('Ver ficha'),
+                    ),
+                ],
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -421,27 +570,33 @@ class _RecordatoriosScreenState extends State<RecordatoriosScreen> {
     // creaba en este método y se disponía al resolver el
     // showDialog, con la animación de salida aún
     // reconstruyendo el campo: el defecto D-B1-08).
-    final r =
-        await showDialog<({String titulo, String tipo, String alcance, int dias, String? fechaFija, String frecuencia})>(
+    // P-GES-66: el formulario NO se cierra hasta guardar —
+    // el guardado corre DENTRO del diálogo (alGuardar): si
+    // el servicio rechaza, el error se enseña en el propio
+    // formulario con lo tecleado intacto, en vez de cerrar
+    // y perderlo con un snack.
+    final hecho = await showDialog<bool>(
       context: context,
-      builder: (_) => _DialogoCrearRecordatorio(esDueno: _soyDueno),
+      builder: (_) => _DialogoCrearRecordatorio(
+        esDueno: _soyDueno,
+        alGuardar: (datos) async {
+          try {
+            await RecordatoriosService.instance.crear(
+              titulo: datos.titulo,
+              tipo: datos.tipo,
+              alcance: _soyDueno ? datos.alcance : 'solo_mio',
+              diasAnticipacion: datos.dias,
+              fechaFija: datos.fechaFija,
+              frecuencia: datos.frecuencia,
+            );
+            return null;
+          } catch (e) {
+            return mensajeErrorAmable(e);
+          }
+        },
+      ),
     );
-    if (r == null || r.titulo.isEmpty) return;
-    try {
-      await RecordatoriosService.instance.crear(
-        titulo: r.titulo,
-        tipo: r.tipo,
-        alcance: _soyDueno ? r.alcance : 'solo_mio',
-        diasAnticipacion: r.dias,
-        fechaFija: r.fechaFija,
-        frecuencia: r.frecuencia,
-      );
-      await _cargar();
-    } catch (e) {
-      if (mounted) {
-        mostrarSnack(context, mensajeErrorAmable(e), significado: SignificadoChip.error);
-      }
-    }
+    if (hecho == true) await _cargar();
   }
 
   @override
@@ -533,8 +688,10 @@ class _RecordatoriosScreenState extends State<RecordatoriosScreen> {
                           'avisos podrían no verse.',
                           style: AppTexto.secundario),
                       trailing: TextButton(
-                        onPressed: _cargar,
-                        child: const Text('Reintentar'),
+                        // P-GES-66: «Comprobar» re-lee el
+                        // permiso en el acto (enum cerrado).
+                        onPressed: _comprobarPermiso,
+                        child: const Text('Comprobar'),
                       ),
                     ),
                   ),
@@ -570,8 +727,10 @@ class _RecordatoriosScreenState extends State<RecordatoriosScreen> {
                       title: const Text('Hora de los avisos',
                           style: AppTexto.cuerpo),
                       subtitle: Text(
+                          // P-GES-66: la hora se rotula como
+                          // la de ESTE teléfono, en HH:MM.
                           'Los avisos automáticos suenan a las '
-                          '$_horaAvisosTxt (hora de Cuba)',
+                          '$_horaAvisosTxt en este teléfono',
                           style: AppTexto.secundario),
                       trailing: TextButton(
                         onPressed: _cambiarHoraAvisos,
@@ -683,10 +842,29 @@ class _RecordatoriosScreenState extends State<RecordatoriosScreen> {
 /// showDialog, mientras la animación de salida seguía
 /// reconstruyendo el campo (defecto D-B1-08 de la Oleada 3).
 /// Devuelve los datos del formulario por Navigator.pop.
+/// Datos del formulario de recordatorio (crear; el mismo
+/// formulario es la única vía de alta de la pantalla).
+typedef DatosRecordatorioForm = ({
+  String titulo,
+  String tipo,
+  String alcance,
+  int dias,
+  String? fechaFija,
+  String frecuencia,
+});
+
 class _DialogoCrearRecordatorio extends StatefulWidget {
-  const _DialogoCrearRecordatorio({required this.esDueno});
+  const _DialogoCrearRecordatorio({
+    required this.esDueno,
+    required this.alGuardar,
+  });
 
   final bool esDueno;
+
+  /// P-GES-66: guarda y devuelve el error en llano (null =
+  /// guardado). El diálogo solo se cierra cuando esto
+  /// devuelve null.
+  final Future<String?> Function(DatosRecordatorioForm datos) alGuardar;
 
   @override
   State<_DialogoCrearRecordatorio> createState() =>
@@ -704,6 +882,10 @@ class _DialogoCrearRecordatorioState
   // el selector del sistema, no se teclea como texto
   // YYYY-MM-DD (que fallaba por formato).
   String _fechaSel = hoyHabanaIso();
+  // P-GES-66: guardando / error del guardado, dentro del
+  // formulario.
+  bool _guardando = false;
+  String? _errorGuardado;
 
   @override
   void dispose() {
@@ -711,18 +893,31 @@ class _DialogoCrearRecordatorioState
     super.dispose();
   }
 
-  void _crear() {
-    Navigator.pop(
-        context,
-        (
-          titulo: _tituloCtrl.text.trim(),
-          tipo: _tipo,
-          alcance: _alcance,
-          dias: _dias,
-          fechaFija: _tipo == 'personalizado' ? _fechaSel : null,
-          frecuencia:
-              _tipo == 'personalizado' ? _frecuencia : 'ninguna',
-        ));
+  Future<void> _crear() async {
+    if (_guardando) return;
+    setState(() {
+      _guardando = true;
+      _errorGuardado = null;
+    });
+    final error = await widget.alGuardar((
+      titulo: _tituloCtrl.text.trim(),
+      tipo: _tipo,
+      alcance: _alcance,
+      dias: _dias,
+      fechaFija: _tipo == 'personalizado' ? _fechaSel : null,
+      frecuencia: _tipo == 'personalizado' ? _frecuencia : 'ninguna',
+    ));
+    if (!mounted) return;
+    if (error == null) {
+      Navigator.pop(context, true);
+      return;
+    }
+    // El formulario NO se cierra: el error queda dentro,
+    // con lo tecleado intacto.
+    setState(() {
+      _guardando = false;
+      _errorGuardado = error;
+    });
   }
 
   @override
@@ -834,20 +1029,31 @@ class _DialogoCrearRecordatorioState
                     setState(() => _frecuencia = v ?? 'ninguna'),
               ),
             ],
+            // P-GES-66: el error del guardado, dentro del
+            // formulario (que no se cerró).
+            if (_errorGuardado != null) ...[
+              const SizedBox(height: 8),
+              Text(_errorGuardado!,
+                  style: TextStyle(
+                      color: AppColores.errorTexto(context))),
+            ],
           ],
         ),
       acciones: [
         TextButton(
-            onPressed: () => Navigator.pop(context),
+            // P-GES-66: durante el guardado no se sale.
+            onPressed:
+                _guardando ? null : () => Navigator.pop(context),
             child: const Text('Cancelar')),
         TextButton(
             // 1.36 H-C2 (136-978): sin título no se crea
             // (antes el diálogo cerraba sin feedback y
             // el recordatorio nacía sin título o se
             // perdía el gesto).
-            onPressed:
-                _tituloCtrl.text.trim().isEmpty ? null : _crear,
-            child: const Text('Crear')),
+            onPressed: (_tituloCtrl.text.trim().isEmpty || _guardando)
+                ? null
+                : _crear,
+            child: Text(_guardando ? 'Guardando…' : 'Crear')),
       ],
     );
   }
