@@ -464,6 +464,11 @@ class _ReportesPlusScreenState extends State<ReportesPlusScreen> {
         sesion: _decididosSesion,
       );
 
+  /// F2D-18 (076-14): total pendiente de la bandeja, para
+  /// que el agregado de cabecera lleve la cifra principal.
+  num get _totalPendiente =>
+      _reportes.fold<num>(0, (s, r) => s + r.monto);
+
   /// Total confirmado hoy (para el «Bandeja limpia ✓» de
   /// D8): confirmados del servidor de hoy + los confirmados
   /// en esta sesión que aún no bajan.
@@ -810,10 +815,15 @@ class _ReportesPlusScreenState extends State<ReportesPlusScreen> {
           if (_reportes.isNotEmpty)
             Padding(
               padding: const EdgeInsets.only(bottom: AppEspacio.md),
+              // F2D-18 (076-14): el agregado lleva la cifra
+              // principal — el total pendiente en CUP, sin
+              // que el dueño tenga que sumar tarjetas.
               child: Text(
                 _reportes.length == 1
-                    ? '1 reporte por decidir'
-                    : '${_reportes.length} reportes por decidir',
+                    ? '1 reporte por decidir · '
+                        '${fmtMonto(_totalPendiente)} CUP'
+                    : '${_reportes.length} reportes por decidir · '
+                        '${fmtMonto(_totalPendiente)} CUP',
                 style: AppTexto.titulo,
               ),
             ),
@@ -887,7 +897,12 @@ class _ReportesPlusScreenState extends State<ReportesPlusScreen> {
           // 1.42 INV-BANDEJA (ND8): al pie, los decididos
           // del día — solo si los hay (fila en cero no se
           // pinta).
-          if (_decididosHoyVista.isNotEmpty) _pieDecididosHoy(),
+          // F2D-18 (076-13): con la bandeja vacía, la
+          // tarjeta «Bandeja limpia» YA resume lo de hoy y
+          // abre la hoja — el pie no lo repite en el mismo
+          // scroll.
+          if (_decididosHoyVista.isNotEmpty && _reportes.isNotEmpty)
+            _pieDecididosHoy(),
         ],
       ),
     );
@@ -1064,10 +1079,13 @@ class _ReportesPlusScreenState extends State<ReportesPlusScreen> {
               children: [
                 ChipEstado.semantico(
                   texto: rotuloTipoReportePlus(tipo),
+                  // F2D-18 (076-06): el color no cambia de
+                  // significado — una compra nueva aún sin
+                  // decidir va NEUTRA, no en verde de éxito.
                   significado: switch (tipo) {
                     'extension' => SignificadoChip.info,
                     'renovacion' => SignificadoChip.alerta,
-                    _ => SignificadoChip.exito,
+                    _ => SignificadoChip.neutral,
                   },
                 ),
                 const SizedBox(width: AppEspacio.sm),
@@ -1082,11 +1100,15 @@ class _ReportesPlusScreenState extends State<ReportesPlusScreen> {
               ],
             ),
             const SizedBox(height: AppEspacio.xs),
-            _fila(Icons.phone_rounded, r.telefono.isEmpty
-                ? 'Sin teléfono'
-                : r.telefono),
-            _fila(Icons.receipt_long_rounded,
-                'Referencia: ${r.referencia}'),
+            // F2D-18 (076-09): las filas vacías no se
+            // pintan — sin teléfono o sin referencia, la
+            // fila no existe (no «Sin teléfono» ni
+            // «Referencia: » en blanco).
+            if (r.telefono.isNotEmpty)
+              _fila(Icons.phone_rounded, r.telefono),
+            if (r.referencia.isNotEmpty)
+              _fila(Icons.receipt_long_rounded,
+                  'Referencia: ${r.referencia}'),
             // Multimes (pieza 4 de Gestión): el paquete va EN
             // LA FILA, junto al monto — con paquetes de varios
             // meses, el monto solo ya no dice qué se aprueba.
@@ -1147,11 +1169,11 @@ class _ReportesPlusScreenState extends State<ReportesPlusScreen> {
                     SizedBox(width: 8),
                     Expanded(
                       child: Text(
-                        'Re-reporte: esta referencia estuvo en '
-                        'una solicitud que venció sin '
-                        'confirmarse. Busca la transferencia en '
-                        'la fecha de aquella solicitud, no en '
-                        'la de este reporte.',
+                        'Esta referencia ya estuvo en una '
+                        'solicitud que venció sin confirmarse. '
+                        'Busca la transferencia en la fecha de '
+                        'aquella solicitud, no en la de este '
+                        'reporte.',
                         style: AppTexto.metadato.copyWith(color: AppColores.alerta, fontWeight: FontWeight.w600),
                       ),
                     ),
@@ -1206,8 +1228,8 @@ class _ReportesPlusScreenState extends State<ReportesPlusScreen> {
                     Expanded(
                       child: Text(
                         'La cotización venció y el precio cambió: '
-                        'Reportado: ${fmtMonto(r.monto)} · '
-                        'Vigente: ${fmtMonto(_precioVigentePaquete(r))}',
+                        'Reportado: ${fmtMonto(r.monto)} CUP · '
+                        'Vigente: ${fmtMonto(_precioVigentePaquete(r))} CUP',
                         style: AppTexto.metadato.copyWith(color: AppColores.alerta, fontWeight: FontWeight.w600),
                       ),
                     ),
@@ -1260,7 +1282,11 @@ class _ReportesPlusScreenState extends State<ReportesPlusScreen> {
                   ],
                 ),
               ),
-            const SizedBox(height: AppEspacio.sm),
+            // F2D-18 (076-21): el hueco previo a las
+            // acciones solo existe si hay acciones o estado
+            // que mostrar — sin espacio muerto al pie.
+            if (bloqueado || _decidiendo.contains(r.id) || _puedeDecidir)
+              const SizedBox(height: AppEspacio.sm),
             if (bloqueado)
               Row(
                 children: [
@@ -1357,19 +1383,22 @@ class _ReportesPlusScreenState extends State<ReportesPlusScreen> {
                     icono: Icons.close_rounded,
                     onPressed: () => _rechazar(r),
                   ),
-                  if (_convertidos[r.invitadoId] != null)
-                    Align(
-                      alignment: Alignment.centerRight,
-                      child: TextButton(
-                        onPressed: () => Navigator.of(context).push(
-                          RutaIron(
-                            builder: (_) => FichaScreen(
-                                clienteId: _convertidos[r.invitadoId]!),
-                          ),
+                  // F2D-18 (076-18): «Ver cliente» entra en
+                  // la parrilla de acciones, no como enlace
+                  // suelto alineado a la derecha.
+                  if (_convertidos[r.invitadoId] != null) ...[
+                    const SizedBox(height: AppEspacio.sm),
+                    BotonSecundario(
+                      texto: 'Ver cliente',
+                      icono: Icons.person_rounded,
+                      onPressed: () => Navigator.of(context).push(
+                        RutaIron(
+                          builder: (_) => FichaScreen(
+                              clienteId: _convertidos[r.invitadoId]!),
                         ),
-                        child: const Text('Ver cliente ›'),
                       ),
                     ),
+                  ],
                 ],
               )
             else if (_puedeDecidir)
@@ -1407,12 +1436,12 @@ class _ReportesPlusScreenState extends State<ReportesPlusScreen> {
 
   Widget _fila(IconData icono, String texto) {
     return Padding(
-      padding: const EdgeInsets.only(top: 2),
+      padding: const EdgeInsets.only(top: AppEspacio.xs),
       child: Row(
         children: [
           Icon(icono,
-              size: 15, color: AppColores.textoSecundario(context)),
-          const SizedBox(width: 8),
+              size: 16, color: AppColores.textoSecundario(context)),
+          const SizedBox(width: AppEspacio.sm),
           Expanded(
             child: Text(texto, style: AppTexto.secundario),
           ),
@@ -1591,8 +1620,8 @@ class _DialogoConfirmarPlusState extends State<_DialogoConfirmarPlus> {
           if (widget.precioVigente != null) ...[
             const SizedBox(height: AppEspacio.sm),
             Text(
-              'Reportado: ${fmtMonto(widget.monto)} · Vigente: '
-              '${fmtMonto(widget.precioVigente)} — el monto '
+              'Reportado: ${fmtMonto(widget.monto)} CUP · Vigente: '
+              '${fmtMonto(widget.precioVigente)} CUP — el monto '
               'nace en el precio vigente.',
               style: AppTexto.secundario.copyWith(
                   color: AppColores.alerta,
