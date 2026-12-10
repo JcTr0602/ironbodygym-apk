@@ -9041,8 +9041,13 @@ bool esAlertaCatalogo(Map<String, dynamic> s) {
     return false;
   }
   if (esAlertaStockBajo(s)) return true;
-  final precio = (s['precio_oficial'] as num?)?.toDouble() ??
-      (s['precio'] as num?)?.toDouble();
+  // F1A-21 (1.48): precio_oficial 0 o ausente es «sin fijar» y
+  // cae al legado positivo antes de declarar la alerta (el ??
+  // elegía el 0 por no ser nulo y fabricaba la alerta).
+  final oficial = (s['precio_oficial'] as num?)?.toDouble();
+  final precio = (oficial != null && oficial > 0)
+      ? oficial
+      : (s['precio'] as num?)?.toDouble();
   return precio == null || precio <= 0;
 }
 
