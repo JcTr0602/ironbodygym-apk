@@ -4663,9 +4663,16 @@ Future<List<Map<String, dynamic>>> avisosWhatsappHoy() async {
   // ofrecía enviar el recibo de un cobro ya deshecho.
   final anuladosColaRecibos =
       await LocalDb.instance.pagosAnuladosEnCola();
-  final pagosHoy = (!esDueno && tid != null)
-      ? await LocalDb.instance.pagosPorDiaYEntrenador(hoy, tid)
-      : await LocalDb.instance.mirrorFiltrado('pagos', {'fecha': hoy});
+  // F1A-18 (1.48): fail-closed sin identidad resuelta — un
+  // no-dueño con telegramId nulo NO compone recibos de nadie
+  // (antes caía al espejo completo sin filtro de entrenador).
+  final sinIdentidad = !esDueno && tid == null;
+  final pagosHoy = sinIdentidad
+      ? const <Map<String, dynamic>>[]
+      : (!esDueno && tid != null)
+          ? await LocalDb.instance.pagosPorDiaYEntrenador(hoy, tid)
+          : await LocalDb.instance
+              .mirrorFiltrado('pagos', {'fecha': hoy});
   // Nombres de clientes: se arman desde la lectura única del
   // padrón activo; un recibo de un cliente fuera de ese padrón
   // (p. ej. desactivado tras pagar) se resuelve puntual por id.
@@ -4756,6 +4763,8 @@ Future<List<Map<String, dynamic>>> avisosWhatsappHoy() async {
   }
 
   for (final op in await LocalDb.instance.pendingOpsLectura()) {
+    // F1A-18: sin identidad resuelta, tampoco recibos de la cola.
+    if (sinIdentidad) break;
     final tipo = '${op['tipo']}';
     if (tipo != 'pago_mensual' && tipo != 'inscribir') continue;
     if (uuidsPagosEspejo.contains('${op['op_uuid']}')) continue;
