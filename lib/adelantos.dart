@@ -731,7 +731,7 @@ class AdelantosService {
         return s;
       }
     }
-    for (final op in await _db.opsDeTipo('liquidar_nomina')) {
+    for (final op in await _db.opsDeTipo('liquidar_nomina', estados: const ['pendiente','enviada','aplicada','error'])) {
       try {
         final p = jsonDecode(op['payload'] as String)
             as Map<String, dynamic>;
@@ -847,7 +847,7 @@ class AdelantosService {
       }
     }
     for (final op
-        in await _db.opsDeTipo('nomina_confirmar_recepcion')) {
+        in await _db.opsDeTipo('nomina_confirmar_recepcion', estados: const ['pendiente','enviada','aplicada','error'])) {
       try {
         final p = jsonDecode(op['payload'] as String)
             as Map<String, dynamic>;
