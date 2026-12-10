@@ -387,8 +387,13 @@ class _SeccionAccesoAppFichaState extends State<SeccionAccesoAppFicha> {
           // (la guarda del método manda igualmente).
           if (AuthService().isOwner)
             FilledButton.icon(
-              icon: const Icon(Icons.refresh_rounded, size: 18),
-              label: const Text('Reactivar / Generar PIN'),
+              // 1.48 (F2A-06): emitir un PIN nuevo se llama,
+              // se icona y se confirma IGUAL en todas las
+              // ramas: «<verbo del estado> con PIN nuevo»,
+              // icono de llave y el mismo diálogo
+              // «Generar PIN nuevo» (020-01, 020-02).
+              icon: const Icon(Icons.key_rounded, size: 18),
+              label: const Text('Reactivar con PIN nuevo'),
               onPressed:
                   _generandoPin ? null : _confirmarYGenerar,
             ),
@@ -414,8 +419,15 @@ class _SeccionAccesoAppFichaState extends State<SeccionAccesoAppFicha> {
           // dueño (misma guarda que _confirmarYGenerar).
           if (AuthService().isOwner)
             FilledButton.icon(
-              icon: const Icon(Icons.lock_open_rounded, size: 18),
-              label: const Text('Desbloquear (Nuevo PIN)'),
+              // 1.48 (F2A-06): misma emisión de PIN que en
+              // la rama revocado/inactivo — «Desbloquear con
+              // PIN nuevo», icono de llave, mismo diálogo
+              // (020-01, 020-02). El «Desbloquear» a secas
+              // de la pantalla de detalle conserva el PIN:
+              // son operaciones distintas y ya no comparten
+              // nombre.
+              icon: const Icon(Icons.key_rounded, size: 18),
+              label: const Text('Desbloquear con PIN nuevo'),
               onPressed:
                   _generandoPin ? null : _confirmarYGenerar,
             ),
