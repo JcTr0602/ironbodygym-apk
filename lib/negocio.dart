@@ -1321,10 +1321,10 @@ int diasQueCompraPago(Map<String, dynamic> p) {
 /// servidor los borra; aquí se excluyen por su marca).
 /// Null si no queda ningún pago vivo con fecha legible.
 String? cadenaPagadoHastaLocal(List<Map<String, dynamic>> pagos) {
-  String fechaDe(Map<String, dynamic> p) {
-    final f = '${p['fecha'] ?? ''}';
-    return f.length >= 10 ? f.substring(0, 10) : f;
-  }
+  // F1A-02 (1.48): el día es el de NEGOCIO Habana (fechaNegocioHabana),
+  // no el substring crudo: una fecha timestamp UTC entraba un día tarde.
+  String fechaDe(Map<String, dynamic> p) =>
+      fechaNegocioHabana(p['fecha']);
 
   final vivos = pagos
       .where((p) => p['anulado'] != 1 && p['anulado'] != true)
@@ -1336,17 +1336,30 @@ String? cadenaPagadoHastaLocal(List<Map<String, dynamic>> pagos) {
           .compareTo((b['id'] as num?)?.toInt() ?? 0);
     });
   String? hasta;
+  // F1A-02: bases alcanzables por la propia cadena viva (fechas de
+  // pagos vivos y coberturas que la cadena va produciendo). Una base
+  // explícita que no es alcanzable así — con predecesores vivos en la
+  // cadena — nació de un pago ya anulado/ausente: se ignora y manda
+  // max(cobertura, fecha), como si la fila no la trajera. Sin
+  // predecesores no hay forma de probar que sea huérfana: se honra
+  // (contrato histórico «la base explícita de la fila manda»).
+  final alcanzables = <String>{for (final p in vivos) fechaDe(p)};
+  var conPredecesor = false;
   for (final p in vivos) {
     final f = fechaDe(p);
     if (fechaIsoEstricta(f) == null) continue;
     final baseCruda = '${p['base'] ?? ''}';
     final baseExplicita =
         baseCruda.length >= 10 ? baseCruda.substring(0, 10) : '';
-    final base = (baseExplicita.isNotEmpty &&
-            fechaIsoEstricta(baseExplicita) != null)
+    final baseValida = baseExplicita.isNotEmpty &&
+        fechaIsoEstricta(baseExplicita) != null &&
+        (!conPredecesor || alcanzables.contains(baseExplicita));
+    final base = baseValida
         ? baseExplicita
         : (hasta != null && hasta.compareTo(f) > 0 ? hasta : f);
     hasta = sumarDiasIso(base, diasQueCompraPago(p));
+    alcanzables.add(hasta);
+    conPredecesor = true;
   }
   return hasta;
 }
