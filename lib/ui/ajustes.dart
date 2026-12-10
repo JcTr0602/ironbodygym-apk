@@ -91,14 +91,13 @@ const titulosPorSeccionAjustes = <String, List<String>>{
   // servidor y el bot.
   'Nómina': ['Tarifa por cliente'],
   'Diagnóstico': [
-    // 1.47 (G147-08): una sola fila «Bitácora»; los
-    // títulos de sus acciones quedan en el índice para
-    // que buscarlas siga enseñando la sección.
+    // F2E-10: el índice se construye desde las filas
+    // REALES — la sección solo contiene la fila
+    // «Bitácora» (sus acciones viven dentro de su hoja).
+    // Los tokens «Exportar bitácora» / «Reiniciar
+    // bitácora» hacían visible la sección con CERO filas
+    // dentro al buscarlos: tarjeta y encabezado vacíos.
     'Bitácora',
-    'Exportar bitácora',
-    'Exportar novedades de la bitácora',
-    'Exportar y reiniciar bitácora',
-    'Reiniciar bitácora',
   ],
   'Acerca de': [
     'Versión',
@@ -2012,6 +2011,11 @@ class _AjustesScreenState extends State<AjustesScreen> {
                             ),
                     ),
                   ),
+                  // F2E-10: «Cambiar foto» se condiciona
+                  // igual que su avatar — durante una
+                  // búsqueda el avatar se oculta y el botón
+                  // quedaba huérfano sobre resultados ajenos.
+                  if (_busquedaAjustes.isEmpty)
                   Center(
                     child: TextButton.icon(
                       icon: const Icon(Icons.photo_camera_rounded,
