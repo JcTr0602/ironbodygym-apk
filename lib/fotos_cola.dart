@@ -66,6 +66,10 @@ Future<Map<String, String>> _generarVariantes(
     for (final sufijo in const [
       '-thumb.webp', '-thumb.tmp.webp',
       '-display.webp', '-display.tmp.webp',
+      // F1E-17: los nombres del respaldo JPEG de la display
+      // (los que _generarVariantesInterno sí crea) también
+      // se limpian: sin ellos quedaban huérfanos en disco.
+      '-display.tmp.jpg', '-display.jpg', '-display.jpg.tmp',
       '-original.webp', '-original.tmp.webp',
       '-original.jpg', '-original.jpg.tmp',
       // Nombres pre-1.34 (por si un parcial viejo comparte base).
@@ -416,7 +420,40 @@ class FotosColaService {
             d: '$e');
       }
     }
+    // F1E-17: si la transacción de encolado FALLA, las
+    // variantes ya creadas en disco se borran: la `base`
+    // es local a esta función y sin este catch los
+    // archivos quedaban huérfanos hasta el barrido.
+    try {
     await db.transaction((txn) async {
+      // F1E-17: la invalidación de la foto anterior no
+      // depende SOLO de la prelectura fuera de la
+      // transacción (cuyo catch dejaba opUuidAnterior en
+      // null y una fila de inscripción con ids NULL y otro
+      // op_uuid no casaba por ninguna rama): dentro de la
+      // transacción se relee el foto_uuid del espejo y
+      // manda el más fresco de los dos.
+      if (clienteId != null || suplementoId != null) {
+        try {
+          final tabla = clienteId != null ? 'clientes' : 'suplementos';
+          final rowsTxn = await txn.query(
+            tabla,
+            columns: ['data'],
+            where: 'id = ?',
+            whereArgs: [clienteId ?? suplementoId],
+            limit: 1,
+          );
+          if (rowsTxn.isNotEmpty) {
+            final raw = rowsTxn.first['data'];
+            final data = Map<String, dynamic>.from(
+                raw is String ? jsonDecode(raw) : raw as Map);
+            final enTxn = data['foto_uuid'] as String?;
+            if (enTxn != null && enTxn.isNotEmpty) {
+              opUuidAnterior = enTxn;
+            }
+          }
+        } catch (_) {}
+      }
       // Caza Fotos L1-ALTA (Argón): una foto NUEVA invalida las
       // variantes 'pendiente' de fotos anteriores del mismo
       // cliente/suplemento. Sin esto, cambiar la foto 3 veces deja
@@ -582,6 +619,18 @@ class FotosColaService {
         }
       }
     });
+    } catch (e) {
+      // F1E-17: rollback hecho — las variantes creadas para
+      // ESTE encolado no tienen fila: se borran y el fallo
+      // sube al llamador como siempre.
+      for (final ruta in variantes.values) {
+        try {
+          final f = File(ruta);
+          if (await f.exists()) await f.delete();
+        } catch (_) {}
+      }
+      rethrow;
+    }
     // B-21: commit hecho — ahora sí se borran los archivos de
     // las variantes invalidadas. Si la transacción lanzó, esta
     // línea no se alcanza y los archivos (y las filas que el
@@ -731,6 +780,13 @@ class FotosColaService {
           d: 'otro despachador tiene el lease; ciclo omitido');
       return 0;
     }
+    // F1E-17: desde aquí TODO corre dentro del try/finally
+    // que libera el lease (el try del bucle, más abajo).
+    // Antes los tres barridos iniciales iban FUERA: si uno
+    // propagaba, el ciclo salía sin liberar y la cola de
+    // fotos quedaba bloqueada hasta 10 min sin quemar
+    // intentos.
+    try {
     // v1.13.0 (G5): barrido de huérfanas viejas (filas en 'error'
     // por problemas del op padre, escritas por el código anterior).
     await _descartarHuerfanasViejas(db);
@@ -784,7 +840,7 @@ class FotosColaService {
     // backoff) y su turno sigue siendo la puerta QoS en un ciclo
     // posterior, como hasta ahora.
     final originalesDiferidasEsteCiclo = <int>{};
-    try {
+    // (el try se abrió antes de los barridos — F1E-17)
       while (true) {
         // 1.32 (O2F2S, adjudicación F-25): punto de control
         // por iteración — si el ciclo del motor que nos
