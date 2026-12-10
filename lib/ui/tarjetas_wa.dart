@@ -52,6 +52,7 @@
 library;
 
 import 'dart:io';
+import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:path_provider/path_provider.dart';
@@ -88,6 +89,85 @@ String importeTarjetaWa(num monto, String moneda) {
 /// único de la casa («30 de noviembre», de fechaLargaCorta).
 /// ISO ilegible → '—'.
 String fechaTarjetaWa(String? iso) => fechaLargaCorta(iso);
+
+/// P-GES-64: validación de los datos OBLIGATORIOS del
+/// recibo ANTES de estampar «PAGADO». Un documento que
+/// certifica un pago no puede salir con el cliente vacío,
+/// el importe en cero o una fecha ilegible pintada como
+/// «—»: quien llama enseña estos motivos y NO ofrece la
+/// tarjeta. Devuelve la lista de motivos (vacía = válido).
+List<String> erroresDatosTarjetaRecibo({
+  required String cliente,
+  required String metodo,
+  required double total,
+  required String fechaIso,
+  required String pagadoHastaIso,
+}) {
+  final errores = <String>[];
+  if (cliente.trim().isEmpty) errores.add('falta el cliente');
+  if (metodo.trim().isEmpty) errores.add('falta el método de pago');
+  if (!total.isFinite || total <= 0) {
+    errores.add('el importe no es válido');
+  }
+  if (fechaTarjetaWa(fechaIso) == '—') {
+    errores.add('la fecha del cobro no se puede leer');
+  }
+  if (fechaTarjetaWa(pagadoHastaIso) == '—') {
+    errores.add('el nuevo vencimiento no se puede leer');
+  }
+  return errores;
+}
+
+/// P-GES-64: el «pagado hasta» que dejó AQUEL cobro — no
+/// el vigente del cliente, que puede ser de un cobro
+/// POSTERIOR (reenviar el recibo de marzo con el
+/// vencimiento de mayo certifica mal). Orden de verdad:
+/// 1. Si el pago de aquel día (o el último pago hasta ese
+///    día) trae su vencimiento resultante en su registro,
+///    ese manda.
+/// 2. Si hay pagos POSTERIORES al cobro, el vigente ya no
+///    es el suyo: null (no se puede certificar).
+/// 3. Si fue el último cobro, el vigente ES el que dejó.
+/// [pagosCliente]: el JSON de cada pago del cliente en el
+/// espejo (campos fecha / pagado_hasta*).
+String? pagadoHastaDeAquelCobro({
+  required List<Map<String, dynamic>> pagosCliente,
+  required String fechaCobroIso,
+  required String? pagadoHastaActual,
+}) {
+  final diaCobro =
+      fechaCobroIso.length >= 10 ? fechaCobroIso.substring(0, 10) : '';
+  if (diaCobro.isEmpty) return null;
+  String fechaDe(Map<String, dynamic> p) {
+    final f = '${p['fecha'] ?? ''}';
+    return f.length >= 10 ? f.substring(0, 10) : f;
+  }
+
+  final ordenados = [...pagosCliente]
+    ..sort((a, b) => fechaDe(a).compareTo(fechaDe(b)));
+  String? resultante;
+  var hayPosteriores = false;
+  for (final p in ordenados) {
+    final f = fechaDe(p);
+    if (f.isEmpty) continue;
+    if (f.compareTo(diaCobro) > 0) {
+      hayPosteriores = true;
+      continue;
+    }
+    for (final clave in const [
+      'pagado_hasta',
+      'nuevo_pagado_hasta',
+      'pagado_hasta_resultante',
+    ]) {
+      final v = '${p[clave] ?? ''}'.trim();
+      if (v.length >= 10) resultante = v.substring(0, 10);
+    }
+  }
+  if (resultante != null) return resultante;
+  if (hayPosteriores) return null;
+  final actual = (pagadoHastaActual ?? '').trim();
+  return actual.length >= 10 ? actual.substring(0, 10) : null;
+}
 
 // ── Lienzo común ────────────────────────────────────────────
 
@@ -223,6 +303,12 @@ class _LienzoTarjetaWa extends StatelessWidget {
               padding: EdgeInsets.symmetric(horizontal: 24),
               child: Divider(color: Color(0xFF333B47), height: 1),
             ),
+            // El pie sale de DOS constructores cerrados
+            // (automático / gracias+contacto): no hay pie
+            // libre ni configurable por llamador.
+            // Titular de decisión nº 26 (el teléfono del pie
+            // de las tarjetas): SIN DECIDIR — el 58191577 se
+            // conserva tal cual; no se toca aquí.
             Padding(
               padding: const EdgeInsets.fromLTRB(24, 10, 24, 14),
               child: pieAutomatico
@@ -468,8 +554,6 @@ class TarjetaWaRecibo extends StatelessWidget {
     required this.fechaIso,
     required this.total,
     this.moneda = 'CUP',
-    this.totalSecundario,
-    this.monedaSecundaria = 'USD',
     required this.pagadoHastaIso,
   });
 
@@ -483,12 +567,6 @@ class TarjetaWaRecibo extends StatelessWidget {
   final String fechaIso;
   final double total;
   final String moneda;
-
-  /// ACT-IMPL-14: segundo importe cuando el cobro se pagó
-  /// en DOS monedas (p. ej. parte en CUP y parte en USD):
-  /// el recibo certifica AMBAS, no solo una.
-  final double? totalSecundario;
-  final String monedaSecundaria;
 
   /// El nuevo vencimiento, ISO.
   final String pagadoHastaIso;
@@ -524,16 +602,11 @@ class TarjetaWaRecibo extends StatelessWidget {
           importe: importeTarjetaWa(total, moneda),
           solida: true,
         ),
-        // ACT-IMPL-14: la segunda moneda del cobro también
-        // queda certificada en el recibo.
-        if (totalSecundario != null && totalSecundario! > 0) ...[
-          const SizedBox(height: 8),
-          _FilaTarjetaWa(
-            'También pagó',
-            importeTarjetaWa(totalSecundario!, monedaSecundaria),
-            valorVerde: true,
-          ),
-        ],
+        // Titular de decisión nº 25 (DECIDIDO 2026-12-09,
+        // P-GES-64): la fila «También pagó» en otra moneda
+        // SALE del recibo — manda la regla de Jc «efectivo
+        // O transferencia, nunca mixto»: un cobro es de una
+        // moneda y el recibo certifica esa, no dos.
         const SizedBox(height: 8),
         _FilaTarjetaWa(
           'Pagado hasta',
@@ -1016,22 +1089,51 @@ class _PanelLogoRegalo extends StatelessWidget {
 /// sistema» aunque no se hubiera compartido nada). Los
 /// llamadores que no necesitan el dato pueden seguir
 /// esperándola como un Future<void> cualquiera.
+/// P-GES-64: captura DESACOPLADA del diálogo — la tarjeta
+/// se monta fuera de pantalla (overlay, a la izquierda de
+/// la ventana) a sus 360 dp REALES y se captura ahí: la
+/// imagen ya no depende del ancho del diálogo ni del
+/// teléfono (en un teléfono estrecho el diálogo recortaba
+/// el lienzo y la captura salía a otro tamaño).
+Future<ui.Image?> _capturarTarjeta360(
+    BuildContext context, Widget tarjeta) async {
+  final key = GlobalKey();
+  final overlay = Overlay.of(context);
+  final entry = OverlayEntry(
+    builder: (_) => Positioned(
+      left: -10000,
+      top: 0,
+      child: Material(
+        type: MaterialType.transparency,
+        child: RepaintBoundary(key: key, child: tarjeta),
+      ),
+    ),
+  );
+  overlay.insert(entry);
+  try {
+    await WidgetsBinding.instance.endOfFrame;
+    await WidgetsBinding.instance.endOfFrame;
+    final obj = key.currentContext?.findRenderObject();
+    if (obj is! RenderRepaintBoundary) return null;
+    return await obj.toImage(pixelRatio: 3.0);
+  } finally {
+    entry.remove();
+  }
+}
+
 Future<bool> mostrarCompartirTarjetaWa(
   BuildContext context, {
   required Widget tarjeta,
   required String texto,
   required String nombreArchivo,
 }) async {
-  final boundaryKey = GlobalKey();
   var compartiendo = false;
   var compartio = false;
   final messenger = ScaffoldMessenger.of(context);
   await showDialog<void>(
     context: context,
     builder: (ctx) => AlertDialog(
-      content: SingleChildScrollView(
-        child: RepaintBoundary(key: boundaryKey, child: tarjeta),
-      ),
+      content: SingleChildScrollView(child: tarjeta),
       actions: [
         TextButton(
           onPressed: () => Navigator.of(ctx).pop(),
@@ -1046,17 +1148,28 @@ Future<bool> mostrarCompartirTarjetaWa(
                 : () async {
                     setLocal(() => compartiendo = true);
                     try {
-                      final boundary = boundaryKey.currentContext!
-                          .findRenderObject() as RenderRepaintBoundary;
+                      // P-GES-64: la captura sale de la
+                      // copia fuera de pantalla a 360 dp,
+                      // no del diálogo.
                       final imagen =
-                          await boundary.toImage(pixelRatio: 3.0);
+                          await _capturarTarjeta360(ctx, tarjeta);
+                      if (imagen == null) {
+                        throw StateError('sin captura de la tarjeta');
+                      }
                       await conImagenTicket(imagen, (bytes) async {
                         final dir = await getTemporaryDirectory();
                         final f = await File('${dir.path}/$nombreArchivo.png')
                             .writeAsBytes(bytes);
-                        await Share.shareXFiles([XFile(f.path)],
+                        final resultado = await Share.shareXFiles(
+                            [XFile(f.path)],
                             text: texto);
-                        compartio = true;
+                        // P-GES-64: «compartido» solo si la
+                        // hoja del sistema CONFIRMA el envío
+                        // (ShareResultStatus.success): cerrar
+                        // la hoja sin compartir ya no cuenta
+                        // como compartido.
+                        compartio =
+                            resultado.status == ShareResultStatus.success;
                       });
                     } catch (_) {
                       mostrarSnackEnMessenger(

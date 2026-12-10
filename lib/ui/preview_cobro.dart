@@ -982,17 +982,33 @@ Future<ResultadoCobro> _cobrarConPreviewYReciboFlujo({
         // gesto — «Enviar tarjeta» en la confirmación la
         // comparte imagen+texto por la hoja del sistema
         // con el mismo texto del recibo (pieComprobante).
-        tarjetaWa: TarjetaWaRecibo(
+        // P-GES-64: los datos obligatorios se validan ANTES
+        // de estampar «PAGADO»: sin cliente, método, importe
+        // válido o vencimiento legible, la tarjeta no se
+        // ofrece (null), nunca sale un documento a medias.
+        tarjetaWa: erroresDatosTarjetaRecibo(
           cliente: nombreCliente,
-          concepto: periodoTextoPreview(payload),
           metodo: '${payload['metodo'] ?? ''}' == 'transferencia'
               ? 'Transferencia'
               : 'Efectivo',
-          fechaIso: hoyHabanaIso(),
           total: monto.toDouble(),
+          fechaIso: hoyHabanaIso(),
           pagadoHastaIso:
               vencRaw.length >= 10 ? vencRaw.substring(0, 10) : vencRaw,
-        ),
+        ).isNotEmpty
+            ? null
+            : TarjetaWaRecibo(
+                cliente: nombreCliente,
+                concepto: periodoTextoPreview(payload),
+                metodo: '${payload['metodo'] ?? ''}' == 'transferencia'
+                    ? 'Transferencia'
+                    : 'Efectivo',
+                fechaIso: hoyHabanaIso(),
+                total: monto.toDouble(),
+                pagadoHastaIso: vencRaw.length >= 10
+                    ? vencRaw.substring(0, 10)
+                    : vencRaw,
+              ),
         tarjetaTexto: pieComprobante,
         // 1.25 T69: enviar el recibo por WhatsApp si el
         // cliente tiene teléfono en su ficha.
