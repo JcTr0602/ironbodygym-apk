@@ -108,7 +108,12 @@ class AvisoPendientesSync {
         // (verbo y nombre), como ya hace avisoFrescura en
         // plantilla_mensaje.dart — fuera el «operación(es)»
         // perezoso y el «Quedaron 1».
-        final cantidad = n > 0 ? n : propios;
+        // F1E-13: el aviso anuncia el conteo FRESCO
+        // revalidado, no el `n` de la marca vieja (la
+        // notificación decía 12 cuando quedaban 1-2). El
+        // `n` de la marca solo queda como rastro en la
+        // propia marca.
+        final cantidad = propios;
         try {
           await _canal.invokeMethod('programar', {
             'id': _claveAviso,

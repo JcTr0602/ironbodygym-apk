@@ -147,18 +147,29 @@ class AvisosRecordatorios {
   /// el estado final y su barrido corre el último.
   static Future<void> _cadenaSincronizar = Future<void>.value();
 
-  /// Programa los avisos de hoy y cancela los que dejaron de
-  /// estar vigentes. Llamar al arrancar y tras cada sync (el
-  /// gancho ya existe en main.dart). Nunca lanza.
-  static Future<void> sincronizar() {
+  /// F1E-13: TODOS los mutadores de las marcas `notif_prog_*`
+  /// y de las alarmas pasan por la MISMA cadena de
+  /// serialización. Antes solo sincronizar() iba en serie:
+  /// cancelarTodos, fijarHoraAvisos y cancelarAviso tocaban
+  /// las mismas marcas y alarmas fuera de la cadena y los
+  /// entrelazados construibles dejaban un aviso vivo tras el
+  /// cierre de sesión, reprogramaban la hora vieja o
+  /// resucitaban un aviso cancelado.
+  static Future<void> _enCadena(Future<void> Function() op) {
     final corrida = _cadenaSincronizar.then((_) async {
       try {
-        await _sincronizarReal();
+        await op();
       } catch (_) {}
     });
     _cadenaSincronizar = corrida;
     return corrida;
   }
+
+  /// Programa los avisos de hoy y cancela los que dejaron de
+  /// estar vigentes. Llamar al arrancar y tras cada sync (el
+  /// gancho ya existe en main.dart). Nunca lanza.
+  static Future<void> sincronizar() =>
+      _enCadena(_sincronizarReal);
 
   /// 1.28 (M5-A6/R1M5-5): cancela TODAS las alarmas
   /// programadas y limpia sus marcas. La invoca el
@@ -168,17 +179,21 @@ class AvisosRecordatorios {
   /// debe saltar ya sin sesión (sincronizar() devuelve
   /// temprano sin sesión a propósito, así que la
   /// cancelación tiene que ser explícita).
-  static Future<void> cancelarTodos() async {
-    try {
+  static Future<void> cancelarTodos() {
+    // F1E-13: en la cadena común, y el setMeta DENTRO del
+    // try por clave — si lanzaba, el catch externo abortaba
+    // el bucle y las claves restantes ni se cancelaban ni
+    // se limpiaban.
+    return _enCadena(() async {
       final programados =
           await LocalDb.instance.metasConPrefijo('notif_prog_');
       for (final k in programados) {
         try {
           await _canal.invokeMethod('cancelar', {'id': k});
+          await LocalDb.instance.setMeta(k, '');
         } catch (_) {}
-        await LocalDb.instance.setMeta(k, '');
       }
-    } catch (_) {}
+    });
   }
 
   /// 1.29 (FB-13): la hora vigente de los avisos (0-23),
@@ -204,7 +219,11 @@ class AvisosRecordatorios {
   /// que para un debido programado tarde). Nunca lanza.
   static Future<void> fijarHoraAvisos(int hora) async {
     final h = hora.clamp(0, 23);
-    try {
+    // F1E-13: la cancelación previa va en la cadena común
+    // (y el setMeta dentro del try por clave, como en
+    // cancelarTodos); la reprogramación entra en la misma
+    // cadena detrás, vía sincronizar().
+    await _enCadena(() async {
       await LocalDb.instance
           .setMeta(kMetaHoraAvisosRecordatorios, '$h');
       final programados =
@@ -212,10 +231,10 @@ class AvisosRecordatorios {
       for (final k in programados) {
         try {
           await _canal.invokeMethod('cancelar', {'id': k});
+          await LocalDb.instance.setMeta(k, '');
         } catch (_) {}
-        await LocalDb.instance.setMeta(k, '');
       }
-    } catch (_) {}
+    });
     await sincronizar();
   }
 
@@ -383,9 +402,12 @@ class AvisosRecordatorios {
   }
 
   /// Cancela el aviso de un debido recién disparado. Nunca lanza.
+  /// F1E-13: también por la cadena común — fuera de ella, un
+  /// sincronizar en vuelo podía reprogramar el aviso DESPUÉS
+  /// de esta cancelación y el aviso cancelado resucitaba.
   static Future<void> cancelarAviso(RecordatorioDebido d,
-      {String? hoyHabana}) async {
-    try {
+      {String? hoyHabana}) {
+    return _enCadena(() async {
       // 1.22 R-2: la fecha del debido manda (borde de
       // medianoche con la pantalla abierta).
       final hoy = hoyHabana ??
@@ -396,6 +418,6 @@ class AvisosRecordatorios {
           fecha: hoy);
       await _canal.invokeMethod('cancelar', {'id': clave});
       await LocalDb.instance.setMeta(clave, '');
-    } catch (_) {}
+    });
   }
 }
