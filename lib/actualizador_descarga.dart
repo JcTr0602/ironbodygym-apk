@@ -734,6 +734,10 @@ class DescargadorActualizacion {
         !etagsCoinciden(etagRespuesta, etagEsperado)) {
       await _descartarCuerpo(respuesta);
       await tramo.alDescartar();
+      if (tramo.esParche) {
+        // F1F-10: tramo parche persistido a cero en el acto.
+        est = await persistir(est.sinTramoParche());
+      }
       return ResultadoDescarga(
           descargados: 0,
           error: ClaseErrorDescarga.etagCambiado,
@@ -764,6 +768,10 @@ class DescargadorActualizacion {
       }
       // El parcial no es válido para ese objeto.
       await tramo.alDescartar();
+      if (tramo.esParche) {
+        // F1F-10: tramo parche persistido a cero en el acto.
+        est = await persistir(est.sinTramoParche());
+      }
       return ResultadoDescarga(
           descargados: 0,
           error: ClaseErrorDescarga.rangoInvalido,
