@@ -480,12 +480,12 @@ class _SolicitudesAdelantoScreenState
     return ChipEstado.semantico(
       significado: switch (estado) {
         'aprobado' => SignificadoChip.exito,
-        'rechazado' => SignificadoChip.error,
+        'rechazado' || 'rechazada' => SignificadoChip.error,
         _ => SignificadoChip.alerta,
       },
       texto: switch (estado) {
         'aprobado' => 'Aprobada',
-        'rechazado' => 'Rechazada',
+        'rechazado' || 'rechazada' => 'Rechazada',
         _ => 'Pendiente',
       },
     );

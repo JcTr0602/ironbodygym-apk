@@ -128,6 +128,13 @@ enum EstadoConvertido {
   if (conversionEnCurso) {
     return (estado: EstadoConvertido.enCurso, eliminadoEn: null);
   }
+  // F1D-16: el registro de eliminados manda sobre activo.
+  if (enRegistroEliminados) {
+    return (
+      estado: EstadoConvertido.eliminado,
+      eliminadoEn: fechaRegistroEliminados,
+    );
+  }
   if (filaCliente != null) {
     if ('${filaCliente['estado'] ?? ''}' == 'eliminado') {
       return (
@@ -880,6 +887,7 @@ String etiquetaEstadoSolicitud(String estado) => switch (estado) {
       'por_enviar' => 'Por enviar',
       'aprobado' => 'Aprobado',
       'rechazado' => 'Rechazado',
+      'rechazada' => 'Rechazada',
       'atendida' => 'Atendida',
       'cerrada' => 'Cerrada',
       _ => 'Pendiente',
@@ -1353,6 +1361,12 @@ class SolicitudesAdelantoService {
     try {
       tidSesion = AuthService().telegramId;
     } catch (_) {}
+    // F1D-16: sin telegram de sesion, fail-closed (no suprimir
+    // ni encolar a ciegas en telefono compartido).
+    if (tidSesion == null) {
+      throw Exception(
+          'No se identifico tu sesion: vuelve a entrar e intentalo de nuevo.');
+    }
     try {
       for (final op in await LocalDb.instance.pendingOpsLectura()) {
         if ('${op['tipo']}' != kTipoOpSolicitarAdelanto) continue;
@@ -1369,7 +1383,8 @@ class SolicitudesAdelantoService {
           final pl = jsonDecode(op['payload'] as String)
               as Map<String, dynamic>;
           if ((pl['monto'] as num?)?.toInt() == monto.toInt() &&
-              '${pl['motivo'] ?? ''}'.trim() == motivo.trim()) {
+              normalizarMotivoAdelanto('${pl['motivo'] ?? ''}') ==
+              normalizarMotivoAdelanto(motivo)) {
             return;
           }
         } catch (_) {}
@@ -1457,7 +1472,7 @@ class SolicitudesAdelantoService {
           if (LocalDb.normalizarTelegramId(op['telegram_id']) == tid)
             op,
       ],
-      ahora: DateTime.now(),
+      ahora: ahoraHabana(),
     );
   }
 
@@ -1568,7 +1583,11 @@ class SolicitudesAdelantoService {
           break;
         }
       }
-    } catch (_) {}
+    } catch (e) {
+      // F1D-16: lectura anti-doble-resolucion fallida = fail-closed.
+      throw Exception(
+          'No se pudo comprobar si ya hay una decision en curso: $e');
+    }
     if (yaViva) {
       throw Exception(
           'Ya hay una decisión de esta solicitud esperando '
