@@ -281,10 +281,15 @@ class TurnoService {
       // re-encolar — SALVO que venga una marca de suplente
       // nueva: la apertura se re-encola con ella y el
       // servidor actualiza solo ese dato.
+      // F1F-31: sobre un turno CERRADO no se re-encola
+      // ninguna apertura (el servidor podía reabrirlo).
       if (cubreA != null) {
         try {
           final fila =
               await _db.ultimoTurno(fechaTurno, turno, tid);
+          if (!'${fila?['estado'] ?? ''}'.startsWith('abierto')) {
+            return canonico;
+          }
           await SyncEngine.instance.registrarAperturaTurno(
             turnoId: canonico,
             fechaTurno: fechaTurno,
@@ -321,16 +326,23 @@ class TurnoService {
       return;
     }
     if (!'${fila['estado']}'.startsWith('abierto')) return;
+    // F1F-31: escritura local y encolado en UNA transacción
+    // (morir entre ambos dejaba la marca solo en local, sin
+    // reenvío posible); quitar la marca también viaja
+    // (registrarAperturaTurno emite el marcador de limpieza).
     final d = await _db.db;
-    await d.update('turnos', {'cubre_a': cubreA},
-        where: 'turno_id = ?', whereArgs: [turnoId]);
-    await SyncEngine.instance.registrarAperturaTurno(
-      turnoId: turnoId,
-      fechaTurno: '${fila['fecha_turno']}',
-      turno: '${fila['turno']}',
-      horaApertura: '${fila['hora_apertura']}',
-      cubreA: cubreA,
-    );
+    await d.transaction((txn) async {
+      await txn.update('turnos', {'cubre_a': cubreA},
+          where: 'turno_id = ?', whereArgs: [turnoId]);
+      await SyncEngine.instance.registrarAperturaTurno(
+        turnoId: turnoId,
+        fechaTurno: '${fila['fecha_turno']}',
+        turno: '${fila['turno']}',
+        horaApertura: '${fila['hora_apertura']}',
+        cubreA: cubreA,
+        txn: txn,
+      );
+    });
   }
 
   /// Reconciliación al iniciar / al cargar el Home (auditoría #2/#3):
@@ -788,18 +800,23 @@ class TurnoService {
             await _db.estadoOpTurno('cierre_turno', localId);
         if (estCierre == 'aplicada') {
           try {
-            final snap = jsonDecode('${t['cierre_snapshot'] ?? '{}'}')
+            // F1F-31: la correctiva se construye desde la
+            // fila RELEÍDA tras los await (la leída al inicio
+            // del bucle pudo cambiar entre tanto: snapshot
+            // vacío = correctiva con totales vacíos).
+            final fresca = await _db.getTurno(canonico) ?? t;
+            final snap = jsonDecode('${fresca['cierre_snapshot'] ?? '{}'}')
                 as Map<String, dynamic>;
             final nuevoUuid = const Uuid().v4();
             await SyncEngine.instance.registrarCierreTurno(
               opUuid: nuevoUuid,
-              fecha: '${t['fecha_turno']}',
-              turno: '${t['turno']}',
+              fecha: '${fresca['fecha_turno']}',
+              turno: '${fresca['turno']}',
               totalCobrado: (snap['total_cobrado'] as num?)?.toDouble(),
               pagosCount: (snap['pagos_count'] as num?)?.toInt() ?? 0,
               turnoId: canonico,
-              horaApertura: t['hora_apertura'] as String?,
-              horaCierre: t['hora_cierre'] as String?,
+              horaApertura: fresca['hora_apertura'] as String?,
+              horaCierre: fresca['hora_cierre'] as String?,
               pendientesCount:
                   (snap['pendientes_count'] as num?)?.toInt(),
               pendientesCup:
