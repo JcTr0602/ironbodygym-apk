@@ -2666,12 +2666,23 @@ class SyncEngine {
       return;
     }
     _descartarLigeraRetenida();
-    final foto = await _construirFoto(phase,
-        error: error,
-        progreso: progreso,
-        detalle: detalle,
-        resumen: resumen,
-        seqEmision: seqEmision);
+    // 1.48 (F1C-03): _emit es async void y las dos primeras
+    // lecturas de _construirFoto iban sin protección: una BD
+    // cerrada/bloqueada escapaba como error de zona no manejado
+    // y la foto quedaba vieja sin rastro. Se traga con log, como
+    // hace fotoEstado().
+    SyncStatus? foto;
+    try {
+      foto = await _construirFoto(phase,
+          error: error,
+          progreso: progreso,
+          detalle: detalle,
+          resumen: resumen,
+          seqEmision: seqEmision);
+    } catch (e) {
+      AppLog.error('sync', 'emit_foto_fallo', d: '$e');
+      return;
+    }
     if (foto == null) return;
     // 1.37 (ASYNC-02): guarda de emisión — una foto completa
     // sustantivamente idéntica a la vigente actualiza el
