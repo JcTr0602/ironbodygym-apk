@@ -811,3 +811,150 @@ class AvatarPersona extends StatelessWidget {
     );
   }
 }
+
+// ---------------------------------------------------------------------------
+// F3B-34 · Fila de persona: dinero y acción anclados, un solo distintivo
+// ---------------------------------------------------------------------------
+
+/// Prioridad del ÚNICO distintivo de una [FilaPersona]:
+/// bloqueante > pendiente > secundario. La fila pinta como
+/// mucho uno; el resto de señales baja al subtítulo.
+enum PrioridadDistintivo { bloqueante, pendiente, secundario }
+
+/// Un distintivo de fila: icono + palabra (nunca solo color).
+class DistintivoFila {
+  final String texto;
+  final IconData icono;
+  final PrioridadDistintivo prioridad;
+
+  const DistintivoFila({
+    required this.texto,
+    required this.icono,
+    this.prioridad = PrioridadDistintivo.secundario,
+  });
+}
+
+/// Fila de persona/transacción transversal: a la izquierda,
+/// avatar ([AvatarPersona]) + nombre y metadato; a la
+/// derecha, el importe tabular y debajo UNA sola cosa — el
+/// botón «Cobrar» en columna de ancho fijo donde esa acción
+/// ya existe en la lista, o un único distintivo por
+/// prioridad —; el resto baja a subtítulo atenuado y el slot
+/// derecho vacío colapsa sin dejar hueco.
+class FilaPersona extends StatelessWidget {
+  final String nombre;
+  final String? metadato;
+  final ImageProvider? foto;
+
+  /// Importe ya formateado por el llamador (fmtMonto de la
+  /// casa); null = sin importe (el slot colapsa).
+  final String? importeTexto;
+
+  /// Distintivos candidatos: se pinta SOLO el de mayor
+  /// prioridad. Si hay acción de cobro, esta manda y ningún
+  /// distintivo se pinta a la derecha.
+  final List<DistintivoFila> distintivos;
+
+  /// Acción «Cobrar» de la fila, donde la lista ya la tiene:
+  /// se pinta en columna de ancho fijo bajo el importe.
+  final VoidCallback? onCobrar;
+  final String textoCobrar;
+
+  final VoidCallback? onTap;
+
+  const FilaPersona({
+    super.key,
+    required this.nombre,
+    this.metadato,
+    this.foto,
+    this.importeTexto,
+    this.distintivos = const [],
+    this.onCobrar,
+    this.textoCobrar = 'Cobrar',
+    this.onTap,
+  });
+
+  DistintivoFila? get _distintivoElegido {
+    if (onCobrar != null || distintivos.isEmpty) return null;
+    final ordenados = [...distintivos]
+      ..sort((a, b) => a.prioridad.index.compareTo(b.prioridad.index));
+    return ordenados.first;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final distintivo = _distintivoElegido;
+    final hayDerecha =
+        importeTexto != null || onCobrar != null || distintivo != null;
+    return InkWell(
+      onTap: onTap,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(
+            horizontal: AppEspacio.lg, vertical: AppEspacio.sm),
+        child: Row(
+          children: [
+            AvatarPersona(nombre: nombre, foto: foto),
+            const SizedBox(width: AppEspacio.md),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(nombre,
+                      style: AppTexto.cuerpo
+                          .copyWith(fontWeight: FontWeight.w600),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis),
+                  if (metadato != null && metadato!.isNotEmpty)
+                    Text(metadato!,
+                        style: AppTexto.secundario,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis),
+                ],
+              ),
+            ),
+            if (hayDerecha) ...[
+              const SizedBox(width: AppEspacio.md),
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (importeTexto != null)
+                    Text(importeTexto!,
+                        style:
+                            AppTexto.conTabulares(AppTexto.subtitulo)),
+                  if (onCobrar != null) ...[
+                    const SizedBox(height: AppEspacio.xs),
+                    SizedBox(
+                      width: 96,
+                      child: BotonPrimario(
+                        texto: textoCobrar,
+                        expandido: false,
+                        onPressed: onCobrar,
+                      ),
+                    ),
+                  ] else if (distintivo != null) ...[
+                    const SizedBox(height: AppEspacio.xs),
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(distintivo.icono,
+                            size: 16,
+                            color: distintivo.prioridad ==
+                                    PrioridadDistintivo.bloqueante
+                                ? AppColores.error
+                                : AppColores.textoSecundario(context)),
+                        const SizedBox(width: AppEspacio.xs),
+                        Text(distintivo.texto, style: AppTexto.metadato),
+                      ],
+                    ),
+                  ],
+                ],
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}
