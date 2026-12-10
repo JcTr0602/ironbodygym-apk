@@ -2730,48 +2730,92 @@ class _DialogoAnunciarLlegadaState
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          // F2E-26: la advertencia manda sobre la lista
+          // (y sin «BORRADOR» gritado).
+          const AvisoEstado(
+            tipo: TipoAviso.info,
+            texto: 'Nada se publica hasta que lo revises: '
+                'esto solo prepara un borrador con los '
+                'productos y sus precios.',
+          ),
+          const SizedBox(height: 8),
           const Text(
-            'Elige lo que llegó. Se prepara un anuncio '
-            'BORRADOR con los productos y sus precios: '
-            'nada se publica hasta que lo revises y '
-            'guardes en el editor.',
-            style: AppTexto.secundario,
+            'Elige lo que llegó.',
+            style: AppTexto.cuerpo,
           ),
           const SizedBox(height: 8),
           if (_cargando)
             const Padding(
               padding: EdgeInsets.all(AppEspacio.md),
-              child: Center(child: CircularProgressIndicator()),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  CircularProgressIndicator(),
+                  SizedBox(width: AppEspacio.md),
+                  Text('Cargando productos…',
+                      style: AppTexto.cuerpo),
+                ],
+              ),
             )
           else if (_fallo)
-            const Text(
-              'No se pudo leer el inventario de suplementos.',
-              style: AppTexto.secundario,
+            Column(
+              children: [
+                const Text(
+                  'No se pudo leer el inventario de suplementos.',
+                  style: AppTexto.secundario,
+                  textAlign: TextAlign.center,
+                ),
+                TextButton(
+                  onPressed: () {
+                    setState(() {
+                      _fallo = false;
+                      _cargando = true;
+                    });
+                    _cargar();
+                  },
+                  child: const Text('Reintentar'),
+                ),
+              ],
             )
           else if (_productos.isEmpty)
             const Text(
-              'No hay suplementos con stock ahora mismo.',
+              'No hay suplementos con stock ahora mismo. '
+              'Cuando entre mercancía, vuelve a abrir '
+              'este selector.',
               style: AppTexto.secundario,
             )
           else
-            Column(
-              children: [
-                for (var i = 0; i < _productos.length; i++)
-                  CheckboxListTile(
-                    dense: true,
-                    contentPadding: EdgeInsets.zero,
-                    title: Text(_productos[i].nombre),
-                    subtitle: Text(_productos[i].precioTexto),
-                    value: _elegidos.contains(i),
-                    onChanged: (v) => setState(() {
-                      if (v == true) {
-                        _elegidos.add(i);
-                      } else {
-                        _elegidos.remove(i);
-                      }
-                    }),
-                  ),
-              ],
+            // F2E-26: lista con cota y scroll propio,
+            // filas de 48 dp y el precio con el peso del
+            // dato que decide.
+            ConstrainedBox(
+              constraints: const BoxConstraints(maxHeight: 320),
+              child: SingleChildScrollView(
+                child: Column(
+                  children: [
+                    for (var i = 0; i < _productos.length; i++)
+                      CheckboxListTile(
+                        contentPadding: EdgeInsets.zero,
+                        title: Row(
+                          children: [
+                            Expanded(
+                                child: Text(_productos[i].nombre)),
+                            Text(_productos[i].precioTexto,
+                                style: AppTexto.subtitulo),
+                          ],
+                        ),
+                        value: _elegidos.contains(i),
+                        onChanged: (v) => setState(() {
+                          if (v == true) {
+                            _elegidos.add(i);
+                          } else {
+                            _elegidos.remove(i);
+                          }
+                        }),
+                      ),
+                  ],
+                ),
+              ),
             ),
         ],
       ),
@@ -2784,7 +2828,10 @@ class _DialogoAnunciarLlegadaState
           onPressed: _elegidos.isEmpty
               ? null
               : () => Navigator.pop(context, [
-                    for (final i in _elegidos) _productos[i],
+                    // F2E-26: el borrador sale en el orden
+                    // visual de la lista, no en el de toque.
+                    for (final i in _elegidos.toList()..sort())
+                      _productos[i],
                   ]),
           style: ElevatedButton.styleFrom(
             backgroundColor: AppColores.naranja,
@@ -2793,7 +2840,10 @@ class _DialogoAnunciarLlegadaState
               borderRadius: BorderRadius.circular(AppRadio.md),
             ),
           ),
-          child: const Text('Preparar anuncio'),
+          child: Text(_elegidos.isEmpty
+              ? 'Preparar anuncio'
+              : 'Preparar anuncio con ${_elegidos.length} '
+                  '${_elegidos.length == 1 ? 'producto' : 'productos'}'),
         ),
       ],
     );
