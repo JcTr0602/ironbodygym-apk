@@ -396,14 +396,16 @@ class _InvitadosScreenState extends State<InvitadosScreen> {
       // de error: se conserva la copia y se avisa.
       if (pintoCache) {
         setState(() => _cargando = false);
+        // P-GES-48: con caché pintada, el fallo se dice
+        // «actualizando datos guardados» — no «sin
+        // conexión» sin prueba (el mensaje crudo del error
+        // de red lo afirmaba) — y la ruta de caché TAMBIÉN
+        // refresca el conteo de reportes, como la de éxito.
         mostrarSnack(context,
-            e is InvitadoError
-                ? e.mensaje
-                // 1.36 H-B1 (136-319): un error sin
-                // clasificar NO se atribuye a la conexión.
-                : 'No se pudo actualizar: se muestra la '
-                    'última lista guardada.',
+            textoErrorConCacheInvitados(
+                fueRed: e is InvitadoError && e.codigo == 'RED'),
             significado: SignificadoChip.alerta);
+        unawaited(_actualizarConteoReportes(gen));
         return;
       }
       // 1.28 (M4-A11/R2M4-H6): si la pantalla YA enseña datos
@@ -942,11 +944,16 @@ class _InvitadosScreenState extends State<InvitadosScreen> {
       if (gen != _cargaGen || busquedaAlSalir != _busqueda) return;
       _ultimaPaginaCompleta = mas.length >= 50;
       if (mas.isNotEmpty) {
-        final nueva = [..._lista, ...mas];
+        // P-GES-48: fusión POR ID — la página nueva no
+        // duplica filas que ya estaban pintadas.
+        final nueva = fusionarPaginaInvitados(_lista, mas);
         setState(() => _lista = nueva);
         _cargarVisitasLista(nueva);
       }
-    } catch (_) {
+    } catch (e) {
+      // P-GES-48: ningún handler mudo — el fallo queda en
+      // el registro además del aviso.
+      AppLog.error('invitados', 'cargar_mas_fallo', d: '$e');
       if (mounted) {
         mostrarSnack(context, 'No se pudieron cargar más invitados.',
             significado: SignificadoChip.error);
@@ -3208,6 +3215,45 @@ List<EventoLineaInvitado> lineaTiempoInvitado(
   return eventos;
 }
 
+/// P-GES-48 (1.48): TODOS los eventos de reporte pendiente
+/// de la ficha, no solo el primero — cada uno se pinta en
+/// su tarjeta y es decidible por su propio destacado en la
+/// bandeja. Puro.
+@visibleForTesting
+List<EventoLineaInvitado> reportesPendientesDe(InvitadoDetalle d) {
+  return [
+    for (final e in lineaTiempoInvitado(
+        d.plus?.historial ?? const [], d.staffAcciones))
+      if (e.esReportePendiente) e,
+  ];
+}
+
+/// P-GES-48 (1.48): fusión de una página nueva de la lista
+/// con lo ya cargado, POR ID: una fila que el servidor
+/// repite entre páginas (la lista se movió entre lecturas)
+/// no se duplica; gana la copia ya pintada. Puro.
+@visibleForTesting
+List<InvitadoResumen> fusionarPaginaInvitados(
+    List<InvitadoResumen> actual, List<InvitadoResumen> nueva) {
+  final vistos = {for (final i in actual) i.id};
+  return [
+    ...actual,
+    for (final i in nueva)
+      if (vistos.add(i.id)) i,
+  ];
+}
+
+/// P-GES-48 (1.48): el texto del fallo cuando la pantalla
+/// sigue pintando la caché — se dice «actualizando datos
+/// guardados», nunca «sin conexión» sin prueba de que la
+/// causa sea la red. Puro.
+@visibleForTesting
+String textoErrorConCacheInvitados({required bool fueRed}) => fueRed
+    ? 'Actualizando datos guardados: no se pudo refrescar la '
+        'lista; se muestra la última guardada.'
+    : 'No se pudo actualizar: se muestra la última lista '
+        'guardada.';
+
 /// G142 · D4 (llamador de la ficha): el detalle NO trae el
 /// id del reporte pendiente (el historial del Plus no lleva
 /// reporte_id — verificado en la definición viva de
@@ -3325,7 +3371,11 @@ class _InvitadoDetalleScreenState extends State<InvitadoDetalleScreen> {
       final v = aj['precio_app_plus'];
       setState(() => _precioPlus =
           v is num ? v.toDouble() : double.tryParse('${v ?? ''}'));
-    } catch (_) {}
+    } catch (e) {
+      // P-GES-48: sin precio no se pinta nada (no se inventa
+      // una cifra), pero el fallo queda registrado.
+      AppLog.error('invitados', 'precio_plus_ficha_fallo', d: '$e');
+    }
   }
 
   Future<void> _cargar({bool verificar = true}) async {
@@ -3892,7 +3942,11 @@ class _InvitadoDetalleScreenState extends State<InvitadoDetalleScreen> {
           // pendiente sale de la línea de tiempo a bloque
           // propio, segundo.
           _tarjetaDatos(d),
-          if (_reportePendienteDe(d) case final reporte?) ...[
+          // P-GES-48: TODOS los reportes pendientes de la
+          // ficha, cada uno en su tarjeta y decidible (antes
+          // solo se pintaba el primero y el resto quedaba
+          // invisible hasta entrar a la bandeja).
+          for (final reporte in reportesPendientesDe(d)) ...[
             const SizedBox(height: AppEspacio.md),
             _tarjetaReportePendiente(reporte),
           ],
@@ -4641,7 +4695,10 @@ class _InvitadoDetalleScreenState extends State<InvitadoDetalleScreen> {
           Text(textoEstado,
               style: AppTexto.cuerpo
                   .copyWith(fontWeight: FontWeight.w700)),
-          if (p.hasta != null) ...[
+          // P-GES-48: el REVOCADO no pinta «Hasta el…» — su
+          // fecha no es una vigencia que corra: el dueño lo
+          // quitó. Solo activo/vencido nombran su fecha.
+          if (p.hasta != null && p.estado != 'revocado') ...[
             const SizedBox(height: 2),
             Text(
               p.estado == 'vencido'
@@ -4789,7 +4846,10 @@ class _InvitadoDetalleScreenState extends State<InvitadoDetalleScreen> {
         montoCup: e.montoCup,
         fecha: e.fecha,
       );
-    } catch (_) {
+    } catch (e) {
+      // P-GES-48: fallo con registro (la bandeja abre igual,
+      // sin destacado: degradado limpio, pero no mudo).
+      AppLog.error('invitados', 'destacado_reporte_fallo', d: '$e');
       id = null;
     }
     if (!mounted) return;
@@ -4807,16 +4867,6 @@ class _InvitadoDetalleScreenState extends State<InvitadoDetalleScreen> {
   /// tarjeta. Con reporte pendiente, su fila resaltada ES
   /// la acción primaria (D7·F8): toca y lleva a la bandeja,
   /// sin botón duplicado.
-  /// 1.44 (V3 §7.1): el evento de reporte pendiente de
-  /// esta ficha, si lo hay (para su bloque propio).
-  EventoLineaInvitado? _reportePendienteDe(InvitadoDetalle d) {
-    for (final e in lineaTiempoInvitado(
-        d.plus?.historial ?? const [], d.staffAcciones)) {
-      if (e.esReportePendiente) return e;
-    }
-    return null;
-  }
-
   /// 1.44 (V3 §7.1): el bloque «Reporte pendiente» de la
   /// ficha — la fila que vivía dentro de la línea de
   /// tiempo, extraída a tarjeta propia en segunda
