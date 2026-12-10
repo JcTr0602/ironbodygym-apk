@@ -309,6 +309,34 @@ Map<String, dynamic> jsonListaAnunciosAdmin(List<AnuncioAdmin> lista) => {
       'anuncios': [for (final a in lista) anuncioAdminAJson(a)],
     };
 
+/// P-GES-67: la FASE de un anuncio como enum CERRADO con
+/// su palabra. [AnuncioAdmin.estadoEn] sigue siendo la
+/// fuente de verdad del cálculo; esta es la única
+/// traducción a fase+palabra que la UI consume (antes cada
+/// superficie interpretaba la cadena por su cuenta).
+enum FaseAnuncio {
+  visible('Visible ahora'),
+  programado('Programado'),
+  expirado('Expirado'),
+  retirado('Retirado'),
+  ventanaInvalida('Ventana no válida');
+
+  const FaseAnuncio(this.palabra);
+
+  /// La fase en palabra, para chips y filas.
+  final String palabra;
+}
+
+/// La fase cerrada del anuncio en el instante [ahoraUtc].
+FaseAnuncio faseDeAnuncio(AnuncioAdmin a, DateTime ahoraUtc) =>
+    switch (a.estadoEn(ahoraUtc)) {
+      'visible' => FaseAnuncio.visible,
+      'programado' => FaseAnuncio.programado,
+      'expirado' => FaseAnuncio.expirado,
+      'ventana_invalida' => FaseAnuncio.ventanaInvalida,
+      _ => FaseAnuncio.retirado,
+    };
+
 /// ANUNCIOS P-04: el alcance estimado de un anuncio
 /// ANTES de guardar (cuántos lo verían y cuántos quedan
 /// fuera por no tener versión registrada — la parte
@@ -329,11 +357,25 @@ class AlcanceAnuncio {
   /// ambos grupos): lo que la pieza pide mostrar.
   final int sinVersion;
 
+  /// P-GES-67: el DENOMINADOR de cada grupo (el total de
+  /// la audiencia antes de filtros): un conteo sin
+  /// denominador no dice cuánto es «mucho». 0 si el
+  /// servidor no lo expone (la UI lo omite, no inventa).
+  final int totalClientes;
+  final int totalInvitados;
+
   const AlcanceAnuncio({
     required this.clientes,
     required this.invitados,
     required this.sinVersion,
+    this.totalClientes = 0,
+    this.totalInvitados = 0,
   });
+
+  /// «X de T» de un grupo, o solo «X» si no hay
+  /// denominador conocido.
+  static String conDenominador(int verian, int total) =>
+      total > 0 ? '$verian de $total' : '$verian';
 }
 
 /// Interpreta la respuesta de admin_anuncio_alcance en
@@ -348,13 +390,16 @@ AlcanceAnuncio? parseAlcanceAnuncio(Object? json) {
     return null;
   }
 
-  ({int verian, int sinVersion})? grupo(Object? g) {
+  ({int verian, int sinVersion, int total})? grupo(Object? g) {
     if (g is! Map) return null;
     final verian = enteroDe(g['verian']);
     if (verian == null) return null;
     return (
       verian: verian,
       sinVersion: enteroDe(g['fuera_sin_version']) ?? 0,
+      // P-GES-67: el denominador del grupo, si el
+      // servidor lo expone.
+      total: enteroDe(g['total']) ?? 0,
     );
   }
 
@@ -365,6 +410,8 @@ AlcanceAnuncio? parseAlcanceAnuncio(Object? json) {
     clientes: c?.verian ?? 0,
     invitados: i?.verian ?? 0,
     sinVersion: (c?.sinVersion ?? 0) + (i?.sinVersion ?? 0),
+    totalClientes: c?.total ?? 0,
+    totalInvitados: i?.total ?? 0,
   );
 }
 

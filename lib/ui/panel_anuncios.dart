@@ -226,6 +226,11 @@ class _PanelAnunciosScreenState extends State<PanelAnunciosScreen> {
   /// pasa a «Sin conexión · copia de las HH:MM»).
   DateTime? _horaCopia;
   bool _copiaSinRevalidar = false;
+  // P-GES-67: caché de la última lista buena por vista
+  // (activos/histórico): cambiar de vista pinta al
+  // instante la anterior conocida y revalida detrás, sin
+  // perder lo que se estaba mirando.
+  final Map<String, List<AnuncioAdmin>> _cacheVistas = {};
   bool _revalidando = false;
 
   @override
@@ -317,6 +322,19 @@ class _PanelAnunciosScreenState extends State<PanelAnunciosScreen> {
   void _recargarConFiltro(String filtro) {
     _filtroServidor = filtro;
     setState(() => _verHistorico = filtro == 'historico');
+    // P-GES-67: si esta vista ya tuvo una lista buena, se
+    // pinta AL INSTANTE y la recarga revalida detrás
+    // (cambio de vista sin perder la anterior).
+    final cacheada = _cacheVistas[filtro];
+    if (cacheada != null) {
+      setState(() {
+        _anuncios = cacheada;
+        _cargando = false;
+        _falloCarga = false;
+      });
+      unawaited(_cargar(conservarLista: true));
+      return;
+    }
     unawaited(_cargar());
   }
 
@@ -501,12 +519,15 @@ class _PanelAnunciosScreenState extends State<PanelAnunciosScreen> {
   /// con su sello «Sin conexión». En cualquier otro
   /// caso, el comportamiento es el histórico: spinner y
   /// error declarado (error ≠ vacío, jamás).
-  Future<void> _cargar({bool desdeArranque = false}) async {
+  Future<void> _cargar(
+      {bool desdeArranque = false, bool conservarLista = false}) async {
     // ANUNCIOS P-16 (adjudicación AN-11c): guarda de
     // generación — si otra carga más nueva ya aterrizó,
     // esta respuesta vieja se descarta y no la pisa.
     final gen = ++_genCarga;
-    final conCopia = desdeArranque && _horaCopia != null;
+    final filtroPedido = _filtroServidor;
+    final conCopia =
+        (desdeArranque && _horaCopia != null) || conservarLista;
     if (conCopia) {
       setState(() => _revalidando = true);
     } else {
@@ -535,6 +556,9 @@ class _PanelAnunciosScreenState extends State<PanelAnunciosScreen> {
       unawaited(_persistirCopia(json));
       setState(() {
         _anuncios = parseAnunciosAdmin(json);
+        // P-GES-67: la lista buena queda en la caché de
+        // su vista para el próximo cambio.
+        _cacheVistas[filtroPedido] = _anuncios;
         _cargando = false;
         _revalidando = false;
         _copiaSinRevalidar = false;
@@ -578,6 +602,30 @@ class _PanelAnunciosScreenState extends State<PanelAnunciosScreen> {
         return {'ok': false, 'error': 'SIN_CONFIRMAR'};
       }
       if (_guardadoReflejado(lista, d)) return {'ok': true};
+      // P-GES-67: la prueba de reflejo no puede quedarse
+      // en la vista vigente — un anuncio guardado como
+      // borrador (inactivo) NO sale en el filtro «activos»
+      // (que el servidor además acota a 200), y uno activo
+      // puede quedar más allá del corte de 200 del
+      // histórico. Sin esta segunda mirada, un guardado
+      // que SÍ aterrizó se declaraba «no se guardó» y el
+      // dueño lo creaba otra vez. Solo en la vía real (sin
+      // costuras de test inyectadas).
+      if (widget.cargarAnuncios == null &&
+          widget.cargarAnunciosConFiltro == null) {
+        try {
+          final otroFiltro =
+              _filtroServidor == 'activos' ? 'historico' : 'activos';
+          final json2 = await _cargarRealConFiltro(otroFiltro);
+          if (json2['ok'] == true &&
+              _guardadoReflejado(parseAnunciosAdmin(json2), d)) {
+            return {'ok': true};
+          }
+        } catch (_) {
+          // La segunda mirada tampoco pudo: manda el
+          // desenlace de la primera (rethrow de abajo).
+        }
+      }
       rethrow;
     }
   }
@@ -1001,15 +1049,18 @@ class _PanelAnunciosScreenState extends State<PanelAnunciosScreen> {
   }
 
   Widget _tarjetaAnuncio(AnuncioAdmin a) {
-    final estado = a.estadoEn(ahoraUtcReal());
-    final (chipTexto, chipSignificado) = switch (estado) {
-      'visible' => ('Visible ahora', SignificadoChip.exito),
+    // P-GES-67: la fila pinta la FASE CERRADA del anuncio
+    // (faseDeAnuncio, con su palabra), no la cadena cruda
+    // de estadoEn interpretada aquí.
+    final fase = faseDeAnuncio(a, ahoraUtcReal());
+    final (chipTexto, chipSignificado) = switch (fase) {
+      FaseAnuncio.visible => (fase.palabra, SignificadoChip.exito),
       // ANUNCIOS P-19: ventana corrupta = alerta, no verde.
-      'ventana_invalida' =>
-        ('Ventana no válida', SignificadoChip.alerta),
-      'programado' => ('Programado', SignificadoChip.alerta),
-      'expirado' => ('Expirado', SignificadoChip.neutral),
-      _ => ('Retirado', SignificadoChip.error),
+      FaseAnuncio.ventanaInvalida =>
+        (fase.palabra, SignificadoChip.alerta),
+      FaseAnuncio.programado => (fase.palabra, SignificadoChip.alerta),
+      FaseAnuncio.expirado => (fase.palabra, SignificadoChip.neutral),
+      FaseAnuncio.retirado => (fase.palabra, SignificadoChip.error),
     };
     return Tarjeta(
       child: Column(
@@ -1126,7 +1177,10 @@ class _PanelAnunciosScreenState extends State<PanelAnunciosScreen> {
               'Visto por ${a.vistoClientes ?? 0} clientes · '
               '${a.vistoInvitados ?? 0} invitados · '
               'descartado por '
-              '${(a.descartadoClientes ?? 0) + (a.descartadoInvitados ?? 0)}',
+              '${(a.descartadoClientes ?? 0) + (a.descartadoInvitados ?? 0)}'
+              // P-GES-67: en «específicos» el denominador
+              // es la lista elegida y la fila lo nombra.
+              '${a.audiencia == 'especificos' ? ' · de ${a.clienteIds.length} destinatarios' : ''}',
               style: AppTexto.secundario,
             ),
           const SizedBox(height: 6),
@@ -1271,6 +1325,10 @@ class _DialogoEditorAnuncioState extends State<_DialogoEditorAnuncio> {
   // (distinguible de «no hay clientes»).
   bool _errorClientes = false;
   String? _error;
+  // P-GES-67: errores JUNTO A CADA CAMPO (texto y
+  // audiencia), además del error general de siempre.
+  String? _errorCuerpo;
+  String? _errorAudiencia;
   bool _guardando = false;
   // ANUNCIOS P-17: la ventana elegida ya venció y el
   // aviso previo a guardar ya se mostró (segundo toque
@@ -1580,9 +1638,24 @@ class _DialogoEditorAnuncioState extends State<_DialogoEditorAnuncio> {
       );
     }
     if (error != null) {
-      setState(() => _error = error);
+      // P-GES-67: el error también va junto a su campo.
+      setState(() {
+        _error = error;
+        _errorCuerpo =
+            (cuerpo.trim().isEmpty || cuerpo.length > 4000)
+                ? error
+                : null;
+        _errorAudiencia =
+            (_audiencia == 'especificos' && _elegidos.isEmpty)
+                ? error
+                : null;
+      });
       return;
     }
+    setState(() {
+      _errorCuerpo = null;
+      _errorAudiencia = null;
+    });
     // ANUNCIOS P-17 (adjudicación AH-11): una ventana que
     // YA venció avisa ANTES de guardar (antes se guardaba
     // en silencio y el chip decía «Expirado» después).
@@ -1668,7 +1741,12 @@ class _DialogoEditorAnuncioState extends State<_DialogoEditorAnuncio> {
     final fantasmas = (_clientes.isNotEmpty && !_cargandoClientes)
         ? _elegidos.where((id) => !idsEnLista.contains(id)).toList()
         : const <int>[];
-    return DialogoApp(
+    // P-GES-67: durante el guardado la salida está
+    // bloqueada (PopScope: ni atrás ni cancelar) — el
+    // guardado verificado no se abandona a medias.
+    return PopScope(
+      canPop: !_guardando,
+      child: DialogoApp(
       titulo: widget.esCopia
           ? 'Nuevo anuncio (copia)'
           : (widget.inicial == null
@@ -1717,6 +1795,14 @@ class _DialogoEditorAnuncioState extends State<_DialogoEditorAnuncio> {
               child: Text('${_cuerpoCtrl.text.length} / 4000',
                   style: AppTexto.secundario),
             ),
+            // P-GES-67: el error del texto, junto al campo.
+            if (_errorCuerpo != null)
+              Padding(
+                padding: const EdgeInsets.only(top: 4),
+                child: Text(_errorCuerpo!,
+                    style: AppTexto.secundario
+                        .copyWith(color: AppColores.error)),
+              ),
             // ANUNCIOS J-10: avisos NO bloqueantes sobre
             // el contenido (tablas / imágenes por enlace),
             // visibles antes de guardar; publicar sigue
@@ -1807,6 +1893,15 @@ class _DialogoEditorAnuncioState extends State<_DialogoEditorAnuncio> {
                 ],
               ),
             ),
+            // P-GES-67: el error de audiencia, junto a su
+            // sección.
+            if (_errorAudiencia != null)
+              Padding(
+                padding: const EdgeInsets.only(top: 4),
+                child: Text(_errorAudiencia!,
+                    style: AppTexto.secundario
+                        .copyWith(color: AppColores.error)),
+              ),
             // VER-6: el filtro por versión registrada —
             // el anuncio solo llega a quienes la app ya
             // reportó con esa versión (exacta) o por
@@ -1886,9 +1981,11 @@ class _DialogoEditorAnuncioState extends State<_DialogoEditorAnuncio> {
             if (_alcance != null) ...[
               const SizedBox(height: 4),
               Text(
+                // P-GES-67: conteos CON denominador («X de
+                // T») cuando el servidor lo expone.
                 'Alcance estimado: lo verían '
-                '${_alcance!.clientes} clientes e '
-                '${_alcance!.invitados} invitados'
+                '${AlcanceAnuncio.conDenominador(_alcance!.clientes, _alcance!.totalClientes)} clientes e '
+                '${AlcanceAnuncio.conDenominador(_alcance!.invitados, _alcance!.totalInvitados)} invitados'
                 '${_versionModo != 'todas' ? ' · ${_alcance!.sinVersion} quedan fuera por no tener versión registrada' : ''}.',
                 style: AppTexto.secundario,
               ),
@@ -1959,18 +2056,17 @@ class _DialogoEditorAnuncioState extends State<_DialogoEditorAnuncio> {
                   ),
                   const SizedBox(height: 4),
                 ],
-                // ANUNCIOS P-16: construcción ACOTADA de
-                // la lista (antes una Column con TODO el
-                // padrón reconstruida por tecla). Un
-                // ListView anidado no puede vivir aquí:
-                // el SingleChildScrollView de DialogoApp
-                // pide intrínsecos y el viewport revienta
-                // el AlertDialog (verificado en test). Se
-                // pintan las primeras 50 coincidencias y
-                // la búsqueda refina el resto.
+                // P-GES-67: el selector pinta TODAS las
+                // coincidencias, sin el corte de 50 (un
+                // cliente más allá del 50 era inalcanzable
+                // sin refinar la búsqueda, y la fila no lo
+                // decía como límite sino como resto). La
+                // búsqueda sigue refinando. (El ListView
+                // anidado sigue sin poder vivir aquí: el
+                // scroll de DialogoApp pide intrínsecos.)
                 Column(
                   children: [
-                    for (final c in clientesVisibles.take(50))
+                    for (final c in clientesVisibles)
                       CheckboxListTile(
                         dense: true,
                         contentPadding: EdgeInsets.zero,
@@ -1983,13 +2079,6 @@ class _DialogoEditorAnuncioState extends State<_DialogoEditorAnuncio> {
                             _elegidos.remove(c.id);
                           }
                         }),
-                      ),
-                    if (clientesVisibles.length > 50)
-                      Text(
-                        'Y ${clientesVisibles.length - 50} más: '
-                        'escribe en «Buscar cliente» para '
-                        'refinar la lista.',
-                        style: AppTexto.secundario,
                       ),
                   ],
                 ),
@@ -2306,6 +2395,7 @@ class _DialogoEditorAnuncioState extends State<_DialogoEditorAnuncio> {
           child: Text(_guardando ? 'Guardando…' : 'Guardar anuncio'),
         ),
       ],
+      ),
     );
   }
 }
