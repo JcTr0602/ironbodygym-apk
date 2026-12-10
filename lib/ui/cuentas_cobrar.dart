@@ -31,11 +31,18 @@ class CuentasCobrarScreen extends StatefulWidget {
   /// deja de enseñar la cifra anterior como si fuera buena.
   final ValueChanged<bool>? onFalloCarga;
 
+  /// 1.48 (F3B-35): controlador de la lista, para que el
+  /// héroe de «Por cobrar» pueda llevarla a su inicio al
+  /// tocar la cubeta de Vencidos. Null = la lista manda
+  /// con su controlador implícito, como siempre.
+  final ScrollController? controladorLista;
+
   const CuentasCobrarScreen(
       {super.key,
       this.incrustada = false,
       this.onTotalCup,
-      this.onFalloCarga});
+      this.onFalloCarga,
+      this.controladorLista});
 
   @override
   State<CuentasCobrarScreen> createState() =>
@@ -167,6 +174,7 @@ class _CuentasCobrarScreenState
               : RefrescoIron(
               onRefresh: _cargar,
               child: ListView(
+                controller: widget.controladorLista,
                 padding:
                     const EdgeInsets.all(AppEspacio.lg),
                 children: [

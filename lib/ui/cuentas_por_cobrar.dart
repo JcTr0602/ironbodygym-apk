@@ -112,11 +112,18 @@ class CuentasPorCobrarScreen extends StatefulWidget {
   /// la cifra anterior (o el «…» eterno) como si fuera buena.
   final VoidCallback? onFalloCarga;
 
+  /// 1.48 (F3B-35): controlador de la lista, para que el
+  /// héroe de «Por cobrar» pueda llevarla a su inicio al
+  /// tocar la cubeta de Fiados. Null = la lista manda con
+  /// su controlador implícito, como siempre.
+  final ScrollController? controladorLista;
+
   const CuentasPorCobrarScreen(
       {super.key,
       this.incrustada = false,
       this.onTotales,
-      this.onFalloCarga});
+      this.onFalloCarga,
+      this.controladorLista});
 
   @override
   State<CuentasPorCobrarScreen> createState() =>
@@ -602,6 +609,7 @@ class _CuentasPorCobrarScreenState
     // independiente también se refresca tirando (antes solo
     // la incrustada heredaba el refresco de su pantalla).
     final lista = ListView.builder(
+      controller: widget.controladorLista,
       padding: const EdgeInsets.symmetric(
           horizontal: AppEspacio.md),
       itemCount: _fiados.length,

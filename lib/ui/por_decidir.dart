@@ -213,6 +213,57 @@ Future<void> guardarFotoPorDecidir(ConteosRemotosPorDecidir c) async {
   );
 }
 
+/// 1.48 (F3B-36, PURO, testeable): ¿el bloque «Para
+/// decidir ahora» tiene algo que pintar? Lo forman las
+/// fuentes que SUMAN al titular de F2G-27 (arqueos,
+/// incidencias, Plus, congelaciones, vales y reportes de
+/// Comunidad) y las líneas de error de SUS lecturas
+/// locales — una sección vacía no se pinta, ni su titular.
+bool bloqueDecidirVisiblePorDecidir({
+  required int arqueos,
+  required bool arqueosOk,
+  required int incidencias,
+  required bool incidenciasSinVerificar,
+  required int? plus,
+  required int? congelaciones,
+  required bool congelacionesOk,
+  required int? vales,
+  required int? comunidad,
+}) =>
+    arqueos > 0 ||
+    !arqueosOk ||
+    incidencias > 0 ||
+    incidenciasSinVerificar ||
+    (plus ?? 0) > 0 ||
+    !congelacionesOk ||
+    (congelaciones ?? 0) > 0 ||
+    (vales ?? 0) > 0 ||
+    (comunidad ?? 0) > 0;
+
+/// 1.48 (F3B-36, PURO, testeable): ¿el bloque «Solo para
+/// revisar» tiene algo que pintar? Lo forman las fuentes
+/// INFORMATIVAS — hoy las alertas de catálogo, que la
+/// pieza 6 de la 1.41 ya separó del total de acción
+/// porque no exigen la mano del dueño — y la línea de
+/// error de su lectura local.
+bool bloqueRevisarVisiblePorDecidir({
+  required int alertasCatalogo,
+  required bool catalogoOk,
+}) =>
+    !catalogoOk || alertasCatalogo > 0;
+
+/// 1.48 (F3B-36): el titular de un bloque de la bandeja.
+/// Solo se compone cuando el bloque tiene algo que
+/// pintar (las guardas bloqueDecidirVisiblePorDecidir /
+/// bloqueRevisarVisiblePorDecidir mandan).
+Widget titularBloquePorDecidir(String texto) => Padding(
+      padding: const EdgeInsets.only(
+          top: AppEspacio.sm, bottom: AppEspacio.xs),
+      child: Text(texto,
+          style:
+              AppTexto.subtitulo.copyWith(fontWeight: AppPesos.bold)),
+    );
+
 /// Las remotas reales: cualquier fallo o degradación
 /// devuelve null en SU campo (las demás no se contaminan).
 /// El timeout de 12 s NO se reaplica aquí a propósito:
@@ -724,7 +775,12 @@ class _BandejaPorDecidirState extends State<BandejaPorDecidir> {
       // perdía; ahora las filas embebidas lo llevan delante.
       if (_verificandoRemotas) indicadorVerificando,
     ];
-    final filasBandeja = <Widget>[
+    // 1.48 (F3B-36): las filas nacen en DOS bloques de la
+    // MISMA foto de carga (este mismo build): «Para
+    // decidir ahora» con las fuentes que suman al titular
+    // y «Solo para revisar» con las informativas. Cada
+    // bloque solo se pinta si no está vacío.
+    final filasDecidir = <Widget>[
           // --- Arqueos (Momento 3A): liquidar sin salir ---
           // 1.39 (principal nueva, híbrido): los arqueos
           // ABREN la bandeja — es dinero en mano de los
@@ -878,18 +934,8 @@ class _BandejaPorDecidirState extends State<BandejaPorDecidir> {
             localOk: false,
             onTap: () => widget.onIr(const PremiosHubScreen()),
           ),
-          fila(
-            icono: Icons.inventory_2_rounded,
-            titulo: 'Alertas de catálogo (stock o precio)',
-            valor: _catalogoOk ? _alertasCatalogo : null,
-            localOk: _catalogoOk,
-            onTap: () => widget.onIr(const SuplementosScreen()),
-          ),
-          if (!_catalogoOk)
-            const Text(
-              'Catálogo: no se pudo leer el espejo local.',
-              style: AppTexto.metadato,
-            ),
+          // 1.48 (F3B-36): la fila de catálogo vive ahora
+          // en el bloque «Solo para revisar» (filasRevisar).
           // 1.39: las filas de «Pomos por rellenar» y
           // «Adelantos por responder» SALEN de la bandeja
           // (decisión de Jc, 2026-11-22): viven solo en
@@ -902,6 +948,49 @@ class _BandejaPorDecidirState extends State<BandejaPorDecidir> {
             localOk: false,
             onTap: () => widget.onIr(const ComunidadPanelScreen()),
           ),
+    ];
+    // 1.48 (F3B-36): el bloque informativo — las alertas
+    // de catálogo, fuera del bloque de decisión.
+    final filasRevisar = <Widget>[
+          fila(
+            icono: Icons.inventory_2_rounded,
+            titulo: 'Alertas de catálogo (stock o precio)',
+            valor: _catalogoOk ? _alertasCatalogo : null,
+            localOk: _catalogoOk,
+            onTap: () => widget.onIr(const SuplementosScreen()),
+          ),
+          if (!_catalogoOk)
+            const Text(
+              'Catálogo: no se pudo leer el espejo local.',
+              style: AppTexto.metadato,
+            ),
+    ];
+    // 1.48 (F3B-36): la composición final — titular del
+    // bloque solo si el bloque pinta algo, y al pie la
+    // línea de «sin verificar» de siempre, que no es de
+    // ningún bloque: habla de la foto entera.
+    final filasBandeja = <Widget>[
+      if (bloqueDecidirVisiblePorDecidir(
+        arqueos: _arqueos.length,
+        arqueosOk: _arqueosOk,
+        incidencias: widget.incidencias,
+        incidenciasSinVerificar: widget.incidenciasSinVerificar,
+        plus: vPlus.valor,
+        congelaciones: _congelaciones,
+        congelacionesOk: _congelacionesOk,
+        vales: vVales.valor,
+        comunidad: vCom.valor,
+      )) ...[
+        titularBloquePorDecidir('Para decidir ahora'),
+        ...filasDecidir,
+      ],
+      if (bloqueRevisarVisiblePorDecidir(
+        alertasCatalogo: _alertasCatalogo,
+        catalogoOk: _catalogoOk,
+      )) ...[
+        titularBloquePorDecidir('Solo para revisar'),
+        ...filasRevisar,
+      ],
           if (sinVerificarParaLinea)
             // 1.33 (diseño): el aviso de «sin conexión» va
             // integrado en la tarjeta como línea con su
