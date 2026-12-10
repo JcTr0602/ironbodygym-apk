@@ -53,6 +53,10 @@ class _DetallePendienteScreenState extends State<DetallePendienteScreen> {
   // netea. Antes el detalle no enseñaba ninguna de las
   // tres cifras.
   double _cubiertoCup = 0;
+  // DIN-A-02 (1.48): el cubierto también en USD — el
+  // resumen reconciliaba solo la pata CUP y el arrastre
+  // USD ni siquiera podía hacer nacer el resumen.
+  double _cubiertoUsd = 0;
   double _excesoCup = 0;
   double _excesoUsd = 0;
   double _arrastreCup = 0;
@@ -104,6 +108,7 @@ class _DetallePendienteScreenState extends State<DetallePendienteScreen> {
     // resumen simplemente no reconcilia; no tumban la
     // pantalla.
     var cubiertoCup = 0.0;
+    var cubiertoUsd = 0.0;
     var excesoCup = 0.0;
     var excesoUsd = 0.0;
     var arrastreCup = 0.0;
@@ -122,6 +127,13 @@ class _DetallePendienteScreenState extends State<DetallePendienteScreen> {
       // de cubiertoLibroC1 de pendiente.dart).
       final cub = contribucion - excesoCup;
       cubiertoCup = cub > 0 ? cub : 0;
+      // DIN-A-02 (1.48): la misma reconciliación en USD,
+      // con SUS insumos (libro USD y exceso USD).
+      final contribucionUsd = await contribucionLibroC1(
+          widget.trainerId,
+          moneda: 'USD');
+      final cubUsd = contribucionUsd - excesoUsd;
+      cubiertoUsd = cubUsd > 0 ? cubUsd : 0;
       arrastreCup = await arrastreVivoCup(widget.trainerId);
       arrastreUsd = await arrastreVivoUsd(widget.trainerId);
     } catch (_) {}
@@ -132,6 +144,7 @@ class _DetallePendienteScreenState extends State<DetallePendienteScreen> {
         _totalCup = totalCup;
         _totalUsd = totalUsd;
         _cubiertoCup = cubiertoCup;
+        _cubiertoUsd = cubiertoUsd;
         _excesoCup = excesoCup;
         _excesoUsd = excesoUsd;
         _arrastreCup = arrastreCup;
@@ -183,12 +196,17 @@ class _DetallePendienteScreenState extends State<DetallePendienteScreen> {
     // 1.39 (Argón M3B-03): el «nada que desglosar» incluye
     // ahora el libro C1 y el arrastre — con solo recogido
     // o solo arrastre, el resumen SÍ tiene qué explicar.
+    // DIN-A-02 (1.48): la ocultación mira también la pata
+    // USD completa — con SOLO arrastre o cubierto USD, el
+    // resumen tiene qué explicar y debe nacer.
     if (filas.isEmpty &&
         _adelantos <= 0 &&
         _cubiertoCup <= 0 &&
+        _cubiertoUsd <= 0 &&
         _excesoCup <= 0 &&
         _excesoUsd <= 0 &&
-        _arrastreCup <= 0) {
+        _arrastreCup <= 0 &&
+        _arrastreUsd <= 0) {
       return const SizedBox.shrink();
     }
     return Padding(
@@ -248,6 +266,33 @@ class _DetallePendienteScreenState extends State<DetallePendienteScreen> {
                   const Text('Más saldo de cobros parciales'),
                   const Spacer(),
                   Text('+${fmtMonto(_arrastreCup)} CUP',
+                      style: const TextStyle(
+                          fontWeight: FontWeight.w600)),
+                ],
+              ),
+            ],
+            // DIN-A-02 (1.48): la reconciliación USD — lo
+            // recogido USD ya aplicado resta y el arrastre
+            // USD suma, como su espejo CUP de arriba.
+            if (_cubiertoUsd > 0) ...[
+              const Divider(height: 14),
+              Row(
+                children: [
+                  const Text('Menos ya recogido'),
+                  const Spacer(),
+                  Text('−${fmtMonto(_cubiertoUsd)} USD',
+                      style: const TextStyle(
+                          fontWeight: FontWeight.w600)),
+                ],
+              ),
+            ],
+            if (_arrastreUsd > 0) ...[
+              const Divider(height: 14),
+              Row(
+                children: [
+                  const Text('Más saldo de cobros parciales'),
+                  const Spacer(),
+                  Text('+${fmtMonto(_arrastreUsd)} USD',
                       style: const TextStyle(
                           fontWeight: FontWeight.w600)),
                 ],
