@@ -6398,7 +6398,13 @@ class _VistaHoyEntrenador extends StatelessWidget {
     required this.onTurnosHoy,
   });
 
-  List<Widget> secciones() {
+  // INTEGRACIÓN 1.48 R2 (corrección mínima): F3H-09 usa
+  // AppColores.exitoTexto(context) dentro de secciones()
+  // (línea «Mostrador al día» del entrenador), pero el
+  // método no recibía BuildContext — error de compilación
+  // undefined_identifier en la rama E-PRINCIPAL misma.
+  // Se pasa el context desde build, sin tocar la pintura.
+  List<Widget> secciones(BuildContext context) {
     // 1.48 (F3H-08 · F2H-17): la cascada numera solo los
     // bloques realmente pintados, en su orden de pintura.
     var nCascada = 0;
@@ -6524,7 +6530,7 @@ class _VistaHoyEntrenador extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) =>
-      Column(children: secciones());
+      Column(children: secciones(context));
 }
 
 
