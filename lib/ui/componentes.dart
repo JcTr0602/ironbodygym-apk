@@ -1815,6 +1815,24 @@ double? parseMoneda(String texto) {
   return v;
 }
 
+/// P-GES-06 (1.48, B04-P13): parseo de moneda que entiende
+/// los MILES como los escribe y los muestra la casa
+/// (fmtMonto pinta «3.000»): un texto con grupos de tres
+/// dígitos tras el punto («3.000», «12.500», «1.234.567»)
+/// son MILES, no decimales — con el parseo decimal de
+/// siempre, teclear el precio de un suplemento como
+/// «3.000» guardaba 3 CUP. La coma sigue siendo el decimal
+/// («3,50» = 3.5) y un punto que NO forma grupos de tres
+/// («3.5», «3000.75») sigue siendo decimal.
+double? parseMonedaMiles(String texto) {
+  final t = texto.trim();
+  if (t.isEmpty) return null;
+  if (RegExp(r'^\d{1,3}(\.\d{3})+$').hasMatch(t)) {
+    return double.tryParse(t.replaceAll('.', ''));
+  }
+  return parseMoneda(t);
+}
+
 /// Formateador de moneda: solo dígitos con UN separador
 /// decimal ('.' o ',') y hasta 2 decimales. No agrupa
 /// miles: el texto del controlador sigue siendo parseable

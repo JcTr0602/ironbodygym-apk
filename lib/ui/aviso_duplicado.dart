@@ -29,18 +29,44 @@ Future<bool> confirmarSiPareceDuplicado(
   required bool Function(Map<String, dynamic> payload) coincide,
   required String descripcion,
 }) async {
-  final op = await opRecienteParecida(tipo: tipo, coincide: coincide);
-  if (op == null) return true;
+  // P-GES-05 (1.48): comprobación triestado — «no se pudo
+  // comprobar» ya no pasa por «no hay duplicado».
+  final r =
+      await buscarOpRecienteParecida(tipo: tipo, coincide: coincide);
+  if (r.estado == EstadoParecida.sinParecida) return true;
   if (!context.mounted) return false;
+  if (r.estado == EstadoParecida.noVerificable) {
+    // No se afirma que no haya duplicado: se dice que la
+    // comprobación falló y el usuario decide sabiéndolo.
+    return DialogoApp.confirmar(
+      context,
+      titulo: 'No se pudo comprobar',
+      mensaje: 'No se pudo comprobar si ya existe una '
+          'operación igual a esta ($descripcion): '
+          '${r.motivoNoVerificable == 'payload_ilegible' ? 'hay registros recientes que no se pudieron leer' : 'la cola no se pudo leer'}.\n\n'
+          'Si sigues y ya existía, quedará duplicada. Si fue '
+          'un doble toque o un reintento, cancela.',
+      aceptar: 'Continuar sin comprobar',
+      cancelar: 'Cancelar',
+      icono: Icons.help_outline_rounded,
+      peligro: true,
+    );
+  }
+  final op = r.op!;
   final creada = DateTime.tryParse('${op['creada_ts'] ?? ''}');
   // 1.36 H-C2 (136-714): normalización y clamp en el
   // helper puro haceTextoDuplicado.
   final haceTxt = haceTextoDuplicado(creada, ahoraHabana());
+  // P-GES-05: el diálogo enseña QUÉ coincide, no solo que
+  // «se parece».
+  final resumen =
+      r.payload == null ? '' : resumenCoincidenciaParecida(r.payload!);
   return DialogoApp.confirmar(
     context,
     titulo: '¿Operación duplicada?',
     mensaje: 'Hace pocos minutos se registró una operación '
-        'muy parecida: $descripcion$haceTxt.\n\n'
+        'muy parecida: $descripcion$haceTxt.'
+        '${resumen.isEmpty ? '' : '\nCoincide en: $resumen.'}\n\n'
         'Si fue un doble toque o un reintento, cancela. Si '
         'es una operación distinta y legítima, continúa.',
     aceptar: 'Continuar igual',

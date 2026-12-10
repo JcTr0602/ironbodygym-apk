@@ -860,6 +860,74 @@ class _EditorRutinasGymScreenState extends State<EditorRutinasGymScreen> {
   }
 }
 
+/// P-GES-06 (1.48, B05-P5): el resultado de un guardado de
+/// rutina con comprobación post-fallo — el mismo patrón
+/// verificado de avisos (guardarAvisoVerificado) y del
+/// retiro de rutinas (ejecutarRetiroVerificado).
+enum ResultadoGuardadoRutina { guardada, noGuardada, sinConfirmar }
+
+/// ¿La lista recién cargada ya refleja el guardado? En una
+/// edición: la fila con su id trae el nombre y las fichas
+/// nuevos. En una creación: hay una rutina con el mismo
+/// nombre y las mismas fichas (un gemelo idéntico
+/// preexistente haría la comprobación optimista, pero el
+/// estado visible coincide con lo que se quiso publicar).
+bool rutinaReflejaGuardado({
+  required List<RutinaGymAdmin> lista,
+  required int? idEditado,
+  required String nombre,
+  required List<String> fichaIds,
+}) {
+  bool mismasFichas(RutinaGymAdmin r) =>
+      r.fichaIds.length == fichaIds.length &&
+      r.fichaIds.toSet().containsAll(fichaIds);
+  if (idEditado != null) {
+    for (final r in lista) {
+      if (r.id == idEditado) {
+        return r.nombre == nombre && mismasFichas(r);
+      }
+    }
+    return false;
+  }
+  return lista.any((r) => r.nombre == nombre && mismasFichas(r));
+}
+
+/// Guarda y, si la llamada FALLA (p. ej. timeout: la
+/// respuesta se perdió pero la rutina pudo aterrizar),
+/// comprueba contra admin_listar_rutinas ANTES de declarar
+/// el fallo: sin esta comprobación, un timeout se enseñaba
+/// como «No se pudo publicar» y el reintento DUPLICABA la
+/// rutina ya publicada.
+Future<ResultadoGuardadoRutina> guardarRutinaVerificado({
+  required Future<void> Function() guardar,
+  required Future<List<RutinaGymAdmin>> Function() listar,
+  required int? idEditado,
+  required String nombre,
+  required List<String> fichaIds,
+}) async {
+  try {
+    await guardar();
+    return ResultadoGuardadoRutina.guardada;
+  } catch (_) {
+    final List<RutinaGymAdmin> lista;
+    try {
+      lista = await listar();
+    } catch (_) {
+      // Ni el guardado ni la comprobación respondieron:
+      // no se sabe — y se dice que no se sabe.
+      return ResultadoGuardadoRutina.sinConfirmar;
+    }
+    return rutinaReflejaGuardado(
+          lista: lista,
+          idEditado: idEditado,
+          nombre: nombre,
+          fichaIds: fichaIds,
+        )
+        ? ResultadoGuardadoRutina.guardada
+        : ResultadoGuardadoRutina.noGuardada;
+  }
+}
+
 /// El formulario de UNA rutina (crear o editar). Público
 /// (antes privado) para que los tests de D-22 lo monten
 /// directo con la costura del catálogo.
@@ -872,11 +940,17 @@ class FormularioRutinaScreen extends StatefulWidget {
   final Future<void> Function(int id)? retirarRutinaRpc;
   final Future<List<RutinaGymAdmin>> Function()? listarRutinasRpc;
 
+  /// P-GES-06 (1.48): costura del guardado para los tests
+  /// del patrón verificado; por defecto, admin_guardar_rutina.
+  final Future<void> Function(Map<String, dynamic> params)?
+      guardarRutinaRpc;
+
   const FormularioRutinaScreen(
       {super.key,
       this.rutina,
       this.retirarRutinaRpc,
-      this.listarRutinasRpc});
+      this.listarRutinasRpc,
+      this.guardarRutinaRpc});
 
   @override
   State<FormularioRutinaScreen> createState() =>
@@ -1148,26 +1222,51 @@ class _FormularioRutinaScreenState extends State<FormularioRutinaScreen> {
       nota: _notaCtrl.text.trim(),
       metadatos: _metadatosPrograma,
     );
-    try {
-      await Supabase.instance.client
-          .rpc('admin_guardar_rutina', params: {
-            'p_id': widget.rutina?.id,
-            'p_nombre': nombre,
-            'p_ficha_ids': _seleccion,
-            if (contenido != null) 'p_contenido': contenido,
-          })
-          // 1.24 Bloque 4: timeout de escritura (12 s).
-          .timeout(const Duration(seconds: 12));
-      if (!mounted) return;
-      mostrarSnack(context, 'Rutina publicada',
-          significado: SignificadoChip.exito);
-      Navigator.pop(context, true);
-    } catch (e) {
-      if (!mounted) return;
-      setState(() => _guardando = false);
-      mostrarSnack(context, 'No se pudo publicar: ${mensajeErrorAmable(e)}',
-          significado: SignificadoChip.error);
+    // P-GES-06 (B05-P5): guardado VERIFICADO — si la RPC
+    // falla (timeout), se comprueba contra la lista antes
+    // de decir «No se pudo publicar»: la rutina pudo haber
+    // aterrizado y el reintento la duplicaría.
+    final params = <String, dynamic>{
+      'p_id': widget.rutina?.id,
+      'p_nombre': nombre,
+      'p_ficha_ids': _seleccion,
+      if (contenido != null) 'p_contenido': contenido,
+    };
+    final resultado = await guardarRutinaVerificado(
+      guardar: () => (widget.guardarRutinaRpc ?? _guardarReal)(params),
+      listar: () => (widget.listarRutinasRpc ?? _listarReal)(),
+      idEditado: widget.rutina?.id,
+      nombre: nombre,
+      fichaIds: _seleccion,
+    );
+    if (!mounted) return;
+    switch (resultado) {
+      case ResultadoGuardadoRutina.guardada:
+        mostrarSnack(context, 'Rutina publicada',
+            significado: SignificadoChip.exito);
+        Navigator.pop(context, true);
+      case ResultadoGuardadoRutina.noGuardada:
+        setState(() => _guardando = false);
+        mostrarSnack(context,
+            'No se pudo publicar la rutina. Revisa la '
+            'conexión e inténtalo de nuevo.',
+            significado: SignificadoChip.error);
+      case ResultadoGuardadoRutina.sinConfirmar:
+        // No se sabe si aterrizó: se vuelve a la lista (que
+        // se recarga) para comprobarlo ANTES de repetir.
+        mostrarSnack(context,
+            'No se pudo confirmar si la rutina se publicó. '
+            'Revisa la lista antes de intentarlo de nuevo.',
+            significado: SignificadoChip.alerta);
+        Navigator.pop(context, true);
     }
+  }
+
+  Future<void> _guardarReal(Map<String, dynamic> params) async {
+    await Supabase.instance.client
+        .rpc('admin_guardar_rutina', params: params)
+        // 1.24 Bloque 4: timeout de escritura (12 s).
+        .timeout(const Duration(seconds: 12));
   }
 
   Future<void> _retirarReal(int id) async {

@@ -153,6 +153,17 @@ Map<String, dynamic> payloadSaldarFiado({
 /// aplicaba contra una venta ya saldada); (2) encola la op;
 /// (3) marca el espejo. Devuelve false si ya había un cobro
 /// pendiente (nada escrito).
+/// P-GES-05 (1.48): la comprobación de duplicado del fiado
+/// no se pudo hacer (hay una op viva de saldo cuyo payload
+/// no se puede leer). Fail-closed: NO se encola otro cobro
+/// «como si no hubiera duplicado».
+class FiadoDuplicadoNoVerificable implements Exception {
+  const FiadoDuplicadoNoVerificable();
+  @override
+  String toString() =>
+      'No se pudo comprobar si este fiado ya tiene un cobro en cola.';
+}
+
 Future<bool> encolarSaldarFiado({
   required int ventaId,
   required String fecha,
@@ -172,7 +183,13 @@ Future<bool> encolarSaldarFiado({
         final p =
             jsonDecode(o['payload'] as String) as Map<String, dynamic>;
         if ((p['venta_id'] as num?)?.toInt() == ventaId) return false;
-      } catch (_) {}
+      } catch (e) {
+        // P-GES-05: payload ilegible ≠ «no hay duplicado».
+        // Fail-closed: se aborta la transacción sin encolar.
+        AppLog.error('cuentas_por_cobrar', 'fiado_dup_no_verificable',
+            d: '$e');
+        throw const FiadoDuplicadoNoVerificable();
+      }
     }
     await db.queueOp(
       opUuid: const Uuid().v4(),
@@ -417,13 +434,28 @@ class _CuentasPorCobrarScreenState
     final fechaCobro = hoyHabanaIso();
     // D2-03: op + marca optimista en una transacción y con
     // re-chequeo de duplicado dentro (ver encolarSaldarFiado).
-    final encolado = await encolarSaldarFiado(
-      ventaId: ventaId,
-      fecha: fechaCobro,
-      metodo: metodo,
-      monto: total,
-      moneda: moneda,
-    );
+    // P-GES-05: si la comprobación no se pudo hacer (payload
+    // ilegible en la cola), NO se cobra «como si no hubiera
+    // duplicado»: se avisa y se queda en la lista.
+    final bool encolado;
+    try {
+      encolado = await encolarSaldarFiado(
+        ventaId: ventaId,
+        fecha: fechaCobro,
+        metodo: metodo,
+        monto: total,
+        moneda: moneda,
+      );
+    } on FiadoDuplicadoNoVerificable {
+      if (mounted) {
+        setState(() => _saldando.remove(ventaId));
+        mostrarSnack(context,
+            'No se pudo comprobar si este fiado ya tiene un cobro '
+            'en cola: no se cobró. Revisa la cola de sincronización.',
+            significado: SignificadoChip.error);
+      }
+      return;
+    }
     if (!encolado) {
       if (mounted) {
         setState(() => _saldando.remove(ventaId));

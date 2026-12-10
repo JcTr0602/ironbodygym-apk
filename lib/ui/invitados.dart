@@ -1488,12 +1488,17 @@ class _InvitadosScreenState extends State<InvitadosScreen> {
     // el último conteo conocido de cabecera. Sin total fiable
     // NO se purga: confirmar un número menor que el real es
     // el defecto, no un detalle de forma.
-    var total = _conteos?.caducados;
+    // P-GES-05 (1.48): SOLO manda el total FRESCO verificado
+    // en este momento. Si el resumen fresco falla o viene
+    // sin total, la purga se BLOQUEA: antes caía al conteo
+    // anterior de cabecera (_conteos) y se confirmaba una
+    // cifra que ya no era la del servidor.
+    int? total;
     try {
       final fresco = await _svc.resumen();
-      if (fresco?.caducados != null) total = fresco!.caducados;
+      total = fresco?.caducados;
     } catch (_) {
-      // Sin lectura fresca: manda el conteo conocido.
+      total = null;
     }
     if (!mounted) return;
     if (total == null) {

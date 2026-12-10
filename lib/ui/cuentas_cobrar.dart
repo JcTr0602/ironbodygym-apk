@@ -209,6 +209,15 @@ class _CuentasCobrarScreenState
                           style: AppTexto.minuscula.copyWith(
                               color: Colors.white70),
                         ),
+                        // P-GES-04 (B11-P42): el total también
+                        // lleva su método: es la suma de las
+                        // tarifas de referencia en efectivo.
+                        Text(
+                          'Total en referencia de efectivo',
+                          textAlign: TextAlign.center,
+                          style: AppTexto.minuscula.copyWith(
+                              color: Colors.white70),
+                        ),
                       ],
                     ),
                   ),
@@ -276,7 +285,15 @@ class _CuentasCobrarScreenState
                                 : null,
                             importeTexto:
                                 '${fmtMonto(c['monto'])} CUP',
-                            importeEtiqueta: 'tarifa mensual',
+                            // P-GES-04 (B11-P42): el importe es
+                            // la tarifa de referencia EN EFECTIVO
+                            // y la fila lo DICE — antes se
+                            // proyectaba todo a la tarifa de
+                            // efectivo (4.000) en silencio y un
+                            // cliente de transferencia (5.000)
+                            // se mezclaba sin que se viera.
+                            importeEtiqueta:
+                                'tarifa mensual · ref. efectivo',
                             // P2#5: tocar abre la ficha (desde
                             // donde se cobra).
                             onTap: () {

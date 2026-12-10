@@ -1829,13 +1829,29 @@ class _DialogoPedirAdelantoState extends State<_DialogoPedirAdelanto> {
       if (monto != null && monto > 0 && motivo.isNotEmpty) {
         setState(() => _consultando = true);
         var igual = false;
+        var comprobacionFallo = false;
         try {
           igual = await SolicitudesAdelantoService.instance
               .tieneVivaIgual(
                   monto: monto.toDouble(), motivo: motivo);
-        } catch (_) {}
+        } catch (e) {
+          // P-GES-05 (1.48): la comprobación que FALLA no vale
+          // como «no hay duplicado» (antes el catch vacío
+          // dejaba igual=false y la solicitud salía como si se
+          // hubiera comprobado). No se envía: se dice y se
+          // puede reintentar.
+          AppLog.error('mi_nomina', 'adelanto_dup_no_verificable',
+              d: '$e');
+          comprobacionFallo = true;
+        }
         if (!mounted) return;
         setState(() => _consultando = false);
+        if (comprobacionFallo) {
+          setState(() => _errorMonto =
+              'No se pudo comprobar si ya pediste este adelanto. '
+              'No se envió: toca de nuevo para reintentar.');
+          return;
+        }
         if (igual) {
           setState(() => _avisoIgual = true);
           return;

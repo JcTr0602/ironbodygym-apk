@@ -2010,15 +2010,12 @@ class _AdminScreenState extends State<AdminScreen> {
     // UNA sola vez ANTES del diálogo y quedan CONGELADOS para
     // la op: antes los adelantos se releían tras el diálogo,
     // fuera del total que el dueño había confirmado.
+    // (Resolución de integración F-CAJA × F-DIN: los ids se
+    // congelan aquí; el diálogo de P-GES-07, con las cifras ya
+    // calculadas, se abre más abajo sobre esos mismos ids.)
     final idsCongelados =
         await idsPendientesEntrega(trainerId: trainerId);
     if (!mounted) return;
-    final notaTexto = await showDialog<String>(
-      context: context,
-      builder: (ctx) => _DialogoConfirmarEntrega(nombre: nombre),
-    );
-    if (notaTexto == null || !mounted) return;
-    final nota = notaTexto.trim();
     // 1.38 (ARGON-137 A2): la guarda H11 de «Pendiente a
     // recoger» también aquí. confirmarEntregaPorIds marca
     // los pagos entregados pero NO toca el resto del libro
@@ -2060,6 +2057,53 @@ class _AdminScreenState extends State<AdminScreen> {
     final diarioIds = ids.diarios;
     final suplementoIds = ids.suplementos;
     final servicioIds = ids.servicios;
+    // P-GES-07 (1.48): la confirmación nombra PERSONA,
+    // IMPORTE y ANTES → DESPUÉS — el diálogo se abre con las
+    // cifras YA calculadas (las listas de ids y el resumen
+    // por entrenador), no antes de saber cuánto se confirma.
+    final nCobros = pagoIds.length +
+        diarioIds.length +
+        suplementoIds.length +
+        servicioIds.length;
+    if (nCobros == 0) {
+      if (mounted) {
+        mostrarSnack(context,
+            'No hay nada pendiente de confirmar para $nombre.',
+            significado: SignificadoChip.alerta);
+      }
+      return;
+    }
+    var totalCup = 0.0;
+    var totalUsd = 0.0;
+    int? nEntrenadores;
+    final pendientes = await pendientePorEntrenador();
+    if (trainerId == null) {
+      nEntrenadores = pendientes.length;
+      for (final e in pendientes) {
+        totalCup += (e['total'] as num?)?.toDouble() ?? 0;
+        totalUsd += (e['total_usd'] as num?)?.toDouble() ?? 0;
+      }
+    } else {
+      for (final e in pendientes) {
+        if ((e['id'] as num?)?.toInt() == trainerId) {
+          totalCup = (e['total'] as num?)?.toDouble() ?? 0;
+          totalUsd = (e['total_usd'] as num?)?.toDouble() ?? 0;
+        }
+      }
+    }
+    if (!mounted) return;
+    final notaTexto = await showDialog<String>(
+      context: context,
+      builder: (ctx) => _DialogoConfirmarEntrega(
+        nombre: nombre,
+        totalCup: totalCup,
+        totalUsd: totalUsd,
+        nCobros: nCobros,
+        nEntrenadores: nEntrenadores,
+      ),
+    );
+    if (notaTexto == null || !mounted) return;
+    final nota = notaTexto.trim();
     await confirmarEntregaPorIds(
       mensualIds: pagoIds,
       diarioIds: diarioIds,
@@ -4100,7 +4144,21 @@ class _DialogoPagoEntrenadorState
 /// null si se cancela.
 class _DialogoConfirmarEntrega extends StatefulWidget {
   final String nombre;
-  const _DialogoConfirmarEntrega({required this.nombre});
+
+  /// P-GES-07 (1.48): las cifras de ESTA entrega, calculadas
+  /// antes de abrir el diálogo — la confirmación las nombra
+  /// (persona, importe, antes → después).
+  final double totalCup;
+  final double totalUsd;
+  final int nCobros;
+  final int? nEntrenadores;
+  const _DialogoConfirmarEntrega({
+    required this.nombre,
+    required this.totalCup,
+    this.totalUsd = 0,
+    required this.nCobros,
+    this.nEntrenadores,
+  });
 
   @override
   State<_DialogoConfirmarEntrega> createState() =>
@@ -4127,8 +4185,13 @@ class _DialogoConfirmarEntregaState
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
-              '¿Confirmas que recibiste el dinero pendiente de '
-              '"${widget.nombre}"? Su pendiente se pondrá en cero.',
+              fraseConfirmacionEntrega(
+                nombre: widget.nombre,
+                totalCup: widget.totalCup,
+                totalUsd: widget.totalUsd,
+                nCobros: widget.nCobros,
+                nEntrenadores: widget.nEntrenadores,
+              ),
               style: AppTexto.cuerpo),
           const SizedBox(height: 12),
           CampoTexto(

@@ -316,7 +316,11 @@ Future<Map<String, dynamic>?> pagoDialogo(
   // blob de ajustes también se edita desde el bot/SQL y un
   // importe puede llegar como TEXTO: el cast duro `as num?`
   // lanzaba TypeError y bloqueaba el cobro.
-  final transfer = montoAjusteTolerante(aj['transferencia']) ?? 2500;
+  // P-GES-02 (1.48): SIN literal de reserva — si la clave
+  // 'transferencia' falta o no es un importe válido, el cobro
+  // por transferencia se bloquea y lo dice (abajo, al armar
+  // preciosMapa), nunca cobra con los 2500 viejos inventados.
+  final transfer = montoAjusteTolerante(aj['transferencia']);
   // 1.14 (D9): respetar los métodos aceptados en Ajustes (H1).
   // Antes el ajuste se guardaba pero nadie lo leía y el diálogo
   // ofrecía transferencia siempre. Sin dato (o lista vacía) se
@@ -393,20 +397,59 @@ Future<Map<String, dynamic>?> pagoDialogo(
         'cliente. Revisa el importe antes de cobrar.',
         significado: SignificadoChip.alerta);
   }
-  double montoTipo(String id, double def) {
+  // P-GES-02 (1.48): el mapa de precios se arma SOLO con lo
+  // que de verdad existe (tipo del catálogo o clave de
+  // ajustes); lo que falta NO entra con un literal viejo.
+  double? montoTipo(String id) {
     for (final t in tipos) {
       if (t.id == id) return t.monto;
     }
-    return def;
+    return null;
   }
 
   final preciosMapa = <String, double>{
-    'mensual': montoTipo('mensual', 2000),
-    'menores': montoTipo('menores', 1500),
-    'transfer': transfer,
-    'semanal': montoTipo('semanal', 600),
-    'quincenal': montoTipo('quincenal', 1200),
+    if (montoTipo('mensual') != null) 'mensual': montoTipo('mensual')!,
+    if (montoTipo('menores') != null) 'menores': montoTipo('menores')!,
+    if (transfer != null) 'transfer': transfer,
+    if (montoTipo('semanal') != null) 'semanal': montoTipo('semanal')!,
+    if (montoTipo('quincenal') != null)
+      'quincenal': montoTipo('quincenal')!,
   };
+  // P-GES-02: si falta la tarifa que un tipo OFRECIDO
+  // necesita, la vía se bloquea y lo dice — nunca se cobra
+  // con un precio inventado. (El motor además exige cada
+  // clave con PrecioNoDisponible como segunda barrera.)
+  {
+    final clavePorTipo = <String, String>{
+      'mensual': 'mensual',
+      'menores': 'menores',
+      'semanal': 'semanal',
+      'quincenal': 'quincenal',
+    };
+    String? falta;
+    for (final t in tiposDisp) {
+      final clave = clavePorTipo[t.id];
+      if (clave != null && !preciosMapa.containsKey(clave)) {
+        falta = clave;
+        break;
+      }
+    }
+    if (falta == null &&
+        aceptaTransfer &&
+        tiposDisp.any((t) => t.id == 'mensual' || t.id == 'menores') &&
+        !preciosMapa.containsKey('transfer')) {
+      falta = 'transfer';
+    }
+    if (falta != null) {
+      if (context.mounted) {
+        mostrarSnack(context,
+            'Falta la tarifa «$falta» en los ajustes: no se puede '
+            'cobrar sin un precio vigente. Configúrala en Administración.',
+            significado: SignificadoChip.error);
+      }
+      return null;
+    }
+  }
 
   TipoPago? tipoPorId(String? id) {
     for (final t in tiposDisp) {
@@ -709,9 +752,12 @@ PeriodoSel periodoSelDeCobro({
     // «OFERTA 50 %» solo podrá salir si el monto es
     // exactamente la mitad de ese estándar.
     nombreTipoSel = tipoSel.nombre;
+    // P-GES-02: sin literales 2500/2000 — el estándar de
+    // referencia sale del mapa vigente; si no hay clave, el
+    // sello no se juzga (null), nunca contra un precio viejo.
     montoEstandarSel = metodo == 'transferencia'
-        ? (preciosMapa['transfer'] ?? 2500)
-        : (preciosMapa['mensual'] ?? 2000);
+        ? preciosMapa['transfer']
+        : preciosMapa['mensual'];
   }
   return PeriodoSel(
       periodo: periodo,
@@ -729,6 +775,42 @@ PeriodoSel periodoSelDeCobro({
       nombreTipo: nombreTipoSel,
       montoEstandar: montoEstandarSel);
 }
+
+/// Pieza 3 (1.48): meses que el selector «Periodo» ofrece
+/// como entradas DIRECTAS junto al tipo mensual («2 meses» y
+/// «3 meses»), generadas desde ese tipo. El selector «Meses:»
+/// se queda como está (sigue dando 1, 2, 3, 6 y 12).
+const kMesesDirectosPeriodo = [2, 3];
+
+/// Pieza 3: ¿este tipo es el mensual del que nacen las
+/// entradas directas de meses? (adulto: 'mensual'; menor:
+/// 'menores', su tipo mensual sintetizado).
+bool esTipoMensualDeCobro(String id) => id == 'mensual' || id == 'menores';
+
+/// Pieza 3: valor de selector de la entrada directa de
+/// [meses] del tipo [tipoId] («mensual:2»). No es un tipo
+/// nuevo: al elegirla, la selección queda en el tipo base
+/// con meses = N (el asiento es el de siempre: UN pago,
+/// periodo mensual, meses = N).
+String valorPeriodoDirecto(String tipoId, int meses) => '$tipoId:$meses';
+
+/// Pieza 3: inversa de [valorPeriodoDirecto]; null si el
+/// valor no es una entrada directa.
+({String tipoId, int meses})? parsePeriodoDirecto(String valor) {
+  final i = valor.lastIndexOf(':');
+  if (i <= 0) return null;
+  final m = int.tryParse(valor.substring(i + 1));
+  if (m == null || m <= 0) return null;
+  return (tipoId: valor.substring(0, i), meses: m);
+}
+
+/// Pieza 3: etiqueta de la entrada directa, en el formato de
+/// la lista: «Mensualidad · 2 meses · 8.000 CUP». El precio
+/// sale del motor (monto unitario vigente × meses), nunca de
+/// un literal.
+String etiquetaPeriodoDirecto(
+        String nombreTipo, int meses, double montoUnitario) =>
+    '$nombreTipo · $meses meses · ${fmtMonto(montoUnitario * meses)} CUP';
 
 typedef _ResultadoPaso1Pago = ({
   PeriodoSel sel,
@@ -799,6 +881,11 @@ class _DialogoPaso1PagoState extends State<_DialogoPaso1Pago> {
   late Map<String, String> datosTransferencia;
   late TipoPago tipoSel;
   int meses = 1;
+  // Pieza 3 (1.48): true solo si los meses llegaron por la
+  // entrada directa del selector «Periodo» («2 meses»): el
+  // selector pinta esa entrada; si el usuario toca el
+  // selector «Meses:» a mano, vuelve a pintar el tipo base.
+  bool _periodoDirecto = false;
   late String metodo;
   // F1 (1.20): foto del comprobante (solo transferencia). Es una
   // ruta LOCAL: viaja en el resultado con clave '_comprobante_ruta'
@@ -1109,12 +1196,20 @@ class _DialogoPaso1PagoState extends State<_DialogoPaso1Pago> {
             const SizedBox(height: 8),
             const Text('Período:'),
             SelectorIron<String>(
-              valor: tipoSel.id,
+              // Pieza 3 (1.48): si los meses vinieron de la
+              // entrada directa, el selector pinta ESA entrada
+              // («mensual:2»); en cualquier otro caso, el tipo
+              // base, como siempre.
+              valor: (_periodoDirecto &&
+                      esTipoMensualDeCobro(tipoSel.id) &&
+                      kMesesDirectosPeriodo.contains(meses))
+                  ? valorPeriodoDirecto(tipoSel.id, meses)
+                  : tipoSel.id,
               tituloPanel: 'Período',
               opciones: [
                 // v1.3.1 (Argón): tiposDisp ya excluye 'mensual' si
                 // menor == true; value y items siempre coinciden.
-                for (final t in tiposDisp)
+                for (final t in tiposDisp) ...[
                   OpcionSelector(
                       t.id,
                       // 1.25 T117 (F1-89): los días del tipo
@@ -1123,10 +1218,40 @@ class _DialogoPaso1PagoState extends State<_DialogoPaso1Pago> {
                       // no se confunden). Mismo arreglo que
                       // en Inscribir (F1-62).
                       '${t.nombre} · ${t.dias} días · ${fmtMonto(montoEtiqueta(t))} CUP'),
+                  // Pieza 3 (1.48): las entradas directas de
+                  // 2 y 3 meses nacen del tipo mensual (para
+                  // el menor, de «Mensualidad menores»), con
+                  // el precio del motor × meses. NUNCA son
+                  // preselección: el diálogo sigue abriendo
+                  // en el tipo base con 1 mes (los menores,
+                  // en su mensualidad de siempre).
+                  if (esTipoMensualDeCobro(t.id))
+                    for (final m in kMesesDirectosPeriodo)
+                      OpcionSelector(valorPeriodoDirecto(t.id, m),
+                          etiquetaPeriodoDirecto(
+                              t.nombre, m, montoEtiqueta(t))),
+                ],
                 const OpcionSelector(
                     'personalizado', 'Personalizado…'),
               ],
               alCambiar: (v) => setState(() {
+                // Pieza 3: entrada directa de meses → el tipo
+                // base queda elegido con meses = N (el
+                // selector «Meses:» mostrará ese mismo N).
+                final directo =
+                    v == null ? null : parsePeriodoDirecto(v);
+                if (directo != null &&
+                    esTipoMensualDeCobro(directo.tipoId)) {
+                  tipoSel = tiposDisp.firstWhere(
+                      (t) => t.id == directo.tipoId,
+                      orElse: () => tiposDisp.first);
+                  meses = directo.meses;
+                  _periodoDirecto = true;
+                  diasCtrl.clear();
+                  montoCtrl.clear();
+                  return;
+                }
+                _periodoDirecto = false;
                 // v1.3.1: resetear meses/días al cambiar de tipo.
                 meses = 1;
                 diasCtrl.clear();
@@ -1165,7 +1290,15 @@ class _DialogoPaso1PagoState extends State<_DialogoPaso1Pago> {
                   for (final m in [1, 2, 3, 6, 12])
                     OpcionSelector(m, '$m mes${m == 1 ? '' : 'es'}'),
                 ],
-                alCambiar: (v) => setState(() => meses = v ?? 1),
+                // Pieza 3: tocar «Meses:» a mano devuelve el
+                // selector «Periodo» al tipo base (las dos
+                // vías quedan sincronizadas en un sentido:
+                // la entrada directa fija Meses; Meses a mano
+                // deshace la entrada directa, no al revés).
+                alCambiar: (v) => setState(() {
+                  meses = v ?? 1;
+                  _periodoDirecto = false;
+                }),
               ),
             ],
             if (tipoSel.id == 'personalizado') ...[

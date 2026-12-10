@@ -152,6 +152,10 @@ class _DialogoVentaRapidaState extends State<_DialogoVentaRapida> {
   // soportaba; solo la completa los ofrecía).
   final _nota = TextEditingController();
   bool _esFiado = false;
+  // P-GES-04 (1.48): método de pago de la venta rápida, SIN
+  // preselección: obligatorio en ventas pagadas; el fiado
+  // va sin método.
+  String? _metodoPago;
   final _busqueda = TextEditingController();
   final _permisos = Permisos();
 
@@ -221,6 +225,10 @@ class _DialogoVentaRapidaState extends State<_DialogoVentaRapida> {
     // explícitamente — solo si la promo está activa
     // (136-752: sin promo no hay advertencia que aceptar).
     if (!_conCliente && _promoActiva && !_aceptaSinPromo) return false;
+    // P-GES-04: venta pagada sin método elegido no se
+    // confirma (el fiado efectivo no lleva método).
+    final fiadoEfectivo = _esFiado && _conCliente && _monedaSup == 'CUP';
+    if (!fiadoEfectivo && _metodoPago == null) return false;
     // Candado b: precio distinto + no dueño → nota_precio obligatoria.
     if (_precioDifiere &&
         !_permisos.esDueno &&
@@ -381,6 +389,11 @@ class _DialogoVentaRapidaState extends State<_DialogoVentaRapida> {
         // G#22: y solo en CUP (defensa en el consumo,
         // además de no ofrecer el switch en USD).
         esFiado: _esFiado && _conCliente && _monedaSup == 'CUP',
+        // P-GES-04: el método viaja en la op; el fiado, sin
+        // método.
+        metodoPago: (_esFiado && _conCliente && _monedaSup == 'CUP')
+            ? null
+            : _metodoPago,
       );
       if (mounted) Navigator.pop(context, true);
     } catch (e) {
@@ -429,6 +442,9 @@ class _DialogoVentaRapidaState extends State<_DialogoVentaRapida> {
       conPromo: conPromo,
       nuevoVencimientoIso: nuevoVencimiento,
       esFiado: esFiado,
+      // P-GES-04: el comprobante dice el método real; el
+      // fiado sale como Fiado, sin método.
+      metodo: esFiado ? null : _metodoPago,
       vendedor: AuthService().displayName,
     );
     if (!mounted) return false;
@@ -633,6 +649,37 @@ class _DialogoVentaRapidaState extends State<_DialogoVentaRapida> {
                 onChanged: _guardando
                     ? null
                     : (v) => setState(() => _esFiado = v),
+              ),
+            ],
+            // P-GES-04: método obligatorio en la venta pagada.
+            if (!(_esFiado && _conCliente && _monedaSup == 'CUP')) ...[
+              const SizedBox(height: AppEspacio.sm),
+              const Text('Método de pago:'),
+              const SizedBox(height: AppEspacio.xs),
+              Row(
+                children: [
+                  ChoiceChip(
+                    label: const Text('Efectivo'),
+                    avatar:
+                        const Icon(Icons.payments_rounded, size: 18),
+                    selected: _metodoPago == 'efectivo',
+                    onSelected: _guardando
+                        ? null
+                        : (_) =>
+                            setState(() => _metodoPago = 'efectivo'),
+                  ),
+                  const SizedBox(width: AppEspacio.sm),
+                  ChoiceChip(
+                    label: const Text('Transferencia'),
+                    avatar: const Icon(Icons.smartphone_rounded,
+                        size: 18),
+                    selected: _metodoPago == 'transferencia',
+                    onSelected: _guardando
+                        ? null
+                        : (_) => setState(
+                            () => _metodoPago = 'transferencia'),
+                  ),
+                ],
               ),
             ],
             const SizedBox(height: AppEspacio.sm),

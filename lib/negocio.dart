@@ -4580,15 +4580,63 @@ String textoReciboPago({
       .trim();
 }
 
-/// T16 (1.20): busca en la cola una op CASI idéntica
-/// creada hace pocos minutos (doble toque, reintento con
-/// mala conexión, entrar «solo a ver» y registrar de
-/// nuevo). [coincide] recibe el payload DECODIFICADO de
-/// cada op reciente del mismo tipo y decide si es «la
-/// misma» operación. Devuelve la op o null. Solo mira
-/// pendientes/enviadas de los últimos [minutos]: es la
-/// señal fiable sin conexión (el espejo puede ir detrás).
-Future<Map<String, dynamic>?> opRecienteParecida({
+/// P-GES-05 (1.48): desenlace de la comprobación de duplicado
+/// reciente. «No se pudo comprobar» NUNCA colapsa con «no
+/// hay»: antes opRecienteParecida devolvía null tanto si la
+/// lectura de la cola fallaba como si de verdad no había
+/// ninguna parecida, y el llamador seguía como si hubiera
+/// comprobado.
+enum EstadoParecida { parecida, sinParecida, noVerificable }
+
+/// P-GES-05: resultado completo de [buscarOpRecienteParecida].
+class ResultadoParecida {
+  final EstadoParecida estado;
+
+  /// La op que coincide (solo con estado = parecida).
+  final Map<String, dynamic>? op;
+
+  /// Su payload decodificado (para enseñar qué coincide).
+  final Map<String, dynamic>? payload;
+
+  /// Por qué no se pudo verificar (solo con noVerificable):
+  /// 'lectura' (la cola no se pudo leer) o 'payload_ilegible'
+  /// (había ops recientes del tipo que no se pudieron leer:
+  /// no se puede afirmar que no haya una parecida).
+  final String? motivoNoVerificable;
+
+  const ResultadoParecida(this.estado,
+      {this.op, this.payload, this.motivoNoVerificable});
+}
+
+/// P-GES-05: resumen en llano de los campos que coinciden en
+/// el payload de una op parecida, para que el diálogo enseñe
+/// QUÉ coincide (y el usuario juzgue si es la misma operación
+/// o una distinta que se le parece).
+String resumenCoincidenciaParecida(Map<String, dynamic> payload) {
+  final partes = <String>[];
+  void agrega(String etiqueta, Object? v) {
+    if (v == null) return;
+    final s = '$v'.trim();
+    if (s.isEmpty || s == 'null') return;
+    partes.add('$etiqueta: $s');
+  }
+
+  agrega('cliente', payload['cliente_id']);
+  agrega('monto', payload['monto']);
+  agrega('precio', payload['precio']);
+  agrega('cantidad', payload['cantidad']);
+  agrega('suplemento', payload['suplemento_id']);
+  agrega('método', payload['metodo_pago'] ?? payload['metodo']);
+  agrega('periodo', payload['periodo']);
+  return partes.join(' · ');
+}
+
+/// P-GES-05 (1.48): la comprobación de duplicado con
+/// desenlace triestado. Misma ventana y misma normalización
+/// de hora que la T16 original; lo nuevo es que el fallo de
+/// lectura y el payload ilegible se DEVUELVEN como
+/// noVerificable en vez de disfrazarse de «sin parecida».
+Future<ResultadoParecida> buscarOpRecienteParecida({
   required String tipo,
   required bool Function(Map<String, dynamic> payload) coincide,
   int minutos = 10,
@@ -4601,10 +4649,13 @@ Future<Map<String, dynamic>?> opRecienteParecida({
         whereArgs: [tipo],
         orderBy: 'creada_ts DESC',
         limit: 50);
-  } catch (_) {
-    return null;
+  } catch (e) {
+    AppLog.error('negocio', 'parecida_no_verificable', d: '$e');
+    return const ResultadoParecida(EstadoParecida.noVerificable,
+        motivoNoVerificable: 'lectura');
   }
   final ahora = ahoraHabana();
+  var huboIlegible = false;
   for (final op in ops) {
     final creada = DateTime.tryParse('${op['creada_ts'] ?? ''}');
     if (creada == null) continue;
@@ -4624,12 +4675,44 @@ Future<Map<String, dynamic>?> opRecienteParecida({
       final payload = crudo is String
           ? Map<String, dynamic>.from(jsonDecode(crudo) as Map)
           : Map<String, dynamic>.from(crudo as Map);
-      if (coincide(payload)) return op;
+      if (coincide(payload)) {
+        return ResultadoParecida(EstadoParecida.parecida,
+            op: op, payload: payload);
+      }
     } catch (_) {
+      // P-GES-05: un payload ilegible NO se salta en silencio:
+      // si ninguna otra op coincide, la comprobación queda
+      // «no verificable» (fail-closed para quien lo exija).
+      huboIlegible = true;
       continue;
     }
   }
-  return null;
+  if (huboIlegible) {
+    return const ResultadoParecida(EstadoParecida.noVerificable,
+        motivoNoVerificable: 'payload_ilegible');
+  }
+  return const ResultadoParecida(EstadoParecida.sinParecida);
+}
+
+/// T16 (1.20): busca en la cola una op CASI idéntica
+/// creada hace pocos minutos (doble toque, reintento con
+/// mala conexión, entrar «solo a ver» y registrar de
+/// nuevo). [coincide] recibe el payload DECODIFICADO de
+/// cada op reciente del mismo tipo y decide si es «la
+/// misma» operación. Devuelve la op o null. Solo mira
+/// pendientes/enviadas de los últimos [minutos]: es la
+/// señal fiable sin conexión (el espejo puede ir detrás).
+/// P-GES-05: queda como envoltorio del triestado para los
+/// llamadores antiguos; los nuevos usan
+/// [buscarOpRecienteParecida], que distingue «no verificable».
+Future<Map<String, dynamic>?> opRecienteParecida({
+  required String tipo,
+  required bool Function(Map<String, dynamic> payload) coincide,
+  int minutos = 10,
+}) async {
+  final r = await buscarOpRecienteParecida(
+      tipo: tipo, coincide: coincide, minutos: minutos);
+  return r.estado == EstadoParecida.parecida ? r.op : null;
 }
 
 /// F7 (1.20): foto del mes por entrenador para la
@@ -8414,6 +8497,32 @@ Future<List<Map<String, dynamic>>> turnosAbiertosAyer() async {
   return aperturasSinCierre(aperturas: aperturas, cierres: cierres);
 }
 
+/// P-GES-07 (1.48): la frase de confirmación de una entrega
+/// de dinero — nombra a la PERSONA (o a todos), el IMPORTE
+/// con su conteo de cobros y el ANTES → DESPUÉS de su
+/// pendiente. Antes el diálogo de «Confirmar entrega» solo
+/// decía el nombre: se confirmaban miles de CUP sin ver la
+/// cifra en la propia confirmación. PURO.
+String fraseConfirmacionEntrega({
+  required String nombre,
+  required double totalCup,
+  double totalUsd = 0,
+  required int nCobros,
+  int? nEntrenadores,
+}) {
+  final cobros = nCobros == 1 ? '1 cobro' : '$nCobros cobros';
+  final usd = totalUsd > 0 ? ' y ${fmtMonto(totalUsd)} USD' : '';
+  if (nEntrenadores != null) {
+    return 'Vas a confirmar la entrega de TODOS los '
+        'entrenadores ($nEntrenadores): ${fmtMonto(totalCup)} '
+        'CUP$usd ($cobros). El pendiente de todos pasa de '
+        '${fmtMonto(totalCup)} CUP a 0.';
+  }
+  return 'Vas a confirmar la entrega de $nombre: '
+      '${fmtMonto(totalCup)} CUP$usd ($cobros). Su pendiente '
+      'pasa de ${fmtMonto(totalCup)} CUP a 0.';
+}
+
 /// Ids pendientes de entrega por categoría (extraído de
 /// _confirmarEntrega para poder testearlo, panel Terra #5).
 /// Misma regla que pendientePorEntrenador: efectivo + pendiente +
@@ -9657,6 +9766,69 @@ Future<double> ingresosSemana() async {
 
 /// Pagos del período para desglose (v1.0.11).
 /// periodo: 'hoy', 'semana', 'mes'. Devuelve lista con monto y método.
+/// P-GES-04 (1.48, B01-P22): clasificación ÚNICA de un método
+/// de pago crudo. El cobro mixto NO existe por regla de Jc:
+/// lo que antes caía en una barra «Mixto» —y lo desconocido
+/// caía en «Efectivo» por defecto— ahora se etiqueta
+/// [ClaseMetodoPago.sinMetodoValido] y se enseña como tal.
+enum ClaseMetodoPago { efectivo, transferencia, sinMetodoValido, sinCobro }
+
+ClaseMetodoPago clasificarMetodoPago(Object? crudo) {
+  final m = '${crudo ?? ''}'.trim().toLowerCase();
+  // Sin método en la fila = legado en efectivo (la misma
+  // regla que esPagoDiarioEfectivo: la UI vieja solo cobraba
+  // en efectivo y no escribía método).
+  if (m.isEmpty || m == 'efectivo') return ClaseMetodoPago.efectivo;
+  if (m.contains('transfer')) return ClaseMetodoPago.transferencia;
+  if (m == 'cortesia' || m == 'promo') return ClaseMetodoPago.sinCobro;
+  return ClaseMetodoPago.sinMetodoValido;
+}
+
+/// P-GES-04: resumen de pagos por método sobre filas ya
+/// unificadas ({monto, metodo}) — la parte PURA del motor.
+class ResumenPagosPorMetodo {
+  double efectivo = 0;
+  double transferencia = 0;
+  double sinMetodoValido = 0;
+  int nEfectivo = 0;
+  int nTransferencia = 0;
+  int nSinMetodoValido = 0;
+  double get total => efectivo + transferencia + sinMetodoValido;
+}
+
+ResumenPagosPorMetodo resumenPagosPorMetodoFilas(
+    List<Map<String, dynamic>> filas) {
+  final r = ResumenPagosPorMetodo();
+  for (final f in filas) {
+    final monto = (f['monto'] as num?)?.toDouble() ?? 0;
+    if (monto <= 0) continue;
+    switch (clasificarMetodoPago(f['metodo'])) {
+      case ClaseMetodoPago.efectivo:
+        r.efectivo += monto;
+        r.nEfectivo++;
+      case ClaseMetodoPago.transferencia:
+        r.transferencia += monto;
+        r.nTransferencia++;
+      case ClaseMetodoPago.sinMetodoValido:
+        r.sinMetodoValido += monto;
+        r.nSinMetodoValido++;
+      case ClaseMetodoPago.sinCobro:
+        break; // cortesía/promo: no es cobro, no suma ni cuenta.
+    }
+  }
+  return r;
+}
+
+/// P-GES-04: EL motor de pagos por método (desde..hasta,
+/// fechas ISO Habana). Los tres periodos de la pantalla
+/// pasan por aquí — antes «Mes anterior» traía su propia
+/// copia de las cuatro fuentes con sus propias cribas y su
+/// propia clasificación (y lo desconocido caía a efectivo).
+Future<ResumenPagosPorMetodo> resumenPagosPorMetodo(
+        String desdeIso, String hastaIso) async =>
+    resumenPagosPorMetodoFilas(
+        await pagosEntreFechas(desdeIso, hastaIso));
+
 Future<List<Map<String, dynamic>>> pagosDelPeriodo(
     String periodo) async {
   String desdeIso, hastaIso;
@@ -9680,6 +9852,14 @@ Future<List<Map<String, dynamic>>> pagosDelPeriodo(
     // detalle (panel 2026-10-21).
     hastaIso = iso(DateTime(hoy.year, hoy.month + 1, 0));
   }
+  return pagosEntreFechas(desdeIso, hastaIso);
+}
+
+/// Las filas unificadas de ingresos (pagos + diarios +
+/// suplementos CUP + servicios) entre dos fechas ISO: la
+/// fuente de [pagosDelPeriodo] y de [resumenPagosPorMetodo].
+Future<List<Map<String, dynamic>>> pagosEntreFechas(
+    String desdeIso, String hastaIso) async {
   final out = <Map<String, dynamic>>[];
   // Cada fila lleva su ORIGEN ('pago' | 'diario' | 'suplemento' |
   // 'servicios') para que el detalle del dashboard haga una partición
@@ -10413,6 +10593,10 @@ Future<String> registrarVentaSuplemento({
   // v1.3.7 (Fase B §6.2): fiado — solo con cliente asociado. El fiado
   // NO suma al "Total cobrado" hasta que se salda (regla de negocio).
   bool esFiado = false,
+  // P-GES-04 (1.48): método de pago de la venta ('efectivo' |
+  // 'transferencia', nunca mixto). Obligatorio en ventas
+  // pagadas; el FIADO va SIN método (nadie pagó todavía).
+  String? metodoPago,
   DatabaseExecutor? txn,
 }) async {
   // Validación PRE-transacción (no necesita BD).
@@ -10451,6 +10635,17 @@ Future<String> registrarVentaSuplemento({
   if (esFiado && (compradorTipo != 'cliente' || clienteId == null)) {
     throw Exception('El fiado requiere un cliente asociado');
   }
+  // P-GES-04: el método se valida ANTES de la transacción —
+  // una venta pagada sin método (o con uno no reconocido) no
+  // se registra; el fiado con método es una contradicción.
+  if (esFiado) {
+    if (metodoPago != null) {
+      throw Exception('El fiado no lleva método de pago');
+    }
+  } else if (metodoPago != 'efectivo' && metodoPago != 'transferencia') {
+    throw Exception(
+        'Falta el método de pago de la venta (efectivo o transferencia)');
+  }
 
   final db = LocalDb.instance;
   final oficialCent = (precioOficial * 100).round();
@@ -10483,6 +10678,10 @@ Future<String> registrarVentaSuplemento({
     if (notaPrecio != null && notaPrecio.isNotEmpty)
       'nota_precio': notaPrecio,
     'entregado': 0, // int; el estado de sync va en ops_queue
+    // P-GES-04: el método viaja en el payload; el fiado NO
+    // (sin método hasta que se salde, y al saldarlo el método
+    // lo lleva la op saldar_fiado_suplemento).
+    if (!esFiado) 'metodo_pago': metodoPago,
     // v1.3.7 (Fase B §6.2): fiado — estado estructurado (no texto).
     if (esFiado) 'es_fiado': 1,
     if (esFiado && clienteId != null) 'fiado_cliente_id': clienteId,

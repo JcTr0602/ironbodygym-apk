@@ -44,6 +44,7 @@ Future<int> _opsVenta() async {
 Future<Object?> _intentarVenta(int id) async {
   try {
     await registrarVentaSuplemento(
+      metodoPago: 'efectivo',
       suplementoId: id,
       cantidad: 1,
       precioOficial: 100,

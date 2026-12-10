@@ -641,19 +641,28 @@ Future<({double total, String escalon, List<String> avisos})?>
     final cliente = filas.first;
     final menor = esMenor(cliente['carnet'] as String?);
     final tipos = await getTiposPago(paraMenor: menor);
-    double montoTipo(String id, double def) {
+    // P-GES-02 (1.48): la recotización arma el mapa SOLO con
+    // precios que existen; si falta la clave que el periodo
+    // necesita, el motor lanza PrecioNoDisponible, el catch
+    // de abajo devuelve null (no se recotiza) y el flujo
+    // sigue con el precio ya confirmado en el diálogo —
+    // nunca se recotiza con literales viejos (2000/1500/
+    // 2500/600/1200).
+    double? montoTipo(String id) {
       for (final t in tipos) {
         if (t.id == id) return t.monto;
       }
-      return def;
+      return null;
     }
+
     final pr = await preciosVigentes();
     final preciosMapa = <String, double>{
-      'mensual': montoTipo('mensual', 2000),
-      'menores': montoTipo('menores', 1500),
-      'transfer': pr['transfer'] ?? 2500,
-      'semanal': montoTipo('semanal', 600),
-      'quincenal': montoTipo('quincenal', 1200),
+      if (montoTipo('mensual') != null) 'mensual': montoTipo('mensual')!,
+      if (montoTipo('menores') != null) 'menores': montoTipo('menores')!,
+      if (pr['transfer'] != null) 'transfer': pr['transfer']!,
+      if (montoTipo('semanal') != null) 'semanal': montoTipo('semanal')!,
+      if (montoTipo('quincenal') != null)
+        'quincenal': montoTipo('quincenal')!,
     };
     final periodo = '${payload['periodo'] ?? 'mensual'}';
     final precio = await precioCobroParaCliente(

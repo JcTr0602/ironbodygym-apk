@@ -81,6 +81,57 @@ Map<String, dynamic> payloadCambiarFotoUsuario(
       'foto_base64': base64Encode(bytes),
     };
 
+/// P-GES-01 (1.48): payload de la op `admin_usuario` para las
+/// acciones con nombre (bloquear, desbloquear, forzar_cierre,
+/// reset_pass, eliminar y cambiar_rol). UN solo constructor:
+/// antes cada flujo armaba el suyo y el de cambiar_rol nunca
+/// llegaba a encolarse (ver encolarAdminUsuario).
+Map<String, dynamic> payloadAdminUsuario({
+  required String accion,
+  required String username,
+  String? rol,
+  String? password,
+}) {
+  final p = <String, dynamic>{'accion': accion, 'username': username};
+  if (password != null) p['password'] = password;
+  if (rol != null) p['rol'] = rol;
+  return p;
+}
+
+/// P-GES-01 (1.48): encola la op `admin_usuario` de una acción
+/// con nombre. Es la costura que usa _accionFlujo: el test de
+/// la pieza la llama tal cual y comprueba la op en la cola.
+Future<void> encolarAdminUsuario({
+  required String accion,
+  required String username,
+  String? rol,
+  String? password,
+}) =>
+    LocalDb.instance.queueOp(
+      opUuid: const Uuid().v4(),
+      tipo: 'admin_usuario',
+      payload: payloadAdminUsuario(
+          accion: accion, username: username, rol: rol, password: password),
+    );
+
+/// P-GES-01 (1.48): autoprotección EN LA CAPA DE ACCIÓN — el
+/// dueño no puede bloquearse, eliminarse, degradarse ni cerrar
+/// su propia sesión a distancia: se quedaría fuera de la única
+/// cuenta que puede deshacerlo. La comparación ignora
+/// mayúsculas y espacios (los usernames se normalizan así en
+/// el servidor).
+bool accionAdminUsuarioAutoprotegida({
+  required String accion,
+  required String objetivo,
+  required String usuarioActual,
+}) {
+  const protegidas = {'bloquear', 'eliminar', 'cambiar_rol', 'forzar_cierre'};
+  if (!protegidas.contains(accion)) return false;
+  final o = objetivo.trim().toLowerCase();
+  final a = usuarioActual.trim().toLowerCase();
+  return o.isNotEmpty && o == a;
+}
+
 class _UsuariosScreenState extends State<UsuariosScreen> {
   List<Map<String, dynamic>> _usuarios = [];
   bool _cargando = true;
@@ -234,11 +285,18 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
     return '📴 Sin conexión · datos de hace ${diff.inDays} días';
   }
 
+  // P-GES-01 (1.48): _accion YA NO se envuelve en la guarda.
+  // La guarda vive en UN SOLO nivel: los puntos de entrada
+  // (_cambiarRol, _cambiarFoto, _crear y el menú de la fila).
+  // Antes _cambiarRolFlujo —que ya corre dentro de la guarda—
+  // llamaba a _accion, la guarda anidada veía _actuando=true y
+  // retornaba EN SILENCIO: cambiar el rol no encolaba nada y
+  // degradar a un admin no surtía efecto aunque el dueño
+  // hubiera confirmado el diálogo.
   Future<void> _accion(
           String username, String accion, String titulo,
           {String? rol}) =>
-      _conGuardaUsuarios(
-          () => _accionFlujo(username, accion, titulo, rol: rol));
+      _accionFlujo(username, accion, titulo, rol: rol);
 
   Future<void> _accionFlujo(
       String username, String accion, String titulo,
@@ -249,6 +307,58 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
       if (!mounted) return;
       mostrarSnack(context, 'Solo el dueño puede gestionar usuarios.', significado: SignificadoChip.alerta);
       return;
+    }
+    // P-GES-01 (1.48): autoprotección en la capa de acción —
+    // ninguna vía (menú, cambio de rol, futuro llamador) puede
+    // bloquear/eliminar/degradar/forzar el cierre de la
+    // propia cuenta del dueño.
+    if (accionAdminUsuarioAutoprotegida(
+        accion: accion,
+        objetivo: username,
+        usuarioActual: AuthService().username)) {
+      if (!mounted) return;
+      mostrarSnack(context,
+          'No puedes aplicar «$titulo» a tu propia cuenta.',
+          significado: SignificadoChip.alerta);
+      return;
+    }
+    // P-GES-01 (1.48): bloquear, desbloquear y forzar el cierre
+    // también confirman ANTES de encolar (antes solo eliminar
+    // lo hacía; un toque en el menú encolaba la orden a ciegas).
+    if (accion == 'bloquear' ||
+        accion == 'desbloquear' ||
+        accion == 'forzar_cierre') {
+      final textos = {
+        'bloquear': (
+          'Bloquear usuario',
+          '¿Bloquear a "$username"? No podrá entrar a la app '
+              'en cuanto la orden se sincronice.',
+          'Bloquear'
+        ),
+        'desbloquear': (
+          'Desbloquear usuario',
+          '¿Desbloquear a "$username"? Volverá a poder entrar '
+              'a la app en cuanto la orden se sincronice.',
+          'Desbloquear'
+        ),
+        'forzar_cierre': (
+          'Cerrar sesión a distancia',
+          '¿Cerrar la sesión de "$username" a distancia? '
+              'Tendrá que volver a entrar con su contraseña '
+              'en cuanto la orden se sincronice.',
+          'Cerrar sesión'
+        ),
+      };
+      final t = textos[accion]!;
+      final ok = await DialogoApp.confirmar(
+        context,
+        titulo: t.$1,
+        mensaje: t.$2,
+        aceptar: t.$3,
+        peligro: accion != 'desbloquear',
+        icono: Icons.manage_accounts_rounded,
+      );
+      if (ok != true || !mounted) return;
     }
     if (accion == 'eliminar') {
       final ok = await DialogoApp.confirmar(
@@ -279,17 +389,10 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
       // ni se revalida (la doble regla era el defecto).
       password = texto;
     }
-    final payload = <String, dynamic>{
-      'accion': accion,
-      'username': username,
-    };
-    if (password != null) payload['password'] = password;
-    if (rol != null) payload['rol'] = rol;
-    await LocalDb.instance.queueOp(
-      opUuid: const Uuid().v4(),
-      tipo: 'admin_usuario',
-      payload: payload,
-    );
+    // P-GES-01 (1.48): el encolado pasa por la costura única
+    // encolarAdminUsuario (la misma que ejerce el test).
+    await encolarAdminUsuario(
+        accion: accion, username: username, rol: rol, password: password);
     if (!mounted) return;
     mostrarSnack(context, '"$titulo" encolado para $username', significado: SignificadoChip.exito);
     // v1.0.14: ofrecer compartir credenciales tras crear/resetear
@@ -748,7 +851,12 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
                                     'reset_pass': 'Cambiar contraseña',
                                     'eliminar': 'Eliminar',
                                   };
-                                  _accion(username, v, titulos[v] ?? v);
+                                  // P-GES-01: la guarda vive AQUÍ,
+                                  // en el punto de entrada del menú
+                                  // (único nivel); _accion ya no la
+                                  // trae puesta.
+                                  _conGuardaUsuarios(() => _accion(
+                                      username, v, titulos[v] ?? v));
                                 },
                                 itemBuilder: (ctx) => [
                                   const PopupMenuItem(

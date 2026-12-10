@@ -12109,6 +12109,69 @@ class LocalDb {
     }
   }
 
+  /// P-GES-06 (1.48, B06-P5): actualiza el payload de una op
+  /// que SIGUE pendiente en la cola (aún no enviada). Es la
+  /// pata que faltaba de la idempotencia por op_uuid:
+  /// queueOp con un uuid existente no duplica, pero tampoco
+  /// corregía — una corrección de datos tras encolar nacía
+  /// como una SEGUNDA op de alta y el servidor inscribía dos
+  /// veces. Devuelve true si la fila pendiente se actualizó.
+  Future<bool> actualizarPayloadOpPendiente(
+      String opUuid, Map<String, dynamic> payload) async {
+    final d = await db;
+    final n = await d.update(
+      'ops_queue',
+      {'payload': jsonEncode(payload)},
+      where: "op_uuid = ? AND estado = 'pendiente'",
+      whereArgs: [opUuid],
+    );
+    return n > 0;
+  }
+
+  /// P-GES-06 (1.48, B06-P5 + B10-P1): el INTENTO de
+  /// inscripción se persiste (UUID + payload + si ya entró
+  /// en la cola) ANTES de encolar, en la meta de LocalDb —
+  /// no solo en la memoria de la pantalla: si la app muere
+  /// o la pantalla se cierra entre el encolado y el paso de
+  /// la foto, el reintento recupera EL MISMO intento en vez
+  /// de nacer otro alta.
+  static const String claveIntentoInscripcion = 'intento_inscripcion_v1';
+
+  Future<void> guardarIntentoInscripcion({
+    required String opUuid,
+    required String payloadJson,
+    required bool encolada,
+  }) =>
+      setMeta(
+          claveIntentoInscripcion,
+          jsonEncode({
+            'op_uuid': opUuid,
+            'payload': payloadJson,
+            'encolada': encolada,
+          }));
+
+  /// El intento persistido, o null si no hay ninguno vivo.
+  Future<({String opUuid, String payloadJson, bool encolada})?>
+      leerIntentoInscripcion() async {
+    final txt = await getMeta(claveIntentoInscripcion);
+    if (txt == null || txt.isEmpty) return null;
+    try {
+      final m = Map<String, dynamic>.from(jsonDecode(txt) as Map);
+      final uuid = '${m['op_uuid'] ?? ''}';
+      if (uuid.isEmpty) return null;
+      return (
+        opUuid: uuid,
+        payloadJson: '${m['payload'] ?? ''}',
+        encolada: m['encolada'] == true,
+      );
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<void> borrarIntentoInscripcion() =>
+      setMeta(claveIntentoInscripcion, '');
+
   /// v1.8.0 (corrección del panel): encola la op `eliminar_cliente`
   /// en modo 'conservar' y marca el espejo como 'eliminado' en UNA
   /// SOLA transacción (la ops_queue y el espejo viven en la misma

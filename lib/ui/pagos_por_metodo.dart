@@ -3,9 +3,7 @@
 // SegmentedButton: Hoy | Mes Actual | Mes Anterior
 import 'package:flutter/material.dart';
 import '../auth.dart';
-import '../estadisticas_servicios.dart' show esCasaTolerante;
 import '../negocio.dart';
-import '../localdb.dart';
 import '../tiempo.dart';
 import '../errores_sync.dart' show mensajeErrorAmable;
 import 'app_bar.dart';
@@ -57,14 +55,16 @@ class _PagosPorMetodoState
   bool _falloCarga = false;
   double _efectivo = 0;
   double _transferencia = 0;
-  double _mixto = 0;
+  // P-GES-04: antes «_mixto» — el cobro mixto no existe; lo
+  // no reconocido se etiqueta «Sin método válido».
+  double _sinMetodoValido = 0;
   double _efectivoUsd = 0;
   double _transferenciaUsd = 0;
   // 1.25 T118 (F2-08): operaciones por método (CUP): el monto
   // solo no distingue «muchos pagos chicos» de «pocos grandes».
   int _nEfectivo = 0;
   int _nTransferencia = 0;
-  int _nMixto = 0;
+  int _nSinMetodoValido = 0;
   // 1.36 H-B2 (136-631): tras la primera carga, cambiar de
   // periodo conserva la lista (franja de progreso encima).
   bool _yaCargo = false;
@@ -85,226 +85,58 @@ class _PagosPorMetodoState
     setState(() => _cargando = true);
     try {
       final periodo = _periodos[_periodoIdx];
-      double efectivo = 0;
-      double transferencia = 0;
-      double mixto = 0;
-      double efectivoUsd = 0;
-      double transferenciaUsd = 0;
-      int nEfectivo = 0;
-      int nTransferencia = 0;
-      int nMixto = 0;
-
-      if (periodo == 'mes_anterior') {
-        // Rango del mes anterior completo
-        final hoy = ahoraHabana();
-        final primerDiaMesActual =
-            DateTime(hoy.year, hoy.month, 1);
-        final ultimoDiaMesAnterior = primerDiaMesActual
-            .subtract(const Duration(days: 1));
-        final primerDiaMesAnterior = DateTime(
-            ultimoDiaMesAnterior.year,
-            ultimoDiaMesAnterior.month,
-            1);
-        String iso(DateTime d) =>
-            '${d.year.toString().padLeft(4, '0')}-'
-            '${d.month.toString().padLeft(2, '0')}-'
-            '${d.day.toString().padLeft(2, '0')}';
-        final desde = iso(primerDiaMesAnterior);
-        final hasta = iso(ultimoDiaMesAnterior);
-
-        // Argón P1#8: misma cobertura que pagosDelPeriodo (hoy/mes):
-        // pagos + diarios + suplementos + servicios, con Casa fuera.
-        final casas = await LocalDb.instance.idsCuentasCasa();
-        // Argón 1.25 MEDIA: fuera también los anulados
-        // en cola y, del CONTEO de operaciones, los
-        // métodos sin cobro (cortesia/promo, monto 0):
-        // inflaban el «N pagos» de la barra.
-        final anuladosCola =
-            await LocalDb.instance.pagosAnuladosEnCola();
-        bool esCasa(Map<String, dynamic> p) {
-          if (p['casa'] == 1 || p['casa'] == true) return true;
-          final cid = p['cliente_id'];
-          final n = cid is num
-              ? cid.toInt()
-              : int.tryParse('$cid');
-          return n != null && casas.contains(n);
-        }
-
-        for (final p in await LocalDb.instance
-            .mirrorPorFecha('pagos', 'fecha', desde, hasta)) {
-          if (esCasa(p)) continue;
-          if (esPagoAnulado(p, anuladosCola)) continue;
-          final monto =
-              (p['monto'] as num?)?.toDouble() ?? 0;
-          final metodo =
-              '${p['metodo'] ?? 'efectivo'}'.toLowerCase();
-          if (metodo == 'cortesia' || metodo == 'promo') {
-            continue;
-          }
-          // 1.36 H-B2 (136-629): solo cuentan operaciones
-          // con monto > 0 (un registro en cero no es un
-          // cobro), en las cuatro fuentes y ambos periodos.
-          if (monto <= 0) continue;
-          if (metodo.contains('transfer')) {
-            transferencia += monto;
-            nTransferencia++;
-          } else if (metodo.contains('mixto')) {
-            mixto += monto;
-            nMixto++;
-          } else {
-            efectivo += monto;
-            nEfectivo++;
-          }
-        }
-        // Diarios (igual que pagosDelPeriodo: columna `total`).
-        // Argón Dinero #6: con su método real, no todo a efectivo.
-        for (final d in await LocalDb.instance
-            .mirrorPorFecha('pagos_diarios', 'fecha', desde, hasta)) {
-          // 136-629: diario en cero no cuenta como operación.
-          final totalDiario = (d['total'] as num?)?.toDouble() ?? 0;
-          if (totalDiario <= 0) continue;
-          if (esPagoDiarioEfectivo(d)) {
-            efectivo += totalDiario;
-            nEfectivo++;
-          } else {
-            transferencia += totalDiario;
-            nTransferencia++;
-          }
-        }
-        // Suplementos en CUP, por su método real (#6).
-        for (final v in await ventasSuplementosCup()) {
-          // Yunque R4-M4-6: día de negocio Habana (no el
-          // substring crudo del timestamp) y método por
-          // contains('transfer'), como la vía hoy/mes —
-          // la igualdad exacta mandaba una variante
-          // («Transferencia») a efectivo SOLO en el mes
-          // anterior, el término de la comparación.
-          final dia = fechaNegocioHabana(v['fecha']);
-          if (dia.isNotEmpty &&
-              dia.compareTo(desde) >= 0 &&
-              dia.compareTo(hasta) <= 0) {
-            // 136-629: venta en cero no cuenta.
-            final totalV = totalVentaCup(v);
-            if (totalV <= 0) {
-              // sin operación
-            } else if ('${v['metodo'] ?? 'efectivo'}'
-                .toLowerCase()
-                .contains('transfer')) {
-              transferencia += totalV;
-              nTransferencia++;
-            } else {
-              efectivo += totalV;
-              nEfectivo++;
-            }
-          }
-        }
-        // Servicios netos (sin reversos ni Casa; igual que
-        // _servicioVentasNetas de negocio.dart).
-        final ventasServ =
-            await LocalDb.instance.allMirror('servicio_ventas');
-        final reversadas = <int>{
-          for (final v in ventasServ)
-            if ((v['reverso_de'] as num?) != null)
-              (v['reverso_de'] as num).toInt(),
-        };
-        for (final v in ventasServ) {
-          if ((v['reverso_de'] as num?) != null) continue;
-          final id = (v['id'] as num?)?.toInt();
-          if (id != null && reversadas.contains(id)) continue;
-          // Yunque R4-M4-6: Casa TOLERANTE (1/true/'1'), no
-          // solo el cast numérico.
-          if (esCasaTolerante(v['casa'])) continue;
-          // Yunque R4-M4-6: día de negocio Habana y método
-          // por contains('transfer'), como la vía hoy/mes.
-          final dia = fechaNegocioHabana(v['fecha']);
-          if (dia.isNotEmpty &&
-              dia.compareTo(desde) >= 0 &&
-              dia.compareTo(hasta) <= 0) {
-            // Terra 1.18: separar por método; una dosis o agua
-            // pagada por transferencia no es efectivo.
-            final monto =
-                ((v['precio_unitario'] as num?)?.toDouble() ?? 0) *
-                    ((v['cantidad'] as num?)?.toInt() ?? 0);
-            // 136-629: servicio en cero no cuenta.
-            if (monto <= 0) continue;
-            if ('${v['metodo'] ?? ''}'
-                .toLowerCase()
-                .contains('transfer')) {
-              transferencia += monto;
-              nTransferencia++;
-            } else {
-              efectivo += monto;
-              nEfectivo++;
-            }
-          }
-        }
-        // USD (2/25): suplementos en USD por método, sin mezclar con CUP.
-        final usdAnt = totalesUsdPorMetodo(
-          ventasUsd: await ventasSuplementosUsd(),
-          desde: desde,
-          hasta: hasta,
-        );
-        efectivoUsd = usdAnt.efectivo;
-        transferenciaUsd = usdAnt.transferencia;
-      } else {
-        final pagos =
-            await pagosDelPeriodo(periodo);
-        // USD (2/25): mismo rango que pagosDelPeriodo (hoy o mes).
-        final hoyUsd = ahoraHabana();
-        String isoUsd(DateTime d) =>
-            '${d.year.toString().padLeft(4, '0')}-'
-            '${d.month.toString().padLeft(2, '0')}-'
-            '${d.day.toString().padLeft(2, '0')}';
-        final desdeUsd = periodo == 'hoy'
-            ? isoUsd(hoyUsd)
-            : isoUsd(DateTime(hoyUsd.year, hoyUsd.month, 1));
-        final hastaUsd = periodo == 'hoy'
-            ? isoUsd(hoyUsd)
-            : isoUsd(DateTime(hoyUsd.year, hoyUsd.month + 1, 0));
-        final usdRango = totalesUsdPorMetodo(
-          ventasUsd: await ventasSuplementosUsd(),
-          desde: desdeUsd,
-          hasta: hastaUsd,
-        );
-        efectivoUsd = usdRango.efectivo;
-        transferenciaUsd = usdRango.transferencia;
-        for (final p in pagos) {
-          final monto =
-              (p['monto'] as num?)?.toDouble() ??
-                  0;
-          final metodo =
-              '${p['metodo'] ?? 'efectivo'}'
-                  .toLowerCase();
-          // Argón 1.25 MEDIA: cortesía/promo (monto 0)
-          // no cuentan como operación de cobro.
-          if (metodo == 'cortesia' || metodo == 'promo') {
-            continue;
-          }
-          // 136-629: monto <= 0 tampoco (cualquier método).
-          if (monto <= 0) continue;
-          if (metodo.contains('transfer')) {
-            transferencia += monto;
-            nTransferencia++;
-          } else if (metodo.contains('mixto')) {
-            mixto += monto;
-            nMixto++;
-          } else {
-            efectivo += monto;
-            nEfectivo++;
-          }
-        }
-      }
+      // P-GES-04 (1.48, B01-P22): UN SOLO MOTOR para los tres
+      // periodos — resumenPagosPorMetodo(desde, hasta) de
+      // negocio.dart, con las mismas cribas (Casa fuera,
+      // anulados en cola fuera, cortesía/promo y montos en
+      // cero fuera) y la clasificación única: lo no
+      // reconocido es «Sin método válido», nunca «Mixto» ni
+      // efectivo por defecto. Antes «Mes anterior» traía su
+      // propia copia de las cuatro fuentes (~200 líneas) con
+      // cribas y clasificación divergentes.
+      final hoy = ahoraHabana();
+      String iso(DateTime d) =>
+          '${d.year.toString().padLeft(4, '0')}-'
+          '${d.month.toString().padLeft(2, '0')}-'
+          '${d.day.toString().padLeft(2, '0')}';
+      final (desde, hasta) = switch (periodo) {
+        'hoy' => (iso(hoy), iso(hoy)),
+        'mes_anterior' => (
+            iso(DateTime(hoy.year, hoy.month - 1, 1)),
+            iso(DateTime(hoy.year, hoy.month, 0)),
+          ),
+        _ => (
+            iso(DateTime(hoy.year, hoy.month, 1)),
+            iso(DateTime(hoy.year, hoy.month + 1, 0)),
+          ),
+      };
+      final resumen = await resumenPagosPorMetodo(desde, hasta);
+      final efectivo = resumen.efectivo;
+      final transferencia = resumen.transferencia;
+      final sinMetodoValido = resumen.sinMetodoValido;
+      final nEfectivo = resumen.nEfectivo;
+      final nTransferencia = resumen.nTransferencia;
+      final nSinMetodoValido = resumen.nSinMetodoValido;
+      // USD (2/25): suplementos en USD por método, sin
+      // mezclar con CUP, en el mismo rango del periodo.
+      final usdRango = totalesUsdPorMetodo(
+        ventasUsd: await ventasSuplementosUsd(),
+        desde: desde,
+        hasta: hasta,
+      );
+      final efectivoUsd = usdRango.efectivo;
+      final transferenciaUsd = usdRango.transferencia;
 
       if (mounted) {
         setState(() {
           _efectivo = efectivo;
           _transferencia = transferencia;
-          _mixto = mixto;
+          _sinMetodoValido = sinMetodoValido;
           _efectivoUsd = efectivoUsd;
           _transferenciaUsd = transferenciaUsd;
           _nEfectivo = nEfectivo;
           _nTransferencia = nTransferencia;
-          _nMixto = nMixto;
+          _nSinMetodoValido = nSinMetodoValido;
           _cargando = false;
           _yaCargo = true;
           _falloCarga = false;
@@ -342,7 +174,7 @@ class _PagosPorMetodoState
       );
     }
     final total =
-        _efectivo + _transferencia + _mixto;
+        _efectivo + _transferencia + _sinMetodoValido;
 
     return Scaffold(
       appBar: appBarIron(context, 'Pagos por Método'),
@@ -447,15 +279,15 @@ class _PagosPorMetodoState
                       Icons.credit_card_rounded,
                       operaciones: _nTransferencia,
                     ),
-                  if (_mixto > 0) ...[
+                  if (_sinMetodoValido > 0) ...[
                     const SizedBox(height: 12),
                     _buildBarra(
-                      'Mixto',
-                      _mixto,
+                      'Sin método válido',
+                      _sinMetodoValido,
                       total,
                       AppColores.naranja,
-                      Icons.swap_horiz_rounded,
-                      operaciones: _nMixto,
+                      Icons.help_outline_rounded,
+                      operaciones: _nSinMetodoValido,
                     ),
                   ],
                   const SizedBox(height: 24),
