@@ -399,7 +399,11 @@ class RefrescoIron extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return RefreshIndicator(
-      color: AppColores.naranja,
+      // 1.48 (F2S-02, medición de DIS-05-12): el indicador
+      // es señal sobre la superficie real — manda el rol
+      // de texto naranja por brillo (5,27:1 en claro,
+      // 8,28:1 en oscuro), no el naranja crudo.
+      color: AppColores.textoNaranja(context),
       backgroundColor: backgroundColor,
       displacement: displacement ?? 40.0,
       edgeOffset: edgeOffset ?? 0.0,
@@ -1779,8 +1783,10 @@ InputDecoration _decoracionCampo(
     ),
     focusedBorder: OutlineInputBorder(
       borderRadius: BorderRadius.circular(AppRadio.md),
-      borderSide:
-          const BorderSide(color: AppColores.naranja, width: 2),
+      // 1.48 (F2S-02): señal de foco con el rol de texto
+      // naranja por brillo, como en el tema (H-B1).
+      borderSide: BorderSide(
+          color: AppColores.textoNaranja(context), width: 2),
     ),
     // 1.36 H-C1 (136-415): el borde de error se DECLARA
     // aquí (color de error del esquema), no se hereda del
@@ -3024,8 +3030,8 @@ class AvisoCarnetTelefono extends StatelessWidget {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Icon(Icons.warning_amber_rounded,
-              size: 16, color: AppColores.alerta),
+          Icon(Icons.warning_amber_rounded,
+              size: 16, color: AppColores.alertaTexto(context)),
           SizedBox(width: 8),
           Expanded(
             child: Text(
@@ -3056,8 +3062,8 @@ class AvisoFechaCarnet extends StatelessWidget {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Icon(Icons.warning_amber_rounded,
-              size: 16, color: AppColores.alerta),
+          Icon(Icons.warning_amber_rounded,
+              size: 16, color: AppColores.alertaTexto(context)),
           SizedBox(width: 8),
           Expanded(
             child: Text(
@@ -3204,7 +3210,9 @@ class EncabezadoSeccion extends StatelessWidget {
             ),
             child: Text(accionTexto!,
                 style: AppTexto.etiqueta.copyWith(
-                    color: AppColores.naranja)),
+                    // 1.48 (F2S-02): texto pequeño con su
+                    // rol *Texto por brillo, no naranja crudo.
+                    color: AppColores.textoNaranja(context))),
           ),
         if (accionIcono != null && onAccion != null)
           IconButton(
@@ -3226,8 +3234,8 @@ class EncabezadoSeccion extends StatelessWidget {
     return Row(
       children: [
         if (aviso) ...[
-          const Icon(Icons.warning_amber_rounded,
-              size: 15, color: AppColores.naranja),
+          Icon(Icons.warning_amber_rounded,
+              size: 15, color: AppColores.textoNaranja(context)),
           const SizedBox(width: 8),
         ],
         Expanded(
@@ -3235,9 +3243,11 @@ class EncabezadoSeccion extends StatelessWidget {
             titulo,
             // 1.36 (136-306/313): el tracking 1.6 vive en
             // el rol cabeceraPanel, no en sobrescrituras.
+            // 1.48 (F2S-02): el título de aviso va con el
+            // rol de texto por brillo, no naranja crudo.
             style: AppTexto.cabeceraPanel.copyWith(
               color: aviso
-                  ? AppColores.naranja
+                  ? AppColores.textoNaranja(context)
                   : AppColores.textoSecundario(context),
             ),
           ),
@@ -3776,7 +3786,10 @@ class AvatarCliente extends StatelessWidget {
                     size: di / 2, color: AppColores.naranja)
                 : Text(_iniciales,
                     style: _estiloIniciales.copyWith(
-                        color: AppColores.naranja,
+                        // 1.48 (F2S-02): las iniciales son
+                        // TEXTO — rol de texto naranja por
+                        // brillo, no el naranja crudo.
+                        color: AppColores.textoNaranja(context),
                         fontWeight: FontWeight.bold)),
           );
     final Widget conBorde = Container(

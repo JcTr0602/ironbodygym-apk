@@ -978,6 +978,25 @@ class _IconoSyncCabeceraState extends State<IconoSyncCabecera>
     );
   }
 }
+/// 1.48 (F2S-02): el rol de TEXTO que corresponde a un
+/// color de estado de sync al pintarse sobre su tinte —
+/// el brillante es gráfico (icono/punto/borde); el texto
+/// manda el rol *Texto por brillo, medido sobre el fondo
+/// real de la píldora.
+Color _colorTextoSyncPill(BuildContext context, Color colorEstado) {
+  if (colorEstado == AppColores.exito) {
+    return AppColores.exitoTexto(context);
+  }
+  if (colorEstado == AppColores.error) {
+    return AppColores.errorTexto(context);
+  }
+  if (colorEstado == AppColores.alerta ||
+      colorEstado == AppColores.alertaOscuro) {
+    return AppColores.alertaTexto(context);
+  }
+  return colorEstado;
+}
+
 // ---------------------------------------------------------------------------
 // Píldora de sincronización para el encabezado (tocable → ColaScreen).
 // 1.30 (Oleada D2, UI130-07): es el nivel 1 del lenguaje
@@ -1154,9 +1173,16 @@ class _SyncPillState extends State<SyncPill> {
                     Flexible(
                       // 1.36 (136-307/317): la palabra de
                       // estado no se elide por ancho.
+                      // 1.48 (F2S-02, medición de DIS-04-12):
+                      // el TEXTO va con el rol *Texto del
+                      // estado por brillo (≥4,5:1 sobre el
+                      // tinte al 15 % real); el color
+                      // brillante queda en icono, punto y
+                      // borde, que son gráfico.
                       child: Text(texto,
                           style: AppTexto.metadato.copyWith(
-                              color: color, fontWeight: FontWeight.w700),
+                              color: _colorTextoSyncPill(ctx, color),
+                              fontWeight: FontWeight.w700),
                           maxLines: 2),
                     ),
                   ],

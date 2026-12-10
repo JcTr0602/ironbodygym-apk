@@ -567,6 +567,35 @@ class AppColores {
   static const moduloConfiguracion = Color(0xFF9AA3B2);
   static const moduloControl = Color(0xFF14B8A6);
 
+  // 1.48 (F2S-02): pares CLAROS de los tintes de módulo,
+  // calculados a ≥3:1 sobre blanco (el método que el
+  // propio archivo ya aplicaba a método/categórica y los
+  // tintes no tenían: configuracion #9AA3B2 daba ≈2,5).
+  static const moduloCajaClaro = Color(0xFFA05E1F);
+  static const moduloClientesClaro = infoOscuro;
+  static const moduloEquipoClaro = naranjaTexto;
+  static const moduloSuplementosClaro = Color(0xFF9333EA);
+  static const moduloConfiguracionClaro = Color(0xFF64748B);
+  static const moduloControlClaro = Color(0xFF0F766E);
+
+  /// Tinte de módulo según el brillo actual (F2S-02):
+  /// recibe el token oscuro y devuelve su par claro.
+  static Color moduloDe(BuildContext context, Color tinteOscuro) {
+    if (Theme.of(context).brightness != Brightness.dark) {
+      if (tinteOscuro == moduloCaja) return moduloCajaClaro;
+      if (tinteOscuro == moduloClientes) return moduloClientesClaro;
+      if (tinteOscuro == moduloEquipo) return moduloEquipoClaro;
+      if (tinteOscuro == moduloSuplementos) {
+        return moduloSuplementosClaro;
+      }
+      if (tinteOscuro == moduloConfiguracion) {
+        return moduloConfiguracionClaro;
+      }
+      if (tinteOscuro == moduloControl) return moduloControlClaro;
+    }
+    return tinteOscuro;
+  }
+
   // --- Categórica de trabajo (1.29 OG-0, D-11) ---
   // Color con función, SIEMPRE junto a la palabra (nombre
   // del entrenador o del método): jamás como estado (un
@@ -639,6 +668,17 @@ class AppColores {
 
   /// Verde de marca de WhatsApp (el icono de la acción).
   static const whatsapp = Color(0xFF25D366);
+
+  /// 1.48 (F2S-02): par CLARO del verde WhatsApp — el
+  /// #25D366 sobre blanco da ≈1,9:1, bajo el suelo de
+  /// señal (≥3:1); el oscuro calculado da 5,43:1.
+  static const whatsappClaro = Color(0xFF0E7A3D);
+
+  /// Verde WhatsApp según el brillo actual (F2S-02).
+  static Color whatsappDe(BuildContext context) =>
+      Theme.of(context).brightness == Brightness.dark
+          ? whatsapp
+          : whatsappClaro;
 
   /// Cuenta a la Casa: la pastilla dorada — fondo, icono y
   /// texto sobre ese fondo. Tinte claro fijo en ambos temas,
@@ -1425,22 +1465,35 @@ ColorScheme esquemaIron(
         ? (oscuro ? AppColores.cobalto : AppColores.cobaltoOscuro)
         : AppColores.naranja,
     onPrimary: tactico ? Colors.white : AppColores.sobreMarca,
-    primaryContainer:
-        oscuro ? const Color(0xFF7A3E08) : const Color(0xFFFFD9AE),
-    onPrimaryContainer:
-        oscuro ? const Color(0xFFFFE3C2) : AppColores.textoClaro,
+    // 1.48 (F2S-02): pares medidos, no heredados — el
+    // contenedor primario sigue al primario REAL (en
+    // táctico es cobalto, no un tinte naranja huérfano) y
+    // los frentes de tertiary/error dan ≥4,5:1 sobre su
+    // fondo en ambos brillos (blanco sobre #1E88E5 daba
+    // ≈3,7 y sobre #EF4444 ≈3,8).
+    primaryContainer: tactico
+        ? (oscuro ? const Color(0xFF1E3A8A) : const Color(0xFFDBEAFE))
+        : (oscuro ? const Color(0xFF7A3E08) : const Color(0xFFFFD9AE)),
+    onPrimaryContainer: tactico
+        ? (oscuro ? const Color(0xFFBFDBFE) : AppColores.textoClaro)
+        : (oscuro ? const Color(0xFFFFE3C2) : AppColores.textoClaro),
     secondary: AppColores.carbon,
     onSecondary: Colors.white,
     secondaryContainer: contenedorAlto,
     onSecondaryContainer:
         oscuro ? AppColores.textoOscuro : AppColores.textoClaro,
-    tertiary: AppColores.azulAgua,
-    onTertiary: Colors.white,
+    tertiary:
+        oscuro ? AppColores.azulAgua : AppColores.azulAguaClaro,
+    onTertiary: oscuro ? AppColores.carbonProfundo : Colors.white,
     tertiaryContainer: contenedorAlto,
     onTertiaryContainer:
         oscuro ? AppColores.textoOscuro : AppColores.textoClaro,
-    error: AppColores.error,
-    onError: Colors.white,
+    // 1.48 (F2S-02): en claro el fondo de error del
+    // esquema es errorOscuro (blanco encima: 6,47:1); en
+    // oscuro se conserva el rojo brillante con frente
+    // carbón (4,90:1) — el blanco encima daba ≈3,8.
+    error: oscuro ? AppColores.error : AppColores.errorOscuro,
+    onError: oscuro ? AppColores.carbonProfundo : Colors.white,
     errorContainer: AppColores.errorFondo,
     onErrorContainer: Colors.white,
     surface: superficie,
@@ -1789,7 +1842,13 @@ class AppTema {
           if (estados.contains(WidgetState.selected)) {
             return AppColores.sobreMarca;
           }
-          return AppColores.naranjaOscuro;
+          // 1.48 (F2S-02): el texto AM/PM sin seleccionar
+          // se resuelve por brillo — el naranjaOscuro fijo
+          // daba ≈3,5:1 en claro (el mismo motivo por el
+          // que existe naranjaTexto).
+          return oscuro
+              ? AppColores.naranjaOscuro
+              : AppColores.naranjaTexto;
         }),
         hourMinuteColor: WidgetStateColor.resolveWith((estados) {
           if (estados.contains(WidgetState.selected)) {
@@ -1799,7 +1858,11 @@ class AppTema {
         }),
         hourMinuteTextColor: WidgetStateColor.resolveWith((estados) {
           if (estados.contains(WidgetState.selected)) {
-            return AppColores.naranjaOscuro;
+            // 1.48 (F2S-02): resuelto por brillo, como el
+            // resto de textos naranja del tema.
+            return oscuro
+                ? AppColores.naranjaOscuro
+                : AppColores.naranjaTexto;
           }
           return oscuro ? Colors.white : AppColores.carbon;
         }),
@@ -1944,8 +2007,15 @@ class AppTema {
             borderSide: BorderSide(color: borde)),
         focusedBorder: OutlineInputBorder(
             borderRadius: BorderRadius.circular(AppRadio.md),
-            borderSide:
-                const BorderSide(color: AppColores.naranja, width: 2)),
+            // 1.48 (F2S-02): la señal de foco se resuelve
+            // por brillo (variante H-B1) — el naranja crudo
+            // sobre blanco da ≈2,9:1, bajo el suelo de
+            // señal; en claro manda naranjaTexto.
+            borderSide: BorderSide(
+                color: oscuro
+                    ? AppColores.naranja
+                    : AppColores.naranjaTexto,
+                width: 2)),
         errorBorder: OutlineInputBorder(
             borderRadius: BorderRadius.circular(AppRadio.md),
             borderSide: const BorderSide(color: AppColores.error)),
@@ -2019,8 +2089,10 @@ class AppTema {
         ),
         textStyle: AppTexto.cuerpo.copyWith(color: texto),
       ),
-      progressIndicatorTheme:
-          const ProgressIndicatorThemeData(color: AppColores.naranja),
+      // 1.48 (F2S-02): el indicador de progreso, señal
+      // fina, también con la variante por brillo H-B1.
+      progressIndicatorTheme: ProgressIndicatorThemeData(
+          color: oscuro ? AppColores.naranja : AppColores.naranjaTexto),
       listTileTheme: ListTileThemeData(
         iconColor: secundario,
         minVerticalPadding: AppEspacio.sm,
