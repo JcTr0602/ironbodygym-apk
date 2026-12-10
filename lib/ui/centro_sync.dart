@@ -514,9 +514,15 @@ class _CentroSyncScreenState extends State<CentroSyncScreen> {
                     _seccionAvisos(),
                   ],
                   const SizedBox(height: 16),
-                  _seccionDetalleTecnico(),
-                  const SizedBox(height: 16),
+                  // F2E-13: el orden pintado es el
+                  // declarado — veredicto → avisos →
+                  // historial → detalle técnico → puertas
+                  // (antes el detalle técnico precedía al
+                  // historial y las herramientas quedaban
+                  // tras hasta 30 tarjetas).
                   _seccionHistorial(),
+                  const SizedBox(height: 16),
+                  _seccionDetalleTecnico(),
                   const SizedBox(height: 16),
                   _seccionPuertas(),
                 ],
