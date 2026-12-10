@@ -44,6 +44,62 @@ Future<void> Function()? cargarAccesosCampanaParaTest;
 String estadoItemTrasAbrirWa({required bool abrio}) =>
     abrio ? 'abierto' : 'pendiente';
 
+/// P-GES-65: conteos de una audiencia de la CACHÉ con sus
+/// causas de exclusión, en el mismo orden en que la tanda
+/// las aplica: cuentas de prueba fuera, sin teléfono
+/// válido fuera, ya avisados hoy fuera y duplicados por
+/// teléfono fuera. Lo que queda es lo que la tanda
+/// incluiría (antes del tope de 40). PURO.
+Map<String, int> conteoAudienciaCampana({
+  required List<AccesoCliente> todos,
+  required String audiencia,
+  required Set<int> enviadosHoy,
+}) {
+  bool enGrupo(AccesoCliente a) => switch (audiencia) {
+        'sin_activar' =>
+          a.estado == 'activo' && a.ultimoAccesoEn == null,
+        'activos' => a.estado == 'activo',
+        _ => false,
+      };
+  var candidatos = 0;
+  var sinTelefono = 0;
+  var pruebas = 0;
+  var yaEnviados = 0;
+  var duplicados = 0;
+  var incluidos = 0;
+  final telefonos = <String>{};
+  for (final a in todos) {
+    if (!enGrupo(a)) continue;
+    candidatos++;
+    if (esClienteDePrueba({'id': a.clienteId, 'telefono': a.telefono})) {
+      pruebas++;
+      continue;
+    }
+    final tel = normalizarTelefonoWaMe(a.telefono);
+    if (tel.isEmpty) {
+      sinTelefono++;
+      continue;
+    }
+    if (enviadosHoy.contains(a.clienteId)) {
+      yaEnviados++;
+      continue;
+    }
+    if (!telefonos.add(tel)) {
+      duplicados++;
+      continue;
+    }
+    incluidos++;
+  }
+  return {
+    'candidatos': candidatos,
+    'sin_telefono': sinTelefono,
+    'pruebas': pruebas,
+    'ya_enviados': yaEnviados,
+    'duplicados': duplicados,
+    'incluidos': incluidos,
+  };
+}
+
 class CampanaWaScreen extends StatefulWidget {
   const CampanaWaScreen({super.key});
 
@@ -86,6 +142,12 @@ class _CampanaWaScreenState extends State<CampanaWaScreen> {
   final _libreCtrl = TextEditingController(text: _textoActivacion);
   bool _cargando = true;
   String? _errorAudiencia;
+  // P-GES-65: estado VISIBLE de la lista de accesos
+  // (verificada / cargando / falló / sin verificar) y la
+  // foto de enviados de hoy para los conteos por audiencia.
+  bool _cargandoAccesos = true;
+  bool _falloAccesos = false;
+  Set<int> _enviadosHoySet = {};
 
   // Tanda persistida
   List<Map<String, dynamic>> _items = [];
@@ -116,6 +178,19 @@ class _CampanaWaScreenState extends State<CampanaWaScreen> {
   void _ponerTextoLibre(String texto) {
     _textoLibre = texto;
     _libreCtrl.text = texto;
+  }
+
+  /// P-GES-65: el texto libre que el dueño TECLEÓ no se
+  /// sobrescribe en silencio al cambiar de audiencia: el
+  /// texto por defecto del grupo solo se aplica si el
+  /// campo sigue llevando uno de los textos por defecto
+  /// (o está vacío). Si el dueño escribió el suyo, cambiar
+  /// de grupo conserva el suyo.
+  bool _textoLibreTocado = false;
+
+  void _ponerTextoDelGrupo(String texto) {
+    if (_textoLibreTocado) return;
+    _ponerTextoLibre(texto);
   }
 
   Future<void> _preparar() async {
@@ -153,7 +228,17 @@ class _CampanaWaScreenState extends State<CampanaWaScreen> {
   /// La carga de la caché de accesos tras el primer
   /// pintado: al completarse se repinta (la audiencia y
   /// su aviso de «sin verificar» se derivan de la caché).
+  /// P-GES-65: el desenlace queda en estado visible
+  /// (_cargandoAccesos/_falloAccesos) y «Reintentar ahora»
+  /// vuelve a llamar ESTO (un reintento real, no un
+  /// repintado).
   Future<void> _cargarAccesosDetras() async {
+    if (mounted) {
+      setState(() {
+        _cargandoAccesos = true;
+        _falloAccesos = false;
+      });
+    }
     try {
       final gancho = cargarAccesosCampanaParaTest;
       if (gancho != null) {
@@ -161,8 +246,20 @@ class _CampanaWaScreenState extends State<CampanaWaScreen> {
       } else {
         await AccesoAppCache.instance.cargar();
       }
-    } catch (_) {}
-    if (mounted) setState(() {});
+      _enviadosHoySet = await _enviadosHoy();
+    } catch (_) {
+      if (mounted) setState(() => _falloAccesos = true);
+    }
+    if (mounted) setState(() => _cargandoAccesos = false);
+  }
+
+  /// P-GES-65: la palabra del estado de la lista de
+  /// accesos, derivada de la caché y de la carga en curso.
+  String get _estadoListaAccesos {
+    if (_cargandoAccesos) return 'cargando';
+    if (_falloAccesos) return 'falló la carga';
+    if (AccesoAppCache.instance.cargado) return 'verificada';
+    return 'sin verificar';
   }
 
   Future<void> _revisarTandaPrevia() async {
@@ -222,6 +319,9 @@ class _CampanaWaScreenState extends State<CampanaWaScreen> {
   }
 
   Future<void> _descartarTanda() async {
+    // P-GES-65: una sola operación en vuelo — descartar no
+    // corre a la vez que iniciar o resolver un paso.
+    if (_iniciando || _resolviendo) return;
     try {
       final prefs = await SharedPreferences.getInstance();
       await prefs.remove(_clavePrefs);
@@ -388,6 +488,10 @@ class _CampanaWaScreenState extends State<CampanaWaScreen> {
   /// sin id parseable), por teléfono normalizado: dos filas
   /// con el mismo número (teléfono familiar compartido) no
   /// reciben dos mensajes en la misma tanda. PURO.
+  /// P-GES-65: la deduplicación es SIEMPRE por teléfono
+  /// cuando hay teléfono (dos clientes distintos con el
+  /// mismo número familiar tampoco reciben dos mensajes);
+  /// el id solo manda cuando no hay teléfono utilizable.
   static List<Map<String, dynamic>> _dedupAudiencia(
       List<Map<String, dynamic>> lista) {
     final vistos = <String>{};
@@ -398,10 +502,10 @@ class _CampanaWaScreenState extends State<CampanaWaScreen> {
   }
 
   static String _claveDedup(Map<String, dynamic> a) {
-    final cid = (a['cliente_id'] as num?)?.toInt() ?? 0;
-    if (cid > 0) return 'id:$cid';
     final tel = normalizarTelefonoWaMe('${a['telefono'] ?? ''}');
-    return 'tel:$tel';
+    if (tel.isNotEmpty) return 'tel:$tel';
+    final cid = (a['cliente_id'] as num?)?.toInt() ?? 0;
+    return 'id:$cid';
   }
 
   Future<void> _iniciarTanda() async {
@@ -446,6 +550,11 @@ class _CampanaWaScreenState extends State<CampanaWaScreen> {
       if (sigue != true || !mounted) return;
     }
     setState(() => _errorAudiencia = null);
+    // Titular de decisión nº 16 (iniciar la campaña con la
+    // lista de accesos SIN verificar): SIN DECIDIR — se
+    // conserva el comportamiento vigente (la tanda solo se
+    // bloquea si la audiencia sale vacía sin verificar, ver
+    // más abajo); no se toca aquí.
     List<Map<String, dynamic>> lista;
     try {
       lista = await _construirAudiencia();
@@ -568,6 +677,14 @@ class _CampanaWaScreenState extends State<CampanaWaScreen> {
 
   Future<void> _resolverFlujo(
       Map<String, dynamic> item, String estado) async {
+    // P-GES-65: la transición de fase solo se PINTA si
+    // PERSISTE. Antes, con el guardado fallido, el ítem
+    // quedaba «enviado» en pantalla y la tanda avanzaba (o
+    // cerraba) sobre un avance que no estaba en disco: al
+    // reabrir, el cliente volvía a salir y recibía el
+    // mensaje dos veces. Si persistir falla, el ítem vuelve
+    // a su estado anterior y la tanda NO avanza.
+    final anterior = '${item['estado']}';
     item['estado'] = estado;
     // Lote 3: el envío real queda registrado en el historial del día
     // aunque falle el guardado de la tanda (el mensaje ya salió).
@@ -578,7 +695,10 @@ class _CampanaWaScreenState extends State<CampanaWaScreen> {
     final ok = await _persistir();
     if (!mounted) return;
     if (!ok) {
-      mostrarSnack(context, 'Ojo: no se pudo guardar el avance en el dispositivo.', significado: SignificadoChip.error);
+      item['estado'] = anterior;
+      setState(() {});
+      mostrarSnack(context, 'No se pudo guardar el avance en el dispositivo: la tanda no avanza. Revisa el espacio e inténtalo de nuevo.', significado: SignificadoChip.error);
+      return;
     }
     _refrescarPrevia();
     if (_actual == null) {
@@ -689,6 +809,18 @@ class _CampanaWaScreenState extends State<CampanaWaScreen> {
                       icon: const Icon(Icons.delete_outline_rounded, size: 20),
                       onPressed: () async {
                         Navigator.of(ctx).pop();
+                        // P-GES-65: borrar una plantilla
+                        // compartida se CONFIRMA (peligro),
+                        // no sale de un toque.
+                        final ok = await DialogoApp.confirmar(
+                          context,
+                          titulo: '¿Eliminar la plantilla?',
+                          mensaje:
+                              '«${p['nombre']}» dejará de estar disponible en todos los dispositivos del negocio.',
+                          aceptar: 'Eliminar',
+                          peligro: true,
+                        );
+                        if (!ok || !mounted) return;
                         await _guardarPlantillas([
                           for (final x in _plantillas)
                             if (x['nombre'] != p['nombre']) x
@@ -782,7 +914,7 @@ class _CampanaWaScreenState extends State<CampanaWaScreen> {
               onSelected: (_) => setState(() {
                 _audiencia = 'sin_activar';
                 if (_plantillaSel.isEmpty) {
-                  _ponerTextoLibre(_textoActivacion);
+                  _ponerTextoDelGrupo(_textoActivacion);
                 }
               }),
             ),
@@ -792,7 +924,7 @@ class _CampanaWaScreenState extends State<CampanaWaScreen> {
               onSelected: (_) => setState(() {
                 _audiencia = 'sin_acceso';
                 if (_plantillaSel.isEmpty) {
-                  _ponerTextoLibre(_textoInvitacion);
+                  _ponerTextoDelGrupo(_textoInvitacion);
                 }
               }),
             ),
@@ -804,6 +936,68 @@ class _CampanaWaScreenState extends State<CampanaWaScreen> {
             ),
           ],
         ),
+        // P-GES-65: el estado de la lista de accesos se VE
+        // (verificada/cargando/falló/sin verificar) y el
+        // reintento es real (vuelve a cargar la caché).
+        const SizedBox(height: 8),
+        Row(
+          children: [
+            Icon(
+              _estadoListaAccesos == 'verificada'
+                  ? Icons.verified_rounded
+                  : _estadoListaAccesos == 'falló la carga'
+                      ? Icons.cloud_off_rounded
+                      : Icons.hourglass_empty_rounded,
+              size: 18,
+              color: AppColores.textoSecundario(context),
+            ),
+            const SizedBox(width: 6),
+            Expanded(
+              child: Text(
+                'Lista de accesos: $_estadoListaAccesos',
+                style: AppTexto.secundario.copyWith(
+                    color: AppColores.textoSecundario(context)),
+              ),
+            ),
+            if (_estadoListaAccesos == 'falló la carga' ||
+                _estadoListaAccesos == 'sin verificar')
+              TextButton(
+                onPressed:
+                    _cargandoAccesos ? null : _cargarAccesosDetras,
+                child: const Text('Reintentar ahora'),
+              ),
+          ],
+        ),
+        // P-GES-65: conteos de la audiencia elegida con sus
+        // causas de exclusión (la vía «Sin acceso» viene del
+        // servidor y sus conteos llegan al iniciar la tanda).
+        if (_audiencia != 'sin_acceso') ...[
+          const SizedBox(height: 4),
+          Builder(builder: (_) {
+            final c = conteoAudienciaCampana(
+              todos: AccesoAppCache.instance.todos ?? const [],
+              audiencia: _audiencia,
+              enviadosHoy: _enviadosHoySet,
+            );
+            final causas = <String>[
+              if (c['sin_telefono']! > 0)
+                '${c['sin_telefono']} sin teléfono válido',
+              if (c['pruebas']! > 0)
+                '${c['pruebas']} de prueba (nunca se les escribe)',
+              if (c['ya_enviados']! > 0)
+                '${c['ya_enviados']} ya recibieron mensaje hoy',
+              if (c['duplicados']! > 0)
+                '${c['duplicados']} con teléfono repetido',
+            ];
+            return Text(
+              'En este grupo: ${c['candidatos']} · entrarían '
+              '${c['incluidos']}'
+              '${causas.isEmpty ? '' : ' · fuera: ${causas.join(', ')}'}',
+              style: AppTexto.secundario.copyWith(
+                  color: AppColores.textoSecundario(context)),
+            );
+          }),
+        ],
         const SizedBox(height: 16),
         Row(
           children: [
@@ -844,7 +1038,16 @@ class _CampanaWaScreenState extends State<CampanaWaScreen> {
               border: OutlineInputBorder(),
               hintText: 'Escribe el mensaje… usa {nombre}',
             ),
-            onChanged: (v) => _textoLibre = v,
+            onChanged: (v) {
+              _textoLibre = v;
+              // P-GES-65: teclear marca el texto como del
+              // dueño (ya no se sobrescribe al cambiar de
+              // grupo); volver a un texto por defecto lo
+              // desmarca.
+              _textoLibreTocado = v.trim().isNotEmpty &&
+                  v != _textoActivacion &&
+                  v != _textoInvitacion;
+            },
           )
         else
           Container(
@@ -972,34 +1175,75 @@ class _CampanaWaScreenState extends State<CampanaWaScreen> {
   }
 
   Widget _vistaFin() {
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(AppEspacio.xl),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Icon(Icons.check_circle_outline_rounded,
-                size: 56, color: AppColores.exito),
-            const SizedBox(height: 12),
-            Text('Tanda terminada',
-                style: AppTexto.tituloPagina),
-            const SizedBox(height: 8),
-            Text(
-              'Enviados: $_enviados · Saltados: $_saltados · '
-              'Total: ${_items.length}',
-              textAlign: TextAlign.center,
-              style: AppTexto.secundario,
+    // P-GES-65: la pantalla final lleva la LISTA REVISABLE
+    // de enviados y saltados (nombre a nombre), no solo los
+    // conteos; y si nadie recibió el mensaje, lo dice tal
+    // cual: «Cerrada sin envíos».
+    final enviados = [
+      for (final i in _items)
+        if (i['estado'] == 'enviado') i,
+    ];
+    final saltados = [
+      for (final i in _items)
+        if (i['estado'] == 'saltado') i,
+    ];
+    Widget seccion(String titulo, IconData icono,
+        List<Map<String, dynamic>> filas) {
+      if (filas.isEmpty) return const SizedBox.shrink();
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const SizedBox(height: AppEspacio.md),
+          Row(children: [
+            Icon(icono, size: 18, color: AppColores.naranja),
+            const SizedBox(width: 6),
+            Text('$titulo (${filas.length})', style: AppTexto.etiqueta),
+          ]),
+          const SizedBox(height: 4),
+          for (final i in filas)
+            Padding(
+              padding:
+                  const EdgeInsets.only(left: AppEspacio.xl, bottom: 2),
+              child: Text('${i['nombre'] ?? 'Sin nombre'}',
+                  style: AppTexto.secundario),
             ),
-            const SizedBox(height: 20),
-            FilledButton(
-              onPressed: () async {
-                await _descartarTanda();
-              },
-              child: const Text('Cerrar'),
-            ),
-          ],
+        ],
+      );
+    }
+
+    return ListView(
+      padding: const EdgeInsets.all(AppEspacio.xl),
+      children: [
+        Icon(
+          enviados.isEmpty
+              ? Icons.mark_chat_read_rounded
+              : Icons.check_circle_outline_rounded,
+          size: 56,
+          color: AppColores.exito,
         ),
-      ),
+        const SizedBox(height: 12),
+        Text(
+          enviados.isEmpty ? 'Cerrada sin envíos' : 'Tanda terminada',
+          style: AppTexto.tituloPagina,
+          textAlign: TextAlign.center,
+        ),
+        const SizedBox(height: 8),
+        Text(
+          'Enviados: $_enviados · Saltados: $_saltados · '
+          'Total: ${_items.length}',
+          textAlign: TextAlign.center,
+          style: AppTexto.secundario,
+        ),
+        seccion('Enviados', Icons.check_circle_rounded, enviados),
+        seccion('Saltados', Icons.skip_next_rounded, saltados),
+        const SizedBox(height: 20),
+        FilledButton(
+          onPressed: () async {
+            await _descartarTanda();
+          },
+          child: const Text('Cerrar'),
+        ),
+      ],
     );
   }
 }
@@ -1045,6 +1289,12 @@ class _DialogoPlantillaWaState extends State<_DialogoPlantillaWa> {
 
   @override
   Widget build(BuildContext context) {
+    // P-GES-65: validación EN VIVO — el error va junto a
+    // cada campo mientras se teclea y Guardar queda
+    // deshabilitado hasta que nombre y texto valen (antes
+    // el vacío se descubría al guardar, con un snack).
+    final nombreOk = _nomCtrl.text.trim().isNotEmpty;
+    final textoOk = _txtCtrl.text.trim().isNotEmpty;
     return AlertDialog(
       title: Text(widget.tituloDialogo),
       content: SingleChildScrollView(
@@ -1053,15 +1303,21 @@ class _DialogoPlantillaWaState extends State<_DialogoPlantillaWa> {
           children: [
             TextField(
               controller: _nomCtrl,
-              decoration: const InputDecoration(labelText: 'Nombre'),
+              onChanged: (_) => setState(() {}),
+              decoration: InputDecoration(
+                labelText: 'Nombre',
+                errorText: nombreOk ? null : 'El nombre es obligatorio.',
+              ),
             ),
             const SizedBox(height: 12),
             TextField(
               controller: _txtCtrl,
+              onChanged: (_) => setState(() {}),
               maxLines: 6,
-              decoration: const InputDecoration(
+              decoration: InputDecoration(
                 labelText: 'Texto (usa {nombre} para el cliente)',
-                border: OutlineInputBorder(),
+                border: const OutlineInputBorder(),
+                errorText: textoOk ? null : 'El texto es obligatorio.',
               ),
             ),
           ],
@@ -1073,10 +1329,12 @@ class _DialogoPlantillaWaState extends State<_DialogoPlantillaWa> {
           child: const Text('Cancelar'),
         ),
         FilledButton(
-          onPressed: () => Navigator.of(context).pop((
-            nombre: _nomCtrl.text.trim(),
-            texto: _txtCtrl.text.trim(),
-          )),
+          onPressed: (nombreOk && textoOk)
+              ? () => Navigator.of(context).pop((
+                    nombre: _nomCtrl.text.trim(),
+                    texto: _txtCtrl.text.trim(),
+                  ))
+              : null,
           child: const Text('Guardar'),
         ),
       ],
