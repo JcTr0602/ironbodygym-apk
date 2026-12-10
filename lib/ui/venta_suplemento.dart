@@ -858,7 +858,7 @@ class _VentaSuplementoScreenState
                 // errorTexto y sin emoji en el texto (el
                 // aviso ya va en la vista previa del cobro).
                 'Precio distinto al oficial '
-                '(${oficialRef.toStringAsFixed(2)} $_moneda).',
+                '(${fmtMonto(oficialRef)} $_moneda).',
                 style: AppTexto.cuerpo
                     .copyWith(color: AppColores.errorTexto(context)),
               ),
@@ -1297,6 +1297,18 @@ class _VentaSuplementoScreenState
                         style: AppTexto.minuscula.copyWith(
                             color: AppColores.textoSecundario(
                                 context))),
+                    // F2B-04: la barra declara la condición de la
+                    // venta (fiado / promo), no un cobro «normal».
+                    if (_esFiado && _tipoComprador == 'cliente')
+                      Text('FIADO · queda como deuda del cliente',
+                          style: AppTexto.secundario.copyWith(
+                              color: AppColores.errorTexto(context),
+                              fontWeight: FontWeight.bold))
+                    else if (_promoActiva &&
+                        _tipoComprador == 'cliente')
+                      Text('Con promo: mes gratis al pagar',
+                          style: AppTexto.secundario.copyWith(
+                              fontWeight: FontWeight.bold)),
                     Text(
                       textoTotalVenta(_total, _moneda,
                           _moneda == 'CUP' ? _tasaUsd : null),

@@ -1615,6 +1615,33 @@ class _ServiciosScreenState extends State<ServiciosScreen> {
                         setD(() => metodo = s.first),
                   ),
                 ],
+                // F2B-04: si Cobrar va apagado, su causa va AQUÍ,
+                // junto a la acción, con icono (no solo color).
+                if (pomoEfectivo == null ||
+                    (!esCasa && metodosActivos.isEmpty)) ...[
+                  const SizedBox(height: 12),
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Icon(Icons.block_rounded,
+                          size: 18,
+                          color: AppColores.errorTexto(context)),
+                      const SizedBox(width: AppEspacio.xs),
+                      Expanded(
+                        child: Text(
+                          pomoEfectivo == null
+                              ? 'No hay pomo disponible para vender '
+                                  'estas dosis: Cobrar queda bloqueado.'
+                              : 'No hay método de cobro activo para '
+                                  'esta venta: Cobrar queda bloqueado.',
+                          style: AppTexto.secundario.copyWith(
+                              color: AppColores.errorTexto(context),
+                              fontWeight: FontWeight.bold),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
                 const SizedBox(height: 12),
                 if (esCasa)
                   const Text('Consumo del dueño · sin cobro',
@@ -3635,10 +3662,17 @@ class _DialogoVentaServicioState extends State<_DialogoVentaServicio> {
             // cobra y no se ve afectada).
             if (metodosActivos.isEmpty)
               Text(
-                '⚠️ Este producto no tiene métodos de cobro '
-                'habilitados (Servicios → Precios y comisión).',
+                // F2B-04: la causa junto a la acción, sin remitir
+                // al entrenador a una pantalla que no puede ver.
+                _esDueno
+                    ? 'Este producto no tiene métodos de cobro '
+                        'habilitados: actívalos en Servicios → '
+                        'Precios y comisión.'
+                    : 'Este producto no tiene métodos de cobro '
+                        'habilitados: avisa al dueño para venderlo.',
                 style: AppTexto.secundario.copyWith(
-                    color: AppColores.error),
+                    color: AppColores.errorTexto(context),
+                    fontWeight: FontWeight.bold),
               )
             else
               // v1.8.1: sin iconos — con icono, «Transferencia»
