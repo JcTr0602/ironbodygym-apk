@@ -70,6 +70,7 @@ import 'negocio.dart'
         totalVentaCup,
         totalVentaUsd;
 import 'invitados.dart' as invitados_svc;
+import 'sis_admin.dart';
 import 'sync.dart' show SyncEngine;
 import 'tipos_pago.dart'
     show
@@ -614,6 +615,12 @@ Future<String> _registrarEntregaEfectivoImpl({
   final resto = montoEntregado - marcado;
   final opIdsJson = jsonEncode(opIds);
   final opUuid = const Uuid().v4();
+  // P-GES-85: el payload de la recogida se valida donde ya
+  // existen AMBOS datos — autor > 0 y uuid real (nunca el
+  // literal «null») — antes de tocar la base ni la cola.
+  final errorPayload = validarPayloadRecogida(
+      autorId: autorDuenoId, opUuid: opUuid);
+  if (errorPayload != null) throw Exception(errorPayload);
   final ahora = isoHabana(ahoraHabana());
   final d = await LocalDb.instance.db;
   await d.transaction((txn) async {
