@@ -4934,6 +4934,28 @@ class _InvitadoDetalleScreenState extends State<InvitadoDetalleScreen> {
                 ],
               ),
               const SizedBox(height: AppEspacio.sm),
+              // F2D-13 (075-01/075-10): la acción principal
+              // va ANTES de los párrafos procedimentales (no
+              // enterrada tras ellos), y con un bloqueo
+              // vigente NO invita a convertir: se deshabilita
+              // y la explicación dice la salida válida.
+              BotonPrimario(
+                texto: 'Convertir en cliente',
+                icono: Icons.person_add_rounded,
+                onPressed: (_actuando || (enSrv?.lockVigente ?? false))
+                    ? null
+                    : _convertir,
+              ),
+              if (enSrv?.lockVigente ?? false) ...[
+                const SizedBox(height: AppEspacio.xs),
+                const Text(
+                  'No disponible mientras dure el bloqueo: '
+                  'termina la conversión en el teléfono que '
+                  'la preparó o espera a que venza.',
+                  style: AppTexto.secundario,
+                ),
+              ],
+              const SizedBox(height: AppEspacio.sm),
               if (enSrv != null)
                 Text(
                   enSrv.lockVigente
@@ -4970,12 +4992,6 @@ class _InvitadoDetalleScreenState extends State<InvitadoDetalleScreen> {
                 'siguen abiertos hasta 90 días después del fin '
                 'de su Plus.',
                 style: AppTexto.secundario,
-              ),
-              const SizedBox(height: AppEspacio.md),
-              BotonPrimario(
-                texto: 'Convertir en cliente',
-                icono: Icons.person_add_rounded,
-                onPressed: _actuando ? null : _convertir,
               ),
             ],
           ),
