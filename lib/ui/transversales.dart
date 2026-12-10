@@ -346,3 +346,141 @@ Future<bool> mostrarConfirmacionConsecuencia(
   );
   return ok == true;
 }
+
+// ---------------------------------------------------------------------------
+// F3B-30 · Tarjeta de decisión común para las colas de aprobación
+// ---------------------------------------------------------------------------
+
+/// Tarjeta de decisión común de las colas de aprobación
+/// (Incidencias, Reportes de Comunidad, Premios por revisar,
+/// Adelantos): primero el dato que decide ([datoPrincipal]:
+/// objeto, motivo o caso), el contexto debajo, UNA sola
+/// palabra de estado ([estadoTexto], la misma en tarjeta,
+/// pestaña y diálogo) y el mismo par de acciones en el mismo
+/// sitio (primaria a la derecha, secundaria a la izquierda).
+/// El [motivo] se expande DENTRO de la tarjeta, sin salir de
+/// la cola. Consumidores previstos: E-F3B-ADMIN y E-F3B-SIS.
+class TarjetaDecision extends StatefulWidget {
+  /// El dato que decide: objeto, motivo o caso.
+  final String datoPrincipal;
+
+  /// Contexto secundario (persona, fecha, importe…), una o
+  /// dos líneas atenuadas bajo el dato principal.
+  final String? contexto;
+
+  /// Palabra de estado única de la cola («Pendiente»,
+  /// «Por revisar»…): idéntica en tarjeta/pestaña/diálogo.
+  final String? estadoTexto;
+  final IconData? estadoIcono;
+
+  /// Motivo expandible en sitio (Adelantos): si viene, la
+  /// tarjeta enseña «Ver motivo» y lo despliega dentro.
+  final String? motivo;
+
+  /// Par de acciones común, en el mismo sitio en toda cola.
+  final String? textoAccionPrimaria;
+  final VoidCallback? onAccionPrimaria;
+  final String? textoAccionSecundaria;
+  final VoidCallback? onAccionSecundaria;
+
+  final VoidCallback? onTap;
+
+  const TarjetaDecision({
+    super.key,
+    required this.datoPrincipal,
+    this.contexto,
+    this.estadoTexto,
+    this.estadoIcono,
+    this.motivo,
+    this.textoAccionPrimaria,
+    this.onAccionPrimaria,
+    this.textoAccionSecundaria,
+    this.onAccionSecundaria,
+    this.onTap,
+  });
+
+  @override
+  State<TarjetaDecision> createState() => _TarjetaDecisionState();
+}
+
+class _TarjetaDecisionState extends State<TarjetaDecision> {
+  bool _motivoAbierto = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final w = widget;
+    return Tarjeta(
+      onTap: w.onTap,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (w.estadoTexto != null) ...[
+            Row(
+              children: [
+                if (w.estadoIcono != null) ...[
+                  Icon(w.estadoIcono,
+                      size: 16,
+                      color: AppColores.textoNaranja(context)),
+                  const SizedBox(width: AppEspacio.xs),
+                ],
+                Text(w.estadoTexto!, style: AppTexto.etiqueta),
+              ],
+            ),
+            const SizedBox(height: AppEspacio.sm),
+          ],
+          Text(w.datoPrincipal, style: AppTexto.subtitulo),
+          if (w.contexto != null && w.contexto!.isNotEmpty) ...[
+            const SizedBox(height: AppEspacio.xs),
+            Text(w.contexto!, style: AppTexto.secundario),
+          ],
+          if (w.motivo != null && w.motivo!.isNotEmpty) ...[
+            const SizedBox(height: AppEspacio.sm),
+            InkWell(
+              onTap: () =>
+                  setState(() => _motivoAbierto = !_motivoAbierto),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(_motivoAbierto ? 'Ocultar motivo' : 'Ver motivo',
+                      style: AppTexto.etiqueta.copyWith(
+                          color: AppColores.textoNaranja(context))),
+                  Icon(
+                      _motivoAbierto
+                          ? Icons.expand_less_rounded
+                          : Icons.expand_more_rounded,
+                      size: 18,
+                      color: AppColores.textoNaranja(context)),
+                ],
+              ),
+            ),
+            if (_motivoAbierto) ...[
+              const SizedBox(height: AppEspacio.xs),
+              Text(w.motivo!, style: AppTexto.cuerpo),
+            ],
+          ],
+          if (w.textoAccionPrimaria != null ||
+              w.textoAccionSecundaria != null) ...[
+            const SizedBox(height: AppEspacio.md),
+            Row(
+              children: [
+                if (w.textoAccionSecundaria != null)
+                  BotonSecundario(
+                    texto: w.textoAccionSecundaria!,
+                    expandido: false,
+                    onPressed: w.onAccionSecundaria,
+                  ),
+                const Spacer(),
+                if (w.textoAccionPrimaria != null)
+                  BotonPrimario(
+                    texto: w.textoAccionPrimaria!,
+                    expandido: false,
+                    onPressed: w.onAccionPrimaria,
+                  ),
+              ],
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
