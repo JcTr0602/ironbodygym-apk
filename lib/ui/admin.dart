@@ -120,7 +120,7 @@ List<String> lineasDiffMontos(
     for (final e in cambios.entries)
       if ((montoAjusteTolerante(actuales[e.key]) ?? 0) != e.value)
         '${etiquetaMonto(e.key)}: '
-            '${fmtMonto(montoAjusteTolerante(actuales[e.key]) ?? 0)} → '
+            '${fmtMonto(montoAjusteTolerante(actuales[e.key]) ?? 0)} CUP → '
             '${fmtMonto(e.value)} CUP',
   ];
 }
@@ -133,7 +133,7 @@ String textoDiffTipoPago(TipoPago antes, TipoPago despues) {
     if (antes.nombre != despues.nombre)
       'Nombre: ${antes.nombre} → ${despues.nombre}',
     if (antes.monto != despues.monto)
-      'Monto: ${fmtMonto(antes.monto)} → ${fmtMonto(despues.monto)} CUP',
+      'Monto: ${fmtMonto(antes.monto)} CUP → ${fmtMonto(despues.monto)} CUP',
     if (antes.dias != despues.dias)
       'Días: ${antes.dias} → ${despues.dias}',
   ];
@@ -476,8 +476,10 @@ class _AdminScreenState extends State<AdminScreen> {
         for (final e in mapa.entries)
           (
             telegramId: e.key,
+            // F2D-22 (078-09): sin nombre canónico la fila
+            // no finge llamarse «Entrenador» a secas.
             nombre: (canon[e.key] ?? '').trim().isEmpty
-                ? 'Entrenador'
+                ? 'Entrenador sin nombre'
                 : canon[e.key]!.trim(),
             monto: e.value,
           ),
@@ -498,7 +500,7 @@ class _AdminScreenState extends State<AdminScreen> {
           (
             telegramId: e.key,
             nombre: (canon[e.key] ?? '').trim().isEmpty
-                ? 'Entrenador'
+                ? 'Entrenador sin nombre'
                 : canon[e.key]!.trim(),
             monto: e.value,
           ),
@@ -1502,9 +1504,14 @@ class _AdminScreenState extends State<AdminScreen> {
       return confirma == true;
     });
     if (mounted) {
-      mostrarSnack(context, ok
-          ? 'Archivos listos para compartir'
-          : 'Exportación cancelada o no generada');
+      // F2D-22 (078-06): éxito y error con el significado
+      // de su resultado, como en el resto de guardados.
+      mostrarSnack(context,
+          ok
+              ? 'Archivos listos para compartir'
+              : 'No se pudo generar el archivo',
+          significado:
+              ok ? SignificadoChip.exito : SignificadoChip.error);
     }
   }
 
@@ -1662,7 +1669,7 @@ class _AdminScreenState extends State<AdminScreen> {
     if (ok != true || !mounted) return;
     await aplicarCambiosBancarios(cambios, aj);
     if (!mounted) return;
-    mostrarSnack(context, 'Datos bancarios guardados (se sincronizarán)', significado: SignificadoChip.exito);
+    mostrarSnack(context, 'Datos bancarios guardados · se aplicarán en la próxima sincronización', significado: SignificadoChip.exito);
     // ARG136-08: por la vía que consume el error a propósito.
     SyncEngine.instance.pushEnSegundoPlano();
   }
@@ -1780,8 +1787,14 @@ class _AdminScreenState extends State<AdminScreen> {
     final monto = double.tryParse(
         datos.monto.trim().replaceAll(',', '.'));
     final dias = int.tryParse(datos.dias.trim());
-    if (nombre.isEmpty || monto == null || !monto.isFinite || monto <= 0) {
-      mostrarSnack(context, 'Nombre y monto válido requeridos', significado: SignificadoChip.alerta);
+    // F2D-22 (078-11): la validación nombra el campo y la
+    // causa, no un genérico con el número gramatical mal.
+    if (nombre.isEmpty) {
+      mostrarSnack(context, 'El nombre del tipo no puede estar vacío.', significado: SignificadoChip.alerta);
+      return;
+    }
+    if (monto == null || !monto.isFinite || monto <= 0) {
+      mostrarSnack(context, 'El monto debe ser un número mayor que cero.', significado: SignificadoChip.alerta);
       return;
     }
     final nuevo = TipoPago(
@@ -1820,7 +1833,7 @@ class _AdminScreenState extends State<AdminScreen> {
     });
     final okPersist = await _confirmarPersistenciaTipos(anteriores);
     if (!mounted || !okPersist) return;
-    mostrarSnack(context, 'Tipo de pago actualizado (se sincronizará)', significado: SignificadoChip.exito);
+    mostrarSnack(context, 'Tipo de pago actualizado · se aplicará en la próxima sincronización', significado: SignificadoChip.exito);
   }
 
   Future<void> _agregarTipo() async {
@@ -1839,12 +1852,16 @@ class _AdminScreenState extends State<AdminScreen> {
     final monto = double.tryParse(
         datos.monto.trim().replaceAll(',', '.'));
     final dias = int.tryParse(datos.dias.trim()) ?? 30;
-    if (nombre.isEmpty ||
-        monto == null ||
-        !monto.isFinite ||
-        monto <= 0 ||
-        dias <= 0) {
-      mostrarSnack(context, 'Nombre, monto y días válidos requeridos', significado: SignificadoChip.alerta);
+    if (nombre.isEmpty) {
+      mostrarSnack(context, 'El nombre del tipo no puede estar vacío.', significado: SignificadoChip.alerta);
+      return;
+    }
+    if (monto == null || !monto.isFinite || monto <= 0) {
+      mostrarSnack(context, 'El monto debe ser un número mayor que cero.', significado: SignificadoChip.alerta);
+      return;
+    }
+    if (dias <= 0) {
+      mostrarSnack(context, 'Los días deben ser un número mayor que cero.', significado: SignificadoChip.alerta);
       return;
     }
     final id = nombre
@@ -1968,7 +1985,7 @@ class _AdminScreenState extends State<AdminScreen> {
       await LocalDb.instance.setAjustes(nuevos, executor: txn);
     });
     if (!mounted) return;
-    mostrarSnack(context, 'Tipos guardados (se sincronizarán)', significado: SignificadoChip.exito);
+    mostrarSnack(context, 'Tipos guardados · se aplicarán en la próxima sincronización', significado: SignificadoChip.exito);
     // ARG136-08: por la vía que consume el error a propósito.
     SyncEngine.instance.pushEnSegundoPlano();
   }
