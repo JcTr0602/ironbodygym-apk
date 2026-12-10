@@ -13,6 +13,7 @@ import '../localdb.dart';
 import '../negocio.dart';
 import '../permisos_entrenador.dart';
 import '../permisos_visibilidad.dart';
+import '../sis_admin.dart';
 import '../tiempo.dart';
 import '../tipos_pago.dart';
 import 'app_bar.dart';
@@ -487,11 +488,11 @@ String montoTxtActividad(double cup, double usd) {
 /// hoja de filtros: acepta la coma decimal («1500,50» →
 /// 1500.50) además del punto, e ignora espacios. Vacío o
 /// ilegible → null (sin filtro por ese extremo).
-double? parseMontoFiltro(String texto) {
-  final t = texto.trim().replaceAll(' ', '').replaceAll(',', '.');
-  if (t.isEmpty) return null;
-  return double.tryParse(t);
-}
+/// P-GES-81: el parser es el ÚNICO de Actividad
+/// (parsearImporteActividad en sis_admin): también entiende
+/// los miles con punto («1.500» → 1500).
+double? parseMontoFiltro(String texto) =>
+    parsearImporteActividad(texto);
 
 /// ARG136-07 (extracción): ¿el instante [ts] cae dentro
 /// de [ini, fin]? ini/fin son horas de PARED Habana (se
@@ -1813,7 +1814,8 @@ class _ActividadScreenState extends State<ActividadScreen>
     var usd = 0.0;
     for (final m
         in RegExp(r'(\d+(?:\.\d+)?)\s*(CUP|USD)').allMatches(detalle)) {
-      final v = double.tryParse(m.group(1)!) ?? 0;
+      // P-GES-81: parser único — «1.500 CUP» son 1500, no 1.5.
+      final v = parsearImporteActividad(m.group(1)) ?? 0;
       if (m.group(2) == 'USD') {
         usd += v;
       } else {
@@ -3918,7 +3920,9 @@ Future<int> actividadNoLeidas() async {
             n++;
           }
         }
-        return n;
+        // P-GES-81: el badge tiene UN solo significado —
+        // ops que necesitan revisión de quien mira.
+        return badgeActividad(necesitanRevision: n);
       } catch (_) {
         return 0;
       }
