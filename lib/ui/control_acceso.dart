@@ -141,10 +141,32 @@ class ControlAccesoScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (!AuthService().isOwner) {
+      // F2D-32 (083-14): la misma cabecera que ve el dueño
+      // y la denegación CON SALIDA — no un Center pelado sin
+      // camino de vuelta.
       return Scaffold(
         appBar: appBarIron(context, 'Usuarios'),
-        body: const Center(
-          child: Text('Solo el dueño puede gestionar los accesos.'),
+        body: Center(
+          child: Padding(
+            padding: const EdgeInsets.all(AppEspacio.lg),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Text(
+                  'Solo el dueño puede gestionar los accesos.',
+                  textAlign: TextAlign.center,
+                  style: AppTexto.cuerpo,
+                ),
+                const SizedBox(height: AppEspacio.md),
+                BotonSecundario(
+                  texto: 'Volver',
+                  icono: Icons.arrow_back_rounded,
+                  expandido: false,
+                  onPressed: () => Navigator.of(context).pop(),
+                ),
+              ],
+            ),
+          ),
         ),
       );
     }
