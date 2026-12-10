@@ -449,7 +449,12 @@ class AppColores {
   /// (0=exito 1=info 2=alerta 3=error 4=neutral 5=agotado).
   /// La enum vive en componentes; aquí el índice es el
   /// contrato para no crear dependencia circular.
+  /// P-GES-95 (B06-P26): el rango válido se ASEVERA — un
+  /// índice fuera de 0..5 cae al color de «agotado» en
+  /// release sin que nadie lo note; en debug revienta aquí.
   static Color chipTexto(int significado, bool oscuro) {
+    assert(significado >= 0 && significado <= 5,
+        'chipTexto: significado fuera de rango 0..5: $significado');
     switch (significado) {
       case 0:
         return oscuro ? chipExitoOscuro : exitoTextoClaro;
@@ -579,6 +584,11 @@ class AppColores {
   /// más allá de 4 personas, los colores rotan: la
   /// categórica distingue de un vistazo hasta 4.
   static Color colorEntrenador(BuildContext context, int indice) {
+    // P-GES-95 (B06-P26): el índice es una posición de la
+    // lista estable (>= 0); un negativo rotaría igual por el
+    // módulo, pero significaría un llamador roto — se
+    // asevera en debug en vez de disimularlo.
+    assert(indice >= 0, 'colorEntrenador: índice negativo: $indice');
     final oscuro = Theme.of(context).brightness == Brightness.dark;
     switch (indice % 4) {
       case 0:

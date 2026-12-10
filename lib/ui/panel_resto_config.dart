@@ -132,6 +132,10 @@ class _AjustesGymScreenState extends State<AjustesGymScreen> {
   }
 
   Future<void> _cargar() async {
+    // P-GES-89 (A-14): el reintento también pinta «cargando»
+    // (antes la pantalla seguía enseñando lo viejo sin señal
+    // mientras recargaba).
+    if (mounted) setState(() => _cargando = true);
     // (Yunque R2-X1) red de seguridad: la bandera baja
     // SIEMPRE (y el fallo queda en bitácora), también si una lectura local lanza a mitad
     // (spinner eterno: la clase de la ficha 2026-11-02;
@@ -154,6 +158,11 @@ class _AjustesGymScreenState extends State<AjustesGymScreen> {
     }
   }
 
+  /// P-GES-89 (A-18): cuántos textos base traía la carga —
+  /// guardar con CERO textos habiendo textos cargados es un
+  /// BORRADO y se confirma nombrándolo.
+  int _textosCargadosN = 0;
+
   Future<void> _cargarDatos() async {
     final aj = await LocalDb.instance.getAjustes();
     // Los métodos salen por la MISMA función que los lee
@@ -161,11 +170,20 @@ class _AjustesGymScreenState extends State<AjustesGymScreen> {
     final metodos = metodosAceptadosEfectivos(aj['metodos_aceptados']);
     _metEfectivo = metodos.efectivo;
     _metTransferencia = metodos.transferencia;
+    // P-GES-89 (A-14): la recarga SUSTITUYE las filas, no las
+    // suma: antes cada reintento añadía otra copia de cada
+    // texto (con controladores duplicados sin disponer).
+    for (final f in _filasTextos) {
+      f.dispose();
+    }
+    _filasTextos.clear();
     final textos = aj['textos_base'];
+    _textosCargadosN = 0;
     if (textos is Map) {
       for (final e in textos.entries) {
         _filasTextos
             .add(_FilaTextoBase('${e.key}', '${e.value ?? ''}'));
+        _textosCargadosN++;
       }
     }
     _firmaCargada = _firmaActual;
@@ -208,6 +226,25 @@ class _AjustesGymScreenState extends State<AjustesGymScreen> {
         for (final f in _filasTextos)
           (f.claveCtrl.text, f.textoCtrl.text),
       ]);
+      // P-GES-89 (A-18): guardar con cero textos habiendo
+      // textos cargados BORRA todos los textos base del gym:
+      // se confirma nombrando el borrado y su alcance, nunca
+      // sale en silencio como un guardado más.
+      if (textos.isEmpty && _textosCargadosN > 0) {
+        final confirma = await DialogoApp.confirmar(
+          context,
+          titulo: 'Borrar todos los textos base',
+          mensaje: 'Vas a guardar SIN textos base: se borran '
+              'los $_textosCargadosN textos guardados del gym '
+              '(textos_base quedará vacío). Esto se sincroniza '
+              'a todos los teléfonos.',
+          aceptar: 'Borrar y guardar',
+          cancelar: 'Cancelar',
+          icono: Icons.delete_forever_rounded,
+          peligro: true,
+        );
+        if (!confirma) return;
+      }
       await guardarConfigGym({
         'metodos_aceptados': metodos,
         // Argón lote 4 MEDIO: omitir la clave dejaba el valor
@@ -217,6 +254,7 @@ class _AjustesGymScreenState extends State<AjustesGymScreen> {
       // 1.26: lo guardado es la nueva firma (salir ya no
       // pregunta: no hay cambios sin guardar).
       _firmaCargada = _firmaActual;
+      _textosCargadosN = textos.length;
       if (mounted) {
         mostrarSnack(context, 'Ajustes guardados (se sincronizarán)', significado: SignificadoChip.exito);
       }
@@ -337,11 +375,14 @@ class _AjustesGymScreenState extends State<AjustesGymScreen> {
                       setState(() => _metTransferencia = v),
                 ),
                 if (!_metEfectivo && !_metTransferencia)
-                  const Text(
+                  Text(
                     'Debe quedar al menos un método encendido: '
                     'sin ninguno, la app ofrecería los dos por '
                     'defecto.',
-                    style: TextStyle(color: AppColores.error),
+                    // P-GES-95: rol *Texto resuelto por tema,
+                    // no el color de relleno crudo.
+                    style: AppTexto.cuerpo.copyWith(
+                        color: AppColores.errorTexto(context)),
                   ),
                 const SizedBox(height: 12),
                 const Text('Textos base', style: AppTexto.titulo),
@@ -353,40 +394,57 @@ class _AjustesGymScreenState extends State<AjustesGymScreen> {
                   style: AppTexto.secundario,
                 ),
                 const SizedBox(height: 8),
+                // P-GES-89 (B-03): cada texto base se edita
+                // como TARJETA propia y legible: cabecera con
+                // su nombre (o «Texto sin nombre») y quitar a
+                // la derecha; debajo, nombre y texto a lo ancho.
                 for (var i = 0; i < _filasTextos.length; i++)
                   Padding(
                     padding:
                         const EdgeInsets.only(bottom: AppEspacio.sm),
-                    child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Expanded(
-                          flex: 2,
-                          child: CampoTexto(
+                    child: Tarjeta(
+                      padding: const EdgeInsets.all(AppEspacio.md),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  _filasTextos[i]
+                                          .claveCtrl
+                                          .text
+                                          .trim()
+                                          .isEmpty
+                                      ? 'Texto sin nombre'
+                                      : 'Texto «${_filasTextos[i].claveCtrl.text.trim()}»',
+                                  style: AppTexto.subtitulo,
+                                ),
+                              ),
+                              IconButton(
+                                icon: const Icon(Icons.close_rounded),
+                                tooltip: 'Quitar este texto',
+                                onPressed: () => setState(() {
+                                  _filasTextos[i].dispose();
+                                  _filasTextos.removeAt(i);
+                                }),
+                              ),
+                            ],
+                          ),
+                          CampoTexto(
                             controller: _filasTextos[i].claveCtrl,
                             etiqueta: 'Nombre',
                             hint: 'saludo',
                             onChanged: (_) => setState(() {}),
                           ),
-                        ),
-                        const SizedBox(width: AppEspacio.sm),
-                        Expanded(
-                          flex: 3,
-                          child: CampoTexto(
+                          const SizedBox(height: AppEspacio.sm),
+                          CampoTexto(
                             controller: _filasTextos[i].textoCtrl,
                             etiqueta: 'Texto',
                             onChanged: (_) => setState(() {}),
                           ),
-                        ),
-                        IconButton(
-                          icon: const Icon(Icons.close_rounded),
-                          tooltip: 'Quitar este texto',
-                          onPressed: () => setState(() {
-                            _filasTextos[i].dispose();
-                            _filasTextos.removeAt(i);
-                          }),
-                        ),
-                      ],
+                        ],
+                      ),
                     ),
                   ),
                 Align(
@@ -621,14 +679,26 @@ class CopiaSeguridadScreen extends StatefulWidget {
   State<CopiaSeguridadScreen> createState() => _CopiaSeguridadScreenState();
 }
 
+/// P-GES-89 (B-07): fase ÚNICA y visible del flujo de la
+/// copia — el texto del botón y su bloqueo salen de aquí,
+/// no de banderas sueltas que podían contradecirse.
+enum _FaseCopia { libre, esperandoSync, creando, verificando, compartiendo }
+
 class _CopiaSeguridadScreenState extends State<CopiaSeguridadScreen> {
   int _pendientes = -1;
-  bool _exportando = false;
 
-  /// 1.36 H-C3 (136-1047, GF-083): la copia espera a que
-  /// termine una sincronización en curso.
-  bool _esperandoSync = false;
-  bool _verificando = false;
+  /// P-GES-89 (B-06): carga inicial con estado REAL y error
+  /// PROPIO por lectura (pendientes y registro son dos
+  /// fuentes: cada una carga, falla y reintenta por su lado;
+  /// «Exportar» queda deshabilitado hasta que ambas resuelven).
+  bool _cargando = true;
+  bool _errorPendientes = false;
+  bool _errorRegistro = false;
+
+  _FaseCopia _fase = _FaseCopia.libre;
+  bool get _exportando => _fase != _FaseCopia.libre;
+  bool get _esperandoSync => _fase == _FaseCopia.esperandoSync;
+  bool get _verificando => _fase == _FaseCopia.verificando;
 
   /// Módulo 6 (1.19): trazabilidad de copias. Registro local (meta
   /// `copias_seguridad`, últimas 10): fecha, tamaño, versión,
@@ -661,27 +731,63 @@ class _CopiaSeguridadScreenState extends State<CopiaSeguridadScreen> {
   }
 
   Future<void> _cargar() async {
-    try {
-      final p = await LocalDb.instance.countPendingOps();
-      if (mounted) setState(() => _pendientes = p);
-    } catch (_) {}
-    try {
-      final raw = await LocalDb.instance.getMeta('copias_seguridad');
-      if (raw != null && raw.isNotEmpty && mounted) {
-        setState(() {
-          _registro = (jsonDecode(raw) as List)
-              .map((e) => Map<String, dynamic>.from(e as Map))
-              .toList();
-        });
+    // P-GES-89 (A-01/A-02): dos lecturas INDEPENDIENTES, cada
+    // una con su estado: mientras cargan, «Exportar» está
+    // deshabilitado (antes se podía exportar a mitad de la
+    // lectura inicial y el registro recién leído pisaba la
+    // entrada nueva); si una falla, lo dice ella, con su
+    // reintento, sin disfrazarse de «—» ni de registro vacío.
+    if (mounted) {
+      setState(() {
+        _cargando = true;
+        _errorPendientes = false;
+        _errorRegistro = false;
+      });
+    }
+    final cargaPendientes = () async {
+      try {
+        final p = await LocalDb.instance.countPendingOps();
+        if (mounted) setState(() => _pendientes = p);
+      } catch (e) {
+        AppLog.error('copia_seguridad', 'carga_pendientes_fallo',
+            d: '$e');
+        if (mounted) setState(() => _errorPendientes = true);
       }
-    } catch (_) {}
+    }();
+    final cargaRegistro = () async {
+      try {
+        final raw = await LocalDb.instance.getMeta('copias_seguridad');
+        if (raw != null && raw.isNotEmpty && mounted) {
+          setState(() {
+            _registro = (jsonDecode(raw) as List)
+                .map((e) => Map<String, dynamic>.from(e as Map))
+                .toList();
+          });
+        }
+      } catch (e) {
+        AppLog.error('copia_seguridad', 'carga_registro_fallo',
+            d: '$e');
+        if (mounted) setState(() => _errorRegistro = true);
+      }
+    }();
+    await Future.wait([cargaPendientes, cargaRegistro]);
+    if (mounted) setState(() => _cargando = false);
   }
 
-  Future<void> _guardarRegistro() async {
+  /// P-GES-89 (A-03): guardar el registro DEVUELVE el
+  /// desenlace — antes el catch vacío dejaba a la interfaz
+  /// enseñando una entrada como persistida aunque la
+  /// escritura en LocalDb hubiera fallado.
+  Future<bool> _guardarRegistro() async {
     try {
       await LocalDb.instance
           .setMeta('copias_seguridad', jsonEncode(_registro));
-    } catch (_) {}
+      return true;
+    } catch (e) {
+      AppLog.error('copia_seguridad', 'guardar_registro_fallo',
+          d: '$e');
+      return false;
+    }
   }
 
   String _tamano(int bytes) {
@@ -704,12 +810,14 @@ class _CopiaSeguridadScreenState extends State<CopiaSeguridadScreen> {
   }
 
   Future<void> _exportar() async {
-    setState(() => _exportando = true);
+    if (_fase != _FaseCopia.libre || _cargando) return;
+    setState(() => _fase = _FaseCopia.creando);
     try {
       // 1.14 (M6.30): la copia en frío vive en exportarCopiaFria.
       final destino = await exportarCopiaFria(onEsperandoSync: () {
-        if (mounted) setState(() => _esperandoSync = true);
+        if (mounted) setState(() => _fase = _FaseCopia.esperandoSync);
       });
+      if (mounted) setState(() => _fase = _FaseCopia.verificando);
       final tamano = await destino.length();
       await registrarAccionMantenimiento(
           'f5_exportar_copia', {'pendientes_al_exportar': _pendientes});
@@ -756,14 +864,32 @@ class _CopiaSeguridadScreenState extends State<CopiaSeguridadScreen> {
           );
         }
       }
-      await _guardarRegistro();
+      // P-GES-89 (A-06): el registro anota el RESULTADO de
+      // compartir (compartida / hoja cancelada / no
+      // compartida) — antes la entrada nacía sin destino y
+      // «quedó registrada» no decía si salió del teléfono.
       if (compartir) {
-        await Share.shareXFiles([XFile(destino.path)],
+        if (mounted) setState(() => _fase = _FaseCopia.compartiendo);
+        final resultado = await Share.shareXFiles([XFile(destino.path)],
             text:
                 'Copia de seguridad Iron Body Gym (solo BD, sin fotos).');
-      } else if (mounted) {
+        entrada['compartida'] =
+            resultado.status == ShareResultStatus.success;
+        entrada['compartir_resultado'] = resultado.status.name;
+      } else {
+        entrada['compartida'] = false;
+        entrada['compartir_resultado'] = 'no_compartida';
+        if (mounted) {
+          mostrarSnack(context,
+              'Copia guardada en el teléfono, sin compartir.',
+              significado: SignificadoChip.alerta);
+        }
+      }
+      // El registro se guarda DESPUÉS de compartir, ya con el
+      // resultado anotado; si la escritura falla, se dice.
+      if (!await _guardarRegistro() && mounted) {
         mostrarSnack(context,
-            'Copia guardada en el teléfono, sin compartir.',
+            'La copia se creó, pero su registro no se pudo guardar en este teléfono.',
             significado: SignificadoChip.alerta);
       }
     } catch (e) {
@@ -772,10 +898,7 @@ class _CopiaSeguridadScreenState extends State<CopiaSeguridadScreen> {
       }
     } finally {
       if (mounted) {
-        setState(() {
-          _exportando = false;
-          _esperandoSync = false;
-        });
+        setState(() => _fase = _FaseCopia.libre);
       }
     }
   }
@@ -825,8 +948,14 @@ class _CopiaSeguridadScreenState extends State<CopiaSeguridadScreen> {
 
   Future<void> _verificar() async {
     final copia = _ultimaCopia;
-    if (copia == null) return;
-    setState(() => _verificando = true);
+    if (copia == null || _fase != _FaseCopia.libre) return;
+    // P-GES-89: la verificación nueva LIMPIA el resultado
+    // anterior al empezar — si esta falla, no queda visible
+    // la tarjeta de éxito de la anterior como si fuera suya.
+    setState(() {
+      _fase = _FaseCopia.verificando;
+      _ultimaVerificacion = null;
+    });
     try {
       final conteos = await _conteosDeCopia(copia);
       await registrarAccionMantenimiento(
@@ -838,16 +967,27 @@ class _CopiaSeguridadScreenState extends State<CopiaSeguridadScreen> {
           if (entrada != null) {
             entrada['verificada'] = true;
             entrada['registros'] = conteos;
+            entrada.remove('verificacion_error');
           }
         });
       }
-      await _guardarRegistro();
+      if (!await _guardarRegistro() && mounted) {
+        mostrarSnack(context,
+            'Verificada, pero el registro no se pudo guardar en este teléfono.',
+            significado: SignificadoChip.alerta);
+      }
     } catch (e) {
+      final entrada = _entradaVerificando;
+      if (entrada != null) {
+        entrada['verificada'] = false;
+        entrada['verificacion_error'] = '$e';
+        await _guardarRegistro();
+      }
       if (mounted) {
         mostrarSnack(context, 'No se pudo verificar: ${mensajeErrorAmable(e)}', significado: SignificadoChip.error);
       }
     } finally {
-      if (mounted) setState(() => _verificando = false);
+      if (mounted) setState(() => _fase = _FaseCopia.libre);
     }
   }
 
@@ -870,11 +1010,31 @@ class _CopiaSeguridadScreenState extends State<CopiaSeguridadScreen> {
               children: [
                 const Text(kAvisoCopiaFria, style: AppTexto.cuerpo),
                 const SizedBox(height: 8),
-                Text(
-                  'Operaciones pendientes de subir ahora: '
-                  '${_pendientes < 0 ? '—' : _pendientes}',
-                  style: AppTexto.cuerpo,
-                ),
+                // P-GES-89 (B-06): el contador dice su estado —
+                // cargando, error con reintento o la cifra.
+                if (_cargando)
+                  const Text('Leyendo operaciones pendientes…',
+                      style: AppTexto.cuerpo)
+                else if (_errorPendientes)
+                  Row(
+                    children: [
+                      const Expanded(
+                        child: Text(
+                            'Operaciones pendientes: no se pudieron leer.',
+                            style: AppTexto.cuerpo),
+                      ),
+                      TextButton(
+                        onPressed: _cargar,
+                        child: const Text('Reintentar'),
+                      ),
+                    ],
+                  )
+                else
+                  Text(
+                    'Operaciones pendientes de subir ahora: '
+                    '$_pendientes',
+                    style: AppTexto.cuerpo,
+                  ),
                 const SizedBox(height: 4),
                 const Text(
                   'La copia incluye solo la base de datos, sin fotos '
@@ -889,15 +1049,36 @@ class _CopiaSeguridadScreenState extends State<CopiaSeguridadScreen> {
           // (1.36 H-B4 136-863) exportar, verificar y compartir
           // son pasos distintos: el botón dice en cuál está.
           BotonPrimario(
-            texto: _esperandoSync
-                ? 'Esperando a la sincronización…'
-                : _exportando
-                    ? 'Exportando…'
-                    : 'Exportar copia',
+            // P-GES-89 (B-07): el texto sale de la FASE única.
+            texto: switch (_fase) {
+              _FaseCopia.esperandoSync =>
+                'Esperando a la sincronización…',
+              _FaseCopia.creando => 'Creando la copia…',
+              _FaseCopia.verificando => 'Verificando la copia…',
+              _FaseCopia.compartiendo => 'Compartiendo…',
+              _FaseCopia.libre => 'Exportar copia',
+            },
             cargando: _exportando,
-            onPressed:
-                (_exportando || _verificando) ? null : _exportar,
+            // P-GES-89 (A-02): deshabilitado mientras la
+            // carga inicial no ha resuelto ambas fuentes.
+            onPressed: (_exportando || _cargando) ? null : _exportar,
           ),
+          if (_errorRegistro) ...[
+            const SizedBox(height: 8),
+            Row(
+              children: [
+                const Expanded(
+                  child: Text(
+                      'El registro de copias no se pudo leer.',
+                      style: AppTexto.secundario),
+                ),
+                TextButton(
+                  onPressed: _cargar,
+                  child: const Text('Reintentar'),
+                ),
+              ],
+            ),
+          ],
           const SizedBox(height: 4),
           const Text(
             'Al exportar, la copia se verifica sola antes de '
@@ -983,6 +1164,16 @@ class _CopiaSeguridadScreenState extends State<CopiaSeguridadScreen> {
                       if (r['registros'] is Map)
                         Text(
                           'Registros: ${(r['registros'] as Map).entries.map((e) => '${e.key} ${e.value}').join(' · ')}',
+                          style: AppTexto.secundario,
+                        ),
+                      // P-GES-89 (A-06): el resultado de
+                      // compartir queda en la entrada.
+                      if (r['compartir_resultado'] != null)
+                        Text(
+                          r['compartida'] == true
+                              ? 'Compartida fuera del teléfono'
+                              : 'No salió del teléfono '
+                                  '(${r['compartir_resultado']})',
                           style: AppTexto.secundario,
                         ),
                     ],

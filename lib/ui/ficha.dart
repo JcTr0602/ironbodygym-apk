@@ -1853,13 +1853,31 @@ class _FichaScreenState extends State<FichaScreen> {
   /// Fuentes: 1) meta local (inmediata, offline); 2) espejo de pagos con
   /// metodo='cortesia' del año actual, hora de La Habana (autoritativo
   /// tras sincronizar).
-  Future<Map<String, dynamic>?> _regaloDelAnio(int clienteId) {
+  Future<Map<String, dynamic>?> _regaloDelAnio(int clienteId) async {
     // Argón Clientes #7: UNA sola fuente (negocio.dart), con
     // respaldo en el espejo de pagos. La copia local de aquí
     // reconstruía el «vencía el» restando 30 días fijos al
     // nuevo vencimiento: falso si el cliente estaba vencido
     // (el regalo sumó desde hoy) y con desfase de 1 día en
     // los cambios de horario de verano.
+    // P-GES-86: el criterio es el ÚNICO compartido con la
+    // pantalla de Cumpleaños y juzga por OCURRENCIA (la fecha
+    // de celebración vigente), no por año civil. Sin fila o
+    // sin nacimiento no hay ocurrencia computable: se cae a
+    // la lectura legada por año, que sigue leyendo las claves
+    // y cortesías de siempre.
+    try {
+      final filas =
+          await LocalDb.instance.mirrorPorIds('clientes', [clienteId]);
+      if (filas.isNotEmpty) {
+        final ocurrencia =
+            ocurrenciaCumpleVigente(filas.first, ahoraHabana());
+        if (ocurrencia != null) {
+          return regaloCumpleDeOcurrencia(
+              clienteId, ocurrenciaIsoDe(ocurrencia));
+        }
+      }
+    } catch (_) {}
     return regaloCumpleDelAnio(clienteId);
   }
 
@@ -2467,43 +2485,123 @@ class _FichaScreenState extends State<FichaScreen> {
       ),
     );
     if (confirmar != true || !mounted) return;
-    // a) Actualización optimista en el espejo local.
-    await LocalDb.instance
-        .updateMirrorPagadoHasta(widget.clienteId, nuevoHasta);
-    // b) Encolar la operación para el servidor.
-    // v1.3.3 (Argón): incluir 'fecha' para que el servidor use el día del
-    // regalo, no el día de la sincronización (desfase si se regala offline).
+    // P-GES-86: re-chequeo triestado del candado por
+    // ocurrencia ANTES de aplicar (la foto _regaloAnio pudo
+    // quedar vieja con la ficha abierta): null = no se pudo
+    // comprobar → no se aplica; true = ya regalado → reenvío.
+    final ocurrencia = ocurrenciaCumpleVigente(c, ahoraHabana());
+    final ocurrenciaIso =
+        ocurrencia != null ? ocurrenciaIsoDe(ocurrencia) : null;
+    if (ocurrenciaIso != null) {
+      final aplicado =
+          await regaloCumpleOcurrenciaAplicado(widget.clienteId, ocurrenciaIso);
+      if (!mounted) return;
+      if (aplicado == null) {
+        mostrarSnack(context,
+            'No se pudo comprobar el regalo de este cumpleaños. No se aplicó nada; inténtalo de nuevo.',
+            significado: SignificadoChip.error);
+        return;
+      }
+      if (aplicado) {
+        _regaloAnio = await _regaloDelAnio(widget.clienteId);
+        if (!mounted) return;
+        await _reenviarWhatsApp();
+        return;
+      }
+    }
+    // P-GES-86: aplicación ATÓMICA — espejo, op, procedencia
+    // y candado por ocurrencia en UNA transacción local, con
+    // relectura del candado y del vencimiento DENTRO de ella
+    // (antes eran awaits sueltos: un corte a mitad dejaba el
+    // regalo a medias y el nuevo «hasta» salía de una foto
+    // vieja). Mismo patrón que la pantalla de Cumpleaños.
     final opUuidRegalo = const Uuid().v4();
-    await LocalDb.instance.queueOp(
-      opUuid: opUuidRegalo,
-      tipo: 'regalar_mes_cumpleanos',
-      payload: {
-        'cliente_id': widget.clienteId,
-        'fecha': isoHabana(ahoraHabana()).substring(0, 10), // v1.3.3 (Argón): fecha de negocio en hora de La Habana, no DateTime.now() crudo
-      },
-    );
-    // b1) YS-5 (H5 de la revisión de Argón): el regalo sella
-    // SU op como autora del vencimiento que acaba de pintar
-    // (ver el mismo paso en cumpleanos.dart).
-    await LocalDb.instance
-        .registrarProcedenciaPago(widget.clienteId, opUuidRegalo);
-    // b2) Guardar datos del mensaje para reenvíos futuros (candado local).
-    final anio = '${ahoraHabana().year}';
-    await LocalDb.instance.setMeta(
-        'regalo_cumple_${widget.clienteId}_$anio',
-        jsonEncode(
-            {'anterior': pagadoHastaActual, 'nuevo': nuevoHasta}));
+    final claveCandado = ocurrenciaIso != null
+        ? claveRegaloCumpleOcurrencia(widget.clienteId, ocurrenciaIso)
+        : 'regalo_cumple_${widget.clienteId}_${ahoraHabana().year}';
+    var aplicadoEnTxn = false;
+    String? hastaPrevioTxn;
+    var nuevoHastaFinal = nuevoHasta;
+    try {
+      final d = await LocalDb.instance.db;
+      await d.transaction((txn) async {
+        final clavesCandado = <String>[
+          claveCandado,
+          if (ocurrenciaIso != null)
+            for (final a in aniosLegadosRegaloCumple(ocurrenciaIso))
+              'regalo_cumple_${widget.clienteId}_$a',
+        ];
+        for (final k in clavesCandado) {
+          if (await LocalDb.instance.getMeta(k, txn: txn) != null) {
+            aplicadoEnTxn = true;
+            return;
+          }
+        }
+        final filasCli = await txn.query('clientes',
+            where: 'id=?', whereArgs: [widget.clienteId], limit: 1);
+        if (filasCli.isNotEmpty) {
+          try {
+            final data = jsonDecode('${filasCli.first['data']}')
+                as Map<String, dynamic>;
+            hastaPrevioTxn = data['pagado_hasta'] as String?;
+          } catch (_) {}
+        }
+        nuevoHastaFinal = previewHastaDias(hastaPrevioTxn, 30);
+        // a) Actualización optimista en el espejo local.
+        await LocalDb.instance.updateMirrorPagadoHasta(
+            widget.clienteId, nuevoHastaFinal,
+            txn: txn);
+        // b) Encolar la operación para el servidor.
+        // v1.3.3 (Argón): incluir 'fecha' para que el servidor use el día del
+        // regalo, no el día de la sincronización (desfase si se regala offline).
+        await LocalDb.instance.queueOp(
+          opUuid: opUuidRegalo,
+          tipo: 'regalar_mes_cumpleanos',
+          payload: {
+            'cliente_id': widget.clienteId,
+            'fecha': isoHabana(ahoraHabana()).substring(0, 10),
+          },
+          txn: txn,
+        );
+        // b1) YS-5 (H5 de la revisión de Argón): el regalo sella
+        // SU op como autora del vencimiento que acaba de pintar
+        // (ver el mismo paso en cumpleanos.dart).
+        await LocalDb.instance.registrarProcedenciaPago(
+            widget.clienteId, opUuidRegalo,
+            txn: txn);
+        // b2) Candado local: por OCURRENCIA (P-GES-86).
+        await LocalDb.instance.setMeta(
+            claveCandado,
+            jsonEncode(
+                {'anterior': hastaPrevioTxn, 'nuevo': nuevoHastaFinal}),
+            executor: txn);
+      });
+    } catch (_) {
+      if (mounted) {
+        mostrarSnack(context,
+            'No se pudo aplicar el regalo. Inténtalo de nuevo.',
+            significado: SignificadoChip.error);
+      }
+      return;
+    }
+    if (aplicadoEnTxn) {
+      _regaloAnio = await _regaloDelAnio(widget.clienteId);
+      if (!mounted) return;
+      await _reenviarWhatsApp();
+      return;
+    }
     // c) Disparar sincronización sin esperar.
     unawaited(SyncEngine.instance.push());
     if (!mounted) return;
     _cargar();
-    // d) Mostrar INMEDIATAMENTE el diálogo de WhatsApp.
+    // d) Mostrar INMEDIATAMENTE el diálogo de WhatsApp, con
+    // el vencimiento que la transacción dejó de verdad.
+    final anteriorFinal = hastaPrevioTxn ?? pagadoHastaActual;
     await _mostrarDialogoWhatsApp(
       nombre: nombre,
-      hastaFmt: _fmtFechaLarga(nuevoHasta),
-      anteriorFmt: (pagadoHastaActual != null &&
-              pagadoHastaActual.length >= 10)
-          ? _fmtFechaLarga(pagadoHastaActual)
+      hastaFmt: _fmtFechaLarga(nuevoHastaFinal),
+      anteriorFmt: (anteriorFinal != null && anteriorFinal.length >= 10)
+          ? _fmtFechaLarga(anteriorFinal)
           : null,
     );
   }

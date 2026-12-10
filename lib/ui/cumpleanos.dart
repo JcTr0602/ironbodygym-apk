@@ -70,6 +70,11 @@ class _CumpleanosScreenState extends State<CumpleanosScreen>
   }
   Set<String> _felicitados = {};
   Set<int> _regaladosAnio = {};
+
+  /// P-GES-86: la comprobación de regalos de la carga FALLÓ
+  /// (triestado): nadie se pinta «no regalado» y el botón de
+  /// regalar queda deshabilitado hasta verificar de verdad.
+  bool _falloRegalos = false;
   // N141-06-03: estados de la pestaña del mes juzgados
   // con el AÑO MIRADO (_anioSel), en sets paralelos a
   // los del año en curso: mirando otro año, las tarjetas
@@ -185,11 +190,19 @@ class _CumpleanosScreenState extends State<CumpleanosScreen>
       // check local — regla crítica de Argón).
       // 1.36 H-C1 (136-593): UNA sola pasada de consultas
       // para todos los ids (antes, 2 consultas por cliente).
-      final ids = <int>{
-        for (final c in [...proximos, ...mes])
-          (c['id'] as num?)?.toInt() ?? 0,
-      }..removeWhere((i) => i <= 0);
-      final regalados = await _regaladosDelAnio(ids, anioFijado);
+      // P-GES-86: los regalos se juzgan por OCURRENCIA (la
+      // fecha de celebración de cada tarjeta), no por año
+      // civil: cada id viaja con SU ocurrencia ISO.
+      final hoyCarga = ahoraHabana();
+      final ocurrenciasProx = <int, String>{
+        for (final c in proximos)
+          if (((c['id'] as num?)?.toInt() ?? 0) > 0)
+            (c['id'] as num).toInt(): ocurrenciaIsoDe(DateTime.utc(
+                    hoyCarga.year, hoyCarga.month, hoyCarga.day)
+                .add(Duration(
+                    days: (c['_dias_para'] as num?)?.toInt() ?? 0))),
+      };
+      final regalados = await _regaladosPorOcurrencia(ocurrenciasProx);
       // N141-06-03: los estados de la pestaña del mes se
       // cargan TAMBIÉN para el año MIRADO (_anioSel): con
       // solo el año en curso, mirando enero de 2027 un
@@ -204,20 +217,27 @@ class _CumpleanosScreenState extends State<CumpleanosScreen>
           felicitadosMes.add(clave);
         }
       }
-      final idsMes = <int>{
-        for (final c in mes) (c['id'] as num?)?.toInt() ?? 0,
-      }..removeWhere((i) => i <= 0);
+      final ocurrenciasMes = <int, String>{
+        for (final c in mes)
+          if (((c['id'] as num?)?.toInt() ?? 0) > 0)
+            (c['id'] as num).toInt(): ocurrenciaIsoDe(DateTime.utc(
+                _anioSel, _mesSel, (c['_dia'] as num?)?.toInt() ?? 1)),
+      };
       final regaladosMes =
-          await _regaladosDelAnio(idsMes, anioMirado);
+          await _regaladosPorOcurrencia(ocurrenciasMes);
       if (!mounted || gen != _cargaGen) return;
       if (mounted) {
         setState(() {
           _proximos = proximos;
           _mes = mes;
           _felicitados = felicitados;
-          _regaladosAnio = regalados;
+          // P-GES-86: null = NO SE PUDO COMPROBAR — los sets
+          // quedan vacíos pero _falloRegalos bloquea regalar:
+          // un error de lectura jamás se pinta «no regalado».
+          _regaladosAnio = regalados ?? {};
           _felicitadosMes = felicitadosMes;
-          _regaladosMes = regaladosMes;
+          _regaladosMes = regaladosMes ?? {};
+          _falloRegalos = regalados == null || regaladosMes == null;
           _cargando = false;
         });
       }
@@ -231,69 +251,85 @@ class _CumpleanosScreenState extends State<CumpleanosScreen>
     }
   }
 
-  /// 1.36 H-C1 (136-593): los regalados del año para un
-  /// conjunto de clientes, con las MISMAS dos fuentes que
-  /// [_regaloAplicado] (meta anual + pagos de cortesía del
-  /// año que no sean canje de premios) pero en una sola
-  /// pasada de consultas.
-  Future<Set<int>> _regaladosDelAnio(
-      Set<int> ids, String anio) async {
-    final out = <int>{};
-    if (ids.isEmpty) return out;
+  /// P-GES-86: los regalados de un conjunto de clientes, cada
+  /// uno juzgado por SU ocurrencia (mapa id → ocurrencia ISO),
+  /// con el MISMO criterio que [regaloCumpleOcurrenciaAplicado]
+  /// (candado por ocurrencia + claves legadas por año +
+  /// cortesías dentro de la ventana de la ocurrencia) pero en
+  /// una sola pasada de consultas. Devuelve null si CUALQUIER
+  /// lectura falla: el llamador NO pinta «no regalado» sobre
+  /// un error (antes el catch devolvía el conjunto parcial o
+  /// vacío y un fallo de BD habilitaba un segundo regalo).
+  Future<Set<int>?> _regaladosPorOcurrencia(
+      Map<int, String> ocurrencias) async {
+    if (ocurrencias.isEmpty) return {};
     try {
       final d = await LocalDb.instance.db;
-      final claves = [for (final id in ids) 'regalo_cumple_${id}_$anio'];
+      final out = <int>{};
+      final clavesPorId = <String, int>{};
+      ocurrencias.forEach((id, iso) {
+        clavesPorId[claveRegaloCumpleOcurrencia(id, iso)] = id;
+        for (final a in aniosLegadosRegaloCumple(iso)) {
+          clavesPorId['regalo_cumple_${id}_$a'] = id;
+        }
+      });
+      final claves = clavesPorId.keys.toList();
       final metas = await d.rawQuery(
           'SELECT k FROM meta WHERE k IN '
           '(${List.filled(claves.length, '?').join(',')})',
           claves);
       for (final m in metas) {
-        final k = '${m['k']}';
-        final id = int.tryParse(
-            k.substring('regalo_cumple_'.length, k.length - anio.length - 1));
+        final id = clavesPorId['${m['k']}'];
         if (id != null) out.add(id);
       }
+      final ids = ocurrencias.keys.toList();
       final filas = await d.rawQuery(
           'SELECT cliente_id, data FROM pagos WHERE metodo = ? '
-          'AND fecha LIKE ? AND cliente_id IN '
+          'AND cliente_id IN '
           '(${List.filled(ids.length, '?').join(',')})',
-          ['cortesia', '$anio%', ...ids]);
+          ['cortesia', ...ids]);
       for (final f in filas) {
-        try {
-          final p = jsonDecode('${f['data']}') as Map<String, dynamic>;
-          if (p['periodo'] == 'personalizado') continue;
-        } catch (_) {
-          continue;
-        }
         final id = (f['cliente_id'] as num?)?.toInt() ?? 0;
-        if (id > 0) out.add(id);
+        final iso = ocurrencias[id];
+        if (id <= 0 || iso == null || out.contains(id)) continue;
+        final p = jsonDecode('${f['data']}') as Map<String, dynamic>;
+        if (p['periodo'] == 'personalizado') continue;
+        final ocurrencia = DateTime.tryParse(iso);
+        final dia =
+            DateTime.tryParse(fechaNegocioHabana('${p['fecha'] ?? ''}'));
+        if (ocurrencia == null || dia == null) continue;
+        if (dia.difference(ocurrencia).inDays.abs() <= 45) out.add(id);
       }
-    } catch (_) {}
-    return out;
-  }
-
-  /// ¿Ya se regaló el mes este año? Verifica la operación real en BD:
-  /// meta local + pagos de cortesía (igual que FichaScreen).
-  /// NUNCA usa el check "Felicitado" (Argón).
-  /// 1.39 G3-02: devuelve null si la LECTURA del candado falla —
-  /// el llamador bloquea la aplicación con error visible en vez
-  /// de aplicar sobre un «no regalado» inventado (fail-open).
-  Future<bool?> _regaloAplicado(int clienteId) async {
-    try {
-      return await regaloAplicadoDesdeLecturas(
-        leerMeta: () async =>
-            await LocalDb.instance
-                .getMeta('regalo_cumple_${clienteId}_$_anio') !=
-            null,
-        leerCortesias: () async =>
-            (await LocalDb.instance
-                    .pagosCortesiaClienteAnio(clienteId, _anio))
-                .isNotEmpty,
-      );
+      return out;
     } catch (_) {
       return null;
     }
   }
+
+  /// La ocurrencia (ISO) de la tarjeta tocada: en Próximos,
+  /// hoy + `_dias_para`; en la pestaña del mes, el día mirado
+  /// del mes/año elegidos. Es la identidad del regalo
+  /// (P-GES-86): la misma ocurrencia dic/ene comparte clave.
+  String _ocurrenciaDeFila(Map<String, dynamic> c) {
+    final diasPara = (c['_dias_para'] as num?)?.toInt();
+    if (diasPara != null) {
+      final hoy = ahoraHabana();
+      return ocurrenciaIsoDe(
+          DateTime.utc(hoy.year, hoy.month, hoy.day)
+              .add(Duration(days: diasPara)));
+    }
+    final dia = (c['_dia'] as num?)?.toInt() ?? 1;
+    return ocurrenciaIsoDe(DateTime.utc(_anioSel, _mesSel, dia));
+  }
+
+  /// ¿Ya se regaló el mes para ESTA ocurrencia? Criterio
+  /// ÚNICO compartido con la ficha ([regaloCumpleOcurrenciaAplicado]
+  /// en negocio.dart). NUNCA usa el check "Felicitado" (Argón).
+  /// Devuelve null si la LECTURA del candado falla — el
+  /// llamador bloquea la aplicación con error visible en vez
+  /// de aplicar sobre un «no regalado» inventado (fail-open).
+  Future<bool?> _regaloAplicado(int clienteId, String ocurrenciaIso) =>
+      regaloCumpleOcurrenciaAplicado(clienteId, ocurrenciaIso);
 
   /// Marca o desmarca «Felicitado». [anio] es el año de
   /// la clave cuando la marca nace en la pestaña del mes
@@ -361,19 +397,23 @@ class _CumpleanosScreenState extends State<CumpleanosScreen>
     if (!mounted) return false;
     final r = await showDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('¿Se envió la felicitación?'),
-        content: Text(detalle ??
+      // P-GES-95 (GES-085 A-15/B-06): diálogo de la casa, sin
+      // AlertDialog crudo.
+      builder: (ctx) => DialogoApp(
+        titulo: '¿Se envió la felicitación?',
+        iconoTitulo: Icons.chat_rounded,
+        contenido: Text(detalle ??
             'WhatsApp se abrió con el mensaje listo '
                 'para $nombre. Solo se marca «Felicitado» si '
                 'confirmas que lo enviaste.'),
-        actions: [
+        acciones: [
           TextButton(
               onPressed: () => Navigator.pop(ctx, false),
               child: const Text('No lo envié')),
-          FilledButton(
-              onPressed: () => Navigator.pop(ctx, true),
-              child: const Text('Sí, enviado')),
+          BotonPrimario(
+              texto: 'Sí, enviado',
+              expandido: false,
+              onPressed: () => Navigator.pop(ctx, true)),
         ],
       ),
     );
@@ -393,11 +433,14 @@ class _CumpleanosScreenState extends State<CumpleanosScreen>
     if (!mounted) return null;
     return showDialog<String>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('🎁 Regalo aplicado'),
-        content: Text('El mes de regalo ya quedó aplicado a '
+      // P-GES-95 (GES-085 A-15/B-06): DialogoApp con icono
+      // del sistema, sin emoji en el título ni en el botón.
+      builder: (ctx) => DialogoApp(
+        titulo: 'Regalo aplicado',
+        iconoTitulo: Icons.card_giftcard_rounded,
+        contenido: Text('El mes de regalo ya quedó aplicado a '
             '$nombre. ¿Cómo quieres enviarle la felicitación?'),
-        actions: [
+        acciones: [
           TextButton(
               onPressed: () => Navigator.pop(ctx),
               child: const Text('Ahora no')),
@@ -405,7 +448,7 @@ class _CumpleanosScreenState extends State<CumpleanosScreen>
               onPressed: () => Navigator.pop(ctx, 'texto'),
               child: const Text('Abrir WhatsApp')),
           BotonPrimario(
-            texto: 'Enviar con tarjeta 🎂',
+            texto: 'Enviar con tarjeta',
             onPressed: () => Navigator.pop(ctx, 'tarjeta'),
             expandido: false,
           ),
@@ -447,7 +490,14 @@ class _CumpleanosScreenState extends State<CumpleanosScreen>
     // las dos fechas; el saludo pelado solo va cuando aún no
     // hay regalo (antes, felicitar tras regalar dejaba al
     // cliente sin enterarse del mes ni de su nuevo vencimiento).
-    final regalo = await regaloCumpleDelAnio(id);
+    // P-GES-86: el dato sale del criterio ÚNICO por
+    // ocurrencia (con la lectura legada por año de respaldo
+    // si la fila no trae nacimiento computable).
+    final ocurrenciaFelicitar = ocurrenciaCumpleVigente(c, ahoraHabana());
+    final regalo = ocurrenciaFelicitar != null
+        ? await regaloCumpleDeOcurrencia(
+            id, ocurrenciaIsoDe(ocurrenciaFelicitar))
+        : await regaloCumpleDelAnio(id);
     final mensaje = regalo != null
         ? mensajeCumpleConRegalo(
             nombre: nombre,
@@ -503,11 +553,14 @@ class _CumpleanosScreenState extends State<CumpleanosScreen>
     // Misma clase que #10-4: la clave anual del regalo debe usar
     // el año actual, no el de cuando se abrió la pantalla.
     _anio = '${ahoraHabana().year}';
+    // P-GES-86: la identidad del regalo es la OCURRENCIA de
+    // esta tarjeta, no el año civil en curso.
+    final ocurrenciaIso = _ocurrenciaDeFila(c);
     // Bloqueo anti-duplicado: operación real en BD (Argón).
     // 1.39 G3-02: lectura del candado fallida (null) = NO se
     // aplica; se avisa y se sale, igual que si ya estuviera
     // regalado pero con su propio mensaje de error.
-    final aplicado1 = await _regaloAplicado(id);
+    final aplicado1 = await _regaloAplicado(id, ocurrenciaIso);
     if (aplicado1 == null) {
       if (mounted) {
         mostrarSnack(context, 'No se pudo comprobar el regalo de este año. No se aplicó nada; inténtalo de nuevo.', significado: SignificadoChip.error);
@@ -530,8 +583,11 @@ class _CumpleanosScreenState extends State<CumpleanosScreen>
     final hastaFmt = fmtFecha(nuevoHasta) ?? nuevoHasta;
     final confirmar = await showDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('🎁 Regalar mensualidad'),
+      // P-GES-95 (GES-085 A-15/B-06): DialogoApp con icono
+      // del sistema en vez de emoji en el título.
+      builder: (ctx) => DialogoApp(
+        titulo: 'Regalar mensualidad',
+        iconoTitulo: Icons.card_giftcard_rounded,
         // 1.44 (regalo con resumen): la confirmación enseña
         // el resumen COMPLETO — quién, qué y el vencimiento
         // actual → nuevo. La versión anterior solo decía la
@@ -567,7 +623,7 @@ class _CumpleanosScreenState extends State<CumpleanosScreen>
     // esperaba: sin esto, el segundo regalo extendía 30 días más.
     // 1.39 G3-02: el re-chequeo también es fail-closed (null =
     // lectura fallida = no se aplica).
-    final aplicado2 = await _regaloAplicado(id);
+    final aplicado2 = await _regaloAplicado(id, ocurrenciaIso);
     if (aplicado2 == null) {
       if (mounted) {
         mostrarSnack(context, 'No se pudo comprobar el regalo de este año. No se aplicó nada; inténtalo de nuevo.', significado: SignificadoChip.error);
@@ -585,12 +641,46 @@ class _CumpleanosScreenState extends State<CumpleanosScreen>
     // en UNA transacción local: un corte a mitad ya no
     // deja el regalo a medias (antes, awaits sueltos).
     final opUuidRegalo = const Uuid().v4();
+    // P-GES-86: desenlaces de la relectura DENTRO de la
+    // transacción (candado y vencimiento vigentes al aplicar,
+    // no la foto de antes del diálogo).
+    var aplicadoEnTxn = false;
+    String? hastaPrevioTxn;
+    var nuevoHastaFinal = nuevoHasta;
     try {
       final d = await LocalDb.instance.db;
       await d.transaction((txn) async {
+        // P-GES-86: re-chequeo del candado DENTRO de la
+        // transacción: si otra vía (la ficha) regaló esta
+        // ocurrencia mientras el diálogo esperaba, esta
+        // transacción no escribe NADA.
+        final clavesCandado = <String>[
+          claveRegaloCumpleOcurrencia(id, ocurrenciaIso),
+          for (final a in aniosLegadosRegaloCumple(ocurrenciaIso))
+            'regalo_cumple_${id}_$a',
+        ];
+        for (final k in clavesCandado) {
+          if (await LocalDb.instance.getMeta(k, txn: txn) != null) {
+            aplicadoEnTxn = true;
+            return;
+          }
+        }
+        // Relectura del vencimiento vigente dentro de la
+        // transacción: el nuevo «hasta» se calcula de ESTA
+        // foto, no de la de antes del diálogo.
+        final filasCli = await txn.query('clientes',
+            where: 'id=?', whereArgs: [id], limit: 1);
+        if (filasCli.isNotEmpty) {
+          try {
+            final data = jsonDecode('${filasCli.first['data']}')
+                as Map<String, dynamic>;
+            hastaPrevioTxn = data['pagado_hasta'] as String?;
+          } catch (_) {}
+        }
+        nuevoHastaFinal = previewHastaDias(hastaPrevioTxn, 30);
         // a) Espejo local.
         await LocalDb.instance
-            .updateMirrorPagadoHasta(id, nuevoHasta, txn: txn);
+            .updateMirrorPagadoHasta(id, nuevoHastaFinal, txn: txn);
         // b) Op al servidor.
         await LocalDb.instance.queueOp(
           opUuid: opUuidRegalo,
@@ -609,11 +699,11 @@ class _CumpleanosScreenState extends State<CumpleanosScreen>
         // reversión decidía sobre ese dato podrido.
         await LocalDb.instance
             .registrarProcedenciaPago(id, opUuidRegalo, txn: txn);
-        // c) Meta local (candado anual).
+        // c) Meta local: candado POR OCURRENCIA (P-GES-86).
         await LocalDb.instance.setMeta(
-            'regalo_cumple_${id}_$_anio',
+            claveRegaloCumpleOcurrencia(id, ocurrenciaIso),
             jsonEncode(
-                {'anterior': pagadoHastaActual, 'nuevo': nuevoHasta}),
+                {'anterior': hastaPrevioTxn, 'nuevo': nuevoHastaFinal}),
             executor: txn);
       });
     } catch (_) {
@@ -624,6 +714,16 @@ class _CumpleanosScreenState extends State<CumpleanosScreen>
       }
       return;
     }
+    if (aplicadoEnTxn) {
+      if (mounted) {
+        mostrarSnack(context, 'Ya se regaló el mes para este cumpleaños.',
+            significado: SignificadoChip.alerta);
+      }
+      return;
+    }
+    // La felicitación y el mensaje usan el vencimiento que la
+    // transacción dejó de verdad.
+    final pagadoHastaFinal = hastaPrevioTxn ?? pagadoHastaActual;
     unawaited(SyncEngine.instance.push());
     if (mounted) {
       setState(() {
@@ -652,11 +752,11 @@ class _CumpleanosScreenState extends State<CumpleanosScreen>
     // escrita por Jc el 2026-11-01.)
     final mensaje = mensajeCumpleConRegalo(
       nombre: nombre,
-      anteriorIso: (pagadoHastaActual != null &&
-              pagadoHastaActual.length >= 10)
-          ? pagadoHastaActual
+      anteriorIso: (pagadoHastaFinal != null &&
+              pagadoHastaFinal.length >= 10)
+          ? pagadoHastaFinal
           : null,
-      nuevoIso: nuevoHasta,
+      nuevoIso: nuevoHastaFinal,
     );
     // CAMPO-G17 (pieza hermana): el regalo YA se aplicó una
     // sola vez arriba; aquí solo se elige el canal de la
@@ -694,10 +794,10 @@ class _CumpleanosScreenState extends State<CumpleanosScreen>
         clienteId: id,
         fila: cli.isNotEmpty ? cli.first : c,
         nombre: nombre,
-        hastaFmt: _fechaLarga(nuevoHasta),
-        anteriorFmt: (pagadoHastaActual != null &&
-                pagadoHastaActual.length >= 10)
-            ? _fechaLarga(pagadoHastaActual)
+        hastaFmt: _fechaLarga(nuevoHastaFinal),
+        anteriorFmt: (pagadoHastaFinal != null &&
+                pagadoHastaFinal.length >= 10)
+            ? _fechaLarga(pagadoHastaFinal)
             : null,
         mensaje: mensaje,
       );
@@ -1114,13 +1214,18 @@ class _CumpleanosScreenState extends State<CumpleanosScreen>
               mainAxisSize: MainAxisSize.min,
               children: [
                 if (esHoy)
-                  const Icon(Icons.cake_rounded,
-                      size: 16, color: AppColores.alerta),
+                  Icon(Icons.cake_rounded,
+                      size: 16,
+                      // P-GES-95 (GES-085 A-13): icono y texto
+                      // con el rol *Texto, no el color de relleno.
+                      color: AppColores.alertaTexto(context)),
                 if (esHoy) const SizedBox(width: 4),
                 Text(_etiqueta(c, mesEnCurso: mesEnCurso),
                     style: AppTexto.etiqueta.copyWith(
                         fontWeight: FontWeight.bold,
-                        color: esHoy ? AppColores.alerta : null)),
+                        color: esHoy
+                            ? AppColores.alertaTexto(context)
+                            : null)),
               ],
             ),
             Text(
@@ -1183,9 +1288,11 @@ class _CumpleanosScreenState extends State<CumpleanosScreen>
                 // no se aplicaba).
                 if (AuthService().isOwner && !esCuentaCasa(c))
                   IconButton(
-                    tooltip: regalado
-                        ? 'Mes ya regalado este año'
-                        : 'Regalar mes + felicitar',
+                    tooltip: _falloRegalos
+                        ? 'Regalos sin verificar: no se pudo comprobar'
+                        : regalado
+                            ? 'Mes ya regalado para este cumpleaños'
+                            : 'Regalar mes + felicitar',
                     icon: Icon(
                       regalado ? Icons.card_giftcard_rounded : Icons.redeem_rounded,
                       color: regalado
@@ -1195,8 +1302,12 @@ class _CumpleanosScreenState extends State<CumpleanosScreen>
                     // 1.36 H-C1 (136-593): ya regalado, el
                     // botón se DESHABILITA (antes devolvía
                     // solo un snack negativo al tocarlo).
-                    onPressed:
-                        regalado ? null : () => _regalarYFelicitar(c),
+                    // P-GES-86: sin verificar (_falloRegalos)
+                    // también se deshabilita — nunca se regala
+                    // sobre un «no regalado» no comprobado.
+                    onPressed: (regalado || _falloRegalos)
+                        ? null
+                        : () => _regalarYFelicitar(c),
                   ),
               ],
             ),

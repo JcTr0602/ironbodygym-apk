@@ -885,6 +885,151 @@ Future<Map<String, dynamic>?> regaloCumpleDelAnio(
   return null;
 }
 
+/// ── P-GES-86 (Gestión 1.48): regalo por OCURRENCIA, criterio
+/// ÚNICO compartido por la pantalla de Cumpleaños y la ficha.
+///
+/// Antes cada superficie juzgaba «ya regalado» a su manera y
+/// con clave de AÑO CIVIL (`regalo_cumple_<id>_<año>`): una
+/// ocurrencia a caballo entre diciembre y enero (cumple el
+/// 2-ene, regalado el 30-dic) cambiaba de clave al cambiar el
+/// año y la MISMA ocurrencia podía regalarse dos veces.
+/// Ahora la identidad del regalo es la fecha de la ocurrencia
+/// (`regalo_cumple_<id>_<AAAA-MM-DD de la celebración>`), las
+/// claves legadas por año se siguen LEYENDO (nunca se pierde
+/// un candado ya escrito) y el criterio vive SOLO aquí.
+
+/// Clave del candado de UNA ocurrencia de cumpleaños.
+String claveRegaloCumpleOcurrencia(int clienteId, String ocurrenciaIso) =>
+    'regalo_cumple_${clienteId}_$ocurrenciaIso';
+
+/// ISO (AAAA-MM-DD) de una fecha de celebración.
+String ocurrenciaIsoDe(DateTime fecha) =>
+    '${fecha.year.toString().padLeft(4, '0')}-'
+    '${fecha.month.toString().padLeft(2, '0')}-'
+    '${fecha.day.toString().padLeft(2, '0')}';
+
+/// Ocurrencia que manda «ahora» para una fila de cliente: la
+/// celebración vigente en el ciclo actual — la próxima desde
+/// [hoy] menos 30 días, para que un regalo dado unos días
+/// DESPUÉS del cumpleaños siga atado a ESA ocurrencia y no a
+/// la del año siguiente. Null si la fila no trae nacimiento.
+DateTime? ocurrenciaCumpleVigente(
+    Map<String, dynamic> c, DateTime hoy) {
+  final nac = fechaNacDeFila(c);
+  if (nac == null) return null;
+  final referencia =
+      DateTime.utc(hoy.year, hoy.month, hoy.day).subtract(
+          const Duration(days: 30));
+  return proximoCumple(nac.month, nac.day, referencia);
+}
+
+/// Años cuyas claves LEGADAS (`regalo_cumple_<id>_<año>`)
+/// pueden guardar el candado de [ocurrenciaIso]: el año de la
+/// ocurrencia y, en los bordes dic/ene, el año en que el
+/// regalo pudo ESCRIBIRSE con el código viejo (que clavaba el
+/// año civil del día del regalo).
+List<int> aniosLegadosRegaloCumple(String ocurrenciaIso) {
+  final f = DateTime.tryParse(ocurrenciaIso);
+  if (f == null) return const [];
+  final anios = <int>{f.year};
+  if (f.month == 1) anios.add(f.year - 1); // regalado en diciembre
+  if (f.month == 12) anios.add(f.year + 1); // regalado tarde, en enero
+  return anios.toList();
+}
+
+/// Núcleo del criterio ÚNICO de «ya regalado» para una
+/// ocurrencia. Devuelve los datos del regalo
+/// ({'anterior': …, 'nuevo': …}) o null si esta ocurrencia
+/// aún no se regaló. LANZA si una lectura falla: quien decide
+/// usa [regaloCumpleOcurrenciaAplicado] (triestado) y nunca
+/// interpreta un error como «no regalado».
+Future<Map<String, dynamic>?> _regaloCumpleOcurrenciaNucleo(
+    int clienteId, String ocurrenciaIso) async {
+  final db = LocalDb.instance;
+  // 1) Candado por ocurrencia (la clave nueva).
+  final crudo =
+      await db.getMeta(claveRegaloCumpleOcurrencia(clienteId, ocurrenciaIso));
+  final deMeta = _datosRegaloCumple(crudo);
+  if (deMeta != null) return deMeta;
+  // 2) Candados legados por año civil (escritos por versiones
+  //    anteriores): se leen, no se reescriben.
+  for (final anio in aniosLegadosRegaloCumple(ocurrenciaIso)) {
+    final legado =
+        await db.getMeta('regalo_cumple_${clienteId}_$anio');
+    final datos = _datosRegaloCumple(legado);
+    if (datos != null) return datos;
+  }
+  // 3) Respaldo en el espejo de pagos (regalo hecho en otro
+  //    teléfono o tras reinstalar): una cortesía cuenta SOLO
+  //    si su día de negocio cae en la ventana de ESTA
+  //    ocurrencia (±45 días), no «cualquiera del año» — dos
+  //    ocurrencias distintas nunca comparten respaldo.
+  final ocurrencia = DateTime.tryParse(ocurrenciaIso);
+  if (ocurrencia != null) {
+    final anios = <int>{
+      ocurrencia.year,
+      for (final a in aniosLegadosRegaloCumple(ocurrenciaIso)) a,
+    };
+    Map<String, dynamic>? mejor;
+    for (final anio in anios) {
+      for (final p
+          in await db.pagosCortesiaClienteAnio(clienteId, '$anio')) {
+        final dia = DateTime.tryParse(
+            fechaNegocioHabana('${p['fecha'] ?? ''}'));
+        if (dia == null) continue;
+        if (dia.difference(ocurrencia).inDays.abs() > 45) continue;
+        if (mejor == null ||
+            '${p['fecha']}'.compareTo('${mejor['fecha']}') > 0) {
+          mejor = p;
+        }
+      }
+    }
+    if (mejor != null) {
+      final nuevo = '${mejor['pagado_hasta'] ?? ''}';
+      if (nuevo.isNotEmpty) return {'anterior': null, 'nuevo': nuevo};
+    }
+  }
+  return null;
+}
+
+Map<String, dynamic>? _datosRegaloCumple(String? crudo) {
+  if (crudo == null || crudo.isEmpty) return null;
+  try {
+    final m = jsonDecode(crudo);
+    if (m is Map && m['nuevo'] != null) {
+      return Map<String, dynamic>.from(m);
+    }
+  } catch (_) {}
+  return null;
+}
+
+/// Datos del regalo de UNA ocurrencia, o null si no se ha
+/// regalado (o si la lectura falló: para PINTAR, la ficha no
+/// distingue; para DECIDIR se usa el triestado de abajo).
+Future<Map<String, dynamic>?> regaloCumpleDeOcurrencia(
+    int clienteId, String ocurrenciaIso) async {
+  try {
+    return await _regaloCumpleOcurrenciaNucleo(clienteId, ocurrenciaIso);
+  } catch (_) {
+    return null;
+  }
+}
+
+/// Triestado del candado por ocurrencia: true = ya regalado,
+/// false = no regalado, null = NO SE PUDO COMPROBAR (el
+/// llamador bloquea la aplicación: jamás se regala sobre un
+/// «no regalado» inventado). Es EL criterio que comparten la
+/// pantalla de Cumpleaños y la ficha (P-GES-86).
+Future<bool?> regaloCumpleOcurrenciaAplicado(
+    int clienteId, String ocurrenciaIso) async {
+  try {
+    return await _regaloCumpleOcurrenciaNucleo(clienteId, ocurrenciaIso) !=
+        null;
+  } catch (_) {
+    return null;
+  }
+}
+
 /// Mensaje de cumpleaños CUANDO el mes ya se regaló este año:
 /// mismo cuerpo que componen la ficha y la pantalla de
 /// Cumpleaños al regalar (regalo + vencía + nuevo vencimiento).

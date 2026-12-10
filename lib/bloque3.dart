@@ -909,6 +909,20 @@ class SolicitudAdelanto {
   /// viejas o aún pendientes).
   final String? destinoResolucion;
 
+  /// P-GES-87: método con que se pagó el adelanto aprobado
+  /// ('efectivo' | 'transferencia'), tal como el servidor lo
+  /// publica en el espejo (`metodo_resolucion`). Null = sin
+  /// dato (filas viejas o aún pendientes): la fila resuelta
+  /// muestra método+destino SOLO con dato, nunca inventado.
+  final String? metodoResolucion;
+
+  /// P-GES-87: método/destino que lleva la op de resolución
+  /// AÚN EN COLA de este teléfono (overlay): la fila con la
+  /// decisión encolada enseña qué se decidió, no solo que se
+  /// decidió.
+  final String? metodoOpResolucion;
+  final String? destinoOpResolucion;
+
   /// 1.30 (Oleada 2): llave de la op que originó la solicitud
   /// (la publica el servidor en el espejo). Es la llave EXACTA
   /// de deduplicación contra la op aún en cola en este
@@ -954,6 +968,9 @@ class SolicitudAdelanto {
     this.resueltoPorNombre,
     this.motivoResolucion,
     this.destinoResolucion,
+    this.metodoResolucion,
+    this.metodoOpResolucion,
+    this.destinoOpResolucion,
     this.opUuid,
     this.estadoOpResolucion,
     this.decisionOpResolucion,
@@ -966,6 +983,8 @@ class SolicitudAdelanto {
     required String? estadoOp,
     required String? decisionOp,
     required String? motivoOp,
+    String? metodoOp,
+    String? destinoOp,
   }) {
     return SolicitudAdelanto(
       id: id,
@@ -981,6 +1000,9 @@ class SolicitudAdelanto {
       resueltoPorNombre: resueltoPorNombre,
       motivoResolucion: motivoResolucion,
       destinoResolucion: destinoResolucion,
+      metodoResolucion: metodoResolucion,
+      metodoOpResolucion: metodoOp,
+      destinoOpResolucion: destinoOp,
       opUuid: opUuid,
       estadoOpResolucion: estadoOp,
       decisionOpResolucion: decisionOp,
@@ -1006,6 +1028,7 @@ class SolicitudAdelanto {
       resueltoPorNombre: _textoTolB3(m['resuelto_por_nombre']),
       motivoResolucion: _textoTolB3(m['motivo_resolucion']),
       destinoResolucion: _textoTolB3(m['destino_resolucion']),
+      metodoResolucion: _textoTolB3(m['metodo_resolucion']),
       opUuid: _textoTolB3(m['op_uuid']),
     );
   }
@@ -1013,6 +1036,30 @@ class SolicitudAdelanto {
   /// Etiqueta en palabras claras del destino de un adelanto
   /// aprobado (null si no hay dato).
   String? get destinoEtiqueta => switch (destinoResolucion) {
+        'nomina' => 'Nómina',
+        'pendiente' => 'Pendiente a entregar',
+        _ => null,
+      };
+
+  /// P-GES-87: etiqueta del método registrado del adelanto
+  /// aprobado (null si no hay dato).
+  String? get metodoEtiqueta => switch (metodoResolucion) {
+        'efectivo' => 'Efectivo',
+        'transferencia' => 'Transferencia',
+        _ => null,
+      };
+
+  /// P-GES-87: etiqueta del método que lleva la op de
+  /// resolución en cola (null si la op no lo trae).
+  String? get metodoOpEtiqueta => switch (metodoOpResolucion) {
+        'efectivo' => 'Efectivo',
+        'transferencia' => 'Transferencia',
+        _ => null,
+      };
+
+  /// P-GES-87: etiqueta del destino que lleva la op de
+  /// resolución en cola.
+  String? get destinoOpEtiqueta => switch (destinoOpResolucion) {
         'nomina' => 'Nómina',
         'pendiente' => 'Pendiente a entregar',
         _ => null,
@@ -1039,6 +1086,8 @@ class SolicitudAdelanto {
           'motivo_resolucion': motivoResolucion,
         if (destinoResolucion != null)
           'destino_resolucion': destinoResolucion,
+        if (metodoResolucion != null)
+          'metodo_resolucion': metodoResolucion,
         if (opUuid != null) 'op_uuid': opUuid,
       };
 }
@@ -1244,6 +1293,10 @@ List<SolicitudAdelanto> solicitudesConResoluciones({
         motivoOp: estadoOverlay == 'encolada'
             ? null
             : LocalDb.motivoServidorDeOp(op),
+        // P-GES-87: la decisión encolada enseña su método y
+        // su destino (viven en el payload de la op).
+        metodoOp: _textoTolB3(p['metodo']),
+        destinoOp: _textoTolB3(p['destino']),
       );
     } catch (_) {}
   }
