@@ -182,9 +182,27 @@ class _MarcasClienteScreenState extends State<MarcasClienteScreen> {
           const SizedBox(height: AppEspacio.md),
           // 1.36 H-B2 (136-535): cruce skeleton→lista con
           // fundido (CruceEstados por estado de la pantalla).
+          // 1.48 (F2A-07): UN patrón de carga para
+          // Congelación, Marcas y Qué le falta — tarjeta con
+          // spinner y texto, no filas falsas de esqueleto
+          // (021-01).
           if (_cargando)
             const CruceEstados(
-                estado: 'cargando', child: SkeletonLista(items: 3))
+                estado: 'cargando',
+                child: Tarjeta(
+                  child: Row(
+                    children: [
+                      SizedBox(
+                        width: 16,
+                        height: 16,
+                        child: CircularProgressIndicator(
+                            strokeWidth: 2),
+                      ),
+                      SizedBox(width: AppEspacio.sm),
+                      Expanded(child: Text('Marcas: verificando…')),
+                    ],
+                  ),
+                ))
           else if (_sinConexion || _errorServidor) ...[
             AvisoEstado(
               tipo: TipoAviso.error,
@@ -233,8 +251,11 @@ class _MarcasClienteScreenState extends State<MarcasClienteScreen> {
               children: [
                 Expanded(
                   child: Text(
+                    // 1.48 (F2A-07): una marca sin ejercicio
+                    // no se pinta «Ejercicio» a secas ni se
+                    // ofrece verificarla (021-14).
                     (m.ejercicioNombre ?? '').trim().isEmpty
-                        ? 'Ejercicio'
+                        ? 'Marca sin ejercicio'
                         : m.ejercicioNombre!,
                     style: AppTexto.subtitulo,
                   ),
@@ -266,7 +287,13 @@ class _MarcasClienteScreenState extends State<MarcasClienteScreen> {
                       : Icons.hourglass_empty_rounded,
                   ),
                 ),
-                if (!m.verificada)
+                // 1.48 (F2A-07): sin ejercicio no se ofrece
+                // verificar (021-14), y la acción «Verificar»
+                // no usa el icono del sello «verificada» —
+                // un icono no significa las dos cosas
+                // (021-10).
+                if (!m.verificada &&
+                    (m.ejercicioNombre ?? '').trim().isNotEmpty)
                   TextButton.icon(
                     onPressed:
                         verificando ? null : () => _verificar(m),
@@ -282,7 +309,8 @@ class _MarcasClienteScreenState extends State<MarcasClienteScreen> {
                               child: CircularProgressIndicator(
                                   strokeWidth: 2),
                             )
-                          : const Icon(Icons.verified_rounded,
+                          : const Icon(
+                              Icons.check_circle_outline_rounded,
                               key: ValueKey('icon'), size: 18),
                     ),
                     label: Text(

@@ -198,9 +198,13 @@ class _SeccionQueFaltaFichaState extends State<SeccionQueFaltaFicha> {
                 ),
                 label: Text('Verificando acceso…'),
               ),
+            // 1.48 (F2A-07): cada pendiente lleva el color
+            // de su clase — no todos comparten el mismo chip
+            // neutro (021-16).
             for (final p in pendientes)
               ActionChip(
-                avatar: Icon(_icono(p), size: 18),
+                avatar: Icon(_icono(p),
+                    size: 18, color: _colorPendiente(p, context)),
                 label: Text(_etiqueta(p)),
                 onPressed: _accion(p),
               ),
@@ -211,6 +215,16 @@ class _SeccionQueFaltaFichaState extends State<SeccionQueFaltaFicha> {
       ),
     );
   }
+
+  /// 1.48 (F2A-07): color por clase de pendiente.
+  Color _colorPendiente(PendienteFicha p, BuildContext context) =>
+      switch (p) {
+        PendienteFicha.sinFoto => AppColores.info,
+        PendienteFicha.telefonoInvalido => AppColores.alerta,
+        PendienteFicha.sinAccesoApp => AppColores.naranja,
+        PendienteFicha.sinMedicionReciente =>
+          AppColores.textoSecundario(context),
+      };
 
   IconData _icono(PendienteFicha p) => switch (p) {
         PendienteFicha.sinFoto => Icons.photo_camera_rounded,
