@@ -2454,7 +2454,9 @@ class _AdminScreenState extends State<AdminScreen> {
                         // operar nada); en su lugar, la versión
                         // instalada, que sí sirve al diagnosticar.
                         Padding(
-                          padding: const EdgeInsets.fromLTRB(24, 16, 24, 4),
+                          // F2D-25 (079-24): el pie usa los
+                          // tokens de espaciado de la lista.
+                          padding: const EdgeInsets.fromLTRB(AppEspacio.lg, AppEspacio.md, AppEspacio.lg, AppEspacio.xs),
                           child: ConVersion(
                             builder: (v) => Text(
                               'Gestión v$v · Solo el '
@@ -2766,7 +2768,7 @@ class _AdminScreenState extends State<AdminScreen> {
           children: [
             Expanded(
               child: _accionRapida(
-                  Icons.account_balance_wallet_rounded, 'Arqueo rápido',
+                  Icons.account_balance_wallet_rounded, 'Arqueo del día',
                   onTap: () => _ir(const ArqueoScreen())),
             ),
             const SizedBox(width: 8),
@@ -3277,7 +3279,7 @@ class _AdminScreenState extends State<AdminScreen> {
         Icons.payments_rounded,
         'Nómina del mes',
         // 1.14: el pago base ya es configurable (módulo 5), no 150 fijo.
-        'Proyección: clientes pagados × $_pagoEntrenador CUP',
+        'Proyección: clientes pagados × ${fmtMonto(_pagoEntrenador)} CUP',
         () => _ir(const NominaScreen()),
       ),
       _tarjetaFlujo(
@@ -3654,7 +3656,7 @@ class _AdminScreenState extends State<AdminScreen> {
       _tarjetaFlujo(
         Icons.payments_rounded,
         'Pago base a entrenadores',
-        '$_pagoEntrenador CUP por cliente que pagó',
+        '${fmtMonto(_pagoEntrenador)} CUP por cliente que pagó',
         () => _elegirPagoEntrenador(),
       ),
       _subModulo('CONFIGURACIÓN'),
@@ -3754,8 +3756,11 @@ class _AdminScreenState extends State<AdminScreen> {
         () => _ir(const IncidenciasSyncScreen()),
       ),
       _tarjetaFlujo(
-        Icons.sync_problem_rounded,
-        'Errores de sync',
+        // F2D-25 (079-17): el clúster de sincronización se
+        // distingue por icono Y por nombre — «Errores» no
+        // comparte glifo con «Incidencias de sync».
+        Icons.error_rounded,
+        'Errores al sincronizar',
         'En sencillo, sin «Descartar» para ops de datos',
         () => _ir(const ErroresSyncPanelScreen()),
       ),
@@ -4148,15 +4153,18 @@ class _DialogoPagoEntrenadorState
 
   @override
   Widget build(BuildContext context) {
-    return AlertDialog(
-      title: const Text('Pago a entrenadores'),
-      content: Column(
+    // F2D-25 (079-23): los diálogos administrativos van
+    // sobre DialogoApp, como el resto del archivo.
+    return DialogoApp(
+      titulo: 'Pago a entrenadores',
+      iconoTitulo: Icons.payments_rounded,
+      contenido: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           const Text(
               'CUP por cada cliente que pagó su mensualidad:'),
-          const SizedBox(height: 12),
+          const SizedBox(height: AppEspacio.md),
           TextField(
             controller: _ctrl,
             keyboardType: TextInputType.number,
@@ -4166,14 +4174,14 @@ class _DialogoPagoEntrenadorState
             ),
           ),
           if (_error != null) ...[
-            const SizedBox(height: 8),
+            const SizedBox(height: AppEspacio.sm),
             Text(_error!,
                 style: AppTexto.cuerpo
                     .copyWith(color: AppColores.error)),
           ],
         ],
       ),
-      actions: [
+      acciones: [
         TextButton(
             onPressed: () => Navigator.pop(context),
             child: const Text('Cancelar')),
@@ -4267,17 +4275,14 @@ class _DialogoConfirmarEntregaState
         TextButton(
             onPressed: () => Navigator.pop(context),
             child: const Text('Cancelar')),
-        ElevatedButton(
-            onPressed: () => Navigator.pop(context, _notaCtrl.text),
-            style: ElevatedButton.styleFrom(
-              backgroundColor: AppColores.naranja,
-              foregroundColor: Colors.white,
-              shape: RoundedRectangleBorder(
-                borderRadius:
-                    BorderRadius.circular(AppRadio.md),
-              ),
-            ),
-            child: const Text('Confirmar')),
+        // F2D-25 (080-01/080-02): la acción principal NOMBRA
+        // lo que registra y la nota viaja recortada.
+        BotonPrimario(
+          texto: 'Confirmar entrega',
+          expandido: false,
+          onPressed: () =>
+              Navigator.pop(context, _notaCtrl.text.trim()),
+        ),
       ],
     );
   }
