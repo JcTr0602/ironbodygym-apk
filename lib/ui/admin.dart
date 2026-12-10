@@ -2488,7 +2488,10 @@ class _AdminScreenState extends State<AdminScreen> {
             children: [
               Text.rich(
                 TextSpan(
-                  style: AppTexto.displayPequeno.copyWith(fontWeight: FontWeight.w700),
+                  // F2D-24 (079-01): la identidad baja de
+                  // peso — la AppBar ya dice «Administración»
+                  // y los datos (Cobrar, KPIs) mandan.
+                  style: AppTexto.titulo,
                   children: const [
                     TextSpan(text: 'Panel '),
                     TextSpan(
@@ -2548,8 +2551,19 @@ class _AdminScreenState extends State<AdminScreen> {
 
     // 1.14 (rediseño): 5 visibles y el resto (hasta 9 en total)
     // desplegable, en vez de quedarse fuera con una nota.
-    final visibles =
-        _atencionExpandida ? pendientes : pendientes.take(5).toList();
+    // F2D-24 (079-04): un BLOQUEANTE (gravedad 0) nunca queda
+    // plegado tras el «+N más» — los bloqueantes van primero
+    // y siempre visibles; el cupo de 5 se llena tras ellos.
+    final visibles = _atencionExpandida
+        ? pendientes
+        : () {
+            final bloqueantes =
+                pendientes.where((p) => p.gravedad == 0).toList();
+            final resto =
+                pendientes.where((p) => p.gravedad != 0).toList();
+            final cupo = bloqueantes.length > 5 ? bloqueantes.length : 5;
+            return [...bloqueantes, ...resto].take(cupo).toList();
+          }();
     final ocultos = pendientes.length - visibles.length;
     // 1.25 T35: si entre lo plegado hay bloqueantes (sync),
     // el rótulo del pliegue lo dice y va en rojo: un «+N más»
@@ -2609,11 +2623,17 @@ class _AdminScreenState extends State<AdminScreen> {
                 for (var i = 0; i < visibles.length; i++)
                   _filaAtencion(visibles[i],
                       ultima: i == visibles.length - 1 && ocultos == 0),
-                if (pendientes.length > 5)
+                if (pendientes.length > visibles.length ||
+                    _atencionExpandida)
                   InkWell(
                     onTap: () => setState(
                         () => _atencionExpandida = !_atencionExpandida),
-                    child: Padding(
+                    // F2D-24 (079-05): el pliegue también es
+                    // zona de toque de 48 dp.
+                    child: ConstrainedBox(
+                      constraints:
+                          const BoxConstraints(minHeight: 48),
+                      child: Padding(
                       padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
                       child: Text(
                         _atencionExpandida
@@ -2621,7 +2641,8 @@ class _AdminScreenState extends State<AdminScreen> {
                             : ocultosBloqueantes > 0
                                 ? '+$ocultos '
                                     '${ocultos == 1 ? 'pendiente' : 'pendientes'} '
-                                    'más · $ocultosBloqueantes de sync'
+                                    'más · $ocultosBloqueantes bloqueantes '
+                                    'de sincronización'
                                 : '+$ocultos '
                                     '${ocultos == 1 ? 'pendiente' : 'pendientes'} más',
                         style: AppTexto.metadato.copyWith(
@@ -2629,6 +2650,7 @@ class _AdminScreenState extends State<AdminScreen> {
                                 ? AppColores.error
                                 : AppColores.naranja,
                             fontWeight: FontWeight.w700),
+                      ),
                       ),
                     ),
                   ),
@@ -2679,26 +2701,27 @@ class _AdminScreenState extends State<AdminScreen> {
               ),
             ),
             const SizedBox(width: 8),
-            InkWell(
-              borderRadius: BorderRadius.circular(AppRadio.circular),
-              onTap: p.onTap,
-              child: Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: AppEspacio.md, vertical: AppEspacio.sm),
-                decoration: BoxDecoration(
-                  color: p.primario
-                      ? AppColores.naranja
-                      : AppColores.superficie(context),
-                  borderRadius: BorderRadius.circular(AppRadio.circular),
-                  border: p.primario
-                      ? null
-                      : Border.all(color: AppColores.borde(context)),
-                ),
-                child: Text(p.boton,
-                    style: AppTexto.metadato.copyWith(color: p.primario
-                            ? AppColores.sobreNaranjaOscuro
-                            : null, fontWeight: FontWeight.w700)),
+            // F2D-24 (079-05): fuera el InkWell anidado —
+            // la fila entera es la zona de toque; la píldora
+            // es solo la señal visual, con alto de 48 dp.
+            Container(
+              constraints: const BoxConstraints(minHeight: 48),
+              alignment: Alignment.center,
+              padding:
+                  const EdgeInsets.symmetric(horizontal: AppEspacio.md, vertical: AppEspacio.sm),
+              decoration: BoxDecoration(
+                color: p.primario
+                    ? AppColores.naranja
+                    : AppColores.superficie(context),
+                borderRadius: BorderRadius.circular(AppRadio.circular),
+                border: p.primario
+                    ? null
+                    : Border.all(color: AppColores.borde(context)),
               ),
+              child: Text(p.boton,
+                  style: AppTexto.metadato.copyWith(color: p.primario
+                          ? AppColores.sobreNaranjaOscuro
+                          : null, fontWeight: FontWeight.w700)),
             ),
           ],
         ),
