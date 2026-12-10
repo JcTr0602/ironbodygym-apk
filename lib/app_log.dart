@@ -72,7 +72,7 @@ class AppLog {
           ult['nivel'] == nivel) {
         // F1E-22: los ts de AppLog salen de ahoraHabana()
         // (estándar de la casa), no de DateTime.now() crudo.
-        ult['ts'] = isoHabana();
+        ult['ts'] = isoHabana(ahoraHabana());
         ult['repetido'] = ((ult['repetido'] as int?) ?? 1) + 1;
         return;
       }
@@ -85,7 +85,7 @@ class AppLog {
         : ctxSanitizado.map((k, v) =>
             MapEntry(k, v is String ? _cortar(v, 200) : v));
     _ring.add({
-      'ts': isoHabana(),
+      'ts': isoHabana(ahoraHabana()),
       'nivel': nivel,
       'modulo': modulo,
       'mensaje': _sanitizarTexto(mensaje),
@@ -281,7 +281,7 @@ class AppLog {
       stackRecortado = _cortar(stackRecortado, 4096);
     }
 
-    final ts = isoHabana();
+    final ts = isoHabana(ahoraHabana());
     return {
       'ts': ts,
       'modulo': modulo,
@@ -617,7 +617,7 @@ class AppLog {
           ? error.substring(0, 2000)
           : error;
       final mapa = <String, dynamic>{
-        'ts': isoHabana(),
+        'ts': isoHabana(ahoraHabana()),
         'tipo': tipo,
         'error': _sanitizarTexto(err),
         'stack': stack == null
