@@ -42,6 +42,7 @@ import '../negocio.dart'
 import 'componentes.dart';
 import 'diseno.dart';
 import 'tarjeta_imagen.dart';
+import 'transversales.dart';
 import 'tarjetas_wa.dart' show mostrarCompartirTarjetaWa;
 
 /// SL-4 · G10-6: genera los bytes PNG de [imagen] (el ticket
@@ -501,15 +502,15 @@ class _ConfirmacionOperacionScreenState
       // («Entendido») vive en una BARRA FIJA inferior —
       // nunca enterrada al final del scroll bajo las
       // acciones secundarias (028-01).
-      bottomNavigationBar: SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(48, AppEspacio.sm, 48, AppEspacio.md),
-          child: BotonPrimario(
-            texto: 'Entendido',
-            onPressed: () => Navigator.of(context)
-                .pop(_deshecho ? 'deshecho' : null),
-          ),
-        ),
+      // Integración R3 (reconciliación CLI↔TRANS): la barra
+      // fija local pasa a la primitiva común BarraAccionFija
+      // (F3B-02) — misma acción, mismo texto y mismo resultado
+      // al salir; solo cambia la cáscara (superficie + borde
+      // superior de la casa en vez del Padding suelto).
+      bottomNavigationBar: BarraAccionFija(
+        textoAccion: 'Entendido',
+        onAccion: () => Navigator.of(context)
+            .pop(_deshecho ? 'deshecho' : null),
       ),
       body: SafeArea(
         child: Center(
