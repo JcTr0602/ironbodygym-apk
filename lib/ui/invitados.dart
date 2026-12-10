@@ -3814,7 +3814,10 @@ class _InvitadoDetalleScreenState extends State<InvitadoDetalleScreen> {
   Future<void> _cargar({bool verificar = true}) async {
     final gen = ++_cargaGen;
     setState(() {
-      _cargando = true;
+      // F2D-12 (074-15): refrescar NO borra la ficha — con
+      // datos ya pintados, la carga va en silencio y la
+      // ficha (y su barra de acción) se quedan.
+      _cargando = _d == null;
       _error = null;
     });
     // 1.32 (H-B5-2): como en la lista, el cierre de
@@ -3832,7 +3835,11 @@ class _InvitadoDetalleScreenState extends State<InvitadoDetalleScreen> {
     var pintoCache = false;
     final cachePrevia = await _svc.leerDetalleCache(widget.invitadoId);
     if (!mounted || gen != _cargaGen) return;
-    if (cachePrevia != null) {
+    // F2D-12: en un REFRESCO (la ficha ya está pintada) la
+    // caché no entra por piezas — pisaría tarjetas con la
+    // foto vieja y haría saltar la pantalla; la RPC fresca
+    // sustituye de una vez al llegar.
+    if (cachePrevia != null && _d == null) {
       pintoCache = true;
       setState(() {
         _d = cachePrevia.detalle;
@@ -3921,6 +3928,14 @@ class _InvitadoDetalleScreenState extends State<InvitadoDetalleScreen> {
       // ficha: se queda la copia (el fallback de abajo
       // pintaría esa misma caché, tras el timeout).
       if (pintoCache) return;
+      // F2D-12: refresco fallido con la ficha pintada — el
+      // error va SOBRE los datos (aviso), no en su lugar.
+      if (_d != null) {
+        setState(() => _cargando = false);
+        _snack('No se pudo actualizar la ficha: se mantiene '
+            'la última cargada.');
+        return;
+      }
       // v1.12.0 (D5): sin conexión, el detalle en caché se muestra
       // en SOLO LECTURA con su marca de frescura (nunca acciones).
       if (e is InvitadoError && e.codigo == 'RED') {
@@ -4255,7 +4270,9 @@ class _InvitadoDetalleScreenState extends State<InvitadoDetalleScreen> {
   /// conversión quedó preparada (T87).
   Widget? _barraAccionesDetalle() {
     final d = _d;
-    if (d == null || _cargando) return null;
+    // F2D-12: la barra de acción fija está presente
+    // también durante un refresco (solo falta sin ficha).
+    if (d == null) return null;
     final reanudar = reanudarPara(
         local: _local, enServidor: d.conversionPreparada);
     // Lote 1.35 (SL-1 · G12-3, VIS aprobada por Jc): la barra
@@ -4319,7 +4336,9 @@ class _InvitadoDetalleScreenState extends State<InvitadoDetalleScreen> {
   }
 
   Widget _cuerpo() {
-    if (_cargando) {
+    // F2D-12: el spinner a pantalla completa es solo de
+    // la PRIMERA carga (sin ficha que conservar).
+    if (_cargando && _d == null) {
       return const Center(
           child: CircularProgressIndicator(color: AppColores.naranja));
     }
