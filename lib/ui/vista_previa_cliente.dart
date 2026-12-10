@@ -342,31 +342,11 @@ class _VistaPreviaClienteScreenState
         ),
         backgroundColor: _grafito,
         foregroundColor: Colors.white,
-        bottom: _cargando || _error != null
-            ? null
-            : TabBar(
-                controller: _tabs,
-                isScrollable: true,
-                tabAlignment: TabAlignment.start,
-                // Yunque 2.34 (F-1): el indicador viene del
-                // tabBarTheme de la marca; las etiquetas se
-                // quedan aquí porque esta barra vive sobre
-                // grafito (superficie propia de la vista
-                // previa). Yunque 4 (L3-2): también la ACTIVA
-                // — la del tema se resuelve por brillo y en
-                // tema claro cae a naranjaTexto (3,73:1 sobre
-                // este grafito fijo); sobre grafito manda el
-                // naranja de marca local (6,81:1).
-                labelColor: _naranja,
-                unselectedLabelColor: Colors.white70,
-                tabs: const [
-                  Tab(text: 'Inicio'),
-                  Tab(text: 'Pagos'),
-                  Tab(text: 'Suplementos'),
-                  Tab(text: 'Plan'),
-                  Tab(text: 'Progreso'),
-                ],
-              ),
+        // F3B-08 (1.48): la barra de pestañas ya NO vive
+        // en el AppBar de Gestión: es la barra del CLIENTE
+        // y va DENTRO del marco, fija a su pie (ver el
+        // marco en el body). El AppBar se queda solo con
+        // el título de la pantalla de gestión.
       ),
       body: Column(
         children: [
@@ -420,8 +400,15 @@ class _VistaPreviaClienteScreenState
                   borderRadius: BorderRadius.circular(33),
                   child: Column(
                     children: [
-                      // El notch: pastilla centrada sobre el
-                      // fondo grafito de la «pantalla».
+                      // F3B-08 (1.48): el marco se reduce a
+                      // CABECERA — la pastilla del notch y
+                      // nada más: el contenido de cada
+                      // pestaña hace scroll DENTRO del marco
+                      // (Expanded central) y la barra de
+                      // pestañas del cliente queda FIJA al
+                      // pie del marco, sin esconderse al
+                      // bajar (antes vivía en el AppBar de
+                      // Gestión, fuera del teléfono).
                       Container(
                         color: _grafito,
                         padding: const EdgeInsets.only(
@@ -441,6 +428,37 @@ class _VistaPreviaClienteScreenState
                       Expanded(
                         child: _contenidoTelefono(),
                       ),
+                      if (!_cargando && _error == null)
+                        Container(
+                          color: _grafito,
+                          child: TabBar(
+                            controller: _tabs,
+                            isScrollable: true,
+                            tabAlignment: TabAlignment.start,
+                            // Yunque 2.34 (F-1): el indicador
+                            // viene del tabBarTheme de la
+                            // marca; las etiquetas se quedan
+                            // aquí porque esta barra vive
+                            // sobre grafito (superficie
+                            // propia de la vista previa).
+                            // Yunque 4 (L3-2): también la
+                            // ACTIVA — la del tema se
+                            // resuelve por brillo y en tema
+                            // claro cae a naranjaTexto
+                            // (3,73:1 sobre este grafito
+                            // fijo); sobre grafito manda el
+                            // naranja de marca local (6,81:1).
+                            labelColor: _naranja,
+                            unselectedLabelColor: Colors.white70,
+                            tabs: const [
+                              Tab(text: 'Inicio'),
+                              Tab(text: 'Pagos'),
+                              Tab(text: 'Suplementos'),
+                              Tab(text: 'Plan'),
+                              Tab(text: 'Progreso'),
+                            ],
+                          ),
+                        ),
                     ],
                   ),
                 ),
