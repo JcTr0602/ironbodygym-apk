@@ -841,9 +841,13 @@ class _SuplementosScreenState extends State<SuplementosScreen> {
             duration: AppMovimiento.media,
             curve: AppMovimiento.curvaSuave,
             alignment: Alignment.topCenter,
+            // F3B-12 (1.48): al plegar no queda el vacío —
+            // queda la cabecera MINI pegajosa (buscador,
+            // categoría vigente y contador) para seguir
+            // filtrando sin volver arriba.
             child: _cabeceraVisible
                 ? _cabeceraCatalogo()
-                : const SizedBox.shrink(),
+                : _cabeceraMini(),
           ),
           Expanded(child: _cuerpo()),
         ],
@@ -943,6 +947,54 @@ class _SuplementosScreenState extends State<SuplementosScreen> {
   }
 
   bool _cabeceraVisible = true;
+
+  /// F3B-12 (1.48): la cabecera mini pegajosa que queda
+  /// al hacer scroll — el MISMO buscador (mismo
+  /// controlador: la cabecera completa está desmontada),
+  /// la categoría vigente y el contador de resultados.
+  /// Tocar la categoría o el contador devuelve la
+  /// cabecera completa (donde viven los filtros).
+  Widget _cabeceraMini() {
+    final categoria = _filtroCategoria == null
+        ? 'Todas'
+        : (_nombreCategoria(_filtroCategoria) ?? 'Categoría');
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(AppEspacio.md,
+          AppEspacio.sm, AppEspacio.md, AppEspacio.sm),
+      child: Row(
+        children: [
+          Expanded(
+            child: CampoTexto(
+              controller: _busquedaCtrl,
+              hint: 'Buscar suplemento…',
+              icono: Icons.search_rounded,
+              onChanged: (v) =>
+                  setState(() => _busqueda = v.trim()),
+            ),
+          ),
+          const SizedBox(width: AppEspacio.sm),
+          InkWell(
+            borderRadius: BorderRadius.circular(AppRadio.md),
+            onTap: () => setState(() => _cabeceraVisible = true),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(
+                  horizontal: AppEspacio.sm,
+                  vertical: AppEspacio.xs),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(categoria, style: AppTexto.etiqueta),
+                  const SizedBox(width: AppEspacio.sm),
+                  Text(_textoContador(),
+                      style: AppTexto.metadato),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 
   // SL-6 (G05-10): la promo nace PLEGADA tras su botón
   // resumen «Promo · activa/inactiva» (regla anti-regueros
@@ -1424,7 +1476,7 @@ class _SuplementosScreenState extends State<SuplementosScreen> {
                           itemBuilder: (ctx, i) => Padding(
                             padding: const EdgeInsets.only(
                                 bottom: AppEspacio.sm),
-                            child: _TarjetaSuplemento.fila(
+                            child: SuplementoCard.fila(
                               key: ValueKey(items[i]['id']),
                               sup: items[i],
                               onVender: () => _irVender(items[i]),
@@ -1483,7 +1535,7 @@ class _SuplementosScreenState extends State<SuplementosScreen> {
                             itemBuilder: (ctx, i) => ItemCascada(
                                 key: ValueKey(items[i]['id']),
                                 indice: i,
-                                child: _TarjetaSuplemento(
+                                child: SuplementoCard(
                                   key: ValueKey(items[i]['id']),
                                   sup: items[i],
                                   onVender: () =>
@@ -1541,164 +1593,27 @@ class _SuplementosScreenState extends State<SuplementosScreen> {
               for (final s in top)
                 Padding(
                   padding: const EdgeInsets.only(right: AppEspacio.sm),
-                  child: _miniTop(s),
+                  // F3B-12: «Más vendidos» pinta la MISMA
+                  // tarjeta en su densidad compacta (antes
+                  // era un mini-top con anatomía propia).
+                  child: SuplementoCard.compacta(
+                    sup: s,
+                    onTap: () => _irDetalle(s),
+                    tasaUsd: _tasaUsd,
+                    categoriaNombre:
+                        _nombreCategoria(s['categoria_id'] as int?),
+                    // F4-12: la cifra que sostiene el «más
+                    // vendido» (histórico no anulado).
+                    pie: (_topTotales[(s['id'] as num?)?.toInt()] ?? 0) > 0
+                        ? '${_topTotales[(s['id'] as num?)?.toInt()]} uds. vendidas'
+                        : null,
+                  ),
                 ),
             ],
           ),
         ),
         const SizedBox(height: 4),
       ],
-    );
-  }
-
-  Widget _miniTop(Map<String, dynamic> s) {
-    // 1.36 H-B3 (136-767): el mini-top usa el MISMO precio
-    // visible que la tarjeta (oficial → legacy → sin
-    // precio); antes solo miraba el oficial y un producto
-    // con solo precio legacy salía a 0.00 aquí.
-    final visible = precioVisibleSuplemento(s);
-    final precio = visible.precio ?? 0;
-    return SizedBox(
-      width: 148,
-      child: Tarjeta(
-        onTap: () => _irDetalle(s),
-        padding: const EdgeInsets.all(AppEspacio.sm),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            // D-11 (1.21): la foto del mini-top vive en un
-            // StatefulWidget con el futuro en su State (patrón
-            // de _FotoSuplemento): nada de existsSync ni de
-            // futuros creados en build.
-            ClipRRect(
-              borderRadius: BorderRadius.circular(AppRadio.md),
-              child: _FotoMiniTop(sup: s),
-            ),
-            const SizedBox(height: 4),
-            Text('${s['nombre'] ?? 'Sin nombre'}',
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: AppTexto.cuerpo),
-            // Ronda 3-9 #8: en USD, equivalente CUP redondeado.
-            // 1.36 H-B3 (136-767): sin precio visible, la
-            // frase de la casa («Consultar precio»), no 0.00.
-            if (visible.precio == null)
-              Text('Consultar precio',
-                  style: AppTexto.secundario.copyWith(
-                      color: AppColores.textoSecundario(context)))
-            else
-            Builder(builder: (_) {
-              final moneda = visible.moneda;
-              final cup = moneda == 'USD'
-                  ? precioOficialEn('CUP', precio, _tasaUsd)
-                  : null;
-              return Text.rich(
-                TextSpan(children: [
-                  TextSpan(
-                      text: fmtMontoEditable(precio),
-                      style: AppTexto.secundario.copyWith(
-                          color: AppColores.textoNaranja(context),
-                          fontWeight: FontWeight.bold)),
-                  // 1.30 D1 (UI130-03): la moneda va como
-                  // metadato junto a la cifra protagonista
-                  // (antes todo el precio era texto de
-                  // marca a pelo: 2,52 en claro).
-                  TextSpan(
-                      text: ' $moneda'
-                          '${cup != null ? ' (≈ ${cup.toStringAsFixed(0)} CUP)' : ''}',
-                      style: AppTexto.metadato.copyWith(
-                          color:
-                              AppColores.textoSecundario(context))),
-                ]),
-              );
-            }),
-            // F4-12: la cifra que sostiene el «más vendido»
-            // (histórico de ventas no anuladas).
-            if ((_topTotales[(s['id'] as num?)?.toInt()] ?? 0) > 0)
-              Text(
-                '${_topTotales[(s['id'] as num?)?.toInt()]} uds. vendidas',
-                style: AppTexto.minuscula,
-              ),
-          ],
-        ),
-      ),
-    );
-  }
-
-}
-
-// ---------------------------------------------------------------------------
-// ---------------------------------------------------------------------------
-// v1.3.4 (C5): tarjeta de catálogo — vista única de suplementos.
-// ---------------------------------------------------------------------------
-
-/// 1.36 H-B3 (136-767): el precio VISIBLE del catálogo,
-/// UNA sola regla para la tarjeta y «Más vendidos»:
-/// precio_oficial → legacy `precio` → sin precio (null).
-/// Antes la tarjeta caía a «0.00 CUP» y el mini-top solo
-/// miraba el oficial: el mismo producto decía dos cosas.
-/// PURO (la moneda sale de LocalDb.monedaDe, la de siempre).
-({double? precio, String moneda}) precioVisibleSuplemento(
-    Map<String, dynamic> s) {
-  final oficial = (s['precio_oficial'] as num?)?.toDouble();
-  final legacy = (s['precio'] as num?)?.toDouble();
-  final p = (oficial != null && oficial > 0)
-      ? oficial
-      : (legacy != null && legacy > 0 ? legacy : null);
-  return (precio: p, moneda: LocalDb.monedaDe(s));
-}
-
-/// El precio visible como texto plano: «Consultar precio»
-/// cuando no hay precio que enseñar (la misma frase que ya
-/// usa compartir el catálogo). PURO.
-String textoPrecioVisibleSuplemento(Map<String, dynamic> s) {
-  final v = precioVisibleSuplemento(s);
-  if (v.precio == null) return 'Consultar precio';
-  return '${fmtMonto(v.precio)} ${v.moneda}';
-}
-
-/// 1.36 H-B3 (136-768): chip «Foto pendiente de
-/// sincronizar» decidido por la COLA REAL de fotos
-/// (fotos_cola), no por `foto_local`: una foto ya
-/// confirmada puede conservar foto_local hasta el próximo
-/// pull y el aviso mentía. Si la consulta falla, el aviso
-/// se conserva (nunca ocultar un pendiente real).
-class ChipFotoPendienteSuplemento extends StatefulWidget {
-  final int suplementoId;
-  const ChipFotoPendienteSuplemento(
-      {super.key, required this.suplementoId});
-
-  @override
-  State<ChipFotoPendienteSuplemento> createState() =>
-      _ChipFotoPendienteSuplementoState();
-}
-
-class _ChipFotoPendienteSuplementoState
-    extends State<ChipFotoPendienteSuplemento> {
-  late Future<bool> _futura;
-
-  @override
-  void initState() {
-    super.initState();
-    _futura = FotosColaService.instance
-        .hayFotoPendienteDeSuplemento(widget.suplementoId);
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return FutureBuilder<bool>(
-      future: _futura,
-      builder: (ctx, snap) {
-        if (snap.connectionState == ConnectionState.waiting) {
-          return const SizedBox.shrink();
-        }
-        // Error de consulta → conservar el aviso.
-        final pendiente = snap.data ?? true;
-        if (!pendiente) return const SizedBox.shrink();
-        return const ChipEstado.semantico(
-            texto: 'Foto pendiente de sincronizar',
-            significado: SignificadoChip.alerta);
-      },
     );
   }
 }
@@ -1802,34 +1717,152 @@ double altoCeldaCatalogo(double anchoVista, TextScaler escala) {
 /// el toque anidado sobre la tarjeta entera). Sin foto
 /// propia, la genérica de su clase (ALTA-02), marcada
 /// «Foto genérica».
-class _TarjetaSuplemento extends StatelessWidget {
+
+// ---------------------------------------------------------------------------
+// ---------------------------------------------------------------------------
+// v1.3.4 (C5): tarjeta de catálogo — vista única de suplementos.
+// ---------------------------------------------------------------------------
+
+/// 1.36 H-B3 (136-767): el precio VISIBLE del catálogo,
+/// UNA sola regla para la tarjeta y «Más vendidos»:
+/// precio_oficial → legacy `precio` → sin precio (null).
+/// Antes la tarjeta caía a «0.00 CUP» y el mini-top solo
+/// miraba el oficial: el mismo producto decía dos cosas.
+/// PURO (la moneda sale de LocalDb.monedaDe, la de siempre).
+({double? precio, String moneda}) precioVisibleSuplemento(
+    Map<String, dynamic> s) {
+  final oficial = (s['precio_oficial'] as num?)?.toDouble();
+  final legacy = (s['precio'] as num?)?.toDouble();
+  final p = (oficial != null && oficial > 0)
+      ? oficial
+      : (legacy != null && legacy > 0 ? legacy : null);
+  return (precio: p, moneda: LocalDb.monedaDe(s));
+}
+
+/// El precio visible como texto plano: «Consultar precio»
+/// cuando no hay precio que enseñar (la misma frase que ya
+/// usa compartir el catálogo). PURO.
+String textoPrecioVisibleSuplemento(Map<String, dynamic> s) {
+  final v = precioVisibleSuplemento(s);
+  if (v.precio == null) return 'Consultar precio';
+  return '${fmtMonto(v.precio)} ${v.moneda}';
+}
+
+/// 1.36 H-B3 (136-768): chip «Foto pendiente de
+/// sincronizar» decidido por la COLA REAL de fotos
+/// (fotos_cola), no por `foto_local`: una foto ya
+/// confirmada puede conservar foto_local hasta el próximo
+/// pull y el aviso mentía. Si la consulta falla, el aviso
+/// se conserva (nunca ocultar un pendiente real).
+class ChipFotoPendienteSuplemento extends StatefulWidget {
+  final int suplementoId;
+  const ChipFotoPendienteSuplemento(
+      {super.key, required this.suplementoId});
+
+  @override
+  State<ChipFotoPendienteSuplemento> createState() =>
+      _ChipFotoPendienteSuplementoState();
+}
+
+class _ChipFotoPendienteSuplementoState
+    extends State<ChipFotoPendienteSuplemento> {
+  late Future<bool> _futura;
+
+  @override
+  void initState() {
+    super.initState();
+    _futura = FotosColaService.instance
+        .hayFotoPendienteDeSuplemento(widget.suplementoId);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return FutureBuilder<bool>(
+      future: _futura,
+      builder: (ctx, snap) {
+        if (snap.connectionState == ConnectionState.waiting) {
+          return const SizedBox.shrink();
+        }
+        // Error de consulta → conservar el aviso.
+        final pendiente = snap.data ?? true;
+        if (!pendiente) return const SizedBox.shrink();
+        return const ChipEstado.semantico(
+            texto: 'Foto pendiente de sincronizar',
+            significado: SignificadoChip.alerta);
+      },
+    );
+  }
+}
+
+/// (1.30 D5 · UI130-18, ALTA-02) ¿El suplemento no tiene foto
+/// propia? Sin foto local ni remota, el catálogo enseña la
+/// genérica de su clase — marcada como genérica en la
+/// tarjeta, nunca como si fuera su foto.
+/// F3B-12 (1.48): la densidad de la ÚNICA tarjeta de
+/// suplemento — fila (lista), rejilla (catálogo) o
+/// compacta («Más vendidos»). La anatomía es la misma
+/// (foto/estado, categoría, nombre, precio héroe tabular,
+/// stock solo si bajo/agotado); lo que cambia es la
+/// densidad: la compacta no lleva «Vender» (su toque abre
+/// el detalle) y la de rejilla lo lleva a lo ancho.
+enum DensidadSuplementoCard { fila, rejilla, compacta }
+
+class SuplementoCard extends StatelessWidget {
   final Map<String, dynamic> sup;
-  final VoidCallback onVender;
+  final VoidCallback? onVender;
   final VoidCallback onTap;
   // Ronda 3-9 #8: tasa para el equivalente CUP en USD.
   final double? tasaUsd;
   final String? categoriaNombre;
-  final bool esFila;
+  // F3B-12: la densidad manda la forma (ver el enum).
+  final DensidadSuplementoCard densidad;
+  // F3B-12: pie opcional de la compacta (en «Más
+  // vendidos», la cifra que sostiene el puesto).
+  final String? pie;
 
-  const _TarjetaSuplemento({
+  const SuplementoCard({
+    super.key,
+    required this.sup,
+    this.onVender,
+    required this.onTap,
+    this.tasaUsd,
+    this.categoriaNombre,
+    this.pie,
+  }) : densidad = DensidadSuplementoCard.rejilla;
+
+  const SuplementoCard.fila({
     super.key,
     required this.sup,
     required this.onVender,
     required this.onTap,
     this.tasaUsd,
     this.categoriaNombre,
-  }) : esFila = false;
+    this.pie,
+  }) : densidad = DensidadSuplementoCard.fila;
 
-  const _TarjetaSuplemento.fila({
+  const SuplementoCard.compacta({
     super.key,
     required this.sup,
-    required this.onVender,
+    this.onVender,
     required this.onTap,
     this.tasaUsd,
     this.categoriaNombre,
-  }) : esFila = true;
+    this.pie,
+  }) : densidad = DensidadSuplementoCard.compacta;
+
+  bool get esFila => densidad == DensidadSuplementoCard.fila;
 
   String get _nombre => '${sup['nombre'] ?? 'Sin nombre'}';
+
+  /// F3B-12: la línea secundaria de la anatomía única —
+  /// categoría y presentación juntas en la línea que ya
+  /// existía (la categoría entra en la tarjeta sin robar
+  /// una línea nueva a la celda de la rejilla).
+  String get _lineaSecundaria => [
+        if (categoriaNombre != null && categoriaNombre!.isNotEmpty)
+          categoriaNombre!,
+        if (textoPresentacion(sup).isNotEmpty) textoPresentacion(sup),
+      ].join(' · ');
 
   int get _stock => (sup['stock'] as num?)?.toInt() ?? 0;
 
@@ -1881,9 +1914,12 @@ class _TarjetaSuplemento extends StatelessWidget {
       TextSpan(children: [
         TextSpan(
           text: fmtMontoEditable(_precio),
+          // F3B-12: precio héroe TABULAR (la cifra manda y
+          // no baila entre tarjetas).
           style: AppTexto.subtitulo.copyWith(
             fontWeight: FontWeight.bold,
             color: AppColores.textoNaranja(context),
+            fontFeatures: const [FontFeature.tabularFigures()],
           ),
         ),
         TextSpan(
@@ -1921,7 +1957,7 @@ class _TarjetaSuplemento extends StatelessWidget {
             : _inactivo
                 ? 'Inactivo'
                 : 'Sin stock',
-        onPressed: _hayStock ? onVender : null,
+        onPressed: _hayStock && onVender != null ? onVender : null,
         expandido: expandido,
       );
 
@@ -1958,7 +1994,7 @@ class _TarjetaSuplemento extends StatelessWidget {
       });
 
   Widget _buildFila(BuildContext context) {
-    final presentacion = textoPresentacion(sup);
+    final presentacion = _lineaSecundaria;
     final chip = _chipStock();
     // 1.36 H-B3 (136-769): fuera el Opacity 0.55 de SU3 — a
     // media opacidad bajaba el contraste de nombre, precio,
@@ -2065,7 +2101,7 @@ class _TarjetaSuplemento extends StatelessWidget {
   }
 
   Widget _buildRejilla(BuildContext context) {
-    final presentacion = textoPresentacion(sup);
+    final presentacion = _lineaSecundaria;
     final chip = _chipStock();
     // 1.36 H-B3 (136-769): fuera el Opacity 0.55 (contraste)
     // y el borde white10/black12 a pelo: el token de borde
@@ -2092,11 +2128,16 @@ class _TarjetaSuplemento extends StatelessWidget {
                   fit: StackFit.expand,
                   children: [
                     _FotoSuplemento(sup: sup, assetGenerica: _assetGenerica),
-                    Positioned(
-                      top: 8,
-                      right: 8,
-                      child: _BadgeStock(sup: sup),
-                    ),
+                    // F3B-12: el estado de stock solo se
+                    // pinta si aporta (bajo/agotado/inactivo);
+                    // «disponible» no lleva badge.
+                    if (estadoStockSuplemento(sup) !=
+                        EstadoStockSuplemento.disponible)
+                      Positioned(
+                        top: 8,
+                        right: 8,
+                        child: _BadgeStock(sup: sup),
+                      ),
                     if (_sinFoto)
                       Positioned(
                         left: 8,
@@ -2158,8 +2199,56 @@ class _TarjetaSuplemento extends StatelessWidget {
   }
 
   @override
-  Widget build(BuildContext context) =>
-      esFila ? _buildFila(context) : _buildRejilla(context);
+  Widget build(BuildContext context) => switch (densidad) {
+        DensidadSuplementoCard.fila => _buildFila(context),
+        DensidadSuplementoCard.rejilla => _buildRejilla(context),
+        DensidadSuplementoCard.compacta => _buildCompacta(context),
+      };
+
+  /// F3B-12: la forma compacta de «Más vendidos» — la
+  /// MISMA tarjeta en densidad de carrusel: foto, categoría,
+  /// nombre, precio héroe y el pie con la cifra de ventas;
+  /// sin «Vender» (el toque abre el detalle, como antes
+  /// hacía el mini-top).
+  Widget _buildCompacta(BuildContext context) {
+    final chip = _chipStock();
+    return SizedBox(
+      width: 148,
+      child: Tarjeta(
+        onTap: onTap,
+        padding: const EdgeInsets.all(AppEspacio.sm),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            ClipRRect(
+              borderRadius: BorderRadius.circular(AppRadio.md),
+              child: _FotoMiniTop(sup: sup),
+            ),
+            const SizedBox(height: 4),
+            if (categoriaNombre != null &&
+                categoriaNombre!.isNotEmpty)
+              Text(
+                categoriaNombre!,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: AppTexto.minuscula.copyWith(
+                    color: AppColores.textoSecundario(context)),
+              ),
+            Text(_nombre,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: AppTexto.cuerpo),
+            _precioTexto(context, maxLines: 2),
+            if (chip != null) ...[
+              const SizedBox(height: 4),
+              chip,
+            ],
+            if (pie != null) Text(pie!, style: AppTexto.minuscula),
+          ],
+        ),
+      ),
+    );
+  }
 }
 
 /// Foto con triestado estricto (condición C4/B4 de Argón):
