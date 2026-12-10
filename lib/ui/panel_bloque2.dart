@@ -355,8 +355,12 @@ class _SinFotoPrecioScreenState extends State<SinFotoPrecioScreen> {
                           child: ListTile(
                             // 1.23 (Delta Argón 6ª): naranja de la
                             // casa en vez de Colors.orange.
+                            // F2E-28: este icono es el de
+                            // «sin foto» — warning_amber queda
+                            // solo para vencimientos, con su
+                            // color de error.
                             leading: const Icon(
-                                Icons.warning_amber_rounded,
+                                Icons.image_not_supported_rounded,
                                 color: AppColores.naranja),
                             title: Text('${s['nombre'] ?? 'Producto'}'),
                             subtitle: Text(_motivo(s),
