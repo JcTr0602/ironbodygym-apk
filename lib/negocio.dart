@@ -4238,6 +4238,8 @@ Future<List<Map<String, dynamic>>> porVencer(
   final rows = activosPre ?? await _activos();
   final congelados = await _congeladosEnCurso();
   final res = rows.where((c) {
+    // F1A-11: la ruta por defecto tampoco lista cuentas de prueba.
+    if (esClienteDePrueba(c)) return false;
     // v1.7.0: la Cuenta a la Casa nunca está «por vencer».
     if (esCuentaCasa(c)) return false;
     // Yunque B (YB-FLU-01): ni el cliente en pausa.
@@ -9244,9 +9246,11 @@ Future<double> ingresosMesAnterior() async {
   final casasMesAnt = await LocalDb.instance.idsCuentasCasa();
   // Cierre 1.23 (B-1): overlay de anulados (ver ingresosMes).
   final anuladosCola = await LocalDb.instance.pagosAnuladosEnCola();
+  final pruebaF1A11_1 = await idsClientesDePrueba();
   for (final p in await LocalDb.instance.pagosDelMes(pref)) {
     if (_esPagoCasa(p, casasMesAnt)) continue;
     if (esPagoAnulado(p, anuladosCola)) continue;
+    if (pruebaF1A11_1.contains((p['cliente_id'] as num?)?.toInt())) continue;
     t += (p['monto'] as num?)?.toDouble() ?? 0;
   }
   for (final d in await LocalDb.instance.allMirror('pagos_diarios')) {
@@ -9432,8 +9436,14 @@ Future<Map<String, Map<String, dynamic>>> mejorPeorDia() async {
 /// nuevos»: `creado` (sello de creación) con respaldo en
 /// `fecha_inscripcion`, normalizada a día de negocio Habana.
 /// '' si la fila no trae ninguna legible. PURA.
-String fechaAltaCliente(Map<String, dynamic> c) =>
-    fechaNegocioHabana('${c['creado'] ?? c['fecha_inscripcion'] ?? ''}');
+// F1A-11 (1.48): la fuente canónica cae a fecha_inscripcion
+// también cuando `creado` viene vacío o ilegible, no solo nulo
+// (su contrato: «ninguna legible» → la otra).
+String fechaAltaCliente(Map<String, dynamic> c) {
+  final creada = fechaNegocioHabana('${c['creado'] ?? ''}');
+  if (creada.isNotEmpty) return creada;
+  return fechaNegocioHabana('${c['fecha_inscripcion'] ?? ''}');
+}
 
 Future<int> nuevosEsteMes() async {
   final n = ahoraHabana();
@@ -9465,6 +9475,8 @@ Future<List<Map<String, dynamic>>> porVencer7Dias() async {
       // v1.8.0: la cáscara conserva pagado_hasta (lo lee la
       // nómina) pero NO es una persona por vencer.
       if (esClienteEliminado(c)) continue;
+      // F1A-11: una cuenta de prueba tampoco es «por vencer».
+      if (esClienteDePrueba(c)) continue;
       // v1.7.0: la Cuenta a la Casa queda fuera (no vence nunca).
       if (esCuentaCasa(c)) continue;
       // Yunque B (YB-FLU-01): el cliente en pausa tampoco.
@@ -9503,9 +9515,11 @@ Future<List<Map<String, dynamic>>> ingresosUltimos30Dias() async {
   final casas = await LocalDb.instance.idsCuentasCasa();
   // 1.23 (2ª auditoría): overlay de anulados en la serie diaria.
   final anuladosCola = await LocalDb.instance.pagosAnuladosEnCola();
+  final pruebaF1A11_3 = await idsClientesDePrueba();
   for (final p in pagos) {
     if (_esPagoCasa(p, casas)) continue;
     if (esPagoAnulado(p, anuladosCola)) continue;
+    if (pruebaF1A11_3.contains((p['cliente_id'] as num?)?.toInt())) continue;
     final dia = fechaNegocioHabana(p['fecha']);
     if (dia.isNotEmpty) {
       porDia[dia] = (porDia[dia] ?? 0) +
@@ -9672,6 +9686,8 @@ Future<int> inactivosCount() async {
   for (final cl in await LocalDb.instance.allMirror('clientes')) {
     try {
       if (esClienteEliminado(cl)) continue; // v1.8.0: no es persona
+      // F1A-11: una cuenta de prueba no es un inactivo de negocio.
+      if (esClienteDePrueba(cl)) continue;
       // v1.7.0: la Cuenta a la Casa no cuenta como inactiva por
       // vencimiento (no tiene vencimiento).
       if (esCuentaCasa(cl)) continue;
@@ -9753,10 +9769,12 @@ Future<double> ingresosMes() async {
   // seguía contando un pago anulado offline hasta que el pull
   // retiraba la fila, y el Dashboard mostraba dos verdades.
   final anuladosCola = await LocalDb.instance.pagosAnuladosEnCola();
+  final pruebaF1A11_0 = await idsClientesDePrueba();
   for (final p in await LocalDb.instance
       .mirrorPorFecha('pagos', 'fecha', desde, hasta)) {
     if (_esPagoCasa(p, casas)) continue;
     if (esPagoAnulado(p, anuladosCola)) continue;
+    if (pruebaF1A11_0.contains((p['cliente_id'] as num?)?.toInt())) continue;
     t += (p['monto'] as num?)?.toDouble() ?? 0;
   }
   for (final d in await LocalDb.instance
@@ -9786,6 +9804,7 @@ Future<Map<String, double>> ingresosPorDia(
   final casas = await LocalDb.instance.idsCuentasCasa();
   // 1.23 (auditoría extra #6): lo anulado no es ingreso.
   final anuladosCola = await LocalDb.instance.pagosAnuladosEnCola();
+  final pruebaF1A11_2 = await idsClientesDePrueba();
   // Auditoría 1.21 B-16 (W11): con ventana, pagos y pagos_diarios
   // se leen por la columna fecha indexada en vez de escanear TODO
   // el historial; ventas y servicios se filtran por la ventana
@@ -9802,6 +9821,7 @@ Future<Map<String, double>> ingresosPorDia(
     if (_esPagoCasa(p, casas)) continue;
     // 1.23 (auditoría extra #6): lo anulado no es ingreso.
     if (esPagoAnulado(p, anuladosCola)) continue;
+    if (pruebaF1A11_2.contains((p['cliente_id'] as num?)?.toInt())) continue;
     final dia = fechaNegocioHabana(p['fecha']);
     if (dia.isNotEmpty) {
       porDia[dia] =
@@ -10199,10 +10219,12 @@ Future<double> ingresosHoy() async {
   final casas = await LocalDb.instance.idsCuentasCasa();
   // 1.23 (auditoría extra #6): lo anulado no es ingreso.
   final anuladosCola = await LocalDb.instance.pagosAnuladosEnCola();
+  final pruebaF1A11_5 = await idsClientesDePrueba();
   for (final p
       in await LocalDb.instance.mirrorPorFecha('pagos', 'fecha', hoy, hoy)) {
     if (_esPagoCasa(p, casas)) continue;
     if (esPagoAnulado(p, anuladosCola)) continue;
+    if (pruebaF1A11_5.contains((p['cliente_id'] as num?)?.toInt())) continue;
     t += (p['monto'] as num?)?.toDouble() ?? 0;
   }
   for (final d in await LocalDb.instance
@@ -10234,10 +10256,12 @@ Future<double> ingresosSemana() async {
   final casas = await LocalDb.instance.idsCuentasCasa();
   // 1.23 (auditoría extra #6): lo anulado no es ingreso.
   final anuladosCola = await LocalDb.instance.pagosAnuladosEnCola();
+  final pruebaF1A11_6 = await idsClientesDePrueba();
   for (final p in await LocalDb.instance
       .mirrorPorFecha('pagos', 'fecha', desdeIso, hoyIso)) {
     if (_esPagoCasa(p, casas)) continue;
     if (esPagoAnulado(p, anuladosCola)) continue;
+    if (pruebaF1A11_6.contains((p['cliente_id'] as num?)?.toInt())) continue;
     t += (p['monto'] as num?)?.toDouble() ?? 0;
   }
   for (final d in await LocalDb.instance
@@ -10376,10 +10400,12 @@ Future<List<Map<String, dynamic>>> pagosEntreFechas(
   // hasta que el servidor procesaba la baja.
   final casas = await LocalDb.instance.idsCuentasCasa();
   final anuladosCola = await LocalDb.instance.pagosAnuladosEnCola();
+  final pruebaF1A11_4 = await idsClientesDePrueba();
   for (final p in await LocalDb.instance
       .mirrorPorFecha('pagos', 'fecha', desdeIso, hastaIso)) {
     if (_esPagoCasa(p, casas)) continue;
     if (esPagoAnulado(p, anuladosCola)) continue;
+    if (pruebaF1A11_4.contains((p['cliente_id'] as num?)?.toInt())) continue;
     out.add({
       'monto': (p['monto'] as num?)?.toDouble() ?? 0,
       'metodo': '${p['metodo'] ?? 'efectivo'}',
@@ -10480,7 +10506,10 @@ Future<int> inscripcionesMes() async {
   var c = 0;
   for (final cl in await LocalDb.instance.allMirror('clientes')) {
     if (esClienteEliminado(cl)) continue; // v1.8.0: no es persona
-    if ('${cl['fecha_inscripcion'] ?? ''}'.startsWith(pref)) c++;
+    // F1A-11: ni prueba, y el alta se cuenta desde la fuente
+    // canónica fechaAltaCliente (como nuevosEsteMes).
+    if (esClienteDePrueba(cl)) continue;
+    if (fechaAltaCliente(cl).startsWith(pref)) c++;
   }
   return c;
 }
@@ -10498,7 +10527,9 @@ Future<List<Map<String, dynamic>>> inscripcionesPorEntrenador(
   final porEntrenador = <String, int>{};
   for (final cl in await LocalDb.instance.allMirror('clientes')) {
     if (esClienteEliminado(cl)) continue; // v1.8.0: no es persona
-    if ('${cl['fecha_inscripcion'] ?? ''}'.startsWith(pref)) {
+    // F1A-11: ni prueba, y desde la fuente canónica de alta.
+    if (esClienteDePrueba(cl)) continue;
+    if (fechaAltaCliente(cl).startsWith(pref)) {
       final nombre =
           (cl['registrado_por_nombre'] as String?)?.trim() ?? 'Desconocido';
       porEntrenador[nombre] = (porEntrenador[nombre] ?? 0) + 1;
