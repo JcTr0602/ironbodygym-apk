@@ -7779,10 +7779,14 @@ Future<List<Map<String, dynamic>>> detallePendienteEntrenador(
   // 1.23 (2ª auditoría): el detalle no lista como pendiente lo
   // que el total (pendienteEntrega) ya excluye por anulado.
   final anuladosCola = await LocalDb.instance.pagosAnuladosEnCola();
+  // F1A-04 (1.48): Casa fuera de pagos (el desglose canónico
+  // detallePendiente ya la excluía; este detalle no).
+  final casasDetalle = await LocalDb.instance.idsCuentasCasa();
   for (final p
       in await LocalDb.instance.pagosEfectivoPorEntrenador(tid)) {
     if (!esPendiente(p['entregado'])) continue;
     if (esPagoAnulado(p, anuladosCola)) continue;
+    if (_esPagoCasa(p, casasDetalle)) continue;
     if (liquidados.contains('pagos:${p['id']}')) continue;
     if (cubiertosLibro.contains('pagos:${p['id']}')) continue;
     final cid = (p['cliente_id'] as num?)?.toInt() ?? 0;
@@ -7932,10 +7936,13 @@ Future<List<Map<String, dynamic>>> pagosPendientesDetalle(
   // 1.23 (2ª auditoría): fuera anulados, como en el total —
   // S2-2 añadió aquí el filtro de liquidados y omitió este.
   final anuladosCola = await LocalDb.instance.pagosAnuladosEnCola();
+  // F1A-04 (1.48): Casa fuera de pagos, como en el canónico.
+  final casasPlano = await LocalDb.instance.idsCuentasCasa();
   for (final p
       in await LocalDb.instance.pagosEfectivoPorEntrenador(null)) {
     if (!esPendiente(p['entregado'])) continue;
     if (esPagoAnulado(p, anuladosCola)) continue;
+    if (_esPagoCasa(p, casasPlano)) continue;
     final tid = LocalDb.normalizarTelegramId(p['telegram_user_id']);
     if (tid == null) continue;
     if (excluido(tid)) continue;
@@ -8131,6 +8138,45 @@ Future<Map<String, List<int>>> confirmarEntregaPorIds({
   // ítem se confirmaba. Mismo criterio que idsPendientesEntrega:
   // sin moneda = legado CUP; el USD se liquida por liquidar_caja.
   var suplementoIdsCup = suplementoIds;
+  // F1A-04 (1.48): revalidación con los predicados canónicos de
+  // TODAS las categorías antes de marcar/encolar (antes solo los
+  // suplementos se revalidaban, y sin transferencia): ids
+  // duplicados, ya entregados, anulados, Casa o por transferencia
+  // no se marcan ni viajan en la op.
+  var mensualIdsVal = mensualIds.toSet().toList();
+  var diarioIdsVal = diarioIds.toSet().toList();
+  var servicioIdsVal = servicioIds.toSet().toList();
+  final anuladosConf = await LocalDb.instance.pagosAnuladosEnCola();
+  final casasConf = await LocalDb.instance.idsCuentasCasa();
+  Future<List<int>> revalidar(
+      String tabla, List<int> ids, bool Function(Map<String, dynamic>) ok) async {
+    if (ids.isEmpty) return ids;
+    final buenos = <int>[];
+    for (final id in ids) {
+      final rows = await d.query(tabla,
+          columns: ['data'], where: 'id = ?', whereArgs: [id], limit: 1);
+      if (rows.isEmpty) continue;
+      try {
+        final data = Map<String, dynamic>.from(
+            jsonDecode(rows.first['data'] as String));
+        if (ok(data)) buenos.add(id);
+      } catch (_) {}
+    }
+    return buenos;
+  }
+
+  mensualIdsVal = await revalidar('pagos', mensualIdsVal, (data) =>
+      esPendiente(data['entregado']) &&
+      !esPagoAnulado(data, anuladosConf) &&
+      !_esPagoCasa(data, casasConf) &&
+      '${data['metodo'] ?? 'efectivo'}' == 'efectivo');
+  diarioIdsVal = await revalidar('pagos_diarios', diarioIdsVal,
+      (data) => esPendiente(data['entregado']) && esPagoDiarioEfectivo(data));
+  servicioIdsVal = await revalidar('servicio_ventas', servicioIdsVal,
+      (data) =>
+          esPendiente(data['entregado']) &&
+          '${data['metodo'] ?? 'efectivo'}' == 'efectivo' &&
+          ((data['casa'] as num?)?.toInt() ?? 0) != 1);
   await d.transaction((txn) async {
     if (suplementoIds.isNotEmpty) {
       final noCup = <int>{};
@@ -8152,6 +8198,15 @@ Future<Map<String, List<int>>> confirmarEntregaPorIds({
           if (esVentaSuplementoAnulada(data)) {
             noCup.add(id);
           }
+          // F1A-04: tampoco una venta por transferencia.
+          if (esVentaSuplementoTransferencia(data)) {
+            noCup.add(id);
+          }
+          // F1A-04: ni una ya entregada o fiada sin saldar.
+          if (!esPendiente(data['entregado']) ||
+              _esFiadoSinSaldar(data)) {
+            noCup.add(id);
+          }
         } catch (_) {}
       }
       if (noCup.isNotEmpty) {
@@ -8162,10 +8217,10 @@ Future<Map<String, List<int>>> confirmarEntregaPorIds({
       }
     }
     // 1. Marcar mirrors como entregados (optimismo persistente).
-    await marcarEntregados(txn, 'pagos', mensualIds);
-    await marcarEntregados(txn, 'pagos_diarios', diarioIds);
+    await marcarEntregados(txn, 'pagos', mensualIdsVal);
+    await marcarEntregados(txn, 'pagos_diarios', diarioIdsVal);
     await marcarEntregados(txn, 'ventas_suplementos', suplementoIdsCup);
-    await marcarEntregados(txn, 'servicio_ventas', servicioIds);
+    await marcarEntregados(txn, 'servicio_ventas', servicioIdsVal);
     // 1b. Los adelantos saldados salen del pendiente vivo también
     // en el espejo local (en_pendiente=0 en su JSON).
     for (final id in adelantoIds) {
@@ -8193,14 +8248,14 @@ Future<Map<String, List<int>>> confirmarEntregaPorIds({
         if (trainerTelegramId != null)
           'trainer_telegram_id': trainerTelegramId,
         if (nota != null && nota.isNotEmpty) 'nota': nota,
-        'pago_ids': mensualIds,
-        'pago_diario_ids': diarioIds,
+        'pago_ids': mensualIdsVal,
+        'pago_diario_ids': diarioIdsVal,
         'suplemento_ids': suplementoIdsCup,
         // Ítem 10 (Argón): la confirmación va SIEMPRE por lista de
         // ids explícita — también «confirmar todo»: la pantalla
         // empaqueta los ids que está mostrando, nunca una orden
         // ciega por categoría o por entrenador.
-        'servicio_ids': servicioIds,
+        'servicio_ids': servicioIdsVal,
         // Argón Dinero #2: el servidor cierra estos adelantos.
         if (adelantoIds.isNotEmpty) 'adelanto_ids': adelantoIds,
       }),
@@ -8340,10 +8395,13 @@ Future<List<Map<String, dynamic>>> pendientePorEntrenador(
   // pago con anulación viva (su total debe coincidir con el
   // de la vista del entrenador sobre lo mismo).
   final anuladosCola = await LocalDb.instance.pagosAnuladosEnCola();
+  // F1A-04 (1.48): Casa fuera de pagos, como en el canónico.
+  final casasPorEntrenador = await LocalDb.instance.idsCuentasCasa();
   for (final p
       in await LocalDb.instance.pagosEfectivoPorEntrenador(null)) {
     if (!esPendiente(p['entregado'])) continue;
     if (esPagoAnulado(p, anuladosCola)) continue;
+    if (_esPagoCasa(p, casasPorEntrenador)) continue;
     final tid = LocalDb.normalizarTelegramId(p['telegram_user_id']);
     if (tid == null) continue;
     if (excluido(tid)) continue;
@@ -8895,9 +8953,12 @@ Future<({List<int> pagos, List<int> diarios, List<int> suplementos,
   // efectivo no se vuelve a cobrar.
   final anuladosColaEntrega =
       await LocalDb.instance.pagosAnuladosEnCola();
+  // F1A-04 (1.48): Casa fuera de la selección de pagos.
+  final casasEntrega = await LocalDb.instance.idsCuentasCasa();
   for (final p in await LocalDb.instance.pagosEfectivoPorEntrenador(null)) {
     if (!esPendiente(p['entregado'])) continue;
     if (esPagoAnulado(p, anuladosColaEntrega)) continue;
+    if (_esPagoCasa(p, casasEntrega)) continue;
     final tid = LocalDb.normalizarTelegramId(p['telegram_user_id']);
     if (tid == null || !mismo(tid)) continue;
     final id = (p['id'] as num?)?.toInt();
@@ -8926,6 +8987,10 @@ Future<({List<int> pagos, List<int> diarios, List<int> suplementos,
   for (final v in await LocalDb.instance.ventasSuplementosPorFiltro(
       moneda: 'CUP', registradoPor: trainerId)) {
     if (!esPendiente(v['entregado'])) continue;
+    // F1A-04 (1.48): transferencia y anulada fuera de la selección
+    // (el total de pendiente nunca las incluyó; la selección sí).
+    if (esVentaSuplementoTransferencia(v)) continue;
+    if (esVentaSuplementoAnulada(v)) continue;
     // B-05 (1.21): el id de un fiado sin saldar NO puede viajar en
     // confirmarEntregaPorIds (dinero aún no cobrado).
     if (_esFiadoSinSaldar(v)) continue;
