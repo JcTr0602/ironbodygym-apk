@@ -676,6 +676,23 @@ class ActualizadorControlador {
     // el tramo, N-04).
     estado = await _reconciliarTramoParche(almacen, estado, oferta);
 
+    // F1F-05: tras un `sin_espacio` AL APLICAR, el estado
+    // quedó en `error` con el parche entero en disco: el
+    // reintento vuelve a `parcheListo` y reaplica el
+    // MISMO parche — ni re-descarga ni vía completa.
+    if (!forzarCompleta &&
+        estado.fase == FaseDescarga.error &&
+        estado.ultimoError == 'sin_espacio' &&
+        estado.via == ViaDescarga.parche &&
+        estado.parcheSizeBytes > 0 &&
+        estado.parcheDownloadedBytes >= estado.parcheSizeBytes) {
+      estado = estado.copyWith(
+        fase: FaseDescarga.parcheListo,
+        limpiarError: true,
+      );
+      await almacen.guardarEstado(estado);
+    }
+
     // Reanudación directa: el parche ya bajó entero en
     // una pasada anterior y espera su comprobación o su
     // aplicación.
@@ -951,7 +968,21 @@ class ActualizadorControlador {
     final delta = puenteDelta;
     final almacen = await _almacenDe(oferta);
     var estado = await almacen.leerEstado();
-    if (estado == null || estado.fase != FaseDescarga.parcheListo) {
+    if (estado == null) return estado;
+    // F1F-05: aplicar también es alcanzable desde el
+    // `error`/`sin_espacio` de la aplicación anterior:
+    // vuelve a `parcheListo` y la comprobación de
+    // integridad de abajo decide si el parche sigue
+    // sirviendo (si no, cae a `ofrecida`, como siempre).
+    if (estado.fase == FaseDescarga.error &&
+        estado.ultimoError == 'sin_espacio') {
+      estado = estado.copyWith(
+        fase: FaseDescarga.parcheListo,
+        limpiarError: true,
+      );
+      await almacen.guardarEstado(estado);
+    }
+    if (estado.fase != FaseDescarga.parcheListo) {
       return estado;
     }
     if (delta == null || oferta.parche == null) return estado;
