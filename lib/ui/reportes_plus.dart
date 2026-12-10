@@ -141,6 +141,17 @@ class _ReportesPlusScreenState extends State<ReportesPlusScreen> {
   /// en ReservasScreen): un segundo toque no puede encolar una
   /// decisión contradictoria sobre el mismo reporte.
   final Set<String> _enCurso = {};
+
+  /// F2D-17 (076-03): reportes en fase de DECISIÓN (refresco
+  /// previo + diálogo abierto): la tarjeta se bloquea con
+  /// progreso visible durante todo el proceso — antes los
+  /// toques no tenían feedback y la tarjeta podía pintar un
+  /// estado «encolada» antes de encolar nada.
+  final Set<String> _decidiendo = {};
+
+  /// F2D-17 (076-19): reintentos de envío en curso por
+  /// reporte — el botón se deshabilita y el fallo se dice.
+  final Set<String> _reintentando = {};
   bool _cargando = true;
   String? _error;
 
@@ -617,10 +628,21 @@ class _ReportesPlusScreenState extends State<ReportesPlusScreen> {
   bool _esConvertido(ReportePlus r) => _convertidos.containsKey(r.invitadoId);
 
   Future<void> _confirmar(ReportePlus r0) async {
-    if (_bloqueado(r0)) return;
+    if (_bloqueado(r0) || _decidiendo.contains(r0.id)) return;
     // F23: con el identificador dañado no se abre ni el
     // diálogo (la guarda dura está en encolarDecisionPlus).
     if (!idReportePlusValido(r0.id)) return;
+    // F2D-17: la tarjeta se bloquea con progreso desde el
+    // primer toque (refresco previo incluido).
+    setState(() => _decidiendo.add(r0.id));
+    try {
+      await _confirmarInterno(r0);
+    } finally {
+      if (mounted) setState(() => _decidiendo.remove(r0.id));
+    }
+  }
+
+  Future<void> _confirmarInterno(ReportePlus r0) async {
     final r = await _refrescarSiVencida(r0);
     if (r == null || !mounted || _bloqueado(r)) return;
     // El contrato pide `monto_cup` en la confirmación: el dueño
@@ -661,8 +683,17 @@ class _ReportesPlusScreenState extends State<ReportesPlusScreen> {
   }
 
   Future<void> _rechazar(ReportePlus r0) async {
-    if (_bloqueado(r0)) return;
+    if (_bloqueado(r0) || _decidiendo.contains(r0.id)) return;
     if (!idReportePlusValido(r0.id)) return; // F23
+    setState(() => _decidiendo.add(r0.id));
+    try {
+      await _rechazarInterno(r0);
+    } finally {
+      if (mounted) setState(() => _decidiendo.remove(r0.id));
+    }
+  }
+
+  Future<void> _rechazarInterno(ReportePlus r0) async {
     // 1.39 (Argón M6-01, residuo): el mismo refresco
     // previo que al confirmar (ver _refrescarSiVencida).
     final r = await _refrescarSiVencida(r0);
@@ -1247,19 +1278,59 @@ class _ReportesPlusScreenState extends State<ReportesPlusScreen> {
                   // 1.36 H-C3 (136-1042, GF-078): con la op
                   // aún pendiente, la tarjeta ofrece
                   // reintentar el envío sin salir.
+                  // F2D-17 (076-19): sin toques repetidos
+                  // mientras envía y el fallo SE DICE.
                   if (_conOpPendiente.contains(r.id) &&
                       !_enCurso.contains(r.id))
                     TextButton(
-                      onPressed: () {
-                        unawaited(SyncEngine.instance
-                            .push()
-                            .then((_) {
-                          if (mounted) _cargar();
-                        }, onError: (_) {}));
-                      },
-                      child: const Text('Reintentar envío'),
+                      onPressed: _reintentando.contains(r.id)
+                          ? null
+                          : () async {
+                              setState(
+                                  () => _reintentando.add(r.id));
+                              try {
+                                await SyncEngine.instance.push();
+                                if (mounted) _cargar();
+                              } catch (_) {
+                                if (mounted) {
+                                  mostrarSnack(context,
+                                      'No se pudo reintentar el '
+                                      'envío. Revisa la conexión.',
+                                      significado:
+                                          SignificadoChip.error);
+                                }
+                              } finally {
+                                if (mounted) {
+                                  setState(() =>
+                                      _reintentando.remove(r.id));
+                                }
+                              }
+                            },
+                      child: Text(_reintentando.contains(r.id)
+                          ? 'Enviando…'
+                          : 'Reintentar envío'),
                     ),
                 ],
+              )
+            // F2D-17 (076-03): decidiendo — la tarjeta se
+            // bloquea con progreso visible; ningún estado
+            // «encolada» se pinta antes de encolar.
+            else if (_decidiendo.contains(r.id))
+              const Padding(
+                padding: EdgeInsets.only(top: AppEspacio.sm),
+                child: Row(
+                  children: [
+                    SizedBox(
+                      width: 16,
+                      height: 16,
+                      child: CircularProgressIndicator(
+                          strokeWidth: 2, color: AppColores.naranja),
+                    ),
+                    SizedBox(width: AppEspacio.sm),
+                    Text('Comprobando el reporte…',
+                        style: AppTexto.secundario),
+                  ],
+                ),
               )
             else if (_puedeDecidir && !idValido)
               const SizedBox.shrink()
@@ -1268,27 +1339,23 @@ class _ReportesPlusScreenState extends State<ReportesPlusScreen> {
               // («Confirmar residual») y aparece «Ver
               // cliente ›» — aprobar ya no es el gesto por
               // inercia en un reporte de quien ya es cliente.
+              // F2D-17 (076-01): Confirmar y Rechazar ya NO
+              // son dos Expanded gemelos del mismo peso —
+              // Rechazar (destructiva, dinero) va separada
+              // debajo y con peso de peligro.
               Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Row(
-                    children: [
-                      Expanded(
-                        child: BotonSecundario(
-                          texto: 'Confirmar residual',
-                          icono: Icons.check_rounded,
-                          onPressed: () => _confirmar(r),
-                        ),
-                      ),
-                      const SizedBox(width: AppEspacio.sm),
-                      Expanded(
-                        child: BotonSecundario(
-                          texto: 'Rechazar',
-                          icono: Icons.close_rounded,
-                          onPressed: () => _rechazar(r),
-                        ),
-                      ),
-                    ],
+                  BotonSecundario(
+                    texto: 'Confirmar residual',
+                    icono: Icons.check_rounded,
+                    onPressed: () => _confirmar(r),
+                  ),
+                  const SizedBox(height: AppEspacio.sm),
+                  BotonPeligro(
+                    texto: 'Rechazar',
+                    icono: Icons.close_rounded,
+                    onPressed: () => _rechazar(r),
                   ),
                   if (_convertidos[r.invitadoId] != null)
                     Align(
@@ -1306,28 +1373,29 @@ class _ReportesPlusScreenState extends State<ReportesPlusScreen> {
                 ],
               )
             else if (_puedeDecidir)
-              Row(
+              // F2D-17 (076-01/076-02): Confirmar manda a
+              // ancho completo y con el importe SIEMPRE en
+              // la etiqueta (la misma que usa el diálogo);
+              // Rechazar va separado debajo, con peso de
+              // peligro — fuera los Expanded gemelos y la
+              // inversión de peso tarjeta→diálogo.
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Expanded(
-                    child: BotonPrimario(
-                      // HD4: el botón dice el monto VIGENTE
-                      // cuando la cotización venció y el
-                      // precio cambió.
-                      texto: hd4
-                          ? 'Confirmar por '
-                              '${fmtMonto(_precioVigentePaquete(r))} CUP'
-                          : 'Confirmar',
-                      icono: Icons.check_rounded,
-                      onPressed: () => _confirmar(r),
-                    ),
+                  BotonPrimario(
+                    // HD4: el botón dice el monto VIGENTE
+                    // cuando la cotización venció y el
+                    // precio cambió; si no, el reportado.
+                    texto: 'Confirmar por '
+                        '${fmtMonto(hd4 ? _precioVigentePaquete(r) : r.monto)} CUP',
+                    icono: Icons.check_rounded,
+                    onPressed: () => _confirmar(r),
                   ),
-                  const SizedBox(width: AppEspacio.sm),
-                  Expanded(
-                    child: BotonSecundario(
-                      texto: 'Rechazar',
-                      icono: Icons.close_rounded,
-                      onPressed: () => _rechazar(r),
-                    ),
+                  const SizedBox(height: AppEspacio.sm),
+                  BotonPeligro(
+                    texto: 'Rechazar',
+                    icono: Icons.close_rounded,
+                    onPressed: () => _rechazar(r),
                   ),
                 ],
               ),
@@ -1616,7 +1684,14 @@ class _DialogoConfirmarPlusState extends State<_DialogoConfirmarPlus> {
           onPressed: () => Navigator.pop(context),
           child: const Text('Cancelar'),
         ),
-        FilledButton(
+        // F2D-17 (076-02): el diálogo usa la primitiva de
+        // la casa y la MISMA etiqueta con importe que la
+        // tarjeta — la jerarquía no se invierte al abrir.
+        BotonPrimario(
+          texto: _exigeSegunda
+              ? 'Confirmar de todos modos'
+              : 'Confirmar por ${fmtMonto(_montoTeclado ?? _precioBase)} CUP',
+          expandido: false,
           // Yunque B (YB-FLU-03): con la cotización vencida,
           // sin la aceptación expresa no se confirma.
           // 1.36 H-C3 (136-1041, GF-077): la validez del monto
@@ -1628,7 +1703,6 @@ class _DialogoConfirmarPlusState extends State<_DialogoConfirmarPlus> {
                   !montoConfirmacionPlusValido(_montoTeclado)
               ? null
               : _confirmar,
-          child: Text(_exigeSegunda ? 'Confirmar de todos modos' : 'Confirmar'),
         ),
       ],
     );
