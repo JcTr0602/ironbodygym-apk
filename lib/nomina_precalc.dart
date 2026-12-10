@@ -117,13 +117,16 @@ class NominaPrecalc {
   /// la misma pieza; lo no numérico pasa como texto.
   static String _canonNum(dynamic v) {
     if (v == null) return '';
+    // F1D-20: no finitos nunca llegan a toInt (lanzaba).
     if (v is num) {
+      if (!v.isFinite) return 'nf';
       return v == v.roundToDouble()
           ? v.toInt().toString()
           : v.toString();
     }
     final n = num.tryParse('$v'.trim());
     if (n != null) {
+      if (!n.isFinite) return 'nf';
       return n == n.roundToDouble()
           ? n.toInt().toString()
           : n.toString();

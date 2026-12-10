@@ -184,13 +184,13 @@ Future<String> _huellaInsumosFoto() async {
   }
   try {
     final ops = await db.pendingOpsLectura();
-    partes.add('ops:${ops.length}');
+    partes.add('ops:${ops.length}:${ops.map((o) => '${o['op_uuid']}:${o['estado']}:${o['payload']}').join(',')}');
   } catch (_) {
     partes.add('ops:?');
   }
   try {
     final u = await db.getMeta('usuarios_apk');
-    partes.add('usuarios:${u?.length ?? -1}');
+    partes.add('usuarios:${u ?? ''}');
   } catch (_) {
     partes.add('usuarios:?');
   }
@@ -216,6 +216,12 @@ Future<FotoNominaMes> fotoNominaMes(String pref) async {
   final despues = await _huellaInsumosFoto();
   if (antes != despues) {
     foto = await _armarFotoNominaMes(pref);
+    // F1D-20: revalidar tras el segundo ensamblaje; si sigue
+    // cambiando, un tercer ensamblaje es la foto que se sirve.
+    final tercera = await _huellaInsumosFoto();
+    if (tercera != despues) {
+      foto = await _armarFotoNominaMes(pref);
+    }
   }
   return foto;
 }
