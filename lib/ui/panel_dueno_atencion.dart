@@ -238,7 +238,10 @@ List<PendienteAtencionDato> pendientesAtencion(FotoAtencion f) {
       detalle: f.reportes.notaSinRed,
       boton: 'Reintentar',
       primario: false,
-      gravedad: 3,
+      // F2E-31: la misma incertidumbre (no se pudo
+      // revalidar) lleva la misma gravedad que su hermana
+      // «sin cargar» de esta misma bandeja.
+      gravedad: 0,
     ));
   }
 
@@ -451,15 +454,13 @@ List<PendienteAtencionDato> pendientesAtencion(FotoAtencion f) {
       final g = a.$2.gravedad.compareTo(b.$2.gravedad);
       return g != 0 ? g : a.$1.compareTo(b.$1);
     });
+  // F2E-31 (resto): el botón lleno sigue a la gravedad —
+  // tras ordenar, la primaria es la PRIMERA fila (la más
+  // grave), no una fija de construcción que puede quedar
+  // bajo filas bloqueantes.
   final res = <PendienteAtencionDato>[];
-  var primarioVisto = false;
-  for (final (_, d) in indexada) {
-    if (d.primario && primarioVisto) {
-      res.add(d.conPrimario(false));
-    } else {
-      if (d.primario) primarioVisto = true;
-      res.add(d);
-    }
+  for (var i = 0; i < indexada.length; i++) {
+    res.add(indexada[i].$2.conPrimario(i == 0));
   }
   return res;
 }

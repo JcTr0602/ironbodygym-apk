@@ -6,7 +6,7 @@
 /// que disfrazaba un fallo de red como bandeja vacía — el dueño
 /// veía «todo en orden» sin estarlo. Aquí un fallo CONSERVA el
 /// último payload bueno con su sello de hora habanero, y el
-/// panel lo pinta con la nota «Sin red · datos de HH:mm»; sin
+/// panel lo pinta con la nota de frescura con día y hora; sin
 /// caché, el fallo se declara como error con reintento, nunca
 /// como vacío honesto.
 library;
@@ -55,6 +55,9 @@ class BandejaSwr<T> {
     final s = sello!;
     final h = s.hour % 12 == 0 ? 12 : s.hour % 12;
     final mm = s.minute.toString().padLeft(2, '0');
-    return 'Sin red · datos de $h:$mm ${s.hour < 12 ? 'AM' : 'PM'}';
+    // F2E-31: la frescura se dice con día y hora — un
+    // «9:41 AM» sin día puede ser de ayer.
+    return 'Sin conexión · datos del ${s.day}/${s.month} '
+        'a las $h:$mm ${s.hour < 12 ? 'AM' : 'PM'}';
   }
 }
