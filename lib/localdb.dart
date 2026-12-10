@@ -12733,6 +12733,19 @@ class LocalDb {
     return rows.isEmpty ? null : rows.first['estado'] as String?;
   }
 
+  /// 1.48 (DIN-B-03): intentos acumulados de una op de la cola
+  /// (null si no existe). Lo usa el push para PREDECIR si el
+  /// próximo bumpOp la dejará en 'necesita_revision' con las
+  /// mismas entradas que bumpOp consume (intentos + clase del
+  /// error), y así correr la limpieza de la muerte ANTES del
+  /// marcado terminal (patrón GS-11a).
+  Future<int?> intentosOp(String opUuid) async {
+    final d = await db;
+    final rows = await d.query('ops_queue',
+        columns: ['intentos'], where: 'op_uuid=?', whereArgs: [opUuid]);
+    return rows.isEmpty ? null : (rows.first['intentos'] as num?)?.toInt();
+  }
+
   /// 1.28 (M5-B6): estados de MUCHAS ops en UNA consulta
   /// (mapa op_uuid → estado; la op ausente no entra en el
   /// mapa y el llamador la lee como null = sin estado).

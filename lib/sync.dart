@@ -8070,52 +8070,43 @@ class SyncEngine {
     // [_fallosUltimoPush]).
     _fallosUltimoPush++;
     final uuid = '${op['op_uuid']}';
+    // 1.48 (DIN-B-03): patrón GS-11a, como en el 4xx del
+    // fallback y en _aplicarEstadoServidor — la limpieza de la
+    // muerte corre ANTES del marcado terminal, no después bajo
+    // un catch (_) que lo tragaba todo. El estado terminal lo
+    // decide bumpOp con dos entradas deterministas (intentos
+    // actuales + clase del error), así que se PREDICE con las
+    // mismas entradas (_bumpDejaraEnRevision) y, si la op va a
+    // revisión, se limpia primero y se marca al final. Si la
+    // limpieza previa FALLA, no hay bump: la op queda viva y
+    // reintentable y el fallo queda en bitácora (antes, una
+    // limpieza que lanzaba tras el bump dejaba la recogida
+    // local descontando para siempre en ese teléfono). La
+    // resolución de la fila de incidencia NO va en la limpieza
+    // previa: marca la propia op dentro de su transacción
+    // (resolverOpIncidenciaRechazada), así que sigue tras el
+    // bump, como su resolución atómica manda.
+    var limpiezaHecha = false;
+    if (await _bumpDejaraEnRevision(uuid, error,
+        httpStatus: httpStatus)) {
+      try {
+        await _limpiarSiMuereEnRevision(op);
+        limpiezaHecha = true;
+      } catch (e) {
+        AppLog.error('sync', 'bump_limpieza_previa_fallo',
+            d: '$uuid: $e');
+        return;
+      }
+    }
     await _db.bumpOp(uuid, error, httpStatus: httpStatus);
     try {
       if (await _db.estadoOp(uuid) == 'necesita_revision') {
-        // 1.24.2 (auditoría sync M1-F1): la limpieza al entrar
-        // en revisión es la COMPLETA, no solo el vencimiento
-        // de pago_mensual (que era lo único que la 1.24.1
-        // revertía aquí): optimista fuera, entrega de
-        // efectivo deshecha y reposición revertida, espejo de
-        // la rama de revisión de _aplicarEstadoServidor.
-        if ('${op['tipo']}' == 'pago_mensual') {
-          await _revertirVencimientoOptimista(op);
-        }
-        await _limpiarOptimistaDeOp(op);
-        if ('${op['tipo']}' == 'liquidar_entrega_efectivo') {
-          await _db.eliminarEntregaEfectivoPorOp(uuid);
-        }
-        await _restaurarEntregaSiAnulacion(op);
-        if (op['tipo'] == 'reponer_lote') {
-          try {
-            final p = jsonDecode(op['payload'] as String)
-                as Map<String, dynamic>;
-            await _db.revertirOptimismoReponerLote(p, opUuid: uuid);
-          } catch (_) {}
-        }
-        if (op['tipo'] == 'eliminar_suplemento') {
-          // 1.30 (Oleada 4, §5.3 punto 4): la op nunca llegó al
-          // servidor y quedó en revisión: la purga optimista se
-          // restaura igual que en _aplicarEstadoServidor.
-          await _marcarRestauracionSuplemento();
-        }
-        // 1.32 (H-MUERTE-3): la muerte por bump de una MUTACIÓN
-        // sobre cliente existente pide el mismo pull protegido
-        // AT-04 que la rama de rechazo del servidor. Sin la
-        // bandera, el cambio optimista (p. ej. un editar_cliente
-        // que jamás llegó al servidor) quedaba pintado hasta
-        // que la fila cambiara en el servidor por otro motivo.
-        if (_tiposMutacionClienteExistente.contains('${op['tipo']}')) {
-          _pullProtegidoPendiente = true;
-        }
-        // 1.39 (Argón M4A-03): para el subconjunto sin otro
-        // remedio, la muerte en revisión pide además la
-        // re-descarga forzada de clientes (el delta no trae
-        // una fila cuyo seq no avanzó).
-        if (_tiposMutacionClienteRedescargaForzada
-            .contains('${op['tipo']}')) {
-          await _marcarRestauracionClientes();
+        if (!limpiezaHecha) {
+          // Respaldo: la predicción no coincidió con el bump
+          // (p. ej. la fila cambió entre la lectura y el
+          // marcado). Se limpia ahora, el comportamiento
+          // anterior a DIN-B-03, antes que no limpiar nunca.
+          await _limpiarSiMuereEnRevision(op);
         }
         // YS-3 (H2 de la revisión de Argón): si la op era de
         // incidencia, su fila local también se resuelve aquí:
@@ -8127,7 +8118,85 @@ class SyncEngine {
             motivo: 'La subida falló repetidamente y la '
                 'operación quedó en revisión ($error).');
       }
-    } catch (_) {}
+    } catch (e) {
+      // DIN-B-03: el catch ya no traga en silencio: el fallo
+      // queda en bitácora y la op, ya terminal, conserva la
+      // salida del embudo resolverEfectosOpMuerta al
+      // descartarla el dueño.
+      AppLog.error('sync', 'bump_limpieza_fallo', d: '$uuid: $e');
+    }
+  }
+
+  /// 1.48 (DIN-B-03): ¿dejará el próximo bumpOp a esta op en
+  /// 'necesita_revision'? Réplica exacta de la decisión de
+  /// [LocalDb.bumpOp] con sus mismas entradas: solo ops vivas
+  /// ('pendiente'/'enviada'/'error', la guarda M1-A1), y
+  /// transitorio/auth solo al agotar [maxIntentosTransitorio]
+  /// (la BD bloqueada un instante cuenta como transitorio,
+  /// GS-08); todo lo demás es revisión directa.
+  Future<bool> _bumpDejaraEnRevision(String uuid, Object error,
+      {int? httpStatus}) async {
+    final estado = await _db.estadoOp(uuid);
+    if (estado != 'pendiente' && estado != 'enviada' && estado != 'error') {
+      return false;
+    }
+    final ec = clasificarError(error, httpStatus: httpStatus);
+    final intentos = (await _db.intentosOp(uuid) ?? 0) + 1;
+    if (ec.tipo == TipoErrorSync.transitorio || ec.codigo == 'bd_bloqueada') {
+      return intentos >= maxIntentosTransitorio;
+    }
+    if (ec.tipo == TipoErrorSync.auth) {
+      return intentos >= maxIntentosTransitorio;
+    }
+    return true;
+  }
+
+  /// 1.48 (DIN-B-03): la limpieza COMPLETA de una op que muere
+  /// en revisión por bump (extraída de _bumpConReversion, que
+  /// ahora la invoca ANTES del marcado terminal). 1.24.2
+  /// (auditoría sync M1-F1): no solo el vencimiento de
+  /// pago_mensual (que era lo único que la 1.24.1 revertía
+  /// aquí): optimista fuera, entrega de efectivo deshecha y
+  /// reposición revertida, espejo de la rama de revisión de
+  /// _aplicarEstadoServidor.
+  Future<void> _limpiarSiMuereEnRevision(Map<String, dynamic> op) async {
+    final uuid = '${op['op_uuid']}';
+    if ('${op['tipo']}' == 'pago_mensual') {
+      await _revertirVencimientoOptimista(op);
+    }
+    await _limpiarOptimistaDeOp(op);
+    if ('${op['tipo']}' == 'liquidar_entrega_efectivo') {
+      await _db.eliminarEntregaEfectivoPorOp(uuid);
+    }
+    await _restaurarEntregaSiAnulacion(op);
+    if (op['tipo'] == 'reponer_lote') {
+      try {
+        final p = jsonDecode(op['payload'] as String) as Map<String, dynamic>;
+        await _db.revertirOptimismoReponerLote(p, opUuid: uuid);
+      } catch (_) {}
+    }
+    if (op['tipo'] == 'eliminar_suplemento') {
+      // 1.30 (Oleada 4, §5.3 punto 4): la op nunca llegó al
+      // servidor y quedó en revisión: la purga optimista se
+      // restaura igual que en _aplicarEstadoServidor.
+      await _marcarRestauracionSuplemento();
+    }
+    // 1.32 (H-MUERTE-3): la muerte por bump de una MUTACIÓN
+    // sobre cliente existente pide el mismo pull protegido
+    // AT-04 que la rama de rechazo del servidor. Sin la
+    // bandera, el cambio optimista (p. ej. un editar_cliente
+    // que jamás llegó al servidor) quedaba pintado hasta
+    // que la fila cambiara en el servidor por otro motivo.
+    if (_tiposMutacionClienteExistente.contains('${op['tipo']}')) {
+      _pullProtegidoPendiente = true;
+    }
+    // 1.39 (Argón M4A-03): para el subconjunto sin otro
+    // remedio, la muerte en revisión pide además la
+    // re-descarga forzada de clientes (el delta no trae
+    // una fila cuyo seq no avanzó).
+    if (_tiposMutacionClienteRedescargaForzada.contains('${op['tipo']}')) {
+      await _marcarRestauracionClientes();
+    }
   }
 
   /// Yunque R3-M1-4: devuelve cuántas ops dejó en 'enviada'
@@ -8173,6 +8242,29 @@ class SyncEngine {
           'payload': jsonDecode(op['payload'] as String),
         });
       } catch (_) {
+        // 1.48 (DIN-B-03): esta era la ÚNICA rama de muerte de
+        // una op que marcaba el estado terminal SIN limpiar:
+        // una entrega de efectivo con el payload corrupto
+        // quedaba descontando en el libro local (o la anulación
+        // optimista sin restaurar) hasta que el dueño resolviera
+        // la op a mano. Ahora corre la misma limpieza por
+        // tipo+uuid que el 4xx (optimista fuera, entrega
+        // eliminada, anulación restaurada — ninguna de las tres
+        // decodifica el payload dañado) y el marcado terminal va
+        // AL FINAL (GS-11a). Si la limpieza falla, la op NO se
+        // marca: queda viva para reintentarla en el próximo
+        // ciclo y el fallo queda en bitácora.
+        try {
+          await _limpiarOptimistaDeOp(op);
+          if ('${op['tipo']}' == 'liquidar_entrega_efectivo') {
+            await _db.eliminarEntregaEfectivoPorOp(uuid);
+          }
+          await _restaurarEntregaSiAnulacion(op);
+        } catch (e) {
+          AppLog.error('sync', 'payload_corrupto_limpieza_fallo',
+              d: '$uuid: $e');
+          continue;
+        }
         await _db.markOp(uuid, 'necesita_revision',
             error: 'El contenido de esta operación está dañado en '
                 'el teléfono (no se pudo leer). Revisión manual.');
