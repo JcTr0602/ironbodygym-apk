@@ -14,6 +14,7 @@ import 'package:flutter/material.dart';
 import 'package:uuid/uuid.dart';
 
 import '../auth.dart';
+import '../clientes_cli.dart';
 import '../cliente_protegido.dart';
 import '../errores_sync.dart' show mensajeErrorAmable;
 import '../localdb.dart';
@@ -339,6 +340,14 @@ class _CuentasPorCobrarScreenState
     // con TypeError DESPUÉS de encolar la op si el id no era int.
     // Se valida antes de encolar.
     final ventaId = (v['id'] as num?)?.toInt();
+    // P-GES-45: identidad COMPLETA antes de cobrar (id válido
+    // y nombre real): sin ella no se abre ni el diálogo.
+    if (cliId == null ||
+        !identidadCompletaParaCobrar(
+            {'id': cliId, 'nombre': _clientes[cliId] ?? ''})) {
+      mostrarSnack(context, 'No se puede cobrar: falta la identidad completa del cliente', significado: SignificadoChip.alerta);
+      return;
+    }
     if (ventaId == null) {
       mostrarSnack(context, 'No se puede cobrar: a esta venta le falta su número de registro', significado: SignificadoChip.alerta);
       return;
@@ -365,7 +374,10 @@ class _CuentasPorCobrarScreenState
                   'Cliente: $nombreCli\n'
                   // 1.37 (137-23, ADJ-09): fmtMonto, no el `.00` crudo.
                   'Total a cobrar: ${fmtMonto(total)} $moneda\n\n'
-                  'Se registrará como cobro normal y se saldará la deuda.'),
+                  'Se registrará como cobro normal y se saldará la deuda.\n\n'
+                  // P-GES-45: la consecuencia del método va
+                  // escrita en el diálogo (CAMPO-15 en efectivo).
+                  '${consecuenciaMetodoCobro(metodo)}'),
               const SizedBox(height: 12),
               SegmentedButton<String>(
                 segments: const [
