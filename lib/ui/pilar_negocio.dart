@@ -811,9 +811,9 @@ class _TabCajaState extends State<_TabCaja> {
           // es el EstadoError de la casa, no una tarjeta
           // artesanal.
           EstadoError(
-            mensaje: 'No se pudo leer el pendiente en este '
-                'teléfono. No significa que nadie deba '
-                'nada: reintenta.',
+            titulo: 'No se pudo leer el pendiente',
+            detalle: 'No significa que nadie deba nada: '
+                'reintenta.',
             onReintentar: _cargar,
           )
         else if (_pendientes.isEmpty &&
