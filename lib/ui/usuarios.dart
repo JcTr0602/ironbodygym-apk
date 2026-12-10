@@ -39,8 +39,13 @@ class UsuariosScreen extends StatefulWidget {
 /// Devuelve el mensaje de error o null si vale. La pantalla
 /// encola 'admin_usuario' solo si vale.
 String? validarNuevoUsuarioApk(String nombre, String password) {
-  if (nombre.trim().isEmpty || password.length < 6) {
-    return 'Nombre vacío o contraseña muy corta (mín. 6)';
+  // F2D-40: el error nombra EL campo que falla y su causa,
+  // no un combinado «nombre vacío o contraseña corta».
+  if (nombre.trim().isEmpty) {
+    return 'El nombre de usuario no puede estar vacío.';
+  }
+  if (password.length < 6) {
+    return 'La contraseña debe tener al menos 6 caracteres.';
   }
   return null;
 }
@@ -394,7 +399,13 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
     await encolarAdminUsuario(
         accion: accion, username: username, rol: rol, password: password);
     if (!mounted) return;
-    mostrarSnack(context, '"$titulo" encolado para $username', significado: SignificadoChip.exito);
+    // F2D-40: si va a abrirse el diálogo de credenciales,
+    // el snack no se dispara justo antes (quedaba tapado
+    // por el diálogo); el diálogo ya comunica el resultado.
+    if (!((accion == 'crear' || accion == 'reset_pass') &&
+        password != null)) {
+      mostrarSnack(context, '"$titulo" encolado para $username', significado: SignificadoChip.exito);
+    }
     // v1.0.14: ofrecer compartir credenciales tras crear/resetear
     if ((accion == 'crear' || accion == 'reset_pass') &&
         password != null) {
@@ -411,22 +422,20 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
       builder: (ctx) => DialogoApp(
         titulo: 'Compartir credenciales',
         iconoTitulo: Icons.share_rounded,
-        contenido: Text(texto),
+        // F2D-40: en pantalla el texto se lee SIN los
+        // asteriscos de formato de WhatsApp (esos solo
+        // tienen sentido en el mensaje pegado); la copia
+        // lleva el texto original con su formato.
+        contenido: Text(texto.replaceAll('*', '')),
         acciones: [
           TextButton(
             onPressed: () => Navigator.pop(ctx),
             child: const Text('Cerrar'),
           ),
-          ElevatedButton.icon(
-            icon: const Icon(Icons.copy_rounded),
-            label: const Text('Copiar'),
-            style: ElevatedButton.styleFrom(
-              backgroundColor: AppColores.naranja,
-              foregroundColor: AppColores.sobreMarca,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(AppRadio.md),
-              ),
-            ),
+          BotonPrimario(
+            texto: 'Copiar',
+            icono: Icons.copy_rounded,
+            expandido: false,
             onPressed: () {
               Clipboard.setData(ClipboardData(text: texto));
               Navigator.pop(ctx);
@@ -447,11 +456,12 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
       builder: (ctx) => DialogoApp(
         titulo: 'Accesos de $username',
         iconoTitulo: Icons.history_rounded,
-        contenido: SizedBox(
+        contenido: ConstrainedBox(
+          // F2D-40: tope de altura, no altura fija — con dos
+          // accesos no queda un hueco muerto de 380 dp.
+          constraints: const BoxConstraints(maxHeight: 380),
+          child: SizedBox(
           width: double.maxFinite,
-          // 1.36 H-B3 (136-852): historial ACOTADO con
-          // scroll (antes shrinkWrap sin límite).
-          height: accesos.isEmpty ? null : 380,
           child: accesos.isEmpty
               ? const Text('Sin accesos registrados.''\n'
                   'El historial se genera con el uso de la APK.')
@@ -469,6 +479,7 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
                         style: AppTexto.metadato),
                   ),
                 ),
+          ),
         ),
         acciones: [
           TextButton(
@@ -722,11 +733,19 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
               : RefrescoIron(
                   onRefresh: _cargar,
                   child: ListView.separated(
+                    // F2D-40: la última fila no queda bajo el
+                    // FAB «Crear usuario APK».
+                    padding: const EdgeInsets.only(bottom: 96),
                     itemCount: _visibles.length,
                     separatorBuilder: (_, __) => const Divider(height: 1),
                     itemBuilder: (ctx, i) {
                       final u = _visibles[i];
-                      final username = '${u['username'] ?? '?'}';
+                      // F2D-40: «?» no es un nombre — sin
+                      // username la fila se lee «Sin nombre».
+                      final username =
+                          ('${u['username'] ?? ''}'.trim().isNotEmpty)
+                              ? '${u['username']}'
+                              : 'Sin nombre';
                       final bloqueado = u['bloqueado'] == true;
                       // v1.0.14: tiempo relativo legible
                       final ultimoRel =
@@ -751,47 +770,49 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
                               .contains(username.toLowerCase());
                       return ListTile(
                         leading: _avatar(username, bloqueado, esAdmin),
-                        title: Row(
-                          children: [
-                            Expanded(
-                                child: Text(username,
-                                    overflow:
-                                        TextOverflow.ellipsis)),
-                            if (esDueno)
-                              const Chip(
-                                label: Text('Dueño',
-                                    style: AppTexto.minuscula),
-                                visualDensity: VisualDensity.compact,
-                              )
-                            else if (esAdmin)
-                              const Chip(
-                                label: Text('Admin',
-                                    style: AppTexto.minuscula),
-                                visualDensity: VisualDensity.compact,
-                              ),
-                            // F3-22: el chip se pinta también en
-                            // la fila del dueño — antes se
-                            // ocultaba justo ahí, y un bloqueo
-                            // del dueño en el servidor no se veía.
-                            if (bloqueado)
-                              const Chip(
-                                label: Text('Bloqueado',
-                                    style: AppTexto.minuscula),
-                                visualDensity: VisualDensity.compact,
-                              ),
-                            // P-GES-73: cambio encolado aún no
-                            // aplicado en el servidor.
-                            if (u['pendiente_sync'] == true)
-                              const Chip(
-                                label: Text('Pendiente de sincronizar',
-                                    style: AppTexto.minuscula),
-                                visualDensity: VisualDensity.compact,
-                              ),
-                          ],
-                        ),
+                        // F2D-40: el título es SOLO el nombre —
+                        // los chips de identidad/estado viven
+                        // en el subtítulo y ya no recortan el
+                        // username con su hueco permanente; y
+                        // cada chip con el color de SU clase
+                        // (Bloqueado = estado de error, no
+                        // identidad).
+                        title: Text(username,
+                            overflow: TextOverflow.ellipsis),
                         subtitle: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
+                            Wrap(
+                              spacing: AppEspacio.xs,
+                              runSpacing: AppEspacio.xs,
+                              children: [
+                                if (esDueno)
+                                  ChipEstado.semantico(
+                                    texto: 'Dueño',
+                                    significado: SignificadoChip.info,
+                                  )
+                                else if (esAdmin)
+                                  ChipEstado.semantico(
+                                    texto: 'Admin',
+                                    significado:
+                                        SignificadoChip.neutral,
+                                  ),
+                                // F3-22: el chip se pinta
+                                // también en la fila del dueño.
+                                if (bloqueado)
+                                  ChipEstado.semantico(
+                                    texto: 'Bloqueado',
+                                    significado: SignificadoChip.error,
+                                  ),
+                                if (u['pendiente_sync'] == true)
+                                  ChipEstado.semantico(
+                                    texto: 'Pendiente de sincronizar',
+                                    significado:
+                                        SignificadoChip.alerta,
+                                  ),
+                              ],
+                            ),
+                            const SizedBox(height: AppEspacio.xs),
                             // P-GES-73: el rol SIEMPRE con su
                             // palabra completa (también
                             // entrenador, solo lectura y sin
@@ -800,10 +821,14 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
                               'Rol: ${etiquetaRolUsuario(rol)}',
                               style: AppTexto.metadato,
                             ),
-                            Text(
-                              'Último acceso: $ultimoRel',
-                              style: AppTexto.metadato,
-                            ),
+                            // F2D-40: sin último acceso, la
+                            // fila no se pinta.
+                            if ('${u['ultimo_acceso'] ?? ''}'
+                                .isNotEmpty)
+                              Text(
+                                'Último acceso: $ultimoRel',
+                                style: AppTexto.metadato,
+                              ),
                             if (dispositivo.isNotEmpty)
                               Text(
                                 dispositivo,
