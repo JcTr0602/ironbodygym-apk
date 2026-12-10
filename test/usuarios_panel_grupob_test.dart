@@ -199,10 +199,13 @@ void main() {
         await tester.tap(find.widgetWithText(ElevatedButton, 'Crear'));
         await _pumpsHasta(tester, find.text('Compartir credenciales'));
         // Diálogo de compartir con la clave RECORTADA.
+        // F2D-40: _compartirCredenciales pinta el texto SIN los
+        // asteriscos de formato de WhatsApp (replaceAll('*', '')),
+        // así que en pantalla se lee «Contraseña: abcdef».
         expect(find.text('Compartir credenciales'), findsOneWidget);
         final compartido = find.byWidgetPredicate((w) =>
             w is Text &&
-            (w.data ?? '').contains('Contraseña:* abcdef'));
+            (w.data ?? '').contains('Contraseña: abcdef'));
         expect(compartido, findsOneWidget);
         // La op encolada lleva la misma cadena recortada.
         final db = await LocalDb.instance.db;

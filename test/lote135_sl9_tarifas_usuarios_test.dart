@@ -243,7 +243,11 @@ void main() {
         expect(
             find.descendant(
                 of: find.byType(AlertDialog),
-                matching: find.textContaining('contraseña muy corta')),
+                // F2D-40: validarNuevoUsuarioApk reformuló el error a
+                // «La contraseña debe tener al menos 6 caracteres.»;
+                // la expectativa sigue ese texto exacto del código.
+                matching: find.textContaining(
+                    'La contraseña debe tener al menos 6 caracteres.')),
             findsOneWidget,
             reason: 'el aviso debe salir dentro del diálogo');
         // Lo tecleado se conserva (nombre y contraseña).
