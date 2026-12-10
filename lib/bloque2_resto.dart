@@ -495,6 +495,9 @@ Future<String> _registrarEntregaEfectivoImpl({
   // que se valida el monto (pendienteDeltaC1) ya lo excluye;
   // marcarlo aquí dejaría la entrega cubriendo un fantasma.
   final anuladosCola = await LocalDb.instance.pagosAnuladosEnCola();
+  // F1D-01: los pagos Casa se excluyen de candidatos: el pendiente
+  // contra el que se valida (pendienteDeltaC1) ya los excluye.
+  final casaIdsF1D = await LocalDb.instance.idsCuentasCasa();
   final candidatos = <({String tabla, int id, double monto, String fecha})>[];
   // 1.38: en una recogida USD solo entran ventas de
   // suplementos USD (el servidor rechaza cualquier otro id
@@ -507,7 +510,8 @@ Future<String> _registrarEntregaEfectivoImpl({
     if (id == null ||
         cubiertosLibro.contains('pagos:$id') ||
         liquidados.contains('pagos:$id') ||
-        esPagoAnulado(p, anuladosCola)) {
+        esPagoAnulado(p, anuladosCola) ||
+        esPagoCasa(p, casaIdsF1D)) {
       continue;
     }
     if ((p['metodo'] as String?) == 'efectivo' &&
