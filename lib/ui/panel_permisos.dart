@@ -825,11 +825,18 @@ class _PanelPermisosState extends State<PanelPermisos> {
                       Text(
                         ent.nombre,
                         style: AppTexto.titulo,
+                        // F2D-37 (086-17): política de
+                        // recorte única — una línea con
+                        // elipsis, nombre y correo igual.
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
                       ),
                       Text(
                         ent.email,
                         style: AppTexto.metadato.copyWith(
                             color: AppColores.textoSecundario(context)),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
                       ),
                     ],
                   ),
@@ -837,17 +844,10 @@ class _PanelPermisosState extends State<PanelPermisos> {
                 // Toggle maestro ACTIVO
                 Column(
                   children: [
-                    // SL-9 (G09-14): el estado va en el chip de
-                    // la casa y con sus tokens, no en un texto
-                    // con colores crudos a pelo.
-                    ChipEstado.semantico(
-                      texto: ent.activo ? 'ACTIVO' : 'SUSPENDIDO',
-                      significado: ent.activo
-                          ? SignificadoChip.exito
-                          : SignificadoChip.error,
-                    ),
-                    // (1.36 H-B4 136-891) el interruptor
-                    // maestro se anuncia y se explica.
+                    // F2D-37 (086-01): el estado se dice UNA
+                    // vez — el interruptor (con su Semantics y
+                    // su tooltip) es la señal; fuera el chip
+                    // ACTIVO/SUSPENDIDO duplicado permanente.
                     Semantics(
                       label: 'Entrenador activo',
                       toggled: ent.activo,
@@ -881,32 +881,37 @@ class _PanelPermisosState extends State<PanelPermisos> {
             // un entrenador con turno/pendiente pero sin
             // sync no enseñaba nada; su «Sin registro de
             // sync» queda como valor parcial de la fila.
+            // F2D-37 (086-02): la fila viva solo pinta datos
+            // DE ESTE entrenador — si su turno o su sync no
+            // constan, no se pinta un «Sin turno/Sin sync»
+            // prestado de los demás.
             if (ent.telegramId != null &&
-                (_syncPorTid.isNotEmpty ||
-                    _enTurnoHoy.isNotEmpty ||
-                    _pendientePorTid.isNotEmpty))
+                (_syncPorTid.containsKey(ent.telegramId) ||
+                    _enTurnoHoy.contains(ent.telegramId) ||
+                    (_pendientePorTid[ent.telegramId] ?? 0) > 0))
               Padding(
                 padding: const EdgeInsets.only(top: AppEspacio.sm),
                 child: Wrap(
                   spacing: AppEspacio.md,
                   runSpacing: AppEspacio.xs,
                   children: [
-                    _datoVivo(
-                      Icons.schedule_rounded,
-                      _enTurnoHoy.contains(ent.telegramId)
-                          ? 'Turno abierto hoy'
-                          : 'Sin turno abierto hoy',
-                    ),
-                    _datoVivo(
-                      Icons.sync_rounded,
-                      _syncPorTid[ent.telegramId] ??
-                          'Sin registro de sync',
-                    ),
+                    if (_enTurnoHoy.contains(ent.telegramId))
+                      _datoVivo(
+                        Icons.schedule_rounded,
+                        'Turno abierto hoy',
+                      ),
+                    if (_syncPorTid.containsKey(ent.telegramId))
+                      _datoVivo(
+                        Icons.sync_rounded,
+                        _syncPorTid[ent.telegramId]!,
+                      ),
                     if ((_pendientePorTid[ent.telegramId] ?? 0) > 0)
                       _datoVivo(
                         Icons.payments_rounded,
+                        // F2D-37 (086-03): el pendiente con
+                        // formato de dinero de la casa.
                         'Pendiente a entregar: '
-                        '\$${fmtMonto(_pendientePorTid[ent.telegramId]!)}',
+                        '${fmtMonto(_pendientePorTid[ent.telegramId]!)} CUP',
                       ),
                   ],
                 ),
