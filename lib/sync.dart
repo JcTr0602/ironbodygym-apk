@@ -15398,11 +15398,23 @@ class SyncEngine {
           columns: ['id'], where: "sync_estado = 'synced'");
       final idsPendientes =
           pendientes.map((f) => '${f['id']}').toSet();
+      // FIX-A06: la comparación va en TEXTO, como en
+      // fantasmasIncidencias (G-INT-11). vistosServidor trae
+      // los ids del JSON del servidor (int: 1) y las tablas
+      // incidencias_local/incidencias_mirror tienen id TEXT
+      // (la fila vuelve como String: '1'): con contains()
+      // crudo, int 1 != String '1' y la fila VIVA del
+      // servidor se clasificaba fantasma y se purgaba del
+      // espejo y del local en la misma pasada que la bajó.
+      final vistosTxt = <String>{
+        for (final v in vistosServidor)
+          if (v != null) v.toString(),
+      };
       final sobrantesLocal = <Object?>[
         for (final f in localesSynced)
-          if (!vistosServidor.contains(f['id']) &&
+          if (!vistosTxt.contains('${f['id']}') &&
               !idsPendientes.contains('${f['id']}'))
-            f['id'],
+            '${f['id']}',
       ];
       final aBorrar = <Object?>{
         ...sobrantes,
