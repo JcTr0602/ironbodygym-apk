@@ -181,6 +181,10 @@ class _ReportesPlusScreenState extends State<ReportesPlusScreen> {
   /// tarjeta para desplazarla a la vista.
   String? _destacadoId;
   Timer? _timerDestacado;
+
+  /// F2D-19 (076-17): el aviso «ese reporte ya no está
+  /// pendiente» se dice una sola vez por llegada.
+  bool _destacadoAvisado = false;
   final Map<String, GlobalKey> _clavesTarjeta = {};
 
   @override
@@ -315,12 +319,24 @@ class _ReportesPlusScreenState extends State<ReportesPlusScreen> {
   void _aplicarDestacado() {
     final id = widget.reporteDestacadoId;
     if (id == null || _cargando || _error != null) return;
-    if (!_reportes.any((r) => r.id == id)) return;
+    if (!_reportes.any((r) => r.id == id)) {
+      // F2D-19 (076-17): llegar desde la ficha a un reporte
+      // que YA no está pendiente se dice, no se ignora en
+      // silencio.
+      if (!_destacadoAvisado) {
+        _destacadoAvisado = true;
+        mostrarSnack(context,
+            'Ese reporte ya no está pendiente: puede haberse '
+            'decidido o vencido.',
+            significado: SignificadoChip.alerta);
+      }
+      return;
+    }
     setState(() => _destacadoId = id);
+    // F2D-19 (076-17): la marca NO caduca sola a los 4 s
+    // por un temporizador de color — permanece mientras la
+    // tarjeta siga en la bandeja.
     _timerDestacado?.cancel();
-    _timerDestacado = Timer(const Duration(seconds: 4), () {
-      if (mounted) setState(() => _destacadoId = null);
-    });
     WidgetsBinding.instance.addPostFrameCallback((_) {
       final ctx = _clavesTarjeta[id]?.currentContext;
       if (ctx != null) {
@@ -833,6 +849,9 @@ class _ReportesPlusScreenState extends State<ReportesPlusScreen> {
             // no un vacío mudo.
             if (_decididosHoyVista.isNotEmpty)
               Tarjeta(
+                // F2D-19: la tarjeta limpia abre la misma
+                // hoja de «Decidido hoy» que el pie.
+                onTap: _mostrarHojaDecididosHoy,
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
@@ -908,6 +927,53 @@ class _ReportesPlusScreenState extends State<ReportesPlusScreen> {
     );
   }
 
+  /// F2D-19 (076-11): la hoja «Decidido hoy» con scroll
+  /// propio y tope de altura — con muchos decididos o el
+  /// teclado abierto el contenido se desplaza, no se corta.
+  /// La foto es la de la vista actual (se lee al abrir).
+  void _mostrarHojaDecididosHoy() {
+    final filas = _decididosHoyVista;
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      builder: (_) => SafeArea(
+        child: ConstrainedBox(
+          constraints: BoxConstraints(
+            maxHeight: MediaQuery.of(context).size.height * 0.85,
+          ),
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.all(AppEspacio.lg),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text('Decidido hoy', style: AppTexto.titulo),
+                const SizedBox(height: AppEspacio.sm),
+                for (final f in filas)
+                  Padding(
+                    padding:
+                        const EdgeInsets.only(top: AppEspacio.xs),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Text(f.nombre,
+                              style: AppTexto.etiqueta),
+                        ),
+                        Text(f.estado, style: AppTexto.metadato),
+                        const SizedBox(width: AppEspacio.sm),
+                        Text('${fmtMonto(f.monto)} CUP',
+                            style: AppTexto.metadato),
+                      ],
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   /// ND8: la fila «Decidido hoy (N) ›» y su hoja con cada
   /// decisión del día, su estado y su monto.
   Widget _pieDecididosHoy() {
@@ -915,41 +981,7 @@ class _ReportesPlusScreenState extends State<ReportesPlusScreen> {
     return Padding(
       padding: const EdgeInsets.only(top: AppEspacio.md),
       child: Tarjeta(
-        onTap: () {
-          showModalBottomSheet<void>(
-            context: context,
-            builder: (_) => SafeArea(
-              child: Padding(
-                padding: const EdgeInsets.all(AppEspacio.lg),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const Text('Decidido hoy', style: AppTexto.titulo),
-                    const SizedBox(height: AppEspacio.sm),
-                    for (final f in filas)
-                      Padding(
-                        padding: const EdgeInsets.only(
-                            top: AppEspacio.xs),
-                        child: Row(
-                          children: [
-                            Expanded(
-                              child: Text(f.nombre,
-                                  style: AppTexto.etiqueta),
-                            ),
-                            Text(f.estado, style: AppTexto.metadato),
-                            const SizedBox(width: AppEspacio.sm),
-                            Text('${fmtMonto(f.monto)} CUP',
-                                style: AppTexto.metadato),
-                          ],
-                        ),
-                      ),
-                  ],
-                ),
-              ),
-            ),
-          );
-        },
+        onTap: _mostrarHojaDecididosHoy,
         child: Row(
           children: [
             Icon(Icons.history_rounded,
@@ -980,22 +1012,27 @@ class _ReportesPlusScreenState extends State<ReportesPlusScreen> {
             InkWell(
               onTap: () =>
                   setState(() => _verVencidos = !_verVencidos),
-              child: Row(
-                children: [
-                  Icon(
-                    _verVencidos
-                        ? Icons.expand_less_rounded
-                        : Icons.expand_more_rounded,
-                    color: AppColores.textoSecundario(context),
-                  ),
-                  const SizedBox(width: AppEspacio.sm),
-                  const Expanded(
-                    child: Text('Vencidos recientes (7 días)',
-                        style: AppTexto.titulo),
-                  ),
-                  Text('${_vencidos.length}',
-                      style: AppTexto.metadato),
-                ],
+              // F2D-19: los desplegables de la bandeja usan
+              // un solo patrón — fila de 48 dp.
+              child: SizedBox(
+                height: 48,
+                child: Row(
+                  children: [
+                    Icon(
+                      _verVencidos
+                          ? Icons.expand_less_rounded
+                          : Icons.expand_more_rounded,
+                      color: AppColores.textoSecundario(context),
+                    ),
+                    const SizedBox(width: AppEspacio.sm),
+                    const Expanded(
+                      child: Text('Vencidos recientes (7 días)',
+                          style: AppTexto.titulo),
+                    ),
+                    Text('${_vencidos.length}',
+                        style: AppTexto.metadato),
+                  ],
+                ),
               ),
             ),
             if (_verVencidos) ...[
