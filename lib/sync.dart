@@ -6008,13 +6008,20 @@ class SyncEngine {
           int.tryParse(await _db.getMeta('forzar_cierre_visto') ?? '0') ?? 0;
       final marca = fc is int ? fc : int.tryParse('$fc') ?? 0;
       if (marca > ultimo) {
-        await _db.setMeta('forzar_cierre_visto', '$marca');
-        // v1.2.5: purga de datos sensibles antes del cierre forzado.
+        // 1.48 (F1C-12): actuar primero, marcar al final (patrón
+        // GS-11a). Antes la marca `forzar_cierre_visto` se
+        // persistía ANTES de purgar/cerrar: un fallo transitorio
+        // en ese hueco anulaba la expulsión para siempre. Ahora
+        // la marca solo se escribe tras purgar y cerrar sesión;
+        // si algo falla, queda rastro y el próximo pull reintenta.
         await LocalDb.purgaAlCerrarSesion();
         await _auth.signOut();
+        await _db.setMeta('forzar_cierre_visto', '$marca');
         onSessionExpired?.call();
       }
-    } catch (_) {}
+    } catch (e) {
+      AppLog.error('sync', 'cierre_forzado_fallo', d: '$e');
+    }
   }
 
   /// H-08 (1.23): rol leído a prueba de contexto sin Supabase
