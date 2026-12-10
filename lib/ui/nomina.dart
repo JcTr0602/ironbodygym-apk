@@ -34,6 +34,55 @@ import 'skeleton.dart';
 import '../errores_sync.dart';
 import '../app_log.dart';
 
+/// F3B-15 (1.48), PURO: el grupo de orden de una nómina
+/// en la lista del dueño — 0 = pendiente con importe
+/// (manda primero: es lo que falta por pagar), 1 = el
+/// resto (liquidada o sin importe), que además se pinta
+/// atenuado. No toca ninguna cifra: solo ordena y tiñe.
+int grupoOrdenNomina({required bool liquidada, required double total}) =>
+    (!liquidada && total != 0) ? 0 : 1;
+
+/// F3B-15 (1.48), PURO: las claves ordenadas
+/// pendientes-primero, ESTABLE dentro de cada grupo (el
+/// orden de entrada se conserva entre iguales).
+List<String> ordenarNominaPendientesPrimero(
+  List<String> claves, {
+  required bool Function(String) liquidada,
+  required double Function(String) total,
+}) {
+  final idx = List<int>.generate(claves.length, (i) => i);
+  idx.sort((a, b) {
+    final ga = grupoOrdenNomina(
+        liquidada: liquidada(claves[a]), total: total(claves[a]));
+    final gb = grupoOrdenNomina(
+        liquidada: liquidada(claves[b]), total: total(claves[b]));
+    final c = ga.compareTo(gb);
+    return c != 0 ? c : a.compareTo(b);
+  });
+  return [for (final i in idx) claves[i]];
+}
+
+/// F3B-15 (1.48), PURO: el resumen de progreso del mes
+/// para la tarjeta del dueño — cuántas van liquidadas de
+/// cuántas, y el pendiente total de pagar (la suma de los
+/// netos NO liquidados, con la misma fórmula de siempre).
+({int liquidadas, int total, double pendiente}) resumenProgresoNomina(
+  List<String> claves, {
+  required bool Function(String) liquidada,
+  required double Function(String) totalDe,
+}) {
+  var liq = 0;
+  var pend = 0.0;
+  for (final c in claves) {
+    if (liquidada(c)) {
+      liq++;
+    } else {
+      pend += totalDe(c);
+    }
+  }
+  return (liquidadas: liq, total: claves.length, pendiente: pend);
+}
+
 /// v1.3.7 (Fase A, 6.1): pre-cálculo de nómina mensual.
 /// v1.3.9 Sprint 3 (#8): + bono manual editable por el dueño.
 /// Fórmula (Jc): (clientes que pagaron el mes) × 150 CUP + bono manual.
@@ -1248,6 +1297,81 @@ class _NominaScreenState extends State<NominaScreen> {
     );
   }
 
+  /// F3B-15: ¿conviven en la lista una nómina pendiente
+  /// con importe y otra del grupo atenuado? Solo entonces
+  /// el microtexto de orden aporta (con un solo grupo, el
+  /// orden no se nota y declararlo sobra).
+  bool _hayMezclaPendientesNomina(double base) {
+    var hayPendiente = false, hayResto = false;
+    for (final c in _clavesEntrenadoresNomina()) {
+      final g = grupoOrdenNomina(
+        liquidada: _nominaLiquidadaMes[c] ?? false,
+        total: _desgloseEntrenador(c, base).total,
+      );
+      if (g == 0) {
+        hayPendiente = true;
+      } else {
+        hayResto = true;
+      }
+    }
+    return hayPendiente && hayResto;
+  }
+
+  /// F3B-15 (1.48): la tarjeta de progreso del dueño,
+  /// bajo el mes fijo: «Liquidadas x de n» y el PENDIENTE
+  /// DE PAGAR como héroe (la suma de los netos aún no
+  /// liquidados, del desglose compartido — ninguna
+  /// fórmula nueva). Solo dueño: es la vista de trabajo
+  /// del día de pago.
+  Widget _tarjetaProgresoNomina(BuildContext context, double base) {
+    final claves = _clavesEntrenadoresNomina();
+    final resumen = resumenProgresoNomina(
+      claves,
+      liquidada: (c) => _nominaLiquidadaMes[c] ?? false,
+      totalDe: (c) => _desgloseEntrenador(c, base).total,
+    );
+    return Tarjeta(
+      padding: const EdgeInsets.all(AppEspacio.md),
+      child: Row(
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Liquidadas ${resumen.liquidadas} de ${resumen.total}',
+                  style: AppTexto.subtitulo,
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  resumen.pendiente > 0
+                      ? 'Queda por pagar este mes.'
+                      : 'Sin pendientes de pago.',
+                  style: AppTexto.secundario,
+                ),
+              ],
+            ),
+          ),
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [
+              Text('Pendiente de pagar',
+                  style: AppTexto.secundario),
+              Text(
+                '${fmtMonto(resumen.pendiente)} CUP',
+                style: AppTexto.titulo.copyWith(
+                    fontWeight: FontWeight.bold,
+                    fontFeatures: const [
+                      FontFeature.tabularFigures()
+                    ]),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
   /// 1.41 (G41, FR-16): banner condicional de solicitudes
   /// de adelanto por resolver — nace SOLO si hay alguna
   /// pendiente, y su «Revisar» abre la pantalla de
@@ -1406,9 +1530,12 @@ class _NominaScreenState extends State<NominaScreen> {
     // cifras, como la línea del resumen.
     final verCifras = AuthService().isOwner ||
         PermisosEntrenador().canVerCifras;
-    return Padding(
-      padding: const EdgeInsets.only(bottom: AppEspacio.lg),
-      child: Tarjeta(
+    // F3B-15: en la vista del dueño, la tarjeta del grupo
+    // atenuado (liquidada o sin importe) baja su peso
+    // visual: el día de pago se lee desde las pendientes.
+    final atenuada = AuthService().isOwner &&
+        grupoOrdenNomina(liquidada: liquidada, total: total) == 1;
+    final tarjeta = Tarjeta(
         padding: const EdgeInsets.all(AppEspacio.lg),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1590,7 +1717,12 @@ class _NominaScreenState extends State<NominaScreen> {
               _acordeonMovimientos(context, ent),
           ],
         ),
-      ),
+      );
+    return Padding(
+      padding: const EdgeInsets.only(bottom: AppEspacio.lg),
+      child: atenuada
+          ? Opacity(opacity: 0.72, child: tarjeta)
+          : tarjeta,
     );
   }
 
@@ -1755,6 +1887,13 @@ class _NominaScreenState extends State<NominaScreen> {
                   _bandaNomina(context, base, proyeccion),
                   const SizedBox(height: 16),
                 ],
+                // F3B-15 (1.48): bajo el mes fijo, la
+                // tarjeta de progreso del dueño (liquidadas
+                // x de n + pendiente héroe).
+                if (esDueno) ...[
+                  _tarjetaProgresoNomina(context, base),
+                  const SizedBox(height: 16),
+                ],
                 // 1.41 (G41, FR-16): las solicitudes de
                 // adelanto por revisar entran a la propia
                 // Nómina, como banner condicional.
@@ -1762,7 +1901,27 @@ class _NominaScreenState extends State<NominaScreen> {
                   _bannerSolicitudes(context),
                   const SizedBox(height: 16),
                 ],
-                for (final ent in _clavesEntrenadoresNomina())
+                // F3B-15: la lista se trabaja como una
+                // lista que se va cerrando — pendientes
+                // primero, y se DECLARA en un microtexto
+                // cuando el orden mezcla los dos grupos.
+                if (esDueno &&
+                    _clavesEntrenadoresNomina().length > 1 &&
+                    _hayMezclaPendientesNomina(base)) ...[
+                  Text(
+                    'Pendientes de liquidar primero; las '
+                    'liquidadas y las de importe cero van '
+                    'al final, atenuadas.',
+                    style: AppTexto.metadato,
+                  ),
+                  const SizedBox(height: AppEspacio.sm),
+                ],
+                for (final ent in ordenarNominaPendientesPrimero(
+                  _clavesEntrenadoresNomina(),
+                  liquidada: (c) =>
+                      _nominaLiquidadaMes[c] ?? false,
+                  total: (c) => _desgloseEntrenador(c, base).total,
+                ))
                   _tarjetaEntrenadorNomina(context, ent, base),
                 // 1.41 (G41, FR-07): la puerta del cierre,
                 // compacta y al FINAL del scroll (solo
