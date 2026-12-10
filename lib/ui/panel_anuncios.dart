@@ -907,8 +907,10 @@ class _PanelAnunciosScreenState extends State<PanelAnunciosScreen> {
             child: Align(
               alignment: Alignment.centerRight,
               child: FilledButton.icon(
-                onPressed:
-                    _resolviendoAlguno ? null : () => _editar(null),
+                // F2E-22: crear no se apaga porque UNA
+                // tarjeta esté resolviendo (la guarda es
+                // por-tarjeta, como el propio código decide).
+                onPressed: () => _editar(null),
                 icon: const Icon(Icons.campaign_rounded,
                     size: 18),
                 label: const Text('Nuevo anuncio'),
@@ -923,7 +925,7 @@ class _PanelAnunciosScreenState extends State<PanelAnunciosScreen> {
       appBar: appBarIron(context, 'Anuncio a clientes'),
       body: _cuerpo(),
       floatingActionButton: FloatingActionButton.extended(
-        onPressed: _resolviendoAlguno ? null : () => _editar(null),
+        onPressed: () => _editar(null),
         icon: const Icon(Icons.campaign_rounded),
         label: const Text('Nuevo anuncio'),
       ),
@@ -976,44 +978,55 @@ class _PanelAnunciosScreenState extends State<PanelAnunciosScreen> {
                   ),
                   const SizedBox(height: 12),
                 ],
-                const Text(
-                  'El anuncio aparece en la pantalla principal '
-                  'de la app de Clientes, tal como se ve en cada '
-                  'tarjeta. Se guarda en el servidor al momento: '
-                  'sin conexión no se puede crear ni cambiar.',
-                  style: AppTexto.secundario,
-                ),
-                const SizedBox(height: 8),
-                // ANUNCIOS J-03: borrador de llegada en
-                // 1 toque (abre el editor prellenado, sin
-                // publicar nada por sí solo).
-                Align(
-                  alignment: Alignment.centerRight,
-                  child: OutlinedButton.icon(
-                    onPressed:
-                        _resolviendoAlguno ? null : _anunciarLlegada,
-                    icon: const Icon(Icons.inventory_2_rounded,
-                        size: 18),
-                    label: const Text('Anunciar llegada'),
-                  ),
-                ),
-                const SizedBox(height: 12),
+                // F2E-22: la entrada ordena — filtro y
+                // primer anuncio antes que la explicación
+                // permanente; los chips con 48 dp de toque.
                 Row(
                   children: [
-                    ChoiceChip(
-                      label: const Text('Activos'),
-                      selected: !_verHistorico,
-                      onSelected: (_) => _recargarConFiltro('activos'),
+                    SizedBox(
+                      height: 48,
+                      child: ChoiceChip(
+                        label: const Text('Activos'),
+                        selected: !_verHistorico,
+                        onSelected: (_) =>
+                            _recargarConFiltro('activos'),
+                      ),
                     ),
                     const SizedBox(width: 8),
-                    ChoiceChip(
-                      label: const Text('Histórico'),
-                      selected: _verHistorico,
-                      onSelected: (_) =>
-                          _recargarConFiltro('historico'),
+                    SizedBox(
+                      height: 48,
+                      child: ChoiceChip(
+                        label: const Text('Histórico'),
+                        selected: _verHistorico,
+                        onSelected: (_) =>
+                            _recargarConFiltro('historico'),
+                      ),
+                    ),
+                    const Spacer(),
+                    // ANUNCIOS J-03: borrador de llegada en
+                    // 1 toque (abre el editor prellenado, sin
+                    // publicar nada por sí solo).
+                    OutlinedButton.icon(
+                      onPressed: _anunciarLlegada,
+                      icon: const Icon(Icons.inventory_2_rounded,
+                          size: 18),
+                      label: const Text('Anunciar llegada'),
                     ),
                   ],
                 ),
+                const SizedBox(height: 8),
+                // F2E-22: con copia sin revalidar manda el
+                // sello; la explicación permanente no repite
+                // el mismo hecho de frescura.
+                if (!_copiaSinRevalidar)
+                  const Text(
+                    'El anuncio aparece en la pantalla '
+                    'principal de la app de Clientes, tal como '
+                    'se ve en cada tarjeta. Se guarda en el '
+                    'servidor al momento: sin conexión no se '
+                    'puede crear ni cambiar.',
+                    style: AppTexto.secundario,
+                  ),
                 const SizedBox(height: 12),
                 if (visibles.isEmpty)
                   EstadoVacio(
@@ -1032,6 +1045,15 @@ class _PanelAnunciosScreenState extends State<PanelAnunciosScreen> {
                                 'que ya expiraron.'
                             : 'Los retirados y expirados están '
                                 'en «Histórico».'),
+                    textoAccion: _anuncios.isEmpty
+                        ? null
+                        : (_verHistorico
+                            ? 'Ver activos'
+                            : 'Ver histórico'),
+                    onAccion: _anuncios.isEmpty
+                        ? null
+                        : () => _recargarConFiltro(
+                            _verHistorico ? 'activos' : 'historico'),
                   ),
               ],
             );
@@ -1124,13 +1146,26 @@ class _PanelAnunciosScreenState extends State<PanelAnunciosScreen> {
                 child: Image.network(
                   urlPublicaImagenAnuncioGestion(a.imagenPath)!,
                   fit: BoxFit.cover,
+                  loadingBuilder: (context, child, progreso) =>
+                      progreso == null
+                          ? child
+                          : Container(
+                              color: Theme.of(context)
+                                  .colorScheme
+                                  .surfaceContainerHighest,
+                              alignment: Alignment.center,
+                              child:
+                                  const CircularProgressIndicator(),
+                            ),
                   errorBuilder: (context, error, stack) => Container(
                     color: Theme.of(context)
                         .colorScheme
                         .surfaceContainerHighest,
                     alignment: Alignment.center,
                     child: const Text(
-                        'La foto no cargó (sin conexión)',
+                        // F2E-22: el error no diagnostica
+                        // la causa que no conoce.
+                        'La foto no cargó',
                         style: AppTexto.secundario),
                   ),
                 ),
@@ -1143,17 +1178,24 @@ class _PanelAnunciosScreenState extends State<PanelAnunciosScreen> {
           if (a.ctaTipo != null && a.ctaTexto != null) ...[
             Align(
               alignment: Alignment.centerLeft,
-              child: OutlinedButton.icon(
-                onPressed: null,
-                icon: Icon(
-                  switch (a.ctaTipo) {
-                    'whatsapp' => Icons.chat_rounded,
-                    'web' => Icons.language_rounded,
-                    _ => Icons.open_in_new_rounded,
-                  },
-                  size: 18,
+              // F2E-22: la vista del botón se pinta como
+              // el botón real (no en gris de deshabilitado)
+              // y con el icono de su destino verdadero —
+              // una pantalla interna no lleva icono de
+              // enlace externo.
+              child: IgnorePointer(
+                child: OutlinedButton.icon(
+                  onPressed: () {},
+                  icon: Icon(
+                    switch (a.ctaTipo) {
+                      'whatsapp' => Icons.chat_rounded,
+                      'web' => Icons.language_rounded,
+                      _ => Icons.smartphone_rounded,
+                    },
+                    size: 18,
+                  ),
+                  label: Text(a.ctaTexto!),
                 ),
-                label: Text(a.ctaTexto!),
               ),
             ),
             const SizedBox(height: 4),
@@ -1183,6 +1225,23 @@ class _PanelAnunciosScreenState extends State<PanelAnunciosScreen> {
               '${a.audiencia == 'especificos' ? ' · de ${a.clienteIds.length} destinatarios' : ''}',
               style: AppTexto.secundario,
             ),
+          if (fase == FaseAnuncio.ventanaInvalida) ...[
+            const SizedBox(height: 6),
+            Row(children: [
+              Icon(Icons.warning_amber_rounded,
+                  size: 18, color: AppColores.alertaOscuro),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(
+                  'La ventana de fechas no es válida: corrige '
+                  'las fechas en «Editar» para poder retirar '
+                  'o reactivar.',
+                  style: AppTexto.secundario
+                      .copyWith(color: AppColores.alertaOscuro),
+                ),
+              ),
+            ]),
+          ],
           const SizedBox(height: 6),
           // Wrap y no Row: con «Duplicar» (J-08) la fila
           // de acciones desbordaba 108 px en viewports
@@ -1193,17 +1252,32 @@ class _PanelAnunciosScreenState extends State<PanelAnunciosScreen> {
             crossAxisAlignment: WrapCrossAlignment.center,
             spacing: 4,
             children: [
-              IconButton(
-                // 136-970: tooltip en borrar (faltaba).
-                tooltip: 'Borrar anuncio',
+              if (_resolviendoIds.contains(a.id)) ...[
+                const SizedBox(
+                  width: 18,
+                  height: 18,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                ),
+                const SizedBox(width: 6),
+                const Text('Resolviendo…',
+                    style: AppTexto.secundario),
+              ],
+              // F2E-22: «Borrar» con etiqueta, señal de
+              // peligro y sitio estable (ya no un icono
+              // suelto pegado a «Retirar»).
+              TextButton.icon(
                 icon: const Icon(Icons.delete_outline_rounded,
                     size: 20),
+                label: const Text('Borrar'),
+                style: TextButton.styleFrom(
+                    foregroundColor: AppColores.errorTexto(context)),
                 onPressed: _resolviendoIds.contains(a.id)
                     ? null
                     : () => _borrar(a),
               ),
               TextButton(
-                onPressed: _resolviendoIds.contains(a.id)
+                onPressed: _resolviendoIds.contains(a.id) ||
+                        fase == FaseAnuncio.ventanaInvalida
                     ? null
                     : () => _alternarActivo(a),
                 child: Text(a.activo ? 'Retirar' : 'Reactivar'),
