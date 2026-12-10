@@ -610,7 +610,7 @@ class TarjetaWaRecibo extends StatelessWidget {
         const SizedBox(height: 8),
         _FilaTarjetaWa(
           'Pagado hasta',
-          'Pagado hasta el ${fechaTarjetaWa(pagadoHastaIso)}',
+          fechaTarjetaWa(pagadoHastaIso),
           valorVerde: true,
         ),
       ],

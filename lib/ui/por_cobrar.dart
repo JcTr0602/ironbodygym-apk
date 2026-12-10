@@ -153,14 +153,14 @@ class _PorCobrarScreenState extends State<PorCobrarScreen>
                         .copyWith(color: AppColores.naranja),
                   ),
                   Text(
-                    'Vencidos ${_vencidosFallo ? 'no se pudo cargar' : _totalVencidos == null ? '…' : '${fmtMonto(_totalVencidos!)} CUP'}'
-                    ' · Fiados ${_fiadosFallo ? 'no se pudo cargar' : _fiadosCup == null ? '…' : '${fmtMonto(_fiadosCup!)} CUP'}',
+                    'Vencidos ${_vencidosFallo ? 'no se pudo cargar' : _totalVencidos == null ? '…' : fmtMontoConMoneda(_totalVencidos!, 'CUP')}'
+                    ' · Fiados ${_fiadosFallo ? 'no se pudo cargar' : _fiadosCup == null ? '…' : fmtMontoConMoneda(_fiadosCup!, 'CUP')}',
                     style: AppTexto.minuscula.copyWith(
                         color: AppColores.textoSobreOscuroSuave),
                   ),
                   if (!_fiadosFallo && (_fiadosUsd ?? 0) > 0)
                     Text(
-                      'Fiados en USD: ${fmtMonto(_fiadosUsd!)} USD',
+                      'Fiados en USD: ${fmtMontoConMoneda(_fiadosUsd!, 'USD')}',
                       style: AppTexto.minuscula.copyWith(
                           color: AppColores.textoSobreOscuroSuave),
                     ),

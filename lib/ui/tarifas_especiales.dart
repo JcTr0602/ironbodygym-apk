@@ -245,7 +245,7 @@ class _TarifasScreenState extends State<TarifasScreen> {
                             '${e['nombre'] ?? ''} · ${e['periodo'] ?? 'mensual'}\n'
                             'Efectivo: ${_montoTexto((e['monto_efectivo'] as num?)?.toDouble())} · '
                             'Transferencia: ${_montoTexto((e['monto_transferencia'] as num?)?.toDouble())}'
-                            '${(e['vigente_hasta'] as String?) != null ? '\nHasta: ${e['vigente_hasta']}' : ''}'),
+                            '${(e['vigente_hasta'] as String?) != null ? '\nHasta: ${fmtFecha(e['vigente_hasta'])}' : ''}'),
                         isThreeLine: true,
                         onTap: AuthService().isOwner
                             ? () async {
@@ -1163,5 +1163,6 @@ double? _parseMonto(String raw) {
 bool _montoIlegible(String raw) =>
     raw.trim().isNotEmpty && _parseMonto(raw) == null;
 
-String _num(double v) =>
-    v == v.roundToDouble() ? '${v.toInt()}' : '$v';
+// F2G-04 (132-20): la precarga escribe con el formato de la casa
+// (fmtMonto), que _parseMonto/parseMontoEditable lee de vuelta.
+String _num(double v) => fmtMonto(v);

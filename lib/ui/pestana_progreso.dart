@@ -632,7 +632,7 @@ class _PestanaProgresoState extends State<PestanaProgreso> {
       builder: (ctx) => DialogoApp(
         titulo: m.pesoKg == null
             ? 'Medición sin peso'
-            : '${m.pesoKg!.toStringAsFixed(1)} kg',
+            : '${_fmt1(m.pesoKg!)} kg',
         contenido: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
