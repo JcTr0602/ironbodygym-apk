@@ -12647,7 +12647,14 @@ class SyncEngine {
           for (final row in rows) {
             final m = Map<String, dynamic>.from(row as Map);
             final slug = '${m['id'] ?? ''}';
-            final seq = (m['sync_seq'] as num?)?.toInt() ?? 0;
+            // 1.48 (F1C-27): parseo TOLERANTE del seq (como
+            // sync_borrados M-01 y las tablas de datos M1-A9):
+            // el cast duro lanzaba TypeError si el seq llegaba
+            // como texto y la excepción subía al catch externo,
+            // que no persistía el cursor: cada ciclo reventaba
+            // en la misma fila y las posteriores nunca se
+            // aplicaban.
+            final seq = enteroTolerante(m['sync_seq']) ?? 0;
             // Fila inválida (panel 2026-10-21): el cursor SOLO
             // avanza sobre filas aplicadas; ante una inválida se
             // corta la página sin saltarla.
@@ -12657,7 +12664,17 @@ class SyncEngine {
             }
             // Borrado condicionado por seq: una republicación más
             // nueva que la tumba sobrevive.
-            await _db.gympediaAplicarTumba(slug, seq);
+            // 1.48 (F1C-27): try POR FILA — un fallo al aplicar
+            // corta la página y el cursor alcanzado SÍ se
+            // persiste tras el bucle.
+            try {
+              await _db.gympediaAplicarTumba(slug, seq);
+            } catch (e) {
+              AppLog.error('sync', 'gympedia_tumba_fila_fallo',
+                  d: 'slug=$slug seq=$seq: $e');
+              paginaCortada = true;
+              break;
+            }
             aplicadas++;
             contarEnDetallePull(porTabla, 'gympedia_articulos');
             tumbasPorTabla['gympedia_articulos'] =
@@ -12734,12 +12751,21 @@ class SyncEngine {
           for (final row in rows) {
             final m = Map<String, dynamic>.from(row as Map);
             final slug = '${m['id'] ?? ''}';
-            final seq = (m['sync_seq'] as num?)?.toInt() ?? 0;
+            // 1.48 (F1C-27): parseo tolerante + try por fila,
+            // ídem GymPedia.
+            final seq = enteroTolerante(m['sync_seq']) ?? 0;
             if (slug.isEmpty || seq <= 0) {
               paginaCortada = true;
               break;
             }
-            await _db.guiaAplicarTumba(slug, seq);
+            try {
+              await _db.guiaAplicarTumba(slug, seq);
+            } catch (e) {
+              AppLog.error('sync', 'guia_tumba_fila_fallo',
+                  d: 'slug=$slug seq=$seq: $e');
+              paginaCortada = true;
+              break;
+            }
             aplicadas++;
             contarEnDetallePull(porTabla, 'guia_fichas');
             tumbasPorTabla['guia_fichas'] =
