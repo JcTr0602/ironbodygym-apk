@@ -9,6 +9,7 @@ library;
 
 import 'package:flutter/material.dart';
 
+import '../auth.dart';
 import '../config.dart';
 import '../novedades.dart';
 import '../version_app.dart';
@@ -17,7 +18,10 @@ import 'componentes.dart';
 import 'diseno.dart';
 
 class AyudaScreen extends StatefulWidget {
-  const AyudaScreen({super.key});
+  /// P-GES-72: sonda de rol para tests; en producción el rol
+  /// sale de la sesión (AuthService.esSoloLectura).
+  final bool? soloLecturaParaTest;
+  const AyudaScreen({super.key, this.soloLecturaParaTest});
 
   @override
   State<AyudaScreen> createState() => _AyudaScreenState();
@@ -36,6 +40,19 @@ class _AyudaScreenState extends State<AyudaScreen> {
 
   GlobalKey _claveDe(String tema) =>
       _clavesTema.putIfAbsent(tema, () => GlobalKey());
+
+  /// P-GES-72: audiencia por rol — una cuenta de solo lectura
+  /// no recibe instrucciones de operar (cobrar, inscribir…):
+  /// esas secciones no se le pintan.
+  bool get _soloLectura {
+    final sonda = widget.soloLecturaParaTest;
+    if (sonda != null) return sonda;
+    try {
+      return AuthService().esSoloLectura;
+    } catch (_) {
+      return false;
+    }
+  }
 
   void _irATema(String tema) {
     final ctx = _clavesTema[tema]?.currentContext;
@@ -60,9 +77,20 @@ class _AyudaScreenState extends State<AyudaScreen> {
         _sinAcentosAyuda(nombreTema).contains(q);
     final hijos = <Widget>[];
     var resultados = 0;
+    // P-GES-72: el buscador TAMBIÉN recorre las novedades.
+    final novedadesBuscadas = !buscando
+        ? const <(String, String)>[]
+        : [
+            for (final n in novedades)
+              for (final c in n.cambios)
+                if (_sinAcentosAyuda(c).contains(q)) (n.version, c),
+          ];
+    resultados += novedadesBuscadas.length;
     for (final t in _temasAyuda) {
-      final ss =
-          t.secciones.where((s) => coincide(s, t.nombre)).toList();
+      final ss = t.secciones
+          .where((s) =>
+              (!_soloLectura || !s.operativa) && coincide(s, t.nombre))
+          .toList();
       resultados += ss.length;
       if (ss.isEmpty) continue;
       hijos.add(_Tema(t.nombre, key: _claveDe(t.nombre)));
@@ -78,6 +106,33 @@ class _AyudaScreenState extends State<AyudaScreen> {
           expandida: buscando,
         ));
       }
+    }
+    if (buscando && novedadesBuscadas.isNotEmpty) {
+      hijos.insert(
+        0,
+        _Seccion(
+          'Lo Nuevo',
+          [
+            for (final (v, c) in novedadesBuscadas) 'v$v · $c',
+          ].join('\n'),
+          icono: Icons.new_releases_rounded,
+          color: AppColores.naranja,
+          expandida: true,
+        ),
+      );
+    }
+    if (_soloLectura) {
+      hijos.insert(
+        0,
+        const _Seccion(
+          'Tu cuenta es de solo lectura',
+          'Puedes consultar la información del gym, pero no '
+          'registrar cobros ni cambios: por eso esta ayuda no '
+          'trae las instrucciones de operar. Si necesitas '
+          'hacer algo en la app, pídeselo al dueño.',
+          icono: Icons.lock_rounded,
+        ),
+      );
     }
     if (buscando) {
       hijos.insert(
@@ -152,9 +207,9 @@ class _AyudaScreenState extends State<AyudaScreen> {
                 // ocultan (antes quedaban todos y llevaban a
                 // temas que ya no están en la lista).
                 for (final t in _temasAyuda)
-                  if (!buscando ||
-                      t.secciones
-                          .any((s) => coincide(s, t.nombre))) ...[
+                  if (t.secciones.any((s) =>
+                      (!_soloLectura || !s.operativa) &&
+                      coincide(s, t.nombre))) ...[
                     ActionChip(
                       label: Text(t.nombre,
                           style: AppTexto.etiqueta),
@@ -356,13 +411,15 @@ const _temasAyuda = <_TemaAyuda>[
       'Todo se guarda en el teléfono aunque no haya internet.',
       icono: Icons.edit_note_rounded,
       color: AppColores.info,
+      operativa: true,
     ),
     _SeccionAyuda(
       'Cobrar una mensualidad',
       '1. Busca al cliente o ábrelo desde las listas.\n'
-      '2. En su ficha toca "Registrar pago" (o el botón Pagar '
-      'de la lista). También puedes tocar el botón del rayo '
-      'del inicio y elegir "Cobrar".\n'
+      '2. En su ficha, el botón principal es "Cobrar": abre '
+      'el cobro completo (también hay un botón de cobro en '
+      'cada fila de la lista general). "Renovar" es solo un '
+      'atajo secundario para cobrar 1 mes.\n'
       '3. Elige el tipo de pago (mensual, semanal, quincenal '
       'u ofertas como "Oferta 50%") y el método: efectivo o '
       'transferencia.\n'
@@ -371,6 +428,7 @@ const _temasAyuda = <_TemaAyuda>[
       'para cobrarle 1 mes con un toque.',
       icono: Icons.payments_rounded,
       color: AppColores.exito,
+      operativa: true,
     ),
     _SeccionAyuda(
       'Pago diario',
@@ -380,6 +438,7 @@ const _temasAyuda = <_TemaAyuda>[
       'pendiente si es en efectivo.',
       icono: Icons.receipt_long_rounded,
       color: AppColores.infoOscuro,
+      operativa: true,
     ),
     _SeccionAyuda(
       'Las listas',
@@ -426,13 +485,32 @@ const _temasAyuda = <_TemaAyuda>[
     ]),
     _TemaAyuda('Dinero', [
     _SeccionAyuda(
+      'Precios vigentes',
+      'Desde el 1 de diciembre de 2026:\n'
+      '• Mensualidad: 4.000 CUP en efectivo · 5.000 CUP '
+      'por transferencia.\n'
+      '• Mensualidad de menores: 3.000 CUP — un menor '
+      'SIEMPRE abre en 3.000, sin excepción.\n'
+      '• 15 días: 2.000 CUP · Semana: 1.000 CUP · '
+      'Día: 500 CUP.\n'
+      '• "Oferta 50%" (2.000 CUP): no es una promoción '
+      'pública; la asigna el dueño A MANO, caso a caso. '
+      'Nunca se preselecciona sola.',
+      icono: Icons.price_change_rounded,
+      color: AppColores.exito,
+    ),
+    _SeccionAyuda(
       'Pendiente a entregar',
       'Es el efectivo que cobraste (pagos, diarios y ventas '
       'en efectivo) y aún no le entregaste al dueño. '
       'Baja cuando el dueño hace el arqueo y confirma la '
       'entrega; no es un error.\n\n'
       'Las transferencias no entran aquí: van directo a '
-      'la cuenta del dueño.',
+      'la cuenta del dueño.\n\n'
+      'Y si el DUEÑO cobra en efectivo con su propia '
+      'cuenta, ese dinero no genera pendiente a entregar '
+      'de nadie: ya está en su caja (es así por diseño, '
+      'no un fallo de sincronización).',
       icono: Icons.handshake_rounded,
       color: AppColores.exito,
     ),
@@ -451,8 +529,11 @@ const _temasAyuda = <_TemaAyuda>[
       'y confirma. Puedes enviar el comprobante por '
       'WhatsApp.\n\n'
       'Si un producto se vende a crédito queda como fiado '
-      'hasta que se salde. El dueño controla el stock, '
-      'los márgenes y los fiados desde Administración.',
+      'hasta que se salde — y ojo: una venta FIADA no da '
+      'el mes de promoción gratis.\n\n'
+      'El margen de un suplemento se calcula sobre el '
+      'PRECIO DE VENTA. El dueño controla el stock, los '
+      'márgenes y los fiados desde Administración.',
       icono: Icons.medication_rounded,
       color: AppColores.info,
     ),
@@ -466,6 +547,36 @@ const _temasAyuda = <_TemaAyuda>[
       'dentro del propio mes (por ejemplo un semanal) no '
       'entra en la base de este mes.',
       icono: Icons.calculate_rounded,
+      color: AppColores.alerta,
+    ),
+    ]),
+    _TemaAyuda('Servicios y Plus', [
+    _SeccionAyuda(
+      'Servicios y dosis',
+      'Los suplementos por dosis se venden desde pomos: '
+      'hay un pomo PRINCIPAL del dueño y un pomo por '
+      'entrenador. Rellenar un pomo mueve dosis del '
+      'principal al del entrenador, y cada venta descuenta '
+      'del pomo de quien vende.\n\n'
+      'Los entrenadores NO ven cuántas dosis tienen en su '
+      'pomo; el dueño sí lo ve todo. El agua es stock común.\n\n'
+      'En una venta de dosis no se puede vender "a nombre '
+      'de" otro entrenador: vende el titular del pomo (o el '
+      'dueño desde su pomo). Es diseño, no un error.',
+      icono: Icons.science_rounded,
+      color: AppColores.info,
+    ),
+    _SeccionAyuda(
+      'Plus y reservas de invitados',
+      'El Plus es una suscripción DIGITAL de la app de '
+      'clientes: quien lo paga es cliente de la app, no '
+      'una "cuenta gratis", y no se da por hecho que '
+      'entrene en Iron Body.\n\n'
+      'Un invitado puede reservar un suplemento: es una '
+      'SOLICITUD que se guarda 24 horas y se paga al '
+      'recoger en el gym. Nadie la "confirma" desde la '
+      'app: si no se recoge en 24 horas, caduca.',
+      icono: Icons.workspace_premium_rounded,
       color: AppColores.alerta,
     ),
     ]),
@@ -584,8 +695,12 @@ class _SeccionAyuda {
   final String texto;
   final IconData icono;
   final Color? color;
+
+  /// P-GES-72: sección de INSTRUCCIONES DE OPERAR — no se
+  /// pinta a cuentas de solo lectura.
+  final bool operativa;
   const _SeccionAyuda(this.titulo, this.texto,
-      {required this.icono, this.color});
+      {required this.icono, this.color, this.operativa = false});
 }
 
 /// Un tema de Ayuda con sus secciones, en orden.

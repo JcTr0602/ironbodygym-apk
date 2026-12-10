@@ -19,6 +19,7 @@ import '../app_log.dart';
 import '../auth.dart';
 import '../config.dart';
 import '../errores_sync.dart';
+import '../contenido_publicacion.dart';
 import '../gympedia_almacen.dart';
 import '../gympedia_validacion.dart';
 import '../localdb.dart';
@@ -265,9 +266,20 @@ class _GympediaEditorScreenState extends State<GympediaEditorScreen> {
     _cargarListas(p);
   }
 
+  /// P-GES-69: uuid estable de la publicación en curso.
+  String? _opUuidPublicar;
+
+  /// P-GES-69: slug del borrador tal como quedó persistido;
+  /// al guardar con otro slug (editable hasta publicar) la
+  /// clave del borrador migra y la vieja se elimina.
+  String _slugBorradorPersistido = '';
+
   void _aplicarBorrador(Map<String, dynamic> b) {
     _slug.text = '${b['slug'] ?? ''}';
-    _slugBloqueado = _slug.text.isNotEmpty;
+    _slugBorradorPersistido = _slug.text;
+    // P-GES-69: en borrador el slug SIGUE editable (la clave
+    // migra al guardar); solo lo publicado lo bloquea.
+    _slugBloqueado = false;
     _titulo.text = '${b['titulo'] ?? ''}';
     _categoria = _categoriaSegura(b['categoria']);
     _esencial.text = '${b['lo_esencial'] ?? ''}';
@@ -286,6 +298,8 @@ class _GympediaEditorScreenState extends State<GympediaEditorScreen> {
       if (mounted && p != null) {
         setState(() {
           _hayPublicado = true;
+          // P-GES-69: publicado ⇒ slug bloqueado de verdad.
+          _slugBloqueado = true;
           _imagenRev = (p['imagen_rev'] as num?)?.toInt() ?? 0;
         });
       }
@@ -453,9 +467,28 @@ class _GympediaEditorScreenState extends State<GympediaEditorScreen> {
     // Yunque 3 (K7-5), espejo de R5-M6-6 en guia_editor: un
     // fallo local de guardado (BD bloqueada) era silencio
     // total; ahora va a bitácora y el aviso nombra la causa.
+    // P-GES-69: validación del slug EN LÍNEA al guardar el
+    // borrador (antes solo saltaba al publicar).
+    final slugNuevo = _slug.text.trim();
+    if (!GympediaValidacion.slugValido(slugNuevo)) {
+      _aviso('El identificador debe ser minúsculas, números y '
+          'guiones, sin espacios ni tildes (máx. 80).');
+      return false;
+    }
     try {
       await _db.gympediaGuardarBorrador(_borradorActual());
-      _slugBloqueado = true;
+      // P-GES-69: migración de clave — el borrador persistido
+      // con el slug anterior se elimina SOLO tras guardar el
+      // nuevo (nunca antes: no se pierde el texto).
+      final vieja = claveBorradorAMigrar(
+          slugAnteriorPersistido: _slugBorradorPersistido,
+          slugNuevo: slugNuevo,
+          hayPublicado: _hayPublicado);
+      if (vieja != null) {
+        await _db.gympediaEliminarBorrador(vieja);
+        await _db.setMeta('gympedia_en_cola_$vieja', '');
+      }
+      _slugBorradorPersistido = slugNuevo;
       // 1.22 GY-04: una edición nueva guardada ya no es «lo
       // que está en cola»: la marca de publicación se retira.
       await _db.setMeta('gympedia_en_cola_${_slug.text.trim()}', '');
@@ -566,18 +599,20 @@ class _GympediaEditorScreenState extends State<GympediaEditorScreen> {
       // editó; el servidor rechaza si otro dispositivo publicó
       // entretanto, y el borrador (que se conserva) permite
       // reintentar tras recargar.
-      final payload = Map<String, dynamic>.from(a)
-        ..['base_revision'] = _baseRevision;
-      // Bandeja (1.19): cerrar la solicitud al publicar.
-      final sid = widget.solicitudId;
-      if (sid != null && sid.isNotEmpty) {
-        payload['solicitud_id'] = sid;
-      }
+      // P-GES-69: publicar corre sobre una INSTANTÁNEA
+      // inmutable con opUuid ESTABLE — si la cadena falla a
+      // mitad y se reintenta, la op reusa el mismo uuid y la
+      // instantánea original, no relee el editor.
+      final instantanea = InstantaneaPublicacion.crear(
+          a, _opUuidPublicar ??= const Uuid().v4());
+      final payload = instantanea.payload(
+          baseRevision: _baseRevision, solicitudId: widget.solicitudId);
       await _db.queueOp(
-        opUuid: const Uuid().v4(),
+        opUuid: instantanea.opUuid,
         tipo: 'gympedia_upsert_publicado',
         payload: payload,
       );
+      _opUuidPublicar = null;
       // Espejo optimista: el pull lo confirmará con la revision del
       // servidor; imagen_rev lo asigna SOLO el servidor.
       final optimista = Map<String, dynamic>.from(a)
@@ -614,7 +649,8 @@ class _GympediaEditorScreenState extends State<GympediaEditorScreen> {
       // objeto (`<slug>.webp`), la imagen vieja muere al
       // aterrizar la nueva y el artículo jamás se queda sin
       // imagen a mitad de camino.
-      var avisoFinal = 'Publicado. Se enviará al servidor al sincronizar.';
+      // P-GES-69: palabras honestas — encolar no es publicar.
+      var avisoFinal = kTextoEncoladaPublicar;
       if (teniaImagenPublicada && !_tieneImagen) {
         if (!await _borrarObjetoImagen(slug)) {
           avisoFinal = 'El artículo se guardó; la imagen '
@@ -729,7 +765,7 @@ class _GympediaEditorScreenState extends State<GympediaEditorScreen> {
       // Panel Pieza 7: retirar también apaga la marca de
       // «en cola de publicación» de ese slug.
       await _db.setMeta('gympedia_en_cola_$slug', '');
-      _aviso('Artículo retirado. Se aplicará al sincronizar.');
+      _aviso(kTextoEncoladaRetirar);
       if (mounted) Navigator.of(context).pop(true);
     } catch (e) {
       AppLog.error('ui', 'gympedia_retirar_fallo', d: '$e');

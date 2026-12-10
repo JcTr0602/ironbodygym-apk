@@ -175,6 +175,33 @@ class _PlanesPendientesScreenState extends State<PlanesPendientesScreen> {
         ),
       );
     }
+    // P-GES-70: bandeja viva por SECCIONES DE ACCIÓN — lo
+    // que ya se puede revisar va primero; lo que espera a la
+    // IA y lo que aún no tiene borrador van después, cada
+    // grupo con su conteo.
+    final listas = <(String, List<SolicitudPlanPendiente>)>[
+      (
+        'Borrador listo para revisar',
+        [for (final s in _lista) if (s.iaEstado == 'listo') s]
+      ),
+      (
+        'Esperando a la IA',
+        [
+          for (final s in _lista)
+            if (s.iaEstado == 'pedido' || s.iaEstado == 'armando') s
+        ]
+      ),
+      (
+        'Sin borrador todavía',
+        [
+          for (final s in _lista)
+            if (s.iaEstado != 'listo' &&
+                s.iaEstado != 'pedido' &&
+                s.iaEstado != 'armando')
+              s
+        ]
+      ),
+    ];
     return ListView(
       padding: const EdgeInsets.all(AppEspacio.lg),
       children: [
@@ -185,10 +212,20 @@ class _PlanesPendientesScreenState extends State<PlanesPendientesScreen> {
           style: AppTexto.subtitulo,
         ),
         const SizedBox(height: AppEspacio.md),
-        for (final s in _lista) ...[
-          _fila(s),
-          const SizedBox(height: AppEspacio.sm),
-        ],
+        for (final (titulo, grupo) in listas)
+          if (grupo.isNotEmpty) ...[
+            Padding(
+              padding: const EdgeInsets.only(
+                  top: AppEspacio.sm, bottom: AppEspacio.xs),
+              child: Text('$titulo · ${grupo.length}',
+                  style: AppTexto.secundario
+                      .copyWith(fontWeight: FontWeight.w700)),
+            ),
+            for (final s in grupo) ...[
+              _fila(s),
+              const SizedBox(height: AppEspacio.sm),
+            ],
+          ],
       ],
     );
   }
