@@ -114,6 +114,15 @@ class _TarifasScreenState extends State<TarifasScreen> {
         ),
       );
     }
+    // F2G-33: la sección «activas» NO incluye vencidas —
+    // las vencidas van en su propia sección, nombrada.
+    final hoyLista = hoyHabanaIso();
+    final vigentesL = _especiales
+        .where((e) => estadoRevisionTarifa(e, hoyLista) != 'vencida')
+        .toList();
+    final vencidasL = _especiales
+        .where((e) => estadoRevisionTarifa(e, hoyLista) == 'vencida')
+        .toList();
     return Scaffold(
       appBar: appBarIron(context, 'Tarifas'),
       body: _cargando
@@ -213,7 +222,13 @@ class _TarifasScreenState extends State<TarifasScreen> {
                         child: Row(
                           children: [
                             Icon(Icons.warning_amber_rounded,
-                                color: AppColores.alerta),
+                                // F2G-33: el aviso superior con
+                                // la severidad de sus tarjetas —
+                                // error si hay vencidas, alerta
+                                // si solo vencen pronto.
+                                color: vencidas > 0
+                                    ? AppColores.error
+                                    : AppColores.alerta),
                             const SizedBox(width: AppEspacio.sm),
                             Expanded(
                               child: Text(
@@ -227,11 +242,27 @@ class _TarifasScreenState extends State<TarifasScreen> {
                     );
                   }),
                   const SizedBox(height: 8),
-                  if (_especiales.isEmpty)
+                  if (vigentesL.isEmpty)
                     const Text('Ninguna tarifa especial activa.',
                         style: AppTexto.secundario),
-                  for (final e in _especiales)
-                    Card(
+                  for (final e in vigentesL) _tarjetaEspecial(e),
+                  if (vencidasL.isNotEmpty) ...[
+                    const SizedBox(height: 24),
+                    const Text('Vencidas — ya no se aplican',
+                        style: AppTexto.titulo),
+                    const SizedBox(height: 8),
+                    for (final e in vencidasL) _tarjetaEspecial(e),
+                  ],
+                ],
+              ),
+            ),
+    );
+  }
+
+  /// F2G-33: la tarjeta de una tarifa especial (la pintan
+  /// las dos secciones: vigentes y vencidas).
+  Widget _tarjetaEspecial(Map<String, dynamic> e) {
+    return Card(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
@@ -240,11 +271,17 @@ class _TarifasScreenState extends State<TarifasScreen> {
                             color: AppColores.textoSecundario(context)),
                         title: Text(_nombres[
                                 (e['cliente_id'] as num?)?.toInt()] ??
-                            'Cliente ${e['cliente_id']}'),
+                            // F2G-33: sin nombre, una sola
+                            // presentación útil — no el id crudo.
+                            'Cliente sin nombre'),
                         subtitle: Text(
                             '${e['nombre'] ?? ''} · ${e['periodo'] ?? 'mensual'}\n'
                             'Efectivo: ${_montoTexto((e['monto_efectivo'] as num?)?.toDouble())} · '
                             'Transferencia: ${_montoTexto((e['monto_transferencia'] as num?)?.toDouble())}'
+                            // F2G-33: el especial se lee JUNTO
+                            // al estándar de su periodo, en la
+                            // misma fila monetaria.
+                            '${(e['periodo'] ?? 'mensual') == 'mensual' ? '\nEstándar: ${_montoTexto(_precios['mensual'])} efectivo · ${_montoTexto(_precios['transfer'])} transferencia' : ''}'
                             '${(e['vigente_hasta'] as String?) != null ? '\nHasta: ${fmtFecha(e['vigente_hasta'])}' : ''}'),
                         isThreeLine: true,
                         onTap: AuthService().isOwner
@@ -289,11 +326,7 @@ class _TarifasScreenState extends State<TarifasScreen> {
                       }),
                         ],
                       ),
-                    ),
-                ],
-              ),
-            ),
-    );
+                    );
   }
 
   // P-GES-02: monto nullable — null se pinta «Sin configurar».
