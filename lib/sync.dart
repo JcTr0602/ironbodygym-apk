@@ -5293,6 +5293,16 @@ class SyncEngine {
         pullVerificado = !_sinSesionEnCorrida &&
             _serverSeqConfirmadoEnCorrida != null &&
             _serverSeqConfirmadoEnCorrida! > 0;
+      } on _CicloSinLock {
+        // 1.48 (F1C-06): un corte de relevo NO es un fallo de
+        // bajada: antes el catch genérico lo persistía como tal
+        // (pisando el registro que lee la píldora) y la corrida
+        // seguía declarándose no cortada. Se corta como en
+        // _doPush: veredicto cortada y salida del ciclo.
+        cortadoPorLock = true;
+        _diarioVeredicto(EstadoCorrida.cortada,
+            subidos: subidos, bajados: bajados);
+        return;
       } catch (e) {
         AppLog.error('sync', 'push_pull_silencioso_fallo', d: '$e');
         try {
@@ -6730,6 +6740,13 @@ class SyncEngine {
         await _db.setMeta('last_pull_incidencias_ok',
             isoHabana(ahoraHabana()));
         }
+      } on _CicloSinLock {
+        // 1.48 (F1C-06): las excepciones de CONTROL no son un
+        // fallo de incidencias: relanzar (patrón expreso de
+        // run(): «no es un fallo de pull reintentable»).
+        rethrow;
+      } on SessionExpired {
+        rethrow;
       } catch (e) {
         incidenciasOk = false;
         // Yunque B (YB-SYNC-03): el error de ESTA pasada,
@@ -13178,6 +13195,11 @@ class SyncEngine {
           // Fuerza re-descarga del ámbito en el próximo pull.
           await _db.setMeta('forzar_redescarga_$localTabla', '1');
         }
+      } on _CicloSinLock {
+        // 1.48 (F1C-06): excepción de control, no error de red.
+        rethrow;
+      } on SessionExpired {
+        rethrow;
       } catch (_) {
         // Error de red: tabla NO concluyente (antes ignoraba
         // el bucket y se sellaba el día como si coincidiera).
