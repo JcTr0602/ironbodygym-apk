@@ -164,7 +164,10 @@ void main() {
         expect(
             await LocalDb.instance
                 .getConfigNegocio('pago_entrenador_por_cliente'),
-            '150',
+            // INTEGRACIÓN 1.48: la semilla adjudicada es 250
+            // desde F1B-12 (antes 150); el write-through sigue
+            // sin escribir el inválido sobre la semilla.
+            '250',
             reason: 'el write-through no escribió '
                 '«$invalido» en la config local');
       }

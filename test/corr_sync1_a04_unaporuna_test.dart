@@ -353,7 +353,12 @@ void main() {
   group('A-04 · contrato de fuente', () {
     final sync = File('lib/sync.dart').readAsStringSync();
     final iFn = sync.indexOf('Future<int> _uploadUnaPorUna(');
-    final cuerpo = sync.substring(iFn, iFn + 9000);
+    // INTEGRACIÓN 1.48: la ventana crece de 9000 a 12000 —
+    // F1C/DIN-DART añadieron código antes del motivo dentro
+    // de _uploadUnaPorUna y el corte de 9000 dejaba la rama
+    // de rechazo fuera de la ventana (RangeError). Las
+    // aserciones y sus distancias relativas no cambian.
+    final cuerpo = sync.substring(iFn, iFn + 12000);
 
     test('la firma recibe el corte del ciclo', () {
       expect(iFn, isNonNegative);

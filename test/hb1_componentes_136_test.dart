@@ -93,9 +93,19 @@ void main() {
       ),
     ));
     expect(find.text('Sin actividad en el período'), findsNWidgets(2));
-    for (final e in find.byType(GraficoBarrasDiarias).evaluate()) {
-      expect(e.size!.height, 84);
-    }
+    // INTEGRACIÓN 1.48: F2S-16 cambia el contrato — el
+    // gráfico vacío mide altura + pie del eje (la misma
+    // estructura en los tres estados, estable entre ellos),
+    // no solo la altura del cuerpo (antes: 84 exactos).
+    final alturas = [
+      for (final e in find.byType(GraficoBarrasDiarias).evaluate())
+        e.size!.height
+    ];
+    expect(alturas, hasLength(2));
+    expect(alturas[0], greaterThan(84),
+        reason: 'altura del cuerpo (84) + pie del eje');
+    expect(alturas[1], alturas[0],
+        reason: 'la altura total no salta entre estados');
   });
 
   group('contratos de fuente', () {
