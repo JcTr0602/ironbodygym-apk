@@ -402,7 +402,8 @@ class _CentroSyncScreenState extends State<CentroSyncScreen> {
               const SizedBox(height: 12),
               Text(
                 error,
-                style: AppTexto.secundario.copyWith(color: AppColores.error),
+                style: AppTexto.secundario
+                    .copyWith(color: AppColores.errorTexto(context)),
               ),
             ],
             if (res.pendientesRestantes > 0 ||
@@ -532,6 +533,14 @@ class _CentroSyncScreenState extends State<CentroSyncScreen> {
                 padding: const EdgeInsets.all(AppEspacio.lg),
                 children: [
                   _tarjetaEnVivo(),
+                  // F2E-13: la advertencia de cifras
+                  // parciales va ANTES del botón genérico —
+                  // no se actúa sobre datos que aún no se
+                  // sabe si son completos.
+                  if (_lecturasFallidas > 0) ...[
+                    const SizedBox(height: 16),
+                    _avisoLecturasFallidas(),
+                  ],
                   // (1.36 H-B4 136-896) «Sincronizar ahora»
                   // junto al veredicto, no al final.
                   const SizedBox(height: 12),
@@ -541,10 +550,6 @@ class _CentroSyncScreenState extends State<CentroSyncScreen> {
                     icono: Icons.sync_rounded,
                     onPressed: _sincronizando ? null : _sincronizarAhora,
                   ),
-                  if (_lecturasFallidas > 0) ...[
-                    const SizedBox(height: 16),
-                    _avisoLecturasFallidas(),
-                  ],
                   if (_lecturasFallidas > 0 || _avisos.isNotEmpty) ...[
                     const SizedBox(height: 16),
                     _seccionNecesitaAtencion(),
@@ -599,7 +604,9 @@ class _CentroSyncScreenState extends State<CentroSyncScreen> {
                     leading: Icon(
                       a.severidad == SeveridadAvisoSync.info
                           ? Icons.info_rounded
-                          : Icons.warning_amber_rounded,
+                          : a.severidad == SeveridadAvisoSync.alta
+                              ? Icons.error_rounded
+                              : Icons.warning_amber_rounded,
                       color: color,
                     ),
                     title: Text(a.titulo),
@@ -1005,7 +1012,8 @@ class _DetalleCorridaSyncScreenState extends State<DetalleCorridaSyncScreen> {
                         Text(
                           c.motivoNoSello!,
                           style:
-                              AppTexto.cuerpo.copyWith(color: AppColores.error),
+                              AppTexto.cuerpo.copyWith(
+                                  color: AppColores.errorTexto(context)),
                         ),
                       ],
                       if (c.errorDetalle != null) ...[
@@ -1306,7 +1314,10 @@ class _TarjetaEnVivoSyncState extends State<_TarjetaEnVivoSync> {
               Expanded(
                 child: Text(
                   veredicto,
-                  style: AppTexto.subtitulo,
+                  // F2E-13: el veredicto manda — rol
+                  // tipográfico por encima de los
+                  // encabezados de sección (subtitulo).
+                  style: AppTexto.titulo,
                 ),
               ),
             ],
