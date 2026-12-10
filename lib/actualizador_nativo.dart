@@ -158,11 +158,19 @@ class ActualizadorNativo implements PuenteActualizador, PuenteDelta {
   Future<Map<dynamic, dynamic>?> _invocarMapa(
       String metodo, Map<String, dynamic>? args) async {
     try {
-      final r = await _canal.invokeMethod<dynamic>(metodo, args);
+      // F1F-12: toda espera al canal lleva la cota de la
+      // casa — un Kotlin colgado degrada a null (la ruta
+      // cae al motor Dart o a la completa), no aparca el
+      // flujo de actualización.
+      final r = await _canal
+          .invokeMethod<dynamic>(metodo, args)
+          .timeout(timeoutCanal);
       return r is Map ? r : null;
     } on MissingPluginException {
       return null;
     } on PlatformException {
+      return null;
+    } on TimeoutException {
       return null;
     }
   }
@@ -292,18 +300,21 @@ class ActualizadorNativo implements PuenteActualizador, PuenteDelta {
     String? versionNombre,
   }) async {
     try {
-      final ok = await _canal.invokeMethod<bool>(
-        'descargaNativaIniciar',
-        {
-          'url': url,
-          'rutaParcial': rutaParcial,
-          'rutaEstado': rutaEstado,
-          'tamanoBytes': tamanoBytes,
-          'etag': etag,
-          'esParche': esParche,
-          'versionNombre': versionNombre,
-        },
-      );
+      final ok = await _canal
+          .invokeMethod<bool>(
+            'descargaNativaIniciar',
+            {
+              'url': url,
+              'rutaParcial': rutaParcial,
+              'rutaEstado': rutaEstado,
+              'tamanoBytes': tamanoBytes,
+              'etag': etag,
+              'esParche': esParche,
+              'versionNombre': versionNombre,
+            },
+          )
+          // F1F-12: cota también al arrancar el servicio.
+          .timeout(timeoutCanal, onTimeout: () => null);
       return ok ?? false;
     } catch (_) {
       return false;
@@ -367,12 +378,15 @@ class ActualizadorNativo implements PuenteActualizador, PuenteDelta {
     required int tamanoDestinoBytes,
   }) async {
     try {
-      return await _canal.invokeMethod<bool>('aplicarParche', {
-            'rutaOrigen': rutaOrigen,
-            'rutaParche': rutaParche,
-            'rutaDestino': rutaDestino,
-            'tamanoDestinoBytes': tamanoDestinoBytes,
-          }) ??
+      return await _canal
+              .invokeMethod<bool>('aplicarParche', {
+                'rutaOrigen': rutaOrigen,
+                'rutaParche': rutaParche,
+                'rutaDestino': rutaDestino,
+                'tamanoDestinoBytes': tamanoDestinoBytes,
+              })
+              // F1F-12: cota también al aplicador delta.
+              .timeout(timeoutCanal, onTimeout: () => null) ??
           false;
     } on MissingPluginException {
       return false;

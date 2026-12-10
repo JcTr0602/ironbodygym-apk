@@ -149,10 +149,15 @@ class VerificadorActualizacion {
       return ResultadoVerificacion.fallo(FalloVerificacion.certificado,
           'no coincide con el del manifiesto');
     }
-    final certInstalada = instalada?.certificadoSha256?.toLowerCase();
-    if (certInstalada != null &&
-        certInstalada.isNotEmpty &&
-        certApk != certInstalada) {
+    // F1F-13: un certificado '' es AUSENCIA de ancla, no
+    // ancla: se normaliza a null antes de cualquier uso.
+    final certInstaladaCrudo =
+        instalada?.certificadoSha256?.toLowerCase();
+    final certInstalada =
+        (certInstaladaCrudo == null || certInstaladaCrudo.isEmpty)
+            ? null
+            : certInstaladaCrudo;
+    if (certInstalada != null && certApk != certInstalada) {
       return ResultadoVerificacion.fallo(FalloVerificacion.certificado,
           'no coincide con el de la app instalada');
     }

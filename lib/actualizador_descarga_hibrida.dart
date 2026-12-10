@@ -156,9 +156,14 @@ class DescargadorHibrido {
       esParche: false,
     );
     if (r != null) return r;
+    // F1F-09: al delegar, el motor recibe la foto que el
+    // servicio nativo dejó EN DISCO, no la original del
+    // llamador: reconciliar contra la foto vieja truncaba
+    // los bytes que la vía nativa ya había bajado.
+    final vigente = await almacen.leerEstado() ?? estado;
     return motor.descargar(
       almacen: almacen,
-      estado: estado,
+      estado: vigente,
       oferta: oferta,
       renovarUrl: renovarUrl,
       alProgreso: alProgreso,
@@ -183,9 +188,11 @@ class DescargadorHibrido {
       esParche: true,
     );
     if (r != null) return r;
+    // F1F-09: misma regla en la vía parche.
+    final vigente = await almacen.leerEstado() ?? estado;
     return motor.descargarParche(
       almacen: almacen,
-      estado: estado,
+      estado: vigente,
       oferta: oferta,
       renovarUrl: renovarUrl,
       bytesDestinoScratch: bytesDestinoScratch,
@@ -258,6 +265,21 @@ class DescargadorHibrido {
               false)
           : renovada.urlVivaEn(DateTime.now().toUtc());
       if (!vivaR) return null;
+      // F1F-10: la renovación debe conservar la IDENTIDAD
+      // completa del objeto (tamaño/SHA y, en su tramo,
+      // los del parche), no solo el releaseId: si el
+      // servidor sustituyó el objeto bajo el mismo id, el
+      // motor produce el desenlace canónico — aquí no se
+      // arranca el servicio con tamaño viejo y URL nueva.
+      final identidadOk = renovada.tamanoBytes == of.tamanoBytes &&
+          renovada.sha256 == of.sha256 &&
+          (!esParche ||
+              (renovada.parche != null &&
+                  of.parche != null &&
+                  renovada.parche!.tamanoBytes ==
+                      of.parche!.tamanoBytes &&
+                  renovada.parche!.sha256 == of.parche!.sha256));
+      if (!identidadOk) return null;
       of = renovada;
     }
     final url = esParche ? of.parche!.urlDescarga! : of.urlDescarga!;
@@ -393,15 +415,21 @@ class DescargadorHibrido {
             };
             final claseTerminal = clasesTerminales[clase];
             if (claseTerminal != null) {
-              final fin = vigente.copyWith(
+              // F1F-09: la rama terminal también parte de
+              // la foto EN DISCO (como la de pausa): la
+              // foto previa sobrescribía los bytes de la
+              // pasada nativa y la siguiente reconciliación
+              // truncaba el parcial.
+              final enDisco = await almacen.leerEstado() ?? vigente;
+              final fin = enDisco.copyWith(
                 fase: FaseDescarga.error,
-                intentos: vigente.intentos + 1,
+                intentos: enDisco.intentos + 1,
                 ultimoError: crudo,
                 limpiarMotivoPausa: true,
               );
               await _persistir(almacen, fin);
               return ResultadoDescarga(
-                descargados: bytesDe(vigente),
+                descargados: bytesDe(enDisco),
                 error: claseTerminal,
                 detalle: crudo,
               );
@@ -422,7 +450,7 @@ class DescargadorHibrido {
 
   Future<EstadoDescarga> _persistir(
       AlmacenActualizacion almacen, EstadoDescarga e) async {
-    await almacen.guardarEstado(e);
-    return e;
+    // F1F-10: se devuelve el estado con el sello de disco.
+    return almacen.guardarEstado(e);
   }
 }

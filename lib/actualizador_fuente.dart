@@ -172,6 +172,11 @@ class FuenteActualizacionRemota implements FuenteActualizacion {
         'p_version_code': instalado,
       });
       if (data == null) return (oferta: null, respondio: false);
+      // F1F-11: un `ok: false` EXPRESO del servidor es un
+      // fallo declarado, no «comprobado, sin oferta»:
+      // respondio queda false y ninguna superficie puede
+      // afirmar «al día» tras él (triestado de la casa).
+      if (data['ok'] == false) return (oferta: null, respondio: false);
       return (oferta: _ofertaDe(data), respondio: true);
     } catch (_) {
       return (oferta: null, respondio: false);

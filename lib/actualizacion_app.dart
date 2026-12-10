@@ -448,6 +448,7 @@ class OfertaActualizacion {
       certificadoSha256: certificadoSha256,
       estadoRelease: estadoRelease,
       parche: parche,
+      notes: notes,
     );
   }
 
@@ -484,6 +485,7 @@ class OfertaActualizacion {
         estadoRelease: base.estadoRelease,
         parche: p.conUrl(urlParche,
             expiraEn: expiraParcheEn, etag: etagParche),
+        notes: base.notes,
       );
     }
     return base;

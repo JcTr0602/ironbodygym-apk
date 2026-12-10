@@ -133,6 +133,26 @@ class AvisosActividad {
       if (crudo != null && crudo.isNotEmpty) {
         final m = jsonDecode(crudo) as Map<String, dynamic>;
         if ('${m['usuario'] ?? ''}' == '$miTid') return m;
+        // F1F-13: el estado guardado es de OTRA cuenta en
+        // este mismo teléfono: sus notificaciones por
+        // autor (y el resumen) se cancelan ANTES de
+        // descartar el mapa — si no, quedan en la bandeja
+        // del sistema tras el cambio de cuenta.
+        final autoresPrevios = m['autores'];
+        if (autoresPrevios is Map) {
+          for (final clave in autoresPrevios.keys) {
+            try {
+              await _canal.invokeMethod('cancelar', {
+                'id':
+                    'avisos_actividad_${'$clave'.replaceAll(':', '_')}',
+              });
+            } catch (_) {}
+          }
+          try {
+            await _canal.invokeMethod(
+                'cancelar', {'id': 'avisos_actividad_resumen'});
+          } catch (_) {}
+        }
       }
     } catch (_) {}
     return <String, dynamic>{

@@ -100,12 +100,12 @@ String textoBandaActualizacion(
 }) {
   final version = oferta.version ?? veredicto.ultima ?? 'nueva';
   if (ligera) {
-    final mb = mbActualizacion(oferta.parche!.tamanoBytes);
+    final t = textoTamanoActualizacion(oferta.parche!.tamanoBytes);
     if (veredicto.esMinima) {
       return 'Tu versión quedó atrás · actualiza a la '
-          '$version ($mb MB)';
+          '$version ($t)';
     }
-    return 'Nueva versión $version disponible · solo $mb MB';
+    return 'Nueva versión $version disponible · solo $t';
   }
   return 'Ya está la $version lista para descargar '
       '(${mbActualizacion(oferta.tamanoBytes)} MB)';
@@ -126,16 +126,16 @@ String cuerpoVentanaActualizacion(
         'confirmación al final. No pierdes nada de lo guardado.';
   }
   final objetivo = oferta.version ?? veredicto.ultima ?? 'nueva';
-  final mbLigera = mbActualizacion(oferta.parche!.tamanoBytes);
-  final mbCompleta = mbActualizacion(oferta.tamanoBytes);
+  final tLigera = textoTamanoActualizacion(oferta.parche!.tamanoBytes);
+  final tCompleta = textoTamanoActualizacion(oferta.tamanoBytes);
   if (veredicto.esMinima) {
     final instalada = veredicto.instalada;
     return 'Tienes la $instalada y ya se trabaja con la $objetivo. '
-        'Con la actualización ligera solo bajas $mbLigera MB '
+        'Con la actualización ligera solo bajas $tLigera '
         'y se instala igual.';
   }
   return 'Ya está la $objetivo. Con la actualización ligera '
-      'solo bajas $mbLigera MB (en vez de $mbCompleta MB) y '
+      'solo bajas $tLigera (en vez de $tCompleta) y '
       'se instala igual que siempre.';
 }
 
@@ -146,5 +146,5 @@ String etiquetaBotonVentanaActualizacion(
   required bool ligera,
 }) {
   if (!ligera) return 'Actualizar ahora';
-  return 'Actualizar (${mbActualizacion(oferta.parche!.tamanoBytes)} MB)';
+  return 'Actualizar (${textoTamanoActualizacion(oferta.parche!.tamanoBytes)})';
 }

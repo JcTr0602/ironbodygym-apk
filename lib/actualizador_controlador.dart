@@ -224,7 +224,11 @@ class ActualizadorControlador {
     required bool esParche,
   }) async {
     var viva = true;
-    var ultimoAvance = DateTime.now();
+    // F1F-07: el intervalo se mide con reloj MONÓTONO
+    // (Stopwatch): un salto del reloj de pared ya no
+    // aborta una pasada sana ni aplaza la detección.
+    final reloj = Stopwatch()..start();
+    var ultimoAvance = Duration.zero;
     int? ultimosBytes;
     unawaited(() async {
       while (viva) {
@@ -232,16 +236,15 @@ class ActualizadorControlador {
         if (!viva) return;
         final e = await almacen.leerEstado();
         if (e == null || e.fase != FaseDescarga.descargando) {
-          ultimoAvance = DateTime.now();
+          ultimoAvance = reloj.elapsed;
           continue;
         }
         final bytes =
             esParche ? e.parcheDownloadedBytes : e.downloadedBytes;
         if (bytes != ultimosBytes) {
           ultimosBytes = bytes;
-          ultimoAvance = DateTime.now();
-        } else if (DateTime.now().difference(ultimoAvance) >=
-            duracionVigilante) {
+          ultimoAvance = reloj.elapsed;
+        } else if (reloj.elapsed - ultimoAvance >= duracionVigilante) {
           _hibrido.abortarPasada();
           return;
         }
@@ -280,11 +283,22 @@ class ActualizadorControlador {
   /// bajo los pies de la pasada viva.
   Future<EstadoDescarga?> refrescar() async {
     final oferta = await fuente.ofertaVigente();
+    if (oferta == null) {
+      _oferta = oferta;
+      return null;
+    }
+    if (operacionActiva) {
+      // F1F-04: con una operación activa de OTRA (o la
+      // misma) release, _oferta NO se sustituye: el
+      // sondeo lee la carpeta de la oferta en curso, no
+      // la de la recién publicada, y las notas no se
+      // guardan bajo la versión equivocada.
+      final almacen = await _almacenDe(_oferta ?? oferta);
+      return almacen.leerEstado();
+    }
     _oferta = oferta;
-    if (oferta == null) return null;
     final almacen = await _almacenDe(oferta);
     var estado = await almacen.leerEstado();
-    if (operacionActiva) return estado;
     if (estado != null && !estado.coincideCon(oferta)) {
       await almacen.descartar();
       estado = null;
@@ -640,11 +654,22 @@ class ActualizadorControlador {
     final oferta = await fuente.ofertaVigente() ?? _oferta;
     if (oferta == null) return null;
     _oferta = oferta;
+    final almacen = await _almacenDe(oferta);
     if (oferta.estadoRelease == EstadoReleaseRemoto.revocada ||
         oferta.estadoRelease == EstadoReleaseRemoto.borrador) {
-      return refrescar();
+      // F1F-06: la revocación se marca AQUÍ, no vía
+      // refrescar(): con _runActivo puesto, refrescar()
+      // sale por la guarda de operación activa y la
+      // revocación jamás se persistía.
+      final previo = await almacen.leerEstado();
+      if (previo != null && previo.coincideCon(oferta)) {
+        final revocado = previo.copyWith(fase: FaseDescarga.revocada);
+        await almacen.guardarEstado(revocado);
+        return revocado;
+      }
+      return EstadoDescarga.deOferta(oferta)
+          .copyWith(fase: FaseDescarga.revocada);
     }
-    final almacen = await _almacenDe(oferta);
     // N-07: la limpieza de releases superadas también al
     // arrancar una descarga con oferta aplicable.
     final raiz = await _raiz();
@@ -664,6 +689,23 @@ class ActualizadorControlador {
     // antes de decidir (un bloque cambiado limpia solo
     // el tramo, N-04).
     estado = await _reconciliarTramoParche(almacen, estado, oferta);
+
+    // F1F-05: tras un `sin_espacio` AL APLICAR, el estado
+    // quedó en `error` con el parche entero en disco: el
+    // reintento vuelve a `parcheListo` y reaplica el
+    // MISMO parche — ni re-descarga ni vía completa.
+    if (!forzarCompleta &&
+        estado.fase == FaseDescarga.error &&
+        estado.ultimoError == 'sin_espacio' &&
+        estado.via == ViaDescarga.parche &&
+        estado.parcheSizeBytes > 0 &&
+        estado.parcheDownloadedBytes >= estado.parcheSizeBytes) {
+      estado = estado.copyWith(
+        fase: FaseDescarga.parcheListo,
+        limpiarError: true,
+      );
+      await almacen.guardarEstado(estado);
+    }
 
     // Reanudación directa: el parche ya bajó entero en
     // una pasada anterior y espera su comprobación o su
@@ -940,10 +982,43 @@ class ActualizadorControlador {
     final delta = puenteDelta;
     final almacen = await _almacenDe(oferta);
     var estado = await almacen.leerEstado();
-    if (estado == null || estado.fase != FaseDescarga.parcheListo) {
+    if (estado == null) return estado;
+    // F1F-05: aplicar también es alcanzable desde el
+    // `error`/`sin_espacio` de la aplicación anterior:
+    // vuelve a `parcheListo` y la comprobación de
+    // integridad de abajo decide si el parche sigue
+    // sirviendo (si no, cae a `ofrecida`, como siempre).
+    if (estado.fase == FaseDescarga.error &&
+        estado.ultimoError == 'sin_espacio') {
+      estado = estado.copyWith(
+        fase: FaseDescarga.parcheListo,
+        limpiarError: true,
+      );
+      await almacen.guardarEstado(estado);
+    }
+    if (estado.fase != FaseDescarga.parcheListo) {
       return estado;
     }
     if (delta == null || oferta.parche == null) return estado;
+
+    // F1F-06: antes de reconstruir (y de cualquier caída
+    // a la completa vía _trasDescarteParche), la release
+    // se contrasta: local primero y remoto si la fuente
+    // lo confirma revocado/borrador. Una revocada no se
+    // aplica ni se re-descarga.
+    if (oferta.estadoRelease == EstadoReleaseRemoto.revocada ||
+        oferta.estadoRelease == EstadoReleaseRemoto.borrador) {
+      final revocado = estado.copyWith(fase: FaseDescarga.revocada);
+      await almacen.guardarEstado(revocado);
+      return revocado;
+    }
+    final remoto = await _estadoRemotoParaInstalar(oferta.releaseId);
+    if (remoto == EstadoReleaseRemoto.revocada ||
+        remoto == EstadoReleaseRemoto.borrador) {
+      final revocado = estado.copyWith(fase: FaseDescarga.revocada);
+      await almacen.guardarEstado(revocado);
+      return revocado;
+    }
 
     // El parche en reposo debe seguir íntegro; si
     // desapareció o cambió, el tramo vuelve a ofrecida
@@ -1019,7 +1094,9 @@ class ActualizadorControlador {
     // la vida del servicio: un % congelado con el
     // servicio «aplicando» no es vida, es estancamiento.
     double? ultimoPorcentaje;
-    var ultimoAvance = inicio;
+    // F1F-07: cota de estancamiento con reloj monótono.
+    final relojAplicacion = Stopwatch()..start();
+    var ultimoAvance = Duration.zero;
     while (true) {
       await Future<void>.delayed(const Duration(milliseconds: 700));
       if (_cancelacionAplicacionPedida) {
@@ -1073,8 +1150,8 @@ class ActualizadorControlador {
       // P4: la cota de estancamiento del porcentaje.
       if (progreso.porcentaje != ultimoPorcentaje) {
         ultimoPorcentaje = progreso.porcentaje;
-        ultimoAvance = DateTime.now();
-      } else if (DateTime.now().difference(ultimoAvance) >=
+        ultimoAvance = relojAplicacion.elapsed;
+      } else if (relojAplicacion.elapsed - ultimoAvance >=
           cotaEstancamientoAplicacion) {
         // Yunque 1.43 (A-04): antes de descartar, se
         // CANCELA la aplicación nativa — sin esto el
@@ -1380,11 +1457,13 @@ class ActualizadorControlador {
   Future<EstadoReleaseRemoto> _estadoRemotoParaInstalar(
       String releaseId) async {
     final cache = _remotoCache;
-    if (cache != null &&
-        cache.releaseId == releaseId &&
-        DateTime.now().difference(cache.en) <
-            const Duration(minutes: 2)) {
-      return cache.estado;
+    if (cache != null && cache.releaseId == releaseId) {
+      // F1F-03: una diferencia NEGATIVA (reloj atrasado)
+      // no es «fresco sin límite»: es caché caducada.
+      final edad = DateTime.now().difference(cache.en);
+      if (!edad.isNegative && edad < const Duration(minutes: 2)) {
+        return cache.estado;
+      }
     }
     // El chequeo al tocar va con timeout de 6 s: una
     // red muda no deja el toque colgado (el desenlace
@@ -1393,8 +1472,12 @@ class ActualizadorControlador {
         .estadoRemoto(releaseId)
         .timeout(const Duration(seconds: 6),
             onTimeout: () => EstadoReleaseRemoto.desconocido);
-    _remotoCache =
-        (releaseId: releaseId, estado: remoto, en: DateTime.now());
+    // F1F-03: `desconocido` NO se cachea — un timeout no
+    // puede congelar el veredicto dos minutos.
+    if (remoto != EstadoReleaseRemoto.desconocido) {
+      _remotoCache =
+          (releaseId: releaseId, estado: remoto, en: DateTime.now());
+    }
     return remoto;
   }
 
@@ -1406,7 +1489,14 @@ class ActualizadorControlador {
     if (_instalando) return ResultadoInstalacion.noLista;
     _instalando = true;
     try {
-      return await _instalar();
+      final r = await _instalar();
+      // F1F-03: si el intento no llegó a abrir el
+      // instalador, la caché remota no sobrevive: el
+      // siguiente toque re-consulta el estado vivo.
+      if (r != ResultadoInstalacion.instaladorAbierto) {
+        _remotoCache = null;
+      }
+      return r;
     } finally {
       _instalando = false;
     }
@@ -1518,6 +1608,12 @@ class ActualizadorControlador {
   Future<void> descartar() async {
     final oferta = _oferta ?? await fuente.ofertaVigente();
     if (oferta == null) return;
+    // F1F-04: el descarte detiene TAMBIÉN el motor Dart
+    // y una aplicación de parche en curso, no solo la
+    // vía nativa — borrar bajo una pasada Dart viva
+    // resucitaba la carpeta igual que con el servicio.
+    cancelarDescarga();
+    await cancelarAplicacion();
     unawaited(
         ActualizadorNativo.instancia.descargaNativaCancelar());
     if (!await _hibrido.esperarParadaNativa()) return;
@@ -1550,6 +1646,12 @@ class GestorSesionActualizacion {
   FuenteActualizacionSimple? _simple;
   ActualizadorControlador? _controlador;
 
+  /// F1F-04: vuelo único de creación — dos llamadas
+  /// concurrentes comparten el MISMO futuro en vez de
+  /// crear dos controladores (check-and-set tras awaits
+  /// no era atómico).
+  Future<ActualizadorControlador>? _creando;
+
   /// 1.45 (ACT-GEST-APERTURA): la última oferta que el
   /// contenedor conoce, sin pedir nada a la red — la
   /// que las puertas sin oferta propia pasan al abrir
@@ -1563,11 +1665,26 @@ class GestorSesionActualizacion {
   /// del manifiesto staff conocido).
   Future<ActualizadorControlador> obtener({
     required OfertaActualizacion? oferta,
-  }) async {
+  }) {
+    final existente = _controlador;
+    if (existente != null) {
+      final simple = _simple ??= FuenteActualizacionSimple(oferta);
+      simple.oferta = oferta;
+      return Future.value(existente);
+    }
+    final enVuelo = _creando;
+    if (enVuelo != null) return enVuelo;
+    final futuro = _crear(oferta);
+    _creando = futuro;
+    return futuro.whenComplete(() {
+      if (identical(_creando, futuro)) _creando = null;
+    });
+  }
+
+  Future<ActualizadorControlador> _crear(
+      OfertaActualizacion? oferta) async {
     final simple = _simple ??= FuenteActualizacionSimple(oferta);
     simple.oferta = oferta;
-    final existente = _controlador;
-    if (existente != null) return existente;
     final raiz = await ActualizacionesRaiz.raiz();
     final instalacionId = await PushNativa.instalacionId();
     final telemetria = TelemetriaActualizacion(
@@ -1590,5 +1707,6 @@ class GestorSesionActualizacion {
   void reiniciarParaTest() {
     _controlador = null;
     _simple = null;
+    _creando = null;
   }
 }
