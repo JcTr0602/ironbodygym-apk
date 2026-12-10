@@ -459,6 +459,46 @@ class _CentroSyncScreenState extends State<CentroSyncScreen> {
     Navigator.of(context).push(RutaIron(builder: (_) => pantalla));
   }
 
+  /// F2E-14: tocar un aviso abre una ventana con su
+  /// explicación y sus detalles (regla de la casa para
+  /// avisos/notificaciones) — antes la fila navegaba
+  /// directo o no hacía nada, con el detalle fundido en
+  /// el subtítulo. Desde la ventana se va al destino,
+  /// si el aviso lo trae.
+  Future<void> _mostrarAviso(AvisoSync aviso) async {
+    final ir = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => DialogoApp(
+        titulo: aviso.titulo,
+        iconoTitulo: aviso.severidad == SeveridadAvisoSync.info
+            ? Icons.info_rounded
+            : Icons.warning_amber_rounded,
+        contenido: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(aviso.detalle, style: AppTexto.cuerpo),
+            if (aviso.tabla != null) ...[
+              const SizedBox(height: AppEspacio.sm),
+              Text('Tabla: ${aviso.tabla}',
+                  style: AppTexto.secundario),
+            ],
+          ],
+        ),
+        acciones: [
+          TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('Entendido')),
+          if (_destinoReal(aviso.destino))
+            FilledButton(
+                onPressed: () => Navigator.pop(ctx, true),
+                child: const Text('Ver dónde se resuelve')),
+        ],
+      ),
+    );
+    if (ir == true && mounted) _abrirDestinoAviso(aviso);
+  }
+
   void _abrirDestinoAviso(AvisoSync aviso) {
     switch (aviso.destino) {
       case 'salud':
@@ -564,14 +604,12 @@ class _CentroSyncScreenState extends State<CentroSyncScreen> {
                     ),
                     title: Text(a.titulo),
                     subtitle: Text(a.detalle),
-                    // (1.36 H-B4 136-895) sin destino real, la fila
-                    // no parece tocable: ni chevron ni onTap.
-                    trailing: _destinoReal(a.destino)
-                        ? const Icon(Icons.chevron_right_rounded)
-                        : null,
-                    onTap: _destinoReal(a.destino)
-                        ? () => _abrirDestinoAviso(a)
-                        : null,
+                    // F2E-14: TODA fila de aviso es tocable
+                    // y abre su ventana de detalle (la
+                    // navegación, si la hay, va dentro).
+                    trailing:
+                        const Icon(Icons.chevron_right_rounded),
+                    onTap: () => _mostrarAviso(a),
                   )));
         }),
       ],
@@ -616,10 +654,18 @@ class _CentroSyncScreenState extends State<CentroSyncScreen> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
+                // F2E-14: `_publicados == null` también
+                // ocurre por FALLO de lectura — no se
+                // afirma que el servidor no publica lo que
+                // no se pudo leer.
                 _publicados == null
-                    ? 'El servidor aún no publica los totales por '
-                        'tabla: se muestra solo lo que hay en el '
-                        'teléfono.'
+                    ? _lecturasFallidas > 0
+                        ? 'No se pudieron leer los totales del '
+                            'servidor: se muestra solo lo que '
+                            'hay en el teléfono.'
+                        : 'El servidor aún no publica los totales por '
+                            'tabla: se muestra solo lo que hay en el '
+                            'teléfono.'
                     : 'El «total publicado» es el conteo que el '
                         'servidor declara por tabla.',
                 style: AppTexto.minuscula
@@ -711,11 +757,27 @@ class _CentroSyncScreenState extends State<CentroSyncScreen> {
   }
 
   Widget _seccionPuertas() {
-    Widget puerta(IconData icono, String texto, VoidCallback onTap) {
+    // F2E-14: cada puerta lleva su subtítulo llano (qué
+    // es, en palabras de mostrador) y su texto con
+    // elipsis declarada: a 360 dp «Taller del espejo» no
+    // se corta a mitad ni parte la fila en dos alturas.
+    Widget puerta(IconData icono, String texto, String subtitulo,
+        VoidCallback onTap) {
       return Expanded(
         child: OutlinedButton.icon(
           icon: Icon(icono, size: 18),
-          label: Text(texto),
+          label: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(texto,
+                  maxLines: 1, overflow: TextOverflow.ellipsis),
+              Text(subtitulo,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: AppTexto.metadato),
+            ],
+          ),
           onPressed: onTap,
         ),
       );
@@ -732,9 +794,11 @@ class _CentroSyncScreenState extends State<CentroSyncScreen> {
           Row(
             children: [
               puerta(Icons.health_and_safety_rounded, 'Salud',
+                  'Cómo está la sincronización',
                   () => _ir(const SaludSyncScreen())),
               const SizedBox(width: 8),
               puerta(Icons.build_rounded, 'Taller del espejo',
+                  'Reparar el espejo local',
                   () => _ir(const SeccionDiagnosticoScreen())),
             ],
           ),
@@ -743,10 +807,12 @@ class _CentroSyncScreenState extends State<CentroSyncScreen> {
         Row(
           children: [
             puerta(Icons.download_rounded, 'Bajada completa',
+                'Traer todo del servidor',
                 () => _ir(const BajadaCompletaScreen())),
             const SizedBox(width: 8),
-            puerta(
-                Icons.list_alt_rounded, 'Cola', () => _ir(const ColaScreen())),
+            puerta(Icons.list_alt_rounded, 'Cola',
+                'Lo que falta por subir',
+                () => _ir(const ColaScreen())),
           ],
         ),
       ],
