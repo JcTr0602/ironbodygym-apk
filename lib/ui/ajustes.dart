@@ -1855,13 +1855,21 @@ class _AjustesScreenState extends State<AjustesScreen> {
     Widget? trailing,
     VoidCallback? onTap,
     Color? colorTitulo,
+    // F2E-05: las filas-dato (Usuario, Rol, Versión) se
+    // distinguen en la propia fila: icono atenuado y sin
+    // chevron, frente a las filas-acción.
+    bool esDato = false,
   }) {
     // 1.25 T113: filtro del buscador de ajustes.
     if (!coincideBusquedaAjuste(titulo, _busquedaAjustes)) {
       return const SizedBox.shrink();
     }
     return ListTile(
-      leading: Icon(icono, size: 24),
+      leading: Icon(icono,
+          size: 24,
+          color: esDato
+              ? AppColores.textoSecundario(context)
+              : null),
       // 1.36 H-B3 (136-843): el título sale de AppTexto,
       // no de un TextStyle ad hoc.
       title: Text(titulo,
@@ -1905,8 +1913,8 @@ class _AjustesScreenState extends State<AjustesScreen> {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Padding(
-            padding: const EdgeInsets.only(top: 14),
+          SizedBox(
+            height: 48,
             child: Icon(icono, size: 24),
           ),
           const SizedBox(width: AppEspacio.lg),
@@ -1945,7 +1953,9 @@ class _AjustesScreenState extends State<AjustesScreen> {
     }
     return SwitchListTile(
       secondary: Icon(icono, size: 24),
-      title: Text(titulo),
+      // F2E-05: el título del switch sale del mismo
+      // sistema tipográfico que el de _opcion.
+      title: Text(titulo, style: AppTexto.cuerpo),
       subtitle: subtitulo != null
           ? Text(subtitulo,
               style: AppTexto.metadato)
@@ -2116,11 +2126,13 @@ class _AjustesScreenState extends State<AjustesScreen> {
                     // se pisaba con «Nombre visible».
                     titulo: 'Usuario',
                     subtitulo: _auth.displayName,
+                    esDato: true,
                   ),
                   _opcion(
                     icono: Icons.shield_rounded,
                     titulo: 'Rol',
                     subtitulo: _rolTexto(),
+                    esDato: true,
                   ),
                   _opcion(
                     icono: Icons.phone_rounded,
@@ -2331,7 +2343,7 @@ class _AjustesScreenState extends State<AjustesScreen> {
                     icono: Icons.sync_rounded,
                     titulo: 'Avisar si llevo sin sincronizar',
                     subtitulo:
-                        'Cada $_horasAviso horas sin subir cambios',
+                        'Te avisa si pasa mucho tiempo sin sincronizar',
                     valor: _recordatorio,
                     onChanged: (v) async {
                       await _perfil.setRecordatorioSync(v);
@@ -2494,7 +2506,7 @@ class _AjustesScreenState extends State<AjustesScreen> {
                   ),
                   if (_auth.isOwner)
                     _opcion(
-                      icono: Icons.cloud_upload_rounded,
+                      icono: Icons.backup_rounded,
                       titulo: 'Exportar respaldo',
                       // 136-836: el subtítulo refleja los
                       // archivos pendientes REALES.
@@ -2554,7 +2566,7 @@ class _AjustesScreenState extends State<AjustesScreen> {
                               'limpiar', _limpiarCache),
                     ),
                   // v1.2.3: resincronizar fotos (solo dueño) - implementado
-                  if (AuthService().isOwner)
+                  if (_auth.isOwner)
                     _opcion(
                       icono: Icons.sync_rounded,
                       titulo: 'Resincronizar fotos de clientes',
@@ -2567,7 +2579,7 @@ class _AjustesScreenState extends State<AjustesScreen> {
                           : () => _conOperacionDatos('resync_clientes',
                               () => _resincronizarFotos('clientes')),
                     ),
-                  if (AuthService().isOwner)
+                  if (_auth.isOwner)
                     _opcion(
                       icono: Icons.sync_rounded,
                       titulo: 'Resincronizar fotos de suplementos',
@@ -2587,7 +2599,7 @@ class _AjustesScreenState extends State<AjustesScreen> {
                 // edita AQUÍ (App y Reglas), no dentro de la
                 // pantalla de Nómina; escribe la misma clave
                 // compartida de siempre.
-                if (AuthService().isOwner)
+                if (_auth.isOwner)
                   _grupo('Nómina', [
                     const Padding(
                       padding: EdgeInsets.only(
@@ -2628,14 +2640,14 @@ class _AjustesScreenState extends State<AjustesScreen> {
                     const SizedBox(height: AppEspacio.sm),
                   ]),
                 // ----- DIAGNÓSTICO (solo dueño) -----
-                if (AuthService().isOwner) _grupo('Diagnóstico', [
+                if (_auth.isOwner) _grupo('Diagnóstico', [
                   // 1.47 (G147-08, AJ-04): las cuatro
                   // operaciones de la bitácora viven tras
                   // esta única fila, en su hoja explicada
                   // (_abrirHojaBitacora). El icono es propio
                   // (G147-09, AJ-07): bug_report queda solo
                   // para «Reportar problema».
-                  if (AuthService().isOwner)
+                  if (_auth.isOwner)
                     _opcion(
                       icono: Icons.receipt_long_rounded,
                       titulo: 'Bitácora',
@@ -2665,6 +2677,7 @@ class _AjustesScreenState extends State<AjustesScreen> {
                       icono: Icons.info_rounded,
                       titulo: 'Versión',
                       subtitulo: v,
+                      esDato: true,
                     ),
                   ),
                   // PORTE 1.43 (P3): la fila del
