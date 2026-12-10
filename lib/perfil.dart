@@ -811,7 +811,8 @@ class PerfilService {
       }
     } catch (_) {}
     // 3. Fallback a caché local.
-    return (await _p).getInt('pago_entrenador') ?? 150;
+    // F1B-12: fallback a la tarifa vigente (250 desde 2026-12-01).
+    return (await _p).getInt('pago_entrenador') ?? 250;
   }
 
   Future<void> setPagoEntrenador(int monto) async {

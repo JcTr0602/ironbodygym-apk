@@ -1688,9 +1688,11 @@ bool clienteVencidoCobrable({
 /// importa este archivo (capas): replica la forma tolerante
 /// en línea con un comentario que apunta aquí.
 bool esFiadoPendienteVenta(Map<String, dynamic> v) {
-  final esFiado = v['es_fiado'] == 1 || v['es_fiado'] == true;
+  // F1B-12: flag tolerante ÚNICO compartido con localdb
+  // (LocalDb.flagTol, que también acepta las formas textuales).
+  final esFiado = LocalDb.flagTol(v['es_fiado']);
   if (!esFiado) return false;
-  final saldado = v['fiado_saldado'] == 1 || v['fiado_saldado'] == true;
+  final saldado = LocalDb.flagTol(v['fiado_saldado']);
   return !saldado;
 }
 

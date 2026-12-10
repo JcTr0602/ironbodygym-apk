@@ -2128,6 +2128,22 @@ class LocalDb {
   /// 1.36 (136-325): importe tolerante del espejo — un
   /// número como texto vale; otra cosa, null (el llamador
   /// decide su respaldo, nunca un cast que lance).
+  /// F1B-12: entero tolerante — un id/importe como texto vale lo
+  /// mismo que como número (el resto del archivo ya parsea así;
+  /// los casts `as num?` sueltos lanzaban o devolvían null).
+  static int? intTol(dynamic v) {
+    if (v is num) return v.toInt();
+    if (v is String) return int.tryParse(v.trim());
+    return null;
+  }
+
+  /// F1B-12: flag booleano tolerante ÚNICO de la casa (1/true y
+  /// sus formas textuales '1'/'true'): lo comparten
+  /// [fiadoPendienteDeCliente] y `esFiadoPendienteVenta` de
+  /// negocio.dart para que ninguna superficie diverja.
+  static bool flagTol(dynamic v) =>
+      v == 1 || v == true || v == '1' || v == 'true';
+
   static double? _montoTol(dynamic v) {
     if (v is num) return v.toDouble();
     if (v is String) return double.tryParse(v.trim());
@@ -2622,7 +2638,12 @@ class LocalDb {
   }
 
   /// v1.7.0: cuántas Cuentas a la Casa activas hay en el espejo.
-  Future<int> conteoCuentasCasa() async => (await idsCuentasCasa()).length;
+  /// F1B-12: el conteo del Panel excluye las cáscaras
+  /// (estado='eliminado'); idsCuentasCasa sigue incluyendo sus
+  /// ids a propósito para las exclusiones de nómina/caja (sus
+  /// pagos históricos fueron Casa y no deben contar).
+  Future<int> conteoCuentasCasa() async =>
+      (await idsCuentasCasa()).difference(await idsClientesEliminados()).length;
 
   /// v1.8.0: IDs de las cáscaras (estado='eliminado') del espejo.
   /// Mismo patrón que [idsCuentasCasa]: una sola lectura del
@@ -2662,9 +2683,9 @@ class LocalDb {
   Future<Map<String, double>> fiadoPendienteDeCliente(int clienteId) async {
     final tot = <String, double>{'CUP': 0.0, 'USD': 0.0};
     for (final v in await allMirror('ventas_suplementos')) {
-      final esFiado = v['es_fiado'] == 1 || v['es_fiado'] == true;
+      final esFiado = flagTol(v['es_fiado']);
       if (!esFiado) continue;
-      final saldado = v['fiado_saldado'] == 1 || v['fiado_saldado'] == true;
+      final saldado = flagTol(v['fiado_saldado']);
       if (saldado) continue;
       // 1.36 (136-325, GE-044): ids e importes tolerantes
       // (normalizarTelegramId / _montoTol): un id o un total
@@ -2710,8 +2731,18 @@ class LocalDb {
       } else {
         data.remove('cuenta_casa_motivo');
       }
-      if (enIso != null) data['cuenta_casa_en'] = enIso;
-      if (por != null) data['cuenta_casa_por'] = por;
+      // F1B-12: al reactivar SIN valores nuevos, en/por de una
+      // activación anterior no sobreviven.
+      if (enIso != null) {
+        data['cuenta_casa_en'] = enIso;
+      } else {
+        data.remove('cuenta_casa_en');
+      }
+      if (por != null) {
+        data['cuenta_casa_por'] = por;
+      } else {
+        data.remove('cuenta_casa_por');
+      }
     } else {
       data['cuenta_casa'] = 0;
       data.remove('cuenta_casa_motivo');
@@ -4599,12 +4630,14 @@ class LocalDb {
       sync_estado TEXT NOT NULL DEFAULT 'synced',
       version INTEGER NOT NULL DEFAULT 1
     )''');
-    // Valor por defecto: 150 CUP por cliente (si no existe).
+    // Valor por defecto: 250 CUP por cliente (si no existe).
+    // F1B-12: la semilla decía 150, la tarifa vigente desde el
+    // 2026-12-01; un teléfono sin primera sync proyectaba a 150.
     await db.insert(
       'config_negocio',
       {
         'clave': 'pago_entrenador_por_cliente',
-        'valor': '150',
+        'valor': '250',
         'actualizado_en':
             isoHabana(ahoraHabana()), // v1.3.4 (Argón): reloj Habana
         'sync_estado': 'synced',
@@ -4772,6 +4805,9 @@ class LocalDb {
           'INSERT INTO suplementos (id, data, sync_seq, moneda) VALUES (?, ?, ?, ?)'
           ' ON CONFLICT(id) DO UPDATE SET data=excluded.data, sync_seq=excluded.sync_seq, moneda=excluded.moneda',
           [id, nuevoJson, seqEfectivo, monedaDe(data)]);
+      // F1B-12: la rama de suplementos no invalidaba el memo de
+      // conteo legible (la general sí): el conteo quedaba viejo.
+      _invalidarMemoConteoLegible(tabla);
     } else {
       final fila = <String, Object?>{
         'id': id,
@@ -4820,10 +4856,15 @@ class LocalDb {
       } catch (_) {}
       if (fts) {
         try {
+          // F1B-12: el reemplazo se calcula ANTES de borrar la
+          // fila FTS — si el cálculo lanzaba tras el delete, el
+          // índice perdía la fila y re-aplicar la misma fila no
+          // lo reparaba (retorno anticipado «sin cambio»).
           final nn = _normTexto('${data['nombre'] ?? ''}');
+          final tels = _telefonosNorm(data);
           await d.delete('clientes_fts', where: 'id=?', whereArgs: [id]);
           await d.insert('clientes_fts',
-              {'nombre_norm': nn, 'telefonos': _telefonosNorm(data), 'id': id});
+              {'nombre_norm': nn, 'telefonos': tels, 'id': id});
         } catch (_) {}
       }
     }
@@ -4994,9 +5035,10 @@ class LocalDb {
         }
       } catch (_) {}
       final nn = _normTexto('${data['nombre'] ?? ''}');
+      final tels = _telefonosNorm(data);
       await d.delete('clientes_fts', where: 'id=?', whereArgs: [id]);
       await d.insert('clientes_fts',
-          {'nombre_norm': nn, 'telefonos': _telefonosNorm(data), 'id': id});
+          {'nombre_norm': nn, 'telefonos': tels, 'id': id});
     } catch (_) {}
   }
 
@@ -5134,8 +5176,16 @@ class LocalDb {
     // Autoauditoría 1.22 #2 (D2-02): ejecutor inyectable, como
     // allMirror — dentro de una transacción se lee por el txn.
     final d = txn ?? await db;
-    final ph = List.filled(ids.length, '?').join(',');
-    final rows = await d.query(tabla, where: 'id IN ($ph)', whereArgs: ids);
+    // F1B-12: troceo a 400 como el resto de la casa — un IN sin
+    // trocear revienta el límite de variables de SQLite antiguo
+    // con conjuntos grandes (avisosWaContactados echa todos los
+    // ids históricos).
+    final rows = <Map<String, Object?>>[];
+    for (var i = 0; i < ids.length; i += 400) {
+      final lote = ids.sublist(i, i + 400 > ids.length ? ids.length : i + 400);
+      final ph = List.filled(lote.length, '?').join(',');
+      rows.addAll(await d.query(tabla, where: 'id IN ($ph)', whereArgs: lote));
+    }
     // FIX (Gemini): garantizar id desde la columna SQL, no solo del JSON.
     // 1.28 (M1-A3/R3M1-F4): red POR FILA como en allMirror
     // (SB-08): una fila con el JSON dañado se omite y no tumba
@@ -5964,6 +6014,18 @@ class LocalDb {
   /// teléfonos van separados por espacio, así que un tramo
   /// jamás casa a caballo entre dos números — la misma
   /// garantía que el fallback da teléfono a teléfono).
+  /// F1B-12: dígitos de búsqueda telefónica con el prefijo
+  /// internacional recortado — el índice guarda el teléfono a 8
+  /// dígitos (estándar de la casa) y pegar «+53 5819 1234» no
+  /// encontraba al cliente guardado como 58191234.
+  static String digitosBusquedaTelefono(String nq) {
+    var dig = nq.replaceAll(RegExp(r'[^0-9]'), '');
+    if (dig.length >= 10 && dig.startsWith('53')) {
+      dig = dig.substring(2);
+    }
+    return dig;
+  }
+
   Future<List<int>> buscarClientesFtsIds(String nq,
       {bool porTelefono = false}) async {
     final d = await db;
@@ -5972,7 +6034,7 @@ class LocalDb {
     }
     try {
       if (porTelefono) {
-        final dig = nq.replaceAll(RegExp(r'[^0-9]'), '');
+        final dig = digitosBusquedaTelefono(nq);
         if (dig.length < 3) return [];
         final rows = await d.rawQuery(
             'SELECT id FROM clientes_fts WHERE telefonos LIKE ? '
@@ -6009,7 +6071,7 @@ class LocalDb {
     final d = await db;
     final rows = await d.query('clientes', columns: ['id', 'data']);
     if (porTelefono) {
-      final dig = nq.replaceAll(RegExp(r'[^0-9]'), '');
+      final dig = digitosBusquedaTelefono(nq);
       if (dig.length < 3) return [];
       final out = <int>[];
       for (final r in rows) {
@@ -6112,7 +6174,17 @@ class LocalDb {
     final DatabaseExecutor ex = txn ?? await db;
     final rows = await ex.query('clientes',
         where: 'id=?', whereArgs: [clienteId], limit: 1);
-    if (rows.isEmpty) return;
+    if (rows.isEmpty) {
+      // F1B-12: en modo estricto la fila AUSENTE también lanza —
+      // antes retornaba en silencio antes del chequeo y la op de
+      // queueOpYMarcarEliminado comiteaba sin su marca, contra el
+      // contrato 1.23.
+      if (estricto) {
+        throw StateError('updateMirrorEstado: espejo de clientes '
+            '$clienteId inexistente; se revierte la operación atómica');
+      }
+      return;
+    }
     // 1.28 (M1-A3/R3M1-F4): decodificación con red — una fila
     // espejo con el JSON dañado OMITE la actualización
     // optimista (el próximo pull reescribe la fila entera)
@@ -6242,7 +6314,7 @@ class LocalDb {
       }
       try {
         final p = jsonDecode(r['payload'] as String) as Map<String, dynamic>;
-        if ((p['pago_id'] as num?)?.toInt() == pagoId) return;
+        if (intTol(p['pago_id']) == pagoId) return;
       } catch (_) {}
     }
     final rows =
@@ -6288,7 +6360,7 @@ class LocalDb {
     for (final r in rows) {
       try {
         final p = jsonDecode(r['payload'] as String) as Map<String, dynamic>;
-        final id = (p['pago_id'] as num?)?.toInt();
+        final id = intTol(p['pago_id']);
         if (id != null) ids.add(id);
       } catch (_) {}
     }
@@ -6414,8 +6486,8 @@ class LocalDb {
   /// aplicada es inerte (los uuid no se reutilizan).
   Future<void> revertirOptimismoReponerLote(Map<String, dynamic> payload,
       {String? opUuid, DatabaseExecutor? txn}) async {
-    final loteId = (payload['lote_id'] as num?)?.toInt();
-    final dosis = (payload['dosis'] as num?)?.toInt() ?? 0;
+    final loteId = intTol(payload['lote_id']);
+    final dosis = intTol(payload['dosis']) ?? 0;
     if (loteId == null || dosis == 0) return;
     if (opUuid == null) {
       await actualizarDosisRepuestasLote(loteId, -dosis, txn: txn);
@@ -8673,8 +8745,10 @@ class LocalDb {
     String? opUuid,
   }) async {
     final d = await db;
-    final id =
-        'inc_${ahoraHabana().millisecondsSinceEpoch}_${creadaPor.hashCode.abs()}';
+    // F1B-12: id UUID — el esquema epoch+hashCode colisionaba en
+    // la PK con dos llamadas en el mismo milisegundo del mismo
+    // autor.
+    final id = 'inc_${const Uuid().v4()}';
     await d.insert('incidencias_local', {
       'id': id,
       'tipo': tipo,
@@ -9697,6 +9771,9 @@ class LocalDb {
       'pendiente': 0,
       'en_proceso': 1,
       'en_revision': 1,
+      // F1B-12 (F1-12-04): 'bloqueada' es un estado real de la
+      // máquina y caía al ?? 9, tras resueltas y descartadas.
+      'bloqueada': 1,
       'resuelta': 2,
       'descartada': 3
     };
@@ -9763,7 +9840,9 @@ class LocalDb {
       final rows = await d.query(tabla,
           columns: ['id', 'sync_seq'], where: 'id IN ($ph)', whereArgs: lote);
       for (final r in rows) {
-        salida['${r['id']}'] = (r['sync_seq'] as num?)?.toInt() ?? 0;
+        // F1B-12: parseo tolerante como su hermana seqFilaMirror.
+        salida['${r['id']}'] =
+            int.tryParse('${r['sync_seq'] ?? ''}') ?? 0;
       }
     }
     return salida;
@@ -9806,10 +9885,14 @@ class LocalDb {
     final d = await db;
     try {
       final rows = await d.query('turnos_cierre');
-      final res = [
-        for (final r in rows)
-          jsonDecode(r['data'] as String) as Map<String, dynamic>
-      ];
+      // F1B-12: red por fila — una fila corrupta ya no ciega TODO
+      // el historial de cierres (el catch externo devolvía []).
+      final res = <Map<String, dynamic>>[];
+      for (final r in rows) {
+        try {
+          res.add(jsonDecode(r['data'] as String) as Map<String, dynamic>);
+        } catch (_) {}
+      }
       // Más reciente primero: fecha DESC, y dentro del día el turno
       // más tardío primero (noche > tarde > mañana).
       const ordenTurno = {'manana': 0, 'tarde': 1, 'noche': 2};
@@ -10678,11 +10761,16 @@ class LocalDb {
               where: 'op_uuid=?', whereArgs: [r['op_uuid']]);
         } catch (_) {}
       }
-    } catch (_) {
-      // JSON1 ausente: fallback decodificando en Dart.
+    } catch (e) {
+      // F1B-12: el fallback solo ante error JSON1, como su hermana
+      // opUuidTurno (G1) — ante cualquier otro error se devuelve lo
+      // hecho sin reescribir payloads a ciegas; y el fallback
+      // filtra por los MISMOS estados vivos que el camino principal
+      // (antes reescribía también ops terminales históricas).
+      if (!_esErrorJson1(e)) return n;
       final rows = await d.query('ops_queue',
           columns: ['op_uuid', 'payload'],
-          where: 'tipo=?',
+          where: "tipo=? AND estado IN ('pendiente','error','enviada')",
           whereArgs: [tipo],
           orderBy: 'rowid DESC');
       for (final r in rows) {
@@ -11021,7 +11109,9 @@ class LocalDb {
   Future<void> marcarAvisado(int clienteId,
       {required String? pagadoHasta}) async {
     final ahora = isoHabana(ahoraHabana()); // v1.3.4 (Argón)
-    await setMeta('avisado_$clienteId', '${pagadoHasta ?? ''}|$ahora');
+    // F1B-12: meta y fila del índice van en UNA transacción
+    // (abajo): morir entre ambas dejaba Listas y Bandeja
+    // discrepando por un día (doble WhatsApp u omisión).
     // 1.36 (136-231): espejo en el índice por día de la Bandeja —
     // avisar en Listas apaga la Bandeja de HOY. El tipo se deriva
     // del estado del cliente (el mismo criterio de Buscar,
@@ -11044,16 +11134,19 @@ class LocalDb {
             ? 'vence_hoy'
             : 'por_vencer';
     final db_ = await db;
-    await db_.insert(
-      'avisos_wa_contactados',
-      {
-        'cliente_id': clienteId,
-        'tipo': tipo,
-        'fecha_habana': hoy,
-        'contactado_en': ahora,
-      },
-      conflictAlgorithm: ConflictAlgorithm.replace,
-    );
+    await db_.transaction((txn) async {
+      await setMetaEn(txn, 'avisado_$clienteId', '${pagadoHasta ?? ''}|$ahora');
+      await txn.insert(
+        'avisos_wa_contactados',
+        {
+          'cliente_id': clienteId,
+          'tipo': tipo,
+          'fecha_habana': hoy,
+          'contactado_en': ahora,
+        },
+        conflictAlgorithm: ConflictAlgorithm.replace,
+      );
+    });
   }
 
   /// Desmarca el aviso (v1.1). Permite deshacer si fue un error.
@@ -11063,15 +11156,18 @@ class LocalDb {
   /// la Bandeja, no solo a la lista.
   Future<void> desmarcarAvisado(int clienteId) async {
     final d = await db;
-    await d.delete('meta', where: 'k=?', whereArgs: ['avisado_$clienteId']);
-    await d.delete(
-      'avisos_wa_contactados',
-      where: 'cliente_id=? AND tipo IN (?,?,?)',
-      whereArgs: [
-        clienteId,
-        ...tiposAvisoVencimiento,
-      ],
-    );
+    // F1B-12: el recorrido inverso, también en una transacción.
+    await d.transaction((txn) async {
+      await txn.delete('meta', where: 'k=?', whereArgs: ['avisado_$clienteId']);
+      await txn.delete(
+        'avisos_wa_contactados',
+        where: 'cliente_id=? AND tipo IN (?,?,?)',
+        whereArgs: [
+          clienteId,
+          ...tiposAvisoVencimiento,
+        ],
+      );
+    });
   }
 
   /// Devuelve el timestamp de aviso, o null si no se ha avisado.
@@ -13493,7 +13589,7 @@ class LocalDb {
         "COALESCE(SUM(CASE WHEN estado = 'enviada' AND $esPropia THEN 1 ELSE 0 END), 0) AS esperando, "
         "COALESCE(SUM(CASE WHEN estado = 'pendiente' AND $esPropia THEN 1 ELSE 0 END), 0) AS por_subir, "
         "COALESCE(SUM(CASE WHEN estado = 'error' AND $esPropia THEN 1 ELSE 0 END) + SUM(CASE WHEN estado = 'necesita_revision' AND $esRevisionPropia THEN 1 ELSE 0 END), 0) AS con_error, "
-        "COALESCE(SUM(CASE WHEN estado IN ('pendiente', 'error') AND $esAjena THEN 1 ELSE 0 END), 0) AS ajenas "
+        "COALESCE(SUM(CASE WHEN estado IN ('pendiente', 'error', 'enviada') AND $esAjena THEN 1 ELSE 0 END), 0) AS ajenas "
         'FROM ops_queue',
         args);
     final f = r.first;
@@ -14661,8 +14757,17 @@ class LocalDb {
       final rows = await ex.query('suplementos',
           columns: ['data'], where: 'id = ?', whereArgs: [id], limit: 1);
       if (rows.isNotEmpty) {
-        final data =
-            Map<String, dynamic>.from(jsonDecode(rows.first['data'] as String));
+        // F1B-12: decodificación con la red de la casa
+        // (_decodificarDataGuardada) — el jsonDecode crudo lanzaba
+        // con una fila corrupta y abortaba la venta/ajuste entero.
+        final dec = _decodificarDataGuardada(rows.first['data']);
+        if (dec == null) {
+          return sqlCampos.isEmpty
+              ? 0
+              : await ex.update('suplementos', sqlCampos,
+                  where: 'id = ?', whereArgs: [id]);
+        }
+        final data = dec;
         data.addAll(jsonCampos);
         // v1.3.1: espejar ultimo_precio en JSON para lecturas directas.
         if (sqlCampos.containsKey('ultimo_precio')) {
@@ -15023,6 +15128,15 @@ class LocalDb {
 
   /// Cierra la base de datos (para reemplazar el archivo al importar).
   Future<void> close() async {
+    // F1B-12: esperar la apertura en curso antes de cerrar — una
+    // apertura pendiente podía completar DESPUÉS y dejar la base
+    // abierta tras el close().
+    final enCurso = _aperturaEnCurso;
+    if (enCurso != null) {
+      try {
+        await enCurso;
+      } catch (_) {}
+    }
     final d = _db;
     _db = null;
     _aperturaEnCurso = null;
