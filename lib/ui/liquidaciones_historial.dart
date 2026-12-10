@@ -241,9 +241,11 @@ class _LiquidacionesHistorialScreenState
     if (!AuthService().isOwner) {
       return Scaffold(
         appBar: appBarIron(context, 'Últimas liquidaciones'),
-        body: const Center(
-            child: Text(
-                'Solo el dueño puede ver el historial de liquidaciones.')),
+        body: const EstadoVacio(
+            icono: Icons.lock_rounded,
+            titulo: 'Solo el dueño',
+            subtitulo:
+                'Solo el dueño puede ver el historial de liquidaciones.'),
       );
     }
     final visibles = _visibles;

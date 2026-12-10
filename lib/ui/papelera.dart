@@ -751,6 +751,8 @@ class _PapeleraScreenState extends State<PapeleraScreen> {
                         ilustracion: 'assets/vacio_papelera.webp',
                         icono: Icons.delete_outline_rounded,
                         titulo: 'Papelera vacía',
+                        subtitulo:
+                            'Aquí aparecen los clientes que marques como inactivos; podrás recuperarlos cuando quieras.',
                       )
                 : listaFiltrada.isEmpty
                     ? EstadoVacio(

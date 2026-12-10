@@ -296,8 +296,11 @@ class _HistorialEntrenadorScreenState
     if (!AuthService().isOwner) {
       return Scaffold(
         appBar: appBarIron(context, 'Historial por entrenador'),
-        body: const Center(
-          child: Text('Solo el dueño puede ver el historial por entrenador.'),
+        body: const EstadoVacio(
+          icono: Icons.lock_rounded,
+          titulo: 'Solo el dueño',
+          subtitulo:
+              'Solo el dueño puede ver el historial por entrenador.',
         ),
       );
     }

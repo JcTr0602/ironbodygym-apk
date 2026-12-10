@@ -440,8 +440,10 @@ class _DetalleEntrenadorScreenState extends State<DetalleEntrenadorScreen> {
     if (!AuthService().isOwner) {
       return Scaffold(
           appBar: appBarIron(context, widget.nombre),
-          body: const Center(
-              child: Text('Solo el dueño ve esta pantalla.')));
+          body: const EstadoVacio(
+              icono: Icons.lock_rounded,
+              titulo: 'Solo el dueño',
+              subtitulo: 'Solo el dueño ve esta pantalla.'));
     }
     return Scaffold(
       appBar: appBarIron(context, widget.nombre),

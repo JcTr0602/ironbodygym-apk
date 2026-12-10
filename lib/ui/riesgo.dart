@@ -193,8 +193,10 @@ class _RiesgoScreenState extends State<RiesgoScreen> {
     if (!AuthService().isOwner) {
       return Scaffold(
           appBar: appBarIron(context, 'Clientes en riesgo'),
-          body: const Center(
-              child: Text('Solo el dueño ve esta pantalla.')));
+          body: const EstadoVacio(
+              icono: Icons.lock_rounded,
+              titulo: 'Solo el dueño',
+              subtitulo: 'Solo el dueño ve esta pantalla.'));
     }
     return Scaffold(
       appBar: appBarIron(

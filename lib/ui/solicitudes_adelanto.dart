@@ -209,8 +209,10 @@ class _SolicitudesAdelantoScreenState
     if (!AuthService().isOwner) {
       return Scaffold(
           appBar: appBarIron(context, 'Solicitudes de adelanto'),
-          body: const Center(
-              child: Text('Solo el dueño ve esta pantalla.')));
+          body: const EstadoVacio(
+              icono: Icons.lock_rounded,
+              titulo: 'Solo el dueño',
+              subtitulo: 'Solo el dueño ve esta pantalla.'));
     }
     return Scaffold(
       appBar: appBarIron(context, 'Solicitudes de adelanto'),
@@ -258,9 +260,12 @@ class _SolicitudesAdelantoScreenState
     }
     if (_lista.isEmpty) {
       // 1.23 B7: vacío compartido del sistema.
-      return const EstadoVacio(
+      return EstadoVacio(
         icono: Icons.payments_rounded,
         titulo: 'No hay solicitudes de adelanto.',
+        subtitulo: 'Nadie ha pedido un adelanto todavía.',
+        textoAccion: 'Actualizar',
+        onAccion: _cargar,
       );
     }
     // 1.25 T118 (F2-12): cabecera con lo que espera decisión —
