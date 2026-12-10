@@ -791,40 +791,10 @@ class _SeccionFotosProgresoNubeState
               style: AppTexto.secundario,
             ),
           ],
-          if (enSeleccion) ...[
-            const SizedBox(height: 10),
-            Container(
-              padding: const EdgeInsets.symmetric(
-                  horizontal: 10, vertical: 6),
-              decoration: BoxDecoration(
-                color: AppColores.naranja.withValues(alpha: 0.10),
-                borderRadius: BorderRadius.circular(AppRadio.sm),
-              ),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                        '${_seleccion.length} seleccionada'
-                        '${_seleccion.length == 1 ? '' : 's'}',
-                        style: AppTexto.cuerpo
-                            .copyWith(fontWeight: FontWeight.w700)),
-                  ),
-                  TextButton.icon(
-                    onPressed: _eliminarSeleccion,
-                    icon: const Icon(IconosCasa.eliminar,
-                        size: 18, color: AppColores.error),
-                    label: const Text('Eliminar de la nube',
-                        style: TextStyle(color: AppColores.error)),
-                  ),
-                  TextButton(
-                    onPressed: () =>
-                        setState(() => _seleccion.clear()),
-                    child: const Text('Cancelar'),
-                  ),
-                ],
-              ),
-            ),
-          ],
+          // F3B-06 (1.48): la barra de selección ya no va
+          // AQUÍ arriba (apretaba la cabecera de la
+          // sección): vive al PIE de la sección, tras la
+          // rejilla — ver BarraSeleccionFotos abajo.
           for (final g in grupos) ...[
             const SizedBox(height: 14),
             Text(g.titulo, style: AppTexto.subtitulo),
@@ -844,6 +814,19 @@ class _SeccionFotosProgresoNubeState
                   ],
                 );
               },
+            ),
+          ],
+          // F3B-06 (1.48): en modo selección, la barra va
+          // al pie de la sección (lo más cerca del pulgar
+          // que la sección embebida permite), con el
+          // contador centrado y «Eliminar» con palabra.
+          if (enSeleccion) ...[
+            const SizedBox(height: 14),
+            BarraSeleccionFotos(
+              cantidad: _seleccion.length,
+              textoEliminar: 'Eliminar de la nube',
+              alEliminar: _eliminarSeleccion,
+              alCancelar: () => setState(() => _seleccion.clear()),
             ),
           ],
         ],
@@ -995,6 +978,76 @@ class _SeccionFotosProgresoNubeState
   }
 }
 
+/// F3B-06 (1.48, PURO): ¿esta foto está pendiente de
+/// sincronizar? La frase de sync solo se dice en el VISOR
+/// y solo para ESE archivo (fuera insignias por
+/// miniatura): la foto de la nube llega del servidor, así
+/// que solo se afirma pendiente si el propio registro lo
+/// trae marcado.
+bool fotoNubePendienteSync(Map<String, dynamic> f) =>
+    f['pendiente_sync'] == true ||
+    f['pendiente'] == true ||
+    '${f['estado_sync'] ?? ''}' == 'pendiente';
+
+/// F3B-06 (1.48): la barra del modo selección de fotos —
+/// contador CENTRADO, «Cancelar» a un lado y «Eliminar»
+/// como acción con palabra (nunca un icono solo) al otro.
+/// Vive al pie de la sección, en zona de pulgar.
+class BarraSeleccionFotos extends StatelessWidget {
+  final int cantidad;
+  final String textoEliminar;
+  final VoidCallback alEliminar;
+  final VoidCallback alCancelar;
+
+  const BarraSeleccionFotos({
+    super.key,
+    required this.cantidad,
+    required this.textoEliminar,
+    required this.alEliminar,
+    required this.alCancelar,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+      decoration: BoxDecoration(
+        color: AppColores.naranja.withValues(alpha: 0.10),
+        borderRadius: BorderRadius.circular(AppRadio.sm),
+      ),
+      // El contador va centrado sobre la barra ENTERA
+      // (Stack), no en el hueco entre botones de ancho
+      // distinto.
+      child: Stack(
+        alignment: Alignment.center,
+        children: [
+          Row(
+            children: [
+              TextButton(
+                onPressed: alCancelar,
+                child: const Text('Cancelar'),
+              ),
+              const Spacer(),
+              TextButton.icon(
+                onPressed: alEliminar,
+                icon: const Icon(IconosCasa.eliminar,
+                    size: 18, color: AppColores.error),
+                label: Text(textoEliminar,
+                    style: const TextStyle(color: AppColores.error)),
+              ),
+            ],
+          ),
+          Text(
+            '$cantidad seleccionada${cantidad == 1 ? '' : 's'}',
+            textAlign: TextAlign.center,
+            style: AppTexto.cuerpo.copyWith(fontWeight: FontWeight.w700),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 /// 1.28 (M4-C5): el visor como galería hojeable — se abre
 /// en la foto tocada y se pasa de una a otra con el dedo
 /// (PageView); cada página descarga con el mismo
@@ -1090,28 +1143,10 @@ class _VisorFotosNubeState extends State<_VisorFotosNube> {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 14, 16, 8),
-            child: Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    'Foto del '
-                    '${fmtFecha(_foto['fecha']?.toString() ?? '')}',
-                    style: AppTexto.subtitulo
-                        .copyWith(fontWeight: FontWeight.w700),
-                  ),
-                ),
-                if (widget.fotos.length > 1)
-                  Text('${_indice + 1} de ${widget.fotos.length}',
-                      style: AppTexto.secundario),
-                IconButton(
-                  icon: const Icon(IconosCasa.cerrar),
-                  onPressed: () => Navigator.of(context).pop(),
-                ),
-              ],
-            ),
-          ),
+          // F3B-06 (1.48): el visor ya no lleva cabecera
+          // arriba — la fecha y el contador van CENTRADOS
+          // ABAJO y el cierre vive en la zona de pulgar
+          // (abajo a la derecha, 48 dp), junto a Eliminar.
           Flexible(
             child: PageView.builder(
               controller: _paginas,
@@ -1161,16 +1196,64 @@ class _VisorFotosNubeState extends State<_VisorFotosNube> {
               },
             ),
           ),
+          // F3B-06 (1.48): el pie del visor — fecha y
+          // contador centrados; la sync solo se dice
+          // aquí, una vez, y solo si ESTA foto está
+          // pendiente (fotoNubePendienteSync).
           Padding(
-            padding: const EdgeInsets.all(12),
-            child: Row(
+            padding: const EdgeInsets.fromLTRB(12, 10, 12, 12),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
               children: [
-                TextButton.icon(
-                  onPressed: _confirmando ? null : _pedirEliminar,
-                  icon: const Icon(IconosCasa.eliminar,
-                      color: AppColores.error),
-                  label: const Text('Eliminar de la nube',
-                      style: TextStyle(color: AppColores.error)),
+                Text(
+                  'Foto del '
+                  '${fmtFecha(_foto['fecha']?.toString() ?? '')}',
+                  textAlign: TextAlign.center,
+                  style: AppTexto.subtitulo
+                      .copyWith(fontWeight: FontWeight.w700),
+                ),
+                if (widget.fotos.length > 1) ...[
+                  const SizedBox(height: 2),
+                  Text(
+                    '${_indice + 1} de ${widget.fotos.length}',
+                    textAlign: TextAlign.center,
+                    style: AppTexto.secundario,
+                  ),
+                ],
+                if (fotoNubePendienteSync(_foto)) ...[
+                  const SizedBox(height: 2),
+                  Text(
+                    'Pendiente de sincronizar',
+                    textAlign: TextAlign.center,
+                    style: AppTexto.metadato.copyWith(
+                        color: AppColores.alertaTexto(context)),
+                  ),
+                ],
+                const SizedBox(height: 4),
+                Row(
+                  children: [
+                    TextButton.icon(
+                      onPressed:
+                          _confirmando ? null : _pedirEliminar,
+                      icon: const Icon(IconosCasa.eliminar,
+                          color: AppColores.error),
+                      label: const Text('Eliminar de la nube',
+                          style:
+                              TextStyle(color: AppColores.error)),
+                    ),
+                    const Spacer(),
+                    // El cierre: 48 dp en zona de pulgar.
+                    SizedBox(
+                      width: 48,
+                      height: 48,
+                      child: IconButton(
+                        tooltip: 'Cerrar',
+                        icon: const Icon(IconosCasa.cerrar),
+                        onPressed: () =>
+                            Navigator.of(context).pop(),
+                      ),
+                    ),
+                  ],
                 ),
               ],
             ),
