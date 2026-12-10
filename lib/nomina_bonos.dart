@@ -303,6 +303,16 @@ class BonosNominaService {
     required double monto,
     String nota = '',
   }) async {
+    // F1D-18: validacion en el sumidero.
+    if (!RegExp(r'^\d{4}-\d{2}$').hasMatch(mes)) {
+      throw StateError('Mes de bono no valido: $mes');
+    }
+    if (entrenador.trim().isEmpty) {
+      throw StateError('Falta el entrenador del bono.');
+    }
+    if (!monto.isFinite || monto <= 0) {
+      throw StateError('El monto del bono debe ser positivo.');
+    }
     final uuid = const Uuid().v4();
     await _db.queueOp(
       opUuid: const Uuid().v4(),
@@ -337,7 +347,8 @@ class BonosNominaService {
   Future<void> descartarRechazado(String bonoUuid) async {
     final r = await _opsBonos();
     for (final op in r.rechazadas) {
-      if (op['tipo'] != kTipoOpRegistrarBonoNomina) continue;
+      if (op['tipo'] != kTipoOpRegistrarBonoNomina &&
+          op['tipo'] != kTipoOpEliminarBonoNomina) continue;
       try {
         final p =
             jsonDecode(op['payload'] as String) as Map<String, dynamic>;
@@ -363,6 +374,7 @@ class BonosNominaService {
   /// Los bonos con monto 0 o sin monto se ignoran (nunca sumaban).
   Future<void> migrarDesdePrefs(
       List<Map<String, dynamic>> bonosViejos, String mes) async {
+    if (!RegExp(r'^\d{4}-\d{2}$').hasMatch(mes)) return;
     final sello = claveSelloMigracionPrefs(mes);
     if (await _db.getMeta(sello) == '1') return;
     final d = await _db.db;

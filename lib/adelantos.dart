@@ -382,14 +382,14 @@ class AdelantosService {
   /// para el entrenador (Argón Dinero #9; espejo del servidor).
   Future<String> _mesEstimadoAdelanto(
       String mesFecha, String entrenadorId) async {
-    if (!await nominaLiquidada(mesFecha, entrenadorId)) {
-      return mesFecha;
+    // F1D-18: rodar en bucle hasta un mes NO liquidado.
+    var mes = mesFecha;
+    var guard = 0;
+    while (await nominaLiquidada(mes, entrenadorId) && guard < 36) {
+      mes = mesSiguiente(mes);
+      guard++;
     }
-    final y = int.tryParse(mesFecha.substring(0, 4)) ?? 0;
-    final m = int.tryParse(mesFecha.substring(5, 7)) ?? 1;
-    final sig = DateTime(y, m + 1);
-    return '${sig.year.toString().padLeft(4, '0')}-'
-        '${sig.month.toString().padLeft(2, '0')}';
+    return mes;
   }
 
   /// ¿El mes ya está liquidado para el entrenador? (espejo o la
@@ -692,8 +692,20 @@ class AdelantosService {
     double? comisiones,
     double? adelantos,
     double? deudaEntrante,
-  }) =>
-      _queueYEmpujar('liquidar_nomina', {
+  }) async {
+      // F1D-18: validacion en el sumidero, como registrar.
+      if (entrenadorId.trim().isEmpty) {
+        throw StateError('Falta el identificador del entrenador.');
+      }
+      if (!RegExp(r'^\d{4}-\d{2}$').hasMatch(mes)) {
+        throw StateError('Mes de nomina no valido: $mes');
+      }
+      for (final v in [tarifaPorCliente, neto, base, bonos, comisiones, adelantos, deudaEntrante]) {
+        if (v != null && (!v.isFinite || v < 0)) {
+          throw StateError('Importe de liquidacion no valido.');
+        }
+      }
+      return _queueYEmpujar('liquidar_nomina', {
         'mes': mes,
         'entrenador': entrenadorId,
         'entrenador_nombre': entrenadorNombre,
@@ -712,6 +724,7 @@ class AdelantosService {
         if (adelantos != null) 'adelantos': adelantos,
         if (deudaEntrante != null) 'deuda_entrante': deudaEntrante,
       });
+  }
 
   /// T22 (1.20): coincidencia de una fila de nómina (espejo u
   /// op) con un entrenador, por id APK o por telegram_id.
@@ -882,14 +895,21 @@ class AdelantosService {
     required String entrenadorId,
     required String entrenadorNombre,
     int? entrenadorTelegramId,
-  }) =>
-      _queueYEmpujar('nomina_confirmar_recepcion', {
+  }) async {
+      if (entrenadorId.trim().isEmpty) {
+        throw StateError('Falta el identificador del entrenador.');
+      }
+      if (!RegExp(r'^\d{4}-\d{2}$').hasMatch(mes)) {
+        throw StateError('Mes de nomina no valido: $mes');
+      }
+      return _queueYEmpujar('nomina_confirmar_recepcion', {
         'mes': mes,
         'entrenador': entrenadorId,
         'entrenador_nombre': entrenadorNombre,
         if (entrenadorTelegramId != null)
           'entrenador_telegram_id': entrenadorTelegramId,
       });
+  }
 
   /// El mes en curso ('YYYY-MM') en hora de La Habana.
   static String mesActual() {
