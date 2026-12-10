@@ -156,9 +156,14 @@ class DescargadorHibrido {
       esParche: false,
     );
     if (r != null) return r;
+    // F1F-09: al delegar, el motor recibe la foto que el
+    // servicio nativo dejó EN DISCO, no la original del
+    // llamador: reconciliar contra la foto vieja truncaba
+    // los bytes que la vía nativa ya había bajado.
+    final vigente = await almacen.leerEstado() ?? estado;
     return motor.descargar(
       almacen: almacen,
-      estado: estado,
+      estado: vigente,
       oferta: oferta,
       renovarUrl: renovarUrl,
       alProgreso: alProgreso,
@@ -183,9 +188,11 @@ class DescargadorHibrido {
       esParche: true,
     );
     if (r != null) return r;
+    // F1F-09: misma regla en la vía parche.
+    final vigente = await almacen.leerEstado() ?? estado;
     return motor.descargarParche(
       almacen: almacen,
-      estado: estado,
+      estado: vigente,
       oferta: oferta,
       renovarUrl: renovarUrl,
       bytesDestinoScratch: bytesDestinoScratch,
@@ -393,15 +400,21 @@ class DescargadorHibrido {
             };
             final claseTerminal = clasesTerminales[clase];
             if (claseTerminal != null) {
-              final fin = vigente.copyWith(
+              // F1F-09: la rama terminal también parte de
+              // la foto EN DISCO (como la de pausa): la
+              // foto previa sobrescribía los bytes de la
+              // pasada nativa y la siguiente reconciliación
+              // truncaba el parcial.
+              final enDisco = await almacen.leerEstado() ?? vigente;
+              final fin = enDisco.copyWith(
                 fase: FaseDescarga.error,
-                intentos: vigente.intentos + 1,
+                intentos: enDisco.intentos + 1,
                 ultimoError: crudo,
                 limpiarMotivoPausa: true,
               );
               await _persistir(almacen, fin);
               return ResultadoDescarga(
-                descargados: bytesDe(vigente),
+                descargados: bytesDe(enDisco),
                 error: claseTerminal,
                 detalle: crudo,
               );
