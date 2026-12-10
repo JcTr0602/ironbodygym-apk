@@ -91,6 +91,10 @@ bool coincideBusquedaListas(Map<String, dynamic> c, String texto) {
   if (digQ.isNotEmpty) {
     final tel = telefonoEfectivoLocal(c);
     if (tel != '—' && tel.contains(digQ)) return true;
+    // F2G-14 (122-08): la fila ENSEÑA el carnet como
+    // desambiguador — teclearlo tiene que encontrar al cliente.
+    final carnet = '${c['carnet'] ?? ''}'.replaceAll(_reNoDigitosListas, '');
+    if (carnet.isNotEmpty && carnet.contains(digQ)) return true;
   }
   return false;
 }
@@ -133,7 +137,7 @@ class VistaLista {
   static const nombresPestana = [
     'Hoy',
     'Por vencer',
-    'Atrasados -30d',
+    'Atrasados -30d y sin fecha',
     'Atrasados +30d',
     'Al día',
   ];
@@ -237,6 +241,10 @@ class _ListasScreenState extends State<ListasScreen>
   // «Vencidos por cobrar»).
   double _estimadoMenos30 = 0;
   double _estimadoMas30 = 0;
+  // F2G-14 (122-02): el estimado por cobrar existe en TODAS
+  // las pestañas de cobro, no solo en las de atrasados.
+  double _estimadoHoy = 0;
+  double _estimadoPorVencer = 0;
   String _orden = 'nombre'; // nombre | vencimiento | dias
   // 16/25: buscador dentro de Listas (nombre o teléfono).
   String _busqueda = '';
@@ -437,6 +445,8 @@ class _ListasScreenState extends State<ListasScreen>
     // peso al «≈ por cobrar» de su propia pestaña.
     _estimadoMenos30 = _estimadoDe([..._visMenos30, ..._visSinFecha]);
     _estimadoMas30 = _estimadoDe(_visMas30);
+    _estimadoHoy = _estimadoDe(_visHoy);
+    _estimadoPorVencer = _estimadoDe(_visPorVencer);
     // P-5: los conteos de avisados se fijan aquí, no en
     // cada build de _lista().
     _refrescarConteosAvisados();
@@ -622,12 +632,15 @@ class _ListasScreenState extends State<ListasScreen>
   /// deshabilitado en vez de responder solo con un snack.
   Widget _filaVistas() {
     if (_vistas.isEmpty) {
+      // F2G-16 (122-03): «Guardar vista» con la MISMA forma y
+      // el MISMO padding haya vistas o no (ActionChip en ambos).
       return Padding(
-        padding: const EdgeInsets.fromLTRB(8, 0, 16, 0),
+        padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
         child: Align(
           alignment: Alignment.centerLeft,
-          child: TextButton.icon(
-            icon: const Icon(Icons.bookmark_add_rounded, size: 18),
+          child: ActionChip(
+            materialTapTargetSize: MaterialTapTargetSize.padded,
+            avatar: const Icon(Icons.bookmark_add_rounded, size: 18),
             label: const Text('Guardar vista'),
             onPressed: _guardarVistaActual,
           ),
@@ -649,7 +662,9 @@ class _ListasScreenState extends State<ListasScreen>
                 label: Tooltip(
                   message: '${v.nombre} · ${v.alcance}',
                   child: ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 180),
+                    // F2G-16 (122-04): el alcance se lee en el
+                    // propio chip, no solo en un tooltip.
+                    constraints: const BoxConstraints(maxWidth: 320),
                     child: Text('${v.nombre} · ${v.alcance}',
                         maxLines: 1, overflow: TextOverflow.ellipsis),
                   ),
@@ -1124,12 +1139,18 @@ class _ListasScreenState extends State<ListasScreen>
             '(${_pasadaSinTelefono.values.join(', ')})',
       if (pendientes > 0) '$pendientes sin avisar',
     ];
+    // F2G-15 (122-19): una pasada CORTADA no se pinta como
+    // éxito, y el aviso dura lo que su texto tarda en leerse.
+    final textoResumen =
+        '${cortada ? 'Pasada cortada' : 'Pasada terminada'}: '
+        '${partes.join(' · ')}';
     mostrarSnack(
       context,
-      '${cortada ? 'Pasada cortada' : 'Pasada terminada'}: '
-      '${partes.join(' · ')}',
-      significado: SignificadoChip.exito,
-      duracion: const Duration(seconds: 8),
+      textoResumen,
+      significado:
+          cortada ? SignificadoChip.alerta : SignificadoChip.exito,
+      duracion:
+          Duration(seconds: (textoResumen.length / 12).ceil().clamp(4, 15)),
     );
   }
 
@@ -1220,7 +1241,8 @@ class _ListasScreenState extends State<ListasScreen>
                 valor: (_visMenos30.length + _visSinFecha.length)
                     .toDouble(),
                 builder: (_, v) => Text(
-                    _rotuloPestana('Atrasados -30d', v.round()),
+                    _rotuloPestana(
+                        'Atrasados -30d y sin fecha', v.round()),
                     style: TextStyle(
                         color: AppColores.errorTexto(context),
                         fontWeight: FontWeight.w600)),
@@ -1319,7 +1341,7 @@ class _ListasScreenState extends State<ListasScreen>
                     // encuentra por teléfono (dígitos del
                     // teléfono efectivo, prefijo 53
                     // normalizado), no solo por nombre.
-                    hint: 'Buscar cliente o teléfono…',
+                    hint: 'Buscar cliente, teléfono o carnet…',
                     icono: Icons.search_rounded,
                     onChanged: (v) =>
                         setState(() {
@@ -1328,18 +1350,25 @@ class _ListasScreenState extends State<ListasScreen>
                         }),
                   ),
                 ),
-                if (_busqueda.isNotEmpty)
-                  IconButton(
-                    icon: const Icon(Icons.clear_rounded),
-                    tooltip: 'Limpiar búsqueda',
-                    onPressed: () {
-                      _busquedaCtrl.clear();
-                      setState(() {
-                        _busqueda = '';
-                        _recalcularVisibles();
-                      });
-                    },
-                  ),
+                // F2G-16 (122-20): el hueco del botón se reserva
+                // SIEMPRE — el campo no se estrecha bajo el dedo
+                // al teclear el primer carácter.
+                SizedBox(
+                  width: 48,
+                  child: _busqueda.isNotEmpty
+                      ? IconButton(
+                          icon: const Icon(Icons.clear_rounded),
+                          tooltip: 'Limpiar búsqueda',
+                          onPressed: () {
+                            _busquedaCtrl.clear();
+                            setState(() {
+                              _busqueda = '';
+                              _recalcularVisibles();
+                            });
+                          },
+                        )
+                      : null,
+                ),
                 PopupMenuButton<String>(
                   popUpAnimationStyle: estiloAparicionMenuDe(context),
                   tooltip: 'Ordenar la lista',
@@ -1375,9 +1404,10 @@ class _ListasScreenState extends State<ListasScreen>
                     // restauración del orden por defecto
                     // de la pestaña, visible en el menú.
                     const PopupMenuDivider(),
-                    const PopupMenuItem(
+                    PopupMenuItem(
                         value: 'defecto',
-                        child: Text('Defecto de la pestaña')),
+                        child: Text(
+                            'Volver al orden de esta pestaña')),
                   ],
                 ),
               ],
@@ -1386,7 +1416,26 @@ class _ListasScreenState extends State<ListasScreen>
                       _filaVistas(),
                     ],
                   )
-                : const SizedBox.shrink(),
+                // F2G-14 (122-01/07): plegada, la pila deja una
+                // línea resumen persistente — pestaña, búsqueda
+                // y ORDEN vigente se siguen viendo.
+                : Padding(
+                    padding:
+                        const EdgeInsets.fromLTRB(16, 4, 16, 0),
+                    child: Align(
+                      alignment: Alignment.centerLeft,
+                      child: Text(
+                        '${VistaLista.nombresPestana[_tab.index]}'
+                        '${_busqueda.isNotEmpty ? ' · «$_busqueda»' : ''}'
+                        ' · orden: ${switch (_orden) { 'vencimiento' => 'por vencimiento', 'dias' => 'por días restantes', _ => 'por nombre' }}',
+                        style: AppTexto.minuscula.copyWith(
+                            color:
+                                AppColores.textoSecundario(context)),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                  ),
           ),
           Expanded(
             // 1.28 (M4-A2/R1M4-M2): mientras la primera foto
@@ -1414,6 +1463,8 @@ class _ListasScreenState extends State<ListasScreen>
                     _lista(_visHoy, Icons.celebration_rounded,
                         pestana: 0,
                         'Nadie vence hoy', 'Ningún cliente vence hoy.',
+                        esColaCobro: true,
+                        estimado: _estimadoHoy,
                         avisadosPre: _avisHoy,
                         ilustracionVacio: 'assets/vacio_reloj.webp'),
                     _visHoy.isEmpty),
@@ -1426,6 +1477,8 @@ class _ListasScreenState extends State<ListasScreen>
                         pestana: 1,
                         Icons.check_circle_rounded, 'Nadie por vencer',
                         'Nada en los próximos 3 días.',
+                        esColaCobro: true,
+                        estimado: _estimadoPorVencer,
                         avisadosPre: _avisPorVencer),
                     _visPorVencer.isEmpty),
                 _conCruce(
@@ -1456,7 +1509,7 @@ class _ListasScreenState extends State<ListasScreen>
                     _lista(_visAlDia,
                         pestana: 4, // v1.2.1
                         Icons.check_circle_rounded, 'Nadie al día',
-                        'Todos los activos están vencidos.',
+                        'Ningún cliente de esta lista está al día.',
                         avisadosPre: _avisAlDia),
                     _visAlDia.isEmpty),
               ],
@@ -1625,7 +1678,9 @@ class _ListasScreenState extends State<ListasScreen>
       }
       // K5-4: sin confirmación de envío no hay marca ni
       // cadena: el cliente no sale de la pasada de avisos.
-      final nombre = '${c['nombre'] ?? ''}'.split(' ').first;
+      // F2G-15 (122-13): nombre COMPLETO, como lo desambigua
+      // la fila — nada de reducirlo al primer nombre al confirmar.
+      final nombre = '${c['nombre'] ?? ''}'.trim();
       if (!await _confirmarEnvioWhatsApp(nombre)) {
         if (enPasada && mounted) _resumenPasada(cortada: true);
         return;
@@ -1783,9 +1838,16 @@ class _ListasScreenState extends State<ListasScreen>
             desplaza +
             rows.length +
             (hayCola ? cola.length + 1 : 0),
-        separatorBuilder: (_, __) => Divider(
+        separatorBuilder: (_, i) => Divider(
             height: 1,
-            indent: 84,
+            // F2G-16 (122-10): la sangría de fila de cliente no
+            // se aplica cuando lo siguiente es una cabecera de
+            // texto completo (cola o aviso de datos viejos).
+            indent: (hayCola &&
+                    i + 1 ==
+                        (_falloCarga ? 1 : 0) + desplaza + rows.length)
+                ? 0
+                : 84,
             color: AppColores.borde(context)),
         itemBuilder: (ctx, i) {
           // 1.36 H-C1 (136-585): con filas en memoria, una
@@ -1834,16 +1896,25 @@ class _ListasScreenState extends State<ListasScreen>
                 // su estimado no ve las especiales del dueño
                 // (espejo prohibido para su rol): la
                 // diferencia queda declarada en la superficie.
-                builder: (_, v) => Text(
-                  '$totalLista clientes · '
-                  '≈ ${fmtMonto(v)} CUP por cobrar '
-                  '(una mensualidad en efectivo de cada uno; '
-                  'con tarifa especial, la suya'
-                  '${AuthService().isOwner ? '' : '; en este '
-                      'teléfono, sin las tarifas especiales '
-                      'del dueño'})',
-                  style: AppTexto.secundario
-                      .copyWith(fontWeight: FontWeight.w700),
+                builder: (_, v) => Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      '≈ ${fmtMontoConMoneda(v, 'CUP')} por cobrar · '
+                      '$totalLista cliente${totalLista == 1 ? '' : 's'}',
+                      style: AppTexto.subtitulo
+                          .copyWith(fontWeight: FontWeight.w700),
+                    ),
+                    Text(
+                      'Una mensualidad en efectivo de cada uno; '
+                      'con tarifa especial, la suya'
+                      '${AuthService().isOwner ? '.' : '; en este '
+                          'teléfono, sin las tarifas especiales '
+                          'del dueño.'}',
+                      style: AppTexto.minuscula.copyWith(
+                          color: AppColores.textoSecundario(context)),
+                    ),
+                  ],
                 ),
               ),
             );
@@ -1891,14 +1962,9 @@ class _ListasScreenState extends State<ListasScreen>
             child: FadeEntrada(
             indice: i,
             child: Container(
-                decoration: avisado
-                    ? const BoxDecoration(
-                        border: Border(
-                          left: BorderSide(
-                              color: AppColores.exito, width: 4),
-                        ),
-                      )
-                    : null,
+                // F2G-15 (122-12): «avisado» se dice con UNA
+                // señal — el chip con su fecha; fuera el borde
+                // verde redundante.
                 child: FilaCliente(
             cliente: c,
             // 1.36 (136-245): Listas desambigua homónimos
@@ -1917,7 +1983,10 @@ class _ListasScreenState extends State<ListasScreen>
             // 1.36 (136-244): en las pestañas de atrasados
             // toda fila reserva el alto de la barra, la
             // lleve o no (alto único por pestaña).
-            reservarBarra: esColaCobro,
+            // F2G-16 (122-11): en la cola sin fecha la
+            // antigüedad es null por definición: no se reserva
+            // el alto de una barra que nunca se pinta.
+            reservarBarra: esColaCobro && !enCola,
             // 1.25 T46: en las pestañas de atrasados, la
             // barra de antigüedad (los sin fecha no la
             // llevan: sin fecha no hay antigüedad).
@@ -2044,31 +2113,24 @@ class _ListasScreenState extends State<ListasScreen>
     // 1.25 T50: con la sesión de avisos empezada, el
     // progreso va fijo sobre la lista.
     Widget cuerpo = lista;
-    if (avisadosLista > 0) {
+    // F2G-15 (123-01): el progreso de avisos se dice UNA vez
+    // (la barra, con su lectura en semántica) y DESAPARECE al
+    // completar — nada de «X de X» permanente al 100 %.
+    if (avisadosLista > 0 && avisadosLista < totalLista) {
       cuerpo = Column(
         children: [
           Padding(
-            padding: const EdgeInsets.fromLTRB(16, 10, 16, 2),
-            child: Row(
-              children: [
-                const Icon(Icons.check_circle_rounded,
-                    size: 16, color: AppColores.exito),
-                const SizedBox(width: 6),
-                Text('$avisadosLista de $totalLista avisados',
-                    style: AppTexto.secundario
-                        .copyWith(fontWeight: FontWeight.w700)),
-              ],
-            ),
-          ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 4, 16, 6),
-            child: ClipRRect(
-              borderRadius: BorderRadius.circular(AppRadio.sm),
-              child: LinearProgressIndicator(
-                value: totalLista > 0 ? avisadosLista / totalLista : 0,
-                minHeight: 5,
-                backgroundColor: AppColores.borde(context),
-                color: AppColores.exito,
+            padding: const EdgeInsets.fromLTRB(16, 10, 16, 6),
+            child: Semantics(
+              label: '$avisadosLista de $totalLista avisados',
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(AppRadio.sm),
+                child: LinearProgressIndicator(
+                  value: totalLista > 0 ? avisadosLista / totalLista : 0,
+                  minHeight: 5,
+                  backgroundColor: AppColores.borde(context),
+                  color: AppColores.exito,
+                ),
               ),
             ),
           ),
@@ -2135,9 +2197,9 @@ class _ListasScreenState extends State<ListasScreen>
                             Icons.notifications_rounded,
                             size: 18),
                         label: Text(sinAvisar == 1
-                            ? 'Avisar al que falta de esta pestaña'
-                            : 'Avisar a los $sinAvisar sin avisar de '
-                                'esta pestaña'),
+                            ? 'Avisar al que falta (uno a uno)'
+                            : 'Avisar a los $sinAvisar sin avisar '
+                                '(uno a uno)'),
                         onPressed: () => _avisarPestana(rows, cola),
                       ),
                     ),
@@ -2177,7 +2239,9 @@ class _NumeroAnimadoState extends State<_NumeroAnimado>
     super.initState();
     _ctrl = AnimationController(
         vsync: this, duration: AppMovimiento.larga);
-    _anim = Tween<double>(begin: 0, end: widget.valor)
+    // F2G-16 (123-05): el conteo NO arranca de 0 — durante la
+    // animación se leerían cifras que no son el dato.
+    _anim = Tween<double>(begin: widget.valor, end: widget.valor)
         .animate(CurvedAnimation(
             parent: _ctrl, curve: AppMovimiento.curvaSuave));
     _ctrl.forward();
@@ -2270,7 +2334,14 @@ class _FilaSalidaCobroState extends State<_FilaSalidaCobro>
       // salida se completa tras ESTE frame, sin esperar los
       // 520 ms del sello.
       if (MediaQuery.of(context).disableAnimations) {
-        _completar();
+        // F2G-16 (123-07): con movimiento reducido el sello se
+        // muestra FIJO un instante antes de completar — la fila
+        // no sale sin su confirmación «Cobrado».
+        setState(() => _sello = true);
+        _temporizadorSalida =
+            Timer(const Duration(milliseconds: 520), () {
+          if (mounted) _completar();
+        });
         return;
       }
       setState(() => _sello = true);
@@ -2356,7 +2427,9 @@ class _DialogoNombreVistaState extends State<_DialogoNombreVista> {
       setState(() => _error = 'Ponle un nombre a la vista');
       return;
     }
-    Navigator.pop(context, _ctrl.text);
+    // F2G-16 (123-09): se devuelve el texto RECORTADO que se
+    // validó, no el tecleo crudo.
+    Navigator.pop(context, _ctrl.text.trim());
   }
 
   @override

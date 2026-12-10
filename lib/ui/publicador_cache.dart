@@ -196,15 +196,29 @@ class SelloCopiaPublicador extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // F2G-28: «actualizando» es un estado NEUTRO en curso
+    // (texto secundario + indicador animado), no una alerta;
+    // «sin conexión» sí es alerta, con su token de texto.
+    final colorSello = actualizando
+        ? AppColores.textoSecundario(context)
+        : AppColores.alertaTexto(context);
     return Row(
       children: [
-        Icon(
-          actualizando
-              ? Icons.sync_rounded
-              : Icons.cloud_off_rounded,
-          size: 14,
-          color: AppColores.alerta,
-        ),
+        if (actualizando)
+          SizedBox(
+            width: 14,
+            height: 14,
+            child: CircularProgressIndicator(
+              strokeWidth: 2,
+              color: colorSello,
+            ),
+          )
+        else
+          Icon(
+            Icons.cloud_off_rounded,
+            size: 14,
+            color: colorSello,
+          ),
         const SizedBox(width: AppEspacio.xs),
         Expanded(
           child: Text(
@@ -213,8 +227,7 @@ class SelloCopiaPublicador extends StatelessWidget {
                     ' · actualizando…'
                 : 'Sin conexión · copia de las '
                     '${textoHoraCopia(hora)}',
-            style: AppTexto.metadato
-                .copyWith(color: AppColores.alerta),
+            style: AppTexto.metadato.copyWith(color: colorSello),
           ),
         ),
       ],

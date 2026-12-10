@@ -70,27 +70,37 @@ class PieVersionVisible extends StatelessWidget {
           // Como ConVersion: se dispara la lectura y
           // la cifra entra sola cuando aterrice.
           VersionApp.precargar();
-          return const SizedBox.shrink();
+          // F2G-13 (133-14): el hueco se RESERVA desde el primer
+          // pintado — la cabecera no se desplaza cuando la
+          // versión aterriza.
+          return const SizedBox(height: 48);
         }
         final texto = textoVersionVisible(version);
-        if (texto.isEmpty) return const SizedBox.shrink();
+        if (texto.isEmpty) return const SizedBox(height: 48);
         // 1.47 (G147-11): sin Center — la pieza vive en
         // la fila de la cabecera, pegada a la identidad;
         // su ancho es el del propio texto.
-        return InkWell(
+        // F2G-13 (133-13): suelo táctil de 48 dp con área
+        // TRANSPARENTE — la pastilla visible sigue pequeña y
+        // atenuada junto a la identidad (orden de Jc).
+        return ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 48),
+          child: InkWell(
           onTap: alTocar ??
               () => unawaited(abrirActualizarApp(context)),
           borderRadius: BorderRadius.circular(AppRadio.sm),
           child: Padding(
-            // Área de toque razonable pese al tamaño
-            // del texto (especificación común, punto 4).
             padding: const EdgeInsets.symmetric(
                 horizontal: AppEspacio.sm, vertical: 6),
-            child: Text(
-              texto,
-              style: AppTexto.metadato.copyWith(
-                  color: AppColores.textoSecundario(context)),
+            child: Center(
+              widthFactor: 1,
+              child: Text(
+                texto,
+                style: AppTexto.metadato.copyWith(
+                    color: AppColores.textoSecundario(context)),
+              ),
             ),
+          ),
           ),
         );
       },

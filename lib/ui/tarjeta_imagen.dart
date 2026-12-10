@@ -126,13 +126,29 @@ class PieTarjetaImagen extends StatelessWidget {
           style: TextStyle(color: colorSuave, fontSize: 12),
         ),
         const SizedBox(height: 2),
-        Text(
-          lineaContactoTarjetaImagen,
+        // F2G-34: el número DESTACA de verdad, como promete
+        // la documentación de la pieza — su propio tramo en
+        // peso extra y un punto más que el resto de la línea.
+        Text.rich(
+          TextSpan(
+            children: [
+              const TextSpan(
+                  text: 'Si vas a responder, escríbenos al '),
+              TextSpan(
+                text: '58191577',
+                style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w800,
+                  color: colorPrincipal,
+                ),
+              ),
+            ],
+          ),
           textAlign: TextAlign.center,
           style: TextStyle(
             color: colorPrincipal,
             fontSize: 12,
-            fontWeight: FontWeight.w600,
+            fontWeight: FontWeight.w500,
           ),
         ),
       ],

@@ -179,19 +179,19 @@ List<String> filaNominaMes(
 }) {
   final base = clientesBase ??
       (tarifa > 0 ? (libro.bruto / tarifa).round() : 0);
-  String num(double v) =>
-      v == v.roundToDouble() ? '${v.toInt()}' : v.toStringAsFixed(2);
+  // F2G-04 (119-10): el dinero de la hoja va con el formateador
+  // de la casa (fmtMonto), no con un formateador local distinto.
   return [
     nombre,
     '$base',
-    num(libro.bruto),
-    num(libro.comisiones),
-    num(libro.bonos),
-    num(libro.devengado),
-    num(libro.adelantos),
-    num(libro.deudaEntrante),
-    num(libro.neto),
-    num(libro.aPagar),
+    fmtMonto(libro.bruto),
+    fmtMonto(libro.comisiones),
+    fmtMonto(libro.bonos),
+    fmtMonto(libro.devengado),
+    fmtMonto(libro.adelantos),
+    fmtMonto(libro.deudaEntrante),
+    fmtMonto(libro.neto),
+    fmtMonto(libro.aPagar),
     liquidada ? 'sí' : 'no',
   ];
 }
@@ -516,8 +516,9 @@ Future<bool> exportarExcel({
     // de verdad van en el paquete; si la nómina falló, no
     // se promete en el mensaje ni se pretende que va.
     await Share.shareXFiles(archivos,
-        text: 'Iron Body Gym — clientes, pagos, ventas y suplementos'
-            '${f5 != null ? ' y nómina del mes' : ' del mes (la nómina no se pudo generar)'}');
+        text: 'Iron Body Gym — clientes, pagos y ventas del mes y '
+            'suplementos (catálogo completo)'
+            '${f5 != null ? ' y nómina del mes' : ' (la nómina no se pudo generar)'}');
     return true;
   } catch (_) {
     return false;

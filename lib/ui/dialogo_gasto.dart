@@ -5,6 +5,7 @@ import '../auth.dart';
 import '../localdb.dart';
 import '../permisos_entrenador.dart';
 import '../sync.dart';
+import '../negocio.dart';
 import '../tiempo.dart';
 import 'componentes.dart';
 import 'diseno.dart';
@@ -260,8 +261,8 @@ class _DialogoAnularGastoState extends State<_DialogoAnularGasto> {
         mainAxisSize: MainAxisSize.min,
         children: [
           Text(
-            '«${g['concepto'] ?? '—'}» · ${g['fecha'] ?? ''} · '
-            '${g['monto'] ?? ''} CUP dejará de contar en los '
+            '«${g['concepto'] ?? '—'}» · ${fmtFechaHabana(g['fecha'])} · '
+            '${fmtMonto(g['monto'])} CUP dejará de contar en los '
             'totales. El gasto NO se borra: queda marcado '
             'como anulado, con tu motivo.',
           ),
@@ -550,32 +551,19 @@ class _DialogoAgregarGastoState extends State<DialogoAgregarGasto> {
                 setState(() => _categoria = v ?? 'Otros'),
           ),
           const SizedBox(height: 8),
-          // Wrap y no Row: en ventanas estrechas los dos
-          // chips no caben en una línea («Transferencia» es
-          // largo) y la fila se desbordaba 20 px — cazado
-          // por ajustes_127 en la suite completa de la 1.44.
-          Wrap(
-            spacing: AppEspacio.sm,
-            runSpacing: AppEspacio.xs,
-            children: [
-              ChoiceChip(
-                label: const Text('Efectivo'),
-                selected: _metodo == 'efectivo',
-                onSelected: (_) =>
-                    setState(() => _metodo = 'efectivo'),
-              ),
-              ChoiceChip(
-                label: const Text('Transferencia'),
-                selected: _metodo == 'transferencia',
-                onSelected: (_) =>
-                    setState(() => _metodo = 'transferencia'),
-              ),
+          // F2G-02 (118-18): Método con el MISMO patrón de
+          // elección única que Categoría (SelectorIron), no
+          // ChoiceChip en Wrap con otra forma.
+          SelectorIron<String>(
+            valor: _metodo,
+            tituloPanel: 'Método de pago',
+            opciones: const [
+              OpcionSelector('efectivo', 'Efectivo'),
+              OpcionSelector('transferencia', 'Transferencia'),
             ],
+            alCambiar: (v) =>
+                setState(() => _metodo = v ?? 'efectivo'),
           ),
-          const SizedBox(height: 8),
-          CampoTexto(
-              controller: _notaCtrl,
-              etiqueta: 'Nota (opcional)'),
           const SizedBox(height: 8),
           // 1.32 (O2F2, Pieza 4): el monto del gasto se
           // teclea con el pad del mostrador. La validación
@@ -600,6 +588,10 @@ class _DialogoAgregarGastoState extends State<DialogoAgregarGasto> {
                         color: AppColores.errorTexto(context))),
               ),
             ),
+          const SizedBox(height: 8),
+          CampoTexto(
+              controller: _notaCtrl,
+              etiqueta: 'Nota (opcional)'),
         ],
       ),
       acciones: [

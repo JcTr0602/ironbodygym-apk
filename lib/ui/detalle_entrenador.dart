@@ -105,6 +105,10 @@ class _DetalleEntrenadorScreenState extends State<DetalleEntrenadorScreen> {
   // _entregado y la transferencia se anunciaba entregada).
   double _transferencia = 0;
   double _totalAnterior = 0;
+  // F2G-01: desglose del total para reconciliarlo con la lista
+  // visible de «Cobros» (pagos + diarios, cada uno con su importe).
+  double _totalPagos = 0;
+  double _totalDiariosMonto = 0;
   double _promedioDia = 0;
   String _mejorDia = '';
   double _mejorDiaMonto = 0;
@@ -167,6 +171,8 @@ class _DetalleEntrenadorScreenState extends State<DetalleEntrenadorScreen> {
     _pendiente = 0;
     _transferencia = 0;
     _totalAnterior = 0;
+    _totalPagos = 0;
+    _totalDiariosMonto = 0;
     _promedioDia = 0;
     _mejorDia = '';
     _mejorDiaMonto = 0;
@@ -280,6 +286,7 @@ class _DetalleEntrenadorScreenState extends State<DetalleEntrenadorScreen> {
       if (enAnterior(fecha) && mio) _totalAnterior += monto;
       if (!mio || !enRango(fecha)) continue;
       _total += monto;
+      _totalPagos += monto;
       _nCobros++;
       // 1.39 G8-01: pendiente SOLO efectivo no liquidado
       // (y nunca del dueño, CAMPO-15); el resto es entregado.
@@ -328,6 +335,18 @@ class _DetalleEntrenadorScreenState extends State<DetalleEntrenadorScreen> {
       if (enAnterior(fecha)) _totalAnterior += total;
       if (!enRango(fecha)) continue;
       _total += total;
+      _totalDiariosMonto += total;
+      // F2G-01: el diario también es una fila de «Cobros» — si no
+      // está en la lista, el total no se puede reconciliar a ojo.
+      final cidDiario = (d['cliente_id'] as num?)?.toInt() ?? 0;
+      _cobros.add({
+        'cliente_id': cidDiario,
+        'cliente_nombre': 'Pago diario',
+        'monto': total,
+        'fecha': fecha,
+        'periodo': 'diario',
+        'metodo': esPagoDiarioEfectivo(d) ? 'efectivo' : 'transferencia',
+      });
       _nDiarios += (d['cantidad'] as num?)?.toInt() ?? 0;
       // 1.39 G8-01: el diario pendiente solo suma si es en
       // efectivo (esPagoDiarioEfectivo), no liquidado y no
@@ -421,8 +440,10 @@ class _DetalleEntrenadorScreenState extends State<DetalleEntrenadorScreen> {
     if (!AuthService().isOwner) {
       return Scaffold(
           appBar: appBarIron(context, widget.nombre),
-          body: const Center(
-              child: Text('Solo el dueño ve esta pantalla.')));
+          body: const EstadoVacio(
+              icono: Icons.lock_rounded,
+              titulo: 'Solo el dueño',
+              subtitulo: 'Solo el dueño ve esta pantalla.'));
     }
     return Scaffold(
       appBar: appBarIron(context, widget.nombre),
@@ -433,7 +454,12 @@ class _DetalleEntrenadorScreenState extends State<DetalleEntrenadorScreen> {
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
             child: SegmentedButton<int>(
-              segments: const [
+                            style: ButtonStyle(
+                // F2G-13: suelo táctil de 48 dp en la llamada.
+                minimumSize:
+                    WidgetStateProperty.all(const Size(0, 48)),
+              ),
+segments: const [
                 ButtonSegment(
                     value: 0, label: Text('Semana')),
                 ButtonSegment(value: 1, label: Text('Mes')),
@@ -492,6 +518,17 @@ class _DetalleEntrenadorScreenState extends State<DetalleEntrenadorScreen> {
                           ],
                         ),
                         const SizedBox(height: AppEspacio.md),
+                        // F2G-01: sin actividad no se pintan tarjetas
+                        // de Total/Promedio/Comparativa en cero: un
+                        // solo vacío que lo dice una vez.
+                        if (_total <= 0 && _cobros.isEmpty)
+                          const EstadoVacio(
+                            icono: Icons.inbox_rounded,
+                            titulo: 'Sin actividad en este período',
+                            subtitulo:
+                                'Este entrenador no cobró nada en el período elegido.',
+                          )
+                        else ...[
                         // Resumen
                         Row(
                           children: [
@@ -501,7 +538,11 @@ class _DetalleEntrenadorScreenState extends State<DetalleEntrenadorScreen> {
                                   fmtMonto(_total),
                                   'CUP',
                                   '$_nCobros cobros'
-                                  '${_nDiarios > 0 ? ' · $_nDiarios diarios' : ''}'),
+                                  '${_nDiarios > 0 ? ' · $_nDiarios diarios' : ''}'
+                                  // F2G-01: desglose que reconcilia el
+                                  // total con la lista de Cobros.
+                                  '\nPagos: ${fmtMonto(_totalPagos)} CUP'
+                                  '${_totalDiariosMonto > 0 ? ' · Diarios: ${fmtMonto(_totalDiariosMonto)} CUP' : ''}'),
                             ),
                             const SizedBox(width: 8),
                             Expanded(
@@ -605,6 +646,7 @@ class _DetalleEntrenadorScreenState extends State<DetalleEntrenadorScreen> {
                             ),
                           ),
                         ]),
+                        ],
                         // Actividad por día (ideas 6 y 7)
                         if (_diasActivos.isNotEmpty)
                           _seccion(Icons.calendar_today_rounded, 'Actividad por día', [
@@ -683,15 +725,31 @@ class _DetalleEntrenadorScreenState extends State<DetalleEntrenadorScreen> {
                                   subtitle: Text(
                                       '${_etiquetaPeriodo(c)} · ${fmtFecha(c['fecha'])}',
                                       style: AppTexto.metadato),
-                                  trailing: Text(
-                                      '${fmtMonto((c['monto'] as num).toDouble())} CUP',
-                                      style: AppTexto.secundario),
+                                  trailing: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Text(
+                                          '${fmtMonto((c['monto'] as num).toDouble())} CUP',
+                                          style: AppTexto.secundario),
+                                      Icon(
+                                          Icons.chevron_right_rounded,
+                                          size: 18,
+                                          color: AppColores
+                                              .textoSecundario(context)),
+                                    ],
+                                  ),
                                   onTap: () {
                                     final cid = c[
                                             'cliente_id']
                                         as int?;
                                     if (cid == null ||
                                         cid == 0) {
+                                      // F2G-02 (118-10): nada de
+                                      // retorno mudo.
+                                      ScaffoldMessenger.of(context)
+                                          .showSnackBar(const SnackBar(
+                                              content: Text(
+                                                  'Este cobro no tiene ficha de cliente que abrir.')));
                                       return;
                                     }
                                     Navigator.of(context)
@@ -813,9 +871,13 @@ class _DetalleEntrenadorScreenState extends State<DetalleEntrenadorScreen> {
             textBaseline: TextBaseline.alphabetic,
             children: [
               Flexible(
-                child: Text(cifra,
-                    style: AppTexto.titulo,
-                    overflow: TextOverflow.ellipsis),
+                // F2G-02 (118-03): una cifra de dinero no se
+                // recorta con elipsis: se adapta el tamaño.
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: Alignment.centerLeft,
+                  child: Text(cifra, style: AppTexto.titulo),
+                ),
               ),
               const SizedBox(width: 4),
               Text(unidad, style: AppTexto.metadato),

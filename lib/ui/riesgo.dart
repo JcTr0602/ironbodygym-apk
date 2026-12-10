@@ -65,6 +65,15 @@ class _RiesgoScreenState extends State<RiesgoScreen> {
   // (1.36 H-B4 136-889) búsqueda y orden de la lista.
   String _busqueda = '';
   bool _ordenPorDias = false;
+  // F2G-30: controlador del buscador para poder limpiarlo
+  // desde el vacío de búsqueda.
+  final _busquedaCtrl = TextEditingController();
+
+  @override
+  void dispose() {
+    _busquedaCtrl.dispose();
+    super.dispose();
+  }
 
   List<Map<String, dynamic>> get _visibles {
     final q = _busqueda.trim().toLowerCase();
@@ -193,8 +202,10 @@ class _RiesgoScreenState extends State<RiesgoScreen> {
     if (!AuthService().isOwner) {
       return Scaffold(
           appBar: appBarIron(context, 'Clientes en riesgo'),
-          body: const Center(
-              child: Text('Solo el dueño ve esta pantalla.')));
+          body: const EstadoVacio(
+              icono: Icons.lock_rounded,
+              titulo: 'Solo el dueño',
+              subtitulo: 'Solo el dueño ve esta pantalla.'));
     }
     return Scaffold(
       appBar: appBarIron(
@@ -235,6 +246,7 @@ class _RiesgoScreenState extends State<RiesgoScreen> {
                       children: [
                         Expanded(
                           child: CampoTexto(
+                            controller: _busquedaCtrl,
                             etiqueta: 'Buscar por nombre o teléfono',
                             icono: Icons.search_rounded,
                             onChanged: (v) =>
@@ -255,18 +267,22 @@ class _RiesgoScreenState extends State<RiesgoScreen> {
                           itemBuilder: (ctx) => [
                             const PopupMenuItem(
                               value: false,
-                              child: Text('Por total'),
+                              child:
+                                  Text('Por total, de mayor a menor'),
                             ),
                             const PopupMenuItem(
                               value: true,
-                              child: Text('Por días'),
+                              child: Text('Por días, de más a menos'),
                             ),
                           ],
                           child: Chip(
                             avatar: const Icon(
                                 Icons.swap_vert_rounded, size: 18),
                             label: Text(
-                                'Orden: ${etiquetaOrdenRiesgo(_ordenPorDias)}'),
+                                // F2G-30: el botón de orden dice
+                                // también la dirección.
+                                'Orden: ${etiquetaOrdenRiesgo(_ordenPorDias)}'
+                                '${_ordenPorDias ? ', de más a menos' : ', de mayor a menor'}'),
                             visualDensity: VisualDensity.compact,
                           ),
                         ),
@@ -275,13 +291,32 @@ class _RiesgoScreenState extends State<RiesgoScreen> {
                   ),
                 Expanded(
                   child: _riesgo.isEmpty
-                      ? const EstadoVacio(
-                          icono: Icons.person_off_rounded,
-                          titulo: 'No hay clientes en riesgo',
-                          subtitulo: 'Se muestran aquí los inactivos '
-                              'con 3+ pagos cuyo último pago fue hace '
-                              'más de 60 días.',
+                      ? EstadoVacio(
+                          // F2G-30: el vacío total es una BUENA
+                          // noticia y trae su salida.
+                          icono: Icons.check_circle_rounded,
+                          titulo: 'Nadie está en riesgo',
+                          subtitulo: 'Buena noticia: ningún cliente '
+                              'lleva más de 60 días sin pagar. Aquí '
+                              'aparecerían los inactivos con 3+ pagos '
+                              'en esa situación.',
+                          textoAccion: 'Volver',
+                          onAccion: () =>
+                              Navigator.of(context).maybePop(),
                         )
+                      : _visibles.isEmpty
+                          ? EstadoVacio(
+                              icono: Icons.search_off_rounded,
+                              titulo: 'Sin resultados',
+                              subtitulo: 'Sin resultados para '
+                                  '«${_busqueda.trim()}» en la lista '
+                                  'de riesgo.',
+                              textoAccion: 'Limpiar búsqueda',
+                              onAccion: () {
+                                _busquedaCtrl.clear();
+                                setState(() => _busqueda = '');
+                              },
+                            )
                       : RefrescoIron(
                           onRefresh: _cargar,
                           child: ListView.builder(
@@ -324,18 +359,40 @@ class _RiesgoScreenState extends State<RiesgoScreen> {
                                         (r['wa'] as String? ?? '')
                                                 .isEmpty
                                             ? null
-                                            : IconButton(
+                                            : TextButton.icon(
+                                                // F2G-30: WhatsApp como
+                                                // en Recordatorios — con
+                                                // su texto, el mensaje
+                                                // de la casa precargado
+                                                // y error si no abre.
                                                 icon: const Icon(
-                                                    Icons
-                                                        .chat_rounded),
-                                                tooltip:
-                                                    'Escribir por WhatsApp',
+                                                    Icons.chat_rounded,
+                                                    size: 18),
+                                                label: const Text(
+                                                    'WhatsApp'),
                                                 onPressed: () async {
+                                                  final nombre =
+                                                      '${r['nombre'] ?? ''}'
+                                                          .split(' ')
+                                                          .first;
+                                                  final mensaje =
+                                                      Uri.encodeComponent(
+                                                          'Hola $nombre, te escribimos de Iron Body Gym: hace un tiempo que no entrenas con nosotros y queremos saber cómo estás. ¡Te esperamos!');
                                                   final url = Uri.parse(
-                                                      'https://wa.me/${r['wa']}');
-                                                  await launchUrl(url,
-                                                      mode: LaunchMode
-                                                          .externalApplication);
+                                                      'https://wa.me/${r['wa']}?text=$mensaje');
+                                                  final abierto =
+                                                      await launchUrl(url,
+                                                          mode: LaunchMode
+                                                              .externalApplication);
+                                                  if (!abierto &&
+                                                      ctx.mounted) {
+                                                    mostrarSnack(
+                                                        ctx,
+                                                        'No se pudo abrir WhatsApp en este teléfono.',
+                                                        significado:
+                                                            SignificadoChip
+                                                                .error);
+                                                  }
                                                 },
                                               ),
                                     title: Text(
@@ -350,9 +407,20 @@ class _RiesgoScreenState extends State<RiesgoScreen> {
                                         Text(
                                             'Último pago: ${fmtFecha(r['ultimo_pago'] as String?)} '
                                             '(hace ${r['hace_dias']} días)'),
+                                        // F2G-30: la cifra con su
+                                        // token propio, separada del
+                                        // conteo de pagos.
                                         Text(
-                                            'Total histórico: ${fmtMonto(r['total'])} CUP '
-                                            '(${r['n_pagos']} pagos)'),
+                                            'Total histórico: '
+                                            '${fmtMonto(r['total'])} CUP',
+                                            style: AppTexto.conTabulares(
+                                                AppTexto.cuerpo.copyWith(
+                                                    fontWeight:
+                                                        FontWeight.w700))),
+                                        Text(
+                                            '${r['n_pagos']} pagos · '
+                                            'último hace ${r['hace_dias']} días',
+                                            style: AppTexto.metadato),
                                       ],
                                     ),
                                   ),

@@ -24,6 +24,7 @@ import '../cliente_protegido.dart';
 import 'app_bar.dart';
 import 'componentes.dart';
 import 'diseno.dart';
+import 'hoja_accion.dart';
 import 'tarjetas_wa.dart';
 import '../app_log.dart';
 
@@ -527,14 +528,23 @@ class _HistorialVentasScreenState
         children: [
           // UI136-02: sin SyncBanner propio — el estado de sync
           // se dice una sola vez, en el marco (Regla 6).
-          _filtros(),
+          // F2G-10 (121-05): buscador y filtros solo existen
+          // cuando hay datos que buscar/filtrar.
+          if (!_cargando && _errorCarga == null && _ventas.isNotEmpty)
+            _filtros(),
           // 1.38 (DES-TI-02): la tarjeta de totales NO se
           // pinta en cero (regla 4 de la casa): cargando,
           // sin ventas o con el filtro sin resultados, el
           // cuerpo ya lo dice con su EstadoVacio — enseñar
           // «0 CUP · 0 USD · 0 ventas» encima era un
           // reporte en cero ocupando espacio permanente.
-          if (!_cargando && _ventasFiltradas.isNotEmpty)
+          // F2G-09 (121-06): si TODO lo filtrado está anulado no
+          // hay totales que pintar (nada de «0 CUP · 0 USD · 0»).
+          if (!_cargando &&
+              _ventasFiltradas.any((v) =>
+                  !esVentaAnulada(v) &&
+                  !_anuladasPendientes
+                      .contains((v['id'] as num?)?.toInt())))
             _totales(),
           Expanded(child: _cuerpo()),
         ],
@@ -736,8 +746,9 @@ class _HistorialVentasScreenState
       // Yunque 1.34 (C2-5): resumen a 2 líneas (ver Auditoría).
       label: Text(_resumenFiltrosVentas(),
           style: AppTexto.metadato,
-          maxLines: 2,
-          overflow: TextOverflow.ellipsis),
+          // F2G-10 (121-17): el resumen no se trunca a 2 líneas:
+          // nombra TODOS los filtros activos y el rango con días.
+          maxLines: 4),
       style: OutlinedButton.styleFrom(
         padding: const EdgeInsets.symmetric(
             horizontal: AppEspacio.md, vertical: AppEspacio.sm),
@@ -788,7 +799,7 @@ class _HistorialVentasScreenState
   Widget _fila(Map<String, dynamic> v) {    final prodId = (v['suplemento_id'] as num?)?.toInt();
     final prod = prodId != null ? _productos[prodId] : null;
     final nombreProd =
-        '${prod?['nombre'] ?? 'Producto $prodId'}';
+        '${prod?['nombre'] ?? 'Producto sin nombre'}';
     final precio = (v['precio'] as num?)?.toDouble() ?? 0;
     final oficial =
         (prod?['precio_oficial'] as num?)?.toDouble();
@@ -830,6 +841,10 @@ class _HistorialVentasScreenState
         ' = ${textoTotalVenta(total, moneda, tasa)}';
 
     final idVenta = (v['id'] as num?)?.toInt() ?? 0;
+    // F2G-09 (121-01): la anulación YA APLICADA también se pinta
+    // en la fila (antes solo la pendiente de sincronizar tenía
+    // chip y la aplicada se veía normal sin sumar en totales).
+    final anuladaAplicada = esVentaAnulada(v);
     final llave = _llaves.putIfAbsent(idVenta, () => GlobalKey());
     return Padding(
       key: llave,
@@ -865,6 +880,7 @@ class _HistorialVentasScreenState
                 // v1.2.1: anular es acción del dueño. Con la
                 // anulación ya en cola el botón sobra.
                 if (AuthService().isOwner &&
+                    !anuladaAplicada &&
                     !_anuladasPendientes.contains(idVenta))
                   IconButton(
                     icon: const Icon(Icons.undo_rounded,
@@ -917,6 +933,13 @@ class _HistorialVentasScreenState
                   texto: 'Anulada · pendiente de sincronizar',
                   significado: SignificadoChip.error),
             ],
+            if (anuladaAplicada &&
+                !_anuladasPendientes.contains(idVenta)) ...[
+              const SizedBox(height: 4),
+              const ChipEstado.semantico(
+                  texto: 'Anulada',
+                  significado: SignificadoChip.error),
+            ],
             const SizedBox(height: 4),
             // Cliente protegido (2026-10-26, Protegido 2 residual
             // #9): la tarjeta no muestra fecha ni total de la venta
@@ -925,8 +948,16 @@ class _HistorialVentasScreenState
               Text(
                 lineaTotal,
                 // UI136-06: cifras tabulares (tnum).
-                style: AppTexto.conTabulares(AppTexto.cuerpo
-                    .copyWith(fontWeight: FontWeight.w600)),
+                // F2G-09: en la anulada el total se atenúa y se
+                // tacha — no manda como el de una venta viva.
+                style: AppTexto.conTabulares(AppTexto.cuerpo.copyWith(
+                    fontWeight: FontWeight.w600,
+                    color: anuladaAplicada
+                        ? AppColores.textoSecundario(context)
+                        : null,
+                    decoration: anuladaAplicada
+                        ? TextDecoration.lineThrough
+                        : null)),
               ),
             if (nota.isNotEmpty && !ventaProtegida)
               Padding(
@@ -1067,7 +1098,8 @@ class _HistorialVentasScreenState
     final conPromo = ventaConPromo(v);
     if (!mounted) return;
 
-    Widget fila(String e, String valor) => Padding(
+    Widget fila(String e, String valor, {bool destacada = false}) =>
+        Padding(
           padding: const EdgeInsets.only(bottom: AppEspacio.xs),
           child: Row(
             crossAxisAlignment:
@@ -1080,8 +1112,11 @@ class _HistorialVentasScreenState
               Expanded(
                   child: Text(valor,
                       // UI136-06: cifras tabulares (tnum).
-                      style: AppTexto.conTabulares(
-                          AppTexto.cuerpo))),
+                      // F2G-10 (121-21): la fila destacada (Total)
+                      // pesa más que Cantidad/Precio.
+                      style: AppTexto.conTabulares(destacada
+                          ? AppTexto.subtitulo
+                          : AppTexto.cuerpo))),
             ],
           ),
         );
@@ -1138,7 +1173,8 @@ class _HistorialVentasScreenState
               if (esUsd && tasa != null)
                 fila('Tasa',
                     '${tasa.toStringAsFixed(2)} CUP/USD'),
-              fila('Total', textoTotalVenta(total, moneda, tasa)),
+              fila('Total', textoTotalVenta(total, moneda, tasa),
+                  destacada: true),
               fila('Fecha', '${v['fecha'] ?? '—'}'),
               // Yunque 1.34 (C2-3): el detalle no nombraba al
               // vendedor (la fila y el diálogo de anular sí).
@@ -1448,27 +1484,16 @@ class _HojaFiltrosVentasState extends State<_HojaFiltrosVentas> {
 
   @override
   Widget build(BuildContext context) {
-    return SafeArea(
-      child: SingleChildScrollView(
-        padding: const EdgeInsets.fromLTRB(
-            AppEspacio.lg, AppEspacio.md, AppEspacio.lg, AppEspacio.lg),
-        child: Column(
+    // F2G-10 (121-04): esta hoja nace de HojaAccion, como todas
+    // las de la casa (asa, cabecera y cerrar únicos) — fuera la
+    // cabecera propia y el showModalBottomSheet con otra forma.
+    return HojaAccion(
+      titulo: 'Filtros',
+      icono: IconosCasa.filtros,
+      cuerpo: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Row(
-              children: [
-                const Expanded(
-                  child: Text('Filtros', style: AppTexto.subtitulo),
-                ),
-                IconButton(
-                  icon: const Icon(Icons.close_rounded),
-                  tooltip: 'Cerrar',
-                  onPressed: () => Navigator.of(context).pop(),
-                ),
-              ],
-            ),
-            const SizedBox(height: AppEspacio.sm),
             const Text('Producto', style: AppTexto.etiqueta),
             if (_productoFueraDeCatalogo)
               const Padding(
@@ -1581,9 +1606,6 @@ class _HojaFiltrosVentasState extends State<_HojaFiltrosVentas> {
                     _desde = null;
                     _hasta = null;
                   }),
-                  // 1.36 H-B3 (136-765): se llama como lo que
-                  // hace — restablece la copia local; quien
-                  // aplica es «Aplicar».
                   child: const Text('Restablecer'),
                 ),
                 const Spacer(),
@@ -1601,7 +1623,6 @@ class _HojaFiltrosVentasState extends State<_HojaFiltrosVentas> {
               ],
             ),
           ],
-        ),
       ),
     );
   }

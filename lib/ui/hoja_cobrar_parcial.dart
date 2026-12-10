@@ -88,9 +88,11 @@ class HojaCobrarParcialState extends State<HojaCobrarParcial> {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text('Pendiente total: ${fmtMonto(widget.total)} CUP',
-              // 1.36 (136-296/314): importe tabular.
-              style: AppTexto.conTabulares(AppTexto.secundario)),
+          // F2G-11 (121-18): el pendiente es el TECHO del cobro:
+          // va con peso de cifra de referencia, no en secundario.
+          Text('Pendiente total: ${fmtMontoConMoneda(widget.total, 'CUP')}',
+              style: AppTexto.conTabulares(AppTexto.subtitulo.copyWith(
+                  fontWeight: FontWeight.w700))),
           const SizedBox(height: AppEspacio.md),
           // 1.32 (O2F2, Pieza 4): la hoja del cobro parcial
           // compone el importe con el PAD empotrado (antes
@@ -109,12 +111,17 @@ class HojaCobrarParcialState extends State<HojaCobrarParcial> {
             // 1.36 H-B2 (136-620): el importe se anuncia con
             // monto y moneda a los lectores de pantalla.
             child: Semantics(
-              label:
-                  'Importe: ${fmtMonto(_monto ?? 0)} CUP',
+              label: _ctrl.text.isEmpty
+                  ? 'Importe: sin escribir todavía'
+                  : 'Importe: ${fmtMonto(_monto ?? 0)} CUP',
               child: Text(
-              _ctrl.text.isEmpty ? '0' : _ctrl.text,
+              // F2G-11 (121-19): vacío se pinta como hueco por
+              // llenar, no como un «0» con estilo de importe real.
+              _ctrl.text.isEmpty ? 'Escribe el importe' : _ctrl.text,
               style: AppTexto.display.copyWith(
-                  color: AppColores.textoNaranja(context),
+                  color: _ctrl.text.isEmpty
+                      ? AppColores.textoSecundario(context)
+                      : AppColores.textoNaranja(context),
                   fontWeight: FontWeight.bold,
                   fontFeatures: const [
                     FontFeature.tabularFigures()
@@ -138,6 +145,8 @@ class HojaCobrarParcialState extends State<HojaCobrarParcial> {
             children: [
               for (final a in atajosCobroParcial(widget.total))
                 ActionChip(
+                  // F2G-13 (121-14): suelo táctil de la casa.
+                  materialTapTargetSize: MaterialTapTargetSize.padded,
                   label: Text(a.etiqueta),
                   onPressed: () => _fijar(a.valor),
                 ),
@@ -169,8 +178,16 @@ class HojaCobrarParcialState extends State<HojaCobrarParcial> {
                   ? (_monto! > widget.total
                       ? 'Supera el pendiente total.'
                       : 'Escribe una cantidad mayor que cero.')
-                  : 'Se aplica ${widget.arrastre > 0.01 ? 'primero al saldo de cobros parciales y luego ' : ''}a los pagos más viejos primero. Quedan pendientes ${fmtMonto(widget.total - _monto!)} CUP.',
-              style: AppTexto.secundario,
+                  : 'Quedan pendientes ${fmtMonto(widget.total - _monto!)} CUP. '
+                      'Se aplica ${widget.arrastre > 0.01 ? 'primero al saldo de cobros parciales y luego ' : ''}a los pagos más viejos primero.',
+              // F2G-11 (121-18): el error va en color de error,
+              // visible junto al importe, no en el neutro del
+              // mensaje válido.
+              style: AppTexto.secundario.copyWith(
+                  color: !_valido
+                      ? AppColores.errorTexto(context)
+                      : null,
+                  fontWeight: !_valido ? FontWeight.w600 : null),
             ),
         ],
       ),

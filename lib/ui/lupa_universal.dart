@@ -466,11 +466,27 @@ class _LupaUniversalScreenState extends State<LupaUniversalScreen> {
   }
 
   Future<void> _borrarRecientes() async {
+    // F2G-19 (125-08): los recientes son un caché rehacedero —
+    // sin diálogo de confirmación, pero CON deshacer en el aviso.
+    final anteriores = _recientes;
     setState(() => _recientes = const []);
     try {
       final prefs = await SharedPreferences.getInstance();
       await prefs.remove(_kRecientesLupa);
     } catch (_) {}
+    if (!mounted) return;
+    mostrarSnack(
+      context,
+      'Recientes borrados',
+      accion: 'Deshacer',
+      alAccion: () async {
+        setState(() => _recientes = anteriores);
+        try {
+          final prefs = await SharedPreferences.getInstance();
+          await prefs.setStringList(_kRecientesLupa, anteriores);
+        } catch (_) {}
+      },
+    );
   }
 
   Future<void> _registrarReciente(String id) async {
@@ -544,7 +560,11 @@ class _LupaUniversalScreenState extends State<LupaUniversalScreen> {
               focusNode: _foco,
               accionTexto: TextInputAction.search,
               onSubmitted: (_) => _foco.unfocus(),
-              hint: 'Nombre, teléfono o herramienta…',
+              // F2G-19 (125-01): el hint promete solo lo que
+              // este rol puede encontrar (herramientas = dueño).
+              hint: esDueno
+                  ? 'Nombre, teléfono o herramienta…'
+                  : 'Nombre o teléfono…',
               icono: Icons.search_rounded,
               onChanged: (v) => setState(() => _consulta = v),
             ),
@@ -558,13 +578,14 @@ class _LupaUniversalScreenState extends State<LupaUniversalScreen> {
               child: _cargando && _clientes.isEmpty && _recientes.isEmpty
                   ? const EstadoCargando(
                       key: ValueKey('lupa-cargando'),
-                      texto: 'Cargando el espejo…')
-                  : _errorCarga && _clientes.isEmpty
+                      texto: 'Cargando los datos del gym…')
+                  : _errorCarga && _clientes.isEmpty && !buscando
                       ? EstadoError(
                           key: const ValueKey('lupa-error'),
-                          titulo: 'No se pudo leer el espejo',
-                          detalle: 'La búsqueda no tiene datos '
-                              'que consultar en este teléfono.',
+                          titulo: 'No se pudieron leer los datos',
+                          detalle: 'La búsqueda no tiene datos de '
+                              'clientes que consultar en este '
+                              'teléfono todavía.',
                           onReintentar: _cargar)
                       : !buscando
                       ? _recientesVista()
@@ -597,14 +618,19 @@ class _LupaUniversalScreenState extends State<LupaUniversalScreen> {
                           ),
                       ],
                       if (clientesRes.isEmpty && funcionesRes.isEmpty)
-                        // 1.35 (UI-10): el «sin resultados»
-                        // con el vacío de la casa.
-                        const EstadoVacio(
+                        // F2G-19 (125-05): el vacío dice la causa
+                        // real, no culpa siempre a la sync.
+                        EstadoVacio(
                           icono: Icons.search_off_rounded,
-                          titulo: 'Sin resultados en este teléfono',
-                          subtitulo:
-                              'Si el cliente aún no sincronizó, '
-                              'no aparece aquí.',
+                          titulo: 'Sin resultados para esa búsqueda',
+                          subtitulo: _errorCarga
+                              ? 'Los datos de clientes no se '
+                                  'pudieron leer en este teléfono; '
+                                  'las herramientas sí se pueden '
+                                  'buscar.'
+                              : 'Ningún cliente'
+                                  '${esDueno ? ' ni herramienta' : ''} '
+                                  'coincide con lo que escribiste.',
                         ),
                     ],
                   ),
@@ -619,13 +645,13 @@ class _LupaUniversalScreenState extends State<LupaUniversalScreen> {
     if (_recientes.isEmpty) {
       // 136-577: vacío centrado de la casa (antes un párrafo
       // suelto en la esquina).
-      return const EstadoVacio(
-        key: ValueKey('lupa-recientes'),
+      return EstadoVacio(
+        key: const ValueKey('lupa-recientes'),
         icono: Icons.history_rounded,
         titulo: 'Sin recientes todavía',
         subtitulo: 'Escribe un nombre (en cualquier orden, sin '
-            'tildes), los últimos 4 dígitos de un teléfono o el '
-            'nombre de una herramienta.',
+            'tildes) o los últimos 4 dígitos de un teléfono'
+            '${_auth.isOwner ? ' o el nombre de una herramienta.' : '.'}',
       );
     }
     // C-2: los recientes de funciones pasan por la puerta de
@@ -647,13 +673,13 @@ class _LupaUniversalScreenState extends State<LupaUniversalScreen> {
     // ids caducos); si todo se filtró, el vacío honesto.
     final hayClientesVisibles = recientesClientesVisibles.isNotEmpty;
     if (!hayClientesVisibles && funciones.isEmpty) {
-      return const EstadoVacio(
-        key: ValueKey('lupa-recientes'),
+      return EstadoVacio(
+        key: const ValueKey('lupa-recientes'),
         icono: Icons.history_rounded,
         titulo: 'Sin recientes todavía',
         subtitulo: 'Escribe un nombre (en cualquier orden, sin '
-            'tildes), los últimos 4 dígitos de un teléfono o el '
-            'nombre de una herramienta.',
+            'tildes) o los últimos 4 dígitos de un teléfono'
+            '${_auth.isOwner ? ' o el nombre de una herramienta.' : '.'}',
       );
     }
     return ListView(
@@ -678,6 +704,10 @@ class _LupaUniversalScreenState extends State<LupaUniversalScreen> {
                   !esVistaProtegida(porId[r.substring(8)]!,
                       esDueno: _auth.isOwner),
               trailing: IconButton(
+                // F2G-13 (125-09): área de toque de 48 dp aunque
+                // el glifo siga en 18.
+                constraints:
+                    const BoxConstraints(minWidth: 48, minHeight: 48),
                 icon: const Icon(Icons.close_rounded, size: 18),
                 tooltip: 'Quitar de recientes',
                 onPressed: () => _borrarReciente(r),

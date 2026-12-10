@@ -259,10 +259,12 @@ class _TurnoPainter extends CustomPainter {
     final agujas = Path()
       // Agujas: la corta hacia arriba, la larga a la derecha.
       ..addRRect(RRect.fromRectAndRadius(
-          Rect.fromLTRB(_e(11.15, t), _e(7.6, t), _e(12.85, t), _e(12.6, t)),
+          // F2G-17 (124-01): agujas de 2,0 px (eran 1,70: por
+          // debajo del mínimo que este archivo declara, D-10).
+          Rect.fromLTRB(_e(11, t), _e(7.6, t), _e(13, t), _e(12.6, t)),
           Radius.circular(_e(0.85, t))))
       ..addRRect(RRect.fromRectAndRadius(
-          Rect.fromLTRB(_e(11.15, t), _e(11.15, t), _e(16.4, t), _e(12.85, t)),
+          Rect.fromLTRB(_e(11, t), _e(11, t), _e(16.4, t), _e(13, t)),
           Radius.circular(_e(0.85, t))));
     canvas.drawPath(agujas, relleno);
   }
@@ -280,7 +282,8 @@ class _VencimientoPainter extends CustomPainter {
     final t = size.width;
     final p = _rrect(t, 3, 4.5, 21, 21, 2)
       // La banda de la cabecera del calendario.
-      ..addPath(_rrect(t, 3, 9.3, 21, 10.9, 0), Offset.zero)
+      // F2G-17 (124-01): banda de 2,0 px (era 1,6).
+      ..addPath(_rrect(t, 3, 9.1, 21, 11.1, 0), Offset.zero)
       // El signo de aviso: trazo y punto, huecos.
       ..addPath(_rrect(t, 11.1, 12.6, 12.9, 17, 0.9), Offset.zero)
       ..addPath(_circulo(t, 12, 19.1, 1.05), Offset.zero);
@@ -381,7 +384,8 @@ class _NegocioPainter extends CustomPainter {
     final p = _rrect(t, 3, 8, 21, 20.6, 2)
       // El asa: su aro exterior suma, su hueco recorta.
       ..addPath(_rrect(t, 8.4, 3.4, 15.6, 8.8, 1.6), Offset.zero)
-      ..addPath(_rrect(t, 10.2, 5.2, 13.8, 8.2, 1), Offset.zero)
+      // F2G-17 (124-01): el asa también a 2,0 px de trazo.
+      ..addPath(_rrect(t, 10.4, 5.4, 13.6, 8.2, 1), Offset.zero)
       // La banda central del cierre, hueca.
       ..addPath(_rrect(t, 3, 13.4, 21, 15.1, 0), Offset.zero);
     _silueta(canvas, color, p);
@@ -457,8 +461,10 @@ class _DosisPainter extends CustomPainter {
       ..style = PaintingStyle.stroke
       ..strokeWidth = _e(2.5, t)
       ..strokeCap = StrokeCap.round;
+    // F2G-17 (124-02): el mango nace DESDE la cazoleta (su
+    // borde llega a 15,5 en x), sin la rendija de 0,25.
     canvas.drawLine(
-      Offset(_e(13.5, t), _e(11.5, t)),
+      Offset(_e(14.8, t), _e(12.4, t)),
       Offset(_e(21, t), _e(5, t)),
       trazo,
     );

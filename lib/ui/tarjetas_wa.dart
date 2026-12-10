@@ -421,16 +421,23 @@ class _CajaImporteWa extends StatelessWidget {
           ),
           const SizedBox(width: 10),
           Expanded(
-            child: Text(
-              importe,
-              key: const ValueKey('importe_tarjeta_wa'),
-              softWrap: false,
-              overflow: TextOverflow.visible,
-              textAlign: TextAlign.right,
-              style: TextStyle(
-                color: solida ? Colors.white : _naranjaWa,
-                fontSize: 25,
-                fontWeight: FontWeight.w800,
+            // F2G-35: el importe ENCAJA en su caja
+            // (FittedBox dentro del Expanded) — con
+            // softWrap:false + overflow visible un importe
+            // largo se salía del lienzo.
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: Alignment.centerRight,
+              child: Text(
+                importe,
+                key: const ValueKey('importe_tarjeta_wa'),
+                softWrap: false,
+                textAlign: TextAlign.right,
+                style: TextStyle(
+                  color: solida ? Colors.white : _naranjaWa,
+                  fontSize: 25,
+                  fontWeight: FontWeight.w800,
+                ),
               ),
             ),
           ),
@@ -610,8 +617,9 @@ class TarjetaWaRecibo extends StatelessWidget {
         const SizedBox(height: 8),
         _FilaTarjetaWa(
           'Pagado hasta',
-          'Pagado hasta el ${fechaTarjetaWa(pagadoHastaIso)}',
-          valorVerde: true,
+          fechaTarjetaWa(pagadoHastaIso),
+          // F2G-35: la fecha va en blanco — el verde es la
+          // señal del dinero y una fecha no es un importe.
         ),
       ],
     );
@@ -961,7 +969,9 @@ class TarjetaWaRegaloCumple extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return _LienzoTarjetaWa(
-      tipo: 'Feliz cumpleaños',
+      // F2G-35: el saludo se dice una vez (el titular); el
+      // tipo del lienzo nombra el documento.
+      tipo: 'Mensualidad de regalo',
       hijos: [
         ClipRRect(
           borderRadius: BorderRadius.circular(14),
@@ -1132,17 +1142,25 @@ Future<bool> mostrarCompartirTarjetaWa(
   final messenger = ScaffoldMessenger.of(context);
   await showDialog<void>(
     context: context,
-    builder: (ctx) => AlertDialog(
+    builder: (ctx) => StatefulBuilder(
+      builder: (ctx, setLocal) => AlertDialog(
       content: SingleChildScrollView(child: tarjeta),
       actions: [
         TextButton(
-          onPressed: () => Navigator.of(ctx).pop(),
+          // F2G-35: «Cerrar» se bloquea mientras se comparte.
+          onPressed:
+              compartiendo ? null : () => Navigator.of(ctx).pop(),
           child: const Text('Cerrar'),
         ),
-        StatefulBuilder(
-          builder: (ctx, setLocal) => FilledButton.icon(
-            icon: const Icon(Icons.share_rounded, size: 18),
-            label: const Text('Compartir imagen'),
+        FilledButton.icon(
+            icon: compartiendo
+                ? const SizedBox(
+                    width: 18,
+                    height: 18,
+                    child: CircularProgressIndicator(strokeWidth: 2))
+                : const Icon(Icons.share_rounded, size: 18),
+            label: Text(
+                compartiendo ? 'Compartiendo…' : 'Compartir imagen'),
             onPressed: compartiendo
                 ? null
                 : () async {
@@ -1170,6 +1188,12 @@ Future<bool> mostrarCompartirTarjetaWa(
                         // como compartido.
                         compartio =
                             resultado.status == ShareResultStatus.success;
+                        // F2G-35: confirmación al volver de la
+                        // hoja del sistema.
+                        if (compartio) {
+                          mostrarSnackEnMessenger(
+                              messenger, 'Imagen compartida');
+                        }
                       });
                     } catch (_) {
                       mostrarSnackEnMessenger(
@@ -1178,9 +1202,9 @@ Future<bool> mostrarCompartirTarjetaWa(
                       setLocal(() => compartiendo = false);
                     }
                   },
-          ),
         ),
       ],
+      ),
     ),
   );
   return compartio;

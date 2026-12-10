@@ -141,7 +141,10 @@ class _LiquidacionesHistorialScreenState
       tituloPanel: 'Mes',
       opciones: [
         const OpcionSelector('', 'Todos'),
-        for (final m in _meses) OpcionSelector(m, _nombreMes(m)),
+        // F2G-18 (124-11): la forma CORTA documentada en este
+        // archivo (nombreMesBoton) — a 360 dp el nombre entero
+        // elidía el año.
+        for (final m in _meses) OpcionSelector(m, nombreMesBoton(m)),
       ],
       alCambiar: (v) => setState(() => _mes = v ?? ''),
     );
@@ -189,6 +192,8 @@ class _LiquidacionesHistorialScreenState
                   child: Text(
                     '${h['entrenador_nombre'] ?? 'Entrenador'}',
                     style: AppTexto.subtitulo,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
                   ),
                 ),
                 Text(
@@ -196,8 +201,10 @@ class _LiquidacionesHistorialScreenState
                       ? 'sin dato'
                       : '${fmtMonto(entregado)} $moneda',
                   // UI136-06: cifras tabulares (tnum).
-                  style: AppTexto.conTabulares(
-                      const TextStyle(fontWeight: FontWeight.w700)),
+                  // F2G-18 (124-12): con el TOKEN de cifra de la
+                  // casa, no un TextStyle desnudo sin tamaño/color.
+                  style: AppTexto.conTabulares(AppTexto.subtitulo
+                      .copyWith(fontWeight: FontWeight.w700)),
                 ),
                 const SizedBox(width: AppEspacio.sm),
                 // SL-5 G07-8: chip de estado de la casa
@@ -223,13 +230,25 @@ class _LiquidacionesHistorialScreenState
               style: AppTexto.conTabulares(AppTexto.metadato
                   .copyWith(
                       color: AppColores.textoSecundario(context))),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
             ),
             Text(
               '${fmtFecha('${h['creada_en'] ?? ''}')}'
               '${(h['nota'] as String?)?.isNotEmpty == true ? ' · ${h['nota']}' : ''}',
               style: AppTexto.metadato.copyWith(
                   color: AppColores.textoSecundario(context)),
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
             ),
+            // F2G-18 (124-14): la tarjeta sin detalle navegable
+            // lo DICE — no es idéntica a las tocables en silencio.
+            if (tid == null)
+              Text(
+                'Sin detalle disponible',
+                style: AppTexto.minuscula.copyWith(
+                    color: AppColores.textoSecundario(context)),
+              ),
           ],
         ),
       ),
@@ -241,9 +260,11 @@ class _LiquidacionesHistorialScreenState
     if (!AuthService().isOwner) {
       return Scaffold(
         appBar: appBarIron(context, 'Últimas liquidaciones'),
-        body: const Center(
-            child: Text(
-                'Solo el dueño puede ver el historial de liquidaciones.')),
+        body: const EstadoVacio(
+            icono: Icons.lock_rounded,
+            titulo: 'Solo el dueño',
+            subtitulo:
+                'Solo el dueño puede ver el historial de liquidaciones.'),
       );
     }
     final visibles = _visibles;
@@ -270,7 +291,9 @@ class _LiquidacionesHistorialScreenState
               ),
                   ),
                 ),
-                if (_meses.length > 1) ...[
+                // F2G-18 (124-11): el selector no aparece y
+                // desaparece con los datos: estable si hay meses.
+                if (_meses.isNotEmpty) ...[
                   const SizedBox(width: AppEspacio.sm),
                   Flexible(child: _selectorMes()),
                 ],
@@ -290,14 +313,36 @@ class _LiquidacionesHistorialScreenState
                     onRefresh: _cargar,
                     child: visibles.isEmpty
                         ? ListView(
-                            // 1.36 H-B3 (136-812): el vacío
-                            // con la primitiva de la casa.
-                            children: const [
-                              EstadoVacio(
-                                icono: Icons.receipt_long_rounded,
-                                titulo:
-                                    'Sin liquidaciones que mostrar.',
-                              ),
+                            children: [
+                              // F2G-18 (124-09): el vacío distingue
+                              // nunca-hubo de búsqueda/mes sin
+                              // coincidencias, con su salida.
+                              if (_busquedaCtrl.text.trim().isNotEmpty)
+                                EstadoVacio(
+                                  icono: Icons.search_off_rounded,
+                                  titulo:
+                                      'Sin liquidaciones para esa búsqueda.',
+                                  textoAccion: 'Limpiar búsqueda',
+                                  onAccion: () {
+                                    _busquedaCtrl.clear();
+                                    setState(() {});
+                                  },
+                                )
+                              else if (_mes.isNotEmpty)
+                                EstadoVacio(
+                                  icono: Icons.receipt_long_rounded,
+                                  titulo:
+                                      'Sin liquidaciones en ese mes.',
+                                  textoAccion: 'Ver todos los meses',
+                                  onAccion: () =>
+                                      setState(() => _mes = ''),
+                                )
+                              else
+                                const EstadoVacio(
+                                  icono: Icons.receipt_long_rounded,
+                                  titulo:
+                                      'Todavía no hay liquidaciones.',
+                                ),
                             ],
                           )
                         : ListView.builder(

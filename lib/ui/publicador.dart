@@ -16,6 +16,7 @@
 library;
 
 import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../auth.dart';
 import 'app_bar.dart';
@@ -106,6 +107,29 @@ class _PublicadorScreenState extends State<PublicadorScreen> {
   late int _segmento =
       widget.segmentoInicial == 1 ? 1 : 0;
 
+  // F2G-28: el párrafo que explica el Publicador se enseña
+  // hasta el primer uso; después colapsa para siempre
+  // (preferencia persistida) y también cede con el teclado.
+  bool _explicacionVista = false;
+
+  @override
+  void initState() {
+    super.initState();
+    SharedPreferences.getInstance().then((prefs) {
+      if (mounted) {
+        setState(() => _explicacionVista =
+            prefs.getBool('publicador_explicacion_vista') ?? false);
+      }
+    });
+  }
+
+  void _marcarExplicacionVista() {
+    if (_explicacionVista) return;
+    setState(() => _explicacionVista = true);
+    SharedPreferences.getInstance().then((prefs) =>
+        prefs.setBool('publicador_explicacion_vista', true));
+  }
+
   // P-GES-68: un enlace hondo que llega con la pantalla YA
   // montada (p. ej. desde el hub de Comunicación) cambia el
   // segmento: antes segmentoInicial solo se leía al nacer y
@@ -157,16 +181,28 @@ class _PublicadorScreenState extends State<PublicadorScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                const Text(
-                  'Un solo sitio para hablar con tus '
-                  'clientes. El anuncio sale en la portada '
-                  'de su app; el aviso llega a su centro '
-                  'de avisos.',
-                  style: AppTexto.secundario,
-                ),
-                const SizedBox(height: AppEspacio.md),
+                // F2G-28: la explicación vive solo hasta el
+                // primer uso y cede cuando el teclado ocupa
+                // la pantalla.
+                if (!_explicacionVista &&
+                    MediaQuery.viewInsetsOf(context).bottom == 0) ...[
+                  const Text(
+                    'Un solo sitio para hablar con tus '
+                    'clientes. El anuncio sale en la portada '
+                    'de su app; el aviso llega a su centro '
+                    'de avisos.',
+                    style: AppTexto.secundario,
+                  ),
+                  const SizedBox(height: AppEspacio.md),
+                ],
                 SegmentedButton<int>(
-                  segments: const [
+                  style: const ButtonStyle(
+                  // F2G-13 (129-14): suelo de 48 dp como el que
+                  // por_decidir.dart ya declara.
+                  minimumSize:
+                      WidgetStatePropertyAll(Size(64, 48)),
+                ),
+                segments: const [
                     ButtonSegment(
                       value: 0,
                       icon: Icon(Icons.campaign_rounded),
@@ -179,8 +215,12 @@ class _PublicadorScreenState extends State<PublicadorScreen> {
                     ),
                   ],
                   selected: {_segmento},
-                  onSelectionChanged: (s) =>
-                      setState(() => _segmento = s.first),
+                  onSelectionChanged: (s) {
+                    // F2G-28: cambiar de segmento ES el primer
+                    // uso — la explicación ya cumplió.
+                    _marcarExplicacionVista();
+                    setState(() => _segmento = s.first);
+                  },
                 ),
               ],
             ),

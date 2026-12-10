@@ -164,6 +164,9 @@ class PestanaProgreso extends StatefulWidget {
 class _PestanaProgresoState extends State<PestanaProgreso> {
   List<Medicion> _mediciones = [];
   bool _cargando = true;
+  // F2G-26: la lista de mediciones pagina de 20 en 20 con
+  // «Ver más» — fuera el corte silencioso a 20.
+  int _visiblesProgreso = 20;
   String? _error;
   // 1.28 (M4-A12): diálogos de medición en curso — dos
   // toques apilaban dos formularios/confirmaciones.
@@ -392,6 +395,22 @@ class _PestanaProgresoState extends State<PestanaProgreso> {
                 style: AppTexto.secundario,
               ),
             ),
+          // F2G-26: «Registrar medición» va ARRIBA, antes del
+          // Plan y de los gráficos — es la acción de la pestaña.
+          if (_mediciones.isNotEmpty &&
+              (PermisosEntrenador().canRecordMeasurements ||
+                  AuthService().isOwner)) ...[
+            SizedBox(
+              width: double.infinity,
+              child: ElevatedButton.icon(
+                icon: const Icon(Icons.add_rounded),
+                label: const Text('Registrar medición'),
+                onPressed: () =>
+                    _mostrarFormulario(context, null),
+              ),
+            ),
+            const SizedBox(height: 16),
+          ],
           // Botón de plan nutricional
           Card(
             child: ListTile(
@@ -483,24 +502,19 @@ class _PestanaProgresoState extends State<PestanaProgreso> {
               GraficoMetricaGestion(
                   titulo: titulo, unidad: 'cm', puntos: serie),
               const SizedBox(height: 16),
-            ],
-
-          // Botón registrar (solo con permiso). Con la
-          // lista vacía no se pinta: la acción vive en el
-          // EstadoVacio (F6-08), para no duplicar botones.
-          if (_mediciones.isNotEmpty &&
-              (PermisosEntrenador().canRecordMeasurements ||
-                  AuthService().isOwner))
-            SizedBox(
-              width: double.infinity,
-              child: ElevatedButton.icon(
-                icon: const Icon(Icons.add_rounded),
-                label: const Text('Registrar medición'),
-                onPressed: () =>
-                    _mostrarFormulario(context, null),
+            ] else if (serie.length == 1) ...[
+              // F2G-26: con 1 punto no hay evolución que pintar,
+              // pero el hueco dice cuántos faltan en vez de
+              // desaparecer en silencio.
+              Tarjeta(
+                child: Text(
+                  '$titulo: hay 1 medición registrada; falta 1 más '
+                  'para ver la evolución.',
+                  style: AppTexto.secundario,
+                ),
               ),
-            ),
-          const SizedBox(height: 16),
+              const SizedBox(height: 16),
+            ],
 
           // Lista de mediciones
           if (_mediciones.isEmpty)
@@ -518,21 +532,30 @@ class _PestanaProgresoState extends State<PestanaProgreso> {
             )
           else ...[
             ..._mediciones
-                .take(20)
+                .take(_visiblesProgreso)
                 .map((m) => _buildMedicionCard(m)),
-            // F6-08/F6-21: el corte a 20 se decía en
-            // silencio; ahora se cuenta.
-            if (_mediciones.length > 20)
+            // F2G-26: paginación real — «Ver más» trae las
+            // siguientes 20 en vez de un corte contado en una nota.
+            if (_mediciones.length > _visiblesProgreso) ...[
               Padding(
                 padding: const EdgeInsets.only(top: AppEspacio.sm),
                 child: Text(
-                  'Mostrando las 20 más recientes de '
+                  'Mostrando las $_visiblesProgreso más recientes de '
                   '${_mediciones.length} mediciones.',
                   textAlign: TextAlign.center,
                   style: AppTexto.metadato.copyWith(
                       color: AppColores.textoSecundario(context)),
                 ),
               ),
+              SizedBox(
+                width: double.infinity,
+                child: TextButton(
+                  onPressed: () => setState(
+                      () => _visiblesProgreso += 20),
+                  child: const Text('Ver más mediciones'),
+                ),
+              ),
+            ],
           ],
         ],
         ),
@@ -632,7 +655,7 @@ class _PestanaProgresoState extends State<PestanaProgreso> {
       builder: (ctx) => DialogoApp(
         titulo: m.pesoKg == null
             ? 'Medición sin peso'
-            : '${m.pesoKg!.toStringAsFixed(1)} kg',
+            : '${_fmt1(m.pesoKg!)} kg',
         contenido: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,

@@ -246,7 +246,9 @@ class DialogoConfirmarInscripcion extends StatelessWidget {
                 ),
               ),
             ] else ...[
-              // Monto protagonista.
+              // Monto protagonista (F2G-02/118-13: con la misma
+              // guarda trim que el resto de filas del diálogo).
+              if (montoTxt.trim().isNotEmpty)
               Text(
                 montoTxt,
                 textAlign: TextAlign.center,
@@ -269,7 +271,8 @@ class DialogoConfirmarInscripcion extends StatelessWidget {
             const SizedBox(height: AppEspacio.md),
             Divider(color: AppColores.borde(context), height: 1),
             const SizedBox(height: AppEspacio.sm),
-            _filaDato(context, Icons.person_rounded, 'Nombre', nombre),
+            if (nombre.trim().isNotEmpty)
+              _filaDato(context, Icons.person_rounded, 'Nombre', nombre),
             if (!esCasa && periodoEtiqueta.trim().isNotEmpty)
               _filaDato(context, Icons.calendar_month_rounded,
                   'Período', periodoEtiqueta),

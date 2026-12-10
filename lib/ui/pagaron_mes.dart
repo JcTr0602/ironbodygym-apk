@@ -190,19 +190,6 @@ class _PagaronMesScreenState extends State<PagaronMesScreen> {
             'foto_storage': porId[id]!['foto_storage'],
             'sin_datos': false,
           }
-        else
-          {
-            // La regla de NominaCalc CONSERVA en la base al cliente
-            // sin fila en el espejo (sync incompleta): la lista lo
-            // muestra como marcador para que las filas y la cifra
-            // coincidan, sin navegar a una ficha vacía.
-            'id': id,
-            'nombre': 'Cliente $id',
-            'pagado_hasta': null,
-            'foto_local': null,
-            'foto_storage': null,
-            'sin_datos': true,
-          },
     ];
     lista.sort(compararPorNombre);
     if (mounted) {
@@ -219,6 +206,9 @@ class _PagaronMesScreenState extends State<PagaronMesScreen> {
   /// fila («Vence hoy», «Vence en N días», «Venció hace N
   /// días»); sin chip si faltan más de 7 días o no hay fecha.
   Widget _chipVencePronto(String? pagadoHasta) {
+    // F2G-23 (126-15): en un mes pasado no hay chip de presente
+    // («Vence hoy» calculado contra hoy en una vista histórica).
+    if (!_esMesActual) return const SizedBox.shrink();
     final d = diasRestantes(pagadoHasta);
     if (d == null || d > 7) return const SizedBox.shrink();
     final (texto, color) = d < 0
@@ -321,20 +311,30 @@ class _PagaronMesScreenState extends State<PagaronMesScreen> {
                         onReintentar: _cargar,
                       )
                     : _filas.isEmpty
-                    ? EstadoVacio(
-                        icono: Icons.payments_rounded,
-                        titulo: _esMesActual
-                            ? 'Nadie ha pagado este mes'
-                            : 'Nadie pagó ese mes',
-                        subtitulo: _esMesActual
-                            ? 'Los clientes que paguen aparecerán aquí'
-                            : null)
+                    ? RefrescoIron(
+                        onRefresh: _actualizar,
+                        child: ListView(children: [
+                          EstadoVacio(
+                              icono: Icons.payments_rounded,
+                              titulo: _esMesActual
+                                  ? 'Nadie ha pagado este mes'
+                                  : 'Nadie pagó ese mes',
+                              subtitulo: _esMesActual
+                                  ? 'Los clientes que paguen aparecerán aquí'
+                                  : null),
+                        ]),
+                      )
                     : _visibles.isEmpty
-                        ? EstadoVacio(
-                            icono: Icons.search_off_rounded,
-                            titulo: 'Sin resultados',
-                            subtitulo:
-                                'Nadie de la lista coincide con «${_q.trim()}»')
+                        ? RefrescoIron(
+                            onRefresh: _actualizar,
+                            child: ListView(children: [
+                              EstadoVacio(
+                                  icono: Icons.search_off_rounded,
+                                  titulo: 'Sin resultados',
+                                  subtitulo:
+                                      'Nadie de la lista coincide con «${_q.trim()}»'),
+                            ]),
+                          )
                         : RefrescoIron(
                         onRefresh: _actualizar,
                         child: ListView.builder(
@@ -343,10 +343,10 @@ class _PagaronMesScreenState extends State<PagaronMesScreen> {
                           // el título (canónico) con las filas
                           // (solo sin búsqueda activa).
                           itemCount: _visibles.length +
-                              (_q.trim().isEmpty &&
-                                      _totalCanonico > _filas.length
-                                  ? 1
-                                  : 0),
+                              // F2G-23 (126-12): la nota que
+                              // reconcilia título y filas NO
+                              // desaparece al buscar.
+                              (_totalCanonico > _filas.length ? 1 : 0),
                           itemBuilder: (ctx, i) {
                             if (i == _visibles.length) {
                               return Padding(
@@ -354,8 +354,9 @@ class _PagaronMesScreenState extends State<PagaronMesScreen> {
                                     AppEspacio.lg),
                                 child: Text(
                                   '+ ${_totalCanonico - _filas.length} '
-                                  'con privacidad reservada, '
-                                  'incluidos en tu base de nómina.',
+                                  'que no se muestran aquí (privacidad '
+                                  'reservada o datos aún sin descargar) '
+                                  'y sí cuentan en tu base de nómina.',
                                   style: AppTexto.secundario,
                                   textAlign: TextAlign.center,
                                 ),

@@ -253,8 +253,9 @@ class TarjetaDescargaHeroe extends StatelessWidget {
 /// El anillo de progreso con la cifra dentro. Con
 /// porcentaje, arco determinado pintado con
 /// CustomPainter (drawArc); sin porcentaje, arco
-/// indeterminado que gira. La cifra va en FittedBox:
-/// con la fuente del sistema grande no desborda.
+/// indeterminado que gira. La cifra va con suelo de
+/// tamaño (F2G-34): compensa la escala de texto del
+/// sistema y nunca baja de 28 px lógicos.
 class AnilloProgresoActualizacion extends StatefulWidget {
   const AnilloProgresoActualizacion({
     super.key,
@@ -369,17 +370,33 @@ class _AnilloProgresoActualizacionState
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     if (pct != null)
-                      FittedBox(
-                        fit: BoxFit.scaleDown,
-                        child: Text(
-                          '$pct %',
-                          style: textoTema.displaySmall?.copyWith(
-                            color: widget.colorTexto,
-                            fontWeight: FontWeight.w700,
-                            fontFeatures: const [
-                              FontFeature.tabularFigures()
-                            ],
-                          ),
+                      // F2G-34: la cifra con SUELO de tamaño —
+                      // fuera el FittedBox scaleDown que podía
+                      // encogerla sin límite con la fuente del
+                      // sistema grande. El tamaño compensa la
+                      // escala de texto (la cifra se pinta
+                      // siempre igual dentro del anillo) y
+                      // nunca baja de 28.
+                      Text(
+                        '$pct %',
+                        style: textoTema.displaySmall?.copyWith(
+                          fontSize: math.max(
+                              28.0,
+                              (textoTema.displaySmall?.fontSize ?? 36) /
+                                  math.max(
+                                      1.0,
+                                      MediaQuery.textScalerOf(context)
+                                          .scale(1.0))),
+                          // F2G-34: en pausa el % se atenúa
+                          // COMO el arco (antes solo el arco
+                          // bajaba y la cifra quedaba viva).
+                          color: widget.atenuado
+                              ? widget.colorTexto.withValues(alpha: 0.55)
+                              : widget.colorTexto,
+                          fontWeight: FontWeight.w700,
+                          fontFeatures: const [
+                            FontFeature.tabularFigures()
+                          ],
                         ),
                       ),
                     Text(

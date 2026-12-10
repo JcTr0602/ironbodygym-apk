@@ -197,12 +197,13 @@ class _EditorFotoDialogState extends State<EditorFotoDialog>
   Future<String?> _ofrecerFallo() {
     return showDialog<String>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('No se pudo aplicar el recorte'),
-        content: const Text(
+      barrierDismissible: false,
+      builder: (ctx) => DialogoApp(
+        titulo: 'No se pudo aplicar el recorte',
+        contenido: const Text(
             'Puedes reintentar, o usar la foto completa sin '
             'recortar.'),
-        actions: [
+        acciones: [
           TextButton(
             onPressed: () => Navigator.of(ctx).pop('cancelar'),
             child: const Text('Seguir ajustando'),
@@ -226,15 +227,18 @@ class _EditorFotoDialogState extends State<EditorFotoDialog>
   Future<void> _ofrecerFalloPreparacion() async {
     final accion = await showDialog<String>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('No se pudo preparar la foto'),
-        content: const Text(
+      barrierDismissible: false,
+      builder: (ctx) => DialogoApp(
+        titulo: 'No se pudo preparar la foto',
+        contenido: const Text(
             'La foto no se pudo procesar para recortarla. '
             'Puedes reintentar la preparación o usar la foto '
             'completa sin recortar.'),
-        actions: [
+        acciones: [
           TextButton(
-            onPressed: () => Navigator.of(ctx).pop('quedarse'),
+            // F2G-05 (119-03): «Cancelar» SALE, como el Cancelar
+            // del editor — la misma palabra, el mismo efecto.
+            onPressed: () => Navigator.of(ctx).pop('salir'),
             child: const Text('Cancelar'),
           ),
           TextButton(
@@ -249,6 +253,10 @@ class _EditorFotoDialogState extends State<EditorFotoDialog>
       ),
     );
     if (!mounted) return;
+    if (accion == 'salir') {
+      Navigator.of(context).pop(null);
+      return;
+    }
     if (accion == 'completa') {
       _salir(widget.foto);
       return;
@@ -384,7 +392,12 @@ class _EditorFotoDialogState extends State<EditorFotoDialog>
             height: altoMarco,
             decoration: BoxDecoration(
               border: Border.all(
-                  color: AppColores.naranja, width: 2),
+                  // F2G-05 (119-04): preparando o en fallo el marco
+                  // NO se presenta como editable (borde de error).
+                  color: _preparacionFallo
+                      ? AppColores.error
+                      : AppColores.naranja,
+                  width: 2),
               borderRadius:
                   BorderRadius.circular(AppRadio.md),
             ),
@@ -475,7 +488,7 @@ class _EditorFotoDialogState extends State<EditorFotoDialog>
                 child: Center(
                   child: Container(
                     constraints:
-                        const BoxConstraints(maxWidth: 230),
+                        const BoxConstraints(maxWidth: 300),
                     padding: const EdgeInsets.symmetric(
                         horizontal: AppEspacio.md,
                         vertical: AppEspacio.sm),
@@ -495,10 +508,7 @@ class _EditorFotoDialogState extends State<EditorFotoDialog>
                         ),
                         SizedBox(width: 8),
                         Flexible(
-                          child: Text(
-                            'Aplicando el recorte…',
-                            overflow: TextOverflow.ellipsis,
-                          ),
+                          child: Text('Aplicando el recorte…'),
                         ),
                       ],
                     ),
