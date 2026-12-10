@@ -5370,6 +5370,13 @@ class SyncEngine {
       // confirmar nada: la corrida queda parcial con su
       // motivo, no «completa».
       if (_sinSesionEnCorrida) {
+        // 1.48 (F1C-07): la vía de BANDERA también persiste el
+        // error de sesión, como run()/pull()/el alcance y la
+        // propia rama de excepción de este push() — antes solo
+        // anotaba el diario y, con el registro previo limpio, la
+        // UI seguía enseñando «al día» con la sesión muerta.
+        await _persistirErrorCorrida(
+            codigo: 'sesion_invalida', pierna: 'sesion');
         _diarioVeredicto(EstadoCorrida.parcial,
             subidos: subidos,
             bajados: bajados,
@@ -5415,6 +5422,9 @@ class SyncEngine {
       corrio: true,
       subidos: subidos,
       bajados: bajados,
+      // 1.48 (F1C-07): el resultado también declara la sesión
+      // muerta detectada por bandera en esta corrida.
+      error: _sinSesionEnCorrida ? mensajeSesionInvalida : null,
       pendientesRestantes: conteo.total,
       esperandoConfirmacion: conteo.esperandoConfirmacion,
       porSubir: conteo.porSubir,
