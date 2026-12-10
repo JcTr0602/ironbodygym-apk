@@ -5596,10 +5596,32 @@ Map<String, dynamic> antesEdicionCliente(
 /// las juzga la regla cubana; un «internacional» que
 /// empieza por 53 sería un cubano mal tecleado, no un
 /// extranjero.
+/// F1A-12 (1.48): forma de carnet cubano — 11 dígitos cuyos 6
+/// primeros son una fecha de nacimiento válida (AAMMDD). Un carnet
+/// que empieza por 9 (nacidos en los 90) cumplía la forma
+/// «internacional» y salía como número wa.me del cliente migrado.
+bool esFormaCarnetCubano(String digitos) {
+  final d = digitos.replaceAll(RegExp(r'[^0-9]'), '');
+  if (d.length != 11) return false;
+  final yy = int.tryParse(d.substring(0, 2));
+  final mm = int.tryParse(d.substring(2, 4));
+  final dd = int.tryParse(d.substring(4, 6));
+  if (yy == null || mm == null || dd == null) return false;
+  if (mm < 1 || mm > 12 || dd < 1) return false;
+  const diasMes = [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+  if (mm == 2 && dd == 29) {
+    // Bisiesto en 19YY o en 20YY basta para dar la forma por válida.
+    return yy % 4 == 0;
+  }
+  return dd <= diasMes[mm - 1];
+}
+
 bool esTelefonoInternacional(String v) {
   final d = v.replaceAll(RegExp(r'[^0-9]'), '');
   if (d.length < 9 || d.length > 15) return false;
   if (d.startsWith('0') || d.startsWith('53')) return false;
+  // F1A-12: un carnet cubano nunca es un teléfono internacional.
+  if (esFormaCarnetCubano(d)) return false;
   return true;
 }
 
