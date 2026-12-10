@@ -1800,6 +1800,17 @@ bool esVentaSuplementoAnulada(Map<String, dynamic> v) {
 /// efectivo en gaveta ni «Pendiente a entregar». Sin método
 /// (filas legado) se asume efectivo, como en cobradoHoyPorMetodo.
 /// PURO.
+/// F1A-03 (1.48): lectura filtrada ÚNICA de ventas CUP vivas —
+/// ventasSuplementosCup() sin las anuladas (guarda canónica
+/// esVentaSuplementoAnulada). Todo agregado/conteo que suma
+/// ingreso lee por aquí, para que ningún lector futuro nazca
+/// sin la guarda (los lectores de pendiente conservan además
+/// sus guardas propias por categoría).
+Future<List<Map<String, dynamic>>> ventasSuplementosCupVivas() async =>
+    (await ventasSuplementosCup())
+        .where((v) => !esVentaSuplementoAnulada(v))
+        .toList();
+
 bool esVentaSuplementoTransferencia(Map<String, dynamic> v) =>
     '${v['metodo'] ?? 'efectivo'}'.trim().toLowerCase() ==
     'transferencia';
@@ -2261,6 +2272,8 @@ Future<double> montoCobradoCupOpConPrecios(
       // la comparación exacta devolvía 0 para una venta legada
       // sin moneda que su gemela CUP sí valora.
       if (LocalDb.monedaDe(v) != 'CUP') return 0;
+      // F1A-03: una venta anulada no se valora al saldar su fiado.
+      if (esVentaSuplementoAnulada(v)) return 0;
       return totalVentaCup(v);
     } catch (_) {
       return 0;
@@ -6726,6 +6739,8 @@ Future<int> conteoPagosDia(int? telegramId, {String? fecha}) async {
   // fecha del espejo y su op seguiría contando por la cola).
   for (final v in await LocalDb.instance.allMirror('ventas_suplementos')) {
     notaUuid(v);
+    // F1A-03 (F1-04-05): una venta anulada no es operación del día.
+    if (esVentaSuplementoAnulada(v)) continue;
     if (LocalDb.normalizarTelegramId(v['registrado_por']) == telegramId &&
         fechaNegocioHabana(v['fecha']) == hoy) {
       n++;
@@ -7008,7 +7023,7 @@ Future<List<Map<String, dynamic>>> historialTurno(int? telegramId,
   // efectivo): método efectivo y gaveta por registrado_por,
   // la misma atribución de miTurnoHoy; el fiado sin saldar
   // queda fuera por el propio helper.
-  for (final v in await ventasSuplementosCup()) {
+  for (final v in await ventasSuplementosCupVivas()) {
     if (LocalDb.normalizarTelegramId(v['registrado_por']) !=
         telegramId) {
       continue;
@@ -7296,7 +7311,7 @@ Future<Map<String, dynamic>> resumenSemanal() async {
   // suplementos (el Panel sí los cuenta; sin este bucle las dos
   // cifras de «la semana» no cuadraban). ventasSuplementosCup
   // ya excluye el fiado sin saldar; aquí se excluye la anulada.
-  for (final v in await ventasSuplementosCup()) {
+  for (final v in await ventasSuplementosCupVivas()) {
     if (esVentaSuplementoAnulada(v)) continue;
     if (fechaNegocioHabana(v['fecha']).compareTo(inicio) >= 0) {
       cobrado += totalVentaCup(v);
@@ -7427,7 +7442,7 @@ Future<double> cobradoMes(int? telegramId) async {
       t += (d['total'] as num?)?.toDouble() ?? 0;
     }
   }
-  for (final v in await ventasSuplementosCup()) {
+  for (final v in await ventasSuplementosCupVivas()) {
     if (LocalDb.normalizarTelegramId(v['registrado_por']) != telegramId) continue;
     if (fechaNegocioHabana(v['fecha']).startsWith(pref)) {
       t += totalVentaCup(v);
@@ -7469,7 +7484,7 @@ Future<double> ingresosHoyPorEntrenador(int? telegramId) async {
       t += (d['total'] as num?)?.toDouble() ?? 0;
     }
   }
-  for (final v in await ventasSuplementosCup()) {
+  for (final v in await ventasSuplementosCupVivas()) {
     if (LocalDb.normalizarTelegramId(v['registrado_por']) != telegramId) continue;
     if (fechaNegocioHabana(v['fecha']) == hoy) {
       t += totalVentaCup(v);
@@ -7517,7 +7532,7 @@ Future<double> ingresosSemanaPorEntrenador(int? telegramId) async {
       }
     }
   }
-  for (final v in await ventasSuplementosCup()) {
+  for (final v in await ventasSuplementosCupVivas()) {
     if (LocalDb.normalizarTelegramId(v['registrado_por']) != telegramId) continue;
     final dia = fechaNegocioHabana(v['fecha']);
     if (dia.isNotEmpty) {
@@ -7584,7 +7599,7 @@ Future<Map<String, double>> ingresosPorMetodoEntrenador(
       }
     }
   }
-  for (final v in await ventasSuplementosCup()) {
+  for (final v in await ventasSuplementosCupVivas()) {
     if (LocalDb.normalizarTelegramId(v['registrado_por']) != telegramId) continue;
     if (fechaNegocioHabana(v['fecha']).startsWith(pref)) {
       suplementos += totalVentaCup(v);
@@ -7635,7 +7650,7 @@ Future<Map<String, double>> ingresosPorTipoEntrenador(
       diario += (d['total'] as num?)?.toDouble() ?? 0;
     }
   }
-  for (final v in await ventasSuplementosCup()) {
+  for (final v in await ventasSuplementosCupVivas()) {
     if (LocalDb.normalizarTelegramId(v['registrado_por']) != telegramId) continue;
     if (fechaNegocioHabana(v['fecha']).startsWith(pref)) {
       suplementos += totalVentaCup(v);
@@ -7692,7 +7707,7 @@ Future<Map<String, Map<String, dynamic>>> mejorPeorDiaEntrenador(
           (porDia[dia] ?? 0) + ((d['total'] as num?)?.toDouble() ?? 0);
     }
   }
-  for (final v in await ventasSuplementosCup()) {
+  for (final v in await ventasSuplementosCupVivas()) {
     if (LocalDb.normalizarTelegramId(v['registrado_por']) != telegramId) continue;
     final f = '${v['fecha'] ?? ''}';
     final dia = fechaNegocioHabana(f);
@@ -8548,7 +8563,7 @@ Future<
     diario += (d['total'] as num?)?.toDouble() ?? 0;
     n++;
   }
-  for (final v in await ventasSuplementosCup()) {
+  for (final v in await ventasSuplementosCupVivas()) {
     if (fechaNegocioHabana(v['fecha']) == fechaIso) {
       suplementos += totalVentaCup(v);
       n++;
@@ -9046,7 +9061,7 @@ Future<double> ingresosMesAnterior() async {
       t += (d['total'] as num?)?.toDouble() ?? 0;
     }
   }
-  for (final v in await ventasSuplementosCup()) {
+  for (final v in await ventasSuplementosCupVivas()) {
     if (fechaNegocioHabana(v['fecha']).startsWith(pref)) {
       t += totalVentaCup(v);
     }
@@ -9095,7 +9110,7 @@ Future<Map<String, double>> ingresosPorMetodo() async {
       }
     }
   }
-  for (final v in await ventasSuplementosCup()) {
+  for (final v in await ventasSuplementosCupVivas()) {
     if (fechaNegocioHabana(v['fecha']).startsWith(pref)) {
       suplementos += totalVentaCup(v);
     }
@@ -9133,7 +9148,7 @@ Future<Map<String, double>> ingresosPorTipo() async {
       diario += (d['total'] as num?)?.toDouble() ?? 0;
     }
   }
-  for (final v in await ventasSuplementosCup()) {
+  for (final v in await ventasSuplementosCupVivas()) {
     if (fechaNegocioHabana(v['fecha']).startsWith(pref)) {
       suplementos += totalVentaCup(v);
     }
@@ -9190,7 +9205,7 @@ Future<Map<String, Map<String, dynamic>>> mejorPeorDia() async {
           (porDia[dia] ?? 0) + ((d['total'] as num?)?.toDouble() ?? 0);
     }
   }
-  for (final v in await ventasSuplementosCup()) {
+  for (final v in await ventasSuplementosCupVivas()) {
     final f = '${v['fecha'] ?? ''}';
     final dia = fechaNegocioHabana(f);
     if (dia.startsWith(pref)) {
@@ -9288,7 +9303,7 @@ Future<List<Map<String, dynamic>>> ingresosUltimos30Dias() async {
       .mirrorPorFecha('pagos', 'fecha', desdeIso, hastaIso);
   final diarios = await LocalDb.instance
       .mirrorPorFecha('pagos_diarios', 'fecha', desdeIso, hastaIso);
-  final suplementos = await ventasSuplementosCup();
+  final suplementos = await ventasSuplementosCupVivas();
   // Agrupar por día en Dart (datasets ya acotados a 30 días).
   final porDia = <String, double>{};
   // Ronda 3-9 #7: Casa nunca suma (extensión del #2).
@@ -9410,7 +9425,7 @@ Future<List<Map<String, dynamic>>> rankingEntrenadores() async {
           (porEntrenador[ent] ?? 0) + ((d['total'] as num?)?.toDouble() ?? 0);
     }
   }
-  for (final v in await ventasSuplementosCup()) {
+  for (final v in await ventasSuplementosCupVivas()) {
     if (fechaNegocioHabana(v['fecha']).startsWith(pref)) {
       // Nº 87: venta a cuenta de prueba (si la fila trae el
       // cliente) no acredita.
@@ -9555,7 +9570,7 @@ Future<double> ingresosMes() async {
       .mirrorPorFecha('pagos_diarios', 'fecha', desde, hasta)) {
     t += (d['total'] as num?)?.toDouble() ?? 0;
   }
-  for (final v in await ventasSuplementosCup()) {
+  for (final v in await ventasSuplementosCupVivas()) {
     if (fechaNegocioHabana(v['fecha']).startsWith(pref)) {
       t += totalVentaCup(v);
     }
@@ -9611,7 +9626,7 @@ Future<Map<String, double>> ingresosPorDia(
           (porDia[dia] ?? 0) + ((d['total'] as num?)?.toDouble() ?? 0);
     }
   }
-  for (final v in await ventasSuplementosCup()) {
+  for (final v in await ventasSuplementosCupVivas()) {
     final dia = fechaNegocioHabana(v['fecha']);
     if (dia.isNotEmpty && enVentana(dia)) {
       porDia[dia] = (porDia[dia] ?? 0) + totalVentaCup(v);
@@ -9736,7 +9751,7 @@ Future<FotoIngresos> fotoIngresosDashboard() async {
       }
     }
   }
-  for (final v in await ventasSuplementosCup()) {
+  for (final v in await ventasSuplementosCupVivas()) {
     notaUuid(v);
     // Nº 87: venta a cuenta de prueba (la fila la trae solo si
     // el comprador es cliente) no es ingreso del negocio.
@@ -10001,7 +10016,7 @@ Future<double> ingresosHoy() async {
       .mirrorPorFecha('pagos_diarios', 'fecha', hoy, hoy)) {
     t += (d['total'] as num?)?.toDouble() ?? 0;
   }
-  for (final v in await ventasSuplementosCup()) {
+  for (final v in await ventasSuplementosCupVivas()) {
     if (fechaNegocioHabana(v['fecha']) == hoy) {
       t += totalVentaCup(v);
     }
@@ -10037,7 +10052,7 @@ Future<double> ingresosSemana() async {
     t += (d['total'] as num?)?.toDouble() ?? 0;
   }
   // v1.3.2 (Argón #5): incluir suplementos en CUP como en ingresosHoy/Mes.
-  for (final v in await ventasSuplementosCup()) {
+  for (final v in await ventasSuplementosCupVivas()) {
     final dia = fechaNegocioHabana(v['fecha']);
     if (dia.isNotEmpty) {
       if (dia.compareTo(desdeIso) >= 0 && dia.compareTo(hoyIso) <= 0) {
@@ -10197,7 +10212,7 @@ Future<List<Map<String, dynamic>>> pagosEntreFechas(
     }
   }
   // v1.3.2 (Argón #5): incluir suplementos en CUP en el desglose.
-  for (final v in await ventasSuplementosCup()) {
+  for (final v in await ventasSuplementosCupVivas()) {
     final dia = fechaNegocioHabana(v['fecha']);
     if (dia.isNotEmpty) {
       if (dia.compareTo(desdeIso) >= 0 &&
