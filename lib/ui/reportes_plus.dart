@@ -24,6 +24,7 @@ import 'package:flutter/material.dart';
 import 'package:uuid/uuid.dart';
 
 import '../auth.dart';
+import '../carga_honesta.dart';
 import '../invitados.dart' show InvitadosService;
 import '../localdb.dart';
 import '../negocio.dart';
@@ -118,6 +119,24 @@ class _ReportesPlusScreenState extends State<ReportesPlusScreen> {
   bool _verVencidos = false;
   Set<String> _conOpPendiente = {};
 
+  /// P-GES-50 (1.48): cada APOYO de la bandeja con su
+  /// propio estado del contrato de carga honesta
+  /// (P-GES-08): cargando/datos/error por fuente y
+  /// reintento propio. Un apoyo en error conserva su
+  /// último dato bueno y NO tumba la bandeja; antes las
+  /// cuatro lecturas tolerantes tragaban el fallo en
+  /// silencio (`catch (_) {}`) y su pieza «simplemente no
+  /// se pintaba», indistinguible de «no hay».
+  final _fConvertidos = CargadorFuente<Map<String, int?>>();
+  final _fPrecioBase = CargadorFuente<double?>();
+  final _fDecididos = CargadorFuente<List<ReportePlus>>();
+  final _fVencidos = CargadorFuente<List<ReportePlus>>();
+
+  /// P-GES-50: el mapa de ops de decisión por reporte
+  /// (estado/decisión/monto/error), de la misma lectura
+  /// de la cola que alimenta [_conOpPendiente].
+  Map<String, EstadoOpReportePlus> _opsPorReporte = {};
+
   /// Decisiones encolándose AHORA (bloqueo sincrónico local, como
   /// en ReservasScreen): un segundo toque no puede encolar una
   /// decisión contradictoria sobre el mismo reporte.
@@ -203,16 +222,14 @@ class _ReportesPlusScreenState extends State<ReportesPlusScreen> {
       error = 'Sin conexión o error del servidor. '
           'Los reportes se consultan en vivo; inténtalo de nuevo.';
     }
-    // PLUS-IMPL-5: los vencidos recientes de la sección
-    // de conciliación — lectura tolerante aparte: si
-    // falla, la sección no se pinta y la bandeja sigue.
-    List<ReportePlus> vencidos = const [];
-    try {
-      vencidos = vencidosRecientesPlus(
-          await _svc.vencidos(), ahoraHabana());
-    } catch (_) {
-      // Sin sección esta vez; la bandeja no depende de ella.
-    }
+    // PLUS-IMPL-5 + P-GES-50: los vencidos recientes de la
+    // sección de conciliación, por SU fuente: si falla, la
+    // fuente queda en error con su último dato bueno y la
+    // banda de apoyos lo nombra con su reintento; la
+    // bandeja no depende de ella.
+    await _fVencidos.cargar(() async => vencidosRecientesPlus(
+        await _svc.vencidos(), ahoraHabana()));
+    final vencidos = _fVencidos.estado.valor ?? const <ReportePlus>[];
     // (1.36 H-B4 136-1038) la lectura de ops va DENTRO del
     // try: si lanza, hay estado de error y la bandera baja
     // (antes quedaba fuera y un throw dejaba la pantalla
@@ -241,34 +258,38 @@ class _ReportesPlusScreenState extends State<ReportesPlusScreen> {
     // puente) la tarjeta se desbloqueaba y admitía la decisión
     // CONTRARIA sobre el mismo reporte, que luego rebotaba en
     // el servidor como REPORTE_YA_RESUELTO.
-    // 1.42 INV-BANDEJA: lecturas TOLERANTES de apoyo — los
+    // 1.42 INV-BANDEJA + P-GES-50: lecturas de apoyo — los
     // convertidos (HD5/X2), la base de precio vigente (HD4)
-    // y los decididos de hoy (ND8). Ninguna bloquea la
-    // bandeja: si falla, su pieza simplemente no se pinta.
-    var convertidos = _convertidos;
-    try {
-      convertidos = await (widget.cargarConvertidos ??
-          _convertidosDesdeServidor)();
-    } catch (_) {}
-    var precioBase = _precioBasePlus;
-    try {
-      precioBase =
-          await (widget.cargarPrecioBasePlus ?? _precioBaseDesdeAjustes)();
-    } catch (_) {}
-    var decididosHoy = _decididosHoyServidor;
-    try {
+    // y los decididos de hoy (ND8) — cada una por SU
+    // CargadorFuente: ninguna bloquea la bandeja, el fallo
+    // queda en su estado (con el último dato bueno) y la
+    // banda de apoyos lo nombra con reintento propio.
+    await _fConvertidos.cargar(() =>
+        (widget.cargarConvertidos ?? _convertidosDesdeServidor)());
+    final convertidos =
+        _fConvertidos.estado.valor ?? _convertidos;
+    await _fPrecioBase.cargar(() =>
+        (widget.cargarPrecioBasePlus ?? _precioBaseDesdeAjustes)());
+    final precioBase = _fPrecioBase.estado.fase == FaseCarga.datos
+        ? _fPrecioBase.estado.valor
+        : _precioBasePlus;
+    await _fDecididos.cargar(() async {
       final conf = await _svc.confirmados();
       final rech = await _svc.rechazados();
-      decididosHoy =
-          decididosDelDiaPlus([...conf, ...rech], ahoraHabana());
-    } catch (_) {}
+      return decididosDelDiaPlus([...conf, ...rech], ahoraHabana());
+    });
+    final decididosHoy =
+        _fDecididos.estado.valor ?? _decididosHoyServidor;
     if (!mounted || gen != _genCarga) return;
     setState(() {
       // D3: la bandeja ordena por la ventana que se acaba.
       if (lista != null) _reportes = ordenarPorVentanaPlus(lista);
       _vencidos = vencidos;
       _error = error;
-      _conOpPendiente = reportesPlusConOpPendiente(ops);
+      // P-GES-50: el mapa de ops por reporte y el conjunto
+      // de bloqueadas salen de la MISMA lectura de la cola.
+      _opsPorReporte = mapaOpsReportesPlus(ops);
+      _conOpPendiente = _opsPorReporte.keys.toSet();
       _convertidos = convertidos;
       _precioBasePlus = precioBase;
       _decididosHoyServidor = decididosHoy;
@@ -304,6 +325,85 @@ class _ReportesPlusScreenState extends State<ReportesPlusScreen> {
     });
   }
 
+  /// P-GES-50: reintento PROPIO de un apoyo — recarga solo
+  /// esa fuente y repinta; la bandeja y los demás apoyos
+  /// no se tocan.
+  Future<void> _reintentarApoyo(String fuente) async {
+    switch (fuente) {
+      case 'convertidos':
+        await _fConvertidos.cargar(() =>
+            (widget.cargarConvertidos ?? _convertidosDesdeServidor)());
+        if (mounted && _fConvertidos.estado.valor != null) {
+          setState(() => _convertidos = _fConvertidos.estado.valor!);
+        }
+      case 'precioBase':
+        await _fPrecioBase.cargar(() => (widget.cargarPrecioBasePlus ??
+            _precioBaseDesdeAjustes)());
+        if (mounted && _fPrecioBase.estado.fase == FaseCarga.datos) {
+          setState(() => _precioBasePlus = _fPrecioBase.estado.valor);
+        }
+      case 'decididos':
+        await _fDecididos.cargar(() async {
+          final conf = await _svc.confirmados();
+          final rech = await _svc.rechazados();
+          return decididosDelDiaPlus(
+              [...conf, ...rech], ahoraHabana());
+        });
+        if (mounted && _fDecididos.estado.valor != null) {
+          setState(
+              () => _decididosHoyServidor = _fDecididos.estado.valor!);
+        }
+      case 'vencidos':
+        await _fVencidos.cargar(() async => vencidosRecientesPlus(
+            await _svc.vencidos(), ahoraHabana()));
+        if (mounted && _fVencidos.estado.valor != null) {
+          setState(() => _vencidos = _fVencidos.estado.valor!);
+        }
+    }
+    if (mounted) setState(() {});
+  }
+
+  /// P-GES-50: la banda de apoyos sin verificar — una línea
+  /// por fuente en error, con su reintento propio. Sin
+  /// errores no pinta nada (cero filas muertas).
+  Widget _bandaApoyosSinVerificar() {
+    final filas = <(String, String)>[
+      if (_fConvertidos.estado.conError)
+        ('convertidos', 'Convertidos sin verificar'),
+      if (_fPrecioBase.estado.conError)
+        ('precioBase', 'Precio base del Plus sin verificar'),
+      if (_fDecididos.estado.conError)
+        ('decididos', '«Decidido hoy» sin verificar'),
+      if (_fVencidos.estado.conError)
+        ('vencidos', 'Reportes vencidos sin verificar'),
+    ];
+    if (filas.isEmpty) return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.only(bottom: AppEspacio.md),
+      child: Tarjeta(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            for (final (fuente, texto) in filas)
+              Row(
+                children: [
+                  const Icon(Icons.cloud_off_rounded,
+                      size: 16, color: AppColores.alerta),
+                  const SizedBox(width: AppEspacio.xs),
+                  Expanded(
+                      child: Text(texto, style: AppTexto.secundario)),
+                  TextButton(
+                    onPressed: () => _reintentarApoyo(fuente),
+                    child: const Text('Reintentar'),
+                  ),
+                ],
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
   /// 1.42 INV-BANDEJA (ND8): decididos de hoy = los del
   /// servidor + los decididos en esta sesión que aún no
   /// bajan (sin duplicar por id cuando la sync ya los trae).
@@ -314,11 +414,15 @@ class _ReportesPlusScreenState extends State<ReportesPlusScreen> {
         <({String nombre, String estado, num monto})>[];
     for (final d in _decididosSesion.reversed) {
       if (!vistos.add(d.reporte.id)) continue;
+      // P-GES-50: la fila dice el estado REAL de su op en
+      // la cola (en camino / enviada / con error), no un
+      // «en camino» genérico para siempre.
+      final op = _opsPorReporte[d.reporte.id];
+      final palabraOp = op?.palabra ?? 'en camino';
       filas.add((
         nombre: d.reporte.nombre,
-        estado: d.confirmado
-            ? 'Confirmado · en camino'
-            : 'Rechazado · en camino',
+        estado:
+            '${d.confirmado ? 'Confirmado' : 'Rechazado'} · $palabraOp',
         monto: d.monto,
       ));
     }
@@ -340,6 +444,14 @@ class _ReportesPlusScreenState extends State<ReportesPlusScreen> {
   int get _rechazadosHoyVista => _decididosHoyVista
       .where((f) => f.estado.startsWith('Rechazado'))
       .length;
+
+  /// P-GES-50: los totales de hoy separados por fuente de
+  /// verdad (servidor / en camino), de la función pura.
+  ({num servidor, num enCamino}) get _totalesHoy =>
+      totalesDecididoHoyPlus(
+        servidor: _decididosHoyServidor,
+        sesion: _decididosSesion,
+      );
 
   /// Total confirmado hoy (para el «Bandeja limpia ✓» de
   /// D8): confirmados del servidor de hoy + los confirmados
@@ -422,9 +534,18 @@ class _ReportesPlusScreenState extends State<ReportesPlusScreen> {
         monto: montoCup ?? r.monto,
       ));
     });
+    // P-GES-50: el snack de la decisión nombra persona e
+    // importe. SIN «Deshacer»: descartar una decisión Plus
+    // ya encolada es el titular de decisión nº 15, aún NO
+    // decidido por Jc — queda INTACTO y anotado aquí; no se
+    // ofrece un deshacer que no exista ni se descarta la op
+    // por esta vía hasta que el titular se decida.
     mostrarSnack(context, confirmar
-            ? 'Confirmación encolada: el Plus se activa al sincronizar'
-            : 'Rechazo encolado: se aplica al sincronizar', significado: SignificadoChip.exito);
+            ? 'Confirmación encolada para ${r.nombre}: '
+                '${fmtMonto(montoCup ?? r.monto)} CUP — el Plus se '
+                'activa al sincronizar'
+            : 'Rechazo encolado para ${r.nombre}: se aplica al '
+                'sincronizar', significado: SignificadoChip.exito);
     // El push sale en segundo plano SIN recargar la bandeja
     // (D8): si la op aún no se aplicó al volver a entrar, el
     // reporte reaparece bloqueado por _conOpPendiente, como
@@ -629,6 +750,9 @@ class _ReportesPlusScreenState extends State<ReportesPlusScreen> {
       child: ListView(
         padding: const EdgeInsets.all(AppEspacio.lg),
         children: [
+          // P-GES-50: apoyos en error, nombrados por fuente
+          // con su reintento (sin filas si todo verificó).
+          _bandaApoyosSinVerificar(),
           if (!_puedeDecidir)
             const Padding(
               padding: EdgeInsets.only(bottom: AppEspacio.md),
@@ -689,10 +813,16 @@ class _ReportesPlusScreenState extends State<ReportesPlusScreen> {
                     // pintan); un día de solo rechazos se
                     // rotula con sus rechazos, sin un
                     // «Confirmado hoy: 0 CUP» falso.
+                    // P-GES-50: el total de hoy SEPARADO —
+                    // lo del servidor y lo que sigue en
+                    // camino no se suman en una sola cifra
+                    // que haría pasar lo encolado por hecho.
                     if (_totalConfirmadoHoy > 0)
                       Text(
                         'Confirmado hoy: '
-                        '${fmtMonto(_totalConfirmadoHoy)} CUP',
+                        '${fmtMonto(_totalesHoy.servidor)} CUP en el '
+                        'servidor'
+                        '${_totalesHoy.enCamino > 0 ? ' · ${fmtMonto(_totalesHoy.enCamino)} CUP en camino' : ''}',
                         style: AppTexto.secundario,
                       ),
                     if (_rechazadosHoyVista > 0)
@@ -1356,6 +1486,10 @@ class _DialogoConfirmarPlusState extends State<_DialogoConfirmarPlus> {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          // P-GES-50: el diálogo va en dos secciones —
+          // RESUMEN (lo que se decide) y DECISIÓN (el monto).
+          const Text('Resumen', style: AppTexto.subtitulo),
+          const SizedBox(height: AppEspacio.xs),
           Text('${widget.nombre} reportó ${fmtMonto(widget.monto)} CUP '
               'por transferencia (referencia ${widget.referencia}).'
               '\n\nPaquete: $_rotuloPaquete.'
@@ -1424,22 +1558,22 @@ class _DialogoConfirmarPlusState extends State<_DialogoConfirmarPlus> {
             ),
           ],
           const SizedBox(height: AppEspacio.md),
-          TextField(
+          const Text('Decisión', style: AppTexto.subtitulo),
+          const SizedBox(height: AppEspacio.xs),
+          // P-GES-50: el monto se teclea en el CampoMoneda de
+          // la casa (antes un TextField suelto del diálogo).
+          // Multimes: repintar al teclear para que el aviso
+          // de descuadre aparezca en vivo. 1.42 (F3): un
+          // cambio de texto desarma la segunda confirmación
+          // — hay que volver a pedirla para el monto nuevo.
+          CampoMoneda(
             controller: _ctrl,
-            keyboardType:
-                const TextInputType.numberWithOptions(decimal: true),
-            // Multimes: repintar al teclear para que el aviso
-            // de descuadre aparezca en vivo. 1.42 (F3): un
-            // cambio de texto desarma la segunda confirmación
-            // — hay que volver a pedirla para el monto nuevo.
+            etiqueta: 'Monto confirmado',
+            moneda: 'CUP',
             onChanged: (_) => setState(() => _exigeSegunda = false),
-            decoration: InputDecoration(
-              labelText: 'Monto confirmado (CUP)',
-              border: const OutlineInputBorder(),
-              errorText: _errorMonto
-                  ? 'Escribe un monto válido mayor que 0'
-                  : null,
-            ),
+            errorText: _errorMonto
+                ? 'Escribe un monto válido mayor que 0'
+                : null,
           ),
           // Multimes (D3): aviso de descuadre — editar el
           // monto NO cambia los días del paquete; solo el
@@ -1555,10 +1689,16 @@ class _DialogoRechazarPlusState extends State<_DialogoRechazarPlus> {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          // P-GES-50: secciones Resumen + Decisión, como el
+          // diálogo de confirmar.
+          const Text('Resumen', style: AppTexto.subtitulo),
+          const SizedBox(height: AppEspacio.xs),
           Text('${widget.nombre} · ${fmtMonto(widget.monto)} CUP · '
               'ref. ${widget.referencia} · '
               'Paquete: ${widget.meses == 1 ? '1 mes · 30 días' : '${widget.meses} meses · ${widget.meses * 30} días'}'),
           const SizedBox(height: AppEspacio.md),
+          const Text('Decisión', style: AppTexto.subtitulo),
+          const SizedBox(height: AppEspacio.xs),
           TextField(
             controller: _ctrl,
             // 1.36 H-C3 (136-1041, GF-077): la validez se
@@ -1580,9 +1720,11 @@ class _DialogoRechazarPlusState extends State<_DialogoRechazarPlus> {
           onPressed: () => Navigator.pop(context),
           child: const Text('Cancelar'),
         ),
-        FilledButton(
+        // P-GES-50: rechazar va con el BotonPeligro de la
+        // casa (es la acción destructiva del diálogo).
+        BotonPeligro(
+          texto: 'Rechazar',
           onPressed: _ctrl.text.trim().isEmpty ? null : _rechazar,
-          child: const Text('Rechazar'),
         ),
       ],
     );

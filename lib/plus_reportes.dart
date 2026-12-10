@@ -770,32 +770,111 @@ Future<String> encolarDecisionPlus(
   return opUuid;
 }
 
-/// Ids de reportes con una op de decisión ya encolada (pendiente
-/// o en error, de cualquiera de los dos tipos): su tarjeta se
-/// bloquea hasta que la sync resuelva (mismo criterio que
-/// reservasConOpPendiente). Función pura sobre las filas crudas
-/// de la cola.
-Set<String> reportesPlusConOpPendiente(
+/// P-GES-50 (1.48): el estado de la op de decisión encolada
+/// de UN reporte: en qué estado vive en la cola, qué se
+/// decidió, con qué monto y qué error trae si lo trae. La
+/// bandeja lo pinta en la fila de «Decidido hoy» y en el
+/// bloqueo de la tarjeta — antes solo se sabía «hay op».
+class EstadoOpReportePlus {
+  /// Estado crudo de la op en la cola (pendiente | enviada |
+  /// error | …).
+  final String estado;
+
+  /// true = confirmar, false = rechazar.
+  final bool confirmar;
+
+  /// Monto de la confirmación (null en rechazos).
+  final num? monto;
+
+  /// Error de la op, si la fila lo trae.
+  final String? error;
+
+  const EstadoOpReportePlus({
+    required this.estado,
+    required this.confirmar,
+    this.monto,
+    this.error,
+  });
+
+  bool get conError => estado == 'error' || (error?.isNotEmpty ?? false);
+
+  /// La palabra del estado para la fila: «en camino»,
+  /// «enviada» o «con error».
+  String get palabra => conError
+      ? 'con error'
+      : (estado == 'enviada' ? 'enviada' : 'en camino');
+}
+
+/// P-GES-50 (1.48): mapa reporte_id → [EstadoOpReportePlus]
+/// desde las filas crudas de la cola (solo ops de decisión
+/// Plus). Función pura; un payload ilegible no aporta
+/// entrada (no bloquea ni afirma nada).
+Map<String, EstadoOpReportePlus> mapaOpsReportesPlus(
     List<Map<String, dynamic>> ops) {
-  final ids = <String>{};
+  final mapa = <String, EstadoOpReportePlus>{};
   for (final op in ops) {
-    if (op['tipo'] != kTipoOpConfirmarPlus &&
-        op['tipo'] != kTipoOpRechazarPlus) {
+    final tipo = op['tipo'];
+    if (tipo != kTipoOpConfirmarPlus &&
+        tipo != kTipoOpRechazarPlus) {
       continue;
     }
     try {
       final payload = op['payload'];
-      final mapa = payload is Map
+      final p = payload is Map
           ? Map<String, dynamic>.from(payload)
           : (payload is String && payload.isNotEmpty
               ? Map<String, dynamic>.from(
                   jsonDecode(payload) as Map)
               : null);
-      final rid = '${mapa?['reporte_id'] ?? ''}';
-      if (rid.isNotEmpty) ids.add(rid);
+      final rid = '${p?['reporte_id'] ?? ''}';
+      if (rid.isEmpty) continue;
+      final montoCrudo = p?['monto_cup'];
+      mapa[rid] = EstadoOpReportePlus(
+        estado: '${op['estado'] ?? 'pendiente'}',
+        confirmar: tipo == kTipoOpConfirmarPlus,
+        monto: montoCrudo is num ? montoCrudo : null,
+        error: () {
+          final e = '${op['error'] ?? ''}'.trim();
+          return e.isEmpty ? null : e;
+        }(),
+      );
     } catch (_) {
-      // Payload ilegible: no bloquea nada.
+      // Payload ilegible: no aporta entrada.
     }
   }
-  return ids;
+  return mapa;
+}
+
+/// Ids de reportes con una op de decisión ya encolada (pendiente
+/// o en error, de cualquiera de los dos tipos): su tarjeta se
+/// bloquea hasta que la sync resuelva (mismo criterio que
+/// reservasConOpPendiente). Función pura sobre las filas crudas
+/// de la cola. (P-GES-50: se deriva del mapa de ops, una sola
+/// lectura del payload.)
+Set<String> reportesPlusConOpPendiente(
+        List<Map<String, dynamic>> ops) =>
+    mapaOpsReportesPlus(ops).keys.toSet();
+
+/// P-GES-50 (1.48): el total «Decidido hoy» SEPARADO por
+/// dónde vive la verdad: lo ya confirmado/rechazado EN EL
+/// SERVIDOR y lo decidido en esta sesión que sigue EN
+/// CAMINO (encolado, aún no baja). Mezclarlos en una sola
+/// cifra hacía pasar lo encolado por hecho. Puro.
+({num servidor, num enCamino}) totalesDecididoHoyPlus({
+  required List<ReportePlus> servidor,
+  required List<({ReportePlus reporte, bool confirmado, num monto})>
+      sesion,
+}) {
+  final vistos = <String>{};
+  num enCamino = 0;
+  for (final d in sesion) {
+    if (d.confirmado && vistos.add(d.reporte.id)) enCamino += d.monto;
+  }
+  num enServidor = 0;
+  for (final r in servidor) {
+    if (r.estado != 'rechazado' && vistos.add(r.id)) {
+      enServidor += r.monto;
+    }
+  }
+  return (servidor: enServidor, enCamino: enCamino);
 }
