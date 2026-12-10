@@ -6817,6 +6817,11 @@ class SyncEngine {
         // (tabla inexistente en Supabase, 404 perpetuo).
         await _db.setMeta('last_pull_incidencias_ok',
             isoHabana(ahoraHabana()));
+        // 1.48 (F1C-15): el éxito también LIMPIA el error de la
+        // pasada anterior (como last_pull_ultimo_sync_error):
+        // antes last_pull_incidencias_error quedaba escrito para
+        // siempre tras la recuperación, un rastro obsoleto.
+        await _db.setMeta('last_pull_incidencias_error', '');
         }
       } on _CicloSinLock {
         // 1.48 (F1C-06): las excepciones de CONTROL no son un
