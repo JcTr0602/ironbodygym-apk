@@ -46,6 +46,54 @@ import 'negocio.dart' show esMenor, fmtMonto, preciosVigentes;
 import 'tarifa_especial.dart';
 import 'tiempo.dart';
 
+/// P-GES-02 (1.48): el precio NO se puede calcular porque
+/// falta una clave de ajustes (o el periodo/método no se
+/// reconoce). Antes el motor caía a literales viejos
+/// (2000/1500/2500/600/1200) y cobraba con un precio
+/// inventado en silencio; ahora la vía que lo reciba se
+/// bloquea y lo dice. NUNCA se cobra con un importe de
+/// reserva.
+class PrecioNoDisponible implements Exception {
+  /// Clave que falta o es inválida ('mensual', 'menores',
+  /// 'transfer', 'semanal', 'quincenal', 'periodo:…',
+  /// 'metodo:…', 'oferta', 'tarifa_especial').
+  final String clave;
+  const PrecioNoDisponible(this.clave);
+  @override
+  String toString() =>
+      'Precio no disponible: falta la tarifa «$clave» en los ajustes. '
+      'No se cobra con un precio inventado: configúrala en Administración.';
+}
+
+/// P-GES-02: lee una clave EXIGIDA del mapa de precios: debe
+/// existir, ser finita y > 0; si no, [PrecioNoDisponible].
+double _exigirPrecio(Map<String, double> precios, String clave) {
+  final v = precios[clave];
+  if (v == null || !v.isFinite || v <= 0) {
+    throw PrecioNoDisponible(clave);
+  }
+  return v;
+}
+
+/// P-GES-03: cómo se nombra el escalón que de verdad rigió
+/// tras caer de la especial, para que el aviso no mienta
+/// («se aplica tarifa normal» solo si el escalón ES el
+/// estándar).
+String _fraseEscalonSiguiente(String escalon) {
+  switch (escalon) {
+    case 'estandar':
+      return 'se aplica la tarifa normal';
+    case 'menores':
+      return 'se aplica la tarifa de menores';
+    case 'oferta':
+      return 'se aplica la oferta';
+    case 'especial':
+      return 'se aplica la tarifa especial';
+    default:
+      return 'se aplica la tarifa vigente';
+  }
+}
+
 /// Escalón que decidió el precio.
 class PrecioCobro {
   /// Monto unitario en CUP (0 para Casa).
@@ -120,39 +168,80 @@ PrecioCobro calcularPrecioCobro({
         ? hastaCruda.substring(0, 10)
         : hastaCruda;
     if (desde.isNotEmpty && hoyHabana.compareTo(desde) < 0) {
-      return _siguienteEscalon(
+      // P-GES-03: el aviso nombra el escalón que DE VERDAD
+      // rigió, no «tarifa normal» por defecto.
+      final sig = _siguienteEscalon(
           precios: precios,
           periodo: periodo,
           metodo: metodo,
           esMenor: esMenor,
-          montoOferta: montoOferta,
-          avisos: ['Especial aún no vigente (desde $desde)']);
+          montoOferta: montoOferta);
+      return PrecioCobro(sig.monto, sig.escalon, [
+        'Especial aún no vigente (desde $desde) · '
+            '${_fraseEscalonSiguiente(sig.escalon)}',
+        ...sig.avisos,
+      ]);
     }
     if (hasta != null &&
         hasta.isNotEmpty &&
         hoyHabana.compareTo(hasta) > 0) {
-      return _siguienteEscalon(
+      // P-GES-03: ídem — con un menor, tras vencer la especial
+      // rige la tarifa de MENORES, no la «normal».
+      final sig = _siguienteEscalon(
           precios: precios,
           periodo: periodo,
           metodo: metodo,
           esMenor: esMenor,
-          montoOferta: montoOferta,
-          avisos: [
-            'Especial vencida el $hasta · se aplica tarifa normal'
-          ]);
+          montoOferta: montoOferta);
+      return PrecioCobro(sig.monto, sig.escalon, [
+        'Especial vencida el $hasta · '
+            '${_fraseEscalonSiguiente(sig.escalon)}',
+        ...sig.avisos,
+      ]);
     }
     final montoMetodo = metodo == 'transferencia'
         ? (especial['monto_transferencia'] as num?)?.toDouble()
         : (especial['monto_efectivo'] as num?)?.toDouble();
     if (montoMetodo != null) {
+      // P-GES-02: invariante — una especial con monto no
+      // finito o ≤ 0 no se cobra: es un precio no disponible.
+      if (!montoMetodo.isFinite || montoMetodo <= 0) {
+        throw const PrecioNoDisponible('tarifa_especial');
+      }
       final avisos = <String>[];
       if (esMenor) {
-        avisos.add('Tiene menores y especial: rige la especial');
+        // P-GES-03: el aviso de menores dice la DIFERENCIA
+        // contra su tarifa, no solo que rige la especial.
+        final tarifaMenores = precios['menores'];
+        if (tarifaMenores != null &&
+            tarifaMenores.isFinite &&
+            tarifaMenores > 0) {
+          final dif = montoMetodo - tarifaMenores;
+          avisos.add('Tiene menores y especial: rige la especial '
+              '(${fmtMonto(montoMetodo)} CUP frente a '
+              '${fmtMonto(tarifaMenores)} CUP de menores: '
+              '${dif == 0 ? 'sin diferencia' : 'diferencia de ${fmtMonto(dif.abs())} CUP'})');
+        } else {
+          avisos.add('Tiene menores y especial: rige la especial');
+        }
       }
       return PrecioCobro(montoMetodo, 'especial', avisos);
     }
-    // Método en null → cae al siguiente escalón (sin aviso: el
-    // cliente simplemente no tiene especial para ese método).
+    // P-GES-03: método sin monto en la especial → cae al
+    // siguiente escalón CON AVISO (antes caía «sin aviso» por
+    // diseño escrito: el silencio era el defecto).
+    final sig = _siguienteEscalon(
+        precios: precios,
+        periodo: periodo,
+        metodo: metodo,
+        esMenor: esMenor,
+        montoOferta: montoOferta);
+    return PrecioCobro(sig.monto, sig.escalon, [
+      'La tarifa especial no tiene monto para '
+          '${metodo == 'transferencia' ? 'transferencia' : 'efectivo'}: '
+          '${_fraseEscalonSiguiente(sig.escalon)}',
+      ...sig.avisos,
+    ]);
   }
 
   return _siguienteEscalon(
@@ -171,14 +260,26 @@ PrecioCobro _siguienteEscalon({
   double? montoOferta,
   List<String> avisos = const [],
 }) {
+  // P-GES-02: la oferta explícita del llamador también pasa
+  // la invariante (finita y > 0); una oferta inválida no se
+  // cobra en silencio.
+  if (montoOferta != null &&
+      (!montoOferta.isFinite || montoOferta <= 0)) {
+    throw const PrecioNoDisponible('oferta');
+  }
   // 3. Menores (solo aplica al periodo mensual). Fase A (MIN):
   // si hay oferta, rige el menor de ambos precios.
   if (esMenor && periodo == 'mensual') {
-    final menor = precios['menores'] ?? 1500;
+    // P-GES-02: sin literal 1500 — la clave 'menores' se exige.
+    final menor = _exigirPrecio(precios, 'menores');
     if (montoOferta != null && montoOferta < menor) {
       return PrecioCobro(montoOferta, 'oferta', [
         ...avisos,
-        'Oferta más barata que la tarifa de menores: rige la oferta',
+        // P-GES-03: la diferencia contra la tarifa de menores
+        // va DENTRO del aviso.
+        'Oferta más barata que la tarifa de menores: rige la '
+            'oferta (${fmtMonto(montoOferta)} CUP frente a '
+            '${fmtMonto(menor)} CUP de menores)',
       ]);
     }
     return PrecioCobro(menor, 'menores', avisos);
@@ -187,16 +288,25 @@ PrecioCobro _siguienteEscalon({
   if (montoOferta != null) {
     return PrecioCobro(montoOferta, 'oferta', avisos);
   }
-  // 5. Estándar global.
-  double std;
+  // 5. Estándar global. P-GES-02: periodo o método no
+  // reconocidos → PrecioNoDisponible (antes lo desconocido
+  // caía a «mensual» con el literal 2000 y se cobraba un
+  // precio inventado); cada clave se exige, sin literales.
+  final double std;
   if (periodo == 'semanal') {
-    std = precios['semanal'] ?? 600;
+    std = _exigirPrecio(precios, 'semanal');
   } else if (periodo == 'quincenal') {
-    std = precios['quincenal'] ?? 1200;
-  } else if (metodo == 'transferencia' && periodo == 'mensual') {
-    std = precios['transfer'] ?? 2500;
+    std = _exigirPrecio(precios, 'quincenal');
+  } else if (periodo == 'mensual') {
+    if (metodo == 'transferencia') {
+      std = _exigirPrecio(precios, 'transfer');
+    } else if (metodo == 'efectivo') {
+      std = _exigirPrecio(precios, 'mensual');
+    } else {
+      throw PrecioNoDisponible('metodo:$metodo');
+    }
   } else {
-    std = precios['mensual'] ?? 2000;
+    throw PrecioNoDisponible('periodo:$periodo');
   }
   return PrecioCobro(std, 'estandar', avisos);
 }

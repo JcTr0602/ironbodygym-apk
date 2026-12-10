@@ -20,6 +20,7 @@ import '../localdb.dart';
 import '../fotos_cola.dart';
 import '../negocio.dart';
 import '../permisos_entrenador.dart';
+import '../precio_cobro.dart' show PrecioNoDisponible;
 import '../sync.dart';
 import '../tiempo.dart';
 import '../tipos_pago.dart';
@@ -1003,12 +1004,26 @@ class _InscribirScreenState extends State<InscribirScreen> {
     // Yunque B (YB-DIN-02): lector tolerante (ver
     // dialogo_pago): un importe como texto no puede tumbar
     // el alta con un TypeError.
+    // P-GES-02 (1.48): SIN literales de reserva (2000/600/
+    // 1200/2500) — si una clave de ajustes falta o no es un
+    // importe válido, se lanza PrecioNoDisponible y el alta
+    // se bloquea diciéndolo; nunca se inscribe cobrando un
+    // precio inventado. (Las etiquetas de referencia del
+    // FutureBuilder son solo pintura mientras carga y van
+    // anunciadas como referencia; el cobro real pasa por
+    // aquí.)
+    double exigir(String claveAj, String clave) {
+      final v = montoAjusteTolerante(aj[claveAj]);
+      if (v == null || v <= 0) throw PrecioNoDisponible(clave);
+      return v;
+    }
+
     return {
-      'mensual': montoAjusteTolerante(aj['mensualidad']) ?? 2000,
-      'semanal': montoAjusteTolerante(aj['pago_semanal']) ?? 600,
-      'quincenal': montoAjusteTolerante(aj['pago_quincenal']) ?? 1200,
+      'mensual': exigir('mensualidad', 'mensual'),
+      'semanal': exigir('pago_semanal', 'semanal'),
+      'quincenal': exigir('pago_quincenal', 'quincenal'),
       // v1.3.9 (Bug 2): tarifa por transferencia (difiere del efectivo).
-      'transfer': montoAjusteTolerante(aj['transferencia']) ?? 2500,
+      'transfer': exigir('transferencia', 'transfer'),
     };
   }
 

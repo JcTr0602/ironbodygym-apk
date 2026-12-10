@@ -137,18 +137,18 @@ class _TarifasScreenState extends State<TarifasScreen> {
                 children: [
                   const Text('Precios estándar', style: AppTexto.titulo),
                   const SizedBox(height: 8),
+                  // P-GES-02 (1.48): sin literales de reserva —
+                  // una tarifa ausente se pinta «Sin configurar»,
+                  // nunca como un precio viejo inventado.
                   _filaPrecio('Mensualidad en efectivo',
-                      _precios['mensual'] ?? 2000),
+                      _precios['mensual']),
                   _filaPrecio('Mensualidad por transferencia',
-                      _precios['transfer'] ?? 2500),
+                      _precios['transfer']),
                   _filaPrecio('Mensualidad menores',
-                      _precios['menores'] ?? 1500),
-                  _filaPrecio(
-                      'Semana', _precios['semanal'] ?? 600),
-                  _filaPrecio(
-                      'Quincena', _precios['quincenal'] ?? 1200),
-                  _filaPrecio(
-                      'Pago diario', _precios['diario'] ?? 200),
+                      _precios['menores']),
+                  _filaPrecio('Semana', _precios['semanal']),
+                  _filaPrecio('Quincena', _precios['quincenal']),
+                  _filaPrecio('Pago diario', _precios['diario']),
                   const SizedBox(height: 8),
                   const Text(
                     'La Cuenta a la Casa es precio 0 y va por encima '
@@ -296,13 +296,15 @@ class _TarifasScreenState extends State<TarifasScreen> {
     );
   }
 
-  Widget _filaPrecio(String etiqueta, double monto) => Padding(
+  // P-GES-02: monto nullable — null se pinta «Sin configurar».
+  Widget _filaPrecio(String etiqueta, double? monto) => Padding(
         padding: const EdgeInsets.only(bottom: AppEspacio.xs),
         child: Row(
           children: [
             Expanded(child: Text(etiqueta, style: AppTexto.cuerpo)),
             // 1.36 (136-300/314): el monto es cifraFila
-          Text('${fmtMonto(monto)} CUP', style: AppTexto.cifraFila),
+          Text(monto == null ? 'Sin configurar' : '${fmtMonto(monto)} CUP',
+              style: AppTexto.cifraFila),
           ],
         ),
       );
