@@ -2506,8 +2506,16 @@ class _InvitadosScreenState extends State<InvitadosScreen> {
                       );
                       Color colorInsignia(InsigniaFilaInvitado ins) {
                         switch (ins.clave) {
+                          // F2D-10 (074-06): un color por
+                          // significado — reporte (dinero por
+                          // revisar) en alerta, candidato en
+                          // éxito y SOLO el Plus en dorado;
+                          // antes los tres compartían dorado
+                          // y la insignia no distinguía.
                           case 'reporte':
+                            return AppColores.alertaOscuro;
                           case 'candidato':
+                            return AppColores.exitoOscuro;
                           case 'plus':
                             return AppColores.doradoPlusDe(context);
                           case 'estado':
@@ -2604,7 +2612,12 @@ class _InvitadosScreenState extends State<InvitadosScreen> {
                       Expanded(
                         child: Text(inv.nombre,
                             style: AppTexto.subtitulo,
-                            maxLines: 1,
+                            // F2D-10 (074-02): el nombre es la
+                            // identidad de la fila — no se
+                            // corta a una línea mientras la
+                            // acción se encoge; dos líneas
+                            // antes de elidir.
+                            maxLines: 2,
                             overflow: TextOverflow.ellipsis),
                       ),
                       // La tarjeta entera abre la ficha; el
@@ -2615,11 +2628,26 @@ class _InvitadosScreenState extends State<InvitadosScreen> {
                                 AppColores.textoSecundario(context)),
                     ],
                   ),
-                  const SizedBox(height: 4),
-                  Text(
-                    '📱 ${inv.telefono} · Registrado '
-                    '${inv.creadoEn != null ? hace(inv.creadoEn) : '—'}',
-                    style: AppTexto.secundario,
+                  const SizedBox(height: AppEspacio.xs),
+                  // F2D-10 (074-07/074-08): fuera los emojis
+                  // interpolados en el texto — icono de la
+                  // casa teñible, y la fecha de registro con
+                  // el mismo formato relativo que el resto
+                  // de líneas de la tarjeta.
+                  Row(
+                    children: [
+                      Icon(Icons.phone_iphone_rounded,
+                          size: 14,
+                          color: AppColores.textoSecundario(context)),
+                      const SizedBox(width: AppEspacio.xs),
+                      Expanded(
+                        child: Text(
+                          '${inv.telefono} · Registrado '
+                          '${inv.creadoEn != null ? hace(inv.creadoEn) : '—'}',
+                          style: AppTexto.secundario,
+                        ),
+                      ),
+                    ],
                   ),
                   // 1.44 (V3 §4.1): la señal SUPERIOR de la
                   // tarjeta — pidió inscribirse desde su app.
@@ -2627,14 +2655,28 @@ class _InvitadosScreenState extends State<InvitadosScreen> {
                   // regla 1+1: es lo primero que el staff
                   // debe ver de esta fila.
                   if (inv.tieneSolicitudPendiente) ...[
-                    const SizedBox(height: 4),
-                    Text(
-                      '📝 Pidió inscribirse desde su app'
-                      '${inv.solicitudDesde != null ? ' · ${hace(inv.solicitudDesde)}' : ''}',
-                      style: AppTexto.secundario.copyWith(
-                        color: AppColores.doradoPlusDe(context),
-                        fontWeight: FontWeight.w700,
-                      ),
+                    const SizedBox(height: AppEspacio.xs),
+                    // F2D-10: la solicitud MANDA en la
+                    // tarjeta (es la señal superior) — icono
+                    // propio y peso mayor que el resto de
+                    // líneas, sin emoji en el texto.
+                    Row(
+                      children: [
+                        Icon(Icons.assignment_rounded,
+                            size: 16,
+                            color: AppColores.doradoPlusDe(context)),
+                        const SizedBox(width: AppEspacio.xs),
+                        Expanded(
+                          child: Text(
+                            'Pidió inscribirse desde su app'
+                            '${inv.solicitudDesde != null ? ' · ${hace(inv.solicitudDesde)}' : ''}',
+                            style: AppTexto.cuerpo.copyWith(
+                              color: AppColores.doradoPlusDe(context),
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
                   ],
                   // 1.44 (V3 §4.1): principal + UN secundario
@@ -2687,34 +2729,56 @@ class _InvitadosScreenState extends State<InvitadosScreen> {
                   // v1.8.0: línea Plus (el residual de un convertido
                   // NO se pinta: es inerte, diseño §2).
                   if (inv.plusActivo && !inv.convertido) ...[
-                    const SizedBox(height: 4),
-                    Text(
-                      // 1.42 (D5): plantilla ÚNICA de metadatos
-                      // del Plus, en orden fijo (fecha · origen);
-                      // «quedan N días» sale de la línea: la
-                      // urgencia la dice el aviso de abajo.
-                      '⭐ ${lineaPlusInvitado(fechaHasta: inv.plusHasta != null ? fmtFecha(inv.plusHasta!.toIso8601String()) : '—', origen: inv.plusOrigen)}',
-                      style: AppTexto.secundario.copyWith(
-                        color: inv.plusPorVencer
-                            ? AppColores.alertaOscuro
-                            : AppColores.doradoPlusDe(context),
-                        fontWeight: FontWeight.w600,
-                      ),
+                    const SizedBox(height: AppEspacio.xs),
+                    // F2D-10 (074-07): la estrella es un Icon
+                    // de la casa, no un emoji en el texto.
+                    Row(
+                      children: [
+                        Icon(Icons.star_rounded,
+                            size: 14,
+                            color: inv.plusPorVencer
+                                ? AppColores.alertaOscuro
+                                : AppColores.doradoPlusDe(context)),
+                        const SizedBox(width: AppEspacio.xs),
+                        Expanded(
+                          child: Text(
+                            // 1.42 (D5): plantilla ÚNICA de
+                            // metadatos del Plus, en orden
+                            // fijo (fecha · origen).
+                            lineaPlusInvitado(fechaHasta: inv.plusHasta != null ? fmtFecha(inv.plusHasta!.toIso8601String()) : '—', origen: inv.plusOrigen),
+                            style: AppTexto.secundario.copyWith(
+                              color: inv.plusPorVencer
+                                  ? AppColores.alertaOscuro
+                                  : AppColores.doradoPlusDe(context),
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
                     // v1.12.0 (C2): aviso urgente a 3 días, distinto
                     // del filtro de exploración a 7 días.
                     if (inv.plusPorVencerPronto)
-                      const SizedBox(height: 2),
+                      const SizedBox(height: AppEspacio.xs),
                     if (inv.plusPorVencerPronto)
-                      Text(
-                        '⚠ El Plus vence en '
-                        '${inv.plusDiasRestantes} '
-                            '${inv.plusDiasRestantes == 1 ? 'día' : 'días'}: avísale '
-                        'antes de que se le acabe.',
-                        style: AppTexto.secundario.copyWith(
-                          color: AppColores.alertaOscuro,
-                          fontWeight: FontWeight.w600,
-                        ),
+                      Row(
+                        children: [
+                          const Icon(Icons.warning_amber_rounded,
+                              size: 14, color: AppColores.alertaOscuro),
+                          const SizedBox(width: AppEspacio.xs),
+                          Expanded(
+                            child: Text(
+                              'El Plus vence en '
+                              '${inv.plusDiasRestantes} '
+                                  '${inv.plusDiasRestantes == 1 ? 'día' : 'días'}: avísale '
+                              'antes de que se le acabe.',
+                              style: AppTexto.secundario.copyWith(
+                                color: AppColores.alertaOscuro,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ),
+                        ],
                       ),
                   ],
                   // 1.44 (V3 §4.3): el aviso de teléfono que
@@ -2722,13 +2786,22 @@ class _InvitadosScreenState extends State<InvitadosScreen> {
                   // línea propia (antes era una insignia más
                   // que competía por los 2 huecos).
                   if (inv.telefonoYaCliente && !inv.convertido) ...[
-                    const SizedBox(height: 4),
-                    Text(
-                      '⚠ Este número ya es de un cliente',
-                      style: AppTexto.secundario.copyWith(
-                        color: AppColores.alertaOscuro,
-                        fontWeight: FontWeight.w600,
-                      ),
+                    const SizedBox(height: AppEspacio.xs),
+                    Row(
+                      children: [
+                        const Icon(Icons.warning_amber_rounded,
+                            size: 14, color: AppColores.alertaOscuro),
+                        const SizedBox(width: AppEspacio.xs),
+                        Expanded(
+                          child: Text(
+                            'Este número ya es de un cliente',
+                            style: AppTexto.secundario.copyWith(
+                              color: AppColores.alertaOscuro,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
                   ],
                   // 1.44 (V3 §4.2): la fila de acciones —
