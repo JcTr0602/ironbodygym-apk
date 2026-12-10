@@ -166,6 +166,21 @@ class RecordatoriosService {
   int? get _yo => AuthService().telegramId;
   bool get _soyDueno => AuthService().isOwner;
 
+  /// F1F-26: guarda de rol sobre la fila RELEÍDA dentro de
+  /// la transacción (la lectura externa puede quedar vieja
+  /// si un pull reclasifica la fila entre ambas).
+  void _validarRolSobreFila(Map<String, dynamic> cfg, String accion) {
+    if ('${cfg['alcance']}' != 'solo_mio' && !_soyDueno) {
+      throw Exception(
+          'Solo el dueño puede $accion recordatorios de otros');
+    }
+    if ('${cfg['alcance']}' == 'solo_mio' &&
+        cfg['creado_por'] != _yo &&
+        !_soyDueno) {
+      throw Exception('Ese recordatorio no es tuyo');
+    }
+  }
+
   /// Crea un recordatorio (valida el alcance por rol) y encola la op
   /// de sincronización. Devuelve el id.
   Future<String> crear({
@@ -247,6 +262,7 @@ class RecordatoriosService {
       if (filas.isEmpty) {
         throw Exception('Recordatorio no encontrado');
       }
+      _validarRolSobreFila(filas.first, 'activar');
       final fila = {
         ...filas.first,
         'activa': activa ? 1 : 0,
@@ -297,6 +313,7 @@ class RecordatoriosService {
       if (filas.isEmpty) {
         throw Exception('Recordatorio no encontrado');
       }
+      _validarRolSobreFila(filas.first, 'pausar');
       final fila = {
         ...filas.first,
         'activa': 1,
@@ -339,6 +356,15 @@ class RecordatoriosService {
     // cerraba entre ambos, y el próximo pull la resucitaba.
     final d = await LocalDb.instance.db;
     await d.transaction((txn) async {
+      // F1F-26: eliminar exige la fila EXISTENTE releída y
+      // revalida el rol sobre ella (con cfg externo vacío
+      // antes no había guarda alguna).
+      final filas = await txn.query('recordatorio_config',
+          where: 'id = ?', whereArgs: [id]);
+      if (filas.isEmpty) {
+        throw Exception('Recordatorio no encontrado');
+      }
+      _validarRolSobreFila(filas.first, 'eliminar');
       await LocalDb.instance.borrarRecordatorio(id, txn: txn);
       await LocalDb.instance.queueOp(
         opUuid: const Uuid().v4(),
@@ -504,6 +530,16 @@ class RecordatoriosService {
     final db = await LocalDb.instance.db;
     var nuevo = false;
     await db.transaction((txn) async {
+      // F1F-26: revalidar DENTRO de la transacción que la
+      // config sigue activa y sin pausa con fecha — un
+      // debido calculado antes de pausarla no dispara un
+      // aviso pausado ni asienta el log de hoy.
+      final cfgs = await txn.query('recordatorio_config',
+          where: 'id = ?', whereArgs: [debido.recordatorioId]);
+      if (cfgs.isEmpty) return;
+      final cfg = cfgs.first;
+      if ((cfg['activa'] as num?)?.toInt() != 1) return;
+      if (recordatorioEnPausaConFecha(cfg, hoy)) return;
       final id = await txn.rawInsert(
           'INSERT OR IGNORE INTO recordatorio_disparos_log '
           '(recordatorio_id, fecha_habana, target_key, disparada_ts) '
