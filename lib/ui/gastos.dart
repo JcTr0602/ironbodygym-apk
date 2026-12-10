@@ -117,6 +117,23 @@ class _GastosScreenState extends State<GastosScreen> {
 
   @override
   Widget build(BuildContext context) {
+    // F2G-07 (120-16): los tres estados cruzan por el MISMO
+    // AnimatedSwitcher con clave por estado (antes el error y la
+    // carga salían por return anticipado y el cruce era un corte).
+    return AnimatedSwitcher(
+      duration: AppMovimiento.media,
+      child: KeyedSubtree(
+        key: ValueKey(!_cargado
+            ? 'carga'
+            : _errorCarga != null
+                ? 'error'
+                : 'contenido'),
+        child: _cuerpo(context),
+      ),
+    );
+  }
+
+  Widget _cuerpo(BuildContext context) {
     if (!_cargado) {
       // 1.36 H-B2 (136-683): esqueleto y AppBar de la casa
       // también en los estados previos de esta pantalla.
@@ -138,18 +155,11 @@ class _GastosScreenState extends State<GastosScreen> {
       );
     }
     // 136-683/684: la recarga por gesto (RefreshIndicator)
-    // la aporta esta pantalla vía la sección compartida, y
-    // los estados cruzan con AnimatedSwitcher.
-    return AnimatedSwitcher(
-      duration: AppMovimiento.media,
-      child: KeyedSubtree(
-        key: const ValueKey('contenido'),
-        child: SeccionGastosScreen(
+    // la aporta esta pantalla vía la sección compartida.
+    return SeccionGastosScreen(
           getGastos: () => _gastos,
           onAgregarGasto: _agregar,
           onRecargar: _recargar,
-        ),
-      ),
-    );
+        );
   }
 }

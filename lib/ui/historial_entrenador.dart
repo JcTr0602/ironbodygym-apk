@@ -325,8 +325,8 @@ class _HistorialEntrenadorScreenState
             onPressed: () => Navigator.push(
               context,
               RutaIron(
-                builder: (_) =>
-                    const ComparativaEntrenadoresScreen(),
+                builder: (_) => ComparativaEntrenadoresScreen(
+                    mesInicial: _mesSel),
               ),
             ),
           ),
@@ -398,8 +398,8 @@ class _HistorialEntrenadorScreenState
               padding: const EdgeInsets.fromLTRB(
                   AppEspacio.md, 0, AppEspacio.md, AppEspacio.sm),
               child: Text(
-                'Mes pasado: el pendiente por entregar no se muestra '
-                '(es una foto de hoy).',
+                'Foto de ${meses[_mesSel.month]} de ${_mesSel.year}: '
+                'el pendiente por entregar es de hoy y no se muestra aquí.',
                 style: AppTexto.secundario,
                 textAlign: TextAlign.center,
               ),
@@ -420,11 +420,16 @@ class _HistorialEntrenadorScreenState
                     : _datos.isEmpty && _sinIdentificarPagos == 0 &&
                         _sinIdentificarInsc == 0
                     // F3-26: vacío del sistema (antes texto plano).
-                    ? const EstadoVacio(
-                        icono: Icons.people_rounded,
-                        titulo: 'Sin actividad',
-                        subtitulo:
-                            'Nadie cobró ni inscribió en este mes.')
+                    ? RefrescoIron(
+                        onRefresh: _cargar,
+                        child: ListView(children: const [
+                          EstadoVacio(
+                              icono: Icons.people_rounded,
+                              titulo: 'Sin actividad',
+                              subtitulo:
+                                  'Nadie cobró ni inscribió en este mes.'),
+                        ]),
+                      )
                     : _datos.isEmpty
                         // (1.36 H-B4 136-872) el estado sin
                         // identificar también se puede refrescar.

@@ -18,7 +18,10 @@ import 'diseno.dart';
 import '../app_log.dart';
 
 class ComparativaEntrenadoresScreen extends StatefulWidget {
-  const ComparativaEntrenadoresScreen({super.key});
+  // F2G-07 (120-08): el mes desde el que se llega (Historial);
+  // sin él, el mes en curso, como siempre.
+  final DateTime? mesInicial;
+  const ComparativaEntrenadoresScreen({super.key, this.mesInicial});
 
   @override
   State<ComparativaEntrenadoresScreen> createState() =>
@@ -59,7 +62,7 @@ class _ComparativaEntrenadoresScreenState
   @override
   void initState() {
     super.initState();
-    final n = ahoraHabana();
+    final n = widget.mesInicial ?? ahoraHabana();
     _mes = DateTime(n.year, n.month);
     _cargar();
   }
