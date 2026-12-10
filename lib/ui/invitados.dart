@@ -684,8 +684,10 @@ class _InvitadosScreenState extends State<InvitadosScreen> {
   }
 
   String get _etiquetaFiltroActiva {
-    if (_filtroLocal == 'candidatos') return 'Por inscribir';
-    if (_filtroLocal == 'con_reporte') return 'Pago por revisar';
+    // F2D-06 (073-08): UN nombre por filtro en botón, hoja
+    // y línea de conteo — los de la hoja.
+    if (_filtroLocal == 'candidatos') return 'Listos para inscribir';
+    if (_filtroLocal == 'con_reporte') return 'Con pago por revisar';
     return _filtros
         .firstWhere((f) => f.id == _filtro, orElse: () => _filtros.first)
         .etiqueta;
@@ -772,7 +774,10 @@ class _InvitadosScreenState extends State<InvitadosScreen> {
     required VoidCallback onTap,
   }) {
     return ListTile(
-      dense: true,
+      // F2D-06 (073-14): diana de 48 dp declarada y UNA
+      // sola señal de activa (el radio) — fuera el doble
+      // radio+check redundante y el dense sin mínimo.
+      minTileHeight: 48,
       leading: Icon(
         activa
             ? Icons.radio_button_checked
@@ -782,9 +787,6 @@ class _InvitadosScreenState extends State<InvitadosScreen> {
             : AppColores.textoSecundario(context),
       ),
       title: Text(conteo == null ? etiqueta : '$etiqueta ($conteo)'),
-      trailing: activa
-          ? const Icon(Icons.check_rounded, color: AppColores.naranja)
-          : null,
       onTap: onTap,
     );
   }
@@ -798,6 +800,16 @@ class _InvitadosScreenState extends State<InvitadosScreen> {
               .copyWith(fontWeight: FontWeight.w700),
         ),
       );
+
+  /// F2D-06 (073-07): una opción de servidor con conteo
+  /// cero FIABLE no se pinta (como ya hacían las locales);
+  /// la activa y «todos» siempre se pintan (salir de la
+  /// vista debe seguir siendo posible).
+  bool _opcionServidorVisible(String id, {required bool activa}) {
+    if (activa || id == 'todos') return true;
+    final c = _conteoServidor(id);
+    return c == null || c > 0;
+  }
 
   Future<void> _abrirHojaFiltros() async {
     // N-13: una opción local con conteo fiable en cero NO
@@ -820,7 +832,10 @@ class _InvitadosScreenState extends State<InvitadosScreen> {
           children: [
             _grupoHoja('Estado'),
             for (final f in _filtros)
-              if (f.id != 'plus' && f.id != 'plus_por_vencer')
+              if (f.id != 'plus' &&
+                  f.id != 'plus_por_vencer' &&
+                  _opcionServidorVisible(f.id,
+                      activa: _filtroLocal == null && _filtro == f.id))
                 _filaOpcionHoja(
                   etiqueta: f.etiqueta,
                   conteo: _conteoServidor(f.id),
@@ -832,7 +847,9 @@ class _InvitadosScreenState extends State<InvitadosScreen> {
                 ),
             _grupoHoja('Tipo'),
             for (final f in _filtros)
-              if (f.id == 'plus' || f.id == 'plus_por_vencer')
+              if ((f.id == 'plus' || f.id == 'plus_por_vencer') &&
+                  _opcionServidorVisible(f.id,
+                      activa: _filtroLocal == null && _filtro == f.id))
                 _filaOpcionHoja(
                   etiqueta: f.etiqueta,
                   conteo: _conteoServidor(f.id),
@@ -869,15 +886,9 @@ class _InvitadosScreenState extends State<InvitadosScreen> {
           ],
         ),
       ),
-      pie: Builder(
-        builder: (ctxHoja) => BotonSecundario(
-          texto: 'Ver todos los invitados',
-          icono: Icons.people_rounded,
-          onPressed: () {
-            Navigator.of(ctxHoja).pop();
-            _aplicarFiltroServidor('todos');
-          },
-        ),
+      // F2D-06 (073-22): fuera el pie «Ver todos los
+      // invitados» — duplicaba la fila «Todos» del grupo
+      // Estado con el mismo destino.
       ),
     );
   }
@@ -1899,6 +1910,9 @@ class _InvitadosScreenState extends State<InvitadosScreen> {
                   flex: 3,
                   child: OutlinedButton.icon(
                     style: OutlinedButton.styleFrom(
+                      // F2D-06 (073-13): diana de 48 dp en
+                      // los botones duales de la cabecera.
+                      minimumSize: const Size(0, 48),
                       padding: const EdgeInsets.symmetric(
                           horizontal: 6),
                     ),
@@ -1922,6 +1936,7 @@ class _InvitadosScreenState extends State<InvitadosScreen> {
                   flex: 2,
                   child: OutlinedButton.icon(
                     style: OutlinedButton.styleFrom(
+                      minimumSize: const Size(0, 48),
                       padding: const EdgeInsets.symmetric(
                           horizontal: 6),
                     ),
