@@ -228,8 +228,10 @@ void main() {
       await _esperarTexto(tester, 'RECOGIDO SIN APLICAR');
       expect(find.text('RECOGIDO SIN APLICAR'), findsOneWidget);
       expect(
-          find.text(
-              'Recogido sin aplicar: ${fmtMonto(100)} USD'),
+          // F2E-35: la etiqueta ya no repite el encabezado
+          // de la sección — el importe manda solo, con su
+          // moneda, en la única tarjeta del entrenador.
+          find.text('${fmtMonto(100)} USD'),
           findsOneWidget,
           reason: 'estar en la lista por un pendiente CUP '
               'no puede esconder el exceso de la otra moneda');

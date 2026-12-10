@@ -164,15 +164,11 @@ class _CuentasCasaScreenState extends State<CuentasCasaScreen> {
     if (_sinAcceso) {
       return Scaffold(
         appBar: appBarIron(context, 'Cuentas a la Casa'),
-        body: const Center(
-          child: Padding(
-            padding: EdgeInsets.all(AppEspacio.xl),
-            child: Text(
+        body: const EstadoVacio(
+          icono: Icons.lock_rounded,
+          titulo: 'Solo el dueño',
+          subtitulo:
               'Solo el dueño puede ver las cuentas a la Casa.',
-              style: AppTexto.secundario,
-              textAlign: TextAlign.center,
-            ),
-          ),
         ),
       );
     }
@@ -243,11 +239,12 @@ class _CuentasCasaScreenState extends State<CuentasCasaScreen> {
                                 color: AppColores.casaTexto,
                                 icono: Icons.home_rounded),
                             onTap: () => Navigator.push(
-                                context,
-                                RutaIron(
-                                    builder: (_) => FichaScreen(
-                                        clienteId:
-                                            (c['id'] as num).toInt()))),
+                                    context,
+                                    RutaIron(
+                                        builder: (_) => FichaScreen(
+                                            clienteId: (c['id'] as num)
+                                                .toInt())))
+                                .then((_) => _cargar()),
                           ),
                         ),
                       ),
@@ -358,8 +355,12 @@ class _SinFotoPrecioScreenState extends State<SinFotoPrecioScreen> {
                           child: ListTile(
                             // 1.23 (Delta Argón 6ª): naranja de la
                             // casa en vez de Colors.orange.
+                            // F2E-28: este icono es el de
+                            // «sin foto» — warning_amber queda
+                            // solo para vencimientos, con su
+                            // color de error.
                             leading: const Icon(
-                                Icons.warning_amber_rounded,
+                                Icons.image_not_supported_rounded,
                                 color: AppColores.naranja),
                             title: Text('${s['nombre'] ?? 'Producto'}'),
                             subtitle: Text(_motivo(s),
@@ -507,14 +508,20 @@ class _VencimientosProximosScreenState
                 // media pantalla). Ahora: resumen con conteos
                 // arriba y cada sección solo si tiene filas;
                 // si no hay nadie en ninguna, un solo vacío.
-                Text(
-                  // 1.36 H-B3 (136-857): plural real por
-                  // conteo, no «vencido(s)».
-                  '${_vencidos.length} '
-                  '${_vencidos.length == 1 ? 'vencido' : 'vencidos'} · '
-                  '${_proximos.length} por vencer en 7 días',
-                  style: AppTexto.secundario,
-                ),
+                // F2E-27 (resto): el resumen solo nombra
+                // los grupos que existen — con un solo
+                // grupo no se anuncia el cero del omitido.
+                if (_vencidos.isNotEmpty || _proximos.isNotEmpty)
+                  Text(
+                    [
+                      if (_vencidos.isNotEmpty)
+                        '${_vencidos.length} '
+                            '${_vencidos.length == 1 ? 'vencido' : 'vencidos'}',
+                      if (_proximos.isNotEmpty)
+                        '${_proximos.length} por vencer en 7 días',
+                    ].join(' · '),
+                    style: AppTexto.secundario,
+                  ),
                 if (_vencidos.isEmpty && _proximos.isEmpty) ...[
                   const SizedBox(height: 24),
                   const EstadoVacio(
@@ -572,10 +579,11 @@ class _VencimientosProximosScreenState
               ],
             ),
             onTap: () => Navigator.push(
-                context,
-                RutaIron(
-                    builder: (_) =>
-                        FichaScreen(clienteId: (c['id'] as num).toInt()))),
+                    context,
+                    RutaIron(
+                        builder: (_) => FichaScreen(
+                            clienteId: (c['id'] as num).toInt())))
+                .then((_) => _cargar()),
           ),
         ),
       );

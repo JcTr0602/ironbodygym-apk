@@ -176,6 +176,9 @@ class SaludSyncScreen extends StatefulWidget {
 class _SaludSyncScreenState extends State<SaludSyncScreen> {
   bool _cargando = true;
   bool _comprobando = false;
+  // F2E-20: exportar con estado ocupado (doble toque =
+  // dos comparticiones).
+  bool _exportandoBitacora = false;
   bool _errorCarga = false;
   SaludSyncDatos? _datos;
   // P-GES-13 (1.48): single-flight con generación y
@@ -263,6 +266,8 @@ class _SaludSyncScreenState extends State<SaludSyncScreen> {
   }
 
   Future<void> _exportarBitacora() async {
+    if (_exportandoBitacora) return;
+    setState(() => _exportandoBitacora = true);
     try {
       final (path, _) = await AppLog.exportar();
       await Share.shareXFiles([XFile(path)], text: 'Bitácora Iron Body Gym');
@@ -271,6 +276,8 @@ class _SaludSyncScreenState extends State<SaludSyncScreen> {
         mostrarSnack(context, 'No se pudo exportar la bitácora',
             significado: SignificadoChip.error);
       }
+    } finally {
+      if (mounted) setState(() => _exportandoBitacora = false);
     }
   }
 
@@ -313,13 +320,13 @@ class _SaludSyncScreenState extends State<SaludSyncScreen> {
       case EstadoSyncTelefono.alDia:
         return 'Al día';
       case EstadoSyncTelefono.atrasado:
-        return 'ATRASADO en turno';
+        return 'Atrasado en turno';
       case EstadoSyncTelefono.inactivo:
         return 'Más de 24 h sin sincronizar';
       case EstadoSyncTelefono.sinRegistro:
         return 'Nunca sincronizó';
       case EstadoSyncTelefono.sinVerificar:
-        return 'sin verificar';
+        return 'Sin verificar';
     }
   }
 
@@ -411,9 +418,12 @@ class _SaludSyncScreenState extends State<SaludSyncScreen> {
                             'Última completa',
                             _fmtFechaHora(d.completaEn,
                                 sinLeer: d.manifiestoSinLeer)),
-                        filaAdmin(context, null, 'Tablas divergentes',
-                            '${d.divergentes}',
-                            negrita: d.divergentes > 0),
+                        // F2E-21: las filas en cero no se
+                        // pintan en la tarjeta permanente.
+                        if (d.divergentes > 0)
+                          filaAdmin(context, null, 'Tablas divergentes',
+                              '${d.divergentes}',
+                              negrita: true),
                         // 1.36 (136-142, C-3): el estado de la
                         // autocura dicho en una línea HONESTA:
                         // «divergente» (hay tablas que no cuadran)
@@ -442,15 +452,19 @@ class _SaludSyncScreenState extends State<SaludSyncScreen> {
                                         : AppColores.textoSecundario(context)),
                           );
                         }),
-                        filaAdmin(
-                            context,
-                            null,
-                            'Sin verificar',
-                            d.manifiestoSinLeer
-                                ? 'sin verificar'
-                                : '${d.sinVerificar.length}',
-                            negrita: d.manifiestoSinLeer ||
-                                d.sinVerificar.isNotEmpty),
+                        // F2E-21: fuera la tautología
+                        // «Sin verificar: sin verificar» y la
+                        // fila en cero.
+                        if (d.manifiestoSinLeer ||
+                            d.sinVerificar.isNotEmpty)
+                          filaAdmin(
+                              context,
+                              null,
+                              'Tablas sin verificar',
+                              d.manifiestoSinLeer
+                                  ? 'no se pudieron leer'
+                                  : '${d.sinVerificar.length}',
+                              negrita: true),
                         // Yunque 3 (K1-4): el modo de diario
                         // efectivo de la BD (meta que LocalDb deja
                         // en cada apertura) por fin tiene lector:
@@ -459,19 +473,24 @@ class _SaludSyncScreenState extends State<SaludSyncScreen> {
                         filaAdmin(
                             context,
                             null,
-                            'Modo de diario (BD)',
+                            // F2E-21: fuera la jerga «(BD)»
+                            // y el valor crudo «wal».
+                            'Diario de la base de datos',
                             d.modoDiarioSinLeer
-                                ? 'sin verificar'
+                                ? 'no se pudo leer'
                                 : d.modoDiarioEfectivo.isEmpty
                                     ? '—'
-                                    : d.modoDiarioEfectivo,
+                                    : d.modoDiarioEfectivo == 'wal'
+                                        ? 'continuo (el recomendado)'
+                                        : d.modoDiarioEfectivo,
                             negrita: modoDiarioAnomalo(d.modoDiarioEfectivo)),
                         if (avisoModoDiario(d.modoDiarioEfectivo)
                             case final avisoDiario?)
                           Text(
                             avisoDiario,
                             style: AppTexto.secundario
-                                .copyWith(color: AppColores.error),
+                                .copyWith(
+                                    color: AppColores.errorTexto(context)),
                           ),
                         const SizedBox(height: AppEspacio.xs),
                         // (1.36 H-B4 136-898) qué hace el botón.
@@ -504,10 +523,14 @@ class _SaludSyncScreenState extends State<SaludSyncScreen> {
                                           const RepararSyncScreen()))
                                   .then((_) => _cargar()),
                               icon: const Icon(Icons.build_rounded),
-                              label: const Text('Reparar'),
+                              // F2E-20: en Salud «reparar»
+                              // NAVEGA: la puerta se llama
+                              // como puerta.
+                              label: const Text('Ir a reparar'),
                             ),
                             OutlinedButton.icon(
-                              onPressed: _exportarBitacora,
+                              onPressed:
+                                  _exportandoBitacora ? null : _exportarBitacora,
                               icon: const Icon(Icons.share_rounded),
                               label: const Text('Exportar bitácora'),
                             ),
@@ -527,7 +550,7 @@ class _SaludSyncScreenState extends State<SaludSyncScreen> {
                             'Sin verificar: no se pudo leer el '
                             'estado de la copia automática.',
                             style: AppTexto.secundario
-                                .copyWith(color: AppColores.alerta),
+                                .copyWith(color: AppColores.alertaOscuro),
                           )
                         else if (d.copiaError.isNotEmpty)
                           Text(
@@ -571,7 +594,8 @@ class _SaludSyncScreenState extends State<SaludSyncScreen> {
                                   t.estado == EstadoSyncTelefono.sinRegistro,
                             ),
                         ]),
-                      seccionAdmin(context, Icons.table_chart_rounded,
+                      if (d.tablas.isNotEmpty)
+                        seccionAdmin(context, Icons.table_chart_rounded,
                           'Tablas (${d.tablas.length})', [
                         // (1.36 H-B4 136-898) plegadas por estado:
                         // primero las que necesitan atención.
@@ -579,6 +603,7 @@ class _SaludSyncScreenState extends State<SaludSyncScreen> {
                           if (d.tablas.any((t) => t.estado == grupo))
                             ExpansionTile(
                               initiallyExpanded: grupo == SemaforoTabla.rojo ||
+                                  grupo == SemaforoTabla.ambar ||
                                   grupo == SemaforoTabla.sinLeer,
                               title: Text(
                                 '${_etiquetaGrupoTablas(grupo)} · ${d.tablas.where((t) => t.estado == grupo).length}',
@@ -612,8 +637,27 @@ class _SaludSyncScreenState extends State<SaludSyncScreen> {
                                                 width: 12,
                                                 height: 12,
                                                 decoration: BoxDecoration(
-                                                  color:
-                                                      _colorSemaforo(t.estado),
+                                                  // F2E-21: «sin
+                                                  // leer» se distingue
+                                                  // de «vacía» también
+                                                  // por la forma: punto
+                                                  // hueco, no el mismo
+                                                  // gris relleno.
+                                                  color: t.estado ==
+                                                          SemaforoTabla
+                                                              .sinLeer
+                                                      ? Colors.transparent
+                                                      : _colorSemaforo(
+                                                          t.estado),
+                                                  border: t.estado ==
+                                                          SemaforoTabla
+                                                              .sinLeer
+                                                      ? Border.all(
+                                                          color: AppColores
+                                                              .textoSecundario(
+                                                                  context),
+                                                          width: 2)
+                                                      : null,
                                                   shape: BoxShape.circle,
                                                 ),
                                               ),
@@ -630,7 +674,14 @@ class _SaludSyncScreenState extends State<SaludSyncScreen> {
                                                 left: 12 + AppEspacio.sm,
                                                 top: 2),
                                             child: Text(t.nota,
-                                                style: AppTexto.metadato),
+                                                style: t.estado ==
+                                                        SemaforoTabla.rojo
+                                                    ? AppTexto.secundario
+                                                        .copyWith(
+                                                            color: AppColores
+                                                                .errorTexto(
+                                                                    context))
+                                                    : AppTexto.metadato),
                                           ),
                                         ],
                                       ),

@@ -27,6 +27,7 @@ import '../bloque2_resto.dart';
 import '../version_app.dart';
 import '../copia_seguridad.dart';
 import '../localdb.dart';
+import '../negocio.dart';
 import '../nomina_calc.dart';
 import '../tiempo.dart';
 import 'app_bar.dart';
@@ -277,7 +278,7 @@ class _AjustesGymScreenState extends State<AjustesGymScreen> {
       return Scaffold(
           appBar: appBarIron(context, 'Ajustes del gym'),
           body: const Center(
-              child: Text('Solo el dueño cambia ajustes.')));
+              child: Padding(padding: EdgeInsets.all(AppEspacio.lg), child: Text('Solo el dueño puede ver esta pantalla.', textAlign: TextAlign.center))));
     }
     // 1.26 (BAJA): atrás con cambios sin guardar pregunta,
     // mismo patrón que T89 en Horario del Gym.
@@ -325,31 +326,6 @@ class _AjustesGymScreenState extends State<AjustesGymScreen> {
                   style: AppTexto.secundario,
                 ),
                 const SizedBox(height: 12),
-                Tarjeta(
-                  child: ListTile(
-                    contentPadding: EdgeInsets.zero,
-                    leading: Icon(Icons.tune_rounded,
-                        color: AppColores.textoSecundario(context)),
-                    title: const Text('Precios por método',
-                        style: AppTexto.cuerpo),
-                    trailing:
-                        const Icon(Icons.chevron_right_rounded, size: 18),
-                    onTap: () => _ir(context, const PreciosMetodoScreen()),
-                  ),
-                ),
-                Tarjeta(
-                  child: ListTile(
-                    contentPadding: EdgeInsets.zero,
-                    leading: Icon(Icons.local_offer_rounded,
-                        color: AppColores.textoSecundario(context)),
-                    title: const Text('Tarifas especiales',
-                        style: AppTexto.cuerpo),
-                    trailing:
-                        const Icon(Icons.chevron_right_rounded, size: 18),
-                    onTap: () => _ir(context, const TarifasScreen()),
-                  ),
-                ),
-                const SizedBox(height: 12),
                 // 1.25 T106: métodos como INTERRUPTORES
                 // (los dos únicos que la app reconoce) y
                 // textos base como FILAS etiquetadas.
@@ -361,8 +337,9 @@ class _AjustesGymScreenState extends State<AjustesGymScreen> {
                   subtitle: const Text(
                       'El cobro en mano, el de siempre.'),
                   value: _metEfectivo,
-                  onChanged: (v) =>
-                      setState(() => _metEfectivo = v),
+                  onChanged: _guardando
+                      ? null
+                      : (v) => setState(() => _metEfectivo = v),
                 ),
                 SwitchListTile(
                   contentPadding: EdgeInsets.zero,
@@ -371,14 +348,15 @@ class _AjustesGymScreenState extends State<AjustesGymScreen> {
                       'A la tarjeta del gym (precio de '
                       'transferencia).'),
                   value: _metTransferencia,
-                  onChanged: (v) =>
-                      setState(() => _metTransferencia = v),
+                  onChanged: _guardando
+                      ? null
+                      : (v) =>
+                          setState(() => _metTransferencia = v),
                 ),
                 if (!_metEfectivo && !_metTransferencia)
                   Text(
-                    'Debe quedar al menos un método encendido: '
-                    'sin ninguno, la app ofrecería los dos por '
-                    'defecto.',
+                    'Debe quedar al menos un método encendido '
+                    'para poder guardar.',
                     // P-GES-95: rol *Texto resuelto por tema,
                     // no el color de relleno crudo.
                     style: AppTexto.cuerpo.copyWith(
@@ -424,10 +402,28 @@ class _AjustesGymScreenState extends State<AjustesGymScreen> {
                               IconButton(
                                 icon: const Icon(Icons.close_rounded),
                                 tooltip: 'Quitar este texto',
-                                onPressed: () => setState(() {
-                                  _filasTextos[i].dispose();
-                                  _filasTextos.removeAt(i);
-                                }),
+                                onPressed: () async {
+                                  // F2E-19: quitar pide
+                                  // confirmación, como la ✕
+                                  // gemela de Incidencias.
+                                  final ok =
+                                      await DialogoApp.confirmar(
+                                    context,
+                                    titulo: '¿Quitar este texto?',
+                                    mensaje: 'El texto base se '
+                                        'quitará de la lista al '
+                                        'guardar los ajustes.',
+                                    aceptar: 'Quitar',
+                                    peligro: true,
+                                    icono: Icons.delete_outline_rounded,
+                                  );
+                                  if (ok && mounted) {
+                                    setState(() {
+                                      _filasTextos[i].dispose();
+                                      _filasTextos.removeAt(i);
+                                    });
+                                  }
+                                },
                               ),
                             ],
                           ),
@@ -457,6 +453,36 @@ class _AjustesGymScreenState extends State<AjustesGymScreen> {
                   ),
                 ),
                 const SizedBox(height: 12),
+                // F2E-19: los enlaces de navegación van tras
+                // los controles editables, agrupados como
+                // «Ir a…» declarado — no mandan sobre ellos.
+                const Text('Ir a…', style: AppTexto.titulo),
+                const SizedBox(height: 8),
+                Tarjeta(
+                  child: ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    leading: Icon(Icons.tune_rounded,
+                        color: AppColores.textoSecundario(context)),
+                    title: const Text('Precios por método',
+                        style: AppTexto.cuerpo),
+                    trailing:
+                        const Icon(Icons.chevron_right_rounded, size: 18),
+                    onTap: () => _ir(context, const PreciosMetodoScreen()),
+                  ),
+                ),
+                Tarjeta(
+                  child: ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    leading: Icon(Icons.local_offer_rounded,
+                        color: AppColores.textoSecundario(context)),
+                    title: const Text('Tarifas especiales',
+                        style: AppTexto.cuerpo),
+                    trailing:
+                        const Icon(Icons.chevron_right_rounded, size: 18),
+                    onTap: () => _ir(context, const TarifasScreen()),
+                  ),
+                ),
+                                const SizedBox(height: 12),
                 // La vista previa: así queda lo que se va
                 // a guardar, en lenguaje común.
                 Tarjeta(
@@ -472,11 +498,12 @@ class _AjustesGymScreenState extends State<AjustesGymScreen> {
                           if (_metEfectivo) 'Efectivo',
                           if (_metTransferencia) 'Transferencia',
                         ].join(' y ')}'
-                        '${!_metEfectivo && !_metTransferencia ? '— (sin métodos: la app ofrecerá los dos por defecto)' : ''}',
+                        '${!_metEfectivo && !_metTransferencia ? '— (ninguno)' : ''}',
                         style: AppTexto.cuerpo,
                       ),
                       for (final f in _filasTextos)
-                        if (f.claveCtrl.text.trim().isNotEmpty)
+                        if (f.claveCtrl.text.trim().isNotEmpty &&
+                            f.textoCtrl.text.trim().isNotEmpty)
                           Text(
                             'Texto «${f.claveCtrl.text.trim()}»: '
                             '${f.textoCtrl.text}',
@@ -499,14 +526,6 @@ class _AjustesGymScreenState extends State<AjustesGymScreen> {
                   cargando: _guardando,
                   expandido: false,
                 ),
-                if (!_metEfectivo && !_metTransferencia)
-                  const Padding(
-                    padding: EdgeInsets.only(top: AppEspacio.xs),
-                    child: Text(
-                      'Activa al menos un método de pago para guardar.',
-                      style: AppTexto.secundario,
-                    ),
-                  ),
                 const SizedBox(height: 8),
                 const Text(
                   'Los cambios rigen hacia adelante: ningún cobro ya '
@@ -586,7 +605,7 @@ class _RegistroMensualScreenState extends State<RegistroMensualScreen> {
       return Scaffold(
           appBar: appBarIron(context, 'Registro mensual'),
           body: const Center(
-              child: Text('Solo el dueño ve el registro mensual.')));
+              child: Padding(padding: EdgeInsets.all(AppEspacio.lg), child: Text('Solo el dueño puede ver esta pantalla.', textAlign: TextAlign.center))));
     }
     final r = _resumen;
     final md = r == null
@@ -619,21 +638,34 @@ class _RegistroMensualScreenState extends State<RegistroMensualScreen> {
                 ),
                 const SizedBox(height: 12),
                 if (r != null) ...[
-                  Text('Mes: $_mes', style: AppTexto.titulo),
-                  const SizedBox(height: 8),
-                  Text('Efectivo: ${r.efectivo.toStringAsFixed(0)} CUP',
-                      style: AppTexto.cuerpo),
-                  Text(
-                      'Transferencia: ${r.transferencia.toStringAsFixed(0)} CUP',
-                      style: AppTexto.cuerpo),
-                  Text('Total: ${r.total.toStringAsFixed(0)} CUP',
+                  // F2E-17: el Total manda sobre la etiqueta
+                  // del mes; dinero con fmtMonto de la casa;
+                  // conceptos en cero no se pintan; el
+                  // desglose va agrupado en su tarjeta.
+                  Text(_mes, style: AppTexto.secundario),
+                  const SizedBox(height: 4),
+                  Text('Total: ${fmtMonto(r.total)} CUP',
                       style: AppTexto.titulo),
                   const SizedBox(height: 8),
-                  for (final c in kConceptosC5)
-                    Text(
-                        '${c[0].toUpperCase()}${c.substring(1)}: '
-                        '${(r.porConcepto[c] ?? 0).toStringAsFixed(0)} CUP',
-                        style: AppTexto.cuerpo),
+                  Tarjeta(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                            'Efectivo: ${fmtMonto(r.efectivo)} CUP',
+                            style: AppTexto.cuerpo),
+                        Text(
+                            'Transferencia: ${fmtMonto(r.transferencia)} CUP',
+                            style: AppTexto.cuerpo),
+                        for (final c in kConceptosC5)
+                          if ((r.porConcepto[c] ?? 0) > 0)
+                            Text(
+                                '${c[0].toUpperCase()}${c.substring(1)}: '
+                                '${fmtMonto(r.porConcepto[c])} CUP',
+                                style: AppTexto.cuerpo),
+                      ],
+                    ),
+                  ),
                   const SizedBox(height: 8),
                   Text('Pagaron el mes: $_pagaron',
                       style: AppTexto.cuerpo),
@@ -649,7 +681,8 @@ class _RegistroMensualScreenState extends State<RegistroMensualScreen> {
                     onPressed: () async {
                       await Clipboard.setData(ClipboardData(text: md));
                       if (context.mounted) {
-                        mostrarSnack(context, 'Resumen copiado. Pégalo en tu archivo.');
+                        mostrarSnack(context, 'Resumen copiado. Pégalo en tu archivo.',
+                            significado: SignificadoChip.exito);
                       }
                     },
                     expandido: false,
@@ -796,6 +829,21 @@ class _CopiaSeguridadScreenState extends State<CopiaSeguridadScreen> {
       return '${(bytes / 1024).toStringAsFixed(1)} KB';
     }
     return '${(bytes / (1024 * 1024)).toStringAsFixed(1)} MB';
+  }
+
+  /// F2E-17: los nombres internos de tabla no salen al
+  /// dueño en snake_case: se traducen a su nombre común.
+  String _nombreTablaCopia(String clave) {
+    const nombres = {
+      'clientes': 'Clientes',
+      'pagos': 'Pagos',
+      'gastos': 'Gastos',
+      'suplementos': 'Suplementos',
+      'inventario': 'Inventario',
+      'turnos': 'Turnos',
+      'sync_ops': 'Operaciones de sincronización',
+    };
+    return nombres[clave] ?? clave.replaceAll('_', ' ');
   }
 
   bool _esVieja(String? fechaIso) {
@@ -997,7 +1045,7 @@ class _CopiaSeguridadScreenState extends State<CopiaSeguridadScreen> {
       return Scaffold(
           appBar: appBarIron(context, 'Copia de seguridad'),
           body: const Center(
-              child: Text('Exportar la BD es solo el dueño.')));
+              child: Padding(padding: EdgeInsets.all(AppEspacio.lg), child: Text('Solo el dueño puede ver esta pantalla.', textAlign: TextAlign.center))));
     }
     return Scaffold(
       appBar: appBarIron(context, 'Copia de seguridad'),
@@ -1087,14 +1135,15 @@ class _CopiaSeguridadScreenState extends State<CopiaSeguridadScreen> {
           ),
           if (_ultimaCopia != null) ...[
             const SizedBox(height: 12),
-            ElevatedButton(
-              // Panel Terra (media): exportar y verificar no se
-              // solapan (la verificación no debe marcar otra copia).
+            // F2E-18: verificar es la secundaria que es —
+            // no compite con la primaria recién ejecutada.
+            BotonSecundario(
+              texto: _verificando
+                  ? 'Verificando…'
+                  : 'Verificar esta copia (abre y cuenta registros)',
+              expandido: false,
               onPressed:
                   (_verificando || _exportando) ? null : _verificar,
-              child: Text(_verificando
-                  ? 'Verificando…'
-                  : 'Verificar esta copia (abre y cuenta registros)'),
             ),
           ],
           if (_ultimaVerificacion != null) ...[
@@ -1107,7 +1156,9 @@ class _CopiaSeguridadScreenState extends State<CopiaSeguridadScreen> {
                       style: AppTexto.subtitulo),
                   const SizedBox(height: 4),
                   for (final e in _ultimaVerificacion!.entries)
-                    Text('${e.key}: ${e.value} registros',
+                    Text(
+                        '${_nombreTablaCopia(e.key)}: '
+                        '${e.value} ${e.value == 1 ? 'registro' : 'registros'}',
                         style: AppTexto.cuerpo),
                 ],
               ),
@@ -1135,7 +1186,7 @@ class _CopiaSeguridadScreenState extends State<CopiaSeguridadScreen> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        '${'${r['fecha'] ?? ''}'.length >= 10 ? '${r['fecha']}'.substring(0, 10) : '${r['fecha'] ?? ''}'} · '
+                        '${fmtFecha('${r['fecha'] ?? ''}')} · '
                         '${_tamano((r['tamano_bytes'] as num?)?.toInt() ?? 0)} · '
                         '${r['version'] ?? ''}',
                         style: AppTexto.cuerpo,
@@ -1163,7 +1214,7 @@ class _CopiaSeguridadScreenState extends State<CopiaSeguridadScreen> {
                       ),
                       if (r['registros'] is Map)
                         Text(
-                          'Registros: ${(r['registros'] as Map).entries.map((e) => '${e.key} ${e.value}').join(' · ')}',
+                          'Registros: ${(r['registros'] as Map).entries.map((e) => '${_nombreTablaCopia('${e.key}')} ${e.value}').join(' · ')}',
                           style: AppTexto.secundario,
                         ),
                       // P-GES-89 (A-06): el resultado de

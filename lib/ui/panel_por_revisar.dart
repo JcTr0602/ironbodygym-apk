@@ -268,7 +268,7 @@ Map<ModuloPanel, List<ItemPorRevisar>> pendientesPorModulo(
         // P-GES-51: la reserva se nombra como solicitud de
         // 24 h que se paga al recoger (sin «por confirmar»),
         // y con su marca si la cifra viene de foto/caché.
-        detalle: '${r.cliente} · ${r.cantidad} uds · '
+        detalle: '${r.cliente} · ${r.cantidad} unidades · '
                 'Solicitud de 24 h · se paga al recoger' +
             (foto.reservasDeFoto ? ' · datos guardados (foto)' : ''),
       ),

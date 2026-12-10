@@ -8,9 +8,11 @@ import '../comunidad_panel.dart';
 import '../sis_admin.dart';
 import '../tiempo.dart';
 import 'app_bar.dart';
-import 'diseno.dart' show AppEspacio, AppRadio, AppTexto, RutaIron;
+import 'diseno.dart'
+    show AppColores, AppEspacio, AppRadio, AppTexto, RutaIron;
 import 'componentes.dart';
 import 'ficha.dart';
+import 'panel_modulos.dart';
 
 /// 1.27 (Comunidad MVP, Pieza G): «Comunidad» del
 /// Panel — los perfiles que los clientes han hecho
@@ -512,23 +514,16 @@ class _ComunidadPanelScreenState extends State<ComunidadPanelScreen> {
                               0) >
                           0) ...[
                         const SizedBox(width: 6),
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                              horizontal: 6, vertical: 1),
-                          decoration: BoxDecoration(
-                            color: Theme.of(context)
-                                .colorScheme
-                                .error,
-                            borderRadius: BorderRadius.circular(
-                                AppRadio.circular),
-                          ),
-                          child: Text(
-                            '${badgeReportesComunidad(_reportes) ?? 0}',
-                            style: AppTexto.minuscula.copyWith(
-                              color: Colors.white,
-                              fontWeight: FontWeight.w700,
-                            ),
-                          ),
+                        // F2E-31: el badge usa la pastilla
+                        // ya corregida de la casa
+                        // (BadgeModuloPanel: texto sobre
+                        // errorFondo, 6,54:1) — fuera el
+                        // blanco sobre colorScheme.error
+                        // (3,76:1, condenado en el archivo
+                        // hermano panel_modulos.dart).
+                        BadgeModuloPanel(
+                          valor:
+                              badgeReportesComunidad(_reportes) ?? 0,
                         ),
                       ],
                     ],
@@ -559,7 +554,7 @@ class _ComunidadPanelScreenState extends State<ComunidadPanelScreen> {
     if (_falloCarga) {
       return _mensaje(
           'No se pudieron cargar los perfiles. '
-          'Revisa la conexión e inténtalo de nuevo.',
+          'Inténtalo de nuevo.',
           reintento: _cargar);
     }
     if (_perfiles.isEmpty) {
@@ -612,24 +607,31 @@ class _ComunidadPanelScreenState extends State<ComunidadPanelScreen> {
           ),
           if (nuevos > 0) ...[
             const SizedBox(height: AppEspacio.sm),
-            Chip(
-              avatar: const Icon(
-                  Icons.fiber_new_rounded, size: 18),
-              label: Text(nuevos == 1
-                  ? '1 perfil nuevo esta semana'
-                  : '$nuevos perfiles nuevos esta semana'),
-              visualDensity: VisualDensity.compact,
-            ),
+            // F2E-32: fuera el Chip ornamental sin
+            // onPressed — el contador va en la pastilla
+            // de la casa, en la misma línea de conteos.
+            Row(children: [
+              BadgeModuloPanel(valor: nuevos),
+              const SizedBox(width: AppEspacio.sm),
+              Text(
+                nuevos == 1
+                    ? 'perfil nuevo esta semana'
+                    : 'perfiles nuevos esta semana',
+                style: AppTexto.secundario,
+              ),
+            ]),
           ],
           const SizedBox(height: 10),
           TextField(
             controller: _busquedaCtrl,
             decoration: InputDecoration(
+              labelText: 'Buscar por nombre',
               hintText: 'Buscar por nombre…',
               prefixIcon: const Icon(Icons.search_rounded),
               suffixIcon: _consulta.isEmpty
                   ? null
                   : IconButton(
+                      tooltip: 'Limpiar búsqueda',
                       icon: const Icon(Icons.clear_rounded),
                       onPressed: () {
                         _busquedaCtrl.clear();
@@ -650,8 +652,14 @@ class _ComunidadPanelScreenState extends State<ComunidadPanelScreen> {
         children: [
           cabecera,
           Expanded(
-            child: _mensaje('Ningún perfil coincide con '
-                '«$_consulta».'),
+            child: _mensaje(
+              'Ningún perfil coincide con «$_consulta».',
+              reintento: () {
+                _busquedaCtrl.clear();
+                setState(() => _consulta = '');
+              },
+              accionTexto: 'Limpiar búsqueda',
+            ),
           ),
         ],
       );
@@ -707,23 +715,39 @@ class _ComunidadPanelScreenState extends State<ComunidadPanelScreen> {
     return Padding(
       padding: const EdgeInsets.only(bottom: 10),
       child: Tarjeta(
-        onTap: () => _abrirFichaDe(p),
+        // F2E-32: con la tarjeta ocupada, también su
+        // toque se inmoviliza (no solo sus botones).
+        onTap: ocupada ? null : () => _abrirFichaDe(p),
         padding: const EdgeInsets.fromLTRB(14, 10, 8, 8),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(
-              p.nick == null
-                  ? p.nombre
-                  : '${p.nombre} · «${p.nick}»',
-              style: AppTexto.subtitulo
-                  .copyWith(fontWeight: FontWeight.w700),
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    p.nick == null
+                        ? p.nombre
+                        : '${p.nombre} · «${p.nick}»',
+                    style: AppTexto.subtitulo
+                        .copyWith(fontWeight: FontWeight.w700),
+                  ),
+                ),
+                ChipEstado.semantico(
+                  texto: estado,
+                  significado: p.ocultoAdmin
+                      ? SignificadoChip.error
+                      : p.visible
+                          ? SignificadoChip.exito
+                          : SignificadoChip.neutral,
+                ),
+                const Icon(Icons.chevron_right_rounded),
+              ],
             ),
             const SizedBox(height: 2),
             Text(
-              '$estado'
-              '${p.bloquesActivos.isEmpty ? '' : '\nComparte: ${p.bloquesActivos.join(', ')}'}'
-              '${p.altaEn == null ? '' : '\nEn la Comunidad desde el ${_fechaCorta(p.altaEn)}'}',
+              '${p.bloquesActivos.isEmpty ? '' : 'Comparte: ${p.bloquesActivos.join(', ')}\n'}'
+              '${p.altaEn == null ? '' : 'En la Comunidad desde el ${_fechaCorta(p.altaEn)}'}',
               style: const TextStyle(height: 1.35),
             ),
             Row(
@@ -738,6 +762,9 @@ class _ComunidadPanelScreenState extends State<ComunidadPanelScreen> {
                   TextButton(
                     onPressed:
                         ocupada ? null : () => _borrarNick(p),
+                    style: TextButton.styleFrom(
+                        foregroundColor:
+                            AppColores.errorTexto(context)),
                     child: const Text('Borrar Nick'),
                   ),
                 TextButton(
@@ -760,7 +787,7 @@ class _ComunidadPanelScreenState extends State<ComunidadPanelScreen> {
     if (_falloReportes) {
       return _mensaje(
           'No se pudo cargar la cola de reportes. '
-          'Revisa la conexión e inténtalo de nuevo.',
+          'Inténtalo de nuevo.',
           reintento: _cargarReportes);
     }
     if (_reportes.isEmpty) {
@@ -783,8 +810,6 @@ class _ComunidadPanelScreenState extends State<ComunidadPanelScreen> {
   /// y las dos resoluciones sin salir de ella.
   Widget _tarjetaReporte(ReporteComunidadAdmin r) {
     final ocupado = _ocupados.contains('r${r.id}');
-    final nombreReportado = r.reportadoNick ??
-        r.reportadoNombreReal;
     // 1.40 (ADJ-SISG-10): Tarjeta de la casa; fuera la
     // Card cruda (la lógica remota no se toca).
     return Padding(
@@ -795,19 +820,30 @@ class _ComunidadPanelScreenState extends State<ComunidadPanelScreen> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
-              '$nombreReportado'
-              '${r.reportadoNick == null ? '' : ' (${r.reportadoNombreReal})'}',
+              // F2E-32: la identidad se nombra como en
+              // Perfiles — Nombre real · «nick».
+              r.reportadoNick == null
+                  ? r.reportadoNombreReal
+                  : '${r.reportadoNombreReal} · '
+                      '«${r.reportadoNick}»',
               style: AppTexto.subtitulo
                   .copyWith(fontWeight: FontWeight.w700),
             ),
             const SizedBox(height: 2),
+            // F2E-32: el motivo —lo que hay que resolver—
+            // va primero y con su peso; fecha y reportante
+            // van debajo, en secundario.
             Text(
-              '${motivoReporteTexto(r.motivo)}'
-              '${r.creadoEn == null ? '' : ' · ${_fechaCorta(r.creadoEn)}'}'
-              '\nReporta: ${r.reportanteNick ?? r.reportanteNombreReal}'
+              motivoReporteTexto(r.motivo),
+              style: AppTexto.cuerpo
+                  .copyWith(fontWeight: FontWeight.w600),
+            ),
+            Text(
+              '${r.creadoEn == null ? '' : '${_fechaCorta(r.creadoEn)} · '}'
+              'Reporta: ${r.reportanteNick ?? r.reportanteNombreReal}'
               '${r.bloquesProyeccion.isEmpty ? '' : '\nComparte: ${r.bloquesProyeccion.join(', ')}'}'
               '${r.reportadoNickAnterior == null ? '' : '\nNick anterior retirado: «${r.reportadoNickAnterior}»'}',
-              style: const TextStyle(height: 1.35),
+              style: AppTexto.secundario,
             ),
             Row(
               children: [
@@ -840,7 +876,7 @@ class _ComunidadPanelScreenState extends State<ComunidadPanelScreen> {
     if (_falloHistorial) {
       return _mensaje(
           'No se pudo cargar el historial. '
-          'Revisa la conexión e inténtalo de nuevo.',
+          'Inténtalo de nuevo.',
           reintento: _cargarHistorial);
     }
     if (_historial.isEmpty) {
@@ -856,13 +892,18 @@ class _ComunidadPanelScreenState extends State<ComunidadPanelScreen> {
       itemCount: _historial.length,
       itemBuilder: (context, i) {
         final e = _historial[i];
-        return ListTile(
-          contentPadding: EdgeInsets.zero,
-          title: Text(e.accionTexto),
-          subtitle: Text(
-            '${e.nombreReal ?? 'Cliente'}'
-            '${e.nick == null ? '' : ' · «${e.nick}»'}'
-            '${e.creadoEn == null ? '' : ' · ${_fechaCorta(e.creadoEn)}'}',
+        return Padding(
+          padding: const EdgeInsets.only(bottom: 10),
+          child: Tarjeta(
+            padding: EdgeInsets.zero,
+            child: ListTile(
+              title: Text(e.accionTexto),
+              subtitle: Text(
+                '${e.nombreReal ?? 'Cliente'}'
+                '${e.nick == null ? '' : ' · «${e.nick}»'}'
+                '${e.creadoEn == null ? '' : ' · ${_fechaCorta(e.creadoEn)}'}',
+              ),
+            ),
           ),
         );
       },
@@ -870,7 +911,8 @@ class _ComunidadPanelScreenState extends State<ComunidadPanelScreen> {
     );
   }
 
-  Widget _mensaje(String texto, {VoidCallback? reintento}) {
+  Widget _mensaje(String texto,
+      {VoidCallback? reintento, String accionTexto = 'Reintentar'}) {
     return Center(
       child: Padding(
         padding: const EdgeInsets.all(28),
@@ -883,8 +925,7 @@ class _ComunidadPanelScreenState extends State<ComunidadPanelScreen> {
             if (reintento != null) ...[
               const SizedBox(height: 14),
               FilledButton(
-                  onPressed: reintento,
-                  child: const Text('Reintentar')),
+                  onPressed: reintento, child: Text(accionTexto)),
             ],
           ],
         ),
@@ -1111,9 +1152,7 @@ class _VerPerfilComunidadScreenState
                       ),
                     Text(
                       '${_proyeccion['identidad'] ?? p.nombre}',
-                      style: const TextStyle(
-                          fontWeight: FontWeight.w700,
-                          fontSize: 18),
+                      style: AppTexto.titulo,
                     ),
                     Text(
                       'Nombre real: ${p.nombre}'
@@ -1121,13 +1160,23 @@ class _VerPerfilComunidadScreenState
                       style: const TextStyle(height: 1.4),
                     ),
                     const SizedBox(height: 14),
-                    Text(
-                      'LO QUE COMPARTE',
-                      style: AppTexto.etiqueta.copyWith(
-                          fontWeight: FontWeight.w700,
-                          letterSpacing: 0.6),
-                    ),
-                    const SizedBox(height: 6),
+                    if (_proyeccion.entries.any((e) => !const {
+                          'cliente_id',
+                          'color_idx',
+                          'identidad',
+                          'foto',
+                          'es_nuevo',
+                          'reducido',
+                          'ok',
+                        }.contains(e.key))) ...[
+                      Text(
+                        'LO QUE COMPARTE',
+                        style: AppTexto.etiqueta.copyWith(
+                            fontWeight: FontWeight.w700,
+                            letterSpacing: 0.6),
+                      ),
+                      const SizedBox(height: 6),
+                    ],
                     for (final e in _proyeccion.entries)
                       if (!const {
                         'cliente_id',
@@ -1151,7 +1200,7 @@ class _VerPerfilComunidadScreenState
                     if (_apagados.isNotEmpty) ...[
                       const SizedBox(height: 10),
                       Text(
-                        'APAGADO POR EL CLIENTE (NO VIAJA)',
+                        'APAGADO POR EL CLIENTE: NO SE COMPARTE',
                         style: AppTexto.etiqueta.copyWith(
                             fontWeight: FontWeight.w700,
                             letterSpacing: 0.6),

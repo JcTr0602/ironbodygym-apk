@@ -276,6 +276,11 @@ class _DialogoEditarPremioState extends State<_DialogoEditarPremio> {
   late final TextEditingController _premioCtrl;
   late bool _activo;
   String? _error;
+  // F2E-33: el error de validación va JUNTO a su campo
+  // (antes un único _error compartido bajo el switch que
+  // cualquier onChanged borraba entero).
+  String? _errorMeta;
+  String? _errorPremio;
   bool _guardando = false;
 
   @override
@@ -310,7 +315,15 @@ class _DialogoEditarPremioState extends State<_DialogoEditarPremio> {
           'apágalo en vez de ponerlo en 0.';
     }
     if (error != null) {
-      setState(() => _error = error);
+      setState(() {
+        // El error se ancla a SU campo; el del premio
+        // activo en 0 va al campo del premio.
+        if (meta == null || meta < 1 || meta > 3650) {
+          _errorMeta = error;
+        } else {
+          _errorPremio = error;
+        }
+      });
       return;
     }
     // G-A-62: apartarse de la meta de la casa en
@@ -379,17 +392,24 @@ class _DialogoEditarPremioState extends State<_DialogoEditarPremio> {
               controller: _metaCtrl,
               etiqueta: 'Meta (días entrenados verificados)',
               teclado: TextInputType.number,
-              // (1.36 H-B4 136-963) al corregir, el error sale.
+              errorText: _errorMeta,
+              soloLectura: _guardando,
               onChanged: (_) {
-                if (_error != null) setState(() => _error = null);
+                if (_errorMeta != null) {
+                  setState(() => _errorMeta = null);
+                }
               }),
           const SizedBox(height: 8),
           CampoTexto(
               controller: _premioCtrl,
               etiqueta: 'Premio (días de mensualidad gratis)',
               teclado: TextInputType.number,
+              errorText: _errorPremio,
+              soloLectura: _guardando,
               onChanged: (_) {
-                if (_error != null) setState(() => _error = null);
+                if (_errorPremio != null) {
+                  setState(() => _errorPremio = null);
+                }
               }),
           const SizedBox(height: 8),
           SwitchListTile(
@@ -409,20 +429,17 @@ class _DialogoEditarPremioState extends State<_DialogoEditarPremio> {
         ],
       ),
       acciones: [
-        TextButton(
-            onPressed:
-                _guardando ? null : () => Navigator.pop(context, false),
-            child: const Text('Cancelar')),
-        ElevatedButton(
+        BotonSecundario(
+          texto: 'Cancelar',
+          expandido: false,
+          onPressed:
+              _guardando ? null : () => Navigator.pop(context, false),
+        ),
+        BotonPrimario(
+          texto: 'Guardar',
+          expandido: false,
+          cargando: _guardando,
           onPressed: _guardando ? null : _guardar,
-          style: ElevatedButton.styleFrom(
-            backgroundColor: AppColores.naranja,
-            foregroundColor: Colors.white,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(AppRadio.md),
-            ),
-          ),
-          child: Text(_guardando ? 'Guardando…' : 'Guardar'),
         ),
       ],
     );

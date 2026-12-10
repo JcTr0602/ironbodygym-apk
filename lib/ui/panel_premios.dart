@@ -359,7 +359,10 @@ class _PremiosPanelScreenState extends State<PremiosPanelScreen> {
     setState(() {
       _resolviendo = true;
       _resolviendoId = v.id;
-      _resolviendoAccion = 'Aplicando…';
+      // F2E-33: «Aplicando…» solo cuando la aplicación
+      // empieza de verdad (tras confirmar); mientras el
+      // diálogo espera, la tarjeta dice eso.
+      _resolviendoAccion = 'Esperando tu confirmación…';
     });
     try {
       final cli =
@@ -369,12 +372,13 @@ class _PremiosPanelScreenState extends State<PremiosPanelScreen> {
           : v.pagadoHasta;
       final nuevoHasta = previewHastaDias(hastaActual, v.premioDias);
       if (!mounted) return;
-      final ok = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('🏆 Aprobar premio'),
-        content: Text(
-          v.esManual
+      final ok = await DialogoApp.confirmar(
+        context,
+        titulo: 'Aprobar premio',
+        icono: Icons.emoji_events_rounded,
+        aceptar: 'Aprobar premio',
+        cancelar: 'Ahora no',
+        mensaje: v.esManual
               ? 'Vale manual creado por ti para ${v.nombre}'
                   '${v.creadoNota.isNotEmpty ? ' («${v.creadoNota}»)' : ''}. '
                   'Al concederlo tenía ${v.diasAlReclamar} días '
@@ -405,18 +409,9 @@ class _PremiosPanelScreenState extends State<PremiosPanelScreen> {
                       'Premio: ${v.premioDias} días de mensualidad '
                       'gratis.\n'
                       'Su vencimiento pasaría a ${fmtFecha(nuevoHasta)}.',
-        ),
-        actions: [
-          TextButton(
-              onPressed: () => Navigator.pop(ctx, false),
-              child: const Text('Ahora no')),
-          FilledButton(
-              onPressed: () => Navigator.pop(ctx, true),
-              child: const Text('Aprobar premio')),
-        ],
-      ),
-    );
+      );
       if (ok != true || !mounted) return;
+      setState(() => _resolviendoAccion = 'Aplicando…');
       // Argón 1.26 ALTA (segunda capa): si este vale ya
       // se resolvió en este teléfono (la marca sobrevive
       // a un reinicio de la app, la bandeja puede venir
@@ -487,7 +482,7 @@ class _PremiosPanelScreenState extends State<PremiosPanelScreen> {
     setState(() {
       _resolviendo = true;
       _resolviendoId = v.id;
-      _resolviendoAccion = 'Rechazando…';
+      _resolviendoAccion = 'Esperando tu nota…';
     });
     try {
       final nota = await showDialog<String>(
@@ -495,6 +490,7 @@ class _PremiosPanelScreenState extends State<PremiosPanelScreen> {
         builder: (_) => _DialogoRechazoVale(nombre: v.nombre),
       );
       if (nota == null || !mounted) return;
+      setState(() => _resolviendoAccion = 'Rechazando…');
       final res =
           await (widget.rechazarVale ?? _rechazarReal)(v.id, nota);
       if (!mounted) return;
@@ -589,14 +585,27 @@ class _PremiosPanelScreenState extends State<PremiosPanelScreen> {
         .where((v) => _resueltosLocales.contains(v.id))
         .length;
     final recientes = _bandeja.recientes;
+    // F2E-33: sin vales, sin recientes y nada en curso,
+    // el vacío es la pantalla — no un ítem más de la
+    // lista reservando su hueco.
+    if (visibles.isEmpty && recientes.isEmpty && enCurso == 0) {
+      return RefrescoIron(
+        onRefresh: _cargar,
+        child: const EstadoVacio(
+          icono: Icons.emoji_events_rounded,
+          titulo: 'Sin vales pendientes.',
+          subtitulo:
+              'Cuando un cliente cumpla un logro con premio, su vale llega aquí.',
+        ),
+      );
+    }
     // 1.28 (M5-B6): la lista se construye PEREZOSA
     // (builder): con el historial creciendo, montar
     // todas las tarjetas de golpe ya no hace falta.
     // Tramos: intro · nota en curso · vacío o vales ·
     // encabezado de recientes · recientes.
     final nVales = visibles.isEmpty ? 1 : visibles.length;
-    final total = 1 +
-        (enCurso > 0 ? 1 : 0) +
+    final total = (enCurso > 0 ? 1 : 0) +
         nVales +
         (recientes.isNotEmpty ? 1 + recientes.length : 0);
     return RefrescoIron(
@@ -606,26 +615,12 @@ class _PremiosPanelScreenState extends State<PremiosPanelScreen> {
         itemCount: total,
         itemBuilder: (context, i) {
           var idx = i;
-          if (idx == 0) {
-            return const Padding(
-              padding: EdgeInsets.only(bottom: 12),
-              child: Text(
-                'Los clientes reclaman vales en su app al cumplir '
-                'un logro. El conteo de días lo verificó el '
-                'servidor con sus sesiones subidas. Al aprobar, '
-                'el premio se aplica como pago de cortesía y el '
-                'vale queda marcado una sola vez.',
-                style: AppTexto.secundario,
-              ),
-            );
-          }
-          idx--;
           if (enCurso > 0) {
             if (idx == 0) {
               return Padding(
                 padding: const EdgeInsets.only(bottom: 12),
                 child: Text(
-                  '⏳ $enCurso '
+                  '$enCurso '
                   '${enCurso == 1 ? 'vale aprobado' : 'vales aprobados'} '
                   'aquí, terminando de sincronizarse.',
                   style: AppTexto.secundario,
@@ -673,8 +668,12 @@ class _PremiosPanelScreenState extends State<PremiosPanelScreen> {
                 },
                 color: switch (r.estado) {
                   'canjeado' => AppColores.naranja,
-                  'anulado' => AppColores.alerta,
-                  _ => AppColores.textoSecundario(context),
+                  // F2E-33: el ámbar es «pendiente»; el
+                  // anulado va en secundario y el
+                  // rechazado en error, un color por
+                  // estado en todo el hub.
+                  'anulado' => AppColores.textoSecundario(context),
+                  _ => AppColores.errorTexto(context),
                 }),
             title: Text('${r.nombre} · ${r.premioDias} días'),
             subtitle: Text(
@@ -725,7 +724,7 @@ class _PremiosPanelScreenState extends State<PremiosPanelScreen> {
             style: AppTexto.cuerpo,
           ),
           if (v.creadoNota.isNotEmpty)
-            Text('📝 ${v.creadoNota}', style: AppTexto.cuerpo),
+            Text(v.creadoNota, style: AppTexto.cuerpo),
           Text(
             'Premio: ${v.premioDias} días de mensualidad gratis',
             style: AppTexto.cuerpo,

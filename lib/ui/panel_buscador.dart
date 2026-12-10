@@ -680,9 +680,18 @@ class _BuscadorPanelScreenState extends State<BuscadorPanelScreen> {
   }
 
   Future<void> _borrarRecientesPanel() async {
+    // F2E-28: borrar recientes se puede deshacer.
+    final previos = List<String>.from(_recientesIds);
     setState(() => _recientesIds = []);
     final prefs = await SharedPreferences.getInstance();
     await prefs.remove(_kRecientesPanel);
+    if (!mounted) return;
+    mostrarSnack(context, 'Recientes borrados.',
+        accion: 'Deshacer',
+        alAccion: () async {
+          setState(() => _recientesIds = previos);
+          await prefs.setStringList(_kRecientesPanel, previos);
+        });
   }
 
   void _elegirCliente(Map<String, dynamic> c) =>
@@ -796,8 +805,12 @@ class _BuscadorPanelScreenState extends State<BuscadorPanelScreen> {
                         ],
                         const EncabezadoSeccion(
                             titulo: 'TODAS LAS FUNCIONES'),
+                        // F2E-28: lo ya mostrado en
+                        // Recientes no se repite en el
+                        // catálogo completo.
                         for (final f in catalogoFuncionesPanel)
-                          _fila(f),
+                          if (!_recientesIds.contains(f.id))
+                            _fila(f),
                       ],
                     )
                   : _cargandoClientes &&
@@ -817,7 +830,33 @@ class _BuscadorPanelScreenState extends State<BuscadorPanelScreen> {
                                   'respondieron a ese nombre.',
                               onReintentar: _cargarClientes,
                             )
-                          : (resultados.isEmpty && clientesRes.isEmpty)
+                          : _errorClientes
+                              ? ListView(
+                                  key: const ValueKey(
+                                      'panel-resultados'),
+                                  children: [
+                                    EstadoError(
+                                      titulo: 'No se pudo leer '
+                                          'el espejo de clientes',
+                                      detalle: 'Los clientes no '
+                                          'se pueden buscar ahora; '
+                                          'las funciones sí.',
+                                      onReintentar: () {
+                                        setState(() =>
+                                            _cargandoClientes =
+                                                true);
+                                        _cargarClientes();
+                                      },
+                                    ),
+                                    if (resultados.isNotEmpty) ...[
+                                      const EncabezadoSeccion(
+                                          titulo: 'FUNCIONES'),
+                                      for (final f in resultados)
+                                        _fila(f),
+                                    ],
+                                  ],
+                                )
+                              : (resultados.isEmpty && clientesRes.isEmpty)
                               ? const EstadoVacio(
                                   key: ValueKey('panel-vacio'),
                                   icono: Icons.search_off_rounded,
@@ -843,6 +882,24 @@ class _BuscadorPanelScreenState extends State<BuscadorPanelScreen> {
                                           titulo: 'FUNCIONES'),
                                       for (final f in resultados)
                                         _fila(f),
+                                      if (parecePersona &&
+                                          resultadosTodos.length >
+                                              resultados.length)
+                                        Padding(
+                                          padding: const EdgeInsets
+                                              .symmetric(
+                                              horizontal:
+                                                  AppEspacio.lg,
+                                              vertical: AppEspacio.sm),
+                                          child: Text(
+                                            'Y ${resultadosTodos.length - resultados.length} '
+                                            'funciones más con ese texto: '
+                                            'sigue escribiendo para '
+                                            'afinar.',
+                                            style:
+                                                AppTexto.secundario,
+                                          ),
+                                        ),
                                     ],
                                     if (!parecePersona &&
                                         clientesRes.isNotEmpty) ...[

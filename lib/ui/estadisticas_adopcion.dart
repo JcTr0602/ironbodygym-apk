@@ -118,7 +118,16 @@ class _EstadisticasAdopcionScreenState
     }
   }
 
-  int _n(String k) => (_d[k] as num?)?.toInt() ?? 0;
+  // (F2E-27: el antiguo _n, que convertía ausente en 0,
+  // se retira — su único uso era pintar esos ceros.)
+
+  /// F2E-27: el KPI NO fabrica ceros — una clave ausente
+  /// o no numérica se pinta «—» (como ya hace la tasa),
+  /// no un 0 que parece un dato medido.
+  String _nTxt(String k) {
+    final v = _d[k];
+    return v is num ? '${v.toInt()}' : '—';
+  }
 
   List<Map<String, dynamic>> _lista(String k) {
     final v = _d[k];
@@ -200,13 +209,17 @@ class _EstadisticasAdopcionScreenState
                 SizedBox(
                     width: w,
                     child: _tarjetaNumero(
-                        'Accesos creados', '${_n('generados')}')),
+                        'Accesos creados', _nTxt('generados'))),
                 SizedBox(
                     width: w,
                     child: _tarjetaNumero(
-                        'Ya activaron', '${_n('activados')}')),
+                        'Ya activaron', _nTxt('activados'))),
                 SizedBox(
-                  width: w,
+                  // F2E-27: en estrecho (2 por fila) la
+                  // tercera tarjeta ocupa la fila entera:
+                  // «Activación» no queda huérfana a media
+                  // fila junto a un hueco vacío.
+                  width: porFila == 3 ? w : ancho,
                   child: _tarjetaNumero(
                     'Activación',
                     tasa == null
@@ -224,26 +237,33 @@ class _EstadisticasAdopcionScreenState
             Expanded(
               child: _tarjetaNumero(
                 'Nuevos este mes',
-                '${_n('nuevos_mes_actual')}',
+                _nTxt('nuevos_mes_actual'),
+                // F2E-27: la variación se redondea CON su
+                // señal — una variación bajo el umbral de
+                // medio punto se dice «sin cambio», no
+                // «0 %» con flecha roja de bajada.
                 pie: variacion == null
-                    ? 'mes anterior: ${_n('nuevos_mes_anterior')}'
-                    : '${variacion.abs().toStringAsFixed(0)}% '
-                        'vs mes anterior (${_n('nuevos_mes_anterior')})',
+                    ? 'mes anterior: ${_nTxt('nuevos_mes_anterior')}'
+                    : variacion.abs() < 0.5
+                        ? 'sin cambio vs mes anterior '
+                            '(${_nTxt('nuevos_mes_anterior')})'
+                        : '${variacion.abs().toStringAsFixed(0)}% '
+                            'vs mes anterior (${_nTxt('nuevos_mes_anterior')})',
                 // 1.36 H-B3 (136-738): la tendencia va con
                 // ICONO y color semánticos + etiqueta para el
                 // lector (antes una flecha «↑/↓» en el texto,
                 // sin color ni semántica).
-                pieIcono: variacion == null
+                pieIcono: variacion == null || variacion.abs() < 0.5
                     ? null
                     : (variacion >= 0
                         ? Icons.trending_up_rounded
                         : Icons.trending_down_rounded),
-                pieColor: variacion == null
+                pieColor: variacion == null || variacion.abs() < 0.5
                     ? null
                     : (variacion >= 0
                         ? AppColores.exito
                         : AppColores.error),
-                pieSemantica: variacion == null
+                pieSemantica: variacion == null || variacion.abs() < 0.5
                     ? null
                     : (variacion >= 0 ? 'Sube' : 'Baja'),
               ),
@@ -253,7 +273,7 @@ class _EstadisticasAdopcionScreenState
               child: _tarjetaNumero(
                 'Ingresos / semana',
                 ((_d['promedio_accesos_semana'] as num?)?.toDouble() ?? 0).toStringAsFixed(1),
-                pie: '${_n('ingresos_28d')} ingresos en 28 días',
+                pie: '${_nTxt('ingresos_28d')} ingresos en 28 días',
               ),
             ),
           ],
@@ -309,18 +329,27 @@ class _EstadisticasAdopcionScreenState
             subtitulo: 'Los clientes más activos aparecerán aquí.',
           )
         else
+          // F2E-27: el Top 10 va en Tarjeta de la casa,
+          // como el resto del Panel (fuera el ListTile
+          // desnudo y denso entre tarjetas).
           for (var i = 0; i < top.length; i++)
-            ListTile(
-              dense: true,
-              contentPadding: EdgeInsets.zero,
-              leading: CircleAvatar(
-                radius: 14,
-                child: Text('${i + 1}',
-                    style: AppTexto.metadato),
+            Padding(
+              padding: const EdgeInsets.only(bottom: AppEspacio.sm),
+              child: Tarjeta(
+                padding: EdgeInsets.zero,
+                child: ListTile(
+                  leading: CircleAvatar(
+                    radius: 14,
+                    child: Text('${i + 1}',
+                        style: AppTexto.metadato),
+                  ),
+                  title: Text((top[i]['nombre'] ?? '').toString()),
+                  trailing: Text(
+                      '${top[i]['ingresos'] ?? 0} '
+                      '${(top[i]['ingresos'] as num?)?.toInt() == 1 ? 'ingreso' : 'ingresos'}',
+                      style: AppTexto.secundario),
+                ),
               ),
-              title: Text((top[i]['nombre'] ?? '').toString()),
-              trailing: Text('${top[i]['ingresos'] ?? 0} ingresos',
-                  style: AppTexto.secundario),
             ),
       ],
     );
@@ -333,8 +362,9 @@ class _EstadisticasAdopcionScreenState
       String? pieSemantica}) {
     // 1.36 H-B3 (136-737): la tarjeta ya no nace Expanded —
     // cada llamador decide su rejilla (Wrap o Row).
-    return Card(
-      child: Padding(
+    // F2E-27: Tarjeta de la casa, no la Card cruda de
+    // Material (bloque2 ya la había retirado de sus filas).
+    return Tarjeta(
         padding: const EdgeInsets.all(AppEspacio.md),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -370,7 +400,6 @@ class _EstadisticasAdopcionScreenState
             ],
           ],
         ),
-      ),
     );
   }
 }

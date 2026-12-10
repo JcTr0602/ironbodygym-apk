@@ -111,8 +111,8 @@ List<DatoModuloPanel> modulosPanel({
       // texto miraba los totales y el distintivo el
       // conteo, y podían discrepar.
       estado: cajaHoyTotal > 0 || pendCaja > 0
-          ? 'Hoy \$${fmtMonto(cajaHoyTotal)} cobrado'
-              '${pendCaja > 0 ? ' · \$${fmtMonto(pendCajaTotal)} por liquidar' : ''}'
+                    ? 'Hoy ${fmtMonto(cajaHoyTotal)} CUP cobrado'
+              '${pendCaja > 0 ? ' · ${fmtMonto(pendCajaTotal)} CUP por liquidar' : ''}'
           : (datosVerificados
               ? 'Sin cobros registrados hoy'
               : 'Caja de hoy sin verificar'),
@@ -292,7 +292,10 @@ class FilaModuloPanel extends StatelessWidget {
                   Text(
                     dato.estado,
                     style: AppTexto.secundario,
-                    maxLines: 1,
+                    // F2E-31: dos líneas declaradas — lo
+                    // accionable («… por liquidar») no lo
+                    // corta la elipsis a 360 dp.
+                    maxLines: 2,
                     overflow: TextOverflow.ellipsis,
                   ),
                 ],
@@ -347,8 +350,11 @@ class FranjaPorRevisar extends StatelessWidget {
               child: Text(
                 'POR REVISAR',
                 // 1.36 (136-306/313): rol cabeceraPanel.
+                // F2E-31: la franja no tiñe TODO de error:
+                // la cabecera va neutra y cada ítem lleva
+                // su tipo en su pastilla, como en Atención.
                 style: AppTexto.cabeceraPanel.copyWith(
-                  color: AppColores.errorTexto(context),
+                  color: AppColores.texto(context),
                 ),
               ),
             ),
@@ -397,7 +403,6 @@ class FranjaPorRevisar extends StatelessWidget {
                 ),
               ),
             ],
-            const SizedBox(height: AppEspacio.xs),
           ],
         ),
       ),

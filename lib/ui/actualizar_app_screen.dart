@@ -380,8 +380,9 @@ class _ActualizarAppScreenState extends State<ActualizarAppScreen> {
       if (!mounted) return;
       setState(() {
         _errorAccion = 'La descarga no se pudo completar. '
-            'Revisa la conexión y toca «Reintentar»: sigue '
-            'desde donde iba.';
+            'Revisa la conexión y toca el botón de descarga '
+            'de esta pantalla («Descargar actualización» o '
+            '«Seguir descargando»): sigue desde donde iba.';
         _detalleAccion = e.toString();
       });
     } finally {
@@ -417,7 +418,7 @@ class _ActualizarAppScreenState extends State<ActualizarAppScreen> {
       if (!mounted) return;
       setState(() {
         _errorAccion = 'La preparación no se pudo '
-            'completar. Toca «Preparar la actualización» '
+            'completar. Toca «Seguir preparando» '
             'para intentarlo de nuevo.';
         _detalleAccion = e.toString();
       });
@@ -498,7 +499,7 @@ class _ActualizarAppScreenState extends State<ActualizarAppScreen> {
                 onPressed: () => Navigator.of(ctx).pop(),
                 child: const Text('Luego'),
               ),
-              TextButton(
+              FilledButton(
                 onPressed: () {
                   Navigator.of(ctx).pop();
                   unawaited(_c.abrirAjustesInstalacion());
@@ -513,6 +514,7 @@ class _ActualizarAppScreenState extends State<ActualizarAppScreen> {
         unawaited(_refrescar());
       case ResultadoInstalacion.noLista:
         _snack('Primero descarga la actualización.');
+        unawaited(_refrescar());
       case ResultadoInstalacion.error:
         _snack('No se pudo abrir el instalador. Inténtalo de nuevo.');
     }
@@ -545,7 +547,7 @@ class _ActualizarAppScreenState extends State<ActualizarAppScreen> {
       case 'verificacion_sha':
       case 'sha':
         return 'El archivo que llegó no coincide con lo que se '
-            'publicó, así que NO se instala. Puedes '
+            'publicó, así que no se instala. Puedes '
             'intentarlo de nuevo.';
       case 'urlCaducada':
         return 'El enlace de descarga caducó. Toca «Reintentar» '
@@ -634,10 +636,12 @@ class _ActualizarAppScreenState extends State<ActualizarAppScreen> {
             child: CircularProgressIndicator(strokeWidth: 2),
           ),
           const SizedBox(width: AppEspacio.sm),
-          Text(
-            'Comprobando si hay una versión nueva…',
-            style: AppTexto.cuerpo
-                .copyWith(color: AppColores.textoSecundario(context)),
+          Expanded(
+            child: Text(
+              'Comprobando si hay una versión nueva…',
+              style: AppTexto.cuerpo
+                  .copyWith(color: AppColores.textoSecundario(context)),
+            ),
           ),
         ],
       );
@@ -710,6 +714,7 @@ class _ActualizarAppScreenState extends State<ActualizarAppScreen> {
           'Versión instalada: '
           '${_versionInstalada ?? '…'}'
           '${comprobacion == null ? '' : ' · Última comprobación: '
+              '${comprobacion.day}/${comprobacion.month} '
               '${dos(comprobacion.hour)}:${dos(comprobacion.minute)}'}',
           style: AppTexto.cuerpo
               .copyWith(color: AppColores.textoSecundario(context)),
@@ -742,8 +747,6 @@ class _ActualizarAppScreenState extends State<ActualizarAppScreen> {
           label: Text(
               _comprobando ? 'Buscando…' : 'Buscar actualizaciones'),
         ),
-        const SizedBox(height: AppEspacio.lg),
-        _notaRespaldo(),
       ],
     );
   }
@@ -800,15 +803,6 @@ class _ActualizarAppScreenState extends State<ActualizarAppScreen> {
       Theme.of(context).brightness == Brightness.dark
           ? AppColores.esmeralda
           : AppColores.verdeBosque;
-
-  /// El texto que se lee SOBRE el menta lleno (el botón
-  /// Pausar protagonista de la variante A).
-  /// 1.48 (P-GES-93 · B08-P16): SIEMPRE desde token de
-  /// la casa — fuera el `Colors.white` suelto.
-  Color _sobreMenta(BuildContext context) =>
-      Theme.of(context).brightness == Brightness.dark
-          ? AppColores.sobreEsmeralda
-          : AppColores.sobreVerdeBosque;
 
   static String _versionCorta(String? v) {
     if (v == null || v.trim().isEmpty) return '…';
@@ -907,9 +901,26 @@ class _ActualizarAppScreenState extends State<ActualizarAppScreen> {
             ahora: DateTime.now(),
             progresoAplicacion: _c.progresoAplicacionEnCurso,
           );
+    // F2E-01 (resto): la cabecera se deriva de la fase —
+    // en revocada no promete «disponible», en lista no
+    // habla de descargar y en curso habla de actualizar.
+    final titularFase = switch (fase) {
+      FaseDescarga.revocada =>
+        'Versión ${oferta.version ?? oferta.versionCode} retirada',
+      FaseDescarga.lista =>
+        'Versión ${oferta.version ?? oferta.versionCode} lista para instalar',
+      FaseDescarga.descargando ||
+      FaseDescarga.aplicando ||
+      FaseDescarga.verificando =>
+        'Actualizando a la versión ${oferta.version ?? oferta.versionCode}',
+      FaseDescarga.error =>
+        'La actualización a la versión ${oferta.version ?? oferta.versionCode} se detuvo',
+      _ =>
+        'Versión ${oferta.version ?? oferta.versionCode} disponible',
+    };
     final hijos = <Widget>[
       Text(
-        'Versión ${oferta.version ?? oferta.versionCode} disponible',
+        titularFase,
         style: AppTexto.subtitulo
             .copyWith(color: AppColores.texto(context)),
       ),
@@ -940,6 +951,40 @@ class _ActualizarAppScreenState extends State<ActualizarAppScreen> {
       // variante A el héroe manda y las novedades no
       // compiten con él en la cabecera.
     ];
+
+    // F2E-01 (resto): las novedades, tituladas con su
+    // versión, van ANTES de la acción cuando la fase ya
+    // decide (lista/ofrecida/pausada): la información
+    // precede al botón que la usa.
+    var novedadesYaPintadas = false;
+    if ((oferta.notes ?? '').trim().isNotEmpty &&
+        (fase == FaseDescarga.lista ||
+            fase == FaseDescarga.ofrecida ||
+            fase == FaseDescarga.pausada)) {
+      novedadesYaPintadas = true;
+      hijos.addAll([
+        Tarjeta(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'Novedades de la versión '
+                '${oferta.version ?? oferta.versionCode}',
+                style: AppTexto.subtitulo
+                    .copyWith(color: AppColores.texto(context)),
+              ),
+              const SizedBox(height: AppEspacio.sm),
+              Text(
+                oferta.notes!.trim(),
+                style: AppTexto.cuerpo.copyWith(
+                    color: AppColores.textoSecundario(context)),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: AppEspacio.lg),
+      ]);
+    }
 
     // P3 (corrección del actualizador): mientras se
     // trabaja y la fase aún no tiene pintura propia,
@@ -1005,6 +1050,15 @@ class _ActualizarAppScreenState extends State<ActualizarAppScreen> {
                   .copyWith(color: AppColores.texto(context)),
             ),
             const SizedBox(height: AppEspacio.md),
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: const Text('Descargar solo con Wi-Fi'),
+              value: _wifiOnly,
+              onChanged: _trabajando
+                  ? null
+                  : (v) => setState(() => _wifiOnly = v),
+            ),
+            const SizedBox(height: AppEspacio.sm),
             FilledButton.icon(
               onPressed: _trabajando
                   ? null
@@ -1016,15 +1070,19 @@ class _ActualizarAppScreenState extends State<ActualizarAppScreen> {
                       unawaited(_descargar(forzarCompleta: true));
                     },
               icon: const Icon(Icons.download_rounded),
-              label: const Text('Descargar ahora'),
+              label: Text('Descargar ahora '
+                  '(${textoTamanoActualizacion(total)})'),
             ),
             const SizedBox(height: AppEspacio.sm),
             OutlinedButton(
               onPressed: _trabajando
                   ? null
                   : () {
+                      // F2E-02: «Esperar al Wi-Fi» ESPERA:
+                      // activa la guarda y no descarga nada.
                       setState(() => _wifiOnly = true);
-                      unawaited(_descargar(forzarCompleta: true));
+                      _snack('Queda esperando al Wi-Fi: '
+                          'la descarga seguirá solo con Wi-Fi.');
                     },
               child: const Text('Esperar al Wi-Fi'),
             ),
@@ -1121,6 +1179,19 @@ class _ActualizarAppScreenState extends State<ActualizarAppScreen> {
                   ? 'Seguir descargando'
                   : 'Descargar actualización'),
             ),
+          if (fase == FaseDescarga.pausada) ...[
+            const SizedBox(height: AppEspacio.sm),
+            OutlinedButton.icon(
+              onPressed: _trabajando
+                  ? null
+                  : () {
+                      _c.cancelarDescarga();
+                      unawaited(_refrescar());
+                    },
+              icon: const Icon(Icons.delete_outline_rounded),
+              label: const Text('Descartar lo descargado'),
+            ),
+          ],
         ]);
       case FaseDescarga.descargando:
         final esParche = estado?.via == ViaDescarga.parche;
@@ -1177,11 +1248,7 @@ class _ActualizarAppScreenState extends State<ActualizarAppScreen> {
           ),
           const SizedBox(height: AppEspacio.md),
           FilledButton.icon(
-            style: FilledButton.styleFrom(
-              backgroundColor: _menta(context),
-              foregroundColor: _sobreMenta(context),
-            ),
-            onPressed: () => _c.pausar(),
+            onPressed: _cancelando ? null : () => _c.pausar(),
             icon: const Icon(Icons.pause_rounded),
             label: const Text('Pausar'),
           ),
@@ -1330,7 +1397,8 @@ class _ActualizarAppScreenState extends State<ActualizarAppScreen> {
     // — en su PROPIA tarjeta bajo el estado, como manda
     // la variante A (hasta la 1.46 iban como texto
     // plano en la cabecera, compitiendo con la fase).
-    if ((oferta.notes ?? '').trim().isNotEmpty) {
+    if ((oferta.notes ?? '').trim().isNotEmpty &&
+        !novedadesYaPintadas) {
       hijos.addAll([
         const SizedBox(height: AppEspacio.lg),
         Tarjeta(
@@ -1338,7 +1406,8 @@ class _ActualizarAppScreenState extends State<ActualizarAppScreen> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                'Novedades de esta versión',
+                'Novedades de la versión '
+                '${oferta.version ?? oferta.versionCode}',
                 style: AppTexto.subtitulo
                     .copyWith(color: AppColores.texto(context)),
               ),
@@ -1383,11 +1452,14 @@ class _ActualizarAppScreenState extends State<ActualizarAppScreen> {
         'Último error: ${estado.ultimoError}',
       if (_detalleAccion != null) 'Detalle: $_detalleAccion',
       'Release: ${estado.releaseId} · versión ${estado.versionCode}',
-      'Descargado: ${estado.downloadedBytes} de '
-          '${estado.sizeBytes} bytes'
-          '${estado.via == ViaDescarga.parche ? ' · parche: ${estado.parcheDownloadedBytes} de ${estado.parcheSizeBytes} bytes' : ''}',
+      'Descargado: ${textoTamanoActualizacion(estado.downloadedBytes)} de '
+          '${textoTamanoActualizacion(estado.sizeBytes)}'
+          '${estado.via == ViaDescarga.parche ? ' · parche: ${textoTamanoActualizacion(estado.parcheDownloadedBytes)} de ${textoTamanoActualizacion(estado.parcheSizeBytes)}' : ''}',
       if (estado.actualizadoEn != null)
-        'Estado guardado: ${estado.actualizadoEn!.toLocal()}',
+        'Estado guardado: ${estado.actualizadoEn!.day}/'
+            '${estado.actualizadoEn!.month}/${estado.actualizadoEn!.year} '
+            '${estado.actualizadoEn!.hour.toString().padLeft(2, '0')}:'
+            '${estado.actualizadoEn!.minute.toString().padLeft(2, '0')}',
     ];
     return ExpansionTile(
       tilePadding: EdgeInsets.zero,

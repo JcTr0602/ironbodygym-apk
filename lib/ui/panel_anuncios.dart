@@ -200,7 +200,6 @@ class _PanelAnunciosScreenState extends State<PanelAnunciosScreen> {
   // TARJETA (antes un bool único apagaba los botones de
   // TODAS mientras una sola resolvía).
   final Set<int> _resolviendoIds = {};
-  bool get _resolviendoAlguno => _resolviendoIds.isNotEmpty;
   bool _editando = false;
   List<AnuncioAdmin> _anuncios = const [];
   // ANUNCIOS P-16: filtro del panel (Activos / Histórico)
@@ -907,8 +906,10 @@ class _PanelAnunciosScreenState extends State<PanelAnunciosScreen> {
             child: Align(
               alignment: Alignment.centerRight,
               child: FilledButton.icon(
-                onPressed:
-                    _resolviendoAlguno ? null : () => _editar(null),
+                // F2E-22: crear no se apaga porque UNA
+                // tarjeta esté resolviendo (la guarda es
+                // por-tarjeta, como el propio código decide).
+                onPressed: () => _editar(null),
                 icon: const Icon(Icons.campaign_rounded,
                     size: 18),
                 label: const Text('Nuevo anuncio'),
@@ -923,7 +924,7 @@ class _PanelAnunciosScreenState extends State<PanelAnunciosScreen> {
       appBar: appBarIron(context, 'Anuncio a clientes'),
       body: _cuerpo(),
       floatingActionButton: FloatingActionButton.extended(
-        onPressed: _resolviendoAlguno ? null : () => _editar(null),
+        onPressed: () => _editar(null),
         icon: const Icon(Icons.campaign_rounded),
         label: const Text('Nuevo anuncio'),
       ),
@@ -976,44 +977,55 @@ class _PanelAnunciosScreenState extends State<PanelAnunciosScreen> {
                   ),
                   const SizedBox(height: 12),
                 ],
-                const Text(
-                  'El anuncio aparece en la pantalla principal '
-                  'de la app de Clientes, tal como se ve en cada '
-                  'tarjeta. Se guarda en el servidor al momento: '
-                  'sin conexión no se puede crear ni cambiar.',
-                  style: AppTexto.secundario,
-                ),
-                const SizedBox(height: 8),
-                // ANUNCIOS J-03: borrador de llegada en
-                // 1 toque (abre el editor prellenado, sin
-                // publicar nada por sí solo).
-                Align(
-                  alignment: Alignment.centerRight,
-                  child: OutlinedButton.icon(
-                    onPressed:
-                        _resolviendoAlguno ? null : _anunciarLlegada,
-                    icon: const Icon(Icons.inventory_2_rounded,
-                        size: 18),
-                    label: const Text('Anunciar llegada'),
-                  ),
-                ),
-                const SizedBox(height: 12),
+                // F2E-22: la entrada ordena — filtro y
+                // primer anuncio antes que la explicación
+                // permanente; los chips con 48 dp de toque.
                 Row(
                   children: [
-                    ChoiceChip(
-                      label: const Text('Activos'),
-                      selected: !_verHistorico,
-                      onSelected: (_) => _recargarConFiltro('activos'),
+                    SizedBox(
+                      height: 48,
+                      child: ChoiceChip(
+                        label: const Text('Activos'),
+                        selected: !_verHistorico,
+                        onSelected: (_) =>
+                            _recargarConFiltro('activos'),
+                      ),
                     ),
                     const SizedBox(width: 8),
-                    ChoiceChip(
-                      label: const Text('Histórico'),
-                      selected: _verHistorico,
-                      onSelected: (_) =>
-                          _recargarConFiltro('historico'),
+                    SizedBox(
+                      height: 48,
+                      child: ChoiceChip(
+                        label: const Text('Histórico'),
+                        selected: _verHistorico,
+                        onSelected: (_) =>
+                            _recargarConFiltro('historico'),
+                      ),
+                    ),
+                    const Spacer(),
+                    // ANUNCIOS J-03: borrador de llegada en
+                    // 1 toque (abre el editor prellenado, sin
+                    // publicar nada por sí solo).
+                    OutlinedButton.icon(
+                      onPressed: _anunciarLlegada,
+                      icon: const Icon(Icons.inventory_2_rounded,
+                          size: 18),
+                      label: const Text('Anunciar llegada'),
                     ),
                   ],
                 ),
+                const SizedBox(height: 8),
+                // F2E-22: con copia sin revalidar manda el
+                // sello; la explicación permanente no repite
+                // el mismo hecho de frescura.
+                if (!_copiaSinRevalidar)
+                  const Text(
+                    'El anuncio aparece en la pantalla '
+                    'principal de la app de Clientes, tal como '
+                    'se ve en cada tarjeta. Se guarda en el '
+                    'servidor al momento: sin conexión no se '
+                    'puede crear ni cambiar.',
+                    style: AppTexto.secundario,
+                  ),
                 const SizedBox(height: 12),
                 if (visibles.isEmpty)
                   EstadoVacio(
@@ -1032,6 +1044,15 @@ class _PanelAnunciosScreenState extends State<PanelAnunciosScreen> {
                                 'que ya expiraron.'
                             : 'Los retirados y expirados están '
                                 'en «Histórico».'),
+                    textoAccion: _anuncios.isEmpty
+                        ? null
+                        : (_verHistorico
+                            ? 'Ver activos'
+                            : 'Ver histórico'),
+                    onAccion: _anuncios.isEmpty
+                        ? null
+                        : () => _recargarConFiltro(
+                            _verHistorico ? 'activos' : 'historico'),
                   ),
               ],
             );
@@ -1124,13 +1145,26 @@ class _PanelAnunciosScreenState extends State<PanelAnunciosScreen> {
                 child: Image.network(
                   urlPublicaImagenAnuncioGestion(a.imagenPath)!,
                   fit: BoxFit.cover,
+                  loadingBuilder: (context, child, progreso) =>
+                      progreso == null
+                          ? child
+                          : Container(
+                              color: Theme.of(context)
+                                  .colorScheme
+                                  .surfaceContainerHighest,
+                              alignment: Alignment.center,
+                              child:
+                                  const CircularProgressIndicator(),
+                            ),
                   errorBuilder: (context, error, stack) => Container(
                     color: Theme.of(context)
                         .colorScheme
                         .surfaceContainerHighest,
                     alignment: Alignment.center,
                     child: const Text(
-                        'La foto no cargó (sin conexión)',
+                        // F2E-22: el error no diagnostica
+                        // la causa que no conoce.
+                        'La foto no cargó',
                         style: AppTexto.secundario),
                   ),
                 ),
@@ -1143,24 +1177,31 @@ class _PanelAnunciosScreenState extends State<PanelAnunciosScreen> {
           if (a.ctaTipo != null && a.ctaTexto != null) ...[
             Align(
               alignment: Alignment.centerLeft,
-              child: OutlinedButton.icon(
-                onPressed: null,
-                icon: Icon(
-                  switch (a.ctaTipo) {
-                    'whatsapp' => Icons.chat_rounded,
-                    'web' => Icons.language_rounded,
-                    _ => Icons.open_in_new_rounded,
-                  },
-                  size: 18,
+              // F2E-22: la vista del botón se pinta como
+              // el botón real (no en gris de deshabilitado)
+              // y con el icono de su destino verdadero —
+              // una pantalla interna no lleva icono de
+              // enlace externo.
+              child: IgnorePointer(
+                child: OutlinedButton.icon(
+                  onPressed: () {},
+                  icon: Icon(
+                    switch (a.ctaTipo) {
+                      'whatsapp' => Icons.chat_rounded,
+                      'web' => Icons.language_rounded,
+                      _ => Icons.smartphone_rounded,
+                    },
+                    size: 18,
+                  ),
+                  label: Text(a.ctaTexto!),
                 ),
-                label: Text(a.ctaTexto!),
               ),
             ),
             const SizedBox(height: 4),
           ],
           Text(
             '${a.audienciaTexto} · '
-            '${a.descartable ? 'Descartable' : 'No descartable'}',
+            '${a.descartable ? 'El cliente puede descartarlo' : 'El cliente no puede descartarlo'}',
             style: AppTexto.secundario,
           ),
           Text(_ventanaTexto(a), style: AppTexto.secundario),
@@ -1174,8 +1215,8 @@ class _PanelAnunciosScreenState extends State<PanelAnunciosScreen> {
               a.descartadoClientes != null ||
               a.descartadoInvitados != null)
             Text(
-              'Visto por ${a.vistoClientes ?? 0} clientes · '
-              '${a.vistoInvitados ?? 0} invitados · '
+              'Visto por ${a.vistoClientes ?? '—'} clientes · '
+              '${a.vistoInvitados ?? '—'} invitados · '
               'descartado por '
               '${(a.descartadoClientes ?? 0) + (a.descartadoInvitados ?? 0)}'
               // P-GES-67: en «específicos» el denominador
@@ -1183,6 +1224,23 @@ class _PanelAnunciosScreenState extends State<PanelAnunciosScreen> {
               '${a.audiencia == 'especificos' ? ' · de ${a.clienteIds.length} destinatarios' : ''}',
               style: AppTexto.secundario,
             ),
+          if (fase == FaseAnuncio.ventanaInvalida) ...[
+            const SizedBox(height: 6),
+            Row(children: [
+              Icon(Icons.warning_amber_rounded,
+                  size: 18, color: AppColores.alertaOscuro),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(
+                  'La ventana de fechas no es válida: corrige '
+                  'las fechas en «Editar» para poder retirar '
+                  'o reactivar.',
+                  style: AppTexto.secundario
+                      .copyWith(color: AppColores.alertaOscuro),
+                ),
+              ),
+            ]),
+          ],
           const SizedBox(height: 6),
           // Wrap y no Row: con «Duplicar» (J-08) la fila
           // de acciones desbordaba 108 px en viewports
@@ -1193,17 +1251,32 @@ class _PanelAnunciosScreenState extends State<PanelAnunciosScreen> {
             crossAxisAlignment: WrapCrossAlignment.center,
             spacing: 4,
             children: [
-              IconButton(
-                // 136-970: tooltip en borrar (faltaba).
-                tooltip: 'Borrar anuncio',
+              if (_resolviendoIds.contains(a.id)) ...[
+                const SizedBox(
+                  width: 18,
+                  height: 18,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                ),
+                const SizedBox(width: 6),
+                const Text('Resolviendo…',
+                    style: AppTexto.secundario),
+              ],
+              // F2E-22: «Borrar» con etiqueta, señal de
+              // peligro y sitio estable (ya no un icono
+              // suelto pegado a «Retirar»).
+              TextButton.icon(
                 icon: const Icon(Icons.delete_outline_rounded,
                     size: 20),
+                label: const Text('Borrar'),
+                style: TextButton.styleFrom(
+                    foregroundColor: AppColores.errorTexto(context)),
                 onPressed: _resolviendoIds.contains(a.id)
                     ? null
                     : () => _borrar(a),
               ),
               TextButton(
-                onPressed: _resolviendoIds.contains(a.id)
+                onPressed: _resolviendoIds.contains(a.id) ||
+                        fase == FaseAnuncio.ventanaInvalida
                     ? null
                     : () => _alternarActivo(a),
                 child: Text(a.activo ? 'Retirar' : 'Reactivar'),
@@ -1281,6 +1354,21 @@ class _DialogoEditorAnuncio extends StatefulWidget {
       _DialogoEditorAnuncioState();
 }
 
+/// F2E-24: nombre comprensible de cada pantalla destino
+/// del botón (la ruta interna es un código, no una
+/// etiqueta para el dueño).
+String _nombrePantallaCta(String ruta) => switch (ruta) {
+      'inicio' => 'Inicio',
+      'vitrina' => 'Vitrina',
+      'entrenar' => 'Entrenar',
+      'plan' => 'Mi plan',
+      'progreso' => 'Mi progreso',
+      'comunidad' => 'Comunidad',
+      'gympedia' => 'GymPedia',
+      'suplementos' => 'Suplementos',
+      _ => ruta,
+    };
+
 class _DialogoEditorAnuncioState extends State<_DialogoEditorAnuncio> {
   late final TextEditingController _tituloCtrl;
   late final TextEditingController _cuerpoCtrl;
@@ -1337,6 +1425,9 @@ class _DialogoEditorAnuncioState extends State<_DialogoEditorAnuncio> {
   // ANUNCIOS P-04: el alcance estimado vigente (null =
   // sin dato que mostrar) y su guarda de generación.
   AlcanceAnuncio? _alcance;
+  // F2E-23: mientras recalcula, el número anterior se
+  // marca obsoleto en vez de lucir vigente.
+  bool _calculandoAlcance = false;
   int _genAlcance = 0;
 
   @override
@@ -1516,14 +1607,21 @@ class _DialogoEditorAnuncioState extends State<_DialogoEditorAnuncio> {
     final estimador = widget.estimarAlcance;
     if (estimador == null) return;
     final gen = ++_genAlcance;
+    if (mounted) setState(() => _calculandoAlcance = true);
     try {
       final alcance = await estimador(_datosDelFormulario());
       if (mounted && gen == _genAlcance) {
-        setState(() => _alcance = alcance);
+        setState(() {
+          _alcance = alcance;
+          _calculandoAlcance = false;
+        });
       }
     } catch (_) {
       if (mounted && gen == _genAlcance) {
-        setState(() => _alcance = null);
+        setState(() {
+          _alcance = null;
+          _calculandoAlcance = false;
+        });
       }
     }
   }
@@ -1770,10 +1868,28 @@ class _DialogoEditorAnuncioState extends State<_DialogoEditorAnuncio> {
                   for (final p in plantillasAnuncio)
                     ActionChip(
                       label: Text(p.nombre),
-                      onPressed: () => setState(() {
-                        _tituloCtrl.text = p.titulo;
-                        _cuerpoCtrl.text = p.cuerpo;
-                      }),
+                      onPressed: () async {
+                        // F2E-23: una plantilla no destruye
+                        // un borrador tecleado sin preguntar.
+                        if (_tituloCtrl.text.trim().isNotEmpty ||
+                            _cuerpoCtrl.text.trim().isNotEmpty) {
+                          final ok = await DialogoApp.confirmar(
+                            context,
+                            titulo: '¿Usar la plantilla '
+                                '«${p.nombre}»?',
+                            mensaje: 'Sustituirá el título y el '
+                                'texto que ya escribiste en '
+                                'este borrador.',
+                            aceptar: 'Usar la plantilla',
+                            icono: Icons.description_rounded,
+                          );
+                          if (!ok || !mounted) return;
+                        }
+                        setState(() {
+                          _tituloCtrl.text = p.titulo;
+                          _cuerpoCtrl.text = p.cuerpo;
+                        });
+                      },
                     ),
                 ],
               ),
@@ -1782,11 +1898,19 @@ class _DialogoEditorAnuncioState extends State<_DialogoEditorAnuncio> {
             CampoTexto(
               controller: _tituloCtrl,
               etiqueta: 'Título (opcional, hasta 120 caracteres)',
+              onChanged: (_) => setState(() {}),
+            ),
+            Align(
+              alignment: Alignment.centerRight,
+              child: Text('${_tituloCtrl.text.length} / 120',
+                  style: AppTexto.secundario),
             ),
             const SizedBox(height: 8),
             CampoTexto(
               controller: _cuerpoCtrl,
-              etiqueta: 'Texto del anuncio (Markdown)',
+              // F2E-23: fuera el tecnicismo «Markdown»
+              // sin ayuda — la ayuda va bajo el campo.
+              etiqueta: 'Texto del anuncio',
               maxLineas: 6,
               onChanged: (_) => setState(() {}),
             ),
@@ -1795,13 +1919,18 @@ class _DialogoEditorAnuncioState extends State<_DialogoEditorAnuncio> {
               child: Text('${_cuerpoCtrl.text.length} / 4000',
                   style: AppTexto.secundario),
             ),
+            const Text(
+              'Puedes dar formato: **negrita** y listas '
+              'con «- » al empezar la línea.',
+              style: AppTexto.secundario,
+            ),
             // P-GES-67: el error del texto, junto al campo.
             if (_errorCuerpo != null)
               Padding(
                 padding: const EdgeInsets.only(top: 4),
                 child: Text(_errorCuerpo!,
                     style: AppTexto.secundario
-                        .copyWith(color: AppColores.error)),
+                        .copyWith(color: AppColores.errorTexto(context))),
               ),
             // ANUNCIOS J-10: avisos NO bloqueantes sobre
             // el contenido (tablas / imágenes por enlace),
@@ -1844,13 +1973,61 @@ class _DialogoEditorAnuncioState extends State<_DialogoEditorAnuncio> {
                   // barra de la banda, la hoja de la casa y
                   // enlaces que se pueden tocar para
                   // probarlos (validación http/https).
-                  child: CuerpoAnuncioGestion(
-                    titulo: _tituloCtrl.text.trim().isEmpty
-                        ? null
-                        : _tituloCtrl.text.trim(),
-                    cuerpoMd: _cuerpoCtrl.text.isEmpty
-                        ? '_(sin texto todavía)_'
-                        : _cuerpoCtrl.text,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      CuerpoAnuncioGestion(
+                        titulo: _tituloCtrl.text.trim().isEmpty
+                            ? null
+                            : _tituloCtrl.text.trim(),
+                        cuerpoMd: _cuerpoCtrl.text.isEmpty
+                            ? '_(sin texto todavía)_'
+                            : _cuerpoCtrl.text,
+                      ),
+                      // F2E-23: la previa incluye la foto y
+                      // el botón, tal como saldrán.
+                      if (_imagenPendiente != null) ...[
+                        const SizedBox(height: 8),
+                        ClipRRect(
+                          borderRadius:
+                              BorderRadius.circular(AppRadio.md),
+                          child: Image.memory(_imagenPendiente!,
+                              height: 120,
+                              width: double.infinity,
+                              fit: BoxFit.cover),
+                        ),
+                      ] else if (_imagenPath != null) ...[
+                        const SizedBox(height: 8),
+                        ClipRRect(
+                          borderRadius:
+                              BorderRadius.circular(AppRadio.md),
+                          child: Image.network(
+                              urlPublicaImagenAnuncioGestion(
+                                  _imagenPath)!,
+                              height: 120,
+                              width: double.infinity,
+                              fit: BoxFit.cover),
+                        ),
+                      ],
+                      if (_ctaActivo &&
+                          _ctaTextoCtrl.text.trim().isNotEmpty) ...[
+                        const SizedBox(height: 8),
+                        IgnorePointer(
+                          child: OutlinedButton.icon(
+                            onPressed: () {},
+                            icon: Icon(
+                              switch (_ctaTipo) {
+                                'whatsapp' => Icons.chat_rounded,
+                                'web' => Icons.language_rounded,
+                                _ => Icons.smartphone_rounded,
+                              },
+                              size: 18,
+                            ),
+                            label: Text(_ctaTextoCtrl.text.trim()),
+                          ),
+                        ),
+                      ],
+                    ],
                   ),
                 ),
               ),
@@ -1868,25 +2045,21 @@ class _DialogoEditorAnuncioState extends State<_DialogoEditorAnuncio> {
                 children: [
                   RadioListTile<String>(
                     contentPadding: EdgeInsets.zero,
-                    dense: true,
                     value: 'todos',
                     title: Text('Todos (clientes e invitados)'),
                   ),
                   RadioListTile<String>(
                     contentPadding: EdgeInsets.zero,
-                    dense: true,
                     value: 'clientes',
                     title: Text('Solo clientes'),
                   ),
                   RadioListTile<String>(
                     contentPadding: EdgeInsets.zero,
-                    dense: true,
                     value: 'invitados',
                     title: Text('Solo invitados'),
                   ),
                   RadioListTile<String>(
                     contentPadding: EdgeInsets.zero,
-                    dense: true,
                     value: 'especificos',
                     title: Text('Solo algunos clientes'),
                   ),
@@ -1900,13 +2073,15 @@ class _DialogoEditorAnuncioState extends State<_DialogoEditorAnuncio> {
                 padding: const EdgeInsets.only(top: 4),
                 child: Text(_errorAudiencia!,
                     style: AppTexto.secundario
-                        .copyWith(color: AppColores.error)),
+                        .copyWith(color: AppColores.errorTexto(context))),
               ),
             // VER-6: el filtro por versión registrada —
             // el anuncio solo llega a quienes la app ya
             // reportó con esa versión (exacta) o por
             // debajo (menor que). Sin versión registrada,
             // solo llegan los anuncios sin filtro.
+            const SizedBox(height: 16),
+            const Divider(),
             const SizedBox(height: 4),
             const Text('¿Y según su versión de la app?',
                 style: AppTexto.cuerpo),
@@ -1921,19 +2096,16 @@ class _DialogoEditorAnuncioState extends State<_DialogoEditorAnuncio> {
                 children: [
                   RadioListTile<String>(
                     contentPadding: EdgeInsets.zero,
-                    dense: true,
                     value: 'todas',
                     title: Text('Sin filtro de versión'),
                   ),
                   RadioListTile<String>(
                     contentPadding: EdgeInsets.zero,
-                    dense: true,
                     value: 'exacta',
                     title: Text('Solo esa versión exacta'),
                   ),
                   RadioListTile<String>(
                     contentPadding: EdgeInsets.zero,
-                    dense: true,
                     value: 'menor',
                     title: Text('Solo versiones anteriores a…'),
                   ),
@@ -1944,7 +2116,6 @@ class _DialogoEditorAnuncioState extends State<_DialogoEditorAnuncio> {
                   // (degradación honesta, sin fingir guardado).
                   RadioListTile<String>(
                     contentPadding: EdgeInsets.zero,
-                    dense: true,
                     value: 'mayor_o_igual',
                     title: Text('Esa versión o posteriores'),
                   ),
@@ -1978,7 +2149,14 @@ class _DialogoEditorAnuncioState extends State<_DialogoEditorAnuncio> {
             // ANUNCIOS P-04: el alcance estimado, antes de
             // guardar. Sin RPC en el servidor, _alcance es
             // null y esta línea simplemente no existe.
-            if (_alcance != null) ...[
+            if (_calculandoAlcance) ...[
+              const SizedBox(height: 4),
+              const Text(
+                'Calculando el alcance…',
+                style: AppTexto.secundario,
+              ),
+            ],
+            if (_alcance != null && !_calculandoAlcance) ...[
               const SizedBox(height: 4),
               Text(
                 // P-GES-67: conteos CON denominador («X de
@@ -2004,7 +2182,18 @@ class _DialogoEditorAnuncioState extends State<_DialogoEditorAnuncio> {
                         '${_elegidos.length == 1 ? 'cliente elegido' : 'clientes elegidos'}',
                 style: AppTexto.secundario,
               ),
-              if (_cargandoClientes)
+              if (clientesVisibles.isEmpty &&
+                  _clientes.isNotEmpty &&
+                  !_cargandoClientes)
+                const Padding(
+                  padding: EdgeInsets.all(AppEspacio.md),
+                  child: Text(
+                    'Ningún cliente coincide con esa búsqueda.',
+                    style: AppTexto.secundario,
+                    textAlign: TextAlign.center,
+                  ),
+                )
+              else if (_cargandoClientes)
                 const Padding(
                   padding: EdgeInsets.all(AppEspacio.md),
                   child: Center(child: CircularProgressIndicator()),
@@ -2046,7 +2235,7 @@ class _DialogoEditorAnuncioState extends State<_DialogoEditorAnuncio> {
                     children: [
                       for (final id in fantasmas)
                         Chip(
-                          label: Text('Cliente #$id'),
+                          label: Text('Cliente #$id (ya no está en la lista)'),
                           onDeleted: () => setState(() {
                             _elegidos.remove(id);
                             unawaited(_actualizarAlcance());
@@ -2064,23 +2253,30 @@ class _DialogoEditorAnuncioState extends State<_DialogoEditorAnuncio> {
                 // búsqueda sigue refinando. (El ListView
                 // anidado sigue sin poder vivir aquí: el
                 // scroll de DialogoApp pide intrínsecos.)
-                Column(
-                  children: [
-                    for (final c in clientesVisibles)
-                      CheckboxListTile(
-                        dense: true,
+                ConstrainedBox(
+                  constraints: const BoxConstraints(maxHeight: 300),
+                  child: SingleChildScrollView(
+                    child: Column(
+                      children: [
+                        for (final c in clientesVisibles)
+                          CheckboxListTile(
                         contentPadding: EdgeInsets.zero,
                         title: Text(c.nombre),
                         value: _elegidos.contains(c.id),
-                        onChanged: (v) => setState(() {
-                          if (v == true) {
-                            _elegidos.add(c.id);
-                          } else {
-                            _elegidos.remove(c.id);
-                          }
-                        }),
-                      ),
-                  ],
+                        onChanged: (v) {
+                          setState(() {
+                            if (v == true) {
+                              _elegidos.add(c.id);
+                            } else {
+                              _elegidos.remove(c.id);
+                            }
+                          });
+                          unawaited(_actualizarAlcance());
+                        },
+                          ),
+                      ],
+                    ),
+                  ),
                 ),
               ],
             ],
@@ -2093,7 +2289,7 @@ class _DialogoEditorAnuncioState extends State<_DialogoEditorAnuncio> {
               // explicar qué pasa al apagarlo.
               subtitle: const Text(
                   'Apagado = el aviso no se puede quitar '
-                  'de su pantalla hasta que venza'),
+                  'de su pantalla'),
               value: _descartable,
               onChanged: (v) => setState(() => _descartable = v),
             ),
@@ -2145,8 +2341,12 @@ class _DialogoEditorAnuncioState extends State<_DialogoEditorAnuncio> {
                       'mostrar»), llega además como '
                       'notificación al teléfono de su '
                       'audiencia'),
-              value:
-                  _esEdicion && !_republicar ? false : _enviarPush,
+              // F2E-24: el interruptor pinta el valor real
+              // que lleva el formulario; si está
+              // deshabilitado es porque esta edición no
+              // publicará (el subtítulo lo dice), no porque
+              // el valor sea otro.
+              value: _enviarPush,
               onChanged: _esEdicion && !_republicar
                   ? null
                   : (v) => setState(() => _enviarPush = v),
@@ -2156,6 +2356,7 @@ class _DialogoEditorAnuncioState extends State<_DialogoEditorAnuncio> {
             const SizedBox(height: 4),
             Wrap(
               spacing: 6,
+              runSpacing: 6,
               children: [
                 for (final (valor, etiqueta) in const [
                   (null, 'Sin categoría'),
@@ -2163,11 +2364,14 @@ class _DialogoEditorAnuncioState extends State<_DialogoEditorAnuncio> {
                   ('oferta', 'Oferta'),
                   ('urgente', 'Urgente'),
                 ])
-                  ChoiceChip(
-                    label: Text(etiqueta),
-                    selected: _categoria == valor,
-                    onSelected: (_) =>
-                        setState(() => _categoria = valor),
+                  SizedBox(
+                    height: 48,
+                    child: ChoiceChip(
+                      label: Text(etiqueta),
+                      selected: _categoria == valor,
+                      onSelected: (_) =>
+                          setState(() => _categoria = valor),
+                    ),
                   ),
               ],
             ),
@@ -2182,43 +2386,78 @@ class _DialogoEditorAnuncioState extends State<_DialogoEditorAnuncio> {
               onChanged: (v) => setState(() => _ctaActivo = v),
             ),
             if (_ctaActivo) ...[
+              // F2E-24: el bloque del botón se agrupa como
+              // hijo de su interruptor (borde de marca a la
+              // izquierda) y cada grupo lleva su encabezado.
+              Container(
+                decoration: BoxDecoration(
+                  border: Border(
+                    left: BorderSide(
+                        color: AppColores.naranja, width: 2),
+                  ),
+                ),
+                padding: const EdgeInsets.only(left: AppEspacio.md),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
               CampoTexto(
                 controller: _ctaTextoCtrl,
                 etiqueta: 'Texto del botón (p. ej. Ver en la Vitrina)',
               ),
               const SizedBox(height: 8),
+              const Text('Tipo de botón', style: AppTexto.cuerpo),
+              const SizedBox(height: 4),
               Wrap(
                 spacing: 6,
+                runSpacing: 6,
                 children: [
                   for (final (valor, etiqueta) in const [
                     ('pantalla', 'Pantalla de la app'),
                     ('whatsapp', 'WhatsApp'),
                     ('web', 'Web'),
                   ])
-                    ChoiceChip(
-                      label: Text(etiqueta),
-                      selected: _ctaTipo == valor,
-                      onSelected: (_) =>
-                          setState(() => _ctaTipo = valor),
+                    SizedBox(
+                      height: 48,
+                      child: ChoiceChip(
+                        label: Text(etiqueta),
+                        selected: _ctaTipo == valor,
+                        onSelected: (_) =>
+                            setState(() => _ctaTipo = valor),
+                      ),
                     ),
                 ],
               ),
               const SizedBox(height: 8),
-              if (_ctaTipo == 'pantalla')
+              const Text('Destino', style: AppTexto.cuerpo),
+              const SizedBox(height: 4),
+              if (_ctaTipo == 'pantalla') ...[
                 Wrap(
                   spacing: 6,
-                  runSpacing: 4,
+                  runSpacing: 6,
                   children: [
                     for (final ruta in rutasCtaAnuncio)
-                      ChoiceChip(
-                        label: Text(ruta),
-                        selected:
-                            _ctaDestinoCtrl.text.trim() == ruta,
-                        onSelected: (_) => setState(() =>
-                            _ctaDestinoCtrl.text = ruta),
+                      SizedBox(
+                        height: 48,
+                        child: ChoiceChip(
+                          // F2E-24: la pantalla se elige
+                          // por su nombre comprensible; la
+                          // ruta interna no se enseña.
+                          label: Text(_nombrePantallaCta(ruta)),
+                          selected:
+                              _ctaDestinoCtrl.text.trim() == ruta,
+                          onSelected: (_) => setState(() =>
+                              _ctaDestinoCtrl.text = ruta),
+                        ),
                       ),
                   ],
-                )
+                ),
+                if (_ctaDestinoCtrl.text.trim().isNotEmpty)
+                  Text(
+                    'Destino elegido: '
+                    '${_nombrePantallaCta(_ctaDestinoCtrl.text.trim())}',
+                    style: AppTexto.secundario,
+                  ),
+              ]
               else
                 CampoTexto(
                   controller: _ctaDestinoCtrl,
@@ -2234,6 +2473,9 @@ class _DialogoEditorAnuncioState extends State<_DialogoEditorAnuncio> {
                   etiqueta: 'Mensaje prellenado (opcional)',
                 ),
               ],
+                  ],
+                ),
+              ),
             ],
             // ANUNCIOS J-07: UNA foto controlada, con su
             // hueco fijo y opción de quitarla.
@@ -2259,7 +2501,7 @@ class _DialogoEditorAnuncioState extends State<_DialogoEditorAnuncio> {
                                     .surfaceContainerHighest,
                                 alignment: Alignment.center,
                                 child: const Text(
-                                    'La foto no cargó (sin conexión)',
+                                    'La foto no cargó',
                                     style: AppTexto.secundario),
                               )),
                 ),
@@ -2271,22 +2513,35 @@ class _DialogoEditorAnuncioState extends State<_DialogoEditorAnuncio> {
                     _imagenPendiente = null;
                     _imagenPath = null;
                   }),
-                  child: const Text('Quitar imagen'),
+                  child: const Text('Quitar foto'),
                 ),
               ),
             ] else
-              Align(
-                alignment: Alignment.centerLeft,
+              // F2E-25: el hueco de la foto existe también
+              // sin foto — mismo tamaño y sitio que con
+              // foto: el formulario no salta.
+              Container(
+                height: 160,
+                width: double.infinity,
+                decoration: BoxDecoration(
+                  color: Theme.of(context)
+                      .colorScheme
+                      .surfaceContainerHighest,
+                  borderRadius:
+                      BorderRadius.circular(AppRadio.md),
+                ),
+                alignment: Alignment.center,
                 child: OutlinedButton.icon(
                   onPressed: _guardando ? null : _elegirImagen,
                   icon: const Icon(Icons.image_rounded, size: 18),
-                  label: const Text('Añadir imagen'),
+                  label: const Text('Añadir foto'),
                 ),
               ),
             const Text(
-              'Se ajusta sola: máximo 960 px de ancho y '
-              '150 KB, para que pese poco en el teléfono '
-              'del cliente.',
+              'La foto se recorta a este tamaño, como la '
+              'verá el cliente. Se reduce sola a 960 px de '
+              'ancho y 150 KB como máximo, para que pese '
+              'poco en su teléfono.',
               style: AppTexto.secundario,
             ),
             const SizedBox(height: 4),
@@ -2296,14 +2551,18 @@ class _DialogoEditorAnuncioState extends State<_DialogoEditorAnuncio> {
             Row(
               children: [
                 Expanded(
-                    child: Text('Desde: ${_fechaTexto(_desde)}')),
+                    child: Text('Desde: ${_fechaTexto(_desde)}',
+                        style: AppTexto.cuerpo)),
                 TextButton(
                   onPressed: () => _elegirFecha(true),
-                  child: const Text('Elegir'),
+                  child: const Text('Elegir fecha de inicio'),
                 ),
                 if (_desde != null)
                   TextButton(
                     onPressed: () => _quitarFecha(true),
+                    style: TextButton.styleFrom(
+                        foregroundColor:
+                            AppColores.errorTexto(context)),
                     child: const Text('Quitar'),
                   ),
               ],
@@ -2311,14 +2570,18 @@ class _DialogoEditorAnuncioState extends State<_DialogoEditorAnuncio> {
             Row(
               children: [
                 Expanded(
-                    child: Text('Hasta: ${_fechaTexto(_hasta)}')),
+                    child: Text('Hasta: ${_fechaTexto(_hasta)}',
+                        style: AppTexto.cuerpo)),
                 TextButton(
                   onPressed: () => _elegirFecha(false),
-                  child: const Text('Elegir'),
+                  child: const Text('Elegir fecha de fin'),
                 ),
                 if (_hasta != null)
                   TextButton(
                     onPressed: () => _quitarFecha(false),
+                    style: TextButton.styleFrom(
+                        foregroundColor:
+                            AppColores.errorTexto(context)),
                     child: const Text('Quitar'),
                   ),
               ],
@@ -2331,6 +2594,17 @@ class _DialogoEditorAnuncioState extends State<_DialogoEditorAnuncio> {
                       'dentro de esa ventana.',
               style: AppTexto.secundario,
             ),
+            if (_ventanaInvalida) ...[
+              const SizedBox(height: 4),
+              Text(
+                'La ventana no es válida: la fecha de fin '
+                'es anterior a la de inicio. Corrige las '
+                'fechas o quita la ventana para poder '
+                'guardar.',
+                style: AppTexto.cuerpo
+                    .copyWith(color: AppColores.errorTexto(context)),
+              ),
+            ],
             // ANUNCIOS P1 (adjudicación 2026-11-30): la
             // nota heredada P-17 («Editar un anuncio lo
             // re-publica…») se eliminó: afirmaba lo
@@ -2374,7 +2648,7 @@ class _DialogoEditorAnuncioState extends State<_DialogoEditorAnuncio> {
               const SizedBox(height: 8),
               Text(_error!,
                   style: AppTexto.secundario
-                      .copyWith(color: AppColores.error)),
+                      .copyWith(color: AppColores.errorTexto(context))),
             ],
           ],
         ),
@@ -2456,48 +2730,92 @@ class _DialogoAnunciarLlegadaState
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          // F2E-26: la advertencia manda sobre la lista
+          // (y sin «BORRADOR» gritado).
+          const AvisoEstado(
+            tipo: TipoAviso.info,
+            texto: 'Nada se publica hasta que lo revises: '
+                'esto solo prepara un borrador con los '
+                'productos y sus precios.',
+          ),
+          const SizedBox(height: 8),
           const Text(
-            'Elige lo que llegó. Se prepara un anuncio '
-            'BORRADOR con los productos y sus precios: '
-            'nada se publica hasta que lo revises y '
-            'guardes en el editor.',
-            style: AppTexto.secundario,
+            'Elige lo que llegó.',
+            style: AppTexto.cuerpo,
           ),
           const SizedBox(height: 8),
           if (_cargando)
             const Padding(
               padding: EdgeInsets.all(AppEspacio.md),
-              child: Center(child: CircularProgressIndicator()),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  CircularProgressIndicator(),
+                  SizedBox(width: AppEspacio.md),
+                  Text('Cargando productos…',
+                      style: AppTexto.cuerpo),
+                ],
+              ),
             )
           else if (_fallo)
-            const Text(
-              'No se pudo leer el inventario de suplementos.',
-              style: AppTexto.secundario,
+            Column(
+              children: [
+                const Text(
+                  'No se pudo leer el inventario de suplementos.',
+                  style: AppTexto.secundario,
+                  textAlign: TextAlign.center,
+                ),
+                TextButton(
+                  onPressed: () {
+                    setState(() {
+                      _fallo = false;
+                      _cargando = true;
+                    });
+                    _cargar();
+                  },
+                  child: const Text('Reintentar'),
+                ),
+              ],
             )
           else if (_productos.isEmpty)
             const Text(
-              'No hay suplementos con stock ahora mismo.',
+              'No hay suplementos con stock ahora mismo. '
+              'Cuando entre mercancía, vuelve a abrir '
+              'este selector.',
               style: AppTexto.secundario,
             )
           else
-            Column(
-              children: [
-                for (var i = 0; i < _productos.length; i++)
-                  CheckboxListTile(
-                    dense: true,
-                    contentPadding: EdgeInsets.zero,
-                    title: Text(_productos[i].nombre),
-                    subtitle: Text(_productos[i].precioTexto),
-                    value: _elegidos.contains(i),
-                    onChanged: (v) => setState(() {
-                      if (v == true) {
-                        _elegidos.add(i);
-                      } else {
-                        _elegidos.remove(i);
-                      }
-                    }),
-                  ),
-              ],
+            // F2E-26: lista con cota y scroll propio,
+            // filas de 48 dp y el precio con el peso del
+            // dato que decide.
+            ConstrainedBox(
+              constraints: const BoxConstraints(maxHeight: 320),
+              child: SingleChildScrollView(
+                child: Column(
+                  children: [
+                    for (var i = 0; i < _productos.length; i++)
+                      CheckboxListTile(
+                        contentPadding: EdgeInsets.zero,
+                        title: Row(
+                          children: [
+                            Expanded(
+                                child: Text(_productos[i].nombre)),
+                            Text(_productos[i].precioTexto,
+                                style: AppTexto.subtitulo),
+                          ],
+                        ),
+                        value: _elegidos.contains(i),
+                        onChanged: (v) => setState(() {
+                          if (v == true) {
+                            _elegidos.add(i);
+                          } else {
+                            _elegidos.remove(i);
+                          }
+                        }),
+                      ),
+                  ],
+                ),
+              ),
             ),
         ],
       ),
@@ -2510,7 +2828,10 @@ class _DialogoAnunciarLlegadaState
           onPressed: _elegidos.isEmpty
               ? null
               : () => Navigator.pop(context, [
-                    for (final i in _elegidos) _productos[i],
+                    // F2E-26: el borrador sale en el orden
+                    // visual de la lista, no en el de toque.
+                    for (final i in _elegidos.toList()..sort())
+                      _productos[i],
                   ]),
           style: ElevatedButton.styleFrom(
             backgroundColor: AppColores.naranja,
@@ -2519,7 +2840,10 @@ class _DialogoAnunciarLlegadaState
               borderRadius: BorderRadius.circular(AppRadio.md),
             ),
           ),
-          child: const Text('Preparar anuncio'),
+          child: Text(_elegidos.isEmpty
+              ? 'Preparar anuncio'
+              : 'Preparar anuncio con ${_elegidos.length} '
+                  '${_elegidos.length == 1 ? 'producto' : 'productos'}'),
         ),
       ],
     );

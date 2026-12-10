@@ -16,7 +16,9 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../acceso_bloqueo.dart';
 import '../actualizacion_app.dart';
+import '../actualizador_controlador.dart';
 import '../actualizador_estado.dart';
+import '../actualizador_fuente.dart';
 import '../auth.dart';
 import '../app_log.dart';
 import '../comprobantes.dart';
@@ -89,14 +91,13 @@ const titulosPorSeccionAjustes = <String, List<String>>{
   // servidor y el bot.
   'Nómina': ['Tarifa por cliente'],
   'Diagnóstico': [
-    // 1.47 (G147-08): una sola fila «Bitácora»; los
-    // títulos de sus acciones quedan en el índice para
-    // que buscarlas siga enseñando la sección.
+    // F2E-10: el índice se construye desde las filas
+    // REALES — la sección solo contiene la fila
+    // «Bitácora» (sus acciones viven dentro de su hoja).
+    // Los tokens «Exportar bitácora» / «Reiniciar
+    // bitácora» hacían visible la sección con CERO filas
+    // dentro al buscarlos: tarjeta y encabezado vacíos.
     'Bitácora',
-    'Exportar bitácora',
-    'Exportar novedades de la bitácora',
-    'Exportar y reiniciar bitácora',
-    'Reiniciar bitácora',
   ],
   'Acerca de': [
     'Versión',
@@ -196,14 +197,23 @@ class _AjustesScreenState extends State<AjustesScreen> {
   // PORTE 1.43 (P3): la foto del actualizador para el
   // subtítulo de la fila «Actualización» — la oferta y
   // el estado que el GestorSesionActualizacion conoce
-  // al abrir Ajustes (null/null = al día).
+  // al abrir Ajustes. (F2E-01: null/null ya NO es
+  // «al día» por defecto; manda `_actualizacionComprobada`.)
   OfertaActualizacion? _ofertaActualizacion;
   EstadoDescarga? _estadoActualizacion;
+  // F2E-01: la última comprobación de actualización
+  // RESPONDIÓ (desenlace de `descubrir()`, F1F-11). Sin
+  // esta marca la fila no puede afirmar «Al día»: un
+  // fallo declarado o la ausencia de comprobación se
+  // pintan como «Sin comprobar todavía».
+  bool _actualizacionComprobada = false;
   // 1.41 (G41, A1): la tarifa de nómina (solo dueño) —
   // el campo y su guardado viven aquí desde que la
   // tarjeta «Tarifa por cliente» salió de Nómina.
   final _tarifaNominaCtrl = TextEditingController();
   bool _guardandoTarifaNomina = false;
+  // F2E-09: la tarifa avisa de cambios sin guardar.
+  String _tarifaNominaCargada = '';
   // 1.36 H-B3 (136-844): operación larga de Datos/
   // Diagnóstico en curso (clave de la fila): bloquea el
   // resto y pinta el progreso en su fila.
@@ -272,16 +282,31 @@ class _AjustesScreenState extends State<AjustesScreen> {
   /// fila queda en su subtítulo neutro.
   Future<void> _refrescarActualizacion() async {
     try {
-      final sesion = await sesionActualizacionVigente();
-      final estado = await sesion.controlador.refrescar();
+      // F2E-01: el descubrimiento se pide con su
+      // desenlace distinguido (`descubrir()`, F1F-11)
+      // para que la fila solo afirme «Al día» cuando el
+      // servidor respondió de verdad; el controlador
+      // sigue siendo el del gestor único por proceso.
+      final descubrimiento =
+          await FuenteActualizacionRemota().descubrir();
+      final controlador =
+          await GestorSesionActualizacion.instancia
+              .obtener(oferta: descubrimiento.oferta);
+      final estado = await controlador.refrescar();
       if (!mounted) return;
       setState(() {
-        _ofertaActualizacion = sesion.oferta;
+        _actualizacionComprobada = descubrimiento.respondio;
+        _ofertaActualizacion =
+            descubrimiento.oferta ?? controlador.oferta;
         _estadoActualizacion = estado;
       });
     } catch (_) {
-      // Sin foto no se afirma nada: la fila conserva lo
-      // que tuviera (al abrir, «Al día»).
+      // Sin foto no se afirma nada: la fila queda en
+      // «Sin comprobar todavía», nunca en un «Al día»
+      // heredado de un valor por defecto.
+      if (mounted) {
+        setState(() => _actualizacionComprobada = false);
+      }
     }
   }
 
@@ -304,7 +329,7 @@ class _AjustesScreenState extends State<AjustesScreen> {
 
   Future<void> _pedirExencionBateria() async {
     if (_exencionBateria == EstadoExencionBateria.activa) {
-      _msg('La exención de batería ya está activa en este '
+      _msgOk('La exención de batería ya está activa en este '
           'teléfono.');
       return;
     }
@@ -317,17 +342,29 @@ class _AjustesScreenState extends State<AjustesScreen> {
     if (!mounted) return;
     switch (r) {
       case ResultadoPedirExencion.yaActiva:
-        _msg('La exención de batería ya está activa en este '
+        _msgOk('La exención de batería ya está activa en este '
             'teléfono.');
       case ResultadoPedirExencion.error:
-        _msgError('No se pudo abrir el ajuste de batería del '
-            'sistema. Actívala a mano: Ajustes del teléfono, '
-            'batería, aplicaciones sin restricción, Iron Body.');
+        // F2E-07: un procedimiento paso a paso no va en un
+        // snack transitorio: va en un diálogo que dura lo
+        // que su lectura.
+        await DialogoApp.confirmar(
+          context,
+          titulo: 'Actívala a mano',
+          mensaje: 'No se pudo abrir el ajuste de batería '
+              'del sistema. Hazlo a mano: Ajustes del '
+              'teléfono → Batería → Aplicaciones sin '
+              'restricción → Iron Body Gym.',
+          aceptar: 'Entendido',
+          icono: Icons.battery_saver_rounded,
+        );
       case ResultadoPedirExencion.pedida:
         if (_exencionBateria != EstadoExencionBateria.activa) {
-          _msg('Si el sistema no te mostró el diálogo, actívala '
+          _msg(
+              'Si el sistema no te mostró el diálogo, actívala '
               'a mano: Ajustes del teléfono, batería, '
-              'aplicaciones sin restricción, Iron Body.');
+              'aplicaciones sin restricción, Iron Body.',
+              significado: SignificadoChip.alerta);
         }
     }
   }
@@ -402,6 +439,7 @@ class _AjustesScreenState extends State<AjustesScreen> {
         _swipeIzq = swipeIzq;
         if (tarifaNomina != null) {
           _tarifaNominaCtrl.text = '$tarifaNomina';
+          _tarifaNominaCargada = '$tarifaNomina';
         }
       });
     }
@@ -465,14 +503,20 @@ class _AjustesScreenState extends State<AjustesScreen> {
   // 1.36 H-B3 (136-843): los avisos de FALLO llevan el
   // significado de error de forma consistente (antes _msg
   // pintaba todo igual, también los errores).
-  void _msg(String t, {bool error = false}) {
+  void _msg(String t,
+      {bool error = false, SignificadoChip? significado}) {
     if (!mounted) return;
     if (error) {
       mostrarSnack(context, t, significado: SignificadoChip.error);
+    } else if (significado != null) {
+      mostrarSnack(context, t, significado: significado);
     } else {
       mostrarSnack(context, t);
     }
   }
+
+  void _msgOk(String t) =>
+      _msg(t, significado: SignificadoChip.exito);
 
   void _msgError(String t) => _msg(t, error: true);
 
@@ -681,8 +725,10 @@ class _AjustesScreenState extends State<AjustesScreen> {
               }),
               const SizedBox(height: AppEspacio.sm),
               Text(
-                'El cambio se ve ya en toda la app, detrás '
-                'de este diálogo.',
+                'Al tocar una opción, el tema se aplica ya '
+                'como vista previa en toda la app, detrás de '
+                'este diálogo: «Usar este tema» lo deja y '
+                '«Volver sin cambiar» lo revierte.',
                 style: AppTexto.minuscula.copyWith(
                     color: AppColores.textoSecundario(ctx)),
               ),
@@ -691,11 +737,11 @@ class _AjustesScreenState extends State<AjustesScreen> {
           acciones: [
             TextButton(
               onPressed: () => Navigator.pop(ctx, false),
-              child: const Text('Cancelar'),
+              child: const Text('Volver sin cambiar'),
             ),
             ElevatedButton(
               onPressed: () => Navigator.pop(ctx, true),
-              child: const Text('Guardar'),
+              child: const Text('Usar este tema'),
             ),
           ],
         ),
@@ -728,33 +774,58 @@ class _AjustesScreenState extends State<AjustesScreen> {
       trailing: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          // Mini vista previa del tema (item 9)
+          // Mini vista previa del tema (item 9).
+          // F2E-09: «sistema» se distingue de «claro» —
+          // su miniatura va partida en dos mitades.
           Container(
             width: 44,
             height: 28,
             decoration: BoxDecoration(
               borderRadius: BorderRadius.circular(AppRadio.sm),
-              color: oscuro
-                  ? AppColores.carbonProfundo
-                  : AppColores.borde(ctx).withValues(alpha: 0.4),
               border: Border.all(
                   color: AppColores.borde(ctx), width: 0.5),
             ),
-            child: Center(
-              child: Container(
-                width: 28,
-                height: 8,
-                decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(4),
-                  color: AppColores.naranja,
-                ),
-              ),
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(AppRadio.sm),
+              child: valor == 'sistema'
+                  ? Row(children: [
+                      Expanded(
+                          child: Container(
+                              color: AppColores.borde(ctx)
+                                  .withValues(alpha: 0.4))),
+                      Expanded(
+                          child: Container(
+                              color: AppColores.carbonProfundo)),
+                    ])
+                  : Container(
+                      color: oscuro
+                          ? AppColores.carbonProfundo
+                          : AppColores.borde(ctx)
+                              .withValues(alpha: 0.4),
+                      child: Center(
+                        child: Container(
+                          width: 28,
+                          height: 8,
+                          decoration: BoxDecoration(
+                            borderRadius:
+                                BorderRadius.circular(4),
+                            color: AppColores.naranja,
+                          ),
+                        ),
+                      ),
+                    ),
             ),
           ),
           const SizedBox(width: 8),
-          if (activo)
-            const Icon(Icons.check_rounded,
-                color: AppColores.naranja),
+          // F2E-09: el hueco del check existe siempre —
+          // la miniatura no se desplaza al aparecer.
+          SizedBox(
+            width: 24,
+            child: activo
+                ? const Icon(Icons.check_rounded,
+                    color: AppColores.naranja)
+                : null,
+          ),
         ],
       ),
       onTap: () => onElegir(valor),
@@ -940,8 +1011,17 @@ class _AjustesScreenState extends State<AjustesScreen> {
               TextButton(
                   onPressed: () => Navigator.pop(ctx, 'sincronizar'),
                   child: const Text('Sincronizar ahora')),
-            TextButton(
+            // F2E-08 (ALTA): «Exportar igualmente» es la
+            // acción de RIESGO del diálogo (respaldo que
+            // puede creerse completo sin serlo): va
+            // rellena y en el rol de error, nunca como un
+            // tercer TextButton neutro entre Cancelar y
+            // Sincronizar.
+            FilledButton(
                 onPressed: () => Navigator.pop(ctx, 'exportar'),
+                style: FilledButton.styleFrom(
+                    backgroundColor: AppColores.errorFondo,
+                    foregroundColor: Colors.white),
                 child: const Text('Exportar igualmente')),
           ],
         ),
@@ -1087,6 +1167,10 @@ class _AjustesScreenState extends State<AjustesScreen> {
           text: 'Bitácora Iron Body Gym (novedades)');
       if (res.status == ShareResultStatus.success) {
         await AppLog.confirmarMarcaExportada(maxId);
+      } else if (mounted) {
+        _msg('Compartición cancelada: no se envió nada y '
+            'la bitácora sigue completa en el teléfono.',
+            significado: SignificadoChip.alerta);
       }
     } catch (e) {
       _msgError('No se pudo exportar la bitácora: ${mensajeErrorAmable(e)}');
@@ -1127,8 +1211,10 @@ class _AjustesScreenState extends State<AjustesScreen> {
       // La hermana de novedades ya exigía el éxito.
       if (res.status != ShareResultStatus.success) {
         if (mounted) {
-          _msg('Compartición cancelada: la bitácora NO se '
-              'reinició (sigue completa en el teléfono).');
+          _msg(
+              'Compartición cancelada: no se envió nada y '
+              'la bitácora sigue completa en el teléfono.',
+              significado: SignificadoChip.alerta);
         }
         return;
       }
@@ -1227,8 +1313,15 @@ class _AjustesScreenState extends State<AjustesScreen> {
               onTap: () => Navigator.pop(ctx, 'exportar_reiniciar'),
             ),
             ListTile(
-              leading: const Icon(Icons.delete_sweep_rounded),
-              title: const Text('Reiniciar bitácora'),
+              // F2E-08: el peligro se señala YA en la hoja,
+              // no solo en el subtítulo «(irreversible)»
+              // ni recién en la confirmación.
+              leading: Icon(Icons.delete_sweep_rounded,
+                  color: AppColores.errorTexto(ctx)),
+              title: Text('Reiniciar bitácora',
+                  style: AppTexto.cuerpo.copyWith(
+                      color: AppColores.errorTexto(ctx),
+                      fontWeight: FontWeight.w600)),
               subtitle: const Text(
                   'Borra el registro sin exportar (irreversible)'),
               onTap: () => Navigator.pop(ctx, 'reiniciar'),
@@ -1555,7 +1648,14 @@ class _AjustesScreenState extends State<AjustesScreen> {
           titulo: 'Respaldo importado',
           iconoTitulo: Icons.check_circle_rounded,
           contenido: const Text(
-              'Reinicia la app para que los datos importados se apliquen.'),
+              // F2E-08: la verdad — _cargar() ya aplicó
+              // los valores en ESTA pantalla; el reinicio
+              // es para que el resto de la app los tome, y
+              // no se ofrece un botón de reinicio que la
+              // app no tiene.
+              'Los datos importados ya se ven en esta '
+              'pantalla. Cierra y vuelve a abrir la app '
+              'para que el resto de pantallas los tome.'),
           acciones: [
             TextButton(
                 onPressed: () => Navigator.pop(ctx),
@@ -1573,7 +1673,12 @@ class _AjustesScreenState extends State<AjustesScreen> {
     if (bytes < 1024 * 1024) {
       return '${(bytes / 1024).toStringAsFixed(1)} KB';
     }
-    return '${(bytes / (1024 * 1024)).toStringAsFixed(1)} MB';
+    // F2E-12: también GB (antes todo lo grande se quedaba
+    // en MB de tres cifras).
+    if (bytes < 1024 * 1024 * 1024) {
+      return '${(bytes / (1024 * 1024)).toStringAsFixed(1)} MB';
+    }
+    return '${(bytes / (1024 * 1024 * 1024)).toStringAsFixed(1)} GB';
   }
 
   Future<int> _tamanoDir(Directory d) async {
@@ -1599,16 +1704,35 @@ class _AjustesScreenState extends State<AjustesScreen> {
           await _tamanoDir(Directory('${docs.path}/fotos'));
       final total = dbBytes + fotosBytes + colaBytes;
       if (!mounted) return;
+      // F2E-12: el resumen de la fila es una frase
+      // construida para eso («Total: X»), no el `.last`
+      // de un texto ajeno; y el detalle omite los
+      // componentes en cero y explica la cola en llano.
       setState(() {
-        _espacioTexto =
-            'Base de datos: ${_fmtTamano(dbBytes)}\nFotos: ${_fmtTamano(fotosBytes)}\nCola de subida: ${_fmtTamano(colaBytes)}\nTotal: ${_fmtTamano(total)}';
+        _espacioTexto = 'Total: ${_fmtTamano(total)}';
       });
       await showDialog(
         context: context,
         builder: (ctx) => DialogoApp(
           titulo: 'Espacio usado',
           iconoTitulo: Icons.storage_rounded,
-          contenido: Text(_espacioTexto!),
+          contenido: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              if (dbBytes > 0)
+                Text('Base de datos: ${_fmtTamano(dbBytes)}'),
+              if (fotosBytes > 0)
+                Text('Fotos: ${_fmtTamano(fotosBytes)}'),
+              if (colaBytes > 0)
+                Text('Fotos aún por subir: '
+                    '${_fmtTamano(colaBytes)}'),
+              const SizedBox(height: AppEspacio.sm),
+              Text('Total: ${_fmtTamano(total)}',
+                  style: AppTexto.cuerpo.copyWith(
+                      fontWeight: FontWeight.w700)),
+            ],
+          ),
           acciones: [
             TextButton(
                 onPressed: () => Navigator.pop(ctx),
@@ -1678,9 +1802,13 @@ class _AjustesScreenState extends State<AjustesScreen> {
     try {
       final n = await LocalDb.instance.reencolarFotos(tipo: tipo);
       if (!mounted) return;
-      _msg(n > 0
-          ? '$n ${n == 1 ? 'foto' : 'fotos'} en cola. Se suben en la próxima sincronización.'
-          : 'No hay fotos de este tipo guardadas en este teléfono.');
+      if (n > 0) {
+        _msgOk('$n ${n == 1 ? 'foto quedó' : 'fotos quedaron'} '
+            'en cola y la subida ya está en curso.');
+      } else {
+        _msg('No hay fotos de este tipo guardadas en este '
+            'teléfono.');
+      }
       if (n > 0) SyncEngine.instance.run();
     } catch (e) {
       if (!mounted) return;
@@ -1785,13 +1913,25 @@ class _AjustesScreenState extends State<AjustesScreen> {
     Widget? trailing,
     VoidCallback? onTap,
     Color? colorTitulo,
+    // F2E-05: las filas-dato (Usuario, Rol, Versión) se
+    // distinguen en la propia fila: icono atenuado y sin
+    // chevron, frente a las filas-acción.
+    bool esDato = false,
+    // F2E-06: los estados que exigen acción llevan señal
+    // propia en la fila (icono de aviso en el trailing y
+    // subtítulo en color de alerta), no solo un subtítulo.
+    bool aviso = false,
   }) {
     // 1.25 T113: filtro del buscador de ajustes.
     if (!coincideBusquedaAjuste(titulo, _busquedaAjustes)) {
       return const SizedBox.shrink();
     }
     return ListTile(
-      leading: Icon(icono, size: 24),
+      leading: Icon(icono,
+          size: 24,
+          color: esDato
+              ? AppColores.textoSecundario(context)
+              : null),
       // 1.36 H-B3 (136-843): el título sale de AppTexto,
       // no de un TextStyle ad hoc.
       title: Text(titulo,
@@ -1802,12 +1942,18 @@ class _AjustesScreenState extends State<AjustesScreen> {
                   : null)),
       subtitle: subtitulo != null
           ? Text(subtitulo,
-              style: AppTexto.metadato)
+              style: aviso
+                  ? AppTexto.metadato.copyWith(
+                      color: AppColores.alertaOscuro)
+                  : AppTexto.metadato)
           : null,
       trailing: trailing ??
-          (onTap != null
-              ? const Icon(Icons.chevron_right_rounded)
-              : null),
+          (aviso
+              ? Icon(Icons.warning_amber_rounded,
+                  color: AppColores.alertaOscuro)
+              : onTap != null
+                  ? const Icon(Icons.chevron_right_rounded)
+                  : null),
       onTap: onTap,
     );
   }
@@ -1835,8 +1981,8 @@ class _AjustesScreenState extends State<AjustesScreen> {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Padding(
-            padding: const EdgeInsets.only(top: 14),
+          SizedBox(
+            height: 48,
             child: Icon(icono, size: 24),
           ),
           const SizedBox(width: AppEspacio.lg),
@@ -1865,6 +2011,9 @@ class _AjustesScreenState extends State<AjustesScreen> {
     // para envolverla en _escrituraAjuste (try/catch +
     // reversión), no como un ValueChanged mudo.
     required Future<void> Function(bool) onChanged,
+    // F2E-11: un switch puede nacer deshabilitado (p. ej.
+    // mientras una operación de Datos bloquea la zona).
+    bool habilitado = true,
   }) {
     // 1.25 T113: filtro del buscador de ajustes.
     if (!coincideBusquedaAjuste(titulo, _busquedaAjustes)) {
@@ -1872,13 +2021,17 @@ class _AjustesScreenState extends State<AjustesScreen> {
     }
     return SwitchListTile(
       secondary: Icon(icono, size: 24),
-      title: Text(titulo),
+      // F2E-05: el título del switch sale del mismo
+      // sistema tipográfico que el de _opcion.
+      title: Text(titulo, style: AppTexto.cuerpo),
       subtitle: subtitulo != null
           ? Text(subtitulo,
               style: AppTexto.metadato)
           : null,
       value: valor,
-      onChanged: (v) => _escrituraAjuste(() => onChanged(v)),
+      onChanged: habilitado
+          ? (v) => _escrituraAjuste(() => onChanged(v))
+          : null,
     );
   }
 
@@ -1933,15 +2086,36 @@ class _AjustesScreenState extends State<AjustesScreen> {
                 // que se ven pueden ser los de por defecto,
                 // no los del usuario.
                 if (_cargaPerfilFallo)
-                  const Padding(
-                    padding: EdgeInsets.only(bottom: AppEspacio.md),
-                    child: Text(
-                      '⚠ No se pudo leer tu perfil completo: '
-                      'algunos valores se muestran por defecto. '
-                      'Sal y vuelve a entrar para reintentar.',
-                      style: TextStyle(
-                          color: AppColores.error,
-                          fontWeight: FontWeight.w600),
+                  // F2E-11: el fallo de lectura del perfil
+                  // es una TARJETA de aviso con icono, un
+                  // solo texto (rol errorTexto, no el
+                  // AppColores.error crudo ni un Text
+                  // suelto con estilo ad hoc) y «Reintentar»
+                  // SIN salir de la pantalla.
+                  Padding(
+                    padding: const EdgeInsets.only(
+                        bottom: AppEspacio.md),
+                    child: Tarjeta(
+                      child: Row(
+                        children: [
+                          Icon(Icons.error_outline_rounded,
+                              color:
+                                  AppColores.errorTexto(context)),
+                          const SizedBox(width: AppEspacio.sm),
+                          const Expanded(
+                            child: Text(
+                              'No se pudo leer tu perfil '
+                              'completo: algunos valores se '
+                              'muestran por defecto.',
+                              style: AppTexto.cuerpo,
+                            ),
+                          ),
+                          TextButton(
+                            onPressed: () => _cargar(),
+                            child: const Text('Reintentar'),
+                          ),
+                        ],
+                      ),
                     ),
                   ),
                 if (_busquedaAjustes.isNotEmpty &&
@@ -1988,6 +2162,11 @@ class _AjustesScreenState extends State<AjustesScreen> {
                             ),
                     ),
                   ),
+                  // F2E-10: «Cambiar foto» se condiciona
+                  // igual que su avatar — durante una
+                  // búsqueda el avatar se oculta y el botón
+                  // quedaba huérfano sobre resultados ajenos.
+                  if (_busquedaAjustes.isEmpty)
                   Center(
                     child: TextButton.icon(
                       icon: const Icon(Icons.photo_camera_rounded,
@@ -2015,11 +2194,13 @@ class _AjustesScreenState extends State<AjustesScreen> {
                     // se pisaba con «Nombre visible».
                     titulo: 'Usuario',
                     subtitulo: _auth.displayName,
+                    esDato: true,
                   ),
                   _opcion(
                     icono: Icons.shield_rounded,
                     titulo: 'Rol',
                     subtitulo: _rolTexto(),
+                    esDato: true,
                   ),
                   _opcion(
                     icono: Icons.phone_rounded,
@@ -2230,7 +2411,7 @@ class _AjustesScreenState extends State<AjustesScreen> {
                     icono: Icons.sync_rounded,
                     titulo: 'Avisar si llevo sin sincronizar',
                     subtitulo:
-                        'Cada $_horasAviso horas sin subir cambios',
+                        'Te avisa si pasa mucho tiempo sin sincronizar',
                     valor: _recordatorio,
                     onChanged: (v) async {
                       await _perfil.setRecordatorioSync(v);
@@ -2260,7 +2441,7 @@ class _AjustesScreenState extends State<AjustesScreen> {
                     icono: Icons.sync_problem_rounded,
                     titulo: 'Avisar si falla la sincronización',
                     subtitulo:
-                        'Te alerta en pantalla cuando un ciclo de sync no logra completarse',
+                        'Te alerta en pantalla cuando una sincronización no logra completarse',
                     valor: _avisoFalloSync,
                     onChanged: (v) async {
                       await _perfil.setAvisoFalloSync(v);
@@ -2302,6 +2483,7 @@ class _AjustesScreenState extends State<AjustesScreen> {
                   ),
                   _opcion(
                     icono: Icons.pin_rounded,
+                    aviso: _pinDanado,
                     titulo: 'PIN rápido',
                     subtitulo: _tienePin
                         ? _pinDanado
@@ -2358,6 +2540,9 @@ class _AjustesScreenState extends State<AjustesScreen> {
                     titulo: 'Sincronizar al abrir la app',
                     subtitulo:
                         'Sube lo pendiente en segundo plano',
+                    // F2E-11: el bloqueo por operación de
+                    // Datos también cubre este switch.
+                    habilitado: !_datosOcupado,
                     valor: _autoSync,
                     onChanged: (v) async {
                       await _perfil.setAutoSync(v);
@@ -2374,23 +2559,31 @@ class _AjustesScreenState extends State<AjustesScreen> {
                     icono: Icons.battery_saver_rounded,
                     titulo: 'Subida en segundo plano',
                     subtitulo: switch (_exencionBateria) {
-                      null => 'Comprobando la exención de batería…',
+                      null => 'Comprobando…',
                       EstadoExencionBateria.activa =>
-                        'Exención de batería activa: la subida '
-                            'de fondo no se duerme',
+                        'La app puede subir aunque esté cerrada',
                       EstadoExencionBateria.inactiva =>
-                        'Sin exención de batería: el sistema '
-                            'puede dormir la subida de fondo. '
-                            'Toca para pedirla',
+                        'El teléfono puede detener la subida '
+                            'cuando la app está cerrada. '
+                            'Toca para pedir que no la detenga',
                       EstadoExencionBateria.desconocida =>
-                        'No se pudo comprobar la exención de '
-                            'batería. Toca para intentarlo',
+                        'No se pudo comprobar. '
+                            'Toca para intentarlo',
                     },
+                    trailing: _exencionBateria == null
+                        ? const SizedBox(
+                            width: 18,
+                            height: 18,
+                            child: CircularProgressIndicator(
+                                strokeWidth: 2),
+                          )
+                        : null,
                     onTap: _pedirExencionBateria,
                   ),
                   if (_auth.isOwner)
                     _opcion(
-                      icono: Icons.cloud_upload_rounded,
+                      icono: Icons.backup_rounded,
+                      aviso: _archivosSinSubir > 0,
                       titulo: 'Exportar respaldo',
                       // 136-836: el subtítulo refleja los
                       // archivos pendientes REALES.
@@ -2427,11 +2620,15 @@ class _AjustesScreenState extends State<AjustesScreen> {
                   _opcion(
                     icono: Icons.storage_rounded,
                     titulo: 'Espacio usado',
-                    subtitulo: _espacioTexto
-                            ?.split('\n')
-                            .last ??
+                    // F2E-12: subtítulo = el total, con su
+                    // frase propia (antes, el último renglón
+                    // de un texto con saltos: frágil y vacío
+                    // si el texto acababa en salto de línea).
+                    subtitulo: _espacioTexto ??
                         'Toca para ver el detalle',
-                    onTap: _verEspacio,
+                    // F2E-11: «Espacio usado» también queda
+                    // cubierto por el bloqueo de Datos.
+                    onTap: _datosOcupado ? null : _verEspacio,
                   ),
                   if (_auth.isOwner)
                     _opcion(
@@ -2446,7 +2643,7 @@ class _AjustesScreenState extends State<AjustesScreen> {
                               'limpiar', _limpiarCache),
                     ),
                   // v1.2.3: resincronizar fotos (solo dueño) - implementado
-                  if (AuthService().isOwner)
+                  if (_auth.isOwner)
                     _opcion(
                       icono: Icons.sync_rounded,
                       titulo: 'Resincronizar fotos de clientes',
@@ -2459,7 +2656,7 @@ class _AjustesScreenState extends State<AjustesScreen> {
                           : () => _conOperacionDatos('resync_clientes',
                               () => _resincronizarFotos('clientes')),
                     ),
-                  if (AuthService().isOwner)
+                  if (_auth.isOwner)
                     _opcion(
                       icono: Icons.sync_rounded,
                       titulo: 'Resincronizar fotos de suplementos',
@@ -2479,7 +2676,7 @@ class _AjustesScreenState extends State<AjustesScreen> {
                 // edita AQUÍ (App y Reglas), no dentro de la
                 // pantalla de Nómina; escribe la misma clave
                 // compartida de siempre.
-                if (AuthService().isOwner)
+                if (_auth.isOwner)
                   _grupo('Nómina', [
                     const Padding(
                       padding: EdgeInsets.only(
@@ -2491,43 +2688,59 @@ class _AjustesScreenState extends State<AjustesScreen> {
                         style: AppTexto.secundario,
                       ),
                     ),
-                    Wrap(
-                      spacing: 8,
-                      runSpacing: 8,
+                    // F2E-09: geometría en columna — etiqueta,
+                    // campo a ancho completo y botón debajo:
+                    // no se rompe a 360 dp ni con letra grande,
+                    // y el aviso de cambios sin guardar va
+                    // junto al botón.
+                    Column(
                       crossAxisAlignment:
-                          WrapCrossAlignment.center,
+                          CrossAxisAlignment.start,
                       children: [
                         const Text(
                           'CUP por cada cliente que pagó:',
                           style: AppTexto.cuerpo,
                         ),
-                        SizedBox(
-                          width: 150,
-                          child: CampoMoneda(
-                            controller: _tarifaNominaCtrl,
+                        const SizedBox(height: AppEspacio.sm),
+                        CampoMoneda(
+                          controller: _tarifaNominaCtrl,
+                          onChanged: (_) => setState(() {}),
+                        ),
+                        const SizedBox(height: AppEspacio.sm),
+                        Row(children: [
+                          BotonPrimario(
+                            texto: 'Guardar',
+                            cargando: _guardandoTarifaNomina,
+                            onPressed: _guardandoTarifaNomina
+                                ? null
+                                : _guardarTarifaNomina,
+                            expandido: false,
                           ),
-                        ),
-                        BotonPrimario(
-                          texto: 'Guardar',
-                          cargando: _guardandoTarifaNomina,
-                          onPressed: _guardandoTarifaNomina
-                              ? null
-                              : _guardarTarifaNomina,
-                          expandido: false,
-                        ),
+                          const SizedBox(width: AppEspacio.md),
+                          if (_tarifaNominaCtrl.text.trim() !=
+                              _tarifaNominaCargada)
+                            Expanded(
+                              child: Text(
+                                'Cambios sin guardar',
+                                style: AppTexto.metadato.copyWith(
+                                    color:
+                                        AppColores.alertaOscuro),
+                              ),
+                            ),
+                        ]),
                       ],
                     ),
                     const SizedBox(height: AppEspacio.sm),
                   ]),
                 // ----- DIAGNÓSTICO (solo dueño) -----
-                if (AuthService().isOwner) _grupo('Diagnóstico', [
+                if (_auth.isOwner) _grupo('Diagnóstico', [
                   // 1.47 (G147-08, AJ-04): las cuatro
                   // operaciones de la bitácora viven tras
                   // esta única fila, en su hoja explicada
                   // (_abrirHojaBitacora). El icono es propio
                   // (G147-09, AJ-07): bug_report queda solo
                   // para «Reportar problema».
-                  if (AuthService().isOwner)
+                  if (_auth.isOwner)
                     _opcion(
                       icono: Icons.receipt_long_rounded,
                       titulo: 'Bitácora',
@@ -2557,6 +2770,7 @@ class _AjustesScreenState extends State<AjustesScreen> {
                       icono: Icons.info_rounded,
                       titulo: 'Versión',
                       subtitulo: v,
+                      esDato: true,
                     ),
                   ),
                   // PORTE 1.43 (P3): la fila del
@@ -2567,10 +2781,12 @@ class _AjustesScreenState extends State<AjustesScreen> {
                   // / lista).
                   _opcion(
                     icono: Icons.system_update_rounded,
+                    aviso: _ofertaActualizacion != null,
                     titulo: 'Actualización',
                     subtitulo: textoEstadoFilaActualizacion(
                       oferta: _ofertaActualizacion,
                       estado: _estadoActualizacion,
+                      comprobada: _actualizacionComprobada,
                     ),
                     onTap: () async {
                       await abrirActualizarApp(context,
@@ -2693,7 +2909,9 @@ class _DialogoEditarTextoAjustesState
         TextButton(
             onPressed: () => Navigator.pop(context),
             child: const Text('Cancelar')),
-        ElevatedButton(
+        BotonPrimario(
+            texto: 'Guardar',
+            expandido: false,
             onPressed: () {
               final e = widget.validar?.call(_ctrl.text);
               if (e != null) {
@@ -2701,15 +2919,7 @@ class _DialogoEditarTextoAjustesState
                 return;
               }
               Navigator.pop(context, _ctrl.text);
-            },
-            style: ElevatedButton.styleFrom(
-              backgroundColor: AppColores.naranja,
-              foregroundColor: Colors.white,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(AppRadio.md),
-              ),
-            ),
-            child: const Text('Guardar')),
+            }),
       ],
     );
   }
@@ -2780,25 +2990,26 @@ class _DialogoEditarCampoAjustesState
         TextButton(
             onPressed: () => Navigator.pop(context),
             child: const Text('Cancelar')),
-        ElevatedButton(
+        BotonPrimario(
+            texto: 'Guardar',
+            expandido: false,
             onPressed: () {
               final v = _ctrl.text.trim();
-              if (v.isNotEmpty &&
-                  widget.validar != null &&
+              // F2E-09: el vacío también valida, con su
+              // mensaje visible (antes hacía pop en
+              // silencio o fallaba sin explicación).
+              if (v.isEmpty) {
+                setState(() => _error =
+                    widget.errorMsg ?? 'Escribe un valor');
+                return;
+              }
+              if (widget.validar != null &&
                   !widget.validar!(v)) {
                 setState(() => _error = widget.errorMsg);
                 return;
               }
               Navigator.pop(context, _ctrl.text);
-            },
-            style: ElevatedButton.styleFrom(
-              backgroundColor: AppColores.naranja,
-              foregroundColor: Colors.white,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(AppRadio.md),
-              ),
-            ),
-            child: const Text('Guardar')),
+            }),
       ],
     );
   }
@@ -2850,12 +3061,22 @@ class _DialogoCambiarClaveState extends State<_DialogoCambiarClave> {
                 controller: _nueva,
                 obscure: true,
                 etiqueta: 'Nueva contraseña',
+                onChanged: (_) {
+                  if (_errorNueva != null) {
+                    setState(() => _errorNueva = null);
+                  }
+                },
                 errorText: _errorNueva),
             const SizedBox(height: 8),
             CampoTexto(
                 controller: _nueva2,
                 obscure: true,
                 etiqueta: 'Repite la nueva',
+                onChanged: (_) {
+                  if (_errorNueva2 != null) {
+                    setState(() => _errorNueva2 = null);
+                  }
+                },
                 errorText: _errorNueva2),
           ],
         ),
@@ -2863,7 +3084,9 @@ class _DialogoCambiarClaveState extends State<_DialogoCambiarClave> {
         TextButton(
             onPressed: () => Navigator.pop(context),
             child: const Text('Cancelar')),
-        ElevatedButton(
+        BotonPrimario(
+            texto: 'Cambiar',
+            expandido: false,
             onPressed: () {
               // 136-321: coincidencia y mínimo se validan
               // AQUÍ (antes el diálogo cerraba y el aviso
@@ -2884,15 +3107,7 @@ class _DialogoCambiarClaveState extends State<_DialogoCambiarClave> {
                 nueva: _nueva.text,
                 nueva2: _nueva2.text,
               ));
-            },
-            style: ElevatedButton.styleFrom(
-              backgroundColor: AppColores.naranja,
-              foregroundColor: Colors.white,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(AppRadio.md),
-              ),
-            ),
-            child: const Text('Cambiar')),
+            }),
       ],
     );
   }

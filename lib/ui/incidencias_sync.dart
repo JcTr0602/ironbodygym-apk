@@ -31,7 +31,7 @@ String etiquetaEstadoIncidenciaSync(String? estado) => switch (estado) {
       'pendiente' => 'Pendiente',
       'aprobada' => 'Aprobada',
       'descartada' => 'Descartada',
-      _ => 'Estado registrado',
+      _ => 'Estado no reconocido${(estado ?? '').isEmpty ? '' : ' ($estado)'}',
     };
 
 class IncidenciasSyncScreen extends StatefulWidget {
@@ -350,29 +350,16 @@ class _IncidenciasSyncScreenState extends State<IncidenciasSyncScreen> {
                         onReintentar: _cargar,
                       )
                     : lista.isEmpty
-                        ? Center(
-                            child: Padding(
-                              padding: const EdgeInsets.all(AppEspacio.xxl),
-                              child: Column(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Icon(
-                                      _verResueltas
-                                          ? Icons.history_rounded
-                                          : Icons.check_circle_outline_rounded,
-                                      size: 56,
-                                      color: Colors.green),
-                                  const SizedBox(height: 12),
-                                  Text(
-                                    _verResueltas
-                                        ? 'Sin incidencias resueltas todavía.'
-                                        : 'Sin incidencias pendientes.',
-                                    style: AppTexto.subtitulo,
-                                    textAlign: TextAlign.center,
-                                  ),
-                                ],
-                              ),
-                            ),
+                        ? EstadoVacio(
+                            icono: _verResueltas
+                                ? Icons.history_rounded
+                                : Icons.check_circle_outline_rounded,
+                            titulo: _verResueltas
+                                ? 'Sin incidencias resueltas todavía'
+                                : 'Sin incidencias pendientes',
+                            subtitulo: _verResueltas
+                                ? 'Las que resuelvas aparecerán aquí.'
+                                : 'Nada espera tu decisión ahora.',
                           )
                         : RefrescoIron(
                             // (1.36 H-B4 136-907) bajar para
@@ -411,8 +398,18 @@ class _IncidenciasSyncScreenState extends State<IncidenciasSyncScreen> {
     return Padding(
       padding: const EdgeInsets.only(bottom: AppEspacio.sm),
       child: TarjetaDecision(
-        icono: Icons.sync_problem_rounded,
-        colorIcono: AppColores.alerta,
+        // F2E-18: el icono y su color siguen al estado —
+        // una aprobada no luce «problema» en alerta.
+        icono: pendiente
+            ? Icons.sync_problem_rounded
+            : inc['estado'] == 'aprobada'
+                ? Icons.check_circle_rounded
+                : Icons.cancel_rounded,
+        colorIcono: pendiente
+            ? AppColores.alerta
+            : inc['estado'] == 'aprobada'
+                ? AppColores.exito
+                : AppColores.textoSecundario(context),
         // F6-05: el tipo de op traducido, no la clave cruda
         // («pago_mensual»).
         titulo: descripcionOp('${inc['tipo'] ?? ''}'),
@@ -438,15 +435,17 @@ class _IncidenciasSyncScreenState extends State<IncidenciasSyncScreen> {
                 mainAxisAlignment: MainAxisAlignment.end,
                 children: [
                   // (1.36 H-B4 136-907) progreso en ESTA tarjeta.
-                  if (_procesandoIds.contains('${inc['id']}'))
-                    const Padding(
-                      padding: EdgeInsets.only(right: 12),
-                      child: SizedBox(
-                        width: 18,
-                        height: 18,
-                        child: CircularProgressIndicator(strokeWidth: 2),
-                      ),
+                  if (_procesandoIds.contains('${inc['id']}')) ...[
+                    const SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(strokeWidth: 2),
                     ),
+                    const SizedBox(width: 8),
+                    const Text('Procesando…',
+                        style: AppTexto.secundario),
+                    const SizedBox(width: 12),
+                  ],
                   TextButton.icon(
                     icon: const Icon(Icons.close_rounded, size: 18),
                     label: const Text('Descartar'),
@@ -501,10 +500,14 @@ class _DialogoDescartarIncidenciaState
 
   @override
   Widget build(BuildContext context) {
-    return AlertDialog(
-      title: const Text('Descartar incidencia'),
-      // (1.36 H-B4 136-907) desplazable con el teclado abierto.
-      content: SingleChildScrollView(
+    // F2E-18: el diálogo de descartar es el DialogoApp de
+    // la casa y la destructiva lleva su señal de peligro,
+    // como en las pantallas hermanas.
+    return DialogoApp(
+      titulo: 'Descartar incidencia',
+      iconoTitulo: Icons.block_rounded,
+      colorIconoTitulo: AppColores.error,
+      contenido: SingleChildScrollView(
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -522,13 +525,17 @@ class _DialogoDescartarIncidenciaState
           ],
         ),
       ),
-      actions: [
+      acciones: [
         TextButton(
           onPressed: () => Navigator.of(context).pop(),
           child: const Text('Cancelar'),
         ),
         FilledButton(
           onPressed: () => Navigator.of(context).pop(_notaCtrl.text.trim()),
+          style: FilledButton.styleFrom(
+            backgroundColor: AppColores.error,
+            foregroundColor: Colors.white,
+          ),
           child: const Text('Descartar'),
         ),
       ],

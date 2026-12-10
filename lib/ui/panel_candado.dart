@@ -88,7 +88,12 @@ String objetivoTxtCandado({
 }) {
   return switch (alcance) {
     'global' => 'todas las cuentas',
-    'rol' => 'el rol $rol',
+    'rol' => switch (rol) {
+        'entrenador' => 'los entrenadores',
+        'cliente' => 'los clientes',
+        'invitado' => 'los invitados',
+        _ => 'el rol $rol',
+      },
     'app' => switch (appEfectiva) {
         'gestion' => 'la app Gestión',
         'clientes' => 'la app Clientes',
@@ -290,6 +295,14 @@ class _PanelCandadoScreenState extends State<PanelCandadoScreen> {
   /// de siempre; la mecánica no se toca.
   Widget _tarjetaEstado(BuildContext context) {
     final pausado = _activos.isNotEmpty;
+    // F2E-29: si TODO lo activo aún viaja (encolado, sin
+    // confirmar por el espejo), la tarjeta no dice
+    // «Pausado» a secas: dice que está en camino, con las
+    // mismas palabras que la fila y el aviso.
+    final enCamino = pausado &&
+        _activos.every((f) => f['_pendienteSync'] == true);
+    final algunoEnCamino =
+        _activos.any((f) => f['_pendienteSync'] == true);
     return Tarjeta(
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -304,7 +317,11 @@ class _PanelCandadoScreenState extends State<PanelCandadoScreen> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  pausado ? 'Acceso pausado' : 'Acceso abierto',
+                  pausado
+                      ? enCamino
+                          ? 'Candado en camino'
+                          : 'Acceso pausado'
+                      : 'Acceso abierto',
                   style: AppTexto.titulo,
                 ),
                 const SizedBox(height: AppEspacio.xs),
@@ -320,14 +337,33 @@ class _PanelCandadoScreenState extends State<PanelCandadoScreen> {
                   style: AppTexto.secundario.copyWith(
                       color: AppColores.textoSecundario(context)),
                 ),
+                // F2E-29: la verdad temporal también en el
+                // detalle de la tarjeta, con las mismas
+                // palabras que la fila y el aviso.
+                if (pausado && algunoEnCamino) ...[
+                  const SizedBox(height: AppEspacio.xs),
+                  Text(
+                    'Aplicado en este teléfono · llegando a '
+                    'los demás al sincronizar.',
+                    style: AppTexto.secundario.copyWith(
+                        color:
+                            AppColores.textoSecundario(context)),
+                  ),
+                ],
               ],
             ),
           ),
           const SizedBox(width: AppEspacio.sm),
           ChipEstado.semantico(
-            texto: pausado ? 'Pausado' : 'Abierto',
+            texto: pausado
+                ? enCamino
+                    ? 'Por sincronizar'
+                    : 'Pausado'
+                : 'Abierto',
             significado: pausado
-                ? SignificadoChip.alerta
+                ? enCamino
+                    ? SignificadoChip.info
+                    : SignificadoChip.alerta
                 : SignificadoChip.exito,
           ),
         ],
@@ -360,7 +396,10 @@ class _PanelCandadoScreenState extends State<PanelCandadoScreen> {
                 // aún no sincronizada se rotula como tal.
                 if (f['_pendienteSync'] == true)
                   const ChipEstado.semantico(
-                    texto: 'Por sincronizar',
+                    // F2E-29: la fila dice su verdad
+                    // temporal — aplicado AQUÍ, llegando
+                    // a los demás; no un «Activo» a secas.
+                    texto: 'Llegando a los demás',
                     significado: SignificadoChip.info,
                   )
                 else
@@ -388,9 +427,12 @@ class _PanelCandadoScreenState extends State<PanelCandadoScreen> {
                               context))),
                 ),
                 // BotonSecundario es de ancho completo:
-                // en la fila va acotado, como antes.
-                SizedBox(
-                  width: 128,
+                // en la fila va acotado. F2E-30: sin ancho
+                // fijo de 128 dp — la cota crece con la
+                // escala de letra del sistema.
+                ConstrainedBox(
+                  constraints: const BoxConstraints(
+                      minWidth: 128, maxWidth: 220),
                   child: BotonSecundario(
                     texto: 'Quitar',
                     icono: Icons.lock_open_rounded,
@@ -463,7 +505,18 @@ class _PanelCandadoScreenState extends State<PanelCandadoScreen> {
               ? _idManualCtrl.text.trim()
               : _personaElegida?.id);
       if (objetivo == null || objetivo.isEmpty) {
-        mostrarSnack(context, 'Elige la persona del candado.',
+        // F2E-30: la validación nombra el control que
+        // falta, no solo «la persona».
+        mostrarSnack(
+            context,
+            _personaTipo == 'entrenador'
+                ? 'Falta elegir el entrenador en el selector '
+                    '«Entrenador».'
+                : _idManual
+                    ? 'Falta escribir el id en el campo '
+                        '«Id del cliente o invitado».'
+                    : 'Falta elegir la persona en el campo '
+                        '«Cliente o invitado» (toca para buscar).',
             significado: SignificadoChip.alerta);
         return;
       }
@@ -548,7 +601,11 @@ class _PanelCandadoScreenState extends State<PanelCandadoScreen> {
       context,
       titulo: 'Aplicar candado',
       mensaje: 'Objetivo: $objetivoTxt.\n'
-          'App: $appEfectiva.\n'
+          'App: ${switch (appEfectiva) {
+            'gestion' => 'Gestión',
+            'clientes' => 'Clientes',
+            _ => 'ambas apps',
+          }}.\n'
           '$caducidadTxt\n'
           '${mensajePrevio.isNotEmpty ? 'Mensaje: «$mensajePrevio».\n' : 'Sin mensaje para el usuario.\n'}'
           '\nSe pausará el acceso según ese resumen. '
@@ -662,7 +719,13 @@ class _PanelCandadoScreenState extends State<PanelCandadoScreen> {
       _aplicadosPendientes
           .removeWhere((f) => '${f['id']}' == idFila);
       if (!mounted) return;
-      mostrarSnack(context, 'Candado retirado.');
+      // F2E-29: la fila se oculta, pero el aviso dice la
+      // verdad temporal — la retirada se LEVANTA en cada
+      // teléfono al sincronizar; aún no es un hecho en
+      // los demás.
+      mostrarSnack(context,
+          'Retirada pedida: se levanta en cada teléfono '
+          'al sincronizar.');
       await _cargar();
     } finally {
       _quitandoIds.remove(idFila);
@@ -766,8 +829,6 @@ class _PanelCandadoScreenState extends State<PanelCandadoScreen> {
                               crossAxisAlignment:
                                   CrossAxisAlignment.start,
                               children: [
-                                const Text('Nuevo candado',
-                                    style: AppTexto.subtitulo),
                                 Text(
                                   'Elige el alcance: a quién se le '
                                   'pausa el acceso.',
@@ -803,12 +864,13 @@ class _PanelCandadoScreenState extends State<PanelCandadoScreen> {
                           key: ValueKey(
                               'app-candado-${appForzada ?? 'libre'}'),
                           valorInicial: appForzada ?? _app,
-                          etiqueta: 'App',
+                          etiqueta: appForzada == null
+                              ? 'App'
+                              : 'App (fijada)',
                           textoAyuda: appForzada == null
                               ? null
-                              : 'Fijada por el tipo de objetivo: '
-                                  'el servidor no acepta otra app '
-                                  'para este candado.',
+                              : 'Fijada por el tipo de objetivo '
+                                  'elegido arriba.',
                           opciones: const [
                             OpcionSelector('ambas', 'Ambas apps'),
                             OpcionSelector('gestion', 'Solo Gestión'),
@@ -1230,6 +1292,8 @@ class _BuscadorPersonaCandadoState
               controller: _filtro,
               autofocus: true,
               decoration: const InputDecoration(
+                // F2E-30: etiqueta visible, no solo hint.
+                labelText: 'Buscar persona',
                 hintText: 'Nombre, teléfono o id',
                 prefixIcon: Icon(Icons.search_rounded),
                 border: OutlineInputBorder(),
@@ -1255,17 +1319,26 @@ class _BuscadorPersonaCandadoState
                             ),
                           ),
                         if (visibles.isEmpty)
-                          const EstadoVacio(
+                          EstadoVacio(
                             icono: Icons.person_off_rounded,
-                            titulo: 'Nadie con ese criterio',
-                            subtitulo:
-                                'Prueba con otro nombre o usa la vía '
-                                'manual del id.',
+                            // F2E-30: el vacío distingue
+                            // «falló la carga» de «nadie
+                            // coincide».
+                            titulo: _clientes.isEmpty
+                                ? 'No se pudo cargar la lista'
+                                : 'Nadie con ese criterio',
+                            subtitulo: _clientes.isEmpty
+                                ? 'La lista de clientes no se '
+                                    'pudo leer en este teléfono: '
+                                    'cierra y vuelve a abrir el '
+                                    'buscador, o usa la vía manual '
+                                    'del id.'
+                                : 'Prueba con otro nombre o usa '
+                                    'la vía manual del id.',
                           )
                         else
                           for (final p in visibles)
                             ListTile(
-                              dense: true,
                               leading: Icon(p.esInvitado
                                   ? Icons.person_outline_rounded
                                   : Icons.person_rounded),

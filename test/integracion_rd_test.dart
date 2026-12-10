@@ -268,9 +268,12 @@ void main() {
       expect(iEnlaces, greaterThanOrEqualTo(0));
       final cuerpoEnlaces =
           pilar.substring(iEnlaces, iEnlaces + 3000);
-      expect(
-          cuerpoEnlaces.contains('MaterialTapTargetSize.padded'),
-          isTrue);
+      // F2E-35: los enlaces del pilar ya no son chips —
+      // son filas-puerta en Tarjeta a ancho completo (su
+      // área de toque es la fila entera, mayor que el
+      // padded de 48 que el pin pedía al chip).
+      expect(cuerpoEnlaces.contains('Tarjeta('), isTrue);
+      expect(cuerpoEnlaces.contains('ActionChip('), isFalse);
     });
 
     test('RD-5 · el conmutador de Suplementos sin compact', () {

@@ -109,7 +109,7 @@ void main() {
       (tester) async {
     await tester.pumpWidget(_envolver(
         const BandaActualizacionGestion(veredicto: _veredicto)));
-    expect(find.text('Pedir'), findsOneWidget);
+    expect(find.text('Pedir por WhatsApp'), findsOneWidget);
     expect(find.text('Actualizar'), findsNothing);
   });
 
@@ -122,14 +122,14 @@ void main() {
       alTocarActualizar: () => toques++,
     )));
     expect(find.text('Actualizar'), findsOneWidget);
-    expect(find.text('Pedir'), findsNothing);
+    expect(find.text('Pedir por WhatsApp'), findsNothing);
     await tester.tap(find.text('Actualizar'));
     expect(toques, 1);
   });
 
-  testWidgets('pantalla sin oferta: lo dice y deja el '
-      'respaldo real (la completa en la misma pantalla; '
-      'sin ZIP, sin WhatsApp ni Firebase)',
+  testWidgets('pantalla sin oferta: lo dice y NO pinta '
+      'la nota de respaldo (F2E-04: solo con descarga '
+      'posible; sin ZIP, sin WhatsApp ni Firebase)',
       (tester) async {
     await tester.pumpWidget(_envolver(ActualizarAppScreen(
       controlador: controlador(null),
@@ -154,7 +154,10 @@ void main() {
     expect(find.textContaining('Sin comprobar todavía'),
         findsOneWidget);
     expect(find.textContaining('Estás al día'), findsNothing);
-    expect(find.textContaining('la descarga completa en esta misma pantalla'), findsOneWidget);
+    // F2E-04 (090-18): la nota de respaldo repetida sin
+    // oferta era parte del defecto — sin descarga posible
+    // no se pinta.
+    expect(find.textContaining('la descarga completa en esta misma pantalla'), findsNothing);
     expect(find.textContaining('ZIP'), findsNothing);
     expect(find.textContaining('WhatsApp'), findsNothing);
     expect(find.textContaining('Firebase'), findsNothing);
@@ -210,10 +213,38 @@ void main() {
   });
 
   group('P3 · subtítulo de estado de la fila de Ajustes', () {
-    test('sin oferta ni estado: Al día', () {
+    test('sin oferta ni estado y sin comprobar: no afirma «Al día»', () {
+      // F2E-01: null/null ya no es «al día» por defecto.
       expect(
           textoEstadoFilaActualizacion(oferta: null, estado: null),
+          'Sin comprobar todavía');
+    });
+
+    test('sin oferta ni estado, comprobado: Al día', () {
+      expect(
+          textoEstadoFilaActualizacion(
+              oferta: null, estado: null, comprobada: true),
           'Al día');
+    });
+
+    test('fase de error o retirada: nunca «Disponible»', () {
+      // F2E-01: el error se dice error y la retirada,
+      // retirada, aunque haya estado sin oferta.
+      final o = oferta();
+      EstadoDescarga en(FaseDescarga fase) =>
+          EstadoDescarga.deOferta(o).copyWith(fase: fase);
+      expect(
+          textoEstadoFilaActualizacion(
+              oferta: null, estado: en(FaseDescarga.error)),
+          'No se pudo comprobar');
+      expect(
+          textoEstadoFilaActualizacion(
+              oferta: null, estado: en(FaseDescarga.revocada)),
+          'Versión retirada');
+      expect(
+          textoEstadoFilaActualizacion(
+              oferta: o, estado: en(FaseDescarga.pausada)),
+          'Descarga en pausa');
     });
 
     test('con oferta: Disponible con su versión', () {
