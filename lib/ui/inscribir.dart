@@ -1951,14 +1951,42 @@ class _InscribirScreenState extends State<InscribirScreen> {
                       const SizedBox(
                           height: AppEspacio.md),
                       if (_foto != null)
-                        ClipRRect(
-                          borderRadius:
-                              BorderRadius.circular(
-                                  AppRadio.md),
-                          child: Image.file(_foto!,
-                              height: 200,
-                              width: double.infinity,
-                              fit: BoxFit.cover),
+                        // 1.48 (F2A-10): la foto de inscripción
+                        // se puede ver COMPLETA al tocarla, no
+                        // solo el recorte cover de 200 dp
+                        // (024-04).
+                        GestureDetector(
+                          onTap: () => showDialog<void>(
+                            context: context,
+                            builder: (ctx) => Dialog(
+                              child: Column(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Flexible(
+                                    child: Image.file(_foto!,
+                                        fit: BoxFit.contain),
+                                  ),
+                                  Align(
+                                    alignment: Alignment.centerRight,
+                                    child: TextButton(
+                                      onPressed: () =>
+                                          Navigator.pop(ctx),
+                                      child: const Text('Cerrar'),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                          child: ClipRRect(
+                            borderRadius:
+                                BorderRadius.circular(
+                                    AppRadio.md),
+                            child: Image.file(_foto!,
+                                height: 200,
+                                width: double.infinity,
+                                fit: BoxFit.cover),
+                          ),
                         ),
                       if (_foto != null)
                         const SizedBox(
