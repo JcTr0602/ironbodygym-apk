@@ -3338,7 +3338,7 @@ class _HomeScreenState extends State<HomeScreen>
       puertas: _rejillaPuertas(esDueno: false),
       onPersonalizar: _personalizarEstacion,
       onTurnosHoy: () => _ir(const HubTurnosScreen()),
-    ).secciones();
+    ).secciones(context);
   }
 
 
