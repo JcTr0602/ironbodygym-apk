@@ -148,6 +148,9 @@ class _HojaLiquidarState extends State<HojaLiquidar> {
   double _sinAplicarCup = 0;
   double _sinAplicarUsd = 0;
   String _moneda = 'CUP';
+  // F2C-04 (1.48): lo tecleado se conserva por moneda —
+  // cambiar de moneda no borra en silencio lo contado.
+  final Map<String, String> _tecleadoPorMoneda = {};
   final _entregadoCtrl = TextEditingController();
   final _notaCtrl = TextEditingController();
 
@@ -371,14 +374,19 @@ class _HojaLiquidarState extends State<HojaLiquidar> {
                       selected: {_moneda},
                       onSelectionChanged: (s) {
                         setState(() {
+                          _tecleadoPorMoneda[_moneda] =
+                              _entregadoCtrl.text;
                           _moneda = s.first;
-                          _entregadoCtrl.text = _esperado > 0
-                              ? _esperado.toStringAsFixed(
-                                  _esperado ==
-                                          _esperado.roundToDouble()
-                                      ? 0
-                                      : 2)
-                              : '';
+                          _entregadoCtrl.text =
+                              _tecleadoPorMoneda[_moneda] ??
+                                  (_esperado > 0
+                                      ? _esperado.toStringAsFixed(
+                                          _esperado ==
+                                                  _esperado
+                                                      .roundToDouble()
+                                              ? 0
+                                              : 2)
+                                      : '');
                         });
                       },
                     ),
@@ -395,9 +403,10 @@ class _HojaLiquidarState extends State<HojaLiquidar> {
                   ),
                 ),
                 Text(
-                  'Calculado solo sobre datos confirmados por el '
-                  'servidor, con adelantos y arrastres ya neteados '
-                  '(la misma cifra del Arqueo).',
+                  // F2C-04 (1.48): sin jerga contable ni
+                  // referencias al servidor en la hoja.
+                  'Es la misma cifra del Arqueo, con adelantos '
+                  'y arrastres ya descontados.',
                   style: AppTexto.metadato.copyWith(
                       color: AppColores.textoSecundario(context)),
                 ),
