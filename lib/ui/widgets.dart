@@ -9,6 +9,7 @@ import 'package:flutter/services.dart';
 import 'diseno.dart';
 import 'componentes.dart';
 import 'reparar_sync_screen.dart';
+import '../estado_sync.dart';
 import '../localdb.dart';
 import '../sync.dart';
 import '../tiempo.dart';
@@ -61,29 +62,32 @@ enum VarianteBanner {
 /// El aviso persistido (un error CONOCIDO) manda sobre el
 /// «sin verificar» (un estado desconocido).
 VarianteBanner varianteBannerDe(SyncStatus s) {
-  switch (s.phase) {
-    case SyncPhase.uploading:
-      return VarianteBanner.enviando;
-    case SyncPhase.downloading:
-      return VarianteBanner.descargando;
-    case SyncPhase.photos:
-      return VarianteBanner.fotos;
-    case SyncPhase.error:
-      return VarianteBanner.error;
-    case SyncPhase.idle:
-      if (s.enLinea == false) return VarianteBanner.sinConexion;
-      if (s.pending > 0) return VarianteBanner.pendientes;
-      if (s.hayNovedades == true) return VarianteBanner.novedades;
-      if (s.lastOk == null) return VarianteBanner.sinSincronizar;
-      // Yunque 2.34 (A-3, el residual C3-4 de Y1): un error
-      // PERSISTIDO (avisoSyncCorto) con la cola vacía y sin
-      // novedades apagaba el banner mientras la píldora de la
-      // misma cabecera decía «La bajada falló»: superficies
-      // contradictorias. El aviso manda sobre el «al día».
-      if (s.avisoSyncCorto != null) return VarianteBanner.error;
-      if (s.hayNovedades == null) return VarianteBanner.sinVerificar;
-      return VarianteBanner.alDia;
+  // P-GES-12 (1.48): la variante DERIVA del mapeo canónico
+  // único (lib/estado_sync.dart): la precedencia ya no vive
+  // escrita a mano en esta superficie.
+  if (s.phase == SyncPhase.uploading) return VarianteBanner.enviando;
+  if (s.phase == SyncPhase.downloading) {
+    return VarianteBanner.descargando;
   }
+  if (s.phase == SyncPhase.photos) return VarianteBanner.fotos;
+  final r = mapearEstadoSync(fotoEstadoDeSyncStatus(s));
+  return switch (r.estado) {
+    EstadoSyncCanonico.errorVivo ||
+    EstadoSyncCanonico.avisoPersistido =>
+      VarianteBanner.error,
+    EstadoSyncCanonico.sinConexion => VarianteBanner.sinConexion,
+    EstadoSyncCanonico.porSubir ||
+    EstadoSyncCanonico.fueraColaFallos =>
+      VarianteBanner.pendientes,
+    EstadoSyncCanonico.novedades ||
+    EstadoSyncCanonico.fueraColaSinLeer =>
+      VarianteBanner.novedades,
+    EstadoSyncCanonico.sinVerificar => s.lastOk == null
+        ? VarianteBanner.sinSincronizar
+        : VarianteBanner.sinVerificar,
+    EstadoSyncCanonico.alDia => VarianteBanner.alDia,
+    EstadoSyncCanonico.enCurso => VarianteBanner.enviando,
+  };
 }
 
 /// 1.30 (Oleada D2, UI130-07): el NIVEL del lenguaje
@@ -224,7 +228,8 @@ class _SyncBannerState extends State<SyncBanner>
     _giro = AnimationController(
         // 1.35 (UI-13): período del giro en bucle, no una
         // transición: fuera de los tokens a propósito.
-        vsync: this, duration: const Duration(seconds: 2));
+        vsync: this,
+        duration: const Duration(seconds: 2));
   }
 
   @override
@@ -246,8 +251,7 @@ class _SyncBannerState extends State<SyncBanner>
       // pantalla recarga y muestra lo que haya), y el
       // error del ciclo no queda flotando como error
       // asíncrono no manejado (autoauditoría 1.26).
-      unawaited(ciclo.then((_) => cb(),
-          onError: (Object _) => cb()));
+      unawaited(ciclo.then((_) => cb(), onError: (Object _) => cb()));
     }
   }
 
@@ -335,7 +339,8 @@ class _SyncBannerState extends State<SyncBanner>
             } else if (s.pending > 0) {
               icono = Icons.schedule_rounded;
               // v1.2.6 (Gemini): prioriza lo pendiente sobre el último sync.
-              final nCambios = '${s.pending} cambio${s.pending == 1 ? '' : 's'}';
+              final nCambios =
+                  '${s.pending} cambio${s.pending == 1 ? '' : 's'}';
               subtitulo = s.ultimoSincronizado != null
                   ? '$nCambios listos para subir · Último respaldo ${_hace(s.ultimoSincronizado)}'
                   : '$nCambios listos para subir';
@@ -369,9 +374,7 @@ class _SyncBannerState extends State<SyncBanner>
               final haceAviso =
                   s.avisoSyncTs == null ? '' : hace(s.avisoSyncTs!);
               subtitulo =
-                  haceAviso.isEmpty || haceAviso == 'nunca'
-                      ? null
-                      : haceAviso;
+                  haceAviso.isEmpty || haceAviso == 'nunca' ? null : haceAviso;
             } else if (variante == VarianteBanner.sinVerificar) {
               // SYNC-12 (1.35): la foto no pudo leer las
               // novedades — el banner lo declara en vez de
@@ -401,9 +404,8 @@ class _SyncBannerState extends State<SyncBanner>
         } else if (!enProgreso && _giro.isAnimating) {
           _giro.stop();
         }
-        final pct = s.progreso == null
-            ? null
-            : '${(s.progreso! * 100).round()}%';
+        final pct =
+            s.progreso == null ? null : '${(s.progreso! * 100).round()}%';
         // Variante compacta: una línea neutra, sin
         // subtítulo ni progreso (mismo lenguaje que la
         // fila completa, sin gradiente).
@@ -434,11 +436,9 @@ class _SyncBannerState extends State<SyncBanner>
                           ? color.withValues(alpha: 0.10)
                           : Theme.of(context).cardColor,
                       border: Border.all(
-                          color: esError
-                              ? color
-                              : Theme.of(context).dividerColor),
-                      borderRadius:
-                          BorderRadius.circular(AppRadio.md),
+                          color:
+                              esError ? color : Theme.of(context).dividerColor),
+                      borderRadius: BorderRadius.circular(AppRadio.md),
                     ),
                     padding: const EdgeInsets.symmetric(
                         horizontal: AppEspacio.md, vertical: AppEspacio.sm),
@@ -456,8 +456,8 @@ class _SyncBannerState extends State<SyncBanner>
                           // 1.36 (136-307/317): la palabra de
                           // estado no se elide por ancho.
                           child: Text(titulo,
-                              style: AppTexto.metadato.copyWith(
-                                  fontWeight: FontWeight.w600),
+                              style: AppTexto.metadato
+                                  .copyWith(fontWeight: FontWeight.w600),
                               maxLines: 2),
                         ),
                         if (pct != null) ...[
@@ -466,8 +466,8 @@ class _SyncBannerState extends State<SyncBanner>
                           // va en color de texto; el color del
                           // estado queda en icono y barra.
                           Text(pct,
-                              style: AppTexto.metadato.copyWith(
-                                  fontWeight: FontWeight.bold)),
+                              style: AppTexto.metadato
+                                  .copyWith(fontWeight: FontWeight.bold)),
                         ],
                       ],
                     ),
@@ -493,8 +493,8 @@ class _SyncBannerState extends State<SyncBanner>
         // el texto completo del error y su guía viven
         // allí, no desplegados en cada pantalla.
         if (esError) {
-          final textoTira = textoTiraErrorBanner(s,
-              titulo: titulo, subtitulo: subtitulo);
+          final textoTira =
+              textoTiraErrorBanner(s, titulo: titulo, subtitulo: subtitulo);
           return Container(
             margin: const EdgeInsets.symmetric(
                 horizontal: AppEspacio.md, vertical: AppEspacio.xs),
@@ -507,34 +507,30 @@ class _SyncBannerState extends State<SyncBanner>
               // presupuesto G10/G13 (≤56 con márgenes).
               shape: RoundedRectangleBorder(
                 borderRadius: BorderRadius.circular(AppRadio.md),
-                side: BorderSide(
-                    color: color.withValues(alpha: 0.45)),
+                side: BorderSide(color: color.withValues(alpha: 0.45)),
               ),
               child: InkWell(
                 customBorder: RoundedRectangleBorder(
-                  borderRadius:
-                      BorderRadius.circular(AppRadio.md),
+                  borderRadius: BorderRadius.circular(AppRadio.md),
                 ),
                 onTap: () => Navigator.of(ctx).push(
-                  RutaIron(
-                      builder: (_) => const RepararSyncScreen()),
+                  RutaIron(builder: (_) => const RepararSyncScreen()),
                 ),
                 child: Container(
                   // ARGON-FICHA-COMP (G10): mínimo, no
                   // fijo — con la fuente grande la tira
                   // crece en vez de recortar el texto.
-                  constraints:
-                      const BoxConstraints(minHeight: 48),
-                  padding: const EdgeInsets.symmetric(
-                      horizontal: AppEspacio.md),
+                  constraints: const BoxConstraints(minHeight: 48),
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: AppEspacio.md),
                   child: Row(
                     children: [
                       Icon(icono, color: color, size: 18),
                       const SizedBox(width: AppEspacio.sm),
                       Expanded(
                         child: Text(textoTira,
-                            style: AppTexto.metadato.copyWith(
-                                fontWeight: FontWeight.w600),
+                            style: AppTexto.metadato
+                                .copyWith(fontWeight: FontWeight.w600),
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis),
                       ),
@@ -552,8 +548,7 @@ class _SyncBannerState extends State<SyncBanner>
                           minimumSize: const Size(0, 48),
                           padding: const EdgeInsets.symmetric(
                               horizontal: AppEspacio.sm),
-                          tapTargetSize:
-                              MaterialTapTargetSize.padded,
+                          tapTargetSize: MaterialTapTargetSize.padded,
                         ),
                         child: const Text('Reintentar'),
                       ),
@@ -590,8 +585,7 @@ class _SyncBannerState extends State<SyncBanner>
                 // En curso, el toque despliega el desglose
                 // de pendientes (136-364: y el desglose se
                 // pinta también en curso — algo real).
-                setState(() =>
-                    _expandidoPendientes = !_expandidoPendientes);
+                setState(() => _expandidoPendientes = !_expandidoPendientes);
               } else {
                 _dispararSync();
               }
@@ -613,13 +607,12 @@ class _SyncBannerState extends State<SyncBanner>
                       const SizedBox(width: 10),
                       Expanded(
                         child: Column(
-                          crossAxisAlignment:
-                              CrossAxisAlignment.start,
+                          crossAxisAlignment: CrossAxisAlignment.start,
                           mainAxisSize: MainAxisSize.min,
                           children: [
                             Text(titulo,
-                                style: AppTexto.cuerpo.copyWith(
-                                    fontWeight: FontWeight.bold),
+                                style: AppTexto.cuerpo
+                                    .copyWith(fontWeight: FontWeight.bold),
                                 // 1.27 (error gráfico de campo):
                                 // el título a UNA línea siempre
                                 // (el detalle vive en el
@@ -633,17 +626,15 @@ class _SyncBannerState extends State<SyncBanner>
                             // no texto: la fila no salta al
                             // cambiar la fase.
                             ConstrainedBox(
-                              constraints: const BoxConstraints(
-                                  minHeight: 17),
+                              constraints: const BoxConstraints(minHeight: 17),
                               child: AnimatedSwitcher(
                                 duration: AppMovimiento.larga,
                                 child: Text(
                                   subtitulo ?? '',
-                                  key: ValueKey<String>(
-                                      subtitulo ?? ''),
+                                  key: ValueKey<String>(subtitulo ?? ''),
                                   style: AppTexto.metadato.copyWith(
-                                      color: AppColores.textoSecundario(
-                                          context)),
+                                      color:
+                                          AppColores.textoSecundario(context)),
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
                                 ),
@@ -666,17 +657,14 @@ class _SyncBannerState extends State<SyncBanner>
                   if (enProgreso) ...[
                     const SizedBox(height: AppEspacio.sm),
                     TweenAnimationBuilder<double>(
-                      tween: Tween<double>(
-                          begin: 0, end: s.progreso ?? 0),
+                      tween: Tween<double>(begin: 0, end: s.progreso ?? 0),
                       duration: AppMovimiento.larga,
                       builder: (c, v, _) => ClipRRect(
                         borderRadius: BorderRadius.circular(4),
                         child: LinearProgressIndicator(
                           value: s.progreso == null ? null : v,
-                          backgroundColor:
-                              color.withValues(alpha: 0.15),
-                          valueColor:
-                              AlwaysStoppedAnimation<Color>(color),
+                          backgroundColor: color.withValues(alpha: 0.15),
+                          valueColor: AlwaysStoppedAnimation<Color>(color),
                           minHeight: 6,
                         ),
                       ),
@@ -684,24 +672,20 @@ class _SyncBannerState extends State<SyncBanner>
                   ],
                   if (_expandidoPendientes && s.pending > 0)
                     FutureBuilder<Map<String, int>>(
-                      future:
-                          LocalDb.instance.pendingByType(),
+                      future: LocalDb.instance.pendingByType(),
                       builder: (c2, s2) {
                         final det = (s2.data ?? {})
                             .entries
-                            .map((e) =>
-                                _etiqueta(e.key, e.value))
+                            .map((e) => _etiqueta(e.key, e.value))
                             .join(' · ');
                         if (det.isEmpty) {
                           return const SizedBox.shrink();
                         }
                         return Padding(
-                          padding: const EdgeInsets.only(
-                              top: AppEspacio.sm),
+                          padding: const EdgeInsets.only(top: AppEspacio.sm),
                           child: Text(det,
                               style: AppTexto.metadato.copyWith(
-                                  color: AppColores.textoSecundario(
-                                      context))),
+                                  color: AppColores.textoSecundario(context))),
                         );
                       },
                     ),
@@ -734,6 +718,23 @@ Future<void> copiar(BuildContext context, String texto) async {
 // jamás un verde falso.
 // ---------------------------------------------------------------------------
 
+/// P-GES-12 (1.48): la foto primitiva de un SyncStatus
+/// para el mapeo canónico, compartida por las superficies.
+FotoEstadoSync fotoEstadoDeSyncStatus(SyncStatus s) => (
+      faseError: s.phase == SyncPhase.error,
+      faseEnCurso: s.phase == SyncPhase.uploading ||
+          s.phase == SyncPhase.downloading ||
+          s.phase == SyncPhase.photos,
+      enLinea: s.enLinea,
+      pendientes: s.pending,
+      fueraColaFallos: s.fueraColaFallos,
+      fueraColaRutinarios: s.fueraColaRutinarios,
+      fueraColaSinLeer: s.fueraColaSinLeer,
+      hayNovedades: s.hayNovedades,
+      hayAvisoPersistido: s.avisoSyncCorto != null,
+      huboSyncBuena: s.lastOk != null,
+    );
+
 /// Estado de sync para la cabecera, como función pura:
 /// icono, color, la frase completa y los pendientes.
 ({IconData icono, Color color, String texto, int pendientes})
@@ -747,117 +748,97 @@ Future<void> copiar(BuildContext context, String texto) async {
     return 'hace ${d.inDays} d';
   }
 
+  // P-GES-12 (1.48): la precedencia sale del mapeo canónico
+  // único (lib/estado_sync.dart); esta superficie solo pone
+  // icono, color y el texto completo de cada estado.
   final enProgreso = s.phase == SyncPhase.uploading ||
       s.phase == SyncPhase.downloading ||
       s.phase == SyncPhase.photos;
-  if (s.phase == SyncPhase.error) {
-    return (
-      icono: Icons.error_outline_rounded,
-      color: AppColores.error,
-      texto: 'Error de sincronización',
-      pendientes: 0,
-    );
+  final r = mapearEstadoSync(fotoEstadoDeSyncStatus(s));
+  switch (r.estado) {
+    case EstadoSyncCanonico.errorVivo:
+      return (
+        icono: Icons.error_outline_rounded,
+        color: AppColores.error,
+        texto: 'Error de sincronización',
+        pendientes: 0,
+      );
+    case EstadoSyncCanonico.enCurso:
+      return (
+        icono: Icons.sync_rounded,
+        color: AppColores.alerta,
+        texto: 'Sincronizando…',
+        pendientes: s.pending,
+      );
+    case EstadoSyncCanonico.sinConexion:
+      return (
+        icono: Icons.cloud_off_rounded,
+        color: AppColores.alertaOscuro,
+        texto: 'Sin conexión',
+        pendientes: 0,
+      );
+    case EstadoSyncCanonico.porSubir:
+      final n = s.pending + s.fueraColaRutinarios;
+      return (
+        icono: Icons.schedule_rounded,
+        color: AppColores.alerta,
+        texto: '$n por subir',
+        pendientes: n,
+      );
+    case EstadoSyncCanonico.fueraColaFallos:
+      return (
+        icono: Icons.sync_problem_rounded,
+        color: AppColores.alerta,
+        texto: '${s.fueraCola} por atender fuera de la cola',
+        pendientes: s.fueraCola,
+      );
+    case EstadoSyncCanonico.novedades:
+    case EstadoSyncCanonico.fueraColaSinLeer:
+      return (
+        icono: Icons.cloud_download_rounded,
+        color: AppColores.alerta,
+        texto: 'Hay novedades por bajar',
+        pendientes: 0,
+      );
+    case EstadoSyncCanonico.avisoPersistido:
+      final h = haceTxt(s.avisoSyncTs);
+      return (
+        icono: Icons.sync_problem_rounded,
+        color: AppColores.alerta,
+        texto: h.isEmpty || h == 'nunca'
+            ? s.avisoSyncCorto!
+            : '${s.avisoSyncCorto} · $h',
+        pendientes: 0,
+      );
+    case EstadoSyncCanonico.sinVerificar:
+      return (
+        icono: Icons.help_outline_rounded,
+        color: AppColores.alertaOscuro,
+        texto: 'Sincronización sin verificar',
+        pendientes: 0,
+      );
+    case EstadoSyncCanonico.alDia:
+      final protagonista = resumenBannerProtagonista(
+          resumen: s.ultimoResumen,
+          resumenHora: s.ultimoResumenHora,
+          ahora: ahora);
+      if (protagonista) {
+        return (
+          icono: Icons.check_circle_outline_rounded,
+          color: AppColores.exito,
+          texto: s.ultimoResumen!,
+          pendientes: 0,
+        );
+      }
+      final ultimo = s.ultimoSincronizado ?? s.lastOk;
+      final h = haceTxt(ultimo);
+      return (
+        icono: Icons.check_circle_outline_rounded,
+        color: AppColores.exito,
+        texto: h.isEmpty || h == 'nunca' ? 'Al día' : 'Al día · $h',
+        pendientes: 0,
+      );
   }
-  if (enProgreso) {
-    return (
-      icono: Icons.sync_rounded,
-      color: AppColores.alerta,
-      texto: 'Sincronizando…',
-      pendientes: s.pending,
-    );
-  }
-  if (s.pending > 0) {
-    return (
-      icono: Icons.schedule_rounded,
-      color: AppColores.alerta,
-      texto: '${s.pending} por subir',
-      pendientes: s.pending,
-    );
-  }
-  // 1.36 (136-142, E-01): con la cola de subida vacía puede
-  // quedar trabajo FUERA de ella (revisión/rechazadas sin
-  // reconocer, fotos, comprobantes, incidencias): la
-  // cabecera no dice «Al día» con esa cifra > 0, y si el
-  // conteo no se pudo leer tampoco (sin verificar).
-  if (s.fueraCola > 0) {
-    return (
-      icono: Icons.sync_problem_rounded,
-      color: AppColores.alerta,
-      texto: '${s.fueraCola} por atender fuera de la cola',
-      pendientes: s.fueraCola,
-    );
-  }
-  if (s.fueraColaSinLeer) {
-    return (
-      icono: Icons.help_outline_rounded,
-      color: AppColores.alertaOscuro,
-      texto: 'Sincronización sin verificar',
-      pendientes: 0,
-    );
-  }
-  // Yunque 1.36 exhaustivo (EA-1): la cabecera es desde
-  // 136-157 LA superficie del estado de sync y le faltaban
-  // dos ramas que el banner y el Centro sí tienen sobre la
-  // misma foto (varianteBannerDe / resumenMostradorSync):
-  // sin conexión y novedades por bajar. Sin ellas caía al
-  // verde «Al día» con datos por bajar o sin red. La
-  // precedencia sigue la del banner: sin conexión manda
-  // sobre novedades, y novedades sobre el aviso persistido.
-  if (s.enLinea == false) {
-    return (
-      icono: Icons.cloud_off_rounded,
-      color: AppColores.alertaOscuro,
-      texto: 'Sin conexión',
-      pendientes: 0,
-    );
-  }
-  if (s.hayNovedades == true) {
-    return (
-      icono: Icons.cloud_download_rounded,
-      color: AppColores.alerta,
-      texto: 'Hay novedades por bajar',
-      pendientes: 0,
-    );
-  }
-  if (s.avisoSyncCorto != null) {
-    final h = haceTxt(s.avisoSyncTs);
-    return (
-      icono: Icons.sync_problem_rounded,
-      color: AppColores.alerta,
-      texto: h.isEmpty || h == 'nunca'
-          ? s.avisoSyncCorto!
-          : '${s.avisoSyncCorto} · $h',
-      pendientes: 0,
-    );
-  }
-  if (s.hayNovedades == null) {
-    return (
-      icono: Icons.help_outline_rounded,
-      color: AppColores.alertaOscuro,
-      texto: 'Sincronización sin verificar',
-      pendientes: 0,
-    );
-  }
-  final protagonista = resumenBannerProtagonista(
-      resumen: s.ultimoResumen,
-      resumenHora: s.ultimoResumenHora,
-      ahora: ahora);
-  if (protagonista) {
-    return (
-      icono: Icons.check_circle_outline_rounded,
-      color: AppColores.exito,
-      texto: s.ultimoResumen!,
-      pendientes: 0,
-    );
-  }
-  final ultimo = s.ultimoSincronizado ?? s.lastOk;
-  final h = haceTxt(ultimo);
-  return (
-    icono: Icons.check_circle_outline_rounded,
-    color: AppColores.exito,
-    texto: h.isEmpty || h == 'nunca' ? 'Al día' : 'Al día · $h',
-    pendientes: 0,
-  );
 }
 
 /// El icono de estado de sync de la cabecera: pulsa
@@ -950,8 +931,7 @@ class _IconoSyncCabeceraState extends State<IconoSyncCabecera>
       stream: SyncEngine.instance.statusStream,
       initialData: SyncEngine.instance.currentStatus,
       builder: (ctx, snap) {
-        final e = estadoSyncCabecera(snap.data!,
-            ahora: ahoraHabana());
+        final e = estadoSyncCabecera(snap.data!, ahora: ahoraHabana());
         // Solo gira el GLIFO de sincronizar (no el botón
         // ni su insignia).
         Widget glifo = Icon(e.icono, color: e.color);
@@ -963,8 +943,7 @@ class _IconoSyncCabeceraState extends State<IconoSyncCabecera>
           icono = Badge(
             isLabelVisible: true,
             label: Text('${e.pendientes}',
-                style:
-                    AppTexto.conTabulares(AppTexto.minuscula)),
+                style: AppTexto.conTabulares(AppTexto.minuscula)),
             child: icono,
           );
         }
@@ -973,12 +952,27 @@ class _IconoSyncCabeceraState extends State<IconoSyncCabecera>
           icon: icono,
           onPressed: widget.onTap,
         );
+        // P-GES-12 (1.48, B11-P20): la PALABRA del estado
+        // va visible junto al icono (del mapeo canónico),
+        // no solo en el tooltip: el color solo no dice
+        // qué pasa a quien no distingue el glifo.
+        final palabra =
+            mapearEstadoSync(fotoEstadoDeSyncStatus(snap.data!)).palabra;
+        final conPalabra = Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            boton,
+            Text(palabra,
+                style: AppTexto.minuscula
+                    .copyWith(color: e.color, fontWeight: FontWeight.w700)),
+          ],
+        );
         // E3 (C9-01): sin movimiento, sin ScaleTransition
         // — el botón se pinta tal cual.
-        if (reducido) return boton;
+        if (reducido) return conPalabra;
         return ScaleTransition(
           scale: _escala,
-          child: boton,
+          child: conPalabra,
         );
       },
     );
@@ -1003,8 +997,7 @@ class SyncPill extends StatefulWidget {
   /// disponible con su contenido centrado.
   final bool anchoCompleto;
 
-  const SyncPill(
-      {super.key, required this.onTap, this.anchoCompleto = false});
+  const SyncPill({super.key, required this.onTap, this.anchoCompleto = false});
 
   @override
   State<SyncPill> createState() => _SyncPillState();
@@ -1032,8 +1025,7 @@ class _SyncPillState extends State<SyncPill> {
     _resumenProgramado = hora;
     final restante =
         const Duration(seconds: 30) - ahoraHabana().difference(hora);
-    _timerResumen =
-        Timer(restante.isNegative ? Duration.zero : restante, () {
+    _timerResumen = Timer(restante.isNegative ? Duration.zero : restante, () {
       if (mounted) setState(() {});
     });
   }
@@ -1079,8 +1071,7 @@ class _SyncPillState extends State<SyncPill> {
           // semáforo de bajada), con la hora del desenlace.
           color = AppColores.alerta;
           icono = Icons.sync_problem_rounded;
-          final haceAviso =
-              s.avisoSyncTs == null ? '' : hace(s.avisoSyncTs!);
+          final haceAviso = s.avisoSyncTs == null ? '' : hace(s.avisoSyncTs!);
           texto = haceAviso.isEmpty || haceAviso == 'nunca'
               ? s.avisoSyncCorto!
               : '${s.avisoSyncCorto} · $haceAviso';
@@ -1138,8 +1129,7 @@ class _SyncPillState extends State<SyncPill> {
                 decoration: BoxDecoration(
                   color: color.withValues(alpha: 0.15),
                   borderRadius: BorderRadius.circular(20),
-                  border:
-                      Border.all(color: color.withValues(alpha: 0.4)),
+                  border: Border.all(color: color.withValues(alpha: 0.4)),
                 ),
                 child: Row(
                   mainAxisSize: widget.anchoCompleto

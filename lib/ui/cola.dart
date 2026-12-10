@@ -34,7 +34,6 @@ import 'incidencias_sync.dart';
 import 'skeleton.dart';
 import 'diseno.dart';
 
-
 /// v1.4.4: título de una op consciente del payload. Para la op
 /// 'ajuste' la etiqueta sale de la clave ajustada («Ajuste:
 /// horario de turnos») y no del tipo genérico («Cambio de precio»).
@@ -98,6 +97,11 @@ const tiposOpDineroCola = <String>{
   'revertir_venta_servicio',
   'saldar_fiado_suplemento',
   'confirmar_entrega',
+  // P-GES-14 (1.48, B02-P1): liquidar_nomina ES dinero —
+  // faltaba en el set: un no-dueño podía cancelar una
+  // liquidación de nómina sin verla y sin registro, aunque
+  // detallesDeOp ya le componía su rama con importe.
+  'liquidar_nomina',
   'liquidar_caja',
   'liquidar_entrega_efectivo',
   'anular_entrega_efectivo',
@@ -108,6 +112,44 @@ const tiposOpDineroCola = <String>{
 };
 
 bool esOpDineroCola(String tipo) => tiposOpDineroCola.contains(tipo);
+
+/// P-GES-14 (1.48, B02-P17): ¿esta op fallida es un
+/// DESCARTE POR DISEÑO y no un fallo de subida? Son las
+/// rechazadas cuyo motivo es el descarte definitivo del
+/// dueño o el rechazo por diseño de CAMPO-15 (la
+/// liquidación del propio dueño, que nunca entra al
+/// «pendiente a entregar»). Viven en «Qué falló» en su
+/// propio grupo y NO se suman a «necesitan tu revisión»
+/// ni al héroe de fallos. PURA.
+bool opEsDescartePorDiseno(Map<String, dynamic> op) {
+  if ('${op['estado']}' != 'rechazada') return false;
+  final error = '${op['error'] ?? ''}';
+  if (esDescarteDefinitivoDueno(error)) return true;
+  final n = normalizarMotivoSync(error);
+  return n.contains('propio dueno') && n.contains('liquid');
+}
+
+/// P-GES-14 (1.48, B02-P18): clasificación del motivo
+/// ANTES de re-empujar una op en [_reenviar]: re-empujar
+/// un descarte definitivo o un CAMPO-15 solo rebota con
+/// el mismo motivo y borra la causa guardada. Devuelve
+/// el aviso en llano si NO debe re-empujarse, o null si
+/// el reenvío procede. PURA.
+String? avisoNoReenviarOp(Map<String, dynamic> op) {
+  final error = '${op['error'] ?? ''}';
+  if (esDescarteDefinitivoDueno(error)) {
+    return 'Esta operación la descartó el dueño de forma '
+        'definitiva: reenviarla no la revive. Si hace '
+        'falta, crea la operación de nuevo.';
+  }
+  final n = normalizarMotivoSync(error);
+  if (n.contains('propio dueno') && n.contains('liquid')) {
+    return 'No es un fallo: es la liquidación del propio '
+        'dueño (CAMPO-15) y el servidor no la acepta por '
+        'diseño. Reconócela para quitarla del aviso.';
+  }
+  return null;
+}
 
 /// 1.39 (G15-01, pura): ¿este actor puede cancelar esta
 /// op desde la Cola? Las de dinero, solo el dueño (y con
@@ -292,8 +334,8 @@ class GrupoFotoCola {
   /// (SP-01) — desde ese instante la foto ESTÁ arriba y
   /// se ve en el servidor, aunque la 'original' siga
   /// esperando su puerta QoS.
-  bool get displayVinculada => variantes.any((v) =>
-      v['tipo'] == 'display' && v['estado'] == 'completada');
+  bool get displayVinculada => variantes
+      .any((v) => v['tipo'] == 'display' && v['estado'] == 'completada');
 
   /// G-INT-02: la foto LEGADA monovariante no tiene fila
   /// 'display': su única variante completada ES la que
@@ -325,6 +367,12 @@ class GrupoFotoCola {
   /// mostrando como NOTA (originalEsperaQos), no como el
   /// estado de la foto.
   String get estadoConjunto {
+    // P-GES-15 (1.48, B02-P4): la confirmada en el servidor
+    // MANDA sobre el error de una variante: si la op de la
+    // foto consta aplicada, la foto ESTÁ arriba aunque la
+    // variante grande haya quedado en error al reintentar
+    // su subida (el error es de la variante, no de la foto).
+    if (confirmadaEnServidor) return 'subida';
     if (variantes.any((v) => v['estado'] == 'error')) return 'error';
     if (variantes.any((v) => v['estado'] == 'subiendo')) {
       return 'subiendo';
@@ -335,8 +383,7 @@ class GrupoFotoCola {
     return 'pendiente';
   }
 
-  bool get algunaSubiendo =>
-      variantes.any((v) => v['estado'] == 'subiendo');
+  bool get algunaSubiendo => variantes.any((v) => v['estado'] == 'subiendo');
 
   /// 1.35 (SP-09): la variante grande ('original') sigue
   /// pendiente sin que nadie la haya forzado: está en la
@@ -396,8 +443,8 @@ List<GrupoFotoCola> agruparFotosCola(List<Map<String, dynamic>> filas,
   }
   const ordenTipo = {'thumb': 0, 'display': 1, 'original': 2};
   final grupos = porUuid.entries.map((e) {
-    final variantes = [...e.value]..sort((a, b) => (ordenTipo[a['tipo']] ?? 9)
-        .compareTo(ordenTipo[b['tipo']] ?? 9));
+    final variantes = [...e.value]..sort((a, b) =>
+        (ordenTipo[a['tipo']] ?? 9).compareTo(ordenTipo[b['tipo']] ?? 9));
     return GrupoFotoCola(e.key, variantes,
         confirmadaEnServidor: confirmadas.contains(e.key));
   }).toList();
@@ -456,8 +503,7 @@ int totalFallidosUnificado({
 /// «Cancelar» — cancelOp sí acepta el estado 'rechazada'
 /// y deshace sus efectos locales. PURO y probado.
 bool rechazadaSinMotivo(Map<String, dynamic> op) =>
-    '${op['estado']}' == 'rechazada' &&
-    LocalDb.motivoServidorDeOp(op) == null;
+    '${op['estado']}' == 'rechazada' && LocalDb.motivoServidorDeOp(op) == null;
 
 /// 1.37 (ASYNC-06, SYNC-05d adjudicado): ¿esta foto de
 /// incidencia en error es visible para el actor? Su sello
@@ -624,8 +670,15 @@ Future<int> reintentarFotoGrupoCola(
   required bool esDueno,
   required int? miTelegramId,
 }) async {
+  // P-GES-15 (1.48, B02-P4): el reintento por grupo solo
+  // toca las variantes NO completadas — antes reseteaba
+  // también las 'completada' y una foto ya subida volvía
+  // a subir entera, quemando red y re-ensuciando el estado
+  // conjunto.
   final filas = await db.query('fotos_cola',
-      columns: ['id'], where: 'op_uuid = ?', whereArgs: [opUuid]);
+      columns: ['id'],
+      where: "op_uuid = ? AND estado != 'completada'",
+      whereArgs: [opUuid]);
   var tocadas = 0;
   for (final f in filas) {
     final r = await reintentarFotoCola(db, (f['id'] as num).toInt(),
@@ -662,9 +715,7 @@ Future<int> descartarFotoGrupoCola(
 }) async {
   if (!esDueno) {
     final filas = await db.query('fotos_cola',
-        columns: ['telegram_id'],
-        where: 'op_uuid = ?',
-        whereArgs: [opUuid]);
+        columns: ['telegram_id'], where: 'op_uuid = ?', whereArgs: [opUuid]);
     if (filas.isEmpty ||
         filas.any((f) => !fotoVisibleParaActor(f,
             esDueno: false, miTelegramId: miTelegramId))) {
@@ -678,8 +729,7 @@ Future<int> descartarFotoGrupoCola(
         whereArgs: [opUuid],
         limit: 1);
     if (subiendo.isNotEmpty) return -1;
-    return txn.delete('fotos_cola',
-        where: 'op_uuid = ?', whereArgs: [opUuid]);
+    return txn.delete('fotos_cola', where: 'op_uuid = ?', whereArgs: [opUuid]);
   });
 }
 
@@ -707,8 +757,8 @@ String? etiquetaOpAjena(Map<String, dynamic> op,
   if (firma != null && firma.trim().isNotEmpty) {
     return 'de ${firma.trim()} · suben cuando él entre';
   }
-  final tid = actorIdNumericoDeOp(op) ??
-      int.tryParse('${op['telegram_id'] ?? ''}');
+  final tid =
+      actorIdNumericoDeOp(op) ?? int.tryParse('${op['telegram_id'] ?? ''}');
   final nombre = tid == null ? null : nombresPorTelegram[tid];
   if (nombre != null && nombre.trim().isNotEmpty) {
     return 'de ${nombre.trim()} · suben cuando él entre';
@@ -732,12 +782,13 @@ String? etiquetaOpAjena(Map<String, dynamic> op,
 /// mias + deOtros + sinAutor == pendientes.length.
 ({int mias, int deOtros, int sinAutor}) desglosePendientesPorAutor(
     List<Map<String, dynamic>> pendientes,
-    {required String? miActor, required int? miTelegramId}) {
+    {required String? miActor,
+    required int? miTelegramId}) {
   var mias = 0;
   var sinAutor = 0;
   for (final o in pendientes) {
-    final sinFirma = actorIdNumericoDeOp(o) == null &&
-        actorFirmaDeOp(o) == null;
+    final sinFirma =
+        actorIdNumericoDeOp(o) == null && actorFirmaDeOp(o) == null;
     if (sinFirma) {
       sinAutor++;
     } else if (esOpMia(o, miActor: miActor, miTelegramId: miTelegramId)) {
@@ -762,8 +813,7 @@ Future<List<String>> detallesDeOp(Map<String, dynamic> op) async {
   try {
     final raw = op['payload'];
     if (raw is String && raw.isNotEmpty) {
-      payload = Map<String, dynamic>.from(
-          jsonDecode(raw) as Map);
+      payload = Map<String, dynamic>.from(jsonDecode(raw) as Map);
     } else if (raw is Map) {
       payload = Map<String, dynamic>.from(raw);
     }
@@ -807,8 +857,7 @@ Future<List<String>> detallesDeOp(Map<String, dynamic> op) async {
     final sid = int.tryParse('$id');
     if (sid == null) return null;
     try {
-      final filas =
-          await LocalDb.instance.mirrorPorIds('suplementos', [sid]);
+      final filas = await LocalDb.instance.mirrorPorIds('suplementos', [sid]);
       if (filas.isEmpty) return null;
       final n = '${filas.first['nombre'] ?? ''}'.trim();
       return n.isEmpty ? null : n;
@@ -831,9 +880,7 @@ Future<List<String>> detallesDeOp(Map<String, dynamic> op) async {
       detalles.add('Monto: ${fmtMonto(payload['monto'])} CUP');
     }
     if (payload['metodo'] != null) {
-      final m = payload['metodo'] == 'efectivo'
-          ? 'Efectivo'
-          : 'Transferencia';
+      final m = payload['metodo'] == 'efectivo' ? 'Efectivo' : 'Transferencia';
       detalles.add('Método: $m');
     }
     if (payload['fecha'] != null) {
@@ -874,14 +921,11 @@ Future<List<String>> detallesDeOp(Map<String, dynamic> op) async {
     int nDe(String clave) => (payload[clave] as List?)?.length ?? 0;
     final partes = <String>[
       if (nDe('pago_ids') > 0) '${nDe('pago_ids')} mensualidades',
-      if (nDe('pago_diario_ids') > 0)
-        '${nDe('pago_diario_ids')} pagos diarios',
+      if (nDe('pago_diario_ids') > 0) '${nDe('pago_diario_ids')} pagos diarios',
       if (nDe('suplemento_ids') > 0)
         '${nDe('suplemento_ids')} ventas de suplementos',
-      if (nDe('servicio_ids') > 0)
-        '${nDe('servicio_ids')} ventas de servicios',
-      if (nDe('adelanto_ids') > 0)
-        '${nDe('adelanto_ids')} adelantos saldados',
+      if (nDe('servicio_ids') > 0) '${nDe('servicio_ids')} ventas de servicios',
+      if (nDe('adelanto_ids') > 0) '${nDe('adelanto_ids')} adelantos saldados',
     ];
     if (partes.isNotEmpty) {
       detalles.add('Ítems: ${partes.join(' · ')}');
@@ -944,15 +988,14 @@ Future<List<String>> detallesDeOp(Map<String, dynamic> op) async {
             where: 'id = ?',
             whereArgs: ['${payload['tipo']}'],
             limit: 1);
-        final n = filas.isEmpty
-            ? null
-            : '${filas.first['nombre'] ?? ''}'.trim();
+        final n =
+            filas.isEmpty ? null : '${filas.first['nombre'] ?? ''}'.trim();
         if (n != null && n.isNotEmpty) detalles.add('Tipo: $n');
       } catch (_) {}
     }
     if (payload['estado'] != null) {
-      detalles.add(
-          'Estado: ${etiquetaEstadoIncidencia('${payload['estado']}')}');
+      detalles
+          .add('Estado: ${etiquetaEstadoIncidencia('${payload['estado']}')}');
     }
     if (payload['nota_resolucion'] != null) {
       detalles.add('Nota: ${payload['nota_resolucion']}');
@@ -1030,8 +1073,7 @@ String etiquetaEstadoOp(String estado) => switch (estado) {
 /// retuvo) — el mismo criterio LIKE '%ACCESO_PAUSADO%'
 /// con el que LocalDb la despierta al caer el candado.
 bool opPausadaPorCandado(String? resultadoServidor) =>
-    resultadoServidor != null &&
-    resultadoServidor.contains('ACCESO_PAUSADO');
+    resultadoServidor != null && resultadoServidor.contains('ACCESO_PAUSADO');
 
 /// G41 (AUD-CONFIRMACIONES C3): ¿la op está en su ventana
 /// de retención a punto de vencer? Una 'pendiente' cuyo
@@ -1231,6 +1273,10 @@ class _ColaScreenState extends State<ColaScreen> {
   // mismo conjunto que el héroe cuenta, nombrado fila a
   // fila.
   List<Map<String, dynamic>> _fallidas = [];
+  // P-GES-14 (1.48): las fallidas que son DESCARTE POR
+  // DISEÑO (CAMPO-15 / definitivo): se enseñan en su
+  // grupo, fuera del conteo de «necesitan tu revisión».
+  List<Map<String, dynamic>> _fallidasDiseno = [];
   SyncDetalle _det = const SyncDetalle();
   // 1.38 (DES-BU-04): nº de avisos de la vigilancia del
   // Centro, cargado en segundo plano como la bajada: la
@@ -1314,8 +1360,7 @@ class _ColaScreenState extends State<ColaScreen> {
     return [
       tituloHeroe,
       if (totalPendiente > 0) '$totalPendiente por subir',
-      if (bloqueadasDentro > 0)
-        '$bloqueadasDentro necesitan revisión',
+      if (bloqueadasDentro > 0) '$bloqueadasDentro necesitan revisión',
     ].join(' · ');
   }
 
@@ -1405,7 +1450,6 @@ class _ColaScreenState extends State<ColaScreen> {
     super.dispose();
   }
 
-
   /// v1.3.1: permite descartar una foto pendiente (ej: sin cliente asociado).
   /// 1.35 (SP-07): el descarte es POR FOTO — borra todas
   /// las variantes del grupo (antes borraba una sola fila
@@ -1420,8 +1464,7 @@ class _ColaScreenState extends State<ColaScreen> {
     // foto cambió tras pintarse.
     if (g.algunaSubiendo) {
       if (mounted) {
-        mostrarSnack(
-            context, 'Esa foto se está subiendo ahora mismo',
+        mostrarSnack(context, 'Esa foto se está subiendo ahora mismo',
             significado: SignificadoChip.alerta);
       }
       return;
@@ -1441,8 +1484,7 @@ class _ColaScreenState extends State<ColaScreen> {
       final db = await LocalDb.instance.db;
       final n = await descartarFotoGrupoCola(db, g.opUuid,
           esDueno: _esDueno, miTelegramId: _miTelegramId);
-      AppLog.info('fotos', 'descartada_manual',
-          d: 'op=${g.opUuid} filas=$n');
+      AppLog.info('fotos', 'descartada_manual', d: 'op=${g.opUuid} filas=$n');
       await _cargar();
       if (mounted) {
         // G#25: -1 = una variante empezó a subir durante
@@ -1457,7 +1499,9 @@ class _ColaScreenState extends State<ColaScreen> {
       }
     } catch (e) {
       if (mounted) {
-        mostrarSnack(context, 'No se pudo descartar la foto: ${mensajeErrorAmable(e)}', significado: SignificadoChip.error);
+        mostrarSnack(
+            context, 'No se pudo descartar la foto: ${mensajeErrorAmable(e)}',
+            significado: SignificadoChip.error);
       }
     }
   }
@@ -1594,8 +1638,7 @@ class _ColaScreenState extends State<ColaScreen> {
     // H-12 (1.20): fotos de incidencias en error (otra tabla).
     var fotosIncError = <Map<String, dynamic>>[];
     try {
-      fotosIncError =
-          await LocalDb.instance.fotosIncidenciasEnError();
+      fotosIncError = await LocalDb.instance.fotosIncidenciasEnError();
     } catch (_) {
       lecturasFallidas++;
     }
@@ -1605,16 +1648,14 @@ class _ColaScreenState extends State<ColaScreen> {
     // cero inventado que descuadre héroe y sección).
     var incLocalesError = _incLocalesError;
     try {
-      incLocalesError =
-          await LocalDb.instance.incidenciasLocalesEnError();
+      incLocalesError = await LocalDb.instance.incidenciasLocalesEnError();
     } catch (_) {
       lecturasFallidas++;
     }
     // A-03 (1.21): comprobantes de pago en error.
     var compError = <Map<String, dynamic>>[];
     try {
-      compError =
-          await ComprobantesService.instance.comprobantesEnError();
+      compError = await ComprobantesService.instance.comprobantesEnError();
     } catch (_) {
       lecturasFallidas++;
     }
@@ -1642,8 +1683,7 @@ class _ColaScreenState extends State<ColaScreen> {
     // al día» con un comprobante vivo fuera de ops_queue.
     var compPendientes = 0;
     try {
-      compPendientes =
-          await LocalDb.instance.contarComprobantesPendientes();
+      compPendientes = await LocalDb.instance.contarComprobantesPendientes();
     } catch (_) {
       lecturasFallidas++;
     }
@@ -1741,10 +1781,8 @@ class _ColaScreenState extends State<ColaScreen> {
     try {
       retenidas = await LocalDb.instance.countOpsRetenidas();
       totalPendientes = await LocalDb.instance.countPendingOps();
-      desglosePendientes =
-          await LocalDb.instance.conteoPendientesPorTipo();
-      masAntiguaIso =
-          await LocalDb.instance.isoOpPendienteMasAntigua();
+      desglosePendientes = await LocalDb.instance.conteoPendientesPorTipo();
+      masAntiguaIso = await LocalDb.instance.isoOpPendienteMasAntigua();
     } catch (_) {
       lecturasFallidas++;
     }
@@ -1901,8 +1939,7 @@ class _ColaScreenState extends State<ColaScreen> {
       // con 35 pendientes propias entre aplicadas ajenas la
       // tarjeta decía 30.
       try {
-        final propias =
-            await LocalDb.instance.conteoPendientesPropias(
+        final propias = await LocalDb.instance.conteoPendientesPropias(
           esMia: (o) => esOpMiaAuditoria(o,
               miActor: _miActor, miTelegramId: _miTelegramId),
         );
@@ -1918,13 +1955,11 @@ class _ColaScreenState extends State<ColaScreen> {
       // op vieja retenida del dueño en el teléfono
       // compartido.
       try {
-        retenidas =
-            await LocalDb.instance.countOpsRetenidasDe(
+        retenidas = await LocalDb.instance.countOpsRetenidasDe(
           esMia: (o) => esOpMiaAuditoria(o,
               miActor: _miActor, miTelegramId: _miTelegramId),
         );
-        masAntiguaIso = await LocalDb.instance
-            .isoOpPendienteMasAntiguaDe(
+        masAntiguaIso = await LocalDb.instance.isoOpPendienteMasAntiguaDe(
           esMia: (o) => esOpMiaAuditoria(o,
               miActor: _miActor, miTelegramId: _miTelegramId),
         );
@@ -2011,7 +2046,13 @@ class _ColaScreenState extends State<ColaScreen> {
       setState(() {
         _ops = opsVisibles;
         _bloqueadas = bloqueadasVisibles;
-        _fallidas = fallidasVisibles;
+        // P-GES-14: la partición por diseño sale de la
+        // misma lista visible: _fallidas conserva solo
+        // los fallos de subida/revisión reales.
+        _fallidas =
+            fallidasVisibles.where((o) => !opEsDescartePorDiseno(o)).toList();
+        _fallidasDiseno =
+            fallidasVisibles.where(opEsDescartePorDiseno).toList();
         _det = det;
         _fotosPendientes = fPend;
         _fotosSubiendo = fSub;
@@ -2072,11 +2113,10 @@ class _ColaScreenState extends State<ColaScreen> {
     try {
       // mirrorPorIds devuelve la data ya decodificada con
       // la columna 'id' garantizada.
-      final idsC =
-          grupos.map((g) => g.clienteId).whereType<int>().toSet();
+      final idsC = grupos.map((g) => g.clienteId).whereType<int>().toSet();
       if (idsC.isNotEmpty) {
-        final filas = await LocalDb.instance
-            .mirrorPorIds('clientes', idsC.toList());
+        final filas =
+            await LocalDb.instance.mirrorPorIds('clientes', idsC.toList());
         for (final f in filas) {
           final id = (f['id'] as num?)?.toInt();
           final n = f['nombre'];
@@ -2085,11 +2125,10 @@ class _ColaScreenState extends State<ColaScreen> {
           }
         }
       }
-      final idsS =
-          grupos.map((g) => g.suplementoId).whereType<int>().toSet();
+      final idsS = grupos.map((g) => g.suplementoId).whereType<int>().toSet();
       if (idsS.isNotEmpty) {
-        final filas = await LocalDb.instance
-            .mirrorPorIds('suplementos', idsS.toList());
+        final filas =
+            await LocalDb.instance.mirrorPorIds('suplementos', idsS.toList());
         for (final f in filas) {
           final id = (f['id'] as num?)?.toInt();
           final n = f['nombre'];
@@ -2113,8 +2152,8 @@ class _ColaScreenState extends State<ColaScreen> {
   Future<void> _cargarBajada() async {
     try {
       final atasco = await SyncEngine.instance.atascoSinVerificar();
-      final minR = await LocalDb.instance.tablaMasAtrasada(
-          excluir: {'borrados'}, esAdmin: _esDueno);
+      final minR = await LocalDb.instance
+          .tablaMasAtrasada(excluir: {'borrados'}, esAdmin: _esDueno);
       final ss =
           int.tryParse(await LocalDb.instance.getMeta('server_seq') ?? '0') ??
               0;
@@ -2145,8 +2184,7 @@ class _ColaScreenState extends State<ColaScreen> {
           esDueno: _esDueno, miTelegramId: _miTelegramId);
       if (tocadas == 0) {
         if (mounted) {
-          mostrarSnack(
-              context, 'Esa foto se está subiendo ahora mismo',
+          mostrarSnack(context, 'Esa foto se está subiendo ahora mismo',
               significado: SignificadoChip.alerta);
         }
         await _cargar();
@@ -2155,14 +2193,16 @@ class _ColaScreenState extends State<ColaScreen> {
       AppLog.info('fotos', 'reintento_manual', d: 'op=${g.opUuid}');
       await _cargar();
       if (mounted) {
-        mostrarSnack(context, 'Foto marcada para reintento', significado: SignificadoChip.exito);
+        mostrarSnack(context, 'Foto marcada para reintento',
+            significado: SignificadoChip.exito);
       }
       // Disparar sincronización para procesarla de inmediato.
       unawaited(SyncEngine.instance.push());
     } catch (e) {
       AppLog.error('fotos', 'reintento_manual_fallo', d: 'op=${g.opUuid} · $e');
       if (mounted) {
-        mostrarSnack(context, 'No se pudo reintentar: ${mensajeErrorAmable(e)}', significado: SignificadoChip.error);
+        mostrarSnack(context, 'No se pudo reintentar: ${mensajeErrorAmable(e)}',
+            significado: SignificadoChip.error);
       }
     } finally {
       _fotosReintentando.remove(g.opUuid);
@@ -2202,7 +2242,8 @@ class _ColaScreenState extends State<ColaScreen> {
     } catch (e) {
       AppLog.error('fotos', 'reintento_manual_todas_fallo', d: '$e');
       if (mounted) {
-        mostrarSnack(context, 'No se pudo reintentar: ${mensajeErrorAmable(e)}', significado: SignificadoChip.error);
+        mostrarSnack(context, 'No se pudo reintentar: ${mensajeErrorAmable(e)}',
+            significado: SignificadoChip.error);
       }
     } finally {
       _reintentandoTodasFotos = false;
@@ -2221,10 +2262,8 @@ class _ColaScreenState extends State<ColaScreen> {
         for (final f in _fotosIncError)
           if (f['recuperable'] == true) '${f['id']}',
       ];
-      final n = await LocalDb.instance
-          .reactivarFotosIncidenciasError(ids);
-      AppLog.info('fotos', 'reintento_incidencias_manual',
-          d: 'reactivadas=$n');
+      final n = await LocalDb.instance.reactivarFotosIncidenciasError(ids);
+      AppLog.info('fotos', 'reintento_incidencias_manual', d: 'reactivadas=$n');
       await _cargar();
       if (mounted) {
         // 1.39 (G15-11): un 0 no se celebra en verde.
@@ -2258,8 +2297,7 @@ class _ColaScreenState extends State<ColaScreen> {
     if (_reintentandoComp) return;
     _reintentandoComp = true;
     try {
-      final n = await ComprobantesService.instance
-          .reactivarComprobantesError();
+      final n = await ComprobantesService.instance.reactivarComprobantesError();
       await _cargar();
       if (mounted) {
         // 1.37 (A-01): con 0 reactivados (todos saltados por
@@ -2325,9 +2363,7 @@ class _ColaScreenState extends State<ColaScreen> {
           final esFinal =
               p.actual != null && p.total != null && p.actual == p.total;
           final ahoraMs = DateTime.now().millisecondsSinceEpoch;
-          if (!esCambioFase &&
-              !esFinal &&
-              ahoraMs - _ultimoProgresoMs < 150) {
+          if (!esCambioFase && !esFinal && ahoraMs - _ultimoProgresoMs < 150) {
             return;
           }
           _ultimoProgresoMs = ahoraMs;
@@ -2478,14 +2514,12 @@ class _ColaScreenState extends State<ColaScreen> {
     final desglose = porTipo.entries
         .map((e) => '${e.value} ${e.key.toLowerCase()}')
         .join(', ');
-    final masAntigua = _masAntiguaIso != null
-        ? parseFecha(_masAntiguaIso)
-        : null;
+    final masAntigua =
+        _masAntiguaIso != null ? parseFecha(_masAntiguaIso) : null;
     // E3 (mismo umbral que Mi nómina, 6 h): si la operación más
     // antigua lleva 6 horas o más sin subir, aviso ámbar aquí
     // también, que es donde el entrenador viene a subir.
-    final horasSinSubir =
-        horasSinSubirDesde(_masAntiguaIso, ahoraHabana());
+    final horasSinSubir = horasSinSubirDesde(_masAntiguaIso, ahoraHabana());
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.all(AppEspacio.md),
@@ -2504,8 +2538,7 @@ class _ColaScreenState extends State<ColaScreen> {
             'Tienes $_totalPendientes '
             '${_totalPendientes == 1 ? 'operación' : 'operaciones'} por subir'
             '${masAntigua != null ? ' · la más antigua es de ${hace(masAntigua)}' : ''}.',
-            style: AppTexto.cuerpo
-                .copyWith(fontWeight: FontWeight.w600),
+            style: AppTexto.cuerpo.copyWith(fontWeight: FontWeight.w600),
           ),
           // 1.29 (Oleada 6, FA-06): el desglose por autor
           // junto a la cifra global (solo dueño: en su
@@ -2624,15 +2657,11 @@ class _ColaScreenState extends State<ColaScreen> {
       decoration: BoxDecoration(
         color: colorBanda.withValues(alpha: 0.12),
         borderRadius: BorderRadius.circular(AppRadio.md),
-        border: Border.all(
-            color: colorBanda.withValues(alpha: 0.4)),
+        border: Border.all(color: colorBanda.withValues(alpha: 0.4)),
       ),
       child: Row(
         children: [
-          Icon(
-              parcial
-                  ? Icons.sync_rounded
-                  : Icons.warning_amber_rounded,
+          Icon(parcial ? Icons.sync_rounded : Icons.warning_amber_rounded,
               size: 20, color: colorBanda),
           const SizedBox(width: 8),
           Expanded(
@@ -2642,8 +2671,7 @@ class _ColaScreenState extends State<ColaScreen> {
               // (_textoErrorVisible), no el error crudo
               // de detalle().
               _textoErrorVisible ?? _det.error!,
-              style: AppTexto.secundario
-                  .copyWith(color: colorBanda),
+              style: AppTexto.secundario.copyWith(color: colorBanda),
             ),
           ),
         ],
@@ -2672,8 +2700,7 @@ class _ColaScreenState extends State<ColaScreen> {
     if (_esDueno) {
       await LocalDb.instance.liberarOpsRetenidas();
     } else if (_miTelegramId != null) {
-      await LocalDb.instance
-          .liberarOpsRetenidas(soloTelegramId: _miTelegramId);
+      await LocalDb.instance.liberarOpsRetenidas(soloTelegramId: _miTelegramId);
     }
     await _cargar();
     if (mounted) _sincronizar();
@@ -2752,7 +2779,8 @@ class _ColaScreenState extends State<ColaScreen> {
           children: [
             _resumenFila(context, Icons.upload_rounded, 'Subidos', '$subidos'),
             const SizedBox(height: 8),
-            _resumenFila(context, Icons.download_rounded, 'Bajados', '$bajados'),
+            _resumenFila(
+                context, Icons.download_rounded, 'Bajados', '$bajados'),
             if (reactivadas > 0) ...[
               const SizedBox(height: 12),
               Row(
@@ -2774,17 +2802,16 @@ class _ColaScreenState extends State<ColaScreen> {
             if (error != null && error.isNotEmpty) ...[
               const SizedBox(height: 12),
               Row(
-                crossAxisAlignment:
-                    CrossAxisAlignment.start,
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   const Icon(Icons.warning_amber_rounded,
-                      size: 16,
-                      color: AppColores.error),
+                      size: 16, color: AppColores.error),
                   const SizedBox(width: 8),
                   Expanded(
                     child: Text(
                       error,
-                      style: AppTexto.secundario.copyWith(color: AppColores.error),
+                      style:
+                          AppTexto.secundario.copyWith(color: AppColores.error),
                     ),
                   ),
                 ],
@@ -2795,8 +2822,7 @@ class _ColaScreenState extends State<ColaScreen> {
             // prohibido «al día» con pendientes.
             // 1.36 (136-142): también con trabajo FUERA de la
             // cola (el textoPendientes ya lo incluye).
-            if (res.pendientesRestantes > 0 ||
-                res.trabajoFueraCola > 0) ...[
+            if (res.pendientesRestantes > 0 || res.trabajoFueraCola > 0) ...[
               const SizedBox(height: 12),
               Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -2844,9 +2870,8 @@ class _ColaScreenState extends State<ColaScreen> {
                 child: Text(
                   'Todo estaba al día: no había nada nuevo que subir '
                   'ni bajar.',
-                  style: AppTexto.secundario.copyWith(
-                      color: AppColores.textoSecundario(
-                          context)),
+                  style: AppTexto.secundario
+                      .copyWith(color: AppColores.textoSecundario(context)),
                 ),
               ),
             if (subidos == 0 &&
@@ -2858,9 +2883,8 @@ class _ColaScreenState extends State<ColaScreen> {
                 child: Text(
                   'No se pudo sincronizar. Revisa tu conexión e '
                   'inténtalo de nuevo.',
-                  style: AppTexto.secundario.copyWith(
-                      color: AppColores.textoSecundario(
-                          context)),
+                  style: AppTexto.secundario
+                      .copyWith(color: AppColores.textoSecundario(context)),
                 ),
               ),
           ],
@@ -2883,12 +2907,9 @@ class _ColaScreenState extends State<ColaScreen> {
         Row(
           children: [
             Icon(icono,
-                size: 20,
-                color:
-                    Theme.of(ctx).colorScheme.onSurfaceVariant),
+                size: 20, color: Theme.of(ctx).colorScheme.onSurfaceVariant),
             const SizedBox(width: 8),
-            Text(etiqueta,
-                style: AppTexto.titulo),
+            Text(etiqueta, style: AppTexto.titulo),
           ],
         ),
         Text(
@@ -2906,8 +2927,8 @@ class _ColaScreenState extends State<ColaScreen> {
     // nota y registro visible (abajo).
     final esDinero = esOpDineroCola(tipo);
     if (!puedeCancelarOpCola(esDueno: _esDueno, tipo: tipo)) {
-      mostrarSnack(context,
-          'Las operaciones de dinero solo las descarta el dueño',
+      mostrarSnack(
+          context, 'Las operaciones de dinero solo las descarta el dueño',
           significado: SignificadoChip.alerta);
       return;
     }
@@ -2923,7 +2944,9 @@ class _ColaScreenState extends State<ColaScreen> {
         final db = await LocalDb.instance.db;
         final rows = await db.query('ops_queue',
             columns: ['payload', 'telegram_id'],
-            where: 'op_uuid=?', whereArgs: [uuid], limit: 1);
+            where: 'op_uuid=?',
+            whereArgs: [uuid],
+            limit: 1);
         if (rows.isNotEmpty) {
           final op = {
             'payload': rows.first['payload'],
@@ -2932,7 +2955,9 @@ class _ColaScreenState extends State<ColaScreen> {
           if (!esOpMiaAuditoria(op,
               miActor: _miActor, miTelegramId: _miTelegramId)) {
             if (mounted) {
-              mostrarSnack(context, 'Solo puedes cancelar tus propias operaciones', significado: SignificadoChip.alerta);
+              mostrarSnack(
+                  context, 'Solo puedes cancelar tus propias operaciones',
+                  significado: SignificadoChip.alerta);
             }
             return;
           }
@@ -2944,7 +2969,8 @@ class _ColaScreenState extends State<ColaScreen> {
       } catch (e) {
         AppLog.error('sync', 'cancelar_autoria_fallo', d: '$e');
         if (mounted) {
-          mostrarSnack(context,
+          mostrarSnack(
+              context,
               'No se pudo comprobar de quién es la operación; '
               'no se canceló.',
               significado: SignificadoChip.alerta);
@@ -2969,8 +2995,8 @@ class _ColaScreenState extends State<ColaScreen> {
     if (esDinero) {
       // 1.39 (G15-01): el dueño descarta dinero SOLO con
       // nota escrita; sin nota no hay descarte.
-      notaDescarte = await _dialogoDescarteDinero(tipo,
-          contexto: contextoCancelar);
+      notaDescarte =
+          await _dialogoDescarteDinero(tipo, contexto: contextoCancelar);
       if (notaDescarte == null) return;
     } else {
       final ok = await DialogoApp.confirmar(
@@ -2990,35 +3016,64 @@ class _ColaScreenState extends State<ColaScreen> {
       );
       if (ok != true) return;
     }
+    // P-GES-14 (1.48, B02-P16): si es dinero, el registro
+    // visible (con IMPORTE) se escribe ANTES de borrar la
+    // op — antes se registraba después y un fallo de
+    // escritura dejaba el dinero descartado sin constancia
+    // en ninguna parte. Si el registro no se puede
+    // escribir, el descarte NO se hace.
+    if (esDinero) {
+      try {
+        num? importeDescarte;
+        try {
+          final db = await LocalDb.instance.db;
+          final filas = await db.query('ops_queue',
+              columns: ['payload'],
+              where: 'op_uuid=?',
+              whereArgs: [uuid],
+              limit: 1);
+          if (filas.isNotEmpty) {
+            final payload =
+                jsonDecode('${filas.first['payload']}') as Map<String, dynamic>;
+            final crudo =
+                payload['monto'] ?? payload['neto'] ?? payload['total'];
+            if (crudo is num) importeDescarte = crudo;
+          }
+        } catch (_) {}
+        final lista = descartesDineroDesdeMeta(
+            await LocalDb.instance.getMeta('descartes_dinero_cola'));
+        lista.add({
+          'uuid': uuid,
+          'tipo': tipo,
+          'etiqueta': _tipo(tipo),
+          'importe': importeDescarte,
+          'nota': notaDescarte ?? '',
+          'fecha': isoHabana(ahoraHabana()),
+        });
+        await LocalDb.instance
+            .setMeta('descartes_dinero_cola', descartesDineroAMeta(lista));
+      } catch (e) {
+        AppLog.error('sync', 'descarte_dinero_registro_fallo', d: '$e');
+        if (mounted) {
+          mostrarSnack(
+              context,
+              'No se pudo registrar el descarte: la '
+              'operación no se canceló.',
+              significado: SignificadoChip.error);
+        }
+        return;
+      }
+    }
     final borrada = await LocalDb.instance.cancelOp(uuid);
     // Yunque de cambios 1.31 (M3): el descarte deja rastro en
     // la bitácora (antes el DELETE era silencioso: ni tipo ni
     // uuid quedaban en ningún registro).
     AppLog.info('sync', 'op_cancelada_local',
         d: 'uuid=$uuid tipo=$tipo borrada=$borrada');
-    if (borrada && esDinero) {
-      // 1.39 (G15-01): registro VISIBLE y persistente del
-      // descarte de dinero (meta): la Cola lo sigue
-      // enseñando hasta que el dueño lo reconozca.
-      try {
-        final lista = descartesDineroDesdeMeta(await LocalDb.instance
-            .getMeta('descartes_dinero_cola'));
-        lista.add({
-          'uuid': uuid,
-          'tipo': tipo,
-          'etiqueta': _tipo(tipo),
-          'nota': notaDescarte ?? '',
-          'fecha': isoHabana(ahoraHabana()),
-        });
-        await LocalDb.instance.setMeta(
-            'descartes_dinero_cola', descartesDineroAMeta(lista));
-      } catch (e) {
-        AppLog.error('sync', 'descarte_dinero_registro_fallo',
-            d: '$e');
-      }
-    }
     if (!mounted) return;
-    mostrarSnack(context, borrada
+    mostrarSnack(
+        context,
+        borrada
             ? 'Operación cancelada'
             : 'Ya no se puede cancelar (ya salió del teléfono)');
     _cargar();
@@ -3062,9 +3117,7 @@ class _ColaScreenState extends State<ColaScreen> {
                 controller: ctrl,
                 etiqueta: 'Nota del descarte (obligatoria)',
                 maxLineas: 3,
-                errorText: errorNota
-                    ? 'Escribe por qué se descarta.'
-                    : null,
+                errorText: errorNota ? 'Escribe por qué se descarta.' : null,
                 onChanged: (_) {
                   if (errorNota) setLocal(() => errorNota = false);
                 },
@@ -3108,8 +3161,7 @@ class _ColaScreenState extends State<ColaScreen> {
         children: [
           Row(
             children: [
-              Icon(Icons.payments_rounded,
-                  color: AppColores.alerta, size: 20),
+              Icon(Icons.payments_rounded, color: AppColores.alerta, size: 20),
               const SizedBox(width: 8),
               Expanded(
                 child: Text(
@@ -3137,8 +3189,7 @@ class _ColaScreenState extends State<ColaScreen> {
                 // los demás, y el botón se protege igual.
                 if (!_esDueno) return;
                 try {
-                  await LocalDb.instance
-                      .setMeta('descartes_dinero_cola', '[]');
+                  await LocalDb.instance.setMeta('descartes_dinero_cola', '[]');
                 } catch (_) {}
                 if (mounted) {
                   setState(() => _descartesDinero = []);
@@ -3204,9 +3255,8 @@ class _ColaScreenState extends State<ColaScreen> {
     // es donde se deciden — contarlas también aquí las
     // presentaba dos veces.
     final total = _fotosPendientes + _fotosSubiendo;
-    final gruposVisibles = _fotosGrupos
-        .where((g) => g.estadoConjunto != 'error')
-        .toList();
+    final gruposVisibles =
+        _fotosGrupos.where((g) => g.estadoConjunto != 'error').toList();
     // 1.37 (D-03): el estado sin verificar no es verde ni
     // ámbar: neutro, como lo pinta salud_sync para lo no
     // leído.
@@ -3224,8 +3274,7 @@ class _ColaScreenState extends State<ColaScreen> {
             onTap: _fotosSinVerificar
                 ? () => _cargar()
                 : (total > 0
-                    ? () => setState(
-                        () => _fotosExpandido = !_fotosExpandido)
+                    ? () => setState(() => _fotosExpandido = !_fotosExpandido)
                     : null),
             borderRadius: BorderRadius.circular(AppRadio.sm),
             child: Row(
@@ -3263,7 +3312,8 @@ class _ColaScreenState extends State<ColaScreen> {
                             ? 'Al día'
                             : '$_fotosPendientes pendientes · '
                                 '$_fotosSubiendo subiendo'),
-                    style: AppTexto.metadato.copyWith(color: color, fontWeight: FontWeight.w600),
+                    style: AppTexto.metadato
+                        .copyWith(color: color, fontWeight: FontWeight.w600),
                   ),
                 ),
                 if (total > 0)
@@ -3292,10 +3342,9 @@ class _ColaScreenState extends State<ColaScreen> {
               Align(
                 alignment: Alignment.centerLeft,
                 child: TextButton(
-                  onPressed: () =>
-                      setState(() => _fotosMostrarTodas = true),
-                  child: Text(
-                      'Ver las ${gruposVisibles.length - 12} restantes'),
+                  onPressed: () => setState(() => _fotosMostrarTodas = true),
+                  child:
+                      Text('Ver las ${gruposVisibles.length - 12} restantes'),
                 ),
               ),
             const SizedBox(height: 8),
@@ -3369,8 +3418,7 @@ class _ColaScreenState extends State<ColaScreen> {
     // vinculada) y solo la original espera su puerta
     // QoS: el chip dice «Subida» y la espera de la
     // grande va como nota, no como estado de la foto.
-    final subidaConOriginalEnEspera =
-        estado == 'subida' && g.originalEsperaQos;
+    final subidaConOriginalEnEspera = estado == 'subida' && g.originalEsperaQos;
     final colorEstado = estado == 'error'
         ? AppColores.error
         : estado == 'subiendo'
@@ -3399,7 +3447,8 @@ class _ColaScreenState extends State<ColaScreen> {
       }
     }
     final intentos = g.variantes.fold<int>(
-        0, (m, v) => (v['intentos'] as num?)?.toInt() != null &&
+        0,
+        (m, v) => (v['intentos'] as num?)?.toInt() != null &&
                 (v['intentos'] as num).toInt() > m
             ? (v['intentos'] as num).toInt()
             : m);
@@ -3428,7 +3477,8 @@ class _ColaScreenState extends State<ColaScreen> {
                           width: 48,
                           height: 48,
                           color: AppColores.fondo(context),
-                          child: const Icon(Icons.broken_image_rounded, size: 24),
+                          child:
+                              const Icon(Icons.broken_image_rounded, size: 24),
                         ),
                       )
                     : Container(
@@ -3448,7 +3498,8 @@ class _ColaScreenState extends State<ColaScreen> {
                         Expanded(
                           child: Text(
                             titulo,
-                            style: AppTexto.secundario.copyWith(fontWeight: FontWeight.w600),
+                            style: AppTexto.secundario
+                                .copyWith(fontWeight: FontWeight.w600),
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                           ),
@@ -3473,7 +3524,9 @@ class _ColaScreenState extends State<ColaScreen> {
                                               : soloEsperaLaOriginal
                                                   ? 'En espera'
                                                   : 'Pendiente',
-                              style: AppTexto.metadato.copyWith(color: textoEstado, fontWeight: FontWeight.w600),
+                              style: AppTexto.metadato.copyWith(
+                                  color: textoEstado,
+                                  fontWeight: FontWeight.w600),
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                             ),
@@ -3486,7 +3539,8 @@ class _ColaScreenState extends State<ColaScreen> {
                       'Solicitada: ${_hora(creadoEn)} · '
                       '${g.variantes.length} ${g.variantes.length == 1 ? 'versión' : 'versiones'}'
                       '${intentos > 0 ? ' · $intentos ${intentos == 1 ? 'intento' : 'intentos'}' : ''}',
-                      style: AppTexto.metadato.copyWith(color: AppColores.textoSecundario(context)),
+                      style: AppTexto.metadato
+                          .copyWith(color: AppColores.textoSecundario(context)),
                     ),
                     if (soloEsperaLaOriginal) ...[
                       const SizedBox(height: 2),
@@ -3498,7 +3552,8 @@ class _ColaScreenState extends State<ColaScreen> {
                         'La foto grande espera a que la cola '
                         'esté tranquila; sale sola en unos '
                         'minutos, o súbela ahora.',
-                        style: AppTexto.metadato.copyWith(color: AppColores.textoSecundario(context)),
+                        style: AppTexto.metadato.copyWith(
+                            color: AppColores.textoSecundario(context)),
                       ),
                     ],
                     if (subidaConOriginalEnEspera) ...[
@@ -3512,14 +3567,16 @@ class _ColaScreenState extends State<ColaScreen> {
                         'La foto ya está arriba; la copia '
                         'grande sube sola cuando la cola '
                         'esté tranquila, o súbela ahora.',
-                        style: AppTexto.metadato.copyWith(color: AppColores.textoSecundario(context)),
+                        style: AppTexto.metadato.copyWith(
+                            color: AppColores.textoSecundario(context)),
                       ),
                     ],
                     if (errorVisible != null) ...[
                       const SizedBox(height: 2),
                       Text(
                         errorVisible,
-                        style: AppTexto.metadato.copyWith(color: AppColores.error),
+                        style:
+                            AppTexto.metadato.copyWith(color: AppColores.error),
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
                       ),
@@ -3542,8 +3599,7 @@ class _ColaScreenState extends State<ColaScreen> {
               else ...[
                 IconButton(
                   icon: const Icon(Icons.refresh_rounded, size: 20),
-                  tooltip: (soloEsperaLaOriginal ||
-                          subidaConOriginalEnEspera)
+                  tooltip: (soloEsperaLaOriginal || subidaConOriginalEnEspera)
                       ? 'Subir ahora'
                       : 'Reintentar',
                   onPressed: () => _reintentarFotoGrupo(g),
@@ -3681,12 +3737,11 @@ class _ColaScreenState extends State<ColaScreen> {
                     children: [
                       for (final f in fallos)
                         ListTile(
-                      dense: true,
-                      leading: const Icon(Icons.photo_rounded,
-                          color: AppColores.error),
-                      title: Text(
-                          'Foto ${f['id']} (${f['tipo']}) — '
-                          '${f['intentos']} intentos'),
+                          dense: true,
+                          leading: const Icon(Icons.photo_rounded,
+                              color: AppColores.error),
+                          title: Text('Foto ${f['id']} (${f['tipo']}) — '
+                              '${f['intentos']} intentos'),
                           subtitle: Text(
                             // 1.35 (SP-08): también aquí se
                             // pinta la frase por clase, no el
@@ -3710,7 +3765,19 @@ class _ColaScreenState extends State<ColaScreen> {
     if (!_esDueno &&
         !esOpMiaAuditoria(op, miActor: _miActor, miTelegramId: _miTelegramId)) {
       if (mounted) {
-        mostrarSnack(context, 'Solo puedes reenviar tus propias operaciones', significado: SignificadoChip.alerta);
+        mostrarSnack(context, 'Solo puedes reenviar tus propias operaciones',
+            significado: SignificadoChip.alerta);
+      }
+      return;
+    }
+    // P-GES-14 (1.48, B02-P18): el motivo se clasifica
+    // ANTES de re-empujar — un descarte definitivo o un
+    // CAMPO-15 no se re-empujan (rebotan igual y el
+    // UPDATE de abajo borraría la causa guardada).
+    final noReenviar = avisoNoReenviarOp(op);
+    if (noReenviar != null) {
+      if (mounted) {
+        mostrarSnack(context, noReenviar, significado: SignificadoChip.alerta);
       }
       return;
     }
@@ -3731,19 +3798,22 @@ class _ColaScreenState extends State<ColaScreen> {
           'proximo_reintento': null,
           'codigo_error': null,
         },
-        where: "op_uuid=? AND estado IN ('error','rechazada','necesita_revision')",
+        where:
+            "op_uuid=? AND estado IN ('error','rechazada','necesita_revision')",
         whereArgs: [uuid],
       );
       if (n == 0) {
         if (mounted) {
-          mostrarSnack(context, 'La operación ya cambió de estado', significado: SignificadoChip.alerta);
+          mostrarSnack(context, 'La operación ya cambió de estado',
+              significado: SignificadoChip.alerta);
         }
         await _cargar();
         return;
       }
       unawaited(SyncEngine.instance.push());
       if (mounted) {
-        mostrarSnack(context, 'Reenviando operación...', significado: SignificadoChip.info);
+        mostrarSnack(context, 'Reenviando operación...',
+            significado: SignificadoChip.info);
         _cargar();
       }
     } finally {
@@ -3761,8 +3831,8 @@ class _ColaScreenState extends State<ColaScreen> {
     // compuerta 136-288 (ninguna ruta nueva fuera de la
     // primitiva); GD-04 la había abierto con MaterialPageRoute
     // crudo y el censo lo cazó.
-    await Navigator.of(context).push(RutaIron(
-        builder: (_) => const IncidenciasSyncScreen()));
+    await Navigator.of(context)
+        .push(RutaIron(builder: (_) => const IncidenciasSyncScreen()));
     if (mounted) _cargar();
   }
 
@@ -3784,7 +3854,8 @@ class _ColaScreenState extends State<ColaScreen> {
         estado: estado,
         error: error,
         codigoError: '${op['codigo_error'] ?? ''}',
-        hayInternet: _hayInternet);
+        hayInternet: _hayInternet,
+        esDueno: _esDueno);
     final mostrarExpl = error.isNotEmpty ||
         estado == 'rechazada' ||
         estado == 'necesita_revision';
@@ -3811,14 +3882,12 @@ class _ColaScreenState extends State<ColaScreen> {
     var yaReconocida = false;
     if (estado == 'rechazada') {
       try {
-        yaReconocida = (await LocalDb.instance
-                .opsRechazadasReconocidas())
+        yaReconocida = (await LocalDb.instance.opsRechazadasReconocidas())
             .contains('${op['op_uuid']}');
       } catch (_) {}
     }
-    final puedeReconocer = estado == 'rechazada' &&
-        motivoServidor != null &&
-        !yaReconocida;
+    final puedeReconocer =
+        estado == 'rechazada' && motivoServidor != null && !yaReconocida;
     if (!mounted) return;
     showDialog(
       context: context,
@@ -3832,13 +3901,9 @@ class _ColaScreenState extends State<ColaScreen> {
             Row(
               children: [
                 Icon(Icons.calendar_today_rounded,
-                    size: 14,
-                    color:
-                        AppColores.textoSecundario(context)),
+                    size: 14, color: AppColores.textoSecundario(context)),
                 const SizedBox(width: 8),
-                Text(fecha,
-                    style:
-                        AppTexto.secundario),
+                Text(fecha, style: AppTexto.secundario),
               ],
             ),
             const SizedBox(height: 8),
@@ -3847,7 +3912,8 @@ class _ColaScreenState extends State<ColaScreen> {
             // G41 (C3): con la retención nombrada, como la fila.
             // N141-04-03: la pausa del candado no se
             // nombra como retención de Deshacer.
-            Text('Estado: ${etiquetaOpConRetencion(estado, proximoReintentoIso: op['proximo_reintento'] == null ? null : '${op['proximo_reintento']}', pausadaPorCandado: opPausadaPorCandado(op['resultado_servidor'] == null ? null : '${op['resultado_servidor']}'))}'),
+            Text(
+                'Estado: ${etiquetaOpConRetencion(estado, proximoReintentoIso: op['proximo_reintento'] == null ? null : '${op['proximo_reintento']}', pausadaPorCandado: opPausadaPorCandado(op['resultado_servidor'] == null ? null : '${op['resultado_servidor']}'))}'),
             for (final d in detalles) ...[
               const SizedBox(height: 4),
               Text(d),
@@ -3855,25 +3921,20 @@ class _ColaScreenState extends State<ColaScreen> {
             if (mostrarExpl) ...[
               const SizedBox(height: 8),
               Row(
-                crossAxisAlignment:
-                    CrossAxisAlignment.start,
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   const Icon(Icons.warning_amber_rounded,
-                      size: 16,
-                      color: AppColores.error),
+                      size: 16, color: AppColores.error),
                   const SizedBox(width: 8),
                   Expanded(
                     child: Text(expl.motivo,
-                        style: const TextStyle(
-                            color:
-                                AppColores.error)),
+                        style: const TextStyle(color: AppColores.error)),
                   ),
                 ],
               ),
               if (expl.accion.isNotEmpty) ...[
                 const SizedBox(height: 4),
-                Text('Qué hacer: ${expl.accion}',
-                    style: AppTexto.secundario),
+                Text('Qué hacer: ${expl.accion}', style: AppTexto.secundario),
               ],
             ],
             if (yaReconocida) ...[
@@ -3903,16 +3964,14 @@ class _ColaScreenState extends State<ColaScreen> {
           // ciclo reintentar → rechazada → reenviar. Las
           // salidas de esa fila son reconocer el rechazo o
           // cancelarla, como dice su explicación.
-          if (estado == 'rechazada' &&
-              !esDescarteDefinitivoDueno(error)) ...[
+          if (estado == 'rechazada' && !esDescarteDefinitivoDueno(error)) ...[
             TextButton(
               onPressed: () async {
                 Navigator.of(ctx).pop();
                 await _reenviar(op);
               },
               child: const Text('Reenviar',
-                  style:
-                      TextStyle(color: AppColores.naranja)),
+                  style: TextStyle(color: AppColores.naranja)),
             ),
           ],
           // 1.39 (GD-04): en el detalle, la salida
@@ -3929,8 +3988,7 @@ class _ColaScreenState extends State<ColaScreen> {
               },
               child: const Text('Revisar',
                   style: TextStyle(
-                      color: AppColores.naranja,
-                      fontWeight: FontWeight.bold)),
+                      color: AppColores.naranja, fontWeight: FontWeight.bold)),
             ),
           // ARGON-RESTO-C (C1): el detalle ofrece la
           // misma salida de descarte que la fila para los
@@ -3943,8 +4001,7 @@ class _ColaScreenState extends State<ColaScreen> {
             TextButton(
               onPressed: () async {
                 Navigator.of(ctx).pop();
-                await _cancelar(
-                    '${op['op_uuid']}', '${op['tipo']}');
+                await _cancelar('${op['op_uuid']}', '${op['tipo']}');
               },
               child: const Text('Cancelar',
                   style: TextStyle(color: AppColores.error)),
@@ -3964,8 +4021,8 @@ class _ColaScreenState extends State<ColaScreen> {
   /// borra ni cambia de estado: solo deja de contar como
   /// trabajo pendiente de decisión.
   Future<void> _reconocerRechazada(Map<String, dynamic> op) async {
-    final ok = await LocalDb.instance
-        .marcarOpRechazadaReconocida('${op['op_uuid']}');
+    final ok =
+        await LocalDb.instance.marcarOpRechazadaReconocida('${op['op_uuid']}');
     if (!mounted) return;
     mostrarSnack(
       context,
@@ -3974,16 +4031,14 @@ class _ColaScreenState extends State<ColaScreen> {
               'de la cuenta del aviso'
           : 'No se pudo reconocer: la operación no está '
               'rechazada con motivo del servidor',
-      significado:
-          ok ? SignificadoChip.exito : SignificadoChip.alerta,
+      significado: ok ? SignificadoChip.exito : SignificadoChip.alerta,
     );
     if (ok) _cargar();
   }
 
   /// Detalles legibles del payload segun el tipo de operacion (v1.0.11).
   /// v1.3.4: delega en la funcion top-level [detallesDeOp].
-  Future<List<String>> _detallesOp(Map<String, dynamic> op) =>
-      detallesDeOp(op);
+  Future<List<String>> _detallesOp(Map<String, dynamic> op) => detallesDeOp(op);
 
   /// 1.37 (137-31, CAMPO-G3 + ASYNC-04): el total que la
   /// sección «Qué falló» nombra fila a fila Y el que el
@@ -4016,13 +4071,12 @@ class _ColaScreenState extends State<ColaScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Text('Centro de sincronización',
-                  style: AppTexto.subtitulo),
+              const Text('Centro de sincronización', style: AppTexto.subtitulo),
               Text(
                 'Historial de corridas, qué hay en el '
                 'teléfono por tabla y avisos',
-                style: AppTexto.minuscula.copyWith(
-                    color: AppColores.textoSecundario(context)),
+                style: AppTexto.minuscula
+                    .copyWith(color: AppColores.textoSecundario(context)),
               ),
             ],
           ),
@@ -4047,34 +4101,30 @@ class _ColaScreenState extends State<ColaScreen> {
         estado: estado,
         error: '${op['error'] ?? ''}',
         codigoError: '${op['codigo_error'] ?? ''}',
-        hayInternet: _hayInternet);
+        hayInternet: _hayInternet,
+        esDueno: _esDueno);
     // 1.39 (GD-06): si la op es de dinero, la fila dice
     // de quién y cuánto ANTES del motivo: el contexto va
     // en la primera línea del subtítulo.
     final ctxFila = _contextosOp['${op['op_uuid']}'];
-    final textoMotivo = expl.accion.isEmpty
-        ? expl.motivo
-        : '${expl.motivo} ${expl.accion}';
+    final textoMotivo =
+        expl.accion.isEmpty ? expl.motivo : '${expl.motivo} ${expl.accion}';
     return Padding(
       padding: const EdgeInsets.only(bottom: AppEspacio.sm),
       child: Container(
         decoration: BoxDecoration(
           color: AppColores.superficie(context),
           borderRadius: BorderRadius.circular(AppRadio.lg),
-          border: Border.all(
-              color: AppColores.error.withValues(alpha: 0.5)),
+          border: Border.all(color: AppColores.error.withValues(alpha: 0.5)),
         ),
         child: Material(
           type: MaterialType.transparency,
           child: ListTile(
             leading: Icon(_iconoEstado(estado),
                 size: 26, color: _colorEstado(estado)),
-            title: Text(
-                _titulosOp['${op['op_uuid']}'] ?? tituloDeOp(op)),
+            title: Text(_titulosOp['${op['op_uuid']}'] ?? tituloDeOp(op)),
             subtitle: Text(
-              ctxFila == null
-                  ? textoMotivo
-                  : '$ctxFila\n$textoMotivo',
+              ctxFila == null ? textoMotivo : '$ctxFila\n$textoMotivo',
               style: AppTexto.secundario,
             ),
             trailing: switch (estado) {
@@ -4091,8 +4141,8 @@ class _ColaScreenState extends State<ColaScreen> {
                       tooltip: 'Cancelar',
                       icon: const Icon(Icons.cancel_rounded,
                           color: AppColores.error),
-                      onPressed: () => _cancelar(
-                          '${op['op_uuid']}', '${op['tipo']}'),
+                      onPressed: () =>
+                          _cancelar('${op['op_uuid']}', '${op['tipo']}'),
                     ),
                   ],
                 ),
@@ -4134,17 +4184,16 @@ class _ColaScreenState extends State<ColaScreen> {
                                   fontWeight: FontWeight.bold)),
                         ),
                         TextButton(
-                          onPressed: () => _cancelar(
-                              '${op['op_uuid']}', '${op['tipo']}'),
+                          onPressed: () =>
+                              _cancelar('${op['op_uuid']}', '${op['tipo']}'),
                           child: const Text('Cancelar',
-                              style:
-                                  TextStyle(color: AppColores.error)),
+                              style: TextStyle(color: AppColores.error)),
                         ),
                       ],
                     )
                   : TextButton(
-                      onPressed: () => _cancelar(
-                          '${op['op_uuid']}', '${op['tipo']}'),
+                      onPressed: () =>
+                          _cancelar('${op['op_uuid']}', '${op['tipo']}'),
                       child: const Text('Cancelar',
                           style: TextStyle(color: AppColores.error)),
                     ),
@@ -4154,8 +4203,8 @@ class _ColaScreenState extends State<ColaScreen> {
               // false) y la salida que funciona es «Cancelar».
               'rechazada' => rechazadaSinMotivo(op)
                   ? TextButton(
-                      onPressed: () => _cancelar(
-                          '${op['op_uuid']}', '${op['tipo']}'),
+                      onPressed: () =>
+                          _cancelar('${op['op_uuid']}', '${op['tipo']}'),
                       child: const Text('Cancelar'),
                     )
                   : TextButton(
@@ -4183,8 +4232,7 @@ class _ColaScreenState extends State<ColaScreen> {
   /// «Reintentar»; sin archivo, «Descartar» con
   /// confirmación — el reintento de un archivo ausente no
   /// sube nada y la fila contaba para siempre.
-  Widget _filaComprobanteFallido(
-      BuildContext context, Map<String, dynamic> c) {
+  Widget _filaComprobanteFallido(BuildContext context, Map<String, dynamic> c) {
     final intentos = (c['intentos'] as num?)?.toInt() ?? 0;
     final recuperable = c['recuperable'] == true;
     return Padding(
@@ -4193,8 +4241,7 @@ class _ColaScreenState extends State<ColaScreen> {
         decoration: BoxDecoration(
           color: AppColores.superficie(context),
           borderRadius: BorderRadius.circular(AppRadio.lg),
-          border: Border.all(
-              color: AppColores.error.withValues(alpha: 0.5)),
+          border: Border.all(color: AppColores.error.withValues(alpha: 0.5)),
         ),
         child: Material(
           type: MaterialType.transparency,
@@ -4218,9 +4265,8 @@ class _ColaScreenState extends State<ColaScreen> {
                     tooltip: 'Reintentar',
                     icon: const Icon(Icons.refresh_rounded,
                         color: AppColores.info),
-                    onPressed: _reintentandoComp
-                        ? null
-                        : _reintentarComprobantes,
+                    onPressed:
+                        _reintentandoComp ? null : _reintentarComprobantes,
                   )
                 // 1.37 (A-01): el no recuperable ya no es un
                 // callejón sin salida que cuenta para
@@ -4244,8 +4290,7 @@ class _ColaScreenState extends State<ColaScreen> {
   /// local (el comprobante nunca llegó al servidor). Sin
   /// esta salida la fila contaba en «Qué falló» para
   /// siempre. Simétrico a _descartarFotoIncidencia.
-  Future<void> _descartarComprobante(
-      Map<String, dynamic> c) async {
+  Future<void> _descartarComprobante(Map<String, dynamic> c) async {
     final ok = await DialogoApp.confirmar(
       context,
       titulo: 'Descartar comprobante',
@@ -4265,8 +4310,7 @@ class _ColaScreenState extends State<ColaScreen> {
       borrado
           ? 'Comprobante descartado'
           : 'Ya no se pudo descartar (su estado cambió)',
-      significado:
-          borrado ? SignificadoChip.exito : SignificadoChip.alerta,
+      significado: borrado ? SignificadoChip.exito : SignificadoChip.alerta,
     );
     if (borrado) _cargar();
   }
@@ -4285,8 +4329,7 @@ class _ColaScreenState extends State<ColaScreen> {
         decoration: BoxDecoration(
           color: AppColores.superficie(context),
           borderRadius: BorderRadius.circular(AppRadio.lg),
-          border: Border.all(
-              color: AppColores.error.withValues(alpha: 0.5)),
+          border: Border.all(color: AppColores.error.withValues(alpha: 0.5)),
         ),
         child: Material(
           type: MaterialType.transparency,
@@ -4332,8 +4375,7 @@ class _ColaScreenState extends State<ColaScreen> {
   /// teléfono): confirmación explícita y borrado solo de la
   /// fila local (la foto nunca llegó al servidor). Sin esta
   /// salida la fila contaba en «Qué falló» para siempre.
-  Future<void> _descartarFotoIncidencia(
-      Map<String, dynamic> f) async {
+  Future<void> _descartarFotoIncidencia(Map<String, dynamic> f) async {
     final ok = await DialogoApp.confirmar(
       context,
       titulo: 'Descartar foto de incidencia',
@@ -4345,16 +4387,15 @@ class _ColaScreenState extends State<ColaScreen> {
       icono: Icons.delete_outline_rounded,
     );
     if (ok != true) return;
-    final borrada = await LocalDb.instance
-        .descartarFotoIncidenciaError('${f['id']}');
+    final borrada =
+        await LocalDb.instance.descartarFotoIncidenciaError('${f['id']}');
     if (!mounted) return;
     mostrarSnack(
       context,
       borrada
           ? 'Foto de incidencia descartada'
           : 'Ya no se pudo descartar (su estado cambió)',
-      significado:
-          borrada ? SignificadoChip.exito : SignificadoChip.alerta,
+      significado: borrada ? SignificadoChip.exito : SignificadoChip.alerta,
     );
     if (borrada) _cargar();
   }
@@ -4365,8 +4406,8 @@ class _ColaScreenState extends State<ColaScreen> {
   /// detalle, la lista seguía enseñando el estado viejo
   /// hasta un refresco manual).
   Future<void> _abrirDetalleIncidencia(String id) async {
-    await Navigator.of(context).push(RutaIron(
-        builder: (_) => DetalleIncidenciaScreen(incidenciaId: id)));
+    await Navigator.of(context).push(
+        RutaIron(builder: (_) => DetalleIncidenciaScreen(incidenciaId: id)));
     if (mounted) await _cargar();
   }
 
@@ -4387,17 +4428,15 @@ class _ColaScreenState extends State<ColaScreen> {
         decoration: BoxDecoration(
           color: AppColores.superficie(context),
           borderRadius: BorderRadius.circular(AppRadio.lg),
-          border: Border.all(
-              color: AppColores.error.withValues(alpha: 0.5)),
+          border: Border.all(color: AppColores.error.withValues(alpha: 0.5)),
         ),
         child: Material(
           type: MaterialType.transparency,
           child: ListTile(
             leading: const Icon(Icons.report_rounded,
                 size: 26, color: AppColores.error),
-            title: Text(descripcion.isEmpty
-                ? 'Incidencia sin subir'
-                : descripcion),
+            title: Text(
+                descripcion.isEmpty ? 'Incidencia sin subir' : descripcion),
             subtitle: Text(
               motivo.isEmpty
                   ? 'Se creó $cuando y su subida quedó en error.'
@@ -4410,8 +4449,7 @@ class _ColaScreenState extends State<ColaScreen> {
               style: AppTexto.secundario,
             ),
             trailing: TextButton(
-              onPressed: () =>
-                  _abrirDetalleIncidencia('${inc['id']}'),
+              onPressed: () => _abrirDetalleIncidencia('${inc['id']}'),
               child: const Text('Abrir'),
             ),
             onTap: () => _abrirDetalleIncidencia('${inc['id']}'),
@@ -4457,20 +4495,16 @@ class _ColaScreenState extends State<ColaScreen> {
       for (final o in _fallidas) '${o['op_uuid']}',
     };
     final recientes = _ops
-        .where(
-            (op) => !uuidsFallidas.contains('${op['op_uuid']}'))
+        .where((op) => !uuidsFallidas.contains('${op['op_uuid']}'))
         .toList();
     final bloqueadasYaNombradas = _bloqueadas.isNotEmpty &&
-        _bloqueadas
-            .every((b) => uuidsFallidas.contains('${b['op_uuid']}'));
+        _bloqueadas.every((b) => uuidsFallidas.contains('${b['op_uuid']}'));
     final hayRevisionSinReintento =
         _fallidas.any((o) => '${o['estado']}' == 'necesita_revision');
     // v1.2.9+46 (Gemini): 'enviada' = confirmación pendiente (ámbar).
     final enLimbo = _heroEnLimbo;
-    final totalPendiente = _totalPendientes +
-        _fotosPendientes +
-        _fotosSubiendo +
-        _compPendientes;
+    final totalPendiente =
+        _totalPendientes + _fotosPendientes + _fotosSubiendo + _compPendientes;
     final errorReciente = _det.error;
     // 1.39 (GD-03): ¿el héroe ya enseña el error de
     // corrida como su subtítulo? Solo en su tercera rama
@@ -4482,9 +4516,8 @@ class _ColaScreenState extends State<ColaScreen> {
         enLimbo == 0 &&
         errorReciente != null &&
         errorReciente.isNotEmpty;
-    final bandaErrorFuera = !heroeMuestraError &&
-        _det.error != null &&
-        _det.error!.isNotEmpty;
+    final bandaErrorFuera =
+        !heroeMuestraError && _det.error != null && _det.error!.isNotEmpty;
     // v1.0.14: tres estados claros en vez de binario ok/error
     // v1.1: icono Material en vez de emoji
     // v1.2.9+46: cinco estados (error, limbo, error reciente, pendiente, ok)
@@ -4613,8 +4646,7 @@ class _ColaScreenState extends State<ColaScreen> {
         appBar: appBarIron(context, 'Sincronización'),
         body: EstadoError(
           titulo: 'No se pudo cargar la cola',
-          detalle:
-              'La lectura local de la cola falló. Reintenta.',
+          detalle: 'La lectura local de la cola falló. Reintenta.',
           onReintentar: _cargar,
         ),
       );
@@ -4652,8 +4684,7 @@ class _ColaScreenState extends State<ColaScreen> {
               decoration: BoxDecoration(
                 color: Theme.of(context).cardColor,
                 borderRadius: BorderRadius.circular(20),
-                border:
-                    Border.all(color: Theme.of(context).dividerColor),
+                border: Border.all(color: Theme.of(context).dividerColor),
               ),
               child: ClipRRect(
                 borderRadius: BorderRadius.circular(20),
@@ -4669,13 +4700,12 @@ class _ColaScreenState extends State<ColaScreen> {
                           // 20): la sección «Qué falló» ya
                           // explica el qué y el cómo, y la
                           // lista de trabajo gana aire.
-                          padding: EdgeInsets.all(
-                              estadoSync == 'error' ? 12 : 20),
+                          padding:
+                              EdgeInsets.all(estadoSync == 'error' ? 12 : 20),
                           child: Column(
                             children: [
                               Container(
-                                padding: const EdgeInsets.all(
-                                    AppEspacio.md),
+                                padding: const EdgeInsets.all(AppEspacio.md),
                                 decoration: BoxDecoration(
                                   color: fondoEstado,
                                   shape: BoxShape.circle,
@@ -4688,8 +4718,7 @@ class _ColaScreenState extends State<ColaScreen> {
                               ),
                               if (cifraHeroe != null) ...[
                                 const SizedBox(height: 8),
-                                Text('$cifraHeroe',
-                                    style: AppTexto.display),
+                                Text('$cifraHeroe', style: AppTexto.display),
                               ],
                               const SizedBox(height: 8),
                               Text(
@@ -4700,8 +4729,7 @@ class _ColaScreenState extends State<ColaScreen> {
                               Text(
                                 subtitulo,
                                 style: AppTexto.cuerpo.copyWith(
-                                    color: AppColores.textoSecundario(
-                                        context)),
+                                    color: AppColores.textoSecundario(context)),
                                 textAlign: TextAlign.center,
                               ),
                               // v1.0.14: guía contextual según el estado
@@ -4711,8 +4739,8 @@ class _ColaScreenState extends State<ColaScreen> {
                                   'Se subirán automáticamente cuando haya conexión. '
                                   'Puedes seguir trabajando sin internet.',
                                   style: AppTexto.metadato.copyWith(
-                                      color: AppColores.textoSecundario(
-                                          context)),
+                                      color:
+                                          AppColores.textoSecundario(context)),
                                   textAlign: TextAlign.center,
                                 ),
                               ],
@@ -4727,19 +4755,16 @@ class _ColaScreenState extends State<ColaScreen> {
                               if (_sincronizando) ...[
                                 const SizedBox(height: 12),
                                 LinearProgressIndicator(
-                                  value: (_progresoSync?.actual !=
-                                              null &&
-                                          _progresoSync?.total !=
-                                              null &&
+                                  value: (_progresoSync?.actual != null &&
+                                          _progresoSync?.total != null &&
                                           _progresoSync!.total! > 0)
                                       ? _progresoSync!.actual! /
                                           _progresoSync!.total!
                                       : null,
-                                  valueColor:
-                                      AlwaysStoppedAnimation<Color>(
-                                          colorEstado),
-                                  backgroundColor: colorEstado
-                                      .withValues(alpha: 0.15),
+                                  valueColor: AlwaysStoppedAnimation<Color>(
+                                      colorEstado),
+                                  backgroundColor:
+                                      colorEstado.withValues(alpha: 0.15),
                                 ),
                               ],
                             ],
@@ -4754,8 +4779,7 @@ class _ColaScreenState extends State<ColaScreen> {
             const SizedBox(height: 16),
             // Botón sincronizar
             BotonPrimario(
-              texto:
-                  _sincronizando ? 'Sincronizando…' : 'Sincronizar ahora',
+              texto: _sincronizando ? 'Sincronizando…' : 'Sincronizar ahora',
               icono: Icons.sync_rounded,
               onPressed: _sincronizando ? null : _sincronizar,
             ),
@@ -4770,8 +4794,7 @@ class _ColaScreenState extends State<ColaScreen> {
               SizedBox(
                 width: double.infinity,
                 child: OutlinedButton.icon(
-                  icon: const Icon(Icons.rocket_launch_rounded,
-                      size: 18),
+                  icon: const Icon(Icons.rocket_launch_rounded, size: 18),
                   label: Text('Subir ahora ($_retenidas retenidas)'),
                   onPressed: _subirAhora,
                 ),
@@ -4791,8 +4814,8 @@ class _ColaScreenState extends State<ColaScreen> {
                 child: Text(
                   _progresoSync!.mensaje,
                   textAlign: TextAlign.center,
-                  style: AppTexto.secundario.copyWith(
-                      color: AppColores.textoSecundario(context)),
+                  style: AppTexto.secundario
+                      .copyWith(color: AppColores.textoSecundario(context)),
                 ),
               ),
             ],
@@ -4818,14 +4841,13 @@ class _ColaScreenState extends State<ColaScreen> {
                   // enviadas y no se descuenta nada; sus
                   // enviadas (enLimbo, ya filtradas por
                   // autor) se nombran igual.
-                  pendientes:
-                      totalPendiente - (_esDueno ? enLimbo : 0),
+                  pendientes: totalPendiente - (_esDueno ? enLimbo : 0),
                   esperandoConfirmacion: enLimbo,
                   fallidos: totalError,
                 ),
                 textAlign: TextAlign.center,
-                style: AppTexto.secundario.copyWith(
-                    color: AppColores.textoSecundario(context)),
+                style: AppTexto.secundario
+                    .copyWith(color: AppColores.textoSecundario(context)),
               ),
             ],
             // 1.39 (GD-03): la bajada atascada o atrasada
@@ -4859,19 +4881,18 @@ class _ColaScreenState extends State<ColaScreen> {
             // sube. El destino y los textos no cambian.
             if (estadoSync == 'ok' && _avisosCentro == 0)
               InkWell(
-                onTap: () => Navigator.of(context).push(RutaIron(
-                    builder: (_) => const CentroSyncScreen())),
+                onTap: () => Navigator.of(context)
+                    .push(RutaIron(builder: (_) => const CentroSyncScreen())),
                 borderRadius: BorderRadius.circular(AppRadio.lg),
                 child: Padding(
-                  padding: const EdgeInsets.symmetric(
-                      vertical: AppEspacio.sm),
+                  padding: const EdgeInsets.symmetric(vertical: AppEspacio.sm),
                   child: _filaPuertaCentro(context),
                 ),
               )
             else
               Tarjeta(
-                onTap: () => Navigator.of(context).push(RutaIron(
-                    builder: (_) => const CentroSyncScreen())),
+                onTap: () => Navigator.of(context)
+                    .push(RutaIron(builder: (_) => const CentroSyncScreen())),
                 child: _filaPuertaCentro(context),
               ),
             const SizedBox(height: 16),
@@ -4884,520 +4905,537 @@ class _ColaScreenState extends State<ColaScreen> {
             Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-            // 1.37 (137-31, CAMPO-G3): los fallidos PRIMERO
-            // y nombrados. El héroe suma CUATRO cubetas y
-            // hasta hoy solo las ops tenían filas — y solo
-            // dentro de la ventana de 30 de recientes —: el
-            // número no se podía reconciliar a simple vista
-            // y un fallo fuera de la ventana no se veía en
-            // ningún sitio. Esta sección nombra cada
-            // elemento con su motivo y su acción; su total
-            // es el mismo del aviso de arriba.
-            if (_totalFallidos > 0) ...[
-              const Text(
-                'Qué falló',
-                style: AppTexto.titulo,
-              ),
-              const SizedBox(height: 4),
-              Text(
-                _totalFallidos == 1
-                    ? 'Es el elemento del aviso de arriba: '
-                        'aquí está su motivo y su acción.'
-                    : 'Son los $_totalFallidos elementos del '
-                        'aviso de arriba: cada uno con su '
-                        'motivo y su acción.',
-                style: AppTexto.secundario,
-              ),
-              const SizedBox(height: 8),
-              for (final op in _fallidas) _filaFallidaOp(context, op),
-              for (final g in _fotosGrupos)
-                if (g.estadoConjunto == 'error')
-                  _filaFotoGrupo(context, g),
-              for (final c in _compError)
-                _filaComprobanteFallido(context, c),
-              for (final f in _fotosIncError)
-                _filaFotoIncidenciaFallida(context, f),
-              for (final inc in _incLocalesError)
-                _filaIncidenciaLocalFallida(context, inc),
-              // 1.38 (DES-BU-03): la frase del bloque de
-              // bloqueadas vive aquí cuando ese bloque se
-              // pliega por duplicado: las de revisión no se
-              // reintentan solas, y se dice una sola vez,
-              // junto a sus filas.
-              if (hayRevisionSinReintento) ...[
-                const SizedBox(height: 8),
-                const Text(
-                  'Las que necesitan revisión no se '
-                  'reintentarán solas.',
-                  style: AppTexto.secundario,
-                ),
-              ],
-              const SizedBox(height: 16),
-            ],
-            const Text(
-              'Operaciones recientes',
-              style: AppTexto.titulo,
-            ),
-            const SizedBox(height: 8),
-            if (_ops.isEmpty)
-              const EstadoVacio(
-                ilustracion: 'assets/vacio_cable.webp',
-                icono: Icons.inbox_rounded,
-                titulo: 'Sin operaciones todavía',
-                subtitulo:
-                    'Las operaciones pendientes aparecerán aquí.',
-              )
-            else if (recientes.isEmpty)
-              // 1.38 (DES-BU-03): hay operaciones, pero
-              // todas las recientes ya están nombradas en
-              // «Qué falló»: la sección lo dice en una
-              // línea en vez de repetir sus filas.
-              const Text(
-                'Las que fallaron están arriba, en «Qué falló».',
-                style: AppTexto.secundario,
-              )
-            else
-              ...recientes.map((op) {
-                final estado = '${op['estado']}';
-                final esPendiente = estado == 'pendiente';
-                final esError = estado == 'error';
-                // v1.3.1 (E6): rechazada y necesita_revision también
-                // son reintentables/cancelables.
-                final esBloqueada =
-                    estado == 'rechazada' || estado == 'necesita_revision';
-                final cancelable = esPendiente || esError || esBloqueada;
-                // 1.39 (Argón HB01R-01): «Reintentar» ya no se
-                // ofrece en revisión (la decide el dueño en el
-                // servidor; re-empujar no cambia el desenlace)
-                // ni en una rechazada por descarte DEFINITIVO
-                // del dueño (el servidor rebota el mismo
-                // op_uuid siempre). En ambos casos la fila
-                // conserva «Cancelar» y el detalle.
-                final puedeReintentar = esError ||
-                    (estado == 'rechazada' &&
-                        !esDescarteDefinitivoDueno(
-                            '${op['error'] ?? ''}'));
-                // v1.0.14: tiempo relativo para saber hace cuánto espera
-                // G41 (C2): para 'enviada' manda el sello de
-                // envío — textoEdadOpCola dice los dos tiempos.
-                final textoEdad = textoEdadOpCola(
-                  estado: estado,
-                  creadaTs: '${op['creada_ts'] ?? ''}',
-                  enviadaTs: op['enviada_ts'] == null
-                      ? null
-                      : '${op['enviada_ts']}',
-                );
-                return Padding(
-                  padding:
-                      const EdgeInsets.only(bottom: AppEspacio.sm),
-                  child: Container(
-                    decoration: BoxDecoration(
-                      color: AppColores.superficie(context),
-                      borderRadius:
-                          BorderRadius.circular(AppRadio.lg),
-                      border: Border.all(
-                        color: esError
-                            ? AppColores.error
-                                .withValues(alpha: 0.5)
-                            : esPendiente
-                                ? AppColores.naranja
-                                    .withValues(alpha: 0.5)
-                                : AppColores.exito
-                                    .withValues(alpha: 0.4),
-                        width: 1,
-                      ),
-                      // 1.29 D-18: valor exacto de la sombra de
-                      // tarjeta de la clase deprecada, en el sitio.
-                      boxShadow: [
-                        BoxShadow(
-                          color: (Theme.of(context).brightness ==
-                                      Brightness.dark
-                                  ? Colors.black
-                                  : Colors.grey)
-                              .withValues(
-                                  alpha: Theme.of(context).brightness ==
-                                          Brightness.dark
-                                      ? 0.4
-                                      : 0.12),
-                          blurRadius: 8,
-                          offset: const Offset(0, 2),
-                        ),
-                      ],
-                    ),
-                    // 1.29 (Oleada 6): Material propio y
-                    // transparente — el ListTile quedaba bajo
-                    // el DecoratedBox del Container sin un
-                    // Material intermedio: su tinta no se
-                    // pintaba y el chequeo del framework lo
-                    // marca como error.
-                    child: Material(
-                      type: MaterialType.transparency,
-                      child: ListTile(
-                      leading: Icon(_iconoEstado(estado),
-                          size: 26,
-                          color: _colorEstado(estado)),
-                    title: Text(
-                        _titulosOp['${op['op_uuid']}'] ?? tituloDeOp(op)),
-                    subtitle: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        // 1.39 (GD-06): la línea de
-                        // contexto de las recientes de
-                        // dinero (cliente · monto).
-                        if (_contextosOp['${op['op_uuid']}'] !=
-                            null)
-                          Text(
-                            _contextosOp['${op['op_uuid']}']!,
-                            style: AppTexto.metadato.copyWith(
-                                fontWeight: FontWeight.w600),
-                          ),
-                        Text(
-                          textoEdad,
-                          style: AppTexto.metadato,
-                        ),
-                        // 1.28 (M1-C5): la fila dice el MOTIVO en
-                        // lenguaje llano (explicacionOp), igual que
-                        // el bloque de bloqueadas y el detalle —
-                        // antes las filas rechazada/revisión no
-                        // enseñaban motivo alguno y las de error
-                        // solo el mensaje sin la acción.
-                        if ((esError || esBloqueada) &&
-                            op['error'] != null &&
-                            '${op['error']}'.isNotEmpty)
-                          Builder(
-                            builder: (context) {
-                              final expl = explicacionOp(
-                                  estado: estado,
-                                  error: '${op['error']}',
-                                  codigoError:
-                                      '${op['codigo_error'] ?? ''}',
-                                  hayInternet: _hayInternet);
-                              return Padding(
-                                padding:
-                                    const EdgeInsets.only(
-                                        top: AppEspacio.xs),
-                                child: Text(
-                                  expl.motivo,
-                                  style: AppTexto.metadato.copyWith(color: AppColores.error),
-                                ),
-                              );
-                            },
-                          ),
-                        // 1.29 (Oleada 6, FA-06): en la vista
-                        // del dueño, la op pendiente de OTRA
-                        // cuenta se etiqueta con su autor:
-                        // no sube con su sesión, sube cuando
-                        // él entre.
-                        if (esPendiente && _esDueno)
-                          Builder(builder: (context) {
-                            final et = etiquetaOpAjena(op,
-                                miActor: _miActor,
-                                miTelegramId: _miTelegramId,
-                                nombresPorTelegram:
-                                    _nombresPorTelegram);
-                            if (et == null) {
-                              return const SizedBox.shrink();
-                            }
-                            return Padding(
-                              padding: const EdgeInsets.only(
-                                  top: AppEspacio.xs),
-                              child: Text(
-                                et,
-                                style: AppTexto.secundario.copyWith(
-                                    fontWeight: FontWeight.w600),
-                              ),
-                            );
-                          }),
-                        if (esPendiente)
-                          Padding(
-                            padding:
-                                const EdgeInsets.only(top: AppEspacio.xs),
-                            child: Text(
-                              // G41 (C3): una retenida por
-                              // vencer no espera conexión —
-                              // espera su ventana de Deshacer
-                              // y sale sola. N141-04-03: la
-                              // pausa del candado no es esa
-                              // ventana, ni en su último
-                              // minuto.
-                              opRetenidaPorVencer(estado,
-                                      op['proximo_reintento'] == null
-                                          ? null
-                                          : '${op['proximo_reintento']}',
-                                      pausadaPorCandado:
-                                          opPausadaPorCandado(op[
-                                                      'resultado_servidor'] ==
-                                                  null
-                                              ? null
-                                              : '${op['resultado_servidor']}'))
-                                  ? 'Sale en unos segundos'
-                                  : 'Se subirá cuando haya conexión',
-                              style: AppTexto.secundario.copyWith(
-                                  color: AppColores
-                                      .textoSecundario(
-                                          context)),
-                            ),
-                          ),
-                      ],
-                    ),
-                    trailing: cancelable
-                        ? Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              if (puedeReintentar)
-                                IconButton(
-                                  tooltip: 'Reintentar',
-                                  icon: const Icon(Icons.refresh_rounded,
-                                      color: AppColores.info),
-                                  onPressed: () => _reenviar(op),
-                                ),
-                              IconButton(
-                                tooltip: 'Cancelar',
-                                icon: const Icon(Icons.cancel_rounded,
-                                    color: AppColores.error),
-                                onPressed: () => _cancelar(
-                                    '${op['op_uuid']}',
-                                    '${op['tipo']}'),
-                              ),
-                            ],
-                          )
-                        : _estadoChip(estado),
-                    onTap: () => _verDetalle(op),
-                    ),
-                    ),
+                // 1.37 (137-31, CAMPO-G3): los fallidos PRIMERO
+                // y nombrados. El héroe suma CUATRO cubetas y
+                // hasta hoy solo las ops tenían filas — y solo
+                // dentro de la ventana de 30 de recientes —: el
+                // número no se podía reconciliar a simple vista
+                // y un fallo fuera de la ventana no se veía en
+                // ningún sitio. Esta sección nombra cada
+                // elemento con su motivo y su acción; su total
+                // es el mismo del aviso de arriba.
+                // P-GES-14: la sección también sale cuando SOLO
+                // hay descartes por diseño (su total de fallos
+                // es 0 y el aviso de arriba no los cuenta).
+                if (_totalFallidos > 0 || _fallidasDiseno.isNotEmpty) ...[
+                  const Text(
+                    'Qué falló',
+                    style: AppTexto.titulo,
                   ),
-                );
-              }),
-            const SizedBox(height: 16),
-            // Cierre del lote 1.35: la cola de FOTOS va junto
-            // a la lista y ANTES del pliegue — es una cola de
-            // trabajo (contrato SP-04…SP-09 del panel 1.35),
-            // no un bloque auxiliar: dentro del pliegue sus
-            // filas quedaban tras dos pliegues, inalcanzables.
-            // v1.2.9+46 (Gemini): visibilidad de la cola de fotos.
-            // 1.39 (GD-07): la tarjeta solo sale si hay
-            // fotos por subir o su estado no se pudo
-            // verificar — con todo en orden era una tarjeta
-            // muerta permanente («Fotos · Al día» sin toque),
-            // contra la regla de ceros de la casa. Y fuera
-            // la tarjeta de fotos de incidencias en error:
-            // duplicaba «Qué falló».
-            if (_fotosPendientes + _fotosSubiendo > 0 ||
-                _fotosSinVerificar) ...[
-              _tarjetaFotos(context),
-              const SizedBox(height: 16),
-            ],
-            // SL-8 (G08-4, VIS aprobada por Jc): la LISTA de
-            // la cola manda — estadísticas, resumen en
-            // sencillo, bajada, banda de error, bloqueadas y
-            // la tarjeta de comprobantes van PLEGADOS tras
-            // este único control, que resume su estado
-            // (regla anti-regueros). Nacen plegados; ninguna
-            // función se pierde: todo sigue a un toque, y la
-            // puerta al Centro y el botón de sincronizar
-            // quedan fuera, accesibles. La cola de FOTOS va
-            // fuera del pliegue (cierre del lote: contrato
-            // SP-04…SP-09).
-            Tarjeta(
-              padding: EdgeInsets.zero,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  InkWell(
-                    onTap: () =>
-                        setState(() => _auxAbierto = !_auxAbierto),
-                    child: Padding(
-                      padding: const EdgeInsets.all(AppEspacio.lg),
-                      child: Row(
-                        children: [
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment:
-                                  CrossAxisAlignment.start,
+                  if (_totalFallidos > 0) ...[
+                    const SizedBox(height: 4),
+                    Text(
+                      _totalFallidos == 1
+                          ? 'Es el elemento del aviso de arriba: '
+                              'aquí está su motivo y su acción.'
+                          : 'Son los $_totalFallidos elementos del '
+                              'aviso de arriba: cada uno con su '
+                              'motivo y su acción.',
+                      style: AppTexto.secundario,
+                    ),
+                  ],
+                  const SizedBox(height: 8),
+                  for (final op in _fallidas) _filaFallidaOp(context, op),
+                  // P-GES-14: los descartes por diseño van en
+                  // su propio grupo, nombrados como lo que son
+                  // (no son fallos de subida).
+                  if (_fallidasDiseno.isNotEmpty) ...[
+                    const SizedBox(height: AppEspacio.sm),
+                    Text(
+                      'Descartadas por diseño (no son fallos)',
+                      style: AppTexto.secundario
+                          .copyWith(fontWeight: FontWeight.w700),
+                    ),
+                    const SizedBox(height: AppEspacio.sm),
+                    for (final op in _fallidasDiseno)
+                      _filaFallidaOp(context, op),
+                  ],
+                  for (final g in _fotosGrupos)
+                    if (g.estadoConjunto == 'error') _filaFotoGrupo(context, g),
+                  for (final c in _compError)
+                    _filaComprobanteFallido(context, c),
+                  for (final f in _fotosIncError)
+                    _filaFotoIncidenciaFallida(context, f),
+                  for (final inc in _incLocalesError)
+                    _filaIncidenciaLocalFallida(context, inc),
+                  // 1.38 (DES-BU-03): la frase del bloque de
+                  // bloqueadas vive aquí cuando ese bloque se
+                  // pliega por duplicado: las de revisión no se
+                  // reintentan solas, y se dice una sola vez,
+                  // junto a sus filas.
+                  if (hayRevisionSinReintento) ...[
+                    const SizedBox(height: 8),
+                    const Text(
+                      'Las que necesitan revisión no se '
+                      'reintentarán solas.',
+                      style: AppTexto.secundario,
+                    ),
+                  ],
+                  const SizedBox(height: 16),
+                ],
+                const Text(
+                  'Operaciones recientes',
+                  style: AppTexto.titulo,
+                ),
+                const SizedBox(height: 8),
+                if (_ops.isEmpty)
+                  const EstadoVacio(
+                    ilustracion: 'assets/vacio_cable.webp',
+                    icono: Icons.inbox_rounded,
+                    titulo: 'Sin operaciones todavía',
+                    subtitulo: 'Las operaciones pendientes aparecerán aquí.',
+                  )
+                else if (recientes.isEmpty)
+                  // 1.38 (DES-BU-03): hay operaciones, pero
+                  // todas las recientes ya están nombradas en
+                  // «Qué falló»: la sección lo dice en una
+                  // línea en vez de repetir sus filas.
+                  const Text(
+                    'Las que fallaron están arriba, en «Qué falló».',
+                    style: AppTexto.secundario,
+                  )
+                else
+                  ...recientes.map((op) {
+                    final estado = '${op['estado']}';
+                    final esPendiente = estado == 'pendiente';
+                    final esError = estado == 'error';
+                    // v1.3.1 (E6): rechazada y necesita_revision también
+                    // son reintentables/cancelables.
+                    final esBloqueada =
+                        estado == 'rechazada' || estado == 'necesita_revision';
+                    final cancelable = esPendiente || esError || esBloqueada;
+                    // 1.39 (Argón HB01R-01): «Reintentar» ya no se
+                    // ofrece en revisión (la decide el dueño en el
+                    // servidor; re-empujar no cambia el desenlace)
+                    // ni en una rechazada por descarte DEFINITIVO
+                    // del dueño (el servidor rebota el mismo
+                    // op_uuid siempre). En ambos casos la fila
+                    // conserva «Cancelar» y el detalle.
+                    final puedeReintentar = esError ||
+                        (estado == 'rechazada' &&
+                            !esDescarteDefinitivoDueno('${op['error'] ?? ''}'));
+                    // v1.0.14: tiempo relativo para saber hace cuánto espera
+                    // G41 (C2): para 'enviada' manda el sello de
+                    // envío — textoEdadOpCola dice los dos tiempos.
+                    final textoEdad = textoEdadOpCola(
+                      estado: estado,
+                      creadaTs: '${op['creada_ts'] ?? ''}',
+                      enviadaTs: op['enviada_ts'] == null
+                          ? null
+                          : '${op['enviada_ts']}',
+                    );
+                    return Padding(
+                      padding: const EdgeInsets.only(bottom: AppEspacio.sm),
+                      child: Container(
+                        decoration: BoxDecoration(
+                          color: AppColores.superficie(context),
+                          borderRadius: BorderRadius.circular(AppRadio.lg),
+                          border: Border.all(
+                            color: esError
+                                ? AppColores.error.withValues(alpha: 0.5)
+                                : esPendiente
+                                    ? AppColores.naranja.withValues(alpha: 0.5)
+                                    : AppColores.exito.withValues(alpha: 0.4),
+                            width: 1,
+                          ),
+                          // 1.29 D-18: valor exacto de la sombra de
+                          // tarjeta de la clase deprecada, en el sitio.
+                          boxShadow: [
+                            BoxShadow(
+                              color: (Theme.of(context).brightness ==
+                                          Brightness.dark
+                                      ? Colors.black
+                                      : Colors.grey)
+                                  .withValues(
+                                      alpha: Theme.of(context).brightness ==
+                                              Brightness.dark
+                                          ? 0.4
+                                          : 0.12),
+                              blurRadius: 8,
+                              offset: const Offset(0, 2),
+                            ),
+                          ],
+                        ),
+                        // 1.29 (Oleada 6): Material propio y
+                        // transparente — el ListTile quedaba bajo
+                        // el DecoratedBox del Container sin un
+                        // Material intermedio: su tinta no se
+                        // pintaba y el chequeo del framework lo
+                        // marca como error.
+                        child: Material(
+                          type: MaterialType.transparency,
+                          child: ListTile(
+                            leading: Icon(_iconoEstado(estado),
+                                size: 26, color: _colorEstado(estado)),
+                            title: Text(_titulosOp['${op['op_uuid']}'] ??
+                                tituloDeOp(op)),
+                            subtitle: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                const Text('Resumen y detalle',
-                                    style: AppTexto.subtitulo),
+                                // 1.39 (GD-06): la línea de
+                                // contexto de las recientes de
+                                // dinero (cliente · monto).
+                                if (_contextosOp['${op['op_uuid']}'] != null)
+                                  Text(
+                                    _contextosOp['${op['op_uuid']}']!,
+                                    style: AppTexto.metadato
+                                        .copyWith(fontWeight: FontWeight.w600),
+                                  ),
                                 Text(
-                                  _resumenAuxiliares(
-                                      tituloHeroe: titulo,
-                                      // G41 (C1): el mismo
-                                      // descuento que la línea
-                                      // de última sync — este
-                                      // subtítulo también dice
-                                      // «N por subir» y tampoco
-                                      // puede contar las ya
-                                      // enviadas.
-                                      totalPendiente: totalPendiente -
-                                          (_esDueno ? enLimbo : 0),
-                                      // 1.39 (GD-03): las
-                                      // bloqueadas que se
-                                      // quedan dentro se
-                                      // nombran fuera.
-                                      bloqueadasDentro:
-                                          (_bloqueadas.isNotEmpty &&
-                                                  !bloqueadasYaNombradas)
-                                              ? _bloqueadas.length
-                                              : 0),
-                                  style: AppTexto.minuscula.copyWith(
-                                      color: AppColores
-                                          .textoSecundario(context)),
+                                  textoEdad,
+                                  style: AppTexto.metadato,
                                 ),
+                                // 1.28 (M1-C5): la fila dice el MOTIVO en
+                                // lenguaje llano (explicacionOp), igual que
+                                // el bloque de bloqueadas y el detalle —
+                                // antes las filas rechazada/revisión no
+                                // enseñaban motivo alguno y las de error
+                                // solo el mensaje sin la acción.
+                                if ((esError || esBloqueada) &&
+                                    op['error'] != null &&
+                                    '${op['error']}'.isNotEmpty)
+                                  Builder(
+                                    builder: (context) {
+                                      final expl = explicacionOp(
+                                          estado: estado,
+                                          error: '${op['error']}',
+                                          codigoError:
+                                              '${op['codigo_error'] ?? ''}',
+                                          hayInternet: _hayInternet,
+                                          esDueno: _esDueno);
+                                      return Padding(
+                                        padding: const EdgeInsets.only(
+                                            top: AppEspacio.xs),
+                                        child: Text(
+                                          expl.motivo,
+                                          style: AppTexto.metadato.copyWith(
+                                              color: AppColores.error),
+                                        ),
+                                      );
+                                    },
+                                  ),
+                                // 1.29 (Oleada 6, FA-06): en la vista
+                                // del dueño, la op pendiente de OTRA
+                                // cuenta se etiqueta con su autor:
+                                // no sube con su sesión, sube cuando
+                                // él entre.
+                                if (esPendiente && _esDueno)
+                                  Builder(builder: (context) {
+                                    final et = etiquetaOpAjena(op,
+                                        miActor: _miActor,
+                                        miTelegramId: _miTelegramId,
+                                        nombresPorTelegram:
+                                            _nombresPorTelegram);
+                                    if (et == null) {
+                                      return const SizedBox.shrink();
+                                    }
+                                    return Padding(
+                                      padding: const EdgeInsets.only(
+                                          top: AppEspacio.xs),
+                                      child: Text(
+                                        et,
+                                        style: AppTexto.secundario.copyWith(
+                                            fontWeight: FontWeight.w600),
+                                      ),
+                                    );
+                                  }),
+                                if (esPendiente)
+                                  Padding(
+                                    padding: const EdgeInsets.only(
+                                        top: AppEspacio.xs),
+                                    child: Text(
+                                      // G41 (C3): una retenida por
+                                      // vencer no espera conexión —
+                                      // espera su ventana de Deshacer
+                                      // y sale sola. N141-04-03: la
+                                      // pausa del candado no es esa
+                                      // ventana, ni en su último
+                                      // minuto.
+                                      opRetenidaPorVencer(
+                                              estado,
+                                              op['proximo_reintento'] == null
+                                                  ? null
+                                                  : '${op['proximo_reintento']}',
+                                              pausadaPorCandado: opPausadaPorCandado(
+                                                  op['resultado_servidor'] ==
+                                                          null
+                                                      ? null
+                                                      : '${op['resultado_servidor']}'))
+                                          ? 'Sale en unos segundos'
+                                          : 'Se subirá cuando haya conexión',
+                                      style: AppTexto.secundario.copyWith(
+                                          color: AppColores.textoSecundario(
+                                              context)),
+                                    ),
+                                  ),
+                              ],
+                            ),
+                            trailing: cancelable
+                                ? Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      if (puedeReintentar)
+                                        IconButton(
+                                          tooltip: 'Reintentar',
+                                          icon: const Icon(
+                                              Icons.refresh_rounded,
+                                              color: AppColores.info),
+                                          onPressed: () => _reenviar(op),
+                                        ),
+                                      IconButton(
+                                        tooltip: 'Cancelar',
+                                        icon: const Icon(Icons.cancel_rounded,
+                                            color: AppColores.error),
+                                        onPressed: () => _cancelar(
+                                            '${op['op_uuid']}',
+                                            '${op['tipo']}'),
+                                      ),
+                                    ],
+                                  )
+                                : _estadoChip(estado),
+                            onTap: () => _verDetalle(op),
+                          ),
+                        ),
+                      ),
+                    );
+                  }),
+                const SizedBox(height: 16),
+                // Cierre del lote 1.35: la cola de FOTOS va junto
+                // a la lista y ANTES del pliegue — es una cola de
+                // trabajo (contrato SP-04…SP-09 del panel 1.35),
+                // no un bloque auxiliar: dentro del pliegue sus
+                // filas quedaban tras dos pliegues, inalcanzables.
+                // v1.2.9+46 (Gemini): visibilidad de la cola de fotos.
+                // 1.39 (GD-07): la tarjeta solo sale si hay
+                // fotos por subir o su estado no se pudo
+                // verificar — con todo en orden era una tarjeta
+                // muerta permanente («Fotos · Al día» sin toque),
+                // contra la regla de ceros de la casa. Y fuera
+                // la tarjeta de fotos de incidencias en error:
+                // duplicaba «Qué falló».
+                if (_fotosPendientes + _fotosSubiendo > 0 ||
+                    _fotosSinVerificar) ...[
+                  _tarjetaFotos(context),
+                  const SizedBox(height: 16),
+                ],
+                // SL-8 (G08-4, VIS aprobada por Jc): la LISTA de
+                // la cola manda — estadísticas, resumen en
+                // sencillo, bajada, banda de error, bloqueadas y
+                // la tarjeta de comprobantes van PLEGADOS tras
+                // este único control, que resume su estado
+                // (regla anti-regueros). Nacen plegados; ninguna
+                // función se pierde: todo sigue a un toque, y la
+                // puerta al Centro y el botón de sincronizar
+                // quedan fuera, accesibles. La cola de FOTOS va
+                // fuera del pliegue (cierre del lote: contrato
+                // SP-04…SP-09).
+                Tarjeta(
+                  padding: EdgeInsets.zero,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      InkWell(
+                        onTap: () => setState(() => _auxAbierto = !_auxAbierto),
+                        child: Padding(
+                          padding: const EdgeInsets.all(AppEspacio.lg),
+                          child: Row(
+                            children: [
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    const Text('Resumen y detalle',
+                                        style: AppTexto.subtitulo),
+                                    Text(
+                                      _resumenAuxiliares(
+                                          tituloHeroe: titulo,
+                                          // G41 (C1): el mismo
+                                          // descuento que la línea
+                                          // de última sync — este
+                                          // subtítulo también dice
+                                          // «N por subir» y tampoco
+                                          // puede contar las ya
+                                          // enviadas.
+                                          totalPendiente: totalPendiente -
+                                              (_esDueno ? enLimbo : 0),
+                                          // 1.39 (GD-03): las
+                                          // bloqueadas que se
+                                          // quedan dentro se
+                                          // nombran fuera.
+                                          bloqueadasDentro:
+                                              (_bloqueadas.isNotEmpty &&
+                                                      !bloqueadasYaNombradas)
+                                                  ? _bloqueadas.length
+                                                  : 0),
+                                      style: AppTexto.minuscula.copyWith(
+                                          color: AppColores.textoSecundario(
+                                              context)),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              Icon(
+                                  _auxAbierto
+                                      ? Icons.expand_less_rounded
+                                      : Icons.expand_more_rounded,
+                                  color: AppColores.textoSecundario(context)),
+                            ],
+                          ),
+                        ),
+                      ),
+                      ClipRect(
+                        child: Align(
+                          key: const ValueKey('sl8-auxiliares'),
+                          alignment: Alignment.topCenter,
+                          heightFactor: _auxAbierto ? 1.0 : 0.0,
+                          child: Padding(
+                            padding: const EdgeInsets.fromLTRB(
+                                AppEspacio.lg, 0, AppEspacio.lg, AppEspacio.lg),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                // 1.37 (CAMPO-G4): fuera las tarjetas de
+                                // estadísticas «Bajados/Subidos · Total: …» —
+                                // conteos de diagnóstico en jerga («Total:
+                                // 1286» no dice 1286 qué) que además se
+                                // contradecían con el resto de la pantalla.
+                                // No se reponen en ninguna zona nueva; el
+                                // estado se dice una sola vez y en comprensible
+                                // (la línea «Última sincronización: …» bajo el
+                                // botón de sincronizar, textoLineaUltimaSync).
+                                // v1.12.0 (E1): la cola en sencillo — cuántas, de qué
+                                // y desde cuándo (totales reales, no solo la lista
+                                // visible que tiene límite). Sin operaciones, lo dice.
+                                _tarjetaColaEnSencillo(),
+                                // 1.39 (GD-03): la tarjeta de bajada (Yunque B,
+                                // YB-SYNC-01/02) y la banda del error de corrida
+                                // salieron de este pliegue al primer nivel, bajo
+                                // el botón de sincronizar: aquí dentro eran
+                                // invisibles con el pliegue cerrado.
+                                // 1.39 (GD-08): el espaciador que separaba la
+                                // cola en sencillo del bloque de bloqueadas
+                                // vive ahora DENTRO del if de ese bloque: fuera
+                                // dejaba 16 px muertos cuando el bloque no
+                                // salía.
+                                // v1.2.5 (D15): bloqueadas que necesitan revisión manual.
+                                // 1.38 (DES-BU-03): si todas las bloqueadas ya
+                                // están nombradas en «Qué falló», el bloque no
+                                // sale (sería la tercera presentación del mismo
+                                // fallo); su frase vive en la sección de arriba.
+                                if (_bloqueadas.isNotEmpty &&
+                                    !bloqueadasYaNombradas) ...[
+                                  const SizedBox(height: 16),
+                                  Container(
+                                    padding:
+                                        const EdgeInsets.all(AppEspacio.lg),
+                                    decoration: BoxDecoration(
+                                      color: AppColores.error
+                                          .withValues(alpha: 0.08),
+                                      borderRadius:
+                                          BorderRadius.circular(AppRadio.lg),
+                                      border: Border.all(
+                                          color: AppColores.error
+                                              .withValues(alpha: 0.3)),
+                                    ),
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Row(
+                                          children: [
+                                            const Icon(
+                                                Icons.warning_amber_rounded,
+                                                color: AppColores.error),
+                                            const SizedBox(width: 8),
+                                            Expanded(
+                                              child: Text(
+                                                '${_bloqueadas.length} necesitan revisión',
+                                                style: AppTexto.titulo.copyWith(
+                                                    color: AppColores.error),
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                        const SizedBox(height: 8),
+                                        const Text(
+                                          'Estas operaciones no se pudieron enviar. '
+                                          'No se reintentarán solas.',
+                                          style: AppTexto.secundario,
+                                        ),
+                                        const SizedBox(height: 8),
+                                        for (final b in _bloqueadas)
+                                          ListTile(
+                                            dense: true,
+                                            contentPadding: EdgeInsets.zero,
+                                            leading: const Icon(
+                                                Icons.block_rounded,
+                                                size: 20),
+                                            // 1.39 (GD-09): el título de la
+                                            // bloqueada es el de su op
+                                            // (tituloDeOp, con su payload), no
+                                            // el tipo crudo («pago_mensual»).
+                                            title: Text(tituloDeOp(b),
+                                                style: AppTexto.cuerpo),
+                                            // 1.28 (M1-C5): antes el subtítulo era el
+                                            // código y el error CRUDOS; ahora motivo y
+                                            // acción en lenguaje llano (explicacionOp),
+                                            // para distinguir de un vistazo «cliente
+                                            // borrado» de «sin conexión».
+                                            subtitle:
+                                                Builder(builder: (context) {
+                                              final e = explicacionOp(
+                                                  estado:
+                                                      '${b['estado'] ?? 'rechazada'}',
+                                                  error: '${b['error'] ?? ''}',
+                                                  codigoError:
+                                                      '${b['codigo_error'] ?? ''}',
+                                                  hayInternet: _hayInternet,
+                                                  esDueno: _esDueno);
+                                              return Text(
+                                                  e.accion.isEmpty
+                                                      ? e.motivo
+                                                      : '${e.motivo} ${e.accion}',
+                                                  style: AppTexto.secundario,
+                                                  maxLines: 3,
+                                                  overflow:
+                                                      TextOverflow.ellipsis);
+                                            }),
+                                            // 1.39 (Argón HB01R-01): la bloqueada
+                                            // está en revisión del dueño — su
+                                            // «Reintentar» era el mismo re-empuje
+                                            // inútil de la fila de «Qué falló» (y
+                                            // el primer paso del ciclo tras un
+                                            // descarte definitivo). Su acción es
+                                            // descartarla en local, como en su
+                                            // fila principal.
+                                            trailing: TextButton(
+                                              onPressed: () => _cancelar(
+                                                  b['op_uuid'] as String,
+                                                  '${b['tipo'] ?? ''}'),
+                                              child: const Text('Cancelar',
+                                                  style: TextStyle(
+                                                      color: AppColores.error)),
+                                            ),
+                                          ),
+                                      ],
+                                    ),
+                                  ),
+                                  const SizedBox(height: 16),
+                                ],
+                                // 1.39 (GD-07): fuera la tarjeta de
+                                // comprobantes en error de este pliegue:
+                                // duplicaba las filas de «Qué falló».
+                                // 1.39 (GD-08): y fuera el espaciador que la
+                                // seguía, ya sin bloque al que separar: eran
+                                // 16 px muertos al pie del pliegue.
                               ],
                             ),
                           ),
-                          Icon(
-                              _auxAbierto
-                                  ? Icons.expand_less_rounded
-                                  : Icons.expand_more_rounded,
-                              color: AppColores.textoSecundario(
-                                  context)),
-                        ],
+                        ),
                       ),
-                    ),
+                    ],
                   ),
-                  ClipRect(
-                    child: Align(
-                      key: const ValueKey('sl8-auxiliares'),
-                      alignment: Alignment.topCenter,
-                      heightFactor: _auxAbierto ? 1.0 : 0.0,
-                      child: Padding(
-                        padding: const EdgeInsets.fromLTRB(
-                            AppEspacio.lg,
-                            0,
-                            AppEspacio.lg,
-                            AppEspacio.lg),
-                        child: Column(
-                          crossAxisAlignment:
-                              CrossAxisAlignment.stretch,
-                          children: [
-            // 1.37 (CAMPO-G4): fuera las tarjetas de
-            // estadísticas «Bajados/Subidos · Total: …» —
-            // conteos de diagnóstico en jerga («Total:
-            // 1286» no dice 1286 qué) que además se
-            // contradecían con el resto de la pantalla.
-            // No se reponen en ninguna zona nueva; el
-            // estado se dice una sola vez y en comprensible
-            // (la línea «Última sincronización: …» bajo el
-            // botón de sincronizar, textoLineaUltimaSync).
-            // v1.12.0 (E1): la cola en sencillo — cuántas, de qué
-            // y desde cuándo (totales reales, no solo la lista
-            // visible que tiene límite). Sin operaciones, lo dice.
-            _tarjetaColaEnSencillo(),
-            // 1.39 (GD-03): la tarjeta de bajada (Yunque B,
-            // YB-SYNC-01/02) y la banda del error de corrida
-            // salieron de este pliegue al primer nivel, bajo
-            // el botón de sincronizar: aquí dentro eran
-            // invisibles con el pliegue cerrado.
-            // 1.39 (GD-08): el espaciador que separaba la
-            // cola en sencillo del bloque de bloqueadas
-            // vive ahora DENTRO del if de ese bloque: fuera
-            // dejaba 16 px muertos cuando el bloque no
-            // salía.
-            // v1.2.5 (D15): bloqueadas que necesitan revisión manual.
-            // 1.38 (DES-BU-03): si todas las bloqueadas ya
-            // están nombradas en «Qué falló», el bloque no
-            // sale (sería la tercera presentación del mismo
-            // fallo); su frase vive en la sección de arriba.
-            if (_bloqueadas.isNotEmpty && !bloqueadasYaNombradas) ...[
-              const SizedBox(height: 16),
-              Container(
-                padding: const EdgeInsets.all(AppEspacio.lg),
-                decoration: BoxDecoration(
-                  color: AppColores.error.withValues(alpha: 0.08),
-                  borderRadius: BorderRadius.circular(AppRadio.lg),
-                  border: Border.all(
-                      color: AppColores.error.withValues(alpha: 0.3)),
                 ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        const Icon(Icons.warning_amber_rounded,
-                            color: AppColores.error),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: Text(
-                            '${_bloqueadas.length} necesitan revisión',
-                            style: AppTexto.titulo.copyWith(
-                                color: AppColores.error),
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 8),
-                    const Text(
-                      'Estas operaciones no se pudieron enviar. '
-                      'No se reintentarán solas.',
-                      style: AppTexto.secundario,
-                    ),
-                    const SizedBox(height: 8),
-                    for (final b in _bloqueadas)
-                      ListTile(
-                        dense: true,
-                        contentPadding: EdgeInsets.zero,
-                        leading: const Icon(Icons.block_rounded, size: 20),
-                        // 1.39 (GD-09): el título de la
-                        // bloqueada es el de su op
-                        // (tituloDeOp, con su payload), no
-                        // el tipo crudo («pago_mensual»).
-                        title: Text(tituloDeOp(b),
-                            style: AppTexto.cuerpo),
-                        // 1.28 (M1-C5): antes el subtítulo era el
-                        // código y el error CRUDOS; ahora motivo y
-                        // acción en lenguaje llano (explicacionOp),
-                        // para distinguir de un vistazo «cliente
-                        // borrado» de «sin conexión».
-                        subtitle: Builder(builder: (context) {
-                          final e = explicacionOp(
-                              estado: '${b['estado'] ?? 'rechazada'}',
-                              error: '${b['error'] ?? ''}',
-                              codigoError: '${b['codigo_error'] ?? ''}',
-                              hayInternet: _hayInternet);
-                          return Text(
-                              e.accion.isEmpty
-                                  ? e.motivo
-                                  : '${e.motivo} ${e.accion}',
-                              style: AppTexto.secundario,
-                              maxLines: 3,
-                              overflow: TextOverflow.ellipsis);
-                        }),
-                        // 1.39 (Argón HB01R-01): la bloqueada
-                        // está en revisión del dueño — su
-                        // «Reintentar» era el mismo re-empuje
-                        // inútil de la fila de «Qué falló» (y
-                        // el primer paso del ciclo tras un
-                        // descarte definitivo). Su acción es
-                        // descartarla en local, como en su
-                        // fila principal.
-                        trailing: TextButton(
-                          onPressed: () => _cancelar(
-                              b['op_uuid'] as String,
-                              '${b['tipo'] ?? ''}'),
-                          child: const Text('Cancelar',
-                              style:
-                                  TextStyle(color: AppColores.error)),
-                        ),
-                      ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 16),
-            ],
-            // 1.39 (GD-07): fuera la tarjeta de
-            // comprobantes en error de este pliegue:
-            // duplicaba las filas de «Qué falló».
-            // 1.39 (GD-08): y fuera el espaciador que la
-            // seguía, ya sin bloque al que separar: eran
-            // 16 px muertos al pie del pliegue.
-                          ],
-                        ),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
               ],
             ),
           ],
@@ -5419,8 +5457,6 @@ class _ColaScreenState extends State<ColaScreen> {
   /// Chip de estado para operaciones (v1.0.9.1).
   /// v1.3.4: delega en la funcion top-level [chipEstadoOp].
   Widget _estadoChip(String estado) => chipEstadoOp(estado);
-
-
 }
 
 /// v1.3.4: tipo de detalle ampliable de sincronización.
@@ -5527,8 +5563,7 @@ class _DetalleSyncScreenState extends State<DetalleSyncScreen> {
   Future<void> _cargarSubidos() async {
     // 1.32 (O2F2S, M1): diario primero.
     try {
-      final corrida =
-          await DiarioSync.instance.ultimaCorridaConOps();
+      final corrida = await DiarioSync.instance.ultimaCorridaConOps();
       if (corrida != null) {
         final opsD = await DiarioSync.instance.opsDe(corrida.id);
         if (opsD.isNotEmpty) {
@@ -5536,6 +5571,12 @@ class _DetalleSyncScreenState extends State<DetalleSyncScreen> {
           setState(() {
             _opsDiario = opsD;
             _corridaDiarioTxt = _txtCorrida(corrida);
+            // P-GES-15 (B02-P19): la fuente que no manda
+            // se limpia — sin esto, una recarga posterior
+            // que cayera al respaldo pintaba el diario
+            // VIEJO de la carga anterior.
+            _ops = [];
+            _detallesPorOp = {};
             _cargando = false;
           });
           return;
@@ -5545,8 +5586,7 @@ class _DetalleSyncScreenState extends State<DetalleSyncScreen> {
     final uuids = parsearUuidsPush(
         await LocalDb.instance.getMeta('ultimo_push_op_uuids'));
     final ts = await LocalDb.instance.getMeta('ultimo_push_ts');
-    final detalleTs =
-        await LocalDb.instance.getMeta('ultimo_push_detalle_ts');
+    final detalleTs = await LocalDb.instance.getMeta('ultimo_push_detalle_ts');
     final ops = await LocalDb.instance.opsPorUuids(uuids);
     // D-17 (1.21): los detalles se resuelven en paralelo, no
     // en serie op a op (las latencias se sumaban).
@@ -5563,6 +5603,9 @@ class _DetalleSyncScreenState extends State<DetalleSyncScreen> {
       _detallesPorOp = detalles;
       _pushTs = ts;
       _pushDetalleTs = detalleTs;
+      // P-GES-15 (B02-P19): fuera el diario de la carga
+      // anterior — esta recarga manda el respaldo.
+      _opsDiario = null;
       _cargando = false;
     });
   }
@@ -5570,16 +5613,15 @@ class _DetalleSyncScreenState extends State<DetalleSyncScreen> {
   Future<void> _cargarBajados() async {
     // 1.32 (O2F2S, M1): diario primero.
     try {
-      final corrida =
-          await DiarioSync.instance.ultimaCorridaConTablas();
+      final corrida = await DiarioSync.instance.ultimaCorridaConTablas();
       if (corrida != null) {
-        final tablasD =
-            await DiarioSync.instance.tablasDe(corrida.id);
+        final tablasD = await DiarioSync.instance.tablasDe(corrida.id);
         if (tablasD.isNotEmpty) {
           if (!mounted) return;
           setState(() {
             _tablasDiario = tablasD;
             _corridaDiarioTxt = _txtCorrida(corrida);
+            _detallePull = {};
             _cargando = false;
           });
           return;
@@ -5588,14 +5630,15 @@ class _DetalleSyncScreenState extends State<DetalleSyncScreen> {
     } catch (_) {}
     final detalle = parsearDetallePull(
         await LocalDb.instance.getMeta('ultimo_pull_detalle'));
-    final detalleTs =
-        await LocalDb.instance.getMeta('ultimo_pull_detalle_ts');
+    final detalleTs = await LocalDb.instance.getMeta('ultimo_pull_detalle_ts');
     final pullTs = await LocalDb.instance.getMeta('ultimo_pull_ts');
     if (!mounted) return;
     setState(() {
       _detallePull = detalle;
       _detalleTs = detalleTs;
       _pullTs = pullTs;
+      // P-GES-15 (B02-P19): fuera el diario viejo.
+      _tablasDiario = null;
       _cargando = false;
     });
   }
@@ -5651,13 +5694,12 @@ class _DetalleSyncScreenState extends State<DetalleSyncScreen> {
         mainAxisSize: MainAxisSize.min,
         children: [
           Icon(Icons.inbox_rounded,
-              size: 48,
-              color: AppColores.textoSecundario(context)),
+              size: 48, color: AppColores.textoSecundario(context)),
           const SizedBox(height: 12),
           Text(
             'Sin registros en este ciclo',
-            style: AppTexto.subtitulo.copyWith(
-                color: AppColores.textoSecundario(context)),
+            style: AppTexto.subtitulo
+                .copyWith(color: AppColores.textoSecundario(context)),
           ),
         ],
       ),
@@ -5691,30 +5733,31 @@ class _DetalleSyncScreenState extends State<DetalleSyncScreen> {
         if (i == 1) {
           return mostrarBanner
               ? Container(
-            margin: const EdgeInsets.only(bottom: AppEspacio.md, top: AppEspacio.sm),
-            padding: const EdgeInsets.all(AppEspacio.md),
-            decoration: BoxDecoration(
-              color: AppColores.info.withValues(alpha: 0.12),
-              borderRadius: BorderRadius.circular(AppRadio.md),
-              border: Border.all(
-                  color: AppColores.info.withValues(alpha: 0.4)),
-            ),
-            child: Row(
-              children: [
-                const Icon(Icons.info_rounded,
-                    size: 20, color: AppColores.info),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    'Sin envíos en el último chequeo '
-                    '(${_fmtHoraCorta(_pushTs)}). Mostrando datos del lote '
-                    'anterior (${_fmtHoraCorta(_pushDetalleTs)}).',
-                    style: AppTexto.minuscula,
+                  margin: const EdgeInsets.only(
+                      bottom: AppEspacio.md, top: AppEspacio.sm),
+                  padding: const EdgeInsets.all(AppEspacio.md),
+                  decoration: BoxDecoration(
+                    color: AppColores.info.withValues(alpha: 0.12),
+                    borderRadius: BorderRadius.circular(AppRadio.md),
+                    border: Border.all(
+                        color: AppColores.info.withValues(alpha: 0.4)),
                   ),
-                ),
-              ],
-            ),
-          )
+                  child: Row(
+                    children: [
+                      const Icon(Icons.info_rounded,
+                          size: 20, color: AppColores.info),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          'Sin envíos en el último chequeo '
+                          '(${_fmtHoraCorta(_pushTs)}). Mostrando datos del lote '
+                          'anterior (${_fmtHoraCorta(_pushDetalleTs)}).',
+                          style: AppTexto.minuscula,
+                        ),
+                      ),
+                    ],
+                  ),
+                )
               : const SizedBox(height: 12);
         }
         return _tarjetaOp(_ops[i - 2]);
@@ -5783,38 +5826,38 @@ class _DetalleSyncScreenState extends State<DetalleSyncScreen> {
         if (i == 1) {
           return mostrarBanner
               ? Container(
-            margin: const EdgeInsets.only(bottom: AppEspacio.md, top: AppEspacio.sm),
-            padding: const EdgeInsets.all(AppEspacio.md),
-            decoration: BoxDecoration(
-              color: AppColores.info.withValues(alpha: 0.12),
-              borderRadius: BorderRadius.circular(AppRadio.md),
-              border: Border.all(
-                  color: AppColores.info.withValues(alpha: 0.4)),
-            ),
-            child: Row(
-              children: [
-                const Icon(Icons.info_rounded,
-                    size: 20, color: AppColores.info),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    'Sin cambios en el último chequeo '
-                    '(${_fmtHoraCorta(_pullTs)}). Mostrando datos del lote '
-                    'anterior (${_fmtHoraCorta(_detalleTs)}).',
-                    style: AppTexto.minuscula,
+                  margin: const EdgeInsets.only(
+                      bottom: AppEspacio.md, top: AppEspacio.sm),
+                  padding: const EdgeInsets.all(AppEspacio.md),
+                  decoration: BoxDecoration(
+                    color: AppColores.info.withValues(alpha: 0.12),
+                    borderRadius: BorderRadius.circular(AppRadio.md),
+                    border: Border.all(
+                        color: AppColores.info.withValues(alpha: 0.4)),
                   ),
-                ),
-              ],
-            ),
-          )
+                  child: Row(
+                    children: [
+                      const Icon(Icons.info_rounded,
+                          size: 20, color: AppColores.info),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          'Sin cambios en el último chequeo '
+                          '(${_fmtHoraCorta(_pullTs)}). Mostrando datos del lote '
+                          'anterior (${_fmtHoraCorta(_detalleTs)}).',
+                          style: AppTexto.minuscula,
+                        ),
+                      ),
+                    ],
+                  ),
+                )
               : const SizedBox(height: 12);
         }
         final e = entradas[i - 2];
         return Card(
           margin: const EdgeInsets.only(bottom: AppEspacio.sm),
           child: ListTile(
-            leading:
-                const Icon(Icons.download_rounded, color: AppColores.info),
+            leading: const Icon(Icons.download_rounded, color: AppColores.info),
             title: Text(kEtiquetasTablaSync[e.key] ?? e.key),
             trailing: Text(
               '${e.value}',
@@ -5850,40 +5893,38 @@ class _DetalleSyncScreenState extends State<DetalleSyncScreen> {
           }
           return Padding(
             padding: const EdgeInsets.only(bottom: AppEspacio.sm),
-            child:
-                Text(_corridaDiarioTxt!, style: AppTexto.subtitulo),
+            child: Text(_corridaDiarioTxt!, style: AppTexto.subtitulo),
           );
         }
         final op = ops[i - 1];
         return Card(
-              margin: const EdgeInsets.only(bottom: AppEspacio.sm),
-              child: ListTile(
-                title: Text(op.resumen ?? describirTipoOp(op.tipo)),
-                subtitle: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    // (1.36 H-B4 136-933) el tipo no se
-                    // repite cuando el título ya lo dice.
-                    if (op.resumen != null &&
-                        op.resumen != describirTipoOp(op.tipo))
-                      Text(describirTipoOp(op.tipo)),
-                    if (op.motivo != null && op.motivo!.isNotEmpty)
-                      Padding(
-                        padding:
-                            const EdgeInsets.only(top: AppEspacio.xs),
-                        child: Text(
-                          op.motivo!,
-                          style: AppTexto.minuscula.copyWith(
-                              color: op.resultado == 'rechazada'
-                                  ? AppColores.error
-                                  : AppColores.alerta),
-                        ),
-                      ),
-                  ],
-                ),
-                trailing: chipEstadoOp(estadoChip(op.resultado)),
-              ),
-            );
+          margin: const EdgeInsets.only(bottom: AppEspacio.sm),
+          child: ListTile(
+            title: Text(op.resumen ?? describirTipoOp(op.tipo)),
+            subtitle: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                // (1.36 H-B4 136-933) el tipo no se
+                // repite cuando el título ya lo dice.
+                if (op.resumen != null &&
+                    op.resumen != describirTipoOp(op.tipo))
+                  Text(describirTipoOp(op.tipo)),
+                if (op.motivo != null && op.motivo!.isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.only(top: AppEspacio.xs),
+                    child: Text(
+                      op.motivo!,
+                      style: AppTexto.minuscula.copyWith(
+                          color: op.resultado == 'rechazada'
+                              ? AppColores.error
+                              : AppColores.alerta),
+                    ),
+                  ),
+              ],
+            ),
+            trailing: chipEstadoOp(estadoChip(op.resultado)),
+          ),
+        );
       },
     );
   }
@@ -5891,8 +5932,12 @@ class _DetalleSyncScreenState extends State<DetalleSyncScreen> {
   /// 1.32 (O2F2S, M1): Bajados desde el DIARIO — por tabla:
   /// nuevas (aplicadas), vistas y eliminadas (tumbas).
   Widget _buildBajadosDiario() {
+    // P-GES-15 (1.48, B02-P19): las tablas de SOLO VISTAS
+    // también se listan — antes el filtro las hacía
+    // invisibles y la corrida parecía no haberlas tocado;
+    // se cuentan como «Recibido sin cambio».
     final tablas = _tablasDiario!
-        .where((t) => t.aplicadas > 0 || t.tumbas > 0)
+        .where((t) => t.aplicadas > 0 || t.tumbas > 0 || t.recibidas > 0)
         .toList();
     if (tablas.isEmpty) return _placeholder();
     // P-6: builder, como las demás pestañas del detalle.
@@ -5906,35 +5951,40 @@ class _DetalleSyncScreenState extends State<DetalleSyncScreen> {
           }
           return Padding(
             padding: const EdgeInsets.only(bottom: AppEspacio.sm),
-            child:
-                Text(_corridaDiarioTxt!, style: AppTexto.subtitulo),
+            child: Text(_corridaDiarioTxt!, style: AppTexto.subtitulo),
           );
         }
         final t = tablas[i - 1];
         return Card(
-            margin: const EdgeInsets.only(bottom: AppEspacio.sm),
-            child: ListTile(
-              leading:
-                  const Icon(Icons.download_rounded, color: AppColores.info),
-              title: Text(kEtiquetasTablaSync[t.tabla] ??
-                  SyncEngine.nombreAmigableTabla(t.tabla)),
-              // (1.36 H-B4 136-933) las «vistas» también
-              // se cuentan (recibidas sin cambio).
-              subtitle: (t.recibidas > 0 || t.tumbas > 0)
-                  ? Text([
-                      if (t.recibidas > 0)
-                        '${t.recibidas} ${t.recibidas == 1 ? 'vista' : 'vistas'}',
-                      if (t.tumbas > 0)
-                        '${t.tumbas} ${t.tumbas == 1 ? 'eliminada' : 'eliminadas'}',
-                    ].join(' · '))
-                  : null,
-              trailing: Text(
-                '${t.aplicadas}',
-                style:
-                    AppTexto.subtitulo.copyWith(color: AppColores.info),
-              ),
-            ),
-          );
+          margin: const EdgeInsets.only(bottom: AppEspacio.sm),
+          child: ListTile(
+            leading: const Icon(Icons.download_rounded, color: AppColores.info),
+            title: Text(kEtiquetasTablaSync[t.tabla] ??
+                SyncEngine.nombreAmigableTabla(t.tabla)),
+            // (1.36 H-B4 136-933) las «vistas» también
+            // se cuentan (recibidas sin cambio).
+            subtitle: (t.recibidas > 0 || t.tumbas > 0)
+                ? Text([
+                    if (t.recibidas > 0)
+                      '${t.recibidas} ${t.recibidas == 1 ? 'vista' : 'vistas'}',
+                    if (t.tumbas > 0)
+                      '${t.tumbas} ${t.tumbas == 1 ? 'eliminada' : 'eliminadas'}',
+                  ].join(' · '))
+                : null,
+            // P-GES-15: sin aplicadas ni eliminadas, la
+            // tabla se rotula «Recibido sin cambio» en
+            // vez de un «0» que parece un fallo.
+            trailing: (t.aplicadas == 0 && t.tumbas == 0)
+                ? Text(
+                    'Recibido sin cambio',
+                    style: AppTexto.minuscula.copyWith(color: AppColores.info),
+                  )
+                : Text(
+                    '${t.aplicadas}',
+                    style: AppTexto.subtitulo.copyWith(color: AppColores.info),
+                  ),
+          ),
+        );
       },
     );
   }
@@ -5968,12 +6018,12 @@ class _DetalleSyncScreenState extends State<DetalleSyncScreen> {
                   onReintentar: _recargar,
                 )
               : esSubidos
-              ? (_opsDiario != null
-                  ? _buildSubidosDiario()
-                  : _buildSubidos())
-              : (_tablasDiario != null
-                  ? _buildBajadosDiario()
-                  : _buildBajados()),
+                  ? (_opsDiario != null
+                      ? _buildSubidosDiario()
+                      : _buildSubidos())
+                  : (_tablasDiario != null
+                      ? _buildBajadosDiario()
+                      : _buildBajados()),
     );
   }
 }

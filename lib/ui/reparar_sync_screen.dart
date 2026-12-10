@@ -33,13 +33,14 @@ class RepararSyncScreen extends StatefulWidget {
   /// null y corren [capturarAtascos] / [ejecutarReparacion].
   final Future<FotoAtascos> Function()? diagnosticoParaTest;
   final Future<
-      ({
-        FotoAtascos antes,
-        FotoAtascos despues,
-        int divergentesManifiesto,
-        bool syncCorrio,
-        String? syncError,
-      })> Function()? reparacionParaTest;
+          ({
+            FotoAtascos antes,
+            FotoAtascos despues,
+            int divergentesManifiesto,
+            bool syncCorrio,
+            String? syncError,
+          })>
+      Function()? reparacionParaTest;
 
   @override
   State<RepararSyncScreen> createState() => _RepararSyncScreenState();
@@ -89,8 +90,8 @@ class _RepararSyncScreenState extends State<RepararSyncScreen> {
       });
     }
     try {
-      final foto = await (widget.diagnosticoParaTest?.call() ??
-          capturarAtascos());
+      final foto =
+          await (widget.diagnosticoParaTest?.call() ?? capturarAtascos());
       if (!mounted) return;
       setState(() {
         _foto = foto;
@@ -119,7 +120,12 @@ class _RepararSyncScreenState extends State<RepararSyncScreen> {
   /// sincronizar y la promesa quedaba en el aire. Corre
   /// el motor y vuelve a diagnosticar con el resultado.
   Future<void> _sincronizarAhora() async {
-    if (_sincronizandoAhora) return;
+    // P-GES-13: la misma guarda única de operación.
+    if (_sincronizandoAhora ||
+        _diagnosticando ||
+        _fase == _FaseReparar.reparando) {
+      return;
+    }
     setState(() => _sincronizandoAhora = true);
     try {
       await SyncEngine.instance.run(forzar: true);
@@ -133,10 +139,20 @@ class _RepararSyncScreenState extends State<RepararSyncScreen> {
   }
 
   Future<void> _reparar() async {
+    // P-GES-13 (1.48): UNA sola operación a la vez
+    // (diagnóstico / sincronizar / reparar) con guarda
+    // real: antes _reparar no miraba las demás banderas y
+    // un toque durante el diagnóstico lanzaba la
+    // reparación encima.
+    if (_diagnosticando ||
+        _sincronizandoAhora ||
+        _fase == _FaseReparar.reparando) {
+      return;
+    }
     setState(() => _fase = _FaseReparar.reparando);
     try {
-      final r = await (widget.reparacionParaTest?.call() ??
-          ejecutarReparacion());
+      final r =
+          await (widget.reparacionParaTest?.call() ?? ejecutarReparacion());
       if (!mounted) return;
       setState(() {
         _resultado = r;
@@ -165,8 +181,7 @@ class _RepararSyncScreenState extends State<RepararSyncScreen> {
       return Scaffold(
           appBar: appBarIron(context, 'Reparar sincronización'),
           body: const Center(
-              child: Text(
-                  'La reparación del sync es solo el dueño.')));
+              child: Text('La reparación del sync es solo el dueño.')));
     }
     return Scaffold(
       appBar: appBarIron(context, 'Reparar sincronización'),
@@ -198,12 +213,9 @@ class _RepararSyncScreenState extends State<RepararSyncScreen> {
               children: [
                 Icon(icono,
                     size: 20,
-                    color: esDueno
-                        ? AppColores.alerta
-                        : AppColores.naranja),
+                    color: esDueno ? AppColores.alerta : AppColores.naranja),
                 const SizedBox(width: AppEspacio.sm),
-                Expanded(
-                    child: Text(titulo, style: AppTexto.subtitulo)),
+                Expanded(child: Text(titulo, style: AppTexto.subtitulo)),
               ],
             ),
             const SizedBox(height: AppEspacio.sm),
@@ -222,8 +234,7 @@ class _RepararSyncScreenState extends State<RepararSyncScreen> {
   List<Widget> _vistaDiagnostico() {
     final foto = _foto!;
     final hallazgos = clasificarHallazgos(foto);
-    final auto =
-        hallazgos.where((h) => h.clase == ClaseHallazgo.auto).toList();
+    final auto = hallazgos.where((h) => h.clase == ClaseHallazgo.auto).toList();
     final dueno =
         hallazgos.where((h) => h.clase == ClaseHallazgo.dueno).toList();
     // ARGON-RESTO-A (A3): el error vigente del motor se
@@ -253,8 +264,7 @@ class _RepararSyncScreenState extends State<RepararSyncScreen> {
         ),
         if (errSync.accionTexto.isNotEmpty) ...[
           const SizedBox(height: AppEspacio.sm),
-          Text('Qué hacer: ${errSync.accionTexto}',
-              style: AppTexto.cuerpo),
+          Text('Qué hacer: ${errSync.accionTexto}', style: AppTexto.cuerpo),
         ],
         if (errSync.datosGuardadosLocalmente) ...[
           const SizedBox(height: AppEspacio.xs),
@@ -355,10 +365,8 @@ class _RepararSyncScreenState extends State<RepararSyncScreen> {
           tipo: TipoAviso.exito,
           texto: 'Todo está en orden: no hay nada atascado.',
         ),
-      _tarjetaHallazgos(
-          'Se repara solo', Icons.build_circle_rounded, auto),
-      _tarjetaHallazgos('Lo decide el dueño', Icons.person_rounded,
-          dueno,
+      _tarjetaHallazgos('Se repara solo', Icons.build_circle_rounded, auto),
+      _tarjetaHallazgos('Lo decide el dueño', Icons.person_rounded, dueno,
           esDueno: true),
       if (auto.isNotEmpty) ...[
         const SizedBox(height: AppEspacio.sm),
@@ -448,15 +456,20 @@ class _RepararSyncScreenState extends State<RepararSyncScreen> {
     // línea de divergentes se queda cuando encontró alguna
     // (>0) o la comprobación no corrió (<0), y la de
     // despeje cuando despejó algo o no se pudo leer.
+    // P-GES-13 (1.48, B08-P21/B13-P3): «Todo quedó en
+    // orden» exige TAMBIÉN que la sincronización de la
+    // reparación haya corrido y sin error: con la sync
+    // caída, la foto local limpia no basta para el verde.
+    final syncEnOrden =
+        r.syncCorrio && (r.syncError == null || r.syncError!.isEmpty);
     final todoEnOrden = quedanAuto.isEmpty &&
         quedanDueno.isEmpty &&
-        r.despues.fotoCompleta;
-    final mostrarDespeje =
-        !(r.antes.fotoCompleta && r.despues.fotoCompleta) ||
-            arregladoAuto > 0 ||
-            !todoEnOrden;
-    final hayCuerpoResumen =
-        r.divergentesManifiesto != 0 || mostrarDespeje;
+        r.despues.fotoCompleta &&
+        syncEnOrden;
+    final mostrarDespeje = !(r.antes.fotoCompleta && r.despues.fotoCompleta) ||
+        arregladoAuto > 0 ||
+        !todoEnOrden;
+    final hayCuerpoResumen = r.divergentesManifiesto != 0 || mostrarDespeje;
     return [
       // DES-BU-05: sin cuerpo que decir (todo en orden y
       // nada encontrado ni despejado), la tarjeta de
@@ -469,69 +482,66 @@ class _RepararSyncScreenState extends State<RepararSyncScreen> {
               Row(
                 children: [
                   Icon(
-                      r.despues.reparablesAuto == 0 &&
-                              r.despues.deDueno == 0
+                      r.despues.reparablesAuto == 0 && r.despues.deDueno == 0
                           ? Icons.check_circle_rounded
                           : Icons.info_rounded,
                       color: r.despues.reparablesAuto == 0 &&
                               r.despues.deDueno == 0
                           ? AppColores.exito
                           : AppColores.alerta),
-                const SizedBox(width: AppEspacio.sm),
-                const Expanded(
-                    child:
-                        Text('Resumen', style: AppTexto.subtitulo)),
-              ],
-            ),
-            const SizedBox(height: AppEspacio.sm),
-            if (r.divergentesManifiesto > 0)
-              Text(
-                // (1.36 H-B4 136-901/903) «se mandaron a
-                // re-descargar» solo si la corrida corrió.
-                r.syncCorrio
-                    ? 'La comprobación encontró ${r.divergentesManifiesto} '
-                        '${r.divergentesManifiesto == 1 ? 'tabla desfasada' : 'tablas desfasadas'} '
-                        'y se mandaron a re-descargar.'
-                    : 'La comprobación encontró ${r.divergentesManifiesto} '
-                        '${r.divergentesManifiesto == 1 ? 'tabla desfasada' : 'tablas desfasadas'}, '
-                        'pero la sincronización no corrió: aún no se '
-                        'han re-descargado. Vuelve a revisar.',
-                style: AppTexto.cuerpo,
+                  const SizedBox(width: AppEspacio.sm),
+                  const Expanded(
+                      child: Text('Resumen', style: AppTexto.subtitulo)),
+                ],
               ),
-            if (r.divergentesManifiesto == 0 && !todoEnOrden)
-              const Text(
-                'La comprobación no encontró tablas desfasadas.',
-                style: AppTexto.cuerpo,
-              ),
-            if (r.divergentesManifiesto < 0)
-              Text(
-                r.syncCorrio
-                    ? 'La comprobación no pudo completarse (¿sin '
-                        'conexión?). La sincronización se ejecutó igual.'
-                    : 'La comprobación no pudo completarse (¿sin '
-                        'conexión?) y la sincronización tampoco '
-                        'corrió. Vuelve a revisar.',
-                style: AppTexto.cuerpo,
-              ),
-            if (mostrarDespeje)
-              const SizedBox(height: AppEspacio.xs),
-            // Yunque R4-M3-1: el «se despejaron N» solo es
-            // verdad con AMBAS fotos completas; con fallos
-            // de lectura la diferencia puede ser un cero
-            // fabricado por el error, no una cura.
-            if (mostrarDespeje)
-              Text(
-                !(r.antes.fotoCompleta && r.despues.fotoCompleta)
-                    ? 'La revisión de antes o de después no se '
-                        'pudo leer completa: no se puede asegurar '
-                        'cuánto se despejó. Vuelve a revisar.'
-                    : arregladoAuto > 0
-                        ? 'Se despejaron $arregladoAuto '
-                            '${arregladoAuto == 1 ? 'cosa atascada' : 'cosas atascadas'}.'
-                        : 'No quedó nada pendiente de despejar por la '
-                            'reparación.',
-                style: AppTexto.cuerpo,
-              ),
+              const SizedBox(height: AppEspacio.sm),
+              if (r.divergentesManifiesto > 0)
+                Text(
+                  // (1.36 H-B4 136-901/903) «se mandaron a
+                  // re-descargar» solo si la corrida corrió.
+                  r.syncCorrio
+                      ? 'La comprobación encontró ${r.divergentesManifiesto} '
+                          '${r.divergentesManifiesto == 1 ? 'tabla desfasada' : 'tablas desfasadas'} '
+                          'y se mandaron a re-descargar.'
+                      : 'La comprobación encontró ${r.divergentesManifiesto} '
+                          '${r.divergentesManifiesto == 1 ? 'tabla desfasada' : 'tablas desfasadas'}, '
+                          'pero la sincronización no corrió: aún no se '
+                          'han re-descargado. Vuelve a revisar.',
+                  style: AppTexto.cuerpo,
+                ),
+              if (r.divergentesManifiesto == 0 && !todoEnOrden)
+                const Text(
+                  'La comprobación no encontró tablas desfasadas.',
+                  style: AppTexto.cuerpo,
+                ),
+              if (r.divergentesManifiesto < 0)
+                Text(
+                  r.syncCorrio
+                      ? 'La comprobación no pudo completarse (¿sin '
+                          'conexión?). La sincronización se ejecutó igual.'
+                      : 'La comprobación no pudo completarse (¿sin '
+                          'conexión?) y la sincronización tampoco '
+                          'corrió. Vuelve a revisar.',
+                  style: AppTexto.cuerpo,
+                ),
+              if (mostrarDespeje) const SizedBox(height: AppEspacio.xs),
+              // Yunque R4-M3-1: el «se despejaron N» solo es
+              // verdad con AMBAS fotos completas; con fallos
+              // de lectura la diferencia puede ser un cero
+              // fabricado por el error, no una cura.
+              if (mostrarDespeje)
+                Text(
+                  !(r.antes.fotoCompleta && r.despues.fotoCompleta)
+                      ? 'La revisión de antes o de después no se '
+                          'pudo leer completa: no se puede asegurar '
+                          'cuánto se despejó. Vuelve a revisar.'
+                      : arregladoAuto > 0
+                          ? 'Se despejaron $arregladoAuto '
+                              '${arregladoAuto == 1 ? 'cosa atascada' : 'cosas atascadas'}.'
+                          : 'No quedó nada pendiente de despejar por la '
+                              'reparación.',
+                  style: AppTexto.cuerpo,
+                ),
             ],
           ),
         ),
@@ -548,7 +558,25 @@ class _RepararSyncScreenState extends State<RepararSyncScreen> {
         ),
       if (quedanAuto.isEmpty &&
           quedanDueno.isEmpty &&
-          r.despues.fotoCompleta)
+          r.despues.fotoCompleta &&
+          !syncEnOrden)
+        // P-GES-13: la foto local quedó limpia pero la
+        // sincronización no corrió o terminó con error:
+        // se dice, con el error nombrado, no el verde.
+        AvisoEstado(
+          tipo: TipoAviso.error,
+          texto: !r.syncCorrio
+              ? 'La reparación limpió este teléfono, pero la '
+                  'sincronización no corrió: lo reparado aún '
+                  'no llegó al servidor. Vuelve a revisar.'
+              : 'La reparación limpió este teléfono, pero la '
+                  'sincronización terminó con error: '
+                  '${r.syncError}. Vuelve a revisar.',
+        ),
+      if (quedanAuto.isEmpty &&
+          quedanDueno.isEmpty &&
+          r.despues.fotoCompleta &&
+          syncEnOrden)
         // D-16: «todo quedó en orden» como AvisoEstado.
         const AvisoEstado(
           tipo: TipoAviso.exito,

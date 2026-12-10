@@ -63,16 +63,13 @@ Color colorEstadoCorrida(String estado, BuildContext context) =>
     switch (estado) {
       EstadoCorrida.completa => AppColores.exito,
       EstadoCorrida.parcial => AppColores.alerta,
-      EstadoCorrida.fallida ||
-      EstadoCorrida.cortada =>
-        AppColores.error,
+      EstadoCorrida.fallida || EstadoCorrida.cortada => AppColores.error,
       _ => AppColores.info,
     };
 
 /// HH:mm del dd/MM en hora de La Habana (epoch en segundos).
 String horaCorridaHabana(int epochSeg) {
-  final h = aHabana(
-      DateTime.fromMillisecondsSinceEpoch(epochSeg * 1000));
+  final h = aHabana(DateTime.fromMillisecondsSinceEpoch(epochSeg * 1000));
   String p(int n) => n.toString().padLeft(2, '0');
   return '${p(h.hour)}:${p(h.minute)} del ${p(h.day)}/${p(h.month)}';
 }
@@ -124,6 +121,15 @@ class _CentroSyncScreenState extends State<CentroSyncScreen> {
   Map<String, int?>? _publicados;
   List<String> _tablasRol = [];
 
+  // P-GES-13 (1.48): carga single-flight con generación y
+  // último dato bueno POR FUENTE: una recarga que falla en
+  // una fuente conserva su foto anterior (con su hora en
+  // _horaFoto) y lo declara en la sección «Necesita
+  // atención», en vez de sustituirla por un vacío.
+  Future<void>? _cargaEnVuelo;
+  int _generacionCarga = 0;
+  DateTime? _horaFoto;
+
   @override
   void initState() {
     super.initState();
@@ -139,7 +145,16 @@ class _CentroSyncScreenState extends State<CentroSyncScreen> {
     }());
   }
 
-  Future<void> _cargar() async {
+  Future<void> _cargar() {
+    // Single-flight: las llamadas concurrentes (initState,
+    // pull-to-refresh, reintentos) comparten UNA carga.
+    return _cargaEnVuelo ??= _cargarInterno().whenComplete(() {
+      _cargaEnVuelo = null;
+    });
+  }
+
+  Future<void> _cargarInterno() async {
+    final generacion = ++_generacionCarga;
     final esAdmin = AuthService().isAdmin;
     try {
       _esDueno = AuthService().isOwner;
@@ -156,27 +171,33 @@ class _CentroSyncScreenState extends State<CentroSyncScreen> {
     // pantalla lo declara en vez de afirmar «no hay
     // corridas» o «0 en el teléfono» sobre un fallo de BD.
     var fallidas = 0;
+    // P-GES-13: por fuente — si la lectura falla, se
+    // conserva el último dato bueno de ESA fuente.
     try {
       corridas = await DiarioSync.instance.historial(limite: 30);
     } catch (_) {
       fallidas++;
+      corridas = _corridas;
     }
     try {
       locales = await DiarioSync.instance.conteosLocales(tablas);
     } catch (_) {
       fallidas++;
+      locales = _locales;
     }
     try {
       publicados = await DiarioSync.instance.conteosPublicados();
     } catch (_) {
       fallidas++;
+      publicados = _publicados;
     }
     try {
       avisos = await evaluarVigilanciaSync();
     } catch (_) {
       fallidas++;
+      avisos = _avisos;
     }
-    if (!mounted) return;
+    if (!mounted || generacion != _generacionCarga) return;
     setState(() {
       _corridas = corridas;
       _locales = locales;
@@ -184,8 +205,77 @@ class _CentroSyncScreenState extends State<CentroSyncScreen> {
       _avisos = avisos;
       _tablasRol = tablas;
       _lecturasFallidas = fallidas;
+      _horaFoto = ahoraHabana();
       _cargando = false;
     });
+  }
+
+  /// P-GES-13 (1.48): sección «Necesita atención» — el
+  /// fallo PRIMERO, nombrado por fuente, con su acción
+  /// según el rol (el dueño va a Salud/Reparar; el
+  /// entrenador, a su Cola). La foto conserva su hora.
+  Widget _seccionNecesitaAtencion() {
+    final primero = _avisos.isEmpty ? null : _avisos.first;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const Text('Necesita atención', style: AppTexto.subtitulo),
+        const SizedBox(height: 8),
+        if (_lecturasFallidas > 0)
+          Tarjeta(
+            padding: const EdgeInsets.all(AppEspacio.md),
+            colorBorde: AppColores.error,
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Icon(Icons.error_outline_rounded,
+                    color: AppColores.errorTexto(context)),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    'Fuente: el diario de sincronización de '
+                    'este teléfono no se pudo leer completo '
+                    '($_lecturasFallidas '
+                    '${_lecturasFallidas == 1 ? 'lectura falló' : 'lecturas fallaron'}). '
+                    'Se conserva la última foto buena'
+                    '${_horaFoto == null ? '' : ' de las '
+                        '${p2(_horaFoto!.hour)}:${p2(_horaFoto!.minute)}'}.',
+                    style: AppTexto.cuerpo,
+                  ),
+                ),
+                TextButton(
+                  onPressed: _cargar,
+                  style: TextButton.styleFrom(minimumSize: const Size(0, 48)),
+                  child: const Text('Reintentar'),
+                ),
+              ],
+            ),
+          ),
+        if (primero != null)
+          Tarjeta(
+            padding: const EdgeInsets.all(AppEspacio.md),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Icon(Icons.warning_amber_rounded,
+                    color: AppColores.alerta),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    '${primero.titulo}: ${primero.detalle}',
+                    style: AppTexto.cuerpo,
+                  ),
+                ),
+                TextButton(
+                  onPressed: () => _abrirDestinoAviso(primero),
+                  style: TextButton.styleFrom(minimumSize: const Size(0, 48)),
+                  child: Text(_esDueno ? 'Revisar' : 'Ver mi cola'),
+                ),
+              ],
+            ),
+          ),
+      ],
+    );
   }
 
   Widget _avisoLecturasFallidas() {
@@ -214,8 +304,7 @@ class _CentroSyncScreenState extends State<CentroSyncScreen> {
           ),
           TextButton(
             onPressed: _cargar,
-            style: TextButton.styleFrom(
-                minimumSize: const Size(0, 48)),
+            style: TextButton.styleFrom(minimumSize: const Size(0, 48)),
             child: const Text('Reintentar'),
           ),
         ],
@@ -297,8 +386,7 @@ class _CentroSyncScreenState extends State<CentroSyncScreen> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            _filaResumenSync(
-                Icons.upload_rounded, 'Subidos', '${res.subidos}'),
+            _filaResumenSync(Icons.upload_rounded, 'Subidos', '${res.subidos}'),
             const SizedBox(height: 8),
             _filaResumenSync(
                 Icons.download_rounded, 'Bajados', '${res.bajados}'),
@@ -314,8 +402,7 @@ class _CentroSyncScreenState extends State<CentroSyncScreen> {
               const SizedBox(height: 12),
               Text(
                 error,
-                style: AppTexto.secundario
-                    .copyWith(color: AppColores.error),
+                style: AppTexto.secundario.copyWith(color: AppColores.error),
               ),
             ],
             if (res.pendientesRestantes > 0 ||
@@ -409,16 +496,18 @@ class _CentroSyncScreenState extends State<CentroSyncScreen> {
                   // junto al veredicto, no al final.
                   const SizedBox(height: 12),
                   BotonPrimario(
-                    texto: _sincronizando
-                        ? 'Sincronizando…'
-                        : 'Sincronizar ahora',
+                    texto:
+                        _sincronizando ? 'Sincronizando…' : 'Sincronizar ahora',
                     icono: Icons.sync_rounded,
-                    onPressed:
-                        _sincronizando ? null : _sincronizarAhora,
+                    onPressed: _sincronizando ? null : _sincronizarAhora,
                   ),
                   if (_lecturasFallidas > 0) ...[
                     const SizedBox(height: 16),
                     _avisoLecturasFallidas(),
+                  ],
+                  if (_lecturasFallidas > 0 || _avisos.isNotEmpty) ...[
+                    const SizedBox(height: 16),
+                    _seccionNecesitaAtencion(),
                   ],
                   if (_avisos.isNotEmpty) ...[
                     const SizedBox(height: 16),
@@ -456,24 +545,28 @@ class _CentroSyncScreenState extends State<CentroSyncScreen> {
             SeveridadAvisoSync.media => AppColores.alerta,
             SeveridadAvisoSync.info => AppColores.info,
           };
-          return Padding(padding: const EdgeInsets.only(bottom: AppEspacio.sm), child: Tarjeta(padding: EdgeInsets.zero, child: ListTile(
-              leading: Icon(
-                a.severidad == SeveridadAvisoSync.info
-                    ? Icons.info_rounded
-                    : Icons.warning_amber_rounded,
-                color: color,
-              ),
-              title: Text(a.titulo),
-              subtitle: Text(a.detalle),
-              // (1.36 H-B4 136-895) sin destino real, la fila
-              // no parece tocable: ni chevron ni onTap.
-              trailing: _destinoReal(a.destino)
-                  ? const Icon(Icons.chevron_right_rounded)
-                  : null,
-              onTap: _destinoReal(a.destino)
-                  ? () => _abrirDestinoAviso(a)
-                  : null,
-            )));
+          return Padding(
+              padding: const EdgeInsets.only(bottom: AppEspacio.sm),
+              child: Tarjeta(
+                  padding: EdgeInsets.zero,
+                  child: ListTile(
+                    leading: Icon(
+                      a.severidad == SeveridadAvisoSync.info
+                          ? Icons.info_rounded
+                          : Icons.warning_amber_rounded,
+                      color: color,
+                    ),
+                    title: Text(a.titulo),
+                    subtitle: Text(a.detalle),
+                    // (1.36 H-B4 136-895) sin destino real, la fila
+                    // no parece tocable: ni chevron ni onTap.
+                    trailing: _destinoReal(a.destino)
+                        ? const Icon(Icons.chevron_right_rounded)
+                        : null,
+                    onTap: _destinoReal(a.destino)
+                        ? () => _abrirDestinoAviso(a)
+                        : null,
+                  )));
         }),
       ],
     );
@@ -508,8 +601,7 @@ class _CentroSyncScreenState extends State<CentroSyncScreen> {
     return Tarjeta(
       padding: EdgeInsets.zero,
       child: ExpansionTile(
-        title: const Text('Detalle técnico',
-            style: AppTexto.subtitulo),
+        title: const Text('Detalle técnico', style: AppTexto.subtitulo),
         subtitle: const Text('Conteos por tabla en este teléfono'),
         childrenPadding: const EdgeInsets.fromLTRB(
             AppEspacio.lg, 0, AppEspacio.lg, AppEspacio.lg),
@@ -524,14 +616,13 @@ class _CentroSyncScreenState extends State<CentroSyncScreen> {
                         'teléfono.'
                     : 'El «total publicado» es el conteo que el '
                         'servidor declara por tabla.',
-                style: AppTexto.minuscula.copyWith(
-                    color: AppColores.textoSecundario(context)),
+                style: AppTexto.minuscula
+                    .copyWith(color: AppColores.textoSecundario(context)),
               ),
               const SizedBox(height: 8),
               for (final t in _tablasRol)
                 Padding(
-                  padding:
-                      const EdgeInsets.symmetric(vertical: 3),
+                  padding: const EdgeInsets.symmetric(vertical: 3),
                   child: Row(
                     children: [
                       Expanded(
@@ -543,8 +634,7 @@ class _CentroSyncScreenState extends State<CentroSyncScreen> {
                       Text(
                         _textoCobertura(t),
                         style: AppTexto.cuerpo.copyWith(
-                            color: AppColores.textoSecundario(
-                                context)),
+                            color: AppColores.textoSecundario(context)),
                       ),
                     ],
                   ),
@@ -560,8 +650,7 @@ class _CentroSyncScreenState extends State<CentroSyncScreen> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const Text('Historial de sincronizaciones',
-            style: AppTexto.subtitulo),
+        const Text('Historial de sincronizaciones', style: AppTexto.subtitulo),
         const SizedBox(height: 8),
         if (_corridas.isEmpty)
           Column(
@@ -573,8 +662,8 @@ class _CentroSyncScreenState extends State<CentroSyncScreen> {
                 _lecturasFallidas > 0
                     ? 'No se pudo leer el historial del diario.'
                     : 'Todavía no hay corridas registradas en el diario.',
-                style: AppTexto.cuerpo.copyWith(
-                    color: AppColores.textoSecundario(context)),
+                style: AppTexto.cuerpo
+                    .copyWith(color: AppColores.textoSecundario(context)),
               ),
               // (1.36 H-B4 136-896) el vacío trae su acción.
               TextButton.icon(
@@ -591,23 +680,25 @@ class _CentroSyncScreenState extends State<CentroSyncScreen> {
               if (c.bajados > 0) '↓ ${c.bajados}',
               if (c.fotosSubidas > 0) 'fotos ${c.fotosSubidas}',
             ].join(' · ');
-            return Padding(padding: const EdgeInsets.only(bottom: AppEspacio.sm), child: Tarjeta(padding: EdgeInsets.zero, child: ListTile(
-                leading: Icon(Icons.sync_rounded,
-                    color: colorEstadoCorrida(c.estado, context)),
-                title: Text(
-                    '${etiquetaTipoCorrida(c.tipo)} · '
-                    '${etiquetaEstadoCorrida(c.estado)}'),
-                subtitle: Text(
-                  '${horaCorridaHabana(c.inicioEpoch)} · '
-                  '${duracionCorrida(c.duracionMs)} · '
-                  '${etiquetaOrigenCorrida(c.origen)}'
-                  '${flechas.isEmpty ? '' : ' · $flechas'}'
-                  '${c.motivoNoSello != null ? '\n${c.motivoNoSello}' : ''}',
-                ),
-                trailing:
-                    const Icon(Icons.chevron_right_rounded),
-                onTap: () => _ir(DetalleCorridaSyncScreen(corrida: c)),
-              )));
+            return Padding(
+                padding: const EdgeInsets.only(bottom: AppEspacio.sm),
+                child: Tarjeta(
+                    padding: EdgeInsets.zero,
+                    child: ListTile(
+                      leading: Icon(Icons.sync_rounded,
+                          color: colorEstadoCorrida(c.estado, context)),
+                      title: Text('${etiquetaTipoCorrida(c.tipo)} · '
+                          '${etiquetaEstadoCorrida(c.estado)}'),
+                      subtitle: Text(
+                        '${horaCorridaHabana(c.inicioEpoch)} · '
+                        '${duracionCorrida(c.duracionMs)} · '
+                        '${etiquetaOrigenCorrida(c.origen)}'
+                        '${flechas.isEmpty ? '' : ' · $flechas'}'
+                        '${c.motivoNoSello != null ? '\n${c.motivoNoSello}' : ''}',
+                      ),
+                      trailing: const Icon(Icons.chevron_right_rounded),
+                      onTap: () => _ir(DetalleCorridaSyncScreen(corrida: c)),
+                    )));
           }),
       ],
     );
@@ -631,8 +722,7 @@ class _CentroSyncScreenState extends State<CentroSyncScreen> {
         const SizedBox(height: 8),
         // 1.39 (G15-07): «Salud»/«Taller» solo existen para
         // el dueño; sin la fila, su espacio se colapsa.
-        if (puertasHerramientasSync(esDueno: _esDueno)
-            .contains('Salud')) ...[
+        if (puertasHerramientasSync(esDueno: _esDueno).contains('Salud')) ...[
           Row(
             children: [
               puerta(Icons.health_and_safety_rounded, 'Salud',
@@ -649,8 +739,8 @@ class _CentroSyncScreenState extends State<CentroSyncScreen> {
             puerta(Icons.download_rounded, 'Bajada completa',
                 () => _ir(const BajadaCompletaScreen())),
             const SizedBox(width: 8),
-            puerta(Icons.list_alt_rounded, 'Cola',
-                () => _ir(const ColaScreen())),
+            puerta(
+                Icons.list_alt_rounded, 'Cola', () => _ir(const ColaScreen())),
           ],
         ),
       ],
@@ -712,9 +802,7 @@ String resumenMostradorSync({
   if (corriendo) return 'Sincronizando ahora…';
   final porSubir = pendientes + fueraColaRutinarios;
   if (porSubir > 0) {
-    return porSubir == 1
-        ? 'Falta 1 por subir'
-        : 'Faltan $porSubir por subir';
+    return porSubir == 1 ? 'Falta 1 por subir' : 'Faltan $porSubir por subir';
   }
   if (fueraCola > 0) {
     return fueraCola == 1
@@ -758,14 +846,22 @@ class DetalleCorridaSyncScreen extends StatefulWidget {
       _DetalleCorridaSyncScreenState();
 }
 
-class _DetalleCorridaSyncScreenState
-    extends State<DetalleCorridaSyncScreen> {
+class _DetalleCorridaSyncScreenState extends State<DetalleCorridaSyncScreen> {
   bool _cargando = true;
   List<CorridaTablaSync> _tablas = [];
   List<CorridaOpSync> _ops = [];
   // Yunque 4 (L4-1): lecturas fallidas de este detalle;
   // con alguna, el vacío no se atribuye a la corrida.
   int _lecturasFallidas = 0;
+
+  // P-GES-13 (1.48): carga single-flight con generación y
+  // último dato bueno POR FUENTE: una recarga que falla en
+  // una fuente conserva su foto anterior (con su hora en
+  // _horaFoto) y lo declara en la sección «Necesita
+  // atención», en vez de sustituirla por un vacío.
+  Future<void>? _cargaEnVuelo;
+  int _generacionCarga = 0;
+  DateTime? _horaFoto;
 
   @override
   void initState() {
@@ -836,8 +932,8 @@ class _DetalleCorridaSyncScreenState
                         const SizedBox(height: 6),
                         Text(
                           c.motivoNoSello!,
-                          style: AppTexto.cuerpo.copyWith(
-                              color: AppColores.error),
+                          style:
+                              AppTexto.cuerpo.copyWith(color: AppColores.error),
                         ),
                       ],
                       if (c.errorDetalle != null) ...[
@@ -852,8 +948,7 @@ class _DetalleCorridaSyncScreenState
                               ? describirErrorCorrida(c.errorDetalle!)
                               : c.errorDetalle!,
                           style: AppTexto.minuscula.copyWith(
-                              color: AppColores.textoSecundario(
-                                  context)),
+                              color: AppColores.textoSecundario(context)),
                         ),
                       ],
                     ],
@@ -867,62 +962,63 @@ class _DetalleCorridaSyncScreenState
                     final partes = [
                       if (t.recibidas > 0) '${t.recibidas} vistas',
                       if (t.aplicadas > 0) '${t.aplicadas} nuevas',
-                      if (t.sinCambio > 0)
-                        '${t.sinCambio} sin cambio',
+                      if (t.sinCambio > 0) '${t.sinCambio} sin cambio',
                       if (t.tumbas > 0) '${t.tumbas} eliminadas',
-                      if (t.fallidas > 0)
-                        '${t.fallidas} fallidas',
+                      if (t.fallidas > 0) '${t.fallidas} fallidas',
                     ].join(' · ');
-                    return Padding(padding: const EdgeInsets.only(
-                          bottom: AppEspacio.sm), child: Tarjeta(padding: EdgeInsets.zero, child: ListTile(
-                        title: Text(
-                            SyncEngine.nombreAmigableTabla(t.tabla)),
-                        subtitle: Text(partes.isEmpty
-                            ? 'Sin movimientos'
-                            : partes),
-                        trailing: Text(
-                          t.estado,
-                          style: AppTexto.minuscula.copyWith(
-                              color: colorEstadoCorrida(
-                                  t.estado == EstadoTablaDiario.fallida
-                                      ? EstadoCorrida.fallida
-                                      : t.estado ==
-                                              EstadoTablaDiario.ok
-                                          ? EstadoCorrida.completa
-                                          : EstadoCorrida.parcial,
-                                  context)),
-                        ),
-                      )));
+                    return Padding(
+                        padding: const EdgeInsets.only(bottom: AppEspacio.sm),
+                        child: Tarjeta(
+                            padding: EdgeInsets.zero,
+                            child: ListTile(
+                              title:
+                                  Text(SyncEngine.nombreAmigableTabla(t.tabla)),
+                              subtitle: Text(
+                                  partes.isEmpty ? 'Sin movimientos' : partes),
+                              trailing: Text(
+                                t.estado,
+                                style: AppTexto.minuscula.copyWith(
+                                    color: colorEstadoCorrida(
+                                        t.estado == EstadoTablaDiario.fallida
+                                            ? EstadoCorrida.fallida
+                                            : t.estado == EstadoTablaDiario.ok
+                                                ? EstadoCorrida.completa
+                                                : EstadoCorrida.parcial,
+                                        context)),
+                              ),
+                            )));
                   }),
                 ],
                 if (_ops.isNotEmpty) ...[
                   const SizedBox(height: 16),
-                  const Text('Operaciones subidas',
-                      style: AppTexto.subtitulo),
+                  const Text('Operaciones subidas', style: AppTexto.subtitulo),
                   const SizedBox(height: 8),
-                  ..._ops.map((op) => Padding(padding: const EdgeInsets.only(
-                            bottom: AppEspacio.sm), child: Tarjeta(padding: EdgeInsets.zero, child: ListTile(
-                          title: Text(op.resumen ?? op.tipo),
-                          // Yunque 1.36 exhaustivo (EA-3b): el
-                          // motivo de la op pasa por el mismo
-                          // filtro que el errorDetalle de al
-                          // lado: lo técnico crudo se traduce,
-                          // el motivo de negocio pasa tal cual.
-                          subtitle: op.motivo != null
-                              ? Text(pareceTextoTecnicoCrudo(op.motivo!)
-                                  ? describirErrorCorrida(op.motivo!)
-                                  : op.motivo!)
-                              : null,
-                          trailing: Text(
-                            op.resultado,
-                            style: AppTexto.minuscula.copyWith(
-                                color: op.resultado == 'aplicada'
-                                    ? AppColores.exito
-                                    : op.resultado == 'rechazada'
-                                        ? AppColores.error
-                                        : AppColores.alerta),
-                          ),
-                        )))),
+                  ..._ops.map((op) => Padding(
+                      padding: const EdgeInsets.only(bottom: AppEspacio.sm),
+                      child: Tarjeta(
+                          padding: EdgeInsets.zero,
+                          child: ListTile(
+                            title: Text(op.resumen ?? op.tipo),
+                            // Yunque 1.36 exhaustivo (EA-3b): el
+                            // motivo de la op pasa por el mismo
+                            // filtro que el errorDetalle de al
+                            // lado: lo técnico crudo se traduce,
+                            // el motivo de negocio pasa tal cual.
+                            subtitle: op.motivo != null
+                                ? Text(pareceTextoTecnicoCrudo(op.motivo!)
+                                    ? describirErrorCorrida(op.motivo!)
+                                    : op.motivo!)
+                                : null,
+                            trailing: Text(
+                              op.resultado,
+                              style: AppTexto.minuscula.copyWith(
+                                  color: op.resultado == 'aplicada'
+                                      ? AppColores.exito
+                                      : op.resultado == 'rechazada'
+                                          ? AppColores.error
+                                          : AppColores.alerta),
+                            ),
+                          )))),
                 ],
                 if (_lecturasFallidas > 0) ...[
                   const SizedBox(height: 16),
@@ -931,16 +1027,13 @@ class _DetalleCorridaSyncScreenState
                   // tarjeta de la casa con borde de error y
                   // «Reintentar» de 48 dp, como el Centro.
                   Tarjeta(
-                    padding:
-                        const EdgeInsets.all(AppEspacio.md),
+                    padding: const EdgeInsets.all(AppEspacio.md),
                     colorBorde: AppColores.error,
                     child: Row(
-                      crossAxisAlignment:
-                          CrossAxisAlignment.start,
+                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Icon(Icons.error_outline_rounded,
-                            color:
-                                AppColores.errorTexto(context)),
+                            color: AppColores.errorTexto(context)),
                         const SizedBox(width: 8),
                         const Expanded(
                           child: Text(
@@ -953,22 +1046,19 @@ class _DetalleCorridaSyncScreenState
                         TextButton(
                           onPressed: _cargar,
                           style: TextButton.styleFrom(
-                              minimumSize:
-                                  const Size(0, 48)),
+                              minimumSize: const Size(0, 48)),
                           child: const Text('Reintentar'),
                         ),
                       ],
                     ),
                   ),
                 ],
-                if (_tablas.isEmpty && _ops.isEmpty &&
-                    _lecturasFallidas == 0)
+                if (_tablas.isEmpty && _ops.isEmpty && _lecturasFallidas == 0)
                   Text(
                     'Esta corrida no dejó desglose (chequeo sin '
                     'movimientos).',
-                    style: AppTexto.cuerpo.copyWith(
-                        color:
-                            AppColores.textoSecundario(context)),
+                    style: AppTexto.cuerpo
+                        .copyWith(color: AppColores.textoSecundario(context)),
                   ),
               ],
             ),
@@ -1023,8 +1113,7 @@ class _TarjetaEnVivoSyncState extends State<_TarjetaEnVivoSync> {
     // E3 (C2-01): `error` no es «corriendo» y SÍ es error
     // aunque la foto no traiga texto de error.
     final corriendo = faseSyncEnCurso(st.phase);
-    final enError =
-        st.lastError != null || st.phase == SyncPhase.error;
+    final enError = st.lastError != null || st.phase == SyncPhase.error;
     // Yunque Exhaustivo 1.35 (S-01): el error PERSISTIDO
     // (avisoSyncCorto) se pinta como error SOLO cuando su
     // rama es la que manda en el veredicto (no corriendo,
@@ -1033,15 +1122,14 @@ class _TarjetaEnVivoSyncState extends State<_TarjetaEnVivoSync> {
     // mandan el icono/color de la rama ganadora.
     // (1.36 H-B4 136-893) un aviso vacío o de solo espacios
     // NO pinta la tarjeta como error.
-    final hayAvisoPersistido =
-        (st.avisoSyncCorto?.trim() ?? '').isNotEmpty;
+    final hayAvisoPersistido = (st.avisoSyncCorto?.trim() ?? '').isNotEmpty;
     // SYNC-1 B-06 (pata 3): el aviso de presupuesto agotado
     // NO es un fallo: la corrida se detuvo porque se acabó
     // su presupuesto de tiempo, no porque algo se rompiera.
     // Pintarlo como error (rojo, «falló») mentía; es ámbar
     // de atención y no manda como error persistido.
-    final avisoPresupuesto = hayAvisoPersistido &&
-        st.avisoSyncCodigo == 'presupuesto_agotado';
+    final avisoPresupuesto =
+        hayAvisoPersistido && st.avisoSyncCodigo == 'presupuesto_agotado';
     final avisoPersistidoManda = hayAvisoPersistido &&
         !avisoPresupuesto &&
         !corriendo &&
@@ -1154,8 +1242,8 @@ class _TarjetaEnVivoSyncState extends State<_TarjetaEnVivoSync> {
           if (st.detalle != null && st.detalle!.isNotEmpty) ...[
             const SizedBox(height: 6),
             Text(st.detalle!,
-                style: AppTexto.cuerpo.copyWith(
-                    color: AppColores.textoSecundario(context))),
+                style: AppTexto.cuerpo
+                    .copyWith(color: AppColores.textoSecundario(context))),
           ],
           // 1.38 (auditoría de diseño, DES-BU-02): en
           // reposo el veredicto YA dice la cifra («Faltan
@@ -1185,8 +1273,8 @@ class _TarjetaEnVivoSyncState extends State<_TarjetaEnVivoSync> {
                 padding: const EdgeInsets.only(top: 6),
                 child: Text(
                   'Corrida en curso: ${etiquetaTipoCorrida(c.tipo)}$donde',
-                  style: AppTexto.minuscula.copyWith(
-                      color: AppColores.textoSecundario(context)),
+                  style: AppTexto.minuscula
+                      .copyWith(color: AppColores.textoSecundario(context)),
                 ),
               );
             },

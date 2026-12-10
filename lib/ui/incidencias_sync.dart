@@ -38,8 +38,7 @@ class IncidenciasSyncScreen extends StatefulWidget {
   const IncidenciasSyncScreen({super.key});
 
   @override
-  State<IncidenciasSyncScreen> createState() =>
-      _IncidenciasSyncScreenState();
+  State<IncidenciasSyncScreen> createState() => _IncidenciasSyncScreenState();
 }
 
 class _IncidenciasSyncScreenState extends State<IncidenciasSyncScreen> {
@@ -151,29 +150,35 @@ class _IncidenciasSyncScreenState extends State<IncidenciasSyncScreen> {
     bool? ok;
     try {
       ok = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Aprobar incidencia'),
-        content: Text(
-          'Se aplicará la operación "${descripcionOp('${inc['tipo'] ?? ''}')}" rechazada '
-          // 1.39 (GD-09): el error de la incidencia se
-          // dice traducido, como ya lo dice el «Motivo:»
-          // de la propia fila de esta pantalla — el
-          // diálogo lo pintaba crudo.
-          '(${('${inc['error'] ?? ''}').isEmpty ? 'sin detalle' : errorSyncLegible('${inc['error']}')}). ¿Continuar?',
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('Aprobar incidencia'),
+          content: Text(
+            'Se aplicará la operación "${descripcionOp('${inc['tipo'] ?? ''}')}" rechazada '
+            // 1.39 (GD-09): el error de la incidencia se
+            // dice traducido, como ya lo dice el «Motivo:»
+            // de la propia fila de esta pantalla — el
+            // diálogo lo pintaba crudo.
+            '(${('${inc['error'] ?? ''}').isEmpty ? 'sin detalle' : errorSyncLegible('${inc['error']}')}).'
+            // P-GES-16 (1.48): el diálogo nombra CLIENTE e
+            // IMPORTE (el mismo resumen de la tarjeta) —
+            // aprobar a ciegas con solo el tipo de op era
+            // decidir dinero sin ver de quién es.
+            '${_resumenPayload(inc).isEmpty ? '' : '\n\n${_resumenPayload(inc)}'}'
+            ' ¿Continuar?',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(false),
+              child: const Text('Cancelar'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.of(ctx).pop(true),
+              child: const Text('Aprobar'),
+            ),
+          ],
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(false),
-            child: const Text('Cancelar'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(ctx).pop(true),
-            child: const Text('Aprobar'),
-          ),
-        ],
-      ),
-    );
+      );
     } catch (_) {
       ok = null;
     }
@@ -184,7 +189,8 @@ class _IncidenciasSyncScreenState extends State<IncidenciasSyncScreen> {
     try {
       await aprobarIncidenciaSync(idInc);
       if (mounted) {
-        mostrarSnack(context, 'Aprobación enviada. Se aplicará al sincronizar.', significado: SignificadoChip.exito);
+        mostrarSnack(context, 'Aprobación enviada. Se aplicará al sincronizar.',
+            significado: SignificadoChip.exito);
         await _cargar();
       }
     } catch (e) {
@@ -212,21 +218,23 @@ class _IncidenciasSyncScreenState extends State<IncidenciasSyncScreen> {
     final nota = await showDialog<String>(
       context: context,
       builder: (_) => _DialogoDescartarIncidencia(
-          descripcion: descripcionOp('${inc['tipo'] ?? ''}')),
+          descripcion: descripcionOp('${inc['tipo'] ?? ''}'),
+          // P-GES-16: cliente e importe también al descartar.
+          resumen: _resumenPayload(inc)),
     );
     if (nota == null || !mounted) {
       if (mounted) setState(() => _procesandoIds.remove(idIncD));
       return;
     }
     try {
-      await descartarIncidenciaSync(idIncD,
-          nota: nota.isEmpty ? null : nota);
+      await descartarIncidenciaSync(idIncD, nota: nota.isEmpty ? null : nota);
       if (mounted) {
         // 1.39 (G-A-44): simétrico al de aprobar —
         // descartarIncidenciaSync solo ENCOLA la op; la
         // incidencia sale de Pendientes mientras su
         // decisión siga en cola (negocio.dart).
-        mostrarSnack(context, 'Descartada. Se aplicará al sincronizar.', significado: SignificadoChip.exito);
+        mostrarSnack(context, 'Descartada. Se aplicará al sincronizar.',
+            significado: SignificadoChip.exito);
         await _cargar();
       }
     } catch (e) {
@@ -309,15 +317,16 @@ class _IncidenciasSyncScreenState extends State<IncidenciasSyncScreen> {
       ),
       body: Column(
         children: [
-          const SyncBanner(),
+          // P-GES-12 (1.48): fuera el SyncBanner deprecado
+          // de esta pantalla — el estado de sync se dice una
+          // sola vez, con el icono y la palabra de cabecera.
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
             child: SegmentedButton<bool>(
               segments: [
                 ButtonSegment(
                     value: false,
-                    label:
-                        Text('Pendientes (${_pendientes.length})')),
+                    label: Text('Pendientes (${_pendientes.length})')),
                 ButtonSegment(
                     value: true,
                     label: Text('Resueltas (${_resueltas.length})')),
@@ -336,48 +345,46 @@ class _IncidenciasSyncScreenState extends State<IncidenciasSyncScreen> {
                 ? const EstadoCargando(texto: 'Cargando incidencias…')
                 : _errorCarga != null
                     ? EstadoError(
-                        titulo:
-                            'No se pudieron cargar las incidencias',
+                        titulo: 'No se pudieron cargar las incidencias',
                         detalle: _errorCarga,
                         onReintentar: _cargar,
                       )
                     : lista.isEmpty
-                    ? Center(
-                        child: Padding(
-                          padding: const EdgeInsets.all(AppEspacio.xxl),
-                          child: Column(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Icon(
-                                  _verResueltas
-                                      ? Icons.history_rounded
-                                      : Icons.check_circle_outline_rounded,
-                                  size: 56,
-                                  color: Colors.green),
-                              const SizedBox(height: 12),
-                              Text(
-                                _verResueltas
-                                    ? 'Sin incidencias resueltas todavía.'
-                                    : 'Sin incidencias pendientes.',
-                                style: AppTexto.subtitulo,
-                                textAlign: TextAlign.center,
+                        ? Center(
+                            child: Padding(
+                              padding: const EdgeInsets.all(AppEspacio.xxl),
+                              child: Column(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(
+                                      _verResueltas
+                                          ? Icons.history_rounded
+                                          : Icons.check_circle_outline_rounded,
+                                      size: 56,
+                                      color: Colors.green),
+                                  const SizedBox(height: 12),
+                                  Text(
+                                    _verResueltas
+                                        ? 'Sin incidencias resueltas todavía.'
+                                        : 'Sin incidencias pendientes.',
+                                    style: AppTexto.subtitulo,
+                                    textAlign: TextAlign.center,
+                                  ),
+                                ],
                               ),
-                            ],
+                            ),
+                          )
+                        : RefrescoIron(
+                            // (1.36 H-B4 136-907) bajar para
+                            // actualizar SINCRONIZA el alcance,
+                            // no solo relee lo local.
+                            onRefresh: _sincronizar,
+                            child: ListView.builder(
+                              padding: const EdgeInsets.all(AppEspacio.lg),
+                              itemCount: lista.length,
+                              itemBuilder: (_, i) => _tarjeta(lista[i]),
+                            ),
                           ),
-                        ),
-                      )
-                    : RefrescoIron(
-                        // (1.36 H-B4 136-907) bajar para
-                        // actualizar SINCRONIZA el alcance,
-                        // no solo relee lo local.
-                        onRefresh: _sincronizar,
-                        child: ListView.builder(
-                          padding: const EdgeInsets.all(AppEspacio.lg),
-                          itemCount: lista.length,
-                          itemBuilder: (_, i) =>
-                              _tarjeta(lista[i]),
-                        ),
-                      ),
           ),
         ],
       ),
@@ -469,9 +476,13 @@ class _IncidenciasSyncScreenState extends State<IncidenciasSyncScreen> {
 /// la nota tecleada (recortada) al confirmar; null al
 /// cancelar.
 class _DialogoDescartarIncidencia extends StatefulWidget {
-  const _DialogoDescartarIncidencia({required this.descripcion});
+  const _DialogoDescartarIncidencia(
+      {required this.descripcion, this.resumen = ''});
 
   final String descripcion;
+
+  /// P-GES-16: resumen con cliente e importe de la tarjeta.
+  final String resumen;
 
   @override
   State<_DialogoDescartarIncidencia> createState() =>
@@ -495,19 +506,20 @@ class _DialogoDescartarIncidenciaState
       // (1.36 H-B4 136-907) desplazable con el teclado abierto.
       content: SingleChildScrollView(
         child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Text('Se descartará la operación "${widget.descripcion}" '
-              'sin aplicarla.'),
-          const SizedBox(height: 12),
-          TextField(
-            controller: _notaCtrl,
-            decoration: const InputDecoration(
-              labelText: 'Nota (opcional)',
-              border: OutlineInputBorder(),
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text('Se descartará la operación "${widget.descripcion}" '
+                'sin aplicarla.'
+                '${widget.resumen.isEmpty ? '' : '\n\n${widget.resumen}'}'),
+            const SizedBox(height: 12),
+            TextField(
+              controller: _notaCtrl,
+              decoration: const InputDecoration(
+                labelText: 'Nota (opcional)',
+                border: OutlineInputBorder(),
+              ),
             ),
-          ),
-        ],
+          ],
         ),
       ),
       actions: [
@@ -516,8 +528,7 @@ class _DialogoDescartarIncidenciaState
           child: const Text('Cancelar'),
         ),
         FilledButton(
-          onPressed: () =>
-              Navigator.of(context).pop(_notaCtrl.text.trim()),
+          onPressed: () => Navigator.of(context).pop(_notaCtrl.text.trim()),
           child: const Text('Descartar'),
         ),
       ],

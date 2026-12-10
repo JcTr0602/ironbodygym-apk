@@ -56,8 +56,7 @@ class ActividadScreen extends StatefulWidget {
     this.desdeIsoFiltro,
   });
 
-  bool get conFiltroRuta =>
-      autorTidFiltro != null || autorSistemaFiltro;
+  bool get conFiltroRuta => autorTidFiltro != null || autorSistemaFiltro;
 
   @override
   State<ActividadScreen> createState() => _ActividadScreenState();
@@ -90,8 +89,7 @@ String sinTildes(String s) {
 /// forma wa.me ('53' + 8) o '' si ninguno normaliza; los
 /// consumidores ya normalizan al enviar, y normalizar la
 /// forma wa.me es idempotente.
-String telefonoPreferido(Map<String, dynamic> c) =>
-    telefonoEfectivoWa(c);
+String telefonoPreferido(Map<String, dynamic> c) => telefonoEfectivoWa(c);
 
 /// 1.18 (Jc 2026-10-29, fix Actividad B): el nombre del inscrito
 /// desde el texto del detalle del servidor
@@ -141,9 +139,7 @@ String actorVisibleDeOpEnCola({
   if (delDirectorio != null && delDirectorio.isNotEmpty) {
     return delDirectorio;
   }
-  if (miTelegramId != null &&
-      tidOp == miTelegramId &&
-      miNombre.isNotEmpty) {
+  if (miTelegramId != null && tidOp == miTelegramId && miNombre.isNotEmpty) {
     return miNombre;
   }
   return 'Otra cuenta';
@@ -162,8 +158,7 @@ String categoriaActividad(String accion) {
   if (a.contains('confirmar_entrega') || a.contains('entrega')) {
     return 'entregas';
   }
-  if (a.contains('regalo_cumpleanos') ||
-      a.contains('regalar_mes')) {
+  if (a.contains('regalo_cumpleanos') || a.contains('regalar_mes')) {
     return 'mensualidades';
   }
   if (a.contains('pago') && !a.contains('diario')) {
@@ -250,7 +245,9 @@ String lineaDetalleActividad(String det, String titulo) {
   // formato «(precio c/u) = total» queda huérfano ante el
   // separador: se colapsa igual que el de la raya.
   s = s.replaceAll('= ·', '·');
-  while (s.endsWith('—') || s.endsWith('=') || s.endsWith(',') ||
+  while (s.endsWith('—') ||
+      s.endsWith('=') ||
+      s.endsWith(',') ||
       s.endsWith('·')) {
     s = s.substring(0, s.length - 1).trim();
   }
@@ -418,10 +415,7 @@ String montoTxtActividad(double cup, double usd) {
   final pct = (actual - previo) / previo * 100;
   final flecha = pct >= 0 ? '↑' : '↓';
   final signo = pct >= 0 ? '+' : '';
-  return (
-    '$flecha $signo${pct.toStringAsFixed(0)}% vs $etiqueta',
-    pct >= 0
-  );
+  return ('$flecha $signo${pct.toStringAsFixed(0)}% vs $etiqueta', pct >= 0);
 }
 
 /// ARG136-07 (extracción): el rango del período anterior
@@ -437,16 +431,17 @@ String montoTxtActividad(double cup, double usd) {
     case 'hoy':
       // Corte por hora: ayer hasta la misma hora actual.
       final ayerIni = hoyIni.subtract(const Duration(days: 1));
-      return (ayerIni, ayerIni.add(Duration(
-          hours: ahora.hour,
-          minutes: ahora.minute,
-          seconds: ahora.second)), 'ayer hasta ahora');
+      return (
+        ayerIni,
+        ayerIni.add(Duration(
+            hours: ahora.hour, minutes: ahora.minute, seconds: ahora.second)),
+        'ayer hasta ahora'
+      );
     case 'ayer':
       final anteayer = hoyIni.subtract(const Duration(days: 2));
       return (
         anteayer,
-        anteayer
-            .add(const Duration(hours: 23, minutes: 59, seconds: 59)),
+        anteayer.add(const Duration(hours: 23, minutes: 59, seconds: 59)),
         'anteayer'
       );
     case '7dias':
@@ -460,8 +455,7 @@ String montoTxtActividad(double cup, double usd) {
       final ini = hoyIni.subtract(const Duration(days: 13));
       return (
         ini,
-        fin.add(
-            const Duration(hours: 23, minutes: 59, seconds: 59)),
+        fin.add(const Duration(hours: 23, minutes: 59, seconds: 59)),
         '7 días previos'
       );
     case 'mes':
@@ -480,10 +474,9 @@ String montoTxtActividad(double cup, double usd) {
       // movimiento a las 23:59:59 exactas del día previo al
       // periodo anterior entraba como fantasma (y Duration
       // deriva con el DST; la construcción por campos no).
-      final ini = DateTime(
-          rangoIni.year, rangoIni.month, rangoIni.day - dias);
-      final fin = DateTime(rangoIni.year, rangoIni.month,
-          rangoIni.day - 1, 23, 59, 59);
+      final ini = DateTime(rangoIni.year, rangoIni.month, rangoIni.day - dias);
+      final fin =
+          DateTime(rangoIni.year, rangoIni.month, rangoIni.day - 1, 23, 59, 59);
       return (ini, fin, '$dias días previos');
     default:
       return null;
@@ -524,8 +517,7 @@ bool tsEnRangoHabana(String ts, DateTime ini, DateTime fin) {
   // instante en la zona del dispositivo y correría la
   // ventana). Solo un ts CON zona (Z u offset) es un
   // instante de verdad y se convierte a pared Habana.
-  final conZona =
-      RegExp(r'(Z|[+-]\d{2}:?\d{2})$').hasMatch(ts.trim());
+  final conZona = RegExp(r'(Z|[+-]\d{2}:?\d{2})$').hasMatch(ts.trim());
   final h = conZona ? aHabana(dt) : dt;
   if (h.isBefore(ini) || h.isAfter(fin)) return false;
   return true;
@@ -533,8 +525,7 @@ bool tsEnRangoHabana(String ts, DateTime ini, DateTime fin) {
 
 /// v1.3.7 (Fase 2, B2): ¿el monto total en CUP pasa el filtro?
 /// Top-level para tests. filtro: 'todo'|'m500'|'m1000'|'m5000'|'rango'.
-bool pasaFiltroMonto(double totalCup, String filtro, double? min,
-    double? max) {
+bool pasaFiltroMonto(double totalCup, String filtro, double? min, double? max) {
   switch (filtro) {
     case 'm500':
       return totalCup > 500;
@@ -579,11 +570,9 @@ String horasSubtituloActividad(Map<String, dynamic> a, DateTime ahora) {
     return p.isUtc ? aHabana(p) : p;
   }
 
-  String hhmm(DateTime d) =>
-      '${d.hour.toString().padLeft(2, '0')}:'
+  String hhmm(DateTime d) => '${d.hour.toString().padLeft(2, '0')}:'
       '${d.minute.toString().padLeft(2, '0')}';
-  String conDia(DateTime d) =>
-      '${d.day.toString().padLeft(2, '0')}/'
+  String conDia(DateTime d) => '${d.day.toString().padLeft(2, '0')}/'
       '${d.month.toString().padLeft(2, '0')} ${hhmm(d)}';
   bool mismoDia(DateTime x, DateTime y) =>
       x.year == y.year && x.month == y.month && x.day == y.day;
@@ -612,13 +601,11 @@ String horasSubtituloActividad(Map<String, dynamic> a, DateTime ahora) {
   // dos horas no informan nada: sale solo la del HECHO con
   // el formato único de siempre. Las dos horas quedan para
   // cuando de verdad difieren (el retraso offline).
-  if (subida.difference(captura).abs() <=
-      const Duration(minutes: 5)) {
+  if (subida.difference(captura).abs() <= const Duration(minutes: 5)) {
     return unica(captura);
   }
   final hechoTxt = mismoDia(captura, ahora) ? hhmm(captura) : conDia(captura);
-  final subidoTxt =
-      mismoDia(subida, captura) ? hhmm(subida) : conDia(subida);
+  final subidoTxt = mismoDia(subida, captura) ? hhmm(subida) : conDia(subida);
   return 'Hecho $hechoTxt · Subido $subidoTxt';
 }
 
@@ -637,9 +624,8 @@ String horasSubtituloActividad(Map<String, dynamic> a, DateTime ahora) {
 /// descendente, que es el orden real de aplicación, y las
 /// dos horas de la fila (horasSubtituloActividad) tampoco.
 /// [ahora] se inyecta para el test.
-List<MapEntry<String, List<Map<String, dynamic>>>>
-    agruparActividadPorDia(
-        List<Map<String, dynamic>> items, DateTime ahora) {
+List<MapEntry<String, List<Map<String, dynamic>>>> agruparActividadPorDia(
+    List<Map<String, dynamic>> items, DateTime ahora) {
   String isoDia(DateTime d) =>
       '${d.year}-${d.month.toString().padLeft(2, '0')}-'
       '${d.day.toString().padLeft(2, '0')}';
@@ -684,8 +670,8 @@ DateTime instanteComparableActividad(String ts) {
   if (p == null) return DateTime.utc(1970);
   final conZona = RegExp(r'(Z|[+-]\d{2}:?\d{2})$').hasMatch(s);
   final h = conZona ? aHabana(p) : p;
-  return DateTime.utc(h.year, h.month, h.day, h.hour, h.minute,
-      h.second, h.millisecond, h.microsecond);
+  return DateTime.utc(h.year, h.month, h.day, h.hour, h.minute, h.second,
+      h.millisecond, h.microsecond);
 }
 
 /// ACT-IMPL-2: ¿el ítem es una venta en estado «fiado»?
@@ -716,10 +702,7 @@ bool esFiadoActividad(Map<String, dynamic> a) {
   final mc = a['monto_cup'];
   final mu = a['monto_usd'];
   if (mc is num || mu is num) {
-    return (
-      (mc as num?)?.toDouble() ?? 0,
-      (mu as num?)?.toDouble() ?? 0
-    );
+    return ((mc as num?)?.toDouble() ?? 0, (mu as num?)?.toDouble() ?? 0);
   }
   return respaldo;
 }
@@ -734,8 +717,7 @@ bool esFiadoActividad(Map<String, dynamic> a) {
 /// Pura.
 String diaHechoActividad(Map<String, dynamic> a) {
   final cap = '${a['captura_ts'] ?? ''}'.trim();
-  return fechaNegocioHabana(
-      cap.isNotEmpty ? cap : '${a['ts'] ?? ''}');
+  return fechaNegocioHabana(cap.isNotEmpty ? cap : '${a['ts'] ?? ''}');
 }
 
 /// ACT-IMPL-3: ¿la copia en cola de una op se descarta
@@ -774,11 +756,39 @@ String claveEmparejarActividad({
   required String diaHecho,
   required double montoCup,
   required double montoUsd,
+  // P-GES-15 (1.48, B02-P6): el SUBTIPO (el tipo de op /
+  // acción concreta dentro de la categoría) entra en la
+  // llave: dos ops de la misma categoría, cliente y día
+  // pero de subtipo distinto (una venta y su reverso, un
+  // cobro y un diario) ya no se pisan. Con subtipo, el
+  // monto también entra SIEMPRE: la llave fina es
+  // categoría|subtipo|cliente|día|monto.
+  String subtipo = '',
 }) {
+  if (subtipo.isNotEmpty) {
+    return '$categoria|$subtipo|${clienteId ?? ''}|$diaHecho'
+        '|${montoCup.toStringAsFixed(2)}'
+        '|${montoUsd.toStringAsFixed(2)}';
+  }
   final base = '$categoria|${clienteId ?? ''}|$diaHecho';
   if (clienteId != null) return base;
   return '$base|${montoCup.toStringAsFixed(2)}'
       '|${montoUsd.toStringAsFixed(2)}';
+}
+
+/// P-GES-15 (1.48, B02-P6): consumo UNO A UNO de llaves
+/// del feed — cada fila del feed descarta COMO MUCHO una
+/// copia en cola con su llave: antes el conjunto de
+/// llaves descartaba TODAS las copias que casaran, y dos
+/// cobros legítimos iguales del mismo día perdían uno en
+/// la fusión. Devuelve true si quedaba una fila del feed
+/// por consumir con esa llave (y la consume). PURA sobre
+/// el mapa de restantes.
+bool consumirClaveFeed(Map<String, int> restantes, String clave) {
+  final n = restantes[clave] ?? 0;
+  if (n <= 0) return false;
+  restantes[clave] = n - 1;
+  return true;
 }
 
 class _ActividadScreenState extends State<ActividadScreen>
@@ -805,9 +815,8 @@ class _ActividadScreenState extends State<ActividadScreen>
   // Mejora Actividad 6: true si el feed del servidor llegó al tope.
   bool _feedRecortado = false;
   // v1.3.3: 6 filtros de categoría (diseño Argón).
-  String _filtro =
-      'todo'; // todo | mensualidades | inscripciones | diarios |
-      // suplementos | servicios | entregas
+  String _filtro = 'todo'; // todo | mensualidades | inscripciones | diarios |
+  // suplementos | servicios | entregas
   String _filtroActor = 'todos'; // todos | nombre del actor
 
   // 1.45 (Avisos P-5): filtro de ruta activo y el nombre del
@@ -935,8 +944,8 @@ class _ActividadScreenState extends State<ActividadScreen>
     } catch (e) {
       AppLog.error('actividad', 'sincronizar_fallo', d: '$e');
       if (mounted) {
-        mostrarSnack(context,
-            'No se pudo sincronizar: ${mensajeErrorAmable(e)}',
+        mostrarSnack(
+            context, 'No se pudo sincronizar: ${mensajeErrorAmable(e)}',
             significado: SignificadoChip.error);
       }
     }
@@ -966,8 +975,7 @@ class _ActividadScreenState extends State<ActividadScreen>
         // BITACORA y se avisa (bandera del vacío), no se
         // disfraza de «sin actividad».
         cacheIlegible = true;
-        AppLog.error('actividad', 'cache_actividad_ilegible',
-            d: '$e');
+        AppLog.error('actividad', 'cache_actividad_ilegible', d: '$e');
       }
     }
     _cacheIlegible = cacheIlegible;
@@ -982,8 +990,7 @@ class _ActividadScreenState extends State<ActividadScreen>
     // servidor), MANDA él; el parseo del detalle queda de
     // respaldo para filas de puentes viejos.
     for (final a in lista) {
-      final m = montosFeedActividad(
-          a, _montoServidor('${a['detalle'] ?? ''}'));
+      final m = montosFeedActividad(a, _montoServidor('${a['detalle'] ?? ''}'));
       a['_monto_cup'] = m.$1;
       a['_monto_usd'] = m.$2;
     }
@@ -1005,6 +1012,21 @@ class _ActividadScreenState extends State<ActividadScreen>
           montoUsd: (a['_monto_usd'] as num?)?.toDouble() ?? 0,
         ),
     };
+    // P-GES-15: las llaves FINAS (con subtipo) se consumen
+    // uno a uno: restantesPorClave cuenta cuántas filas
+    // del feed quedan por emparejar con cada llave.
+    final restantesPorClave = <String, int>{};
+    for (final a in lista) {
+      final k = claveEmparejarActividad(
+        categoria: _categoriaDe('${a['accion'] ?? ''}'),
+        clienteId: _clienteIdDe(a),
+        diaHecho: diaHechoActividad(a),
+        montoCup: (a['_monto_cup'] as num?)?.toDouble() ?? 0,
+        montoUsd: (a['_monto_usd'] as num?)?.toDouble() ?? 0,
+        subtipo: '${a['accion'] ?? ''}',
+      );
+      restantesPorClave[k] = (restantesPorClave[k] ?? 0) + 1;
+    }
     // v1.3.3: fusión híbrida — ops locales aún no aplicadas.
     // ACT-IMPL-3: la consulta trae también 'enviada' (fila
     // visible mientras el feed la publica: E7) y 'rechazada'
@@ -1027,8 +1049,7 @@ class _ActividadScreenState extends State<ActividadScreen>
       // recibo de WhatsApp, que imprime este actor.
       final nombresPorTid = <int, String>{};
       try {
-        final rawUsuarios =
-            await LocalDb.instance.getMeta('usuarios_apk');
+        final rawUsuarios = await LocalDb.instance.getMeta('usuarios_apk');
         if (rawUsuarios != null && rawUsuarios.isNotEmpty) {
           for (final u in jsonDecode(rawUsuarios) as List) {
             final m = Map<String, dynamic>.from(u as Map);
@@ -1063,8 +1084,7 @@ class _ActividadScreenState extends State<ActividadScreen>
         final estado = '${op['estado'] ?? ''}';
         Map<String, dynamic> payload = {};
         try {
-          payload =
-              jsonDecode(op['payload'] as String) as Map<String, dynamic>;
+          payload = jsonDecode(op['payload'] as String) as Map<String, dynamic>;
         } catch (_) {}
         final uuidOp = '${op['op_uuid'] ?? ''}';
         final creadaTs = '${op['creada_ts'] ?? ''}';
@@ -1088,6 +1108,22 @@ class _ActividadScreenState extends State<ActividadScreen>
           montoCup: cup,
           montoUsd: usd,
         );
+        // P-GES-15: primero la llave fina con consumo uno
+        // a uno (solo 'enviada', como la aproximada de
+        // siempre): una fila del feed consume UNA copia.
+        if (estado == 'enviada') {
+          final claveFina = claveEmparejarActividad(
+            categoria: _categoriaDe(tipo),
+            clienteId: cidOp,
+            diaHecho: fechaNegocioHabana(creadaTs),
+            montoCup: cup,
+            montoUsd: usd,
+            subtipo: tipo,
+          );
+          if (consumirClaveFeed(restantesPorClave, claveFina)) {
+            continue;
+          }
+        }
         // ACT-IMPL-3 (E5/E7): la copia en cola de una op que
         // el feed YA publicó (su respuesta se perdió) se
         // descarta entera — ni fila duplicada que sume dos
@@ -1395,9 +1431,7 @@ class _ActividadScreenState extends State<ActividadScreen>
   /// ACT-IMPL-13: el snapshot se construye DESDE los filtros
   /// que pasan (los editados en la hoja), no desde el estado
   /// aplicado de la pantalla.
-  Map<String, dynamic> _snapshotFiltros(
-          String nombre, _FiltrosActividad f) =>
-      {
+  Map<String, dynamic> _snapshotFiltros(String nombre, _FiltrosActividad f) => {
         'nombre': nombre,
         'filtro': f.tipo,
         'filtroActor': f.actor,
@@ -1416,8 +1450,13 @@ class _ActividadScreenState extends State<ActividadScreen>
   /// aparece degrada a "todos", un valor raro degrada a su default).
   void _aplicarGuardado(Map<String, dynamic> g) {
     const tipos = {
-      'todo', 'mensualidades', 'inscripciones', 'diarios',
-      'suplementos', 'servicios', 'entregas'
+      'todo',
+      'mensualidades',
+      'inscripciones',
+      'diarios',
+      'suplementos',
+      'servicios',
+      'entregas'
     };
     const fechas = {'todo', 'hoy', 'ayer', '7dias', 'mes', 'rango'};
     const montos = {'todo', 'm500', 'm1000', 'm5000', 'rango'};
@@ -1490,7 +1529,8 @@ class _ActividadScreenState extends State<ActividadScreen>
     });
     await _persistirGuardados();
     if (mounted) {
-      mostrarSnack(context, 'Filtros «$nombre» guardados', significado: SignificadoChip.exito);
+      mostrarSnack(context, 'Filtros «$nombre» guardados',
+          significado: SignificadoChip.exito);
     }
   }
 
@@ -1499,8 +1539,7 @@ class _ActividadScreenState extends State<ActividadScreen>
     // P2#11 (Argón): hora Habana, no UTC crudo. isoHabana lleva el
     // offset explícito, así que actividadNoLeidas (que parsea y pasa
     // a UTC) sigue comparando el mismo instante.
-    await p.setString(
-        'actividad_vista_ts', isoHabana(ahoraHabana()));
+    await p.setString('actividad_vista_ts', isoHabana(ahoraHabana()));
   }
 
   List<Map<String, dynamic>> get _filtrados {
@@ -1593,10 +1632,10 @@ class _ActividadScreenState extends State<ActividadScreen>
         }
       }
       // v1.2.1: buscador por nombre de cliente o texto del detalle
-      if (q.isNotEmpty) {        final id = _clienteIdDe(a);
+      if (q.isNotEmpty) {
+        final id = _clienteIdDe(a);
         final nombre = id != null ? (_nombres[id] ?? '') : '';
-        final detalle =
-            sinTildes('${a['detalle'] ?? ''}').toLowerCase();
+        final detalle = sinTildes('${a['detalle'] ?? ''}').toLowerCase();
         final actor = sinTildes('${a['actor'] ?? ''}').toLowerCase();
         if (!sinTildes(nombre).toLowerCase().contains(q) &&
             !detalle.contains(q) &&
@@ -1641,15 +1680,12 @@ class _ActividadScreenState extends State<ActividadScreen>
   /// si ninguno o varios (ambiguo: no se puede afirmar quién es).
   /// Solo se llama desde el detalle (al tocar), nunca al armar
   /// la lista, para no escanear el espejo por cada fila.
-  Future<Map<String, dynamic>?> _clienteUnicoPorNombre(
-      String nombre) async {
+  Future<Map<String, dynamic>?> _clienteUnicoPorNombre(String nombre) async {
     // 5ta pasada (A2): plegar tildes en ambos lados: el texto
     // de actividad es inmutable y la ficha puede haberse
     // corregido después ("Maria Rodriguez" → "María Rodríguez").
-    final norm = sinTildes(nombre)
-        .toLowerCase()
-        .trim()
-        .replaceAll(RegExp(r'\s+'), ' ');
+    final norm =
+        sinTildes(nombre).toLowerCase().trim().replaceAll(RegExp(r'\s+'), ' ');
     Map<String, dynamic>? unico;
     var n = 0;
     for (final c in await LocalDb.instance.allMirror('clientes')) {
@@ -1686,8 +1722,8 @@ class _ActividadScreenState extends State<ActividadScreen>
   }
 
   /// v1.3.3: detalle legible para una op local en cola.
-  String _detalleOpLocal(String tipo, Map<String, dynamic> payload,
-      double cup, double usd) {
+  String _detalleOpLocal(
+      String tipo, Map<String, dynamic> payload, double cup, double usd) {
     final montoTxt = montoTxtActividad(cup, usd);
     switch (tipo) {
       case 'pago_mensual':
@@ -1808,8 +1844,7 @@ class _ActividadScreenState extends State<ActividadScreen>
     }
     final mCant = RegExp(r'x(\d+)').firstMatch(base);
     if (mCant != null) fila('Cantidad', mCant.group(1)!);
-    final comprador = (nombreCli != null &&
-            !nombreCli.startsWith('Cliente '))
+    final comprador = (nombreCli != null && !nombreCli.startsWith('Cliente '))
         ? nombreCli
         : (compradorDetalleActividad(det) ?? 'Cliente externo / mostrador');
     fila('Comprador', comprador);
@@ -1888,19 +1923,14 @@ class _ActividadScreenState extends State<ActividadScreen>
     // P2#2 (Argón): cliente protegido visto por un no-dueño. El
     // conjunto solo se llena en _cargar para no-dueños, así que
     // para el dueño siempre es false aquí.
-    final esProtegido =
-        cliId != null && _protegidosIds.contains(cliId);
+    final esProtegido = cliId != null && _protegidosIds.contains(cliId);
     final nombreCli = cliId != null ? _nombres[cliId] : null;
-    final titulo = (nombreCli != null &&
-            !nombreCli.startsWith('Cliente '))
+    final titulo = (nombreCli != null && !nombreCli.startsWith('Cliente '))
         ? nombreCli
-        : (cliId == null &&
-                nombreTexto != null &&
-                AuthService().isOwner
+        : (cliId == null && nombreTexto != null && AuthService().isOwner
             ? nombreTexto
             // ACT-IMPL-16: nombre del payload de la op en cola.
-            : (a['_nombre_op'] as String?) ??
-                _tituloAccion(accion));
+            : (a['_nombre_op'] as String?) ?? _tituloAccion(accion));
     // Entrada resuelta por nombre: la ficha y el recibo re-derivan
     // el id desde la entrada, así que se les pasa la entrada con
     // el id ya resuelto.
@@ -1908,8 +1938,7 @@ class _ActividadScreenState extends State<ActividadScreen>
     final subtitulo = _subtituloNuevo(a, titulo);
     final pendiente = _pendienteSync(a);
     // ACT-IMPL-18: la línea de detalle se calcula UNA vez.
-    final lineaDet =
-        lineaDetalleActividad('${a['detalle'] ?? ''}', titulo);
+    final lineaDet = lineaDetalleActividad('${a['detalle'] ?? ''}', titulo);
     // Monto para el recibo.
     double cup = 0, usd = 0;
     if (a['_en_cola'] == true) {
@@ -1921,8 +1950,7 @@ class _ActividadScreenState extends State<ActividadScreen>
       usd = m.$2;
     }
     final montoTxt = montoTxtActividad(cup, usd);
-    final telefono =
-        cliId != null ? (_telefonos[cliId] ?? '') : '';
+    final telefono = cliId != null ? (_telefonos[cliId] ?? '') : '';
     final waNum = normalizarTelefonoWaMe(telefono);
     final fechaLarga = _fechaHoraLarga('${a['ts'] ?? ''}');
     if (!mounted) return;
@@ -1930,8 +1958,7 @@ class _ActividadScreenState extends State<ActividadScreen>
       context: context,
       isScrollControlled: true,
       shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(
-            top: Radius.circular(AppRadio.xl)),
+        borderRadius: BorderRadius.vertical(top: Radius.circular(AppRadio.xl)),
       ),
       builder: (ctx) => SafeArea(
         child: Padding(
@@ -1939,147 +1966,139 @@ class _ActividadScreenState extends State<ActividadScreen>
           // 1.36 H-C3 (136-994, GF-026): detalle con scroll
           // ACOTADO (un detalle largo desbordaba la hoja).
           child: ConstrainedBox(
-            constraints: BoxConstraints(
-                maxHeight: MediaQuery.sizeOf(ctx).height * 0.85),
+            constraints:
+                BoxConstraints(maxHeight: MediaQuery.sizeOf(ctx).height * 0.85),
             child: SingleChildScrollView(
               child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Center(
-                child: Container(
-                  width: 40,
-                  height: 4,
-                  decoration: BoxDecoration(
-                    color: AppColores.borde(context),
-                    borderRadius:
-                        BorderRadius.circular(AppRadio.sm),
-                  ),
-                ),
-              ),
-              const SizedBox(height: 12),
-              Row(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Expanded(
-                    child: Text(titulo,
-                        style: AppTexto.titulo),
-                  ),
-                  _indicadorSync(pendiente),
-                ],
-              ),
-              if (subtitulo.isNotEmpty) ...[
-                const SizedBox(height: 4),
-                Text(subtitulo,
-                    style: AppTexto.secundario.copyWith(
-                        color: AppColores.textoSecundario(
-                            context))),
-              ],
-              // Mejora Actividad 1: el detalle del servidor visible
-              // (producto, período, etc.), no solo monto y fecha.
-              if (lineaDet.isNotEmpty) ...[
-                const SizedBox(height: 4),
-                Text(lineaDet, style: AppTexto.cuerpo),
-              ],
-              // Mejora Actividad 2: filas de la venta de suplemento.
-              if (accion.contains('venta_suplemento'))
-                ..._filasVentaSuplemento(a, nombreCli),
-              if (montoTxt.isNotEmpty) ...[
-                const SizedBox(height: 8),
-                Text(montoTxt,
-                    style: AppTexto.metrica.copyWith(color: AppColores.exito)),
-              ],
-              const SizedBox(height: 8),
-              if (fechaLarga.isNotEmpty)
-                Text('Fecha: $fechaLarga',
-                    style: AppTexto.cuerpo),
-              const SizedBox(height: 16),
-              Row(
-                children: [
-                  // P2#2 (Argón): de un protegido, un no-dueño no
-                  // recibe ni «Ver ficha» ni «Recibo WhatsApp».
-                  if (tieneCliente && !esProtegido)
-                    Expanded(
-                      child: OutlinedButton.icon(
-                        icon: const Icon(Icons.person_outline_rounded,
-                            size: 18),
-                        label: const Text('Ver ficha'),
-                        onPressed: () {
-                          Navigator.of(ctx).pop();
-                          _abrirFicha(aRes);
-                        },
+                  Center(
+                    child: Container(
+                      width: 40,
+                      height: 4,
+                      decoration: BoxDecoration(
+                        color: AppColores.borde(context),
+                        borderRadius: BorderRadius.circular(AppRadio.sm),
                       ),
                     ),
-                  if (tieneCliente && !esProtegido && waNum.isNotEmpty)
-                    const SizedBox(width: 8),
-                  if (!esProtegido && waNum.isNotEmpty)
-                    Expanded(
-                      child: ElevatedButton.icon(
-                        icon: const Icon(Icons.share_rounded, size: 18),
-                        label: const Text('Recibo WhatsApp'),
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor:
-                              AppColores.naranja,
-                          foregroundColor: AppColores.sobreMarca,
-                          shape: RoundedRectangleBorder(
-                            borderRadius:
-                                BorderRadius.circular(
-                                    AppRadio.md),
+                  ),
+                  const SizedBox(height: 12),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(titulo, style: AppTexto.titulo),
+                      ),
+                      _indicadorSync(pendiente),
+                    ],
+                  ),
+                  if (subtitulo.isNotEmpty) ...[
+                    const SizedBox(height: 4),
+                    Text(subtitulo,
+                        style: AppTexto.secundario.copyWith(
+                            color: AppColores.textoSecundario(context))),
+                  ],
+                  // Mejora Actividad 1: el detalle del servidor visible
+                  // (producto, período, etc.), no solo monto y fecha.
+                  if (lineaDet.isNotEmpty) ...[
+                    const SizedBox(height: 4),
+                    Text(lineaDet, style: AppTexto.cuerpo),
+                  ],
+                  // Mejora Actividad 2: filas de la venta de suplemento.
+                  if (accion.contains('venta_suplemento'))
+                    ..._filasVentaSuplemento(a, nombreCli),
+                  if (montoTxt.isNotEmpty) ...[
+                    const SizedBox(height: 8),
+                    Text(montoTxt,
+                        style:
+                            AppTexto.metrica.copyWith(color: AppColores.exito)),
+                  ],
+                  const SizedBox(height: 8),
+                  if (fechaLarga.isNotEmpty)
+                    Text('Fecha: $fechaLarga', style: AppTexto.cuerpo),
+                  const SizedBox(height: 16),
+                  Row(
+                    children: [
+                      // P2#2 (Argón): de un protegido, un no-dueño no
+                      // recibe ni «Ver ficha» ni «Recibo WhatsApp».
+                      if (tieneCliente && !esProtegido)
+                        Expanded(
+                          child: OutlinedButton.icon(
+                            icon: const Icon(Icons.person_outline_rounded,
+                                size: 18),
+                            label: const Text('Ver ficha'),
+                            onPressed: () {
+                              Navigator.of(ctx).pop();
+                              _abrirFicha(aRes);
+                            },
                           ),
                         ),
+                      if (tieneCliente && !esProtegido && waNum.isNotEmpty)
+                        const SizedBox(width: 8),
+                      if (!esProtegido && waNum.isNotEmpty)
+                        Expanded(
+                          child: ElevatedButton.icon(
+                            icon: const Icon(Icons.share_rounded, size: 18),
+                            label: const Text('Recibo WhatsApp'),
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: AppColores.naranja,
+                              foregroundColor: AppColores.sobreMarca,
+                              shape: RoundedRectangleBorder(
+                                borderRadius:
+                                    BorderRadius.circular(AppRadio.md),
+                              ),
+                            ),
+                            onPressed: () {
+                              Navigator.of(ctx).pop();
+                              _compartirRecibo(aRes, titulo, montoTxt, waNum);
+                            },
+                          ),
+                        ),
+                    ],
+                  ),
+                  // UI136-04: la tarjeta de marca del cobro, por
+                  // la hoja de compartir del sistema (el mismo
+                  // patrón de botón ancho que el salto de abajo).
+                  // Solo cobros con cliente, método e importe: la
+                  // tarjeta no inventa datos.
+                  if (!esProtegido &&
+                      tieneCliente &&
+                      _esCobroServidor(accion) &&
+                      _metodoDe(aRes).isNotEmpty &&
+                      montoTxt.isNotEmpty) ...[
+                    const SizedBox(height: 8),
+                    SizedBox(
+                      width: double.infinity,
+                      child: OutlinedButton.icon(
+                        icon: const Icon(Icons.image_rounded, size: 18),
+                        label: const Text('Enviar tarjeta'),
                         onPressed: () {
                           Navigator.of(ctx).pop();
-                          _compartirRecibo(
-                              aRes, titulo, montoTxt, waNum);
+                          _compartirTarjetaRecibo(
+                              aRes, titulo, montoTxt, cup, usd);
                         },
                       ),
                     ),
+                  ],
+                  // Mejora Actividad 7: salto al registro original.
+                  if (_destinoSalto(accion) != null) ...[
+                    const SizedBox(height: 8),
+                    SizedBox(
+                      width: double.infinity,
+                      child: OutlinedButton.icon(
+                        icon: const Icon(Icons.open_in_new_rounded, size: 18),
+                        label: Text(_destinoSalto(accion)!.$1),
+                        onPressed: () {
+                          Navigator.of(ctx).pop();
+                          Navigator.of(context).push(
+                            RutaIron(builder: (_) => _destinoSalto(accion)!.$2),
+                          );
+                        },
+                      ),
+                    ),
+                  ],
                 ],
               ),
-              // UI136-04: la tarjeta de marca del cobro, por
-              // la hoja de compartir del sistema (el mismo
-              // patrón de botón ancho que el salto de abajo).
-              // Solo cobros con cliente, método e importe: la
-              // tarjeta no inventa datos.
-              if (!esProtegido &&
-                  tieneCliente &&
-                  _esCobroServidor(accion) &&
-                  _metodoDe(aRes).isNotEmpty &&
-                  montoTxt.isNotEmpty) ...[
-                const SizedBox(height: 8),
-                SizedBox(
-                  width: double.infinity,
-                  child: OutlinedButton.icon(
-                    icon: const Icon(Icons.image_rounded, size: 18),
-                    label: const Text('Enviar tarjeta'),
-                    onPressed: () {
-                      Navigator.of(ctx).pop();
-                      _compartirTarjetaRecibo(
-                          aRes, titulo, montoTxt, cup, usd);
-                    },
-                  ),
-                ),
-              ],
-              // Mejora Actividad 7: salto al registro original.
-              if (_destinoSalto(accion) != null) ...[
-                const SizedBox(height: 8),
-                SizedBox(
-                  width: double.infinity,
-                  child: OutlinedButton.icon(
-                    icon: const Icon(Icons.open_in_new_rounded, size: 18),
-                    label: Text(_destinoSalto(accion)!.$1),
-                    onPressed: () {
-                      Navigator.of(ctx).pop();
-                      Navigator.of(context).push(
-                        RutaIron(
-                            builder: (_) =>
-                                _destinoSalto(accion)!.$2),
-                      );
-                    },
-                  ),
-                ),
-              ],
-            ],
-            ),
             ),
           ),
         ),
@@ -2091,8 +2110,7 @@ class _ActividadScreenState extends State<ActividadScreen>
   /// 5ª#3): líneas limpias como textoReciboPago y el cierre
   /// fijo de Jc. Lo comparten el envío por wa.me y el pie de
   /// la tarjeta (UI136-04) — un solo texto para las dos vías.
-  String _textoRecibo(
-      Map<String, dynamic> a, String titulo, String montoTxt) {
+  String _textoRecibo(Map<String, dynamic> a, String titulo, String montoTxt) {
     final metodo = _metodoDe(a);
     final fechaLarga = _fechaHoraLarga('${a['ts'] ?? ''}');
     final actor = '${a['actor'] ?? ''}'.trim();
@@ -2117,8 +2135,8 @@ class _ActividadScreenState extends State<ActividadScreen>
   /// de cobro. El «pagado hasta» sale del espejo del
   /// cliente; si no está, no hay tarjeta (queda el texto de
   /// siempre) — la tarjeta no inventa datos.
-  Future<void> _compartirTarjetaRecibo(Map<String, dynamic> a,
-      String titulo, String montoTxt, double cup, double usd) async {
+  Future<void> _compartirTarjetaRecibo(Map<String, dynamic> a, String titulo,
+      String montoTxt, double cup, double usd) async {
     final idRecibo = _clienteIdDe(a);
     if (idRecibo == null) return;
     // P2#2: la misma defensa que el recibo de texto.
@@ -2180,7 +2198,8 @@ class _ActividadScreenState extends State<ActividadScreen>
       ok = false;
     }
     if (!ok && mounted) {
-      mostrarSnack(context, 'No se pudo abrir WhatsApp', significado: SignificadoChip.error);
+      mostrarSnack(context, 'No se pudo abrir WhatsApp',
+          significado: SignificadoChip.error);
     }
   }
 
@@ -2207,7 +2226,8 @@ class _ActividadScreenState extends State<ActividadScreen>
     final c = await clientePorId(id);
     if (c == null) {
       if (mounted) {
-        mostrarSnack(context, 'Cliente no disponible offline', significado: SignificadoChip.alerta);
+        mostrarSnack(context, 'Cliente no disponible offline',
+            significado: SignificadoChip.alerta);
       }
       return;
     }
@@ -2216,7 +2236,8 @@ class _ActividadScreenState extends State<ActividadScreen>
     // esVistaProtegida es owner-safe: al dueño no lo bloquea.
     if (esVistaProtegida(c)) {
       if (mounted) {
-        mostrarSnack(context, mensajeClienteProtegido, significado: SignificadoChip.alerta);
+        mostrarSnack(context, mensajeClienteProtegido,
+            significado: SignificadoChip.alerta);
       }
       return;
     }
@@ -2343,8 +2364,8 @@ class _ActividadScreenState extends State<ActividadScreen>
 
   /// v1.3.5 (Fase 1, A3): avatar 40×40 unificado. Foto del cliente
   /// (cacheWidth 120, fallback limpio) o círculo semántico por tipo.
-  Widget _avatarActividad(String? fotoPath, Color color, String accion,
-      String categoria,
+  Widget _avatarActividad(
+      String? fotoPath, Color color, String accion, String categoria,
       {String? nombreCliente}) {
     IconData icono;
     switch (categoria) {
@@ -2384,8 +2405,8 @@ class _ActividadScreenState extends State<ActividadScreen>
         child: Center(
           child: Text(
             nombre[0].toUpperCase(),
-            style: AppTexto.etiqueta.copyWith(
-                color: color, fontWeight: FontWeight.bold),
+            style: AppTexto.etiqueta
+                .copyWith(color: color, fontWeight: FontWeight.bold),
           ),
         ),
       );
@@ -2412,16 +2433,8 @@ class _ActividadScreenState extends State<ActividadScreen>
           AppColores.alerta,
           'A revisar'
         ),
-      'enviada' => (
-          Icons.schedule_rounded,
-          AppColores.alerta,
-          'Enviada'
-        ),
-      _ => (
-          Icons.schedule_rounded,
-          AppColores.alerta,
-          'Pendiente de subir'
-        ),
+      'enviada' => (Icons.schedule_rounded, AppColores.alerta, 'Enviada'),
+      _ => (Icons.schedule_rounded, AppColores.alerta, 'Pendiente de subir'),
     };
     return Semantics(
       label: texto,
@@ -2430,8 +2443,7 @@ class _ActividadScreenState extends State<ActividadScreen>
         children: [
           Icon(icono, size: 14, color: color),
           const SizedBox(width: 4),
-          Text(texto,
-              style: AppTexto.metadato.copyWith(color: color)),
+          Text(texto, style: AppTexto.metadato.copyWith(color: color)),
         ],
       ),
     );
@@ -2536,8 +2548,8 @@ class _ActividadScreenState extends State<ActividadScreen>
   List<Widget> _chipsSecundariosActivos() {
     final chips = <Widget>[];
     if (_filtro != 'todo') {
-      chips.add(_chipResumen(_etiquetaFiltro(_filtro),
-          () => setState(() => _filtro = 'todo')));
+      chips.add(_chipResumen(
+          _etiquetaFiltro(_filtro), () => setState(() => _filtro = 'todo')));
     }
     if (_filtroFecha == 'rango') {
       var etiqueta = 'Rango';
@@ -2545,23 +2557,26 @@ class _ActividadScreenState extends State<ActividadScreen>
         etiqueta =
             '${fmtFecha(_isoDia(_rangoIni!))}–${fmtFecha(_isoDia(_rangoFin!))}';
       }
-      chips.add(_chipResumen(etiqueta, () => setState(() {
-            _filtroFecha = 'todo';
-            _rangoIni = null;
-            _rangoFin = null;
-          })));
+      chips.add(_chipResumen(
+          etiqueta,
+          () => setState(() {
+                _filtroFecha = 'todo';
+                _rangoIni = null;
+                _rangoFin = null;
+              })));
     }
     if (_filtroActor != 'todos') {
-      chips.add(_chipResumen(_filtroActor,
-          () => setState(() => _filtroActor = 'todos')));
+      chips.add(_chipResumen(
+          _filtroActor, () => setState(() => _filtroActor = 'todos')));
     }
     if (_agruparPor != 'dia') {
-      chips.add(_chipResumen('Por entrenador',
-          () => setState(() => _agruparPor = 'dia')));
+      chips.add(_chipResumen(
+          'Por entrenador', () => setState(() => _agruparPor = 'dia')));
     }
     // v1.3.7 (Fase 2, B2): chip resumen del filtro por monto.
     if (_filtroMonto != 'todo') {
-      chips.add(_chipResumen(_etiquetaMonto(),
+      chips.add(_chipResumen(
+          _etiquetaMonto(),
           () => setState(() {
                 _filtroMonto = 'todo';
                 _montoMin = null;
@@ -2610,8 +2625,7 @@ class _ActividadScreenState extends State<ActividadScreen>
       context: context,
       isScrollControlled: true,
       shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(
-            top: Radius.circular(AppRadio.xl)),
+        borderRadius: BorderRadius.vertical(top: Radius.circular(AppRadio.xl)),
       ),
       builder: (ctx) => _HojaFiltrosActividad(
         tipo: _filtro,
@@ -2627,8 +2641,8 @@ class _ActividadScreenState extends State<ActividadScreen>
         guardados: _guardados,
         alAplicarGuardado: _aplicarGuardado,
         alBorrarGuardado: (g) async {
-          setState(() => _guardados.removeWhere(
-              (x) => x['nombre'] == g['nombre']));
+          setState(
+              () => _guardados.removeWhere((x) => x['nombre'] == g['nombre']));
           await _persistirGuardados();
         },
         alGuardarActuales: _guardarFiltroActual,
@@ -2648,7 +2662,6 @@ class _ActividadScreenState extends State<ActividadScreen>
       _montoMax = r.montoMax;
     });
   }
-
 
   /// ACT-IMPL-1: nombre de la ventana activa (la que gobierna
   /// lista y totales, con su nombre puesto).
@@ -2720,8 +2733,7 @@ class _ActividadScreenState extends State<ActividadScreen>
         // Debounce 3ª-O2: el filtro se aplica a los
         // 180 ms de pausa, no por tecla.
         _busquedaDebounce?.cancel();
-        _busquedaDebounce =
-            Timer(const Duration(milliseconds: 180), () {
+        _busquedaDebounce = Timer(const Duration(milliseconds: 180), () {
           if (mounted) setState(() => _busqueda = v);
         });
       },
@@ -2735,8 +2747,7 @@ class _ActividadScreenState extends State<ActividadScreen>
     return IconButton(
       iconSize: 24,
       padding: const EdgeInsets.all(12),
-      constraints:
-          const BoxConstraints(minWidth: 48, minHeight: 48),
+      constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
       tooltip: n > 0 ? 'Filtros ($n activos)' : 'Filtros',
       icon: Badge(
         isLabelVisible: n > 0,
@@ -2753,26 +2764,23 @@ class _ActividadScreenState extends State<ActividadScreen>
   Widget _bloqueTotal(List<Map<String, dynamic>> filtrados) {
     if (!_puedeVerCifras()) return const SizedBox.shrink();
     final kpi = _kpi(filtrados);
-    final totalCup =
-        kpi.$2.values.fold(0.0, (s, v) => s + v);
+    final totalCup = kpi.$2.values.fold(0.0, (s, v) => s + v);
     final totalTxt = montoTxtActividad(totalCup, kpi.$4);
     return InkWell(
       borderRadius: BorderRadius.circular(AppRadio.md),
       onTap: () => _abrirResumen(filtrados),
       child: Padding(
-        padding: const EdgeInsets.symmetric(
-            horizontal: AppEspacio.sm, vertical: 4),
+        padding:
+            const EdgeInsets.symmetric(horizontal: AppEspacio.sm, vertical: 4),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.end,
           mainAxisSize: MainAxisSize.min,
           children: [
             Text('Total cobrado',
-                style: AppTexto.metadato.copyWith(
-                    color:
-                        AppColores.textoSecundario(context))),
+                style: AppTexto.metadato
+                    .copyWith(color: AppColores.textoSecundario(context))),
             Text(totalTxt.isEmpty ? '0 CUP' : totalTxt,
-                style: AppTexto.cifraFila
-                    .copyWith(color: AppColores.exito)),
+                style: AppTexto.cifraFila.copyWith(color: AppColores.exito)),
           ],
         ),
       ),
@@ -2812,8 +2820,7 @@ class _ActividadScreenState extends State<ActividadScreen>
     final sel = await showModalBottomSheet<String>(
       context: context,
       shape: const RoundedRectangleBorder(
-        borderRadius:
-            BorderRadius.vertical(top: Radius.circular(AppRadio.xl)),
+        borderRadius: BorderRadius.vertical(top: Radius.circular(AppRadio.xl)),
       ),
       builder: (ctx) => SafeArea(
         child: Column(
@@ -2828,8 +2835,7 @@ class _ActividadScreenState extends State<ActividadScreen>
               ListTile(
                 title: Text(etiqueta),
                 trailing: _filtroFecha == valor
-                    ? const Icon(Icons.check_rounded,
-                        color: AppColores.naranja)
+                    ? const Icon(Icons.check_rounded, color: AppColores.naranja)
                     : null,
                 onTap: () => Navigator.of(ctx).pop(valor),
               ),
@@ -2873,14 +2879,12 @@ class _ActividadScreenState extends State<ActividadScreen>
   /// filtrados), los pendientes de subir por separado, la
   /// comparativa con su guarda honesta y la gráfica
   /// declarada global.
-  Future<void> _abrirResumen(
-      List<Map<String, dynamic>> filtrados) async {
+  Future<void> _abrirResumen(List<Map<String, dynamic>> filtrados) async {
     await showModalBottomSheet(
       context: context,
       isScrollControlled: true,
       shape: const RoundedRectangleBorder(
-        borderRadius:
-            BorderRadius.vertical(top: Radius.circular(AppRadio.xl)),
+        borderRadius: BorderRadius.vertical(top: Radius.circular(AppRadio.xl)),
       ),
       builder: (ctx) => SafeArea(
         child: SizedBox(
@@ -2900,8 +2904,7 @@ class _ActividadScreenState extends State<ActividadScreen>
     final porCatUsd = kpi.$3;
     final usd = kpi.$4;
     final totalCup = porCat.values.fold(0.0, (s, v) => s + v);
-    final pendientes =
-        filtrados.where((a) => a['_en_cola'] == true).length;
+    final pendientes = filtrados.where((a) => a['_en_cola'] == true).length;
     final desglose = <String>[];
     void lineaCat(String clave, String nombre) {
       final c = porCat[clave]!;
@@ -2926,26 +2929,25 @@ class _ActividadScreenState extends State<ActividadScreen>
       if (previo <= 0 && _items.isNotEmpty) {
         final masViejo =
             instanteComparableActividad('${_items.last['ts'] ?? ''}');
-        final finAnt = DateTime.utc(ant.$2.year, ant.$2.month,
-            ant.$2.day, ant.$2.hour, ant.$2.minute, ant.$2.second);
+        final finAnt = DateTime.utc(ant.$2.year, ant.$2.month, ant.$2.day,
+            ant.$2.hour, ant.$2.minute, ant.$2.second);
         fuera = masViejo.isAfter(finAnt);
       }
       if (fuera) {
         comp = Text(
           'El periodo anterior cae fuera del historial '
           'rápido: no hay datos para comparar.',
-          style: AppTexto.etiqueta.copyWith(
-              color: AppColores.textoSecundario(context)),
+          style: AppTexto.etiqueta
+              .copyWith(color: AppColores.textoSecundario(context)),
         );
       } else {
-        final actualCup =
-            totalCup + (_tasaUsd > 1.0 ? usd * _tasaUsd : 0);
+        final actualCup = totalCup + (_tasaUsd > 1.0 ? usd * _tasaUsd : 0);
         final hayFiltros = _filtro != 'todo' ||
             _filtroActor != 'todos' ||
             _busqueda.trim().isNotEmpty ||
             _filtroMonto != 'todo';
-        final r = textoComparativa(actualCup, previo,
-            hayFiltros ? '${ant.$3} (global)' : ant.$3);
+        final r = textoComparativa(
+            actualCup, previo, hayFiltros ? '${ant.$3} (global)' : ant.$3);
         comp = Text(r.$1,
             style: AppTexto.etiqueta.copyWith(
                 color: r.$2 == null
@@ -2972,24 +2974,22 @@ class _ActividadScreenState extends State<ActividadScreen>
           ),
         ),
         const SizedBox(height: 12),
-        Text('Resumen · $_etiquetaVentana',
-            style: AppTexto.titulo),
+        Text('Resumen · $_etiquetaVentana', style: AppTexto.titulo),
         const SizedBox(height: 8),
         Text(
           pendientes > 0
               ? '${kpi.$1} acciones · + $pendientes pendientes '
                   'de subir'
               : '${kpi.$1} acciones',
-          style: AppTexto.secundario.copyWith(
-              color: AppColores.textoSecundario(context)),
+          style: AppTexto.secundario
+              .copyWith(color: AppColores.textoSecundario(context)),
         ),
         const SizedBox(height: 4),
         Text(
           'Total cobrado: '
           '${montoTxtActividad(totalCup, usd).isEmpty ? '0 CUP' : montoTxtActividad(totalCup, usd)}',
-          style: AppTexto.subtitulo.copyWith(
-              fontWeight: FontWeight.bold,
-              color: AppColores.exito),
+          style: AppTexto.subtitulo
+              .copyWith(fontWeight: FontWeight.bold, color: AppColores.exito),
         ),
         if (comp != null) ...[
           const SizedBox(height: 2),
@@ -3008,8 +3008,8 @@ class _ActividadScreenState extends State<ActividadScreen>
           Text(
             'Calculado sobre las últimas 500 acciones '
             '(desde ${fmtFecha(fechaNegocioHabana('${_items.last['ts'] ?? ''}'))}).',
-            style: AppTexto.etiqueta.copyWith(
-                color: AppColores.textoSecundario(context)),
+            style: AppTexto.etiqueta
+                .copyWith(color: AppColores.textoSecundario(context)),
           ),
         ],
         if (haySerie) ...[
@@ -3017,8 +3017,7 @@ class _ActividadScreenState extends State<ActividadScreen>
           Text(
             'Ritmo del gym · últimos 30 días · todas las '
             'acciones del servidor, sin filtros',
-            style: AppTexto.metadato.copyWith(
-                fontWeight: FontWeight.w600),
+            style: AppTexto.metadato.copyWith(fontWeight: FontWeight.w600),
           ),
           const SizedBox(height: 8),
           GraficoBarrasDiarias(datos: _serie, altura: 56),
@@ -3033,11 +3032,9 @@ class _ActividadScreenState extends State<ActividadScreen>
     final n = _items.where((a) => a['_en_cola'] == true).length;
     if (n == 0) return const SizedBox.shrink();
     return Padding(
-      padding: const EdgeInsets.fromLTRB(
-          AppEspacio.lg, 4, AppEspacio.lg, 4),
+      padding: const EdgeInsets.fromLTRB(AppEspacio.lg, 4, AppEspacio.lg, 4),
       child: Tarjeta(
-        padding: const EdgeInsets.symmetric(
-            horizontal: 14, vertical: 8),
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
         child: Row(
           children: [
             const Icon(Icons.cloud_upload_rounded,
@@ -3110,8 +3107,8 @@ class _ActividadScreenState extends State<ActividadScreen>
       mainAxisSize: MainAxisSize.min,
       children: [
         Padding(
-          padding: const EdgeInsets.fromLTRB(
-              AppEspacio.lg, 8, AppEspacio.lg, 0),
+          padding:
+              const EdgeInsets.fromLTRB(AppEspacio.lg, 8, AppEspacio.lg, 0),
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -3132,8 +3129,7 @@ class _ActividadScreenState extends State<ActividadScreen>
                               ? 'en las últimas 500 acciones'
                               : 'en toda la actividad cargada',
                           style: AppTexto.metadato.copyWith(
-                              color: AppColores.textoSecundario(
-                                  context)),
+                              color: AppColores.textoSecundario(context)),
                         ),
                       ),
                   ],
@@ -3144,8 +3140,8 @@ class _ActividadScreenState extends State<ActividadScreen>
           ),
         ),
         Padding(
-          padding: const EdgeInsets.fromLTRB(
-              AppEspacio.lg, 2, AppEspacio.lg, 0),
+          padding:
+              const EdgeInsets.fromLTRB(AppEspacio.lg, 2, AppEspacio.lg, 0),
           child: Row(
             children: [
               _botonPeriodo(),
@@ -3156,8 +3152,8 @@ class _ActividadScreenState extends State<ActividadScreen>
         ),
         if (chips.isNotEmpty)
           Padding(
-            padding: const EdgeInsets.fromLTRB(
-                AppEspacio.lg, 2, AppEspacio.lg, 0),
+            padding:
+                const EdgeInsets.fromLTRB(AppEspacio.lg, 2, AppEspacio.lg, 0),
             child: SingleChildScrollView(
               scrollDirection: Axis.horizontal,
               child: Row(
@@ -3190,31 +3186,30 @@ class _ActividadScreenState extends State<ActividadScreen>
       appBar: widget.embebida
           ? null
           : appBarIron(
-        context,
-        // ACT-IMPL-5: la vista honesta del entrenador se
-        // titula por lo que es.
-        _sinFeed ? 'Mis pendientes de subir' : 'Actividad reciente',
-        acciones: [
-          IconButton(
-            // 1.36 H-C3 (136-1004, GF-038): durante la
-            // carga, el refresco se deshabilita y muestra
-            // el giro en curso.
-            icon: _cargando
-                ? const SizedBox(
-                    width: 20,
-                    height: 20,
-                    child: CircularProgressIndicator(
-                        strokeWidth: 2),
-                  )
-                : const Icon(Icons.refresh_rounded),
-            tooltip: 'Actualizar',
-            // ACT-IMPL-7 (E4): «Actualizar» ACTUALIZA —
-            // sincroniza y después relee, como el botón del
-            // estado vacío (antes solo releía la caché).
-            onPressed: _cargando ? null : _sincronizar,
-          ),
-        ],
-      ),
+              context,
+              // ACT-IMPL-5: la vista honesta del entrenador se
+              // titula por lo que es.
+              _sinFeed ? 'Mis pendientes de subir' : 'Actividad reciente',
+              acciones: [
+                IconButton(
+                  // 1.36 H-C3 (136-1004, GF-038): durante la
+                  // carga, el refresco se deshabilita y muestra
+                  // el giro en curso.
+                  icon: _cargando
+                      ? const SizedBox(
+                          width: 20,
+                          height: 20,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Icon(Icons.refresh_rounded),
+                  tooltip: 'Actualizar',
+                  // ACT-IMPL-7 (E4): «Actualizar» ACTUALIZA —
+                  // sincroniza y después relee, como el botón del
+                  // estado vacío (antes solo releía la caché).
+                  onPressed: _cargando ? null : _sincronizar,
+                ),
+              ],
+            ),
       body: Column(
         children: [
           // ACT-IMPL-1/5/15: la cabecera compacta (116 dp en
@@ -3229,8 +3224,8 @@ class _ActividadScreenState extends State<ActividadScreen>
           // esconde el resto de la actividad para siempre.
           if (_rutaFiltroActivo)
             Padding(
-              padding: const EdgeInsets.fromLTRB(
-                  AppEspacio.lg, 0, AppEspacio.lg, 8),
+              padding:
+                  const EdgeInsets.fromLTRB(AppEspacio.lg, 0, AppEspacio.lg, 8),
               child: AvisoEstado(
                 tipo: TipoAviso.info,
                 texto: widget.autorSistemaFiltro
@@ -3240,8 +3235,7 @@ class _ActividadScreenState extends State<ActividadScreen>
                         'desde tu última visita',
                 acciones: [
                   TextButton(
-                    onPressed: () =>
-                        setState(() => _rutaFiltroActivo = false),
+                    onPressed: () => setState(() => _rutaFiltroActivo = false),
                     child: const Text('Quitar filtro'),
                   ),
                 ],
@@ -3254,7 +3248,8 @@ class _ActividadScreenState extends State<ActividadScreen>
           // su Reintentar.
           if (_errorCarga != null && _items.isNotEmpty)
             Padding(
-              padding: const EdgeInsets.fromLTRB(AppEspacio.lg, 0, AppEspacio.lg, 8),
+              padding:
+                  const EdgeInsets.fromLTRB(AppEspacio.lg, 0, AppEspacio.lg, 8),
               child: AvisoEstado(
                 tipo: TipoAviso.error,
                 texto: 'No se pudo actualizar la actividad',
@@ -3262,8 +3257,7 @@ class _ActividadScreenState extends State<ActividadScreen>
                 acciones: [
                   TextButton.icon(
                     onPressed: _cargar,
-                    style: TextButton.styleFrom(
-                        foregroundColor: Colors.white),
+                    style: TextButton.styleFrom(foregroundColor: Colors.white),
                     icon: const Icon(Icons.refresh_rounded,
                         color: Colors.white, size: 18),
                     label: const Text('Reintentar'),
@@ -3293,137 +3287,133 @@ class _ActividadScreenState extends State<ActividadScreen>
                       child: SkeletonLista(items: 5),
                     )
                   : _errorCarga != null && _items.isEmpty
-                    ? EstadoError(
-                        titulo: 'No se pudo cargar la actividad',
-                        detalle: _errorCarga,
-                        onReintentar: _cargar,
-                      )
-                    : filtrados.isEmpty
-                    // v1.3.5 (Fase 1, F1): distinguir "sin datos" de
-                    // "filtros sin resultados".
-                    ? (_items.isEmpty
-                        // ACT-IMPL-5: el vacío del entrenador es
-                        // una buena noticia con su nombre.
-                        ? (_sinFeed
-                            ? EstadoVacio(
-                                icono: Icons.check_circle_outline_rounded,
-                                titulo: 'Todo al día',
-                                subtitulo: 'No tienes registros '
-                                    'pendientes de subir.',
-                                textoAccion: 'Sincronizar',
-                                onAccion: _sincronizar,
-                              )
-                            : EstadoVacio(
-                            icono: Icons.history_rounded,
-                            titulo: 'Sin actividad reciente',
-                            // 136-993/1004: la caché ilegible
-                            // se DICE y el vacío ofrece la
-                            // acción de sincronizar.
-                            subtitulo: _cacheIlegible
-                                ? 'La copia local de la actividad '
-                                    'no se pudo leer. Sincroniza '
-                                    'para reconstruirla.'
-                                : 'Sincroniza para actualizar.',
-                            textoAccion: 'Sincronizar',
-                            // 1.39 (G11-12): el botón SINCRONIZA
-                            // de verdad (antes solo releía lo
-                            // local pese a su nombre).
-                            onAccion: _sincronizar,
-                          ))
-                        : EstadoVacio(
-                            icono: Icons.search_off_rounded,
-                            titulo:
-                                'Sin resultados con estos filtros',
-                            subtitulo:
-                                'Prueba con otros filtros o límpialos.',
-                            textoAccion: 'Limpiar filtros',
-                            onAccion: _limpiarFiltros,
-                          ))
-                    : RefrescoIron(
-                        // ACT-IMPL-7 (E4): el tirón también
-                        // sincroniza antes de releer.
-                        onRefresh: _sincronizar,
-                        // v1.3.7 (Fase 2, A2): CustomScrollView con
-                        // SliverPersistentHeader por grupo — el encabezado
-                        // de fecha ("Hoy", "Ayer"…) queda fijo arriba
-                        // mientras su grupo está visible.
-                        child: CustomScrollView(
-                          slivers: [
-                            // ACT-IMPL-15: en la variante
-                            // embebida, la cinta del Resumen va
-                            // DENTRO del scroll como primer
-                            // sliver (la cabecera es una sola
-                            // fila de 60 dp).
-                            if (widget.embebida && !_sinFeed)
-                              SliverToBoxAdapter(
-                                child: Padding(
-                                  padding: const EdgeInsets.fromLTRB(
-                                      AppEspacio.lg,
-                                      4,
-                                      AppEspacio.lg,
-                                      0),
-                                  child: Row(
-                                    children: [
-                                      Text(
-                                        'Total cobrado · '
-                                        '$_etiquetaVentana',
-                                        style: AppTexto.metadato,
+                      ? EstadoError(
+                          titulo: 'No se pudo cargar la actividad',
+                          detalle: _errorCarga,
+                          onReintentar: _cargar,
+                        )
+                      : filtrados.isEmpty
+                          // v1.3.5 (Fase 1, F1): distinguir "sin datos" de
+                          // "filtros sin resultados".
+                          ? (_items.isEmpty
+                              // ACT-IMPL-5: el vacío del entrenador es
+                              // una buena noticia con su nombre.
+                              ? (_sinFeed
+                                  ? EstadoVacio(
+                                      icono: Icons.check_circle_outline_rounded,
+                                      titulo: 'Todo al día',
+                                      subtitulo: 'No tienes registros '
+                                          'pendientes de subir.',
+                                      textoAccion: 'Sincronizar',
+                                      onAccion: _sincronizar,
+                                    )
+                                  : EstadoVacio(
+                                      icono: Icons.history_rounded,
+                                      titulo: 'Sin actividad reciente',
+                                      // 136-993/1004: la caché ilegible
+                                      // se DICE y el vacío ofrece la
+                                      // acción de sincronizar.
+                                      subtitulo: _cacheIlegible
+                                          ? 'La copia local de la actividad '
+                                              'no se pudo leer. Sincroniza '
+                                              'para reconstruirla.'
+                                          : 'Sincroniza para actualizar.',
+                                      textoAccion: 'Sincronizar',
+                                      // 1.39 (G11-12): el botón SINCRONIZA
+                                      // de verdad (antes solo releía lo
+                                      // local pese a su nombre).
+                                      onAccion: _sincronizar,
+                                    ))
+                              : EstadoVacio(
+                                  icono: Icons.search_off_rounded,
+                                  titulo: 'Sin resultados con estos filtros',
+                                  subtitulo:
+                                      'Prueba con otros filtros o límpialos.',
+                                  textoAccion: 'Limpiar filtros',
+                                  onAccion: _limpiarFiltros,
+                                ))
+                          : RefrescoIron(
+                              // ACT-IMPL-7 (E4): el tirón también
+                              // sincroniza antes de releer.
+                              onRefresh: _sincronizar,
+                              // v1.3.7 (Fase 2, A2): CustomScrollView con
+                              // SliverPersistentHeader por grupo — el encabezado
+                              // de fecha ("Hoy", "Ayer"…) queda fijo arriba
+                              // mientras su grupo está visible.
+                              child: CustomScrollView(
+                                slivers: [
+                                  // ACT-IMPL-15: en la variante
+                                  // embebida, la cinta del Resumen va
+                                  // DENTRO del scroll como primer
+                                  // sliver (la cabecera es una sola
+                                  // fila de 60 dp).
+                                  if (widget.embebida && !_sinFeed)
+                                    SliverToBoxAdapter(
+                                      child: Padding(
+                                        padding: const EdgeInsets.fromLTRB(
+                                            AppEspacio.lg, 4, AppEspacio.lg, 0),
+                                        child: Row(
+                                          children: [
+                                            Text(
+                                              'Total cobrado · '
+                                              '$_etiquetaVentana',
+                                              style: AppTexto.metadato,
+                                            ),
+                                            const Spacer(),
+                                            _bloqueTotal(filtrados),
+                                          ],
+                                        ),
                                       ),
-                                      const Spacer(),
-                                      _bloqueTotal(filtrados),
-                                    ],
-                                  ),
-                                ),
+                                    ),
+                                  for (final grupo in grupos) ...[
+                                    SliverPersistentHeader(
+                                      pinned: true,
+                                      delegate: _EncabezadoFechaSticky(
+                                        titulo: grupo.key,
+                                        total: grupo.value.length,
+                                        // ACT-IMPL-6: subtotal del
+                                        // grupo (en la vista del
+                                        // entrenador no se enseña:
+                                        // su lista es de pendientes,
+                                        // no de cobros).
+                                        subtotal: _sinFeed
+                                            ? ''
+                                            : _subtotalGrupo(grupo.value),
+                                        altura: alturaCabeceraGrupo,
+                                      ),
+                                    ),
+                                    SliverList(
+                                      delegate: SliverChildBuilderDelegate(
+                                        (ctx, i) =>
+                                            _tarjetaActividad(grupo.value[i]),
+                                        childCount: grupo.value.length,
+                                      ),
+                                    ),
+                                  ],
+                                  // ACT-IMPL-1 (M1): el pie de lista
+                                  // marca el fin del historial rápido.
+                                  if (_feedRecortado && !_sinFeed)
+                                    SliverToBoxAdapter(
+                                      child: Padding(
+                                        padding: const EdgeInsets.fromLTRB(
+                                            AppEspacio.lg,
+                                            12,
+                                            AppEspacio.lg,
+                                            20),
+                                        child: Text(
+                                          'Fin del historial rápido · '
+                                          'últimas 500 acciones del '
+                                          'servidor',
+                                          textAlign: TextAlign.center,
+                                          style: AppTexto.etiqueta.copyWith(
+                                              color: AppColores.textoSecundario(
+                                                  context)),
+                                        ),
+                                      ),
+                                    ),
+                                ],
                               ),
-                            for (final grupo in grupos) ...[
-                              SliverPersistentHeader(
-                                pinned: true,
-                                delegate: _EncabezadoFechaSticky(
-                                  titulo: grupo.key,
-                                  total: grupo.value.length,
-                                  // ACT-IMPL-6: subtotal del
-                                  // grupo (en la vista del
-                                  // entrenador no se enseña:
-                                  // su lista es de pendientes,
-                                  // no de cobros).
-                                  subtotal: _sinFeed
-                                      ? ''
-                                      : _subtotalGrupo(grupo.value),
-                                  altura: alturaCabeceraGrupo,
-                                ),
-                              ),
-                              SliverList(
-                                delegate: SliverChildBuilderDelegate(
-                                  (ctx, i) =>
-                                      _tarjetaActividad(grupo.value[i]),
-                                  childCount: grupo.value.length,
-                                ),
-                              ),
-                            ],
-                            // ACT-IMPL-1 (M1): el pie de lista
-                            // marca el fin del historial rápido.
-                            if (_feedRecortado && !_sinFeed)
-                              SliverToBoxAdapter(
-                                child: Padding(
-                                  padding: const EdgeInsets.fromLTRB(
-                                      AppEspacio.lg,
-                                      12,
-                                      AppEspacio.lg,
-                                      20),
-                                  child: Text(
-                                    'Fin del historial rápido · '
-                                    'últimas 500 acciones del '
-                                    'servidor',
-                                    textAlign: TextAlign.center,
-                                    style: AppTexto.etiqueta.copyWith(
-                                        color: AppColores
-                                            .textoSecundario(context)),
-                                  ),
-                                ),
-                              ),
-                          ],
-                        ),
-                      ),
+                            ),
             ),
           ),
         ],
@@ -3434,21 +3424,17 @@ class _ActividadScreenState extends State<ActividadScreen>
   /// v1.3.7 (Fase 2, B4): Text con el término buscado resaltado.
   /// Sin término activo devuelve el Text idéntico al original
   /// (cero costo, render sin cambios).
-  Widget _textoResaltado(
-      String texto, TextStyle? estilo, int maxLines) {
+  Widget _textoResaltado(String texto, TextStyle? estilo, int maxLines) {
     final q = sinTildes(_busqueda.trim().toLowerCase());
     if (q.isEmpty) {
       return Text(texto,
-          style: estilo,
-          maxLines: maxLines,
-          overflow: TextOverflow.ellipsis);
+          style: estilo, maxLines: maxLines, overflow: TextOverflow.ellipsis);
     }
     final norm = sinTildes(texto.toLowerCase());
     final spans = <TextSpan>[];
     var ini = 0;
     // Color según tema: amarillo tenue (claro), naranja tenue (oscuro).
-    final esOscuro =
-        Theme.of(context).brightness == Brightness.dark;
+    final esOscuro = Theme.of(context).brightness == Brightness.dark;
     final fondo = esOscuro
         ? AppColores.naranja.withValues(alpha: 0.35)
         : AppColores.resaltadoBusqueda.withValues(alpha: 0.7);
@@ -3477,53 +3463,32 @@ class _ActividadScreenState extends State<ActividadScreen>
   /// v1.3.7 (Fase 2, A2): tarjeta unificada extraída del itemBuilder
   /// para reutilizarla en SliverList (sticky headers). Idéntica a Fase 1.
   Widget _tarjetaActividad(Map<String, dynamic> a) {
-    final accion =
-        '${a['accion'] ?? ''}';
+    final accion = '${a['accion'] ?? ''}';
     final cliId = _clienteIdDe(a);
-    final color =
-        _colorAccion(context, accion);
-    final categoria =
-        _categoriaDe(accion);
+    final color = _colorAccion(context, accion);
+    final categoria = _categoriaDe(accion);
     // v1.3.5 (Fase 1, A3): tarjeta unificada.
     // Título: nombre del cliente o concepto.
     // PROHIBIDO repetir nombre/monto/hora.
-    final nombreCli = cliId != null
-        ? _nombres[cliId]
-        : null;
-    final titulo =
-        (nombreCli != null &&
-                !nombreCli.startsWith(
-                    'Cliente '))
-            ? nombreCli
-            // ACT-IMPL-16: la inscripción en cola titula con
-            // el nombre de su payload.
-            : (a['_nombre_op'] as String?) ??
-                _tituloAccion(accion);
-    final subtitulo =
-        _subtituloNuevo(a, titulo);
-    final fotoPath = cliId != null
-        ? _fotos[cliId]
-        : null;
+    final nombreCli = cliId != null ? _nombres[cliId] : null;
+    final titulo = (nombreCli != null && !nombreCli.startsWith('Cliente '))
+        ? nombreCli
+        // ACT-IMPL-16: la inscripción en cola titula con
+        // el nombre de su payload.
+        : (a['_nombre_op'] as String?) ?? _tituloAccion(accion);
+    final subtitulo = _subtituloNuevo(a, titulo);
+    final fotoPath = cliId != null ? _fotos[cliId] : null;
     // Monto único (C2): solo a la derecha.
     double badgeCup = 0, badgeUsd = 0;
     if (a['_en_cola'] == true) {
-      badgeCup =
-          (a['_monto_cup'] as num?)
-                  ?.toDouble() ??
-              0;
-      badgeUsd =
-          (a['_monto_usd'] as num?)
-                  ?.toDouble() ??
-              0;
-    } else if (_esCobroServidor(
-        accion)) {
+      badgeCup = (a['_monto_cup'] as num?)?.toDouble() ?? 0;
+      badgeUsd = (a['_monto_usd'] as num?)?.toDouble() ?? 0;
+    } else if (_esCobroServidor(accion)) {
       final m = _montosDe(a);
       badgeCup = m.$1;
       badgeUsd = m.$2;
     }
-    final tieneMonto =
-        badgeCup > 0 ||
-            badgeUsd > 0;
+    final tieneMonto = badgeCup > 0 || badgeUsd > 0;
     // ACT-IMPL-2 (H5.4 i): una fila FIADA del servidor no se
     // pinta como cobrada (sin «+», sin verde de cobrado, con
     // su marca): la fila y el total cuentan la misma historia.
@@ -3538,80 +3503,46 @@ class _ActividadScreenState extends State<ActividadScreen>
                 ? '+${fmtMonto(badgeUsd)} USD'
                 : '+${fmtMonto(badgeCup)} CUP';
     // v1.3.5 (Fase 1, C4): lookup O(1).
-    final pendiente =
-        _pendienteSync(a);
+    final pendiente = _pendienteSync(a);
     // ACT-IMPL-18: la línea de detalle se calcula UNA vez
     // por fila (antes: dos llamadas por fila y dos más al
     // abrir el detalle).
-    final lineaDet =
-        lineaDetalleActividad('${a['detalle'] ?? ''}', titulo);
+    final lineaDet = lineaDetalleActividad('${a['detalle'] ?? ''}', titulo);
     return Padding(
-      padding: const EdgeInsets
-          .symmetric(
-          horizontal: 12,
-          vertical: 4),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
       child: InkWell(
-        borderRadius:
-            BorderRadius.circular(
-                AppRadio.md),
-        onTap: () =>
-            _abrirDetalle(a),
+        borderRadius: BorderRadius.circular(AppRadio.md),
+        onTap: () => _abrirDetalle(a),
         child: Padding(
-          padding:
-              const EdgeInsets
-                  .symmetric(
-                  horizontal:
-                      8,
-                  vertical:
-                      10),
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 10),
           child: Row(
-            crossAxisAlignment:
-                CrossAxisAlignment
-                    .center,
+            crossAxisAlignment: CrossAxisAlignment.center,
             children: [
-              _avatarActividad(
-                  fotoPath,
-                  color,
-                  accion,
-                  categoria,
+              _avatarActividad(fotoPath, color, accion, categoria,
                   // UI136-10: el nombre solo si es un nombre
                   // real (no el «Cliente N» de relleno).
                   nombreCliente:
-                      (nombreCli != null &&
-                              !nombreCli.startsWith('Cliente '))
+                      (nombreCli != null && !nombreCli.startsWith('Cliente '))
                           ? nombreCli
                           : null),
-              const SizedBox(
-                  width:
-                      AppEspacio
-                          .md),
+              const SizedBox(width: AppEspacio.md),
               Expanded(
                 child: Column(
-                  crossAxisAlignment:
-                      CrossAxisAlignment
-                          .start,
-                  mainAxisSize:
-                      MainAxisSize
-                          .min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
                   children: [
                     // v1.3.7 (Fase 2, B4): resalta el término buscado.
                     _textoResaltado(
                       titulo,
-                      AppTexto.subtitulo.copyWith(
-                          fontWeight: FontWeight.bold),
+                      AppTexto.subtitulo.copyWith(fontWeight: FontWeight.bold),
                       1,
                     ),
-                    if (subtitulo
-                        .isNotEmpty) ...[
-                      const SizedBox(
-                          height:
-                              2),
+                    if (subtitulo.isNotEmpty) ...[
+                      const SizedBox(height: 2),
                       _textoResaltado(
                         subtitulo,
                         AppTexto.etiqueta.copyWith(
-                          color: AppColores
-                              .textoSecundario(
-                                  context),
+                          color: AppColores.textoSecundario(context),
                         ),
                         1,
                       ),
@@ -3623,24 +3554,17 @@ class _ActividadScreenState extends State<ActividadScreen>
                       _textoResaltado(
                         lineaDet,
                         AppTexto.etiqueta.copyWith(
-                          color: AppColores
-                              .textoSecundario(
-                                  context),
+                          color: AppColores.textoSecundario(context),
                         ),
                         2,
                       ),
                   ],
                 ),
               ),
-              const SizedBox(
-                  width: 8),
+              const SizedBox(width: 8),
               Column(
-                mainAxisSize:
-                    MainAxisSize
-                        .min,
-                crossAxisAlignment:
-                    CrossAxisAlignment
-                        .end,
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.end,
                 children: [
                   if (tieneMonto)
                     Text(
@@ -3809,8 +3733,7 @@ class _ActividadScreenState extends State<ActividadScreen>
     if (a.contains('pago_diario') || a == 'diario') {
       return 'Pago diario';
     }
-    if (a.contains('regalo_cumpleanos') ||
-        a.contains('regalar_mes')) {
+    if (a.contains('regalo_cumpleanos') || a.contains('regalar_mes')) {
       return 'Mes gratis (cumpleaños)';
     }
     if (a.contains('pago') && !a.contains('diario')) {
@@ -3820,12 +3743,10 @@ class _ActividadScreenState extends State<ActividadScreen>
     if (a.contains('suplemento')) return 'Suplemento';
     if (a.contains('confirmar_entrega')) return 'Entrega confirmada';
     if (a.contains('categoria')) return 'Categoría';
-    final t =
-        accion.replaceAll('_sync', '').replaceAll('_', ' ').trim();
+    final t = accion.replaceAll('_sync', '').replaceAll('_', ' ').trim();
     if (t.isEmpty) return 'Actividad';
     return t[0].toUpperCase() + t.substring(1);
   }
-
 }
 
 /// v1.3.7 (Fase 2, A2): encabezado de fecha fijo (sticky) para los
@@ -3873,12 +3794,9 @@ class _EncabezadoFechaSticky extends SliverPersistentHeaderDelegate {
       decoration: BoxDecoration(
         color: Theme.of(context).scaffoldBackgroundColor,
         border: overlapsContent
-            ? Border(
-                bottom:
-                    BorderSide(color: AppColores.borde(context)))
+            ? Border(bottom: BorderSide(color: AppColores.borde(context)))
             : null,
-        boxShadow:
-            overlapsContent ? AppElevacion.sombra(context, 1) : null,
+        boxShadow: overlapsContent ? AppElevacion.sombra(context, 1) : null,
       ),
       padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
       alignment: Alignment.centerLeft,
@@ -3941,8 +3859,7 @@ bool actividadCuentaParaBadge(
     cid = int.tryParse(rawCid);
   }
   if (cid == null) {
-    final m = RegExp(r'cliente\s+(\d+)')
-        .firstMatch('${a['detalle'] ?? ''}');
+    final m = RegExp(r'cliente\s+(\d+)').firstMatch('${a['detalle'] ?? ''}');
     if (m != null) cid = int.tryParse(m.group(1)!);
   }
   if (cid != null && protegidosIds.contains(cid)) return false;
@@ -3997,8 +3914,7 @@ Future<int> actividadNoLeidas() async {
         var n = 0;
         for (final op in ops) {
           if (esOpMiaAuditoria(op,
-              miActor: miActorBadge,
-              miTelegramId: miTelegramIdBadge)) {
+              miActor: miActorBadge, miTelegramId: miTelegramIdBadge)) {
             n++;
           }
         }
@@ -4009,8 +3925,7 @@ Future<int> actividadNoLeidas() async {
     }
     final p = await SharedPreferences.getInstance();
     final vista = p.getString('actividad_vista_ts') ?? '';
-    final raw =
-        await LocalDb.instance.getMeta('sync_estado_actividad');
+    final raw = await LocalDb.instance.getMeta('sync_estado_actividad');
     if (raw == null || raw.isEmpty) return 0;
     var n = 0;
     for (final a in jsonDecode(raw) as List) {
@@ -4033,8 +3948,7 @@ class _DialogoGuardarFiltro extends StatefulWidget {
   const _DialogoGuardarFiltro();
 
   @override
-  State<_DialogoGuardarFiltro> createState() =>
-      _DialogoGuardarFiltroState();
+  State<_DialogoGuardarFiltro> createState() => _DialogoGuardarFiltroState();
 }
 
 class _DialogoGuardarFiltroState extends State<_DialogoGuardarFiltro> {
@@ -4053,8 +3967,8 @@ class _DialogoGuardarFiltroState extends State<_DialogoGuardarFiltro> {
       content: TextField(
         controller: _ctrl,
         autofocus: true,
-        decoration: const InputDecoration(
-            labelText: 'Nombre (ej. Cobros de Gabriel)'),
+        decoration:
+            const InputDecoration(labelText: 'Nombre (ej. Cobros de Gabriel)'),
       ),
       actions: [
         TextButton(
@@ -4062,15 +3976,13 @@ class _DialogoGuardarFiltroState extends State<_DialogoGuardarFiltro> {
           child: const Text('Cancelar'),
         ),
         FilledButton(
-          onPressed: () =>
-              Navigator.of(context).pop(_ctrl.text.trim()),
+          onPressed: () => Navigator.of(context).pop(_ctrl.text.trim()),
           child: const Text('Guardar'),
         ),
       ],
     );
   }
 }
-
 
 /// Filtros secundarios de Actividad que devuelve la hoja
 /// al tocar «Aplicar» (con «Limpiar» o cerrando sin aplicar
@@ -4129,6 +4041,7 @@ class _HojaFiltrosActividad extends StatefulWidget {
   final List<Map<String, dynamic>> guardados;
   final void Function(Map<String, dynamic>) alAplicarGuardado;
   final Future<void> Function(Map<String, dynamic>) alBorrarGuardado;
+
   /// ACT-IMPL-13: guardar recibe los filtros TAL COMO ESTÁN
   /// EN LA HOJA (su estado local), no los de la pantalla:
   /// guardar sin aplicar guarda lo editado.
@@ -4136,8 +4049,7 @@ class _HojaFiltrosActividad extends StatefulWidget {
   final bool tasaDisponible;
 
   @override
-  State<_HojaFiltrosActividad> createState() =>
-      _HojaFiltrosActividadState();
+  State<_HojaFiltrosActividad> createState() => _HojaFiltrosActividadState();
 }
 
 class _HojaFiltrosActividadState extends State<_HojaFiltrosActividad> {
@@ -4168,10 +4080,8 @@ class _HojaFiltrosActividadState extends State<_HojaFiltrosActividad> {
     fMonto = widget.monto;
     mMin = widget.montoMin;
     mMax = widget.montoMax;
-    minCtrl =
-        TextEditingController(text: mMin?.toStringAsFixed(0) ?? '');
-    maxCtrl =
-        TextEditingController(text: mMax?.toStringAsFixed(0) ?? '');
+    minCtrl = TextEditingController(text: mMin?.toStringAsFixed(0) ?? '');
+    maxCtrl = TextEditingController(text: mMax?.toStringAsFixed(0) ?? '');
     rIni = widget.rangoIni;
     rFin = widget.rangoFin;
     _guardadosLocales = List.of(widget.guardados);
@@ -4186,373 +4096,325 @@ class _HojaFiltrosActividadState extends State<_HojaFiltrosActividad> {
 
   @override
   Widget build(BuildContext context) {
-          Widget seccion(String titulo, List<Widget> chips) {
-            return Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(titulo,
-                    style: AppTexto.subtitulo.copyWith(
-                        fontWeight: FontWeight.bold)),
-                const SizedBox(height: 8),
-                Wrap(spacing: 8, runSpacing: 8, children: chips),
-                const SizedBox(height: 16),
-              ],
-            );
-          }
+    Widget seccion(String titulo, List<Widget> chips) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(titulo,
+              style: AppTexto.subtitulo.copyWith(fontWeight: FontWeight.bold)),
+          const SizedBox(height: 8),
+          Wrap(spacing: 8, runSpacing: 8, children: chips),
+          const SizedBox(height: 16),
+        ],
+      );
+    }
 
-          ChoiceChip chipSel(
-              String etiqueta, bool sel, VoidCallback onTap) {
-            return ChoiceChip(
-              label: Text(etiqueta,
-                  style: AppTexto.metadato),
-              selected: sel,
-              onSelected: (_) {
-                onTap();
-                setState(() {});
-              },
-            );
-          }
+    ChoiceChip chipSel(String etiqueta, bool sel, VoidCallback onTap) {
+      return ChoiceChip(
+        label: Text(etiqueta, style: AppTexto.metadato),
+        selected: sel,
+        onSelected: (_) {
+          onTap();
+          setState(() {});
+        },
+      );
+    }
 
-          Future<void> elegirRangoSheet() async {
-            final ini = await showDatePicker(
-              context: context,
-              // ARG136-13 (revierte P2#11): initialDate también
-              // va en hora Habana — con el huso del
-              // dispositivo adelantado respecto a La Habana
-              // cerca de medianoche, la hora del dispositivo
-              // caía tras lastDate (AssertionError; en
-              // release, selector degradado).
-              initialDate: rIni ?? ahoraHabana(),
-              firstDate: DateTime(2020),
-              // P2#11 (Argón): el tope del rango es hoy en Habana.
-              lastDate: ahoraHabana(),
-              helpText: 'Fecha inicial',
-            );
-            if (ini == null || !context.mounted) return;
-            final fin = await showDatePicker(
-              context: context,
-              // ARG136-13: como el inicial, en hora Habana.
-              initialDate: rFin ?? ahoraHabana(),
-              firstDate: ini,
-              lastDate: ahoraHabana(),
-              helpText: 'Fecha final',
-            );
-            if (fin == null || !context.mounted) return;
-            rIni = ini;
-            rFin = fin;
-            fFecha = 'rango';
-            setState(() {});
-          }
+    Future<void> elegirRangoSheet() async {
+      final ini = await showDatePicker(
+        context: context,
+        // ARG136-13 (revierte P2#11): initialDate también
+        // va en hora Habana — con el huso del
+        // dispositivo adelantado respecto a La Habana
+        // cerca de medianoche, la hora del dispositivo
+        // caía tras lastDate (AssertionError; en
+        // release, selector degradado).
+        initialDate: rIni ?? ahoraHabana(),
+        firstDate: DateTime(2020),
+        // P2#11 (Argón): el tope del rango es hoy en Habana.
+        lastDate: ahoraHabana(),
+        helpText: 'Fecha inicial',
+      );
+      if (ini == null || !context.mounted) return;
+      final fin = await showDatePicker(
+        context: context,
+        // ARG136-13: como el inicial, en hora Habana.
+        initialDate: rFin ?? ahoraHabana(),
+        firstDate: ini,
+        lastDate: ahoraHabana(),
+        helpText: 'Fecha final',
+      );
+      if (fin == null || !context.mounted) return;
+      rIni = ini;
+      rFin = fin;
+      fFecha = 'rango';
+      setState(() {});
+    }
 
-          return SafeArea(
-            child: SingleChildScrollView(
-              // 1.36 H-C3 (136-994, GF-026): hueco del
-              // teclado reservado (viewInsets).
-              padding: EdgeInsets.fromLTRB(16, 12, 16,
-                  16 + MediaQuery.viewInsetsOf(context).bottom),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Center(
-                    child: Container(
-                      width: 40,
-                      height: 4,
-                      decoration: BoxDecoration(
-                        color: AppColores.borde(context),
-                        borderRadius:
-                            BorderRadius.circular(AppRadio.sm),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                  Text('Filtros',
-                      style: AppTexto.titulo),
-                  const SizedBox(height: 12),
-                  // v1.4.1 (Pieza 7, B3): filtros guardados de este
-                  // dispositivo. Tocar aplica y cierra; la × borra.
-                  if (_guardadosLocales.isNotEmpty) ...[
-                    Text('Guardados',
-                        style: AppTexto.subtitulo
-                            .copyWith(fontWeight: FontWeight.bold)),
-                    const SizedBox(height: 8),
-                    Wrap(spacing: 8, runSpacing: 8, children: [
-                      for (final g in _guardadosLocales)
-                        InputChip(
-                          label: Text('${g['nombre'] ?? ''}',
-                              style:
-                                  AppTexto.metadato),
-                          deleteIcon:
-                              const Icon(Icons.close_rounded, size: 16),
-                          onPressed: () {
-                            widget.alAplicarGuardado(g);
-                            Navigator.of(context).pop();
-                          },
-                          onDeleted: () async {
-                            setState(() => _guardadosLocales
-                                .removeWhere((x) =>
-                                    x['nombre'] == g['nombre']));
-                            await widget.alBorrarGuardado(g);
-                          },
-                        ),
-                    ]),
-                    const SizedBox(height: 4),
-                  ],
-                  Align(
-                    alignment: Alignment.centerLeft,
-                    child: TextButton.icon(
-                      icon: const Icon(Icons.bookmark_add_rounded,
-                          size: 18),
-                      label: const Text('Guardar filtros actuales'),
-                      onPressed: () async {
-                        // 1.36 H-C3 (136-1005, GF-039): la
-                        // hoja NO se cierra antes del diálogo
-                        // de guardar: si se cancela, la hoja
-                        // sigue abierta con los filtros.
-                        // ACT-IMPL-13: se guarda el estado
-                        // EDITADO en la hoja (con la misma
-                        // lectura de importes que «Aplicar»),
-                        // no el que la pantalla tenga aplicado.
-                        var sMin = mMin;
-                        var sMax = mMax;
-                        var sMonto = fMonto;
-                        if (fMonto == 'rango') {
-                          sMin = parseMontoFiltro(minCtrl.text);
-                          sMax = parseMontoFiltro(maxCtrl.text);
-                          if (sMin == null && sMax == null) {
-                            sMonto = 'todo';
-                          }
-                        }
-                        await widget.alGuardarActuales((
-                          tipo: fTipo,
-                          fecha: fFecha,
-                          actor: fActor,
-                          agrupar: fAgrupar,
-                          rangoIni: rIni,
-                          rangoFin: rFin,
-                          monto: sMonto,
-                          montoMin: sMin,
-                          montoMax: sMax,
-                        ));
-                      },
-                    ),
-                  ),
-                  // 1.36 H-C3 (136-999, GF-032): si el
-                  // filtro de monto está activo y no hay tasa
-                  // USD, los montos en dólares no se pueden
-                  // comparar: se AVISA en la hoja.
-                  if (fMonto != 'todo' && !widget.tasaDisponible) ...[
-                    Text(
-                        'Tasa USD no disponible: los montos en '
-                        'dólares no se comparan en este filtro.',
-                        style: AppTexto.secundario.copyWith(
-                            color: AppColores.alertaTexto(context))),
-                    const SizedBox(height: 8),
-                  ],
-                  seccion('Tipo de operación', [
-                    chipSel('Todo', fTipo == 'todo',
-                        () => fTipo = 'todo'),
-                    chipSel('Mensualidades',
-                        fTipo == 'mensualidades',
-                        () => fTipo = 'mensualidades'),
-                    chipSel('Inscripciones',
-                        fTipo == 'inscripciones',
-                        () => fTipo = 'inscripciones'),
-                    chipSel('Diarios', fTipo == 'diarios',
-                        () => fTipo = 'diarios'),
-                    chipSel('Suplementos',
-                        fTipo == 'suplementos',
-                        () => fTipo = 'suplementos'),
-                    chipSel('Servicios',
-                        fTipo == 'servicios',
-                        () => fTipo = 'servicios'),
-                    chipSel('Entregas', fTipo == 'entregas',
-                        () => fTipo = 'entregas'),
-                  ]),
-                  seccion('Fecha', [
-                    chipSel('Siempre', fFecha == 'todo',
-                        () => fFecha = 'todo'),
-                    chipSel('Hoy', fFecha == 'hoy',
-                        () => fFecha = 'hoy'),
-                    chipSel('Ayer', fFecha == 'ayer',
-                        () => fFecha = 'ayer'),
-                    chipSel('7 días', fFecha == '7dias',
-                        () => fFecha = '7dias'),
-                    chipSel('Este mes', fFecha == 'mes',
-                        () => fFecha = 'mes'),
-                    chipSel(
-                        fFecha == 'rango' && rIni != null
-                            ? 'Rango ✓'
-                            : 'Rango…',
-                        fFecha == 'rango',
-                        elegirRangoSheet),
-                  ]),
-                  if (widget.actores.length > 1)
-                    seccion('Entrenador', [
-                      chipSel('Todos', fActor == 'todos',
-                          () => fActor = 'todos'),
-                      for (final actor in widget.actores)
-                        chipSel(actor, fActor == actor,
-                            () => fActor = actor),
-                    ]),
-                  seccion('Agrupar', [
-                    chipSel('Por día', fAgrupar == 'dia',
-                        () => fAgrupar = 'dia'),
-                    chipSel('Por entrenador',
-                        fAgrupar == 'entrenador',
-                        () => fAgrupar = 'entrenador'),
-                  ]),
-                  // v1.3.7 (Fase 2, B2): filtro por monto en CUP.
-                  seccion('Monto (CUP)', [
-                    chipSel('Todos', fMonto == 'todo',
-                        () => fMonto = 'todo'),
-                    chipSel('>500', fMonto == 'm500',
-                        () => fMonto = 'm500'),
-                    chipSel('>1000', fMonto == 'm1000',
-                        () => fMonto = 'm1000'),
-                    chipSel('>5000', fMonto == 'm5000',
-                        () => fMonto = 'm5000'),
-                    chipSel('Rango…', fMonto == 'rango', () {
-                      fMonto = 'rango';
-                      setState(() {});
-                    }),
-                  ]),
-                  if (fMonto == 'rango')
-                    Padding(
-                      padding:
-                          const EdgeInsets.only(bottom: AppEspacio.lg),
-                      child: Row(
-                        children: [
-                          Expanded(
-                            child: TextField(
-                              controller: minCtrl,
-                              keyboardType:
-                                  TextInputType.number,
-                              decoration: const InputDecoration(
-                                labelText: 'Mín CUP',
-                                border:
-                                    OutlineInputBorder(),
-                                contentPadding:
-                                    EdgeInsets.symmetric(
-                                        horizontal: AppEspacio.md,
-                                        vertical: AppEspacio.sm),
-                              ),
-                              onChanged: (_) =>
-                                  setState(() {}),
-                            ),
-                          ),
-                          const SizedBox(width: 8),
-                          Expanded(
-                            child: TextField(
-                              controller: maxCtrl,
-                              keyboardType:
-                                  TextInputType.number,
-                              decoration: const InputDecoration(
-                                labelText: 'Máx CUP',
-                                border:
-                                    OutlineInputBorder(),
-                                contentPadding:
-                                    EdgeInsets.symmetric(
-                                        horizontal: AppEspacio.md,
-                                        vertical: AppEspacio.sm),
-                              ),
-                              onChanged: (_) =>
-                                  setState(() {}),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  Row(
-                    children: [
-                      TextButton(
-                        onPressed: () {
-                          fTipo = 'todo';
-                          fFecha = 'todo';
-                          fActor = 'todos';
-                          fAgrupar = 'dia';
-                          rIni = null;
-                          rFin = null;
-                          // v1.3.7 (Fase 2, B2).
-                          fMonto = 'todo';
-                          mMin = null;
-                          mMax = null;
-                          minCtrl.clear();
-                          maxCtrl.clear();
-                          setState(() {});
-                        },
-                        child:
-                            const Text('Limpiar todo'),
-                      ),
-                      const Spacer(),
-                      if (_errorRango != null)
-                        Expanded(
-                          child: Text(_errorRango!,
-                              style: AppTexto.secundario.copyWith(
-                                  color: AppColores.error)),
-                        ),
-                      ElevatedButton(
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor:
-                              AppColores.naranja,
-                          foregroundColor: AppColores.sobreMarca,
-                          shape: RoundedRectangleBorder(
-                            borderRadius:
-                                BorderRadius.circular(
-                                    AppRadio.md),
-                          ),
-                        ),
-                        onPressed: () {
-                          // v1.3.7 (Fase 2, B2): parsear rango.
-                          // ACT-IMPL-13: con la coma decimal
-                          // aceptada (parseMontoFiltro).
-                          var montoFinal = fMonto;
-                          if (fMonto == 'rango') {
-                            mMin = parseMontoFiltro(minCtrl.text);
-                            mMax = parseMontoFiltro(maxCtrl.text);
-                            // 1.36 H-C3 (136-999, GF-032):
-                            // rango invertido se AVISA y no
-                            // se aplica (antes filtraba todo
-                            // en silencio).
-                            if (mMin != null &&
-                                mMax != null &&
-                                mMin! > mMax!) {
-                              setState(() => _errorRango =
-                                  'El mínimo no puede ser mayor '
-                                  'que el máximo');
-                              return;
-                            }
-                            // ACT-IMPL-13: un «rango» sin
-                            // extremos no es un filtro: no
-                            // deja un chip fantasma activo.
-                            if (mMin == null && mMax == null) {
-                              montoFinal = 'todo';
-                            }
-                          }
-                          setState(() => _errorRango = null);
-                          Navigator.of(context).pop((
-                            tipo: fTipo,
-                            fecha: fFecha,
-                            actor: fActor,
-                            agrupar: fAgrupar,
-                            rangoIni: rIni,
-                            rangoFin: rFin,
-                            monto: montoFinal,
-                            montoMin: mMin,
-                            montoMax: mMax,
-                          ));
-                        },
-                        child: const Text('Aplicar'),
-                      ),
-                    ],
-                  ),
-                ],
+    return SafeArea(
+      child: SingleChildScrollView(
+        // 1.36 H-C3 (136-994, GF-026): hueco del
+        // teclado reservado (viewInsets).
+        padding: EdgeInsets.fromLTRB(
+            16, 12, 16, 16 + MediaQuery.viewInsetsOf(context).bottom),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Center(
+              child: Container(
+                width: 40,
+                height: 4,
+                decoration: BoxDecoration(
+                  color: AppColores.borde(context),
+                  borderRadius: BorderRadius.circular(AppRadio.sm),
+                ),
               ),
             ),
-          );
+            const SizedBox(height: 12),
+            Text('Filtros', style: AppTexto.titulo),
+            const SizedBox(height: 12),
+            // v1.4.1 (Pieza 7, B3): filtros guardados de este
+            // dispositivo. Tocar aplica y cierra; la × borra.
+            if (_guardadosLocales.isNotEmpty) ...[
+              Text('Guardados',
+                  style:
+                      AppTexto.subtitulo.copyWith(fontWeight: FontWeight.bold)),
+              const SizedBox(height: 8),
+              Wrap(spacing: 8, runSpacing: 8, children: [
+                for (final g in _guardadosLocales)
+                  InputChip(
+                    label:
+                        Text('${g['nombre'] ?? ''}', style: AppTexto.metadato),
+                    deleteIcon: const Icon(Icons.close_rounded, size: 16),
+                    onPressed: () {
+                      widget.alAplicarGuardado(g);
+                      Navigator.of(context).pop();
+                    },
+                    onDeleted: () async {
+                      setState(() => _guardadosLocales
+                          .removeWhere((x) => x['nombre'] == g['nombre']));
+                      await widget.alBorrarGuardado(g);
+                    },
+                  ),
+              ]),
+              const SizedBox(height: 4),
+            ],
+            Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton.icon(
+                icon: const Icon(Icons.bookmark_add_rounded, size: 18),
+                label: const Text('Guardar filtros actuales'),
+                onPressed: () async {
+                  // 1.36 H-C3 (136-1005, GF-039): la
+                  // hoja NO se cierra antes del diálogo
+                  // de guardar: si se cancela, la hoja
+                  // sigue abierta con los filtros.
+                  // ACT-IMPL-13: se guarda el estado
+                  // EDITADO en la hoja (con la misma
+                  // lectura de importes que «Aplicar»),
+                  // no el que la pantalla tenga aplicado.
+                  var sMin = mMin;
+                  var sMax = mMax;
+                  var sMonto = fMonto;
+                  if (fMonto == 'rango') {
+                    sMin = parseMontoFiltro(minCtrl.text);
+                    sMax = parseMontoFiltro(maxCtrl.text);
+                    if (sMin == null && sMax == null) {
+                      sMonto = 'todo';
+                    }
+                  }
+                  await widget.alGuardarActuales((
+                    tipo: fTipo,
+                    fecha: fFecha,
+                    actor: fActor,
+                    agrupar: fAgrupar,
+                    rangoIni: rIni,
+                    rangoFin: rFin,
+                    monto: sMonto,
+                    montoMin: sMin,
+                    montoMax: sMax,
+                  ));
+                },
+              ),
+            ),
+            // 1.36 H-C3 (136-999, GF-032): si el
+            // filtro de monto está activo y no hay tasa
+            // USD, los montos en dólares no se pueden
+            // comparar: se AVISA en la hoja.
+            if (fMonto != 'todo' && !widget.tasaDisponible) ...[
+              Text(
+                  'Tasa USD no disponible: los montos en '
+                  'dólares no se comparan en este filtro.',
+                  style: AppTexto.secundario
+                      .copyWith(color: AppColores.alertaTexto(context))),
+              const SizedBox(height: 8),
+            ],
+            seccion('Tipo de operación', [
+              chipSel('Todo', fTipo == 'todo', () => fTipo = 'todo'),
+              chipSel('Mensualidades', fTipo == 'mensualidades',
+                  () => fTipo = 'mensualidades'),
+              chipSel('Inscripciones', fTipo == 'inscripciones',
+                  () => fTipo = 'inscripciones'),
+              chipSel('Diarios', fTipo == 'diarios', () => fTipo = 'diarios'),
+              chipSel('Suplementos', fTipo == 'suplementos',
+                  () => fTipo = 'suplementos'),
+              chipSel(
+                  'Servicios', fTipo == 'servicios', () => fTipo = 'servicios'),
+              chipSel(
+                  'Entregas', fTipo == 'entregas', () => fTipo = 'entregas'),
+            ]),
+            seccion('Fecha', [
+              chipSel('Siempre', fFecha == 'todo', () => fFecha = 'todo'),
+              chipSel('Hoy', fFecha == 'hoy', () => fFecha = 'hoy'),
+              chipSel('Ayer', fFecha == 'ayer', () => fFecha = 'ayer'),
+              chipSel('7 días', fFecha == '7dias', () => fFecha = '7dias'),
+              chipSel('Este mes', fFecha == 'mes', () => fFecha = 'mes'),
+              chipSel(fFecha == 'rango' && rIni != null ? 'Rango ✓' : 'Rango…',
+                  fFecha == 'rango', elegirRangoSheet),
+            ]),
+            if (widget.actores.length > 1)
+              seccion('Entrenador', [
+                chipSel('Todos', fActor == 'todos', () => fActor = 'todos'),
+                for (final actor in widget.actores)
+                  chipSel(actor, fActor == actor, () => fActor = actor),
+              ]),
+            seccion('Agrupar', [
+              chipSel('Por día', fAgrupar == 'dia', () => fAgrupar = 'dia'),
+              chipSel('Por entrenador', fAgrupar == 'entrenador',
+                  () => fAgrupar = 'entrenador'),
+            ]),
+            // v1.3.7 (Fase 2, B2): filtro por monto en CUP.
+            seccion('Monto (CUP)', [
+              chipSel('Todos', fMonto == 'todo', () => fMonto = 'todo'),
+              chipSel('>500', fMonto == 'm500', () => fMonto = 'm500'),
+              chipSel('>1000', fMonto == 'm1000', () => fMonto = 'm1000'),
+              chipSel('>5000', fMonto == 'm5000', () => fMonto = 'm5000'),
+              chipSel('Rango…', fMonto == 'rango', () {
+                fMonto = 'rango';
+                setState(() {});
+              }),
+            ]),
+            if (fMonto == 'rango')
+              Padding(
+                padding: const EdgeInsets.only(bottom: AppEspacio.lg),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: TextField(
+                        controller: minCtrl,
+                        keyboardType: TextInputType.number,
+                        decoration: const InputDecoration(
+                          labelText: 'Mín CUP',
+                          border: OutlineInputBorder(),
+                          contentPadding: EdgeInsets.symmetric(
+                              horizontal: AppEspacio.md,
+                              vertical: AppEspacio.sm),
+                        ),
+                        onChanged: (_) => setState(() {}),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: TextField(
+                        controller: maxCtrl,
+                        keyboardType: TextInputType.number,
+                        decoration: const InputDecoration(
+                          labelText: 'Máx CUP',
+                          border: OutlineInputBorder(),
+                          contentPadding: EdgeInsets.symmetric(
+                              horizontal: AppEspacio.md,
+                              vertical: AppEspacio.sm),
+                        ),
+                        onChanged: (_) => setState(() {}),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            Row(
+              children: [
+                TextButton(
+                  onPressed: () {
+                    fTipo = 'todo';
+                    fFecha = 'todo';
+                    fActor = 'todos';
+                    fAgrupar = 'dia';
+                    rIni = null;
+                    rFin = null;
+                    // v1.3.7 (Fase 2, B2).
+                    fMonto = 'todo';
+                    mMin = null;
+                    mMax = null;
+                    minCtrl.clear();
+                    maxCtrl.clear();
+                    setState(() {});
+                  },
+                  child: const Text('Limpiar todo'),
+                ),
+                const Spacer(),
+                if (_errorRango != null)
+                  Expanded(
+                    child: Text(_errorRango!,
+                        style: AppTexto.secundario
+                            .copyWith(color: AppColores.error)),
+                  ),
+                ElevatedButton(
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: AppColores.naranja,
+                    foregroundColor: AppColores.sobreMarca,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(AppRadio.md),
+                    ),
+                  ),
+                  onPressed: () {
+                    // v1.3.7 (Fase 2, B2): parsear rango.
+                    // ACT-IMPL-13: con la coma decimal
+                    // aceptada (parseMontoFiltro).
+                    var montoFinal = fMonto;
+                    if (fMonto == 'rango') {
+                      mMin = parseMontoFiltro(minCtrl.text);
+                      mMax = parseMontoFiltro(maxCtrl.text);
+                      // 1.36 H-C3 (136-999, GF-032):
+                      // rango invertido se AVISA y no
+                      // se aplica (antes filtraba todo
+                      // en silencio).
+                      if (mMin != null && mMax != null && mMin! > mMax!) {
+                        setState(
+                            () => _errorRango = 'El mínimo no puede ser mayor '
+                                'que el máximo');
+                        return;
+                      }
+                      // ACT-IMPL-13: un «rango» sin
+                      // extremos no es un filtro: no
+                      // deja un chip fantasma activo.
+                      if (mMin == null && mMax == null) {
+                        montoFinal = 'todo';
+                      }
+                    }
+                    setState(() => _errorRango = null);
+                    Navigator.of(context).pop((
+                      tipo: fTipo,
+                      fecha: fFecha,
+                      actor: fActor,
+                      agrupar: fAgrupar,
+                      rangoIni: rIni,
+                      rangoFin: rFin,
+                      monto: montoFinal,
+                      montoMin: mMin,
+                      montoMax: mMax,
+                    ));
+                  },
+                  child: const Text('Aplicar'),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
   }
 }
-
 
 /// 1.34 Campo 2 (P-4): círculo semántico del avatar de
 /// Actividad, compartido por la fila y por el avatar con
@@ -4582,8 +4444,7 @@ class _AvatarActividadFoto extends StatefulWidget {
       {required this.fotoPath, required this.color, required this.icono});
 
   @override
-  State<_AvatarActividadFoto> createState() =>
-      _AvatarActividadFotoState();
+  State<_AvatarActividadFoto> createState() => _AvatarActividadFotoState();
 }
 
 class _AvatarActividadFotoState extends State<_AvatarActividadFoto> {

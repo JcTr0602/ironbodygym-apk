@@ -51,8 +51,7 @@ import 'tarjetas_wa.dart' show mostrarCompartirTarjetaWa;
 Future<T> conImagenTicket<T>(
     ui.Image imagen, Future<T> Function(Uint8List bytes) usar) async {
   try {
-    final datos =
-        await imagen.toByteData(format: ui.ImageByteFormat.png);
+    final datos = await imagen.toByteData(format: ui.ImageByteFormat.png);
     if (datos == null) throw StateError('sin imagen');
     return await usar(datos.buffer.asUint8List());
   } finally {
@@ -153,6 +152,58 @@ class ConfirmacionOperacionScreen extends StatefulWidget {
       _ConfirmacionOperacionScreenState();
 }
 
+/// P-GES-14 (1.48, B09-P7): la máquina de estados del
+/// deshacer de la confirmación de cobro, con palabra y
+/// acción por estado — antes eran tres booleanos sueltos
+/// y al vencer la ventana la zona quedaba en blanco
+/// («nada»): el usuario no sabía si aún podía deshacer.
+enum EstadoDeshacerConfirmacion {
+  comprobando,
+  puede,
+  vencida,
+  fueraDeCola,
+  sinComprobar,
+}
+
+/// PURO: el estado del deshacer desde el estado leído de
+/// la op y la ventana. [estadoOp] null = la op ya no está
+/// en la cola (salió: fueraDeCola); 'desconocido' = la
+/// lectura falló (sinComprobar); sin lectura aún =
+/// comprobando.
+EstadoDeshacerConfirmacion estadoDeshacerConfirmacion({
+  required bool verificado,
+  required String? estadoOp,
+  required bool ventanaViva,
+}) {
+  if (!verificado) return EstadoDeshacerConfirmacion.comprobando;
+  if (estadoOp == 'desconocido') {
+    return EstadoDeshacerConfirmacion.sinComprobar;
+  }
+  if (estadoOp == 'pendiente' || estadoOp == 'error') {
+    return ventanaViva
+        ? EstadoDeshacerConfirmacion.puede
+        : EstadoDeshacerConfirmacion.vencida;
+  }
+  return EstadoDeshacerConfirmacion.fueraDeCola;
+}
+
+/// La palabra de cada estado (la que la pantalla enseña).
+String palabraEstadoDeshacer(EstadoDeshacerConfirmacion e) => switch (e) {
+      EstadoDeshacerConfirmacion.comprobando =>
+        'Comprobando si aún se puede deshacer…',
+      EstadoDeshacerConfirmacion.puede =>
+        'Si deshaces, el cobro se borra del teléfono porque '
+            'aún no subió.',
+      EstadoDeshacerConfirmacion.vencida =>
+        'La ventana para deshacer venció: el cobro sigue '
+            'su curso y cualquier corrección es del dueño.',
+      EstadoDeshacerConfirmacion.fueraDeCola =>
+        'El cobro ya subió: cualquier corrección posterior '
+            'es solo del dueño.',
+      EstadoDeshacerConfirmacion.sinComprobar =>
+        'No se pudo comprobar si el cobro ya subió.',
+    };
+
 class _ConfirmacionOperacionScreenState
     extends State<ConfirmacionOperacionScreen> {
   static const _ventanaSegundos = 15;
@@ -164,6 +215,9 @@ class _ConfirmacionOperacionScreenState
   // de la op FALLÓ — no se afirma subida ni se ofrece
   // deshacer: la pantalla lo dice tal cual.
   bool _sinComprobar = false;
+  // P-GES-14: la ventana vencida tiene estado y palabra
+  // propios (antes la zona quedaba en blanco).
+  bool _vencida = false;
   // 1.44 (GES-10): vuelo único del Deshacer de esta
   // pantalla y marca de «ya deshecho» — sin ellas, un
   // doble toque corría dos pasadas: la primera borraba la
@@ -182,12 +236,16 @@ class _ConfirmacionOperacionScreenState
   Future<void> _verificarDeshacer() async {
     final estado = await _estadoOp();
     if (!mounted || _deshecho) return;
-    if (estado == 'desconocido') {
+    // P-GES-14: la resolución pasa por la máquina de
+    // estados única.
+    final maquina = estadoDeshacerConfirmacion(
+        verificado: true, estadoOp: estado, ventanaViva: true);
+    if (maquina == EstadoDeshacerConfirmacion.sinComprobar) {
       // La lectura falló: ni «ya subió» ni deshacer.
       setState(() => _sinComprobar = true);
       return;
     }
-    if (estado == 'pendiente' || estado == 'error') {
+    if (maquina == EstadoDeshacerConfirmacion.puede) {
       setState(() => _puedeDeshacer = true);
       _timer = Timer.periodic(const Duration(seconds: 1), (_) {
         if (!mounted) return;
@@ -196,6 +254,8 @@ class _ConfirmacionOperacionScreenState
           setState(() {
             _segundos = 0;
             _puedeDeshacer = false;
+            // P-GES-14: vencer tiene palabra, no blanco.
+            _vencida = true;
           });
         } else {
           setState(() => _segundos--);
@@ -247,7 +307,8 @@ class _ConfirmacionOperacionScreenState
     if (estado == 'desconocido') {
       // 1.37 (137-13): sin comprobación no se afirma nada:
       // ni se borra ni se anuncia subida.
-      mostrarSnack(context,
+      mostrarSnack(
+          context,
           'No se pudo comprobar si el cobro ya subió: '
           'inténtalo de nuevo en un momento.',
           significado: SignificadoChip.alerta);
@@ -261,8 +322,11 @@ class _ConfirmacionOperacionScreenState
         _puedeDeshacer = false;
         _yaSubio = true;
       });
-      mostrarSnack(context, 'El cobro ya subió: la corrección queda solo '
-              'en el panel del dueño.', significado: SignificadoChip.alerta);
+      mostrarSnack(
+          context,
+          'El cobro ya subió: la corrección queda solo '
+          'en el panel del dueño.',
+          significado: SignificadoChip.alerta);
       return;
     }
     // SA-03: si el borrado no tocó la fila, un push forzado la
@@ -275,8 +339,10 @@ class _ConfirmacionOperacionScreenState
         _puedeDeshacer = false;
         _yaSubio = true;
       });
-      mostrarSnack(context, 'El cobro ya subió: la corrección queda solo '
-              'en el panel del dueño.',
+      mostrarSnack(
+          context,
+          'El cobro ya subió: la corrección queda solo '
+          'en el panel del dueño.',
           significado: SignificadoChip.alerta);
       return;
     }
@@ -324,11 +390,9 @@ class _ConfirmacionOperacionScreenState
                     width: 72,
                     height: 72,
                     decoration: BoxDecoration(
-                      color:
-                          AppColores.naranja.withValues(alpha: 0.08),
+                      color: AppColores.naranja.withValues(alpha: 0.08),
                       shape: BoxShape.circle,
-                      border: Border.all(
-                          color: AppColores.naranja, width: 3),
+                      border: Border.all(color: AppColores.naranja, width: 3),
                     ),
                     child: const Icon(
                       Icons.check_circle_rounded,
@@ -339,12 +403,13 @@ class _ConfirmacionOperacionScreenState
                 ),
                 const SizedBox(height: AppEspacio.xxl),
                 Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: AppEspacio.xxl),
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: AppEspacio.xxl),
                   child: Text(
                     widget.titulo,
                     textAlign: TextAlign.center,
-                    style: AppTexto.displayPequeno.copyWith(
-                        color: AppColores.texto(context)),
+                    style: AppTexto.displayPequeno
+                        .copyWith(color: AppColores.texto(context)),
                   ),
                 ),
                 const SizedBox(height: AppEspacio.xl),
@@ -352,93 +417,85 @@ class _ConfirmacionOperacionScreenState
                 // importe arriba y la línea de corte punteada lo
                 // separa del detalle.
                 Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: AppEspacio.xxl),
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: AppEspacio.xxl),
                   child: RepaintBoundary(
                     // El ticket se aísla en su propia capa: el
                     // monto animado repinta sin arrastrar al
                     // resto de la pantalla.
                     child: Container(
-                    decoration: BoxDecoration(
-                      color: AppColores.superficie(context),
-                      borderRadius:
-                          BorderRadius.circular(AppRadio.lg),
-                      border:
-                          Border.all(color: AppColores.bordeTarjeta(context)),
-                    ),
-                    child: Column(
-                      children: [
-                        // 1.35 (UX-05/UX-07): la cabecera
-                        // grafito de la plantilla «tarjeta
-                        // Iron Body» DENTRO del ticket: la
-                        // foto del comprobante hereda la
-                        // cabecera, no solo el pie.
-                        const CabeceraTarjetaIron(),
-                        Padding(
-                          padding: const EdgeInsets.fromLTRB(
-                              16, 10, 16, 0),
-                          child: _filaMonto(context),
-                        ),
-                        const SizedBox(height: AppEspacio.xs),
-                        // 1.35 (UX-05): el corte del papel
-                        // — línea punteada con las muescas
-                        // laterales del ticket rasgado.
-                        const _CorteTicket(),
-                        if (widget.detalles.isNotEmpty)
+                      decoration: BoxDecoration(
+                        color: AppColores.superficie(context),
+                        borderRadius: BorderRadius.circular(AppRadio.lg),
+                        border:
+                            Border.all(color: AppColores.bordeTarjeta(context)),
+                      ),
+                      child: Column(
+                        children: [
+                          // 1.35 (UX-05/UX-07): la cabecera
+                          // grafito de la plantilla «tarjeta
+                          // Iron Body» DENTRO del ticket: la
+                          // foto del comprobante hereda la
+                          // cabecera, no solo el pie.
+                          const CabeceraTarjetaIron(),
                           Padding(
-                            padding: const EdgeInsets.fromLTRB(
-                                16, 0, 16, 4),
-                            child: Column(
-                              children: [
-                                for (var i = 0;
-                                    i < widget.detalles.length;
-                                    i++) ...[
-                                  if (i > 0) const Divider(),
-                                  _fila(
-                                      context,
-                                      widget.detalles[i].etiqueta,
-                                      widget.detalles[i].valor),
-                                ],
-                              ],
-                            ),
+                            padding: const EdgeInsets.fromLTRB(16, 10, 16, 0),
+                            child: _filaMonto(context),
                           ),
-                        // 1.32 (Fase 3): cuando el ticket es
-                        // un comprobante compartible (hay
-                        // pie de recibo), la FOTO firma al
-                        // pie con la línea oficial y el
-                        // 58191577 (plano §6 y pieza
-                        // premium 7): el número viaja EN
-                        // la imagen, no solo en el texto
-                        // que la acompaña. Sin comprobante
-                        // (confirmaciones internas) el
-                        // ticket no se firma.
-                        if (widget.comprobantePie != null) ...[
                           const SizedBox(height: AppEspacio.xs),
-                          SizedBox(
-                            height: 1.2,
-                            width: double.infinity,
-                            child: CustomPaint(
-                              painter: _PunteadaPainter(
-                                  AppColores.borde(context)),
+                          // 1.35 (UX-05): el corte del papel
+                          // — línea punteada con las muescas
+                          // laterales del ticket rasgado.
+                          const _CorteTicket(),
+                          if (widget.detalles.isNotEmpty)
+                            Padding(
+                              padding: const EdgeInsets.fromLTRB(16, 0, 16, 4),
+                              child: Column(
+                                children: [
+                                  for (var i = 0;
+                                      i < widget.detalles.length;
+                                      i++) ...[
+                                    if (i > 0) const Divider(),
+                                    _fila(context, widget.detalles[i].etiqueta,
+                                        widget.detalles[i].valor),
+                                  ],
+                                ],
+                              ),
                             ),
-                          ),
-                          Padding(
-                            padding: const EdgeInsets.fromLTRB(
-                                16, 8, 16, 12),
-                            child: PieTarjetaImagen(
-                              colorPrincipal:
-                                  AppColores.texto(context),
-                              colorSuave:
-                                  AppColores.textoSecundario(
-                                      context),
-                              // 1.36 H-C1 (136-389): SIN
-                              // wordmark — la cabecera del
-                              // ticket ya lo pinta; salía
-                              // dos veces en el comprobante.
+                          // 1.32 (Fase 3): cuando el ticket es
+                          // un comprobante compartible (hay
+                          // pie de recibo), la FOTO firma al
+                          // pie con la línea oficial y el
+                          // 58191577 (plano §6 y pieza
+                          // premium 7): el número viaja EN
+                          // la imagen, no solo en el texto
+                          // que la acompaña. Sin comprobante
+                          // (confirmaciones internas) el
+                          // ticket no se firma.
+                          if (widget.comprobantePie != null) ...[
+                            const SizedBox(height: AppEspacio.xs),
+                            SizedBox(
+                              height: 1.2,
+                              width: double.infinity,
+                              child: CustomPaint(
+                                painter:
+                                    _PunteadaPainter(AppColores.borde(context)),
+                              ),
                             ),
-                          ),
+                            Padding(
+                              padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+                              child: PieTarjetaImagen(
+                                colorPrincipal: AppColores.texto(context),
+                                colorSuave: AppColores.textoSecundario(context),
+                                // 1.36 H-C1 (136-389): SIN
+                                // wordmark — la cabecera del
+                                // ticket ya lo pinta; salía
+                                // dos veces en el comprobante.
+                              ),
+                            ),
+                          ],
                         ],
-                      ],
-                    ),
+                      ),
                     ),
                   ),
                 ),
@@ -451,10 +508,9 @@ class _ConfirmacionOperacionScreenState
                       width: double.infinity,
                       decoration: BoxDecoration(
                         color: AppColores.superficie(context),
-                        borderRadius:
-                            BorderRadius.circular(AppRadio.lg),
-                        border: Border.all(
-                            color: AppColores.bordeTarjeta(context)),
+                        borderRadius: BorderRadius.circular(AppRadio.lg),
+                        border:
+                            Border.all(color: AppColores.bordeTarjeta(context)),
                       ),
                       padding: const EdgeInsets.all(AppEspacio.lg),
                       child: Column(
@@ -464,14 +520,12 @@ class _ConfirmacionOperacionScreenState
                             children: [
                               Icon(Icons.receipt_long_rounded,
                                   size: 18,
-                                  color: AppColores.textoSecundario(
-                                      context)),
+                                  color: AppColores.textoSecundario(context)),
                               const SizedBox(width: AppEspacio.sm),
                               Text(
-                                widget.comprobanteTitulo ??
-                                    'Comprobante',
-                                style: AppTexto.secundario.copyWith(
-                                    fontWeight: FontWeight.w600),
+                                widget.comprobanteTitulo ?? 'Comprobante',
+                                style: AppTexto.secundario
+                                    .copyWith(fontWeight: FontWeight.w600),
                               ),
                             ],
                           ),
@@ -486,8 +540,7 @@ class _ConfirmacionOperacionScreenState
                 const SizedBox(height: AppEspacio.xxl),
                 if (widget.accionExtra != null) ...[
                   Padding(
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 48),
+                    padding: const EdgeInsets.symmetric(horizontal: 48),
                     child: SizedBox(
                       width: double.infinity,
                       child: ElevatedButton.icon(
@@ -512,8 +565,7 @@ class _ConfirmacionOperacionScreenState
                 // que va dirigido al número del cliente.
                 if (widget.tarjetaWa != null) ...[
                   Padding(
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 48),
+                    padding: const EdgeInsets.symmetric(horizontal: 48),
                     child: SizedBox(
                       width: double.infinity,
                       child: OutlinedButton.icon(
@@ -537,12 +589,12 @@ class _ConfirmacionOperacionScreenState
                 // entra/sale animado en altura y fundido al
                 // pasar de «puede deshacer» a «ya subió».
                 AnimatedSize(
-                  duration: AppMovimiento.resuelta(
-                      context, AppMovimiento.media),
+                  duration:
+                      AppMovimiento.resuelta(context, AppMovimiento.media),
                   alignment: Alignment.topCenter,
                   child: AnimatedSwitcher(
-                    duration: AppMovimiento.resuelta(
-                        context, AppMovimiento.media),
+                    duration:
+                        AppMovimiento.resuelta(context, AppMovimiento.media),
                     child: KeyedSubtree(
                       key: ValueKey(_puedeDeshacer
                           ? 'deshacer'
@@ -550,86 +602,102 @@ class _ConfirmacionOperacionScreenState
                               ? 'subio'
                               : (_sinComprobar
                                   ? 'sincomprobar'
-                                  : 'nada'))),
+                                  : (_vencida ? 'vencida' : 'nada')))),
                       child: Column(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                if (_puedeDeshacer) ...[
-                  Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 48),
-                    child: SizedBox(
-                      width: double.infinity,
-                      child: OutlinedButton.icon(
-                        icon: const Icon(Icons.undo_rounded, size: 18),
-                        label: Text('Deshacer ($_segundos s)'),
-                        style: OutlinedButton.styleFrom(
-                            foregroundColor: AppColores.error),
-                        onPressed: _deshacer,
-                      ),
-                    ),
-                  ),
-                  // 1.28 (M4-C6): barra de tiempo de la
-                  // ventana — el contador en texto solo se
-                  // nota si se lee; la barra se VE vaciarse.
-                  // Se anima suave hacia cada segundo (el
-                  // Timer ya baja de 1 en 1).
-                  const SizedBox(height: 10),
-                  Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 48),
-                    child: ClipRRect(
-                      borderRadius: BorderRadius.circular(AppRadio.sm),
-                      child: TweenAnimationBuilder<double>(
-                        tween: Tween<double>(
-                            end: (_segundos / 15).clamp(0.0, 1.0)),
-                        // 1.35 (UI-13): NO es un token a
-                        // propósito: la barra sigue a la
-                        // cuenta atrás real de 15 s.
-                        duration: const Duration(milliseconds: 950),
-                        builder: (_, v, __) =>
-                            LinearProgressIndicator(
-                          value: v,
-                          minHeight: 4,
-                          color: AppColores.error,
-                          backgroundColor: AppColores.borde(context),
-                        ),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: AppEspacio.sm),
-                  const Padding(
-                    padding: EdgeInsets.symmetric(horizontal: 48),
-                    child: Text(
-                      'Si deshaces, el cobro se borra del teléfono '
-                      'porque aún no subió.',
-                      textAlign: TextAlign.center,
-                      style: AppTexto.metadato,
-                    ),
-                  ),
-                  const SizedBox(height: AppEspacio.lg),
-                ] else if (_sinComprobar) ...[
-                  // 1.37 (137-13): la tercera rama honesta —
-                  // ni deshacer ni «ya subió»: no se sabe.
-                  const Padding(
-                    padding: EdgeInsets.symmetric(horizontal: 48),
-                    child: Text(
-                      'No se pudo comprobar si el cobro ya subió.',
-                      textAlign: TextAlign.center,
-                      style: AppTexto.metadato,
-                    ),
-                  ),
-                  const SizedBox(height: AppEspacio.lg),
-                ] else if (_yaSubio) ...[
-                  const Padding(
-                    padding: EdgeInsets.symmetric(horizontal: 48),
-                    child: Text(
-                      'El cobro ya subió: cualquier corrección posterior '
-                      'es solo del dueño.',
-                      textAlign: TextAlign.center,
-                      style: AppTexto.metadato,
-                    ),
-                  ),
-                  const SizedBox(height: AppEspacio.lg),
-                ],
+                          if (_puedeDeshacer) ...[
+                            Padding(
+                              padding:
+                                  const EdgeInsets.symmetric(horizontal: 48),
+                              child: SizedBox(
+                                width: double.infinity,
+                                child: OutlinedButton.icon(
+                                  icon:
+                                      const Icon(Icons.undo_rounded, size: 18),
+                                  label: Text('Deshacer ($_segundos s)'),
+                                  style: OutlinedButton.styleFrom(
+                                      foregroundColor: AppColores.error),
+                                  onPressed: _deshacer,
+                                ),
+                              ),
+                            ),
+                            // 1.28 (M4-C6): barra de tiempo de la
+                            // ventana — el contador en texto solo se
+                            // nota si se lee; la barra se VE vaciarse.
+                            // Se anima suave hacia cada segundo (el
+                            // Timer ya baja de 1 en 1).
+                            const SizedBox(height: 10),
+                            Padding(
+                              padding:
+                                  const EdgeInsets.symmetric(horizontal: 48),
+                              child: ClipRRect(
+                                borderRadius:
+                                    BorderRadius.circular(AppRadio.sm),
+                                child: TweenAnimationBuilder<double>(
+                                  tween: Tween<double>(
+                                      end: (_segundos / 15).clamp(0.0, 1.0)),
+                                  // 1.35 (UI-13): NO es un token a
+                                  // propósito: la barra sigue a la
+                                  // cuenta atrás real de 15 s.
+                                  duration: const Duration(milliseconds: 950),
+                                  builder: (_, v, __) =>
+                                      LinearProgressIndicator(
+                                    value: v,
+                                    minHeight: 4,
+                                    color: AppColores.error,
+                                    backgroundColor: AppColores.borde(context),
+                                  ),
+                                ),
+                              ),
+                            ),
+                            const SizedBox(height: AppEspacio.sm),
+                            const Padding(
+                              padding: EdgeInsets.symmetric(horizontal: 48),
+                              child: Text(
+                                'Si deshaces, el cobro se borra del teléfono '
+                                'porque aún no subió.',
+                                textAlign: TextAlign.center,
+                                style: AppTexto.metadato,
+                              ),
+                            ),
+                            const SizedBox(height: AppEspacio.lg),
+                          ] else if (_vencida) ...[
+                            Padding(
+                              padding:
+                                  const EdgeInsets.symmetric(horizontal: 48),
+                              child: Text(
+                                palabraEstadoDeshacer(
+                                    EstadoDeshacerConfirmacion.vencida),
+                                textAlign: TextAlign.center,
+                                style: AppTexto.metadato,
+                              ),
+                            ),
+                            const SizedBox(height: AppEspacio.lg),
+                          ] else if (_sinComprobar) ...[
+                            // 1.37 (137-13): la tercera rama honesta —
+                            // ni deshacer ni «ya subió»: no se sabe.
+                            const Padding(
+                              padding: EdgeInsets.symmetric(horizontal: 48),
+                              child: Text(
+                                'No se pudo comprobar si el cobro ya subió.',
+                                textAlign: TextAlign.center,
+                                style: AppTexto.metadato,
+                              ),
+                            ),
+                            const SizedBox(height: AppEspacio.lg),
+                          ] else if (_yaSubio) ...[
+                            const Padding(
+                              padding: EdgeInsets.symmetric(horizontal: 48),
+                              child: Text(
+                                'El cobro ya subió: cualquier corrección posterior '
+                                'es solo del dueño.',
+                                textAlign: TextAlign.center,
+                                style: AppTexto.metadato,
+                              ),
+                            ),
+                            const SizedBox(height: AppEspacio.lg),
+                          ],
                         ],
                       ),
                     ),
@@ -662,8 +730,7 @@ class _ConfirmacionOperacionScreenState
           Flexible(
             child: Text(
               valor,
-              style: AppTexto.cuerpo
-                  .copyWith(fontWeight: FontWeight.w600),
+              style: AppTexto.cuerpo.copyWith(fontWeight: FontWeight.w600),
               textAlign: TextAlign.right,
             ),
           ),
@@ -692,15 +759,13 @@ class _ConfirmacionOperacionScreenState
                     // 1.36 H-B2 (136-612): el formato por
                     // defecto es fmtMonto (el de la casa), no
                     // la cadena ya formateada del llamador.
-                    formato:
-                        widget.montoFormato ?? (v) => fmtMonto(v),
+                    formato: widget.montoFormato ?? (v) => fmtMonto(v),
                     style: AppTexto.displayPequeno,
                   )
                 : Text(
                     widget.monto,
                     style: AppTexto.displayPequeno.copyWith(
-                        fontFeatures:
-                            const [FontFeature.tabularFigures()]),
+                        fontFeatures: const [FontFeature.tabularFigures()]),
                     textAlign: TextAlign.right,
                   ),
           ),

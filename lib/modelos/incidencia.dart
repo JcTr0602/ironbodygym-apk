@@ -74,8 +74,7 @@ class TipoIncidencia {
     }
   }
 
-  Color get colorData =>
-      color != null ? Color(color!) : Colors.grey;
+  Color get colorData => color != null ? Color(color!) : Colors.grey;
 }
 
 /// Incidencia.
@@ -153,8 +152,7 @@ class Incidencia {
       creadaEn: _dt(m['creada_en']),
       resueltaPor: m['resuelta_por'] as String?,
       resueltaEn: _dt(m['resuelta_en']),
-      notaResolucion:
-          m['nota_resolucion'] as String?,
+      notaResolucion: m['nota_resolucion'] as String?,
       version: (m['version'] as num?)?.toInt() ?? 1,
       syncEstado: '${m['sync_estado'] ?? 'synced'}',
       actualizadoEn: _dt(m['actualizado_en']),
@@ -179,8 +177,7 @@ class Incidencia {
       'nota_resolucion': notaResolucion,
       'version': version,
       'sync_estado': syncEstado,
-      'actualizado_en':
-          actualizadoEn?.toIso8601String(),
+      'actualizado_en': actualizadoEn?.toIso8601String(),
     };
   }
 
@@ -190,8 +187,7 @@ class Incidencia {
     // Fix #24: si creadaEn es null (fecha inválida), retornar 0.
     final inicio = creadaEn;
     if (inicio == null) return 0;
-    final fin = (estado == 'resuelta' &&
-            resueltaEn != null)
+    final fin = (estado == 'resuelta' && resueltaEn != null)
         ? resueltaEn!
         // v1.3.4: hora de La Habana, no la del dispositivo.
         : ahoraHabana();
@@ -221,8 +217,7 @@ class Incidencia {
   /// - Reabrir (salir de 'resuelta') es SOLO del dueño.
   /// Sin esta política, el mismo entrenador que en el lote no
   /// veía «Resolver» lo tenía en el menú del detalle.
-  bool puedeTransicionarAConRol(String nuevo,
-      {required bool esDueno}) {
+  bool puedeTransicionarAConRol(String nuevo, {required bool esDueno}) {
     if (!puedeTransicionarA(nuevo)) return false;
     if (!esDueno && (nuevo == 'resuelta' || estado == 'resuelta')) {
       return false;
@@ -243,15 +238,45 @@ class Incidencia {
             nuevo == 'resuelta' ||
             nuevo == 'pendiente';
       case 'bloqueada':
-        return nuevo == 'en_proceso' ||
-            nuevo == 'pendiente';
+        return nuevo == 'en_proceso' || nuevo == 'pendiente';
       case 'resuelta':
-        return nuevo ==
-            'en_proceso'; // reapertura (solo dueño)
+        return nuevo == 'en_proceso'; // reapertura (solo dueño)
       default:
         return false;
     }
   }
+}
+
+/// P-GES-16 (1.48, B10-P7): partición de un lote por
+/// ELEGIBILIDAD — cada seleccionada se juzga con la misma
+/// política del detalle ([Incidencia.puedeTransicionarAConRol])
+/// ANTES de tocar nada: las inelegibles no entran al lote,
+/// se nombran con su motivo y su selección se conserva
+/// para que el dueño decida. PURA.
+({
+  List<Incidencia> elegibles,
+  List<({Incidencia inc, String motivo})> inelegibles
+}) partirLoteIncidencias(
+  List<Incidencia> seleccionadas,
+  String destino, {
+  required bool esDueno,
+}) {
+  final elegibles = <Incidencia>[];
+  final inelegibles = <({Incidencia inc, String motivo})>[];
+  for (final inc in seleccionadas) {
+    if (inc.puedeTransicionarAConRol(destino, esDueno: esDueno)) {
+      elegibles.add(inc);
+    } else {
+      inelegibles.add((
+        inc: inc,
+        motivo: !esDueno && (destino == 'resuelta' || inc.estado == 'resuelta')
+            ? 'solo el dueño puede hacerlo'
+            : 'desde «${etiquetaEstadoIncidencia(inc.estado)}» no '
+                'puede pasar a «${etiquetaEstadoIncidencia(destino)}»',
+      ));
+    }
+  }
+  return (elegibles: elegibles, inelegibles: inelegibles);
 }
 
 /// SL-10 G13-3: humanizadores ÚNICOS de estado y
@@ -348,8 +373,7 @@ class IncidenciaFoto {
     required this.creadoEn,
   });
 
-  factory IncidenciaFoto.fromMap(
-      Map<String, dynamic> m) {
+  factory IncidenciaFoto.fromMap(Map<String, dynamic> m) {
     return IncidenciaFoto(
       id: '${m['id']}',
       incidenciaId: '${m['incidencia_id']}',
@@ -394,8 +418,7 @@ class IncidenciaComentario {
     this.syncEstado = 'pending',
   });
 
-  factory IncidenciaComentario.fromMap(
-      Map<String, dynamic> m) {
+  factory IncidenciaComentario.fromMap(Map<String, dynamic> m) {
     return IncidenciaComentario(
       id: '${m['id']}',
       incidenciaId: '${m['incidencia_id']}',
@@ -439,14 +462,12 @@ class IncidenciaHistorial {
     required this.cambiadoEn,
   });
 
-  factory IncidenciaHistorial.fromMap(
-      Map<String, dynamic> m) {
+  factory IncidenciaHistorial.fromMap(Map<String, dynamic> m) {
     return IncidenciaHistorial(
       id: '${m['id']}',
       incidenciaId: '${m['incidencia_id']}',
       campo: '${m['campo']}',
-      valorAnterior:
-          m['valor_anterior'] as String?,
+      valorAnterior: m['valor_anterior'] as String?,
       valorNuevo: m['valor_nuevo'] as String?,
       cambiadoPor: '${m['cambiado_por']}',
       cambiadoEn: DateTime.tryParse('${m['cambiado_en'] ?? ''}'),
@@ -483,8 +504,7 @@ bool autorIncidenciaFiable(String? valor) {
   return true;
 }
 
-final _reUuid = RegExp(
-    r'^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-'
+final _reUuid = RegExp(r'^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-'
     r'[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$');
 
 /// 22/25, PURO: nombre a MOSTRAR para un autor guardado.

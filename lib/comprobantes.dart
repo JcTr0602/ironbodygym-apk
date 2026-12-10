@@ -109,8 +109,20 @@ class ComprobantesService {
   /// rename y asignación quedan atados dentro de este
   /// isolate; entre isolates manda el CAS por generación
   /// del worker y la revalidación de los borrados (abajo).
-  static final Map<String, Future<void>> _encolarEnSerie =
-      {};
+  static final Map<String, Future<void>> _encolarEnSerie = {};
+
+  /// P-GES-11 (1.48, B-08): candado ÚNICO de mutaciones de
+  /// la cola de comprobantes (descartar, descartar-error,
+  /// reactivar, purgar): antes corrían fuera de toda serie
+  /// y solo el CAS por generación mitigaba las carreras
+  /// entre ellas. En este isolate, una mutación a la vez.
+  static Future<void> _cadenaMutaciones = Future.value();
+
+  static Future<T> _conCandadoMutaciones<T>(Future<T> Function() accion) {
+    final resultado = _cadenaMutaciones.then((_) => accion());
+    _cadenaMutaciones = resultado.then((_) {}, onError: (_) {});
+    return resultado;
+  }
 
   /// Guarda la foto elegida (comprimida a máx. 1600 px, WebP
   /// q80; si la compresión falla, copia el original como .jpg)
@@ -230,8 +242,7 @@ class ComprobantesService {
       // se puede copiar, la excepción sube con la fila y el
       // archivo anteriores INTACTOS.
       await File(rutaOrigen).copy(stagingJpg.path);
-      if (await stagingJpg.exists() &&
-          await stagingJpg.length() > 0) {
+      if (await stagingJpg.exists() && await stagingJpg.length() > 0) {
         staging = stagingJpg;
       }
     }
@@ -244,8 +255,7 @@ class ComprobantesService {
           if (await s.exists()) await s.delete();
         } catch (_) {}
       }
-      throw StateError(
-          'No se pudo preparar el comprobante $comprobanteUuid');
+      throw StateError('No se pudo preparar el comprobante $comprobanteUuid');
     }
 
     // Caza Fotos L3-MEDIA (Argón): re-encolar el MISMO uuid (la
@@ -281,10 +291,9 @@ class ComprobantesService {
         whereArgs: [comprobanteUuid],
         limit: 1,
       );
-      final generacion = (previas.isEmpty
-              ? 0
-              : (previas.first['generacion'] as int? ?? 0)) +
-          1;
+      final generacion =
+          (previas.isEmpty ? 0 : (previas.first['generacion'] as int? ?? 0)) +
+              1;
       await txn.insert(
         'comprobantes_pago',
         {
@@ -341,8 +350,7 @@ class ComprobantesService {
   /// quiere borrar — el CAS por generación protege la FILA,
   /// pero sin esta revalidación el archivo de los bytes
   /// vigentes desaparecía bajo la fila nueva.
-  Future<void> _borrarArchivoSiNoReferenciado(
-      Database db, String? ruta) async {
+  Future<void> _borrarArchivoSiNoReferenciado(Database db, String? ruta) async {
     if (ruta == null) return;
     try {
       final refs = await db.query('comprobantes_pago',
@@ -360,7 +368,10 @@ class ComprobantesService {
   /// ventana de Deshacer): borra la fila y el archivo local.
   /// Si ya se había subido, el objeto del bucket queda huérfano
   /// pero invisible (nadie conoce su uuid).
-  Future<void> descartar(String comprobanteUuid) async {
+  Future<void> descartar(String comprobanteUuid) =>
+      _conCandadoMutaciones(() => _descartarInterno(comprobanteUuid));
+
+  Future<void> _descartarInterno(String comprobanteUuid) async {
     final db = await LocalDb.instance.db;
     final filas = await db.query(
       'comprobantes_pago',
@@ -383,6 +394,10 @@ class ComprobantesService {
         whereArgs: [comprobanteUuid, generacion],
       );
       if (borradas == 0) return;
+      // P-GES-11 (1.48, A-10): el descarte deja RASTRO en la
+      // bitácora (antes era un DELETE mudo: ni uuid ni
+      // motivo quedaban en ningún registro).
+      AppLog.info('comprobantes', 'descartado', d: 'uuid=$comprobanteUuid');
       await _borrarArchivoSiNoReferenciado(
           db, filas.first['ruta_local'] as String?);
     }
@@ -451,12 +466,15 @@ class ComprobantesService {
   /// CAS por generación, como el resto del servicio)
   /// protege de borrar un comprobante que entre tanto se
   /// reactivó o se re-encoló.
-  Future<bool> descartarComprobanteError(
-      String comprobanteUuid) async {
+  Future<bool> descartarComprobanteError(String comprobanteUuid) =>
+      _conCandadoMutaciones(
+          () => _descartarComprobanteErrorInterno(comprobanteUuid));
+
+  Future<bool> _descartarComprobanteErrorInterno(String comprobanteUuid) async {
     final db = await LocalDb.instance.db;
     final filas = await db.query(
       'comprobantes_pago',
-      columns: ['generacion'],
+      columns: ['generacion', 'ruta_local'],
       where: "comprobante_uuid = ? AND estado = 'error'",
       whereArgs: [comprobanteUuid],
       limit: 1,
@@ -470,6 +488,12 @@ class ComprobantesService {
       whereArgs: [comprobanteUuid, generacion],
     );
     if (borradas == 0) return false;
+    // P-GES-11 (1.48, B-09): el descarte también limpia el
+    // ARCHIVO descartado (si ninguna fila viva lo
+    // referencia): antes la fila moría y los bytes quedaban
+    // huérfanos hasta el barrido de 24 h.
+    await _borrarArchivoSiNoReferenciado(
+        db, filas.first['ruta_local'] as String?);
     // Como en descartar(): las claves TUS de reanudación
     // también se borran, para no dejar huérfanas en meta.
     for (final clave in [
@@ -478,8 +502,7 @@ class ComprobantesService {
     ]) {
       await db.delete('meta', where: 'k = ?', whereArgs: [clave]);
     }
-    AppLog.info('comprobantes', 'error_descartado',
-        d: 'uuid=$comprobanteUuid');
+    AppLog.info('comprobantes', 'error_descartado', d: 'uuid=$comprobanteUuid');
     return true;
   }
 
@@ -487,7 +510,10 @@ class ComprobantesService {
   /// SIGUE existiendo (acción deliberada desde la Cola): un
   /// 'error' por archivo ausente no se reactiva (no hay nada
   /// que subir). Devuelve cuántos volvieron a 'pendiente'.
-  Future<int> reactivarComprobantesError() async {
+  Future<int> reactivarComprobantesError() =>
+      _conCandadoMutaciones(_reactivarComprobantesErrorInterno);
+
+  Future<int> _reactivarComprobantesErrorInterno() async {
     final db = await LocalDb.instance.db;
     var n = 0;
     for (final f in await comprobantesEnError()) {
@@ -522,15 +548,27 @@ class ComprobantesService {
   /// sigue en el bucket y el visor de la ficha lo baja por
   /// FotoCache (ruta exacta o determinista), así que podar el
   /// local no quita la capacidad de verlo.
-  Future<int> purgarSubidosViejos({int dias = 30}) async {
+  Future<int> purgarSubidosViejos({int dias = 30}) =>
+      _conCandadoMutaciones(() => _purgarSubidosViejosInterno(dias: dias));
+
+  Future<int> _purgarSubidosViejosInterno({int dias = 30}) async {
     final db = await LocalDb.instance.db;
     final corte = isoHabana(ahoraHabana().subtract(Duration(days: dias)));
+    // P-GES-11 (1.48, A-08): la purga se mide desde la
+    // SUBIDA (subido_en), no desde la creación: un
+    // comprobante creado hace 40 días pero subido ayer no
+    // se poda hoy. Las filas viejas sin sello (previas a
+    // v79) caen a creado_en por COALESCE.
     final viejos = await db.query(
       'comprobantes_pago',
       columns: ['comprobante_uuid', 'ruta_local', 'generacion'],
-      where: "estado = 'subido' AND creado_en < ?",
+      where: "estado = 'subido' AND COALESCE(subido_en, creado_en) < ?",
       whereArgs: [corte],
     );
+    // P-GES-11 (1.48, A-05): el conteo devuelto es el REAL
+    // (filas borradas de verdad), no el tamaño del snapshot:
+    // el CAS salta las re-encoladas y contarlas mentía.
+    var purgados = 0;
     final ganchoPurga = ganchoTrasSnapshotPurga;
     if (ganchoPurga != null) await ganchoPurga();
     for (final f in viejos) {
@@ -546,12 +584,12 @@ class ComprobantesService {
         whereArgs: [f['comprobante_uuid'], f['generacion']],
       );
       if (borradas == 0) continue;
+      purgados++;
       // 136-940: el CAS protegía la fila, no el ARCHIVO: la
       // ruta es determinista y una re-encolada con la misma
       // extensión deja la fila vigente apuntando a esta
       // misma ruta. Solo se borra si ya nadie la referencia.
-      await _borrarArchivoSiNoReferenciado(
-          db, f['ruta_local'] as String?);
+      await _borrarArchivoSiNoReferenciado(db, f['ruta_local'] as String?);
     }
     // Caza Fotos L1-MEDIA (Argón): barrido de archivos huérfanos
     // del directorio (descartes a mitad de escritura, cambios de
@@ -565,19 +603,31 @@ class ComprobantesService {
     // vez cada 24 h (la poda de filas de arriba, que es SQL
     // acotada, sigue en cada llamada).
     final ahoraBarrido = ahoraHabana();
-    final ultimo = _ultimoBarridoHuerfanos;
+    // P-GES-11 (1.48): la marca del barrido se PERSISTE en
+    // meta — la static en RAM moría con el proceso y tras
+    // cada reinicio el barrido completo corría de nuevo.
+    var ultimo = _ultimoBarridoHuerfanos;
+    if (ultimo == null) {
+      try {
+        final m = await LocalDb.instance.getMeta('comprobantes_ultimo_barrido');
+        if (m != null && m.isNotEmpty) ultimo = DateTime.tryParse(m);
+      } catch (_) {}
+    }
     if (ultimo != null &&
-        ahoraBarrido.difference(ultimo) <
-            const Duration(hours: 24)) {
-      return viejos.length;
+        ahoraBarrido.difference(ultimo) < const Duration(hours: 24)) {
+      return purgados;
     }
     _ultimoBarridoHuerfanos = ahoraBarrido;
+    try {
+      await LocalDb.instance
+          .setMeta('comprobantes_ultimo_barrido', isoHabana(ahoraBarrido));
+    } catch (_) {}
     try {
       final base = await getApplicationDocumentsDirectory();
       final dir = Directory('${base.path}/comprobantes');
       if (await dir.exists()) {
-        final todas = await db.query('comprobantes_pago',
-            columns: ['ruta_local']);
+        final todas =
+            await db.query('comprobantes_pago', columns: ['ruta_local']);
         final referenciadas =
             todas.map((r) => r['ruta_local'] as String?).toSet();
         final umbral =
@@ -593,7 +643,7 @@ class ComprobantesService {
         }
       }
     } catch (_) {}
-    return viejos.length;
+    return purgados;
   }
 
   /// Sube los comprobantes pendientes (máx. 10 por ciclo).
@@ -655,8 +705,7 @@ class ComprobantesService {
     var leaseValor =
         '$workerId|${isoHabana(ahoraHabana().add(const Duration(minutes: 10)))}';
     try {
-      await db.rawInsert(
-          "INSERT OR IGNORE INTO meta (k, v) VALUES "
+      await db.rawInsert("INSERT OR IGNORE INTO meta (k, v) VALUES "
           "('comprobantes_worker_lease', '')");
       final reclamado = await db.rawUpdate(
         "UPDATE meta SET v = ? WHERE k = 'comprobantes_worker_lease' "
@@ -764,22 +813,36 @@ class ComprobantesService {
         final file = File(ruta);
         if (!await file.exists()) {
           await _marcar(db, uuid, 'error', generacion);
-          AppLog.error('comprobantes', 'archivo_ausente',
+          AppLog.error('comprobantes', 'archivo_ausente', d: 'uuid=$uuid');
+          continue;
+        }
+        // P-GES-11 (1.48, A-07/B-04): tope de tamaño del
+        // worker — sin él, un archivo gigante se leía entero
+        // a RAM y se subía sin límite. 25 MB es holgado para
+        // un comprobante comprimido (WebP ~cientos de KB).
+        if (await file.length() > 25 * 1024 * 1024) {
+          await _marcar(db, uuid, 'error', generacion);
+          AppLog.error('comprobantes', 'archivo_demasiado_grande',
               d: 'uuid=$uuid');
           continue;
         }
         try {
           final bytes = await file.readAsBytes();
-          final res = await SyncEngine.instance.subirFotoCola(
-            opUuid: uuid,
-            tipo: 'comp',
-            objectPath: storagePath,
-            bytes: bytes,
-            claveTusLoc: 'tus_loc_${uuid}_comp',
-            claveTusOffset: 'tus_offset_${uuid}_comp',
-            debePausarPorCobro: () async =>
-                await LocalDb.instance.countPendingOpsNoFoto() > 0,
-          );
+          // P-GES-11 (1.48, A-13/B-04): timeout por subida —
+          // una subida colgada no retiene el lease para
+          // siempre; el lease y el CAS acotan el resto.
+          final res = await SyncEngine.instance
+              .subirFotoCola(
+                opUuid: uuid,
+                tipo: 'comp',
+                objectPath: storagePath,
+                bytes: bytes,
+                claveTusLoc: 'tus_loc_${uuid}_comp',
+                claveTusOffset: 'tus_offset_${uuid}_comp',
+                debePausarPorCobro: () async =>
+                    await LocalDb.instance.countPendingOpsNoFoto() > 0,
+              )
+              .timeout(const Duration(minutes: 5));
           // Auditoría Definitiva (C-3): si el lease caducó
           // DURANTE esta subida y otro worker ya tomó el
           // relevo, el resultado NO se sella (el dueño nuevo
@@ -803,6 +866,10 @@ class ComprobantesService {
               AppLog.error('comprobantes', 'error_permanente',
                   d: 'uuid=$uuid error=${res.error}');
             case EstadoSubida.pausadaPorQos:
+              // P-GES-11 (1.48, B-06): la pausa QoS DETIENE
+              // el bucle (tras el switch): seguir iterando
+              // quemaba red previa de TUS fila a fila contra
+              // la misma puerta cerrada.
               // Panel de cierre 1.21: la pausa por QoS es una
               // ESPERA deliberada (hay ops de cobro pendientes y
               // la foto no compite con ellas), NO un fallo: queda
@@ -836,6 +903,8 @@ class ComprobantesService {
           // tanda se detiene aquí (la fila ya quedó
           // 'pendiente' sin intento contado en su case).
           if (res.estado == EstadoSubida.sesionExpirada) break;
+          // P-GES-11 (1.48, B-06): la pausa QoS también.
+          if (res.estado == EstadoSubida.pausadaPorQos) break;
         } catch (e) {
           AppLog.error('comprobantes', 'excepcion_subida',
               d: 'uuid=$uuid error=$e');
@@ -890,8 +959,7 @@ class ComprobantesService {
   /// generación — si la fila se re-encoló durante el vuelo, el
   /// conteo toca 0 filas y la fila NUEVA no hereda los intentos
   /// del intento anterior.
-  Future<void> _contarIntento(
-      Database db, Map<String, Object?> f) async {
+  Future<void> _contarIntento(Database db, Map<String, Object?> f) async {
     final uuid = f['comprobante_uuid'] as String;
     final generacion = f['generacion'] as int? ?? 0;
     final intentos = (f['intentos'] as int? ?? 0) + 1;
@@ -938,7 +1006,12 @@ class ComprobantesService {
       Database db, String uuid, String estado, int generacion) async {
     final n = await db.update(
       'comprobantes_pago',
-      {'estado': estado},
+      {
+        'estado': estado,
+        // P-GES-11 (1.48): el sello de subida efectiva —
+        // la purga se mide desde este instante.
+        if (estado == 'subido') 'subido_en': isoHabana(ahoraHabana()),
+      },
       where: 'comprobante_uuid = ? AND generacion = ?',
       whereArgs: [uuid, generacion],
     );
