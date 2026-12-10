@@ -13362,8 +13362,16 @@ class SyncEngine {
         // server_seq global — con el sello global, su
         // seqPrevia quedaba en una escala ajena y la
         // pasada rápida filtraba sin criterio.
+        // 1.48 (F1C-29): en secuencia propia el sello nunca
+        // retrocede — max(seqPrevia, maxSseq): una pasada
+        // rápida tranquila devolvía maxSseq 0 y sellaba 0, y
+        // la siguiente pasada iba con desdeSeq=0 oscilando
+        // para siempre (fantasmas solo detectables en la
+        // completa semanal).
         final seqSello = tablasConSecuenciaPropia.contains(local)
-            ? r.maxSseq
+            ? (seqPrevia != null && seqPrevia > r.maxSseq
+                ? seqPrevia
+                : r.maxSseq)
             : serverSeqActual;
         await _db.setMeta('manifiesto_seq_$local', '$seqSello');
         if (modo == ModoChequeoManifiesto.completo) {
@@ -13515,16 +13523,17 @@ class SyncEngine {
           if (rid == null || rid.isEmpty) continue;
           esperados[rid] = enteroTolerante(row['sseq']) ?? 0;
         }
+        // 1.48 (F1C-29): el máximo sseq se calcula sobre el
+        // mapa SIN filtrar — antes se filtraba primero por
+        // esperadosDesdeSeq y una pasada rápida tranquila
+        // (todo ≤ desdeSeq) daba maxSseq 0 concluyente.
+        for (final v in esperados.values) {
+          if (v > maxSseqVisto) maxSseqVisto = v;
+        }
         // 1.28 (M1-B2): en la pasada rápida solo cuentan
         // las filas posteriores a la última concluyente.
         if (desdeSeq != null) {
           esperados = esperadosDesdeSeq(esperados, desdeSeq);
-        }
-        // 1.32 (F-21): contabilidad de la pasada — máximo
-        // sseq visto (sello en escala propia) y total
-        // esperado (fantasmas, solo en completa).
-        for (final v in esperados.values) {
-          if (v > maxSseqVisto) maxSseqVisto = v;
         }
         if (desdeSeq == null) esperadosTotal += esperados.length;
         final locales =
