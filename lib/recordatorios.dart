@@ -405,8 +405,19 @@ class RecordatoriosService {
       // (se reactiva sola cuando la fecha pasa).
       if (recordatorioEnPausaConFecha(cfg, hoy)) continue;
       final alcance = '${cfg['alcance'] ?? 'solo_mio'}';
-      // Solo para mí: solo en el teléfono del creador.
-      if (alcance == 'solo_mio' && cfg['creado_por'] != _yo) continue;
+      // P-GES-66: visibilidad FAIL-CLOSED — un alcance que
+      // no es 'todos' ni 'solo_mio' no se muestra ni se
+      // gestiona (antes un alcance desconocido caía por la
+      // rama de «no es solo_mio» y se trataba como visible
+      // para todos en los personalizados).
+      if (alcance != 'todos' && alcance != 'solo_mio') continue;
+      // Solo para mí: solo en el teléfono del creador. Con
+      // la identidad indeterminada (_yo == null) tampoco se
+      // muestra: creado_por null == _yo null lo dejaba pasar.
+      if (alcance == 'solo_mio' &&
+          (_yo == null || cfg['creado_por'] != _yo)) {
+        continue;
+      }
       final id = '${cfg['id']}';
       final tipo = '${cfg['tipo']}';
       final titulo = '${cfg['titulo']}';

@@ -818,7 +818,13 @@ class _FormularioAvisoScreenState extends State<_FormularioAvisoScreen> {
   @override
   Widget build(BuildContext context) {
     final esEdicion = widget.aviso != null;
-    return Scaffold(
+    // P-GES-67: operación ÚNICA con salida bloqueada —
+    // durante el guardado verificado no se puede salir
+    // del formulario (PopScope), para no abandonarlo a
+    // medias ni duplicarlo con un segundo gesto.
+    return PopScope(
+      canPop: !_guardando,
+      child: Scaffold(
       appBar: appBarIron(
           context, esEdicion ? 'Editar aviso' : 'Nuevo aviso'),
       body: ListView(
@@ -925,6 +931,7 @@ class _FormularioAvisoScreenState extends State<_FormularioAvisoScreen> {
             ),
           ],
         ],
+      ),
       ),
     );
   }

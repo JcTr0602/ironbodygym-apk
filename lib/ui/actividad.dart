@@ -2035,7 +2035,10 @@ class _ActividadScreenState extends State<ActividadScreen>
                         ),
                       if (tieneCliente && !esProtegido && waNum.isNotEmpty)
                         const SizedBox(width: 8),
-                      if (!esProtegido && waNum.isNotEmpty)
+                      // P-GES-64: recibos solo de cobros
+                      // CONFIRMADOS — un cobro aún en cola no
+                      // se certifica con un recibo.
+                      if (!esProtegido && waNum.isNotEmpty && !pendiente)
                         Expanded(
                           child: ElevatedButton.icon(
                             icon: const Icon(Icons.share_rounded, size: 18),
@@ -2063,6 +2066,7 @@ class _ActividadScreenState extends State<ActividadScreen>
                   // tarjeta no inventa datos.
                   if (!esProtegido &&
                       tieneCliente &&
+                      !pendiente &&
                       _esCobroServidor(accion) &&
                       _metodoDe(aRes).isNotEmpty &&
                       montoTxt.isNotEmpty) ...[
@@ -2132,9 +2136,16 @@ class _ActividadScreenState extends State<ActividadScreen>
 
   /// UI136-04: el reenvío del recibo también ofrece la
   /// TARJETA de marca (motor 136-291…293), como en el flujo
-  /// de cobro. El «pagado hasta» sale del espejo del
-  /// cliente; si no está, no hay tarjeta (queda el texto de
-  /// siempre) — la tarjeta no inventa datos.
+  /// de cobro.
+  /// P-GES-64: el «pagado hasta» es el que dejó AQUEL cobro
+  /// (pagadoHastaDeAquelCobro sobre los pagos del cliente),
+  /// no el vigente del espejo — si el cliente pagó después,
+  /// el vigente ya no es el de este recibo y estamparlo
+  /// certifica mal; si no se puede saber, no hay tarjeta.
+  /// Y los datos obligatorios se validan ANTES de estampar
+  /// «PAGADO» (erroresDatosTarjetaRecibo).
+  /// Titular nº 25 DECIDIDO: sin «También pagó» — el total
+  /// es el de la moneda del cobro, una sola.
   Future<void> _compartirTarjetaRecibo(Map<String, dynamic> a, String titulo,
       String montoTxt, double cup, double usd) async {
     final idRecibo = _clienteIdDe(a);
@@ -2142,14 +2153,30 @@ class _ActividadScreenState extends State<ActividadScreen>
     // P2#2: la misma defensa que el recibo de texto.
     if (_protegidosIds.contains(idRecibo)) return;
     final cli = await clientePorId(idRecibo);
-    final hasta = '${cli?['pagado_hasta'] ?? ''}'.trim();
     final metodo = _metodoDe(a);
-    if (hasta.length < 10 || metodo.isEmpty) {
+    final pagosCli = [
+      for (final p in await LocalDb.instance.allMirror('pagos'))
+        if ((p['cliente_id'] as num?)?.toInt() == idRecibo) p,
+    ];
+    final hasta = pagadoHastaDeAquelCobro(
+      pagosCliente: pagosCli,
+      fechaCobroIso: '${a['ts'] ?? ''}',
+      pagadoHastaActual: '${cli?['pagado_hasta'] ?? ''}',
+    );
+    final total = cup > 0 ? cup : usd;
+    final errores = erroresDatosTarjetaRecibo(
+      cliente: titulo,
+      metodo: metodo,
+      total: total,
+      fechaIso: '${a['ts'] ?? ''}',
+      pagadoHastaIso: hasta ?? '',
+    );
+    if (errores.isNotEmpty) {
       if (mounted) {
         mostrarSnack(
             context,
-            'Este cobro no trae los datos de la tarjeta; '
-            'usa el recibo de texto.',
+            'Este cobro no trae los datos de la tarjeta '
+            '(${errores.join(', ')}); usa el recibo de texto.',
             significado: SignificadoChip.alerta);
       }
       return;
@@ -2162,14 +2189,9 @@ class _ActividadScreenState extends State<ActividadScreen>
         concepto: _tituloAccion('${a['accion'] ?? ''}'),
         metodo: metodo,
         fechaIso: '${a['ts'] ?? ''}',
-        // ACT-IMPL-14: con las dos monedas, el recibo
-        // certifica AMBAS (antes solo pasaba la USD y la
-        // parte en CUP desaparecía del documento).
-        total: cup > 0 ? cup : usd,
+        total: total,
         moneda: cup > 0 ? 'CUP' : 'USD',
-        totalSecundario: (cup > 0 && usd > 0) ? usd : null,
-        monedaSecundaria: 'USD',
-        pagadoHastaIso: hasta.substring(0, 10),
+        pagadoHastaIso: hasta!,
       ),
       texto: _textoRecibo(a, titulo, montoTxt),
       nombreArchivo: 'tarjeta_recibo',

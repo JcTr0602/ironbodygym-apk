@@ -124,6 +124,59 @@ String? avisoFrescura({
   return null;
 }
 
+/// --- P-GES-63: envío veraz de plantillas -------------------------
+
+/// Titular de decisión nº 5 (DECIDIDO 2026-12-09): las
+/// plantillas las envían el dueño Y los entrenadores; la
+/// cuenta de solo lectura solo mira. Sin sesión resuelta
+/// no se envía (fail-closed).
+bool puedeEnviarPlantillas({
+  required bool haySesion,
+  required bool esSoloLectura,
+}) =>
+    haySesion && !esSoloLectura;
+
+/// El texto FINAL de un envío: el renderizado más la línea
+/// de cierre de la casa si aún no la lleva. Lo usan IGUAL
+/// la vista previa y el envío — antes la previa componía
+/// un texto y el envío salía con otro (la previa no
+/// enseñaba la línea que sí salía al cliente).
+String textoFinalEnvioPlantilla(String textoRender, String lineaCierre) {
+  if (textoRender.contains('58191577')) return textoRender;
+  return '$textoRender$lineaCierre';
+}
+
+/// Bloqueos del envío por ESTA vía (la de plantillas a un
+/// cliente): lo que la plantilla pide y este envío no
+/// puede dar BLOQUEA, no sale disfrazado de «—».
+/// - Variables no permitidas en el cuerpo (quedan
+///   literales en el render: el cliente las leería tal
+///   cual, con llaves).
+/// - {{folio_recibo}}: es variable blanca, pero su dato
+///   solo existe en el cobro que genera el recibo; esta
+///   vía no lo tiene y no lo inventa.
+List<String> bloqueosEnvioPlantilla({
+  required PlantillaRender render,
+  required String cuerpo,
+}) {
+  final bloqueos = <String>[];
+  if (render.bloqueadas.isNotEmpty) {
+    bloqueos.add('La plantilla usa variables no permitidas '
+        '(${render.bloqueadas.map((b) => '{{$b}}').join(', ')}): '
+        'saldrían tal cual, con las llaves, en el mensaje.');
+  }
+  final usaFolio =
+      RegExp(r'\{\{\s*folio_recibo\s*\}\}|\{\s*folio_recibo\s*\}')
+          .hasMatch(cuerpo);
+  if (usaFolio) {
+    bloqueos.add('La plantilla usa {{folio_recibo}}: ese dato '
+        'solo existe en el recibo de un cobro y no viaja en '
+        'este envío. Quita la variable o envía el recibo '
+        'desde el cobro.');
+  }
+  return bloqueos;
+}
+
 /// --- Persistencia (tabla local plantilla_mensaje) ---------------
 
 Future<List<Map<String, dynamic>>> listarPlantillas() async {

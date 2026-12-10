@@ -71,6 +71,25 @@ const String kMetaHoraAvisosRecordatorios = 'hora_avisos_recordatorios';
 /// Hora por defecto de los avisos (la histórica de la app).
 const int kHoraAvisosPorDefecto = 8;
 
+/// P-GES-66: el permiso de notificaciones como enum
+/// CERRADO (concedido / denegado / desconocido).
+enum PermisoNotif { concedido, denegado, desconocido }
+
+/// Texto del canal → enum. Cualquier cosa que no sea
+/// 'concedido' o 'denegado' es desconocido (fail-closed:
+/// un estado nuevo del canal no se pinta como concedido).
+PermisoNotif permisoNotifDesdeTexto(String texto) => switch (texto) {
+      'concedido' => PermisoNotif.concedido,
+      'denegado' => PermisoNotif.denegado,
+      _ => PermisoNotif.desconocido,
+    };
+
+/// P-GES-66: la hora de avisos en formato HH:MM (con
+/// ceros), la que la pantalla rotula «en este teléfono».
+String formatoHoraAvisos(int hora, [int minuto = 0]) =>
+    '${hora.toString().padLeft(2, '0')}:'
+    '${minuto.toString().padLeft(2, '0')}';
+
 /// Instante (UTC) de las [hora]:00 Habana del día [fecha]
 /// (PURO). Misma convergencia en una iteración que
 /// `isoHabana`: el offset depende del instante (DST: -4 en
@@ -380,6 +399,13 @@ class AvisosRecordatorios {
       return 'desconocido';
     }
   }
+
+  /// P-GES-66: el permiso como ENUM CERRADO — el conjunto
+  /// de estados es exactamente estos tres y la UI decide
+  /// por el enum, no por cadenas sueltas que cada pantalla
+  /// interpreta por su cuenta.
+  static Future<PermisoNotif> estadoPermisoEnum() async =>
+      permisoNotifDesdeTexto(await estadoPermiso());
 
   /// Yunque B (YB-TRA-06): la señal persistente de denegación
   /// que deja la sincronización de avisos (meta

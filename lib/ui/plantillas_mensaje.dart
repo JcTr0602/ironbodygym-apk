@@ -33,6 +33,13 @@ class _PlantillasScreenState extends State<PlantillasScreen> {
   var _cargando = true;
   List<Map<String, dynamic>> _plantillas = [];
 
+  /// Titular nº 5 DECIDIDO (P-GES-63): envían dueño +
+  /// entrenadores; solo lectura solo mira.
+  bool get _puedeEnviar => puedeEnviarPlantillas(
+        haySesion: AuthService().session != null,
+        esSoloLectura: AuthService().esSoloLectura,
+      );
+
   @override
   void initState() {
     super.initState();
@@ -170,15 +177,18 @@ class _PlantillasScreenState extends State<PlantillasScreen> {
 
   Future<void> _editarPlantilla(
       BuildContext context, Map<String, dynamic>? p) async {
-    final datos = await showDialog<({String nombre, String cuerpo})>(
-      context: context,
-      builder: (ctx) => _DialogoEditarPlantilla(plantilla: p),
+    // P-GES-63: el editor es una pantalla COMPLETA que
+    // valida DENTRO (errores junto a cada campo) y conserva
+    // lo tecleado hasta guardar; el diálogo modal anterior
+    // validaba fuera, al volver, y el texto se perdía.
+    final datos =
+        await Navigator.of(context).push<({String nombre, String cuerpo})>(
+      MaterialPageRoute(
+        fullscreenDialog: true,
+        builder: (_) => _EditorPlantillaScreen(plantilla: p),
+      ),
     );
     if (datos == null || !context.mounted) return;
-    if (datos.nombre.trim().isEmpty || datos.cuerpo.trim().isEmpty) {
-      mostrarSnack(context, 'Nombre y texto son obligatorios.', significado: SignificadoChip.alerta);
-      return;
-    }
     if (p == null) {
       await crearPlantilla(datos.nombre.trim(), datos.cuerpo.trim());
     } else {
@@ -188,15 +198,23 @@ class _PlantillasScreenState extends State<PlantillasScreen> {
   }
 
   /// Vista previa con datos de ejemplo + aviso de frescura real.
+  /// P-GES-63: la previa compone EXACTAMENTE el texto que
+  /// saldría (con la línea de cierre de la casa, vía
+  /// textoFinalEnvioPlantilla) y el monto de ejemplo es
+  /// 4.000 CUP ETIQUETADO como ejemplo (antes fijaba
+  /// «2000 CUP» sin decir que era un ejemplo, y la previa
+  /// no enseñaba la línea que el envío sí añadía).
   Future<void> _vistaPrevia(Map<String, dynamic> p) async {
     final ejemplo = {
       'nombre': 'Ejemplo Pérez',
       'fecha_vencimiento': '20/11/2026',
-      'monto_a_pagar_vigente': '2000 CUP',
+      'monto_a_pagar_vigente': '4000 CUP',
       'dias_restantes': '5',
       'folio_recibo': '—',
     };
     final render = renderPlantilla('${p['cuerpo']}', ejemplo);
+    final textoPrevia =
+        textoFinalEnvioPlantilla(render.texto, lineaMensajeAutomatico);
     final aviso = await _avisoReal();
     if (!mounted) return;
     await showDialog<void>(
@@ -208,7 +226,11 @@ class _PlantillasScreenState extends State<PlantillasScreen> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(render.texto),
+            const Text('Datos de ejemplo: el monto (4.000 CUP) '
+                'y las fechas no son de ningún cliente.',
+                style: AppTexto.secundario),
+            const SizedBox(height: AppEspacio.sm),
+            Text(textoPrevia),
             if (render.bloqueadas.isNotEmpty)
               Padding(
                 padding: const EdgeInsets.only(top: AppEspacio.sm),
@@ -224,18 +246,30 @@ class _PlantillasScreenState extends State<PlantillasScreen> {
                 child: Text(aviso,
                     style: TextStyle(color: AppColores.alertaTexto(context))),
               ),
+            if (!_puedeEnviar)
+              Padding(
+                padding: const EdgeInsets.only(top: AppEspacio.sm),
+                child: Text(
+                  AuthService().esSoloLectura
+                      ? 'Tu cuenta es de solo lectura: puedes ver '
+                          'las plantillas, no enviarlas.'
+                      : 'Sin sesión resuelta no se puede enviar.',
+                  style: AppTexto.secundario,
+                ),
+              ),
           ],
         ),
         acciones: [
           TextButton(
               onPressed: () => Navigator.pop(ctx),
               child: const Text('Cerrar')),
-          FilledButton(
-              onPressed: () async {
-                Navigator.pop(ctx);
-                await _enviarACliente(p);
-              },
-              child: const Text('Enviar a un cliente')),
+          if (_puedeEnviar)
+            FilledButton(
+                onPressed: () async {
+                  Navigator.pop(ctx);
+                  await _enviarACliente(p);
+                },
+                child: const Text('Enviar a un cliente')),
         ],
       ),
     );
@@ -260,15 +294,26 @@ class _PlantillasScreenState extends State<PlantillasScreen> {
 
   /// Enviar: elige cliente, renderiza con SUS datos y abre wa.me.
   /// No registra nada (como el teléfono tocable de la ficha).
+  /// P-GES-63: la confirmación enseña cliente, teléfono
+  /// destino, periodo y método ELEGIBLES — cambiarlos
+  /// recalcula el monto con el motor de precios (antes se
+  /// forzaba periodo 'mensual' + metodo 'efectivo': una
+  /// transferencia de 5.000 salía como 4.000) — y los
+  /// bloqueos verdaderos (variables no permitidas,
+  /// {{folio_recibo}}) IMPIDEN el envío por esta vía.
   Future<void> _enviarACliente(Map<String, dynamic> p) async {
+    if (!_puedeEnviar) {
+      mostrarSnack(context,
+          'Tu cuenta no puede enviar plantillas (solo lectura).',
+          significado: SignificadoChip.alerta);
+      return;
+    }
     final todos = await listaClientes('');
     final cliente = await showDialog<Map<String, dynamic>>(
       context: context,
       builder: (ctx) => _DialogoElegirClientePlantilla(todos: todos),
     );
     if (cliente == null || !mounted) return;
-    final precio = await precioCobroParaCliente(
-        cliente: cliente, periodo: 'mensual', metodo: 'efectivo');
     final ph = '${cliente['pagado_hasta'] ?? ''}';
     var dias = '—';
     // Yunque B (YB-CLI-08): días contados en UTC vía
@@ -277,81 +322,24 @@ class _PlantillasScreenState extends State<PlantillasScreen> {
     // cruzar el cambio de hora.
     final hastaD = fechaIsoEstricta(ph);
     final hoyD = fechaIsoEstricta(hoyHabanaIso());
-    // G-A-56: días de vencimiento del cliente (negativo =
-    // vencido hace esa cantidad). «dias_restantes» sale con
-    // suelo en 0 y el envío lo avisa (ver notas más abajo).
     int? diasVenc;
     if (hastaD != null && hoyD != null) {
       diasVenc = hastaD.difference(hoyD).inDays;
       dias = diasVenc < 0 ? '0' : '$diasVenc';
     }
-    final datos = {
-      'nombre': '${cliente['nombre'] ?? ''}',
-      'fecha_vencimiento':
-          ph.length >= 10 ? fmtFecha(ph.substring(0, 10)) : '—',
-      'monto_a_pagar_vigente': '${fmtMonto(precio.monto)} CUP',
-      'dias_restantes': dias,
-      'folio_recibo': '—',
-    };
-    final render = renderPlantilla('${p['cuerpo']}', datos);
-    // 1.39 G-E-05: al ENVIAR a un cliente, si el texto renderizado
-    // no lleva ya el número de respuestas de la casa (58191577),
-    // se le añade el cierre oficial lineaMensajeAutomatico. El
-    // cuerpo guardado de la plantilla NO se reescribe: solo se
-    // compone el texto de este envío (y su vista previa).
-    final textoEnvio = render.texto.contains('58191577')
-        ? render.texto
-        : '${render.texto}$lineaMensajeAutomatico';
-    // G-A-56: notas del envío — lo que la plantilla pide y
-    // este envío NO puede dar, dicho antes de enviar y no
-    // descubierto en el mensaje ya mandado.
-    final cuerpo = '${p['cuerpo']}';
-    final notas = <String>[
-      if (cuerpo.contains('{{folio_recibo}}'))
-        'Esta plantilla usa {{folio_recibo}}: ese dato no viaja en este envío y saldrá como «—».',
-      if (diasVenc != null &&
-          diasVenc < 0 &&
-          cuerpo.contains('{{dias_restantes}}'))
-        'Este cliente está vencido hace ${-diasVenc} '
-            '${-diasVenc == 1 ? 'día' : 'días'}: «días restantes» saldrá como 0.',
-    ];
     final aviso = await _avisoReal();
     if (!mounted) return;
-    final enviar = await showDialog<bool>(
+    final textoEnvio = await showDialog<String>(
       context: context,
-      builder: (ctx) => DialogoApp(
-        titulo: 'Enviar a ${cliente['nombre']}',
-        iconoTitulo: Icons.send_rounded,
-        contenido: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(textoEnvio),
-            for (final nota in notas)
-              Padding(
-                padding: const EdgeInsets.only(top: AppEspacio.sm),
-                child: Text(nota,
-                    style: TextStyle(color: AppColores.alertaTexto(context))),
-              ),
-            if (aviso != null)
-              Padding(
-                padding: const EdgeInsets.only(top: AppEspacio.sm),
-                child: Text(aviso,
-                    style: TextStyle(color: AppColores.alertaTexto(context))),
-              ),
-          ],
-        ),
-        acciones: [
-          TextButton(
-              onPressed: () => Navigator.pop(ctx, false),
-              child: const Text('Cancelar')),
-          FilledButton(
-              onPressed: () => Navigator.pop(ctx, true),
-              child: const Text('Abrir WhatsApp')),
-        ],
+      builder: (ctx) => _DialogoConfirmarEnvioPlantilla(
+        plantilla: p,
+        cliente: cliente,
+        diasRestantes: dias,
+        diasVenc: diasVenc,
+        avisoFrescura: aviso,
       ),
     );
-    if (enviar != true || !mounted) return;
+    if (textoEnvio == null || !mounted) return;
     // 1.32 (D-5, familia teléfono efectivo): la plantilla va
     // al teléfono EFECTIVO (movil primero), no al crudo.
     final tel = telefonoEfectivoWa(cliente);
@@ -378,22 +366,23 @@ class _PlantillasScreenState extends State<PlantillasScreen> {
   }
 }
 
-/// 1.30 (Oleada 7, clase B): editor de plantilla como
-/// StatefulWidget propio: posee y dispone los controladores
-/// de nombre y cuerpo (antes se creaban en el llamador y
-/// nunca se liberaban). Devuelve los textos al guardar o
-/// null si se cancela.
-class _DialogoEditarPlantilla extends StatefulWidget {
+/// P-GES-63: editor de plantilla a PANTALLA COMPLETA.
+/// Valida DENTRO (el error va junto a su campo y Guardar
+/// queda deshabilitado hasta que todo vale) y conserva lo
+/// tecleado hasta guardar o cancelar — el diálogo modal
+/// anterior validaba al volver y el texto se perdía. Las
+/// variables salen de la única fuente [kVariablesPlantilla].
+/// Devuelve los textos al guardar o null si se cancela.
+class _EditorPlantillaScreen extends StatefulWidget {
   final Map<String, dynamic>? plantilla;
-  const _DialogoEditarPlantilla({required this.plantilla});
+  const _EditorPlantillaScreen({required this.plantilla});
 
   @override
-  State<_DialogoEditarPlantilla> createState() =>
-      _DialogoEditarPlantillaState();
+  State<_EditorPlantillaScreen> createState() =>
+      _EditorPlantillaScreenState();
 }
 
-class _DialogoEditarPlantillaState
-    extends State<_DialogoEditarPlantilla> {
+class _EditorPlantillaScreenState extends State<_EditorPlantillaScreen> {
   late final TextEditingController _nombreCtrl;
   late final TextEditingController _cuerpoCtrl;
 
@@ -412,52 +401,265 @@ class _DialogoEditarPlantillaState
     super.dispose();
   }
 
+  bool get _nombreOk => _nombreCtrl.text.trim().isNotEmpty;
+  bool get _cuerpoOk => _cuerpoCtrl.text.trim().isNotEmpty;
+
+  /// Variables del cuerpo que NO están en la lista blanca:
+  /// se avisan en vivo bajo el campo (quedarán literales).
+  List<String> get _variablesFuera {
+    final r = renderPlantilla(_cuerpoCtrl.text, const {});
+    return r.bloqueadas;
+  }
+
   @override
   Widget build(BuildContext context) {
     final p = widget.plantilla;
-    return DialogoApp(
-      titulo: p == null ? 'Nueva plantilla' : 'Editar plantilla',
-      iconoTitulo: Icons.message_rounded,
-      contenido: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            TextField(
-                controller: _nombreCtrl,
-                decoration: const InputDecoration(
-                    labelText: 'Nombre',
-                    border: OutlineInputBorder())),
-            const SizedBox(height: 8),
-            TextField(
-                controller: _cuerpoCtrl,
-                maxLines: 6,
-                decoration: const InputDecoration(
-                    labelText: 'Texto (usa {{variable}})',
-                    border: OutlineInputBorder())),
-            const SizedBox(height: 8),
-            Wrap(
-              spacing: 6,
-              children: [
-                for (final v in kVariablesPlantilla)
-                  ActionChip(
-                    label: Text('{{$v}}'),
-                    onPressed: () {
-                      final t = _cuerpoCtrl.text;
-                      _cuerpoCtrl.text = '$t {{$v}}';
-                      setState(() {});
-                    },
-                  ),
-              ],
+    return Scaffold(
+      appBar: appBarIron(
+          context, p == null ? 'Nueva plantilla' : 'Editar plantilla'),
+      body: ListView(
+        padding: const EdgeInsets.all(AppEspacio.lg),
+        children: [
+          TextField(
+            controller: _nombreCtrl,
+            onChanged: (_) => setState(() {}),
+            decoration: InputDecoration(
+              labelText: 'Nombre',
+              border: const OutlineInputBorder(),
+              errorText: _nombreOk ? null : 'El nombre es obligatorio.',
             ),
-          ],
-        ),
+          ),
+          const SizedBox(height: AppEspacio.md),
+          TextField(
+            controller: _cuerpoCtrl,
+            onChanged: (_) => setState(() {}),
+            maxLines: 10,
+            decoration: InputDecoration(
+              labelText: 'Texto (usa {{variable}})',
+              border: const OutlineInputBorder(),
+              errorText: _cuerpoOk ? null : 'El texto es obligatorio.',
+            ),
+          ),
+          if (_cuerpoOk && _variablesFuera.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(top: AppEspacio.sm),
+              child: Text(
+                'Ojo: ${_variablesFuera.map((v) => '{{$v}}').join(', ')} '
+                'no está en las variables permitidas y quedará '
+                'sin sustituir en el mensaje.',
+                style: TextStyle(color: AppColores.alertaTexto(context)),
+              ),
+            ),
+          const SizedBox(height: AppEspacio.sm),
+          Wrap(
+            spacing: 6,
+            children: [
+              for (final v in kVariablesPlantilla)
+                ActionChip(
+                  label: Text('{{$v}}'),
+                  onPressed: () {
+                    final t = _cuerpoCtrl.text;
+                    _cuerpoCtrl.text = '$t {{$v}}';
+                    setState(() {});
+                  },
+                ),
+            ],
+          ),
+          const SizedBox(height: AppEspacio.xl),
+          FilledButton(
+            onPressed: (_nombreOk && _cuerpoOk)
+                ? () => Navigator.pop(context,
+                    (nombre: _nombreCtrl.text, cuerpo: _cuerpoCtrl.text))
+                : null,
+            child: const Text('Guardar'),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// P-GES-63: confirmación de envío de una plantilla a un
+/// cliente. Enseña cliente, teléfono destino, periodo y
+/// método ELEGIBLES: al cambiarlos, el monto se recalcula
+/// con el motor (precioCobroParaCliente) y el texto se
+/// recompone — la confirmación pinta exactamente lo que
+/// saldrá. Los bloqueos (bloqueosEnvioPlantilla) apagan el
+/// botón de enviar. Devuelve el texto final o null.
+class _DialogoConfirmarEnvioPlantilla extends StatefulWidget {
+  final Map<String, dynamic> plantilla;
+  final Map<String, dynamic> cliente;
+  final String diasRestantes;
+  final int? diasVenc;
+  final String? avisoFrescura;
+  const _DialogoConfirmarEnvioPlantilla({
+    required this.plantilla,
+    required this.cliente,
+    required this.diasRestantes,
+    required this.diasVenc,
+    required this.avisoFrescura,
+  });
+
+  @override
+  State<_DialogoConfirmarEnvioPlantilla> createState() =>
+      _DialogoConfirmarEnvioPlantillaState();
+}
+
+class _DialogoConfirmarEnvioPlantillaState
+    extends State<_DialogoConfirmarEnvioPlantilla> {
+  String _periodo = 'mensual';
+  String _metodo = 'efectivo';
+  PrecioCobro? _precio;
+  String? _errorPrecio;
+  bool _calculando = true;
+
+  @override
+  void initState() {
+    super.initState();
+    _recalcular();
+  }
+
+  Future<void> _recalcular() async {
+    setState(() {
+      _calculando = true;
+      _errorPrecio = null;
+    });
+    try {
+      final precio = await precioCobroParaCliente(
+          cliente: widget.cliente, periodo: _periodo, metodo: _metodo);
+      if (!mounted) return;
+      setState(() {
+        _precio = precio;
+        _calculando = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _precio = null;
+        _errorPrecio = '$e';
+        _calculando = false;
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final cliente = widget.cliente;
+    final cuerpo = '${widget.plantilla['cuerpo']}';
+    final ph = '${cliente['pagado_hasta'] ?? ''}';
+    final tel = telefonoEfectivoWa(cliente);
+    final datos = {
+      'nombre': '${cliente['nombre'] ?? ''}',
+      'fecha_vencimiento':
+          ph.length >= 10 ? fmtFecha(ph.substring(0, 10)) : '—',
+      'monto_a_pagar_vigente':
+          _precio == null ? '…' : '${fmtMonto(_precio!.monto)} CUP',
+      'dias_restantes': widget.diasRestantes,
+      'folio_recibo': '—',
+    };
+    final render = renderPlantilla(cuerpo, datos);
+    final bloqueos =
+        bloqueosEnvioPlantilla(render: render, cuerpo: cuerpo);
+    final textoFinal =
+        textoFinalEnvioPlantilla(render.texto, lineaMensajeAutomatico);
+    final puedeEnviar = !_calculando &&
+        _precio != null &&
+        bloqueos.isEmpty &&
+        tel.isNotEmpty;
+    return DialogoApp(
+      titulo: 'Enviar a ${cliente['nombre']}',
+      iconoTitulo: Icons.send_rounded,
+      contenido: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text('Cliente: ${cliente['nombre']}',
+              style: AppTexto.cuerpo),
+          Text(
+              tel.isEmpty
+                  ? 'Destino: sin teléfono válido'
+                  : 'Destino (WhatsApp): ${telefonoEfectivoLocal(cliente)}',
+              style: AppTexto.cuerpo),
+          const SizedBox(height: AppEspacio.sm),
+          Row(
+            children: [
+              Expanded(
+                child: SelectorIron<String>(
+                  valor: _periodo,
+                  tituloPanel: 'Periodo',
+                  opciones: const [
+                    OpcionSelector('mensual', 'Mensualidad'),
+                    OpcionSelector('semanal', 'Semanal'),
+                    OpcionSelector('quincenal', 'Quincenal'),
+                  ],
+                  alCambiar: (v) {
+                    if (v == null || v == _periodo) return;
+                    _periodo = v;
+                    _recalcular();
+                  },
+                ),
+              ),
+              const SizedBox(width: AppEspacio.sm),
+              Expanded(
+                child: SelectorIron<String>(
+                  valor: _metodo,
+                  tituloPanel: 'Método',
+                  opciones: const [
+                    OpcionSelector('efectivo', 'Efectivo'),
+                    OpcionSelector('transferencia', 'Transferencia'),
+                  ],
+                  alCambiar: (v) {
+                    if (v == null || v == _metodo) return;
+                    _metodo = v;
+                    _recalcular();
+                  },
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: AppEspacio.sm),
+          if (_calculando)
+            const Text('Calculando el monto…',
+                style: AppTexto.secundario)
+          else if (_errorPrecio != null)
+            Text(_errorPrecio!,
+                style: TextStyle(color: AppColores.errorTexto(context)))
+          else
+            Text(textoFinal),
+          for (final b in bloqueos)
+            Padding(
+              padding: const EdgeInsets.only(top: AppEspacio.sm),
+              child: Text('No se puede enviar: $b',
+                  style: TextStyle(color: AppColores.errorTexto(context))),
+            ),
+          if (widget.diasVenc != null &&
+              widget.diasVenc! < 0 &&
+              cuerpo.contains('{{dias_restantes}}'))
+            Padding(
+              padding: const EdgeInsets.only(top: AppEspacio.sm),
+              child: Text(
+                'Este cliente está vencido hace ${-widget.diasVenc!} '
+                '${-widget.diasVenc! == 1 ? 'día' : 'días'}: '
+                '«días restantes» saldrá como 0.',
+                style: TextStyle(color: AppColores.alertaTexto(context)),
+              ),
+            ),
+          if (widget.avisoFrescura != null)
+            Padding(
+              padding: const EdgeInsets.only(top: AppEspacio.sm),
+              child: Text(widget.avisoFrescura!,
+                  style: TextStyle(color: AppColores.alertaTexto(context))),
+            ),
+        ],
+      ),
       acciones: [
         TextButton(
             onPressed: () => Navigator.pop(context),
             child: const Text('Cancelar')),
         FilledButton(
-            onPressed: () => Navigator.pop(context,
-                (nombre: _nombreCtrl.text, cuerpo: _cuerpoCtrl.text)),
-            child: const Text('Guardar')),
+            onPressed:
+                puedeEnviar ? () => Navigator.pop(context, textoFinal) : null,
+            child: const Text('Abrir WhatsApp')),
       ],
     );
   }

@@ -18,9 +18,11 @@ import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'dart:async';
+import 'dart:convert';
 
 import '../negocio.dart';
 import '../avisos_automaticos.dart';
+import '../avisos_wa_modelo.dart';
 import '../app_log.dart';
 import '../auth.dart';
 import '../localdb.dart';
@@ -158,24 +160,75 @@ class _BandejaWhatsappScreenState extends State<BandejaWhatsappScreen>
   /// expirado al volver; y si no se enviaba nada, el aviso
   /// quedaba marcado igual. Sin confirmar, sigue pendiente
   /// (fallo seguro: no se pierde ningún aviso).
+  /// P-GES-62: la confirmación pendiente PERSISTE en prefs:
+  /// si Android mata la app con WhatsApp en primer plano,
+  /// al reabrir la bandeja la pregunta se repone desde el
+  /// disco en vez de perderse (y con ella la marca de
+  /// atendido y el avance del lote).
+  static const _claveConfirmacionPendiente =
+      'wa_confirmar_pendiente_v1';
+
+  Future<void> _guardarConfirmacionPendiente(
+      Map<String, dynamic> a, bool enLote) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(
+          _claveConfirmacionPendiente,
+          jsonEncode({'aviso': a, 'enLote': enLote}));
+    } catch (_) {}
+  }
+
+  Future<void> _limpiarConfirmacionPendiente() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.remove(_claveConfirmacionPendiente);
+    } catch (_) {}
+  }
+
+  Future<void> _restaurarConfirmacionPendiente() async {
+    if (_confirmarAlVolver != null) return;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString(_claveConfirmacionPendiente);
+      if (raw == null || raw.isEmpty) return;
+      final datos = Map<String, dynamic>.from(jsonDecode(raw) as Map);
+      final aviso =
+          Map<String, dynamic>.from(datos['aviso'] as Map);
+      _confirmarAlVolver = aviso;
+      _confirmarEnLote = datos['enLote'] == true;
+      if (mounted) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) _preguntarConfirmacion();
+        });
+      }
+    } catch (_) {}
+  }
+
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state != AppLifecycleState.resumed) return;
+    _preguntarConfirmacion();
+  }
+
+  void _preguntarConfirmacion() {
     final a = _confirmarAlVolver;
     if (a == null || !mounted) return;
     _confirmarAlVolver = null;
+    unawaited(_limpiarConfirmacionPendiente());
     final enLote = _confirmarEnLote;
     // Pasada 2 de Argón (1.20): si el SnackBar de confirmación
     // de un aviso anterior seguía en pantalla, su botón podía
     // marcar ese aviso viejo (o disparar el lote) a destiempo.
     // B6 (1.23): los tres avisos del flujo van por el helper
     // único (mostrarSnack ya limpia también la cola al entrar).
-    // La pregunta conserva 4 s explícitos: hay que leerla y
-    // decidir, no es un aviso de paso.
+    // La pregunta conserva 30 s explícitos (P-GES-62: la
+    // barra no caduca a los pocos segundos — hay que
+    // leerla y decidir, no es un aviso de paso; y si el
+    // proceso muere, la pregunta se repone desde prefs).
     mostrarSnack(
       context,
       '¿Enviaste el mensaje a ${a['nombre'] ?? 'este cliente'}?',
-      duracion: const Duration(seconds: 4),
+      duracion: const Duration(seconds: 30),
       accion: 'Sí, enviado',
       alAccion: () async {
         await _setAtendido(a, true);
@@ -370,6 +423,9 @@ class _BandejaWhatsappScreenState extends State<BandejaWhatsappScreen>
           _cargando = false;
           _falloCarga = false;
         });
+        // P-GES-62: reponer la confirmación de envío que
+        // hubiera quedado pendiente de una sesión muerta.
+        unawaited(_restaurarConfirmacionPendiente());
       }
     } catch (_) {
       if (mounted) {
@@ -381,16 +437,43 @@ class _BandejaWhatsappScreenState extends State<BandejaWhatsappScreen>
     }
   }
 
+  /// P-GES-62: la clasificación ÚNICA de los avisos de hoy
+  /// (avisos_wa_modelo.dart): franja, secciones, progreso y
+  /// lote derivan de estos estados excluyentes, no cada uno
+  /// por su cuenta. Los fallos activos salen del registro
+  /// por clave tipo+cliente.
+  List<AvisoClasificado> get _clasificados => clasificarAvisosWa(
+        _avisos,
+        tocados: _tocados,
+        enviadosSistema: _registro?.clavesEnviadasSistema ?? const {},
+        fallosSistema: {
+          for (final e in _registro?.fallosHoy ?? const <EnvioAutomatico>[])
+            if (e.tipoBandeja != null && e.clienteId != null)
+              '${e.tipoBandeja}:${e.clienteId}',
+        },
+        tieneTelefono: (a) =>
+            normalizarTelefonoWaMe('${a['telefono'] ?? ''}').isNotEmpty,
+      );
+
+  AvisoClasificado? _clasificadoDe(Map<String, dynamic> a) {
+    for (final c in _clasificados) {
+      if (identical(c.aviso, a)) return c;
+    }
+    return null;
+  }
+
   /// Avisos tras aplicar los filtros (teléfono + búsqueda).
+  /// P-GES-62: la búsqueda compara SIN acentos («jose»
+  /// encuentra a «José»).
   List<Map<String, dynamic>> get _avisosFiltrados {
     return _avisos.where((a) {
       if (_soloConTelefono &&
           normalizarTelefonoWaMe('${a['telefono'] ?? ''}').isEmpty) {
         return false;
       }
-      if (_busqueda.isNotEmpty) {
-        final nombre = '${a['nombre'] ?? ''}'.toLowerCase();
-        if (!nombre.contains(_busqueda.toLowerCase())) return false;
+      if (_busqueda.isNotEmpty &&
+          !nombreCoincideBusquedaWa('${a['nombre'] ?? ''}', _busqueda)) {
+        return false;
       }
       return true;
     }).toList();
@@ -564,6 +647,9 @@ class _BandejaWhatsappScreenState extends State<BandejaWhatsappScreen>
     if (!mounted) return;
     _confirmarAlVolver = a;
     _confirmarEnLote = enLote;
+    // P-GES-62: la confirmación queda también en disco
+    // (ver _guardarConfirmacionPendiente).
+    unawaited(_guardarConfirmacionPendiente(a, enLote));
   }
 
   /// 1.36 (136-294): la TARJETA de aviso de vencimiento de
@@ -666,6 +752,9 @@ class _BandejaWhatsappScreenState extends State<BandejaWhatsappScreen>
   /// v1.3.8 (1A): marca/desmarca "Atendido" manualmente (SQLite, al
   /// instante). El check tiene su propia área táctil para no abrir
   /// la ficha al tocarlo.
+  /// Titular de decisión nº 14 (que el check «Atendido» sea
+  /// instantáneo sin confirmación al volver): SIN DECIDIR —
+  /// se conserva el comportamiento vigente; no se toca aquí.
   Future<void> _setAtendido(Map<String, dynamic> a, bool valor) async {
     final cid = (a['cliente_id'] as num?)?.toInt() ?? 0;
     final tipo = '${a['tipo']}';
@@ -733,6 +822,88 @@ class _BandejaWhatsappScreenState extends State<BandejaWhatsappScreen>
     }
   }
 
+  /// P-GES-62: la hoja del aviso — por qué está aquí, su
+  /// estado (de la clasificación única), el destino con su
+  /// teléfono y el mensaje EXACTO que saldría. Las acciones
+  /// viven dentro: WhatsApp, ficha y la marca de atendido.
+  void _mostrarDetalleAviso(Map<String, dynamic> a) {
+    final clas = _clasificadoDe(a);
+    final tel = normalizarTelefonoWaMe('${a['telefono'] ?? ''}');
+    final estadoTxt = switch (clas?.estado) {
+      EstadoAvisoWa.atendido => 'Atendido hoy',
+      EstadoAvisoWa.enviadoSistema => 'Ya lo envió el sistema hoy',
+      EstadoAvisoWa.falloActivo =>
+        'Pendiente: el envío automático de hoy falló',
+      EstadoAvisoWa.sinTelefono => 'Pendiente: sin teléfono registrado',
+      EstadoAvisoWa.pendiente => 'Pendiente de enviar',
+      null => 'Pendiente de enviar',
+    };
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      builder: (ctx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.all(AppEspacio.lg),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text('${a['nombre'] ?? 'Cliente'}',
+                  style: AppTexto.titulo),
+              const SizedBox(height: AppEspacio.sm),
+              Text('Por qué: ${a['detalle'] ?? ''}',
+                  style: AppTexto.cuerpo),
+              const SizedBox(height: AppEspacio.xs),
+              Text('Estado: $estadoTxt', style: AppTexto.cuerpo),
+              const SizedBox(height: AppEspacio.xs),
+              Text(
+                  tel.isEmpty
+                      ? 'Destino: sin teléfono registrado'
+                      : 'Destino: ${a['telefono']} (WhatsApp)',
+                  style: AppTexto.cuerpo),
+              const SizedBox(height: AppEspacio.sm),
+              const Text('Mensaje exacto:', style: AppTexto.etiqueta),
+              const SizedBox(height: AppEspacio.xs),
+              Text('${a['mensaje'] ?? ''}', style: AppTexto.secundario),
+              const SizedBox(height: AppEspacio.lg),
+              Wrap(
+                spacing: AppEspacio.sm,
+                children: [
+                  if (tel.isNotEmpty)
+                    FilledButton.icon(
+                      icon: const Icon(Icons.chat_rounded, size: 18),
+                      label: const Text('Abrir WhatsApp'),
+                      onPressed: () {
+                        Navigator.pop(ctx);
+                        _abrirWhatsapp(a);
+                      },
+                    ),
+                  OutlinedButton(
+                    onPressed: () {
+                      Navigator.pop(ctx);
+                      _irAFicha(a);
+                    },
+                    child: const Text('Ver ficha'),
+                  ),
+                  TextButton(
+                    onPressed: () async {
+                      Navigator.pop(ctx);
+                      await _setAtendido(
+                          a, clas?.estado != EstadoAvisoWa.atendido);
+                    },
+                    child: Text(clas?.estado == EstadoAvisoWa.atendido
+                        ? 'Desmarcar atendido'
+                        : 'Marcar atendido'),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   /// v1.3.8: abre la ficha del cliente al tocar la tarjeta.
   void _irAFicha(Map<String, dynamic> a) {
     final cid = (a['cliente_id'] as num?)?.toInt() ?? 0;
@@ -784,10 +955,10 @@ class _BandejaWhatsappScreenState extends State<BandejaWhatsappScreen>
                 // 1.45 (variante B): «hechos» cuenta
                 // también lo que el sistema envió solo —
                 // para el dueño, ese aviso ya está hecho.
+                // P-GES-62: el conteo sale de la
+                // clasificación única (_clasificados).
                 final hechos = baseProgreso
-                    .where((a) =>
-                        _tocados.contains(_clave(a)) ||
-                        _enviadoSistema(a))
+                    .where((a) => _clasificadoDe(a)?.hecho ?? false)
                     .length;
                 final ratio = total > 0 ? hechos / total : 0.0;
                 return Column(
@@ -989,6 +1160,17 @@ class _BandejaWhatsappScreenState extends State<BandejaWhatsappScreen>
     return [
       for (final o in orden)
         if (_avisosFiltrados.any((a) => a['tipo'] == o.tipo)) o,
+      // P-GES-62: sección «Otros avisos» — un tipo que la
+      // bandeja no conoce se cuenta en la franja y en el
+      // progreso; sin esta sección quedaba contado pero
+      // SIN tarjeta, invisible e inatendible.
+      if (_avisosFiltrados.any(
+          (a) => !tiposSeccionBandejaWa.contains('${a['tipo']}')))
+        (
+          tipo: 'otros',
+          titulo: 'Otros avisos',
+          icono: Icons.mark_chat_unread_rounded
+        ),
     ];
   }
 
@@ -999,10 +1181,8 @@ class _BandejaWhatsappScreenState extends State<BandejaWhatsappScreen>
   /// suman en rojo al final de la misma línea.
   Widget _franjaResumen() {
     final total = _avisos.length;
-    final hechos = _avisos
-        .where((a) =>
-            _tocados.contains(_clave(a)) || _enviadoSistema(a))
-        .length;
+    // P-GES-62: la franja deriva de la clasificación única.
+    final hechos = _clasificados.where((c) => c.hecho).length;
     final quedan = total - hechos;
     final problemas = _registro?.problemas ?? 0;
     final estilo = AppTexto.secundario
@@ -1143,26 +1323,31 @@ class _BandejaWhatsappScreenState extends State<BandejaWhatsappScreen>
 
   List<Widget> _bloqueSeccion(
       ({String tipo, String titulo, IconData icono}) seccion) {
-    final items =
-        _avisosFiltrados.where((a) => a['tipo'] == seccion.tipo).toList();
+    // P-GES-62: «otros» agrupa todo tipo sin sección propia.
+    final items = seccion.tipo == 'otros'
+        ? _avisosFiltrados
+            .where((a) => !tiposSeccionBandejaWa.contains('${a['tipo']}'))
+            .toList()
+        : _avisosFiltrados.where((a) => a['tipo'] == seccion.tipo).toList();
     // v1.13.0: subgrupos de atraso dentro de Vencidos (1–7 / 8–30
     // días), por el campo numérico dias_atraso del aviso.
+    // P-GES-62: el subgrupo sale de grupoAtrasoVencidoWa y
+    // el aviso SIN dias_atraso tiene el suyo («Sin dato de
+    // atraso»): antes el 0 por defecto lo colaba en «1–7
+    // días» con una antigüedad inventada.
     if (seccion.tipo == 'vencido') {
       final recientes = items
-          .where((a) => ((a['dias_atraso'] as num?)?.toInt() ?? 0) <= 7)
+          .where((a) => grupoAtrasoVencidoWa(a) == 'recientes')
           .toList();
-      final viejos = items
-          .where((a) {
-            final d = ((a['dias_atraso'] as num?)?.toInt() ?? 0);
-            return d > 7 && d <= 30;
-          })
-          .toList();
+      final viejos =
+          items.where((a) => grupoAtrasoVencidoWa(a) == 'viejos').toList();
       // 1.36 (136-238): la banda +30d entra en la Bandeja con
       // subgrupo propio — el rótulo «8–30 días» no puede
       // cubrir a los de 31+.
-      final graves = items
-          .where((a) => ((a['dias_atraso'] as num?)?.toInt() ?? 0) > 30)
-          .toList();
+      final graves =
+          items.where((a) => grupoAtrasoVencidoWa(a) == 'graves').toList();
+      final sinDato =
+          items.where((a) => grupoAtrasoVencidoWa(a) == 'sin_dato').toList();
       return [
         Padding(
           padding:
@@ -1200,6 +1385,14 @@ class _BandejaWhatsappScreenState extends State<BandejaWhatsappScreen>
                 style: TextStyle(fontWeight: FontWeight.w600)),
           ),
           for (final a in graves) _tarjeta(a),
+        ],
+        if (sinDato.isNotEmpty) ...[
+          const Padding(
+            padding: EdgeInsets.only(bottom: AppEspacio.xs, top: AppEspacio.xs),
+            child: Text('Sin dato de atraso',
+                style: TextStyle(fontWeight: FontWeight.w600)),
+          ),
+          for (final a in sinDato) _tarjeta(a),
         ],
         const SizedBox(height: AppEspacio.sm),
       ];
@@ -1265,11 +1458,17 @@ class _BandejaWhatsappScreenState extends State<BandejaWhatsappScreen>
                 fotoLocal: a['foto_local'] as String?,
               ),
               const SizedBox(width: AppEspacio.sm),
-              // v1.3.8: tocar la tarjeta abre la ficha del cliente.
+              // v1.3.8: tocar la tarjeta abría la ficha.
+              // P-GES-62: tocar la tarjeta abre la HOJA DEL
+              // AVISO (por qué, estado, destino y mensaje
+              // exacto) — la regla de notificaciones de Jc:
+              // tocar una notificación abre su explicación
+              // con todos sus detalles; la ficha va como
+              // acción dentro de la hoja.
               Expanded(
                 child: InkWell(
                   borderRadius: BorderRadius.circular(AppRadio.sm),
-                  onTap: () => _irAFicha(a),
+                  onTap: () => _mostrarDetalleAviso(a),
                   child: Padding(
                     padding: const EdgeInsets.symmetric(vertical: AppEspacio.xs),
                     child: Column(
@@ -1299,6 +1498,18 @@ class _BandejaWhatsappScreenState extends State<BandejaWhatsappScreen>
                               '${_horaSistema(a) != null ? ' · ${_horaCorta(_horaSistema(a)!)}' : ''}',
                               style: AppTexto.minuscula.copyWith(
                                   color: AppColores.exito,
+                                  fontWeight: FontWeight.w600)),
+                        // P-GES-62: el fallo automático de
+                        // ESTE aviso (clave tipo+cliente) se
+                        // dice en su fila, no solo en la
+                        // sección «Falló hoy».
+                        if (!atendido &&
+                            _clasificadoDe(a)?.estado ==
+                                EstadoAvisoWa.falloActivo)
+                          Text(
+                              'El envío automático falló hoy',
+                              style: AppTexto.minuscula.copyWith(
+                                  color: AppColores.alerta,
                                   fontWeight: FontWeight.w600)),
                         if (!tieneTelefono)
                           InkWell(
@@ -1398,17 +1609,40 @@ class _DialogoEditarMensajeState
 
   @override
   Widget build(BuildContext context) {
-    return AlertDialog(
-      title: Text('Mensaje para ${widget.nombre}'),
-      content: TextField(
-        controller: _ctrl,
-        maxLines: 8,
-        minLines: 3,
-        autofocus: true,
-        decoration:
-            const InputDecoration(border: OutlineInputBorder()),
+    // P-GES-62: el editor vive en DialogoApp (la gramática
+    // de diálogos de la casa, no un AlertDialog suelto) y
+    // valida EN LLANO dentro: un texto vacío no es un
+    // error mudo — se dice qué pasará (sale el original).
+    final vacio = _ctrl.text.trim().isEmpty;
+    return DialogoApp(
+      titulo: 'Mensaje para ${widget.nombre}',
+      iconoTitulo: Icons.edit_note_rounded,
+      contenido: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          TextField(
+            controller: _ctrl,
+            maxLines: 8,
+            minLines: 3,
+            autofocus: true,
+            onChanged: (_) => setState(() {}),
+            decoration:
+                const InputDecoration(border: OutlineInputBorder()),
+          ),
+          if (vacio)
+            Padding(
+              padding: const EdgeInsets.only(top: AppEspacio.sm),
+              child: Text(
+                'El mensaje quedó vacío: se enviará el texto '
+                'original del aviso, sin tus cambios.',
+                style: TextStyle(
+                    color: AppColores.alertaTexto(context)),
+              ),
+            ),
+        ],
       ),
-      actions: [
+      acciones: [
         TextButton(
           onPressed: () => Navigator.pop(context),
           child: const Text('Cancelar'),
