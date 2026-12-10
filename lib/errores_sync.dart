@@ -33,6 +33,11 @@ enum TipoErrorSync {
 
   /// El servidor rechazó el contenido (validación de negocio).
   validacion,
+
+  /// P-GES-09 (1.48): lo que no se reconoce NO es transitorio:
+  /// no se ofrece reintentar a ciegas un error que puede ser
+  /// permanente; se pide soporte/bitácora.
+  desconocido,
 }
 
 /// Acción del botón primario en la UI.
@@ -87,6 +92,289 @@ class ErrorSync {
   });
 }
 
+/// P-GES-09 (1.48, B00-P3/B-01): EL REGISTRO CANÓNICO ÚNICO
+/// de errores de sync: código → tipo → mensaje → acción →
+/// botón → persistencia estimada → causa corta → frase
+/// completa de corrida (si el código es un desenlace).
+/// De esta tabla derivan: el clasificador por código HTTP
+/// ([_errorPorCodigoHttp] vía [_desdeRegistro]), la causa
+/// corta ([_causaCortaErrorSync]), el set de códigos
+/// conocidos ([codigosErrorSyncConocidos]) y las frases
+/// completas ([_frasesCompletasErrorSync]). Antes ese
+/// conocimiento vivía triplicado en tres estructuras que
+/// podían divergir (un código con frase pero sin registro
+/// se pintaba crudo: el caso `presupuesto_agotado` de SP-02).
+typedef EntradaErrorSync = ({
+  TipoErrorSync tipo,
+  String mensaje,
+  String accionTexto,
+  AccionBoton accionBoton,
+  bool datosGuardados,
+  String causaCorta,
+  String? fraseCompleta,
+});
+
+const Map<String, EntradaErrorSync> registroErroresSync = {
+  'permiso_camara': (
+    tipo: TipoErrorSync.permiso,
+    mensaje: 'La app no tiene permiso para usar la cámara.',
+    accionTexto: 'Activa el permiso de cámara en los ajustes del teléfono.',
+    accionBoton: AccionBoton.verAjustes,
+    datosGuardados: true,
+    causaCorta: 'la app no tiene permiso para usar la cámara',
+    fraseCompleta: null,
+  ),
+  'permiso_almacen': (
+    tipo: TipoErrorSync.permiso,
+    mensaje: 'La app necesita permiso para guardar fotos.',
+    accionTexto: 'Permite el acceso a las fotos en los ajustes del teléfono.',
+    accionBoton: AccionBoton.verAjustes,
+    datosGuardados: true,
+    causaCorta: 'la app necesita permiso para guardar fotos',
+    fraseCompleta: null,
+  ),
+  'disco_lleno': (
+    tipo: TipoErrorSync.local,
+    mensaje: 'El teléfono no tiene espacio libre.',
+    accionTexto: 'Libera espacio borrando fotos o archivos viejos.',
+    accionBoton: AccionBoton.entendido,
+    datosGuardados: false,
+    causaCorta: 'el teléfono no tiene espacio libre',
+    fraseCompleta: null,
+  ),
+  'bd_bloqueada': (
+    tipo: TipoErrorSync.local,
+    mensaje: 'El teléfono está ocupado con otra tarea.',
+    accionTexto: 'Espera unos segundos y vuelve a intentarlo.',
+    accionBoton: AccionBoton.reintentar,
+    datosGuardados: false,
+    causaCorta: 'el teléfono está ocupado con otra tarea',
+    fraseCompleta: null,
+  ),
+  'bd_corrupta': (
+    tipo: TipoErrorSync.local,
+    mensaje: 'Hubo un problema con los datos guardados en el teléfono.',
+    accionTexto: 'Contacta al soporte para reparar la aplicación.',
+    accionBoton: AccionBoton.contactarSoporte,
+    datosGuardados: false,
+    causaCorta: 'hubo un problema con los datos guardados en el teléfono',
+    fraseCompleta: null,
+  ),
+  'desfase_servidor': (
+    tipo: TipoErrorSync.conflicto,
+    mensaje: 'Hay información nueva del servidor por descargar.',
+    accionTexto: 'Toca el botón para actualizar los datos.',
+    accionBoton: AccionBoton.refrescarTodo,
+    datosGuardados: true,
+    causaCorta: 'hay información nueva del servidor por descargar',
+    fraseCompleta: null,
+  ),
+  'foto_subida_fallida': (
+    tipo: TipoErrorSync.transitorio,
+    mensaje: 'No se pudo subir la foto por la conexión.',
+    accionTexto: 'Se reintentará automáticamente cuando mejore la señal.',
+    accionBoton: AccionBoton.reintentar,
+    datosGuardados: true,
+    causaCorta: 'no se pudo subir una foto por la conexión',
+    fraseCompleta: null,
+  ),
+  'foto_muy_pesada': (
+    tipo: TipoErrorSync.transitorio,
+    mensaje: 'La foto es muy grande para esta conexión.',
+    accionTexto: 'La app la comprimirá automáticamente.',
+    accionBoton: AccionBoton.reintentar,
+    datosGuardados: true,
+    causaCorta: 'una foto es muy grande para esta conexión',
+    fraseCompleta: null,
+  ),
+  'sesion_caducada': (
+    tipo: TipoErrorSync.auth,
+    mensaje: 'Tu sesión venció.',
+    accionTexto: 'Entra de nuevo con tu usuario para continuar.',
+    accionBoton: AccionBoton.iniciarSesion,
+    datosGuardados: true,
+    causaCorta: 'tu sesión venció',
+    fraseCompleta: null,
+  ),
+  'sin_permiso_rol': (
+    tipo: TipoErrorSync.auth,
+    mensaje: 'No puedes hacer esta acción con tu cuenta.',
+    accionTexto: 'Consulta al responsable de tu organización.',
+    accionBoton: AccionBoton.entendido,
+    datosGuardados: true,
+    causaCorta: 'tu cuenta no tiene permiso para esta acción',
+    fraseCompleta: null,
+  ),
+  'respuesta_invalida': (
+    tipo: TipoErrorSync.transitorio,
+    mensaje: 'El servidor respondió con datos que no se pudieron leer.',
+    accionTexto:
+        'Tus datos están guardados en el teléfono. Se reintentará solo.',
+    accionBoton: AccionBoton.reintentar,
+    datosGuardados: true,
+    causaCorta: 'el servidor respondió con datos que no se pudieron leer',
+    fraseCompleta: null,
+  ),
+  'sin_conexion': (
+    tipo: TipoErrorSync.transitorio,
+    mensaje: 'No hay conexión a internet.',
+    accionTexto:
+        'Tus datos están guardados en el teléfono. Se enviarán solos cuando vuelva la señal.',
+    accionBoton: AccionBoton.reintentar,
+    datosGuardados: true,
+    causaCorta: 'no hay conexión a internet',
+    fraseCompleta: null,
+  ),
+  'tiempo_agotado': (
+    tipo: TipoErrorSync.transitorio,
+    mensaje: 'La conexión está muy lenta.',
+    accionTexto: 'Inténtalo de nuevo en un lugar con mejor señal.',
+    accionBoton: AccionBoton.reintentar,
+    datosGuardados: true,
+    causaCorta: 'la conexión está muy lenta',
+    fraseCompleta: null,
+  ),
+  'servidor_ocupado': (
+    tipo: TipoErrorSync.transitorio,
+    mensaje: 'El sistema está muy ocupado ahora mismo.',
+    accionTexto: 'Espera unos minutos y vuelve a intentarlo.',
+    accionBoton: AccionBoton.esperar,
+    datosGuardados: true,
+    causaCorta: 'el sistema está muy ocupado ahora mismo',
+    fraseCompleta: null,
+  ),
+  'servidor_caido': (
+    tipo: TipoErrorSync.transitorio,
+    mensaje: 'El servidor tiene un problema temporal.',
+    accionTexto: 'Tus datos están guardados. Se reintentará solo.',
+    accionBoton: AccionBoton.reintentar,
+    datosGuardados: true,
+    causaCorta: 'el servidor tiene un problema temporal',
+    fraseCompleta: null,
+  ),
+  'servidor_no_responde': (
+    tipo: TipoErrorSync.transitorio,
+    mensaje: 'No se pudo contactar el servidor.',
+    accionTexto:
+        'Tus datos están guardados en el teléfono. Se reintentará solo.',
+    accionBoton: AccionBoton.reintentar,
+    datosGuardados: true,
+    causaCorta: 'no se pudo contactar el servidor',
+    fraseCompleta: null,
+  ),
+  'validacion_negocio': (
+    tipo: TipoErrorSync.validacion,
+    mensaje: 'Los datos no son válidos.',
+    accionTexto: 'Corrige los campos marcados e inténtalo de nuevo.',
+    accionBoton: AccionBoton.corregir,
+    datosGuardados: false,
+    causaCorta: 'los datos no son válidos',
+    fraseCompleta: null,
+  ),
+  'conflicto_edicion': (
+    tipo: TipoErrorSync.conflicto,
+    mensaje: 'Esta información se cambió desde otro teléfono.',
+    accionTexto: 'Revisa los datos actuales antes de guardar de nuevo.',
+    accionBoton: AccionBoton.refrescarTodo,
+    datosGuardados: false,
+    causaCorta: 'esta información se cambió desde otro teléfono',
+    fraseCompleta: null,
+  ),
+  'no_encontrado': (
+    tipo: TipoErrorSync.permanente,
+    mensaje: 'No se encontró esta información en el servidor.',
+    accionTexto: 'Toca el botón para actualizar todos los datos.',
+    accionBoton: AccionBoton.refrescarTodo,
+    datosGuardados: true,
+    causaCorta: 'no se encontró esta información en el servidor',
+    fraseCompleta: null,
+  ),
+  'desconocido': (
+    tipo: TipoErrorSync.desconocido,
+    mensaje: 'Hubo un problema al sincronizar.',
+    accionTexto: 'Si el problema sigue, contacta al soporte.',
+    accionBoton: AccionBoton.entendido,
+    datosGuardados: false,
+    causaCorta: 'hubo un problema al sincronizar',
+    fraseCompleta: null,
+  ),
+  // Desenlaces de corrida (los fija el motor): su frase
+  // completa ES su texto visible; causa corta para componer.
+  'sesion_invalida': (
+    tipo: TipoErrorSync.auth,
+    mensaje: 'La sesión no es válida: cierra sesión y entra de nuevo.',
+    accionTexto: 'Cierra sesión y entra de nuevo.',
+    accionBoton: AccionBoton.iniciarSesion,
+    datosGuardados: true,
+    causaCorta: 'tu sesión no es válida',
+    fraseCompleta: 'La sesión no es válida: cierra sesión y entra de nuevo.',
+  ),
+  'espejo_vacio': (
+    tipo: TipoErrorSync.conflicto,
+    mensaje: 'El teléfono quedó sin clientes aunque el servidor tiene datos.',
+    accionTexto: 'Se forzará la re-descarga de clientes en el próximo ciclo.',
+    accionBoton: AccionBoton.refrescarTodo,
+    datosGuardados: true,
+    causaCorta: 'el teléfono quedó sin clientes',
+    fraseCompleta: 'El teléfono quedó sin clientes aunque el '
+        'servidor tiene datos: se forzará la re-descarga de '
+        'clientes en el próximo ciclo.',
+  ),
+  'tabla_caida': (
+    tipo: TipoErrorSync.conflicto,
+    mensaje: 'Una tabla lleva varias pasadas sin aparecer en el servidor.',
+    accionTexto: 'Revisa la Salud de la sincronización.',
+    accionBoton: AccionBoton.entendido,
+    datosGuardados: true,
+    causaCorta: 'una tabla no aparece en el servidor',
+    fraseCompleta: 'Una tabla que antes bajaba bien lleva '
+        'varias pasadas sin aparecer en el servidor. Revisa '
+        'la Salud de la sincronización.',
+  ),
+  'descarga_incidencias': (
+    tipo: TipoErrorSync.transitorio,
+    mensaje: 'La descarga de incidencias falló.',
+    accionTexto: 'Se reintentará en el próximo ciclo.',
+    accionBoton: AccionBoton.reintentar,
+    datosGuardados: true,
+    causaCorta: 'la descarga de incidencias falló',
+    fraseCompleta: 'La descarga de incidencias falló; '
+        'se reintentará en el próximo ciclo.',
+  ),
+  'bajada_incompleta': (
+    tipo: TipoErrorSync.transitorio,
+    mensaje: 'La descarga quedó incompleta.',
+    accionTexto: 'Se reintentará en el próximo ciclo.',
+    accionBoton: AccionBoton.reintentar,
+    datosGuardados: true,
+    causaCorta: 'quedó incompleta',
+    fraseCompleta: 'La descarga quedó incompleta; se '
+        'reintentará en el próximo ciclo.',
+  ),
+  'subida_incompleta': (
+    tipo: TipoErrorSync.transitorio,
+    mensaje: 'La subida dejó operaciones sin enviar.',
+    accionTexto: 'Se reintentarán en el próximo ciclo.',
+    accionBoton: AccionBoton.reintentar,
+    datosGuardados: true,
+    causaCorta: 'quedaron operaciones sin enviar',
+    fraseCompleta: 'La subida dejó operaciones sin '
+        'enviar; se reintentarán en el próximo ciclo.',
+  ),
+  'presupuesto_agotado': (
+    tipo: TipoErrorSync.transitorio,
+    mensaje: 'La sincronización se detuvo al agotar su presupuesto.',
+    accionTexto:
+        'Lo que bajó quedó aplicado; el resto seguirá en el próximo ciclo.',
+    accionBoton: AccionBoton.esperar,
+    datosGuardados: true,
+    causaCorta: 'se agotó el presupuesto de la corrida',
+    fraseCompleta: 'La sincronización se detuvo al '
+        'agotar su presupuesto de tiempo y red; lo que bajó '
+        'quedó aplicado y el resto seguirá en el próximo ciclo.',
+  ),
+};
+
 /// Traduce cualquier error a un ErrorSync con mensaje en lenguaje simple.
 /// GARANTIZA que ningún término técnico llegue al usuario.
 ///
@@ -116,9 +404,73 @@ ErrorSync traducirErrorSync(Object error,
   );
 }
 
+/// P-GES-09 (1.48): constructor desde el REGISTRO CANÓNICO
+/// ([registroErroresSync]): mensaje, acción, botón, tipo y
+/// persistencia estimada salen de la tabla única, no de
+/// literales repartidos por el clasificador.
+ErrorSync _desdeRegistro(String codigo, String detalle) {
+  final e = registroErroresSync[codigo]!;
+  return ErrorSync(
+    codigo: codigo,
+    tipo: e.tipo,
+    mensaje: e.mensaje,
+    accionTexto: e.accionTexto,
+    accionBoton: e.accionBoton,
+    datosGuardadosLocalmente: e.datosGuardados,
+    detalleTecnicoOculto: detalle,
+  );
+}
+
+/// P-GES-09 (1.48): clasificación por código HTTP (contexto
+/// estructurado). Null = el código no decide (p. ej. 2xx/3xx o
+/// un 4xx sin rama): manda el texto.
+ErrorSync? _errorPorCodigoHttp(int httpStatus, String detalle) {
+  if (httpStatus == 401) return _desdeRegistro('sesion_caducada', 'HTTP 401');
+  if (httpStatus == 403) return _desdeRegistro('sin_permiso_rol', 'HTTP 403');
+  if (httpStatus == 429) return _desdeRegistro('servidor_ocupado', 'HTTP 429');
+  if (httpStatus >= 500) {
+    return _desdeRegistro('servidor_caido', 'HTTP $httpStatus');
+  }
+  if (httpStatus == 409) {
+    return _desdeRegistro('conflicto_edicion', 'HTTP 409');
+  }
+  if (httpStatus == 400 || httpStatus == 422) {
+    return _desdeRegistro('validacion_negocio', 'HTTP $httpStatus');
+  }
+  if (httpStatus == 404) return _desdeRegistro('no_encontrado', 'HTTP 404');
+  if (httpStatus == 408) return _desdeRegistro('tiempo_agotado', 'HTTP 408');
+  return null;
+}
+
 ErrorSync _clasificarErrorSync(Object error,
     {int? httpStatus, StackTrace? stack}) {
   final raw = error.toString().toLowerCase();
+
+  // P-GES-09 (1.48, B00 B-03/B-10): el CONTEXTO ESTRUCTURADO
+  // manda sobre el texto. Con código HTTP conocido, la clase
+  // sale del código — antes el texto se juzgaba primero y un
+  // «status» (que contiene «tus») de un error de autenticación
+  // caía en la rama multimedia, y un 5xx con «invalid» en el
+  // cuerpo caía en validación. Sin código HTTP se sigue por
+  // el texto, con la autenticación ANTES que multimedia.
+  if (httpStatus != null) {
+    final porCodigo = _errorPorCodigoHttp(httpStatus, error.toString());
+    if (porCodigo != null) return porCodigo;
+  }
+
+  // P-GES-09 (1.48): la AUTENTICACIÓN por texto va ANTES
+  // que multimedia: un fallo de sesión cuyo texto mencione
+  // la subida («upload unauthorized» y similares) es de
+  // sesión, no de foto.
+  if (raw.contains('jwt') ||
+      raw.contains('sessionexpired') ||
+      raw.contains('sesión vencida') ||
+      raw.contains('unauthorized')) {
+    return _desdeRegistro('sesion_caducada', error.toString());
+  }
+  if (raw.contains('forbidden')) {
+    return _desdeRegistro('sin_permiso_rol', error.toString());
+  }
 
   // 1. Permisos del sistema operativo
   if (raw.contains('cameradenied') ||
@@ -201,7 +553,12 @@ ErrorSync _clasificarErrorSync(Object error,
   }
 
   // 4. Multimedia / fotos / TUS
-  if (raw.contains('tus') ||
+  // P-GES-09 (1.48, B-10): fuera el contains('tus') a pelo —
+  // 'tus' vive dentro de «status» y un error de AUTENTICACIÓN
+  // con esa palabra se clasificaba multimedia. Solo casa el
+  // token TUS como palabra o con su separador («tus:», «tus_»).
+  if (RegExp(r'\btus\b').hasMatch(raw) ||
+      raw.contains('tus_') ||
       (raw.contains('upload') && raw.contains('fail')) ||
       raw.contains('storage_error')) {
     return ErrorSync(
@@ -323,7 +680,8 @@ ErrorSync _clasificarErrorSync(Object error,
       codigo: 'sin_conexion',
       tipo: TipoErrorSync.transitorio,
       mensaje: 'No hay conexión a internet.',
-      accionTexto: 'Tus datos están guardados en el teléfono. Se enviarán solos cuando vuelva la señal.',
+      accionTexto:
+          'Tus datos están guardados en el teléfono. Se enviarán solos cuando vuelva la señal.',
       accionBoton: AccionBoton.reintentar,
       datosGuardadosLocalmente: true,
       detalleTecnicoOculto: error.toString(),
@@ -343,139 +701,25 @@ ErrorSync _clasificarErrorSync(Object error,
     );
   }
 
-  // 6a. HTTP transitorio por código (429/5xx) — 1.39
-  // (GS-08, pata 1): este juicio va ANTES de la heurística
-  // de texto de 6b: un 429/5xx cuyo cuerpo contiene
-  // «invalid» es un servidor ocupado/caído, no un dato
-  // inválido, y clasificarlo validación mandaba la op a
-  // revisión al primer intento.
-  if (httpStatus == 429) {
-    return ErrorSync(
-      codigo: 'servidor_ocupado',
-      tipo: TipoErrorSync.transitorio,
-      mensaje: 'El sistema está muy ocupado ahora mismo.',
-      accionTexto: 'Espera unos minutos y vuelve a intentarlo.',
-      accionBoton: AccionBoton.esperar,
-      datosGuardadosLocalmente: true,
-      detalleTecnicoOculto: 'HTTP 429',
-    );
+  // 6b. Validación por TEXTO (1.36 H-B4 136-905): un
+  // rechazo cuyo texto dice «invalid» sin código HTTP
+  // también es validación. (Con código HTTP ya mandó el
+  // contexto estructurado de la entrada: P-GES-09.)
+  if (raw.contains('idempotencia')) {
+    return _desdeRegistro('conflicto_edicion', error.toString());
   }
-  if (httpStatus != null && httpStatus >= 500) {
-    return ErrorSync(
-      codigo: 'servidor_caido',
-      tipo: TipoErrorSync.transitorio,
-      mensaje: 'El servidor tiene un problema temporal.',
-      accionTexto: 'Tus datos están guardados. Se reintentará solo.',
-      accionBoton: AccionBoton.reintentar,
-      datosGuardadosLocalmente: true,
-      detalleTecnicoOculto: 'HTTP $httpStatus',
-    );
-  }
-
-  // 6b. Validación por TEXTO (1.36 H-B4 136-905): la rama
-  // de validación vivía dentro del bloque `httpStatus !=
-  // null`, así que un rechazo cuyo texto dice «invalid»
-  // (sin acento) o «inválid» sin código HTTP caía al
-  // genérico «desconocido». El texto manda también solo.
   if (raw.contains('validación') ||
       raw.contains('inválid') ||
       raw.contains('invalid')) {
-    return ErrorSync(
-      codigo: 'validacion_negocio',
-      tipo: TipoErrorSync.validacion,
-      mensaje: 'Los datos no son válidos.',
-      accionTexto: 'Corrige los campos marcados e inténtalo de nuevo.',
-      accionBoton: AccionBoton.corregir,
-      datosGuardadosLocalmente: false,
-      detalleTecnicoOculto: error.toString(),
-    );
-  }
-
-  // 7. HTTP por código
-  if (httpStatus != null) {
-    if (httpStatus == 429) {
-      return ErrorSync(
-        codigo: 'servidor_ocupado',
-        tipo: TipoErrorSync.transitorio,
-        mensaje: 'El sistema está muy ocupado ahora mismo.',
-        accionTexto: 'Espera unos minutos y vuelve a intentarlo.',
-        accionBoton: AccionBoton.esperar,
-        datosGuardadosLocalmente: true,
-        detalleTecnicoOculto: 'HTTP 429',
-      );
-    }
-    if (httpStatus >= 500) {
-      return ErrorSync(
-        codigo: 'servidor_caido',
-        tipo: TipoErrorSync.transitorio,
-        mensaje: 'El servidor tiene un problema temporal.',
-        accionTexto: 'Tus datos están guardados. Se reintentará solo.',
-        accionBoton: AccionBoton.reintentar,
-        datosGuardadosLocalmente: true,
-        detalleTecnicoOculto: 'HTTP $httpStatus',
-      );
-    }
-    if (httpStatus == 409 || raw.contains('idempotencia')) {
-      return ErrorSync(
-        codigo: 'conflicto_edicion',
-        tipo: TipoErrorSync.conflicto,
-        mensaje: 'Esta información se cambió desde otro teléfono.',
-        accionTexto: 'Revisa los datos actuales antes de guardar de nuevo.',
-        accionBoton: AccionBoton.refrescarTodo,
-        datosGuardadosLocalmente: false,
-        detalleTecnicoOculto: 'HTTP 409',
-      );
-    }
-    if (httpStatus == 400) {
-      // SYNC-1 A-10: el 400 no tenía rama y caía al
-      // «desconocido» genérico, aunque es el rechazo de
-      // validación canónico de PostgREST (el 422 de abajo
-      // ya se juzgaba así): mismo veredicto que el 422.
-      return ErrorSync(
-        codigo: 'validacion_negocio',
-        tipo: TipoErrorSync.validacion,
-        mensaje: 'Los datos no son válidos.',
-        accionTexto: 'Corrige los campos marcados e inténtalo de nuevo.',
-        accionBoton: AccionBoton.corregir,
-        datosGuardadosLocalmente: false,
-        detalleTecnicoOculto: 'HTTP 400',
-      );
-    }
-    if (httpStatus == 422) {
-      return ErrorSync(
-        codigo: 'validacion_negocio',
-        tipo: TipoErrorSync.validacion,
-        mensaje: 'Los datos no son válidos.',
-        accionTexto: 'Corrige los campos marcados e inténtalo de nuevo.',
-        accionBoton: AccionBoton.corregir,
-        datosGuardadosLocalmente: false,
-        detalleTecnicoOculto: 'HTTP $httpStatus',
-      );
-    }
-    if (httpStatus == 404) {
-      return ErrorSync(
-        codigo: 'no_encontrado',
-        tipo: TipoErrorSync.permanente,
-        mensaje: 'No se encontró esta información en el servidor.',
-        accionTexto: 'Toca el botón para actualizar todos los datos.',
-        accionBoton: AccionBoton.refrescarTodo,
-        datosGuardadosLocalmente: true,
-        detalleTecnicoOculto: 'HTTP 404',
-      );
-    }
+    return _desdeRegistro('validacion_negocio', error.toString());
   }
 
   // 8. Fallback seguro: nunca mostrar el error crudo.
-  // No afirmar que los datos están guardados sin confirmación.
-  return ErrorSync(
-    codigo: 'desconocido',
-    tipo: TipoErrorSync.transitorio,
-    mensaje: 'Hubo un problema al sincronizar.',
-    accionTexto: 'Inténtalo de nuevo. Si el problema sigue, contacta al soporte.',
-    accionBoton: AccionBoton.reintentar,
-    datosGuardadosLocalmente: false,
-    detalleTecnicoOculto: error.toString(),
-  );
+  // P-GES-09 (1.48, B-04): desconocido ≠ transitorio — un
+  // error no reconocido puede ser permanente y ofrecer
+  // «reintentar» a ciegas alimentaba ciclos inútiles. Sale
+  // del registro: tipo desconocido, botón «entendido».
+  return _desdeRegistro('desconocido', error.toString());
 }
 
 /// Clasifica un error (compatibilidad con código existente).
@@ -536,9 +780,31 @@ String resumenErrorDiagnostico(String crudo) {
 /// de estas filas: ofrecerlos alimentaba un ciclo inútil
 /// reintentar → rechazada → reenviar contra un servidor que
 /// siempre responde lo mismo).
+/// P-GES-10 (1.48, B00-P4/B-08): normalización de motivos
+/// para COMPARAR: minúsculas y sin acentos. Los motivos del
+/// servidor llegan con capitalización y acentos variables
+/// («Cobro Repetido el mismo Día», «LIQUIDACIÓN del propio
+/// DUEÑO») y las comparaciones sensibles a mayúsculas
+/// dejaban las ramas especiales sin disparar. El texto que
+/// se MUESTRA nunca es el normalizado: solo se compara.
+String normalizarMotivoSync(String s) {
+  var r = s.trim().toLowerCase();
+  const acentos = {
+    'á': 'a',
+    'é': 'e',
+    'í': 'i',
+    'ó': 'o',
+    'ú': 'u',
+    'ü': 'u',
+    'ñ': 'n',
+  };
+  acentos.forEach((k, v) => r = r.replaceAll(k, v));
+  return r;
+}
+
 bool esDescarteDefinitivoDueno(String error) {
-  final e = error.trim();
-  return e.contains('descartada por el dueño') ||
+  final e = normalizarMotivoSync(error);
+  return e.contains('descartada por el dueno') ||
       e.contains('descarte es definitivo');
 }
 
@@ -559,6 +825,11 @@ bool esDescarteDefinitivoDueno(String error) {
   String error = '',
   String codigoError = '',
   bool? hayInternet,
+  // P-GES-10 (1.48): la acción sugerida es consciente del
+  // rol — al dueño se le habla en primera persona de su
+  // decisión; al entrenador se le dice que la decide el
+  // dueño. null = sin dato de rol (texto neutro de siempre).
+  bool? esDueno,
 }) {
   final err = error.trim();
   final primeraLinea = err.split('\n').first.trim();
@@ -630,7 +901,11 @@ bool esDescarteDefinitivoDueno(String error) {
       // salida es reconocerla. Va antes que el paso del
       // motivo crudo, que la enseñaba como un rechazo más
       // con la acción genérica de reintentar.
-      if (err.contains('propio dueño') && err.contains('liquid')) {
+      // P-GES-10: comparación sobre el motivo NORMALIZADO
+      // (minúsculas, sin acentos): «LIQUIDACIÓN del propio
+      // DUEÑO» dispara la misma rama que la forma canónica.
+      final errNorm = normalizarMotivoSync(err);
+      if (errNorm.contains('propio dueno') && errNorm.contains('liquid')) {
         return (
           motivo: 'No es un fallo: el servidor no acepta la '
               'liquidación del propio dueño, porque su '
@@ -646,38 +921,43 @@ bool esDescarteDefinitivoDueno(String error) {
       // dueño con este motivo. No es un fallo del teléfono ni
       // se corrige reintentando desde aquí: lo decide el
       // dueño en su cola de incidencias.
-      if (esRevision && err.contains('Cobro repetido el mismo día')) {
+      if (esRevision && errNorm.contains('cobro repetido el mismo dia')) {
         return (
           motivo: 'Cobro repetido el mismo día: lo está '
               'revisando el dueño.',
-          accion: 'La decide el dueño: si fue un segundo '
-              'cobro real, lo aprueba y el pago se crea; si '
-              'fue un doble toque, lo descarta.',
+          accion: esDueno == true
+              ? 'La decides tú: si fue un segundo cobro real, '
+                  'la apruebas y el pago se crea; si fue un '
+                  'doble toque, la descartas.'
+              : 'La decide el dueño: si fue un segundo '
+                  'cobro real, lo aprueba y el pago se crea; si '
+                  'fue un doble toque, lo descarta.',
         );
       }
       final accion = esRevision
-          ? 'La decide el dueño: reintentarla o descartarla.'
+          ? (esDueno == true
+              ? 'La decides tú: reintentarla o descartarla.'
+              : 'La decide el dueño: reintentarla o descartarla.')
           : 'Puedes reintentarla o descartarla con los botones '
               'de la fila. Si el motivo es un dato incorrecto, '
               'corrígelo antes de reintentar.';
-      if (err.contains('cliente no existe')) {
+      if (errNorm.contains('cliente no existe')) {
         return (
           motivo: 'El cliente ya no existe en el servidor '
               '(fue eliminado).',
           accion: 'No es necesario reintentar: descártala.',
         );
       }
-      if (err.contains('HTTP 409') ||
+      if (errNorm.contains('http 409') ||
           codigoError.toUpperCase().contains('DUPLICAD')) {
         return (
           motivo: 'La operación ya fue registrada (duplicada).',
           accion: 'No es necesario reintentar: descártala.',
         );
       }
-      if (err.contains('HTTP 400')) {
+      if (errNorm.contains('http 400')) {
         return (
-          motivo:
-              'El servidor rechazó la operación por datos inválidos.',
+          motivo: 'El servidor rechazó la operación por datos inválidos.',
           accion: accion,
         );
       }
@@ -817,42 +1097,11 @@ bool pareceTextoTecnicoCrudo(String t) {
 /// `fase135_sp02_contrato_codigos_test.dart` recorre los
 /// códigos persistibles (literales del motor + salidas del
 /// clasificador) y exige registro y frase para cada uno.
-const Set<String> codigosErrorSyncConocidos = {
-  // De traducirErrorSync (excepciones clasificadas).
-  'permiso_camara',
-  'permiso_almacen',
-  'disco_lleno',
-  'bd_bloqueada',
-  'bd_corrupta',
-  'desfase_servidor',
-  'foto_subida_fallida',
-  'foto_muy_pesada',
-  'sesion_caducada',
-  'sin_permiso_rol',
-  'sin_conexion',
-  'tiempo_agotado',
-  'servidor_ocupado',
-  'servidor_caido',
-  'servidor_no_responde',
-  'conflicto_edicion',
-  'validacion_negocio',
-  'no_encontrado',
-  'desconocido',
-  // SYNC-1 A-10: la respuesta corrupta del servidor, con
-  // su causa corta en _causaCortaErrorSync.
-  'respuesta_invalida',
-  // De desenlace de corrida (los fija el motor, no salen de
-  // una excepción suelta).
-  'sesion_invalida',
-  'espejo_vacio',
-  'tabla_caida',
-  'descarga_incidencias',
-  'bajada_incompleta',
-  'subida_incompleta',
-  // 1.35 (SP-02): registrado por fin — su frase completa ya
-  // existía en _frasesCompletasErrorSync desde la 1.34.
-  'presupuesto_agotado',
-};
+/// P-GES-09 (1.48): el set DERIVA del registro canónico
+/// ([registroErroresSync]): un código sin entrada en la
+/// tabla no existe para las superficies, y ninguno puede
+/// tener frase sin registro (el hueco de SP-02).
+final Set<String> codigosErrorSyncConocidos = registroErroresSync.keys.toSet();
 
 /// ¿Es [v] un código estable de error de corrida (forma
 /// 1.33 de `last_sync_error`) y no un mensaje humano legado
@@ -886,30 +1135,12 @@ bool esCorteParcialSync(String? codigo) =>
 bool codigoErrorSyncConFraseCompleta(String codigo) =>
     _frasesCompletasErrorSync.containsKey(codigo);
 
-const Map<String, String> _frasesCompletasErrorSync = {
-  // La misma sentencia que SyncEngine.mensajeSesionInvalida
-  // (allí vive la constante que comparten el sello de
-  // run(), el resultado de pull() y el Diario; aquí se
-  // repite porque este archivo no importa el motor).
-  'sesion_invalida':
-      'La sesión no es válida: cierra sesión y entra de nuevo.',
-  'espejo_vacio': 'El teléfono quedó sin clientes aunque el '
-      'servidor tiene datos: se forzará la re-descarga de '
-      'clientes en el próximo ciclo.',
-  'tabla_caida': 'Una tabla que antes bajaba bien lleva '
-      'varias pasadas sin aparecer en el servidor. Revisa '
-      'la Salud de la sincronización.',
-  'descarga_incidencias': 'La descarga de incidencias falló; '
-      'se reintentará en el próximo ciclo.',
-  'bajada_incompleta': 'La descarga quedó incompleta; se '
-      'reintentará en el próximo ciclo.',
-  'subida_incompleta': 'La subida dejó operaciones sin '
-      'enviar; se reintentarán en el próximo ciclo.',
-  // 1.34 Campo 2 (P-9): la corrida manual agotó su
-  // presupuesto global de tiempo/red.
-  'presupuesto_agotado': 'La sincronización se detuvo al '
-      'agotar su presupuesto de tiempo y red; lo que bajó '
-      'quedó aplicado y el resto seguirá en el próximo ciclo.',
+/// P-GES-09 (1.48): las frases completas DERIVAN del
+/// registro canónico (campo `fraseCompleta`): la tabla es
+/// una sola y ninguna frase vive fuera de ella.
+final Map<String, String> _frasesCompletasErrorSync = {
+  for (final e in registroErroresSync.entries)
+    if (e.value.fraseCompleta != null) e.key: e.value.fraseCompleta!,
 };
 
 /// Causa corta y llana por código de excepción clasificada,
@@ -918,55 +1149,15 @@ const Map<String, String> _frasesCompletasErrorSync = {
 /// AHORA se dice como lo que es — no se pudo contactar el
 /// servidor.
 String _causaCortaErrorSync(String codigo, {bool? hayInternet}) {
-  switch (codigo) {
-    case 'sin_conexion':
-      return hayInternet == true
-          ? 'no se pudo contactar el servidor'
-          : 'no hay conexión a internet';
-    case 'servidor_no_responde':
-      return 'no se pudo contactar el servidor';
-    case 'tiempo_agotado':
-      return 'la conexión está muy lenta';
-    case 'servidor_caido':
-      return 'el servidor tiene un problema temporal';
-    case 'servidor_ocupado':
-      return 'el sistema está muy ocupado ahora mismo';
-    case 'sesion_caducada':
-      return 'tu sesión venció';
-    case 'bd_bloqueada':
-      return 'el teléfono está ocupado con otra tarea';
-    case 'bd_corrupta':
-      return 'hubo un problema con los datos guardados en el teléfono';
-    case 'disco_lleno':
-      return 'el teléfono no tiene espacio libre';
-    case 'sin_permiso_rol':
-      return 'tu cuenta no tiene permiso para esta acción';
-    case 'conflicto_edicion':
-      return 'esta información se cambió desde otro teléfono';
-    case 'no_encontrado':
-      return 'no se encontró esta información en el servidor';
-    case 'validacion_negocio':
-      return 'los datos no son válidos';
-    case 'respuesta_invalida':
-      return 'el servidor respondió con datos que no se '
-          'pudieron leer';
-    case 'desfase_servidor':
-      return 'hay información nueva del servidor por descargar';
-    case 'foto_subida_fallida':
-      return 'no se pudo subir una foto por la conexión';
-    case 'foto_muy_pesada':
-      return 'una foto es muy grande para esta conexión';
-    case 'bajada_incompleta':
-      return 'quedó incompleta';
-    case 'subida_incompleta':
-      return 'quedaron operaciones sin enviar';
-    case 'permiso_camara':
-      return 'la app no tiene permiso para usar la cámara';
-    case 'permiso_almacen':
-      return 'la app necesita permiso para guardar fotos';
-    default:
-      return 'hubo un problema al sincronizar';
+  // P-GES-09 (1.48): la causa corta sale del registro
+  // canónico; el único matiz vivo es A4-D2 («sin conexión»
+  // con internet confirmado AHORA = no se pudo contactar
+  // el servidor).
+  if (codigo == 'sin_conexion' && hayInternet == true) {
+    return 'no se pudo contactar el servidor';
   }
+  return registroErroresSync[codigo]?.causaCorta ??
+      'hubo un problema al sincronizar';
 }
 
 /// Lista de tablas en lenguaje llano: «Clientes»,
@@ -1042,7 +1233,8 @@ String textoErrorCorridaPersistido({
   // 1.41 (pieza 3): fuera el «·» suelto — la frase ya cierra
   // con su punto; al colgarle la hora, el punto sobra y el
   // separador queda pegado a la última palabra.
-  final sinPunto = base.endsWith('.') ? base.substring(0, base.length - 1) : base;
+  final sinPunto =
+      base.endsWith('.') ? base.substring(0, base.length - 1) : base;
   return '$sinPunto · $hhmm';
 }
 
