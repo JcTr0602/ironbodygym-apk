@@ -11593,6 +11593,11 @@ class LocalDb {
       {DatabaseExecutor? txn}) async {
     final d = txn ?? await db;
     Map<String, dynamic>? espejo;
+    // F1B-02: triestado de la lectura — un fallo transitorio NO es
+    // «la recogida no existe»: sin prueba positiva de muerte, la fila
+    // local NO se borra (antes el catch mudo caía al DELETE y el
+    // entrenador volvía a «deber» un efectivo ya entregado).
+    var lecturaFallo = false;
     try {
       // ARGON-USD-APP (espejo USD): la fila puede vivir
       // en cualquiera de los dos espejos (la USD, en su
@@ -11603,7 +11608,10 @@ class LocalDb {
           break;
         }
       }
-    } catch (_) {}
+    } catch (_) {
+      lecturaFallo = true;
+    }
+    if (lecturaFallo) return;
     if (espejo == null) {
       // 1.38 (ARGON-137 M3): antes de borrar, mirar la op
       // de REGISTRO en la cola. Registrar una recogida solo
@@ -11621,6 +11629,7 @@ class LocalDb {
       // rechazado/descartado (su propio descarte ya borra
       // la fila por el embudo, así que esto es idempotente).
       var reconstruida = false;
+      var lecturaOpFallo = false;
       try {
         final ops = await d.query('ops_queue',
             where: 'op_uuid=?', whereArgs: [entregaOpUuid], limit: 1);
@@ -11673,7 +11682,12 @@ class LocalDb {
             }
           }
         }
-      } catch (_) {}
+      } catch (_) {
+        // F1B-02: si la reconstrucción/lectura de la op falló, no hay
+        // prueba de muerte: se conserva la fila local.
+        lecturaOpFallo = true;
+      }
+      if (lecturaOpFallo) return;
       if (!reconstruida) {
         await d.delete('entregas_efectivo',
             where: 'op_uuid=?', whereArgs: [entregaOpUuid]);
