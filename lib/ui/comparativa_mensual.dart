@@ -338,8 +338,13 @@ class _ComparativaMensualState
     if (!AuthService().isOwner) {
       return Scaffold(
           appBar: appBarIron(context, 'Comparativa Mensual'),
-          body: const Center(
-              child: Text('Solo el dueño ve esta pantalla.')));
+          // F2F-22 (113-15): el acceso solo-dueño se dice con el
+          // componente de la casa, como en las hermanas.
+          body: const EstadoVacio(
+            icono: Icons.lock_rounded,
+            titulo: 'Solo el dueño',
+            subtitulo: 'Solo el dueño ve esta pantalla.',
+          ));
     }
     return Scaffold(
       appBar: appBarIron(
@@ -358,10 +363,31 @@ class _ComparativaMensualState
           // F2-20: carga del sistema, como las hermanas del frente.
           ? const EstadoCargando(texto: 'Cargando comparativa…')
           : _errorCarga
-              ? EstadoError(
-                  titulo: 'No se pudo cargar la comparativa',
-                  detalle: 'Revisa la conexión o vuelve a intentarlo.',
-                  onReintentar: _cargar,
+              ? Column(
+                  children: [
+                    // F2F-22 (113-09): la cabecera del período se
+                    // queda también con el error, como en
+                    // Entrenadores — no desaparece al fallar.
+                    Padding(
+                      padding: const EdgeInsets.all(AppEspacio.lg),
+                      child: Text(
+                        '$_mesActual $_anioActual (al día '
+                        '${ahoraHabana().day} · corte MTD) vs '
+                        '$_mesAnterior $_anioAnterior',
+                        style: AppTexto.cuerpo.copyWith(
+                            color: AppColores.textoSecundario(context)),
+                      ),
+                    ),
+                    Expanded(
+                      child: EstadoError(
+                        titulo: 'No se pudo cargar la comparativa',
+                        // F2F-22 (113-14): lectura local, no conexión.
+                        detalle: 'Los datos se leen de este teléfono. '
+                            'Vuelve a intentarlo.',
+                        onReintentar: _cargar,
+                      ),
+                    ),
+                  ],
                 )
               : Column(
               children: [
