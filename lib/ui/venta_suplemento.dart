@@ -1645,7 +1645,9 @@ class _DialogoBuscarClienteState extends State<_DialogoBuscarCliente> {
       iconoTitulo: Icons.person_search_rounded,
       contenido: SizedBox(
         width: double.maxFinite,
-        height: 380,
+        // F2B-03: el alto se adapta a la pantalla/teclado, no fijo.
+        height: (MediaQuery.of(context).size.height * 0.55)
+            .clamp(280.0, 420.0),
         child: Column(
           children: [
             // 1.36 H-B3 (136-756): buscador con el CampoTexto
@@ -1660,6 +1662,17 @@ class _DialogoBuscarClienteState extends State<_DialogoBuscarCliente> {
               onChanged: (_) => setState(() {}),
             ),
             const SizedBox(height: 8),
+            // F2B-03: cuántos coinciden, sin recorte silencioso.
+            Align(
+              alignment: Alignment.centerLeft,
+              child: Text(
+                filtrados.isEmpty
+                    ? 'Sin coincidencias'
+                    : '${filtrados.length} cliente(s) coinciden',
+                style: AppTexto.secundario,
+              ),
+            ),
+            const SizedBox(height: 4),
             Expanded(
               child: filtrados.isEmpty
                   ? const EstadoVacio(
@@ -1686,6 +1699,8 @@ class _DialogoBuscarClienteState extends State<_DialogoBuscarCliente> {
                         // tocar (mensajeClienteProtegido).
                         final tel = '${c['telefono'] ?? ''}'.trim();
                         return ListTile(
+                          // F2B-03: una sola zona de toque, ≥48 dp.
+                          minTileHeight: 56,
                           leading: AvatarCliente(
                               nombre: '${c['nombre'] ?? ''}',
                               tamano: TamanoAvatar.s),

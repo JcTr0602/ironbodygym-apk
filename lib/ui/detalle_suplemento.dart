@@ -217,7 +217,6 @@ class _DialogoVentaRapidaState extends State<_DialogoVentaRapida> {
     return _clientes
         .where(
             (c) => '${c['nombre'] ?? ''}'.toLowerCase().contains(q))
-        .take(5)
         .toList();
   }
 
@@ -598,7 +597,8 @@ class _DialogoVentaRapidaState extends State<_DialogoVentaRapida> {
                     final telRapida =
                         '${c['telefono'] ?? ''}'.trim();
                     return ListTile(
-                      dense: true,
+                      // F2B-03: fila de elección ≥48 dp.
+                      minTileHeight: 56,
                       contentPadding: EdgeInsets.zero,
                       leading: AvatarCliente(
                           nombre: '${c['nombre'] ?? ''}',
