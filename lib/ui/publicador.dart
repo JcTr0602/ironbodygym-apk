@@ -24,6 +24,62 @@ import 'diseno.dart';
 import 'editor_avisos_clientes.dart';
 import 'panel_anuncios.dart';
 
+/// P-GES-68: la puerta del Publicador con TRES desenlaces
+/// (antes solo había «Solo el dueño»: sin sesión, isOwner
+/// también da false y la pantalla acusaba falta de permiso
+/// cuando en realidad la sesión aún no se había resuelto).
+enum PuertaPublicador {
+  /// Hay sesión y es el dueño: el Publicador abre.
+  ok,
+
+  /// Hay sesión y NO es el dueño: sin permiso.
+  sinPermiso,
+
+  /// Aún no hay sesión resuelta: no se puede juzgar el
+  /// permiso todavía.
+  sesionSinResolver,
+}
+
+/// La puerta del Publicador. PURA.
+PuertaPublicador puertaPublicador({
+  required bool haySesion,
+  required bool esDueno,
+}) {
+  if (!haySesion) return PuertaPublicador.sesionSinResolver;
+  return esDueno ? PuertaPublicador.ok : PuertaPublicador.sinPermiso;
+}
+
+/// P-GES-68: frontera de error de UN segmento del
+/// Publicador: si el cuerpo del segmento lanza al
+/// construirse, ese segmento muestra su propio aviso y el
+/// otro segmento (y la pantalla) siguen vivos. (Los
+/// errores profundos del árbol de Flutter los sigue
+/// recogiendo el ErrorWidget global de la app: esta
+/// frontera cubre la construcción del segmento, que es
+/// donde un panel roto tumbaba antes toda la pantalla.)
+class _FronteraSegmento extends StatelessWidget {
+  final String nombre;
+  final Widget hijo;
+
+  const _FronteraSegmento({required this.nombre, required this.hijo});
+
+  @override
+  Widget build(BuildContext context) {
+    try {
+      return hijo;
+    } catch (_) {
+      return EstadoVacio(
+        icono: Icons.error_outline_rounded,
+        titulo: 'Esta parte no cargó',
+        subtitulo:
+            'El apartado de $nombre falló al abrirse. El resto '
+            'del Publicador sigue funcionando; vuelve a entrar '
+            'para reintentarlo.',
+      );
+    }
+  }
+}
+
 class PublicadorScreen extends StatefulWidget {
   /// Segmento inicial: 0 = anuncio de portada,
   /// 1 = aviso a clientes. Los enlaces hondos (la lupa,
@@ -50,17 +106,45 @@ class _PublicadorScreenState extends State<PublicadorScreen> {
   late int _segmento =
       widget.segmentoInicial == 1 ? 1 : 0;
 
+  // P-GES-68: un enlace hondo que llega con la pantalla YA
+  // montada (p. ej. desde el hub de Comunicación) cambia el
+  // segmento: antes segmentoInicial solo se leía al nacer y
+  // el enlace caía en el segmento equivocado.
+  @override
+  void didUpdateWidget(PublicadorScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.segmentoInicial != widget.segmentoInicial) {
+      setState(
+          () => _segmento = widget.segmentoInicial == 1 ? 1 : 0);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
-    if (!AuthService().isOwner) {
+    // P-GES-68: puerta con tres desenlaces — sin permiso,
+    // sesión sin resolver (no se acusa de falta de permiso
+    // a quien simplemente aún no tiene sesión) y acceso.
+    final puerta = puertaPublicador(
+      haySesion: AuthService().session != null,
+      esDueno: AuthService().isOwner,
+    );
+    if (puerta != PuertaPublicador.ok) {
       return Scaffold(
         appBar: appBarIron(context, 'Publicar a Clientes'),
-        body: const EstadoVacio(
-          icono: Icons.lock_rounded,
-          titulo: 'Solo el dueño',
-          subtitulo:
-              'Los comunicados a los clientes los publica el dueño.',
-        ),
+        body: puerta == PuertaPublicador.sesionSinResolver
+            ? const EstadoVacio(
+                icono: Icons.hourglass_top_rounded,
+                titulo: 'Resolviendo tu sesión…',
+                subtitulo:
+                    'Todavía no hay una sesión activa en este '
+                    'teléfono. Inicia sesión y vuelve a entrar.',
+              )
+            : const EstadoVacio(
+                icono: Icons.lock_rounded,
+                titulo: 'Solo el dueño',
+                subtitulo:
+                    'Los comunicados a los clientes los publica el dueño.',
+              ),
       );
     }
     return Scaffold(
@@ -108,11 +192,19 @@ class _PublicadorScreenState extends State<PublicadorScreen> {
             child: IndexedStack(
               index: _segmento,
               children: [
-                widget.cuerpoAnuncios ??
-                    const PanelAnunciosScreen(embebida: true),
-                widget.cuerpoAvisos ??
-                    const EditorAvisosClientesScreen(
-                        embebida: true),
+                // P-GES-68: cada segmento con su frontera
+                // de error propia.
+                _FronteraSegmento(
+                  nombre: 'anuncios',
+                  hijo: widget.cuerpoAnuncios ??
+                      const PanelAnunciosScreen(embebida: true),
+                ),
+                _FronteraSegmento(
+                  nombre: 'avisos',
+                  hijo: widget.cuerpoAvisos ??
+                      const EditorAvisosClientesScreen(
+                          embebida: true),
+                ),
               ],
             ),
           ),

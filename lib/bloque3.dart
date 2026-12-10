@@ -692,9 +692,14 @@ String _uneNombres(List<String> nombres) {
 /// - Para todos: «Visto por Duany y Gabriel», «Visto por Duany
 ///   · falta Gabriel» o «Aún no lo vio nadie».
 String textoVistoPor(AvisoEntrenador aviso, List<VistoAviso> vistos) {
+  // P-GES-68: el destinatario/visto CENTINELA desaparece
+  // de «Visto por» — la fila sin telegram_id (0) y sin
+  // nombre no es un entrenador: antes contaba como un
+  // «Entrenador» anónimo visto.
+  final reales = [for (final v in vistos) if (vistoEsIdentificable(v)) v];
   final dest = aviso.destinatarioTelegramId;
   if (dest != null) {
-    for (final v in vistos) {
+    for (final v in reales) {
       if (v.telegramId != dest) continue;
       final fecha = fechaVistoCorta(v.vistoEn);
       return fecha.isEmpty
@@ -703,8 +708,8 @@ String textoVistoPor(AvisoEntrenador aviso, List<VistoAviso> vistos) {
     }
     return 'Aún no lo vio';
   }
-  if (vistos.isEmpty) return 'Aún no lo vio nadie';
-  final vistosPorId = {for (final v in vistos) v.telegramId: v};
+  if (reales.isEmpty) return 'Aún no lo vio nadie';
+  final vistosPorId = {for (final v in reales) v.telegramId: v};
   final nombresVistos = <String>[];
   final faltan = <String>[];
   for (final e in kEntrenadoresAviso.entries) {
@@ -717,7 +722,7 @@ String textoVistoPor(AvisoEntrenador aviso, List<VistoAviso> vistos) {
   }
   // Vistos de alguien fuera de la siembra canónica también
   // cuentan como vistos (su nombre viaja en la fila).
-  for (final v in vistos) {
+  for (final v in reales) {
     if (!kEntrenadoresAviso.containsKey(v.telegramId) &&
         !nombresVistos.contains(v.nombreVisible)) {
       nombresVistos.add(v.nombreVisible);
@@ -729,10 +734,95 @@ String textoVistoPor(AvisoEntrenador aviso, List<VistoAviso> vistos) {
       'falta ${_uneNombres(faltan)}';
 }
 
+/// P-GES-68: el estado EFECTIVO de envío de un aviso,
+/// cruzando el espejo con la cola de ops. Antes la lista
+/// solo decía «Activo/Inactivo» (su vigencia), y un aviso
+/// recién creado sin red parecía publicado estando solo
+/// en este teléfono.
+enum EstadoEfectivoAviso {
+  /// Hay una op de guardado pendiente o en error: el
+  /// aviso aún no subió.
+  encolado('En cola: aún no subió'),
+
+  /// Está en el espejo y no queda op suya pendiente.
+  enviado('Enviado'),
+
+  /// No está en el espejo ni tiene op pendiente: su
+  /// guardado no se puede confirmar desde este teléfono.
+  sinConfirmar('Sin confirmar');
+
+  const EstadoEfectivoAviso(this.palabra);
+
+  /// El estado en palabra, para el chip de la lista.
+  final String palabra;
+}
+
+/// El estado efectivo de un aviso según su presencia en
+/// el espejo y su op pendiente. PURA.
+EstadoEfectivoAviso estadoEfectivoAviso({
+  required bool enEspejo,
+  required bool opPendiente,
+}) {
+  if (opPendiente) return EstadoEfectivoAviso.encolado;
+  if (enEspejo) return EstadoEfectivoAviso.enviado;
+  return EstadoEfectivoAviso.sinConfirmar;
+}
+
+/// ¿Alguna op pendiente/en error es el guardado de ESTE
+/// aviso? Las ops viajan con el payload como JSON (o como
+/// mapa, según la vía que las entregue). PURA.
+bool avisoTieneOpPendiente(
+    List<Map<String, dynamic>> opsPendientes, String avisoId) {
+  if (avisoId.isEmpty) return false;
+  for (final op in opsPendientes) {
+    if (op['tipo'] != kTipoOpUpsertAvisoEntrenador) continue;
+    final crudo = op['payload'];
+    Map<String, dynamic>? p;
+    if (crudo is Map) {
+      p = Map<String, dynamic>.from(crudo);
+    } else if (crudo is String) {
+      try {
+        final d = jsonDecode(crudo);
+        if (d is Map) p = Map<String, dynamic>.from(d);
+      } catch (_) {
+        p = null;
+      }
+    }
+    if (p != null && '${p['id'] ?? ''}' == avisoId) return true;
+  }
+  return false;
+}
+
+/// P-GES-68: ¿este «visto» identifica a un entrenador de
+/// verdad? La fila centinela (telegram_id 0 o ausente, sin
+/// nombre del servidor) NO es una persona: no puede
+/// aparecer en «Visto por». PURA.
+bool vistoEsIdentificable(VistoAviso v) =>
+    v.telegramId != 0 ||
+    v.nombreServidor.trim().isNotEmpty;
+
 class AvisosEntrenadorService {
   AvisosEntrenadorService._();
   static final AvisosEntrenadorService instance =
       AvisosEntrenadorService._();
+
+  /// P-GES-68: el estado efectivo de envío de cada aviso
+  /// de la lista (espejo × ops pendientes), para el chip
+  /// de la pantalla de avisos.
+  Future<Map<String, EstadoEfectivoAviso>> estadosEfectivos(
+      List<AvisoEntrenador> avisos) async {
+    final db = LocalDb.instance;
+    final filas = await db.allMirror('avisos_entrenadores');
+    final enEspejo = {for (final f in filas) '${f['id'] ?? ''}'};
+    final ops = await db.pendingOps();
+    return {
+      for (final a in avisos)
+        a.id: estadoEfectivoAviso(
+          enEspejo: enEspejo.contains(a.id),
+          opPendiente: avisoTieneOpPendiente(ops, a.id),
+        ),
+    };
+  }
 
   /// Avisos vigentes hoy que este teléfono aún NO vio (cruce espejo
   /// × avisos_vistos_local). El sync jamás dispara el PopUp: solo

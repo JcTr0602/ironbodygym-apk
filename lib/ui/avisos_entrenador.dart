@@ -37,6 +37,9 @@ class _AvisosEntrenadorScreenState
   List<AvisoEntrenador> _avisos = [];
   // GEN-10: vistos del espejo (solo bajan al dueño).
   List<VistoAviso> _vistos = [];
+  // P-GES-68: estado efectivo de envío por aviso
+  // (encolado/enviado/sin confirmar), cruzado al cargar.
+  Map<String, EstadoEfectivoAviso> _estados = {};
 
   @override
   void initState() {
@@ -67,10 +70,21 @@ class _AvisosEntrenadorScreenState
     setState(() => _cargando = true);
     final avisos = await AvisosEntrenadorService.instance.todos();
     final vistos = await AvisosEntrenadorService.instance.vistos();
+    // P-GES-68: el estado efectivo se cruza con la cola;
+    // si ese cruce falla, la lista vive igual sin chips
+    // (el estado es una ayuda, no un candado de la vista).
+    var estados = <String, EstadoEfectivoAviso>{};
+    try {
+      estados = await AvisosEntrenadorService.instance
+          .estadosEfectivos(avisos);
+    } catch (_) {
+      estados = {};
+    }
     if (!mounted) return;
     setState(() {
       _avisos = avisos;
       _vistos = vistos;
+      _estados = estados;
       _errorCarga = false;
       _cargando = false;
     });
@@ -305,6 +319,39 @@ class _AvisosEntrenadorScreenState
                     '${textoVistoPor(a, vistosDeAviso(_vistos, a.id))}',
                     style: AppTexto.secundario,
                   ),
+                  // P-GES-68: el estado EFECTIVO de envío
+                  // del aviso, como chip junto a su
+                  // vigencia: en cola / enviado / sin
+                  // confirmar (antes un aviso sin subir se
+                  // veía igual que uno publicado).
+                  if (_estados[a.id] != null) ...[
+                    const SizedBox(height: 4),
+                    Align(
+                      alignment: Alignment.centerLeft,
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: AppEspacio.sm, vertical: 3),
+                        decoration: BoxDecoration(
+                          color: (_estados[a.id] ==
+                                      EstadoEfectivoAviso.enviado
+                                  ? AppColores.exitoOscuro
+                                  : AppColores.alertaOscuro)
+                              .withValues(alpha: 0.12),
+                          borderRadius: BorderRadius.circular(20),
+                        ),
+                        child: Text(
+                          _estados[a.id]!.palabra,
+                          style: AppTexto.minuscula.copyWith(
+                            color: _estados[a.id] ==
+                                    EstadoEfectivoAviso.enviado
+                                ? AppColores.exitoOscuro
+                                : AppColores.alertaOscuro,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
                   const SizedBox(height: AppEspacio.sm),
                   Wrap(
                     spacing: AppEspacio.sm,
