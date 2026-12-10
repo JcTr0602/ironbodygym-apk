@@ -120,7 +120,9 @@ void main() {
     await t.pumpWidget(envolver(const AvatarPersona(nombre: 'Ana Pérez')));
     expect(find.text('AP'), findsOneWidget);
     expect(
-        find.bySemanticsLabel('Ana Pérez'), findsOneWidget);
+        find.byWidgetPredicate((w) =>
+            w is Semantics && w.properties.label == 'Ana Pérez'),
+        findsOneWidget);
   });
 
   testWidgets(
