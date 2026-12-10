@@ -384,6 +384,9 @@ class _CentroComprasScreenState extends State<CentroComprasScreen> {
         'moneda': 'CUP',
         'fecha': '${m['fecha'] ?? ''}',
         'anulada': (m['anulada'] as int?) ?? 0,
+        // F2F-20 (112-06): el motivo de anulación viaja a la fila
+        // para que el detalle lo pueda decir.
+        'motivo_anulacion': '${m['motivo_anulacion'] ?? ''}',
         'idManual': '${m['id']}',
       });
     }
@@ -735,9 +738,12 @@ class _CentroComprasScreenState extends State<CentroComprasScreen> {
                     : AppColores.naranja),
         title: Text(
             '${f['concepto']}'
-            '${esManual ? ' (manual)' : ''}'
+            '${esManual ? ' (Manual)' : ''}'
             '${anulada ? ' — ANULADA' : ''}',
             style: TextStyle(
+                // F2F-20 (112-05): la anulada se señala también con
+                // el color de error, no solo con el tachado.
+                color: anulada ? AppColores.errorTexto(context) : null,
                 decoration:
                     anulada ? TextDecoration.lineThrough : null)),
         // SL-6 (G05-6): la fecha sale con fmtFecha, nunca
@@ -771,7 +777,14 @@ class _CentroComprasScreenState extends State<CentroComprasScreen> {
             Text('Fecha: ${fmtFecha(f['fecha'] as String?)}'),
             Text('Cliente: ${f['cliente'] ?? '—'}'),
             Text(
-                'Monto: ${fmtMonto((f['monto'] as num).toDouble())} ${f['moneda'] ?? 'CUP'}'),
+                'Monto: ${fmtMonto((f['monto'] as num).toDouble())} ${f['moneda'] ?? 'CUP'}',
+                style: AppTexto.subtitulo),
+            // F2F-20 (112-06): el detalle dice el motivo de la
+            // anulación cuando la fila lo trae.
+            if (f['anulada'] == 1 &&
+                '${f['motivo_anulacion'] ?? ''}'.trim().isNotEmpty)
+              Text('Motivo de anulación: ${f['motivo_anulacion']}',
+                  style: TextStyle(color: AppColores.errorTexto(ctx))),
             // P-GES-04: el detalle pinta el método cuando la
             // fila lo trae; sin método conocido se dice, no se
             // inventa «efectivo».
@@ -1380,7 +1393,8 @@ class _DialogoElegirClienteComprasState
                       children: [
                         for (final c in visibles)
                           ListTile(
-                            dense: true,
+                            // F2F-20 (112-10): sin dense — la fila de
+                            // cliente se toca con la altura de la casa.
                             title: Text('${c['nombre'] ?? ''}'),
                             onTap: () => Navigator.pop(context, (
                                   id: (c['id'] as num?)?.toInt(),
@@ -1453,6 +1467,15 @@ class _FotoExtractoState extends State<_FotoExtracto> {
               child: Icon(Icons.broken_image_rounded,
                   size: 20, color: AppColores.errorTexto(ctx)),
             ),
+          );
+        }
+        if (snap.connectionState != ConnectionState.done) {
+          // F2F-20 (112-04): mientras la foto carga, caja neutra —
+          // el placeholder de «sin foto» no se pinta como definitivo.
+          return SizedBox(
+            width: 40,
+            height: 40,
+            child: Container(color: AppColores.superficieHundida(ctx)),
           );
         }
         final f = snap.data;
