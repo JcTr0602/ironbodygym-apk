@@ -8743,14 +8743,42 @@ class SyncEngine {
   /// de Casa, anota el cliente para el refresco puntual de
   /// fin de ciclo. Nunca lanza: la op ya es terminal y queda
   /// el remedio manual de siempre si algo falla.
+  /// 1.48 (F1C-19): anota el refresco puntual (red de
+  /// seguridad) extrayendo el cliente del payload de la op —
+  /// la vía de respaldo cuando el resultado del servidor no
+  /// trae el desenlace o la reconciliación determinista falla.
+  Future<void> _anotarRefrescoDesdePayload(
+      Map<String, dynamic> op) async {
+    try {
+      final p = jsonDecode(op['payload'] as String);
+      final cid = int.tryParse('${(p as Map)['cliente_id']}');
+      if (cid == null) return;
+      _refrescoSinEscrituraPendientes.add(cid);
+      try {
+        await _db.anotarRefrescoSinEscrituraPendiente(cid);
+      } catch (_) {}
+    } catch (_) {}
+  }
+
   Future<void> _reconciliarCierreSinEscritura(
       Map<String, dynamic> op, ResultadoOpServidor rec) async {
     try {
       if (!_tiposPintanPagadoHasta.contains('${op['tipo']}')) return;
       final sobre = rec.resultado;
-      if (sobre is! Map) return;
+      // 1.48 (F1C-19): resultado ausente o malformado ya no
+      // sale en silencio — la op se confirma igual justo
+      // después y ningún barrido la reprocesa, así que el
+      // pagado_hasta optimista quedaba fantasma permanente.
+      // Se anota el refresco puntual de la red de seguridad.
+      if (sobre is! Map) {
+        await _anotarRefrescoDesdePayload(op);
+        return;
+      }
       final resCrudo = sobre['resultado'];
-      if (resCrudo is! Map) return;
+      if (resCrudo is! Map) {
+        await _anotarRefrescoDesdePayload(op);
+        return;
+      }
       final res = Map<String, dynamic>.from(resCrudo);
       final sinEscritura = res['duplicado'] == true ||
           res['casa_sin_cargo'] == true ||
@@ -8792,7 +8820,13 @@ class SyncEngine {
           }
         } catch (_) {}
       }
-    } catch (_) {}
+    } catch (e) {
+      // 1.48 (F1C-19): una excepción de la reconciliación
+      // determinista tampoco deja el fantasma sin remedio:
+      // cae a la misma red de seguridad.
+      AppLog.error('sync', 'reconciliar_cierre_fallo', d: '$e');
+      await _anotarRefrescoDesdePayload(op);
+    }
   }
 
   /// Drena los refrescos puntuales anotados por los cierres
