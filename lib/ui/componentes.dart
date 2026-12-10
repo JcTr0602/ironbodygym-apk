@@ -5755,12 +5755,26 @@ class GraficoBarrasDiarias extends StatelessWidget {
   final String? etiquetaPrimera;
   final String? etiquetaUltima;
 
+  /// 1.48 (F2S-16): los tres estados se distinguen —
+  /// vacío no es cargando ni es fallo, y los tres ocupan
+  /// la MISMA estructura (la altura total no salta entre
+  /// estados).
+  final bool cargando;
+  final bool fallo;
+
+  /// 1.48 (F2S-16): la unidad del eje («/día» por
+  /// defecto; un histograma por hora pasa «/hora»).
+  final String unidadEje;
+
   const GraficoBarrasDiarias({
     super.key,
     required this.datos,
     this.altura = 84,
     this.etiquetaPrimera,
     this.etiquetaUltima,
+    this.cargando = false,
+    this.fallo = false,
+    this.unidadEje = '/día',
   });
 
   static String _ddmm(String fecha) {
@@ -5775,29 +5789,72 @@ class GraficoBarrasDiarias extends StatelessWidget {
       final v = (d['total'] as num?)?.toInt() ?? 0;
       if (v > maximo) maximo = v;
     }
+    // 1.48 (F2S-16): cargando y fallo tienen su propio
+    // cuerpo, con la misma estructura (gráfico + pie)
+    // que el estado con datos: la altura total es
+    // estable entre estados.
+    if (cargando || fallo) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          SizedBox(
+            height: altura,
+            child: Center(
+              child: cargando
+                  ? const CircularProgressIndicator()
+                  : Text('No se pudo cargar el gráfico',
+                      style: AppTexto.minuscula.copyWith(
+                          color: AppColores.errorTexto(context))),
+            ),
+          ),
+          const SizedBox(height: 4),
+          _pieEje(context, conDatos: false),
+        ],
+      );
+    }
     // Corrección del panel (T4): con TODO a cero no se dibujan
     // barras fantasma ni un "máx 1/día" falso: se dice sin datos.
     // 1.36 H-B1 (136-420): el vacío es UNO — sin datos y con
     // todo a cero dicen lo mismo y miden lo mismo (antes el
     // vacío sin datos colapsaba a alto cero).
     if (maximo <= 0) {
-      return SizedBox(
-        height: altura,
-        child: Center(
-          child: Text('Sin actividad en el período',
-              style: AppTexto.minuscula.copyWith(
-                  color: AppColores.textoSecundario(context))),
-        ),
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          SizedBox(
+            height: altura,
+            child: Center(
+              child: Text('Sin actividad en el período',
+                  style: AppTexto.minuscula.copyWith(
+                      color: AppColores.textoSecundario(context))),
+            ),
+          ),
+          const SizedBox(height: 4),
+          _pieEje(context, conDatos: false),
+        ],
       );
     }
     final reducir = MediaQuery.of(context).disableAnimations;
     // 1.35 (UX-08): lenguaje propio — las barras van en
-    // degradado grafito tranquilo y la ÚLTIMA (hoy, en
-    // las series por fecha) va «encendida»: degradado
-    // naranja pleno con su cifra encima. En los
-    // histogramas con etiquetas propias (por hora) no
-    // hay «hoy» que encender: todas tranquilas.
-    final hayHoy = etiquetaPrimera == null && datos.length > 1;
+    // degradado grafito tranquilo y la de HOY va
+    // «encendida»: degradado naranja pleno con su cifra
+    // encima. En los histogramas con etiquetas propias
+    // (por hora) no hay «hoy» que encender: todas
+    // tranquilas.
+    // 1.48 (F2S-16): «hoy» se COMPRUEBA contra la fecha
+    // real (ahoraHabana) — antes la última barra se
+    // encendía por posición aunque la serie terminara
+    // ayer.
+    final ahora = ahoraHabana();
+    final hoyStr = '${ahora.year}-'
+        '${ahora.month.toString().padLeft(2, '0')}-'
+        '${ahora.day.toString().padLeft(2, '0')}';
+    final indiceHoy = (etiquetaPrimera == null &&
+            datos.length > 1 &&
+            '${datos.last['fecha'] ?? ''}' == hoyStr)
+        ? datos.length - 1
+        : -1;
+    final hayHoy = indiceHoy >= 0;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -5831,13 +5888,18 @@ class GraficoBarrasDiarias extends StatelessWidget {
                           // se tuerza.
                           if (hayHoy) ...[
                             Opacity(
-                              opacity:
-                                  i == datos.length - 1 ? 1 : 0,
-                              child: Text(
-                                '${(datos[i]['total'] as num?)?.toInt() ?? 0}',
-                                style: AppTexto.minuscula.copyWith(
-                                    color: AppColores.naranja,
-                                    fontWeight: FontWeight.w700),
+                              opacity: i == indiceHoy ? 1 : 0,
+                              // 1.48 (F2S-16): la cifra de
+                              // hoy se acota encogiendo, no
+                              // desborda su celda estrecha.
+                              child: FittedBox(
+                                fit: BoxFit.scaleDown,
+                                child: Text(
+                                  '${(datos[i]['total'] as num?)?.toInt() ?? 0}',
+                                  style: AppTexto.minuscula.copyWith(
+                                      color: AppColores.naranja,
+                                      fontWeight: FontWeight.w700),
+                                ),
                               ),
                             ),
                             const SizedBox(height: 2),
@@ -5861,8 +5923,7 @@ class GraficoBarrasDiarias extends StatelessWidget {
                                   gradient: LinearGradient(
                                     begin: Alignment.bottomCenter,
                                     end: Alignment.topCenter,
-                                    colors: hayHoy &&
-                                            i == datos.length - 1
+                                    colors: hayHoy && i == indiceHoy
                                         ? const [
                                             AppColores.naranjaOscuro,
                                             AppColores.naranja,
@@ -5888,22 +5949,49 @@ class GraficoBarrasDiarias extends StatelessWidget {
           ),
         ),
         const SizedBox(height: 4),
-        Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-            Text(etiquetaPrimera ?? _ddmm('${datos.first['fecha'] ?? ''}'),
-                style: AppTexto.minuscula.copyWith(
-                    color: AppColores.textoSecundario(context))),
-            Flexible(
-              child: Text('máx $maximo/día',
-                  overflow: TextOverflow.ellipsis,
-                  style: AppTexto.minuscula.copyWith(
-                      color: AppColores.textoSecundario(context))),
-            ),
-            Text(etiquetaUltima ?? _ddmm('${datos.last['fecha'] ?? ''}'),
-                style: AppTexto.minuscula.copyWith(
-                    color: AppColores.textoSecundario(context))),
-          ],
+        _pieEje(context, conDatos: true, maximo: maximo),
+      ],
+    );
+  }
+
+  /// 1.48 (F2S-16): el pie del eje — la misma fila en
+  /// todos los estados (con datos lleva las etiquetas y
+  /// el máximo con su unidad; sin datos reserva el alto
+  /// con textos vacíos del mismo estilo). Las etiquetas
+  /// extremas van protegidas: Flexible + elipsis.
+  Widget _pieEje(BuildContext context,
+      {required bool conDatos, int maximo = 0}) {
+    final estilo = AppTexto.minuscula
+        .copyWith(color: AppColores.textoSecundario(context));
+    return Row(
+      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+      children: [
+        Flexible(
+          child: Text(
+              conDatos
+                  ? (etiquetaPrimera ??
+                      _ddmm('${datos.first['fecha'] ?? ''}'))
+                  : '',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: estilo),
+        ),
+        Flexible(
+          child: Text(conDatos ? 'máx $maximo$unidadEje' : '',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: estilo),
+        ),
+        Flexible(
+          child: Text(
+              conDatos
+                  ? (etiquetaUltima ??
+                      _ddmm('${datos.last['fecha'] ?? ''}'))
+                  : '',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              textAlign: TextAlign.end,
+              style: estilo),
         ),
       ],
     );
