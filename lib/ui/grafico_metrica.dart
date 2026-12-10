@@ -28,6 +28,18 @@ class PuntoSerie {
   const PuntoSerie(this.fecha, this.valor);
 }
 
+/// 1.48 (F3B-37, PURO): la serie en orden cronológico
+/// ascendente, sin tocar la lista recibida.
+List<PuntoSerie> serieCronologica(List<PuntoSerie> puntos) =>
+    List<PuntoSerie>.from(puntos)
+      ..sort((a, b) => a.fecha.compareTo(b.fecha));
+
+/// 1.48 (F3B-37, PURO): el último punto cronológico de
+/// la serie — el «último valor» de las tarjetas-resumen
+/// y de la cabecera del gráfico — o null si está vacía.
+PuntoSerie? ultimoPuntoSerie(List<PuntoSerie> puntos) =>
+    puntos.isEmpty ? null : serieCronologica(puntos).last;
+
 /// Posición horizontal 0..1 de cada fecha en el eje de
 /// tiempo real. [fechas] deben venir ordenadas. Si todas
 /// caen el mismo día no hay tiempo que representar y se
@@ -172,11 +184,13 @@ class _GraficoMetricaGestionState extends State<GraficoMetricaGestion>
 
   @override
   Widget build(BuildContext context) {
-    final ordenados = List<PuntoSerie>.from(widget.puntos)
-      ..sort((a, b) => a.fecha.compareTo(b.fecha));
+    final ordenados = serieCronologica(widget.puntos);
     // 1.36 H-B1 (136-391): con UN solo punto no hay línea
     // que trazar, pero el dato existe — se dice con su
     // valor y su fecha en vez de desaparecer en silencio.
+    // 1.48 (F3B-37): y lleva la MISMA cabecera de último
+    // valor y fecha que el gráfico con 2+ puntos, más su
+    // «Datos (1)».
     if (ordenados.length == 1) {
       final p = ordenados.single;
       return Card(
@@ -188,14 +202,16 @@ class _GraficoMetricaGestionState extends State<GraficoMetricaGestion>
               Text(widget.titulo, style: AppTexto.subtitulo),
               const SizedBox(height: 4),
               Text(
-                '${p.valor.toStringAsFixed(1)} ${widget.unidad}',
+                'Último: ${p.valor.toStringAsFixed(1)} ${widget.unidad}'
+                ' · ${fmtFechaHabana(p.fecha)}',
                 style: AppTexto.titulo,
               ),
               Text(
-                'Una sola medición: ${fmtFechaHabana(p.fecha)}. '
+                'Una sola medición. '
                 'Con la segunda medición aparecerá el gráfico.',
                 style: AppTexto.secundario,
               ),
+              _datosSerie(ordenados),
             ],
           ),
         ),
@@ -250,6 +266,16 @@ class _GraficoMetricaGestionState extends State<GraficoMetricaGestion>
                       color: widget.color, fontWeight: FontWeight.w700),
                 ),
               ],
+            ),
+            // 1.48 (F3B-37): la cabecera SIEMPRE nombra el
+            // último valor con su fecha — sin tocar el
+            // gráfico, la lectura principal ya está dicha.
+            const SizedBox(height: 4),
+            Text(
+              'Último: ${fmt(ordenados.last.valor)} ${widget.unidad}'
+              ' · ${fmtFechaHabana(ordenados.last.fecha)}',
+              style: AppTexto.secundario.copyWith(
+                  fontWeight: FontWeight.w700),
             ),
             const SizedBox(height: 12),
             LayoutBuilder(
@@ -315,9 +341,45 @@ class _GraficoMetricaGestionState extends State<GraficoMetricaGestion>
                 fontWeight: selValido ? FontWeight.w700 : FontWeight.w400,
               ),
             ),
+            // 1.48 (F3B-37): la capa de lectura sin gráfico.
+            _datosSerie(ordenados),
           ],
         ),
       ),
+    );
+  }
+
+  /// 1.48 (F3B-37): el desplegable «Datos (n)» — fecha y
+  /// valor de cada punto en filas legibles, el más
+  /// reciente primero. Es la lectura sin gráfico de la
+  /// misma serie pintada: ni un punto más, ni uno menos.
+  Widget _datosSerie(List<PuntoSerie> ordenados) {
+    return ExpansionTile(
+      key: ValueKey('datos-serie-${widget.titulo}'),
+      tilePadding: EdgeInsets.zero,
+      childrenPadding: EdgeInsets.zero,
+      title: Text('Datos (${ordenados.length})',
+          style: AppTexto.secundario
+              .copyWith(fontWeight: FontWeight.w700)),
+      children: [
+        for (final p in ordenados.reversed)
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 2),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Text(fmtFechaHabana(p.fecha),
+                    style: AppTexto.secundario),
+                Text(
+                  '${p.valor.toStringAsFixed(1)} ${widget.unidad}',
+                  style: AppTexto.conTabulares(
+                      AppTexto.secundario
+                          .copyWith(fontWeight: FontWeight.w700)),
+                ),
+              ],
+            ),
+          ),
+      ],
     );
   }
 

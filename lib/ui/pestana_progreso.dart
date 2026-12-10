@@ -181,6 +181,9 @@ class _PestanaProgresoState extends State<PestanaProgreso> {
   // conexión». Clasificación única: esErrorDeRed.
   bool _avisoFalloRefresco = false;
   String _fuente = 'local';
+  // 1.48 (F3B-37): la métrica elegida en el selector de
+  // tarjetas-resumen ('peso' por defecto, la de siempre).
+  String _metricaSel = 'peso';
 
   @override
   void initState() {
@@ -435,86 +438,16 @@ class _PestanaProgresoState extends State<PestanaProgreso> {
           ),
           const SizedBox(height: 16),
 
-          // Gráfico de peso (2+) o tarjeta resumen (1 medición).
-          // Yunque R5-M9-4: la puerta cuenta PUNTOS DE PESO
-          // VÁLIDOS, no mediciones: con 2 mediciones pero un
-          // solo peso válido, antes no salía ni gráfica ni
-          // tarjeta — un vacío mudo.
-          // 1.36 H-B2 (136-564): puerta INDEPENDIENTE por
-          // serie — cada gráfico sale si SU serie tiene 2+
-          // puntos, haya o no 2 pesos (antes cintura/brazo/
-          // muslo vivían dentro de la puerta del peso y con
-          // un solo peso válido no salía ningún gráfico).
-          if (puntosPesoValidos(_mediciones).length >= 2) ...[
-            GraficoPesoEntrenador(mediciones: _mediciones),
-            const SizedBox(height: 16),
-          ] else if (puntosPesoValidos(_mediciones).length == 1 ||
-              _mediciones.length == 1) ...[
-            Card(
-              child: Padding(
-                padding: const EdgeInsets.all(AppEspacio.lg),
-                child: Column(
-                  crossAxisAlignment:
-                      CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'Evolución de peso',
-                      style: AppTexto.titulo,
-                    ),
-                    const SizedBox(height: 8),
-                    Text(
-                      // R5-M9-4: «último» = el último peso
-                      // VÁLIDO (la lista llega recientes
-                      // primero), no el de la primera
-                      // medición de la lista.
-                      () {
-                        final validos = [
-                          for (final m in _mediciones)
-                            if (m.pesoKg != null &&
-                                m.pesoKg! > 0 &&
-                                m.createdAt.year >= 2000)
-                              m.pesoKg!,
-                        ];
-                        return validos.isEmpty
-                            ? 'Último: sin peso registrado'
-                            : 'Último: ${_fmt1(validos.first)} kg';
-                      }(),
-                      style:
-                          AppTexto.displayPequeno,
-                    ),
-                  ],
-                ),
-              ),
-            ),
-            const SizedBox(height: 16),
-          ],
-          // 1.25 T109 + 136-564: cintura, brazo y muslo con
-          // su propia puerta (2+ puntos de SU serie).
-          for (final (titulo, serie) in [
-            ('Evolución de cintura',
-                serieMetricaOpcional(_mediciones, (m) => m.cinturaCm)),
-            ('Evolución de brazo',
-                serieMetricaOpcional(_mediciones, (m) => m.brazoCm)),
-            ('Evolución de muslo',
-                serieMetricaOpcional(_mediciones, (m) => m.musloCm)),
-          ])
-            if (serie.length >= 2) ...[
-              GraficoMetricaGestion(
-                  titulo: titulo, unidad: 'cm', puntos: serie),
-              const SizedBox(height: 16),
-            ] else if (serie.length == 1) ...[
-              // F2G-26: con 1 punto no hay evolución que pintar,
-              // pero el hueco dice cuántos faltan en vez de
-              // desaparecer en silencio.
-              Tarjeta(
-                child: Text(
-                  '$titulo: hay 1 medición registrada; falta 1 más '
-                  'para ver la evolución.',
-                  style: AppTexto.secundario,
-                ),
-              ),
-              const SizedBox(height: 16),
-            ],
+          // 1.48 (F3B-37): la métrica en dos capas —
+          // selector como tarjetas-resumen (nombre, último
+          // valor, fecha) y debajo el gráfico de la
+          // elegida, con su cabecera de último valor/fecha
+          // y su «Datos (n)» (en GraficoMetricaGestion).
+          // Solo entran las métricas con al menos 1 punto
+          // VÁLIDO de su serie (las puertas por serie de
+          // 136-564 y R5-M9-4 se conservan: el conteo es
+          // por puntos válidos, no por mediciones).
+          ..._bloqueMetricas(),
 
           // Lista de mediciones
           if (_mediciones.isEmpty)
@@ -561,6 +494,119 @@ class _PestanaProgresoState extends State<PestanaProgreso> {
         ),
       ),
     );
+  }
+
+  /// 1.48 (F3B-37): el bloque de métricas — el selector
+  /// de tarjetas-resumen y el gráfico de la elegida.
+  /// Cada tarjeta dice nombre, último valor y su fecha;
+  /// tocarla cambia el gráfico de debajo (la misma
+  /// GraficoMetricaGestion de siempre, con su cabecera
+  /// de último valor/fecha desde 1 punto y su «Datos
+  /// (n)»). Si la elegida ya no tiene datos (una edición
+  /// la vació), manda la primera con datos.
+  List<Widget> _bloqueMetricas() {
+    final metricas =
+        <({String id, String nombre, String unidad, List<PuntoSerie> serie})>[
+      (
+        id: 'peso',
+        nombre: 'Peso',
+        unidad: 'kg',
+        serie: puntosPesoValidos(_mediciones),
+      ),
+      (
+        id: 'cintura',
+        nombre: 'Cintura',
+        unidad: 'cm',
+        serie: serieMetricaOpcional(_mediciones, (m) => m.cinturaCm),
+      ),
+      (
+        id: 'brazo',
+        nombre: 'Brazo',
+        unidad: 'cm',
+        serie: serieMetricaOpcional(_mediciones, (m) => m.brazoCm),
+      ),
+      (
+        id: 'muslo',
+        nombre: 'Muslo',
+        unidad: 'cm',
+        serie: serieMetricaOpcional(_mediciones, (m) => m.musloCm),
+      ),
+    ];
+    final conDatos = [
+      for (final m in metricas)
+        if (m.serie.isNotEmpty) m,
+    ];
+    if (conDatos.isEmpty) return const [];
+    final sel = conDatos.firstWhere(
+      (m) => m.id == _metricaSel,
+      orElse: () => conDatos.first,
+    );
+    return [
+      LayoutBuilder(
+        builder: (context, cons) {
+          final ancho =
+              (cons.maxWidth - AppEspacio.sm) / 2;
+          return Wrap(
+            spacing: AppEspacio.sm,
+            runSpacing: AppEspacio.sm,
+            children: [
+              for (final m in conDatos)
+                SizedBox(
+                  width: ancho,
+                  child: Tarjeta(
+                    key: ValueKey('metrica-${m.id}'),
+                    onTap: () =>
+                        setState(() => _metricaSel = m.id),
+                    colorBorde: m.id == sel.id
+                        ? AppColores.naranja
+                        : null,
+                    child: Column(
+                      crossAxisAlignment:
+                          CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Expanded(
+                              child: Text(m.nombre,
+                                  style: AppTexto.subtitulo),
+                            ),
+                            if (m.id == sel.id)
+                              const Icon(
+                                  Icons.check_circle_rounded,
+                                  size: 18,
+                                  color: AppColores.naranja),
+                          ],
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          '${_fmt1(ultimoPuntoSerie(m.serie)!.valor)} '
+                          '${m.unidad}',
+                          style: AppTexto.titulo,
+                        ),
+                        Text(
+                          fmtFechaHabana(
+                              ultimoPuntoSerie(m.serie)!.fecha),
+                          style: AppTexto.metadato.copyWith(
+                              color: AppColores.textoSecundario(
+                                  context)),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+            ],
+          );
+        },
+      ),
+      const SizedBox(height: 16),
+      GraficoMetricaGestion(
+        key: ValueKey('grafico-${sel.id}'),
+        titulo: 'Evolución de ${sel.nombre.toLowerCase()}',
+        unidad: sel.unidad,
+        puntos: sel.serie,
+      ),
+      const SizedBox(height: 16),
+    ];
   }
 
   Widget _buildMedicionCard(Medicion m) {
