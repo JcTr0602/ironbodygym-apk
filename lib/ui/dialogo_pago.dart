@@ -459,9 +459,22 @@ Future<Map<String, dynamic>?> pagoDialogo(
   }
 
   // El tipo inicial: la tarifa del cliente (menores →
-  // 'menores'; el resto → 'mensual') o el primero disponible.
-  TipoPago tipoSel = tipoPorId(menor ? 'menores' : 'mensual') ??
-      tiposDisp.first;
+  // 'menores'; el resto → 'mensual').
+  // F1F-29: adulto sin tipo mensual disponible = SIN
+  // preselección (jamás el primero de la lista, que podía
+  // ser la Oferta 50 %): el cobro se bloquea con el aviso
+  // hasta que exista/se elija el tipo a mano.
+  final tipoInicial = tipoInicialPago(tiposDisp, menor: menor);
+  if (tipoInicial == null) {
+    if (context.mounted) {
+      mostrarSnack(context,
+          'No hay un tipo de pago mensual disponible: '
+          'configúralo en Administración antes de cobrar.',
+          significado: SignificadoChip.error);
+    }
+    return null;
+  }
+  TipoPago tipoSel = tipoPorId(tipoInicial.id) ?? tipoInicial;
   // El valor inicial de abajo ya es el definitivo para menores
   // desde la 1.24 (Jc 2026-11-04): tipoInicialPago abre siempre
   // en 'menores'. (Antes regía el «MIN» del 2026-10-25: la
@@ -547,7 +560,7 @@ Future<Map<String, dynamic>?> pagoDialogo(
   // sigue en el desplegable para elegirla a mano, pero el
   // diálogo abre en la tarifa del menor. Ver tipoInicialPago.
   if (menor) {
-    tipoSel = tipoInicialPago(tiposDisp, menor: true);
+    tipoSel = tipoInicialPago(tiposDisp, menor: true) ?? tipoSel;
   }
 
 

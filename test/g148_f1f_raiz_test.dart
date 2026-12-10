@@ -219,4 +219,22 @@ void main() {
       expect(deMenores.soloMenores, isTrue);
     });
   });
+
+  group('F1F-29 sin mensual, sin preselección', () {
+    const oferta = TipoPago(
+        id: 'oferta50', nombre: 'Oferta 50 %', monto: 2000, dias: 30);
+    const semanal =
+        TipoPago(id: 'semanal', nombre: 'Semana', monto: 1000, dias: 7);
+    const mensual = TipoPago(
+        id: 'mensual', nombre: 'Mensualidad', monto: 4000, dias: 30);
+    test('adulto sin mensual no preselecciona nada (ni la oferta)',
+        () {
+      expect(tipoInicialPago([oferta, semanal], menor: false), isNull);
+      expect(tipoInicialPago([semanal, oferta], menor: false), isNull);
+    });
+    test('adulto con mensual abre en mensual', () {
+      expect(
+          tipoInicialPago([oferta, mensual], menor: false)?.id, 'mensual');
+    });
+  });
 }

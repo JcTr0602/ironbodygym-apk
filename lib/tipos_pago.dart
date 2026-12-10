@@ -57,7 +57,8 @@ class TipoPago {
 /// preseleccionado del desplegable, que el entrenador puede cambiar
 /// antes de confirmar en la vista previa.
 ///
-/// - Adulto: 'mensual' como siempre (o el primer tipo si no existe).
+/// - Adulto: 'mensual' como siempre (sin 'mensual', ninguno:
+///   F1F-29).
 /// - Menor: SIEMPRE 'menores' (su tarifa, 1500 por defecto).
 ///   Decisión de Jc 2026-11-04 (1.24 Bloque 1, B H-1), que DEROGA
 ///   su regla del 2026-10-25 («la opción de 30 días más barata»):
@@ -69,24 +70,31 @@ class TipoPago {
 ///   preseleccionado, el motor sigue aplicando Casa (0) o la
 ///   tarifa especial vigente por encima, como manda la precedencia
 ///   (1.19, Argón A1).
-/// - Menor sin tipo 'menores' en la lista: el primer tipo.
+/// - Menor sin tipo 'menores' en la lista: NINGUNO (F1F-29,
+///   1.48) — caer al primer tipo podía auto-asignarle una
+///   oferta, el caso Keren que la regla de Jc prohíbe.
 ///
-/// [tiposDisp] no debe estar vacía (el diálogo ya lo garantiza);
-/// si llega vacía, se lanza ArgumentError en vez del StateError
-/// críptico de `.first`.
-TipoPago tipoInicialPago(
+/// Lista vacía: null (sin preselección), no excepción.
+TipoPago? tipoInicialPago(
   List<TipoPago> tiposDisp, {
   required bool menor,
 }) {
-  if (tiposDisp.isEmpty) {
-    throw ArgumentError('tipoInicialPago: lista de tipos vacía');
-  }
+  if (tiposDisp.isEmpty) return null;
   if (!menor) {
-    return tiposDisp.firstWhere((t) => t.id == 'mensual',
-        orElse: () => tiposDisp.first);
+    // F1F-29 (1.48): sin tipo 'mensual' disponible NO se
+    // preselecciona el primero de la lista — podía ser la
+    // Oferta 50 %, que por regla de Jc SOLO se asigna a
+    // mano, cliente a cliente. Null = el diálogo abre sin
+    // tipo elegido / bloquea hasta elegir a mano.
+    for (final t in tiposDisp) {
+      if (t.id == 'mensual') return t;
+    }
+    return null;
   }
-  return tiposDisp.firstWhere((t) => t.id == 'menores',
-      orElse: () => tiposDisp.first);
+  for (final t in tiposDisp) {
+    if (t.id == 'menores') return t;
+  }
+  return null;
 }
 
 /// (M2-A A6) FUENTE ÚNICA del precio de menores, pura sobre
