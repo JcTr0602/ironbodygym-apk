@@ -1435,7 +1435,13 @@ Future<String?> elegirModoEliminacion(
   Widget opcion(String valor, String tituloOp, String descripcion,
       void Function(void Function()) setState) {
     final sel = modo == valor;
-    return InkWell(
+    // 1.48 (F2S-14): la opción se anuncia como RADIO de
+    // un grupo exclusivo, no como una fila tocable más.
+    return Semantics(
+      inMutuallyExclusiveGroup: true,
+      checked: sel,
+      button: true,
+      child: InkWell(
       onTap: () => setState(() => modo = valor),
       child: Padding(
         padding: const EdgeInsets.symmetric(vertical: AppEspacio.sm),
@@ -1465,6 +1471,7 @@ Future<String?> elegirModoEliminacion(
           ],
         ),
       ),
+      ),
     );
   }
 
@@ -1482,6 +1489,20 @@ Future<String?> elegirModoEliminacion(
               'Hay dos formas de eliminar. Ambas son IRREVERSIBLES: '
               'no se puede deshacer ni recuperar a la persona.',
             ),
+            // 1.48 (F2S-14): el aviso del fiado es un
+            // BLOQUE COMPLETO a lo ancho, antes de las
+            // opciones — colgaba sangrado entre las dos
+            // opciones como si perteneciera a la primera.
+            if (avisoFiado != null) ...[
+              const SizedBox(height: 12),
+              Text(
+                avisoFiado,
+                // 1.36 H-B1 (136-425): rol de error por brillo.
+                style: TextStyle(
+                    color: AppColores.errorTexto(ctx),
+                    fontWeight: FontWeight.w600),
+              ),
+            ],
             const SizedBox(height: 12),
             opcion(
                 'conservar',
@@ -1489,17 +1510,6 @@ Future<String?> elegirModoEliminacion(
                 'La persona desaparece; sus pagos y ventas quedan '
                     'anónimos y las estadísticas y la nómina no cambian.',
                 setState),
-            if (avisoFiado != null)
-              Padding(
-                padding: const EdgeInsets.only(left: AppEspacio.xxl, bottom: AppEspacio.xs),
-                child: Text(
-                  avisoFiado,
-                  // 1.36 H-B1 (136-425): rol de error por brillo.
-                  style: TextStyle(
-                      color: AppColores.errorTexto(ctx),
-                      fontWeight: FontWeight.w600),
-                ),
-              ),
             opcion(
                 'todo',
                 'Eliminar todo',
@@ -1508,17 +1518,20 @@ Future<String?> elegirModoEliminacion(
                 setState),
           ],
         ),
+        // 1.48 (F2S-14): las acciones son los botones de
+        // la casa, como en DialogoApp.confirmar.
         acciones: [
-          TextButton(
-              onPressed: () => Navigator.pop(ctx, null),
-              child: const Text('Cancelar')),
-          ElevatedButton(
-              onPressed: () => Navigator.pop(ctx, modo),
-              style: ElevatedButton.styleFrom(
-                backgroundColor: AppColores.error,
-                foregroundColor: Colors.white,
-              ),
-              child: const Text('Continuar')),
+          BotonSecundario(
+            texto: 'Cancelar',
+            expandido: false,
+            onPressed: () => Navigator.pop(ctx, null),
+          ),
+          BotonPeligro(
+            texto: 'Continuar',
+            icono: null,
+            expandido: false,
+            onPressed: () => Navigator.pop(ctx, modo),
+          ),
         ],
       ),
     ),
@@ -4684,9 +4697,10 @@ class TarjetaDecision extends StatelessWidget {
               ),
             ),
             const SizedBox(width: 8),
-            // 1.36 H-C1 (136-411): el chip va en Flexible —
-            // un chip largo ya no desborda la cabecera.
-            Flexible(child: chipEstado),
+            // 1.48 (F2S-14): el chip va FUERA de Flexible
+            // — el estado no compite con el título; quien
+            // cede es el título (su Expanded con elipsis).
+            chipEstado,
             // 1.36 H-C1 (136-419): marca de selección junto
             // al chip (el borde y la semántica van fuera).
             if (seleccionada) ...[
@@ -4694,9 +4708,24 @@ class TarjetaDecision extends StatelessWidget {
               const Icon(Icons.check_circle_rounded,
                   size: 18, color: AppColores.naranja),
             ],
+            // 1.48 (F2S-14): sin seleccionar pero
+            // seleccionable (pulsación larga), el círculo
+            // vacío lo ANUNCIA a la vista — la affordance
+            // no es invisible.
+            if (!seleccionada && onLongPress != null) ...[
+              const SizedBox(width: 6),
+              Icon(Icons.radio_button_unchecked_rounded,
+                  size: 18, color: secundario),
+            ],
           ],
         ),
-        if (contexto != null || prioridadTexto != null) ...[
+        // 1.48 (F2S-14): el contexto secundario se pinta
+        // AUNQUE venga solo (antes la fila entera dependía
+        // del contexto principal o de la prioridad y un
+        // secundario solitario se perdía).
+        if (contexto != null ||
+            contextoSecundario != null ||
+            prioridadTexto != null) ...[
           const SizedBox(height: 8),
           Row(
             children: [
@@ -4763,7 +4792,23 @@ class TarjetaDecision extends StatelessWidget {
                   .withValues(alpha: 0.12),
               borderRadius: BorderRadius.circular(AppRadio.sm),
             ),
-            child: Text(motivo!, style: AppTexto.secundario),
+            // 1.48 (F2S-14): el motivo es un AVISO, no un
+            // párrafo — icono de advertencia y texto con
+            // el rol de alerta por brillo.
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Icon(Icons.warning_amber_rounded,
+                    size: 16,
+                    color: AppColores.alertaTexto(context)),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: Text(motivo!,
+                      style: AppTexto.secundario.copyWith(
+                          color: AppColores.alertaTexto(context))),
+                ),
+              ],
+            ),
           ),
         ],
         if (resumen != null) ...[
@@ -4784,6 +4829,10 @@ class TarjetaDecision extends StatelessWidget {
     // azul-gris, débil y fuera de marca).
     final tarjeta = Semantics(
       selected: seleccionada,
+      // 1.48 (F2S-14): la pulsación larga se anuncia.
+      hint: onLongPress != null
+          ? 'Mantén pulsado para seleccionar'
+          : null,
       child: Container(
         decoration: seleccionada
             ? BoxDecoration(
@@ -4878,7 +4927,11 @@ class FilaAccionesVenta extends StatelessWidget {
         final corta = ancho < 380 || escala > 1.25;
         final apilar = ancho < 340 || escala > 1.6;
         final hijos = [
-          for (final a in acciones) _accion(context, a, corta),
+          // 1.48 (F2S-14): APILADA, la fila usa las
+          // etiquetas COMPLETAS — la forma corta solo
+          // tiene sentido apretada en fila.
+          for (final a in acciones)
+            _accion(context, a, apilar ? false : corta),
         ];
         if (apilar) {
           return Column(
