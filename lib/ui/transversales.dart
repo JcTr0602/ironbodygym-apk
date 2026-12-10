@@ -675,14 +675,14 @@ class BarraContexto extends StatelessWidget {
 /// mismo slot ([error] manda sobre [frase]). La redacción
 /// literal de la frase la compone —y la aprueba— cada
 /// pantalla; esta primitiva solo fija el sitio y el peso.
-class ResumenVivo extends StatelessWidget {
+class ResumenVivoPie extends StatelessWidget {
   /// Frase con lo ya tecleado; null/vacía = slot colapsado.
   final String? frase;
 
   /// Error de obligatorio que ocupa el slot en su lugar.
   final String? error;
 
-  const ResumenVivo({super.key, this.frase, this.error});
+  const ResumenVivoPie({super.key, this.frase, this.error});
 
   @override
   Widget build(BuildContext context) {

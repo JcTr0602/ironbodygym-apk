@@ -29,7 +29,7 @@ class HojaAccion extends StatelessWidget {
 
   /// 1.48 (F3B-02): línea de estado/impedimento/error que
   /// vive JUSTO ENCIMA del pie fijo, con la primitiva común
-  /// [ResumenVivo] (el error ocupa el slot si viene en
+  /// [ResumenVivoPie] (el error ocupa el slot si viene en
   /// [errorPie]). Aditivo: sin estos parámetros la hoja se
   /// pinta como siempre.
   final String? estadoPie;
@@ -124,7 +124,7 @@ class HojaAccion extends StatelessWidget {
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  ResumenVivo(frase: estadoPie, error: errorPie),
+                  ResumenVivoPie(frase: estadoPie, error: errorPie),
                   pie!,
                 ],
               ),
