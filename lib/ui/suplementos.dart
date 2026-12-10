@@ -2509,6 +2509,7 @@ class _EditarSuplementoScreenState
   // hueco del selector se reserva (antes aparecía de golpe
   // tras el async y la pantalla saltaba).
   bool _cargandoCategorias = true;
+  bool _errorCategorias = false;
   // 1.36 H-B3 (136-771): focos de los campos validables —
   // el diálogo de validación ahora ADEMÁS lleva al campo
   // culpable al cerrarse.
@@ -2648,7 +2649,14 @@ class _EditarSuplementoScreenState
       cats = await LocalDb.instance.allMirror('categorias_suplemento');
     } catch (e) {
       AppLog.error('ui', 'editor_categorias_fallo', d: '$e');
-      if (mounted) setState(() => _cargandoCategorias = false);
+      // F2B-11: el fallo queda VISIBLE en el selector, no
+      // desaparece en silencio.
+      if (mounted) {
+        setState(() {
+          _cargandoCategorias = false;
+          _errorCategorias = true;
+        });
+      }
       return;
     }
     if (!mounted) return;
@@ -2853,7 +2861,6 @@ class _EditarSuplementoScreenState
       if (mounted) _focoUmbral.requestFocus();
       return;
     }
-    setState(() => _guardando = true);
     try {
       // v1.3.7 (Fase B §6.2): costo (solo dueño) y umbral de stock.
       // Autoauditoría 1.22 #2 (D2-07): el costo sigue la MISMA
@@ -2902,6 +2909,10 @@ class _EditarSuplementoScreenState
             cancelar: 'Cancelar');
         if (!sigue || !mounted) return;
       }
+      // F2B-11: «guardando» solo desde aquí — ya validado y
+      // confirmada la moneda; antes el botón decía «guardando»
+      // mientras el dueño aún decidía en el diálogo de moneda.
+      if (mounted) setState(() => _guardando = true);
       final payload = {
         'nombre': nombre,
         'descripcion': _desc.text.trim(),
@@ -3195,6 +3206,21 @@ class _EditarSuplementoScreenState
                     ],
                   ),
                 ],
+                // F2B-11: sin categorías (o con error de lectura)
+                // el hueco dice su estado; el selector nunca
+                // desaparece en silencio.
+                if (_categorias.isEmpty && !_cargandoCategorias) ...[
+                  const SizedBox(height: AppEspacio.md),
+                  Text(
+                    _errorCategorias
+                        ? 'Categoría: no se pudieron leer las categorías; el suplemento se guarda sin categoría.'
+                        : 'Categoría: todavía no hay categorías creadas; el suplemento se guarda sin categoría.',
+                    style: AppTexto.secundario.copyWith(
+                        color: _errorCategorias
+                            ? AppColores.errorTexto(context)
+                            : null),
+                  ),
+                ],
                 // v1.2.1: selector de categoría.
                 if (_categorias.isNotEmpty) ...[
                   const SizedBox(height: AppEspacio.md),
@@ -3357,7 +3383,7 @@ class _EditarSuplementoScreenState
                     // Al CREAR/duplicar sí se teclea: es el
                     // inventario inicial.
                     etiqueta: _editando
-                        ? 'Stock (solo lectura)'
+                        ? 'Stock (solo lectura: se mueve con «Ajustar stock» en la ficha)'
                         : 'Stock',
                     soloLectura: _editando,
                     teclado: TextInputType.number),
@@ -3386,8 +3412,11 @@ class _EditarSuplementoScreenState
           padding: const EdgeInsets.fromLTRB(AppEspacio.lg,
               AppEspacio.sm, AppEspacio.lg, AppEspacio.md),
           child: BotonPrimario(
-            texto:
-                _editando ? 'Guardar cambios' : 'Crear suplemento',
+            texto: _editando
+                ? 'Guardar cambios'
+                : _duplicando
+                    ? 'Duplicar suplemento'
+                    : 'Crear suplemento',
             cargando: _guardando,
             onPressed: _guardando ? null : _guardar,
           ),
