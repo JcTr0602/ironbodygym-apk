@@ -3235,7 +3235,7 @@ class _HomeScreenState extends State<HomeScreen>
         // visible): eso YA no esconde la puerta de la
         // recogida — «Recogida» vive en el Dock del
         // dueño, fuera de la banda.
-        dinero: _bandaDineroVacia ? null : _bandaDinero(),
+        dinero: (_falloCarga || !_bandaDineroVacia) ? _bandaDinero() : null,
         // E3-G (G-A): el bloque Acción fundido (bandeja
         // + Buzón en una superficie) abre la pantalla.
         // La zona del Buzón dentro del bloque existe con
@@ -4315,7 +4315,79 @@ class _HomeScreenState extends State<HomeScreen>
   /// filas del pie → PagaronMes y Nómina. Las llaves
   /// 'hoy-dinero' y 'hoy-por-recoger' se conservan
   /// sobre sus cifras.
+  /// Una celda del pie de mes en pareja (F3H-02): la
+  /// gramática común de la banda (rótulo con su chevron de
+  /// puerta, cifra, detalle) en media rejilla.
+  Widget _celdaMesBanda({
+    required String titulo,
+    required String cifra,
+    required String detalle,
+    required VoidCallback alTocar,
+  }) {
+    return InkWell(
+      borderRadius: BorderRadius.circular(AppRadio.sm),
+      onTap: alTocar,
+      child: Padding(
+        padding: const EdgeInsets.all(AppEspacio.sm),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Text(titulo,
+                      style: AppTexto.metadato.copyWith(
+                          color: AppColores.fantasmaBarra)),
+                ),
+                const Icon(Icons.chevron_right_rounded,
+                    size: 18, color: AppColores.fantasmaBarra),
+              ],
+            ),
+            Text(cifra,
+                style: AppTexto.tituloPagina.copyWith(
+                    fontSize: 21,
+                    fontWeight: FontWeight.w800,
+                    color: AppColores.naranja)),
+            Text(detalle,
+                style: AppTexto.metadato
+                    .copyWith(color: AppColores.fantasmaBarra)),
+          ],
+        ),
+      ),
+    );
+  }
+
   Widget _bandaDinero() {
+    // 1.48 (X-13 · oro de la propuesta 4): con la base
+    // entera caída, el héroe NO pinta cifras heredadas:
+    // pinta «— · Sin leer» y su toque abre el detalle de
+    // salud. (Las filas sueltas conservan el patrón de
+    // cifra sostenida con marca de P-GES-08/51.)
+    if (_falloCarga) {
+      return Tarjeta(
+        key: const ValueKey('hoy-banda-dinero'),
+        color: AppColores.grafitoTactico,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(AppRadio.md),
+          onTap: _mostrarDetalleSalud,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text('EL DINERO',
+                  style: AppTexto.metadato.copyWith(
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: 1.1,
+                    color: AppColores.fantasmaBarra,
+                  )),
+              const SizedBox(height: AppEspacio.sm),
+              _datoBanda('Cobrado hoy', '—', AppColores.naranja,
+                  detalle: 'Sin leer'),
+            ],
+          ),
+        ),
+      );
+    }
     final hayCobrado = _cobradoHoy > 0;
     final hayPendiente = _porRecoger > 0 || _pendienteUsd > 0;
     final pct = porcentajeSaludMes(_pagaronMes, _activosMes);
@@ -4327,12 +4399,11 @@ class _HomeScreenState extends State<HomeScreen>
     final mostrarNeto =
         _pagoEntrenadoresNeto > 0 || _pagoEntrenadoresNetoSinLeer;
     final hayMes = mostrarPagaron || mostrarNeto;
-    // El pendiente con USD (dos monedas) no cabe
-    // honesto en el 38 % sin achicar la cifra
-    // protagonista: se apila, como en la 1.39 (y en
-    // pantallas < 380 dp, por la misma razón).
-    final apilado = _pendienteUsd > 0 ||
-        MediaQuery.sizeOf(context).width < 380;
+    // 1.48 (F3H-02): con alguna métrica del mes sin leer,
+    // la zona del mes colapsa a ancho completo y ninguna
+    // de sus filas navega (su reintento vive en la fila).
+    final mesSinLeer =
+        _pagaronMesSinLeer || _pagoEntrenadoresNetoSinLeer;
     return Tarjeta(
       key: const ValueKey('hoy-banda-dinero'),
       color: AppColores.grafitoTactico,
@@ -4346,68 +4417,95 @@ class _HomeScreenState extends State<HomeScreen>
                 color: AppColores.fantasmaBarra,
               )),
           const SizedBox(height: AppEspacio.sm),
-          if (hayCobrado && hayPendiente && !apilado)
-            IntrinsicHeight(
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Expanded(flex: 62, child: _cifraCobradoBanda()),
-                  const SizedBox(width: AppEspacio.md),
-                  Expanded(flex: 38, child: _cifraPendienteBanda()),
-                ],
-              ),
-            )
-          else ...[
-            if (hayCobrado) _cifraCobradoBanda(),
-            if (hayCobrado && hayPendiente)
-              const SizedBox(height: AppEspacio.sm),
-            if (hayPendiente) _cifraPendienteBanda(),
-          ],
+          // 1.48 (F3H-02): orden fijo APILADO — «Cobrado
+          // hoy» y «Por recoger» siempre a ancho completo
+          // en ese orden; fuera el modo 62/38 según ancho
+          // o USD (X-4): el ojo baja siempre igual y la
+          // geometría ya no salta por 1 dp de ancho.
+          if (hayCobrado) _cifraCobradoBanda(),
+          if (hayCobrado && hayPendiente)
+            const SizedBox(height: AppEspacio.sm),
+          if (hayPendiente) _cifraPendienteBanda(),
           if (hayMes) ...[
             const SizedBox(height: AppEspacio.sm),
             Divider(
                 height: 1,
                 color: Colors.white.withValues(alpha: 0.12)),
-            if (mostrarPagaron)
-              _filaMiniMes(
-                titulo: 'Pagaron el mes',
-                // 1.39 (Argón M1-03a): si el conteo no se
-                // pudo leer, el detalle lo dice — la
-                // cifra asentada es la última buena y no
-                // se presenta como fresca.
-                detalle: _pagaronMesSinLeer
-                    ? 'No se pudo leer el conteo del mes'
-                    : _activosMes > 0
-                        ? '${pct ?? 0} % de $_activosMes activos'
-                        : 'sin activos cargados',
-                cifra: '$_pagaronMes',
-                alTocar: () => _ir(const PagaronMesScreen()),
-                // 1.39 (Hydrogen H-11, adjudicado): sin
-                // leer, la fila ofrece reintentar la
-                // carga en su propia superficie.
-                alReintentar: _pagaronMesSinLeer
-                    ? () => _cargar(forceRefresh: true)
-                    : null,
-              ),
-            if (mostrarPagaron && mostrarNeto)
-              Divider(
-                  height: 1,
-                  indent: AppEspacio.lg,
-                  color: Colors.white.withValues(alpha: 0.12)),
-            if (mostrarNeto)
-              _filaMiniMes(
-                titulo: 'Pago de entrenadores',
-                // 1.39 (Hydrogen H-07, adjudicado): si
-                // el neto no se pudo leer, el detalle lo
-                // dice — la cifra asentada es la última
-                // buena, como la fila del conteo.
-                detalle: _pagoEntrenadoresNetoSinLeer
-                    ? 'No se pudo leer el neto del mes'
-                    : 'Estimado del mes · toca para la nómina',
-                cifra: _pagoEntrenadoresNeto <= 0
-                    ? '—'
-                    : fmtMonto(_pagoEntrenadoresNeto),
-                alTocar: () => _ir(const NominaScreen()),
+            const SizedBox(height: AppEspacio.sm),
+            if (mesSinLeer) ...[
+              // Zona colapsada: filas a ancho completo,
+              // sin navegación, cada una con su reintento
+              // en la propia fila (F2H-10: también el neto).
+              if (mostrarPagaron)
+                _filaMiniMes(
+                  titulo: 'Pagaron el mes',
+                  detalle: _pagaronMesSinLeer
+                      ? 'No se pudo leer el conteo del mes'
+                      : _activosMes > 0
+                          ? '${pct ?? 0} % de $_activosMes activos'
+                          : 'sin activos cargados',
+                  cifra: '$_pagaronMes',
+                  alTocar: null,
+                  alReintentar: _pagaronMesSinLeer
+                      ? () => _cargar(forceRefresh: true)
+                      : null,
+                ),
+              if (mostrarPagaron && mostrarNeto)
+                Divider(
+                    height: 1,
+                    indent: AppEspacio.lg,
+                    color: Colors.white.withValues(alpha: 0.12)),
+              if (mostrarNeto)
+                _filaMiniMes(
+                  titulo: 'Pago de entrenadores',
+                  detalle: _pagoEntrenadoresNetoSinLeer
+                      ? 'No se pudo leer el neto del mes'
+                      : 'Estimado del mes · toca para la nómina',
+                  cifra: _pagoEntrenadoresNeto <= 0
+                      ? '—'
+                      : fmtMonto(_pagoEntrenadoresNeto),
+                  alTocar: null,
+                  alReintentar: _pagoEntrenadoresNetoSinLeer
+                      ? () => _cargar(forceRefresh: true)
+                      : null,
+                ),
+            ] else
+              // Pie de mes en PAREJA de celdas (F3H-02):
+              // las dos cifras cortas se comparan de un
+              // vistazo y la banda baja de alto.
+              IntrinsicHeight(
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    if (mostrarPagaron)
+                      Expanded(
+                        child: _celdaMesBanda(
+                          titulo: 'Pagaron el mes',
+                          cifra: '$_pagaronMes',
+                          detalle: _activosMes > 0
+                              ? '${pct ?? 0} % de $_activosMes activos'
+                              : 'sin activos cargados',
+                          alTocar: () =>
+                              _ir(const PagaronMesScreen()),
+                        ),
+                      ),
+                    if (mostrarPagaron && mostrarNeto)
+                      Container(
+                          width: 1,
+                          color: Colors.white.withValues(alpha: 0.12)),
+                    if (mostrarNeto)
+                      Expanded(
+                        child: _celdaMesBanda(
+                          titulo: 'Pago de entrenadores',
+                          cifra: _pagoEntrenadoresNeto <= 0
+                              ? '—'
+                              : fmtMonto(_pagoEntrenadoresNeto),
+                          detalle: 'Estimado del mes',
+                          alTocar: () => _ir(const NominaScreen()),
+                        ),
+                      ),
+                  ],
+                ),
               ),
           ],
           // 1.41 (pieza 7): la zona de recogidas cierra
@@ -4657,7 +4755,7 @@ class _HomeScreenState extends State<HomeScreen>
     required String titulo,
     required String detalle,
     required String cifra,
-    required VoidCallback alTocar,
+    required VoidCallback? alTocar,
     // Reintento en la propia fila cuando su dato no se
     // pudo leer (H-11); null en el estado normal.
     VoidCallback? alReintentar,
