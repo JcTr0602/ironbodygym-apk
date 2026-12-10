@@ -135,4 +135,31 @@ void main() {
       expect(r.saldo, 3);
     });
   });
+
+  group('F1F-23 nómina sin casts que tumben la foto', () {
+    test('reverso con cliente_id en texto no lanza y parsea', () {
+      final filas = filasNominaDesdeCola(
+        ventasEspejo: const [
+          {
+            'id': 5,
+            'op_uuid': 'v5',
+            'tipo': 'dosis_sin_agua',
+            'cantidad': 1,
+            'precio_unitario': 100,
+            'cliente_id': '42',
+          },
+        ],
+        ops: const [
+          {
+            'tipo': 'revertir_venta_servicio',
+            'op_uuid': 'r1',
+            'creada_ts': '2026-12-10T09:00:00',
+            'payload': '{"venta_id": 5}',
+          },
+        ],
+      );
+      expect(filas, hasLength(1));
+      expect(filas.first['cliente_id'], 42);
+    });
+  });
 }

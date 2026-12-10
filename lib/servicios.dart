@@ -1297,7 +1297,11 @@ List<Map<String, dynamic>> filasNominaDesdeCola({
           (orig['precio_unitario'] as num?)?.toDouble() ?? 0,
       'metodo': orig['metodo'],
       'casa': orig['casa'],
-      'cliente_id': (orig['cliente_id'] as num?)?.toInt(),
+      // F1F-23: el espejo puede traer cliente_id como TEXTO:
+      // el cast a num lanzaba TypeError y tumbaba la foto
+      // de nómina entera mientras el reverso siguiera
+      // pendiente. Se parsea con el lector tolerante único.
+      'cliente_id': parseIdClienteServicio(orig['cliente_id']),
       'vendedor_id': (orig['vendedor_id'] as num?)?.toInt(),
       'registrado_por': orig['registrado_por'],
       'comision_entrenador_id': orig['comision_entrenador_id'],
