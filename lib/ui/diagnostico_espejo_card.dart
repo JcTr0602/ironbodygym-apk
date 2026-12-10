@@ -181,6 +181,19 @@ class _TarjetaDiagnosticoEspejoState
   }
 
   Future<void> _exportarBitacora() async {
+    // F2E-16: la bitácora completa es material sensible
+    // (solo dueño) y sale del teléfono: pide la misma
+    // confirmación que ya pide el reporte por WhatsApp.
+    final confirma = await DialogoApp.confirmar(
+      context,
+      titulo: 'Exportar bitácora',
+      mensaje: 'Se compartirá la bitácora COMPLETA de la '
+          'app fuera de este teléfono. Solo compártela con '
+          'quien deba revisarla.',
+      aceptar: 'Exportar',
+      icono: IconosCasa.descripcion,
+    );
+    if (confirma != true || !mounted) return;
     try {
       final (path, _) =
           await AppLog.exportar(versionApp: VersionApp.sello());
@@ -423,15 +436,22 @@ class _TarjetaDiagnosticoEspejoState
                 ),
                 if (esDueno)
                   OutlinedButton.icon(
-                    onPressed: _exportarBitacora,
+                    // F2E-16: mientras sincroniza, las
+                    // acciones vecinas se deshabilitan.
+                    onPressed:
+                        _sincronizando ? null : _exportarBitacora,
                     icon: const Icon(IconosCasa.descripcion),
                     label: const Text('Exportar bitácora'),
                   ),
-                OutlinedButton.icon(
-                  onPressed: _reportarWhatsApp,
-                  icon: const Icon(IconosCasa.chat),
-                  label: const Text('Reportar al dueño'),
-                ),
+                // F2E-16: «Reportar al dueño» no se pinta
+                // en la sesión del propio dueño.
+                if (!esDueno)
+                  OutlinedButton.icon(
+                    onPressed:
+                        _sincronizando ? null : _reportarWhatsApp,
+                    icon: const Icon(IconosCasa.chat),
+                    label: const Text('Reportar al dueño'),
+                  ),
               ],
             ),
             // Acción discreta y APARTE: declarar el vacío
@@ -450,7 +470,9 @@ class _TarjetaDiagnosticoEspejoState
                         AppColores.textoSecundario(context),
                     padding: const EdgeInsets.symmetric(
                         horizontal: AppEspacio.sm),
-                    minimumSize: const Size(0, 36),
+                    // F2E-15: fuera el mínimo expreso de
+                    // 36 dp — el área tocable es 48 dp.
+                    minimumSize: const Size(0, 48),
                   ),
                   child: const Text(
                       'Es correcto, se borraron a propósito'),
