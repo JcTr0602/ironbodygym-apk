@@ -1980,6 +1980,13 @@ class _AdminScreenState extends State<AdminScreen> {
 
   Future<void> _confirmarEntregaImpl(
       {int? trainerId, required String nombre}) async {
+    // P-GES-20 (1.48): los ids de pagos y ADELANTOS se derivan
+    // UNA sola vez ANTES del diálogo y quedan CONGELADOS para
+    // la op: antes los adelantos se releían tras el diálogo,
+    // fuera del total que el dueño había confirmado.
+    final idsCongelados =
+        await idsPendientesEntrega(trainerId: trainerId);
+    if (!mounted) return;
     final notaTexto = await showDialog<String>(
       context: context,
       builder: (ctx) => _DialogoConfirmarEntrega(nombre: nombre),
@@ -2021,7 +2028,8 @@ class _AdminScreenState extends State<AdminScreen> {
     // por entrenador). Las listas las calcula idsPendientesEntrega
     // (negocio.dart): efectivo + pendiente + Casa fuera +
     // responsable del efectivo, menos lo ya liquidado parcial.
-    final ids = await idsPendientesEntrega(trainerId: trainerId);
+    // P-GES-20: se usan los ids CONGELADOS antes del diálogo.
+    final ids = idsCongelados;
     final pagoIds = ids.pagos;
     final diarioIds = ids.diarios;
     final suplementoIds = ids.suplementos;

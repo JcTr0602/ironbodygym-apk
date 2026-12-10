@@ -688,6 +688,14 @@ class _PendienteScreenState extends State<PendienteScreen> {
     final textoMontos = mixto
         ? '${fmtMonto(totalCup)} CUP + ${fmtMonto(totalUsd)} USD'
         : '${fmtMonto(total)} $moneda';
+    // P-GES-20 (1.48): los ids de ADELANTOS se derivan ANTES del
+    // diálogo y quedan congelados para la op (antes se releían
+    // tras confirmar, fuera del total confirmado).
+    final tidPrevio = int.tryParse(trainerTelegramId);
+    final adelantosCongelados = tidPrevio == null
+        ? const <int>[]
+        : (await idsPendientesEntrega(trainerId: tidPrevio)).adelantos;
+    if (!mounted) return;
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -752,10 +760,8 @@ class _PendienteScreenState extends State<PendienteScreen> {
         // Argón Dinero #2: saldar también los adelantos de su
         // gaveta ya neteados en el total que se está
         // confirmando (pendientePorEntrenador los resta).
-        adelantoIds: tidConf == null
-            ? const []
-            : (await idsPendientesEntrega(trainerId: tidConf))
-                .adelantos,
+        // P-GES-20: los adelantos CONGELADOS antes del diálogo.
+        adelantoIds: adelantosCongelados,
         entrenadorNombre: nombre,
         trainerTelegramId: tidConf,
       );
