@@ -14452,8 +14452,12 @@ class LocalDb {
 
   /// v1.2.4 (Hark): resincronizar fotos de verdad.
   /// Vuelve a poner en cola, con el contador a cero, las fotos en 'error'
-  /// y las ya subidas ('lista') cuyo archivo local aún existe, para que se
+  /// y las ya subidas cuyo archivo local aún existe, para que se
   /// re-suban (upsert) y el puente las vuelva a vincular. Devuelve cuántas.
+  /// F1B-03 (completa a P-GES-77): el estado de subida en fotos_cola es
+  /// 'completada' (no 'lista', vocabulario de la tabla legada): sin
+  /// incluirlo, «Resincronizar fotos» jamás re-subía una foto ya subida,
+  /// contra lo que el diálogo de Ajustes promete.
   Future<int> reencolarFotos({String? tipo}) async {
     final d = await db;
     // v1.2.9+40: usa fotos_cola (la tabla nueva), no fotos_pendientes (obsoleta).
@@ -14466,7 +14470,7 @@ class LocalDb {
     // una fila 'subiendo' con lease vivo es del despachador
     // en curso, y una 'subiendo' huérfana la rescata el
     // propio despachador por vencimiento de lease.
-    var where = "estado IN ('pendiente', 'error')";
+    var where = "estado IN ('pendiente', 'error', 'completada')";
     final filas = await d.query('fotos_cola',
         columns: ['id', 'ruta_local', 'cliente_id', 'suplemento_id', 'estado'],
         where: where);
@@ -14486,7 +14490,7 @@ class LocalDb {
       }
       final path = f['ruta_local'] as String?;
       if (path == null || !await File(path).exists()) continue;
-      await d.update(
+      final afectadas = await d.update(
           'fotos_cola',
           {
             'estado': 'pendiente',
@@ -14497,9 +14501,13 @@ class LocalDb {
             'proximo_intento_en': null,
             'actualizado_en': isoHabana(ahoraHabana()), // v1.3.4 (Argón)
           },
-          where: 'id=?',
-          whereArgs: [f['id']]);
-      n++;
+          // F1B-03/F1-15-6: guarda de estado — si el despachador reclamó
+          // la fila entre la lectura y este update (p. ej. pasó a
+          // 'subiendo'), no se resetea su subida viva; solo cuenta si
+          // el update aplicó sobre el estado leído.
+          where: 'id=? AND estado=?',
+          whereArgs: [f['id'], f['estado']]);
+      if (afectadas > 0) n++;
     }
     debugPrint(
         'reencolarFotos($tipo): $n reencoladas, $huerfanas huérfanas ignoradas');
