@@ -62,9 +62,20 @@ class PerfilService {
     _syncPerfilToSupabase();
   }
 
+  /// F1F-18: cadena de serialización de las subidas de
+  /// perfil — dos guardados seguidos no corren en paralelo.
+  Future<void> _cadenaSyncPerfil = Future<void>.value();
+
   /// v1.2.2: sube móvil/carnet a Supabase (tabla sync_usuarios_perfil).
   /// No bloquea si no hay conexión; se reintenta en el próximo cambio.
-  Future<bool> _syncPerfilToSupabase() async {
+  Future<bool> _syncPerfilToSupabase() {
+    final resultado =
+        _cadenaSyncPerfil.then((_) => _syncPerfilToSupabaseInterno());
+    _cadenaSyncPerfil = resultado.then((_) {}, onError: (_) {});
+    return resultado;
+  }
+
+  Future<bool> _syncPerfilToSupabaseInterno() async {
     final p0 = await _p;
     // v1.2.4 (Hark): marca pendiente; se borra solo si la subida funciona.
     // SyncEngine.run() reintenta con [sincronizarSiPendiente].
@@ -81,7 +92,15 @@ class PerfilService {
         'carnet': carnet,
         // NOTA: updated_at lo pone el trigger en Supabase, no el teléfono
       }, onConflict: 'username');
-      await p.setBool(_key('perfil_sucio'), false);
+      // F1F-18: la bandera solo se limpia si lo subido sigue
+      // siendo la foto MÁS RECIENTE; si otro guardado llegó
+      // durante el vuelo, queda sucia y su propia subida
+      // (serializada tras esta) la asentará.
+      final p2 = await _p;
+      if (p2.getString(_key('perfil_movil')) == movil &&
+          p2.getString(_key('perfil_carnet')) == carnet) {
+        await p.setBool(_key('perfil_sucio'), false);
+      }
       return true;
     } catch (e) {
       // Sin conexión o error: se reintenta en la próxima sincronización.

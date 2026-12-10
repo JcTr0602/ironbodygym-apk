@@ -16,6 +16,7 @@
 /// quién lo pidió).
 library;
 
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'app_log.dart';
@@ -278,6 +279,9 @@ class PlanesSolicitudesService {
   static const duracionTimeoutLecturaRpc = Duration(seconds: 12);
 
   Future<List<SolicitudPlanPendiente>> pendientes({int limite = 50}) async {
+    // F1F-18: antes de listar, reintentar los cierres que
+    // quedaron marcados por un fallo anterior.
+    await reintentarCierresPlanPendientes();
     final f = _rpcInyectado;
     final res = f != null
         ? await f('plan_solicitudes_pendientes_listar',
@@ -322,10 +326,37 @@ class PlanesSolicitudesService {
   /// registra el fallo en la bitácora (o en
   /// [registrarFallo], inyectable para tests) y se
   /// devuelve false. True solo si la marca respondió.
+  /// F1F-18: cierres de solicitud cuyo RPC falló — marca
+  /// PERSISTENTE (SharedPreferences) que se reintenta en
+  /// la siguiente carga de pendientes, en vez de quedar
+  /// solo en la bitácora mientras la solicitud ya
+  /// atendida seguía saliendo pendiente.
+  static const _kCierresPendientes = 'plan_cierres_pendientes';
+
+  Future<Set<String>> _cierresPendientes() async {
+    try {
+      final p = await SharedPreferences.getInstance();
+      return (p.getStringList(_kCierresPendientes) ?? const []).toSet();
+    } catch (_) {
+      return {};
+    }
+  }
+
+  Future<void> _guardarCierresPendientes(Set<String> ids) async {
+    try {
+      final p = await SharedPreferences.getInstance();
+      await p.setStringList(_kCierresPendientes, ids.toList());
+    } catch (_) {}
+  }
+
   Future<bool> intentarMarcarAtendidaCliente(String clienteId,
       {void Function(Object error)? registrarFallo}) async {
     try {
       await marcarAtendidaCliente(clienteId);
+      final pendientes = await _cierresPendientes();
+      if (pendientes.remove(clienteId)) {
+        await _guardarCierresPendientes(pendientes);
+      }
       return true;
     } catch (e) {
       if (registrarFallo != null) {
@@ -334,8 +365,27 @@ class PlanesSolicitudesService {
         AppLog.error('planes_solicitudes', 'marcar_atendida_fallo',
             d: '$e');
       }
+      final pendientes = await _cierresPendientes();
+      pendientes.add(clienteId);
+      await _guardarCierresPendientes(pendientes);
       return false;
     }
+  }
+
+  /// F1F-18: reintenta los cierres marcados; devuelve
+  /// cuántos se asentaron. Se invoca al cargar pendientes.
+  Future<int> reintentarCierresPlanPendientes() async {
+    final pendientes = await _cierresPendientes();
+    var asentados = 0;
+    for (final id in pendientes.toList()) {
+      try {
+        await marcarAtendidaCliente(id);
+        pendientes.remove(id);
+        asentados++;
+      } catch (_) {}
+    }
+    if (asentados > 0) await _guardarCierresPendientes(pendientes);
+    return asentados;
   }
 
   // ==========================================================
