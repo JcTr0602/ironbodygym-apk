@@ -393,10 +393,10 @@ class _CierreMesScreenState extends State<CierreMesScreen> {
                       textAlign: TextAlign.center,
                     ),
                     const SizedBox(height: AppEspacio.sm),
-                    const FilledButton.icon(
+                    FilledButton.icon(
                       onPressed: null,
-                      icon: Icon(Icons.lock_rounded),
-                      label: Text('Marcar mes como cerrado'),
+                      icon: const Icon(Icons.lock_rounded),
+                      label: const Text('Marcar mes como cerrado'),
                     ),
                   ],
                 ],
