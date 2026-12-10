@@ -262,7 +262,10 @@ class CabeceraMarco extends StatelessWidget {
                 ctx, Icons.monitor_heart_rounded, 'Diagnóstico')),
         PopupMenuItem(
             value: 'ayuda',
-            child: _filaMenu(ctx, Icons.help_outline_rounded, 'Ayuda')),
+            // 1.48 (F2S-19): «Ayuda» con el glifo RELLENO,
+            // como su lista — el de contorno era de otra
+            // familia visual.
+            child: _filaMenu(ctx, Icons.help_rounded, 'Ayuda')),
         // 1.44: enlace PERMANENTE a la habitación del
         // actualizador desde la cuenta — hasta la 1.43
         // solo se llegaba por la banda de aviso o
@@ -272,10 +275,35 @@ class CabeceraMarco extends StatelessWidget {
             value: 'actualizaciones',
             child: _filaMenu(ctx, Icons.system_update_rounded,
                 'Actualizaciones')),
+        // 1.48 (F2S-19): UN solo control de luz en la
+        // casa y se llama como el interruptor de la
+        // cabecera — «Modo Sol», con su sol y su marca de
+        // estado (antes el menú decía «Tema claro/oscuro»
+        // con otro glifo: dos nombres para lo mismo). El
+        // valor de acción 'tema' no cambia.
         PopupMenuItem(
-            value: 'tema',
-            child: _filaMenu(
-                ctx, Icons.brightness_6_rounded, 'Tema claro/oscuro')),
+          value: 'tema',
+          child: ValueListenableBuilder<bool>(
+            valueListenable: ThemeController.modoSol,
+            builder: (_, sol, __) => Row(
+              children: [
+                IconoModuloBadge.naranja(Icons.wb_sunny_rounded,
+                    tamanoIcono: 19),
+                const SizedBox(width: AppEspacio.md),
+                Flexible(
+                  child: Text('Modo Sol',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: AppTexto.cuerpo),
+                ),
+                const SizedBox(width: AppEspacio.sm),
+                Text(sol ? 'Activado' : 'Desactivado',
+                    style: AppTexto.metadato.copyWith(
+                        color: AppColores.textoSecundario(ctx))),
+              ],
+            ),
+          ),
+        ),
         const PopupMenuDivider(),
         PopupMenuItem(
             value: 'salir',
@@ -574,6 +602,12 @@ class BarraPilares extends StatelessWidget {
                                 activo != i
                             ? urgencias
                             : 0,
+                        // 1.48 (F2S-19): el conteo
+                        // semántico va SIEMPRE, también
+                        // con la insignia visual suprimida
+                        // en el pilar activo.
+                        conteoSemantico:
+                            destinos[i].conInsignia ? urgencias : 0,
                         // 1.35 (UI-02): cambiar de pilar se
                         // siente (selección).
                         onTap: () {
@@ -601,6 +635,13 @@ class _DestinoGrafito extends StatelessWidget {
   final bool activo;
   final bool reducido;
   final int insignia;
+
+  /// 1.48 (F2S-19): el conteo que la etiqueta semántica
+  /// anuncia SIEMPRE — la insignia visual se suprime en
+  /// el pilar activo (HOME-D9), pero el lector de
+  /// pantalla no pierde las urgencias por estar ya en
+  /// Mostrador.
+  final int conteoSemantico;
   final VoidCallback onTap;
 
   const _DestinoGrafito({
@@ -611,6 +652,7 @@ class _DestinoGrafito extends StatelessWidget {
     required this.activo,
     required this.reducido,
     required this.insignia,
+    this.conteoSemantico = 0,
     required this.onTap,
   });
 
@@ -635,7 +677,9 @@ class _DestinoGrafito extends StatelessWidget {
     return Semantics(
       button: true,
       selected: activo,
-      label: etiqueta,
+      label: conteoSemantico > 0
+          ? '$etiqueta, $conteoSemantico urgencias'
+          : etiqueta,
       child: InkWell(
         onTap: onTap,
         borderRadius: BorderRadius.circular(AppRadio.xl),
@@ -864,7 +908,7 @@ class DockMostrador extends StatelessWidget {
                   flex: 100),
               const SizedBox(width: 2),
             ],
-            accion('dock-servicio', Icons.science_rounded, 'Servicio',
+            accion('dock-servicio', IconosCasa.servicio, 'Servicio',
                 onServicio,
                 flex: esDueno ? 100 : 1),
             const SizedBox(width: 2),

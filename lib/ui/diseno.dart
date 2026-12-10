@@ -1342,7 +1342,15 @@ abstract final class IconosCasa {
   static const error = Icons.error_outline_rounded;
   static const aviso = Icons.warning_amber_rounded;
   static const info = Icons.info_rounded;
-  static const pendiente = Icons.schedule_rounded;
+  // 1.48 (F2S-19): «pendiente» deja el reloj — el reloj
+  // es de «vencimiento» (un icono, un significado); lo
+  // pendiente por hacer lleva la lista con reloj.
+  static const pendiente = Icons.pending_actions_rounded;
+
+  /// 1.48 (F2S-19): el glifo del Servicio del Dock — la
+  /// bandeja de servicio; la barra «Tienda» conserva su
+  /// matraz (science): un icono, un significado.
+  static const servicio = Icons.room_service_rounded;
   static const calendario = Icons.calendar_month_rounded;
   static const compartir = Icons.share_rounded;
   static const descargar = Icons.download_rounded;
