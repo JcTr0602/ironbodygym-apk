@@ -422,9 +422,12 @@ class _PanelCandadoScreenState extends State<PanelCandadoScreen> {
                               context))),
                 ),
                 // BotonSecundario es de ancho completo:
-                // en la fila va acotado, como antes.
-                SizedBox(
-                  width: 128,
+                // en la fila va acotado. F2E-30: sin ancho
+                // fijo de 128 dp — la cota crece con la
+                // escala de letra del sistema.
+                ConstrainedBox(
+                  constraints: const BoxConstraints(
+                      minWidth: 128, maxWidth: 220),
                   child: BotonSecundario(
                     texto: 'Quitar',
                     icono: Icons.lock_open_rounded,
