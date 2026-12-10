@@ -150,6 +150,10 @@ List<MesLibroAdelantos> libroAdelantos({
 /// ids al confirmar una entrega (idsPendientesEntrega): ambas
 /// deben decidir con el origen EFECTIVO, no con el del espejo
 /// (Argón Dinero #5; Panel final 1.21, Terra por Zen).
+/// F1D-17: flag tolerante unico (1/true/'1' = si).
+bool flagToleranteF1D(Object? v) =>
+    v == 1 || v == true || v == '1' || v == 'true';
+
 ({Map<int, Map<String, dynamic>> correcciones, Set<int> anuladosEnCola})
     overlayAdelantosEnCola(List<Map<String, dynamic>> opsPendientes) {
   final correcciones = <int, Map<String, dynamic>>{};
@@ -163,7 +167,7 @@ List<MesLibroAdelantos> libroAdelantos({
     try {
       final p = jsonDecode(op['payload'] as String)
           as Map<String, dynamic>;
-      final id = (p['adelanto_id'] as num?)?.toInt();
+      final id = SyncEngine.enteroTolerante(p['adelanto_id']);
       if (id == null) continue;
       if (tipo == 'corregir_origen_adelanto') {
         correcciones[id] = p;
@@ -203,8 +207,8 @@ List<({int id, double monto})> adelantosEspejoQueDescuentan({
   final overlay = overlayAdelantosEnCola(opsPendientes);
   final out = <({int id, double monto})>[];
   for (final a in espejo) {
-    if ((a['en_pendiente'] as num?)?.toInt() != 1) continue;
-    final id = (a['id'] as num?)?.toInt();
+    if (!flagToleranteF1D(a['en_pendiente'])) continue;
+    final id = SyncEngine.enteroTolerante(a['id']);
     if (id == null) continue;
     if (overlay.anuladosEnCola.contains(id)) continue;
     final corr = overlay.correcciones[id];
@@ -320,12 +324,12 @@ class AdelantosService {
         final p = jsonDecode(op['payload'] as String)
             as Map<String, dynamic>;
         if (op['tipo'] == 'anular_adelanto') {
-          final id = (p['adelanto_id'] as num?)?.toInt();
+          final id = SyncEngine.enteroTolerante(p['adelanto_id']);
           if (id != null) anulacionesPendientes.add(id);
         } else if (op['tipo'] == 'corregir_origen_adelanto') {
           // Argón Dinero #5: la fila muestra el origen EFECTIVO
           // y la marca que bloquea una segunda corrección.
-          final id = (p['adelanto_id'] as num?)?.toInt();
+          final id = SyncEngine.enteroTolerante(p['adelanto_id']);
           if (id != null) correccionesPendientes[id] = p;
         } else if (op['tipo'] == 'registrar_adelanto' &&
             '${p['entrenador']}' == entrenadorId &&
@@ -355,7 +359,7 @@ class AdelantosService {
       } catch (_) {}
     }
     for (final f in filas) {
-      final id = (f['id'] as num?)?.toInt();
+      final id = SyncEngine.enteroTolerante(f['id']);
       if (id != null && anulacionesPendientes.contains(id)) {
         f['anulacion_pendiente'] = 1;
       }
