@@ -2773,6 +2773,29 @@ Future<Set<String>> idsCubiertosLibroC1(int? telegramId,
   // unión local+espejo seguiría contando los ids de una
   // recogida ya anulada en este teléfono.
   final anuladasLocales = <String>{};
+  // 1.48 (DIN-B-02): el espejo se lee PRIMERO para conocer
+  // los uuids que YA bajaron en forma anulada (anulación
+  // aplicada en el servidor desde otro teléfono o el bot).
+  // Sin esta simetría, la fila local viva de ese uuid seguía
+  // aportando sus ids como cubiertos: contribucionLibroC1
+  // ya dejaba ganar al espejo anulado (la contribución caía
+  // a 0), pero el FIFO no podía volver a seleccionar el
+  // cobro restaurado en este teléfono.
+  final espejo = <Map<String, dynamic>>[];
+  final anuladasEspejo = <String>{};
+  try {
+    for (final e in await LocalDb.instance.allMirrorEntregas()) {
+      if (LocalDb.normalizarTelegramId(e['entrenador_telegram_id']) !=
+          telegramId) {
+        continue;
+      }
+      espejo.add(e);
+      if (entregaC1Anulada(e)) {
+        final uuid = '${e['op_uuid'] ?? e['id'] ?? ''}';
+        if (uuid.isNotEmpty) anuladasEspejo.add(uuid);
+      }
+    }
+  } catch (_) {}
   try {
     final d = await LocalDb.instance.db;
     final locales = await d.query('entregas_efectivo',
@@ -2784,19 +2807,20 @@ Future<Set<String>> idsCubiertosLibroC1(int? telegramId,
       }
       // 1.38: solo cubren los ids de las filas de ESTA moneda.
       if (LocalDb.monedaDe(f) != moneda) continue;
+      // DIN-B-02: si el espejo ya trae este uuid anulado, la
+      // fila local viva NO cubre: sus ids vuelven a ser
+      // seleccionables por el FIFO.
+      final uuid = '${f['op_uuid'] ?? ''}';
+      if (anuladasEspejo.contains(uuid)) continue;
       agregar(f['op_ids_json']);
     }
   } catch (_) {}
   try {
-    for (final e
-        in await LocalDb.instance.allMirrorEntregas()) {
-      if (LocalDb.normalizarTelegramId(e['entrenador_telegram_id']) ==
-          telegramId) {
-        final uuid = '${e['op_uuid'] ?? e['id'] ?? ''}';
-        if (anuladasLocales.contains(uuid)) continue;
-        if (LocalDb.monedaDe(e) != moneda) continue;
-        agregar(e['op_ids_json']);
-      }
+    for (final e in espejo) {
+      final uuid = '${e['op_uuid'] ?? e['id'] ?? ''}';
+      if (anuladasLocales.contains(uuid)) continue;
+      if (LocalDb.monedaDe(e) != moneda) continue;
+      agregar(e['op_ids_json']);
     }
   } catch (_) {}
   return cubiertos;

@@ -144,4 +144,81 @@ void main() {
     });
   });
 
+  group('DIN-B-02 · anulación que llega solo por espejo', () {
+    late Database db;
+    setUp(() async {
+      db = await _abrirDbVacia();
+      await _limpiar(db);
+    });
+
+    Future<void> sembrarLocalViva() async {
+      await db.insert('entregas_efectivo', {
+        'op_uuid': 'ent-b02',
+        'entrenador_telegram_id': _tid,
+        'monto_entregado': 2000,
+        'fecha_habana': '2026-11-19',
+        'autor_dueno_id': 735772141,
+        'creada_ts': '2026-11-19T10:00:00',
+        'op_ids_json': jsonEncode({
+          'pagos': [501],
+          'pagos_diarios': [],
+          'ventas_suplementos': [],
+          'servicio_ventas': [],
+        }),
+        'resto_sin_ids': 0,
+      });
+    }
+
+    test('sin espejo anulado, la fila local viva sí cubre',
+        () async {
+      await sembrarLocalViva();
+      final cubiertos = await idsCubiertosLibroC1(_tid);
+      expect(cubiertos, contains('pagos:501'));
+    });
+
+    test(
+        'con el espejo en forma anulada, la fila local viva deja '
+        'de cubrir y el pago vuelve al FIFO', () async {
+      await sembrarLocalViva();
+      // La anulación se aplicó en el servidor (otro teléfono):
+      // el espejo baja la forma anulada exacta (monto vivo,
+      // resto 0, las 4 listas vacías).
+      await _espejoEntrega(db,
+          id: 2,
+          opUuid: 'ent-b02',
+          opIdsJson: jsonEncode({
+            'pagos': [],
+            'pagos_diarios': [],
+            'ventas_suplementos': [],
+            'servicio_ventas': [],
+          }),
+          resto: 0,
+          monto: 2000);
+      final cubiertos = await idsCubiertosLibroC1(_tid);
+      expect(cubiertos, isNot(contains('pagos:501')),
+          reason: 'el espejo anulado gana sobre la fila local '
+              'viva, igual que en contribucionLibroC1');
+      // Y el consumidor real: el pago restaurado vuelve a ser
+      // seleccionable para componer una nueva recogida.
+      await db.insert('pagos', {
+        'id': 501,
+        'data': jsonEncode({
+          'id': 501,
+          'monto': 2000,
+          'metodo': 'efectivo',
+          'entregado': 0,
+          'fecha': '2026-11-18',
+          'telegram_user_id': _tid,
+        }),
+        'sync_seq': 501,
+        'fecha': '2026-11-18',
+        'cliente_id': 7,
+        'telegram_user_id': _tid,
+        'metodo': 'efectivo',
+      });
+      final filas = await filasPendientesCupFifo(_tid);
+      expect(filas.map((f) => '${f.tabla}:${f.id}'),
+          contains('pagos:501'));
+    });
+  });
 }
