@@ -266,11 +266,20 @@ class ColaPrecargaFotos {
   }
 
   Future<File?> _descargarUna(String ruta) async {
+    // F1E-15: generación de limpieza al salir (ver
+    // limpiarTodo).
+    final genSalida = _generacionLimpieza;
     File? f;
     try {
       f = await _descargador(ruta, timeoutDescarga);
     } catch (_) {
       f = null;
+    }
+    if (_generacionLimpieza != genSalida) {
+      // La limpieza total ocurrió en vuelo: el resultado
+      // (éxito o fallo) pertenece a la sesión saliente y no
+      // deja rastro en la nueva.
+      return f;
     }
     if (f != null) {
       registrarAterrizaje(ruta);
@@ -617,30 +626,48 @@ class FotoCache {
   /// para saber si la variante nueva está en disco DE
   /// VERDAD (con la caída, la vieja haría las veces de
   /// nueva y la diferida se cancelaría antes de tiempo).
+  /// F1E-15: longitud de un archivo que puede desaparecer
+  /// entre el exists() y el length() (LRU o invalidación
+  /// concurrente): el FileSystemException se convierte en
+  /// «no usable» (-1) en vez de subir por enCache/obtener
+  /// como un fallo de la pantalla.
+  Future<int> _longitudSegura(File f) async {
+    try {
+      if (!await f.exists()) return -1;
+      return await f.length();
+    } on FileSystemException {
+      return -1;
+    }
+  }
+
   Future<File?> _enCacheDirecto(String? storagePath) async {
     if (storagePath == null || storagePath.isEmpty) return null;
     final mem = _memoria[storagePath];
-    if (mem != null && await mem.exists()) {
+    if (mem != null) {
       // Argón #8-6: un caché truncado (0 bytes) no vale: forzar
       // re-descarga en vez de devolverlo siempre.
-      if (await mem.length() > 0) {
+      final largoMem = await _longitudSegura(mem);
+      if (largoMem > 0) {
         _recordar(storagePath, mem); // LRU 3ª#7: uso = más reciente.
         await _tocar(mem);
         return mem;
       }
-      _memoria.remove(storagePath);
-      try {
-        await mem.delete();
-      } catch (_) {}
+      if (largoMem == 0) {
+        _memoria.remove(storagePath);
+        try {
+          await mem.delete();
+        } catch (_) {}
+      }
     }
     final d = await _dir();
     final f = _archivoCache(d, storagePath);
-    if (await f.exists()) {
-      if (await f.length() > 0) {
-        _recordar(storagePath, f);
-        await _tocar(f);
-        return f;
-      }
+    final largoF = await _longitudSegura(f);
+    if (largoF > 0) {
+      _recordar(storagePath, f);
+      await _tocar(f);
+      return f;
+    }
+    if (largoF == 0) {
       try {
         await f.delete();
       } catch (_) {}
@@ -682,10 +709,20 @@ class FotoCache {
   /// y alimenta su caché negativa si falla (las listas no
   /// deben reintentar tras el fallo de la ficha).
   Future<File?> obtener(String? storagePath) async {
-    final ya = await enCache(storagePath);
-    if (ya != null || storagePath == null || storagePath.isEmpty) {
-      return ya;
-    }
+    if (storagePath == null || storagePath.isEmpty) return null;
+    // F1E-16: la descarga deliberada (la ficha) comprueba
+    // la ruta EXACTA primero. enCache cae a la variante
+    // preservada por la invalidación diferida: si el
+    // servidor promovió la foto de display a original, la
+    // ficha recibía la display PARA SIEMPRE y la original
+    // nunca se descargaba — contra el contrato de
+    // enCacheParaLista («la descarga deliberada sigue
+    // trayendo la ruta pedida tal cual»). La copia
+    // preservada solo vale como respaldo si la descarga
+    // de la pedida falla.
+    final directo = await _enCacheDirecto(storagePath);
+    if (directo != null) return directo;
+    final preservada = await enCache(storagePath);
     final f = await _descargaCompartida(storagePath,
         timeout: const Duration(seconds: 30));
     if (f != null) {
@@ -693,11 +730,13 @@ class FotoCache {
       // en la cola (limpia el fallo y abre la ventana de
       // aterrizaje: las listas no la re-descargan).
       _colaPrecarga.registrarAterrizaje(storagePath);
-    } else if (!_fallo401.contains(storagePath)) {
+      return f;
+    }
+    if (!_fallo401.contains(storagePath)) {
       // IMP-18: un 401 no castiga la ruta.
       _colaPrecarga.registrarFallo(storagePath);
     }
-    return f;
+    return preservada;
   }
 
   /// Descarga compartida en vuelo: si la ruta ya se está
