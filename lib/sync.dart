@@ -4658,10 +4658,14 @@ class SyncEngine {
           // Panel campo Recargar (2026-11-03): los conteos de
           // la rama de incidencias también alimentan n (antes
           // bajados salía 0 aunque bajaran incidencias).
-          n += await _pullTiposIncidencia();
-          n += await _pullIncidencias();
-          n += await _pullIncidenciasComentarios();
-          n += await _pullIncidenciasFotos();
+          // 1.48 (F1C-08): los pulls de incidencias del alcance
+          // corren con el MISMO corte que la bajada (antes solo
+          // _download lo recibía y las cuatro sub-bajadas
+          // paginaban sin presupuesto).
+          n += await _pullTiposIncidencia(corte: corteScope);
+          n += await _pullIncidencias(corte: corteScope);
+          n += await _pullIncidenciasComentarios(corte: corteScope);
+          n += await _pullIncidenciasFotos(corte: corteScope);
           // Argón 1.21 (pregunta 1): NO se llama a
           // _pullIncidenciasHistorial(): la tabla
           // sync_incidencias_historial no existe en Supabase y
@@ -4902,7 +4906,13 @@ class SyncEngine {
       // alcance dejó ops golpeadas (sincronizarScope, el
       // llamador booleano, ya no anuncia éxito en ese caso).
       // 1.39 (M4A-01): y si la bajada no confirmó el cursor.
-      parcial: fallidasScope > 0 || !pushLimpioScope || !seqScopeOk,
+      // 1.48 (F1C-08): y si el ciclo se CORTÓ por lock — antes
+      // el corte no tocaba ninguna de las tres señales y el
+      // wrapper booleano devolvía true contra su contrato.
+      parcial: cortadoScope ||
+          fallidasScope > 0 ||
+          !pushLimpioScope ||
+          !seqScopeOk,
       fallidas: fallidasScope,
     );
   }
