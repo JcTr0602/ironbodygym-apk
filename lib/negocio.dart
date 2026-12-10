@@ -7143,8 +7143,8 @@ String _isoDia(DateTime d) =>
 
 /// Total cobrado ayer (mensualidades + diarios). Mejora 7 del Home.
 Future<double> cobradoAyer() async {
-  final ayer = _isoDia(
-      ahoraHabana().subtract(const Duration(days: 1)));
+  // F1A-15 (1.48): ayer por aritmética de calendario ISO.
+  final ayer = sumarDiasIso(_hoyIso(), -1);
   double total = 0;
   // Ronda 3-9 #7: servicios del día. Casa nunca suma (extensión
   // del #2: misma clase de bug que las 9 funciones ordenadas).
@@ -7261,10 +7261,12 @@ Future<int?> antiguedadPendiente({int? telegramId}) async {
     considera((v['creada_en'] ?? v['fecha']) as String?);
   }
   if (masVieja == null) return null;
+  // F1A-15: diferencia entre FECHAS (UTC), no entre instantes
+  // locales: cruzar un cambio de hora no mueve la antigüedad.
   final hoy = ahoraHabana();
-  return DateTime(hoy.year, hoy.month, hoy.day)
-      .difference(
-          DateTime(masVieja!.year, masVieja!.month, masVieja!.day))
+  return DateTime.utc(hoy.year, hoy.month, hoy.day)
+      .difference(DateTime.utc(
+          masVieja!.year, masVieja!.month, masVieja!.day))
       .inDays;
 }
 
@@ -7350,9 +7352,9 @@ String _diaEntrega(Map<String, dynamic> p) {
 /// Mejora 16 del Home.
 Future<Map<String, dynamic>> resumenSemanal() async {
   final hoy = ahoraHabana();
-  final lunes =
-      hoy.subtract(Duration(days: hoy.weekday - 1));
-  final inicio = _isoDia(DateTime(lunes.year, lunes.month, lunes.day));
+  // F1A-15: el lunes por aritmética de calendario ISO, sin
+  // restar Duration de 24 h al wall-clock.
+  final inicio = sumarDiasIso(_hoyIso(), -(hoy.weekday - 1));
   double cobrado = 0;
   // Ronda 3-9 #7: servicios de la semana. Casa nunca suma
   // (extensión del #2, misma clase de bug).
@@ -9688,7 +9690,11 @@ Future<List<Map<String, dynamic>>> rankingEntrenadores() async {
 
 /// v1.0.15: clientes inactivos (pagado_hasta vencido hace 90+ días).
 Future<int> inactivosCount() async {
-  final limite = ahoraHabana().subtract(const Duration(days: 90));
+  // F1A-15 (1.48): comparación por FECHA calendario — inactivo si
+  // venció ANTES de hoy−90 (la cohorte de exactamente hoy−90 aún
+  // está dentro de su día 90; con instantes se contaba desde las
+  // 00:00 de ese día).
+  final limiteIso = sumarDiasIso(_hoyIso(), -90);
   int c = 0;
   for (final cl in await LocalDb.instance.allMirror('clientes')) {
     try {
@@ -9698,10 +9704,9 @@ Future<int> inactivosCount() async {
       // v1.7.0: la Cuenta a la Casa no cuenta como inactiva por
       // vencimiento (no tiene vencimiento).
       if (esCuentaCasa(cl)) continue;
-      final ph = '${cl['pagado_hasta'] ?? ''}';
-      if (ph.length < 10) continue;
-      final v = DateTime.parse(ph.substring(0, 10));
-      if (v.isBefore(limite)) c++;
+      final ph = fechaNegocioHabana(cl['pagado_hasta']);
+      if (ph.isEmpty) continue;
+      if (ph.compareTo(limiteIso) < 0) c++;
     } catch (_) {}
   }
   return c;
