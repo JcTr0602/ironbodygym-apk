@@ -746,6 +746,10 @@ class _ReportesPlusScreenState extends State<ReportesPlusScreen> {
           // pantallas de la zona — la variante grande era un
           // cartel invasivo para un estado (Reglas 2 y 10).
           const SyncBanner(compact: true),
+          // 1.48 F3B-23: cabecera FIJA de la bandeja — el
+          // total pendiente no se va con el scroll.
+          if (!_cargando && _error == null && _reportes.isNotEmpty)
+            _cabeceraFija(),
           Expanded(
             // 1.36 H-C3 (136-1042, GF-078): los estados se
             // cruzan con la animación de la casa.
@@ -758,6 +762,55 @@ class _ReportesPlusScreenState extends State<ReportesPlusScreen> {
               child: _cuerpo(),
             ),
           ),
+        ],
+      ),
+    );
+  }
+
+  /// 1.48 F3B-23: la cabecera fija «n pendientes · total»
+  /// de la bandeja. El tiempo restante SOLO aparece si la
+  /// ventana más urgente aprieta (≤ 2 h, ver
+  /// [ventanaPlusAprieta]): con margen, el plazo vive en
+  /// cada tarjeta y la cabecera no grita.
+  Widget _cabeceraFija() {
+    final ahora = ahoraHabana();
+    final resto = restoVentanaMasUrgentePlus(_reportes, ahora);
+    final aprieta = ventanaPlusAprieta(resto);
+    // La lista está ordenada por ventana (D3): el primero
+    // es el más urgente y su rótulo de plazo es el de la
+    // cabecera.
+    final urgente = aprieta && _reportes.isNotEmpty
+        ? textoQuedanParaDecidirPlus(
+            creadoEn: _reportes.first.creadoEn,
+            ahora: ahora,
+            expiraEn: _reportes.first.cotizacionExpiraEn)
+        : null;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(
+          AppEspacio.lg, AppEspacio.sm, AppEspacio.lg, 0),
+      child: Row(
+        children: [
+          Expanded(
+            child: Text(
+              _reportes.length == 1
+                  ? '1 reporte por decidir · '
+                      '${fmtMonto(_totalPendiente)} CUP'
+                  : '${_reportes.length} reportes por decidir · '
+                      '${fmtMonto(_totalPendiente)} CUP',
+              style: AppTexto.titulo,
+            ),
+          ),
+          if (urgente != null) ...[
+            const Icon(Icons.timer_rounded,
+                size: 16, color: AppColores.alerta),
+            const SizedBox(width: AppEspacio.xs),
+            Flexible(
+              child: Text(urgente,
+                  style: AppTexto.metadato.copyWith(
+                      color: AppColores.alerta,
+                      fontWeight: FontWeight.w600)),
+            ),
+          ],
         ],
       ),
     );
@@ -825,24 +878,10 @@ class _ReportesPlusScreenState extends State<ReportesPlusScreen> {
                 ),
               ),
             ),
-          // 1.42 INV-BANDEJA (F2): el total de pendientes,
-          // sin corte silencioso — pendientes() ya pagina
-          // hasta agotar, así que la cifra es el total real.
-          if (_reportes.isNotEmpty)
-            Padding(
-              padding: const EdgeInsets.only(bottom: AppEspacio.md),
-              // F2D-18 (076-14): el agregado lleva la cifra
-              // principal — el total pendiente en CUP, sin
-              // que el dueño tenga que sumar tarjetas.
-              child: Text(
-                _reportes.length == 1
-                    ? '1 reporte por decidir · '
-                        '${fmtMonto(_totalPendiente)} CUP'
-                    : '${_reportes.length} reportes por decidir · '
-                        '${fmtMonto(_totalPendiente)} CUP',
-                style: AppTexto.titulo,
-              ),
-            ),
+          // 1.42 INV-BANDEJA (F2) + F2D-18: el total de
+          // pendientes vive desde 1.48 F3B-23 en la cabecera
+          // FIJA sobre la lista (ver _cabeceraFija), no en
+          // el scroll.
           if (_reportes.isEmpty)
             // 1.42 INV-BANDEJA (D8): al vaciar la bandeja
             // decidiendo, el cierre es positivo y con cifra,
@@ -1096,16 +1135,15 @@ class _ReportesPlusScreenState extends State<ReportesPlusScreen> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Row(
-              children: [
-                Expanded(
-                  child: Text(r.nombre, style: AppTexto.titulo),
-                ),
-                Text('${fmtMonto(r.monto)} CUP',
-                    style: AppTexto.titulo.copyWith(
-                        color: AppColores.naranja)),
-              ],
-            ),
+            // 1.48 F3B-23: la persona manda en la primera
+            // línea y el importe es el HÉROE de la tarjeta
+            // (display pequeño, naranja de la casa) en la
+            // suya — decidir es mirar primero cuánto es.
+            Text(r.nombre, style: AppTexto.titulo),
+            const SizedBox(height: AppEspacio.xs),
+            Text('${fmtMonto(r.monto)} CUP',
+                style: AppTexto.displayPequeno
+                    .copyWith(color: AppColores.naranja)),
             const SizedBox(height: AppEspacio.xs),
             // PLUS-IMPL-5: el TIPO de la operación y el
             // historial del invitado, de un vistazo — una

@@ -886,6 +886,17 @@ class _PanelPermisosState extends State<PanelPermisos> {
                   spacing: AppEspacio.md,
                   runSpacing: AppEspacio.xs,
                   children: [
+                    // 1.48 F3B-25: persona primero — el
+                    // PENDIENTE urgente abre la fila viva,
+                    // antes que turno y sync (metadatos).
+                    if ((_pendientePorTid[ent.telegramId] ?? 0) > 0)
+                      _datoVivo(
+                        Icons.payments_rounded,
+                        // F2D-37 (086-03): el pendiente con
+                        // formato de dinero de la casa.
+                        'Pendiente a entregar: '
+                        '${fmtMonto(_pendientePorTid[ent.telegramId]!)} CUP',
+                      ),
                     if (_enTurnoHoy.contains(ent.telegramId))
                       _datoVivo(
                         Icons.schedule_rounded,
@@ -895,14 +906,6 @@ class _PanelPermisosState extends State<PanelPermisos> {
                       _datoVivo(
                         Icons.sync_rounded,
                         _syncPorTid[ent.telegramId]!,
-                      ),
-                    if ((_pendientePorTid[ent.telegramId] ?? 0) > 0)
-                      _datoVivo(
-                        Icons.payments_rounded,
-                        // F2D-37 (086-03): el pendiente con
-                        // formato de dinero de la casa.
-                        'Pendiente a entregar: '
-                        '${fmtMonto(_pendientePorTid[ent.telegramId]!)} CUP',
                       ),
                   ],
                 ),

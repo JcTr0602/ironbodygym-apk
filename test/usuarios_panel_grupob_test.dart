@@ -189,7 +189,7 @@ void main() {
         await tester.pumpWidget(
             const MaterialApp(home: UsuariosScreen()));
         await _pumps(tester);
-        await tester.tap(find.text('Crear'));
+        await tester.tap(find.text('Crear usuario'));
         await _pumpsHasta(tester, find.text('Crear usuario APK'));
         expect(find.text('Crear usuario APK'), findsOneWidget);
         await tester.enterText(
