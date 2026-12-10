@@ -614,6 +614,9 @@ class _SeccionAjustesScreenState extends State<SeccionAjustesScreen> {
                             ? null
                             : AppColores.textoSecundario(context))),
                 subtitle: Text(
+                    // P-GES-18 (1.48): el estado del tipo se dice
+                    // con PALABRA, no solo con el interruptor.
+                    '${t.activo ? 'Activo' : 'Inactivo'} · '
                     '${fmtMonto(t.monto)} CUP · ${t.dias} días'
                     '${t.soloMenores ? ' · solo menores' : ''}',
                     // 1.36 H-B3 (136-825): la fila inactiva
@@ -914,6 +917,16 @@ class _SeccionGastosScreenState extends State<SeccionGastosScreen> {
             (g['anulado'] == true
                 ? 0
                 : ((g['monto'] as num?)?.toDouble() ?? 0)));
+    // P-GES-18 (1.48): el total se calcula sobre lo MOSTRADO
+    // también al buscar (antes la búsqueda dejaba la pantalla
+    // sin total y el del mes seguía siendo el titular).
+    final totalVisibles = visibles.fold<double>(
+        0,
+        (a, g) =>
+            a +
+            (g['anulado'] == true
+                ? 0
+                : ((g['monto'] as num?)?.toDouble() ?? 0)));
     final fijos = _fijosFaltantes(delMes);
     final lista = ListView(
         padding: const EdgeInsets.all(AppEspacio.lg),
@@ -974,19 +987,20 @@ class _SeccionGastosScreenState extends State<SeccionGastosScreen> {
               buscando
                   ? 'Resultados de la búsqueda'
                   : 'Gastos de ${nombreMesDePref(_prefMes)}', [
-            if (!buscando && delMes.isNotEmpty) ...[
+            if (visibles.isNotEmpty) ...[
               Padding(
                 padding: const EdgeInsets.only(bottom: AppEspacio.sm),
                 child: Row(
                   children: [
                     Expanded(
                       child: Text(
-                        '${delMes.length} gasto${delMes.length == 1 ? '' : 's'}',
+                        '${visibles.length} gasto${visibles.length == 1 ? '' : 's'}'
+                        '${buscando ? ' en la búsqueda' : ''}',
                         style: AppTexto.secundario,
                       ),
                     ),
                     Text(
-                      '${fmtMonto(totalMes)} CUP',
+                      '${fmtMonto(buscando ? totalVisibles : totalMes)} CUP',
                       style: AppTexto.cifraFila,
                     ),
                   ],
