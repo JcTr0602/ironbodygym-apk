@@ -7522,7 +7522,24 @@ class SyncEngine {
     final uuids = <String>[];
     final enVuelo = <String>[];
     var verificada = true;
-    final sinConfirmar = await _db.unappliedOps();
+    // 1.48 (F1C-18): el barrido filtra por el usuario de la
+    // sesión, como el envío — antes trabajaba sobre
+    // unappliedOps() sin filtro y el cierre desde espejo podía
+    // cerrar una op AJENA (p. ej. en necesita_revision) durante
+    // la sesión equivocada. Sin sesión legible no hay filtro
+    // que aplicar (lectura tolerante, patrón de
+    // _forzarAtascadas).
+    String? uidBarrido;
+    try {
+      uidBarrido = _auth.userId;
+    } catch (_) {}
+    final sinConfirmar = [
+      for (final o in await _db.unappliedOps())
+        if (uidBarrido == null ||
+            o['user_id'] == null ||
+            '${o['user_id']}' == '$uidBarrido')
+          o
+    ];
     if (sinConfirmar.isEmpty) {
       return (
         confirmadas: confirmadas,
@@ -7769,7 +7786,14 @@ class SyncEngine {
     // enviada" aunque el reset la devuelva a 'pendiente'.
     var habiaEnviadas = false;
     try {
-      habiaEnviadas = (await _db.opsByEstado('enviada')).isNotEmpty;
+      // 1.48 (F1C-18): el conteo también filtra por usuario
+      // (las 'enviada' ajenas no son historia de envío de
+      // esta sesión).
+      final uidEnvio = _auth.userId;
+      habiaEnviadas = (await _db.opsByEstado('enviada')).any((o) =>
+          uidEnvio == null ||
+          o['user_id'] == null ||
+          '${o['user_id']}' == '$uidEnvio');
     } catch (_) {}
     // F-13: el corte del una-por-una es de ESTA corrida.
     _corteUnaPorUna = null;
@@ -8141,7 +8165,12 @@ class SyncEngine {
         _exigirLockVivo();
         final barrido = await barridoConfirmacion();
         aplicadas += barrido.confirmadas;
-        uuids.addAll(barrido.uuids);
+        // 1.48 (F1C-18): sin duplicados — una op en revisión
+        // del paso 1 ya sumó su uuid y el barrido la procesa
+        // otra vez en el mismo ciclo; el retorno debe reflejar
+        // exactamente lo procesado, una vez por op.
+        uuids.addAll(
+            barrido.uuids.where((u) => !uuids.contains(u)));
       }
     }
     // Argón B1: marcar tipos y comentarios como synced tras push.
