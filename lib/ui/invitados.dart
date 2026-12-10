@@ -3764,6 +3764,12 @@ class _InvitadoDetalleScreenState extends State<InvitadoDetalleScreen> {
   // 1.23 (W7): visitas locales del invitado (ventana 30 días)
   // y el umbral de candidato vigente.
   int _visitas30 = 0;
+
+  /// F2D-15 (075-12): el conteo de visitas ya cargó (o
+  /// falló declarándose) — antes un fallo tragado pintaba
+  /// el 0 como si fuera el conteo real.
+  bool _visitasCargadas = false;
+  bool _visitasError = false;
   int _umbralVisitas = umbralVisitasDefecto;
   String _claveVisitas = '';
   // 1.28 (M4-A1/R2M4-H8): registro de visita en curso.
@@ -4470,10 +4476,13 @@ class _InvitadoDetalleScreenState extends State<InvitadoDetalleScreen> {
                   child: Text(d.nombre, style: AppTexto.titulo)),
               const SizedBox(width: AppEspacio.sm),
               _chip(_estadoLegibleInvitado(d.estado),
-                  d.caducado
-                      ? AppColores.error
-                      : d.convertido
-                          ? AppColores.exitoOscuro
+                  // F2D-15 (075-06): chip y fila «Caduca» con
+                  // la MISMA prioridad — convertido manda
+                  // sobre caducado en los dos sitios.
+                  d.convertido
+                      ? AppColores.exitoOscuro
+                      : d.caducado
+                          ? AppColores.error
                           : AppColores.infoOscuro),
             ],
           ),
@@ -4531,8 +4540,9 @@ class _InvitadoDetalleScreenState extends State<InvitadoDetalleScreen> {
           if (d.fechaNac != null)
             _linea('Nacimiento',
                 textoNacimientoConEdad(d.fechaNac, ahoraHabana())),
-          // Carnet (0.9.1): los viejos no lo tienen → «Sin carnet».
-          _linea('Carnet', d.carnet ?? 'Sin carnet'),
+          // F2D-15 (075-05): sin carnet, la fila no se
+          // pinta — fuera las filas con cero datos.
+          if (d.carnet != null) _linea('Carnet', d.carnet!),
           // Ronda 3-9 #9: aviso si el carnet existe pero no tiene
           // 11 dígitos o su fecha AAMMDD no es real (no bloquea).
           if (d.carnet != null && !validarCarnetInvitado11(d.carnet))
@@ -4659,11 +4669,15 @@ class _InvitadoDetalleScreenState extends State<InvitadoDetalleScreen> {
           ),
           const SizedBox(height: AppEspacio.sm),
           // F2D-07: fuera el anglicismo «sync» de las
-          // filas visibles.
-          _linea('Última sincronización',
-              d.ultimaSync != null ? hace(d.ultimaSync) : '—'),
-          _linea('Medidas sincronizadas',
-              '${d.medicionesSincronizadas}'),
+          // filas visibles. F2D-15 (075-05): sin sync, la
+          // fila no se pinta con un «—»; y el contador de
+          // medidas no se pinta en cero (la línea plegada
+          // ya lo dice).
+          if (d.ultimaSync != null)
+            _linea('Última sincronización', hace(d.ultimaSync)),
+          if (d.medicionesSincronizadas > 0)
+            _linea('Medidas sincronizadas',
+                '${d.medicionesSincronizadas}'),
           if (d.mediciones.isEmpty)
             const Text(
               'Aún no ha sincronizado medidas.',
@@ -5038,19 +5052,26 @@ class _InvitadoDetalleScreenState extends State<InvitadoDetalleScreen> {
     var conteo = 0;
     var umbral = umbralVisitasDefecto;
     var yaHoy = false;
+    var fallo = false;
     try {
       if (clave.isNotEmpty) {
         conteo = await conteoVisitasInvitado(clave);
         yaHoy = await yaVisitoHoyInvitado(clave);
       }
       umbral = await umbralVisitasInvitado();
-    } catch (_) {}
+    } catch (_) {
+      // F2D-15 (075-12): el fallo se DECLARA — no se traga
+      // pintando un cero como conteo real.
+      fallo = true;
+    }
     if (!mounted) return;
     setState(() {
       _claveVisitas = clave;
       _visitas30 = conteo;
       _umbralVisitas = umbral;
       _yaVisitoHoy = yaHoy;
+      _visitasCargadas = true;
+      _visitasError = fallo;
     });
   }
 
@@ -5105,7 +5126,11 @@ class _InvitadoDetalleScreenState extends State<InvitadoDetalleScreen> {
   }
 
   Widget _tarjetaVisitas(InvitadoDetalle d) {
-    final candidato = _claveVisitas.isNotEmpty &&
+    // F2D-15 (075-12): candidato solo con el conteo
+    // CARGADO de verdad (ni en vuelo ni fallido).
+    final candidato = _visitasCargadas &&
+        !_visitasError &&
+        _claveVisitas.isNotEmpty &&
         _visitas30 >= _umbralVisitas;
     return Tarjeta(
       child: Column(
@@ -5129,15 +5154,35 @@ class _InvitadoDetalleScreenState extends State<InvitadoDetalleScreen> {
           ),
           const SizedBox(height: AppEspacio.sm),
           Text(
-            _claveVisitas.isEmpty
-                ? 'Sin carnet, teléfono ni nombre utilizables: '
-                    'no se puede llevar su conteo de visitas.'
-                : '$_visitas30 visita(s) en los últimos '
-                    '$diasVentanaVisitas días en este teléfono '
-                    '(el conteo no viaja entre teléfonos). El '
-                    'umbral de candidato es $_umbralVisitas.',
+            // F2D-15 (075-12): sin cargar o con fallo, el
+            // conteo se dice como lo que es — nunca un cero
+            // pintado como real.
+            !_visitasCargadas
+                ? 'Cargando el conteo de visitas…'
+                : _visitasError
+                    ? 'No se pudo cargar el conteo de visitas.'
+                    : _claveVisitas.isEmpty
+                        ? 'Sin carnet, teléfono ni nombre '
+                            'utilizables: no se puede llevar su '
+                            'conteo de visitas.'
+                        : '$_visitas30 visita(s) en los últimos '
+                            '$diasVentanaVisitas días en este '
+                            'teléfono (el conteo no viaja entre '
+                            'teléfonos). El umbral de candidato '
+                            'es $_umbralVisitas.',
             style: AppTexto.cuerpo,
           ),
+          // F2D-15 (075-20): el modo solo lectura por caché
+          // se señaliza igual en toda la ficha — también
+          // aquí, donde el botón desaparece.
+          if (_offlineCache) ...[
+            const SizedBox(height: AppEspacio.sm),
+            const Text(
+              'Solo lectura (copia guardada): registrar '
+              'visitas espera a que vuelva la conexión.',
+              style: AppTexto.secundario,
+            ),
+          ],
           if (_claveVisitas.isNotEmpty && !_offlineCache) ...[
             // G-A-60: aviso visible de que hoy ya vino
             // (antes solo se veía el total de 30 días).
@@ -5180,10 +5225,18 @@ class _InvitadoDetalleScreenState extends State<InvitadoDetalleScreen> {
     // narra en una frase corrida: estado en su línea, fecha
     // y días en la siguiente, y el origen como chip.
     final textoEstado = switch (p.estado) {
-      'activo' => '⭐ Activo',
+      'activo' => 'Activo',
       'vencido' => 'Vencido',
       'revocado' => 'Revocado (lo quitó el dueño; no venció solo)',
       _ => 'Sin Plus',
+    };
+    // F2D-15 (075-14): el estado del Plus se codifica por
+    // color, como el resto de tarjetas de la ficha.
+    final colorEstado = switch (p.estado) {
+      'activo' => AppColores.doradoPlusDe(context),
+      'vencido' => AppColores.alertaOscuro,
+      'revocado' => AppColores.error,
+      _ => AppColores.textoSecundario(context),
     };
     final finResidual =
         finVentanaResidualPlus(p.hasta, estado: p.estado);
@@ -5191,11 +5244,21 @@ class _InvitadoDetalleScreenState extends State<InvitadoDetalleScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Text('Invitado Plus', style: AppTexto.subtitulo),
+          // F2D-15 (075-14): la tarjeta Plus lleva la
+          // cabecera de la casa — icono inicial, como sus
+          // hermanas de la ficha.
+          Row(
+            children: [
+              Icon(Icons.workspace_premium_rounded,
+                  color: AppColores.doradoPlusDe(context)),
+              const SizedBox(width: AppEspacio.sm),
+              const Text('Invitado Plus', style: AppTexto.subtitulo),
+            ],
+          ),
           const SizedBox(height: AppEspacio.sm),
           Text(textoEstado,
-              style: AppTexto.cuerpo
-                  .copyWith(fontWeight: FontWeight.w700)),
+              style: AppTexto.cuerpo.copyWith(
+                  fontWeight: FontWeight.w700, color: colorEstado)),
           // P-GES-48: el REVOCADO no pinta «Hasta el…» — su
           // fecha no es una vigencia que corra: el dueño lo
           // quitó. Solo activo/vencido nombran su fecha.
@@ -5209,14 +5272,13 @@ class _InvitadoDetalleScreenState extends State<InvitadoDetalleScreen> {
               style: AppTexto.cuerpo,
             ),
           ],
+          // F2D-15 (075-16): el origen es un DATO para
+          // cobrar/decidir, no un adorno — va como fila de
+          // dato con su etiqueta, junto al precio.
           if (p.origen != null) ...[
             const SizedBox(height: AppEspacio.sm),
-            Align(
-              alignment: Alignment.centerLeft,
-              child: _chip(
-                  'Origen: ${p.origen == 'cortesia' ? 'cortesía' : 'pago'}',
-                  AppColores.doradoPlusDe(context)),
-            ),
+            _linea('Origen',
+                p.origen == 'cortesia' ? 'Cortesía' : 'Pago'),
           ],
           // 1.44 (V3 §8.1): el aviso de la ficha usa el
           // umbral compartido (≤3), como la lista.
@@ -5259,18 +5321,16 @@ class _InvitadoDetalleScreenState extends State<InvitadoDetalleScreen> {
           // la app del invitado, no aquí).
           if (!p.activo && _precioPlus != null) ...[
             const SizedBox(height: AppEspacio.sm),
-            Text(
-              // YUNQUE 1.42 (C-4): un precio en 0 es «sin
-              // fijar» (la misma verdad de N4 en Precios y
-              // Por revisar), no un «0 CUP» con apariencia
-              // de precio.
-              _precioPlus! > 0
-                  ? 'Precio del Plus: ${fmtMonto(_precioPlus!)} CUP · '
-                      'se cambia en Precios'
-                  : 'Precio del Plus sin fijar · se fija en '
-                      'Precios',
-              style: AppTexto.secundario,
-            ),
+            // F2D-15 (075-16): el precio también es fila de
+            // dato. YUNQUE 1.42 (C-4): un precio en 0 es
+            // «sin fijar», no un «0 CUP» con apariencia de
+            // precio.
+            _linea(
+                'Precio',
+                _precioPlus! > 0
+                    ? '${fmtMonto(_precioPlus!)} CUP · se cambia '
+                        'en Precios'
+                    : 'Sin fijar · se fija en Precios'),
           ],
           // G142 · EF1·HD3: con Plus activo, la cortesía se
           // puede SUMAR sobre el vencimiento (la RPC ya
