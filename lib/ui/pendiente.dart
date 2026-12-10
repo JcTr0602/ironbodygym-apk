@@ -1819,7 +1819,7 @@ class _PendienteScreenState extends State<PendienteScreen> {
           'pagos del ${dia.etiquetaFecha.toLowerCase()}.',
           _entrenadores[i].trainerTelegramId,
         ),
-        onConfirmarTodo: () {
+        onConfirmarTodo: () async {
           // 1.38 (ARGON-137 A1): tarjeta solo-historial:
           // la recogida ya se aplicó entera; no queda nada
           // por cobrar de este entrenador.
@@ -1868,8 +1868,14 @@ class _PendienteScreenState extends State<PendienteScreen> {
           final hayOtraMoneda = cup.length != todos.length;
           if (cup.isEmpty) {
             mostrarSnack(context, 'El pendiente de ${_entrenadores[i].nombre} es en USD: se liquida en el Arqueo principal, no en la confirmación de entrega.', significado: SignificadoChip.alerta);
-            Navigator.push(context,
+            // DIN-A-06 (1.48, origen DIN-3-01): se ESPERA
+            // el Arqueo y se recarga al volver, como ya
+            // hace onLiquidar — sin el await, la cifra USD
+            // quedaba vieja tras liquidarla allí y la
+            // pantalla seguía reclamándola de palabra.
+            await Navigator.push(context,
                 RutaIron(builder: (_) => const ArqueoScreen()));
+            if (mounted) _cargar();
             return;
           }
           final pseudo = PendienteDia(
