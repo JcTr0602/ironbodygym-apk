@@ -1257,7 +1257,51 @@ Future<List<Map<String, dynamic>>> pagosDeConCola(
   };
   final out = [...espejo];
   for (final op in await LocalDb.instance.pendingOpsLectura()) {
-    if ('${op['tipo']}' != 'pago_mensual') continue;
+    final tipoOp = '${op['tipo']}';
+    // F1A-19 (1.48): también la mensualidad transportada por
+    // inscribir / inscripcion_venta_suplemento (antes la fusión solo
+    // admitía pago_mensual y el estado de cuenta de una inscripción
+    // offline enseñaba vigencia activa con la sección Pagos vacía).
+    if (tipoOp == 'inscribir' ||
+        tipoOp == 'inscripcion_venta_suplemento') {
+      if (uuidsEspejo.contains('${op['op_uuid']}')) continue;
+      try {
+        final payload =
+            jsonDecode(op['payload'] as String) as Map<String, dynamic>;
+        final cli = payload['cliente'];
+        final cliMap = cli is Map<String, dynamic> ? cli : null;
+        final cidOp = LocalDb.normalizarTelegramId(
+            payload['cliente_id'] ?? cliMap?['id'] ?? cliMap?['cliente_id']);
+        if (cidOp != clienteId) continue;
+        final fechaOp = '${payload['fecha'] ?? ''}'.length >= 10
+            ? '${payload['fecha']}'
+            : '${op['creada_ts'] ?? ''}';
+        out.add({
+          'cliente_id': clienteId,
+          'fecha': fechaOp.length >= 10
+              ? fechaOp.substring(0, 10)
+              : fechaOp,
+          'periodo': '${cliMap?['periodo'] ?? payload['periodo'] ?? 'mensual'}',
+          'meses': (cliMap?['meses'] as num?)?.toInt() ??
+              (payload['meses'] as num?)?.toInt() ??
+              1,
+          if ((cliMap?['dias'] as num?) != null ||
+              (payload['dias'] as num?) != null)
+            'dias': (cliMap?['dias'] as num?)?.toInt() ??
+                (payload['dias'] as num?)?.toInt(),
+          'monto': (cliMap?['monto'] as num?)?.toDouble() ??
+              (payload['monto'] as num?)?.toDouble() ??
+              0,
+          'metodo': '${payload['metodo_pago'] ?? payload['metodo'] ?? cliMap?['metodo'] ?? 'efectivo'}',
+          if (payload['base'] != null) 'base': payload['base'],
+          'op_uuid': op['op_uuid'],
+          'es_optimista': true,
+          'es_inscripcion': true,
+        });
+      } catch (_) {}
+      continue;
+    }
+    if (tipoOp != 'pago_mensual') continue;
     if (uuidsEspejo.contains('${op['op_uuid']}')) continue;
     try {
       final payload =
@@ -1323,10 +1367,10 @@ int diasQueCompraPago(Map<String, dynamic> p) {
 /// servidor los borra; aquí se excluyen por su marca).
 /// Null si no queda ningún pago vivo con fecha legible.
 String? cadenaPagadoHastaLocal(List<Map<String, dynamic>> pagos) {
-  String fechaDe(Map<String, dynamic> p) {
-    final f = '${p['fecha'] ?? ''}';
-    return f.length >= 10 ? f.substring(0, 10) : f;
-  }
+  // F1A-02 (1.48): el día es el de NEGOCIO Habana (fechaNegocioHabana),
+  // no el substring crudo: una fecha timestamp UTC entraba un día tarde.
+  String fechaDe(Map<String, dynamic> p) =>
+      fechaNegocioHabana(p['fecha']);
 
   final vivos = pagos
       .where((p) => p['anulado'] != 1 && p['anulado'] != true)
@@ -1338,17 +1382,30 @@ String? cadenaPagadoHastaLocal(List<Map<String, dynamic>> pagos) {
           .compareTo((b['id'] as num?)?.toInt() ?? 0);
     });
   String? hasta;
+  // F1A-02: bases alcanzables por la propia cadena viva (fechas de
+  // pagos vivos y coberturas que la cadena va produciendo). Una base
+  // explícita que no es alcanzable así — con predecesores vivos en la
+  // cadena — nació de un pago ya anulado/ausente: se ignora y manda
+  // max(cobertura, fecha), como si la fila no la trajera. Sin
+  // predecesores no hay forma de probar que sea huérfana: se honra
+  // (contrato histórico «la base explícita de la fila manda»).
+  final alcanzables = <String>{for (final p in vivos) fechaDe(p)};
+  var conPredecesor = false;
   for (final p in vivos) {
     final f = fechaDe(p);
     if (fechaIsoEstricta(f) == null) continue;
     final baseCruda = '${p['base'] ?? ''}';
     final baseExplicita =
         baseCruda.length >= 10 ? baseCruda.substring(0, 10) : '';
-    final base = (baseExplicita.isNotEmpty &&
-            fechaIsoEstricta(baseExplicita) != null)
+    final baseValida = baseExplicita.isNotEmpty &&
+        fechaIsoEstricta(baseExplicita) != null &&
+        (!conPredecesor || alcanzables.contains(baseExplicita));
+    final base = baseValida
         ? baseExplicita
         : (hasta != null && hasta.compareTo(f) > 0 ? hasta : f);
     hasta = sumarDiasIso(base, diasQueCompraPago(p));
+    alcanzables.add(hasta);
+    conPredecesor = true;
   }
   return hasta;
 }
@@ -1363,7 +1420,10 @@ String? cadenaPagadoHastaLocal(List<Map<String, dynamic>> pagos) {
 /// el pull posterior lo confirma o lo corrige. Devuelve
 /// el nuevo pagado_hasta (null = sin pagos vivos).
 Future<String?> recomputarPagadoHastaLocal(int clienteId) async {
-  final pagos = await pagosDe(clienteId, limit: 100000);
+  // F1A-01 (1.48): recomputar sobre espejo + cola (pagosDeConCola):
+  // con pagosDe (solo espejo), anular/editar un pago pisaba la
+  // extensión optimista de un pago_mensual aún sin sincronizar.
+  final pagos = await pagosDeConCola(clienteId);
   final hasta = cadenaPagadoHastaLocal(pagos);
   if (hasta == null) {
     await LocalDb.instance
@@ -1744,6 +1804,17 @@ bool esVentaSuplementoAnulada(Map<String, dynamic> v) {
 /// efectivo en gaveta ni «Pendiente a entregar». Sin método
 /// (filas legado) se asume efectivo, como en cobradoHoyPorMetodo.
 /// PURO.
+/// F1A-03 (1.48): lectura filtrada ÚNICA de ventas CUP vivas —
+/// ventasSuplementosCup() sin las anuladas (guarda canónica
+/// esVentaSuplementoAnulada). Todo agregado/conteo que suma
+/// ingreso lee por aquí, para que ningún lector futuro nazca
+/// sin la guarda (los lectores de pendiente conservan además
+/// sus guardas propias por categoría).
+Future<List<Map<String, dynamic>>> ventasSuplementosCupVivas() async =>
+    (await ventasSuplementosCup())
+        .where((v) => !esVentaSuplementoAnulada(v))
+        .toList();
+
 bool esVentaSuplementoTransferencia(Map<String, dynamic> v) =>
     '${v['metodo'] ?? 'efectivo'}'.trim().toLowerCase() ==
     'transferencia';
@@ -1794,6 +1865,9 @@ double _montoUsdOp(Map<String, dynamic> op) {
     if ('${payload['moneda'] ?? 'CUP'}'.toUpperCase() != 'USD') {
       return 0;
     }
+    // F1A-20 (1.48): guarda de método de su gemela CUP — un saldo
+    // cobrado por transferencia NO es USD a entregar (va al banco).
+    if ('${payload['metodo'] ?? 'efectivo'}' != 'efectivo') return 0;
     return (payload['monto'] as num?)?.toDouble() ?? 0;
   }
   Map<String, dynamic>? venta;
@@ -2206,6 +2280,8 @@ Future<double> montoCobradoCupOpConPrecios(
       // la comparación exacta devolvía 0 para una venta legada
       // sin moneda que su gemela CUP sí valora.
       if (LocalDb.monedaDe(v) != 'CUP') return 0;
+      // F1A-03: una venta anulada no se valora al saldar su fiado.
+      if (esVentaSuplementoAnulada(v)) return 0;
       return totalVentaCup(v);
     } catch (_) {
       return 0;
@@ -3588,14 +3664,11 @@ Future<List<Map<String, dynamic>>> entrenadoresConPendiente() async {
         LocalDb.normalizarTelegramId(v['responsable_efectivo_id']) ??
             LocalDb.normalizarTelegramId(v['registrado_por']);
     if (tid != null) tids.add(tid);
-    final n = v['registrado_por_nombre'] as String?;
-    // 1.36 H-C3 (136-1055, GF-092): el nombre se guarda bajo
-    // el tid RESPONSABLE del efectivo (la clave con la que
-    // la fila se busca abajo), no bajo el de quien registró:
-    // con vendedor ≠ responsable el nombre se perdía.
-    if (tid != null && n != null && n.isNotEmpty) {
-      nombresServ.putIfAbsent(tid, () => n);
-    }
+    // F1A-14 (1.48): `registrado_por_nombre` es el nombre de quien
+    // REGISTRÓ, no el del responsable: NO se guarda bajo el tid del
+    // responsable (pintaba al dueño como nombre del entrenador en
+    // la hoja de liquidar). El nombre del responsable se resuelve
+    // por tid desde el directorio canónico (abajo).
   }
   for (final l in await LocalDb.instance.allMirror('liquidaciones_caja')) {
     final tid = LocalDb.normalizarTelegramId(l['entrenador_telegram_id']);
@@ -3605,11 +3678,14 @@ Future<List<Map<String, dynamic>>> entrenadoresConPendiente() async {
   // que alimenta la hoja «Liquidar Arqueo»): su fila «Jc»
   // con pendiente fue el defecto de campo.
   tids.remove(AuthService.telegramIdDueno);
+  // F1A-14: el nombre manda desde el directorio canónico por tid.
+  final canonPend = await nombresCanonEntrenadores();
   // Nombre de cada entrenador (del primer pago/venta que aparezca).
   for (final tid in tids) {
     // 1.15 (Panel A1): nombres también desde diarios, suplementos
     // y servicios (un entrenador sin pagos no salía con nombre).
-    final nombre = nombresPago[tid] ??
+    final nombre = canonPend[tid] ??
+        nombresPago[tid] ??
         nombresDiarios[tid] ??
         nombresSupl[tid] ??
         nombresServ[tid];
@@ -3732,7 +3808,35 @@ Future<String> crearLiquidacion({
   }
   final liqId = const Uuid().v4();
   final db = LocalDb.instance;
-  await db.queueOp(
+  // F1A-17 (1.48): comprobación + encolado en UNA transacción
+  // (patrón atómico de P-GES-06): dos invocaciones concurrentes
+  // ya no pueden encolar dos liquidar_caja del mismo pendiente.
+  final dLiq = await db.db;
+  await dLiq.transaction((txn) async {
+    final enCola = await txn.query('ops_queue',
+        columns: ['payload'],
+        where: "tipo = 'liquidar_caja' AND estado IN "
+            "('pendiente', 'enviada', 'error')");
+    for (final op in enCola) {
+      try {
+        final pl = jsonDecode(op['payload'] as String)
+            as Map<String, dynamic>;
+        if (LocalDb.normalizarTelegramId(
+                pl['entrenador_telegram_id']) ==
+            entrenadorTelegramId &&
+            '${pl['moneda'] ?? 'CUP'}'.trim().toUpperCase() ==
+                moneda.trim().toUpperCase()) {
+          throw Exception(
+              'Ya hay una liquidación de este entrenador en cola de '
+              'sincronización: espera a que sincronice antes de '
+              'liquidar de nuevo.');
+        }
+      } catch (e) {
+        if (e is Exception && '$e'.contains('Ya hay una')) rethrow;
+      }
+    }
+    await db.queueOp(
+    txn: txn,
     opUuid: liqId,
     tipo: 'liquidar_caja',
     payload: {
@@ -3754,7 +3858,8 @@ Future<String> crearLiquidacion({
         'explicacion': explicacionExpediente.trim(),
       'creada_en': isoHabana(ahoraHabana()),
     },
-  );
+    );
+  });
   // Push en segundo plano; el pull silencioso posterior trae la fila
   // espejo (invariante 1C: _download inmediato tras el 200 OK).
   unawaited(SyncEngine.instance.push().then((_) {}, onError: (_) {}));
@@ -4053,6 +4158,41 @@ Future<List<Map<String, dynamic>>> incidenciasSyncResueltas() async {
 
 /// Aprueba una incidencia: el servidor aplica la op original a su tabla
 /// destino. Solo dueño.
+/// F1A-17 (1.48): decisión de incidencia atómica — la
+/// comprobación de «ya hay decisión en cola» y el encolado van
+/// en UNA transacción (patrón P-GES-06), no en dos pasos.
+Future<void> _encolarDecisionIncidencia(
+    String tipo, Map<String, dynamic> payload) async {
+  final db = LocalDb.instance;
+  final d = await db.db;
+  await d.transaction((txn) async {
+    final enCola = await txn.query('ops_queue',
+        columns: ['payload'],
+        where: "tipo IN ('aprobar_incidencia_sync', "
+            "'descartar_incidencia_sync') AND estado IN "
+            "('pendiente', 'enviada', 'error')");
+    for (final op in enCola) {
+      try {
+        final pl = jsonDecode(op['payload'] as String)
+            as Map<String, dynamic>;
+        if ('${pl['incidencia_id'] ?? ''}' ==
+            '${payload['incidencia_id'] ?? ''}') {
+          throw Exception(
+              'Ya hay una decisión en cola para esta incidencia');
+        }
+      } catch (e) {
+        if (e is Exception && '$e'.contains('Ya hay una')) rethrow;
+      }
+    }
+    await db.queueOp(
+      txn: txn,
+      opUuid: const Uuid().v4(),
+      tipo: tipo,
+      payload: payload,
+    );
+  });
+}
+
 Future<void> aprobarIncidenciaSync(String incidenciaId) async {
   if (!AuthService().isOwner) {
     throw Exception('Solo el dueño puede aprobar incidencias');
@@ -4064,11 +4204,8 @@ Future<void> aprobarIncidenciaSync(String incidenciaId) async {
     throw Exception(
         'Ya hay una decisión en cola para esta incidencia');
   }
-  await LocalDb.instance.queueOp(
-    opUuid: const Uuid().v4(),
-    tipo: 'aprobar_incidencia_sync',
-    payload: {'incidencia_id': incidenciaId},
-  );
+  await _encolarDecisionIncidencia(
+      'aprobar_incidencia_sync', {'incidencia_id': incidenciaId});
   unawaited(SyncEngine.instance.push().then((_) {}, onError: (_) {}));
 }
 
@@ -4083,16 +4220,18 @@ Future<void> descartarIncidenciaSync(String incidenciaId,
     throw Exception(
         'Ya hay una decisión en cola para esta incidencia');
   }
-  await LocalDb.instance.queueOp(
-    opUuid: const Uuid().v4(),
-    tipo: 'descartar_incidencia_sync',
-    payload: {
-      'incidencia_id': incidenciaId,
-      if (nota != null && nota.isNotEmpty) 'nota': nota,
-    },
-  );
+  await _encolarDecisionIncidencia('descartar_incidencia_sync', {
+    'incidencia_id': incidenciaId,
+    if (nota != null && nota.isNotEmpty) 'nota': nota,
+  });
   unawaited(SyncEngine.instance.push().then((_) {}, onError: (_) {}));
 }
+
+/// F1A-08 (1.48): lectura tolerante ÚNICA de pagado_hasta — la fila
+/// del espejo puede traerlo como no-texto (GF-085 lo corrigió en el
+/// estado de cuenta y el cast duro `as String?` seguía vivo en
+/// porVencer/mensajeWaSegunEstado, tumbando la superficie entera).
+String? pagadoHastaTexto(dynamic v) => v == null ? null : '$v';
 
 /// Días restantes de vigencia (negativo si vencido, null si sin pagos).
 int? diasRestantes(String? pagadoHasta) {
@@ -4164,11 +4303,13 @@ Future<List<Map<String, dynamic>>> porVencer(
   final rows = activosPre ?? await _activos();
   final congelados = await _congeladosEnCurso();
   final res = rows.where((c) {
+    // F1A-11: la ruta por defecto tampoco lista cuentas de prueba.
+    if (esClienteDePrueba(c)) return false;
     // v1.7.0: la Cuenta a la Casa nunca está «por vencer».
     if (esCuentaCasa(c)) return false;
     // Yunque B (YB-FLU-01): ni el cliente en pausa.
     if (_enPausa(c, congelados)) return false;
-    final ph = c['pagado_hasta'] as String?;
+    final ph = pagadoHastaTexto(c['pagado_hasta']);
     // v1.3.7: excluye los que vencen hoy (tienen su propio segmento).
     return ph != null &&
         ph.compareTo(hoy) > 0 &&
@@ -4254,7 +4395,7 @@ String mensajeWaSegunEstado(Map<String, dynamic> c) {
   // 1.36 H-C3 (136-1050, GF-087): nombre VISIBLE de la casa
   // (nunca '' ni el literal 'null' al cliente).
   final nombre = nombreVisibleCliente(c);
-  final d = diasRestantes(c['pagado_hasta'] as String?);
+  final d = diasRestantes(pagadoHastaTexto(c['pagado_hasta']));
   if (d == null) return mensajeWaSinFecha(nombre);
   if (d < 0) return mensajeWaVencido(nombre);
   if (d == 0) return mensajeWaVenceHoy(nombre);
@@ -4531,9 +4672,16 @@ Future<List<Map<String, dynamic>>> avisosWhatsappHoy() async {
   // ofrecía enviar el recibo de un cobro ya deshecho.
   final anuladosColaRecibos =
       await LocalDb.instance.pagosAnuladosEnCola();
-  final pagosHoy = (!esDueno && tid != null)
-      ? await LocalDb.instance.pagosPorDiaYEntrenador(hoy, tid)
-      : await LocalDb.instance.mirrorFiltrado('pagos', {'fecha': hoy});
+  // F1A-18 (1.48): fail-closed sin identidad resuelta — un
+  // no-dueño con telegramId nulo NO compone recibos de nadie
+  // (antes caía al espejo completo sin filtro de entrenador).
+  final sinIdentidad = !esDueno && tid == null;
+  final pagosHoy = sinIdentidad
+      ? const <Map<String, dynamic>>[]
+      : (!esDueno && tid != null)
+          ? await LocalDb.instance.pagosPorDiaYEntrenador(hoy, tid)
+          : await LocalDb.instance
+              .mirrorFiltrado('pagos', {'fecha': hoy});
   // Nombres de clientes: se arman desde la lectura única del
   // padrón activo; un recibo de un cliente fuera de ese padrón
   // (p. ej. desactivado tras pagar) se resuelve puntual por id.
@@ -4624,6 +4772,8 @@ Future<List<Map<String, dynamic>>> avisosWhatsappHoy() async {
   }
 
   for (final op in await LocalDb.instance.pendingOpsLectura()) {
+    // F1A-18: sin identidad resuelta, tampoco recibos de la cola.
+    if (sinIdentidad) break;
     final tipo = '${op['tipo']}';
     if (tipo != 'pago_mensual' && tipo != 'inscribir') continue;
     if (uuidsPagosEspejo.contains('${op['op_uuid']}')) continue;
@@ -5143,6 +5293,10 @@ String textoEstadoCuenta({
   required Map<String, double> fiadoPendiente,
   String? plusResidualTexto,
   required String hoyIso,
+  // F1A-07 (1.48): ids con anulación viva en cola (el llamador los
+  // lee de LocalDb.pagosAnuladosEnCola): un pago anulado no se
+  // lista ni suma en el texto que recibe el cliente.
+  Set<int> anuladosEnCola = const {},
 }) {
   final b = StringBuffer()
     ..writeln('*Iron Body Gym* — Estado de cuenta')
@@ -5217,7 +5371,9 @@ String textoEstadoCuenta({
   // filtraba fuera y el mes gratis no dejaba rastro en el
   // texto que recibe el cliente; su monto es 0 y no altera
   // el total).
-  final pagosOrd = recientes(pagos).toList();
+  final pagosOrd = recientes(pagos)
+      .where((p) => !esPagoAnulado(p, anuladosEnCola))
+      .toList();
   b
     ..writeln()
     ..writeln('*Pagos* (${pagosOrd.length})');
@@ -5231,11 +5387,14 @@ String textoEstadoCuenta({
     for (final p in pagosOrd.take(10)) {
       // Auditoría 1.21 B-08: un pago promo (mes gratis por compra)
       // se etiquetaba «Efectivo · 0 CUP» — un cobro que no existió.
+      // F1A-07: un método ausente o desconocido se rotula «Otros»,
+      // nunca «Efectivo» (como ya hace textoReciboPago).
       final metodo = switch ('${p['metodo'] ?? ''}') {
+        'efectivo' => 'Efectivo',
         'transferencia' => 'Transferencia',
         'promo' => 'Promoción',
         'cortesia' => 'Cortesía',
-        _ => 'Efectivo',
+        _ => 'Otros',
       };
       b.writeln('• ${fmtFecha(p['fecha'] as String?)} · '
           '$metodo · ${fmtMonto(p['monto'])} CUP');
@@ -5351,6 +5510,11 @@ Future<void> ajustarStockSuplemento({
   required String motivo,
   String? nota,
 }) async {
+  // F1A-17 (1.48): la guarda de rol vive en el SERVICIO, no solo
+  // en el menú que lo invoca (defensa en profundidad).
+  if (!AuthService().isOwner) {
+    throw Exception('Solo el dueño puede ajustar el stock');
+  }
   if (nuevoStock < 0) throw Exception('Stock inválido');
   if (!kMotivosAjusteStock.contains(motivo)) {
     throw Exception('Motivo de ajuste inválido');
@@ -5514,10 +5678,32 @@ Map<String, dynamic> antesEdicionCliente(
 /// las juzga la regla cubana; un «internacional» que
 /// empieza por 53 sería un cubano mal tecleado, no un
 /// extranjero.
+/// F1A-12 (1.48): forma de carnet cubano — 11 dígitos cuyos 6
+/// primeros son una fecha de nacimiento válida (AAMMDD). Un carnet
+/// que empieza por 9 (nacidos en los 90) cumplía la forma
+/// «internacional» y salía como número wa.me del cliente migrado.
+bool esFormaCarnetCubano(String digitos) {
+  final d = digitos.replaceAll(RegExp(r'[^0-9]'), '');
+  if (d.length != 11) return false;
+  final yy = int.tryParse(d.substring(0, 2));
+  final mm = int.tryParse(d.substring(2, 4));
+  final dd = int.tryParse(d.substring(4, 6));
+  if (yy == null || mm == null || dd == null) return false;
+  if (mm < 1 || mm > 12 || dd < 1) return false;
+  const diasMes = [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+  if (mm == 2 && dd == 29) {
+    // Bisiesto en 19YY o en 20YY basta para dar la forma por válida.
+    return yy % 4 == 0;
+  }
+  return dd <= diasMes[mm - 1];
+}
+
 bool esTelefonoInternacional(String v) {
   final d = v.replaceAll(RegExp(r'[^0-9]'), '');
   if (d.length < 9 || d.length > 15) return false;
   if (d.startsWith('0') || d.startsWith('53')) return false;
+  // F1A-12: un carnet cubano nunca es un teléfono internacional.
+  if (esFormaCarnetCubano(d)) return false;
   return true;
 }
 
@@ -5969,7 +6155,9 @@ String? motivoBloqueoEdicion(Map<String, dynamic> fila, int clienteId,
     String carnetDigitos, String telDigitos) {
   // 1.36 H-C3 (136-1069, GF-108): comparación de ids
   // normalizada (la fila puede traer el id como texto).
-  if ((fila['id'] as num?)?.toInt() == clienteId) return null;
+  if (LocalDb.normalizarTelegramId(fila['id']) == clienteId) {
+    return null;
+  }
   // 1.39 (G2-01): teléfono/móvil/carnet de la fila se leen de
   // forma TOLERANTE ('${v ?? ''}'): el espejo puede traer el
   // valor como número y el cast 'as String?' reventaba o
@@ -6115,11 +6303,11 @@ String? motivoBloqueoEdicion(Map<String, dynamic> fila, int clienteId,
 Future<List<Map<String, dynamic>>> diariosDeHoy(
     {int? soloTelegramId}) async {
   final hoy = _hoyIso();
-  // v1.3.6 (Argón): filtro SQL cuando no es el dueño.
-  final todos = soloTelegramId == null
-      ? await LocalDb.instance.allMirror('pagos_diarios')
-      : await LocalDb.instance.mirrorFiltrado(
-          'pagos_diarios', {'registrado_por': soloTelegramId});
+  // F1A-22 (1.48): SIN precorte SQL por registrado_por crudo — el
+  // SQL comparaba el JSON crudo y un registrado_por en texto no
+  // casaba con el entero; se lee el día completo y se filtra en
+  // Dart con normalizarTelegramId (verificación de abajo).
+  final todos = await LocalDb.instance.allMirror('pagos_diarios');
   final res = todos.where((d) {
     if ((d['fecha'] as String?) != hoy) return false;
     // v1.3.6 (Argón): verificación de normalización post-SQL.
@@ -6140,11 +6328,9 @@ Future<List<Map<String, dynamic>>> diariosDeHoy(
 /// v1.0.15: pagos diarios de una fecha específica (para reporte).
 Future<List<Map<String, dynamic>>> diariosDeFecha(
     String fechaIso, {int? soloTelegramId}) async {
-  // v1.3.6 (Argón): filtro SQL cuando no es el dueño.
-  final todos = soloTelegramId == null
-      ? await LocalDb.instance.allMirror('pagos_diarios')
-      : await LocalDb.instance.mirrorFiltrado(
-          'pagos_diarios', {'registrado_por': soloTelegramId});
+  // F1A-22 (1.48): sin precorte SQL por registrado_por crudo;
+  // día completo y filtro Dart normalizado (verificación de abajo).
+  final todos = await LocalDb.instance.allMirror('pagos_diarios');
   final res = todos.where((d) {
     if ((d['fecha'] as String?) != fechaIso) return false;
     if (soloTelegramId != null &&
@@ -6182,12 +6368,10 @@ int compararDiarios(Map<String, dynamic> a, Map<String, dynamic> b) {
 /// Retorna {porTurno, porEntrenador, porDia, total}.
 Future<Map<String, dynamic>> resumenMensualDiarios(
     int year, int month, {int? soloTelegramId}) async {
-  // v1.3.6 (Argón): si soloTelegramId != null, filtrar en SQL por
-  // registrado_por (normalizado). El dueño pasa null y ve todo.
-  final todos = soloTelegramId == null
-      ? await LocalDb.instance.allMirror('pagos_diarios')
-      : await LocalDb.instance.mirrorFiltrado(
-          'pagos_diarios', {'registrado_por': soloTelegramId});
+  // F1A-22 (1.48): sin precorte SQL por registrado_por crudo;
+  // lectura completa y filtro Dart normalizado (verificación
+  // posterior de esta misma función). El dueño pasa null y ve todo.
+  final todos = await LocalDb.instance.allMirror('pagos_diarios');
   // 1.36 H-C3 (136-1066, GF-105): el resumen mensual aplica
   // el MISMO overlay de diarios pendientes que diariosDeHoy
   // (antes leía solo el espejo y un diario offline no salía
@@ -6672,6 +6856,8 @@ Future<int> conteoPagosDia(int? telegramId, {String? fecha}) async {
   // fecha del espejo y su op seguiría contando por la cola).
   for (final v in await LocalDb.instance.allMirror('ventas_suplementos')) {
     notaUuid(v);
+    // F1A-03 (F1-04-05): una venta anulada no es operación del día.
+    if (esVentaSuplementoAnulada(v)) continue;
     if (LocalDb.normalizarTelegramId(v['registrado_por']) == telegramId &&
         fechaNegocioHabana(v['fecha']) == hoy) {
       n++;
@@ -6878,7 +7064,7 @@ Future<List<Map<String, dynamic>>> historialTurno(int? telegramId,
   for (final c in await LocalDb.instance.allMirror('clientes')) {
     // 1.36 H-C3 (136-1069, GF-108): id normalizado con
     // (num?)?.toInt() (un id texto/double tumbaba el cast).
-    final id = (c['id'] as num?)?.toInt();
+    final id = LocalDb.normalizarTelegramId(c['id']);
     if (id != null) nombres[id] = '${c['nombre'] ?? ''}';
   }
   final porDia = <String, Map<String, dynamic>>{};
@@ -6918,7 +7104,7 @@ Future<List<Map<String, dynamic>>> historialTurno(int? telegramId,
     }
     final dia = fechaNegocioHabana(p['fecha']);
     if (dia.isEmpty) continue;
-    final cid = p['cliente_id'] as int?;
+    final cid = LocalDb.normalizarTelegramId(p['cliente_id']);
     final quien = nombres[cid] ?? 'Cliente $cid';
     final metodo = '${p['metodo'] ?? 'efectivo'}';
     suma(dia, (p['monto'] as num?)?.toDouble() ?? 0,
@@ -6954,7 +7140,7 @@ Future<List<Map<String, dynamic>>> historialTurno(int? telegramId,
   // efectivo): método efectivo y gaveta por registrado_por,
   // la misma atribución de miTurnoHoy; el fiado sin saldar
   // queda fuera por el propio helper.
-  for (final v in await ventasSuplementosCup()) {
+  for (final v in await ventasSuplementosCupVivas()) {
     if (LocalDb.normalizarTelegramId(v['registrado_por']) !=
         telegramId) {
       continue;
@@ -7033,8 +7219,8 @@ String _isoDia(DateTime d) =>
 
 /// Total cobrado ayer (mensualidades + diarios). Mejora 7 del Home.
 Future<double> cobradoAyer() async {
-  final ayer = _isoDia(
-      ahoraHabana().subtract(const Duration(days: 1)));
+  // F1A-15 (1.48): ayer por aritmética de calendario ISO.
+  final ayer = sumarDiasIso(_hoyIso(), -1);
   double total = 0;
   // Ronda 3-9 #7: servicios del día. Casa nunca suma (extensión
   // del #2: misma clase de bug que las 9 funciones ordenadas).
@@ -7124,11 +7310,39 @@ Future<int?> antiguedadPendiente({int? telegramId}) async {
     if (await cubierto(tidD, 'pagos_diarios:${d['id']}')) continue;
     considera(d['fecha'] as String?);
   }
+  // F1A-09 (1.48): las otras dos categorías del pendiente canónico
+  // (servicios y suplementos) también fijan la antigüedad — un
+  // entrenador que solo retiene una venta de suplemento o servicio
+  // no disparaba la alerta del Home.
+  for (final v in await _servicioVentasNetas()) {
+    if (!esPendiente(v['entregado'])) continue;
+    if ('${v['metodo'] ?? 'efectivo'}' != 'efectivo') continue;
+    final tidS = LocalDb.normalizarTelegramId(
+            v['responsable_efectivo_id']) ??
+        LocalDb.normalizarTelegramId(v['registrado_por']);
+    if (telegramId != null && tidS != telegramId) continue;
+    if (tidS != null && AuthService.esDelDueno(tidS)) continue;
+    if (await cubierto(tidS, 'servicio_ventas:${v['id']}')) continue;
+    considera(v['fecha'] as String?);
+  }
+  for (final v in await ventasSuplementosCupVivas()) {
+    if (!esPendiente(v['entregado'])) continue;
+    if (esVentaSuplementoTransferencia(v)) continue;
+    final tidV = LocalDb.normalizarTelegramId(v['registrado_por']);
+    if (telegramId != null && tidV != telegramId) continue;
+    if (tidV != null && AuthService.esDelDueno(tidV)) continue;
+    if (await cubierto(tidV, 'ventas_suplementos:${v['id']}')) {
+      continue;
+    }
+    considera((v['creada_en'] ?? v['fecha']) as String?);
+  }
   if (masVieja == null) return null;
+  // F1A-15: diferencia entre FECHAS (UTC), no entre instantes
+  // locales: cruzar un cambio de hora no mueve la antigüedad.
   final hoy = ahoraHabana();
-  return DateTime(hoy.year, hoy.month, hoy.day)
-      .difference(
-          DateTime(masVieja!.year, masVieja!.month, masVieja!.day))
+  return DateTime.utc(hoy.year, hoy.month, hoy.day)
+      .difference(DateTime.utc(
+          masVieja!.year, masVieja!.month, masVieja!.day))
       .inDays;
 }
 
@@ -7214,9 +7428,9 @@ String _diaEntrega(Map<String, dynamic> p) {
 /// Mejora 16 del Home.
 Future<Map<String, dynamic>> resumenSemanal() async {
   final hoy = ahoraHabana();
-  final lunes =
-      hoy.subtract(Duration(days: hoy.weekday - 1));
-  final inicio = _isoDia(DateTime(lunes.year, lunes.month, lunes.day));
+  // F1A-15: el lunes por aritmética de calendario ISO, sin
+  // restar Duration de 24 h al wall-clock.
+  final inicio = sumarDiasIso(_hoyIso(), -(hoy.weekday - 1));
   double cobrado = 0;
   // Ronda 3-9 #7: servicios de la semana. Casa nunca suma
   // (extensión del #2, misma clase de bug).
@@ -7242,7 +7456,7 @@ Future<Map<String, dynamic>> resumenSemanal() async {
   // suplementos (el Panel sí los cuenta; sin este bucle las dos
   // cifras de «la semana» no cuadraban). ventasSuplementosCup
   // ya excluye el fiado sin saldar; aquí se excluye la anulada.
-  for (final v in await ventasSuplementosCup()) {
+  for (final v in await ventasSuplementosCupVivas()) {
     if (esVentaSuplementoAnulada(v)) continue;
     if (fechaNegocioHabana(v['fecha']).compareTo(inicio) >= 0) {
       cobrado += totalVentaCup(v);
@@ -7300,12 +7514,20 @@ Future<Map<String, dynamic>> pendienteDetalleHoy(
   final anuladosCola = await LocalDb.instance.pagosAnuladosEnCola();
   // (M2-A A2) ni lo ya liquidado ni lo cubierto por el libro
   // C1: el detalle sumaba dinero ya entregado por el bot.
-  final liquidadosHoy = telegramId == null
-      ? const <String>{}
-      : await idsLiquidados(telegramId);
-  final libroHoy = telegramId == null
-      ? const <String>{}
-      : await idsCubiertosLibroC1(telegramId);
+  // F1A-06 (1.48): en vista global (telegramId null) los conjuntos
+  // se resuelven POR EL ENTRENADOR DE CADA ÍTEM (antes quedaban
+  // vacíos y lo ya entregado hoy volvía a sumar en el desglose).
+  final liqCacheHoy = <int, Set<String>>{};
+  final libroCacheHoy = <int, Set<String>>{};
+  Future<Set<String>> liquidadosDeHoy(int? tid) async {
+    if (tid == null) return const <String>{};
+    return liqCacheHoy[tid] ??= await idsLiquidados(tid);
+  }
+
+  Future<Set<String>> libroDeHoy(int? tid) async {
+    if (tid == null) return const <String>{};
+    return libroCacheHoy[tid] ??= await idsCubiertosLibroC1(tid);
+  }
   // (136-1068) Casa y dueño fuera también aquí: en la vista
   // global (telegramId null) el desglose sumaba el efectivo
   // del dueño, que el pendiente canónico jamás cuenta
@@ -7319,8 +7541,10 @@ Future<Map<String, dynamic>> pendienteDetalleHoy(
     final tidH = LocalDb.normalizarTelegramId(
         p['telegram_user_id'] ?? p['registrado_por']);
     if (tidH != null && AuthService.esDelDueno(tidH)) continue;
-    if (liquidadosHoy.contains('pagos:${p['id']}')) continue;
-    if (libroHoy.contains('pagos:${p['id']}')) continue;
+    if ((await liquidadosDeHoy(tidH)).contains('pagos:${p['id']}')) {
+      continue;
+    }
+    if ((await libroDeHoy(tidH)).contains('pagos:${p['id']}')) continue;
     mens += (p['monto'] as num?)?.toDouble() ?? 0;
     n++;
   }
@@ -7329,9 +7553,16 @@ Future<Map<String, dynamic>> pendienteDetalleHoy(
     // (M2-A) un diario por transferencia no es efectivo por
     // entregar: este bucle lo sumaba como pendiente del día.
     if (!esPagoDiarioEfectivo(d)) continue;
-    if (liquidadosHoy.contains('pagos_diarios:${d['id']}')) continue;
-    if (libroHoy.contains('pagos_diarios:${d['id']}')) continue;
-    final tidDiario = LocalDb.normalizarTelegramId(d['registrado_por']);
+    final tidDiarioPre = LocalDb.normalizarTelegramId(d['registrado_por']);
+    if ((await liquidadosDeHoy(tidDiarioPre))
+        .contains('pagos_diarios:${d['id']}')) {
+      continue;
+    }
+    if ((await libroDeHoy(tidDiarioPre))
+        .contains('pagos_diarios:${d['id']}')) {
+      continue;
+    }
+    final tidDiario = tidDiarioPre;
     // (136-1068) el diario del dueño tampoco es pendiente.
     if (tidDiario != null && AuthService.esDelDueno(tidDiario)) {
       continue;
@@ -7373,7 +7604,7 @@ Future<double> cobradoMes(int? telegramId) async {
       t += (d['total'] as num?)?.toDouble() ?? 0;
     }
   }
-  for (final v in await ventasSuplementosCup()) {
+  for (final v in await ventasSuplementosCupVivas()) {
     if (LocalDb.normalizarTelegramId(v['registrado_por']) != telegramId) continue;
     if (fechaNegocioHabana(v['fecha']).startsWith(pref)) {
       t += totalVentaCup(v);
@@ -7415,7 +7646,7 @@ Future<double> ingresosHoyPorEntrenador(int? telegramId) async {
       t += (d['total'] as num?)?.toDouble() ?? 0;
     }
   }
-  for (final v in await ventasSuplementosCup()) {
+  for (final v in await ventasSuplementosCupVivas()) {
     if (LocalDb.normalizarTelegramId(v['registrado_por']) != telegramId) continue;
     if (fechaNegocioHabana(v['fecha']) == hoy) {
       t += totalVentaCup(v);
@@ -7463,7 +7694,7 @@ Future<double> ingresosSemanaPorEntrenador(int? telegramId) async {
       }
     }
   }
-  for (final v in await ventasSuplementosCup()) {
+  for (final v in await ventasSuplementosCupVivas()) {
     if (LocalDb.normalizarTelegramId(v['registrado_por']) != telegramId) continue;
     final dia = fechaNegocioHabana(v['fecha']);
     if (dia.isNotEmpty) {
@@ -7530,7 +7761,7 @@ Future<Map<String, double>> ingresosPorMetodoEntrenador(
       }
     }
   }
-  for (final v in await ventasSuplementosCup()) {
+  for (final v in await ventasSuplementosCupVivas()) {
     if (LocalDb.normalizarTelegramId(v['registrado_por']) != telegramId) continue;
     if (fechaNegocioHabana(v['fecha']).startsWith(pref)) {
       suplementos += totalVentaCup(v);
@@ -7581,7 +7812,7 @@ Future<Map<String, double>> ingresosPorTipoEntrenador(
       diario += (d['total'] as num?)?.toDouble() ?? 0;
     }
   }
-  for (final v in await ventasSuplementosCup()) {
+  for (final v in await ventasSuplementosCupVivas()) {
     if (LocalDb.normalizarTelegramId(v['registrado_por']) != telegramId) continue;
     if (fechaNegocioHabana(v['fecha']).startsWith(pref)) {
       suplementos += totalVentaCup(v);
@@ -7638,7 +7869,7 @@ Future<Map<String, Map<String, dynamic>>> mejorPeorDiaEntrenador(
           (porDia[dia] ?? 0) + ((d['total'] as num?)?.toDouble() ?? 0);
     }
   }
-  for (final v in await ventasSuplementosCup()) {
+  for (final v in await ventasSuplementosCupVivas()) {
     if (LocalDb.normalizarTelegramId(v['registrado_por']) != telegramId) continue;
     final f = '${v['fecha'] ?? ''}';
     final dia = fechaNegocioHabana(f);
@@ -7710,10 +7941,14 @@ Future<List<Map<String, dynamic>>> detallePendienteEntrenador(
   // 1.23 (2ª auditoría): el detalle no lista como pendiente lo
   // que el total (pendienteEntrega) ya excluye por anulado.
   final anuladosCola = await LocalDb.instance.pagosAnuladosEnCola();
+  // F1A-04 (1.48): Casa fuera de pagos (el desglose canónico
+  // detallePendiente ya la excluía; este detalle no).
+  final casasDetalle = await LocalDb.instance.idsCuentasCasa();
   for (final p
       in await LocalDb.instance.pagosEfectivoPorEntrenador(tid)) {
     if (!esPendiente(p['entregado'])) continue;
     if (esPagoAnulado(p, anuladosCola)) continue;
+    if (_esPagoCasa(p, casasDetalle)) continue;
     if (liquidados.contains('pagos:${p['id']}')) continue;
     if (cubiertosLibro.contains('pagos:${p['id']}')) continue;
     final cid = (p['cliente_id'] as num?)?.toInt() ?? 0;
@@ -7863,10 +8098,13 @@ Future<List<Map<String, dynamic>>> pagosPendientesDetalle(
   // 1.23 (2ª auditoría): fuera anulados, como en el total —
   // S2-2 añadió aquí el filtro de liquidados y omitió este.
   final anuladosCola = await LocalDb.instance.pagosAnuladosEnCola();
+  // F1A-04 (1.48): Casa fuera de pagos, como en el canónico.
+  final casasPlano = await LocalDb.instance.idsCuentasCasa();
   for (final p
       in await LocalDb.instance.pagosEfectivoPorEntrenador(null)) {
     if (!esPendiente(p['entregado'])) continue;
     if (esPagoAnulado(p, anuladosCola)) continue;
+    if (_esPagoCasa(p, casasPlano)) continue;
     final tid = LocalDb.normalizarTelegramId(p['telegram_user_id']);
     if (tid == null) continue;
     if (excluido(tid)) continue;
@@ -8062,6 +8300,45 @@ Future<Map<String, List<int>>> confirmarEntregaPorIds({
   // ítem se confirmaba. Mismo criterio que idsPendientesEntrega:
   // sin moneda = legado CUP; el USD se liquida por liquidar_caja.
   var suplementoIdsCup = suplementoIds;
+  // F1A-04 (1.48): revalidación con los predicados canónicos de
+  // TODAS las categorías antes de marcar/encolar (antes solo los
+  // suplementos se revalidaban, y sin transferencia): ids
+  // duplicados, ya entregados, anulados, Casa o por transferencia
+  // no se marcan ni viajan en la op.
+  var mensualIdsVal = mensualIds.toSet().toList();
+  var diarioIdsVal = diarioIds.toSet().toList();
+  var servicioIdsVal = servicioIds.toSet().toList();
+  final anuladosConf = await LocalDb.instance.pagosAnuladosEnCola();
+  final casasConf = await LocalDb.instance.idsCuentasCasa();
+  Future<List<int>> revalidar(
+      String tabla, List<int> ids, bool Function(Map<String, dynamic>) ok) async {
+    if (ids.isEmpty) return ids;
+    final buenos = <int>[];
+    for (final id in ids) {
+      final rows = await d.query(tabla,
+          columns: ['data'], where: 'id = ?', whereArgs: [id], limit: 1);
+      if (rows.isEmpty) continue;
+      try {
+        final data = Map<String, dynamic>.from(
+            jsonDecode(rows.first['data'] as String));
+        if (ok(data)) buenos.add(id);
+      } catch (_) {}
+    }
+    return buenos;
+  }
+
+  mensualIdsVal = await revalidar('pagos', mensualIdsVal, (data) =>
+      esPendiente(data['entregado']) &&
+      !esPagoAnulado(data, anuladosConf) &&
+      !_esPagoCasa(data, casasConf) &&
+      '${data['metodo'] ?? 'efectivo'}' == 'efectivo');
+  diarioIdsVal = await revalidar('pagos_diarios', diarioIdsVal,
+      (data) => esPendiente(data['entregado']) && esPagoDiarioEfectivo(data));
+  servicioIdsVal = await revalidar('servicio_ventas', servicioIdsVal,
+      (data) =>
+          esPendiente(data['entregado']) &&
+          '${data['metodo'] ?? 'efectivo'}' == 'efectivo' &&
+          ((data['casa'] as num?)?.toInt() ?? 0) != 1);
   await d.transaction((txn) async {
     if (suplementoIds.isNotEmpty) {
       final noCup = <int>{};
@@ -8083,6 +8360,15 @@ Future<Map<String, List<int>>> confirmarEntregaPorIds({
           if (esVentaSuplementoAnulada(data)) {
             noCup.add(id);
           }
+          // F1A-04: tampoco una venta por transferencia.
+          if (esVentaSuplementoTransferencia(data)) {
+            noCup.add(id);
+          }
+          // F1A-04: ni una ya entregada o fiada sin saldar.
+          if (!esPendiente(data['entregado']) ||
+              _esFiadoSinSaldar(data)) {
+            noCup.add(id);
+          }
         } catch (_) {}
       }
       if (noCup.isNotEmpty) {
@@ -8093,10 +8379,10 @@ Future<Map<String, List<int>>> confirmarEntregaPorIds({
       }
     }
     // 1. Marcar mirrors como entregados (optimismo persistente).
-    await marcarEntregados(txn, 'pagos', mensualIds);
-    await marcarEntregados(txn, 'pagos_diarios', diarioIds);
+    await marcarEntregados(txn, 'pagos', mensualIdsVal);
+    await marcarEntregados(txn, 'pagos_diarios', diarioIdsVal);
     await marcarEntregados(txn, 'ventas_suplementos', suplementoIdsCup);
-    await marcarEntregados(txn, 'servicio_ventas', servicioIds);
+    await marcarEntregados(txn, 'servicio_ventas', servicioIdsVal);
     // 1b. Los adelantos saldados salen del pendiente vivo también
     // en el espejo local (en_pendiente=0 en su JSON).
     for (final id in adelantoIds) {
@@ -8124,14 +8410,14 @@ Future<Map<String, List<int>>> confirmarEntregaPorIds({
         if (trainerTelegramId != null)
           'trainer_telegram_id': trainerTelegramId,
         if (nota != null && nota.isNotEmpty) 'nota': nota,
-        'pago_ids': mensualIds,
-        'pago_diario_ids': diarioIds,
+        'pago_ids': mensualIdsVal,
+        'pago_diario_ids': diarioIdsVal,
         'suplemento_ids': suplementoIdsCup,
         // Ítem 10 (Argón): la confirmación va SIEMPRE por lista de
         // ids explícita — también «confirmar todo»: la pantalla
         // empaqueta los ids que está mostrando, nunca una orden
         // ciega por categoría o por entrenador.
-        'servicio_ids': servicioIds,
+        'servicio_ids': servicioIdsVal,
         // Argón Dinero #2: el servidor cierra estos adelantos.
         if (adelantoIds.isNotEmpty) 'adelanto_ids': adelantoIds,
       }),
@@ -8204,6 +8490,31 @@ Future<List<Map<String, dynamic>>> pendientePorEntrenador(
     e['n'] = (e['n'] as int) + 1;
   }
 
+  // F1A-06 (1.48): un ítem cubierto por el libro C1 suma su importe
+  // (que al final se resta vía contribucionLibroC1, como siempre)
+  // pero NO cuenta en `n` ni fija la fecha más vieja: el conteo y
+  // los «días sin entregar» no se inflan con dinero ya entregado.
+  void sumaSoloImporte(int id, String nombre, double monto,
+      {bool usd = false}) {
+    final e = entrada(id, nombre);
+    mejoraNombre(e, id, nombre);
+    if (usd) {
+      e['total_usd'] = (e['total_usd'] as double) + monto;
+    } else {
+      e['total'] = (e['total'] as double) + monto;
+    }
+  }
+
+  final libroPorTidP = <int, Set<String>>{};
+  Future<Set<String>> libroDeP(int tid) async {
+    var st = libroPorTidP[tid];
+    if (st == null) {
+      st = await idsCubiertosLibroC1(tid);
+      libroPorTidP[tid] = st;
+    }
+    return st;
+  }
+
   // 1.36 H-C3 (136-1070, GF-109): MISMA resolución de nombre
   // que el detalle (pagosPendientesDetalle): directorio
   // usuarios_apk por tid primero; el nombre de la fila solo
@@ -8271,17 +8582,24 @@ Future<List<Map<String, dynamic>>> pendientePorEntrenador(
   // pago con anulación viva (su total debe coincidir con el
   // de la vista del entrenador sobre lo mismo).
   final anuladosCola = await LocalDb.instance.pagosAnuladosEnCola();
+  // F1A-04 (1.48): Casa fuera de pagos, como en el canónico.
+  final casasPorEntrenador = await LocalDb.instance.idsCuentasCasa();
   for (final p
       in await LocalDb.instance.pagosEfectivoPorEntrenador(null)) {
     if (!esPendiente(p['entregado'])) continue;
     if (esPagoAnulado(p, anuladosCola)) continue;
+    if (_esPagoCasa(p, casasPorEntrenador)) continue;
     final tid = LocalDb.normalizarTelegramId(p['telegram_user_id']);
     if (tid == null) continue;
     if (excluido(tid)) continue;
     if ((await cubiertosDe(tid)).contains('pagos:${p['id']}')) continue;
+    final montoP = (p['monto'] as num?)?.toDouble() ?? 0;
+    if ((await libroDeP(tid)).contains('pagos:${p['id']}')) {
+      sumaSoloImporte(tid, nombrePend(tid, p), montoP);
+      continue;
+    }
     registraFecha(tid, p['fecha']);
-    suma(tid, nombrePend(tid, p),
-        (p['monto'] as num?)?.toDouble() ?? 0);
+    suma(tid, nombrePend(tid, p), montoP);
   }
   for (final d in await LocalDb.instance.allMirror('pagos_diarios')) {
     if (!esPendiente(d['entregado'])) continue;
@@ -8294,9 +8612,13 @@ Future<List<Map<String, dynamic>>> pendientePorEntrenador(
     if ((await cubiertosDe(tid)).contains('pagos_diarios:${d['id']}')) {
       continue;
     }
+    final montoD = (d['total'] as num?)?.toDouble() ?? 0;
+    if ((await libroDeP(tid)).contains('pagos_diarios:${d['id']}')) {
+      sumaSoloImporte(tid, nombrePend(tid, d), montoD);
+      continue;
+    }
     registraFecha(tid, d['fecha']);
-    suma(tid, nombrePend(tid, d),
-        (d['total'] as num?)?.toDouble() ?? 0);
+    suma(tid, nombrePend(tid, d), montoD);
   }
   // Gemini: incluir ventas de suplementos en CUP pendientes.
   for (final v in await ventasSuplementosCup()) {
@@ -8310,6 +8632,10 @@ Future<List<Map<String, dynamic>>> pendientePorEntrenador(
     if (excluido(tid)) continue;
     if ((await cubiertosDe(tid))
         .contains('ventas_suplementos:${v['id']}')) {
+      continue;
+    }
+    if ((await libroDeP(tid)).contains('ventas_suplementos:${v['id']}')) {
+      sumaSoloImporte(tid, nombrePend(tid, v), totalVentaCup(v));
       continue;
     }
     registraFecha(tid, v['creada_en']);
@@ -8328,6 +8654,11 @@ Future<List<Map<String, dynamic>>> pendientePorEntrenador(
     if (excluido(tid)) continue;
     if ((await cubiertosDe(tid))
         .contains('ventas_suplementos:${v['id']}')) {
+      continue;
+    }
+    if ((await libroDeP(tid)).contains('ventas_suplementos:${v['id']}')) {
+      sumaSoloImporte(tid, nombrePend(tid, v), totalVentaUsd(v),
+          usd: true);
       continue;
     }
     registraFecha(tid, v['creada_en']);
@@ -8351,10 +8682,14 @@ Future<List<Map<String, dynamic>>> pendientePorEntrenador(
     if ((await cubiertosDe(tid)).contains('servicio_ventas:${v['id']}')) {
       continue;
     }
+    final montoS = ((v['precio_unitario'] as num?)?.toDouble() ?? 0) *
+        ((v['cantidad'] as num?)?.toDouble() ?? 0);
+    if ((await libroDeP(tid)).contains('servicio_ventas:${v['id']}')) {
+      sumaSoloImporte(tid, nombrePend(tid, v), montoS);
+      continue;
+    }
     registraFecha(tid, v['fecha']);
-    suma(tid, nombrePend(tid, v),
-        ((v['precio_unitario'] as num?)?.toDouble() ?? 0) *
-            ((v['cantidad'] as num?)?.toDouble() ?? 0));
+    suma(tid, nombrePend(tid, v), montoS);
   }
   // 1.15 (Panel A1): descuentos y arrastre (misma regla que
   // pendienteArqueo): adelantos en pendiente y libro C1 restan; el
@@ -8494,7 +8829,7 @@ Future<
     diario += (d['total'] as num?)?.toDouble() ?? 0;
     n++;
   }
-  for (final v in await ventasSuplementosCup()) {
+  for (final v in await ventasSuplementosCupVivas()) {
     if (fechaNegocioHabana(v['fecha']) == fechaIso) {
       suplementos += totalVentaCup(v);
       n++;
@@ -8711,8 +9046,13 @@ bool esAlertaCatalogo(Map<String, dynamic> s) {
     return false;
   }
   if (esAlertaStockBajo(s)) return true;
-  final precio = (s['precio_oficial'] as num?)?.toDouble() ??
-      (s['precio'] as num?)?.toDouble();
+  // F1A-21 (1.48): precio_oficial 0 o ausente es «sin fijar» y
+  // cae al legado positivo antes de declarar la alerta (el ??
+  // elegía el 0 por no ser nulo y fabricaba la alerta).
+  final oficial = (s['precio_oficial'] as num?)?.toDouble();
+  final precio = (oficial != null && oficial > 0)
+      ? oficial
+      : (s['precio'] as num?)?.toDouble();
   return precio == null || precio <= 0;
 }
 
@@ -8826,9 +9166,12 @@ Future<({List<int> pagos, List<int> diarios, List<int> suplementos,
   // efectivo no se vuelve a cobrar.
   final anuladosColaEntrega =
       await LocalDb.instance.pagosAnuladosEnCola();
+  // F1A-04 (1.48): Casa fuera de la selección de pagos.
+  final casasEntrega = await LocalDb.instance.idsCuentasCasa();
   for (final p in await LocalDb.instance.pagosEfectivoPorEntrenador(null)) {
     if (!esPendiente(p['entregado'])) continue;
     if (esPagoAnulado(p, anuladosColaEntrega)) continue;
+    if (_esPagoCasa(p, casasEntrega)) continue;
     final tid = LocalDb.normalizarTelegramId(p['telegram_user_id']);
     if (tid == null || !mismo(tid)) continue;
     final id = (p['id'] as num?)?.toInt();
@@ -8857,6 +9200,10 @@ Future<({List<int> pagos, List<int> diarios, List<int> suplementos,
   for (final v in await LocalDb.instance.ventasSuplementosPorFiltro(
       moneda: 'CUP', registradoPor: trainerId)) {
     if (!esPendiente(v['entregado'])) continue;
+    // F1A-04 (1.48): transferencia y anulada fuera de la selección
+    // (el total de pendiente nunca las incluyó; la selección sí).
+    if (esVentaSuplementoTransferencia(v)) continue;
+    if (esVentaSuplementoAnulada(v)) continue;
     // B-05 (1.21): el id de un fiado sin saldar NO puede viajar en
     // confirmarEntregaPorIds (dinero aún no cobrado).
     if (_esFiadoSinSaldar(v)) continue;
@@ -8982,9 +9329,11 @@ Future<double> ingresosMesAnterior() async {
   final casasMesAnt = await LocalDb.instance.idsCuentasCasa();
   // Cierre 1.23 (B-1): overlay de anulados (ver ingresosMes).
   final anuladosCola = await LocalDb.instance.pagosAnuladosEnCola();
+  final pruebaF1A11_1 = await idsClientesDePrueba();
   for (final p in await LocalDb.instance.pagosDelMes(pref)) {
     if (_esPagoCasa(p, casasMesAnt)) continue;
     if (esPagoAnulado(p, anuladosCola)) continue;
+    if (pruebaF1A11_1.contains((p['cliente_id'] as num?)?.toInt())) continue;
     t += (p['monto'] as num?)?.toDouble() ?? 0;
   }
   for (final d in await LocalDb.instance.allMirror('pagos_diarios')) {
@@ -8992,7 +9341,7 @@ Future<double> ingresosMesAnterior() async {
       t += (d['total'] as num?)?.toDouble() ?? 0;
     }
   }
-  for (final v in await ventasSuplementosCup()) {
+  for (final v in await ventasSuplementosCupVivas()) {
     if (fechaNegocioHabana(v['fecha']).startsWith(pref)) {
       t += totalVentaCup(v);
     }
@@ -9041,7 +9390,7 @@ Future<Map<String, double>> ingresosPorMetodo() async {
       }
     }
   }
-  for (final v in await ventasSuplementosCup()) {
+  for (final v in await ventasSuplementosCupVivas()) {
     if (fechaNegocioHabana(v['fecha']).startsWith(pref)) {
       suplementos += totalVentaCup(v);
     }
@@ -9079,7 +9428,7 @@ Future<Map<String, double>> ingresosPorTipo() async {
       diario += (d['total'] as num?)?.toDouble() ?? 0;
     }
   }
-  for (final v in await ventasSuplementosCup()) {
+  for (final v in await ventasSuplementosCupVivas()) {
     if (fechaNegocioHabana(v['fecha']).startsWith(pref)) {
       suplementos += totalVentaCup(v);
     }
@@ -9136,7 +9485,7 @@ Future<Map<String, Map<String, dynamic>>> mejorPeorDia() async {
           (porDia[dia] ?? 0) + ((d['total'] as num?)?.toDouble() ?? 0);
     }
   }
-  for (final v in await ventasSuplementosCup()) {
+  for (final v in await ventasSuplementosCupVivas()) {
     final f = '${v['fecha'] ?? ''}';
     final dia = fechaNegocioHabana(f);
     if (dia.startsWith(pref)) {
@@ -9170,8 +9519,14 @@ Future<Map<String, Map<String, dynamic>>> mejorPeorDia() async {
 /// nuevos»: `creado` (sello de creación) con respaldo en
 /// `fecha_inscripcion`, normalizada a día de negocio Habana.
 /// '' si la fila no trae ninguna legible. PURA.
-String fechaAltaCliente(Map<String, dynamic> c) =>
-    fechaNegocioHabana('${c['creado'] ?? c['fecha_inscripcion'] ?? ''}');
+// F1A-11 (1.48): la fuente canónica cae a fecha_inscripcion
+// también cuando `creado` viene vacío o ilegible, no solo nulo
+// (su contrato: «ninguna legible» → la otra).
+String fechaAltaCliente(Map<String, dynamic> c) {
+  final creada = fechaNegocioHabana('${c['creado'] ?? ''}');
+  if (creada.isNotEmpty) return creada;
+  return fechaNegocioHabana('${c['fecha_inscripcion'] ?? ''}');
+}
 
 Future<int> nuevosEsteMes() async {
   final n = ahoraHabana();
@@ -9203,6 +9558,8 @@ Future<List<Map<String, dynamic>>> porVencer7Dias() async {
       // v1.8.0: la cáscara conserva pagado_hasta (lo lee la
       // nómina) pero NO es una persona por vencer.
       if (esClienteEliminado(c)) continue;
+      // F1A-11: una cuenta de prueba tampoco es «por vencer».
+      if (esClienteDePrueba(c)) continue;
       // v1.7.0: la Cuenta a la Casa queda fuera (no vence nunca).
       if (esCuentaCasa(c)) continue;
       // Yunque B (YB-FLU-01): el cliente en pausa tampoco.
@@ -9234,16 +9591,18 @@ Future<List<Map<String, dynamic>>> ingresosUltimos30Dias() async {
       .mirrorPorFecha('pagos', 'fecha', desdeIso, hastaIso);
   final diarios = await LocalDb.instance
       .mirrorPorFecha('pagos_diarios', 'fecha', desdeIso, hastaIso);
-  final suplementos = await ventasSuplementosCup();
+  final suplementos = await ventasSuplementosCupVivas();
   // Agrupar por día en Dart (datasets ya acotados a 30 días).
   final porDia = <String, double>{};
   // Ronda 3-9 #7: Casa nunca suma (extensión del #2).
   final casas = await LocalDb.instance.idsCuentasCasa();
   // 1.23 (2ª auditoría): overlay de anulados en la serie diaria.
   final anuladosCola = await LocalDb.instance.pagosAnuladosEnCola();
+  final pruebaF1A11_3 = await idsClientesDePrueba();
   for (final p in pagos) {
     if (_esPagoCasa(p, casas)) continue;
     if (esPagoAnulado(p, anuladosCola)) continue;
+    if (pruebaF1A11_3.contains((p['cliente_id'] as num?)?.toInt())) continue;
     final dia = fechaNegocioHabana(p['fecha']);
     if (dia.isNotEmpty) {
       porDia[dia] = (porDia[dia] ?? 0) +
@@ -9333,6 +9692,16 @@ Future<List<Map<String, dynamic>>> rankingEntrenadores() async {
     }
   } catch (_) {}
 
+  // F1A-14 (1.48): la clave del ranking es el NOMBRE CANÓNICO
+  // resuelto por tid (porId, sembrado desde usuarios_apk), para
+  // TODAS las fuentes — nunca el nombre capturado al cobrar, que
+  // partía a un entrenador en dos filas tras un renombre.
+  String claveRank(dynamic tidRaw, dynamic nombreFila) {
+    final tid = LocalDb.normalizarTelegramId(tidRaw);
+    if (tid != null && porId[tid] != null) return porId[tid]!;
+    return '${nombreFila ?? tidRaw ?? '?'}';
+  }
+
   for (final p in await LocalDb.instance.pagosDelMes(pref)) {
     // El nombre no es dinero: se anota antes del filtro Casa para
     // que un entrenador con solo pagos Casa también resuelva.
@@ -9342,21 +9711,19 @@ Future<List<Map<String, dynamic>>> rankingEntrenadores() async {
     if (pruebaRank.contains((p['cliente_id'] as num?)?.toInt())) {
       continue;
     }
-    final ent =
-        '${p['registrado_por_nombre'] ?? p['registrado_por'] ?? '?'}';
+    final ent = claveRank(p['registrado_por'], p['registrado_por_nombre']);
     porEntrenador[ent] =
         (porEntrenador[ent] ?? 0) + ((p['monto'] as num?)?.toDouble() ?? 0);
   }
   for (final d in await LocalDb.instance.allMirror('pagos_diarios')) {
     if (fechaNegocioHabana(d['fecha']).startsWith(pref)) {
       anotaNombre(d['registrado_por'], d['registrado_por_nombre']);
-      final ent =
-          '${d['registrado_por_nombre'] ?? d['registrado_por'] ?? '?'}';
+      final ent = claveRank(d['registrado_por'], d['registrado_por_nombre']);
       porEntrenador[ent] =
           (porEntrenador[ent] ?? 0) + ((d['total'] as num?)?.toDouble() ?? 0);
     }
   }
-  for (final v in await ventasSuplementosCup()) {
+  for (final v in await ventasSuplementosCupVivas()) {
     if (fechaNegocioHabana(v['fecha']).startsWith(pref)) {
       // Nº 87: venta a cuenta de prueba (si la fila trae el
       // cliente) no acredita.
@@ -9364,8 +9731,7 @@ Future<List<Map<String, dynamic>>> rankingEntrenadores() async {
         continue;
       }
       anotaNombre(v['registrado_por'], v['registrado_por_nombre']);
-      final ent =
-          '${v['registrado_por_nombre'] ?? v['registrado_por'] ?? '?'}';
+      final ent = claveRank(v['registrado_por'], v['registrado_por_nombre']);
       porEntrenador[ent] = (porEntrenador[ent] ?? 0) + totalVentaCup(v);
     }
   }
@@ -9405,18 +9771,23 @@ Future<List<Map<String, dynamic>>> rankingEntrenadores() async {
 
 /// v1.0.15: clientes inactivos (pagado_hasta vencido hace 90+ días).
 Future<int> inactivosCount() async {
-  final limite = ahoraHabana().subtract(const Duration(days: 90));
+  // F1A-15 (1.48): comparación por FECHA calendario — inactivo si
+  // venció ANTES de hoy−90 (la cohorte de exactamente hoy−90 aún
+  // está dentro de su día 90; con instantes se contaba desde las
+  // 00:00 de ese día).
+  final limiteIso = sumarDiasIso(_hoyIso(), -90);
   int c = 0;
   for (final cl in await LocalDb.instance.allMirror('clientes')) {
     try {
       if (esClienteEliminado(cl)) continue; // v1.8.0: no es persona
+      // F1A-11: una cuenta de prueba no es un inactivo de negocio.
+      if (esClienteDePrueba(cl)) continue;
       // v1.7.0: la Cuenta a la Casa no cuenta como inactiva por
       // vencimiento (no tiene vencimiento).
       if (esCuentaCasa(cl)) continue;
-      final ph = '${cl['pagado_hasta'] ?? ''}';
-      if (ph.length < 10) continue;
-      final v = DateTime.parse(ph.substring(0, 10));
-      if (v.isBefore(limite)) c++;
+      final ph = fechaNegocioHabana(cl['pagado_hasta']);
+      if (ph.isEmpty) continue;
+      if (ph.compareTo(limiteIso) < 0) c++;
     } catch (_) {}
   }
   return c;
@@ -9491,17 +9862,19 @@ Future<double> ingresosMes() async {
   // seguía contando un pago anulado offline hasta que el pull
   // retiraba la fila, y el Dashboard mostraba dos verdades.
   final anuladosCola = await LocalDb.instance.pagosAnuladosEnCola();
+  final pruebaF1A11_0 = await idsClientesDePrueba();
   for (final p in await LocalDb.instance
       .mirrorPorFecha('pagos', 'fecha', desde, hasta)) {
     if (_esPagoCasa(p, casas)) continue;
     if (esPagoAnulado(p, anuladosCola)) continue;
+    if (pruebaF1A11_0.contains((p['cliente_id'] as num?)?.toInt())) continue;
     t += (p['monto'] as num?)?.toDouble() ?? 0;
   }
   for (final d in await LocalDb.instance
       .mirrorPorFecha('pagos_diarios', 'fecha', desde, hasta)) {
     t += (d['total'] as num?)?.toDouble() ?? 0;
   }
-  for (final v in await ventasSuplementosCup()) {
+  for (final v in await ventasSuplementosCupVivas()) {
     if (fechaNegocioHabana(v['fecha']).startsWith(pref)) {
       t += totalVentaCup(v);
     }
@@ -9524,6 +9897,7 @@ Future<Map<String, double>> ingresosPorDia(
   final casas = await LocalDb.instance.idsCuentasCasa();
   // 1.23 (auditoría extra #6): lo anulado no es ingreso.
   final anuladosCola = await LocalDb.instance.pagosAnuladosEnCola();
+  final pruebaF1A11_2 = await idsClientesDePrueba();
   // Auditoría 1.21 B-16 (W11): con ventana, pagos y pagos_diarios
   // se leen por la columna fecha indexada en vez de escanear TODO
   // el historial; ventas y servicios se filtran por la ventana
@@ -9540,6 +9914,7 @@ Future<Map<String, double>> ingresosPorDia(
     if (_esPagoCasa(p, casas)) continue;
     // 1.23 (auditoría extra #6): lo anulado no es ingreso.
     if (esPagoAnulado(p, anuladosCola)) continue;
+    if (pruebaF1A11_2.contains((p['cliente_id'] as num?)?.toInt())) continue;
     final dia = fechaNegocioHabana(p['fecha']);
     if (dia.isNotEmpty) {
       porDia[dia] =
@@ -9557,7 +9932,7 @@ Future<Map<String, double>> ingresosPorDia(
           (porDia[dia] ?? 0) + ((d['total'] as num?)?.toDouble() ?? 0);
     }
   }
-  for (final v in await ventasSuplementosCup()) {
+  for (final v in await ventasSuplementosCupVivas()) {
     final dia = fechaNegocioHabana(v['fecha']);
     if (dia.isNotEmpty && enVentana(dia)) {
       porDia[dia] = (porDia[dia] ?? 0) + totalVentaCup(v);
@@ -9682,7 +10057,7 @@ Future<FotoIngresos> fotoIngresosDashboard() async {
       }
     }
   }
-  for (final v in await ventasSuplementosCup()) {
+  for (final v in await ventasSuplementosCupVivas()) {
     notaUuid(v);
     // Nº 87: venta a cuenta de prueba (la fila la trae solo si
     // el comprador es cliente) no es ingreso del negocio.
@@ -9937,17 +10312,19 @@ Future<double> ingresosHoy() async {
   final casas = await LocalDb.instance.idsCuentasCasa();
   // 1.23 (auditoría extra #6): lo anulado no es ingreso.
   final anuladosCola = await LocalDb.instance.pagosAnuladosEnCola();
+  final pruebaF1A11_5 = await idsClientesDePrueba();
   for (final p
       in await LocalDb.instance.mirrorPorFecha('pagos', 'fecha', hoy, hoy)) {
     if (_esPagoCasa(p, casas)) continue;
     if (esPagoAnulado(p, anuladosCola)) continue;
+    if (pruebaF1A11_5.contains((p['cliente_id'] as num?)?.toInt())) continue;
     t += (p['monto'] as num?)?.toDouble() ?? 0;
   }
   for (final d in await LocalDb.instance
       .mirrorPorFecha('pagos_diarios', 'fecha', hoy, hoy)) {
     t += (d['total'] as num?)?.toDouble() ?? 0;
   }
-  for (final v in await ventasSuplementosCup()) {
+  for (final v in await ventasSuplementosCupVivas()) {
     if (fechaNegocioHabana(v['fecha']) == hoy) {
       t += totalVentaCup(v);
     }
@@ -9972,10 +10349,12 @@ Future<double> ingresosSemana() async {
   final casas = await LocalDb.instance.idsCuentasCasa();
   // 1.23 (auditoría extra #6): lo anulado no es ingreso.
   final anuladosCola = await LocalDb.instance.pagosAnuladosEnCola();
+  final pruebaF1A11_6 = await idsClientesDePrueba();
   for (final p in await LocalDb.instance
       .mirrorPorFecha('pagos', 'fecha', desdeIso, hoyIso)) {
     if (_esPagoCasa(p, casas)) continue;
     if (esPagoAnulado(p, anuladosCola)) continue;
+    if (pruebaF1A11_6.contains((p['cliente_id'] as num?)?.toInt())) continue;
     t += (p['monto'] as num?)?.toDouble() ?? 0;
   }
   for (final d in await LocalDb.instance
@@ -9983,7 +10362,7 @@ Future<double> ingresosSemana() async {
     t += (d['total'] as num?)?.toDouble() ?? 0;
   }
   // v1.3.2 (Argón #5): incluir suplementos en CUP como en ingresosHoy/Mes.
-  for (final v in await ventasSuplementosCup()) {
+  for (final v in await ventasSuplementosCupVivas()) {
     final dia = fechaNegocioHabana(v['fecha']);
     if (dia.isNotEmpty) {
       if (dia.compareTo(desdeIso) >= 0 && dia.compareTo(hoyIso) <= 0) {
@@ -10114,10 +10493,12 @@ Future<List<Map<String, dynamic>>> pagosEntreFechas(
   // hasta que el servidor procesaba la baja.
   final casas = await LocalDb.instance.idsCuentasCasa();
   final anuladosCola = await LocalDb.instance.pagosAnuladosEnCola();
+  final pruebaF1A11_4 = await idsClientesDePrueba();
   for (final p in await LocalDb.instance
       .mirrorPorFecha('pagos', 'fecha', desdeIso, hastaIso)) {
     if (_esPagoCasa(p, casas)) continue;
     if (esPagoAnulado(p, anuladosCola)) continue;
+    if (pruebaF1A11_4.contains((p['cliente_id'] as num?)?.toInt())) continue;
     out.add({
       'monto': (p['monto'] as num?)?.toDouble() ?? 0,
       'metodo': '${p['metodo'] ?? 'efectivo'}',
@@ -10143,7 +10524,7 @@ Future<List<Map<String, dynamic>>> pagosEntreFechas(
     }
   }
   // v1.3.2 (Argón #5): incluir suplementos en CUP en el desglose.
-  for (final v in await ventasSuplementosCup()) {
+  for (final v in await ventasSuplementosCupVivas()) {
     final dia = fechaNegocioHabana(v['fecha']);
     if (dia.isNotEmpty) {
       if (dia.compareTo(desdeIso) >= 0 &&
@@ -10218,7 +10599,10 @@ Future<int> inscripcionesMes() async {
   var c = 0;
   for (final cl in await LocalDb.instance.allMirror('clientes')) {
     if (esClienteEliminado(cl)) continue; // v1.8.0: no es persona
-    if ('${cl['fecha_inscripcion'] ?? ''}'.startsWith(pref)) c++;
+    // F1A-11: ni prueba, y el alta se cuenta desde la fuente
+    // canónica fechaAltaCliente (como nuevosEsteMes).
+    if (esClienteDePrueba(cl)) continue;
+    if (fechaAltaCliente(cl).startsWith(pref)) c++;
   }
   return c;
 }
@@ -10236,7 +10620,9 @@ Future<List<Map<String, dynamic>>> inscripcionesPorEntrenador(
   final porEntrenador = <String, int>{};
   for (final cl in await LocalDb.instance.allMirror('clientes')) {
     if (esClienteEliminado(cl)) continue; // v1.8.0: no es persona
-    if ('${cl['fecha_inscripcion'] ?? ''}'.startsWith(pref)) {
+    // F1A-11: ni prueba, y desde la fuente canónica de alta.
+    if (esClienteDePrueba(cl)) continue;
+    if (fechaAltaCliente(cl).startsWith(pref)) {
       final nombre =
           (cl['registrado_por_nombre'] as String?)?.trim() ?? 'Desconocido';
       porEntrenador[nombre] = (porEntrenador[nombre] ?? 0) + 1;
@@ -10408,6 +10794,15 @@ Future<
   return (opEsMia: opEsMia, espejoEsMio: espejoEsMio);
 }
 
+/// F1A-16 (1.48): predicado tolerante ÚNICO de gasto anulado —
+/// la marca del espejo puede bajar como 1, true o '1' (el patrón
+/// de la casa para flags de espejo); gastosDe/gastosDelMes solo
+/// miraban `== true`.
+bool esGastoAnulado(Map<String, dynamic> g) {
+  final a = g['anulado'];
+  return a == 1 || a == true || a == '1';
+}
+
 Future<List<Map<String, dynamic>>> _gastosPendientes() async {
   final out = <Map<String, dynamic>>[];
   final db = await LocalDb.instance.db;
@@ -10454,6 +10849,9 @@ Future<List<Map<String, dynamic>>> _gastosPendientes() async {
     // propia y la op gemela de otro entrenador podía
     // consumir la ocurrencia de la mía.
     if (!filtro.espejoEsMio(g)) continue;
+    // F1A-16: una fila ANULADA no consume la ocurrencia de un
+    // gasto nuevo idéntico (lo descartaba como «ya espejado»).
+    if (esGastoAnulado(g)) continue;
     final clave = '${fechaNegocioHabana(g['fecha'])}|${g['concepto']}|'
         '${_montoGastoTolerante(g['monto'])}';
     conteoEspejo[clave] = (conteoEspejo[clave] ?? 0) + 1;
@@ -10529,7 +10927,7 @@ Future<double> gastosDe(String fechaIso) async {
   for (final g in await LocalDb.instance.allMirror('gastos')) {
     if (!filtroG.espejoEsMio(g)) continue;
     // 1.44 (G-04): un gasto anulado no cuenta en ningún total.
-    if (g['anulado'] == true) continue;
+    if (esGastoAnulado(g)) continue;
     if ('${g['fecha'] ?? ''}'.length >= 10 &&
         fechaNegocioHabana(g['fecha']) == fechaIso) {
       t += _montoGastoTolerante(g['monto']);
@@ -10556,7 +10954,7 @@ Future<double> gastosDelMes(String pref) async {
   final filtroG = await _filtroGastos();
   for (final g in await LocalDb.instance.allMirror('gastos')) {
     if (!filtroG.espejoEsMio(g)) continue;
-    if (g['anulado'] == true) continue;
+    if (esGastoAnulado(g)) continue;
     if (fechaNegocioHabana(g['fecha']).startsWith(pref)) {
       t += _montoGastoTolerante(g['monto']);
     }
@@ -10659,7 +11057,7 @@ Future<Map<String, double>> cobradoHoyPorMetodo(
   // v1.3.2 (Argón #5): suplementos en CUP van a efectivo.
   // 1.15-turnos (#5): ANTES no se filtraba por entrenador y el
   // arqueo de uno sumaba las ventas de los demás.
-  for (final v in await ventasSuplementosCup()) {
+  for (final v in await ventasSuplementosCupVivas()) {
     notaUuid(v);
     if (soloTelegramId != null &&
         LocalDb.normalizarTelegramId(v['registrado_por']) !=
@@ -10677,8 +11075,16 @@ Future<Map<String, double>> cobradoHoyPorMetodo(
       continue;
     }
     // (M2-A A9) «hoy» único (ver el bucle de diarios).
+    // F1A-10 (1.48): la fila del ESPEJO sí trae su método real —
+    // una venta por transferencia cierra como transferencia, no
+    // como efectivo en gaveta (la regla «efectivo» es solo para
+    // la op en cola, que no captura método: P-GES-04).
     if (fechaNegocioHabana(v['fecha']) == hoy) {
-      ef += totalVentaCup(v);
+      if (esVentaSuplementoTransferencia(v)) {
+        tr += totalVentaCup(v);
+      } else {
+        ef += totalVentaCup(v);
+      }
     }
   }
   // v1.8.0: servicios del día por método (Casa fuera: precio 0).
@@ -10732,7 +11138,14 @@ Future<Map<String, double>> cobradoHoyPorMetodo(
     var noCalculadasMetodo = 0;
   for (final op in await LocalDb.instance.pendingOpsLectura()) {
     if (uuidsEspejo.contains('${op['op_uuid']}')) continue;
+    // F1A-10 (1.48): en venta_servicio la gaveta es del RESPONSABLE
+    // del efectivo del payload, no de quien encola (como en el
+    // bucle espejo de esta función, pendienteEntrega y
+    // conteoPagosDia): el filtro por entrenador se resuelve tras
+    // decodificar el payload de ese tipo; el resto, por autor.
+    final esServicioCola = '${op['tipo']}' == 'venta_servicio';
     if (soloTelegramId != null &&
+        !esServicioCola &&
         LocalDb.normalizarTelegramId(op['telegram_id']) !=
             soloTelegramId) {
       continue;
@@ -10740,6 +11153,12 @@ Future<Map<String, double>> cobradoHoyPorMetodo(
     try {
       final payload =
           jsonDecode(op['payload'] as String) as Map<String, dynamic>;
+      if (soloTelegramId != null && esServicioCola) {
+        final benef = LocalDb.normalizarTelegramId(
+                payload['responsable_efectivo_id']) ??
+            LocalDb.normalizarTelegramId(op['telegram_id']);
+        if (benef != soloTelegramId) continue;
+      }
       // 1.39 (nº 86): la misma exclusión sobre la op en cola
       // cuando el payload trae el cliente a la vista.
       final cidCrudo = payload['cliente_id'];
