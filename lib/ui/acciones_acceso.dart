@@ -24,10 +24,17 @@ import 'componentes.dart';
 import 'diseno.dart';
 import 'modal_pin_acceso.dart';
 
-void _snack(BuildContext ctx, String mensaje) {
+void _snack(BuildContext ctx, String mensaje,
+    {SignificadoChip significado = SignificadoChip.neutral,
+    String? accion,
+    VoidCallback? alAccion}) {
   if (!ctx.mounted) return;
-  mostrarSnack(ctx, mensaje);
+  mostrarSnack(ctx, mensaje,
+      significado: significado, accion: accion, alAccion: alAccion);
 }
+
+void _snackExito(BuildContext ctx, String mensaje) =>
+    _snack(ctx, mensaje, significado: SignificadoChip.exito);
 
 /// 1.32 (H-RPC-3/B1-H2): el mensaje que la generación
 /// INDIVIDUAL de acceso debe enseñar cuando el servidor
@@ -66,7 +73,8 @@ Future<void> _conGuardaAcceso(
 ) async {
   if (!_accesoEnCurso.add(clienteId)) {
     _snack(ctx,
-        'Ya hay una acción en curso para este cliente; espera a que termine.');
+        'Ya hay una acción en curso para este cliente; espera a que termine.',
+        significado: SignificadoChip.alerta);
     return;
   }
   // 1.39 (corr139-g6 nº44 · G6-06): el «Procesando…» ya NO
@@ -86,8 +94,49 @@ Future<void> _conGuardaAcceso(
 /// enviar: lo que tarda hasta 12 s es la RPC, y es ahí
 /// donde el aviso informa. El aviso final la reemplaza
 /// (el helper no encola).
+/// 1.48 (F2D-31 · 083-01): pese al nombre heredado (lo
+/// fija un contrato de fuente), ya NO es un snack: es un
+/// estado PERSISTENTE con bloqueo — un diálogo sin salida
+/// por toque ni por Atrás, con su spinner y su texto, que
+/// vive hasta que la RPC resuelve y [_ocultarProcesando]
+/// lo retira. Un aviso flotante se podía perder de vista
+/// o vencer mientras la acción seguía en vuelo.
+final Map<BuildContext, BuildContext> _procesandoPorAnfitrion =
+    <BuildContext, BuildContext>{};
+
 void _snackProcesando(BuildContext ctx) {
-  _snack(ctx, 'Procesando…');
+  if (!ctx.mounted || _procesandoPorAnfitrion.containsKey(ctx)) {
+    return;
+  }
+  unawaited(showDialog<void>(
+    context: ctx,
+    barrierDismissible: false,
+    builder: (dctx) {
+      _procesandoPorAnfitrion[ctx] = dctx;
+      return PopScope(
+        canPop: false,
+        child: AlertDialog(
+          content: Row(
+            children: [
+              const CircularProgressIndicator(
+                  color: AppColores.naranja),
+              const SizedBox(width: AppEspacio.lg),
+              Expanded(
+                child: Text('Procesando…', style: AppTexto.cuerpo),
+              ),
+            ],
+          ),
+        ),
+      );
+    },
+  ));
+}
+
+void _ocultarProcesando(BuildContext ctx) {
+  final dctx = _procesandoPorAnfitrion.remove(ctx);
+  if (dctx != null && dctx.mounted) {
+    Navigator.of(dctx).pop();
+  }
 }
 
 /// Autoauditoría 1.22 #2 (P-3): guarda de dueño COMPARTIDA.
@@ -113,7 +162,13 @@ String mensajeErrorAcceso(Object e) {
   }
   if (e is PostgrestException) {
     final m = e.message.trim();
-    if (m.isNotEmpty) return m;
+    // 1.48 (F2D-31 · 083-12): el mensaje del servidor solo
+    // se enseña si YA viene en lenguaje sencillo (los
+    // mensajes curados de las RPC de acceso lo son); si
+    // huele a tecnicismo de base de datos (códigos,
+    // restricciones, nombres internos), se traduce al
+    // genérico amable en vez de volcarlo crudo.
+    if (m.isNotEmpty && !_esMensajeTecnicoServidor(m)) return m;
   }
   final s = '$e'.toLowerCase();
   if (s.contains('socket') ||
@@ -124,6 +179,21 @@ String mensajeErrorAcceso(Object e) {
     return 'Sin conexión: no se pudo completar la acción.';
   }
   return 'No se pudo completar la acción. Inténtalo de nuevo.';
+}
+
+/// 1.48 (F2D-31 · 083-12): ¿el texto del servidor es
+/// jerga técnica (no lenguaje para el dueño)?
+bool _esMensajeTecnicoServidor(String m) {
+  final s = m.toLowerCase();
+  return s.contains('pgrst') ||
+      s.contains('violates') ||
+      s.contains('constraint') ||
+      s.contains('duplicate key') ||
+      s.contains('null value in column') ||
+      s.contains('does not exist') ||
+      s.contains('permission denied for') ||
+      s.contains('syntax error') ||
+      RegExp(r'\b[a-z]+_[a-z]+_[a-z]+\b').hasMatch(s);
 }
 
 void _snackError(BuildContext ctx, Object e) {
@@ -142,27 +212,19 @@ Future<bool> confirmarAccionAcceso(
   bool peligro = false,
 }) async {
   if (!ctx.mounted) return false;
-  final ok = await showDialog<bool>(
-    context: ctx,
-    builder: (dctx) => AlertDialog(
-      title: Text(titulo),
-      content: Text(texto),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.of(dctx).pop(false),
-          child: const Text('Cancelar'),
-        ),
-        FilledButton(
-          style: peligro
-              ? FilledButton.styleFrom(backgroundColor: AppColores.error)
-              : null,
-          onPressed: () => Navigator.of(dctx).pop(true),
-          child: Text(boton),
-        ),
-      ],
-    ),
+  // 1.48 (F2D-31): la confirmación vive en DialogoApp (la
+  // casa: scroll con teclado, botones de la casa y el peso
+  // de peligro resuelto por la primitiva — BotonPeligro si
+  // [peligro], BotonPrimario si no), no en un AlertDialog a
+  // mano con un FilledButton teñido.
+  return DialogoApp.confirmar(
+    ctx,
+    titulo: titulo,
+    mensaje: texto,
+    aceptar: boton,
+    peligro: peligro,
+    icono: Icons.lock_rounded,
   );
-  return ok == true;
 }
 
 /// RPC simple de acceso con confirmación opcional, recarga del anfitrión
@@ -211,8 +273,12 @@ Future<void> _accionSimpleAccesoInterna(
 }) async {
   if (!_soloDueno(ctx)) return;
   if (confirmarAntes) {
+    // 1.48 (F2D-31 · 083-13): un solo rótulo de confirmar
+    // en todo el archivo — el «Continuar» por defecto de
+    // confirmarAccionAcceso; fuera el «Sí, continuar»
+    // paralelo que esta vía usaba para lo mismo.
     if (!await confirmarAccionAcceso(ctx, titulo, texto,
-        boton: 'Sí, continuar', peligro: peligro)) {
+        peligro: peligro)) {
       return;
     }
     // Guarda de ciclo de vida (panel R2): si el anfitrión se desmontó
@@ -232,8 +298,11 @@ Future<void> _accionSimpleAccesoInterna(
         .timeout(const Duration(seconds: 12));
     if (!ctx.mounted) return;
     await alTerminar();
-    _snack(ctx, mensajeOk);
+    if (!ctx.mounted) return;
+    _ocultarProcesando(ctx);
+    _snackExito(ctx, mensajeOk);
   } catch (e) {
+    if (ctx.mounted) _ocultarProcesando(ctx);
     _snackError(ctx, e);
   }
 }
@@ -281,26 +350,39 @@ Future<void> _resetearPinAccesoInterna(
   // cambiando solo el texto de este diálogo: la RPC y el
   // resultado (el modal con el PIN, que ya deja compartirlo)
   // eran idénticos.
+  // 1.48 (F2D-31 · 083-03/083-04): UNA sola acción con UN
+  // solo nombre — «Restablecer PIN» — en menú, título y
+  // diálogo (fuera «Restablecer acceso»/«Resetear
+  // PIN»/«Reenviar credenciales» para la misma RPC), la
+  // misma advertencia en todas las ramas y peso de
+  // PELIGRO: restablecer invalida el PIN vigente y cierra
+  // la sesión, como revocar.
   if (esReenvio == null) {
     if (!ctx.mounted) return;
     final modo = await showDialog<bool>(
       context: ctx,
-      builder: (dctx) => AlertDialog(
-        title: Text(titulo ?? 'Restablecer acceso'),
-        content: Text(
+      builder: (dctx) => DialogoApp(
+        titulo: titulo ?? 'Restablecer PIN',
+        iconoTitulo: Icons.pin_rounded,
+        colorIconoTitulo: AppColores.error,
+        contenido: Text(
           'Se generará un PIN NUEVO para $nombre. El anterior '
           'dejará de funcionar y su sesión se cerrará. Al '
           'terminar verás el PIN y podrás enviárselo por '
           'WhatsApp desde la misma ventana.',
+          style: AppTexto.cuerpo,
         ),
-        actions: [
-          TextButton(
+        acciones: [
+          BotonSecundario(
+            texto: 'Cancelar',
+            expandido: false,
             onPressed: () => Navigator.of(dctx).pop(),
-            child: const Text('Cancelar'),
           ),
-          FilledButton(
+          BotonPeligro(
+            texto: 'Generar PIN nuevo',
+            icono: null,
+            expandido: false,
             onPressed: () => Navigator.of(dctx).pop(true),
-            child: const Text('Generar PIN nuevo'),
           ),
         ],
       ),
@@ -309,14 +391,13 @@ Future<void> _resetearPinAccesoInterna(
   } else {
     final ok = await confirmarAccionAcceso(
       ctx,
-      titulo ??
-          (esReenvio ? 'Reenviar credenciales' : 'Resetear PIN'),
-      esReenvio
-          ? 'Se generará un PIN NUEVO para $nombre (el anterior dejará '
-              'de funcionar) y podrás enviárselo por WhatsApp.'
-          : 'Se generará un PIN nuevo para $nombre. El anterior dejará '
-              'de funcionar y su sesión se cerrará.',
+      titulo ?? 'Restablecer PIN',
+      'Se generará un PIN NUEVO para $nombre. El anterior dejará '
+          'de funcionar y su sesión se cerrará. Al terminar verás '
+          'el PIN y podrás enviárselo por WhatsApp desde la '
+          'misma ventana.',
       boton: 'Generar PIN nuevo',
+      peligro: true,
     );
     if (!ok) return;
   }
@@ -341,6 +422,7 @@ Future<void> _resetearPinAccesoInterna(
     if (!ctx.mounted) return;
     await alTerminar();
     if (!ctx.mounted) return;
+    _ocultarProcesando(ctx);
     mostrarModalPin(
       ctx,
       pin,
@@ -348,6 +430,7 @@ Future<void> _resetearPinAccesoInterna(
       '${data['nombre'] ?? nombre}',
     );
   } catch (e) {
+    if (ctx.mounted) _ocultarProcesando(ctx);
     _snackError(ctx, e);
   }
 }
@@ -356,6 +439,7 @@ Future<void> _resetearPinAccesoInterna(
 Future<void> bloquearAcceso(
   BuildContext ctx, {
   required int clienteId,
+  String? nombre,
   required Future<void> Function() alTerminar,
 }) =>
     // 1.28 (M4-A5): guarda compartida anti-doble-acción.
@@ -365,6 +449,7 @@ Future<void> bloquearAcceso(
       () => _bloquearAccesoInterna(
         ctx,
         clienteId: clienteId,
+        nombre: nombre,
         alTerminar: alTerminar,
       ),
     );
@@ -372,13 +457,14 @@ Future<void> bloquearAcceso(
 Future<void> _bloquearAccesoInterna(
   BuildContext ctx, {
   required int clienteId,
+  String? nombre,
   required Future<void> Function() alTerminar,
 }) async {
   if (!_soloDueno(ctx)) return;
   if (!ctx.mounted) return;
   final datos = await showDialog<({int dias, String motivo})>(
     context: ctx,
-    builder: (dctx) => const _DialogoBloquearAcceso(),
+    builder: (dctx) => _DialogoBloquearAcceso(nombre: nombre),
   );
   if (datos == null) return;
   if (!ctx.mounted) return;
@@ -408,8 +494,16 @@ Future<void> _bloquearAccesoInterna(
         .timeout(const Duration(seconds: 12));
     if (!ctx.mounted) return;
     await alTerminar();
-    _snack(ctx, 'Acceso bloqueado.');
+    if (!ctx.mounted) return;
+    _ocultarProcesando(ctx);
+    // 1.48 (F2D-31 · 083-11): el éxito nombra a la persona.
+    _snackExito(
+        ctx,
+        nombre == null
+            ? 'Acceso bloqueado.'
+            : 'Acceso de $nombre bloqueado.');
   } catch (e) {
+    if (ctx.mounted) _ocultarProcesando(ctx);
     _snackError(ctx, e);
   }
 }
@@ -419,6 +513,7 @@ Future<void> _bloquearAccesoInterna(
 Future<void> cambiarTelefonoAcceso(
   BuildContext ctx, {
   required int clienteId,
+  String? nombre,
   required String telefonoActual,
   required Future<void> Function() alTerminar,
 }) =>
@@ -429,6 +524,7 @@ Future<void> cambiarTelefonoAcceso(
       () => _cambiarTelefonoAccesoInterna(
         ctx,
         clienteId: clienteId,
+        nombre: nombre,
         telefonoActual: telefonoActual,
         alTerminar: alTerminar,
       ),
@@ -437,6 +533,7 @@ Future<void> cambiarTelefonoAcceso(
 Future<void> _cambiarTelefonoAccesoInterna(
   BuildContext ctx, {
   required int clienteId,
+  String? nombre,
   required String telefonoActual,
   required Future<void> Function() alTerminar,
 }) async {
@@ -458,8 +555,13 @@ Future<void> _cambiarTelefonoAccesoInterna(
   // pegado o corto llegaba al servidor y rebotaba como un
   // error genérico sin decir qué estaba mal.
   if (!validarTelefono(nuevoTelefono)) {
-    _snack(ctx,
-        'Teléfono inválido: 8 dígitos empezando con 5 o 6.');
+    // 1.48 (F2D-31 · 083-07): la validación VIVE en el
+    // campo del diálogo (ver _DialogoCambiarTelefonoAcceso:
+    // no cierra ni pierde lo tecleado si no vale); esta
+    // queda como defensa tras la frontera, con su
+    // significado de alerta.
+    _snack(ctx, 'Teléfono inválido: 8 dígitos empezando con 5 o 6.',
+        significado: SignificadoChip.alerta);
     return;
   }
   // 1.39 (nº39): invalidar antes de la RPC.
@@ -478,8 +580,15 @@ Future<void> _cambiarTelefonoAccesoInterna(
         .timeout(const Duration(seconds: 12));
     if (!ctx.mounted) return;
     await alTerminar();
-    _snack(ctx, 'Teléfono actualizado.');
+    if (!ctx.mounted) return;
+    _ocultarProcesando(ctx);
+    _snackExito(
+        ctx,
+        nombre == null
+            ? 'Teléfono actualizado.'
+            : 'Teléfono de acceso de $nombre actualizado.');
   } catch (e) {
+    if (ctx.mounted) _ocultarProcesando(ctx);
     _snackError(ctx, e);
   }
 }
@@ -516,8 +625,14 @@ Future<void> abrirMenuAccesoDesdeLista(
   // como si su ausencia estuviera verificada, y se podía
   // crear un acceso duplicado sobre datos viejos.
   if (AccesoAppCache.instance.esPersistido) {
+    // 1.48 (F2D-31 · 083-06): sin conexión, la salida no es
+    // un aviso muerto: el snack OFRECE abrir la ficha a un
+    // toque, con su significado de alerta.
     _snack(ctx,
-        'Sin conexión: el acceso guardado no está verificado; abre su ficha.');
+        'Sin conexión: el acceso guardado no está verificado.',
+        significado: SignificadoChip.alerta,
+        accion: 'Abrir ficha',
+        alAccion: () => unawaited(alAbrirFicha()));
     return;
   }
   final a = AccesoAppCache.instance.obtener(clienteId);
@@ -531,8 +646,10 @@ Future<void> abrirMenuAccesoDesdeLista(
   } else if (AccesoAppCache.instance.cargado) {
     await alDarAcceso();
   } else {
-    _snack(ctx,
-        'Sin conexión para verificar el acceso; abre su ficha.');
+    _snack(ctx, 'Sin conexión para verificar el acceso.',
+        significado: SignificadoChip.alerta,
+        accion: 'Abrir ficha',
+        alAccion: () => unawaited(alAbrirFicha()));
   }
 }
 
@@ -587,33 +704,64 @@ Future<void> mostrarMenuAccionesAcceso(
           Padding(
             padding: const EdgeInsets.fromLTRB(
                 AppEspacio.lg, AppEspacio.sm, AppEspacio.lg, AppEspacio.sm),
-            child: Text(a.nombre, style: AppTexto.subtitulo),
+            // 1.48 (F2D-31 · 083-02/083-10): la cabecera de la
+            // hoja nombra a la persona Y dice su estado — el
+            // mismo estado con el que la hoja decide qué
+            // opciones ofrece — para que ninguna acción se
+            // ejecute sobre la persona equivocada por perder
+            // el contexto al cerrarse la hoja.
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(a.nombre, style: AppTexto.subtitulo),
+                const SizedBox(height: AppEspacio.xs),
+                Text(
+                  'Acceso: ${switch (a.estado) {
+                    'activo' => 'Activo',
+                    'bloqueado' => 'Bloqueado',
+                    'revocado' => 'Revocado',
+                    'inactivo' => 'Inactivo',
+                    _ => a.estado,
+                  }}',
+                  style: AppTexto.secundario.copyWith(
+                    color: switch (a.estado) {
+                      'bloqueado' || 'revocado' =>
+                        AppColores.errorTexto(sheetCtx),
+                      'activo' => AppColores.exitoTexto(sheetCtx),
+                      _ => AppColores.textoSecundario(sheetCtx),
+                    },
+                  ),
+                ),
+              ],
+            ),
           ),
           if (!revocado)
             item(
               Icons.pin_rounded,
-              'Resetear PIN y compartir',
+              'Restablecer PIN',
               () => resetearPinAcceso(
                 ctx,
                 clienteId: a.clienteId,
                 nombre: a.nombre,
                 telefono: a.telefono,
                 esReenvio: true,
-                titulo: 'Resetear PIN y compartir',
+                titulo: 'Restablecer PIN',
                 alTerminar: alTerminar,
               ),
             ),
           if (!revocado && !bloqueado)
             item(
               Icons.lock_rounded,
-              'Bloquear',
+              'Bloquear acceso',
               () => bloquearAcceso(ctx,
-                  clienteId: a.clienteId, alTerminar: alTerminar),
+                  clienteId: a.clienteId,
+                  nombre: a.nombre,
+                  alTerminar: alTerminar),
             ),
           if (!revocado && bloqueado)
             item(
               Icons.lock_open_rounded,
-              'Desbloquear',
+              'Desbloquear acceso',
               () => accionSimpleAcceso(
                 ctx,
                 clienteId: a.clienteId,
@@ -637,12 +785,17 @@ Future<void> mostrarMenuAccionesAcceso(
                 ctx,
                 clienteId: a.clienteId,
                 rpc: 'forzar_cambio_pin_cliente',
+                // 1.48 (F2D-31 · 083-03/083-11): forzar el
+                // cambio pesa como peligro (invalida el PIN
+                // vigente al entrar) y todo nombra a la
+                // persona, en la confirmación y en el éxito.
                 mensajeOk:
-                    'En su próximo ingreso deberá cambiar el PIN.',
+                    'A ${a.nombre} se le pedirá cambiar el PIN en su próximo ingreso.',
                 confirmarAntes: true,
                 titulo: 'Forzar cambio de PIN',
                 texto:
-                    'En el próximo ingreso se le pedirá cambiar el PIN antes de entrar.',
+                    'En el próximo ingreso, ${a.nombre} deberá cambiar el PIN antes de entrar.',
+                peligro: true,
                 alTerminar: alTerminar,
               ),
             ),
@@ -654,11 +807,13 @@ Future<void> mostrarMenuAccionesAcceso(
                 ctx,
                 clienteId: a.clienteId,
                 rpc: 'cerrar_sesion_cliente',
-                mensajeOk: 'Sesión cerrada. Deberá entrar de nuevo.',
+                mensajeOk:
+                    'Sesión de ${a.nombre} cerrada. Deberá entrar de nuevo.',
                 confirmarAntes: true,
                 titulo: 'Cerrar sesión remota',
                 texto:
-                    'Su sesión actual dejará de funcionar al instante.',
+                    'La sesión actual de ${a.nombre} dejará de funcionar al instante.',
+                peligro: true,
                 alTerminar: alTerminar,
               ),
             ),
@@ -669,6 +824,7 @@ Future<void> mostrarMenuAccionesAcceso(
               () => cambiarTelefonoAcceso(
                 ctx,
                 clienteId: a.clienteId,
+                nombre: a.nombre,
                 telefonoActual: a.telefono,
                 alTerminar: alTerminar,
               ),
@@ -681,11 +837,11 @@ Future<void> mostrarMenuAccionesAcceso(
                 ctx,
                 clienteId: a.clienteId,
                 rpc: 'revocar_acceso_cliente',
-                mensajeOk: 'Acceso revocado.',
+                mensajeOk: 'Acceso de ${a.nombre} revocado.',
                 confirmarAntes: true,
                 titulo: 'Revocar acceso',
                 texto:
-                    'El cliente ya no podrá entrar a la app. Puedes reactivarlo cuando quieras.',
+                    '${a.nombre} ya no podrá entrar a la app. Puedes reactivarlo cuando quieras.',
                 alTerminar: alTerminar,
                 // 136-452: el peligro también va DENTRO de
                 // la acción, no solo en la fila del menú.
@@ -701,7 +857,7 @@ Future<void> mostrarMenuAccionesAcceso(
                 ctx,
                 clienteId: a.clienteId,
                 rpc: 'reactivar_acceso_cliente',
-                mensajeOk: 'Acceso reactivado.',
+                mensajeOk: 'Acceso de ${a.nombre} reactivado.',
                 // 1.28 (M4-A5/R1M4-M14): reactivar también
                 // confirma — era la única acción del menú
                 // que entraba sin preguntar.
@@ -735,7 +891,10 @@ Future<void> mostrarMenuAccionesAcceso(
 /// disponerlo tras showDialog estaba prohibido por Argón
 /// G-05). Devuelve días y motivo al bloquear, o null.
 class _DialogoBloquearAcceso extends StatefulWidget {
-  const _DialogoBloquearAcceso();
+  // 1.48 (F2D-31): el diálogo nombra a la persona sobre la
+  // que se bloquea, como el resto de pasos de la pieza.
+  final String? nombre;
+  const _DialogoBloquearAcceso({this.nombre});
 
   @override
   State<_DialogoBloquearAcceso> createState() =>
@@ -755,23 +914,30 @@ class _DialogoBloquearAccesoState
 
   @override
   Widget build(BuildContext context) {
-    return AlertDialog(
-      title: const Text('Bloquear acceso'),
-      content: Column(
+    // 1.48 (F2D-31 · 083-08/083-09): DialogoApp de la casa
+    // (scroll y ajuste al teclado en la primitiva, no una
+    // Column pelada en un AlertDialog); la DURACIÓN — la
+    // decisión principal — va PRIMERO y con peso de
+    // subtítulo, no tras el motivo en estilo secundario;
+    // los chips garantizan 48 dp de diana.
+    return DialogoApp(
+      titulo: 'Bloquear acceso',
+      iconoTitulo: Icons.lock_rounded,
+      colorIconoTitulo: AppColores.error,
+      contenido: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          TextField(
-            controller: _ctrlMotivo,
-            decoration: const InputDecoration(
-              labelText: 'Motivo (opcional)',
-              hintText: 'Ej.: Pago pendiente de aclarar',
-            ),
-          ),
-          const SizedBox(height: AppEspacio.md),
-          const Text('Duración:', style: AppTexto.secundario),
+          if (widget.nombre != null) ...[
+            Text('Bloquear el acceso de ${widget.nombre}',
+                style: AppTexto.cuerpo),
+            const SizedBox(height: AppEspacio.md),
+          ],
+          const Text('Duración del bloqueo', style: AppTexto.subtitulo),
+          const SizedBox(height: AppEspacio.sm),
           Wrap(
             spacing: 8,
+            runSpacing: 8,
             children: [
               for (final (d, et) in [
                 (1, '1 día'),
@@ -779,26 +945,38 @@ class _DialogoBloquearAccesoState
                 (30, '30 días'),
                 (-1, 'Indefinido'),
               ])
-                ChoiceChip(
-                  label: Text(et),
-                  selected: _dias == d,
-                  onSelected: (_) => setState(() => _dias = d),
+                ConstrainedBox(
+                  constraints: const BoxConstraints(minHeight: 48),
+                  child: ChoiceChip(
+                    label: Text(et),
+                    selected: _dias == d,
+                    onSelected: (_) => setState(() => _dias = d),
+                  ),
                 ),
             ],
           ),
+          const SizedBox(height: AppEspacio.md),
+          TextField(
+            controller: _ctrlMotivo,
+            decoration: const InputDecoration(
+              labelText: 'Motivo (opcional)',
+              hintText: 'Ej.: Pago pendiente de aclarar',
+            ),
+          ),
         ],
       ),
-      actions: [
-        TextButton(
+      acciones: [
+        BotonSecundario(
+          texto: 'Cancelar',
+          expandido: false,
           onPressed: () => Navigator.of(context).pop(),
-          child: const Text('Cancelar'),
         ),
-        FilledButton(
-          style: FilledButton.styleFrom(
-              backgroundColor: AppColores.error),
+        BotonPeligro(
+          texto: 'Bloquear',
+          icono: null,
+          expandido: false,
           onPressed: () => Navigator.of(context)
               .pop((dias: _dias, motivo: _ctrlMotivo.text)),
-          child: const Text('Bloquear'),
         ),
       ],
     );
@@ -823,6 +1001,11 @@ class _DialogoCambiarTelefonoAccesoState
     extends State<_DialogoCambiarTelefonoAcceso> {
   late final TextEditingController _ctrl;
 
+  // 1.48 (F2D-31 · 083-07): el error de validación vive EN
+  // EL CAMPO: el diálogo ya no se cierra con el texto para
+  // descubrir fuera que no vale (y perder lo tecleado).
+  String? _errorTelefono;
+
   @override
   void initState() {
     super.initState();
@@ -835,31 +1018,45 @@ class _DialogoCambiarTelefonoAccesoState
     super.dispose();
   }
 
+  void _guardar() {
+    // Yunque 3 (K5-5): SIN maxLength en el campo — pegar
+    // «5358191577» no se trunca: quien juzga es
+    // sanitizarTelefono (acepta el prefijo 53 y los
+    // espacios) + validarTelefono, AQUÍ, antes de cerrar.
+    final limpio = sanitizarTelefono(_ctrl.text) ?? '';
+    if (!validarTelefono(limpio)) {
+      setState(() => _errorTelefono =
+          'Teléfono inválido: 8 dígitos empezando con 5 o 6.');
+      return;
+    }
+    Navigator.of(context).pop(_ctrl.text);
+  }
+
   @override
   Widget build(BuildContext context) {
-    return AlertDialog(
-      title: const Text('Cambiar teléfono del acceso'),
-      content: Column(
+    // 1.48 (F2D-31 · 083-09): DialogoApp de la casa (scroll
+    // y teclado resueltos en la primitiva) y botones de la
+    // casa, como el resto de diálogos del archivo.
+    return DialogoApp(
+      titulo: 'Cambiar teléfono del acceso',
+      iconoTitulo: Icons.phone_rounded,
+      contenido: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
           TextField(
             controller: _ctrl,
             keyboardType: TextInputType.phone,
-            // Yunque 3 (K5-5): SIN maxLength — la clase exacta
-            // de D-6 (Y2) que la corrección del diálogo
-            // compartido no alcanzó en este diálogo privado.
-            // Con 8, pegar «5358191577» se truncaba a
-            // «53581915» ANTES de sanitizar y ese número
-            // equivocado pero «válido» quedaba como teléfono
-            // de acceso del cliente. Quien juzga es
-            // sanitizarTelefono al guardar
-            // (_cambiarTelefonoAccesoInterna), que acepta el
-            // prefijo 53 y los espacios; la etiqueta «8
-            // dígitos» queda como ayuda.
-            decoration: const InputDecoration(
+            onChanged: (_) {
+              if (_errorTelefono != null) {
+                setState(() => _errorTelefono = null);
+              }
+            },
+            decoration: InputDecoration(
               labelText: 'Nuevo teléfono (8 dígitos)',
+              errorText: _errorTelefono,
             ),
           ),
+          const SizedBox(height: AppEspacio.sm),
           const Text(
             'Solo cambia el teléfono de entrada a la app. El teléfono '
             'de la ficha del cliente se edita en su ficha.',
@@ -867,14 +1064,16 @@ class _DialogoCambiarTelefonoAccesoState
           ),
         ],
       ),
-      actions: [
-        TextButton(
+      acciones: [
+        BotonSecundario(
+          texto: 'Cancelar',
+          expandido: false,
           onPressed: () => Navigator.of(context).pop(),
-          child: const Text('Cancelar'),
         ),
-        FilledButton(
-          onPressed: () => Navigator.of(context).pop(_ctrl.text),
-          child: const Text('Guardar'),
+        BotonPrimario(
+          texto: 'Guardar',
+          expandido: false,
+          onPressed: _guardar,
         ),
       ],
     );
