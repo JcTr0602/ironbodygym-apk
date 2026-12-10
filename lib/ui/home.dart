@@ -470,10 +470,23 @@ class _HomeScreenState extends State<HomeScreen>
     if (n is ScrollUpdateNotification &&
         n.metrics.axis == Axis.vertical) {
       final p = n.metrics.pixels;
+      // 1.48 (F3H-07 · F2H-07): UN SOLO gesto de plegado —
+      // el mismo cálculo de scroll (umbrales 140/60)
+      // gobierna el plegado del nombre de cabecera y el
+      // compactado del Dock a solo-Cobrar; mueren los dos
+      // mecanismos con umbrales y deltas distintos. El
+      // icono de sync queda fuera del plegado, como
+      // siempre.
       if (p > 140 && !_cabeceraPlegada) {
-        setState(() => _cabeceraPlegada = true);
+        setState(() {
+          _cabeceraPlegada = true;
+          _dockCompacto = true;
+        });
       } else if (p < 60 && _cabeceraPlegada) {
-        setState(() => _cabeceraPlegada = false);
+        setState(() {
+          _cabeceraPlegada = false;
+          _dockCompacto = false;
+        });
       }
       // SL-X2 (G01-10): el estado de scroll de la cabecera
       // (solo este cableado: la sombra vive en marco.dart).
@@ -527,25 +540,11 @@ class _HomeScreenState extends State<HomeScreen>
   /// Inicio en Clientes 0.16.
   final ScrollController _scrollCtrl = ScrollController();
 
-  /// 1.35 (M-7): el Dock del Mostrador se recoge al bajar
-  /// (deja leer la portada entera) y reaparece al subir o
-  /// al volver arriba. Lo mueve SOLO el scroll del
-  /// Mostrador (su propio controlador), con la misma
-  /// histéresis de la cabecera (140/60).
-  bool _dockVisible = true;
-  double _ultimoOffsetMostrador = 0;
-
-  void _alMoverMostrador() {
-    if (!_scrollCtrl.hasClients) return;
-    final off = _scrollCtrl.offset;
-    final delta = off - _ultimoOffsetMostrador;
-    _ultimoOffsetMostrador = off;
-    if ((off < 60 || delta < -4) && !_dockVisible) {
-      setState(() => _dockVisible = true);
-    } else if (off > 140 && delta > 4 && _dockVisible) {
-      setState(() => _dockVisible = false);
-    }
-  }
+  /// 1.48 (F3H-07): el Dock ya no se recoge a nada: se
+  /// COMPACTA a la fila «Cobrar». Lo gobierna el gesto
+  /// único de _alDesplazar (los mismos umbrales 140/60
+  /// que pliegan el nombre de la cabecera).
+  bool _dockCompacto = false;
 
   /// Cambia de nivel guardando el offset del saliente y
   /// restaurando el del entrante tras el frame (condición 1
@@ -556,7 +555,7 @@ class _HomeScreenState extends State<HomeScreen>
       _pilarActivo = i;
       _pilaresVisitados.add(i);
       // 1.35 (M-7): al cambiar de pilar, el Dock vuelve.
-      _dockVisible = true;
+      _dockCompacto = false;
       // 1.39 (GC-05): la cabecera también vuelve desplegada:
       // el plegado era del pilar saliente y el entrante no
       // siempre emite scroll que lo reevalúe (un pilar sin
@@ -901,7 +900,6 @@ class _HomeScreenState extends State<HomeScreen>
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     // 1.35 (M-7): el Dock escucha el scroll del Mostrador.
-    _scrollCtrl.addListener(_alMoverMostrador);
     // 1.25 T30: siembra las franjas de turno desde la caché
     // del horario del gym (sin red): editar el horario mueve
     // los turnos; sin siembra mandan las constantes.
@@ -3016,9 +3014,8 @@ class _HomeScreenState extends State<HomeScreen>
           duration: AppMovimiento.media,
           curve: Curves.easeOutCubic,
           alignment: Alignment.bottomCenter,
-          child: !_dockVisible
-              ? const SizedBox.shrink()
-              : DockMostrador(
+          child: DockMostrador(
+          compacto: _dockCompacto,
           esDueno: esDueno,
           onCobrar: () => _ir(const PagoScreen()),
           onServicio: () async {
