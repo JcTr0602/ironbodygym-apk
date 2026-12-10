@@ -2540,7 +2540,8 @@ class _HomeScreenState extends State<HomeScreen>
       case 2:
         return const PilarTienda();
       case 3:
-        return PilarNegocio(esDueno: esDueno);
+        return PilarNegocio(
+            esDueno: esDueno, esSoloLectura: _auth.esSoloLectura);
       default:
         return _cuerpoMostrador(esDueno);
     }

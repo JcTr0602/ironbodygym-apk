@@ -32,6 +32,7 @@ library;
 import 'package:flutter/material.dart';
 
 import '../version_app.dart';
+import '../sis_admin.dart';
 import '../entrenador_identidad.dart';
 import '../negocio.dart';
 import '../novedades.dart';
@@ -72,14 +73,29 @@ import 'usuarios.dart';
 class PilarNegocio extends StatefulWidget {
   final bool esDueno;
 
-  const PilarNegocio({super.key, required this.esDueno});
+  /// P-GES-80 (1.48, F-SIS) + titular nº 6 DECIDIDO: la cuenta
+  /// de solo lectura entra al pilar SOLO con la pestaña
+  /// «Referencia» (Horario, Info pública y Novedades; sin
+  /// Caja ni nómina).
+  final bool esSoloLectura;
+
+  const PilarNegocio(
+      {super.key, required this.esDueno, this.esSoloLectura = false});
 
   @override
   State<PilarNegocio> createState() => _PilarNegocioState();
 }
 
 class _PilarNegocioState extends State<PilarNegocio> {
-  late String _tab = widget.esDueno ? 'caja' : 'entregar';
+  RolSistema get _rol => widget.esSoloLectura
+      ? RolSistema.soloLectura
+      : widget.esDueno
+          ? RolSistema.dueno
+          : RolSistema.entrenador;
+
+  late String _tab =
+      pestanaNegocioValida(_rol, widget.esDueno ? 'caja' : 'entregar') ??
+          'referencia';
   final Set<String> _visitados = {};
 
   /// 1.36 H-C1 (136-340): señal de refresco de la pestaña
@@ -91,19 +107,25 @@ class _PilarNegocioState extends State<PilarNegocio> {
   /// la foto vieja).
   final ValueNotifier<int> _refrescoCaja = ValueNotifier(0);
 
-  List<({String id, String titulo, IconData icono})> get _tabs =>
-      widget.esDueno
-          ? const [
-              (id: 'caja', titulo: 'Caja', icono: Icons.point_of_sale_rounded),
-              (id: 'nomina', titulo: 'Nómina y Mes', icono: Icons.payments_rounded),
-              (id: 'equipo', titulo: 'Equipo', icono: Icons.groups_rounded),
-              (id: 'reglas', titulo: 'App y Reglas', icono: Icons.tune_rounded),
-            ]
-          : const [
-              (id: 'entregar', titulo: 'A Entregar', icono: Icons.payments_rounded),
-              (id: 'minomina', titulo: 'Mi Nómina', icono: Icons.receipt_long_rounded),
-              (id: 'misturnos', titulo: 'Mis Turnos', icono: Icons.schedule_rounded),
-            ];
+  // P-GES-80: las pestañas salen de la fuente única por rol
+  // (pestanasNegocioPorRol en sis_admin.dart); la pestaña
+  // activa siempre es una de ellas, nunca pantalla en blanco.
+  static const _metaTabs = <String, ({String titulo, IconData icono})>{
+    'caja': (titulo: 'Caja', icono: Icons.point_of_sale_rounded),
+    'nomina': (titulo: 'Nómina y Mes', icono: Icons.payments_rounded),
+    'equipo': (titulo: 'Equipo', icono: Icons.groups_rounded),
+    'reglas': (titulo: 'App y Reglas', icono: Icons.tune_rounded),
+    'entregar': (titulo: 'A Entregar', icono: Icons.payments_rounded),
+    'minomina': (titulo: 'Mi Nómina', icono: Icons.receipt_long_rounded),
+    'misturnos': (titulo: 'Mis Turnos', icono: Icons.schedule_rounded),
+    'referencia': (titulo: 'Referencia', icono: Icons.menu_book_rounded),
+  };
+
+  List<({String id, String titulo, IconData icono})> get _tabs => [
+        for (final id in pestanasNegocioPorRol(_rol))
+          if (_metaTabs[id] != null)
+            (id: id, titulo: _metaTabs[id]!.titulo, icono: _metaTabs[id]!.icono),
+      ];
 
   @override
   void initState() {
@@ -220,6 +242,20 @@ class _PilarNegocioState extends State<PilarNegocio> {
             const Expanded(child: PendienteScreen(embebida: true)),
           ],
         );
+      case 'referencia':
+        // Titular nº 6 DECIDIDO: solo Horario, Info pública y
+        // Novedades (destinosReferenciaSoloLectura). Sin Caja
+        // ni nómina.
+        return _listaDestinos([
+          ('Horario', 'El horario del gym, en solo lectura',
+              Icons.access_time_rounded, () => _ir(const HorarioGym())),
+          ('Info pública', 'Lo que la app publica del gym',
+              Icons.public_rounded, () => _ir(const InfoPublicaScreen())),
+          ('Novedades', 'Lo que trajo tu versión y la anterior',
+              Icons.auto_awesome_rounded,
+              () => mostrarVitrinaNovedades(context, novedadesDeMiVersion(),
+                  titulo: 'Novedades', conHistorial: true)),
+        ]);
       case 'minomina':
         return const MiNominaScreen(embebida: true);
       case 'misturnos':
