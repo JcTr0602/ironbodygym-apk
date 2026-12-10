@@ -258,7 +258,10 @@ class PuertaTodasSeccionesFina extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return InkWell(
+    // F2G-13 (124-05): la puerta fina declara suelo de 48 dp.
+    return ConstrainedBox(
+      constraints: const BoxConstraints(minHeight: 48),
+      child: InkWell(
       onTap: onTap,
       borderRadius: BorderRadius.circular(AppRadio.sm),
       child: Padding(
@@ -278,6 +281,7 @@ class PuertaTodasSeccionesFina extends StatelessWidget {
                 color: AppColores.textoSecundario(context)),
           ],
         ),
+      ),
       ),
     );
   }

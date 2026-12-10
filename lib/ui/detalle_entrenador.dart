@@ -454,7 +454,12 @@ class _DetalleEntrenadorScreenState extends State<DetalleEntrenadorScreen> {
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
             child: SegmentedButton<int>(
-              segments: const [
+                            style: ButtonStyle(
+                // F2G-13: suelo táctil de 48 dp en la llamada.
+                minimumSize:
+                    WidgetStateProperty.all(const Size(0, 48)),
+              ),
+segments: const [
                 ButtonSegment(
                     value: 0, label: Text('Semana')),
                 ButtonSegment(value: 1, label: Text('Mes')),

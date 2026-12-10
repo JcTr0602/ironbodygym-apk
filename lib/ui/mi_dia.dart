@@ -501,7 +501,12 @@ class _MiDiaScreenState extends State<MiDiaScreen> {
                   child: SegmentedButton<int>(
                     // 1.36 H-B2 (136-637): sin check.
                     showSelectedIcon: false,
-                    segments: const [
+                                      style: ButtonStyle(
+                    // F2G-13: suelo táctil de 48 dp en la llamada.
+                    minimumSize:
+                        WidgetStateProperty.all(const Size(0, 48)),
+                  ),
+                  segments: const [
                       ButtonSegment(
                           value: 0,
                           label: Text('Hoy'),

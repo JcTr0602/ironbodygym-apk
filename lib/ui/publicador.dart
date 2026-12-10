@@ -166,7 +166,13 @@ class _PublicadorScreenState extends State<PublicadorScreen> {
                 ),
                 const SizedBox(height: AppEspacio.md),
                 SegmentedButton<int>(
-                  segments: const [
+                  style: const ButtonStyle(
+                  // F2G-13 (129-14): suelo de 48 dp como el que
+                  // por_decidir.dart ya declara.
+                  minimumSize:
+                      WidgetStatePropertyAll(Size(64, 48)),
+                ),
+                segments: const [
                     ButtonSegment(
                       value: 0,
                       icon: Icon(Icons.campaign_rounded),

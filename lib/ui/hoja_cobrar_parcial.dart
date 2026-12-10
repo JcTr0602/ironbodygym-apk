@@ -145,6 +145,8 @@ class HojaCobrarParcialState extends State<HojaCobrarParcial> {
             children: [
               for (final a in atajosCobroParcial(widget.total))
                 ActionChip(
+                  // F2G-13 (121-14): suelo táctil de la casa.
+                  materialTapTargetSize: MaterialTapTargetSize.padded,
                   label: Text(a.etiqueta),
                   onPressed: () => _fijar(a.valor),
                 ),

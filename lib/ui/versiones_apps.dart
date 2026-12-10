@@ -432,6 +432,7 @@ class _VersionesAppsScreenState extends State<VersionesAppsScreen> {
     final conteos = conteoPorVersion(flota);
     final sin = sinVersionRegistrada(flota);
     Widget chip(String etiqueta, String? valor) => ChoiceChip(
+                  materialTapTargetSize: MaterialTapTargetSize.padded,
           label: Text(etiqueta),
           selected: _filtroVersion == valor,
           onSelected: (_) =>
@@ -712,6 +713,7 @@ class _SeccionReleasesActualizadorState
                   children: [
                     for (final f in fasesOfrecidas)
                       ChoiceChip(
+                  materialTapTargetSize: MaterialTapTargetSize.padded,
                         label: Text('$f %'),
                         selected: porcentaje == f,
                         onSelected: (_) =>

@@ -678,6 +678,10 @@ class _LupaUniversalScreenState extends State<LupaUniversalScreen> {
                   !esVistaProtegida(porId[r.substring(8)]!,
                       esDueno: _auth.isOwner),
               trailing: IconButton(
+                // F2G-13 (125-09): área de toque de 48 dp aunque
+                // el glifo siga en 18.
+                constraints:
+                    const BoxConstraints(minWidth: 48, minHeight: 48),
                 icon: const Icon(Icons.close_rounded, size: 18),
                 tooltip: 'Quitar de recientes',
                 onPressed: () => _borrarReciente(r),
