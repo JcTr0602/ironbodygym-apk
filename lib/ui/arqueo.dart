@@ -19,7 +19,8 @@ import '../localdb.dart';
 import '../models/pendiente.dart';
 import '../negocio.dart';
 import '../sync.dart';
-import '../tiempo.dart' show ahoraHabana, hoyHabanaIso, mesNegocioHabana;
+import '../tiempo.dart'
+    show ahoraHabana, fechaNegocioHabana, hoyHabanaIso, mesNegocioHabana;
 import 'app_bar.dart';
 import 'componentes.dart';
 import 'diferencias_caja.dart';
@@ -46,6 +47,55 @@ double porcionArqueo({
   final pCup = totalCup > 0 ? cup / totalCup : 0.0;
   final pUsd = totalUsd > 0 ? usd / totalUsd : 0.0;
   return pCup > pUsd ? pCup : pUsd;
+}
+
+/// F3B-17 (1.48): un día del historial de liquidaciones
+/// de un entrenador, con sus totales entregados POR
+/// MONEDA (las monedas no se mezclan, como en el resto
+/// del arqueo).
+typedef GrupoHistorialDia = ({
+  String dia,
+  List<Map<String, dynamic>> filas,
+  double entregadoCup,
+  double entregadoUsd,
+});
+
+/// F3B-17 (1.48): agrupa el historial por DÍA DE NEGOCIO
+/// habanero (fechaNegocioHabana sobre `creada_en`),
+/// conservando el orden en que llega la lista (la más
+/// reciente primero) y sumando lo entregado por moneda.
+/// PURO: no lee espejos ni cola.
+List<GrupoHistorialDia> agruparHistorialPorDia(
+    List<Map<String, dynamic>> historial) {
+  final orden = <String>[];
+  final porDia = <String, List<Map<String, dynamic>>>{};
+  for (final h in historial) {
+    final dia = fechaNegocioHabana(h['creada_en']);
+    if (!porDia.containsKey(dia)) {
+      orden.add(dia);
+      porDia[dia] = [];
+    }
+    porDia[dia]!.add(h);
+  }
+  return [
+    for (final dia in orden)
+      (
+        dia: dia,
+        filas: porDia[dia]!,
+        entregadoCup: porDia[dia]!
+            .where((h) => (h['moneda'] ?? 'CUP') == 'CUP')
+            .fold<double>(
+                0,
+                (a, h) =>
+                    a + ((h['monto_entregado'] as num?)?.toDouble() ?? 0)),
+        entregadoUsd: porDia[dia]!
+            .where((h) => (h['moneda'] ?? 'CUP') == 'USD')
+            .fold<double>(
+                0,
+                (a, h) =>
+                    a + ((h['monto_entregado'] as num?)?.toDouble() ?? 0)),
+      ),
+  ];
 }
 
 class ArqueoScreen extends StatefulWidget {
@@ -275,6 +325,26 @@ class _ArqueoScreenState extends State<ArqueoScreen> {
     );
   }
 
+  /// F3B-17 (1.48): cabecera del bloque ÚNICO «pendiente
+  /// de resolver» de la caja: héroe, esta cabecera y debajo
+  /// todo lo que espera acción (recogido sin aplicar y
+  /// entrenadores con pendiente), sin dos bloques sueltos
+  /// compitiendo. Solo nace si hay algo que resolver
+  /// (cáscara honesta: grupos solo con conteo > 0).
+  Widget _cabeceraPendienteResolver() {
+    final partes = <String>[
+      '${_entrenadores.length} entrenador'
+          '${_entrenadores.length == 1 ? '' : 'es'} con pendiente',
+      if (_sinAplicar.isNotEmpty)
+        '${_sinAplicar.length} con recogido sin aplicar',
+    ];
+    return Padding(
+      padding: const EdgeInsets.only(bottom: AppEspacio.sm),
+      child: Text('Pendiente de resolver · ${partes.join(' · ')}',
+          style: AppTexto.subtitulo),
+    );
+  }
+
   Widget _enlacePuerta({
     required IconData icono,
     required String texto,
@@ -447,7 +517,7 @@ class _ArqueoScreenState extends State<ArqueoScreen> {
                           // robando alto permanente a la lista
                           // y fuera del gesto de refresco, a
                           // diferencia de Nómina y Panel.
-                          itemCount: 1 +
+                          itemCount: 2 +
                               _entrenadores.length +
                               (_sinAplicar.isNotEmpty ? 1 : 0),
                           itemBuilder: (_, i) {
@@ -458,11 +528,17 @@ class _ArqueoScreenState extends State<ArqueoScreen> {
                                 child: _bandaPendienteTotal(),
                               );
                             }
+                            // F3B-17 (1.48): la cabecera del
+                            // bloque único «pendiente de
+                            // resolver», tras el héroe.
+                            if (i == 1) {
+                              return _cabeceraPendienteResolver();
+                            }
                             // F2C-02 (1.48): «Recogido sin
                             // aplicar» va JUNTO a los
                             // pendientes, tras la banda, no
                             // enterrado al final de la lista.
-                            if (i == 1 && _sinAplicar.isNotEmpty) {
+                            if (i == 2 && _sinAplicar.isNotEmpty) {
                               return Padding(
                                 padding: const EdgeInsets.only(
                                     bottom: AppEspacio.lg),
@@ -470,7 +546,7 @@ class _ArqueoScreenState extends State<ArqueoScreen> {
                               );
                             }
                             final e = _entrenadores[
-                                i - (_sinAplicar.isNotEmpty ? 2 : 1)];
+                                i - (_sinAplicar.isNotEmpty ? 3 : 2)];
                             final cup = (e['cup'] as num).toDouble();
                             final usd = (e['usd'] as num).toDouble();
                             // (M2-BC C3) porción del total a
@@ -660,6 +736,9 @@ class _DetalleArqueoScreenState extends State<DetalleArqueoScreen>
   double _sinAplicarUsd = 0;
   String _moneda = 'CUP';
   List<Map<String, dynamic>> _historial = [];
+  // F3B-17 (1.48): días del historial plegados por el
+  // dueño (la cabecera del día queda con su total).
+  final Set<String> _diasColapsados = {};
   // T5 (1.20): expedientes por liquidación (chip o botón
   // «Abrir expediente» en el historial).
   Map<String, Map<String, dynamic>> _expedientes = {};
@@ -1058,6 +1137,50 @@ class _DetalleArqueoScreenState extends State<DetalleArqueoScreen>
     mostrarSnack(context, msg);
   }
 
+
+  /// F3B-17 (1.48): cabecera de un día del historial —
+  /// fecha legible, conteo y total entregado por moneda;
+  /// tocarla pliega/despliega las liquidaciones del día.
+  Widget _cabeceraDiaHistorial(GrupoHistorialDia g) {
+    final colapsado = _diasColapsados.contains(g.dia);
+    final totales = [
+      if (g.entregadoCup > 0) '${fmtMonto(g.entregadoCup)} CUP',
+      if (g.entregadoUsd > 0) '${fmtMonto(g.entregadoUsd)} USD',
+    ].join(' + ');
+    return Padding(
+      padding: const EdgeInsets.only(bottom: AppEspacio.sm),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(AppRadio.md),
+        onTap: () => setState(() {
+          if (colapsado) {
+            _diasColapsados.remove(g.dia);
+          } else {
+            _diasColapsados.add(g.dia);
+          }
+        }),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: AppEspacio.xs),
+          child: Row(
+            children: [
+              Expanded(
+                child: Text(
+                  '${fmtFecha(g.dia)} · ${g.filas.length} '
+                  'liquidaci${g.filas.length == 1 ? 'ón' : 'ones'}'
+                  '${totales.isEmpty ? '' : ' · $totales'}',
+                  style: AppTexto.secundario
+                      .copyWith(fontWeight: FontWeight.w700),
+                ),
+              ),
+              Icon(colapsado
+                  ? Icons.expand_more_rounded
+                  : Icons.expand_less_rounded),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -1445,7 +1568,10 @@ class _DetalleArqueoScreenState extends State<DetalleArqueoScreen>
                               'Cuando liquides un arqueo, quedará '
                               'en este historial.',
                         ),
-                      for (final h in _historial)
+                      for (final g in agruparHistorialPorDia(_historial)) ...[
+                        _cabeceraDiaHistorial(g),
+                        if (!_diasColapsados.contains(g.dia))
+                          for (final h in g.filas)
                         Padding(
                           padding: const EdgeInsets.only(
                               bottom: AppEspacio.sm),
@@ -1657,6 +1783,7 @@ class _DetalleArqueoScreenState extends State<DetalleArqueoScreen>
                           ),
                           ),
                         ),
+                      ],
                     ],
                   ),
           ),
