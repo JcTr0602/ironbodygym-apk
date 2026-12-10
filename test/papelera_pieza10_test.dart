@@ -86,8 +86,12 @@ void main() {
     });
     await montarPapelera(tester);
     await jornadaEsperar(tester, find.text('Recuperar'));
+    // F2G-24: «Recuperar» subió de peso (FilledButton tonal,
+    // la acción principal de la fila) — el contrato mide el
+    // botón por su clase base común, no por TextButton.
     final boton = find.ancestor(
-        of: find.text('Recuperar'), matching: find.byType(TextButton));
+        of: find.text('Recuperar'),
+        matching: find.byWidgetPredicate((w) => w is ButtonStyleButton));
     expect(boton, findsOneWidget);
     final alto = tester.getSize(boton).height;
     expect(alto, greaterThanOrEqualTo(48.0),
