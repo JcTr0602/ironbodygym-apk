@@ -29,6 +29,7 @@ library;
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:sqflite/sqflite.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'localdb.dart';
@@ -345,38 +346,34 @@ class ActividadClienteService {
         ? filas.sublist(0, maxFilasPorPersona)
         : filas;
     final repo = _RepositorioCacheActividad(_db);
-    final indice = await repo.leerIndice();
-    final orden = <int>[
-      for (final id in indice)
-        if (id != clienteId) id,
-      clienteId,
-    ];
-    final sobran = orden.length - maxPersonas;
-    final expulsadas = sobran > 0 ? orden.sublist(0, sobran) : <int>[];
-    final queda = sobran > 0 ? orden.sublist(sobran) : orden;
     final valor = jsonEncode({
       'descargado_en': descargadoEnUtc.toUtc().toIso8601String(),
       // (1.36 H-B4 136-1000) el rango de la foto.
       'rango': rangoClave ?? '',
       'filas': [for (final f in recorte) f.aJson()],
     });
+    // F1E-24: el índice se calcula DENTRO de la misma
+    // transacción que escribe foto+índice (ver
+    // _RepositorioCacheActividad.guardarFoto): antes se
+    // leía fuera y dos guardados solapados de personas
+    // distintas se pisaban el índice — una entrada se
+    // perdía y su foto quedaba huérfana para siempre.
     await repo.guardarFoto(
       clienteId: clienteId,
       valor: valor,
-      expulsadas: expulsadas,
-      indiceFinal: queda,
+      maxPersonas: maxPersonas,
     );
   }
 
   /// Borra la caché de una persona y la saca del índice.
   Future<void> purgarPersona(int clienteId) async {
     final repo = _RepositorioCacheActividad(_db);
-    final indice = await repo.leerIndice();
+    // F1E-24: idem guardarCache — índice calculado dentro
+    // de la transacción.
     await repo.guardarFoto(
       clienteId: clienteId,
       valor: null,
-      expulsadas: [clienteId],
-      indiceFinal: [for (final id in indice) if (id != clienteId) id],
+      maxPersonas: maxPersonas,
     );
   }
 
@@ -440,15 +437,52 @@ class _RepositorioCacheActividad {
     return const [];
   }
 
+  Future<List<int>> _leerIndiceEn(DatabaseExecutor txn) async {
+    final crudo = await _db.getMeta(_claveIndice, txn: txn);
+    if (crudo == null || crudo.isEmpty) return const [];
+    try {
+      final dec = jsonDecode(crudo);
+      if (dec is List) {
+        return [for (final e in dec) if (e is num) e.toInt()];
+      }
+    } catch (_) {}
+    return const [];
+  }
+
   /// valor == null borra la foto de [clienteId].
+  /// F1E-24 (F1-32-05): el índice se lee y se calcula
+  /// DENTRO de esta transacción: la lectura fuera de la
+  /// transacción dejaba una ventana en la que dos
+  /// guardados solapados de personas distintas partían
+  /// del mismo índice viejo y el segundo pisaba la
+  /// entrada del primero (foto huérfana, inalcanzable e
+  /// impurgable por la cota de personas).
   Future<void> guardarFoto({
     required int clienteId,
     required String? valor,
-    required List<int> expulsadas,
-    required List<int> indiceFinal,
+    required int maxPersonas,
   }) async {
     final d = await _db.db;
     await d.transaction((txn) async {
+      final indice = await _leerIndiceEn(txn);
+      final List<int> expulsadas;
+      final List<int> indiceFinal;
+      if (valor == null) {
+        expulsadas = [clienteId];
+        indiceFinal = [
+          for (final id in indice)
+            if (id != clienteId) id,
+        ];
+      } else {
+        final orden = <int>[
+          for (final id in indice)
+            if (id != clienteId) id,
+          clienteId,
+        ];
+        final sobran = orden.length - maxPersonas;
+        expulsadas = sobran > 0 ? orden.sublist(0, sobran) : <int>[];
+        indiceFinal = sobran > 0 ? orden.sublist(sobran) : orden;
+      }
       for (final id in expulsadas) {
         await txn.delete('meta', where: 'k = ?', whereArgs: ['$_prefijo$id']);
       }
