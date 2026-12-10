@@ -1463,7 +1463,10 @@ class _ActividadScreenState extends State<ActividadScreen>
       'diarios',
       'suplementos',
       'servicios',
-      'entregas'
+      'entregas',
+      // F2F-03 (102-08): «otra» es categoría real de
+      // categoriaActividad: un guardado con ella no degrada.
+      'otra'
     };
     const fechas = {'todo', 'hoy', 'ayer', '7dias', 'mes', 'rango'};
     const montos = {'todo', 'm500', 'm1000', 'm5000', 'rango'};
@@ -1481,9 +1484,18 @@ class _ActividadScreenState extends State<ActividadScreen>
       return (d.isFinite && d >= 0) ? d : null;
     }
 
+    // F2F-03 (102-14): si algo del guardado no se puede
+    // aplicar tal cual, se AVISA al cerrar (antes degradaba
+    // en silencio a «todos»/nulo y el dueño creía filtrar
+    // por lo que guardó).
+    var degradado = !tipos.contains(g['filtro']) ||
+        !fechas.contains(g['filtroFecha']) ||
+        !montos.contains(g['filtroMonto']) ||
+        (actor != '${g['filtroActor'] ?? 'todos'}');
     var montoMinOk = montoSeguro(g['montoMin']);
     var montoMaxOk = montoSeguro(g['montoMax']);
     if (montoMinOk != null && montoMaxOk != null && montoMinOk > montoMaxOk) {
+      degradado = true;
       montoMinOk = null;
       montoMaxOk = null;
     }
@@ -1519,17 +1531,24 @@ class _ActividadScreenState extends State<ActividadScreen>
         _montoMax = null;
       }
     });
+    if (degradado && mounted) {
+      mostrarSnack(
+          context,
+          'Parte de ese filtro guardado ya no se puede aplicar '
+          'y se ajustó; revisa los filtros activos.',
+          significado: SignificadoChip.alerta);
+    }
   }
 
   /// ACT-IMPL-13: guarda los filtros EDITADOS en la hoja
   /// ([f] viene de su estado local), aunque no se hayan
   /// aplicado a la pantalla.
-  Future<void> _guardarFiltroActual(_FiltrosActividad f) async {
+  Future<String?> _guardarFiltroActual(_FiltrosActividad f) async {
     final nombre = await showDialog<String>(
       context: context,
       builder: (ctx) => const _DialogoGuardarFiltro(),
     );
-    if (nombre == null || nombre.isEmpty || !mounted) return;
+    if (nombre == null || nombre.isEmpty || !mounted) return null;
     setState(() {
       _guardados.removeWhere((g) => g['nombre'] == nombre);
       _guardados.add(_snapshotFiltros(nombre, f));
@@ -1539,6 +1558,7 @@ class _ActividadScreenState extends State<ActividadScreen>
       mostrarSnack(context, 'Filtros «$nombre» guardados',
           significado: SignificadoChip.exito);
     }
+    return nombre;
   }
 
   Future<void> _marcarLeidas() async {
@@ -1590,7 +1610,11 @@ class _ActividadScreenState extends State<ActividadScreen>
       }
       // v1.0.15: filtro por entrenador/actor
       if (_filtroActor != 'todos') {
-        if ('${a['actor'] ?? ''}' != _filtroActor) return false;
+        // F2F-03 (102-13): comparar recortado en ambos lados
+        // (un actor con espacios no quedaba invisible).
+        if ('${a['actor'] ?? ''}'.trim() != _filtroActor.trim()) {
+          return false;
+        }
       }
       // v1.2.1: filtro por fecha
       if (_filtroFecha != 'todo') {
@@ -1643,9 +1667,18 @@ class _ActividadScreenState extends State<ActividadScreen>
         final nombre = id != null ? (_nombres[id] ?? '') : '';
         final detalle = sinTildes('${a['detalle'] ?? ''}').toLowerCase();
         final actor = sinTildes('${a['actor'] ?? ''}').toLowerCase();
+        // F2F-03 (102-05): también el texto TRADUCIDO que la
+        // fila enseña (título de la acción y categoría), no
+        // solo el detalle crudo: buscar «entregas» u «otra»
+        // encuentra lo que la pantalla nombra así.
+        final traducido = sinTildes(
+                '${_tituloAccion('${a['accion'] ?? ''}')} '
+                '${_etiquetaFiltro(_categoriaDe('${a['accion'] ?? ''}'))}')
+            .toLowerCase();
         if (!sinTildes(nombre).toLowerCase().contains(q) &&
             !detalle.contains(q) &&
-            !actor.contains(q)) {
+            !actor.contains(q) &&
+            !traducido.contains(q)) {
           return false;
         }
       }
@@ -2554,6 +2587,9 @@ class _ActividadScreenState extends State<ActividadScreen>
       _rangoIni = null;
       _rangoFin = null;
       _busqueda = '';
+      // F2F-03 (103-19): limpiar suelta TAMBIÉN el filtro de
+      // ruta (antes quedaba activo e invisible tras limpiar).
+      _rutaFiltroActivo = false;
       _agruparPor = 'dia';
       // v1.3.7 (Fase 2, B2).
       _filtroMonto = 'todo';
@@ -2569,7 +2605,11 @@ class _ActividadScreenState extends State<ActividadScreen>
     if (_filtro != 'todo') n++;
     if (_filtroActor != 'todos') n++;
     if (_agruparPor != 'dia') n++;
-    if (_filtroFecha == 'rango') n++;
+    // F2F-03 (103-05): cualquier fecha distinta de «todo»
+    // cuenta como filtro activo (antes solo «rango»: un
+    // «Hoy» aplicado no se contaba y el rango salía duplicado
+    // en botón y chip).
+    if (_filtroFecha != 'todo') n++;
     // v1.3.7 (Fase 2, B2): el filtro por monto cuenta como activo.
     if (_filtroMonto != 'todo') n++;
     return n;
@@ -2589,8 +2629,10 @@ class _ActividadScreenState extends State<ActividadScreen>
         return 'Servicios';
       case 'entregas':
         return 'Entregas';
+      case 'otra':
+        return 'Otras';
       default:
-        return 'Todo';
+        return 'Todos';
     }
   }
 
@@ -4032,6 +4074,14 @@ class _DialogoGuardarFiltroState extends State<_DialogoGuardarFiltro> {
   final _ctrl = TextEditingController();
 
   @override
+  void initState() {
+    super.initState();
+    // F2F-03 (103-23): «Guardar» se deshabilita con el
+    // nombre vacío en vez de cerrar sin guardar nada.
+    _ctrl.addListener(() => setState(() {}));
+  }
+
+  @override
   void dispose() {
     _ctrl.dispose();
     super.dispose();
@@ -4053,7 +4103,9 @@ class _DialogoGuardarFiltroState extends State<_DialogoGuardarFiltro> {
           child: const Text('Cancelar'),
         ),
         FilledButton(
-          onPressed: () => Navigator.of(context).pop(_ctrl.text.trim()),
+          onPressed: _ctrl.text.trim().isEmpty
+              ? null
+              : () => Navigator.of(context).pop(_ctrl.text.trim()),
           child: const Text('Guardar'),
         ),
       ],
@@ -4122,7 +4174,7 @@ class _HojaFiltrosActividad extends StatefulWidget {
   /// ACT-IMPL-13: guardar recibe los filtros TAL COMO ESTÁN
   /// EN LA HOJA (su estado local), no los de la pantalla:
   /// guardar sin aplicar guarda lo editado.
-  final Future<void> Function(_FiltrosActividad) alGuardarActuales;
+  final Future<String?> Function(_FiltrosActividad) alGuardarActuales;
   final bool tasaDisponible;
 
   @override
@@ -4171,6 +4223,12 @@ class _HojaFiltrosActividadState extends State<_HojaFiltrosActividad> {
     super.dispose();
   }
 
+  /// F2F-03: día ISO de un DateTime de la hoja (para rotular
+  /// el rango elegido en su chip).
+  String _isoDiaHoja(DateTime d) =>
+      '${d.year}-${d.month.toString().padLeft(2, '0')}-'
+      '${d.day.toString().padLeft(2, '0')}';
+
   @override
   Widget build(BuildContext context) {
     Widget seccion(String titulo, List<Widget> chips) {
@@ -4198,59 +4256,70 @@ class _HojaFiltrosActividadState extends State<_HojaFiltrosActividad> {
     }
 
     Future<void> elegirRangoSheet() async {
-      final ini = await showDatePicker(
+      // F2F-03 (104-06): UN solo selector de rango (antes dos
+      // showDatePicker seguidos: cancelar el 2º perdía el 1º y
+      // el initialDate podía quedar antes del firstDate).
+      // Cancelar conserva el rango que ya hubiera.
+      final rango = await showDateRangePicker(
         context: context,
-        // ARG136-13 (revierte P2#11): initialDate también
-        // va en hora Habana — con el huso del
-        // dispositivo adelantado respecto a La Habana
-        // cerca de medianoche, la hora del dispositivo
-        // caía tras lastDate (AssertionError; en
-        // release, selector degradado).
-        initialDate: rIni ?? ahoraHabana(),
+        initialDateRange: (rIni != null && rFin != null)
+            ? DateTimeRange(start: rIni!, end: rFin!)
+            : null,
         firstDate: DateTime(2020),
-        // P2#11 (Argón): el tope del rango es hoy en Habana.
         lastDate: ahoraHabana(),
-        helpText: 'Fecha inicial',
+        helpText: 'Rango de fechas',
       );
-      if (ini == null || !context.mounted) return;
-      final fin = await showDatePicker(
-        context: context,
-        // ARG136-13: como el inicial, en hora Habana.
-        initialDate: rFin ?? ahoraHabana(),
-        firstDate: ini,
-        lastDate: ahoraHabana(),
-        helpText: 'Fecha final',
-      );
-      if (fin == null || !context.mounted) return;
-      rIni = ini;
-      rFin = fin;
+      if (rango == null || !context.mounted) return;
+      rIni = rango.start;
+      rFin = rango.end;
       fFecha = 'rango';
       setState(() {});
     }
 
+    // F2F-03 (104-02, la ALTA de la hoja): asa, título y la
+    // barra de acciones (Limpiar/Aplicar) quedan FIJOS fuera
+    // del scroll: en hoja larga o con teclado, «Aplicar» ya
+    // no sale de pantalla.
+    // F2F-03 (104-02, la ALTA de la hoja): asa, título y la
+    // barra de acciones (Limpiar/Aplicar) quedan FIJOS fuera
+    // del scroll: en hoja larga o con teclado, «Aplicar» ya
+    // no sale de pantalla. La altura se acota al 90 % de la
+    // pantalla para que el Expanded del scroll tenga caja.
     return SafeArea(
-      child: SingleChildScrollView(
-        // 1.36 H-C3 (136-994, GF-026): hueco del
-        // teclado reservado (viewInsets).
-        padding: EdgeInsets.fromLTRB(
-            16, 12, 16, 16 + MediaQuery.viewInsetsOf(context).bottom),
+      child: SizedBox(
+        height: MediaQuery.sizeOf(context).height * 0.9,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisSize: MainAxisSize.min,
           children: [
-            Center(
-              child: Container(
-                width: 40,
-                height: 4,
-                decoration: BoxDecoration(
-                  color: AppColores.borde(context),
-                  borderRadius: BorderRadius.circular(AppRadio.sm),
-                ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Center(
+                    child: Container(
+                      width: 40,
+                      height: 4,
+                      decoration: BoxDecoration(
+                        color: AppColores.borde(context),
+                        borderRadius: BorderRadius.circular(AppRadio.sm),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  Text('Filtros', style: AppTexto.titulo),
+                  const SizedBox(height: 12),
+                ],
               ),
             ),
-            const SizedBox(height: 12),
-            Text('Filtros', style: AppTexto.titulo),
-            const SizedBox(height: 12),
+            Expanded(
+              child: SingleChildScrollView(
+                padding: EdgeInsets.fromLTRB(16, 0, 16,
+                    16 + MediaQuery.viewInsetsOf(context).bottom),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
             // v1.4.1 (Pieza 7, B3): filtros guardados de este
             // dispositivo. Tocar aplica y cierra; la × borra.
             if (_guardadosLocales.isNotEmpty) ...[
@@ -4269,6 +4338,31 @@ class _HojaFiltrosActividadState extends State<_HojaFiltrosActividad> {
                       Navigator.of(context).pop();
                     },
                     onDeleted: () async {
+                      // F2F-03 (104-03): borrar un guardado
+                      // pide confirmación (antes la × de
+                      // 16 dp borraba sin confirmar ni
+                      // deshacer).
+                      final ok = await showDialog<bool>(
+                        context: context,
+                        builder: (ctx) => AlertDialog(
+                          title: const Text('Borrar filtro guardado'),
+                          content: Text(
+                              'Se borra «${g['nombre'] ?? ''}» de este '
+                              'dispositivo. Los filtros aplicados no '
+                              'cambian.'),
+                          actions: [
+                            TextButton(
+                              onPressed: () => Navigator.of(ctx).pop(false),
+                              child: const Text('Cancelar'),
+                            ),
+                            FilledButton(
+                              onPressed: () => Navigator.of(ctx).pop(true),
+                              child: const Text('Borrar'),
+                            ),
+                          ],
+                        ),
+                      );
+                      if (ok != true) return;
                       setState(() => _guardadosLocales
                           .removeWhere((x) => x['nombre'] == g['nombre']));
                       await widget.alBorrarGuardado(g);
@@ -4297,11 +4391,20 @@ class _HojaFiltrosActividadState extends State<_HojaFiltrosActividad> {
                   if (fMonto == 'rango') {
                     sMin = parseMontoFiltro(minCtrl.text);
                     sMax = parseMontoFiltro(maxCtrl.text);
+                    // F2F-03 (104-08): guardar valida IGUAL
+                    // que aplicar: rango invertido se avisa
+                    // y no se guarda (antes guardar lo
+                    // aceptaba y aplicar lo rechazaba).
+                    if (sMin != null && sMax != null && sMin > sMax) {
+                      setState(() => _errorRango =
+                          'El mínimo no puede ser mayor que el máximo');
+                      return;
+                    }
                     if (sMin == null && sMax == null) {
                       sMonto = 'todo';
                     }
                   }
-                  await widget.alGuardarActuales((
+                  final nombreGuardado = await widget.alGuardarActuales((
                     tipo: fTipo,
                     fecha: fFecha,
                     actor: fActor,
@@ -4312,62 +4415,100 @@ class _HojaFiltrosActividadState extends State<_HojaFiltrosActividad> {
                     montoMin: sMin,
                     montoMax: sMax,
                   ));
+                  // F2F-03 (104-11): la hoja REFLEJA el
+                  // guardado nuevo en su lista, sin reabrir.
+                  if (nombreGuardado != null && mounted) {
+                    setState(() {
+                      _guardadosLocales.removeWhere(
+                          (x) => x['nombre'] == nombreGuardado);
+                      _guardadosLocales.add({'nombre': nombreGuardado});
+                    });
+                  }
                 },
               ),
             ),
-            // 1.36 H-C3 (136-999, GF-032): si el
-            // filtro de monto está activo y no hay tasa
-            // USD, los montos en dólares no se pueden
-            // comparar: se AVISA en la hoja.
-            if (fMonto != 'todo' && !widget.tasaDisponible) ...[
-              Text(
-                  'Tasa USD no disponible: los montos en '
-                  'dólares no se comparan en este filtro.',
-                  style: AppTexto.secundario
-                      .copyWith(color: AppColores.alertaTexto(context))),
-              const SizedBox(height: 8),
-            ],
             seccion('Tipo de operación', [
-              chipSel('Todo', fTipo == 'todo', () => fTipo = 'todo'),
+              chipSel('Todos', fTipo == 'todo', () => fTipo = 'todo'),
               chipSel('Mensualidades', fTipo == 'mensualidades',
                   () => fTipo = 'mensualidades'),
               chipSel('Inscripciones', fTipo == 'inscripciones',
                   () => fTipo = 'inscripciones'),
-              chipSel('Diarios', fTipo == 'diarios', () => fTipo = 'diarios'),
+              chipSel('Pagos diarios', fTipo == 'diarios',
+                  () => fTipo = 'diarios'),
               chipSel('Suplementos', fTipo == 'suplementos',
                   () => fTipo = 'suplementos'),
               chipSel(
                   'Servicios', fTipo == 'servicios', () => fTipo = 'servicios'),
               chipSel(
                   'Entregas', fTipo == 'entregas', () => fTipo = 'entregas'),
+              // F2F-03 (102-08): la categoría «otra» de
+              // categoriaActividad por fin tiene chip: antes
+              // ningún filtro la incluía y era inalcanzable.
+              chipSel('Otras', fTipo == 'otra', () => fTipo = 'otra'),
             ]),
             seccion('Fecha', [
-              chipSel('Siempre', fFecha == 'todo', () => fFecha = 'todo'),
+              chipSel('Todos', fFecha == 'todo', () => fFecha = 'todo'),
               chipSel('Hoy', fFecha == 'hoy', () => fFecha = 'hoy'),
               chipSel('Ayer', fFecha == 'ayer', () => fFecha = 'ayer'),
               chipSel('7 días', fFecha == '7dias', () => fFecha = '7dias'),
               chipSel('Este mes', fFecha == 'mes', () => fFecha = 'mes'),
-              chipSel(fFecha == 'rango' && rIni != null ? 'Rango ✓' : 'Rango…',
-                  fFecha == 'rango', elegirRangoSheet),
+              // F2F-03 (104-05): el rango elegido SE MUESTRA
+              // en el chip (sin el «✓» duplicado: el propio
+              // ChoiceChip ya marca la selección).
+              chipSel(
+                  fFecha == 'rango' && rIni != null && rFin != null
+                      ? 'Rango: ${fmtFecha(_isoDiaHoja(rIni!))} – '
+                          '${fmtFecha(_isoDiaHoja(rFin!))}'
+                      : 'Rango de fechas…',
+                  fFecha == 'rango',
+                  elegirRangoSheet),
             ]),
-            if (widget.actores.length > 1)
+            // F2F-03 (104-13): la sección no se oculta con un
+            // filtro de entrenador ACTIVO aunque la lista de
+            // actores venga con ≤1 (antes el filtro quedaba
+            // aplicado e invisible, sin forma de quitarlo).
+            if (widget.actores.length > 1 || fActor != 'todos')
               seccion('Entrenador', [
                 chipSel('Todos', fActor == 'todos', () => fActor = 'todos'),
-                for (final actor in widget.actores)
+                for (final actor
+                    in {...widget.actores, if (fActor != 'todos') fActor})
                   chipSel(actor, fActor == actor, () => fActor = actor),
               ]),
-            seccion('Agrupar', [
+            // F2F-03 (104-12): agrupar no filtra: se rotula
+            // como orden de la lista para no colisionar con
+            // el filtro «Entrenador» de arriba.
+            Text('Agrupar la lista (no filtra)',
+                style:
+                    AppTexto.subtitulo.copyWith(fontWeight: FontWeight.bold)),
+            const SizedBox(height: 8),
+            Wrap(spacing: 8, runSpacing: 8, children: [
               chipSel('Por día', fAgrupar == 'dia', () => fAgrupar = 'dia'),
               chipSel('Por entrenador', fAgrupar == 'entrenador',
                   () => fAgrupar = 'entrenador'),
             ]),
+            const SizedBox(height: 16),
             // v1.3.7 (Fase 2, B2): filtro por monto en CUP.
-            seccion('Monto (CUP)', [
+            // F2F-03 (104-10): el aviso de tasa va JUNTO al
+            // control de Monto y dice el resultado: sin tasa,
+            // los montos en dólares quedan FUERA del filtro.
+            if (fMonto != 'todo' && !widget.tasaDisponible) ...[
+              Text(
+                  'Sin tasa USD: los montos en dólares quedan '
+                  'fuera de este filtro (solo cuentan los CUP).',
+                  style: AppTexto.secundario
+                      .copyWith(color: AppColores.alertaTexto(context))),
+              const SizedBox(height: 8),
+            ],
+            // F2F-03 (104-16/103-20): un solo convenio de
+            // moneda: chips con separador de miles y «CUP».
+            seccion('Monto', [
               chipSel('Todos', fMonto == 'todo', () => fMonto = 'todo'),
-              chipSel('>500', fMonto == 'm500', () => fMonto = 'm500'),
-              chipSel('>1000', fMonto == 'm1000', () => fMonto = 'm1000'),
-              chipSel('>5000', fMonto == 'm5000', () => fMonto = 'm5000'),
-              chipSel('Rango…', fMonto == 'rango', () {
+              chipSel('> 500 CUP', fMonto == 'm500', () => fMonto = 'm500'),
+              chipSel(
+                  '> 1.000 CUP', fMonto == 'm1000', () => fMonto = 'm1000'),
+              chipSel(
+                  '> 5.000 CUP', fMonto == 'm5000', () => fMonto = 'm5000'),
+              chipSel('Rango de monto…', fMonto == 'rango', () {
                 fMonto = 'rango';
                 setState(() {});
               }),
@@ -4380,111 +4521,118 @@ class _HojaFiltrosActividadState extends State<_HojaFiltrosActividad> {
                     Expanded(
                       child: TextField(
                         controller: minCtrl,
-                        keyboardType: TextInputType.number,
-                        decoration: const InputDecoration(
-                          labelText: 'Mín CUP',
-                          border: OutlineInputBorder(),
-                          contentPadding: EdgeInsets.symmetric(
+                        // F2F-03 (104-15): teclado DECIMAL:
+                        // parseMontoFiltro admite la coma.
+                        keyboardType: const TextInputType.numberWithOptions(
+                            decimal: true),
+                        decoration: InputDecoration(
+                          labelText: 'Mínimo (CUP)',
+                          // F2F-03 (104-09): el error vive en
+                          // el CAMPO, no en la fila de acciones,
+                          // y se limpia al corregir.
+                          errorText: _errorRango,
+                          border: const OutlineInputBorder(),
+                          contentPadding: const EdgeInsets.symmetric(
                               horizontal: AppEspacio.md,
                               vertical: AppEspacio.sm),
                         ),
-                        onChanged: (_) => setState(() {}),
+                        onChanged: (_) =>
+                            setState(() => _errorRango = null),
                       ),
                     ),
                     const SizedBox(width: 8),
                     Expanded(
                       child: TextField(
                         controller: maxCtrl,
-                        keyboardType: TextInputType.number,
-                        decoration: const InputDecoration(
-                          labelText: 'Máx CUP',
-                          border: OutlineInputBorder(),
-                          contentPadding: EdgeInsets.symmetric(
+                        keyboardType: const TextInputType.numberWithOptions(
+                            decimal: true),
+                        decoration: InputDecoration(
+                          labelText: 'Máximo (CUP)',
+                          errorText: _errorRango,
+                          border: const OutlineInputBorder(),
+                          contentPadding: const EdgeInsets.symmetric(
                               horizontal: AppEspacio.md,
                               vertical: AppEspacio.sm),
                         ),
-                        onChanged: (_) => setState(() {}),
+                        onChanged: (_) =>
+                            setState(() => _errorRango = null),
                       ),
                     ),
                   ],
                 ),
               ),
-            Row(
-              children: [
-                TextButton(
-                  onPressed: () {
-                    fTipo = 'todo';
-                    fFecha = 'todo';
-                    fActor = 'todos';
-                    fAgrupar = 'dia';
-                    rIni = null;
-                    rFin = null;
-                    // v1.3.7 (Fase 2, B2).
-                    fMonto = 'todo';
-                    mMin = null;
-                    mMax = null;
-                    minCtrl.clear();
-                    maxCtrl.clear();
-                    setState(() {});
-                  },
-                  child: const Text('Limpiar todo'),
+                  ],
                 ),
-                const Spacer(),
-                if (_errorRango != null)
-                  Expanded(
-                    child: Text(_errorRango!,
-                        style: AppTexto.secundario
-                            .copyWith(color: AppColores.error)),
+              ),
+            ),
+            Padding(
+              padding: EdgeInsets.fromLTRB(16, 8, 16,
+                  16 + MediaQuery.viewInsetsOf(context).bottom),
+              child: Row(
+                children: [
+                  TextButton(
+                    onPressed: () {
+                      fTipo = 'todo';
+                      fFecha = 'todo';
+                      fActor = 'todos';
+                      fAgrupar = 'dia';
+                      rIni = null;
+                      rFin = null;
+                      fMonto = 'todo';
+                      mMin = null;
+                      mMax = null;
+                      minCtrl.clear();
+                      maxCtrl.clear();
+                      setState(() {});
+                    },
+                    child: const Text('Limpiar todo'),
                   ),
-                ElevatedButton(
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: AppColores.naranja,
-                    foregroundColor: AppColores.sobreMarca,
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(AppRadio.md),
+                  const Spacer(),
+                  if (_errorRango != null)
+                    Expanded(
+                      child: Text(_errorRango!,
+                          style: AppTexto.secundario
+                              .copyWith(color: AppColores.error)),
                     ),
+                  ElevatedButton(
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: AppColores.naranja,
+                      foregroundColor: AppColores.sobreMarca,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(AppRadio.md),
+                      ),
+                    ),
+                    onPressed: () {
+                      var montoFinal = fMonto;
+                      if (fMonto == 'rango') {
+                        mMin = parseMontoFiltro(minCtrl.text);
+                        mMax = parseMontoFiltro(maxCtrl.text);
+                        if (mMin != null && mMax != null && mMin! > mMax!) {
+                          setState(() => _errorRango =
+                              'El mínimo no puede ser mayor que el máximo');
+                          return;
+                        }
+                        if (mMin == null && mMax == null) {
+                          montoFinal = 'todo';
+                        }
+                      }
+                      setState(() => _errorRango = null);
+                      Navigator.of(context).pop((
+                        tipo: fTipo,
+                        fecha: fFecha,
+                        actor: fActor,
+                        agrupar: fAgrupar,
+                        rangoIni: rIni,
+                        rangoFin: rFin,
+                        monto: montoFinal,
+                        montoMin: mMin,
+                        montoMax: mMax,
+                      ));
+                    },
+                    child: const Text('Aplicar'),
                   ),
-                  onPressed: () {
-                    // v1.3.7 (Fase 2, B2): parsear rango.
-                    // ACT-IMPL-13: con la coma decimal
-                    // aceptada (parseMontoFiltro).
-                    var montoFinal = fMonto;
-                    if (fMonto == 'rango') {
-                      mMin = parseMontoFiltro(minCtrl.text);
-                      mMax = parseMontoFiltro(maxCtrl.text);
-                      // 1.36 H-C3 (136-999, GF-032):
-                      // rango invertido se AVISA y no
-                      // se aplica (antes filtraba todo
-                      // en silencio).
-                      if (mMin != null && mMax != null && mMin! > mMax!) {
-                        setState(
-                            () => _errorRango = 'El mínimo no puede ser mayor '
-                                'que el máximo');
-                        return;
-                      }
-                      // ACT-IMPL-13: un «rango» sin
-                      // extremos no es un filtro: no
-                      // deja un chip fantasma activo.
-                      if (mMin == null && mMax == null) {
-                        montoFinal = 'todo';
-                      }
-                    }
-                    setState(() => _errorRango = null);
-                    Navigator.of(context).pop((
-                      tipo: fTipo,
-                      fecha: fFecha,
-                      actor: fActor,
-                      agrupar: fAgrupar,
-                      rangoIni: rIni,
-                      rangoFin: rFin,
-                      monto: montoFinal,
-                      montoMin: mMin,
-                      montoMax: mMax,
-                    ));
-                  },
-                  child: const Text('Aplicar'),
-                ),
-              ],
+                ],
+              ),
             ),
           ],
         ),
