@@ -149,6 +149,25 @@ class _InvitadosScreenState extends State<InvitadosScreen> {
   // insignia de candidato SIN entrar uno a uno. Se
   // cargan tras la lista, sin bloquear la pintura.
   Map<String, int> _visitasLista = {};
+
+  /// F2D-02 (073-20): las visitas de la lista ya cargaron —
+  /// sin esto, los conteos locales se afirmaban con las
+  /// visitas aún en vuelo.
+  bool _visitasListaCargadas = false;
+
+  /// F2D-02 (073-03): la copia guardada está pintada y la
+  /// lectura fresca sigue en curso — se declara
+  /// «actualizando» en vez de sustituir en silencio.
+  bool _actualizando = false;
+
+  /// F2D-02 (073-02): el filtro al que pertenece la lista
+  /// pintada; al cambiar de filtro, las filas del anterior
+  /// no se enseñan como si fueran del nuevo.
+  String _filtroPintado = 'todos';
+
+  /// F2D-02 (073-11): el párrafo de contexto de la cabecera
+  /// se puede plegar (la cabecera fija come lista).
+  bool _contextoExpandido = true;
   int _umbralLista = umbralVisitasDefecto;
   // v1.6.0: ids de clientes de la base LOCAL, para contar la historia
   // completa del convertido (si su cliente ya no existe aquí, fue
@@ -294,6 +313,9 @@ class _InvitadosScreenState extends State<InvitadosScreen> {
     setState(() {
       _cargando = true;
       _error = null;
+      // F2D-02: la carga nueva invalida las visitas de la
+      // lista anterior hasta que las suyas carguen.
+      _visitasListaCargadas = false;
     });
     // 1.32 (H-B5-2): el cierre de conversiones SALE del camino
     // de pintado. verificarConversiones puede disparar
@@ -327,6 +349,10 @@ class _InvitadosScreenState extends State<InvitadosScreen> {
           _vaciarSeleccion();
           _cargando = false;
           _error = null;
+          // F2D-02 (073-03): la copia se presenta como lo
+          // que es — una foto mientras se actualiza.
+          _actualizando = true;
+          _filtroPintado = 'todos';
         });
         // Jornada 2 · 1.35: las visitas son dato LOCAL
         // (tabla visitas_invitados + umbral en meta): el
@@ -388,6 +414,8 @@ class _InvitadosScreenState extends State<InvitadosScreen> {
         };
         _fechasEliminados = fechas;
         _cargando = false;
+        _actualizando = false;
+        _filtroPintado = _filtro;
       });
       _cargarVisitasLista(lista);
       // 1.36 H-B3 (136-711): filas omitidas por sucias ya no
@@ -407,7 +435,10 @@ class _InvitadosScreenState extends State<InvitadosScreen> {
       // un fallo al refrescar no tumba la vista a la pantalla
       // de error: se conserva la copia y se avisa.
       if (pintoCache) {
-        setState(() => _cargando = false);
+        setState(() {
+          _cargando = false;
+          _actualizando = false;
+        });
         // P-GES-48: con caché pintada, el fallo se dice
         // «actualizando datos guardados» — no «sin
         // conexión» sin prueba (el mensaje crudo del error
@@ -426,7 +457,10 @@ class _InvitadosScreenState extends State<InvitadosScreen> {
       // conserva la vista y se avisa. La caché solo manda
       // cuando no hay nada fresco que conservar.
       if (e is InvitadoError && e.codigo == 'RED' && _lista.isNotEmpty) {
-        setState(() => _cargando = false);
+        setState(() {
+          _cargando = false;
+          _actualizando = false;
+        });
         // 136-319: «RED» del clasificador es «red O
         // servidor» — el aviso no atribuye la causa.
         mostrarSnack(context,
@@ -450,6 +484,8 @@ class _InvitadosScreenState extends State<InvitadosScreen> {
             _offline = true;
             _cacheAt = cache.cachedAt;
             _filtro = 'todos';
+            _filtroPintado = 'todos';
+            _actualizando = false;
             _vaciarSeleccion();
             _cargando = false;
             _error = null;
@@ -471,6 +507,7 @@ class _InvitadosScreenState extends State<InvitadosScreen> {
             ? e.mensaje
             : 'No se pudo cargar la lista de invitados.';
         _cargando = false;
+        _actualizando = false;
       });
     }
   }
@@ -630,7 +667,11 @@ class _InvitadosScreenState extends State<InvitadosScreen> {
   /// activo y la carga completa (A-02): sobre una vista
   /// parcial serían un subconjunto disfrazado de total.
   bool get _conteosLocalesFiables =>
-      _filtro == 'todos' && !_hayMasInvitados && _conteos != null;
+      _filtro == 'todos' &&
+      !_hayMasInvitados &&
+      _conteos != null &&
+      // F2D-02 (073-20): también con las visitas cargadas.
+      _visitasListaCargadas;
 
   int? _conteoFiltroActivo() {
     if (_filtroLocal == 'candidatos') {
@@ -883,6 +924,7 @@ class _InvitadosScreenState extends State<InvitadosScreen> {
       setState(() {
         _visitasLista = mapa;
         _umbralLista = umbral;
+        _visitasListaCargadas = true;
       });
     } catch (_) {}
   }
@@ -1653,6 +1695,28 @@ class _InvitadosScreenState extends State<InvitadosScreen> {
                   fontWeight: FontWeight.w600),
             ),
           ),
+        // F2D-02 (073-03): con la copia guardada pintada y
+        // la lectura fresca en curso, el estado visible es
+        // «actualizando» — la sustitución no llega en
+        // silencio.
+        if (_actualizando)
+          const Padding(
+            padding: EdgeInsets.fromLTRB(
+                AppEspacio.lg, AppEspacio.xs, AppEspacio.lg, 0),
+            child: Row(
+              children: [
+                SizedBox(
+                  width: 14,
+                  height: 14,
+                  child: CircularProgressIndicator(
+                      strokeWidth: 2, color: AppColores.naranja),
+                ),
+                SizedBox(width: AppEspacio.sm),
+                Text('Actualizando con el servidor…',
+                    style: AppTexto.secundario),
+              ],
+            ),
+          ),
         if (_modoSeleccion && !_offline)
           Container(
             width: double.infinity,
@@ -1730,13 +1794,28 @@ class _InvitadosScreenState extends State<InvitadosScreen> {
                 AppEspacio.lg, AppEspacio.sm, AppEspacio.lg, 0),
             child: Row(
               children: [
-                const Expanded(
+                Expanded(
                   child: Text(
                     'Personas registradas en la app del gym. '
                     'Aquí las contactas o las inscribes como '
                     'clientes.',
                     style: AppTexto.secundario,
+                    // F2D-02 (073-11): contexto plegable —
+                    // la cabecera fija no come lista para
+                    // siempre.
+                    maxLines: _contextoExpandido ? 3 : 1,
+                    overflow: TextOverflow.ellipsis,
                   ),
+                ),
+                IconButton(
+                  tooltip: _contextoExpandido
+                      ? 'Plegar el contexto'
+                      : 'Ver el contexto',
+                  icon: Icon(_contextoExpandido
+                      ? Icons.expand_less_rounded
+                      : Icons.expand_more_rounded),
+                  onPressed: () => setState(
+                      () => _contextoExpandido = !_contextoExpandido),
                 ),
                 if (widget.embebido) ..._acciones(esAdmin),
               ],
@@ -1750,7 +1829,15 @@ class _InvitadosScreenState extends State<InvitadosScreen> {
                 AppEspacio.lg, AppEspacio.sm, AppEspacio.lg, 0),
             child: TextField(
               controller: _busquedaCtrl,
+              // F2D-02 (073-02): durante la carga inicial o
+              // el error, la cabecera no finge estar activa.
+              enabled: !((_cargando && _lista.isEmpty) ||
+                  _error != null),
               decoration: InputDecoration(
+                // F2D-02 (073-12): rótulo persistente — al
+                // escribir, el hint desaparece y el campo
+                // quedaba sin nombre.
+                labelText: 'Buscar invitado',
                 hintText: _offline
                     ? 'Buscar en la copia guardada '
                         '(nombre o teléfono)'
@@ -1808,7 +1895,12 @@ class _InvitadosScreenState extends State<InvitadosScreen> {
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                     ),
-                    onPressed: _abrirHojaFiltros,
+                    // F2D-02 (073-02): cabecera inerte
+                    // durante carga inicial/error.
+                    onPressed: ((_cargando && _lista.isEmpty) ||
+                            _error != null)
+                        ? null
+                        : _abrirHojaFiltros,
                   ),
                 ),
                 const SizedBox(width: AppEspacio.sm),
@@ -1826,7 +1918,10 @@ class _InvitadosScreenState extends State<InvitadosScreen> {
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                     ),
-                    onPressed: _abrirHojaOrden,
+                    onPressed: ((_cargando && _lista.isEmpty) ||
+                            _error != null)
+                        ? null
+                        : _abrirHojaOrden,
                   ),
                 ),
               ],
@@ -1947,7 +2042,8 @@ class _InvitadosScreenState extends State<InvitadosScreen> {
           child: AnimatedSwitcher(
             duration: AppMovimiento.media,
             child: KeyedSubtree(
-              key: ValueKey(_cargando && _lista.isEmpty
+              key: ValueKey(_cargando &&
+                      (_lista.isEmpty || _filtroPintado != _filtro)
                   ? 'cargando'
                   : _error != null
                       ? 'error'
@@ -1982,7 +2078,12 @@ class _InvitadosScreenState extends State<InvitadosScreen> {
   }
 
   Widget _cuerpo() {
-    if (_cargando && _lista.isEmpty) {
+    // F2D-02 (073-02): al cambiar de filtro, las filas del
+    // filtro anterior no se enseñan como si fueran del
+    // nuevo ni aparece un falso vacío: esqueleto mientras
+    // carga la vista pedida. Con el MISMO filtro, el
+    // refresco conserva la lista pintada.
+    if (_cargando && (_lista.isEmpty || _filtroPintado != _filtro)) {
       // 1.36 H-B3 (136-706): la carga inicial pinta el
       // esqueleto de tarjetas de la casa, no un spinner
       // aislado. Con lista ya pintada, el refresco la
