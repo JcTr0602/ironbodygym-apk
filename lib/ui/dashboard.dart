@@ -564,13 +564,16 @@ class _DashboardScreenState extends State<DashboardScreen> {
               Expanded(
                   child: _heroeCifra(utilidad.etiqueta, utilidad.valor,
                       'CUP')),
-              Expanded(
-                  child: _heroeCifra(
-                      'Pendiente a entregar',
-                      pendCup,
-                      pendUsd > 0
-                          ? 'CUP + ${fmtMonto(pendUsd)} USD'
-                          : 'CUP')),
+              // F2F-26 (115-06): sin pendiente no hay cifra en
+              // cero permanente en el héroe.
+              if (pendCup > 0 || pendUsd > 0)
+                Expanded(
+                    child: _heroeCifra(
+                        'Pendiente a entregar',
+                        pendCup,
+                        pendUsd > 0
+                            ? 'CUP + ${fmtMonto(pendUsd)} USD'
+                            : 'CUP')),
             ],
           ),
           // 1.35 (UX-12): la comparativa contra el mes
@@ -1182,8 +1185,12 @@ class _DashboardScreenState extends State<DashboardScreen> {
                   .copyWith(color: AppColores.textoSobreOscuroSuave)),
           const SizedBox(height: AppEspacio.xs),
           Text('${fmtMonto(utilidad.valor)} CUP',
-              style: AppTexto.display
-                  .copyWith(color: AppColores.naranja)),
+              style: AppTexto.display.copyWith(
+                  // F2F-26 (115-25): la utilidad negativa no se
+                  // pinta en el naranja de marca de la positiva.
+                  color: utilidad.valor < 0
+                      ? AppColores.error
+                      : AppColores.naranja)),
         ],
       ),
     );
@@ -1730,7 +1737,11 @@ class _DashboardScreenState extends State<DashboardScreen> {
   /// destino (ninguna pantalla muestra el ayer). Si no hay nada,
   /// la fila honesta «Nada urgente hoy».
   Widget _bloqueHoyHayQue() {
-    final filas = <Widget>[];
+    // F2F-26 (115-03): las filas se ordenan por SEVERIDAD
+    // (error → alerta → marca → celebración), no por orden de
+    // inserción: el stock bajo en error ya no queda tras los
+    // cumpleaños en verde.
+    final filas = <(int, Widget)>[];
     for (final t in _pend) {
       final cup = (t['total'] as double?) ?? 0;
       final usd = (t['total_usd'] as double?) ?? 0;
@@ -1742,7 +1753,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
       // es donde se liquida.
       final dias = (t['dias_pendiente'] as int?) ?? 0;
       if (pendienteAcumuladoEnAlerta(dias: dias, cup: cup, usd: usd)) {
-        filas.add(_filaUrgencia(
+        filas.add((0, _filaUrgencia(
           icono: Icons.warning_amber_rounded,
           color: dias >= kDiasAlertaPendiente
               ? AppColores.error
@@ -1755,63 +1766,64 @@ class _DashboardScreenState extends State<DashboardScreen> {
               ' · $n movimientos · toca para liquidar',
           onTap: () => _ir(DetalleArqueoScreen(
               telegramId: t['id'] as int, nombre: '${t['nombre']}')),
-        ));
+        )));
         continue;
       }
       var det = '$n movimientos sin entregar · ${fmtMonto(cup)} CUP';
       if (usd > 0) det += ' · ${fmtMonto(usd)} USD';
-      filas.add(_filaUrgencia(
+      filas.add((2, _filaUrgencia(
         icono: Icons.schedule_rounded,
         color: AppColores.naranja,
         texto: 'Pendiente: ${t['nombre']}',
         detalle: det,
         onTap: () => _ir(DetallePendienteScreen(
             trainerId: t['id'] as int, nombre: '${t['nombre']}')),
-      ));
+      )));
     }
+    filas.sort((a, b) => a.$1.compareTo(b.$1));
     if (_vencenHoy > 0) {
-      filas.add(_filaUrgencia(
+      filas.add((1, _filaUrgencia(
         icono: Icons.event_busy_rounded,
         color: AppColores.alerta,
         texto: 'Vencen hoy: $_vencenHoy',
         onTap: () => _ir(const ListasScreen(inicial: 0)),
-      ));
+      )));
     }
     if (_cumpleHoy > 0) {
-      filas.add(_filaUrgencia(
+      filas.add((3, _filaUrgencia(
         icono: Icons.cake_rounded,
         color: AppColores.exito,
         texto: 'Cumpleaños hoy: $_cumpleHoy',
         onTap: () => _ir(const CumpleanosScreen()),
-      ));
+      )));
     }
     // T4 (1.20): transferencias cobradas sin comprobar que el
     // dinero llegó a la cuenta del dueño.
     if (_porComprobar > 0) {
-      filas.add(_filaUrgencia(
+      filas.add((1, _filaUrgencia(
         icono: Icons.fact_check_rounded,
         color: AppColores.alerta,
         texto: 'Transferencias por comprobar: $_porComprobar',
         onTap: () => _ir(const ConciliacionScreen()),
-      ));
+      )));
     }
     // T5 (1.20): expedientes de diferencia de caja sin resolver
     // (FIN-23 de Argón).
     if (_diferenciasAbiertas > 0) {
-      filas.add(_filaUrgencia(
+      filas.add((1, _filaUrgencia(
         icono: Icons.balance_rounded,
         color: AppColores.alerta,
         texto: 'Diferencias de caja abiertas: $_diferenciasAbiertas',
         onTap: () => _ir(const DiferenciasCajaScreen()),
-      ));
+      )));
     }
     if (_stockBajo.isNotEmpty) {
-      filas.add(_filaUrgencia(
+      filas.add((0, _filaUrgencia(
         icono: Icons.inventory_2_rounded,
         color: AppColores.error,
         texto: 'Stock bajo: ${_stockBajo.length}',
         onTap: () => _ir(const SuplementosScreen()),
-      ));
+      )));
     }
     if (filas.isEmpty && _turnosOlvidados.isEmpty) {
       // SL-3 (G01-7, decisión de Jc): sin nada urgente la
@@ -1826,25 +1838,22 @@ class _DashboardScreenState extends State<DashboardScreen> {
         children: [
           for (var i = 0; i < filas.length; i++) ...[
             if (i > 0) const Divider(height: 12),
-            filas[i],
+            filas[i].$2,
           ],
           if (_turnosOlvidados.isNotEmpty) ...[
             if (filas.isNotEmpty) const Divider(height: 12),
-            Wrap(
-              spacing: 6,
-              runSpacing: 6,
-              children: [
-                for (final a in _turnosOlvidados)
-                  Chip(
-                    label: Text(
-                      'Ayer sin cerrar: '
-                      '${(('${a['entrenador_nombre'] ?? ''}').trim().isEmpty ? 'Sin nombre' : a['entrenador_nombre'])} '
-                      '(${a['turno'] ?? ''})',
-                      style: AppTexto.metadato,
-                    ),
-                  ),
-              ],
-            ),
+            // F2F-26 (115-08): los turnos olvidados van como FILA
+            // del bloque (icono y color de alerta), no como Chip
+            // muerto entre filas tocables. Siguen sin destino:
+            // ninguna pantalla muestra el ayer.
+            for (final a in _turnosOlvidados)
+              _filaUrgencia(
+                icono: Icons.schedule_rounded,
+                color: AppColores.alerta,
+                texto: 'Ayer sin cerrar: '
+                    '${(('${a['entrenador_nombre'] ?? ''}').trim().isEmpty ? 'Sin nombre' : a['entrenador_nombre'])} '
+                    '(${a['turno'] ?? ''})',
+              ),
           ],
         ],
       ),
