@@ -119,7 +119,18 @@ class _ServiciosEstadisticasScreenState
   List<Map<String, dynamic>>? _eSuplementos;
   List<Map<String, dynamic>>? _ePomos;
 
+  /// P-GES-55: generación de carga — una foto coherente:
+  /// si dos cargas se solapan, SOLO la última aplica su
+  /// resultado; la vieja no puede pisar las cifras nuevas.
+  int _genCarga = 0;
+
+  /// P-GES-55: ventas del período sin fecha asignable
+  /// (cubeta «sin asignar»): no entran en los cortes por
+  /// día y la pantalla lo dice, no desaparecen en silencio.
+  int _sinFecha = 0;
+
   Future<void> _cargar({bool releer = true}) async {
+    final gen = ++_genCarga;
     // 1.36 H-C2 (136-733/740): TODA vía de refresco (botón
     // incluido) marca la carga y limpia el error al
     // empezar, como la carga inicial. Excepción 136-740:
@@ -136,20 +147,22 @@ class _ServiciosEstadisticasScreenState
     // SIEMPRE (y el fallo queda en bitácora), también si una lectura local lanza a mitad
     // (spinner eterno: la clase de la ficha 2026-11-02).
     try {
-      await _cargarDatos(releer: releer);
+      await _cargarDatos(releer: releer, gen: gen);
     } catch (e) {
       // El error NO se traga: queda en bitácora
       // (la clase nació de fallos mudos).
       AppLog.error('ui', 'carga_fallo', d: '$e');
-      if (mounted) setState(() => _errorCarga = true);
+      if (mounted && gen == _genCarga) {
+        setState(() => _errorCarga = true);
+      }
     } finally {
-      if (mounted && _cargando) {
+      if (mounted && _cargando && gen == _genCarga) {
         setState(() => _cargando = false);
       }
     }
   }
 
-  Future<void> _cargarDatos({bool releer = true}) async {
+  Future<void> _cargarDatos({bool releer = true, int gen = 0}) async {
     if (releer || _eVentas == null) {
       // 1.39 (G-F-03): los 7 espejos se leen EN PARALELO (antes
       // en serie). No se acotan por ventana a propósito: la
@@ -619,7 +632,12 @@ class _ServiciosEstadisticasScreenState
     // no al costo de la última compra.
     final costoAguaCpp = (await stockAguaLocal()).cpp;
     if (!mounted) return;
+    // P-GES-55: si una carga más nueva ya va en camino, esta
+    // foto vieja NO se aplica.
+    if (gen != 0 && gen != _genCarga) return;
+    final sinFecha = contarSinFechaAsignada(ventasP);
     setState(() {
+      _sinFecha = sinFecha;
       _a = {'porBote': porBote};
       _porDia = porDia;
       _porFranja = porFranja;
@@ -806,6 +824,25 @@ class _ServiciosEstadisticasScreenState
                   ],
                   const SizedBox(height: AppEspacio.md),
                   _tarjetaKpis(),
+                  // P-GES-55: cada tarjeta declara su período
+                  // y la base de su margen — la cifra no flota
+                  // sin decir de qué foto sale.
+                  Text(
+                    'Período: ${_periodo == 'mes' ? 'este mes' : _periodo == 'rango' ? 'rango elegido' : 'todo el historial'}'
+                    ' · El margen se calcula sobre el precio de venta.',
+                    style: AppTexto.metadato,
+                  ),
+                  if (_sinFecha > 0)
+                    Padding(
+                      padding:
+                          const EdgeInsets.only(top: AppEspacio.xs),
+                      child: Text(
+                        '$_sinFecha ${_sinFecha == 1 ? 'venta sin fecha asignada' : 'ventas sin fecha asignada'}: '
+                        'no entran en los cortes por día.',
+                        style: AppTexto.metadato.copyWith(
+                            color: AppColores.alertaTexto(context)),
+                      ),
+                    ),
                   // G06-5 (desbloqueo lote 141): fuera los
                   // chips/sello de sync («No incluye… por
                   // sincronizar» y «Ya no incluye… con
@@ -874,7 +911,22 @@ class _ServiciosEstadisticasScreenState
     // de márgenes debe partir de lo que rige hoy. Los
     // deslizadores topan en 2000, así que la siembra se acota
     // a ese rango.
-    final vigentes = await preciosServicios();
+    // P-GES-55: el simulador abre con red de error — si los
+    // precios vigentes no se pueden leer, se dice y no se
+    // simula sobre literales inventados.
+    final ({double sinAgua, double conAgua, double agua, double comision})
+        vigentes;
+    try {
+      vigentes = await preciosServicios();
+    } catch (e) {
+      AppLog.error('ui', 'simulador_precios_fallo', d: '$e');
+      if (mounted) {
+        mostrarSnack(context,
+            'No se pudieron leer los precios vigentes para simular.',
+            significado: SignificadoChip.error);
+      }
+      return;
+    }
     if (!mounted) return;
     var precioSin = vigentes.sinAgua.clamp(0.0, 2000.0).toDouble();
     var precioCon = vigentes.conAgua.clamp(0.0, 2000.0).toDouble();
@@ -982,9 +1034,11 @@ class _ServiciosEstadisticasScreenState
       for (final e in porBote.entries) {
         final ind = _indBote[e.key];
         filas.add([
-          '${e.value['nombre']}',
-          '${e.value['servidas']}',
-          '${e.value['merma']}',
+          // P-GES-55: conversión segura — un dato ausente
+          // sale «—», nunca el texto «null» en el CSV.
+          textoSeguroEstadistica(e.value['nombre']),
+          textoSeguroEstadistica(e.value['servidas']),
+          textoSeguroEstadistica(e.value['merma']),
           // Argón Estadísticas #7: celdas numéricas LIMPIAS
           // (sin « %» ni « dosis» pegados) para que Excel las
           // sume; la unidad va en la cabecera.
@@ -996,11 +1050,29 @@ class _ServiciosEstadisticasScreenState
               : '${ind.puntoEquilibrioDosis!.toStringAsFixed(0)}',
         ]);
       }
-      final csv = csvEstadisticas(
+      var csv = csvEstadisticas(
         ['Bote', 'Dosis servidas', 'Mermas', 'Margen %',
          'Punto de equilibrio (dosis)'],
         filas,
       );
+      // P-GES-55: CSV COMPLETO — el corte por vendedor de la
+      // misma foto viaja en su propia sección, no se queda
+      // fuera de la exportación.
+      if (_corteVendedor.isNotEmpty) {
+        csv += '\n${csvEstadisticas(
+          ['Vendedor', 'Dosis', 'Ingresos (CUP)', 'Comisión (CUP)'],
+          [
+            for (final c in _corteVendedor)
+              [
+                textoSeguroEstadistica(
+                    _nombreVendedor[c.tid] ?? 'Vendedor'),
+                '${c.dosis}',
+                c.ingresos.toStringAsFixed(2),
+                c.comision.toStringAsFixed(2),
+              ],
+          ],
+        )}';
+      }
       final dir = await getTemporaryDirectory();
       // Argón Estadísticas #7: el nombre lleva el período —
       // un CSV de «Todo» y uno de «Este mes» ya no se
