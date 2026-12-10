@@ -91,6 +91,10 @@ bool coincideBusquedaListas(Map<String, dynamic> c, String texto) {
   if (digQ.isNotEmpty) {
     final tel = telefonoEfectivoLocal(c);
     if (tel != '—' && tel.contains(digQ)) return true;
+    // F2G-14 (122-08): la fila ENSEÑA el carnet como
+    // desambiguador — teclearlo tiene que encontrar al cliente.
+    final carnet = '${c['carnet'] ?? ''}'.replaceAll(_reNoDigitosListas, '');
+    if (carnet.isNotEmpty && carnet.contains(digQ)) return true;
   }
   return false;
 }
@@ -133,7 +137,7 @@ class VistaLista {
   static const nombresPestana = [
     'Hoy',
     'Por vencer',
-    'Atrasados -30d',
+    'Atrasados -30d y sin fecha',
     'Atrasados +30d',
     'Al día',
   ];
@@ -237,6 +241,10 @@ class _ListasScreenState extends State<ListasScreen>
   // «Vencidos por cobrar»).
   double _estimadoMenos30 = 0;
   double _estimadoMas30 = 0;
+  // F2G-14 (122-02): el estimado por cobrar existe en TODAS
+  // las pestañas de cobro, no solo en las de atrasados.
+  double _estimadoHoy = 0;
+  double _estimadoPorVencer = 0;
   String _orden = 'nombre'; // nombre | vencimiento | dias
   // 16/25: buscador dentro de Listas (nombre o teléfono).
   String _busqueda = '';
@@ -437,6 +445,8 @@ class _ListasScreenState extends State<ListasScreen>
     // peso al «≈ por cobrar» de su propia pestaña.
     _estimadoMenos30 = _estimadoDe([..._visMenos30, ..._visSinFecha]);
     _estimadoMas30 = _estimadoDe(_visMas30);
+    _estimadoHoy = _estimadoDe(_visHoy);
+    _estimadoPorVencer = _estimadoDe(_visPorVencer);
     // P-5: los conteos de avisados se fijan aquí, no en
     // cada build de _lista().
     _refrescarConteosAvisados();
@@ -1220,7 +1230,8 @@ class _ListasScreenState extends State<ListasScreen>
                 valor: (_visMenos30.length + _visSinFecha.length)
                     .toDouble(),
                 builder: (_, v) => Text(
-                    _rotuloPestana('Atrasados -30d', v.round()),
+                    _rotuloPestana(
+                        'Atrasados -30d y sin fecha', v.round()),
                     style: TextStyle(
                         color: AppColores.errorTexto(context),
                         fontWeight: FontWeight.w600)),
@@ -1319,7 +1330,7 @@ class _ListasScreenState extends State<ListasScreen>
                     // encuentra por teléfono (dígitos del
                     // teléfono efectivo, prefijo 53
                     // normalizado), no solo por nombre.
-                    hint: 'Buscar cliente o teléfono…',
+                    hint: 'Buscar cliente, teléfono o carnet…',
                     icono: Icons.search_rounded,
                     onChanged: (v) =>
                         setState(() {
@@ -1375,9 +1386,10 @@ class _ListasScreenState extends State<ListasScreen>
                     // restauración del orden por defecto
                     // de la pestaña, visible en el menú.
                     const PopupMenuDivider(),
-                    const PopupMenuItem(
+                    PopupMenuItem(
                         value: 'defecto',
-                        child: Text('Defecto de la pestaña')),
+                        child: Text(
+                            'Volver al orden de esta pestaña')),
                   ],
                 ),
               ],
@@ -1386,7 +1398,26 @@ class _ListasScreenState extends State<ListasScreen>
                       _filaVistas(),
                     ],
                   )
-                : const SizedBox.shrink(),
+                // F2G-14 (122-01/07): plegada, la pila deja una
+                // línea resumen persistente — pestaña, búsqueda
+                // y ORDEN vigente se siguen viendo.
+                : Padding(
+                    padding:
+                        const EdgeInsets.fromLTRB(16, 4, 16, 0),
+                    child: Align(
+                      alignment: Alignment.centerLeft,
+                      child: Text(
+                        '${VistaLista.nombresPestana[_tab.index]}'
+                        '${_busqueda.isNotEmpty ? ' · «$_busqueda»' : ''}'
+                        ' · orden: ${switch (_orden) { 'vencimiento' => 'por vencimiento', 'dias' => 'por días restantes', _ => 'por nombre' }}',
+                        style: AppTexto.minuscula.copyWith(
+                            color:
+                                AppColores.textoSecundario(context)),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                  ),
           ),
           Expanded(
             // 1.28 (M4-A2/R1M4-M2): mientras la primera foto
@@ -1414,6 +1445,8 @@ class _ListasScreenState extends State<ListasScreen>
                     _lista(_visHoy, Icons.celebration_rounded,
                         pestana: 0,
                         'Nadie vence hoy', 'Ningún cliente vence hoy.',
+                        esColaCobro: true,
+                        estimado: _estimadoHoy,
                         avisadosPre: _avisHoy,
                         ilustracionVacio: 'assets/vacio_reloj.webp'),
                     _visHoy.isEmpty),
@@ -1426,6 +1459,8 @@ class _ListasScreenState extends State<ListasScreen>
                         pestana: 1,
                         Icons.check_circle_rounded, 'Nadie por vencer',
                         'Nada en los próximos 3 días.',
+                        esColaCobro: true,
+                        estimado: _estimadoPorVencer,
                         avisadosPre: _avisPorVencer),
                     _visPorVencer.isEmpty),
                 _conCruce(
@@ -1834,16 +1869,25 @@ class _ListasScreenState extends State<ListasScreen>
                 // su estimado no ve las especiales del dueño
                 // (espejo prohibido para su rol): la
                 // diferencia queda declarada en la superficie.
-                builder: (_, v) => Text(
-                  '$totalLista clientes · '
-                  '≈ ${fmtMonto(v)} CUP por cobrar '
-                  '(una mensualidad en efectivo de cada uno; '
-                  'con tarifa especial, la suya'
-                  '${AuthService().isOwner ? '' : '; en este '
-                      'teléfono, sin las tarifas especiales '
-                      'del dueño'})',
-                  style: AppTexto.secundario
-                      .copyWith(fontWeight: FontWeight.w700),
+                builder: (_, v) => Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      '≈ ${fmtMontoConMoneda(v, 'CUP')} por cobrar · '
+                      '$totalLista cliente${totalLista == 1 ? '' : 's'}',
+                      style: AppTexto.subtitulo
+                          .copyWith(fontWeight: FontWeight.w700),
+                    ),
+                    Text(
+                      'Una mensualidad en efectivo de cada uno; '
+                      'con tarifa especial, la suya'
+                      '${AuthService().isOwner ? '.' : '; en este '
+                          'teléfono, sin las tarifas especiales '
+                          'del dueño.'}',
+                      style: AppTexto.minuscula.copyWith(
+                          color: AppColores.textoSecundario(context)),
+                    ),
+                  ],
                 ),
               ),
             );
