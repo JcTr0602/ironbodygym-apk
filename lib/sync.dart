@@ -14150,6 +14150,9 @@ class SyncEngine {
     var chunk =
         EscaleraChunkFoto.inicial(_ultimaVelocidadPatchBytesSeg);
     var patchRapidosSeguidos = 0;
+    // 1.48 (F1C-30): vueltas del bucle sin progreso real
+    // (Upload-Offset de respuesta == offset enviado).
+    var vueltasSinProgreso = 0;
     while (offset < bytes.length) {
       // Argón (sync adaptativa, paso 3): preempción por cobro.
       // Antes de cada chunk de 128 KB, si entró trabajo
@@ -14223,6 +14226,19 @@ class SyncEngine {
               // confirmados por el Upload-Offset de respuesta
               // y tiempo exclusivo del PATCH.
               final confirmados = nuevoOffset - offset;
+              // 1.48 (F1C-30): offset confirmado == enviado
+              // con cuerpo no vacío = CERO progreso: la rama
+              // lo aceptaba como éxito y el while reenviaba el
+              // mismo chunk para siempre (la rama 409 del
+              // propio archivo ya trataba este caso como bucle
+              // en vacío). Dos vueltas sin progreso salen como
+              // reintentable, con las claves TUS conservadas.
+              if (confirmados == 0) {
+                vueltasSinProgreso++;
+                if (vueltasSinProgreso >= 2) return false;
+              } else {
+                vueltasSinProgreso = 0;
+              }
               final msPatch = relojPatch.elapsedMilliseconds;
               if (medicion != null && confirmados > 0) {
                 medicion.bytesConfirmados += confirmados;
@@ -14402,6 +14418,15 @@ class SyncEngine {
         // v1.2.9+46: loguear el código real para diagnóstico.
         AppLog.aviso('fotos', 'tus_rechazado',
             d: 'path=$objectPath status=${r.statusCode} body=${r.body.length > 200 ? r.body.substring(0, 200) : r.body}');
+        // 1.48 (F1C-30): un 403 al CREAR la sesión es
+        // permanente, como en la rama PATCH — antes devolvía
+        // null («TUS no disponible») y el llamador caía al PUT
+        // simple contra el mismo bucket, quemando otro 403 y
+        // devolviendo reintentable: un fallo de permisos se
+        // disfrazaba de reintentable y quemaba ciclos de cola.
+        if (r.statusCode == 403) {
+          throw _TusPermanente('403 Forbidden creando sesión TUS');
+        }
         return null;
       }
       final loc = r.headers['location'];
