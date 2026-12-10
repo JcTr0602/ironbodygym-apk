@@ -2510,7 +2510,9 @@ class _VerificacionEspejoScreenState
     }
     final sinContar =
         _conteos.values.where((v) => v == null).length;
-    if (sinContar > 0) return '$sinContar sin contar';
+    // F2D-29 (082-07): el nulo se llama igual en el resumen
+    // y en la fila — «sin espejo» en los dos sitios.
+    if (sinContar > 0) return '$sinContar sin espejo';
     if (_pendientes > 0) return '$_pendientes por subir';
     return 'Espejo contado';
   }
@@ -2594,13 +2596,10 @@ class _VerificacionEspejoScreenState
                     ],
                   ),
                 ),
-                const SizedBox(height: 12),
-                if (_resultado != null) ...[
-                  Tarjeta(
-                    child: Text(_resultado!, style: AppTexto.cuerpo),
-                  ),
-                  const SizedBox(height: 12),
-                ],
+                const SizedBox(height: AppEspacio.md),
+                // F2D-29 (082-06): el resultado vive junto al
+                // botón de verificar (al final), no entre la
+                // cabecera y el detalle.
                 ExpansionTile(
                   title: const Text('Detalle por tabla',
                       style: AppTexto.subtitulo),
@@ -2644,9 +2643,14 @@ class _VerificacionEspejoScreenState
                                       fontFeatures: const [
                                         FontFeature.tabularFigures()
                                       ],
+                                      // F2D-29 (082-09): el
+                                      // delta usa los tokens
+                                      // de TEXTO (Oscuro),
+                                      // legibles sobre la
+                                      // superficie.
                                       color: delta.startsWith('+')
-                                          ? AppColores.exito
-                                          : AppColores.alerta),
+                                          ? AppColores.exitoOscuro
+                                          : AppColores.alertaOscuro),
                                 ),
                               ],
                             ],
@@ -2657,12 +2661,22 @@ class _VerificacionEspejoScreenState
                       ),
                   ],
                 ),
-                const SizedBox(height: 12),
-                FilledButton(
-                  onPressed: _verificando ? null : _verificar,
-                  child: Text(_verificando
+                const SizedBox(height: AppEspacio.md),
+                if (_resultado != null) ...[
+                  Tarjeta(
+                    child: Text(_resultado!, style: AppTexto.cuerpo),
+                  ),
+                  const SizedBox(height: AppEspacio.md),
+                ],
+                // F2D-29 (082-05): verificar con la primitiva
+                // principal de la casa.
+                BotonPrimario(
+                  texto: _verificando
                       ? 'Verificando…'
-                      : 'Verificar ahora (sube y baja)'),
+                      : 'Verificar ahora (sube y baja)',
+                  icono: Icons.fact_check_rounded,
+                  cargando: _verificando,
+                  onPressed: _verificando ? null : _verificar,
                 ),
               ],
             ),
@@ -2734,6 +2748,10 @@ class _BajadaCompletaScreenState extends State<BajadaCompletaScreen> {
   int _pendientes = -1;
   bool _copiaEnSesion = false;
   bool _ocupado = false;
+
+  /// F2D-29 (082-11): qué acción corre — cada botón de la
+  /// Bajada enseña ocupado solo cuando trabaja ÉL.
+  String? _accionEnCurso;
   String? _resultadoBajada;
 
   @override
@@ -2755,7 +2773,10 @@ class _BajadaCompletaScreenState extends State<BajadaCompletaScreen> {
   }
 
   Future<void> _subir() async {
-    setState(() => _ocupado = true);
+    setState(() {
+      _ocupado = true;
+      _accionEnCurso = 'subir';
+    });
     try {
       await SyncEngine.instance.run(forzar: true);
       await _cargar();
@@ -2763,12 +2784,20 @@ class _BajadaCompletaScreenState extends State<BajadaCompletaScreen> {
     } catch (e) {
       _snack('No se pudo subir: ${mensajeErrorAmable(e)}');
     } finally {
-      if (mounted) setState(() => _ocupado = false);
+      if (mounted) {
+        setState(() {
+          _ocupado = false;
+          _accionEnCurso = null;
+        });
+      }
     }
   }
 
   Future<void> _copiar() async {
-    setState(() => _ocupado = true);
+    setState(() {
+      _ocupado = true;
+      _accionEnCurso = 'copiar';
+    });
     try {
       await exportarCopiaFria();
       await registrarAccionMantenimiento(
@@ -2778,7 +2807,12 @@ class _BajadaCompletaScreenState extends State<BajadaCompletaScreen> {
     } catch (e) {
       _snack('No se pudo crear la copia: ${mensajeErrorAmable(e)}');
     } finally {
-      if (mounted) setState(() => _ocupado = false);
+      if (mounted) {
+        setState(() {
+          _ocupado = false;
+          _accionEnCurso = null;
+        });
+      }
     }
   }
 
@@ -2808,6 +2842,7 @@ class _BajadaCompletaScreenState extends State<BajadaCompletaScreen> {
     if (!ok) return;
     setState(() {
       _ocupado = true;
+      _accionEnCurso = 'bajar';
       _resultadoBajada = null;
     });
     try {
@@ -2820,11 +2855,19 @@ class _BajadaCompletaScreenState extends State<BajadaCompletaScreen> {
     } catch (e) {
       if (mounted) {
         setState(() => _resultadoBajada =
-            'No se pudo bajar: $e. Las banderas quedaron marcadas y '
-            'el próximo ciclo reintenta solo.');
+            // F2D-29 (082-16): las excepciones se dicen con
+            // el traductor amable de la casa, no crudas.
+            'No se pudo bajar: ${mensajeErrorAmable(e)}. Las '
+            'banderas quedaron marcadas y el próximo ciclo '
+            'reintenta solo.');
       }
     } finally {
-      if (mounted) setState(() => _ocupado = false);
+      if (mounted) {
+        setState(() {
+          _ocupado = false;
+          _accionEnCurso = null;
+        });
+      }
     }
   }
 
@@ -2881,8 +2924,8 @@ class _BajadaCompletaScreenState extends State<BajadaCompletaScreen> {
           // preparatorias como secundarias de la casa (antes
           // tres botones llenos competían al mismo nivel).
           BotonSecundario(
-            texto: _ocupado
-                ? 'Trabajando…'
+            texto: _accionEnCurso == 'subir'
+                ? 'Subiendo…'
                 : 'Subir pendientes ahora',
             icono: Icons.upload_rounded,
             onPressed: (_ocupado || sinPendientes) ? null : _subir,
@@ -2899,7 +2942,9 @@ class _BajadaCompletaScreenState extends State<BajadaCompletaScreen> {
             ),
           const SizedBox(height: 8),
           BotonSecundario(
-            texto: 'Crear copia local',
+            texto: _accionEnCurso == 'copiar'
+                ? 'Creando copia…'
+                : 'Crear copia local',
             icono: Icons.backup_rounded,
             onPressed: _ocupado ? null : _copiar,
           ),
@@ -2907,9 +2952,11 @@ class _BajadaCompletaScreenState extends State<BajadaCompletaScreen> {
           // 1.36 H-B3 (136-828): el botón principal con la
           // primitiva de la casa, no un FilledButton suelto.
           BotonPrimario(
-            texto: _ocupado ? 'Trabajando…' : 'Bajar todo de nuevo',
+            texto: _accionEnCurso == 'bajar'
+                ? 'Bajando…'
+                : 'Bajar todo de nuevo',
             icono: Icons.download_rounded,
-            cargando: _ocupado,
+            cargando: _accionEnCurso == 'bajar',
             // P-GES-74: sin conteo fiable no se baja a ciegas.
             onPressed: (_ocupado ||
                     !bajarTodoHabilitado(pendientes: _conteoPendientes))
