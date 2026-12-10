@@ -364,7 +364,7 @@ class _DetallePendienteScreenState extends State<DetallePendienteScreen> {
           // 1.39 (Argón M3B-06): con error de carga el héroe
           // tampoco nace — pintaba la cifra 0 (o la foto
           // vieja) sobre el EstadoError de abajo.
-          if (!_cargando && !_errorCarga)
+          if (!_cargando && !_errorCarga && _items.isNotEmpty)
             // F2-09: cabecera héroe con la cifra autoritativa,
             // como la tarjeta total de pendiente.dart (antes
             // era una fila de texto suelta y las dos pantallas

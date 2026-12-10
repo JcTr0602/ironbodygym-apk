@@ -250,13 +250,26 @@ class _ArqueoScreenState extends State<ArqueoScreen> {
               style: AppTexto.cabeceraPanel
                   .copyWith(color: AppColores.textoSobreOscuroSuave)),
           const SizedBox(height: AppEspacio.xs),
-          Text('${fmtMonto(cupTotal)} CUP',
-              style: AppTexto.display
-                  .copyWith(color: AppColores.naranja)),
-          if (usdTotal > 0)
-            Text('${fmtMonto(usdTotal)} USD',
-                style: AppTexto.displayPequeno
+          // F2C-01 (1.48): el héroe es la moneda CON saldo.
+          // Solo USD -> el USD manda en `display` y no nace
+          // la línea «0 CUP»; sin saldo en ninguna moneda se
+          // dice en palabras, no con un cero protagonista.
+          if (cupTotal > 0) ...[
+            Text('${fmtMonto(cupTotal)} CUP',
+                style: AppTexto.display
                     .copyWith(color: AppColores.naranja)),
+            if (usdTotal > 0)
+              Text('${fmtMonto(usdTotal)} USD',
+                  style: AppTexto.displayPequeno
+                      .copyWith(color: AppColores.naranja)),
+          ] else if (usdTotal > 0)
+            Text('${fmtMonto(usdTotal)} USD',
+                style: AppTexto.display
+                    .copyWith(color: AppColores.naranja))
+          else
+            Text('Sin pendiente por liquidar',
+                style: AppTexto.displayPequeno
+                    .copyWith(color: AppColores.textoSobreOscuro)),
         ],
       ),
     );
@@ -1374,8 +1387,12 @@ class _DetalleArqueoScreenState extends State<DetalleArqueoScreen>
                               child: Text(
                                 'Este mes: ${delMes.length} '
                                 'liquidaci${delMes.length == 1 ? 'ón' : 'ones'} · '
-                                '${fmtMonto(entregadoCup)} CUP entregados'
-                                '${entregadoUsd > 0 ? ' + ${fmtMonto(entregadoUsd)} USD' : ''}'
+                                '${[
+                                    if (entregadoCup > 0)
+                                      '${fmtMonto(entregadoCup)} CUP entregados',
+                                    if (entregadoUsd > 0)
+                                      '${fmtMonto(entregadoUsd)} USD entregados',
+                                  ].join(' + ')}'
                                 '${hayDiferencias ? ' · diferencias: ${[
                                     if (diferenciasCup > 0.01)
                                       '${fmtMonto(diferenciasCup)} CUP',
