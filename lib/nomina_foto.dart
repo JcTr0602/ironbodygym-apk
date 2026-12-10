@@ -390,11 +390,15 @@ Future<FotoNominaMes> _armarFotoNominaMes(String pref) async {
         final seguro = await NominaCalc.clientesQuePagaronElMesSeguro(
             mes,
             cuentasCasaPre: cuentasCasaPre);
-        if (seguro != null) conteoCache[mes] = seguro;
+        // F1D-07: conteo seguro null = fallo de lectura: abortar
+        // la foto en vez de caer al conteo plano (base 0 fantasma).
+        if (seguro == null) {
+          throw StateError(
+              'No se pudo leer el conteo de clientes del mes $mes.');
+        }
+        conteoCache[mes] = seguro;
       }
-      final conteoMes = conteoCache[mes] ??
-          await NominaCalc.clientesQuePagaronElMes(mes,
-              cuentasCasaPre: cuentasCasaPre);
+      final conteoMes = conteoCache[mes]!;
       brutoPorMes[mes] = conteoMes * tarifa.toDouble();
       mes = mesSiguiente(mes);
     }
