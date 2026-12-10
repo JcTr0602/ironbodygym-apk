@@ -10416,12 +10416,20 @@ class SyncEngine {
         return false;
       case ResultadoRefresco.transporte:
       case ResultadoRefresco.diferida:
-      case ResultadoRefresco.sinSesion:
         // Sin respuesta: no hay confirmación posible, pero
         // tampoco hay rechazo — queda marcado como
         // transporte para que la guarda no lo vista de
         // sesión muerta.
         _jwtFalloFueTransporte = true;
+        return false;
+      case ResultadoRefresco.sinSesion:
+        // 1.48 (F1C-23): sinSesion NO es transporte — el
+        // pipeline declara que no hay sesión, y apilarlo con
+        // transporte hacía que _download y
+        // _doPullConfirmacion lanzaran «sin conexión» en vez
+        // de seguir la vía de sesión muerta (_sinSesionEnCorrida):
+        // sin señal de sesión muerta ni expulsión ordenada.
+        // Devuelve false SIN la marca de transporte.
         return false;
     }
   }
