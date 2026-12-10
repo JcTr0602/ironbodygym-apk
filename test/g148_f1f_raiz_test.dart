@@ -5,6 +5,7 @@ import 'package:gestion/localdb.dart';
 import 'package:gestion/plantilla_mensaje.dart';
 import 'package:gestion/plus_reportes.dart';
 import 'package:gestion/plus_residual.dart';
+import 'package:gestion/servicios.dart';
 
 void main() {
   group('F1F-14 triestado del registro de envíos', () {
@@ -84,6 +85,35 @@ void main() {
           textoPlusResidual(
               activo: true, hasta: '2026-03-03', hoyIso: '2026-02-01'),
           contains('03/03/2026'));
+    });
+  });
+
+  group('F1F-21 fecha vacía en cola cae a creada_ts', () {
+    Map<String, dynamic> opVenta(String creada) => {
+          'tipo': 'venta_servicio',
+          'op_uuid': 'op-1',
+          'creada_ts': creada,
+          'payload':
+              '{"tipo":"dosis_sin_agua","cantidad":1,"fecha":"","precio_unitario":100}',
+        };
+    test('ventasHoyDesdeCola: la venta de ayer no cuenta hoy', () {
+      final ayer = ventasHoyDesdeCola(
+        ops: [opVenta('2026-12-09T10:00:00')],
+        uuidsEspejo: const {},
+        fechaIso: '2026-12-10',
+        nombresCliente: const {},
+        personas: const {},
+      );
+      expect(ayer, isEmpty);
+      final suDia = ventasHoyDesdeCola(
+        ops: [opVenta('2026-12-09T10:00:00')],
+        uuidsEspejo: const {},
+        fechaIso: '2026-12-09',
+        nombresCliente: const {},
+        personas: const {},
+      );
+      expect(suDia, hasLength(1));
+      expect(suDia.first['fecha'], '2026-12-09');
     });
   });
 }

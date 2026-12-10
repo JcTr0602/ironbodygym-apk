@@ -1148,8 +1148,13 @@ List<Map<String, dynamic>> ventasHoyDesdeCola({
     final uuid = '${op['op_uuid'] ?? ''}';
     if (uuid.isNotEmpty && uuidsEspejo.contains(uuid)) continue;
     final p = _payloadDeOp(op);
-    final fechaP = fechaNegocioHabana(p['fecha']);
-    if (fechaP.isNotEmpty && fechaP != fechaIso) continue;
+    // F1F-21: fecha ausente o '' cae a creada_ts de la op
+    // (antes '' se trataba como «hoy» y la venta contaba
+    // en el día equivocado cada día que siguiera en cola).
+    var fechaP = fechaNegocioHabana(p['fecha']);
+    if (fechaP.isEmpty) fechaP = fechaNegocioHabana(op['creada_ts']);
+    if (fechaP.isEmpty) fechaP = hoyHabanaIso();
+    if (fechaP != fechaIso) continue;
     final autor =
         LocalDb.normalizarTelegramId(op['telegram_id']) ?? tidSesion;
     final clienteId = (p['cliente_id'] as num?)?.toInt();
@@ -1174,7 +1179,7 @@ List<Map<String, dynamic>> ventasHoyDesdeCola({
           (p['responsable_efectivo_id'] as num?)?.toInt(),
       'comision_unitaria':
           (p['comision_unitaria'] as num?)?.toDouble() ?? 0,
-      'fecha': fechaP.isEmpty ? fechaIso : fechaP,
+      'fecha': fechaP,
       'hora': p['hora'],
       'reverso_de': null,
     });
@@ -1313,7 +1318,11 @@ List<Map<String, dynamic>> filasNominaDesdeCola({
       // payload no la trae — una fecha vacía dejaba la venta
       // FUERA del mes en la atribución de nómina hasta que
       // bajaba el espejo.
-      'fecha': '${p['fecha'] ?? op['creada_ts'] ?? ''}',
+      // F1F-21: '' tampoco es fecha — el ?? no caía a
+      // creada_ts con el string vacío presente.
+      'fecha': (p['fecha'] != null && '${p['fecha']}'.isNotEmpty)
+          ? '${p['fecha']}'
+          : '${op['creada_ts'] ?? ''}',
       'reverso_de': null,
     });
   }
@@ -1829,8 +1838,13 @@ Future<Map<String, dynamic>> _cuadreServiciosDia(
     if ('${op['tipo']}' != 'venta_servicio') continue;
     if (uuidsEspejo.contains('${op['op_uuid'] ?? ''}')) continue;
     final p = _payloadDeOp(op);
-    final fechaP = fechaNegocioHabana(p['fecha']);
-    if (fechaP.isNotEmpty && fechaP != fechaIso) {
+    // F1F-21: misma regla que ventasHoyDesdeCola — fecha
+    // ausente o '' se resuelve desde creada_ts; solo si
+    // tampoco hay creada_ts manda «hoy».
+    var fechaP = fechaNegocioHabana(p['fecha']);
+    if (fechaP.isEmpty) fechaP = fechaNegocioHabana(op['creada_ts']);
+    if (fechaP.isEmpty) fechaP = hoyHabanaIso();
+    if (fechaP != fechaIso) {
       continue;
     }
     // 1.23 S-4 (Argón H-03): las filas locales de ops_queue no
