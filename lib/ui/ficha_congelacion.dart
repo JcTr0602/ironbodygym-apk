@@ -380,6 +380,13 @@ class _SeccionCongelacionFichaState
                 _cabeceraCongelacion('Congelación aprobada · '
                     '${_aprobada!.etiquetaEstado(hoy)}'),
                 const SizedBox(height: AppEspacio.xs),
+                // F3B-47: la fecha de fin de la tarjeta de
+                // estado va EN GRANDE (es el dato que decide).
+                Text(
+                  'Termina el ${_fmtF(_aprobada!.finEfectivo)}',
+                  style: AppTexto.titulo,
+                ),
+                const SizedBox(height: AppEspacio.xs),
                 Text(
                   '${_fmtF(_aprobada!.inicioEfectivo ?? _aprobada!.desde)}'
                   ' → ${_fmtF(_aprobada!.finEfectivo)}'
