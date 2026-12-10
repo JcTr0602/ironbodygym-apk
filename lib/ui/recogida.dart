@@ -215,6 +215,19 @@ String textoPrellenadoRecogida(double monto) {
   return '$entero.${dec.toString().padLeft(2, '0')}';
 }
 
+/// PURO (DIN-A-01, 1.48): la moneda con la que ABRE el
+/// diálogo de recogida — la que tiene saldo. Un entrenador
+/// solo-USD (CUP en 0 y USD positivo) abre en USD, como ya
+/// hace la hoja de liquidar al cargar; antes el diálogo
+/// nacía siempre en CUP y registrar la recogida USD exigía
+/// que el dueño cambiara el selector a mano, con el campo
+/// y el pendiente etiquetados en la moneda equivocada.
+String monedaInicialRecogida({
+  required double pendienteCup,
+  required double pendienteUsd,
+}) =>
+    (pendienteCup <= 0 && pendienteUsd > 0) ? 'USD' : 'CUP';
+
 /// Diálogo «Registrar recogida» (1.30: StatefulWidget
 /// propio que posee y dispone su controlador). Devuelve el
 /// monto escrito o null si se cancela. Hasta la 1.36 vivía
@@ -248,6 +261,11 @@ class DialogoRegistrarRecogida extends StatefulWidget {
   /// Recogida). Sin llamador que lo pase, la moneda es
   /// CUP y nada cambia.
   final ValueChanged<String>? onMonedaCambia;
+
+  /// DIN-A-01 (1.48): la moneda con la que el diálogo
+  /// ABRE (ver [monedaInicialRecogida]). Sin llamador que
+  /// la pase, CUP como siempre.
+  final String monedaInicial;
   const DialogoRegistrarRecogida(
       {super.key,
       required this.nombre,
@@ -255,7 +273,8 @@ class DialogoRegistrarRecogida extends StatefulWidget {
       this.sinAplicar = 0,
       this.pendienteUsd = 0,
       this.sinAplicarUsd = 0,
-      this.onMonedaCambia});
+      this.onMonedaCambia,
+      this.monedaInicial = 'CUP'});
 
   @override
   State<DialogoRegistrarRecogida> createState() =>
@@ -278,9 +297,12 @@ class _DialogoRegistrarRecogidaState
   @override
   void initState() {
     super.initState();
+    // DIN-A-01 (1.48): el diálogo abre en la moneda con
+    // saldo y prellena EL pendiente de esa moneda.
+    _moneda = widget.monedaInicial == 'USD' ? 'USD' : 'CUP';
     _montoCtrl = TextEditingController(
-        text: widget.pendiente > 0
-            ? textoPrellenadoRecogida(widget.pendiente)
+        text: _pendienteSel > 0
+            ? textoPrellenadoRecogida(_pendienteSel)
             : '');
     // 1.41 (pieza 9c): el deslizador de confirmación se
     // habilita solo con un monto válido tecleado: el
@@ -423,7 +445,12 @@ Future<bool> mostrarRegistrarRecogida(
   double pendienteUsd = 0,
   double sinAplicarUsd = 0,
 }) async {
-  var monedaElegida = 'CUP';
+  // DIN-A-01 (1.48): la moneda inicial es la que tiene
+  // saldo (la misma con la que abre el diálogo): si el
+  // dueño no toca el selector, la recogida se registra
+  // en ESA moneda, no en un CUP por defecto.
+  var monedaElegida = monedaInicialRecogida(
+      pendienteCup: pendiente, pendienteUsd: pendienteUsd);
   final montoTexto = await showDialog<String>(
     context: context,
     builder: (ctx) => DialogoRegistrarRecogida(
@@ -432,6 +459,7 @@ Future<bool> mostrarRegistrarRecogida(
       sinAplicar: sinAplicar,
       pendienteUsd: pendienteUsd,
       sinAplicarUsd: sinAplicarUsd,
+      monedaInicial: monedaElegida,
       onMonedaCambia: (m) => monedaElegida = m,
     ),
   );
@@ -665,6 +693,15 @@ Future<bool> registrarRecogidaDesdeRoster(
   if (!AuthService().isOwner) return false;
   final opcion = await mostrarSelectorRecogida(context);
   if (opcion == null || !context.mounted) return false;
+  // DIN-A-01 (1.48, origen DIN-1-03): el pendiente CUP se
+  // REFRESCA tras elegir entrenador — opcion.pendiente es
+  // la foto de cargarOpcionesRecogida(), anterior a abrir
+  // el selector, mientras sinAplicar/pendienteUsd de abajo
+  // ya se leían en fresco. El motor recalcula al registrar,
+  // así que lo obsoleto era solo la cifra mostrada y el
+  // prellenado del diálogo.
+  final pendienteFresco = await pendienteDeltaC1(opcion.telegramId);
+  if (!context.mounted) return false;
   // ARGON-138 P3-A1: el diálogo de monto nombra lo que
   // este entrenador ya tiene recogido sin aplicar.
   final sinAplicar =
@@ -683,7 +720,7 @@ Future<bool> registrarRecogidaDesdeRoster(
     context,
     trainerId: opcion.telegramId,
     nombre: opcion.nombre,
-    pendiente: opcion.pendiente,
+    pendiente: pendienteFresco,
     sinAplicar: sinAplicar,
     pendienteUsd: pendienteUsd,
     sinAplicarUsd: sinAplicarUsd,

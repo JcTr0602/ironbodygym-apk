@@ -328,6 +328,14 @@ class _HojaLiquidarArqueoState extends State<HojaLiquidarArqueo> {
         _deltaC1Usd = deltaUsd;
         if (_moneda == 'CUP' && _cup <= 0 && _usd > 0) _moneda = 'USD';
         if (_moneda == 'USD' && _usd <= 0) _moneda = 'CUP';
+        // DIN-A-01 (1.48, nota DIN-8): el mismo autoajuste
+        // para la moneda del modo C1 — el libro solo-USD
+        // abre su selector en USD, no en un CUP vacío (la
+        // mitad amable de DIN-1-02 en esta superficie).
+        if (_monedaC1 == 'CUP' && _deltaC1 <= 0 && _deltaC1Usd > 0) {
+          _monedaC1 = 'USD';
+        }
+        if (_monedaC1 == 'USD' && _deltaC1Usd <= 0) _monedaC1 = 'CUP';
         // Sin nada que cerrar (arqueo y libro en cero), el
         // único modo que puede registrar algo es el C1
         // (recogida anticipada): la hoja abre en él en vez
