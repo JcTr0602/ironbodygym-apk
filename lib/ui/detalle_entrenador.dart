@@ -718,15 +718,31 @@ class _DetalleEntrenadorScreenState extends State<DetalleEntrenadorScreen> {
                                   subtitle: Text(
                                       '${_etiquetaPeriodo(c)} · ${fmtFecha(c['fecha'])}',
                                       style: AppTexto.metadato),
-                                  trailing: Text(
-                                      '${fmtMonto((c['monto'] as num).toDouble())} CUP',
-                                      style: AppTexto.secundario),
+                                  trailing: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Text(
+                                          '${fmtMonto((c['monto'] as num).toDouble())} CUP',
+                                          style: AppTexto.secundario),
+                                      Icon(
+                                          Icons.chevron_right_rounded,
+                                          size: 18,
+                                          color: AppColores
+                                              .textoSecundario(context)),
+                                    ],
+                                  ),
                                   onTap: () {
                                     final cid = c[
                                             'cliente_id']
                                         as int?;
                                     if (cid == null ||
                                         cid == 0) {
+                                      // F2G-02 (118-10): nada de
+                                      // retorno mudo.
+                                      ScaffoldMessenger.of(context)
+                                          .showSnackBar(const SnackBar(
+                                              content: Text(
+                                                  'Este cobro no tiene ficha de cliente que abrir.')));
                                       return;
                                     }
                                     Navigator.of(context)
@@ -848,9 +864,13 @@ class _DetalleEntrenadorScreenState extends State<DetalleEntrenadorScreen> {
             textBaseline: TextBaseline.alphabetic,
             children: [
               Flexible(
-                child: Text(cifra,
-                    style: AppTexto.titulo,
-                    overflow: TextOverflow.ellipsis),
+                // F2G-02 (118-03): una cifra de dinero no se
+                // recorta con elipsis: se adapta el tamaño.
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: Alignment.centerLeft,
+                  child: Text(cifra, style: AppTexto.titulo),
+                ),
               ),
               const SizedBox(width: 4),
               Text(unidad, style: AppTexto.metadato),
