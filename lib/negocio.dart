@@ -10899,7 +10899,7 @@ Future<Map<String, double>> cobradoHoyPorMetodo(
   // v1.3.2 (Argón #5): suplementos en CUP van a efectivo.
   // 1.15-turnos (#5): ANTES no se filtraba por entrenador y el
   // arqueo de uno sumaba las ventas de los demás.
-  for (final v in await ventasSuplementosCup()) {
+  for (final v in await ventasSuplementosCupVivas()) {
     notaUuid(v);
     if (soloTelegramId != null &&
         LocalDb.normalizarTelegramId(v['registrado_por']) !=
@@ -10917,8 +10917,16 @@ Future<Map<String, double>> cobradoHoyPorMetodo(
       continue;
     }
     // (M2-A A9) «hoy» único (ver el bucle de diarios).
+    // F1A-10 (1.48): la fila del ESPEJO sí trae su método real —
+    // una venta por transferencia cierra como transferencia, no
+    // como efectivo en gaveta (la regla «efectivo» es solo para
+    // la op en cola, que no captura método: P-GES-04).
     if (fechaNegocioHabana(v['fecha']) == hoy) {
-      ef += totalVentaCup(v);
+      if (esVentaSuplementoTransferencia(v)) {
+        tr += totalVentaCup(v);
+      } else {
+        ef += totalVentaCup(v);
+      }
     }
   }
   // v1.8.0: servicios del día por método (Casa fuera: precio 0).
@@ -10972,7 +10980,14 @@ Future<Map<String, double>> cobradoHoyPorMetodo(
     var noCalculadasMetodo = 0;
   for (final op in await LocalDb.instance.pendingOpsLectura()) {
     if (uuidsEspejo.contains('${op['op_uuid']}')) continue;
+    // F1A-10 (1.48): en venta_servicio la gaveta es del RESPONSABLE
+    // del efectivo del payload, no de quien encola (como en el
+    // bucle espejo de esta función, pendienteEntrega y
+    // conteoPagosDia): el filtro por entrenador se resuelve tras
+    // decodificar el payload de ese tipo; el resto, por autor.
+    final esServicioCola = '${op['tipo']}' == 'venta_servicio';
     if (soloTelegramId != null &&
+        !esServicioCola &&
         LocalDb.normalizarTelegramId(op['telegram_id']) !=
             soloTelegramId) {
       continue;
@@ -10980,6 +10995,12 @@ Future<Map<String, double>> cobradoHoyPorMetodo(
     try {
       final payload =
           jsonDecode(op['payload'] as String) as Map<String, dynamic>;
+      if (soloTelegramId != null && esServicioCola) {
+        final benef = LocalDb.normalizarTelegramId(
+                payload['responsable_efectivo_id']) ??
+            LocalDb.normalizarTelegramId(op['telegram_id']);
+        if (benef != soloTelegramId) continue;
+      }
       // 1.39 (nº 86): la misma exclusión sobre la op en cola
       // cuando el payload trae el cliente a la vista.
       final cidCrudo = payload['cliente_id'];
