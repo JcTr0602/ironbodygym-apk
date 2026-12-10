@@ -7895,6 +7895,19 @@ class SyncEngine {
     for (final op in [...ops, ...candidatasAlBucle]) {
       final uuid = op['op_uuid'] as String;
       final rec = estados[uuid];
+      if (rec != null &&
+          rec.estado == 'pendiente' &&
+          !esAccesoPausado(rec.resultado) &&
+          '${op['estado']}' == 'pendiente') {
+        // 1.48 (F1C-17): simetría con el destrabe F-10 — si el
+        // servidor ya tiene la op EN VUELO, una op local en
+        // 'pendiente' tampoco se re-POSTea en este ciclo: antes
+        // se reenviaba y cada fallo ambiguo del lote la bumpeaba
+        // vía _bumpConReversion, quemando su cupo de intentos
+        // mientras el puente la procesaba. Ni se envía ni se
+        // bumpea: el próximo ciclo la verifica de nuevo.
+        continue;
+      }
       if (rec == null ||
           (rec.estado == 'pendiente' &&
               !esAccesoPausado(rec.resultado))) {
