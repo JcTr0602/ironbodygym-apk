@@ -8497,6 +8497,32 @@ Future<List<Map<String, dynamic>>> turnosAbiertosAyer() async {
   return aperturasSinCierre(aperturas: aperturas, cierres: cierres);
 }
 
+/// P-GES-07 (1.48): la frase de confirmación de una entrega
+/// de dinero — nombra a la PERSONA (o a todos), el IMPORTE
+/// con su conteo de cobros y el ANTES → DESPUÉS de su
+/// pendiente. Antes el diálogo de «Confirmar entrega» solo
+/// decía el nombre: se confirmaban miles de CUP sin ver la
+/// cifra en la propia confirmación. PURO.
+String fraseConfirmacionEntrega({
+  required String nombre,
+  required double totalCup,
+  double totalUsd = 0,
+  required int nCobros,
+  int? nEntrenadores,
+}) {
+  final cobros = nCobros == 1 ? '1 cobro' : '$nCobros cobros';
+  final usd = totalUsd > 0 ? ' y ${fmtMonto(totalUsd)} USD' : '';
+  if (nEntrenadores != null) {
+    return 'Vas a confirmar la entrega de TODOS los '
+        'entrenadores ($nEntrenadores): ${fmtMonto(totalCup)} '
+        'CUP$usd ($cobros). El pendiente de todos pasa de '
+        '${fmtMonto(totalCup)} CUP a 0.';
+  }
+  return 'Vas a confirmar la entrega de $nombre: '
+      '${fmtMonto(totalCup)} CUP$usd ($cobros). Su pendiente '
+      'pasa de ${fmtMonto(totalCup)} CUP a 0.';
+}
+
 /// Ids pendientes de entrega por categoría (extraído de
 /// _confirmarEntrega para poder testearlo, panel Terra #5).
 /// Misma regla que pendientePorEntrenador: efectivo + pendiente +

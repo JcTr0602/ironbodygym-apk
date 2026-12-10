@@ -383,7 +383,12 @@ class _SeccionCobrosScreenState extends State<SeccionCobrosScreen> {
                 ],
                 if (pend.isNotEmpty)
                   BotonPrimario(
-                    texto: 'Confirmar todo',
+                    // P-GES-07 (1.48): «Confirmar todo» también
+                    // nombra su importe total ANTES de tocarlo
+                    // (las tarjetas por entrenador ya llevaban
+                    // el suyo desde 136-823; el total no).
+                    texto: 'Confirmar todo · '
+                        '${fmtMonto(pend.fold<double>(0, (s, t) => s + ((t['total'] as num?)?.toDouble() ?? 0)))} CUP',
                     icono: Icons.done_all_rounded,
                     onPressed: () =>
                         _confirmarYActualizar(nombre: 'todos'),
