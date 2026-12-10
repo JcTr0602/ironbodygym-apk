@@ -15,6 +15,7 @@ import 'package:image_picker/image_picker.dart';
 
 import 'app_bar.dart';
 import 'componentes.dart';
+import 'detalle_anuncio.dart';
 import 'diseno.dart';
 import 'imagen_anuncio.dart';
 import 'markdown_anuncios.dart';
@@ -1084,6 +1085,15 @@ class _PanelAnunciosScreenState extends State<PanelAnunciosScreen> {
       FaseAnuncio.retirado => (fase.palabra, SignificadoChip.error),
     };
     return Tarjeta(
+      // 1.48 (F3B-38): tocar el anuncio abre su detalle
+      // en la hoja única de la casa. Los botones de la
+      // tarjeta (Borrar, Retirar, Duplicar, Editar)
+      // conservan su toque propio: el gesto de la
+      // tarjeta solo manda fuera de ellos.
+      onTap: () => mostrarDetalleAnuncioHoja(
+        context,
+        detalleDeAnuncioAdmin(a, ventanaTexto: _ventanaTexto(a)),
+      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
