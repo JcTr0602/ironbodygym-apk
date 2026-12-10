@@ -889,7 +889,6 @@ class _InvitadosScreenState extends State<InvitadosScreen> {
       // F2D-06 (073-22): fuera el pie «Ver todos los
       // invitados» — duplicaba la fila «Todos» del grupo
       // Estado con el mismo destino.
-      ),
     );
   }
 
