@@ -322,24 +322,36 @@ class InvitadoResumen {
     );
   }
 
+  // F1E-05: los instantes se serializan como el instante
+  // UTC real (con 'Z'): los campos ya vienen convertidos
+  // por aHabana (PARED habanera en un DateTime local sin
+  // offset) y su toIso8601String desnudo, al releerse con
+  // _ts/aHabana, convertía DOS veces y desplazaba las
+  // fechas en teléfonos fuera del huso de Cuba.
+  // instanteUtcDeHabana interpreta la pared como Habana y
+  // devuelve el instante; _ts lo devuelve a pared una
+  // sola vez.
+  static String? _isoInstanteUtc(DateTime? d) =>
+      d == null ? null : instanteUtcDeHabana(d).toIso8601String();
+
   Map<String, dynamic> toJson() => {
         'id': id,
         'nombre': nombre,
         'telefono': telefono,
         'estado': estado,
-        'creado_en': creadoEn?.toIso8601String(),
-        'caduca_en': caducaEn?.toIso8601String(),
+        'creado_en': _isoInstanteUtc(creadoEn),
+        'caduca_en': _isoInstanteUtc(caducaEn),
         'dias_restantes': diasRestantes,
-        'convertido_en': convertidoEn?.toIso8601String(),
+        'convertido_en': _isoInstanteUtc(convertidoEn),
         'cliente_id': clienteId,
         'conversion_origen': conversionOrigen,
         'plus_activo': plusActivo,
-        'plus_hasta': plusHasta?.toIso8601String(),
+        'plus_hasta': _isoInstanteUtc(plusHasta),
         'plus_dias_restantes': plusDiasRestantes,
         'plus_origen': plusOrigen,
         'telefono_ya_cliente': telefonoYaCliente,
         'tiene_solicitud_pendiente': tieneSolicitudPendiente,
-        'solicitud_desde': solicitudDesde?.toIso8601String(),
+        'solicitud_desde': _isoInstanteUtc(solicitudDesde),
       };
 
   bool get convertido => estado == 'convertido';
