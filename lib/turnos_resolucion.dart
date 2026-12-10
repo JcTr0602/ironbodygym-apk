@@ -186,6 +186,40 @@ Map<int, Map<String, String?>> parsePatronTurnos(dynamic j) {
   return out;
 }
 
+/// P-GES-60, PURO: ¿el patrón guardado (ajuste
+/// `horario_turnos` en crudo) tiene FORMA válida? La lectura
+/// tolerante de [parsePatronTurnos] sirve para pintar, pero
+/// el editor del patrón necesita saber si lo guardado es
+/// representable SIN PERDER nada: si la forma no es válida,
+/// el editor activa el MISMO bloqueo que el fallo de
+/// lectura (guardar pisaría o perdería el patrón real).
+///
+/// Forma válida: null (sin patrón guardado) o un mapa cuyas
+/// claves son días ISO 1..7, cada valor es un mapa de
+/// franjas ⊆ {manana, tarde} con valores String o null.
+/// Inválido: día fuera de 1..7, domingo con franjas, tarde
+/// de sábado (el editor no la representa: guardarla la
+/// perdería), franja desconocida o nombre que no es texto.
+bool patronTurnosFormaValida(dynamic j) {
+  if (j == null) return true;
+  if (j is! Map) return false;
+  for (final e in j.entries) {
+    final d = int.tryParse('${e.key}');
+    if (d == null || d < 1 || d > 7) return false;
+    final franjas = e.value;
+    if (franjas is! Map) return false;
+    if (d == 7 && franjas.isNotEmpty) return false;
+    for (final f in franjas.entries) {
+      final franja = '${f.key}';
+      if (franja != 'manana' && franja != 'tarde') return false;
+      if (d == 6 && franja == 'tarde') return false;
+      final nombre = f.value;
+      if (nombre != null && nombre is! String) return false;
+    }
+  }
+  return true;
+}
+
 /// Parsea las excepciones desde el JSON de ajustes (tolerante):
 /// el null EXPLÍCITO se conserva (es la anulación).
 Map<String, Map<String, String?>> parseExcepcionesTurnos(dynamic j) {

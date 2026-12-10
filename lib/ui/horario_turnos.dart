@@ -20,6 +20,7 @@ import '../app_log.dart';
 import '../auth.dart';
 import '../errores_sync.dart';
 import '../localdb.dart';
+import '../turnos_resolucion.dart';
 import 'app_bar.dart';
 import 'componentes.dart';
 import 'diseno.dart';
@@ -108,6 +109,16 @@ class _HorarioTurnosScreenState extends State<HorarioTurnosScreen> {
     try {
       final aj = await LocalDb.instance.getAjustes();
       final h = aj['horario_turnos'];
+      // P-GES-60: un patrón guardado con FORMA inválida
+      // (día fuera de 1..7, franja desconocida, nombre que
+      // no es texto, tarde de sábado…) activa el MISMO
+      // bloqueo que el fallo de lectura: lo que el editor
+      // no puede representar sin perderlo no se pisa.
+      if (h != null && !patronTurnosFormaValida(h)) {
+        patronFallo = true;
+        AppLog.error('horario_turnos', 'patron_forma_invalida',
+            d: '$h');
+      }
       if (h is Map) {
         h.forEach((dia, franjas) {
           final d = int.tryParse('$dia');
@@ -208,8 +219,18 @@ class _HorarioTurnosScreenState extends State<HorarioTurnosScreen> {
           'Sal y vuelve a entrar para recargarlo.');
       return;
     }
+    // P-GES-60: FOTO INMUTABLE de lo que se guarda, tomada
+    // antes de cualquier await. El payload, el espejo y la
+    // nueva foto inicial salen de ESTA copia — nunca de
+    // _sel re-leído tras los awaits — y los selectores
+    // quedan congelados mientras _guardando (ver
+    // _selectorFranja): lo que se ve es lo que se guarda.
+    final foto = <int, Map<String, String?>>{
+      for (final e in _sel.entries)
+        e.key: Map<String, String?>.unmodifiable(e.value),
+    };
     final mapa = <String, dynamic>{};
-    _sel.forEach((dia, franjas) {
+    foto.forEach((dia, franjas) {
       final limpio = <String, String>{};
       franjas.forEach((franja, nombre) {
         if (nombre != null && nombre.isNotEmpty) {
@@ -219,27 +240,15 @@ class _HorarioTurnosScreenState extends State<HorarioTurnosScreen> {
       if (limpio.isNotEmpty) mapa['$dia'] = limpio;
     });
     setState(() => _guardando = true);
+    // P-GES-60: FASE 1 — encolar la op. Si esto falla, no
+    // se guardó NADA (ni op ni espejo): el error es del
+    // guardado entero.
     try {
       await LocalDb.instance.queueOp(
         opUuid: const Uuid().v4(),
         tipo: 'ajuste',
         payload: {'clave': 'horario_turnos', 'valor': mapa},
       );
-      // Actualización optimista del espejo local (patrón de precios).
-      final aj = await LocalDb.instance.getAjustes();
-      aj['horario_turnos'] = mapa;
-      await LocalDb.instance.setAjustes(aj);
-      // Lo guardado pasa a ser la foto inicial: el pop no
-      // debe disparar el aviso de cambios sin guardar.
-      _inicial = {
-        for (final e in _sel.entries)
-          e.key: Map<String, String?>.from(e.value),
-      };
-      if (mounted) {
-        setState(() => _errorGuardado = null);
-        mostrarSnack(context, 'Horario de turnos guardado (se sincronizará)', significado: SignificadoChip.exito);
-        Navigator.of(context).pop();
-      }
     } catch (e) {
       // SL-11 (G12-8): nada crudo a pantalla — mensaje amable
       // de la casa y la excepción a la bitácora.
@@ -254,8 +263,44 @@ class _HorarioTurnosScreenState extends State<HorarioTurnosScreen> {
             'No se pudo guardar el horario: ${mensajeErrorAmable(e)}',
             significado: SignificadoChip.error);
       }
-    } finally {
       if (mounted) setState(() => _guardando = false);
+      return;
+    }
+    // P-GES-60: FASE 2 — actualizar el espejo local
+    // (patrón de precios), SEPARADA de la fase 1: la op ya
+    // está encolada y viajará; si el espejo falla aquí, el
+    // guardado NO es un fracaso — la copia local se pondrá
+    // al día con la próxima sincronización y se dice así,
+    // sin fingir que no se guardó.
+    var espejoFallo = false;
+    try {
+      final aj = await LocalDb.instance.getAjustes();
+      aj['horario_turnos'] = mapa;
+      await LocalDb.instance.setAjustes(aj);
+    } catch (e) {
+      espejoFallo = true;
+      AppLog.error('horario_turnos', 'guardar_patron_espejo_fallo',
+          d: '$e');
+    }
+    // Lo guardado (la foto) pasa a ser la foto inicial: el
+    // pop no debe disparar el aviso de cambios sin guardar.
+    _inicial = {
+      for (final e in foto.entries)
+        e.key: Map<String, String?>.from(e.value),
+    };
+    if (mounted) {
+      setState(() {
+        _errorGuardado = null;
+        _guardando = false;
+      });
+      mostrarSnack(
+          context,
+          espejoFallo
+              ? 'Horario guardado (se sincronizará); la copia de '
+                  'este teléfono se actualizará al sincronizar'
+              : 'Horario de turnos guardado (se sincronizará)',
+          significado: SignificadoChip.exito);
+      Navigator.of(context).pop();
     }
   }
 
@@ -368,7 +413,8 @@ class _HorarioTurnosScreenState extends State<HorarioTurnosScreen> {
                         const SizedBox(width: AppEspacio.sm),
                         const Expanded(
                           child: Text(
-                            'No se pudo leer el patrón guardado: '
+                            'No se pudo leer el patrón guardado '
+                            '(o su forma no es válida): '
                             'el guardado está bloqueado para no '
                             'pisarlo. Sal y vuelve a entrar.',
                             style: AppTexto.secundario,
@@ -484,7 +530,12 @@ class _HorarioTurnosScreenState extends State<HorarioTurnosScreen> {
               for (final n in _entrenadores)
                 OpcionSelector<String?>(n, n),
             ],
-            alCambiar: (v) => setState(() => _sel[dia]![franja] = v),
+            // P-GES-60: selectores CONGELADOS durante el
+            // guardado — lo que se ve mientras se guarda es
+            // exactamente la foto que se está guardando.
+            alCambiar: _guardando
+                ? null
+                : (v) => setState(() => _sel[dia]![franja] = v),
           ),
         ),
       ],
