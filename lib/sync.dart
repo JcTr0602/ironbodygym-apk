@@ -11144,6 +11144,10 @@ class SyncEngine {
     // nombre no entra en erroresTablas, pero su bajada NO fue
     // limpia y el cierre no les estampa «ok» (ni el global).
     final tablasConFallidas = <String>{};
+    // 1.48 (F1C-25): tablas cuya pasada quedó «sin verificar»
+    // (caso F-7): el cierre no les estampa last_remote_sync_ok
+    // ni alimenta el sello global con ellas.
+    final tablasSinVerificar = <String>{};
     for (final tabla in tablas) {
       // 1.28 (M1-A1): punto de control del ciclo zombi entre
       // tablas (fuera del try por tabla: no debe quedar
@@ -11992,6 +11996,7 @@ class SyncEngine {
       // como un atraso cualquiera). Con pasada limpia el
       // rastro se borra: el atasco se curó solo.
       if (tablaConSinVerificar) {
+        tablasSinVerificar.add(tabla);
         await _db.setMeta('wm_sinverificar_$tabla',
             'seq=${minSinVerificarTabla ?? ''} filas=$fallidasTabla');
         AppLog.error('sync', 'pull_sin_verificar',
@@ -12235,6 +12240,7 @@ class SyncEngine {
             if (localesF7 > 0) {
               forzar = false;
               tablaConSinVerificar = true;
+              tablasSinVerificar.add(tabla);
               // La persistencia de la marca (bloque YB-SYNC-02
               // de arriba) ya corrió en ESTA pasada: la rama
               // F-7 nace en el bloque del salto, DESPUÉS de
@@ -12576,6 +12582,12 @@ class SyncEngine {
         await _db.setWatermarkTabla('borrados', borradosMax);
       }
     }
+    // 1.48 (F1C-26): los fallos POR FILA de borrados alimentan
+    // el conteo de fallidas de la bajada — antes solo vivían en
+    // wm_err_borrados y el pull devolvía fallidas: 0 con una
+    // tumba atascada (el cliente borrado seguía vivo y cobrable
+    // bajo un «sincronizado OK» del diario y del sello global).
+    fallidas += filasBorradoFallidas;
     // v1.4.4 (v33): tombstones de GymPedia. Viven en su propia tabla
     // (sync_gympedia_borrados) porque el id es TEXT (slug) y no cabe
     // en sync_borrados.entidad_id (bigint). Cursor propio en meta;
@@ -12786,6 +12798,10 @@ class SyncEngine {
         // su bajada no fue limpia).
         if (noIntentadas.contains(tabla)) continue;
         if (tablasConFallidas.contains(tabla)) continue;
+        // 1.48 (F1C-25): ni a las declaradas «sin verificar»
+        // en esta pasada (caso F-7) — antes el bucle de sellos
+        // nunca miraba esa marca y estampaba ok sobre ellas.
+        if (tablasSinVerificar.contains(tabla)) continue;
         if (erroresTablas.any((e) => e.startsWith('$tabla:'))) {
           continue;
         }
@@ -12803,6 +12819,7 @@ class SyncEngine {
       // lector del global veía «ok» sobre una bajada rota.
       if (erroresTablas.isEmpty &&
           noIntentadas.isEmpty &&
+          tablasSinVerificar.isEmpty &&
           fallidas == 0) {
         await _db.setMeta('last_remote_sync_ok', horaServidor);
       }
@@ -12835,7 +12852,9 @@ class SyncEngine {
       acumB.aplicadas += totalTumbas;
       acumB.wmAntes = cursorBorrados;
       acumB.wmDespues = await _db.getWatermarkTabla('borrados');
-      acumB.estado = borradosOk
+      // 1.48 (F1C-26): con filas de borrado fallidas la
+      // pseudo-fila del diario tampoco sale «ok».
+      acumB.estado = borradosOk && filasBorradoFallidas == 0
           ? EstadoTablaDiario.ok
           : EstadoTablaDiario.fallida;
     }
