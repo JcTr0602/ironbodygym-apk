@@ -4111,11 +4111,29 @@ class SyncEngine {
             legibles = (await _db.conteoMirrorLegible('clientes')).legibles;
           } catch (_) {}
           ultimosLegiblesCorrida = legibles;
+          // 1.48 (F1C-09): la señal de corrupción del espejo
+          // (mirror_corruptas_<tabla>, que mantiene allMirror)
+          // entra en el juicio: con filas corruptas no hay
+          // sello aunque todo lo demás pase. La traducción a
+          // forzar_redescarga ya corre al cierre (A-6) y cura
+          // en el ciclo siguiente.
+          var espejoSinCorruptas = true;
+          try {
+            final senalesC =
+                await _db.metasValoresConPrefijo('mirror_corruptas_');
+            final activasC =
+                tablasEspejoActivasParaRol(_esAdminSeguro).toSet();
+            espejoSinCorruptas = !senalesC.entries.any((e) =>
+                (int.tryParse(e.value) ?? 0) > 0 &&
+                activasC.contains(
+                    e.key.replaceFirst('mirror_corruptas_', '')));
+          } catch (_) {}
           if (cicloCompleto(
               serverSeqConfirmado: _serverSeqConfirmadoEnCorrida,
               watermarkMinimo: wm,
               clientesLegibles: legibles > 0,
-              incidenciasOk: _incidenciasOkUltimaPasada)) {
+              incidenciasOk: _incidenciasOkUltimaPasada,
+              espejoSinCorruptas: espejoSinCorruptas)) {
             completo = true;
             break;
           }
@@ -10095,12 +10113,18 @@ class SyncEngine {
     required int watermarkMinimo,
     required bool clientesLegibles,
     required bool incidenciasOk,
+    // 1.48 (F1C-09): un espejo con filas corruptas señaladas
+    // (mirror_corruptas_<tabla> > 0) no sella «completo»:
+    // basta un cliente legible para que clientesLegibles pase
+    // mientras otro cliente no aparece en el Directorio.
+    bool espejoSinCorruptas = true,
   }) =>
       serverSeqConfirmado != null &&
       serverSeqConfirmado > 0 &&
       watermarkMinimo >= serverSeqConfirmado &&
       clientesLegibles &&
-      incidenciasOk;
+      incidenciasOk &&
+      espejoSinCorruptas;
 
   /// H-08 (1.23, capa 3 del diseño de Argón): espejos que un rol
   /// puede tener en el teléfono. Admin/dueño: las 39. Entrenador:
