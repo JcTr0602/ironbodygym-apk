@@ -702,23 +702,27 @@ class _HojaErrorSyncFichaState extends State<_HojaErrorSyncFicha> {
               ),
             ],
             const SizedBox(height: AppEspacio.md),
+            // 1.48 (F2A-03): «Reintentar» es la acción
+            // PRIMARIA de la hoja de error (botón lleno) y
+            // la secundaria dice destino y contenido: qué
+            // quedó sin subir (015-04).
             Row(
               children: [
                 Expanded(
-                  child: OutlinedButton.icon(
+                  child: FilledButton.icon(
                     onPressed: _reintentando ? null : _reintentar,
                     icon: const Icon(Icons.refresh_rounded,
                         size: 18),
                     label: Text(
                         _reintentando ? 'Reintentando…' : 'Reintentar'),
-                    style: OutlinedButton.styleFrom(
+                    style: FilledButton.styleFrom(
                       minimumSize: const Size.fromHeight(48),
                     ),
                   ),
                 ),
                 const SizedBox(width: AppEspacio.sm),
                 Expanded(
-                  child: FilledButton.icon(
+                  child: OutlinedButton.icon(
                     onPressed: () {
                       final nav = Navigator.of(ctx);
                       nav.pop();
@@ -728,8 +732,8 @@ class _HojaErrorSyncFichaState extends State<_HojaErrorSyncFicha> {
                     },
                     icon: const Icon(Icons.build_rounded,
                         size: 18),
-                    label: const Text('Ver qué quedó'),
-                    style: FilledButton.styleFrom(
+                    label: const Text('Ver qué quedó sin subir'),
+                    style: OutlinedButton.styleFrom(
                       minimumSize: const Size.fromHeight(48),
                     ),
                   ),
@@ -821,22 +825,12 @@ String _estadoIncidencia(Object? estado) {
     'pendiente' => 'Pendiente',
     'en_revision' => 'En revisión',
     'resuelta' => 'Resuelta',
-    // 1.36 H-C1 (136-477): un estado futuro no mapeado
-    // se lee legible (guiones a espacios y mayúscula
-    // inicial), no crudo con guion bajo.
-    _ => _estadoIncidenciaLegible(estado),
+    // 1.48 (F2A-03): un estado futuro no mapeado recibe
+    // una etiqueta SEGURA, como sexo («—») y método
+    // («Otro»): nunca el código del servidor disfrazado
+    // de texto (015-07).
+    _ => 'Estado sin clasificar',
   };
-}
-
-/// 1.36 H-C1 (136-477): fallback legible de un estado
-/// de incidencia no mapeado.
-String _estadoIncidenciaLegible(Object? estado) {
-  final s = '${estado ?? ''}'
-      .replaceAll('_', ' ')
-      .replaceAll('-', ' ')
-      .trim();
-  if (s.isEmpty) return 'Sin estado';
-  return s[0].toUpperCase() + s.substring(1);
 }
 
 /// 1.39 (Argón M2-07): la tarjeta de Incidencias de la
@@ -894,12 +888,23 @@ class _TarjetaIncidenciasFichaState
                   overflow: _expandidas.contains(k)
                       ? TextOverflow.visible
                       : TextOverflow.ellipsis),
+              // 1.48 (F2A-03): la visibilidad se dice en
+              // PALABRAS, no solo con el pictograma (015-02),
+              // y la fila enseña que se puede expandir
+              // (015-01).
+              trailing: Icon(
+                _expandidas.contains(k)
+                    ? Icons.expand_less_rounded
+                    : Icons.expand_more_rounded,
+                size: 20,
+                color: AppColores.textoSecundario(context),
+              ),
               subtitle: Text(
                   // 1.25 T117 (F1-43): sin trocear antes de
                   // fmtFecha (que ya tolera cortos): un
                   // creada_en raro lanzaba RangeError en
                   // pleno build.
-                  '${_estadoIncidencia(incidencias[k]['estado'])} · ${fmtFecha(incidencias[k]['creada_en'] as String?)}',
+                  '${_estadoIncidencia(incidencias[k]['estado'])} · ${incidencias[k]['visibilidad'] == 'privada' ? 'Privada' : 'Visible para el cliente'} · ${fmtFecha(incidencias[k]['creada_en'] as String?)}',
                   style: AppTexto.secundario),
             ),
         ],
@@ -1970,13 +1975,13 @@ class _FichaScreenState extends State<FichaScreen> {
     await _cargar();
     if (!mounted) return;
     if (res == null) {
-      mostrarSnack(context, 'Sin conexión: mostrando datos locales',
+      mostrarSnack(context, 'Sin conexión. Se muestran los datos guardados en este teléfono',
           significado: SignificadoChip.alerta);
     } else if (!res.corrio) {
       mostrarSnack(context, res.resumenCorto,
           significado: SignificadoChip.alerta);
     } else if (res.error != null) {
-      mostrarSnack(context, 'Sin conexión: mostrando datos locales',
+      mostrarSnack(context, 'Sin conexión. Se muestran los datos guardados en este teléfono',
           significado: SignificadoChip.alerta);
     } else {
       mostrarSnack(context, 'Ficha actualizada',
@@ -2210,7 +2215,9 @@ class _FichaScreenState extends State<FichaScreen> {
       final legacy = (c['tarifa_especial_transferencia'] as num?)
           ?.toDouble();
       if (legacy != null) {
-        return '${fmtMonto(legacy)} CUP por transferencia (legacy)';
+        // 1.48 (F2A-03): «(legacy)» es jerga interna —
+        // fuera del texto visible (016-08).
+        return '${fmtMonto(legacy)} CUP por transferencia';
       }
     }
     return null;
@@ -3223,7 +3230,10 @@ class _FichaScreenState extends State<FichaScreen> {
                   setS(() => pagadoHasta = null);
                   if (ctx.mounted) Navigator.pop(ctx, true);
                 },
-                child: const Text('Limpiar fecha')),
+                // 1.48 (F2A-03): un solo verbo para la misma
+                // operación — «Borrar fecha» en la entrada y
+                // en su confirmación (016-04).
+                child: const Text('Borrar fecha')),
             ElevatedButton(
                 onPressed: () => Navigator.pop(ctx, true),
                 style: ElevatedButton.styleFrom(
