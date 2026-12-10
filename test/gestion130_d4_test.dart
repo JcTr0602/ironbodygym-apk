@@ -204,7 +204,9 @@ void main() {
           find.byType(TextFormField).at(0), '-500');
       await tester.enterText(
           find.byType(TextFormField).at(1), 'Cubrió el sábado');
-      await tester.tap(find.text('Guardar bono'));
+      // P-GES-32 (GES-205 A-08/B-06): un monto negativo es
+      // un DESCUENTO y el pie lo titula como tal.
+      await tester.tap(find.text('Guardar descuento'));
       await tester.pumpAndSettle();
       expect(entCapturado, 'ambos');
       expect(montoCapturado, -500);
@@ -237,7 +239,9 @@ void main() {
       await tester.tap(find.text('Guardar bono'));
       await tester.pump();
       expect(llamadas, 0);
-      expect(find.text('Ingresa un monto válido'), findsOneWidget);
+      // P-GES-32 (GES-205 A-07): el cero tiene su propio
+      // aviso, distinto del monto ilegible.
+      expect(find.text('El monto no puede ser cero'), findsOneWidget);
       expect(find.byType(HojaAgregarBono), findsOneWidget);
     });
   });

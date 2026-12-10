@@ -170,6 +170,20 @@ class ImagenCierreNomina extends StatelessWidget {
                   child: Image.asset(
                     'assets/logo.jpg',
                     fit: BoxFit.contain,
+                    // P-GES-33 (GES-060 A-12): si el asset
+                    // falla, el papel lleva el wordmark en
+                    // texto — nunca una pastilla vacía.
+                    errorBuilder: (c, e, s) => const Center(
+                      child: Text(
+                        'IRON BODY GYM',
+                        style: TextStyle(
+                          color: AppColores.grafitoTactico,
+                          fontSize: 17,
+                          fontWeight: FontWeight.w800,
+                          letterSpacing: 1.2,
+                        ),
+                      ),
+                    ),
                   ),
                 ),
                 const SizedBox(height: 12),
@@ -192,6 +206,24 @@ class ImagenCierreNomina extends StatelessWidget {
                     fontSize: 12.5,
                   ),
                 ),
+                // P-GES-33 (B13-P17 · GES-060): el papel
+                // dice su ALCANCE en la propia imagen — una
+                // foto de un solo entrenador no se puede
+                // confundir con la conjunta del mes.
+                const SizedBox(height: 2),
+                Text(
+                  individual
+                      ? (filas.isEmpty
+                          ? 'Foto individual'
+                          : 'Foto individual · solo '
+                              '${filas.first.nombre}')
+                      : 'Foto conjunta · todos los entrenadores',
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(
+                    color: _textoSuave,
+                    fontSize: 11,
+                  ),
+                ),
               ],
             ),
           ),
@@ -205,7 +237,17 @@ class ImagenCierreNomina extends StatelessWidget {
                     const Divider(color: _linea, height: 26),
                   _bloque(filas[i]),
                 ],
-                if (!individual) ...[
+                // P-GES-33 (GES-060 A-03): sin filas, la
+                // conjunta no imprime un «TOTAL A PAGAR
+                // 0 CUP» con fecha y pie como si hubiera
+                // cierre: dice que no hay nómina que mostrar.
+                if (!individual && filas.isEmpty)
+                  const Text(
+                    'Sin nómina que mostrar en esta foto.',
+                    style:
+                        TextStyle(color: _textoSuave, fontSize: 12.5),
+                  ),
+                if (!individual && filas.isNotEmpty) ...[
                   const Divider(color: _linea, height: 26),
                   Row(
                     children: [
