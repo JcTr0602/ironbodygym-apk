@@ -8693,7 +8693,19 @@ class SyncEngine {
     _pullProtegidoPendiente = false;
     try {
       await _doPull(silencioso: true);
-    } catch (_) {}
+    } on SessionExpired {
+      // La sesión ya la procesó el propio _doPull
+      // (_sesionVencida + rethrow): no se re-arma la bandera
+      // contra una sesión muerta.
+    } catch (e) {
+      // 1.48 (F1C-20): la bandera se consumía ANTES de ejecutar
+      // y el catch lo silenciaba todo: si el pull caía por red,
+      // el remedio del rechazo protegido no se reintentaba
+      // jamás (la bandera es solo de RAM, sin meta durable).
+      // Se re-arma y queda rastro; el próximo ciclo lo retoma.
+      _pullProtegidoPendiente = true;
+      AppLog.error('sync', 'pull_protegido_fallo', d: '$e');
+    }
   }
 
   /// 1.38 (H-BANCO-01, c2′ de la adjudicación del 2026-11-21):
