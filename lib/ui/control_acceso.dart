@@ -316,8 +316,11 @@ class _AccesosClientesTabState extends State<AccesosClientesTab> {
     // Lote 1 Argón: sin dueño no se dispara el RPC.
     if (!AuthService().isOwner) return;
     final gen = ++_genCarga;
+    // F2D-33 (084-05): recargar conserva la lista y el
+    // scroll — el estado de carga solo aparece si aún no
+    // hay foto que pintar.
     setState(() {
-      _cargando = true;
+      _cargando = !AccesoAppCache.instance.cargado;
       _error = null;
     });
     // Yunque R3-M6-3: si la caché ya tiene foto (memoria o
@@ -537,19 +540,13 @@ class _AccesosClientesTabState extends State<AccesosClientesTab> {
           child: _cargando
               ? const EstadoCargando(texto: 'Cargando control de acceso…')
               : _error != null
-                  ? Center(
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Text(_error!, style: AppTexto.secundario),
-                          const SizedBox(height: AppEspacio.md),
-                          FilledButton.icon(
-                            icon: const Icon(Icons.refresh_rounded, size: 18),
-                            label: const Text('Reintentar'),
-                            onPressed: _cargar,
-                          ),
-                        ],
-                      ),
+                  // F2D-33 (084-04): el error general usa el
+                  // mismo EstadoError del sistema que las
+                  // demás vistas, no un Center artesanal.
+                  ? EstadoError(
+                      titulo: 'No se pudo cargar el control de acceso',
+                      detalle: _error!,
+                      onReintentar: _cargar,
                     )
                   : _contenido(),
         ),
@@ -886,6 +883,10 @@ class _AccesosClientesTabState extends State<AccesosClientesTab> {
     final seleccionada = _vista == vista;
     final texto = '$etiqueta · $valor';
     final chip = Container(
+      // F2D-33 (084-07): los chips de filtro son zona de
+      // toque de 48 dp, con el color de su fila.
+      constraints: const BoxConstraints(minHeight: 48),
+      alignment: Alignment.center,
       padding: const EdgeInsets.symmetric(
           horizontal: AppEspacio.md, vertical: AppEspacio.sm),
       decoration: BoxDecoration(
@@ -1002,8 +1003,14 @@ class _AccesosClientesTabState extends State<AccesosClientesTab> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
-              '${a.telefono} · $ultimo'
-              '${a.pinPendiente ? ' · PIN sin cambiar' : ''}',
+              // F2D-33 (084-10): sin teléfono la línea no
+              // empieza por « · » — las partes se unen solo
+              // si existen.
+              [
+                if (a.telefono.isNotEmpty) a.telefono,
+                ultimo,
+                if (a.pinPendiente) 'PIN sin cambiar',
+              ].join(' · '),
             ),
             const SizedBox(height: 4),
             ChipEstado.semantico(
