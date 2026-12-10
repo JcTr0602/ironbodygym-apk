@@ -122,6 +122,22 @@ class _MiNominaScreenState extends State<MiNominaScreen> {
   List<Map<String, dynamic>> _porConfirmar = [];
   Map<String, dynamic>? _ultimaConfirmada;
   bool _confirmando = false;
+  // P-GES-33 (GES-195 A-06/B-07): la lectura de mis
+  // liquidaciones por confirmar falló en esta carga — se
+  // dice, no se pinta como «no hay ninguna».
+  bool _acusesFallo = false;
+  // P-GES-33: la foto del mes no se pudo leer — no se sabe
+  // si el mes está liquidado y la pantalla lo declara.
+  bool _fotoMesFallo = false;
+  // P-GES-33 (GES-195 A-07): ya hay una foto buena en
+  // pantalla — las recargas la refrescan EN SITIO, sin
+  // volver al esqueleto que sustituía todo el contenido.
+  bool _hayDatos = false;
+  // P-GES-33: cuántas filas de «Mis ventas» se enseñan
+  // (la lista crece de 50 en 50 a demanda, no se corta en
+  // silencio en las primeras 50).
+  int _ventasVisibles = 50;
+  Map<int, String> _nombresProductos = {};
 
   @override
   void initState() {
@@ -129,42 +145,35 @@ class _MiNominaScreenState extends State<MiNominaScreen> {
     _cargar();
   }
 
-  /// Id del usuario APK actual (meta usuarios_apk por telegram_id),
-  /// la llave que usa `adelantos.entrenador`.
-  Future<String> _miIdUsuarioApk() async {
-    final tid = AuthService().telegramId;
-    if (tid == null) return '';
-    try {
-      final raw = await LocalDb.instance.getMeta('usuarios_apk');
-      if (raw != null && raw.isNotEmpty) {
-        for (final u in jsonDecode(raw) as List) {
-          final m = Map<String, dynamic>.from(u as Map);
-          if (LocalDb.normalizarTelegramId(m['telegram_id']) == tid) {
-            return '${m['id'] ?? ''}';
-          }
-        }
-      }
-    } catch (_) {}
-    return '';
+  /// P-GES-33 (GES-195 A-05/A-06/B-07): la identidad se
+  /// resuelve de UNA sola lectura de `usuarios_apk` por
+  /// carga. Antes había CUATRO resolvedores (id, username,
+  /// clave, tids) y cada uno releía y re-decodificaba la
+  /// meta por su cuenta, con catch(_) devolviendo ''/null/{}:
+  /// un fallo de lectura se pintaba como una nómina limpia
+  /// en ceros. Ahora la lectura es una y su FALLO sube a
+  /// _cargar, que pinta el error con reintento — la meta
+  /// AUSENTE (null) sí es legítima y da identidad vacía.
+  Future<List<Map<String, dynamic>>> _leerUsuariosApk() async {
+    final raw = await LocalDb.instance.getMeta('usuarios_apk');
+    if (raw == null || raw.isEmpty) return const [];
+    final lista = jsonDecode(raw) as List;
+    return [
+      for (final u in lista) Map<String, dynamic>.from(u as Map),
+    ];
   }
 
-  /// Username del entrenador actual (meta usuarios_apk por
-  /// telegram_id), o '' si no se resuelve. Es la llave de bonos.
-  Future<String> _miUsername() async {
+  /// Mi fila en la foto de usuarios (por telegram_id), o
+  /// null si no estoy en ella.
+  Map<String, dynamic>? _miFilaEn(List<Map<String, dynamic>> usuarios) {
     final tid = AuthService().telegramId;
-    if (tid == null) return '';
-    try {
-      final raw = await LocalDb.instance.getMeta('usuarios_apk');
-      if (raw != null && raw.isNotEmpty) {
-        for (final u in jsonDecode(raw) as List) {
-          final m = Map<String, dynamic>.from(u as Map);
-          if (LocalDb.normalizarTelegramId(m['telegram_id']) == tid) {
-            return '${m['username'] ?? ''}';
-          }
-        }
+    if (tid == null) return null;
+    for (final m in usuarios) {
+      if (LocalDb.normalizarTelegramId(m['telegram_id']) == tid) {
+        return m;
       }
-    } catch (_) {}
-    return '';
+    }
+    return null;
   }
 
   /// Mi clave de entrenador con el MISMO fallback que
@@ -172,44 +181,26 @@ class _MiNominaScreenState extends State<MiNominaScreen> {
   /// resuelve, clave del nombre (N-4, 1.22: con solo el
   /// username, un entrenador cuyo username no contiene su
   /// nombre veía bonos 0 y deuda falsa en su libro).
-  Future<String?> _miClave() async {
-    final tid = AuthService().telegramId;
-    if (tid == null) return null;
-    try {
-      final raw = await LocalDb.instance.getMeta('usuarios_apk');
-      if (raw != null && raw.isNotEmpty) {
-        for (final u in jsonDecode(raw) as List) {
-          final m = Map<String, dynamic>.from(u as Map);
-          if (LocalDb.normalizarTelegramId(m['telegram_id']) == tid) {
-            return NominaCalc.claveEntrenador('${m['username'] ?? ''}') ??
-                NominaCalc.claveEntrenador('${m['nombre'] ?? ''}');
-          }
-        }
-      }
-    } catch (_) {}
-    return null;
+  String? _claveDeFila(Map<String, dynamic>? fila) {
+    if (fila == null) return null;
+    return NominaCalc.claveEntrenador('${fila['username'] ?? ''}') ??
+        NominaCalc.claveEntrenador('${fila['nombre'] ?? ''}');
   }
 
   /// Autoauditoría 1.22 #1: TODOS los telegram_id de usuarios_apk
   /// que resuelven a MI clave (el histórico y el actual si el
   /// entrenador cambió de cuenta): las comisiones por mes del
   /// libro deben sumar ambos, como hace el dueño con N-3.
-  Future<List<int>> _misTids() async {
-    final clave = await _miClave();
+  List<int> _tidsDeClave(
+      List<Map<String, dynamic>> usuarios, String? clave) {
     if (clave == null) return const [];
     final out = <int>{};
-    try {
-      final raw = await LocalDb.instance.getMeta('usuarios_apk');
-      if (raw != null && raw.isNotEmpty) {
-        for (final u in jsonDecode(raw) as List) {
-          final m = Map<String, dynamic>.from(u as Map);
-          final c = NominaCalc.claveEntrenador('${m['username'] ?? ''}') ??
-              NominaCalc.claveEntrenador('${m['nombre'] ?? ''}');
-          final t = LocalDb.normalizarTelegramId(m['telegram_id']);
-          if (c == clave && t != null) out.add(t);
-        }
-      }
-    } catch (_) {}
+    for (final m in usuarios) {
+      final c = NominaCalc.claveEntrenador('${m['username'] ?? ''}') ??
+          NominaCalc.claveEntrenador('${m['nombre'] ?? ''}');
+      final t = LocalDb.normalizarTelegramId(m['telegram_id']);
+      if (c == clave && t != null) out.add(t);
+    }
     return out.toList();
   }
 
@@ -217,8 +208,7 @@ class _MiNominaScreenState extends State<MiNominaScreen> {
   /// vacío si no se resuelve su identidad (sin identidad no se
   /// puede atribuir bono: no se inventa).
   Future<Map<String, double>> _bonosPorMes(
-      String desde, String hasta) async {
-    final clave = await _miClave();
+      String? clave, String desde, String hasta) async {
     if (clave == null) return const {};
     return BonosNominaService.instance.bonosPorMes(clave, desde, hasta);
   }
@@ -251,7 +241,12 @@ class _MiNominaScreenState extends State<MiNominaScreen> {
   }
 
   Future<void> _cargarDatos(int gen) async {
-    setState(() => _cargando = true);
+    // P-GES-33 (GES-195 A-07): el esqueleto solo nace en la
+    // PRIMERA carga; con datos ya en pantalla, la recarga
+    // conserva el modelo y lo refresca al llegar la foto
+    // nueva (antes toda recarga sustituía la pantalla por
+    // SkeletonNomina).
+    if (!_hayDatos) setState(() => _cargando = true);
     // 1.41 (G41): el mes SELECCIONADO (o el en curso).
     final pref = _prefSel.isNotEmpty
         ? _prefSel
@@ -275,11 +270,20 @@ class _MiNominaScreenState extends State<MiNominaScreen> {
     var dosis = 0;
     var comision = 0.0;
     List<Map<String, dynamic>> ventasServicio = [];
+    // P-GES-33: la identidad sale de UNA lectura de
+    // usuarios_apk (id, username, clave y tids de la misma
+    // foto); si esa lectura FALLA, el error sube y la
+    // pantalla lo pinta — no se compone una nómina de
+    // ceros fingidos.
+    final usuariosApk = await _leerUsuariosApk();
+    final miFila = _miFilaEn(usuariosApk);
+    final miClave = _claveDeFila(miFila);
     // Autoauditoría 1.22 #1: TODOS mis telegram_id (el
     // histórico y el actual si cambié de cuenta). Se
     // resuelven ANTES de la foto porque la comisión
     // titular también los necesita (D-B2-05, más abajo).
-    final misTids = tid == null ? const <int>[] : await _misTids();
+    final misTids =
+        tid == null ? const <int>[] : _tidsDeClave(usuariosApk, miClave);
     if (tid != null) {
       final espejo =
           await LocalDb.instance.allMirror('servicio_ventas');
@@ -314,7 +318,8 @@ class _MiNominaScreenState extends State<MiNominaScreen> {
         comision += c.total;
       }
     }
-    final miId = await _miIdUsuarioApk();
+    final miId = miFila == null ? '' : '${miFila['id'] ?? ''}';
+    final miUser = miFila == null ? '' : '${miFila['username'] ?? ''}';
     final eventos = miId.isEmpty
         ? <Map<String, dynamic>>[]
         : await AdelantosService.instance
@@ -355,10 +360,10 @@ class _MiNominaScreenState extends State<MiNominaScreen> {
         mesCadena = mesSiguiente(mesCadena);
       }
       // Terra lote-4 MEDIO (verificado NO-problema, se documenta):
-      // con tid == null, _miIdUsuarioApk() devuelve '' y eventos
+      // con tid == null, miId es '' y eventos
       // es [] por construcción, y comision es 0 en esa rama; el
       // libro sale trivialmente en ceros, sin deuda falsa. Si
-      // algún día _miIdUsuarioApk dejara de exigir tid, esta rama
+      // algún día la identidad dejara de exigir tid, esta rama
       // habría que revisarla: no se puede inventar comisión sin
       // identidad atribuible.
       // Autoauditoría 1.22 #1: por mes se suman TODOS mis tid
@@ -373,7 +378,7 @@ class _MiNominaScreenState extends State<MiNominaScreen> {
               pref);
       // #2 (Argón nómina): los bonos suman a la capacidad del
       // mes (misma regla que la pantalla del dueño).
-      final bonosPorMes = await _bonosPorMes(primero, pref);
+      final bonosPorMes = await _bonosPorMes(miClave, primero, pref);
       // N-5 (1.22): los meses ya liquidados mandan por su foto,
       // no por la tarifa viva (ver aplicarFotosLibro).
       await AdelantosService.instance.aplicarFotosLibro(
@@ -426,20 +431,40 @@ class _MiNominaScreenState extends State<MiNominaScreen> {
     // fila no se muestra: no se inventa.
     final ventas = <Map<String, dynamic>>[];
     if (tid != null) {
+      // P-GES-33 (GES-195 A-10/B-06): «Mis ventas» sale de
+      // la MISMA lista que alimenta la comisión — espejo +
+      // cola de servicios (ventasServicio, ya compuesta
+      // arriba) y TODOS mis telegram_id, no solo el de la
+      // sesión ni solo el espejo: una venta que cuenta en
+      // la comisión se puede verificar en la lista.
+      final tidsSet = (misTids.isNotEmpty ? misTids : [tid]).toSet();
       for (final v
           in await LocalDb.instance.allMirror('ventas_suplementos')) {
-        if (vendedorVentaSuplementoId(v) == tid) {
+        final vend = vendedorVentaSuplementoId(v);
+        if (vend != null && tidsSet.contains(vend)) {
           ventas.add({'origen': 'suplemento', ...v});
         }
       }
-      for (final v in await LocalDb.instance.allMirror('servicio_ventas')) {
+      for (final v in ventasServicio) {
         final vend = LocalDb.normalizarTelegramId(v['vendedor_id']) ??
             LocalDb.normalizarTelegramId(v['registrado_por']);
-        if (vend == tid) ventas.add({'origen': 'servicio', ...v});
+        if (vend != null && tidsSet.contains(vend)) {
+          ventas.add({'origen': 'servicio', ...v});
+        }
       }
       ventas.sort((a, b) =>
           '${b['fecha'] ?? b['creada_en'] ?? ''}'
               .compareTo('${a['fecha'] ?? a['creada_en'] ?? ''}'));
+    }
+    // P-GES-33 (GES-196 A-08): el nombre del producto de
+    // cada suplemento, para que la fila de «Mis ventas» lo
+    // nombre en vez de decir solo «suplemento».
+    final nombresProductos = <int, String>{};
+    for (final p in await LocalDb.instance.allMirror('suplementos')) {
+      final id = (p['id'] as num?)?.toInt();
+      if (id != null && '${p['nombre'] ?? ''}'.isNotEmpty) {
+        nombresProductos[id] = '${p['nombre']}';
+      }
     }
     final nombres = <int, String>{};
     final protegidos = <int>{};
@@ -461,8 +486,11 @@ class _MiNominaScreenState extends State<MiNominaScreen> {
     // entrenador es mi id/usuario APK.
     var porConfirmar = <Map<String, dynamic>>[];
     Map<String, dynamic>? ultimaConfirmada;
+    // P-GES-33 (GES-195 A-06): si esta lectura falla, la
+    // pantalla lo DICE (antes el catch mudo lo pintaba
+    // como «no hay liquidaciones por confirmar»).
+    var acusesFallo = false;
     try {
-      final miUser = await _miUsername();
       final svc = AdelantosService.instance;
       final liquidadas =
           await LocalDb.instance.allMirror('nomina_liquidada');
@@ -494,7 +522,10 @@ class _MiNominaScreenState extends State<MiNominaScreen> {
           };
         }
       }
-    } catch (_) {}
+    } catch (e) {
+      acusesFallo = true;
+      AppLog.error('ui', 'mi_nomina_acuses_fallo', d: '$e');
+    }
     // 1.39 (Argón M5-10): la foto de liquidación del mes en
     // curso, si existe: sus importes mandan en la vista
     // previa (ver _impFotoMes).
@@ -508,13 +539,20 @@ class _MiNominaScreenState extends State<MiNominaScreen> {
       double? neto
     })? impFotoMes;
     var mesLiquidado = false;
+    var fotoMesFallo = false;
     try {
       final snapMes = await AdelantosService.instance
           .snapshotNomina(pref, entrenadorId: miId, telegramId: tid);
       mesLiquidado = snapMes != null;
       impFotoMes =
           AdelantosService.importesDeFotoLiquidacion(snapMes);
-    } catch (_) {}
+    } catch (e) {
+      // P-GES-33: sin esta lectura no se sabe si el mes ya
+      // se liquidó: la pantalla lo declara en vez de pintar
+      // la vista previa como si nada.
+      fotoMesFallo = true;
+      AppLog.error('ui', 'mi_nomina_foto_mes_fallo', d: '$e');
+    }
     // 1.36 H-B3 (136-798): una carga superada no pinta.
     if (!mounted || gen != _genCarga) return;
     setState(() {
@@ -523,6 +561,10 @@ class _MiNominaScreenState extends State<MiNominaScreen> {
       _mesLiquidado = mesLiquidado;
       _porConfirmar = porConfirmar;
       _ultimaConfirmada = ultimaConfirmada;
+      _acusesFallo = acusesFallo;
+      _fotoMesFallo = fotoMesFallo;
+      _nombresProductos = nombresProductos;
+      _hayDatos = true;
       _pref = pref;
       _clientesPagados = clientesPagados;
       _tarifa = tarifa;
@@ -551,6 +593,21 @@ class _MiNominaScreenState extends State<MiNominaScreen> {
   double get _comisionVista => _impFotoMes?.comisiones ?? _comision;
   double get _adelantosMes => _libro?.adelantos ?? 0;
   double get _deudaEntrante => _libro?.deudaEntrante ?? 0;
+
+  /// P-GES-33 (GES-195 A-01/B-01): el MODELO ÚNICO del mes
+  /// para las LÍNEAS visibles — con foto de liquidación
+  /// mandan SOLO sus campos (antes el neto salía de la foto
+  /// pero las líneas de bonos/adelantos/deuda y la barra se
+  /// componían del libro VIVO: las partidas podían no sumar
+  /// el neto que la tarjeta anunciaba).
+  double get _bonosVista => _impFotoMes?.bonos ?? _bonosMes;
+  double get _adelantosVista =>
+      _impFotoMes?.adelantos ?? _adelantosMes;
+  double get _deudaVista => _impFotoMes?.deudaEntrante ?? _deudaEntrante;
+
+  /// El libro falló Y no hay foto que lo supla: la línea
+  /// es «—» (no leída), nunca un cero.
+  bool get _libroNoLeido => _libroFallo && _impFotoMes == null;
   double get _neto {
     final imp = _impFotoMes;
     if (imp != null) {
@@ -626,6 +683,11 @@ class _MiNominaScreenState extends State<MiNominaScreen> {
         // Yunque 1.37 (B-01): el recibo hereda la marca de
         // parcial de la tarjeta — es el texto que se reenvía.
         libroFallo: _libroFallo,
+        // P-GES-33 (GES-197 A-03/B-01): el neto del recibo
+        // es EL de la pantalla (el resumen único), no un
+        // recálculo propio que podía no coincidir con la
+        // tarjeta que el entrenador está viendo.
+        netoResumen: _neto,
       );
 
   Future<void> _copiarRecibo() async {
@@ -692,21 +754,34 @@ class _MiNominaScreenState extends State<MiNominaScreen> {
     // abría dos confirmaciones de recepción de nómina.
     _confirmando = true;
     final mes = '${item['mes']}';
-    final ok = await DialogoApp.confirmar(
-      context,
-      titulo: '¿Recibiste tu nómina?',
-      mensaje: 'Confirmas que recibiste tu nómina de '
-          '${_etiquetaMes(mes)}. El dueño verá tu confirmación '
-          'con la fecha y la hora.',
-      aceptar: 'Sí, la recibí',
-    );
-    if (ok != true || !mounted) {
-      // (136-776) cancelar el diálogo libera la bandera.
+    // P-GES-33 (GES-195 A-02/B-03): confirmar la recepción
+    // exige el neto LEGIBLE de la foto — sin importe no se
+    // confirma a ciegas, y el diálogo NOMBRA mes e importe.
+    final imp = AdelantosService.importesDeFotoLiquidacion(
+        item['snapshot'] as Map<String, dynamic>?);
+    final neto = imp?.neto;
+    if (neto == null) {
       _confirmando = false;
+      if (mounted) {
+        mostrarSnack(context,
+            'Aún no llega el importe de esta nómina: no se '
+            'puede confirmar a ciegas.',
+            significado: SignificadoChip.alerta);
+      }
       return;
     }
-    setState(() => _confirmando = true);
     try {
+      final ok = await DialogoApp.confirmar(
+        context,
+        titulo: '¿Recibiste tu nómina?',
+        mensaje: 'Confirmas que recibiste tu nómina de '
+            '${_etiquetaMes(mes)}: ${fmtMonto(neto)} CUP. '
+            'El dueño verá tu confirmación con la fecha y '
+            'la hora.',
+        aceptar: 'Sí, la recibí',
+      );
+      if (ok != true || !mounted) return;
+      setState(() => _confirmando = true);
       await AdelantosService.instance.confirmarRecepcionNomina(
         mes: mes,
         entrenadorId: _miId,
@@ -723,6 +798,11 @@ class _MiNominaScreenState extends State<MiNominaScreen> {
       mostrarSnack(context, 'No se pudo confirmar: ${mensajeErrorAmable(e)}',
           significado: SignificadoChip.error);
     } finally {
+      // P-GES-33 (GES-195 A-14): la bandera se libera
+      // SIEMPRE en finally — también si el DIÁLOGO lanza
+      // (antes solo la liberaba el camino feliz y la
+      // acción quedaba bloqueada sin explicación).
+      _confirmando = false;
       if (mounted) setState(() => _confirmando = false);
     }
   }
@@ -770,7 +850,8 @@ class _MiNominaScreenState extends State<MiNominaScreen> {
               const Text(
                   'El dueño marcó tu nómina de este mes como '
                   'pagada. El detalle aún no llega a tu '
-                  'teléfono; puedes confirmar igualmente.',
+                  'teléfono; cuando llegue con el importe '
+                  'podrás confirmar la recepción.',
                   style: AppTexto.cuerpo)
             else ...[
               if (base != null)
@@ -811,16 +892,28 @@ class _MiNominaScreenState extends State<MiNominaScreen> {
               if (neto == null)
                 const Text(
                     'El detalle aún no llega completo a tu '
-                    'teléfono; puedes confirmar igualmente.',
+                    'teléfono; cuando llegue con el importe '
+                    'podrás confirmar la recepción.',
                     style: AppTexto.cuerpo),
             ],
             const SizedBox(height: AppEspacio.md),
-            BotonPrimario(
-              texto: 'Confirmar que la recibí',
-              icono: Icons.check_rounded,
-              cargando: _confirmando,
-              onPressed: () => _confirmarRecepcion(item),
-            ),
+            // P-GES-33 (GES-195 B-03): el botón de confirmar
+            // SOLO existe con neto legible — confirmar sin
+            // saber cuánto se recibió no es un acuse, es un
+            // acto de fe.
+            if (neto != null)
+              BotonPrimario(
+                texto: 'Confirmar que la recibí',
+                icono: Icons.check_rounded,
+                cargando: _confirmando,
+                onPressed: () => _confirmarRecepcion(item),
+              )
+            else
+              const Text(
+                'Aún no se puede confirmar: falta el importe '
+                'de la liquidación.',
+                style: AppTexto.secundario,
+              ),
           ],
         ),
       ),
@@ -892,7 +985,12 @@ class _MiNominaScreenState extends State<MiNominaScreen> {
                   : _pref,
               prefMaximo: NominaCalc.prefMesActual(),
               onCambio: (nuevo) {
-                setState(() => _prefSel = nuevo);
+                // P-GES-33: al cambiar de mes, la lista de
+                // ventas vuelve a su primera página.
+                setState(() {
+                  _prefSel = nuevo;
+                  _ventasVisibles = 50;
+                });
                 _cargar();
               },
             ),
@@ -941,6 +1039,18 @@ class _MiNominaScreenState extends State<MiNominaScreen> {
             ),
             // T22 (1.20): liquidaciones por confirmar y el
             // acuse de la última confirmada.
+            // P-GES-33: si esa lectura falló, se dice — no
+            // se pinta el silencio como «no hay ninguna».
+            if (_acusesFallo)
+              Padding(
+                padding: const EdgeInsets.only(top: AppEspacio.md),
+                child: Text(
+                  'No se pudieron leer tus liquidaciones por '
+                  'confirmar: baja para reintentar.',
+                  style: AppTexto.secundario.copyWith(
+                      color: AppColores.alertaTexto(context)),
+                ),
+              ),
             for (final item in _porConfirmar)
               _tarjetaPorConfirmar(item),
             if (_porConfirmar.isEmpty && _ultimaConfirmada != null)
@@ -993,7 +1103,26 @@ class _MiNominaScreenState extends State<MiNominaScreen> {
                       alignment: Alignment.centerRight,
                       child: TextButton(
                         onPressed: () async {
-                          await SyncEngine.instance.run(forzar: true);
+                          // P-GES-33 (GES-195 A-14): «Subir
+                          // ahora» con guarda y catch — un
+                          // fallo del motor ya no queda como
+                          // un error mudo sin explicación.
+                          try {
+                            await SyncEngine.instance
+                                .run(forzar: true);
+                          } catch (e) {
+                            AppLog.error('mi_nomina',
+                                'subir_ahora_fallo',
+                                d: '$e');
+                            if (!mounted) return;
+                            mostrarSnack(context,
+                                'No se pudo lanzar la '
+                                'sincronización: '
+                                '${mensajeErrorAmable(e)}',
+                                significado:
+                                    SignificadoChip.error);
+                            return;
+                          }
                           if (!mounted) return;
                           mostrarSnack(context,
                               'Sincronización lanzada: la cola sube lo pendiente.',
@@ -1023,6 +1152,32 @@ class _MiNominaScreenState extends State<MiNominaScreen> {
                   // de la cabecera («LIQUIDACIÓN
                   // CONGELADA»), una sola vez por pantalla;
                   // la línea en prosa que vivía aquí sale.
+                  // P-GES-33 (GES-195 A-03): los dos casos en
+                  // que el sello NO puede prometer la foto —
+                  // liquidado sin foto legible (las cifras de
+                  // abajo son el cálculo VIVO) y foto no
+                  // comprobable (no se sabe si se liquidó).
+                  if (_mesLiquidado && _impFotoMes == null) ...[
+                    const SizedBox(height: AppEspacio.sm),
+                    Text(
+                      'Este mes ya se liquidó, pero la foto '
+                      'de la liquidación aún no llega completa '
+                      'a este teléfono: las cifras de abajo '
+                      'son el cálculo vivo, no las congeladas.',
+                      style: AppTexto.secundario.copyWith(
+                          color: AppColores.alertaTexto(context)),
+                    ),
+                  ],
+                  if (_fotoMesFallo) ...[
+                    const SizedBox(height: AppEspacio.sm),
+                    Text(
+                      'No se pudo comprobar si este mes ya '
+                      'está liquidado: las cifras de abajo '
+                      'son el cálculo vivo.',
+                      style: AppTexto.secundario.copyWith(
+                          color: AppColores.alertaTexto(context)),
+                    ),
+                  ],
                   const SizedBox(height: AppEspacio.sm),
                   // 1.36 H-B3 (136-803): la vista previa
                   // lleva el sufijo CUP en sus importes,
@@ -1108,43 +1263,48 @@ class _MiNominaScreenState extends State<MiNominaScreen> {
                   // línea se queda como «—» que avisa (B3: el 0
                   // por defecto no se pinta como cero real); sin
                   // fallo, la línea en cero no se pinta (NE-01).
-                  if (_libroFallo || _bonosMes != 0)
+                  // P-GES-33: las tres líneas salen del
+                  // modelo único (las *_vista): con foto
+                  // mandan sus campos; el «—» de no leído
+                  // solo aplica si el libro falló Y no hay
+                  // foto que lo supla.
+                  if (_libroNoLeido || _bonosVista != 0)
                     _linea('Bonos',
-                        _libroFallo
+                        _libroNoLeido
                             ? '—'
-                            : '${fmtBonoConSigno(_bonosMes)} CUP',
-                        color: _bonosMes != 0
-                            ? colorCifraNomina(_bonosMes)
+                            : '${fmtBonoConSigno(_bonosVista)} CUP',
+                        color: _bonosVista != 0
+                            ? colorCifraNomina(_bonosVista)
                             : null),
-                  if (_libroFallo || _adelantosMes != 0)
+                  if (_libroNoLeido || _adelantosVista != 0)
                     _linea(
                         // 1.39 (Argón M5-08): adelantos
                         // NEGATIVO = devolución que suma: la
                         // línea lo nombra y lo pinta a favor
                         // (antes ni siquiera nacía).
-                        _adelantosMes < 0
+                        _adelantosVista < 0
                             ? 'Devolución de adelanto'
                             : 'Adelantos del mes',
                         // 1.37 (137-11): sin lectura del libro
                         // no hay cero que enseñar: «—».
-                        _libroFallo
+                        _libroNoLeido
                             ? '—'
-                            : _adelantosMes < 0
-                                ? '+${fmtMonto(-_adelantosMes)} CUP'
-                                : '-${fmtMonto(_adelantosMes)} CUP',
-                        color: _adelantosMes > 0
+                            : _adelantosVista < 0
+                                ? '+${fmtMonto(-_adelantosVista)} CUP'
+                                : '-${fmtMonto(_adelantosVista)} CUP',
+                        color: _adelantosVista > 0
                             ? AppColores.error
-                            : _adelantosMes < 0
+                            : _adelantosVista < 0
                                 ? AppColores.exito
                                 : null),
-                  if (_libroFallo || _deudaEntrante > 0)
+                  if (_libroNoLeido || _deudaVista > 0)
                     _linea(
                         'Deuda arrastrada',
-                        _libroFallo
+                        _libroNoLeido
                             ? '—'
-                            : '-${fmtMonto(_deudaEntrante)} CUP',
+                            : '-${fmtMonto(_deudaVista)} CUP',
                         color:
-                            _deudaEntrante > 0 ? AppColores.error : null),
+                            _deudaVista > 0 ? AppColores.error : null),
                   const Divider(),
                   // SL-5 G07-11: el NETO ESTIMADO se asienta
                   // contando hasta su cifra (MontoAnimado),
@@ -1175,7 +1335,10 @@ class _MiNominaScreenState extends State<MiNominaScreen> {
                   const SizedBox(height: AppEspacio.sm),
                   // 1.37 (137-11): el neto parcial se dice
                   // en la misma tarjeta que lo presenta.
-                  if (_libroFallo) ...[
+                  // P-GES-33: con foto de liquidación el neto
+                  // NO es parcial (manda la foto): el aviso
+                  // solo nace sin foto que lo supla.
+                  if (_libroNoLeido) ...[
                     Text(
                       '⚠ No se pudieron leer tus adelantos ni '
                       'tu deuda: este neto NO los descuenta.',
@@ -1188,10 +1351,14 @@ class _MiNominaScreenState extends State<MiNominaScreen> {
                   // de composición. 1.25 T25: la pieza es
                   // compartida con la Nómina del dueño
                   // (BarraComposicionNomina).
+                  // P-GES-33: la barra compone con las
+                  // MISMAS vistas que las líneas y el neto
+                  // (antes mezclaba foto en el neto y libro
+                  // vivo en la barra).
                   BarraComposicionNomina(
-                    bruto: _base + _comisionVista + _bonosMes,
+                    bruto: _base + _comisionVista + _bonosVista,
                     neto: _neto,
-                    descuentos: _adelantosMes + _deudaEntrante,
+                    descuentos: _adelantosVista + _deudaVista,
                   ),
                   const SizedBox(height: AppEspacio.sm),
                   const Text(
@@ -1222,11 +1389,27 @@ class _MiNominaScreenState extends State<MiNominaScreen> {
                   const Text('Mis adelantos',
                       style: AppTexto.subtitulo),
                   const SizedBox(height: AppEspacio.sm),
-                  if (_eventos.isEmpty)
+                  // P-GES-33 (GES-195 A-11/A-12/B-05): la
+                  // sección es DEL MES que se mira — antes
+                  // listaba toda la historia al mirar un mes
+                  // pasado; y con el libro en fallo no afirma
+                  // «sin adelantos» contra su propio aviso.
+                  if (_eventos.isEmpty && _libroFallo)
+                    const Text('No se pudieron leer tus adelantos.',
+                        style: AppTexto.secundario)
+                  else if (_eventos.isEmpty)
                     const Text('Sin adelantos registrados.',
                         style: AppTexto.secundario)
+                  else if (_eventos
+                      .where((e) =>
+                          '${e['mes_nomina'] ?? ''}' == _pref)
+                      .isEmpty)
+                    Text(
+                        'Sin adelantos en ${_etiquetaMes(_pref)}.',
+                        style: AppTexto.secundario)
                   else
-                    for (final e in _eventos)
+                    for (final e in _eventos.where(
+                        (e) => '${e['mes_nomina'] ?? ''}' == _pref))
                       // 1.25 T79: el origen del adelanto va
                       // de CHIP, no pegado al texto.
                       _filaConChip(
@@ -1255,10 +1438,15 @@ class _MiNominaScreenState extends State<MiNominaScreen> {
                         style: AppTexto.secundario),
                     for (final s in _solicitudes.where(
                         (s) => s.estado == 'por_enviar'))
-                      _filaConChip(
-                        '· ${fmtMonto(s.monto)} CUP · ${s.motivo}'
-                        '${s.creadoEn != null && s.creadoEn!.length >= 10 ? ' · ${s.creadoEn!.substring(0, 10)}' : ''}',
-                        _chipSolicitud(s),
+                      // P-GES-33 (GES-196 B-04): la fila se
+                      // toca y abre su detalle.
+                      InkWell(
+                        onTap: () => _detalleSolicitud(s),
+                        child: _filaConChip(
+                          '· ${fmtMonto(s.monto)} CUP · ${s.motivo}'
+                          '${s.creadoEn != null && s.creadoEn!.length >= 10 ? ' · ${s.creadoEn!.substring(0, 10)}' : ''}',
+                          _chipSolicitud(s),
+                        ),
                       ),
                     const SizedBox(height: AppEspacio.sm),
                   ],
@@ -1276,36 +1464,68 @@ class _MiNominaScreenState extends State<MiNominaScreen> {
                         style: AppTexto.secundario)
                   else
                     for (final s in _solicitudes.where((s) => s.pendiente))
-                      _filaConChip(
-                        '· ${fmtMonto(s.monto)} CUP · ${s.motivo}'
-                        // 1.36 H-B3 (136-800): la MISMA
-                        // guarda length >= 10 de «Por
-                        // enviar» — un creadoEn corto
-                        // lanzaba al construir la lista.
-                        '${s.creadoEn != null && s.creadoEn!.length >= 10 ? ' · ${s.creadoEn!.substring(0, 10)}' : ''}',
-                        _chipSolicitud(s),
+                      InkWell(
+                        onTap: () => _detalleSolicitud(s),
+                        child: _filaConChip(
+                          '· ${fmtMonto(s.monto)} CUP · ${s.motivo}'
+                          // 1.36 H-B3 (136-800): la MISMA
+                          // guarda length >= 10 de «Por
+                          // enviar» — un creadoEn corto
+                          // lanzaba al construir la lista.
+                          '${s.creadoEn != null && s.creadoEn!.length >= 10 ? ' · ${s.creadoEn!.substring(0, 10)}' : ''}',
+                          _chipSolicitud(s),
+                        ),
                       ),
                   // v1.12.0 (F3 destino): solicitudes resueltas con
                   // su destino, cuando el dato llega del espejo.
+                  // P-GES-33 (GES-196 A-03/B-03): «rechazada»
+                  // (el servidor no aceptó el PEDIDO) NO es
+                  // una resuelta del dueño: sale de esta
+                  // lista y tiene su propio bloque debajo.
                   if (_solicitudes
                       .where((s) =>
-                          !s.pendiente && s.estado != 'por_enviar')
+                          !s.pendiente &&
+                          s.estado != 'por_enviar' &&
+                          s.estado != 'rechazada')
                       .isNotEmpty) ...[
                     const SizedBox(height: AppEspacio.sm),
                     const Text('Solicitudes resueltas',
                         style: AppTexto.secundario),
                     for (final s in _solicitudes.where((s) =>
-                        !s.pendiente && s.estado != 'por_enviar'))
-                      _filaConChip(
-                        '· ${fmtMonto(s.monto)} CUP · ${s.motivo}'
-                        '${s.destinoEtiqueta != null ? ' · destino: ${s.destinoEtiqueta}' : ''}'
-                        '${s.estado == 'rechazado' && (s.motivoResolucion ?? '').isNotEmpty ? ' · «${s.motivoResolucion}»' : ''}'
-                        // 1.39 (Argón M6-02): el pedido que el
-                        // servidor RECHAZÓ al subirlo se enseña
-                        // con su motivo — antes desaparecía de
-                        // «mías» en silencio.
-                        '${s.estado == 'rechazada' ? ' · el servidor no lo aceptó${(s.motivoResolucion ?? '').isNotEmpty ? ': ${s.motivoResolucion}' : ''}' : ''}',
-                        _chipSolicitud(s),
+                        !s.pendiente &&
+                        s.estado != 'por_enviar' &&
+                        s.estado != 'rechazada'))
+                      InkWell(
+                        onTap: () => _detalleSolicitud(s),
+                        child: _filaConChip(
+                          '· ${fmtMonto(s.monto)} CUP · ${s.motivo}'
+                          '${s.destinoEtiqueta != null ? ' · destino: ${s.destinoEtiqueta}' : ''}'
+                          '${s.estado == 'rechazado' && (s.motivoResolucion ?? '').isNotEmpty ? ' · «${s.motivoResolucion}»' : ''}',
+                          _chipSolicitud(s),
+                        ),
+                      ),
+                  ],
+                  // 1.39 (Argón M6-02) → P-GES-33: el pedido
+                  // que el servidor no aceptó al subirlo se
+                  // enseña con su motivo en su propio bloque
+                  // — antes desaparecía de «mías» en silencio
+                  // o se colaba entre las resueltas.
+                  if (_solicitudes
+                      .where((s) => s.estado == 'rechazada')
+                      .isNotEmpty) ...[
+                    const SizedBox(height: AppEspacio.sm),
+                    const Text('No aceptadas por el servidor',
+                        style: AppTexto.secundario),
+                    for (final s in _solicitudes
+                        .where((s) => s.estado == 'rechazada'))
+                      InkWell(
+                        onTap: () => _detalleSolicitud(s),
+                        child: _filaConChip(
+                          '· ${fmtMonto(s.monto)} CUP · ${s.motivo}'
+                          ' · el servidor no lo aceptó'
+                          '${(s.motivoResolucion ?? '').isNotEmpty ? ': ${s.motivoResolucion}' : ''}',
+                          _chipSolicitud(s),
+                        ),
                       ),
                   ],
                   // 1.41 (G41): en un mes pasado (solo
@@ -1342,9 +1562,16 @@ class _MiNominaScreenState extends State<MiNominaScreen> {
                 title: const Text('Mis ventas',
                     style: AppTexto.subtitulo),
                 subtitle: Text(
-                  '${fmtMonto(tVentas.dosis + tVentas.suplementos)} '
-                  'CUP en ventas · comisión '
-                  '${fmtMonto(_comisionVista)} CUP',
+                  // P-GES-33 (GES-196 A-04): el subtítulo
+                  // distingue el vacío real de una cifra —
+                  // antes pintaba «0 CUP · comisión 0» igual
+                  // para sin ventas que para ventas en cero.
+                  _ventas.isEmpty
+                      ? 'Sin ventas registradas en '
+                          '${_etiquetaMes(_pref)}'
+                      : '${fmtMonto(tVentas.dosis + tVentas.suplementos)} '
+                          'CUP en ventas · comisión '
+                          '${fmtMonto(_comisionVista)} CUP',
                   style: AppTexto.secundario,
                 ),
                 children: [
@@ -1395,7 +1622,12 @@ class _MiNominaScreenState extends State<MiNominaScreen> {
                                 Text('${fmtMonto(total)} CUP',
                                     style: AppTexto.titulo),
                                 Text(
-                                    '$n venta${n == 1 ? '' : 's'} este mes',
+                                    // P-GES-33 (GES-196 A-09):
+                                    // el periodo se NOMBRA —
+                                    // «este mes» también al
+                                    // mirar un mes pasado.
+                                    '$n venta${n == 1 ? '' : 's'} en '
+                                    '${_etiquetaMes(_pref)}',
                                     style:
                                         AppTexto.secundario),
                               ],
@@ -1404,16 +1636,52 @@ class _MiNominaScreenState extends State<MiNominaScreen> {
                         );
                       }
 
-                      return Row(
+                      return Column(
                         crossAxisAlignment:
                             CrossAxisAlignment.start,
                         children: [
-                          mini('Dosis', t.dosis, t.nDosis,
-                              Icons.local_drink_rounded),
-                          const SizedBox(width: AppEspacio.sm),
-                          mini('Suplementos', t.suplementos,
-                              t.nSuplementos,
-                              Icons.medication_rounded),
+                          Row(
+                            crossAxisAlignment:
+                                CrossAxisAlignment.start,
+                            children: [
+                              mini('Dosis', t.dosis, t.nDosis,
+                                  Icons.local_drink_rounded),
+                              const SizedBox(width: AppEspacio.sm),
+                              mini('Suplementos', t.suplementos,
+                                  t.nSuplementos,
+                                  Icons.medication_rounded),
+                            ],
+                          ),
+                          // P-GES-33 (GES-196 A-01/B-01): las
+                          // ventas en USD se CUENTAN como
+                          // filas con su moneda, fuera de los
+                          // totales CUP (decisión C-1) — ya
+                          // no desaparecen de todo conteo.
+                          if (t.nUsd > 0) ...[
+                            const SizedBox(height: AppEspacio.sm),
+                            Text(
+                              'Además: ${t.nUsd} '
+                              'venta${t.nUsd == 1 ? '' : 's'} en '
+                              'USD por ${fmtMonto(t.usd)} USD '
+                              '(no suman en los totales CUP).',
+                              style: AppTexto.secundario,
+                            ),
+                          ],
+                          // P-GES-33 (GES-197 A-12/B-03): la
+                          // bolsa de filas sin monto o sin
+                          // fecha se VE — antes se excluían
+                          // de los totales en silencio.
+                          if (t.nSinMonto + t.nSinFecha > 0) ...[
+                            const SizedBox(height: AppEspacio.sm),
+                            Text(
+                              '${t.nSinMonto + t.nSinFecha} '
+                              'fila${t.nSinMonto + t.nSinFecha == 1 ? '' : 's'} '
+                              'sin monto o sin fecha no '
+                              'entra${t.nSinMonto + t.nSinFecha == 1 ? '' : 'n'} '
+                              'en estos totales.',
+                              style: AppTexto.secundario,
+                            ),
+                          ],
                         ],
                       );
                     }),
@@ -1428,19 +1696,32 @@ class _MiNominaScreenState extends State<MiNominaScreen> {
                   else ...[
                     // 1.36 H-B3 (136-803): la lista se corta
                     // en 50 y lo DICE («50 de N»).
-                    if (_ventas.length > 50)
+                    // P-GES-33 (GES-196 A-07/B-05): y se
+                    // puede SEGUIR — «Mostrar 50 más» abre
+                    // el resto sin salir de la pantalla.
+                    if (_ventas.length > _ventasVisibles)
                       Padding(
                         padding: const EdgeInsets.only(
                             bottom: AppEspacio.sm),
                         child: Text(
-                          'Mostrando 50 de ${_ventas.length} ventas',
+                          'Mostrando $_ventasVisibles de '
+                          '${_ventas.length} ventas',
                           style: AppTexto.secundario,
                         ),
                       ),
-                    for (final v in _ventas.take(50))
+                    for (final v in _ventas.take(_ventasVisibles))
                       Text(
                         _textoVenta(v),
                         style: AppTexto.cuerpo,
+                      ),
+                    if (_ventas.length > _ventasVisibles)
+                      Align(
+                        alignment: Alignment.centerLeft,
+                        child: TextButton(
+                          onPressed: () => setState(
+                              () => _ventasVisibles += 50),
+                          child: const Text('Mostrar 50 más'),
+                        ),
                       ),
                   ],
                     ],
@@ -1472,22 +1753,79 @@ class _MiNominaScreenState extends State<MiNominaScreen> {
     );
   }
 
+  /// P-GES-33 (GES-196 A-03/B-03): la taxonomía CERRADA de
+  /// estados de una solicitud — la palabra de cada estado
+  /// conocido y, para cualquiera que no esté en el
+  /// catálogo, «Estado por revisar» (antes el default era
+  /// «Pendiente»: un estado desconocido se pintaba como un
+  /// pendiente normal). La consumen el chip y el detalle.
+  String _etiquetaSolicitud(SolicitudAdelanto s) => switch (s.estado) {
+        'por_enviar' => 'Por enviar',
+        'pendiente' => 'Pendiente',
+        'aprobado' => 'Aprobada',
+        'rechazado' => 'Rechazada',
+        // 1.39 (Argón M6-02): 'rechazada' no es la decisión
+        // del dueño: es el servidor no aceptando el PEDIDO.
+        'rechazada' => 'No aceptada',
+        _ => 'Estado por revisar',
+      };
+
   /// 1.25 T79: el chip de una solicitud según su estado.
   Widget _chipSolicitud(SolicitudAdelanto s) {
     return switch (s.estado) {
-      'por_enviar' => const ChipEstado.semantico(
-          texto: 'Por enviar', significado: SignificadoChip.alerta),
-      'aprobado' => const ChipEstado.semantico(
-          texto: 'Aprobada', significado: SignificadoChip.exito),
-      'rechazado' => const ChipEstado.semantico(
-          texto: 'Rechazada', significado: SignificadoChip.error),
-      // 1.39 (Argón M6-02): 'rechazada' no es la decisión
-      // del dueño: es el servidor no aceptando el PEDIDO.
-      'rechazada' => const ChipEstado.semantico(
-          texto: 'No aceptada', significado: SignificadoChip.error),
-      _ => const ChipEstado.semantico(
-          texto: 'Pendiente', significado: SignificadoChip.alerta),
+      'por_enviar' => ChipEstado.semantico(
+          texto: _etiquetaSolicitud(s),
+          significado: SignificadoChip.alerta),
+      'aprobado' => ChipEstado.semantico(
+          texto: _etiquetaSolicitud(s),
+          significado: SignificadoChip.exito),
+      'rechazado' || 'rechazada' => ChipEstado.semantico(
+          texto: _etiquetaSolicitud(s),
+          significado: SignificadoChip.error),
+      'pendiente' => ChipEstado.semantico(
+          texto: _etiquetaSolicitud(s),
+          significado: SignificadoChip.alerta),
+      _ => ChipEstado.semantico(
+          texto: _etiquetaSolicitud(s),
+          significado: SignificadoChip.alerta),
     };
+  }
+
+  /// P-GES-33 (GES-196 B-04): el detalle de una solicitud
+  /// al tocar su fila — importe, motivo, estado con su
+  /// palabra de la taxonomía, fechas y la resolución si la
+  /// hay (la fila de una línea no podía abrir el porqué).
+  Future<void> _detalleSolicitud(SolicitudAdelanto s) async {
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => DialogoApp(
+        titulo: 'Solicitud de adelanto',
+        iconoTitulo: Icons.request_page_rounded,
+        contenido: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('Importe: ${fmtMonto(s.monto)} CUP',
+                style: AppTexto.subtitulo),
+            const SizedBox(height: AppEspacio.sm),
+            Text('Motivo: ${s.motivo}'),
+            Text('Estado: ${_etiquetaSolicitud(s)}'),
+            if (s.creadoEn != null && s.creadoEn!.length >= 10)
+              Text('Pedida el ${fmtFecha(s.creadoEn!.substring(0, 10))}'),
+            if (s.destinoEtiqueta != null)
+              Text('Destino: ${s.destinoEtiqueta}'),
+            if ((s.motivoResolucion ?? '').isNotEmpty)
+              Text('Resolución: ${s.motivoResolucion}'),
+          ],
+        ),
+        acciones: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: const Text('Cerrar'),
+          ),
+        ],
+      ),
+    );
   }
 
   /// Origen del adelanto en palabras claras, solo cuando el
@@ -1515,8 +1853,14 @@ class _MiNominaScreenState extends State<MiNominaScreen> {
             : (AuthService().isOwner
                 ? ('${v['cliente_nombre'] ?? ''}')
                 : 'Cliente'));
+    // P-GES-33 (GES-196 A-08): el suplemento se nombra por
+    // su PRODUCTO cuando se puede resolver (antes la fila
+    // decía solo «suplemento», sin qué se vendió).
+    final prodId = (v['producto_id'] as num?)?.toInt();
+    final nombreProd =
+        prodId != null ? _nombresProductos[prodId] : null;
     final tipo = v['origen'] == 'suplemento'
-        ? 'suplemento'
+        ? 'suplemento${nombreProd != null ? ' · $nombreProd' : ''}'
         : ('${v['tipo'] ?? 'servicio'}');
     // Yunque 2.34 (C-1): mismo monto que la tarjeta
     // (montoVentaMisVentas) y la moneda REAL de la fila:
@@ -1647,17 +1991,29 @@ String textoReciboNomina({
   // foto los trae; el desglose impreso solo se compone
   // si cuadra con esta base).
   double? baseFoto,
+  // P-GES-33 (GES-197 A-03/B-01): el neto YA calculado por
+  // la pantalla (su resumen único). Si viene, el recibo lo
+  // imprime tal cual en vez de recalcular el suyo — el
+  // texto que se reenvía no puede discrepar de la tarjeta.
+  double? netoResumen,
 }) {
   final base = baseFoto ?? clientesPagados * tarifa.toDouble();
   // Con el libro fallido no se resta lo que no se leyó: el
   // neto parcial es base + comisión + bonos, como en la
   // tarjeta (cuyos getters también caen a 0 sin libro).
-  var neto = base +
+  final netoCrudo = base +
       comision +
       bonos -
       (libroFallo ? 0 : adelantosMes) -
       (libroFallo ? 0 : deudaEntrante);
+  var neto = netoResumen ?? netoCrudo;
   if (neto < 0) neto = 0;
+  // P-GES-33 (GES-197 A-04): si los descuentos superan los
+  // ingresos, el exceso NO desaparece tras el «NETO: 0»:
+  // es la deuda que pasa al mes siguiente y el recibo la
+  // imprime (la suma visible tiene que cuadrar).
+  final deudaRestante =
+      (!libroFallo && netoCrudo < 0) ? -netoCrudo : 0.0;
   final b = StringBuffer();
   b.writeln(sello);
   b.writeln(syncTexto);
@@ -1688,9 +2044,12 @@ String textoReciboNomina({
     b.writeln('Bonos: —');
     b.writeln('Adelantos del mes: —');
     b.writeln('Deuda arrastrada: —');
-    b.writeln('NETO PARCIAL: ${fmtMonto(neto)} CUP');
+    // P-GES-33 (GES-197 A-06): el fallo va PRIMERO, antes
+    // de la cifra — el neto parcial no se lee como bueno y
+    // luego se matiza.
     b.writeln('Este neto NO descuenta adelantos ni deuda: '
         'no se pudieron leer.');
+    b.writeln('NETO PARCIAL: ${fmtMonto(neto)} CUP');
   } else {
     // Yunque 1.37 (B-04): el signo del bono sale de
     // fmtBonoConSigno, como en la pantalla — el '+' fijo
@@ -1702,6 +2061,10 @@ String textoReciboNomina({
         : 'Adelantos del mes: -${fmtMonto(adelantosMes)} CUP');
     b.writeln('Deuda arrastrada: -${fmtMonto(deudaEntrante)} CUP');
     b.writeln('NETO ESTIMADO: ${fmtMonto(neto)} CUP');
+    if (deudaRestante > 0) {
+      b.writeln('Deuda que pasa al mes siguiente: '
+          '${fmtMonto(deudaRestante)} CUP');
+    }
   }
   b.writeln('El pago se hace el último día del mes.');
   return b.toString();
@@ -1733,24 +2096,69 @@ double montoVentaMisVentas(Map<String, dynamic> v) {
 /// no se suman ni se cuentan aquí (sumarlas como CUP era el
 /// otro brazo de C-1); la fila individual sí las muestra,
 /// con su moneda.
-({double dosis, double suplementos, int nDosis, int nSuplementos})
-    totalesVentasMesPorTipo(
-        List<Map<String, dynamic>> ventas, String prefijoMes) {
+({
+  double dosis,
+  double suplementos,
+  int nDosis,
+  int nSuplementos,
+  // P-GES-33 (GES-197 B-03): la bolsa visible de filas que
+  // NO entran en los totales (sin monto / sin fecha) y el
+  // conteo de las USD con su importe en su moneda.
+  int nSinMonto,
+  int nSinFecha,
+  double usd,
+  int nUsd,
+}) totalesVentasMesPorTipo(
+    List<Map<String, dynamic>> ventas, String prefijoMes) {
   var dosis = 0.0;
   var suplementos = 0.0;
   var nDosis = 0;
   var nSuplementos = 0;
+  var nSinMonto = 0;
+  var nSinFecha = 0;
+  var usd = 0.0;
+  var nUsd = 0;
   for (final v in ventas) {
     final fecha = '${v['fecha'] ?? v['creada_en'] ?? ''}';
+    // P-GES-33 (GES-197 A-12): la fila sin fecha ya no se
+    // excluye EN SILENCIO: va a la bolsa y la pantalla la
+    // cuenta.
+    if (fecha.isEmpty) {
+      nSinFecha++;
+      continue;
+    }
     if (prefijoMes.isNotEmpty && !fecha.startsWith(prefijoMes)) {
       continue;
     }
     final monto = montoVentaMisVentas(v);
+    final esReverso = v['reverso_de'] != null;
     if (v['origen'] == 'suplemento') {
-      if (LocalDb.monedaDe(v) == 'USD') continue;
+      // Las USD se cuentan como filas con su moneda, fuera
+      // de los totales CUP (decisión C-1).
+      if (LocalDb.monedaDe(v) == 'USD') {
+        usd += monto;
+        nUsd++;
+        continue;
+      }
+      // P-GES-33: sin monto legible no es una venta
+      // contable: va a la bolsa, no suma un cero fingido.
+      if (!esReverso && monto <= 0) {
+        nSinMonto++;
+        continue;
+      }
       suplementos += monto;
-      nSuplementos++;
+      // P-GES-33 (GES-197 A-10): el reverso de suplemento
+      // NETEA el conteo como el de dosis — venta + reverso
+      // del mismo mes cuentan 0, no 2 con importe neto 0.
+      nSuplementos += esReverso ? -1 : 1;
     } else {
+      // P-GES-33 (GES-197 A-12): precio o cantidad
+      // ausentes = monto no legible: a la bolsa.
+      if (!esReverso &&
+          (v['precio_unitario'] == null || v['cantidad'] == null)) {
+        nSinMonto++;
+        continue;
+      }
       dosis += monto;
       // Yunque 3 (K2-2): el reverso de servicio netea el
       // dinero (cantidad negativa) pero contaba como una
@@ -1759,7 +2167,7 @@ double montoVentaMisVentas(Map<String, dynamic> v) {
       // mismo signo que el dinero (−1 por reverso): la
       // pareja del mismo mes da 0 y el reverso de un original
       // del mes anterior deja −1 en este, como su importe.
-      nDosis += v['reverso_de'] != null ? -1 : 1;
+      nDosis += esReverso ? -1 : 1;
     }
   }
   return (
@@ -1767,6 +2175,10 @@ double montoVentaMisVentas(Map<String, dynamic> v) {
     suplementos: suplementos,
     nDosis: nDosis,
     nSuplementos: nSuplementos,
+    nSinMonto: nSinMonto,
+    nSinFecha: nSinFecha,
+    usd: usd,
+    nUsd: nUsd,
   );
 }
 
@@ -1881,6 +2293,11 @@ class _DialogoPedirAdelantoState extends State<_DialogoPedirAdelanto> {
             valor: _montoCtrl.text,
             sufijo: 'CUP',
             onTap: () async {
+              // P-GES-33 (GES-197 A-14): mientras se
+              // comprueba el duplicado, los campos no se
+              // pueden editar — no se envía con valores
+              // distintos de los comprobados.
+              if (_consultando) return;
               final v = await mostrarHojaMontoPad(
                 context,
                 titulo: 'Monto del adelanto (CUP)',
@@ -1903,6 +2320,9 @@ class _DialogoPedirAdelantoState extends State<_DialogoPedirAdelanto> {
           const SizedBox(height: AppEspacio.md),
           TextField(
             controller: _motivoCtrl,
+            // P-GES-33 (GES-197 A-14): bloqueado durante la
+            // comprobación, como el monto.
+            enabled: !_consultando,
             onChanged: (_) {
               _rearmarAviso();
               if (_errorMotivo != null) {
@@ -1941,7 +2361,14 @@ class _DialogoPedirAdelantoState extends State<_DialogoPedirAdelanto> {
         ),
         FilledButton(
           onPressed: _consultando ? null : _enviar,
-          child: Text(_avisoIgual ? 'Pedir igual' : 'Enviar solicitud'),
+          // P-GES-33 (GES-197 A-14): el botón DICE que está
+          // comprobando (antes se deshabilitaba en silencio
+          // y el envío parecía colgado).
+          child: Text(_consultando
+              ? 'Comprobando…'
+              : _avisoIgual
+                  ? 'Pedir igual'
+                  : 'Enviar solicitud'),
         ),
       ],
     );
