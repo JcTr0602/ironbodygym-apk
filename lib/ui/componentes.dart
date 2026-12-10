@@ -2023,21 +2023,14 @@ class _CampoMonedaState extends State<CampoMoneda> {
     super.initState();
     _focoPropio = widget.focusNode == null;
     _foco = widget.focusNode ?? FocusNode();
-    _foco.addListener(_alCambiarFoco);
   }
 
-  void _alCambiarFoco() {
-    if (!_foco.hasFocus) return;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted || !_foco.hasFocus) return;
-      widget.controller.selection = TextSelection(
-          baseOffset: 0, extentOffset: widget.controller.text.length);
-    });
-  }
+  // 1.48 (F2S-10): enfocar YA NO selecciona todo el
+  // importe — el seleccionar-todo al foco secuestraba el
+  // cursor de quien solo quería corregir un dígito.
 
   @override
   void dispose() {
-    _foco.removeListener(_alCambiarFoco);
     if (_focoPropio) _foco.dispose();
     super.dispose();
   }
@@ -2107,11 +2100,35 @@ class FormateadorTelefono extends TextInputFormatter {
   @override
   TextEditingValue formatEditUpdate(
       TextEditingValue oldValue, TextEditingValue newValue) {
+    // 1.48 (F2S-10): sobre un local COMPLETO (8 dígitos)
+    // el dígito tecleado se DESCARTA y el número ya
+    // escrito se conserva tal cual (oldValue) — la
+    // subparte contraria (sustituir el primer dígito)
+    // quedó descartada en la adjudicación: teclear de
+    // más no reescribe el número de otra persona. Solo
+    // aplica a la inserción con el cursor colapsado (un
+    // pegado/reemplazo con selección sigue su curso).
+    final viejoLimpio = limpiarDigitosTelefono(oldValue.text);
+    final digitosNuevos =
+        newValue.text.replaceAll(RegExp(r'[^0-9]'), '').length;
+    final digitosViejos =
+        oldValue.text.replaceAll(RegExp(r'[^0-9]'), '').length;
+    if (viejoLimpio.length == 8 &&
+        oldValue.selection.isCollapsed &&
+        digitosNuevos > digitosViejos) {
+      return oldValue;
+    }
     final limpio = limpiarDigitosTelefono(newValue.text);
     if (limpio == newValue.text) return newValue;
+    // El cursor no se secuestra al final: se conserva el
+    // desplazamiento del tecleo, descontando lo limpiado
+    // antes de él y acotado al texto limpio.
+    final quitados = newValue.text.length - limpio.length;
+    final offset = (newValue.selection.end - quitados)
+        .clamp(0, limpio.length);
     return TextEditingValue(
       text: limpio,
-      selection: TextSelection.collapsed(offset: limpio.length),
+      selection: TextSelection.collapsed(offset: offset),
     );
   }
 }
@@ -2236,22 +2253,38 @@ class CampoCantidad extends StatelessWidget {
         etiqueta: etiqueta,
         errorText: errorText,
         icono: icono,
+        // 1.48 (F2S-10): en las cotas, el stepper se ve
+        // y se anuncia DESHABILITADO (antes el botón
+        // respondía y la cantidad no se movía: el tope
+        // era invisible).
         suffixIcon: paso == null
             ? null
-            : Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  IconButton(
-                    icon: const Icon(Icons.remove_rounded),
-                    tooltip: 'Menos',
-                    onPressed: () => _sumar(-paso!),
-                  ),
-                  IconButton(
-                    icon: const Icon(Icons.add_rounded),
-                    tooltip: 'Más',
-                    onPressed: () => _sumar(paso!),
-                  ),
-                ],
+            : ValueListenableBuilder<TextEditingValue>(
+                valueListenable: controller,
+                builder: (context, valor, _) {
+                  final actual =
+                      int.tryParse(valor.text.trim()) ?? minimo;
+                  final enMinimo = actual <= minimo;
+                  final enMaximo =
+                      maximo != null && actual >= maximo!;
+                  return Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      IconButton(
+                        icon: const Icon(Icons.remove_rounded),
+                        tooltip: 'Menos',
+                        onPressed:
+                            enMinimo ? null : () => _sumar(-paso!),
+                      ),
+                      IconButton(
+                        icon: const Icon(Icons.add_rounded),
+                        tooltip: 'Más',
+                        onPressed:
+                            enMaximo ? null : () => _sumar(paso!),
+                      ),
+                    ],
+                  );
+                },
               ),
       ),
     );
@@ -2290,6 +2323,13 @@ class CampoFecha extends StatefulWidget {
   final DateTime? ultima;
   final IconData? icono;
 
+  /// 1.48 (F2S-10): el campo de fecha acepta error,
+  /// ayuda y validador, como el resto del kit (antes un
+  /// formulario no podía marcar una fecha inválida).
+  final String? errorText;
+  final String? ayuda;
+  final String? Function(String?)? validador;
+
   const CampoFecha({
     super.key,
     required this.valor,
@@ -2299,6 +2339,9 @@ class CampoFecha extends StatefulWidget {
     this.primera,
     this.ultima,
     this.icono,
+    this.errorText,
+    this.ayuda,
+    this.validador,
   });
 
   @override
@@ -2350,20 +2393,29 @@ class _CampoFechaState extends State<CampoFecha> {
       controller: _ctrl,
       readOnly: true,
       onTap: _elegir,
+      validator: widget.validador,
       style: AppTexto.cuerpo,
       decoration: _decoracionCampo(context,
         etiqueta: widget.etiqueta,
         hint: 'dd/mm/aaaa',
+        errorText: widget.errorText,
+        ayuda: widget.ayuda,
         icono: widget.icono,
+        // 1.48 (F2S-10): el ancho del sufijo es
+        // CONSTANTE — el botón de limpiar está siempre
+        // presente (deshabilitado sin valor o sin
+        // permiso) y el campo no cambia de ancho al
+        // aparecer la fecha.
         suffixIcon: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            if (widget.limpiable && widget.valor != null)
-              IconButton(
-                icon: const Icon(Icons.close_rounded),
-                tooltip: 'Limpiar fecha',
-                onPressed: () => widget.onCambio(null),
-              ),
+            IconButton(
+              icon: const Icon(Icons.close_rounded),
+              tooltip: 'Limpiar fecha',
+              onPressed: (widget.limpiable && widget.valor != null)
+                  ? () => widget.onCambio(null)
+                  : null,
+            ),
             IconButton(
               icon: const Icon(Icons.calendar_month_rounded),
               tooltip: 'Elegir fecha',
@@ -4422,21 +4474,20 @@ class FilaLibro extends StatelessWidget {
             ),
           ),
           const SizedBox(width: 8),
-          // 1.36 H-C1 (136-410): el monto va en Flexible
-          // con ellipsis — un monto extremo ya no desborda
-          // la fila (antes era un Text directo en la Row).
-          Flexible(
-            child: valorAnimado != null && formatoAnimado != null
-                ? MontoAnimado(
-                    valor: valorAnimado!,
-                    formato: formatoAnimado!,
-                    style: estiloMontoFinal)
-                : Text(monto,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    textAlign: TextAlign.end,
-                    style: estiloMontoFinal),
-          ),
+          // 1.48 (F2S-10): el MONTO nunca se elide — es
+          // el dato de la fila; quien cede es el concepto
+          // (su Expanded). Sin Flexible ni ellipsis: el
+          // importe se pinta entero siempre.
+          valorAnimado != null && formatoAnimado != null
+              ? MontoAnimado(
+                  valor: valorAnimado!,
+                  formato: formatoAnimado!,
+                  style: estiloMontoFinal)
+              : Text(monto,
+                  maxLines: 1,
+                  softWrap: false,
+                  textAlign: TextAlign.end,
+                  style: estiloMontoFinal),
         ],
       ),
     );

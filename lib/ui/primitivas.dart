@@ -915,6 +915,34 @@ Future<String?> mostrarHojaMontoPad(
   );
 }
 
+/// 1.48 (F2S-10): agrupación de miles SOLO para MOSTRAR
+/// un importe del pad — el valor que viaja sigue siendo
+/// el tecleado, sin agrupar (el tecleo en campo conserva
+/// su gramática vigente: el punto es a la vez separador
+/// de miles y decimal en la casa, y agrupar tecleando
+/// sería ambiguo contra parseMonedaMiles). Agrupa la
+/// parte entera con «.» y conserva la parte decimal tal
+/// cual se escribió.
+String agruparImportePad(String valor) {
+  if (valor.isEmpty) return valor;
+  var entero = valor;
+  var resto = '';
+  final iPunto = valor.indexOf('.');
+  final iComa = valor.indexOf(',');
+  final i = iPunto >= 0 ? iPunto : iComa;
+  if (i >= 0) {
+    entero = valor.substring(0, i);
+    resto = valor.substring(i);
+  }
+  if (entero.length <= 3) return valor;
+  final buf = StringBuffer();
+  for (var k = 0; k < entero.length; k++) {
+    if (k > 0 && (entero.length - k) % 3 == 0) buf.write('.');
+    buf.write(entero[k]);
+  }
+  return '$buf$resto';
+}
+
 class _HojaMontoPad extends StatefulWidget {
   final String titulo;
   final String valorInicial;
@@ -972,7 +1000,13 @@ class _HojaMontoPadState extends State<_HojaMontoPad> {
               child: FittedBox(
                 fit: BoxFit.scaleDown,
                 child: Text(
-                  _valor.isEmpty ? '0' : _valor,
+                  // 1.48 (F2S-10): el vacío NO pinta un
+                  // «0» que nadie escribió (la hoja
+                  // devolvía ese 0 como importe) — pinta
+                  // «—»; y el importe se muestra AGRUPADO
+                  // por miles (el valor que viaja sigue
+                  // sin agrupar).
+                  _valor.isEmpty ? '—' : agruparImportePad(_valor),
                   maxLines: 1,
                   style: AppTexto.display.copyWith(
                     fontFeatures: const [FontFeature.tabularFigures()],
@@ -1039,7 +1073,13 @@ class _HojaMontoPadState extends State<_HojaMontoPad> {
               const SizedBox(width: AppEspacio.sm),
               Expanded(
                 child: FilledButton(
-                  onPressed: () => Navigator.pop(context, _valor),
+                  // 1.48 (F2S-10): con el importe vacío,
+                  // Aceptar está deshabilitado — antes
+                  // devolvía '' y el llamador lo leía
+                  // como un importe válido.
+                  onPressed: _valor.isEmpty
+                      ? null
+                      : () => Navigator.pop(context, _valor),
                   child: const Text('Aceptar'),
                 ),
               ),
@@ -1106,7 +1146,11 @@ class CampoMontoPad extends StatelessWidget {
               horizontal: AppEspacio.lg, vertical: AppEspacio.md),
         ),
         child: Text(
-          valor.isEmpty ? 'Toca para escribir el importe' : valor,
+          // 1.48 (F2S-10): el importe se muestra agrupado
+          // por miles, como en la hoja.
+          valor.isEmpty
+              ? 'Toca para escribir el importe'
+              : agruparImportePad(valor),
           // 1.36 H-B1 (136-361): con valor, el importe se
           // pinta con la cifra de la casa (metrica tabular);
           // el marcador vacío sigue en cuerpo secundario.
