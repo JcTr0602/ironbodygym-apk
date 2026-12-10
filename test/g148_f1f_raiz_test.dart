@@ -116,4 +116,23 @@ void main() {
       expect(suDia.first['fecha'], '2026-12-09');
     });
   });
+
+  group('F1F-22 reversos deduplicados por venta en el stock', () {
+    test('aguaDesde: dos reversos pendientes de la misma venta '
+        'restauran una sola vez', () {
+      Map<String, dynamic> reverso(String uuid) => {
+            'tipo': 'revertir_venta_servicio',
+            'op_uuid': uuid,
+            'payload': '{"venta_id": 5}',
+          };
+      final r = aguaDesde(
+        movimientosEspejo: const [],
+        ventasEspejo: const [
+          {'id': 5, 'tipo': 'agua_suelta', 'cantidad': 3},
+        ],
+        opsPendientes: [reverso('r1'), reverso('r2')],
+      );
+      expect(r.saldo, 3);
+    });
+  });
 }

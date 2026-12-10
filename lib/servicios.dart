@@ -607,6 +607,15 @@ int saldoLoteDesde({
     for (final v in ventasEspejo)
       if ((v['id'] as num?) != null) (v['id'] as num).toInt(): v,
   };
+  // F1F-22: un reverso por venta_id entre espejados y
+  // pendientes (dos reversos pendientes de la misma venta
+  // — p. ej. el creado en otro teléfono — restauraban dos
+  // veces el stock).
+  final reversosYa = <int>{
+    for (final v in ventasEspejo)
+      if ((v['reverso_de'] as num?) != null)
+        (v['reverso_de'] as num).toInt(),
+  };
   for (final op in opsPendientes) {
     final uuid = '${op['op_uuid'] ?? ''}';
     if (uuidsEspejo.contains(uuid)) continue;
@@ -621,10 +630,13 @@ int saldoLoteDesde({
           saldo -= (p['dosis'] as num?)?.toInt() ?? 0;
         }
       case 'revertir_venta_servicio':
-        final orig = ventaPorId[(p['venta_id'] as num?)?.toInt()];
-        if (orig != null &&
-            (orig['lote_id'] as num?)?.toInt() == loteId) {
-          saldo += (orig['cantidad'] as num?)?.toInt() ?? 0;
+        final ventaId = (p['venta_id'] as num?)?.toInt();
+        if (ventaId != null && reversosYa.add(ventaId)) {
+          final orig = ventaPorId[ventaId];
+          if (orig != null &&
+              (orig['lote_id'] as num?)?.toInt() == loteId) {
+            saldo += (orig['cantidad'] as num?)?.toInt() ?? 0;
+          }
         }
     }
   }
@@ -680,6 +692,13 @@ int saldoLoteDesde({
     for (final v in ventasFiltradas)
       if ((v['id'] as num?) != null) (v['id'] as num).toInt(): v,
   };
+  // F1F-22: dedup de reversos por venta_id (espejados +
+  // pendientes), como en saldoLoteDesde.
+  final reversosYa = <int>{
+    for (final v in ventasFiltradas)
+      if ((v['reverso_de'] as num?) != null)
+        (v['reverso_de'] as num).toInt(),
+  };
   final esPrincipal = (pomo['es_principal'] as num?)?.toInt() == 1;
   for (final op in opsPendientes) {
     final uuid = '${op['op_uuid'] ?? ''}';
@@ -695,9 +714,12 @@ int saldoLoteDesde({
           salidas += (p['dosis'] as num?)?.toInt() ?? 0;
         }
       case 'revertir_venta_servicio':
-        final orig = ventaPorId[(p['venta_id'] as num?)?.toInt()];
-        if (orig != null) {
-          ventas -= (orig['cantidad'] as num?)?.toInt() ?? 0;
+        final ventaId = (p['venta_id'] as num?)?.toInt();
+        if (ventaId != null && reversosYa.add(ventaId)) {
+          final orig = ventaPorId[ventaId];
+          if (orig != null) {
+            ventas -= (orig['cantidad'] as num?)?.toInt() ?? 0;
+          }
         }
       case 'reponer_pomo':
         final dosis = (p['dosis'] as num?)?.toInt() ?? 0;
@@ -783,6 +805,12 @@ int saldoPomoDesde({
   final uuidsEspejo = <String>{
     for (final m in movimientosEspejo) '${m['op_uuid'] ?? ''}',
   };
+  // F1F-22: reversos ya espejados (reverso_de en ventas).
+  final reversosAguaYa = <int>{
+    for (final v in ventasEspejo)
+      if ((v['reverso_de'] as num?) != null)
+        (v['reverso_de'] as num).toInt(),
+  };
   final movs = [...movimientosEspejo]
     ..sort((a, b) => ((a['id'] as num?)?.toInt() ?? 0)
         .compareTo((b['id'] as num?)?.toInt() ?? 0));
@@ -833,8 +861,12 @@ int saldoPomoDesde({
         // el pomo que la venta original consumió (mismo patrón
         // que saldoPomoDesde/saldoLoteDesde). Sin esto, el stock
         // local de agua no se recuperaba hasta el pull.
-        final orig = _ventaPorIdAgua(ventasEspejo,
-            (p['venta_id'] as num?)?.toInt());
+        // F1F-22: una sola vez por venta_id.
+        final ventaIdAgua = (p['venta_id'] as num?)?.toInt();
+        final orig = (ventaIdAgua != null &&
+                reversosAguaYa.add(ventaIdAgua))
+            ? _ventaPorIdAgua(ventasEspejo, ventaIdAgua)
+            : null;
         if (orig != null) {
           final subtipo = '${orig['tipo'] ?? ''}';
           if (subtipo == 'dosis_con_agua' ||
