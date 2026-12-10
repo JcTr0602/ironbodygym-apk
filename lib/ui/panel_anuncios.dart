@@ -1931,7 +1931,7 @@ class _DialogoEditorAnuncioState extends State<_DialogoEditorAnuncio> {
                 padding: const EdgeInsets.only(top: 4),
                 child: Text(_errorCuerpo!,
                     style: AppTexto.secundario
-                        .copyWith(color: AppColores.errorTexto(context)),
+                        .copyWith(color: AppColores.errorTexto(context))),
               ),
             // ANUNCIOS J-10: avisos NO bloqueantes sobre
             // el contenido (tablas / imágenes por enlace),
@@ -2074,7 +2074,7 @@ class _DialogoEditorAnuncioState extends State<_DialogoEditorAnuncio> {
                 padding: const EdgeInsets.only(top: 4),
                 child: Text(_errorAudiencia!,
                     style: AppTexto.secundario
-                        .copyWith(color: AppColores.errorTexto(context)),
+                        .copyWith(color: AppColores.errorTexto(context))),
               ),
             // VER-6: el filtro por versión registrada —
             // el anuncio solo llega a quienes la app ya
