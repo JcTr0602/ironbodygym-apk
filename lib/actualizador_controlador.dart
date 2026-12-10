@@ -224,7 +224,11 @@ class ActualizadorControlador {
     required bool esParche,
   }) async {
     var viva = true;
-    var ultimoAvance = DateTime.now();
+    // F1F-07: el intervalo se mide con reloj MONÓTONO
+    // (Stopwatch): un salto del reloj de pared ya no
+    // aborta una pasada sana ni aplaza la detección.
+    final reloj = Stopwatch()..start();
+    var ultimoAvance = Duration.zero;
     int? ultimosBytes;
     unawaited(() async {
       while (viva) {
@@ -232,16 +236,15 @@ class ActualizadorControlador {
         if (!viva) return;
         final e = await almacen.leerEstado();
         if (e == null || e.fase != FaseDescarga.descargando) {
-          ultimoAvance = DateTime.now();
+          ultimoAvance = reloj.elapsed;
           continue;
         }
         final bytes =
             esParche ? e.parcheDownloadedBytes : e.downloadedBytes;
         if (bytes != ultimosBytes) {
           ultimosBytes = bytes;
-          ultimoAvance = DateTime.now();
-        } else if (DateTime.now().difference(ultimoAvance) >=
-            duracionVigilante) {
+          ultimoAvance = reloj.elapsed;
+        } else if (reloj.elapsed - ultimoAvance >= duracionVigilante) {
           _hibrido.abortarPasada();
           return;
         }
@@ -1091,7 +1094,9 @@ class ActualizadorControlador {
     // la vida del servicio: un % congelado con el
     // servicio «aplicando» no es vida, es estancamiento.
     double? ultimoPorcentaje;
-    var ultimoAvance = inicio;
+    // F1F-07: cota de estancamiento con reloj monótono.
+    final relojAplicacion = Stopwatch()..start();
+    var ultimoAvance = Duration.zero;
     while (true) {
       await Future<void>.delayed(const Duration(milliseconds: 700));
       if (_cancelacionAplicacionPedida) {
@@ -1145,8 +1150,8 @@ class ActualizadorControlador {
       // P4: la cota de estancamiento del porcentaje.
       if (progreso.porcentaje != ultimoPorcentaje) {
         ultimoPorcentaje = progreso.porcentaje;
-        ultimoAvance = DateTime.now();
-      } else if (DateTime.now().difference(ultimoAvance) >=
+        ultimoAvance = relojAplicacion.elapsed;
+      } else if (relojAplicacion.elapsed - ultimoAvance >=
           cotaEstancamientoAplicacion) {
         // Yunque 1.43 (A-04): antes de descartar, se
         // CANCELA la aplicación nativa — sin esto el
