@@ -1588,10 +1588,14 @@ class _DetalleSuplementoScreenState
               // pinta como lo que es — flecha hacia abajo y
               // color de error (antes salía en verde con
               // trending_up, como si fuera ganancia).
+              // P-GES-58: el margen CERO va neutro (ni verde
+              // ni rojo) y el % se rotula «s/ venta».
               final negativo = margen < 0;
               final colorMargen = negativo
                   ? AppColores.errorTexto(ctx)
-                  : AppColores.exito;
+                  : margen == 0
+                      ? AppColores.textoSecundario(ctx)
+                      : AppColores.exito;
               return Column(
                 children: [
                   const SizedBox(height: AppEspacio.md),
@@ -1612,7 +1616,7 @@ class _DetalleSuplementoScreenState
                             children: [
                               Text(
                                   'Margen: ${margen.toStringAsFixed(2)} USD '
-                                  '(${pct.toStringAsFixed(0)}%)',
+                                  '(${pct.toStringAsFixed(0)}% s/ venta)',
                                   style: AppTexto.cuerpo.copyWith(
                                       fontWeight: FontWeight.bold,
                                       color: colorMargen)),
