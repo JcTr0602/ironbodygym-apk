@@ -123,17 +123,41 @@ int? pomoSeleccionadoEntre(
   int? seleccion, {
   required bool esDueno,
 }) {
-  if (pomos.isEmpty) return null;
+  // P-GES-52: solo un pomo ACTIVO puede quedar seleccionado.
+  // La fila sin la clave `activo` se trata como activa
+  // (compatibilidad con fotos viejas); con la clave presente
+  // manda su valor, como en el resto del módulo.
+  bool activo(Map<String, dynamic> p) =>
+      !p.containsKey('activo') ||
+      (p['activo'] as num?)?.toInt() == 1;
+  final activos = [for (final p in pomos) if (activo(p)) p];
+  if (activos.isEmpty) return null;
   int? idDe(Map<String, dynamic> p) => (p['id'] as num?)?.toInt();
-  if (seleccion != null && pomos.any((p) => idDe(p) == seleccion)) {
+  if (seleccion != null && activos.any((p) => idDe(p) == seleccion)) {
     return seleccion;
   }
   if (esDueno) {
-    for (final p in pomos) {
+    for (final p in activos) {
       if ((p['es_principal'] as num?)?.toInt() == 1) return idDe(p);
     }
   }
-  return idDe(pomos.first);
+  return idDe(activos.first);
+}
+
+/// P-GES-52: etiqueta del efectivo del cuadre según de quién
+/// es el dinero en pantalla (matriz rol × alcance). El dueño
+/// mirando SU vista («Mía») ve su propia caja — su efectivo
+/// nunca es «a entregar» (CAMPO-15: lo que el dueño recoge de
+/// su caja no genera pendiente); en la vista del gym es el
+/// efectivo del gym; el entrenador ve el que debe entregar.
+/// PURO.
+String etiquetaEfectivoCuadre({
+  required bool esDueno,
+  required bool vistaGym,
+}) {
+  if (!esDueno) return 'Efectivo a entregar';
+  if (vistaGym) return 'Efectivo del gym';
+  return 'Efectivo en mi caja';
 }
 
 /// Fila «rótulo + selector» de los diálogos de venta
@@ -1424,8 +1448,12 @@ class _ServiciosScreenState extends State<ServiciosScreen> {
                 // 1.15 V7: consumo Casa del dueño (solo dueño y
                 // sin cliente elegido), igual que la venta simple.
                 if (esCasaCliente)
+                  // P-GES-52: la Cuenta Casa de un cliente NO
+                  // exime la venta — el chip lo dice para que
+                  // nadie la confunda con el consumo sin cobro
+                  // del dueño.
                   const ChipEstado.semantico(
-                    texto: 'Cuenta a la Casa',
+                    texto: 'Cuenta Casa · se cobra igual',
                     significado: SignificadoChip.alerta,
                     icono: Icons.star_rounded,
                   ),
@@ -1589,7 +1617,7 @@ class _ServiciosScreenState extends State<ServiciosScreen> {
                 ],
                 const SizedBox(height: 12),
                 if (esCasa)
-                  const Text('Cuenta a la Casa — sin cobro',
+                  const Text('Consumo del dueño · sin cobro',
                       style: AppTexto.cuerpo)
                 else
                   Column(
@@ -2797,7 +2825,9 @@ class _ServiciosScreenState extends State<ServiciosScreen> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(esGym ? 'Efectivo' : 'Efectivo a entregar',
+                    Text(
+                        etiquetaEfectivoCuadre(
+                            esDueno: _esDueno, vistaGym: esGym),
                         style: AppTexto.secundario),
                     Text('${fmtMonto(c['efectivo'])} CUP',
                         style: AppTexto.metrica),
@@ -3026,12 +3056,25 @@ class _ServiciosScreenState extends State<ServiciosScreen> {
             ],
             // 1.36 H-B3 (136-724): el reverso también lleva su
             // chip (antes solo lo marcaba el icono).
+            // P-GES-52: la palabra del reverso es «Devuelto»
+            // (el dinero volvió), no el nombre interno.
             if (esReverso) ...[
               const SizedBox(width: 6),
               const ChipEstado.semantico(
-                texto: 'Reverso',
+                texto: 'Devuelto',
                 significado: SignificadoChip.error,
                 icono: Icons.undo_rounded,
+              ),
+            ],
+            // P-GES-52: la fila aún solo en este teléfono lo
+            // dice en la propia fila (la franja del día lo
+            // cuenta, pero la fila suelta no se distinguía).
+            if (enCola) ...[
+              const SizedBox(width: 6),
+              const ChipEstado.semantico(
+                texto: 'Pendiente de sincronizar',
+                significado: SignificadoChip.alerta,
+                icono: Icons.sync_rounded,
               ),
             ],
           ],
@@ -3049,8 +3092,18 @@ class _ServiciosScreenState extends State<ServiciosScreen> {
             if (protegida)
               const Icon(Icons.lock_rounded,
                   size: 16, color: AppColores.naranja)
+            else if (v['precio_unitario'] == null && !esCasa)
+              // P-GES-52: fila incompleta (sin precio en la
+              // fuente): se dice «Sin importe», no se inventa
+              // un 0 CUP.
+              const Text('Sin importe',
+                  style: TextStyle(fontWeight: FontWeight.bold))
             else
-              Text('${fmtMonto(monto)} CUP',
+              Text(
+                  // P-GES-52: el reverso lleva su signo
+                  // explícito (el monto ya nace negativo por
+                  // la cantidad, pero la fila lo dice).
+                  '${esReverso && monto > 0 ? '−' : ''}${fmtMonto(monto)} CUP',
                   style: TextStyle(
                       fontWeight: FontWeight.bold,
                       // 1.36 H-B3 (136-724): lo revertido se
@@ -3484,7 +3537,7 @@ class _DialogoVentaServicioState extends State<_DialogoVentaServicio> {
         children: [
           Text(
             esCasa
-                ? 'Cuenta a la Casa — sin cobro'
+                ? 'Consumo del dueño · sin cobro'
                 : cantidad > 1
                     ? '${fmtMonto(precioUnit)} CUP × '
                         '$cantidad = '
@@ -3558,8 +3611,10 @@ class _DialogoVentaServicioState extends State<_DialogoVentaServicio> {
             ),
           ),
           if (esCasaCliente)
+            // P-GES-52: «Cuenta Casa · se cobra igual» — la
+            // Casa del cliente no exime la venta.
             const ChipEstado.semantico(
-              texto: 'Cuenta a la Casa',
+              texto: 'Cuenta Casa · se cobra igual',
               significado: SignificadoChip.alerta,
               icono: Icons.star_rounded,
             ),
