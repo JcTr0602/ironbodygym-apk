@@ -2832,13 +2832,16 @@ class _InvitadosScreenState extends State<InvitadosScreen> {
                             child: OutlinedButton(
                               style: OutlinedButton.styleFrom(
                                 padding: EdgeInsets.zero,
-                                minimumSize: const Size(40, 40),
+                                // F2D-11 (074-01): diana de
+                                // 48 dp — fuera el 40×40 con
+                                // shrinkWrap.
+                                minimumSize: const Size(48, 48),
                                 tapTargetSize:
-                                    MaterialTapTargetSize.shrinkWrap,
+                                    MaterialTapTargetSize.padded,
                               ),
                               onPressed: () => _whatsappInvitado(inv),
                               child: const Icon(Icons.chat_rounded,
-                                  size: 18),
+                                  size: 20),
                             ),
                           ),
                         if (_whatsDe(inv) && _llamarDe(inv))
@@ -2849,13 +2852,13 @@ class _InvitadosScreenState extends State<InvitadosScreen> {
                             child: OutlinedButton(
                               style: OutlinedButton.styleFrom(
                                 padding: EdgeInsets.zero,
-                                minimumSize: const Size(40, 40),
+                                minimumSize: const Size(48, 48),
                                 tapTargetSize:
-                                    MaterialTapTargetSize.shrinkWrap,
+                                    MaterialTapTargetSize.padded,
                               ),
                               onPressed: () => _llamarInvitado(inv),
                               child: const Icon(Icons.call_rounded,
-                                  size: 18),
+                                  size: 20),
                             ),
                           ),
                         const Spacer(),
@@ -4470,20 +4473,33 @@ class _InvitadoDetalleScreenState extends State<InvitadoDetalleScreen> {
           // fila — WhatsApp, llamar y copiar viven SOLO aquí
           // (fuera el botón de la tarjeta Acciones).
           _linea('📱 Teléfono', d.telefono),
+          // F2D-11 (075-02/075-03): las acciones del
+          // teléfono van EN su fila, a 48 dp y con peso por
+          // intención — contactar (WhatsApp/Llamar) en
+          // botón con borde; copiar, discreto.
           Wrap(
             spacing: AppEspacio.xs,
             children: [
-              TextButton.icon(
+              OutlinedButton.icon(
+                style: OutlinedButton.styleFrom(
+                  minimumSize: const Size(48, 48),
+                ),
                 icon: const Icon(Icons.chat_rounded, size: 18),
                 label: const Text('WhatsApp'),
                 onPressed: _whatsapp,
               ),
-              TextButton.icon(
+              OutlinedButton.icon(
+                style: OutlinedButton.styleFrom(
+                  minimumSize: const Size(48, 48),
+                ),
                 icon: const Icon(Icons.call_rounded, size: 18),
                 label: const Text('Llamar'),
                 onPressed: _llamar,
               ),
               TextButton.icon(
+                style: TextButton.styleFrom(
+                  minimumSize: const Size(48, 48),
+                ),
                 icon: const Icon(Icons.copy_rounded, size: 18),
                 label: const Text('Copiar'),
                 onPressed: _copiarTelefono,
