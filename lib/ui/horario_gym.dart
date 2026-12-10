@@ -13,6 +13,35 @@ import 'app_bar.dart';
 import 'diseno.dart';
 import 'componentes.dart';
 
+/// P-GES-61: el parser HH:MM ÚNICO del horario del gym.
+/// Acepta 'HH:MM' y el 'HH:MM:SS' del tipo TIME de
+/// Postgres; valida rangos (hora 0..23, minuto/segundo
+/// 0..59). Devuelve minutos desde medianoche o null si el
+/// texto no es una hora válida — antes cada sitio parseaba
+/// por su cuenta (substring en fromJson, tryParse suelto
+/// en la validación y en aplicarHorarioAFranjas) y un
+/// '25:99' colaba como 1599 minutos.
+int? minutosDeHhMm(String? hhmm) {
+  if (hhmm == null) return null;
+  final partes = hhmm.trim().split(':');
+  if (partes.length < 2 || partes.length > 3) return null;
+  final h = int.tryParse(partes[0]);
+  final m = int.tryParse(partes[1]);
+  final s = partes.length == 3 ? int.tryParse(partes[2]) : 0;
+  if (h == null || m == null || s == null) return null;
+  if (h < 0 || h > 23 || m < 0 || m > 59 || s < 0 || s > 59) {
+    return null;
+  }
+  return h * 60 + m;
+}
+
+/// P-GES-61: la forma canónica 'HH:MM' de una hora, por el
+/// parser único; null si no es una hora válida.
+String? normalizarHhMm(String? v) {
+  final min = minutosDeHhMm(v);
+  return min == null ? null : horaMinutosLinea(min);
+}
+
 class DiaHorario {
   final int diaSemana; // 1=Lun ... 7=Dom
   final String nombre;
@@ -34,12 +63,11 @@ class DiaHorario {
 
   factory DiaHorario.fromJson(
       Map<String, dynamic> j, String nombre) {
-    String? fmt(dynamic v) {
-      if (v == null) return null;
-      final s = '$v';
-      // TIME viene como "06:00:00", tomar HH:MM
-      return s.length >= 5 ? s.substring(0, 5) : s;
-    }
+    // P-GES-61: las horas se normalizan con el parser
+    // único (TIME '06:00:00' → '06:00'; basura → null, no
+    // un substring que pintaba cualquier cosa como hora).
+    String? fmt(dynamic v) =>
+        v == null ? null : normalizarHhMm('$v');
 
     return DiaHorario(
       diaSemana: (j['dia_semana'] as num?)?.toInt() ?? 1,
@@ -90,7 +118,13 @@ String textoHorarioCanonico(List<DiaHorario> dias) {
     if (d.apertura2 != null && d.cierre2 != null) {
       partes.add('${d.apertura2}–${d.cierre2}');
     }
-    return partes.isEmpty ? 'cerrado' : partes.join(' y ');
+    // P-GES-61: un día ABIERTO sin ninguna franja completa
+    // es un horario INCOMPLETO, nunca «cerrado» — llamarlo
+    // cerrado mentía sobre el día (el gym abre; le faltan
+    // las horas).
+    return partes.isEmpty
+        ? 'abierto · horario incompleto'
+        : partes.join(' y ');
   }
 
   final ordenados = [...dias]
@@ -111,58 +145,154 @@ String textoHorarioCanonico(List<DiaHorario> dias) {
   return grupos.join(' · ');
 }
 
-/// v1.6.0: carga el horario canónico del gym con los datos que la
-/// app ya tiene: caché local «cache_horarios_gym» primero y
-/// refresco por la RPC «obtener_horarios» después (el mismo camino
-/// que usa la pantalla Horario del Gym). Devuelve [] si no se
-/// pudo cargar de ninguna fuente.
-Future<List<DiaHorario>> cargarHorarioCanonico() async {
-  var dias = <DiaHorario>[];
-  try {
-    final prefs = await SharedPreferences.getInstance();
-    final cacheRaw = prefs.getString('cache_horarios_gym');
-    if (cacheRaw != null && cacheRaw.isNotEmpty) {
-      final lista = (jsonDecode(cacheRaw) as List).map((e) {
-        final m = Map<String, dynamic>.from(e as Map);
-        final ds = (m['dia_semana'] as num?)?.toInt() ?? 1;
-        return DiaHorario.fromJson(
-            m, _nombresDiasHorario[ds.clamp(1, 7)]);
-      }).toList();
-      if (lista.length == 7) dias = lista;
-    }
-  } catch (_) {}
-  try {
-    // Autoauditoría 1.22 #2: lectura con timeout (12 s): los
-    // llamadores esperan este futuro (la vista previa lo compone
-    // con .then sobre la pintura, pero un cuelgue lo dejaba sin
-    // llegar nunca en vez de quedarse con la caché local).
-    final res = await Supabase.instance.client
-        .rpc('obtener_horarios')
-        .timeout(const Duration(seconds: 12));
-    final lista = ((res as List?) ?? []).map((e) {
-      final m = Map<String, dynamic>.from(e as Map);
-      final ds = (m['dia_semana'] as num?)?.toInt() ?? 1;
-      return DiaHorario.fromJson(m, _nombresDiasHorario[ds.clamp(1, 7)]);
-    }).toList();
-    if (lista.length == 7) {
-      dias = lista;
-      final prefs = await SharedPreferences.getInstance();
-      await prefs.setString('cache_horarios_gym',
-          jsonEncode(lista.map((d) => d.toJson()).toList()));
-    }
-  } catch (_) {}
-  // 1.25 T30: el horario cargado manda también en las franjas
-  // de turno de este teléfono.
-  if (dias.length == 7) aplicarHorarioAFranjas(dias);
-  return dias;
+/// P-GES-61, PURO: normaliza una semana de horario a
+/// 1..7 — exactamente un día por dia_semana 1..7, ordenada
+/// de lunes a domingo. Si falta un día, sobra uno o hay un
+/// dia_semana fuera de rango o duplicado, devuelve null:
+/// una semana a medias NO es un horario (antes bastaba
+/// `length == 7` y dos filas del lunes con ningún miércoles
+/// pasaban por semana completa).
+List<DiaHorario>? normalizarSemanaHorario(List<DiaHorario> crudos) {
+  final porDia = <int, DiaHorario>{};
+  for (final d in crudos) {
+    if (d.diaSemana < 1 || d.diaSemana > 7) return null;
+    if (porDia.containsKey(d.diaSemana)) return null;
+    porDia[d.diaSemana] = d;
+  }
+  if (porDia.length != 7) return null;
+  return [for (var i = 1; i <= 7; i++) porDia[i]!];
 }
 
-int? _minutosDeHhMm(String? hhmm) {
-  if (hhmm == null || hhmm.length < 5) return null;
-  final h = int.tryParse(hhmm.substring(0, 2));
-  final m = int.tryParse(hhmm.substring(3, 5));
-  if (h == null || m == null) return null;
-  return h * 60 + m;
+/// P-GES-61: el origen de la foto que trae un
+/// [ResultadoHorarioGym].
+enum OrigenHorarioGym { servidor, cache, ninguno }
+
+/// P-GES-61: el resultado TIPADO del cargador único del
+/// horario del gym. [dias] es la mejor foto normalizada
+/// (la del servidor si llegó; si no, la de caché; si no,
+/// vacía) y [diasServidor]/[diasCache] conservan cada
+/// fuente por separado: la pantalla los necesita para
+/// DECLARAR el conflicto cuando el servidor trae otra
+/// versión mientras el dueño edita la suya.
+class ResultadoHorarioGym {
+  final List<DiaHorario> dias;
+  final OrigenHorarioGym origen;
+  final List<DiaHorario>? diasServidor;
+  final List<DiaHorario>? diasCache;
+
+  /// El refresco del servidor se intentó y falló (o trajo
+  /// una semana no normalizable): lo pintado es la copia.
+  final bool refrescoFallo;
+
+  const ResultadoHorarioGym({
+    required this.dias,
+    required this.origen,
+    required this.diasServidor,
+    required this.diasCache,
+    required this.refrescoFallo,
+  });
+
+  /// Semana completa y normalizada 1..7.
+  bool get completo => dias.length == 7;
+}
+
+List<DiaHorario>? _diasDesdeFilas(dynamic filas) {
+  if (filas is! List) return null;
+  try {
+    final crudos = <DiaHorario>[];
+    for (final e in filas) {
+      final m = Map<String, dynamic>.from(e as Map);
+      final ds = (m['dia_semana'] as num?)?.toInt() ?? 1;
+      crudos.add(
+          DiaHorario.fromJson(m, _nombresDiasHorario[ds.clamp(1, 7)]));
+    }
+    return normalizarSemanaHorario(crudos);
+  } catch (_) {
+    return null;
+  }
+}
+
+Future<void> _escribirCacheHorarioGym(List<DiaHorario> dias) async {
+  final prefs = await SharedPreferences.getInstance();
+  await prefs.setString('cache_horarios_gym',
+      jsonEncode(dias.map((d) => d.toJson()).toList()));
+}
+
+/// P-GES-61: el CARGADOR ÚNICO del horario del gym. Toda
+/// lectura del horario (la pantalla, la vista previa del
+/// cliente, los invitados, la siembra de franjas) pasa por
+/// aquí: caché local «cache_horarios_gym» primero —avisada
+/// por [alTenerCache] en cuanto está, para pintar sin
+/// esperar a la red— y refresco por la RPC
+/// «obtener_horarios» después (timeout 12 s, autoauditoría
+/// 1.22 #2). Cada fuente se normaliza a semana 1..7 con
+/// [normalizarSemanaHorario]; una fuente que no normaliza
+/// no cuenta como dato. Las lecturas son inyectables para
+/// tests; por defecto, SharedPreferences y Supabase.
+Future<ResultadoHorarioGym> cargarHorarioGymUnico({
+  bool incluirServidor = true,
+  void Function(List<DiaHorario> diasCache)? alTenerCache,
+  Future<String?> Function()? leerCacheCruda,
+  Future<dynamic> Function()? leerServidorCrudo,
+}) async {
+  List<DiaHorario>? diasCache;
+  try {
+    final raw = leerCacheCruda != null
+        ? await leerCacheCruda()
+        : (await SharedPreferences.getInstance())
+            .getString('cache_horarios_gym');
+    if (raw != null && raw.isNotEmpty) {
+      diasCache = _diasDesdeFilas(jsonDecode(raw));
+    }
+  } catch (_) {
+    diasCache = null;
+  }
+  if (diasCache != null) alTenerCache?.call(diasCache);
+
+  List<DiaHorario>? diasServidor;
+  var refrescoFallo = false;
+  if (incluirServidor) {
+    try {
+      // Autoauditoría 1.22 #2: lectura con timeout (12 s).
+      final res = leerServidorCrudo != null
+          ? await leerServidorCrudo()
+          : await Supabase.instance.client
+              .rpc('obtener_horarios')
+              .timeout(const Duration(seconds: 12));
+      diasServidor = _diasDesdeFilas(res);
+      if (diasServidor == null) refrescoFallo = true;
+    } catch (_) {
+      refrescoFallo = true;
+    }
+  }
+  return ResultadoHorarioGym(
+    dias: diasServidor ?? diasCache ?? const [],
+    origen: diasServidor != null
+        ? OrigenHorarioGym.servidor
+        : diasCache != null
+            ? OrigenHorarioGym.cache
+            : OrigenHorarioGym.ninguno,
+    diasServidor: diasServidor,
+    diasCache: diasCache,
+    refrescoFallo: refrescoFallo,
+  );
+}
+
+/// v1.6.0: carga el horario canónico del gym (fuente única:
+/// esta pantalla lo edita; el resto solo lo lee). P-GES-61:
+/// pasa por el cargador único [cargarHorarioGymUnico];
+/// devuelve [] si no se pudo cargar de ninguna fuente.
+Future<List<DiaHorario>> cargarHorarioCanonico() async {
+  final r = await cargarHorarioGymUnico();
+  if (r.diasServidor != null) {
+    try {
+      await _escribirCacheHorarioGym(r.diasServidor!);
+    } catch (_) {}
+  }
+  // 1.25 T30: el horario cargado manda también en las franjas
+  // de turno de este teléfono.
+  if (r.completo) aplicarHorarioAFranjas(r.dias);
+  return r.dias;
 }
 
 /// 1.25 T30: vuelca el horario canónico en las ventanas de
@@ -173,8 +303,9 @@ int? _minutosDeHhMm(String? hhmm) {
 void aplicarHorarioAFranjas(List<DiaHorario> dias) {
   if (dias.length != 7) return;
   ({int inicio, int fin})? ventana(String? ap, String? ci) {
-    final i = _minutosDeHhMm(ap);
-    final f = _minutosDeHhMm(ci);
+    // P-GES-61: por el parser HH:MM único.
+    final i = minutosDeHhMm(ap);
+    final f = minutosDeHhMm(ci);
     if (i == null || f == null || f <= i) return null;
     return (inicio: i, fin: f);
   }
@@ -203,18 +334,9 @@ void aplicarHorarioAFranjas(List<DiaHorario> dias) {
 /// de turnos nazca ya con el horario guardado en este teléfono.
 /// El refresco con red llega por cargarHorarioCanonico().
 Future<void> sembrarFranjasDesdeCacheHorario() async {
-  try {
-    final prefs = await SharedPreferences.getInstance();
-    final cacheRaw = prefs.getString('cache_horarios_gym');
-    if (cacheRaw == null || cacheRaw.isEmpty) return;
-    final lista = (jsonDecode(cacheRaw) as List).map((e) {
-      final m = Map<String, dynamic>.from(e as Map);
-      final ds = (m['dia_semana'] as num?)?.toInt() ?? 1;
-      return DiaHorario.fromJson(
-          m, _nombresDiasHorario[ds.clamp(1, 7)]);
-    }).toList();
-    if (lista.length == 7) aplicarHorarioAFranjas(lista);
-  } catch (_) {}
+  // P-GES-61: también por el cargador único, solo caché.
+  final r = await cargarHorarioGymUnico(incluirServidor: false);
+  if (r.diasCache != null) aplicarHorarioAFranjas(r.diasCache!);
 }
 
 class HorarioGym extends StatefulWidget {
@@ -233,6 +355,13 @@ class _HorarioGymState extends State<HorarioGym> {
   // se ve es la copia guardada — se dice con un chip (antes
   // la caché se pintaba como si fuera el dato fresco).
   bool _refrescoFallo = false;
+  // P-GES-61: la versión del servidor que llegó mientras
+  // el dueño editaba la suya y DIFIERE de la cargada. Se
+  // DECLARA (banner) y NO se aplica ni se guarda en caché
+  // hasta que el dueño elija: su copia jamás se sobrescribe
+  // en silencio, y guardar con el conflicto pendiente lo
+  // vuelve a declarar antes de la RPC.
+  List<DiaHorario>? _conflictoServidor;
   // 1.36 H-B3 (136-784): el error de validación/guardado
   // vive inline y señala el día implicado (con scroll
   // hasta su tarjeta y resaltado).
@@ -251,16 +380,6 @@ class _HorarioGymState extends State<HorarioGym> {
   bool get _hayCambios =>
       _dias.length == 7 && _firmaActual != _firmaCargada;
 
-  static const _nombres = [
-    '',
-    'Lunes',
-    'Martes',
-    'Miércoles',
-    'Jueves',
-    'Viernes',
-    'Sábado',
-    'Domingo'
-  ];
   static const _kCacheKey = 'cache_horarios_gym';
 
   @override
@@ -269,105 +388,107 @@ class _HorarioGymState extends State<HorarioGym> {
     _cargar();
   }
 
+  /// P-GES-61: escribir la caché local del horario, en su
+  /// propio paso (separado de la RPC: ver _guardar).
+  Future<void> _escribirCache(List<DiaHorario> dias) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(
+        _kCacheKey, jsonEncode(dias.map((d) => d.toJson()).toList()));
+  }
+
   Future<void> _cargar() async {
     setState(() => _cargando = true);
-    // 1. Intentar caché local primero
-    // Yunque de App 1.31 (C2-3): getInstance iba FUERA de
-    // toda red: su fallo dejaba la pantalla en «Cargando…»
-    // para siempre sin diagnóstico. Dentro del try, el
-    // fallo cae al aviso de error de la rama de red.
-    late final SharedPreferences prefs;
-    try {
-      prefs = await SharedPreferences.getInstance();
-    } catch (e) {
-      // SL-X2 (G12-8): nada crudo a pantalla — mensaje
-      // amable y la excepción a la bitácora, como SL-11 en
-      // las otras dos pantallas de horarios.
-      AppLog.error('ui', 'horario_gym_cargar', d: '$e');
-      if (mounted) {
-        setState(() => _cargando = false);
-        mostrarSnack(context,
-            'No se pudo cargar el horario: ${mensajeErrorAmable(e)}',
-            significado: SignificadoChip.error);
-      }
-      return;
-    }
-    final cacheRaw = prefs.getString(_kCacheKey);
-    if (cacheRaw != null && cacheRaw.isNotEmpty) {
-      try {
-        final lista = (jsonDecode(cacheRaw) as List)
-            .map((e) => DiaHorario.fromJson(
-                Map<String, dynamic>.from(e as Map),
-                _nombres[(e as Map)['dia_semana']
-                        as int? ??
-                    1]))
-            .toList();
-        if (mounted && lista.length == 7) {
-          setState(() {
-            _dias = lista;
-            _firmaCargada = _firmaActual;
-            _cargando = false;
-          });
-        }
-      } catch (_) {}
-    }
-    // 2. Refrescar desde Supabase
-    try {
-      // Autoauditoría 1.22 #2: con timeout (12 s): sin caché
-      // local, el spinner esperaba esta RPC y un cuelgue no es
-      // un error (el catch no corría nunca).
-      final res = await Supabase.instance.client
-          .rpc('obtener_horarios')
-          .timeout(const Duration(seconds: 12));
-      final lista = ((res as List?) ?? [])
-          .map((e) {
-            final m =
-                Map<String, dynamic>.from(e as Map);
-            final ds =
-                (m['dia_semana'] as num?)?.toInt() ??
-                    1;
-            return DiaHorario.fromJson(m,
-                _nombres[ds.clamp(1, 7)]);
-          })
-          .toList();
-      if (lista.length == 7 && mounted && _hayCambios) {
-        // 1.36 H-C2 (136-787): el usuario editó sobre la
-        // copia de caché mientras la RPC venía: sus
-        // ediciones mandan, el refresco no las pisa (ni
-        // la caché, que conserva su copia editada).
+    // P-GES-61: la pantalla carga por el CARGADOR ÚNICO
+    // (cargarHorarioGymUnico): la caché pinta en cuanto está
+    // (alTenerCache) y el resultado tipado trae cada fuente
+    // por separado para juzgar el refresco.
+    final r = await cargarHorarioGymUnico(
+      alTenerCache: (diasCache) {
+        if (!mounted || _hayCambios) return;
         setState(() {
+          _dias = diasCache;
+          _firmaCargada = _firmaActual;
           _cargando = false;
-          _refrescoFallo = false;
         });
-      } else if (lista.length == 7 && mounted) {
+      },
+    );
+    if (!mounted) return;
+    final delServidor = r.diasServidor;
+    if (delServidor != null) {
+      final firmaServidor =
+          jsonEncode(delServidor.map((d) => d.toJson()).toList());
+      if (!_hayCambios) {
+        // Sin ediciones en curso: la foto del servidor
+        // manda y la caché se actualiza con ella.
         setState(() {
-          _dias = lista;
+          _dias = delServidor;
           _firmaCargada = _firmaActual;
           _cargando = false;
           _refrescoFallo = false;
+          _conflictoServidor = null;
         });
-        // Guardar caché
-        await prefs.setString(_kCacheKey,
-            jsonEncode(lista.map((d) => d.toJson()).toList()));
-      } else if (mounted && _dias.isEmpty) {
-        setState(() => _cargando = false);
+        try {
+          await _escribirCache(delServidor);
+        } catch (_) {}
+      } else if (firmaServidor != _firmaCargada) {
+        // P-GES-61: CONFLICTO — el servidor trae otra
+        // versión y el dueño está editando la suya. Se
+        // DECLARA (banner en build) y NO se sobrescribe
+        // nada: ni la copia en pantalla ni la caché. Antes
+        // (136-787) el refresco se descartaba en silencio y
+        // el dueño guardaba encima sin saber que había
+        // otra versión.
+        setState(() {
+          _cargando = false;
+          _refrescoFallo = false;
+          _conflictoServidor = delServidor;
+        });
+      } else {
+        // El servidor confirma la misma base que se cargó:
+        // las ediciones del dueño van sobre ella, sin
+        // conflicto que declarar.
+        setState(() {
+          _cargando = false;
+          _refrescoFallo = false;
+        });
       }
-    } catch (e) {
-      // SL-X2 (G12-8): mensaje amable + bitácora.
-      AppLog.error('ui', 'horario_gym_cargar', d: '$e');
-      if (mounted && _dias.isNotEmpty) {
-        // 1.36 H-B3 (136-789): con copia en pantalla, el
-        // fallo del refresco se anuncia con el chip «Sin
-        // conexión: copia guardada», no en silencio.
-        setState(() => _refrescoFallo = true);
-      }
-      if (mounted && _dias.isEmpty) {
-        setState(() => _cargando = false);
-        mostrarSnack(context,
-            'No se pudo cargar el horario: ${mensajeErrorAmable(e)}',
-            significado: SignificadoChip.error);
-      }
+      return;
     }
+    // Sin foto del servidor: manda la caché (si la hay).
+    if (_dias.isNotEmpty) {
+      // 1.36 H-B3 (136-789): con copia en pantalla, el
+      // fallo del refresco se anuncia con el chip «Sin
+      // conexión: copia guardada», no en silencio.
+      setState(() {
+        _cargando = false;
+        _refrescoFallo = r.refrescoFallo;
+      });
+    } else {
+      setState(() => _cargando = false);
+      mostrarSnack(context,
+          'No se pudo cargar el horario: sin conexión y sin '
+          'una copia guardada en este teléfono.',
+          significado: SignificadoChip.error);
+    }
+  }
+
+  /// P-GES-61: el dueño elige la versión del servidor en el
+  /// conflicto declarado: sus ediciones se descartan A SU
+  /// ORDEN (nunca por el refresco) y la caché se actualiza.
+  Future<void> _usarVersionServidor() async {
+    final delServidor = _conflictoServidor;
+    if (delServidor == null) return;
+    setState(() {
+      _dias = delServidor;
+      _firmaCargada = _firmaActual;
+      _conflictoServidor = null;
+      _errorGuardado = null;
+      _diaConError = null;
+    });
+    aplicarHorarioAFranjas(_dias);
+    try {
+      await _escribirCache(delServidor);
+    } catch (_) {}
   }
 
   /// 1.25 T119 (F3-12): validación local de rangos antes de
@@ -377,13 +498,8 @@ class _HorarioGymState extends State<HorarioGym> {
   /// 1.36 H-B3 (136-784): devuelve también el día implicado
   /// para señalarlo inline y llevar el scroll hasta él.
   ({String mensaje, int diaSemana})? _validarRangos() {
-    int? min(String? hhmm) {
-      if (hhmm == null || hhmm.length < 5) return null;
-      final h = int.tryParse(hhmm.substring(0, 2));
-      final m = int.tryParse(hhmm.substring(3, 5));
-      if (h == null || m == null) return null;
-      return h * 60 + m;
-    }
+    // P-GES-61: por el parser HH:MM único.
+    int? min(String? hhmm) => minutosDeHhMm(hhmm);
 
     for (final d in _dias) {
       if (!d.abierto) continue;
@@ -480,31 +596,36 @@ class _HorarioGymState extends State<HorarioGym> {
       _errorGuardado = null;
       _diaConError = null;
     });
+    // P-GES-61: con un conflicto del servidor aún sin
+    // resolver, guardar sobrescribe aquella versión: se
+    // DECLARA antes de la RPC y el dueño decide. Si lo
+    // resuelve aquí a favor suyo, el conflicto queda
+    // cerrado (declarado y aceptado, no silenciado).
+    if (_conflictoServidor != null) {
+      final seguir = await DialogoApp.confirmar(
+        context,
+        titulo: 'Hay otra versión en el servidor',
+        mensaje: 'Mientras editabas llegó otra versión del '
+            'horario del gym. Si guardas, la tuya la '
+            'sobrescribe.',
+        aceptar: 'Guardar la mía',
+        icono: Icons.warning_amber_rounded,
+        peligro: true,
+      );
+      if (!seguir || !mounted) return;
+      setState(() => _conflictoServidor = null);
+    }
     setState(() => _guardando = true);
+    // P-GES-61: FASE 1 — la RPC, separada de la caché. Si
+    // la RPC falla, no se guardó nada y el error es este.
+    final payload = _dias.map((d) => d.toJson()).toList();
     try {
-      final payload =
-          _dias.map((d) => d.toJson()).toList();
       await Supabase.instance.client
           .rpc('guardar_horarios', params: {
             'p_horarios': payload,
           })
           // 1.24 Bloque 4: timeout de escritura (12 s).
           .timeout(const Duration(seconds: 12));
-      // Actualizar caché
-      final prefs =
-          await SharedPreferences.getInstance();
-      await prefs.setString(
-          _kCacheKey, jsonEncode(payload));
-      _firmaCargada = _firmaActual;
-      // 1.25 T30: el horario recién guardado mueve las
-      // franjas de turno al instante en este teléfono.
-      aplicarHorarioAFranjas(_dias);
-      if (mounted) {
-        mostrarSnack(context, 'Horario guardado', significado: SignificadoChip.exito);
-        // F3-12: mismo comportamiento que el editor hermano
-        // (Entrenadores por turno): guardar y salir.
-        Navigator.of(context).pop();
-      }
     } catch (e) {
       // SL-X2 (G12-8): mensaje amable + bitácora.
       AppLog.error('ui', 'horario_gym_guardar', d: '$e');
@@ -516,10 +637,37 @@ class _HorarioGymState extends State<HorarioGym> {
             'No se pudo guardar el horario: ${mensajeErrorAmable(e)}',
             significado: SignificadoChip.error);
       }
-    } finally {
-      if (mounted) {
-        setState(() => _guardando = false);
-      }
+      if (mounted) setState(() => _guardando = false);
+      return;
+    }
+    _firmaCargada = _firmaActual;
+    // 1.25 T30: el horario recién guardado mueve las
+    // franjas de turno al instante en este teléfono.
+    aplicarHorarioAFranjas(_dias);
+    // P-GES-61: FASE 2 — la caché local, en su propio paso:
+    // el horario YA está guardado en el servidor; si la
+    // copia de este teléfono falla, se dice como aviso (la
+    // copia se rehace en la próxima carga), no como si el
+    // guardado hubiera fracasado.
+    var cacheFallo = false;
+    try {
+      await _escribirCache(_dias);
+    } catch (e) {
+      cacheFallo = true;
+      AppLog.error('ui', 'horario_gym_guardar_cache', d: '$e');
+    }
+    if (mounted) {
+      setState(() => _guardando = false);
+      mostrarSnack(
+          context,
+          cacheFallo
+              ? 'Horario guardado en el servidor; la copia de '
+                  'este teléfono se actualizará al abrirlo de nuevo'
+              : 'Horario guardado',
+          significado: SignificadoChip.exito);
+      // F3-12: mismo comportamiento que el editor hermano
+      // (Entrenadores por turno): guardar y salir.
+      Navigator.of(context).pop();
     }
   }
 
@@ -533,12 +681,11 @@ class _HorarioGymState extends State<HorarioGym> {
                 ? dia.apertura2
                 : dia.cierre2;
     TimeOfDay? inicial;
-    if (actual != null && actual.contains(':')) {
-      final partes = actual.split(':');
-      inicial = TimeOfDay(
-        hour: int.tryParse(partes[0]) ?? 6,
-        minute: int.tryParse(partes[1]) ?? 0,
-      );
+    // P-GES-61: la hora actual se lee con el parser único.
+    final minActual = minutosDeHhMm(actual);
+    if (minActual != null) {
+      inicial =
+          TimeOfDay(hour: minActual ~/ 60, minute: minActual % 60);
     }
     final picked = await showTimePicker(
       context: context,
@@ -583,7 +730,11 @@ class _HorarioGymState extends State<HorarioGym> {
     if (dia.apertura2 != null && dia.cierre2 != null) {
       partes.add('${dia.apertura2}–${dia.cierre2}');
     }
-    return partes.isEmpty ? 'Cerrado' : partes.join(' y ');
+    // P-GES-61: abierto sin franja completa = horario
+    // incompleto, nunca «Cerrado».
+    return partes.isEmpty
+        ? 'Abierto · horario incompleto'
+        : partes.join(' y ');
   }
 
   /// 1.39 (GC-10): el no-dueño VE el horario (la puerta de
@@ -696,29 +847,36 @@ class _HorarioGymState extends State<HorarioGym> {
       appBar: appBarIron(
         context,
         'Horario del Gym',
-        acciones: [
-          // 1.39 G8-07: Guardar solo existe con los 7 días
-          // cargados (antes, con la carga fallida, el botón
-          // ofrecía guardar la lista vacía).
-          if (!_cargando && _dias.length == 7)
-            TextButton(
-              onPressed:
-                  _guardando ? null : _guardar,
-              child: _guardando
-                  ? const SizedBox(
-                      width: 20,
-                      height: 20,
-                      child:
-                          CircularProgressIndicator(
-                              strokeWidth: 2,
-                              color: Colors.white),
-                    )
-                  : const Text('Guardar',
-                      style: TextStyle(
-                          color: Colors.white)),
-            ),
-        ],
       ),
+      // P-GES-61: Guardar vive en la BARRA INFERIOR y SOLO
+      // con cambios (y con la semana completa cargada —
+      // 1.39 G8-07: con la carga fallida no se ofrece
+      // guardar una lista vacía). Antes vivía en la barra
+      // superior siempre visible, también sin nada que
+      // guardar.
+      bottomNavigationBar:
+          (!_cargando && _dias.length == 7 && _hayCambios)
+              ? SafeArea(
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(
+                        AppEspacio.lg,
+                        AppEspacio.sm,
+                        AppEspacio.lg,
+                        AppEspacio.md),
+                    child: FilledButton(
+                      onPressed: _guardando ? null : _guardar,
+                      child: _guardando
+                          ? const SizedBox(
+                              width: 20,
+                              height: 20,
+                              child: CircularProgressIndicator(
+                                  strokeWidth: 2),
+                            )
+                          : const Text('Guardar horario'),
+                    ),
+                  ),
+                )
+              : null,
       body: _cargando
           ? const EstadoCargando(texto: 'Cargando horario…')
           // F3-12: sin caché y sin conexión el cuerpo quedaba
@@ -759,6 +917,57 @@ class _HorarioGymState extends State<HorarioGym> {
                         const ChipEstado.semantico(
                             texto: 'Sin conexión: copia guardada',
                             significado: SignificadoChip.alerta),
+                      ],
+                      // P-GES-61: el conflicto con la
+                      // versión del servidor, DECLARADO
+                      // antes de sobrescribir nada: la
+                      // copia del dueño sigue intacta y él
+                      // elige cuál manda.
+                      if (_conflictoServidor != null) ...[
+                        const SizedBox(height: AppEspacio.sm),
+                        Tarjeta(
+                          color:
+                              AppColores.alerta.withValues(alpha: 0.12),
+                          child: Column(
+                            crossAxisAlignment:
+                                CrossAxisAlignment.start,
+                            children: [
+                              Row(
+                                children: [
+                                  Icon(Icons.warning_amber_rounded,
+                                      color: AppColores.alertaTexto(
+                                          context)),
+                                  const SizedBox(
+                                      width: AppEspacio.sm),
+                                  const Expanded(
+                                    child: Text(
+                                      'El horario cambió en el '
+                                      'servidor mientras editabas. '
+                                      'Tu copia no se ha tocado.',
+                                      style: AppTexto.secundario,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: AppEspacio.sm),
+                              Row(
+                                children: [
+                                  TextButton(
+                                    onPressed: _usarVersionServidor,
+                                    child: const Text(
+                                        'Usar la del servidor'),
+                                  ),
+                                  TextButton(
+                                    onPressed: () => setState(() =>
+                                        _conflictoServidor = null),
+                                    child: const Text(
+                                        'Seguir con la mía'),
+                                  ),
+                                ],
+                              ),
+                            ],
+                          ),
+                        ),
                       ],
                       if (_errorGuardado != null) ...[
                         const SizedBox(height: AppEspacio.sm),

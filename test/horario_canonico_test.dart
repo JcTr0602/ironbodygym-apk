@@ -45,14 +45,18 @@ void main() {
           '');
     });
 
-    test('día abierto sin franjas completas cuenta como cerrado', () {
+    // P-GES-61: un día ABIERTO sin franjas completas es un
+    // horario INCOMPLETO, nunca «cerrado» (antes este test
+    // fijaba lo contrario; la pieza lo revoca).
+    test('día abierto sin franjas completas NO cuenta como cerrado',
+        () {
       final dias = [
         for (var i = 1; i <= 7; i++)
           _dia(i, 'D$i', a1: '06:00', c1: '12:00'),
       ];
       dias[6] = _dia(7, 'Domingo');
       expect(textoHorarioCanonico(dias),
-          'Lun–Sáb 06:00–12:00 · Dom cerrado');
+          'Lun–Sáb 06:00–12:00 · Dom abierto · horario incompleto');
     });
   });
 }
