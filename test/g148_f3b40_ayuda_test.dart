@@ -12,7 +12,14 @@ void main() {
     await t.pump(const Duration(milliseconds: 300));
     // Los grupos se pintan en orden en la lista: el primer
     // tema es operativo y existe un tema «Contacto» propio.
-    final temas = find.text('Tu trabajo diario');
+    // El finder se acota a la LISTA: «Tu trabajo diario»
+    // también vive en la fila fija de chips de temas (diseño
+    // previo, 1.30 D6: el test gestion130_oleada_d6 espera
+    // ese chip), así que sin acotar hay 2 candidatos — el
+    // titular de la lista es el que F3B-40 ordena primero.
+    final temas = find.descendant(
+        of: find.byType(ListView),
+        matching: find.text('Tu trabajo diario'));
     expect(temas, findsOneWidget);
     expect(find.text('Contacto'), findsWidgets);
     // «Lo Nuevo» existe y su tarjeta va tras la operativa:
