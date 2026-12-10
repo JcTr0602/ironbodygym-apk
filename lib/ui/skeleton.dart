@@ -127,6 +127,44 @@ class BloqueEsqueleto extends StatelessWidget {
   }
 }
 
+/// P-GES-92: envoltura de raíz de TODO esqueleto de
+/// pantalla — si ya hay un pulso ancestro (el esqueleto
+/// vive dentro de otra lista con su grupo), se hereda;
+/// si no, el esqueleto monta SU GrupoEsqueleto raíz.
+/// Antes solo tres esqueletos lo hacían y el resto latía
+/// con un controlador por línea (cada SkeletonLinea sin
+/// grupo monta el suyo): la pantalla respiraba
+/// desacompasada y con decenas de controladores.
+Widget conPulsoEsqueleto(BuildContext context, Widget child) =>
+    PulsoEsqueleto.de(context) != null
+        ? child
+        : GrupoEsqueleto(child: child);
+
+/// P-GES-92: variante de SECCIÓN segura para esqueletos
+/// dentro de otra lista — columna sin viewport propio
+/// (nada de ListView anidado) bajo el pulso único.
+class SkeletonSeccion extends StatelessWidget {
+  final int tarjetas;
+  const SkeletonSeccion({super.key, this.tarjetas = 2});
+
+  @override
+  Widget build(BuildContext context) {
+    return conPulsoEsqueleto(
+      context,
+      Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          for (var i = 0; i < tarjetas; i++) ...[
+            if (i > 0) const SizedBox(height: 8),
+            const SkeletonTarjeta(),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
 /// Una línea de skeleton con ancho configurable.
 class SkeletonLinea extends StatelessWidget {
   final double ancho;
@@ -296,14 +334,20 @@ class SkeletonDashboard extends StatelessWidget {
         SkeletonTarjeta(),
     ];
     if (enColumna) {
-      return const Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: piezas,
+      return conPulsoEsqueleto(
+        context,
+        const Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: piezas,
+        ),
       );
     }
-    return ListView(
-      padding: const EdgeInsets.all(AppEspacio.lg),
-      children: piezas,
+    return conPulsoEsqueleto(
+      context,
+      ListView(
+        padding: const EdgeInsets.all(AppEspacio.lg),
+        children: piezas,
+      ),
     );
   }
 }
@@ -316,7 +360,9 @@ class SkeletonPendiente extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Column(
+    return conPulsoEsqueleto(
+        context,
+        Column(
       children: [
         const Padding(
           padding: EdgeInsets.all(AppEspacio.md),
@@ -343,7 +389,7 @@ class SkeletonPendiente extends StatelessWidget {
           ),
         ),
       ],
-    );
+        ));
   }
 }
 
@@ -355,15 +401,18 @@ class SkeletonArqueo extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return ListView(
-      padding: const EdgeInsets.all(AppEspacio.lg),
-      children: const [
-        SkeletonTarjeta(),
-        SizedBox(height: 8),
-        SkeletonTarjeta(),
-        SizedBox(height: 8),
-        SkeletonTarjeta(),
-      ],
+    return conPulsoEsqueleto(
+      context,
+      ListView(
+        padding: const EdgeInsets.all(AppEspacio.lg),
+        children: const [
+          SkeletonTarjeta(),
+          SizedBox(height: 8),
+          SkeletonTarjeta(),
+          SizedBox(height: 8),
+          SkeletonTarjeta(),
+        ],
+      ),
     );
   }
 }
@@ -436,7 +485,9 @@ class SkeletonServicios extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return ListView(
+    return conPulsoEsqueleto(
+      context,
+      ListView(
       padding: const EdgeInsets.all(AppEspacio.lg),
       children: const [
         // Tarjeta del pomo: etiqueta, nombre, saldo y medidor.
@@ -526,7 +577,7 @@ class SkeletonServicios extends StatelessWidget {
           ),
         ),
       ],
-    );
+    ));
   }
 }
 
@@ -539,7 +590,9 @@ class SkeletonNomina extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return ListView(
+    return conPulsoEsqueleto(
+      context,
+      ListView(
       padding: const EdgeInsets.all(AppEspacio.lg),
       children: const [
         Tarjeta(
@@ -595,7 +648,7 @@ class SkeletonNomina extends StatelessWidget {
           ),
         ),
       ],
-    );
+    ));
   }
 }
 
@@ -711,7 +764,9 @@ class SkeletonPremiosBandeja extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return ListView(
+    return conPulsoEsqueleto(
+      context,
+      ListView(
       padding: const EdgeInsets.all(AppEspacio.lg),
       children: const [
         SkeletonLinea(ancho: double.infinity, alto: 13),
@@ -750,7 +805,7 @@ class SkeletonPremiosBandeja extends StatelessWidget {
         SizedBox(height: 12),
         SkeletonTarjeta(),
       ],
-    );
+    ));
   }
 }
 
@@ -762,7 +817,9 @@ class SkeletonPremiosDetalle extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return ListView(
+    return conPulsoEsqueleto(
+      context,
+      ListView(
       padding: const EdgeInsets.all(AppEspacio.lg),
       children: const [
         Row(
@@ -787,7 +844,7 @@ class SkeletonPremiosDetalle extends StatelessWidget {
         SizedBox(height: 8),
         SkeletonTarjeta(),
       ],
-    );
+    ));
   }
 }
 
@@ -802,7 +859,9 @@ class SkeletonAjustes extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return ListView(
+    return conPulsoEsqueleto(
+      context,
+      ListView(
       padding: const EdgeInsets.all(AppEspacio.lg),
       children: [
         for (var g = 0; g < grupos; g++) ...[
@@ -822,7 +881,7 @@ class SkeletonAjustes extends StatelessWidget {
           ),
         ],
       ],
-    );
+    ));
   }
 }
 
@@ -852,7 +911,9 @@ class SkeletonFicha extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return ListView(
+    return conPulsoEsqueleto(
+      context,
+      ListView(
       padding: const EdgeInsets.all(AppEspacio.lg),
       children: [
         Tarjeta(
@@ -919,6 +980,6 @@ class SkeletonFicha extends StatelessWidget {
         SizedBox(height: AppEspacio.md),
         SkeletonTarjeta(),
       ],
-    );
+    ));
   }
 }
