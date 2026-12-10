@@ -103,9 +103,7 @@ class FotoInvitadosInicio {
   /// F21: vencidos de los últimos 7 días (los de la línea
   /// plegada); sin lectura no hay línea (no se inventa).
   List<ReportePlus> vencidosRecientes(DateTime ahora) =>
-      vencidos == null
-          ? const []
-          : vencidosRecientesPlus(vencidos!, ahora);
+      vencidos == null ? const [] : vencidosRecientesPlus(vencidos!, ahora);
 
   /// ND7: todo en cero VERIFICADO — resumen leído, reportes
   /// leídos, vencidos leídos y ninguna cifra (ni la línea
@@ -113,9 +111,7 @@ class FotoInvitadosInicio {
   bool todoEnCeroVerificado(DateTime ahora) {
     final r = resumen;
     if (r == null || pendientes == null || vencidos == null) return false;
-    if (resumenSinVerificar ||
-        pendientesSinVerificar ||
-        vencidosSinVerificar) {
+    if (resumenSinVerificar || pendientesSinVerificar || vencidosSinVerificar) {
       return false;
     }
     return r.total == 0 &&
@@ -123,6 +119,13 @@ class FotoInvitadosInicio {
         r.plus == 0 &&
         r.plusPorVencer == 0 &&
         r.porExpirar == 0 &&
+        // F2D-20 (077-01): caducados y convertidos también
+        // cuentan — son cifras que la propia tarjeta pinta
+        // en la línea plegada; con alguna > 0 NO es «todo
+        // en orden». null = el servidor aún no los envía
+        // (tampoco se pintan: no afirman ni niegan).
+        (r.caducados ?? 0) == 0 &&
+        (r.convertidos ?? 0) == 0 &&
         reportes == 0 &&
         vencidosRecientes(ahora).isEmpty;
   }
@@ -141,7 +144,7 @@ class FotoInvitadosInicio {
 /// sostiene el bloque como foto, también sin verificar.
 /// Función pura.
 ({InvitadosConteos? resumen, bool deFoto, bool sinVerificar})
-    resolverResumenPaseInvitados({
+resolverResumenPaseInvitados({
   required InvitadosConteos? leido,
   required InvitadosConteos? previo,
   required bool previoDeFoto,
@@ -180,8 +183,7 @@ class CeldaInvitadosInicio {
 /// nuevos, Plus activos). Los reportes NO van en la
 /// rejilla: son la fila ancha protagonista sobre ella
 /// (D2). Las cifras en cero no producen celda (§3).
-List<CeldaInvitadosInicio> celdasInvitadosInicio(
-    FotoInvitadosInicio foto) {
+List<CeldaInvitadosInicio> celdasInvitadosInicio(FotoInvitadosInicio foto) {
   final r = foto.resumen;
   if (r == null) return const [];
   return [
@@ -238,15 +240,15 @@ class SegmentoPlegadoInvitados {
 /// no se inventan desde la página) y reportes vencidos
 /// recientes SOLO si hay. Sin segmentos, no hay línea.
 List<SegmentoPlegadoInvitados> segmentosPlegadosInvitados(
-    FotoInvitadosInicio foto, DateTime ahora) {
+  FotoInvitadosInicio foto,
+  DateTime ahora,
+) {
   final r = foto.resumen;
   final venc = foto.vencidosRecientes(ahora);
   return [
     if ((r?.caducados ?? 0) > 0)
       SegmentoPlegadoInvitados(
-        texto: r!.caducados == 1
-            ? '1 caducado'
-            : '${r.caducados} caducados',
+        texto: r!.caducados == 1 ? '1 caducado' : '${r.caducados} caducados',
         filtro: 'caducados',
       ),
     if ((r?.convertidos ?? 0) > 0)
@@ -288,8 +290,7 @@ String textoReportesPorConfirmar(FotoInvitadosInicio foto) {
 bool tarjetaInvitadosEnCargando({
   required bool esDueno,
   required bool tieneFoto,
-}) =>
-    esDueno && !tieneFoto;
+}) => esDueno && !tieneFoto;
 
 /// Pieza-2: la tarjeta «Invitados · App Plus» en estado
 /// CARGANDO — misma cabecera e identidad que la tarjeta
@@ -308,12 +309,14 @@ class TarjetaInvitadosPlusCargando extends StatelessWidget {
         children: [
           Row(
             children: [
-              Icon(Icons.workspace_premium_rounded,
-                  size: 22, color: AppColores.doradoPlusDe(context)),
+              Icon(
+                Icons.workspace_premium_rounded,
+                size: 22,
+                color: AppColores.doradoPlusDe(context),
+              ),
               const SizedBox(width: AppEspacio.sm),
               const Expanded(
-                child:
-                    Text('Invitados · App Plus', style: AppTexto.titulo),
+                child: Text('Invitados · App Plus', style: AppTexto.titulo),
               ),
             ],
           ),
@@ -360,11 +363,16 @@ class TarjetaInvitadosPlus extends StatelessWidget {
             constraints: const BoxConstraints(minHeight: 48),
             child: Padding(
               padding: const EdgeInsets.symmetric(
-                  horizontal: AppEspacio.lg, vertical: AppEspacio.sm),
+                horizontal: AppEspacio.lg,
+                vertical: AppEspacio.sm,
+              ),
               child: Row(
                 children: [
-                  Icon(Icons.workspace_premium_rounded,
-                      size: 20, color: AppColores.doradoPlusDe(context)),
+                  Icon(
+                    Icons.workspace_premium_rounded,
+                    size: 20,
+                    color: AppColores.doradoPlusDe(context),
+                  ),
                   const SizedBox(width: AppEspacio.sm),
                   const Expanded(
                     child: Text(
@@ -400,12 +408,14 @@ class TarjetaInvitadosPlus extends StatelessWidget {
               constraints: const BoxConstraints(minHeight: 48),
               child: Row(
                 children: [
-                  Icon(Icons.workspace_premium_rounded,
-                      size: 22, color: AppColores.doradoPlusDe(context)),
+                  Icon(
+                    Icons.workspace_premium_rounded,
+                    size: 22,
+                    color: AppColores.doradoPlusDe(context),
+                  ),
                   const SizedBox(width: AppEspacio.sm),
                   const Expanded(
-                    child: Text('Invitados · App Plus',
-                        style: AppTexto.titulo),
+                    child: Text('Invitados · App Plus', style: AppTexto.titulo),
                   ),
                   const Icon(Icons.chevron_right_rounded, size: 22),
                 ],
@@ -418,8 +428,7 @@ class TarjetaInvitadosPlus extends StatelessWidget {
             const SizedBox(height: AppEspacio.sm),
             Material(
               key: const ValueKey('invitados-inicio-reportes'),
-              color: AppColores.doradoPlusDe(context)
-                  .withValues(alpha: 0.12),
+              color: AppColores.doradoPlusDe(context).withValues(alpha: 0.12),
               borderRadius: BorderRadius.circular(AppRadio.md),
               child: InkWell(
                 borderRadius: BorderRadius.circular(AppRadio.md),
@@ -428,24 +437,28 @@ class TarjetaInvitadosPlus extends StatelessWidget {
                   constraints: const BoxConstraints(minHeight: 48),
                   child: Padding(
                     padding: const EdgeInsets.symmetric(
-                        horizontal: AppEspacio.md,
-                        vertical: AppEspacio.sm),
+                      horizontal: AppEspacio.md,
+                      vertical: AppEspacio.sm,
+                    ),
                     child: Row(
                       children: [
-                        Icon(Icons.fact_check_rounded,
-                            size: 20,
-                            color: AppColores.doradoPlusDe(context)),
+                        Icon(
+                          Icons.fact_check_rounded,
+                          size: 20,
+                          color: AppColores.doradoPlusDe(context),
+                        ),
                         const SizedBox(width: AppEspacio.sm),
                         Expanded(
                           child: Text(
                             textoReportesPorConfirmar(foto),
                             style: AppTexto.conTabulares(
-                                AppTexto.cuerpo.copyWith(
-                                    fontWeight: FontWeight.w700)),
+                              AppTexto.cuerpo.copyWith(
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
                           ),
                         ),
-                        const Icon(Icons.chevron_right_rounded,
-                            size: 20),
+                        const Icon(Icons.chevron_right_rounded, size: 20),
                       ],
                     ),
                   ),
@@ -491,14 +504,14 @@ class TarjetaInvitadosPlus extends StatelessWidget {
                         : onAbrirReportes(),
                     child: Padding(
                       padding: const EdgeInsets.symmetric(
-                          horizontal: AppEspacio.xs,
-                          vertical: AppEspacio.xs),
+                        horizontal: AppEspacio.xs,
+                        vertical: AppEspacio.xs,
+                      ),
                       child: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
                           Text(s.texto, style: AppTexto.secundario),
-                          const Icon(Icons.chevron_right_rounded,
-                              size: 16),
+                          const Icon(Icons.chevron_right_rounded, size: 16),
                         ],
                       ),
                     ),
@@ -512,21 +525,46 @@ class TarjetaInvitadosPlus extends StatelessWidget {
             Text(
               'Sin conexión: cifras de la última foto guardada.',
               style: AppTexto.metadato.copyWith(
-                  color: AppColores.textoSecundario(context)),
+                color: AppColores.textoSecundario(context),
+              ),
             ),
           ],
-          // C1/C2: cada fuente fallida, nombrada con su
-          // reintento — ningún cero disfrazado.
-          if (foto.resumenSinVerificar)
-            _lineaSinVerificar('Invitados: sin verificar'),
-          if (foto.pendientesSinVerificar)
-            _lineaSinVerificar('Reportes por confirmar: sin verificar'),
-          if (foto.vencidosSinVerificar)
-            _lineaSinVerificar('Reportes vencidos: sin verificar'),
+          // F2D-20 (077-02): el fallo de sincronización se
+          // dice UNA vez — antes cada fuente fallida pintaba
+          // su propia línea con su propio «Reintentar» y el
+          // mismo fallo podía decirse hasta cuatro veces en
+          // la tarjeta. Una sola línea nombra las fuentes
+          // afectadas (o «aún sin datos» si ninguna se leyó
+          // nunca, 077-06) y ofrece UN reintento.
+          if (_fuentesSinVerificar.isNotEmpty)
+            _lineaSinVerificar(_textoSinVerificar),
         ],
       ),
     );
   }
+
+  /// F2D-20 (077-02/077-06): las fuentes que no se pudieron
+  /// verificar en el último pase (o que nunca se leyeron).
+  List<String> get _fuentesSinVerificar => [
+    if (foto.resumenSinVerificar || foto.resumen == null) 'invitados',
+    if (foto.pendientesSinVerificar || foto.pendientes == null)
+      'reportes por confirmar',
+    if (foto.vencidosSinVerificar || foto.vencidos == null) 'reportes vencidos',
+  ];
+
+  String get _textoSinVerificar {
+    if (foto.resumen == null &&
+        foto.pendientes == null &&
+        foto.vencidos == null) {
+      return 'Invitados y Plus: aún sin datos';
+    }
+    return 'Sin verificar: ${_fuentesSinVerificar.join(' · ')}';
+  }
+
+  /// F2D-20 (077-05): las cifras sostenidas por foto o sin
+  /// verificar NO se pintan con la autoridad de las
+  /// verificadas: van atenuadas en su propia celda.
+  bool get _cifrasAtenuadas => foto.resumenSinVerificar || foto.resumenDeFoto;
 
   Widget _celda(BuildContext context, CeldaInvitadosInicio celda) {
     return Material(
@@ -553,14 +591,26 @@ class TarjetaInvitadosPlus extends StatelessWidget {
                   child: Text(
                     celda.valorTxt,
                     maxLines: 1,
+                    // F2D-20 (077-05): cifra de foto o sin
+                    // verificar → atenuada en la celda.
                     style: AppTexto.conTabulares(
-                        AppTexto.displayPequeno.copyWith(
-                            fontWeight: FontWeight.w700)),
+                      AppTexto.displayPequeno.copyWith(
+                        fontWeight: FontWeight.w700,
+                        color: _cifrasAtenuadas
+                            ? AppColores.textoSecundario(context)
+                            : null,
+                      ),
+                    ),
                   ),
                 ),
                 const SizedBox(height: 2),
-                Text(celda.etiqueta,
-                    style: AppTexto.secundario, maxLines: 2),
+                Text(
+                  _cifrasAtenuadas
+                      ? '${celda.etiqueta} · sin verificar'
+                      : celda.etiqueta,
+                  style: AppTexto.secundario,
+                  maxLines: 2,
+                ),
               ],
             ),
           ),
@@ -574,8 +624,11 @@ class TarjetaInvitadosPlus extends StatelessWidget {
       padding: const EdgeInsets.only(top: AppEspacio.sm),
       child: Row(
         children: [
-          const Icon(Icons.cloud_off_rounded,
-              size: 16, color: AppColores.alerta),
+          const Icon(
+            Icons.cloud_off_rounded,
+            size: 16,
+            color: AppColores.alerta,
+          ),
           const SizedBox(width: AppEspacio.xs),
           Expanded(child: Text(texto, style: AppTexto.secundario)),
           TextButton(
