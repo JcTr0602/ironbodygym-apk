@@ -52,6 +52,11 @@ class DialogoConfigurarPinState extends State<DialogoConfigurarPin> {
   String? _errorPin1;
   String? _errorPin2;
 
+  // 1.48 (F2D-35 · 085-06): el error del PIN ACTUAL también
+  // vive en su campo (antes era un snack transitorio y el
+  // campo ni lo recibía ni lo limpiaba al teclear).
+  String? _errorActual;
+
   // ARGON-138 P2-B2: guarda anti-doble-toque durante la
   // verificación asíncrona del PIN actual — con los
   // botones vivos durante el await, un segundo toque
@@ -79,9 +84,11 @@ class DialogoConfigurarPinState extends State<DialogoConfigurarPin> {
     if (!widget.tienePin || widget.pinDanado) return true;
     final okPin = await widget.verificarActual(_c0.text.trim());
     if (!okPin) {
+      // 1.48 (F2D-35 · 085-06/085-18): el fallo se dice EN
+      // EL CAMPO, con su punto final, y se limpia al
+      // teclear (onChanged del campo), como en el login.
       if (mounted) {
-        mostrarSnack(context, 'PIN actual incorrecto',
-            significado: SignificadoChip.alerta);
+        setState(() => _errorActual = 'PIN actual incorrecto.');
       }
       return false;
     }
@@ -103,12 +110,16 @@ class DialogoConfigurarPinState extends State<DialogoConfigurarPin> {
           // Y2 (D-01): el daño se explica en lenguaje
           // sencillo y se ofrece la reparación directa.
           if (widget.pinDanado) ...[
+            // 1.48 (F2D-35 · 085-05): la explicación CRÍTICA
+            // de la reparación no va en estilo secundario:
+            // es el cuerpo del diálogo, lo que decide si el
+            // usuario entiende por qué no se pide su PIN.
             const Text(
               'El PIN guardado en este teléfono está dañado '
               'por un error de una versión anterior y no se '
               'puede comprobar. Crea un PIN nuevo o quítalo: '
               'no hace falta el PIN actual.',
-              style: AppTexto.secundario,
+              style: AppTexto.cuerpo,
             ),
             const SizedBox(height: 8),
           ],
@@ -130,7 +141,17 @@ class DialogoConfigurarPinState extends State<DialogoConfigurarPin> {
               formateadores: [
                 FilteringTextInputFormatter.digitsOnly
               ],
+              // 1.48 (F2D-35 · 085-06/085-07): error en el
+              // campo, que se limpia al teclear; el ojo de
+              // mostrar/ocultar lo aporta CampoTexto con
+              // obscure (como la contraseña del login).
               obscure: true,
+              errorText: _errorActual,
+              onChanged: (_) {
+                if (_errorActual != null) {
+                  setState(() => _errorActual = null);
+                }
+              },
             ),
           if (widget.tienePin && !widget.pinDanado)
             const SizedBox(height: 8),
@@ -145,6 +166,11 @@ class DialogoConfigurarPinState extends State<DialogoConfigurarPin> {
             ],
             obscure: true,
             errorText: _errorPin1,
+            onChanged: (_) {
+              if (_errorPin1 != null) {
+                setState(() => _errorPin1 = null);
+              }
+            },
           ),
           const SizedBox(height: 8),
           CampoTexto(
@@ -158,12 +184,27 @@ class DialogoConfigurarPinState extends State<DialogoConfigurarPin> {
             ],
             obscure: true,
             errorText: _errorPin2,
+            onChanged: (_) {
+              if (_errorPin2 != null) {
+                setState(() => _errorPin2 = null);
+              }
+            },
           ),
         ],
       ),
       acciones: [
         if (widget.tienePin)
-          TextButton(
+          // 1.48 (F2D-35 · 085-04): «Quitar PIN» ya no se
+          // ejecuta al instante tras verificar: pide su
+          // confirmación como destructiva (DialogoApp con
+          // peligro) y pesa como tal (BotonPeligro de la
+          // casa, no un TextButton rojo suelto).
+          BotonPeligro(
+            texto: 'Quitar PIN',
+            icono: null,
+            expandido: false,
+            cargando: _procesando,
+            textoCargando: 'Comprobando…',
             onPressed: _procesando
                 ? null
                 : () async {
@@ -172,6 +213,19 @@ class DialogoConfigurarPinState extends State<DialogoConfigurarPin> {
                       if (!await _verificarActualSiAplica()) {
                         return;
                       }
+                      if (!mounted) return;
+                      final confirmado = await DialogoApp.confirmar(
+                        context,
+                        titulo: 'Quitar PIN',
+                        mensaje: 'Se quitará el PIN de este '
+                            'teléfono: la app dejará de pedirlo '
+                            'al volver. Podrás crear otro cuando '
+                            'quieras en Ajustes.',
+                        aceptar: 'Quitar PIN',
+                        peligro: true,
+                        icono: Icons.lock_open_rounded,
+                      );
+                      if (!confirmado) return;
                       await widget.quitarPinActual();
                       if (mounted) {
                         Navigator.pop(context,
@@ -183,8 +237,6 @@ class DialogoConfigurarPinState extends State<DialogoConfigurarPin> {
                       }
                     }
                   },
-            child: const Text('Quitar PIN',
-                style: TextStyle(color: AppColores.error)),
           ),
         TextButton(
             // G-A-04 (1.39): Cancelar también se deshabilita
@@ -195,7 +247,21 @@ class DialogoConfigurarPinState extends State<DialogoConfigurarPin> {
                 ? null
                 : () => Navigator.pop(context),
             child: const Text('Cancelar')),
-        ElevatedButton(
+        // 1.48 (F2D-35 · 085-05/085-12/085-13): la primaria
+        // es BotonPrimario de la casa (fuera el
+        // ElevatedButton manual naranja/blanco), se llama
+        // como su acción en cada modo («Crear PIN nuevo» al
+        // reparar/crear, no un «Guardar» genérico) y su
+        // carga se NOMBRA y congela el diálogo.
+        BotonPrimario(
+            texto: widget.pinDanado
+                ? 'Crear PIN nuevo'
+                : widget.tienePin
+                    ? 'Guardar PIN nuevo'
+                    : 'Crear PIN',
+            expandido: false,
+            cargando: _procesando,
+            textoCargando: 'Comprobando…',
             onPressed: _procesando
                 ? null
                 : () async {
@@ -230,15 +296,7 @@ class DialogoConfigurarPinState extends State<DialogoConfigurarPin> {
                         setState(() => _procesando = false);
                       }
                     }
-                  },
-            style: ElevatedButton.styleFrom(
-              backgroundColor: AppColores.naranja,
-              foregroundColor: Colors.white,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(AppRadio.md),
-              ),
-            ),
-            child: const Text('Guardar')),
+                  }),
       ],
     );
   }
