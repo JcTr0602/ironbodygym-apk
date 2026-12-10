@@ -279,6 +279,29 @@ class _AuditoriaSilenciosaScreenState
     } catch (_) {}
     if (mounted) {
       setState(() => _casos.removeWhere((x) => x.huella == c.huella));
+      // F2F-10 (106-03): marcar revisado BORRA el caso de
+      // forma persistente: se ofrece DESHACER en el aviso
+      // (antes un IconButton sin texto lo borraba en
+      // silencio, sin confirmación ni vuelta atrás).
+      mostrarSnack(context, 'Caso marcado como revisado',
+          significado: SignificadoChip.exito,
+          accion: 'Deshacer',
+          alAccion: () => _desmarcarRevisado(c));
+    }
+  }
+
+  /// F2F-10 (106-03): revierte la marca de revisado y el
+  /// caso vuelve a la lista.
+  Future<void> _desmarcarRevisado(_Caso c) async {
+    _revisadas = {..._revisadas}..remove(c.huella);
+    try {
+      await LocalDb.instance.setMeta(
+          'anomalias_revisadas', jsonEncode(_revisadas.toList()));
+    } catch (_) {}
+    if (mounted) {
+      setState(() {
+        if (!_casos.any((x) => x.huella == c.huella)) _casos.add(c);
+      });
     }
   }
 
@@ -470,7 +493,9 @@ class _AuditoriaSilenciosaScreenState
             ? 'Edición pendiente de comprobación: ${descripcionOp('${op['tipo']}')}'
             : 'Edición sin respaldo: ${descripcionOp('${op['tipo']}')}',
         'Por ${_nombreEntrenador(tid)} · ${etiquetaEstadoOp('${op['estado']}')} · '
-            '${respaldoNoVerificable ? 'no se pudo comprobar si tiene ajuste de caja en ±${_Umbrales.ajusteVentanaHoras}h' : 'sin ajuste de caja en ±${_Umbrales.ajusteVentanaHoras}h'}',
+            // F2F-10 (106-22): sin jerga «±24h»: la ventana
+            // se dice en palabras.
+            '${respaldoNoVerificable ? 'no se pudo comprobar si hay ajuste de caja en las ${_Umbrales.ajusteVentanaHoras} h alrededor' : 'sin ajuste de caja en las ${_Umbrales.ajusteVentanaHoras} h alrededor'}',
         ts.length >= 10 ? ts.substring(0, 10) : '',
         idFuente: '${op['op_uuid'] ?? ''}',
         clienteId: clienteIdEdicion,
@@ -499,7 +524,8 @@ class _AuditoriaSilenciosaScreenState
         _casos.add(_Caso(
           'sin_sync',
           'Sin sincronizar hace $dias días',
-          'Último pull exitoso: ${fmtFecha(ultimo.substring(0, 10))}',
+          // F2F-10 (106-22): «pull» no se le dice al dueño.
+          'Última sincronización recibida: ${fmtFecha(ultimo.substring(0, 10))}',
           ultimo.substring(0, 10),
           // El hecho fuente es el último pull: si el
           // teléfono vuelve a sincronizar y se vuelve a
@@ -726,8 +752,16 @@ class _AuditoriaSilenciosaScreenState
                                                   .textoSecundario(
                                                       context),
                                             )),
-                                        if (c.fecha.isNotEmpty)
-                                          Text(c.fecha,
+                                        // F2F-10 (106-04):
+                                        // fecha con fmtFecha
+                                        // como en Persona (antes
+                                        // ISO crudo) y sin
+                                        // duplicar la del caso
+                                        // sin_sync, que ya la
+                                        // trae en su detalle.
+                                        if (c.fecha.isNotEmpty &&
+                                            c.tipo != 'sin_sync')
+                                          Text(fmtFecha(c.fecha),
                                               style: AppTexto
                                                   .etiqueta
                                                   .copyWith(
@@ -738,10 +772,14 @@ class _AuditoriaSilenciosaScreenState
                                       ],
                                     ),
                                   ),
-                                  IconButton(
-                                    icon: const Icon(Icons
-                                        .check_circle_outline_rounded),
-                                    tooltip: 'Ya revisado',
+                                  // F2F-10 (106-03): la
+                                  // acción se LEE, no es un
+                                  // icono sin texto.
+                                  TextButton.icon(
+                                    icon: const Icon(
+                                        Icons.check_circle_outline_rounded,
+                                        size: 18),
+                                    label: const Text('Ya revisado'),
                                     onPressed: () =>
                                         _marcarRevisado(c),
                                   ),
