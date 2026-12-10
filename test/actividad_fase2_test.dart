@@ -72,14 +72,24 @@ void main() {
       expect(r.$2, isFalse);
     });
 
-    test('previo 0 muestra guion (evita ÷0)', () {
+    // F2F-06 (102-12): sin base no hay comparativa que
+    // pintar: cadena vacía (antes «— vs ayer» se pintaba
+    // como si comparara algo) y 0 % no es subida.
+    test('previo 0: sin comparativa (evita ÷0)', () {
       final r = textoComparativa(500, 0, 'ayer');
-      expect(r.$1, '— vs ayer');
+      expect(r.$1, '');
+      expect(r.$2, isNull);
     });
 
-    test('cero vs cero', () {
+    test('cero vs cero: sin comparativa', () {
       final r = textoComparativa(0, 0, 'mes anterior');
-      expect(r.$1, '— vs mes anterior');
+      expect(r.$1, '');
+    });
+
+    test('sin cambio: flecha neutra, sin éxito', () {
+      final r = textoComparativa(1000, 1000, 'ayer');
+      expect(r.$1, '→ 0% vs ayer');
+      expect(r.$2, isNull);
     });
   });
 

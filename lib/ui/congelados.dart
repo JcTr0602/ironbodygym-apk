@@ -247,34 +247,25 @@ class _CongeladosScreenState extends State<CongeladosScreen> {
                                 child: Tarjeta(
                                   padding: EdgeInsets.zero,
                                   child: ListTile(
-                                    // (1.36 H-B4 136-890) la
-                                    // navegación vive en el
-                                    // avatar y el título; la
-                                    // tarjeta entera ya no
-                                    // navega (Descongelar es la
-                                    // acción secundaria, aparte
-                                    // y confirmada).
-                                    leading: InkWell(
-                                      borderRadius:
-                                          BorderRadius.circular(24),
-                                      onTap: () => _abrirFicha(id),
-                                      child: CircleAvatar(
-                                        backgroundColor:
-                                            AppColores.info
-                                                .withValues(
-                                                    alpha: 0.15),
-                                        child: const Icon(
-                                          Icons.ac_unit_rounded,
-                                          color: AppColores.info,
-                                        ),
+                                    // F2F-24 (114-06, ALTA): la fila
+                                    // ENTERA abre la ficha — antes solo
+                                    // el avatar (40 dp) y el título eran
+                                    // tocables y el flujo principal de
+                                    // la pantalla dependía de dianas
+                                    // <48 dp. «Descongelar» sigue aparte
+                                    // en el trailing, con su confirmación.
+                                    onTap: () => _abrirFicha(id),
+                                    leading: CircleAvatar(
+                                      backgroundColor: AppColores.info
+                                          .withValues(alpha: 0.15),
+                                      child: const Icon(
+                                        Icons.ac_unit_rounded,
+                                        color: AppColores.info,
                                       ),
                                     ),
-                                    title: InkWell(
-                                      onTap: () => _abrirFicha(id),
-                                      child: Text(
-                                        '${c['nombre'] ?? ''}',
-                                        style: AppTexto.subtitulo,
-                                      ),
+                                    title: Text(
+                                      '${c['nombre'] ?? ''}',
+                                      style: AppTexto.subtitulo,
                                     ),
                                     subtitle: Text(
                                       _subtituloPausa(c, id),

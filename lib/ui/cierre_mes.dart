@@ -171,6 +171,18 @@ class _CierreMesScreenState extends State<CierreMesScreen> {
   Future<void> _confirmarManual(PasoCierreMes paso) async {
     // (136-776) guarda síncrona antes del primer await.
     if (_operando) return;
+    // F2F-21 (112-17): confirmar un paso manual pesa como lo que
+    // cuesta — pide confirmación antes de escribir la constancia
+    // (el cierre del mes ya se hace deslizando).
+    final ok = await DialogoApp.confirmar(
+      context,
+      titulo: 'Confirmar paso',
+      mensaje: '¿Confirmas que ya hiciste este paso? '
+          '«${paso.titulo}» quedará marcado como verificado '
+          'en la constancia del cierre.',
+      aceptar: 'Confirmar paso',
+    );
+    if (ok != true || !mounted) return;
     _operando = true;
     try {
       await confirmarPasoCierreMes(_pref, paso.id);
@@ -235,8 +247,13 @@ class _CierreMesScreenState extends State<CierreMesScreen> {
     if (!AuthService().isOwner) {
       return Scaffold(
           appBar: appBarIron(context, 'Cierre guiado'),
-          body: const Center(
-              child: Text('El cierre de mes es solo del dueño.')));
+          // F2F-21 (112-13): acceso con el componente de la casa,
+          // como en Compras — no un Center+Text artesanal.
+          body: const EstadoVacio(
+            icono: Icons.lock_rounded,
+            titulo: 'Solo el dueño',
+            subtitulo: 'El cierre de mes es solo del dueño.',
+          ));
     }
     final e = _estado;
     return Scaffold(
@@ -284,15 +301,32 @@ class _CierreMesScreenState extends State<CierreMesScreen> {
                       Expanded(
                         // 1.36 H-B3 (136-815): tocar el mes
                         // abre el selector directo YYYY-MM.
-                        child: InkWell(
-                          onTap: _elegirMesDirecto,
-                          child: Padding(
-                            padding: const EdgeInsets.symmetric(
-                                vertical: AppEspacio.sm),
-                            child: Text(
-                              'Cierre de ${_nombreMes}',
-                              style: AppTexto.titulo,
-                              textAlign: TextAlign.center,
+                        child: Semantics(
+                          // F2F-21 (112-14): el mes se anuncia como
+                          // botón («Elegir mes») y se toca con la
+                          // altura mínima de la casa.
+                          button: true,
+                          label: 'Elegir mes',
+                          child: InkWell(
+                            onTap: _elegirMesDirecto,
+                            child: ConstrainedBox(
+                              constraints:
+                                  const BoxConstraints(minHeight: 48),
+                              child: Row(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                children: [
+                                  Flexible(
+                                    child: Text(
+                                      'Cierre de ${_nombreMes}',
+                                      style: AppTexto.titulo,
+                                      textAlign: TextAlign.center,
+                                    ),
+                                  ),
+                                  const SizedBox(width: AppEspacio.sm),
+                                  const Icon(Icons.edit_calendar_rounded,
+                                      size: 18),
+                                ],
+                              ),
                             ),
                           ),
                         ),
@@ -321,7 +355,14 @@ class _CierreMesScreenState extends State<CierreMesScreen> {
                                 'ofrece cerrarlo otra vez.'
                             : '${e.verificados} de ${e.pasos.length} '
                                 'pasos verificados.',
-                    style: AppTexto.secundario,
+                    // F2F-21 (112-19): la constancia inválida lleva
+                    // señal de alerta; el resto, el secundario de
+                    // siempre.
+                    style: e.cerradoEn == null && e.constanciaInvalida
+                        ? AppTexto.secundario.copyWith(
+                            color: AppColores.alertaTexto(context),
+                            fontWeight: FontWeight.w700)
+                        : AppTexto.secundario,
                     textAlign: TextAlign.center,
                   ),
                   const SizedBox(height: AppEspacio.lg),
@@ -378,7 +419,10 @@ class _CierreMesScreenState extends State<CierreMesScreen> {
             // 1.36 H-B3 (136-815): la checklist COMPLETA de
             // bloqueos (el detalle solo resume) y la hora de
             // confirmación de los pasos manuales.
-            if (paso.bloqueos.length > 1) ...[
+            // F2F-21 (112-18): un solo bloqueo también pinta la
+            // checklist (antes length > 1 la ocultaba, contra el
+            // propio comentario de este bloque).
+            if (paso.bloqueos.isNotEmpty) ...[
               const SizedBox(height: AppEspacio.sm),
               for (final b in paso.bloqueos)
                 Padding(
@@ -430,9 +474,11 @@ class _CierreMesScreenState extends State<CierreMesScreen> {
                     _estado?.cerradoEn == null)
                   FilledButton(
                     onPressed: () => _confirmarManual(paso),
+                    // F2F-21 (112-17): la etiqueta nombra QUÉ se
+                    // confirma, no un «ya» sin sustantivo.
                     child: Text(paso.id == 'nomina'
-                        ? 'Ya la revisé'
-                        : 'Ya lo exporté'),
+                        ? 'Ya revisé la nómina'
+                        : 'Ya exporté el respaldo'),
                   ),
               ],
             ),

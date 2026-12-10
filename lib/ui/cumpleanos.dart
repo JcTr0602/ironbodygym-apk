@@ -842,7 +842,9 @@ class _CumpleanosScreenState extends State<CumpleanosScreen>
     }
     if (!ok) {
       if (mounted) {
-        mostrarSnack(context, 'Regalo aplicado. No se pudo abrir WhatsApp.', significado: SignificadoChip.exito);
+        // F2F-30 (117-20): el fallo de WhatsApp va en error,
+        // como al felicitar — no en éxito.
+        mostrarSnack(context, 'Regalo aplicado. No se pudo abrir WhatsApp.', significado: SignificadoChip.error);
       }
       return;
     }
@@ -891,6 +893,8 @@ class _CumpleanosScreenState extends State<CumpleanosScreen>
   String _etiqueta(Map<String, dynamic> c, {bool? mesEnCurso}) {
     final hoy = ahoraHabana();
     final dia = c['_dia'] as int? ?? 0;
+    // F2F-30 (117-22): sin día conocido no se pinta «Día 0».
+    if (dia <= 0) return 'Sin fecha';
     if (mesEnCurso == false) {
       return c['_paso'] == true ? 'Ya cumplió' : 'Día $dia';
     }
@@ -999,10 +1003,17 @@ class _CumpleanosScreenState extends State<CumpleanosScreen>
             onPressed: () => _moverMes(-1),
           ),
           Expanded(
-            child: InkWell(
+            child: Semantics(
+              // F2F-30 (117-24): el centro del selector se anuncia
+              // como botón y se toca a 48 dp.
+              button: true,
+              label: 'Elegir mes y año',
+              child: InkWell(
               borderRadius: BorderRadius.circular(AppRadio.md),
               onTap: _elegirMes,
-              child: Padding(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(minHeight: 48),
+                child: Padding(
                 padding: const EdgeInsets.symmetric(
                     vertical: AppEspacio.sm),
                 child: Row(
@@ -1020,6 +1031,8 @@ class _CumpleanosScreenState extends State<CumpleanosScreen>
                         size: 20),
                   ],
                 ),
+                ),
+              ),
               ),
             ),
           ),
@@ -1065,13 +1078,13 @@ class _CumpleanosScreenState extends State<CumpleanosScreen>
                 : _falloCarga
                     // 1.26 (BAJA): la carga fallida NO es «sin
                     // cumpleaños»: se dice y se deja reintentar.
-                    ? EstadoVacio(
-                        icono: Icons.cloud_off_rounded,
-                        titulo: 'No se pudieron cargar los cumpleaños.',
-                        subtitulo:
-                            'Revisa los datos del teléfono y vuelve a intentarlo.',
-                        textoAccion: 'Reintentar',
-                        onAccion: _cargar,
+                    // F2F-30 (117-11): el fallo es EstadoError (como
+                    // en Fiados), no un vacío genérico sin causa.
+                    ? EstadoError(
+                        titulo: 'No se pudieron cargar los cumpleaños',
+                        detalle: 'La lectura de los datos de este '
+                            'teléfono falló. Reinténtalo.',
+                        onReintentar: _cargar,
                       )
                     : TabBarView(
                     controller: _tabs,
@@ -1241,7 +1254,18 @@ class _CumpleanosScreenState extends State<CumpleanosScreen>
               mainAxisSize: MainAxisSize.min,
               children: [
                 // Check "Felicitado" con su propia área táctil.
-                InkWell(
+                // F2F-30 (117-16): con tooltip y anuncio semántico
+                // (antes era un icono mudo que duplicaba el chip).
+                Tooltip(
+                  message: felicitado
+                      ? 'Quitar marca de felicitado'
+                      : 'Marcar felicitado',
+                  child: Semantics(
+                    button: true,
+                    label: felicitado
+                        ? 'Quitar marca de felicitado'
+                        : 'Marcar felicitado',
+                    child: InkWell(
                   borderRadius: BorderRadius.circular(AppRadio.lg),
                   // N141-06-03: la marca nace en la tarjeta
                   // que se tocó: en la pestaña del mes la
@@ -1261,6 +1285,8 @@ class _CumpleanosScreenState extends State<CumpleanosScreen>
                           : AppColores.textoSecundario(context),
                     ),
                   ),
+                    ),
+                  ),
                 ),
                 // Botón Felicitar (wa.me).
                 IconButton(
@@ -1269,11 +1295,16 @@ class _CumpleanosScreenState extends State<CumpleanosScreen>
                   tooltip: tieneTelefono
                       ? 'Felicitar por WhatsApp'
                       : 'Agregar teléfono',
-                  icon: Icon(Icons.chat_rounded,
+                  // F2F-30 (117-17): sin teléfono el icono es el de
+                  // teléfono y a color pleno — el mismo chat en gris
+                  // al 0.4 no distinguía la acción (<3:1).
+                  icon: Icon(
+                      tieneTelefono
+                          ? Icons.chat_rounded
+                          : Icons.phone_rounded,
                       color: tieneTelefono
                           ? AppColores.whatsapp
-                          : AppColores.textoSecundario(context)
-                              .withValues(alpha: 0.4)),
+                          : AppColores.textoSecundario(context)),
                   onPressed: tieneTelefono
                       ? () => _felicitar(c)
                       : () => _agregarTelefono(c),

@@ -8,6 +8,8 @@
 library;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../auth.dart';
 import '../config.dart';
@@ -98,9 +100,12 @@ class _AyudaScreenState extends State<AyudaScreen> {
         hijos.add(_Seccion(
           s.titulo,
           s.texto,
-          // 136-1034: la key lleva la consulta NORMALIZADA:
-          // cada búsqueda distinta re-expande la sección.
-          key: ValueKey('ayuda-${s.titulo}-$q'),
+          // F2F-12 (107-09): la key distingue SOLO buscar/
+          // no buscar: al REFINAR la consulta la sección no
+          // se recrea y no se re-expande contra el cierre
+          // manual del usuario (antes la key llevaba la
+          // consulta y cada tecla la re-expandía).
+          key: ValueKey('ayuda-${s.titulo}-$buscando'),
           icono: s.icono,
           color: s.color,
           expandida: buscando,
@@ -134,28 +139,22 @@ class _AyudaScreenState extends State<AyudaScreen> {
         ),
       );
     }
-    if (buscando) {
+    if (buscando && resultados == 0) {
       hijos.insert(
         0,
-        resultados == 0
-            ? EstadoVacio(
-                icono: Icons.search_off_rounded,
-                titulo: 'Sin resultados',
-                subtitulo:
-                    'Nada en la ayuda coincide con «$_consulta». '
-                    'Prueba con otra palabra.')
-            : Padding(
-                padding:
-                    const EdgeInsets.only(bottom: AppEspacio.sm),
-                child: Text(
-                    '$resultados resultado${resultados == 1 ? '' : 's'}',
-                    style: AppTexto.metadato.copyWith(
-                        color: AppColores.textoSecundario(
-                            context))),
-              ),
+        EstadoVacio(
+            icono: Icons.search_off_rounded,
+            titulo: 'Sin resultados',
+            subtitulo:
+                'Nada en la ayuda coincide con «$_consulta». '
+                'Prueba con otra palabra.'),
       );
     } else {
-      hijos.insert(0, _novedadesCard(context));
+      // F2F-12 (107-03): «Lo Nuevo» va DESPUÉS de la ayuda
+      // operativa (es decisión de la casa que el changelog
+      // se vea, pero no tapando las instrucciones de trabajo
+      // al abrir la pantalla).
+      hijos.add(_novedadesCard(context));
       hijos.add(Padding(
         padding:
             const EdgeInsets.symmetric(vertical: AppEspacio.md),
@@ -187,12 +186,28 @@ class _AyudaScreenState extends State<AyudaScreen> {
             padding: const EdgeInsets.fromLTRB(
                 AppEspacio.lg, AppEspacio.sm, AppEspacio.lg,
                 AppEspacio.xs),
-            child: CampoTexto(
-              controller: _buscador,
-              hint: 'Buscar en la ayuda…',
-              icono: Icons.search_rounded,
-              // 136-1034: sin trim por tecla.
-              onChanged: (v) => setState(() => _consulta = v),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                CampoTexto(
+                  controller: _buscador,
+                  hint: 'Buscar en la ayuda…',
+                  icono: Icons.search_rounded,
+                  // 136-1034: sin trim por tecla.
+                  onChanged: (v) => setState(() => _consulta = v),
+                ),
+                // F2F-12 (107-06): el conteo de resultados va
+                // AQUÍ, junto al buscador que lo produce.
+                if (buscando)
+                  Padding(
+                    padding: const EdgeInsets.only(top: AppEspacio.xs),
+                    child: Text(
+                        '$resultados resultado${resultados == 1 ? '' : 's'}',
+                        style: AppTexto.metadato.copyWith(
+                            color:
+                                AppColores.textoSecundario(context))),
+                  ),
+              ],
             ),
           ),
           SingleChildScrollView(
@@ -342,40 +357,41 @@ class _AyudaScreenState extends State<AyudaScreen> {
                                     horizontal: AppEspacio.sm,
                                     vertical: 2),
                             decoration: BoxDecoration(
-                              color: AppColores.naranja
-                                  .withValues(alpha: 0.15),
+                              color: AppColores.carbonProfundo,
                               borderRadius:
-                                  BorderRadius.circular(AppRadio.md),
+                                  BorderRadius.circular(AppRadio.chip),
                             ),
                             child: Text('v${n.version}',
-                                style: AppTexto.metadato.copyWith(color: AppColores.textoNaranja(context), fontWeight: FontWeight.bold)),
+                                style: AppTexto.secundario.copyWith(color: Colors.white, fontWeight: FontWeight.bold)),
                           ),
                         ),
                       ),
+                      // F2F-12 (107-04): las anteriores usan
+                      // LA MISMA fila que la actual (mismo
+                      // icono, mismo cuerpo, mismo ritmo):
+                      // un solo sistema de changelog.
                       for (final c in n.cambios)
                         Padding(
-                          padding:
-                              const EdgeInsets.fromLTRB(
-                                  24, 4, 16, 2),
+                          padding: const EdgeInsets.symmetric(
+                              vertical: 5, horizontal: AppEspacio.sm),
                           child: Row(
                             crossAxisAlignment:
                                 CrossAxisAlignment.start,
                             children: [
                               Padding(
                                 padding:
-                                    const EdgeInsets.only(top: AppEspacio.xs),
+                                    const EdgeInsets.only(top: 2),
                                 child: Icon(
-                                    Icons.fiber_manual_record_rounded,
-                                    size: 8,
-                                    color: AppColores
-                                        .textoSecundario(
-                                            context)),
+                                    Icons.check_circle_rounded,
+                                    size: 18,
+                                    color: AppColores.textoSecundario(
+                                        context)),
                               ),
                               const SizedBox(width: AppEspacio.sm),
                               Expanded(
                                 child: Text(c,
-                                    style: AppTexto.secundario.copyWith(color: AppColores
-                                            .texto(context))),
+                                    style: AppTexto.cuerpo
+                                        .copyWith(height: 1.35)),
                               ),
                             ],
                           ),
@@ -451,7 +467,7 @@ const _temasAyuda = <_TemaAyuda>[
       'Toca Pagar en cualquier fila para cobrar sin entrar '
       'a la ficha.',
       icono: Icons.list_alt_rounded,
-      color: AppColores.alerta,
+      color: AppColores.info,
     ),
     _SeccionAyuda(
       'Mi turno',
@@ -547,7 +563,7 @@ const _temasAyuda = <_TemaAyuda>[
       'dentro del propio mes (por ejemplo un semanal) no '
       'entra en la base de este mes.',
       icono: Icons.calculate_rounded,
-      color: AppColores.alerta,
+      color: AppColores.exito,
     ),
     ]),
     _TemaAyuda('Servicios y Plus', [
@@ -577,7 +593,7 @@ const _temasAyuda = <_TemaAyuda>[
       'recoger en el gym. Nadie la "confirma" desde la '
       'app: si no se recoge en 24 horas, caduca.',
       icono: Icons.workspace_premium_rounded,
-      color: AppColores.alerta,
+      color: AppColores.info,
     ),
     ]),
     _TemaAyuda('Gestión', [
@@ -628,6 +644,9 @@ const _temasAyuda = <_TemaAyuda>[
       'Eliminarlos definitivamente solo puede hacerlo '
       'el dueño.',
       icono: Icons.delete_outline_rounded,
+      // F2F-12 (107-02): sin color salía gris «deshabilitada»:
+      // lleva el neutro informativo de la casa.
+      color: AppColores.infoOscuro,
     ),
     ]),
     _TemaAyuda('La app', [
@@ -668,16 +687,18 @@ const _temasAyuda = <_TemaAyuda>[
       'nuevo.\n'
       '• "Un cliente no aparece": sincroniza manualmente '
       'desde el inicio.',
+      // F2F-12 (107-02): problemas comunes es AVISO, no error.
       icono: Icons.warning_amber_rounded,
-      color: AppColores.error,
+      color: AppColores.alerta,
     ),
     _SeccionAyuda(
       'Tu privacidad',
       'Con tu usuario ves tus cobros, tu turno y tu '
       'pendiente. El dueño ve los totales de todo el gym '
       'para llevar el control.',
+      // F2F-12 (107-02): privacidad no es un error.
       icono: Icons.lock_rounded,
-      color: AppColores.error,
+      color: AppColores.info,
     ),
     _SeccionAyuda(
       'Contacto',
@@ -733,9 +754,13 @@ class _Tema extends StatelessWidget {
       padding: const EdgeInsets.fromLTRB(4, 12, 4, 4),
       child: Align(
         alignment: Alignment.centerLeft,
+        // F2F-12 (107-10): el TEMA pesa más que la sección
+        // (antes ambos eran «subtitulo» y solo cambiaba el
+        // color: no había jerarquía).
         child: Text(texto,
-            style: AppTexto.subtitulo
-                .copyWith(color: AppColores.textoNaranja(context))),
+            style: AppTexto.subtitulo.copyWith(
+                color: AppColores.textoNaranja(context),
+                fontWeight: FontWeight.w800)),
       ),
     );
   }
@@ -768,7 +793,9 @@ class _Seccion extends StatelessWidget {
             backgroundColor: c.withValues(alpha: 0.15),
             child: Icon(icono, size: 20, color: c),
           ),
-          title: Text(titulo, style: AppTexto.subtitulo),
+          title: Text(titulo,
+              style: AppTexto.cuerpo
+                  .copyWith(fontWeight: FontWeight.w600)),
           children: [
             Padding(
               padding:
@@ -780,6 +807,41 @@ class _Seccion extends StatelessWidget {
                         .copyWith(height: 1.4)),
               ),
             ),
+            // F2F-12 (107-08): el contacto de Telegram se
+            // puede COPIAR y ABRIR (antes era texto plano
+            // interpolado: ni copiar ni tocar).
+            if (titulo == 'Contacto')
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+                child: Row(
+                  children: [
+                    OutlinedButton.icon(
+                      icon: const Icon(Icons.copy_rounded, size: 16),
+                      label: const Text('Copiar'),
+                      onPressed: () async {
+                        await Clipboard.setData(const ClipboardData(
+                            text: AppConfig.telegramContacto));
+                        if (context.mounted) {
+                          mostrarSnack(context,
+                              'Contacto copiado: ${AppConfig.telegramContacto}',
+                              significado: SignificadoChip.exito);
+                        }
+                      },
+                    ),
+                    const SizedBox(width: AppEspacio.sm),
+                    TextButton.icon(
+                      icon: const Icon(Icons.open_in_new_rounded,
+                          size: 16),
+                      label: const Text('Abrir en Telegram'),
+                      onPressed: () => launchUrl(
+                        Uri.parse(
+                            'https://t.me/${AppConfig.telegramContacto.replaceAll('@', '')}'),
+                        mode: LaunchMode.externalApplication,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
           ],
         ),
       ),

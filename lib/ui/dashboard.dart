@@ -564,13 +564,16 @@ class _DashboardScreenState extends State<DashboardScreen> {
               Expanded(
                   child: _heroeCifra(utilidad.etiqueta, utilidad.valor,
                       'CUP')),
-              Expanded(
-                  child: _heroeCifra(
-                      'Pendiente a entregar',
-                      pendCup,
-                      pendUsd > 0
-                          ? 'CUP + ${fmtMonto(pendUsd)} USD'
-                          : 'CUP')),
+              // F2F-26 (115-06): sin pendiente no hay cifra en
+              // cero permanente en el héroe.
+              if (pendCup > 0 || pendUsd > 0)
+                Expanded(
+                    child: _heroeCifra(
+                        'Pendiente a entregar',
+                        pendCup,
+                        pendUsd > 0
+                            ? 'CUP + ${fmtMonto(pendUsd)} USD'
+                            : 'CUP')),
             ],
           ),
           // 1.35 (UX-12): la comparativa contra el mes
@@ -1182,8 +1185,12 @@ class _DashboardScreenState extends State<DashboardScreen> {
                   .copyWith(color: AppColores.textoSobreOscuroSuave)),
           const SizedBox(height: AppEspacio.xs),
           Text('${fmtMonto(utilidad.valor)} CUP',
-              style: AppTexto.display
-                  .copyWith(color: AppColores.naranja)),
+              style: AppTexto.display.copyWith(
+                  // F2F-26 (115-25): la utilidad negativa no se
+                  // pinta en el naranja de marca de la positiva.
+                  color: utilidad.valor < 0
+                      ? AppColores.error
+                      : AppColores.naranja)),
         ],
       ),
     );
@@ -1400,11 +1407,13 @@ class _DashboardScreenState extends State<DashboardScreen> {
             ),
             const SizedBox(height: 2),
             Text(
-              'Efectivo ${fmtMonto(d.efectivo)} · '
-              'Transferencia ${fmtMonto(d.transferencia)} · '
-              'Diario ${fmtMonto(d.diario)}'
-              '${d.suplementos > 0 ? ' · Suplementos ${fmtMonto(d.suplementos)}' : ''}'
-              '${d.servicios > 0 ? ' · Servicios ${fmtMonto(d.servicios)}' : ''}',
+              // F2F-27 (115-16): cada importe con su moneda, como
+              // en la hoja del mismo día.
+              'Efectivo ${fmtMonto(d.efectivo)} CUP · '
+              'Transferencia ${fmtMonto(d.transferencia)} CUP · '
+              'Diario ${fmtMonto(d.diario)} CUP'
+              '${d.suplementos > 0 ? ' · Suplementos ${fmtMonto(d.suplementos)} CUP' : ''}'
+              '${d.servicios > 0 ? ' · Servicios ${fmtMonto(d.servicios)} CUP' : ''}',
               style: AppTexto.secundario,
             ),
             Align(
@@ -1438,6 +1447,16 @@ class _DashboardScreenState extends State<DashboardScreen> {
     final maxMonto = datos
         .map((e) => (e['monto'] as num).toDouble())
         .reduce((a, b) => a > b ? a : b);
+    // F2F-27 (115-15): período con datos pero TODO en cero =
+    // el mismo estado vacío que sin datos, no barras de 4 px
+    // con montos vacíos.
+    if (maxMonto <= 0) {
+      return const EstadoVacio(
+        icono: Icons.bar_chart_rounded,
+        titulo: 'Sin ingresos en el período',
+        subtitulo: 'Cuando haya cobros, aquí verás su gráfico.',
+      );
+    }
     final hoyIso = hoyHabanaIso();
     // V15: promedio diario del período, para la línea discreta
     // de tendencia sobre las barras.
@@ -1505,8 +1524,10 @@ class _DashboardScreenState extends State<DashboardScreen> {
               // deshabilitado y el día parecía muerto.
               onTap: () => _seleccionarDia(d['fecha'] as String),
               child: Padding(
+                // F2F-27 (115-13): la diana de cada barra crece
+                // (36 dp en 30 días, 48 en 7) — antes 18/44 dp.
                 padding:
-                    EdgeInsets.symmetric(horizontal: es30 ? 3 : 8),
+                    EdgeInsets.symmetric(horizontal: es30 ? 12 : 10),
                 child: Column(
                   mainAxisAlignment: MainAxisAlignment.end,
                   children: [
@@ -1574,7 +1595,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
                       color: AppColores.superficie(context),
                       padding:
                           const EdgeInsets.symmetric(horizontal: AppEspacio.xs),
-                      child: Text('prom ${fmtMonto(prom)}',
+                      // F2F-27 (115-15): la media lleva su moneda.
+                      child: Text('prom ${fmtMonto(prom)} CUP',
                           style: AppTexto.minuscula.copyWith(
                               color: AppColores.textoSecundario(
                                   context))),
@@ -1585,6 +1607,27 @@ class _DashboardScreenState extends State<DashboardScreen> {
           ],
         ),
       ),
+        ),
+        // F2F-27 (115-14): leyenda de los colores de la barra
+        // (verde = hoy, ámbar = mejor día, naranja = resto) —
+        // el ámbar aquí NO es urgencia como en el bloque de
+        // arriba y se dice.
+        const SizedBox(height: AppEspacio.xs),
+        Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(Icons.square_rounded, size: 10, color: AppColores.exito),
+            SizedBox(width: 4),
+            Text('Hoy', style: AppTexto.minuscula),
+            SizedBox(width: AppEspacio.md),
+            Icon(Icons.square_rounded, size: 10, color: AppColores.alerta),
+            SizedBox(width: 4),
+            Text('Mejor día', style: AppTexto.minuscula),
+            SizedBox(width: AppEspacio.md),
+            Icon(Icons.square_rounded, size: 10, color: AppColores.naranja),
+            SizedBox(width: 4),
+            Text('Demás días', style: AppTexto.minuscula),
+          ],
         ),
         // (M2-BC C2) la burbuja del día tocado, bajo el
         // gráfico.
@@ -1730,7 +1773,11 @@ class _DashboardScreenState extends State<DashboardScreen> {
   /// destino (ninguna pantalla muestra el ayer). Si no hay nada,
   /// la fila honesta «Nada urgente hoy».
   Widget _bloqueHoyHayQue() {
-    final filas = <Widget>[];
+    // F2F-26 (115-03): las filas se ordenan por SEVERIDAD
+    // (error → alerta → marca → celebración), no por orden de
+    // inserción: el stock bajo en error ya no queda tras los
+    // cumpleaños en verde.
+    final filas = <(int, Widget)>[];
     for (final t in _pend) {
       final cup = (t['total'] as double?) ?? 0;
       final usd = (t['total_usd'] as double?) ?? 0;
@@ -1742,7 +1789,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
       // es donde se liquida.
       final dias = (t['dias_pendiente'] as int?) ?? 0;
       if (pendienteAcumuladoEnAlerta(dias: dias, cup: cup, usd: usd)) {
-        filas.add(_filaUrgencia(
+        filas.add((0, _filaUrgencia(
           icono: Icons.warning_amber_rounded,
           color: dias >= kDiasAlertaPendiente
               ? AppColores.error
@@ -1755,63 +1802,64 @@ class _DashboardScreenState extends State<DashboardScreen> {
               ' · $n movimientos · toca para liquidar',
           onTap: () => _ir(DetalleArqueoScreen(
               telegramId: t['id'] as int, nombre: '${t['nombre']}')),
-        ));
+        )));
         continue;
       }
       var det = '$n movimientos sin entregar · ${fmtMonto(cup)} CUP';
       if (usd > 0) det += ' · ${fmtMonto(usd)} USD';
-      filas.add(_filaUrgencia(
+      filas.add((2, _filaUrgencia(
         icono: Icons.schedule_rounded,
         color: AppColores.naranja,
         texto: 'Pendiente: ${t['nombre']}',
         detalle: det,
         onTap: () => _ir(DetallePendienteScreen(
             trainerId: t['id'] as int, nombre: '${t['nombre']}')),
-      ));
+      )));
     }
+    filas.sort((a, b) => a.$1.compareTo(b.$1));
     if (_vencenHoy > 0) {
-      filas.add(_filaUrgencia(
+      filas.add((1, _filaUrgencia(
         icono: Icons.event_busy_rounded,
         color: AppColores.alerta,
         texto: 'Vencen hoy: $_vencenHoy',
         onTap: () => _ir(const ListasScreen(inicial: 0)),
-      ));
+      )));
     }
     if (_cumpleHoy > 0) {
-      filas.add(_filaUrgencia(
+      filas.add((3, _filaUrgencia(
         icono: Icons.cake_rounded,
         color: AppColores.exito,
         texto: 'Cumpleaños hoy: $_cumpleHoy',
         onTap: () => _ir(const CumpleanosScreen()),
-      ));
+      )));
     }
     // T4 (1.20): transferencias cobradas sin comprobar que el
     // dinero llegó a la cuenta del dueño.
     if (_porComprobar > 0) {
-      filas.add(_filaUrgencia(
+      filas.add((1, _filaUrgencia(
         icono: Icons.fact_check_rounded,
         color: AppColores.alerta,
         texto: 'Transferencias por comprobar: $_porComprobar',
         onTap: () => _ir(const ConciliacionScreen()),
-      ));
+      )));
     }
     // T5 (1.20): expedientes de diferencia de caja sin resolver
     // (FIN-23 de Argón).
     if (_diferenciasAbiertas > 0) {
-      filas.add(_filaUrgencia(
+      filas.add((1, _filaUrgencia(
         icono: Icons.balance_rounded,
         color: AppColores.alerta,
         texto: 'Diferencias de caja abiertas: $_diferenciasAbiertas',
         onTap: () => _ir(const DiferenciasCajaScreen()),
-      ));
+      )));
     }
     if (_stockBajo.isNotEmpty) {
-      filas.add(_filaUrgencia(
+      filas.add((0, _filaUrgencia(
         icono: Icons.inventory_2_rounded,
         color: AppColores.error,
         texto: 'Stock bajo: ${_stockBajo.length}',
         onTap: () => _ir(const SuplementosScreen()),
-      ));
+      )));
     }
     if (filas.isEmpty && _turnosOlvidados.isEmpty) {
       // SL-3 (G01-7, decisión de Jc): sin nada urgente la
@@ -1826,25 +1874,22 @@ class _DashboardScreenState extends State<DashboardScreen> {
         children: [
           for (var i = 0; i < filas.length; i++) ...[
             if (i > 0) const Divider(height: 12),
-            filas[i],
+            filas[i].$2,
           ],
           if (_turnosOlvidados.isNotEmpty) ...[
             if (filas.isNotEmpty) const Divider(height: 12),
-            Wrap(
-              spacing: 6,
-              runSpacing: 6,
-              children: [
-                for (final a in _turnosOlvidados)
-                  Chip(
-                    label: Text(
-                      'Ayer sin cerrar: '
-                      '${(('${a['entrenador_nombre'] ?? ''}').trim().isEmpty ? 'Sin nombre' : a['entrenador_nombre'])} '
-                      '(${a['turno'] ?? ''})',
-                      style: AppTexto.metadato,
-                    ),
-                  ),
-              ],
-            ),
+            // F2F-26 (115-08): los turnos olvidados van como FILA
+            // del bloque (icono y color de alerta), no como Chip
+            // muerto entre filas tocables. Siguen sin destino:
+            // ninguna pantalla muestra el ayer.
+            for (final a in _turnosOlvidados)
+              _filaUrgencia(
+                icono: Icons.schedule_rounded,
+                color: AppColores.alerta,
+                texto: 'Ayer sin cerrar: '
+                    '${(('${a['entrenador_nombre'] ?? ''}').trim().isEmpty ? 'Sin nombre' : a['entrenador_nombre'])} '
+                    '(${a['turno'] ?? ''})',
+              ),
           ],
         ],
       ),
@@ -1892,7 +1937,12 @@ class _DashboardScreenState extends State<DashboardScreen> {
     // sale de los propios _activos (no puede excederlos),
     // pero si una definición cambia, un alDia negativo se
     // vería como un dato, no como un error.
-    final alDia = (_activos - _morosos).clamp(0, _activos);
+    // F2F-28 (116-01): el stat y la leyenda de la barra usan LA
+    // MISMA partición y el MISMO nombre («sin vencer»): fuera el
+    // «al día» de 115 conviviendo con el «sin vencer» de 96.
+    final alDia = segmentosBarraClientes(
+            activos: _activos, porVencer: _porVencer, morosos: _morosos)
+        .alDia;
     return Scaffold(
       appBar: appBarIron(
         context,
@@ -2006,7 +2056,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                                   () => _ir(const BuscarScreen())),
                               _statCliente(
                                   '$alDia',
-                                  'al día',
+                                  'sin vencer',
                                   AppColores.exito,
                                   () => _ir(const BuscarScreen())),
                               _statCliente(
@@ -2016,7 +2066,10 @@ class _DashboardScreenState extends State<DashboardScreen> {
                                   () => _ir(const ListasScreen(
                                       inicial: 1)),
                                   // H3: total 3d con subtítulo «N hoy».
-                                  subtitulo: '$_vencenHoy hoy'),
+                                  // F2F-28 (116-11): «0 hoy» no se pinta.
+                                  subtitulo: _vencenHoy > 0
+                                      ? '$_vencenHoy hoy'
+                                      : null),
                               _statCliente(
                                   '$_morosos',
                                   'vencidos',
@@ -2088,11 +2141,15 @@ class _DashboardScreenState extends State<DashboardScreen> {
                   // Fila Plus/Casa (propuesta punto 9, solo conteos).
                   // Sin Plus (sin red o sobre el tope) solo Casa.
                   if (_casaActivas > 0 || _plusVigentes != null) ...[
+                    // F2F-28 (116-07): la fila Plus/Casa va bajo su
+                    // encabezado, no huérfana tras Balance.
+                    const EncabezadoSeccion(titulo: 'Plus y Casa'),
                     Tarjeta(
                       child: Text(
                         [
                           if (_plusVigentes != null)
-                            'Plus vigentes: $_plusVigentes',
+                            // 116-07: con su sustantivo.
+                            'Plus vigentes: $_plusVigentes usuarios',
                           if (_casaActivas > 0)
                             'Cuentas Casa: $_casaActivas',
                         ].join(' · '),
@@ -2108,9 +2165,13 @@ class _DashboardScreenState extends State<DashboardScreen> {
                   // su barra proporcional — con los mismos
                   // datos de siempre (los dos primeros del
                   // ranking del mes).
-                  if (_ranking.length > 1) ...[
-                    const EncabezadoSeccion(
-                        titulo: 'Ranking del mes'),
+                  if (_ranking.isNotEmpty) ...[
+                    // F2F-28 (116-06): el Ranking sale también con
+                    // 1 entrenador y dice su corte («2 de N»).
+                    EncabezadoSeccion(
+                        titulo: _ranking.length > 2
+                            ? 'Ranking del mes (2 de ${_ranking.length})'
+                            : 'Ranking del mes'),
                     Tarjeta(
                       padding: const EdgeInsets.all(AppEspacio.md),
                       child: Builder(builder: (context) {
@@ -2247,7 +2308,16 @@ class BarraClientesSegmentos extends StatelessWidget {
         child: GestureDetector(
           key: ValueKey(clave),
           onTap: alTocar,
-          child: Container(height: 10, color: color),
+          behavior: HitTestBehavior.opaque,
+          // F2F-28 (116-02): diana táctil de 48 dp con la barra
+          // visible de 10 dp centrada — antes se tocaba sobre
+          // los 10 dp pelados.
+          child: Container(
+            height: 48,
+            color: Colors.transparent,
+            alignment: Alignment.center,
+            child: Container(height: 10, color: color),
+          ),
         ),
       ),
     );
@@ -2285,9 +2355,13 @@ class BarraClientesSegmentos extends StatelessWidget {
           child: activos <= 0
               ? Container(
                   key: const ValueKey('seg-neutra'),
-                  height: 10,
-                  color: AppColores.borde(context)
-                      .withValues(alpha: 0.35),
+                  height: 48,
+                  alignment: Alignment.center,
+                  child: Container(
+                    height: 10,
+                    color: AppColores.borde(context)
+                        .withValues(alpha: 0.35),
+                  ),
                 )
               : Row(
                   children: [
@@ -2306,16 +2380,22 @@ class BarraClientesSegmentos extends StatelessWidget {
                 ),
         ),
         const SizedBox(height: AppEspacio.xs),
+        // F2F-28 (116-04): la leyenda sigue el mismo criterio
+        // de cero que el resto de la tarjeta — el segmento en
+        // cero no se rotula.
         Wrap(
           alignment: WrapAlignment.center,
           spacing: 12,
           children: [
-            _leyenda(context, AppColores.exito,
-                '${seg.alDia} sin vencer'),
-            _leyenda(context, AppColores.naranja,
-                '${seg.porVencer} por vencer'),
-            _leyenda(context, AppColores.error,
-                '${seg.vencidos} vencidos'),
+            if (seg.alDia > 0)
+              _leyenda(context, AppColores.exito,
+                  '${seg.alDia} sin vencer'),
+            if (seg.porVencer > 0)
+              _leyenda(context, AppColores.naranja,
+                  '${seg.porVencer} por vencer'),
+            if (seg.vencidos > 0)
+              _leyenda(context, AppColores.error,
+                  '${seg.vencidos} vencidos'),
           ],
         ),
       ],

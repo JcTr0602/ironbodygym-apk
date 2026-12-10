@@ -412,11 +412,16 @@ String montoTxtActividad(double cup, double usd) {
 /// texto secundario, no en verde de éxito.
 (String, bool?) textoComparativa(
     double actual, double previo, String etiqueta) {
-  if (previo <= 0) return ('— vs $etiqueta', null);
+  // F2F-06 (102-12): sin base (previo ≤ 0) NO hay comparativa
+  // que pintar: cadena vacía y el llamador la omite (antes se
+  // pintaba «— vs ayer» como si comparara algo). Y 0 % no es
+  // una subida: flecha neutra y sin color de éxito.
+  if (previo <= 0) return ('', null);
   final pct = (actual - previo) / previo * 100;
-  final flecha = pct >= 0 ? '↑' : '↓';
-  final signo = pct >= 0 ? '+' : '';
-  return ('$flecha $signo${pct.toStringAsFixed(0)}% vs $etiqueta', pct >= 0);
+  if (pct == 0) return ('→ 0% vs $etiqueta', null);
+  final flecha = pct > 0 ? '↑' : '↓';
+  final signo = pct > 0 ? '+' : '';
+  return ('$flecha $signo${pct.toStringAsFixed(0)}% vs $etiqueta', pct > 0);
 }
 
 /// ARG136-07 (extracción): el rango del período anterior
@@ -478,7 +483,8 @@ String montoTxtActividad(double cup, double usd) {
       final ini = DateTime(rangoIni.year, rangoIni.month, rangoIni.day - dias);
       final fin =
           DateTime(rangoIni.year, rangoIni.month, rangoIni.day - 1, 23, 59, 59);
-      return (ini, fin, '$dias días previos');
+      // F2F-06 (102-12): singular («1 días previos» salía tal cual).
+      return (ini, fin, dias == 1 ? '1 día previo' : '$dias días previos');
     default:
       return null;
   }
@@ -598,11 +604,13 @@ String horasSubtituloActividad(Map<String, dynamic> a, DateTime ahora) {
   if (a['_en_cola'] == true) return unica(subida);
   final captura = instante(a['captura_ts']);
   if (captura == null) return unica(subida);
-  // ACT-IMPL-6: si la captura y la subida distan ≤5 min, las
-  // dos horas no informan nada: sale solo la del HECHO con
-  // el formato único de siempre. Las dos horas quedan para
-  // cuando de verdad difieren (el retraso offline).
-  if (subida.difference(captura).abs() <= const Duration(minutes: 5)) {
+  // F2F-01 (ADJ_F2_A6 102-02/102-03): una sola forma. Si hecho
+  // y subida caen en el mismo minuto, una sola hora basta; en
+  // cuanto difieren, salen SIEMPRE las dos etiquetadas con el
+  // mismo formato (antes la rama de ≤5 min salía sin etiqueta
+  // y con el formato relativo de unica(): tres formas para lo
+  // mismo y el lector no sabía qué hora estaba leyendo).
+  if (subida.difference(captura).abs() < const Duration(minutes: 1)) {
     return unica(captura);
   }
   final hechoTxt = mismoDia(captura, ahora) ? hhmm(captura) : conDia(captura);
@@ -613,7 +621,8 @@ String horasSubtituloActividad(Map<String, dynamic> a, DateTime ahora) {
 /// 1.32 (Oleada 2 Fase 2): agrupación por día de Actividad
 /// como función PURA (antes era método del State cortando el
 /// ts crudo). La clave de cada ítem es su día de NEGOCIO
-/// habanero ([fechaNegocioHabana] sobre el ts): el ts sin
+/// habanero del HECHO ([diaHechoActividad]: captura_ts y,
+/// en su ausencia, el ts): el ts sin
 /// zona ya es pared habanera y manda su fecha escrita — el
 /// mismo resultado que el substring de siempre —, pero un
 /// instante CON zona (la cola local guarda isoHabana con
@@ -635,7 +644,10 @@ List<MapEntry<String, List<Map<String, dynamic>>>> agruparActividadPorDia(
   final hoyStr = isoDia(ahora);
   final ayerStr = isoDia(sumarDiasCalendario(ahora, -1));
   for (final a in items) {
-    var dia = fechaNegocioHabana(a['ts']);
+    // F2F-01 (102-02): agrupa el día del HECHO (diaHechoActividad,
+    // captura_ts), no el de subida: una op offline de ayer subida
+    // hoy pertenece a ayer, como ya manda su subtítulo.
+    var dia = diaHechoActividad(a);
     if (dia.isEmpty) {
       final ts = '${a['ts'] ?? ''}';
       dia = ts.length >= 10 ? ts.substring(0, 10) : '?';
@@ -673,6 +685,16 @@ DateTime instanteComparableActividad(String ts) {
   final h = conZona ? aHabana(p) : p;
   return DateTime.utc(h.year, h.month, h.day, h.hour, h.minute, h.second,
       h.millisecond, h.microsecond);
+}
+
+/// F2F-06 (102-06): nombre REAL de un cliente o null: el
+/// centinela «Cliente N» que _cargar guarda cuando el espejo
+/// no trae nombre NO es un nombre (salía como título, como
+/// comprador y como «sin nombre» a la vez). Pura.
+String? nombreRealActividad(String? nombre) {
+  final n = (nombre ?? '').trim();
+  if (n.isEmpty || n.startsWith('Cliente ')) return null;
+  return n;
 }
 
 /// ACT-IMPL-2: ¿el ítem es una venta en estado «fiado»?
@@ -1349,6 +1371,18 @@ class _ActividadScreenState extends State<ActividadScreen>
       }
     } catch (_) {}
     await _cargarGuardados();
+    // F2F-04 (102-11): la tasa se resuelve ANTES de bajar
+    // _cargando: la pantalla no se presenta «lista» con los
+    // totales en USD aún sin convertir (la degradación sin
+    // tasa la anuncia la hoja de filtros, no un total falso).
+    try {
+      final aj = await LocalDb.instance.getAjustes();
+      // Yunque 3 (K6-3, clase completa): lector tolerante —
+      // con la tasa en texto el cast duro dejaba _tasaUsd en
+      // null en silencio y el filtro por monto quedaba ciego.
+      final t = montoAjusteTolerante(aj['tasa_usd']) ?? 0;
+      if (t > 0) _tasaUsd = t;
+    } catch (_) {}
     if (mounted) {
       setState(() {
         _items = lista;
@@ -1356,15 +1390,6 @@ class _ActividadScreenState extends State<ActividadScreen>
         _feedRecortado = nMeta >= 500;
       });
     }
-    // v1.3.7 (Fase 2, B2): tasa del día para el filtro por monto.
-    try {
-      final aj = await LocalDb.instance.getAjustes();
-      // Yunque 3 (K6-3, clase completa): lector tolerante —
-      // con la tasa en texto el cast duro dejaba _tasaUsd en
-      // null en silencio y el filtro por monto quedaba ciego.
-      final t = montoAjusteTolerante(aj['tasa_usd']) ?? 0;
-      if (mounted && t > 0) setState(() => _tasaUsd = t);
-    } catch (_) {}
     // Marcar como leídas al abrir.
     // ACT-IMPL-4 (H6.2): con la caché ilegible la marca NO
     // avanza: marcar sobre una lista que no se pudo leer
@@ -1457,7 +1482,10 @@ class _ActividadScreenState extends State<ActividadScreen>
       'diarios',
       'suplementos',
       'servicios',
-      'entregas'
+      'entregas',
+      // F2F-03 (102-08): «otra» es categoría real de
+      // categoriaActividad: un guardado con ella no degrada.
+      'otra'
     };
     const fechas = {'todo', 'hoy', 'ayer', '7dias', 'mes', 'rango'};
     const montos = {'todo', 'm500', 'm1000', 'm5000', 'rango'};
@@ -1475,9 +1503,18 @@ class _ActividadScreenState extends State<ActividadScreen>
       return (d.isFinite && d >= 0) ? d : null;
     }
 
+    // F2F-03 (102-14): si algo del guardado no se puede
+    // aplicar tal cual, se AVISA al cerrar (antes degradaba
+    // en silencio a «todos»/nulo y el dueño creía filtrar
+    // por lo que guardó).
+    var degradado = !tipos.contains(g['filtro']) ||
+        !fechas.contains(g['filtroFecha']) ||
+        !montos.contains(g['filtroMonto']) ||
+        (actor != '${g['filtroActor'] ?? 'todos'}');
     var montoMinOk = montoSeguro(g['montoMin']);
     var montoMaxOk = montoSeguro(g['montoMax']);
     if (montoMinOk != null && montoMaxOk != null && montoMinOk > montoMaxOk) {
+      degradado = true;
       montoMinOk = null;
       montoMaxOk = null;
     }
@@ -1513,17 +1550,24 @@ class _ActividadScreenState extends State<ActividadScreen>
         _montoMax = null;
       }
     });
+    if (degradado && mounted) {
+      mostrarSnack(
+          context,
+          'Parte de ese filtro guardado ya no se puede aplicar '
+          'y se ajustó; revisa los filtros activos.',
+          significado: SignificadoChip.alerta);
+    }
   }
 
   /// ACT-IMPL-13: guarda los filtros EDITADOS en la hoja
   /// ([f] viene de su estado local), aunque no se hayan
   /// aplicado a la pantalla.
-  Future<void> _guardarFiltroActual(_FiltrosActividad f) async {
+  Future<String?> _guardarFiltroActual(_FiltrosActividad f) async {
     final nombre = await showDialog<String>(
       context: context,
       builder: (ctx) => const _DialogoGuardarFiltro(),
     );
-    if (nombre == null || nombre.isEmpty || !mounted) return;
+    if (nombre == null || nombre.isEmpty || !mounted) return null;
     setState(() {
       _guardados.removeWhere((g) => g['nombre'] == nombre);
       _guardados.add(_snapshotFiltros(nombre, f));
@@ -1533,6 +1577,7 @@ class _ActividadScreenState extends State<ActividadScreen>
       mostrarSnack(context, 'Filtros «$nombre» guardados',
           significado: SignificadoChip.exito);
     }
+    return nombre;
   }
 
   Future<void> _marcarLeidas() async {
@@ -1584,15 +1629,18 @@ class _ActividadScreenState extends State<ActividadScreen>
       }
       // v1.0.15: filtro por entrenador/actor
       if (_filtroActor != 'todos') {
-        if ('${a['actor'] ?? ''}' != _filtroActor) return false;
+        // F2F-03 (102-13): comparar recortado en ambos lados
+        // (un actor con espacios no quedaba invisible).
+        if ('${a['actor'] ?? ''}'.trim() != _filtroActor.trim()) {
+          return false;
+        }
       }
       // v1.2.1: filtro por fecha
       if (_filtroFecha != 'todo') {
-        final ts = '${a['ts'] ?? ''}';
-        // 1.36 H-C3 (136-990, GF-022): el día es el de
-        // NEGOCIO Habana del ts, no su substring crudo (un
-        // ts en UTC caía en el día equivocado).
-        final dia = fechaNegocioHabana(ts);
+        // F2F-01: el filtro por fecha usa el mismo día que la
+        // agrupación y el subtítulo: el del HECHO
+        // (diaHechoActividad), no el de subida.
+        final dia = diaHechoActividad(a);
         // P2#11 (Argón): hoy/ayer/7 días/mes en hora Habana.
         final ahora = ahoraHabana();
         final hoyStr = _isoDia(ahora);
@@ -1638,9 +1686,18 @@ class _ActividadScreenState extends State<ActividadScreen>
         final nombre = id != null ? (_nombres[id] ?? '') : '';
         final detalle = sinTildes('${a['detalle'] ?? ''}').toLowerCase();
         final actor = sinTildes('${a['actor'] ?? ''}').toLowerCase();
+        // F2F-03 (102-05): también el texto TRADUCIDO que la
+        // fila enseña (título de la acción y categoría), no
+        // solo el detalle crudo: buscar «entregas» u «otra»
+        // encuentra lo que la pantalla nombra así.
+        final traducido = sinTildes(
+                '${_tituloAccion('${a['accion'] ?? ''}')} '
+                '${_etiquetaFiltro(_categoriaDe('${a['accion'] ?? ''}'))}')
+            .toLowerCase();
         if (!sinTildes(nombre).toLowerCase().contains(q) &&
             !detalle.contains(q) &&
-            !actor.contains(q)) {
+            !actor.contains(q) &&
+            !traducido.contains(q)) {
           return false;
         }
       }
@@ -1730,8 +1787,26 @@ class _ActividadScreenState extends State<ActividadScreen>
       case 'pago_mensual':
       case 'pago':
       case 'mensual':
-        final per = '${payload['periodo'] ?? 'mensual'}';
-        final met = '${payload['metodo'] ?? 'efectivo'}';
+        // F2F-04 (102-09): periodo y método pasan por
+        // diccionario, no crudos del payload (un valor interno
+        // tipo «oferta_50» no se le enseña al dueño como texto).
+        const periodos = {
+          'mensual': 'mensual',
+          '15dias': '15 días',
+          'quincena': '15 días',
+          'semana': 'semanal',
+          'semanal': 'semanal',
+          'diario': 'diario',
+        };
+        const metodos = {
+          'efectivo': 'efectivo',
+          'transferencia': 'transferencia',
+          'tarjeta': 'tarjeta',
+        };
+        final perRaw = '${payload['periodo'] ?? 'mensual'}';
+        final metRaw = '${payload['metodo'] ?? 'efectivo'}';
+        final per = periodos[perRaw] ?? perRaw.replaceAll('_', ' ');
+        final met = metodos[metRaw] ?? metRaw.replaceAll('_', ' ');
         return 'Pago mensual ($per, $met)${montoTxt.isNotEmpty ? ' — $montoTxt' : ''}';
       case 'pago_diario':
       case 'diario':
@@ -1800,7 +1875,10 @@ class _ActividadScreenState extends State<ActividadScreen>
     // ACT-IMPL-2 (H5.4 ii): el filtro de monto es de COBROS:
     // un fiado del servidor no pasa (su importe no es dinero
     // cobrado), como ya lo excluye el KPI.
-    if (a['_en_cola'] != true && _esFiado(a)) return false;
+    // F2F-04 (102-09): el fiado se trata igual venga local o
+    // del servidor (antes el local pasaba el filtro de monto
+    // y el del servidor no).
+    if (_esFiado(a)) return false;
     return pasaFiltroMonto(
         _montoCupTotal(a), _filtroMonto, _montoMin, _montoMax);
   }
@@ -1828,8 +1906,8 @@ class _ActividadScreenState extends State<ActividadScreen>
   /// Mejora Actividad 2: filas estructuradas de una venta de
   /// suplemento en la ficha: producto, cantidad, comprador, stock
   /// restante, tasa y promo. Lo que no trae el detalle, no se inventa:
-  /// el comprador es el nombre resuelto, el del texto del servidor o
-  /// "Cliente externo / mostrador".
+  /// el comprador es el nombre resuelto o el del texto del servidor;
+  /// sin ninguno, la fila de comprador no sale (F2F-06).
   List<Widget> _filasVentaSuplemento(
       Map<String, dynamic> a, String? nombreCli) {
     final det = '${a['detalle'] ?? ''}';
@@ -1846,10 +1924,16 @@ class _ActividadScreenState extends State<ActividadScreen>
     }
     final mCant = RegExp(r'x(\d+)').firstMatch(base);
     if (mCant != null) fila('Cantidad', mCant.group(1)!);
-    final comprador = (nombreCli != null && !nombreCli.startsWith('Cliente '))
-        ? nombreCli
-        : (compradorDetalleActividad(det) ?? 'Cliente externo / mostrador');
-    fila('Comprador', comprador);
+    // F2F-06 (102-07): comprador solo si hay nombre real o
+    // el texto del servidor lo trae: «Cliente externo /
+    // mostrador» era un comprador INVENTADO contra el propio
+    // comentario de esta función («lo que no trae el detalle,
+    // no se inventa»). Y la venta anulada enseña su estado:
+    // antes se pelaba el prefijo y el estado desaparecía.
+    final comprador =
+        nombreRealActividad(nombreCli) ?? compradorDetalleActividad(det);
+    if (comprador != null) fila('Comprador', comprador);
+    if (det.contains('Venta anulada')) fila('Estado', 'Anulada');
     final mStock = RegExp(r'stock (\d+)').firstMatch(det);
     if (mStock != null) fila('Stock restante', mStock.group(1)!);
     final mTasa = RegExp(r'\(tasa ([^)]+)\)').firstMatch(det);
@@ -1927,9 +2011,12 @@ class _ActividadScreenState extends State<ActividadScreen>
     // para el dueño siempre es false aquí.
     final esProtegido = cliId != null && _protegidosIds.contains(cliId);
     final nombreCli = cliId != null ? _nombres[cliId] : null;
-    final titulo = (nombreCli != null && !nombreCli.startsWith('Cliente '))
-        ? nombreCli
-        : (cliId == null && nombreTexto != null && AuthService().isOwner
+    // Reparación de compilación (continuación F2F): el ternario
+    // dejaba titulo como String? y rompía 9 llamadas; el nombre
+    // real se captura en una local no nula.
+    final nombreReal1 = nombreRealActividad(nombreCli);
+    final titulo = nombreReal1 ??
+        (cliId == null && nombreTexto != null && AuthService().isOwner
             ? nombreTexto
             // ACT-IMPL-16: nombre del payload de la op en cola.
             : (a['_nombre_op'] as String?) ?? _tituloAccion(accion));
@@ -1946,12 +2033,51 @@ class _ActividadScreenState extends State<ActividadScreen>
     if (a['_en_cola'] == true) {
       cup = (a['_monto_cup'] as num?)?.toDouble() ?? 0;
       usd = (a['_monto_usd'] as num?)?.toDouble() ?? 0;
-    } else if (_esCobroServidor(accion)) {
+    } else {
+      // F2F-02 (102-04): el detalle recompone el importe para
+      // TODO tipo (anulación, gasto, entrega, ajuste también
+      // mueven dinero): antes solo los cobros lo enseñaban y
+      // lineaDetalleActividad borraba el resto.
       final m = _montosDe(a);
       cup = m.$1;
       usd = m.$2;
     }
     final montoTxt = montoTxtActividad(cup, usd);
+    // F2F-02 (103-12): «Enviar tarjeta» solo se OFRECE si su
+    // manejador puede cumplir: se precarga aquí el pagado_hasta
+    // que la tarjeta exige (antes el botón salía sin él y el
+    // manejador rechazaba después de tocar).
+    var tarjetaViable = false;
+    if (cliId != null && _esCobroServidor(accion) && montoTxt.isNotEmpty) {
+      try {
+        final cliPrev = await clientePorId(cliId);
+        final pagosPrev = [
+          for (final p in await LocalDb.instance.allMirror('pagos'))
+            if ((p['cliente_id'] as num?)?.toInt() == cliId) p,
+        ];
+        final hastaPrev = pagadoHastaDeAquelCobro(
+          pagosCliente: pagosPrev,
+          fechaCobroIso: '${a['ts'] ?? ''}',
+          pagadoHastaActual: '${cliPrev?['pagado_hasta'] ?? ''}',
+        );
+        tarjetaViable = erroresDatosTarjetaRecibo(
+          cliente: titulo,
+          metodo: _metodoDe(aRes),
+          total: cup > 0 ? cup : usd,
+          fechaIso: '${a['ts'] ?? ''}',
+          pagadoHastaIso: hastaPrev ?? '',
+        ).isEmpty;
+      } catch (_) {
+        tarjetaViable = false;
+      }
+    }
+    // F2F-02 (103-11): un fiado NO se pinta como cobrado
+    // (verde éxito) en su propio detalle: la fila ya lo pinta
+    // secundario a propósito; el detalle lo nombra fiado.
+    final esFiadoDet = esFiadoActividad(a);
+    final montoTxtDet = (montoTxt.isNotEmpty && esFiadoDet)
+        ? '$montoTxt · fiado (sin cobrar)'
+        : montoTxt;
     final telefono = cliId != null ? (_telefonos[cliId] ?? '') : '';
     final waNum = normalizarTelefonoWaMe(telefono);
     final fechaLarga = _fechaHoraLarga('${a['ts'] ?? ''}');
@@ -2011,9 +2137,11 @@ class _ActividadScreenState extends State<ActividadScreen>
                     ..._filasVentaSuplemento(a, nombreCli),
                   if (montoTxt.isNotEmpty) ...[
                     const SizedBox(height: 8),
-                    Text(montoTxt,
-                        style:
-                            AppTexto.metrica.copyWith(color: AppColores.exito)),
+                    Text(montoTxtDet,
+                        style: AppTexto.metrica.copyWith(
+                            color: esFiadoDet
+                                ? AppColores.textoSecundario(context)
+                                : AppColores.exito)),
                   ],
                   const SizedBox(height: 8),
                   if (fechaLarga.isNotEmpty)
@@ -2053,9 +2181,14 @@ class _ActividadScreenState extends State<ActividadScreen>
                                     BorderRadius.circular(AppRadio.md),
                               ),
                             ),
-                            onPressed: () {
-                              Navigator.of(ctx).pop();
-                              _compartirRecibo(aRes, titulo, montoTxt, waNum);
+                            onPressed: () async {
+                              // F2F-02 (103-13): la operación
+                              // resuelve ANTES de cerrar la hoja:
+                              // sus avisos conservan el contexto
+                              // de esta pantalla.
+                              await _compartirRecibo(
+                                  aRes, titulo, montoTxt, waNum);
+                              if (ctx.mounted) Navigator.of(ctx).pop();
                             },
                           ),
                         ),
@@ -2069,19 +2202,19 @@ class _ActividadScreenState extends State<ActividadScreen>
                   if (!esProtegido &&
                       tieneCliente &&
                       !pendiente &&
-                      _esCobroServidor(accion) &&
-                      _metodoDe(aRes).isNotEmpty &&
-                      montoTxt.isNotEmpty) ...[
+                      tarjetaViable) ...[
                     const SizedBox(height: 8),
                     SizedBox(
                       width: double.infinity,
                       child: OutlinedButton.icon(
                         icon: const Icon(Icons.image_rounded, size: 18),
                         label: const Text('Enviar tarjeta'),
-                        onPressed: () {
-                          Navigator.of(ctx).pop();
-                          _compartirTarjetaRecibo(
+                        onPressed: () async {
+                          // F2F-02 (103-13): resolver antes de
+                          // cerrar, como el recibo de texto.
+                          await _compartirTarjetaRecibo(
                               aRes, titulo, montoTxt, cup, usd);
+                          if (ctx.mounted) Navigator.of(ctx).pop();
                         },
                       ),
                     ),
@@ -2400,8 +2533,12 @@ class _ActividadScreenState extends State<ActividadScreen>
         icono = Icons.receipt_long_rounded;
         break;
       case 'suplementos':
-      case 'entregas':
         icono = Icons.shopping_bag_rounded;
+        break;
+      // F2F-07 (103-08): un icono por concepto: la entrega
+      // no es una compra (antes compartía la bolsa).
+      case 'entregas':
+        icono = Icons.local_shipping_rounded;
         break;
       default:
         icono = _iconoAccion(accion);
@@ -2503,6 +2640,9 @@ class _ActividadScreenState extends State<ActividadScreen>
       _rangoIni = null;
       _rangoFin = null;
       _busqueda = '';
+      // F2F-03 (103-19): limpiar suelta TAMBIÉN el filtro de
+      // ruta (antes quedaba activo e invisible tras limpiar).
+      _rutaFiltroActivo = false;
       _agruparPor = 'dia';
       // v1.3.7 (Fase 2, B2).
       _filtroMonto = 'todo';
@@ -2518,7 +2658,11 @@ class _ActividadScreenState extends State<ActividadScreen>
     if (_filtro != 'todo') n++;
     if (_filtroActor != 'todos') n++;
     if (_agruparPor != 'dia') n++;
-    if (_filtroFecha == 'rango') n++;
+    // F2F-03 (103-05): cualquier fecha distinta de «todo»
+    // cuenta como filtro activo (antes solo «rango»: un
+    // «Hoy» aplicado no se contaba y el rango salía duplicado
+    // en botón y chip).
+    if (_filtroFecha != 'todo') n++;
     // v1.3.7 (Fase 2, B2): el filtro por monto cuenta como activo.
     if (_filtroMonto != 'todo') n++;
     return n;
@@ -2538,8 +2682,10 @@ class _ActividadScreenState extends State<ActividadScreen>
         return 'Servicios';
       case 'entregas':
         return 'Entregas';
+      case 'otra':
+        return 'Otras';
       default:
-        return 'Todo';
+        return 'Todos';
     }
   }
 
@@ -2725,7 +2871,9 @@ class _ActividadScreenState extends State<ActividadScreen>
       case 'rango':
         return 'Rango';
       default:
-        return '500';
+        // F2F-07 (103-20): «500» a secas no dice qué es:
+        // son las últimas 500 acciones.
+        return 'Últ. 500';
     }
   }
 
@@ -2790,22 +2938,43 @@ class _ActividadScreenState extends State<ActividadScreen>
     final kpi = _kpi(filtrados);
     final totalCup = kpi.$2.values.fold(0.0, (s, v) => s + v);
     final totalTxt = montoTxtActividad(totalCup, kpi.$4);
+    // F2F-07 (103-04): el total se lee TOCABLE: diana de
+    // 48 dp y chevron (antes InkWell con 4 dp de padding
+    // vertical, sin mínimo ni señal, menos accionable que
+    // el botón de periodo de al lado).
     return InkWell(
       borderRadius: BorderRadius.circular(AppRadio.md),
       onTap: () => _abrirResumen(filtrados),
-      child: Padding(
-        padding:
-            const EdgeInsets.symmetric(horizontal: AppEspacio.sm, vertical: 4),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.end,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text('Total cobrado',
-                style: AppTexto.metadato
-                    .copyWith(color: AppColores.textoSecundario(context))),
-            Text(totalTxt.isEmpty ? '0 CUP' : totalTxt,
-                style: AppTexto.cifraFila.copyWith(color: AppColores.exito)),
-          ],
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(minHeight: 48),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(
+              horizontal: AppEspacio.sm, vertical: 4),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text('Total cobrado',
+                      style: AppTexto.metadato.copyWith(
+                          color: AppColores.textoSecundario(context))),
+                  // F2F-04 (103-02): cargando o sin cobros en
+                  // el filtro, esto no es «0 CUP».
+                  Text(
+                      totalTxt.isEmpty
+                          ? (_cargando ? 'Cargando…' : 'Sin cobros')
+                          : totalTxt,
+                      style: AppTexto.cifraFila
+                          .copyWith(color: AppColores.exito)),
+                ],
+              ),
+              const SizedBox(width: 2),
+              Icon(Icons.chevron_right_rounded,
+                  size: 18, color: AppColores.textoSecundario(context)),
+            ],
+          ),
         ),
       ),
     );
@@ -2964,12 +3133,18 @@ class _ActividadScreenState extends State<ActividadScreen>
           style: AppTexto.etiqueta
               .copyWith(color: AppColores.textoSecundario(context)),
         );
+      } else if (previo <= 0) {
+        // F2F-06 (102-12): sin base no se pinta comparativa.
+        comp = null;
       } else {
         final actualCup = totalCup + (_tasaUsd > 1.0 ? usd * _tasaUsd : 0);
         final hayFiltros = _filtro != 'todo' ||
             _filtroActor != 'todos' ||
             _busqueda.trim().isNotEmpty ||
-            _filtroMonto != 'todo';
+            _filtroMonto != 'todo' ||
+            // F2F-04 (103-17): la ruta también filtra el total
+            // que se compara contra el global anterior.
+            _rutaFiltroActivo;
         final r = textoComparativa(
             actualCup, previo, hayFiltros ? '${ant.$3} (global)' : ant.$3);
         comp = Text(r.$1,
@@ -2998,7 +3173,13 @@ class _ActividadScreenState extends State<ActividadScreen>
           ),
         ),
         const SizedBox(height: 12),
-        Text('Resumen · $_etiquetaVentana', style: AppTexto.titulo),
+        // F2F-04 (103-17): el título decía «· ventana» pero
+        // el total sale de los FILTRADOS: si hay filtros (o
+        // ruta) activos, el título lo declara.
+        Text(
+            'Resumen · $_etiquetaVentana'
+            '${(_filtro != 'todo' || _filtroActor != 'todos' || _filtroMonto != 'todo' || _busqueda.trim().isNotEmpty || _rutaFiltroActivo) ? ' · con los filtros actuales' : ''}',
+            style: AppTexto.titulo),
         const SizedBox(height: 8),
         Text(
           pendientes > 0
@@ -3010,8 +3191,9 @@ class _ActividadScreenState extends State<ActividadScreen>
         ),
         const SizedBox(height: 4),
         Text(
+          // F2F-04 (103-02): el Resumen tampoco inventa «0 CUP».
           'Total cobrado: '
-          '${montoTxtActividad(totalCup, usd).isEmpty ? '0 CUP' : montoTxtActividad(totalCup, usd)}',
+          '${montoTxtActividad(totalCup, usd).isEmpty ? 'Sin cobros' : montoTxtActividad(totalCup, usd)}',
           style: AppTexto.subtitulo
               .copyWith(fontWeight: FontWeight.bold, color: AppColores.exito),
         ),
@@ -3053,8 +3235,30 @@ class _ActividadScreenState extends State<ActividadScreen>
   /// ACT-IMPL-5: barra de la vista honesta del entrenador
   /// cuando hay registros esperando conexión.
   Widget _barraPendientesEntrenador() {
-    final n = _items.where((a) => a['_en_cola'] == true).length;
+    final enCola = _items.where((a) => a['_en_cola'] == true).toList();
+    final n = enCola.length;
     if (n == 0) return const SizedBox.shrink();
+    // F2F-05 (residuo de 103-06): la barra cuenta y nombra el
+    // estado REAL con las mismas palabras de la fila
+    // (_indicadorEstadoCola): esperando conexión no es lo
+    // mismo que en error ni que a revisar, y antes todo se
+    // contaba como «esperando conexión».
+    final nError =
+        enCola.where((a) => '${a['_estado_op'] ?? ''}' == 'error').length;
+    final nRevision = enCola
+        .where((a) => '${a['_estado_op'] ?? ''}' == 'necesita_revision')
+        .length;
+    final nEsperando = n - nError - nRevision;
+    final partes = <String>[
+      if (nEsperando > 0)
+        nEsperando == 1
+            ? '1 esperando conexión'
+            : '$nEsperando esperando conexión',
+      if (nError > 0) nError == 1 ? '1 en error' : '$nError en error',
+      if (nRevision > 0)
+        nRevision == 1 ? '1 a revisar' : '$nRevision a revisar',
+    ];
+    final textoBarra = partes.join(' · ');
     return Padding(
       padding: const EdgeInsets.fromLTRB(AppEspacio.lg, 4, AppEspacio.lg, 4),
       child: Tarjeta(
@@ -3066,9 +3270,7 @@ class _ActividadScreenState extends State<ActividadScreen>
             const SizedBox(width: 8),
             Expanded(
               child: Text(
-                n == 1
-                    ? '1 registro esperando conexión'
-                    : '$n registros esperando conexión',
+                textoBarra,
                 style: AppTexto.cuerpo,
               ),
             ),
@@ -3110,20 +3312,45 @@ class _ActividadScreenState extends State<ActividadScreen>
       return _barraPendientesEntrenador();
     }
     if (widget.embebida) {
-      return SizedBox(
-        height: 60,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(
-              horizontal: AppEspacio.lg, vertical: 6),
-          child: Row(
-            children: [
-              Expanded(child: _campoBusqueda()),
-              const SizedBox(width: 8),
-              _botonPeriodo(corto: true),
-              _botonFiltrosIcono(),
-            ],
+      // F2F-04 (103-03): la embebida enseña los MISMOS chips
+      // de filtros activos que la completa (antes se perdían
+      // y el total de su cinta no se podía explicar).
+      final chipsEmb = _chipsSecundariosActivos();
+      return Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          SizedBox(
+            height: 60,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(
+                  horizontal: AppEspacio.lg, vertical: 6),
+              child: Row(
+                children: [
+                  Expanded(child: _campoBusqueda()),
+                  const SizedBox(width: 8),
+                  _botonPeriodo(corto: true),
+                  _botonFiltrosIcono(),
+                ],
+              ),
+            ),
           ),
-        ),
+          if (chipsEmb.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(
+                  AppEspacio.lg, 2, AppEspacio.lg, 0),
+              child: SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: Row(
+                  children: [
+                    for (final chip in chipsEmb) ...[
+                      chip,
+                      const SizedBox(width: 8),
+                    ],
+                  ],
+                ),
+              ),
+            ),
+        ],
       );
     }
     final chips = _chipsSecundariosActivos();
@@ -3378,9 +3605,13 @@ class _ActividadScreenState extends State<ActividadScreen>
                                             AppEspacio.lg, 4, AppEspacio.lg, 0),
                                         child: Row(
                                           children: [
+                                            // F2F-04 (103-03):
+                                            // solo la ventana:
+                                            // «Total cobrado» ya
+                                            // lo rotula _bloqueTotal
+                                            // (antes salía dos veces).
                                             Text(
-                                              'Total cobrado · '
-                                              '$_etiquetaVentana',
+                                              _etiquetaVentana,
                                               style: AppTexto.metadato,
                                             ),
                                             const Spacer(),
@@ -3495,11 +3726,11 @@ class _ActividadScreenState extends State<ActividadScreen>
     // Título: nombre del cliente o concepto.
     // PROHIBIDO repetir nombre/monto/hora.
     final nombreCli = cliId != null ? _nombres[cliId] : null;
-    final titulo = (nombreCli != null && !nombreCli.startsWith('Cliente '))
-        ? nombreCli
+    final titulo = nombreRealActividad(nombreCli) ??
         // ACT-IMPL-16: la inscripción en cola titula con
         // el nombre de su payload.
-        : (a['_nombre_op'] as String?) ?? _tituloAccion(accion);
+        (a['_nombre_op'] as String?) ??
+        _tituloAccion(accion);
     final subtitulo = _subtituloNuevo(a, titulo);
     final fotoPath = cliId != null ? _fotos[cliId] : null;
     // Monto único (C2): solo a la derecha.
@@ -3516,7 +3747,9 @@ class _ActividadScreenState extends State<ActividadScreen>
     // ACT-IMPL-2 (H5.4 i): una fila FIADA del servidor no se
     // pinta como cobrada (sin «+», sin verde de cobrado, con
     // su marca): la fila y el total cuentan la misma historia.
-    final esFiadoItem = a['_en_cola'] != true && _esFiado(a);
+    // F2F-07: el fiado LOCAL se pinta fiado igual que el del
+    // servidor (antes la condición lo eximía y salía cobrado).
+    final esFiadoItem = _esFiado(a);
     // (1.36 H-B4 136-995) con las dos monedas, la tarjeta
     // muestra las dos.
     final montoTxt = esFiadoItem
@@ -3546,7 +3779,7 @@ class _ActividadScreenState extends State<ActividadScreen>
                   // UI136-10: el nombre solo si es un nombre
                   // real (no el «Cliente N» de relleno).
                   nombreCliente:
-                      (nombreCli != null && !nombreCli.startsWith('Cliente '))
+                      nombreRealActividad(nombreCli) != null
                           ? nombreCli
                           : null),
               const SizedBox(width: AppEspacio.md),
@@ -3591,16 +3824,25 @@ class _ActividadScreenState extends State<ActividadScreen>
                 crossAxisAlignment: CrossAxisAlignment.end,
                 children: [
                   if (tieneMonto)
-                    Text(
-                      montoTxt,
-                      // ACT-IMPL-6: el importe es protagonista
-                      // (cifraFila: tabular y negrita).
-                      // ACT-IMPL-2: el fiado no va en verde de
-                      // cobrado.
-                      style: AppTexto.cifraFila.copyWith(
-                          color: esFiadoItem
-                              ? AppColores.textoSecundario(context)
-                              : AppColores.exito),
+                    // F2F-07 (103-10): importe con sitio
+                    // garantizado y corte propio: una línea,
+                    // ellipsis, sin empujar el detalle.
+                    ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 150),
+                      child: Text(
+                        montoTxt,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        textAlign: TextAlign.end,
+                        // ACT-IMPL-6: el importe es protagonista
+                        // (cifraFila: tabular y negrita).
+                        // ACT-IMPL-2: el fiado no va en verde de
+                        // cobrado.
+                        style: AppTexto.cifraFila.copyWith(
+                            color: esFiadoItem
+                                ? AppColores.textoSecundario(context)
+                                : AppColores.exito),
+                      ),
                     ),
                   // ACT-IMPL-6: fuera el check verde y el
                   // chevron, que no informan. Queda solo la
@@ -3640,13 +3882,14 @@ class _ActividadScreenState extends State<ActividadScreen>
       final ts = '${a['ts'] ?? ''}';
       if (!tsEnRangoHabana(ts, ini, fin)) continue;
       double cup = 0, usd = 0;
+      // F2F-04 (103-01): fiado fuera del total en ambas ramas.
+      if (_esFiado(a)) continue;
       if (a['_en_cola'] == true) {
         cup = (a['_monto_cup'] as num?)?.toDouble() ?? 0;
         usd = (a['_monto_usd'] as num?)?.toDouble() ?? 0;
       } else {
         final accion = '${a['accion'] ?? ''}';
         if (!_esCobroServidor(accion)) continue;
-        if (_esFiado(a)) continue;
         final m = _montosDe(a);
         cup = m.$1;
         usd = m.$2;
@@ -3693,6 +3936,11 @@ class _ActividadScreenState extends State<ActividadScreen>
       double cup = 0, u = 0;
       String cat;
       if (a['_en_cola'] == true) {
+        // F2F-04 (103-01): el fiado LOCAL tampoco suma: antes
+        // la rama en cola sumaba sin pasar por _esFiado y la
+        // fila pintaba el fiado con «+» verde mientras el del
+        // servidor se excluía. Dinero mal rotulado.
+        if (_esFiado(a)) continue;
         cup = (a['_monto_cup'] as num?)?.toDouble() ?? 0;
         u = (a['_monto_usd'] as num?)?.toDouble() ?? 0;
         cat = _categoriaDe('${a['accion'] ?? ''}');
@@ -3745,7 +3993,14 @@ class _ActividadScreenState extends State<ActividadScreen>
       usd += m.$2;
     }
     if (cup <= 0 && usd <= 0) return '';
-    return montoTxtActividad(cup, usd);
+    // F2F-07 (103-15): el subtotal del grupo usa el MISMO
+    // formato multimoneda que la fila («+X CUP + Y USD»),
+    // no el «·» de montoTxtActividad.
+    return (cup > 0 && usd > 0)
+        ? '+${fmtMonto(cup)} CUP + ${fmtMonto(usd)} USD'
+        : usd > 0
+            ? '+${fmtMonto(usd)} USD'
+            : '+${fmtMonto(cup)} CUP';
   }
 
   /// v1.3.3: título legible a partir de la acción
@@ -3838,13 +4093,21 @@ class _EncabezadoFechaSticky extends SliverPersistentHeaderDelegate {
             ),
           ),
           if (total > 0)
-            Text(
-              // ACT-IMPL-6: «3 mov · 6.000 CUP» — conteo y
-              // subtotal cobrado del grupo en la misma línea.
-              subtotal.isEmpty
-                  ? (total == 1 ? '1 mov' : '$total mov')
-                  : '$total mov · $subtotal',
-              style: AppTexto.metadato,
+            // F2F-07 (103-15): el subtotal va con peso de
+            // DINERO (negrita), no perdido en el metadato.
+            Text.rich(
+              TextSpan(
+                style: AppTexto.metadato,
+                children: [
+                  TextSpan(
+                      text: total == 1 ? '1 mov' : '$total mov'),
+                  if (subtotal.isNotEmpty)
+                    TextSpan(
+                      text: ' · $subtotal',
+                      style: const TextStyle(fontWeight: FontWeight.w700),
+                    ),
+                ],
+              ),
             ),
         ],
       ),
@@ -3981,6 +4244,14 @@ class _DialogoGuardarFiltroState extends State<_DialogoGuardarFiltro> {
   final _ctrl = TextEditingController();
 
   @override
+  void initState() {
+    super.initState();
+    // F2F-03 (103-23): «Guardar» se deshabilita con el
+    // nombre vacío en vez de cerrar sin guardar nada.
+    _ctrl.addListener(() => setState(() {}));
+  }
+
+  @override
   void dispose() {
     _ctrl.dispose();
     super.dispose();
@@ -4002,7 +4273,9 @@ class _DialogoGuardarFiltroState extends State<_DialogoGuardarFiltro> {
           child: const Text('Cancelar'),
         ),
         FilledButton(
-          onPressed: () => Navigator.of(context).pop(_ctrl.text.trim()),
+          onPressed: _ctrl.text.trim().isEmpty
+              ? null
+              : () => Navigator.of(context).pop(_ctrl.text.trim()),
           child: const Text('Guardar'),
         ),
       ],
@@ -4071,7 +4344,7 @@ class _HojaFiltrosActividad extends StatefulWidget {
   /// ACT-IMPL-13: guardar recibe los filtros TAL COMO ESTÁN
   /// EN LA HOJA (su estado local), no los de la pantalla:
   /// guardar sin aplicar guarda lo editado.
-  final Future<void> Function(_FiltrosActividad) alGuardarActuales;
+  final Future<String?> Function(_FiltrosActividad) alGuardarActuales;
   final bool tasaDisponible;
 
   @override
@@ -4120,6 +4393,12 @@ class _HojaFiltrosActividadState extends State<_HojaFiltrosActividad> {
     super.dispose();
   }
 
+  /// F2F-03: día ISO de un DateTime de la hoja (para rotular
+  /// el rango elegido en su chip).
+  String _isoDiaHoja(DateTime d) =>
+      '${d.year}-${d.month.toString().padLeft(2, '0')}-'
+      '${d.day.toString().padLeft(2, '0')}';
+
   @override
   Widget build(BuildContext context) {
     Widget seccion(String titulo, List<Widget> chips) {
@@ -4147,59 +4426,70 @@ class _HojaFiltrosActividadState extends State<_HojaFiltrosActividad> {
     }
 
     Future<void> elegirRangoSheet() async {
-      final ini = await showDatePicker(
+      // F2F-03 (104-06): UN solo selector de rango (antes dos
+      // showDatePicker seguidos: cancelar el 2º perdía el 1º y
+      // el initialDate podía quedar antes del firstDate).
+      // Cancelar conserva el rango que ya hubiera.
+      final rango = await showDateRangePicker(
         context: context,
-        // ARG136-13 (revierte P2#11): initialDate también
-        // va en hora Habana — con el huso del
-        // dispositivo adelantado respecto a La Habana
-        // cerca de medianoche, la hora del dispositivo
-        // caía tras lastDate (AssertionError; en
-        // release, selector degradado).
-        initialDate: rIni ?? ahoraHabana(),
+        initialDateRange: (rIni != null && rFin != null)
+            ? DateTimeRange(start: rIni!, end: rFin!)
+            : null,
         firstDate: DateTime(2020),
-        // P2#11 (Argón): el tope del rango es hoy en Habana.
         lastDate: ahoraHabana(),
-        helpText: 'Fecha inicial',
+        helpText: 'Rango de fechas',
       );
-      if (ini == null || !context.mounted) return;
-      final fin = await showDatePicker(
-        context: context,
-        // ARG136-13: como el inicial, en hora Habana.
-        initialDate: rFin ?? ahoraHabana(),
-        firstDate: ini,
-        lastDate: ahoraHabana(),
-        helpText: 'Fecha final',
-      );
-      if (fin == null || !context.mounted) return;
-      rIni = ini;
-      rFin = fin;
+      if (rango == null || !context.mounted) return;
+      rIni = rango.start;
+      rFin = rango.end;
       fFecha = 'rango';
       setState(() {});
     }
 
+    // F2F-03 (104-02, la ALTA de la hoja): asa, título y la
+    // barra de acciones (Limpiar/Aplicar) quedan FIJOS fuera
+    // del scroll: en hoja larga o con teclado, «Aplicar» ya
+    // no sale de pantalla.
+    // F2F-03 (104-02, la ALTA de la hoja): asa, título y la
+    // barra de acciones (Limpiar/Aplicar) quedan FIJOS fuera
+    // del scroll: en hoja larga o con teclado, «Aplicar» ya
+    // no sale de pantalla. La altura se acota al 90 % de la
+    // pantalla para que el Expanded del scroll tenga caja.
     return SafeArea(
-      child: SingleChildScrollView(
-        // 1.36 H-C3 (136-994, GF-026): hueco del
-        // teclado reservado (viewInsets).
-        padding: EdgeInsets.fromLTRB(
-            16, 12, 16, 16 + MediaQuery.viewInsetsOf(context).bottom),
+      child: SizedBox(
+        height: MediaQuery.sizeOf(context).height * 0.9,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisSize: MainAxisSize.min,
           children: [
-            Center(
-              child: Container(
-                width: 40,
-                height: 4,
-                decoration: BoxDecoration(
-                  color: AppColores.borde(context),
-                  borderRadius: BorderRadius.circular(AppRadio.sm),
-                ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Center(
+                    child: Container(
+                      width: 40,
+                      height: 4,
+                      decoration: BoxDecoration(
+                        color: AppColores.borde(context),
+                        borderRadius: BorderRadius.circular(AppRadio.sm),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  Text('Filtros', style: AppTexto.titulo),
+                  const SizedBox(height: 12),
+                ],
               ),
             ),
-            const SizedBox(height: 12),
-            Text('Filtros', style: AppTexto.titulo),
-            const SizedBox(height: 12),
+            Expanded(
+              child: SingleChildScrollView(
+                padding: EdgeInsets.fromLTRB(16, 0, 16,
+                    16 + MediaQuery.viewInsetsOf(context).bottom),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
             // v1.4.1 (Pieza 7, B3): filtros guardados de este
             // dispositivo. Tocar aplica y cierra; la × borra.
             if (_guardadosLocales.isNotEmpty) ...[
@@ -4218,6 +4508,31 @@ class _HojaFiltrosActividadState extends State<_HojaFiltrosActividad> {
                       Navigator.of(context).pop();
                     },
                     onDeleted: () async {
+                      // F2F-03 (104-03): borrar un guardado
+                      // pide confirmación (antes la × de
+                      // 16 dp borraba sin confirmar ni
+                      // deshacer).
+                      final ok = await showDialog<bool>(
+                        context: context,
+                        builder: (ctx) => AlertDialog(
+                          title: const Text('Borrar filtro guardado'),
+                          content: Text(
+                              'Se borra «${g['nombre'] ?? ''}» de este '
+                              'dispositivo. Los filtros aplicados no '
+                              'cambian.'),
+                          actions: [
+                            TextButton(
+                              onPressed: () => Navigator.of(ctx).pop(false),
+                              child: const Text('Cancelar'),
+                            ),
+                            FilledButton(
+                              onPressed: () => Navigator.of(ctx).pop(true),
+                              child: const Text('Borrar'),
+                            ),
+                          ],
+                        ),
+                      );
+                      if (ok != true) return;
                       setState(() => _guardadosLocales
                           .removeWhere((x) => x['nombre'] == g['nombre']));
                       await widget.alBorrarGuardado(g);
@@ -4246,11 +4561,20 @@ class _HojaFiltrosActividadState extends State<_HojaFiltrosActividad> {
                   if (fMonto == 'rango') {
                     sMin = parseMontoFiltro(minCtrl.text);
                     sMax = parseMontoFiltro(maxCtrl.text);
+                    // F2F-03 (104-08): guardar valida IGUAL
+                    // que aplicar: rango invertido se avisa
+                    // y no se guarda (antes guardar lo
+                    // aceptaba y aplicar lo rechazaba).
+                    if (sMin != null && sMax != null && sMin > sMax) {
+                      setState(() => _errorRango =
+                          'El mínimo no puede ser mayor que el máximo');
+                      return;
+                    }
                     if (sMin == null && sMax == null) {
                       sMonto = 'todo';
                     }
                   }
-                  await widget.alGuardarActuales((
+                  final nombreGuardado = await widget.alGuardarActuales((
                     tipo: fTipo,
                     fecha: fFecha,
                     actor: fActor,
@@ -4261,62 +4585,100 @@ class _HojaFiltrosActividadState extends State<_HojaFiltrosActividad> {
                     montoMin: sMin,
                     montoMax: sMax,
                   ));
+                  // F2F-03 (104-11): la hoja REFLEJA el
+                  // guardado nuevo en su lista, sin reabrir.
+                  if (nombreGuardado != null && mounted) {
+                    setState(() {
+                      _guardadosLocales.removeWhere(
+                          (x) => x['nombre'] == nombreGuardado);
+                      _guardadosLocales.add({'nombre': nombreGuardado});
+                    });
+                  }
                 },
               ),
             ),
-            // 1.36 H-C3 (136-999, GF-032): si el
-            // filtro de monto está activo y no hay tasa
-            // USD, los montos en dólares no se pueden
-            // comparar: se AVISA en la hoja.
-            if (fMonto != 'todo' && !widget.tasaDisponible) ...[
-              Text(
-                  'Tasa USD no disponible: los montos en '
-                  'dólares no se comparan en este filtro.',
-                  style: AppTexto.secundario
-                      .copyWith(color: AppColores.alertaTexto(context))),
-              const SizedBox(height: 8),
-            ],
             seccion('Tipo de operación', [
-              chipSel('Todo', fTipo == 'todo', () => fTipo = 'todo'),
+              chipSel('Todos', fTipo == 'todo', () => fTipo = 'todo'),
               chipSel('Mensualidades', fTipo == 'mensualidades',
                   () => fTipo = 'mensualidades'),
               chipSel('Inscripciones', fTipo == 'inscripciones',
                   () => fTipo = 'inscripciones'),
-              chipSel('Diarios', fTipo == 'diarios', () => fTipo = 'diarios'),
+              chipSel('Pagos diarios', fTipo == 'diarios',
+                  () => fTipo = 'diarios'),
               chipSel('Suplementos', fTipo == 'suplementos',
                   () => fTipo = 'suplementos'),
               chipSel(
                   'Servicios', fTipo == 'servicios', () => fTipo = 'servicios'),
               chipSel(
                   'Entregas', fTipo == 'entregas', () => fTipo = 'entregas'),
+              // F2F-03 (102-08): la categoría «otra» de
+              // categoriaActividad por fin tiene chip: antes
+              // ningún filtro la incluía y era inalcanzable.
+              chipSel('Otras', fTipo == 'otra', () => fTipo = 'otra'),
             ]),
             seccion('Fecha', [
-              chipSel('Siempre', fFecha == 'todo', () => fFecha = 'todo'),
+              chipSel('Todos', fFecha == 'todo', () => fFecha = 'todo'),
               chipSel('Hoy', fFecha == 'hoy', () => fFecha = 'hoy'),
               chipSel('Ayer', fFecha == 'ayer', () => fFecha = 'ayer'),
               chipSel('7 días', fFecha == '7dias', () => fFecha = '7dias'),
               chipSel('Este mes', fFecha == 'mes', () => fFecha = 'mes'),
-              chipSel(fFecha == 'rango' && rIni != null ? 'Rango ✓' : 'Rango…',
-                  fFecha == 'rango', elegirRangoSheet),
+              // F2F-03 (104-05): el rango elegido SE MUESTRA
+              // en el chip (sin el «✓» duplicado: el propio
+              // ChoiceChip ya marca la selección).
+              chipSel(
+                  fFecha == 'rango' && rIni != null && rFin != null
+                      ? 'Rango: ${fmtFecha(_isoDiaHoja(rIni!))} – '
+                          '${fmtFecha(_isoDiaHoja(rFin!))}'
+                      : 'Rango de fechas…',
+                  fFecha == 'rango',
+                  elegirRangoSheet),
             ]),
-            if (widget.actores.length > 1)
+            // F2F-03 (104-13): la sección no se oculta con un
+            // filtro de entrenador ACTIVO aunque la lista de
+            // actores venga con ≤1 (antes el filtro quedaba
+            // aplicado e invisible, sin forma de quitarlo).
+            if (widget.actores.length > 1 || fActor != 'todos')
               seccion('Entrenador', [
                 chipSel('Todos', fActor == 'todos', () => fActor = 'todos'),
-                for (final actor in widget.actores)
+                for (final actor
+                    in {...widget.actores, if (fActor != 'todos') fActor})
                   chipSel(actor, fActor == actor, () => fActor = actor),
               ]),
-            seccion('Agrupar', [
+            // F2F-03 (104-12): agrupar no filtra: se rotula
+            // como orden de la lista para no colisionar con
+            // el filtro «Entrenador» de arriba.
+            Text('Agrupar la lista (no filtra)',
+                style:
+                    AppTexto.subtitulo.copyWith(fontWeight: FontWeight.bold)),
+            const SizedBox(height: 8),
+            Wrap(spacing: 8, runSpacing: 8, children: [
               chipSel('Por día', fAgrupar == 'dia', () => fAgrupar = 'dia'),
               chipSel('Por entrenador', fAgrupar == 'entrenador',
                   () => fAgrupar = 'entrenador'),
             ]),
+            const SizedBox(height: 16),
             // v1.3.7 (Fase 2, B2): filtro por monto en CUP.
-            seccion('Monto (CUP)', [
+            // F2F-03 (104-10): el aviso de tasa va JUNTO al
+            // control de Monto y dice el resultado: sin tasa,
+            // los montos en dólares quedan FUERA del filtro.
+            if (fMonto != 'todo' && !widget.tasaDisponible) ...[
+              Text(
+                  'Sin tasa USD: los montos en dólares quedan '
+                  'fuera de este filtro (solo cuentan los CUP).',
+                  style: AppTexto.secundario
+                      .copyWith(color: AppColores.alertaTexto(context))),
+              const SizedBox(height: 8),
+            ],
+            // F2F-03 (104-16/103-20): un solo convenio de
+            // moneda: chips con separador de miles y «CUP».
+            seccion('Monto', [
               chipSel('Todos', fMonto == 'todo', () => fMonto = 'todo'),
-              chipSel('>500', fMonto == 'm500', () => fMonto = 'm500'),
-              chipSel('>1000', fMonto == 'm1000', () => fMonto = 'm1000'),
-              chipSel('>5000', fMonto == 'm5000', () => fMonto = 'm5000'),
-              chipSel('Rango…', fMonto == 'rango', () {
+              chipSel('> 500 CUP', fMonto == 'm500', () => fMonto = 'm500'),
+              chipSel(
+                  '> 1.000 CUP', fMonto == 'm1000', () => fMonto = 'm1000'),
+              chipSel(
+                  '> 5.000 CUP', fMonto == 'm5000', () => fMonto = 'm5000'),
+              chipSel('Rango de monto…', fMonto == 'rango', () {
                 fMonto = 'rango';
                 setState(() {});
               }),
@@ -4329,111 +4691,118 @@ class _HojaFiltrosActividadState extends State<_HojaFiltrosActividad> {
                     Expanded(
                       child: TextField(
                         controller: minCtrl,
-                        keyboardType: TextInputType.number,
-                        decoration: const InputDecoration(
-                          labelText: 'Mín CUP',
-                          border: OutlineInputBorder(),
-                          contentPadding: EdgeInsets.symmetric(
+                        // F2F-03 (104-15): teclado DECIMAL:
+                        // parseMontoFiltro admite la coma.
+                        keyboardType: const TextInputType.numberWithOptions(
+                            decimal: true),
+                        decoration: InputDecoration(
+                          labelText: 'Mínimo (CUP)',
+                          // F2F-03 (104-09): el error vive en
+                          // el CAMPO, no en la fila de acciones,
+                          // y se limpia al corregir.
+                          errorText: _errorRango,
+                          border: const OutlineInputBorder(),
+                          contentPadding: const EdgeInsets.symmetric(
                               horizontal: AppEspacio.md,
                               vertical: AppEspacio.sm),
                         ),
-                        onChanged: (_) => setState(() {}),
+                        onChanged: (_) =>
+                            setState(() => _errorRango = null),
                       ),
                     ),
                     const SizedBox(width: 8),
                     Expanded(
                       child: TextField(
                         controller: maxCtrl,
-                        keyboardType: TextInputType.number,
-                        decoration: const InputDecoration(
-                          labelText: 'Máx CUP',
-                          border: OutlineInputBorder(),
-                          contentPadding: EdgeInsets.symmetric(
+                        keyboardType: const TextInputType.numberWithOptions(
+                            decimal: true),
+                        decoration: InputDecoration(
+                          labelText: 'Máximo (CUP)',
+                          errorText: _errorRango,
+                          border: const OutlineInputBorder(),
+                          contentPadding: const EdgeInsets.symmetric(
                               horizontal: AppEspacio.md,
                               vertical: AppEspacio.sm),
                         ),
-                        onChanged: (_) => setState(() {}),
+                        onChanged: (_) =>
+                            setState(() => _errorRango = null),
                       ),
                     ),
                   ],
                 ),
               ),
-            Row(
-              children: [
-                TextButton(
-                  onPressed: () {
-                    fTipo = 'todo';
-                    fFecha = 'todo';
-                    fActor = 'todos';
-                    fAgrupar = 'dia';
-                    rIni = null;
-                    rFin = null;
-                    // v1.3.7 (Fase 2, B2).
-                    fMonto = 'todo';
-                    mMin = null;
-                    mMax = null;
-                    minCtrl.clear();
-                    maxCtrl.clear();
-                    setState(() {});
-                  },
-                  child: const Text('Limpiar todo'),
+                  ],
                 ),
-                const Spacer(),
-                if (_errorRango != null)
-                  Expanded(
-                    child: Text(_errorRango!,
-                        style: AppTexto.secundario
-                            .copyWith(color: AppColores.error)),
+              ),
+            ),
+            Padding(
+              padding: EdgeInsets.fromLTRB(16, 8, 16,
+                  16 + MediaQuery.viewInsetsOf(context).bottom),
+              child: Row(
+                children: [
+                  TextButton(
+                    onPressed: () {
+                      fTipo = 'todo';
+                      fFecha = 'todo';
+                      fActor = 'todos';
+                      fAgrupar = 'dia';
+                      rIni = null;
+                      rFin = null;
+                      fMonto = 'todo';
+                      mMin = null;
+                      mMax = null;
+                      minCtrl.clear();
+                      maxCtrl.clear();
+                      setState(() {});
+                    },
+                    child: const Text('Limpiar todo'),
                   ),
-                ElevatedButton(
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: AppColores.naranja,
-                    foregroundColor: AppColores.sobreMarca,
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(AppRadio.md),
+                  const Spacer(),
+                  if (_errorRango != null)
+                    Expanded(
+                      child: Text(_errorRango!,
+                          style: AppTexto.secundario
+                              .copyWith(color: AppColores.error)),
                     ),
+                  ElevatedButton(
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: AppColores.naranja,
+                      foregroundColor: AppColores.sobreMarca,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(AppRadio.md),
+                      ),
+                    ),
+                    onPressed: () {
+                      var montoFinal = fMonto;
+                      if (fMonto == 'rango') {
+                        mMin = parseMontoFiltro(minCtrl.text);
+                        mMax = parseMontoFiltro(maxCtrl.text);
+                        if (mMin != null && mMax != null && mMin! > mMax!) {
+                          setState(() => _errorRango =
+                              'El mínimo no puede ser mayor que el máximo');
+                          return;
+                        }
+                        if (mMin == null && mMax == null) {
+                          montoFinal = 'todo';
+                        }
+                      }
+                      setState(() => _errorRango = null);
+                      Navigator.of(context).pop((
+                        tipo: fTipo,
+                        fecha: fFecha,
+                        actor: fActor,
+                        agrupar: fAgrupar,
+                        rangoIni: rIni,
+                        rangoFin: rFin,
+                        monto: montoFinal,
+                        montoMin: mMin,
+                        montoMax: mMax,
+                      ));
+                    },
+                    child: const Text('Aplicar'),
                   ),
-                  onPressed: () {
-                    // v1.3.7 (Fase 2, B2): parsear rango.
-                    // ACT-IMPL-13: con la coma decimal
-                    // aceptada (parseMontoFiltro).
-                    var montoFinal = fMonto;
-                    if (fMonto == 'rango') {
-                      mMin = parseMontoFiltro(minCtrl.text);
-                      mMax = parseMontoFiltro(maxCtrl.text);
-                      // 1.36 H-C3 (136-999, GF-032):
-                      // rango invertido se AVISA y no
-                      // se aplica (antes filtraba todo
-                      // en silencio).
-                      if (mMin != null && mMax != null && mMin! > mMax!) {
-                        setState(
-                            () => _errorRango = 'El mínimo no puede ser mayor '
-                                'que el máximo');
-                        return;
-                      }
-                      // ACT-IMPL-13: un «rango» sin
-                      // extremos no es un filtro: no
-                      // deja un chip fantasma activo.
-                      if (mMin == null && mMax == null) {
-                        montoFinal = 'todo';
-                      }
-                    }
-                    setState(() => _errorRango = null);
-                    Navigator.of(context).pop((
-                      tipo: fTipo,
-                      fecha: fFecha,
-                      actor: fActor,
-                      agrupar: fAgrupar,
-                      rangoIni: rIni,
-                      rangoFin: rFin,
-                      monto: montoFinal,
-                      montoMin: mMin,
-                      montoMax: mMax,
-                    ));
-                  },
-                  child: const Text('Aplicar'),
-                ),
-              ],
+                ],
+              ),
             ),
           ],
         ),
@@ -4495,6 +4864,20 @@ class _AvatarActividadFotoState extends State<_AvatarActividadFoto> {
     return FutureBuilder<File?>(
       future: _futura,
       builder: (ctx, snap) {
+        // F2F-07 (104-17): cargando no es «sin foto»: mientras
+        // el futuro no resuelve sale un círculo neutro, no el
+        // icono final (antes los tres estados —cargando,
+        // fallo y sin foto— pintaban el mismo avatar).
+        if (snap.connectionState == ConnectionState.waiting) {
+          return Container(
+            width: 40,
+            height: 40,
+            decoration: BoxDecoration(
+              color: widget.color.withValues(alpha: 0.08),
+              shape: BoxShape.circle,
+            ),
+          );
+        }
         final f = snap.data;
         if (f != null) {
           return ClipRRect(

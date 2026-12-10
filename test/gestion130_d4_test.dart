@@ -102,7 +102,10 @@ void main() {
       expect(toques, ['vencidos', 'porVencer']);
     });
 
-    testWidgets('con 0 activos, barra neutra y leyenda en ceros',
+    // F2F-28 (116-04): la leyenda sigue el criterio de cero de
+    // la tarjeta — el segmento en cero NO se rotula (antes este
+    // test fijaba la leyenda en ceros de UI130-11).
+    testWidgets('con 0 activos, barra neutra y leyenda sin ceros',
         (tester) async {
       await tester.pumpWidget(const MaterialApp(
         home: Scaffold(
@@ -117,9 +120,9 @@ void main() {
           findsOneWidget);
       expect(find.byKey(const ValueKey('seg-al-dia')),
           findsNothing);
-      expect(find.text('0 sin vencer'), findsOneWidget);
-      expect(find.text('0 por vencer'), findsOneWidget);
-      expect(find.text('0 vencidos'), findsOneWidget);
+      expect(find.text('0 sin vencer'), findsNothing);
+      expect(find.text('0 por vencer'), findsNothing);
+      expect(find.text('0 vencidos'), findsNothing);
     });
   });
 

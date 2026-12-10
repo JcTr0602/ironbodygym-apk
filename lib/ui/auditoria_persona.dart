@@ -58,6 +58,8 @@ class AuditoriaPersonaScreen extends StatefulWidget {
 
 class _AuditoriaPersonaScreenState extends State<AuditoriaPersonaScreen> {
   bool _cargando = true;
+  // F2F-10 (106-16): expansión de la lista de sensibles.
+  bool _sensiblesExpandido = false;
   // Yunque de App 1.31 (C1-4): el fallo de carga se PINTA
   // como error, no como persona sin movimientos.
   String? _falloCarga;
@@ -636,16 +638,24 @@ class _AuditoriaPersonaScreenState extends State<AuditoriaPersonaScreen> {
               dato('Anomalías', '${r.anomalias}'),
             ],
           ),
-          const SizedBox(height: AppEspacio.md),
-          const Divider(height: 1),
-          const SizedBox(height: AppEspacio.md),
-          const Text('Minutos por día', style: AppTexto.subtitulo),
-          const SizedBox(height: AppEspacio.sm),
-          GraficoBarrasDiarias(datos: _serieMinutos, altura: 64),
-          const SizedBox(height: AppEspacio.md),
-          const Text('Cobros por día (CUP)', style: AppTexto.subtitulo),
-          const SizedBox(height: AppEspacio.sm),
-          GraficoBarrasDiarias(datos: _serieCobros, altura: 64),
+          // F2F-10 (106-09): un gráfico con la serie vacía
+          // no se pinta (era espacio muerto con su título).
+          if (_serieMinutos.any(
+              (d) => ((d['total'] as num?)?.toInt() ?? 0) > 0)) ...[
+            const SizedBox(height: AppEspacio.md),
+            const Divider(height: 1),
+            const SizedBox(height: AppEspacio.md),
+            const Text('Minutos por día', style: AppTexto.subtitulo),
+            const SizedBox(height: AppEspacio.sm),
+            GraficoBarrasDiarias(datos: _serieMinutos, altura: 64),
+          ],
+          if (_serieCobros.any(
+              (d) => ((d['total'] as num?)?.toInt() ?? 0) > 0)) ...[
+            const SizedBox(height: AppEspacio.md),
+            const Text('Cobros por día (CUP)', style: AppTexto.subtitulo),
+            const SizedBox(height: AppEspacio.sm),
+            GraficoBarrasDiarias(datos: _serieCobros, altura: 64),
+          ],
         ],
       ),
     );
@@ -737,23 +747,46 @@ class _AuditoriaPersonaScreenState extends State<AuditoriaPersonaScreen> {
           if (d == null)
             const Text('Sin datos.', style: AppTexto.cuerpo)
           else ...[
-            fila('Mensualidades (${d.pagosMes}) — efectivo',
-                fmtMonto(d.mensualEfectivo)),
-            fila('Mensualidades — transferencia',
-                fmtMonto(d.mensualTransferencia)),
-            fila('Pagos diarios (${d.pagosDiarios})',
-                fmtMonto(d.diarioTotal)),
-            fila('Suplementos (${d.ventasSuplementos})',
-                fmtMonto(d.suplementosTotal)),
-            fila('Dosis vendidas (${d.ventasDosis})',
-                fmtMonto(d.dosisTotal)),
-            fila('Su comisión por dosis', fmtMonto(d.comisionDosis)),
-            fila('Pendiente a entregar (generado)',
-                fmtMonto(d.pendienteGenerado)),
-            fila('Entregado y confirmado',
-                fmtMonto(d.entregadoConfirmado)),
-            fila('Arqueos suyos (${d.arqueos}) — diferencia total',
-                fmtMonto(d.diferenciaArqueos)),
+            // F2F-10 (106-01): filas en cero FUERA (la misma
+            // pantalla ya omitía el arqueo en cero): nueve
+            // filas de «0» no informan, ocupan.
+            if (d.mensualEfectivo != 0)
+              fila('Mensualidades (${d.pagosMes}) — efectivo',
+                  fmtMonto(d.mensualEfectivo)),
+            if (d.mensualTransferencia != 0)
+              fila('Mensualidades — transferencia',
+                  fmtMonto(d.mensualTransferencia)),
+            if (d.diarioTotal != 0)
+              fila('Pagos diarios (${d.pagosDiarios})',
+                  fmtMonto(d.diarioTotal)),
+            if (d.suplementosTotal != 0)
+              fila('Suplementos (${d.ventasSuplementos})',
+                  fmtMonto(d.suplementosTotal)),
+            if (d.dosisTotal != 0)
+              fila('Dosis vendidas (${d.ventasDosis})',
+                  fmtMonto(d.dosisTotal)),
+            if (d.comisionDosis != 0)
+              fila('Su comisión por dosis', fmtMonto(d.comisionDosis)),
+            if (d.pendienteGenerado != 0)
+              fila('Pendiente a entregar (generado)',
+                  fmtMonto(d.pendienteGenerado)),
+            if (d.entregadoConfirmado != 0)
+              fila('Entregado y confirmado',
+                  fmtMonto(d.entregadoConfirmado)),
+            if (d.diferenciaArqueos != 0)
+              fila('Arqueos suyos (${d.arqueos}) — diferencia total',
+                  fmtMonto(d.diferenciaArqueos)),
+            if (d.mensualEfectivo == 0 &&
+                d.mensualTransferencia == 0 &&
+                d.diarioTotal == 0 &&
+                d.suplementosTotal == 0 &&
+                d.dosisTotal == 0 &&
+                d.comisionDosis == 0 &&
+                d.pendienteGenerado == 0 &&
+                d.entregadoConfirmado == 0 &&
+                d.diferenciaArqueos == 0)
+              const Text('Sin dinero movido en el período.',
+                  style: AppTexto.cuerpo),
           ],
         ],
       ),
@@ -774,7 +807,8 @@ class _AuditoriaPersonaScreenState extends State<AuditoriaPersonaScreen> {
                 'este teléfono.',
                 style: AppTexto.cuerpo)
           else
-            for (final op in _sensibles.take(30))
+            for (final op
+                in _sensiblesExpandido ? _sensibles : _sensibles.take(30))
               Padding(
                 padding: const EdgeInsets.only(bottom: AppEspacio.xs),
                 child: Row(
@@ -793,9 +827,20 @@ class _AuditoriaPersonaScreenState extends State<AuditoriaPersonaScreen> {
                   ],
                 ),
               ),
+          // F2F-10 (106-16): el corte a 30 se puede ABRIR
+          // (antes «… y X más» en texto muerto, sin expansión,
+          // mientras los turnos no se cortaban).
           if (_sensibles.length > 30)
-            Text('… y ${_sensibles.length - 30} más.',
-                style: AppTexto.cuerpo),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton(
+                onPressed: () => setState(
+                    () => _sensiblesExpandido = !_sensiblesExpandido),
+                child: Text(_sensiblesExpandido
+                    ? 'Ver menos'
+                    : 'Ver las ${_sensibles.length - 30} restantes'),
+              ),
+            ),
         ],
       ),
     );

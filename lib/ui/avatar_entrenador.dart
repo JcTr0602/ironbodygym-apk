@@ -171,11 +171,19 @@ class _AvatarEntrenadorState extends State<AvatarEntrenador> {
           );
     // 1.36 H-B1 (136-385): la foto FUNDE al llegar
     // (fundido corto; instantáneo con «reducir movimiento»).
-    return AnimatedSwitcher(
-      duration: MediaQuery.of(context).disableAnimations
-          ? Duration.zero
-          : AppMovimiento.corta,
-      child: contenido,
+    // F2F-11 (106-24): la identidad se ANUNCIA con el nombre
+    // completo: dos entrenadores con la misma inicial solo se
+    // distinguían por el color, y el lector de pantalla no
+    // recibía nombre alguno.
+    return Semantics(
+      label: nombre.trim().isEmpty ? 'Entrenador' : nombre.trim(),
+      image: true,
+      child: AnimatedSwitcher(
+        duration: MediaQuery.of(context).disableAnimations
+            ? Duration.zero
+            : AppMovimiento.corta,
+        child: contenido,
+      ),
     );
   }
 }

@@ -658,7 +658,13 @@ class _AuditoriaScreenState extends State<AuditoriaScreen> {
     if (cid != null && _protegidosIds.contains(cid)) {
       return 'Cliente protegido';
     }
-    final nombre = cid != null ? (_nombres[cid] ?? 'Cliente $cid') : null;
+    // F2F-08 (105-09): sin nombre resuelto no se fabrica el
+    // centinela «Cliente N»: la op se describe sin persona.
+    final nombreCrudo = cid != null ? _nombres[cid] : null;
+    final nombre = (nombreCrudo != null &&
+            !nombreCrudo.startsWith('Cliente '))
+        ? nombreCrudo
+        : null;
 
     switch (tipo) {
       case 'editar_cliente':
@@ -691,9 +697,12 @@ class _AuditoriaScreenState extends State<AuditoriaScreen> {
             tipo == 'pago_mensual' ? 'mensualidad' : 'pago diario';
         // 1.36 H-C3 (136-1022, GF-057): monto formateado
         // con fmtMonto (antes el número crudo: «2000.0»).
+        // F2F-08 (105-09): sin monto no se pinta «? CUP»:
+        // la frase sale sin importe.
+        final montoTxt = monto == null ? '' : ': ${fmtMonto(monto)} CUP';
         return nombre != null
-            ? '$nombre pagó $etiqueta: ${monto == null ? '?' : fmtMonto(monto)} CUP ($metodo)'
-            : 'Pago de $etiqueta: ${monto == null ? '?' : fmtMonto(monto)} CUP ($metodo)';
+            ? '$nombre pagó $etiqueta$montoTxt ($metodo)'
+            : 'Pago de $etiqueta$montoTxt ($metodo)';
       case 'inscribir':
         final n = '${p['nombre'] ?? nombre ?? ''}'.trim();
         if (n.isEmpty) return 'Nueva inscripción';
@@ -726,18 +735,57 @@ class _AuditoriaScreenState extends State<AuditoriaScreen> {
             : 'Caja liquidada (arqueo)';
       case 'gasto':
         // 1.36 H-C3 (136-1022, GF-057): fmtMonto.
-        return 'Gasto: ${p['concepto'] ?? '—'} (${p['monto'] == null ? '?' : fmtMonto(p['monto'])} CUP)';
+        // F2F-08 (105-09): sin concepto ni monto no salen
+        // «—» ni «? CUP» pintados.
+        final concepto = '${p['concepto'] ?? ''}'.trim();
+        final montoG = p['monto'];
+        return 'Gasto${concepto.isNotEmpty ? ': $concepto' : ''}'
+            '${montoG != null ? ' (${fmtMonto(montoG)} CUP)' : ''}';
       case 'venta_suplemento':
         final prod = '${p['suplemento'] ?? p['nombre'] ?? ''}';
         return nombre != null && prod.isNotEmpty
             ? '$nombre compró $prod'
             : (prod.isNotEmpty ? 'Se vendió $prod' : 'Venta de suplemento');
       case 'cierre_turno':
-        return 'Se cerró el turno (${p['turno'] ?? ''})'.trim();
+        // F2F-08 (105-09): sin turno no salen paréntesis vacíos.
+        final tCierre = '${p['turno'] ?? ''}'.trim();
+        return tCierre.isNotEmpty
+            ? 'Se cerró el turno ($tCierre)'
+            : 'Se cerró el turno';
       case 'apertura_turno':
-        return 'Se abrió el turno (${p['turno'] ?? ''})'.trim();
+        final tApertura = '${p['turno'] ?? ''}'.trim();
+        return tApertura.isNotEmpty
+            ? 'Se abrió el turno ($tApertura)'
+            : 'Se abrió el turno';
       case 'admin_usuario':
-        return '${p['accion'] ?? '?'}: ${p['username'] ?? '?'}';
+        final accAdm = '${p['accion'] ?? ''}'.trim();
+        final usrAdm = '${p['username'] ?? ''}'.trim();
+        return 'Usuario${accAdm.isNotEmpty ? ' $accAdm' : ''}'
+            '${usrAdm.isNotEmpty ? ': $usrAdm' : ''}';
+      // F2F-08 (105-04): las ops sensibles (anular, eliminar,
+      // cambiar estado) enseñan importe y destino también en
+      // el detalle: antes caían al genérico sin monto.
+      case 'anular_pago':
+      case 'anular_venta':
+      case 'anular_venta_suplemento':
+        final montoA = p['monto'];
+        final montoATxt =
+            montoA != null ? ': ${fmtMonto(montoA)} CUP' : '';
+        return nombre != null
+            ? 'Anulación de $nombre$montoATxt'
+            : 'Anulación$montoATxt';
+      case 'eliminar_cliente':
+        return nombre != null
+            ? 'Se eliminó a $nombre'
+            : 'Se eliminó un cliente';
+      case 'cambiar_estado':
+        final estadoNuevo = '${p['estado'] ?? p['nuevo_estado'] ?? ''}'
+            .trim();
+        return nombre != null
+            ? 'Estado de $nombre'
+                '${estadoNuevo.isNotEmpty ? ' → $estadoNuevo' : ''}'
+            : 'Cambio de estado'
+                '${estadoNuevo.isNotEmpty ? ' → $estadoNuevo' : ''}';
       default:
         // Para el resto: descripción + persona si la hay.
         final desc = _descripcionOp(tipo);
@@ -858,7 +906,6 @@ class _AuditoriaScreenState extends State<AuditoriaScreen> {
     // (1.36 H-B4 136-1017) manda el _esDueno calculado en
     // la carga, no una re-lectura de sesión en cada build.
     final esDueno = _esDueno;
-    final opsHoy = _ops.where((o) => _diaOp(o) == hoy).length;
     // DES-PR-08 (aprobada por Jc 2026-11-21): el conteo
     // de pendientes de sync SALE del resumen — vive solo
     // en el SyncBanner de esta misma pantalla (el hecho
@@ -937,7 +984,15 @@ class _AuditoriaScreenState extends State<AuditoriaScreen> {
                         // hoy» (el conteo honesto FB-16 se
                         // conserva); los pendientes, en el
                         // banner y solo en el banner.
-                        'Viendo $opsHoy de $_totalHoy de hoy',
+                        // F2F-08 (105-06): el numerador es
+                        // lo VISIBLE de hoy (mismo
+                        // denominador que las cabeceras de
+                        // día), no lo cargado sin filtrar:
+                        // con un filtro que deja hoy a cero
+                        // ya no se pinta «Viendo N de M» sobre
+                        // una lista vacía.
+                        'Viendo ${visibles.where((o) => _diaOp(o) == hoy).length} de $_totalHoy de hoy'
+                        '${(_filtro != FiltroAuditoria.todo || busq.isNotEmpty || _soloHoy || _actorFiltro != null) ? ' · con filtros' : ''}',
                         style: AppTexto.subtitulo,
                       ),
                     ),
@@ -957,7 +1012,9 @@ class _AuditoriaScreenState extends State<AuditoriaScreen> {
                     child: TextField(
                 controller: _busquedaCtrl,
                 decoration: InputDecoration(
-                  hintText: 'Buscar por cliente o tipo…',
+                  // F2F-08 (105-12): la búsqueda mira SOLO
+                  // lo cargado y el texto humano: el hint lo dice.
+                  hintText: 'Buscar en lo cargado (cliente o tipo)…',
                   prefixIcon: const Icon(Icons.search_rounded),
                   suffixIcon: _busqueda.isEmpty
                       ? null
@@ -986,6 +1043,33 @@ class _AuditoriaScreenState extends State<AuditoriaScreen> {
                   const SizedBox(width: 8),
                   Flexible(child: _botonFiltrosAuditoria(esDueno)),
                 ],
+              ),
+            ),
+          // F2F-08 (105-02): si «Ver más» falló HABIENDO filas,
+          // el fallo se pinta aquí con su reintento (antes solo
+          // vivía en la rama vacía y con filas quedaba un snack
+          // transitorio: el registro parecía completo).
+          if (!_cargando && _falloCarga != null && _ops.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
+              child: Tarjeta(
+                child: Row(
+                  children: [
+                    Icon(Icons.error_outline_rounded,
+                        color: AppColores.error),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        'No se cargaron las más antiguas: $_falloCarga',
+                        style: AppTexto.secundario,
+                      ),
+                    ),
+                    TextButton(
+                      onPressed: _cargandoMas ? null : _verMas,
+                      child: const Text('Reintentar'),
+                    ),
+                  ],
+                ),
               ),
             ),
           Expanded(
@@ -1109,12 +1193,37 @@ class _AuditoriaScreenState extends State<AuditoriaScreen> {
                                             style: AppTexto.subtitulo,
                                           ),
                                         ),
-                                        Text(
-                                          textoTotalesDiaAuditoria(
-                                              resumenDiaAuditoria(
-                                                  items)),
-                                          style: AppTexto.metadato,
-                                        ),
+                                        // F2F-08 (105-05): el
+                                        // conteo de alertas va en
+                                        // color de alerta, no en
+                                        // metadato neutro.
+                                        Builder(builder: (ctx2) {
+                                          final r =
+                                              resumenDiaAuditoria(items);
+                                          final opsTxt = r.operaciones ==
+                                                  1
+                                              ? '1 operación'
+                                              : '${r.operaciones} operaciones';
+                                          return Text.rich(
+                                            TextSpan(
+                                              style: AppTexto.metadato,
+                                              children: [
+                                                TextSpan(text: opsTxt),
+                                                if (r.alertas > 0)
+                                                  TextSpan(
+                                                    text: ' · ${r.alertas} '
+                                                        'alerta${r.alertas == 1 ? '' : 's'}',
+                                                    style: TextStyle(
+                                                        color: AppColores
+                                                            .alertaTexto(
+                                                                ctx2),
+                                                        fontWeight:
+                                                            FontWeight.w700),
+                                                  ),
+                                              ],
+                                            ),
+                                          );
+                                        }),
                                       ],
                                     ),
                                   ),
@@ -1226,29 +1335,38 @@ class _AuditoriaScreenState extends State<AuditoriaScreen> {
         ],
       );
     }
+    // F2F-08 (105-11): el vacío nombra TODAS las causas
+    // activas (filtro, búsqueda, actor, solo hoy) y la acción
+    // las limpia TODAS (antes «Ver todo» solo limpiaba el
+    // filtro de actor y el vacío persistía sin explicación).
+    final causas = <String>[
+      switch (_filtro) {
+        FiltroAuditoria.otrosYAlertas => 'operaciones de otros o alertas',
+        FiltroAuditoria.soloMias => 'operaciones tuyas',
+        FiltroAuditoria.todo => 'operaciones',
+      },
+      if (_busqueda.trim().isNotEmpty) 'con «${_busqueda.trim()}»',
+      if (_actorFiltro != null) 'de $_actorFiltro',
+      if (_soloHoy) 'de hoy',
+    ];
+    final hayCausas = _filtro != FiltroAuditoria.todo ||
+        _busqueda.trim().isNotEmpty ||
+        _actorFiltro != null ||
+        _soloHoy;
     return EstadoVacio(
       icono: Icons.filter_alt_off_rounded,
       titulo: 'Nada con este filtro',
-      // El texto describe el filtro ACTIVO, no siempre el
-      // de por defecto.
-      subtitulo: switch (_filtro) {
-        FiltroAuditoria.otrosYAlertas =>
-          'No hay operaciones de otros ni '
-              'alertas en el registro reciente.',
-        FiltroAuditoria.soloMias =>
-          'No hay operaciones tuyas en el '
-              'registro reciente.',
-        FiltroAuditoria.todo =>
-          'No hay operaciones en el registro '
-              'reciente.',
-      },
-      textoAccion:
-          (_filtro == FiltroAuditoria.todo || !esDueno)
-              ? null
-              : 'Ver todo',
-      onAccion: (_filtro == FiltroAuditoria.todo || !esDueno)
+      subtitulo: 'No hay ${causas.join(' ')} en el registro cargado.',
+      textoAccion: hayCausas ? 'Ver todo' : null,
+      onAccion: !hayCausas
           ? null
-          : () => setState(() => _filtro = FiltroAuditoria.todo),
+          : () => setState(() {
+                _filtro = FiltroAuditoria.todo;
+                _busqueda = '';
+                _busquedaCtrl.clear();
+                _actorFiltro = null;
+                _soloHoy = false;
+              }),
     );
   }
 
@@ -1287,8 +1405,15 @@ class _AuditoriaScreenState extends State<AuditoriaScreen> {
                   : '?',
             ),
           ),
-          trailing: tieneFoto
-              ? Tooltip(
+          // F2F-08 (105-03): la fila anuncia que se puede
+          // tocar y a dónde va: chevron siempre (antes el
+          // mismo toque abría ficha o diálogo según un cid
+          // invisible, sin señal alguna).
+          trailing: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (tieneFoto)
+                Tooltip(
                   message: 'Cliente',
                   child: ClipRRect(
                     borderRadius: BorderRadius.circular(AppRadio.lg),
@@ -1304,18 +1429,20 @@ class _AuditoriaScreenState extends State<AuditoriaScreen> {
                           const SizedBox.shrink(),
                     ),
                   ),
-                )
-              : null,
+                ),
+              Icon(Icons.chevron_right_rounded,
+                  size: 18, color: AppColores.textoSecundario(ctx)),
+            ],
+          ),
           // v1.3.7: título en lenguaje humano, siempre con detalle.
           title: Text(_descripcionOp(tipo), style: AppTexto.subtitulo),
           subtitle: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              if (detalle.isNotEmpty)
-                Text(detalle,
-                    style: AppTexto.cuerpo
-                        .copyWith(fontWeight: FontWeight.w500)),
-              Text('$usuario · $fecha', style: AppTexto.secundario),
+              // F2F-08 (105-08): el ESTADO va primero: el
+              // título suena completado («Pago anulado») y el
+              // estado pendiente/rechazado quedaba en la 3ª
+              // línea pequeña, leyéndose al revés.
               Text(
                 _etiquetaEstado(estado),
                 style: AppTexto.etiqueta.copyWith(
@@ -1323,6 +1450,11 @@ class _AuditoriaScreenState extends State<AuditoriaScreen> {
                   fontWeight: FontWeight.bold,
                 ),
               ),
+              if (detalle.isNotEmpty)
+                Text(detalle,
+                    style: AppTexto.cuerpo
+                        .copyWith(fontWeight: FontWeight.w500)),
+              Text('$usuario · $fecha', style: AppTexto.secundario),
             ],
           ),
           // Módulo 6 (1.19): salto al registro. Con cliente

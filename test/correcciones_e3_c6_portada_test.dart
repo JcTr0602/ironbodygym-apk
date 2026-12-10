@@ -50,9 +50,11 @@ void main() {
       expect(
           b.partes.map((p) => p.etiqueta).toList(),
           [
-            'Reservas de suplementos',
+            // F2F-13 (107-11): un nombre por pendiente en
+            // rejilla, texto y banner.
+            'Reservas por responder',
             'Adelantos por responder',
-            'Pomos por rellenar',
+            'Solicitudes de relleno de pomos',
             'Transferencias por comprobar',
           ]);
       expect(b.total, 10);

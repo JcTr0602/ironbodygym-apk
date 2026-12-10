@@ -166,7 +166,10 @@ class _ComparativaEntrenadoresScreenState
           else if (_errorCarga)
             EstadoError(
               titulo: 'No se pudo cargar la comparativa',
-              detalle: 'Revisa la conexión o vuelve a intentarlo.',
+              // F2F-22 (113-14): los datos se leen del espejo local —
+                  // el error no es de conexión.
+                  detalle: 'Los datos se leen de este teléfono. '
+                      'Vuelve a intentarlo.',
               onReintentar: _cargar,
             )
           else if (_filas.length < 2)
@@ -244,7 +247,16 @@ class _ComparativaEntrenadoresScreenState
                         }
                         if (sel) {
                           if (_elegidos.length >= 3) {
-                            _elegidos.remove(_elegidos.first);
+                            // F2F-22 (113-05): sustituir un perfil
+                            // se AVISA con su nombre, no sale en
+                            // silencio.
+                            final fuera = _elegidos.first;
+                            _elegidos.remove(fuera);
+                            mostrarSnack(
+                              context,
+                              'Se quitó a ${_filas[fuera]['nombre']} '
+                              'para hacer sitio (máximo 3 perfiles).',
+                            );
                           }
                           _elegidos.add(i);
                         } else {
@@ -397,14 +409,15 @@ class _ComparativaEntrenadoresScreenState
           for (final f in cols)
             Expanded(
               flex: 2,
-              child: Text(
+              // F2F-22 (113-01): la cifra NO se corta con ellipsis
+              // (un importe elidido no dice cuánto es): se encoge
+              // entera con FittedBox, como manda la pieza.
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                alignment: Alignment.centerRight,
+                child: Text(
                 texto(f),
                 textAlign: TextAlign.right,
-                // 1.36 H-B3 (136-737): valor acotado con
-                // ellipsis en columnas estrechas (las cifras
-                // ya van tabulares).
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
                 style: AppTexto.cuerpo.copyWith(
                   fontWeight: (clave != null &&
                           mayor != null &&
@@ -417,6 +430,7 @@ class _ComparativaEntrenadoresScreenState
                   fontFeatures: const [
                     FontFeature.tabularFigures()
                   ],
+                ),
                 ),
               ),
             ),

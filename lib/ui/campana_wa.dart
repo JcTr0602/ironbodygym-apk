@@ -127,6 +127,15 @@ class _CampanaWaScreenState extends State<CampanaWaScreen> {
       'clave que te entregamos en recepción. Si aún no la tienes, '
       'pásate por recepción y te la damos al momento. ¡Te esperamos! 💪'
       '\n\n$lineaMensajeAutomatico';
+  // F2F-14 (107-17): «Activos con app» tiene su texto por
+  // defecto PROPIO (antes heredaba el de la selección
+  // anterior y el dueño podía enviar el texto de activación
+  // a quien ya usa la app).
+  static const _textoActivos =
+      'Hola {nombre} 👋 Soy de Iron Body Gym. Te escribimos '
+      'desde la app de clientes: revisa tu plan, tus pagos y '
+      'tu progreso cuando quieras. ¡Seguimos entrenando! 💪'
+      '\n\n$lineaMensajeAutomatico';
   static const _textoInvitacion =
       'Hola {nombre} 👋 Soy de Iron Body Gym. Ya puedes usar nuestra '
       'app de clientes para ver tu plan, tus pagos y tu progreso. '
@@ -318,10 +327,41 @@ class _CampanaWaScreenState extends State<CampanaWaScreen> {
         i['estado'] == 'pendiente' || i['estado'] == 'abierto');
   }
 
-  Future<void> _descartarTanda() async {
+  /// F2F-14 (107-23): devuelve el último ítem resuelto a
+  /// «pendiente» y lo persiste; la tanda vuelve a él.
+  Future<void> _deshacerUltimoResuelto() async {
+    if (_resolviendo) return;
+    for (var i = _items.length - 1; i >= 0; i--) {
+      final e = '${_items[i]['estado'] ?? ''}';
+      if (e == 'enviado' || e == 'saltado') {
+        _items[i]['estado'] = 'pendiente';
+        break;
+      }
+    }
+    await _persistir();
+    _refrescarPrevia();
+    if (mounted) setState(() {});
+  }
+
+  Future<void> _descartarTanda({bool confirmar = false}) async {
     // P-GES-65: una sola operación en vuelo — descartar no
     // corre a la vez que iniciar o resolver un paso.
     if (_iniciando || _resolviendo) return;
+    // F2F-14 (107-14): descartar una tanda con avance pide
+    // la MISMA confirmación que iniciar otra (antes iniciar
+    // confirmaba y descartar, que pierde lo mismo, no).
+    if (confirmar && _hayTandaPrevia) {
+      final ok = await DialogoApp.confirmar(
+        context,
+        titulo: '¿Descartar la tanda?',
+        mensaje:
+            'Se pierde el avance (resueltos $_prevResueltos de '
+            '$_prevTotal) y la tanda guardada en este teléfono.',
+        aceptar: 'Descartar',
+        peligro: true,
+      );
+      if (!ok || !mounted) return;
+    }
     try {
       final prefs = await SharedPreferences.getInstance();
       await prefs.remove(_clavePrefs);
@@ -533,8 +573,8 @@ class _CampanaWaScreenState extends State<CampanaWaScreen> {
         builder: (ctx) => AlertDialog(
           title: const Text('Ya hay una tanda sin terminar'),
           content: Text(
-              'Va $_prevResueltos de $_prevTotal. Si inicias otra, '
-              'se pierde ese avance.'),
+              'Resueltos $_prevResueltos de $_prevTotal. Si '
+              'inicias otra, se pierde ese avance.'),
           actions: [
             TextButton(
               onPressed: () => Navigator.of(ctx).pop(false),
@@ -548,6 +588,14 @@ class _CampanaWaScreenState extends State<CampanaWaScreen> {
         ),
       );
       if (sigue != true || !mounted) return;
+    }
+    // F2F-14 (107-20): con el mensaje vacío no se inicia
+    // (antes la tanda nacía y el vacío se descubría al
+    // abrir el primer WhatsApp).
+    if (_textoElegido.trim().isEmpty) {
+      setState(() => _errorAudiencia =
+          'Escribe el mensaje antes de iniciar la tanda.');
+      return;
     }
     setState(() => _errorAudiencia = null);
     // Titular de decisión nº 16 (iniciar la campaña con la
@@ -780,8 +828,12 @@ class _CampanaWaScreenState extends State<CampanaWaScreen> {
     if (!AuthService().isOwner) return;
     await showModalBottomSheet(
       context: context,
+      // F2F-14 (107-28): la hoja scrollea: con varias
+      // plantillas, «Nueva plantilla» quedaba fuera.
+      isScrollControlled: true,
       builder: (ctx) => SafeArea(
-        child: Column(
+        child: SingleChildScrollView(
+          child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
             const ListTile(
@@ -838,7 +890,8 @@ class _CampanaWaScreenState extends State<CampanaWaScreen> {
                 _editarPlantilla();
               },
             ),
-          ],
+            ],
+          ),
         ),
       ),
     );
@@ -877,20 +930,45 @@ class _CampanaWaScreenState extends State<CampanaWaScreen> {
       padding: const EdgeInsets.all(AppEspacio.lg),
       children: [
         if (_hayTandaPrevia)
+          // F2F-14 (107-15/107-31): reanudar es un BOTÓN con
+          // la misma forma que «Iniciar tanda» (antes un
+          // ListTile tocable sin forma de botón) y el
+          // progreso se dice como en el resto de la pantalla
+          // («Resueltos X de Y», no «N/M»).
           Card(
             color: AppColores.naranja.withValues(alpha: 0.12),
-            child: ListTile(
-              leading: const Icon(Icons.play_circle_outline_rounded),
-              title: Text(
-                  'Reanudar tanda ($_prevResueltos/$_prevTotal)'),
-              subtitle: const Text(
-                  'Quedó una tanda sin terminar en este teléfono'),
-              trailing: IconButton(
-                icon: const Icon(Icons.delete_outline_rounded),
-                tooltip: 'Descartar',
-                onPressed: _descartarTanda,
+            child: Padding(
+              padding: const EdgeInsets.all(AppEspacio.md),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text(
+                    'Quedó una tanda sin terminar en este teléfono '
+                    '(resueltos $_prevResueltos de $_prevTotal)',
+                    style: AppTexto.cuerpo,
+                  ),
+                  const SizedBox(height: AppEspacio.sm),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: FilledButton.icon(
+                          icon: const Icon(
+                              Icons.play_circle_outline_rounded),
+                          label: const Text('Reanudar tanda'),
+                          onPressed: () =>
+                              setState(() => _fase = 'run'),
+                        ),
+                      ),
+                      IconButton(
+                        icon: const Icon(Icons.delete_outline_rounded),
+                        tooltip: 'Descartar',
+                        onPressed: () =>
+                            _descartarTanda(confirmar: true),
+                      ),
+                    ],
+                  ),
+                ],
               ),
-              onTap: () => setState(() => _fase = 'run'),
             ),
           ),
         Text(
@@ -931,10 +1009,23 @@ class _CampanaWaScreenState extends State<CampanaWaScreen> {
             ChoiceChip(
               label: const Text('Activos con app'),
               selected: _audiencia == 'activos',
-              onSelected: (_) =>
-                  setState(() => _audiencia = 'activos'),
+              onSelected: (_) => setState(() {
+                _audiencia = 'activos';
+                if (_plantillaSel.isEmpty) {
+                  _ponerTextoDelGrupo(_textoActivos);
+                }
+              }),
             ),
           ],
+        ),
+        // F2F-14 (107-16): las audiencias se DICEN solapadas
+        // (los chips parecían excluyentes y no lo son).
+        const SizedBox(height: 4),
+        Text(
+          '«Activos con app» incluye también a los de '
+          '«Con acceso sin activar».',
+          style: AppTexto.secundario.copyWith(
+              color: AppColores.textoSecundario(context)),
         ),
         // P-GES-65: el estado de la lista de accesos se VE
         // (verificada/cargando/falló/sin verificar) y el
@@ -1046,7 +1137,8 @@ class _CampanaWaScreenState extends State<CampanaWaScreen> {
               // desmarca.
               _textoLibreTocado = v.trim().isNotEmpty &&
                   v != _textoActivacion &&
-                  v != _textoInvitacion;
+                  v != _textoInvitacion &&
+                  v != _textoActivos;
             },
           )
         else
@@ -1065,9 +1157,16 @@ class _CampanaWaScreenState extends State<CampanaWaScreen> {
               style: TextStyle(color: AppColores.errorTexto(context))),
         ],
         const SizedBox(height: 20),
+        // F2F-14 (107-21): ocupado se VE: spinner y texto
+        // de proceso (la RPC puede tardar segundos).
         FilledButton.icon(
-          icon: const Icon(Icons.playlist_play_rounded),
-          label: const Text('Iniciar tanda'),
+          icon: _iniciando
+              ? const SizedBox(
+                  width: 16,
+                  height: 16,
+                  child: CircularProgressIndicator(strokeWidth: 2))
+              : const Icon(Icons.playlist_play_rounded),
+          label: Text(_iniciando ? 'Iniciando…' : 'Iniciar tanda'),
           onPressed: _iniciando ? null : _iniciarTanda,
         ),
       ],
@@ -1083,7 +1182,9 @@ class _CampanaWaScreenState extends State<CampanaWaScreen> {
           .addPostFrameCallback((_) {
         if (mounted) setState(() => _fase = 'fin');
       });
-      return const EstadoCargando(texto: 'Cargando campaña…');
+      // F2F-14 (107-22): esto no es una carga: la tanda ya
+      // terminó y la fase está cambiando a «fin».
+      return const Center(child: Text('Tanda terminada'));
     }
     final abierto = actual['estado'] == 'abierto';
     return ListView(
@@ -1146,21 +1247,54 @@ class _CampanaWaScreenState extends State<CampanaWaScreen> {
               ),
             ],
           ),
-        ] else ...[
-          FilledButton.icon(
-            icon: const Icon(Icons.chat_rounded, size: 18),
-            label: const Text('Abrir WhatsApp'),
+          // F2F-14 (107-23): tras abrir WhatsApp se puede
+          // abrir OTRA VEZ para este cliente.
+          TextButton.icon(
+            icon: const Icon(Icons.chat_rounded, size: 16),
+            label: const Text('Abrir WhatsApp otra vez'),
             onPressed:
                 _abriendoWa ? null : () => _abrirWhatsApp(actual),
           ),
-          const SizedBox(height: 8),
-          OutlinedButton(
-            onPressed: _resolviendo
-                ? null
-                : () => _resolver(actual, 'saltado'),
-            child: const Text('Saltar este cliente'),
+        ] else ...[
+          // F2F-14 (107-24): la misma forma en los dos
+          // estados: Abrir y Saltar comparten fila y peso.
+          Row(
+            children: [
+              Expanded(
+                child: FilledButton.icon(
+                  icon: _abriendoWa
+                      ? const SizedBox(
+                          width: 16,
+                          height: 16,
+                          child:
+                              CircularProgressIndicator(strokeWidth: 2))
+                      : const Icon(Icons.chat_rounded, size: 18),
+                  label: Text(
+                      _abriendoWa ? 'Abriendo…' : 'Abrir WhatsApp'),
+                  onPressed:
+                      _abriendoWa ? null : () => _abrirWhatsApp(actual),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: OutlinedButton(
+                  onPressed: _resolviendo
+                      ? null
+                      : () => _resolver(actual, 'saltado'),
+                  child: const Text('Saltar este cliente'),
+                ),
+              ),
+            ],
           ),
         ],
+        // F2F-14 (107-23): el último resuelto se puede
+        // deshacer (un toque equivocado no condena la tanda).
+        if (_resueltos > 0)
+          TextButton.icon(
+            icon: const Icon(Icons.undo_rounded, size: 16),
+            label: const Text('Deshacer el último resuelto'),
+            onPressed: _resolviendo ? null : _deshacerUltimoResuelto,
+          ),
         const SizedBox(height: 20),
         TextButton(
           onPressed: () {
@@ -1237,11 +1371,13 @@ class _CampanaWaScreenState extends State<CampanaWaScreen> {
         seccion('Enviados', Icons.check_circle_rounded, enviados),
         seccion('Saltados', Icons.skip_next_rounded, saltados),
         const SizedBox(height: 20),
+        // F2F-14 (107-32): el botón no «cierra» sin más:
+        // descarta la tanda guardada y vuelve al inicio.
         FilledButton(
           onPressed: () async {
             await _descartarTanda();
           },
-          child: const Text('Cerrar'),
+          child: const Text('Descartar tanda y volver'),
         ),
       ],
     );

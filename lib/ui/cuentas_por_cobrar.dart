@@ -352,7 +352,7 @@ class _CuentasPorCobrarScreenState
     final cant = (v['cantidad'] as num?)?.toInt() ?? 0;
     // Yunque 1.34 (C4-3): se salda por el total REGISTRADO.
     final total = totalVentaRegistrado(v);
-    final moneda = '${v['moneda'] ?? 'CUP'}';
+    final moneda = LocalDb.monedaDe(v);
     // Argón #9 (MEDIO): el cast directo v['id'] as int reventaba
     // con TypeError DESPUÉS de encolar la op si el id no era int.
     // Se valida antes de encolar.
@@ -387,14 +387,19 @@ class _CuentasPorCobrarScreenState
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text('$nombreProd × $cant\n'
-                  'Cliente: $nombreCli\n'
-                  // 1.37 (137-23, ADJ-09): fmtMonto, no el `.00` crudo.
-                  'Total a cobrar: ${fmtMonto(total)} $moneda\n\n'
-                  'Se registrará como cobro normal y se saldará la deuda.\n\n'
-                  // P-GES-45: la consecuencia del método va
-                  // escrita en el diálogo (CAMPO-15 en efectivo).
-                  '${consecuenciaMetodoCobro(metodo)}'),
+              // F2F-29 (117-09): la confirmación va por partes
+              // (no un solo Text con saltos) y el total se destaca.
+              Text('$nombreProd × $cant'),
+              Text('Cliente: $nombreCli'),
+              Text('Total a cobrar: ${fmtMonto(total)} $moneda',
+                  style: AppTexto.subtitulo),
+              const SizedBox(height: AppEspacio.sm),
+              const Text(
+                  'Se registrará como cobro normal y se saldará la deuda.'),
+              const SizedBox(height: AppEspacio.sm),
+              // P-GES-45: la consecuencia del método va
+              // escrita en el diálogo (CAMPO-15 en efectivo).
+              Text(consecuenciaMetodoCobro(metodo)),
               const SizedBox(height: 12),
               SegmentedButton<String>(
                 segments: const [
@@ -415,13 +420,11 @@ class _CuentasPorCobrarScreenState
               onPressed: () => Navigator.pop(ctx, false),
               child: const Text('Cancelar'),
             ),
-            ElevatedButton(
+            // F2F-29 (117-09): el primario es el de la casa.
+            BotonPrimario(
+              texto: 'Cobrar',
+              expandido: false,
               onPressed: () => Navigator.pop(ctx, true),
-              style: ElevatedButton.styleFrom(
-                backgroundColor: AppColores.naranja,
-                foregroundColor: Colors.white,
-              ),
-              child: const Text('Cobrar'),
             ),
           ],
         ),
@@ -511,16 +514,18 @@ class _CuentasPorCobrarScreenState
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
+                  // F2F-29 (117-04): primero el dinero (el dato),
+                  // luego el conteo — como en la fila.
+                  Text(
+                      'Total por cobrar: ${_textoTotal()}',
+                      style: AppTexto.subtitulo.copyWith(
+                          fontWeight: FontWeight.bold,
+                          color: AppColores.naranja)),
                   Text(
                       _fiados.length == 1
                           ? '1 fiado pendiente'
                           : '${_fiados.length} fiados pendientes',
-                      style: AppTexto.subtitulo),
-                  Text(
-                      'Total por cobrar: ${_textoTotal()}',
-                      style: AppTexto.cuerpo.copyWith(
-                          fontWeight: FontWeight.bold,
-                          color: AppColores.naranja)),
+                      style: AppTexto.secundario),
                 ],
               ),
             ),
@@ -614,29 +619,35 @@ class _CuentasPorCobrarScreenState
                 (v['cliente_id'] as num?)?.toInt();
         final nombreCli = cliId != null
             ? (_clientes[cliId] ?? 'Cliente $cliId')
-            : '—';
+            : 'Sin cliente';
         final cant = (v['cantidad'] as num?)?.toInt() ?? 0;
-        final moneda = '${v['moneda'] ?? 'CUP'}';
+        // F2F-29 (117-03): moneda normalizada de la casa, como
+        // en los totales (nada de «usd» crudo en la fila).
+        final moneda = LocalDb.monedaDe(v);
         final fecha = '${v['fecha'] ?? ''}';
         return Tarjeta(
           child: ListTile(
             contentPadding: EdgeInsets.zero,
             leading: IconoModuloBadge.naranja(
                 Icons.person_outline_rounded),
-            title: Text('$nombreProd × $cant',
+            // F2F-29 (117-08): sin cantidad no hay «× 0».
+            title: Text(cant > 0 ? '$nombreProd × $cant' : nombreProd,
                 style: AppTexto.cuerpo
                     .copyWith(fontWeight: FontWeight.w600)),
             subtitle: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(nombreCli, style: AppTexto.secundario),
-                Text(fmtFecha(fecha), style: AppTexto.secundario),
+                // F2F-29 (117-08): sin fecha no hay línea de fecha.
+                if (fecha.trim().isNotEmpty)
+                  Text(fmtFecha(fecha), style: AppTexto.secundario),
                 // 1.39 G-E-09: el monto baja al subtítulo
                 // (ver la nota del trailing): sale de la
                 // columna trailing para que el botón de
                 // 40 dp quepa sin desbordar la ranura.
                 Text(
-                    '${totalVentaRegistrado(v).toStringAsFixed(2)} $moneda',
+                    // F2F-29 (117-03): fmtMonto, no toStringAsFixed.
+                    '${fmtMonto(totalVentaRegistrado(v))} $moneda',
                     style: AppTexto.cuerpo.copyWith(
                         fontWeight: FontWeight.bold,
                         color: AppColores.naranja)),
@@ -663,7 +674,10 @@ class _CuentasPorCobrarScreenState
               // en la columna desbordaba por 5 px (cazado
               // por jornada137_fiado S-13 en este carril).
               style: TextButton.styleFrom(
-                minimumSize: const Size(64, 40),
+                // F2F-29 (117-02): «Cobrar» a la altura de la casa
+                // (48 dp) — la fila es alta (tres líneas) y cabe sin
+                // volver al desborde de ancho de S-13.
+                minimumSize: const Size(64, 48),
                 padding:
                     const EdgeInsets.symmetric(horizontal: 8),
                 tapTargetSize: MaterialTapTargetSize.shrinkWrap,

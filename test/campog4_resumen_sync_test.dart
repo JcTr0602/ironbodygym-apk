@@ -118,11 +118,9 @@ void main() {
   });
 
   group('textoLineaUltimaSync (pura)', () {
-    test('sin sello: lo dice, sin inventar hora', () {
-      expect(
-          textoLineaUltimaSync(horaCorta: null, pendientes: 0, fallidos: 0),
-          'Aún no se ha sincronizado en este teléfono');
-    });
+    // F2F-16 (108-01): la rama «nunca sincronizado» salió de
+    // la función (era inalcanzable): ese estado lo dice el
+    // héroe de la pantalla una sola vez.
 
     test('todo subido: la línea del reporte de Jc', () {
       expect(
@@ -142,7 +140,7 @@ void main() {
       expect(
           textoLineaUltimaSync(
               horaCorta: '14:11', pendientes: 2, fallidos: 1),
-          'Última sincronización: 14:11 · 1 por revisar');
+          'Última sincronización: 14:11 · 1 requiere revisión');
     });
   });
 
