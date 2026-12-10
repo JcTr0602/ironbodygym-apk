@@ -380,6 +380,16 @@ class AuthService {
   /// DELIBERADO del usuario sigue yendo por [signOut] con
   /// su purga, como siempre.
   Future<void> retirarSesionLocal() async {
+    // F1D-11: el vencimiento tambien invoca el gancho de cierre
+    // (cancelar avisos programados), igual que el cierre deliberado.
+    final ganchoSalida = alCerrarSesion;
+    if (ganchoSalida != null) {
+      try { await ganchoSalida(); } catch (_) {}
+    }
+    // F1D-14 (parte): retirar sesion limpia metas de respaldo.
+    try {
+      await LocalDb.instance.setMeta('ultimo_telegram_id_activo', '');
+    } catch (_) {}
     AccesoAppCache.instance.limpiar();
     // 1.39 (Yunque Y-01): el vencimiento también purga las
     // cachés de fotos, con la misma regla del cierre
