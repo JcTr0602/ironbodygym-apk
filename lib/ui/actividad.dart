@@ -3187,8 +3187,30 @@ class _ActividadScreenState extends State<ActividadScreen>
   /// ACT-IMPL-5: barra de la vista honesta del entrenador
   /// cuando hay registros esperando conexión.
   Widget _barraPendientesEntrenador() {
-    final n = _items.where((a) => a['_en_cola'] == true).length;
+    final enCola = _items.where((a) => a['_en_cola'] == true).toList();
+    final n = enCola.length;
     if (n == 0) return const SizedBox.shrink();
+    // F2F-05 (residuo de 103-06): la barra cuenta y nombra el
+    // estado REAL con las mismas palabras de la fila
+    // (_indicadorEstadoCola): esperando conexión no es lo
+    // mismo que en error ni que a revisar, y antes todo se
+    // contaba como «esperando conexión».
+    final nError =
+        enCola.where((a) => '${a['_estado_op'] ?? ''}' == 'error').length;
+    final nRevision = enCola
+        .where((a) => '${a['_estado_op'] ?? ''}' == 'necesita_revision')
+        .length;
+    final nEsperando = n - nError - nRevision;
+    final partes = <String>[
+      if (nEsperando > 0)
+        nEsperando == 1
+            ? '1 esperando conexión'
+            : '$nEsperando esperando conexión',
+      if (nError > 0) nError == 1 ? '1 en error' : '$nError en error',
+      if (nRevision > 0)
+        nRevision == 1 ? '1 a revisar' : '$nRevision a revisar',
+    ];
+    final textoBarra = partes.join(' · ');
     return Padding(
       padding: const EdgeInsets.fromLTRB(AppEspacio.lg, 4, AppEspacio.lg, 4),
       child: Tarjeta(
@@ -3200,9 +3222,7 @@ class _ActividadScreenState extends State<ActividadScreen>
             const SizedBox(width: 8),
             Expanded(
               child: Text(
-                n == 1
-                    ? '1 registro esperando conexión'
-                    : '$n registros esperando conexión',
+                textoBarra,
                 style: AppTexto.cuerpo,
               ),
             ),
