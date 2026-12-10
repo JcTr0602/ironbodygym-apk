@@ -36,14 +36,14 @@ void main() {
       expect(b.datos, [1, 2]);
       expect(b.sello, t1);
       expect(b.error, isTrue);
-      expect(b.notaSinRed, 'Sin red · datos de 9:41 AM');
+      expect(b.notaSinRed, 'Sin conexión · datos del 3/11 a las 9:41 AM');
     });
 
     test('la nota formatea la tarde en AM/PM', () {
       final b = BandejaSwr<int>();
       b.exito([1], t2);
       b.fallo();
-      expect(b.notaSinRed, 'Sin red · datos de 1:05 PM');
+      expect(b.notaSinRed, 'Sin conexión · datos del 3/11 a las 1:05 PM');
     });
 
     test('el éxito posterior limpia el error y mueve el sello',
@@ -77,7 +77,7 @@ void main() {
       b.fallo();
       expect(b.sinCargar, isFalse);
       expect(b.vacioSinRevalidar, isTrue);
-      expect(b.notaSinRed, 'Sin red · datos de 9:41 AM');
+      expect(b.notaSinRed, 'Sin conexión · datos del 3/11 a las 9:41 AM');
     });
 
     test('fallo sin éxito previo = sinCargar', () {

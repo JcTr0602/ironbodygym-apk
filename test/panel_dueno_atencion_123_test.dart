@@ -63,18 +63,25 @@ void main() {
     expect(filas, hasLength(1));
     expect(filas.single.destino, DestinoAtencion.reintentarReportes);
     expect(filas.single.titulo, 'Reportes App Plus sin cargar');
-    expect(filas.single.primario, isFalse);
+    // F2E-31: siendo la única fila, es la primera del
+    // orden por gravedad y lleva el primario.
+    expect(filas.single.primario, isTrue);
   });
 
-  test('vacío confirmado sin revalidar: fila suave con la nota de red', () {
+  test('vacío confirmado sin revalidar: fila con la nota de '
+      'frescura con día', () {
     final reps = BandejaSwr<ReportePlus>()
       ..exito(const [], sello)
       ..fallo();
     final filas = pendientesAtencion(foto(reportes: reps));
     expect(filas, hasLength(1));
     expect(filas.single.titulo, 'Reportes App Plus sin revalidar');
-    expect(filas.single.detalle, contains('Sin red'));
-    expect(filas.single.primario, isFalse);
+    expect(filas.single.detalle,
+        contains('Sin conexión · datos del 3/11 a las 9:41 AM'));
+    // F2E-31: misma gravedad que «sin cargar» (0) y, sola
+    // en la lista, también el primario.
+    expect(filas.single.gravedad, 0);
+    expect(filas.single.primario, isTrue);
   });
 
   test('reservas: primario cuando es la primera fila con datos', () {
@@ -86,7 +93,8 @@ void main() {
     expect(filas, hasLength(1));
     expect(filas.single.destino, DestinoAtencion.reservas);
     expect(filas.single.primario, isTrue);
-    expect(filas.single.detalle, 'Proteína X ×2');
+    expect(filas.single.detalle,
+        'Proteína X ×2 · Solicitud de 24 h · se paga al recoger');
   });
 
   test('efectivo: detalle con 2 entrenadores y elipsis con 3', () {
@@ -139,10 +147,14 @@ void main() {
         DestinoAtencion.suplementos,
       ],
     );
-    // Un solo primario en toda la lista: el de reservas (la
-    // primera fila de decisión con datos).
+    // Un solo primario en toda la lista: F2E-31 — el
+    // primario sigue a la GRAVEDAD: es la primera fila del
+    // orden final (el bloqueante), no una fija de
+    // construcción (antes lo conservaba Reservas aunque
+    // quedara bajo filas de gravedad 0).
     expect(filas.where((f) => f.primario).length, 1);
-    expect(filas[2].primario, isTrue);
+    expect(filas[0].primario, isTrue);
+    expect(filas[2].primario, isFalse);
     expect(filas[6].titulo, 'Sin reporte de caja');
     expect(filas[0].titulo, '2 incidencias de sync por revisar');
     expect(filas[0].gravedad, 0);
@@ -153,8 +165,8 @@ void main() {
 
   test('T35: sin cargar (bloqueante) salta delante de las decisiones', () {
     // Un «sin cargar» del Plus con reservas presentes: el
-    // bloqueante manda y el primario queda en reservas
-    // (la primera fila que lo merecía).
+    // bloqueante manda y, por F2E-31, también se queda el
+    // primario (sigue a la gravedad).
     final reps = BandejaSwr<ReportePlus>()..fallo();
     final filas = pendientesAtencion(foto(
       reportes: reps,
@@ -165,16 +177,19 @@ void main() {
     expect(filas.first.destino, DestinoAtencion.reintentarReportes);
     expect(filas.first.gravedad, 0);
     expect(filas[1].destino, DestinoAtencion.reservas);
-    expect(filas[1].primario, isTrue);
+    expect(filas.first.primario, isTrue);
+    expect(filas[1].primario, isFalse);
   });
 
-  test('reportes en caché con fallo: la fila queda y dice «Sin red»', () {
+  test('reportes en caché con fallo: la fila queda y dice '
+      'su frescura con día', () {
     final reps = BandejaSwr<ReportePlus>()
       ..exito([rep('Luis')], sello)
       ..fallo();
     final filas = pendientesAtencion(foto(reportes: reps));
     expect(filas, hasLength(1));
     expect(filas.single.destino, DestinoAtencion.reportes);
-    expect(filas.single.detalle, contains('Sin red · datos de 9:41 AM'));
+    expect(filas.single.detalle,
+        contains('Sin conexión · datos del 3/11 a las 9:41 AM'));
   });
 }
