@@ -7210,6 +7210,32 @@ Future<int?> antiguedadPendiente({int? telegramId}) async {
     if (await cubierto(tidD, 'pagos_diarios:${d['id']}')) continue;
     considera(d['fecha'] as String?);
   }
+  // F1A-09 (1.48): las otras dos categorías del pendiente canónico
+  // (servicios y suplementos) también fijan la antigüedad — un
+  // entrenador que solo retiene una venta de suplemento o servicio
+  // no disparaba la alerta del Home.
+  for (final v in await _servicioVentasNetas()) {
+    if (!esPendiente(v['entregado'])) continue;
+    if ('${v['metodo'] ?? 'efectivo'}' != 'efectivo') continue;
+    final tidS = LocalDb.normalizarTelegramId(
+            v['responsable_efectivo_id']) ??
+        LocalDb.normalizarTelegramId(v['registrado_por']);
+    if (telegramId != null && tidS != telegramId) continue;
+    if (tidS != null && AuthService.esDelDueno(tidS)) continue;
+    if (await cubierto(tidS, 'servicio_ventas:${v['id']}')) continue;
+    considera(v['fecha'] as String?);
+  }
+  for (final v in await ventasSuplementosCupVivas()) {
+    if (!esPendiente(v['entregado'])) continue;
+    if (esVentaSuplementoTransferencia(v)) continue;
+    final tidV = LocalDb.normalizarTelegramId(v['registrado_por']);
+    if (telegramId != null && tidV != telegramId) continue;
+    if (tidV != null && AuthService.esDelDueno(tidV)) continue;
+    if (await cubierto(tidV, 'ventas_suplementos:${v['id']}')) {
+      continue;
+    }
+    considera((v['creada_en'] ?? v['fecha']) as String?);
+  }
   if (masVieja == null) return null;
   final hoy = ahoraHabana();
   return DateTime(hoy.year, hoy.month, hoy.day)
