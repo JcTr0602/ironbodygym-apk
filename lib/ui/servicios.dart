@@ -1994,9 +1994,16 @@ class _ServiciosScreenState extends State<ServiciosScreen> {
     final visibles = ventasParaFranjaDelDia(_ventasHoy,
         esDueno: _esDueno, protegidosIds: _protegidosVentasIds);
     final (dosis, efectivo, _) = resumenFranjaDelDia(visibles);
+    // F2B-07: la franja no pinta ceros — solo las partes con dato.
+    final partes = <String>[
+      if (dosis > 0) '$dosis dosis',
+      if (efectivo > 0) '${fmtMonto(efectivo)} CUP en efectivo',
+    ];
     final texto = visibles.isEmpty
         ? 'Hoy: sin ventas todavía'
-        : 'Hoy: $dosis dosis · ${fmtMonto(efectivo)} CUP en efectivo';
+        : partes.isEmpty
+            ? 'Hoy: ventas sin dosis ni efectivo'
+            : 'Hoy: ${partes.join(' · ')}';
     return Tarjeta(
       onTap: () => setState(() {
         _zona = 1;
@@ -2770,7 +2777,14 @@ class _ServiciosScreenState extends State<ServiciosScreen> {
   /// pie del cuadre.
   Widget _tarjetaCuadre({bool conEnlaces = true}) {
     // 9/25: el dueño alterna entre su cuadre personal y el del gym.
-    final esGym = _vistaCuadre == 'gym' && _cuadreGym.isNotEmpty;
+    // F2B-07 (038-07 ALTA): si «Mía» está vacía pero «Gym» tiene
+    // datos, el segmento existe igual y se pinta el cuadre del gym
+    // (antes el return temprano dejaba esos datos inaccesibles).
+    if (_cuadre.isEmpty && _cuadreGym.isEmpty) {
+      return const SizedBox.shrink();
+    }
+    final esGym = (_vistaCuadre == 'gym' || _cuadre.isEmpty) &&
+        _cuadreGym.isNotEmpty;
     final c = esGym ? _cuadreGym : _cuadre;
     if (c.isEmpty) return const SizedBox.shrink();
     // 1.36 H-B3 (136-721): con el segmento Gym elegido y el
@@ -2838,9 +2852,12 @@ class _ServiciosScreenState extends State<ServiciosScreen> {
                     esGym
                         ? 'Comisiones: ${fmtMonto(comision)} CUP'
                         : 'Tu comisión: ${fmtMonto(comision)} CUP',
-                    style: AppTexto.cuerpo.copyWith(
+                    style: AppTexto.subtitulo.copyWith(
                         color: AppColores.exitoTexto(context),
-                        fontWeight: FontWeight.w600),
+                        fontWeight: FontWeight.bold,
+                        fontFeatures: const [
+                          FontFeature.tabularFigures()
+                        ]),
                   ),
                 ),
             ],
@@ -2885,10 +2902,14 @@ class _ServiciosScreenState extends State<ServiciosScreen> {
                         style: AppTexto.titulo),
                     Text('Dosis hoy',
                         style: AppTexto.metadato),
-                    Text(
-                        '$dosisSin sin agua · '
-                        '$dosisCon con agua',
-                        style: AppTexto.metadato),
+                    // F2B-07: sin ceros parciales en el desglose.
+                    if (dosisSin > 0 || dosisCon > 0)
+                      Text(
+                          [
+                            if (dosisSin > 0) '$dosisSin sin agua',
+                            if (dosisCon > 0) '$dosisCon con agua',
+                          ].join(' · '),
+                          style: AppTexto.metadato),
                   ],
                 ),
               ),
@@ -2975,7 +2996,8 @@ class _ServiciosScreenState extends State<ServiciosScreen> {
             ButtonSegment(value: 'mia', label: Text('Mía')),
             ButtonSegment(value: 'gym', label: Text('Gym')),
           ],
-          selected: {_vistaCuadre},
+          // F2B-07: el segmento dice la vista REAL pintada.
+          selected: {esGym ? 'gym' : _vistaCuadre},
           onSelectionChanged: (s) =>
               setState(() => _vistaCuadre = s.first),
         ),
