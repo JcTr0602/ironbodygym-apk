@@ -5742,19 +5742,27 @@ class SyncEngine {
       // push no fue un fallo total (había trabajo, no se aplicó
       // nada y el trabajo sigue ahí). Antes se sellaba siempre
       // y «sincronizado hace X» mentía tras un corte de red.
-      var pendientesAlSalir = 0;
+      // 1.48 (F1C-13): el conteo al salir es TRIESTADO — antes
+      // un fallo de countPendingOps dejaba el centinela 0, que
+      // se leía como «cola vacía» y sellaba last_push_ok y
+      // marcarSincronizado justo en el caso que la compuerta
+      // 1.24.2 nació para cazar. Sin dato no hay sello.
+      int? pendientesAlSalir;
       try {
         pendientesAlSalir = await _db.countPendingOps();
-      } catch (_) {}
+      } catch (e) {
+        AppLog.error('sync', 'push_conteo_salida_fallo', d: '$e');
+      }
       final pushFalloTotal = pendientesAlEntrar > 0 &&
           totalOps == 0 &&
-          pendientesAlSalir > 0;
+          (pendientesAlSalir == null || pendientesAlSalir > 0);
+      final conteoSalidaOk = pendientesAlSalir != null;
       // 1.32 (O2F2S, adjudicación F-15, residual de R1#3A):
       // un push PARCIAL (algunas aplicadas, otras golpeadas)
       // NO sella last_push_ok pleno: el sello exige cero
       // fallos en la corrida — si no, «última subida buena»
       // mentía sobre un push a medias.
-      final pushLimpio = _fallosUltimoPush == 0;
+      final pushLimpio = _fallosUltimoPush == 0 && conteoSalidaOk;
       if (!pushFalloTotal && pushLimpio) {
         await _db.setMeta('last_push_ok', isoHabana(ahoraHabana()));
       }
