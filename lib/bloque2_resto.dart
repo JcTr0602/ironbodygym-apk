@@ -1250,7 +1250,11 @@ List<Map<String, dynamic>>? blobTiposTrasCambiosPrecios(
 /// `actualizar_config_gym` para que el cambio baje a los teléfonos de
 /// los entrenadores. Solo el dueño. [cambios] se fusiona con lo
 /// guardado (no se borran claves que no vienen).
-Future<void> guardarConfigGym(Map<String, dynamic> cambios) async {
+Future<void> guardarConfigGym(Map<String, dynamic> cambios) =>
+    // F1D-06: serializar leer-mezclar-escribir con la cadena unica.
+    _enSerieLiquidacion(() => _guardarConfigGymImpl(cambios));
+
+Future<void> _guardarConfigGymImpl(Map<String, dynamic> cambios) async {
   if (!AuthService().isOwner) {
     throw Exception('Solo el dueño puede cambiar la configuración');
   }
