@@ -306,7 +306,7 @@ List<PendienteAtencionDato> pendientesAtencion(FotoAtencion f) {
       final cup = (t['total'] as num?)?.toDouble() ?? 0;
       final usd = (t['total_usd'] as num?)?.toDouble() ?? 0;
       final partes = <String>[
-        if (cup > 0) '\$${fmtMonto(cup)}',
+                if (cup > 0) '${fmtMonto(cup)} CUP',
         if (usd > 0) '${fmtMonto(usd)} USD',
       ];
       return '${t['nombre']} ${partes.join(' + ')}';

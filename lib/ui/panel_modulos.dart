@@ -111,8 +111,8 @@ List<DatoModuloPanel> modulosPanel({
       // texto miraba los totales y el distintivo el
       // conteo, y podían discrepar.
       estado: cajaHoyTotal > 0 || pendCaja > 0
-          ? 'Hoy \$${fmtMonto(cajaHoyTotal)} cobrado'
-              '${pendCaja > 0 ? ' · \$${fmtMonto(pendCajaTotal)} por liquidar' : ''}'
+                    ? 'Hoy ${fmtMonto(cajaHoyTotal)} CUP cobrado'
+              '${pendCaja > 0 ? ' · ${fmtMonto(pendCajaTotal)} CUP por liquidar' : ''}'
           : (datosVerificados
               ? 'Sin cobros registrados hoy'
               : 'Caja de hoy sin verificar'),

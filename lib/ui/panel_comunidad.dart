@@ -11,6 +11,7 @@ import 'app_bar.dart';
 import 'diseno.dart' show AppEspacio, AppRadio, AppTexto, RutaIron;
 import 'componentes.dart';
 import 'ficha.dart';
+import 'panel_modulos.dart';
 
 /// 1.27 (Comunidad MVP, Pieza G): «Comunidad» del
 /// Panel — los perfiles que los clientes han hecho
@@ -512,23 +513,16 @@ class _ComunidadPanelScreenState extends State<ComunidadPanelScreen> {
                               0) >
                           0) ...[
                         const SizedBox(width: 6),
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                              horizontal: 6, vertical: 1),
-                          decoration: BoxDecoration(
-                            color: Theme.of(context)
-                                .colorScheme
-                                .error,
-                            borderRadius: BorderRadius.circular(
-                                AppRadio.circular),
-                          ),
-                          child: Text(
-                            '${badgeReportesComunidad(_reportes) ?? 0}',
-                            style: AppTexto.minuscula.copyWith(
-                              color: Colors.white,
-                              fontWeight: FontWeight.w700,
-                            ),
-                          ),
+                        // F2E-31: el badge usa la pastilla
+                        // ya corregida de la casa
+                        // (BadgeModuloPanel: texto sobre
+                        // errorFondo, 6,54:1) — fuera el
+                        // blanco sobre colorScheme.error
+                        // (3,76:1, condenado en el archivo
+                        // hermano panel_modulos.dart).
+                        BadgeModuloPanel(
+                          valor:
+                              badgeReportesComunidad(_reportes) ?? 0,
                         ),
                       ],
                     ],
