@@ -295,57 +295,66 @@ class _RecordatoriosScreenState extends State<RecordatoriosScreen>
         d.clienteId != null ? _clientesDebidos[d.clienteId] : null;
     final telWa = cliente != null ? telefonoEfectivoWa(cliente) : '';
     return Tarjeta(
-      child: ListTile(
-        contentPadding: EdgeInsets.zero,
-        // P-GES-66: el debido es ACCIONABLE — tocarlo abre
-        // su detalle con la vista previa del mensaje ANTES
-        // de enviar nada.
-        onTap: () => _abrirDetalleDebido(d),
-        leading: Icon(
-            d.yaDisparado
-                ? Icons.check_circle_rounded
-                : Icons.notifications_rounded,
-            color: d.yaDisparado
-                ? AppColores.exito
-                : AppColores.naranja),
-        title: Text(d.titulo, style: AppTexto.cuerpo),
-        subtitle: Text(
-            '${_tipoLegible(d.tipo)} · ${d.clienteNombre ?? d.targetKey}'
-            '${d.yaDisparado ? ' · ya disparado hoy' : ''}'
-            '${!d.yaDisparado && !d.puedoDisparar ? ' · lo dispara el dueño' : ''}',
-            style: AppTexto.secundario),
-        // 1.36 H-C2 (136-980): las acciones envuelven
-        // (Wrap) en vez de desbordar en estrecho.
-        trailing: Wrap(
-          spacing: 4,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          children: [
-            if (telWa.isNotEmpty)
-              // 1.36 H-C3 (136-983, GF-014): la acción lo
-              // aclara — abrir el chat NO marca el aviso;
-              // asentar es «Disparar».
-              Tooltip(
-                message: 'Abre el chat: no marca el aviso; '
-                    'usa «Disparar» para asentarlo',
-                child: TextButton(
-                  onPressed: () => _avisarWhatsApp(d),
-                  child: const Text('WhatsApp'),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          ListTile(
+            contentPadding: EdgeInsets.zero,
+            // P-GES-66: el debido es ACCIONABLE — tocarlo abre
+            // su detalle con la vista previa del mensaje ANTES
+            // de enviar nada.
+            onTap: () => _abrirDetalleDebido(d),
+            leading: Icon(
+                d.yaDisparado
+                    ? Icons.check_circle_rounded
+                    : Icons.notifications_rounded,
+                color: d.yaDisparado
+                    ? AppColores.exito
+                    : AppColores.naranja),
+            // F2G-29: la PERSONA es el título de la tarjeta;
+            // el motivo del aviso baja al subtítulo.
+            title: Text(d.clienteNombre ?? d.titulo,
+                style: AppTexto.cuerpo),
+            subtitle: Text(
+                '${d.titulo} · ${_tipoLegible(d.tipo)}'
+                '${d.yaDisparado ? ' · ya disparado hoy' : ''}'
+                '${!d.yaDisparado && !d.puedoDisparar ? ' · lo dispara el dueño' : ''}',
+                style: AppTexto.secundario),
+          ),
+          // F2G-29: las acciones en su propia fila inferior a
+          // todo ancho — «Disparar», la que asienta sobre el
+          // servidor, pesa como acción principal frente a
+          // WhatsApp / Ver ficha.
+          Row(
+            children: [
+              if (telWa.isNotEmpty)
+                // 1.36 H-C3 (136-983, GF-014): la acción lo
+                // aclara — abrir el chat NO marca el aviso;
+                // asentar es «Disparar».
+                Tooltip(
+                  message: 'Abre el chat: no marca el aviso; '
+                      'usa «Disparar» para asentarlo',
+                  child: TextButton(
+                    onPressed: () => _avisarWhatsApp(d),
+                    child: const Text('WhatsApp'),
+                  ),
                 ),
-              ),
-            if (d.puedoDisparar)
-              TextButton(
-                  onPressed: () => _disparar(d),
-                  child: const Text('Disparar'))
-            else if (d.clienteId != null)
-              TextButton(
-                  onPressed: () => Navigator.push(
-                      context,
-                      RutaIron(
-                          builder: (_) =>
-                              FichaScreen(clienteId: d.clienteId!))),
-                  child: const Text('Ver ficha')),
-          ],
-        ),
+              if (d.clienteId != null)
+                TextButton(
+                    onPressed: () => Navigator.push(
+                        context,
+                        RutaIron(
+                            builder: (_) =>
+                                FichaScreen(clienteId: d.clienteId!))),
+                    child: const Text('Ver ficha')),
+              const Spacer(),
+              if (d.puedoDisparar)
+                FilledButton(
+                    onPressed: () => _disparar(d),
+                    child: const Text('Disparar')),
+            ],
+          ),
+        ],
       ),
     );
   }
@@ -604,6 +613,8 @@ class _RecordatoriosScreenState extends State<RecordatoriosScreen>
     return Scaffold(
       appBar: appBarIron(context, 'Recordatorios automáticos'),
       floatingActionButton: FloatingActionButton(
+        // F2G-29: el FAB se nombra (tooltip) como toda acción.
+        tooltip: 'Crear recordatorio',
         onPressed: _crear,
         child: const Icon(Icons.add_rounded),
       ),
@@ -642,7 +653,10 @@ class _RecordatoriosScreenState extends State<RecordatoriosScreen>
                 // 1.22 R-9: sin permiso, los avisos de las
                 // 08:00 nunca se ven: avisar aquí, donde se
                 // gestionan, con salto directo a Ajustes.
-                if (_sinPermisoNotif) ...[
+                // F2G-29: como máximo UNA tarjeta de aviso
+                // antes de «Hoy» — la de mayor prioridad; las
+                // demás esperan a que esa se resuelva.
+                if (_sinPermisoNotif && !_empujePendiente) ...[
                   Tarjeta(
                     child: ListTile(
                       contentPadding: EdgeInsets.zero,
@@ -672,7 +686,9 @@ class _RecordatoriosScreenState extends State<RecordatoriosScreen>
                 // 1.36 H-C3 (136-989, GF-021): permiso no
                 // comprobado: aviso NO bloqueante con
                 // reintento (no es un denegado).
-                if (_permisoDesconocido && !_sinPermisoNotif) ...[
+                if (_permisoDesconocido &&
+                    !_sinPermisoNotif &&
+                    !_empujePendiente) ...[
                   Tarjeta(
                     child: ListTile(
                       contentPadding: EdgeInsets.zero,
@@ -744,7 +760,14 @@ class _RecordatoriosScreenState extends State<RecordatoriosScreen>
                 // tampoco se pinta (el vacío total ya lo dice
                 // el EstadoVacio de arriba).
                 if (_configs.isNotEmpty) ...[
-                const Text('Mis recordatorios', style: AppTexto.titulo),
+                // F2G-29: el dueño también ve los de otros
+                // creadores (alcance no «solo_mio» ajeno
+                // filtrado): el rótulo lo dice.
+                Text(
+                    _soyDueno
+                        ? 'Recordatorios (también los de otros)'
+                        : 'Mis recordatorios',
+                    style: AppTexto.titulo),
                 const SizedBox(height: 4),
                   for (final c in _configs)
                     Tarjeta(
@@ -764,8 +787,11 @@ class _RecordatoriosScreenState extends State<RecordatoriosScreen>
                         // handlers avisan si el servicio
                         // rechaza (defensa en profundidad).
                         trailing: !_puedoGestionar(c)
-                            ? const Text('Solo el dueño',
-                                style: AppTexto.metadato)
+                            ? Text('Solo el dueño',
+                                // F2G-29: la razón con peso de
+                                // razón, no el texto más débil.
+                                style: AppTexto.secundario.copyWith(
+                                    fontWeight: FontWeight.w600))
                             : Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
@@ -828,6 +854,9 @@ class _RecordatoriosScreenState extends State<RecordatoriosScreen>
                     ),
                 ],
                 ],
+                // F2G-29: hueco final para que el FAB no tape
+                // la última tarjeta.
+                const SizedBox(height: 72),
               ],
             ),
     );
