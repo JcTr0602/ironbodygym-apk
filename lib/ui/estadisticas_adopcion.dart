@@ -118,7 +118,8 @@ class _EstadisticasAdopcionScreenState
     }
   }
 
-  int _n(String k) => (_d[k] as num?)?.toInt() ?? 0;
+  // (F2E-27: el antiguo _n, que convertía ausente en 0,
+  // se retira — su único uso era pintar esos ceros.)
 
   /// F2E-27: el KPI NO fabrica ceros — una clave ausente
   /// o no numérica se pinta «—» (como ya hace la tasa),
