@@ -27,6 +27,15 @@ class PermisosEntrenador {
       'cache_entrenador_activo@${AuthService().username}';
   static String get _kPrefsHabilitado =>
       'cache_entrenador_habilitado@${AuthService().username}';
+  // F1F-17: sello PERSISTIDO del último refresco válido
+  // (antes _ultimoRefrescoOk vivía solo en memoria y la
+  // foto cacheada no caducaba nunca).
+  static String get _kPrefsRefresco =>
+      'cache_permisos_refresco_epoch@${AuthService().username}';
+
+  /// Vigencia de la foto cacheada sin refresco válido:
+  /// pasada, los permisos granulares caen a fail-closed.
+  static const kVigenciaFotoPermisos = Duration(hours: 72);
   // Claves viejas (globales, pre-1.21): al cargar se BORRAN sin
   // copiarlas a nadie (Panel final 1.21, Terra por Zen,
   // BLOQUEANTE): la foto global no lleva identidad y copiarla
@@ -142,6 +151,20 @@ class PermisosEntrenador {
           _cargado = true;
         } catch (_) {}
       }
+      // F1F-17: el sello persistido manda; una foto legada
+      // sin sello se ADOPTA una sola vez (se le pone sello
+      // ahora y desde ahí sí caduca a las 72 h sin refresco).
+      if (_cargado && _ultimoRefrescoOk == null) {
+        final epoch = prefs.getInt(_kPrefsRefresco);
+        if (epoch != null && epoch > 0) {
+          _ultimoRefrescoOk =
+              DateTime.fromMillisecondsSinceEpoch(epoch * 1000);
+        } else {
+          _ultimoRefrescoOk = ahoraHabana();
+          await prefs.setInt(_kPrefsRefresco,
+              _ultimoRefrescoOk!.millisecondsSinceEpoch ~/ 1000);
+        }
+      }
     }
 
     // 2. Intentar refrescar desde Supabase
@@ -219,9 +242,12 @@ class PermisosEntrenador {
       final kActivo = _kPrefsActivo;
       final kHabilitado = _kPrefsHabilitado;
       final kPermisos = _kPrefsPermisos;
+      final kRefresco = _kPrefsRefresco;
       await prefs.setBool(kActivo, _activo);
       await prefs.setBool(kHabilitado, _habilitado);
       await prefs.setString(kPermisos, jsonEncode(_permisos));
+      await prefs.setInt(kRefresco,
+          _ultimoRefrescoOk!.millisecondsSinceEpoch ~/ 1000);
       return true;
     } catch (_) {
       // Offline: ya quedó cargado el caché de SharedPreferences del paso 1
@@ -231,8 +257,22 @@ class PermisosEntrenador {
 
   /// Si la cuenta está suspendida: TIENE fila y está desactivada
   /// (el dueño nunca está suspendido).
+  /// F1F-17: la foto cacheada está vencida (sin refresco
+  /// válido dentro de su vigencia): no afirma permisos ni
+  /// suspensión — está «sin comprobar».
+  bool get fotoPermisosVencida {
+    if (AuthService().isOwner || !_cargado) return false;
+    final r = _ultimoRefrescoOk;
+    if (r == null) return true;
+    return ahoraHabana().difference(r) > kVigenciaFotoPermisos;
+  }
+
   bool get estaSuspendido =>
-      !AuthService().isOwner && _cargado && _habilitado && !_activo;
+      !AuthService().isOwner &&
+      _cargado &&
+      _habilitado &&
+      !_activo &&
+      !fotoPermisosVencida;
 
   /// Si la cuenta aún NO tiene fila de permisos (no es una
   /// suspensión: nadie la ha habilitado todavía). Argón Acceso
@@ -254,6 +294,10 @@ class PermisosEntrenador {
   bool _check(String key) {
     // El dueño siempre tiene permiso
     if (AuthService().isOwner) return true;
+    // F1F-17: foto vencida = fail-closed (una suspensión o
+    // revocación del dueño no puede quedar tapada por una
+    // foto vieja con todo en true).
+    if (fotoPermisosVencida) return false;
     return _permisos[key] == true;
   }
 
