@@ -116,6 +116,10 @@ class _BandejaWhatsappScreenState extends State<BandejaWhatsappScreen>
   // la bandeja manual funciona igual, sin franja de
   // problemas ni sección «Falló hoy»).
   RegistroEnviosHoy? _registro;
+  // F1F-14: el registro no se pudo LEER (distinto de «día
+  // sin envíos»): la franja lo dice y ningún envío del
+  // sistema se da por pendiente manual por ese fallo.
+  bool _registroNoLeido = false;
   // Claves SQLite 'tipo_clienteId' del día (tabla
   // avisos_wa_contactados). NUNCA solo en RAM.
   Set<String> _tocados = {};
@@ -317,7 +321,9 @@ class _BandejaWhatsappScreenState extends State<BandejaWhatsappScreen>
       // su fuente nunca lanza (null si no respondió) y
       // su fallo jamás marca _falloCarga: la bandeja
       // manual no depende de él.
-      final registro = await leerRegistroEnviosHoy();
+      final lecturaRegistro = await leerRegistroEnviosHoyTriestado();
+      final registro = lecturaRegistro.ok ? lecturaRegistro.registro : null;
+      final registroNoLeido = !lecturaRegistro.ok;
       await _migrarDesdePrefs();
       final tocados =
           await LocalDb.instance.avisosWaContactados(_hoy);
@@ -360,6 +366,7 @@ class _BandejaWhatsappScreenState extends State<BandejaWhatsappScreen>
           _avisos = avisos;
           _tocados = tocados;
           _registro = registro;
+          _registroNoLeido = registroNoLeido;
           _cargando = false;
           _falloCarga = false;
         });
@@ -1015,6 +1022,13 @@ class _BandejaWhatsappScreenState extends State<BandejaWhatsappScreen>
             if (problemas > 0)
               TextSpan(
                   text: ' · $problemas con problema',
+                  style: estilo.copyWith(
+                      color: AppColores.alerta,
+                      fontWeight: FontWeight.w600)),
+            if (_registroNoLeido)
+              TextSpan(
+                  text: ' · No se pudo leer el registro de envíos '
+                      'automáticos: revisa antes de reenviar',
                   style: estilo.copyWith(
                       color: AppColores.alerta,
                       fontWeight: FontWeight.w600)),
