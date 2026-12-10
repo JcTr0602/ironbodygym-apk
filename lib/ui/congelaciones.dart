@@ -532,26 +532,36 @@ class _CongelacionesScreenState extends State<CongelacionesScreen> {
                     // de decisión (pendientes/aprobadas) no
                     // cambian: su motivo íntegro manda.
                     for (final c in historial)
-                      Padding(
-                        padding: const EdgeInsets.only(bottom: 10),
-                        child: FilaCongelacion(
-                          nombre:
-                              c.clienteNombre ?? 'Cliente ${c.clienteId}',
-                          subtitulo: 'Estado: ${c.etiquetaEstado(hoy)}'
-                              ' · ${_fmtF(c.inicioAnunciado)}'
-                              ' → ${_fmtF(c.finAnunciado)}',
-                          onTap: () => Navigator.push(
-                            context,
-                            RutaIron(
-                                builder: (_) => FichaScreen(
-                                    clienteId: c.clienteId)),
-                          ),
-                        ),
-                      ),
+                      _filaHistorialCongelacion(context, c, hoy),
                   ],
                 ],
               ),
             ),
+    );
+  }
+
+  /// F3B-47: una fila del historial en la plantilla
+  /// compartida, con el rango anunciado y su conteo de
+  /// días (el anuncio sale del rango EFECTIVO, como en la
+  /// tarjeta de decisión: G9-07).
+  Widget _filaHistorialCongelacion(
+      BuildContext context, CongelacionGestion c, DateTime hoy) {
+    final ini = c.inicioAnunciado;
+    final fin = c.finAnunciado;
+    final dias =
+        (ini != null && fin != null) ? diasRangoCongelacion(ini, fin) : null;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: FilaCongelacion(
+        nombre: c.clienteNombre ?? 'Cliente ${c.clienteId}',
+        subtitulo: 'Estado: ${c.etiquetaEstado(hoy)}'
+            ' · ${_fmtF(ini)} → ${_fmtF(fin)}'
+            '${dias != null ? ' · $dias días' : ''}',
+        onTap: () => Navigator.push(
+          context,
+          RutaIron(builder: (_) => FichaScreen(clienteId: c.clienteId)),
+        ),
+      ),
     );
   }
 
