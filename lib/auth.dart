@@ -731,13 +731,13 @@ class AuthService {
   static int? telegramIdDesdeMetadatos(
       Map<String, dynamic>? appMetadata,
       Map<String, dynamic>? userMetadata) {
-    for (final meta in [appMetadata, userMetadata]) {
-      final v = meta?['telegram_id'];
-      if (v is int) return v;
-      final n = int.tryParse('$v');
-      if (n != null) return n;
-    }
-    return null;
+    // F1D-13: solo app_metadata (no editable por el usuario).
+    // El fallback a userMetadata se retira: era suplantable via
+    // updateUser. userMetadata se conserva en la firma por
+    // compatibilidad de llamadores/tests.
+    final v = appMetadata?['telegram_id'];
+    if (v is int) return v;
+    return int.tryParse('$v');
   }
 
   Map<String, String> get authHeaders => {
