@@ -315,6 +315,12 @@ class _HomeScreenState extends State<HomeScreen>
     with WidgetsBindingObserver {
   // 1.25 Panel 19: bloques visibles de la estación diaria.
   Set<String> _bloquesHoy = bloquesVisiblesEstacion(null);
+
+  /// 1.48 (F3H-08): la preferencia de estación ya se leyó.
+  /// Hasta entonces el Mostrador pinta el esqueleto: la
+  /// estación no se monta «con todo visible» para luego
+  /// reconfigurarse ante los ojos.
+  bool _estacionLeida = false;
   int _vencen = 0;
   int _atras = 0;
   // H2 (estéticas 1.19): atrasados de más de 30 días, separados
@@ -3181,10 +3187,14 @@ class _HomeScreenState extends State<HomeScreen>
     try {
       final prefs = await SharedPreferences.getInstance();
       if (!mounted) return;
-      setState(() => _bloquesHoy = bloquesVisiblesEstacion(
-          prefs.getStringList(kEstacionDiariaKey)));
+      setState(() {
+        _bloquesHoy = bloquesVisiblesEstacion(
+            prefs.getStringList(kEstacionDiariaKey));
+        _estacionLeida = true;
+      });
     } catch (_) {
       // Sin preferencias, la estación enseña todo.
+      if (mounted) setState(() => _estacionLeida = true);
     }
   }
 
@@ -3200,6 +3210,31 @@ class _HomeScreenState extends State<HomeScreen>
       await prefs.setStringList(
           kEstacionDiariaKey, elegidos.toList());
     } catch (_) {}
+  }
+
+  /// 1.48 (F3H-08): el esqueleto de primera carga con la
+  /// geometría del mapa final: la banda héroe del rol
+  /// (grafito, ~150 dp medidos de la banda real), el
+  /// bloque de espera/atención (~120 dp de su tarjeta) y
+  /// la rejilla de accesos (~110 dp de la rejilla real).
+  Widget _esqueletoMostrador(bool esDueno) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Container(
+          height: 150,
+          decoration: BoxDecoration(
+            color: AppColores.grafitoTactico
+                .withValues(alpha: 0.55),
+            borderRadius: BorderRadius.circular(AppRadio.lg),
+          ),
+        ),
+        const SizedBox(height: AppEspacio.md),
+        const SkeletonTarjeta(),
+        const SizedBox(height: AppEspacio.md),
+        const SkeletonLista(items: 2),
+      ],
+    );
   }
 
   /// 1.32: las secciones del Mostrador (antes «Nivel 1
@@ -3218,16 +3253,20 @@ class _HomeScreenState extends State<HomeScreen>
     // 1.36 H-B1 (136-333): en la PRIMERA carga (aún sin
     // ninguna foto buena) el Mostrador pinta el esqueleto
     // del tablero, no los contadores en cero.
-    if (_cargando && _lastFetch == null) {
-      return const [
+    if (!_estacionLeida || (_cargando && _lastFetch == null)) {
+      return [
         KeyedSubtree(
-          key: ValueKey('home-cargando-esqueleto'),
+          key: const ValueKey('home-cargando-esqueleto'),
           child: Padding(
-            padding: EdgeInsets.fromLTRB(
+            padding: const EdgeInsets.fromLTRB(
                 AppEspacio.lg, AppEspacio.md, AppEspacio.lg, 0),
-            // (cierre de Aplica-136): variante en columna — la
-            // de viewport explota como sección (alto ilimitado).
-            child: SkeletonDashboard.seccion(),
+            // 1.48 (F3H-08): el esqueleto dibuja la FORMA
+            // del mapa final por rol — héroe grafito,
+            // bloque de espera/atención y rejilla de
+            // accesos — con las alturas medidas de las
+            // piezas reales que lo sustituyen, no
+            // copiadas de ninguna propuesta.
+            child: _esqueletoMostrador(esDueno),
           ),
         ),
       ];
@@ -6187,6 +6226,10 @@ class _VistaHoyDueno extends StatelessWidget {
     // captura del Mostrador. Las puertas siguen
     // cerrando la pila.
     final hayDinero = dinero != null && bloquesHoy.contains('finanzas');
+    // 1.48 (F3H-08 · F2H-17): la cascada numera solo los
+    // bloques realmente pintados, en su orden de pintura.
+    var nCascada = 0;
+    int sigCascada() => nCascada++;
     return [
       // La banda grafito con las cifras de hoy y el
       // pie del mes (las antiguas Zona 1 y Zona 3
@@ -6197,7 +6240,7 @@ class _VistaHoyDueno extends StatelessWidget {
         KeyedSubtree(
           key: const ValueKey('hoy-finanzas'),
           child: ItemCascada(
-            indice: 0,
+            indice: sigCascada(),
             child: Padding(
               padding: const EdgeInsets.fromLTRB(
                   AppEspacio.lg, AppEspacio.md, AppEspacio.lg, 0),
@@ -6218,7 +6261,7 @@ class _VistaHoyDueno extends StatelessWidget {
       KeyedSubtree(
         key: const ValueKey('hoy-accion'),
         child: ItemCascada(
-          indice: 1,
+          indice: sigCascada(),
           child: Padding(
             // 1.39 (Argón M1-08): sin nada visible en el
             // bloque, el aire superior es 0 — el slot
@@ -6245,7 +6288,7 @@ class _VistaHoyDueno extends StatelessWidget {
         KeyedSubtree(
           key: const ValueKey('hoy-invitados'),
           child: ItemCascada(
-            indice: 2,
+            indice: sigCascada(),
             child: Padding(
               padding: const EdgeInsets.fromLTRB(
                   AppEspacio.lg, AppEspacio.md, AppEspacio.lg, 0),
@@ -6261,7 +6304,7 @@ class _VistaHoyDueno extends StatelessWidget {
         KeyedSubtree(
           key: const ValueKey('hoy-vacio'),
           child: ItemCascada(
-            indice: 3,
+            indice: sigCascada(),
             child: Padding(
               padding: const EdgeInsets.fromLTRB(
                   AppEspacio.lg, AppEspacio.md, AppEspacio.lg, 0),
@@ -6297,7 +6340,7 @@ class _VistaHoyDueno extends StatelessWidget {
       KeyedSubtree(
         key: const ValueKey('hoy-puertas-slot'),
         child: ItemCascada(
-          indice: 3,
+          indice: sigCascada(),
           child: Padding(
             padding: const EdgeInsets.fromLTRB(
                 AppEspacio.lg, AppEspacio.md, AppEspacio.lg, 0),
@@ -6356,6 +6399,10 @@ class _VistaHoyEntrenador extends StatelessWidget {
   });
 
   List<Widget> secciones() {
+    // 1.48 (F3H-08 · F2H-17): la cascada numera solo los
+    // bloques realmente pintados, en su orden de pintura.
+    var nCascada = 0;
+    int sigCascada() => nCascada++;
     return [
       // Primero lo suyo de hoy: la tira de alertas con
       // sus vencimientos por delante (la propia tira ya
@@ -6367,7 +6414,7 @@ class _VistaHoyEntrenador extends StatelessWidget {
       if (bloquesHoy.contains('alertas'))
         KeyedSubtree(
           key: const ValueKey('hoy-alertas'),
-          child: ItemCascada(indice: 0, child: alertas),
+          child: ItemCascada(indice: sigCascada(), child: alertas),
         ),
       // Su tarjeta de turno y dinero (cobrado hoy, su
       // pendiente a entregar, pagaron el mes, su base).
@@ -6378,7 +6425,7 @@ class _VistaHoyEntrenador extends StatelessWidget {
         KeyedSubtree(
           key: const ValueKey('hoy-finanzas'),
           child: ItemCascada(
-            indice: 1,
+            indice: sigCascada(),
             child: Padding(
               padding: const EdgeInsets.fromLTRB(
                   AppEspacio.lg, AppEspacio.md, AppEspacio.lg, 0),
@@ -6399,7 +6446,7 @@ class _VistaHoyEntrenador extends StatelessWidget {
         KeyedSubtree(
           key: const ValueKey('hoy-entrenador-cero'),
           child: ItemCascada(
-            indice: 2,
+            indice: sigCascada(),
             child: Padding(
               padding: const EdgeInsets.fromLTRB(
                   AppEspacio.lg, AppEspacio.md, AppEspacio.lg, 0),
@@ -6431,7 +6478,7 @@ class _VistaHoyEntrenador extends StatelessWidget {
         KeyedSubtree(
           key: const ValueKey('hoy-vacio'),
           child: ItemCascada(
-            indice: 3,
+            indice: sigCascada(),
             child: Padding(
               padding: const EdgeInsets.fromLTRB(
                   AppEspacio.lg, AppEspacio.md, AppEspacio.lg, 0),
@@ -6461,7 +6508,7 @@ class _VistaHoyEntrenador extends StatelessWidget {
       KeyedSubtree(
         key: const ValueKey('hoy-puertas-slot'),
         child: ItemCascada(
-          indice: 3,
+          indice: sigCascada(),
           child: Padding(
             padding: const EdgeInsets.fromLTRB(
                 AppEspacio.lg, AppEspacio.md, AppEspacio.lg, 0),
