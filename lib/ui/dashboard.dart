@@ -1937,7 +1937,12 @@ class _DashboardScreenState extends State<DashboardScreen> {
     // sale de los propios _activos (no puede excederlos),
     // pero si una definición cambia, un alDia negativo se
     // vería como un dato, no como un error.
-    final alDia = (_activos - _morosos).clamp(0, _activos);
+    // F2F-28 (116-01): el stat y la leyenda de la barra usan LA
+    // MISMA partición y el MISMO nombre («sin vencer»): fuera el
+    // «al día» de 115 conviviendo con el «sin vencer» de 96.
+    final alDia = segmentosBarraClientes(
+            activos: _activos, porVencer: _porVencer, morosos: _morosos)
+        .alDia;
     return Scaffold(
       appBar: appBarIron(
         context,
@@ -2051,7 +2056,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                                   () => _ir(const BuscarScreen())),
                               _statCliente(
                                   '$alDia',
-                                  'al día',
+                                  'sin vencer',
                                   AppColores.exito,
                                   () => _ir(const BuscarScreen())),
                               _statCliente(
@@ -2061,7 +2066,10 @@ class _DashboardScreenState extends State<DashboardScreen> {
                                   () => _ir(const ListasScreen(
                                       inicial: 1)),
                                   // H3: total 3d con subtítulo «N hoy».
-                                  subtitulo: '$_vencenHoy hoy'),
+                                  // F2F-28 (116-11): «0 hoy» no se pinta.
+                                  subtitulo: _vencenHoy > 0
+                                      ? '$_vencenHoy hoy'
+                                      : null),
                               _statCliente(
                                   '$_morosos',
                                   'vencidos',
@@ -2133,11 +2141,15 @@ class _DashboardScreenState extends State<DashboardScreen> {
                   // Fila Plus/Casa (propuesta punto 9, solo conteos).
                   // Sin Plus (sin red o sobre el tope) solo Casa.
                   if (_casaActivas > 0 || _plusVigentes != null) ...[
+                    // F2F-28 (116-07): la fila Plus/Casa va bajo su
+                    // encabezado, no huérfana tras Balance.
+                    const EncabezadoSeccion(titulo: 'Plus y Casa'),
                     Tarjeta(
                       child: Text(
                         [
                           if (_plusVigentes != null)
-                            'Plus vigentes: $_plusVigentes',
+                            // 116-07: con su sustantivo.
+                            'Plus vigentes: $_plusVigentes usuarios',
                           if (_casaActivas > 0)
                             'Cuentas Casa: $_casaActivas',
                         ].join(' · '),
@@ -2153,9 +2165,13 @@ class _DashboardScreenState extends State<DashboardScreen> {
                   // su barra proporcional — con los mismos
                   // datos de siempre (los dos primeros del
                   // ranking del mes).
-                  if (_ranking.length > 1) ...[
-                    const EncabezadoSeccion(
-                        titulo: 'Ranking del mes'),
+                  if (_ranking.isNotEmpty) ...[
+                    // F2F-28 (116-06): el Ranking sale también con
+                    // 1 entrenador y dice su corte («2 de N»).
+                    EncabezadoSeccion(
+                        titulo: _ranking.length > 2
+                            ? 'Ranking del mes (2 de ${_ranking.length})'
+                            : 'Ranking del mes'),
                     Tarjeta(
                       padding: const EdgeInsets.all(AppEspacio.md),
                       child: Builder(builder: (context) {
@@ -2292,7 +2308,16 @@ class BarraClientesSegmentos extends StatelessWidget {
         child: GestureDetector(
           key: ValueKey(clave),
           onTap: alTocar,
-          child: Container(height: 10, color: color),
+          behavior: HitTestBehavior.opaque,
+          // F2F-28 (116-02): diana táctil de 48 dp con la barra
+          // visible de 10 dp centrada — antes se tocaba sobre
+          // los 10 dp pelados.
+          child: Container(
+            height: 48,
+            color: Colors.transparent,
+            alignment: Alignment.center,
+            child: Container(height: 10, color: color),
+          ),
         ),
       ),
     );
@@ -2330,9 +2355,13 @@ class BarraClientesSegmentos extends StatelessWidget {
           child: activos <= 0
               ? Container(
                   key: const ValueKey('seg-neutra'),
-                  height: 10,
-                  color: AppColores.borde(context)
-                      .withValues(alpha: 0.35),
+                  height: 48,
+                  alignment: Alignment.center,
+                  child: Container(
+                    height: 10,
+                    color: AppColores.borde(context)
+                        .withValues(alpha: 0.35),
+                  ),
                 )
               : Row(
                   children: [
@@ -2351,16 +2380,22 @@ class BarraClientesSegmentos extends StatelessWidget {
                 ),
         ),
         const SizedBox(height: AppEspacio.xs),
+        // F2F-28 (116-04): la leyenda sigue el mismo criterio
+        // de cero que el resto de la tarjeta — el segmento en
+        // cero no se rotula.
         Wrap(
           alignment: WrapAlignment.center,
           spacing: 12,
           children: [
-            _leyenda(context, AppColores.exito,
-                '${seg.alDia} sin vencer'),
-            _leyenda(context, AppColores.naranja,
-                '${seg.porVencer} por vencer'),
-            _leyenda(context, AppColores.error,
-                '${seg.vencidos} vencidos'),
+            if (seg.alDia > 0)
+              _leyenda(context, AppColores.exito,
+                  '${seg.alDia} sin vencer'),
+            if (seg.porVencer > 0)
+              _leyenda(context, AppColores.naranja,
+                  '${seg.porVencer} por vencer'),
+            if (seg.vencidos > 0)
+              _leyenda(context, AppColores.error,
+                  '${seg.vencidos} vencidos'),
           ],
         ),
       ],
