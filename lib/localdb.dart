@@ -46,8 +46,7 @@ class _CondicionServicioVenta {
   final List<Object?> args;
   final String sqlNulo;
   final bool Function(Map<String, dynamic>) dart;
-  const _CondicionServicioVenta(
-      this.sql, this.args, this.sqlNulo, this.dart);
+  const _CondicionServicioVenta(this.sql, this.args, this.sqlNulo, this.dart);
 }
 
 /// Una condición de [LocalDb.ventasSuplementosPorFiltro] (v61).
@@ -57,8 +56,7 @@ class _CondicionVentaSuplemento {
   final List<Object?> args;
   final String sqlNulo;
   final bool Function(Map<String, dynamic>) dart;
-  const _CondicionVentaSuplemento(
-      this.sql, this.args, this.sqlNulo, this.dart);
+  const _CondicionVentaSuplemento(this.sql, this.args, this.sqlNulo, this.dart);
 }
 
 /// 1.32 (IMP-23) · CATÁLOGO ÚNICO DE ESPEJOS — eje watermark.
@@ -263,7 +261,7 @@ class LocalDb {
   /// repartida (v26 creó tres; el de metodo llegó por
   /// _crearTablasBloque3 en v43/v70) y ningún paso la aseguraba
   /// entera a una BD que hubiera perdido un índice.
-  static const int versionActual = 78;
+  static const int versionActual = 79;
 
   /// v37: marcas de información pública pendiente de republicar,
   /// UNA FILA POR CLAVE (compartido entre onCreate y la migración
@@ -553,8 +551,8 @@ class LocalDb {
       // Se compara la firma (nombre_norm + teléfonos) que el
       // índice debería tener según el espejo decodificable.
       final firmas = barrido.firmas;
-      final filasFts = await db.rawQuery(
-          'SELECT id, nombre_norm, telefonos FROM clientes_fts');
+      final filasFts = await db
+          .rawQuery('SELECT id, nombre_norm, telefonos FROM clientes_fts');
       // 136-14 (reconciliación): la comparación por conjunto
       // de arriba no ve un DUPLICADO exacto (mismo id y misma
       // firma dos veces): el conteo crudo de filas sí.
@@ -701,6 +699,11 @@ class LocalDb {
         await _sembrarWatermarksAp2(db);
       },
       onUpgrade: (db, oldV, _) async {
+        // P-GES-11 (1.48, migración v79): subido_en en
+        // comprobantes_pago (tabla LOCAL, no espejo ni
+        // sync): la purga de subidos se mide desde la
+        // SUBIDA, no desde la creación. Idempotente.
+        await _addColumnIfMissing(db, 'comprobantes_pago', 'subido_en', 'TEXT');
         // v2: espejo de gastos (cierre de caja del admin).
         if (oldV < 2) {
           await db.execute(
@@ -713,10 +716,8 @@ class LocalDb {
         // que ya existen y el ALTER desnudo brickeaba la apertura.
         if (oldV < 3) {
           await _addColumnIfMissing(db, 'ops_queue', 'user_id', 'TEXT');
-          await _addColumnIfMissing(
-              db, 'ops_queue', 'telegram_id', 'INTEGER');
-          await _addColumnIfMissing(
-              db, 'fotos_pendientes', 'user_id', 'TEXT');
+          await _addColumnIfMissing(db, 'ops_queue', 'telegram_id', 'INTEGER');
+          await _addColumnIfMissing(db, 'fotos_pendientes', 'user_id', 'TEXT');
         }
         // v4: espejos del módulo de suplementos.
         if (oldV < 4) {
@@ -778,11 +779,9 @@ class LocalDb {
               'actor_id TEXT NOT NULL, actor_nombre TEXT NOT NULL, '
               'accion TEXT NOT NULL, valor_anterior TEXT, valor_nuevo TEXT, '
               'nota TEXT, creada_en TEXT, sync_seq INTEGER NOT NULL)');
-          await db.execute(
-              'CREATE INDEX IF NOT EXISTS idx_ev_mirror_inc '
+          await db.execute('CREATE INDEX IF NOT EXISTS idx_ev_mirror_inc '
               'ON incidencia_eventos_mirror(incidencia_id, sync_seq)');
-          await db.execute(
-              'CREATE TABLE IF NOT EXISTS auditoria_local ('
+          await db.execute('CREATE TABLE IF NOT EXISTS auditoria_local ('
               'id TEXT PRIMARY KEY, actor_id TEXT NOT NULL, '
               'actor_nombre TEXT NOT NULL, accion TEXT NOT NULL, '
               'objeto_tipo TEXT NOT NULL, objeto_id TEXT NOT NULL, '
@@ -795,8 +794,7 @@ class LocalDb {
           // Yunque 2.34 (B-2): idempotentes, ver el bloque v3.
           await _addColumnIfMissing(
               db, 'ops_queue', 'proximo_reintento', 'TEXT');
-          await _addColumnIfMissing(
-              db, 'ops_queue', 'codigo_error', 'TEXT');
+          await _addColumnIfMissing(db, 'ops_queue', 'codigo_error', 'TEXT');
         }
         // v10: FTS5 para búsqueda de clientes (rev5 Gemini: Levenshtein en
         // el hilo UI no escala). Se crea y se rellena desde el espejo.
@@ -813,8 +811,8 @@ class LocalDb {
                   final data =
                       jsonDecode(r['data'] as String) as Map<String, dynamic>;
                   final nn = _normTexto('${data['nombre'] ?? ''}');
-                  await db.insert('clientes_fts',
-                      {'nombre_norm': nn, 'id': r['id']});
+                  await db.insert(
+                      'clientes_fts', {'nombre_norm': nn, 'id': r['id']});
                 } catch (_) {}
               }
             }
@@ -824,8 +822,13 @@ class LocalDb {
         // sync_seq; sin índice es full scan). También en ops_queue.
         if (oldV < 11) {
           for (final t in [
-            'clientes', 'pagos', 'pagos_diarios', 'gastos', 'suplementos',
-            'ventas_suplementos', 'categorias_suplemento',
+            'clientes',
+            'pagos',
+            'pagos_diarios',
+            'gastos',
+            'suplementos',
+            'ventas_suplementos',
+            'categorias_suplemento',
           ]) {
             await db.execute(
                 'CREATE INDEX IF NOT EXISTS idx_${t}_seq ON $t(sync_seq)');
@@ -860,8 +863,7 @@ class LocalDb {
           // con _crearTablas de rev5 (solo llegaban por upgrade).
           await _addColumnIfMissing(
               db, 'ops_queue', 'proximo_reintento', 'TEXT');
-          await _addColumnIfMissing(
-              db, 'ops_queue', 'codigo_error', 'TEXT');
+          await _addColumnIfMissing(db, 'ops_queue', 'codigo_error', 'TEXT');
           // 3) FTS5 con columna de teléfonos: se reconstruye y repuebla.
           // v1.2.5+28: opcional; si el módulo no existe se omite.
           try {
@@ -869,8 +871,7 @@ class LocalDb {
               await db.execute('DROP TABLE IF EXISTS clientes_fts');
               await db.execute(
                   'CREATE VIRTUAL TABLE clientes_fts USING fts5(nombre_norm, telefonos, id UNINDEXED)');
-              final rows =
-                  await db.query('clientes', columns: ['id', 'data']);
+              final rows = await db.query('clientes', columns: ['id', 'data']);
               for (final r in rows) {
                 try {
                   final data =
@@ -1031,34 +1032,30 @@ class LocalDb {
               sync_estado TEXT NOT NULL DEFAULT 'synced'
             )
           ''');
-          await db.execute(
-              'CREATE INDEX IF NOT EXISTS idx_tipos_activos_orden '
+          await db.execute('CREATE INDEX IF NOT EXISTS idx_tipos_activos_orden '
               'ON incidencias_tipos(activo, orden)');
 
           // 2. Extensión de incidencias_local
-          await _addColumnIfMissing(
-              db, 'incidencias_local', 'tipo_id', 'TEXT');
+          await _addColumnIfMissing(db, 'incidencias_local', 'tipo_id', 'TEXT');
           await _addColumnIfMissing(
               db, 'incidencias_local', 'asignado_a', 'TEXT');
-          await _addColumnIfMissing(db, 'incidencias_local',
-              'prioridad', "TEXT NOT NULL DEFAULT 'media'");
+          await _addColumnIfMissing(db, 'incidencias_local', 'prioridad',
+              "TEXT NOT NULL DEFAULT 'media'");
           await _addColumnIfMissing(
               db, 'incidencias_local', 'fecha_limite', 'TEXT');
           await _addColumnIfMissing(
               db, 'incidencias_local', 'ubicacion', 'TEXT');
           await _addColumnIfMissing(
               db, 'incidencias_local', 'actualizado_en', 'TEXT');
-          await _addColumnIfMissing(db, 'incidencias_local',
-              'sync_estado', "TEXT NOT NULL DEFAULT 'synced'");
-          await db.execute(
-              'CREATE INDEX IF NOT EXISTS idx_inc_tipo '
+          await _addColumnIfMissing(db, 'incidencias_local', 'sync_estado',
+              "TEXT NOT NULL DEFAULT 'synced'");
+          await db.execute('CREATE INDEX IF NOT EXISTS idx_inc_tipo '
               'ON incidencias_local(tipo_id)');
-          await db.execute(
-              'CREATE INDEX IF NOT EXISTS idx_inc_asignado_estado '
+          await db.execute('CREATE INDEX IF NOT EXISTS idx_inc_asignado_estado '
               'ON incidencias_local(asignado_a, estado)');
-          await db.execute(
-              'CREATE INDEX IF NOT EXISTS idx_inc_prioridad_limite '
-              'ON incidencias_local(prioridad, fecha_limite)');
+          await db
+              .execute('CREATE INDEX IF NOT EXISTS idx_inc_prioridad_limite '
+                  'ON incidencias_local(prioridad, fecha_limite)');
 
           // 3. Fotos (offline-first)
           await db.execute('''
@@ -1074,15 +1071,13 @@ class LocalDb {
               creado_en TEXT NOT NULL
             )
           ''');
-          await db.execute(
-              'CREATE INDEX IF NOT EXISTS idx_fotos_incidencia '
+          await db.execute('CREATE INDEX IF NOT EXISTS idx_fotos_incidencia '
               'ON incidencias_fotos(incidencia_id)');
-          await db.execute(
-              'CREATE INDEX IF NOT EXISTS idx_fotos_sync '
+          await db.execute('CREATE INDEX IF NOT EXISTS idx_fotos_sync '
               'ON incidencias_fotos(sync_estado)');
           // Fix #13: columna intentos para reintentos.
-          await _addColumnIfMissing(db, 'incidencias_fotos',
-              'intentos', 'INTEGER NOT NULL DEFAULT 0');
+          await _addColumnIfMissing(db, 'incidencias_fotos', 'intentos',
+              'INTEGER NOT NULL DEFAULT 0');
 
           // 4. Comentarios (índice compuesto por fecha)
           await db.execute('''
@@ -1096,9 +1091,9 @@ class LocalDb {
               sync_estado TEXT NOT NULL DEFAULT 'pending'
             )
           ''');
-          await db.execute(
-              'CREATE INDEX IF NOT EXISTS idx_comentarios_inc_fecha '
-              'ON incidencias_comentarios(incidencia_id, creado_en)');
+          await db
+              .execute('CREATE INDEX IF NOT EXISTS idx_comentarios_inc_fecha '
+                  'ON incidencias_comentarios(incidencia_id, creado_en)');
 
           // 5. Historial (índice compuesto por fecha)
           await db.execute('''
@@ -1113,8 +1108,7 @@ class LocalDb {
               cambiado_en TEXT NOT NULL
             )
           ''');
-          await db.execute(
-              'CREATE INDEX IF NOT EXISTS idx_historial_inc_fecha '
+          await db.execute('CREATE INDEX IF NOT EXISTS idx_historial_inc_fecha '
               'ON incidencias_historial(incidencia_id, cambiado_en)');
 
           // 6. Espejo de tipos (actualizada_en = convención Supabase)
@@ -1130,33 +1124,26 @@ class LocalDb {
               sync_seq INTEGER NOT NULL
             )
           ''');
-          await db.execute(
-              'CREATE INDEX IF NOT EXISTS idx_mirror_tipos_seq '
+          await db.execute('CREATE INDEX IF NOT EXISTS idx_mirror_tipos_seq '
               'ON incidencias_tipos_mirror(sync_seq)');
 
           // Seed de tipos por defecto (si la tabla está vacía)
           await _seedTiposIncidencia(db);
 
           // Caso b Gemini: asignar tipo 'General' a incidencias sin tipo_id
-          await db.execute(
-              "UPDATE incidencias_local SET tipo_id = "
+          await db.execute("UPDATE incidencias_local SET tipo_id = "
               "'a1b2c3d4-0004-4000-8000-000000000004' "
               "WHERE tipo_id IS NULL");
 
           // AppLog v2.0 (v1.3.0, Gemini): columnas nuevas.
           await _addColumnIfMissing(
               db, 'app_log', 'nivel', "TEXT NOT NULL DEFAULT 'info'");
-          await _addColumnIfMissing(
-              db, 'app_log', 'contexto', 'TEXT');
-          await _addColumnIfMissing(
-              db, 'app_log', 'op_id', 'TEXT');
-          await _addColumnIfMissing(
-              db, 'app_log', 'stack', 'TEXT');
-          await db.execute(
-              'CREATE INDEX IF NOT EXISTS idx_applog_op '
+          await _addColumnIfMissing(db, 'app_log', 'contexto', 'TEXT');
+          await _addColumnIfMissing(db, 'app_log', 'op_id', 'TEXT');
+          await _addColumnIfMissing(db, 'app_log', 'stack', 'TEXT');
+          await db.execute('CREATE INDEX IF NOT EXISTS idx_applog_op '
               'ON app_log(op_id)');
-          await db.execute(
-              'CREATE INDEX IF NOT EXISTS idx_applog_nivel '
+          await db.execute('CREATE INDEX IF NOT EXISTS idx_applog_nivel '
               'ON app_log(nivel)');
 
           // Auditoría final Gemini: incidencias_mirror puede existir
@@ -1165,8 +1152,8 @@ class LocalDb {
               db, 'incidencias_mirror', 'tipo_id', 'TEXT');
           await _addColumnIfMissing(
               db, 'incidencias_mirror', 'asignado_a', 'TEXT');
-          await _addColumnIfMissing(db, 'incidencias_mirror',
-              'prioridad', "TEXT NOT NULL DEFAULT 'media'");
+          await _addColumnIfMissing(db, 'incidencias_mirror', 'prioridad',
+              "TEXT NOT NULL DEFAULT 'media'");
           await _addColumnIfMissing(
               db, 'incidencias_mirror', 'fecha_limite', 'TEXT');
           await _addColumnIfMissing(
@@ -1209,17 +1196,14 @@ class LocalDb {
         // v22 (v1.3.1, Medio #5): reset de watermarks de incidencias para
         // forzar redescarga completa (teléfonos que ya estaban en v20/v21).
         if (oldV < 22) {
-          await _addColumnIfMissing(
-              db, 'incidencias_local', 'op_uuid', 'TEXT');
-          await _addColumnIfMissing(
-              db, 'incidencias_tipos', 'op_uuid', 'TEXT');
+          await _addColumnIfMissing(db, 'incidencias_local', 'op_uuid', 'TEXT');
+          await _addColumnIfMissing(db, 'incidencias_tipos', 'op_uuid', 'TEXT');
           await _addColumnIfMissing(
               db, 'incidencias_comentarios', 'op_uuid', 'TEXT');
           // v1.3.2 (Argón #1): los watermarks viven en meta como wm_<tabla>,
           // no existe tabla 'watermarks'.
           await db.delete('meta', where: "k = 'wm_incidencias'");
-          await db.delete('meta',
-              where: "k = 'wm_incidencias_comentarios'");
+          await db.delete('meta', where: "k = 'wm_incidencias_comentarios'");
           await db.delete('meta', where: "k = 'wm_incidencias_tipos'");
         }
         // v23 (v1.3.2): plantilla de descripción por tipo de incidencia
@@ -1227,10 +1211,10 @@ class LocalDb {
         // Va después de v19 (que crea las tablas). El reset del watermark
         // fuerza el pull de las plantillas al actualizar.
         if (oldV < 23) {
-          await _addColumnIfMissing(db, 'incidencias_tipos',
-              'plantilla_descripcion', 'TEXT');
-          await _addColumnIfMissing(db, 'incidencias_tipos_mirror',
-              'plantilla_descripcion', 'TEXT');
+          await _addColumnIfMissing(
+              db, 'incidencias_tipos', 'plantilla_descripcion', 'TEXT');
+          await _addColumnIfMissing(
+              db, 'incidencias_tipos_mirror', 'plantilla_descripcion', 'TEXT');
           await db.delete('meta', where: "k = 'wm_incidencias_tipos'");
         }
         // v24 (v1.3.3): registro local de turnos con máquina de estados
@@ -1261,8 +1245,7 @@ class LocalDb {
         if (oldV < 26) {
           await _addColumnIfMissing(db, 'pagos', 'fecha', 'TEXT');
           await _addColumnIfMissing(db, 'pagos', 'cliente_id', 'INTEGER');
-          await _addColumnIfMissing(
-              db, 'pagos', 'telegram_user_id', 'INTEGER');
+          await _addColumnIfMissing(db, 'pagos', 'telegram_user_id', 'INTEGER');
           await _addColumnIfMissing(db, 'pagos', 'metodo', 'TEXT');
           await _crearIndicesPagosSiExiste(db);
           await _addColumnIfMissing(
@@ -1285,8 +1268,7 @@ class LocalDb {
             // re-aplicaban jamás — justo el «dinero fantasma» que
             // esta migración quería curar. Es el patrón SB-01 de
             // la purga de sesión.
-            await db.insert(
-                'meta', {'k': 'wm_borrados', 'v': '0'},
+            await db.insert('meta', {'k': 'wm_borrados', 'v': '0'},
                 conflictAlgorithm: ConflictAlgorithm.replace);
           } catch (e) {
             // La tabla meta puede no existir en BDs revertidas a v24
@@ -1308,25 +1290,21 @@ class LocalDb {
           await db.execute('CREATE TABLE IF NOT EXISTS liquidaciones_caja ('
               'id TEXT PRIMARY KEY, data TEXT NOT NULL, '
               'sync_seq INTEGER NOT NULL)');
-          await db.execute(
-              'CREATE INDEX IF NOT EXISTS idx_liquidaciones_caja_seq '
-              'ON liquidaciones_caja(sync_seq)');
+          await db
+              .execute('CREATE INDEX IF NOT EXISTS idx_liquidaciones_caja_seq '
+                  'ON liquidaciones_caja(sync_seq)');
           await db.execute('CREATE TABLE IF NOT EXISTS incidencias_sync ('
               'id TEXT PRIMARY KEY, data TEXT NOT NULL, '
               'sync_seq INTEGER NOT NULL)');
-          await db.execute(
-              'CREATE INDEX IF NOT EXISTS idx_incidencias_sync_seq '
-              'ON incidencias_sync(sync_seq)');
+          await db
+              .execute('CREATE INDEX IF NOT EXISTS idx_incidencias_sync_seq '
+                  'ON incidencias_sync(sync_seq)');
           // Watermarks en 0 explícito (patrón v27): best-effort porque la
           // tabla meta puede no existir en BDs mínimas de tests.
           try {
-            await db.insert(
-                'meta',
-                {'k': 'wm_liquidaciones_caja', 'v': '0'},
+            await db.insert('meta', {'k': 'wm_liquidaciones_caja', 'v': '0'},
                 conflictAlgorithm: ConflictAlgorithm.replace);
-            await db.insert(
-                'meta',
-                {'k': 'wm_incidencias_sync', 'v': '0'},
+            await db.insert('meta', {'k': 'wm_incidencias_sync', 'v': '0'},
                 conflictAlgorithm: ConflictAlgorithm.replace);
           } catch (e) {
             // AP-6: solo se traga «meta aún no existe»; un
@@ -1345,8 +1323,8 @@ class LocalDb {
           try {
             final rows = await db.query('suplementos', columns: ['id', 'data']);
             for (final r in rows) {
-              final data = Map<String, dynamic>.from(jsonDecode(
-                  r['data'] as String) as Map);
+              final data = Map<String, dynamic>.from(
+                  jsonDecode(r['data'] as String) as Map);
               var cambio = false;
               if (!data.containsKey('costo')) {
                 data['costo'] = 0;
@@ -1410,9 +1388,9 @@ class LocalDb {
         // conserva (peso muerto: ningún código la usa) antes que
         // destruir la única copia.
         if (oldV < 32) {
-          final existeLegada = await db.rawQuery(
-              "SELECT 1 FROM sqlite_master WHERE type='table' "
-              "AND name='fotos_pendientes'");
+          final existeLegada = await db
+              .rawQuery("SELECT 1 FROM sqlite_master WHERE type='table' "
+                  "AND name='fotos_pendientes'");
           var drenajeOk = existeLegada.isEmpty;
           if (!drenajeOk) {
             try {
@@ -1476,10 +1454,10 @@ class LocalDb {
           // mismo patrón que ultimo_precio (v18) y las columnas
           // indexadas de pagos (v26): se puebla en Dart desde el
           // JSON en cada escritura y aquí se rellena lo existente.
-          await _addColumnIfMissing(db, 'suplementos', 'moneda',
-              "TEXT NOT NULL DEFAULT 'CUP'");
-          await _addColumnIfMissing(db, 'reservas', 'moneda',
-              "TEXT NOT NULL DEFAULT 'CUP'");
+          await _addColumnIfMissing(
+              db, 'suplementos', 'moneda', "TEXT NOT NULL DEFAULT 'CUP'");
+          await _addColumnIfMissing(
+              db, 'reservas', 'moneda', "TEXT NOT NULL DEFAULT 'CUP'");
           await _backfillMoneda(db, 'suplementos');
           await _backfillMoneda(db, 'reservas');
         }
@@ -1499,10 +1477,8 @@ class LocalDb {
               db, 'clientes', 'cuenta_casa', 'INTEGER NOT NULL DEFAULT 0');
           await _addColumnIfMissing(
               db, 'clientes', 'cuenta_casa_motivo', 'TEXT');
-          await _addColumnIfMissing(
-              db, 'clientes', 'cuenta_casa_en', 'TEXT');
-          await _addColumnIfMissing(
-              db, 'clientes', 'cuenta_casa_por', 'TEXT');
+          await _addColumnIfMissing(db, 'clientes', 'cuenta_casa_en', 'TEXT');
+          await _addColumnIfMissing(db, 'clientes', 'cuenta_casa_por', 'TEXT');
           await _addColumnIfMissing(db, 'gympedia_articulos', 'nivel',
               "TEXT NOT NULL DEFAULT 'plus'");
           await _addColumnIfMissing(db, 'gympedia_borradores', 'nivel',
@@ -1660,8 +1636,7 @@ class LocalDb {
         if (oldV < 53) {
           // F9 (1.20): suplente de turno en la tabla local.
           try {
-            await db.execute(
-                'ALTER TABLE turnos ADD COLUMN cubre_a TEXT');
+            await db.execute('ALTER TABLE turnos ADD COLUMN cubre_a TEXT');
           } catch (e) {
             // La tabla se crea con la columna cuando toque.
             // AP-6: solo «no such table»/duplicada se
@@ -1702,8 +1677,8 @@ class LocalDb {
         if (oldV < 59) {
           // SA-05 (auditoría sync 1.21): contador de intentos de
           // subida de comprobantes (tope con paso a 'error').
-          await _addColumnIfMissing(db, 'comprobantes_pago',
-              'intentos', 'INTEGER NOT NULL DEFAULT 0');
+          await _addColumnIfMissing(db, 'comprobantes_pago', 'intentos',
+              'INTEGER NOT NULL DEFAULT 0');
         }
         if (oldV < 60) {
           // 1.23 (W7): registro LOCAL de visitas de invitados
@@ -1727,23 +1702,23 @@ class LocalDb {
           await _addColumnIfMissing(db, 'servicio_ventas', 'metodo', 'TEXT');
           await _addColumnIfMissing(
               db, 'servicio_ventas', 'cliente_id', 'INTEGER');
-          await _addColumnIfMissing(
-              db, 'ventas_suplementos', 'fecha', 'TEXT');
+          await _addColumnIfMissing(db, 'ventas_suplementos', 'fecha', 'TEXT');
           await _addColumnIfMissing(
               db, 'ventas_suplementos', 'cliente_id', 'INTEGER');
           await _addColumnIfMissing(
               db, 'ventas_suplementos', 'registrado_por', 'INTEGER');
-          await _addColumnIfMissing(
-              db, 'ventas_suplementos', 'moneda', 'TEXT');
+          await _addColumnIfMissing(db, 'ventas_suplementos', 'moneda', 'TEXT');
           await _crearIndicesVentasV61(db);
           await _backfillColumnasVentas(db);
           // Argón 3ª pasada (optimización 5): el índice
           // compuesto de la cola viaja en esta misma migración
           // para no abrir una v62 solo por él. Tolerante como
           // el resto de índices del upgrade.
-          await _crearIndiceSiExisteTabla(db, 'ops_queue',
+          await _crearIndiceSiExisteTabla(
+              db,
+              'ops_queue',
               'CREATE INDEX IF NOT EXISTS idx_ops_tipo_estado '
-              'ON ops_queue(tipo, estado)');
+                  'ON ops_queue(tipo, estado)');
         }
         if (oldV < 62) {
           // 1.24 Bloque 3 (A P-1 de Argón): la tabla del candado
@@ -1762,8 +1737,7 @@ class LocalDb {
           // con el mismo esquema de _crearTablas.
           await db.execute(
               'CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT NOT NULL)');
-          await db.rawInsert(
-              "INSERT OR REPLACE INTO meta (k, v) "
+          await db.rawInsert("INSERT OR REPLACE INTO meta (k, v) "
               "VALUES ('wm_turnos_cierre', '0')");
         }
         if (oldV < 63) {
@@ -1776,8 +1750,7 @@ class LocalDb {
           // con meta que en v62.
           await db.execute(
               'CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT NOT NULL)');
-          await db.rawInsert(
-              "INSERT OR REPLACE INTO meta (k, v) "
+          await db.rawInsert("INSERT OR REPLACE INTO meta (k, v) "
               "VALUES ('wm_turnos_cierre', '0')");
         }
         if (oldV < 64) {
@@ -1790,8 +1763,7 @@ class LocalDb {
           // frecuencia. Misma tolerancia con meta que en v62.
           await db.execute(
               'CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT NOT NULL)');
-          await db.rawInsert(
-              "INSERT OR REPLACE INTO meta (k, v) "
+          await db.rawInsert("INSERT OR REPLACE INTO meta (k, v) "
               "VALUES ('wm_espejo_recordatorio_config', '0')");
           // 1.24.2 (auditoría sync M5-A3): backoff de
           // comprobantes — columna de próximo intento (epoch
@@ -1809,16 +1781,16 @@ class LocalDb {
           // la misma foto en paralelo (op duplicada con UUID
           // nuevo). Con reclamada_en, el rescate solo toca los
           // reclamos viejos (huérfanos de un proceso muerto).
-          await _addColumnIfMissing(db, 'incidencias_fotos',
-              'reclamada_en', 'TEXT');
+          await _addColumnIfMissing(
+              db, 'incidencias_fotos', 'reclamada_en', 'TEXT');
         }
         if (oldV < 66) {
           // 1.28 (M5-B3): pausa CON FECHA de un recordatorio
           // («en pausa hasta el…»): la config sigue activa
           // pero no dispara hasta que la fecha pasa, y se
           // reactiva sola. NULL = sin pausa con fecha.
-          await _addColumnIfMissing(db, 'recordatorio_config',
-              'pausada_hasta', 'TEXT');
+          await _addColumnIfMissing(
+              db, 'recordatorio_config', 'pausada_hasta', 'TEXT');
         }
         if (oldV < 67) {
           // 1.28 (corrección A5-D1): 'pausada_hasta' de
@@ -1832,8 +1804,7 @@ class LocalDb {
           // que en v62/v64.
           await db.execute(
               'CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT NOT NULL)');
-          await db.rawInsert(
-              "INSERT OR REPLACE INTO meta (k, v) "
+          await db.rawInsert("INSERT OR REPLACE INTO meta (k, v) "
               "VALUES ('wm_espejo_recordatorio_config', '0')");
         }
         if (oldV < 68) {
@@ -1851,8 +1822,7 @@ class LocalDb {
           // los contadores). El servicio de subida procesa
           // la cola completa sin mirar el sello: ocultar
           // una foto a una cuenta nunca detiene su subida.
-          await _addColumnIfMissing(
-              db, 'fotos_cola', 'telegram_id', 'INTEGER');
+          await _addColumnIfMissing(db, 'fotos_cola', 'telegram_id', 'INTEGER');
         }
         if (oldV < 69) {
           // 1.30 (D2, GEN-10) + cierre §17 (auditoría ×10):
@@ -1881,8 +1851,8 @@ class LocalDb {
           // que una fila re-encolada (o descartada) durante su
           // subida en vuelo no herede el resultado de los bytes
           // viejos.
-          await _addColumnIfMissing(db, 'comprobantes_pago',
-              'generacion', 'INTEGER NOT NULL DEFAULT 0');
+          await _addColumnIfMissing(db, 'comprobantes_pago', 'generacion',
+              'INTEGER NOT NULL DEFAULT 0');
         }
         if (oldV < 72) {
           // Yunque de Sincronización (YS-3): motivo del
@@ -1890,8 +1860,8 @@ class LocalDb {
           // cuando su op se rechaza o queda en revisión (la
           // fila sale de 'pending' a 'error' con el motivo
           // legible, en vez de congelar el pull para siempre).
-          await _addColumnIfMissing(db, 'incidencias_local',
-              'sync_error', 'TEXT');
+          await _addColumnIfMissing(
+              db, 'incidencias_local', 'sync_error', 'TEXT');
           // Yunque de Sincronización (YS-4): cuarentena local
           // de filas de incidencias retenidas que caducan.
           // MISMO método que onCreate (paridad garantizada).
@@ -1928,8 +1898,8 @@ class LocalDb {
           // que es lo que el libro fue siempre hasta esta pieza
           // (el servidor hizo la misma migración en su libro y
           // en el espejo; ver INFORME_SERVIDOR de la pieza).
-          await _addColumnIfMissing(db, 'entregas_efectivo',
-              'moneda', "TEXT NOT NULL DEFAULT 'CUP'");
+          await _addColumnIfMissing(
+              db, 'entregas_efectivo', 'moneda', "TEXT NOT NULL DEFAULT 'CUP'");
           // ARGON-USD-APP 1.1 quedó SIN OBJETO (ver la
           // adjudicación del carril): el espejo del
           // servidor se partió por moneda y en producción
@@ -1968,9 +1938,9 @@ class LocalDb {
           // limpia para siempre. CREATE INDEX IF NOT EXISTS
           // es idempotente; la guarda de existencia cubre
           // las cohortes sin la tabla.
-          final hayTiposMirror = await db.rawQuery(
-              "SELECT name FROM sqlite_master WHERE type='table' "
-              "AND name='incidencias_tipos_mirror'");
+          final hayTiposMirror = await db
+              .rawQuery("SELECT name FROM sqlite_master WHERE type='table' "
+                  "AND name='incidencias_tipos_mirror'");
           if (hayTiposMirror.isNotEmpty) {
             await db.execute('CREATE INDEX IF NOT EXISTS '
                 'idx_mirror_tipos_seq '
@@ -2010,8 +1980,7 @@ class LocalDb {
       // teléfono, no el prometido. Si no es el esperado, además
       // grita en el log de depuración.
       await db.insert(
-          'meta',
-          {'k': 'journal_mode_efectivo', 'v': modo ?? 'desconocido'},
+          'meta', {'k': 'journal_mode_efectivo', 'v': modo ?? 'desconocido'},
           conflictAlgorithm: ConflictAlgorithm.replace);
       if (modo != 'wal' || espera != 5000) {
         debugPrint('LocalDb: PRAGMA no efectivo en este teléfono '
@@ -2081,13 +2050,10 @@ class LocalDb {
   /// onUpgrade. La clave de meta va literal porque el codec viejo
   /// vivía en invitados.dart y esto no debe importar la UI de
   /// negocio.
-  static Future<void> _migrarInfoPublicaPendienteDeMeta(
-      Database db) async {
+  static Future<void> _migrarInfoPublicaPendienteDeMeta(Database db) async {
     try {
       final filas = await db.query('meta',
-          columns: ['v'],
-          where: 'k=?',
-          whereArgs: ['info_publica_pendiente']);
+          columns: ['v'], where: 'k=?', whereArgs: ['info_publica_pendiente']);
       if (filas.isEmpty) return;
       final crudo = '${filas.first['v'] ?? ''}'.trim();
       if (crudo.isNotEmpty) {
@@ -2107,8 +2073,8 @@ class LocalDb {
           // JSON corrupto: se descarta, sin romper el arranque.
         }
       }
-      await db.delete('meta',
-          where: 'k=?', whereArgs: ['info_publica_pendiente']);
+      await db
+          .delete('meta', where: 'k=?', whereArgs: ['info_publica_pendiente']);
     } catch (_) {
       // La migración de datos NUNCA revienta el onUpgrade: si algo
       // falla, la tabla nueva simplemente nace vacía.
@@ -2164,8 +2130,7 @@ class LocalDb {
     // filas NULL como fallback y las juzga en Dart, igual
     // que mirrorPorFecha con la columna fecha.
     final entTs = data['entregado_ts'];
-    final entDia =
-        entTs is String ? fechaNegocioHabana(entTs.trim()) : '';
+    final entDia = entTs is String ? fechaNegocioHabana(entTs.trim()) : '';
     return {
       'fecha': fechaNeg.isNotEmpty ? fechaNeg : null,
       'cliente_id': normalizarTelegramId(data['cliente_id']),
@@ -2244,47 +2209,47 @@ class LocalDb {
         db,
         'servicio_ventas',
         'CREATE INDEX IF NOT EXISTS idx_servicio_ventas_dia '
-        'ON servicio_ventas(fecha)');
+            'ON servicio_ventas(fecha)');
     await _crearIndiceSiExisteTabla(
         db,
         'servicio_ventas',
         'CREATE INDEX IF NOT EXISTS idx_servicio_ventas_resp_fecha '
-        'ON servicio_ventas(responsable_efectivo_id, fecha)');
+            'ON servicio_ventas(responsable_efectivo_id, fecha)');
     await _crearIndiceSiExisteTabla(
         db,
         'servicio_ventas',
         'CREATE INDEX IF NOT EXISTS idx_servicio_ventas_reg_fecha '
-        'ON servicio_ventas(registrado_por, fecha)');
+            'ON servicio_ventas(registrado_por, fecha)');
     await _crearIndiceSiExisteTabla(
         db,
         'servicio_ventas',
         'CREATE INDEX IF NOT EXISTS idx_servicio_ventas_cliente_fecha '
-        'ON servicio_ventas(cliente_id, fecha)');
+            'ON servicio_ventas(cliente_id, fecha)');
     await _crearIndiceSiExisteTabla(
         db,
         'servicio_ventas',
         'CREATE INDEX IF NOT EXISTS idx_servicio_ventas_metodo_fecha '
-        'ON servicio_ventas(metodo, fecha)');
+            'ON servicio_ventas(metodo, fecha)');
     await _crearIndiceSiExisteTabla(
         db,
         'ventas_suplementos',
         'CREATE INDEX IF NOT EXISTS idx_ventas_suplementos_fecha '
-        'ON ventas_suplementos(fecha)');
+            'ON ventas_suplementos(fecha)');
     await _crearIndiceSiExisteTabla(
         db,
         'ventas_suplementos',
         'CREATE INDEX IF NOT EXISTS idx_ventas_suplementos_cliente_fecha '
-        'ON ventas_suplementos(cliente_id, fecha)');
+            'ON ventas_suplementos(cliente_id, fecha)');
     await _crearIndiceSiExisteTabla(
         db,
         'ventas_suplementos',
         'CREATE INDEX IF NOT EXISTS idx_ventas_suplementos_reg_fecha '
-        'ON ventas_suplementos(registrado_por, fecha)');
+            'ON ventas_suplementos(registrado_por, fecha)');
     await _crearIndiceSiExisteTabla(
         db,
         'ventas_suplementos',
         'CREATE INDEX IF NOT EXISTS idx_ventas_suplementos_moneda_fecha '
-        'ON ventas_suplementos(moneda, fecha)');
+            'ON ventas_suplementos(moneda, fecha)');
   }
 
   /// 1.23 (v61): backfill de las columnas dedicadas de los dos
@@ -2297,10 +2262,8 @@ class LocalDb {
   /// se cuentan en app_log como en el backfill de pagos v26.
   static Future<void> _backfillColumnasVentas(Database db) async {
     var anomalas = 0;
-    Future<void> rellenar(
-        String tabla,
-        Map<String, Object?> Function(Map<String, dynamic>)
-            extractor) async {
+    Future<void> rellenar(String tabla,
+        Map<String, Object?> Function(Map<String, dynamic>) extractor) async {
       try {
         final t = await db.rawQuery(
             "SELECT name FROM sqlite_master WHERE type='table' AND name=?",
@@ -2317,8 +2280,7 @@ class LocalDb {
             if (data['fecha'] != null && cols['fecha'] == null) {
               anomalas++;
             }
-            batch.update(tabla, cols,
-                where: 'id=?', whereArgs: [r['id']]);
+            batch.update(tabla, cols, where: 'id=?', whereArgs: [r['id']]);
             cambios++;
           } catch (_) {
             anomalas++;
@@ -2363,9 +2325,7 @@ class LocalDb {
   /// de la columna, el backfill v35 y las pantallas.
   static String monedaDe(Map<String, dynamic> data) {
     final m = data['moneda'];
-    return (m is String && m.trim().toUpperCase() == 'USD')
-        ? 'USD'
-        : 'CUP';
+    return (m is String && m.trim().toUpperCase() == 'USD') ? 'USD' : 'CUP';
   }
 
   /// v1.4.6 (v35): la columna `moneda` de los espejos suplementos y
@@ -2409,8 +2369,7 @@ class LocalDb {
       var cambios = 0;
       for (final r in rows) {
         try {
-          final data =
-              jsonDecode(r['data'] as String) as Map<String, dynamic>;
+          final data = jsonDecode(r['data'] as String) as Map<String, dynamic>;
           final m = monedaDe(data);
           if (m != 'CUP') {
             batch.update(tabla, {'moneda': m},
@@ -2478,8 +2437,7 @@ class LocalDb {
       var cambios = 0;
       for (final r in rows) {
         try {
-          final data =
-              jsonDecode(r['data'] as String) as Map<String, dynamic>;
+          final data = jsonDecode(r['data'] as String) as Map<String, dynamic>;
           if (data['cuenta_casa'] == null &&
               data['cuenta_casa_motivo'] == null &&
               data['cuenta_casa_en'] == null &&
@@ -2536,8 +2494,7 @@ class LocalDb {
   /// La PK local es `id` con el valor de equipoId (convención
   /// universal de espejos de la app); el JSON trae equipoId
   /// explícito (D-1) y los métodos lo exponen como equipoId.
-  static Map<String, Object?> columnasGuiaEquipos(
-      Map<String, dynamic> data) {
+  static Map<String, Object?> columnasGuiaEquipos(Map<String, dynamic> data) {
     // 1.36 (136-325, GE-044): parseo tolerante — `orden` o
     // `activo` como texto ('3', '1') lanzaban con el cast
     // duro y la fila del pull entraba sin columnas (o el
@@ -2566,21 +2523,18 @@ class LocalDb {
   /// el JSON aún no lo trae). Tolerante como [_backfillMoneda].
   static Future<void> _backfillNivelGympedia(Database db) async {
     try {
-      final t = await db.rawQuery(
-          "SELECT name FROM sqlite_master WHERE type='table' "
-          "AND name='gympedia_articulos'");
+      final t =
+          await db.rawQuery("SELECT name FROM sqlite_master WHERE type='table' "
+              "AND name='gympedia_articulos'");
       if (t.isEmpty) return;
-      final info =
-          await db.rawQuery('PRAGMA table_info(gympedia_articulos)');
+      final info = await db.rawQuery('PRAGMA table_info(gympedia_articulos)');
       if (!info.any((c) => '${c['name']}' == 'nivel')) return;
-      final rows =
-          await db.rawQuery('SELECT id, data FROM gympedia_articulos');
+      final rows = await db.rawQuery('SELECT id, data FROM gympedia_articulos');
       final batch = db.batch();
       var cambios = 0;
       for (final r in rows) {
         try {
-          final data =
-              jsonDecode(r['data'] as String) as Map<String, dynamic>;
+          final data = jsonDecode(r['data'] as String) as Map<String, dynamic>;
           data['id'] = '${r['id']}';
           final n = nivelGympediaDe(data);
           if (n != 'plus') {
@@ -2613,8 +2567,7 @@ class LocalDb {
           continue;
         }
         try {
-          final data =
-              jsonDecode(r['data'] as String) as Map<String, dynamic>;
+          final data = jsonDecode(r['data'] as String) as Map<String, dynamic>;
           if (cuentaCasaDe(data)) out.add(id);
         } catch (_) {}
       }
@@ -2666,14 +2619,12 @@ class LocalDb {
   /// tolerante de `esFiadoPendienteVenta` y la regla de
   /// `totalVentaRegistrado` (la columna total manda), y la
   /// moneda se normaliza con [monedaDe].
-  Future<Map<String, double>> fiadoPendienteDeCliente(
-      int clienteId) async {
+  Future<Map<String, double>> fiadoPendienteDeCliente(int clienteId) async {
     final tot = <String, double>{'CUP': 0.0, 'USD': 0.0};
     for (final v in await allMirror('ventas_suplementos')) {
       final esFiado = v['es_fiado'] == 1 || v['es_fiado'] == true;
       if (!esFiado) continue;
-      final saldado =
-          v['fiado_saldado'] == 1 || v['fiado_saldado'] == true;
+      final saldado = v['fiado_saldado'] == 1 || v['fiado_saldado'] == true;
       if (saldado) continue;
       // 1.36 (136-325, GE-044): ids e importes tolerantes
       // (normalizarTelegramId / _montoTol): un id o un total
@@ -2728,10 +2679,8 @@ class LocalDb {
       data.remove('cuenta_casa_por');
     }
     await d.update(
-        'clientes',
-        {'data': jsonEncode(data), ...columnasClientes(data)},
-        where: 'id=?',
-        whereArgs: [clienteId]);
+        'clientes', {'data': jsonEncode(data), ...columnasClientes(data)},
+        where: 'id=?', whereArgs: [clienteId]);
     // 1.39 (Argón M4B-04): mutación in-place del espejo.
     _invalidarMemoConteoLegible('clientes');
     // Ronda 3-9 #6: refrescar el índice de búsqueda offline con el
@@ -2757,10 +2706,8 @@ class LocalDb {
     if (data == null) return;
     data['protegido'] = activar ? 1 : 0;
     await d.update(
-        'clientes',
-        {'data': jsonEncode(data), ...columnasClientes(data)},
-        where: 'id=?',
-        whereArgs: [clienteId]);
+        'clientes', {'data': jsonEncode(data), ...columnasClientes(data)},
+        where: 'id=?', whereArgs: [clienteId]);
     // 1.39 (Argón M4B-04): mutación in-place del espejo.
     _invalidarMemoConteoLegible('clientes');
     // Ronda 3-9 #6: igual que updateMirrorCuentaCasa.
@@ -3028,8 +2975,7 @@ class LocalDb {
     }
 
     try {
-      await db.execute(
-          "UPDATE pagos SET "
+      await db.execute("UPDATE pagos SET "
           // v1.3.4 (bug A3): substr(...,1,10) guarda solo YYYY-MM-DD;
           // el string completo con hora queda invisible para
           // pagosPorDiaYEntrenador (WHERE fecha = 'YYYY-MM-DD').
@@ -3067,15 +3013,14 @@ class LocalDb {
     var corregidas = 0;
     anomalas = 0;
     try {
-      final rows = await db.rawQuery(
-          'SELECT id, data, fecha, cliente_id, telegram_user_id, '
-          'metodo FROM pagos');
+      final rows = await db
+          .rawQuery('SELECT id, data, fecha, cliente_id, telegram_user_id, '
+              'metodo FROM pagos');
       final batch = db.batch();
       var hayCambios = false;
       for (final r in rows) {
         try {
-          final data =
-              jsonDecode(r['data'] as String) as Map<String, dynamic>;
+          final data = jsonDecode(r['data'] as String) as Map<String, dynamic>;
           final cols = columnasPagos(data);
           if (data['fecha'] != null && cols['fecha'] == null) {
             anomalas++;
@@ -3134,14 +3079,13 @@ class LocalDb {
       return;
     }
     try {
-      final rows = await db
-          .rawQuery('SELECT id, data, entregado_dia FROM pagos');
+      final rows =
+          await db.rawQuery('SELECT id, data, entregado_dia FROM pagos');
       final batch = db.batch();
       var hayCambios = false;
       for (final r in rows) {
         try {
-          final data =
-              jsonDecode(r['data'] as String) as Map<String, dynamic>;
+          final data = jsonDecode(r['data'] as String) as Map<String, dynamic>;
           final dia = columnasPagos(data)['entregado_dia'];
           if (dia != r['entregado_dia']) {
             hayCambios = true;
@@ -3169,8 +3113,8 @@ class LocalDb {
   /// Seed de tipos de incidencia por defecto (v1.3.0).
   /// UUIDs fijos para consistencia entre dispositivos.
   static Future<void> _seedTiposIncidencia(Database db) async {
-    final existentes = await db.rawQuery(
-        'SELECT COUNT(*) as n FROM incidencias_tipos');
+    final existentes =
+        await db.rawQuery('SELECT COUNT(*) as n FROM incidencias_tipos');
     if (((existentes.first['n'] as num?)?.toInt() ?? 0) > 0) return;
 
     const tipos = [
@@ -3284,8 +3228,8 @@ class LocalDb {
         'CREATE TABLE IF NOT EXISTS gympedia_articulos (id TEXT PRIMARY KEY, data TEXT NOT NULL, sync_seq INTEGER NOT NULL)');
     // v1.7.0 (v36): nivel del artículo como columna — paridad con
     // la migración v36.
-    await _addColumnIfMissing(db, 'gympedia_articulos', 'nivel',
-        "TEXT NOT NULL DEFAULT 'plus'");
+    await _addColumnIfMissing(
+        db, 'gympedia_articulos', 'nivel', "TEXT NOT NULL DEFAULT 'plus'");
     await db.execute(_ddlGympediaBorradores);
     // Biblioteca / Guía (v47): espejo de fichas publicadas (id TEXT
     // = slug) + espejo de equipos (id TEXT = equipoId; las columnas
@@ -3401,7 +3345,8 @@ class LocalDb {
       'guia_equipos', // Biblioteca / Guía (v47)
       'reservas', // Reservas v2 (v34)
     ]) {
-      await db.execute('CREATE INDEX IF NOT EXISTS idx_${t}_seq ON $t(sync_seq)');
+      await db
+          .execute('CREATE INDEX IF NOT EXISTS idx_${t}_seq ON $t(sync_seq)');
     }
     // v1.2.5-rev6 (Gemini #13): índice de expresión sobre el JSON para el
     // path caliente de la ficha del cliente (ventas por cliente_id).
@@ -3452,142 +3397,137 @@ class LocalDb {
         'resultado_servidor TEXT)');
     await db.execute(
         'CREATE INDEX IF NOT EXISTS idx_ops_estado ON ops_queue(estado)');
-        // 1.23 (v61, Argón 3ª pasada, optimización 5): índice
-        // compuesto (tipo, estado) para las consultas de la cola
-        // por tipo+estado; nace aquí en limpio y en la migración
-        // v61, sin abrir una v62 solo por el índice.
-        await db.execute(
-            'CREATE INDEX IF NOT EXISTS idx_ops_tipo_estado ON ops_queue(tipo, estado)');
-        // v32: la tabla legada fotos_pendientes ya no se crea;
-        // la cola persistente (fotos_cola) es el único camino.
-        // v15: cola persistente de fotos (también en onUpgrade para
-        // quienes actualizan desde versiones anteriores).
-        await db.execute('CREATE TABLE IF NOT EXISTS fotos_cola ('
-            'id INTEGER PRIMARY KEY AUTOINCREMENT, '
-            'op_uuid TEXT NOT NULL, '
-            "tipo TEXT NOT NULL CHECK(tipo IN ('thumb', 'display', 'original')), "
-            'cliente_id INTEGER, '
-            'suplemento_id INTEGER, '
-            'ruta_local TEXT NOT NULL, '
-            'storage_path TEXT, '
-            'tamano_bytes INTEGER, '
-            "estado TEXT NOT NULL DEFAULT 'pendiente' CHECK(estado IN ('pendiente', 'subiendo', 'completada', 'error')), "
-            'intentos INTEGER NOT NULL DEFAULT 0, '
-            'ultimo_error TEXT, '
-            'worker_id TEXT, '
-            'lease_hasta TEXT, '
-            'proximo_intento_en TEXT, '
-            // v30: paridad con onUpgrade — sin esta columna, una
-            // instalación limpia rompía las consultas con forzar_qos.
-            'forzar_qos INTEGER NOT NULL DEFAULT 0, '
-            'creado_en TEXT NOT NULL, '
-            'actualizado_en TEXT NOT NULL)');
-        await db.execute(
-            'CREATE INDEX IF NOT EXISTS idx_fotos_cola_despachador ON fotos_cola(estado, intentos, creado_en)');
-        await db.execute(
-            'CREATE INDEX IF NOT EXISTS idx_fotos_cola_op_uuid ON fotos_cola(op_uuid)');
-        // 1.29 (v68, Oleada 6, D-A3): sello de autor de la
-        // foto — paridad con la migración v68 (la definición
-        // sale del MISMO _addColumnIfMissing para que
-        // onCreate y onUpgrade produzcan el mismo esquema).
-        await _addColumnIfMissing(
-            db, 'fotos_cola', 'telegram_id', 'INTEGER');
-        // v17 (2026-10-13): bitácora local para diagnóstico forense.
-        await db.execute('CREATE TABLE IF NOT EXISTS app_log ('
-            'id INTEGER PRIMARY KEY AUTOINCREMENT, '
-            'ts TEXT NOT NULL, '
-            'modulo TEXT NOT NULL, '
-            'evento TEXT NOT NULL, '
-            'detalle TEXT, '
-            "nivel TEXT NOT NULL DEFAULT 'info', "
-            // v1.12.0 (G2, paridad con onUpgrade): las columnas que
-            // onUpgrade añade a app_log nacen ya aquí en limpio.
-            'contexto TEXT, '
-            'op_id TEXT, '
-            // 1.21 (Argón 121B): paridad con onUpgrade v58.
-            'stack TEXT, '
-            'firma TEXT, '
-            'repeticiones INTEGER NOT NULL DEFAULT 1, '
-            'primer_ts TEXT)');
-        await db.execute(
-            'CREATE INDEX IF NOT EXISTS idx_app_log_ts ON app_log(ts)');
-        // v1.12.0 (G2): índices de app_log con prioridad no anulable
-        // en onCreate (en onUpgrade ya existen desde v1.3.0).
-        await db.execute(
-            'CREATE INDEX IF NOT EXISTS idx_applog_op ON app_log(op_id)');
-        await db.execute(
-            'CREATE INDEX IF NOT EXISTS idx_applog_nivel ON app_log(nivel)');
-        await db.execute(
-            'CREATE TABLE meta (k TEXT PRIMARY KEY, v TEXT NOT NULL)');
-        // v37: marcas de info pública pendiente, una fila por
-        // clave — paridad con la migración v37.
-        await db.execute(_ddlInfoPublicaPendiente);
-        // Reservas v2 (v34): siembra explícita del cursor propio
-        // también en instalación limpia (panel Gestión 2026-10-21).
-        await db.rawInsert(
-            "INSERT OR IGNORE INTO meta (k, v) VALUES ('wm_reservas', '0')");
-        // v1.12.0 (v43, Bloque 3 + sync Fase C G1/G2). MISMO método
-        // en onCreate y en onUpgrade (ver _crearTablasBloque3).
-        // Aquí (tras `meta`) porque siembra cursores propios.
-        await _crearTablasBloque3(db);
-        // v1.13.0 (v44, Bloque 4 + sync Fase D G3/G4/G5). MISMO método
-        // en onCreate y en onUpgrade (ver _crearTablasBloque4).
-        await _crearTablasBloque4(db);
-        // Fase A 2026-10-25 (v45, A1 + A4 + pulls 1.10/1.11). MISMO
-        // método en onCreate y en onUpgrade (ver _crearTablasFaseA).
-        // Aquí (tras `meta`) porque siembra cursores propios.
-        await _crearTablasFaseA(db);
-        // ARGON-USD-APP (espejo USD, v77): la gemela local
-        // del espejo de entregas USD. MISMO método en
-        // onCreate y en onUpgrade (ver
-        // _crearTablaEspejoEntregasUsd).
-        await _crearTablaEspejoEntregasUsd(db);
-        // Bandeja GymPedia (1.19, v49). MISMO método en onCreate y
-        // en onUpgrade (ver _crearTablasBandeja).
-        await _crearTablasBandeja(db);
-        // Congelación 0.5 (v70): espejo solo-dueño de las
-        // solicitudes de congelación. MISMO método en onCreate y
-        // en onUpgrade (ver _crearTablaCongelaciones).
-        await _crearTablaCongelaciones(db);
-        // Registro de envíos de transferencia (1.19, v50). MISMO
-        // método en onCreate y en onUpgrade (ver
-        // _crearTablaEnviosTransferencia).
-        await _crearTablaEnviosTransferencia(db);
-        // v1.2.4: incidencias (diseño ChatGPT: bidireccional, offline-first).
-        // incidencias_local: creadas en este dispositivo, pendientes de subir.
-        // incidencias_mirror: copia de la tabla central de Supabase.
-        // 1.32 (H-MIG-1): el CREATE de incidencias_local vive en
-        // _crearTablaIncidenciasLocal, la única fuente de DDL
-        // (antes este texto divergía del de _crearEsquemaIncidencias
-        // en NOT NULL y defaults; op_uuid nace en la creación).
-        await _crearTablaIncidenciasLocal(db);
-        await db.execute('CREATE TABLE IF NOT EXISTS incidencias_mirror ('
-            'id TEXT PRIMARY KEY, tipo TEXT NOT NULL, '
-            'entidad TEXT, entidad_id INTEGER, descripcion TEXT NOT NULL, '
-            'detalle TEXT, estado TEXT NOT NULL, '
-            'creada_por TEXT NOT NULL, creada_en TEXT, '
-            'resuelta_por TEXT, resuelta_en TEXT, nota_resolucion TEXT, '
-            'visibilidad TEXT NOT NULL DEFAULT \'compartida\', '
-            'version INTEGER NOT NULL DEFAULT 1, actualizada_en TEXT, '
-            'sync_seq INTEGER NOT NULL)');
-        // v1.2.5: eventos autoritativos + auditoría local.
-        await db.execute(
-            'CREATE TABLE IF NOT EXISTS incidencia_eventos_mirror ('
-            'id TEXT PRIMARY KEY, incidencia_id TEXT NOT NULL, '
-            'actor_id TEXT NOT NULL, actor_nombre TEXT NOT NULL, '
-            'accion TEXT NOT NULL, valor_anterior TEXT, valor_nuevo TEXT, '
-            'nota TEXT, creada_en TEXT, sync_seq INTEGER NOT NULL)');
-        await db.execute(
-            'CREATE INDEX IF NOT EXISTS idx_ev_mirror_inc '
-            'ON incidencia_eventos_mirror(incidencia_id, sync_seq)');
-        await db.execute(
-            'CREATE TABLE IF NOT EXISTS auditoria_local ('
-            'id TEXT PRIMARY KEY, actor_id TEXT NOT NULL, '
-            'actor_nombre TEXT NOT NULL, accion TEXT NOT NULL, '
-            'objeto_tipo TEXT NOT NULL, objeto_id TEXT NOT NULL, '
-            'detalle TEXT, dispositivo_id TEXT NOT NULL, '
-            'hash_previo TEXT, hash_propio TEXT NOT NULL, '
-            'creada_en TEXT NOT NULL, sincronizada INTEGER NOT NULL DEFAULT 0)');
+    // 1.23 (v61, Argón 3ª pasada, optimización 5): índice
+    // compuesto (tipo, estado) para las consultas de la cola
+    // por tipo+estado; nace aquí en limpio y en la migración
+    // v61, sin abrir una v62 solo por el índice.
+    await db.execute(
+        'CREATE INDEX IF NOT EXISTS idx_ops_tipo_estado ON ops_queue(tipo, estado)');
+    // v32: la tabla legada fotos_pendientes ya no se crea;
+    // la cola persistente (fotos_cola) es el único camino.
+    // v15: cola persistente de fotos (también en onUpgrade para
+    // quienes actualizan desde versiones anteriores).
+    await db.execute('CREATE TABLE IF NOT EXISTS fotos_cola ('
+        'id INTEGER PRIMARY KEY AUTOINCREMENT, '
+        'op_uuid TEXT NOT NULL, '
+        "tipo TEXT NOT NULL CHECK(tipo IN ('thumb', 'display', 'original')), "
+        'cliente_id INTEGER, '
+        'suplemento_id INTEGER, '
+        'ruta_local TEXT NOT NULL, '
+        'storage_path TEXT, '
+        'tamano_bytes INTEGER, '
+        "estado TEXT NOT NULL DEFAULT 'pendiente' CHECK(estado IN ('pendiente', 'subiendo', 'completada', 'error')), "
+        'intentos INTEGER NOT NULL DEFAULT 0, '
+        'ultimo_error TEXT, '
+        'worker_id TEXT, '
+        'lease_hasta TEXT, '
+        'proximo_intento_en TEXT, '
+        // v30: paridad con onUpgrade — sin esta columna, una
+        // instalación limpia rompía las consultas con forzar_qos.
+        'forzar_qos INTEGER NOT NULL DEFAULT 0, '
+        'creado_en TEXT NOT NULL, '
+        'actualizado_en TEXT NOT NULL)');
+    await db.execute(
+        'CREATE INDEX IF NOT EXISTS idx_fotos_cola_despachador ON fotos_cola(estado, intentos, creado_en)');
+    await db.execute(
+        'CREATE INDEX IF NOT EXISTS idx_fotos_cola_op_uuid ON fotos_cola(op_uuid)');
+    // 1.29 (v68, Oleada 6, D-A3): sello de autor de la
+    // foto — paridad con la migración v68 (la definición
+    // sale del MISMO _addColumnIfMissing para que
+    // onCreate y onUpgrade produzcan el mismo esquema).
+    await _addColumnIfMissing(db, 'fotos_cola', 'telegram_id', 'INTEGER');
+    // v17 (2026-10-13): bitácora local para diagnóstico forense.
+    await db.execute('CREATE TABLE IF NOT EXISTS app_log ('
+        'id INTEGER PRIMARY KEY AUTOINCREMENT, '
+        'ts TEXT NOT NULL, '
+        'modulo TEXT NOT NULL, '
+        'evento TEXT NOT NULL, '
+        'detalle TEXT, '
+        "nivel TEXT NOT NULL DEFAULT 'info', "
+        // v1.12.0 (G2, paridad con onUpgrade): las columnas que
+        // onUpgrade añade a app_log nacen ya aquí en limpio.
+        'contexto TEXT, '
+        'op_id TEXT, '
+        // 1.21 (Argón 121B): paridad con onUpgrade v58.
+        'stack TEXT, '
+        'firma TEXT, '
+        'repeticiones INTEGER NOT NULL DEFAULT 1, '
+        'primer_ts TEXT)');
+    await db
+        .execute('CREATE INDEX IF NOT EXISTS idx_app_log_ts ON app_log(ts)');
+    // v1.12.0 (G2): índices de app_log con prioridad no anulable
+    // en onCreate (en onUpgrade ya existen desde v1.3.0).
+    await db
+        .execute('CREATE INDEX IF NOT EXISTS idx_applog_op ON app_log(op_id)');
+    await db.execute(
+        'CREATE INDEX IF NOT EXISTS idx_applog_nivel ON app_log(nivel)');
+    await db.execute('CREATE TABLE meta (k TEXT PRIMARY KEY, v TEXT NOT NULL)');
+    // v37: marcas de info pública pendiente, una fila por
+    // clave — paridad con la migración v37.
+    await db.execute(_ddlInfoPublicaPendiente);
+    // Reservas v2 (v34): siembra explícita del cursor propio
+    // también en instalación limpia (panel Gestión 2026-10-21).
+    await db.rawInsert(
+        "INSERT OR IGNORE INTO meta (k, v) VALUES ('wm_reservas', '0')");
+    // v1.12.0 (v43, Bloque 3 + sync Fase C G1/G2). MISMO método
+    // en onCreate y en onUpgrade (ver _crearTablasBloque3).
+    // Aquí (tras `meta`) porque siembra cursores propios.
+    await _crearTablasBloque3(db);
+    // v1.13.0 (v44, Bloque 4 + sync Fase D G3/G4/G5). MISMO método
+    // en onCreate y en onUpgrade (ver _crearTablasBloque4).
+    await _crearTablasBloque4(db);
+    // Fase A 2026-10-25 (v45, A1 + A4 + pulls 1.10/1.11). MISMO
+    // método en onCreate y en onUpgrade (ver _crearTablasFaseA).
+    // Aquí (tras `meta`) porque siembra cursores propios.
+    await _crearTablasFaseA(db);
+    // ARGON-USD-APP (espejo USD, v77): la gemela local
+    // del espejo de entregas USD. MISMO método en
+    // onCreate y en onUpgrade (ver
+    // _crearTablaEspejoEntregasUsd).
+    await _crearTablaEspejoEntregasUsd(db);
+    // Bandeja GymPedia (1.19, v49). MISMO método en onCreate y
+    // en onUpgrade (ver _crearTablasBandeja).
+    await _crearTablasBandeja(db);
+    // Congelación 0.5 (v70): espejo solo-dueño de las
+    // solicitudes de congelación. MISMO método en onCreate y
+    // en onUpgrade (ver _crearTablaCongelaciones).
+    await _crearTablaCongelaciones(db);
+    // Registro de envíos de transferencia (1.19, v50). MISMO
+    // método en onCreate y en onUpgrade (ver
+    // _crearTablaEnviosTransferencia).
+    await _crearTablaEnviosTransferencia(db);
+    // v1.2.4: incidencias (diseño ChatGPT: bidireccional, offline-first).
+    // incidencias_local: creadas en este dispositivo, pendientes de subir.
+    // incidencias_mirror: copia de la tabla central de Supabase.
+    // 1.32 (H-MIG-1): el CREATE de incidencias_local vive en
+    // _crearTablaIncidenciasLocal, la única fuente de DDL
+    // (antes este texto divergía del de _crearEsquemaIncidencias
+    // en NOT NULL y defaults; op_uuid nace en la creación).
+    await _crearTablaIncidenciasLocal(db);
+    await db.execute('CREATE TABLE IF NOT EXISTS incidencias_mirror ('
+        'id TEXT PRIMARY KEY, tipo TEXT NOT NULL, '
+        'entidad TEXT, entidad_id INTEGER, descripcion TEXT NOT NULL, '
+        'detalle TEXT, estado TEXT NOT NULL, '
+        'creada_por TEXT NOT NULL, creada_en TEXT, '
+        'resuelta_por TEXT, resuelta_en TEXT, nota_resolucion TEXT, '
+        'visibilidad TEXT NOT NULL DEFAULT \'compartida\', '
+        'version INTEGER NOT NULL DEFAULT 1, actualizada_en TEXT, '
+        'sync_seq INTEGER NOT NULL)');
+    // v1.2.5: eventos autoritativos + auditoría local.
+    await db.execute('CREATE TABLE IF NOT EXISTS incidencia_eventos_mirror ('
+        'id TEXT PRIMARY KEY, incidencia_id TEXT NOT NULL, '
+        'actor_id TEXT NOT NULL, actor_nombre TEXT NOT NULL, '
+        'accion TEXT NOT NULL, valor_anterior TEXT, valor_nuevo TEXT, '
+        'nota TEXT, creada_en TEXT, sync_seq INTEGER NOT NULL)');
+    await db.execute('CREATE INDEX IF NOT EXISTS idx_ev_mirror_inc '
+        'ON incidencia_eventos_mirror(incidencia_id, sync_seq)');
+    await db.execute('CREATE TABLE IF NOT EXISTS auditoria_local ('
+        'id TEXT PRIMARY KEY, actor_id TEXT NOT NULL, '
+        'actor_nombre TEXT NOT NULL, accion TEXT NOT NULL, '
+        'objeto_tipo TEXT NOT NULL, objeto_id TEXT NOT NULL, '
+        'detalle TEXT, dispositivo_id TEXT NOT NULL, '
+        'hash_previo TEXT, hash_propio TEXT NOT NULL, '
+        'creada_en TEXT NOT NULL, sincronizada INTEGER NOT NULL DEFAULT 0)');
     // v1.3.0 (Sol #4): esquema de Incidencias también en instalación limpia.
     await _crearEsquemaIncidencias(db);
     // Yunque de Sincronización (YS-4): cuarentena de filas
@@ -3616,8 +3556,7 @@ class LocalDb {
   ///   de la corrida (ops_queue se poda a 60 días; el historial
   ///   no puede colgar de ella).
   /// Idempotente: la llaman onCreate y la migración v73.
-  static Future<void> _crearTablasDiarioSync(
-      DatabaseExecutor db) async {
+  static Future<void> _crearTablasDiarioSync(DatabaseExecutor db) async {
     await db.execute('''CREATE TABLE IF NOT EXISTS sync_corridas (
       id TEXT PRIMARY KEY,
       tipo TEXT NOT NULL,
@@ -3642,8 +3581,7 @@ class LocalDb {
       rol TEXT,
       version_app TEXT
     )''');
-    await db.execute(
-        'CREATE INDEX IF NOT EXISTS idx_sync_corridas_inicio '
+    await db.execute('CREATE INDEX IF NOT EXISTS idx_sync_corridas_inicio '
         'ON sync_corridas(inicio_epoch)');
     await db.execute('''CREATE TABLE IF NOT EXISTS sync_corrida_tablas (
       corrida_id TEXT NOT NULL,
@@ -3768,8 +3706,7 @@ class LocalDb {
     await db.execute('CREATE UNIQUE INDEX IF NOT EXISTS '
         'idx_tarifa_esp_unica ON tarifa_especial(cliente_id, periodo) '
         'WHERE activa = 1');
-    await db.execute(
-        'CREATE INDEX IF NOT EXISTS idx_tarifa_esp_cliente '
+    await db.execute('CREATE INDEX IF NOT EXISTS idx_tarifa_esp_cliente '
         'ON tarifa_especial(cliente_id)');
     await db.execute('CREATE TABLE IF NOT EXISTS plantilla_mensaje ('
         'id TEXT PRIMARY KEY, '
@@ -3816,8 +3753,7 @@ class LocalDb {
   ///   pendienteEntrega() menos la suma de este libro: las entregas
   ///   viejas ya están reflejadas en el espejo (filas marcadas
   ///   entregado=1) y no se vuelven a restar.
-  static Future<void> _crearTablasBloque2Resto(
-      DatabaseExecutor db) async {
+  static Future<void> _crearTablasBloque2Resto(DatabaseExecutor db) async {
     await db.execute('CREATE TABLE IF NOT EXISTS recordatorio_config ('
         'id TEXT PRIMARY KEY, '
         'titulo TEXT NOT NULL, '
@@ -3865,8 +3801,7 @@ class LocalDb {
   /// comparación `id = ?` aplica la misma afinidad al parámetro).
   /// Sus cursores propios se siembran en 0 (nunca heredan el global:
   /// heredar saltaría filas con sync_seq menor que ya existen).
-  static Future<void> _crearTablasBloque3(
-      DatabaseExecutor db) async {
+  static Future<void> _crearTablasBloque3(DatabaseExecutor db) async {
     // G1 (Fase C): TODA tabla nueva nace CON op_uuid, aunque hoy
     // no se use en espejos (los espejos siguen el patrón
     // id/data/sync_seq; la columna queda NULL y no afecta a los
@@ -3989,8 +3924,7 @@ class LocalDb {
   ///   del servidor. El pull lo puebla cuando el manifiesto del
   ///   servidor lo incluya (otra vía; hasta entonces la lectura
   ///   combina espejo + ops pendientes del propio teléfono).
-  static Future<void> _crearTablasBloque4(
-      DatabaseExecutor db) async {
+  static Future<void> _crearTablasBloque4(DatabaseExecutor db) async {
     await db.execute('CREATE TABLE IF NOT EXISTS avisos_wa_contactados ('
         'cliente_id INTEGER NOT NULL, '
         'tipo TEXT NOT NULL, '
@@ -4001,9 +3935,11 @@ class LocalDb {
     await db.execute('CREATE TABLE IF NOT EXISTS cliente_mediciones ('
         'id TEXT PRIMARY KEY, data TEXT NOT NULL, '
         'sync_seq INTEGER NOT NULL, op_uuid TEXT)');
-    await _crearIndiceSiExisteTabla(db, 'cliente_mediciones',
+    await _crearIndiceSiExisteTabla(
+        db,
+        'cliente_mediciones',
         'CREATE INDEX IF NOT EXISTS idx_cliente_mediciones_seq '
-        'ON cliente_mediciones(sync_seq)');
+            'ON cliente_mediciones(sync_seq)');
     await db.rawInsert(
         "INSERT OR IGNORE INTO meta (k, v) VALUES ('wm_cliente_mediciones', '0')");
     // v1.13.0 (F4, CONTRATO_F4_20261024): espejo local tipado de
@@ -4049,10 +3985,10 @@ class LocalDb {
     ]) {
       await db.execute('CREATE TABLE IF NOT EXISTS $t (id TEXT PRIMARY KEY, '
           'data TEXT NOT NULL, sync_seq INTEGER NOT NULL)');
-      await db.execute(
-          'CREATE INDEX IF NOT EXISTS idx_${t}_seq ON $t(sync_seq)');
-      await db.rawInsert(
-          "INSERT OR IGNORE INTO meta (k, v) VALUES ('wm_$t', '0')");
+      await db
+          .execute('CREATE INDEX IF NOT EXISTS idx_${t}_seq ON $t(sync_seq)');
+      await db
+          .rawInsert("INSERT OR IGNORE INTO meta (k, v) VALUES ('wm_$t', '0')");
     }
   }
 
@@ -4069,8 +4005,7 @@ class LocalDb {
   /// independiente, nunca heredado. MISMO método en
   /// onCreate y en onUpgrade (paridad de esquema).
   static Future<void> _crearTablaEspejoEntregasUsd(Database db) async {
-    await db.execute(
-        'CREATE TABLE IF NOT EXISTS espejo_entregas_efectivo_usd '
+    await db.execute('CREATE TABLE IF NOT EXISTS espejo_entregas_efectivo_usd '
         '(id TEXT PRIMARY KEY, data TEXT NOT NULL, '
         'sync_seq INTEGER NOT NULL)');
     await db.execute('CREATE INDEX IF NOT EXISTS '
@@ -4111,8 +4046,7 @@ class LocalDb {
         'sync_seq INTEGER NOT NULL)');
     await db.execute('CREATE INDEX IF NOT EXISTS '
         'idx_cliente_congelaciones_seq ON cliente_congelaciones(sync_seq)');
-    await db.rawInsert(
-        "INSERT OR IGNORE INTO meta (k, v) VALUES "
+    await db.rawInsert("INSERT OR IGNORE INTO meta (k, v) VALUES "
         "('wm_cliente_congelaciones', '0')");
   }
 
@@ -4124,10 +4058,10 @@ class LocalDb {
     ]) {
       await db.execute('CREATE TABLE IF NOT EXISTS $t (id TEXT PRIMARY KEY, '
           'data TEXT NOT NULL, sync_seq INTEGER NOT NULL)');
-      await db.execute(
-          'CREATE INDEX IF NOT EXISTS idx_${t}_seq ON $t(sync_seq)');
-      await db.rawInsert(
-          "INSERT OR IGNORE INTO meta (k, v) VALUES ('wm_$t', '0')");
+      await db
+          .execute('CREATE INDEX IF NOT EXISTS idx_${t}_seq ON $t(sync_seq)');
+      await db
+          .rawInsert("INSERT OR IGNORE INTO meta (k, v) VALUES ('wm_$t', '0')");
     }
   }
 
@@ -4135,8 +4069,7 @@ class LocalDb {
   /// LOCAL, no sincroniza: el envío sale de este teléfono y la
   /// constancia vive aquí. Se guarda la etiqueta de la tarjeta (NO
   /// el número), el móvil destino, el canal y la hora Habana.
-  static Future<void> _crearTablaEnviosTransferencia(
-      Database db) async {
+  static Future<void> _crearTablaEnviosTransferencia(Database db) async {
     await db.execute('CREATE TABLE IF NOT EXISTS envios_transferencia ('
         'id INTEGER PRIMARY KEY AUTOINCREMENT, '
         'tarjeta TEXT NOT NULL, '
@@ -4186,11 +4119,9 @@ class LocalDb {
       // parte ingenua del sello para comparar pared con
       // pared en cualquier zona del teléfono.
       final sello = '${recientes.first['enviada_ts']}';
-      final ingenua =
-          sello.length >= 19 ? sello.substring(0, 19) : sello;
+      final ingenua = sello.length >= 19 ? sello.substring(0, 19) : sello;
       final ultima = DateTime.tryParse(ingenua);
-      if (ultima != null &&
-          ahoraHabana().difference(ultima).inSeconds < 60) {
+      if (ultima != null && ahoraHabana().difference(ultima).inSeconds < 60) {
         return;
       }
     }
@@ -4221,8 +4152,7 @@ class LocalDb {
   /// Yennifer Gandara (145): transferencia 2000, efectivo null.
   /// Kevin Vera Martinez (70): efectivo 1000, transferencia null
   /// (por transferencia rige la estándar 2500; confirmado por Jc).
-  static Future<void> _sembrarTarifasEspeciales(
-      DatabaseExecutor db) async {
+  static Future<void> _sembrarTarifasEspeciales(DatabaseExecutor db) async {
     // vigente_desde fijo por diseño (2026-10-24); creada_ts con la
     // hora real de la migración (no se sincroniza ni se compara).
     final ts = isoHabana(ahoraHabana());
@@ -4275,8 +4205,7 @@ class LocalDb {
 
   /// F5 (1.20): espejo de ajustes de stock (mismo método
   /// en onCreate y en onUpgrade: paridad de esquema).
-  static Future<void> _crearTablaSuplementoAjustes(
-      DatabaseExecutor db) async {
+  static Future<void> _crearTablaSuplementoAjustes(DatabaseExecutor db) async {
     await db.execute(
         'CREATE TABLE IF NOT EXISTS suplemento_ajustes (id TEXT PRIMARY KEY, data TEXT NOT NULL, sync_seq INTEGER NOT NULL)');
     await db.execute(
@@ -4288,10 +4217,8 @@ class LocalDb {
   /// `pagos.comprobante_uuid` (servidor → espejo); esta tabla
   /// solo controla la subida de la foto en ESTE teléfono
   /// (ruta local, ruta en el bucket y estado).
-  static Future<void> _crearTablaComprobantes(
-      DatabaseExecutor db) async {
-    await db.execute(
-        'CREATE TABLE IF NOT EXISTS comprobantes_pago ('
+  static Future<void> _crearTablaComprobantes(DatabaseExecutor db) async {
+    await db.execute('CREATE TABLE IF NOT EXISTS comprobantes_pago ('
         'comprobante_uuid TEXT PRIMARY KEY, '
         'ruta_local TEXT, '
         'storage_path TEXT, '
@@ -4304,7 +4231,11 @@ class LocalDb {
         'proximo_intento_en INTEGER NOT NULL DEFAULT 0, '
         // Auditoría Definitiva (A-5): generación de la fila
         // (CAS del worker; ver migración v71).
-        'generacion INTEGER NOT NULL DEFAULT 0)');
+        'generacion INTEGER NOT NULL DEFAULT 0, '
+        // P-GES-11 (1.48): instante de la SUBIDA efectiva —
+        // la purga de subidos se mide desde aquí, no desde
+        // la creación (migración v79).
+        'subido_en TEXT)');
   }
 
   /// 1.23 (W7): tabla LOCAL (no espejo ni sync): visitas de
@@ -4313,8 +4244,7 @@ class LocalDb {
   /// teléfono, si no nombre). Sirve para detectar al invitado
   /// frecuente que ya es candidato a cliente. Vive solo en
   /// ESTE teléfono (decisión de Jc, ruta 1).
-  static Future<void> _crearTablaVisitasInvitados(
-      DatabaseExecutor db) async {
+  static Future<void> _crearTablaVisitasInvitados(DatabaseExecutor db) async {
     // 1.28 (M4-A1): invitado_id pasa a TEXT — el id del
     // invitado es un UUID (texto) y con la columna INTEGER el
     // int.tryParse de la llamada dejaba SIEMPRE null: las
@@ -4323,8 +4253,7 @@ class LocalDb {
     // la columna INTEGER (sin migración): SQLite guarda el
     // UUID como TEXT de facto por afinidad, y las lecturas
     // comparan con CAST (ver conteoVisitasPorInvitado).
-    await db.execute(
-        'CREATE TABLE IF NOT EXISTS visitas_invitados ('
+    await db.execute('CREATE TABLE IF NOT EXISTS visitas_invitados ('
         'id INTEGER PRIMARY KEY AUTOINCREMENT, '
         'clave TEXT NOT NULL, '
         'invitado_id TEXT, '
@@ -4426,8 +4355,7 @@ class LocalDb {
   /// T22 (1.20): espejos de la foto de liquidación de nómina
   /// (id TEXT = 'YYYY-MM|entrenador') y de las confirmaciones
   /// de recepción (id TEXT = 'YYYY-MM|telegram_id').
-  static Future<void> _crearTablasNominaT22(
-      DatabaseExecutor db) async {
+  static Future<void> _crearTablasNominaT22(DatabaseExecutor db) async {
     await db.execute(
         'CREATE TABLE IF NOT EXISTS nomina_liquidada_snapshot (id TEXT PRIMARY KEY, data TEXT NOT NULL, sync_seq INTEGER NOT NULL)');
     await db.execute(
@@ -4440,8 +4368,7 @@ class LocalDb {
 
   /// T5 (1.20): espejo de expedientes de diferencia de caja
   /// (id TEXT = uuid del expediente).
-  static Future<void> _crearTablaDiferenciasCaja(
-      DatabaseExecutor db) async {
+  static Future<void> _crearTablaDiferenciasCaja(DatabaseExecutor db) async {
     await db.execute(
         'CREATE TABLE IF NOT EXISTS diferencias_caja (id TEXT PRIMARY KEY, data TEXT NOT NULL, sync_seq INTEGER NOT NULL)');
     await db.execute(
@@ -4456,8 +4383,7 @@ class LocalDb {
   /// contra el código): AccesoBloqueoService leía una tabla
   /// inexistente, el error se tragaba en un catch y el candado
   /// local no se aplicaba (fail-open; anomalía B-06).
-  static Future<void> _crearTablaAccesoBloqueos(
-      DatabaseExecutor db) async {
+  static Future<void> _crearTablaAccesoBloqueos(DatabaseExecutor db) async {
     await db.execute(
         'CREATE TABLE IF NOT EXISTS acceso_bloqueos (id TEXT PRIMARY KEY, data TEXT NOT NULL, sync_seq INTEGER NOT NULL)');
     await db.execute(
@@ -4580,8 +4506,7 @@ class LocalDb {
       // la fila local (ver resolverOpIncidenciaRechazada).
       ['sync_error', 'TEXT'],
     ]) {
-      await _addColumnIfMissing(
-          db, 'incidencias_local', col[0], col[1]);
+      await _addColumnIfMissing(db, 'incidencias_local', col[0], col[1]);
     }
     for (final col in [
       ['tipo_id', 'TEXT'],
@@ -4591,8 +4516,7 @@ class LocalDb {
       ['fecha_limite', 'TEXT'],
       ['ubicacion', 'TEXT'],
     ]) {
-      await _addColumnIfMissing(
-          db, 'incidencias_mirror', col[0], col[1]);
+      await _addColumnIfMissing(db, 'incidencias_mirror', col[0], col[1]);
     }
     // Tipos
     await db.execute('''CREATE TABLE IF NOT EXISTS incidencias_tipos (
@@ -4629,8 +4553,7 @@ class LocalDb {
     )''');
     // Fix #13: columna intentos para reintentos (si la tabla ya existía).
     await _addColumnIfMissing(
-        db, 'incidencias_fotos', 'intentos',
-        'INTEGER NOT NULL DEFAULT 0');
+        db, 'incidencias_fotos', 'intentos', 'INTEGER NOT NULL DEFAULT 0');
     await db.execute('''CREATE TABLE IF NOT EXISTS incidencias_comentarios (
       id TEXT PRIMARY KEY,
       incidencia_id TEXT NOT NULL REFERENCES incidencias_local(id) ON DELETE CASCADE,
@@ -4646,34 +4569,27 @@ class LocalDb {
       cambiado_por TEXT NOT NULL, cambiado_en TEXT NOT NULL
     )''');
     // Columnas nuevas en app_log (v2.0)
-    await _addColumnIfMissing(db, 'app_log', 'nivel', "TEXT NOT NULL DEFAULT 'info'");
+    await _addColumnIfMissing(
+        db, 'app_log', 'nivel', "TEXT NOT NULL DEFAULT 'info'");
     await _addColumnIfMissing(db, 'app_log', 'contexto', 'TEXT');
     await _addColumnIfMissing(db, 'app_log', 'op_id', 'TEXT');
     await _addColumnIfMissing(db, 'app_log', 'stack', 'TEXT');
     // A5 (Argón): índices también en clean install.
-    await db.execute(
-        'CREATE INDEX IF NOT EXISTS idx_tipos_activos_orden '
+    await db.execute('CREATE INDEX IF NOT EXISTS idx_tipos_activos_orden '
         'ON incidencias_tipos(activo, orden)');
-    await db.execute(
-        'CREATE INDEX IF NOT EXISTS idx_inc_tipo '
+    await db.execute('CREATE INDEX IF NOT EXISTS idx_inc_tipo '
         'ON incidencias_local(tipo_id)');
-    await db.execute(
-        'CREATE INDEX IF NOT EXISTS idx_inc_asignado_estado '
+    await db.execute('CREATE INDEX IF NOT EXISTS idx_inc_asignado_estado '
         'ON incidencias_local(asignado_a, estado)');
-    await db.execute(
-        'CREATE INDEX IF NOT EXISTS idx_inc_prioridad_limite '
+    await db.execute('CREATE INDEX IF NOT EXISTS idx_inc_prioridad_limite '
         'ON incidencias_local(prioridad, fecha_limite)');
-    await db.execute(
-        'CREATE INDEX IF NOT EXISTS idx_fotos_incidencia '
+    await db.execute('CREATE INDEX IF NOT EXISTS idx_fotos_incidencia '
         'ON incidencias_fotos(incidencia_id)');
-    await db.execute(
-        'CREATE INDEX IF NOT EXISTS idx_fotos_sync '
+    await db.execute('CREATE INDEX IF NOT EXISTS idx_fotos_sync '
         'ON incidencias_fotos(sync_estado)');
-    await db.execute(
-        'CREATE INDEX IF NOT EXISTS idx_comentarios_inc_fecha '
+    await db.execute('CREATE INDEX IF NOT EXISTS idx_comentarios_inc_fecha '
         'ON incidencias_comentarios(incidencia_id, creado_en)');
-    await db.execute(
-        'CREATE INDEX IF NOT EXISTS idx_historial_inc_fecha '
+    await db.execute('CREATE INDEX IF NOT EXISTS idx_historial_inc_fecha '
         'ON incidencias_historial(incidencia_id, cambiado_en)');
     // Seed de tipos (idempotente)
     await _seedTiposIncidencia(db);
@@ -4744,8 +4660,7 @@ class LocalDb {
     } catch (_) {
       return false;
     }
-    if (viejo is! Map<String, dynamic> ||
-        nuevo is! Map<String, dynamic>) {
+    if (viejo is! Map<String, dynamic> || nuevo is! Map<String, dynamic>) {
       return false;
     }
     final efimeras = switch (tabla) {
@@ -4756,8 +4671,8 @@ class LocalDb {
     return _mapasEspejoEquivalentes(viejo, nuevo, efimeras);
   }
 
-  static bool _mapasEspejoEquivalentes(Map<String, dynamic> a,
-      Map<String, dynamic> b, Set<String> excluir) {
+  static bool _mapasEspejoEquivalentes(
+      Map<String, dynamic> a, Map<String, dynamic> b, Set<String> excluir) {
     final claves = <String>{...a.keys, ...b.keys};
     for (final k in claves) {
       if (excluir.contains(k)) continue;
@@ -4840,11 +4755,10 @@ class LocalDb {
     }
     // v1.0.9.1: si cambia foto_storage, invalidar caché para forzar re-descarga.
     // v1.3.3: también para 'suplementos' (antes solo 'clientes').
-    if ((tabla == 'clientes' || tabla == 'suplementos') &&
-        previas.isNotEmpty) {
+    if ((tabla == 'clientes' || tabla == 'suplementos') && previas.isNotEmpty) {
       try {
-        final old = jsonDecode(previas.first['data'] as String)
-            as Map<String, dynamic>;
+        final old =
+            jsonDecode(previas.first['data'] as String) as Map<String, dynamic>;
         final oldFoto = old['foto_storage'] as String?;
         final newFoto = data['foto_storage'] as String?;
         if (oldFoto != newFoto && oldFoto != null && oldFoto.isNotEmpty) {
@@ -4894,8 +4808,7 @@ class LocalDb {
       if (tabla == 'reservas') fila.addAll(columnasMoneda(data));
       // v1.7.0 (v36): poblar las columnas cuenta_casa del espejo.
       if (tabla == 'clientes') fila.addAll(columnasClientes(data));
-      await d.insert(tabla, fila,
-          conflictAlgorithm: ConflictAlgorithm.replace);
+      await d.insert(tabla, fila, conflictAlgorithm: ConflictAlgorithm.replace);
       // 1.39 (Argón M4B-04): toda escritura de espejo
       // invalida el memo de conteo legible de su tabla.
       _invalidarMemoConteoLegible(tabla);
@@ -4973,8 +4886,7 @@ class LocalDb {
         'existia': true,
       };
     }
-    final equivalente =
-        _sonDatosEspejoEquivalentes(tabla, oldJson, nuevoJson);
+    final equivalente = _sonDatosEspejoEquivalentes(tabla, oldJson, nuevoJson);
     return {
       'cambio': !equivalente,
       'equivalente': equivalente,
@@ -5073,8 +4985,7 @@ class LocalDb {
   /// segunda red). Con txn se omite el chequeo de
   /// disponibilidad (necesita Database; el intento va
   /// protegido, mismo criterio que deleteMirror).
-  Future<void> actualizarFtsCliente(
-      int id, String dataJson, String? oldFoto,
+  Future<void> actualizarFtsCliente(int id, String dataJson, String? oldFoto,
       {DatabaseExecutor? txn}) async {
     final DatabaseExecutor d = txn ?? await db;
     try {
@@ -5130,8 +5041,7 @@ class LocalDb {
               f.oldFoto != null &&
               f.oldFoto!.isNotEmpty) {
             // 1.33: invalidación segura entre variantes.
-            await FotoCache.instance
-                .invalidarCambioFoto(f.oldFoto!, newFoto);
+            await FotoCache.instance.invalidarCambioFoto(f.oldFoto!, newFoto);
           }
         } catch (_) {
           // Fila indescifrable: se salta en silencio, como la
@@ -5146,8 +5056,7 @@ class LocalDb {
         final lote =
             ids.sublist(i, i + 400 > ids.length ? ids.length : i + 400);
         final ph = List.filled(lote.length, '?').join(',');
-        await txn.delete('clientes_fts',
-            where: 'id IN ($ph)', whereArgs: lote);
+        await txn.delete('clientes_fts', where: 'id IN ($ph)', whereArgs: lote);
       }
       final batch = txn.batch();
       for (final e in porId.entries) {
@@ -5166,8 +5075,8 @@ class LocalDb {
 
   /// Variante de [upsertMirror] para espejos con id TEXT (turnos_cierre:
   /// los ids de Supabase son UUID).
-  Future<bool> upsertMirrorTexto(String tabla, String id,
-      Map<String, dynamic> data, int syncSeq) async {
+  Future<bool> upsertMirrorTexto(
+      String tabla, String id, Map<String, dynamic> data, int syncSeq) async {
     final d = await db;
     final nuevoJson = jsonEncode(data);
     // 1.32 (F-21, ampliación): la misma guarda
@@ -5179,9 +5088,8 @@ class LocalDb {
         where: 'id=?',
         whereArgs: [id],
         limit: 1);
-    final seqGuardado = rows.isEmpty
-        ? 0
-        : ((rows.first['sync_seq'] as num?)?.toInt() ?? 0);
+    final seqGuardado =
+        rows.isEmpty ? 0 : ((rows.first['sync_seq'] as num?)?.toInt() ?? 0);
     if (rows.isNotEmpty && rows.first['data'] == nuevoJson) {
       if (syncSeq > seqGuardado) {
         await d.update(tabla, {'sync_seq': syncSeq},
@@ -5218,8 +5126,7 @@ class LocalDb {
     if (tabla == 'guia_equipos') {
       fila.addAll(columnasGuiaEquipos({...data, 'equipoId': id}));
     }
-    await d.insert(tabla, fila,
-        conflictAlgorithm: ConflictAlgorithm.replace);
+    await d.insert(tabla, fila, conflictAlgorithm: ConflictAlgorithm.replace);
     // 1.39 (Argón M4B-04): escritura de espejo → fuera memo.
     _invalidarMemoConteoLegible(tabla);
     return true;
@@ -5227,16 +5134,14 @@ class LocalDb {
 
   /// Lee solo las filas pedidas (evita el full scan de [allMirror] en
   /// rutas calientes como la búsqueda).
-  Future<List<Map<String, dynamic>>> mirrorPorIds(
-      String tabla, List<int> ids,
+  Future<List<Map<String, dynamic>>> mirrorPorIds(String tabla, List<int> ids,
       {DatabaseExecutor? txn}) async {
     if (ids.isEmpty) return [];
     // Autoauditoría 1.22 #2 (D2-02): ejecutor inyectable, como
     // allMirror — dentro de una transacción se lee por el txn.
     final d = txn ?? await db;
     final ph = List.filled(ids.length, '?').join(',');
-    final rows =
-        await d.query(tabla, where: 'id IN ($ph)', whereArgs: ids);
+    final rows = await d.query(tabla, where: 'id IN ($ph)', whereArgs: ids);
     // FIX (Gemini): garantizar id desde la columna SQL, no solo del JSON.
     // 1.28 (M1-A3/R3M1-F4): red POR FILA como en allMirror
     // (SB-08): una fila con el JSON dañado se omite y no tumba
@@ -5298,8 +5203,8 @@ class LocalDb {
   /// (verificado: columnasServicioVentas y columnasMoneda no leen
   /// suplemento_id/lote_id/pomo_id), así que reescribir solo
   /// `data` es completo.
-  Future<void> _desvincularEspejoEnTxn(DatabaseExecutor txn,
-      String tabla, Map<String, dynamic> fila, List<String> campos) async {
+  Future<void> _desvincularEspejoEnTxn(DatabaseExecutor txn, String tabla,
+      Map<String, dynamic> fila, List<String> campos) async {
     final data = Map<String, dynamic>.from(fila);
     // 1.31 (Yunque A, Argón 1.30): el blob no lleva la llave `id`
     // dentro: `id` es la columna de la fila, no un campo del JSON
@@ -5332,22 +5237,22 @@ class LocalDb {
   Future<void> eliminarSuplementoLocal(int id) async {
     final d = await db;
     await d.transaction((txn) async {
-      final botes = await mirrorPorCampo(
-          'servicio_botes', 'suplemento_id', id, txn: txn);
+      final botes =
+          await mirrorPorCampo('servicio_botes', 'suplemento_id', id, txn: txn);
       final boteIds = <int>{
         for (final b in botes)
           if ((b['id'] as num?) != null) (b['id'] as num).toInt(),
       };
-      final pomos = await mirrorPorCampo(
-          'servicio_pomos', 'suplemento_id', id, txn: txn);
+      final pomos =
+          await mirrorPorCampo('servicio_pomos', 'suplemento_id', id, txn: txn);
       final pomoIds = <int>{
         for (final p in pomos)
           if ((p['id'] as num?) != null) (p['id'] as num).toInt(),
       };
       final loteIds = <int>{};
       for (final boteId in boteIds) {
-        final lotes = await mirrorPorCampo(
-            'servicio_lotes', 'bote_id', boteId, txn: txn);
+        final lotes =
+            await mirrorPorCampo('servicio_lotes', 'bote_id', boteId, txn: txn);
         loteIds.addAll({
           for (final l in lotes)
             if ((l['id'] as num?) != null) (l['id'] as num).toInt(),
@@ -5356,24 +5261,26 @@ class LocalDb {
       // Historia de dosis: desvincular, jamás borrar (§5.2 paso 3).
       for (final loteId in loteIds) {
         for (final v in await mirrorPorCampo(
-            'servicio_ventas', 'lote_id', loteId, txn: txn)) {
-          await _desvincularEspejoEnTxn(
-              txn, 'servicio_ventas', v, ['lote_id']);
+            'servicio_ventas', 'lote_id', loteId,
+            txn: txn)) {
+          await _desvincularEspejoEnTxn(txn, 'servicio_ventas', v, ['lote_id']);
         }
         for (final s in await mirrorPorCampo(
-            'servicio_salidas', 'lote_id', loteId, txn: txn)) {
+            'servicio_salidas', 'lote_id', loteId,
+            txn: txn)) {
           await _desvincularEspejoEnTxn(
               txn, 'servicio_salidas', s, ['lote_id']);
         }
       }
       for (final pomoId in pomoIds) {
         for (final v in await mirrorPorCampo(
-            'servicio_ventas', 'pomo_id', pomoId, txn: txn)) {
-          await _desvincularEspejoEnTxn(
-              txn, 'servicio_ventas', v, ['pomo_id']);
+            'servicio_ventas', 'pomo_id', pomoId,
+            txn: txn)) {
+          await _desvincularEspejoEnTxn(txn, 'servicio_ventas', v, ['pomo_id']);
         }
         for (final s in await mirrorPorCampo(
-            'servicio_salidas', 'pomo_id', pomoId, txn: txn)) {
+            'servicio_salidas', 'pomo_id', pomoId,
+            txn: txn)) {
           await _desvincularEspejoEnTxn(
               txn, 'servicio_salidas', s, ['pomo_id']);
         }
@@ -5391,7 +5298,8 @@ class LocalDb {
       }
       // Compras: historia de gasto, se desvincula (§5.2 paso 7).
       for (final c in await mirrorPorCampo(
-          'servicio_compras', 'suplemento_id', id, txn: txn)) {
+          'servicio_compras', 'suplemento_id', id,
+          txn: txn)) {
         await _desvincularEspejoEnTxn(
             txn, 'servicio_compras', c, ['suplemento_id']);
       }
@@ -5399,16 +5307,15 @@ class LocalDb {
       // se desvinculan y sobreviven con su historia, jamás se
       // borran (en producción hay 7 rechazadas reales en 6
       // suplementos: borrarlas sería perder la historia).
-      for (final r in await mirrorPorCampo(
-          'reservas', 'suplemento_id', id, txn: txn)) {
+      for (final r
+          in await mirrorPorCampo('reservas', 'suplemento_id', id, txn: txn)) {
         final rid = (r['id'] as num?)?.toInt();
         if (rid == null) continue;
         final estado = r['estado']?.toString() ?? '';
         if (estado == 'solicitada' || estado == 'reservada') {
           await deleteMirror('reservas', rid, txn: txn);
         } else {
-          await _desvincularEspejoEnTxn(
-              txn, 'reservas', r, ['suplemento_id']);
+          await _desvincularEspejoEnTxn(txn, 'reservas', r, ['suplemento_id']);
         }
       }
       await deleteMirror('suplementos', id, txn: txn);
@@ -5504,8 +5411,8 @@ class LocalDb {
             txn,
             'purga_interseccion_sospechosa_$tabla',
             'ids_servidor=${idsServidor.length} '
-            'confirmadas=$confirmadas '
-            'en=${isoHabana(ahoraHabana())}');
+                'confirmadas=$confirmadas '
+                'en=${isoHabana(ahoraHabana())}');
         borrar.clear();
         return;
       }
@@ -5529,9 +5436,9 @@ class LocalDb {
             txn,
             'purga_umbral_relativo_$tabla',
             'a_borrar=${borrar.length} '
-            'confirmadas=$confirmadas '
-            'ids_servidor=${idsServidor.length} '
-            'en=${isoHabana(ahoraHabana())}');
+                'confirmadas=$confirmadas '
+                'ids_servidor=${idsServidor.length} '
+                'en=${isoHabana(ahoraHabana())}');
         borrar.clear();
         return;
       }
@@ -5554,8 +5461,7 @@ class LocalDb {
   /// usarlo la importación de respaldo al terminar: tras
   /// vaciar o reemplazar el espejo, ningún sello viejo
   /// puede seguir pintando «al día».
-  Future<void> limpiarSellosSyncEnMeta(
-      [DatabaseExecutor? ejecutor]) async {
+  Future<void> limpiarSellosSyncEnMeta([DatabaseExecutor? ejecutor]) async {
     final ex = ejecutor ?? await db;
     await ex.delete('meta',
         where: "k IN ('last_sync_ok', 'last_pull_ok', "
@@ -5643,8 +5549,8 @@ class LocalDb {
             final clausula = (excl != null && excl.isNotEmpty)
                 ? ' AND id NOT IN (${excl.join(',')})'
                 : '';
-            borradas += await txn.rawDelete(
-                'DELETE FROM "$t" WHERE sync_seq > 0$clausula');
+            borradas += await txn
+                .rawDelete('DELETE FROM "$t" WHERE sync_seq > 0$clausula');
             // 1.39 (Argón M4B-04): borrado de espejo.
             _invalidarMemoConteoLegible(t);
             // 1.39 (Argón GSYNC-TOTAL GS-09b): el índice
@@ -5659,8 +5565,7 @@ class LocalDb {
             // sync_seq 0/NULL no se borran del espejo, así
             // que su entrada FTS sobrevive, como debe).
             if (t == 'clientes') {
-              await txn.rawDelete(
-                  'DELETE FROM clientes_fts WHERE id NOT IN '
+              await txn.rawDelete('DELETE FROM clientes_fts WHERE id NOT IN '
                   '(SELECT id FROM clientes)');
             }
           } catch (e) {
@@ -5721,16 +5626,14 @@ class LocalDb {
     final out = <Map<String, dynamic>>[];
     for (final r in rows) {
       try {
-        final m = Map<String, dynamic>.from(
-            jsonDecode('${r['data']}') as Map);
+        final m = Map<String, dynamic>.from(jsonDecode('${r['data']}') as Map);
         m['id'] = '${r['id']}';
         // v1.7.0 (v36): nivel efectivo — el del JSON si ya lo trae
         // el servidor; si no, el de la columna dedicada (que a su
         // vez nació del JSON o de la regla de slugs esenciales).
         m['nivel'] = nivelGympediaDe({
           ...m,
-          if (m['nivel'] == null && r['nivel'] != null)
-            'nivel': r['nivel'],
+          if (m['nivel'] == null && r['nivel'] != null) 'nivel': r['nivel'],
         });
         out.add(m);
       } catch (_) {}
@@ -5835,8 +5738,7 @@ class LocalDb {
     final out = <Map<String, dynamic>>[];
     for (final r in rows) {
       try {
-        final m = Map<String, dynamic>.from(
-            jsonDecode('${r['data']}') as Map);
+        final m = Map<String, dynamic>.from(jsonDecode('${r['data']}') as Map);
         m['id'] = '${r['id']}';
         out.add(m);
       } catch (_) {}
@@ -5950,8 +5852,7 @@ class LocalDb {
   /// (misma regla que GymPedia): NO se sube al bucket al elegirla
   /// — la subida ocurre al publicar, para que un borrador jamás
   /// altere la imagen ya publicada. Devuelve la ruta del archivo.
-  Future<String> guiaGuardarImagenLocal(
-      String slug, List<int> bytes) async {
+  Future<String> guiaGuardarImagenLocal(String slug, List<int> bytes) async {
     final dir = await _dirImagenesBorradorGuia();
     final f = File(p.join(dir.path, '$slug.webp'));
     await f.writeAsBytes(bytes, flush: true);
@@ -5990,8 +5891,7 @@ class LocalDb {
             "AND estado NOT IN ($estadosOpsTerminalesSql)");
     for (final r in rows) {
       try {
-        final p =
-            jsonDecode(r['payload'] as String) as Map<String, dynamic>;
+        final p = jsonDecode(r['payload'] as String) as Map<String, dynamic>;
         if ('${p['id']}' == slug) return true;
       } catch (_) {}
     }
@@ -6196,8 +6096,7 @@ class LocalDb {
         try {
           final data = jsonDecode(r['data'] as String) as Map<String, dynamic>;
           final nn = _normTexto('${data['nombre'] ?? ''}');
-          final palabras =
-              nn.split(RegExp(r'\s+')).where((p) => p.isNotEmpty);
+          final palabras = nn.split(RegExp(r'\s+')).where((p) => p.isNotEmpty);
           if (palabras.any((p) => inicialesSet.contains(p[0]))) {
             out.add(r['id'] as int);
           }
@@ -6232,8 +6131,7 @@ class LocalDb {
     final data = _decodificarDataGuardada(rows.first['data']);
     if (data == null) {
       if (estricto) {
-        throw StateError(
-            'updateMirrorEstado: espejo de clientes $clienteId '
+        throw StateError('updateMirrorEstado: espejo de clientes $clienteId '
             'ilegible; se revierte la operación atómica');
       }
       return;
@@ -6241,8 +6139,8 @@ class LocalDb {
     data['estado'] = estado;
     // Argón P2#6: propagar las columnas dedicadas para no dejar
     // cuenta_casa/protegido desfasados respecto al JSON.
-    await ex.update('clientes',
-        {'data': jsonEncode(data), ...columnasClientes(data)},
+    await ex.update(
+        'clientes', {'data': jsonEncode(data), ...columnasClientes(data)},
         where: 'id=?', whereArgs: [clienteId]);
     // 1.39 (Argón M4B-04): mutación in-place del espejo.
     _invalidarMemoConteoLegible('clientes');
@@ -6266,8 +6164,8 @@ class LocalDb {
   Future<void> marcarPagoAnuladoEnEspejo(int pagoId,
       {DatabaseExecutor? txn}) async {
     final DatabaseExecutor ex = txn ?? await db;
-    final rows = await ex.query('pagos',
-        where: 'id=?', whereArgs: [pagoId], limit: 1);
+    final rows =
+        await ex.query('pagos', where: 'id=?', whereArgs: [pagoId], limit: 1);
     if (rows.isEmpty) return;
     // 1.28 (M1-A3/R3M1-F4): decodificación con red — una fila
     // espejo con el JSON dañado OMITE la actualización
@@ -6295,8 +6193,8 @@ class LocalDb {
       String? metodo,
       DatabaseExecutor? txn}) async {
     final DatabaseExecutor ex = txn ?? await db;
-    final rows = await ex.query('pagos',
-        where: 'id=?', whereArgs: [pagoId], limit: 1);
+    final rows =
+        await ex.query('pagos', where: 'id=?', whereArgs: [pagoId], limit: 1);
     if (rows.isEmpty) return;
     // 1.28 (M1-A3/R3M1-F4): decodificación con red — una fila
     // espejo con el JSON dañado OMITE la actualización
@@ -6317,8 +6215,7 @@ class LocalDb {
       data['fecha'] = fn.isNotEmpty ? fn : fecha;
     }
     if (metodo != null && metodo.isNotEmpty) data['metodo'] = metodo;
-    await ex.update('pagos',
-        {'data': jsonEncode(data), ...columnasPagos(data)},
+    await ex.update('pagos', {'data': jsonEncode(data), ...columnasPagos(data)},
         where: 'id=?', whereArgs: [pagoId]);
   }
 
@@ -6339,26 +6236,23 @@ class LocalDb {
   /// op se vería a sí misma como anulación viva y la marca
   /// quedaría pegada. En el camino de [markOp] no hace falta:
   /// la transición a 'rechazada' ya ocurrió en la transacción.
-  Future<void> _desmarcarPagoAnuladoSiSinViva(
-      DatabaseExecutor ex, int pagoId,
+  Future<void> _desmarcarPagoAnuladoSiSinViva(DatabaseExecutor ex, int pagoId,
       {String? excluirOpUuid}) async {
     final vivas = await ex.query('ops_queue',
         columns: ['op_uuid', 'payload'],
         where: "tipo='anular_pago' AND estado NOT IN "
             "($estadosOpsTerminalesSql)");
     for (final r in vivas) {
-      if (excluirOpUuid != null &&
-          '${r['op_uuid']}' == excluirOpUuid) {
+      if (excluirOpUuid != null && '${r['op_uuid']}' == excluirOpUuid) {
         continue;
       }
       try {
-        final p =
-            jsonDecode(r['payload'] as String) as Map<String, dynamic>;
+        final p = jsonDecode(r['payload'] as String) as Map<String, dynamic>;
         if ((p['pago_id'] as num?)?.toInt() == pagoId) return;
       } catch (_) {}
     }
-    final rows = await ex.query('pagos',
-        where: 'id=?', whereArgs: [pagoId], limit: 1);
+    final rows =
+        await ex.query('pagos', where: 'id=?', whereArgs: [pagoId], limit: 1);
     if (rows.isEmpty) return;
     // 1.28 (M1-A3/R3M1-F4): decodificación con red — una fila
     // espejo con el JSON dañado OMITE la actualización
@@ -6399,8 +6293,7 @@ class LocalDb {
     final ids = <int>{};
     for (final r in rows) {
       try {
-        final p = jsonDecode(r['payload'] as String)
-            as Map<String, dynamic>;
+        final p = jsonDecode(r['payload'] as String) as Map<String, dynamic>;
         final id = (p['pago_id'] as num?)?.toInt();
         if (id != null) ids.add(id);
       } catch (_) {}
@@ -6428,11 +6321,9 @@ class LocalDb {
     // v61 (P1): la fecha nueva también va a la columna dedicada;
     // sin refrescarla, la fila quedaría indexada en el día de la
     // venta original y los lectores por columnas la perderían.
-    await d.update(
-        'ventas_suplementos',
+    await d.update('ventas_suplementos',
         {'data': jsonEncode(data), ...columnasVentasSuplementos(data)},
-        where: 'id=?',
-        whereArgs: [ventaId]);
+        where: 'id=?', whereArgs: [ventaId]);
   }
 
   /// Actualización optimista del teléfono en el espejo local
@@ -6527,8 +6418,7 @@ class LocalDb {
   /// reversión directa de siempre. La marca se borra al
   /// descartar la op en [cancelOp]; una marca huérfana de una op
   /// aplicada es inerte (los uuid no se reutilizan).
-  Future<void> revertirOptimismoReponerLote(
-      Map<String, dynamic> payload,
+  Future<void> revertirOptimismoReponerLote(Map<String, dynamic> payload,
       {String? opUuid, DatabaseExecutor? txn}) async {
     final loteId = (payload['lote_id'] as num?)?.toInt();
     final dosis = (payload['dosis'] as num?)?.toInt() ?? 0;
@@ -6538,8 +6428,7 @@ class LocalDb {
       return;
     }
     Future<void> cuerpo(DatabaseExecutor ex) async {
-      final ya = await getMeta(_claveReversionReponerLote(opUuid),
-          txn: ex);
+      final ya = await getMeta(_claveReversionReponerLote(opUuid), txn: ex);
       if (ya == '1') return;
       await actualizarDosisRepuestasLote(loteId, -dosis, txn: ex);
       await setMetaEn(ex, _claveReversionReponerLote(opUuid), '1');
@@ -6657,8 +6546,7 @@ class LocalDb {
           if (int.tryParse(k.substring('avisado_'.length)) != null)
             int.parse(k.substring('avisado_'.length)),
       };
-      final clientes =
-          await mirrorPorIds('clientes', idsMarcas.toList());
+      final clientes = await mirrorPorIds('clientes', idsMarcas.toList());
       final hastaPorId = <int, String?>{
         for (final c in clientes)
           if (c['id'] != null)
@@ -6694,8 +6582,7 @@ class LocalDb {
   /// ultimo_sync = MAX(sync_seq) local (0 si la tabla está vacía).
   Future<int> watermarkUltimoSync() async {
     final d = await db;
-    final rows = await d
-        .rawQuery('SELECT MAX(sync_seq) AS m FROM ultimo_sync');
+    final rows = await d.rawQuery('SELECT MAX(sync_seq) AS m FROM ultimo_sync');
     final m = rows.isEmpty ? null : rows.first['m'];
     return (m as num?)?.toInt() ?? 0;
   }
@@ -6765,8 +6652,7 @@ class LocalDb {
       } else if ((e.key == 'telefono' || e.key == 'movil') &&
           e.value is String) {
         // Misma normalización que updateMirrorTelefono.
-        var telLimpio =
-            (e.value as String).replaceAll(RegExp(r'[^0-9]'), '');
+        var telLimpio = (e.value as String).replaceAll(RegExp(r'[^0-9]'), '');
         if (telLimpio.length == 10 && telLimpio.startsWith('53')) {
           telLimpio = telLimpio.substring(2);
         }
@@ -6776,8 +6662,8 @@ class LocalDb {
       }
     }
     // Argón P2#6: propagar las columnas dedicadas.
-    await d.update('clientes',
-        {'data': jsonEncode(data), ...columnasClientes(data)},
+    await d.update(
+        'clientes', {'data': jsonEncode(data), ...columnasClientes(data)},
         where: 'id=?', whereArgs: [clienteId]);
     // 1.39 (Argón M4B-04): mutación in-place del espejo.
     _invalidarMemoConteoLegible('clientes');
@@ -6820,8 +6706,7 @@ class LocalDb {
         ]);
     for (final r in rows) {
       try {
-        final p =
-            jsonDecode(r['payload'] as String) as Map<String, dynamic>;
+        final p = jsonDecode(r['payload'] as String) as Map<String, dynamic>;
         if (int.tryParse('${p['cliente_id']}') == clienteId) {
           return true;
         }
@@ -6842,9 +6727,7 @@ class LocalDb {
   Future<bool> refrescarMirrorCliente(
       int clienteId, String dataJson, int syncSeq) async {
     final decoded = jsonDecode(dataJson);
-    final data = decoded is Map
-        ? Map<String, dynamic>.from(decoded)
-        : null;
+    final data = decoded is Map ? Map<String, dynamic>.from(decoded) : null;
     final valores = <String, Object?>{
       'data': dataJson,
       'sync_seq': syncSeq,
@@ -6857,8 +6740,7 @@ class LocalDb {
           where: "estado NOT IN ($estadosOpsTerminalesSql)");
       for (final r in rows) {
         try {
-          final p =
-              jsonDecode(r['payload'] as String) as Map<String, dynamic>;
+          final p = jsonDecode(r['payload'] as String) as Map<String, dynamic>;
           // H12-sub: igualdad tolerante num-o-texto (ver
           // tieneOpsPendientesParaCliente).
           if (int.tryParse('${p['cliente_id']}') == clienteId) {
@@ -6866,8 +6748,8 @@ class LocalDb {
           }
         } catch (_) {}
       }
-      final n = await txn.update('clientes', valores,
-          where: 'id = ?', whereArgs: [clienteId]);
+      final n = await txn
+          .update('clientes', valores, where: 'id = ?', whereArgs: [clienteId]);
       if (n == 0) {
         await txn.insert('clientes', {'id': clienteId, ...valores});
       }
@@ -6882,8 +6764,8 @@ class LocalDb {
         try {
           if (await _ftsDisponible(txn)) {
             final nn = _normTexto('${data['nombre'] ?? ''}');
-            await txn.delete('clientes_fts',
-                where: 'id=?', whereArgs: [clienteId]);
+            await txn
+                .delete('clientes_fts', where: 'id=?', whereArgs: [clienteId]);
             await txn.insert('clientes_fts', {
               'nombre_norm': nn,
               'telefonos': _telefonosNorm(data),
@@ -6913,8 +6795,7 @@ class LocalDb {
     final ids = <int>{};
     for (final r in rows) {
       try {
-        final p =
-            jsonDecode(r['payload'] as String) as Map<String, dynamic>;
+        final p = jsonDecode(r['payload'] as String) as Map<String, dynamic>;
         final id = int.tryParse('${p['cliente_id']}');
         if (id != null) ids.add(id);
       } catch (_) {}
@@ -6935,8 +6816,7 @@ class LocalDb {
     final ids = <int>{};
     for (final r in rows) {
       try {
-        final p =
-            jsonDecode(r['payload'] as String) as Map<String, dynamic>;
+        final p = jsonDecode(r['payload'] as String) as Map<String, dynamic>;
         final id = int.tryParse('${p['pago_id']}');
         if (id != null) ids.add(id);
       } catch (_) {}
@@ -6961,8 +6841,7 @@ class LocalDb {
     final mapa = <int, Set<String>>{};
     for (final r in rows) {
       try {
-        final p =
-            jsonDecode(r['payload'] as String) as Map<String, dynamic>;
+        final p = jsonDecode(r['payload'] as String) as Map<String, dynamic>;
         final id = int.tryParse('${p['cliente_id']}');
         final tipo = r['tipo'];
         if (id != null && tipo is String) {
@@ -6986,8 +6865,7 @@ class LocalDb {
     final mapa = <int, Set<String>>{};
     for (final r in rows) {
       try {
-        final p =
-            jsonDecode(r['payload'] as String) as Map<String, dynamic>;
+        final p = jsonDecode(r['payload'] as String) as Map<String, dynamic>;
         final id = int.tryParse('${p['pago_id']}');
         final tipo = r['tipo'];
         if (id != null && tipo is String) {
@@ -7019,8 +6897,8 @@ class LocalDb {
       data['tarifa_especial_transferencia'] = tarifa;
     }
     // Argón P2#6: propagar las columnas dedicadas.
-    await d.update('clientes',
-        {'data': jsonEncode(data), ...columnasClientes(data)},
+    await d.update(
+        'clientes', {'data': jsonEncode(data), ...columnasClientes(data)},
         where: 'id=?', whereArgs: [clienteId]);
     // 1.39 (Argón M4B-04): mutación in-place del espejo.
     _invalidarMemoConteoLegible('clientes');
@@ -7035,8 +6913,7 @@ class LocalDb {
   /// `transaction` leería por el handle principal y bloquearía
   /// sqflite (la papelera la necesita dentro de su transacción
   /// única cambiar_estado + pago_mensual).
-  Future<void> updateMirrorPagadoHasta(
-      int clienteId, String pagadoHasta,
+  Future<void> updateMirrorPagadoHasta(int clienteId, String pagadoHasta,
       {DatabaseExecutor? txn}) async {
     final DatabaseExecutor d = txn ?? await db;
     await updateMirrorPagadoHastaEn(d, clienteId, pagadoHasta);
@@ -7044,8 +6921,8 @@ class LocalDb {
 
   /// Ajuste Argón 1.28 (hallazgo #1): núcleo con ejecutor
   /// EXPLÍCITO de [updateMirrorPagadoHasta] (ver [setMetaEn]).
-  Future<void> updateMirrorPagadoHastaEn(DatabaseExecutor d,
-      int clienteId, String pagadoHasta) async {
+  Future<void> updateMirrorPagadoHastaEn(
+      DatabaseExecutor d, int clienteId, String pagadoHasta) async {
     final rows = await d.query('clientes',
         where: 'id=?', whereArgs: [clienteId], limit: 1);
     if (rows.isEmpty) return;
@@ -7057,8 +6934,8 @@ class LocalDb {
     if (data == null) return;
     data['pagado_hasta'] = pagadoHasta;
     // Argón P2#6: propagar las columnas dedicadas.
-    await d.update('clientes',
-        {'data': jsonEncode(data), ...columnasClientes(data)},
+    await d.update(
+        'clientes', {'data': jsonEncode(data), ...columnasClientes(data)},
         where: 'id=?', whereArgs: [clienteId]);
     // 1.39 (Argón M4B-04): mutación in-place del espejo.
     _invalidarMemoConteoLegible('clientes');
@@ -7145,13 +7022,9 @@ class LocalDb {
   /// fresco de la misma transacción, no con la fila que la
   /// pantalla cargó al abrir. null si el cliente no está en
   /// el espejo o no trae vencimiento.
-  Future<String?> pagadoHastaEspejoEn(
-      DatabaseExecutor d, int clienteId) async {
+  Future<String?> pagadoHastaEspejoEn(DatabaseExecutor d, int clienteId) async {
     final rows = await d.query('clientes',
-        columns: ['data'],
-        where: 'id=?',
-        whereArgs: [clienteId],
-        limit: 1);
+        columns: ['data'], where: 'id=?', whereArgs: [clienteId], limit: 1);
     if (rows.isEmpty) return null;
     final data = _decodificarDataGuardada(rows.first['data']);
     if (data == null) return null;
@@ -7191,8 +7064,7 @@ class LocalDb {
         // lanzaba un TypeError fuera de la red y la
         // limpieza entera moría por una fila rara.
         final id = r['id'] as int;
-        final data =
-            jsonDecode(r['data'] as String) as Map<String, dynamic>;
+        final data = jsonDecode(r['data'] as String) as Map<String, dynamic>;
         if (data['op_uuid'] == opUuid) {
           await ex.delete(tabla, where: 'id=?', whereArgs: [id]);
         }
@@ -7247,8 +7119,7 @@ class LocalDb {
       unawaited(() async {
         try {
           final previo =
-              int.tryParse(await getMeta('mirror_corruptas_$tabla') ?? '') ??
-                  0;
+              int.tryParse(await getMeta('mirror_corruptas_$tabla') ?? '') ?? 0;
           if (previo > 0) {
             await setMeta('mirror_corruptas_$tabla', '0');
           }
@@ -7334,8 +7205,8 @@ class LocalDb {
     // el conteo de OTRA base (p. ej. entre contextos).
     final claveMemo = '${d.path}|$tabla';
     try {
-      final h = await d.rawQuery(
-          'SELECT COUNT(*) AS n, MAX(sync_seq) AS m FROM $tabla');
+      final h = await d
+          .rawQuery('SELECT COUNT(*) AS n, MAX(sync_seq) AS m FROM $tabla');
       huellaN = (h.first['n'] as num).toInt();
       huellaMaxSeq = (h.first['m'] as num?)?.toInt() ?? 0;
       final memo = _memoConteoLegible[claveMemo];
@@ -7378,11 +7249,8 @@ class LocalDb {
       carcaras: carcaras
     );
     if (huellaN != null && huellaMaxSeq != null) {
-      _memoConteoLegible[claveMemo] = (
-        huellaN: huellaN,
-        huellaMaxSeq: huellaMaxSeq,
-        conteo: conteo
-      );
+      _memoConteoLegible[claveMemo] =
+          (huellaN: huellaN, huellaMaxSeq: huellaMaxSeq, conteo: conteo);
     }
     return conteo;
   }
@@ -7401,8 +7269,7 @@ class LocalDb {
 
   /// Arma el mapa de una fila espejo: JSON decodificado + columnas
   /// SQL que no viven en el JSON.
-  Map<String, dynamic> _mapaMirror(
-      String tabla, Map<String, Object?> r) {
+  Map<String, dynamic> _mapaMirror(String tabla, Map<String, Object?> r) {
     final data = jsonDecode(r['data'] as String) as Map<String, dynamic>;
     return {
       ...data,
@@ -7453,11 +7320,7 @@ class LocalDb {
     final rows = await d.rawQuery(
         'SELECT id, data FROM pagos WHERE fecha >= ? AND fecha <= ? '
         'AND telegram_user_id = ?',
-        [
-          _desplazarDiaTxt(fecha, -1),
-          _desplazarDiaTxt(fecha, 1),
-          telegramId
-        ]);
+        [_desplazarDiaTxt(fecha, -1), _desplazarDiaTxt(fecha, 1), telegramId]);
     for (final r in rows) {
       try {
         final p = jsonDecode(r['data'] as String) as Map<String, dynamic>;
@@ -7621,8 +7484,7 @@ class LocalDb {
         // 1.39 (Argón M4B-09i): precorte ensanchado −1 día;
         // el fino fechaNegocioHabana decide en ambas ramas.
         [_desplazarDiaTxt(fechaDesde, -1)],
-        (p) =>
-            fechaNegocioHabana(p['fecha']).compareTo(fechaDesde) >= 0,
+        (p) => fechaNegocioHabana(p['fecha']).compareTo(fechaDesde) >= 0,
       ));
     }
     // Sin filtros no hay nada que indexar: full scan como antes.
@@ -7637,8 +7499,7 @@ class LocalDb {
     );
     for (final r in rows) {
       try {
-        final p =
-            jsonDecode(r['data'] as String) as Map<String, dynamic>;
+        final p = jsonDecode(r['data'] as String) as Map<String, dynamic>;
         // ARG136-11 + 1.39 (Argón M4B-09i): el SQL es solo
         // el precorte (ventana ±1 en fecha/fechaPrefijo/
         // fechaDesde); TODOS los predicados finos se
@@ -7891,8 +7752,7 @@ class LocalDb {
   /// en Dart con su criterio exacto — el mismo patrón de
   /// mirrorPorFecha para la columna fecha. Si la columna aún
   /// no existe (BD mínima de test), cae al espejo completo.
-  Future<List<Map<String, dynamic>>> pagosEntregadosEnDia(
-      String diaIso) async {
+  Future<List<Map<String, dynamic>>> pagosEntregadosEnDia(String diaIso) async {
     final d = await db;
     try {
       // 1.39 (Argón M4B-01, residuo de rendimiento): la rama
@@ -7938,10 +7798,10 @@ class LocalDb {
   Future<Set<int>> idsOriginalesReversadasServicioVentas() async {
     final d = await db;
     try {
-      final rows = await d.rawQuery(
-          "SELECT json_extract(data, '\$.reverso_de') AS r "
-          "FROM servicio_ventas "
-          "WHERE json_extract(data, '\$.reverso_de') IS NOT NULL");
+      final rows =
+          await d.rawQuery("SELECT json_extract(data, '\$.reverso_de') AS r "
+              "FROM servicio_ventas "
+              "WHERE json_extract(data, '\$.reverso_de') IS NOT NULL");
       // 1.39 (Argón M4B-08): reverso_de puede llegar como
       // String ("42"): se normaliza como los ids de la casa
       // en vez de descartarlo en silencio (la rama SQL) o
@@ -8047,8 +7907,7 @@ class LocalDb {
     // fallback son disjuntas de la consulta principal (esta
     // exige ambas columnas pobladas), sin duplicados.
     final nulos = soloTelegramId == null
-        ? await d.rawQuery(
-            'SELECT id, data FROM pagos WHERE fecha IS NULL')
+        ? await d.rawQuery('SELECT id, data FROM pagos WHERE fecha IS NULL')
         : await d.rawQuery('SELECT id, data FROM pagos WHERE '
             'fecha IS NULL OR telegram_user_id IS NULL');
     for (final r in nulos) {
@@ -8075,8 +7934,7 @@ class LocalDb {
     // 1.36 (136-925): el prefiltro baja un día (una fila con
     // columna en desde-1 puede ser de `desde` en hora de
     // negocio) y el filtro fino decide sobre TODAS las filas.
-    final rows = await d.rawQuery(
-        'SELECT id, data FROM pagos WHERE fecha >= ?',
+    final rows = await d.rawQuery('SELECT id, data FROM pagos WHERE fecha >= ?',
         [_desplazarDiaTxt(desdeIso, -1)]);
     for (final r in rows) {
       try {
@@ -8119,8 +7977,8 @@ class LocalDb {
         });
       } catch (_) {}
     }
-    final nulos = await d.rawQuery(
-        'SELECT id, data FROM pagos WHERE cliente_id IS NULL');
+    final nulos =
+        await d.rawQuery('SELECT id, data FROM pagos WHERE cliente_id IS NULL');
     for (final r in nulos) {
       try {
         final p = jsonDecode(r['data'] as String) as Map<String, dynamic>;
@@ -8136,13 +7994,11 @@ class LocalDb {
   /// (telegram_user_id) usando la columna indexada (idx_pagos_telegram)
   /// en vez de allMirror + filtro en Dart. Fallback en Dart para filas
   /// con `telegram_user_id` NULL.
-  Future<List<Map<String, dynamic>>> pagosPorEntrenador(
-      int telegramId) async {
+  Future<List<Map<String, dynamic>>> pagosPorEntrenador(int telegramId) async {
     final d = await db;
     final res = <Map<String, dynamic>>[];
     final rows = await d.rawQuery(
-        'SELECT id, data FROM pagos WHERE telegram_user_id = ?',
-        [telegramId]);
+        'SELECT id, data FROM pagos WHERE telegram_user_id = ?', [telegramId]);
     for (final r in rows) {
       try {
         res.add({
@@ -8151,8 +8007,8 @@ class LocalDb {
         });
       } catch (_) {}
     }
-    final nulos = await d.rawQuery(
-        'SELECT id, data FROM pagos WHERE telegram_user_id IS NULL');
+    final nulos = await d
+        .rawQuery('SELECT id, data FROM pagos WHERE telegram_user_id IS NULL');
     for (final r in nulos) {
       try {
         final p = jsonDecode(r['data'] as String) as Map<String, dynamic>;
@@ -8173,8 +8029,7 @@ class LocalDb {
   /// el espejo `pagos` completo para armar el directorio de
   /// entrenadores. Fallback en Dart para filas con la columna en
   /// NULL (escritura vieja), igual que pagosPorDiaYEntrenador.
-  Future<Map<int, String>> nombresPorTelegramIds(
-      Set<int> tids) async {
+  Future<Map<int, String>> nombresPorTelegramIds(Set<int> tids) async {
     final out = <int, String>{};
     if (tids.isEmpty) return out;
     final d = await db;
@@ -8193,15 +8048,13 @@ class LocalDb {
       } catch (_) {}
     }
     if (out.length < tids.length) {
-      final nulos = await d.rawQuery(
-          'SELECT data FROM pagos WHERE telegram_user_id IS NULL');
+      final nulos = await d
+          .rawQuery('SELECT data FROM pagos WHERE telegram_user_id IS NULL');
       for (final r in nulos) {
         try {
           final m = jsonDecode(r['data'] as String) as Map<String, dynamic>;
           final tid = normalizarTelegramId(m['telegram_user_id']);
-          if (tid != null &&
-              tids.contains(tid) &&
-              !out.containsKey(tid)) {
+          if (tid != null && tids.contains(tid) && !out.containsKey(tid)) {
             final nombre = '${m['registrado_por'] ?? ''}'.trim();
             if (nombre.isNotEmpty) out[tid] = nombre;
           }
@@ -8247,8 +8100,7 @@ class LocalDb {
             [...diasVentana, ...tids]);
         for (final row in rows) {
           try {
-            final p = jsonDecode(row['data'] as String)
-                as Map<String, dynamic>;
+            final p = jsonDecode(row['data'] as String) as Map<String, dynamic>;
             final dia = fechaNegocioHabana(p['fecha']);
             final tid = normalizarTelegramId(p['telegram_user_id']);
             if (dia.isEmpty || tid == null) continue;
@@ -8306,9 +8158,9 @@ class LocalDb {
         }
       } catch (_) {}
     }
-    final nulos = await d.rawQuery(
-        'SELECT id, data FROM pagos WHERE telegram_user_id IS NULL '
-        'OR fecha IS NULL');
+    final nulos = await d
+        .rawQuery('SELECT id, data FROM pagos WHERE telegram_user_id IS NULL '
+            'OR fecha IS NULL');
     for (final r in nulos) {
       try {
         final p = jsonDecode(r['data'] as String) as Map<String, dynamic>;
@@ -8335,11 +8187,7 @@ class LocalDb {
     final rows = await d.rawQuery(
         'SELECT id, data FROM pagos WHERE telegram_user_id = ? '
         'AND fecha >= ? AND fecha <= ?',
-        [
-          telegramId,
-          _desplazarDiaTxt(desde, -1),
-          _desplazarDiaTxt(hasta, 1)
-        ]);
+        [telegramId, _desplazarDiaTxt(desde, -1), _desplazarDiaTxt(hasta, 1)]);
     for (final r in rows) {
       try {
         final p = jsonDecode(r['data'] as String) as Map<String, dynamic>;
@@ -8351,9 +8199,9 @@ class LocalDb {
         }
       } catch (_) {}
     }
-    final nulos = await d.rawQuery(
-        'SELECT id, data FROM pagos WHERE telegram_user_id IS NULL '
-        'OR fecha IS NULL');
+    final nulos = await d
+        .rawQuery('SELECT id, data FROM pagos WHERE telegram_user_id IS NULL '
+            'OR fecha IS NULL');
     for (final r in nulos) {
       try {
         final p = jsonDecode(r['data'] as String) as Map<String, dynamic>;
@@ -8387,14 +8235,14 @@ class LocalDb {
           'SELECT id, data FROM pagos WHERE metodo = ? '
           'AND telegram_user_id = ?',
           ['efectivo', telegramId]);
-      nulos = await d.rawQuery(
-          'SELECT id, data FROM pagos WHERE metodo IS NULL '
-          'OR telegram_user_id IS NULL');
+      nulos =
+          await d.rawQuery('SELECT id, data FROM pagos WHERE metodo IS NULL '
+              'OR telegram_user_id IS NULL');
     } else {
       rows = await d.rawQuery(
           'SELECT id, data FROM pagos WHERE metodo = ?', ['efectivo']);
-      nulos = await d
-          .rawQuery('SELECT id, data FROM pagos WHERE metodo IS NULL');
+      nulos =
+          await d.rawQuery('SELECT id, data FROM pagos WHERE metodo IS NULL');
     }
     for (final r in rows) {
       try {
@@ -8441,8 +8289,7 @@ class LocalDb {
             metodo,
             telegramId
           ]);
-      nulos = await d.rawQuery(
-          'SELECT id, data FROM pagos WHERE fecha IS NULL '
+      nulos = await d.rawQuery('SELECT id, data FROM pagos WHERE fecha IS NULL '
           'OR metodo IS NULL OR telegram_user_id IS NULL');
     } else {
       rows = await d.rawQuery(
@@ -8480,8 +8327,7 @@ class LocalDb {
   /// v1.7.0 (v36): mapa de una fila de [mirrorPorEstado]: JSON +
   /// id de la columna + fallback de cuenta_casa desde la columna
   /// dedicada cuando el JSON aún no trae el flag.
-  Map<String, dynamic> _mapaPorEstado(
-      String tabla, Map<String, Object?> r) {
+  Map<String, dynamic> _mapaPorEstado(String tabla, Map<String, Object?> r) {
     final data = jsonDecode(r['data'] as String) as Map<String, dynamic>;
     return {
       ...data,
@@ -8739,10 +8585,25 @@ class LocalDb {
   // -- incidencias v1.2.4 (diseño ChatGPT) -------------------------------
   // v1.2.5: + visibilidad (compartida|privada)
   static const _incCols = [
-    'id', 'tipo', 'entidad', 'entidad_id', 'descripcion', 'detalle',
-    'estado', 'creada_por', 'creada_en', 'resuelta_por', 'resuelta_en',
-    'nota_resolucion', 'visibilidad', 'version',
-    'tipo_id', 'prioridad', 'fecha_limite', 'ubicacion', 'asignado_a',
+    'id',
+    'tipo',
+    'entidad',
+    'entidad_id',
+    'descripcion',
+    'detalle',
+    'estado',
+    'creada_por',
+    'creada_en',
+    'resuelta_por',
+    'resuelta_en',
+    'nota_resolucion',
+    'visibilidad',
+    'version',
+    'tipo_id',
+    'prioridad',
+    'fecha_limite',
+    'ubicacion',
+    'asignado_a',
   ];
 
   Map<String, dynamic> _incRow(Map<String, dynamic> inc,
@@ -8820,10 +8681,8 @@ class LocalDb {
     // Argón B1: también actualizar sync_estado para que el pull
     // no lo vea como conflicto perpetuo.
     await d.update(
-        'incidencias_local',
-        {'sincronizada': 1, 'sync_estado': 'synced'},
-        where: 'id=?',
-        whereArgs: [id]);
+        'incidencias_local', {'sincronizada': 1, 'sync_estado': 'synced'},
+        where: 'id=?', whereArgs: [id]);
   }
 
   /// H-12 (1.20): fotos de incidencias en estado 'error' (el
@@ -8833,8 +8692,7 @@ class LocalDb {
   /// fila devuelta lleva `recuperable`: true si el archivo local
   /// aún existe (un reintento tiene sentido) y false si el
   /// archivo ya no está en este teléfono (irrecuperable aquí).
-  Future<List<Map<String, dynamic>>> fotosIncidenciasEnError()
-      async {
+  Future<List<Map<String, dynamic>>> fotosIncidenciasEnError() async {
     final d = await db;
     // 1.37 (ASYNC-06): la fila trae además `creada_por` de
     // su incidencia padre (incidencias_local): es el sello
@@ -8843,8 +8701,7 @@ class LocalDb {
     // cola. Sin padre local (foto de un espejo), creada_por
     // llega null y el filtro de la pantalla la trata como
     // no acreditada (fail-closed).
-    final filas = await d.rawQuery(
-        'SELECT f.*, i.creada_por AS creada_por '
+    final filas = await d.rawQuery('SELECT f.*, i.creada_por AS creada_por '
         'FROM incidencias_fotos f '
         'LEFT JOIN incidencias_local i ON i.id = f.incidencia_id '
         "WHERE f.sync_estado = 'error' ORDER BY f.id ASC");
@@ -8852,8 +8709,7 @@ class LocalDb {
       for (final f in filas)
         {
           ...f,
-          'recuperable':
-              File('${f['local_path'] ?? ''}').existsSync(),
+          'recuperable': File('${f['local_path'] ?? ''}').existsSync(),
         },
     ];
   }
@@ -8891,8 +8747,7 @@ class LocalDb {
   /// devolviéndolas a 'retry' con los intentos a cero, SOLO las
   /// de la lista (la UI pasa las recuperables). Devuelve cuántas
   /// se reactivaron. Nunca toca filas en otro estado.
-  Future<int> reactivarFotosIncidenciasError(
-      List<String> ids) async {
+  Future<int> reactivarFotosIncidenciasError(List<String> ids) async {
     if (ids.isEmpty) return 0;
     final d = await db;
     // 1.23 (Delta Argón 3ª-O3): UNA sentencia con IN (...) en
@@ -8911,8 +8766,7 @@ class LocalDb {
   /// encolar una nueva operación sobre ella (ej. cambio de estado).
   /// Sin esto, la fila conserva el UUID viejo (ya aplicado) y el marcado
   /// selectivo la daría como synced aunque la nueva op siga pendiente.
-  Future<void> actualizarOpUuidIncidencia(
-      String id, String opUuid) async {
+  Future<void> actualizarOpUuidIncidencia(String id, String opUuid) async {
     final d = await db;
     await d.update(
       'incidencias_local',
@@ -9002,10 +8856,7 @@ class LocalDb {
       for (final id in ids) {
         // v1.3.2 (Argón #8): puede venir de otro móvil (solo mirror).
         final yaLocal = await txn.query('incidencias_local',
-            columns: ['id'],
-            where: 'id = ?',
-            whereArgs: [id],
-            limit: 1);
+            columns: ['id'], where: 'id = ?', whereArgs: [id], limit: 1);
         if (yaLocal.isEmpty) {
           final m = await txn.query('incidencias_mirror',
               where: 'id = ?', whereArgs: [id], limit: 1);
@@ -9065,8 +8916,7 @@ class LocalDb {
               limit: 1);
           if (fotos.isEmpty) continue;
         }
-        final version =
-            (rows.first['version'] as num?)?.toInt() ?? 1;
+        final version = (rows.first['version'] as num?)?.toInt() ?? 1;
         // Argón (bloqueante): un solo op_uuid para el UPDATE y la op.
         final opUuid = const Uuid().v4();
 
@@ -9358,364 +9208,353 @@ class LocalDb {
       return await dbReal.transaction((txn) async {
         final d = txn;
         var n = 0;
-    // Argón 1.21 AR-C04: recoger ANTES de borrar las filas los
-    // ids de las incidencias privadas y las rutas de sus fotos:
-    // los archivos físicos en disco y las ops encoladas que las
-    // referencian también son datos sensibles y sobrevivían a
-    // la purga (la fila se iba, la foto y la op se quedaban).
-    final idsPrivadas = <String>{};
-    // 1.32 (F-24 ampliación ii): mínimo sync_seq de las
-    // privadas que SÍ se purgan (rebobinado del cursor).
-    int? minSeqPrivadasPurgadas;
-    try {
-      for (final t in ['incidencias_local', 'incidencias_mirror']) {
-        final filas = await d.query(t,
-            columns: ['id'], where: "visibilidad='privada'");
-        for (final f in filas) {
-          final id = '${f['id']}';
-          if (id.isNotEmpty && id != 'null') idsPrivadas.add(id);
-        }
-      }
-    } catch (_) {}
-    // 1.32 (O2F2S, adjudicación F-23): CONSERVACIÓN — una
-    // incidencia privada cuyo trabajo local aún no se
-    // confirmó (sync_estado != 'synced' en su fila local)
-    // o que tiene una op VIVA referenciándola NO se purga:
-    // su fila, sus ops y los archivos de sus fotos
-    // sobreviven a la purga (automática o manual). Purgarla
-    // destruía trabajo real aún no subido disfrazado de
-    // limpieza de privacidad; la ya sincronizada sí se
-    // purga como siempre. Las protegidas se excluyen de
-    // TODOS los borrados de esta purga.
-    final idsProtegidas = <String>{};
-    if (idsPrivadas.isNotEmpty) {
-      try {
-        final locales = await d.query('incidencias_local',
-            columns: ['id', 'sync_estado'],
-            where: "visibilidad='privada'");
-        for (final f in locales) {
-          if ('${f['sync_estado']}' != 'synced') {
-            final id = '${f['id']}';
-            if (id.isNotEmpty && id != 'null') {
-              idsProtegidas.add(id);
+        // Argón 1.21 AR-C04: recoger ANTES de borrar las filas los
+        // ids de las incidencias privadas y las rutas de sus fotos:
+        // los archivos físicos en disco y las ops encoladas que las
+        // referencian también son datos sensibles y sobrevivían a
+        // la purga (la fila se iba, la foto y la op se quedaban).
+        final idsPrivadas = <String>{};
+        // 1.32 (F-24 ampliación ii): mínimo sync_seq de las
+        // privadas que SÍ se purgan (rebobinado del cursor).
+        int? minSeqPrivadasPurgadas;
+        try {
+          for (final t in ['incidencias_local', 'incidencias_mirror']) {
+            final filas = await d.query(t,
+                columns: ['id'], where: "visibilidad='privada'");
+            for (final f in filas) {
+              final id = '${f['id']}';
+              if (id.isNotEmpty && id != 'null') idsPrivadas.add(id);
             }
           }
-        }
-        final opsVivas = await d.query('ops_queue',
-            columns: ['payload'],
-            where:
-                "estado NOT IN ($estadosOpsTerminalesSql)");
-        for (final op in opsVivas) {
+        } catch (_) {}
+        // 1.32 (O2F2S, adjudicación F-23): CONSERVACIÓN — una
+        // incidencia privada cuyo trabajo local aún no se
+        // confirmó (sync_estado != 'synced' en su fila local)
+        // o que tiene una op VIVA referenciándola NO se purga:
+        // su fila, sus ops y los archivos de sus fotos
+        // sobreviven a la purga (automática o manual). Purgarla
+        // destruía trabajo real aún no subido disfrazado de
+        // limpieza de privacidad; la ya sincronizada sí se
+        // purga como siempre. Las protegidas se excluyen de
+        // TODOS los borrados de esta purga.
+        final idsProtegidas = <String>{};
+        if (idsPrivadas.isNotEmpty) {
           try {
-            final p = jsonDecode(op['payload'] as String)
-                as Map<String, dynamic>;
-            for (final clave in const ['id', 'incidencia_id']) {
-              final ref = '${p[clave]}';
-              if (idsPrivadas.contains(ref)) {
-                idsProtegidas.add(ref);
+            final locales = await d.query('incidencias_local',
+                columns: ['id', 'sync_estado'], where: "visibilidad='privada'");
+            for (final f in locales) {
+              if ('${f['sync_estado']}' != 'synced') {
+                final id = '${f['id']}';
+                if (id.isNotEmpty && id != 'null') {
+                  idsProtegidas.add(id);
+                }
+              }
+            }
+            final opsVivas = await d.query('ops_queue',
+                columns: ['payload'],
+                where: "estado NOT IN ($estadosOpsTerminalesSql)");
+            for (final op in opsVivas) {
+              try {
+                final p =
+                    jsonDecode(op['payload'] as String) as Map<String, dynamic>;
+                for (final clave in const ['id', 'incidencia_id']) {
+                  final ref = '${p[clave]}';
+                  if (idsPrivadas.contains(ref)) {
+                    idsProtegidas.add(ref);
+                  }
+                }
+              } catch (_) {}
+            }
+          } catch (_) {
+            // 1.39 (Argón M4B-05): si la lectura de protegidas
+            // FALLA (disco lleno, E/S, corrupción), el conjunto
+            // vacío convertía la purga en destructora de TODAS
+            // las privadas, incluidas las no sincronizadas y
+            // sus ops vivas. Fallar en dirección SEGURA: ante
+            // error de lectura se protegen todas las privadas
+            // conocidas y la purga sigue con el resto de tablas.
+            idsProtegidas.addAll(idsPrivadas);
+          }
+        }
+        final idsPurgables = idsPrivadas.difference(idsProtegidas);
+        if (idsPurgables.isNotEmpty) {
+          try {
+            final filasSeq = await d.query('incidencias_mirror',
+                columns: ['sync_seq'],
+                where:
+                    'id IN (${List.filled(idsPurgables.length, '?').join(',')})',
+                whereArgs: idsPurgables.toList());
+            for (final f in filasSeq) {
+              final sq = (f['sync_seq'] as num?)?.toInt();
+              if (sq != null &&
+                  (minSeqPrivadasPurgadas == null ||
+                      sq < minSeqPrivadasPurgadas)) {
+                minSeqPrivadasPurgadas = sq;
               }
             }
           } catch (_) {}
+          final marcas = List.filled(idsPurgables.length, '?').join(',');
+          final argsIds = idsPurgables.toList();
+          try {
+            final fotos = await d.query('incidencias_fotos',
+                columns: ['local_path'],
+                where: 'incidencia_id IN ($marcas)',
+                whereArgs: argsIds);
+            for (final f in fotos) {
+              final ruta = (f['local_path'] as String?) ?? '';
+              if (ruta.isEmpty) continue;
+              // F-24: el archivo se borra tras el commit.
+              archivosTrasCommit.add(ruta);
+            }
+          } catch (_) {}
+          try {
+            await d.delete('incidencias_fotos',
+                where: 'incidencia_id IN ($marcas)', whereArgs: argsIds);
+            await d.delete('incidencias_comentarios',
+                where: 'incidencia_id IN ($marcas)', whereArgs: argsIds);
+          } catch (_) {}
         }
-      } catch (_) {
-        // 1.39 (Argón M4B-05): si la lectura de protegidas
-        // FALLA (disco lleno, E/S, corrupción), el conjunto
-        // vacío convertía la purga en destructora de TODAS
-        // las privadas, incluidas las no sincronizadas y
-        // sus ops vivas. Fallar en dirección SEGURA: ante
-        // error de lectura se protegen todas las privadas
-        // conocidas y la purga sigue con el resto de tablas.
-        idsProtegidas.addAll(idsPrivadas);
-      }
-    }
-    final idsPurgables = idsPrivadas.difference(idsProtegidas);
-    if (idsPurgables.isNotEmpty) {
-      try {
-        final filasSeq = await d.query('incidencias_mirror',
-            columns: ['sync_seq'],
-            where:
-                'id IN (${List.filled(idsPurgables.length, '?').join(',')})',
-            whereArgs: idsPurgables.toList());
-        for (final f in filasSeq) {
-          final sq = (f['sync_seq'] as num?)?.toInt();
-          if (sq != null &&
-              (minSeqPrivadasPurgadas == null ||
-                  sq < minSeqPrivadasPurgadas)) {
-            minSeqPrivadasPurgadas = sq;
+        // F-23: las protegidas quedan fuera también aquí.
+        final marcasProt = List.filled(idsProtegidas.length, '?').join(',');
+        final wherePrivadas = idsProtegidas.isEmpty
+            ? "visibilidad='privada'"
+            : "visibilidad='privada' AND id NOT IN ($marcasProt)";
+        final argsPrivadas =
+            idsProtegidas.isEmpty ? null : idsProtegidas.toList();
+        n += await d.delete('incidencias_mirror',
+            where: wherePrivadas, whereArgs: argsPrivadas);
+        n += await d.delete('incidencias_local',
+            where: wherePrivadas, whereArgs: argsPrivadas);
+        // 1.32 (F-24 ampliación ii): rebobinar los cursores de
+        // incidencias — sin esto, al volver a entrar el dueño,
+        // el pull (sync_seq > wm) jamás re-baja las privadas
+        // purgadas y su historial se pierde en este teléfono.
+        // La principal rebobina justo bajo la más antigua
+        // purgada; comentarios y fotos no guardan sync_seq por
+        // fila, así que su cursor vuelve a 0 (re-bajada
+        // completa de dos tablas acotadas, solo si se borraron
+        // filas hijas de privadas purgadas).
+        if (minSeqPrivadasPurgadas != null) {
+          try {
+            final wmRows = await d.query('meta',
+                columns: ['v'], where: "k = 'wm_incidencias'", limit: 1);
+            final wmAct =
+                wmRows.isEmpty ? 0 : int.tryParse('${wmRows.first['v']}') ?? 0;
+            final destino = minSeqPrivadasPurgadas - 1;
+            if (destino < wmAct) {
+              await d.insert('meta', {'k': 'wm_incidencias', 'v': '$destino'},
+                  conflictAlgorithm: ConflictAlgorithm.replace);
+            }
+            await d.insert(
+                'meta', {'k': 'wm_incidencias_comentarios', 'v': '0'},
+                conflictAlgorithm: ConflictAlgorithm.replace);
+            await d.insert('meta', {'k': 'wm_incidencias_fotos', 'v': '0'},
+                conflictAlgorithm: ConflictAlgorithm.replace);
+          } catch (_) {}
+        }
+        n += await d.delete('incidencia_eventos_mirror',
+            where: 'incidencia_id NOT IN (SELECT id FROM incidencias_mirror)');
+        // v1.2.5-rev5 (Gemini): las ops de incidencias privadas
+        // encoladas también contienen el texto sensible en el
+        // payload. Se eliminan junto al resto.
+        // Argón 1.21 AR-C04: el tipo 'incidencia' ya no se encola;
+        // los tipos vivos son crear/editar (su payload lleva la
+        // visibilidad) y cambiar_estado/agregar_comentario/
+        // registrar_foto (referencian la incidencia por id).
+        // F-23: una op de crear/editar cuya incidencia está
+        // protegida NO se borra (su payload trae el id; un id
+        // ausente da NULL en el NOT IN y la op también se
+        // conserva: dirección segura).
+        // 1.32 (Corte B, H-CB-3 — Argón): SOLO ops TERMINALES.
+        // Sin el filtro de estado, una edición viva que pasa
+        // una incidencia de compartida a privada se borraba
+        // aquí: su id no está en idsPrivadas (la fila aún es
+        // compartida) ni en idsProtegidas, y el payload ya
+        // dice 'privada' — la edición se perdía antes de subir.
+        n += await d.delete('ops_queue',
+            where: idsProtegidas.isEmpty
+                ? "tipo IN ('crear_incidencia','editar_incidencia') AND json_extract(payload,'\$.visibilidad')='privada' AND estado IN ($estadosOpsTerminalesSql)"
+                : "tipo IN ('crear_incidencia','editar_incidencia') AND json_extract(payload,'\$.visibilidad')='privada' AND estado IN ($estadosOpsTerminalesSql) AND json_extract(payload,'\$.id') NOT IN ($marcasProt)",
+            whereArgs: argsPrivadas);
+        if (idsPurgables.isNotEmpty) {
+          final marcas = List.filled(idsPurgables.length, '?').join(',');
+          // 1.39 (Argón M4B-05): como su hermano de crear/
+          // editar (H-CB-3), este DELETE solo toca ops
+          // TERMINALES: una op hija viva de una purgable no
+          // puede desaparecer sin dejar rastro en la cola.
+          n += await d.delete('ops_queue',
+              where:
+                  "tipo IN ('cambiar_estado_incidencia','agregar_comentario_incidencia','registrar_foto_incidencia') AND estado IN ($estadosOpsTerminalesSql) AND (json_extract(payload,'\$.id') IN ($marcas) OR json_extract(payload,'\$.incidencia_id') IN ($marcas))",
+              whereArgs: [...idsPurgables, ...idsPurgables]);
+        }
+        // v1.3.2 (Argón #19): al cerrar sesión, limpiar también gastos,
+        // auditoría local y la caché de usuarios APK (un entrenador no debe
+        // ver datos del dueño tras el cambio de sesión).
+        n += await d.delete('gastos');
+        // SB-01 (auditoría sync 1.21): el watermark de gastos también
+        // se resetea: sin esto, tras re-login el pull creía que los
+        // gastos ya estaban bajados y NUNCA volvían (la sync decía
+        // «completo»; solo lo curaba el manifiesto diario). Se pone
+        // a '0' (no se borra la fila): sin fila, getWatermarkTabla
+        // HEREDA el watermark global heredado de versiones viejas,
+        // que en teléfonos antiguos puede ser enorme y reproduciría
+        // el mismo bloqueo.
+        await d.insert('meta', {'k': 'wm_gastos', 'v': '0'},
+            conflictAlgorithm: ConflictAlgorithm.replace);
+        n += await d.delete('auditoria_local');
+        n += await d.delete('meta', where: "k = 'usuarios_apk'");
+        // Argón P2#8: al cerrar sesión tampoco pueden quedar las
+        // tablas exclusivas del dueño en un teléfono compartido.
+        for (final t in [
+          'liquidaciones_caja',
+          'incidencias_sync',
+          'nomina_liquidada',
+          'nomina_liquidada_snapshot',
+          'nomina_confirmaciones',
+          'diferencias_caja',
+          'nomina_bonos',
+          'nomina_precalc',
+          'compras',
+          // Auditoría 1.21 A-02: las dos tablas de la 1.20 que la
+          // purga olvidó — el historial de ajustes de stock del
+          // dueño y la cola local de comprobantes de pago (con sus
+          // archivos, abajo) sobrevivían al cambio de sesión.
+          // AA2 H-2 (coste aceptado): la cola incluye comprobantes
+          // aún 'pendiente' de subir; al purgarlos, ese pago queda
+          // en el servidor con comprobante_uuid y sin imagen (el
+          // visor lo muestra como no disponible). La privacidad
+          // manda: subir antes de cerrar sesión evita el caso.
+          'suplemento_ajustes',
+          // 1.31 (IMP-11, yunque de app): con la purga
+          // AUTOMÁTICA (sesión vencida) los comprobantes no
+          // se borran en este bucle: abajo se purgan solo
+          // los 'subido'. La manual los sigue borrando
+          // todos aquí, con su aviso previo.
+          if (!conservarComprobantesPendientes) 'comprobantes_pago',
+        ]) {
+          try {
+            n += await d.delete(t);
+            // 1.23 AT-05 (auditoría total de Argón): la purga
+            // dejaba vivas las marcas de la tabla. Tres correcciones:
+            // (1) wm_<t> se pone a '0' con INSERT OR REPLACE — como
+            // wm_gastos arriba — y NO se borra la fila: sin fila,
+            // getWatermarkTabla hereda el watermark global heredado
+            // y el pull puede creerse la tabla ya bajada (SB-01).
+            // (2) Las marcas wm_<t>_sin_permiso y wm_<t>_ausente
+            // también se limpian: si quedan en '1', al volver el
+            // dueño el pull se salta la tabla por «sin permiso» o
+            // «ausente» y los datos del dueño nunca regresan a este
+            // teléfono.
+            await d.insert('meta', {'k': 'wm_$t', 'v': '0'},
+                conflictAlgorithm: ConflictAlgorithm.replace);
+            await d.delete('meta',
+                where: 'k IN (?, ?)',
+                whereArgs: ['wm_${t}_sin_permiso', 'wm_${t}_ausente']);
+          } catch (_) {}
+        }
+        // Auditoría Definitiva (B-24): las tablas SOLO-DUEÑO de
+        // tablasProhibidasEntrenador que la lista anterior no
+        // cubre (congelaciones con su motivo, lotes y compras de
+        // Servicios, turnos, tarifas especiales, entregas de
+        // efectivo, recordatorios, borradores de GymPedia, vistos)
+        // sobrevivían íntegras al cierre de sesión: la red H-08
+        // solo corre una vez y el resync por huella solo dispara
+        // con huella DISTINTA — mismo rol, otra persona (un
+        // entrenador sale y entra otro) dejaba vivas las filas
+        // confirmadas del anterior. Aquí se borran las filas
+        // CONFIRMADAS (sync_seq > 0) de TODAS las prohibidas — se
+        // conservan las locales sin confirmar, que son trabajo de
+        // este teléfono aún no subido — y su wm_<t> vuelve a '0'
+        // con las marcas de permiso limpiadas (patrón SB-01/AT-05
+        // de arriba), para que el siguiente rol las re-baje solo
+        // si le tocan. La lista sale del propio conjunto, sin una
+        // tercera copia a mano que vuelva a quedarse corta.
+        for (final t in tablasProhibidasEntrenador) {
+          // Yunque de App 1.31 (YC-9): borrado y reseteo en try
+          // SEPARADOS. Antes iban juntos: si el delete lanzaba
+          // (p. ej. una tabla futura del conjunto sin columna
+          // sync_seq), el catch tragaba TAMBIÉN el reseteo del
+          // watermark y la limpieza de marcas — la tabla quedaba
+          // sin purgar y sin avisar, el modo de fallo que B-24
+          // vino a cerrar.
+          try {
+            n += await d.delete(t, where: 'sync_seq > 0');
+          } catch (e) {
+            // Bitácora directa en app_log (localdb no importa
+            // app_log.dart: ciclo app_log → localdb).
+            try {
+              await d.insert('app_log', {
+                'ts': isoHabana(ahoraHabana()),
+                'modulo': 'sesion',
+                'evento': 'purga_borrado_fallo',
+                'detalle': 'tabla=$t $e',
+                'nivel': 'error',
+              });
+            } catch (_) {}
+          }
+          try {
+            await d.insert('meta', {'k': 'wm_$t', 'v': '0'},
+                conflictAlgorithm: ConflictAlgorithm.replace);
+            await d.delete('meta',
+                where: 'k IN (?, ?)',
+                whereArgs: ['wm_${t}_sin_permiso', 'wm_${t}_ausente']);
+          } catch (e) {
+            try {
+              await d.insert('app_log', {
+                'ts': isoHabana(ahoraHabana()),
+                'modulo': 'sesion',
+                'evento': 'purga_reseteo_fallo',
+                'detalle': 'tabla=$t $e',
+                'nivel': 'error',
+              });
+            } catch (_) {}
           }
         }
-      } catch (_) {}
-      final marcas =
-          List.filled(idsPurgables.length, '?').join(',');
-      final argsIds = idsPurgables.toList();
-      try {
-        final fotos = await d.query('incidencias_fotos',
-            columns: ['local_path'],
-            where: 'incidencia_id IN ($marcas)',
-            whereArgs: argsIds);
-        for (final f in fotos) {
-          final ruta = (f['local_path'] as String?) ?? '';
-          if (ruta.isEmpty) continue;
-          // F-24: el archivo se borra tras el commit.
-          archivosTrasCommit.add(ruta);
+        // 1.31 (IMP-11): en la purga AUTOMÁTICA, los
+        // comprobantes que aún deben subir ('pendiente' /
+        // 'error') SOBREVIVEN con su archivo: su op de pago
+        // sigue en ops_queue y subirá luego — destruirlos
+        // dejaba el pago en el servidor sin su imagen, sin
+        // que nadie hubiera aceptado ese coste (la decisión
+        // con aviso es solo del cierre MANUAL). Se purgan
+        // únicamente los 'subido' (su imagen ya está en el
+        // servidor) y sus archivos; el resto de la carpeta
+        // no se toca.
+        if (conservarComprobantesPendientes) {
+          try {
+            final subidos = await d.query('comprobantes_pago',
+                columns: ['ruta_local'], where: "estado = 'subido'");
+            for (final f in subidos) {
+              final ruta = (f['ruta_local'] as String?) ?? '';
+              if (ruta.isEmpty) continue;
+              // F-24: el archivo se borra tras el commit.
+              archivosTrasCommit.add(ruta);
+            }
+            n +=
+                await d.delete('comprobantes_pago', where: "estado = 'subido'");
+            await d.insert('meta', {'k': 'wm_comprobantes_pago', 'v': '0'},
+                conflictAlgorithm: ConflictAlgorithm.replace);
+          } catch (_) {}
+        } else {
+          // A-02: los ARCHIVOS de comprobantes (documents/comprobantes/)
+          // son fotos de transferencias: tampoco pueden quedar en un
+          // teléfono compartido tras cerrar sesión.
+          // F-24: el borrado del directorio va tras el commit
+          // (marca para el finally de la envoltura).
+          borrarDirectorioComprobantes = true;
         }
-      } catch (_) {}
-      try {
-        await d.delete('incidencias_fotos',
-            where: 'incidencia_id IN ($marcas)', whereArgs: argsIds);
-        await d.delete('incidencias_comentarios',
-            where: 'incidencia_id IN ($marcas)', whereArgs: argsIds);
-      } catch (_) {}
-    }
-    // F-23: las protegidas quedan fuera también aquí.
-    final marcasProt =
-        List.filled(idsProtegidas.length, '?').join(',');
-    final wherePrivadas = idsProtegidas.isEmpty
-        ? "visibilidad='privada'"
-        : "visibilidad='privada' AND id NOT IN ($marcasProt)";
-    final argsPrivadas =
-        idsProtegidas.isEmpty ? null : idsProtegidas.toList();
-    n += await d.delete('incidencias_mirror',
-        where: wherePrivadas, whereArgs: argsPrivadas);
-    n += await d.delete('incidencias_local',
-        where: wherePrivadas, whereArgs: argsPrivadas);
-    // 1.32 (F-24 ampliación ii): rebobinar los cursores de
-    // incidencias — sin esto, al volver a entrar el dueño,
-    // el pull (sync_seq > wm) jamás re-baja las privadas
-    // purgadas y su historial se pierde en este teléfono.
-    // La principal rebobina justo bajo la más antigua
-    // purgada; comentarios y fotos no guardan sync_seq por
-    // fila, así que su cursor vuelve a 0 (re-bajada
-    // completa de dos tablas acotadas, solo si se borraron
-    // filas hijas de privadas purgadas).
-    if (minSeqPrivadasPurgadas != null) {
-      try {
-        final wmRows = await d.query('meta',
-            columns: ['v'],
-            where: "k = 'wm_incidencias'",
-            limit: 1);
-        final wmAct = wmRows.isEmpty
-            ? 0
-            : int.tryParse('${wmRows.first['v']}') ?? 0;
-        final destino = minSeqPrivadasPurgadas - 1;
-        if (destino < wmAct) {
-          await d.insert(
-              'meta', {'k': 'wm_incidencias', 'v': '$destino'},
-              conflictAlgorithm: ConflictAlgorithm.replace);
-        }
-        await d.insert(
-            'meta', {'k': 'wm_incidencias_comentarios', 'v': '0'},
-            conflictAlgorithm: ConflictAlgorithm.replace);
-        await d.insert(
-            'meta', {'k': 'wm_incidencias_fotos', 'v': '0'},
-            conflictAlgorithm: ConflictAlgorithm.replace);
-      } catch (_) {}
-    }
-    n += await d.delete('incidencia_eventos_mirror',
-        where: 'incidencia_id NOT IN (SELECT id FROM incidencias_mirror)');
-    // v1.2.5-rev5 (Gemini): las ops de incidencias privadas
-    // encoladas también contienen el texto sensible en el
-    // payload. Se eliminan junto al resto.
-    // Argón 1.21 AR-C04: el tipo 'incidencia' ya no se encola;
-    // los tipos vivos son crear/editar (su payload lleva la
-    // visibilidad) y cambiar_estado/agregar_comentario/
-    // registrar_foto (referencian la incidencia por id).
-    // F-23: una op de crear/editar cuya incidencia está
-    // protegida NO se borra (su payload trae el id; un id
-    // ausente da NULL en el NOT IN y la op también se
-    // conserva: dirección segura).
-    // 1.32 (Corte B, H-CB-3 — Argón): SOLO ops TERMINALES.
-    // Sin el filtro de estado, una edición viva que pasa
-    // una incidencia de compartida a privada se borraba
-    // aquí: su id no está en idsPrivadas (la fila aún es
-    // compartida) ni en idsProtegidas, y el payload ya
-    // dice 'privada' — la edición se perdía antes de subir.
-    n += await d.delete('ops_queue',
-        where: idsProtegidas.isEmpty
-            ? "tipo IN ('crear_incidencia','editar_incidencia') AND json_extract(payload,'\$.visibilidad')='privada' AND estado IN ($estadosOpsTerminalesSql)"
-            : "tipo IN ('crear_incidencia','editar_incidencia') AND json_extract(payload,'\$.visibilidad')='privada' AND estado IN ($estadosOpsTerminalesSql) AND json_extract(payload,'\$.id') NOT IN ($marcasProt)",
-        whereArgs: argsPrivadas);
-    if (idsPurgables.isNotEmpty) {
-      final marcas =
-          List.filled(idsPurgables.length, '?').join(',');
-      // 1.39 (Argón M4B-05): como su hermano de crear/
-      // editar (H-CB-3), este DELETE solo toca ops
-      // TERMINALES: una op hija viva de una purgable no
-      // puede desaparecer sin dejar rastro en la cola.
-      n += await d.delete('ops_queue',
-          where:
-              "tipo IN ('cambiar_estado_incidencia','agregar_comentario_incidencia','registrar_foto_incidencia') AND estado IN ($estadosOpsTerminalesSql) AND (json_extract(payload,'\$.id') IN ($marcas) OR json_extract(payload,'\$.incidencia_id') IN ($marcas))",
-          whereArgs: [...idsPurgables, ...idsPurgables]);
-    }
-    // v1.3.2 (Argón #19): al cerrar sesión, limpiar también gastos,
-    // auditoría local y la caché de usuarios APK (un entrenador no debe
-    // ver datos del dueño tras el cambio de sesión).
-    n += await d.delete('gastos');
-    // SB-01 (auditoría sync 1.21): el watermark de gastos también
-    // se resetea: sin esto, tras re-login el pull creía que los
-    // gastos ya estaban bajados y NUNCA volvían (la sync decía
-    // «completo»; solo lo curaba el manifiesto diario). Se pone
-    // a '0' (no se borra la fila): sin fila, getWatermarkTabla
-    // HEREDA el watermark global heredado de versiones viejas,
-    // que en teléfonos antiguos puede ser enorme y reproduciría
-    // el mismo bloqueo.
-    await d.insert('meta', {'k': 'wm_gastos', 'v': '0'},
-        conflictAlgorithm: ConflictAlgorithm.replace);
-    n += await d.delete('auditoria_local');
-    n += await d.delete('meta', where: "k = 'usuarios_apk'");
-    // Argón P2#8: al cerrar sesión tampoco pueden quedar las
-    // tablas exclusivas del dueño en un teléfono compartido.
-    for (final t in [
-      'liquidaciones_caja',
-      'incidencias_sync',
-      'nomina_liquidada',
-      'nomina_liquidada_snapshot',
-      'nomina_confirmaciones',
-      'diferencias_caja',
-      'nomina_bonos',
-      'nomina_precalc',
-      'compras',
-      // Auditoría 1.21 A-02: las dos tablas de la 1.20 que la
-      // purga olvidó — el historial de ajustes de stock del
-      // dueño y la cola local de comprobantes de pago (con sus
-      // archivos, abajo) sobrevivían al cambio de sesión.
-      // AA2 H-2 (coste aceptado): la cola incluye comprobantes
-      // aún 'pendiente' de subir; al purgarlos, ese pago queda
-      // en el servidor con comprobante_uuid y sin imagen (el
-      // visor lo muestra como no disponible). La privacidad
-      // manda: subir antes de cerrar sesión evita el caso.
-      'suplemento_ajustes',
-      // 1.31 (IMP-11, yunque de app): con la purga
-      // AUTOMÁTICA (sesión vencida) los comprobantes no
-      // se borran en este bucle: abajo se purgan solo
-      // los 'subido'. La manual los sigue borrando
-      // todos aquí, con su aviso previo.
-      if (!conservarComprobantesPendientes) 'comprobantes_pago',
-    ]) {
-      try {
-        n += await d.delete(t);
-        // 1.23 AT-05 (auditoría total de Argón): la purga
-        // dejaba vivas las marcas de la tabla. Tres correcciones:
-        // (1) wm_<t> se pone a '0' con INSERT OR REPLACE — como
-        // wm_gastos arriba — y NO se borra la fila: sin fila,
-        // getWatermarkTabla hereda el watermark global heredado
-        // y el pull puede creerse la tabla ya bajada (SB-01).
-        // (2) Las marcas wm_<t>_sin_permiso y wm_<t>_ausente
-        // también se limpian: si quedan en '1', al volver el
-        // dueño el pull se salta la tabla por «sin permiso» o
-        // «ausente» y los datos del dueño nunca regresan a este
-        // teléfono.
-        await d.insert('meta', {'k': 'wm_$t', 'v': '0'},
-            conflictAlgorithm: ConflictAlgorithm.replace);
-        await d.delete('meta',
-            where: 'k IN (?, ?)',
-            whereArgs: ['wm_${t}_sin_permiso', 'wm_${t}_ausente']);
-      } catch (_) {}
-    }
-    // Auditoría Definitiva (B-24): las tablas SOLO-DUEÑO de
-    // tablasProhibidasEntrenador que la lista anterior no
-    // cubre (congelaciones con su motivo, lotes y compras de
-    // Servicios, turnos, tarifas especiales, entregas de
-    // efectivo, recordatorios, borradores de GymPedia, vistos)
-    // sobrevivían íntegras al cierre de sesión: la red H-08
-    // solo corre una vez y el resync por huella solo dispara
-    // con huella DISTINTA — mismo rol, otra persona (un
-    // entrenador sale y entra otro) dejaba vivas las filas
-    // confirmadas del anterior. Aquí se borran las filas
-    // CONFIRMADAS (sync_seq > 0) de TODAS las prohibidas — se
-    // conservan las locales sin confirmar, que son trabajo de
-    // este teléfono aún no subido — y su wm_<t> vuelve a '0'
-    // con las marcas de permiso limpiadas (patrón SB-01/AT-05
-    // de arriba), para que el siguiente rol las re-baje solo
-    // si le tocan. La lista sale del propio conjunto, sin una
-    // tercera copia a mano que vuelva a quedarse corta.
-    for (final t in tablasProhibidasEntrenador) {
-      // Yunque de App 1.31 (YC-9): borrado y reseteo en try
-      // SEPARADOS. Antes iban juntos: si el delete lanzaba
-      // (p. ej. una tabla futura del conjunto sin columna
-      // sync_seq), el catch tragaba TAMBIÉN el reseteo del
-      // watermark y la limpieza de marcas — la tabla quedaba
-      // sin purgar y sin avisar, el modo de fallo que B-24
-      // vino a cerrar.
-      try {
-        n += await d.delete(t, where: 'sync_seq > 0');
-      } catch (e) {
-        // Bitácora directa en app_log (localdb no importa
-        // app_log.dart: ciclo app_log → localdb).
-        try {
-          await d.insert('app_log', {
-            'ts': isoHabana(ahoraHabana()),
-            'modulo': 'sesion',
-            'evento': 'purga_borrado_fallo',
-            'detalle': 'tabla=$t $e',
-            'nivel': 'error',
-          });
-        } catch (_) {}
-      }
-      try {
-        await d.insert('meta', {'k': 'wm_$t', 'v': '0'},
-            conflictAlgorithm: ConflictAlgorithm.replace);
-        await d.delete('meta',
-            where: 'k IN (?, ?)',
-            whereArgs: ['wm_${t}_sin_permiso', 'wm_${t}_ausente']);
-      } catch (e) {
-        try {
-          await d.insert('app_log', {
-            'ts': isoHabana(ahoraHabana()),
-            'modulo': 'sesion',
-            'evento': 'purga_reseteo_fallo',
-            'detalle': 'tabla=$t $e',
-            'nivel': 'error',
-          });
-        } catch (_) {}
-      }
-    }
-    // 1.31 (IMP-11): en la purga AUTOMÁTICA, los
-    // comprobantes que aún deben subir ('pendiente' /
-    // 'error') SOBREVIVEN con su archivo: su op de pago
-    // sigue en ops_queue y subirá luego — destruirlos
-    // dejaba el pago en el servidor sin su imagen, sin
-    // que nadie hubiera aceptado ese coste (la decisión
-    // con aviso es solo del cierre MANUAL). Se purgan
-    // únicamente los 'subido' (su imagen ya está en el
-    // servidor) y sus archivos; el resto de la carpeta
-    // no se toca.
-    if (conservarComprobantesPendientes) {
-      try {
-        final subidos = await d.query('comprobantes_pago',
-            columns: ['ruta_local'], where: "estado = 'subido'");
-        for (final f in subidos) {
-          final ruta = (f['ruta_local'] as String?) ?? '';
-          if (ruta.isEmpty) continue;
-          // F-24: el archivo se borra tras el commit.
-          archivosTrasCommit.add(ruta);
-        }
-        n += await d.delete('comprobantes_pago',
-            where: "estado = 'subido'");
-        await d.insert(
-            'meta', {'k': 'wm_comprobantes_pago', 'v': '0'},
-            conflictAlgorithm: ConflictAlgorithm.replace);
-      } catch (_) {}
-    } else {
-      // A-02: los ARCHIVOS de comprobantes (documents/comprobantes/)
-      // son fotos de transferencias: tampoco pueden quedar en un
-      // teléfono compartido tras cerrar sesión.
-      // F-24: el borrado del directorio va tras el commit
-      // (marca para el finally de la envoltura).
-      borrarDirectorioComprobantes = true;
-    }
-    // 1.32 (F-24 ampliación iv): la purga borra también
-    // los SELLOS de sincronización en meta — último OK
-    // (sync/pull/push), el server_seq y la calibración de
-    // hora contra el servidor: sobre un espejo recién
-    // vaciado, la UI no puede seguir pintando «al día»
-    // con la foto del usuario anterior. (La misma limpieza
-    // debe hacerla la importación de respaldo al terminar:
-    // LocalDb.limpiarSellosSyncEnMeta queda como puerta
-    // única para ambos caminos.)
-    await limpiarSellosSyncEnMeta(d);
-    // borradores y plantillas viven en SharedPreferences (perfil.dart);
-    // se purgan desde AuthService.signOut.
+        // 1.32 (F-24 ampliación iv): la purga borra también
+        // los SELLOS de sincronización en meta — último OK
+        // (sync/pull/push), el server_seq y la calibración de
+        // hora contra el servidor: sobre un espejo recién
+        // vaciado, la UI no puede seguir pintando «al día»
+        // con la foto del usuario anterior. (La misma limpieza
+        // debe hacerla la importación de respaldo al terminar:
+        // LocalDb.limpiarSellosSyncEnMeta queda como puerta
+        // única para ambos caminos.)
+        await limpiarSellosSyncEnMeta(d);
+        // borradores y plantillas viven en SharedPreferences (perfil.dart);
+        // se purgan desde AuthService.signOut.
         return n;
       });
     } finally {
@@ -9805,8 +9644,7 @@ class LocalDb {
   /// Ahora: `ok:false` = la lectura FALLÓ (el llamador no
   /// debe concluir ausencia); `ok:true, seq:null` = la fila
   /// no existe; `ok:true, seq:n` = su sync_seq local.
-  Future<({bool ok, int? seq})> seqFilaMirror(
-      String tabla, String rid) async {
+  Future<({bool ok, int? seq})> seqFilaMirror(String tabla, String rid) async {
     final d = await db;
     try {
       final id = int.tryParse(rid) ?? rid;
@@ -9844,16 +9682,13 @@ class LocalDb {
       for (final rid in rids) int.tryParse(rid) ?? rid,
     ];
     for (var i = 0; i < claves.length; i += 400) {
-      final lote = claves.sublist(
-          i, i + 400 > claves.length ? claves.length : i + 400);
+      final lote =
+          claves.sublist(i, i + 400 > claves.length ? claves.length : i + 400);
       final ph = List.filled(lote.length, '?').join(',');
       final rows = await d.query(tabla,
-          columns: ['id', 'sync_seq'],
-          where: 'id IN ($ph)',
-          whereArgs: lote);
+          columns: ['id', 'sync_seq'], where: 'id IN ($ph)', whereArgs: lote);
       for (final r in rows) {
-        salida['${r['id']}'] =
-            (r['sync_seq'] as num?)?.toInt() ?? 0;
+        salida['${r['id']}'] = (r['sync_seq'] as num?)?.toInt() ?? 0;
       }
     }
     return salida;
@@ -9921,8 +9756,7 @@ class LocalDb {
       {bool conservarComprobantesPendientes = false}) async {
     try {
       await LocalDb.instance.purgarDatosSensibles(
-          conservarComprobantesPendientes:
-              conservarComprobantesPendientes);
+          conservarComprobantesPendientes: conservarComprobantesPendientes);
     } catch (_) {}
     // 1.29 (Oleada 8, FB-23): la caché de «Actividad en la
     // app de clientes» es del dueño y no debe quedar legible
@@ -9956,7 +9790,9 @@ class LocalDb {
     final d = await db;
     try {
       final rows = await d.query('meta',
-          columns: ['k'], where: 'k LIKE ? AND v != ?', whereArgs: ['$prefijo%', '']);
+          columns: ['k'],
+          where: 'k LIKE ? AND v != ?',
+          whereArgs: ['$prefijo%', '']);
       return [for (final r in rows) '${r['k']}'];
     } catch (_) {
       return [];
@@ -9980,8 +9816,7 @@ class LocalDb {
   }
 
   // -- meta (watermark + ajustes) --------------------------------------
-  Future<void> setMeta(String k, String v,
-      {DatabaseExecutor? executor}) async {
+  Future<void> setMeta(String k, String v, {DatabaseExecutor? executor}) async {
     final d = executor ?? await db;
     await setMetaEn(d, k, v);
   }
@@ -10027,10 +9862,8 @@ class LocalDb {
       String servidorIso, String recibidoIso) async {
     final d = await db;
     await d.transaction((txn) async {
-      await setMeta('server_timestamp_ultimo_sync', servidorIso,
-          executor: txn);
-      await setMeta('server_timestamp_recibido_en', recibidoIso,
-          executor: txn);
+      await setMeta('server_timestamp_ultimo_sync', servidorIso, executor: txn);
+      await setMeta('server_timestamp_recibido_en', recibidoIso, executor: txn);
     });
   }
 
@@ -10053,8 +9886,7 @@ class LocalDb {
 
   /// Marca (o actualiza) la clave como pendiente con [valor]:
   /// un solo INSERT OR REPLACE atómico.
-  Future<void> marcarInfoPublicaPendiente(
-      String clave, String valor) async {
+  Future<void> marcarInfoPublicaPendiente(String clave, String valor) async {
     final d = await db;
     await d.rawInsert(
         'INSERT OR REPLACE INTO info_publica_pendiente '
@@ -10066,8 +9898,8 @@ class LocalDb {
   /// sin escritura asociada.
   Future<Map<String, String>> infoPublicaPendientes() async {
     final d = await db;
-    final rows = await d.query('info_publica_pendiente',
-        columns: ['clave', 'valor']);
+    final rows =
+        await d.query('info_publica_pendiente', columns: ['clave', 'valor']);
     return {
       for (final r in rows) '${r['clave']}': '${r['valor']}',
     };
@@ -10079,8 +9911,7 @@ class LocalDb {
   /// este — cambió el valor mientras la RPC estaba en vuelo, el
   /// DELETE afecta 0 filas y la marca nueva SOBREVIVE. Devuelve
   /// cuántas filas se borraron (0 o 1).
-  Future<int> limpiarInfoPublicaPendiente(
-      String clave, String valor) async {
+  Future<int> limpiarInfoPublicaPendiente(String clave, String valor) async {
     final d = await db;
     return d.rawDelete(
         'DELETE FROM info_publica_pendiente '
@@ -10179,8 +10010,13 @@ class LocalDb {
     final rows = await d.query('turnos',
         where: 'fecha_turno=? AND turno=? AND telegram_id=? AND '
             'estado IN (?,?)',
-        whereArgs: [fechaTurno, turno, telegramId,
-            'abierto_local', 'abierto_sincronizado'],
+        whereArgs: [
+          fechaTurno,
+          turno,
+          telegramId,
+          'abierto_local',
+          'abierto_sincronizado'
+        ],
         limit: 1);
     return rows.isEmpty ? null : rows.first;
   }
@@ -10199,8 +10035,12 @@ class LocalDb {
     final rows = await d.query('turnos',
         where: 'fecha_turno=? AND telegram_id=? AND '
             'estado IN (?,?)',
-        whereArgs: [fechaTurno, telegramId,
-            'abierto_local', 'abierto_sincronizado'],
+        whereArgs: [
+          fechaTurno,
+          telegramId,
+          'abierto_local',
+          'abierto_sincronizado'
+        ],
         orderBy: 'rowid DESC',
         limit: 1);
     return rows.isEmpty ? null : rows.first;
@@ -10270,8 +10110,7 @@ class LocalDb {
   Future<void> iniciarMantenimiento() async {
     try {
       final f = await _archivoMantenimiento();
-      await f.writeAsString(
-          ahoraUtcReal().toIso8601String());
+      await f.writeAsString(ahoraUtcReal().toIso8601String());
     } catch (_) {}
   }
 
@@ -10301,8 +10140,7 @@ class LocalDb {
   /// Comprobantes de transferencia aún sin subir.
   Future<int> contarComprobantesPendientes() async {
     final d = await db;
-    final r = await d.rawQuery(
-        "SELECT COUNT(*) c FROM comprobantes_pago "
+    final r = await d.rawQuery("SELECT COUNT(*) c FROM comprobantes_pago "
         "WHERE estado = 'pendiente'");
     return (r.first['c'] as int?) ?? 0;
   }
@@ -10314,8 +10152,7 @@ class LocalDb {
   /// salvaguarda previa a importar un respaldo.
   Future<int> contarFotosSinSubir() async {
     final d = await db;
-    final r = await d.rawQuery(
-        "SELECT COUNT(*) c FROM fotos_cola "
+    final r = await d.rawQuery("SELECT COUNT(*) c FROM fotos_cola "
         "WHERE estado <> 'completada'");
     return (r.first['c'] as int?) ?? 0;
   }
@@ -10332,8 +10169,7 @@ class LocalDb {
   /// el aviso previo debe contarlo.
   Future<int> contarComprobantesSinSubir() async {
     final d = await db;
-    final r = await d.rawQuery(
-        "SELECT COUNT(*) c FROM comprobantes_pago "
+    final r = await d.rawQuery("SELECT COUNT(*) c FROM comprobantes_pago "
         "WHERE estado IN ('pendiente', 'error')");
     return (r.first['c'] as int?) ?? 0;
   }
@@ -10347,8 +10183,7 @@ class LocalDb {
   /// SQLite compararía por tipo y el corte pasaría siempre).
   Future<int> contarFotosSubiendoLeaseVencido() async {
     final d = await db;
-    final ahoraEpoch =
-        DateTime.now().millisecondsSinceEpoch ~/ 1000;
+    final ahoraEpoch = DateTime.now().millisecondsSinceEpoch ~/ 1000;
     final r = await d.rawQuery(
         "SELECT COUNT(*) c FROM fotos_cola "
         "WHERE estado = 'subiendo' AND (lease_hasta IS NULL OR "
@@ -10360,8 +10195,7 @@ class LocalDb {
   /// Fotos de incidencias aún sin subir (pending/retry).
   Future<int> contarFotosIncidenciasPendientes() async {
     final d = await db;
-    final r = await d.rawQuery(
-        "SELECT COUNT(*) c FROM incidencias_fotos "
+    final r = await d.rawQuery("SELECT COUNT(*) c FROM incidencias_fotos "
         "WHERE sync_estado IN ('pending', 'retry')");
     return (r.first['c'] as int?) ?? 0;
   }
@@ -10375,8 +10209,8 @@ class LocalDb {
     final d = await db;
     var n = 0;
     for (final t in ['incidencias_fotos', 'incidencias_local']) {
-      final r = await d.rawQuery(
-          "SELECT COUNT(*) c FROM $t WHERE sync_estado = 'error'");
+      final r = await d
+          .rawQuery("SELECT COUNT(*) c FROM $t WHERE sync_estado = 'error'");
       n += (r.first['c'] as int?) ?? 0;
     }
     return n;
@@ -10423,8 +10257,8 @@ class LocalDb {
     final idsPrivadas = <String>{};
     try {
       for (final t in ['incidencias_local', 'incidencias_mirror']) {
-        final filas = await d.query(t,
-            columns: ['id'], where: "visibilidad='privada'");
+        final filas =
+            await d.query(t, columns: ['id'], where: "visibilidad='privada'");
         for (final f in filas) {
           final id = '${f['id']}';
           if (id.isNotEmpty && id != 'null') idsPrivadas.add(id);
@@ -10433,19 +10267,19 @@ class LocalDb {
     } catch (_) {
       indeterminado = true;
     }
-    const vivos = "estado IN ('pendiente','enviada','error','necesita_revision')";
+    const vivos =
+        "estado IN ('pendiente','enviada','error','necesita_revision')";
     try {
-      final r = await d.rawQuery(
-          'SELECT COUNT(*) c FROM ops_queue WHERE $vivos AND '
-          "tipo IN ('crear_incidencia','editar_incidencia') AND "
-          "json_extract(payload,'\$.visibilidad')='privada'");
+      final r =
+          await d.rawQuery('SELECT COUNT(*) c FROM ops_queue WHERE $vivos AND '
+              "tipo IN ('crear_incidencia','editar_incidencia') AND "
+              "json_extract(payload,'\$.visibilidad')='privada'");
       incidencias += (r.first['c'] as int?) ?? 0;
     } catch (_) {
       indeterminado = true;
     }
     if (idsPrivadas.isNotEmpty) {
-      final marcas =
-          List.filled(idsPrivadas.length, '?').join(',');
+      final marcas = List.filled(idsPrivadas.length, '?').join(',');
       final argsIds = idsPrivadas.toList();
       try {
         final r = await d.rawQuery(
@@ -10550,8 +10384,12 @@ class LocalDb {
     final d = await db;
     return d.query('turnos',
         where: 'telegram_id=? AND fecha_turno<? AND estado IN (?,?)',
-        whereArgs: [telegramId, hoyIso,
-            'abierto_local', 'abierto_sincronizado'],
+        whereArgs: [
+          telegramId,
+          hoyIso,
+          'abierto_local',
+          'abierto_sincronizado'
+        ],
         orderBy: 'fecha_turno DESC');
   }
 
@@ -10570,8 +10408,7 @@ class LocalDb {
     if (tieneIncidencias != null) {
       vals['tiene_incidencias'] = tieneIncidencias;
     }
-    await d.update('turnos', vals,
-        where: 'turno_id=?', whereArgs: [turnoId]);
+    await d.update('turnos', vals, where: 'turno_id=?', whereArgs: [turnoId]);
   }
 
   /// 1.28 (M3-A1): como [marcarEstadoTurno] pero GUARDADO: solo
@@ -10682,8 +10519,7 @@ class LocalDb {
       for (final t in candidatos) {
         final f = '${t['fecha_turno']}';
         final esAnterior = f.compareTo(fechaTurno) < 0 ||
-            (f == fechaTurno &&
-                _ordenTurno('${t['turno']}') < ordenActual);
+            (f == fechaTurno && _ordenTurno('${t['turno']}') < ordenActual);
         if (!esAnterior) continue;
         await marcarEstadoTurnoSi('${t['turno_id']}', 'no_cerrado',
             desde: {'${t['estado']}'}, txn: txn);
@@ -10758,11 +10594,9 @@ class LocalDb {
           [tipo, viejoId]);
       for (final r in rows) {
         try {
-          final p =
-              jsonDecode(r['payload'] as String) as Map<String, dynamic>;
+          final p = jsonDecode(r['payload'] as String) as Map<String, dynamic>;
           p['turno_id'] = nuevoId;
-          n += await d.update(
-              'ops_queue', {'payload': jsonEncode(p)},
+          n += await d.update('ops_queue', {'payload': jsonEncode(p)},
               where: 'op_uuid=?', whereArgs: [r['op_uuid']]);
         } catch (_) {}
       }
@@ -10775,12 +10609,10 @@ class LocalDb {
           orderBy: 'rowid DESC');
       for (final r in rows) {
         try {
-          final p =
-              jsonDecode(r['payload'] as String) as Map<String, dynamic>;
+          final p = jsonDecode(r['payload'] as String) as Map<String, dynamic>;
           if ('${p['turno_id']}' == viejoId) {
             p['turno_id'] = nuevoId;
-            n += await d.update(
-                'ops_queue', {'payload': jsonEncode(p)},
+            n += await d.update('ops_queue', {'payload': jsonEncode(p)},
                 where: 'op_uuid=?', whereArgs: [r['op_uuid']]);
           }
         } catch (_) {}
@@ -10839,16 +10671,15 @@ class LocalDb {
           return nuevas.isNotEmpty;
         }
         if (viejoId == nuevoId) {
-          await txn.update(
-              'turnos', {'turno_id_reconciliado': 1},
+          await txn.update('turnos', {'turno_id_reconciliado': 1},
               where: 'turno_id=?', whereArgs: [viejoId]);
           return true;
         }
         final nuevas = await txn.query('turnos',
             where: 'turno_id=?', whereArgs: [nuevoId], limit: 1);
         if (nuevas.isEmpty) {
-          final n = await txn.update('turnos',
-              {'turno_id': nuevoId, 'turno_id_reconciliado': 1},
+          final n = await txn.update(
+              'turnos', {'turno_id': nuevoId, 'turno_id_reconciliado': 1},
               where: 'turno_id=?', whereArgs: [viejoId]);
           return n > 0;
         }
@@ -10872,16 +10703,13 @@ class LocalDb {
             fusion[k] = perdedora[k];
           }
         }
-        if (((perdedora['tiene_incidencias'] as num?)?.toInt() ?? 0) ==
-            1) {
+        if (((perdedora['tiene_incidencias'] as num?)?.toInt() ?? 0) == 1) {
           fusion['tiene_incidencias'] = 1;
         }
         fusion['turno_id'] = nuevoId;
         fusion['turno_id_reconciliado'] = 1;
-        await txn.delete('turnos',
-            where: 'turno_id=?', whereArgs: [viejoId]);
-        await txn.delete('turnos',
-            where: 'turno_id=?', whereArgs: [nuevoId]);
+        await txn.delete('turnos', where: 'turno_id=?', whereArgs: [viejoId]);
+        await txn.delete('turnos', where: 'turno_id=?', whereArgs: [nuevoId]);
         await txn.insert('turnos', fusion);
         return true;
       });
@@ -10960,14 +10788,13 @@ class LocalDb {
     final ahora = ahoraMs ?? DateTime.now().millisecondsSinceEpoch;
     final timeout = timeoutMs ?? syncLockTimeoutMs;
     // UUID simple sin dependencia externa.
-    final owner =
-        '${ahora}_${DateTime.now().microsecondsSinceEpoch % 1000000}';
+    final owner = '${ahora}_${DateTime.now().microsecondsSinceEpoch % 1000000}';
     // v1.3.2 (Argón #18): leer+escribir en una transacción para que dos
     // isolates no adquieran el lock a la vez (carrera).
     try {
       return await d.transaction<String?>((txn) async {
-        final rows = await txn
-            .query('meta', where: 'k = ?', whereArgs: ['sync_lock']);
+        final rows =
+            await txn.query('meta', where: 'k = ?', whereArgs: ['sync_lock']);
         if (rows.isNotEmpty) {
           final v = '${rows.first['v']}';
           // Formato: "timestamp:owner". Compatibilidad con locks viejos.
@@ -10998,8 +10825,8 @@ class LocalDb {
       final d = await db;
       final ahora = ahoraMs ?? DateTime.now().millisecondsSinceEpoch;
       return await d.transaction<bool>((txn) async {
-        final rows = await txn
-            .query('meta', where: 'k = ?', whereArgs: ['sync_lock']);
+        final rows =
+            await txn.query('meta', where: 'k = ?', whereArgs: ['sync_lock']);
         if (rows.isEmpty) return false;
         final v = '${rows.first['v']}';
         if (!v.endsWith(':$owner')) return false; // ya no es mío
@@ -11022,8 +10849,7 @@ class LocalDb {
       // borrara el lock recién adquirido por otro. GLOB es exacto
       // (sin comodines en el owner: solo dígitos y '_').
       await d.delete('meta',
-          where: 'k = ? AND v GLOB ?',
-          whereArgs: ['sync_lock', '*:$owner']);
+          where: 'k = ? AND v GLOB ?', whereArgs: ['sync_lock', '*:$owner']);
     } catch (_) {}
   }
 
@@ -11093,8 +10919,8 @@ class LocalDb {
     int? ahoraEpochSeg,
   }) async {
     final d = await db;
-    final ahora = ahoraEpochSeg ??
-        DateTime.now().millisecondsSinceEpoch ~/ 1000;
+    final ahora =
+        ahoraEpochSeg ?? DateTime.now().millisecondsSinceEpoch ~/ 1000;
     final corte = ahora - antiguedad.inSeconds;
     return d.rawUpdate(
         "UPDATE incidencias_fotos SET sync_estado = 'retry', "
@@ -11440,13 +11266,12 @@ class LocalDb {
   /// el entrenador, las del Grupo 1 salen del cálculo: nunca
   /// bajan a su teléfono, así que su watermark quedaría
   /// congelado y el mínimo diría «faltan datos» para siempre.
-  static List<String> tablasConWatermarkParaRol(bool esAdmin) =>
-      esAdmin
-          ? tablasConWatermark
-          : [
-              for (final t in tablasConWatermark)
-                if (!tablasProhibidasEntrenador.contains(t)) t,
-            ];
+  static List<String> tablasConWatermarkParaRol(bool esAdmin) => esAdmin
+      ? tablasConWatermark
+      : [
+          for (final t in tablasConWatermark)
+            if (!tablasProhibidasEntrenador.contains(t)) t,
+        ];
 
   /// 1.32 (O2F2S, síntesis AP-2): siembra/materialización
   /// de los cursores `wm_<t>` de TODOS los espejos (toda
@@ -11478,7 +11303,10 @@ class LocalDb {
       if (ya.isNotEmpty) continue;
       await db.insert(
           'meta',
-          {'k': clave, 'v': CatalogoEspejos.heredaGlobal(nombre) ? '$global' : '0'},
+          {
+            'k': clave,
+            'v': CatalogoEspejos.heredaGlobal(nombre) ? '$global' : '0'
+          },
           conflictAlgorithm: ConflictAlgorithm.ignore);
     }
   }
@@ -11516,8 +11344,8 @@ class LocalDb {
   /// (confirmadas localmente que el servidor no enumera).
   Future<int> contarMirrorConfirmadas(String tabla) async {
     final d = await db;
-    final r = await d.rawQuery(
-        'SELECT COUNT(*) AS n FROM "$tabla" WHERE sync_seq > 0');
+    final r = await d
+        .rawQuery('SELECT COUNT(*) AS n FROM "$tabla" WHERE sync_seq > 0');
     return (r.first['n'] as num?)?.toInt() ?? 0;
   }
 
@@ -11622,8 +11450,8 @@ class LocalDb {
 
   Future<List<Map<String, dynamic>>> listarRecordatorios() async {
     final d = await db;
-    final locales = await d.query('recordatorio_config',
-        orderBy: 'creada_ts ASC');
+    final locales =
+        await d.query('recordatorio_config', orderBy: 'creada_ts ASC');
     // Fase A 2026-10-25 (G2): fusionar con el espejo bajado
     // (sync_recordatorio_config): lo creado/disparado en otro
     // teléfono aparece aquí. Si el espejo aún no existe (BD de
@@ -11633,8 +11461,7 @@ class LocalDb {
       espejo = await allMirror('espejo_recordatorio_config');
     } catch (_) {}
     return fusionarRecordatorios(
-        locales.map((r) => Map<String, dynamic>.from(r)).toList(),
-        espejo);
+        locales.map((r) => Map<String, dynamic>.from(r)).toList(), espejo);
   }
 
   /// PURO (testeable sin BD): fusiona la tabla local de
@@ -11650,8 +11477,7 @@ class LocalDb {
   /// pantalla lo mostraría como «pausado» aunque el usuario lo
   /// eliminó en otro teléfono).
   static List<Map<String, dynamic>> fusionarRecordatorios(
-      List<Map<String, dynamic>> locales,
-      List<Map<String, dynamic>> espejo) {
+      List<Map<String, dynamic>> locales, List<Map<String, dynamic>> espejo) {
     final porId = <String, Map<String, dynamic>>{};
     for (final l in locales) {
       porId['${l['id']}'] = Map<String, dynamic>.from(l);
@@ -11672,8 +11498,7 @@ class LocalDb {
         'tipo': '${e['tipo'] ?? ''}',
         'alcance': '${e['alcance'] ?? 'solo_mio'}',
         'target_key': '${e['target_key'] ?? 'todos'}',
-        'dias_anticipacion':
-            (e['dias_anticipacion'] as num?)?.toInt() ?? 3,
+        'dias_anticipacion': (e['dias_anticipacion'] as num?)?.toInt() ?? 3,
         'fecha_fija': e['fecha_fija'],
         'frecuencia': '${e['frecuencia'] ?? 'ninguna'}',
         'activa': e['activa'] == true || e['activa'] == 1
@@ -11698,8 +11523,7 @@ class LocalDb {
       porId[id] = norm;
     }
     final out = porId.values.toList()
-      ..sort((a, b) =>
-          '${a['creada_ts']}'.compareTo('${b['creada_ts']}'));
+      ..sort((a, b) => '${a['creada_ts']}'.compareTo('${b['creada_ts']}'));
     return out;
   }
 
@@ -11710,13 +11534,11 @@ class LocalDb {
         conflictAlgorithm: ConflictAlgorithm.replace);
   }
 
-  Future<void> borrarRecordatorio(String id,
-      {DatabaseExecutor? txn}) async {
+  Future<void> borrarRecordatorio(String id, {DatabaseExecutor? txn}) async {
     // 1.22 R-6: ejecutor inyectable para borrar dentro de la
     // misma transacción que encola la op de borrado.
     final ex = txn ?? await db;
-    await ex.delete('recordatorio_config',
-        where: 'id = ?', whereArgs: [id]);
+    await ex.delete('recordatorio_config', where: 'id = ?', whereArgs: [id]);
   }
 
   Future<void> marcarRecordatorioDisparadoMasivo(
@@ -11774,16 +11596,14 @@ class LocalDb {
   /// (~30 por pasada, y la pasada corre al arrancar, tras
   /// cada sync y tras cada mutación): con esto se carga
   /// el conjunto una vez y se evalúa en memoria.
-  Future<Set<String>> disparosRecordatoriosDelDia(
-      String fechaHabana) async {
+  Future<Set<String>> disparosRecordatoriosDelDia(String fechaHabana) async {
     final d = await db;
     final rows = await d.query('recordatorio_disparos_log',
         columns: ['recordatorio_id', 'target_key'],
         where: 'fecha_habana = ?',
         whereArgs: [fechaHabana]);
     return {
-      for (final r in rows)
-        '${r['recordatorio_id']}|${r['target_key']}',
+      for (final r in rows) '${r['recordatorio_id']}|${r['target_key']}',
     };
   }
 
@@ -11804,8 +11624,8 @@ class LocalDb {
   /// rechazo; la fila aplicada se conserva (es el libro local).
   Future<void> eliminarEntregaEfectivoPorOp(String opUuid) async {
     final d = await db;
-    await d.delete('entregas_efectivo',
-        where: 'op_uuid=?', whereArgs: [opUuid]);
+    await d
+        .delete('entregas_efectivo', where: 'op_uuid=?', whereArgs: [opUuid]);
   }
 
   /// 1.37 (H4-B1): restaura la fila local de una recogida
@@ -11819,8 +11639,7 @@ class LocalDb {
   /// el registro ya no existe o murió. [txn]: ejecutor
   /// inyectable (PF-6) para el embudo de descarte
   /// resolverEfectosOpMuerta.
-  Future<void> restaurarEntregaEfectivoDesdeEspejo(
-      String entregaOpUuid,
+  Future<void> restaurarEntregaEfectivoDesdeEspejo(String entregaOpUuid,
       {DatabaseExecutor? txn}) async {
     final d = txn ?? await db;
     Map<String, dynamic>? espejo;
@@ -11869,18 +11688,15 @@ class LocalDb {
                 ? jsonDecode(raw) as Map<String, dynamic>
                 : (raw as Map?)?.cast<String, dynamic>();
             if (payload != null) {
-              final fechaHora =
-                  '${payload['fecha_hora_havana'] ?? ''}';
+              final fechaHora = '${payload['fecha_hora_havana'] ?? ''}';
               await d.insert(
                 'entregas_efectivo',
                 {
                   'op_uuid': entregaOpUuid,
-                  'entrenador_telegram_id': normalizarTelegramId(
-                      payload['entrenador_id']),
+                  'entrenador_telegram_id':
+                      normalizarTelegramId(payload['entrenador_id']),
                   'monto_entregado':
-                      (payload['monto_entregado'] as num?)
-                              ?.toDouble() ??
-                          0,
+                      (payload['monto_entregado'] as num?)?.toDouble() ?? 0,
                   'fecha_habana': fechaHora.length >= 10
                       ? fechaHora.substring(0, 10)
                       : fechaHora,
@@ -11920,14 +11736,12 @@ class LocalDb {
         'op_uuid': entregaOpUuid,
         'entrenador_telegram_id':
             normalizarTelegramId(espejo['entrenador_telegram_id']),
-        'monto_entregado':
-            (espejo['monto_entregado'] as num?)?.toDouble() ?? 0,
+        'monto_entregado': (espejo['monto_entregado'] as num?)?.toDouble() ?? 0,
         'fecha_habana': '${espejo['fecha_habana'] ?? ''}',
         'autor_dueno_id': espejo['autor_dueno_id'],
         'creada_ts': '${espejo['creada_ts'] ?? ''}',
         'op_ids_json': espejo['op_ids_json'],
-        'resto_sin_ids':
-            (espejo['resto_sin_ids'] as num?)?.toDouble(),
+        'resto_sin_ids': (espejo['resto_sin_ids'] as num?)?.toDouble(),
         // 1.38 (recogida USD): la fila restaurada conserva
         // la moneda del espejo (sin clave = 'CUP', el libro
         // anterior a la pieza).
@@ -12039,8 +11853,7 @@ class LocalDb {
     var payloadFinal = payload;
     if (tipo == 'ajuste' && payload['clave'] is String) {
       payloadFinal = Map<String, dynamic>.from(payload);
-      payloadFinal['clave'] =
-          normalizarClaveAjuste(payload['clave'] as String);
+      payloadFinal['clave'] = normalizarClaveAjuste(payload['clave'] as String);
     }
     // v1.2.5 (D13): idempotente ante doble-tap. Si el op_uuid ya existe,
     // no se duplica (el servidor además valida por payload_hash).
@@ -12055,7 +11868,8 @@ class LocalDb {
       'tipo': tipo,
       'payload': jsonEncode(payloadFinal),
       'estado': 'pendiente',
-      'creada_ts': isoHabana(ahoraHabana()), // v1.3.4 (Argón): creada_ts normalizada a Habana
+      'creada_ts': isoHabana(
+          ahoraHabana()), // v1.3.4 (Argón): creada_ts normalizada a Habana
       'foto_path': fotoPath,
       'user_id': userId,
       'telegram_id': telegramId,
@@ -12126,10 +11940,7 @@ class LocalDb {
     final d = await db;
     await d.transaction((txn) async {
       await queueOp(
-          opUuid: opUuid,
-          tipo: 'eliminar_cliente',
-          payload: payload,
-          txn: txn);
+          opUuid: opUuid, tipo: 'eliminar_cliente', payload: payload, txn: txn);
       // Estricto: si el marcado no puede aplicarse, revienta
       // y la transacción revierte el encolado (contrato 1.23;
       // la tolerancia A3 no aplica a este camino atómico).
@@ -12206,8 +12017,8 @@ class LocalDb {
         await txn.insert(tabla, datosFinal,
             conflictAlgorithm: ConflictAlgorithm.replace);
       } else {
-        await txn.update(tabla, datosFinal,
-            where: 'id = ?', whereArgs: [whereId]);
+        await txn
+            .update(tabla, datosFinal, where: 'id = ?', whereArgs: [whereId]);
       }
       // Encolado idempotente (mismo criterio que queueOp)
       final yaExiste = await txn.query('ops_queue',
@@ -12235,10 +12046,7 @@ class LocalDb {
   Future<String?> getConfigNegocio(String clave) async {
     final d = await db;
     final rows = await d.query('config_negocio',
-        columns: ['valor'],
-        where: 'clave = ?',
-        whereArgs: [clave],
-        limit: 1);
+        columns: ['valor'], where: 'clave = ?', whereArgs: [clave], limit: 1);
     if (rows.isEmpty) return null;
     return rows.first['valor'] as String?;
   }
@@ -12292,26 +12100,22 @@ class LocalDb {
         limit: 1);
     final versionPrevia =
         prev.isEmpty ? 0 : (prev.first['version'] as num?)?.toInt() ?? 1;
-    final cambiaValor =
-        prev.isEmpty || prev.first['valor'] != valor;
+    final cambiaValor = prev.isEmpty || prev.first['valor'] != valor;
     await d.insert(
       'config_negocio',
       {
         'clave': clave,
         'valor': valor,
-        'actualizado_en':
-            isoHabana(ahoraHabana()), // v1.3.4 (Argón)
+        'actualizado_en': isoHabana(ahoraHabana()), // v1.3.4 (Argón)
         'actualizado_por': actualizadoPor,
-        'sync_estado':
-            actualizadoPor == 'dueno' ? 'pending' : 'synced',
+        'sync_estado': actualizadoPor == 'dueno' ? 'pending' : 'synced',
         'version': cambiaValor ? versionPrevia + 1 : versionPrevia,
       },
       conflictAlgorithm: ConflictAlgorithm.replace,
     );
   }
 
-  Future<List<Map<String, dynamic>>> pendingOps(
-      {DatabaseExecutor? txn}) async {
+  Future<List<Map<String, dynamic>>> pendingOps({DatabaseExecutor? txn}) async {
     // 1.22 PF-6: ejecutor inyectable (ver allMirror).
     final d = txn ?? await db;
     return d.query('ops_queue',
@@ -12355,8 +12159,7 @@ class LocalDb {
   Future<List<Map<String, dynamic>>> opsDeTipo(String tipo,
       {List<String>? estados}) async {
     final d = await db;
-    final lista = estados ??
-        const ['pendiente', 'enviada', 'aplicada'];
+    final lista = estados ?? const ['pendiente', 'enviada', 'aplicada'];
     final marcas = List.filled(lista.length, '?').join(', ');
     return d.query('ops_queue',
         where: 'tipo = ? AND estado IN ($marcas)',
@@ -12428,15 +12231,12 @@ class LocalDb {
       );
       for (final op in ops) {
         try {
-          final p = jsonDecode(op['payload'] as String)
-              as Map<String, dynamic>;
+          final p = jsonDecode(op['payload'] as String) as Map<String, dynamic>;
           if ((p['cliente_id'] as num?)?.toInt() != clienteId) {
             continue;
           }
-          final ts =
-              DateTime.tryParse(op['creada_ts'] as String? ?? '');
-          if (ts != null &&
-              (tsEliminar == null || ts.isAfter(tsEliminar))) {
+          final ts = DateTime.tryParse(op['creada_ts'] as String? ?? '');
+          if (ts != null && (tsEliminar == null || ts.isAfter(tsEliminar))) {
             tsEliminar = ts;
           }
         } catch (_) {}
@@ -12506,9 +12306,7 @@ class LocalDb {
     final d = await db;
     final ph = List.filled(uuids.length, '?').join(',');
     return d.query('ops_queue',
-        where: 'op_uuid IN ($ph)',
-        whereArgs: uuids,
-        orderBy: 'creada_ts DESC');
+        where: 'op_uuid IN ($ph)', whereArgs: uuids, orderBy: 'creada_ts DESC');
   }
 
   /// v1.5.0 (Bloque G): filas de la cola de UN tipo de op, de la
@@ -12550,7 +12348,8 @@ class LocalDb {
     final update = <String, Object?>{'estado': estado, 'error': error};
     // v1.3.1 (E4): registrar cuándo se envió para el reset de 'enviada'.
     if (estado == 'enviada') {
-      update['enviada_ts'] = isoHabana(ahoraHabana()); // v1.3.4 (Argón): formato Habana para la poda
+      update['enviada_ts'] = isoHabana(
+          ahoraHabana()); // v1.3.4 (Argón): formato Habana para la poda
     }
     if (estado == 'rechazada') {
       // 1.23 (auditoría extra #6, delta panel A1): compensación
@@ -12566,7 +12365,8 @@ class LocalDb {
       await d.transaction((txn) async {
         final rows = await txn.query('ops_queue',
             columns: ['tipo', 'payload'],
-            where: 'op_uuid=?', whereArgs: [opUuid]);
+            where: 'op_uuid=?',
+            whereArgs: [opUuid]);
         // 1.28 (M1-A1): una op ya 'aplicada' NO regresa a
         // 'rechazada' (mismo candado que el camino genérico).
         // La compensación solo corre si la transición OCURRIÓ:
@@ -12574,8 +12374,7 @@ class LocalDb {
         // SÍ se aplicó en el servidor y desmarcar el pago lo
         // resucitaría localmente.
         final tocadas = await txn.update('ops_queue', update,
-            where: "op_uuid=? AND estado != 'aplicada'",
-            whereArgs: [opUuid]);
+            where: "op_uuid=? AND estado != 'aplicada'", whereArgs: [opUuid]);
         if (tocadas > 0 &&
             rows.isNotEmpty &&
             rows.first['tipo'] == 'anular_pago') {
@@ -12597,12 +12396,11 @@ class LocalDb {
     // 'enviada' y re-subirla; la guarda vive en el UPDATE para
     // que valga aunque el llamador sea el zombi.
     if (estado == 'aplicada') {
-      await d.update('ops_queue', update,
-          where: 'op_uuid=?', whereArgs: [opUuid]);
+      await d
+          .update('ops_queue', update, where: 'op_uuid=?', whereArgs: [opUuid]);
     } else {
       await d.update('ops_queue', update,
-          where: "op_uuid=? AND estado != 'aplicada'",
-          whereArgs: [opUuid]);
+          where: "op_uuid=? AND estado != 'aplicada'", whereArgs: [opUuid]);
     }
   }
 
@@ -12624,8 +12422,7 @@ class LocalDb {
   }) async {
     final d = await db;
     await d.transaction((txn) async {
-      await txn.update(
-          'ops_queue', {'estado': 'aplicada', 'error': null},
+      await txn.update('ops_queue', {'estado': 'aplicada', 'error': null},
           where: 'op_uuid=?', whereArgs: [opUuid]);
       // 1.32 (O2F2S, adjudicación F-16, de R3#10): la
       // confirmación deja enviada_ts si la op nunca pasó
@@ -12638,30 +12435,26 @@ class LocalDb {
           'WHERE op_uuid = ?',
           [isoHabana(ahoraHabana()), opUuid]);
       if (resultadoJson != null) {
-        await txn.update(
-            'ops_queue', {'resultado_servidor': resultadoJson},
+        await txn.update('ops_queue', {'resultado_servidor': resultadoJson},
             where: 'op_uuid=?', whereArgs: [opUuid]);
       }
       if (incidenciaId != null) {
         // Réplica sobre txn de marcarIncidenciaSincronizada.
         await txn.update(
-            'incidencias_local',
-            {'sincronizada': 1, 'sync_estado': 'synced'},
-            where: 'id=?',
-            whereArgs: [incidenciaId]);
+            'incidencias_local', {'sincronizada': 1, 'sync_estado': 'synced'},
+            where: 'id=?', whereArgs: [incidenciaId]);
       }
       if (tablaOptimista != null) {
         // Réplica sobre txn de limpiarOptimista.
         final filas = await txn.query(tablaOptimista,
-            where: 'id < 0 AND data LIKE ?',
-            whereArgs: ['%$opUuid%']);
+            where: 'id < 0 AND data LIKE ?', whereArgs: ['%$opUuid%']);
         for (final r in filas) {
           try {
-            final data = jsonDecode(r['data'] as String)
-                as Map<String, dynamic>;
+            final data =
+                jsonDecode(r['data'] as String) as Map<String, dynamic>;
             if (data['op_uuid'] == opUuid) {
-              await txn.delete(tablaOptimista,
-                  where: 'id=?', whereArgs: [r['id']]);
+              await txn
+                  .delete(tablaOptimista, where: 'id=?', whereArgs: [r['id']]);
             }
           } catch (_) {}
         }
@@ -12707,8 +12500,7 @@ class LocalDb {
         where: 'op_uuid=?',
         whereArgs: [opUuid]);
     if (resultadoJson != null) {
-      await txn.update(
-          'ops_queue', {'resultado_servidor': resultadoJson},
+      await txn.update('ops_queue', {'resultado_servidor': resultadoJson},
           where: 'op_uuid=?', whereArgs: [opUuid]);
     }
   }
@@ -12760,11 +12552,8 @@ class LocalDb {
     await d.transaction((txn) async {
       await _marcarOpResueltaEn(txn, opUuid,
           motivo: motivo, resultadoJson: resultadoJson, revision: revision);
-      await txn.update(
-          'incidencias_comentarios',
-          {'sync_estado': 'error'},
-          where: 'id=?',
-          whereArgs: [comentarioId]);
+      await txn.update('incidencias_comentarios', {'sync_estado': 'error'},
+          where: 'id=?', whereArgs: [comentarioId]);
     });
   }
 
@@ -12808,15 +12597,13 @@ class LocalDb {
   /// - Permanente/validación -> 'necesita_revision' directo (no reintenta).
   /// - Auth -> estado 'error' sin backoff (lo maneja el flujo de sesión).
   /// Retorna el código de error clasificado.
-  Future<String> bumpOp(String opUuid, Object error,
-      {int? httpStatus}) async {
+  Future<String> bumpOp(String opUuid, Object error, {int? httpStatus}) async {
     final d = await db;
     final ec = clasificarError(error, httpStatus: httpStatus);
     final rows = await d.query('ops_queue',
         columns: ['intentos'], where: 'op_uuid=?', whereArgs: [opUuid]);
-    final intentos = rows.isEmpty
-        ? 0
-        : ((rows.first['intentos'] as int?) ?? 0) + 1;
+    final intentos =
+        rows.isEmpty ? 0 : ((rows.first['intentos'] as int?) ?? 0) + 1;
     String estado;
     String? proximo;
     // 1.39 (Argón GSYNC-TOTAL GS-08, pata 2): la BD
@@ -12828,13 +12615,13 @@ class LocalDb {
     // _bumpConReversion deshacía su reflejo optimista. El
     // resto de TipoErrorSync.local (disco lleno, BD
     // corrupta) NO es reintentable: no se cura esperando.
-    if (ec.tipo == TipoErrorSync.transitorio ||
-        ec.codigo == 'bd_bloqueada') {
+    if (ec.tipo == TipoErrorSync.transitorio || ec.codigo == 'bd_bloqueada') {
       if (intentos >= maxIntentosTransitorio) {
         estado = 'necesita_revision';
       } else {
         estado = 'error';
-        proximo = isoHabana(ahoraHabana().add(backoffReintento(intentos))); // v1.3.4 (Argón)
+        proximo = isoHabana(
+            ahoraHabana().add(backoffReintento(intentos))); // v1.3.4 (Argón)
       }
     } else if (ec.tipo == TipoErrorSync.auth) {
       // Ajuste 2 de reservas (cola 1.20; conecta con H-14):
@@ -12845,9 +12632,8 @@ class LocalDb {
       // el transitorio pasa a revisión: la tarjeta se
       // libera y la op queda visible en la cola (bloqueadas)
       // para reintentarla tras recuperar la sesión.
-      estado = intentos >= maxIntentosTransitorio
-          ? 'necesita_revision'
-          : 'error';
+      estado =
+          intentos >= maxIntentosTransitorio ? 'necesita_revision' : 'error';
     } else {
       estado = 'necesita_revision';
     }
@@ -12891,8 +12677,7 @@ class LocalDb {
   /// Premios hacía una consulta por vale, en serie, tras
   /// cada carga: con el historial creciendo, abrir
   /// Premios se resentía sin necesidad.
-  Future<Map<String, String?>> estadosOps(
-      List<String> opUuids) async {
+  Future<Map<String, String?>> estadosOps(List<String> opUuids) async {
     if (opUuids.isEmpty) return const {};
     final d = await db;
     final huecos = List.filled(opUuids.length, '?').join(',');
@@ -12933,8 +12718,7 @@ class LocalDb {
   /// estado vivo. Devuelve cuántas despertaron.
   Future<int> despertarOpsPausadas() async {
     final d = await db;
-    return d.rawUpdate(
-        'UPDATE ops_queue SET proximo_reintento = NULL '
+    return d.rawUpdate('UPDATE ops_queue SET proximo_reintento = NULL '
         "WHERE estado IN ('pendiente', 'enviada', 'error') "
         "AND resultado_servidor LIKE '%ACCESO_PAUSADO%'");
   }
@@ -12953,8 +12737,7 @@ class LocalDb {
     final d = await db;
     if (userId == null) {
       return d.query('ops_queue',
-          where: "estado='necesita_revision'",
-          orderBy: 'creada_ts ASC');
+          where: "estado='necesita_revision'", orderBy: 'creada_ts ASC');
     }
     return d.query('ops_queue',
         where: "estado='necesita_revision' AND user_id = ?",
@@ -12985,10 +12768,8 @@ class LocalDb {
     // fuera de Cuba el corte se desplazaría horas enteras. Es un
     // instante, no una fecha de negocio: no viola la regla de
     // hora Habana para lógica/payloads.
-    final ahoraEpoch =
-        DateTime.now().millisecondsSinceEpoch ~/ 1000;
-    final where = StringBuffer(
-        "estado IN ('pendiente','error')");
+    final ahoraEpoch = DateTime.now().millisecondsSinceEpoch ~/ 1000;
+    final where = StringBuffer("estado IN ('pendiente','error')");
     final args = <dynamic>[];
     if (!forzar) {
       where.write(' AND (proximo_reintento IS NULL OR '
@@ -13135,11 +12916,11 @@ class LocalDb {
       // joven como la más vieja. Misma regla que
       // pendientesParaEnvio y la poda de aplicadas; rowid
       // desempata en el mismo instante.
-      final r = await d.rawQuery(
-          'SELECT creada_ts m FROM ops_queue WHERE estado IN '
-          "('pendiente', 'enviada', 'error') "
-          "ORDER BY CAST(strftime('%s', creada_ts) AS INTEGER) ASC, "
-          'rowid ASC LIMIT 1');
+      final r =
+          await d.rawQuery('SELECT creada_ts m FROM ops_queue WHERE estado IN '
+              "('pendiente', 'enviada', 'error') "
+              "ORDER BY CAST(strftime('%s', creada_ts) AS INTEGER) ASC, "
+              'rowid ASC LIMIT 1');
       if (r.isEmpty) return null;
       final m = r.first['m'];
       if (m is! String || m.isEmpty) return null;
@@ -13160,9 +12941,9 @@ class LocalDb {
   /// dos `liquidar_caja` rechazadas con motivo correcto).
   Future<int> countOpsFallidas() async {
     final d = await db;
-    final r = await d.rawQuery(
-        'SELECT COUNT(*) c FROM ops_queue WHERE estado IN '
-        "('error', 'necesita_revision')");
+    final r =
+        await d.rawQuery('SELECT COUNT(*) c FROM ops_queue WHERE estado IN '
+            "('error', 'necesita_revision')");
     var n = Sqflite.firstIntValue(r) ?? 0;
     n += (await opsRechazadasSinReconocer()).length;
     return n;
@@ -13213,14 +12994,16 @@ class LocalDb {
   /// Los op_uuid reconocidos hasta hoy (conjunto vacío si la
   /// meta no existe o está dañada: ante la duda, nada se da
   /// por reconocido y todo sigue contando).
-  Future<Set<String>> opsRechazadasReconocidas(
-      {DatabaseExecutor? txn}) async {
+  Future<Set<String>> opsRechazadasReconocidas({DatabaseExecutor? txn}) async {
     try {
       final v = await getMeta(metaOpsRechazadasReconocidas, txn: txn);
       if (v == null || v.isEmpty) return {};
       final l = jsonDecode(v);
       if (l is List) {
-        return {for (final e in l) if (e is String && e.isNotEmpty) e};
+        return {
+          for (final e in l)
+            if (e is String && e.isNotEmpty) e
+        };
       }
     } catch (_) {}
     return {};
@@ -13233,8 +13016,7 @@ class LocalDb {
     final d = await db;
     final reconocidas = await opsRechazadasReconocidas();
     final filas = await d.query('ops_queue',
-        columns: ['op_uuid', 'tipo'],
-        where: "estado = 'rechazada'");
+        columns: ['op_uuid', 'tipo'], where: "estado = 'rechazada'");
     return [
       for (final f in filas)
         if (!reconocidas.contains('${f['op_uuid']}')) f,
@@ -13265,8 +13047,7 @@ class LocalDb {
       if ('${op['estado']}' != 'rechazada') return false;
       final motivo = motivoServidorDeOp(op);
       if (motivo == null) return false;
-      final reconocidas =
-          await opsRechazadasReconocidas(txn: txn);
+      final reconocidas = await opsRechazadasReconocidas(txn: txn);
       if (reconocidas.contains(opUuid)) return true;
       reconocidas.add(opUuid);
       await setMetaEn(
@@ -13326,26 +13107,24 @@ class LocalDb {
       return Sqflite.firstIntValue(r) ?? 0;
     }
 
-    final enRevision = await contar(
-        "SELECT COUNT(*) c FROM ops_queue "
+    final enRevision = await contar("SELECT COUNT(*) c FROM ops_queue "
         "WHERE estado = 'necesita_revision'");
     final rechazadas = (await opsRechazadasSinReconocer()).length;
     final fotosPendientes = await contar(
         "SELECT COUNT(*) c FROM fotos_cola WHERE estado = 'pendiente'");
     final fotosError = await contar(
         "SELECT COUNT(*) c FROM fotos_cola WHERE estado = 'error'");
-    final comprobantesPendientes = await contar(
-        "SELECT COUNT(*) c FROM comprobantes_pago "
-        "WHERE estado = 'pendiente'");
-    final comprobantesError = await contar(
-        "SELECT COUNT(*) c FROM comprobantes_pago "
-        "WHERE estado = 'error'");
-    final incidenciasEnError = await contar(
-            "SELECT COUNT(*) c FROM incidencias_fotos "
-            "WHERE sync_estado = 'error'") +
-        await contar(
-            "SELECT COUNT(*) c FROM incidencias_local "
-            "WHERE sync_estado = 'error'");
+    final comprobantesPendientes =
+        await contar("SELECT COUNT(*) c FROM comprobantes_pago "
+            "WHERE estado = 'pendiente'");
+    final comprobantesError =
+        await contar("SELECT COUNT(*) c FROM comprobantes_pago "
+            "WHERE estado = 'error'");
+    final incidenciasEnError =
+        await contar("SELECT COUNT(*) c FROM incidencias_fotos "
+                "WHERE sync_estado = 'error'") +
+            await contar("SELECT COUNT(*) c FROM incidencias_local "
+                "WHERE sync_estado = 'error'");
     return (
       enRevision: enRevision,
       rechazadasSinReconocer: rechazadas,
@@ -13389,8 +13168,7 @@ class LocalDb {
   /// sección en la pantalla.
   Future<Map<String, int>> conteoPendientesPorTipo() async {
     final d = await db;
-    final filas = await d.rawQuery(
-        'SELECT tipo, COUNT(*) c FROM ops_queue '
+    final filas = await d.rawQuery('SELECT tipo, COUNT(*) c FROM ops_queue '
         "WHERE estado IN ('pendiente', 'enviada', 'error') "
         'GROUP BY tipo ORDER BY c DESC, tipo ASC');
     final out = <String, int>{};
@@ -13434,8 +13212,7 @@ class LocalDb {
     // siempre con trabajo que ya no espera a nadie.
     final reconocidas = await opsRechazadasReconocidas();
     if (esMia == null) {
-      final filas = await d.rawQuery(
-          'SELECT estado, COUNT(*) c FROM ops_queue '
+      final filas = await d.rawQuery('SELECT estado, COUNT(*) c FROM ops_queue '
           "WHERE estado IN ('error', 'necesita_revision', 'enviada') "
           'GROUP BY estado');
       var error = 0;
@@ -13481,8 +13258,7 @@ class LocalDb {
   /// [conteosHeroeCola]); el conjunto contado es el de la
   /// rama entrenador histórica: solo 'pendiente' (la 'enviada'
   /// y el 'error' los nombra el héroe, no esta tarjeta).
-  Future<({int total, Map<String, int> porTipo})>
-      conteoPendientesPropias({
+  Future<({int total, Map<String, int> porTipo})> conteoPendientesPropias({
     required bool Function(Map<String, dynamic> op) esMia,
   }) async {
     final d = await db;
@@ -13520,12 +13296,10 @@ class LocalDb {
         int deOtroUsuario
       })> conteoPendientesSync(String? userId) async {
     final d = await db;
-    final esPropia = userId == null
-        ? '1=1'
-        : '(user_id IS NULL OR user_id = ?)';
-    final esAjena = userId == null
-        ? '1=0'
-        : '(user_id IS NOT NULL AND user_id != ?)';
+    final esPropia =
+        userId == null ? '1=1' : '(user_id IS NULL OR user_id = ?)';
+    final esAjena =
+        userId == null ? '1=0' : '(user_id IS NOT NULL AND user_id != ?)';
     // 1.36 (136-929): el predicado de autor de las ops en
     // REVISIÓN es el de su lista (opsNecesitanRevision con
     // userId): ESTRICTO (user_id = ?; las sin autor no se
@@ -13533,8 +13307,7 @@ class LocalDb {
     // predicado laxo de las pendientes (IS NULL OR =) y el
     // resumen decía «N con problema» que la lista de
     // revisión no enseñaba: conteo y lista discrepaban.
-    final esRevisionPropia =
-        userId == null ? '1=1' : 'user_id = ?';
+    final esRevisionPropia = userId == null ? '1=1' : 'user_id = ?';
     final args = <Object?>[
       // Un userId por cada CASE con predicado, en el orden
       // del SELECT: esperando, por_subir, con_error (error
@@ -13572,9 +13345,9 @@ class LocalDb {
   /// el tombstone oficial llegue, el cliente no revive en la UI.
   Future<Set<int>> clientesConBorradoEnVuelo() async {
     final d = await db;
-    final rows = await d.rawQuery(
-      "SELECT payload FROM ops_queue WHERE tipo='eliminar_cliente' "
-      "AND estado IN ('pendiente','enviada')");
+    final rows = await d
+        .rawQuery("SELECT payload FROM ops_queue WHERE tipo='eliminar_cliente' "
+            "AND estado IN ('pendiente','enviada')");
     final ids = <int>{};
     for (final r in rows) {
       try {
@@ -13616,14 +13389,12 @@ class LocalDb {
     required String? proximoReintento,
     required DateTime ahora,
   }) {
-    final prox = proximoReintento == null
-        ? null
-        : DateTime.tryParse(proximoReintento);
+    final prox =
+        proximoReintento == null ? null : DateTime.tryParse(proximoReintento);
     if (prox != null && prox.isAfter(ahora)) return true;
     if (intentos >= kIntentosOpEnvenenada && creadaTs != null) {
       final creada = DateTime.tryParse(creadaTs);
-      if (creada != null &&
-          ahora.difference(creada) >= kEdadOpEnvenenada) {
+      if (creada != null && ahora.difference(creada) >= kEdadOpEnvenenada) {
         return true;
       }
     }
@@ -13699,8 +13470,7 @@ class LocalDb {
   Future<int> countPendingOpsBloqueantesFoto() =>
       _countPendingOpsNoFoto(incluirEnviadas: false);
 
-  Future<int> _countPendingOpsNoFoto(
-      {required bool incluirEnviadas}) async {
+  Future<int> _countPendingOpsNoFoto({required bool incluirEnviadas}) async {
     final d = await db;
     // 1.32 (O2F2S, adjudicación F-11): las puertas de fotos y
     // comprobantes (Regla de Hierro) solo se cierran por MIS
@@ -13713,13 +13483,11 @@ class LocalDb {
     try {
       uidActivo = AuthService().userId;
     } catch (_) {}
-    final filtroPropia = uidActivo != null
-        ? ' AND (user_id IS NULL OR user_id = ?)'
-        : '';
+    final filtroPropia =
+        uidActivo != null ? ' AND (user_id IS NULL OR user_id = ?)' : '';
     final argsPropia = uidActivo != null ? [uidActivo] : const [];
-    final estados = incluirEnviadas
-        ? "('pendiente', 'enviada')"
-        : "('pendiente')";
+    final estados =
+        incluirEnviadas ? "('pendiente', 'enviada')" : "('pendiente')";
     final r = await d.rawQuery(
         "SELECT COUNT(*) c FROM ops_queue WHERE estado IN $estados "
         "AND tipo NOT IN ('foto', 'foto_suplemento')$filtroPropia",
@@ -13748,12 +13516,9 @@ class LocalDb {
   /// Pendientes agrupados por tipo: {'inscribir': 2, 'pago_mensual': 3...}
   Future<Map<String, int>> pendingByType() async {
     final d = await db;
-    final rows = await d.rawQuery(
-        'SELECT tipo, COUNT(*) c FROM ops_queue '
+    final rows = await d.rawQuery('SELECT tipo, COUNT(*) c FROM ops_queue '
         "WHERE estado IN ('pendiente', 'error') GROUP BY tipo");
-    return {
-      for (final r in rows) '${r['tipo']}': (r['c'] as int?) ?? 0
-    };
+    return {for (final r in rows) '${r['tipo']}': (r['c'] as int?) ?? 0};
   }
 
   Future<List<Map<String, dynamic>>> recentOps({int limit = 30}) async {
@@ -13879,8 +13644,7 @@ class LocalDb {
   /// que SyncService levante además su pull protegido en
   /// memoria; el resto de desenlaces devuelve false. Nunca
   /// lanza: cualquier fallo deja el espejo como está.
-  Future<bool> revertirVencimientoOptimistaDeOp(
-      Map<String, dynamic> op,
+  Future<bool> revertirVencimientoOptimistaDeOp(Map<String, dynamic> op,
       {DatabaseExecutor? txn}) async {
     try {
       final rawPayload = op['payload'];
@@ -13920,13 +13684,12 @@ class LocalDb {
         return true;
       }
       final actualRaw = '${filas.first['pagado_hasta'] ?? ''}';
-      final actual = actualRaw.length >= 10
-          ? actualRaw.substring(0, 10)
-          : actualRaw;
+      final actual =
+          actualRaw.length >= 10 ? actualRaw.substring(0, 10) : actualRaw;
       if (actual != optimista) return false;
       final ex = txn ?? await db;
-      final rows = await ex.query('clientes',
-          where: 'id=?', whereArgs: [cid], limit: 1);
+      final rows =
+          await ex.query('clientes', where: 'id=?', whereArgs: [cid], limit: 1);
       if (rows.isEmpty) return false;
       // Misma red que updateMirrorPagadoHastaEn: JSON dañado →
       // se omite (el próximo pull reescribe la fila entera).
@@ -13937,8 +13700,7 @@ class LocalDb {
         data.remove('pagado_hasta');
       } else {
         final f = '$anterior';
-        data['pagado_hasta'] =
-            f.length >= 10 ? f.substring(0, 10) : f;
+        data['pagado_hasta'] = f.length >= 10 ? f.substring(0, 10) : f;
       }
       // Las columnas dedicadas se propagan como en
       // updateMirrorPagadoHastaEn / updateMirrorBasico.
@@ -13979,8 +13741,7 @@ class LocalDb {
   /// H-BANCO-01 en silencio.
   Future<Set<int>> _refrescosSinEscrituraPendientesEn(
       DatabaseExecutor ex) async {
-    final crudo =
-        await getMeta(claveRefrescosSinEscrituraPendientes, txn: ex);
+    final crudo = await getMeta(claveRefrescosSinEscrituraPendientes, txn: ex);
     if (crudo == null || crudo.isEmpty) return <int>{};
     try {
       final dec = jsonDecode(crudo);
@@ -14016,8 +13777,8 @@ class LocalDb {
       final actuales = await _refrescosSinEscrituraPendientesEn(txn);
       if (!actuales.add(cid)) return;
       final ordenados = actuales.toList()..sort();
-      await setMetaEn(txn, claveRefrescosSinEscrituraPendientes,
-          jsonEncode(ordenados));
+      await setMetaEn(
+          txn, claveRefrescosSinEscrituraPendientes, jsonEncode(ordenados));
     });
   }
 
@@ -14030,8 +13791,8 @@ class LocalDb {
       final actuales = await _refrescosSinEscrituraPendientesEn(txn);
       if (!actuales.remove(cid)) return;
       final ordenados = actuales.toList()..sort();
-      await setMetaEn(txn, claveRefrescosSinEscrituraPendientes,
-          jsonEncode(ordenados));
+      await setMetaEn(
+          txn, claveRefrescosSinEscrituraPendientes, jsonEncode(ordenados));
     });
   }
 
@@ -14111,9 +13872,8 @@ class LocalDb {
       String? claveMetaRegalo;
       final pintadoRaw = '${p['pagado_hasta'] ?? ''}';
       if (pintadoRaw.isNotEmpty) {
-        optimista = pintadoRaw.length >= 10
-            ? pintadoRaw.substring(0, 10)
-            : pintadoRaw;
+        optimista =
+            pintadoRaw.length >= 10 ? pintadoRaw.substring(0, 10) : pintadoRaw;
       } else if (tipo == 'regalar_mes_cumpleanos') {
         final fecha = '${p['fecha'] ?? ''}';
         final anio = fecha.length >= 4 ? fecha.substring(0, 4) : '';
@@ -14181,8 +13941,7 @@ class LocalDb {
         if (data == null) return 'omitido';
         data['pagado_hasta'] = autoritativo;
         await ex.update(
-            'clientes',
-            {'data': jsonEncode(data), ...columnasClientes(data)},
+            'clientes', {'data': jsonEncode(data), ...columnasClientes(data)},
             where: 'id=?', whereArgs: [cid]);
       }
       // H5: el sello que nombra a esta op no debe sobrevivir a
@@ -14271,8 +14030,7 @@ class LocalDb {
   /// descarte. Para una op que ya transitó a 'rechazada' el
   /// embudo es inocuo: sus efectos ya se resolvieron al
   /// transitar y cada paso es idempotente o con guarda.
-  Future<void> resolverEfectosOpMuerta(Map<String, dynamic> op,
-      String motivo,
+  Future<void> resolverEfectosOpMuerta(Map<String, dynamic> op, String motivo,
       {DatabaseExecutor? txn}) async {
     final ex = txn ?? await db;
     final uuid = '${op['op_uuid'] ?? ''}';
@@ -14293,23 +14051,21 @@ class LocalDb {
       try {
         final pid = (payload['pago_id'] as num?)?.toInt();
         if (pid != null && pid > 0) {
-          await _desmarcarPagoAnuladoSiSinViva(ex, pid,
-              excluirOpUuid: uuid);
+          await _desmarcarPagoAnuladoSiSinViva(ex, pid, excluirOpUuid: uuid);
         }
       } catch (_) {}
     }
     if (tipo == 'liquidar_entrega_efectivo') {
       try {
-        await ex.delete('entregas_efectivo',
-            where: 'op_uuid=?', whereArgs: [uuid]);
+        await ex
+            .delete('entregas_efectivo', where: 'op_uuid=?', whereArgs: [uuid]);
       } catch (_) {}
     }
     if (tipo == 'anular_entrega_efectivo' && payload != null) {
       try {
         final entregaUuid = '${payload['entrega_op_uuid'] ?? ''}';
         if (entregaUuid.isNotEmpty) {
-          await restaurarEntregaEfectivoDesdeEspejo(entregaUuid,
-              txn: ex);
+          await restaurarEntregaEfectivoDesdeEspejo(entregaUuid, txn: ex);
         }
       } catch (_) {}
     }
@@ -14320,8 +14076,7 @@ class LocalDb {
     }
     if (tipo == 'reponer_lote' && payload != null) {
       try {
-        await revertirOptimismoReponerLote(payload,
-            opUuid: uuid, txn: ex);
+        await revertirOptimismoReponerLote(payload, opUuid: uuid, txn: ex);
       } catch (_) {}
     }
     if (tipo == 'eliminar_suplemento') {
@@ -14394,13 +14149,13 @@ class LocalDb {
           op, 'La operación fue descartada manualmente desde Salud.',
           txn: txn);
       final n = await txn.delete('ops_queue',
-          where: 'op_uuid=? AND estado IN (\'pendiente\', \'error\', \'rechazada\', \'necesita_revision\')',
+          where:
+              'op_uuid=? AND estado IN (\'pendiente\', \'error\', \'rechazada\', \'necesita_revision\')',
           whereArgs: [opUuid]);
       if (n > 0 && '${op['tipo']}' == 'reponer_lote') {
         // La marca de reversión de H-MUERTE-2 muere con su op.
         await txn.delete('meta',
-            where: 'k=?',
-            whereArgs: [_claveReversionReponerLote(opUuid)]);
+            where: 'k=?', whereArgs: [_claveReversionReponerLote(opUuid)]);
       }
       return n > 0;
     });
@@ -14532,13 +14287,11 @@ class LocalDb {
   Future<int> purgarReservasLocalesViejas() async {
     final d = await db;
     try {
-      final corte =
-          ahoraHabana().subtract(const Duration(days: 90));
+      final corte = ahoraHabana().subtract(const Duration(days: 90));
       final corteTxt = '${corte.year.toString().padLeft(4, '0')}-'
           '${corte.month.toString().padLeft(2, '0')}-'
           '${corte.day.toString().padLeft(2, '0')}';
-      final terminales =
-          estadosTerminalesReserva.map((e) => "'$e'").join(',');
+      final terminales = estadosTerminalesReserva.map((e) => "'$e'").join(',');
       // Auditoría Definitiva (C-8): poda en DOS pasos. El
       // DELETE único con json_extract sobre toda la tabla
       // fallaba entero con UNA fila de data no-JSON
@@ -14557,9 +14310,9 @@ class LocalDb {
       // las re-baja» era falsa: el pull solo trae
       // sync_seq > wm y las borradas quedaban por debajo
       // del cursor para siempre.
-      final minIleg = await d.rawQuery(
-          'SELECT MIN(sync_seq) AS m FROM reservas '
-          'WHERE sync_seq > 0 AND NOT json_valid(data)');
+      final minIleg =
+          await d.rawQuery('SELECT MIN(sync_seq) AS m FROM reservas '
+              'WHERE sync_seq > 0 AND NOT json_valid(data)');
       final minSeqIleg = (minIleg.first['m'] as num?)?.toInt();
       if (minSeqIleg != null) {
         final wmRes = await getWatermarkTabla('reservas');
@@ -14634,8 +14387,7 @@ class LocalDb {
   /// Agregado v1.2.9+47; corregido v1.3.1 (B2).
   /// v1.3.4 (B1-Unificación): [txn] opcional — si se pasa, la lectura y
   /// el update corren dentro de esa transacción en vez de abrir `db`.
-  Future<int> actualizarSuplemento(
-      int id, Map<String, dynamic> campos,
+  Future<int> actualizarSuplemento(int id, Map<String, dynamic> campos,
       [DatabaseExecutor? txn]) async {
     final DatabaseExecutor ex = txn ?? await db;
     const columnasSql = {'ultimo_precio'};
@@ -14670,10 +14422,6 @@ class LocalDb {
       whereArgs: [id],
     );
   }
-
-
-
-
 
   /// v1.2.4 (Hark): resincronizar fotos de verdad.
   /// Vuelve a poner en cola, con el contador a cero, las fotos en 'error'
@@ -14711,7 +14459,8 @@ class LocalDb {
       }
       final path = f['ruta_local'] as String?;
       if (path == null || !await File(path).exists()) continue;
-      await d.update('fotos_cola',
+      await d.update(
+          'fotos_cola',
           {
             'estado': 'pendiente',
             'intentos': 0,
@@ -14770,8 +14519,7 @@ class LocalDb {
   // E2: cuántas ops están retenidas por retenerHasta (Bloque 1).
   Future<int> countOpsRetenidas() async {
     final d = await db;
-    final ahoraEpoch =
-        DateTime.now().millisecondsSinceEpoch ~/ 1000;
+    final ahoraEpoch = DateTime.now().millisecondsSinceEpoch ~/ 1000;
     final r = await d.rawQuery(
         "SELECT COUNT(*) c FROM ops_queue WHERE estado IN ('pendiente','error') "
         'AND proximo_reintento IS NOT NULL AND '
@@ -14791,8 +14539,7 @@ class LocalDb {
   /// otra cuenta del mismo teléfono.
   Future<int> liberarOpsRetenidas({int? soloTelegramId}) async {
     final d = await db;
-    final ahoraEpoch =
-        DateTime.now().millisecondsSinceEpoch ~/ 1000;
+    final ahoraEpoch = DateTime.now().millisecondsSinceEpoch ~/ 1000;
     if (soloTelegramId == null) {
       return d.rawUpdate(
           "UPDATE ops_queue SET proximo_reintento=NULL "
@@ -14825,8 +14572,7 @@ class LocalDb {
         // elegía una op más joven como la más antigua (misma
         // regla que pendientesParaEnvio y la poda).
         where: "estado IN ('pendiente','enviada','error')",
-        orderBy:
-            "CAST(strftime('%s', creada_ts) AS INTEGER) ASC, rowid ASC",
+        orderBy: "CAST(strftime('%s', creada_ts) AS INTEGER) ASC, rowid ASC",
         limit: 1);
     if (rows.isEmpty) return null;
     return rows.first['creada_ts'] as String?;
@@ -14859,8 +14605,7 @@ class LocalDb {
     for (final f in filas) {
       if (!esMia(f)) continue;
       final pr = DateTime.tryParse('${f['proximo_reintento'] ?? ''}');
-      if (pr != null &&
-          pr.millisecondsSinceEpoch ~/ 1000 > ahoraEpoch) {
+      if (pr != null && pr.millisecondsSinceEpoch ~/ 1000 > ahoraEpoch) {
         n++;
       }
     }
@@ -14884,8 +14629,7 @@ class LocalDb {
         // 1.39 (Argón M4B-16): orden por ÉPOCA como su gemela
         // isoOpPendienteMasAntigua (G-B-09): el orden por
         // texto elegía una op más joven en la hora repetida.
-        orderBy:
-            "CAST(strftime('%s', creada_ts) AS INTEGER) ASC, rowid ASC");
+        orderBy: "CAST(strftime('%s', creada_ts) AS INTEGER) ASC, rowid ASC");
     for (final f in filas) {
       if (esMia(f)) return f['creada_ts'] as String?;
     }
@@ -14937,8 +14681,7 @@ class LocalDb {
     final d = await db;
     final rows = await d.query('clientes_eliminados_vistos');
     return {
-      for (final r in rows)
-        (r['cliente_id'] as int): '${r['visto_en']}',
+      for (final r in rows) (r['cliente_id'] as int): '${r['visto_en']}',
     };
   }
 
