@@ -376,6 +376,29 @@ class _CierreMesScreenState extends State<CierreMesScreen> {
                       label: const Text('Marcar mes como cerrado'),
                     ),
                   ],
+                  // F3B-44: si NO se puede cerrar, el botón
+                  // existe DESHABILITADO y el motivo del
+                  // bloqueo se lee SOBRE él (antes el botón
+                  // simplemente no existía y el porqué había
+                  // que deducirlo de la checklist).
+                  if (!e.listo &&
+                      e.cerradoEn == null &&
+                      !e.constanciaInvalida) ...[
+                    const SizedBox(height: AppEspacio.md),
+                    Text(
+                      motivoBloqueoCierre(e),
+                      style: AppTexto.secundario.copyWith(
+                          color: AppColores.alertaTexto(context),
+                          fontWeight: FontWeight.w600),
+                      textAlign: TextAlign.center,
+                    ),
+                    const SizedBox(height: AppEspacio.sm),
+                    const FilledButton.icon(
+                      onPressed: null,
+                      icon: Icon(Icons.lock_rounded),
+                      label: Text('Marcar mes como cerrado'),
+                    ),
+                  ],
                 ],
               ),
             ),
