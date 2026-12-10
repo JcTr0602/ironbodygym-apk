@@ -110,7 +110,10 @@ void main() {
       }
     });
     final heroe = find.ancestor(
-      of: find.text('Dinero en la calle'),
+      // F2G-25 (128-06): un solo nombre para el concepto —
+      // el héroe se llama como la pantalla: «Por cobrar»
+      // (antes «Dinero en la calle»).
+      of: find.text('Por cobrar'),
       matching: find.byType(Tarjeta),
     );
     expect(heroe, findsOneWidget, reason: 'el héroe se pintó');

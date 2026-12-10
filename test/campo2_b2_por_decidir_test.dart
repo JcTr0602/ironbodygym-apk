@@ -49,12 +49,13 @@ void main() {
     )));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 100));
-    // 1.42 (INV-INICIO · C6): el renglón de Plus ya NO vive
-    // en Por Decidir — su aviso vive solo en la tarjeta
-    // «Invitados · App Plus» de Inicio; su conteo (2) sigue
-    // sumando al titular. Las de cero verificado, fuera.
+    // F2G-27 (ADJ F2 A7, revisita C6 de la 1.42): el Plus
+    // SUMA al titular — y lo que suma tiene fila tocable o
+    // no suma: el renglón de Plus VUELVE a Por Decidir,
+    // apuntando a su pantalla. Las de cero verificado,
+    // fuera.
     expect(find.text('Reportes App Plus por confirmar'),
-        findsNothing);
+        findsOneWidget);
     expect(find.text('Vales de premio por aprobar'), findsNothing);
     expect(find.text('Reportes de Comunidad'), findsNothing);
     expect(find.text('Solicitudes de inscripción'), findsNothing);
