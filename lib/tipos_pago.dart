@@ -42,8 +42,12 @@ class TipoPago {
         // TypeError en vez de degradar a 0.
         monto: montoAjusteTolerante(j['monto']) ?? 0,
         dias: montoAjusteTolerante(j['dias'])?.toInt() ?? 30,
-        activo: j['activo'] != false,
-        soloMenores: j['solo_menores'] == true,
+        // F1F-28: los flags se leen con la tolerancia de la
+        // casa (el blob se edita desde bot/SQL): un activo
+        // 0/'0'/'false' es INACTIVO y un solo_menores
+        // 1/'1'/'true' SÍ es solo de menores.
+        activo: !flagAjusteFalso(j['activo']),
+        soloMenores: flagAjusteVerdadero(j['solo_menores']),
       );
 }
 
@@ -145,6 +149,16 @@ double? montoAjusteTolerante(dynamic v) {
 /// la pantalla (en Venta de Suplemento se llevaba también la
 /// tasa USD que se asignaba después, en el mismo cierre).
 bool flagAjusteTolerante(dynamic v) => v == 1 || v == true || v == '1';
+
+/// F1F-28: lectura tolerante completa de un flag del blob
+/// de tipos: verdadero en 1/true/'1'/'true'; falso en
+/// 0/false/'0'/'false'. Lo desconocido no afirma.
+bool flagAjusteVerdadero(dynamic v) =>
+    v == 1 || v == true || v == '1' || v == 'true';
+
+/// F1F-28: el flag afirma FALSO de forma explícita.
+bool flagAjusteFalso(dynamic v) =>
+    v == 0 || v == false || v == '0' || v == 'false';
 
 /// (Corrección A5-D2) ESCRITURA de la fuente única del precio
 /// de menores: devuelve el blob `tipos_pago` COMPLETO (sin
@@ -368,8 +382,12 @@ Future<List<TipoPago>> getTiposPago(
           t.monto > 0 &&
           (!soloActivos || t.activo) &&
           // menores: sin 'mensual' normal (ya tienen 'menores');
-          // adultos: sin tipos solo_menores
-          (paraMenor ? t.id != 'mensual' : !t.soloMenores))
+          // adultos: sin tipos solo_menores — y F1F-28:
+          // también fuera por id 'menores', aunque el flag
+          // viniera degradado.
+          (paraMenor
+              ? t.id != 'mensual'
+              : (!t.soloMenores && t.id != 'menores')))
         t,
   ];
 }

@@ -7,6 +7,7 @@ import 'package:gestion/plus_reportes.dart';
 import 'package:gestion/plus_residual.dart';
 import 'package:gestion/salud_sync.dart';
 import 'package:gestion/servicios.dart';
+import 'package:gestion/tipos_pago.dart';
 
 void main() {
   group('F1F-14 triestado del registro de envíos', () {
@@ -193,6 +194,29 @@ void main() {
         sinLeer: true,
       );
       expect(s, SemaforoTabla.sinLeer);
+    });
+  });
+
+  group('F1F-28 flags tolerantes de tipos de pago', () {
+    test('activo 0 / "false" desactivan; solo_menores 1 marca', () {
+      final inactivo = TipoPago.desdeJson({
+        'id': 'mensual',
+        'nombre': 'Mensualidad',
+        'monto': 4000,
+        'dias': 30,
+        'activo': 0,
+      });
+      expect(inactivo.activo, isFalse);
+      final deMenores = TipoPago.desdeJson({
+        'id': 'menores',
+        'nombre': 'Menores',
+        'monto': 3000,
+        'dias': 30,
+        'activo': 'true',
+        'solo_menores': 1,
+      });
+      expect(deMenores.activo, isTrue);
+      expect(deMenores.soloMenores, isTrue);
     });
   });
 }
