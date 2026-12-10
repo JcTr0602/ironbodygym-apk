@@ -155,7 +155,7 @@ class MarcaArranque extends StatelessWidget {
                           height: 156,
                           child: Center(
                               child: Icon(Icons.bolt_rounded,
-                                  size: 72, color: AppColores.naranja))),
+                                  size: 72, color: AppColores.naranja)))),
                 ),
               ),
               const SizedBox(height: AppEspacio.lg),
