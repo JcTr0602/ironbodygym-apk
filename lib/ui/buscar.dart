@@ -2092,28 +2092,19 @@ class _BuscarScreenState extends State<BuscarScreen>
           final d = diasRestantes(c['pagado_hasta'] as String?);
           final casa = esCuentaCasa(c);
           final urgente = !casa && (d == null || d <= 7);
-          const meses = [
-            'ene', 'feb', 'mar', 'abr', 'may', 'jun',
-            'jul', 'ago', 'sep', 'oct', 'nov', 'dic'
-          ];
-          String fechaVence() {
-            final f = DateTime.tryParse('${c['pagado_hasta']}');
-            return f == null
-                ? ''
-                : ' · ${f.day} ${meses[f.month - 1]}';
-          }
-
+          // 1.48 (F2A-02): el vencimiento se dice con el
+          // MISMO formato de la fila (chipEstadoFila) — un
+          // solo formato en toda la app (014-02). La Casa
+          // conserva su texto propio.
+          final chipMenu = chipEstadoFila(
+              dias: d,
+              pagadoHasta: c['pagado_hasta'] as String?,
+              enPausa: _enPausaFila(c));
           final estado = casa
               ? 'Cuenta a la Casa · no paga mensualidad'
-              : d == null
-                  ? 'Sin fecha de vencimiento'
-                  : d < 0
-                      ? 'Vencido hace ${d.abs()} '
-                          '${d.abs() == 1 ? 'día' : 'días'}'
-                      : d == 0
-                          ? 'Vence hoy'
-                          : 'Vence en $d ${d == 1 ? 'día' : 'días'}'
-                              '${fechaVence()}';
+              : chipMenu.fecha == null
+                  ? chipMenu.texto
+                  : '${chipMenu.texto} ${chipMenu.fecha}';
           final telLocal = telefonoEfectivoLocal(c);
           final telFmt = telLocal.length == 8
               ? '${telLocal.substring(0, 4)} ${telLocal.substring(4)}'
@@ -2158,6 +2149,31 @@ class _BuscarScreenState extends State<BuscarScreen>
             children: [
               Text(estado, style: AppTexto.secundario),
               const SizedBox(height: AppEspacio.md),
+              // 1.48 (F2A-02, ALTA): el héroe de cobro SOLO
+              // existe si el cliente es cobrable — la Cuenta
+              // a la Casa no paga mensualidad y la pausa
+              // aprobada frena el cobro; para ellos el héroe
+              // es el estado, sin acción de cobro (014-01).
+              if (casa || _enPausaFila(c))
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.symmetric(
+                      horizontal: AppEspacio.lg,
+                      vertical: AppEspacio.md),
+                  decoration: BoxDecoration(
+                    color: AppColores.superficieHundida(ctx),
+                    borderRadius:
+                        BorderRadius.circular(AppRadio.md),
+                    border: Border.all(
+                        color: AppColores.bordeTarjeta(ctx)),
+                  ),
+                  child: Text(
+                      casa
+                          ? 'Cuenta a la Casa · no se le cobra mensualidad'
+                          : 'En congelación · el cobro está en pausa',
+                      style: AppTexto.etiqueta),
+                )
+              else
               // El héroe: Cobrar, a un toque y con el
               // estado de la mensualidad debajo.
               InkWell(
@@ -2268,6 +2284,15 @@ class _BuscarScreenState extends State<BuscarScreen>
       case 'editar':
         await _ejecutarSwipe(accion, c);
       case 'whatsapp':
+        // 1.48 (F2A-02): la vía manual respeta el mismo
+        // corte «ya avisado hoy» que la cadena guiada
+        // (014-07): no se le escribe dos veces el mismo día.
+        final cidWa = (c['id'] as num?)?.toInt();
+        if (cidWa != null && _avisadosHoyIds.contains(cidWa)) {
+          mostrarSnack(context, 'Ya fue avisado hoy.',
+              significado: SignificadoChip.alerta);
+          break;
+        }
         final d = diasRestantes(c['pagado_hasta'] as String?);
         final urgente =
             !esCuentaCasa(c) && (d == null || d <= 7);
@@ -2441,31 +2466,45 @@ class _BuscarScreenState extends State<BuscarScreen>
               Text('${c['nombre'] ?? 'Cliente'}',
                   style: AppTexto.subtitulo),
               Text(detalle, style: AppTexto.secundario),
+              // 1.48 (F2A-02): la pasada enseña el teléfono al
+              // que se escribe (014-05), con el mismo formato
+              // agrupado del menú rápido.
+              Builder(builder: (_) {
+                final telP = telefonoEfectivoLocal(c);
+                final telFmtP = telP.length == 8
+                    ? '${telP.substring(0, 4)} ${telP.substring(4)}'
+                    : telP;
+                return Text('WhatsApp · $telFmtP',
+                    style: AppTexto.secundario);
+              }),
               const SizedBox(height: 12),
               SizedBox(
                 width: double.infinity,
-                child: FilledButton.icon(
+                child: OutlinedButton.icon(
                   icon: const Icon(Icons.chat_rounded),
                   label: const Text('Abrir WhatsApp'),
                   onPressed: () => Navigator.pop(ctx, 'abrir'),
                 ),
               ),
-              Row(
-                children: [
-                  Expanded(
-                    child: OutlinedButton(
-                      onPressed: () => Navigator.pop(ctx, 'avise'),
-                      child: const Text('Ya avisé · Siguiente'),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: OutlinedButton(
-                      onPressed: () => Navigator.pop(ctx, 'saltar'),
-                      child: const Text('Saltar'),
-                    ),
-                  ),
-                ],
+              const SizedBox(height: 8),
+              // 1.48 (F2A-02): el registro «Ya avisé» es la
+              // acción que cierra el paso — botón lleno
+              // principal, no secundario bajo «Abrir
+              // WhatsApp» (014-06).
+              SizedBox(
+                width: double.infinity,
+                child: FilledButton(
+                  onPressed: () => Navigator.pop(ctx, 'avise'),
+                  child: const Text('Ya avisé · Siguiente'),
+                ),
+              ),
+              const SizedBox(height: 8),
+              SizedBox(
+                width: double.infinity,
+                child: OutlinedButton(
+                  onPressed: () => Navigator.pop(ctx, 'saltar'),
+                  child: const Text('Saltar'),
+                ),
               ),
               Center(
                 child: TextButton(
@@ -3593,11 +3632,15 @@ double fraccionBarraAtraso(int dias) =>
 /// pestaña (3 días) para que anillo y chip no contradigan
 /// al rótulo en la pestaña «Al día»; el defecto conserva
 /// los 7 días de las demás superficies.
+/// 1.48 (F2A-02): UNA ventana de «por vencer» para toda la
+/// app: 7 días. Ninguna superficie define la suya (014-10).
+const int kVentanaPorVencerDias = 7;
+
 ({EstadoMembresia estado, String texto, String? fecha}) chipEstadoFila({
   required int? dias,
   required String? pagadoHasta,
   bool enPausa = false,
-  int umbralPorVencer = 7,
+  int umbralPorVencer = kVentanaPorVencerDias,
 }) {
   // Yunque de cambios 1.31 (M1): en pausa aprobada en curso
   // el chip dice la pausa, no el vencimiento que no corre.
@@ -3673,7 +3716,9 @@ String? accionPrincipalBuscar({
   // de esta misma fila ya excluía la pausa).
   if (enPausa) return null;
   if (dias == null || dias < 0) return 'cobrar';
-  if (dias <= 7) return tieneTelefonoWa ? 'avisar' : null;
+  if (dias <= kVentanaPorVencerDias) {
+    return tieneTelefonoWa ? 'avisar' : null;
+  }
   return null;
 }
 
