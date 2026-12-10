@@ -3073,7 +3073,11 @@ class _AdminScreenState extends State<AdminScreen> {
         'Arqueo del día',
         pendTotal > 0
             ? '${fmtMonto(pendTotal)} CUP por liquidar'
-            : 'Todo cuadrado',
+            : (_sinAplicar.isNotEmpty || _sinAplicarUsd.isNotEmpty)
+                // P-GES-17 (1.48): sin aplicar en cualquier moneda
+                // bloquea el «Todo cuadrado».
+                ? 'Hay recogido sin aplicar'
+                : 'Todo cuadrado',
         () => _ir(const ArqueoScreen()),
       ),
       _tarjetaFlujo(
