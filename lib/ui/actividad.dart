@@ -598,11 +598,13 @@ String horasSubtituloActividad(Map<String, dynamic> a, DateTime ahora) {
   if (a['_en_cola'] == true) return unica(subida);
   final captura = instante(a['captura_ts']);
   if (captura == null) return unica(subida);
-  // ACT-IMPL-6: si la captura y la subida distan ≤5 min, las
-  // dos horas no informan nada: sale solo la del HECHO con
-  // el formato único de siempre. Las dos horas quedan para
-  // cuando de verdad difieren (el retraso offline).
-  if (subida.difference(captura).abs() <= const Duration(minutes: 5)) {
+  // F2F-01 (ADJ_F2_A6 102-02/102-03): una sola forma. Si hecho
+  // y subida caen en el mismo minuto, una sola hora basta; en
+  // cuanto difieren, salen SIEMPRE las dos etiquetadas con el
+  // mismo formato (antes la rama de ≤5 min salía sin etiqueta
+  // y con el formato relativo de unica(): tres formas para lo
+  // mismo y el lector no sabía qué hora estaba leyendo).
+  if (subida.difference(captura).abs() < const Duration(minutes: 1)) {
     return unica(captura);
   }
   final hechoTxt = mismoDia(captura, ahora) ? hhmm(captura) : conDia(captura);
@@ -613,7 +615,8 @@ String horasSubtituloActividad(Map<String, dynamic> a, DateTime ahora) {
 /// 1.32 (Oleada 2 Fase 2): agrupación por día de Actividad
 /// como función PURA (antes era método del State cortando el
 /// ts crudo). La clave de cada ítem es su día de NEGOCIO
-/// habanero ([fechaNegocioHabana] sobre el ts): el ts sin
+/// habanero del HECHO ([diaHechoActividad]: captura_ts y,
+/// en su ausencia, el ts): el ts sin
 /// zona ya es pared habanera y manda su fecha escrita — el
 /// mismo resultado que el substring de siempre —, pero un
 /// instante CON zona (la cola local guarda isoHabana con
@@ -635,7 +638,10 @@ List<MapEntry<String, List<Map<String, dynamic>>>> agruparActividadPorDia(
   final hoyStr = isoDia(ahora);
   final ayerStr = isoDia(sumarDiasCalendario(ahora, -1));
   for (final a in items) {
-    var dia = fechaNegocioHabana(a['ts']);
+    // F2F-01 (102-02): agrupa el día del HECHO (diaHechoActividad,
+    // captura_ts), no el de subida: una op offline de ayer subida
+    // hoy pertenece a ayer, como ya manda su subtítulo.
+    var dia = diaHechoActividad(a);
     if (dia.isEmpty) {
       final ts = '${a['ts'] ?? ''}';
       dia = ts.length >= 10 ? ts.substring(0, 10) : '?';
@@ -1588,11 +1594,10 @@ class _ActividadScreenState extends State<ActividadScreen>
       }
       // v1.2.1: filtro por fecha
       if (_filtroFecha != 'todo') {
-        final ts = '${a['ts'] ?? ''}';
-        // 1.36 H-C3 (136-990, GF-022): el día es el de
-        // NEGOCIO Habana del ts, no su substring crudo (un
-        // ts en UTC caía en el día equivocado).
-        final dia = fechaNegocioHabana(ts);
+        // F2F-01: el filtro por fecha usa el mismo día que la
+        // agrupación y el subtítulo: el del HECHO
+        // (diaHechoActividad), no el de subida.
+        final dia = diaHechoActividad(a);
         // P2#11 (Argón): hoy/ayer/7 días/mes en hora Habana.
         final ahora = ahoraHabana();
         final hoyStr = _isoDia(ahora);
