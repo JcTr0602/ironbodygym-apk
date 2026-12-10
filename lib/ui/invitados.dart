@@ -2621,9 +2621,11 @@ class _InvitadosScreenState extends State<InvitadosScreen> {
                         EstadoConvertido.sincronizandoFicha =>
                           'Ya es cliente · su ficha se está creando',
                         _ =>
+                          // F2D-07: fuera el «Cliente #id»
+                          // de la UI — la persona se nombra,
+                          // no se numera.
                           'Ya es cliente'
-                          '${inv.convertidoEn != null ? ' · el ${fechaAbsoluta(inv.convertidoEn)}' : ''}'
-                          '${inv.clienteId != null ? ' · Cliente #${inv.clienteId}' : ''}',
+                          '${inv.convertidoEn != null ? ' · el ${fechaAbsoluta(inv.convertidoEn)}' : ''}',
                       },
                       style: AppTexto.secundario,
                     ),
@@ -3144,6 +3146,18 @@ class _DialogoLoteState extends State<_DialogoLote> {
   }
 }
 
+/// F2D-07 (074-13): traducción de los códigos de resultado
+/// del lote a lenguaje llano (patrón G12-7: lo conocido con
+/// su texto; lo desconocido, «No se pudo aplicar» — jamás
+/// el código crudo a pantalla).
+String motivoCodigoLote(String codigo) => switch (codigo) {
+      'error' => 'Falló al aplicarlo',
+      'ya_convertido' => 'Ya es cliente',
+      'caducado' => 'La cuenta ya caducó',
+      'sin_plus' => 'No tiene Plus activo',
+      _ => 'No se pudo aplicar',
+    };
+
 /// Resultado del lote construido desde la RESPUESTA de la RPC:
 /// aunque la recarga de la lista falle después, el dueño ve qué
 /// pasó con cada invitado.
@@ -3190,7 +3204,10 @@ class _DialogoResultadoLote extends StatelessWidget {
                           '${it.plusHasta != null ? ' — Plus hasta el ${fmtFecha(it.plusHasta!.toIso8601String())}' : ''}'
                           '${it.caducaEn != null ? ' — caduca el ${fmtFecha(it.caducaEn!.toIso8601String())}' : ''}'
                       : '${it.codigo == 'error' ? '❌' : '⏭'} '
-                          '${nombreDe(it)} — ${it.motivo ?? it.codigo}',
+                          // F2D-07 (074-13): nunca el código
+                          // crudo a pantalla — traducción o
+                          // frase llana.
+                          '${nombreDe(it)} — ${it.motivo ?? motivoCodigoLote(it.codigo)}',
                   style: AppTexto.secundario,
                 ),
               ),
@@ -4407,7 +4424,9 @@ class _InvitadoDetalleScreenState extends State<InvitadoDetalleScreen> {
             ],
           ),
           const SizedBox(height: AppEspacio.sm),
-          _linea('Última sync',
+          // F2D-07: fuera el anglicismo «sync» de las
+          // filas visibles.
+          _linea('Última sincronización',
               d.ultimaSync != null ? hace(d.ultimaSync) : '—'),
           _linea('Medidas sincronizadas',
               '${d.medicionesSincronizadas}'),
@@ -4474,8 +4493,7 @@ class _InvitadoDetalleScreenState extends State<InvitadoDetalleScreen> {
             ),
             const SizedBox(height: AppEspacio.sm),
             Text(
-              'Convertido ${d.convertidoEn != null ? fechaAbsoluta(d.convertidoEn) : ''}'
-              '${d.clienteId != null ? ' · Cliente #${d.clienteId}' : ''}.',
+              'Convertido ${d.convertidoEn != null ? fechaAbsoluta(d.convertidoEn) : ''}.',
               style: AppTexto.cuerpo,
             ),
             // 1.40 (conversión automática): la conversión la
@@ -4718,7 +4736,7 @@ class _InvitadoDetalleScreenState extends State<InvitadoDetalleScreen> {
                           '${enSrv.preparadaPor != null ? ' por ${enSrv.preparadaPor}' : ''} '
                           'con bloqueo hasta '
                           '${enSrv.expiraLockEn != null ? fechaAbsoluta(enSrv.expiraLockEn) : '—'}. '
-                          'Si la preparaste tú en OTRO teléfono, termínala allá; '
+                          'Si la preparaste tú en otro teléfono, termínala allá; '
                           'si intentas convertir ahora, el servidor lo rechazará '
                           'hasta que venza el bloqueo.'
                       : 'Hubo una conversión preparada cuyo bloqueo '
@@ -4876,7 +4894,7 @@ class _InvitadoDetalleScreenState extends State<InvitadoDetalleScreen> {
                 ? 'Sin carnet, teléfono ni nombre utilizables: '
                     'no se puede llevar su conteo de visitas.'
                 : '$_visitas30 visita(s) en los últimos '
-                    '$diasVentanaVisitas días en ESTE teléfono '
+                    '$diasVentanaVisitas días en este teléfono '
                     '(el conteo no viaja entre teléfonos). El '
                     'umbral de candidato es $_umbralVisitas.',
             style: AppTexto.cuerpo,
@@ -4988,7 +5006,7 @@ class _InvitadoDetalleScreenState extends State<InvitadoDetalleScreen> {
                 // y, aparte, la ventana extra de Plan y
                 // Progreso (+90 días, fija).
                 'Ya es cliente: su Plus sigue vigente hasta su '
-                'vencimiento SIN dar crédito (la mensualidad '
+                'vencimiento sin dar crédito (la mensualidad '
                 'manda). No se puede quitar desde la app.'
                 '${finResidual != null ? ' Aparte, su Plan y su Progreso quedan abiertos hasta el ${fmtFecha(finResidual.toIso8601String())} (90 días después del fin de su Plus).' : ''}',
                 style: AppTexto.secundario,
