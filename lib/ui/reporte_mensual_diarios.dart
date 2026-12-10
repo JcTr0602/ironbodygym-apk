@@ -155,15 +155,22 @@ class _ReporteMensualDiariosScreenState
                             duration: AppMovimiento.larga,
                             curve: AppMovimiento.curvaSuave,
                             builder: (ctx, f, _) => Container(
-                              height: (8 +
-                                      (maximo > 0
-                                          ? serie[i] / maximo * 56
-                                          : 0)) *
+                              // F2E-37: altura estrictamente
+                              // proporcional — un día sin
+                              // registro vale 0 y NO dibuja
+                              // barra (fuera el suelo de 8 dp
+                              // que afirmaba actividad).
+                              height: (maximo > 0
+                                      ? serie[i] / maximo * 64
+                                      : 0) *
                                   f,
                               decoration: BoxDecoration(
-                                color: i == mejor
+                                // F2E-38: la selección manda
+                                // sobre el «mejor día» (antes
+                                // `i == mejor` la ocultaba).
+                                color: sel == i + 1
                                     ? AppColores.naranja
-                                    : sel == i + 1
+                                    : i == mejor
                                         ? AppColores.naranja
                                             .withValues(alpha: 0.85)
                                         : AppColores.naranja
@@ -297,6 +304,14 @@ class _ReporteMensualDiariosScreenState
       for (final t in ['mañana', 'tarde'])
         if (((porTurno[t]?['total'] as num?)?.toDouble() ?? 0) > 0) t,
     ];
+    // F2E-37: los entrenadores en cero no se pintan y la
+    // lista se ordena por importe descendente, con el
+    // mismo criterio que los turnos y los días.
+    final entrenadoresVisibles = [
+      for (final e in porEntrenador.entries)
+        if (((e.value['total'] as num?)?.toDouble() ?? 0) > 0) e,
+    ]..sort((a, b) => ((b.value['total'] as num?)?.toDouble() ?? 0)
+        .compareTo((a.value['total'] as num?)?.toDouble() ?? 0));
 
     return Scaffold(
       appBar: appBarIron(context, 'Pagos diarios del mes'),
@@ -348,18 +363,42 @@ class _ReporteMensualDiariosScreenState
                       tooltip: 'Mes siguiente',
                       icon: const Icon(
                           Icons.chevron_right_rounded),
-                      onPressed: () {
-                        final ahora = ahoraHabana();
-                        final limite = DateTime(
-                            ahora.year, ahora.month);
-                        if (_mes.isBefore(limite)) {
-                          _cambiarMes(1);
-                        }
-                      },
+                      // F2E-38: en el mes actual la flecha
+                      // se DESHABILITA a la vista (antes
+                      // quedaba activa y no hacía nada al
+                      // tocarla: «no hay meses futuros» se
+                      // aplica igual en flecha, diálogo y
+                      // chips).
+                      onPressed: _mes.isBefore(DateTime(
+                              ahoraHabana().year,
+                              ahoraHabana().month))
+                          ? () => _cambiarMes(1)
+                          : null,
                     ),
                   ],
                 ),
                 const SizedBox(height: 8),
+                // F2E-38: el alcance se rotula en el cuerpo
+                // — para el entrenador la consulta es solo
+                // la suya, no «todo el gimnasio».
+                if (!AuthService().isOwner)
+                  Padding(
+                    padding: const EdgeInsets.only(
+                        bottom: AppEspacio.sm),
+                    child: Text('Solo tus diarios',
+                        textAlign: TextAlign.center,
+                        style: AppTexto.secundario),
+                  ),
+                // F2E-37: un mes vacío confirmado se
+                // presenta como vacío, sin la tarjeta héroe
+                // «0 CUP» con el mayor peso de la pantalla.
+                if (total <= 0)
+                  const Tarjeta(
+                    child: Text('Sin registros este mes.',
+                        textAlign: TextAlign.center,
+                        style: AppTexto.cuerpo),
+                  )
+                else
                 // Total del mes
                 Tarjeta(
                   color: AppColores.naranja,
@@ -511,31 +550,14 @@ class _ReporteMensualDiariosScreenState
                       ),
                     ),
                 const SizedBox(height: 16),
-                // 1.25 T27: los diarios por día dejan de vivir
-                // solo en la lista plegada del final: el gráfico
-                // de barras de la casa se ve al entrar (la forma
-                // del mes de un vistazo); la lista con la cifra
-                // exacta de cada día queda debajo, desplegable.
-                if (diasConRegistro.isNotEmpty) ...[
-                  const Text('Diarios por día',
-                      style: AppTexto.subtitulo),
-                  const SizedBox(height: 8),
-                  Tarjeta(
-                    child: GraficoBarrasDiarias(
-                      datos: [
-                        for (final d in diasConRegistro)
-                          {
-                            'fecha': d,
-                            'total':
-                                (porDia[d] as num?)?.toDouble() ??
-                                    0,
-                          }
-                      ],
-                      altura: 96,
-                    ),
-                  ),
-                  const SizedBox(height: 16),
-                ],
+                // F2E-37: UNA sola representación diaria —
+                // el gráfico de barras de arriba (todos los
+                // días del mes) más la lista exacta «Por
+                // día». El segundo gráfico que repetía el
+                // título «Diarios por día» con otra serie
+                // (solo días con registro) se retira: dos
+                // dibujos del mismo dinero podían no
+                // coincidir.
                 // Por día (colapsado)
                 if (diasConRegistro.isNotEmpty)
                   Tarjeta(
