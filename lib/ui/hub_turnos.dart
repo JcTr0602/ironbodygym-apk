@@ -601,167 +601,260 @@ class _HubTurnosScreenState extends State<HubTurnosScreen> {
 
   double _anchoLinea = 0;
 
-  /// M5 (1.20): mini mapa de calor de la semana. Domingo
-  /// cerrado; sábado sin tarde.
-  /// 1.28 (M3-A7): en días pasados y hoy la celda cuenta las
-  /// franjas con apertura REAL de ese día (lo que de verdad
-  /// pasó); en días futuros, las franjas con entrenador
-  /// programado (patrón + excepciones).
-  /// 1.28 (M3-C2): la celda lo DICE con dos lenguajes: SÓLIDA
-  /// cuando cuenta lo que pasó (real) y en CONTORNO cuando
-  /// cuenta lo programado, con la leyenda bajo la fila. El
-  /// conteo lo resuelve la función pura resumenCeldaSemana
-  /// (la misma semántica de A7). 1.28 (M3-B5): tocar la
-  /// celda abre el detalle real del día.
-  Widget _semanaCalor() {
+  /// La cobertura resuelta de UN día para las superficies
+  /// del hub: la misma resolución única de la hoja del día
+  /// (P-GES-59) — para hoy, la compuesta en _cargar; para
+  /// otro día, el resolvedor sobre sus filas crudas.
+  CoberturaDiaTurno _coberturaDe(DateTime dia) {
+    final iso = isoFechaTurno(dia);
+    if (iso == isoFechaTurno(_hoy) && _coberturaHoy != null) {
+      return _coberturaHoy!;
+    }
+    return resolverCoberturaDia(
+      fecha: dia,
+      patron: _patron,
+      excepciones: _excepciones,
+      aperturas: _aperturasPorDia[iso] ?? const <AperturaTurno>[],
+      aperturasDia: [
+        for (final a in _aperturasEspejo)
+          if ('${a['fecha_turno'] ?? ''}' == iso) a,
+      ],
+      cierres: _cierres,
+    );
+  }
+
+  /// F3B-16 (1.48): la semana en FILAS DE DÍA — sustituye
+  /// a la rejilla de calor de M5/M3-C2 (celdas de color
+  /// con conteo «n/n»): siete filas (Lun–Dom) con ranuras
+  /// Mañana/Tarde de ≥56 dp y el NOMBRE COMPLETO de quien
+  /// trabaja cada franja, nunca solo el color. «Sin
+  /// asignar» va en neutro; el domingo no tiene acción; y
+  /// la leyenda solo nombra los términos PRESENTES en
+  /// esta semana. Tocar una ranura suplenciable (dueño)
+  /// abre la suplencia con fecha y franja en el título;
+  /// cualquier otro toque abre el detalle del día, como
+  /// hacía la celda.
+  Widget _semanaFilas() {
     // 1.39 (Argón M5-14): aritmética de CALENDARIO, no de
     // Duration: restar 24 h × n a un instante con hora cruza
     // el cambio de horario de Cuba y la celda cae en el día
     // anterior a las 23:xx.
     final lunes =
         DateTime(_hoy.year, _hoy.month, _hoy.day - (_hoy.weekday - 1));
-    const letras = ['L', 'M', 'X', 'J', 'V', 'S', 'D'];
+    final coberturas = [
+      for (var i = 0; i < 7; i++)
+        _coberturaDe(
+            DateTime(lunes.year, lunes.month, lunes.day + i)),
+    ];
+    // Los términos de la leyenda: solo los que esta
+    // semana usa de verdad.
+    final hoy0 = DateTime(_hoy.year, _hoy.month, _hoy.day);
+    var hayReal = false, hayProgramado = false, haySinAsignar = false;
+    for (final c in coberturas) {
+      final dia0 = DateTime(c.fecha.year, c.fecha.month, c.fecha.day);
+      for (final f in c.franjas) {
+        final nombre = f.mostrado;
+        if (nombre == null || nombre.isEmpty) {
+          haySinAsignar = true;
+        } else if (dia0.isAfter(hoy0)) {
+          hayProgramado = true;
+        } else {
+          hayReal = true;
+        }
+      }
+    }
     return Tarjeta(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           const Text('Semana', style: AppTexto.subtitulo),
           const SizedBox(height: 8),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              for (var i = 0; i < 7; i++)
-                _celdaDia(
-                    DateTime(lunes.year, lunes.month, lunes.day + i),
-                    letras[i]),
-            ],
-          ),
-          const SizedBox(height: 10),
-          // 1.28 (M3-C2): la leyenda del doble lenguaje.
-          // SL-11 (G12-9): en Wrap, no en Row rígido — a
-          // 360 dp la fila desbordaba (37 px medidos).
-          Wrap(
-            spacing: AppEspacio.md,
-            runSpacing: AppEspacio.xs,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            children: [
-              Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Container(
-                    width: 14,
-                    height: 14,
-                    decoration: BoxDecoration(
-                      color: AppColores.naranja.withValues(alpha: 0.45),
-                      borderRadius: BorderRadius.circular(3),
+          for (var i = 0; i < 7; i++) ...[
+            if (i > 0) const Divider(height: 20),
+            _filaDiaSemana(coberturas[i]),
+          ],
+          if (hayReal || hayProgramado || haySinAsignar) ...[
+            const SizedBox(height: 10),
+            Wrap(
+              spacing: AppEspacio.md,
+              runSpacing: AppEspacio.xs,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                if (hayReal)
+                  _terminoLeyenda(
+                    marcador: Container(
+                      width: 14,
+                      height: 14,
+                      decoration: BoxDecoration(
+                        color:
+                            AppColores.naranja.withValues(alpha: 0.45),
+                        borderRadius: BorderRadius.circular(3),
+                      ),
                     ),
+                    texto: 'Lo que pasó',
                   ),
-                  const SizedBox(width: 6),
-                  const Text('Lo que pasó', style: AppTexto.metadato),
-                ],
-              ),
-              Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Container(
-                    width: 14,
-                    height: 14,
-                    decoration: BoxDecoration(
-                      borderRadius: BorderRadius.circular(3),
-                      border: Border.all(
-                          color: AppColores.naranja, width: 1.5),
+                if (hayProgramado)
+                  _terminoLeyenda(
+                    marcador: Container(
+                      width: 14,
+                      height: 14,
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(3),
+                        border: Border.all(
+                            color: AppColores.naranja, width: 1.5),
+                      ),
                     ),
+                    texto: 'Lo programado',
                   ),
-                  const SizedBox(width: 6),
-                  const Text('Lo programado', style: AppTexto.metadato),
-                ],
-              ),
-              Text('Toca un día para verlo',
-                  style: AppTexto.metadato.copyWith(
-                      color: AppColores.textoSecundario(context))),
-            ],
-          ),
+                if (haySinAsignar)
+                  _terminoLeyenda(
+                    marcador: Container(
+                      width: 14,
+                      height: 14,
+                      decoration: BoxDecoration(
+                        color: AppColores.borde(context),
+                        borderRadius: BorderRadius.circular(3),
+                      ),
+                    ),
+                    texto: 'Sin asignar',
+                  ),
+              ],
+            ),
+          ],
         ],
       ),
     );
   }
 
-  Widget _celdaDia(DateTime dia, String letra) {
+  Widget _terminoLeyenda({required Widget marcador, required String texto}) {
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        marcador,
+        const SizedBox(width: 6),
+        Text(texto, style: AppTexto.metadato),
+      ],
+    );
+  }
+
+  /// F3B-16: una fila de día de la semana — su nombre
+  /// completo, su fecha y sus ranuras; el domingo se
+  /// declara cerrado y no ofrece ninguna acción.
+  Widget _filaDiaSemana(CoberturaDiaTurno cobertura) {
+    const nombresDia = [
+      'Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes',
+      'Sábado', 'Domingo',
+    ];
+    final dia = cobertura.fecha;
     final esHoy = dia.year == _hoy.year &&
         dia.month == _hoy.month &&
         dia.day == _hoy.day;
-    Widget caja(Widget hijo,
-        {Color? fondo, bool bordeHoy = false, bool contorno = false}) {
-      return Container(
-        width: 36,
-        height: 36,
-        decoration: BoxDecoration(
-          color: fondo,
-          borderRadius: BorderRadius.circular(AppRadio.sm),
-          border: Border.all(
-              color: bordeHoy
-                  ? AppColores.naranja
-                  : contorno
-                      ? AppColores.naranja.withValues(alpha: 0.75)
-                      : AppColores.borde(context),
-              width: bordeHoy || contorno ? 1.5 : 1),
-        ),
-        // UI136-08: la rejilla conserva sus 36 dp; la cifra
-        // («2/2») encoge con FittedBox en vez de tocar los
-        // bordes con la escala de letra grande.
-        child: Center(
-            child: FittedBox(fit: BoxFit.scaleDown, child: hijo)),
-      );
-    }
-
-    final celda = Column(
+    final esDomingo = dia.weekday == 7;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(letra, style: AppTexto.metadato),
-        const SizedBox(height: 4),
-        if (dia.weekday == 7)
-          caja(const Text('—', style: AppTexto.secundario),
-              bordeHoy: esHoy)
+        Row(
+          children: [
+            Text(
+              nombresDia[dia.weekday - 1],
+              style: AppTexto.subtitulo.copyWith(
+                  color: esHoy ? AppColores.textoNaranja(context) : null),
+            ),
+            const SizedBox(width: AppEspacio.sm),
+            Text('${dia.day}/${dia.month}', style: AppTexto.metadato),
+            if (esHoy) ...[
+              const SizedBox(width: AppEspacio.sm),
+              Text('hoy',
+                  style: AppTexto.metadato.copyWith(
+                      color: AppColores.textoNaranja(context),
+                      fontWeight: FontWeight.bold)),
+            ],
+          ],
+        ),
+        const SizedBox(height: 6),
+        if (esDomingo)
+          // Domingo sin acción: la fila lo dice y no se toca.
+          Container(
+            constraints: const BoxConstraints(minHeight: 56),
+            alignment: Alignment.centerLeft,
+            child: Text('Cerrado',
+                style: AppTexto.secundario.copyWith(
+                    color: AppColores.textoSecundario(context))),
+          )
         else
-          Builder(builder: (_) {
-            // 1.28 (M3-A7 + C2): el conteo lo resuelve la
-            // función pura (días pasados/hoy = aperturas
-            // reales de ESE día; futuros = programado) y la
-            // clase decide el lenguaje: sólido = real,
-            // contorno = programado.
-            final r = resumenCeldaSemana(
-              dia: dia,
-              hoy: _hoy,
-              patron: _patron,
-              excepciones: _excepciones,
-              aperturasDia: _aperturasPorDia[isoFechaTurno(dia)] ??
-                  const <AperturaTurno>[],
-              cierres: _cierres,
-            );
-            final cobertura =
-                r.total == 0 ? 0.0 : r.asignadas / r.total;
-            return caja(
-              Text('${r.asignadas}/${r.total}',
-                  style: AppTexto.etiqueta
-                      .copyWith(fontWeight: FontWeight.bold)),
-              fondo: r.esReal
-                  ? AppColores.naranja
-                      .withValues(alpha: 0.10 + 0.45 * cobertura)
-                  : null,
-              bordeHoy: esHoy,
-              contorno: !r.esReal,
-            );
-          }),
-        const SizedBox(height: 4),
-        Text('${dia.day}', style: AppTexto.minuscula),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              for (var i = 0; i < cobertura.franjas.length; i++) ...[
+                if (i > 0) const SizedBox(width: AppEspacio.sm),
+                Expanded(
+                    child: _ranuraFranja(dia, cobertura.franjas[i])),
+              ],
+              // Sábado (solo mañana): la segunda columna
+              // queda vacía para que la ranura no se estire
+              // a lo ancho como si fuera el día entero.
+              if (cobertura.franjas.length == 1)
+                const Expanded(child: SizedBox()),
+            ],
+          ),
       ],
     );
-    // 1.28 (M3-B5): el día se abre al tocarlo.
-    return InkWell(
-      borderRadius: BorderRadius.circular(AppRadio.sm),
-      onTap: () => _abrirDetalleDia(dia),
-      child: celda,
+  }
+
+  /// F3B-16: una ranura de franja (≥56 dp): franja, nombre
+  /// completo de quien la trabaja o «Sin asignar» en
+  /// neutro, y la suplencia cuando alguien cubre a otro.
+  Widget _ranuraFranja(DateTime dia, CoberturaFranjaTurno f) {
+    final nombre = f.mostrado;
+    final sinAsignar = nombre == null || nombre.isEmpty;
+    final suplenciables = franjasSuplenciables(dia, ahoraHabana());
+    final abreSuplencia =
+        _soyDueno && suplenciables.contains(f.franja);
+    return Material(
+      color: sinAsignar
+          ? AppColores.superficieHundida(context)
+          : AppColores.naranja.withValues(alpha: 0.12),
+      borderRadius: BorderRadius.circular(AppRadio.md),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(AppRadio.md),
+        onTap: abreSuplencia
+            ? () => _marcarSuplencia(dia, suplenciables,
+                franjaInicial: f.franja)
+            : () => _abrirDetalleDia(dia),
+        child: Container(
+          constraints: const BoxConstraints(minHeight: 56),
+          padding: const EdgeInsets.symmetric(
+              horizontal: AppEspacio.md, vertical: AppEspacio.sm),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Text(f.franja == 'manana' ? 'Mañana' : 'Tarde',
+                  style: AppTexto.metadato),
+              Text(
+                sinAsignar ? 'Sin asignar' : nombre,
+                style: AppTexto.cuerpo.copyWith(
+                    fontWeight: FontWeight.w600,
+                    color: sinAsignar
+                        ? AppColores.textoSecundario(context)
+                        : null),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+              if (f.cubriendo &&
+                  f.programado != null &&
+                  f.programado != f.mostrado)
+                Text('cubre a ${f.programado}',
+                    style: AppTexto.minuscula,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis),
+            ],
+          ),
+        ),
+      ),
     );
   }
+
 
   /// 1.28 (M3-B5): la hoja del día tocado en el mapa semanal:
   /// por franja, lo programado y lo que DE VERDAD pasó (quién
@@ -890,7 +983,8 @@ class _HubTurnosScreenState extends State<HubTurnosScreen> {
   /// anterior→nuevo y «dejar sin cubrir» pide una segunda
   /// confirmación en peligro; todo en UNA sola operación
   /// con guarda (un segundo toque no apila nada).
-  Future<void> _marcarSuplencia(DateTime dia, List<String> franjas) async {
+  Future<void> _marcarSuplencia(DateTime dia, List<String> franjas,
+      {String? franjaInicial}) async {
     if (_guardandoSuplencia) return;
     _guardandoSuplencia = true;
     try {
@@ -914,6 +1008,9 @@ class _HubTurnosScreenState extends State<HubTurnosScreen> {
           franjas: franjas,
           // F2B-21: el contexto (la fecha tocada) viaja al diálogo.
           dia: dia,
+          // F3B-16: desde una ranura, la franja tocada nace
+          // elegida y el título la nombra.
+          franjaInicial: franjaInicial,
         ),
       );
       if (r == null || !mounted) return;
@@ -1137,7 +1234,7 @@ class _HubTurnosScreenState extends State<HubTurnosScreen> {
                 }),
                 // G-A-34: la semana tampoco se pinta como
                 // dato («0/2») con la carga fallida.
-                if (!_errorCarga) _semanaCalor(),
+                if (!_errorCarga) _semanaFilas(),
                 // 1.28 (M3-B2): comprobar los cierres con el
                 // servidor A DEMANDA (el entrenador la pide y
                 // ve el resultado; antes solo corría sola en
@@ -1602,10 +1699,16 @@ class _DialogoSuplenciaDia extends StatefulWidget {
     required this.candidatos,
     required this.franjas,
     required this.dia,
+    this.franjaInicial,
   });
 
   /// F2B-21: el día tocado en el hub — el título lo nombra.
   final DateTime dia;
+
+  /// F3B-16: la franja tocada en la fila del día, si el
+  /// diálogo nace desde una ranura: nace elegida (el
+  /// llamador solo la pasa si sigue suplenciable).
+  final String? franjaInicial;
 
   final List<SuplenteTurno> candidatos;
 
@@ -1619,8 +1722,19 @@ class _DialogoSuplenciaDia extends StatefulWidget {
 }
 
 class _DialogoSuplenciaDiaState extends State<_DialogoSuplenciaDia> {
-  // P-GES-59: nada preseleccionado.
+  // P-GES-59: nada preseleccionado — SALVO la franja que
+  // se tocó en la fila del día (F3B-16), que es la
+  // elección que el toque ya hizo.
   String? _franja;
+
+  @override
+  void initState() {
+    super.initState();
+    final inicial = widget.franjaInicial;
+    if (inicial != null && widget.franjas.contains(inicial)) {
+      _franja = inicial;
+    }
+  }
 
   /// telegram_id elegido; -1 = «Sin nadie» (elección
   /// explícita); null = aún sin elegir.
@@ -1640,7 +1754,10 @@ class _DialogoSuplenciaDiaState extends State<_DialogoSuplenciaDia> {
   Widget build(BuildContext context) {
     return AlertDialog(
       // F2B-21: título con la FECHA concreta, no «este día».
-      title: Text('Suplencia · ${fmtFecha(isoFechaTurno(widget.dia))}'),
+      // F3B-16: con franja elegida, el título la nombra
+      // también (fecha y franja, como se tocó en la fila).
+      title: Text('Suplencia · ${fmtFecha(isoFechaTurno(widget.dia))}'
+          '${_franja != null ? ' · ${_franja == 'manana' ? 'Mañana' : 'Tarde'}' : ''}'),
       content: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
