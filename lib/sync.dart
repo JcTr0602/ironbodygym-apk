@@ -3403,8 +3403,16 @@ class SyncEngine {
     if (id == null) return;
     _diarioCorridaId = null;
     try {
-      await DiarioSync.instance.volcarTablas(id, _diarioTablas);
-      await _diarioVolcarOps(id);
+      // 1.48 (F1C-05): el volcado va en su propio try: si lanza,
+      // antes se llevaba el cierre de la corrida y la huella.
+      // El detalle forense de esa corrida se pierde, pero la
+      // corrida se cierra y el latido se emite igual.
+      try {
+        await DiarioSync.instance.volcarTablas(id, _diarioTablas);
+        await _diarioVolcarOps(id);
+      } catch (e) {
+        AppLog.error('sync', 'diario_volcar_fallo', d: '$e');
+      }
       final estado = _diarioEstadoProv ??
           (errorFn != null
               ? EstadoCorrida.fallida
