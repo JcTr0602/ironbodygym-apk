@@ -4,7 +4,6 @@
 // el cierre de 48 dp en zona de pulgar y la sync dicha
 // solo en el visor y solo si esa foto está pendiente.
 import 'dart:io';
-import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
