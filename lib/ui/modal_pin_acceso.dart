@@ -169,7 +169,11 @@ class _ModalPinState extends State<_ModalPin> {
             // El modal NO se cierra (regla de Argón).
           },
         ),
-        FilledButton(
+        // F2D-35 (085-15): la acción primaria del flujo va
+        // con la primitiva de la casa, no un FilledButton.
+        BotonPrimario(
+          texto: 'Ya lo envié (Cerrar)',
+          expandido: false,
           onPressed: () async {
             // Yunque R5-M2-6: el PIN copiado no queda en el
             // portapapeles del sistema tras cerrar el modal
@@ -192,7 +196,6 @@ class _ModalPinState extends State<_ModalPin> {
               });
             }
           },
-          child: const Text('Ya lo envié (Cerrar)'),
         ),
       ],
       ),
