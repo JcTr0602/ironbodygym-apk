@@ -559,6 +559,9 @@ Future<void> _otorgarTarifaEnTxn(
     final previas = await txn.query('tarifa_especial',
         where: 'cliente_id=? AND periodo=? AND activa=1',
         whereArgs: [clienteId, periodo]);
+    // F1F-27: ids ya inactivados por ESTE bucle — el bucle
+    // de espejo no vuelve a appendar el evento sobre ellos.
+    final inactivadasLocal = <String>{};
     for (final p in previas) {
       final hist = historialAppend(p['historial'] as String?, {
         'evento': 'inactivada_por_nueva',
@@ -570,6 +573,7 @@ Future<void> _otorgarTarifaEnTxn(
           {'activa': 0, 'historial': hist, 'actualizada_ts': ts},
           where: 'id=?',
           whereArgs: [p['id']]);
+      inactivadasLocal.add('${p['id']}');
     }
     for (final f in previasEspejo) {
       final fid = '${f['id']}';
@@ -587,12 +591,17 @@ Future<void> _otorgarTarifaEnTxn(
         // copia quedaba activa=1 en local y dos tarifas del
         // mismo período convivían como vigentes. El historial
         // se appenda sobre el de la copia LOCAL.
-        final histLocal = historialAppend(
-            yaLocal.first['historial'] as String?, {
-          'evento': 'inactivada_por_nueva',
-          'en': ts,
-          'nueva_id': id,
-        });
+        // F1F-27: si el bucle local YA inactivó esta fila en
+        // esta misma pasada, su evento ya está appendado:
+        // no se appenda por segunda vez.
+        final yaInactivada = inactivadasLocal.contains(fid);
+        final histLocal = yaInactivada
+            ? (yaLocal.first['historial'] as String?)
+            : historialAppend(yaLocal.first['historial'] as String?, {
+                'evento': 'inactivada_por_nueva',
+                'en': ts,
+                'nueva_id': id,
+              });
         await txn.update(
             'tarifa_especial',
             {'activa': 0, 'historial': histLocal, 'actualizada_ts': ts},
