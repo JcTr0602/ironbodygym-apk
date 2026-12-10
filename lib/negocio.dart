@@ -2666,11 +2666,19 @@ Map<String, List<int>>? idsDeFilaEntregaC1(
       'servicio_ventas',
     ]) {
       final l = doc[t];
-      out[t] = [
-        if (l is List)
-          for (final x in l)
-            if (x is num) x.toInt(),
-      ];
+      // 1.48 (DIN-B-04): ids TOLERANTES, como ya hacía
+      // idsLiquidados — un id en texto ("501") o en double
+      // (501.0) es el mismo id; antes el `x is num` lo
+      // descartaba en silencio y la recogida no cubría ese
+      // cobro en este lector (aunque sí en el de liquidados).
+      final ids = <int>[];
+      if (l is List) {
+        for (final x in l) {
+          final id = SyncEngine.enteroTolerante(x);
+          if (id != null) ids.add(id);
+        }
+      }
+      out[t] = ids;
     }
     return out;
   } catch (_) {
@@ -2759,7 +2767,11 @@ Future<Set<String>> idsCubiertosLibroC1(int? telegramId,
         final ids = e.value;
         if (ids is! List) continue;
         for (final x in ids) {
-          final id = (x as num?)?.toInt();
+          // 1.48 (DIN-B-04): enteroTolerante en vez del cast
+          // `(x as num?)` — un id en texto lanzaba dentro del
+          // try y abortaba la FILA ENTERA de la recogida, no
+          // solo ese id.
+          final id = SyncEngine.enteroTolerante(x);
           if (id != null) cubiertos.add('${e.key}:$id');
         }
       }
@@ -3014,7 +3026,10 @@ Future<double> contribucionLibroC1(int? telegramId,
       final ids = e.value;
       if (ids is! List) continue;
       for (final x in ids) {
-        final id = (x as num?)?.toInt();
+        // 1.48 (DIN-B-04): enteroTolerante — este cast iba
+        // FUERA de todo try: un id en texto rompía el cálculo
+        // del pendiente ENTERO del entrenador.
+        final id = SyncEngine.enteroTolerante(x);
         if (id == null || marcado(tabla, id)) continue;
         switch (tabla) {
           case 'pagos':
@@ -3282,10 +3297,15 @@ Future<List<FilaCobro>> filasPendientesCupFifo(int telegramId) async {
   final anuladosCola = await LocalDb.instance.pagosAnuladosEnCola();
   final filas = <FilaCobro>[];
   DateTime fechaDe(Map<String, dynamic> r) {
-    final f = DateTime.tryParse('${r['creada_en'] ?? r['fecha'] ?? ''}');
-    return f == null
-        ? DateTime.fromMillisecondsSinceEpoch(0)
-        : aHabana(f);
+    // 1.48 (DIN-B-04): la regla única de la casa
+    // (parseParedHabana, lib/tiempo.dart): con zona → convertir
+    // a pared habanera; ingenuo → sus dígitos YA son pared. El
+    // tryParse + aHabana incondicional anterior interpretaba un
+    // sello ingenuo primero en la zona del DISPOSITIVO: fuera
+    // de La Habana, una mezcla de sellos ingenuos y con Z
+    // desplazaba el orden FIFO unas horas.
+    return parseParedHabana('${r['creada_en'] ?? r['fecha'] ?? ''}') ??
+        DateTime.fromMillisecondsSinceEpoch(0);
   }
 
   for (final p in await LocalDb.instance

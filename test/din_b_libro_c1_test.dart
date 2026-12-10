@@ -221,4 +221,117 @@ void main() {
           contains('pagos:501'));
     });
   });
+
+  group('DIN-B-04 · ids tolerantes y fecha FIFO de la casa', () {
+    late Database db;
+    setUp(() async {
+      db = await _abrirDbVacia();
+      await _limpiar(db);
+    });
+
+    test(
+        'idsDeFilaEntregaC1 acepta ids en texto y en double, y '
+        'descarta solo el ilegible', () {
+      final ids = idsDeFilaEntregaC1({
+        'op_ids_json': jsonEncode({
+          'pagos': ['501', 502.0, 'basura', null],
+          'pagos_diarios': [],
+          'ventas_suplementos': [],
+          'servicio_ventas': [],
+        }),
+      });
+      expect(ids, isNotNull);
+      expect(ids!['pagos'], [501, 502]);
+    });
+
+    test(
+        'idsCubiertosLibroC1 no aborta la fila entera ante un id '
+        'en texto', () async {
+      await db.insert('entregas_efectivo', {
+        'op_uuid': 'ent-b04',
+        'entrenador_telegram_id': _tid,
+        'monto_entregado': 2000,
+        'fecha_habana': '2026-11-19',
+        'autor_dueno_id': 735772141,
+        'creada_ts': '2026-11-19T10:00:00',
+        'op_ids_json': jsonEncode({
+          'pagos': ['501', 502],
+          'pagos_diarios': [],
+          'ventas_suplementos': [],
+          'servicio_ventas': [],
+        }),
+        'resto_sin_ids': 0,
+      });
+      final cubiertos = await idsCubiertosLibroC1(_tid);
+      expect(cubiertos, containsAll(['pagos:501', 'pagos:502']),
+          reason: 'con el cast anterior, el id en texto abortaba '
+              'la fila y no se cubría ni el id numérico');
+    });
+
+    test(
+        'contribucionLibroC1 no se rompe ante un id en texto en '
+        'el libro', () async {
+      await db.insert('pagos', {
+        'id': 501,
+        'data': jsonEncode({
+          'id': 501,
+          'monto': 2000,
+          'metodo': 'efectivo',
+          'entregado': 0,
+          'fecha': '2026-11-18',
+          'telegram_user_id': _tid,
+        }),
+        'sync_seq': 501,
+        'fecha': '2026-11-18',
+        'cliente_id': 7,
+        'telegram_user_id': _tid,
+        'metodo': 'efectivo',
+      });
+      await _espejoEntrega(db,
+          id: 4,
+          opUuid: 'ent-b04-c',
+          opIdsJson: jsonEncode({
+            'pagos': ['501'],
+            'pagos_diarios': [],
+            'ventas_suplementos': [],
+            'servicio_ventas': [],
+          }),
+          resto: 0,
+          monto: 2000);
+      expect(await contribucionLibroC1(_tid), 2000);
+    });
+
+    test(
+        'el FIFO ordena con parseParedHabana: un sello con Z se '
+        'convierte a pared y el ingenuo se conserva tal cual',
+        () async {
+      Future<void> pago(int id, String fecha) async {
+        await db.insert('pagos', {
+          'id': id,
+          'data': jsonEncode({
+            'id': id,
+            'monto': 100,
+            'metodo': 'efectivo',
+            'entregado': 0,
+            'fecha': fecha,
+            'telegram_user_id': _tid,
+          }),
+          'sync_seq': id,
+          'fecha': fecha,
+          'cliente_id': 7,
+          'telegram_user_id': _tid,
+          'metodo': 'efectivo',
+        });
+      }
+
+      // Ingenuo 10:00 (ya es pared habanera) y 12:00Z (= 07:00
+      // de pared en noviembre, UTC-5): el de la Z es MÁS VIEJO
+      // y debe salir primero, sea cual sea la zona del
+      // dispositivo que corre el test.
+      await pago(601, '2026-11-18T10:00:00');
+      await pago(602, '2026-11-18T12:00:00Z');
+      final filas = await filasPendientesCupFifo(_tid);
+      expect(filas.map((f) => f.id).toList(), [602, 601]);
+    });
+  });
 }
