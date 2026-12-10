@@ -886,6 +886,24 @@ class _PendienteScreenState extends State<PendienteScreen> {
       _cargar();
       return;
     }
+    // DIN-A-03 (1.48, origen DIN-2-03): la comparación de
+    // foto de arriba caza cambios en filas/total, pero un
+    // ADELANTO o un resto C1 aparecido mientras la hoja
+    // estaba abierta no toca ni filas ni total — y
+    // crearLiquidacion no revalida ni H11 ni el cruce con
+    // el arqueo. Las dos guardas de ANTES de la hoja se
+    // repiten AHORA, contra la foto fresca, antes de
+    // encolar.
+    if (await _redirigirArqueoSiBloqueado(tid)) return;
+    if (!mounted) return;
+    final arqFresco = await pendienteArqueo(tid);
+    if (!mounted) return;
+    if ((arqFresco.cup - fresca.total).abs() > 0.01) {
+      mostrarSnack(context, 'El pendiente de ${ent.nombre} tiene ajustes en curso: liquídalo desde el Arqueo.', significado: SignificadoChip.alerta);
+      Navigator.push(context,
+          RutaIron(builder: (_) => const ArqueoScreen()));
+      return;
+    }
     final comp = componerCobroParcial(
         filasFifo: fresca.filas,
         arrastre: fresca.arrastre,
