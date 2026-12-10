@@ -1836,7 +1836,10 @@ class InvitadosService {
         'invitados_purgar_vencidos', {'p_dias_convertido': diasConvertido});
     if (res is Map) {
       final n = res['purgados'] ?? res['eliminados'] ?? res['borrados'];
-      final ok = res['ok'] != false;
+      // F1E-03: una purga DESTRUCTIVA solo anuncia éxito con
+      // `ok` explícito true; su ausencia es fallo con motivo,
+      // nunca (ok: true, purgados: 0).
+      final ok = res['ok'] == true;
       // 1.36 H-B3 (136-711): motivo legible cuando no hay éxito.
       motivoUltimoPurgar = ok
           ? null
