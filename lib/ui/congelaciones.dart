@@ -202,9 +202,12 @@ class _CongelacionesScreenState extends State<CongelacionesScreen> {
     } catch (_) {}
   }
 
-  void _snack(String texto) {
+  void _snack(String texto,
+      {SignificadoChip significado = SignificadoChip.neutral}) {
     if (!mounted) return;
-    mostrarSnack(context, texto);
+    // F2F-24 (114-12): el snack lleva su significado (éxito,
+    // error…), como en Congelados — no todo suena igual.
+    mostrarSnack(context, texto, significado: significado);
   }
 
   String? _phDe(CongelacionGestion c) =>
@@ -285,13 +288,16 @@ class _CongelacionesScreenState extends State<CongelacionesScreen> {
               ? ' (excepción del dueño)'
               : '';
           final fin = _fmtIso('${res['hasta'] ?? ''}');
-          _snack(dias != null
-              ? 'Congelación aprobada$nota: se devolverán $dias días '
-                  'al terminar (hasta el $fin). Los días se aplican '
-                  'solos al sincronizar.'
-              : 'Congelación aprobada$nota.');
+          _snack(
+              dias != null
+                  ? 'Congelación aprobada$nota: se devolverán $dias días '
+                      'al terminar (hasta el $fin). Los días se aplican '
+                      'solos al sincronizar.'
+                  : 'Congelación aprobada$nota.',
+              significado: SignificadoChip.exito);
         } else {
-          _snack('Solicitud rechazada.');
+          _snack('Solicitud rechazada.',
+              significado: SignificadoChip.exito);
         }
         await _cargar();
       } else {
@@ -317,12 +323,14 @@ class _CongelacionesScreenState extends State<CongelacionesScreen> {
           // la rama amable única de la capa de servicio.
           AppLog.error('congelaciones', 'resolver_rechazado_servidor',
               d: '${res['error'] ?? ''}');
-          _snack(mensajeResolverCongelacionFallido(res['error']));
+          _snack(mensajeResolverCongelacionFallido(res['error']),
+              significado: SignificadoChip.error);
         }
       }
     } catch (e) {
       AppLog.error('congelaciones', 'resolver_fallo', d: '$e');
-      _snack('No se pudo resolver: ${mensajeErrorAmable(e)}');
+      _snack('No se pudo resolver: ${mensajeErrorAmable(e)}',
+          significado: SignificadoChip.error);
     }
   }
 
@@ -389,11 +397,13 @@ class _CongelacionesScreenState extends State<CongelacionesScreen> {
         // bitácora, rama amable única a pantalla.
         AppLog.error('congelaciones', 'cerrar_rechazado_servidor',
             d: '${res['error'] ?? ''}');
-        _snack(mensajeCerrarCongelacionFallido(res['error']));
+        _snack(mensajeCerrarCongelacionFallido(res['error']),
+            significado: SignificadoChip.error);
       }
     } catch (e) {
       AppLog.error('congelaciones', 'cerrar_fallo', d: '$e');
-      _snack('No se pudo cerrar: ${mensajeErrorAmable(e)}');
+      _snack('No se pudo cerrar: ${mensajeErrorAmable(e)}',
+          significado: SignificadoChip.error);
     }
     } finally {
       _soltarActuando(c.id);
@@ -585,7 +595,8 @@ class _TarjetaCongelacion extends StatelessWidget {
                 ),
                 if (dias != null)
                   ChipEstado.semantico(
-                    texto: '$dias días',
+                    // F2F-24 (114-09): singular correcto.
+                    texto: dias == 1 ? '1 día' : '$dias días',
                     significado: SignificadoChip.neutral,
                   ),
               ],
@@ -757,15 +768,17 @@ class _DialogoAprobarCongelacionState
             valida ? '$dias días de congelación' : 'Rango inválido',
             style: TextStyle(
               fontWeight: FontWeight.bold,
-              color: fuera ? Colors.red : null,
+              // F2F-24 (114-16): token de error de la casa, no
+              // Colors.red duro (~3,7:1 sobre claro).
+              color: fuera ? AppColores.errorTexto(context) : null,
             ),
           ),
           if (fuera && valida)
-            const Text(
+            Text(
               'Fuera de las reglas (7–30 días): al aprobar, el '
               'servidor lo señalará y podrás confirmarlo como '
               'excepción del dueño.',
-              style: TextStyle(color: Colors.red),
+              style: TextStyle(color: AppColores.errorTexto(context)),
             ),
         ],
       ),
