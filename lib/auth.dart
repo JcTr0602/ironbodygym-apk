@@ -270,6 +270,8 @@ class AuthService {
   /// costura es este gancho, como ganchoSincronizarAvisos
   /// en recordatorios.dart.
   static Future<void> Function()? alCerrarSesion;
+  // F1D-05: ultimo rechazo definitivo visto al adoptar.
+  bool _adopcionRechazada = false;
 
   /// Acceso a Supabase Storage (v1.0.14: fotos de usuarios).
   SupabaseStorageClient get storage => _c.storage;
@@ -425,7 +427,9 @@ class AuthService {
       }
       final res = await _c.auth.recoverSession(jsonStr);
       return res.session != null;
-    } catch (_) {
+    } catch (e) {
+      // F1D-05: un rechazo 400/401/403 al adoptar es definitivo.
+      if (esRechazoDeAuth(e)) _adopcionRechazada = true;
       return false;
     }
   }
@@ -604,10 +608,20 @@ class AuthService {
           // la pasada pegada (el recoverSession subyacente
           // puede completar después y adoptar entonces; la
           // decisión se re-evalúa en el siguiente paso).
+          // F1D-05: registro de presentados tambien en adopcion.
+          final rtPersistidoF1D = persistida.rt;
+          if (rtPersistidoF1D != null &&
+              !presentados.add(rtPersistidoF1D)) {
+            return ResultadoRefresco.transporte;
+          }
+          _adopcionRechazada = false;
           try {
             final rtAntes = ses?.refreshToken;
             final ok =
                 await releerSesionPersistida().timeout(timeout);
+            if (!ok && _adopcionRechazada) {
+              return ResultadoRefresco.rechazada;
+            }
             final rtDespues = session?.refreshToken;
             if (ok &&
                 (rtDespues == persistida.rt ||
