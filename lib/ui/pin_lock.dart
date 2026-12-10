@@ -170,7 +170,13 @@ class _PinLockScreenState extends State<PinLockScreen>
     }
     setState(() {
       _pin += d;
-      _error = null;
+      // 1.48 (F2D-39 · 086-27): el error se limpia al
+      // editar SOLO si no es el del PIN dañado: ese aviso
+      // describe una condición que SIGUE viva tras el
+      // primer dígito y no debe desaparecer como si ya
+      // estuviera resuelta. Borrar comparte esta misma
+      // regla (antes teclear limpiaba y borrar nunca).
+      if (!_pinDanado) _error = null;
     });
     if (_pin.length == 4) {
       setState(() => _verificando = true);
@@ -237,8 +243,21 @@ class _PinLockScreenState extends State<PinLockScreen>
   }
 
   void _borrar() {
-    if (_pin.isEmpty || _verificando || _cerrandoSesion) return;
-    setState(() => _pin = _pin.substring(0, _pin.length - 1));
+    // 1.48 (F2D-39 · 086-25/086-27): borrar obedece a la
+    // MISMA lógica de deshabilitado que teclear (también
+    // con bloqueo vigente o comprobando) y limpia el error
+    // con la misma regla que _tecla.
+    if (_pin.isEmpty ||
+        _verificando ||
+        _cerrandoSesion ||
+        _comprobandoBloqueo ||
+        _bloqueado) {
+      return;
+    }
+    setState(() {
+      _pin = _pin.substring(0, _pin.length - 1);
+      if (!_pinDanado) _error = null;
+    });
   }
 
   /// Cierra la sesión si el usuario olvidó su PIN.
@@ -270,9 +289,12 @@ class _PinLockScreenState extends State<PinLockScreen>
     final ok = await DialogoApp.confirmar(
       context,
       titulo: 'Olvidé mi PIN',
+      // 1.48 (F2D-39 · 086-31): sin emoji dentro del cuerpo
+      // — el aviso de pérdida va como frase del mensaje y
+      // la señal la pone el icono del propio DialogoApp.
       mensaje: 'Se cerrará tu sesión en este teléfono. Para volver a entrar '
           'necesitarás tu contraseña de la cuenta. ¿Continuar?'
-          '${aviso == null ? '' : '\n\n⚠️ $aviso'}',
+          '${aviso == null ? '' : '\n\nAtención: $aviso'}',
       aceptar: 'Cerrar sesión',
       icono: Icons.lock_open_rounded,
     );
@@ -311,6 +333,12 @@ class _PinLockScreenState extends State<PinLockScreen>
 
   @override
   Widget build(BuildContext context) {
+    // 1.48 (F2D-39 · 086-25): UNA sola lógica de
+    // deshabilitado para todo el teclado (teclear, borrar,
+    // opacidad y toque): bloqueado, comprobando,
+    // verificando o cerrando sesión lo dejan inerte igual.
+    final tecladoInerte =
+        _bloqueado || _comprobandoBloqueo || _verificando || _cerrandoSesion;
     // No se puede salir con el botón Atrás ni el gesto del sistema:
     // solo el PIN correcto cierra esta pantalla.
     return PopScope(
@@ -354,7 +382,15 @@ class _PinLockScreenState extends State<PinLockScreen>
           // mínima = la disponible: en pantallas altas se
           // ve igual que siempre (centrada) y en las
           // cortas se desplaza en vez de romperse.
-          child: LayoutBuilder(
+          // 1.48 (F2D-39 · 086-24): «Olvidé mi PIN» sale del
+          // scroll: es el pie FIJO de la pantalla, visible
+          // siempre sin desplazar, también en pantallas
+          // cortas (la columna con el teclado sigue en su
+          // scroll dentro del Expanded).
+          child: Column(
+            children: [
+              Expanded(
+                child: LayoutBuilder(
             builder: (context, caja) => SingleChildScrollView(
               child: ConstrainedBox(
                 constraints: BoxConstraints(minHeight: caja.maxHeight),
@@ -419,6 +455,13 @@ class _PinLockScreenState extends State<PinLockScreen>
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: List.generate(4, (i) {
                       final lleno = i < _pin.length;
+                      // 1.48 (F2D-39 · 086-23): el punto vacío
+                      // tiene señal PROPIA — anillo en el
+                      // color de texto secundario (color de
+                      // texto, con contraste de texto), no
+                      // el color de borde, que es un
+                      // separador sutil y sobre la imagen de
+                      // fondo se perdía.
                       return Container(
                         margin: const EdgeInsets.symmetric(
                             horizontal: AppEspacio.sm),
@@ -428,7 +471,14 @@ class _PinLockScreenState extends State<PinLockScreen>
                           shape: BoxShape.circle,
                           color: lleno
                               ? AppColores.naranja
-                              : AppColores.borde(context),
+                              : Colors.transparent,
+                          border: lleno
+                              ? null
+                              : Border.all(
+                                  color: AppColores.textoSecundario(
+                                      context),
+                                  width: 2,
+                                ),
                         ),
                       );
                     }),
@@ -442,8 +492,13 @@ class _PinLockScreenState extends State<PinLockScreen>
                 const SizedBox(height: 4),
                 Text(
                   formatoCuentaAtrasPin(_restante),
+                  // 1.48 (F2D-39 · 086-29): la cuenta atrás
+                  // es un estado de BLOQUEO, no marca: va en
+                  // el color de texto de error, como el resto
+                  // de avisos de esta pantalla (el naranja
+                  // queda para la marca y los puntos llenos).
                   style: AppTexto.displayPequeno.copyWith(
-                    color: AppColores.naranja,
+                    color: AppColores.errorTexto(context),
                     fontFeatures: const [FontFeature.tabularFigures()],
                   ),
                 ),
@@ -461,28 +516,59 @@ class _PinLockScreenState extends State<PinLockScreen>
                 Semantics(
                   container: true,
                   liveRegion: true,
+                  // 1.48 (F2D-39 · 086-28): el error usa un
+                  // rol de texto de la casa (secundario con
+                  // el color de texto de error) y centrado,
+                  // no un TextStyle crudo de solo color.
                   child: Text(_error!,
-                      style: const TextStyle(color: AppColores.error)),
+                      textAlign: TextAlign.center,
+                      style: AppTexto.secundario.copyWith(
+                          color: AppColores.errorTexto(context))),
                 ),
               ],
               const SizedBox(height: 24),
-              if (_verificando)
-                // 1.36 H-B1 (136-424): spinner en color de marca.
-                const CircularProgressIndicator(
-                    color: AppColores.naranja)
-              else
-                // Durante la espera el teclado se ve
-                // atenuado y no responde.
-                Opacity(
-                  opacity: _bloqueado || _comprobandoBloqueo
-                      ? 0.35
-                      : 1,
-                  child: IgnorePointer(
-                    ignoring: _bloqueado || _comprobandoBloqueo,
-                    child: _teclado(),
+              // 1.48 (F2D-39 · 086-25/086-26): el teclado NO
+              // se sustituye al verificar: queda en su sitio
+              // (inerte y atenuado, con la lógica única de
+              // deshabilitado) y el spinner de verificación
+              // se superpone en su mismo hueco, nombrado —
+              // título, puntos y pie ya no se recolocan.
+              Stack(
+                children: [
+                  Opacity(
+                    opacity: tecladoInerte ? 0.35 : 1,
+                    child: IgnorePointer(
+                      ignoring: tecladoInerte,
+                      child: _teclado(),
+                    ),
                   ),
+                  if (_verificando)
+                    Positioned.fill(
+                      child: Center(
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            // 1.36 H-B1 (136-424): spinner en
+                            // color de marca.
+                            const CircularProgressIndicator(
+                                color: AppColores.naranja),
+                            const SizedBox(height: AppEspacio.sm),
+                            Text('Comprobando el PIN…',
+                                style: AppTexto.secundario.copyWith(
+                                    color: AppColores.textoSecundario(
+                                        context))),
+                          ],
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ],
                 ),
-              const SizedBox(height: 16),
+              ),
+            ),
+          ),
+              ),
               // Recuperación: si olvidó el PIN, cerrar sesión.
               // Para volver a entrar necesita su contraseña de la cuenta.
               TextButton(
@@ -493,9 +579,6 @@ class _PinLockScreenState extends State<PinLockScreen>
                 child: const Text('Olvidé mi PIN'),
               ),
             ],
-                ),
-              ),
-            ),
           ),
         ),
           ),
@@ -516,8 +599,16 @@ class _PinLockScreenState extends State<PinLockScreen>
             child: Container(
               height: 64,
               alignment: Alignment.center,
+              // 1.48 (F2D-39 · 086-22): la tecla tiene
+              // SUPERFICIE OPACA de la casa (superficie
+              // elevada: blanca/#2A2A2A según tema) — el
+              // dígito ya no se pinta sobre el píxel del
+              // logo que toque detrás de la cortina, su
+              // contraste es el del par superficie/texto
+              // del sistema, medido como el resto.
               decoration: BoxDecoration(
                 shape: BoxShape.circle,
+                color: AppColores.superficieElevada(context),
                 border: Border.all(
                     color: AppColores.borde(context)),
               ),
