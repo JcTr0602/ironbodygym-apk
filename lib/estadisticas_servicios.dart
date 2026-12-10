@@ -435,8 +435,16 @@ String textoResumenSemanal({
   for (final s in salidas) {
     if ('${s['motivo']}' != 'merma') continue;
     final boteId = boteDe(s);
-    mermasCosto += ((s['dosis'] as num?)?.toDouble() ?? 0) *
+    final costo = ((s['dosis'] as num?)?.toDouble() ?? 0) *
         (costoDosisPorBote[boteId] ?? 0);
+    mermasCosto += costo;
+    // F1E-10: la merma también es costo DE SU BOTE — sin
+    // esto, indicadoresBote (que lee costoBoteV) inflaba el
+    // margen y el punto de equilibrio de cada bote con
+    // mermas, contra la base común del margen global.
+    if (boteId != null) {
+      costoBoteV[boteId] = (costoBoteV[boteId] ?? 0) + costo;
+    }
   }
   var casaCosto = 0.0, casaN = 0;
   for (final v in ventas) {
@@ -526,6 +534,19 @@ int? botePorVentana(
   int? respaldo,
 }) {
   if (fecha == null || fecha.length < 10) return respaldo;
+  // F1E-10: si la venta trae HORA, la ventana se resuelve
+  // por INSTANTE (apertura/cierre con su hora), no solo
+  // por día: el día de rotación, el bote cerrado a las
+  // 12:00 quedaba fuera para todo su día y el sucesor
+  // recibía también las ventas de antes de abrirse. Con
+  // fecha sin hora se mantiene la comparación por día.
+  if (fecha.length > 10) {
+    final fInst = DateTime.tryParse(fecha);
+    if (fInst != null) {
+      return _botePorVentanaInstante(
+          botesDelSuplemento, fInst, respaldo);
+    }
+  }
   final f = fecha.substring(0, 10);
   int? enVentana;
   String? aperturaEnVentana;
@@ -557,6 +578,47 @@ int? botePorVentana(
             ap.compareTo(aperturaUltimoAntes) > 0)) {
       ultimoAntes = id;
       aperturaUltimoAntes = ap;
+    }
+  }
+  return enVentana ?? ultimoAntes ?? respaldo;
+}
+
+/// F1E-10: la ventana del bote comparada por INSTANTE
+/// (la venta trae hora): [abierto_en, cerrado_en) con sus
+/// horas. Mismas reglas que la vía por día: manda la
+/// apertura más reciente entre las ventanas que contienen
+/// el instante; el respaldo «último abierto antes» solo
+/// vale sin cierre utilizable.
+int? _botePorVentanaInstante(
+  List<Map<String, dynamic>> botesDelSuplemento,
+  DateTime fInst,
+  int? respaldo,
+) {
+  int? enVentana;
+  DateTime? aperturaEnVentana;
+  int? ultimoAntes;
+  DateTime? aperturaUltimoAntes;
+  for (final b in botesDelSuplemento) {
+    final id = (b['id'] as num?)?.toInt();
+    final aperturaTxt = (b['abierto_en'] as String?) ?? '';
+    final apertura = DateTime.tryParse(aperturaTxt);
+    if (id == null || apertura == null) continue;
+    if (apertura.isAfter(fInst)) continue; // abierto después
+    final cierreTxt = (b['cerrado_en'] as String?) ?? '';
+    final cierre =
+        cierreTxt.isEmpty ? null : DateTime.tryParse(cierreTxt);
+    final dentro = cierre == null || fInst.isBefore(cierre);
+    if (dentro &&
+        (aperturaEnVentana == null ||
+            apertura.isAfter(aperturaEnVentana))) {
+      enVentana = id;
+      aperturaEnVentana = apertura;
+    }
+    if (cierre == null &&
+        (aperturaUltimoAntes == null ||
+            apertura.isAfter(aperturaUltimoAntes))) {
+      ultimoAntes = id;
+      aperturaUltimoAntes = apertura;
     }
   }
   return enVentana ?? ultimoAntes ?? respaldo;
