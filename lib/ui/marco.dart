@@ -379,7 +379,16 @@ class CabeceraMarco extends StatelessWidget {
       child: Padding(
         padding: const EdgeInsets.symmetric(
             horizontal: AppEspacio.md, vertical: AppEspacio.xs),
-        child: Row(
+        // 1.48 (F2S-18): orden de sacrificio de la
+        // cabecera a ancho estrecho (<420 dp): cae la
+        // ACTIVIDAD antes que el nombre — el nombre es
+        // identidad y no se sacrifica; la versión
+        // visible se queda (decisión de la pieza).
+        child: LayoutBuilder(
+          builder: (context, limites) {
+            final mostrarActividad =
+                onActividad != null && limites.maxWidth >= 420;
+            return Row(
           children: [
             // 1.35 (CAMPO-16): el avatar se queda con
             // TODO el holgado de la fila (Expanded) —
@@ -404,7 +413,7 @@ class CabeceraMarco extends StatelessWidget {
             // 1.35 (CAMPO-16): la actividad reciente, al
             // lado de la lupa — a su izquierda, para no
             // tocar la pareja lupa–sync de CAMPO-4/M-6.
-            if (onActividad != null)
+            if (mostrarActividad)
               IconButton(
                 key: const ValueKey('marco-actividad'),
                 tooltip: 'Actividad reciente',
@@ -423,6 +432,8 @@ class CabeceraMarco extends StatelessWidget {
             ),
             _interruptorSol(context),
           ],
+            );
+          },
         ),
       ),
     );
@@ -650,21 +661,21 @@ class _DestinoGrafito extends StatelessWidget {
               children: [
                 iconoW,
                 const SizedBox(height: 2),
-                // 1.36 (136-307/317): la etiqueta del pilar
-                // («Vencimientos») se ENCOGE como en el Dock,
-                // no se elide a letra grande.
-                FittedBox(
-                  fit: BoxFit.scaleDown,
-                  child: Text(
-                    etiqueta,
-                    style: AppTexto.etiqueta.copyWith(
-                      color: color,
-                      fontWeight: activo
-                          ? FontWeight.w700
-                          : FontWeight.w600,
-                    ),
-                    maxLines: 1,
+                // 1.48 (F2S-18): la etiqueta del pilar ya
+                // NO se encoge (fuera el scaleDown) — va a
+                // un máximo de DOS líneas y la barra crece
+                // (su alto ya era mínimo, no fijo).
+                Text(
+                  etiqueta,
+                  textAlign: TextAlign.center,
+                  style: AppTexto.etiqueta.copyWith(
+                    color: color,
+                    fontWeight: activo
+                        ? FontWeight.w700
+                        : FontWeight.w600,
                   ),
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
                 ),
               ],
             ),
@@ -822,9 +833,25 @@ class DockMostrador extends StatelessWidget {
             // 68,7; escala ≈0,99). Con las 4 del
             // entrenador el reparto sigue parejo.
             // Cazadores: yunque143_e02_dock + recogida_dock.
+            // 1.48 (F2S-18): el reparto pasa a JERARQUÍA —
+            // Cobrar y Suplemento con flex 108, el resto
+            // 100 (Cobrar nunca es la más estrecha) y los
+            // huecos suben a 2 dp. Presupuesto a 360:
+            // 360 − 2 − 12 = 346 sobre 716 de flex → la
+            // acción mínima queda en ≈48,3 dp útiles y
+            // Cobrar/Suplemento en ≈52,2. PUNTO DE
+            // TENSIÓN que queda para Jc: «Suplemento»
+            // (67,4 dp naturales) sigue encogida con
+            // scaleDown a ≈0,77 a 360 dp — cumplir a la
+            // vez ≥48 útiles, Cobrar la más ancha y la
+            // etiqueta entera sin encoger NO cierra a
+            // 360 dp con 7 acciones; las salidas (etiqueta
+            // a dos líneas creciendo el Dock, acortar la
+            // etiqueta o quitar una acción) son decisión
+            // suya con captura del banco.
             accion('dock-cobrar', Icons.payments_rounded, 'Cobrar', onCobrar,
-                esCobrar: true, flex: esDueno ? 83 : 1),
-            const SizedBox(width: 1),
+                esCobrar: true, flex: esDueno ? 108 : 1),
+            const SizedBox(width: 2),
             // 1.41 (recogida siempre visible): la puerta
             // «Recogida» junto a Cobrar, solo del dueño.
             // NO vive en la banda EL DINERO: la banda no
@@ -834,29 +861,29 @@ class DockMostrador extends StatelessWidget {
             if (esDueno && onRecogida != null) ...[
               accion('dock-recogida', Icons.handshake_rounded,
                   'Recogida', onRecogida,
-                  flex: 83),
-              const SizedBox(width: 1),
+                  flex: 100),
+              const SizedBox(width: 2),
             ],
             accion('dock-servicio', Icons.science_rounded, 'Servicio',
                 onServicio,
-                flex: esDueno ? 83 : 1),
-            const SizedBox(width: 1),
+                flex: esDueno ? 100 : 1),
+            const SizedBox(width: 2),
             accion('dock-pase', Icons.today_rounded, 'Pase', onPase,
-                flex: esDueno ? 83 : 1),
-            const SizedBox(width: 1),
+                flex: esDueno ? 100 : 1),
+            const SizedBox(width: 2),
             accion('dock-inscribir', Icons.person_add_rounded, 'Inscribir',
                 onInscribir,
-                flex: esDueno ? 83 : 1),
+                flex: esDueno ? 100 : 1),
             if (esDueno && onSuplemento != null) ...[
-              const SizedBox(width: 1),
+              const SizedBox(width: 2),
               accion('dock-suplemento', Icons.medication_rounded,
                   'Suplemento', onSuplemento,
-                  flex: 102),
+                  flex: 108),
             ],
             if (esDueno && onGasto != null) ...[
-              const SizedBox(width: 1),
+              const SizedBox(width: 2),
               accion('dock-gasto', Icons.money_off_rounded, 'Gasto', onGasto,
-                  flex: 83),
+                  flex: 100),
             ],
           ],
         ),
