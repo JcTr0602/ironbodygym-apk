@@ -1407,11 +1407,13 @@ class _DashboardScreenState extends State<DashboardScreen> {
             ),
             const SizedBox(height: 2),
             Text(
-              'Efectivo ${fmtMonto(d.efectivo)} · '
-              'Transferencia ${fmtMonto(d.transferencia)} · '
-              'Diario ${fmtMonto(d.diario)}'
-              '${d.suplementos > 0 ? ' · Suplementos ${fmtMonto(d.suplementos)}' : ''}'
-              '${d.servicios > 0 ? ' · Servicios ${fmtMonto(d.servicios)}' : ''}',
+              // F2F-27 (115-16): cada importe con su moneda, como
+              // en la hoja del mismo día.
+              'Efectivo ${fmtMonto(d.efectivo)} CUP · '
+              'Transferencia ${fmtMonto(d.transferencia)} CUP · '
+              'Diario ${fmtMonto(d.diario)} CUP'
+              '${d.suplementos > 0 ? ' · Suplementos ${fmtMonto(d.suplementos)} CUP' : ''}'
+              '${d.servicios > 0 ? ' · Servicios ${fmtMonto(d.servicios)} CUP' : ''}',
               style: AppTexto.secundario,
             ),
             Align(
@@ -1445,6 +1447,16 @@ class _DashboardScreenState extends State<DashboardScreen> {
     final maxMonto = datos
         .map((e) => (e['monto'] as num).toDouble())
         .reduce((a, b) => a > b ? a : b);
+    // F2F-27 (115-15): período con datos pero TODO en cero =
+    // el mismo estado vacío que sin datos, no barras de 4 px
+    // con montos vacíos.
+    if (maxMonto <= 0) {
+      return const EstadoVacio(
+        icono: Icons.bar_chart_rounded,
+        titulo: 'Sin ingresos en el período',
+        subtitulo: 'Cuando haya cobros, aquí verás su gráfico.',
+      );
+    }
     final hoyIso = hoyHabanaIso();
     // V15: promedio diario del período, para la línea discreta
     // de tendencia sobre las barras.
@@ -1512,8 +1524,10 @@ class _DashboardScreenState extends State<DashboardScreen> {
               // deshabilitado y el día parecía muerto.
               onTap: () => _seleccionarDia(d['fecha'] as String),
               child: Padding(
+                // F2F-27 (115-13): la diana de cada barra crece
+                // (36 dp en 30 días, 48 en 7) — antes 18/44 dp.
                 padding:
-                    EdgeInsets.symmetric(horizontal: es30 ? 3 : 8),
+                    EdgeInsets.symmetric(horizontal: es30 ? 12 : 10),
                 child: Column(
                   mainAxisAlignment: MainAxisAlignment.end,
                   children: [
@@ -1581,7 +1595,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
                       color: AppColores.superficie(context),
                       padding:
                           const EdgeInsets.symmetric(horizontal: AppEspacio.xs),
-                      child: Text('prom ${fmtMonto(prom)}',
+                      // F2F-27 (115-15): la media lleva su moneda.
+                      child: Text('prom ${fmtMonto(prom)} CUP',
                           style: AppTexto.minuscula.copyWith(
                               color: AppColores.textoSecundario(
                                   context))),
@@ -1592,6 +1607,27 @@ class _DashboardScreenState extends State<DashboardScreen> {
           ],
         ),
       ),
+        ),
+        // F2F-27 (115-14): leyenda de los colores de la barra
+        // (verde = hoy, ámbar = mejor día, naranja = resto) —
+        // el ámbar aquí NO es urgencia como en el bloque de
+        // arriba y se dice.
+        const SizedBox(height: AppEspacio.xs),
+        Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(Icons.square_rounded, size: 10, color: AppColores.exito),
+            SizedBox(width: 4),
+            Text('Hoy', style: AppTexto.minuscula),
+            SizedBox(width: AppEspacio.md),
+            Icon(Icons.square_rounded, size: 10, color: AppColores.alerta),
+            SizedBox(width: 4),
+            Text('Mejor día', style: AppTexto.minuscula),
+            SizedBox(width: AppEspacio.md),
+            Icon(Icons.square_rounded, size: 10, color: AppColores.naranja),
+            SizedBox(width: 4),
+            Text('Demás días', style: AppTexto.minuscula),
+          ],
         ),
         // (M2-BC C2) la burbuja del día tocado, bajo el
         // gráfico.
