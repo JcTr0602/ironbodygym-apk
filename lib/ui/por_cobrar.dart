@@ -19,6 +19,27 @@ import 'cuentas_por_cobrar.dart';
 import 'diseno.dart';
 import 'widgets.dart';
 
+/// 1.48 (F3B-35, PURO, testeable): qué cubetas del
+/// desglose del héroe son BOTÓN. La regla adjudicada es
+/// cerrada: cubeta con importe verificado (cargada y sin
+/// fallo) = botón que abre su pestaña; cubeta en cero,
+/// cargando o en fallo NUNCA es botón — su texto sigue
+/// como texto, como hasta ahora. Fiados tiene importe si
+/// suma en CUP o en USD.
+({bool vencidos, bool fiados}) cubetasTocablesPorCobrar({
+  required double? vencidos,
+  required bool vencidosFallo,
+  required double? fiadosCup,
+  required double? fiadosUsd,
+  required bool fiadosFallo,
+}) =>
+    (
+      vencidos: !vencidosFallo && (vencidos ?? 0) > 0,
+      fiados: !fiadosFallo &&
+          fiadosCup != null &&
+          (fiadosCup > 0 || (fiadosUsd ?? 0) > 0),
+    );
+
 class PorCobrarScreen extends StatefulWidget {
   /// Pestaña inicial: 0 = Vencidos, 1 = Fiados.
   final int pestanaInicial;
@@ -32,6 +53,10 @@ class PorCobrarScreen extends StatefulWidget {
 class _PorCobrarScreenState extends State<PorCobrarScreen>
     with SingleTickerProviderStateMixin {
   late final TabController _tabs;
+  // 1.48 (F3B-35): las listas de las pestañas, para
+  // llevarlas a su inicio desde las cubetas del héroe.
+  final ScrollController _scrollVencidos = ScrollController();
+  final ScrollController _scrollFiados = ScrollController();
   double? _totalVencidos;
   double? _fiadosCup;
   double? _fiadosUsd;
@@ -65,7 +90,126 @@ class _PorCobrarScreenState extends State<PorCobrarScreen>
   @override
   void dispose() {
     _tabs.dispose();
+    _scrollVencidos.dispose();
+    _scrollFiados.dispose();
     super.dispose();
+  }
+
+  /// 1.48 (F3B-35): la cubeta tocada activa SU pestaña
+  /// (la ya existente, sin navegación nueva) y lleva su
+  /// lista a su inicio. La lista de la pestaña destino
+  /// puede montar un frame después del cambio: se
+  /// intenta en dos frames seguidos y, si la lista ya
+  /// está arriba, no se anima nada.
+  void _irACubeta(int indice, ScrollController control) {
+    _tabs.animateTo(indice);
+    void llevarAlInicio() {
+      if (!mounted) return;
+      if (control.hasClients && control.offset > 0) {
+        control.animateTo(0,
+            duration: AppMovimiento.resuelta(context, AppMovimiento.media),
+            curve: AppMovimiento.curvaSuave);
+      }
+    }
+
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      llevarAlInicio();
+      WidgetsBinding.instance
+          .addPostFrameCallback((_) => llevarAlInicio());
+    });
+  }
+
+  /// 1.48 (F3B-35): un botón de cubeta del héroe — 48 dp
+  /// de alto mínimo, la cifra de su cubeta como etiqueta.
+  Widget _botonCubeta(String llave, String texto, VoidCallback onTap) {
+    return TextButton(
+      key: ValueKey(llave),
+      onPressed: onTap,
+      style: TextButton.styleFrom(
+        minimumSize: const Size(48, 48),
+        padding: const EdgeInsets.symmetric(horizontal: AppEspacio.sm),
+        foregroundColor: AppColores.textoSobreOscuro,
+      ),
+      child: Text(
+        texto,
+        style: AppTexto.minuscula.copyWith(
+            color: AppColores.textoSobreOscuro,
+            fontWeight: FontWeight.w700),
+      ),
+    );
+  }
+
+  /// 1.48 (F3B-35): el desglose del héroe. Sin ninguna
+  /// cubeta tocable (cargando, fallo o todo en cero) es
+  /// EXACTAMENTE el texto de siempre; con alguna tocable,
+  /// esa cubeta es botón y la que no lo es (fallo o aún
+  /// cargando) sigue como texto — la cubeta en cero no se
+  /// pinta, como mandó F2G-25. Si Fiados solo suma en USD,
+  /// el importe del botón es el USD y la línea «Fiados en
+  /// USD» no se duplica debajo.
+  List<Widget> _desgloseHeroe() {
+    final estilo = AppTexto.minuscula
+        .copyWith(color: AppColores.textoSobreOscuroSuave);
+    String segVencidos() =>
+        'Vencidos ${_vencidosFallo ? 'no se pudo cargar' : _totalVencidos == null ? '…' : fmtMontoConMoneda(_totalVencidos!, 'CUP')}';
+    String segFiados() =>
+        'Fiados ${_fiadosFallo ? 'no se pudo cargar' : _fiadosCup == null ? '…' : fmtMontoConMoneda(_fiadosCup!, 'CUP')}';
+    final toc = cubetasTocablesPorCobrar(
+      vencidos: _totalVencidos,
+      vencidosFallo: _vencidosFallo,
+      fiadosCup: _fiadosCup,
+      fiadosUsd: _fiadosUsd,
+      fiadosFallo: _fiadosFallo,
+    );
+    final lineaUsd = !_fiadosFallo && (_fiadosUsd ?? 0) > 0
+        ? Text(
+            'Fiados en USD: ${fmtMontoConMoneda(_fiadosUsd!, 'USD')}',
+            style: estilo)
+        : null;
+    if (!toc.vencidos && !toc.fiados) {
+      return [
+        if (_vencidosFallo ||
+            _fiadosFallo ||
+            _totalVencidos == null ||
+            _fiadosCup == null ||
+            (_totalVencidos! > 0 && _fiadosCup! > 0))
+          Text('${segVencidos()} · ${segFiados()}', style: estilo)
+        else if (_totalVencidos! > 0 || _fiadosCup! > 0)
+          Text(_totalVencidos! > 0 ? segVencidos() : segFiados(),
+              style: estilo),
+        if (lineaUsd != null) lineaUsd,
+      ];
+    }
+    final fiadosSoloUsd =
+        (_fiadosCup ?? 0) <= 0 && (_fiadosUsd ?? 0) > 0;
+    final botones = <Widget>[];
+    final restos = <String>[];
+    if (toc.vencidos) {
+      botones.add(_botonCubeta('cubeta-vencidos', segVencidos(),
+          () => _irACubeta(0, _scrollVencidos)));
+    } else if (_vencidosFallo || _totalVencidos == null) {
+      restos.add(segVencidos());
+    }
+    if (toc.fiados) {
+      botones.add(_botonCubeta(
+          'cubeta-fiados',
+          fiadosSoloUsd
+              ? 'Fiados ${fmtMontoConMoneda(_fiadosUsd!, 'USD')}'
+              : segFiados(),
+          () => _irACubeta(1, _scrollFiados)));
+    } else if (_fiadosFallo || _fiadosCup == null) {
+      restos.add(segFiados());
+    }
+    return [
+      Wrap(
+        alignment: WrapAlignment.center,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        spacing: AppEspacio.xs,
+        children: botones,
+      ),
+      if (restos.isNotEmpty) Text(restos.join(' · '), style: estilo),
+      if (lineaUsd != null && !fiadosSoloUsd) lineaUsd,
+    ];
   }
 
   @override
@@ -187,31 +331,10 @@ class _PorCobrarScreenState extends State<PorCobrarScreen>
                   // F2G-25 (128-02): con ambas cubetas
                   // cargadas, el desglose no pinta la que
                   // está en cero.
-                  if (_vencidosFallo ||
-                      _fiadosFallo ||
-                      _totalVencidos == null ||
-                      _fiadosCup == null ||
-                      (_totalVencidos! > 0 && _fiadosCup! > 0))
-                    Text(
-                      'Vencidos ${_vencidosFallo ? 'no se pudo cargar' : _totalVencidos == null ? '…' : fmtMontoConMoneda(_totalVencidos!, 'CUP')}'
-                      ' · Fiados ${_fiadosFallo ? 'no se pudo cargar' : _fiadosCup == null ? '…' : fmtMontoConMoneda(_fiadosCup!, 'CUP')}',
-                      style: AppTexto.minuscula.copyWith(
-                          color: AppColores.textoSobreOscuroSuave),
-                    )
-                  else if (_totalVencidos! > 0 || _fiadosCup! > 0)
-                    Text(
-                      _totalVencidos! > 0
-                          ? 'Vencidos ${fmtMontoConMoneda(_totalVencidos!, 'CUP')}'
-                          : 'Fiados ${fmtMontoConMoneda(_fiadosCup!, 'CUP')}',
-                      style: AppTexto.minuscula.copyWith(
-                          color: AppColores.textoSobreOscuroSuave),
-                    ),
-                  if (!_fiadosFallo && (_fiadosUsd ?? 0) > 0)
-                    Text(
-                      'Fiados en USD: ${fmtMontoConMoneda(_fiadosUsd!, 'USD')}',
-                      style: AppTexto.minuscula.copyWith(
-                          color: AppColores.textoSobreOscuroSuave),
-                    ),
+                  // 1.48 (F3B-35): el desglose se compone
+                  // en [_desgloseHeroe] — cada cubeta con
+                  // importe es botón de 48 dp a su pestaña.
+                  ..._desgloseHeroe(),
                 ],
               ),
             ),
@@ -222,6 +345,7 @@ class _PorCobrarScreenState extends State<PorCobrarScreen>
               children: [
                 CuentasCobrarScreen(
                   incrustada: true,
+                  controladorLista: _scrollVencidos,
                   onTotalCup: (t) {
                     if (mounted) {
                       setState(() => _totalVencidos = t);
@@ -241,6 +365,7 @@ class _PorCobrarScreenState extends State<PorCobrarScreen>
                 ),
                 CuentasPorCobrarScreen(
                   incrustada: true,
+                  controladorLista: _scrollFiados,
                   onTotales: (t) {
                     if (mounted) {
                       setState(() {
