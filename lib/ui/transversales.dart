@@ -723,3 +723,91 @@ class ResumenVivo extends StatelessWidget {
     );
   }
 }
+
+// ---------------------------------------------------------------------------
+// F3B-49 · AvatarPersona único
+// ---------------------------------------------------------------------------
+
+/// Tamaño canónico del avatar: lista o ficha.
+enum TamanoAvatarPersona { lista, ficha }
+
+/// Iniciales de un nombre completo: primera letra de la
+/// primera y de la última palabra (una sola si solo hay una).
+String inicialesPersona(String nombre) {
+  final partes =
+      nombre.trim().split(RegExp(r'\s+')).where((p) => p.isNotEmpty).toList();
+  if (partes.isEmpty) return '?';
+  if (partes.length == 1) return partes.first[0].toUpperCase();
+  return (partes.first[0] + partes.last[0]).toUpperCase();
+}
+
+/// Avatar ÚNICO de persona para todas las listas: 40 dp en
+/// listas y 56 dp en fichas, foto real si la hay o iniciales,
+/// etiqueta semántica con el nombre completo, y el estado
+/// importante SIEMPRE con icono/palabra ([estadoIcono] /
+/// [estadoTexto]) — nunca solo con un aro de color.
+/// Sustituye gradualmente los avatares dispersos; no toca
+/// [AvatarCliente] ni el avatar del entrenador, que migran
+/// en sus propias piezas.
+class AvatarPersona extends StatelessWidget {
+  final String nombre;
+
+  /// Foto ya resuelta por el llamador (ImageProvider); null =
+  /// iniciales sobre grafito.
+  final ImageProvider? foto;
+
+  final TamanoAvatarPersona tamano;
+
+  /// Estado importante: icono y/o palabra junto al avatar.
+  /// Sin ellos, el avatar no afirma ningún estado.
+  final IconData? estadoIcono;
+  final String? estadoTexto;
+
+  const AvatarPersona({
+    super.key,
+    required this.nombre,
+    this.foto,
+    this.tamano = TamanoAvatarPersona.lista,
+    this.estadoIcono,
+    this.estadoTexto,
+  });
+
+  double get _diametro =>
+      tamano == TamanoAvatarPersona.ficha ? 56 : 40;
+
+  @override
+  Widget build(BuildContext context) {
+    final avatar = Semantics(
+      label: nombre,
+      image: true,
+      child: CircleAvatar(
+        radius: _diametro / 2,
+        backgroundColor: AppColores.grafitoTactico,
+        backgroundImage: foto,
+        child: foto == null
+            ? Text(
+                inicialesPersona(nombre),
+                style: AppTexto.subtitulo.copyWith(
+                  color: AppColores.textoSobreOscuro,
+                  fontSize: tamano == TamanoAvatarPersona.ficha ? 20 : 15,
+                ),
+              )
+            : null,
+      ),
+    );
+    if (estadoIcono == null && estadoTexto == null) return avatar;
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        avatar,
+        const SizedBox(width: AppEspacio.sm),
+        Icon(estadoIcono ?? Icons.info_outline_rounded,
+            size: 16, color: AppColores.textoSecundario(context)),
+        if (estadoTexto != null) ...[
+          const SizedBox(width: AppEspacio.xs),
+          Text(estadoTexto!, style: AppTexto.metadato),
+        ],
+      ],
+    );
+  }
+}
