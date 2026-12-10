@@ -493,7 +493,12 @@ class AccesoBloqueoService {
       // por vieja, el return anterior ya salió y la pasada
       // extra programará el suyo).
       _programarExpiracion(nuevo);
-      if (anterior != null && nuevo == null) {
+      // F1D-12: despertar ops SOLO si el candado cae con la misma
+      // sesion de entrenador vigente (no al pasar a sin-sesion o dueno).
+      if (anterior != null &&
+          nuevo == null &&
+          sesionAlInicio &&
+          !duenoAlInicio) {
         await _alDesbloquear();
       }
     } catch (e) {
