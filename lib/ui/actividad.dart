@@ -412,11 +412,16 @@ String montoTxtActividad(double cup, double usd) {
 /// texto secundario, no en verde de éxito.
 (String, bool?) textoComparativa(
     double actual, double previo, String etiqueta) {
-  if (previo <= 0) return ('— vs $etiqueta', null);
+  // F2F-06 (102-12): sin base (previo ≤ 0) NO hay comparativa
+  // que pintar: cadena vacía y el llamador la omite (antes se
+  // pintaba «— vs ayer» como si comparara algo). Y 0 % no es
+  // una subida: flecha neutra y sin color de éxito.
+  if (previo <= 0) return ('', null);
   final pct = (actual - previo) / previo * 100;
-  final flecha = pct >= 0 ? '↑' : '↓';
-  final signo = pct >= 0 ? '+' : '';
-  return ('$flecha $signo${pct.toStringAsFixed(0)}% vs $etiqueta', pct >= 0);
+  if (pct == 0) return ('→ 0% vs $etiqueta', null);
+  final flecha = pct > 0 ? '↑' : '↓';
+  final signo = pct > 0 ? '+' : '';
+  return ('$flecha $signo${pct.toStringAsFixed(0)}% vs $etiqueta', pct > 0);
 }
 
 /// ARG136-07 (extracción): el rango del período anterior
@@ -478,7 +483,8 @@ String montoTxtActividad(double cup, double usd) {
       final ini = DateTime(rangoIni.year, rangoIni.month, rangoIni.day - dias);
       final fin =
           DateTime(rangoIni.year, rangoIni.month, rangoIni.day - 1, 23, 59, 59);
-      return (ini, fin, '$dias días previos');
+      // F2F-06 (102-12): singular («1 días previos» salía tal cual).
+      return (ini, fin, dias == 1 ? '1 día previo' : '$dias días previos');
     default:
       return null;
   }
@@ -679,6 +685,16 @@ DateTime instanteComparableActividad(String ts) {
   final h = conZona ? aHabana(p) : p;
   return DateTime.utc(h.year, h.month, h.day, h.hour, h.minute, h.second,
       h.millisecond, h.microsecond);
+}
+
+/// F2F-06 (102-06): nombre REAL de un cliente o null: el
+/// centinela «Cliente N» que _cargar guarda cuando el espejo
+/// no trae nombre NO es un nombre (salía como título, como
+/// comprador y como «sin nombre» a la vez). Pura.
+String? nombreRealActividad(String? nombre) {
+  final n = (nombre ?? '').trim();
+  if (n.isEmpty || n.startsWith('Cliente ')) return null;
+  return n;
 }
 
 /// ACT-IMPL-2: ¿el ítem es una venta en estado «fiado»?
@@ -1890,8 +1906,8 @@ class _ActividadScreenState extends State<ActividadScreen>
   /// Mejora Actividad 2: filas estructuradas de una venta de
   /// suplemento en la ficha: producto, cantidad, comprador, stock
   /// restante, tasa y promo. Lo que no trae el detalle, no se inventa:
-  /// el comprador es el nombre resuelto, el del texto del servidor o
-  /// "Cliente externo / mostrador".
+  /// el comprador es el nombre resuelto o el del texto del servidor;
+  /// sin ninguno, la fila de comprador no sale (F2F-06).
   List<Widget> _filasVentaSuplemento(
       Map<String, dynamic> a, String? nombreCli) {
     final det = '${a['detalle'] ?? ''}';
@@ -1908,10 +1924,16 @@ class _ActividadScreenState extends State<ActividadScreen>
     }
     final mCant = RegExp(r'x(\d+)').firstMatch(base);
     if (mCant != null) fila('Cantidad', mCant.group(1)!);
-    final comprador = (nombreCli != null && !nombreCli.startsWith('Cliente '))
-        ? nombreCli
-        : (compradorDetalleActividad(det) ?? 'Cliente externo / mostrador');
-    fila('Comprador', comprador);
+    // F2F-06 (102-07): comprador solo si hay nombre real o
+    // el texto del servidor lo trae: «Cliente externo /
+    // mostrador» era un comprador INVENTADO contra el propio
+    // comentario de esta función («lo que no trae el detalle,
+    // no se inventa»). Y la venta anulada enseña su estado:
+    // antes se pelaba el prefijo y el estado desaparecía.
+    final comprador =
+        nombreRealActividad(nombreCli) ?? compradorDetalleActividad(det);
+    if (comprador != null) fila('Comprador', comprador);
+    if (det.contains('Venta anulada')) fila('Estado', 'Anulada');
     final mStock = RegExp(r'stock (\d+)').firstMatch(det);
     if (mStock != null) fila('Stock restante', mStock.group(1)!);
     final mTasa = RegExp(r'\(tasa ([^)]+)\)').firstMatch(det);
@@ -1989,7 +2011,7 @@ class _ActividadScreenState extends State<ActividadScreen>
     // para el dueño siempre es false aquí.
     final esProtegido = cliId != null && _protegidosIds.contains(cliId);
     final nombreCli = cliId != null ? _nombres[cliId] : null;
-    final titulo = (nombreCli != null && !nombreCli.startsWith('Cliente '))
+    final titulo = nombreRealActividad(nombreCli) != null
         ? nombreCli
         : (cliId == null && nombreTexto != null && AuthService().isOwner
             ? nombreTexto
@@ -3088,6 +3110,9 @@ class _ActividadScreenState extends State<ActividadScreen>
           style: AppTexto.etiqueta
               .copyWith(color: AppColores.textoSecundario(context)),
         );
+      } else if (previo <= 0) {
+        // F2F-06 (102-12): sin base no se pinta comparativa.
+        comp = null;
       } else {
         final actualCup = totalCup + (_tasaUsd > 1.0 ? usd * _tasaUsd : 0);
         final hayFiltros = _filtro != 'todo' ||
@@ -3678,7 +3703,7 @@ class _ActividadScreenState extends State<ActividadScreen>
     // Título: nombre del cliente o concepto.
     // PROHIBIDO repetir nombre/monto/hora.
     final nombreCli = cliId != null ? _nombres[cliId] : null;
-    final titulo = (nombreCli != null && !nombreCli.startsWith('Cliente '))
+    final titulo = nombreRealActividad(nombreCli) != null
         ? nombreCli
         // ACT-IMPL-16: la inscripción en cola titula con
         // el nombre de su payload.
@@ -3729,7 +3754,7 @@ class _ActividadScreenState extends State<ActividadScreen>
                   // UI136-10: el nombre solo si es un nombre
                   // real (no el «Cliente N» de relleno).
                   nombreCliente:
-                      (nombreCli != null && !nombreCli.startsWith('Cliente '))
+                      nombreRealActividad(nombreCli) != null
                           ? nombreCli
                           : null),
               const SizedBox(width: AppEspacio.md),
