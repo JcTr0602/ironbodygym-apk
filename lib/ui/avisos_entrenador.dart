@@ -20,6 +20,7 @@ import 'widgets.dart';
 import '../app_log.dart';
 import '../errores_sync.dart';
 import '../negocio.dart' show fmtFecha;
+import 'ventana_aviso.dart';
 
 class AvisosEntrenadorScreen extends StatefulWidget {
   const AvisosEntrenadorScreen({super.key});
@@ -272,6 +273,51 @@ class _AvisosEntrenadorScreenState
           return Padding(
             padding: const EdgeInsets.only(bottom: AppEspacio.md),
             child: Tarjeta(
+              // F3B-22 (1.48): tocar el aviso abre la
+              // ventana de detalle COMÚN (cuerpo completo,
+              // metadatos reales y Editar al pie).
+              onTap: () => mostrarVentanaDetalleAviso(
+                context,
+                titulo: a.titulo,
+                cuerpo: a.mensaje,
+                metadatos: [
+                  (
+                    etiqueta: 'Estado',
+                    valor: a.activo ? 'Activo' : 'Inactivo',
+                  ),
+                  (
+                    etiqueta: 'Modo',
+                    valor:
+                        a.modo == 'una_vez' ? 'una vez' : 'descartable',
+                  ),
+                  if (a.vigenteDesde != null)
+                    (
+                      etiqueta: 'Desde',
+                      valor: fmtFecha(a.vigenteDesde),
+                    ),
+                  if (a.vigenteHasta != null)
+                    (
+                      etiqueta: 'Hasta',
+                      valor: fmtFecha(a.vigenteHasta),
+                    ),
+                  (
+                    etiqueta: 'Para',
+                    valor: nombreDestinoAviso(a.destinatarioTelegramId),
+                  ),
+                  (
+                    etiqueta: 'Visto por',
+                    valor: textoVistoPor(a, vistosDeAviso(_vistos, a.id)),
+                  ),
+                ],
+                acciones: BotonPrimario(
+                  texto: 'Editar aviso',
+                  icono: Icons.edit_rounded,
+                  onPressed: () {
+                    Navigator.pop(context);
+                    _editar(a);
+                  },
+                ),
+              ),
               color: a.activo
                   ? null
                   : AppColores.error.withValues(alpha: 0.08),

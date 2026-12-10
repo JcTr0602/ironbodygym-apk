@@ -35,6 +35,7 @@ import 'diseno.dart';
 import 'tarjetas_wa.dart';
 import 'ficha.dart';
 import 'widgets.dart';
+import 'ventana_aviso.dart';
 
 /// 1.25 Panel 13: el estado de un aviso dentro del lote —
 /// el «resultado por partes» de la acción en lote. La
@@ -838,68 +839,57 @@ class _BandejaWhatsappScreenState extends State<BandejaWhatsappScreen>
       EstadoAvisoWa.pendiente => 'Pendiente de enviar',
       null => 'Pendiente de enviar',
     };
-    showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      builder: (ctx) => SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.all(AppEspacio.lg),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text('${a['nombre'] ?? 'Cliente'}',
-                  style: AppTexto.titulo),
-              const SizedBox(height: AppEspacio.sm),
-              Text('Por qué: ${a['detalle'] ?? ''}',
-                  style: AppTexto.cuerpo),
-              const SizedBox(height: AppEspacio.xs),
-              Text('Estado: $estadoTxt', style: AppTexto.cuerpo),
-              const SizedBox(height: AppEspacio.xs),
-              Text(
-                  tel.isEmpty
-                      ? 'Destino: sin teléfono registrado'
-                      : 'Destino: ${a['telefono']} (WhatsApp)',
-                  style: AppTexto.cuerpo),
-              const SizedBox(height: AppEspacio.sm),
-              const Text('Mensaje exacto:', style: AppTexto.etiqueta),
-              const SizedBox(height: AppEspacio.xs),
-              Text('${a['mensaje'] ?? ''}', style: AppTexto.secundario),
-              const SizedBox(height: AppEspacio.lg),
-              Wrap(
-                spacing: AppEspacio.sm,
-                children: [
-                  if (tel.isNotEmpty)
-                    FilledButton.icon(
-                      icon: const Icon(Icons.chat_rounded, size: 18),
-                      label: const Text('Abrir WhatsApp'),
-                      onPressed: () {
-                        Navigator.pop(ctx);
-                        _abrirWhatsapp(a);
-                      },
-                    ),
-                  OutlinedButton(
-                    onPressed: () {
-                      Navigator.pop(ctx);
-                      _irAFicha(a);
-                    },
-                    child: const Text('Ver ficha'),
-                  ),
-                  TextButton(
-                    onPressed: () async {
-                      Navigator.pop(ctx);
-                      await _setAtendido(
-                          a, clas?.estado != EstadoAvisoWa.atendido);
-                    },
-                    child: Text(clas?.estado == EstadoAvisoWa.atendido
-                        ? 'Desmarcar atendido'
-                        : 'Marcar atendido'),
-                  ),
-                ],
-              ),
-            ],
-          ),
+    // F3B-22 (1.48): la ventana es la COMÚN de avisos
+    // (título y cuerpo completos, metadatos reales y
+    // acciones al pie); los textos y las acciones de
+    // esta bandeja no cambian. Ningún envío se hace
+    // desde aquí: «Abrir WhatsApp» sigue siendo el
+    // gesto manual de siempre (wa.me del dueño).
+    mostrarVentanaDetalleAviso(
+      context,
+      titulo: '${a['nombre'] ?? 'Cliente'}',
+      icono: Icons.notifications_rounded,
+      cuerpo: '${a['mensaje'] ?? ''}',
+      metadatos: [
+        (etiqueta: 'Por qué', valor: '${a['detalle'] ?? ''}'),
+        (etiqueta: 'Estado', valor: estadoTxt),
+        (
+          etiqueta: 'Destino',
+          valor: tel.isEmpty
+              ? 'sin teléfono registrado'
+              : '${a['telefono']} (WhatsApp)',
         ),
+      ],
+      acciones: Wrap(
+        spacing: AppEspacio.sm,
+        children: [
+          if (tel.isNotEmpty)
+            FilledButton.icon(
+              icon: const Icon(Icons.chat_rounded, size: 18),
+              label: const Text('Abrir WhatsApp'),
+              onPressed: () {
+                Navigator.pop(context);
+                _abrirWhatsapp(a);
+              },
+            ),
+          OutlinedButton(
+            onPressed: () {
+              Navigator.pop(context);
+              _irAFicha(a);
+            },
+            child: const Text('Ver ficha'),
+          ),
+          TextButton(
+            onPressed: () async {
+              Navigator.pop(context);
+              await _setAtendido(
+                  a, clas?.estado != EstadoAvisoWa.atendido);
+            },
+            child: Text(clas?.estado == EstadoAvisoWa.atendido
+                ? 'Desmarcar atendido'
+                : 'Marcar atendido'),
+          ),
+        ],
       ),
     );
   }
