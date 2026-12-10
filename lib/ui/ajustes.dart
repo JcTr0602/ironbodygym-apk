@@ -28,6 +28,7 @@ import '../negocio.dart';
 import '../nomina_calc.dart';
 import '../novedades.dart';
 import '../perfil.dart';
+import '../sis_admin.dart';
 import '../sync.dart';
 import '../theme.dart';
 import '../version_app.dart';
@@ -2308,12 +2309,26 @@ class _AjustesScreenState extends State<AjustesScreen> {
                       for (final m in [0, 1, 5, 15, 30])
                         OpcionSelector(m, _bloqueoEtiqueta(m)),
                     ],
-                    // Sin PIN no se puede elegir (como antes: la
-                    // fila avisaba «primero configura un PIN»); la
-                    // ayuda lo dice en la propia fila.
-                    textoAyuda:
-                        _tienePin ? null : 'Primero configura un PIN rápido',
-                    alCambiar: _tienePin
+                    // P-GES-77 (GES-027 A-03, ALTA): el bloqueo
+                    // automático NO se puede activar con el PIN
+                    // DAÑADO — el selector ya no exige solo
+                    // «tiene PIN»: exige PIN SANO
+                    // (bloqueoAutomaticoActivable, sis_admin).
+                    // Con el PIN dañado la ayuda manda a
+                    // repararlo (la reparación va por la
+                    // contraseña de la cuenta, en el diálogo
+                    // del PIN).
+                    textoAyuda: !_tienePin
+                        ? 'Primero configura un PIN rápido'
+                        : _pinDanado
+                            ? 'El PIN está dañado: repáralo antes de activar el bloqueo automático'
+                            : null,
+                    alCambiar: bloqueoAutomaticoActivable(
+                            pin: !_tienePin
+                                ? EstadoPin.sinPin
+                                : _pinDanado
+                                    ? EstadoPin.danado
+                                    : EstadoPin.sano)
                         ? (v) async {
                             if (v == null) return;
                             await _perfil.setBloqueoMinutos(v);

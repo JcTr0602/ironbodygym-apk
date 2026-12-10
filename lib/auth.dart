@@ -867,6 +867,15 @@ class AuthService {
     return '${rolApp ?? ''}'.toLowerCase() == 'admin';
   }
 
+  /// P-GES-80 (1.48, F-SIS): ¿cuenta de SOLO LECTURA? El rol
+  /// vive SOLO en appMetadata (lo escribe el servidor, como
+  /// isAdmin). Una cuenta así entra al pilar Negocio solo con
+  /// la pestaña «Referencia» (titular nº 6, decidido).
+  bool get esSoloLectura {
+    final rolApp = session?.user.appMetadata['rol'];
+    return '${rolApp ?? ''}'.toLowerCase() == 'solo_lectura';
+  }
+
   /// Nombre de usuario (parte local del email alias), en minúsculas.
   String get username {
     final email = session?.user.email ?? '';

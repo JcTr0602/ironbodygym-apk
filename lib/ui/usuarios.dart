@@ -12,6 +12,7 @@ import '../errores_sync.dart';
 import '../fotos.dart';
 import '../localdb.dart';
 import '../negocio.dart';
+import '../sis_admin.dart';
 import '../sync.dart';
 import '../config.dart' show AppConfig;
 import '../tiempo.dart' show ahoraHabana, aHabana;
@@ -44,11 +45,13 @@ String? validarNuevoUsuarioApk(String nombre, String password) {
   return null;
 }
 
-/// SL-9 (G09-7): etiqueta legible de un rol de usuario APK —
-/// la que leen las personas («Administrador»/«Entrenador»),
-/// nunca el id crudo que viaja en la op («admin»/«entrenador»).
-String etiquetaRolUsuario(String rol) =>
-    rol == 'admin' ? 'Administrador' : 'Entrenador';
+/// SL-9 (G09-7) + P-GES-73 (1.48, F-SIS): etiqueta legible de
+/// TODOS los roles de usuario APK — dueño/admin/entrenador/
+/// solo lectura y «Sin clasificar» para lo desconocido —
+/// nunca el id crudo que viaja en la op, y un rol raro NUNCA
+/// se disfraza de «Entrenador» (antes todo lo no-admin caía
+/// ahí). La fuente única es etiquetaRolCrudo (sis_admin).
+String etiquetaRolUsuario(String rol) => etiquetaRolCrudo(rol);
 
 /// 1.15 P6: la contraseña de un usuario nuevo se normaliza con
 /// trim ANTES de validar, encolar y compartir: una clave de 6
@@ -168,13 +171,23 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
     final tsPull = await LocalDb.instance.getMeta('ultimo_pull_ts');
     final ultimoPull = tsPull == null ? null : DateTime.tryParse(tsPull);
     final raw = await LocalDb.instance.getMeta('usuarios_apk');
-    final lista = <Map<String, dynamic>>[];
-    if (raw != null && raw.isNotEmpty) {
-      try {
-        for (final u in jsonDecode(raw) as List) {
-          lista.add(Map<String, dynamic>.from(u as Map));
+    // P-GES-73: caché local ESTRICTA (todo o error declarado):
+    // un JSON corrupto ya NO se traga devolviendo una lista
+    // vacía sana — parsearUsuariosCacheEstricto lanza y
+    // _cargar pinta el error con reintento.
+    final lista = parsearUsuariosCacheEstricto(raw);
+    // P-GES-73: pendientes marcados hasta verse aplicados —
+    // usernames con op admin_usuario viva en la cola.
+    try {
+      final ops = await LocalDb.instance.pendingOps();
+      final pendientes = usuariosPendientesDeAplicar(ops);
+      for (final u in lista) {
+        if (pendientes.contains('${u['username'] ?? ''}'.toLowerCase())) {
+          u['pendiente_sync'] = true;
         }
-      } catch (_) {}
+      }
+    } catch (e) {
+      AppLog.error('usuarios', 'pendientes_fallo', d: '$e');
     }
     lista.sort((a, b) => '${a['username']}'.compareTo('${b['username']}'));
     _pintar(lista, pullFallo: pullFallo ?? _pullFallo, ultimoPull: ultimoPull);
@@ -663,11 +676,27 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
                                     style: AppTexto.minuscula),
                                 visualDensity: VisualDensity.compact,
                               ),
+                            // P-GES-73: cambio encolado aún no
+                            // aplicado en el servidor.
+                            if (u['pendiente_sync'] == true)
+                              const Chip(
+                                label: Text('Pendiente de sincronizar',
+                                    style: AppTexto.minuscula),
+                                visualDensity: VisualDensity.compact,
+                              ),
                           ],
                         ),
                         subtitle: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
+                            // P-GES-73: el rol SIEMPRE con su
+                            // palabra completa (también
+                            // entrenador, solo lectura y sin
+                            // clasificar, no solo admin/dueño).
+                            Text(
+                              'Rol: ${etiquetaRolUsuario(rol)}',
+                              style: AppTexto.metadato,
+                            ),
                             Text(
                               'Último acceso: $ultimoRel',
                               style: AppTexto.metadato,
