@@ -963,8 +963,17 @@ class _AjustesScreenState extends State<AjustesScreen> {
               TextButton(
                   onPressed: () => Navigator.pop(ctx, 'sincronizar'),
                   child: const Text('Sincronizar ahora')),
-            TextButton(
+            // F2E-08 (ALTA): «Exportar igualmente» es la
+            // acción de RIESGO del diálogo (respaldo que
+            // puede creerse completo sin serlo): va
+            // rellena y en el rol de error, nunca como un
+            // tercer TextButton neutro entre Cancelar y
+            // Sincronizar.
+            FilledButton(
                 onPressed: () => Navigator.pop(ctx, 'exportar'),
+                style: FilledButton.styleFrom(
+                    backgroundColor: AppColores.errorFondo,
+                    foregroundColor: Colors.white),
                 child: const Text('Exportar igualmente')),
           ],
         ),
@@ -1250,8 +1259,15 @@ class _AjustesScreenState extends State<AjustesScreen> {
               onTap: () => Navigator.pop(ctx, 'exportar_reiniciar'),
             ),
             ListTile(
-              leading: const Icon(Icons.delete_sweep_rounded),
-              title: const Text('Reiniciar bitácora'),
+              // F2E-08: el peligro se señala YA en la hoja,
+              // no solo en el subtítulo «(irreversible)»
+              // ni recién en la confirmación.
+              leading: Icon(Icons.delete_sweep_rounded,
+                  color: AppColores.errorTexto(ctx)),
+              title: Text('Reiniciar bitácora',
+                  style: AppTexto.cuerpo.copyWith(
+                      color: AppColores.errorTexto(ctx),
+                      fontWeight: FontWeight.w600)),
               subtitle: const Text(
                   'Borra el registro sin exportar (irreversible)'),
               onTap: () => Navigator.pop(ctx, 'reiniciar'),
@@ -1578,7 +1594,14 @@ class _AjustesScreenState extends State<AjustesScreen> {
           titulo: 'Respaldo importado',
           iconoTitulo: Icons.check_circle_rounded,
           contenido: const Text(
-              'Reinicia la app para que los datos importados se apliquen.'),
+              // F2E-08: la verdad — _cargar() ya aplicó
+              // los valores en ESTA pantalla; el reinicio
+              // es para que el resto de la app los tome, y
+              // no se ofrece un botón de reinicio que la
+              // app no tiene.
+              'Los datos importados ya se ven en esta '
+              'pantalla. Cierra y vuelve a abrir la app '
+              'para que el resto de pantallas los tome.'),
           acciones: [
             TextButton(
                 onPressed: () => Navigator.pop(ctx),
