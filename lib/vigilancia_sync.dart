@@ -155,6 +155,11 @@ Future<List<AvisoSync>> evaluarVigilanciaSync() async {
     ));
   }
 
+  // F1F-34: causas de evaluación incompleta SECUNDARIAS —
+  // antes cada lectura secundaria tragaba su fallo en
+  // silencio y el resultado se leía como «todo bien».
+  final fallosSecundarios = <String>[];
+
   // Apariciones por tabla en el diario (reciente → antigua),
   // para A2-diario y A3: hasta 10 corridas con foto.
   final apariciones = <({String tabla, bool fallida})>[];
@@ -174,13 +179,17 @@ Future<List<AvisoSync>> evaluarVigilanciaSync() async {
           ));
         }
       }
-    } catch (_) {}
+    } catch (_) {
+      fallosSecundarios.add('las tablas del diario de corridas');
+    }
   }
   final fallidas3 = tablasFallidasTresCorridas(apariciones);
   final fallidas2 = tablasFallidasDosCorridas(apariciones);
 
-  final serverSeq =
-      int.tryParse(await _metaSegura(db, 'server_seq') ?? '0') ?? 0;
+  final serverSeq = int.tryParse(
+          await _metaSeguraRegistrando(db, 'server_seq', fallosSecundarios) ??
+              '0') ??
+      0;
 
   // 1.39 (Argón M4B-06): rol para la rama A2-atraso — las
   // tablas prohibidas al entrenador nunca bajan en su
@@ -354,7 +363,10 @@ Future<List<AvisoSync>> evaluarVigilanciaSync() async {
         destino: 'cola',
       ));
     }
-  } catch (_) {}
+  } catch (_) {
+    // F1F-34: el conteo A5 que falla deja rastro.
+    fallosSecundarios.add('el conteo de operaciones rechazadas');
+  }
 
   // --- A8: reloj del teléfono desfasado >15 min. ---
   try {
@@ -363,8 +375,8 @@ Future<List<AvisoSync>> evaluarVigilanciaSync() async {
     // distinguible de «sin avisos»: el '' de
     // reloj_desfasado_min ya no se lee como un reloj
     // comprobado sano cuando la comprobación ni corrió.
-    final medicionFallo =
-        await _metaSegura(db, 'reloj_medicion_fallo');
+    final medicionFallo = await _metaSeguraRegistrando(
+        db, 'reloj_medicion_fallo', fallosSecundarios);
     if (medicionFallo == '1') {
       avisos.add(const AvisoSync(
         regla: 'A8',
@@ -377,7 +389,8 @@ Future<List<AvisoSync>> evaluarVigilanciaSync() async {
         destino: 'reloj',
       ));
     }
-    final desfaseTxt = await _metaSegura(db, 'reloj_desfasado_min');
+    final desfaseTxt = await _metaSeguraRegistrando(
+        db, 'reloj_desfasado_min', fallosSecundarios);
     final desfase = int.tryParse(desfaseTxt ?? '') ?? 0;
     if (desfase > 15) {
       avisos.add(AvisoSync(
@@ -390,7 +403,24 @@ Future<List<AvisoSync>> evaluarVigilanciaSync() async {
         destino: 'reloj',
       ));
     }
-  } catch (_) {}
+  } catch (_) {
+    fallosSecundarios.add('la lectura del reloj del teléfono');
+  }
+
+  // F1F-34: cualquier fallo secundario deja el mismo
+  // rastro distinguible que un fallo base — nunca un
+  // silencio que se lea como «todo bien».
+  if (fallosSecundarios.isNotEmpty) {
+    avisos.add(AvisoSync(
+      regla: 'SIN_EVALUAR',
+      severidad: SeveridadAvisoSync.info,
+      titulo: 'La vigilancia no se pudo evaluar completa',
+      detalle: 'Falló: ${fallosSecundarios.join(', ')}: '
+          'los avisos pueden estar incompletos. '
+          'Revisa la Salud de la sincronización.',
+      destino: 'salud',
+    ));
+  }
 
   int rango(SeveridadAvisoSync s) => switch (s) {
         SeveridadAvisoSync.alta => 0,
@@ -405,6 +435,19 @@ Future<String?> _metaSegura(LocalDb db, String clave) async {
   try {
     return await db.getMeta(clave);
   } catch (_) {
+    return null;
+  }
+}
+
+/// F1F-34: como [_metaSegura] pero el fallo queda
+/// registrado en [fallos] (la causa, una sola vez).
+Future<String?> _metaSeguraRegistrando(
+    LocalDb db, String clave, List<String> fallos) async {
+  try {
+    return await db.getMeta(clave);
+  } catch (_) {
+    const causa = 'la lectura de una meta de sincronización';
+    if (!fallos.contains(causa)) fallos.add(causa);
     return null;
   }
 }
