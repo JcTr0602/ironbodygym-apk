@@ -4162,6 +4162,12 @@ Future<void> descartarIncidenciaSync(String incidenciaId,
   unawaited(SyncEngine.instance.push().then((_) {}, onError: (_) {}));
 }
 
+/// F1A-08 (1.48): lectura tolerante ÚNICA de pagado_hasta — la fila
+/// del espejo puede traerlo como no-texto (GF-085 lo corrigió en el
+/// estado de cuenta y el cast duro `as String?` seguía vivo en
+/// porVencer/mensajeWaSegunEstado, tumbando la superficie entera).
+String? pagadoHastaTexto(dynamic v) => v == null ? null : '$v';
+
 /// Días restantes de vigencia (negativo si vencido, null si sin pagos).
 int? diasRestantes(String? pagadoHasta) {
   // 1.28 (M4-A3): fecha ilegible o inventada → null («sin
@@ -4236,7 +4242,7 @@ Future<List<Map<String, dynamic>>> porVencer(
     if (esCuentaCasa(c)) return false;
     // Yunque B (YB-FLU-01): ni el cliente en pausa.
     if (_enPausa(c, congelados)) return false;
-    final ph = c['pagado_hasta'] as String?;
+    final ph = pagadoHastaTexto(c['pagado_hasta']);
     // v1.3.7: excluye los que vencen hoy (tienen su propio segmento).
     return ph != null &&
         ph.compareTo(hoy) > 0 &&
@@ -4322,7 +4328,7 @@ String mensajeWaSegunEstado(Map<String, dynamic> c) {
   // 1.36 H-C3 (136-1050, GF-087): nombre VISIBLE de la casa
   // (nunca '' ni el literal 'null' al cliente).
   final nombre = nombreVisibleCliente(c);
-  final d = diasRestantes(c['pagado_hasta'] as String?);
+  final d = diasRestantes(pagadoHastaTexto(c['pagado_hasta']));
   if (d == null) return mensajeWaSinFecha(nombre);
   if (d < 0) return mensajeWaVencido(nombre);
   if (d == 0) return mensajeWaVenceHoy(nombre);
@@ -6045,7 +6051,9 @@ String? motivoBloqueoEdicion(Map<String, dynamic> fila, int clienteId,
     String carnetDigitos, String telDigitos) {
   // 1.36 H-C3 (136-1069, GF-108): comparación de ids
   // normalizada (la fila puede traer el id como texto).
-  if ((fila['id'] as num?)?.toInt() == clienteId) return null;
+  if (LocalDb.normalizarTelegramId(fila['id']) == clienteId) {
+    return null;
+  }
   // 1.39 (G2-01): teléfono/móvil/carnet de la fila se leen de
   // forma TOLERANTE ('${v ?? ''}'): el espejo puede traer el
   // valor como número y el cast 'as String?' reventaba o
@@ -6956,7 +6964,7 @@ Future<List<Map<String, dynamic>>> historialTurno(int? telegramId,
   for (final c in await LocalDb.instance.allMirror('clientes')) {
     // 1.36 H-C3 (136-1069, GF-108): id normalizado con
     // (num?)?.toInt() (un id texto/double tumbaba el cast).
-    final id = (c['id'] as num?)?.toInt();
+    final id = LocalDb.normalizarTelegramId(c['id']);
     if (id != null) nombres[id] = '${c['nombre'] ?? ''}';
   }
   final porDia = <String, Map<String, dynamic>>{};
@@ -6996,7 +7004,7 @@ Future<List<Map<String, dynamic>>> historialTurno(int? telegramId,
     }
     final dia = fechaNegocioHabana(p['fecha']);
     if (dia.isEmpty) continue;
-    final cid = p['cliente_id'] as int?;
+    final cid = LocalDb.normalizarTelegramId(p['cliente_id']);
     final quien = nombres[cid] ?? 'Cliente $cid';
     final metodo = '${p['metodo'] ?? 'efectivo'}';
     suma(dia, (p['monto'] as num?)?.toDouble() ?? 0,
