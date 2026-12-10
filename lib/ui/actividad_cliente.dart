@@ -512,6 +512,18 @@ class _SeccionActividadAppClientesState
                   ],
                 ),
               ),
+            // 1.48 (F2A-05): el tope de 200 filas se ANUNCIA
+            // cuando se alcanza — la lista no parece
+            // completa si el servidor cortó en el tope.
+            if (_filas.length >= 200)
+              const Padding(
+                padding: EdgeInsets.only(top: AppEspacio.sm),
+                child: Text(
+                  'Se muestran las 200 actividades más '
+                  'recientes de esta persona.',
+                  style: AppTexto.secundario,
+                ),
+              ),
           ],
         ],
       ),
