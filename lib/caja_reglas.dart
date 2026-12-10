@@ -131,6 +131,30 @@ String? tarjetaValida(String? cruda) {
 bool pagoDiarioListo(double? precioCargado) =>
     precioCargado != null && precioCargado.isFinite && precioCargado > 0;
 
+/// P-GES-25: dedupe de movimientos de la Caja del día por
+/// `(opUuid, subtipo)`: el suplemento de una inscripción vive en
+/// la cola Y en el espejo tras sincronizar — sin esta llave el
+/// movimiento desaparece al sincronizar o se cuenta dos veces.
+/// Conserva la PRIMERA aparición (la foto de la cola manda
+/// mientras no hay espejo) y el orden.
+List<Map<String, dynamic>> dedupeMovimientosCaja(
+    List<Map<String, dynamic>> movimientos) {
+  final vistos = <String>{};
+  final salida = <Map<String, dynamic>>[];
+  for (final m in movimientos) {
+    final uuid = '${m['op_uuid'] ?? m['opUuid'] ?? ''}';
+    final subtipo = '${m['subtipo'] ?? ''}';
+    // Sin uuid no hay llave fiable: el movimiento se conserva
+    // (nunca se borra dinero por no poder deduplicarlo).
+    if (uuid.isEmpty) {
+      salida.add(m);
+      continue;
+    }
+    if (vistos.add('$uuid|$subtipo')) salida.add(m);
+  }
+  return salida;
+}
+
 /// P-GES-30: resumen previo a compartir la exportación — nombra
 /// hojas, totales y lo excluido ANTES de compartir nada.
 String resumenExportacion({

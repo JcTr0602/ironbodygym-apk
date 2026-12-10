@@ -93,6 +93,16 @@ void main() {
     expect(pagoDiarioListo(500), isTrue);
   });
 
+  test('P-GES-25 dedupe por (opUuid, subtipo) sin borrar sin llave', () {
+    final r = dedupeMovimientosCaja([
+      {'op_uuid': 'a', 'subtipo': 'pago', 'monto': 1},
+      {'op_uuid': 'a', 'subtipo': 'pago', 'monto': 1},
+      {'op_uuid': 'a', 'subtipo': 'suplemento', 'monto': 2},
+      {'monto': 3},
+    ]);
+    expect(r.length, 3);
+  });
+
   test('P-GES-30 el resumen nombra la nómina ausente y excluidos', () {
     final r = resumenExportacion(
         hojas: 3, filas: 40, excluidos: 2, incluyeNomina: false);
