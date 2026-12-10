@@ -70,18 +70,20 @@ const destinosComunicacion = <DestinoComunicacion>[
     id: 'avisos_entrenadores',
     titulo: 'Avisos para entrenadores',
     ayuda: 'Aviso emergente en el Inicio de cada entrenador',
-    icono: Icons.campaign_rounded,
+    // F2G-12 (121-22): glifo PROPIO — compartía campaign_rounded
+    // y la misma insignia con «Campañas» en la misma lista.
+    icono: Icons.coach_rounded,
   ),
   DestinoComunicacion(
     id: 'plantillas',
     titulo: 'Plantillas de mensajes',
-    ayuda: 'Un solo motor y una sola sintaxis: {{variable}}',
+    ayuda: 'Textos reutilizables con huecos que se rellenan solos, como el nombre del cliente',
     icono: Icons.message_rounded,
   ),
   DestinoComunicacion(
     id: 'recordatorios',
     titulo: 'Recordatorios automáticos',
-    ayuda: 'Hoy, con anti-duplicado; masivos solo en tu teléfono',
+    ayuda: 'Avisos del día sin duplicados; los envíos masivos solo salen de tu teléfono',
     icono: Icons.notifications_rounded,
   ),
 ];
@@ -158,9 +160,15 @@ class HubComunicacionScreen extends StatelessWidget {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text(d.titulo, style: AppTexto.subtitulo),
+                        Text(d.titulo,
+                            style: AppTexto.subtitulo,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis),
                         const SizedBox(height: 2),
-                        Text(d.ayuda, style: AppTexto.secundario),
+                        Text(d.ayuda,
+                            style: AppTexto.secundario,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis),
                       ],
                     ),
                   ),
