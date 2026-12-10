@@ -11,6 +11,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../auth.dart';
+import '../caja_reglas.dart';
 import '../congelaciones_gestion.dart';
 import '../fotos.dart';
 import '../fotos_cola.dart';
@@ -1695,6 +1696,18 @@ class _BuscarScreenState extends State<BuscarScreen>
                 _enPausaFila(c))
             ? null
             : () => _cobrarDesdeBuscar(c),
+        // P-GES-25 (1.48): la fila dice si se puede cobrar
+        // y por qué no — el mismo juicio que apaga el botón
+        // de arriba, con su motivo en palabras (en modo
+        // selección la fila selecciona, no cobra: sin motivo).
+        motivoNoCobro: _modoSeleccion
+            ? null
+            : motivoNoCobrableFila(
+                tieneId: cidFila != null,
+                protegido: protegidoFila,
+                esCasa: esCuentaCasa(c),
+                enPausa: cidFila != null && _enPausaFila(c),
+              ),
         // 1.36 H-B2 (136-605): el menú rápido (antes solo por
         // pulsación larga, invisible) tiene affordance
         // persistente en las filas sin botón de WhatsApp.
@@ -2756,6 +2769,10 @@ class FilaCliente extends StatelessWidget {
   /// las pestañas de atrasados de Listas).
   final bool reservarBarra;
 
+  /// P-GES-25 (1.48): por qué esta fila NO se puede cobrar
+  /// (null = se puede). Ver `motivoNoCobrableFila`.
+  final String? motivoNoCobro;
+
   const FilaCliente(
       {super.key,
       required this.cliente,
@@ -2777,6 +2794,7 @@ class FilaCliente extends StatelessWidget {
       this.importeTexto,
       this.importeEtiqueta,
       this.umbralPorVencer = 7,
+      this.motivoNoCobro,
       this.reservarBarra = false});
 
   @override
@@ -2801,6 +2819,7 @@ class FilaCliente extends StatelessWidget {
       importeTexto: importeTexto,
       importeEtiqueta: importeEtiqueta,
       umbralPorVencer: umbralPorVencer,
+      motivoNoCobro: motivoNoCobro,
       reservarBarra: reservarBarra);
 }
 
@@ -2829,6 +2848,12 @@ class _FilaCliente extends StatefulWidget {
   final String? importeEtiqueta;
   final int umbralPorVencer;
   final bool reservarBarra;
+
+  /// P-GES-25 (1.48): por qué esta fila NO se puede cobrar
+  /// (de `motivoNoCobrableFila`), en palabras bajo el chip
+  /// de estado. Null = se puede cobrar (la fila lleva su
+  /// botón y no dice nada).
+  final String? motivoNoCobro;
   const _FilaCliente(
       {super.key,
       required this.cliente,
@@ -2850,6 +2875,7 @@ class _FilaCliente extends StatefulWidget {
       this.importeTexto,
       this.importeEtiqueta,
       this.umbralPorVencer = 7,
+      this.motivoNoCobro,
       this.reservarBarra = false});
 
   @override
@@ -3273,6 +3299,16 @@ class _FilaClienteState extends State<_FilaCliente> {
                   if (lineaContacto != null) ...[
                     const SizedBox(height: 2),
                     Text(lineaContacto,
+                        style: AppTexto.secundario.copyWith(
+                            color: AppColores.textoSecundario(
+                                context))),
+                  ],
+                  // P-GES-25 (1.48): la fila que no se puede
+                  // cobrar lo DICE (y por qué), en vez de
+                  // limitarse a no pintar el botón.
+                  if (widget.motivoNoCobro != null) ...[
+                    const SizedBox(height: 2),
+                    Text(widget.motivoNoCobro!,
                         style: AppTexto.secundario.copyWith(
                             color: AppColores.textoSecundario(
                                 context))),
