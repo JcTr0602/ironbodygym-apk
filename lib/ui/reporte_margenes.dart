@@ -224,25 +224,20 @@ class _ReporteMargenesScreenState
                   icono: Icons.trending_up_rounded,
                   titulo: 'Sin productos para calcular',
                   subtitulo:
-                      'No hay suplementos activos con costo en '
+                      // F2E-36: el vacío dice el filtro que
+                      // de verdad se aplica (activos), no
+                      // «con costo»: un activo sin costo SÍ
+                      // aparece, con su «Sin costo».
+                      'No hay suplementos activos en '
                       'este teléfono todavía.',
                 )
           : Column(
               children: [
-                Container(
-                  margin: const EdgeInsets.all(AppEspacio.lg),
+                // F2E-36: el KPI usa la Tarjeta de la casa,
+                // como sus pantallas hermanas.
+                Padding(
                   padding: const EdgeInsets.all(AppEspacio.lg),
-                  decoration: BoxDecoration(
-                    // 1.36 H-B3 (136-763): la tarjeta KPI va
-                    // sobre una superficie DISTINGUIBLE del
-                    // fondo, con borde (antes fondo sobre
-                    // fondo: casi invisible).
-                    color: AppColores.superficie(context),
-                    border:
-                        Border.all(color: AppColores.bordeTarjeta(context)),
-                    borderRadius:
-                        BorderRadius.circular(AppRadio.md),
-                  ),
+                  child: Tarjeta(
                   child: Row(
                     mainAxisAlignment:
                         MainAxisAlignment.spaceAround,
@@ -253,6 +248,7 @@ class _ReporteMargenesScreenState
                           '\$${totalMargenInventario.toStringAsFixed(2)} USD'),
                     ],
                   ),
+                  ),
                 ),
                 // P-GES-58: la tasa aplicada se muestra.
                 if (_tasaAplicada != null &&
@@ -261,6 +257,23 @@ class _ReporteMargenesScreenState
                     padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
                     child: Text(
                       'Tasa aplicada: ${fmtMonto(_tasaAplicada!)} CUP por 1 USD.',
+                      style: AppTexto.metadato.copyWith(
+                          color: AppColores.textoSecundario(context)),
+                    ),
+                  ),
+                // F2E-36: la nota de exclusión cubre a TODOS
+                // los excluidos del total, también los que
+                // no tienen costo válido (cuentan en
+                // «Productos» pero no en el margen).
+                if (_datos.any((r) =>
+                    r['margen_potencial'] == null &&
+                    r['sin_tasa'] != true))
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+                    child: Text(
+                      '${_datos.where((r) => r['margen_potencial'] == null && r['sin_tasa'] != true).length} '
+                          '${_datos.where((r) => r['margen_potencial'] == null && r['sin_tasa'] != true).length == 1 ? 'producto sin costo válido' : 'productos sin costo válido'}: '
+                          'fuera del total.',
                       style: AppTexto.metadato.copyWith(
                           color: AppColores.textoSecundario(context)),
                     ),
@@ -278,12 +291,12 @@ class _ReporteMargenesScreenState
                   ),
                 Expanded(
                   child: ListView.separated(
+                    padding: const EdgeInsets.fromLTRB(
+                        AppEspacio.lg, 0, AppEspacio.lg,
+                        AppEspacio.lg),
                     itemCount: _datos.length,
                     separatorBuilder: (_, __) =>
-                        const Divider(
-                            height: 1,
-                            indent: 16,
-                            endIndent: 16),
+                        const SizedBox(height: AppEspacio.sm),
                     itemBuilder: (ctx, i) {
                       final r = _datos[i];
                       final margenUnit =
@@ -308,16 +321,22 @@ class _ReporteMargenesScreenState
                       final moneda = '${r['moneda'] ?? 'CUP'}';
                       final sinTasa = r['sin_tasa'] == true;
 
-                      return ListTile(
+                      // F2E-36: cada producto en su Tarjeta
+                      // de la casa, como las pantallas
+                      // hermanas (fuera la lista plana con
+                      // divisores y el TextStyle inline).
+                      return Tarjeta(
+                        padding: EdgeInsets.zero,
+                        child: ListTile(
                         title: Text('${r['nombre']}',
-                            style: const TextStyle(
+                            style: AppTexto.cuerpo.copyWith(
                                 fontWeight:
                                     FontWeight.w600)),
                         subtitle: Text(
                           // P-GES-58: «sin costo / sin precio /
                           // sin stock» cuando el dato no existe.
                           '${costo == null ? 'Sin costo' : 'Costo: \$${costo.toStringAsFixed(2)} USD'} · '
-                          '${precio == null ? 'Sin precio' : 'Precio: \$${precio.toStringAsFixed(2)} $moneda'}'
+                          '${precio == null ? 'Sin precio' : moneda == 'CUP' ? 'Precio: ${fmtMonto(precio)} CUP' : 'Precio: \$${precio.toStringAsFixed(2)} USD'}'
                           '${moneda == 'CUP' && precioUsd != null ? ' (≈ \$${precioUsd.toStringAsFixed(2)} USD)' : ''}'
                           '${sinTasa ? ' · sin tasa USD' : ''} '
                           '${stock == null ? '(sin stock)' : '($stock disp.)'}'
@@ -325,28 +344,34 @@ class _ReporteMargenesScreenState
                           style: AppTexto.metadato.copyWith(
                               color: AppColores.textoSecundario(ctx)),
                         ),
-                        trailing: Column(
+                        // F2E-36: sin margen, una sola línea
+                        // que lo dice («Sin margen») en vez
+                        // de dos «—» apilados; con margen, el
+                        // trailing se etiqueta «por unidad».
+                        trailing: margenUnit == null
+                            ? Text('Sin margen',
+                                style: AppTexto.metadato.copyWith(
+                                    color: AppColores
+                                        .textoSecundario(ctx)))
+                            : Column(
                           mainAxisAlignment:
                               MainAxisAlignment.center,
                           crossAxisAlignment:
                               CrossAxisAlignment.end,
                           children: [
                             Text(
-                              margenUnit == null
-                                  ? '—'
-                                  : margenUnit < 0
+                              margenUnit < 0
                                       ? '-\$${(-margenUnit).toStringAsFixed(2)}'
-                                      : '+\$${margenUnit.toStringAsFixed(2)}',
+                                      : margenUnit == 0
+                                          ? '\$${margenUnit.toStringAsFixed(2)}'
+                                          : '+\$${margenUnit.toStringAsFixed(2)}',
                               style: TextStyle(
                                 fontWeight:
                                     FontWeight.bold,
-                                // 1.36 H-B3 (136-763): tokens
-                                // de éxito/error de la casa, no
-                                // los acentos crudos de Material.
                                 // P-GES-58: el margen CERO no es
-                                // una pérdida — va neutro, no rojo.
-                                color: margenUnit == null ||
-                                        margenUnit == 0
+                                // una pérdida — va neutro, no rojo
+                                // y sin firmar «+» (F2E-36).
+                                color: margenUnit == 0
                                     ? AppColores.textoSecundario(ctx)
                                     : margenUnit > 0
                                         ? AppColores.exito
@@ -355,13 +380,14 @@ class _ReporteMargenesScreenState
                             ),
                             Text(
                                 pct == null
-                                    ? '—'
+                                    ? 'margen por unidad'
                                     // P-GES-58: la base del %
                                     // va rotulada (sobre el
                                     // precio de venta, G05-2).
-                                    : '${pct.toStringAsFixed(1)}% s/ venta',
+                                    : '${pct.toStringAsFixed(1)}% s/ venta · por unidad',
                                 style: AppTexto.metadato),
                           ],
+                        ),
                         ),
                       );
                     },
@@ -373,14 +399,17 @@ class _ReporteMargenesScreenState
   }
 
   Widget _kpi(String label, String valor) {
+    // F2E-36: orden etiqueta→cifra, como la métrica de
+    // Mantenimiento (antes valor→etiqueta, al revés que
+    // su pantalla hermana).
     return Column(
       children: [
-        Text(valor,
-            style: AppTexto.titulo),
-        const SizedBox(height: 2),
         Text(label,
             style: AppTexto.metadato.copyWith(
                 color: AppColores.textoSecundario(context))),
+        const SizedBox(height: 2),
+        Text(valor,
+            style: AppTexto.titulo),
       ],
     );
   }
