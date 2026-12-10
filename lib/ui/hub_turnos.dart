@@ -912,6 +912,8 @@ class _HubTurnosScreenState extends State<HubTurnosScreen> {
         builder: (_) => _DialogoSuplenciaDia(
           candidatos: candidatos,
           franjas: franjas,
+          // F2B-21: el contexto (la fecha tocada) viaja al diálogo.
+          dia: dia,
         ),
       );
       if (r == null || !mounted) return;
@@ -1576,7 +1578,11 @@ class _DialogoSuplenciaDia extends StatefulWidget {
   const _DialogoSuplenciaDia({
     required this.candidatos,
     required this.franjas,
+    required this.dia,
   });
+
+  /// F2B-21: el día tocado en el hub — el título lo nombra.
+  final DateTime dia;
 
   final List<SuplenteTurno> candidatos;
 
@@ -1610,7 +1616,8 @@ class _DialogoSuplenciaDiaState extends State<_DialogoSuplenciaDia> {
   @override
   Widget build(BuildContext context) {
     return AlertDialog(
-      title: const Text('Suplencia de este día'),
+      // F2B-21: título con la FECHA concreta, no «este día».
+      title: Text('Suplencia · ${fmtFecha(isoFechaTurno(widget.dia))}'),
       content: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
