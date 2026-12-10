@@ -1225,6 +1225,10 @@ class AppOpacidad {
   static const bordeTinte = 0.35;
   /// Borde suave sobre un tinte.
   static const bordeTinteSuave = 0.22;
+  /// Velo tras un diálogo (barrera modal).
+  /// 1.48 (F3S-03): la barrera del dialogTheme sale de
+  /// esta escala, no del velo por defecto del framework.
+  static const velo = 0.54;
   /// Fondo de selección (segmentos, chips elegidos).
   static const seleccion = 0.20;
 }
@@ -1985,9 +1989,16 @@ class AppTema {
       ),
       dialogTheme: DialogThemeData(
         backgroundColor: superficie,
+        // 1.48 (F3S-03): cierre del tema de diálogos —
+        // barrera con el velo de la escala de opacidad y
+        // estilo de contenido de la casa (antes el diálogo
+        // Material heredaba el velo y el cuerpo del
+        // framework). El radio xl ya era de la casa.
+        barrierColor: Colors.black.withValues(alpha: AppOpacidad.velo),
         shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(AppRadio.xl)),
         titleTextStyle: AppTexto.titulo.copyWith(color: texto),
+        contentTextStyle: AppTexto.cuerpo.copyWith(color: texto),
       ),
       snackBarTheme: SnackBarThemeData(
         behavior: SnackBarBehavior.floating,
@@ -2184,16 +2195,32 @@ class AppTema {
       ),
       // 1.48 (F2S-02): el indicador de progreso, señal
       // fina, también con la variante por brillo H-B1.
+      // 1.48 (F3S-03): la PISTA (lo no recorrido) también
+      // queda tokenizada — el secundario al peldaño fuerte
+      // de la escala de opacidad, no el gris del framework.
       progressIndicatorTheme: ProgressIndicatorThemeData(
-          color: oscuro ? AppColores.naranja : AppColores.naranjaTexto),
+        color: oscuro ? AppColores.naranja : AppColores.naranjaTexto,
+        linearTrackColor:
+            secundario.withValues(alpha: AppOpacidad.tinteFuerte),
+      ),
       listTileTheme: ListTileThemeData(
         iconColor: secundario,
         minVerticalPadding: AppEspacio.sm,
       ),
+      // 1.48 (F3S-03): el FAB cierra su tema — forma de la
+      // escala de radios (lg, la de tarjeta) y elevación
+      // del nivel flotante de la casa (2, como la tarjeta
+      // del tema), sin el salto de elevación del framework
+      // al pulsar. Los FAB vivos heredan esto tal cual.
       floatingActionButtonTheme: const FloatingActionButtonThemeData(
         backgroundColor: AppColores.naranja,
         // 1.29 D-01: icono grafito sobre la marca.
         foregroundColor: AppColores.sobreMarca,
+        shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.all(Radius.circular(AppRadio.lg))),
+        elevation: 2,
+        highlightElevation: 2,
+        disabledElevation: 0,
       ),
       navigationBarTheme: tactico
           ? NavigationBarThemeData(
