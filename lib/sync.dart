@@ -16065,7 +16065,27 @@ class SyncEngine {
         // cierre de sesión; sin este rethrow, su handler
         // era código muerto para esta vía y el bucle seguía
         // marcando fotos contra la sesión muerta.
-        if (e is SessionExpired) rethrow;
+        if (e is SessionExpired) {
+          // 1.48 (F1C-33): antes de relanzar, la foto en curso
+          // se libera como en la pausa QoS — antes quedaba en
+          // 'uploading' con lease y solo la rescataba el
+          // barrido de huérfanas a los 10 min, invisible al
+          // worker tras un re-login rápido y con el intento
+          // del claim ya quemado. La expiración no es fallo de
+          // la foto: el +1 del claim también se revierte.
+          try {
+            await d.update(
+                'incidencias_fotos',
+                {
+                  'sync_estado': 'retry',
+                  'reclamada_en': null,
+                  'intentos': (f['intentos'] as num?)?.toInt() ?? 0,
+                },
+                where: 'id = ?',
+                whereArgs: [fid]);
+          } catch (_) {}
+          rethrow;
+        }
         // Terra #13: respetar límite de intentos también en catch.
         final intentosCatch =
             ((f['intentos'] as num?)?.toInt() ?? 0) + 1;
