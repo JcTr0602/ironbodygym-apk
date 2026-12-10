@@ -327,7 +327,7 @@ class _AjustesScreenState extends State<AjustesScreen> {
 
   Future<void> _pedirExencionBateria() async {
     if (_exencionBateria == EstadoExencionBateria.activa) {
-      _msg('La exención de batería ya está activa en este '
+      _msgOk('La exención de batería ya está activa en este '
           'teléfono.');
       return;
     }
@@ -340,17 +340,29 @@ class _AjustesScreenState extends State<AjustesScreen> {
     if (!mounted) return;
     switch (r) {
       case ResultadoPedirExencion.yaActiva:
-        _msg('La exención de batería ya está activa en este '
+        _msgOk('La exención de batería ya está activa en este '
             'teléfono.');
       case ResultadoPedirExencion.error:
-        _msgError('No se pudo abrir el ajuste de batería del '
-            'sistema. Actívala a mano: Ajustes del teléfono, '
-            'batería, aplicaciones sin restricción, Iron Body.');
+        // F2E-07: un procedimiento paso a paso no va en un
+        // snack transitorio: va en un diálogo que dura lo
+        // que su lectura.
+        await DialogoApp.confirmar(
+          context,
+          titulo: 'Actívala a mano',
+          mensaje: 'No se pudo abrir el ajuste de batería '
+              'del sistema. Hazlo a mano: Ajustes del '
+              'teléfono → Batería → Aplicaciones sin '
+              'restricción → Iron Body Gym.',
+          aceptar: 'Entendido',
+          icono: Icons.battery_saver_rounded,
+        );
       case ResultadoPedirExencion.pedida:
         if (_exencionBateria != EstadoExencionBateria.activa) {
-          _msg('Si el sistema no te mostró el diálogo, actívala '
+          _msg(
+              'Si el sistema no te mostró el diálogo, actívala '
               'a mano: Ajustes del teléfono, batería, '
-              'aplicaciones sin restricción, Iron Body.');
+              'aplicaciones sin restricción, Iron Body.',
+              significado: SignificadoChip.alerta);
         }
     }
   }
@@ -488,14 +500,20 @@ class _AjustesScreenState extends State<AjustesScreen> {
   // 1.36 H-B3 (136-843): los avisos de FALLO llevan el
   // significado de error de forma consistente (antes _msg
   // pintaba todo igual, también los errores).
-  void _msg(String t, {bool error = false}) {
+  void _msg(String t,
+      {bool error = false, SignificadoChip? significado}) {
     if (!mounted) return;
     if (error) {
       mostrarSnack(context, t, significado: SignificadoChip.error);
+    } else if (significado != null) {
+      mostrarSnack(context, t, significado: significado);
     } else {
       mostrarSnack(context, t);
     }
   }
+
+  void _msgOk(String t) =>
+      _msg(t, significado: SignificadoChip.exito);
 
   void _msgError(String t) => _msg(t, error: true);
 
@@ -1119,6 +1137,10 @@ class _AjustesScreenState extends State<AjustesScreen> {
           text: 'Bitácora Iron Body Gym (novedades)');
       if (res.status == ShareResultStatus.success) {
         await AppLog.confirmarMarcaExportada(maxId);
+      } else if (mounted) {
+        _msg('Compartición cancelada: no se envió nada y '
+            'la bitácora sigue completa en el teléfono.',
+            significado: SignificadoChip.alerta);
       }
     } catch (e) {
       _msgError('No se pudo exportar la bitácora: ${mensajeErrorAmable(e)}');
@@ -1159,8 +1181,10 @@ class _AjustesScreenState extends State<AjustesScreen> {
       // La hermana de novedades ya exigía el éxito.
       if (res.status != ShareResultStatus.success) {
         if (mounted) {
-          _msg('Compartición cancelada: la bitácora NO se '
-              'reinició (sigue completa en el teléfono).');
+          _msg(
+              'Compartición cancelada: no se envió nada y '
+              'la bitácora sigue completa en el teléfono.',
+              significado: SignificadoChip.alerta);
         }
         return;
       }
@@ -1748,9 +1772,13 @@ class _AjustesScreenState extends State<AjustesScreen> {
     try {
       final n = await LocalDb.instance.reencolarFotos(tipo: tipo);
       if (!mounted) return;
-      _msg(n > 0
-          ? '$n ${n == 1 ? 'foto' : 'fotos'} en cola. Se suben en la próxima sincronización.'
-          : 'No hay fotos de este tipo guardadas en este teléfono.');
+      if (n > 0) {
+        _msgOk('$n ${n == 1 ? 'foto quedó' : 'fotos quedaron'} '
+            'en cola y la subida ya está en curso.');
+      } else {
+        _msg('No hay fotos de este tipo guardadas en este '
+            'teléfono.');
+      }
       if (n > 0) SyncEngine.instance.run();
     } catch (e) {
       if (!mounted) return;
