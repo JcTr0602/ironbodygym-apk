@@ -2025,6 +2025,7 @@ class _HomeScreenState extends State<HomeScreen>
       }
       if (!mounted || gen != _recogidasGen) return;
       setState(() {
+        _recogidasFotoAnterior = false;
         _recogidasPanel = filasRecogidasPanel(
           opciones: opcionesPanel,
           pendienteUsdPorTid: pendUsd,
@@ -2033,7 +2034,11 @@ class _HomeScreenState extends State<HomeScreen>
         );
       });
     } catch (_) {
-      // Fail-silent: se conserva la foto anterior.
+      // Fail-silent: se conserva la foto anterior — y la
+      // franja lo marca dentro de su desplegado (F3H-03).
+      if (mounted && _recogidasPanel.isNotEmpty) {
+        setState(() => _recogidasFotoAnterior = true);
+      }
     }
   }
 
@@ -3235,7 +3240,11 @@ class _HomeScreenState extends State<HomeScreen>
         // visible): eso YA no esconde la puerta de la
         // recogida — «Recogida» vive en el Dock del
         // dueño, fuera de la banda.
-        dinero: (_falloCarga || !_bandaDineroVacia) ? _bandaDinero() : null,
+        // 1.48 (F3H-03): la franja de recogidas va PEGADA
+        // bajo la banda, fuera de su cuerpo — si la banda
+        // no se monta pero hay recogidas, la franja ocupa
+        // igualmente este hueco.
+        dinero: _dineroConRecogidas(),
         // E3-G (G-A): el bloque Acción fundido (bandeja
         // + Buzón en una superficie) abre la pantalla.
         // La zona del Buzón dentro del bloque existe con
@@ -4230,6 +4239,15 @@ class _HomeScreenState extends State<HomeScreen>
   int _recogidasGen = 0;
   bool _recogidaPanelEnCurso = false;
 
+  /// 1.48 (F3H-03): la franja de recogidas nace colapsada;
+  /// el detalle por entrenador vive en el desplegado.
+  bool _recogidasDesplegadas = false;
+
+  /// 1.48 (F3H-03): la foto pintada es la ANTERIOR (el
+  /// último pase falló y se conserva la buena): la marca
+  /// se dice solo dentro del desplegado de la franja.
+  bool _recogidasFotoAnterior = false;
+
   /// E3-G (G-A): los rótulos NUMERADOS de zona («1 ·
   /// El dinero de hoy» / «2 · Requiere tu acción» /
   /// «3 · Tu mes») se jubilan con la organización que
@@ -4275,6 +4293,148 @@ class _HomeScreenState extends State<HomeScreen>
   /// la fila sin leer SÍ cuenta como contenido, un
   /// fallo de lectura no es un cero). Solo entonces su
   /// slot va en null y la banda no existe.
+  /// 1.48 (F3H-03): ¿la BANDA (sin la franja de recogidas,
+  /// que ya vive fuera) no tiene nada que enseñar?
+  bool get _bandaSinRecogidasVacia =>
+      _zonaDineroVacia &&
+      _pagaronMes == 0 &&
+      _pagoEntrenadoresNeto <= 0 &&
+      !_pagaronMesSinLeer &&
+      !_pagoEntrenadoresNetoSinLeer;
+
+  /// La banda del dinero y, pegada debajo, la franja de
+  /// recogidas (F3H-03): dos piezas del mismo hueco de la
+  /// vista; null solo si ninguna de las dos existe.
+  Widget? _dineroConRecogidas() {
+    final hayBanda = _falloCarga || !_bandaSinRecogidasVacia;
+    final hayFranja = _recogidasPanel.isNotEmpty;
+    if (!hayBanda && !hayFranja) return null;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (hayBanda) _bandaDinero(),
+        if (hayFranja) ...[
+          if (hayBanda) const SizedBox(height: AppEspacio.sm),
+          _franjaRecogidas(),
+        ],
+      ],
+    );
+  }
+
+  /// 1.48 (F3H-03 · F2H-09): la franja «Recogido sin
+  /// aplicar» — ligera, pegada bajo la banda grafito,
+  /// visible SOLO con filas y colapsada: una fila con el
+  /// rótulo y el TOTAL a la derecha mandando sobre cada
+  /// nombre. Al desplegar: tope 3 entrenadores (nombre a
+  /// la izquierda, importe a la derecha con su peso y su
+  /// ámbar según «en mano» o «sin aplicar»), «… y N más»
+  /// y la marca «foto anterior» solo aquí dentro. La
+  /// lógica de dinero no se toca: pinta la misma foto de
+  /// DIN-A (_recogidasPanel).
+  Widget _franjaRecogidas() {
+    var totalSinCup = 0.0;
+    var totalSinUsd = 0.0;
+    for (final f in _recogidasPanel) {
+      totalSinCup += f.sinAplicarCup;
+      totalSinUsd += f.sinAplicarUsd;
+    }
+    final totalTxt = [
+      if (totalSinCup > 0.01) '${fmtMonto(totalSinCup)} CUP',
+      if (totalSinUsd > 0.01) '${fmtMonto(totalSinUsd)} USD',
+    ].join(' · ');
+    String importe(double enMano, double sinAplicar, String moneda) =>
+        [
+          if (sinAplicar > 0.01)
+            'sin aplicar ${fmtMonto(sinAplicar)} $moneda',
+          if (enMano > 0.01) 'en mano ${fmtMonto(enMano)} $moneda',
+        ].join(' · ');
+    return Tarjeta(
+      key: const ValueKey('hoy-franja-recogidas'),
+      padding: const EdgeInsets.symmetric(
+          horizontal: AppEspacio.md, vertical: AppEspacio.sm),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          InkWell(
+            borderRadius: BorderRadius.circular(AppRadio.sm),
+            onTap: () => setState(
+                () => _recogidasDesplegadas = !_recogidasDesplegadas),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: 48),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text('Recogido sin aplicar',
+                        style: AppTexto.cuerpo
+                            .copyWith(fontWeight: FontWeight.w600)),
+                  ),
+                  if (totalTxt.isNotEmpty)
+                    Text(totalTxt,
+                        style: AppTexto.cuerpo.copyWith(
+                            fontWeight: FontWeight.w800,
+                            color: AppColores.ambarTactico)),
+                  const SizedBox(width: AppEspacio.xs),
+                  Icon(
+                      _recogidasDesplegadas
+                          ? Icons.expand_less_rounded
+                          : Icons.expand_more_rounded,
+                      size: 20,
+                      color: AppColores.textoSecundario(context)),
+                ],
+              ),
+            ),
+          ),
+          if (_recogidasDesplegadas) ...[
+            const Divider(height: 1),
+            for (final f in _recogidasPanel.take(3)) ...[
+              const SizedBox(height: AppEspacio.sm),
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(
+                    child: Text(f.nombre,
+                        style: AppTexto.cuerpo
+                            .copyWith(fontWeight: FontWeight.w600)),
+                  ),
+                  const SizedBox(width: AppEspacio.sm),
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    children: [
+                      if (importe(f.enManoCup, f.sinAplicarCup, 'CUP')
+                          .isNotEmpty)
+                        Text(
+                            importe(f.enManoCup, f.sinAplicarCup, 'CUP'),
+                            style: AppTexto.secundario.copyWith(
+                                fontWeight: FontWeight.w600,
+                                color: AppColores.ambarTactico)),
+                      if (importe(f.enManoUsd, f.sinAplicarUsd, 'USD')
+                          .isNotEmpty)
+                        Text(
+                            importe(f.enManoUsd, f.sinAplicarUsd, 'USD'),
+                            style: AppTexto.secundario.copyWith(
+                                fontWeight: FontWeight.w600,
+                                color: AppColores.ambarTactico)),
+                    ],
+                  ),
+                ],
+              ),
+            ],
+            if (_recogidasPanel.length > 3) ...[
+              const SizedBox(height: AppEspacio.sm),
+              Text('… y ${_recogidasPanel.length - 3} más',
+                  style: AppTexto.secundario),
+            ],
+            if (_recogidasFotoAnterior) ...[
+              const SizedBox(height: AppEspacio.sm),
+              Text('Foto anterior: el último pase no se pudo leer.',
+                  style: AppTexto.metadato),
+            ],
+          ],
+        ],
+      ),
+    );
+  }
+
   bool get _bandaDineroVacia =>
       _zonaDineroVacia &&
       _pagaronMes == 0 &&
@@ -4508,16 +4668,6 @@ class _HomeScreenState extends State<HomeScreen>
                 ),
               ),
           ],
-          // 1.41 (pieza 7): la zona de recogidas cierra
-          // la banda — la puerta «Registrar recogida» y
-          // la posición de efectivo por entrenador, en
-          // la vista principal.
-          const SizedBox(height: AppEspacio.sm),
-          Divider(
-              height: 1,
-              color: Colors.white.withValues(alpha: 0.12)),
-          const SizedBox(height: AppEspacio.sm),
-          _zonaRecogidas(),
         ],
       ),
     );
@@ -4538,71 +4688,6 @@ class _HomeScreenState extends State<HomeScreen>
   /// cada cifra en cero dentro de su línea tampoco se
   /// dice — nada más que esas dos cifras por
   /// entrenador.
-  Widget _zonaRecogidas() {
-    final estiloNombre = AppTexto.cuerpo.copyWith(
-        fontWeight: FontWeight.w600, color: Colors.white);
-    final estiloDetalle = AppTexto.metadato
-        .copyWith(color: AppColores.fantasmaBarra);
-    String linea(double enMano, double sinAplicar, String moneda) {
-      return [
-        if (enMano > 0.01)
-          'en mano ${fmtMonto(enMano)} $moneda',
-        if (sinAplicar > 0.01)
-          'recogido sin aplicar ${fmtMonto(sinAplicar)} $moneda',
-      ].join(' · ');
-    }
-
-    var totalSinCup = 0.0;
-    var totalSinUsd = 0.0;
-    for (final f in _recogidasPanel) {
-      totalSinCup += f.sinAplicarCup;
-      totalSinUsd += f.sinAplicarUsd;
-    }
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text('RECOGIDAS',
-            style: AppTexto.metadato.copyWith(
-              fontWeight: FontWeight.w700,
-              letterSpacing: 1.1,
-              color: AppColores.fantasmaBarra,
-            )),
-        for (final f in _recogidasPanel) ...[
-          const SizedBox(height: AppEspacio.sm),
-          Text(f.nombre, style: estiloNombre),
-          if (linea(f.enManoCup, f.sinAplicarCup, 'CUP')
-              .isNotEmpty)
-            Text(linea(f.enManoCup, f.sinAplicarCup, 'CUP'),
-                style: estiloDetalle),
-          if (linea(f.enManoUsd, f.sinAplicarUsd, 'USD')
-              .isNotEmpty)
-            Text(linea(f.enManoUsd, f.sinAplicarUsd, 'USD'),
-                style: estiloDetalle),
-        ],
-        if (totalSinCup > 0.01 || totalSinUsd > 0.01) ...[
-          const SizedBox(height: AppEspacio.sm),
-          Text('Total recogido sin aplicar', style: estiloNombre),
-          Text(
-              [
-                if (totalSinCup > 0.01)
-                  '${fmtMonto(totalSinCup)} CUP',
-                if (totalSinUsd > 0.01)
-                  '${fmtMonto(totalSinUsd)} USD',
-              ].join(' · '),
-              style: estiloDetalle),
-        ],
-        // 1.43 (campo de Jc, 2026-12-03): la zona ya NO
-        // trae su propio botón «Registrar recogida» — en
-        // la misma pantalla convivía con la baldosa
-        // «Recogida» de la barra de acciones y eran dos
-        // botones idénticos para el mismo flujo. La
-        // puerta única es la de la barra; esta zona
-        // conserva lo que el panel aporta: el título,
-        // la posición por entrenador y el total.
-      ],
-    );
-  }
-
   /// 1.41 (pieza 7): la puerta de recogida de la
   /// principal — la baldosa «Recogida» del Dock (desde
   /// la 1.43 es la única puerta de esta pantalla: el
