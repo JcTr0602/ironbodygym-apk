@@ -15,6 +15,7 @@ import 'package:uuid/uuid.dart';
 
 import '../auth.dart';
 import '../cliente_banco.dart';
+import '../clientes_cli.dart';
 import '../invitados.dart';
 import '../localdb.dart';
 import '../fotos_cola.dart';
@@ -604,6 +605,15 @@ class _InscribirScreenState extends State<InscribirScreen> {
     // 58191577; el 53 nunca se almacena: es solo para enlaces
     // wa.me y la UI). Lo que no sanitiza a un móvil válido se
     // rechaza con el aviso de siempre.
+    // P-GES-36: la validación del teléfono sale de la tubería
+    // única compartida (validarInscripcion); el carnet NO entra
+    // como error bloqueante en esa validación, por diseño.
+    final valTel = validarInscripcion(
+        nombre: nombre, telefono: _telefono.text, carnet: _carnet.text);
+    if (valTel.erroresPorCampo['telefono'] != null) {
+      _fijarError('telefono', valTel.erroresPorCampo['telefono']);
+      return;
+    }
     final telCrudo = _telefono.text.trim();
     final tel =
         telCrudo.isEmpty ? '' : (sanitizarTelefono(telCrudo) ?? '');
