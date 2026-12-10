@@ -1117,14 +1117,15 @@ class _CopiaSeguridadScreenState extends State<CopiaSeguridadScreen> {
           ),
           if (_ultimaCopia != null) ...[
             const SizedBox(height: 12),
-            ElevatedButton(
-              // Panel Terra (media): exportar y verificar no se
-              // solapan (la verificación no debe marcar otra copia).
+            // F2E-18: verificar es la secundaria que es —
+            // no compite con la primaria recién ejecutada.
+            BotonSecundario(
+              texto: _verificando
+                  ? 'Verificando…'
+                  : 'Verificar esta copia (abre y cuenta registros)',
+              expandido: false,
               onPressed:
                   (_verificando || _exportando) ? null : _verificar,
-              child: Text(_verificando
-                  ? 'Verificando…'
-                  : 'Verificar esta copia (abre y cuenta registros)'),
             ),
           ],
           if (_ultimaVerificacion != null) ...[
