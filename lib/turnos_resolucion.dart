@@ -771,6 +771,109 @@ List<DetalleFranjaTurno> detalleDiaTurnos({
   return (asignadas: asignadas, total: franjas.length, esReal: yaPaso);
 }
 
+/// La cobertura de UNA franja de un día, resuelta de una
+/// sola vez (P-GES-59): quién estaba programado, quién se
+/// muestra (con cobertura si una apertura ajena viva lo
+/// desplaza), en qué estado está la franja y las entradas
+/// reales que ocurrieron en ella. Es la fusión de
+/// [estadoFranjaCompleto] y [detalleDiaTurnos]: el hub
+/// pinta la línea de tiempo, las tarjetas de franja, las
+/// suplencias y la hoja del día DESDE esta misma lista,
+/// sin resolver el día dos veces por caminos distintos.
+typedef CoberturaFranjaTurno = ({
+  String franja,
+  String? programado,
+  String? mostrado,
+  bool cubriendo,
+  String estado,
+  List<EntradaDiaTurno> entradas,
+});
+
+/// La cobertura completa de UN día (P-GES-59): sus franjas
+/// resueltas una sola vez y las suplencias vivas del día
+/// (quién cubre a quién), derivadas de las mismas
+/// aperturas que alimentan las franjas.
+typedef CoberturaDiaTurno = ({
+  DateTime fecha,
+  List<CoberturaFranjaTurno> franjas,
+  List<({String nombre, String cubreA})> suplencias,
+});
+
+/// P-GES-59, PURO: resuelve la cobertura de [fecha] UNA
+/// sola vez. [aperturas] son las aperturas del día ya
+/// resueltas con su `viva` (ver [aperturasHoyConViva]; para
+/// hoy, el hub pasa la lista compuesta con el turno local
+/// vivo incluido) y [aperturasDia] las filas crudas del
+/// espejo de ese día (para las entradas reales de la hoja).
+/// Domingo: sin franjas; sábado: solo mañana — la misma
+/// regla que [detalleDiaTurnos].
+CoberturaDiaTurno resolverCoberturaDia({
+  required DateTime fecha,
+  required Map<int, Map<String, String?>> patron,
+  required Map<String, Map<String, String?>> excepciones,
+  required List<AperturaTurno> aperturas,
+  required List<Map<String, dynamic>> aperturasDia,
+  required List<Map<String, dynamic>> cierres,
+}) {
+  final detalle = detalleDiaTurnos(
+    fecha: fecha,
+    patron: patron,
+    excepciones: excepciones,
+    aperturasDia: aperturasDia,
+    cierres: cierres,
+  );
+  return (
+    fecha: fecha,
+    franjas: [
+      for (final d in detalle)
+        () {
+          final est = estadoFranjaCompleto(
+            fecha: fecha,
+            franja: d.franja,
+            patron: patron,
+            excepciones: excepciones,
+            aperturas: aperturas,
+            cierres: cierres,
+          );
+          return (
+            franja: d.franja,
+            programado: est.programado,
+            mostrado: est.mostrado,
+            cubriendo: est.cubriendo,
+            estado: est.estado,
+            entradas: d.entradas,
+          );
+        }(),
+    ],
+    suplencias: [
+      for (final a in aperturas)
+        if (a.cubreA != null) (nombre: a.nombre, cubreA: a.cubreA!),
+    ],
+  );
+}
+
+/// P-GES-59, PURO: las franjas de [dia] que aún admiten
+/// registrar una suplencia (excepción) en el instante
+/// [ahora]: solo días futuros, o las franjas de HOY que
+/// todavía no han empezado. Un día pasado, una franja ya
+/// empezada o un día sin franjas (domingo) no admiten
+/// ninguna: reescribir lo que ya pasó falsearía el día.
+List<String> franjasSuplenciables(DateTime dia, DateTime ahora) {
+  final hoy = DateTime(ahora.year, ahora.month, ahora.day);
+  final fecha = DateTime(dia.year, dia.month, dia.day);
+  if (fecha.isBefore(hoy)) return const [];
+  if (dia.weekday == 7) return const [];
+  final franjas = ['manana', if (dia.weekday != 6) 'tarde'];
+  if (fecha.isAfter(hoy)) return franjas;
+  final ahoraMin = ahora.hour * 60 + ahora.minute;
+  return [
+    for (final f in franjas)
+      if (ventanaFranja(dia, f) != null &&
+          ahoraMin < ventanaFranja(dia, f)!.inicio)
+        f,
+  ];
+}
+
 const _diasSemanaContexto = [
   'lunes',
   'martes',
