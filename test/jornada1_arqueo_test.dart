@@ -169,11 +169,18 @@ void main() {
       await toques.tap(tester, find.text('Liquidar'));
       await jornadaDrenar(tester, vueltas: 6);
       await jornadaEsperar(tester, find.text('Confirmar liquidación'));
-      expect(
-          find.textContaining('quedan como saldo de arrastre'),
-          findsOneWidget,
-          reason: 'la parcial se anuncia como arrastre, no '
-              'como diferencia');
+      // INTEGRACIÓN 1.48 R2 (contrato actualizado a lo
+      // adjudicado en F2C-15): la diferencia se dice UNA
+      // vez — en la fila del recibo («Queda de arrastre»
+      // con su importe), y el veredicto redundante bajo
+      // la barra («…quedan como saldo de arrastre»)
+      // desaparece.
+      expect(find.text('Queda de arrastre'), findsOneWidget,
+          reason: 'la parcial se anuncia como arrastre en '
+              'la fila del recibo, no como diferencia '
+              '(F2C-15)');
+      expect(find.text('900 CUP'), findsOneWidget,
+          reason: 'el arrastre exacto, una sola vez');
       // E1-G3: plural real (el «(s)» fue el defecto §3.5
       // del cierre 1.39, corregido en lib).
       expect(find.text('2 operaciones incluidas.'),
@@ -272,8 +279,8 @@ void main() {
     });
 
     testWidgets(
-        'entrega TOTAL: el diálogo dice «Cuadra exacto» y '
-        'el pendiente queda en cero', (tester) async {
+        'entrega TOTAL: el diálogo dice «Sin diferencia» '
+        '(F2C-15) y el pendiente queda en cero', (tester) async {
       await jornadaPreparar(tester);
       await jornadaSesionDueno(tester);
       await _sembrarPendiente();
@@ -291,7 +298,10 @@ void main() {
       await toques.tap(tester, find.text('Liquidar'));
       await jornadaDrenar(tester, vueltas: 6);
       await jornadaEsperar(tester, find.text('Confirmar liquidación'));
-      expect(find.text('Cuadra exacto.'), findsOneWidget);
+      // F2C-15: el cuadre se dice una vez, en la fila del
+      // recibo («Sin diferencia»); el «Cuadra exacto.»
+      // bajo la barra salió por redundante.
+      expect(find.text('Sin diferencia'), findsOneWidget);
       await _deslizarLiquidar(tester, toques);
 
       final ops = await jornadaOpsTodas('liquidar_caja');

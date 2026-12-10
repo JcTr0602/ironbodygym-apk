@@ -18,10 +18,17 @@ import 'package:ironbody_gym/ui/cola.dart';
 void main() {
   group('C1 · textoLineaUltimaSync', () {
     test('sin sincronización previa, como siempre', () {
+      // INTEGRACIÓN 1.48 R2 (contrato actualizado a lo
+      // adjudicado en F2F-16, 108-01): la rama «Aún no se
+      // ha sincronizado en este teléfono» salió de la
+      // función por INALCANZABLE (el llamante protege
+      // ultimaSyncOk != null) — ese estado lo dice el
+      // héroe una sola vez. Con hora y todo en cero, la
+      // línea dice «todo subido».
       expect(
           textoLineaUltimaSync(
               horaCorta: '09:00', pendientes: 0, fallidos: 0),
-          'Aún no se ha sincronizado en este teléfono');
+          'Última sincronización: 09:00 · todo subido');
     });
 
     test('los fallidos mandan sobre el resto', () {
