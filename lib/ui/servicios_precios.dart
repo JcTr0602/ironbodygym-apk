@@ -65,6 +65,15 @@ class _ServiciosPreciosScreenState
   double? _baseComision;
   final _guardadoEn = <String, String>{};
 
+  // P-GES-88: UN solo grupo guardándose a la vez (mientras
+  // tanto, campos, interruptores, botones y salida quedan
+  // bloqueados), errores POR CAMPO bajo el campo exacto y
+  // generación de carga (una respuesta vieja no pisa la foto
+  // de una más nueva ni los borradores en curso).
+  String? _guardando;
+  int _cargaGen = 0;
+  final _erroresCampo = <String, String>{};
+
 
   @override
   void initState() {
@@ -100,40 +109,92 @@ class _ServiciosPreciosScreenState
   }
 
   Future<void> _cargarDatos() async {
+    // P-GES-88 (B-09): se lee TODO primero en variables
+    // temporales y se aplica en UN setState; la generación
+    // descarta cargas superadas (una respuesta vieja ya no
+    // sobrescribe borradores ni fotos de una más nueva).
+    final gen = ++_cargaGen;
     final precios = await preciosServicios();
     final ajustes = await LocalDb.instance.getAjustes();
-    if (!mounted) return;
+    if (!mounted || gen != _cargaGen) return;
+    final textos = <String, String>{};
+    final activos = <String, bool>{};
+    final baseP = <String, double>{};
+    final baseA = <String, bool>{};
+    for (final s in _stemsPrecio) {
+      final tipo = _tipoDeStem(s);
+      for (final m in const ['efectivo', 'transferencia']) {
+        textos['${s}_$m'] =
+            _textoMonto(precioServicioMetodo(ajustes, tipo, m));
+        activos['${s}_$m'] = metodoServicioActivo(ajustes, tipo, m);
+        baseP['${s}_$m'] = precioServicioMetodo(ajustes, tipo, m);
+        baseA['${s}_$m'] = metodoServicioActivo(ajustes, tipo, m);
+      }
+    }
     setState(() {
       _precios = precios;
       // Ítem 7: los campos nacen con los valores RESUELTOS
       // vigentes (lo que publica el servidor), no con claves
       // sueltas — como nacían en la pantalla de Administración.
-      for (final s in _stemsPrecio) {
-        final tipo = s == 'racion'
-            ? 'dosis_sin_agua'
-            : s == 'combo'
-                ? 'dosis_con_agua'
-                : 'agua_suelta';
-        for (final m in const ['efectivo', 'transferencia']) {
-          _precioCtrl['${s}_$m']!.text =
-              precioServicioMetodo(ajustes, tipo, m).toStringAsFixed(0);
-          _activoMet['${s}_$m'] = metodoServicioActivo(ajustes, tipo, m);
-        }
-      }
-      _comisionCtrl.text = precios.comision.toStringAsFixed(0);
       // 1.30 D5 (UI130-17): la foto base del estado por grupo
       // es lo recién cargado (lo vigente resuelto).
-      for (final s in _stemsPrecio) {
-        final tipo = _tipoDeStem(s);
-        for (final m in const ['efectivo', 'transferencia']) {
-          _basePrecio['${s}_$m'] = precioServicioMetodo(ajustes, tipo, m);
-          _baseActivo['${s}_$m'] = metodoServicioActivo(ajustes, tipo, m);
-        }
-      }
+      textos.forEach((k, v) => _precioCtrl[k]!.text = v);
+      _activoMet.addAll(activos);
+      _basePrecio.addAll(baseP);
+      _baseActivo.addAll(baseA);
+      _comisionCtrl.text = _textoMonto(precios.comision);
       _baseComision = precios.comision;
+      _erroresCampo.clear();
       _cargando = false;
       _errorCarga = false;
     });
+  }
+
+  /// P-GES-88 (B-10): texto de un monto sin decimales si es
+  /// entero; si no, hasta dos decimales recortando ceros —
+  /// la base conserva el valor exacto (antes toStringAsFixed(0)
+  /// abría precios con decimales como «Cambios sin guardar»).
+  String _textoMonto(double v) {
+    if (v == v.roundToDouble()) return v.toStringAsFixed(0);
+    var t = v.toStringAsFixed(2);
+    while (t.endsWith('0')) {
+      t = t.substring(0, t.length - 1);
+    }
+    if (t.endsWith('.')) t = t.substring(0, t.length - 1);
+    return t;
+  }
+
+  /// P-GES-88 (A-01): el refresco manual es la ÚNICA vía que
+  /// recarga todo; con cambios sin guardar en cualquier grupo
+  /// lo dice y pide confirmación antes de descartarlos.
+  Future<void> _actualizar() async {
+    final haySucios = _stemsPrecio.any(_grupoSucio) || _comisionSucia;
+    if (haySucios) {
+      final ok = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => DialogoApp(
+          titulo: '¿Descartar los cambios sin guardar?',
+          iconoTitulo: Icons.refresh_rounded,
+          contenido: const Text(
+              'Hay precios o la comisión con cambios sin guardar. '
+              'Actualizar recarga los valores guardados y descarta '
+              'lo tecleado.'),
+          acciones: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(false),
+              child: const Text('Cancelar'),
+            ),
+            BotonPrimario(
+              texto: 'Actualizar',
+              expandido: false,
+              onPressed: () => Navigator.of(ctx).pop(true),
+            ),
+          ],
+        ),
+      );
+      if (ok != true) return;
+    }
+    await _cargar();
   }
 
   void _aviso(String msg, {bool error = false}) {
@@ -179,24 +240,61 @@ class _ServiciosPreciosScreenState
   }
 
   /// 1.39 (Argón M3A-03b): el menor precio de DOSIS activo
-  /// según el formulario (ración/combo × métodos encendidos
-  /// con precio > 0); null si ninguno. Es el techo real de
+  /// con precio > 0; null si ninguno. Es el techo real de
   /// la comisión: por encima de él, TODA venta de entrenador
   /// rebota en el payload (comisión > precio).
-  double? _menorPrecioDosisActivo() {
+  /// P-GES-88 (A-04/B-06): el techo se calcula SOLO contra la
+  /// FOTO GUARDADA (_basePrecio/_baseActivo), nunca contra
+  /// los borradores de otras tarjetas: un precio tecleado y
+  /// aún no guardado no puede ni subir ni bajar el techo.
+  double? _menorPrecioDosisGuardado() {
     double? menor;
     for (final stem in const ['racion', 'combo']) {
       for (final m in const ['efectivo', 'transferencia']) {
-        if (_activoMet['${stem}_$m'] != true) continue;
-        final v = double.tryParse(_precioCtrl['${stem}_$m']!
-            .text
-            .trim()
-            .replaceAll(',', '.'));
+        if (_baseActivo['${stem}_$m'] != true) continue;
+        final v = _basePrecio['${stem}_$m'];
         if (v == null || !v.isFinite || v <= 0) continue;
         if (menor == null || v < menor) menor = v;
       }
     }
     return menor;
+  }
+
+  /// P-GES-88 (B-05): confirmación con el diff antiguo→nuevo
+  /// ANTES de aplicar ningún guardado de esta pantalla. Sin
+  /// confirmación no se encola nada.
+  Future<bool> _confirmarCambios(
+      String titulo, List<String> lineas) async {
+    final r = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => DialogoApp(
+        titulo: titulo,
+        iconoTitulo: Icons.price_change_rounded,
+        contenido: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            for (final l in lineas)
+              Padding(
+                padding: const EdgeInsets.only(bottom: AppEspacio.xs),
+                child: Text(l, style: AppTexto.cuerpo),
+              ),
+          ],
+        ),
+        acciones: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('Cancelar'),
+          ),
+          BotonPrimario(
+            texto: 'Guardar',
+            expandido: false,
+            onPressed: () => Navigator.of(ctx).pop(true),
+          ),
+        ],
+      ),
+    );
+    return r == true;
   }
 
   /// 1.30 D5 (UI130-17): guardado POR GRUPO de un producto.
@@ -208,24 +306,32 @@ class _ServiciosPreciosScreenState
     // Ronda 3-9 #10: la pantalla ya bloquea a no-dueños en build;
     // esto frena un cambio de sesión a mitad.
     if (!AuthService().isOwner) return;
+    // P-GES-88 (B-07): un solo grupo guardándose a la vez.
+    if (_guardando != null) return;
     final ajustes = await LocalDb.instance.getAjustes();
     final cambios = <String, num>{};
     final tipo = _tipoDeStem(stem);
+    // P-GES-88 (B-04): validación POR CAMPO — el error queda
+    // bajo el campo exacto y se borra al editarlo, no en un
+    // aviso genérico que no dice qué campo falla.
+    final errores = <String, String>{};
     for (final m in const ['efectivo', 'transferencia']) {
-      // Autoauditoría 1.22 #2 (clase N-2): lo no finito cae al
-      // -1 «inválido» de siempre (NaN no era <= 0 y se guardaba
-      // como precio de dosis en los ajustes).
-      final valorCrudo = double.tryParse(
-          _precioCtrl['${stem}_$m']!.text.trim().replaceAll(',', '.'));
+      final clave = '${stem}_$m';
+      final texto = _precioCtrl[clave]!.text.trim();
+      final valorCrudo =
+          double.tryParse(texto.replaceAll(',', '.'));
       final valor =
           (valorCrudo != null && valorCrudo.isFinite) ? valorCrudo : -1;
-      // Las dosis deben costar más de 0; el agua admite 0 (sin
-      // fijar) y la comisión también.
-      if (stem == 'agua' ? valor < 0 : valor <= 0) {
-        _aviso('Revisa los valores: las dosis deben costar más de 0',
-            error: true);
-        return;
+      if (texto.isEmpty) {
+        errores[clave] = 'Falta el precio.';
+      } else if (valorCrudo == null || !valorCrudo.isFinite) {
+        errores[clave] = 'No es un importe válido.';
+      } else if (valor < 0) {
+        errores[clave] = 'No puede ser negativo.';
+      } else if (stem != 'agua' && valor <= 0) {
+        errores[clave] = 'Las dosis deben costar más de 0.';
       }
+      if (errores.containsKey(clave)) continue;
       if (valor != precioServicioMetodo(ajustes, tipo, m)) {
         cambios['servicio_precio_${stem}_$m'] = valor;
       }
@@ -234,16 +340,21 @@ class _ServiciosPreciosScreenState
         cambios['servicio_activo_${stem}_$m'] = activo;
       }
     }
+    if (errores.isNotEmpty) {
+      setState(() => _erroresCampo.addAll(errores));
+      _aviso('Revisa los campos marcados', error: true);
+      return;
+    }
     // 1.39 (Argón M3A-03b): espejo del techo al guardar
     // PRECIOS de dosis: ningún precio activo nuevo puede
     // quedar por debajo de la comisión vigente (la venta
     // de entrenador rebotaría en el payload). El agua no
     // lleva comisión: fuera de este corte.
+    // P-GES-88 (A-04): la «comisión vigente» de este corte es
+    // la GUARDADA (_baseComision), no el borrador tecleado en
+    // la tarjeta de comisión.
     if (stem != 'agua') {
-      final comisionVigente = double.tryParse(
-              _comisionCtrl.text.trim().replaceAll(',', '.')) ??
-          _baseComision ??
-          _precios?.comision;
+      final comisionVigente = _baseComision ?? _precios?.comision;
       if (comisionVigente != null) {
         for (final m in const ['efectivo', 'transferencia']) {
           if (_activoMet['${stem}_$m'] != true) continue;
@@ -281,6 +392,32 @@ class _ServiciosPreciosScreenState
       _aviso('Sin cambios');
       return;
     }
+    // P-GES-88 (B-05): confirmación con el diff antiguo→nuevo
+    // contra la FOTO GUARDADA, antes de encolar nada.
+    final nombreGrupo = switch (stem) {
+      'racion' => 'Dosis sin agua',
+      'combo' => 'Dosis con agua',
+      _ => 'Agua suelta',
+    };
+    final lineas = <String>[];
+    for (final m in const ['efectivo', 'transferencia']) {
+      final clave = '${stem}_$m';
+      final nuevoPrecio = cambios['servicio_precio_$clave'];
+      if (nuevoPrecio != null) {
+        lineas.add('$nombreGrupo · ${m == 'efectivo' ? 'Efectivo' : 'Transferencia'}: '
+            '${_textoMonto(_basePrecio[clave] ?? 0)} → ${_textoMonto(nuevoPrecio.toDouble())} CUP');
+      }
+      final nuevoActivo = cambios['servicio_activo_$clave'];
+      if (nuevoActivo != null) {
+        lineas.add('$nombreGrupo · Cobrar en ${m == 'efectivo' ? 'efectivo' : 'transferencia'}: '
+            '${(_baseActivo[clave] ?? true) ? 'Sí' : 'No'} → ${nuevoActivo == 1 ? 'Sí' : 'No'}');
+      }
+    }
+    if (!await _confirmarCambios('¿Guardar estos precios?', lineas)) {
+      return;
+    }
+    if (!mounted) return;
+    setState(() => _guardando = stem);
     // 1.39 G-A-41: red de error (patrón de Categorías 136-759):
     // si el guardado lanza, se avisa y el grupo SIGUE «Cambios
     // sin guardar» (no se marca guardado ni se recarga la base).
@@ -291,11 +428,26 @@ class _ServiciosPreciosScreenState
           d: '$e');
       _aviso('No se pudieron guardar los precios', error: true);
       return;
+    } finally {
+      if (mounted) setState(() => _guardando = null);
     }
     if (!mounted) return;
-    setState(() => _guardadoEn[stem] = _horaHabana());
+    // P-GES-88 (A-01): NADA de recargar la pantalla — la foto
+    // base de ESTE grupo pasa a ser lo recién guardado y las
+    // demás tarjetas conservan sus borradores intactos
+    // (antes _cargar() sobrescribía TODOS los controladores).
+    setState(() {
+      for (final m in const ['efectivo', 'transferencia']) {
+        final clave = '${stem}_$m';
+        final v = double.tryParse(
+            _precioCtrl[clave]!.text.trim().replaceAll(',', '.'));
+        if (v != null && v.isFinite) _basePrecio[clave] = v;
+        _baseActivo[clave] = _activoMet[clave]!;
+        _erroresCampo.remove(clave);
+      }
+      _guardadoEn[stem] = _horaHabana();
+    });
     _aviso('Precios guardados (se sincronizarán)');
-    await _cargar();
   }
 
   /// 1.30 D5 (UI130-17): la comisión es su propio grupo, con
@@ -303,11 +455,14 @@ class _ServiciosPreciosScreenState
   Future<void> _guardarComision() async {
     // Ronda 3-9 #10: solo el dueño (ver _guardarGrupoPrecios).
     if (!AuthService().isOwner) return;
+    if (_guardando != null) return;
     final comisionCruda = double.tryParse(
         _comisionCtrl.text.trim().replaceAll(',', '.'));
     final comision =
         (comisionCruda != null && comisionCruda.isFinite) ? comisionCruda : -1;
     if (comision < 0) {
+      setState(() => _erroresCampo['comision'] =
+          'La comisión no es un importe válido.');
       _aviso('Revisa la comisión', error: true);
       return;
     }
@@ -316,24 +471,36 @@ class _ServiciosPreciosScreenState
     // comisión mayor dejaba TODAS las ventas de entrenador
     // rebotando en el payload (comisión > precio) hasta que
     // alguien bajara la comisión a ciegas.
-    final menorDosis = _menorPrecioDosisActivo();
+    // P-GES-88 (A-04/B-06): el techo sale SOLO de la foto
+    // GUARDADA, nunca de borradores sin guardar de las
+    // tarjetas de dosis.
+    final menorDosis = _menorPrecioDosisGuardado();
     if (menorDosis != null && comision > menorDosis) {
       _aviso(
           'La comisión supera el menor precio de dosis '
-          'activo (${menorDosis.toStringAsFixed(0)} CUP): '
+          'guardado (${menorDosis.toStringAsFixed(0)} CUP): '
           'ninguna venta de entrenador podría cobrarla',
           error: true);
       return;
     }
     final cambios = <String, num>{};
-    final pr = _precios;
-    if (pr != null && comision != pr.comision) {
+    final guardada = _baseComision ?? _precios?.comision;
+    if (guardada != null && comision != guardada) {
       cambios['servicio_comision_dosis'] = comision;
     }
     if (cambios.isEmpty) {
       _aviso('Sin cambios');
       return;
     }
+    // P-GES-88 (B-05): confirmación antiguo→nuevo.
+    if (!await _confirmarCambios('¿Guardar esta comisión?', [
+      'Comisión por dosis: ${_textoMonto(guardada ?? 0)} → '
+          '${_textoMonto(comision)} CUP',
+    ])) {
+      return;
+    }
+    if (!mounted) return;
+    setState(() => _guardando = 'comision');
     // 1.39 G-A-41: misma red que el grupo de precios.
     try {
       await _aplicarCambiosAjustes(cambios);
@@ -342,11 +509,18 @@ class _ServiciosPreciosScreenState
           d: '$e');
       _aviso('No se pudo guardar la comisión', error: true);
       return;
+    } finally {
+      if (mounted) setState(() => _guardando = null);
     }
     if (!mounted) return;
-    setState(() => _guardadoEn['comision'] = _horaHabana());
+    // P-GES-88 (A-01): sin recarga total — solo la foto de la
+    // comisión se actualiza; los borradores de precios quedan.
+    setState(() {
+      _baseComision = comision;
+      _erroresCampo.remove('comision');
+      _guardadoEn['comision'] = _horaHabana();
+    });
     _aviso('Precios guardados (se sincronizarán)');
-    await _cargar();
   }
 
   /// El final común de todo guardado de ajustes de esta
@@ -355,12 +529,37 @@ class _ServiciosPreciosScreenState
   /// espejo local (claves sueltas Y la estructura resuelta
   /// que leen los formularios) y el push.
   Future<void> _aplicarCambiosAjustes(Map<String, num> cambios) async {
-    for (final e in cambios.entries) {
-      await LocalDb.instance.queueOp(
-        opUuid: const Uuid().v4(),
-        tipo: 'ajuste',
-        payload: {'clave': e.key, 'valor': e.value},
-      );
+    // P-GES-88 (A-07/B-08): aplicación por LOTE con reversión.
+    // Primero se toma la foto de los valores vigentes; se
+    // encolan todas las claves y, si una falla a mitad, las ya
+    // encoladas se REVIERTEN con ops compensatorias (el valor
+    // anterior) y el espejo local vuelve a la foto — nunca
+    // queda medio lote aplicado en silencio.
+    final fotoPrevia = await LocalDb.instance.getAjustes();
+    final encoladas = <String>[];
+    try {
+      for (final e in cambios.entries) {
+        await LocalDb.instance.queueOp(
+          opUuid: const Uuid().v4(),
+          tipo: 'ajuste',
+          payload: {'clave': e.key, 'valor': e.value},
+        );
+        encoladas.add(e.key);
+      }
+    } catch (e) {
+      for (final clave in encoladas) {
+        final anterior = fotoPrevia[clave];
+        if (anterior is num) {
+          try {
+            await LocalDb.instance.queueOp(
+              opUuid: const Uuid().v4(),
+              tipo: 'ajuste',
+              payload: {'clave': clave, 'valor': anterior},
+            );
+          } catch (_) {}
+        }
+      }
+      rethrow;
     }
     // Actualización optimista del espejo local de ajustes (patrón
     // de AdminScreen): claves sueltas Y la estructura resuelta que
@@ -393,9 +592,12 @@ class _ServiciosPreciosScreenState
   /// su último guardado en esta visita a la pantalla.
   Widget _estadoGrupo(String clave, bool sucio) {
     if (sucio) {
+      // P-GES-95: el texto de estado usa el rol *Texto
+      // resuelto por tema, no el color de relleno.
       return Text('Cambios sin guardar',
           style: AppTexto.metadato.copyWith(
-              color: AppColores.alerta, fontWeight: FontWeight.w600));
+              color: AppColores.alertaTexto(context),
+              fontWeight: FontWeight.w600));
     }
     final hora = _guardadoEn[clave];
     if (hora == null) return const SizedBox.shrink();
@@ -428,7 +630,11 @@ class _ServiciosPreciosScreenState
                 child: CampoMoneda(
                   etiqueta: 'Efectivo',
                   controller: _precioCtrl['${stem}_efectivo']!,
-                  onChanged: (_) => setState(() {}),
+                  // P-GES-88 (B-04): el error vive bajo el
+                  // campo exacto y se borra al editarlo.
+                  errorText: _erroresCampo['${stem}_efectivo'],
+                  onChanged: (_) => setState(
+                      () => _erroresCampo.remove('${stem}_efectivo')),
                 ),
               ),
               const SizedBox(width: AppEspacio.sm),
@@ -436,7 +642,9 @@ class _ServiciosPreciosScreenState
                 child: CampoMoneda(
                   etiqueta: 'Transferencia',
                   controller: _precioCtrl['${stem}_transferencia']!,
-                  onChanged: (_) => setState(() {}),
+                  errorText: _erroresCampo['${stem}_transferencia'],
+                  onChanged: (_) => setState(() =>
+                      _erroresCampo.remove('${stem}_transferencia')),
                 ),
               ),
             ],
@@ -454,8 +662,12 @@ class _ServiciosPreciosScreenState
               contentPadding: EdgeInsets.zero,
               title: const Text('Cobrar en efectivo'),
               value: _activoMet['${stem}_efectivo']!,
-              onChanged: (v) =>
-                  setState(() => _activoMet['${stem}_efectivo'] = v),
+              // P-GES-88 (B-07): bloqueado mientras un grupo
+              // se está guardando.
+              onChanged: _guardando != null
+                  ? null
+                  : (v) =>
+                      setState(() => _activoMet['${stem}_efectivo'] = v),
             ),
           ),
           Material(
@@ -464,8 +676,10 @@ class _ServiciosPreciosScreenState
               contentPadding: EdgeInsets.zero,
               title: const Text('Cobrar por transferencia'),
               value: _activoMet['${stem}_transferencia']!,
-              onChanged: (v) => setState(
-                  () => _activoMet['${stem}_transferencia'] = v),
+              onChanged: _guardando != null
+                  ? null
+                  : (v) => setState(
+                      () => _activoMet['${stem}_transferencia'] = v),
             ),
           ),
           Row(
@@ -475,11 +689,15 @@ class _ServiciosPreciosScreenState
               // «Guardar» de un grupo limpio nace apagado; se
               // enciende al primer cambio (el estado ya
               // distinguía «Cambios sin guardar»).
+              // P-GES-88 (B-07): mientras CUALQUIER grupo se
+              // guarda, todos los «Guardar» se apagan.
               FilledButton(
-                onPressed: _grupoSucio(stem)
+                onPressed: _grupoSucio(stem) && _guardando == null
                     ? () => _guardarGrupoPrecios(stem)
                     : null,
-                child: const Text('Guardar'),
+                child: Text(_guardando == stem
+                    ? 'Guardando…'
+                    : 'Guardar'),
               ),
             ],
           ),
@@ -515,8 +733,23 @@ class _ServiciosPreciosScreenState
               CampoMoneda(
                 etiqueta: 'Comisión por dosis',
                 controller: _comisionCtrl,
-                onChanged: (_) => setState(() {}),
+                errorText: _erroresCampo['comision'],
+                onChanged: (_) =>
+                    setState(() => _erroresCampo.remove('comision')),
               ),
+              // P-GES-88 (B-06): el techo de la comisión,
+              // calculado contra la foto GUARDADA, a la vista.
+              if (_menorPrecioDosisGuardado() != null)
+                Padding(
+                  padding: const EdgeInsets.only(top: AppEspacio.xs),
+                  child: Text(
+                    'Techo: la comisión no puede superar el menor '
+                    'precio de dosis guardado '
+                    '(${_textoMonto(_menorPrecioDosisGuardado()!)} CUP).',
+                    style: AppTexto.metadato.copyWith(
+                        color: AppColores.textoSecundario(context)),
+                  ),
+                ),
               const SizedBox(height: AppEspacio.sm),
               Row(
                 children: [
@@ -525,8 +758,12 @@ class _ServiciosPreciosScreenState
                   // DES-TI-07: como los grupos — apagado en
                   // limpio, activo al primer cambio.
                   FilledButton(
-                    onPressed: _comisionSucia ? _guardarComision : null,
-                    child: const Text('Guardar'),
+                    onPressed: _comisionSucia && _guardando == null
+                        ? _guardarComision
+                        : null,
+                    child: Text(_guardando == 'comision'
+                        ? 'Guardando…'
+                        : 'Guardar'),
                   ),
                 ],
               ),
@@ -566,7 +803,10 @@ class _ServiciosPreciosScreenState
           IconButton(
             tooltip: 'Actualizar',
             icon: const Icon(Icons.refresh_rounded),
-            onPressed: _cargar,
+            // P-GES-88 (A-01): actualizar con borradores sin
+            // guardar pide confirmación — antes el refresco
+            // sobrescribía TODOS los controladores en silencio.
+            onPressed: _guardando != null ? null : _actualizar,
           ),
         ],
       ),
