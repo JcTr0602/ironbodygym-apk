@@ -5058,56 +5058,75 @@ class _HomeScreenState extends State<HomeScreen>
   /// fantasma sobre marca — los tokens de superficie
   /// clara de su antecesor _datoFinanciero no se leen
   /// sobre el grafito.
+  /// 1.48 (F3H-04): EL componente único de dato grafito —
+  /// `rótulo → cifra → detalle` para las dos bandas. Un solo
+  /// patrón interno sustituye a las gramáticas que convivían:
+  /// misma secuencia de lectura, mismo inset en plano y en
+  /// tocable, el chevron de puerta vive en la fila del rótulo
+  /// y la microflecha de 12 dp desaparece. La variante
+  /// sin-leer no navega: la construye quien llama pasando
+  /// [alReintentar] sin [onTap] (zona propia de reintento).
   Widget _datoBanda(String titulo, String valor, Color color,
-      {String? detalle}) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(valor,
-            style: AppTexto.displayPequeno
-                .copyWith(color: color)),
-        Text(titulo,
-            style: AppTexto.metadato
-                .copyWith(color: AppColores.fantasmaBarra)),
-        if (detalle != null)
-          Text(detalle,
+      {String? detalle, VoidCallback? alReintentar}) {
+    return Padding(
+      padding: const EdgeInsets.all(AppEspacio.sm),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(titulo,
               style: AppTexto.metadato
                   .copyWith(color: AppColores.fantasmaBarra)),
-      ],
+          Text(valor,
+              style:
+                  AppTexto.displayPequeno.copyWith(color: color)),
+          if (detalle != null)
+            Text(detalle,
+                style: AppTexto.metadato
+                    .copyWith(color: AppColores.fantasmaBarra)),
+          if (alReintentar != null)
+            TextButton(
+              onPressed: alReintentar,
+              style: TextButton.styleFrom(
+                padding: EdgeInsets.zero,
+                minimumSize: const Size(48, 48),
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                alignment: Alignment.centerLeft,
+              ),
+              child: const Text('Reintentar'),
+            ),
+        ],
+      ),
     );
   }
 
-  /// Dato de la banda tocable (navega a su detalle):
-  /// superficie sutil sobre el grafito + micro-flecha,
-  /// como su hermano de superficie clara.
+  /// Dato de la banda tocable (navega a su detalle): la
+  /// misma gramática que el plano (F3H-04) — rótulo con su
+  /// chevron de puerta a la derecha, cifra y detalle — sobre
+  /// la superficie sutil de siempre.
   Widget _datoBandaTappable(String titulo, String valor,
       Color color, VoidCallback onTap,
       {String? detalle, Color? fondo}) {
     return InkWell(
       // GC-15: el radio de la onda = el de la
       // decoración (sm); con md la onda desbordaba.
-      borderRadius:
-          BorderRadius.circular(AppRadio.sm),
+      borderRadius: BorderRadius.circular(AppRadio.sm),
       onTap: onTap,
       child: Container(
-        padding: const EdgeInsets.all(AppEspacio.sm),
         decoration: BoxDecoration(
-          color: fondo ??
-              Colors.white.withValues(alpha: 0.06),
+          color: fondo ?? Colors.white.withValues(alpha: 0.06),
           borderRadius: BorderRadius.circular(AppRadio.sm),
         ),
         child: Stack(
           children: [
             Padding(
               padding: const EdgeInsets.only(right: AppEspacio.lg),
-              child: _datoBanda(titulo, valor, color,
-                  detalle: detalle),
+              child: _datoBanda(titulo, valor, color, detalle: detalle),
             ),
             const Positioned(
-              top: 0,
-              right: 0,
-              child: Icon(Icons.arrow_outward_rounded,
-                  size: 12, color: AppColores.fantasmaBarra),
+              top: AppEspacio.sm,
+              right: AppEspacio.sm,
+              child: Icon(Icons.chevron_right_rounded,
+                  size: 18, color: AppColores.fantasmaBarra),
             ),
           ],
         ),
