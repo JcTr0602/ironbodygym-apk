@@ -1931,7 +1931,7 @@ class _DialogoEditorAnuncioState extends State<_DialogoEditorAnuncio> {
                 padding: const EdgeInsets.only(top: 4),
                 child: Text(_errorCuerpo!,
                     style: AppTexto.secundario
-                        .copyWith(color: AppColores.error)),
+                        .copyWith(color: AppColores.errorTexto(context)),
               ),
             // ANUNCIOS J-10: avisos NO bloqueantes sobre
             // el contenido (tablas / imágenes por enlace),
@@ -2074,7 +2074,7 @@ class _DialogoEditorAnuncioState extends State<_DialogoEditorAnuncio> {
                 padding: const EdgeInsets.only(top: 4),
                 child: Text(_errorAudiencia!,
                     style: AppTexto.secundario
-                        .copyWith(color: AppColores.error)),
+                        .copyWith(color: AppColores.errorTexto(context)),
               ),
             // VER-6: el filtro por versión registrada —
             // el anuncio solo llega a quienes la app ya
@@ -2502,7 +2502,7 @@ class _DialogoEditorAnuncioState extends State<_DialogoEditorAnuncio> {
                                     .surfaceContainerHighest,
                                 alignment: Alignment.center,
                                 child: const Text(
-                                    'La foto no cargó (sin conexión)',
+                                    'La foto no cargó',
                                     style: AppTexto.secundario),
                               )),
                 ),
@@ -2514,22 +2514,35 @@ class _DialogoEditorAnuncioState extends State<_DialogoEditorAnuncio> {
                     _imagenPendiente = null;
                     _imagenPath = null;
                   }),
-                  child: const Text('Quitar imagen'),
+                  child: const Text('Quitar foto'),
                 ),
               ),
             ] else
-              Align(
-                alignment: Alignment.centerLeft,
+              // F2E-25: el hueco de la foto existe también
+              // sin foto — mismo tamaño y sitio que con
+              // foto: el formulario no salta.
+              Container(
+                height: 160,
+                width: double.infinity,
+                decoration: BoxDecoration(
+                  color: Theme.of(context)
+                      .colorScheme
+                      .surfaceContainerHighest,
+                  borderRadius:
+                      BorderRadius.circular(AppRadio.md),
+                ),
+                alignment: Alignment.center,
                 child: OutlinedButton.icon(
                   onPressed: _guardando ? null : _elegirImagen,
                   icon: const Icon(Icons.image_rounded, size: 18),
-                  label: const Text('Añadir imagen'),
+                  label: const Text('Añadir foto'),
                 ),
               ),
             const Text(
-              'Se ajusta sola: máximo 960 px de ancho y '
-              '150 KB, para que pese poco en el teléfono '
-              'del cliente.',
+              'La foto se recorta a este tamaño, como la '
+              'verá el cliente. Se reduce sola a 960 px de '
+              'ancho y 150 KB como máximo, para que pese '
+              'poco en su teléfono.',
               style: AppTexto.secundario,
             ),
             const SizedBox(height: 4),
@@ -2539,14 +2552,18 @@ class _DialogoEditorAnuncioState extends State<_DialogoEditorAnuncio> {
             Row(
               children: [
                 Expanded(
-                    child: Text('Desde: ${_fechaTexto(_desde)}')),
+                    child: Text('Desde: ${_fechaTexto(_desde)}',
+                        style: AppTexto.cuerpo)),
                 TextButton(
                   onPressed: () => _elegirFecha(true),
-                  child: const Text('Elegir'),
+                  child: const Text('Elegir fecha de inicio'),
                 ),
                 if (_desde != null)
                   TextButton(
                     onPressed: () => _quitarFecha(true),
+                    style: TextButton.styleFrom(
+                        foregroundColor:
+                            AppColores.errorTexto(context)),
                     child: const Text('Quitar'),
                   ),
               ],
@@ -2554,14 +2571,18 @@ class _DialogoEditorAnuncioState extends State<_DialogoEditorAnuncio> {
             Row(
               children: [
                 Expanded(
-                    child: Text('Hasta: ${_fechaTexto(_hasta)}')),
+                    child: Text('Hasta: ${_fechaTexto(_hasta)}',
+                        style: AppTexto.cuerpo)),
                 TextButton(
                   onPressed: () => _elegirFecha(false),
-                  child: const Text('Elegir'),
+                  child: const Text('Elegir fecha de fin'),
                 ),
                 if (_hasta != null)
                   TextButton(
                     onPressed: () => _quitarFecha(false),
+                    style: TextButton.styleFrom(
+                        foregroundColor:
+                            AppColores.errorTexto(context)),
                     child: const Text('Quitar'),
                   ),
               ],
@@ -2574,6 +2595,17 @@ class _DialogoEditorAnuncioState extends State<_DialogoEditorAnuncio> {
                       'dentro de esa ventana.',
               style: AppTexto.secundario,
             ),
+            if (_ventanaInvalida) ...[
+              const SizedBox(height: 4),
+              Text(
+                'La ventana no es válida: la fecha de fin '
+                'es anterior a la de inicio. Corrige las '
+                'fechas o quita la ventana para poder '
+                'guardar.',
+                style: AppTexto.cuerpo
+                    .copyWith(color: AppColores.errorTexto(context)),
+              ),
+            ],
             // ANUNCIOS P1 (adjudicación 2026-11-30): la
             // nota heredada P-17 («Editar un anuncio lo
             // re-publica…») se eliminó: afirmaba lo
@@ -2617,7 +2649,7 @@ class _DialogoEditorAnuncioState extends State<_DialogoEditorAnuncio> {
               const SizedBox(height: 8),
               Text(_error!,
                   style: AppTexto.secundario
-                      .copyWith(color: AppColores.error)),
+                      .copyWith(color: AppColores.errorTexto(context))),
             ],
           ],
         ),
