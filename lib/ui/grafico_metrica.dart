@@ -182,16 +182,38 @@ class _GraficoMetricaGestionState extends State<GraficoMetricaGestion>
       return Card(
         child: Padding(
           padding: const EdgeInsets.all(AppEspacio.lg),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(widget.titulo, style: AppTexto.subtitulo),
+              const SizedBox(height: 4),
+              Text(
+                '${p.valor.toStringAsFixed(1)} ${widget.unidad}',
+                style: AppTexto.titulo,
+              ),
+              Text(
+                'Una sola medición: ${fmtFechaHabana(p.fecha)}. '
+                'Con la segunda medición aparecerá el gráfico.',
+                style: AppTexto.secundario,
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+    if (ordenados.isEmpty) {
+      // F2G-08 (120-17): «no hay» se dice en su sección; la
+      // sección no se evapora en silencio.
+      return Card(
+        child: Padding(
+          padding: const EdgeInsets.all(AppEspacio.lg),
           child: Text(
-            'Una sola medición por ahora: '
-            '${p.valor.toStringAsFixed(1)} ${widget.unidad} · '
-            '${fmtFechaHabana(p.fecha)}',
+            '${widget.titulo}: sin mediciones todavía.',
             style: AppTexto.secundario,
           ),
         ),
       );
     }
-    if (ordenados.isEmpty) return const SizedBox.shrink();
     final valores = ordenados.map((p) => p.valor).toList();
     final max = valores.reduce((a, b) => a > b ? a : b);
     final min = valores.reduce((a, b) => a < b ? a : b);
@@ -214,11 +236,11 @@ class _GraficoMetricaGestionState extends State<GraficoMetricaGestion>
                 const SizedBox(width: 8),
                 Expanded(
                   child: Text(
-                    widget.titulo.toUpperCase(),
-                    style: AppTexto.minuscula.copyWith(
-                      fontWeight: FontWeight.w700,
-                      color: Colors.grey,
-                      letterSpacing: 1.0,
+                    // F2G-08 (120-23): rótulo en frase y con el
+                    // token de la casa, como en Historial.
+                    widget.titulo,
+                    style: AppTexto.subtitulo.copyWith(
+                      color: AppColores.textoSecundario(context),
                     ),
                   ),
                 ),
@@ -231,8 +253,13 @@ class _GraficoMetricaGestionState extends State<GraficoMetricaGestion>
             ),
             const SizedBox(height: 12),
             LayoutBuilder(
-              builder: (context, cons) => GestureDetector(
-                onTapDown: (d) => _elegir(d.localPosition.dx, cons.maxWidth, xs),
+              builder: (context, cons) => Semantics(
+                label:
+                    'Gráfico de ${widget.titulo}. Toca un punto para ver su valor.',
+                child: GestureDetector(
+                // F2G-08 (120-19): seleccionar al soltar, no al
+                // apoyar el dedo (un scroll vertical no elige punto).
+                onTapUp: (d) => _elegir(d.localPosition.dx, cons.maxWidth, xs),
                 onHorizontalDragUpdate: (d) =>
                     _elegir(d.localPosition.dx, cons.maxWidth, xs),
                 child: SizedBox(
@@ -258,6 +285,7 @@ class _GraficoMetricaGestionState extends State<GraficoMetricaGestion>
                     ),
                   ),
                 ),
+                ),
               ),
             ),
             const SizedBox(height: 8),
@@ -265,11 +293,11 @@ class _GraficoMetricaGestionState extends State<GraficoMetricaGestion>
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
                 Text(fmtFechaHabana(ordenados.first.fecha),
-                    style:
-                        AppTexto.minuscula.copyWith(color: Colors.grey)),
+                    style: AppTexto.minuscula.copyWith(
+                        color: AppColores.textoSecundario(context))),
                 Text(fmtFechaHabana(ordenados.last.fecha),
-                    style:
-                        AppTexto.minuscula.copyWith(color: Colors.grey)),
+                    style: AppTexto.minuscula.copyWith(
+                        color: AppColores.textoSecundario(context))),
               ],
             ),
             const SizedBox(height: 4),
@@ -281,6 +309,9 @@ class _GraficoMetricaGestionState extends State<GraficoMetricaGestion>
                   // que el gesto permite de verdad.
                   : 'Toca o arrastra para explorar.',
               style: AppTexto.secundario.copyWith(
+                // F2G-08 (120-21): la lectura del punto va en el
+                // color de SU serie, no en neutro perdido abajo.
+                color: selValido ? widget.color : null,
                 fontWeight: selValido ? FontWeight.w700 : FontWeight.w400,
               ),
             ),
@@ -362,11 +393,11 @@ class _GraficoMetricaGestionPainter extends CustomPainter {
       ..strokeWidth = 1
       ..style = PaintingStyle.stroke;
     for (final (valor, rotulo) in plano
-        ? [(prom, prom.toStringAsFixed(1))]
+        ? [(prom, 'promedio ${prom.toStringAsFixed(1)}')]
         : [
-            (max, max.toStringAsFixed(1)),
-            (prom, 'prom ${prom.toStringAsFixed(1)}'),
-            (min, min.toStringAsFixed(1)),
+            (max, 'máx ${max.toStringAsFixed(1)}'),
+            (prom, 'promedio ${prom.toStringAsFixed(1)}'),
+            (min, 'mín ${min.toStringAsFixed(1)}'),
           ]) {
       final y = yDe(valor);
       _lineaPunteada(canvas, Offset(0, y), Offset(size.width, y), guiaPaint);
@@ -421,13 +452,15 @@ class _GraficoMetricaGestionPainter extends CustomPainter {
             size.height));
     final puntos = List.generate(valores.length, punto);
     final areaPath = Path()
-      ..moveTo(puntos.first.dx, size.height)
+      // F2G-08 (120-22): el relleno baja hasta el borde del área
+      // útil (height - padY), no hasta el fondo del lienzo.
+      ..moveTo(puntos.first.dx, size.height - padY)
       ..lineTo(puntos.first.dx, puntos.first.dy);
     for (var i = 1; i < puntos.length; i++) {
       areaPath.lineTo(puntos[i].dx, puntos[i].dy);
     }
     areaPath
-      ..lineTo(puntos.last.dx, size.height)
+      ..lineTo(puntos.last.dx, size.height - padY)
       ..close();
     final gradiente = LinearGradient(
       begin: Alignment.topCenter,
