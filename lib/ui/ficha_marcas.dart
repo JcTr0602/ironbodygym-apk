@@ -14,6 +14,7 @@ library;
 
 import 'package:flutter/material.dart';
 
+import '../clientes_cli.dart';
 import '../errores_sync.dart';
 import '../marcas_cliente.dart';
 import '../negocio.dart' show fmtFecha;
@@ -75,7 +76,10 @@ class _MarcasClienteScreenState extends State<MarcasClienteScreen> {
       final marcas = await _servicio.consultar(widget.clienteId);
       if (!mounted || gen != _generacion) return;
       setState(() {
-        _marcas = marcas;
+        // P-GES-41: orden por trabajo pendiente (sin verificar
+        // primero) y los errores por marca se limpian al recargar.
+        _marcas = ordenarMarcasPorPendiente(marcas, (m) => m.verificada);
+        _errorPorMarca.clear();
         _cargando = false;
       });
     } catch (e) {
@@ -94,6 +98,30 @@ class _MarcasClienteScreenState extends State<MarcasClienteScreen> {
   Future<void> _verificar(MarcaServidor m) async {
     // Guarda anti-doble-toque: un aval por toque.
     if (_verificando.contains(m.id)) return;
+    // P-GES-41: verificar deja de ser un toque ciego — la
+    // confirmación nombra ejercicio, peso y fecha antes de avalar.
+    final confirma = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => DialogoApp(
+        titulo: 'Verificar marca',
+        contenido: Text(textoConfirmacionMarca(
+          ejercicio: (m.ejercicioNombre ?? '').trim().isEmpty
+              ? 'Ejercicio'
+              : m.ejercicioNombre!,
+          pesoKg: m.peso,
+          fecha: fmtFecha(m.fecha),
+        )),
+        acciones: [
+          TextButton(
+              onPressed: () => Navigator.of(ctx).pop(false),
+              child: const Text('Cancelar')),
+          FilledButton(
+              onPressed: () => Navigator.of(ctx).pop(true),
+              child: const Text('Verificar')),
+        ],
+      ),
+    );
+    if (confirma != true || !mounted) return;
     setState(() {
       _verificando.add(m.id);
       _errorPorMarca.remove(m.id);
@@ -224,7 +252,11 @@ class _MarcasClienteScreenState extends State<MarcasClienteScreen> {
               runSpacing: AppEspacio.xs,
               crossAxisAlignment: WrapCrossAlignment.center,
               children: [
-                ChipEstado.semantico(
+                // P-GES-41: el sello «Verificada por el staff» se
+                // queda en Gestión y gana peso visual (negrita).
+                DefaultTextStyle.merge(
+                  style: const TextStyle(fontWeight: FontWeight.w700),
+                  child: ChipEstado.semantico(
                   significado: m.verificada
                       ? SignificadoChip.exito
                       : SignificadoChip.neutral,
@@ -232,6 +264,7 @@ class _MarcasClienteScreenState extends State<MarcasClienteScreen> {
                   icono: m.verificada
                       ? Icons.verified_rounded
                       : Icons.hourglass_empty_rounded,
+                  ),
                 ),
                 if (!m.verificada)
                   TextButton.icon(
