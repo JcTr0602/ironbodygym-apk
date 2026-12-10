@@ -317,8 +317,8 @@ class _NominaPrecalculadaScreenState extends State<NominaPrecalculadaScreen> {
                     children: [
                       Text(
                           'Base global: $_pagaronGlobal clientes × '
-                          '${_tarifa.toStringAsFixed(0)} CUP = '
-                          '${_baseGlobal.toStringAsFixed(0)} CUP '
+                          '${fmtMonto(_tarifa)} CUP = '
+                          '${fmtMonto(_baseGlobal)} CUP '
                           'por entrenador',
                           style: AppTexto.cuerpo),
                       const Text(
@@ -824,11 +824,11 @@ class _IngresosPeriodoScreenState extends State<IngresosPeriodoScreen> {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                            'Efectivo: ${r.efectivo.toStringAsFixed(0)} CUP',
+                            'Efectivo: ${fmtMonto(r.efectivo)} CUP',
                             style: AppTexto.cuerpo),
                         Text(
                             'Transferencia: '
-                            '${r.transferencia.toStringAsFixed(0)} CUP',
+                            '${fmtMonto(r.transferencia)} CUP',
                             style: AppTexto.cuerpo),
                         // 1.29 (Oleada 2, D-19): el total del
                         // período cuenta hasta su cifra al
@@ -837,7 +837,7 @@ class _IngresosPeriodoScreenState extends State<IngresosPeriodoScreen> {
                         MontoAnimado(
                           valor: r.total,
                           formato: (v) =>
-                              'Total: ${v.toStringAsFixed(0)} CUP',
+                              'Total: ${fmtMonto(v)} CUP',
                           style: AppTexto.titulo,
                         ),
                       ],
@@ -863,7 +863,14 @@ class _IngresosPeriodoScreenState extends State<IngresosPeriodoScreen> {
                                 : '${c[0].toUpperCase()}${c.substring(1)}',
                             style: AppTexto.cuerpo),
                         trailing: Text(
-                            '${(r.porConcepto[c] ?? 0).toStringAsFixed(0)} CUP',
+                            // F2C-06 (1.48): el Plus aún sin
+                            // resolver no se pinta como
+                            // «0 CUP»: guion hasta que la
+                            // consulta vuelva.
+                            c == 'plus' &&
+                                    (_plusConsultando || _plusSinDatos)
+                                ? '—'
+                                : '${fmtMonto(r.porConcepto[c] ?? 0)} CUP',
                             style: AppTexto.cuerpo),
                         subtitle: c == 'plus'
                             ? Text(
