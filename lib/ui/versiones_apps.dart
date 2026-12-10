@@ -40,6 +40,7 @@ import '../acceso_app_cache.dart';
 import '../app_log.dart';
 import '../bloque2_resto.dart';
 import '../localdb.dart';
+import '../tiempo.dart';
 import '../version_aviso.dart';
 import '../sis_admin.dart';
 import '../versiones_flota.dart';
@@ -259,7 +260,10 @@ class _VersionesAppsScreenState extends State<VersionesAppsScreen> {
       if (!mounted) return;
       setState(() {
         _guardando[app] = false;
-        _estadoGuardado[app] = 'No se pudo guardar: $e';
+        // F2G-36: el mensaje se distingue y no escupe la
+        // excepción cruda (el detalle queda en el registro).
+        _estadoGuardado[app] =
+            'No se pudo guardar. Revisa la conexión y reinténtalo.';
       });
     }
   }
@@ -316,6 +320,19 @@ class _VersionesAppsScreenState extends State<VersionesAppsScreen> {
     );
   }
 
+  /// F2G-36: ¿los campos de [app] difieren de lo guardado?
+  bool _hayCambios(String app) {
+    final m = _ctrls[app]!;
+    return m['ultima']!.text.trim() !=
+            '${_ajustes['${app}_version_ultima'] ?? ''}' ||
+        m['minima']!.text.trim() !=
+            '${_ajustes['${app}_version_minima'] ?? ''}' ||
+        m['desde']!.text.trim() !=
+            '${_ajustes['${app}_version_minima_desde'] ?? ''}' ||
+        m['nota']!.text.trim() !=
+            '${_ajustes['${app}_version_nota'] ?? ''}';
+  }
+
   Widget _seccionUmbrales(String app, String titulo) {
     final m = _ctrls[app]!;
     final minimaTxt = m['minima']!.text.trim();
@@ -355,11 +372,41 @@ class _VersionesAppsScreenState extends State<VersionesAppsScreen> {
                 style: AppTexto.secundario,
               ),
             ),
-          CampoTexto(
-            controller: m['desde']!,
-            etiqueta: 'La mínima rige desde (AAAA-MM-DD, '
-                'opcional: antes hay gracia)',
-            onChanged: (_) => setState(() {}),
+          // F2G-36: la fecha se ELIGE con el selector del
+          // sistema, junto a su campo (la ayuda de formato
+          // queda en la etiqueta).
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                child: CampoTexto(
+                  controller: m['desde']!,
+                  etiqueta: 'La mínima rige desde (AAAA-MM-DD, '
+                      'opcional: antes hay gracia)',
+                  onChanged: (_) => setState(() {}),
+                ),
+              ),
+              IconButton(
+                tooltip: 'Elegir la fecha',
+                icon: const Icon(Icons.calendar_month_rounded),
+                onPressed: () async {
+                  final actual =
+                      DateTime.tryParse(m['desde']!.text.trim());
+                  final elegida = await showDatePicker(
+                    context: context,
+                    initialDate: actual ?? ahoraHabana(),
+                    firstDate: DateTime(2024),
+                    lastDate: DateTime(2030),
+                  );
+                  if (elegida == null) return;
+                  final mm =
+                      elegida.month.toString().padLeft(2, '0');
+                  final dd = elegida.day.toString().padLeft(2, '0');
+                  m['desde']!.text = '${elegida.year}-$mm-$dd';
+                  setState(() {});
+                },
+              ),
+            ],
           ),
           CampoTexto(
             controller: m['nota']!,
@@ -375,12 +422,30 @@ class _VersionesAppsScreenState extends State<VersionesAppsScreen> {
           Align(
             alignment: Alignment.centerRight,
             child: FilledButton(
-              onPressed: _guardando[app] == true
+              // F2G-36: un «Guardar» por tarjeta que NOMBRA
+              // su app y solo se activa con cambios reales
+              // (antes: dos «Guardar umbrales» idénticos y
+              // siempre habilitados).
+              onPressed: _guardando[app] == true || !_hayCambios(app)
                   ? null
                   : () => _guardarUmbrales(app),
-              child: Text(_guardando[app] == true
-                  ? 'Guardando…'
-                  : 'Guardar umbrales'),
+              child: _guardando[app] == true
+                  ? const Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        SizedBox(
+                          width: 16,
+                          height: 16,
+                          child: CircularProgressIndicator(
+                              strokeWidth: 2),
+                        ),
+                        SizedBox(width: AppEspacio.sm),
+                        Text('Guardando…'),
+                      ],
+                    )
+                  : Text(app == 'clientes'
+                      ? 'Guardar umbrales de Clientes'
+                      : 'Guardar umbrales de Gestión'),
             ),
           ),
         ],
@@ -444,8 +509,11 @@ class _VersionesAppsScreenState extends State<VersionesAppsScreen> {
       children: [
         chip('Todas (${flota.length})', null),
         for (final c in conteos)
-          chip('${c.version} · ${c.clientes}', c.version),
-        chip('Sin registrar · $sin', ''),
+          if (c.clientes > 0)
+            chip('${c.version} · ${c.clientes}', c.version),
+        // F2G-36: un chip en cero no ocupa espacio
+        // permanente.
+        if (sin > 0) chip('Sin registrar · $sin', ''),
       ],
     );
   }
@@ -736,17 +804,32 @@ class _SeccionReleasesActualizadorState
                     style: AppTexto.secundario,
                   )
                 else
-                  Text(
-                    'De ${est.conVersion} clientes con '
-                    'versión registrada, ${est.elegibles} '
-                    'están por debajo de la ${r.versionName}; '
-                    'con la fase del $porcentaje % la '
-                    'recibirían ≈${est.estimados} '
-                    '(estimación: el servidor asigna cada '
-                    'instalación a su cubeta). '
-                    'Ya reportan esta versión o una mayor: '
-                    '${est.yaEnNueva}.',
-                    style: AppTexto.secundario,
+                  // F2G-36: la cifra que decide (≈N) va
+                  // destacada en la estimación y fuera la
+                  // jerga interna («cubeta»).
+                  Text.rich(
+                    TextSpan(
+                      style: AppTexto.secundario,
+                      children: [
+                        TextSpan(
+                          text: 'De ${est.conVersion} clientes con '
+                              'versión registrada, ${est.elegibles} '
+                              'están por debajo de la ${r.versionName}; '
+                              'con la fase del $porcentaje % la '
+                              'recibirían ',
+                        ),
+                        TextSpan(
+                          text: '≈${est.estimados}',
+                          style: AppTexto.subtitulo.copyWith(
+                              fontWeight: FontWeight.w800),
+                        ),
+                        TextSpan(
+                          text: ' (estimación según la flota '
+                              'conocida). Ya reportan esta versión '
+                              'o una mayor: ${est.yaEnNueva}.',
+                        ),
+                      ],
+                    ),
                   ),
                 if (otraActiva != null) ...[
                   const SizedBox(height: AppEspacio.md),
@@ -772,7 +855,11 @@ class _SeccionReleasesActualizadorState
                             : EstadoFlota.datos)
                     ? () => Navigator.pop(ctx, porcentaje)
                     : null,
-                child: const Text('Activar fase'),
+                // F2G-36: el botón que confirma dice el
+                // MISMO verbo que la fila que abrió el
+                // diálogo («Reanudar fase» si está pausada).
+                child: Text(
+                    rotuloActivarRelease(r.estado).replaceAll('…', '')),
               ),
             ],
           );
