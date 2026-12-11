@@ -1080,6 +1080,40 @@ class _DetalleArqueoScreenState extends State<DetalleArqueoScreen>
       totalIds: totalIds,
     );
     if (r == null || !mounted) return;
+    // DIN2-1-04 (1.49): la reverificación fresca de arriba
+    // ocurría ANTES del diálogo; entre el diálogo y el encolado
+    // el pendiente podía cambiar (cobro nuevo o anulación) y se
+    // liquidaba contra la foto inicial: cierre por importe ya no
+    // debido, arrastre fantasma o faltante por la diferencia. La
+    // hoja de mostrador reverifica inmediatamente antes de
+    // encolar, sin diálogo intermedio; aquí se repite la
+    // reverificación DESPUÉS del diálogo, justo antes de crear.
+    final fresco2 = await pendienteArqueo(widget.telegramId);
+    final esperadoFresco2 = _moneda == 'USD' ? fresco2.usd : fresco2.cup;
+    final opIds2 =
+        await idsPendienteArqueo(widget.telegramId, moneda: _moneda);
+    bool mismosIds(Map<String, List<int>> a, Map<String, List<int>> b) {
+      final claves = {...a.keys, ...b.keys};
+      for (final k in claves) {
+        final la = [...(a[k] ?? const <int>[])]..sort();
+        final lb = [...(b[k] ?? const <int>[])]..sort();
+        if (la.length != lb.length) return false;
+        for (var i = 0; i < la.length; i++) {
+          if (la[i] != lb[i]) return false;
+        }
+      }
+      return true;
+    }
+
+    if ((esperadoFresco2 - esperado).abs() > 0.01 ||
+        !mismosIds(opIds, opIds2)) {
+      _aviso('El pendiente cambió mientras confirmabas: era '
+          '${fmtMonto(esperado)} $_moneda y ahora es '
+          '${fmtMonto(esperadoFresco2)} $_moneda. La pantalla '
+          'se actualizó; confirma de nuevo.');
+      await _cargar();
+      return;
+    }
     final quiereExpediente = r.abrirExp;
     final explicacionExpediente = r.explicacion;
     // (M2-BC B1) el resumen para el entrenador se compone
