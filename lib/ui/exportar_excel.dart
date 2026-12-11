@@ -6,6 +6,7 @@ library;
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart' show compute;
 import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 
@@ -196,6 +197,94 @@ List<String> filaNominaMes(
   ];
 }
 
+/// 1.49 (A10-05·o): los cuatro CSV «puros» de la
+/// exportación (clientes, pagos, ventas y suplementos)
+/// construidos en un ISOLATE con `compute`: antes se
+/// armaban las listas de filas y los CSV completos en el
+/// isolate principal, bloqueando la UI al crecer el
+/// histórico. Función de nivel superior con entradas y
+/// salidas enviables (filas del espejo ya leídas y textos
+/// CSV); las reglas de cada hoja son las de siempre
+/// (protegidos fuera, filtros canónicos de pagos,
+/// filasVentasMes/filasSuplementos sin tocar).
+({String clientes, String pagos, String ventas, String suplementos})
+    csvBasicosExportacion(
+        ({
+          List<Map<String, dynamic>> clientes,
+          List<Map<String, dynamic>> pagosMes,
+          Set<int> protegidos,
+          Set<int> casas,
+          Set<int> anuladosCola,
+          List<Map<String, dynamic>> ventas,
+          List<Map<String, dynamic>> suplementos,
+          Map<int, String> nombreCat,
+          String pref,
+        }) e) {
+  final csvClientes = csvDeExportacion(
+    ['nombre', 'carnet', 'telefono', 'estado', 'pagado_hasta'],
+    [
+      // v1.8.0: la cáscara de una baja conservando estadísticas
+      // no es una persona exportable (sin datos y fuera de toda
+      // lista); sus pagos sí viajan en la hoja de pagos.
+      for (final c in e.clientes)
+        if (!LocalDb.esEliminadoDe(c) && !clienteEstaProtegido(c))
+          [
+            '${c['nombre'] ?? ''}',
+            '${c['carnet'] ?? ''}',
+            '${c['telefono'] ?? c['movil'] ?? ''}',
+            '${c['estado'] ?? ''}',
+            '${c['pagado_hasta'] ?? ''}',
+          ]
+    ],
+  );
+  final nombreCliente = <int, String>{
+    for (final c in e.clientes)
+      if ((c['id'] as num?)?.toInt() != null)
+        (c['id'] as num).toInt(): '${c['nombre'] ?? ''}'
+  };
+  final csvPagos = csvDeExportacion(
+    ['fecha', 'cliente', 'monto', 'metodo'],
+    [
+      for (final p in e.pagosMes)
+        if (!e.protegidos.contains((p['cliente_id'] as num?)?.toInt()) &&
+            pagoExportable(p, e.casas, e.anuladosCola))
+          [
+            '${p['fecha'] ?? ''}',
+            nombreCliente[(p['cliente_id'] as num?)?.toInt()] ?? '',
+            '${p['monto'] ?? ''}',
+            '${p['metodo'] ?? ''}',
+          ]
+    ],
+  );
+  final nombreProd = <int, String>{
+    for (final s in e.suplementos)
+      if ((s['id'] as num?) != null)
+        (s['id'] as num).toInt(): '${s['nombre'] ?? ''}',
+  };
+  final csvVentas = csvDeExportacion(
+    [
+      'fecha',
+      'producto',
+      'cantidad',
+      'monto',
+      'moneda',
+      'comprador',
+      'vendedor'
+    ],
+    filasVentasMes(e.ventas, nombreProd, e.pref, e.protegidos),
+  );
+  final csvSuplementos = csvDeExportacion(
+    ['nombre', 'categoria', 'precio_oficial', 'stock'],
+    filasSuplementos(e.suplementos, e.nombreCat),
+  );
+  return (
+    clientes: csvClientes,
+    pagos: csvPagos,
+    ventas: csvVentas,
+    suplementos: csvSuplementos,
+  );
+}
+
 /// P-GES-30 (1.48): resumen TIPADO de lo preparado, que la
 /// confirmación enseña ANTES de compartir (hojas, filas,
 /// excluidos contados y si la nómina va o no va).
@@ -228,87 +317,32 @@ Future<bool> exportarExcel({
     // protegidos NO salen en exportaciones, las haga quien las
     // haga.
     if (!AuthService().isOwner) return false;
-    // --- Clientes: nombre, carnet, teléfono, estado, pagado_hasta ---
+    // --- Datos de las cuatro hojas puras ---
     final clientes = await LocalDb.instance.allMirror('clientes');
     final protegidos = <int>{};
     for (final c in clientes) {
       final id = (c['id'] as num?)?.toInt();
       if (id != null && clienteEstaProtegido(c)) protegidos.add(id);
     }
-    final csvClientes = csvDeExportacion(
-      ['nombre', 'carnet', 'telefono', 'estado', 'pagado_hasta'],
-      [
-        // v1.8.0: la cáscara de una baja conservando estadísticas
-        // no es una persona exportable (sin datos y fuera de toda
-        // lista); sus pagos sí viajan en la hoja de pagos.
-        for (final c in clientes)
-          if (!LocalDb.esEliminadoDe(c) && !clienteEstaProtegido(c))
-          [
-            '${c['nombre'] ?? ''}',
-            '${c['carnet'] ?? ''}',
-            '${c['telefono'] ?? c['movil'] ?? ''}',
-            '${c['estado'] ?? ''}',
-            '${c['pagado_hasta'] ?? ''}',
-          ]
-      ],
-    );
-
-    // --- Pagos del mes: fecha, cliente, monto, método ---
     final n = ahoraHabana();
     final pref = '${n.year.toString().padLeft(4, '0')}-'
         '${n.month.toString().padLeft(2, '0')}';
     // v1.3.4 (ítem 2): columna `fecha` indexada en vez de allMirror.
     final pagos = await LocalDb.instance.pagosDelMes(pref);
-    final nombreCliente = <int, String>{
-      for (final c in clientes)
-        if ((c['id'] as num?)?.toInt() != null)
-          (c['id'] as num).toInt(): '${c['nombre'] ?? ''}'
-    };
     final pagosMes =
         pagos.where((p) => '${p['fecha'] ?? ''}'.startsWith(pref)).toList();
     // Yunque R5-M3-1: los mismos filtros canónicos que
     // pagosDelPeriodo (Casa, anulados en cola, cortesías).
     final casas = await LocalDb.instance.idsCuentasCasa();
     final anuladosCola = await LocalDb.instance.pagosAnuladosEnCola();
-    final csvPagos = csvDeExportacion(
-      ['fecha', 'cliente', 'monto', 'metodo'],
-      [
-        for (final p in pagosMes)
-          if (!protegidos.contains((p['cliente_id'] as num?)?.toInt()) &&
-              pagoExportable(p, casas, anuladosCola))
-          [
-            '${p['fecha'] ?? ''}',
-            nombreCliente[(p['cliente_id'] as num?)?.toInt()] ?? '',
-            '${p['monto'] ?? ''}',
-            '${p['metodo'] ?? ''}',
-          ]
-      ],
-    );
-
-    final dir = await getTemporaryDirectory();
-    final f1 = File('${dir.path}/clientes_ironbody.csv');
-    final f2 = File(
-        '${dir.path}/pagos_${n.year}-${n.month.toString().padLeft(2, '0')}_ironbody.csv');
-
-    // --- Ventas del mes: fecha, producto, cantidad, monto, moneda,
-    // comprador, vendedor (sin anuladas ni compradores protegidos) ---
+    // 1.49 (A10-05·o): ventas SOLO de la ventana del mes
+    // por la columna indexada (antes, el espejo entero
+    // para filtrar el mes en Dart); el filtro fino por
+    // fecha cruda sigue en filasVentasMes, dentro del
+    // isolate.
     final ventas =
-        await LocalDb.instance.allMirror('ventas_suplementos');
+        await LocalDb.instance.ventasSuplementosVentanaMes(pref);
     final suplementos = await LocalDb.instance.allMirror('suplementos');
-    final nombreProd = <int, String>{
-      for (final s in suplementos)
-        if ((s['id'] as num?) != null)
-          (s['id'] as num).toInt(): '${s['nombre'] ?? ''}',
-    };
-    final csvVentas = csvDeExportacion(
-      ['fecha', 'producto', 'cantidad', 'monto', 'moneda', 'comprador',
-        'vendedor'],
-      filasVentasMes(ventas, nombreProd, pref, protegidos),
-    );
-    final f3 = File(
-        '${dir.path}/ventas_${n.year}-${n.month.toString().padLeft(2, '0')}_ironbody.csv');
-
-    // --- Catálogo de suplementos: nombre, categoría, precio, stock ---
     final categorias =
         await LocalDb.instance.allMirror('categorias_suplemento');
     final nombreCat = <int, String>{
@@ -316,10 +350,32 @@ Future<bool> exportarExcel({
         if ((c['id'] as num?) != null)
           (c['id'] as num).toInt(): '${c['nombre'] ?? ''}',
     };
-    final csvSuplementos = csvDeExportacion(
-      ['nombre', 'categoria', 'precio_oficial', 'stock'],
-      filasSuplementos(suplementos, nombreCat),
-    );
+    // A10-05·o: los CSV puros se generan en un isolate;
+    // de vuelta solo viajan los textos ya armados.
+    final csvs = await compute(
+        csvBasicosExportacion,
+        (
+          clientes: clientes,
+          pagosMes: pagosMes,
+          protegidos: protegidos,
+          casas: casas,
+          anuladosCola: anuladosCola,
+          ventas: ventas,
+          suplementos: suplementos,
+          nombreCat: nombreCat,
+          pref: pref,
+        ));
+    final csvClientes = csvs.clientes;
+    final csvPagos = csvs.pagos;
+    final csvVentas = csvs.ventas;
+    final csvSuplementos = csvs.suplementos;
+
+    final dir = await getTemporaryDirectory();
+    final f1 = File('${dir.path}/clientes_ironbody.csv');
+    final f2 = File(
+        '${dir.path}/pagos_${n.year}-${n.month.toString().padLeft(2, '0')}_ironbody.csv');
+    final f3 = File(
+        '${dir.path}/ventas_${n.year}-${n.month.toString().padLeft(2, '0')}_ironbody.csv');
     final f4 = File('${dir.path}/suplementos_ironbody.csv');
 
     // --- Nómina del mes: MISMA composición que la pantalla de

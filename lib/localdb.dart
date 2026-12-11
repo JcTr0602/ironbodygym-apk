@@ -8090,6 +8090,42 @@ class LocalDb {
     return res;
   }
 
+  /// 1.49 (A10-05·o): ventas de suplementos de la VENTANA
+  /// del mes [pref] ('yyyy-MM'), análogo a [pagosDelMes]:
+  /// prefiltro por la columna `fecha` (día de negocio,
+  /// indexada) en la ventana del mes ±1 día en los bordes,
+  /// más las filas con fecha de columna NULL (ilegibles:
+  /// antes viajaban por allMirror y el filtro fino las
+  /// descartaba igual). NO aplica filtro fino: el
+  /// llamador filtra por la fecha CRUDA con
+  /// `filasVentasMes`, exactamente como cuando leía el
+  /// espejo entero — la ventana es un superconjunto de las
+  /// filas del mes (el día de negocio difiere del crudo
+  /// en ≤1 día, el mismo supuesto de [pagosDelMes]).
+  Future<List<Map<String, dynamic>>> ventasSuplementosVentanaMes(
+      String pref) async {
+    final d = await db;
+    final res = <Map<String, dynamic>>[];
+    final primero = '$pref-01';
+    final baseMes = DateTime.tryParse(primero);
+    final siguiente = baseMes == null
+        ? primero
+        : DateTime(baseMes.year, baseMes.month + 1, 1)
+            .toIso8601String()
+            .substring(0, 10);
+    final rows = await d.rawQuery(
+        'SELECT id, data FROM ventas_suplementos '
+        'WHERE fecha IS NULL OR (fecha >= ? AND fecha <= ?)',
+        [_desplazarDiaTxt(primero, -1), siguiente]);
+    for (final r in rows) {
+      try {
+        final v = jsonDecode(r['data'] as String) as Map<String, dynamic>;
+        res.add({...v, 'id': r['id']});
+      } catch (_) {}
+    }
+    return res;
+  }
+
   /// v1.3.4 (ítem 2): todos los pagos de un cliente usando la columna
   /// indexada `cliente_id` (idx_pagos_cliente) en vez de allMirror +
   /// filtro en Dart. Fallback en Dart para filas con `cliente_id` NULL.
