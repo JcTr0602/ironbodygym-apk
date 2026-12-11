@@ -325,12 +325,56 @@ void main() {
     // 1.48 (F3B-28): las herramientas de Mantenimiento
     // bajaron al nivel 4 de la plantilla de sistema — el
     // pliegue «Detalle técnico y herramientas» — y el
-    // selector de tabla solo existe en el árbol al
-    // desplegarlo. El test abre el pliegue antes de elegir,
-    // como hace el usuario.
-    await tester.tap(find.text('Detalle técnico y herramientas'));
+    // selector de tabla solo es tocable con el pliegue
+    // DESPLEGADO: plegado, el cuerpo del ExpansionTile
+    // vive tras su Offstage (en el árbol, pero fuera de
+    // la pintura y de los toques). El test abre el
+    // pliegue antes de elegir, como hace el usuario, y
+    // verifica el despliegue por ese Offstage (no por
+    // la presencia del contenido, que existe también
+    // plegado): trae la cabecera, la toca y espera a
+    // que el cuerpo salga del Offstage, reintentando
+    // el toque si la pantalla aún se estaba asentando.
+    bool cuerpoFueraDelOffstage() {
+      if (find
+          .text('Clientes', skipOffstage: false)
+          .evaluate()
+          .isEmpty) {
+        return false;
+      }
+      final offs = find.ancestor(
+          of: find.text('Clientes', skipOffstage: false),
+          matching: find.byType(Offstage, skipOffstage: false));
+      if (offs.evaluate().isEmpty) return true;
+      return !tester.widget<Offstage>(offs.first).offstage;
+    }
+
+    var desplegado = false;
+    for (var i = 0; i < 12 && !desplegado; i++) {
+      desplegado = cuerpoFueraDelOffstage();
+      if (!desplegado) {
+        await _traer(
+            tester, find.text('Detalle técnico y herramientas'));
+        await tester.tap(find.text('Detalle técnico y herramientas'));
+        await tester.pump(const Duration(milliseconds: 350));
+      }
+    }
+    expect(desplegado, isTrue,
+        reason: 'el pliegue «Detalle técnico y '
+            'herramientas» quedó desplegado');
     await _asentarHasta(tester,
         () => find.text('Clientes').evaluate().isNotEmpty);
+    // Con el pliegue recién desplegado, el hijo de la
+    // lista que lo aloja queda pintado con desfase
+    // respecto a su geometría (el toque al selector cae
+    // en el fondo de otra tarjeta y la hoja no abre —
+    // comprobado contra el árbol de render): un arrastre
+    // corto de la lista lo repinta en su sitio y el
+    // selector ya recibe el toque, como en el teléfono
+    // al desplazar la pantalla.
+    await tester.drag(
+        find.byType(Scrollable).first, const Offset(0, -240));
+    await tester.pump(const Duration(milliseconds: 350));
     await _elegir(tester, find.text('Clientes'), 'Pagos');
     expect(find.text('Pagos'), findsOneWidget);
     expect(tester.takeException(), isNull);
