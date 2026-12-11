@@ -583,8 +583,13 @@ Future<bool> _formularioTarifa(
   // cliente, confirmar listando los afectados (ajuste 1).
   if (esMulti) {
     final afectados = <String>[];
+    // 1.49 (A5a-01): las previas de todos los clientes se
+    // resuelven en lote una sola vez (misma regla que
+    // tarifaActivaPara) en vez de refusionar el universo
+    // de tarifas por cliente.
+    final previas = await tarifasActivasPorCliente(periodo);
     for (final cid in clienteIds) {
-      final prev = await tarifaActivaPara(cid, periodo);
+      final prev = previas[cid];
       if (prev == null) continue;
       if (ef == null && prev['monto_efectivo'] != null) {
         afectados.add('Cliente $cid: efectivo quedará sin especial');
