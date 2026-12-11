@@ -3395,19 +3395,11 @@ Future<({double cup, double usd})> pendienteArqueo(int? telegramId,
 /// parciales anteriores sin estar atado a ningún pago
 /// concreto. Es la cabeza de la cola FIFO del compositor.
 Future<double> arrastreVivoCup(int telegramId) async {
-  var total = 0.0;
-  for (final l
-      in await LocalDb.instance.allMirror('liquidaciones_caja')) {
-    if (LocalDb.normalizarTelegramId(l['entrenador_telegram_id']) !=
-        telegramId) {
-      continue;
-    }
-    if ((l['estado'] as String?) != 'parcial') continue;
-    // (M2-A A9) moneda por el normalizador canónico.
-    if (LocalDb.monedaDe(l) == 'USD') continue;
-    total += (l['saldo_arrastre'] as num?)?.toDouble() ?? 0;
-  }
-  return total;
+  // 1.49 (A3a-10): el cubo CUP de _arrastresParcialesDe.
+  return _arrastresParcialesDe(
+          await LocalDb.instance.allMirror('liquidaciones_caja'),
+          telegramId)
+      .cup;
 }
 
 /// 1.38 (recogida USD): espejo de [arrastreVivoCup] en USD —
@@ -3417,19 +3409,11 @@ Future<double> arrastreVivoCup(int telegramId) async {
 /// USD descuenta primero contra la lista visible y contra
 /// este arrastre; solo lo que sobra es exceso).
 Future<double> arrastreVivoUsd(int telegramId) async {
-  var total = 0.0;
-  for (final l
-      in await LocalDb.instance.allMirror('liquidaciones_caja')) {
-    if (LocalDb.normalizarTelegramId(l['entrenador_telegram_id']) !=
-        telegramId) {
-      continue;
-    }
-    if ((l['estado'] as String?) != 'parcial') continue;
-    // (M2-A A9) moneda por el normalizador canónico.
-    if (LocalDb.monedaDe(l) != 'USD') continue;
-    total += (l['saldo_arrastre'] as num?)?.toDouble() ?? 0;
-  }
-  return total;
+  // 1.49 (A3a-10): el cubo USD de _arrastresParcialesDe.
+  return _arrastresParcialesDe(
+          await LocalDb.instance.allMirror('liquidaciones_caja'),
+          telegramId)
+      .usd;
 }
 
 /// 1.26.1 (Cobrar Parcial): todos los entrenadores con
