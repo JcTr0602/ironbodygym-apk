@@ -200,8 +200,11 @@ class _DashboardScreenState extends State<DashboardScreen> {
       // no de diez funciones que re-escaneaban los espejos.
       final fIngresos = fotoIngresosDashboard();
       final fClientes = Future.wait([
-        activosCount(),
-        morosos(),
+        // 1.49 (A3b-02): activos y morosos de UNA sola lectura
+        // del padrón (resumenActivosMorosos, con los predicados
+        // exactos de activosCount/morosos): antes cada contador
+        // releía _activos() por su cuenta.
+        resumenActivosMorosos(),
         // Una sola lectura particionada (ver nota en negocio.dart):
         // por vencer (sin hoy) + vencen hoy, sin 2ª consulta.
         vencimientosResumen(dias: 3),
@@ -268,23 +271,28 @@ class _DashboardScreenState extends State<DashboardScreen> {
             _ultimos30 = ing.ultimos30;
           }
           if (cli != null) {
-            final venc = cli[2]
+            // 1.49 (A3b-02): cli[0] es el resumen fusionado
+            // (activos + morosos de una lectura); el resto de
+            // índices baja un puesto.
+            final resumenAM = cli[0]
+                as ({int activos, int morosos});
+            final venc = cli[1]
                 as ({
                   List<Map<String, dynamic>> porVencer,
                   List<Map<String, dynamic>> vencenHoy,
                 });
-            _activos = cli[0] as int;
-            _morosos = cli[1] as int;
+            _activos = resumenAM.activos;
+            _morosos = resumenAM.morosos;
             // H3: la estadística sigue siendo el total 3d (sin hoy);
             // el subtítulo «N hoy» sale del mismo resumen.
             _porVencer = venc.porVencer.length;
             _vencenHoy = venc.vencenHoy.length;
-            _gastosMes = cli[3] as double;
-            _nuevos = cli[4] as int;
-            _ranking = cli[5] as List<Map<String, dynamic>>;
-            _inactivos = cli[6] as int;
-            _pend = cli[7] as List<Map<String, dynamic>>;
-            _atras30 = (cli[8] as List).length;
+            _gastosMes = cli[2] as double;
+            _nuevos = cli[3] as int;
+            _ranking = cli[4] as List<Map<String, dynamic>>;
+            _inactivos = cli[5] as int;
+            _pend = cli[6] as List<Map<String, dynamic>>;
+            _atras30 = (cli[7] as List).length;
           }
           _cargando = false;
           // G-A-01: si AMBOS grupos vinieron null (fallo de
