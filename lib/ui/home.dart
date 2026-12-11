@@ -6421,18 +6421,15 @@ class _VistaHoyEntrenador extends StatelessWidget {
     var nCascada = 0;
     int sigCascada() => nCascada++;
     return [
-      // Primero lo suyo de hoy: la tira de alertas con
-      // sus vencimientos por delante (la propia tira ya
-      // ordena por rol al construirse en HomeScreen).
-      // (La zona del mostrador rápido con la barra de
-      // buscar se jubiló en la 1.33, como en la vista del
-      // dueño: las acciones viven en el Dock del marco y
-      // la búsqueda en el Pilar Clientes y la lupa.)
-      if (bloquesHoy.contains('alertas'))
-        KeyedSubtree(
-          key: const ValueKey('hoy-alertas'),
-          child: ItemCascada(indice: sigCascada(), child: alertas),
-        ),
+      // 1.49 (F3H-09 · reversión X-3 autorizada por Jc
+      // 2026-12-10 «como mejor quede»): la banda «Mi
+      // turno hoy» es el PRIMER bloque del rol del
+      // entrenador y «Atención hoy» baja al segundo —
+      // el entrenador resuelve primero su pregunta del
+      // día (estado del turno y cuánto entrega). La
+      // forma en cero del slot (banda null) ocupa el
+      // mismo primer puesto: la posición del slot de
+      // finanzas no depende de que haya banda.
       // Su tarjeta de turno y dinero (cobrado hoy, su
       // pendiente a entregar, pagaron el mes, su base).
       // 1.36 (136-1082): con finanzas en null (tarjeta
@@ -6487,6 +6484,15 @@ class _VistaHoyEntrenador extends StatelessWidget {
               ),
             ),
           ),
+        ),
+      // «Atención hoy» del entrenador: SEGUNDO bloque
+      // del rol desde la 1.49 (F3H-09) — la tira de
+      // alertas con sus vencimientos (la propia tira ya
+      // ordena por rol al construirse en HomeScreen).
+      if (bloquesHoy.contains('alertas'))
+        KeyedSubtree(
+          key: const ValueKey('hoy-alertas'),
+          child: ItemCascada(indice: sigCascada(), child: alertas),
         ),
       // 1.48 (F2H-16 · mapa §2.4-5): la estación vacía,
       // la misma tarjeta común del dueño, ANTES de las
