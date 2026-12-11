@@ -60,6 +60,21 @@ class FotosProgresoCache {
   final _generacionPorCliente = <int, int>{};
   bool _evictando = false;
 
+  /// 1.49 (A3d-02): total de bytes conocido de la caché,
+  /// mantenido de forma incremental. Antes, tras CADA foto
+  /// aterrizada, [_aplicarLRU] recorría TODAS las particiones
+  /// con listSync()/lengthSync() en el isolate principal:
+  /// coste cuadrático al bajar la ficha entera. Ahora el
+  /// barrido completo solo ocurre cuando el total conocido
+  /// supera el tope (o aún no se conoce: primer LRU del
+  /// proceso, que siembra el contador con el barrido).
+  /// Toda mutación de disco pasa por esta clase: guardar
+  /// ajusta el contador; las purgas (por lista, por foto y
+  /// total) lo invalidan a null y el siguiente LRU re-siembra
+  /// con un barrido — las purgas no son por-foto, así que el
+  /// coste queda acotado igual que antes en esa vía.
+  int? _totalBytesConocido;
+
   /// Generación vigente de la partición (visible para tests).
   int generacionDe(int clienteId) =>
       _generacionPorCliente[clienteId] ?? 0;
@@ -140,11 +155,28 @@ class FotosProgresoCache {
         } catch (_) {}
         return false;
       }
+      // A3d-02: ajuste incremental del total conocido —
+      // si la foto ya existía, su tamaño viejo sale antes
+      // de sumar el nuevo (el rename lo sustituye).
+      final conocido = _totalBytesConocido;
+      if (conocido != null) {
+        var t = conocido + bytes.length;
+        if (f.existsSync()) {
+          try {
+            t -= f.lengthSync();
+          } catch (_) {}
+        }
+        _totalBytesConocido = t;
+      }
       tmp.renameSync(f.path);
       tmpPendiente = null;
       _aplicarLRU();
       return true;
     } catch (_) {
+      // A3d-02: un aterrizaje fallido puede haber dejado el
+      // ajuste incremental a medias: el total se invalida y
+      // el siguiente LRU re-siembra con un barrido.
+      _totalBytesConocido = null;
       // F1F-15: un fallo de escritura/rename no deja el
       // .tmp huérfano en disco (el LRU los excluye de su
       // cómputo y solo la purga por lista los recogía).
@@ -168,6 +200,7 @@ class FotosProgresoCache {
   Future<void> purgarSegunLista(
       int clienteId, Iterable<String> idsVigentes) async {
     _subirGeneracion(clienteId);
+    _totalBytesConocido = null; // A3d-02: la purga invalida el total.
     try {
       final vigentes = {
         for (final id in idsVigentes) _nombreArchivo(id),
@@ -193,6 +226,7 @@ class FotosProgresoCache {
   /// de disco) y sube la generación de la partición.
   Future<void> borrarFoto(int clienteId, String fotoId) async {
     _subirGeneracion(clienteId);
+    _totalBytesConocido = null; // A3d-02: el borrado invalida el total.
     try {
       final d = await _dirCliente(clienteId);
       final f = File('${d.path}/${_nombreArchivo(fotoId)}');
@@ -208,6 +242,7 @@ class FotosProgresoCache {
   /// en el cierre de sesión, JAMÁS en _sesionVencidaEncadenada
   /// (una sesión que se renueva sola no es un cierre).
   Future<void> limpiarTodo() async {
+    _totalBytesConocido = null; // A3d-02: la purga total invalida el total.
     for (final k in _generacionPorCliente.keys.toList()) {
       _generacionPorCliente[k] = _generacionPorCliente[k]! + 1;
     }
@@ -224,6 +259,11 @@ class FotosProgresoCache {
   /// partición hasta volver bajo el tope.
   void _aplicarLRU() {
     if (_evictando) return;
+    // A3d-02: con total conocido y bajo el tope no hay nada
+    // que expulsar — salir SIN tocar el disco (antes este
+    // era el barrido completo tras cada foto).
+    final conocido = _totalBytesConocido;
+    if (conocido != null && conocido <= _tope) return;
     _evictando = true;
     try {
       // Raíz SIN canal: el LRU corre tras una escritura
@@ -246,6 +286,9 @@ class FotosProgresoCache {
           }
         }
       }
+      // A3d-02: el barrido siembra/actualiza el total
+      // conocido con la cifra real de disco.
+      _totalBytesConocido = total;
       if (total <= _tope) return;
       final conFecha = <(File, DateTime, int)>[];
       for (final f in archivos) {
@@ -260,7 +303,11 @@ class FotosProgresoCache {
           total -= size;
         } catch (_) {}
       }
+      _totalBytesConocido = total;
     } catch (_) {
+      // Un barrido fallido no deja un total a medias: el
+      // siguiente LRU vuelve a barrer.
+      _totalBytesConocido = null;
     } finally {
       _evictando = false;
     }
