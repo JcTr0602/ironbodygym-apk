@@ -6797,6 +6797,11 @@ Future<(double, double)> miTurnoHoy(int? telegramId, {String? fecha}) async {
   // son cobrado del día; sin este bucle, al sincronizar el "Cobrado hoy"
   // perdía las dosis y el agua. _servicioVentasNetas() ya excluye Casa
   // y reversos; la gaveta es del responsable del efectivo.
+  // 1.49 (A3b-01): este llamador queda SIN ventana a propósito:
+  // el bucle llama notaUuid() sobre TODAS las filas (también las
+  // de otros días) para el cruce B-03 con la cola — una ventana
+  // dejaría fuera uuids de filas espejadas y una op venta_servicio
+  // sin fecha en el payload podría contarse dos veces.
   for (final v in await _servicioVentasNetas()) {
     notaUuid(v);
     final resp = LocalDb.normalizarTelegramId(v['responsable_efectivo_id']) ??
@@ -10410,7 +10415,10 @@ Future<double> ingresosHoy() async {
       t += totalVentaCup(v);
     }
   }
-  for (final v in await _servicioVentasNetas()) {
+  // 1.49 (A3b-01): ventana de hoy (precorte con el mismo
+  // criterio fechaNegocioHabana que el filtro del bucle).
+  for (final v in await _servicioVentasNetas(
+      desdeIso: hoy, hastaIso: hoy)) {
     if (fechaNegocioHabana(v['fecha']) == hoy) {
       t += _montoServicioVenta(v);
     }
@@ -10451,7 +10459,10 @@ Future<double> ingresosSemana() async {
       }
     }
   }
-  for (final v in await _servicioVentasNetas()) {
+  // 1.49 (A3b-01): ventana de la semana (precorte con el
+  // mismo criterio fechaNegocioHabana que el filtro del bucle).
+  for (final v in await _servicioVentasNetas(
+      desdeIso: desdeIso, hastaIso: hoyIso)) {
     final dia = fechaNegocioHabana(v['fecha']);
     if (dia.isNotEmpty) {
       if (dia.compareTo(desdeIso) >= 0 && dia.compareTo(hoyIso) <= 0) {
@@ -10621,7 +10632,10 @@ Future<List<Map<String, dynamic>>> pagosEntreFechas(
   }
   // Argón stats MEDIO (dashboard): Servicios (dosis y agua) como
   // origen propio; sin esto el detalle no sumaba la tarjeta.
-  for (final v in await _servicioVentasNetas()) {
+  // 1.49 (A3b-01): ventana del período (precorte con el mismo
+  // criterio fechaNegocioHabana que el filtro del bucle).
+  for (final v in await _servicioVentasNetas(
+      desdeIso: desdeIso, hastaIso: hastaIso)) {
     final dia = fechaNegocioHabana(v['fecha']);
     if (dia.isNotEmpty) {
       if (dia.compareTo(desdeIso) >= 0 &&
