@@ -994,32 +994,47 @@ class _DialogoPaso1PagoState extends State<_DialogoPaso1Pago> {
 
   /// Precio que mostraría la etiqueta de un tipo en el desplegable
   /// (meses = 1): el mismo que cobraría actual() con ese tipo.
-  double montoEtiqueta(TipoPago t) {
-    if (t.id == 'mensual' || t.id == 'menores') {
-      return calcularPrecioCobro(
-              periodo: 'mensual',
-              metodo: metodo,
-              esCasa: esCasa,
-              esMenor: menor,
-              precios: preciosMapa,
-              especial: especialPara('mensual'),
-              hoyHabana: hoyHabanaIso())
-          .monto;
-    }
-    if (t.id == 'semanal' || t.id == 'quincenal') {
-      return calcularPrecioCobro(
-              periodo: t.id,
-              metodo: metodo,
-              esCasa: esCasa,
-              esMenor: menor,
-              precios: preciosMapa,
-              especial: especialPara(t.id),
-              hoyHabana: hoyHabanaIso())
-          .monto;
+  /// 1.49 (A5a-20): null cuando el motor no puede dar un
+  /// precio (PrecioNoDisponible) — la etiqueta lo dice
+  /// («precio no disponible») en vez de explotar en el
+  /// build del selector.
+  double? montoEtiqueta(TipoPago t) {
+    try {
+      if (t.id == 'mensual' || t.id == 'menores') {
+        return calcularPrecioCobro(
+                periodo: 'mensual',
+                metodo: metodo,
+                esCasa: esCasa,
+                esMenor: menor,
+                precios: preciosMapa,
+                especial: especialPara('mensual'),
+                hoyHabana: hoyHabanaIso())
+            .monto;
+      }
+      if (t.id == 'semanal' || t.id == 'quincenal') {
+        return calcularPrecioCobro(
+                periodo: t.id,
+                metodo: metodo,
+                esCasa: esCasa,
+                esMenor: menor,
+                precios: preciosMapa,
+                especial: especialPara(t.id),
+                hoyHabana: hoyHabanaIso())
+            .monto;
+      }
+    } on PrecioNoDisponible {
+      return null;
     }
     // Lote 2 Argón (verificado, NO es bug): los tipos personalizados
     // devuelven su monto fijo (ver comentario en actual()).
     return t.monto;
+  }
+
+  /// La etiqueta de precio de un tipo, en texto: el
+  /// importe o «precio no disponible» (A5a-20).
+  String precioEtiquetaDe(TipoPago t) {
+    final m = montoEtiqueta(t);
+    return m == null ? 'precio no disponible' : '${fmtMonto(m)} CUP';
   }
 
   // 1.15 (m8): el personalizado delega en la función pura
@@ -1031,9 +1046,52 @@ class _DialogoPaso1PagoState extends State<_DialogoPaso1Pago> {
     return true;
   }
 
+  /// 1.49 (A5a-20): el texto del bloqueo cuando el motor
+  /// no puede dar un precio — en llano y con la puerta de
+  /// arreglo, nunca la excepción cruda en pantalla.
+  String _textoPrecioNoDisponible(PrecioNoDisponible e) {
+    if (e.clave == 'tarifa_especial') {
+      return 'La tarifa especial de este cliente no es válida '
+          '(su importe está en cero o es incorrecto) y no se '
+          'cobra con un precio inventado. Corrígela en '
+          'Tarifas especiales antes de cobrar.';
+    }
+    return e.toString();
+  }
+
   @override
   Widget build(BuildContext context) {
-    final s = actual();
+    // 1.49 (A5a-20 · CRÍTICA): el motor lanza
+    // PrecioNoDisponible ante una tarifa especial
+    // inválida en el espejo (monto 0, negativo o no
+    // finito) y el pre-chequeo de apertura solo
+    // comprobaba la EXISTENCIA de las claves: la
+    // excepción explotaba dentro del build y el cliente
+    // quedaba incobrable tras una pantalla de error.
+    // Ahora el diálogo se bloquea y lo dice — lo que
+    // P-GES-02 promete — y Continuar no existe en ese
+    // estado.
+    PeriodoSel? selSegura;
+    PrecioNoDisponible? bloqueoPrecio;
+    try {
+      selSegura = actual();
+    } on PrecioNoDisponible catch (e) {
+      bloqueoPrecio = e;
+    }
+    if (selSegura == null) {
+      return DialogoApp(
+        titulo: 'Pago — ${cliente['nombre']}',
+        iconoTitulo: Icons.payments_rounded,
+        contenido: Text(_textoPrecioNoDisponible(bloqueoPrecio!),
+            style: AppTexto.secundario),
+        acciones: [
+          TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('Cerrar')),
+        ],
+      );
+    }
+    final s = selSegura;
     final fpIso = isoFechaHabana(fechaPago);
     final nuevo = previewHastaDias(
         // 1.15 (C2): vencimiento normalizado a día Habana.
@@ -1288,7 +1346,7 @@ class _DialogoPaso1PagoState extends State<_DialogoPaso1Pago> {
                       // igual monto y distinta duración ya
                       // no se confunden). Mismo arreglo que
                       // en Inscribir (F1-62).
-                      '${t.nombre} · ${t.dias} días · ${fmtMonto(montoEtiqueta(t))} CUP'),
+                      '${t.nombre} · ${t.dias} días · ${precioEtiquetaDe(t)}'),
                   // Pieza 3 (1.48): las entradas directas de
                   // 2 y 3 meses nacen del tipo mensual (para
                   // el menor, de «Mensualidad menores»), con
@@ -1298,9 +1356,13 @@ class _DialogoPaso1PagoState extends State<_DialogoPaso1Pago> {
                   // en su mensualidad de siempre).
                   if (esTipoMensualDeCobro(t.id))
                     for (final m in kMesesDirectosPeriodo)
-                      OpcionSelector(valorPeriodoDirecto(t.id, m),
-                          etiquetaPeriodoDirecto(
-                              t.nombre, m, montoEtiqueta(t))),
+                      OpcionSelector(
+                          valorPeriodoDirecto(t.id, m),
+                          montoEtiqueta(t) == null
+                              ? '${t.nombre} · $m meses · '
+                                  'precio no disponible'
+                              : etiquetaPeriodoDirecto(
+                                  t.nombre, m, montoEtiqueta(t)!)),
                 ],
                 const OpcionSelector(
                     'personalizado', 'Personalizado…'),
