@@ -12165,23 +12165,32 @@ class LocalDb {
   /// de nacer otro alta.
   static const String claveIntentoInscripcion = 'intento_inscripcion_v1';
 
-  Future<void> guardarIntentoInscripcion({
+  /// 1.49 (A6d-24): el intento de Cuenta a la Casa tiene
+  /// su PROPIO hueco persistido — el de la inscripción
+  /// normal no le sirve (la restauración vuelca cada uno
+  /// en sus campos) y vivir solo en memoria era el
+  /// defecto: muerte de la app entre encolar y la foto =
+  /// reintento con uuid nuevo = Casa duplicada.
+  static const String claveIntentoInscripcionCasa =
+      'intento_inscripcion_casa_v1';
+
+  Future<void> _guardarIntentoEn(
+    String clave, {
     required String opUuid,
     required String payloadJson,
     required bool encolada,
   }) =>
       setMeta(
-          claveIntentoInscripcion,
+          clave,
           jsonEncode({
             'op_uuid': opUuid,
             'payload': payloadJson,
             'encolada': encolada,
           }));
 
-  /// El intento persistido, o null si no hay ninguno vivo.
   Future<({String opUuid, String payloadJson, bool encolada})?>
-      leerIntentoInscripcion() async {
-    final txt = await getMeta(claveIntentoInscripcion);
+      _leerIntentoDe(String clave) async {
+    final txt = await getMeta(clave);
     if (txt == null || txt.isEmpty) return null;
     try {
       final m = Map<String, dynamic>.from(jsonDecode(txt) as Map);
@@ -12197,8 +12206,37 @@ class LocalDb {
     }
   }
 
+  Future<void> guardarIntentoInscripcion({
+    required String opUuid,
+    required String payloadJson,
+    required bool encolada,
+  }) =>
+      _guardarIntentoEn(claveIntentoInscripcion,
+          opUuid: opUuid, payloadJson: payloadJson, encolada: encolada);
+
+  /// El intento persistido, o null si no hay ninguno vivo.
+  Future<({String opUuid, String payloadJson, bool encolada})?>
+      leerIntentoInscripcion() => _leerIntentoDe(claveIntentoInscripcion);
+
   Future<void> borrarIntentoInscripcion() =>
       setMeta(claveIntentoInscripcion, '');
+
+  Future<void> guardarIntentoInscripcionCasa({
+    required String opUuid,
+    required String payloadJson,
+    required bool encolada,
+  }) =>
+      _guardarIntentoEn(claveIntentoInscripcionCasa,
+          opUuid: opUuid, payloadJson: payloadJson, encolada: encolada);
+
+  /// El intento Casa persistido, o null si no hay
+  /// ninguno vivo.
+  Future<({String opUuid, String payloadJson, bool encolada})?>
+      leerIntentoInscripcionCasa() =>
+          _leerIntentoDe(claveIntentoInscripcionCasa);
+
+  Future<void> borrarIntentoInscripcionCasa() =>
+      setMeta(claveIntentoInscripcionCasa, '');
 
   /// v1.8.0 (corrección del panel): encola la op `eliminar_cliente`
   /// en modo 'conservar' y marca el espejo como 'eliminado' en UNA

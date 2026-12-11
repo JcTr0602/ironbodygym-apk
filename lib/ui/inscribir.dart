@@ -585,10 +585,22 @@ class _InscribirScreenState extends State<InscribirScreen> {
   Future<void> _restaurarIntentoInscripcion() async {
     try {
       final intento = await LocalDb.instance.leerIntentoInscripcion();
-      if (intento == null || !mounted) return;
-      _opUuidIntento = intento.opUuid;
-      _payloadIntentoJson = intento.payloadJson;
-      _opIntentoEncolada = intento.encolada;
+      if (intento != null && mounted) {
+        _opUuidIntento = intento.opUuid;
+        _payloadIntentoJson = intento.payloadJson;
+        _opIntentoEncolada = intento.encolada;
+      }
+      // 1.49 (A6d-24): el intento Casa persistido se
+      // restaura en SUS campos — un reintento tras la
+      // muerte de la app reutiliza el mismo uuid y no
+      // duplica la Cuenta a la Casa.
+      final intentoCasa =
+          await LocalDb.instance.leerIntentoInscripcionCasa();
+      if (intentoCasa != null && mounted) {
+        _opUuidCasaIntento = intentoCasa.opUuid;
+        _payloadCasaIntentoJson = intentoCasa.payloadJson;
+        _opCasaEncolada = intentoCasa.encolada;
+      }
     } catch (_) {
       // Sin intento legible se empieza de cero, como siempre.
     }
@@ -700,6 +712,24 @@ class _InscribirScreenState extends State<InscribirScreen> {
     await _cargarPrecioMenor();
     final precios0 = await _precios();
     if (!mounted) return;
+    // 1.49 (A6d-23 · CRÍTICA): si tras el refresco la
+    // tarifa de menores SIGUE sin cargar, _precioMenorVal
+    // conserva el 1500 con el que nace y la mensualidad
+    // del menor se cobraría a un precio inventado (el
+    // payload asienta 'precio_aplicado' con ese monto).
+    // Se bloquea el guardado y se dice — la misma regla
+    // de P-GES-02: sin precio vigente no hay cobro.
+    if (!_cuentaCasa &&
+        _esMenor &&
+        _periodo == 'mensual' &&
+        !_precioMenorCargado) {
+      mostrarSnack(context,
+          'La tarifa de menores no se pudo cargar: no se '
+          'inscribe con un precio inventado. Revisa la '
+          'conexión y vuelve a intentarlo.',
+          significado: SignificadoChip.error);
+      return;
+    }
     if (!_cuentaCasa &&
         _periodo == 'personalizado' &&
         (_diasPeriodo() <= 0 || _montoPeriodo(precios0) <= 0)) {
@@ -863,6 +893,16 @@ class _InscribirScreenState extends State<InscribirScreen> {
           }
         }
         final opUuidCasa = _opUuidCasaIntento!;
+        // 1.49 (A6d-24 · CRÍTICA): el intento Casa se
+        // PERSISTE antes de encolar, como el normal — en
+        // memoria, una muerte de la app entre el encolado
+        // y la foto dejaba el reintento con uuid nuevo y
+        // la Cuenta a la Casa nacía duplicada.
+        await LocalDb.instance.guardarIntentoInscripcionCasa(
+          opUuid: opUuidCasa,
+          payloadJson: payloadCasaJson,
+          encolada: _opCasaEncolada,
+        );
         if (casaCorregidaTrasEncolar) {
           await LocalDb.instance
               .actualizarPayloadOpPendiente(opUuidCasa, payloadCasa);
@@ -874,6 +914,11 @@ class _InscribirScreenState extends State<InscribirScreen> {
             fotoPath: _foto?.path,
           );
           _opCasaEncolada = true;
+          await LocalDb.instance.guardarIntentoInscripcionCasa(
+            opUuid: opUuidCasa,
+            payloadJson: payloadCasaJson,
+            encolada: true,
+          );
         }
         if (_foto?.path != null) {
           await FotosColaService.instance.encolarFoto(
@@ -881,10 +926,12 @@ class _InscribirScreenState extends State<InscribirScreen> {
             rutaOriginal: _foto!.path,
           );
         }
-        // Guardado completo: el intento se cierra.
+        // Guardado completo: el intento se cierra
+        // (también el persistido).
         _opUuidCasaIntento = null;
         _payloadCasaIntentoJson = null;
         _opCasaEncolada = false;
+        await LocalDb.instance.borrarIntentoInscripcionCasa();
         if (!mounted) return;
         // 1.35 (UI-02): la inscripción guardada se siente.
         Tacto.confirmacion();
