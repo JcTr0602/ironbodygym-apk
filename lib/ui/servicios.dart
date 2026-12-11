@@ -295,6 +295,44 @@ class _ServiciosScreenState extends State<ServiciosScreen> {
   List<Map<String, dynamic>> _desgloseSalidas = [];
   List<Map<String, dynamic>> _desgloseOps = [];
   int? _desglosePomoId;
+  // 1.49 (A8b-02): memo del desglose calculado — desglosePomo
+  // pasea las listas COMPLETAS del pomo y el build lo pedía
+  // dos veces por pasada (_haySalidasQueContar y el pie de la
+  // tarjeta), con coste sin techo al crecer el historial del
+  // pomo. La memo vale mientras pomo y listas sean LOS MISMOS
+  // objetos: _cargarDesglose/_cargar los sustituyen enteros,
+  // nunca los mutan, así que la identidad basta de clave.
+  ({int asignadas, int repartidas, int ventas, int salidas, int saldo})?
+      _desgloseMemo;
+  Map<String, dynamic>? _desgloseMemoPomo;
+  List<Map<String, dynamic>>? _desgloseMemoVentas;
+  List<Map<String, dynamic>>? _desgloseMemoSalidas;
+  List<Map<String, dynamic>>? _desgloseMemoOps;
+
+  /// 1.49 (A8b-02): el desglose del pomo, calculado una sola
+  /// vez por (pomo, listas) y reutilizado dentro del build.
+  ({int asignadas, int repartidas, int ventas, int salidas, int saldo})
+      _desgloseDe(Map<String, dynamic> pomo) {
+    if (_desgloseMemo != null &&
+        identical(_desgloseMemoPomo, pomo) &&
+        identical(_desgloseMemoVentas, _desgloseVentas) &&
+        identical(_desgloseMemoSalidas, _desgloseSalidas) &&
+        identical(_desgloseMemoOps, _desgloseOps)) {
+      return _desgloseMemo!;
+    }
+    final d = desglosePomo(
+      pomo: pomo,
+      ventasEspejo: _desgloseVentas,
+      salidasEspejo: _desgloseSalidas,
+      opsPendientes: _desgloseOps,
+    );
+    _desgloseMemo = d;
+    _desgloseMemoPomo = pomo;
+    _desgloseMemoVentas = _desgloseVentas;
+    _desgloseMemoSalidas = _desgloseSalidas;
+    _desgloseMemoOps = _desgloseOps;
+    return d;
+  }
   Map<int, String> _personas = {};
   int? _miTid;
   // 1.36 H-B3 (136-726): caché del padrón para elegir cliente
@@ -2322,13 +2360,7 @@ class _ServiciosScreenState extends State<ServiciosScreen> {
     if (pomo == null) return false;
     final pid = (pomo['id'] as num?)?.toInt();
     if (pid == null || _desglosePomoId != pid) return false;
-    return desglosePomo(
-          pomo: pomo,
-          ventasEspejo: _desgloseVentas,
-          salidasEspejo: _desgloseSalidas,
-          opsPendientes: _desgloseOps,
-        ).salidas >
-        0;
+    return _desgloseDe(pomo).salidas > 0;
   }
 
   Widget _botonSalidaCompacto() {
@@ -2532,12 +2564,7 @@ class _ServiciosScreenState extends State<ServiciosScreen> {
               if (_desglosePomoId != pid) {
                 return const SizedBox.shrink();
               }
-              final d = desglosePomo(
-                pomo: pomo,
-                ventasEspejo: _desgloseVentas,
-                salidasEspejo: _desgloseSalidas,
-                opsPendientes: _desgloseOps,
-              );
+              final d = _desgloseDe(pomo);
               return Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
