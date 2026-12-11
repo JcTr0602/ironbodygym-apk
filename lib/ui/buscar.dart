@@ -124,6 +124,22 @@ class _BuscarScreenState extends State<BuscarScreen>
   String _filtro = 'todos'; // todos | aldia | vencidos | porvencer |
   // sinfoto | sinmovil | sincarnet
   bool _enNotas = false; // v1.0.15: búsqueda avanzada en notas
+  // 1.49 (A10-02·d): memo de notas normalizadas para la vía
+  // de notas — sinTildes+minúsculas es función pura del texto
+  // de la nota: con la misma nota el resultado es el mismo y
+  // no se recalcula por cliente en cada debounce. Acotado:
+  // al pasar de 2000 entradas se vacía (la nota editada entra
+  // como texto nuevo, nunca se sirve una versión vieja).
+  final Map<String, String> _notasNormCache = {};
+
+  String _notasNorm(String notas) {
+    final hit = _notasNormCache[notas];
+    if (hit != null) return hit;
+    final v = sinTildes(notas).toLowerCase();
+    if (_notasNormCache.length >= 2000) _notasNormCache.clear();
+    _notasNormCache[notas] = v;
+    return v;
+  }
   String _rangoEdad = 'todas'; // todas | menores | 18-25 | 26-35 | 36-50 | 50+
   // Bloque 1: contadores por estado (siempre visibles), frescura
   // de la lista, deslizables configurables y salto por letra.
@@ -535,7 +551,7 @@ class _BuscarScreenState extends State<BuscarScreen>
       final extra = todosL.where((c) =>
           !vistos.contains(c['id']) &&
           !esVistaProtegida(c) &&
-          sinTildes('${c['notas'] ?? ''}').toLowerCase().contains(nq));
+          _notasNorm('${c['notas'] ?? ''}').contains(nq));
       r = [...r, ...extra];
       r.sort(
           compararPorNombre);
