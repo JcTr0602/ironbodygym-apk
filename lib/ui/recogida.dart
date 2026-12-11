@@ -19,6 +19,7 @@ library;
 
 import 'package:flutter/material.dart';
 
+import '../adelantos.dart' show sumaAdelantosPendientes;
 import '../app_log.dart';
 import '../auth.dart';
 import '../bloque2_resto.dart';
@@ -29,9 +30,6 @@ import '../models/pendiente.dart' show procesarPendientes;
 import '../sis_admin.dart';
 import '../negocio.dart'
     show
-        adelantosEnPendiente,
-        arrastreVivoCup,
-        arrastreVivoUsd,
         contribucionLibroC1,
         fmtFecha,
         fmtMonto,
@@ -129,17 +127,58 @@ Future<Map<int, double>> recogidoSinAplicarPorEntrenador(
     final t = int.tryParse(e.trainerTelegramId);
     if (t != null) listadoPorTid[t] = e.totalPorMoneda(moneda);
   }
+  // 1.49 (A5c-01): el arrastre y los adelantos se leen UNA
+  // vez para todos los entrenadores (antes cada entrenador
+  // reescaneaba el espejo de liquidaciones y el de
+  // adelantos + la cola, y las contribuciones se esperaban
+  // en serie). Los predicados son los de
+  // arrastreVivoCup/Usd y la suma pura de adelantosEnPendiente
+  // (sumaAdelantosPendientes con la cola incluida), así que
+  // cada cifra sale idéntica.
+  final liquidaciones =
+      await LocalDb.instance.allMirror('liquidaciones_caja');
+  double arrastreDe(int t) {
+    var total = 0.0;
+    for (final l in liquidaciones) {
+      if (LocalDb.normalizarTelegramId(l['entrenador_telegram_id']) !=
+          t) {
+        continue;
+      }
+      if ((l['estado'] as String?) != 'parcial') continue;
+      if ((LocalDb.monedaDe(l) == 'USD') != (moneda == 'USD')) {
+        continue;
+      }
+      total += (l['saldo_arrastre'] as num?)?.toDouble() ?? 0;
+    }
+    return total;
+  }
+
+  var espejoAdelantos = const <Map<String, dynamic>>[];
+  var opsPendientes = const <Map<String, dynamic>>[];
+  if (moneda != 'USD') {
+    espejoAdelantos = await LocalDb.instance.allMirror('adelantos');
+    opsPendientes = await LocalDb.instance.pendingOpsLectura();
+  }
+  double adelantosDe(int t) => sumaAdelantosPendientes(
+        espejo: espejoAdelantos,
+        opsPendientes: opsPendientes,
+        telegramId: t,
+        normalizarTid: LocalDb.normalizarTelegramId,
+      );
+  final contribuciones = await Future.wait([
+    for (final t in conEntregas) contribucionLibroC1(t, moneda: moneda),
+  ]);
   final out = <int, double>{};
-  for (final t in conEntregas) {
+  for (var i = 0; i < conEntregas.length; i++) {
+    final t = conEntregas[i];
     final ex = excesoRecogidoSinAplicar(
-      contribucionLibro: await contribucionLibroC1(t, moneda: moneda),
+      contribucionLibro: contribuciones[i],
       listadoCup: listadoPorTid[t] ?? 0,
-      arrastreCup:
-          moneda == 'USD' ? await arrastreVivoUsd(t) : await arrastreVivoCup(t),
+      arrastreCup: arrastreDe(t),
       // 1.39 (Argón M3B-01): la base neta resta los
       // adelantos de gaveta (solo CUP, con la cola: la
       // misma foto que usa «Pendiente a recoger»).
-      adelantos: moneda == 'USD' ? 0 : await adelantosEnPendiente(t),
+      adelantos: moneda == 'USD' ? 0 : adelantosDe(t),
     );
     if (ex > 0.01) out[t] = ex;
   }
