@@ -955,6 +955,34 @@ class _SeccionGastosScreenState extends State<SeccionGastosScreen> {
   final _busquedaCtrl = TextEditingController();
   String _busqueda = '';
 
+  // 1.49 (A10-02·g): índice de búsqueda memorizado por
+  // IDENTIDAD de la lista de gastos — mientras el historial
+  // no se recargue (misma lista), teclear no vuelve a pasar
+  // concepto/nota/categoría de CADA gasto a minúsculas: se
+  // calcula una vez y cada tecla solo hace los contains.
+  // Si la lista cambia (otra instancia), el índice se
+  // rehace entero: nunca se sirve un texto viejo.
+  List<Map<String, dynamic>>? _indiceFuente;
+  List<({Map<String, dynamic> g, String c, String n, String cat})>?
+      _indiceBusqueda;
+
+  List<({Map<String, dynamic> g, String c, String n, String cat})>
+      _indiceDe(List<Map<String, dynamic>> gastos) {
+    if (!identical(gastos, _indiceFuente) || _indiceBusqueda == null) {
+      _indiceFuente = gastos;
+      _indiceBusqueda = [
+        for (final g in gastos)
+          (
+            g: g,
+            c: '${g['concepto'] ?? ''}'.toLowerCase(),
+            n: '${g['nota'] ?? ''}'.toLowerCase(),
+            cat: '${g['categoria'] ?? ''}'.toLowerCase(),
+          ),
+      ];
+    }
+    return _indiceBusqueda!;
+  }
+
   @override
   void initState() {
     super.initState();
@@ -1112,11 +1140,9 @@ class _SeccionGastosScreenState extends State<SeccionGastosScreen> {
     final q = _busqueda.trim().toLowerCase();
     final visibles = buscando
         ? [
-            for (final g in gastos)
-              if ('${g['concepto'] ?? ''}'.toLowerCase().contains(q) ||
-                  '${g['nota'] ?? ''}'.toLowerCase().contains(q) ||
-                  '${g['categoria'] ?? ''}'.toLowerCase().contains(q))
-                g,
+            for (final e in _indiceDe(gastos))
+              if (e.c.contains(q) || e.n.contains(q) || e.cat.contains(q))
+                e.g,
           ]
         : delMes;
     final totalMes = delMes.fold<double>(
