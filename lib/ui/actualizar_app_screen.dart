@@ -441,7 +441,15 @@ class _ActualizarAppScreenState extends State<ActualizarAppScreen> {
       });
     } finally {
       _sondeo?.cancel();
-      if (mounted) setState(() => _trabajando = false);
+      if (mounted) {
+        setState(() {
+          _trabajando = false;
+          // 1.49 (A4B-10): la preparación también cierra
+          // una cancelación pedida, como el finally de
+          // _descargar — la bandera no queda huérfana.
+          _cancelando = false;
+        });
+      }
     }
     _evaluarLigera();
   }
@@ -454,7 +462,20 @@ class _ActualizarAppScreenState extends State<ActualizarAppScreen> {
     final estado = await _c.estadoPersistido();
     if (!mounted || estado == null) return;
     _alimentarEstimador(estado);
-    setState(() => _estado = estado);
+    setState(() {
+      _estado = estado;
+      // 1.49 (A4B-10): si la pasada ya no está
+      // descargando, la cancelación pedida ya se honró
+      // (o la pasada murió): la bandera se limpia aquí,
+      // que es quien observa el desenlace cuando la
+      // pasada la inició el gestor de sesión y esta
+      // pantalla entró por _refrescar — sin esto, la
+      // siguiente descarga pintaba «Cancelando…» con el
+      // Cancelar deshabilitado para siempre.
+      if (estado.fase != FaseDescarga.descargando) {
+        _cancelando = false;
+      }
+    });
   }
 
   Future<void> _instalar() async {
