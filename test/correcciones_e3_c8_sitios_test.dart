@@ -322,6 +322,15 @@ void main() {
         () => find.text('Re-descargar tabla espejo')
             .evaluate()
             .isNotEmpty);
+    // 1.48 (F3B-28): las herramientas de Mantenimiento
+    // bajaron al nivel 4 de la plantilla de sistema — el
+    // pliegue «Detalle técnico y herramientas» — y el
+    // selector de tabla solo existe en el árbol al
+    // desplegarlo. El test abre el pliegue antes de elegir,
+    // como hace el usuario.
+    await tester.tap(find.text('Detalle técnico y herramientas'));
+    await _asentarHasta(tester,
+        () => find.text('Clientes').evaluate().isNotEmpty);
     await _elegir(tester, find.text('Clientes'), 'Pagos');
     expect(find.text('Pagos'), findsOneWidget);
     expect(tester.takeException(), isNull);
@@ -342,6 +351,13 @@ void main() {
     await _fijarSesionDueno(tester);
     await tester.pumpWidget(
         const MaterialApp(home: CampanaWaScreen()));
+    // 1.48 (F3B-42): la Campaña es un asistente en 3 pasos
+    // (Audiencia · Mensaje · Revisión) y el selector de
+    // plantilla vive en el paso «Mensaje»: el test avanza
+    // desde Audiencia con «Continuar», como el usuario.
+    await _asentarHasta(tester,
+        () => find.text('Continuar').evaluate().isNotEmpty);
+    await tester.tap(find.text('Continuar'));
     await _asentarHasta(tester,
         () => find.text('Texto libre (abajo)').evaluate().isNotEmpty);
     await _elegir(
