@@ -1579,11 +1579,26 @@ class _FichaScreenState extends State<FichaScreen> {
     ReservaVista? reservaViva;
     if (c != null) {
       try {
+        // 1.49 (A6a-01): precorte por cliente — antes se
+        // decodificaban los espejos ENTEROS de reservas y
+        // suplementos para resolver UNA reserva viva. Las
+        // candidatas llegan por SQL y los productos solo son
+        // los que esas reservas referencian (con la forma de
+        // mapa de allMirror); reservaVivaDeCliente juzga con
+        // su criterio exacto, así que el resultado es el mismo.
+        final reservasCli =
+            await LocalDb.instance.reservasDeCliente(widget.clienteId);
+        final suplIds = <int>{};
+        for (final r in reservasCli) {
+          final sid = (r['suplemento_id'] as num?)?.toInt() ??
+              int.tryParse('${r['suplemento_id'] ?? ''}');
+          if (sid != null) suplIds.add(sid);
+        }
         reservaViva = reservaVivaDeCliente(
-          reservas: await LocalDb.instance.allMirror('reservas'),
+          reservas: reservasCli,
           clientes: [c],
-          suplementos:
-              await LocalDb.instance.allMirror('suplementos'),
+          suplementos: await LocalDb.instance
+              .mirrorPorIdsCompleto('suplementos', suplIds.toList()),
           clienteId: widget.clienteId,
           ahora: ahoraUtcReal(),
           esDueno: AuthService().isOwner,
