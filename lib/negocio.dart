@@ -2401,6 +2401,108 @@ Future<bool> _fiadoDeOpYaSaldadoEnEspejo(
   }
 }
 
+/// 1.49 (A3a-04): LA foto única de entradas de los lectores
+/// de pendiente. [resumenPendienteEntrega] compone
+/// pendienteEntrega + pendienteEntregaUsd + pendienteArqueo
+/// y cada lector releía por su cuenta espejo, cola y
+/// anulados: tres fotos del mismo instante que podían
+/// divergir si un sync aterrizaba entre lector y lector.
+/// La foto carga UNA vez cada lista compartida y los tres
+/// lectores la consumen (parámetro fotoPre, opcional: sin
+/// foto cada lector lee como siempre). Los filtros y
+/// operandos de cada lector NO cambian: solo la fuente de
+/// las listas, que es la misma consulta con los mismos
+/// argumentos. Lo que cada lector lee por su cuenta y no
+/// se comparte (preciosVigentes, adelantosEnPendiente y
+/// contribucionLibroC1, que ya reciben cubiertosPre) queda
+/// como estaba.
+class FotoPendiente {
+  const FotoPendiente({
+    required this.pagos,
+    required this.diarios,
+    required this.ventasCup,
+    required this.ventasUsd,
+    required this.servicios,
+    required this.liquidaciones,
+    required this.opsPendientes,
+    required this.anuladosCola,
+  });
+
+  /// Espejo `pagos` del entrenador (mirrorFiltrado por
+  /// telegram_user_id, la consulta de ambos lectores CUP).
+  final List<Map<String, dynamic>> pagos;
+
+  /// Espejo `pagos_diarios` del entrenador (mirrorFiltrado
+  /// por registrado_por).
+  final List<Map<String, dynamic>> diarios;
+
+  /// ventasSuplementosCup() tal cual (espejo + overlay).
+  final List<Map<String, dynamic>> ventasCup;
+
+  /// ventasSuplementosUsd() tal cual.
+  final List<Map<String, dynamic>> ventasUsd;
+
+  /// servicioVentasPorFiltro(responsable + efectivo), la
+  /// consulta de pendienteEntrega y pendienteArqueo.
+  final List<Map<String, dynamic>> servicios;
+
+  /// Espejo `liquidaciones_caja` entero (los lectores lo
+  /// recorren filtrando por entrenador en Dart).
+  final List<Map<String, dynamic>> liquidaciones;
+
+  /// pendingOpsLectura() tal cual.
+  final List<Map<String, dynamic>> opsPendientes;
+
+  /// pagosAnuladosEnCola() tal cual.
+  final Set<int> anuladosCola;
+}
+
+Future<FotoPendiente> _cargarFotoPendiente(int telegramId) async {
+  final db = LocalDb.instance;
+  return FotoPendiente(
+    pagos: await db
+        .mirrorFiltrado('pagos', {'telegram_user_id': telegramId}),
+    diarios: await db
+        .mirrorFiltrado('pagos_diarios', {'registrado_por': telegramId}),
+    ventasCup: await ventasSuplementosCup(),
+    ventasUsd: await ventasSuplementosUsd(),
+    servicios: await db.servicioVentasPorFiltro(
+        responsableId: telegramId, metodo: 'efectivo'),
+    liquidaciones: await db.allMirror('liquidaciones_caja'),
+    opsPendientes: await db.pendingOpsLectura(),
+    anuladosCola: await db.pagosAnuladosEnCola(),
+  );
+}
+
+/// 1.49 (A3a-10): LA suma de arrastres de liquidaciones
+/// parciales de un entrenador, por moneda — el bucle que
+/// pendienteEntrega (solo CUP), pendienteEntregaUsd (solo
+/// USD), pendienteArqueo (ambas), arrastreVivoCup y
+/// arrastreVivoUsd copiaban con variantes de moneda. La
+/// moneda sale del normalizador canónico (M2-A A9), como
+/// en cada copia: USD a su cubo y todo lo demás al CUP.
+/// El orden de suma por moneda es el del recorrido, así
+/// que cada cifra sale idéntica a la de su copia.
+({double cup, double usd}) _arrastresParcialesDe(
+    List<Map<String, dynamic>> liquidaciones, int telegramId) {
+  var cup = 0.0;
+  var usd = 0.0;
+  for (final l in liquidaciones) {
+    if (LocalDb.normalizarTelegramId(l['entrenador_telegram_id']) !=
+        telegramId) {
+      continue;
+    }
+    if ((l['estado'] as String?) != 'parcial') continue;
+    final arrastre = (l['saldo_arrastre'] as num?)?.toDouble() ?? 0;
+    if (LocalDb.monedaDe(l) == 'USD') {
+      usd += arrastre;
+    } else {
+      cup += arrastre;
+    }
+  }
+  return (cup: cup, usd: usd);
+}
+
 /// Dinero en efectivo que el entrenador logueado aún no le entrega al dueño.
 ///
 /// Regla del servidor (ronda 14): efectivo registrado por entrenador queda
@@ -2437,7 +2539,7 @@ Future<double> adelantosEnPendiente(int? telegramId,
 }
 
 Future<double> pendienteEntrega(int? telegramId,
-    {Set<String>? cubiertosPre}) async {
+    {Set<String>? cubiertosPre, FotoPendiente? fotoPre}) async {
   if (telegramId == null) return 0;
   // CAMPO-15: el dueño no se entrega efectivo a sí mismo:
   // su pendiente es 0 por regla, nazca como nazca su fila.
@@ -2452,7 +2554,9 @@ Future<double> pendienteEntrega(int? telegramId,
   final cubiertos = cubiertosPre ?? await idsLiquidados(telegramId);
   // 1.23 (auditoría extra #6): lo anulado (o con anulación en
   // cola) no es pendiente a entregar.
-  final anuladosCola = await LocalDb.instance.pagosAnuladosEnCola();
+  // 1.49 (A3a-04): con fotoPre, los anulados vienen de la foto.
+  final anuladosCola =
+      fotoPre?.anuladosCola ?? await LocalDb.instance.pagosAnuladosEnCola();
   // Auditoría 1.21 B-03: op_uuid ya presentes en el espejo. En la
   // ventana push→pull (el pull bajó el pago pero la op sigue en
   // la cola), sin este cruce el mismo cobro se sumaba DOS veces:
@@ -2465,8 +2569,11 @@ Future<double> pendienteEntrega(int? telegramId,
   }
 
   // v1.3-r3 (Gemini): filtrar por telegram_user_id en SQL primero.
-  for (final p in await LocalDb.instance
-      .mirrorFiltrado('pagos', {'telegram_user_id': telegramId})) {
+  // 1.49 (A3a-04): con fotoPre, la lista es la de la foto
+  // (la misma consulta mirrorFiltrado con el mismo filtro).
+  for (final p in fotoPre?.pagos ??
+      await LocalDb.instance
+          .mirrorFiltrado('pagos', {'telegram_user_id': telegramId})) {
     notaUuid(p);
     if (esPagoAnulado(p, anuladosCola)) continue;
     if (cubiertos.contains('pagos:${p['id']}')) continue;
@@ -2475,8 +2582,9 @@ Future<double> pendienteEntrega(int? telegramId,
       total += (p['monto'] as num?)?.toDouble() ?? 0;
     }
   }
-  for (final d in await LocalDb.instance
-      .mirrorFiltrado('pagos_diarios', {'registrado_por': telegramId})) {
+  for (final d in fotoPre?.diarios ??
+      await LocalDb.instance
+          .mirrorFiltrado('pagos_diarios', {'registrado_por': telegramId})) {
     notaUuid(d);
     if (cubiertos.contains('pagos_diarios:${d['id']}')) continue;
     if (esPendiente(d['entregado']) && esPagoDiarioEfectivo(d)) {
@@ -2484,7 +2592,7 @@ Future<double> pendienteEntrega(int? telegramId,
     }
   }
   // Ventas de suplementos en CUP en efectivo pendientes de entregar.
-  for (final v in await ventasSuplementosCup()) {
+  for (final v in fotoPre?.ventasCup ?? await ventasSuplementosCup()) {
     notaUuid(v);
     if (cubiertos.contains('ventas_suplementos:${v['id']}')) continue;
     // corr139-dinero nº7/nº8 (G5-02/G10-01): transferencia no es
@@ -2506,8 +2614,9 @@ Future<double> pendienteEntrega(int? telegramId,
   // efectivo) no aportan a la suma por la vía de ops:
   // montoEfectivoOp devuelve 0 para venta_servicio no efectiva y
   // la gaveta de otro se descarta por beneficiario.
-  for (final v in await LocalDb.instance.servicioVentasPorFiltro(
-      responsableId: telegramId, metodo: 'efectivo')) {
+  for (final v in fotoPre?.servicios ??
+      await LocalDb.instance.servicioVentasPorFiltro(
+          responsableId: telegramId, metodo: 'efectivo')) {
     notaUuid(v);
     // Ítems 8/10: la gaveta es del RESPONSABLE del efectivo.
     final resp =
@@ -2523,7 +2632,8 @@ Future<double> pendienteEntrega(int? telegramId,
     }
   }
   final pr = await preciosVigentes();
-  for (final op in await LocalDb.instance.pendingOpsLectura()) {
+  for (final op in fotoPre?.opsPendientes ??
+      await LocalDb.instance.pendingOpsLectura()) {
     // B-03: si la op ya bajó al espejo, su dinero ya se sumó en
     // los bucles de arriba; contarla otra vez sería duplicar.
     if (uuidsEspejo.contains('${op['op_uuid']}')) continue;
@@ -2590,16 +2700,13 @@ Future<double> pendienteEntrega(int? telegramId,
   // H2 (Argón caja): el arrastre de parciales SÍ entra aquí, igual
   // que en pendienteArqueo y _pendiente_c1_servidor. Sin esto, tras
   // una parcial el arqueo mostraba 400 y la entrega mostraba 0.
-  for (final l in await LocalDb.instance.allMirror('liquidaciones_caja')) {
-    if (LocalDb.normalizarTelegramId(l['entrenador_telegram_id']) !=
-        telegramId) {
-      continue;
-    }
-    if ((l['estado'] as String?) != 'parcial') continue;
-    // (M2-A A9) moneda por el normalizador canónico.
-    if (LocalDb.monedaDe(l) == 'USD') continue;
-    total += (l['saldo_arrastre'] as num?)?.toDouble() ?? 0;
-  }
+  // 1.49 (A3a-10): la suma sale de _arrastresParcialesDe (solo
+  // el cubo CUP aquí), sobre la lista de la foto o el espejo.
+  total += _arrastresParcialesDe(
+          fotoPre?.liquidaciones ??
+              await LocalDb.instance.allMirror('liquidaciones_caja'),
+          telegramId)
+      .cup;
   // H3 de pendienteArqueo, también aquí: un pendiente negativo
   // no significa nada (adelantos/C1 por encima de lo cobrado).
   return total < 0 ? 0.0 : total;
@@ -2611,7 +2718,7 @@ Future<double> pendienteEntrega(int? telegramId,
 /// entran al pendiente ("USD a entregar"), separado del CUP.
 /// Incluye las operaciones encoladas aún no sincronizadas.
 Future<double> pendienteEntregaUsd(int? telegramId,
-    {Set<String>? cubiertosPre}) async {
+    {Set<String>? cubiertosPre, FotoPendiente? fotoPre}) async {
   if (telegramId == null) return 0;
   // CAMPO-15: el dueño tampoco se debe USD a sí mismo.
   if (AuthService.esDelDueno(telegramId)) return 0;
@@ -2620,7 +2727,8 @@ Future<double> pendienteEntregaUsd(int? telegramId,
   // liquidado y sumar el arrastre de parciales USD.
   final cubiertos = cubiertosPre ?? await idsLiquidados(telegramId);
   final uuidsEspejo = <String>{};
-  for (final v in await ventasSuplementosUsd()) {
+  // 1.49 (A3a-04): con fotoPre, la lista es la de la foto.
+  for (final v in fotoPre?.ventasUsd ?? await ventasSuplementosUsd()) {
     final u = v['op_uuid'];
     if (u != null) uuidsEspejo.add('$u');
     if (cubiertos.contains('ventas_suplementos:${v['id']}')) continue;
@@ -2632,7 +2740,8 @@ Future<double> pendienteEntregaUsd(int? telegramId,
       total += totalVentaUsd(v);
     }
   }
-  for (final op in await LocalDb.instance.pendingOpsLectura()) {
+  for (final op in fotoPre?.opsPendientes ??
+      await LocalDb.instance.pendingOpsLectura()) {
     // 1.15-turnos (#7): igual que en CUP, la cola es de su dueño.
     if (op['telegram_id'] != telegramId) continue;
     if (uuidsEspejo.contains('${op['op_uuid']}')) continue; // B-03
@@ -2646,16 +2755,13 @@ Future<double> pendienteEntregaUsd(int? telegramId,
   // así desde su pieza.
   total -= await contribucionLibroC1(telegramId,
       moneda: 'USD', liquidadosPre: cubiertos);
-  for (final l in await LocalDb.instance.allMirror('liquidaciones_caja')) {
-    if (LocalDb.normalizarTelegramId(l['entrenador_telegram_id']) !=
-        telegramId) {
-      continue;
-    }
-    if ((l['estado'] as String?) != 'parcial') continue;
-    // (M2-A A9) moneda por el normalizador canónico.
-    if (LocalDb.monedaDe(l) != 'USD') continue;
-    total += (l['saldo_arrastre'] as num?)?.toDouble() ?? 0;
-  }
+  // 1.49 (A3a-10): arrastre USD de _arrastresParcialesDe,
+  // sobre la lista de la foto o el espejo.
+  total += _arrastresParcialesDe(
+          fotoPre?.liquidaciones ??
+              await LocalDb.instance.allMirror('liquidaciones_caja'),
+          telegramId)
+      .usd;
   // H3 de pendienteEntrega, también aquí: el piso es 0 y el
   // exceso recogido se enseña como «Recogido sin aplicar»,
   // nunca como un pendiente negativo.
@@ -3170,7 +3276,7 @@ Future<double> contribucionLibroC1(int? telegramId,
 /// monto_esperado de una liquidación: lo que el servidor ya vio.
 /// Incluye el saldo de arrastre de liquidaciones parciales.
 Future<({double cup, double usd})> pendienteArqueo(int? telegramId,
-    {Set<String>? cubiertosPre}) async {
+    {Set<String>? cubiertosPre, FotoPendiente? fotoPre}) async {
   if (telegramId == null) return (cup: 0.0, usd: 0.0);
   // CAMPO-15: sin arqueo del dueño — la hoja «Liquidar
   // Arqueo» nunca tiene nada suyo que confirmar.
@@ -3179,11 +3285,14 @@ Future<({double cup, double usd})> pendienteArqueo(int? telegramId,
   }
   final cubiertos = cubiertosPre ?? await idsLiquidados(telegramId);
   // 1.23 (auditoría extra #6): lo anulado no entra al arqueo.
-  final anuladosCola = await LocalDb.instance.pagosAnuladosEnCola();
+  // 1.49 (A3a-04): con fotoPre, los anulados vienen de la foto.
+  final anuladosCola =
+      fotoPre?.anuladosCola ?? await LocalDb.instance.pagosAnuladosEnCola();
   var cup = 0.0;
   var usd = 0.0;
-  for (final p in await LocalDb.instance
-      .mirrorFiltrado('pagos', {'telegram_user_id': telegramId})) {
+  for (final p in fotoPre?.pagos ??
+      await LocalDb.instance
+          .mirrorFiltrado('pagos', {'telegram_user_id': telegramId})) {
     if (esPagoAnulado(p, anuladosCola)) continue;
     if (cubiertos.contains('pagos:${p['id']}')) continue;
     if ((p['metodo'] as String?) == 'efectivo' &&
@@ -3191,8 +3300,9 @@ Future<({double cup, double usd})> pendienteArqueo(int? telegramId,
       cup += (p['monto'] as num?)?.toDouble() ?? 0;
     }
   }
-  for (final d in await LocalDb.instance
-      .mirrorFiltrado('pagos_diarios', {'registrado_por': telegramId})) {
+  for (final d in fotoPre?.diarios ??
+      await LocalDb.instance
+          .mirrorFiltrado('pagos_diarios', {'registrado_por': telegramId})) {
     if (cubiertos.contains('pagos_diarios:${d['id']}')) continue;
     // Fase A 2026-10-25 (A1): solo efectivo (sin método = efectivo
     // legacy); una transferencia nunca es pendiente a entregar.
@@ -3200,7 +3310,7 @@ Future<({double cup, double usd})> pendienteArqueo(int? telegramId,
       cup += (d['total'] as num?)?.toDouble() ?? 0;
     }
   }
-  for (final v in await ventasSuplementosCup()) {
+  for (final v in fotoPre?.ventasCup ?? await ventasSuplementosCup()) {
     if (LocalDb.normalizarTelegramId(v['registrado_por']) != telegramId) {
       continue;
     }
@@ -3211,7 +3321,7 @@ Future<({double cup, double usd})> pendienteArqueo(int? telegramId,
     if (esVentaSuplementoAnulada(v)) continue;
     if (esPendiente(v['entregado'])) cup += totalVentaCup(v);
   }
-  for (final v in await ventasSuplementosUsd()) {
+  for (final v in fotoPre?.ventasUsd ?? await ventasSuplementosUsd()) {
     if (LocalDb.normalizarTelegramId(v['registrado_por']) != telegramId) {
       continue;
     }
@@ -3226,8 +3336,9 @@ Future<({double cup, double usd})> pendienteArqueo(int? telegramId,
   // pendienteEntrega), no de quien registró la venta.
   // v61 (P1): por columnas (responsable + método); casa y
   // entregado siguen en Dart.
-  for (final v in await LocalDb.instance.servicioVentasPorFiltro(
-      responsableId: telegramId, metodo: 'efectivo')) {
+  for (final v in fotoPre?.servicios ??
+      await LocalDb.instance.servicioVentasPorFiltro(
+          responsableId: telegramId, metodo: 'efectivo')) {
     final resp =
         LocalDb.normalizarTelegramId(v['responsable_efectivo_id']) ??
             LocalDb.normalizarTelegramId(v['registrado_por']);
@@ -3264,21 +3375,14 @@ Future<({double cup, double usd})> pendienteArqueo(int? telegramId,
   usd -= await contribucionLibroC1(telegramId,
       moneda: 'USD', liquidadosPre: cubiertos);
   // Saldo de arrastre de liquidaciones parciales (sin partir ops).
-  for (final l
-      in await LocalDb.instance.allMirror('liquidaciones_caja')) {
-    if (LocalDb.normalizarTelegramId(l['entrenador_telegram_id']) !=
-        telegramId) {
-      continue;
-    }
-    if ((l['estado'] as String?) != 'parcial') continue;
-    final arrastre = (l['saldo_arrastre'] as num?)?.toDouble() ?? 0;
-    // (M2-A A9) moneda por el normalizador canónico.
-    if (LocalDb.monedaDe(l) == 'USD') {
-      usd += arrastre;
-    } else {
-      cup += arrastre;
-    }
-  }
+  // 1.49 (A3a-10): la suma sale de _arrastresParcialesDe
+  // (ambas monedas), sobre la lista de la foto o el espejo.
+  final arrastresArq = _arrastresParcialesDe(
+      fotoPre?.liquidaciones ??
+          await LocalDb.instance.allMirror('liquidaciones_caja'),
+      telegramId);
+  cup += arrastresArq.cup;
+  usd += arrastresArq.usd;
   // H3 (Argón caja): suelo 0 en el retorno. Con adelantos que
   // superan lo cobrado, la resta daba negativo (-200) y el diálogo
   // de Arqueo mostraba un "pendiente" negativo; el servidor ya
@@ -3558,11 +3662,30 @@ Future<
       usdConfirmado: 0.0
     );
   }
-  final arq = await pendienteArqueo(telegramId);
+  // CAMPO-15: del dueño los tres lectores devuelven 0 sin
+  // leer nada; el resumen sale directo, sin cargar la foto.
+  if (AuthService.esDelDueno(telegramId)) {
+    return (
+      cupTotal: 0.0,
+      cupConfirmado: 0.0,
+      usdTotal: 0.0,
+      usdConfirmado: 0.0
+    );
+  }
+  // 1.49 (A3a-04): foto única — los cubiertos y las listas
+  // compartidas se leen UNA vez y los tres lectores
+  // componen sobre la misma foto (antes cada uno releía
+  // espejo, cola y libro por su cuenta).
+  final cubiertos = await idsLiquidados(telegramId);
+  final foto = await _cargarFotoPendiente(telegramId);
+  final arq = await pendienteArqueo(telegramId,
+      cubiertosPre: cubiertos, fotoPre: foto);
   return (
-    cupTotal: await pendienteEntrega(telegramId),
+    cupTotal: await pendienteEntrega(telegramId,
+        cubiertosPre: cubiertos, fotoPre: foto),
     cupConfirmado: arq.cup,
-    usdTotal: await pendienteEntregaUsd(telegramId),
+    usdTotal: await pendienteEntregaUsd(telegramId,
+        cubiertosPre: cubiertos, fotoPre: foto),
     usdConfirmado: arq.usd,
   );
 }
