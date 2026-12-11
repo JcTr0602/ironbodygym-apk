@@ -428,6 +428,35 @@ List<MovimientoCajaDia> movimientosDeOpColaCajaDia(
   return salida;
 }
 
+/// 1.49 (DIN2-3-01): ¿la venta de un payload
+/// `saldar_fiado_suplemento` ya figura saldada en el
+/// espejo? Es el corte D-02 de la 1.23 (el de
+/// `pendienteEntrega` en negocio.dart) aplicado a la
+/// Caja del día: al saldar, la UI marca la fila espejo en
+/// la misma transacción que encola la op
+/// (LocalDb.marcarFiadoSaldado: es_fiado=0 y fecha del
+/// cobro), así que el movimiento de ESPEJO ya trae este
+/// dinero el día del cobro — pero la fila conserva el
+/// op_uuid de la VENTA y la op de saldo trae el suyo: la
+/// fusión por (opUuid, subtipo) no los deduplica y el
+/// mismo cobro se contaba DOS veces. Sin fila en el
+/// espejo, o si la venta sigue al fiado sin saldar, la
+/// op aporta como siempre (su movimiento es el único
+/// registro del cobro).
+Future<bool> fiadoDeSaldoYaEnEspejo(
+    Map<String, dynamic> payload) async {
+  final ventaId = (payload['venta_id'] as num?)?.toInt();
+  if (ventaId == null) return false;
+  try {
+    final filas = await LocalDb.instance
+        .mirrorPorIds('ventas_suplementos', [ventaId]);
+    if (filas.isEmpty) return false;
+    return !esFiadoPendienteVenta(filas.first);
+  } catch (_) {
+    return false;
+  }
+}
+
 /// EL cargador único de la Caja del día. Triestado de la
 /// casa: `ok == false` (con `error`) solo si ninguna fuente
 /// pudo leerse; con `ok == true`, la foto trae los fallos
@@ -549,6 +578,15 @@ Future<({bool ok, FotoCajaDia? data, Object? error})> cargarCajaDia({
       if (fechaOp.length < 10) fechaOp = '${op['creada_ts'] ?? ''}';
       if (fechaNegocioHabana(fechaOp) != dia) continue;
       final tipo = '${op['tipo']}';
+      // 1.49 (DIN2-3-01): corte D-02 — el saldo de un
+      // fiado cuya venta ya figura saldada en el espejo
+      // NO aporta desde la cola: el movimiento de espejo
+      // de la venta (con la fecha del cobro) ya lo trae
+      // y los uuids distintos impedían deduplicarlo.
+      if (tipo == 'saldar_fiado_suplemento' &&
+          await fiadoDeSaldoYaEnEspejo(payload)) {
+        continue;
+      }
       var montoPago = 0.0;
       if (tipo == 'pago_mensual' ||
           tipo == 'pago' ||
