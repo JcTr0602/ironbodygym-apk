@@ -93,8 +93,12 @@ class _EstadoCuentaScreenState extends State<EstadoCuentaScreen> {
     final pagos = await pagosDeConCola(widget.clienteId);
     final anuladosColaCuenta =
         await LocalDb.instance.pagosAnuladosEnCola();
+    // 1.49 (A6c-05): precorte en SQL por cliente (comprador o
+    // deudor del fiado) en vez de decodificar el espejo entero
+    // y filtrar en Dart; el predicado de abajo es el de
+    // siempre y decide sobre las candidatas — mismo resultado.
     final ventas = (await LocalDb.instance
-            .allMirror('ventas_suplementos'))
+            .ventasSuplementosClienteOFiado(widget.clienteId))
         .where((v) =>
             // 1.39 (Argón M2-10): OR, no ??: con ??, una
             // venta cuyo cliente_id es OTRO pero cuyo
