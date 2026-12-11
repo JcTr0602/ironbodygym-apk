@@ -992,6 +992,13 @@ class _DialogoPaso1PagoState extends State<_DialogoPaso1Pago> {
         filasEspecial: filasEspecial,
       );
 
+  // 1.49 (A5a-04): memo de las etiquetas por (tipo, método,
+  // día): los insumos del motor son fijos en la vida del
+  // diálogo salvo el método, y el build pedía el precio de
+  // cada tipo por rebuild y por tecla. Mismo valor, una
+  // sola pasada por el motor por combinación.
+  final Map<String, double?> _memoMontoEtiqueta = {};
+
   /// Precio que mostraría la etiqueta de un tipo en el desplegable
   /// (meses = 1): el mismo que cobraría actual() con ese tipo.
   /// 1.49 (A5a-20): null cuando el motor no puede dar un
@@ -999,6 +1006,16 @@ class _DialogoPaso1PagoState extends State<_DialogoPaso1Pago> {
   /// («precio no disponible») en vez de explotar en el
   /// build del selector.
   double? montoEtiqueta(TipoPago t) {
+    final clave = '${t.id}|$metodo|${hoyHabanaIso()}';
+    if (_memoMontoEtiqueta.containsKey(clave)) {
+      return _memoMontoEtiqueta[clave];
+    }
+    final m = _montoEtiquetaSinMemo(t);
+    _memoMontoEtiqueta[clave] = m;
+    return m;
+  }
+
+  double? _montoEtiquetaSinMemo(TipoPago t) {
     try {
       if (t.id == 'mensual' || t.id == 'menores') {
         return calcularPrecioCobro(
@@ -1035,6 +1052,16 @@ class _DialogoPaso1PagoState extends State<_DialogoPaso1Pago> {
   String precioEtiquetaDe(TipoPago t) {
     final m = montoEtiqueta(t);
     return m == null ? 'precio no disponible' : '${fmtMonto(m)} CUP';
+  }
+
+  /// Etiqueta de una entrada directa de meses («2 meses»):
+  /// el monto se pide UNA vez (1.49 A5a-04; el build lo
+  /// pedía dos por entrada).
+  String etiquetaDirectaDe(TipoPago t, int m) {
+    final monto = montoEtiqueta(t);
+    return monto == null
+        ? '${t.nombre} · $m meses · precio no disponible'
+        : etiquetaPeriodoDirecto(t.nombre, m, monto);
   }
 
   // 1.15 (m8): el personalizado delega en la función pura
@@ -1356,13 +1383,8 @@ class _DialogoPaso1PagoState extends State<_DialogoPaso1Pago> {
                   // en su mensualidad de siempre).
                   if (esTipoMensualDeCobro(t.id))
                     for (final m in kMesesDirectosPeriodo)
-                      OpcionSelector(
-                          valorPeriodoDirecto(t.id, m),
-                          montoEtiqueta(t) == null
-                              ? '${t.nombre} · $m meses · '
-                                  'precio no disponible'
-                              : etiquetaPeriodoDirecto(
-                                  t.nombre, m, montoEtiqueta(t)!)),
+                      OpcionSelector(valorPeriodoDirecto(t.id, m),
+                          etiquetaDirectaDe(t, m)),
                 ],
                 const OpcionSelector(
                     'personalizado', 'Personalizado…'),
