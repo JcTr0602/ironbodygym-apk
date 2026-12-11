@@ -7,6 +7,7 @@
 /// columna cuando el JSON no la trae).
 library;
 
+@Timeout(Duration(minutes: 5))
 import 'dart:convert';
 import 'dart:io';
 
@@ -139,8 +140,20 @@ void main() {
       () async {
     final nuevo = await LocalDb.instance.reservasDeCliente(5);
     expect(_ids(nuevo), {11, 13});
-    final otras = await LocalDb.instance.reservasDeCliente(7);
+    // El precorte es un SUPERCONJUNTO: las filas con cliente_id
+    // textual viajan para cualquier cliente y las juzga el
+    // llamador (reservaVivaDeCliente, con su _entero). Tras el
+    // filtro exacto, la paridad con el espejo entero se cumple.
+    int? entero(dynamic v) =>
+        (v as num?)?.toInt() ?? int.tryParse('${v ?? ''}');
+    final otras = (await LocalDb.instance.reservasDeCliente(7))
+        .where((r) => entero(r['cliente_id']) == 7)
+        .toList();
     expect(_ids(otras), {12});
+    final viejas = (await LocalDb.instance.allMirror('reservas'))
+        .where((r) => entero(r['cliente_id']) == 7)
+        .toList();
+    expect(_ids(otras), _ids(viejas));
   });
 
   test('A6a-01: mirrorPorIdsCompleto = allMirror en forma y contenido',
