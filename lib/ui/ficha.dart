@@ -187,7 +187,11 @@ Future<bool> compartirTarjetaRegaloCumple(
     var precargaFallo = false;
     try {
       await precacheImage(
-        FileImage(foto),
+        // 1.49 (A6a-07): precarga acotada — la foto de la
+        // tarjeta se pinta a 200 dp de alto; decodificar el
+        // original entero solo para comprobar que decodifica
+        // quemaba la RAM del momento más caliente de la ficha.
+        providerFotoAcotada(FileImage(foto), ancho: 1080),
         context,
         onError: (_, __) => precargaFallo = true,
       ).timeout(const Duration(seconds: 3));
@@ -1953,6 +1957,14 @@ class _FichaScreenState extends State<FichaScreen> {
           return <String, dynamic>{};
         }
       }).where((m) => m.isNotEmpty).toList();
+      lista.sort((a, b) {
+        final fa = a['fecha'], fb = b['fecha'];
+        if (fa == null && fb == null) return 0;
+        if (fa == null) return -1; // SQLite DESC: NULL primero.
+        if (fb == null) return 1;
+        return '$fb'.compareTo('$fa');
+      });
+      return lista.take(limite).toList();
     } catch (_) {
       return [];
     }
@@ -3420,6 +3432,11 @@ class _FichaScreenState extends State<FichaScreen> {
           child: Image.file(
             f,
             fit: BoxFit.contain,
+            // 1.49 (A6a-07): el visor nunca pinta más ancho
+            // que la pantalla física — acotado a ese ancho.
+            cacheWidth: (MediaQuery.sizeOf(ctx).width *
+                    MediaQuery.devicePixelRatioOf(ctx))
+                .round(),
             errorBuilder: (_, __, ___) => const Center(
               child: Text('Foto no disponible',
                   style: TextStyle(color: Colors.white)),
@@ -6543,6 +6560,11 @@ class _FichaScreenState extends State<FichaScreen> {
         titulo: 'Comprobante de la transferencia',
         iconoTitulo: Icons.image_rounded,
         contenido: Image.file(archivo,
+            // 1.49 (A6a-07): acotado al ancho físico de la
+            // pantalla, que es lo máximo que el diálogo pinta.
+            cacheWidth: (MediaQuery.sizeOf(context).width *
+                    MediaQuery.devicePixelRatioOf(context))
+                .round(),
             errorBuilder: (context, error, stackTrace) => const Text(
                 'No se pudo mostrar la imagen del comprobante.')),
         acciones: [
