@@ -470,6 +470,18 @@ class _VistaPreviaClienteScreenState
     );
   }
 
+  /// 1.49 (A6d-04): las pestañas pasan de ListView(children:)
+  /// a ListView.builder sobre la misma lista de hijos — el
+  /// contenido, el orden y el padding son idénticos; lo que
+  /// se difiere es la inflación y el layout de las filas
+  /// fuera de pantalla (antes las 5 pestañas construían y
+  /// medían todas sus tarjetas al abrir la vista previa).
+  Widget _lv(List<Widget> hijos) => ListView.builder(
+        padding: const EdgeInsets.all(AppEspacio.lg),
+        itemCount: hijos.length,
+        itemBuilder: (_, i) => hijos[i],
+      );
+
   Widget _contenidoTelefono() {
     // 1.28 (M4-A10/R1M4-B3): con la foto local ya leída, la
     // primera pintura enseña el nombre (y la Casa, que no
@@ -608,9 +620,7 @@ class _VistaPreviaClienteScreenState
     final totalMarcas =
         _total('total_registros_marcas') ?? _registrosMarcas().length;
 
-    return ListView(
-      padding: const EdgeInsets.all(AppEspacio.lg),
-      children: [
+    return _lv([
         _tarjeta([
           Row(
             children: [
@@ -716,8 +726,7 @@ class _VistaPreviaClienteScreenState
           _fila('Mediciones de progreso', '$totalMed'),
           _fila('Registros de marcas', '$totalMarcas'),
         ]),
-      ],
-    );
+      ]);
   }
 
   String _turnoLegible(Object? t) {
@@ -739,9 +748,7 @@ class _VistaPreviaClienteScreenState
   Widget _tabPagos() {
     final pagos = _lista('historial_pagos');
     final total = _total('total_pagos');
-    return ListView(
-      padding: const EdgeInsets.all(AppEspacio.lg),
-      children: [
+    return _lv([
         _tarjeta([
           _fila('Mensualidad',
               '${formatoMonto(_cliente['monto_mensualidad'])} CUP',
@@ -767,8 +774,7 @@ class _VistaPreviaClienteScreenState
                       .join(' · '),
                   style: AppTexto.secundario.copyWith(color: Colors.white70)),
             ]),
-      ],
-    );
+      ]);
   }
 
   // ---------------- Suplementos ----------------
@@ -781,9 +787,7 @@ class _VistaPreviaClienteScreenState
       for (final s in catalogo)
         if (s['id'] is num) (s['id'] as num).toInt(): '${s['nombre'] ?? ''}',
     };
-    return ListView(
-      padding: const EdgeInsets.all(AppEspacio.lg),
-      children: [
+    return _lv([
         _tituloSeccion('Catálogo (${catalogo.length})'),
         Padding(
           padding: EdgeInsets.only(bottom: AppEspacio.sm),
@@ -874,8 +878,7 @@ class _VistaPreviaClienteScreenState
                 Text(nombresPorId[vc['suplemento_id']]!,
                     style: AppTexto.secundario.copyWith(color: Colors.white70)),
             ]),
-      ],
-    );
+      ]);
   }
 
   /// F15: qué hace «Comprar por WhatsApp» en la app del
@@ -941,9 +944,7 @@ class _VistaPreviaClienteScreenState
       );
     }
     final detalle = '${plan['detalle'] ?? ''}';
-    return ListView(
-      padding: const EdgeInsets.all(AppEspacio.lg),
-      children: [
+    return _lv([
         _tarjeta([
           Text('Objetivo: ${plan['objetivo'] ?? '—'}',
               style: const TextStyle(
@@ -988,8 +989,7 @@ class _VistaPreviaClienteScreenState
               ),
             ),
           ]),
-      ],
-    );
+      ]);
   }
 
   // ---------------- Progreso ----------------
@@ -1010,9 +1010,7 @@ class _VistaPreviaClienteScreenState
         : const <dynamic>[];
     final registros = _registrosMarcas();
     final totalReg = _total('total_registros_marcas');
-    return ListView(
-      padding: const EdgeInsets.all(AppEspacio.lg),
-      children: [
+    return _lv([
         _tituloSeccion('Mediciones'),
         if (totalMed != null && totalMed > mediciones.length)
           _rotuloCorte(mediciones.length, totalMed),
@@ -1078,8 +1076,7 @@ class _VistaPreviaClienteScreenState
                   style: AppTexto.secundario.copyWith(color: Colors.white70)),
             ]),
         ],
-      ],
-    );
+      ]);
   }
 
   /// 1.25 T63: tarjeta de tendencia con las líneas de
