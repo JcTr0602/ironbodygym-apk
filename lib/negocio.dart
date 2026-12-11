@@ -1923,6 +1923,50 @@ bool esPagoDiarioEfectivo(Map<String, dynamic> d) {
   return '$m' == 'efectivo';
 }
 
+/// 1.49 (A3a-11): LA tarifa de mensualidad de una op
+/// encolada, única para las gemelas [montoEfectivoOp]
+/// (pendiente en efectivo) y [montoCobradoCupOpConPrecios]
+/// (KPI cobrado): cada una copiaba el cuerpo con sus
+/// variantes y la divergencia era cuestión de tiempo.
+/// Los modos son EXPLÍCITOS, no implícitos:
+/// - [esCasa]: Cuenta a la Casa → 0 (la vía cobrado la
+///   pasa; la de efectivo la corta en sus llamadores —
+///   inscribir con cuenta_casa ni llega a la tarifa).
+/// - [soloEfectivo]: vía del pendiente — un método que no
+///   sea efectivo vale 0 y la tarifa base es la de
+///   efectivo; la vía cobrado valora la transferencia con
+///   su tarifa propia.
+/// El orden de guardas es el de AMBAS copias: Casa, método
+/// (soloEfectivo), monto real del payload (1.15 M2e-02:
+/// manda sobre la tarifa estándar — cubre especiales,
+/// como los 1000 en efectivo de Kevin), periodos sin
+/// tarifa propia (personalizado / tipo: → solo vale el
+/// monto real, ya descartado arriba), tarifas por
+/// periodo, menores y tarifa base por método.
+double _tarifaMensualidadOp(
+  Map<String, double> pr, {
+  required String periodo,
+  required int meses,
+  required String metodo,
+  required double? montoManual,
+  required String? tipoId,
+  required bool esCasa,
+  required bool soloEfectivo,
+}) {
+  if (esCasa) return 0;
+  if (soloEfectivo && metodo != 'efectivo') return 0;
+  if (montoManual != null) return montoManual;
+  if (periodo == 'personalizado') return 0;
+  if (periodo.startsWith('tipo:')) return 0;
+  if (periodo == 'semanal') return pr['semanal']!;
+  if (periodo == 'quincenal') return pr['quincenal']!;
+  if (tipoId == 'menores') return pr['menores']! * meses;
+  final unit = (!soloEfectivo && metodo == 'transferencia')
+      ? pr['transfer']!
+      : pr['mensual']!;
+  return unit * meses;
+}
+
 /// Monto en efectivo que representa una op encolada (0 si no aplica).
 /// Solo cuenta lo que el entrenador cobró en efectivo y aún no entrega.
 /// Pública (sin guion bajo) para poder testearla sin BD: los tests
@@ -1940,25 +1984,19 @@ double montoEfectivoOp(
   if (payload['entregado'] == true || payload['entregado'] == 1) {
     return 0;
   }
+  // 1.49 (A3a-11): la tarifa vive en _tarifaMensualidadOp
+  // (modo soloEfectivo, sin guarda Casa: aquí la Casa se
+  // corta en cada llamador, como antes).
   double mensualidad(String periodo, int meses, String metodo,
-      double? montoManual, String? tipoId) {
-    if (metodo != 'efectivo') return 0;
-    // 1.15 (M2e-02, verificado: mismo hueco que montoCobradoCupOp):
-    // el monto real del payload manda sobre la tarifa estándar
-    // (cubre especiales, como los 1000 en efectivo de Kevin, y
-    // Casa, cuyo diálogo manda 0). Solo las ops viejas sin monto
-    // caen a la tarifa.
-    if (montoManual != null) return montoManual;
-    if (periodo == 'personalizado') return montoManual ?? 0;
-    // v1.3.9: tipo de pago personalizado (ej. "Oferta 50%") —
-    // usa el monto real del payload, no el precio estándar.
-    if (periodo.startsWith('tipo:')) return montoManual ?? 0;
-    if (periodo == 'semanal') return pr['semanal']!;
-    if (periodo == 'quincenal') return pr['quincenal']!;
-    // v1.3.2 (Argón #4): tarifa de menores.
-    if (tipoId == 'menores') return pr['menores']! * meses;
-    return pr['mensual']! * meses;
-  }
+          double? montoManual, String? tipoId) =>
+      _tarifaMensualidadOp(pr,
+          periodo: periodo,
+          meses: meses,
+          metodo: metodo,
+          montoManual: montoManual,
+          tipoId: tipoId,
+          esCasa: false,
+          soloEfectivo: true);
 
   if (tipo == 'pago_mensual') {
     return mensualidad(
@@ -2197,30 +2235,20 @@ Future<double> montoCobradoCupOpConPrecios(
     return 0;
   }
 
+  // 1.49 (A3a-11): la tarifa vive en _tarifaMensualidadOp
+  // (modo cobrado: valora transferencia con su tarifa y
+  // aplica la guarda Casa que cada llamador resuelve).
   double mensualidad(String periodo, int meses, String metodo,
-      double? montoManual, String? tipoId,
-      {bool esCasa = false}) {
-    // 1.15 (M2e-02): Casa cobra 0 aunque el diálogo haya mandado monto.
-    if (esCasa) return 0;
-    // 1.15 (M2e-02): el monto real del payload manda sobre la tarifa
-    // estándar (cubre especiales y cambios de tarifa entre el
-    // diálogo y el sync). Solo las ops viejas sin monto caen a la
-    // tarifa; la especial en efectivo de Kevin (1000) vive solo en
-    // el payload, no en ningún campo, así que sin esto se contaba
-    // 2000.
-    if (montoManual != null) return montoManual;
-    if (periodo == 'personalizado') return montoManual ?? 0;
-    // Panel 1.14 (Luna + Kimi): igual que montoEfectivoOp — un
-    // periodo 'tipo:' usa el monto real del payload, no el estándar.
-    if (periodo.startsWith('tipo:')) return montoManual ?? 0;
-    if (periodo == 'semanal') return pr['semanal']!;
-    if (periodo == 'quincenal') return pr['quincenal']!;
-    // v1.3.1: tarifa de menores (igual que el servidor).
-    if (tipoId == 'menores') return pr['menores']! * meses;
-    final unit =
-        metodo == 'transferencia' ? pr['transfer']! : pr['mensual']!;
-    return unit * meses;
-  }
+          double? montoManual, String? tipoId,
+          {bool esCasa = false}) =>
+      _tarifaMensualidadOp(pr,
+          periodo: periodo,
+          meses: meses,
+          metodo: metodo,
+          montoManual: montoManual,
+          tipoId: tipoId,
+          esCasa: esCasa,
+          soloEfectivo: false);
 
   if (tipo == 'pago_mensual' || tipo == 'pago' || tipo == 'mensual') {
     return mensualidad(
