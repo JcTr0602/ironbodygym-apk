@@ -3054,6 +3054,59 @@ class _FilaClienteState extends State<_FilaCliente> {
   // aparece sin esperar a un scroll o a volver de la ficha.
   StreamSubscription<String>? _subFoto;
 
+  // 1.49 (A10-05·d): consultas EN VUELO compartidas entre
+  // filas — al hacer scroll, el framework recrea estados y
+  // la misma foto/uuid se resolvía varias veces a la vez
+  // (disco y BD por fila). Compartir SOLO la consulta en
+  // curso (al completarse, la entrada sale del mapa: la
+  // siguiente resolución vuelve a leer fresco, como antes)
+  // no cambia ningún resultado: cada fila aplica el suyo
+  // con sus guardas de siempre.
+  static final Map<String, Future<String?>> _estadoFotoEnVuelo = {};
+  static final Map<String, Future<File?>> _fotoDiscoEnVuelo = {};
+
+  static Future<String?> _estadoFotoCompartido(String uuid) {
+    final enVuelo = _estadoFotoEnVuelo[uuid];
+    if (enVuelo != null) return enVuelo;
+    final f = () async {
+      try {
+        return await FotosColaService.instance
+            .estadoConfirmacionFoto(uuid);
+      } finally {
+        _estadoFotoEnVuelo.remove(uuid);
+      }
+    }();
+    _estadoFotoEnVuelo[uuid] = f;
+    return f;
+  }
+
+  /// Fases de DISCO de la resolución de foto (local, luego
+  /// caché): null si la foto no está en el teléfono.
+  static Future<File?> _fotoEnDisco(
+      String? local, String? sp) async {
+    if (local != null && local.isNotEmpty) {
+      final f = File(local);
+      if (await f.exists()) return f;
+    }
+    if (sp == null || sp.isEmpty) return null;
+    return FotoCache.instance.enCacheParaLista(sp);
+  }
+
+  static Future<File?> _fotoDiscoCompartida(String? local, String? sp) {
+    final clave = '${local ?? ''}|${sp ?? ''}';
+    final enVuelo = _fotoDiscoEnVuelo[clave];
+    if (enVuelo != null) return enVuelo;
+    final f = () async {
+      try {
+        return await _fotoEnDisco(local, sp);
+      } finally {
+        _fotoDiscoEnVuelo.remove(clave);
+      }
+    }();
+    _fotoDiscoEnVuelo[clave] = f;
+    return f;
+  }
+
   @override
   void initState() {
     super.initState();
@@ -3083,8 +3136,7 @@ class _FilaClienteState extends State<_FilaCliente> {
     _estadoResueltoPara = uuid;
     String? estado;
     try {
-      estado =
-          await FotosColaService.instance.estadoConfirmacionFoto(uuid);
+      estado = await _estadoFotoCompartido(uuid);
     } catch (_) {
       estado = null;
     }
@@ -3140,29 +3192,20 @@ class _FilaClienteState extends State<_FilaCliente> {
       setState(() => _foto = null);
     }
     _resueltoPara = sp;
-    // FASE DISCO 1: la foto local de este teléfono manda
-    // (vale aunque foto_storage aún sea null: no ha subido).
-    final local = widget.cliente['foto_local'] as String?;
-    if (local != null && local.isNotEmpty) {
-      final f = File(local);
-      if (await f.exists()) {
-        if (!mounted || _resueltoPara != sp) return;
-        setState(() => _foto = f);
-        return;
-      }
-    }
-    if (sp == null || sp.isEmpty) return;
-    // FASE DISCO 2: la caché descargada.
-    // 1.34 Campo 2 (P-3): resolución de lista — si la
-    // original no está pero su hermana ligera sí, se
+    // FASES DE DISCO (compartidas en vuelo, A10-05·d):
+    // 1: la foto local de este teléfono manda (vale aunque
+    // foto_storage aún sea null: no ha subido). 2: la caché
+    // descargada — 1.34 Campo 2 (P-3): resolución de lista,
+    // si la original no está pero su hermana ligera sí, se
     // pinta la ligera.
-    final enCache =
-        await FotoCache.instance.enCacheParaLista(sp);
+    final local = widget.cliente['foto_local'] as String?;
+    final enDisco = await _fotoDiscoCompartida(local, sp);
     if (!mounted || _resueltoPara != sp) return;
-    if (enCache != null) {
-      setState(() => _foto = enCache);
+    if (enDisco != null) {
+      setState(() => _foto = enDisco);
       return;
     }
+    if (sp == null || sp.isEmpty) return;
     // FASE RED (fuera de la fila): precarga encolada.
     FotoCache.instance.precargar([sp]);
   }
