@@ -279,11 +279,41 @@ class AvisosActividad {
       final fusion = fusionarEntregasEfectivo(
           locales.map((r) => Map<String, dynamic>.from(r)).toList(),
           espejo);
-      // Montos y marca de los pagos, para el resto por ids.
-      final pagos = await _db.allMirror('pagos');
+      // 1.49 (A10-01·b): los ids de cada entrega se decodifican
+      // UNA vez y se piden al espejo SOLO esos pagos
+      // (mirrorPorIds), no el espejo entero de pagos en cada
+      // corrida de sync. La clave de búsqueda sigue siendo el
+      // texto del id tal cual venía en el JSON: solo los ids
+      // cuya forma textual es el entero canónico pueden casar
+      // con un pago (su id de columna es entero), así que solo
+      // esos se piden; cualquier otra forma fallaba el lookup
+      // antes y lo sigue fallando.
+      final idsPorEntrega = <Map<String, dynamic>, List<Object?>>{};
+      final idsPedir = <int>{};
+      for (final e in fusion) {
+        final idsCrudos = e['op_ids_json'];
+        if (idsCrudos is String && idsCrudos.isNotEmpty) {
+          try {
+            final dec = jsonDecode(idsCrudos);
+            final ids = <Object?>[
+              if (dec is List) ...dec,
+              if (dec is Map)
+                ...dec.values.expand((v) => v is List ? v : const []),
+            ];
+            idsPorEntrega[e] = ids;
+            for (final id in ids) {
+              final n = int.tryParse('$id');
+              if (n != null && '$n' == '$id') idsPedir.add(n);
+            }
+          } catch (_) {}
+        }
+      }
+      // Montos y marca de los pagos pedidos, para el resto por ids.
       final porId = <String, Map<String, dynamic>>{};
-      for (final p in pagos) {
-        porId['${p['id']}'] = p;
+      if (idsPedir.isNotEmpty) {
+        for (final p in await _db.mirrorPorIds('pagos', idsPedir.toList())) {
+          porId['${p['id']}'] = p;
+        }
       }
       for (final e in fusion) {
         final uuid = '${e['op_uuid'] ?? ''}';
@@ -292,26 +322,19 @@ class AvisosActividad {
         if (uuid.isEmpty || tid == null) continue;
         if (marcaVerdad(e['anulado'])) continue;
         var resto = (e['resto_sin_ids'] as num?)?.toDouble() ?? 0;
-        final idsCrudos = e['op_ids_json'];
-        if (idsCrudos is String && idsCrudos.isNotEmpty) {
-          try {
-            final dec = jsonDecode(idsCrudos);
-            final ids = <Object?>[
-              if (dec is List) ...dec,
-              if (dec is Map) ...dec.values.expand((v) => v is List ? v : const []),
-            ];
-            for (final id in ids) {
-              final p = porId['$id'];
-              if (p == null) continue;
-              final entregado = p['entregado'];
-              final marcado = entregado == 1 ||
-                  entregado == true ||
-                  entregado == '1';
-              if (!marcado) {
-                resto += (p['monto'] as num?)?.toDouble() ?? 0;
-              }
+        final ids = idsPorEntrega[e];
+        if (ids != null) {
+          for (final id in ids) {
+            final p = porId['$id'];
+            if (p == null) continue;
+            final entregado = p['entregado'];
+            final marcado = entregado == 1 ||
+                entregado == true ||
+                entregado == '1';
+            if (!marcado) {
+              resto += (p['monto'] as num?)?.toDouble() ?? 0;
             }
-          } catch (_) {}
+          }
         }
         foto[uuid] = (tid: tid, resto: resto);
       }
