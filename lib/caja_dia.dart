@@ -192,13 +192,18 @@ MovimientoCajaDia? movimientoPagoEspejoCajaDia(
 }) {
   if (esPagoAnulado(p, anuladosEnCola)) return null;
   if (esPagoCasa(p, casas)) return null;
+  // DIN2-3-06: la cola omite importes ≤ 0; el espejo los
+  // incluía y la foto cambiaba al sincronizar. Sin importe
+  // no hay movimiento de dinero.
+  final montoPagoEsp = (p['monto'] as num?)?.toDouble() ?? 0;
+  if (montoPagoEsp <= 0) return null;
   return MovimientoCajaDia(
     tipo: TipoMovimientoCajaDia.pago,
     subtipo: 'pago',
     opUuid: '${p['op_uuid'] ?? ''}',
     metodo: _metodoDe(p),
     moneda: 'CUP',
-    monto: (p['monto'] as num?)?.toDouble() ?? 0,
+    monto: montoPagoEsp,
     fecha: fechaNegocioHabana(p['fecha']),
     telegramId: LocalDb.normalizarTelegramId(
         p['telegram_user_id'] ?? p['registrado_por']),
@@ -234,6 +239,10 @@ MovimientoCajaDia? movimientoVentaSuplementoEspejoCajaDia(
     Map<String, dynamic> v) {
   if (esVentaSuplementoAnulada(v)) return null;
   final moneda = LocalDb.monedaDe(v);
+  // DIN2-3-06: sin importe no hay movimiento (la cola ya
+  // omitía los ≤ 0; el espejo no).
+  final montoSupEsp = moneda == 'USD' ? totalVentaUsd(v) : totalVentaCup(v);
+  if (montoSupEsp <= 0) return null;
   return MovimientoCajaDia(
     tipo: TipoMovimientoCajaDia.ventaSuplemento,
     subtipo: 'suplemento',
@@ -242,7 +251,7 @@ MovimientoCajaDia? movimientoVentaSuplementoEspejoCajaDia(
         ? 'transferencia'
         : 'efectivo',
     moneda: moneda,
-    monto: moneda == 'USD' ? totalVentaUsd(v) : totalVentaCup(v),
+    monto: montoSupEsp,
     fecha: fechaNegocioHabana(v['fecha']),
     telegramId: LocalDb.normalizarTelegramId(v['registrado_por']),
     clienteId: (v['cliente_id'] as num?)?.toInt(),
@@ -264,14 +273,18 @@ MovimientoCajaDia? movimientoServicioEspejoCajaDia(
   if (id != null && idsReversadas.contains(id)) return null;
   final casaV = v['casa'];
   if (casaV == 1 || casaV == true || casaV == '1') return null;
+  // DIN2-3-06: sin importe no hay movimiento (la cola ya
+  // omitía los ≤ 0; el espejo no).
+  final montoServEsp = ((v['precio_unitario'] as num?)?.toDouble() ?? 0) *
+      ((v['cantidad'] as num?)?.toDouble() ?? 0);
+  if (montoServEsp <= 0) return null;
   return MovimientoCajaDia(
     tipo: TipoMovimientoCajaDia.ventaServicio,
     subtipo: 'servicio',
     opUuid: '${v['op_uuid'] ?? ''}',
     metodo: _metodoDe(v),
     moneda: 'CUP',
-    monto: ((v['precio_unitario'] as num?)?.toDouble() ?? 0) *
-        ((v['cantidad'] as num?)?.toDouble() ?? 0),
+    monto: montoServEsp,
     fecha: fechaNegocioHabana(v['fecha']),
     // La gaveta es del RESPONSABLE del efectivo (regla de
     // cobradoHoyPorMetodo), no de quien registró la venta.
@@ -391,10 +404,17 @@ List<MovimientoCajaDia> movimientosDeOpColaCajaDia(
         ));
       }
     case 'venta_servicio':
-      final monto = ((payload['precio_unitario'] as num?)?.toDouble() ??
-              (payload['precio'] as num?)?.toDouble() ??
-              0) *
-          ((payload['cantidad'] as num?)?.toDouble() ?? 1);
+      // DIN2-3-06 (1.49, MATIZADA): la valoración de la
+      // cola se alinea con la canónica del motor y del
+      // espejo — precio SOLO `precio_unitario` (sin el
+      // fallback `precio`, que el espejo no conoce) y
+      // cantidad con defecto 0 (el `?? 1` de la cola movía
+      // el importe entero de una venta sin cantidad al
+      // sincronizar: la foto cambiaba sola). El
+      // suplemento forzado a efectivo CUP NO se toca: es
+      // diseño D-04, no divergencia.
+      final monto = ((payload['precio_unitario'] as num?)?.toDouble() ?? 0) *
+          ((payload['cantidad'] as num?)?.toDouble() ?? 0);
       if (monto > 0) {
         salida.add(MovimientoCajaDia(
           tipo: TipoMovimientoCajaDia.ventaServicio,
@@ -404,16 +424,26 @@ List<MovimientoCajaDia> movimientosDeOpColaCajaDia(
           moneda: 'CUP',
           monto: monto,
           fecha: fecha,
-          telegramId: tid,
+          // DIN2-3-06: la gaveta es del RESPONSABLE del
+          // efectivo si el payload lo trae (regla 1.15 V6
+          // del pendiente), no siempre del autor de la op —
+          // el espejo usa responsable_efectivo_id ??
+          // registrado_por y la foto cambiaba de gaveta al
+          // sincronizar.
+          telegramId: LocalDb.normalizarTelegramId(
+                  payload['responsable_efectivo_id']) ??
+              tid,
           clienteId: clienteId,
           descripcion: 'Venta de servicio',
           origen: OrigenMovimientoCajaDia.cola,
         ));
       }
     case 'pago_diario':
-      final monto = (payload['total'] as num?)?.toDouble() ??
-          (payload['monto'] as num?)?.toDouble() ??
-          0;
+      // DIN2-3-06: solo `total`, como el espejo y como el
+      // productor (el payload de pago_diario siempre trae
+      // total, nunca monto): el fallback `?? monto` valoraba
+      // en cola lo que el espejo después leía como 0.
+      final monto = (payload['total'] as num?)?.toDouble() ?? 0;
       if (monto > 0) {
         salida.add(MovimientoCajaDia(
           tipo: TipoMovimientoCajaDia.pagoDiario,
@@ -529,7 +559,11 @@ Future<({bool ok, FotoCajaDia? data, Object? error})> cargarCajaDia({
                 soloTelegramId) {
           continue;
         }
-        deEspejo.add(movimientoDiarioEspejoCajaDia(d));
+        final movDiario = movimientoDiarioEspejoCajaDia(d);
+        // DIN2-3-06: sin importe no hay movimiento (la
+        // cola ya omitía los ≤ 0; el espejo no).
+        if (movDiario.monto <= 0) continue;
+        deEspejo.add(movDiario);
       } catch (_) {
         noValoradas++;
       }
