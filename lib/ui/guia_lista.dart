@@ -789,12 +789,14 @@ class _GuiaScreenState extends State<GuiaScreen> {
     // Guía era la excepción con un botón en la fila de
     // cabecera). La pantalla es un cuerpo embebido sin
     // Scaffold propio: el FAB se ancla sobre la lista.
-    return Stack(
-      children: [
-        ListView(
-      padding: const EdgeInsets.fromLTRB(16, 12, 16, 96),
-      children: [
-        Row(
+    // 1.49 (A10-02·k): construcción perezosa — cada fila
+    // de la lista es una fábrica y el ListView.builder
+    // solo construye las que entran en pantalla (antes el
+    // ListView con hijos construía borradores, publicadas
+    // y actividad enteros en cada rebuild). Mismo orden,
+    // mismo contenido y mismos espaciados.
+    final items = <Widget Function()>[
+        () => Row(
           children: [
             Expanded(
               child: FilledButton.icon(
@@ -812,8 +814,8 @@ class _GuiaScreenState extends State<GuiaScreen> {
             ),
           ],
         ),
-        const SizedBox(height: 8),
-        Row(
+        () => const SizedBox(height: 8),
+        () => Row(
           children: [
             Expanded(
               child: OutlinedButton.icon(
@@ -838,9 +840,9 @@ class _GuiaScreenState extends State<GuiaScreen> {
             ),
           ],
         ),
-        const SizedBox(height: 12),
+        () => const SizedBox(height: 12),
         // 1.25 T111: el MISMO CampoTexto que GymPedia.
-        Row(
+        () => Row(
           children: [
             Expanded(
               child: CampoTexto(
@@ -858,8 +860,8 @@ class _GuiaScreenState extends State<GuiaScreen> {
               ),
           ],
         ),
-        const SizedBox(height: 8),
-        Row(
+        () => const SizedBox(height: 8),
+        () => Row(
           children: [
             FilterChip(
               label: const Text('Solo esenciales'),
@@ -874,12 +876,12 @@ class _GuiaScreenState extends State<GuiaScreen> {
             ),
           ],
         ),
-        const SizedBox(height: 12),
+        () => const SizedBox(height: 12),
         // 1.25 T111: portada por equipo con conteos —
         // tocar un equipo lo busca (el buscador ya mira
         // el equipo).
         if (_publicadas.isNotEmpty) ...[
-          Tarjeta(
+          () => Tarjeta(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -919,24 +921,24 @@ class _GuiaScreenState extends State<GuiaScreen> {
               ],
             ),
           ),
-          const SizedBox(height: 12),
+          () => const SizedBox(height: 12),
         ],
         if (borradoresFiltrados.isNotEmpty) ...[
-          const Text('Borradores', style: AppTexto.subtitulo),
-          const SizedBox(height: 4),
-          Text(
+          () => const Text('Borradores', style: AppTexto.subtitulo),
+          () => const SizedBox(height: 4),
+          () => Text(
             'Solo viven en este teléfono hasta que los publiques.',
             style: AppTexto.metadato.copyWith(
                   color: AppColores.textoSecundario(context)),
           ),
-          const SizedBox(height: 8),
+          () => const SizedBox(height: 8),
           // SL-10 G13-7: los borradores se construyen
           // con la pieza de la casa, como las publicadas
           // de esta misma pantalla — Tarjeta con su
           // separación, no un Card crudo pegado al
           // siguiente.
           for (final b in borradoresFiltrados)
-            Padding(
+            () => Padding(
               padding: const EdgeInsets.only(bottom: AppEspacio.sm),
               child: Tarjeta(
                 padding: EdgeInsets.zero,
@@ -977,15 +979,15 @@ class _GuiaScreenState extends State<GuiaScreen> {
                 ),
               ),
             ),
-          const SizedBox(height: 16),
+          () => const SizedBox(height: 16),
         ],
-        Text('Publicadas (${publicadasFiltradas.length})',
+        () => Text('Publicadas (${publicadasFiltradas.length})',
             style: AppTexto.subtitulo),
-        const SizedBox(height: 8),
+        () => const SizedBox(height: 8),
         if (publicadasFiltradas.isEmpty)
           // 1.25 T111: vacío CON ACCIÓN y según la causa
           // (sin fichas aún / filtro sin resultados).
-          _publicadas.isEmpty
+          () => _publicadas.isEmpty
               ? EstadoVacio(
                   icono: Icons.menu_book_rounded,
                   titulo: 'Aún no bajó ninguna ficha',
@@ -1004,7 +1006,7 @@ class _GuiaScreenState extends State<GuiaScreen> {
                 ),
         for (final g in grupos)
           if ((porGrupo[g] ?? []).isNotEmpty) ...[
-            Padding(
+            () => Padding(
               padding: const EdgeInsets.only(top: AppEspacio.md, bottom: AppEspacio.xs),
               child: Text(
                 g == 'Otros' ? 'Otros' : _nombreEquipo(g),
@@ -1017,7 +1019,7 @@ class _GuiaScreenState extends State<GuiaScreen> {
               // 1.25 T111: TARJETA CON MINIATURA, como
               // GymPedia (fuera el «· con imagen» de texto:
               // la imagen se ve, no se nombra).
-              Padding(
+              () => Padding(
                 padding: const EdgeInsets.only(bottom: AppEspacio.sm),
                 child: Tarjeta(
                   padding: const EdgeInsets.all(AppEspacio.md),
@@ -1057,35 +1059,41 @@ class _GuiaScreenState extends State<GuiaScreen> {
                 ),
               ),
           ],
-        const SizedBox(height: 16),
-        const Text('Actividad reciente', style: AppTexto.subtitulo),
-        const SizedBox(height: 4),
-        Text(
+        () => const SizedBox(height: 16),
+        () => const Text('Actividad reciente', style: AppTexto.subtitulo),
+        () => const SizedBox(height: 4),
+        () => Text(
           'Ops aplicadas de este teléfono (GymPedia y Guía).',
           style: AppTexto.metadato.copyWith(
                   color: AppColores.textoSecundario(context)),
         ),
-        const SizedBox(height: 8),
+        () => const SizedBox(height: 8),
         if (_actividad.isEmpty)
-          Text('Sin actividad todavía.',
+          () => Text('Sin actividad todavía.',
               style: TextStyle(
                   color: AppColores.textoSecundario(context))),
         for (final a in _actividad)
-          ListTile(
+          () => ListTile(
             dense: true,
             leading: const Icon(Icons.history_rounded, size: 18),
             title: Text(_tituloActividad(a),
                 maxLines: 1, overflow: TextOverflow.ellipsis),
             subtitle: Text('${_tipoActividadLegible('${a['tipo']}')} · ${_fechaCorta('${a['creada_ts']}')}'),
           ),
-        const SizedBox(height: 12),
-        Text(
+        () => const SizedBox(height: 12),
+        () => Text(
           'Las fichas se leen sin conexión en la app de clientes. '
           'Publicar y retirar se aplica al sincronizar.',
           style: AppTexto.metadato.copyWith(
                   color: AppColores.textoSecundario(context)),
         ),
-      ],
+    ];
+    return Stack(
+      children: [
+        ListView.builder(
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 96),
+          itemCount: items.length,
+          itemBuilder: (ctx, i) => items[i](),
         ),
         Positioned(
           right: AppEspacio.lg,
