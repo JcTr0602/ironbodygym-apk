@@ -202,15 +202,6 @@ class _PanelCandadoScreenState extends State<PanelCandadoScreen> {
           }
         }
       } catch (_) {}
-      // Nombres de clientes para resolver objetivos por id.
-      try {
-        for (final c in await _db.allMirror('clientes')) {
-          final id = '${c['id'] ?? ''}';
-          if (id.isNotEmpty) {
-            _nombresPersonas[id] = '${c['nombre'] ?? id}';
-          }
-        }
-      } catch (_) {}
       // 1.36 H-C1 (136-454): poda del reflejo local — lo
       // que el espejo ya trae deja de ser «pendiente», y
       // una baja ya confirmada deja de ocultarse.
@@ -221,15 +212,41 @@ class _PanelCandadoScreenState extends State<PanelCandadoScreen> {
       final visibles = activos
           .where((f) => !_retiradosPendientes.contains('${f['id']}'))
           .toList();
+      // 1.39 (nº40): el reflejo local pendiente pasa por el
+      // mismo filtro de vigencia que el espejo.
+      final compuestos = [
+        ..._aplicadosPendientes
+            .where((f) => candadoFilaVigente(f, ahoraSrv)),
+        ...visibles,
+      ];
+      // 1.49 (A10-04·h): los nombres de clientes se resuelven
+      // SOLO para los objetivos «persona» que la lista va a
+      // pintar (antes: espejo de clientes ENTERO en cada
+      // carga para un puñado de ids). Mismo orden de
+      // resolución que antes — entrenadores primero (arriba)
+      // y el cliente pisa si su id coincide — y mismo
+      // fallback si el id no está en el espejo: el título
+      // cae al id crudo, como con el mapa sin esa entrada.
+      try {
+        final idsClientes = <int>{
+          for (final f in compuestos)
+            if ('${f['alcance'] ?? ''}' == 'persona')
+              if (int.tryParse('${f['objetivo'] ?? ''}') != null)
+                int.tryParse('${f['objetivo'] ?? ''}')!,
+        };
+        if (idsClientes.isNotEmpty) {
+          for (final c
+              in await _db.mirrorPorIds('clientes', idsClientes.toList())) {
+            final id = '${c['id'] ?? ''}';
+            if (id.isNotEmpty) {
+              _nombresPersonas[id] = '${c['nombre'] ?? id}';
+            }
+          }
+        }
+      } catch (_) {}
       if (!mounted) return;
       setState(() {
-        // 1.39 (nº40): el reflejo local pendiente pasa por el
-        // mismo filtro de vigencia que el espejo.
-        _activos = [
-          ..._aplicadosPendientes
-              .where((f) => candadoFilaVigente(f, ahoraSrv)),
-          ...visibles,
-        ];
+        _activos = compuestos;
         _entrenadores = entrenadores;
         _cargando = false;
         _falloCarga = false;
@@ -252,22 +269,37 @@ class _PanelCandadoScreenState extends State<PanelCandadoScreen> {
   }
 
   Future<void> _cargarNombresInvitados() async {
+    // 1.49 (A10-04·h): solo se resuelven los objetivos
+    // «persona» de los candados pintados que aún no tienen
+    // nombre (antes: hasta 500 invitados por RPC para un
+    // puñado de ids). Cada id va por su detalle; si falla
+    // (sin conexión), ese candado se queda con el id en la
+    // lista, como antes cuando la lista entera fallaba.
     try {
-      final lista =
-          await InvitadosService().listar(filtro: 'todos', limite: 500);
-      if (!mounted) return;
+      final porResolver = <String>{
+        for (final f in _activos)
+          if ('${f['alcance'] ?? ''}' == 'persona')
+            if ('${f['objetivo'] ?? ''}'.isNotEmpty &&
+                !_nombresPersonas.containsKey('${f['objetivo'] ?? ''}'))
+              '${f['objetivo'] ?? ''}',
+      };
+      if (porResolver.isEmpty) return;
       var cambio = false;
-      for (final inv in lista) {
-        if (inv.id.isNotEmpty &&
-            _nombresPersonas[inv.id] != inv.nombre) {
-          _nombresPersonas[inv.id] = inv.nombre;
-          cambio = true;
+      for (final id in porResolver) {
+        try {
+          final det = await InvitadosService().detalle(id);
+          if (det.id == id && _nombresPersonas[id] != det.nombre) {
+            _nombresPersonas[id] = det.nombre;
+            cambio = true;
+          }
+        } catch (_) {
+          // Ese invitado no se pudo resolver: su candado
+          // sigue con el id; los demás continúan.
         }
       }
       if (cambio && mounted) setState(() {});
     } catch (_) {
-      // Sin conexión: los candados de invitados se quedan con
-      // el id en la lista; el resto del panel no se entera.
+      // El resto del panel no se entera.
     }
   }
 
@@ -530,9 +562,9 @@ class _PanelCandadoScreenState extends State<PanelCandadoScreen> {
       // de Argón, condición B del diseño.)
       if (_personaTipo != 'entrenador') {
         if (_idManual) {
-          final conocidas = await _idsPersonasConocidas();
+          final conocida = await _esPersonaConocida(objetivo);
           if (!mounted) return;
-          if (!conocidas.contains(objetivo)) {
+          if (!conocida) {
             mostrarSnack(
                 context,
                 'Ese id no es de ningún cliente ni invitado '
@@ -732,35 +764,47 @@ class _PanelCandadoScreenState extends State<PanelCandadoScreen> {
     }
   }
 
-  /// Ids que el panel reconoce como personas de Clientes
-  /// (clientes del espejo + invitados vivos), leídos frescos al
+  /// ¿El panel reconoce este id como persona de Clientes
+  /// (cliente del espejo o invitado vivo)? Se lee fresco al
   /// confirmar. La validación protege del error de dedo al
   /// teclear el id a mano (que el id exista como cliente o
   /// invitado); ya no protege de colisiones entre dominios:
   /// con tipo_objetivo declarado, eso es inocuo.
-  Future<Set<String>> _idsPersonasConocidas() async {
-    try {
-      final clientes = await listaClientes('');
-      var invitados = const <InvitadoResumen>[];
+  /// 1.49 (A10-04·h): la comprobación resuelve SOLO el id
+  /// tecleado (antes: padrón entero + hasta 500 invitados
+  /// para construir el conjunto y mirar un contains). Se
+  /// conservan las lentes del conjunto de antes: cliente
+  /// ACTIVO (listaClientes sale de mirrorPorEstado 'activo':
+  /// estado 'activo' o sin estado) o invitado NO convertido
+  /// (la exclusión de personasCandadoFiltradas); y el
+  /// respaldo histórico si la lectura del espejo falla: la
+  /// existencia del id en el espejo, sin lente de estado.
+  Future<bool> _esPersonaConocida(String objetivo) async {
+    final idNum = int.tryParse(objetivo);
+    if (idNum != null) {
       try {
-        invitados = await InvitadosService()
-            .listar(filtro: 'todos', limite: 500);
-      } catch (_) {}
-      return personasCandadoFiltradas(
-              clientes: clientes, invitados: invitados, consulta: '')
-          .map((p) => p.id)
-          .toSet();
-    } catch (_) {
-      // Respaldo: los ids de cliente del espejo, tal cual.
-      try {
-        return {
-          for (final c in await _db.allMirror('clientes'))
-            '${c['id'] ?? ''}'
-        }..remove('');
+        final c = await clientePorId(idNum);
+        if (c != null &&
+            (c['estado'] == 'activo' || c['estado'] == null)) {
+          return true;
+        }
       } catch (_) {
-        return <String>{};
+        // Respaldo: existencia en el espejo, tal cual.
+        try {
+          if (await clientePorId(idNum) != null) return true;
+        } catch (_) {}
       }
     }
+    try {
+      final det = await InvitadosService().detalle(objetivo);
+      if (det.id == objetivo && det.estado != 'convertido') {
+        return true;
+      }
+    } catch (_) {
+      // Sin invitado legible con ese id: no es conocido
+      // por esta vía (como cuando la lista venía sin él).
+    }
+    return false;
   }
 
   Future<void> _abrirBuscadorPersona() async {
