@@ -133,8 +133,11 @@ void main() {
         scrollable: find.byType(Scrollable).first);
     await jornadaDrenar(tester, vueltas: 4);
     // La frase del bloque de bloqueadas, junto a su fila.
+    // 1.48 (F2F-16, 108-03): el estado de revisión tiene un
+    // solo nombre en toda la app, «requiere revisión» — la
+    // frase dice «Las que requieren revisión…».
     expect(
-        find.text('Las que necesitan revisión no se '
+        find.text('Las que requieren revisión no se '
             'reintentarán solas.'),
         findsOneWidget);
     // Recientes no la repite: lo dice en una línea.
@@ -187,10 +190,17 @@ void main() {
         find.textContaining('Revisa las operaciones marcadas abajo'),
         findsNothing);
     // Con algo que mirar, la puerta es la tarjeta de la casa.
+    // 1.48 (FIX-SUITE, adjudicación (a)): la lista creció
+    // (panel por desenlace F3B-43) y la puerta, al pie, queda
+    // fuera de la ventana + caché al asentar: el censo se
+    // hace sobre el árbol entero (skipOffstage: false) — la
+    // puerta SIGUE siendo una Tarjeta (F2F-18 la unificó:
+    // un solo contenedor haya avisos o no).
     expect(
         find.ancestor(
-            of: find.text('Centro de sincronización'),
-            matching: find.byType(Tarjeta)),
+            of: find.text('Centro de sincronización',
+                skipOffstage: false),
+            matching: find.byType(Tarjeta, skipOffstage: false)),
         findsOneWidget);
     expect(tester.takeException(), isNull);
   });
