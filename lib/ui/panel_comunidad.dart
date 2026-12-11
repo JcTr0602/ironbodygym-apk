@@ -569,15 +569,39 @@ class _ComunidadPanelScreenState extends State<ComunidadPanelScreen> {
   /// su denominador, COM-24) y el buscador por
   /// nombre; debajo, la lista filtrada. Los conteos
   /// son de la lista COMPLETA (no del filtro).
-  Widget _listaConBuscador() {
-    final conteos = conteosComunidad(_perfiles);
-    final visibles =
-        filtrarPerfilesComunidad(_perfiles, _consulta);
+  /// 1.49 (A10-02·l): derivados de la lista de perfiles
+  /// (conteos, filtrados y nuevos) calculados al cambiar
+  /// `_perfiles` o `_consulta` y guardados en el estado —
+  /// antes se recalculaban enteros en cada build, y cada
+  /// tecla del buscador reconstruye la pantalla. La clave
+  /// es la IDENTIDAD de la lista (toda mutación de
+  /// perfiles la reasigna) más el texto de búsqueda.
+  List<PerfilComunidadAdmin>? _perfilesClaveDerivados;
+  String? _consultaClaveDerivados;
+  ({int conVitrina, int visibles, int ocultosPorTi})? _conteosDerivados;
+  List<PerfilComunidadAdmin> _visiblesDerivados = const [];
+  int _nuevosDerivados = 0;
+
+  void _asegurarDerivadosPerfiles() {
+    if (identical(_perfiles, _perfilesClaveDerivados) &&
+        _consulta == _consultaClaveDerivados) {
+      return;
+    }
+    _perfilesClaveDerivados = _perfiles;
+    _consultaClaveDerivados = _consulta;
+    _conteosDerivados = conteosComunidad(_perfiles);
+    _visiblesDerivados = filtrarPerfilesComunidad(_perfiles, _consulta);
     // Yunque B (YB-FLU-05): esNuevo compara instantes: el
     // instante real UTC, no la hora de pared habanera.
-    final nuevos = _perfiles
-        .where((p) => p.esNuevo(ahoraUtcReal()))
-        .length;
+    _nuevosDerivados =
+        _perfiles.where((p) => p.esNuevo(ahoraUtcReal())).length;
+  }
+
+  Widget _listaConBuscador() {
+    _asegurarDerivadosPerfiles();
+    final conteos = _conteosDerivados!;
+    final visibles = _visiblesDerivados;
+    final nuevos = _nuevosDerivados;
     // SL-10 G13-5: la cabecera va INTEGRADA en el scroll
     // (antes quedaba fija sobre la lista y empujaba la
     // primera tarjeta muy abajo en pantallas de 360 dp):
@@ -666,19 +690,23 @@ class _ComunidadPanelScreenState extends State<ComunidadPanelScreen> {
     }
     return RefrescoIron(
       onRefresh: _refrescarPanel,
-      child: ListView(
+      // 1.49 (A10-02·l): construcción perezosa — la
+      // cabecera es el ítem 0 y cada tarjeta se construye
+      // al entrar en pantalla (antes el ListView con
+      // hijos construía todas las tarjetas de la
+      // comunidad en cada build). El hueco horizontal de
+      // 16 y el aire superior de 8 de la primera tarjeta
+      // son los del Padding+Column anteriores.
+      child: ListView.builder(
         padding: const EdgeInsets.only(bottom: 24),
-        children: [
-          cabecera,
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
-            child: Column(
-              children: [
-                for (final p in visibles) _tarjeta(p),
-              ],
-            ),
-          ),
-        ],
+        itemCount: visibles.length + 1,
+        itemBuilder: (ctx, i) {
+          if (i == 0) return cabecera;
+          return Padding(
+            padding: EdgeInsets.fromLTRB(16, i == 1 ? 8 : 0, 16, 0),
+            child: _tarjeta(visibles[i - 1]),
+          );
+        },
       ),
     );
   }
