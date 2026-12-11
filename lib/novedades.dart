@@ -16,6 +16,23 @@ class Novedad {
 }
 
 const novedades = [
+  Novedad('1.48.0', [
+    'La pantalla principal ya no se queda en blanco al deslizar: el contenido sigue a la vista y la barra de acciones se compacta y se expande sin fallos',
+    'Los adelantos quedan bien atados: un adelanto mal etiquetado ya no borra la deuda real de un entrenador',
+    'El arqueo cuadra de verdad: fuera el doble conteo que dejaba la caja «cuadrada» sin estarlo, y no se puede entregar 0 habiendo pendiente',
+    'Al confirmar una entrega o una recogida, las cifras quedan congeladas tal como las viste: persona, importe y cómo queda cada cosa',
+    'Cada cobro y cada venta dice su método —efectivo o transferencia— en el movimiento, en Por cobrar y en los recibos',
+    'Los precios son siempre los vigentes: ninguna vía cobra ya con tarifas viejas guardadas',
+    'Al cobrar, los periodos de 2 y 3 meses se eligen directos, sin pasar por un segundo selector',
+    'Cambiar el rol de un usuario ya surte efecto de verdad, con confirmación para bloquear, desbloquear y forzar cierre',
+    'La sincronización dice la verdad: «al día» solo cuando está comprobado, y cada fallo sale primero con su motivo en llano y su acción',
+    'La ficha del cliente enseña cada sección con su estado real —cargando, datos o error— en vez de ceros que parecen verdad',
+    'El PIN de acceso de un cliente nunca se pierde: se enseña aunque la recarga de la ficha falle',
+    'Verificar una marca ya no es un toque a ciegas: la confirmación nombra ejercicio, peso y fecha antes de avalarla',
+    'En Invitados y Plus se deciden todos los reportes pendientes, uno a uno, y el «Decidido hoy» cuenta solo lo decidido de verdad',
+    'Tocar un aviso de WhatsApp abre su detalle completo: por qué salió, a quién va y el mensaje exacto que se enviará',
+    'Turnos con la cobertura de hoy desde una sola fuente, y el cierre de turno nombra el turno que se está cerrando',
+  ]),
   Novedad('1.47.0', [
     'La comprobación de actualizaciones ya no se queda en «Buscando…»: toda comprobación termina, y si falla lo dice en llano con su botón de reintentar; «Estás al día» solo sale cuando la comprobación respondió de verdad',
     'Descargar una actualización se ve en un anillo grande con el avance dentro: el porcentaje, lo bajado, la velocidad y el tiempo que queda; si la red se queda muda, la pantalla lo dice —«Esperando red…»— en vez de congelar la última cifra',
