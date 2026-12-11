@@ -245,7 +245,12 @@ void main() {
       await tester.tapAt(tester.getCenter(fila));
       expect(await _esperarTexto(tester, 'Sincronizada'), isTrue,
           reason: 'el diálogo de detalle enseña el estado de la op');
-      expect(find.textContaining('Actor:'), findsOneWidget);
+      // 1.48 (F3B-50): el detalle de la op cierra con
+      // persona/fecha/destino y el actor se rotula
+      // «Persona:» (antes «Actor:»).
+      expect(find.textContaining('Persona:'), findsOneWidget,
+          reason: 'F3B-50: el actor del detalle se rotula '
+              '«Persona:»');
       expect(tester.takeException(), isNull);
     });
   });

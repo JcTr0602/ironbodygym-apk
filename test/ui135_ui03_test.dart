@@ -80,8 +80,23 @@ void main() {
     expect(find.byType(CustomPaint), findsWidgets);
     // Tocar sobre el gráfico selecciona un punto: la
     // línea de ayuda cambia a fecha · valor.
-    final gesto = find.descendant(
-      of: find.byType(GraficoMetricaGestion),
+    // 1.48 (F3B-37): el gráfico ganó el desplegable
+    // «Datos (n)» (ExpansionTile), cuya cabecera trae su
+    // propio GestureDetector: ya no hay un único detector
+    // bajo el widget, y bajo el widget hay además otro
+    // CustomPaint ajeno al trazado. El detector que
+    // selecciona puntos es el ancestro del CustomPaint
+    // que lleva el painter del gráfico (se le reconoce
+    // por el tipo de su painter, no por orden en el
+    // árbol).
+    final gesto = find.ancestor(
+      of: find.descendant(
+        of: find.byType(GraficoMetricaGestion),
+        matching: find.byWidgetPredicate((w) =>
+            w is CustomPaint &&
+            '${w.painter.runtimeType}'
+                .contains('GraficoMetricaGestionPainter')),
+      ),
       matching: find.byType(GestureDetector),
     );
     await t.tapAt(t.getCenter(gesto));

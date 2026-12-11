@@ -212,9 +212,17 @@ void main() {
   group('D1 · UI130-03 la marca como texto (fuente)', () {
     test('los sitios migrados piden textoNaranja', () {
       final sup = File('lib/ui/suplementos.dart').readAsStringSync();
+      // 1.48 (F3B-12, ADJ_F3_AREA): UNA sola SuplementoCard
+      // para lista, rejilla y «Más vendidos» — el precio se
+      // pide UNA vez en la fuente (textoNaranja) y esa única
+      // tarjeta es la que pinta en las dos superficies de
+      // antes (mini-top y fila). El pin baja de ≥2 a ≥1: lo
+      // que se garantiza es que el precio de la tarjeta única
+      // sigue pidiendo el token de marca como texto.
       expect('AppColores.textoNaranja(context)'.allMatches(sup).length,
-          greaterThanOrEqualTo(2),
-          reason: 'los dos precios (mini-top y fila)');
+          greaterThanOrEqualTo(1),
+          reason: 'el precio de la SuplementoCard única '
+              '(F3B-12) pide textoNaranja');
       final gym = File('lib/ui/gympedia.dart').readAsStringSync();
       expect(gym, contains('AppColores.textoNaranja(context)'));
       expect(gym, isNot(contains('color: AppColores.naranja')),

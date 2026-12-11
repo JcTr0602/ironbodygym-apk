@@ -4038,16 +4038,24 @@ class _DialogoVentaServicioState extends State<_DialogoVentaServicio> {
                     : null,
                 icon: const Icon(Icons.add_circle_outline_rounded),
               ),
-              const Spacer(),
-              Text(
-                esCasa
-                    ? 'Sin cobro'
-                    : '= ${fmtMonto(precioUnit * cantidad)} CUP',
-                style: AppTexto.subtitulo.copyWith(
-                    fontWeight: FontWeight.bold,
-                    fontFeatures: const [
-                      FontFeature.tabularFigures()
-                    ]),
+              // FIX-SUITE 1.48 (b): el total va en Expanded,
+              // no tras un Spacer — F3B-09 lo pegó al stepper
+              // y a 360 dp con la fuente ×1.3 la fila pedía
+              // 162 px más de los que el diálogo tiene: el
+              // total cede y se parte en dos líneas pegado a
+              // la derecha antes que desbordar la fila.
+              Expanded(
+                child: Text(
+                  esCasa
+                      ? 'Sin cobro'
+                      : '= ${fmtMonto(precioUnit * cantidad)} CUP',
+                  textAlign: TextAlign.right,
+                  style: AppTexto.subtitulo.copyWith(
+                      fontWeight: FontWeight.bold,
+                      fontFeatures: const [
+                        FontFeature.tabularFigures()
+                      ]),
+                ),
               ),
             ],
           ),

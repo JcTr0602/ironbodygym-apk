@@ -283,6 +283,14 @@ void main() {
       home: const HubTurnosScreen(),
     ));
     await _drenar(tester);
+    // 1.48 (FIX-SUITE, adjudicación (a)): F3B-16 convirtió
+    // la semana en filas de día y «Mi turno» queda por
+    // debajo de la zona que el ListView construye sin
+    // desplazar; se baja hasta el botón como haría el
+    // entrenador con el dedo antes de juzgar su presencia.
+    await tester.scrollUntilVisible(find.text('Abrir turno'), 500,
+        scrollable: find.byType(Scrollable).first);
+    await _drenar(tester, vueltas: 4, ms: 60);
     final boton = find.text('Abrir turno');
     expect(boton, findsOneWidget);
     await tester.ensureVisible(boton);

@@ -24,6 +24,18 @@
 /// cuenta: ya no se busca la causa como descendiente
 /// del pliegue, sino en la pantalla entera, y se afirma
 /// que dentro del pliegue ya no vive.
+///
+/// 1.48 (FIX-SUITE, adjudicación (a)): los conteos de
+/// pantalla entera se hacen con skipOffstage: false. El
+/// panel por desenlace de F3B-43 alargó la lista y, al
+/// desplazar hasta el pliegue, el héroe (que es quien dice
+/// la causa, una sola vez, como subtítulo) sale de la
+/// ventana + caché del ListView: con el skipOffstage de
+/// siempre el finder lo daba por ausente (0 apariciones)
+/// aunque el árbol lo contiene exactamente una vez —
+/// verificado contra el árbol de widgets. El invariante
+/// (la causa se dice UNA vez en la pantalla) no cambia;
+/// cambia el censo: se cuenta el árbol entero.
 library;
 
 import 'dart:convert';
@@ -201,13 +213,14 @@ void main() {
     // diciendo el error como subtítulo (sin fallidos ni
     // limbo, como en esta siembra), la banda ni siquiera
     // se pinta: la causa vive una sola vez, en el héroe.
-    expect(find.textContaining('se detuvo al agotar su presupuesto'),
+    expect(find.textContaining('se detuvo al agotar su presupuesto',
+            skipOffstage: false),
         findsOneWidget,
         reason: 'la causa se dice una sola vez en la pantalla');
     expect(_enPanel('se detuvo al agotar su presupuesto'),
         findsNothing,
         reason: 'la causa ya no vive dentro del pliegue (GD-03)');
-    expect(find.textContaining('· 13:56'), findsOneWidget,
+    expect(find.textContaining('· 13:56', skipOffstage: false), findsOneWidget,
         reason: 'ni la hora de la causa se duplica');
     expect(_enPanel('· 13:56'), findsNothing);
     await tester.pumpWidget(const SizedBox());
@@ -231,7 +244,8 @@ void main() {
     // 1.39 (GD-03): la causa compuesta vive una sola vez
     // en la pantalla — en el subtítulo del héroe con esta
     // siembra — y ya no dentro del pliegue.
-    expect(find.textContaining('no se pudo completar'),
+    expect(find.textContaining('no se pudo completar',
+            skipOffstage: false),
         findsOneWidget,
         reason: 'la causa compuesta de la bajada se dice '
             'una sola vez en la pantalla');
@@ -297,13 +311,14 @@ void main() {
     // 1.39 (GD-03): la causa, una sola vez en la
     // pantalla (el subtítulo del héroe con esta siembra)
     // y ninguna dentro del pliegue.
-    expect(find.textContaining('se detuvo al agotar su presupuesto'),
+    expect(find.textContaining('se detuvo al agotar su presupuesto',
+            skipOffstage: false),
         findsOneWidget,
         reason: 'la causa, una sola vez en la pantalla');
     expect(_enPanel('se detuvo al agotar su presupuesto'),
         findsNothing,
         reason: 'la causa ya no vive dentro del pliegue (GD-03)');
-    expect(find.textContaining('· 13:56'), findsOneWidget,
+    expect(find.textContaining('· 13:56', skipOffstage: false), findsOneWidget,
         reason: 'ni la hora se duplica con pendientes');
     expect(_enPanel('· 13:56'), findsNothing);
     await tester.pumpWidget(const SizedBox());

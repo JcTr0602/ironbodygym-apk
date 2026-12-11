@@ -255,8 +255,15 @@ void main() {
       // de la vigente.
       expect(find.text('Cerrar ahora'), findsOneWidget);
       // La cerrada anuncia su duración REAL.
-      expect(find.text('4 días'), findsOneWidget);
-      expect(find.text('20 días'), findsNothing);
+      // 1.48 (F3B-47): el historial usa la plantilla
+      // compartida FilaCongelacion (64 dp) y la duración va
+      // DENTRO del subtítulo compuesto («Estado: … · fechas
+      // · 4 días»), no como chip de texto exacto: el anuncio
+      // se busca por contenido, no por texto entero.
+      expect(find.textContaining('4 días'), findsOneWidget,
+          reason: 'F3B-47: la duración real se anuncia en el '
+              'subtítulo de la fila del historial');
+      expect(find.textContaining('20 días'), findsNothing);
       expect(find.text('Cerrada G9'), findsOneWidget);
       expect(find.text('Materializada G9'), findsOneWidget);
       await jornadaCerrarCascara(tester);

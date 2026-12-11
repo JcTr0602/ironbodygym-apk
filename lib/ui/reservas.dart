@@ -2247,7 +2247,14 @@ class TarjetaReserva extends StatelessWidget {
                                 ? AppColores.alerta
                                 : AppColores.textoSecundario(context)),
                         const SizedBox(width: 4),
-                        Text(
+                        // FIX-SUITE 1.48 (b): la línea es un
+                        // Row y el texto, alargado por la
+                        // fecha absoluta de P-GES-56, desbordaba
+                        // la tarjeta (102 px a 420 dp): el texto
+                        // va en Expanded y parte dentro de la
+                        // tarjeta, no fuera.
+                        Expanded(
+                            child: Text(
                             // P-GES-56: el vencimiento lleva su
                             // FECHA ABSOLUTA junto al relativo —
                             // «vence en 2 d» sin decir qué día es
@@ -2257,7 +2264,7 @@ class TarjetaReserva extends StatelessWidget {
                             style: AppTexto.secundario.copyWith(
                                 color: venceProntoReserva(r, ahora)
                                     ? AppColores.alerta
-                                    : null)),
+                                    : null))),
                       ],
                     ),
                   ),
@@ -2402,15 +2409,22 @@ class TarjetaReserva extends StatelessWidget {
                     ),
                   ),
                 if (reservada && !bloqueada && !r.apartadoVencido(ahora))
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.end,
+                  // FIX-SUITE 1.48 (b): la fila de acciones
+                  // como Wrap — en Row, «Cancelar» + «Cobrar»
+                  // desbordaban la tarjeta estrecha de la
+                  // bandeja (37 px a 420 dp); el Wrap los
+                  // parte a otra línea si no caben, alineados
+                  // al final como mandaba el Row.
+                  Wrap(
+                    alignment: WrapAlignment.end,
+                    spacing: 8,
+                    runSpacing: 8,
                     children: [
                       OutlinedButton.icon(
                         onPressed: onCancelar,
                         icon: const Icon(Icons.undo_rounded, size: 18),
                         label: const Text('Cancelar'),
                       ),
-                      const SizedBox(width: 8),
                       FilledButton.icon(
                         // VIT-IMPL-7: sin producto en el
                         // catálogo, cobrar está deshabilitado

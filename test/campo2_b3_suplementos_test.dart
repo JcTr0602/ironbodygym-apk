@@ -78,14 +78,32 @@ void main() {
         const Offset(0, -600),
         1200);
     await tester.pumpAndSettle();
-    expect(find.text('Buscar suplemento…'), findsNothing,
-        reason: 'al scrollear, la cabecera cede su alto a '
-            'la lista');
+    // 1.48 (F3B-12, ADJ_F3_AREA): al plegar ya no queda el
+    // vacío — queda la cabecera MINI pegajosa con el MISMO
+    // buscador, la categoría vigente y el contador, para
+    // seguir filtrando sin volver arriba. Lo que cede su
+    // alto a la lista es la cabecera COMPLETA (promo y
+    // chips de categoría): el buscador sigue visible, los
+    // ChoiceChip de la cabecera completa ya no están.
+    expect(find.text('Buscar suplemento…'), findsOneWidget,
+        reason: 'F3B-12: el buscador vive también en la '
+            'cabecera mini pegajosa');
+    expect(find.byType(ChoiceChip), findsNothing,
+        reason: 'al scrollear, la cabecera completa cede '
+            'su alto a la lista (queda solo la mini)');
 
     // Seguir bajando hasta el final: ahí cierra «Más
     // vendidos», dentro del scroll.
+    // 1.48 (F3B-12): la propia sección «Más vendidos»
+    // trae su carrusel horizontal (otro Scrollable en el
+    // árbol): el `Scrollable.first` a secas ya no denota
+    // la lista vertical y el desplazamiento caía sobre
+    // el carrusel. Se acota al scrollable del
+    // CustomScrollView, que es el que baja el catálogo.
     await tester.scrollUntilVisible(find.text('Más vendidos'), 300,
-        scrollable: find.byType(Scrollable).first);
+        scrollable: find.descendant(
+            of: find.byType(CustomScrollView).first,
+            matching: find.byType(Scrollable)));
     await tester.pumpAndSettle();
     expect(find.text('Más vendidos'), findsOneWidget);
 
@@ -97,5 +115,9 @@ void main() {
         1200);
     await tester.pumpAndSettle();
     expect(find.text('Buscar suplemento…'), findsOneWidget);
+    // F3B-12: al subir vuelve la cabecera COMPLETA (los
+    // chips de categoría reaparecen), no solo la mini.
+    expect(find.byType(ChoiceChip), findsWidgets,
+        reason: 'al subir, la cabecera completa vuelve');
   });
 }

@@ -334,6 +334,15 @@ void main() {
       await tester.scrollUntilVisible(
           find.text('Panel del dueño'), 120,
           scrollable: find.byType(Scrollable).first);
+      // 1.48 (F2A, ficha): el contenido de la ficha creció
+      // y «Panel del dueño» queda justo bajo la barra fija
+      // de Cobrar al parar el scrollUntilVisible: el toque
+      // lo caza la barra. Se sube un tramo más antes de
+      // tocar — la misma salida que este test ya usa abajo
+      // para «Regalar mensualidad» (trampa de cortesia_136).
+      await tester.drag(
+          find.byType(Scrollable).first, const Offset(0, -200));
+      await jornadaDrenar(tester, vueltas: 24, ms: 100);
       await tester.tap(find.text('Panel del dueño'));
       await jornadaDrenar(tester, vueltas: 24, ms: 100);
       await tester.scrollUntilVisible(

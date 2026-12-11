@@ -864,9 +864,17 @@ void main() {
       addTearDown(tester.view.reset);
       await tester.pumpWidget(
           const MaterialApp(home: HubTurnosScreen()));
-      expect(await _esperarTexto(tester, 'Lo programado'), isTrue,
-          reason: 'la leyenda distingue lo real de lo '
-              'programado');
+      // 1.48 (F3B-16, ADJ_F3_AREA): la leyenda de la semana
+      // solo nombra los términos PRESENTES esa semana. Con
+      // la semana vacía de esta siembra, el término presente
+      // es «Sin asignar» y «Lo programado» no se pinta (en
+      // la rejilla vieja la leyenda era fija y completa).
+      expect(await _esperarTexto(tester, 'Sin asignar'), isTrue,
+          reason: 'F3B-16: la leyenda nombra el término '
+              'presente en la semana vacía');
+      expect(find.text('Lo programado'), findsNothing,
+          reason: 'F3B-16: sin nada programado esta semana, '
+              'la leyenda no lo nombra');
       expect(await _esperarTexto(tester, 'Comprobar'), isTrue,
           reason: 'la comprobación a demanda vive en el hub '
               'del entrenador');

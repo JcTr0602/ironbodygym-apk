@@ -458,8 +458,25 @@ void main() {
           reason: 'la hoja se cerró al elegir');
       expect(find.text('Al fallo'), findsOneWidget,
           reason: 'la pastilla de la serie 1 ya dice el nombre completo');
-      expect(find.text('Normal'), findsNWidgets(2),
-          reason: 'solo cambió la serie tocada (quedan las otras dos)');
+      // 1.48 (F3B-20): el formulario es un ACORDEÓN — un
+      // solo ejercicio desplegado; las series del ejercicio
+      // plegado no están en el árbol. En el desplegado queda
+      // UNA «Normal» (su otra serie): la tocada cambió y la
+      // de al lado no.
+      expect(find.text('Normal'), findsNWidgets(1),
+          reason: 'F3B-20: en el ejercicio desplegado solo '
+              'queda la «Normal» no tocada');
+      // Y la del ejercicio plegado sigue intacta: se
+      // despliega tocando su cabecera y su serie conserva
+      // el tipo.
+      await tester.tap(find.textContaining('Sentadilla con barra'));
+      await tester.pumpAndSettle();
+      expect(find.text('Normal'), findsNWidgets(1),
+          reason: 'la serie de la sentadilla no se tocó: '
+              'sigue «Normal» al desplegarla');
+      expect(find.text('Al fallo'), findsNothing,
+          reason: 'el «Al fallo» era solo de la serie tocada '
+              '(su tarjeta se plegó con el acordeón)');
     });
 
     testWidgets('quitar un ejercicio ofrece Deshacer y deshacer lo '
@@ -503,10 +520,14 @@ void main() {
           home: FormularioRutinaScreen(rutina: _rutinaDos())));
       await tester.pump();
       await tester.pump();
+      // 1.48 (F3B-20): la tarjeta plegada del acordeón
+      // titula «<nombre> · N serie(s)» en un solo Text: el
+      // nombre del ejercicio plegado se busca por contenido.
       final antesPress =
           tester.getTopLeft(find.text('Press banca plano')).dy;
-      final antesSentadilla =
-          tester.getTopLeft(find.text('Sentadilla con barra')).dy;
+      final antesSentadilla = tester
+          .getTopLeft(find.textContaining('Sentadilla con barra'))
+          .dy;
       expect(antesPress, lessThan(antesSentadilla));
 
       final asa = find.byIcon(Icons.drag_handle_rounded).first;
@@ -520,10 +541,16 @@ void main() {
       await gesto.up();
       await tester.pumpAndSettle();
 
-      final despuesPress =
-          tester.getTopLeft(find.text('Press banca plano')).dy;
-      final despuesSentadilla =
-          tester.getTopLeft(find.text('Sentadilla con barra')).dy;
+      // F3B-20: tras reordenar, la sentadilla queda
+      // desplegada (es la primera: el acordeón abre la
+      // primera salvo elección) y el press pasa a cabecera
+      // compuesta; ambos se buscan por contenido.
+      final despuesPress = tester
+          .getTopLeft(find.textContaining('Press banca plano'))
+          .dy;
+      final despuesSentadilla = tester
+          .getTopLeft(find.textContaining('Sentadilla con barra'))
+          .dy;
       expect(despuesSentadilla, lessThan(despuesPress),
           reason: 'la sentadilla subió al primer puesto');
     });
