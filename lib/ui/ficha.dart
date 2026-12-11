@@ -1913,15 +1913,36 @@ class _FichaScreenState extends State<FichaScreen> {
       // Argón Clientes #6: también las ventas FIADAS a este
       // cliente (fiado_cliente_id sin cliente_id): el Estado
       // de cuenta sí las muestra y la ficha las escondía.
-      final rows = await db.rawQuery('''
+      // 1.49 (A6a-02): la consulta única con OR obligaba a
+      // SQLite a escanear la tabla entera (el OR entre dos
+      // json_extract impide usar el índice de expresión
+      // idx_ventas_cliente). Ahora son DOS consultas de un
+      // solo predicado —la de cliente_id sí va por el índice—
+      // y la fusión reproduce el resultado de antes: mismo
+      // conjunto (la rama de fiado excluye las filas ya
+      // traídas por cliente_id, como el OR no duplicaba),
+      // mismo orden (fecha del JSON descendente, con la
+      // fecha ausente primero, como en SQLite DESC) y mismo
+      // límite aplicado al conjunto ya ordenado.
+      Future<List<Map<String, Object?>>> rama(
+              String condicion, List<Object?> args) =>
+          db.rawQuery('''
         SELECT id, data FROM ventas_suplementos
-        WHERE (json_extract(data, '\$.cliente_id') = ?
-          OR json_extract(data, '\$.fiado_cliente_id') = ?)
+        WHERE $condicion
           AND json_extract(data, '\$.anulado') IS NULL
         ORDER BY json_extract(data, '\$.fecha') DESC
         LIMIT $limite
-      ''', [clienteId, clienteId]);
-      return rows.map((r) {
+      ''', args);
+      final rows = [
+        ...await rama(
+            "json_extract(data, '\$.cliente_id') = ?", [clienteId]),
+        ...await rama(
+            "json_extract(data, '\$.fiado_cliente_id') = ? "
+            "AND (json_extract(data, '\$.cliente_id') IS NULL "
+            "OR json_extract(data, '\$.cliente_id') != ?)",
+            [clienteId, clienteId]),
+      ];
+      final lista = rows.map((r) {
         try {
           final data = jsonDecode(r['data'] as String) as Map<String, dynamic>;
           return {
