@@ -27,10 +27,20 @@ void main() {
           reason: 'la altura fija de 34 no vuelve');
     });
     test('la caja del día encoge su cifra con FittedBox', () {
-      final t = _tramo(s, 'Widget _celdaDia(', 900);
-      expect(t.contains('FittedBox'), isTrue);
-      expect(t.contains('width: 36'), isTrue,
-          reason: 'la rejilla semanal conserva sus 36 dp');
+      // 1.48 (F3B-16, ADJ_F3_AREA): la rejilla semanal de
+      // celdas de 36 dp con FittedBox se jubiló — la semana
+      // son 7 FILAS de día con ranuras ≥56 dp y nombre
+      // completo. La garantía de UI136-08 (la cifra/texto no
+      // se corta con la escala de letra) se re-apunta al
+      // mecanismo nuevo: ranura de altura mínima 56 que crece
+      // con el contenido, sin caja fija de 36.
+      final t = _tramo(s, 'Widget _filaDiaSemana(', 5200);
+      expect(t.contains('minHeight: 56'), isTrue,
+          reason: 'la ranura del día nace de 56 dp y crece '
+              'con la escala de letra (F3B-16)');
+      expect(t.contains('width: 36'), isFalse,
+          reason: 'la caja fija de 36 dp de la rejilla vieja '
+              'se fue con F3B-16');
     });
   });
 
