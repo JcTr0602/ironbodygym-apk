@@ -250,6 +250,12 @@ class _SeccionFotoPersonalState extends State<SeccionFotoPersonal> {
                     height: 180,
                     width: double.infinity,
                     fit: BoxFit.cover,
+                    // 1.49 (A6b-04): decodificación acotada al
+                    // ancho físico de pantalla (la miniatura
+                    // nunca pinta más ancha que eso).
+                    cacheWidth: (MediaQuery.sizeOf(context).width *
+                            MediaQuery.devicePixelRatioOf(context))
+                        .round(),
                     errorBuilder: (_, __, ___) => Container(
                           height: 180,
                           width: double.infinity,
@@ -290,6 +296,11 @@ class _SeccionFotoPersonalState extends State<SeccionFotoPersonal> {
                 borderRadius: BorderRadius.circular(AppRadio.lg),
                 child: Image.file(f,
                     fit: BoxFit.contain,
+                    // 1.49 (A6b-04): el visor no pinta más ancho
+                    // que la pantalla física.
+                    cacheWidth: (MediaQuery.sizeOf(ctx).width *
+                            MediaQuery.devicePixelRatioOf(ctx))
+                        .round(),
                     errorBuilder: (_, __, ___) => Container(
                           padding: const EdgeInsets.all(AppEspacio.lg),
                           decoration: BoxDecoration(
@@ -440,6 +451,13 @@ class _SeccionFotoPersonalState extends State<SeccionFotoPersonal> {
                         height: 180,
                         width: double.infinity,
                         fit: BoxFit.cover,
+                        // 1.49 (A6b-04): acotada como su gemela
+                        // del par (180 dp, ancho de pantalla).
+                        cacheWidth:
+                            (MediaQuery.sizeOf(context).width *
+                                    MediaQuery.devicePixelRatioOf(
+                                        context))
+                                .round(),
                         errorBuilder: (_, __, ___) => Container(
                               height: 180,
                               width: double.infinity,
