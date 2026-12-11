@@ -222,30 +222,42 @@ class _DetalleEntrenadorScreenState extends State<DetalleEntrenadorScreen> {
     // v1.3.4 (ítem 2): columna `fecha` indexada en vez de allMirror;
     // trae desde el inicio del período anterior (los filtros enRango /
     // enAnterior se aplican en Dart como antes).
-    final pagos =
-        await LocalDb.instance.pagosDesde(_iso(inicioAnterior));
     // Argón 1.25 (menor): el detalle debe cuadrar con
     // comparativaEntrenadores — fuera los pagos cuya
     // anulación sigue en cola y los de Cuentas a la
     // Casa (antes sumaban aquí y no allí).
-    final anuladosCola =
-        await LocalDb.instance.pagosAnuladosEnCola();
-    final casasDetalle = await LocalDb.instance.idsCuentasCasa();
     // 1.39 G8-01: eliminados y cuentas de prueba fuera del
     // detalle (cobros e inscripciones), y cruce con las
     // liquidaciones para no pintar como pendiente lo ya
     // liquidado aunque el espejo aún no traiga entregado=1.
-    final eliminadosDetalle =
-        await LocalDb.instance.idsClientesEliminados();
-    final diarios = await LocalDb.instance.allMirror('pagos_diarios');
-    final clientes = await LocalDb.instance.allMirror('clientes');
+    // 1.49 (A9f-02): las lecturas son independientes y se
+    // lanzan JUNTAS en vez de pagarse en serie en cada cambio
+    // de filtro; y los diarios se leen POR RANGO desde el
+    // inicio del período anterior — el bucle solo consume
+    // filas de ahí en adelante ('9999-12-31' = sin techo,
+    // como el enRango de hoy, que no acota por arriba) — en
+    // vez del espejo entero de pagos_diarios.
+    final fPagos = LocalDb.instance.pagosDesde(_iso(inicioAnterior));
+    final fAnulados = LocalDb.instance.pagosAnuladosEnCola();
+    final fCasas = LocalDb.instance.idsCuentasCasa();
+    final fEliminados = LocalDb.instance.idsClientesEliminados();
+    final fDiarios = LocalDb.instance.mirrorPorFecha(
+        'pagos_diarios', 'fecha', _iso(inicioAnterior), '9999-12-31');
+    final fClientes = LocalDb.instance.allMirror('clientes');
+    final fCubiertos = miTid == null
+        ? Future.value(const <String>{})
+        : idsLiquidados(miTid);
+    final pagos = await fPagos;
+    final anuladosCola = await fAnulados;
+    final casasDetalle = await fCasas;
+    final eliminadosDetalle = await fEliminados;
+    final diarios = await fDiarios;
+    final clientes = await fClientes;
     final pruebaDetalle = <int>{
       for (final c in clientes)
         if (esClienteDePrueba(c)) (c['id'] as num?)?.toInt() ?? -1,
     }..remove(-1);
-    final cubiertosDetalle = miTid == null
-        ? const <String>{}
-        : await idsLiquidados(miTid);
+    final cubiertosDetalle = await fCubiertos;
     final cobradorEsDueno =
         miTid != null && AuthService.esDelDueno(miTid);
     final nombrePorId = <int, String>{};
