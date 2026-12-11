@@ -107,8 +107,14 @@ void main() {
       // nacer de mensajeErrorAmable, de un literal amable o
       // de null. Un `_error = e.toString()` o `_error = '$e'`
       // pintaría el crudo sin contener el literal histórico.
+      // 1.48 (F3B-08): la vista previa ganó la comparación
+      // `_error == null` (la TabBar solo se pinta sin error);
+      // la regex original la leía como asignación y arrastraba
+      // medio archivo como «lado derecho». Se excluye `==` con
+      // lookahead: el invariante (toda ASIGNACIÓN pasa por el
+      // traductor amable) queda intacto.
       final asignaciones =
-          RegExp(r'_error\s*=\s*([^;]+);').allMatches(s);
+          RegExp(r'_error\s*=(?!=)\s*([^;]+);').allMatches(s);
       expect(asignaciones, isNotEmpty,
           reason: 'control: la pantalla sí asigna su error');
       for (final m in asignaciones) {
