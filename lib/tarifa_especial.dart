@@ -144,15 +144,24 @@ List<Map<String, dynamic>> fusionarTarifasEspeciales(
 }
 
 /// PURO (testeable sin BD): aplica las ops pendientes de tarifas
-/// SOBRE la fusión local+espejo. La comparación por ts protege el
-/// cambio local frente al espejo VIEJO, pero si el espejo trae una
-/// fila más reciente para el mismo id (cambio de otro teléfono
-/// aplicado en el servidor después del cambio local), taparía el
-/// cambio local aún sin subir. La op en cola tapa al espejo: un
-/// upsert pendiente impone sus valores y activa la fila; un revoke
-/// pendiente la inactiva. Al subir la op, el espejo corregido baja
-/// y el overlay deja de ser necesario (la op ya no está pendiente).
-/// Mismo patrón que los bonos («la op pendiente lo tapa»).
+/// SOBRE la fusión local+espejo. La op en cola tapa a la fusión
+/// de SU momento: un upsert pendiente impone sus valores y un
+/// revoke pendiente inactiva la fila. Al subir la op, el espejo
+/// corregido baja y el overlay deja de ser necesario (la op ya
+/// no está pendiente). Mismo patrón que los bonos («la op
+/// pendiente lo tapa»).
+///
+/// DIN2-5-12 (1.49): con GUARDA DE FRESCURA — si la fila
+/// fusionada trae un `actualizada_ts` POSTERIOR a la creación
+/// de la op (`creada_ts`), esa fila ya no es «el espejo viejo»:
+/// es un cambio MÁS NUEVO aplicado en el servidor (p. ej. el
+/// dueño subió la especial en otro teléfono y sincronizó) y la
+/// op pendiente es la vieja. Imponerla tapaba el espejo nuevo
+/// y este teléfono seguía cobrando el importe viejo hasta que
+/// alguien detectara el conflicto. La op sin `creada_ts`
+/// utilizable conserva el comportamiento anterior (no hay con
+/// qué comparar). La pata de servidor (si la op vieja pisa al
+/// aplicarse) queda fuera de este árbol.
 List<Map<String, dynamic>> aplicarOpsPendientesTarifas(
     List<Map<String, dynamic>> fusionadas,
     List<Map<String, dynamic>> ops) {
@@ -190,6 +199,15 @@ List<Map<String, dynamic>> aplicarOpsPendientesTarifas(
     }
     final id = '${p['id'] ?? ''}';
     if (id.isEmpty) continue;
+    // DIN2-5-12: guarda de frescura — la fila fusionada más
+    // nueva que la op manda; la op vieja no la tapa.
+    final filaPrevia = porId[id];
+    final tsOp = '${op['creada_ts'] ?? ''}';
+    if (filaPrevia != null &&
+        tsOp.isNotEmpty &&
+        cmpTsTarifa(filaPrevia['actualizada_ts'], tsOp) > 0) {
+      continue;
+    }
     if (tipo == 'revoke_tarifa_especial') {
       final f = porId[id];
       if (f != null) f['activa'] = 0;
