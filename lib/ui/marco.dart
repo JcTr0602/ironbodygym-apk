@@ -884,7 +884,23 @@ class DockMostrador extends StatelessWidget {
           child: ConstrainedBox(
             constraints: const BoxConstraints(minHeight: 48),
             child: Row(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
+              // FIX-BANCO 1.48: NUNCA stretch aquí. El Dock
+              // vive dentro de un AnimatedSize (el gesto de
+              // compactado de F3H-07 en el Mostrador) y al
+              // animar, AnimatedSize MIDE al hijo con alto
+              // SIN LÍMITE (h = ∞) para conocer su tamaño
+              // natural: con stretch, la fila pasaba ese
+              // alto infinito TAL CUAL al Material de
+              // «Cobrar» (RenderPhysicalShape) y el layout
+              // entero del pilar reventaba («BoxConstraints
+              // forces an infinite height») — la Principal
+              // quedaba en blanco al primer scroll que
+              // cruzaba el umbral de compactado y no se
+              // recuperaba (banco Android real, 2026-12-11).
+              // Con center, la pastilla conserva su alto
+              // intrínseco (~57 dp, ≥ el suelo de 48) tanto
+              // al medir sin límite como ya asentada.
+              crossAxisAlignment: CrossAxisAlignment.center,
               children: [
                 accion('dock-cobrar', Icons.payments_rounded, 'Cobrar',
                     onCobrar,
