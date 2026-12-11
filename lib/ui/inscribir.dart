@@ -236,14 +236,15 @@ class _InscribirScreenState extends State<InscribirScreen> {
     // un intento a medias, el reintento continúa ESE intento
     // con su mismo uuid en vez de nacer otro alta).
     _restaurarIntentoInscripcion();
-    // 1.25 T61: la barra de pasos y el resumen en vivo
-    // (T60) se refrescan al teclear nombre/teléfono.
-    _nombre.addListener(_refrescar);
-    _telefono.addListener(_refrescar);
-    // SL-3 (G02-1): días y monto del personalizado también
-    // alimentan la barra de pasos (su estado sale de ellos).
-    _dias.addListener(_refrescar);
-    _monto.addListener(_refrescar);
+    // 1.25 T61 + SL-3 (G02-1): la barra de pasos y el resumen
+    // en vivo (T60) se refrescan al teclear nombre/teléfono/
+    // días/monto. 1.49 (A6d-01): ya NO con un setState global
+    // por tecla (reconstruía TODO el formulario, con su
+    // FutureBuilder y su Image.file, por cada pulsación):
+    // los únicos sitios que leen esos controladores al
+    // pintar —la línea de progreso, el resumen en vivo y el
+    // aviso de invitado por teléfono— se suscriben ellos
+    // mismos con ListenableBuilder (ver build).
     _carnet.addListener(_actualizarEsMenor);
     // Q5 (cola 1.20): el aviso «parece teléfono» depende de
     // AMBOS campos: también se recalcula al teclear el
@@ -1176,12 +1177,12 @@ class _InscribirScreenState extends State<InscribirScreen> {
     };
   }
 
-  /// 1.25 T61: refresco ligero de la barra de pasos y
-  /// el resumen al teclear (los controladores no llaman
-  /// setState por sí solos).
-  void _refrescar() {
-    if (mounted) setState(() {});
-  }
+  /// 1.49 (A6d-01): los controladores que alimentan la
+  /// pintura en vivo (barra de pasos, resumen y aviso de
+  /// invitado), fusionados para los ListenableBuilder de
+  /// build — sustituye al antiguo _refrescar global de T61.
+  Listenable get _escuchaEnVivo =>
+      Listenable.merge([_nombre, _telefono, _dias, _monto]);
 
   /// SL-3 (G02-1): ¿la membresía pasaría el guardado? La
   /// MISMA regla de _guardarAhora: en Casa no hay cobro
@@ -1269,7 +1270,11 @@ class _InscribirScreenState extends State<InscribirScreen> {
       body: Column(
         children: [
           const SyncBanner(compact: true),
-          _lineaProgreso(),
+          // 1.49 (A6d-01): solo la línea se repinta al teclear.
+          ListenableBuilder(
+            listenable: _escuchaEnVivo,
+            builder: (context, _) => _lineaProgreso(),
+          ),
           Expanded(
             child: ListView(
               padding: const EdgeInsets.all(AppEspacio.lg),
@@ -1418,7 +1423,12 @@ class _InscribirScreenState extends State<InscribirScreen> {
                       // se ofrece su ficha. Sin caché o sin
                       // coincidencia, no ocupa espacio.
                       if (widget.conversion == null)
-                        Builder(builder: (context) {
+                        // 1.49 (A6d-01): el aviso depende del
+                        // teléfono tecleado — se repinta solo él
+                        // al teclear, no todo el formulario.
+                        ListenableBuilder(
+                            listenable: _telefono,
+                            builder: (context, _) {
                           final coincide =
                               InvitadosService.invitadoPorTelefonoEnCache(
                                   _cacheInvitados2B, _telefono.text);
@@ -2011,7 +2021,17 @@ class _InscribirScreenState extends State<InscribirScreen> {
                                 children: [
                                   Flexible(
                                     child: Image.file(_foto!,
-                                        fit: BoxFit.contain),
+                                        fit: BoxFit.contain,
+                                        // 1.49 (A6d-02): el visor no
+                                        // pinta más ancho que la
+                                        // pantalla física.
+                                        cacheWidth:
+                                            (MediaQuery.sizeOf(ctx)
+                                                    .width *
+                                                MediaQuery
+                                                    .devicePixelRatioOf(
+                                                        ctx))
+                                                .round()),
                                   ),
                                   Align(
                                     alignment: Alignment.centerRight,
@@ -2032,7 +2052,15 @@ class _InscribirScreenState extends State<InscribirScreen> {
                             child: Image.file(_foto!,
                                 height: 200,
                                 width: double.infinity,
-                                fit: BoxFit.cover),
+                                fit: BoxFit.cover,
+                                // 1.49 (A6d-02): miniatura de 200 dp
+                                // acotada al ancho físico de
+                                // pantalla, no al original entero.
+                                cacheWidth: (MediaQuery.sizeOf(context)
+                                        .width *
+                                    MediaQuery.devicePixelRatioOf(
+                                        context))
+                                    .round()),
                           ),
                         ),
                       if (_foto != null)
@@ -2122,7 +2150,13 @@ class _InscribirScreenState extends State<InscribirScreen> {
                   // se ven mientras se rellena, no solo en
                   // el diálogo final. Sale de los mismos
                   // cálculos del guardado (_montoPeriodo).
-                  _resumenEnVivo(),
+                  // 1.49 (A6d-01): solo el resumen se repinta
+                  // al teclear (su FutureBuilder ya no se
+                  // reinicia con cada pulsación del formulario).
+                  ListenableBuilder(
+                    listenable: _escuchaEnVivo,
+                    builder: (context, _) => _resumenEnVivo(),
+                  ),
                   const SizedBox(height: AppEspacio.sm),
                   // 1.36 H-B2 (136-697): el botón conserva
                   // su rótulo y enseña el progreso (antes lo

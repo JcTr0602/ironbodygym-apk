@@ -187,7 +187,11 @@ Future<bool> compartirTarjetaRegaloCumple(
     var precargaFallo = false;
     try {
       await precacheImage(
-        FileImage(foto),
+        // 1.49 (A6a-07): precarga acotada — la foto de la
+        // tarjeta se pinta a 200 dp de alto; decodificar el
+        // original entero solo para comprobar que decodifica
+        // quemaba la RAM del momento más caliente de la ficha.
+        providerFotoAcotada(FileImage(foto), ancho: 1080),
         context,
         onError: (_, __) => precargaFallo = true,
       ).timeout(const Duration(seconds: 3));
@@ -1579,11 +1583,26 @@ class _FichaScreenState extends State<FichaScreen> {
     ReservaVista? reservaViva;
     if (c != null) {
       try {
+        // 1.49 (A6a-01): precorte por cliente — antes se
+        // decodificaban los espejos ENTEROS de reservas y
+        // suplementos para resolver UNA reserva viva. Las
+        // candidatas llegan por SQL y los productos solo son
+        // los que esas reservas referencian (con la forma de
+        // mapa de allMirror); reservaVivaDeCliente juzga con
+        // su criterio exacto, así que el resultado es el mismo.
+        final reservasCli =
+            await LocalDb.instance.reservasDeCliente(widget.clienteId);
+        final suplIds = <int>{};
+        for (final r in reservasCli) {
+          final sid = (r['suplemento_id'] as num?)?.toInt() ??
+              int.tryParse('${r['suplemento_id'] ?? ''}');
+          if (sid != null) suplIds.add(sid);
+        }
         reservaViva = reservaVivaDeCliente(
-          reservas: await LocalDb.instance.allMirror('reservas'),
+          reservas: reservasCli,
           clientes: [c],
-          suplementos:
-              await LocalDb.instance.allMirror('suplementos'),
+          suplementos: await LocalDb.instance
+              .mirrorPorIdsCompleto('suplementos', suplIds.toList()),
           clienteId: widget.clienteId,
           ahora: ahoraUtcReal(),
           esDueno: AuthService().isOwner,
@@ -1898,15 +1917,36 @@ class _FichaScreenState extends State<FichaScreen> {
       // Argón Clientes #6: también las ventas FIADAS a este
       // cliente (fiado_cliente_id sin cliente_id): el Estado
       // de cuenta sí las muestra y la ficha las escondía.
-      final rows = await db.rawQuery('''
+      // 1.49 (A6a-02): la consulta única con OR obligaba a
+      // SQLite a escanear la tabla entera (el OR entre dos
+      // json_extract impide usar el índice de expresión
+      // idx_ventas_cliente). Ahora son DOS consultas de un
+      // solo predicado —la de cliente_id sí va por el índice—
+      // y la fusión reproduce el resultado de antes: mismo
+      // conjunto (la rama de fiado excluye las filas ya
+      // traídas por cliente_id, como el OR no duplicaba),
+      // mismo orden (fecha del JSON descendente, con la
+      // fecha ausente primero, como en SQLite DESC) y mismo
+      // límite aplicado al conjunto ya ordenado.
+      Future<List<Map<String, Object?>>> rama(
+              String condicion, List<Object?> args) =>
+          db.rawQuery('''
         SELECT id, data FROM ventas_suplementos
-        WHERE (json_extract(data, '\$.cliente_id') = ?
-          OR json_extract(data, '\$.fiado_cliente_id') = ?)
+        WHERE $condicion
           AND json_extract(data, '\$.anulado') IS NULL
         ORDER BY json_extract(data, '\$.fecha') DESC
         LIMIT $limite
-      ''', [clienteId, clienteId]);
-      return rows.map((r) {
+      ''', args);
+      final rows = [
+        ...await rama(
+            "json_extract(data, '\$.cliente_id') = ?", [clienteId]),
+        ...await rama(
+            "json_extract(data, '\$.fiado_cliente_id') = ? "
+            "AND (json_extract(data, '\$.cliente_id') IS NULL "
+            "OR json_extract(data, '\$.cliente_id') != ?)",
+            [clienteId, clienteId]),
+      ];
+      final lista = rows.map((r) {
         try {
           final data = jsonDecode(r['data'] as String) as Map<String, dynamic>;
           return {
@@ -1917,6 +1957,14 @@ class _FichaScreenState extends State<FichaScreen> {
           return <String, dynamic>{};
         }
       }).where((m) => m.isNotEmpty).toList();
+      lista.sort((a, b) {
+        final fa = a['fecha'], fb = b['fecha'];
+        if (fa == null && fb == null) return 0;
+        if (fa == null) return -1; // SQLite DESC: NULL primero.
+        if (fb == null) return 1;
+        return '$fb'.compareTo('$fa');
+      });
+      return lista.take(limite).toList();
     } catch (_) {
       return [];
     }
@@ -3384,6 +3432,11 @@ class _FichaScreenState extends State<FichaScreen> {
           child: Image.file(
             f,
             fit: BoxFit.contain,
+            // 1.49 (A6a-07): el visor nunca pinta más ancho
+            // que la pantalla física — acotado a ese ancho.
+            cacheWidth: (MediaQuery.sizeOf(ctx).width *
+                    MediaQuery.devicePixelRatioOf(ctx))
+                .round(),
             errorBuilder: (_, __, ___) => const Center(
               child: Text('Foto no disponible',
                   style: TextStyle(color: Colors.white)),
@@ -6507,6 +6560,11 @@ class _FichaScreenState extends State<FichaScreen> {
         titulo: 'Comprobante de la transferencia',
         iconoTitulo: Icons.image_rounded,
         contenido: Image.file(archivo,
+            // 1.49 (A6a-07): acotado al ancho físico de la
+            // pantalla, que es lo máximo que el diálogo pinta.
+            cacheWidth: (MediaQuery.sizeOf(context).width *
+                    MediaQuery.devicePixelRatioOf(context))
+                .round(),
             errorBuilder: (context, error, stackTrace) => const Text(
                 'No se pudo mostrar la imagen del comprobante.')),
         acciones: [

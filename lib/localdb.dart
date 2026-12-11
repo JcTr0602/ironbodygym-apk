@@ -7881,6 +7881,111 @@ class LocalDb {
   /// en Dart con su criterio exacto — el mismo patrón de
   /// mirrorPorFecha para la columna fecha. Si la columna aún
   /// no existe (BD mínima de test), cae al espejo completo.
+  /// 1.49 (A6c-05/A6c-07/A6a-01): precorte en SQL de un espejo
+  /// con la MISMA forma de mapa que [allMirror] (vía
+  /// [_mapaMirror], con sus inyecciones de columnas). El
+  /// WHERE es siempre un SUPERCONJUNTO del predicado del
+  /// llamador: quien llama vuelve a filtrar en Dart con su
+  /// criterio exacto, así que el resultado final es idéntico
+  /// al de escanear el espejo entero — solo se decodifican
+  /// las filas candidatas. Si la consulta falla (p. ej. sin
+  /// módulo JSON1, como en mirrorPorCampo F1B-05), cae al
+  /// espejo completo y el filtro de Dart decide igual.
+  Future<List<Map<String, dynamic>>> _mirrorPrecortado(
+      String tabla, String where, List<Object?> args) async {
+    final d = await db;
+    try {
+      final rows = await d.rawQuery('SELECT * FROM $tabla WHERE $where', args);
+      final salida = <Map<String, dynamic>>[];
+      for (final r in rows) {
+        try {
+          salida.add(_mapaMirror(tabla, r));
+        } catch (_) {
+          // Red por fila de allMirror (SB-08): la fila con el
+          // JSON dañado se omite, no tumba la lectura.
+        }
+      }
+      return salida;
+    } catch (_) {
+      return allMirror(tabla);
+    }
+  }
+
+  /// 1.49 (A6c-05): candidatas de ventas de suplementos de un
+  /// cliente, como comprador o como deudor de un fiado — el
+  /// precorte para el Estado de cuenta, que antes decodificaba
+  /// TODO el espejo para quedarse con las de un cliente. La
+  /// columna dedicada `cliente_id` (v61, indexada) cubre el
+  /// caso normal; las filas con la columna en NULL y las que
+  /// solo enlazan por `fiado_cliente_id` viajan como
+  /// candidatas y el llamador las juzga con su predicado
+  /// exacto (cliente_id OR fiado_cliente_id).
+  Future<List<Map<String, dynamic>>> ventasSuplementosClienteOFiado(
+          int clienteId) =>
+      _mirrorPrecortado(
+        'ventas_suplementos',
+        'cliente_id = ? OR cliente_id IS NULL '
+        "OR CAST(json_extract(data, '\$.fiado_cliente_id') AS INTEGER) = ? "
+        "OR json_extract(data, '\$.fiado_cliente_id') IS NULL",
+        [clienteId, clienteId],
+      );
+
+  /// 1.49 (A6c-07): candidatas de fiado (es_fiado en alguna de
+  /// las formas que acepta [flagTol]: 1, true, '1', 'true')
+  /// para «Cuentas por cobrar» — el precorte evita decodificar
+  /// el espejo entero de ventas para enseñar solo los fiados
+  /// vivos; el llamador sigue aplicando `esFiadoPendienteVenta`
+  /// en Dart, con su tolerancia exacta.
+  Future<List<Map<String, dynamic>>> ventasFiadoCandidatas() =>
+      _mirrorPrecortado(
+        'ventas_suplementos',
+        "CAST(json_extract(data, '\$.es_fiado') AS TEXT) IN ('1', 'true')",
+        const [],
+      );
+
+  /// 1.49 (A6a-01): candidatas de reservas de un cliente para
+  /// la ficha — antes se decodificaba el espejo entero de
+  /// reservas (y el de suplementos) para resolver UNA reserva
+  /// viva. Viajan también las filas con `cliente_id` textual o
+  /// ausente en el JSON: `reservaVivaDeCliente` las juzga con
+  /// su `_entero` tolerante, como hacía con el espejo entero.
+  Future<List<Map<String, dynamic>>> reservasDeCliente(int clienteId) =>
+      _mirrorPrecortado(
+        'reservas',
+        "CAST(json_extract(data, '\$.cliente_id') AS INTEGER) = ? "
+        "OR json_extract(data, '\$.cliente_id') IS NULL "
+        "OR typeof(json_extract(data, '\$.cliente_id')) = 'text'",
+        [clienteId],
+      );
+
+  /// 1.49 (A6a-01/A6c-07): como [mirrorPorIds] pero con la
+  /// forma de mapa de [allMirror] ([_mapaMirror]: inyecta
+  /// `ultimo_precio`/`moneda` de columna en suplementos y
+  /// reservas y `cuenta_casa` en clientes). Para lectores que
+  /// antes recibían mapas de allMirror y solo necesitan las
+  /// filas de unos ids conocidos (los productos de unas
+  /// reservas/fiados, los clientes deudores de unos fiados).
+  Future<List<Map<String, dynamic>>> mirrorPorIdsCompleto(
+      String tabla, List<int> ids) async {
+    if (ids.isEmpty) return [];
+    final d = await db;
+    final rows = <Map<String, Object?>>[];
+    for (var i = 0; i < ids.length; i += 400) {
+      final lote = ids.sublist(i, i + 400 > ids.length ? ids.length : i + 400);
+      final ph = List.filled(lote.length, '?').join(',');
+      rows.addAll(await d.query(tabla, where: 'id IN ($ph)', whereArgs: lote));
+    }
+    final salida = <Map<String, dynamic>>[];
+    for (final r in rows) {
+      try {
+        salida.add(_mapaMirror(tabla, r));
+      } catch (_) {
+        // Red por fila de allMirror (SB-08).
+      }
+    }
+    return salida;
+  }
+
   Future<List<Map<String, dynamic>>> pagosEntregadosEnDia(String diaIso) async {
     final d = await db;
     try {
