@@ -89,7 +89,14 @@ void main() {
     // Contador sin filtros y badge con la regla única (2 <= 3).
     expect(find.text('2 suplementos'), findsOneWidget);
     expect(find.text('Stock bajo · 2'), findsWidgets);
-    expect(find.text('10 disponibles'), findsWidgets);
+    // 1.48 (F3B-12, ADJ_F3_AREA): la SuplementoCard única
+    // pinta el estado de stock SOLO si aporta (bajo,
+    // agotado o inactivo); con stock sano (10) no pinta
+    // «10 disponibles» — el cero-ruido de la casa. Antes la
+    // fila vieja enseñaba el conteo siempre.
+    expect(find.text('10 disponibles'), findsNothing,
+        reason: 'F3B-12: el stock sano no se anuncia en la '
+            'tarjeta; solo bajo/agotado/inactivo');
     // Presentación compartida con el detalle.
     expect(find.text('300 g · 60 servicios'), findsWidgets);
 
