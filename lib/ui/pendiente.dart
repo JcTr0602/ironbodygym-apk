@@ -486,8 +486,17 @@ class _PendienteScreenState extends State<PendienteScreen> {
       }
       final ajusteCup = brutoCup - autCup;
       // v1.3.4 (C2d): espejo de ventas para el badge de precio modificado.
-      final ventasSup =
-          await LocalDb.instance.allMirror('ventas_suplementos');
+      // 1.49 (A5d-02): solo las ventas de los suplementos
+      // pendientes pintados (mirrorPorIds por los ids de la
+      // lista): el badge solo consulta esos ids y antes se
+      // retenía el historial COMPLETO de ventas en memoria
+      // en cada apertura/refresco.
+      final idsSup = <int>{
+        for (final e in lista)
+          for (final d in e.dias) ...d.suplementoIds,
+      };
+      final ventasSup = await LocalDb.instance
+          .mirrorPorIds('ventas_suplementos', idsSup.toList());
       if (mounted) {
         setState(() {
           _crudos = crudos;
