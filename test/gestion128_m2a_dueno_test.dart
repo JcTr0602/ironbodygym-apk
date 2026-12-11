@@ -231,6 +231,33 @@ void main() {
           reason: 'CUP + USD; la segunda CUP no entró');
     });
 
+    test('DIN2-1-03: crearLiquidacion con entregado 0 y '
+        'esperado positivo se rechaza (P-GES-19)', () async {
+      const vacios = <String, List<int>>{
+        'pagos': [],
+        'pagos_diarios': [],
+        'ventas_suplementos': [],
+        'servicio_ventas': [],
+        'adelantos': [],
+      };
+      await expectLater(
+        crearLiquidacion(
+          entrenadorTelegramId: 111,
+          entrenadorNombre: 'Entrenador',
+          montoEsperado: 500,
+          montoEntregado: 0,
+          opIds: vacios,
+        ),
+        throwsA(predicate((Object e) =>
+            e.toString().contains('entregar 0'))),
+      );
+      // Nada quedó encolado: el pendiente no se convirtió en
+      // arrastre fantasma.
+      final ops = await LocalDb.instance.pendingOpsLectura();
+      expect(
+          ops.where((o) => o['tipo'] == 'liquidar_caja'), isEmpty);
+    });
+
     test('A3: la entrega C1 no marca el pago con anulación en '
         'cola', () async {
       final db = await LocalDb.instance.db;
