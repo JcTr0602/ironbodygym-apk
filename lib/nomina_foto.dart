@@ -167,6 +167,20 @@ Future<List<Map<String, dynamic>>> leerBonosMesConMigracion(
 /// la foto rasgada pasaba la guardia).
 int _lecturasHuellaFoto = 0;
 
+/// 1.49 (A9b-01): FNV-1a de 64 bits para resumir el payload
+/// de cada op en la huella de la foto: la huella solo se
+/// COMPARA dentro del propio ensamblado (antes/después), así
+/// que basta un resumen por op en vez de concatenar los
+/// payloads enteros en una cadena gigante por lectura.
+String _fnvTextoFoto(String s) {
+  var h = 0xcbf29ce484222325;
+  for (final b in utf8.encode(s)) {
+    h ^= b;
+    h = (h * 0x100000001b3) & 0xFFFFFFFFFFFFFFFF;
+  }
+  return h.toRadixString(16);
+}
+
 /// Huella barata de los insumos de la foto (1.28, M3-A4):
 /// la huella del precálculo (pagos + clientes) + conteo y
 /// suma de sync_seq de los espejos que la foto lee (ventas de
@@ -195,7 +209,8 @@ Future<String> _huellaInsumosFoto() async {
   }
   try {
     final ops = await db.pendingOpsLectura();
-    partes.add('ops:${ops.length}:${ops.map((o) => '${o['op_uuid']}:${o['estado']}:${o['payload']}').join(',')}');
+    // 1.49 (A9b-01): por op entra su FNV, no el payload entero.
+    partes.add('ops:${ops.length}:${ops.map((o) => '${o['op_uuid']}:${o['estado']}:${_fnvTextoFoto('${o['payload'] ?? ''}')}').join(',')}');
   } catch (_) {
     partes.add('ops:ilegible#$selloLectura');
   }
