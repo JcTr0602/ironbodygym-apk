@@ -3845,6 +3845,14 @@ Future<String> crearLiquidacion({
   if (montoEsperado < 0 || montoEntregado < 0) {
     throw Exception('Montos no pueden ser negativos');
   }
+  // DIN2-1-03 (1.49): red de motor de la regla P-GES-19 —
+  // entregado 0 con esperado positivo convierte TODO el
+  // pendiente en arrastre sin que entre un billete; ninguna
+  // vía (Detalle, Pendiente, hoja) puede encolarlo.
+  if (montoEntregado == 0 && montoEsperado > 0) {
+    throw Exception('No se puede entregar 0 con pendiente: '
+        'registra el importe realmente entregado.');
+  }
   if (montoEntregado - montoEsperado > 0.01) {
     throw Exception('Lo entregado no puede superar lo esperado');
   }
