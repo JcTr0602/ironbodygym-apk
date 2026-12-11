@@ -26,12 +26,54 @@ void main() {
       // Corrección A5-D1 (auditorías 1.28): el pin crece
       // con pausada_hasta — sin ella en el select, la
       // pausa del recordatorio no viajaba en el pull.
-      expect(sync, contains('fecha_fija,frecuencia,pausada_hasta,activa'),
-          reason: 'sin frecuencia en el select, el recordatorio '
-              'recurrente llega degradado a disparo único');
+      // 1.49 (A1-07·b): la lista vive en el contrato único
+      // (columnasContratoPlano) y el select se arma de él:
+      // el pin vigila el contrato y su orden, que es el
+      // que produce la cadena histórica del select.
+      final iContrato = sync.indexOf('columnasContratoPlano = {');
+      expect(iContrato, isNonNegative,
+          reason: 'desapareció el contrato único de espejos '
+              'planos');
+      final iRec = sync.indexOf(
+          "'espejo_recordatorio_config': [", iContrato);
+      expect(iRec, isNonNegative,
+          reason: 'recordatorio fuera del contrato único');
+      final bloque =
+          sync.substring(iRec, sync.indexOf('],', iRec));
+      final orden = [
+        'fecha_fija',
+        'frecuencia',
+        'pausada_hasta',
+        'activa',
+      ].map((c) => bloque.indexOf("'$c'")).toList();
+      expect(orden.every((i) => i >= 0), isTrue,
+          reason: 'sin frecuencia en el contrato, el '
+              'recordatorio recurrente llega degradado a '
+              'disparo único');
+      expect(
+          orden.toList()..sort(),
+          orden,
+          reason: 'el orden del contrato cambió: el select '
+              'ya no produce la cadena histórica');
+      expect(
+          sync, contains("selectContratoPlano('espejo_recordatorio_config')"),
+          reason: 'el select de recordatorios ya no sale '
+              'del contrato único');
     });
     test('el conversor copia frecuencia al espejo', () {
-      expect(sync, contains("'frecuencia': m['frecuencia']"));
+      // 1.49 (A1-07·b): la copia sale del contrato único.
+      final iContrato = sync.indexOf('columnasContratoPlano = {');
+      final iRec = sync.indexOf(
+          "'espejo_recordatorio_config': [", iContrato);
+      expect(iRec, isNonNegative);
+      final bloque =
+          sync.substring(iRec, sync.indexOf('],', iRec));
+      expect(bloque, contains("'frecuencia'"),
+          reason: 'frecuencia fuera del contrato: el '
+              'conversor no la copiaría al espejo');
+      expect(sync, contains('_copiaContratoPlano'),
+          reason: 'el conversor ya no copia desde el '
+              'contrato único');
     });
     test('v64 resetea el watermark de la tabla', () {
       final i = localdb.indexOf('oldV < 64');
