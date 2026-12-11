@@ -409,7 +409,19 @@ class _PilarNegocioState extends State<PilarNegocio> {
                   ButtonSegment(
                       value: t.id,
                       icon: Icon(t.icono),
-                      label: Text(t.titulo)),
+                      // FIX-BANCO 1.48 (secundario a): a
+                      // 360 dp, con tres pestañas de
+                      // entrenador, «A Entregar» se partía
+                      // en «A Entrega / r» (banco, captura
+                      // 14). La etiqueta va a UNA línea y
+                      // se encoge lo justo (scaleDown, el
+                      // patrón del Dock): la palabra
+                      // entera, nunca rota a mitad.
+                      label: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Text(t.titulo,
+                            maxLines: 1, softWrap: false),
+                      )),
               ],
               selected: {_tab},
               // 1.36 H-B1 (136-324): mismo lenguaje que el
