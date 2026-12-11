@@ -1607,6 +1607,24 @@ class _ActividadScreenState extends State<ActividadScreen>
     // sinTildes().toLowerCase() la consulta Y los campos,
     // como ya hacía el resaltado: «jose» encuentra «José».
     final q = sinTildes(_busqueda.trim()).toLowerCase();
+    // 1.49 (A10-01·c): el marco de fechas del filtro se
+    // calcula UNA vez por pasada (antes: ahoraHabana(),
+    // hoy/ayer y el prefijo del mes se recomputaban por
+    // ítem dentro del where). Mismos valores, mismo filtro.
+    final conFecha = _filtroFecha != 'todo';
+    final ahoraF = conFecha ? ahoraHabana() : null;
+    final hoyStrF = ahoraF != null ? _isoDia(ahoraF) : '';
+    final ayerStrF = conFecha ? sumarDiasIso(hoyStrF, -1) : '';
+    final limite7F = conFecha ? sumarDiasIso(hoyStrF, -6) : '';
+    final prefMesF = ahoraF != null
+        ? '${ahoraF.year}-${ahoraF.month.toString().padLeft(2, '0')}'
+        : '';
+    // 1.49 (A10-01·c): el texto traducido de la búsqueda solo
+    // depende de la acción (se repite mucho en el feed) y el
+    // nombre normalizado solo del cliente: se memorizan por
+    // pasada en vez de recalcular sinTildes por ítem.
+    final tradCache = <String, String>{};
+    final nombreCache = <int, String>{};
     return _items.where((a) {
       // 1.45 (Avisos P-5 + E-7): filtro de ruta — solo las
       // filas de ESE autor desde su marca «visto». Las
@@ -1656,10 +1674,11 @@ class _ActividadScreenState extends State<ActividadScreen>
         // (diaHechoActividad), no el de subida.
         final dia = diaHechoActividad(a);
         // P2#11 (Argón): hoy/ayer/7 días/mes en hora Habana.
-        final ahora = ahoraHabana();
-        final hoyStr = _isoDia(ahora);
         // 1.24 B2: ayer por aritmética de fecha pura (sumarDiasIso).
-        final ayerStr = sumarDiasIso(hoyStr, -1);
+        // 1.49 (A10-01·c): hoyStr/ayerStr/limite7/prefMes son
+        // los calculados una vez por pasada (arriba).
+        final hoyStr = hoyStrF;
+        final ayerStr = ayerStrF;
         switch (_filtroFecha) {
           case 'hoy':
             if (dia != hoyStr) return false;
@@ -1672,13 +1691,10 @@ class _ActividadScreenState extends State<ActividadScreen>
             // incluyendo hoy (hoy−6…hoy); con −7 la
             // ventana conservaba 8 y no casaba con el
             // rango anterior de la comparativa.
-            final limite = sumarDiasIso(hoyStr, -6);
-            if (dia.compareTo(limite) < 0) return false;
+            if (dia.compareTo(limite7F) < 0) return false;
             break;
           case 'mes':
-            final pref =
-                '${ahora.year}-${ahora.month.toString().padLeft(2, '0')}';
-            if (!dia.startsWith(pref)) return false;
+            if (!dia.startsWith(prefMesF)) return false;
             break;
           case 'rango':
             if (_rangoIni != null) {
@@ -1697,18 +1713,25 @@ class _ActividadScreenState extends State<ActividadScreen>
       // v1.2.1: buscador por nombre de cliente o texto del detalle
       if (q.isNotEmpty) {
         final id = _clienteIdDe(a);
-        final nombre = id != null ? (_nombres[id] ?? '') : '';
+        final nombreNorm = id != null
+            ? nombreCache.putIfAbsent(
+                id,
+                () => sinTildes(_nombres[id] ?? '').toLowerCase())
+            : '';
         final detalle = sinTildes('${a['detalle'] ?? ''}').toLowerCase();
         final actor = sinTildes('${a['actor'] ?? ''}').toLowerCase();
         // F2F-03 (102-05): también el texto TRADUCIDO que la
         // fila enseña (título de la acción y categoría), no
         // solo el detalle crudo: buscar «entregas» u «otra»
         // encuentra lo que la pantalla nombra así.
-        final traducido = sinTildes(
-                '${_tituloAccion('${a['accion'] ?? ''}')} '
-                '${_etiquetaFiltro(_categoriaDe('${a['accion'] ?? ''}'))}')
-            .toLowerCase();
-        if (!sinTildes(nombre).toLowerCase().contains(q) &&
+        final accionTxt = '${a['accion'] ?? ''}';
+        final traducido = tradCache.putIfAbsent(
+            accionTxt,
+            () => sinTildes(
+                    '${_tituloAccion(accionTxt)} '
+                    '${_etiquetaFiltro(_categoriaDe(accionTxt))}')
+                .toLowerCase());
+        if (!nombreNorm.contains(q) &&
             !detalle.contains(q) &&
             !actor.contains(q) &&
             !traducido.contains(q)) {
