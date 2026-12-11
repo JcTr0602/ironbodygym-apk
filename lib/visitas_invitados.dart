@@ -151,6 +151,16 @@ Future<int> conteoVisitasInvitadoPorId(String invitadoId) async {
       invitadoId, _desdeIso(diasVentanaVisitas));
 }
 
+/// 1.49 (A9c-01): los conteos por ID de TODA la lista en una
+/// sola consulta agrupada (la individual de arriba, en bucle,
+/// era el O(n²) de la lista con autopaginación). Los ids sin
+/// visitas no salen en el mapa: su conteo es 0.
+Future<Map<String, int>> conteosVisitasInvitadosPorIds(
+    List<String> invitadoIds) async {
+  return LocalDb.instance.conteosVisitasPorInvitados(
+      invitadoIds, _desdeIso(diasVentanaVisitas));
+}
+
 /// Candidatos vigentes según el umbral editable.
 Future<List<Map<String, dynamic>>> candidatosInvitados() async {
   final umbral = await umbralVisitasInvitado();

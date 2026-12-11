@@ -933,10 +933,20 @@ class _InvitadosScreenState extends State<InvitadosScreen> {
       List<InvitadoResumen> lista) async {
     try {
       final umbral = await umbralVisitasInvitado();
+      // 1.49 (A9c-01): UNA consulta agrupada para toda la
+      // lista (antes un await por invitado, y _cargarMas la
+      // relanzaba sobre la lista fusionada entera tras cada
+      // página: O(n²) con la autopaginación). El mapa
+      // resultante es el mismo: solo entran los no
+      // convertidos con conteo > 0.
+      final conteos = await conteosVisitasInvitadosPorIds([
+        for (final inv in lista)
+          if (!inv.convertido) inv.id,
+      ]);
       final mapa = <String, int>{};
       for (final inv in lista) {
         if (inv.convertido) continue;
-        final n = await conteoVisitasInvitadoPorId(inv.id);
+        final n = conteos[inv.id] ?? 0;
         if (n > 0) mapa[inv.id] = n;
       }
       if (!mounted || !identical(_lista, lista)) return;
