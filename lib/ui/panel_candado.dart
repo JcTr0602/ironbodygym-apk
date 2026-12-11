@@ -1143,22 +1143,54 @@ class PersonaCandado {
   });
 }
 
+// 1.49 (A10-02·h): patrones compilados una vez y memo de
+// resultados — la normalización y los dígitos son funciones
+// puras del texto: con el mismo texto, el mismo resultado,
+// sin rehacer 7 replaceAll ni el RegExp por fila en cada
+// tecla del buscador. Memos acotados (al pasar de 2000 se
+// vacían; un texto editado entra como clave nueva).
+final _reTildesCandado = RegExp(r'[áéíóúüñ]');
+final _reNoDigitosCandado = RegExp(r'[^0-9]');
+const _sinTildeCandado = {
+  'á': 'a',
+  'é': 'e',
+  'í': 'i',
+  'ó': 'o',
+  'ú': 'u',
+  'ü': 'u',
+  'ñ': 'n',
+};
+final Map<String, String> _normCandadoCache = {};
+final Map<String, String> _digitosCandadoCache = {};
+
 /// Normalización de búsqueda de la casa (la misma de
 /// negocio._norm): minúsculas y sin tildes ni ñ.
 String _normCandado(String s) {
-  var n = s.toLowerCase().trim();
-  const conTilde = 'áéíóúüñ';
-  const sinTilde = 'aeiouun';
-  for (var i = 0; i < conTilde.length; i++) {
-    n = n.replaceAll(conTilde[i], sinTilde[i]);
-  }
+  final hit = _normCandadoCache[s];
+  if (hit != null) return hit;
+  // Una sola pasada con mapa (antes: 7 replaceAll en cadena;
+  // las fuentes son caracteres distintos y los destinos no
+  // son fuentes: el resultado es el mismo).
+  final n = s
+      .toLowerCase()
+      .trim()
+      .replaceAllMapped(_reTildesCandado, (m) => _sinTildeCandado[m[0]]!);
+  if (_normCandadoCache.length >= 2000) _normCandadoCache.clear();
+  _normCandadoCache[s] = n;
   return n;
 }
 
 /// Solo los dígitos de un texto: así un teléfono o un id
 /// pegado con espacios, guiones o prefijo +53 encuentra su
 /// fila igual (delta del panel, H2).
-String _digitosCandado(String s) => s.replaceAll(RegExp(r'[^0-9]'), '');
+String _digitosCandado(String s) {
+  final hit = _digitosCandadoCache[s];
+  if (hit != null) return hit;
+  final d = s.replaceAll(_reNoDigitosCandado, '');
+  if (_digitosCandadoCache.length >= 2000) _digitosCandadoCache.clear();
+  _digitosCandadoCache[s] = d;
+  return d;
+}
 
 /// Une clientes e invitados en la lista del buscador y filtra
 /// por la consulta (nombre normalizado; teléfono e id por sus
@@ -1304,10 +1336,18 @@ class _BuscadorPersonaCandadoState
             Expanded(
               child: _cargandoClientes
                   ? const EstadoCargando(texto: 'Cargando personas…')
-                  : ListView(
-                      children: [
-                        if (_invitadosError)
-                          Padding(
+                  // 1.49 (A10-02·h): ListView.builder — antes se
+                  // construían TODAS las filas del padrón en
+                  // cada tecla; ahora solo las del viewport.
+                  // Mismos hijos, en el mismo orden: el aviso
+                  // de invitados (si lo hay) va primero y el
+                  // estado vacío ocupa el hueco de la lista.
+                  : ListView.builder(
+                      itemCount: (_invitadosError ? 1 : 0) +
+                          (visibles.isEmpty ? 1 : visibles.length),
+                      itemBuilder: (context, i) {
+                        if (_invitadosError && i == 0) {
+                          return Padding(
                             padding: const EdgeInsets.only(
                                 bottom: AppEspacio.sm),
                             child: Text(
@@ -1317,9 +1357,11 @@ class _BuscadorPersonaCandadoState
                                   color: AppColores.textoSecundario(
                                       context)),
                             ),
-                          ),
-                        if (visibles.isEmpty)
-                          EstadoVacio(
+                          );
+                        }
+                        final j = _invitadosError ? i - 1 : i;
+                        if (visibles.isEmpty) {
+                          return EstadoVacio(
                             icono: Icons.person_off_rounded,
                             // F2E-30: el vacío distingue
                             // «falló la carga» de «nadie
@@ -1335,19 +1377,18 @@ class _BuscadorPersonaCandadoState
                                     'del id.'
                                 : 'Prueba con otro nombre o usa '
                                     'la vía manual del id.',
-                          )
-                        else
-                          for (final p in visibles)
-                            ListTile(
-                              leading: Icon(p.esInvitado
-                                  ? Icons.person_outline_rounded
-                                  : Icons.person_rounded),
-                              title: Text(p.nombre),
-                              subtitle: Text(p.detalle),
-                              onTap: () =>
-                                  Navigator.pop(context, p),
-                            ),
-                      ],
+                          );
+                        }
+                        final p = visibles[j];
+                        return ListTile(
+                          leading: Icon(p.esInvitado
+                              ? Icons.person_outline_rounded
+                              : Icons.person_rounded),
+                          title: Text(p.nombre),
+                          subtitle: Text(p.detalle),
+                          onTap: () => Navigator.pop(context, p),
+                        );
+                      },
                     ),
             ),
           ],
