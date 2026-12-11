@@ -82,92 +82,176 @@ class _ComparativaMensualState
       '${d.month.toString().padLeft(2, '0')}-'
       '${d.day.toString().padLeft(2, '0')}';
 
-  Future<double> _sumarPagos(
-      String desde, String hasta) async {
-    // Yunque R4-M4-1: las mismas exclusiones que la vía
-    // canónica (pagosDelPeriodo): la Cuenta a la Casa nunca
-    // es ingreso y un pago cuya anulación sigue en cola ya
-    // no es dinero — sin ellas, esta comparativa enseñaba
-    // una cifra de «Mensualidades» que ninguna otra
-    // superficie de la app muestra.
-    final casas = await LocalDb.instance.idsCuentasCasa();
-    final anuladosCola =
-        await LocalDb.instance.pagosAnuladosEnCola();
+  // 1.49 (A9f-01): los conjuntos de exclusión se leen UNA vez
+  // por carga y se comparten entre métricas (antes cada
+  // llamada a _sumarPagos/_contarActivos los releía: 6 lecturas
+  // de cada uno por carga).
+  Future<({Set<int> casas, Set<int> anuladosCola, Set<int> prueba})>
+      _exclusiones() async {
+    return (
+      casas: await LocalDb.instance.idsCuentasCasa(),
+      anuladosCola: await LocalDb.instance.pagosAnuladosEnCola(),
+      prueba: await idsClientesDePrueba(),
+    );
+  }
+
+  /// ¿El pago queda FUERA de la suma de «Mensualidades»?
+  /// Yunque R4-M4-1: las mismas exclusiones que la vía
+  /// canónica (pagosDelPeriodo): la Cuenta a la Casa nunca
+  /// es ingreso y un pago cuya anulación sigue en cola ya
+  /// no es dinero — sin ellas, esta comparativa enseñaba
+  /// una cifra de «Mensualidades» que ninguna otra
+  /// superficie de la app muestra. P2#4: las cortesías no
+  /// son ingreso.
+  bool _pagoFueraDeSuma(Map<String, dynamic> p,
+      Set<int> casas, Set<int> anuladosCola) {
+    if ((p['metodo'] as String?) == 'cortesia') return true;
+    if (p['casa'] == 1 || p['casa'] == true) return true;
+    final cid = p['cliente_id'];
+    final cidInt = cid is num
+        ? cid.toInt()
+        : (cid is String ? int.tryParse(cid) : null);
+    if (cidInt != null && casas.contains(cidInt)) return true;
+    if (esPagoAnulado(p, anuladosCola)) return true;
+    return false;
+  }
+
+  Future<double> _sumarPagos(String desde, String hasta,
+      Set<int> casas, Set<int> anuladosCola) async {
     double total = 0;
     for (final p in await LocalDb.instance
         .mirrorPorFecha('pagos', 'fecha', desde, hasta)) {
-      // P2#4: las cortesías no son ingreso.
-      if ((p['metodo'] as String?) == 'cortesia') continue;
-      if (p['casa'] == 1 || p['casa'] == true) continue;
-      final cid = p['cliente_id'];
-      final cidInt = cid is num
-          ? cid.toInt()
-          : (cid is String ? int.tryParse(cid) : null);
-      if (cidInt != null && casas.contains(cidInt)) continue;
-      if (esPagoAnulado(p, anuladosCola)) continue;
+      if (_pagoFueraDeSuma(p, casas, anuladosCola)) continue;
       total +=
           (p['monto'] as num?)?.toDouble() ?? 0;
     }
     return total;
   }
 
-  Future<double> _sumarSuplementos(
-      String desde, String hasta) async {
+  /// 1.49 (A9f-01): la suma del mes anterior en sus DOS cortes
+  /// (MTD y mes completo) en UNA sola lectura del rango
+  /// completo: el corte MTD es un subconjunto del completo
+  /// (mismo desde, hasta menor) y el día de negocio de cada
+  /// fila — el mismo que mirrorPorFecha usó para filtrarla —
+  /// decide a qué cortes suma. Antes se leía el rango MTD y
+  /// OTRA VEZ el completo, releyendo el solape entero.
+  Future<({double mtd, double total})> _sumarPagosAnterior(
+      String desde,
+      String hastaMTD,
+      String hastaTotal,
+      Set<int> casas,
+      Set<int> anuladosCola) async {
+    double mtd = 0;
+    double total = 0;
+    for (final p in await LocalDb.instance
+        .mirrorPorFecha('pagos', 'fecha', desde, hastaTotal)) {
+      if (_pagoFueraDeSuma(p, casas, anuladosCola)) continue;
+      final monto = (p['monto'] as num?)?.toDouble() ?? 0;
+      total += monto;
+      final dia = fechaNegocioHabana(p['fecha']);
+      if (dia.compareTo(hastaMTD) <= 0) mtd += monto;
+    }
+    return (mtd: mtd, total: total);
+  }
+
+  /// 1.49 (A9f-01): las ventas de suplementos se leen UNA vez
+  /// y se suman los tres rangos en la misma pasada (antes
+  /// ventasSuplementosCup() corría entera por rango: 3 veces).
+  Future<List<double>> _sumarSuplementosMulti(
+      List<({String desde, String hasta})> rangos) async {
     // P2#4: ventasSuplementosCup() ya filtra CUP; se filtra por
     // rango en Dart y se usa precio*cant si falta el total. El
     // filtro de fiados lo añade otro agente en esa función, así
     // que se usa tal cual (sin duplicarlo aquí). Son métricas
     // separadas: no se inventa un total general.
-    double total = 0;
+    final totales = List<double>.filled(rangos.length, 0);
     for (final v in await ventasSuplementosCup()) {
       // Yunque R4-M4-3: día de negocio Habana, no el
       // substring crudo del timestamp.
       final dia = fechaNegocioHabana(v['fecha']);
       if (dia.isEmpty) continue;
-      if (dia.compareTo(desde) < 0 || dia.compareTo(hasta) > 0) {
-        continue;
-      }
-      total += (v['total'] as num?)?.toDouble() ??
+      final monto = (v['total'] as num?)?.toDouble() ??
           ((v['precio'] as num?)?.toDouble() ?? 0) *
               ((v['cantidad'] as num?)?.toInt() ?? 0);
+      for (var i = 0; i < rangos.length; i++) {
+        if (dia.compareTo(rangos[i].desde) >= 0 &&
+            dia.compareTo(rangos[i].hasta) <= 0) {
+          totales[i] += monto;
+        }
+      }
     }
-    return total;
+    return totales;
   }
 
-  Future<int> _contarActivos(
-      String desde, String hasta) async {
+  /// ¿El pago no hace «activo» a su cliente? (136-735) con las
+  /// exclusiones canónicas de pagos, las mismas de
+  /// _sumarPagos/pagosDelPeriodo: cortesía, Casa (fila o
+  /// cuenta) y anulados (espejo o anulación en cola) no hacen
+  /// «activo» a nadie. 1.39 (G10-08, nº 87): un pago de cuenta
+  /// de prueba tampoco.
+  bool _pagoFueraDeActivos(Map<String, dynamic> p, Set<int> casas,
+      Set<int> anuladosCola, Set<int> prueba) {
+    if ((p['metodo'] as String?) == 'cortesia') return true;
+    if (p['casa'] == 1 || p['casa'] == true) return true;
+    final cidCrudo = p['cliente_id'];
+    final cidInt = cidCrudo is num
+        ? cidCrudo.toInt()
+        : (cidCrudo is String ? int.tryParse(cidCrudo) : null);
+    if (cidInt != null && casas.contains(cidInt)) return true;
+    if (cidInt != null && prueba.contains(cidInt)) return true;
+    if (esPagoAnulado(p, anuladosCola)) return true;
+    return false;
+  }
+
+  Future<int> _contarActivos(String desde, String hasta,
+      Set<int> casas, Set<int> anuladosCola, Set<int> prueba) async {
     // Clientes con pago en el rango.
-    // (136-735) con las exclusiones canónicas de pagos, las
-    // mismas de _sumarPagos/pagosDelPeriodo: cortesía, Casa
-    // (fila o cuenta) y anulados (espejo o anulación en cola)
-    // no hacen «activo» a nadie.
-    final casas = await LocalDb.instance.idsCuentasCasa();
-    final anuladosCola =
-        await LocalDb.instance.pagosAnuladosEnCola();
-    // 1.39 (G10-08, nº 87): un pago de cuenta de prueba no hace
-    // «activo» a nadie en esta comparativa.
-    final prueba = await idsClientesDePrueba();
     final vistos = <String>{};
     for (final p in await LocalDb.instance
         .mirrorPorFecha('pagos', 'fecha', desde, hasta)) {
-      if ((p['metodo'] as String?) == 'cortesia') continue;
-      if (p['casa'] == 1 || p['casa'] == true) continue;
-      final cidCrudo = p['cliente_id'];
-      final cidInt = cidCrudo is num
-          ? cidCrudo.toInt()
-          : (cidCrudo is String ? int.tryParse(cidCrudo) : null);
-      if (cidInt != null && casas.contains(cidInt)) continue;
-      if (cidInt != null && prueba.contains(cidInt)) continue;
-      if (esPagoAnulado(p, anuladosCola)) continue;
+      if (_pagoFueraDeActivos(p, casas, anuladosCola, prueba)) {
+        continue;
+      }
       final cid = '${p['cliente_id'] ?? ''}';
       if (cid.isNotEmpty) vistos.add(cid);
     }
     return vistos.length;
   }
 
-  Future<int> _contarNuevos(
-      String desde, String hasta) async {
-    int count = 0;
+  /// 1.49 (A9f-01): «Clientes que pagaron» del mes anterior en
+  /// sus dos cortes con UNA lectura del rango completo (como
+  /// _sumarPagosAnterior): el conjunto MTD es subconjunto del
+  /// completo y cada fila entra en el MTD si su día de negocio
+  /// no pasa del corte.
+  Future<({int mtd, int total})> _contarActivosAnterior(
+      String desde,
+      String hastaMTD,
+      String hastaTotal,
+      Set<int> casas,
+      Set<int> anuladosCola,
+      Set<int> prueba) async {
+    final vistosMTD = <String>{};
+    final vistosTotal = <String>{};
+    for (final p in await LocalDb.instance
+        .mirrorPorFecha('pagos', 'fecha', desde, hastaTotal)) {
+      if (_pagoFueraDeActivos(p, casas, anuladosCola, prueba)) {
+        continue;
+      }
+      final cid = '${p['cliente_id'] ?? ''}';
+      if (cid.isEmpty) continue;
+      vistosTotal.add(cid);
+      final dia = fechaNegocioHabana(p['fecha']);
+      if (dia.compareTo(hastaMTD) <= 0) vistosMTD.add(cid);
+    }
+    return (mtd: vistosMTD.length, total: vistosTotal.length);
+  }
+
+  /// 1.49 (A9f-01): «Nuevos ingresos» de los tres rangos con
+  /// UNA sola lectura del espejo de clientes (antes allMirror
+  /// corría entero por rango: 3 veces).
+  Future<List<int>> _contarNuevosMulti(
+      List<({String desde, String hasta})> rangos) async {
+    final conteos = List<int>.filled(rangos.length, 0);
     for (final c in await LocalDb.instance
         .allMirror('clientes')) {
       if (esClienteEliminado(c)) continue; // v1.8.0: no es persona
@@ -179,13 +263,15 @@ class _ComparativaMensualState
       // clientes nuevos del negocio.
       if (esClienteDePrueba(c)) continue;
       final dia = fechaAltaCliente(c);
-      if (dia.isNotEmpty &&
-          dia.compareTo(desde) >= 0 &&
-          dia.compareTo(hasta) <= 0) {
-        count++;
+      if (dia.isEmpty) continue;
+      for (var i = 0; i < rangos.length; i++) {
+        if (dia.compareTo(rangos[i].desde) >= 0 &&
+            dia.compareTo(rangos[i].hasta) <= 0) {
+          conteos[i]++;
+        }
       }
     }
-    return count;
+    return conteos;
   }
 
   Future<void> _cargar() async {
@@ -238,24 +324,28 @@ class _ComparativaMensualState
         'dic'
       ];
 
-      final mensualActual =
-          await _sumarPagos(desdeActual, hastaActual);
-      final mensualAntMTD =
-          await _sumarPagos(desdeAnt, hastaAntMTD);
-      final mensualAntTotal =
-          await _sumarPagos(desdeAnt, hastaAntTotal);
+      // 1.49 (A9f-01): exclusiones leídas una vez; el mes
+      // anterior se lee UNA vez por métrica en su rango
+      // completo y el corte MTD sale de la misma pasada.
+      final exc = await _exclusiones();
+      final mensualActual = await _sumarPagos(
+          desdeActual, hastaActual, exc.casas, exc.anuladosCola);
+      final mensualAnt = await _sumarPagosAnterior(desdeAnt,
+          hastaAntMTD, hastaAntTotal, exc.casas, exc.anuladosCola);
+      final mensualAntMTD = mensualAnt.mtd;
+      final mensualAntTotal = mensualAnt.total;
 
-      final suplActual = await _sumarSuplementos(
-          desdeActual, hastaActual);
-      final suplAntMTD = await _sumarSuplementos(
-          desdeAnt, hastaAntMTD);
-      final suplAntTotal = await _sumarSuplementos(
-          desdeAnt, hastaAntTotal);
+      final supl = await _sumarSuplementosMulti([
+        (desde: desdeActual, hasta: hastaActual),
+        (desde: desdeAnt, hasta: hastaAntMTD),
+        (desde: desdeAnt, hasta: hastaAntTotal),
+      ]);
+      final suplActual = supl[0];
+      final suplAntMTD = supl[1];
+      final suplAntTotal = supl[2];
 
-      final cliActual = await _contarActivos(
-          desdeActual, hastaActual);
-      final cliAntMTD = await _contarActivos(
-          desdeAnt, hastaAntMTD);
+      final cliActual = await _contarActivos(desdeActual,
+          hastaActual, exc.casas, exc.anuladosCola, exc.prueba);
       // ARGON-RESTO-C (C2): el «total» del mes anterior de
       // «Clientes que pagaron» es el conteo del mes
       // anterior COMPLETO, como en las demás métricas —
@@ -266,15 +356,24 @@ class _ComparativaMensualState
       // parcial (y con 0 parciales a mitad de mes, la
       // métrica se plegaba como «sin datos en ambos
       // meses» habiendo pagado clientes el mes anterior).
-      final cliAntTotal = await _contarActivos(
-          desdeAnt, hastaAntTotal);
+      final cliAnt = await _contarActivosAnterior(
+          desdeAnt,
+          hastaAntMTD,
+          hastaAntTotal,
+          exc.casas,
+          exc.anuladosCola,
+          exc.prueba);
+      final cliAntMTD = cliAnt.mtd;
+      final cliAntTotal = cliAnt.total;
 
-      final nuevosActual = await _contarNuevos(
-          desdeActual, hastaActual);
-      final nuevosAntMTD =
-          await _contarNuevos(desdeAnt, hastaAntMTD);
-      final nuevosAntTotal = await _contarNuevos(
-          desdeAnt, hastaAntTotal);
+      final nuevos = await _contarNuevosMulti([
+        (desde: desdeActual, hasta: hastaActual),
+        (desde: desdeAnt, hasta: hastaAntMTD),
+        (desde: desdeAnt, hasta: hastaAntTotal),
+      ]);
+      final nuevosActual = nuevos[0];
+      final nuevosAntMTD = nuevos[1];
+      final nuevosAntTotal = nuevos[2];
 
       if (mounted) {
         setState(() {
