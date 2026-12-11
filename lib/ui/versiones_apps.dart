@@ -134,8 +134,14 @@ class _VersionesAppsScreenState extends State<VersionesAppsScreen> {
     await _cargarFlota();
   }
 
-  void _rellenarCtrls() {
+  /// Rellena los campos desde los ajustes guardados.
+  /// 1.49 (A4B-19): con [soloApp], solo se rellenan los
+  /// campos de ESA app — el relleno tras guardar ya no
+  /// pisa lo tecleado en la tarjeta de la otra app
+  /// mientras la red respondía.
+  void _rellenarCtrls({String? soloApp}) {
     for (final app in _ctrls.keys) {
+      if (soloApp != null && app != soloApp) continue;
       final m = _ctrls[app]!;
       m['ultima']!.text = '${_ajustes['${app}_version_ultima'] ?? ''}';
       m['minima']!.text = '${_ajustes['${app}_version_minima'] ?? ''}';
@@ -254,7 +260,7 @@ class _VersionesAppsScreenState extends State<VersionesAppsScreen> {
             'próxima sincronización y el aviso llega a '
             'las apps al bajarlo.';
       });
-      _rellenarCtrls();
+      _rellenarCtrls(soloApp: app);
     } catch (e) {
       AppLog.error('versiones', 'guardar_umbrales_fallo', d: '$e');
       if (!mounted) return;
@@ -345,14 +351,20 @@ class _VersionesAppsScreenState extends State<VersionesAppsScreen> {
         children: [
           Text(titulo, style: AppTexto.titulo),
           const SizedBox(height: AppEspacio.sm),
+          // 1.49 (A4B-19): mientras esta app guarda, sus
+          // campos no se tocan — lo tecleado durante la
+          // espera de red se perdía en silencio al
+          // rellenar con lo guardado.
           CampoTexto(
             controller: m['ultima']!,
             etiqueta: 'Última versión (la buena)',
+            soloLectura: _guardando[app] == true,
             onChanged: (_) => setState(() {}),
           ),
           CampoTexto(
             controller: m['minima']!,
             etiqueta: 'Versión mínima',
+            soloLectura: _guardando[app] == true,
             onChanged: (_) => setState(() {}),
           ),
           if (app == 'clientes' &&
@@ -383,13 +395,18 @@ class _VersionesAppsScreenState extends State<VersionesAppsScreen> {
                   controller: m['desde']!,
                   etiqueta: 'La mínima rige desde (AAAA-MM-DD, '
                       'opcional: antes hay gracia)',
+                  soloLectura: _guardando[app] == true,
                   onChanged: (_) => setState(() {}),
                 ),
               ),
               IconButton(
                 tooltip: 'Elegir la fecha',
                 icon: const Icon(Icons.calendar_month_rounded),
-                onPressed: () async {
+                // 1.49 (A4B-19): el selector también escribe
+                // el campo: deshabilitado mientras se guarda.
+                onPressed: _guardando[app] == true
+                    ? null
+                    : () async {
                   final actual =
                       DateTime.tryParse(m['desde']!.text.trim());
                   final elegida = await showDatePicker(
@@ -411,6 +428,7 @@ class _VersionesAppsScreenState extends State<VersionesAppsScreen> {
           CampoTexto(
             controller: m['nota']!,
             etiqueta: 'Nota del aviso (opcional)',
+            soloLectura: _guardando[app] == true,
             onChanged: (_) => setState(() {}),
           ),
           if (_estadoGuardado[app] != null) ...[
