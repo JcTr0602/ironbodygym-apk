@@ -5,9 +5,9 @@
 /// ser idéntico; y mirrorPorIdsCompleto debe dar la misma
 /// forma de mapa que allMirror (id desde columna + moneda de
 /// columna cuando el JSON no la trae).
+@Timeout(Duration(minutes: 5))
 library;
 
-@Timeout(Duration(minutes: 5))
 import 'dart:convert';
 import 'dart:io';
 
@@ -145,7 +145,7 @@ void main() {
     // llamador (reservaVivaDeCliente, con su _entero). Tras el
     // filtro exacto, la paridad con el espejo entero se cumple.
     int? entero(dynamic v) =>
-        (v as num?)?.toInt() ?? int.tryParse('${v ?? ''}');
+        v is num ? v.toInt() : int.tryParse('${v ?? ''}');
     final otras = (await LocalDb.instance.reservasDeCliente(7))
         .where((r) => entero(r['cliente_id']) == 7)
         .toList();
