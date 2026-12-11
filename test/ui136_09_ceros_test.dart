@@ -41,11 +41,28 @@ void main() {
 
   test('UI136-09 · el cuadre oculta Pomos sueltos y Casa en 0', () {
     final s = _src('lib/ui/servicios.dart');
-    final t = _tramo(s, 'Widget _tarjetaCuadre(', 6500);
-    expect(t.contains('if (aguaSuelta > 0)'), isTrue);
-    expect(t.contains('if (casaN > 0)'), isTrue);
-    expect(t.contains("Text('Dosis hoy'"), isTrue,
-        reason: 'la columna principal se queda siempre');
+    // 1.48 (F3B-10): la visibilidad de las columnas salió
+    // de los `if` sueltos a la función pura
+    // partesVisiblesCuadre — Agua y Casa solo si > 0, como
+    // mandaba UI136-09; y la propia F3B-10 sustituye la
+    // regla «Dosis hoy siempre»: Servicios también se
+    // oculta en 0 y la fila entera desaparece si ninguna
+    // parte aporta. El pin se re-apunta a la función y a
+    // su consumo en la tarjeta.
+    final t = _tramo(s, 'partesVisiblesCuadre({', 400);
+    expect(t.contains('agua: agua > 0'), isTrue,
+        reason: 'Pomos sueltos se oculta en 0 (F3B-10)');
+    expect(t.contains('casa: casa > 0'), isTrue,
+        reason: 'Casa se oculta en 0 (F3B-10)');
+    expect(t.contains('servicios: dosis > 0'), isTrue,
+        reason: 'F3B-10: «Dosis hoy siempre» quedó '
+            'sustituida — Servicios también se oculta en 0');
+    final tarjeta = _tramo(s, 'Widget _tarjetaCuadre(', 6500);
+    expect(tarjeta.contains('if (partes.agua)'), isTrue);
+    expect(tarjeta.contains('if (partes.casa)'), isTrue);
+    expect(tarjeta.contains("Text('Dosis hoy'"), isTrue,
+        reason: 'la columna existe; lo que manda es su '
+            'guardia de visibilidad');
   });
 
   test('UI136-09 · «con pocas dosis» solo si hay bajos', () {
