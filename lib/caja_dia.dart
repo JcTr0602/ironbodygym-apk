@@ -83,6 +83,11 @@ class FotoCajaDia {
   final String fecha;
   final List<MovimientoCajaDia> movimientos;
   final Map<String, Object> fallosPorSeccion;
+
+  /// Movimientos que no pudieron valorarse: ops de la cola
+  /// con JSON ilegible y, desde DIN2-3-03 (1.49), FILAS
+  /// sueltas (espejo o cola) cuya valoración lanzó — se
+  /// descartan sin tumbar su sección y se cuentan aquí.
   final int opsNoValoradas;
 
   const FotoCajaDia({
@@ -187,13 +192,18 @@ MovimientoCajaDia? movimientoPagoEspejoCajaDia(
 }) {
   if (esPagoAnulado(p, anuladosEnCola)) return null;
   if (esPagoCasa(p, casas)) return null;
+  // DIN2-3-06: la cola omite importes ≤ 0; el espejo los
+  // incluía y la foto cambiaba al sincronizar. Sin importe
+  // no hay movimiento de dinero.
+  final montoPagoEsp = (p['monto'] as num?)?.toDouble() ?? 0;
+  if (montoPagoEsp <= 0) return null;
   return MovimientoCajaDia(
     tipo: TipoMovimientoCajaDia.pago,
     subtipo: 'pago',
     opUuid: '${p['op_uuid'] ?? ''}',
     metodo: _metodoDe(p),
     moneda: 'CUP',
-    monto: (p['monto'] as num?)?.toDouble() ?? 0,
+    monto: montoPagoEsp,
     fecha: fechaNegocioHabana(p['fecha']),
     telegramId: LocalDb.normalizarTelegramId(
         p['telegram_user_id'] ?? p['registrado_por']),
@@ -226,9 +236,23 @@ MovimientoCajaDia movimientoDiarioEspejoCajaDia(Map<String, dynamic> d) {
 /// el fiado sin saldar); aquí se excluye la anulada y se
 /// valora por su moneda con los totales canónicos.
 MovimientoCajaDia? movimientoVentaSuplementoEspejoCajaDia(
-    Map<String, dynamic> v) {
+    Map<String, dynamic> v,
+    {Set<int> anuladasEnCola = const {}}) {
   if (esVentaSuplementoAnulada(v)) return null;
+  // DIN2-3-07 (1.49): anulación viva en cola — la fila del
+  // espejo sigue intacta hasta que el servidor la aplique
+  // (la anulación de suplementos no marca la fila, a
+  // diferencia de los diarios), así que la exclusión se
+  // hace contra la cola, como con los pagos.
+  final idVentaSup = (v['id'] as num?)?.toInt();
+  if (idVentaSup != null && anuladasEnCola.contains(idVentaSup)) {
+    return null;
+  }
   final moneda = LocalDb.monedaDe(v);
+  // DIN2-3-06: sin importe no hay movimiento (la cola ya
+  // omitía los ≤ 0; el espejo no).
+  final montoSupEsp = moneda == 'USD' ? totalVentaUsd(v) : totalVentaCup(v);
+  if (montoSupEsp <= 0) return null;
   return MovimientoCajaDia(
     tipo: TipoMovimientoCajaDia.ventaSuplemento,
     subtipo: 'suplemento',
@@ -237,7 +261,7 @@ MovimientoCajaDia? movimientoVentaSuplementoEspejoCajaDia(
         ? 'transferencia'
         : 'efectivo',
     moneda: moneda,
-    monto: moneda == 'USD' ? totalVentaUsd(v) : totalVentaCup(v),
+    monto: montoSupEsp,
     fecha: fechaNegocioHabana(v['fecha']),
     telegramId: LocalDb.normalizarTelegramId(v['registrado_por']),
     clienteId: (v['cliente_id'] as num?)?.toInt(),
@@ -259,14 +283,18 @@ MovimientoCajaDia? movimientoServicioEspejoCajaDia(
   if (id != null && idsReversadas.contains(id)) return null;
   final casaV = v['casa'];
   if (casaV == 1 || casaV == true || casaV == '1') return null;
+  // DIN2-3-06: sin importe no hay movimiento (la cola ya
+  // omitía los ≤ 0; el espejo no).
+  final montoServEsp = ((v['precio_unitario'] as num?)?.toDouble() ?? 0) *
+      ((v['cantidad'] as num?)?.toDouble() ?? 0);
+  if (montoServEsp <= 0) return null;
   return MovimientoCajaDia(
     tipo: TipoMovimientoCajaDia.ventaServicio,
     subtipo: 'servicio',
     opUuid: '${v['op_uuid'] ?? ''}',
     metodo: _metodoDe(v),
     moneda: 'CUP',
-    monto: ((v['precio_unitario'] as num?)?.toDouble() ?? 0) *
-        ((v['cantidad'] as num?)?.toDouble() ?? 0),
+    monto: montoServEsp,
     fecha: fechaNegocioHabana(v['fecha']),
     // La gaveta es del RESPONSABLE del efectivo (regla de
     // cobradoHoyPorMetodo), no de quien registró la venta.
@@ -386,10 +414,17 @@ List<MovimientoCajaDia> movimientosDeOpColaCajaDia(
         ));
       }
     case 'venta_servicio':
-      final monto = ((payload['precio_unitario'] as num?)?.toDouble() ??
-              (payload['precio'] as num?)?.toDouble() ??
-              0) *
-          ((payload['cantidad'] as num?)?.toDouble() ?? 1);
+      // DIN2-3-06 (1.49, MATIZADA): la valoración de la
+      // cola se alinea con la canónica del motor y del
+      // espejo — precio SOLO `precio_unitario` (sin el
+      // fallback `precio`, que el espejo no conoce) y
+      // cantidad con defecto 0 (el `?? 1` de la cola movía
+      // el importe entero de una venta sin cantidad al
+      // sincronizar: la foto cambiaba sola). El
+      // suplemento forzado a efectivo CUP NO se toca: es
+      // diseño D-04, no divergencia.
+      final monto = ((payload['precio_unitario'] as num?)?.toDouble() ?? 0) *
+          ((payload['cantidad'] as num?)?.toDouble() ?? 0);
       if (monto > 0) {
         salida.add(MovimientoCajaDia(
           tipo: TipoMovimientoCajaDia.ventaServicio,
@@ -399,16 +434,26 @@ List<MovimientoCajaDia> movimientosDeOpColaCajaDia(
           moneda: 'CUP',
           monto: monto,
           fecha: fecha,
-          telegramId: tid,
+          // DIN2-3-06: la gaveta es del RESPONSABLE del
+          // efectivo si el payload lo trae (regla 1.15 V6
+          // del pendiente), no siempre del autor de la op —
+          // el espejo usa responsable_efectivo_id ??
+          // registrado_por y la foto cambiaba de gaveta al
+          // sincronizar.
+          telegramId: LocalDb.normalizarTelegramId(
+                  payload['responsable_efectivo_id']) ??
+              tid,
           clienteId: clienteId,
           descripcion: 'Venta de servicio',
           origen: OrigenMovimientoCajaDia.cola,
         ));
       }
     case 'pago_diario':
-      final monto = (payload['total'] as num?)?.toDouble() ??
-          (payload['monto'] as num?)?.toDouble() ??
-          0;
+      // DIN2-3-06: solo `total`, como el espejo y como el
+      // productor (el payload de pago_diario siempre trae
+      // total, nunca monto): el fallback `?? monto` valoraba
+      // en cola lo que el espejo después leía como 0.
+      final monto = (payload['total'] as num?)?.toDouble() ?? 0;
       if (monto > 0) {
         salida.add(MovimientoCajaDia(
           tipo: TipoMovimientoCajaDia.pagoDiario,
@@ -475,21 +520,43 @@ Future<({bool ok, FotoCajaDia? data, Object? error})> cargarCajaDia({
 
   var anulados = <int>{};
   var casas = <int>{};
+  // DIN2-3-07 (1.49): anulaciones/reversos vivos en cola
+  // (suplementos y servicios): sin fila optimista en el
+  // espejo, la foto los netea desde la cola.
+  var suplementosAnuladosEnCola = <int>{};
+  var serviciosReversadosEnCola = <int>{};
   try {
     anulados = await db.pagosAnuladosEnCola();
     casas = await db.idsCuentasCasa();
+    suplementosAnuladosEnCola =
+        await db.ventasSuplementosAnuladasEnCola();
+    serviciosReversadosEnCola = await db.serviciosReversadosEnCola();
   } catch (e) {
     fallos['pagos'] = e;
   }
+
+  // DIN2-3-03 (1.49): la valoración es POR FILA, no solo
+  // por sección — un cast que lance a mitad del bucle
+  // (monto con tipo inesperado, fecha ilegible) abortaba la
+  // sección ENTERA y sus movimientos válidos desaparecían
+  // de los totales por UNA fila mala. Ahora la fila mala se
+  // descarta y CUENTA en noValoradas (la pantalla ya avisa
+  // de operaciones sin valorar); las demás filas de la
+  // sección sobreviven. El try/catch de sección queda para
+  // el fallo de la LECTURA misma.
 
   // -- Espejo: pagos del día.
   if (!fallos.containsKey('pagos')) {
     try {
       for (final p
           in await db.pagosDelDia(dia, soloTelegramId: soloTelegramId)) {
-        final m = movimientoPagoEspejoCajaDia(p,
-            anuladosEnCola: anulados, casas: casas);
-        if (m != null) deEspejo.add(m);
+        try {
+          final m = movimientoPagoEspejoCajaDia(p,
+              anuladosEnCola: anulados, casas: casas);
+          if (m != null) deEspejo.add(m);
+        } catch (_) {
+          noValoradas++;
+        }
       }
     } catch (e) {
       fallos['pagos'] = e;
@@ -508,13 +575,21 @@ Future<({bool ok, FotoCajaDia? data, Object? error})> cargarCajaDia({
         : await db.mirrorFiltrado(
             'pagos_diarios', {'registrado_por': soloTelegramId});
     for (final d in diarios) {
-      if (fechaNegocioHabana(d['fecha']) != dia) continue;
-      if (soloTelegramId != null &&
-          LocalDb.normalizarTelegramId(d['registrado_por']) !=
-              soloTelegramId) {
-        continue;
+      try {
+        if (fechaNegocioHabana(d['fecha']) != dia) continue;
+        if (soloTelegramId != null &&
+            LocalDb.normalizarTelegramId(d['registrado_por']) !=
+                soloTelegramId) {
+          continue;
+        }
+        final movDiario = movimientoDiarioEspejoCajaDia(d);
+        // DIN2-3-06: sin importe no hay movimiento (la
+        // cola ya omitía los ≤ 0; el espejo no).
+        if (movDiario.monto <= 0) continue;
+        deEspejo.add(movDiario);
+      } catch (_) {
+        noValoradas++;
       }
-      deEspejo.add(movimientoDiarioEspejoCajaDia(d));
     }
   } catch (e) {
     fallos['diarios'] = e;
@@ -530,14 +605,19 @@ Future<({bool ok, FotoCajaDia? data, Object? error})> cargarCajaDia({
       ...await ventasSuplementosUsd(diaDesde: dia, diaHasta: dia),
     ];
     for (final v in ventas) {
-      if (fechaNegocioHabana(v['fecha']) != dia) continue;
-      if (soloTelegramId != null &&
-          LocalDb.normalizarTelegramId(v['registrado_por']) !=
-              soloTelegramId) {
-        continue;
+      try {
+        if (fechaNegocioHabana(v['fecha']) != dia) continue;
+        if (soloTelegramId != null &&
+            LocalDb.normalizarTelegramId(v['registrado_por']) !=
+                soloTelegramId) {
+          continue;
+        }
+        final m = movimientoVentaSuplementoEspejoCajaDia(v,
+            anuladasEnCola: suplementosAnuladosEnCola);
+        if (m != null) deEspejo.add(m);
+      } catch (_) {
+        noValoradas++;
       }
-      final m = movimientoVentaSuplementoEspejoCajaDia(v);
-      if (m != null) deEspejo.add(m);
     }
   } catch (e) {
     fallos['suplementos'] = e;
@@ -551,17 +631,27 @@ Future<({bool ok, FotoCajaDia? data, Object? error})> cargarCajaDia({
     // pero su conjunto sale de la pasada SQL ligera de la
     // casa (idsOriginalesReversadasServicioVentas, 1.39
     // G-F-03) en vez de decodificar el espejo entero.
+    // DIN2-3-07 (1.49): el conjunto incluye además las
+    // reversadas SOLO en cola (el reverso aún no bajó al
+    // espejo): la original sale de la foto ya, no al
+    // sincronizar.
     final todas =
         await db.mirrorPorFecha('servicio_ventas', 'fecha', dia, dia);
-    final reversadas = await db.idsOriginalesReversadasServicioVentas();
+    final reversadas = await db.idsOriginalesReversadasServicioVentas()
+      ..addAll(serviciosReversadosEnCola);
     for (final v in todas) {
-      if (fechaNegocioHabana(v['fecha']) != dia) continue;
-      final m = movimientoServicioEspejoCajaDia(v, idsReversadas: reversadas);
-      if (m == null) continue;
-      if (soloTelegramId != null && m.telegramId != soloTelegramId) {
-        continue;
+      try {
+        if (fechaNegocioHabana(v['fecha']) != dia) continue;
+        final m =
+            movimientoServicioEspejoCajaDia(v, idsReversadas: reversadas);
+        if (m == null) continue;
+        if (soloTelegramId != null && m.telegramId != soloTelegramId) {
+          continue;
+        }
+        deEspejo.add(m);
+      } catch (_) {
+        noValoradas++;
       }
-      deEspejo.add(m);
     }
   } catch (e) {
     fallos['servicios'] = e;
@@ -584,29 +674,35 @@ Future<({bool ok, FotoCajaDia? data, Object? error})> cargarCajaDia({
         noValoradas++;
         continue;
       }
-      var fechaOp = (payload['fecha'] as String?) ?? '';
-      if (fechaOp.length < 10) fechaOp = '${op['creada_ts'] ?? ''}';
-      if (fechaNegocioHabana(fechaOp) != dia) continue;
-      final tipo = '${op['tipo']}';
-      // 1.49 (DIN2-3-01): corte D-02 — el saldo de un
-      // fiado cuya venta ya figura saldada en el espejo
-      // NO aporta desde la cola: el movimiento de espejo
-      // de la venta (con la fecha del cobro) ya lo trae
-      // y los uuids distintos impedían deduplicarlo.
-      if (tipo == 'saldar_fiado_suplemento' &&
-          await fiadoDeSaldoYaEnEspejo(payload)) {
-        continue;
+      // DIN2-3-03 (1.49): valoración por op — un cast del
+      // payload que lance no aborta la cola entera.
+      try {
+        var fechaOp = (payload['fecha'] as String?) ?? '';
+        if (fechaOp.length < 10) fechaOp = '${op['creada_ts'] ?? ''}';
+        if (fechaNegocioHabana(fechaOp) != dia) continue;
+        final tipo = '${op['tipo']}';
+        // 1.49 (DIN2-3-01): corte D-02 — el saldo de un
+        // fiado cuya venta ya figura saldada en el espejo
+        // NO aporta desde la cola: el movimiento de espejo
+        // de la venta (con la fecha del cobro) ya lo trae
+        // y los uuids distintos impedían deduplicarlo.
+        if (tipo == 'saldar_fiado_suplemento' &&
+            await fiadoDeSaldoYaEnEspejo(payload)) {
+          continue;
+        }
+        var montoPago = 0.0;
+        if (tipo == 'pago_mensual' ||
+            tipo == 'pago' ||
+            tipo == 'mensual' ||
+            tipo == 'inscribir' ||
+            tipo == 'inscripcion_venta_suplemento') {
+          montoPago = await montoCobradoCupOpConPrecios(op, precios);
+        }
+        deCola.addAll(movimientosDeOpColaCajaDia(op, payload,
+            montoPago: montoPago));
+      } catch (_) {
+        noValoradas++;
       }
-      var montoPago = 0.0;
-      if (tipo == 'pago_mensual' ||
-          tipo == 'pago' ||
-          tipo == 'mensual' ||
-          tipo == 'inscribir' ||
-          tipo == 'inscripcion_venta_suplemento') {
-        montoPago = await montoCobradoCupOpConPrecios(op, precios);
-      }
-      deCola.addAll(movimientosDeOpColaCajaDia(op, payload,
-          montoPago: montoPago));
     }
   } catch (e) {
     fallos['cola'] = e;

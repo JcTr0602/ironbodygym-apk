@@ -286,6 +286,13 @@ class _HojaLiquidarArqueoState extends State<HojaLiquidarArqueo> {
   String _contado = '';
   // F2C-04 (1.48): lo contado se conserva por moneda.
   final Map<String, String> _contadoPorMoneda = {};
+  // DIN2-1-07 (1.49): el selector de moneda del CIERRE
+  // también conserva lo contado por moneda (antes solo el
+  // C1 lo hacía): contar parcial, mirar la otra moneda y
+  // volver renacía el campo en el esperado entero con
+  // diferencia cero, y deslizar por hábito liquidaba el
+  // total sin haber contado lo que faltaba.
+  final Map<String, String> _contadoCierrePorMoneda = {};
 
   /// El esperado del MODO activo: en cierre manda la
   /// moneda elegida (CUP/USD del arqueo); en C1 manda el
@@ -417,13 +424,23 @@ class _HojaLiquidarArqueoState extends State<HojaLiquidarArqueo> {
     } catch (_) {}
   }
 
-  /// Cambiar de modo re-siembra el contado con el esperado
-  /// del modo nuevo (mismo gesto que al abrir).
+  /// Cambiar de modo conserva lo contado de cada modo en
+  /// su mapa por moneda (DIN2-1-07) y restaura el del modo
+  /// nuevo; solo si ese modo+moneda nunca se tecleó se
+  /// siembra con su esperado.
   void _cambiarModo(ModoHojaArqueo modo) {
     if (modo == _modo || _liquidando) return;
     setState(() {
+      if (_modo == ModoHojaArqueo.entregaC1) {
+        _contadoPorMoneda[_monedaC1] = _contado;
+      } else {
+        _contadoCierrePorMoneda[_moneda] = _contado;
+      }
       _modo = modo;
-      _contado = _esperado > 0 ? _fmt(_esperado) : '';
+      final guardado = _modo == ModoHojaArqueo.entregaC1
+          ? _contadoPorMoneda[_monedaC1]
+          : _contadoCierrePorMoneda[_moneda];
+      _contado = guardado ?? (_esperado > 0 ? _fmt(_esperado) : '');
       // 1.38 (ARGON-137 B4): el expediente era de la
       // diferencia del modo anterior; no viaja.
       _abrirExp = false;
@@ -487,6 +504,36 @@ class _HojaLiquidarArqueoState extends State<HojaLiquidarArqueo> {
         }
       } else if ((fresco - _deltaC1).abs() > 0.01) {
         setState(() => _deltaC1 = fresco);
+      }
+      // DIN2-1-06 (1.49, MATIZADA): el exceso sobre el
+      // pendiente ES diseño (recogida anticipada H4) y se
+      // sigue aceptando; lo que faltaba era una confirmación
+      // ESPECÍFICA cuando el monto supera el delta fresco del
+      // libro: un cero de más al teclear (5.000 → 50.000)
+      // netea cobros futuros que nunca entraron en billetes y
+      // se deslizaba igual que una anticipada legítima. La
+      // confirmación nombra el exceso y su destino (recogido
+      // sin aplicar) para que el tecleo se revise.
+      if (entregado - fresco > 0.01) {
+        final exceso = entregado - fresco;
+        final okAnticipada = await DialogoApp.confirmar(
+          context,
+          titulo: 'Recogida anticipada',
+          mensaje: 'Vas a registrar ${_fmt(entregado)} $_monedaC1 '
+              'pero el pendiente del libro es ${_fmt(fresco)} '
+              '$_monedaC1.\n\nEl exceso de ${_fmt(exceso)} '
+              '$_monedaC1 quedará como recogido sin aplicar y '
+              'neteará cobros futuros del entrenador.\n\n'
+              'Revisa la cifra: si es la que tienes en mano, '
+              'confirma.',
+          aceptar: 'Sí, es anticipada',
+          icono: Icons.warning_amber_rounded,
+        );
+        if (!okAnticipada) {
+          if (mounted) setState(() => _liquidando = false);
+          return;
+        }
+        if (!mounted) return;
       }
       final uuid = await _registrarEntrega(entregado);
       if (!mounted) return;
@@ -707,9 +754,15 @@ class _HojaLiquidarArqueoState extends State<HojaLiquidarArqueo> {
                       selected: {_moneda},
                       onSelectionChanged: (s) {
                         setState(() {
+                          // DIN2-1-07 (1.49): lo contado se
+                          // conserva por moneda también en
+                          // Cierre, como ya hacía el C1
+                          // (F2C-04): mirar la otra moneda no
+                          // borra el conteo parcial tecleado.
+                          _contadoCierrePorMoneda[_moneda] = _contado;
                           _moneda = s.first;
-                          _contado =
-                              _esperado > 0 ? _fmt(_esperado) : '';
+                          _contado = _contadoCierrePorMoneda[_moneda] ??
+                              (_esperado > 0 ? _fmt(_esperado) : '');
                           // 1.38 (ARGON-137 B4): la
                           // diferencia cambia de moneda; el
                           // expediente marcado no viaja.

@@ -13,6 +13,7 @@ import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../auth.dart';
+import '../caja_reglas.dart';
 import '../diferencias_caja.dart';
 import '../entrenador_identidad.dart';
 import '../localdb.dart';
@@ -1026,6 +1027,17 @@ class _DetalleArqueoScreenState extends State<DetalleArqueoScreen>
       _aviso('No hay pendiente confirmado en $_moneda.');
       return;
     }
+    // DIN2-1-03 (1.49): la regla P-GES-19 (entregado 0 con
+    // pendiente positivo es imposible) vivía solo en la hoja de
+    // mostrador; esta puerta la saltaba y todo el esperado
+    // pasaba a arrastre «parcial» sin que entrara un billete,
+    // maquillando el faltante real como «aún por entregar».
+    final motivoCero =
+        motivoEntregadoInvalido(entregado: entregado, esperado: esperado);
+    if (motivoCero != null) {
+      _aviso(motivoCero);
+      return;
+    }
     // Autoauditoría 1.22 #2 (D2-04): el «esperado» de la
     // pantalla es una FOTO de _cargar(); los ids se leen frescos
     // aquí. Si entre la carga y la confirmación entró un cobro
@@ -1068,6 +1080,40 @@ class _DetalleArqueoScreenState extends State<DetalleArqueoScreen>
       totalIds: totalIds,
     );
     if (r == null || !mounted) return;
+    // DIN2-1-04 (1.49): la reverificación fresca de arriba
+    // ocurría ANTES del diálogo; entre el diálogo y el encolado
+    // el pendiente podía cambiar (cobro nuevo o anulación) y se
+    // liquidaba contra la foto inicial: cierre por importe ya no
+    // debido, arrastre fantasma o faltante por la diferencia. La
+    // hoja de mostrador reverifica inmediatamente antes de
+    // encolar, sin diálogo intermedio; aquí se repite la
+    // reverificación DESPUÉS del diálogo, justo antes de crear.
+    final fresco2 = await pendienteArqueo(widget.telegramId);
+    final esperadoFresco2 = _moneda == 'USD' ? fresco2.usd : fresco2.cup;
+    final opIds2 =
+        await idsPendienteArqueo(widget.telegramId, moneda: _moneda);
+    bool mismosIds(Map<String, List<int>> a, Map<String, List<int>> b) {
+      final claves = {...a.keys, ...b.keys};
+      for (final k in claves) {
+        final la = [...(a[k] ?? const <int>[])]..sort();
+        final lb = [...(b[k] ?? const <int>[])]..sort();
+        if (la.length != lb.length) return false;
+        for (var i = 0; i < la.length; i++) {
+          if (la[i] != lb[i]) return false;
+        }
+      }
+      return true;
+    }
+
+    if ((esperadoFresco2 - esperado).abs() > 0.01 ||
+        !mismosIds(opIds, opIds2)) {
+      _aviso('El pendiente cambió mientras confirmabas: era '
+          '${fmtMonto(esperado)} $_moneda y ahora es '
+          '${fmtMonto(esperadoFresco2)} $_moneda. La pantalla '
+          'se actualizó; confirma de nuevo.');
+      await _cargar();
+      return;
+    }
     final quiereExpediente = r.abrirExp;
     final explicacionExpediente = r.explicacion;
     // (M2-BC B1) el resumen para el entrenador se compone

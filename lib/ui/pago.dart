@@ -363,7 +363,12 @@ class _PagoScreenState extends State<PagoScreen> {
     // candidatas y las dos lecturas por op (valoración y
     // cruce con el espejo) corren EN PARALELO sobre ellas,
     // en el mismo orden: antes montoCobradoCupOp se esperaba
-    // en serie, op a op.
+    // en serie, op a op. La foto es opsVivas (pendientes +
+    // enviadas), la misma de las demás secciones.
+    // DIN2-5-09: uuids de ops compuestas cuyo suplemento ya
+    // se contó DESDE LA COLA en esta sección — la sección 4
+    // (espejo) no lo cuenta otra vez.
+    final suplementosContados = <String>{};
     final candidatasInsc = <
         ({
           Map<String, dynamic> op,
@@ -459,6 +464,7 @@ class _PagoScreenState extends State<PagoScreen> {
           ));
         }
         if (sup > 0) {
+          suplementosContados.add(uuidOp);
           cobros.add(_Cobro(
             nombre: nombreInsc.isEmpty ? 'Cliente nuevo' : nombreInsc,
             monto: sup,
@@ -481,6 +487,57 @@ class _PagoScreenState extends State<PagoScreen> {
         estadoOp: '${op['estado']}',
         tipoOp: tipo,
       ));
+    }
+
+    // 4) DIN2-5-09 (1.49): el suplemento de la inscripción
+    //    cuando la op compuesta ya APLICÓ. La sección 3 solo
+    //    lee ops en pendiente/enviada: al aplicarse, la op
+    //    sale de ambas listas, el pago baja al espejo
+    //    (sección 1) pero la VENTA vive en ventas_suplementos
+    //    y ninguna sección la leía — el importe en efectivo
+    //    desaparecía del «Cobrado hoy» al sincronizar y el
+    //    entrenador entregaba de menos creyendo que cuadraba.
+    //    La venta de la op compuesta comparte op_uuid con su
+    //    pago (la misma llave de dedupe de la Caja del día):
+    //    se cuentan las ventas del espejo de hoy con ese
+    //    uuid, en efectivo (D-04), sin las ya contadas desde
+    //    la cola ni las anuladas.
+    try {
+      for (final v in await ventasSuplementosCup()) {
+        final uuidV = '${v['op_uuid'] ?? ''}'.trim();
+        if (uuidV.isEmpty || !uuidsEspejo.contains(uuidV)) {
+          continue;
+        }
+        if (suplementosContados.contains(uuidV)) continue;
+        if (fechaNegocioHabana(v['fecha']) != hoyStr) continue;
+        if (soloTid != null &&
+            LocalDb.normalizarTelegramId(v['registrado_por']) !=
+                soloTid) {
+          continue;
+        }
+        if (esVentaSuplementoAnulada(v)) continue;
+        final cidV = (v['cliente_id'] as num?)?.toInt() ?? 0;
+        if (protegido(cidV)) continue;
+        final montoV = totalVentaCup(v);
+        if (montoV <= 0) continue;
+        DateTime tsV;
+        try {
+          final p0 =
+              DateTime.parse('${v['created_at'] ?? v['fecha']}');
+          tsV = p0.isUtc ? aHabana(p0) : p0;
+        } catch (_) {
+          tsV = ahoraHabana();
+        }
+        cobros.add(_Cobro(
+          nombre: '${porId[cidV]?['nombre'] ?? 'Cliente nuevo'}',
+          monto: montoV,
+          metodo: 'efectivo',
+          ts: tsV,
+          clienteId: cidV,
+        ));
+      }
+    } catch (e) {
+      AppLog.error('pago', 'suplemento_espejo_fallo', d: '$e');
     }
 
     cobros.sort((a, b) => b.ts.compareTo(a.ts));

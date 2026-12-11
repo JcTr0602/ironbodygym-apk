@@ -141,6 +141,10 @@ class _VentaSuplementoScreenState
   // oficial. Obligatorio (mín. 5 caracteres) si quien vende NO es el dueño.
   final _notaPrecio = TextEditingController();
   final _permisos = Permisos();
+  // DIN2-4-01 (1.49): la tasa OFICIAL (ajustes del dueño)
+  // cargada al abrir — para quien no es dueño es LA tasa
+  // de la venta, la tecleada no manda (ver _tasaUsd).
+  double? _tasaOficial;
   // v1.4.6: la moneda inicial es la del suplemento (se asigna en
   // initState desde widget.suplemento); este valor es solo el
   // respaldo antes de initState.
@@ -253,6 +257,19 @@ class _VentaSuplementoScreenState
   }
 
   Future<void> _editarTasaConPad() async {
+    // DIN2-4-01 (1.49): la tasa la fija el DUEÑO (ajustes).
+    // Sin guarda de rol, cualquier vendedor la tecleaba:
+    // 160 en vez de 320 bajaba el oficial CUP a la mitad,
+    // _precioDifiere daba falso y la venta salía sin nota
+    // ni rastro, con el dueño esperando el doble de lo
+    // entregado. El entrenador la ve, no la toca.
+    if (!_permisos.esDueno) {
+      mostrarSnack(context,
+          'La tasa la fija el dueño en Ajustes: se usa la '
+          'oficial para esta venta.',
+          significado: SignificadoChip.alerta);
+      return;
+    }
     final v = await mostrarHojaMontoPad(
       context,
       titulo: 'Tasa (CUP por 1 USD)',
@@ -319,6 +336,14 @@ class _VentaSuplementoScreenState
   // una tasa (NaN pasaba las validaciones <= 0 de las dos rutas
   // de venta y viajaba en el payload).
   double? get _tasaUsd {
+    // DIN2-4-01 (1.49): red en la FUENTE del valor — para
+    // quien no es dueño manda la tasa oficial cargada de
+    // ajustes, nunca el texto del campo (que ya no puede
+    // editar, pero ningún camino futuro debe poder colar
+    // otra tasa a la conversión ni a la op `usd_tasa`).
+    if (!_permisos.esDueno && _tasaOficial != null) {
+      return _tasaOficial;
+    }
     final v = double.tryParse(_tasa.text.trim().replaceAll(',', '.'));
     return (v != null && v.isFinite) ? v : null;
   }
@@ -376,6 +401,9 @@ class _VentaSuplementoScreenState
           _promoActiva = flagAjusteTolerante(aj['promo_suplementos']);
           // v1.2.4: tasa del día (Admin) como valor inicial editable.
           final t = montoAjusteTolerante(aj['tasa_usd']);
+          // DIN2-4-01: la oficial queda guardada — es la
+          // que manda para quien no es dueño (_tasaUsd).
+          if (t != null && t > 0) _tasaOficial = t;
           if (t != null && t > 0 && _tasa.text.trim().isEmpty) {
             _tasa.text = t.toStringAsFixed(0);
           }
@@ -1178,7 +1206,11 @@ class _VentaSuplementoScreenState
           // pad — un dígito mal puesto falsea el precio en
           // USD de toda la venta.
           CampoMontoPad(
-            etiqueta: 'Tasa (CUP por 1 USD) — obligatoria',
+            // DIN2-4-01: para el entrenador la etiqueta dice
+            // la verdad — es la tasa oficial, no editable.
+            etiqueta: _permisos.esDueno
+                ? 'Tasa (CUP por 1 USD) — obligatoria'
+                : 'Tasa oficial (CUP por 1 USD)',
             valor: _tasa.text,
             sufijo: 'CUP',
             onTap: _editarTasaConPad,

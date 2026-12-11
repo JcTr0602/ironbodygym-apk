@@ -1229,6 +1229,20 @@ class _PendienteScreenState extends State<PendienteScreen> {
         _arrastresCup[ent.trainerTelegramId] =
             (res.esperado - res.entregado)
                 .clamp(0.0, double.infinity);
+        // DIN2-2-05 (1.49): la liquidación CONSUME los
+        // adelantos y la contribución C1 del entrenador —
+        // su esperado (pendienteArqueo) ya los neteó y sus
+        // opIds incluyen los adelantos. Dejar los mapas
+        // intactos restaba esas patas DOS veces en el neto
+        // de la tarjeta (listado + arrastre − adelantos −
+        // cubierto C1): el residual real se pintaba cobrado
+        // (ej. verificado: neto optimista 0 con 3.000 aún en
+        // la gaveta del entrenador). El comentario DIN-A-05
+        // que afirmaba lo contrario era falso para
+        // adelantos y contribución.
+        _adelantosCup[ent.trainerTelegramId] = 0;
+        _contribucionCup[ent.trainerTelegramId] = 0;
+        _excesosCup[ent.trainerTelegramId] = 0;
         if (_totalAutoritativoCup != null) {
           _totalAutoritativoCup =
               (_totalAutoritativoCup! - res.entregado)
@@ -1243,6 +1257,12 @@ class _PendienteScreenState extends State<PendienteScreen> {
         _arrastresUsd[ent.trainerTelegramId] =
             (res.esperado - res.entregado)
                 .clamp(0.0, double.infinity);
+        // DIN2-2-05 (1.49): igual que en CUP, la
+        // contribución y el exceso del libro USD quedan
+        // consumidos por la liquidación (los adelantos son
+        // solo CUP).
+        _contribucionUsd[ent.trainerTelegramId] = 0;
+        _excesosUsd[ent.trainerTelegramId] = 0;
       }
       _entrenadores = _reconstruirEntrenadores(_crudos, _arrastresCup,
           nombresPrevios: _nombresActuales);
@@ -1250,11 +1270,9 @@ class _PendienteScreenState extends State<PendienteScreen> {
       // DIN-A-05 (1.48): con liquidación CUP el total
       // autoritativo bajó arriba y el ajuste neto se
       // recalcula contra la lista reconstruida (DIN-2-05);
-      // con liquidación USD es un no-op inocuo. Mapas: la
-      // hoja liquida sobre pendienteArqueo, que ya netea
-      // adelantos y libro C1 dentro de su esperado — los
-      // mapas de la carga describen esas patas tal cual
-      // quedan tras retirar los pagos cubiertos.
+      // con liquidación USD es un no-op inocuo. Mapas:
+      // DIN2-2-05 los deja en cero para el entrenador
+      // liquidado (patas consumidas por la liquidación).
       _recalcularAjusteNetoCup();
     });
     mostrarAvisoLiquidacionConDeshacer(
