@@ -9,7 +9,8 @@ import '../sis_admin.dart';
 import '../negocio.dart';
 import '../tiempo.dart';
 import '../turno_service.dart';
-import '../turnos_resolucion.dart' show cierreCorrespondeApertura;
+import '../turnos_resolucion.dart'
+    show cierreCorrespondeApertura, fechaDiaTurno, tokenFranjaTurno;
 import 'app_bar.dart';
 import 'auditoria.dart' show descripcionOp;
 import 'auditoria_persona.dart';
@@ -106,10 +107,61 @@ List<Map<String, dynamic>> turnosCortosDeEspejos({
   required int umbralMin,
 }) {
   final out = <Map<String, dynamic>>[];
+  // 1.49 (A10-01·n): índices de candidatos — antes cada
+  // apertura barría TODOS los cierres (coste cuadrático
+  // con el historial). Los cubos reproducen las
+  // condiciones NECESARIAS de cierreCorrespondeApertura:
+  // por turno_id cuando ambos lo traen como texto no
+  // vacío, y si no, por día+franja (la correspondencia
+  // exige día normalizado y token de franja iguales).
+  // Cada candidato se re-verifica con el predicado
+  // completo y se recorre en el orden original de
+  // [cierres]: el primer match válido manda, como antes.
+  final porTurnoId = <String, List<Map<String, dynamic>>>{};
+  final porDiaFranja = <String, List<Map<String, dynamic>>>{};
+  final posicion = <Map<String, dynamic>, int>{};
+  for (var i = 0; i < cierres.length; i++) {
+    final c = cierres[i];
+    posicion[c] = i;
+    final tid = c['turno_id'];
+    if (tid is String && tid.isNotEmpty) {
+      (porTurnoId[tid] ??= []).add(c);
+    }
+    final token = tokenFranjaTurno(c['turno']);
+    if (token.isNotEmpty) {
+      (porDiaFranja['${fechaDiaTurno(c['fecha'])}|$token'] ??= [])
+          .add(c);
+    }
+  }
+  List<Map<String, dynamic>> candidatosDe(Map<String, dynamic> a) {
+    final tid = a['turno_id'];
+    final porDia = porDiaFranja[
+            '${fechaDiaTurno(a['fecha_turno'])}|${tokenFranjaTurno(a['turno'])}'] ??
+        const <Map<String, dynamic>>[];
+    final lista = <Map<String, dynamic>>[];
+    if (tid is String && tid.isNotEmpty) {
+      lista.addAll(porTurnoId[tid] ?? const []);
+      // Con turno_id en la apertura, un cierre CON
+      // turno_id distinto ya no puede corresponder (el
+      // predicado decide solo por turno_id); el fallback
+      // de día+franja solo alcanza a cierres SIN
+      // turno_id de texto no vacío.
+      for (final c in porDia) {
+        final tc = c['turno_id'];
+        if (tc is String && tc.isNotEmpty) continue;
+        lista.add(c);
+      }
+    } else {
+      lista.addAll(porDia);
+    }
+    lista.sort((x, y) => posicion[x]!.compareTo(posicion[y]!));
+    return lista;
+  }
+
   for (final a in aperturas) {
     final ap = parseParedHabana('${a['hora_apertura'] ?? ''}');
     if (ap == null) continue;
-    for (final c in cierres) {
+    for (final c in candidatosDe(a)) {
       if (!cierreCorrespondeApertura(c, a)) continue;
       final ci = parseParedHabana('${c['hora_cierre'] ?? ''}');
       if (ci == null) continue;
