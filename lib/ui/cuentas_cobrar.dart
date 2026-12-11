@@ -9,6 +9,7 @@ import 'package:flutter/material.dart';
 import '../cliente_protegido.dart';
 import '../negocio.dart';
 import '../precio_cobro.dart';
+import '../tarifa_especial.dart';
 import 'app_bar.dart';
 import 'buscar.dart';
 import 'componentes.dart';
@@ -105,6 +106,12 @@ class _CuentasCobrarScreenState
     double total = 0;
     // v1.3.2 (Argón #16): tarifa vigente una sola vez (fuera del loop).
     final pr = await preciosVigentes();
+    // 1.49 (A5a-01): las especiales del mes se resuelven EN
+    // LOTE una sola vez (tarifasActivasPorCliente, la misma
+    // regla de tarifaActivaPara) — antes cada precio del
+    // bucle refusionaba todo el universo de tarifas vía
+    // precioCobroParaCliente.
+    final especialesMes = await tarifasActivasPorCliente('mensual');
     for (final c in todos) {
       final ph = '${c['pagado_hasta'] ?? ''}';
       int dias = 0;
@@ -117,15 +124,17 @@ class _CuentasCobrarScreenState
         final dr = diasRestantes(ph);
         if (dr != null && dr < 0) dias = -dr;
       }
-      // P2#5: precioCobroParaCliente respeta tarifas especiales
+      // P2#5: el precio respeta tarifas especiales
       // (el esMenor?menores:mensual viejo las ignoraba). Casa ya
       // queda fuera en atrasados(); si aun así llegara, su precio
       // es 0 y no infla el total.
-      final precio = await precioCobroParaCliente(
+      final precio = precioCobroConEspecial(
         cliente: c,
         periodo: 'mensual',
         metodo: 'efectivo',
         precios: pr,
+        especial:
+            especialesMes[(c['id'] as num?)?.toInt() ?? 0],
       );
       final monto = precio.monto;
       total += monto;

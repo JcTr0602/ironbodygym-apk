@@ -477,16 +477,18 @@ class ComprobantesService {
       where: "estado = 'error'",
       orderBy: 'creado_en ASC',
     );
-    return [
-      for (final f in filas)
-        {
-          ...f,
-          'recuperable': () {
-            final ruta = f['ruta_local'] as String?;
-            return ruta != null && File(ruta).existsSync();
-          }(),
-        },
-    ];
+    // 1.49 (A5a-06): la existencia se comprueba ASÍNCRONA
+    // (antes existsSync() por fila bloqueaba el isolate en
+    // cada apertura de «Qué falló»).
+    final salida = <Map<String, dynamic>>[];
+    for (final f in filas) {
+      final ruta = f['ruta_local'] as String?;
+      salida.add({
+        ...f,
+        'recuperable': ruta != null && await File(ruta).exists(),
+      });
+    }
+    return salida;
   }
 
   /// 1.37 (A-01): descarta un comprobante en 'error' cuyo

@@ -400,12 +400,18 @@ Future<EstadoCierreMes> evaluarCierreMes(String pref) async {
       // residuo de redondeo de 0.005 bloqueaba el cierre para
       // siempre, sin ninguna cifra visible que lo explicara.
       final cubiertos = await idsLiquidados(tid);
-      final arq = await pendienteArqueo(tid, cubiertosPre: cubiertos);
+      // 1.49 (A5a-07): con los ids ya compartidos, las tres
+      // lecturas son independientes: se lanzan juntas en vez
+      // de esperarse en serie por persona.
+      final arqF = pendienteArqueo(tid, cubiertosPre: cubiertos);
+      final entF = pendienteEntrega(tid, cubiertosPre: cubiertos);
+      final entUsdF = pendienteEntregaUsd(tid, cubiertosPre: cubiertos);
+      final arq = await arqF;
       if (arq.cup > 0.01 || arq.usd > 0.01) {
         arqueoPendiente.add(e.value.nombre);
       }
-      final ent = await pendienteEntrega(tid, cubiertosPre: cubiertos);
-      final entUsd = await pendienteEntregaUsd(tid, cubiertosPre: cubiertos);
+      final ent = await entF;
+      final entUsd = await entUsdF;
       if (ent > 0.01 || entUsd > 0.01) {
         entregaPendiente.add(e.value.nombre);
       }

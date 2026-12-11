@@ -498,8 +498,13 @@ Future<({bool ok, FotoCajaDia? data, Object? error})> cargarCajaDia({
 
   // -- Espejo: pagos diarios del día.
   try {
+    // 1.49 (A5a-02, MATIZADA): sin filtro de entrenador la
+    // lectura va por la ventana del día (mirrorPorFecha
+    // filtra fino por fechaNegocioHabana, el mismo criterio
+    // del bucle) en vez del espejo entero; con entrenador
+    // manda la vía filtrada de siempre.
     final diarios = soloTelegramId == null
-        ? await db.allMirror('pagos_diarios')
+        ? await db.mirrorPorFecha('pagos_diarios', 'fecha', dia, dia)
         : await db.mirrorFiltrado(
             'pagos_diarios', {'registrado_por': soloTelegramId});
     for (final d in diarios) {
@@ -518,9 +523,11 @@ Future<({bool ok, FotoCajaDia? data, Object? error})> cargarCajaDia({
   // -- Espejo: ventas de suplementos del día (CUP + USD, ya
   // sin el fiado sin saldar por los lectores canónicos).
   try {
+    // 1.49 (A5a-02): solo el día — los lectores con ventana
+    // devuelven el mismo conjunto que el filtro de abajo.
     final ventas = [
-      ...await ventasSuplementosCup(),
-      ...await ventasSuplementosUsd(),
+      ...await ventasSuplementosCup(diaDesde: dia, diaHasta: dia),
+      ...await ventasSuplementosUsd(diaDesde: dia, diaHasta: dia),
     ];
     for (final v in ventas) {
       if (fechaNegocioHabana(v['fecha']) != dia) continue;
@@ -538,12 +545,15 @@ Future<({bool ok, FotoCajaDia? data, Object? error})> cargarCajaDia({
 
   // -- Espejo: ventas de servicios del día (neteadas).
   try {
-    final todas = await db.allMirror('servicio_ventas');
-    final reversadas = <int>{
-      for (final v in todas)
-        if ((v['reverso_de'] as num?) != null)
-          (v['reverso_de'] as num).toInt(),
-    };
+    // 1.49 (A5a-02): las ventas se leen por la ventana del
+    // día; el neteo de reversos sigue siendo GLOBAL (un
+    // original de hoy revertido mañana se excluye igual),
+    // pero su conjunto sale de la pasada SQL ligera de la
+    // casa (idsOriginalesReversadasServicioVentas, 1.39
+    // G-F-03) en vez de decodificar el espejo entero.
+    final todas =
+        await db.mirrorPorFecha('servicio_ventas', 'fecha', dia, dia);
+    final reversadas = await db.idsOriginalesReversadasServicioVentas();
     for (final v in todas) {
       if (fechaNegocioHabana(v['fecha']) != dia) continue;
       final m = movimientoServicioEspejoCajaDia(v, idsReversadas: reversadas);

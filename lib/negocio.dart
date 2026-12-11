@@ -1764,14 +1764,30 @@ bool esFiadoPendienteVenta(Map<String, dynamic> v) {
 /// aquí (y, por tanto, en pendienteEntrega/pendienteArqueo, que usan
 /// este helper). Las ventas anuladas NO se filtran: el servidor las
 /// borra con DELETE + tombstone, no quedan filas marcadas en el espejo.
-Future<List<Map<String, dynamic>>> ventasSuplementosCup() async {
+/// 1.49 (A5a-02/A5d-07): con [diaDesde]/[diaHasta] la fuente
+/// es la ventana de días de negocio (mirrorPorFecha, que
+/// ensancha ±1 día y filtra fino por fechaNegocioHabana) en
+/// vez del historial completo: los lectores acotados a un
+/// día o a una ventana de cierres (Caja del día, Historial
+/// de caja) ya filtraban en Dart sobre la lista entera.
+/// Sin ventana, la lectura de siempre. El conjunto devuelto
+/// para la ventana es el mismo que el filtro en Dart del
+/// llamador dejaba pasar: moneda por monedaDe y fuera el
+/// fiado sin saldar, como en la vía completa.
+Future<List<Map<String, dynamic>>> ventasSuplementosCup(
+    {String? diaDesde, String? diaHasta}) async {
   final out = <Map<String, dynamic>>[];
   // v61 (P1): filtro por la columna `moneda` (normalizada con
   // monedaDe al poblar, el mismo criterio de la autoauditoría
   // 1.22 #1/#2 en totalVentaCup); el fiado sin saldar no tiene
   // columna y sigue en Dart.
-  for (final v in await LocalDb.instance
-      .ventasSuplementosPorFiltro(moneda: 'CUP')) {
+  final enVentana = diaDesde != null && diaHasta != null;
+  final fuente = enVentana
+      ? await LocalDb.instance.mirrorPorFecha(
+          'ventas_suplementos', 'fecha', diaDesde, diaHasta)
+      : await LocalDb.instance.ventasSuplementosPorFiltro(moneda: 'CUP');
+  for (final v in fuente) {
+    if (enVentana && LocalDb.monedaDe(v) != 'CUP') continue;
     if (!_esFiadoSinSaldar(v)) {
       out.add(v);
     }
@@ -1833,11 +1849,18 @@ double totalVentaUsd(Map<String, dynamic> v) {
 
 /// Ventas de suplementos en USD del espejo local.
 /// Igual que en CUP: fuera las ventas al fiado sin saldar (Argón P3#2).
-Future<List<Map<String, dynamic>>> ventasSuplementosUsd() async {
+Future<List<Map<String, dynamic>>> ventasSuplementosUsd(
+    {String? diaDesde, String? diaHasta}) async {
   final out = <Map<String, dynamic>>[];
   // v61 (P1): por la columna `moneda`, como ventasSuplementosCup.
-  for (final v in await LocalDb.instance
-      .ventasSuplementosPorFiltro(moneda: 'USD')) {
+  // 1.49 (A5a-02/A5d-07): ventana opcional, como en la CUP.
+  final enVentana = diaDesde != null && diaHasta != null;
+  final fuente = enVentana
+      ? await LocalDb.instance.mirrorPorFecha(
+          'ventas_suplementos', 'fecha', diaDesde, diaHasta)
+      : await LocalDb.instance.ventasSuplementosPorFiltro(moneda: 'USD');
+  for (final v in fuente) {
+    if (enVentana && LocalDb.monedaDe(v) != 'USD') continue;
     if (!_esFiadoSinSaldar(v)) {
       out.add(v);
     }

@@ -202,14 +202,21 @@ class _PagoScreenState extends State<PagoScreen> {
           '${p['op_uuid']}'.trim(),
     };
 
+    // 1.49 (A5a-03): foto ÚNICA de la cola viva para las tres
+    // secciones de esta carga (pago_mensual, anulaciones e
+    // inscripciones): antes cada sección releía pendingOps +
+    // opsByEstado('enviada') por su cuenta — la foto por
+    // triplicado al abrir Pago y tras cada cobro.
+    final opsVivas = <Map<String, dynamic>>[
+      ...await LocalDb.instance.pendingOps(),
+      ...await LocalDb.instance.opsByEstado('enviada'),
+    ];
+
     // 2) Cola local: pago_mensual de hoy en pendiente/error/enviada.
     //    Una op aplicada ya está en el espejo (sin duplicados).
     final opsHoy = <Map<String, dynamic>>[];
     final opsPayload = <Map<String, dynamic>>[];
-    for (final op in [
-      ...await LocalDb.instance.pendingOps(),
-      ...await LocalDb.instance.opsByEstado('enviada'),
-    ]) {
+    for (final op in opsVivas) {
       if ('${op['tipo']}' != 'pago_mensual') continue;
       if (uuidsEspejo.contains('${op['op_uuid']}')) continue;
       // 1.38 (ARGON-137 A3): la cola es multiusuario (las
@@ -249,10 +256,7 @@ class _PagoScreenState extends State<PagoScreen> {
     // pago de _cobros más abajo.
     _anulacionesVivas =
         await LocalDb.instance.pagosAnuladosEnCola();
-    for (final op in [
-      ...await LocalDb.instance.pendingOps(),
-      ...await LocalDb.instance.opsByEstado('enviada'),
-    ]) {
+    for (final op in opsVivas) {
       if ('${op['tipo']}' != 'anular_pago') continue;
       try {
         final p = jsonDecode(op['payload'] as String)
@@ -355,10 +359,18 @@ class _PagoScreenState extends State<PagoScreen> {
     //    La Casa no suma: montoCobradoCupOp la valora 0.
     // (uuidsEspejo ya se construyó arriba, antes de la sección
     // de pago_mensual — corr139-dinero nº13.)
-    for (final op in [
-      ...await LocalDb.instance.pendingOps(),
-      ...await LocalDb.instance.opsByEstado('enviada'),
-    ]) {
+    // 1.49 (A5a-03): los filtros síncronos dejan las
+    // candidatas y las dos lecturas por op (valoración y
+    // cruce con el espejo) corren EN PARALELO sobre ellas,
+    // en el mismo orden: antes montoCobradoCupOp se esperaba
+    // en serie, op a op.
+    final candidatasInsc = <
+        ({
+          Map<String, dynamic> op,
+          String tipo,
+          Map<String, dynamic> payload
+        })>[];
+    for (final op in opsVivas) {
       final tipo = '${op['tipo']}';
       if (tipo != 'inscribir' &&
           tipo != 'inscripcion_venta_suplemento') {
@@ -384,7 +396,30 @@ class _PagoScreenState extends State<PagoScreen> {
           fechaNegocioHabana(fechaOp) != hoyStr) {
         continue;
       }
-      final monto = await montoCobradoCupOp(op);
+      candidatasInsc.add((op: op, tipo: tipo, payload: payload));
+    }
+    final valoradasInsc = await Future.wait([
+      for (final c in candidatasInsc)
+        () async {
+          final monto = await montoCobradoCupOp(c.op);
+          // 1.38 (ARGON-137 A3): el descarte por espejo ya no
+          // depende de que el pago haya bajado ENTRE los de
+          // hoy y con mi firma (uuidsEspejo salía solo de
+          // pagosHoy): se consulta el espejo por el op_uuid de
+          // esta op, sea cual sea su fecha o su autor.
+          final uuidOp = '${c.op['op_uuid']}';
+          final enEspejo = uuidsEspejo.contains(uuidOp) ||
+              (await LocalDb.instance
+                      .mirrorFiltrado('pagos', {'op_uuid': uuidOp}))
+                  .isNotEmpty;
+          return (monto: monto, enEspejo: enEspejo);
+        }(),
+    ]);
+    for (var i = 0; i < candidatasInsc.length; i++) {
+      final op = candidatasInsc[i].op;
+      final tipo = candidatasInsc[i].tipo;
+      final payload = candidatasInsc[i].payload;
+      final monto = valoradasInsc[i].monto;
       if (monto <= 0) continue;
       final nombreInsc = tipo == 'inscribir'
           ? '${payload['nombre'] ?? ''}'.trim()
@@ -398,16 +433,8 @@ class _PagoScreenState extends State<PagoScreen> {
       } catch (_) {
         ts = ahoraHabana();
       }
-      // 1.38 (ARGON-137 A3): el descarte por espejo ya no
-      // depende de que el pago haya bajado ENTRE los de
-      // hoy y con mi firma (uuidsEspejo salía solo de
-      // pagosHoy): se consulta el espejo por el op_uuid de
-      // esta op, sea cual sea su fecha o su autor.
       final uuidOp = '${op['op_uuid']}';
-      final enEspejo = uuidsEspejo.contains(uuidOp) ||
-          (await LocalDb.instance
-                  .mirrorFiltrado('pagos', {'op_uuid': uuidOp}))
-              .isNotEmpty;
+      final enEspejo = valoradasInsc[i].enEspejo;
       if (tipo == 'inscripcion_venta_suplemento') {
         // 1.38 (ARGON-137 M4): la op compuesta son DOS
         // cobros reales: la mensualidad por el método de
