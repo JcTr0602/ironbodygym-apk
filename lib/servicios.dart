@@ -89,8 +89,13 @@ Future<({
   double conAgua,
   double agua,
   double comision
-})> preciosServicios({DatabaseExecutor? txn}) async {
-  final aj = await LocalDb.instance.getAjustes(txn: txn);
+})> preciosServicios(
+    {DatabaseExecutor? txn, Map<String, dynamic>? ajustes}) async {
+  // 1.49 (A8a-01): el llamador que ya leyó los ajustes dentro
+  // de su transacción puede pasarlos y ahorrarse la relectura
+  // (antes _payloadVentaServicio leía ajustes dos veces por
+  // subventa: aquí dentro y otra para precio/método).
+  final aj = ajustes ?? await LocalDb.instance.getAjustes(txn: txn);
   // 1.28 (M3-A9): parseo tolerante de la casa. Un precio como
   // TEXTO en los ajustes ('600' de un ajuste editado a mano o
   // de una migración vieja) lanzaba TypeError con el cast
@@ -1582,8 +1587,11 @@ Future<({int saldo, double cpp})> stockAguaLocal(
 Future<List<Map<String, dynamic>>> lotesActivosLocal(
     {int? responsableId}) async {
   final lotes = await LocalDb.instance.allMirror('servicio_lotes');
-  final ventas = await LocalDb.instance.allMirror('servicio_ventas');
-  final salidas = await LocalDb.instance.allMirror('servicio_salidas');
+  // 1.49 (A8a-02): ventas/salidas POR LOTE vía mirrorPorCampo
+  // (filtradas en SQLite), como ya hace saldoLoteLocal — antes
+  // se decodificaban los espejos COMPLETOS de ventas y salidas
+  // y se filtraban en memoria por lote: el coste crecía con
+  // todo el historial del gym en cada lectura.
   final ops = await _opsServicioPendientes();
   final out = <Map<String, dynamic>>[];
   for (final l in lotes) {
@@ -1597,11 +1605,10 @@ Future<List<Map<String, dynamic>>> lotesActivosLocal(
     if (id == null) continue;
     final saldo = saldoLoteDesde(
       lote: l,
-      ventasEspejo:
-          ventas.where((v) => (v['lote_id'] as num?)?.toInt() == id).toList(),
-      salidasEspejo: salidas
-          .where((s) => (s['lote_id'] as num?)?.toInt() == id)
-          .toList(),
+      ventasEspejo: await LocalDb.instance
+          .mirrorPorCampo('servicio_ventas', 'lote_id', id),
+      salidasEspejo: await LocalDb.instance
+          .mirrorPorCampo('servicio_salidas', 'lote_id', id),
       opsPendientes: ops,
     );
     out.add({...l, 'saldo_local': saldo});
@@ -1661,8 +1668,11 @@ double fraccionSaldoPomo({int? saldo, int? asignadas}) {
 Future<List<Map<String, dynamic>>> pomosActivosLocal(
     {int? titularId}) async {
   final pomos = await LocalDb.instance.allMirror('servicio_pomos');
-  final ventas = await LocalDb.instance.allMirror('servicio_ventas');
-  final salidas = await LocalDb.instance.allMirror('servicio_salidas');
+  // 1.49 (A8a-02): ventas/salidas POR POMO vía mirrorPorCampo
+  // (filtradas en SQLite), como ya hace saldoPomoLocal — antes
+  // se decodificaban los espejos COMPLETOS de ventas y salidas
+  // y se filtraban en memoria por pomo: el coste crecía con
+  // todo el historial del gym en cada lectura.
   final ops = await _opsServicioPendientes();
   final out = <Map<String, dynamic>>[];
   for (final l in pomos) {
@@ -1687,12 +1697,10 @@ Future<List<Map<String, dynamic>>> pomosActivosLocal(
     final saldo = l['dosis_asignadas'] != null
         ? saldoPomoDesde(
             pomo: l,
-            ventasEspejo: ventas
-                .where((v) => (v['pomo_id'] as num?)?.toInt() == id)
-                .toList(),
-            salidasEspejo: salidas
-                .where((s) => (s['pomo_id'] as num?)?.toInt() == id)
-                .toList(),
+            ventasEspejo: await LocalDb.instance
+                .mirrorPorCampo('servicio_ventas', 'pomo_id', id),
+            salidasEspejo: await LocalDb.instance
+                .mirrorPorCampo('servicio_salidas', 'pomo_id', id),
             opsPendientes: ops,
           )
         : null;
@@ -2304,11 +2312,15 @@ Future<({Map<String, dynamic> payload, String? retener})>
       throw ServicioError('validacion', 'Sin pomos de agua en el stock común');
     }
   }
-  final pr = await preciosServicios(txn: txn);
+  // 1.49 (A8a-01): UNA sola lectura de ajustes por subventa —
+  // la misma foto alimenta preciosServicios y el precio/método
+  // de abajo (antes se leía dos veces dentro de la transacción,
+  // y la múltiple lo repetía por cada subventa del grupo).
+  final aj = await LocalDb.instance.getAjustes(txn: txn);
+  final pr = await preciosServicios(txn: txn, ajustes: aj);
   // Ítem 7: el precio sale del (producto, método) vigente y viaja
   // como snapshot en la op — si el dueño cambia precios o deshabilita
   // el método después, el servidor acepta la venta tal cual se cobró.
-  final aj = await LocalDb.instance.getAjustes(txn: txn);
   if (!casa && !metodoServicioActivo(aj, tipo, metodo!)) {
     throw ServicioError('validacion', 
         'Ese método de cobro está deshabilitado para este producto');
