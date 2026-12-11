@@ -236,8 +236,18 @@ MovimientoCajaDia movimientoDiarioEspejoCajaDia(Map<String, dynamic> d) {
 /// el fiado sin saldar); aquí se excluye la anulada y se
 /// valora por su moneda con los totales canónicos.
 MovimientoCajaDia? movimientoVentaSuplementoEspejoCajaDia(
-    Map<String, dynamic> v) {
+    Map<String, dynamic> v,
+    {Set<int> anuladasEnCola = const {}}) {
   if (esVentaSuplementoAnulada(v)) return null;
+  // DIN2-3-07 (1.49): anulación viva en cola — la fila del
+  // espejo sigue intacta hasta que el servidor la aplique
+  // (la anulación de suplementos no marca la fila, a
+  // diferencia de los diarios), así que la exclusión se
+  // hace contra la cola, como con los pagos.
+  final idVentaSup = (v['id'] as num?)?.toInt();
+  if (idVentaSup != null && anuladasEnCola.contains(idVentaSup)) {
+    return null;
+  }
   final moneda = LocalDb.monedaDe(v);
   // DIN2-3-06: sin importe no hay movimiento (la cola ya
   // omitía los ≤ 0; el espejo no).
@@ -510,9 +520,17 @@ Future<({bool ok, FotoCajaDia? data, Object? error})> cargarCajaDia({
 
   var anulados = <int>{};
   var casas = <int>{};
+  // DIN2-3-07 (1.49): anulaciones/reversos vivos en cola
+  // (suplementos y servicios): sin fila optimista en el
+  // espejo, la foto los netea desde la cola.
+  var suplementosAnuladosEnCola = <int>{};
+  var serviciosReversadosEnCola = <int>{};
   try {
     anulados = await db.pagosAnuladosEnCola();
     casas = await db.idsCuentasCasa();
+    suplementosAnuladosEnCola =
+        await db.ventasSuplementosAnuladasEnCola();
+    serviciosReversadosEnCola = await db.serviciosReversadosEnCola();
   } catch (e) {
     fallos['pagos'] = e;
   }
@@ -587,7 +605,8 @@ Future<({bool ok, FotoCajaDia? data, Object? error})> cargarCajaDia({
                 soloTelegramId) {
           continue;
         }
-        final m = movimientoVentaSuplementoEspejoCajaDia(v);
+        final m = movimientoVentaSuplementoEspejoCajaDia(v,
+            anuladasEnCola: suplementosAnuladosEnCola);
         if (m != null) deEspejo.add(m);
       } catch (_) {
         noValoradas++;
@@ -604,6 +623,10 @@ Future<({bool ok, FotoCajaDia? data, Object? error})> cargarCajaDia({
       for (final v in todas)
         if ((v['reverso_de'] as num?) != null)
           (v['reverso_de'] as num).toInt(),
+      // DIN2-3-07 (1.49): y las reversadas SOLO en cola
+      // (el reverso aún no bajó al espejo): la original
+      // sale de la foto ya, no al sincronizar.
+      ...serviciosReversadosEnCola,
     };
     for (final v in todas) {
       try {

@@ -6395,6 +6395,54 @@ class LocalDb {
     return ids;
   }
 
+  /// DIN2-3-07 (1.49): ids de ventas de suplementos con una
+  /// anulación VIVA en la cola de este teléfono (mismo
+  /// criterio de «viva» que [pagosAnuladosEnCola]). La
+  /// anulación de suplementos solo encola la op — no marca
+  /// la fila del espejo (a diferencia de los diarios, que la
+  /// borran en la misma transacción) — así que los lectores
+  /// que no consulten este conjunto siguen contando la
+  /// venta hasta que el servidor la aplique.
+  Future<Set<int>> ventasSuplementosAnuladasEnCola() async {
+    final d = await db;
+    final rows = await d.query('ops_queue',
+        columns: ['payload'],
+        where: "tipo='anular_venta_suplemento' AND estado NOT IN "
+            "($estadosOpsTerminalesSql)");
+    final ids = <int>{};
+    for (final r in rows) {
+      try {
+        final p = jsonDecode(r['payload'] as String) as Map<String, dynamic>;
+        final id = intTol(p['venta_id']);
+        if (id != null) ids.add(id);
+      } catch (_) {}
+    }
+    return ids;
+  }
+
+  /// DIN2-3-07 (1.49): ids de ventas de servicio con un
+  /// reverso VIVO en la cola (`revertir_venta_servicio`).
+  /// El reverso solo encola la op, sin fila optimista en el
+  /// espejo: hasta que el servidor lo aplica y baja la fila
+  /// de reverso, la venta original sigue contando si el
+  /// lector solo netea reversos ya espejados.
+  Future<Set<int>> serviciosReversadosEnCola() async {
+    final d = await db;
+    final rows = await d.query('ops_queue',
+        columns: ['payload'],
+        where: "tipo='revertir_venta_servicio' AND estado NOT IN "
+            "($estadosOpsTerminalesSql)");
+    final ids = <int>{};
+    for (final r in rows) {
+      try {
+        final p = jsonDecode(r['payload'] as String) as Map<String, dynamic>;
+        final id = intTol(p['venta_id']);
+        if (id != null) ids.add(id);
+      } catch (_) {}
+    }
+    return ids;
+  }
+
   /// v1.3.7 (Fase B §6.2): marca un fiado como saldado en el espejo local
   /// (optimista; el pull lo confirma). Actualiza es_fiado=0 y la fecha
   /// a la del cobro para que sume al "Total cobrado" del día correcto.
