@@ -1587,8 +1587,11 @@ Future<({int saldo, double cpp})> stockAguaLocal(
 Future<List<Map<String, dynamic>>> lotesActivosLocal(
     {int? responsableId}) async {
   final lotes = await LocalDb.instance.allMirror('servicio_lotes');
-  final ventas = await LocalDb.instance.allMirror('servicio_ventas');
-  final salidas = await LocalDb.instance.allMirror('servicio_salidas');
+  // 1.49 (A8a-02): ventas/salidas POR LOTE vía mirrorPorCampo
+  // (filtradas en SQLite), como ya hace saldoLoteLocal — antes
+  // se decodificaban los espejos COMPLETOS de ventas y salidas
+  // y se filtraban en memoria por lote: el coste crecía con
+  // todo el historial del gym en cada lectura.
   final ops = await _opsServicioPendientes();
   final out = <Map<String, dynamic>>[];
   for (final l in lotes) {
@@ -1602,11 +1605,10 @@ Future<List<Map<String, dynamic>>> lotesActivosLocal(
     if (id == null) continue;
     final saldo = saldoLoteDesde(
       lote: l,
-      ventasEspejo:
-          ventas.where((v) => (v['lote_id'] as num?)?.toInt() == id).toList(),
-      salidasEspejo: salidas
-          .where((s) => (s['lote_id'] as num?)?.toInt() == id)
-          .toList(),
+      ventasEspejo: await LocalDb.instance
+          .mirrorPorCampo('servicio_ventas', 'lote_id', id),
+      salidasEspejo: await LocalDb.instance
+          .mirrorPorCampo('servicio_salidas', 'lote_id', id),
       opsPendientes: ops,
     );
     out.add({...l, 'saldo_local': saldo});
@@ -1666,8 +1668,11 @@ double fraccionSaldoPomo({int? saldo, int? asignadas}) {
 Future<List<Map<String, dynamic>>> pomosActivosLocal(
     {int? titularId}) async {
   final pomos = await LocalDb.instance.allMirror('servicio_pomos');
-  final ventas = await LocalDb.instance.allMirror('servicio_ventas');
-  final salidas = await LocalDb.instance.allMirror('servicio_salidas');
+  // 1.49 (A8a-02): ventas/salidas POR POMO vía mirrorPorCampo
+  // (filtradas en SQLite), como ya hace saldoPomoLocal — antes
+  // se decodificaban los espejos COMPLETOS de ventas y salidas
+  // y se filtraban en memoria por pomo: el coste crecía con
+  // todo el historial del gym en cada lectura.
   final ops = await _opsServicioPendientes();
   final out = <Map<String, dynamic>>[];
   for (final l in pomos) {
@@ -1692,12 +1697,10 @@ Future<List<Map<String, dynamic>>> pomosActivosLocal(
     final saldo = l['dosis_asignadas'] != null
         ? saldoPomoDesde(
             pomo: l,
-            ventasEspejo: ventas
-                .where((v) => (v['pomo_id'] as num?)?.toInt() == id)
-                .toList(),
-            salidasEspejo: salidas
-                .where((s) => (s['pomo_id'] as num?)?.toInt() == id)
-                .toList(),
+            ventasEspejo: await LocalDb.instance
+                .mirrorPorCampo('servicio_ventas', 'pomo_id', id),
+            salidasEspejo: await LocalDb.instance
+                .mirrorPorCampo('servicio_salidas', 'pomo_id', id),
             opsPendientes: ops,
           )
         : null;
