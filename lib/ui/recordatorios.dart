@@ -139,12 +139,17 @@ class _RecordatoriosScreenState extends State<RecordatoriosScreen>
           if (d.clienteId != null) d.clienteId!,
       };
       if (idsDebidos.isNotEmpty) {
-        final todos = await LocalDb.instance.allMirror('clientes');
-        for (final c in todos) {
+        // 1.49 (A10-03·j): solo las filas de los debidos,
+        // por id indexado — antes se materializaba el
+        // espejo completo de clientes en cada carga (la
+        // pantalla se recarga al volver a primer plano)
+        // para quedarse con unos pocos. El mapa resultante
+        // es el mismo: mirrorPorIds decodifica igual.
+        final filas = await LocalDb.instance
+            .mirrorPorIds('clientes', idsDebidos.toList());
+        for (final c in filas) {
           final id = (c['id'] as num?)?.toInt();
-          if (id != null && idsDebidos.contains(id)) {
-            clientesDebidos[id] = c;
-          }
+          if (id != null) clientesDebidos[id] = c;
         }
       }
       final hora = await AvisosRecordatorios.horaAvisos();
