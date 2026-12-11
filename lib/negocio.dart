@@ -8460,18 +8460,47 @@ Future<Map<String, List<int>>> confirmarEntregaPorIds({
   // v1.3.4: timestamp canónico de La Habana (con offset -05:00), no UTC.
   final ahora = isoHabana(ahoraHabana());
 
+  /// 1.49 (A3b-05): lectura por LOTES de filas espejo por
+  /// id — antes revalidar (fuera de transacción), el filtro
+  /// de suplementos y marcarEntregados hacían UNA query por
+  /// id (el N+1 doble de esta función). Devuelve
+  /// id → texto `data` de las filas EXISTENTES; quien llama
+  /// recorre SU lista en el orden original y aplica el
+  /// mismo predicado de siempre, así el conjunto elegido y
+  /// el orden de `marcados` quedan idénticos. Lotes de 400
+  /// ids para no chocar con el tope de variables de SQLite.
+  Future<Map<int, String>> filasPorIds(
+      DatabaseExecutor ex, String tabla, List<int> ids) async {
+    final res = <int, String>{};
+    for (var i = 0; i < ids.length; i += 400) {
+      final fin = i + 400 > ids.length ? ids.length : i + 400;
+      final lote = ids.sublist(i, fin);
+      final marks = List.filled(lote.length, '?').join(',');
+      final rows = await ex.query(tabla,
+          columns: ['id', 'data'],
+          where: 'id IN ($marks)',
+          whereArgs: lote);
+      for (final r in rows) {
+        res[(r['id'] as num).toInt()] = r['data'] as String;
+      }
+    }
+    return res;
+  }
+
   /// Marca como entregado actualizando el JSON data (las tablas espejo
   /// solo tienen id, data, sync_seq — no hay columna 'entregado').
   final marcados = <String, List<int>>{};
   Future<void> marcarEntregados(
       Transaction txn, String tabla, List<int> ids) async {
+    // A3b-05: una sola lectura por lotes; el recorrido y
+    // las escrituras (una por fila, con su propio JSON) no
+    // cambian.
+    final filas = await filasPorIds(txn, tabla, ids);
     for (final id in ids) {
-      final rows = await txn.query(tabla,
-          columns: ['data'], where: 'id = ?', whereArgs: [id], limit: 1);
-      if (rows.isEmpty) continue;
+      final texto = filas[id];
+      if (texto == null) continue;
       (marcados[tabla] ??= []).add(id);
-      final data =
-          Map<String, dynamic>.from(jsonDecode(rows.first['data'] as String));
+      final data = Map<String, dynamic>.from(jsonDecode(texto));
       data['entregado'] = 1;
       data['entregado_ts'] = ahora;
       await txn.update(
@@ -8506,14 +8535,16 @@ Future<Map<String, List<int>>> confirmarEntregaPorIds({
   Future<List<int>> revalidar(
       String tabla, List<int> ids, bool Function(Map<String, dynamic>) ok) async {
     if (ids.isEmpty) return ids;
+    // A3b-05: una sola lectura por lotes (filasPorIds); el
+    // predicado se aplica recorriendo la lista original en
+    // su orden, como cuando se leía fila a fila.
+    final filas = await filasPorIds(d, tabla, ids);
     final buenos = <int>[];
     for (final id in ids) {
-      final rows = await d.query(tabla,
-          columns: ['data'], where: 'id = ?', whereArgs: [id], limit: 1);
-      if (rows.isEmpty) continue;
+      final texto = filas[id];
+      if (texto == null) continue;
       try {
-        final data = Map<String, dynamic>.from(
-            jsonDecode(rows.first['data'] as String));
+        final data = Map<String, dynamic>.from(jsonDecode(texto));
         if (ok(data)) buenos.add(id);
       } catch (_) {}
     }
@@ -8535,14 +8566,15 @@ Future<Map<String, List<int>>> confirmarEntregaPorIds({
   await d.transaction((txn) async {
     if (suplementoIds.isNotEmpty) {
       final noCup = <int>{};
+      // A3b-05: lectura por lotes; el recorrido sigue la
+      // lista original en su orden con los mismos cortes.
+      final filasSup =
+          await filasPorIds(txn, 'ventas_suplementos', suplementoIds);
       for (final id in suplementoIds) {
-        final rows = await txn.query('ventas_suplementos',
-            columns: ['data'], where: 'id = ?', whereArgs: [id],
-            limit: 1);
-        if (rows.isEmpty) continue;
+        final texto = filasSup[id];
+        if (texto == null) continue;
         try {
-          final data = jsonDecode(rows.first['data'] as String)
-              as Map<String, dynamic>;
+          final data = jsonDecode(texto) as Map<String, dynamic>;
           // (M2-A A9) moneda por el normalizador canónico.
           if (LocalDb.monedaDe(data) != 'CUP') {
             noCup.add(id);
@@ -8578,13 +8610,13 @@ Future<Map<String, List<int>>> confirmarEntregaPorIds({
     await marcarEntregados(txn, 'servicio_ventas', servicioIdsVal);
     // 1b. Los adelantos saldados salen del pendiente vivo también
     // en el espejo local (en_pendiente=0 en su JSON).
+    // A3b-05: lectura por lotes, mismo recorrido y escrituras.
+    final filasAdel =
+        await filasPorIds(txn, 'adelantos', adelantoIds);
     for (final id in adelantoIds) {
-      final rows = await txn.query('adelantos',
-          columns: ['data'], where: 'id = ?', whereArgs: [id],
-          limit: 1);
-      if (rows.isEmpty) continue;
-      final data = Map<String, dynamic>.from(
-          jsonDecode(rows.first['data'] as String));
+      final texto = filasAdel[id];
+      if (texto == null) continue;
+      final data = Map<String, dynamic>.from(jsonDecode(texto));
       data['en_pendiente'] = 0;
       await txn.update(
         'adelantos',
