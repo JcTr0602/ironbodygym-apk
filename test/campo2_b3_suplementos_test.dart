@@ -94,8 +94,16 @@ void main() {
 
     // Seguir bajando hasta el final: ahí cierra «Más
     // vendidos», dentro del scroll.
+    // 1.48 (F3B-12): la propia sección «Más vendidos»
+    // trae su carrusel horizontal (otro Scrollable en el
+    // árbol): el `Scrollable.first` a secas ya no denota
+    // la lista vertical y el desplazamiento caía sobre
+    // el carrusel. Se acota al scrollable del
+    // CustomScrollView, que es el que baja el catálogo.
     await tester.scrollUntilVisible(find.text('Más vendidos'), 300,
-        scrollable: find.byType(Scrollable).first);
+        scrollable: find.descendant(
+            of: find.byType(CustomScrollView).first,
+            matching: find.byType(Scrollable)));
     await tester.pumpAndSettle();
     expect(find.text('Más vendidos'), findsOneWidget);
 
