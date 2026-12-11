@@ -1129,8 +1129,22 @@ class _HomeScreenState extends State<HomeScreen>
       final excepciones =
           parseExcepcionesTurnos(ajustes['horario_excepciones']);
       final hoyIso = isoFechaTurno(ahora);
-      final apMirror = await db.allMirror('turnos_apertura');
-      final cierres = [...await db.allMirror('turnos_cierre')];
+      // 1.49 (A7a-02): a la resolución solo le llegan las
+      // filas de HOY — aperturasHoyConViva descarta las
+      // aperturas de otro día con fechaDiaTurno y un
+      // cierre solo casa con la apertura de su mismo día
+      // (cierreCorrespondeApertura), así que precortar
+      // aquí con el MISMO criterio no cambia el resultado
+      // y la línea ya no decodifica el historial entero
+      // de aperturas y cierres en cada carga.
+      final apMirror = [
+        for (final a in await db.allMirror('turnos_apertura'))
+          if (fechaDiaTurno(a['fecha_turno']) == hoyIso) a,
+      ];
+      final cierres = [
+        for (final c in await db.allMirror('turnos_cierre'))
+          if (fechaDiaTurno(c['fecha']) == hoyIso) c,
+      ];
       if (turnoLocal != null &&
           '${turnoLocal['fecha_turno']}' == hoyIso &&
           '${turnoLocal['estado']}'.startsWith('cerrado')) {
@@ -1430,20 +1444,16 @@ class _HomeScreenState extends State<HomeScreen>
       // o como abierta aunque ya esté resuelta.
       final db = await LocalDb.instance.db;
       final localRows = await db.query('incidencias_local');
-      final localIds =
-          localRows.map((r) => '${r['id']}').toSet();
-      final List<Map<String, dynamic>> mirrorRows;
-      if (localIds.isEmpty) {
-        mirrorRows = await db.query('incidencias_mirror');
-      } else {
-        final ph =
-            List.filled(localIds.length, '?').join(',');
-        mirrorRows = await db.query(
-          'incidencias_mirror',
-          where: 'id NOT IN ($ph)',
-          whereArgs: localIds.toList(),
-        );
-      }
+      // 1.49 (A7a-02): el espejo se lee SIN los ids locales
+      // por SUBCONSULTA, no con un placeholder por id: el
+      // NOT IN armado en Dart crecía con la cola local y
+      // reventaba el límite de variables de SQLite antiguo.
+      // Mismo resultado: espejo menos los ids que viven en
+      // incidencias_local (la deduplicación de siempre).
+      final mirrorRows = await db.query(
+        'incidencias_mirror',
+        where: 'id NOT IN (SELECT id FROM incidencias_local)',
+      );
       var n = 0;
       // Argón Clientes #8: las incidencias PRIVADAS del dueño
       // no cuentan en el badge de un entrenador (su lista las
@@ -2075,9 +2085,12 @@ class _HomeScreenState extends State<HomeScreen>
     var conciliacionesSinVerificar =
         _buzon.conciliacionesSinVerificar;
     try {
-      final filas = await LocalDb.instance.allMirror('reservas');
-      reservas =
-          filas.where((r) => r['estado'] == 'solicitada').length;
+      // 1.49 (A7a-02): el buzón solo necesita el CONTEO:
+      // contarMirrorPorCampo cuenta en SQL sin decodificar
+      // el espejo entero (mismo criterio que el where de
+      // siempre sobre el mapa crudo).
+      reservas = await LocalDb.instance
+          .contarMirrorPorCampo('reservas', 'estado', 'solicitada');
       verificado = true;
       reservasLeida = true;
       reservasSinVerificar = false;
@@ -2085,10 +2098,16 @@ class _HomeScreenState extends State<HomeScreen>
       reservasSinVerificar = true;
     }
     try {
-      final todas =
-          await SolicitudesAdelantoService.instance.todasParaDueno();
-      adelantos =
-          todas.where((s) => s.estado == 'pendiente').length;
+      // 1.49 (A7a-02): ídem adelantos — el conteo sale del
+      // espejo sin construir la lista del dueño ni su
+      // overlay de resoluciones (el overlay anota la
+      // decisión encolada en campos aparte y NUNCA cambia
+      // el estado de la solicitud: el 'pendiente' que se
+      // cuenta es el del espejo, con la tolerancia de
+      // fromMirror — sin estado ⇒ 'pendiente').
+      adelantos = await LocalDb.instance.contarMirrorPorCampo(
+          'solicitudes_adelanto', 'estado', 'pendiente',
+          nuloEsValor: true);
       verificado = true;
       adelantosLeida = true;
       adelantosSinVerificar = false;

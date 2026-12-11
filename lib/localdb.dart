@@ -8578,6 +8578,42 @@ class LocalDb {
     }
   }
 
+  /// 1.49 (A7a-02): cuenta las filas de un espejo cuyo campo
+  /// del JSON vale [valor] SIN decodificar el espejo entero
+  /// (la principal solo necesita el número para sus chips).
+  /// El conteo va en SQL por json_extract; si JSON1 no
+  /// responde o una fila trae JSON dañado (json_extract
+  /// lanza sobre ella), cae al escaneo [allMirror] con el
+  /// MISMO criterio en Dart: el resultado es idéntico.
+  ///
+  /// [nuloEsValor]: el campo ausente o null cuenta como
+  /// [valor] — la tolerancia de los lectores que ponen un
+  /// defecto al campo (SolicitudAdelanto.fromMirror: sin
+  /// estado ⇒ 'pendiente'). La rama nula exige fila-objeto
+  /// (json_type 'object'), como el escaneo, que omite las
+  /// filas cuyo JSON no es un mapa.
+  Future<int> contarMirrorPorCampo(String tabla, String campo,
+      String valor,
+      {bool nuloEsValor = false}) async {
+    final d = await db;
+    try {
+      final rows = await d.rawQuery(
+          "SELECT COUNT(*) AS n FROM $tabla "
+          "WHERE json_extract(data, '\$.$campo') = ?"
+          '${nuloEsValor ? " OR (json_type(data) = 'object' AND json_extract(data, '\$.$campo') IS NULL)" : ''}',
+          [valor]);
+      return (rows.first['n'] as num?)?.toInt() ?? 0;
+    } catch (_) {
+      final todos = await allMirror(tabla);
+      var n = 0;
+      for (final m in todos) {
+        final v = m[campo];
+        if (v == null ? nuloEsValor : '$v' == valor) n++;
+      }
+      return n;
+    }
+  }
+
   /// Filtra por rango de fechas en SQL sobre un campo de fecha ISO.
   /// [campoFecha] es el nombre del campo (ej: 'fecha', 'creado_en').
   /// Las fechas se comparan como strings ISO (YYYY-MM-DD...).
