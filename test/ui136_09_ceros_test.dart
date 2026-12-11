@@ -57,7 +57,12 @@ void main() {
     expect(t.contains('servicios: dosis > 0'), isTrue,
         reason: 'F3B-10: «Dosis hoy siempre» quedó '
             'sustituida — Servicios también se oculta en 0');
-    final tarjeta = _tramo(s, 'Widget _tarjetaCuadre(', 6500);
+    // La ventana cubre la tarjeta entera de F3B-10: sus
+    // guardias `if (partes.…)` viven tras el héroe y el
+    // desglose de efectivo/transferencia (la de Agua cae
+    // a ~6.500 caracteres de la firma: con 6.500 el pin
+    // la dejaba fuera por tres caracteres).
+    final tarjeta = _tramo(s, 'Widget _tarjetaCuadre(', 9000);
     expect(tarjeta.contains('if (partes.agua)'), isTrue);
     expect(tarjeta.contains('if (partes.casa)'), isTrue);
     expect(tarjeta.contains("Text('Dosis hoy'"), isTrue,
