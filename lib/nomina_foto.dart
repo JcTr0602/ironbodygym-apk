@@ -157,6 +157,16 @@ Future<List<Map<String, dynamic>>> leerBonosMesConMigracion(
   return BonosNominaService.instance.leerBonos(pref);
 }
 
+/// Contador de lecturas de huella (1.49, A9b-12): los
+/// componentes que NO se pudieron leer llevan el número
+/// de ESTA lectura en su marca — dos lecturas con el
+/// mismo componente ilegible ya no producen la misma
+/// huella, así que un fallo persistente no puede fingir
+/// estabilidad (antes los tokens constantes 'precalc:?',
+/// 'tabla:sin', 'ops:?' coincidían en ambas lecturas y
+/// la foto rasgada pasaba la guardia).
+int _lecturasHuellaFoto = 0;
+
 /// Huella barata de los insumos de la foto (1.28, M3-A4):
 /// la huella del precálculo (pagos + clientes) + conteo y
 /// suma de sync_seq de los espejos que la foto lee (ventas de
@@ -164,11 +174,12 @@ Future<List<Map<String, dynamic>>> leerBonosMesConMigracion(
 /// lectura + la meta de usuarios. Si un insumo se mueve
 /// DURANTE el ensamblado, la huella cambia.
 Future<String> _huellaInsumosFoto() async {
+  final selloLectura = ++_lecturasHuellaFoto;
   final partes = <String>[];
   try {
     partes.add(await NominaPrecalc.instance.huella());
   } catch (_) {
-    partes.add('precalc:?');
+    partes.add('precalc:ilegible#$selloLectura');
   }
   final db = LocalDb.instance;
   for (final tabla
@@ -179,20 +190,20 @@ Future<String> _huellaInsumosFoto() async {
           'COALESCE(SUM(sync_seq), 0) AS s FROM $tabla');
       partes.add('$tabla:${r.first['c']}/${r.first['s']}');
     } catch (_) {
-      partes.add('$tabla:sin');
+      partes.add('$tabla:ilegible#$selloLectura');
     }
   }
   try {
     final ops = await db.pendingOpsLectura();
     partes.add('ops:${ops.length}:${ops.map((o) => '${o['op_uuid']}:${o['estado']}:${o['payload']}').join(',')}');
   } catch (_) {
-    partes.add('ops:?');
+    partes.add('ops:ilegible#$selloLectura');
   }
   try {
     final u = await db.getMeta('usuarios_apk');
     partes.add('usuarios:${u ?? ''}');
   } catch (_) {
-    partes.add('usuarios:?');
+    partes.add('usuarios:ilegible#$selloLectura');
   }
   return partes.join('|');
 }
@@ -211,19 +222,26 @@ Future<String> _huellaInsumosFoto() async {
 /// que nunca existió (comisiones de antes del sync con libro
 /// de después).
 Future<FotoNominaMes> fotoNominaMes(String pref) async {
-  final antes = await _huellaInsumosFoto();
-  var foto = await _armarFotoNominaMes(pref);
-  final despues = await _huellaInsumosFoto();
-  if (antes != despues) {
-    foto = await _armarFotoNominaMes(pref);
-    // F1D-20: revalidar tras el segundo ensamblaje; si sigue
-    // cambiando, un tercer ensamblaje es la foto que se sirve.
-    final tercera = await _huellaInsumosFoto();
-    if (tercera != despues) {
-      foto = await _armarFotoNominaMes(pref);
-    }
+  // 1.49 (A9b-12 · CRÍTICA): la foto SOLO se sirve si la
+  // huella posterior confirma que los insumos no se
+  // movieron DURANTE su ensamblado — también tras el
+  // tercer intento (antes el tercer ensamblado se
+  // devolvía sin verificar: si también nació rasgado, se
+  // servía como válido). Si los insumos no se quedan
+  // quietos en 3 ensamblados, se SEÑALA el fallo y cada
+  // llamador enseña el suyo (la pantalla, su EstadoError
+  // con reintento; el Panel y los totales conservan el
+  // valor anterior) — nunca una foto que no existió.
+  var antes = await _huellaInsumosFoto();
+  for (var intento = 1; intento <= 3; intento++) {
+    final foto = await _armarFotoNominaMes(pref);
+    final despues = await _huellaInsumosFoto();
+    if (antes == despues) return foto;
+    antes = despues;
   }
-  return foto;
+  throw StateError('Los datos de la nómina no dejaron de '
+      'cambiar mientras se armaba la foto del mes: no se '
+      'sirve una foto a medias.');
 }
 
 Future<FotoNominaMes> _armarFotoNominaMes(String pref) async {
