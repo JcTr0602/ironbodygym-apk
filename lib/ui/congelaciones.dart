@@ -441,6 +441,11 @@ class _CongelacionesScreenState extends State<CongelacionesScreen> {
     final pendientes = partida.pendientes;
     final aprobadas = partida.aprobadas;
     final historial = partida.historial;
+    // 1.49 (A6c-09): la lista de constructores se arma una
+    // vez por build (son cierres baratos; el widget de cada
+    // fila solo nace cuando el ListView.builder lo pide).
+    final items =
+        _itemsCongelaciones(pendientes, aprobadas, historial, hoy);
     return Scaffold(
       appBar: appBarIron(context, 'Congelaciones'),
       body: _cargando
@@ -449,95 +454,104 @@ class _CongelacionesScreenState extends State<CongelacionesScreen> {
           ? const SkeletonLista(items: 4)
           : RefrescoIron(
               onRefresh: _cargar,
-              child: ListView(
+              // 1.49 (A6c-09): ListView.builder con
+              // constructores diferidos — antes TODAS las
+              // tarjetas (pendientes + aprobadas + un
+              // historial que crece sin cota) se construían
+              // en cada build aunque no se vieran. El orden,
+              // el contenido y el padding son los de siempre;
+              // solo se construye lo que entra en pantalla.
+              child: ListView.builder(
                 padding: const EdgeInsets.all(12),
-                children: [
-                  // (1.39 corr G9-05 / nº53) estados
-                  // EXCLUYENTES: si no hay NADA local que
-                  // mostrar, la tarjeta «se muestra lo
-                  // último sincronizado» es falsa — el
-                  // vacío de abajo ya dice «No hay copia
-                  // local». La tarjeta solo sale cuando
-                  // hay lista (lo último sincronizado) que
-                  // enseñar.
-                  if (_errorRemoto != null &&
-                      !(_lista.isEmpty && _sinDatosLocales))
-                    Card(
-                      child: ListTile(
-                        leading: const Icon(Icons.cloud_off_rounded),
-                        title: const Text(
-                            'Sin conexión con el servidor: se muestra '
-                            'lo último sincronizado.'),
-                        // P-01: _errorRemoto ya llega SANEADO
-                        // de listarRemoto()/parsearRespuestaListar
-                        // (rama amable o mensajeErrorAmable),
-                        // nunca la excepción ni el código crudos.
-                        subtitle: Text(_errorRemoto!),
-                      ),
-                    ),
-                  if (_lista.isEmpty)
-                    // (1.36 H-B4 136-876) vacío de la casa.
-                    // 136-874: sin datos LOCALES y sin
-                    // remoto, el vacío no afirma «no hay
-                    // solicitudes»: dice que no se sabe.
-                    EstadoVacio(
-                      icono: Icons.ac_unit_rounded,
-                      titulo: _sinDatosLocales && _errorRemoto != null
-                          ? 'Sin datos en este teléfono'
-                          : 'Sin solicitudes',
-                      subtitulo: _sinDatosLocales && _errorRemoto != null
-                          ? 'No hay copia local y el servidor no '
-                              'respondió. Recarga cuando haya conexión.'
-                          : 'Cuando un cliente pida congelar su '
-                              'mensualidad desde su app, aparecerá aquí.',
-                      textoAccion: 'Recargar',
-                      onAccion: _cargar,
-                    ),
-                  if (pendientes.isNotEmpty) ...[
-                    _tituloSeccion(
-                        'Pendientes (${pendientes.length})'),
-                    for (final c in pendientes)
-                      _TarjetaCongelacion(
-                        congelacion: c,
-                        hoy: hoy,
-                        phActual: _phDe(c),
-                        actuando: _actuandoIds.contains(c.id),
-                        onAprobar: () => _aprobar(c),
-                        onRechazar: () => _rechazar(c),
-                        onCerrar: null,
-                      ),
-                  ],
-                  if (aprobadas.isNotEmpty) ...[
-                    _tituloSeccion('Aprobadas (${aprobadas.length})'),
-                    for (final c in aprobadas)
-                      _TarjetaCongelacion(
-                        congelacion: c,
-                        hoy: hoy,
-                        phActual: _phDe(c),
-                        actuando: _actuandoIds.contains(c.id),
-                        onAprobar: null,
-                        onRechazar: null,
-                        onCerrar: () => _cerrar(c),
-                      ),
-                  ],
-                  if (historial.isNotEmpty) ...[
-                    _tituloSeccion('Historial'),
-                    // F3B-47: el historial (sin decisión
-                    // pendiente) usa la plantilla compartida
-                    // FilaCongelacion de 64 dp — la misma de
-                    // Congelados — con el rango en palabras y
-                    // fechas legibles (nunca ISO crudo); el
-                    // toque abre la ficha del cliente, donde
-                    // vive el detalle completo. Las tarjetas
-                    // de decisión (pendientes/aprobadas) no
-                    // cambian: su motivo íntegro manda.
-                    for (final c in historial)
-                      _filaHistorialCongelacion(context, c, hoy),
-                  ],
-                ],
+                itemCount: items.length,
+                itemBuilder: (context, i) => items[i](context),
               ),
             ),
     );
+  }
+
+  /// 1.49 (A6c-09): los ítems de la bandeja como
+  /// constructores diferidos, en el orden y con el contenido
+  /// que antes salían de los children del ListView (tarjeta
+  /// sin conexión, vacío, secciones y sus filas).
+  List<Widget Function(BuildContext)> _itemsCongelaciones(
+    List<CongelacionGestion> pendientes,
+    List<CongelacionGestion> aprobadas,
+    List<CongelacionGestion> historial,
+    DateTime hoy,
+  ) {
+    return [
+      // (1.39 corr G9-05 / nº53) estados EXCLUYENTES: si no
+      // hay NADA local que mostrar, la tarjeta «se muestra
+      // lo último sincronizado» es falsa — el vacío de abajo
+      // ya dice «No hay copia local». La tarjeta solo sale
+      // cuando hay lista (lo último sincronizado) que enseñar.
+      if (_errorRemoto != null &&
+          !(_lista.isEmpty && _sinDatosLocales))
+        (_) => Card(
+              child: ListTile(
+                leading: const Icon(Icons.cloud_off_rounded),
+                title: const Text(
+                    'Sin conexión con el servidor: se muestra '
+                    'lo último sincronizado.'),
+                // P-01: _errorRemoto ya llega SANEADO de
+                // listarRemoto()/parsearRespuestaListar (rama
+                // amable o mensajeErrorAmable), nunca la
+                // excepción ni el código crudos.
+                subtitle: Text(_errorRemoto!),
+              ),
+            ),
+      if (_lista.isEmpty)
+        // (1.36 H-B4 136-876) vacío de la casa. 136-874: sin
+        // datos LOCALES y sin remoto, el vacío no afirma «no
+        // hay solicitudes»: dice que no se sabe.
+        (_) => EstadoVacio(
+              icono: Icons.ac_unit_rounded,
+              titulo: _sinDatosLocales && _errorRemoto != null
+                  ? 'Sin datos en este teléfono'
+                  : 'Sin solicitudes',
+              subtitulo: _sinDatosLocales && _errorRemoto != null
+                  ? 'No hay copia local y el servidor no '
+                      'respondió. Recarga cuando haya conexión.'
+                  : 'Cuando un cliente pida congelar su '
+                      'mensualidad desde su app, aparecerá aquí.',
+              textoAccion: 'Recargar',
+              onAccion: _cargar,
+            ),
+      if (pendientes.isNotEmpty) ...[
+        (_) => _tituloSeccion('Pendientes (${pendientes.length})'),
+        for (final c in pendientes)
+          (_) => _TarjetaCongelacion(
+                congelacion: c,
+                hoy: hoy,
+                phActual: _phDe(c),
+                actuando: _actuandoIds.contains(c.id),
+                onAprobar: () => _aprobar(c),
+                onRechazar: () => _rechazar(c),
+                onCerrar: null,
+              ),
+      ],
+      if (aprobadas.isNotEmpty) ...[
+        (_) => _tituloSeccion('Aprobadas (${aprobadas.length})'),
+        for (final c in aprobadas)
+          (_) => _TarjetaCongelacion(
+                congelacion: c,
+                hoy: hoy,
+                phActual: _phDe(c),
+                actuando: _actuandoIds.contains(c.id),
+                onAprobar: null,
+                onRechazar: null,
+                onCerrar: () => _cerrar(c),
+              ),
+      ],
+      if (historial.isNotEmpty) ...[
+        (_) => _tituloSeccion('Historial'),
+        // F3B-47: el historial usa la plantilla compartida
+        // FilaCongelacion de 64 dp (ver _filaHistorialCongelacion).
+        for (final c in historial)
+          (ctx) => _filaHistorialCongelacion(ctx, c, hoy),
+      ],
+    ];
   }
 
   /// F3B-47: una fila del historial en la plantilla
