@@ -2021,7 +2021,17 @@ class _InscribirScreenState extends State<InscribirScreen> {
                                 children: [
                                   Flexible(
                                     child: Image.file(_foto!,
-                                        fit: BoxFit.contain),
+                                        fit: BoxFit.contain,
+                                        // 1.49 (A6d-02): el visor no
+                                        // pinta más ancho que la
+                                        // pantalla física.
+                                        cacheWidth:
+                                            (MediaQuery.sizeOf(ctx)
+                                                    .width *
+                                                MediaQuery
+                                                    .devicePixelRatioOf(
+                                                        ctx))
+                                                .round()),
                                   ),
                                   Align(
                                     alignment: Alignment.centerRight,
@@ -2042,7 +2052,15 @@ class _InscribirScreenState extends State<InscribirScreen> {
                             child: Image.file(_foto!,
                                 height: 200,
                                 width: double.infinity,
-                                fit: BoxFit.cover),
+                                fit: BoxFit.cover,
+                                // 1.49 (A6d-02): miniatura de 200 dp
+                                // acotada al ancho físico de
+                                // pantalla, no al original entero.
+                                cacheWidth: (MediaQuery.sizeOf(context)
+                                        .width *
+                                    MediaQuery.devicePixelRatioOf(
+                                        context))
+                                    .round()),
                           ),
                         ),
                       if (_foto != null)
