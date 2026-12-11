@@ -341,8 +341,14 @@ class _HistorialCajaScreenState extends State<HistorialCajaScreen> {
       pagos: await LocalDb.instance
           .pagosPorParesDiaEntrenador(keys.paresDia),
       diarios: diarios,
-      ventasCup: await ventasSuplementosCup(),
-      ventasUsd: await ventasSuplementosUsd(),
+      // 1.49 (A5d-07): las ventas de suplementos se leen por
+      // la MISMA ventana ±1 día que diarios y servicios (la
+      // agregación filtra fino por par día|entrenador): antes
+      // eran el historial completo en cada carga.
+      ventasCup:
+          await ventasSuplementosCup(diaDesde: desde, diaHasta: hasta),
+      ventasUsd:
+          await ventasSuplementosUsd(diaDesde: desde, diaHasta: hasta),
       ventasServicio: ventasServicio,
     );
   }
