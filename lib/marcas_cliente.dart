@@ -171,4 +171,148 @@ class MarcasClienteService {
       yaVerificada: res['ya_verificada'] == true,
     );
   }
+
+  /// La cola de verificaciones pedidas por los clientes
+  /// (`admin_verificaciones_marca_pendientes`): todas las
+  /// marcas con premio que esperan el aval, de todos los
+  /// clientes, la más antigua primero. El servidor ya
+  /// filtra: un entrenador no recibe las de clientes
+  /// protegidos (ni su nombre ni su teléfono); el dueño
+  /// las ve todas. Sin caché, como el resto del servicio:
+  /// la bandeja se lee en línea y un error nunca se pinta
+  /// como una cola vacía.
+  Future<List<SolicitudMarcaPendiente>> pendientes() async {
+    final res = await _rpc('admin_verificaciones_marca_pendientes', {});
+    if (res is! Map) {
+      throw StateError('Respuesta inesperada del servidor (pendientes).');
+    }
+    final crudas = res['solicitudes'];
+    if (crudas is! List) {
+      throw StateError('Respuesta inesperada del servidor (pendientes).');
+    }
+    final buenas = <SolicitudMarcaPendiente>[];
+    var descartadas = 0;
+    for (final f in crudas) {
+      if (f is Map) {
+        buenas.add(SolicitudMarcaPendiente.desdeRpc(
+            Map<String, dynamic>.from(f)));
+      } else {
+        descartadas++;
+      }
+    }
+    if (descartadas > 0) {
+      AppLog.aviso('marcas_cliente', 'pendientes_descartadas',
+          d: '$descartadas de ${crudas.length}');
+    }
+    if (buenas.isEmpty && crudas.isNotEmpty) {
+      throw StateError('Respuesta inesperada del servidor (pendientes).');
+    }
+    return buenas;
+  }
+
+  /// Rechaza la petición de verificación de la marca
+  /// [marcaId] con el [motivo] que el cliente va a leer
+  /// (`admin_rechazar_marca`). La primera resolución
+  /// manda: si otro del personal ya la rechazó, la
+  /// respuesta trae SU resolución con `yaRechazada` en
+  /// true. Los deniegos de negocio (marca ya verificada,
+  /// sin petición abierta, motivo vacío) llegan como
+  /// cuerpo `{ok:false, error}` y se lanzan como
+  /// [RechazoMarcaDenegado] con el código del servidor;
+  /// las guardas de acceso (personal, protegido) las
+  /// levanta el servidor como excepción, como al
+  /// verificar.
+  Future<ResolucionRechazoMarca> rechazar(
+      int marcaId, String motivo) async {
+    final res = await _rpc('admin_rechazar_marca', {
+      'p_marca_id': marcaId,
+      'p_motivo': motivo,
+    });
+    if (res is! Map) {
+      throw StateError('Respuesta inesperada del servidor (rechazar).');
+    }
+    if (res['ok'] != true) {
+      throw RechazoMarcaDenegado('${res['error'] ?? 'ERROR'}');
+    }
+    return ResolucionRechazoMarca(
+      yaRechazada: res['ya_rechazada'] == true,
+      motivo: res['motivo'] as String?,
+      resueltaPor: res['resuelta_por'] as String?,
+      resueltaRol: res['resuelta_rol'] as String?,
+      resueltaEn: DateTime.tryParse('${res['resuelta_en'] ?? ''}'),
+    );
+  }
+}
+
+/// Una petición de verificación en la cola del personal,
+/// tal como la devuelve `admin_verificaciones_marca_pendientes`.
+class SolicitudMarcaPendiente {
+  final int solicitudId;
+  final int marcaId;
+  final int clienteId;
+  final String? clienteNombre;
+  final String? clienteTelefono;
+  final int ejercicioId;
+  final String? ejercicioNombre;
+  final double peso;
+  final String fecha; // 'aaaa-mm-dd' de la marca
+  final DateTime? solicitadaEn;
+
+  const SolicitudMarcaPendiente({
+    required this.solicitudId,
+    required this.marcaId,
+    required this.clienteId,
+    this.clienteNombre,
+    this.clienteTelefono,
+    required this.ejercicioId,
+    this.ejercicioNombre,
+    required this.peso,
+    required this.fecha,
+    this.solicitadaEn,
+  });
+
+  factory SolicitudMarcaPendiente.desdeRpc(Map<String, dynamic> f) {
+    return SolicitudMarcaPendiente(
+      solicitudId: (f['solicitud_id'] as num?)?.toInt() ?? 0,
+      marcaId: (f['marca_id'] as num?)?.toInt() ?? 0,
+      clienteId: (f['cliente_id'] as num?)?.toInt() ?? 0,
+      clienteNombre: f['cliente_nombre'] as String?,
+      clienteTelefono: f['cliente_telefono'] as String?,
+      ejercicioId: (f['ejercicio_id'] as num?)?.toInt() ?? 0,
+      ejercicioNombre: f['ejercicio_nombre'] as String?,
+      peso: (f['peso'] as num?)?.toDouble() ?? 0,
+      fecha: '${f['fecha'] ?? ''}',
+      solicitadaEn: DateTime.tryParse('${f['solicitada_en'] ?? ''}'),
+    );
+  }
+}
+
+/// El resultado de un rechazo aceptado por el servidor.
+class ResolucionRechazoMarca {
+  /// Otro del personal ya la había rechazado: la
+  /// resolución vigente es la suya y nada se pisó.
+  final bool yaRechazada;
+  final String? motivo;
+  final String? resueltaPor;
+  final String? resueltaRol; // 'dueno' | 'entrenador'
+  final DateTime? resueltaEn;
+
+  const ResolucionRechazoMarca({
+    required this.yaRechazada,
+    this.motivo,
+    this.resueltaPor,
+    this.resueltaRol,
+    this.resueltaEn,
+  });
+}
+
+/// Deniego de negocio de `admin_rechazar_marca`: el
+/// servidor respondió `{ok:false, error}` con [codigo]
+/// ('MOTIVO_REQUERIDO' | 'MARCA_YA_VERIFICADA' |
+/// 'SIN_SOLICITUD_PENDIENTE').
+class RechazoMarcaDenegado implements Exception {
+  final String codigo;
+  const RechazoMarcaDenegado(this.codigo);
+  @override
+  String toString() => 'RechazoMarcaDenegado($codigo)';
 }

@@ -42,6 +42,7 @@ import 'ajustes.dart';
 import 'arqueo.dart';
 import 'avisos_entrenador.dart';
 import 'bandeja.dart';
+import 'bandeja_marcas.dart';
 import 'carga_honesta_widgets.dart';
 import 'comparativa_entrenadores.dart';
 import 'componentes.dart';
@@ -214,6 +215,9 @@ class _PilarNegocioState extends State<PilarNegocio> {
           ('Premios y vales', 'El panel de premios por logros',
               Icons.emoji_events_rounded,
               () => _ir(const PremiosHubScreen())),
+          ('Marcas por verificar', 'Avales de marcas con premio pendientes',
+              Icons.verified_rounded,
+              () => _ir(const BandejaMarcasScreen())),
           ('Comunidad', 'Reportes y actividad de la comunidad',
               Icons.groups_rounded,
               () => _ir(const ComunidadPanelScreen())),

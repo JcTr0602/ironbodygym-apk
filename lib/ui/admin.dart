@@ -86,6 +86,7 @@ import 'solicitudes_adelanto.dart';
 import 'congelaciones.dart';
 import 'editor_rutinas_gym.dart';
 import 'bandeja.dart';
+import 'bandeja_marcas.dart';
 import 'exportar_excel.dart';
 import 'incidencias_sync.dart';
 import 'pago.dart';
@@ -3610,6 +3611,14 @@ class _AdminScreenState extends State<AdminScreen> {
         'Bandeja GymPedia',
         'Solicitudes de artículos, borradores y permisos',
         () => _ir(const BandejaScreen()),
+      ),
+      // MV (línea tras la 1.48): la cola de las marcas con
+      // premio que los clientes pidieron verificar.
+      _tarjetaFlujo(
+        Icons.verified_rounded,
+        'Marcas por verificar',
+        'Las marcas con premio que esperan el aval del equipo',
+        () => _ir(const BandejaMarcasScreen()),
       ),
     ];
   }
