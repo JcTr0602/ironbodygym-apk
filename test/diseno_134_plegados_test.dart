@@ -734,7 +734,15 @@ void main() {
       expect(find.text('2 accesos'), findsOneWidget);
       await tester.tap(find.text('Filtrar'));
       await _drenar(tester, vueltas: 6);
-      await tester.tap(find.text('PIN sin cambiar'));
+      // 1.48 (F3B-25): «PIN sin cambiar» también es ahora
+      // un chip propio en la fila de la persona (antes iba
+      // dentro de la línea de metadatos y no casaba como
+      // texto exacto): el texto existe dos veces con la
+      // hoja abierta. El que se toca es el interruptor de
+      // la hoja de filtros.
+      await tester.tap(find.descendant(
+          of: find.byType(SwitchListTile),
+          matching: find.text('PIN sin cambiar')));
       await tester.pump(const Duration(milliseconds: 100));
       await tester.tap(find.text('Aplicar'));
       await _drenar(tester, vueltas: 6);
