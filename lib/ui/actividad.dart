@@ -197,6 +197,20 @@ bool esCobroServidor(String accion) {
 /// limpia para mostrarlo: quita "(vía APK)", ids internos, montos (que
 /// ya van en el badge) y el nombre del cliente cuando ya es el título,
 /// y traduce los tipos crudos de servicio. Si no queda nada, ''.
+// 1.49 (A10-02·c): los patrones de lineaDetalleActividad se
+// compilan UNA vez (antes: ~12 RegExp nuevos por llamada y
+// la función corre por tarjeta). Mismos patrones, mismo orden
+// de aplicación: el resultado es idéntico.
+final _reComaParen = RegExp(r',\s*\)');
+final _reParenComa = RegExp(r'\(\s*,');
+final _reVentaNum = RegExp(r'\(venta #\d+\)');
+final _reTasa = RegExp(r'\(tasa\s*\d+(?:[.,]\d+)?\)');
+final _rePrecioUnitario = RegExp(r'\(\d+(?:\.\d+)?\s*c/u\)');
+final _reFueraDeCierre = RegExp(r'fuera_de_cierre=\S+');
+final _rePrefijoCliente = RegExp(r'^cliente\s+\d+\s+—\s+');
+final _reMontoMoneda = RegExp(r'\d+(?:\.\d+)?\s*(CUP|USD)');
+final _reEspacios = RegExp(r'\s+');
+
 String lineaDetalleActividad(String det, String titulo) {
   var s = det;
   // Tipos crudos de servicio → etiquetas de la app.
@@ -208,39 +222,39 @@ String lineaDetalleActividad(String det, String titulo) {
   // limpiar los paréntesis que deja vacíos o a medias.
   s = s.replaceAll('(vía APK)', '');
   s = s.replaceAll('vía APK', '');
-  s = s.replaceAll(RegExp(r',\s*\)'), ')');
-  s = s.replaceAll(RegExp(r'\(\s*,'), '(');
-  s = s.replaceAll(RegExp(r'\(venta #\d+\)'), '');
+  s = s.replaceAll(_reComaParen, ')');
+  s = s.replaceAll(_reParenComa, '(');
+  s = s.replaceAll(_reVentaNum, '');
   // ACT-IMPL-17 (H9.3): la tasa se retira sea cual sea su
   // valor — antes solo se quitaba el literal «(tasa 1)» y un
   // «(tasa 880)» quedaba como resto técnico en la fila.
-  s = s.replaceAll(RegExp(r'\(tasa\s*\d+(?:[.,]\d+)?\)'), '');
+  s = s.replaceAll(_reTasa, '');
   // ACT-IMPL-17: el paréntesis del precio unitario
   // «(100 c/u)» se retira ENTERO aquí, para poder dejar de
   // borrar los paréntesis numéricos a ciegas (abajo): un
   // «(500 g)» o un «(500)» del nombre de un producto es
   // parte del nombre, no un resto.
-  s = s.replaceAll(RegExp(r'\(\d+(?:\.\d+)?\s*c/u\)'), '');
-  s = s.replaceAll(RegExp(r'fuera_de_cierre=\S+'), '');
+  s = s.replaceAll(_rePrecioUnitario, '');
+  s = s.replaceAll(_reFueraDeCierre, '');
   // Prefijo "cliente 123 — " o "{título} — "/" {título} ".
-  s = s.replaceAll(RegExp(r'^cliente\s+\d+\s+—\s+'), '');
+  s = s.replaceAll(_rePrefijoCliente, '');
   final t = titulo.trim();
   if (t.isNotEmpty) {
     if (s.startsWith('$t — ')) s = s.substring(t.length + 3);
     if (s.startsWith('$t ')) s = s.substring(t.length + 1);
   }
   // Montos (ya van en el badge) y "c/u" huérfano.
-  s = s.replaceAll(RegExp(r'\d+(?:\.\d+)?\s*(CUP|USD)'), '');
+  s = s.replaceAll(_reMontoMoneda, '');
   s = s.replaceAll(' c/u', '');
   // ACT-IMPL-17 (H9.3): ya NO se borran los paréntesis
   // numéricos: «Whey (500 g)» conserva su nombre entero. El
   // único paréntesis numérico que era resto — el del precio
   // «(N c/u)» — se retira completo más arriba.
   // Limpieza de puntuación sobrante.
-  s = s.replaceAll(RegExp(r',\s*\)'), ')');
-  s = s.replaceAll(RegExp(r'\(\s*,'), '(');
+  s = s.replaceAll(_reComaParen, ')');
+  s = s.replaceAll(_reParenComa, '(');
   s = s.replaceAll('()', '');
-  s = s.replaceAll(RegExp(r'\s+'), ' ').trim();
+  s = s.replaceAll(_reEspacios, ' ').trim();
   s = s.replaceAll('— ·', '·').replaceAll('· —', '·');
   // ACT-IMPL-17: al retirar «(N c/u)» entero, el «= » del
   // formato «(precio c/u) = total» queda huérfano ante el
@@ -3679,8 +3693,23 @@ class _ActividadScreenState extends State<ActividadScreen>
   /// v1.3.7 (Fase 2, B4): Text con el término buscado resaltado.
   /// Sin término activo devuelve el Text idéntico al original
   /// (cero costo, render sin cambios).
+  // 1.49 (A10-02·c): la consulta normalizada del resaltado se
+  // calcula una vez por valor de _busqueda (antes: sinTildes
+  // completo en CADA _textoResaltado, ×3 por tarjeta). Es
+  // función pura del texto buscado: misma q, mismo resaltado.
+  String? _qResaltadoFuente;
+  String _qResaltadoCache = '';
+
+  String get _qResaltado {
+    if (_qResaltadoFuente != _busqueda) {
+      _qResaltadoFuente = _busqueda;
+      _qResaltadoCache = sinTildes(_busqueda.trim().toLowerCase());
+    }
+    return _qResaltadoCache;
+  }
+
   Widget _textoResaltado(String texto, TextStyle? estilo, int maxLines) {
-    final q = sinTildes(_busqueda.trim().toLowerCase());
+    final q = _qResaltado;
     if (q.isEmpty) {
       return Text(texto,
           style: estilo, maxLines: maxLines, overflow: TextOverflow.ellipsis);
