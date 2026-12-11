@@ -488,6 +488,36 @@ class _HojaLiquidarArqueoState extends State<HojaLiquidarArqueo> {
       } else if ((fresco - _deltaC1).abs() > 0.01) {
         setState(() => _deltaC1 = fresco);
       }
+      // DIN2-1-06 (1.49, MATIZADA): el exceso sobre el
+      // pendiente ES diseño (recogida anticipada H4) y se
+      // sigue aceptando; lo que faltaba era una confirmación
+      // ESPECÍFICA cuando el monto supera el delta fresco del
+      // libro: un cero de más al teclear (5.000 → 50.000)
+      // netea cobros futuros que nunca entraron en billetes y
+      // se deslizaba igual que una anticipada legítima. La
+      // confirmación nombra el exceso y su destino (recogido
+      // sin aplicar) para que el tecleo se revise.
+      if (entregado - fresco > 0.01) {
+        final exceso = entregado - fresco;
+        final okAnticipada = await DialogoApp.confirmar(
+          context,
+          titulo: 'Recogida anticipada',
+          mensaje: 'Vas a registrar ${_fmt(entregado)} $_monedaC1 '
+              'pero el pendiente del libro es ${_fmt(fresco)} '
+              '$_monedaC1.\n\nEl exceso de ${_fmt(exceso)} '
+              '$_monedaC1 quedará como recogido sin aplicar y '
+              'neteará cobros futuros del entrenador.\n\n'
+              'Revisa la cifra: si es la que tienes en mano, '
+              'confirma.',
+          aceptar: 'Sí, es anticipada',
+          icono: Icons.warning_amber_rounded,
+        );
+        if (!okAnticipada) {
+          if (mounted) setState(() => _liquidando = false);
+          return;
+        }
+        if (!mounted) return;
+      }
       final uuid = await _registrarEntrega(entregado);
       if (!mounted) return;
       Navigator.of(context).pop<ResultadoHojaArqueo>((
