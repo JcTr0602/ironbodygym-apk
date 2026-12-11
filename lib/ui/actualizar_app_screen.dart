@@ -223,7 +223,12 @@ class _ActualizarAppScreenState extends State<ActualizarAppScreen> {
   /// servidor, que actualiza la pantalla si trae una
   /// oferta nueva.
   Future<void> _abrir() async {
-    await _refrescar();
+    // 1.49 (A4B-09): el refresco inicial ya no puede
+    // matar la comprobación viva: si la lectura local
+    // lanza, la comprobación corre igual detrás.
+    try {
+      await _refrescar();
+    } catch (_) {}
     await _comprobarEnFondo();
   }
 
@@ -329,35 +334,47 @@ class _ActualizarAppScreenState extends State<ActualizarAppScreen> {
   }
 
   Future<void> _refrescar() async {
-    final estado = await _c.refrescar();
-    _alimentarEstimador(estado);
-    _versionInstalada ??= await VersionApp.leer();
-    if (!mounted) return;
-    setState(() {
-      _estado = estado;
-      _cargando = false;
-      // 1.45 (ACT-GEST-APERTURA): la «última
-      // comprobación» ya no se sella aquí — este
-      // refresco lee memoria y disco, sin red; sellarla
-      // sería el «Estás al día» que puede mentir. La
-      // sella solo la comprobación viva cuando el
-      // servidor responde (_comprobarEnFondo).
-      if (estado != null) _wifiOnly = estado.wifiOnly;
-    });
-    // 1.44 (H-21): al ENTRAR con una pasada viva (la
-    // descarga sigue en el gestor de sesión aunque se
-    // saliera de la pantalla), el sondeo arranca desde
-    // la entrada: hasta la 1.43 solo nacía en
-    // _descargar/_aplicar y la pantalla quedaba
-    // congelada en la foto de entrada.
-    final fase = estado?.fase;
-    if (fase == FaseDescarga.descargando ||
-        fase == FaseDescarga.aplicando) {
-      _sondeo?.cancel();
-      _sondeo = Timer.periodic(const Duration(milliseconds: 700),
-          (_) => unawaited(_refrescarSuave()));
+    // 1.49 (A4B-09): el cuerpo corre bajo try/finally —
+    // si `_c.refrescar()` o `VersionApp.leer()` lanzan,
+    // el finally baja `_cargando`: sin él, la pantalla
+    // quedaba en el spinner eterno sin salida. La
+    // excepción se PROPAGA como antes (la comprobación
+    // de fondo la juzga con su propio catch).
+    try {
+      final estado = await _c.refrescar();
+      _alimentarEstimador(estado);
+      _versionInstalada ??= await VersionApp.leer();
+      if (!mounted) return;
+      setState(() {
+        _estado = estado;
+        _cargando = false;
+        // 1.45 (ACT-GEST-APERTURA): la «última
+        // comprobación» ya no se sella aquí — este
+        // refresco lee memoria y disco, sin red; sellarla
+        // sería el «Estás al día» que puede mentir. La
+        // sella solo la comprobación viva cuando el
+        // servidor responde (_comprobarEnFondo).
+        if (estado != null) _wifiOnly = estado.wifiOnly;
+      });
+      // 1.44 (H-21): al ENTRAR con una pasada viva (la
+      // descarga sigue en el gestor de sesión aunque se
+      // saliera de la pantalla), el sondeo arranca desde
+      // la entrada: hasta la 1.43 solo nacía en
+      // _descargar/_aplicar y la pantalla quedaba
+      // congelada en la foto de entrada.
+      final fase = estado?.fase;
+      if (fase == FaseDescarga.descargando ||
+          fase == FaseDescarga.aplicando) {
+        _sondeo?.cancel();
+        _sondeo = Timer.periodic(const Duration(milliseconds: 700),
+            (_) => unawaited(_refrescarSuave()));
+      }
+      _evaluarLigera();
+    } finally {
+      if (mounted && _cargando) {
+        setState(() => _cargando = false);
+      }
     }
-    _evaluarLigera();
   }
 
   Future<void> _descargar({bool forzarCompleta = false}) async {
