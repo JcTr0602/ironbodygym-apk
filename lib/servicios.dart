@@ -89,8 +89,13 @@ Future<({
   double conAgua,
   double agua,
   double comision
-})> preciosServicios({DatabaseExecutor? txn}) async {
-  final aj = await LocalDb.instance.getAjustes(txn: txn);
+})> preciosServicios(
+    {DatabaseExecutor? txn, Map<String, dynamic>? ajustes}) async {
+  // 1.49 (A8a-01): el llamador que ya leyó los ajustes dentro
+  // de su transacción puede pasarlos y ahorrarse la relectura
+  // (antes _payloadVentaServicio leía ajustes dos veces por
+  // subventa: aquí dentro y otra para precio/método).
+  final aj = ajustes ?? await LocalDb.instance.getAjustes(txn: txn);
   // 1.28 (M3-A9): parseo tolerante de la casa. Un precio como
   // TEXTO en los ajustes ('600' de un ajuste editado a mano o
   // de una migración vieja) lanzaba TypeError con el cast
@@ -2304,11 +2309,15 @@ Future<({Map<String, dynamic> payload, String? retener})>
       throw ServicioError('validacion', 'Sin pomos de agua en el stock común');
     }
   }
-  final pr = await preciosServicios(txn: txn);
+  // 1.49 (A8a-01): UNA sola lectura de ajustes por subventa —
+  // la misma foto alimenta preciosServicios y el precio/método
+  // de abajo (antes se leía dos veces dentro de la transacción,
+  // y la múltiple lo repetía por cada subventa del grupo).
+  final aj = await LocalDb.instance.getAjustes(txn: txn);
+  final pr = await preciosServicios(txn: txn, ajustes: aj);
   // Ítem 7: el precio sale del (producto, método) vigente y viaja
   // como snapshot en la op — si el dueño cambia precios o deshabilita
   // el método después, el servidor acepta la venta tal cual se cobró.
-  final aj = await LocalDb.instance.getAjustes(txn: txn);
   if (!casa && !metodoServicioActivo(aj, tipo, metodo!)) {
     throw ServicioError('validacion', 
         'Ese método de cobro está deshabilitado para este producto');
