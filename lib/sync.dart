@@ -1923,6 +1923,24 @@ Map<String, dynamic> fusionarAjustesIntocables(
   return out;
 }
 
+/// 1.49 (A1-01·c): cuerpo de la compresión de fotos, apto
+/// para `compute` (función de nivel superior, sin estado): la
+/// MISMA política de siempre (decode + resize a 1024 px +
+/// JPEG 80; ante cualquier fallo, los bytes originales), pero
+/// ejecutada en un isolate secundario para no congelar el
+/// principal con bitmaps de cámara de varios MB. Los bytes de
+/// salida son idénticos a los de la versión síncrona.
+Uint8List comprimirFotoEnIsolate(Uint8List bytes) {
+  try {
+    final dec = img.decodeImage(bytes);
+    if (dec == null || dec.width <= 1024) return bytes;
+    final chica = img.copyResize(dec, width: 1024);
+    return Uint8List.fromList(img.encodeJpg(chica, quality: 80));
+  } catch (_) {
+    return bytes; // si falla, se intenta con la original
+  }
+}
+
 class SyncEngine {
   SyncEngine._() {
     // 1.39 (Yunque Y-07): los barridos diferidos de E-2
@@ -13967,7 +13985,7 @@ class SyncEngine {
   /// (`suplementos/<uuid>.jpg`), o null si falla. La op `foto_suplemento`
   /// enlaza esa ruta en el servidor.
   Future<String?> subirFotoSuplemento(String opUuid, Uint8List bytes) async {
-    final comprimida = _comprimirFoto(bytes);
+    final comprimida = await _comprimirFoto(bytes);
     final path = 'suplementos/$opUuid.jpg';
     // Argón P1#2 (auditoría sync 2026-10-29): vía subirFotoCola
     // (TUS con claves por variante, 403 permanente y pausa QoS por
@@ -14486,21 +14504,18 @@ class SyncEngine {
     return true;
   }
 
-  Uint8List _comprimirFoto(Uint8List bytes) {
-    try {
-      final dec = img.decodeImage(bytes);
-      if (dec == null || dec.width <= 1024) return bytes;
-      final chica = img.copyResize(dec, width: 1024);
-      return Uint8List.fromList(img.encodeJpg(chica, quality: 80));
-    } catch (_) {
-      return bytes; // si falla, se intenta con la original
-    }
-  }
+  /// 1.49 (A1-01·c): la compresión corre en un isolate
+  /// secundario vía `compute` (ver comprimirFotoEnIsolate):
+  /// mismos bytes de salida, mismo protocolo de subida; el
+  /// isolate principal ya no se congela segundos ni retiene
+  /// el bitmap grande mientras comprime.
+  Future<Uint8List> _comprimirFoto(Uint8List bytes) =>
+      compute(comprimirFotoEnIsolate, bytes);
 
   /// Costura de test (H16): la política común de compresión
   /// que reciben las fotos de incidencias antes de subir.
   @visibleForTesting
-  Uint8List comprimirFotoParaTest(Uint8List bytes) =>
+  Future<Uint8List> comprimirFotoParaTest(Uint8List bytes) =>
       _comprimirFoto(bytes);
 
   /// Crea una subida tus reanudable. Devuelve la URL de subida o null
@@ -16088,7 +16103,7 @@ class SyncEngine {
         // cola reanudable TUS queda fuera de este lote:
         // mejora diferida, ver el informe de correcciones.)
         final bytes =
-            _comprimirFoto(await file.readAsBytes());
+            await _comprimirFoto(await file.readAsBytes());
         // Corrección A1-D1 (auditoría 1 de la 1.28): esta
         // subida monolítica era la ÚNICA que no recibía la
         // guarda QoS — durante su PUT (y sus 3 reintentos

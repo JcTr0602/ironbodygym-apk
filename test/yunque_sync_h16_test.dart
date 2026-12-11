@@ -33,10 +33,10 @@ Uint8List _jpegGrande() {
 
 void main() {
   test('H16: una foto de cámara grande sale comprimida a '
-      'la política común (ancho 1024)', () {
+      'la política común (ancho 1024)', () async {
     final cruda = _jpegGrande();
     final salida =
-        SyncEngine.instance.comprimirFotoParaTest(cruda);
+        await SyncEngine.instance.comprimirFotoParaTest(cruda);
     final dec = img.decodeImage(salida);
     expect(dec, isNotNull);
     expect(dec!.width, 1024,
@@ -45,13 +45,13 @@ void main() {
     expect(salida.length, lessThan(cruda.length));
   });
 
-  test('H16: una foto ya pequeña pasa intacta', () {
+  test('H16: una foto ya pequeña pasa intacta', () async {
     final chica = img.Image(width: 800, height: 600);
     img.fill(chica, color: img.ColorRgb8(10, 20, 30));
     final bytes =
         Uint8List.fromList(img.encodeJpg(chica, quality: 90));
     final salida =
-        SyncEngine.instance.comprimirFotoParaTest(bytes);
+        await SyncEngine.instance.comprimirFotoParaTest(bytes);
     expect(salida, bytes,
         reason: 'la compresión no debe tocar lo que ya '
             'cumple la política');
