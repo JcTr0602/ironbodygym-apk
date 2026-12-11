@@ -260,14 +260,30 @@ class _CuentasPorCobrarScreenState
 
   Future<void> _cargarDatos() async {
     setState(() => _cargando = true);
+    // 1.49 (A6c-07): precorte en SQL — antes se decodificaban
+    // los espejos ENTEROS de ventas, clientes y suplementos
+    // para enseñar solo los fiados vivos. Las ventas llegan
+    // como candidatas de fiado (el predicado exacto sigue en
+    // Dart) y clientes/suplementos solo se leen por los ids
+    // que los fiados vivos referencian, que son los únicos
+    // que esta pantalla consulta.
     final todas =
-        await LocalDb.instance.allMirror('ventas_suplementos');
+        await LocalDb.instance.ventasFiadoCandidatas();
     final tid = AuthService().telegramId;
     final esDueno = AuthService().isOwner;
     // Yunque 1.36 exhaustivo (ED-01): los clientes se leen
     // ANTES de filtrar — la visibilidad del fiado depende de
     // la marca `protegido` de su cliente (fiadosVisiblesPara).
-    final clientes = await LocalDb.instance.allMirror('clientes');
+    // 1.49 (A6c-07): solo los deudores de las candidatas —
+    // fiadosVisiblesPara no consulta ningún otro cliente.
+    final idsDeudores = <int>{};
+    for (final v in todas.where(_esFiadoPendiente)) {
+      final deudor = (v['fiado_cliente_id'] as num?)?.toInt() ??
+          (v['cliente_id'] as num?)?.toInt();
+      if (deudor != null) idsDeudores.add(deudor);
+    }
+    final clientes = await LocalDb.instance
+        .mirrorPorIdsCompleto('clientes', idsDeudores.toList());
     final clientesPorId = <int, Map<String, dynamic>>{};
     for (final c in clientes) {
       final id = (c['id'] as num?)?.toInt();
@@ -309,7 +325,15 @@ class _CuentasPorCobrarScreenState
           .toList();
     }
 
-    final prods = await LocalDb.instance.allMirror('suplementos');
+    // 1.49 (A6c-07): solo los productos que los fiados vivos
+    // referencian (el mapa de abajo no se consulta con otros).
+    final idsProds = <int>{};
+    for (final v in fiados) {
+      final pid = (v['suplemento_id'] as num?)?.toInt();
+      if (pid != null) idsProds.add(pid);
+    }
+    final prods = await LocalDb.instance
+        .mirrorPorIdsCompleto('suplementos', idsProds.toList());
     final mapaProd = <int, Map<String, dynamic>>{};
     for (final p in prods) {
       final id = (p['id'] as num?)?.toInt();
