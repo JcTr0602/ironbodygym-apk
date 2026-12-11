@@ -50,10 +50,13 @@ import '../errores_sync.dart';
 /// en el turno), sin Casa, y las filas sin hora caen en el primer
 /// cierre del día. El USD viene solo de ventas de suplementos (única
 /// fuente en USD; las al fiado sin saldar ya vienen filtradas por
-/// ventasSuplementosUsd). Los reversos de servicio no inventan
-/// atribución: si el servidor dejó responsable en null (el dueño
-/// revierte una venta entregada), no caen en el cuadre de nadie
-/// (mismo caso -1500 que cuadreServiciosDia).
+/// ventasSuplementosUsd). DIN2-3-08 (1.49): una venta de
+/// servicio reversada y su reverso salen AMBOS del cobrado
+/// (como en la Caja del día): el criterio anterior —sumar la
+/// original y netear el reverso solo si traía responsable—
+/// dejaba +1.500 fantasma cuando el servidor dejaba el
+/// responsable del reverso en null (el dueño revierte una
+/// venta entregada).
 ({Map<String, double> cup, Map<String, double> usd})
     agruparCobradosPorFranja({
   required Set<String> paresDia,
@@ -117,7 +120,27 @@ import '../errores_sync.dart';
         LocalDb.normalizarTelegramId(v['registrado_por']),
         totalVentaUsd(v));
   }
+  // DIN2-3-08 (1.49): las ventas de servicio reversadas y
+  // sus reversos salen AMBOS del cobrado del turno, como en
+  // la Caja del día. Antes la original reversada se sumaba
+  // entera y el reverso solo neteaba si traía responsable:
+  // con el reverso sin responsable (el dueño revierte una
+  // venta entregada, caso −1.500 documentado en este
+  // archivo) el historial conservaba +1.500 que la Caja del
+  // día enseñaba como 0 — una de las dos vistas mentía
+  // sobre el turno y el arqueo acusaba un faltante
+  // inexistente.
+  final idsReversadasServ = <int>{
+    for (final v in ventasServicio)
+      if ((v['reverso_de'] as num?) != null)
+        (v['reverso_de'] as num).toInt(),
+  };
   for (final v in ventasServicio) {
+    if ((v['reverso_de'] as num?) != null) continue;
+    final idServ = (v['id'] as num?)?.toInt();
+    if (idServ != null && idsReversadasServ.contains(idServ)) {
+      continue;
+    }
     // 1.39 (Argón M3B-04): Casa con el predicado
     // TOLERANTE — el cast numérico no excluía (o
     // reventaba con) un `casa` bool/texto, y la venta de
@@ -125,12 +148,9 @@ import '../errores_sync.dart';
     if (esCasaTolerante(v['casa'])) continue;
     // H12 (Argón caja): mismo filtro de efectivo.
     if ((v['metodo'] as String?) != 'efectivo') continue;
-    final esReverso = (v['reverso_de'] as num?) != null;
     final resp =
         LocalDb.normalizarTelegramId(v['responsable_efectivo_id']) ??
-            (esReverso
-                ? null
-                : LocalDb.normalizarTelegramId(v['registrado_por']));
+            LocalDb.normalizarTelegramId(v['registrado_por']);
     suma(cup, '${v['fecha']}', _HistorialCajaScreenState._franjaDe(v), resp,
         ((v['precio_unitario'] as num?)?.toDouble() ?? 0) *
             ((v['cantidad'] as num?)?.toDouble() ?? 0));
