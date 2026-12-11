@@ -1019,11 +1019,17 @@ class _DashboardScreenState extends State<DashboardScreen> {
                             'Servicios',
                             _miPorTipo['servicios'] ?? 0,
                             _miMes),
-                        if (_miMejorPeor.isNotEmpty) ...[
+                        // 1.49 (A7b-17 · ALTA): el mismo
+                        // acceso SEGURO que la rama del dueño
+                        // (136-1030): «mejor» puede faltar o
+                        // traer el monto entero — sin `!` ni
+                        // cast duro, que tumbaban el build
+                        // del panel del entrenador.
+                        if (_miMejorPeor['mejor'] is Map) ...[
                           const SizedBox(height: AppEspacio.sm),
                           Text(
-                            'Mi mejor día: ${fmtFecha(_miMejorPeor['mejor']!['dia'] as String?)} '
-                            '(${fmtMonto(_miMejorPeor['mejor']!['monto'] as double)} CUP)',
+                            'Mi mejor día: ${fmtFecha('${(_miMejorPeor['mejor'] as Map)['dia'] ?? ''}')} '
+                            '(${fmtMonto(((_miMejorPeor['mejor'] as Map)['monto'] as num?)?.toDouble() ?? 0)} CUP)',
                             style: AppTexto.metadato.copyWith(color: AppColores.textoSecundario(
                                         context)),
                           ),
