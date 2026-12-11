@@ -1238,6 +1238,11 @@ class _VistaPreviaClienteScreenState
         width: size,
         height: size,
         fit: BoxFit.cover,
+        // 1.49 (A6d-05): la foto se pinta a [size] dp (64 en
+        // el catálogo y la cabecera): decodificar a ese ancho
+        // físico, no a la resolución original del archivo.
+        cacheWidth:
+            (size * MediaQuery.devicePixelRatioOf(context)).round(),
         errorBuilder: (_, __, ___) => fallback,
         loadingBuilder: (context, child, progress) =>
             progress == null ? child : fallback,
