@@ -140,7 +140,14 @@ class _RiesgoScreenState extends State<RiesgoScreen> {
   Future<List<Map<String, dynamic>>> _clientesEnRiesgo() async {
     final clientes = await LocalDb.instance.allMirror('clientes');
     final hoy = ahoraHabana();
-    final res = <Map<String, dynamic>>[];
+    // 1.49 (A10-02·o): primero se filtran los candidatos y
+    // sus pagos se traen en UNA consulta agrupada, no en
+    // un await por cliente (N+1 sobre disco antes de
+    // pintar la primera fila). Los criterios de abajo no
+    // cambian: pagosPorClientes devuelve por cliente lo
+    // mismo que pagosPorCliente.
+    final candidatos = <Map<String, dynamic>>[];
+    final idsCandidatos = <int>[];
     for (final c in clientes) {
       if (c['estado'] != 'inactivo') continue;
       // P2#8-parte: la cabecera dice solo dueño; fuera protegidos
@@ -152,12 +159,19 @@ class _RiesgoScreenState extends State<RiesgoScreen> {
       if (esClienteDePrueba(c)) continue;
       final cid = c['id'] as int?;
       if (cid == null) continue;
+      candidatos.add(c);
+      idsCandidatos.add(cid);
+    }
+    final pagosPorId =
+        await LocalDb.instance.pagosPorClientes(idsCandidatos);
+    final res = <Map<String, dynamic>>[];
+    for (final c in candidatos) {
+      final cid = c['id'] as int;
       // v1.3.4 (ítem 2): columna `cliente_id` indexada en vez de
       // allMirror + filtro en Dart.
       // 1.39 (G11-11): sin pagos ANULADOS en el conteo ni en
       // el total.
-      final hp =
-          pagosValidosParaRiesgo(await LocalDb.instance.pagosPorCliente(cid));
+      final hp = pagosValidosParaRiesgo(pagosPorId[cid] ?? const []);
       if (hp.length < 3) continue;
       hp.sort(
           (a, b) => '${b['fecha']}'.compareTo('${a['fecha']}'));

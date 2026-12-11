@@ -8119,6 +8119,58 @@ class LocalDb {
     return res;
   }
 
+  /// 1.49 (A10-02·o): los pagos de VARIOS clientes en dos
+  /// consultas (indexada por `cliente_id` + barrido de los
+  /// de columna NULL), agrupados por cliente en memoria.
+  /// Sustituye al N+1 de `pagosPorCliente` en bucle (la
+  /// pantalla de Riesgo pagaba una consulta por inactivo).
+  /// Semántica IDÉNTICA a llamar `pagosPorCliente` por cada
+  /// id: mismas filas, mismo orden por cliente (primero las
+  /// de la columna indexada, después las rescatadas del
+  /// JSON con `cliente_id` NULL) y misma omisión de filas
+  /// con JSON dañado.
+  Future<Map<int, List<Map<String, dynamic>>>> pagosPorClientes(
+      List<int> clienteIds) async {
+    final res = <int, List<Map<String, dynamic>>>{
+      for (final id in clienteIds) id: [],
+    };
+    if (clienteIds.isEmpty) return res;
+    final d = await db;
+    final pedidos = clienteIds.toSet();
+    // Troceo a 400 variables como mirrorPorIds (F1B-12).
+    for (var i = 0; i < clienteIds.length; i += 400) {
+      final lote = clienteIds.sublist(
+          i, i + 400 > clienteIds.length ? clienteIds.length : i + 400);
+      final ph = List.filled(lote.length, '?').join(',');
+      final rows = await d.rawQuery(
+          'SELECT id, cliente_id, data FROM pagos '
+          'WHERE cliente_id IN ($ph)',
+          lote);
+      for (final r in rows) {
+        final cid = (r['cliente_id'] as num?)?.toInt();
+        if (cid == null || !pedidos.contains(cid)) continue;
+        try {
+          res[cid]!.add({
+            ...jsonDecode(r['data'] as String) as Map<String, dynamic>,
+            'id': r['id'],
+          });
+        } catch (_) {}
+      }
+    }
+    final nulos =
+        await d.rawQuery('SELECT id, data FROM pagos WHERE cliente_id IS NULL');
+    for (final r in nulos) {
+      try {
+        final p = jsonDecode(r['data'] as String) as Map<String, dynamic>;
+        final cid = normalizarTelegramId(p['cliente_id']);
+        if (cid != null && pedidos.contains(cid)) {
+          res[cid]!.add({...p, 'id': r['id']});
+        }
+      } catch (_) {}
+    }
+    return res;
+  }
+
   /// v1.3.4 (ítem 2): todos los pagos registrados por un entrenador
   /// (telegram_user_id) usando la columna indexada (idx_pagos_telegram)
   /// en vez de allMirror + filtro en Dart. Fallback en Dart para filas
