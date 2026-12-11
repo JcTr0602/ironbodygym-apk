@@ -131,6 +131,16 @@ void main() {
       await tester.pump(const Duration(milliseconds: 80));
       aparecio = find.text('Abrir turno').evaluate().isNotEmpty;
     }
+    // 1.48 (FIX-SUITE, adjudicación (a)): F3B-16 convirtió
+    // la semana en filas de día y la tarjeta «Mi turno»
+    // queda por debajo de la zona que el ListView construye
+    // sin desplazar; si el sondeo no la vio, se baja hasta
+    // ella como haría el entrenador con el dedo.
+    if (!aparecio) {
+      await tester.scrollUntilVisible(find.text('Abrir turno'), 500,
+          scrollable: find.byType(Scrollable).first);
+      aparecio = find.text('Abrir turno').evaluate().isNotEmpty;
+    }
     expect(aparecio, isTrue,
         reason: 'el hub del entrenador debe ofrecer Abrir turno');
     final boton = find.text('Abrir turno');
