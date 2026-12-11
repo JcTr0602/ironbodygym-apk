@@ -712,12 +712,21 @@ class _BuscarScreenState extends State<BuscarScreen>
         if (i > 0) {
           r.insert(0, r.removeAt(i));
         } else if (i < 0 && sinFiltros) {
-          final todosL2 = await todos();
+          // 1.49 (A10-03·d): el rescate resuelve el id concreto
+          // con clientePorId en vez de releer el padrón entero.
+          // Se conservan las dos lentes que el padrón aplicaba:
+          // solo entra un cliente ACTIVO (listaClientes sale de
+          // mirrorPorEstado 'activo': estado 'activo' o sin
+          // estado) y, con sesión del banco, solo si es
+          // ofrecible (padronOfrecibleBanco, como en todos()).
+          final porIdCrudo = await clientePorId(idBuscado);
           if (gen != _gen) return;
-          final porId = todosL2
-              .where((c) =>
-                  (c['id'] as num?)?.toInt() == idBuscado)
-              .toList();
+          final porId = porIdCrudo == null ||
+                  !(porIdCrudo['estado'] == 'activo' ||
+                      porIdCrudo['estado'] == null)
+              ? const <Map<String, dynamic>>[]
+              : padronOfrecibleBanco([porIdCrudo],
+                  sesionBanco: sesionBanco);
           if (porId.isNotEmpty) r = [...porId, ...r];
         }
       }
@@ -2396,7 +2405,23 @@ class _BuscarScreenState extends State<BuscarScreen>
     // exclusiones se CUENTAN Y SE NOMBRAN: antes todo
     // terminaba en «sin teléfono válido», falso cuando la
     // causa era ser Casa o protegido.
-    final todosL = await listaClientes('');
+    // 1.49 (A10-03·d): la base se resuelve id a id
+    // (clientePorId) en vez de cargar el padrón entero para
+    // quedarse con los seleccionados. Se reproduce la foto
+    // que listaClientes('') daba de ellos: solo ACTIVOS
+    // (estado 'activo' o sin estado, como mirrorPorEstado)
+    // y en su orden (compararPorNombre), porque el orden de
+    // entrada alimenta el orden de la cadena tras el sort
+    // por pagado_hasta de abajo.
+    final todosL = <Map<String, dynamic>>[];
+    for (final cid in _seleccionados) {
+      final c = await clientePorId(cid);
+      if (c != null &&
+          (c['estado'] == 'activo' || c['estado'] == null)) {
+        todosL.add(c);
+      }
+    }
+    todosL.sort(compararPorNombre);
     if (!mounted) return;
     final hoy = hoyHabanaIso();
     final tocados = await LocalDb.instance.avisosWaContactados(hoy);
