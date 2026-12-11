@@ -182,11 +182,18 @@ class ActualizadorNativo implements PuenteActualizador, PuenteDelta {
   /// real y sus errores se enseñan en la UX.
   Future<bool> puedeInstalarPaquetes() async {
     try {
-      return await _canal.invokeMethod<bool>('puedeInstalarPaquetes') ??
+      // 1.49 (A4A-24 · clase F1F-12): cota de canal
+      // también aquí — un Kotlin colgado degrada al
+      // mismo valor que «sin canal», no aparca el flujo.
+      return await _canal
+              .invokeMethod<bool>('puedeInstalarPaquetes')
+              .timeout(timeoutCanal) ??
           true;
     } on MissingPluginException {
       return true;
     } on PlatformException {
+      return true;
+    } on TimeoutException {
       return true;
     }
   }
@@ -195,11 +202,17 @@ class ActualizadorNativo implements PuenteActualizador, PuenteDelta {
   /// para ESTA app (o los de seguridad en Android 7.x).
   Future<bool> abrirAjustesInstalacion() async {
     try {
-      return await _canal.invokeMethod<bool>('abrirAjustesInstalacion') ??
+      // 1.49 (A4A-24 · clase F1F-12): con la cota de la
+      // casa, como el resto de superficies del canal.
+      return await _canal
+              .invokeMethod<bool>('abrirAjustesInstalacion')
+              .timeout(timeoutCanal) ??
           false;
     } on MissingPluginException {
       return false;
     } on PlatformException {
+      return false;
+    } on TimeoutException {
       return false;
     }
   }
@@ -232,12 +245,19 @@ class ActualizadorNativo implements PuenteActualizador, PuenteDelta {
   /// traduce y el APK se conserva para reintentar.
   Future<bool> instalarApk(String ruta) async {
     try {
+      // 1.49 (A4A-24 · clase F1F-12): sin cota, un canal
+      // colgado dejaba `_instalando` puesto para siempre
+      // en el controlador; con la cota degrada a false
+      // (el APK se conserva y la UX lo traduce).
       return await _canal
-              .invokeMethod<bool>('instalarApk', {'ruta': ruta}) ??
+              .invokeMethod<bool>('instalarApk', {'ruta': ruta})
+              .timeout(timeoutCanal) ??
           false;
     } on MissingPluginException {
       return false;
     } on PlatformException {
+      return false;
+    } on TimeoutException {
       return false;
     }
   }
@@ -324,8 +344,17 @@ class ActualizadorNativo implements PuenteActualizador, PuenteDelta {
   /// La foto viva de la descarga nativa (null sin canal).
   Future<Map<dynamic, dynamic>?> descargaNativaEstado() async {
     try {
+      // 1.49 (A4A-23 · CRÍTICA · clase F1F-12): esta
+      // superficie quedó fuera de la acotación de la
+      // 1.48 — sin cota, una llamada colgada aparcaba el
+      // sondeo y la espera de parada
+      // (esperarParadaNativa comprueba su cota solo tras
+      // el retorno) para siempre. Con la cota, el
+      // TimeoutException cae en el catch de la casa y
+      // degrada a null, como cualquier otro fallo.
       return await _canal
-          .invokeMethod<Map<dynamic, dynamic>>('descargaNativaEstado');
+          .invokeMethod<Map<dynamic, dynamic>>('descargaNativaEstado')
+          .timeout(timeoutCanal);
     } catch (_) {
       return null;
     }
@@ -333,13 +362,19 @@ class ActualizadorNativo implements PuenteActualizador, PuenteDelta {
 
   Future<void> descargaNativaPausar() async {
     try {
-      await _canal.invokeMethod<bool>('descargaNativaPausar');
+      // 1.49 (A4A-24 · clase F1F-12): cota también en
+      // pausar/cancelar — su catch ya traga el timeout.
+      await _canal
+          .invokeMethod<bool>('descargaNativaPausar')
+          .timeout(timeoutCanal);
     } catch (_) {}
   }
 
   Future<void> descargaNativaCancelar() async {
     try {
-      await _canal.invokeMethod<bool>('descargaNativaCancelar');
+      await _canal
+          .invokeMethod<bool>('descargaNativaCancelar')
+          .timeout(timeoutCanal);
     } catch (_) {}
   }
 
@@ -412,12 +447,18 @@ class ActualizadorNativo implements PuenteActualizador, PuenteDelta {
   @override
   Future<void> cancelarAplicacion() async {
     try {
-      await _canal.invokeMethod<bool>('cancelarAplicacion');
+      // 1.49 (A4A-24 · clase F1F-12): cota también al
+      // cancelar la aplicación del parche.
+      await _canal
+          .invokeMethod<bool>('cancelarAplicacion')
+          .timeout(timeoutCanal);
     } on MissingPluginException {
       // Sin canal no hay aplicación en curso que cancelar.
     } on PlatformException {
       // Idem: la cancelación es cooperativa y su fallo
       // no puede tumbar el flujo.
+    } on TimeoutException {
+      // Idem: sin respuesta en la cota, nada que tumbar.
     }
   }
 }
