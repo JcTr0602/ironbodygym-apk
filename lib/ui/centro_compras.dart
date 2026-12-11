@@ -516,6 +516,13 @@ class _CentroComprasScreenState extends State<CentroComprasScreen> {
           body: const Center(
               child: Text('Solo el dueño ve esta pantalla.')));
     }
+    // 1.49 (A8d-01): las visibles se calculan UNA vez por
+    // build y la lista las crea perezosamente (ListView.builder
+    // de abajo): antes el Column creaba TODAS las filas — y
+    // cada _FotoExtracto lanzaba su foto en initState — en
+    // cuanto se abría el Extracto, y se congelaba al crecer
+    // el historial.
+    final visibles = _visibles;
     return Scaffold(
       // v1.13.0: la vista de ventas se llama Extracto (E4 extendido,
       // no duplicado). El registro manual de compras sigue aquí.
@@ -558,42 +565,58 @@ class _CentroComprasScreenState extends State<CentroComprasScreen> {
               // cabecera quedaba fija sobre la lista y la
               // ahogaba; ahora la lista manda y la cabecera
               // rueda con ella.
-              child: ListView(
+              child: ListView.builder(
                 // 1.36 H-B3 (136-762): hueco inferior para el
                 // FAB extendido (no tapa las últimas filas).
                 padding: const EdgeInsets.only(bottom: 96),
-                children: [
-                  _cabecera(),
-                  _filtros(),
-                  Padding(
-                    padding: const EdgeInsets.all(AppEspacio.lg),
-                    child: _visibles.isEmpty
-                        // 1.36 H-B3 (136-762): vacío
-                        // CONTEXTUAL (período + filtro +
-                        // búsqueda) con salida: limpiar todo.
-                        ? EstadoVacio(
-                            sinMarco: true,
-                            icono: Icons.receipt_long_rounded,
-                            titulo: 'Sin compras',
-                            subtitulo:
-                                'No hay compras $_nombrePeriodo con '
-                                'el filtro y la búsqueda actuales.',
-                            textoAccion: 'Limpiar filtros',
-                            onAccion: () => setState(() {
-                              _filtro = 'todo';
-                              _periodo = 'todo';
-                              _busqueda = '';
-                              _busquedaCtrl.clear();
-                            }),
-                          )
-                        : Column(
-                            children: [
-                              for (final f in _visibles)
-                                _filaCompra(f),
-                            ],
-                          ),
-                  ),
-                ],
+                // 1.49 (A8d-01): builder — cabecera y filtros
+                // son los ítems 0 y 1 (siguen dentro del único
+                // scroll, SL-6) y cada compra se crea solo al
+                // entrar en pantalla. El Padding lg que envolvía
+                // la columna de filas se reparte: laterales en
+                // cada fila, arriba en la primera y abajo en la
+                // última — la geometría pintada no cambia.
+                itemCount:
+                    visibles.isEmpty ? 3 : 2 + visibles.length,
+                itemBuilder: (ctx, i) {
+                  if (i == 0) return _cabecera();
+                  if (i == 1) return _filtros();
+                  if (visibles.isEmpty) {
+                    return Padding(
+                      padding: const EdgeInsets.all(AppEspacio.lg),
+                      child:
+                          // 1.36 H-B3 (136-762): vacío
+                          // CONTEXTUAL (período + filtro +
+                          // búsqueda) con salida: limpiar todo.
+                          EstadoVacio(
+                        sinMarco: true,
+                        icono: Icons.receipt_long_rounded,
+                        titulo: 'Sin compras',
+                        subtitulo:
+                            'No hay compras $_nombrePeriodo con '
+                            'el filtro y la búsqueda actuales.',
+                        textoAccion: 'Limpiar filtros',
+                        onAccion: () => setState(() {
+                          _filtro = 'todo';
+                          _periodo = 'todo';
+                          _busqueda = '';
+                          _busquedaCtrl.clear();
+                        }),
+                      ),
+                    );
+                  }
+                  final idx = i - 2;
+                  return Padding(
+                    padding: EdgeInsets.fromLTRB(
+                        AppEspacio.lg,
+                        idx == 0 ? AppEspacio.lg : 0,
+                        AppEspacio.lg,
+                        idx == visibles.length - 1
+                            ? AppEspacio.lg
+                            : 0),
+                    child: _filaCompra(visibles[idx]),
+                  );
+                },
               ),
             ),
     );
