@@ -414,11 +414,20 @@ Future<Map<String, dynamic>?> pagoDialogo(
     }
   }
   if (especialSinVerificar && context.mounted) {
+    // DIN2-5-04 (1.49, solo la cara de la cadena del
+    // importe): el aviso NO bloqueante no bastaba — el snack
+    // quedaba tapado por el diálogo modal y se cobraba la
+    // tarifa plena a quien tiene especial pactada. Sin la
+    // lectura de tarifas verificada NO se abre el cobro:
+    // cobrar la estándar «por si acaso» es cobrar de más en
+    // silencio. Se reintenta al reabrir el diálogo.
     mostrarSnack(
         context,
         'No se pudo comprobar la tarifa especial de este '
-        'cliente. Revisa el importe antes de cobrar.',
-        significado: SignificadoChip.alerta);
+        'cliente: no se cobra hasta verificarla. Cierra y '
+        'vuelve a abrir el cobro.',
+        significado: SignificadoChip.error);
+    return null;
   }
   // P-GES-02 (1.48): el mapa de precios se arma SOLO con lo
   // que de verdad existe (tipo del catálogo o clave de
