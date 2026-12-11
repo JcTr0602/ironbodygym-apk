@@ -622,7 +622,13 @@ class _CentroComprasScreenState extends State<CentroComprasScreen> {
     );
   }
 
-  Widget _cabecera() => Container(
+  Widget _cabecera() {
+    // 1.49 (A8d-02): el resumen del período se calcula UNA
+    // vez por cabecera — el getter refiltra _filas y resume
+    // en cada acceso y abajo se tocaba hasta 4 veces por
+    // build (condición, total y los dos subtotales).
+    final resumen = _resumenPeriodo;
+    return Container(
         width: double.infinity,
         padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
         color: AppColores.naranja.withValues(alpha: 0.10),
@@ -634,19 +640,18 @@ class _CentroComprasScreenState extends State<CentroComprasScreen> {
             // «0 CUP» sobre el EstadoVacio «Sin compras»; patrón
             // DES-TI-02 de Historial de ventas). El resumen es
             // cero si ningún monto de ninguna moneda suma.
-            if (_resumenPeriodo.total.values
-                .any((v) => v != 0)) ...[
+            if (resumen.total.values.any((v) => v != 0)) ...[
               Text(
                   _periodo == 'todo'
-                      ? 'Total general: ${textoMontosPorMoneda(_resumenPeriodo.total)}'
-                      : 'Total $_nombrePeriodo: ${textoMontosPorMoneda(_resumenPeriodo.total)}',
+                      ? 'Total general: ${textoMontosPorMoneda(resumen.total)}'
+                      : 'Total $_nombrePeriodo: ${textoMontosPorMoneda(resumen.total)}',
                   style: AppTexto.titulo),
               const SizedBox(height: 4),
               Text(
                   'Subtotal Suplementos: '
-                  '${textoMontosPorMoneda(_resumenPeriodo.suplementos)} · '
+                  '${textoMontosPorMoneda(resumen.suplementos)} · '
                   'Subtotal Servicios: '
-                  '${textoMontosPorMoneda(_resumenPeriodo.servicios)}',
+                  '${textoMontosPorMoneda(resumen.servicios)}',
                   style: AppTexto.cuerpo),
             ],
             // DES-TI-04: el párrafo de reglas (3 líneas
@@ -687,7 +692,8 @@ class _CentroComprasScreenState extends State<CentroComprasScreen> {
               ),
           ],
         ),
-      );
+    );
+  }
 
   Widget _filtros() => Padding(
         padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
