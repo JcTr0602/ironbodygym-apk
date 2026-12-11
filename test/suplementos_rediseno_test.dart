@@ -98,7 +98,14 @@ void main() {
         reason: 'F3B-12: el stock sano no se anuncia en la '
             'tarjeta; solo bajo/agotado/inactivo');
     // Presentación compartida con el detalle.
-    expect(find.text('300 g · 60 servicios'), findsWidgets);
+    // 1.48 (F3B-12): la línea secundaria de la tarjeta
+    // es COMPUESTA (categoría · presentación): el
+    // producto sembrado no tiene categoría asignada y
+    // la línea abre con «Sin categoría», así que la
+    // presentación se busca como contenido de la línea,
+    // no como texto exacto.
+    expect(find.textContaining('300 g · 60 servicios'),
+        findsWidgets);
 
     // Con búsqueda activa el contador pasa a «M de N».
     await tester.enterText(
