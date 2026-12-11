@@ -873,20 +873,33 @@ class _BuscarScreenState extends State<BuscarScreen>
   void _aplicarOrden(List<Map<String, dynamic>> r) {
     switch (_orden) {
       case 'venceAntes':
-        r.sort((a, b) {
-          // 1.28 (M4-A9/R1M4-B2): la Cuenta a la Casa tampoco
-          // «vence antes» — no vence nunca; con clave '' (sin
-          // fecha) encabezaba la lista. Va al final, como el
-          // protegido, desempatando por nombre.
-          String clave(Map<String, dynamic> c) =>
-              (esVistaProtegida(c) || esCuentaCasa(c))
+        // 1.49 (A10-01·d): decorate-sort — la clave se calcula
+        // UNA vez por cliente (antes: esVistaProtegida/
+        // esCuentaCasa por cada comparación del sort). Mismo
+        // comparador final, mismo orden.
+        final decorados = <({Map<String, dynamic> c, String clave})>[
+          for (final c in r)
+            (
+              c: c,
+              // 1.28 (M4-A9/R1M4-B2): la Cuenta a la Casa tampoco
+              // «vence antes» — no vence nunca; con clave '' (sin
+              // fecha) encabezaba la lista. Va al final, como el
+              // protegido, desempatando por nombre.
+              clave: (esVistaProtegida(c) || esCuentaCasa(c))
                   ? '~~~~'
-                  : '${c['pagado_hasta'] ?? ''}';
-          final cmp = clave(a).compareTo(clave(b));
-          return cmp != 0 ? cmp : compararPorNombre(a, b);
+                  : '${c['pagado_hasta'] ?? ''}',
+            ),
+        ];
+        decorados.sort((a, b) {
+          final cmp = a.clave.compareTo(b.clave);
+          return cmp != 0 ? cmp : compararPorNombre(a.c, b.c);
         });
+        r.setAll(0, [for (final d in decorados) d.c]);
       case 'vencidosPrimero':
-        int grupo(Map<String, dynamic> c) {
+        // 1.49 (A10-01·d): decorate-sort — grupo y fecha se
+        // calculan UNA vez por cliente (antes: diasRestantes
+        // por cada comparación). Mismo orden final.
+        int grupoDe(Map<String, dynamic> c) {
           if (esVistaProtegida(c)) return 4;
           if (esCuentaCasa(c)) return 3;
           final d = diasRestantes(c['pagado_hasta'] as String?);
@@ -895,17 +908,23 @@ class _BuscarScreenState extends State<BuscarScreen>
           return 2;
         }
 
-        r.sort((a, b) {
-          final ga = grupo(a);
-          final gb = grupo(b);
-          if (ga != gb) return ga.compareTo(gb);
-          if (ga <= 1) {
-            final cmp = '${a['pagado_hasta'] ?? ''}'
-                .compareTo('${b['pagado_hasta'] ?? ''}');
+        final decorados = <({Map<String, dynamic> c, int grupo, String ph})>[
+          for (final c in r)
+            (
+              c: c,
+              grupo: grupoDe(c),
+              ph: '${c['pagado_hasta'] ?? ''}',
+            ),
+        ];
+        decorados.sort((a, b) {
+          if (a.grupo != b.grupo) return a.grupo.compareTo(b.grupo);
+          if (a.grupo <= 1) {
+            final cmp = a.ph.compareTo(b.ph);
             if (cmp != 0) return cmp;
           }
-          return compararPorNombre(a, b);
+          return compararPorNombre(a.c, b.c);
         });
+        r.setAll(0, [for (final d in decorados) d.c]);
       case 'recientes':
         r.sort((a, b) {
           final ia = (a['id'] as num?)?.toInt() ?? 0;
