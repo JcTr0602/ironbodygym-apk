@@ -1027,6 +1027,31 @@ class _AuditoriaScreenState extends State<AuditoriaScreen> {
     }
     final dias = grupos.keys.toList(); // ya en orden DESC
 
+    // 1.49 (A10-03·n): filas APLANADAS de la lista — una
+    // por cabecera de día y una por operación (antes el
+    // builder era por DÍA y devolvía una Column con todas
+    // las tarjetas del día: un día con cientos de
+    // movimientos se construía entero al aparecer su
+    // cabecera). Después van el botón «Ver más antiguas»
+    // (si el río tiene más bloques) y la sección FB-23 de
+    // actividad del servidor (solo dueño), como último
+    // ítem: vive DENTRO de esta lista para heredar su
+    // único scroll. Mismo contenido y mismo orden.
+    final filas = <Widget Function(BuildContext)>[
+      for (final dia in dias) ...[
+        (ctx) => _cabeceraDia(dia, grupos[dia]!),
+        for (final op in grupos[dia]!) (ctx) => _tarjetaOp(ctx, op),
+      ],
+      if (_hayMas) (ctx) => _botonVerMasAntiguas(),
+      if (esDueno)
+        (ctx) => Padding(
+              padding: const EdgeInsets.fromLTRB(12, 12, 12, 24),
+              child: SeccionActividadAppClientes(
+                servicio: widget.servicioActividad,
+              ),
+            ),
+    ];
+
     return Scaffold(
       appBar: widget.embebida
           ? null
@@ -1239,133 +1264,97 @@ class _AuditoriaScreenState extends State<AuditoriaScreen> {
                                     () => _filtro = FiltroAuditoria.todo),
                           )
                         : ListView.builder(
-                          // FB-16: los primeros ítems son los
-                          // grupos por día; después, mientras
-                          // el río tenga más bloques, el botón
-                          // «Ver más antiguas» y, al final de
-                          // todo, la sección FB-23 de actividad
-                          // del servidor (solo dueño): vive
-                          // DENTRO de esta lista para heredar su
-                          // único scroll — un scroll exterior
-                          // con la lista acotada dentro dejaba
-                          // el botón fuera del área desplazable
-                          // y los toques caían en la tarjeta.
-                          itemCount: dias.length +
-                              (_hayMas ? 1 : 0) +
-                              (esDueno ? 1 : 0),
-                          itemBuilder: (ctx, gi) {
-                            if (gi < dias.length) {
-                              final dia = dias[gi];
-                              final items = grupos[dia]!;
-                              return Column(
-                                crossAxisAlignment:
-                                    CrossAxisAlignment.start,
-                                children: [
-                                  // G-80: cabecera de día de
-                                  // la plantilla de Servicios —
-                                  // el día a la izquierda y los
-                                  // totales del grupo visible a
-                                  // la derecha.
-                                  Padding(
-                                    padding:
-                                        const EdgeInsets.fromLTRB(
-                                            16, 12, 16, 4),
-                                    child: Row(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.baseline,
-                                      textBaseline:
-                                          TextBaseline.alphabetic,
-                                      children: [
-                                        Expanded(
-                                          child: Text(
-                                            _etiquetaDia(dia),
-                                            style: AppTexto.subtitulo,
-                                          ),
-                                        ),
-                                        // F2F-08 (105-05): el
-                                        // conteo de alertas va en
-                                        // color de alerta, no en
-                                        // metadato neutro.
-                                        Builder(builder: (ctx2) {
-                                          final r =
-                                              resumenDiaAuditoria(items);
-                                          final opsTxt = r.operaciones ==
-                                                  1
-                                              ? '1 operación'
-                                              : '${r.operaciones} operaciones';
-                                          return Text.rich(
-                                            TextSpan(
-                                              style: AppTexto.metadato,
-                                              children: [
-                                                TextSpan(text: opsTxt),
-                                                if (r.alertas > 0)
-                                                  TextSpan(
-                                                    text: ' · ${r.alertas} '
-                                                        'alerta${r.alertas == 1 ? '' : 's'}',
-                                                    style: TextStyle(
-                                                        color: AppColores
-                                                            .alertaTexto(
-                                                                ctx2),
-                                                        fontWeight:
-                                                            FontWeight.w700),
-                                                  ),
-                                              ],
-                                            ),
-                                          );
-                                        }),
-                                      ],
-                                    ),
-                                  ),
-                                  for (final op in items)
-                                    _tarjetaOp(ctx, op),
-                                ],
-                              );
-                            }
-                            if (_hayMas && gi == dias.length) {
-                              return Padding(
-                                padding: const EdgeInsets.fromLTRB(
-                                    16, 8, 16, 24),
-                                child: OutlinedButton.icon(
-                                  onPressed:
-                                      _cargandoMas ? null : _verMas,
-                                  icon: _cargandoMas
-                                      ? const SizedBox(
-                                          width: 16,
-                                          height: 16,
-                                          child:
-                                              CircularProgressIndicator(
-                                                  strokeWidth: 2))
-                                      : const Icon(Icons
-                                          .expand_more_rounded),
-                                  label: const Text('Ver más antiguas'),
-                                  style: OutlinedButton.styleFrom(
-                                    minimumSize:
-                                        const Size.fromHeight(48),
-                                  ),
-                                ),
-                              );
-                            }
-                            // FB-23: la actividad que la app de
-                            // Clientes deja en el SERVIDOR, como
-                            // sección propia al final del
-                            // registro local. Solo dueño (la
-                            // sección misma también se guarda)
-                            // y sin bloquear nada del registro:
-                            // es otra fuente.
-                            return Padding(
-                              padding: const EdgeInsets.fromLTRB(
-                                  12, 12, 12, 24),
-                              child: SeccionActividadAppClientes(
-                                servicio: widget.servicioActividad,
-                              ),
-                            );
-                          },
+                          // A10-03·n: una fila por ítem de
+                          // [filas] (cabecera de día, tarjeta,
+                          // «Ver más antiguas», actividad
+                          // FB-23), no una Column por día.
+                          itemCount: filas.length,
+                          itemBuilder: (ctx, i) => filas[i](ctx),
                         ),
                       ),
           ),
         ],
       ),
     );
+  }
+
+  /// A10-03·n: la cabecera de día como fila propia de la
+  /// lista aplanada (G-80: el día a la izquierda y los
+  /// totales del grupo visible a la derecha; F2F-08
+  /// (105-05): el conteo de alertas en color de alerta).
+  Widget _cabeceraDia(String dia, List<Map<String, dynamic>> items) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.baseline,
+        textBaseline: TextBaseline.alphabetic,
+        children: [
+          Expanded(
+            child: Text(
+              _etiquetaDia(dia),
+              style: AppTexto.subtitulo,
+            ),
+          ),
+          Builder(builder: (ctx2) {
+            final r = _resumenDia(items);
+            final opsTxt = r.operaciones == 1
+                ? '1 operación'
+                : '${r.operaciones} operaciones';
+            return Text.rich(
+              TextSpan(
+                style: AppTexto.metadato,
+                children: [
+                  TextSpan(text: opsTxt),
+                  if (r.alertas > 0)
+                    TextSpan(
+                      text: ' · ${r.alertas} '
+                          'alerta${r.alertas == 1 ? '' : 's'}',
+                      style: TextStyle(
+                          color: AppColores.alertaTexto(ctx2),
+                          fontWeight: FontWeight.w700),
+                    ),
+                ],
+              ),
+            );
+          }),
+        ],
+      ),
+    );
+  }
+
+  /// A10-03·n: el botón «Ver más antiguas» como fila
+  /// propia de la lista aplanada.
+  Widget _botonVerMasAntiguas() {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
+      child: OutlinedButton.icon(
+        onPressed: _cargandoMas ? null : _verMas,
+        icon: _cargandoMas
+            ? const SizedBox(
+                width: 16,
+                height: 16,
+                child: CircularProgressIndicator(strokeWidth: 2))
+            : const Icon(Icons.expand_more_rounded),
+        label: const Text('Ver más antiguas'),
+        style: OutlinedButton.styleFrom(
+          minimumSize: const Size.fromHeight(48),
+        ),
+      ),
+    );
+  }
+
+  /// 1.49 (A10-02·n): totales de la cabecera de día con
+  /// las alertas derivadas al cargar el bloque — el mismo
+  /// conteo que [resumenDiaAuditoria], sin re-evaluar
+  /// `esOpAlerta` (y su decodificación) por rebuild.
+  ({int operaciones, int alertas}) _resumenDia(
+      List<Map<String, dynamic>> ops) {
+    var alertas = 0;
+    for (final op in ops) {
+      final d = _derivadas[op];
+      if (d != null ? d.alerta : esOpAlerta(op)) alertas++;
+    }
+    return (operaciones: ops.length, alertas: alertas);
   }
 
   /// ¿El registro no tiene filas que listar? (cargando, sin
