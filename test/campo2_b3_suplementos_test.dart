@@ -78,9 +78,19 @@ void main() {
         const Offset(0, -600),
         1200);
     await tester.pumpAndSettle();
-    expect(find.text('Buscar suplemento…'), findsNothing,
-        reason: 'al scrollear, la cabecera cede su alto a '
-            'la lista');
+    // 1.48 (F3B-12, ADJ_F3_AREA): al plegar ya no queda el
+    // vacío — queda la cabecera MINI pegajosa con el MISMO
+    // buscador, la categoría vigente y el contador, para
+    // seguir filtrando sin volver arriba. Lo que cede su
+    // alto a la lista es la cabecera COMPLETA (promo y
+    // chips de categoría): el buscador sigue visible, los
+    // ChoiceChip de la cabecera completa ya no están.
+    expect(find.text('Buscar suplemento…'), findsOneWidget,
+        reason: 'F3B-12: el buscador vive también en la '
+            'cabecera mini pegajosa');
+    expect(find.byType(ChoiceChip), findsNothing,
+        reason: 'al scrollear, la cabecera completa cede '
+            'su alto a la lista (queda solo la mini)');
 
     // Seguir bajando hasta el final: ahí cierra «Más
     // vendidos», dentro del scroll.
@@ -97,5 +107,9 @@ void main() {
         1200);
     await tester.pumpAndSettle();
     expect(find.text('Buscar suplemento…'), findsOneWidget);
+    // F3B-12: al subir vuelve la cabecera COMPLETA (los
+    // chips de categoría reaparecen), no solo la mini.
+    expect(find.byType(ChoiceChip), findsWidgets,
+        reason: 'al subir, la cabecera completa vuelve');
   });
 }
