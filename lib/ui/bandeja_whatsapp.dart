@@ -449,6 +449,8 @@ class _BandejaWhatsappScreenState extends State<BandejaWhatsappScreen>
           _registroNoLeido = registroNoLeido;
           _cargando = false;
           _falloCarga = false;
+          // A10-01·i: entradas nuevas ⇒ derivados nuevos.
+          _invalidarDerivadosWa();
         });
         // P-GES-62: reponer la confirmación de envío que
         // hubiera quedado pendiente de una sesión muerta.
@@ -464,36 +466,68 @@ class _BandejaWhatsappScreenState extends State<BandejaWhatsappScreen>
     }
   }
 
+  /// 1.49 (A10-01·i): caché de la clasificación y del
+  /// filtrado. Antes, CADA acceso a `_clasificados`
+  /// reclasificaba todos los avisos y `_clasificadoDe`
+  /// barría la lista por aviso (trabajo cuadrático en
+  /// cada rebuild, y teclear en la búsqueda dispara un
+  /// rebuild por tecla). La caché se invalida en los
+  /// únicos sitios que mutan sus entradas: `_cargar`
+  /// (avisos/tocados/registro nuevos), el pintado
+  /// optimista de `_setAtendido` (tocados) y los cambios
+  /// de filtro/búsqueda. Con las mismas entradas, la
+  /// clasificación y el filtrado son los mismos.
+  List<AvisoClasificado>? _clasificadosCache;
+  Map<Map<String, dynamic>, AvisoClasificado>? _clasificadoPorAviso;
+  List<Map<String, dynamic>>? _filtradosCache;
+
+  void _invalidarDerivadosWa() {
+    _clasificadosCache = null;
+    _clasificadoPorAviso = null;
+    _filtradosCache = null;
+  }
+
   /// P-GES-62: la clasificación ÚNICA de los avisos de hoy
   /// (avisos_wa_modelo.dart): franja, secciones, progreso y
   /// lote derivan de estos estados excluyentes, no cada uno
   /// por su cuenta. Los fallos activos salen del registro
   /// por clave tipo+cliente.
-  List<AvisoClasificado> get _clasificados => clasificarAvisosWa(
-        _avisos,
-        tocados: _tocados,
-        enviadosSistema: _registro?.clavesEnviadasSistema ?? const {},
-        fallosSistema: {
-          for (final e in _registro?.fallosHoy ?? const <EnvioAutomatico>[])
-            if (e.tipoBandeja != null && e.clienteId != null)
-              '${e.tipoBandeja}:${e.clienteId}',
-        },
-        tieneTelefono: (a) =>
-            normalizarTelefonoWaMe('${a['telefono'] ?? ''}').isNotEmpty,
-      );
+  List<AvisoClasificado> get _clasificados {
+    final cache = _clasificadosCache;
+    if (cache != null) return cache;
+    final lista = clasificarAvisosWa(
+      _avisos,
+      tocados: _tocados,
+      enviadosSistema: _registro?.clavesEnviadasSistema ?? const {},
+      fallosSistema: {
+        for (final e in _registro?.fallosHoy ?? const <EnvioAutomatico>[])
+          if (e.tipoBandeja != null && e.clienteId != null)
+            '${e.tipoBandeja}:${e.clienteId}',
+      },
+      tieneTelefono: (a) =>
+          normalizarTelefonoWaMe('${a['telefono'] ?? ''}').isNotEmpty,
+    );
+    _clasificadosCache = lista;
+    // Lookup O(1) por identidad del aviso (las claves de
+    // un Map en Dart comparan por identidad cuando el tipo
+    // no redefine ==, como estos Map de fila): equivale al
+    // barrido con `identical` de antes.
+    _clasificadoPorAviso = {for (final c in lista) c.aviso: c};
+    return lista;
+  }
 
   AvisoClasificado? _clasificadoDe(Map<String, dynamic> a) {
-    for (final c in _clasificados) {
-      if (identical(c.aviso, a)) return c;
-    }
-    return null;
+    _clasificados; // asegura la caché construida
+    return _clasificadoPorAviso?[a];
   }
 
   /// Avisos tras aplicar los filtros (teléfono + búsqueda).
   /// P-GES-62: la búsqueda compara SIN acentos («jose»
   /// encuentra a «José»).
   List<Map<String, dynamic>> get _avisosFiltrados {
-    return _avisos.where((a) {
+    final cache = _filtradosCache;
+    if (cache != null) return cache;
+    final lista = _avisos.where((a) {
       if (_soloConTelefono &&
           normalizarTelefonoWaMe('${a['telefono'] ?? ''}').isEmpty) {
         return false;
@@ -504,6 +538,8 @@ class _BandejaWhatsappScreenState extends State<BandejaWhatsappScreen>
       }
       return true;
     }).toList();
+    _filtradosCache = lista;
+    return lista;
   }
 
   /// Próximo aviso del lote: sin contactar y CON teléfono, en el
@@ -861,6 +897,8 @@ class _BandejaWhatsappScreenState extends State<BandejaWhatsappScreen>
         } else {
           _tocados.remove(_clave(a));
         }
+        // A10-01·i: la clasificación depende de _tocados.
+        _invalidarDerivadosWa();
       });
     }
 
@@ -1084,16 +1122,24 @@ class _BandejaWhatsappScreenState extends State<BandejaWhatsappScreen>
                             prefixIcon: Icon(Icons.search_rounded, size: 20),
                             isDense: true,
                           ),
-                          onChanged: (v) =>
-                              setState(() => _busqueda = v.trim()),
+                          onChanged: (v) => setState(() {
+                            _busqueda = v.trim();
+                            // A10-01·i: el filtrado cacheado
+                            // depende de la búsqueda.
+                            _filtradosCache = null;
+                          }),
                         ),
                       ),
                       const SizedBox(width: 8),
                       FilterChip(
                         label: const Text('Con teléfono'),
                         selected: _soloConTelefono,
-                        onSelected: (v) => setState(
-                            () => _soloConTelefono = v),
+                        onSelected: (v) => setState(() {
+                          _soloConTelefono = v;
+                          // A10-01·i: el filtrado cacheado
+                          // depende de este filtro.
+                          _filtradosCache = null;
+                        }),
                       ),
                     ],
                   ),
