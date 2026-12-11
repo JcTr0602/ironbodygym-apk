@@ -67,6 +67,27 @@ void main() {
     });
 
     testWidgets(
+        'rejilla con stock bajo: el estado se dice UNA '
+        'sola vez (badge sobre la foto, sin chip repetido)',
+        (tester) async {
+      await tester.pumpWidget(_host(SizedBox(
+        width: 200,
+        height: 340,
+        child: SuplementoCard(
+          sup: _sup(stock: 3),
+          onVender: () {},
+          onTap: () {},
+          categoriaNombre: 'Proteínas',
+        ),
+      )));
+      await tester.pump();
+      expect(find.text('Stock bajo · 3'), findsOneWidget,
+          reason: 'FIX-BANCO 1.48: badge y chip decían lo '
+              'mismo en la misma tarjeta (banco, captura '
+              '12); queda solo el badge de F3B-12');
+    });
+
+    testWidgets(
         'compacta (Más vendidos): misma anatomía sin Vender, '
         'con su pie', (tester) async {
       await tester.pumpWidget(_host(SuplementoCard.compacta(

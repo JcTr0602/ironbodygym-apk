@@ -2102,7 +2102,13 @@ class SuplementoCard extends StatelessWidget {
 
   Widget _buildRejilla(BuildContext context) {
     final presentacion = _lineaSecundaria;
-    final chip = _chipStock();
+    // FIX-BANCO 1.48 (secundario b): en la rejilla el
+    // estado de stock se dice UNA sola vez — en el badge
+    // sobre la foto (F3B-12, con la cifra: «Stock bajo ·
+    // N»). El chip bajo el precio repetía el mismo texto
+    // en la misma tarjeta (visto en el banco, captura 12)
+    // y no se monta en esta densidad; la fila y la
+    // compacta, que no llevan badge, conservan su chip.
     // 1.36 H-B3 (136-769): fuera el Opacity 0.55 (contraste)
     // y el borde white10/black12 a pelo: el token de borde
     // de la casa, como el resto de tarjetas.
@@ -2180,10 +2186,6 @@ class SuplementoCard extends StatelessWidget {
                             color: AppColores.textoSecundario(context),
                           ),
                         ),
-                      if (chip != null) ...[
-                        const SizedBox(height: 4),
-                        chip,
-                      ],
                       const Spacer(),
                       // SU1 (estéticas 1.19): botón de venta con
                       // el estilo primario del sistema.
