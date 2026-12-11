@@ -187,15 +187,59 @@ class _GuiaScreenState extends State<GuiaScreen> {
       }
     }
     if (!mounted) return;
+    // 1.49 (A10-01·k): derivados calculados UNA vez por
+    // carga — antes cada rebuild (y cada tecla del
+    // buscador) re-decodificaba los JSON de borrador,
+    // recreaba el Set de equipos por ficha en _grupoDe,
+    // escaneaba _equipos por nombre y re-normalizaba los
+    // textos de búsqueda de cada ficha. Mismos resultados:
+    // los derivados salen de las mismas filas cargadas.
+    final docPorSlug = <String, Map<String, dynamic>>{
+      for (final b in bor) '${b['slug']}': _decodificarDocBorrador(b),
+    };
+    // Como _nombreEquipo: gana la PRIMERA fila del equipo.
+    final nombrePorEquipo = <String, String>{};
+    for (final e in eq) {
+      nombrePorEquipo.putIfAbsent(
+          '${e['equipoId']}', () => '${e['equipoNombre']}');
+    }
+    final activos = <String>{
+      for (final e in eq)
+        if (e['activo'] == true) '${e['equipoId']}',
+    };
+    List<String> normDe(Map<String, dynamic> ficha) => [
+          _sinAcentos('${ficha['titulo'] ?? ''}'),
+          _sinAcentos(
+              nombrePorEquipo['${ficha['equipoId'] ?? ''}'] ??
+                  '${ficha['equipoId'] ?? ''}'),
+          _sinAcentos(
+              ((ficha['musculosPrincipales'] as List?) ?? []).join(' ')),
+          _sinAcentos(((ficha['sinonimos'] as List?) ?? []).join(' ')),
+        ];
+    final normBusqueda = <Map<String, dynamic>, List<String>>{
+      for (final p in pub) p: normDe(p),
+      for (final b in bor) docPorSlug['${b['slug']}']!: normDe(docPorSlug['${b['slug']}']!),
+    };
     setState(() {
       _publicadas = pub;
       _borradores = bor;
       _equipos = eq;
       _actividad = act;
       _enCola = enCola;
+      _docPorSlug = docPorSlug;
+      _nombrePorEquipoId = nombrePorEquipo;
+      _equiposActivos = activos;
+      _normBusqueda = normBusqueda;
       _cargando = false;
     });
   }
+
+  /// 1.49 (A10-01·k): derivados de la última carga (ver
+  /// _cargarDatos). Vacíos hasta la primera carga.
+  Map<String, Map<String, dynamic>> _docPorSlug = {};
+  Map<String, String> _nombrePorEquipoId = {};
+  Set<String> _equiposActivos = {};
+  Map<Map<String, dynamic>, List<String>> _normBusqueda = {};
 
   Future<void> _sincronizar() async {
     if (_sincronizando) return;
@@ -241,10 +285,9 @@ class _GuiaScreenState extends State<GuiaScreen> {
     return revPub > base;
   }
 
-  Set<String> get _equiposVigentes => {
-        for (final e in _equipos)
-          if (e['activo'] == true) '${e['equipoId']}',
-      };
+  // A10-01·k: el conjunto se calcula una vez por carga
+  // (antes se recreaba en cada acceso y por ficha).
+  Set<String> get _equiposVigentes => _equiposActivos;
 
   /// 1.25 T111: la miniatura de la ficha, con la misma
   /// cara que la de GymPedia (48 px, foto pública de la
@@ -308,10 +351,9 @@ class _GuiaScreenState extends State<GuiaScreen> {
   }
 
   String _nombreEquipo(String equipoId) {
-    for (final e in _equipos) {
-      if ('${e['equipoId']}' == equipoId) return '${e['equipoNombre']}';
-    }
-    return equipoId;
+    // A10-01·k: mapa calculado en la carga (primera fila
+    // del equipo, como el barrido de antes).
+    return _nombrePorEquipoId[equipoId] ?? equipoId;
   }
 
   static String _sinAcentos(String s) {
@@ -349,29 +391,39 @@ class _GuiaScreenState extends State<GuiaScreen> {
 
   String _grupoDe(Map<String, dynamic> ficha) {
     final eq = '${ficha['equipoId'] ?? ''}';
-    final activos = {
-      for (final e in _equipos)
-        if (e['activo'] == true) '${e['equipoId']}',
-    };
-    return activos.contains(eq) ? eq : 'Otros';
+    // A10-01·k: conjunto cacheado en la carga.
+    return _equiposActivos.contains(eq) ? eq : 'Otros';
   }
 
   bool _coincideBusqueda(Map<String, dynamic> ficha) {
     if (_busqueda.trim().isEmpty) return true;
     final q = _sinAcentos(_busqueda.trim());
-    final titulo = _sinAcentos('${ficha['titulo'] ?? ''}');
-    final equipo = _sinAcentos(_nombreEquipo('${ficha['equipoId'] ?? ''}'));
-    final musc = _sinAcentos(
-        ((ficha['musculosPrincipales'] as List?) ?? []).join(' '));
-    final sinon =
-        _sinAcentos(((ficha['sinonimos'] as List?) ?? []).join(' '));
-    return titulo.contains(q) ||
-        equipo.contains(q) ||
-        musc.contains(q) ||
-        sinon.contains(q);
+    // A10-01·k: textos normalizados precalculados en la
+    // carga; si la ficha no está en el mapa (no vino de
+    // las listas cargadas), se normaliza al momento como
+    // antes.
+    final norm = _normBusqueda[ficha] ??
+        [
+          _sinAcentos('${ficha['titulo'] ?? ''}'),
+          _sinAcentos(_nombreEquipo('${ficha['equipoId'] ?? ''}')),
+          _sinAcentos(
+              ((ficha['musculosPrincipales'] as List?) ?? []).join(' ')),
+          _sinAcentos(((ficha['sinonimos'] as List?) ?? []).join(' ')),
+        ];
+    return norm[0].contains(q) ||
+        norm[1].contains(q) ||
+        norm[2].contains(q) ||
+        norm[3].contains(q);
   }
 
   Map<String, dynamic> _docBorrador(Map<String, dynamic> b) {
+    // A10-01·k: documento decodificado una vez en la
+    // carga; la decodificación al momento queda como
+    // red para un borrador fuera de la lista cargada.
+    return _docPorSlug['${b['slug']}'] ?? _decodificarDocBorrador(b);
+  }
+
+  Map<String, dynamic> _decodificarDocBorrador(Map<String, dynamic> b) {
     try {
       final m = Map<String, dynamic>.from(
           jsonDecode('${b['data']}') as Map);
