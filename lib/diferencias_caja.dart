@@ -97,8 +97,30 @@ class DiferenciasCajaService {
   /// como expediente provisional.
   Future<List<Map<String, dynamic>>> todas() async {
     final rows = await _db.allMirror('diferencias_caja');
+    // DIN2-1-13 (1.49): las liquidaciones locales (espejo y,
+    // si aún no bajó, la op liquidar_caja en cola) para
+    // derivar los datos del expediente provisional — la op
+    // diferencia_abrir solo lleva el liquidacion_id.
+    final liquidacionesPorId = <String, Map<String, dynamic>>{};
+    try {
+      for (final l in await _db.allMirror('liquidaciones_caja')) {
+        final id = '${l['id'] ?? ''}';
+        if (id.isNotEmpty) liquidacionesPorId[id] = l;
+      }
+    } catch (_) {}
     try {
       final ops = await _db.pendingOpsLectura();
+      for (final op in ops) {
+        if ('${op['tipo']}' != 'liquidar_caja') continue;
+        try {
+          final p = jsonDecode(op['payload'] as String)
+              as Map<String, dynamic>;
+          final id = '${p['liquidacion_id'] ?? ''}';
+          if (id.isNotEmpty) {
+            liquidacionesPorId.putIfAbsent(id, () => p);
+          }
+        } catch (_) {}
+      }
       final porId = <String, Map<String, dynamic>>{
         for (final r in rows) '${r['id']}': r,
       };
@@ -129,13 +151,30 @@ class DiferenciasCajaService {
           final liqId = '${p['liquidacion_id'] ?? ''}';
           if (liqId.isNotEmpty &&
               !porLiquidacionId.containsKey(liqId)) {
+            // DIN2-1-13 (1.49): el provisional nacía SOLO con
+            // id/liquidacion_id/estado/fecha/explicacion —
+            // sin monto, moneda ni entrenador: la bandeja lo
+            // sumaba como 0, el total de abiertas lo ignoraba
+            // y deEntrenador() lo excluía (filtra por un
+            // entrenador_telegram_id ausente). Se derivan de
+            // la liquidación local (espejo o su op en cola);
+            // el servidor deriva los definitivos al aplicar,
+            // pero la foto local ya no miente mientras tanto.
+            final liq = liquidacionesPorId[liqId];
             final prov = <String, dynamic>{
               'id': 'pendiente-${op['op_uuid']}',
               'liquidacion_id': liqId,
               'estado': 'abierta',
-              'fecha': '${op['creada_ts'] ?? ''}',
+              'fecha': '${liq?['creada_en'] ?? liq?['fecha'] ?? op['creada_ts'] ?? ''}',
               'explicacion': p['explicacion'],
               'pendiente_sync': 1,
+              if (liq != null) ...{
+                'monto': diferenciaDeLiquidacion(liq),
+                'moneda': LocalDb.monedaDe(liq),
+                'entrenador_telegram_id':
+                    liq['entrenador_telegram_id'],
+                'entrenador_nombre': liq['entrenador_nombre'],
+              },
             };
             rows.add(prov);
             porLiquidacionId[liqId] = prov;
