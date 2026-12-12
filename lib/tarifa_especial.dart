@@ -87,6 +87,49 @@ int cmpTsTarifa(dynamic a, dynamic b) {
 /// conserva: no hay evidencia del servidor contra la que
 /// subordinarla. Las filas NO sembradas no cambian de regla, y
 /// una tarifa vigente en el espejo siempre sobrevive.
+/// 1.49 (A5a-15): la FILA de tarifa especial (el mismo conjunto
+/// de campos, en el mismo orden) se construía a mano en la
+/// fusión del espejo, en el otorgar (copia inactivada y fila
+/// nueva) y en el revocar desde el espejo. Un solo constructor:
+/// cada llamador sigue calculando SUS valores con SUS
+/// expresiones (conversiones, activa, historial y sellos
+/// difieren por sitio y se pasan ya calculados); lo que se
+/// unifica es el conjunto de campos, para que una clave nueva
+/// no se olvide en un sitio.
+Map<String, dynamic> filaTarifaEspecial({
+  required String id,
+  required int? clienteId,
+  required String nombre,
+  required double? montoEfectivo,
+  required double? montoTransferencia,
+  required String periodo,
+  required Object? vigenteDesde,
+  required Object? vigenteHasta,
+  required String motivo,
+  required Object? otorgadoPor,
+  required int activa,
+  required Object? historial,
+  required String creadaTs,
+  required String actualizadaTs,
+}) {
+  return <String, dynamic>{
+    'id': id,
+    'cliente_id': clienteId,
+    'nombre': nombre,
+    'monto_efectivo': montoEfectivo,
+    'monto_transferencia': montoTransferencia,
+    'periodo': periodo,
+    'vigente_desde': vigenteDesde,
+    'vigente_hasta': vigenteHasta,
+    'motivo': motivo,
+    'otorgado_por': otorgadoPor,
+    'activa': activa,
+    'historial': historial,
+    'creada_ts': creadaTs,
+    'actualizada_ts': actualizadaTs,
+  };
+}
+
 List<Map<String, dynamic>> fusionarTarifasEspeciales(
     List<Map<String, dynamic>> locales,
     List<Map<String, dynamic>> espejo) {
@@ -104,27 +147,27 @@ List<Map<String, dynamic>> fusionarTarifasEspeciales(
       continue;
     }
     final hist = e['historial'];
-    porId[id] = {
-      'id': id,
-      'cliente_id': (e['cliente_id'] as num?)?.toInt(),
-      'nombre': '${e['nombre'] ?? ''}',
-      'monto_efectivo': (e['monto_efectivo'] as num?)?.toDouble(),
-      'monto_transferencia':
+    porId[id] = filaTarifaEspecial(
+      id: id,
+      clienteId: (e['cliente_id'] as num?)?.toInt(),
+      nombre: '${e['nombre'] ?? ''}',
+      montoEfectivo: (e['monto_efectivo'] as num?)?.toDouble(),
+      montoTransferencia:
           (e['monto_transferencia'] as num?)?.toDouble(),
-      'periodo': '${e['periodo'] ?? 'mensual'}',
-      'vigente_desde': e['vigente_desde'],
-      'vigente_hasta': e['vigente_hasta'],
-      'motivo': '${e['motivo'] ?? ''}',
-      'otorgado_por': e['otorgado_por'],
-      'activa': e['activa'] == true || e['activa'] == 1
+      periodo: '${e['periodo'] ?? 'mensual'}',
+      vigenteDesde: e['vigente_desde'],
+      vigenteHasta: e['vigente_hasta'],
+      motivo: '${e['motivo'] ?? ''}',
+      otorgadoPor: e['otorgado_por'],
+      activa: e['activa'] == true || e['activa'] == 1
           ? 1
           : (e['activa'] is num ? (e['activa'] as num).toInt() : 0),
-      'historial': hist is String
+      historial: hist is String
           ? hist
           : (hist is List ? jsonEncode(hist) : '[]'),
-      'creada_ts': '${e['creada_ts'] ?? ''}',
-      'actualizada_ts': '${e['actualizada_ts'] ?? ''}',
-    };
+      creadaTs: '${e['creada_ts'] ?? ''}',
+      actualizadaTs: '${e['actualizada_ts'] ?? ''}',
+    );
   }
   // F1B-01: descarte de la sembrada sin respaldo en el espejo.
   // Solo con espejo no vacío (ya hubo pull): si el servidor no
@@ -672,42 +715,46 @@ Future<void> _otorgarTarifaEnTxn(
             whereArgs: [fid]);
         continue;
       }
-      await txn.insert('tarifa_especial', {
-        'id': fid,
-        'cliente_id': clienteId,
-        'nombre': '${f['nombre'] ?? ''}',
-        'monto_efectivo': (f['monto_efectivo'] as num?)?.toDouble(),
-        'monto_transferencia':
-            (f['monto_transferencia'] as num?)?.toDouble(),
-        'periodo': periodo,
-        'vigente_desde': f['vigente_desde'],
-        'vigente_hasta': f['vigente_hasta'],
-        'motivo': '${f['motivo'] ?? ''}',
-        'otorgado_por': (f['otorgado_por'] as num?)?.toInt(),
-        'activa': 0,
-        'historial': hist,
-        'creada_ts': '${f['creada_ts'] ?? ts}',
-        'actualizada_ts': ts,
-      });
+      await txn.insert(
+          'tarifa_especial',
+          filaTarifaEspecial(
+            id: fid,
+            clienteId: clienteId,
+            nombre: '${f['nombre'] ?? ''}',
+            montoEfectivo: (f['monto_efectivo'] as num?)?.toDouble(),
+            montoTransferencia:
+                (f['monto_transferencia'] as num?)?.toDouble(),
+            periodo: periodo,
+            vigenteDesde: f['vigente_desde'],
+            vigenteHasta: f['vigente_hasta'],
+            motivo: '${f['motivo'] ?? ''}',
+            otorgadoPor: (f['otorgado_por'] as num?)?.toInt(),
+            activa: 0,
+            historial: hist,
+            creadaTs: '${f['creada_ts'] ?? ts}',
+            actualizadaTs: ts,
+          ));
     }
-    await txn.insert('tarifa_especial', {
-      'id': id,
-      'cliente_id': clienteId,
-      'nombre': nombre,
-      'monto_efectivo': montoEfectivo,
-      'monto_transferencia': montoTransferencia,
-      'periodo': periodo,
-      'vigente_desde': desde,
-      'vigente_hasta': vigenteHasta,
-      'motivo': motivo,
-      'otorgado_por': otorgadoPor,
-      'activa': 1,
-      'historial': jsonEncode([
-        {'evento': 'otorgada', 'en': ts, 'motivo': motivo}
-      ]),
-      'creada_ts': ts,
-      'actualizada_ts': ts,
-    });
+    await txn.insert(
+        'tarifa_especial',
+        filaTarifaEspecial(
+          id: id,
+          clienteId: clienteId,
+          nombre: nombre,
+          montoEfectivo: montoEfectivo,
+          montoTransferencia: montoTransferencia,
+          periodo: periodo,
+          vigenteDesde: desde,
+          vigenteHasta: vigenteHasta,
+          motivo: motivo,
+          otorgadoPor: otorgadoPor,
+          activa: 1,
+          historial: jsonEncode([
+            {'evento': 'otorgada', 'en': ts, 'motivo': motivo}
+          ]),
+          creadaTs: ts,
+          actualizadaTs: ts,
+        ));
     await LocalDb.instance.queueOp(
       opUuid: const Uuid().v4(),
       tipo: 'upsert_tarifa_especial',
@@ -806,26 +853,28 @@ Future<void> revocarTarifaEspecial({
         'en': ts,
         'motivo': motivo,
       });
-      await txn.insert('tarifa_especial', {
-        'id': id,
-        'cliente_id':
-            (filaEspejo['cliente_id'] as num?)?.toInt() ?? 0,
-        'nombre': '${filaEspejo['nombre'] ?? ''}',
-        'monto_efectivo':
-            (filaEspejo['monto_efectivo'] as num?)?.toDouble(),
-        'monto_transferencia':
-            (filaEspejo['monto_transferencia'] as num?)?.toDouble(),
-        'periodo': '${filaEspejo['periodo'] ?? 'mensual'}',
-        'vigente_desde': filaEspejo['vigente_desde'],
-        'vigente_hasta': filaEspejo['vigente_hasta'],
-        'motivo': '${filaEspejo['motivo'] ?? ''}',
-        'otorgado_por':
-            (filaEspejo['otorgado_por'] as num?)?.toInt(),
-        'activa': 0,
-        'historial': hist,
-        'creada_ts': '${filaEspejo['creada_ts'] ?? ts}',
-        'actualizada_ts': ts,
-      });
+      await txn.insert(
+          'tarifa_especial',
+          filaTarifaEspecial(
+            id: id,
+            clienteId:
+                (filaEspejo['cliente_id'] as num?)?.toInt() ?? 0,
+            nombre: '${filaEspejo['nombre'] ?? ''}',
+            montoEfectivo:
+                (filaEspejo['monto_efectivo'] as num?)?.toDouble(),
+            montoTransferencia:
+                (filaEspejo['monto_transferencia'] as num?)?.toDouble(),
+            periodo: '${filaEspejo['periodo'] ?? 'mensual'}',
+            vigenteDesde: filaEspejo['vigente_desde'],
+            vigenteHasta: filaEspejo['vigente_hasta'],
+            motivo: '${filaEspejo['motivo'] ?? ''}',
+            otorgadoPor:
+                (filaEspejo['otorgado_por'] as num?)?.toInt(),
+            activa: 0,
+            historial: hist,
+            creadaTs: '${filaEspejo['creada_ts'] ?? ts}',
+            actualizadaTs: ts,
+          ));
     } else {
       final hist = historialAppend(rows.first['historial'] as String?, {
         'evento': 'revocada',
