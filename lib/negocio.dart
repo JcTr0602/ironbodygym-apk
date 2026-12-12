@@ -5844,6 +5844,11 @@ Future<void> ajustarStockSuplemento({
   required int nuevoStock,
   required String motivo,
   String? nota,
+  // 1.49 DIN2-4-13 (b): stock que el dueño contó/confirmó en la
+  // UI. Si se pasa, dentro de la transacción se relee el vigente
+  // y un conteo pisado entre la foto y la confirmación REBOTA en
+  // vez de resucitar/borrar unidades con el valor viejo.
+  int? stockEsperado,
 }) async {
   // F1A-17 (1.48): la guarda de rol vive en el SERVICIO, no solo
   // en el menú que lo invoca (defensa en profundidad).
@@ -5858,6 +5863,25 @@ Future<void> ajustarStockSuplemento({
   final ajusteId = const Uuid().v4();
   final d = await db.db;
   await d.transaction((txn) async {
+    // DIN2-4-13 (b): relectura del vigente DENTRO de la
+    // transacción (mismo patrón TOCTOU de registrarVentaSuplemento).
+    if (stockEsperado != null) {
+      final rows = await txn.query('suplementos',
+          columns: ['data'],
+          where: 'id = ?',
+          whereArgs: [suplementoId],
+          limit: 1);
+      if (rows.isEmpty) throw Exception('Suplemento no encontrado');
+      final data = jsonDecode(rows.first['data'] as String)
+          as Map<String, dynamic>;
+      final vigente = (data['stock'] as num?)?.toInt();
+      if (vigente != stockEsperado) {
+        throw Exception(
+            'El stock cambió mientras ajustabas (ahora es '
+            '$vigente, contaste $stockEsperado). Vuelve a contar '
+            'antes de ajustar.');
+      }
+    }
     await db.actualizarSuplemento(
         suplementoId, {'stock': nuevoStock}, txn);
     await db.queueOp(

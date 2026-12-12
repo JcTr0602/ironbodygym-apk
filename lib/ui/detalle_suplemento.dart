@@ -1789,6 +1789,9 @@ Future<bool> _ajustarStock(BuildContext context,
       nuevoStock: nuevo,
       motivo: motivo,
       nota: notaTexto,
+      // DIN2-4-13 (b): el conteo confirmado es el esperado; si
+      // el stock se movió entretanto, el servicio rebota.
+      stockEsperado: stockActual,
     );
     if (context.mounted) {
       mostrarSnack(
