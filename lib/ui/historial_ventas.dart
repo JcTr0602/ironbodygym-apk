@@ -378,6 +378,48 @@ class _HistorialVentasScreenState
   Future<void> _cargarDatos() async {
     final todas =
         await LocalDb.instance.allMirror('ventas_suplementos');
+    // 1.49 DIN2-4-19 (c): espejo + COLA, como ya hace Servicios.
+    // Las ventas offline (op venta_suplemento aún pendiente /
+    // enviada / en error) se componen como filas sintéticas
+    // marcadas `pendiente_sync`: antes eran invisibles en «Mis
+    // ventas» y sus totales hasta sincronizar, con riesgo de
+    // que el vendedor repitiera la venta creyendo que no quedó.
+    try {
+      final uuidsEspejo = <String>{
+        for (final v in todas)
+          if ('${v['op_uuid'] ?? ''}'.isNotEmpty) '${v['op_uuid']}',
+      };
+      final ops = await LocalDb.instance.pendingOpsLectura();
+      for (final op in ops) {
+        if ('${op['tipo']}' != 'venta_suplemento') continue;
+        final uuid = '${op['op_uuid'] ?? ''}';
+        if (uuid.isNotEmpty && uuidsEspejo.contains(uuid)) continue;
+        try {
+          final p = jsonDecode('${op['payload']}')
+              as Map<String, dynamic>;
+          todas.add({
+            'op_uuid': uuid,
+            'pendiente_sync': 1,
+            'suplemento_id': p['suplemento_id'],
+            'cantidad': p['cantidad'],
+            'precio': p['precio'],
+            'precio_oficial': p['precio_oficial'],
+            'moneda': p['moneda'],
+            'fecha': p['fecha'] ?? op['creada_ts'],
+            'comprador_nombre': p['comprador_nombre'],
+            'cliente_id': p['cliente_id'],
+            'es_fiado': p['es_fiado'],
+            'metodo_pago': p['metodo_pago'],
+            'vendedor_id': op['telegram_id'],
+            'registrado_por': op['telegram_id'],
+          });
+        } catch (_) {
+          // Payload ilegible: no se inventa la fila.
+        }
+      }
+    } catch (_) {
+      // Sin cola legible, el historial es el espejo de siempre.
+    }
     // v1.2.1: el entrenador solo ve su propio historial.
     // Fix auditoría Gemini: fallar cerrado — si tid es null, lista vacía.
     final tid = AuthService().telegramId;
