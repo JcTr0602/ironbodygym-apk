@@ -4986,14 +4986,22 @@ class LocalDb {
     if (pares.isEmpty) return resultado;
     final d = await db;
     final ids = pares.map((p) => p['id'] as Object).toList();
-    final placeholders = List.filled(ids.length, '?').join(',');
-    final rows = await d.query(tabla,
-        columns: ['id', 'data'],
-        where: 'id IN ($placeholders)',
-        whereArgs: ids);
+    // A2-23·A: el IN se trocea a 400 (la convención de la casa,
+    // ver el troceo en el pull) para no chocar con el límite de
+    // variables de SQLite si una página crece; la semántica por
+    // id no cambia: porId acumula todos los trozos.
     final porId = <Object, String>{};
-    for (final r in rows) {
-      porId[r['id'] as Object] = r['data'] as String;
+    for (var i = 0; i < ids.length; i += 400) {
+      final trozo =
+          ids.sublist(i, i + 400 > ids.length ? ids.length : i + 400);
+      final placeholders = List.filled(trozo.length, '?').join(',');
+      final rows = await d.query(tabla,
+          columns: ['id', 'data'],
+          where: 'id IN ($placeholders)',
+          whereArgs: trozo);
+      for (final r in rows) {
+        porId[r['id'] as Object] = r['data'] as String;
+      }
     }
     for (final p in pares) {
       final id = p['id'] as Object;
