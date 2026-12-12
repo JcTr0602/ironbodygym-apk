@@ -1006,6 +1006,31 @@ class _ActualizarAppScreenState extends State<ActualizarAppScreen> {
     );
   }
 
+  /// A4B-06 (1.49): la tarjeta de novedades en un solo
+  /// sitio — antes duplicada antes/después del switch
+  /// de fases, coordinada por una bandera.
+  Widget _tarjetaNovedades(OfertaActualizacion oferta) {
+    return Tarjeta(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'Novedades de la versión '
+            '${oferta.version ?? oferta.versionCode}',
+            style: AppTexto.subtitulo
+                .copyWith(color: AppColores.texto(context)),
+          ),
+          const SizedBox(height: AppEspacio.sm),
+          Text(
+            oferta.notes!.trim(),
+            style: AppTexto.cuerpo
+                .copyWith(color: AppColores.textoSecundario(context)),
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _conOferta() {
     final oferta = _oferta!;
     final estado = _estado;
@@ -1087,25 +1112,7 @@ class _ActualizarAppScreenState extends State<ActualizarAppScreen> {
             fase == FaseDescarga.pausada)) {
       novedadesYaPintadas = true;
       hijos.addAll([
-        Tarjeta(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                'Novedades de la versión '
-                '${oferta.version ?? oferta.versionCode}',
-                style: AppTexto.subtitulo
-                    .copyWith(color: AppColores.texto(context)),
-              ),
-              const SizedBox(height: AppEspacio.sm),
-              Text(
-                oferta.notes!.trim(),
-                style: AppTexto.cuerpo.copyWith(
-                    color: AppColores.textoSecundario(context)),
-              ),
-            ],
-          ),
-        ),
+        _tarjetaNovedades(oferta),
         const SizedBox(height: AppEspacio.lg),
       ]);
     }
@@ -1525,25 +1532,7 @@ class _ActualizarAppScreenState extends State<ActualizarAppScreen> {
         !novedadesYaPintadas) {
       hijos.addAll([
         const SizedBox(height: AppEspacio.lg),
-        Tarjeta(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                'Novedades de la versión '
-                '${oferta.version ?? oferta.versionCode}',
-                style: AppTexto.subtitulo
-                    .copyWith(color: AppColores.texto(context)),
-              ),
-              const SizedBox(height: AppEspacio.sm),
-              Text(
-                oferta.notes!.trim(),
-                style: AppTexto.cuerpo.copyWith(
-                    color: AppColores.textoSecundario(context)),
-              ),
-            ],
-          ),
-        ),
+        _tarjetaNovedades(oferta),
       ]);
     }
 
