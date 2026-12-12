@@ -189,9 +189,14 @@ class _PagoDiarioScreenState extends State<PagoDiarioScreen> {
         '${_fechaReporte.year.toString().padLeft(4, '0')}-'
         '${_fechaReporte.month.toString().padLeft(2, '0')}-'
         '${_fechaReporte.day.toString().padLeft(2, '0')}';
-    final datos = await diariosDeFecha(iso);
-    final turnos = await resumenDiarioPorTurno(iso);
-    final ult7 = await totalesDiariosUltimos(7);
+    // 1.49 (A5b-04): las tres lecturas del reporte son
+    // independientes y se esperan EN PARALELO (antes en serie:
+    // el reporte tardaba la suma de las tres).
+    final (datos, turnos, ult7) = await (
+      diariosDeFecha(iso),
+      resumenDiarioPorTurno(iso),
+      totalesDiariosUltimos(7),
+    ).wait;
     if (mounted && gen == _genReporte) {
       setState(() {
         _reporteDatos = datos;
