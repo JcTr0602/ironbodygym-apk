@@ -2709,8 +2709,17 @@ class LocalDb {
       {required bool activar,
       String? motivo,
       String? enIso,
-      String? por}) async {
-    final d = await db;
+      String? por,
+      DatabaseExecutor? txn}) async {
+    // 1.50 (A2-19·A+A2-17·B): sin ejecutor, el RMW del JSON
+    // corre en UNA transacción — dos mutaciones concurrentes
+    // ya no se pisan (la segunda lee lo que la primera escribió).
+    if (txn == null) {
+      final d0 = await db;
+      return d0.transaction((t) => updateMirrorCuentaCasa(clienteId,
+          activar: activar, motivo: motivo, enIso: enIso, por: por, txn: t));
+    }
+    final d = txn;
     final rows = await d.query('clientes',
         where: 'id=?', whereArgs: [clienteId], limit: 1);
     if (rows.isEmpty) return;
@@ -2752,7 +2761,7 @@ class LocalDb {
     _invalidarMemoConteoLegible('clientes');
     // Ronda 3-9 #6: refrescar el índice de búsqueda offline con el
     // JSON actual (repara además una fila FTS ausente).
-    await actualizarFtsCliente(clienteId, jsonEncode(data), null);
+    await actualizarFtsCliente(clienteId, jsonEncode(data), null, txn: d);
   }
 
   /// Cliente protegido (2026-10-26): reflejo optimista local del
@@ -2760,8 +2769,16 @@ class LocalDb {
   /// [updateMirrorCuentaCasa]: la marca vive en el JSON del espejo
   /// (el pull la confirma o la pisa con la verdad del servidor).
   Future<void> updateMirrorProtegido(int clienteId,
-      {required bool activar}) async {
-    final d = await db;
+      {required bool activar, DatabaseExecutor? txn}) async {
+    // 1.50 (A2-19·A+A2-17·B): sin ejecutor, el RMW del JSON
+    // corre en UNA transacción — dos mutaciones concurrentes
+    // ya no se pisan (la segunda lee lo que la primera escribió).
+    if (txn == null) {
+      final d0 = await db;
+      return d0.transaction((t) =>
+          updateMirrorProtegido(clienteId, activar: activar, txn: t));
+    }
+    final d = txn;
     final rows = await d.query('clientes',
         where: 'id=?', whereArgs: [clienteId], limit: 1);
     if (rows.isEmpty) return;
@@ -2778,7 +2795,7 @@ class LocalDb {
     // 1.39 (Argón M4B-04): mutación in-place del espejo.
     _invalidarMemoConteoLegible('clientes');
     // Ronda 3-9 #6: igual que updateMirrorCuentaCasa.
-    await actualizarFtsCliente(clienteId, jsonEncode(data), null);
+    await actualizarFtsCliente(clienteId, jsonEncode(data), null, txn: d);
   }
 
   /// 1.32 (H-NULL-3): anomalías de extracción del batch del pull
@@ -6358,7 +6375,15 @@ class LocalDb {
   /// para que marcado + encolado sean atómicos.
   Future<void> updateMirrorEstado(int clienteId, String estado,
       {DatabaseExecutor? txn, bool estricto = false}) async {
-    final DatabaseExecutor ex = txn ?? await db;
+    // 1.50 (A2-19·A+A2-17·B): sin ejecutor, el RMW del JSON
+    // corre en UNA transacción — dos mutaciones concurrentes
+    // ya no se pisan (la segunda lee lo que la primera escribió).
+    if (txn == null) {
+      final d0 = await db;
+      return d0.transaction((t) => updateMirrorEstado(clienteId, estado,
+          txn: t, estricto: estricto));
+    }
+    final DatabaseExecutor ex = txn;
     final rows = await ex.query('clientes',
         where: 'id=?', whereArgs: [clienteId], limit: 1);
     if (rows.isEmpty) {
@@ -6416,7 +6441,15 @@ class LocalDb {
   /// el pago vuelve a contar en el acto, sin esperar a un pull.
   Future<void> marcarPagoAnuladoEnEspejo(int pagoId,
       {DatabaseExecutor? txn}) async {
-    final DatabaseExecutor ex = txn ?? await db;
+    // 1.50 (A2-19·A+A2-17·B): sin ejecutor, el RMW del JSON
+    // corre en UNA transacción — dos mutaciones concurrentes
+    // ya no se pisan (la segunda lee lo que la primera escribió).
+    if (txn == null) {
+      final d0 = await db;
+      return d0.transaction(
+          (t) => marcarPagoAnuladoEnEspejo(pagoId, txn: t));
+    }
+    final DatabaseExecutor ex = txn;
     final rows =
         await ex.query('pagos', where: 'id=?', whereArgs: [pagoId], limit: 1);
     if (rows.isEmpty) return;
@@ -6445,7 +6478,15 @@ class LocalDb {
       String? fecha,
       String? metodo,
       DatabaseExecutor? txn}) async {
-    final DatabaseExecutor ex = txn ?? await db;
+    // 1.50 (A2-19·A+A2-17·B): sin ejecutor, el RMW del JSON
+    // corre en UNA transacción — dos mutaciones concurrentes
+    // ya no se pisan (la segunda lee lo que la primera escribió).
+    if (txn == null) {
+      final d0 = await db;
+      return d0.transaction((t) => reflejarEditarPagoEnEspejo(pagoId,
+          monto: monto, fecha: fecha, metodo: metodo, txn: t));
+    }
+    final DatabaseExecutor ex = txn;
     final rows =
         await ex.query('pagos', where: 'id=?', whereArgs: [pagoId], limit: 1);
     if (rows.isEmpty) return;
@@ -6607,7 +6648,15 @@ class LocalDb {
   /// a la del cobro para que sume al "Total cobrado" del día correcto.
   Future<void> marcarFiadoSaldado(int ventaId, String fechaCobro,
       {DatabaseExecutor? txn}) async {
-    final d = txn ?? await db;
+    // 1.50 (A2-19·A+A2-17·B): sin ejecutor, el RMW del JSON
+    // corre en UNA transacción — dos mutaciones concurrentes
+    // ya no se pisan (la segunda lee lo que la primera escribió).
+    if (txn == null) {
+      final d0 = await db;
+      return d0.transaction(
+          (t) => marcarFiadoSaldado(ventaId, fechaCobro, txn: t));
+    }
+    final d = txn;
     final rows = await d.query('ventas_suplementos',
         where: 'id=?', whereArgs: [ventaId], limit: 1);
     if (rows.isEmpty) return;
@@ -6629,8 +6678,17 @@ class LocalDb {
 
   /// Actualización optimista del teléfono en el espejo local
   /// (v1.3.3, Argón spec 4: guardar el número al regalar sin fricción).
-  Future<void> updateMirrorTelefono(int clienteId, String telefono) async {
-    final d = await db;
+  Future<void> updateMirrorTelefono(int clienteId, String telefono,
+      {DatabaseExecutor? txn}) async {
+    // 1.50 (A2-19·A+A2-17·B): sin ejecutor, el RMW del JSON
+    // corre en UNA transacción — dos mutaciones concurrentes
+    // ya no se pisan (la segunda lee lo que la primera escribió).
+    if (txn == null) {
+      final d0 = await db;
+      return d0.transaction(
+          (t) => updateMirrorTelefono(clienteId, telefono, txn: t));
+    }
+    final d = txn;
     final rows = await d.query('clientes',
         where: 'id=?', whereArgs: [clienteId], limit: 1);
     if (rows.isEmpty) return;
@@ -6660,7 +6718,7 @@ class LocalDb {
     _invalidarMemoConteoLegible('clientes');
     // Argón P2#5: refrescar el FTS para que la búsqueda offline por
     // el teléfono nuevo funcione sin esperar al pull.
-    await actualizarFtsCliente(clienteId, nuevoJson, null);
+    await actualizarFtsCliente(clienteId, nuevoJson, null, txn: d);
   }
 
   /// v1.13.0 (Bloque 4, reponer_lote): suma [delta] (negativo para
@@ -6670,7 +6728,15 @@ class LocalDb {
   /// así que no hay doble conteo. Si la fila no existe, no hace nada.
   Future<void> actualizarDosisRepuestasLote(int loteId, int delta,
       {DatabaseExecutor? txn}) async {
-    final DatabaseExecutor ex = txn ?? await db;
+    // 1.50 (A2-19·A+A2-17·B): sin ejecutor, el RMW del JSON
+    // corre en UNA transacción — dos mutaciones concurrentes
+    // ya no se pisan (la segunda lee lo que la primera escribió).
+    if (txn == null) {
+      final d0 = await db;
+      return d0.transaction(
+          (t) => actualizarDosisRepuestasLote(loteId, delta, txn: t));
+    }
+    final DatabaseExecutor ex = txn;
     final rows = await ex.query('servicio_lotes',
         where: 'id=?', whereArgs: [loteId], limit: 1);
     if (rows.isEmpty) return;
@@ -6936,8 +7002,16 @@ class LocalDb {
   /// como defensa en profundidad de la regla 3 de la casa; la
   /// lista blanca de claves NO procede (rompería los Deshacer).
   Future<void> updateMirrorBasico(
-      int clienteId, Map<String, dynamic?> campos) async {
-    final d = await db;
+      int clienteId, Map<String, dynamic?> campos,
+      {DatabaseExecutor? txn}) async {
+    // 1.50 (A2-19·A+A2-17·B): sin ejecutor, el RMW del JSON
+    // corre en UNA transacción — dos mutaciones concurrentes
+    // ya no se pisan (la segunda lee lo que la primera escribió).
+    if (txn == null) {
+      final d0 = await db;
+      return d0.transaction((t) => updateMirrorBasico(clienteId, campos, txn: t));
+    }
+    final d = txn;
     final rows = await d.query('clientes',
         where: 'id=?', whereArgs: [clienteId], limit: 1);
     if (rows.isEmpty) return;
@@ -6974,7 +7048,7 @@ class LocalDb {
     if (campos.containsKey('nombre') ||
         campos.containsKey('telefono') ||
         campos.containsKey('movil')) {
-      await actualizarFtsCliente(clienteId, jsonEncode(data), null);
+      await actualizarFtsCliente(clienteId, jsonEncode(data), null, txn: d);
     }
   }
 
@@ -7219,8 +7293,17 @@ class LocalDb {
   /// (v0.6.0, Pieza A): null quita la clave del espejo (sin especial,
   /// rige el ajuste global); un valor la fija.
   Future<void> updateMirrorTarifaTransferencia(
-      int clienteId, double? tarifa) async {
-    final d = await db;
+      int clienteId, double? tarifa,
+      {DatabaseExecutor? txn}) async {
+    // 1.50 (A2-19·A+A2-17·B): sin ejecutor, el RMW del JSON
+    // corre en UNA transacción — dos mutaciones concurrentes
+    // ya no se pisan (la segunda lee lo que la primera escribió).
+    if (txn == null) {
+      final d0 = await db;
+      return d0.transaction(
+          (t) => updateMirrorTarifaTransferencia(clienteId, tarifa, txn: t));
+    }
+    final d = txn;
     final rows = await d.query('clientes',
         where: 'id=?', whereArgs: [clienteId], limit: 1);
     if (rows.isEmpty) return;
@@ -7254,8 +7337,15 @@ class LocalDb {
   /// única cambiar_estado + pago_mensual).
   Future<void> updateMirrorPagadoHasta(int clienteId, String pagadoHasta,
       {DatabaseExecutor? txn}) async {
-    final DatabaseExecutor d = txn ?? await db;
-    await updateMirrorPagadoHastaEn(d, clienteId, pagadoHasta);
+    // 1.50 (A2-19·A+A2-17·B): sin ejecutor, el RMW del JSON
+    // corre en UNA transacción — dos mutaciones concurrentes
+    // ya no se pisan (la segunda lee lo que la primera escribió).
+    if (txn == null) {
+      final d0 = await db;
+      return d0.transaction((t) =>
+          updateMirrorPagadoHastaEn(t, clienteId, pagadoHasta));
+    }
+    await updateMirrorPagadoHastaEn(txn, clienteId, pagadoHasta);
   }
 
   /// F1B-06: autoría con respaldo persistido (F-12), COMPARTIDA por
@@ -7332,8 +7422,15 @@ class LocalDb {
   /// migración.
   Future<void> registrarProcedenciaPago(int clienteId, String opUuid,
       {DatabaseExecutor? txn}) async {
-    final DatabaseExecutor d = txn ?? await db;
-    await registrarProcedenciaPagoEn(d, clienteId, opUuid);
+    // 1.50 (A2-19·A+A2-17·B): sin ejecutor, el RMW del JSON
+    // corre en UNA transacción — dos mutaciones concurrentes
+    // ya no se pisan (la segunda lee lo que la primera escribió).
+    if (txn == null) {
+      final d0 = await db;
+      return d0.transaction(
+          (t) => registrarProcedenciaPagoEn(t, clienteId, opUuid));
+    }
+    await registrarProcedenciaPagoEn(txn, clienteId, opUuid);
   }
 
   /// Núcleo con ejecutor EXPLÍCITO de [registrarProcedenciaPago]
@@ -7367,8 +7464,15 @@ class LocalDb {
   /// pintó el suyo), no se toca.
   Future<void> limpiarProcedenciaPago(int clienteId, String opUuid,
       {DatabaseExecutor? txn}) async {
-    final DatabaseExecutor d = txn ?? await db;
-    await limpiarProcedenciaPagoEn(d, clienteId, opUuid);
+    // 1.50 (A2-19·A+A2-17·B): sin ejecutor, el RMW del JSON
+    // corre en UNA transacción — dos mutaciones concurrentes
+    // ya no se pisan (la segunda lee lo que la primera escribió).
+    if (txn == null) {
+      final d0 = await db;
+      return d0.transaction(
+          (t) => limpiarProcedenciaPagoEn(t, clienteId, opUuid));
+    }
+    await limpiarProcedenciaPagoEn(txn, clienteId, opUuid);
   }
 
   /// Núcleo con ejecutor EXPLÍCITO de [limpiarProcedenciaPago].
