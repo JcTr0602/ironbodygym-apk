@@ -1701,13 +1701,29 @@ class _AjustesScreenState extends State<AjustesScreen> {
   }
 
   Future<int> _tamanoDir(Directory d) async {
-    var total = 0;
+    // A10-05·g: los length() van en paralelo por lotes —
+    // antes se esperaba archivo a archivo.
     try {
+      final archivos = <File>[];
       await for (final e in d.list(recursive: true)) {
-        if (e is File) total += await e.length();
+        if (e is File) archivos.add(e);
       }
-    } catch (_) {}
-    return total;
+      var total = 0;
+      for (var i = 0; i < archivos.length; i += 32) {
+        final lote = archivos.sublist(
+            i, i + 32 > archivos.length ? archivos.length : i + 32);
+        final tamanos = await Future.wait([
+          for (final f in lote)
+            f.length().then((v) => v, onError: (_) => 0),
+        ]);
+        for (final v in tamanos) {
+          total += v;
+        }
+      }
+      return total;
+    } catch (_) {
+      return 0;
+    }
   }
 
   /// Espacio usado por la BD y las fotos (item 18).
@@ -1716,11 +1732,14 @@ class _AjustesScreenState extends State<AjustesScreen> {
       final dbRuta = await LocalDb.instance.dbPath();
       final dbBytes = await File(dbRuta).length();
       final docs = await getApplicationDocumentsDirectory();
-      final fotosBytes =
-          await _tamanoDir(Directory('${docs.path}/fotos_cache'));
-      // v1.3.1: incluir cola de subida (fotos/ con 3 variantes por foto).
-      final colaBytes =
-          await _tamanoDir(Directory('${docs.path}/fotos'));
+      // A10-05·g: los dos directorios se miden a la vez.
+      final tamanos = await Future.wait([
+        _tamanoDir(Directory('${docs.path}/fotos_cache')),
+        // v1.3.1: incluir cola de subida (fotos/ con 3 variantes por foto).
+        _tamanoDir(Directory('${docs.path}/fotos')),
+      ]);
+      final fotosBytes = tamanos[0];
+      final colaBytes = tamanos[1];
       final total = dbBytes + fotosBytes + colaBytes;
       if (!mounted) return;
       // F2E-12: el resumen de la fila es una frase
