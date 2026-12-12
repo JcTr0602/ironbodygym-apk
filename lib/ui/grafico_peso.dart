@@ -26,22 +26,11 @@ bool fechaPuntoSerieValida(DateTime f, DateTime ahora) =>
 /// Yunque R5-M9-2/M9-4: los puntos de peso VÁLIDOS de la
 /// lista (peso > 0 y fecha no época). Es la serie que
 /// pinta el gráfico y el conteo que decide su rama.
-List<PuntoSerie> puntosPesoValidos(List<Medicion> mediciones) => [
-      for (final m in mediciones)
-        // 1.28 (M4-A12): peso nullable — las mediciones sin
-        // peso no entran en la serie (antes entraban como 0
-        // inventado desde el modelo).
-        // R5-M9-2: una fecha época (el respaldo de
-        // «created_at corrupto» de la pestaña) tampoco: un
-        // punto de 1970 aplastaba el eje contra ~56 años.
-        // 1.36 H-C1 (136-400): isFinite y cota de fecha —
-        // el MISMO filtro que serieMetricaOpcional.
-        if (m.pesoKg != null &&
-            m.pesoKg! > 0 &&
-            m.pesoKg!.isFinite &&
-            fechaPuntoSerieValida(m.createdAt, ahoraHabana()))
-          PuntoSerie(m.createdAt, m.pesoKg!),
-    ];
+// 1.49 (A6d-19): el peso ES el caso particular de la
+// serie opcional con valor = pesoKg (el filtro de validez
+// era el mismo literalmente duplicado en las dos).
+List<PuntoSerie> puntosPesoValidos(List<Medicion> mediciones) =>
+    serieMetricaOpcional(mediciones, (m) => m.pesoKg);
 
 class GraficoPesoEntrenador extends StatelessWidget {
   final List<Medicion> mediciones;
@@ -63,17 +52,28 @@ class GraficoPesoEntrenador extends StatelessWidget {
 /// las mediciones que la traen, en el orden dado.
 List<PuntoSerie> serieMetricaOpcional(
     List<Medicion> mediciones, double? Function(Medicion) valor) {
+  // 1.49 (A6d-08): «ahora» se pide UNA vez por serie y el
+  // valor de cada medicion se extrae UNA vez (antes
+  // ahoraHabana() y valor(m) se repetian por punto).
+  final ahora = ahoraHabana();
   return [
     for (final m in mediciones)
       // Yunque R5-M9-3: el mismo filtro de validez que el
       // peso y que validarMedicion (<= 0 o NaN no es una
       // medición): un 0 legado en el espejo caía como punto
       // real y arrastraba el eje a cero. Y sin fechas época
-      // (R5-M9-2).
-      if (valor(m) != null &&
-          valor(m)! > 0 &&
-          valor(m)!.isFinite &&
-          fechaPuntoSerieValida(m.createdAt, ahoraHabana()))
-        PuntoSerie(m.createdAt, valor(m)!),
+      // (R5-M9-2). 1.28 (M4-A12): sin valor no hay punto
+      // (antes el peso ausente entraba como 0 inventado).
+      if (_valorSerieValido(valor(m), m.createdAt, ahora)
+          case final v?)
+        PuntoSerie(m.createdAt, v),
   ];
 }
+
+/// El valor valido de una medicion para la serie: el
+/// propio valor si pasa el filtro (presente, > 0, finito
+/// y fecha ni epoca ni futura); null si no entra.
+double? _valorSerieValido(double? v, DateTime fecha, DateTime ahora) =>
+    (v != null && v > 0 && v.isFinite && fechaPuntoSerieValida(fecha, ahora))
+        ? v
+        : null;
