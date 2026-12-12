@@ -5504,7 +5504,13 @@ Future<ResultadoParecida> buscarOpRecienteParecida({
   var huboIlegible = false;
   for (final op in ops) {
     final creada = DateTime.tryParse('${op['creada_ts'] ?? ''}');
-    if (creada == null) continue;
+    // 1.50 (A3a-23): una creada_ts ilegible también es «no
+    // verificable» (contrato fail-closed P-GES-05): sin fecha
+    // no se puede afirmar que la op quede fuera de la ventana.
+    if (creada == null) {
+      huboIlegible = true;
+      continue;
+    }
     // FIN-08/FIN-13 de Argón (1.20, CRÍTICO): creada_ts lleva
     // offset (isoHabana) y tryParse la devuelve en UTC, mientras
     // ahoraHabana() es reloj de pared naive. Compararlas
