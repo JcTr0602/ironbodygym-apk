@@ -6764,8 +6764,23 @@ class _FichaScreenState extends State<FichaScreen> {
   /// transferencia. Orden: archivo local de este teléfono →
   /// ruta exacta guardada → ruta determinista (.webp y luego
   /// .jpg) vía FotoCache (bucket de fotos, con la sesión).
+  // 1.50 (A6a-24): guarda de reentrada del comprobante (el
+  // doble toque apilaba descargas y diálogos).
+  bool _verComprobanteEnCurso = false;
+
   Future<void> _verComprobante(String uuid) async {
+    if (_verComprobanteEnCurso) return;
+    _verComprobanteEnCurso = true;
+    try {
+      await _verComprobanteFlujo(uuid);
+    } finally {
+      _verComprobanteEnCurso = false;
+    }
+  }
+
+  Future<void> _verComprobanteFlujo(String uuid) async {
     File? local;
+    Object? errorDescarga;
     try {
       final fila = await ComprobantesService.instance.filaDe(uuid);
       final ruta = fila?['ruta_local'] as String?;
@@ -6786,8 +6801,19 @@ class _FichaScreenState extends State<FichaScreen> {
           if (local != null) break;
         }
       }
-    } catch (_) {}
+    } catch (e) {
+      // 1.50 (A6a-24): el fallo ya NO se disfraza de «aún no
+      // está disponible»: se registra y se anuncia como fallo.
+      errorDescarga = e;
+      AppLog.error('ficha ver comprobante', '$e');
+    }
     if (!mounted) return;
+    if (errorDescarga != null) {
+      mostrarSnack(context,
+          'No se pudo descargar el comprobante. Revisa la conexión e inténtalo de nuevo.',
+          significado: SignificadoChip.error);
+      return;
+    }
     if (local == null) {
       mostrarSnack(context,
           'El comprobante aún no está disponible en este teléfono',
