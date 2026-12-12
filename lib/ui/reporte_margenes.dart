@@ -59,7 +59,10 @@ import '../app_log.dart';
   return (
     precioUsd: precioUsd,
     margenUnitario: margen,
-    margenPotencial: margen * stock,
+    // 1.49 DIN2-4-25 (c): un stock NEGATIVO (dato roto) no resta
+    // potencial del KPI total: el potencial se calcula sobre el
+    // stock vendible, con suelo 0.
+    margenPotencial: margen * (stock < 0 ? 0 : stock),
     pct: margen / precioUsd * 100,
   );
 }
