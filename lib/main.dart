@@ -593,6 +593,13 @@ class _IronBodyAppState extends State<IronBodyApp>
   Timer? _inicioTimer;
   final _auth = AuthService();
 
+  // 1.50 (A7b-13 · ADJ-150-09): single-flight de la vuelta
+  // a primer plano — dos `resumed` dentro de la ventana de
+  // 25 s del pipeline de sesión ya no corren en paralelo
+  // (registro push, conversiones y push+pull duplicados):
+  // la segunda vuelta se coalesce en la que ya corre.
+  bool _volverEnCurso = false;
+
   void _iniciarTimers() {
     _pullTimer ??= Timer.periodic(const Duration(minutes: 2), (_) {
       if (_auth.loggedIn) unawaited(_pullPeriodicoConRed());
@@ -706,6 +713,18 @@ class _IronBodyAppState extends State<IronBodyApp>
   /// serializado detrás (ninguna pasada posterior se le
   /// adelanta).
   Future<void> _alVolverPrimerPlano() async {
+    // 1.50 (A7b-13 · ADJ-150-09): single-flight — si ya hay
+    // una vuelta en curso, esta se coalesce en ella.
+    if (_volverEnCurso) return;
+    _volverEnCurso = true;
+    try {
+      await _alVolverPrimerPlanoInterno();
+    } finally {
+      _volverEnCurso = false;
+    }
+  }
+
+  Future<void> _alVolverPrimerPlanoInterno() async {
     // G-INT-09: la red pudo cambiar mientras la app
     // dormía — el memo de línea del motor caduca aquí.
     SyncEngine.instance.invalidarMemoEnLinea();
