@@ -102,7 +102,9 @@ class _RepararSyncScreenState extends State<RepararSyncScreen> {
   @override
   void initState() {
     super.initState();
-    _diagnosticar();
+    // 1.49 (A1-20·d): idem Salud — sin ser dueño no se
+    // diagnostica nada que no se vaya a enseñar.
+    if (AuthService().isOwner) _diagnosticar();
   }
 
   Future<void> _diagnosticar() async {

@@ -61,7 +61,9 @@ class _IncidenciasSyncScreenState extends State<IncidenciasSyncScreen> {
   @override
   void initState() {
     super.initState();
-    _cargar();
+    // 1.49 (A1-20·d): idem — la carga inicial solo corre
+    // para el dueño, que es quien ve la pantalla.
+    if (AuthService().isOwner) _cargar();
   }
 
   Future<void> _cargar() async {
