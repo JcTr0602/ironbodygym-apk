@@ -2150,9 +2150,7 @@ class _BuscarScreenState extends State<BuscarScreen>
                   ? chipMenu.texto
                   : '${chipMenu.texto} ${chipMenu.fecha}';
           final telLocal = telefonoEfectivoLocal(c);
-          final telFmt = telLocal.length == 8
-              ? '${telLocal.substring(0, 4)} ${telLocal.substring(4)}'
-              : telLocal;
+          final telFmt = telefonoAgrupado4(telLocal);
           final primerNombre =
               '${c['nombre'] ?? 'el cliente'}'.split(' ').first;
 
@@ -2531,9 +2529,7 @@ class _BuscarScreenState extends State<BuscarScreen>
               // agrupado del menú rápido.
               Builder(builder: (_) {
                 final telP = telefonoEfectivoLocal(c);
-                final telFmtP = telP.length == 8
-                    ? '${telP.substring(0, 4)} ${telP.substring(4)}'
-                    : telP;
+                final telFmtP = telefonoAgrupado4(telP);
                 return Text('WhatsApp · $telFmtP',
                     style: AppTexto.secundario);
               }),
@@ -3731,6 +3727,12 @@ double fraccionBarraAtraso(int dias) =>
 /// 1.48 (F2A-02): UNA ventana de «por vencer» para toda la
 /// app: 7 días. Ninguna superficie define la suya (014-10).
 const int kVentanaPorVencerDias = 7;
+
+/// Teléfono local agrupado 4+4 (A10-16·d): el formato que
+/// enseñan el menú rápido y la hoja de avisos en cadena.
+String telefonoAgrupado4(String tel) => tel.length == 8
+    ? '${tel.substring(0, 4)} ${tel.substring(4)}'
+    : tel;
 
 ({EstadoMembresia estado, String texto, String? fecha}) chipEstadoFila({
   required int? dias,
