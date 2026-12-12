@@ -1762,15 +1762,7 @@ class _ActividadScreenState extends State<ActividadScreen>
 
   /// v1.1: usa cliente_id del servidor; fallback a regex para
   /// entradas antiguas (v1.0.15).
-  int? _clienteIdDe(Map<String, dynamic> a) {
-    final cid = a['cliente_id'];
-    if (cid is int) return cid;
-    if (cid is String) return int.tryParse(cid);
-    final det = '${a['detalle'] ?? ''}';
-    final m = RegExp(r'cliente\s+(\d+)').firstMatch(det);
-    if (m != null) return int.tryParse(m.group(1)!);
-    return null;
-  }
+  int? _clienteIdDe(Map<String, dynamic> a) => clienteIdDeActividad(a);
 
   /// 1.18 (fix Actividad B): busca el nombre en el espejo local.
   /// Devuelve la fila solo si resuelve a UN solo cliente; null
@@ -1802,19 +1794,11 @@ class _ActividadScreenState extends State<ActividadScreen>
   /// v1.3.3: extrae cliente_id del payload de una op local.
   int? _clienteIdDePayload(Map<String, dynamic> payload) {
     for (final k in ['cliente_id', 'id']) {
-      final v = payload[k];
-      if (v is int) return v;
-      if (v is String) {
-        final n = int.tryParse(v);
-        if (n != null) return n;
-      }
+      final n = idNumericoActividad(payload[k]);
+      if (n != null) return n;
     }
     final c = payload['cliente'];
-    if (c is Map<String, dynamic>) {
-      final v = c['id'];
-      if (v is int) return v;
-      if (v is String) return int.tryParse(v);
-    }
+    if (c is Map<String, dynamic>) return idNumericoActividad(c['id']);
     return null;
   }
 
@@ -4176,6 +4160,26 @@ class _EncabezadoFechaSticky extends SliverPersistentHeaderDelegate {
       oldDelegate.altura != altura;
 }
 
+/// Parseo de id numérico (A10-07·c): int directo o texto
+/// parseable; cualquier otra forma, null.
+int? idNumericoActividad(Object? v) {
+  if (v is int) return v;
+  if (v is String) return int.tryParse(v);
+  return null;
+}
+
+final _reClienteEnDetalle = RegExp(r'cliente\s+(\d+)');
+
+/// cliente_id de un ítem de actividad (A10-07·c): campo
+/// directo o rescate «cliente N» del detalle — una sola
+/// implementación para la lista, el detalle y el badge.
+int? clienteIdDeActividad(Map<String, dynamic> a) {
+  final directo = idNumericoActividad(a['cliente_id']);
+  if (directo != null) return directo;
+  final m = _reClienteEnDetalle.firstMatch('${a['detalle'] ?? ''}');
+  return m == null ? null : int.tryParse(m.group(1)!);
+}
+
 /// 1.39 (G11-14): ¿este ítem del feed CUENTA para el badge de
 /// no leídas de quien mira? Aplica LOS MISMOS filtros de
 /// visibilidad que la lista de Actividad: un no-dueño no
@@ -4192,17 +4196,7 @@ bool actividadCuentaParaBadge(
   int? miTelegramId,
 }) {
   if (esDueno) return true;
-  int? cid;
-  final rawCid = a['cliente_id'];
-  if (rawCid is int) {
-    cid = rawCid;
-  } else if (rawCid is String) {
-    cid = int.tryParse(rawCid);
-  }
-  if (cid == null) {
-    final m = RegExp(r'cliente\s+(\d+)').firstMatch('${a['detalle'] ?? ''}');
-    if (m != null) cid = int.tryParse(m.group(1)!);
-  }
+  final cid = clienteIdDeActividad(a);
   if (cid != null && protegidosIds.contains(cid)) return false;
   if (nombresProtegidos.isNotEmpty &&
       detalleNombraProtegido('${a['detalle'] ?? ''}', nombresProtegidos)) {
