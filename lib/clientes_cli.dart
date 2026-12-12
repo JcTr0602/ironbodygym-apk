@@ -430,7 +430,15 @@ double? parseNumeroTolerante(Object? v) {
 
 DateTime? parseFechaTolerante(Object? v) {
   if (v is DateTime) return v;
-  if (v is String) return DateTime.tryParse(v.trim());
+  if (v is String) {
+    final s = v.trim();
+    // 1.50 (A3b-32): puerta de calendario real
+    // (fechaIsoEstricta) ANTES del tryParse — el tryParse a
+    // secas normalizaba fechas imposibles (2026-02-31 → 3 de
+    // marzo) en vez de descartarlas.
+    if (fechaIsoEstricta(s) == null) return null;
+    return DateTime.tryParse(s);
+  }
   return null;
 }
 

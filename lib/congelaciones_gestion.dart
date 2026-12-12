@@ -15,6 +15,7 @@ library;
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'localdb.dart';
+import 'tiempo.dart';
 
 /// Categorías del motivo (las mismas claves que valida el
 /// servidor en cliente_congelaciones.motivo_categoria).
@@ -61,9 +62,10 @@ int diasRangoCongelacion(DateTime desde, DateTime hasta) {
 
 DateTime? _fecha(Object? v) {
   if (v == null) return null;
-  final s = '$v';
-  if (s.length < 10) return null;
-  return DateTime.tryParse(s.substring(0, 10));
+  // 1.50 (A3b-32): validación de calendario real
+  // (fechaIsoEstricta) — el tryParse a secas convertía
+  // 2026-02-31 en 3 de marzo.
+  return fechaIsoEstricta('$v');
 }
 
 class CongelacionGestion {
