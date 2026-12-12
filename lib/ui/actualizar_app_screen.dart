@@ -1614,7 +1614,11 @@ class _ActualizarAppScreenState extends State<ActualizarAppScreen> {
   /// telemetría drenados — para pegarlo en el mensaje
   /// al soporte sin dictar códigos por teléfono.
   Future<void> _copiarDiagnostico(EstadoDescarga estado) async {
-    final eventos = await _c.telemetria.drenar();
+    // A4B-18 (1.49): se LEE sin drenar y solo se drena
+    // tras copiar con éxito — antes, si la copia
+    // fallaba, los eventos ya drenados se perdían y el
+    // reintento copiaba un diagnóstico vacío.
+    final eventos = await _c.telemetria.leerEventos();
     final texto = StringBuffer()
       ..writeln('Gestión ${_versionInstalada ?? ''}')
       ..writeln('Fase: ${estado.fase.name}')
@@ -1628,7 +1632,14 @@ class _ActualizarAppScreenState extends State<ActualizarAppScreen> {
     for (final e in eventos) {
       texto.writeln('- $e');
     }
-    await Clipboard.setData(ClipboardData(text: texto.toString()));
+    try {
+      await Clipboard.setData(ClipboardData(text: texto.toString()));
+    } catch (_) {
+      if (!mounted) return;
+      _snack('No se pudo copiar el diagnóstico. Inténtalo de nuevo.');
+      return;
+    }
+    await _c.telemetria.drenar();
     if (!mounted) return;
     _snack('Diagnóstico copiado: pégalo en el mensaje al soporte.');
   }
