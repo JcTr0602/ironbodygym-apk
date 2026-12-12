@@ -8048,17 +8048,30 @@ class LocalDb {
   }) async {
     final conds = <_CondicionServicioVenta>[];
     if (fecha != null) {
+      // 1.50 (A2-16·B): misma ventana ±1 de pagos (patrón
+      // 136-925): el SQL es precorte y el fino Habana decide.
       conds.add(_CondicionServicioVenta(
-        'fecha = ?',
-        [fecha],
+        'fecha >= ? AND fecha <= ?',
+        [_desplazarDiaTxt(fecha, -1), _desplazarDiaTxt(fecha, 1)],
         'fecha IS NULL',
         (p) => fechaNegocioHabana(p['fecha']) == fecha,
       ));
     }
     if (fechaPrefijo != null) {
+      // 1.50 (A2-16·B): precorte ±1 día sobre el mes, como pagos.
+      final primeroMesSv = '$fechaPrefijo-01';
+      final fpmSv = DateTime.tryParse(primeroMesSv);
+      final primeroSigSv = fpmSv == null
+          ? primeroMesSv
+          : DateTime(fpmSv.year, fpmSv.month + 1, 1)
+              .toIso8601String()
+              .substring(0, 10);
       conds.add(_CondicionServicioVenta(
-        'fecha LIKE ?',
-        ['$fechaPrefijo%'],
+        'fecha >= ? AND fecha <= ?',
+        [
+          _desplazarDiaTxt(primeroMesSv, -1),
+          _desplazarDiaTxt(primeroSigSv, 1),
+        ],
         'fecha IS NULL',
         (p) => fechaNegocioHabana(p['fecha']).startsWith(fechaPrefijo),
       ));
@@ -8103,13 +8116,15 @@ class LocalDb {
     if (conds.isEmpty) return allMirror('servicio_ventas');
 
     // A2-10·B: bucle compartido (_correrPorFiltro).
+    // 1.50 (A2-16·B): el fino Habana manda también en la rama
+    // principal, como en pagos.
     return _correrPorFiltro(
       'servicio_ventas',
       [
         for (final c in conds)
           (sql: c.sql, args: c.args, sqlNulo: c.sqlNulo, dart: c.dart),
       ],
-      finoEnPrincipal: false,
+      finoEnPrincipal: true,
     );
   }
 
@@ -8127,17 +8142,29 @@ class LocalDb {
   }) async {
     final conds = <_CondicionVentaSuplemento>[];
     if (fecha != null) {
+      // 1.50 (A2-16·B): misma ventana ±1 de pagos (patrón 136-925).
       conds.add(_CondicionVentaSuplemento(
-        'fecha = ?',
-        [fecha],
+        'fecha >= ? AND fecha <= ?',
+        [_desplazarDiaTxt(fecha, -1), _desplazarDiaTxt(fecha, 1)],
         'fecha IS NULL',
         (p) => fechaNegocioHabana(p['fecha']) == fecha,
       ));
     }
     if (fechaPrefijo != null) {
+      // 1.50 (A2-16·B): precorte ±1 día sobre el mes, como pagos.
+      final primeroMesVs = '$fechaPrefijo-01';
+      final fpmVs = DateTime.tryParse(primeroMesVs);
+      final primeroSigVs = fpmVs == null
+          ? primeroMesVs
+          : DateTime(fpmVs.year, fpmVs.month + 1, 1)
+              .toIso8601String()
+              .substring(0, 10);
       conds.add(_CondicionVentaSuplemento(
-        'fecha LIKE ?',
-        ['$fechaPrefijo%'],
+        'fecha >= ? AND fecha <= ?',
+        [
+          _desplazarDiaTxt(primeroMesVs, -1),
+          _desplazarDiaTxt(primeroSigVs, 1),
+        ],
         'fecha IS NULL',
         (p) => fechaNegocioHabana(p['fecha']).startsWith(fechaPrefijo),
       ));
@@ -8170,13 +8197,14 @@ class LocalDb {
     if (conds.isEmpty) return allMirror('ventas_suplementos');
 
     // A2-10·B: bucle compartido (_correrPorFiltro).
+    // 1.50 (A2-16·B): el fino Habana manda también en principal.
     return _correrPorFiltro(
       'ventas_suplementos',
       [
         for (final c in conds)
           (sql: c.sql, args: c.args, sqlNulo: c.sqlNulo, dart: c.dart),
       ],
-      finoEnPrincipal: false,
+      finoEnPrincipal: true,
     );
   }
 
