@@ -751,6 +751,27 @@ void main() {
       autorDuenoId: _dueno,
     );
     expect(await contribucionLibroC1(_tid), 0);
+    // Determinismo (arreglo del rojo N8 de la cadena 1.49):
+    // registrar/anular disparan el push en segundo plano y
+    // su ciclo puede reclamar la op antes del descarte,
+    // dejándola 'enviada' — en vuelo y NO cancelable por
+    // diseño (el servidor pudo aplicarla; el motor la trata
+    // como «no cancelable» hasta verificarla). El test
+    // corría esa carrera y su veredicto dependía de la carga
+    // de la máquina: rojo sostenido en el entorno cargado de
+    // la cadena, verde en vacío (la «bisección» que culpó a
+    // un commit de UI era este azar). La premisa de N8 es la
+    // op que muere SIN aplicarse: se espera a que el motor
+    // quede inactivo y, si el ciclo la reclamó, se le
+    // devuelve el 'pendiente' que el destrabe real le daría
+    // al confirmar que el servidor no la conoce (el falso
+    // nunca confirma ops) — el mismo gesto con el que N7
+    // siembra el 'rechazada' de su rama.
+    await _esperarSyncInactivo();
+    final dbN8 = await LocalDb.instance.db;
+    await dbN8.update('ops_queue', {'estado': 'pendiente'},
+        where: "op_uuid = ? AND estado = 'enviada'",
+        whereArgs: [uuidAnul]);
     expect(await LocalDb.instance.cancelOp(uuidAnul), isTrue);
     final fila = await _filaLibro(uuidReg);
     expect(entregaC1Anulada(fila), isFalse,
