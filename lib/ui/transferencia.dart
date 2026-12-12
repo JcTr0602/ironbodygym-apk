@@ -11,6 +11,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../app_log.dart';
 import '../caja_reglas.dart';
 import '../localdb.dart';
 import '../negocio.dart' show lineaMensajeAutomatico;
@@ -251,8 +252,13 @@ class TarjetaDatosTransferir extends StatelessWidget {
     _envioEnCursoDesde = DateTime.now();
     try {
       await _enviarFlujo(context, porWhatsapp: porWhatsapp);
-    } finally {
+    } catch (_) {
+      // 1.50 A5b-26: la marca SOLO se limpia en error — el
+      // finally de antes la anulaba siempre, matando el
+      // enfriamiento de 3 s prometido y dejando pasar el
+      // segundo toque tras abrir WhatsApp.
       _envioEnCursoDesde = null;
+      rethrow;
     }
   }
 
@@ -297,13 +303,25 @@ class TarjetaDatosTransferir extends StatelessWidget {
     // solo cuando la app externa abrió de verdad.
     final movilLocal = wa.substring(2);
     final canal = porWhatsapp ? 'WhatsApp' : 'SMS';
+    // 1.50 A5b-26: cada constancia en SU try — si la de
+    // Bandec fallaba, la de BPA ni se intentaba.
     if (bandec.trim().isNotEmpty) {
-      await LocalDb.instance.registrarEnvioTransferencia(
-          tarjeta: 'Bandec', movil: movilLocal, canal: canal);
+      try {
+        await LocalDb.instance.registrarEnvioTransferencia(
+            tarjeta: 'Bandec', movil: movilLocal, canal: canal);
+      } catch (e) {
+        AppLog.error('transferencia', 'constancia_fallo',
+            d: 'Bandec: $e');
+      }
     }
     if (bpa.trim().isNotEmpty) {
-      await LocalDb.instance.registrarEnvioTransferencia(
-          tarjeta: 'BPA', movil: movilLocal, canal: canal);
+      try {
+        await LocalDb.instance.registrarEnvioTransferencia(
+            tarjeta: 'BPA', movil: movilLocal, canal: canal);
+      } catch (e) {
+        AppLog.error('transferencia', 'constancia_fallo',
+            d: 'BPA: $e');
+      }
     }
   }
 
