@@ -6458,38 +6458,17 @@ class _VistaHoyDueno {
       // botón «Personalizar mi día» en el cuerpo y el
       // texto que declara que los accesos quedan debajo.
       if (bloquesHoy.isEmpty)
-        KeyedSubtree(
-          key: const ValueKey('hoy-vacio'),
-          child: ItemCascada(
-            indice: sigCascada(),
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(
-                  AppEspacio.lg, AppEspacio.md, AppEspacio.lg, 0),
-              child: Tarjeta(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Text(
-                        porDecidirTiene
-                            ? 'Ocultaste todos los bloques de tu día. '
-                                '«Por Decidir» sigue visible arriba y '
-                                'los accesos quedan debajo.'
-                            : 'Ocultaste todos los bloques de tu día. '
-                                '«Por Decidir» sigue activa: se '
-                                'mostrará en cuanto haya algo que '
-                                'decidir. Los accesos quedan debajo.',
-                        textAlign: TextAlign.center,
-                        style: AppTexto.secundario),
-                    const SizedBox(height: AppEspacio.md),
-                    BotonPrimario(
-                      texto: 'Personalizar mi día',
-                      onPressed: onPersonalizar,
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ),
+        _slotEstacionVacia(
+          indice: sigCascada(),
+          texto: porDecidirTiene
+              ? 'Ocultaste todos los bloques de tu día. '
+                  '«Por Decidir» sigue visible arriba y '
+                  'los accesos quedan debajo.'
+              : 'Ocultaste todos los bloques de tu día. '
+                  '«Por Decidir» sigue activa: se '
+                  'mostrará en cuanto haya algo que '
+                  'decidir. Los accesos quedan debajo.',
+          onPersonalizar: onPersonalizar,
         ),
       // E3-G (G-A): la rejilla de puertas cierra la pila —
       // visible sin bajar en un día normal, con cada
@@ -6512,6 +6491,42 @@ class _VistaHoyDueno {
     ];
   }
 
+}
+
+/// 1.49 (A7a-12): el slot de la estación vacía, UNA
+/// sola construcción para las dos vistas de Hoy — cada
+/// vista lo copiaba entero (KeyedSubtree + cascada +
+/// tarjeta + botón) cambiando solo el texto.
+Widget _slotEstacionVacia({
+  required int indice,
+  required String texto,
+  required VoidCallback onPersonalizar,
+}) {
+  return KeyedSubtree(
+    key: const ValueKey('hoy-vacio'),
+    child: ItemCascada(
+      indice: indice,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(
+            AppEspacio.lg, AppEspacio.md, AppEspacio.lg, 0),
+        child: Tarjeta(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(texto,
+                  textAlign: TextAlign.center,
+                  style: AppTexto.secundario),
+              const SizedBox(height: AppEspacio.md),
+              BotonPrimario(
+                texto: 'Personalizar mi día',
+                onPressed: onPersonalizar,
+              ),
+            ],
+          ),
+        ),
+      ),
+    ),
+  );
 }
 
 /// 1.30 (Oleada D2, UI130-31): la vista de «Hoy» del
@@ -6643,32 +6658,11 @@ class _VistaHoyEntrenador {
       // la misma tarjeta común del dueño, ANTES de las
       // puertas.
       if (bloquesHoy.isEmpty)
-        KeyedSubtree(
-          key: const ValueKey('hoy-vacio'),
-          child: ItemCascada(
-            indice: sigCascada(),
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(
-                  AppEspacio.lg, AppEspacio.md, AppEspacio.lg, 0),
-              child: Tarjeta(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    const Text(
-                        'Ocultaste todos los bloques de tu día. '
-                        'Los accesos quedan debajo.',
-                        textAlign: TextAlign.center,
-                        style: AppTexto.secundario),
-                    const SizedBox(height: AppEspacio.md),
-                    BotonPrimario(
-                      texto: 'Personalizar mi día',
-                      onPressed: onPersonalizar,
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ),
+        _slotEstacionVacia(
+          indice: sigCascada(),
+          texto: 'Ocultaste todos los bloques de tu día. '
+              'Los accesos quedan debajo.',
+          onPersonalizar: onPersonalizar,
         ),
       // E3-G (G-A): la rejilla de puertas del
       // entrenador, tras su banda (o tras el estado
