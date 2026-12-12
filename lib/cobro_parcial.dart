@@ -118,8 +118,20 @@ CobroParcialCompuesto? componerCobroParcial({
       filasFifo.any((f) => !f.monto.isFinite)) {
     return null;
   }
+  // DIN2-5-24 (1.49): la foto se deduplica por (tabla, id)
+  // ANTES de componer — la misma fila dos veces (un cruce
+  // espejo+cola del llamador) sumaba dos veces en el
+  // esperado y viajaba duplicada en op_ids: arrastre
+  // fantasma contra el esperado exacto del servidor. La
+  // primera aparición manda (orden FIFO intacto); una
+  // foto sin duplicados compone exactamente igual.
+  final vistas = <String>{};
+  final filas = <FilaCobro>[
+    for (final f in filasFifo)
+      if (vistas.add('${f.tabla}|${f.id}')) f,
+  ];
   final total =
-      arrastre + filasFifo.fold(0.0, (a, f) => a + f.monto);
+      arrastre + filas.fold(0.0, (a, f) => a + f.monto);
   // SL-4 · BG-02: SIN tolerancia hacia arriba — la misma
   // regla del servidor. La tolerancia de 0.01 solo vale por
   // debajo (redondeos al teclear de menos); con monto =
@@ -133,9 +145,9 @@ CobroParcialCompuesto? componerCobroParcial({
   var acumulado = arrastre;
   if (meta > _redondear2(arrastre)) {
     var n = 0;
-    while (n < filasFifo.length && acumulado < meta) {
-      cubiertas.add(filasFifo[n]);
-      acumulado += filasFifo[n].monto;
+    while (n < filas.length && acumulado < meta) {
+      cubiertas.add(filas[n]);
+      acumulado += filas[n].monto;
       n++;
     }
     // G#4 (auditoría Hy4): cierre de neteo. Si fuera del
@@ -148,15 +160,15 @@ CobroParcialCompuesto? componerCobroParcial({
     // sigue consumiendo hasta cubrir el monto otra vez;
     // la pareja venta+reverso siempre viaja junta.
     var extendido = true;
-    while (extendido && n < filasFifo.length) {
+    while (extendido && n < filas.length) {
       extendido = false;
       final idsConsumidos = <int>{
         for (final f in cubiertas)
           if (f.tabla == 'servicio_ventas') f.id,
       };
       var hasta = -1;
-      for (var i = n; i < filasFifo.length; i++) {
-        final f = filasFifo[i];
+      for (var i = n; i < filas.length; i++) {
+        final f = filas[i];
         if (f.tabla == 'servicio_ventas' &&
             f.reversoDe != null &&
             idsConsumidos.contains(f.reversoDe)) {
@@ -176,8 +188,8 @@ CobroParcialCompuesto? componerCobroParcial({
             if (f.tabla == 'servicio_ventas' && f.reversoDe != null)
               f.reversoDe!,
         };
-        for (var i = n; i < filasFifo.length; i++) {
-          final f = filasFifo[i];
+        for (var i = n; i < filas.length; i++) {
+          final f = filas[i];
           if (f.tabla == 'servicio_ventas' &&
               f.reversoDe == null &&
               ventasDeReversosConsumidos.contains(f.id)) {
@@ -188,15 +200,15 @@ CobroParcialCompuesto? componerCobroParcial({
       }
       if (hasta >= 0) {
         while (n <= hasta) {
-          cubiertas.add(filasFifo[n]);
-          acumulado += filasFifo[n].monto;
+          cubiertas.add(filas[n]);
+          acumulado += filas[n].monto;
           n++;
         }
         extendido = true;
       }
-      while (acumulado < meta && n < filasFifo.length) {
-        cubiertas.add(filasFifo[n]);
-        acumulado += filasFifo[n].monto;
+      while (acumulado < meta && n < filas.length) {
+        cubiertas.add(filas[n]);
+        acumulado += filas[n].monto;
         n++;
         extendido = true;
       }

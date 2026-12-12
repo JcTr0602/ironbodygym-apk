@@ -171,6 +171,23 @@ void main() {
     });
   });
 
+  group('DIN2-5-24 · la foto duplicada no compone dos veces',
+      () {
+    test('la misma (tabla,id) dos veces suma una sola y '
+        'viaja una sola en opIds', () {
+      FilaCobro f(int id, double m) => FilaCobro(
+          tabla: 'pagos', id: id, monto: m, fecha: DateTime(2026, 12, 1));
+      final r = componerCobroParcial(
+          filasFifo: [f(1, 500), f(1, 500), f(2, 500)],
+          arrastre: 0,
+          monto: 1000);
+      expect(r, isNotNull);
+      expect(r!.opIds['pagos'], [1, 2]);
+      expect(r.montoEsperado, 1000);
+      expect(r.nuevoArrastre, 0);
+    });
+  });
+
   group('DIN2-5-07 · pareja venta/reverso en las dos '
       'direcciones', () {
     test('reverso consumido arrastra a su venta posterior: '
