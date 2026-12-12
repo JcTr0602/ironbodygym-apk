@@ -306,8 +306,12 @@ String palabraEstadoDeshacer(EstadoDeshacerConfirmacion e) => switch (e) {
         'La ventana para deshacer venció: el cobro sigue '
             'su curso y cualquier corrección es del dueño.',
       EstadoDeshacerConfirmacion.fueraDeCola =>
-        'El cobro ya subió: cualquier corrección posterior '
-            'es solo del dueño.',
+        // DIN2-5-10 (1.49): sin fila en la cola NO es un
+        // acuse del servidor — la op pudo aplicarse y salir
+        // de la cola, pero esta pantalla no lo comprobó
+        // contra el servidor: se dice lo que se sabe.
+        'El cobro ya no está en la cola de este teléfono: '
+            'cualquier corrección posterior es solo del dueño.',
       EstadoDeshacerConfirmacion.sinComprobar =>
         'No se pudo comprobar si el cobro ya subió.',
     };
@@ -1069,8 +1073,11 @@ class _ConfirmacionOperacionScreenState
                             const Padding(
                               padding: EdgeInsets.symmetric(horizontal: 48),
                               child: Text(
-                                'El cobro ya subió: cualquier corrección posterior '
-                                'es solo del dueño.',
+                                // DIN2-5-10: misma honestidad
+                                // que la palabra de la máquina.
+                                'El cobro ya no está en la cola de '
+                                'este teléfono: cualquier corrección '
+                                'posterior es solo del dueño.',
                                 textAlign: TextAlign.center,
                                 style: AppTexto.metadato,
                               ),
