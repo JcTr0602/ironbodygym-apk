@@ -643,12 +643,34 @@ class _HubTurnosScreenState extends State<HubTurnosScreen> {
   /// del hub: la misma resolución única de la hoja del día
   /// (P-GES-59) — para hoy, la compuesta en _cargar; para
   /// otro día, el resolvedor sobre sus filas crudas.
+  // 1.49 (A9d-03): la cobertura de un día se memoriza por
+  // iso mientras no cambien los insumos cargados (antes
+  // cada build de la semana resolvía los 7 días y cada
+  // resolución re-escaneaba las aperturas del espejo).
+  final Map<String, CoberturaDiaTurno> _coberturaCache = {};
+  Object? _coberturaCachePatron;
+  Object? _coberturaCacheExcepciones;
+  Object? _coberturaCacheCierres;
+  Object? _coberturaCacheAperturas;
+
   CoberturaDiaTurno _coberturaDe(DateTime dia) {
     final iso = isoFechaTurno(dia);
     if (iso == isoFechaTurno(_hoy) && _coberturaHoy != null) {
       return _coberturaHoy!;
     }
-    return resolverCoberturaDia(
+    if (!identical(_coberturaCachePatron, _patron) ||
+        !identical(_coberturaCacheExcepciones, _excepciones) ||
+        !identical(_coberturaCacheCierres, _cierres) ||
+        !identical(_coberturaCacheAperturas, _aperturasEspejo)) {
+      _coberturaCache.clear();
+      _coberturaCachePatron = _patron;
+      _coberturaCacheExcepciones = _excepciones;
+      _coberturaCacheCierres = _cierres;
+      _coberturaCacheAperturas = _aperturasEspejo;
+    }
+    final enCache = _coberturaCache[iso];
+    if (enCache != null) return enCache;
+    final resuelta = resolverCoberturaDia(
       fecha: dia,
       patron: _patron,
       excepciones: _excepciones,
@@ -659,6 +681,8 @@ class _HubTurnosScreenState extends State<HubTurnosScreen> {
       ],
       cierres: _cierres,
     );
+    _coberturaCache[iso] = resuelta;
+    return resuelta;
   }
 
   /// F3B-16 (1.48): la semana en FILAS DE DÍA — sustituye
