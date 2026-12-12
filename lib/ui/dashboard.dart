@@ -1065,29 +1065,42 @@ class _DashboardScreenState extends State<DashboardScreen> {
     );
   }
 
+  /// 1.49 (A7b-08): la columna icono+título+MontoAnimado+
+  /// CUP que _tarjetaSimple y _segmentoIngreso armaban
+  /// cada una por su cuenta: un solo cuerpo, con los
+  /// colores que cada envolvente decide.
+  Widget _columnaMonto(String titulo, double valor, IconData icono,
+      {required Color colorMonto, required Color colorIcono}) {
+    return Column(
+      children: [
+        Icon(icono, color: colorIcono, size: 24),
+        const SizedBox(height: AppEspacio.sm),
+        Text(titulo,
+            style: AppTexto.metadato
+                .copyWith(color: AppColores.textoSecundario(context))),
+        const SizedBox(height: 2),
+        MontoAnimado(
+            valor: valor,
+            formato: fmtMonto,
+            style: AppTexto.metrica.copyWith(color: colorMonto)),
+        Text('CUP',
+            // 1.36 (136-306): la unidad de la cifra
+            // principal es texto operativo: no va a 11.
+            style: AppTexto.etiqueta
+                .copyWith(color: AppColores.textoSecundario(context))),
+      ],
+    );
+  }
+
   /// Tarjeta simple de monto para la vista del entrenador.
   Widget _tarjetaSimple(String titulo, double valor, IconData icono) {
     return Expanded(
       child: Tarjeta(
-        padding:
-            const EdgeInsets.symmetric(vertical: AppEspacio.lg, horizontal: AppEspacio.sm),
-        child: Column(
-          children: [
-            Icon(icono, color: AppColores.textoSecundario(context), size: 24),
-            const SizedBox(height: AppEspacio.sm),
-            Text(titulo,
-                style: AppTexto.metadato.copyWith(color: AppColores.textoSecundario(context))),
-            const SizedBox(height: 2),
-            MontoAnimado(
-                valor: valor,
-                formato: fmtMonto,
-                style: AppTexto.metrica.copyWith(color: naranja)),
-            Text('CUP',
-                // 1.36 (136-306): la unidad de la cifra
-                // principal es texto operativo: no va a 11.
-                style: AppTexto.etiqueta.copyWith(color: AppColores.textoSecundario(context))),
-          ],
-        ),
+        padding: const EdgeInsets.symmetric(
+            vertical: AppEspacio.lg, horizontal: AppEspacio.sm),
+        child: _columnaMonto(titulo, valor, icono,
+            colorMonto: naranja,
+            colorIcono: AppColores.textoSecundario(context)),
       ),
     );
   }
@@ -1144,31 +1157,13 @@ class _DashboardScreenState extends State<DashboardScreen> {
               : null,
           padding: const EdgeInsets.symmetric(
               vertical: AppEspacio.lg, horizontal: AppEspacio.sm),
-          child: Column(
-            children: [
-              Icon(icono,
-                  color: encendida
-                      ? AppColores.naranja
-                      : AppColores.textoSecundario(context),
-                  size: 24),
-              const SizedBox(height: AppEspacio.sm),
-              Text(titulo,
-                  style: AppTexto.metadato.copyWith(
-                      color: AppColores.textoSecundario(context))),
-              const SizedBox(height: 2),
-              MontoAnimado(
-                  valor: valor,
-                  formato: fmtMonto,
-                  style: AppTexto.metrica.copyWith(
-                      color: encendida
-                          ? AppColores.naranja
-                          : AppColores.texto(context))),
-              Text('CUP',
-                  // 1.36 (136-306): texto operativo, no a 11.
-                  style: AppTexto.etiqueta.copyWith(
-                      color: AppColores.textoSecundario(context))),
-            ],
-          ),
+          child: _columnaMonto(titulo, valor, icono,
+              colorMonto: encendida
+                  ? AppColores.naranja
+                  : AppColores.texto(context),
+              colorIcono: encendida
+                  ? AppColores.naranja
+                  : AppColores.textoSecundario(context)),
         ),
       ),
     );
