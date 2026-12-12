@@ -2226,6 +2226,15 @@ class _FichaScreenState extends State<FichaScreen> {
       }
       await _cargar();
       if (!mounted) return;
+      // 1.50 (A6a-29): si la recarga quedó en error, NO se
+      // compara ni se anuncia «Datos al día con el servidor»:
+      // la ficha está en error y el verde sería falso.
+      if (_errorCargaFicha) {
+        mostrarSnack(context,
+            'La verificación bajó los datos, pero la ficha no se pudo recargar. Revisa el aviso de error de la ficha.',
+            significado: SignificadoChip.error);
+        return;
+      }
       final despues = _c;
       // Comparar campos clave — 1.25 T117 (F1-42): el
       // aviso nombra las ETIQUETAS de la ficha, no las
