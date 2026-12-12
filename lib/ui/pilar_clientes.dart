@@ -240,16 +240,38 @@ class _PilarClientesState extends State<PilarClientes> {
   /// lenta anterior no pisa la cifra fresca.
   int _genUrgencia = 0;
 
+  // 1.50 (A7c-06): coalescencia de ráfagas del conteo —
+  // si ya hay uno en vuelo, los disparos nuevos se anotan
+  // y al terminar corre UNA pasada más (la final manda);
+  // antes cada idle/segmento/destino lanzaba su lectura.
+  bool _conteoUrgenciaEnCurso = false;
+  bool _conteoUrgenciaPendiente = false;
+
   Future<void> _contarUrgencia() async {
-    final gen = ++_genUrgencia;
+    if (_conteoUrgenciaEnCurso) {
+      _conteoUrgenciaPendiente = true;
+      return;
+    }
+    _conteoUrgenciaEnCurso = true;
     try {
-      final n = await conteoInsigniaVencimientos();
-      if (mounted && gen == _genUrgencia) {
-        setState(() => _urgenciaVenc = n);
-      }
-    } catch (_) {
-      // Sin lectura, sin insignia: el segmento no afirma
-      // una cifra que no pudo comprobar.
+      do {
+        _conteoUrgenciaPendiente = false;
+        final gen = ++_genUrgencia;
+        try {
+          final n = await conteoInsigniaVencimientos();
+          // 1.50 (A7c-06): sin cambio de cifra no hay
+          // setState — el pilar no se reconstruye por un
+          // conteo que confirma el número ya pintado.
+          if (mounted && gen == _genUrgencia && n != _urgenciaVenc) {
+            setState(() => _urgenciaVenc = n);
+          }
+        } catch (_) {
+          // Sin lectura, sin insignia: el segmento no afirma
+          // una cifra que no pudo comprobar.
+        }
+      } while (_conteoUrgenciaPendiente && mounted);
+    } finally {
+      _conteoUrgenciaEnCurso = false;
     }
   }
 
