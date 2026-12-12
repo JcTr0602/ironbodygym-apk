@@ -2824,6 +2824,22 @@ Future<double> pendienteEntregaUsd(int? telegramId,
     // 1.15-turnos (#7): igual que en CUP, la cola es de su dueño.
     if (op['telegram_id'] != telegramId) continue;
     if (uuidsEspejo.contains('${op['op_uuid']}')) continue; // B-03
+    // 1.50 (A3a-17): la guarda D-02 de la gemela CUP — un fiado
+    // USD ya saldado en el espejo no se cuenta dos veces hasta
+    // el pull (la venta ya entró por el bucle de espejo).
+    if ('${op['tipo']}' == 'saldar_fiado_suplemento') {
+      Map<String, dynamic>? payloadSaldo;
+      try {
+        payloadSaldo = jsonDecode(op['payload'] as String)
+            as Map<String, dynamic>;
+      } catch (_) {
+        payloadSaldo = null;
+      }
+      if (payloadSaldo != null &&
+          await _fiadoDeOpYaSaldadoEnEspejo(payloadSaldo)) {
+        continue;
+      }
+    }
     total += _montoUsdOp(op);
   }
   // 1.38 (recogida USD): el libro C1 en USD también resta,
@@ -5601,7 +5617,9 @@ Future<List<Map<String, dynamic>>> comparativaEntrenadores(
   for (final v in await LocalDb.instance
       .ventasSuplementosPorFiltro(fechaPrefijo: prefijo)) {
     if (mesHabanaDe(v['fecha']) != prefijo) continue;
-    if (v['anulada'] == 1 || v['anulada'] == true) continue;
+    // 1.50 (A3a-18): predicado canónico de anulada (también
+    // cubre `anulado` y estado 'anulada', no solo `anulada`).
+    if (esVentaSuplementoAnulada(v)) continue;
     // FIN-13 de Argón (1.20): un fiado sin saldar no es dinero
     // cobrado — el resto de negocio.dart lo excluye de los
     // totales (ventasSuplementosCup/Usd); la comparativa igual.
@@ -7148,6 +7166,9 @@ Future<(double, double)> miTurnoHoy(int? telegramId, {String? fecha}) async {
   }
   for (final v in await ventasSuplementosCup()) {
     notaUuid(v);
+    // 1.50 (A3a-18): una venta anulada no es cobrado del turno
+    // (guarda canónica, como en el resto de lectores).
+    if (esVentaSuplementoAnulada(v)) continue;
     if (LocalDb.normalizarTelegramId(v['registrado_por']) == telegramId &&
         fechaNegocioHabana(v['fecha']) == hoy) {
       cobrado += totalVentaCup(v);
