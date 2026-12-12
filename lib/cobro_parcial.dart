@@ -164,6 +164,28 @@ CobroParcialCompuesto? componerCobroParcial({
           break;
         }
       }
+      // DIN2-5-07 (1.49): el caso INVERSO de G#4 — un
+      // reverso YA consumido en el prefijo cuya VENTA quedó
+      // fuera (orden no cronológico en la foto): cerrar sin
+      // la venta deja la venta huérfana en la foto y podría
+      // recogerse después por segunda vez, sin su reverso.
+      // La pareja viaja junta en las dos direcciones.
+      if (hasta < 0) {
+        final ventasDeReversosConsumidos = <int>{
+          for (final f in cubiertas)
+            if (f.tabla == 'servicio_ventas' && f.reversoDe != null)
+              f.reversoDe!,
+        };
+        for (var i = n; i < filasFifo.length; i++) {
+          final f = filasFifo[i];
+          if (f.tabla == 'servicio_ventas' &&
+              f.reversoDe == null &&
+              ventasDeReversosConsumidos.contains(f.id)) {
+            hasta = i;
+            break;
+          }
+        }
+      }
       if (hasta >= 0) {
         while (n <= hasta) {
           cubiertas.add(filasFifo[n]);

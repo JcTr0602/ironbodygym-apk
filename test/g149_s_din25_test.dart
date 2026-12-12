@@ -171,6 +171,41 @@ void main() {
     });
   });
 
+  group('DIN2-5-07 · pareja venta/reverso en las dos '
+      'direcciones', () {
+    test('reverso consumido arrastra a su venta posterior: '
+        'la pareja viaja junta', () {
+      // Foto desordenada: el reverso (-600) sale ANTES que
+      // su venta (600). El monto cubre el reverso y la
+      // primera fila; sin la cura, la venta quedaba huérfana
+      // y recogible después sin su reverso.
+      final filas = [
+        FilaCobro(
+            tabla: 'servicio_ventas',
+            id: 50,
+            monto: -600,
+            fecha: DateTime(2026, 12, 1),
+            reversoDe: 40),
+        FilaCobro(
+            tabla: 'pagos',
+            id: 1,
+            monto: 1000,
+            fecha: DateTime(2026, 12, 1)),
+        FilaCobro(
+            tabla: 'servicio_ventas',
+            id: 40,
+            monto: 600,
+            fecha: DateTime(2026, 12, 2)),
+      ];
+      final r = componerCobroParcial(
+          filasFifo: filas, arrastre: 0, monto: 400);
+      expect(r, isNotNull);
+      expect(r!.opIds['servicio_ventas'], containsAll([50, 40]),
+          reason: 'venta y reverso viajan juntos');
+      expect(r.opIds['pagos'], [1]);
+    });
+  });
+
   group('DIN2-5-05 · el compositor no compone con cifras no '
       'finitas', () {
     FilaCobro fila(int id, double monto) => FilaCobro(
