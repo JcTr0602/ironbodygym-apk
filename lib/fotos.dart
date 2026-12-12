@@ -128,9 +128,14 @@ DateTime Function() relojMonotonico() {
 /// `clientes/<id>/<uuid>_original.jpg` ↔ `..._display.jpg`
 /// ↔ `..._thumb.jpg` (la extensión se conserva: las
 /// hermanas con otra extensión no se adivinan).
+final _reVarianteRuta =
+    RegExp(r'_(original|display|thumb)(\.[a-z0-9]+)$');
+final _reNoAlfanumerico = RegExp(r'[^a-zA-Z0-9]');
+final _reExtFoto = RegExp(r'\.(jpg|jpeg|png|webp)$');
+final _reSufijoVariante = RegExp(r'_(display|original|thumb)$');
+
 String? rutaConVariante(String ruta, String variante) {
-  final m = RegExp(r'_(original|display|thumb)(\.[a-z0-9]+)$')
-      .firstMatch(ruta.toLowerCase());
+  final m = _reVarianteRuta.firstMatch(ruta.toLowerCase());
   if (m == null || m.group(1) == variante) return null;
   final corte = ruta.length - m.group(0)!.length;
   return '${ruta.substring(0, corte)}_$variante${m.group(2)}';
@@ -593,7 +598,7 @@ class FotoCache {
   }
 
   String _nombreArchivo(String storagePath) =>
-      storagePath.replaceAll(RegExp(r'[^a-zA-Z0-9]'), '_');
+      storagePath.replaceAll(_reNoAlfanumerico, '_');
 
   /// v1.3.3: extrae la extensión real del storagePath (.webp, .png).
   /// Por defecto .jpg para rutas sin extensión reconocible.
@@ -1001,8 +1006,8 @@ class FotoCache {
   static bool _esVarianteDeLaMismaFoto(String a, String b) {
     String raiz(String p) {
       var s = p.toLowerCase();
-      s = s.replaceFirst(RegExp(r'\.(jpg|jpeg|png|webp)$'), '');
-      s = s.replaceFirst(RegExp(r'_(display|original|thumb)$'), '');
+      s = s.replaceFirst(_reExtFoto, '');
+      s = s.replaceFirst(_reSufijoVariante, '');
       return s;
     }
 

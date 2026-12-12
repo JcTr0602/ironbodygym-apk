@@ -8,6 +8,12 @@ import 'package:flutter/services.dart';
 
 import 'perfil.dart';
 
+/// 1.49 S-A3 (A3c-05): RegExp compartidos del módulo — antes
+/// se construían dentro de las funciones, por fila/mes/ruta.
+final _reZonaIso = RegExp(r'(Z|[+-]\d{2}:?\d{2})$', caseSensitive: false);
+final _reFechaIso10 = RegExp(r'^\d{4}-\d{2}-\d{2}$');
+final _reMesIso = RegExp(r'^\d{4}-\d{2}$');
+
 /// "hace 5 min", "hace 2 h", "hace 3 d", o "ahora mismo".
 /// Argón P1#4 (auditoría sync 2026-10-29): la diferencia se calcula
 /// contra ahoraHabana() y la fecha se pasa por aHabana() si viene
@@ -161,7 +167,7 @@ DateTime? parseParedHabana(String? iso) {
   if (s.isEmpty) return null;
   final d = DateTime.tryParse(s);
   if (d == null) return null;
-  final conZona = RegExp(r'(Z|[+-]\d{2}:?\d{2})$', caseSensitive: false)
+  final conZona = _reZonaIso
       .hasMatch(s.replaceAll(' ', ''));
   return conZona ? aHabana(d) : d;
 }
@@ -354,7 +360,7 @@ DateTime? fechaIsoEstricta(String? iso) {
   final s = iso.trim();
   if (s.length < 10) return null;
   final frente = s.substring(0, 10);
-  if (!RegExp(r'^\d{4}-\d{2}-\d{2}$').hasMatch(frente)) return null;
+  if (!_reFechaIso10.hasMatch(frente)) return null;
   final y = int.parse(frente.substring(0, 4));
   final m = int.parse(frente.substring(5, 7));
   final d = int.parse(frente.substring(8, 10));
@@ -385,7 +391,7 @@ String fechaNegocioHabana(dynamic cruda) {
   final s = '${cruda ?? ''}'.trim();
   if (s.length < 10) return '';
   final frente = s.substring(0, 10);
-  if (!RegExp(r'^\d{4}-\d{2}-\d{2}$').hasMatch(frente)) return '';
+  if (!_reFechaIso10.hasMatch(frente)) return '';
   // 1.28 (M1-A10): la fecha ESCRITA debe existir en el
   // calendario. Sin zona, '2026-02-31' se devolvía tal cual;
   // con zona, DateTime.tryParse la normalizaba a otro día:
@@ -402,7 +408,7 @@ String fechaNegocioHabana(dynamic cruda) {
   // ¿Trae designador de zona (Z o ±hh:mm al final)? Solo
   // entonces es un instante convertible; sin zona, la fecha
   // escrita ya es la de negocio.
-  final conZona = RegExp(r'(Z|[+-]\d{2}:?\d{2})$', caseSensitive: false)
+  final conZona = _reZonaIso
       .hasMatch(s);
   if (!conZona) return frente;
   final dt = DateTime.tryParse(s);
@@ -436,7 +442,7 @@ String mesSiguiente(String mes) {
   // a enero del año siguiente. Ahora: formato estricto y mes
   // real; si no, se devuelve la entrada SIN tocar (no se
   // inventa un mes ni se lanza).
-  if (!RegExp(r'^\d{4}-\d{2}$').hasMatch(mes)) return mes;
+  if (!_reMesIso.hasMatch(mes)) return mes;
   final y = int.parse(mes.substring(0, 4));
   final m = int.parse(mes.substring(5, 7));
   if (m < 1 || m > 12) return mes;
@@ -464,7 +470,7 @@ String? mesHabanaDe(dynamic v) {
   // cálculos del mes agrupaban contra un mes que no existe.
   String? prefijoValido() {
     final p = s.substring(0, 7);
-    if (!RegExp(r'^\d{4}-\d{2}$').hasMatch(p)) return null;
+    if (!_reMesIso.hasMatch(p)) return null;
     final m = int.parse(p.substring(5, 7));
     return (m >= 1 && m <= 12) ? p : null;
   }
