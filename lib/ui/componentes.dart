@@ -933,10 +933,16 @@ class Tarjeta extends StatelessWidget {
     // 1 = tarjeta), con su equivalente en oscuro.
     // 1.36 H-B1 (136-423): en alto contraste la tarjeta es
     // plana del todo — también sin sombra.
-    final sombra = altoContraste ||
-            AppElevacion.sombra(context, 1).isEmpty
+    // 1.49 (A7d-12): la sombra se pide UNA vez (antes
+    // AppElevacion.sombra se evaluaba dos veces por
+    // build en la misma expresión) y el color resuelto
+    // de la superficie es uno solo para las dos ramas.
+    final sombras = AppElevacion.sombra(context, 1);
+    final sombra = altoContraste || sombras.isEmpty
         ? const BoxShadow(color: Colors.transparent)
-        : AppElevacion.sombra(context, 1).first;
+        : sombras.first;
+    final colorFinal =
+        color ?? colorTema ?? AppColores.superficie(context);
     final lineaLuz = oscuro && !altoContraste
         ? Positioned(
             top: 0,
@@ -956,7 +962,7 @@ class Tarjeta extends StatelessWidget {
     if (onTap == null) {
       return Container(
         decoration: BoxDecoration(
-          color: color ?? colorTema ?? AppColores.superficie(context),
+          color: colorFinal,
           borderRadius: radio,
           border: Border.all(
               color: colorBorde ?? AppColores.bordeTarjeta(context)),
@@ -997,7 +1003,7 @@ class Tarjeta extends StatelessWidget {
         boxShadow: [sombra],
       ),
       child: Material(
-        color: color ?? colorTema ?? AppColores.superficie(context),
+        color: colorFinal,
         borderRadius: radio,
         // 1.48 (F2S-06): el contenido se RECORTA al radio
         // — un hijo recto ya no pinta sobre las esquinas.
