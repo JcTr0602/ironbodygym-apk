@@ -23,4 +23,13 @@ void main() {
     expect(i, greaterThanOrEqualTo(0));
     expect(j, greaterThan(i));
   });
+
+  test('A5e-18: _errorCarga guarda el diagnóstico, no un bool', () {
+    expect(_src, contains('String? _errorCarga;'));
+    expect(_src, isNot(contains('bool _errorCarga')));
+    expect(_src, contains('mensajeErrorAmable(e)'));
+    expect(_src, contains('detalle: _errorCarga,'));
+    expect(_src,
+        isNot(contains('Revisa la conexión o vuelve a intentarlo.')));
+  });
 }

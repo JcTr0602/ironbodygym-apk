@@ -12,6 +12,7 @@ import 'app_bar.dart';
 import 'componentes.dart';
 import 'diseno.dart';
 import '../app_log.dart';
+import '../errores_sync.dart';
 
 class ReporteMensualDiariosScreen extends StatefulWidget {
   const ReporteMensualDiariosScreen({super.key});
@@ -36,7 +37,10 @@ class _ReporteMensualDiariosScreenState
   Map<String, dynamic> _datos = {};
   // 1.39 G-A-46: la última carga falló — el build pinta
   // el error, no «Total del mes: 0 CUP · 0 días».
-  bool _errorCarga = false;
+  // 1.50 (A5e-18): guarda el DIAGNÓSTICO, no un bool — la
+  // lectura es de la BD local y el «Revisa la conexión…»
+  // fijo era mentira para un fallo de SQLite del teléfono.
+  String? _errorCarga;
   // 1.50 (A5e-15): token de generación de la carga — una
   // respuesta lenta del mes anterior no se pinta bajo el
   // rótulo del mes nuevo.
@@ -68,8 +72,11 @@ class _ReporteMensualDiariosScreenState
       AppLog.error('ui', 'carga_fallo', d: '$e');
       // 1.39 G-A-46: y se VE (espejo de comparativa_mensual).
       // A5e-15: solo si esta carga sigue vigente.
+      // A5e-18: con el diagnóstico real de la lectura local.
       if (mounted && gen == _genCarga) {
-        setState(() => _errorCarga = true);
+        setState(() => _errorCarga =
+            'No se pudieron leer los pagos diarios guardados '
+            'en este teléfono: ${mensajeErrorAmable(e)}');
       }
     } finally {
       if (mounted && gen == _genCarga && _cargando) {
@@ -95,7 +102,7 @@ class _ReporteMensualDiariosScreenState
     if (mounted && gen == _genCarga) {
       setState(() {
         _datos = datos;
-        _errorCarga = false;
+        _errorCarga = null;
         _cargando = false;
       });
     }
@@ -359,10 +366,11 @@ class _ReporteMensualDiariosScreenState
           ? const EstadoCargando(texto: 'Cargando pagos diarios…')
           // 1.39 G-A-46: espejo de comparativa_mensual:355 —
           // error con reintento antes de los totales en cero.
-          : _errorCarga
+          // A5e-18: el detalle es el diagnóstico guardado.
+          : _errorCarga != null
               ? EstadoError(
                   titulo: 'No se pudo cargar el reporte',
-                  detalle: 'Revisa la conexión o vuelve a intentarlo.',
+                  detalle: _errorCarga,
                   onReintentar: _cargar,
                 )
               : ListView(
