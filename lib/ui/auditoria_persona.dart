@@ -219,6 +219,28 @@ class _AuditoriaPersonaScreenState extends State<AuditoriaPersonaScreen> {
   /// misma regla de ampliación por unión que el río — si la
   /// ventana crece, solo se re-lee pagos por la unión; si se
   /// estrecha, no se toca nada.
+  /// A10-17·n: la unión de ventanas (si la pedida cabe en
+  /// la cubierta, null; si no, la unión a leer), en un solo
+  /// sitio: la base y el río comparten la misma regla.
+  ({String desde, String hasta})? _unionVentana(
+      String desdeIso, String hastaIso,
+      String? cubiertoDesde, String? cubiertoHasta) {
+    final cubierto = cubiertoDesde != null &&
+        desdeIso.compareTo(cubiertoDesde) >= 0 &&
+        hastaIso.compareTo(cubiertoHasta!) <= 0;
+    if (cubierto) return null;
+    return (
+      desde: (cubiertoDesde == null ||
+              desdeIso.compareTo(cubiertoDesde) < 0)
+          ? desdeIso
+          : cubiertoDesde,
+      hasta: (cubiertoHasta == null ||
+              hastaIso.compareTo(cubiertoHasta) > 0)
+          ? hastaIso
+          : cubiertoHasta,
+    );
+  }
+
   Future<void> _asegurarBase(String desdeIso, String hastaIso) async {
     final db = LocalDb.instance;
     if (!_baseLista) {
@@ -238,18 +260,11 @@ class _AuditoriaPersonaScreenState extends State<AuditoriaPersonaScreen> {
       _ventasServBase = espejos[4];
       _baseLista = true;
     }
-    final cubierto = _pagosDesdeIso != null &&
-        desdeIso.compareTo(_pagosDesdeIso!) >= 0 &&
-        hastaIso.compareTo(_pagosHastaIso!) <= 0;
-    if (cubierto) return;
-    final nuevoDesde = (_pagosDesdeIso == null ||
-            desdeIso.compareTo(_pagosDesdeIso!) < 0)
-        ? desdeIso
-        : _pagosDesdeIso!;
-    final nuevoHasta = (_pagosHastaIso == null ||
-            hastaIso.compareTo(_pagosHastaIso!) > 0)
-        ? hastaIso
-        : _pagosHastaIso!;
+    final union =
+        _unionVentana(desdeIso, hastaIso, _pagosDesdeIso, _pagosHastaIso);
+    if (union == null) return;
+    final nuevoDesde = union.desde;
+    final nuevoHasta = union.hasta;
     // La ventana de LECTURA se ensancha ±1 día: mirrorPorFecha
     // filtra fino por día de negocio (Habana) y la auditoría
     // por el día crudo del texto (_enPeriodo); con el ensanche,
@@ -267,18 +282,11 @@ class _AuditoriaPersonaScreenState extends State<AuditoriaPersonaScreen> {
   /// Cambiar de persona nunca pasa por aquí con recarga:
   /// la ventana no cambia al cambiar de persona.
   Future<void> _asegurarRio(String desdeIso, String hastaIso) async {
-    final cubierto = _rioDesdeIso != null &&
-        desdeIso.compareTo(_rioDesdeIso!) >= 0 &&
-        hastaIso.compareTo(_rioHastaIso!) <= 0;
-    if (cubierto) return;
-    final nuevoDesde = (_rioDesdeIso == null ||
-            desdeIso.compareTo(_rioDesdeIso!) < 0)
-        ? desdeIso
-        : _rioDesdeIso!;
-    final nuevoHasta = (_rioHastaIso == null ||
-            hastaIso.compareTo(_rioHastaIso!) > 0)
-        ? hastaIso
-        : _rioHastaIso!;
+    final union =
+        _unionVentana(desdeIso, hastaIso, _rioDesdeIso, _rioHastaIso);
+    if (union == null) return;
+    final nuevoDesde = union.desde;
+    final nuevoHasta = union.hasta;
     _rio = await LocalDb.instance
         .opsEntreFechas(nuevoDesde, nuevoHasta);
     _rioDesdeIso = nuevoDesde;
@@ -305,8 +313,12 @@ class _AuditoriaPersonaScreenState extends State<AuditoriaPersonaScreen> {
       final per = _periodo();
       final desdeIso = isoFechaTurno(per.desde);
       final hastaIso = isoFechaTurno(per.hasta);
-      await _asegurarBase(desdeIso, hastaIso);
-      await _asegurarRio(desdeIso, hastaIso);
+      // A10-05·n: base y río son lecturas independientes:
+      // se aseguran en paralelo, no en serie.
+      await Future.wait([
+        _asegurarBase(desdeIso, hastaIso),
+        _asegurarRio(desdeIso, hastaIso),
+      ]);
       final ajustes = _ajustesBase;
       final aperturas = _aperturasBase;
       final cierres = _cierresBase;
