@@ -219,7 +219,9 @@ bool esClienteEliminado(Map<String, dynamic> c) =>
 /// O su `pagado_hasta` no ha vencido a [hoyIso] ('YYYY-MM-DD').
 bool accesoEfectivoVigente(Map<String, dynamic> c, String hoyIso) {
   if (esCuentaCasa(c)) return true;
-  final ph = c['pagado_hasta'] as String?;
+  // 1.50 (A3a-20): lectura tolerante única (pagadoHastaTexto),
+  // sin cast duro — un pagado_hasta no-texto no tumba la lista.
+  final ph = pagadoHastaTexto(c['pagado_hasta']);
   return ph != null && ph.compareTo(hoyIso) >= 0;
 }
 
@@ -628,7 +630,7 @@ Future<List<Map<String, dynamic>>> vencenHoy(
           !esCuentaCasa(c) &&
           !esClienteDePrueba(c) &&
           !_enPausa(c, congelados) &&
-          (c['pagado_hasta'] as String?) == hoy)
+          (pagadoHastaTexto(c['pagado_hasta'])) == hoy)
       .toList();
   if (ordenar) res.sort(compararPorNombre);
   return res;
@@ -661,7 +663,7 @@ Future<List<Map<String, dynamic>>> atrasados(
       if (esCuentaCasa(c)) return false;
       if (esClienteDePrueba(c)) return false;
       if (_enPausa(c, congelados)) return false;
-      final ph = c['pagado_hasta'] as String?;
+      final ph = pagadoHastaTexto(c['pagado_hasta']);
       return ph != null && ph.compareTo(limite) < 0;
     }).toList();
   } else {
@@ -669,7 +671,7 @@ Future<List<Map<String, dynamic>>> atrasados(
       if (esCuentaCasa(c)) return false;
       if (esClienteDePrueba(c)) return false;
       if (_enPausa(c, congelados)) return false;
-      final ph = c['pagado_hasta'] as String?;
+      final ph = pagadoHastaTexto(c['pagado_hasta']);
       return ph == null ||
           (ph.compareTo(hoy) < 0 && ph.compareTo(limite) >= 0);
     }).toList();
@@ -2708,7 +2710,7 @@ Future<double> pendienteEntrega(int? telegramId,
     if (cubiertos.contains('servicio_ventas:${v['id']}')) continue;
     if (resp == telegramId &&
         (v['metodo'] as String?) == 'efectivo' &&
-        (v['casa'] as num?)?.toInt() != 1 &&
+        LocalDb.intTol(v['casa']) != 1 &&
         esPendiente(v['entregado'])) {
       total += ((v['precio_unitario'] as num?)?.toDouble() ?? 0) *
           ((v['cantidad'] as num?)?.toDouble() ?? 0);
@@ -3447,7 +3449,7 @@ Future<({double cup, double usd})> _pendienteArqueoCrudo(
     }
     if (cubiertos.contains('servicio_ventas:${v['id']}')) continue;
     if ((v['metodo'] as String?) == 'efectivo' &&
-        (v['casa'] as num?)?.toInt() != 1 &&
+        LocalDb.intTol(v['casa']) != 1 &&
         esPendiente(v['entregado'])) {
       cup += ((v['precio_unitario'] as num?)?.toDouble() ?? 0) *
           ((v['cantidad'] as num?)?.toDouble() ?? 0);
@@ -3708,7 +3710,7 @@ Future<List<FilaCobro>> filasPendientesCupFifo(int telegramId) async {
       continue;
     }
     if ((v['metodo'] as String?) == 'efectivo' &&
-        (v['casa'] as num?)?.toInt() != 1 &&
+        LocalDb.intTol(v['casa']) != 1 &&
         esPendiente(v['entregado'])) {
       final id = (v['id'] as num?)?.toInt();
       if (id != null) {
@@ -3895,7 +3897,7 @@ Future<Map<String, List<int>>> idsPendienteArqueo(int? telegramId,
         continue;
       }
       if ((v['metodo'] as String?) == 'efectivo' &&
-          (v['casa'] as num?)?.toInt() != 1 &&
+          LocalDb.intTol(v['casa']) != 1 &&
           esPendiente(v['entregado'])) {
         final id = (v['id'] as num?)?.toInt();
         if (id != null) res['servicio_ventas']!.add(id);
@@ -5696,7 +5698,7 @@ Future<List<Map<String, dynamic>>> comparativaEntrenadores(
     // −1 extra volvía el reverso positivo y la dosis revertida
     // aportaba el doble en vez de cero.
     f['dosis_n'] = (f['dosis_n'] as int) + cant;
-    if ((s['casa'] as num?)?.toInt() != 1) {
+    if (LocalDb.intTol(s['casa']) != 1) {
       f['dosis_monto'] = (f['dosis_monto'] as double) + monto;
     }
   }
@@ -5879,7 +5881,7 @@ String textoEstadoCuenta({
     if ('${s['tipo']}' != 'agua_suelta') {
       dosis += (s['cantidad'] as num?)?.toInt() ?? 0;
     }
-    if ((s['casa'] as num?)?.toInt() != 1) {
+    if (LocalDb.intTol(s['casa']) != 1) {
       importeServ +=
           ((s['precio_unitario'] as num?)?.toDouble() ?? 0) *
               ((s['cantidad'] as num?)?.toDouble() ?? 0);
@@ -7496,7 +7498,7 @@ Future<
     if (cubiertos.contains('servicio_ventas:${v['id']}')) continue;
     if (resp == telegramId &&
         (v['metodo'] as String?) == 'efectivo' &&
-        (v['casa'] as num?)?.toInt() != 1 &&
+        LocalDb.intTol(v['casa']) != 1 &&
         esPendiente(v['entregado'])) {
       servicios.add(v);
     }
@@ -8529,7 +8531,7 @@ Future<List<Map<String, dynamic>>> detallePendienteEntrenador(
     if (liquidados.contains('servicio_ventas:${s['id']}')) continue;
     if (cubiertosLibro.contains('servicio_ventas:${s['id']}')) continue;
     if ('${s['metodo']}' != 'efectivo') continue;
-    if (((s['casa'] as num?)?.toInt() ?? 0) == 1) continue;
+    if ((LocalDb.intTol(s['casa']) ?? 0) == 1) continue;
     final resp =
         LocalDb.normalizarTelegramId(s['responsable_efectivo_id']) ??
             LocalDb.normalizarTelegramId(s['registrado_por']);
@@ -8692,7 +8694,7 @@ Future<List<Map<String, dynamic>>> pagosPendientesDetalle(
       .servicioVentasPorFiltro(metodo: 'efectivo')) {
     if (!esPendiente(s['entregado'])) continue;
     if ('${s['metodo']}' != 'efectivo') continue;
-    if (((s['casa'] as num?)?.toInt() ?? 0) == 1) continue;
+    if ((LocalDb.intTol(s['casa']) ?? 0) == 1) continue;
     final tid =
         LocalDb.normalizarTelegramId(s['responsable_efectivo_id']) ??
             LocalDb.normalizarTelegramId(s['registrado_por']);
@@ -8867,7 +8869,9 @@ Future<Map<String, List<int>>> confirmarEntregaPorIds({
       (data) =>
           esPendiente(data['entregado']) &&
           '${data['metodo'] ?? 'efectivo'}' == 'efectivo' &&
-          ((data['casa'] as num?)?.toInt() ?? 0) != 1);
+          // 1.50 (A3a-20): intTol — un casa bool/texto ya no
+          // lanza TypeError y descarta servicios válidos.
+          (LocalDb.intTol(data['casa']) ?? 0) != 1);
   await d.transaction((txn) async {
     if (suplementoIds.isNotEmpty) {
       final noCup = <int>{};
@@ -9203,7 +9207,7 @@ Future<List<Map<String, dynamic>>> pendientePorEntrenador(
       .servicioVentasPorFiltro(metodo: 'efectivo')) {
     if (!esPendiente(v['entregado'])) continue;
     if ('${v['metodo']}' != 'efectivo') continue;
-    if (((v['casa'] as num?)?.toInt() ?? 0) == 1) continue;
+    if ((LocalDb.intTol(v['casa']) ?? 0) == 1) continue;
     final tid =
         LocalDb.normalizarTelegramId(v['responsable_efectivo_id']) ??
             LocalDb.normalizarTelegramId(v['registrado_por']);
@@ -9382,7 +9386,7 @@ Future<
     if ((v['reverso_de'] as num?) != null) continue;
     final idServ = (v['id'] as num?)?.toInt();
     if (idServ != null && reversadasServ.contains(idServ)) continue;
-    if ((v['casa'] as num?)?.toInt() == 1) continue;
+    if (LocalDb.intTol(v['casa']) == 1) continue;
     servicios += ((v['precio_unitario'] as num?)?.toDouble() ?? 0) *
         ((v['cantidad'] as num?)?.toInt() ?? 0);
     n++;
@@ -9443,7 +9447,7 @@ Future<
     // Yunque de cambios 1.31 (M1): el pausado no vence hoy
     // ni está por vencer en el Dashboard (YB-FLU-01).
     if (_enPausa(c, congelados)) continue;
-    final ph = c['pagado_hasta'] as String?;
+    final ph = pagadoHastaTexto(c['pagado_hasta']);
     if (ph == null) continue;
     if (ph == hoy) {
       vencenHoy.add(c);
@@ -9762,7 +9766,7 @@ Future<({List<int> pagos, List<int> diarios, List<int> suplementos,
       metodo: 'efectivo', responsableId: trainerId)) {
     if (!esPendiente(v['entregado'])) continue;
     if ('${v['metodo']}' != 'efectivo') continue;
-    if (((v['casa'] as num?)?.toInt() ?? 0) == 1) continue;
+    if ((LocalDb.intTol(v['casa']) ?? 0) == 1) continue;
     final tid =
         LocalDb.normalizarTelegramId(v['responsable_efectivo_id']) ??
             LocalDb.normalizarTelegramId(v['registrado_por']);
@@ -11151,7 +11155,7 @@ Future<int> morosos() async {
     if (esClienteDePrueba(cl)) continue;
     // Yunque B (YB-FLU-01): en pausa no es moroso.
     if (_enPausa(cl, congelados)) continue;
-    final ph = cl['pagado_hasta'] as String?;
+    final ph = pagadoHastaTexto(cl['pagado_hasta']);
     if (ph == null || ph.compareTo(hoy) < 0) c++;
   }
   return c;
@@ -11175,7 +11179,7 @@ Future<({int activos, int morosos})> resumenActivosMorosos() async {
     // Yunque B (YB-FLU-01): en pausa no es moroso (sí sigue
     // contando como activo: la pausa no lo da de baja).
     if (_enPausa(cl, congelados)) continue;
-    final ph = cl['pagado_hasta'] as String?;
+    final ph = pagadoHastaTexto(cl['pagado_hasta']);
     // X3-02: el mismo predicado que morosos() — el
     // nunca-pagado (pagado_hasta NULL) también es moroso.
     if (ph == null || ph.compareTo(hoy) < 0) mor++;
@@ -11614,7 +11618,7 @@ Future<Map<String, double>> cobradoHoyPorMetodo(
       if (resp != soloTelegramId) continue;
     }
     if (fechaNegocioHabana(v['fecha']) != hoy) continue;
-    if ((v['casa'] as num?)?.toInt() == 1) continue;
+    if (LocalDb.intTol(v['casa']) == 1) continue;
     // 1.39 (Hydrogen H1-03): la misma exclusión del nº 86
     // en el espejo de servicios (la fila siempre trae su
     // cliente); sin banderas el conjunto está vacío.
