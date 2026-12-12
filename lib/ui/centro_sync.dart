@@ -933,14 +933,13 @@ class _DetalleCorridaSyncScreenState extends State<DetalleCorridaSyncScreen> {
   // con alguna, el vacío no se atribuye a la corrida.
   int _lecturasFallidas = 0;
 
-  // P-GES-13 (1.48): carga single-flight con generación y
-  // último dato bueno POR FUENTE: una recarga que falla en
-  // una fuente conserva su foto anterior (con su hora en
-  // _horaFoto) y lo declara en la sección «Necesita
-  // atención», en vez de sustituirla por un vacío.
-  Future<void>? _cargaEnVuelo;
-  int _generacionCarga = 0;
-  DateTime? _horaFoto;
+  // 1.49 (A1-07·d): esta pantalla NO declara ya los campos
+  // de la garantía P-GES-13 (_cargaEnVuelo/_generacionCarga/
+  // _horaFoto): los declaraba con el comentario de la
+  // pantalla principal pero su _cargar() no los usaba —
+  // una garantía fantasma que parecía cubrir el detalle y
+  // no cubría nada. La carga del detalle es la de abajo,
+  // sin single-flight, y se dice tal cual.
 
   @override
   void initState() {
