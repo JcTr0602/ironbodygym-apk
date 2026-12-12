@@ -13391,13 +13391,17 @@ class SyncEngine {
       // misma escala propia), no contra un watermark
       // 'incidencias_mirror' que nadie escribe (siempre 0:
       // la rápida se habría degradado a completa siempre).
-      final wmPropiaF21 = local == 'incidencias_mirror'
-          ? await _db.getWatermarkTabla('incidencias')
-          : await _db.getWatermarkTabla(local);
+      // 1.49 (A1-07·c): el watermark propio solo se lee si
+      // puede USARSE (hay corte rápido y la tabla es de
+      // secuencia propia); antes se leía para TODAS las
+      // tablas de la pasada, incluidas las ajenas y las de
+      // pasada completa, y se desechaba.
       if (desdeSeqF21 != null &&
-          tablasConSecuenciaPropia.contains(local) &&
-          desdeSeqF21 > wmPropiaF21) {
-        desdeSeqF21 = null;
+          tablasConSecuenciaPropia.contains(local)) {
+        final wmPropiaF21 = local == 'incidencias_mirror'
+            ? await _db.getWatermarkTabla('incidencias')
+            : await _db.getWatermarkTabla(local);
+        if (desdeSeqF21 > wmPropiaF21) desdeSeqF21 = null;
       }
       final r = await _verificarTablaManifiesto(entry.key, local, nBuckets,
           desdeSeq: desdeSeqF21);
