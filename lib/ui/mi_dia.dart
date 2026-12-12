@@ -877,6 +877,12 @@ class _MiDiaScreenState extends State<MiDiaScreen> {
   }
 
   Widget _contenidoHoy() {
+    // 1.49 (A7c-05): la suma de la lista visible se
+    // calcula UNA vez por build — el héroe la plegaba
+    // dos veces (en su condición y en su texto) en cada
+    // reconstrucción.
+    final sumaLista = _cobrados.fold<double>(
+        0, (a, c) => a + (c['monto'] as double));
     return ListView(
       padding: const EdgeInsets.all(AppEspacio.lg),
       children: [
@@ -921,16 +927,9 @@ class _MiDiaScreenState extends State<MiDiaScreen> {
                         // la lista visible no coinciden (cobros
                         // en cola aún sin reflejar), la diferencia
                         // se NOMBRA en el héroe, no se esconde.
-                        if ((_totalHoy -
-                                    _cobrados.fold<double>(
-                                        0,
-                                        (a, c) =>
-                                            a +
-                                            (c['monto'] as double)))
-                                .abs() >
-                            0.009)
+                        if ((_totalHoy - sumaLista).abs() > 0.009)
                           Text(
-                              'Incluye ${fmtMonto(_totalHoy - _cobrados.fold<double>(0, (a, c) => a + (c['monto'] as double)))} CUP '
+                              'Incluye ${fmtMonto(_totalHoy - sumaLista)} CUP '
                               'de cobros aún sin reflejar en la lista de abajo.',
                               style: AppTexto.minuscula.copyWith(
                                   color: Colors.white,
