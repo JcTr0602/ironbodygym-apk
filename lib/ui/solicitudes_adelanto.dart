@@ -575,6 +575,36 @@ class _SolicitudesAdelantoScreenState
 /// el destino es Nómina (el radio «Pendiente a entregar» se
 /// deshabilita y el destino vuelve a nómina al elegirla).
 /// Devuelve la elección o null si se cancela.
+/// 1.49 (A9f-11): el resumen de TRES líneas de la solicitud
+/// (nombre, importe y lo que pidió), ÚNICO: lo pintaban
+/// copiado los diálogos de aprobar (B-08) y de rechazar
+/// (B-09).
+class _ResumenSolicitudAdelanto extends StatelessWidget {
+  final SolicitudAdelanto solicitud;
+  const _ResumenSolicitudAdelanto({required this.solicitud});
+
+  @override
+  Widget build(BuildContext context) {
+    final s = solicitud;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          s.entrenadorNombre ?? s.entrenador ?? 'Entrenador',
+          style: AppTexto.subtitulo,
+        ),
+        const SizedBox(height: AppEspacio.xs),
+        Text('${fmtMonto(s.monto)} CUP', style: AppTexto.cuerpo),
+        if (s.motivo.isNotEmpty) ...[
+          const SizedBox(height: AppEspacio.xs),
+          Text('Pidió: «${s.motivo}»', style: AppTexto.cuerpo),
+        ],
+      ],
+    );
+  }
+}
+
 class _DialogoAprobarAdelanto extends StatefulWidget {
   final SolicitudAdelanto solicitud;
   const _DialogoAprobarAdelanto({required this.solicitud});
@@ -629,16 +659,7 @@ class _DialogoAprobarAdelantoState
           children: [
             // P-GES-87 (B-08): resumen por líneas — nombre,
             // importe SOLO en su línea y lo que pidió.
-            Text(
-              s.entrenadorNombre ?? s.entrenador ?? 'Entrenador',
-              style: AppTexto.subtitulo,
-            ),
-            const SizedBox(height: AppEspacio.xs),
-            Text('${fmtMonto(s.monto)} CUP', style: AppTexto.cuerpo),
-            if (s.motivo.isNotEmpty) ...[
-              const SizedBox(height: AppEspacio.xs),
-              Text('Pidió: «${s.motivo}»', style: AppTexto.cuerpo),
-            ],
+            _ResumenSolicitudAdelanto(solicitud: s),
             const SizedBox(height: AppEspacio.lg),
             const Text('¿Cómo se paga?',
                 style: AppTexto.subtitulo),
@@ -779,16 +800,7 @@ class _DialogoRechazarAdelantoState
         children: [
           // P-GES-87 (B-09): el mismo resumen del diálogo de
           // aprobación — la solicitud DELANTE al rechazar.
-          Text(
-            s.entrenadorNombre ?? s.entrenador ?? 'Entrenador',
-            style: AppTexto.subtitulo,
-          ),
-          const SizedBox(height: AppEspacio.xs),
-          Text('${fmtMonto(s.monto)} CUP', style: AppTexto.cuerpo),
-          if (s.motivo.isNotEmpty) ...[
-            const SizedBox(height: AppEspacio.xs),
-            Text('Pidió: «${s.motivo}»', style: AppTexto.cuerpo),
-          ],
+          _ResumenSolicitudAdelanto(solicitud: s),
           const SizedBox(height: AppEspacio.lg),
           TextField(
             controller: _motivoCtrl,
