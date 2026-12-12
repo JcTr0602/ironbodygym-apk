@@ -34,6 +34,12 @@ class ResumenDineroTresColumnas extends StatelessWidget {
   final String etiquetaEntregado;
   final String etiquetaQueda;
 
+  /// 1.50 (A5c-18, ADJ-150-09): el campo de entregado está
+  /// vacío o es inválido — no hay cifra que resumir: las
+  /// columnas Entregado/Queda pintan «—» y jamás un
+  /// «Completo» falso calculado contra el esperado.
+  final bool entregadoSinDato;
+
   const ResumenDineroTresColumnas({
     super.key,
     required this.esperado,
@@ -43,6 +49,7 @@ class ResumenDineroTresColumnas extends StatelessWidget {
     this.etiquetaEsperado = 'Esperado',
     this.etiquetaEntregado = 'Entregado',
     this.etiquetaQueda = 'Queda',
+    this.entregadoSinDato = false,
   });
 
   Widget _columna(String etiqueta, String valor, {bool manda = false}) {
@@ -66,21 +73,29 @@ class ResumenDineroTresColumnas extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final completo = queda <= 0.01;
+    final completo = !entregadoSinDato && queda <= 0.01;
     return Semantics(
-      label: '$etiquetaEsperado: ${fmtMonto(esperado)} $moneda. '
-          '$etiquetaEntregado: ${fmtMonto(entregado)} $moneda. '
-          '${completo ? 'Completo' : '$etiquetaQueda: ${fmtMonto(queda)} $moneda'}',
+      label: entregadoSinDato
+          ? '$etiquetaEsperado: ${fmtMonto(esperado)} $moneda. '
+              '$etiquetaEntregado: sin importe escrito.'
+          : '$etiquetaEsperado: ${fmtMonto(esperado)} $moneda. '
+              '$etiquetaEntregado: ${fmtMonto(entregado)} $moneda. '
+              '${completo ? 'Completo' : '$etiquetaQueda: ${fmtMonto(queda)} $moneda'}',
       child: Tarjeta(
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             _columna(etiquetaEsperado, '${fmtMonto(esperado)} $moneda'),
-            _columna(etiquetaEntregado, '${fmtMonto(entregado)} $moneda'),
+            _columna(etiquetaEntregado,
+                entregadoSinDato ? '—' : '${fmtMonto(entregado)} $moneda'),
             _columna(
               etiquetaQueda,
-              completo ? 'Completo' : '${fmtMonto(queda)} $moneda',
-              manda: !completo,
+              entregadoSinDato
+                  ? '—'
+                  : completo
+                      ? 'Completo'
+                      : '${fmtMonto(queda)} $moneda',
+              manda: !completo && !entregadoSinDato,
             ),
           ],
         ),

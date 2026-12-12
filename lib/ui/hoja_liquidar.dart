@@ -387,9 +387,17 @@ class _HojaLiquidarState extends State<HojaLiquidar> {
     // silencio vía un parseo distinto del de _liquidar:
     // parseMontoEditable devuelve null y SOLO entonces se
     // usa el esperado como foto neutra del resumen).
-    final entregadoTecleado =
-        parseMontoEditable(_entregadoCtrl.text) ?? _esperado;
-    final parcial = !_cargando && entregadoTecleado < _esperado - 0.01;
+    // 1.50 (A5c-18, ADJ-150-09): campo vacío o inválido ya
+    // NO cae al esperado — el resumen pinta «—» en
+    // Entregado/Queda y nunca un «Completo» falso sin
+    // haber contado nada (_liquidar ya impedía enviarlo;
+    // esto es la veracidad del preview).
+    final entregadoParseado = parseMontoEditable(_entregadoCtrl.text);
+    final entregadoSinDato = entregadoParseado == null;
+    final entregadoTecleado = entregadoParseado ?? 0;
+    final parcial = !_cargando &&
+        !entregadoSinDato &&
+        entregadoTecleado < _esperado - 0.01;
     // 1.30 (D3, UI130-15): la hoja compone HojaAccion (asa,
     // cabecera y pie fijo de la casa); la superficie y el
     // radio los da el bottomSheetTheme. El monto pasa por
@@ -479,6 +487,7 @@ class _HojaLiquidarState extends State<HojaLiquidar> {
                     queda: (_esperado - entregadoTecleado)
                         .clamp(0, double.infinity),
                     moneda: _moneda,
+                    entregadoSinDato: entregadoSinDato,
                   ),
                   const SizedBox(height: AppEspacio.sm),
                 ],
