@@ -123,6 +123,18 @@ class PreviewCobroScreen extends StatefulWidget {
 class _PreviewCobroScreenState extends State<PreviewCobroScreen> {
   var _confirmado = false;
 
+  // 1.50 A5b-23: guarda ÚNICA de cierre — Confirmar ya la
+  // tenía (_confirmado); Cambiar y Cancelar hacían pop sin
+  // marca y un doble toque podía cerrar también la ruta
+  // llamadora en mitad del flujo de cobro.
+  var _cerrando = false;
+
+  void _cerrar(String resultado) {
+    if (_cerrando) return;
+    _cerrando = true;
+    Navigator.of(context).pop(resultado);
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -214,7 +226,7 @@ class _PreviewCobroScreenState extends State<PreviewCobroScreen> {
                           ? null
                           : () {
                               setState(() => _confirmado = true);
-                              Navigator.of(context).pop('confirmar');
+                              _cerrar('confirmar');
                             },
                     ),
                   ),
@@ -226,8 +238,7 @@ class _PreviewCobroScreenState extends State<PreviewCobroScreen> {
                     SizedBox(
                       width: double.infinity,
                       child: OutlinedButton(
-                        onPressed: () =>
-                            Navigator.of(context).pop('cambiar'),
+                        onPressed: () => _cerrar('cambiar'),
                         child: const Text('Cambiar período o método'),
                       ),
                     ),
@@ -240,8 +251,7 @@ class _PreviewCobroScreenState extends State<PreviewCobroScreen> {
                   SizedBox(
                     width: double.infinity,
                     child: TextButton(
-                      onPressed: () =>
-                          Navigator.of(context).pop('cancelar'),
+                      onPressed: () => _cerrar('cancelar'),
                       child: const Text('Cancelar'),
                     ),
                   ),
