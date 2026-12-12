@@ -624,7 +624,11 @@ class _CumpleanosScreenState extends State<CumpleanosScreen>
       // PERSISTENTE con reintentar (antes un snack que se
       // borraba solo y la felicitación se perdía de vista).
       if (mounted) {
-        await _dialogoErrorWhatsApp(nombre, () => _felicitar(c));
+        // 1.50 (A6c-38): el reintento va DIRECTO al flujo —
+        // por _felicitar rebotaba en la guarda, porque el
+        // id sigue en _felicitando hasta que ESTE flujo
+        // termine (el diálogo se espera dentro de él).
+        await _dialogoErrorWhatsApp(nombre, () => _felicitarFlujo(c));
       }
       return;
     }
