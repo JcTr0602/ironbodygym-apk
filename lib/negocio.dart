@@ -236,6 +236,17 @@ bool accesoEfectivoVigente(Map<String, dynamic> c, String hoyIso) {
 /// sobre él en el hilo UI. La vía rápida FTS trae solo las filas pedidas
 /// por id; la tolerancia a typos corre en un isolate sobre candidatos
 /// acotados (misma inicial que algún token de la búsqueda).
+
+/// 1.50 (A3a-27): «activo» para las vías de [buscarClientes]
+/// con la regla de mirrorPorEstado que la vía de carnet ya
+/// aplica vía _activos(): estado 'activo' O estado ausente
+/// (legado sin estado = activo). Antes, teléfono/FTS/typos
+/// exigían el literal y un cliente legado sin estado era
+/// visible en listas pero invisible al buscar (riesgo de
+/// duplicado al inscribir).
+bool _esActivoBuscable(Map<String, dynamic> c) =>
+    c['estado'] == 'activo' || c['estado'] == null;
+
 Future<List<Map<String, dynamic>>> buscarClientes(String q) async {
   final nq = _norm(q);
   if (nq.isEmpty) return [];
@@ -275,7 +286,7 @@ Future<List<Map<String, dynamic>>> buscarClientes(String q) async {
     // no cambia). Antes, teclear el número de un protegido en el
     // Directorio confirmaba a qué cliente pertenece.
     final porTel = porId.values
-        .where((c) => c['estado'] == 'activo' && !esVistaProtegida(c))
+        .where((c) => _esActivoBuscable(c) && !esVistaProtegida(c))
         .toList();
     if (porTel.isNotEmpty) {
       porTel.sort(compararPorNombre);
@@ -312,7 +323,7 @@ Future<List<Map<String, dynamic>>> buscarClientes(String q) async {
   final resultado = <Map<String, dynamic>>[];
   for (final id in ftsIds) {
     final c = porId[id];
-    if (c != null && c['estado'] == 'activo') {
+    if (c != null && _esActivoBuscable(c)) {
       resultado.add(c);
       vistos.add(id);
     }
@@ -343,7 +354,7 @@ Future<List<Map<String, dynamic>>> buscarClientes(String q) async {
   final rankeados = await compute(_typoFallbackAislado, {
     'candidatos': [
       for (final id in nuevosIds)
-        if (porId[id] != null && porId[id]!['estado'] == 'activo')
+        if (porId[id] != null && _esActivoBuscable(porId[id]!))
           {
             'id': id,
             'nombre': '${porId[id]!['nombre']}',
@@ -358,7 +369,7 @@ Future<List<Map<String, dynamic>>> buscarClientes(String q) async {
     for (final id in rankeados) porId[id],
   ]
       .whereType<Map<String, dynamic>>()
-      .where((c) => c['estado'] == 'activo')
+      .where((c) => _esActivoBuscable(c))
       // C-1 + 1.39 (G1-01): la tolerancia a typos también es vía
       // por nombre: el protegido no entra por ella NUNCA para un
       // no-dueño, sea la consulta numérica, mixta o de nombre.
