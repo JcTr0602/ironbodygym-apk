@@ -429,15 +429,27 @@ class _ConfirmacionOperacionScreenState
     await _verificarDeshacer();
   }
 
+  // DIN2-5-07 (b) (1.49): vuelo único de «Recuperar» — la
+  // capa de negocio ya es idempotente, pero el doble toque
+  // producía un «No se pudo recuperar» falso tras recuperar
+  // bien con el primer toque.
+  bool _recuperando = false;
+
   Future<void> _recuperar() async {
-    final r = await restaurarUltimaOpDeshecha();
-    if (!mounted) return;
-    if (r.ok) {
-      Navigator.of(context).pop('recuperado');
-    } else {
-      mostrarSnack(context,
-          'No se pudo recuperar ${r.objetivo.isEmpty ? 'la operación' : r.objetivo}.',
-          significado: SignificadoChip.error);
+    if (_recuperando) return;
+    _recuperando = true;
+    try {
+      final r = await restaurarUltimaOpDeshecha();
+      if (!mounted) return;
+      if (r.ok) {
+        Navigator.of(context).pop('recuperado');
+      } else {
+        mostrarSnack(context,
+            'No se pudo recuperar ${r.objetivo.isEmpty ? 'la operación' : r.objetivo}.',
+            significado: SignificadoChip.error);
+      }
+    } finally {
+      _recuperando = false;
     }
   }
 
