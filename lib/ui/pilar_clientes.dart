@@ -240,6 +240,9 @@ class _PilarClientesState extends State<PilarClientes> {
   /// lenta anterior no pisa la cifra fresca.
   int _genUrgencia = 0;
 
+  // 1.50 (A7c-19): candado de la puerta «Inscribir» del pilar.
+  bool _inscribirEnCurso = false;
+
   // 1.50 (A7c-06): coalescencia de ráfagas del conteo —
   // si ya hay uno en vuelo, los disparos nuevos se anotan
   // y al terminar corre UNA pasada más (la final manda);
@@ -449,11 +452,22 @@ class _PilarClientesState extends State<PilarClientes> {
           esDueno: widget.esDueno,
           plegadas: _accionesPlegadas,
           onInscribir: () async {
-            if (await permisoOperativoOkConRefresco(
-                context,
-                () => PermisosEntrenador().canInscribirClientes,
-                'inscribir clientes')) {
-              _ir(const InscribirScreen());
+            // 1.50 (A7c-19): candado de reentrada antes del
+            // await del permiso y mounted antes de navegar —
+            // un doble toque ya no empuja InscribirScreen
+            // dos veces ni usa el context tras dispose.
+            if (_inscribirEnCurso) return;
+            _inscribirEnCurso = true;
+            try {
+              if (await permisoOperativoOkConRefresco(
+                  context,
+                  () => PermisosEntrenador().canInscribirClientes,
+                  'inscribir clientes')) {
+                if (!mounted) return;
+                _ir(const InscribirScreen());
+              }
+            } finally {
+              _inscribirEnCurso = false;
             }
           },
           onAcceso: () => _ir(const ControlAccesoScreen()),
