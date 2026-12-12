@@ -197,10 +197,10 @@ class _MiTurnoScreenState extends State<MiTurnoScreen> {
     // detallePendiente (su cuarta lista, con el mismo filtro);
     // aquí solo se anotan sus uuids para el cruce de la cola.
     final sup = pSup;
-    for (final v in sup) {
-      final u = '${v['op_uuid'] ?? ''}'.trim();
-      if (u.isNotEmpty) uuidsEspejo.add(u);
-    }
+    // 1.49 (A9d-14): los uuids de suplementos YA entran en
+    // uuidsEspejo por la comprensión de arriba (pSup es una
+    // de sus fuentes): el bucle que los re-añadía era
+    // trabajo repetido sin efecto.
     // 1.22 T-02: arrastre vigente (liquidación parcial CUP) con
     // su fecha: entra como línea del desglose por día.
     var arrastreCup = 0.0;
