@@ -180,6 +180,7 @@ class AccesoCliente {
 }
 
 class AccesoAppCache {
+  StreamSubscription<dynamic>? _subSesion;
   AccesoAppCache._() {
     // Yunque B (YB-SER-04): al perderse la sesión por
     // CUALQUIER vía (vencimiento incluido, no solo el
@@ -200,7 +201,8 @@ class AccesoAppCache {
     // previa que perder.
     var huboSesion = false;
     try {
-      Supabase.instance.client.auth.onAuthStateChange.listen((d) {
+      _subSesion =
+          Supabase.instance.client.auth.onAuthStateChange.listen((d) {
         if (d.session != null) {
           huboSesion = true;
         } else if (huboSesion) {
@@ -214,6 +216,13 @@ class AccesoAppCache {
     }
   }
   static final AccesoAppCache instance = AccesoAppCache._();
+
+  /// Cierre ordenado (A10-15·a): cancela la suscripción de
+  /// sesión. Solo para tests/cierre de la app.
+  Future<void> cerrar() async {
+    await _subSesion?.cancel();
+    _subSesion = null;
+  }
 
   Map<int, AccesoCliente>? _porCliente;
 
