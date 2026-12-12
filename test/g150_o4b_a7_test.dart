@@ -430,7 +430,9 @@ void main() {
         'IconoSyncCabecera no monta RotationTransition con '
         'el movimiento reducido aunque la fase sea de subida',
         (tester) async {
-      final flujo = StreamController<SyncStatus>();
+      // Broadcast: el widget escucha el flujo dos veces
+      // (su listener de giro y el StreamBuilder).
+      final flujo = StreamController<SyncStatus>.broadcast();
       addTearDown(flujo.close);
       await tester.pumpWidget(MaterialApp(
         home: MediaQuery(
