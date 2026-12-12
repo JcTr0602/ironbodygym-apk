@@ -32,4 +32,19 @@ void main() {
         contains(
             'if (mounted && gen == _genCarga && _cargando)'));
   });
+
+  test('A5d-23: el banner de foto vieja mira diarios/servicios/USD',
+      () {
+    expect(_src, contains('_diarios.isNotEmpty ||'));
+    expect(_src, contains('_servicios.isNotEmpty ||'));
+    expect(_src, contains('_suplementos.isNotEmpty ||'));
+    expect(_src, contains('_totalUsd > 0))'));
+  });
+
+  test('A5d-23: EstadoError solo sin ningún dato en pantalla', () {
+    expect(_src, contains('_diarios.isEmpty &&'));
+    expect(_src, contains('_servicios.isEmpty &&'));
+    expect(_src, contains('_suplementos.isEmpty &&'));
+    expect(_src, contains('_totalUsd <= 0'));
+  });
 }

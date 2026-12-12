@@ -1482,9 +1482,18 @@ class _PendienteScreenState extends State<PendienteScreen> {
           // refresco roto, la foto se declara RANCIA con su
           // hora — cobros y reclamaciones no se deciden
           // sobre un pendiente que ya cambió sin saberlo.
+          // 1.50 (A5d-23, ADJ-150-09 acotada): la foto vieja se
+          // declara si queda CUALQUIER dato en pantalla — también
+          // diarios/servicios/suplementos/USD, no solo la lista
+          // del dueño y los mensuales del entrenador.
           if (_falloCarga &&
               !_cargando &&
-              (_entrenadores.isNotEmpty || _mens.isNotEmpty))
+              (_entrenadores.isNotEmpty ||
+                  _mens.isNotEmpty ||
+                  _diarios.isNotEmpty ||
+                  _servicios.isNotEmpty ||
+                  _suplementos.isNotEmpty ||
+                  _totalUsd > 0))
             Padding(
               padding: const EdgeInsets.fromLTRB(AppEspacio.lg,
                   AppEspacio.sm, AppEspacio.lg, 0),
@@ -1522,9 +1531,16 @@ class _PendienteScreenState extends State<PendienteScreen> {
                   // 136-679: fallo sin datos = error con
                   // reintento, nunca la calma de «nada
                   // pendiente» sobre una lectura rota.
+                  // A5d-23: el error completo solo sustituye la
+                  // pantalla si NO queda ningún dato que enseñar
+                  // (diarios/servicios/suplementos/USD incluidos).
                   : _falloCarga &&
                           _entrenadores.isEmpty &&
-                          _mens.isEmpty
+                          _mens.isEmpty &&
+                          _diarios.isEmpty &&
+                          _servicios.isEmpty &&
+                          _suplementos.isEmpty &&
+                          _totalUsd <= 0
                       ? EstadoError(
                           titulo: 'No se pudo cargar el pendiente',
                           onReintentar: _cargar,
