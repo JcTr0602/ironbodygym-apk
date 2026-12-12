@@ -406,7 +406,20 @@ class AvisosActividad {
       if (!esAdmin) {
         duenoDeCliente = {};
         try {
-          for (final c in await _db.allMirror('clientes')) {
+          // A10-02·b: solo los clientes citados en los pagos
+          // de la corrida, por ids (antes: padrón completo).
+          final ids = <int>{};
+          for (final e in autores.entries) {
+            final cubo = e.value as Map<String, dynamic>;
+            for (final p in (cubo['pagos'] as List<dynamic>? ?? const [])) {
+              if (p is Map) {
+                final n = (p['c'] as num?)?.toInt() ??
+                    int.tryParse('${p['c'] ?? ''}');
+                if (n != null) ids.add(n);
+              }
+            }
+          }
+          for (final c in await _db.mirrorPorIds('clientes', ids.toList())) {
             duenoDeCliente['${c['id']}'] =
                 LocalDb.normalizarTelegramId(c['registrado_por']);
           }
