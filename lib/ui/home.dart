@@ -1140,11 +1140,13 @@ class _HomeScreenState extends State<HomeScreen>
   /// fecha con «Sin turno abierto»: jamás bloquea la
   /// carga ni inventa un nombre.
   Future<String> _computarLineaContexto(
-      Map<String, dynamic>? turnoLocal) async {
+      Map<String, dynamic>? turnoLocal,
+      {Map<String, dynamic>? ajustesPre}) async {
     final ahora = ahoraHabana();
     try {
       final db = LocalDb.instance;
-      final ajustes = await db.getAjustes();
+      // 1.49 (A7a-05): la carga comparte su lectura.
+      final ajustes = ajustesPre ?? await db.getAjustes();
       final patron = parsePatronTurnos(ajustes['horario_turnos']);
       final excepciones =
           parseExcepcionesTurnos(ajustes['horario_excepciones']);
@@ -1537,7 +1539,7 @@ class _HomeScreenState extends State<HomeScreen>
       // locales (la lectura vive en
       // _leerDatosTransferencia: la comparten la carga,
       // la apertura de la puerta y el regreso al pilar).
-      await _leerDatosTransferencia();
+      final ajustesCarga = await _leerDatosTransferencia();
       // VER-5: el veredicto de versión se reevalúa con
       // los ajustes ya frescos de esta carga (defensivo:
       // su fallo no tumba la carga de la principal).
@@ -1551,7 +1553,8 @@ class _HomeScreenState extends State<HomeScreen>
       // (cazado por e1_g1_navegacion_tira: pasa en la base,
       // caía solo con este frente; con la llamada fuera de
       // la cadena de la carga, +4 en ~1 min).
-      unawaited(_evaluarVersionGestion());
+      unawaited(
+          _evaluarVersionGestion(ajustesPre: ajustesCarga));
       // 1.39 (G-F-06): UNA lectura del padrón activo compartida
       // por los cálculos que la aceptan (vencenHoy, atrasados ×2
       // y el anillo de activos), en vez de releerla ~4 veces por
@@ -1732,7 +1735,8 @@ class _HomeScreenState extends State<HomeScreen>
       // 1.35 (UI-23): la línea de contexto se compone con
       // la misma carga (para el dueño también: su turno
       // local es null y manda la resolución del espejo).
-      final lineaContexto = await _computarLineaContexto(turnoAct);
+      final lineaContexto = await _computarLineaContexto(turnoAct,
+          ajustesPre: ajustesCarga);
       // v1.3.3 (Argón): el entrenador ve SU cobrado (filtrado por él e
       // incluye su cola offline), no el global del gym (privacidad y
       // cuadre con MiTurnoScreen). El dueño sigue con el total global.
@@ -2665,7 +2669,13 @@ class _HomeScreenState extends State<HomeScreen>
   /// viejo hasta reabrir la app. Lectura defensiva: si
   /// falla, se conservan los valores anteriores y la
   /// principal carga igual.
-  Future<void> _leerDatosTransferencia() async {
+  /// 1.49 (A7a-05): devuelve los ajustes leídos (o null
+  /// si la lectura falló) para que la carga los comparta
+  /// con el veredicto de versión y la línea de contexto
+  /// en vez de releerlos tres veces por carga; llamada
+  /// sin compartir (la puerta, la apertura del diálogo)
+  /// lee los suyos como siempre.
+  Future<Map<String, dynamic>?> _leerDatosTransferencia() async {
     try {
       final ajPuerta = await LocalDb.instance.getAjustes();
       _datosTransferencia = <String, String>{
@@ -2676,9 +2686,11 @@ class _HomeScreenState extends State<HomeScreen>
       };
       _montoTransferenciaTxt = fmtMonto(
           montoAjusteTolerante(ajPuerta['transferencia']) ?? 2500);
+      return ajPuerta;
     } catch (e) {
       AppLog.error('home', 'cargar_datos_transferencia_fallo',
           d: '$e');
+      return null;
     }
   }
 
@@ -2690,9 +2702,14 @@ class _HomeScreenState extends State<HomeScreen>
   /// principal); si pide aviso y ya hubo una sync en la
   /// sesión, la ventana de una-vez-por-objetivo se
   /// intenta (ella misma decide por su marca).
-  Future<void> _evaluarVersionGestion() async {
+  Future<void> _evaluarVersionGestion(
+      {Map<String, dynamic>? ajustesPre}) async {
     try {
-      final ajustes = await LocalDb.instance.getAjustes();
+      // 1.49 (A7a-05): con ajustesPre (la carga) no se
+      // relee; sin él (las demás llamadas) se lee como
+      // siempre.
+      final ajustes =
+          ajustesPre ?? await LocalDb.instance.getAjustes();
       final instalada = VersionApp.enCache ?? await VersionApp.leer();
       final v = veredictoVersionGestion(
         instaladaCruda: instalada,
