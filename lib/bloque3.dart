@@ -144,12 +144,8 @@ enum EstadoConvertido {
     }
     return (estado: EstadoConvertido.activo, eliminadoEn: null);
   }
-  if (enRegistroEliminados) {
-    return (
-      estado: EstadoConvertido.eliminado,
-      eliminadoEn: fechaRegistroEliminados,
-    );
-  }
+  // A2-12·C: el segundo `if (enRegistroEliminados)` que seguía aquí era
+  // inalcanzable (ese caso ya retornó arriba): eliminado.
   return (estado: EstadoConvertido.sincronizandoFicha, eliminadoEn: null);
 }
 
