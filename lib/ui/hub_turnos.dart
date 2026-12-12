@@ -547,7 +547,12 @@ class _HubTurnosScreenState extends State<HubTurnosScreen> {
     if (fin <= inicio) return const SizedBox.shrink();
     final ahoraMin = _hoy.hour * 60 + _hoy.minute;
 
-    Widget bloque(({int inicio, int fin}) v, String franja) {
+    // 1.49 (A9d-16): el ancho llega por parámetro desde el
+    // LayoutBuilder (antes vivía en un campo del State que
+    // se ASIGNABA durante el build: un rebuild concurrente
+    // podía pintar la franja con el ancho del build
+    // anterior).
+    Widget bloque(({int inicio, int fin}) v, String franja, double ancho) {
       // P-GES-59: la misma cobertura única de _cargar.
       final mostrado = _franjaCobertura(franja).mostrado;
       final color = mostrado != null
@@ -556,8 +561,8 @@ class _HubTurnosScreenState extends State<HubTurnosScreen> {
       final fracIni = (v.inicio - inicio) / (fin - inicio);
       final fracFin = (v.fin - inicio) / (fin - inicio);
       return Positioned(
-        left: fracIni * _anchoLinea,
-        width: (fracFin - fracIni) * _anchoLinea,
+        left: fracIni * ancho,
+        width: (fracFin - fracIni) * ancho,
         top: 0,
         bottom: 0,
         child: Container(
@@ -585,7 +590,6 @@ class _HubTurnosScreenState extends State<HubTurnosScreen> {
         children: [
           LayoutBuilder(
             builder: (context, cons) {
-              _anchoLinea = cons.maxWidth;
               // UI136-08: la franja crece con la escala de
               // letra (a 1,45× el nombre no cabe en 34 dp).
               final escala =
@@ -595,8 +599,8 @@ class _HubTurnosScreenState extends State<HubTurnosScreen> {
                 child: Stack(
                   clipBehavior: Clip.none,
                   children: [
-                    if (vM != null) bloque(vM, 'manana'),
-                    if (vT != null) bloque(vT, 'tarde'),
+                    if (vM != null) bloque(vM, 'manana', cons.maxWidth),
+                    if (vT != null) bloque(vT, 'tarde', cons.maxWidth),
                     if (ahoraMin >= inicio && ahoraMin <= fin)
                       Positioned(
                         left: (ahoraMin - inicio) /
@@ -634,8 +638,6 @@ class _HubTurnosScreenState extends State<HubTurnosScreen> {
       ),
     );
   }
-
-  double _anchoLinea = 0;
 
   /// La cobertura resuelta de UN día para las superficies
   /// del hub: la misma resolución única de la hoja del día
