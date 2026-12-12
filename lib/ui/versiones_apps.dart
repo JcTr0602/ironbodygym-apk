@@ -210,6 +210,11 @@ class _VersionesAppsScreenState extends State<VersionesAppsScreen> {
   /// servidor (VER-1): versión juzgable o vacío; la
   /// fecha de gracia, fecha AAAA-MM-DD o instante ISO.
   Future<void> _guardarUmbrales(String app) async {
+    // A4B-23 (1.49): guarda de curso al entrar — el
+    // botón se deshabilita tras el rebuild, pero un
+    // doble toque en la misma ventana de frame colaba
+    // un segundo guardado completo.
+    if (_guardando[app] == true) return;
     final m = _ctrls[app]!;
     final ultima = m['ultima']!.text.trim();
     final minima = m['minima']!.text.trim();
@@ -249,8 +254,26 @@ class _VersionesAppsScreenState extends State<VersionesAppsScreen> {
       return;
     }
     setState(() => _guardando[app] = true);
+    // A4B-20 (1.49): guardar y recargar son pasos
+    // distintos — si el guardado ya tuvo éxito, un fallo
+    // de la recarga NO se anuncia como «no se pudo
+    // guardar» (falso fallo sobre los umbrales de toda
+    // la flota).
     try {
       await guardarConfigGym(cambios);
+    } catch (e) {
+      AppLog.error('versiones', 'guardar_umbrales_fallo', d: '$e');
+      if (!mounted) return;
+      setState(() {
+        _guardando[app] = false;
+        // F2G-36: el mensaje se distingue y no escupe la
+        // excepción cruda (el detalle queda en el registro).
+        _estadoGuardado[app] =
+            'No se pudo guardar. Revisa la conexión y reinténtalo.';
+      });
+      return;
+    }
+    try {
       final ajustes = await LocalDb.instance.getAjustes();
       if (!mounted) return;
       setState(() {
@@ -262,14 +285,13 @@ class _VersionesAppsScreenState extends State<VersionesAppsScreen> {
       });
       _rellenarCtrls(soloApp: app);
     } catch (e) {
-      AppLog.error('versiones', 'guardar_umbrales_fallo', d: '$e');
+      AppLog.error('versiones', 'recargar_ajustes_fallo', d: '$e');
       if (!mounted) return;
       setState(() {
         _guardando[app] = false;
-        // F2G-36: el mensaje se distingue y no escupe la
-        // excepción cruda (el detalle queda en el registro).
-        _estadoGuardado[app] =
-            'No se pudo guardar. Revisa la conexión y reinténtalo.';
+        _estadoGuardado[app] = 'Guardado. La pantalla no '
+            'pudo recargar los ajustes: sal y vuelve a '
+            'entrar para verlos.';
       });
     }
   }
