@@ -370,10 +370,31 @@ class _InvitadosScreenState extends State<InvitadosScreen> {
       }
     }
     try {
-      final lista = await _svc.listar(filtro: _filtro);
-      final conteos = await _svc.resumen();
-      final locales = await ConversionInvitadoStore().todas();
-      final clientes = await LocalDb.instance.allMirror('clientes');
+      // 1.49 (A9c-03): listar, resumen, conversiones locales
+      // y clientes son independientes: se lanzan JUNTOS en
+      // vez de pagarse en serie antes del primer pintado
+      // fresco (los resultados se consumen en el mismo
+      // orden y con las mismas guardas de generación).
+      final fLista = _svc.listar(filtro: _filtro);
+      final fConteos = _svc.resumen();
+      final fLocales = ConversionInvitadoStore().todas();
+      final lista = await fLista;
+      final conteos = await fConteos;
+      final locales = await fLocales;
+      // 1.49 (A9c-02): los clientes que esta carga consume
+      // son los de la lista (su mapa por id) y las shells
+      // 'eliminado' por sellar: se leen POR IDS (los de las
+      // shells salen de una consulta SQL por estado), no
+      // el espejo entero.
+      final idsShells =
+          await LocalDb.instance.idsClientesPorEstadoJson('eliminado');
+      final idsClientes = <int>{
+        for (final inv in lista)
+          if (inv.clienteId != null) inv.clienteId!,
+        ...idsShells,
+      };
+      final clientes = await LocalDb.instance
+          .mirrorPorIds('clientes', idsClientes.toList());
       // v1.12.0 (B4): fechas de bajas ya registradas + sellar las
       // shells estado='eliminado' que se ven por primera vez (solo
       // las que faltan: INSERT OR IGNORE, sin reescribir fechas).
@@ -3898,9 +3919,12 @@ class _InvitadoDetalleScreenState extends State<InvitadoDetalleScreen> {
       EstadoConvertido? estadoConvertido;
       String? eliminadoEn;
       if (d.convertido && d.clienteId != null) {
-        final clientes = await LocalDb.instance.allMirror('clientes');
+        // 1.49 (A9c-02): la fila del cliente convertido se
+        // lee POR ID (antes el espejo entero para una fila).
+        final filasId = await LocalDb.instance
+            .mirrorPorIds('clientes', [d.clienteId!]);
         Map<String, dynamic>? fila;
-        for (final c in clientes) {
+        for (final c in filasId) {
           if ('${c['id']}' == '${d.clienteId}') {
             fila = c;
             break;
