@@ -135,12 +135,8 @@ class FuenteActualizacionRemota implements FuenteActualizacion {
 
   /// El versionCode instalado según el paquete (la
   /// lectura de la casa, `VersionApp`).
-  static Future<int> _versionCodeInstalado() async {
-    final texto = await VersionApp.leer();
-    final mas = texto.lastIndexOf('+');
-    if (mas >= 0) return int.tryParse(texto.substring(mas + 1)) ?? 0;
-    return 0;
-  }
+  static Future<int> _versionCodeInstalado() =>
+      VersionApp.versionCodeEntero();
 
   /// Parsea el cuerpo de una RPC de manifiesto/renovación:
   /// el JSON de la oferta puede venir directo o envuelto

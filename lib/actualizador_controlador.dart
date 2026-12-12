@@ -268,10 +268,7 @@ class ActualizadorControlador {
   Future<int> versionCodeInstalado() async {
     final info = await puente.infoInstalada();
     if (info?.versionCode != null) return info!.versionCode;
-    final texto = await VersionApp.leer();
-    final mas = texto.lastIndexOf('+');
-    if (mas >= 0) return int.tryParse(texto.substring(mas + 1)) ?? 0;
-    return 0;
+    return VersionApp.versionCodeEntero();
   }
 
   Future<AlmacenActualizacion> _almacenDe(
