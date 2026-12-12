@@ -41,6 +41,7 @@ import '../auth.dart';
 import '../bloque2_resto.dart';
 import '../caja_reglas.dart';
 import '../errores_sync.dart';
+import '../localdb.dart';
 import '../negocio.dart';
 import '../tiempo.dart';
 import 'componentes.dart';
@@ -632,6 +633,17 @@ class _HojaLiquidarArqueoState extends State<HojaLiquidarArqueo> {
         abrirExpediente: abrirExp,
         explicacionExpediente: abrirExp ? _expCtrl.text : null,
       );
+      // DIN2-1-16 (1.49): el resumen se PERSISTE con la
+      // misma clave que usa el Detalle
+      // (resumen_liq_<entrenador>_<moneda>) antes del
+      // pop — antes solo viajaba en el resultado y, si
+      // el proceso moría antes del pop, se perdía y el
+      // Detalle enseñaba la liquidación en cola sin
+      // recibo para enviar/copiar.
+      try {
+        await LocalDb.instance.setMeta(
+            'resumen_liq_${widget.telegramId}_$_moneda', resumen);
+      } catch (_) {}
       if (!mounted) return;
       Navigator.of(context).pop<ResultadoHojaArqueo>((
         modo: ModoHojaArqueo.cierre,
