@@ -178,4 +178,45 @@ void main() {
               'envoltorio Seguro');
     });
   });
+
+  group('A1-13·a · push() captura la marca de sesión DENTRO del '
+      'lock', () {
+    test('sinSesionPush se declara antes del _conLock, se captura '
+        'dentro y el resultado la lee a ella', () {
+      final iPush = sync.indexOf('Future<SyncResultado> push({');
+      final iFin = sync.indexOf('Future<SyncResultado> pull(', iPush);
+      final push = sync.substring(iPush, iFin);
+      final iDecl = push.indexOf('var sinSesionPush = false;');
+      final iLock = push.indexOf('await _conLock(');
+      final iCaptura =
+          push.indexOf('sinSesionPush = _sinSesionEnCorrida;');
+      final iResultado = push.indexOf(
+          'error: sinSesionPush ? mensajeSesionInvalida : null,');
+      expect(iDecl, isNonNegative);
+      expect(iDecl, lessThan(iLock),
+          reason: 'la captura se declara FUERA (antes del lock)');
+      expect(iCaptura, greaterThan(iLock),
+          reason: 'la captura se asigna DENTRO del lock');
+      expect(iCaptura, lessThan(iResultado));
+      expect(iResultado, greaterThan(iLock));
+      // El resultado ya NO lee la bandera viva fuera del lock.
+      expect(
+          push.contains(
+              'error: _sinSesionEnCorrida ? mensajeSesionInvalida'),
+          isFalse,
+          reason: 'el resultado no debe leer _sinSesionEnCorrida '
+              'tras los conteos fuera del lock');
+    });
+
+    test('pull() conserva su patrón sinSesionPull (el espejo)', () {
+      final iPull = sync.indexOf('Future<SyncResultado> pull(');
+      final iRes = sync.indexOf(
+          'error: sinSesionPull ? mensajeSesionInvalida', iPull);
+      expect(iRes, greaterThan(iPull),
+          reason: 'el resultado de pull() lee su captura interna');
+      final c = sync.substring(iPull, iRes);
+      expect(c, contains('var sinSesionPull = false;'));
+      expect(c, contains('sinSesionPull = true;'));
+    });
+  });
 }

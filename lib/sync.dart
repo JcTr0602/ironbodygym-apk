@@ -5419,6 +5419,13 @@ class SyncEngine {
     }
     var subidos = 0;
     var bajados = 0;
+    // 1.50 (A1-13·a): la marca de sesión muerta se captura
+    // DENTRO del candado (como sinSesionPull en pull()):
+    // leerla fuera, al construir el resultado tras los
+    // conteos, es una carrera — la siguiente corrida del
+    // mismo isolate ya pudo reiniciarla y este resultado
+    // declararía (u ocultaría) la sesión de OTRA corrida.
+    var sinSesionPush = false;
     // Auditoría Definitiva (B-6): marca de corte por lock.
     var cortadoPorLock = false;
     final noCorrio = await _conLock(() async {
@@ -5591,6 +5598,9 @@ class SyncEngine {
             bajados: bajados,
             motivo: 'La subida dejó operaciones sin enviar');
       }
+      // 1.50 (A1-13·a): captura de la marca DENTRO del
+      // candado, al cerrar el ciclo (patrón sinSesionPull).
+      sinSesionPush = _sinSesionEnCorrida;
     },
         tipoCorrida: TipoCorrida.soloPush,
         origenCorrida: OrigenCorrida.automatica,
@@ -5614,7 +5624,9 @@ class SyncEngine {
       bajados: bajados,
       // 1.48 (F1C-07): el resultado también declara la sesión
       // muerta detectada por bandera en esta corrida.
-      error: _sinSesionEnCorrida ? mensajeSesionInvalida : null,
+      // 1.50 (A1-13·a): se lee la captura de DENTRO del
+      // candado (sinSesionPush), no la bandera viva.
+      error: sinSesionPush ? mensajeSesionInvalida : null,
       pendientesRestantes: conteo.total,
       esperandoConfirmacion: conteo.esperandoConfirmacion,
       porSubir: conteo.porSubir,
