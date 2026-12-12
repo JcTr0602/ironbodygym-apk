@@ -1789,6 +1789,26 @@ class LineaPeriodoFicha extends StatelessWidget {
 }
 
 
+/// 1.49 (A6b-15): los nombres de mes en español, UNA sola
+/// definición compartida (antes idéntica y duplicada en
+/// fotos_progreso_nube_ficha.dart). Índice 0 = cadena
+/// vacía para que el mes 1..12 indexe directo.
+const List<String> mesesEsFicha = [
+  '',
+  'Enero',
+  'Febrero',
+  'Marzo',
+  'Abril',
+  'Mayo',
+  'Junio',
+  'Julio',
+  'Agosto',
+  'Septiembre',
+  'Octubre',
+  'Noviembre',
+  'Diciembre',
+];
+
 /// 1.25 T56: agrupa las entradas del historial por mes
 /// (clave AAAA-MM de su fecha), en el orden en que llegan
 /// (descendente). Cada grupo resume sus pagos: conteo y
@@ -1810,23 +1830,17 @@ List<
       double sumaVentasUsd,
       List<Map<String, dynamic>> entradas
     })> gruposHistorialPorMes(List<Map<String, dynamic>> entradas) {
-  const meses = [
-    '',
-    'Enero',
-    'Febrero',
-    'Marzo',
-    'Abril',
-    'Mayo',
-    'Junio',
-    'Julio',
-    'Agosto',
-    'Septiembre',
-    'Octubre',
-    'Noviembre',
-    'Diciembre',
-  ];
+  const meses = mesesEsFicha;
   final orden = <String>[];
   final porClave = <String, List<Map<String, dynamic>>>{};
+  // 1.49 (A6b-03): acumuladores por grupo en la MISMA
+  // pasada que agrupa (antes cada grupo se recorría 5
+  // veces más: where/fold por conteo y por suma).
+  final nPagosPor = <String, int>{};
+  final sumaPagosPor = <String, double>{};
+  final nVentasPor = <String, int>{};
+  final sumaCupPor = <String, double>{};
+  final sumaUsdPor = <String, double>{};
   for (final e in entradas) {
     final fecha = '${e['fecha'] ?? ''}';
     // 1.36 H-C1 (136-502): la clave solo vale si es
@@ -1846,6 +1860,21 @@ List<
       orden.add(clave);
     }
     porClave[clave]!.add(e);
+    if (e['tipo'] == 'pago') {
+      nPagosPor[clave] = (nPagosPor[clave] ?? 0) + 1;
+      sumaPagosPor[clave] = (sumaPagosPor[clave] ?? 0) +
+          (((e['pago'] as Map<String, dynamic>?)?['monto'] as num?)
+                  ?.toDouble() ??
+              0);
+    } else if (e['tipo'] == 'venta' && e['montoVenta'] != null) {
+      nVentasPor[clave] = (nVentasPor[clave] ?? 0) + 1;
+      final monto = (e['montoVenta'] as num?)?.toDouble() ?? 0;
+      if ('${e['monedaVenta'] ?? 'CUP'}' == 'USD') {
+        sumaUsdPor[clave] = (sumaUsdPor[clave] ?? 0) + monto;
+      } else {
+        sumaCupPor[clave] = (sumaCupPor[clave] ?? 0) + monto;
+      }
+    }
   }
   return [
     for (final clave in orden)
@@ -1855,36 +1884,11 @@ List<
             ? 'Sin fecha'
             : '${meses[int.tryParse(clave.substring(5, 7)) ?? 0]} '
                 '${clave.substring(0, 4)}',
-        nPagos: porClave[clave]!
-            .where((e) => e['tipo'] == 'pago')
-            .length,
-        sumaPagos: porClave[clave]!
-            .where((e) => e['tipo'] == 'pago')
-            .fold<double>(
-                0,
-                (s, e) =>
-                    s +
-                    (((e['pago'] as Map<String, dynamic>?)?['monto']
-                            as num?)
-                        ?.toDouble() ??
-                    0)),
-        nVentas: porClave[clave]!
-            .where((e) => e['tipo'] == 'venta' && e['montoVenta'] != null)
-            .length,
-        sumaVentasCup: porClave[clave]!
-            .where((e) =>
-                e['tipo'] == 'venta' &&
-                e['montoVenta'] != null &&
-                '${e['monedaVenta'] ?? 'CUP'}' != 'USD')
-            .fold<double>(
-                0, (s, e) => s + ((e['montoVenta'] as num?)?.toDouble() ?? 0)),
-        sumaVentasUsd: porClave[clave]!
-            .where((e) =>
-                e['tipo'] == 'venta' &&
-                e['montoVenta'] != null &&
-                '${e['monedaVenta'] ?? 'CUP'}' == 'USD')
-            .fold<double>(
-                0, (s, e) => s + ((e['montoVenta'] as num?)?.toDouble() ?? 0)),
+        nPagos: nPagosPor[clave] ?? 0,
+        sumaPagos: sumaPagosPor[clave] ?? 0,
+        nVentas: nVentasPor[clave] ?? 0,
+        sumaVentasCup: sumaCupPor[clave] ?? 0,
+        sumaVentasUsd: sumaUsdPor[clave] ?? 0,
         entradas: porClave[clave]!,
       ),
   ];
