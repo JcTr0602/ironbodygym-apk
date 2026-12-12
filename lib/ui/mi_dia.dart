@@ -1276,6 +1276,10 @@ class _FotoMiniState extends State<_FotoMini> {
         // acotan la decodificación; cacheWidth sí.
         cacheWidth:
             (80 * MediaQuery.devicePixelRatioOf(context)).round(),
+        // 1.50 (A7c-23): si el fichero desaparece o se
+        // corrompe entre enCache() y la decodificación, se
+        // pinta el fallback de siempre, no la caja rota.
+        errorBuilder: (_, __, ___) => widget.fallback,
       ),
       ),
     );
