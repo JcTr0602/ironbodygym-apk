@@ -10140,6 +10140,14 @@ class LocalDb {
         // referencian también son datos sensibles y sobrevivían a
         // la purga (la fila se iba, la foto y la op se quedaban).
         final idsPrivadas = <String>{};
+        // 1.50 (A2-22·B, ADJ-150-07): fail-closed — si la
+        // recolección de privadas FALLA, no se sabe qué es
+        // privado ni qué está protegido: los borrados de
+        // privadas de esta purga se OMITEN enteros (antes el
+        // conjunto vacío dejaba el WHERE sin exclusiones y la
+        // purga borraba TODAS las privadas, también las sin
+        // subir). El resto de la purga sigue.
+        var lecturaPrivadasOk = true;
         // 1.32 (F-24 ampliación ii): mínimo sync_seq de las
         // privadas que SÍ se purgan (rebobinado del cursor).
         int? minSeqPrivadasPurgadas;
@@ -10152,7 +10160,9 @@ class LocalDb {
               if (id.isNotEmpty && id != 'null') idsPrivadas.add(id);
             }
           }
-        } catch (_) {}
+        } catch (_) {
+          lecturaPrivadasOk = false;
+        }
         // 1.32 (O2F2S, adjudicación F-23): CONSERVACIÓN — una
         // incidencia privada cuyo trabajo local aún no se
         // confirmó (sync_estado != 'synced' en su fila local)
@@ -10247,10 +10257,12 @@ class LocalDb {
             : "visibilidad='privada' AND id NOT IN ($marcasProt)";
         final argsPrivadas =
             idsProtegidas.isEmpty ? null : idsProtegidas.toList();
-        n += await d.delete('incidencias_mirror',
-            where: wherePrivadas, whereArgs: argsPrivadas);
-        n += await d.delete('incidencias_local',
-            where: wherePrivadas, whereArgs: argsPrivadas);
+        if (lecturaPrivadasOk) {
+          n += await d.delete('incidencias_mirror',
+              where: wherePrivadas, whereArgs: argsPrivadas);
+          n += await d.delete('incidencias_local',
+              where: wherePrivadas, whereArgs: argsPrivadas);
+        }
         // 1.32 (F-24 ampliación ii): rebobinar los cursores de
         // incidencias — sin esto, al volver a entrar el dueño,
         // el pull (sync_seq > wm) jamás re-baja las privadas
@@ -10297,11 +10309,13 @@ class LocalDb {
         // aquí: su id no está en idsPrivadas (la fila aún es
         // compartida) ni en idsProtegidas, y el payload ya
         // dice 'privada' — la edición se perdía antes de subir.
-        n += await d.delete('ops_queue',
-            where: idsProtegidas.isEmpty
-                ? "tipo IN ('crear_incidencia','editar_incidencia') AND json_extract(payload,'\$.visibilidad')='privada' AND estado IN ($estadosOpsTerminalesSql)"
-                : "tipo IN ('crear_incidencia','editar_incidencia') AND json_extract(payload,'\$.visibilidad')='privada' AND estado IN ($estadosOpsTerminalesSql) AND json_extract(payload,'\$.id') NOT IN ($marcasProt)",
-            whereArgs: argsPrivadas);
+        if (lecturaPrivadasOk) {
+          n += await d.delete('ops_queue',
+              where: idsProtegidas.isEmpty
+                  ? "tipo IN ('crear_incidencia','editar_incidencia') AND json_extract(payload,'\$.visibilidad')='privada' AND estado IN ($estadosOpsTerminalesSql)"
+                  : "tipo IN ('crear_incidencia','editar_incidencia') AND json_extract(payload,'\$.visibilidad')='privada' AND estado IN ($estadosOpsTerminalesSql) AND json_extract(payload,'\$.id') NOT IN ($marcasProt)",
+              whereArgs: argsPrivadas);
+        }
         if (idsPurgables.isNotEmpty) {
           final marcas = List.filled(idsPurgables.length, '?').join(',');
           // 1.39 (Argón M4B-05): como su hermano de crear/
