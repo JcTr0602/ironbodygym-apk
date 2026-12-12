@@ -182,21 +182,25 @@ class _PapeleraScreenState extends State<PapeleraScreen> {
     return id;
   }
 
-  Future<void> _recuperar(Map<String, dynamic> c) async {
-    // Yunque 2.34 (D-1): guarda de rol en la ACCIÓN (los
-    // botones ya no se ofrecen a otros roles): cambiar_estado
-    // es solo del dueño en el servidor.
+  /// A10-14·o: la guarda de dueño de las recuperaciones,
+  /// en un solo sitio (el texto del aviso es el mismo en
+  /// recuperar y en recuperar-y-renovar).
+  bool _guardiaDuenoRecuperacion() {
     if (!AuthService().isOwner) {
       mostrarSnack(context,
           'Recuperar clientes es solo del dueño.',
           significado: SignificadoChip.alerta);
-      return;
+      return false;
     }
-    // 1.39 (G7-04, nº 47): el candado se toma AL ENTRAR, antes
-    // del primer diálogo — antes se tomaba tras confirmar y
-    // dos toques rápidos apilaban dos flujos completos (en
-    // renovar: doble pago). Al tomarlo/liberarlo se repinta
-    // para que la fila muestre «Trabajando…» desde el inicio.
+    return true;
+  }
+
+  /// A10-14·o: el candado por cliente de las
+  /// recuperaciones (G7-04): se toma AL ENTRAR, antes del
+  /// primer diálogo, y se libera siempre al salir; si el
+  /// cliente ya está en curso, el gesto se ignora.
+  Future<void> _conCandadoRecuperacion(
+      Map<String, dynamic> c, Future<void> Function() cuerpo) async {
     final idPre = (c['id'] as num?)?.toInt();
     var candado = false;
     if (idPre != null && idPre > 0) {
@@ -205,6 +209,25 @@ class _PapeleraScreenState extends State<PapeleraScreen> {
       if (mounted) setState(() {});
     }
     try {
+      await cuerpo();
+    } finally {
+      if (candado) {
+        _enCurso.remove(idPre);
+        if (mounted) setState(() {});
+      }
+    }
+  }
+
+  Future<void> _recuperar(Map<String, dynamic> c) async {
+    // Yunque 2.34 (D-1): guarda de rol en la ACCIÓN (los
+    // botones ya no se ofrecen a otros roles): cambiar_estado
+    // es solo del dueño en el servidor.
+    if (!_guardiaDuenoRecuperacion()) return;
+    // 1.39 (G7-04, nº 47): el candado se toma AL ENTRAR, antes
+    // del primer diálogo — antes se tomaba tras confirmar y
+    // dos toques rápidos apilaban dos flujos completos (en
+    // renovar: doble pago).
+    await _conCandadoRecuperacion(c, () async {
       final ok = await DialogoApp.confirmar(
         context,
         titulo: 'Recuperar cliente',
@@ -235,12 +258,7 @@ class _PapeleraScreenState extends State<PapeleraScreen> {
       mostrarSnack(context, '${c['nombre']} recuperado', significado: SignificadoChip.exito);
       _cargar();
       SyncEngine.instance.push();
-    } finally {
-      if (candado) {
-        _enCurso.remove(idPre);
-        if (mounted) setState(() {});
-      }
-    }
+    });
   }
 
   /// Recupera y de una vez registra la renovación (punto 30).
@@ -248,23 +266,11 @@ class _PapeleraScreenState extends State<PapeleraScreen> {
     // Yunque 2.34 (D-1): misma guarda que _recuperar — sin
     // ella, el pago entraba y el cliente quedaba pagado pero
     // INACTIVO (el cambiar_estado se rechazaba en silencio).
-    if (!AuthService().isOwner) {
-      mostrarSnack(context,
-          'Recuperar clientes es solo del dueño.',
-          significado: SignificadoChip.alerta);
-      return;
-    }
+    if (!_guardiaDuenoRecuperacion()) return;
     // 1.39 (G7-04, nº 47): candado AL ENTRAR, antes del primer
     // diálogo (ver _recuperar): dos toques rápidos ya no pueden
     // apilar dos flujos de renovación con doble pago.
-    final idPre = (c['id'] as num?)?.toInt();
-    var candado = false;
-    if (idPre != null && idPre > 0) {
-      if (!_enCurso.add(idPre)) return;
-      candado = true;
-      if (mounted) setState(() {});
-    }
-    try {
+    await _conCandadoRecuperacion(c, () async {
       final ok = await DialogoApp.confirmar(
         context,
         titulo: 'Recuperar y renovar',
@@ -374,12 +380,7 @@ class _PapeleraScreenState extends State<PapeleraScreen> {
           mostrarSnack(context, 'No se pudo renovar a ${c['nombre']}: ${mensajeErrorAmable(e)}', significado: SignificadoChip.error);
         }
       }
-    } finally {
-      if (candado) {
-        _enCurso.remove(idPre);
-        if (mounted) setState(() {});
-      }
-    }
+    });
   }
 
   /// Elimina definitivamente los seleccionados (solo dueño, v1.0.7).
@@ -456,9 +457,17 @@ class _PapeleraScreenState extends State<PapeleraScreen> {
     // viaja al diálogo de modo y el dueño decide sabiéndolo.
     var deudaNoComprobada = false;
     try {
+      // A10-10·o: los fiados de los seleccionados se leen en
+      // paralelo (antes un await por cliente); la suma y el
+      // fallo global (deuda no comprobada) son los mismos.
+      // La transacción de borrado de abajo NO se paraleliza:
+      // itera la lista congelada sobre el mismo executor.
+      final fiados = await Future.wait([
+        for (final id in ids)
+          LocalDb.instance.fiadoPendienteDeCliente(id),
+      ]);
       var cup = 0.0, usd = 0.0;
-      for (final id in ids) {
-        final f = await LocalDb.instance.fiadoPendienteDeCliente(id);
+      for (final f in fiados) {
         cup += f['CUP'] ?? 0;
         usd += f['USD'] ?? 0;
       }
@@ -543,6 +552,13 @@ class _PapeleraScreenState extends State<PapeleraScreen> {
     SyncEngine.instance.push();
   }
 
+  /// A10-13·o: el patrón de espacios/guiones del filtro se
+  /// compila una vez (antes nacía por cliente y por tecla).
+  static final RegExp _reEspaciosGuiones = RegExp(r'[\s\-]');
+
+  static String _sinEspaciosPapelera(String v) =>
+      v.replaceAll(_reEspaciosGuiones, '');
+
   /// v1.3.9 (Argón): normaliza texto quitando tildes para búsqueda flexible.
   String _normalizar(String? input) {
     if (input == null || input.isEmpty) return '';
@@ -558,6 +574,27 @@ class _PapeleraScreenState extends State<PapeleraScreen> {
         .trim();
   }
 
+  /// A10-08·o: el filtrado se cachea por (lista, filtro):
+  /// el build ya no re-normaliza a todos los inactivos en
+  /// cada repintado con la misma entrada.
+  List<Map<String, dynamic>>? _filtroBase;
+  String? _filtroTexto;
+  List<Map<String, dynamic>>? _filtroCache;
+
+  List<Map<String, dynamic>> _filtrarInactivosCache(
+      List<Map<String, dynamic>> inactivos) {
+    if (_filtroCache != null &&
+        identical(_filtroBase, inactivos) &&
+        _filtroTexto == _filtro) {
+      return _filtroCache!;
+    }
+    final r = _filtrarInactivos(inactivos);
+    _filtroBase = inactivos;
+    _filtroTexto = _filtro;
+    _filtroCache = r;
+    return r;
+  }
+
   /// v1.3.9 (Argón): filtra inactivos por nombre, carnet o teléfono.
   /// 1.40 (Papelera, pieza 10): también por la columna `movil`,
   /// normalizada igual que `telefono` — un cliente cuyo número
@@ -567,16 +604,15 @@ class _PapeleraScreenState extends State<PapeleraScreen> {
       List<Map<String, dynamic>> inactivos) {
     final q = _normalizar(_filtro);
     if (q.isEmpty) return inactivos;
-    final qNumerico = q.replaceAll(RegExp(r'[\s\-]'), '');
+    final qNumerico = _sinEspaciosPapelera(q);
     return inactivos.where((c) {
       final nombre = _normalizar(c['nombre']?.toString());
-      final carnet = _normalizar(
-              c['carnet']?.toString() ?? c['ci']?.toString())
-          .replaceAll(RegExp(r'[\s\-]'), '');
-      final telefono = _normalizar(c['telefono']?.toString())
-          .replaceAll(RegExp(r'[\s\-]'), '');
-      final movil = _normalizar(c['movil']?.toString())
-          .replaceAll(RegExp(r'[\s\-]'), '');
+      final carnet = _sinEspaciosPapelera(_normalizar(
+          c['carnet']?.toString() ?? c['ci']?.toString()));
+      final telefono =
+          _sinEspaciosPapelera(_normalizar(c['telefono']?.toString()));
+      final movil =
+          _sinEspaciosPapelera(_normalizar(c['movil']?.toString()));
       return nombre.contains(q) ||
           (qNumerico.isNotEmpty && carnet.contains(qNumerico)) ||
           (qNumerico.isNotEmpty && telefono.contains(qNumerico)) ||
@@ -588,7 +624,7 @@ class _PapeleraScreenState extends State<PapeleraScreen> {
   Widget build(BuildContext context) {
     final esDueno = AuthService().isOwner;
     // v1.3.9 (Argón): lista filtrada en tiempo real.
-    final listaFiltrada = _filtrarInactivos(_res);
+    final listaFiltrada = _filtrarInactivosCache(_res);
     return Scaffold(
       appBar: appBarIron(
         context,
