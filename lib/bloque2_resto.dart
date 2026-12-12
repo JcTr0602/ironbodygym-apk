@@ -533,7 +533,7 @@ Future<String> _registrarEntregaEfectivoImpl({
         esPendiente(p['entregado'])) {
       candidatos.add((
         tabla: 'pagos',
-        id: id,
+        id: id!,
         monto: (p['monto'] as num?)?.toDouble() ?? 0,
         fecha: '${p['fecha'] ?? ''}',
       ));
@@ -556,7 +556,7 @@ Future<String> _registrarEntregaEfectivoImpl({
         esPagoDiarioEfectivo(d)) {
       candidatos.add((
         tabla: 'pagos_diarios',
-        id: id,
+        id: id!,
         monto: (d['total'] as num?)?.toDouble() ?? 0,
         fecha: '${d['fecha'] ?? ''}',
       ));
@@ -584,7 +584,7 @@ Future<String> _registrarEntregaEfectivoImpl({
         esPendiente(v['entregado'])) {
       candidatos.add((
         tabla: 'ventas_suplementos',
-        id: id,
+        id: id!,
         monto: esUsd ? totalVentaUsd(v) : totalVentaCup(v),
         fecha: '${v['fecha'] ?? ''}',
       ));
@@ -611,7 +611,7 @@ Future<String> _registrarEntregaEfectivoImpl({
         esPendiente(v['entregado'])) {
       candidatos.add((
         tabla: 'servicio_ventas',
-        id: id,
+        id: id!,
         monto: ((v['precio_unitario'] as num?)?.toDouble() ?? 0) *
             ((v['cantidad'] as num?)?.toDouble() ?? 0),
         fecha: '${v['fecha'] ?? ''}',
