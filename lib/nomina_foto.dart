@@ -29,6 +29,7 @@ import 'auth.dart';
 import 'localdb.dart';
 import 'nomina_bonos.dart';
 import 'nomina_calc.dart';
+import 'entrenador_identidad.dart';
 import 'nomina_precalc.dart';
 import 'perfil.dart';
 import 'tiempo.dart';
@@ -267,19 +268,50 @@ Future<FotoNominaMes> fotoNominaMes(String pref) async {
       'sirve una foto a medias.');
 }
 
+/// 1.49 (A9b-05): caché del espejo de ventas de servicios
+/// entre ENSAMBLADOS de la foto: la guardia de huella puede
+/// re-ensamblar hasta 3 veces y cada ensamblado cargaba el
+/// espejo entero. El sello es el mismo agregado barato de
+/// la huella (conteo + suma de sync_seq): si las ventas se
+/// movieron, el sello cambia y se relee; si no, la lista
+/// cacheada es la misma que releería allMirror.
+List<Map<String, dynamic>>? _ventasServCacheFoto;
+String? _ventasServSelloFoto;
+
+Future<List<Map<String, dynamic>>> _ventasServicioFoto() async {
+  final db = LocalDb.instance;
+  String? sello;
+  try {
+    final d = await db.db;
+    final r = await d.rawQuery('SELECT COUNT(*) AS c, '
+        'COALESCE(SUM(sync_seq), 0) AS s FROM servicio_ventas');
+    sello = '${r.first['c']}/${r.first['s']}';
+  } catch (_) {
+    sello = null; // sin sello no hay caché: se lee directo
+  }
+  final cache = _ventasServCacheFoto;
+  if (sello != null && cache != null && _ventasServSelloFoto == sello) {
+    return cache;
+  }
+  final ventas = await db.allMirror('servicio_ventas');
+  if (sello != null) {
+    _ventasServCacheFoto = ventas;
+    _ventasServSelloFoto = sello;
+  }
+  return ventas;
+}
+
 Future<FotoNominaMes> _armarFotoNominaMes(String pref) async {
   // 1.23 (Delta Argón 4ª#4): precargas ÚNICAS de la foto —
   // usuarios_apk se leía y parseaba DOS veces (comisiones y
   // adelantos) y los ids de Cuentas a la Casa se re-escaneaban
   // en cada conteo mensual de la cadena de adelantos.
-  final usuariosApk = <Map<String, dynamic>>[];
+  // 1.49 (A9b-07): la decodificación de usuarios_apk es
+  // la compartida de entrenador_identidad, en su modo
+  // ESTRICTO (la foto señala el fallo, M5-02: no degrada).
+  final List<Map<String, dynamic>> usuariosApk;
   try {
-    final rawApk = await LocalDb.instance.getMeta('usuarios_apk');
-    if (rawApk != null && rawApk.isNotEmpty) {
-      for (final u in jsonDecode(rawApk) as List) {
-        usuariosApk.add(Map<String, dynamic>.from(u as Map));
-      }
-    }
+    usuariosApk = await usuariosApkEstricto();
   } catch (_) {
     // 1.39 (Argón M5-02, BLOQUEANTE): un FALLO de lectura o de
     // parseo ya no se degrada a «sin usuarios» en silencio —
@@ -297,6 +329,15 @@ Future<FotoNominaMes> _armarFotoNominaMes(String pref) async {
     cuentasCasaPre = await LocalDb.instance.idsCuentasCasa();
   } catch (_) {
     cuentasCasaPre = null; // cada conteo leerá por su cuenta
+  }
+  // 1.49 (A9b-04): la cola de anulaciones también se
+  // precarga UNA vez para toda la cadena de meses.
+  Set<int>? anuladosColaPre;
+  try {
+    anuladosColaPre =
+        await LocalDb.instance.pagosAnuladosEnCola();
+  } catch (_) {
+    anuladosColaPre = null; // cada conteo leerá por su cuenta
   }
   final tarifa =
       await PerfilService.instance.getPagoEntrenador();
@@ -319,8 +360,7 @@ Future<FotoNominaMes> _armarFotoNominaMes(String pref) async {
   var tidsPorClave = <String, List<int>>{};
   var ventasServ = <Map<String, dynamic>>[];
   try {
-    ventasServ =
-        await LocalDb.instance.allMirror('servicio_ventas');
+    ventasServ = await _ventasServicioFoto();
   } catch (_) {
     // 1.39 (Argón M5-02, BLOQUEANTE): el espejo de ventas
     // ilegible ya no se degrada a «sin comisiones» en
@@ -462,7 +502,8 @@ Future<FotoNominaMes> _armarFotoNominaMes(String pref) async {
       if (!conteoCache.containsKey(mes)) {
         final seguro = await NominaCalc.clientesQuePagaronElMesSeguro(
             mes,
-            cuentasCasaPre: cuentasCasaPre);
+            cuentasCasaPre: cuentasCasaPre,
+            anuladosColaPre: anuladosColaPre);
         // F1D-07: conteo seguro null = fallo de lectura: abortar
         // la foto en vez de caer al conteo plano (base 0 fantasma).
         if (seguro == null) {
