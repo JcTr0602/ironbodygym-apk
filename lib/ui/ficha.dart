@@ -7329,6 +7329,16 @@ class _DialogoElegirSuplementoState
     extends State<_DialogoElegirSuplemento> {
   final _ctrl = TextEditingController();
 
+  // 1.49 (A6b-08): los nombres en minúscula se calculan
+  // UNA vez por catálogo (antes toLowerCase por ítem en
+  // cada build, es decir, por tecla del buscador).
+  List<String>? _nombresMin;
+
+  List<String> get _nombres => _nombresMin ??= [
+        for (final x in widget.suplementos)
+          '${x['nombre'] ?? ''}'.toLowerCase(),
+      ];
+
   @override
   void dispose() {
     _ctrl.dispose();
@@ -7340,10 +7350,10 @@ class _DialogoElegirSuplementoState
     final q = _ctrl.text.trim().toLowerCase();
     final filtrados = q.isEmpty
         ? widget.suplementos
-        : widget.suplementos
-            .where((x) =>
-                '${x['nombre'] ?? ''}'.toLowerCase().contains(q))
-            .toList();
+        : [
+            for (var i = 0; i < widget.suplementos.length; i++)
+              if (_nombres[i].contains(q)) widget.suplementos[i],
+          ];
     return DialogoApp(
       titulo: 'Suplemento a vender',
       iconoTitulo: Icons.medication_rounded,
@@ -7378,7 +7388,8 @@ class _DialogoElegirSuplementoState
                           textAlign: TextAlign.center),
                     )
                   : ListView.builder(
-                      shrinkWrap: true,
+                      // 1.49 (A6b-08): sin shrinkWrap — la
+                      // lista ya vive acotada en un Expanded.
                       itemCount: filtrados.length,
                       itemBuilder: (_, i) {
                         final x = filtrados[i];
