@@ -443,9 +443,7 @@ class AdelantosService {
     // el telegram_id como `entrenador`). Se compara por ambas
     // columnas, en espejo y en ops pendientes.
     bool coincide(Map<String, dynamic> fila) =>
-        '${fila['mes']}' == mes &&
-        ('${fila['entrenador']}' == entrenadorId ||
-            '${fila['entrenador_telegram_id']}' == entrenadorId);
+        _coincideMesEntrenadorTexto(fila, mes, entrenadorId);
     for (final l in espejo) {
       if (coincide(l)) return true;
     }
@@ -509,9 +507,7 @@ class AdelantosService {
   Future<EstadoLiquidacionNomina> estadoLiquidacionNomina(
       String mes, String entrenadorId) async {
     bool coincide(Map<String, dynamic> fila) =>
-        '${fila['mes']}' == mes &&
-        ('${fila['entrenador']}' == entrenadorId ||
-            '${fila['entrenador_telegram_id']}' == entrenadorId);
+        _coincideMesEntrenadorTexto(fila, mes, entrenadorId);
     var enEspejo = false;
     for (final l in await _db.allMirror('nomina_liquidada')) {
       if (coincide(l)) {
@@ -767,6 +763,20 @@ class AdelantosService {
         if (deudaEntrante != null) 'deuda_entrante': deudaEntrante,
       });
   }
+
+  /// 1.49 (A9a-09): coincidencia mes/entrenador en modo
+  /// TEXTO, ÚNICA definición: la que usaban las clausuras
+  /// idénticas de _liquidadaEnFuentes y de
+  /// estadoLiquidacionNomina (comparación de texto cruda
+  /// contra entrenador y entrenador_telegram_id, SIN
+  /// normalizar). No confundir con [_coincideEntrenador],
+  /// que normaliza el telegram_id y lo compara como entero:
+  /// ese modo legado por texto se preserva tal cual.
+  static bool _coincideMesEntrenadorTexto(
+          Map<String, dynamic> fila, String mes, String entrenadorId) =>
+      '${fila['mes']}' == mes &&
+      ('${fila['entrenador']}' == entrenadorId ||
+          '${fila['entrenador_telegram_id']}' == entrenadorId);
 
   /// T22 (1.20): coincidencia de una fila de nómina (espejo u
   /// op) con un entrenador, por id APK o por telegram_id.
