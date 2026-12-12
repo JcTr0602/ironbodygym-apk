@@ -7506,6 +7506,38 @@ class LocalDb {
       huellaN = null;
       huellaMaxSeq = null;
     }
+    // A2-05·B: el conteo se resuelve con agregados SQL
+    // (json_valid/json_type/json_extract reproducen el criterio
+    // de abajo: legible = decodifica como MAPA; cáscara =
+    // estado 'eliminado'). Si JSON1 no está disponible, se cae
+    // al barrido Dart de siempre.
+    try {
+      final a = await d.rawQuery(
+          'SELECT COUNT(*) AS total, '
+          'COALESCE(SUM(CASE WHEN COALESCE(json_valid(data), 0) = 0 '
+          "OR COALESCE(json_type(data), '') <> 'object' "
+          'THEN 1 ELSE 0 END), 0) AS corruptas, '
+          'COALESCE(SUM(CASE WHEN json_valid(data) = 1 '
+          "AND json_type(data) = 'object' "
+          "AND json_extract(data, '\$.estado') = 'eliminado' "
+          'THEN 1 ELSE 0 END), 0) AS carcaras FROM $tabla');
+      final totalSql = (a.first['total'] as num).toInt();
+      final corruptasSql = (a.first['corruptas'] as num).toInt();
+      final carcarasSql = (a.first['carcaras'] as num).toInt();
+      final conteoSql = (
+        total: totalSql,
+        legibles: totalSql - corruptasSql - carcarasSql,
+        corruptas: corruptasSql,
+        carcaras: carcarasSql
+      );
+      if (huellaN != null && huellaMaxSeq != null) {
+        _memoConteoLegible[claveMemo] =
+            (huellaN: huellaN, huellaMaxSeq: huellaMaxSeq, conteo: conteoSql);
+      }
+      return conteoSql;
+    } catch (_) {
+      // Sin JSON1: barrido Dart histórico.
+    }
     final rows = await d.query(tabla, columns: ['data']);
     var legibles = 0;
     var corruptas = 0;
