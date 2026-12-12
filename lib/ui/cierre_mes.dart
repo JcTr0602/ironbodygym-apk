@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 
+import '../app_log.dart';
 import '../auth.dart';
 import '../cierre_mes.dart';
+import '../errores_sync.dart' show mensajeErrorAmable;
 import '../diagnostico_espejo.dart' show textoUltimaSyncOk;
 import 'ajustes.dart';
 import 'app_bar.dart';
@@ -193,8 +195,27 @@ class _CierreMesScreenState extends State<CierreMesScreen> {
       await confirmarPasoCierreMes(_pref, paso.id);
       if (!mounted) return;
       _cargar();
+    } catch (e) {
+      // 1.50 (A5d-30): el fallo de BD al confirmar ya no
+      // es una excepción sin dueño del botón: bitácora,
+      // aviso y recarga.
+      AppLog.error('ui', 'cierre_confirmar_paso_fallo', d: '$e');
+      if (mounted) {
+        mostrarSnack(context,
+            'No se pudo confirmar el paso: '
+            '${mensajeErrorAmable(e)}',
+            significado: SignificadoChip.error);
+        _cargar();
+      }
     } finally {
-      _operando = false;
+      // A5d-30: el reset va con setState (antes _operando
+      // bajaba sin repintar y el botón no reflejaba el
+      // estado).
+      if (mounted) {
+        setState(() => _operando = false);
+      } else {
+        _operando = false;
+      }
     }
   }
 
@@ -206,6 +227,17 @@ class _CierreMesScreenState extends State<CierreMesScreen> {
     setState(() => _operando = true);
     try {
       await _cerrarMesFlujo();
+    } catch (e) {
+      // 1.50 (A5d-30): cerrar el mes también captura —
+      // marcarMesCerrado iba sin red en el flujo.
+      AppLog.error('ui', 'cierre_mes_fallo', d: '$e');
+      if (mounted) {
+        mostrarSnack(context,
+            'No se pudo cerrar el mes: '
+            '${mensajeErrorAmable(e)}',
+            significado: SignificadoChip.error);
+        _cargar();
+      }
     } finally {
       if (mounted) setState(() => _operando = false);
     }
