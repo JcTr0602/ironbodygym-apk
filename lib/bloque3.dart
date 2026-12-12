@@ -906,9 +906,10 @@ class AvisosEntrenadorService {
     // 1.50 (A2-20·C): op + reflejo optimista en UNA transacción
     // — antes un fallo entre ambos dejaba «op sí, espejo no» y
     // el reintento con id vacío duplicaba el aviso.
-    final d = await LocalDb.instance.db;
+    final ldb = LocalDb.instance;
+    final d = await ldb.db;
     await d.transaction((txn) async {
-    await LocalDb.instance.queueOp(
+    await ldb.queueOp(
       opUuid: const Uuid().v4(),
       tipo: kTipoOpUpsertAvisoEntrenador,
       txn: txn,
@@ -930,7 +931,7 @@ class AvisosEntrenadorService {
     // esperar al pull (el pull confirma o corrige después).
     final fila = aviso.copyWith(id: id).toJson()
       ..['creada_ts'] = isoHabana(ahoraHabana());
-    await LocalDb.instance.actualizarMirrorTextoOptimista(
+    await ldb.actualizarMirrorTextoOptimista(
         'avisos_entrenadores', id, fila,
         txn: txn);
     });
