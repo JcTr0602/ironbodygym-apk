@@ -459,7 +459,7 @@ class _SeccionAccesoAppFichaState extends State<SeccionAccesoAppFicha> {
                   // operación en vuelo, como las demás ramas.
                   onPressed: (_generandoPin || _revocando)
                       ? null
-                      : () => _confirmarRegenerar(acceso),
+                      : () => _confirmarRegenerar(),
                 ),
               ),
               // R5-M2-2: «Revocar» solo se pinta al dueño.
@@ -600,46 +600,63 @@ class _SeccionAccesoAppFichaState extends State<SeccionAccesoAppFicha> {
   /// verificado que no hay registro. Sin verificación posible
   /// (entrenador), la confirmación avisa de que un PIN
   /// anterior, si lo hubiera, dejaría de funcionar.
+  /// 1.49 (A6b-10): el protocolo bandera→diálogo→bandera
+  /// de la generación de PIN, UNA sola vez (antes copiado
+  /// en _generarPinSinAcceso, _confirmarYGenerar y
+  /// _confirmarRegenerar, con sus textos como única
+  /// diferencia real). La bandera se levanta ANTES del
+  /// diálogo (patrón D-B1-09: un doble toque no apila dos
+  /// confirmaciones); sin confirmación la baja este
+  /// finally; con ella, la baja el finally de
+  /// _generarPinCuerpo al terminar la RPC.
+  Future<void> _confirmarYGenerarPin({
+    required String titulo,
+    required String mensaje,
+    required String textoAccion,
+  }) async {
+    if (_generandoPin || _revocando) return;
+    setState(() => _generandoPin = true);
+    var confirmado = false;
+    try {
+      final ok = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: Text(titulo),
+          content: Text(mensaje),
+          actions: [
+            TextButton(
+                onPressed: () => Navigator.of(ctx).pop(false),
+                child: const Text('Cancelar')),
+            FilledButton(
+                onPressed: () => Navigator.of(ctx).pop(true),
+                child: Text(textoAccion)),
+          ],
+        ),
+      );
+      confirmado = ok == true;
+    } finally {
+      if (!confirmado && mounted) {
+        setState(() => _generandoPin = false);
+      }
+    }
+    if (confirmado && mounted) {
+      await _generarPinCuerpo();
+    }
+  }
+
+  /// A8: la primera generación SOLO va directa cuando está
+  /// verificado que no hay registro. Sin verificación posible
+  /// (entrenador), la confirmación avisa de que un PIN
+  /// anterior, si lo hubiera, dejaría de funcionar.
   Future<void> _generarPinSinAcceso({required bool verificado}) async {
     if (!verificado) {
-      // 1.39 (Argón M2-16c): la bandera se levanta ANTES
-      // del diálogo, como en _confirmarYGenerar (patrón
-      // D-B1-09): un doble toque apilaba dos diálogos de
-      // confirmación (la RPC no se duplicaba porque
-      // _generarPin se autoprotege, pero la pila de
-      // diálogos sí).
-      if (_generandoPin || _revocando) return;
-      setState(() => _generandoPin = true);
-      var confirmado = false;
-      try {
-        final ok = await showDialog<bool>(
-          context: context,
-          builder: (ctx) => AlertDialog(
-            title: const Text('Generar PIN'),
-            content: const Text(
-                'No se pudo verificar si este cliente ya tenía '
-                'acceso. Si ya tenía un PIN, dejará de funcionar '
-                'y su sesión se cerrará. ¿Continuar?'),
-            actions: [
-              TextButton(
-                  onPressed: () => Navigator.of(ctx).pop(false),
-                  child: const Text('Cancelar')),
-              FilledButton(
-                  onPressed: () => Navigator.of(ctx).pop(true),
-                  child: const Text('Generar PIN')),
-            ],
-          ),
-        );
-        confirmado = ok == true;
-      } finally {
-        // Sin confirmación, la bandera cae aquí; con ella,
-        // la baja el finally de _generarPinCuerpo.
-        if (!confirmado && mounted) {
-          setState(() => _generandoPin = false);
-        }
-      }
-      if (!confirmado || !mounted) return;
-      await _generarPinCuerpo();
+      await _confirmarYGenerarPin(
+        titulo: 'Generar PIN',
+        mensaje: 'No se pudo verificar si este cliente ya tenía '
+            'acceso. Si ya tenía un PIN, dejará de funcionar '
+            'y su sesión se cerrará. ¿Continuar?',
+        textoAccion: 'Generar PIN',
+      );
       return;
     }
     await _generarPin();
@@ -650,84 +667,26 @@ class _SeccionAccesoAppFichaState extends State<SeccionAccesoAppFicha> {
   /// es la misma que regenera y sus efectos también.
   Future<void> _confirmarYGenerar() async {
     // Yunque R5-M2-2: REACTIVAR un acceso que el dueño
-    // revocó no es «generar un PIN»: crear un acceso nuevo
-    // para quien nunca lo tuvo sigue abierto al permiso de
-    // generar (_generarPinSinAcceso), pero deshacer una
-    // revocación es solo del dueño.
+    // revocó no es «generar un PIN»: deshacer una
+    // revocación es solo del dueño (guarda antes del
+    // protocolo común, como siempre).
     if (!AuthService().isOwner) return;
-    // 1.31 (Yunque A, Argón 1.30): la bandera se levanta ANTES
-    // del diálogo, igual que en _confirmarRegenerar (patrón
-    // D-B1-09): un doble toque rápido no abre dos
-    // confirmaciones ni llega dos veces a la RPC.
-    if (_generandoPin || _revocando) return;
-    setState(() => _generandoPin = true);
-    var confirmado = false;
-    try {
-      final ok = await showDialog<bool>(
-        context: context,
-        builder: (ctx) => AlertDialog(
-          title: const Text('Generar PIN nuevo'),
-          content: const Text(
-              'Se invalidará el PIN anterior y se cerrará la '
-              'sesión del cliente en su app. ¿Continuar?'),
-          actions: [
-            TextButton(
-                onPressed: () => Navigator.of(ctx).pop(false),
-                child: const Text('Cancelar')),
-            FilledButton(
-                onPressed: () => Navigator.of(ctx).pop(true),
-                child: const Text('Generar PIN')),
-          ],
-        ),
-      );
-      confirmado = ok == true;
-    } finally {
-      // Sin confirmación, la bandera cae aquí; con ella, la
-      // cae el finally de _generarPinCuerpo al terminar la RPC.
-      if (!confirmado && mounted) {
-        setState(() => _generandoPin = false);
-      }
-    }
-    if (confirmado && mounted) {
-      await _generarPinCuerpo();
-    }
+    await _confirmarYGenerarPin(
+      titulo: 'Generar PIN nuevo',
+      mensaje: 'Se invalidará el PIN anterior y se cerrará la '
+          'sesión del cliente en su app. ¿Continuar?',
+      textoAccion: 'Generar PIN',
+    );
   }
 
-  Future<void> _confirmarRegenerar(AccesoCliente acceso) async {
-    // 1.29 (D-B1-09): la bandera se levanta ANTES del diálogo
-    // (patrón del registro de medidas): un doble toque rápido
-    // no abre dos confirmaciones ni llega dos veces a la RPC.
-    if (_generandoPin || _revocando) return;
-    setState(() => _generandoPin = true);
-    var confirmado = false;
-    try {
-      final ok = await showDialog<bool>(
-        context: context,
-        builder: (ctx) => AlertDialog(
-          title: const Text('Regenerar PIN'),
-          content: const Text(
-              'Se invalidará el PIN anterior y se cerrará la sesión del cliente en su app. ¿Continuar?'),
-          actions: [
-            TextButton(
-                onPressed: () => Navigator.of(ctx).pop(false),
-                child: const Text('Cancelar')),
-            FilledButton(
-                onPressed: () => Navigator.of(ctx).pop(true),
-                child: const Text('Regenerar')),
-          ],
-        ),
-      );
-      confirmado = ok == true;
-    } finally {
-      // Sin confirmación, la bandera cae aquí; con ella, la
-      // cae el finally de _generarPinCuerpo al terminar la RPC.
-      if (!confirmado && mounted) {
-        setState(() => _generandoPin = false);
-      }
-    }
-    if (confirmado && mounted) {
-      await _generarPinCuerpo();
-    }
+  // 1.49 (A6b-10): _confirmarRegenerar ya no recibe el
+  // acceso que nunca usaba.
+  Future<void> _confirmarRegenerar() async {
+    await _confirmarYGenerarPin(
+      titulo: 'Regenerar PIN',
+      mensaje: 'Se invalidará el PIN anterior y se cerrará la sesión del cliente en su app. ¿Continuar?',
+      textoAccion: 'Regenerar',
+    );
   }
 
   Future<void> _confirmarRevocar(AccesoCliente acceso) async {
