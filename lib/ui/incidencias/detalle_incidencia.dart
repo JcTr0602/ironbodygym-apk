@@ -281,17 +281,19 @@ class _DetalleIncidenciaScreenState extends State<DetalleIncidenciaScreen> {
                       textoAccion: 'Volver',
                       onAccion: () => Navigator.of(context).pop(),
                     )
-                  : ListView(
+                  : ListView.builder(
+                      // A10-09·n: secciones perezosas: fotos,
+                      // comentarios e historial se construyen
+                      // al entrar en pantalla, no al abrir.
                       padding: const EdgeInsets.all(AppEspacio.lg),
-                      children: [
-                        _seccionInfo(inc),
-                        const SizedBox(height: 16),
-                        _seccionFotos(),
-                        const SizedBox(height: 16),
-                        _seccionComentarios(),
-                        const SizedBox(height: 16),
-                        _seccionHistorial(),
-                      ],
+                      itemCount: 7,
+                      itemBuilder: (context, i) => switch (i) {
+                        0 => _seccionInfo(inc),
+                        2 => _seccionFotos(),
+                        4 => _seccionComentarios(),
+                        6 => _seccionHistorial(),
+                        _ => const SizedBox(height: 16),
+                      },
                     ),
     );
   }

@@ -496,40 +496,52 @@ class _AuditoriaPersonaScreenState extends State<AuditoriaPersonaScreen> {
                             'teléfono. Sincroniza y vuelve a intentarlo.'),
                       ),
                     ))
-              : ListView(
-                  padding: const EdgeInsets.all(AppEspacio.md),
-                  children: [
-                    if (_soyDuenio) _selectorPersona(),
-                    _selectorPeriodo(),
-                    const SizedBox(height: AppEspacio.sm),
-                    Text('Período: $_periodoTexto',
-                        style: AppTexto.metadato.copyWith(color: AppColores.textoSecundario(context))),
+              : Builder(builder: (context) {
+                  // A10-09·n: las secciones se construyen
+                  // perezosas (ListView.builder): los bloques
+                  // de turnos/dinero/sensibles ya no se arman
+                  // enteros fuera de pantalla.
+                  final items = <Widget Function()>[
+                    if (_soyDuenio) () => _selectorPersona(),
+                    () => _selectorPeriodo(),
+                    () => const SizedBox(height: AppEspacio.sm),
+                    () => Text('Período: $_periodoTexto',
+                        style: AppTexto.metadato.copyWith(
+                            color: AppColores.textoSecundario(
+                                context))),
                     if (_avisoCobertura != null) ...[
-                      const SizedBox(height: AppEspacio.sm),
-                      Tarjeta(
-                        child: Row(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            const Icon(Icons.info_rounded,
-                                size: 19, color: AppColores.alerta),
-                            const SizedBox(width: 8),
-                            Expanded(
-                                child: Text(_avisoCobertura!,
-                                    style: AppTexto.cuerpo)),
-                          ],
-                        ),
-                      ),
+                      () => const SizedBox(height: AppEspacio.sm),
+                      () => Tarjeta(
+                            child: Row(
+                              crossAxisAlignment:
+                                  CrossAxisAlignment.start,
+                              children: [
+                                const Icon(Icons.info_rounded,
+                                    size: 19,
+                                    color: AppColores.alerta),
+                                const SizedBox(width: 8),
+                                Expanded(
+                                    child: Text(_avisoCobertura!,
+                                        style: AppTexto.cuerpo)),
+                              ],
+                            ),
+                          ),
                     ],
-                    const SizedBox(height: AppEspacio.md),
-                    if (_resumen != null) _tarjetaResumen(),
-                    const SizedBox(height: AppEspacio.md),
-                    _bloqueTurnos(),
-                    const SizedBox(height: AppEspacio.md),
-                    _bloqueDinero(),
-                    const SizedBox(height: AppEspacio.md),
-                    _bloqueSensibles(),
-                  ],
-                ),
+                    () => const SizedBox(height: AppEspacio.md),
+                    if (_resumen != null) () => _tarjetaResumen(),
+                    () => const SizedBox(height: AppEspacio.md),
+                    () => _bloqueTurnos(),
+                    () => const SizedBox(height: AppEspacio.md),
+                    () => _bloqueDinero(),
+                    () => const SizedBox(height: AppEspacio.md),
+                    () => _bloqueSensibles(),
+                  ];
+                  return ListView.builder(
+                    padding: const EdgeInsets.all(AppEspacio.md),
+                    itemCount: items.length,
+                    itemBuilder: (context, i) => items[i](),
+                  );
+                }),
     );
   }
 
