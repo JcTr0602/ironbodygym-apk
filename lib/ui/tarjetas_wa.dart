@@ -453,8 +453,11 @@ class _CajaImporteWa extends StatelessWidget {
 /// _LienzoTarjetaWa.selloCabecera); en el comprobante va
 /// junto al título, lejos de la caja del importe y del
 /// «Pagado hasta».
-class _SelloPagadoWa extends StatelessWidget {
-  const _SelloPagadoWa();
+class _SelloTarjetaWa extends StatelessWidget {
+  const _SelloTarjetaWa({required this.texto, required this.color});
+
+  final String texto;
+  final Color color;
 
   @override
   Widget build(BuildContext context) {
@@ -463,13 +466,13 @@ class _SelloPagadoWa extends StatelessWidget {
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
         decoration: BoxDecoration(
-          border: Border.all(color: _verdeWa, width: 2.5),
+          border: Border.all(color: color, width: 2.5),
           borderRadius: BorderRadius.circular(10),
         ),
-        child: const Text(
-          'PAGADO',
+        child: Text(
+          texto,
           style: TextStyle(
-            color: _verdeWa,
+            color: color,
             fontSize: 21,
             fontWeight: FontWeight.w800,
             letterSpacing: 1.5,
@@ -477,6 +480,15 @@ class _SelloPagadoWa extends StatelessWidget {
         ),
       ),
     );
+  }
+}
+
+class _SelloPagadoWa extends StatelessWidget {
+  const _SelloPagadoWa();
+
+  @override
+  Widget build(BuildContext context) {
+    return const _SelloTarjetaWa(texto: 'PAGADO', color: _verdeWa);
   }
 }
 
@@ -489,25 +501,8 @@ class _DistintivoFiadoWa extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Transform.rotate(
-      angle: -0.09,
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
-        decoration: BoxDecoration(
-          border: Border.all(color: const Color(0xFFFBBF24), width: 2.5),
-          borderRadius: BorderRadius.circular(10),
-        ),
-        child: const Text(
-          'FIADO',
-          style: TextStyle(
-            color: Color(0xFFFBBF24),
-            fontSize: 21,
-            fontWeight: FontWeight.w800,
-            letterSpacing: 1.5,
-          ),
-        ),
-      ),
-    );
+    return const _SelloTarjetaWa(
+        texto: 'FIADO', color: Color(0xFFFBBF24));
   }
 }
 
