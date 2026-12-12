@@ -6024,24 +6024,39 @@ class LocalDb {
         limit: limite);
   }
 
+  /// A2-05·A: mapa de traducción de _normTexto en UNA pasada
+  /// (antes: 7 `replaceAll` recorriendo la cadena entera).
+  static const _mapaSinTilde = <int, int>{
+    0xE1: 0x61, // á→a
+    0xE9: 0x65, // é→e
+    0xED: 0x69, // í→i
+    0xF3: 0x6F, // ó→o
+    0xFA: 0x75, // ú→u
+    0xFC: 0x75, // ü→u
+    0xF1: 0x6E, // ñ→n
+  };
+
   /// Normaliza para búsqueda: minúsculas, sin tildes.
   static String _normTexto(String s) {
-    var n = s.toLowerCase().trim();
-    const conTilde = 'áéíóúüñ';
-    const sinTilde = 'aeiouun';
-    for (var i = 0; i < conTilde.length; i++) {
-      n = n.replaceAll(conTilde[i], sinTilde[i]);
+    final n = s.toLowerCase().trim();
+    final b = StringBuffer();
+    for (final r in n.runes) {
+      b.writeCharCode(_mapaSinTilde[r] ?? r);
     }
-    return n;
+    return b.toString();
   }
+
+  /// A2-05·A: regex estática de «no dígito» (antes se creaba
+  /// dos veces por llamada en _telefonosLista).
+  static final _reNoDigito = RegExp(r'[^0-9]');
 
   /// Teléfonos normalizados (solo dígitos), uno por campo. Fuente única
   /// para el índice FTS y para el fallback sin FTS5: si se añade un
   /// campo nuevo, se añade aquí y ambos caminos lo ven.
   static List<String> _telefonosLista(Map<String, dynamic> data) {
     return [
-      '${data['telefono'] ?? ''}'.replaceAll(RegExp(r'[^0-9]'), ''),
-      '${data['movil'] ?? ''}'.replaceAll(RegExp(r'[^0-9]'), ''),
+      '${data['telefono'] ?? ''}'.replaceAll(_reNoDigito, ''),
+      '${data['movil'] ?? ''}'.replaceAll(_reNoDigito, ''),
     ].where((t) => t.isNotEmpty).toList();
   }
 
