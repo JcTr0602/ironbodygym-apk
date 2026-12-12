@@ -1106,6 +1106,27 @@ class _PreciosMetodoScreenState extends State<PreciosMetodoScreen> {
       return;
     }
     if (v == _valores[k]) return;
+    // DIN2-3-15 (1.49): una variación ×3 o ÷3 contra el
+    // precio vigente pide CONFIRMACIÓN expresa — un cero
+    // de más (15.000 por 1.500) no rige todos los cobros
+    // nuevos por un desliz al teclear. Si no confirma, el
+    // campo vuelve al valor que SÍ rige.
+    if (variacionPrecioGrande(anterior: _valores[k], nuevo: v)) {
+      final ok = await DialogoApp.confirmar(
+        context,
+        titulo: 'Cambio grande de precio',
+        mensaje: '${_kEtiquetasPrecios[k] ?? k} pasaría de '
+            '${fmtMonto(_valores[k])} a ${fmtMonto(v)}. '
+            'Es una variación muy grande: ¿seguro que no '
+            'sobra o falta un dígito?',
+        aceptar: 'Sí, cambiar el precio',
+      );
+      if (ok != true) {
+        ctrl.text = '${_valores[k] ?? ''}';
+        return;
+      }
+      if (!mounted) return;
+    }
     setState(() {
       _guardandoCampo = k;
       _okCampo.remove(k);
