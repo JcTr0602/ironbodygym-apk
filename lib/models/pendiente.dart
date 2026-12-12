@@ -46,7 +46,14 @@ class PagoPendiente {
         ? idCrudo.toInt()
         : int.tryParse('${idCrudo ?? ''}');
     if (id == null || id <= 0) return null;
-    final tipo = map['tipo'] as String? ?? 'mensual';
+    // DIN2-2-01 (1.49): tipo y moneda se NORMALIZAN antes
+    // de juzgarlos — el productor vivo ya los emite
+    // canónicos, pero un 'usd' o un ' Mensual ' de una
+    // fuente futura no debe volver la fila invisible ni
+    // reclasificarla: se lee en su forma canónica o se
+    // descarta si de verdad no es una moneda/tipo de la
+    // casa.
+    final tipo = '${map['tipo'] ?? 'mensual'}'.trim().toLowerCase();
     final monto = (map['monto'] as num?)?.toDouble();
     if (monto == null || monto == 0) return null;
     if (monto < 0 && tipo != 'servicio') return null;
@@ -55,7 +62,10 @@ class PagoPendiente {
         ? null
         : DateTime.tryParse('$fechaRaw');
     if (fechaParsed == null) return null;
-    final moneda = map['moneda'] as String?;
+    final monedaCruda = map['moneda'];
+    final moneda = monedaCruda == null
+        ? null
+        : '$monedaCruda'.trim().toUpperCase();
     if (moneda != null &&
         moneda != 'CUP' &&
         moneda != 'USD') return null;
