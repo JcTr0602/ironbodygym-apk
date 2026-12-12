@@ -4,6 +4,8 @@
 /// pendiente a entregar por entrenador.
 library;
 
+import 'dart:async';
+
 import '../app_log.dart';
 import '../errores_sync.dart';
 import 'package:flutter/material.dart';
@@ -183,8 +185,24 @@ class _DashboardScreenState extends State<DashboardScreen> {
   // recargas conservan los datos visibles y el scroll.
   int _versionCarga = 0;
 
+  /// 1.50 (A7b-23): el panel lee el rol y los permisos
+  /// DIRECTO en build (AuthService/PermisosEntrenador no
+  /// son escuchables): si la foto de permisos aún no había
+  /// cargado al montar el panel, cuando termina de cargar
+  /// se repinta — antes el panel abierto no reaccionaba
+  /// (p. ej. «Ver cifras» revocado o concedido con el panel
+  /// a la vista quedaba como estaba hasta remontarlo).
+  Future<void> _repintarAlCargarPermisos(int v) async {
+    if (PermisosEntrenador().cargado) return;
+    try {
+      await PermisosEntrenador().cargar();
+    } catch (_) {}
+    if (mounted && v == _versionCarga) setState(() {});
+  }
+
   Future<void> _cargar() async {
     final v = ++_versionCarga;
+    unawaited(_repintarAlCargarPermisos(v));
     try {
       if (!_esDueno) {
         await _cargarEntrenador(v);
