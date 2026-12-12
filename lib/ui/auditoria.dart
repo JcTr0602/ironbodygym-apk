@@ -654,13 +654,28 @@ class _AuditoriaScreenState extends State<AuditoriaScreen> {
   /// (1.36 H-B4 136-1019) verifica en disco (async) las
   /// fotos precargadas que aún no se han comprobado.
   Future<void> _refrescarExistenciaFotos() async {
-    for (final e in _fotos.entries) {
-      final ruta = e.value;
-      if (ruta == null || ruta.isEmpty) continue;
-      if (_fotosExisten.contains(e.key)) continue;
-      try {
-        if (await File(ruta).exists()) _fotosExisten.add(e.key);
-      } catch (_) {}
+    // A10-12·n: las comprobaciones de existencia corren en
+    // paralelo (antes un await por foto, en serie); el
+    // conjunto resultante es el mismo.
+    final pendientes = [
+      for (final e in _fotos.entries)
+        if (e.value != null &&
+            e.value!.isNotEmpty &&
+            !_fotosExisten.contains(e.key))
+          e,
+    ];
+    final existen = await Future.wait([
+      for (final e in pendientes)
+        () async {
+          try {
+            return await File(e.value!).exists() ? e.key : null;
+          } catch (_) {
+            return null;
+          }
+        }(),
+    ]);
+    for (final k in existen) {
+      if (k != null) _fotosExisten.add(k);
     }
   }
 

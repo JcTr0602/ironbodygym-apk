@@ -33,8 +33,16 @@ String mensajeDeErrorServidor(Object e) {
 /// la RPC). Antes el catch sustituía el error por el
 /// genérico de conexión y la clase de permiso quedaba
 /// inalcanzable por la vía del servidor.
+/// A10-19·o: el prefijo del mensaje de permiso LOCAL, en
+/// una sola constante: lo escribe la guarda de _cargar y
+/// lo reconoce esErrorPermisoEstadisticas (antes el literal
+/// vivía en los dos sitios y un retoque de texto rompía
+/// la clasificación).
+const kPrefijoPermisoEstadisticas = 'Solo el dueño';
+
 bool esErrorPermisoEstadisticas({String? mostrado, String? origen}) =>
-    (mostrado != null && mostrado.startsWith('Solo el dueño')) ||
+    (mostrado != null &&
+        mostrado.startsWith(kPrefijoPermisoEstadisticas)) ||
     (origen != null && origen.contains('administrador'));
 
 class EstadisticasAdopcionScreen extends StatefulWidget {
@@ -75,7 +83,7 @@ class _EstadisticasAdopcionScreenState
       if (mounted) {
         setState(() {
           _cargando = false;
-          _error = 'Solo el dueño ve estas estadísticas.';
+          _error = '$kPrefijoPermisoEstadisticas ve estas estadísticas.';
           _errorOrigen = '';
         });
       }
