@@ -1996,9 +1996,20 @@ class LocalDb {
       // Constancia durable leíble (meta): el valor real de este
       // teléfono, no el prometido. Si no es el esperado, además
       // grita en el log de depuración.
-      await db.insert(
-          'meta', {'k': 'journal_mode_efectivo', 'v': modo ?? 'desconocido'},
-          conflictAlgorithm: ConflictAlgorithm.replace);
+      // A2-02·A: la constancia solo se escribe si el valor
+      // cambió (antes cada apertura reescribía la meta aunque
+      // el modo efectivo fuera el mismo).
+      final previo = await db.query('meta',
+          columns: ['v'],
+          where: 'k=?',
+          whereArgs: ['journal_mode_efectivo'],
+          limit: 1);
+      if (previo.isEmpty ||
+          '${previo.first['v']}' != (modo ?? 'desconocido')) {
+        await db.insert(
+            'meta', {'k': 'journal_mode_efectivo', 'v': modo ?? 'desconocido'},
+            conflictAlgorithm: ConflictAlgorithm.replace);
+      }
       if (modo != 'wal' || espera != 5000) {
         debugPrint('LocalDb: PRAGMA no efectivo en este teléfono '
             '(journal_mode=$modo, busy_timeout=$espera); '
