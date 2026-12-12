@@ -316,6 +316,19 @@ class _ConfirmacionOperacionScreenState
   bool _deshaciendo = false;
   bool _deshecho = false;
 
+  /// DIN2-5-13 (1.49): la comprobación del estado de la op
+  /// aún no resolvió — la zona del deshacer enseña su
+  /// palabra («Comprobando…», que la máquina P-GES-14 ya
+  /// tenía) en vez de caer en la clave `nada` (columna
+  /// vacía bajo el check de éxito).
+  bool get _comprobando =>
+      widget.opUuid != null &&
+      !_deshecho &&
+      !_puedeDeshacer &&
+      !_yaSubio &&
+      !_sinComprobar &&
+      !_vencida;
+
   @override
   void initState() {
     super.initState();
@@ -401,6 +414,17 @@ class _ConfirmacionOperacionScreenState
   /// foto — vuelve a la cola tal cual y la pantalla sale
   /// con 'recuperado' (el llamador lo trata como guardado:
   /// el cobro/venta queda en pie otra vez).
+  /// DIN2-5-13 (1.49): reintento de la comprobación del
+  /// estado de la op — hasta esta pieza `_sinComprobar` se
+  /// fijaba y la corrección quedaba imposible en el momento,
+  /// con el cliente delante. Reintentar vuelve a leer la op
+  /// y rearma la ventana si aún procede.
+  Future<void> _reintentarComprobacion() async {
+    if (!mounted) return;
+    setState(() => _sinComprobar = false);
+    await _verificarDeshacer();
+  }
+
   Future<void> _recuperar() async {
     final r = await restaurarUltimaOpDeshecha();
     if (!mounted) return;
@@ -762,7 +786,9 @@ class _ConfirmacionOperacionScreenState
                                       ? 'sincomprobar'
                                       : (_vencida
                                           ? 'vencida'
-                                          : 'nada'))))),
+                                          : (_comprobando
+                                              ? 'comprobando'
+                                              : 'nada')))))),
                       child: Column(
                         mainAxisSize: MainAxisSize.min,
                         children: [
@@ -879,6 +905,35 @@ class _ConfirmacionOperacionScreenState
                               padding: EdgeInsets.symmetric(horizontal: 48),
                               child: Text(
                                 'No se pudo comprobar si el cobro ya subió.',
+                                textAlign: TextAlign.center,
+                                style: AppTexto.metadato,
+                              ),
+                            ),
+                            const SizedBox(height: AppEspacio.sm),
+                            // DIN2-5-13 (1.49): con REINTENTO —
+                            // la corrección ya no queda imposible
+                            // en el momento por una lectura rota.
+                            Padding(
+                              padding: const EdgeInsets.symmetric(horizontal: 48),
+                              child: SizedBox(
+                                width: double.infinity,
+                                child: OutlinedButton.icon(
+                                  icon: const Icon(Icons.refresh_rounded, size: 18),
+                                  label: const Text('Reintentar comprobación'),
+                                  onPressed: _reintentarComprobacion,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(height: AppEspacio.lg),
+                          ] else if (_comprobando) ...[
+                            // DIN2-5-13 (1.49): la palabra de la
+                            // máquina de estados, pintada al fin.
+                            Padding(
+                              padding:
+                                  const EdgeInsets.symmetric(horizontal: 48),
+                              child: Text(
+                                palabraEstadoDeshacer(
+                                    EstadoDeshacerConfirmacion.comprobando),
                                 textAlign: TextAlign.center,
                                 style: AppTexto.metadato,
                               ),
