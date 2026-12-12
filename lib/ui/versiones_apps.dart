@@ -674,6 +674,11 @@ class _SeccionReleasesActualizadorState
   String? _mensaje;
   bool _actuando = false;
 
+  /// A4B-24 (1.49): token de secuencia de las cargas —
+  /// una respuesta vieja que llega tras una más nueva
+  /// (o tras la recarga de una acción) no pisa la lista.
+  int _secuenciaCarga = 0;
+
   @override
   void initState() {
     super.initState();
@@ -681,13 +686,14 @@ class _SeccionReleasesActualizadorState
   }
 
   Future<void> _cargar() async {
+    final secuencia = ++_secuenciaCarga;
     setState(() {
       _cargando = true;
       _error = null;
     });
     try {
       final res = await widget.cargarReleases();
-      if (!mounted) return;
+      if (!mounted || secuencia != _secuenciaCarga) return;
       final codigo = errorDeRespuestaReleases(res);
       setState(() {
         _cargando = false;
@@ -706,7 +712,7 @@ class _SeccionReleasesActualizadorState
       });
     } catch (e) {
       AppLog.error('versiones', 'cargar_releases_fallo', d: '$e');
-      if (!mounted) return;
+      if (!mounted || secuencia != _secuenciaCarga) return;
       setState(() {
         _cargando = false;
         _error = 'No se pudieron cargar las actualizaciones. '
@@ -1021,7 +1027,7 @@ class _SeccionReleasesActualizadorState
               IconButton(
                 icon: const Icon(Icons.refresh_rounded),
                 tooltip: 'Actualizar la lista',
-                onPressed: _cargando ? null : _cargar,
+                onPressed: (_cargando || _actuando) ? null : _cargar,
               ),
             ],
           ),
