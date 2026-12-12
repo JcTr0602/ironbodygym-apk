@@ -551,14 +551,29 @@ class _ServiciosPreciosScreenState
     } catch (e) {
       for (final clave in encoladas) {
         final anterior = fotoPrevia[clave];
-        if (anterior is num) {
+        // 1.49 DIN2-4-15 (c): la compensación ya no exige que el
+        // valor anterior sea `num` (un activo guardado como bool
+        // se compensa como 1/0) y sus fallos ya no se tragan en
+        // silencio: quedan en bitácora.
+        final valorAnterior = anterior is num
+            ? anterior
+            : anterior is bool
+                ? (anterior ? 1 : 0)
+                : num.tryParse('${anterior ?? ''}');
+        if (valorAnterior != null) {
           try {
             await LocalDb.instance.queueOp(
               opUuid: const Uuid().v4(),
               tipo: 'ajuste',
-              payload: {'clave': clave, 'valor': anterior},
+              payload: {'clave': clave, 'valor': valorAnterior},
             );
-          } catch (_) {}
+          } catch (e) {
+            AppLog.error('servicios_precios', 'compensacion_fallo',
+                d: '$clave: $e');
+          }
+        } else {
+          AppLog.error('servicios_precios', 'compensacion_sin_valor',
+              d: '$clave: anterior=$anterior');
         }
       }
       rethrow;
