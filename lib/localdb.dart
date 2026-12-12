@@ -9252,11 +9252,23 @@ class LocalDb {
       }
       return res;
     } catch (_) {
-      // Si JSON1 no está disponible, fallback al método anterior.
+      // Si JSON1 no está disponible, fallback en Dart con el
+      // MISMO predicado que la verificación de la rama
+      // principal (1.50 A2-30·B, ADJ-150-07): ids normalizados
+      // y el resto en igualdad exacta — el fallback anterior
+      // exigía == estricto también a los ids y perdía las
+      // filas con el id en la otra forma (num/texto).
       final todos = await allMirror(tabla);
       return todos.where((m) {
         for (final e in filtros.entries) {
-          if (m[e.key] != e.value) return false;
+          if (e.key == 'cliente_id' || e.key == 'telegram_user_id') {
+            if (normalizarTelegramId(m[e.key]) !=
+                normalizarTelegramId(e.value)) {
+              return false;
+            }
+          } else if (m[e.key] != e.value) {
+            return false;
+          }
         }
         return true;
       }).toList();
@@ -9446,6 +9458,16 @@ class LocalDb {
   /// campo sigue siendo un escaneo en SQLite, pero acotado en Dart:
   /// sirve para el desglose por pomo (pocas filas por pomo) sin
   /// traer el espejo completo.
+  /// 1.50 (A2-30·B): igualdad con la semántica de tipos de
+  /// json_extract — num con num (5 == 5.0), texto con texto;
+  /// entre tipos distintos no hay igualdad, y null no
+  /// empareja con nada (en SQL, `= NULL` nunca es cierto).
+  static bool _igualTipadoJson(dynamic v, Object? valor) {
+    if (v == null || valor == null) return false;
+    if (v is num && valor is num) return v.toDouble() == valor.toDouble();
+    return v == valor;
+  }
+
   Future<List<Map<String, dynamic>>> mirrorPorCampo(
       String tabla, String campo, Object? valor,
       {DatabaseExecutor? txn}) async {
@@ -9465,7 +9487,11 @@ class LocalDb {
       // mirrorPorFecha): caer a allMirror y verificar el campo en
       // Dart, donde la fila corrupta se salta por su red por fila.
       final todas = await allMirror(tabla, txn: txn);
-      return todas.where((m) => '${m[campo] ?? ''}' == '$valor').toList();
+      // 1.50 (A2-30·B, ADJ-150-07): comparación TIPADA como la
+      // de json_extract en la rama principal — el texto plano
+      // anterior igualaba null con '' y un num con su texto,
+      // casos que el SQL jamás empareja.
+      return todas.where((m) => _igualTipadoJson(m[campo], valor)).toList();
     }
     // 1.28 (M1-A3/R3M1-F4): red por fila, como mirrorPorIds.
     final salida = <Map<String, dynamic>>[];
