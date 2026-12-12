@@ -555,7 +555,14 @@ class _PagoScreenState extends State<PagoScreen> {
   double get _efectivoHoy => _cobros
       .where((c) => c.metodo == 'efectivo')
       .fold(0.0, (t, c) => t + c.monto);
-  double get _transferHoy => _totalHoy - _efectivoHoy;
+  // DIN2-5-25 (1.49): la transferencia se suma EXPLÍCITA
+  // (metodo == 'transferencia'), no como «todo lo que no es
+  // efectivo»: un método nulo/corrupto de una fila legado
+  // inflaba la transferencia del día en el desglose contra
+  // el que se cuadra la gaveta. El total no cambia.
+  double get _transferHoy => _cobros
+      .where((c) => c.metodo == 'transferencia')
+      .fold(0.0, (t, c) => t + c.monto);
 
   /// El último cobro propio del día (el que se puede deshacer).
   _Cobro? get _ultimoMio {

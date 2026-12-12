@@ -487,7 +487,14 @@ ResumenExtracto resumenExtracto(List<Map<String, dynamic>> filas) {
   final sup = <String, double>{};
   final ser = <String, double>{};
   for (final f in filas) {
-    if (f['anulada'] == 1 || f['anulada'] == true) continue;
+    // DIN2-5-25 (1.49): `anulada` con la tolerancia de la
+    // casa (1/true/'1'/'true') — una anulada marcada como
+    // texto desde el bot/SQL sumaba en el extracto y
+    // falseaba el cuadre contra el que el dueño arquea.
+    final an = f['anulada'];
+    if (an == 1 || an == true || an == '1' || an == 'true') {
+      continue;
+    }
     final monto = (f['monto'] as num?)?.toDouble() ?? 0;
     // 1.15 (M1c-01): la moneda se normaliza (espacios y minúsculas):
     // 'usd' y 'USD' son la misma moneda y no deben sumar aparte.

@@ -171,6 +171,18 @@ void main() {
     });
   });
 
+  group('DIN2-5-25 · resumenExtracto: anulada tolerante', () {
+    test("anulada como '1'/'true' (texto) tampoco suma", () {
+      final r = resumenExtracto([
+        {'tipo': 'servicio', 'monto': 500.0, 'anulada': '1'},
+        {'tipo': 'servicio', 'monto': 700.0, 'anulada': 'true'},
+        {'tipo': 'servicio', 'monto': 300.0, 'anulada': 0},
+      ]);
+      expect(r.total['CUP'], 300);
+      expect(r.servicios['CUP'], 300);
+    });
+  });
+
   group('DIN2-5-22 · Casa tolerante en la ruta de listas', () {
     test("cuenta_casa como '1' (texto) también rige Casa (0)",
         () {
