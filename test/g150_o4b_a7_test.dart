@@ -228,4 +228,26 @@ void main() {
       expect(recibido, '1000-01');
     });
   });
+
+  group('A7d-24 · CampoFecha con valor fuera de rango', () {
+    testWidgets(
+        'el selector abre en la frontera en vez de reventar '
+        'la aserción de showDatePicker', (tester) async {
+      await tester.pumpWidget(MaterialApp(
+        home: Scaffold(
+          body: CampoFecha(
+            valor: DateTime(1900, 5, 4),
+            primera: DateTime(1930),
+            ultima: DateTime(2100),
+            onCambio: (_) {},
+          ),
+        ),
+      ));
+      await tester.tap(find.byType(TextFormField));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(tester.takeException(), isNull);
+      expect(find.byType(DatePickerDialog), findsOneWidget);
+    });
+  });
 }

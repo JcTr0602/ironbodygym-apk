@@ -2577,11 +2577,20 @@ class _CampoFechaState extends State<CampoFecha> {
   }
 
   Future<void> _elegir() async {
+    // 1.50 (A7d-24): la fecha inicial se ACOTA a
+    // [primera, ultima] — un valor guardado fuera de rango
+    // violaba la aserción de showDatePicker y el selector
+    // no abría; ahora abre en la frontera.
+    final primera = widget.primera ?? DateTime(1930);
+    final ultima = widget.ultima ?? DateTime(2100);
+    var inicial = widget.valor ?? ahoraHabana();
+    if (inicial.isBefore(primera)) inicial = primera;
+    if (inicial.isAfter(ultima)) inicial = ultima;
     final f = await showDatePicker(
       context: context,
-      initialDate: widget.valor ?? ahoraHabana(),
-      firstDate: widget.primera ?? DateTime(1930),
-      lastDate: widget.ultima ?? DateTime(2100),
+      initialDate: inicial,
+      firstDate: primera,
+      lastDate: ultima,
     );
     // 1.49 (A7d-17): tras el await se mira mounted — si
     // el campo salió de pantalla con el selector abierto,
