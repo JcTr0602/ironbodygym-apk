@@ -54,6 +54,16 @@ class MiDiaScreen extends StatefulWidget {
 
 class _MiDiaScreenState extends State<MiDiaScreen> {
   bool _cargando = true;
+  // 1.49 (A7c-13): token de generación de carga — una
+  // carga vieja y lenta NO puede sobrescribir el estado
+  // de la nueva (ni sus listas, ni bajar _cargando, ni
+  // borrar/marcar _falloCarga). Cada arranque de carga
+  // (Hoy, Mes o Detalle) toma el token siguiente y solo
+  // aplica su resultado si sigue siendo la vigente; las
+  // vistas se sustituyen entre sí por el mismo token,
+  // que es el single-flight efectivo de esta pantalla:
+  // nunca hay dos fotos «vivas» a la vez.
+  int _genCarga = 0;
   // SL-3 (G01-3): la carga principal falló. Sin esta bandera,
   // el catch solo registraba y las listas vacías pintaban
   // «Nadie vence hoy. Todo al día.»: una calma inventada
@@ -108,14 +118,15 @@ class _MiDiaScreenState extends State<MiDiaScreen> {
   }
 
   Future<void> _cargar() async {
+    final gen = ++_genCarga;
     // (Yunque R2-X1) red de seguridad: la bandera baja
     // SIEMPRE (y el fallo queda en bitácora), también si una lectura local lanza a mitad
     // (spinner eterno: la clase de la ficha 2026-11-02).
     try {
-      await _cargarDatos();
+      await _cargarDatos(gen);
       // SL-3 (G01-3): una carga buena retira la marca de
       // fallo (el Reintentar de EstadoError la relanza).
-      if (mounted && _falloCarga) {
+      if (mounted && gen == _genCarga && _falloCarga) {
         setState(() => _falloCarga = false);
       }
     } catch (e) {
@@ -124,9 +135,11 @@ class _MiDiaScreenState extends State<MiDiaScreen> {
       AppLog.error('ui', 'carga_fallo', d: '$e');
       // SL-3 (G01-3): y se NOMBRA en pantalla — las listas
       // vacías tras el fallo no son «todo al día».
-      if (mounted) setState(() => _falloCarga = true);
+      if (mounted && gen == _genCarga) {
+        setState(() => _falloCarga = true);
+      }
     } finally {
-      if (mounted && _cargando) {
+      if (mounted && gen == _genCarga && _cargando) {
         setState(() => _cargando = false);
       }
     }
@@ -143,7 +156,7 @@ class _MiDiaScreenState extends State<MiDiaScreen> {
     ).then((_) => _cargar());
   }
 
-  Future<void> _cargarDatos() async {
+  Future<void> _cargarDatos(int gen) async {
     setState(() => _cargando = true);
     final hoy = _hoyCorto();
     final soloTid = _filtroEntrenador;
@@ -238,7 +251,7 @@ class _MiDiaScreenState extends State<MiDiaScreen> {
     // v1.3.2: pagos diarios por turno y turnos sin reporte.
     final diariosPorTurno = await resumenDiarioPorTurno(hoy, soloTelegramId: soloTid);
     final sinReporte = await turnosSinReporte(hoy, soloTelegramId: soloTid);
-    if (mounted) {
+    if (mounted && gen == _genCarga) {
       setState(() {
         _cobrados = cobrados;
         _porCobrar = porCobrar;
@@ -286,14 +299,15 @@ class _MiDiaScreenState extends State<MiDiaScreen> {
   }
 
   Future<void> _cargarMes() async {
+    final gen = ++_genCarga;
     // 1.36 H-B2 (136-635): red de seguridad como _cargar —
     // un fallo aquí dejaba el spinner eterno (la bandera
     // solo bajaba en el camino feliz).
     try {
-      await _cargarMesDatos();
+      await _cargarMesDatos(gen);
     } catch (e) {
       AppLog.error('ui', 'carga_fallo', d: '$e');
-      if (mounted) {
+      if (mounted && gen == _genCarga) {
         setState(() {
           _falloCarga = true;
           _cargando = false;
@@ -302,7 +316,7 @@ class _MiDiaScreenState extends State<MiDiaScreen> {
     }
   }
 
-  Future<void> _cargarMesDatos() async {
+  Future<void> _cargarMesDatos(int gen) async {
     setState(() => _cargando = true);
     // v1.3.6: filtro por entrenador (null = dueño, ve todo).
     final soloTid = _filtroEntrenador;
@@ -322,7 +336,7 @@ class _MiDiaScreenState extends State<MiDiaScreen> {
       diasMes[hoyIso] = totalHoy;
       totalMes = totalMes - anterior + totalHoy;
     }
-    if (mounted) {
+    if (mounted && gen == _genCarga) {
       setState(() {
         _diasMes = diasMes;
         _totalMes = totalMes;
@@ -348,12 +362,13 @@ class _MiDiaScreenState extends State<MiDiaScreen> {
   }
 
   Future<void> _cargarDiaDetalle(String fechaIso) async {
+    final gen = ++_genCarga;
     // 136-635: misma red que _cargarMes.
     try {
-      await _cargarDiaDetalleDatos(fechaIso);
+      await _cargarDiaDetalleDatos(fechaIso, gen);
     } catch (e) {
       AppLog.error('ui', 'carga_fallo', d: '$e');
-      if (mounted) {
+      if (mounted && gen == _genCarga) {
         setState(() {
           _falloCarga = true;
           _cargando = false;
@@ -362,7 +377,7 @@ class _MiDiaScreenState extends State<MiDiaScreen> {
     }
   }
 
-  Future<void> _cargarDiaDetalleDatos(String fechaIso) async {
+  Future<void> _cargarDiaDetalleDatos(String fechaIso, int gen) async {
     setState(() {
       _cargando = true;
       _diaDetalle = fechaIso;
@@ -397,7 +412,7 @@ class _MiDiaScreenState extends State<MiDiaScreen> {
       final cierres = await LocalDb.instance.allMirror('turnos_cierre');
       cerrados = turnosCerradosDelDetalle(cierres, fechaIso, soloTid);
     } catch (_) {}
-    if (mounted) {
+    if (mounted && gen == _genCarga) {
       setState(() {
         _diariosPorTurnoDet = porTurno;
         _totalPorTurnoDet = totales;
