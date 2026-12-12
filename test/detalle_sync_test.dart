@@ -2,12 +2,12 @@
 /// Argón, LUZ ÁMBAR 2026-10-16).
 ///
 /// Cubre:
-/// - [serializarDetallePull] / [parsearDetallePull]: el desglose por
-///   tabla del pull (solo tablas con filas > 0, tolerante a JSON roto).
-/// - [debeActualizarDetallePull]: la trampa 2 — un pull vacío NO
-///   sobreescribe el desglose anterior.
-/// - [serializarUuidsPush] / [parsearUuidsPush]: los UUIDs del último
-///   push (trampa 1 — la UI lee exactamente estos UUIDs).
+/// - [parsearDetallePull]: el desglose por tabla del pull
+///   (tolerante a JSON roto). Las serializadoras gemelas se
+///   retiraron en la 1.49 (A1-09·a): ningún código de
+///   producción las llamaba.
+/// - [parsearUuidsPush]: los UUIDs del último push
+///   (trampa 1 — la UI lee exactamente estos UUIDs).
 /// - [LocalDb.opsPorUuids]: lectura del detalle por UUIDs, orden
 ///   creada_ts DESC, lista vacía → lista vacía.
 library;
@@ -54,20 +54,10 @@ Future<void> _insertarOp({
 }
 
 void main() {
-  group('serializarDetallePull / parsearDetallePull', () {
-    test('solo incluye tablas con filas > 0', () {
-      final json = serializarDetallePull({
-        'clientes': 3,
-        'pagos': 0,
-        'suplementos': 1,
-      });
-      final m = jsonDecode(json) as Map<String, dynamic>;
-      expect(m, {'clientes': 3, 'suplementos': 1});
-    });
-
-    test('roundtrip preserva el desglose', () {
-      const porTabla = {'clientes': 2, 'pagos_diarios': 5};
-      expect(parsearDetallePull(serializarDetallePull(porTabla)), porTabla);
+  group('parsearDetallePull', () {
+    test('parsea el desglose guardado', () {
+      expect(parsearDetallePull('{"clientes": 2, "pagos_diarios": 5}'),
+          {'clientes': 2, 'pagos_diarios': 5});
     });
 
     test('parsear es tolerante: null, vacío, roto', () {
@@ -78,25 +68,10 @@ void main() {
     });
   });
 
-  group('debeActualizarDetallePull (trampa 2 de Argón)', () {
-    test('pull con filas SÍ actualiza', () {
-      expect(debeActualizarDetallePull(1), isTrue);
-      expect(debeActualizarDetallePull(42), isTrue);
-    });
-
-    test('pull vacío NO actualiza (preserva el desglose anterior)', () {
-      expect(debeActualizarDetallePull(0), isFalse);
-    });
-  });
-
-  group('serializarUuidsPush / parsearUuidsPush (trampa 1 de Argón)', () {
-    test('roundtrip preserva orden y contenido', () {
-      const uuids = ['a-1', 'b-2', 'c-3'];
-      expect(parsearUuidsPush(serializarUuidsPush(uuids)), uuids);
-    });
-
-    test('lista vacía serializa y parsea a vacía', () {
-      expect(parsearUuidsPush(serializarUuidsPush([])), isEmpty);
+  group('parsearUuidsPush (trampa 1 de Argón)', () {
+    test('parsea la lista guardada en orden', () {
+      expect(parsearUuidsPush('["a-1", "b-2", "c-3"]'),
+          ['a-1', 'b-2', 'c-3']);
     });
 
     test('parsear es tolerante: null, vacío, roto', () {
@@ -194,11 +169,10 @@ void main() {
       final m = <String, int>{};
       contarEnDetallePull(m, 'clientes');
       contarEnDetallePull(m, 'clientes');
-      // serializarDetallePull solo incluye > 0: el detalle se actualiza.
-      final json = serializarDetallePull(m);
-      expect(parsearDetallePull(json), {'clientes': 2});
-      expect(debeActualizarDetallePull(m.values.fold(0, (a, b) => a + b)),
-          isTrue);
+      // El detalle de un pull de solo-eliminaciones no es
+      // vacío: parsear el JSON del desglose lo conserva.
+      expect(parsearDetallePull(jsonEncode(m)), {'clientes': 2});
+      expect(m.values.fold(0, (a, b) => a + b), greaterThan(0));
     });
   });
 }

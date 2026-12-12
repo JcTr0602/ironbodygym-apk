@@ -1767,16 +1767,6 @@ String? motivoRechazo(dynamic resultado, String? errorServidor) {
 // sin columnas nuevas en ops_queue). Funciones puras para tests.
 // ---------------------------------------------------------------------------
 
-/// Serializa el desglose por tabla de un pull a JSON para la meta
-/// `ultimo_pull_detalle`. Solo incluye tablas con filas > 0.
-String serializarDetallePull(Map<String, int> porTabla) {
-  final limpio = <String, int>{};
-  for (final e in porTabla.entries) {
-    if (e.value > 0) limpio[e.key] = e.value;
-  }
-  return jsonEncode(limpio);
-}
-
 /// Incrementa el contador de una tabla en el desglose del pull.
 /// Se usa tanto para filas aplicadas (upsert) como para tombstones
 /// aplicados (deleteMirror): un pull que solo trajo eliminaciones debe
@@ -1802,14 +1792,13 @@ Map<String, int> parsearDetallePull(String? json) {
   }
 }
 
-/// Regla de persistencia del detalle (veredicto Argón, trampa 2):
-/// el desglose solo se actualiza cuando el pull trajo filas (> 0).
-/// Un pull vacío preserva el desglose del último pull con datos.
-bool debeActualizarDetallePull(int filasBajadas) => filasBajadas > 0;
-
-/// Serializa los UUIDs procesados en un push para la meta
-/// `ultimo_push_op_uuids`.
-String serializarUuidsPush(List<String> uuids) => jsonEncode(uuids);
+// 1.49 (A1-09·a): serializarDetallePull, serializarUuidsPush y
+// debeActualizarDetallePull se retiran: ningún código de
+// producción los llamaba (las metas ultimo_pull_detalle /
+// ultimo_push_op_uuids quedaron jubiladas en la 1.32 y el
+// detalle vivo es el del Diario); solo los tests los
+// mantenían vivos. parsearDetallePull / parsearUuidsPush SÍ
+// viven (los lee lib/ui/cola.dart) y se quedan.
 
 /// Parsea `ultimo_push_op_uuids` de vuelta a lista. Tolerante.
 List<String> parsearUuidsPush(String? json) {
