@@ -480,21 +480,21 @@ class _ServiciosScreenState extends State<ServiciosScreen> {
     // en vez del catálogo completo.
     final supIds = <int>{
       for (final l in pomos)
-        if ((l['suplemento_id'] as num?) != null)
-          (l['suplemento_id'] as num).toInt(),
+        if (enteroToleranteONullServicio(l['suplemento_id']) != null)
+          enteroToleranteServicio(l['suplemento_id']),
     };
     final filasSup = await LocalDb.instance
         .mirrorPorIds('suplementos', supIds.toList());
     final nombreSup = <int, String>{
       for (final s in filasSup)
-        if ((s['id'] as num?) != null)
-          (s['id'] as num).toInt(): etiquetaDeSuplemento(s, cats),
+        if (enteroToleranteONullServicio(s['id']) != null)
+          enteroToleranteServicio(s['id']): etiquetaDeSuplemento(s, cats),
     };
     // 1.25 T95: la fila del suplemento de cada pomo,
     // para la foto de la tarjeta (solo presentación).
     _supPorId = {
       for (final s in filasSup)
-        if ((s['id'] as num?) != null) (s['id'] as num).toInt(): s,
+        if (enteroToleranteONullServicio(s['id']) != null) enteroToleranteServicio(s['id']): s,
     };
     // 10/25: titulares sin nombre en la meta → consulta indexada
     // por telegram_id (sin escanear `pagos`).
@@ -518,7 +518,7 @@ class _ServiciosScreenState extends State<ServiciosScreen> {
     }
     final misPomosIds = <int>{
       for (final l in pomos)
-        if ((l['id'] as num?) != null) (l['id'] as num).toInt(),
+        if (enteroToleranteONullServicio(l['id']) != null) enteroToleranteServicio(l['id']),
     };
     // 10/25: la pantalla principal ya NO trae el espejo completo
     // de ventas ni el de salidas. Solo las ventas de hoy (vía
@@ -548,8 +548,8 @@ class _ServiciosScreenState extends State<ServiciosScreen> {
     // revierte, nunca anterior a su venta).
     final reversadas = <int>{
       for (final v in ventasHoyEspejo)
-        if ((v['reverso_de'] as num?) != null)
-          (v['reverso_de'] as num).toInt(),
+        if (enteroToleranteONullServicio(v['reverso_de']) != null)
+          enteroToleranteServicio(v['reverso_de']),
       // Argón Servicios #6: también las reversiones aún en la
       // cola (sin espejar): el botón de revertir se oculta en
       // cuanto se encola, no cuando sincroniza.
@@ -622,13 +622,13 @@ class _ServiciosScreenState extends State<ServiciosScreen> {
         final devueltos = <int>{
           for (final c in filasClientes)
             if ((c['id'] as num?)?.toInt() != null)
-              (c['id'] as num).toInt(),
+              enteroToleranteServicio(c['id']),
         };
         protegidosVentasIds = <int>{
           for (final c in filasClientes)
             if (clienteEstaProtegido(c) &&
                 (c['id'] as num?)?.toInt() != null)
-              (c['id'] as num).toInt(),
+              enteroToleranteServicio(c['id']),
           // 1.49 DIN2-4-12 (c): el cliente que el espejo NO
           // devuelve entra como protegido (falla CERRADA, el
           // criterio de P-GES-57): antes el ausente no entraba
@@ -1080,7 +1080,7 @@ class _ServiciosScreenState extends State<ServiciosScreen> {
     if (tipo != 'agua_suelta' && _pomoActual != null) {
       if (_esDueno) {
         final saldo = await saldoPomoLocal(
-            (_pomoActual!['id'] as num).toInt());
+            enteroToleranteServicio(_pomoActual!['id']));
         if (saldo > 1) topeCantidad = saldo;
       } else {
         topeCantidad = 999999;
@@ -1185,7 +1185,7 @@ class _ServiciosScreenState extends State<ServiciosScreen> {
         pomoVenta != null &&
         !identical(pomoVenta, _pomoActual)) {
       final saldoEfectivo =
-          await saldoPomoLocal((pomoVenta['id'] as num).toInt());
+          await saldoPomoLocal(enteroToleranteServicio(pomoVenta['id']));
       if (cantidad > saldoEfectivo) {
         _aviso(
             'Tu pomo principal solo tiene $saldoEfectivo dosis: '
@@ -1228,7 +1228,7 @@ class _ServiciosScreenState extends State<ServiciosScreen> {
       final List<String> opUuidsVenta;
       if (tipo != 'agua_suelta' && cantidad > 1) {
         opUuidsVenta = await registrarVentaMultipleServicio(
-          pomoId: (pomoVenta!['id'] as num).toInt(),
+          pomoId: enteroToleranteServicio(pomoVenta!['id']),
           dosisN: cantidad,
           pomosM: tipo == 'dosis_con_agua' ? cantidad : 0,
           clienteId: (cliente?['id'] as num?)?.toInt(),
@@ -1254,7 +1254,7 @@ class _ServiciosScreenState extends State<ServiciosScreen> {
             tipo: tipo,
             pomoId: tipo == 'agua_suelta'
                 ? null
-                : (pomoVenta!['id'] as num).toInt(),
+                : enteroToleranteServicio(pomoVenta!['id']),
             cantidad: cantidad,
             clienteId: (cliente?['id'] as num?)?.toInt(),
             metodo: metodo,
@@ -1293,7 +1293,7 @@ class _ServiciosScreenState extends State<ServiciosScreen> {
           metodo: metodo,
           pomoId: tipo == 'agua_suelta'
               ? null
-              : (pomoVenta!['id'] as num).toInt(),
+              : enteroToleranteServicio(pomoVenta!['id']),
           casa: false,
           vendedorEsDueno: _esDueno && vendedorSel == _miTid,
           vendedorId: _esDueno ? vendedorSel : _miTid,
@@ -2046,7 +2046,7 @@ class _ServiciosScreenState extends State<ServiciosScreen> {
         : topeDosis;
     try {
       final opUuids = await registrarVentaMultipleServicio(
-        pomoId: (pomoFinal['id'] as num).toInt(),
+        pomoId: enteroToleranteServicio(pomoFinal['id']),
         dosisN: n,
         pomosM: m,
         clienteId: (cliente?['id'] as num?)?.toInt(),
@@ -2071,7 +2071,7 @@ class _ServiciosScreenState extends State<ServiciosScreen> {
         await _memorizarUltimaVentaServicio(
           forma: {'forma': 'multiple', 'dosis_n': n, 'pomos_m': m},
           metodo: metodo,
-          pomoId: (pomoFinal['id'] as num).toInt(),
+          pomoId: enteroToleranteServicio(pomoFinal['id']),
           casa: esCasa,
           vendedorEsDueno: _esDueno && vendedorSel == _miTid,
           vendedorId: _esDueno ? vendedorSel : _miTid,
@@ -2127,7 +2127,7 @@ class _ServiciosScreenState extends State<ServiciosScreen> {
     if (res == null) return;
     try {
       await registrarSalidaServicio(
-        pomoId: (pomo['id'] as num).toInt(),
+        pomoId: enteroToleranteServicio(pomo['id']),
         dosis: res.dosis,
         motivo: res.motivo,
         nota: res.nota,
@@ -2383,8 +2383,8 @@ class _ServiciosScreenState extends State<ServiciosScreen> {
                   miTid: _miTid,
                   misPomosIds: {
                     for (final l in _misPomos)
-                      if ((l['id'] as num?) != null)
-                        (l['id'] as num).toInt(),
+                      if (enteroToleranteONullServicio(l['id']) != null)
+                        enteroToleranteServicio(l['id']),
                   },
                   personas: _personas,
                 ),
@@ -2541,7 +2541,7 @@ class _ServiciosScreenState extends State<ServiciosScreen> {
               opciones: [
                 for (final l in _misPomos)
                   OpcionSelector<int?>(
-                    (l['id'] as num).toInt(),
+                    enteroToleranteServicio(l['id']),
                     // Ítem 6 (pomo ciego): el entrenador NO ve
                     // saldos; el dueño ve producto, titular y saldo.
                     _esDueno
