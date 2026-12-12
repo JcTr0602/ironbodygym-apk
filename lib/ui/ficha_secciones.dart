@@ -858,6 +858,17 @@ class FilaInfoFicha extends StatelessWidget {
 /// 1.30 (Oleada 10, FICHA-09): normaliza un texto para
 /// buscar en el historial: minúsculas y sin tildes (la
 /// ñ se pliega a n). Pura.
+// 1.49 (A6b-02): los RegExp de la búsqueda se crean UNA
+// vez (antes nacían por entrada y por tecla) y la consulta
+// normalizada se memoiza: filtrar N entradas repetía la
+// misma normalización de la consulta N veces.
+final RegExp _reEspaciosBusquedaFicha = RegExp(r'\s+');
+final RegExp _reSoloDigitosBusquedaFicha = RegExp(r'^\d+$');
+final RegExp _reNoDigitoBusquedaFicha = RegExp(r'\D');
+final RegExp _reDigitosBusquedaFicha = RegExp(r'\d+');
+String? _memoConsultaBusquedaFicha;
+String? _memoConsultaBusquedaFichaNorm;
+
 String normalizarBusquedaFicha(String s) {
   var r = s.toLowerCase();
   const mapa = {
@@ -885,7 +896,17 @@ String normalizarBusquedaFicha(String s) {
 /// 2 500 aunque el texto lo separa con espacio. Pura.
 bool entradaCoincideBusquedaHistorial(
     Map<String, dynamic> e, String consulta) {
-  final q = normalizarBusquedaFicha(consulta).trim();
+  // 1.49 (A6b-02): la consulta normalizada sale del memo
+  // de una entrada cuando la llamada repite la consulta
+  // (el filtro la aplica a cada entrada de la lista).
+  final String q;
+  if (_memoConsultaBusquedaFicha == consulta) {
+    q = _memoConsultaBusquedaFichaNorm!;
+  } else {
+    q = normalizarBusquedaFicha(consulta).trim();
+    _memoConsultaBusquedaFicha = consulta;
+    _memoConsultaBusquedaFichaNorm = q;
+  }
   if (q.isEmpty) return true;
   final pago = e['pago'] as Map<String, dynamic>?;
   final pajar = normalizarBusquedaFicha(<String>[
@@ -898,14 +919,14 @@ bool entradaCoincideBusquedaHistorial(
       etiquetaConciliacion(estadoConciliacion(pago)),
     ],
   ].join(' '));
-  for (final t in q.split(RegExp(r'\s+'))) {
+  for (final t in q.split(_reEspaciosBusquedaFicha)) {
     if (t.isEmpty) continue;
     // Los términos de solo dígitos los juzga la
     // comparación de montos de abajo.
-    if (RegExp(r'^\d+$').hasMatch(t)) continue;
+    if (_reSoloDigitosBusquedaFicha.hasMatch(t)) continue;
     if (!pajar.contains(t)) return false;
   }
-  final digitosQ = q.replaceAll(RegExp(r'\D'), '');
+  final digitosQ = q.replaceAll(_reNoDigitoBusquedaFicha, '');
   if (digitosQ.isNotEmpty) {
     // 1.36 H-C1 (136-503): el monto se compara por TOKEN
     // completo (cada grupo de dígitos de las fuentes),
@@ -917,7 +938,7 @@ bool entradaCoincideBusquedaHistorial(
     ];
     final tokens = <String>{
       for (final f in fuentes)
-        for (final m in RegExp(r'\d+').allMatches(f)) m.group(0)!,
+        for (final m in _reDigitosBusquedaFicha.allMatches(f)) m.group(0)!,
     };
     final qNum = int.tryParse(digitosQ);
     final coincide = tokens.contains(digitosQ) ||
