@@ -195,8 +195,7 @@ abstract class _PainterPropio extends CustomPainter {
 }
 
 class _CobrarPainter extends _PainterPropio {
-  final Color color;
-  const _CobrarPainter(this.color);
+  const _CobrarPainter(super.color);
 
   @override
   void paint(Canvas canvas, Size size) {
