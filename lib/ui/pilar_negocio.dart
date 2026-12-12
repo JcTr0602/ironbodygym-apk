@@ -594,17 +594,21 @@ class _TabCajaState extends State<_TabCaja> {
     // aplicar USD). Cada «sin aplicar» viaja con su
     // error propio, como su try/catch de siempre.
     Future<(Map<int, double>?, Object?)> leerSinAplicar(
-        String? moneda) async {
+        bool esUsd) async {
       try {
-        return (await recogidoSinAplicarPorEntrenador(moneda: moneda), null);
+        return (
+          await recogidoSinAplicarPorEntrenador(
+              moneda: esUsd ? 'USD' : 'CUP'),
+          null
+        );
       } catch (e) {
         return (null, e);
       }
     }
 
     final fLista = entrenadoresConPendiente();
-    final fSinCup = leerSinAplicar(null);
-    final fSinUsd = leerSinAplicar('USD');
+    final fSinCup = leerSinAplicar(false);
+    final fSinUsd = leerSinAplicar(true);
     final lista = await fLista;
     // ARGON-USD-APP 2.1: la exclusión es POR MONEDA.
     // La regla nació monomoneda (exceso > 0 ⟺
