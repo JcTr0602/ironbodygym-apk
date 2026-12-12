@@ -484,7 +484,7 @@ class _EditarIncidenciaScreenState extends State<EditarIncidenciaScreen> {
                       );
                     }).toList(),
                   ),
-                ),;
+                );
   }
 
   Widget build(BuildContext context) {
