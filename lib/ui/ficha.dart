@@ -2345,22 +2345,55 @@ class _FichaScreenState extends State<FichaScreen> {
 
   Future<void> _pagar() => _conGuardaFicha(_pagarFlujo);
 
-  Future<void> _pagarFlujo() async {
+  /// 1.50 (A6a-13): preámbulo ÚNICO de los flujos de cobro de la
+  /// ficha (_pagarFlujo/_renovarFlujo): cliente presente, permiso
+  /// operativo de cobrar y bloqueo de Cuenta a la Casa, con
+  /// chequeo de mounted tras los awaits. Devuelve el cliente o
+  /// null si el flujo debe abortar.
+  Future<Map<String, dynamic>?> _prepararCobroFicha() async {
     final c = _c;
-    if (c == null) return;
+    if (c == null) return null;
     // 1.24 Bloque 3: permiso operativo al tocar.
     if (!await permisoOperativoOkConRefresco(
         context, () => PermisosEntrenador().canCobrarPagos, 'cobrar pagos')) {
-      return;
+      return null;
     }
+    if (!mounted) return null;
     // Bloque 1 (Argón AMARILLO, 2026-10-24): una Cuenta a la Casa NO
     // paga mensualidad. Antes se avisaba y se permitía cobrar igual;
     // ahora se bloquea: cobrarle un mes no cambia nada, y el botón
     // existe para que nadie lo haga por error. Si de verdad hay que
     // cobrarle, primero se quita la Cuenta a la Casa en el panel
     // del dueño.
-    if (await mostrarBloqueoCasa(context, c)) return;
+    if (await mostrarBloqueoCasa(context, c)) return null;
+    if (!mounted) return null;
+    return c;
+  }
+
+  /// 1.50 (A6a-13): cierre ÚNICO de los flujos de cobro: preview +
+  /// recibo con deshacer y, SOLO si el cobro no se canceló,
+  /// recarga de la ficha y push. Antes ambos flujos recargaban y
+  /// empujaban incluso al cancelar el preview.
+  Future<void> _aplicarCobroFicha(
+      Map<String, dynamic> payload, String nombreCliente) async {
+    final resultadoCobro = await cobrarConPreviewYRecibo(
+      context: context,
+      nombreCliente: nombreCliente,
+      payload: payload,
+    );
     if (!mounted) return;
+    if (resultadoCobro == ResultadoCobro.cancelado) return;
+    if (resultadoCobro == ResultadoCobro.deshecho) {
+      mostrarSnack(context, 'Cobro deshecho',
+          significado: SignificadoChip.exito);
+    }
+    _cargar();
+    SyncEngine.instance.push();
+  }
+
+  Future<void> _pagarFlujo() async {
+    final c = await _prepararCobroFicha();
+    if (c == null || !mounted) return;
     // 1.37 (137-26) · Yunque 1.37 (E-01): el aviso «Cliente
     // en congelación» ya NO vive aquí: está centralizado en
     // pagoDialogo (confirmarCobroEnCongelacion, en
@@ -2380,17 +2413,7 @@ class _FichaScreenState extends State<FichaScreen> {
     // ya nace dentro de pagoDialogo; no se repite aquí.
     // Bloque 1: Preview obligatorio + Recibo con Deshacer 15 s.
     // Ningún cobro se guarda sin pasar por el preview.
-    final resultadoCobro = await cobrarConPreviewYRecibo(
-      context: context,
-      nombreCliente: '${c['nombre'] ?? ''}',
-      payload: payload,
-    );
-    if (!mounted) return;
-    if (resultadoCobro == ResultadoCobro.deshecho) {
-      mostrarSnack(context, 'Cobro deshecho', significado: SignificadoChip.exito);
-    }
-    _cargar();
-    SyncEngine.instance.push();
+    await _aplicarCobroFicha(payload, '${c['nombre'] ?? ''}');
   }
 
   /// 1.30 (Oleada 10, FICHA-01): vender sin salir de la
@@ -3746,21 +3769,15 @@ class _FichaScreenState extends State<FichaScreen> {
   Future<void> _renovar() => _conGuardaFicha(_renovarFlujo);
 
   Future<void> _renovarFlujo() async {
-    final c = _c;
-    if (c == null) return;
-    // 1.24 Bloque 3: permiso operativo al tocar.
-    if (!await permisoOperativoOkConRefresco(
-        context, () => PermisosEntrenador().canCobrarPagos, 'cobrar pagos')) {
-      return;
-    }
     // Panel 1.9 (Luna BLOQUEANTE): la renovación rápida NO puede
     // saltarse el preview ni el bloqueo Casa: antes encolaba
     // pago_mensual directo y el botón se mostraba con solo estar
     // vencido (una Cuenta a la Casa vencida podía cobrarse).
     // Ahora bloquea Casa y pasa por el mismo preview + recibo
-    // con deshacer 15 s que el cobro normal.
-    if (await mostrarBloqueoCasa(context, c)) return;
-    if (!mounted) return;
+    // con deshacer 15 s que el cobro normal (preámbulo común en
+    // _prepararCobroFicha, 1.50 A6a-13).
+    final c = await _prepararCobroFicha();
+    if (c == null || !mounted) return;
     // Yunque 2.34 (D-3): guarda espejo del predicado único —
     // en pausa el vencimiento no corre y no se renueva (la
     // barra ya no lo ofrece; esta es la segunda puerta para
@@ -3794,17 +3811,7 @@ class _FichaScreenState extends State<FichaScreen> {
       esDueno: AuthService().isOwner,
       tipoId: precio.escalon == 'menores' ? 'menores' : null,
     );
-    final resultadoCobro = await cobrarConPreviewYRecibo(
-      context: context,
-      nombreCliente: '${c['nombre'] ?? ''}',
-      payload: payload,
-    );
-    if (!mounted) return;
-    if (resultadoCobro == ResultadoCobro.deshecho) {
-      mostrarSnack(context, 'Cobro deshecho', significado: SignificadoChip.exito);
-    }
-    _cargar();
-    SyncEngine.instance.push();
+    await _aplicarCobroFicha(payload, '${c['nombre'] ?? ''}');
   }
 
   Future<void> _aPapelera() => _conGuardaFicha(_aPapeleraFlujo);
