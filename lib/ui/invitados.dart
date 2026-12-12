@@ -5640,30 +5640,11 @@ class _InvitadoDetalleScreenState extends State<InvitadoDetalleScreen> {
       if (!mounted) return;
       // v1.12.0 (E4): el resumen se persiste en SQLite ANTES de
       // pintarlo, para que sobreviva a muerte del proceso.
-      try {
-        await LocalDb.instance.guardarResultadoLote(
-          loteId: _loteInvitados.opIdActual,
-          accion: accion,
-          resultadoJson: jsonEncode({
-            'accion': res.accion,
-            'aplicados': res.aplicados,
-            'omitidos': res.omitidos,
-            'fallidos': res.fallidos,
-            'repetida': res.repetida,
-            'items': [
-              for (final it in res.items)
-                {
-                  'id': it.id,
-                  'ok': it.ok,
-                  'codigo': it.codigo,
-                  'motivo': it.motivo,
-                  'plus_hasta': it.plusHasta?.toIso8601String(),
-                  'caduca_en': it.caducaEn?.toIso8601String(),
-                },
-            ],
-          }),
-        );
-      } catch (_) {}
+      await persistirResultadoLoteCompartido(
+        loteId: _loteInvitados.opIdActual,
+        accion: accion,
+        res: res,
+      );
       await showDialog<void>(
         context: context,
         builder: (_) => _DialogoResultadoLote(
