@@ -784,6 +784,12 @@ class _DetalleArqueoScreenState extends State<DetalleArqueoScreen>
   // al liquidar y se persiste en meta para sobrevivir a
   // la recarga de la pantalla.
   String? _resumenReciente;
+
+  /// DIN2-1-11 (1.49): la moneda DE la liquidación en
+  /// cola que muestran el sello y el resumen (capturada
+  /// con el uuid): el diálogo de deshacer nombra ESTA,
+  /// no la moneda que el selector tenga ahora.
+  String? _monedaEnCola;
   final _entregadoCtrl = TextEditingController();
   final _notaCtrl = TextEditingController();
   // Yunque 1.37 (B-02): escucha del motor de sync — la misma
@@ -946,8 +952,15 @@ class _DetalleArqueoScreenState extends State<DetalleArqueoScreen>
   /// moneda no pintan el sello de la moneda equivocada.
   Future<void> _refrescarEnCola([String? moneda]) async {
     final m = moneda ?? _moneda;
-    final uuid =
-        await uuidLiquidacionEnCola(widget.telegramId, m);
+    // DIN2-1-11: la lectura de la cola también puede
+    // fallar: sin captura, la excepción dejaba el sello
+    // viejo pintado para siempre.
+    String? uuid;
+    try {
+      uuid = await uuidLiquidacionEnCola(widget.telegramId, m);
+    } catch (_) {
+      uuid = null;
+    }
     String? resumen;
     try {
       resumen = await LocalDb.instance
@@ -957,6 +970,7 @@ class _DetalleArqueoScreenState extends State<DetalleArqueoScreen>
       setState(() {
         _uuidEnCola = uuid;
         _resumenReciente = resumen;
+        _monedaEnCola = uuid == null ? null : m;
       });
     }
   }
@@ -1004,6 +1018,9 @@ class _DetalleArqueoScreenState extends State<DetalleArqueoScreen>
     if (_deshaciendo) return;
     final uuid = _uuidEnCola;
     if (uuid == null) return;
+    // DIN2-1-11: la moneda de ESTA liquidación, no la
+    // que el selector tenga al abrir el diálogo.
+    final monedaDeLaOp = _monedaEnCola ?? _moneda;
     // F2C-03 (1.48, ALTA): deshacer una liquidación pide
     // confirmación con recibo — importe/moneda del resumen
     // en cola y la consecuencia — con el mismo peso de
@@ -1013,7 +1030,7 @@ class _DetalleArqueoScreenState extends State<DetalleArqueoScreen>
       context,
       titulo: '¿Deshacer esta liquidación?',
       mensaje: 'Se deshace la liquidación en cola en '
-          '$_moneda${_resumenReciente != null ? ':\n\n$_resumenReciente' : ''}'
+          '$monedaDeLaOp${_resumenReciente != null ? ':\n\n$_resumenReciente' : ''}'
           '\n\nEl pendiente del entrenador volverá a '
           'subir y la liquidación dejará de estar en cola.',
       aceptar: 'Deshacer liquidación',
@@ -1327,6 +1344,13 @@ class _DetalleArqueoScreenState extends State<DetalleArqueoScreen>
                             onSelectionChanged: (s) {
                               setState(() {
                                 _moneda = s.first;
+                                // DIN2-1-11: el sello y el
+                                // resumen de la moneda
+                                // anterior se limpian YA, no
+                                // cuando aterrice el refresco.
+                                _uuidEnCola = null;
+                                _resumenReciente = null;
+                                _monedaEnCola = null;
                                 _entregadoCtrl.text = _esperado > 0
                                     ? _esperado.toStringAsFixed(
                                         _esperado ==
