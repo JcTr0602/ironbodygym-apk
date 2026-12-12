@@ -903,9 +903,15 @@ class AvisosEntrenadorService {
       throw Exception('Solo el dueño puede publicar avisos');
     }
     final id = aviso.id.isNotEmpty ? aviso.id : const Uuid().v4();
+    // 1.50 (A2-20·C): op + reflejo optimista en UNA transacción
+    // — antes un fallo entre ambos dejaba «op sí, espejo no» y
+    // el reintento con id vacío duplicaba el aviso.
+    final d = await LocalDb.instance.db;
+    await d.transaction((txn) async {
     await LocalDb.instance.queueOp(
       opUuid: const Uuid().v4(),
       tipo: kTipoOpUpsertAvisoEntrenador,
+      txn: txn,
       payload: {
         'id': id,
         'titulo': aviso.titulo,
@@ -924,8 +930,10 @@ class AvisosEntrenadorService {
     // esperar al pull (el pull confirma o corrige después).
     final fila = aviso.copyWith(id: id).toJson()
       ..['creada_ts'] = isoHabana(ahoraHabana());
-    await LocalDb.instance
-        .actualizarMirrorTextoOptimista('avisos_entrenadores', id, fila);
+    await LocalDb.instance.actualizarMirrorTextoOptimista(
+        'avisos_entrenadores', id, fila,
+        txn: txn);
+    });
     // 1.36 H-C3 (136-1080, GF-120): push inmediato tras
     // encolar el aviso (otros teléfonos lo ven sin esperar
     // al ciclo del motor).

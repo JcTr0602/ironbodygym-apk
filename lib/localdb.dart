@@ -5228,8 +5228,11 @@ class LocalDb {
   /// Variante de [upsertMirror] para espejos con id TEXT (turnos_cierre:
   /// los ids de Supabase son UUID).
   Future<bool> upsertMirrorTexto(
-      String tabla, String id, Map<String, dynamic> data, int syncSeq) async {
-    final d = await db;
+      String tabla, String id, Map<String, dynamic> data, int syncSeq,
+      {DatabaseExecutor? txn}) async {
+    // 1.50 (A2-20·C): ejecutor opcional para participar en la
+    // transacción del llamador (guardar de avisos).
+    final d = txn ?? await db;
     final nuevoJson = jsonEncode(data);
     // 1.32 (F-21, ampliación): la misma guarda
     // anti-fantasmas de upsertMirror — el seq efectivo
@@ -16196,12 +16199,13 @@ class LocalDb {
   /// sin esperar al pull. El pull posterior confirma o corrige con
   /// el dato del servidor (el sync_seq se conserva).
   Future<void> actualizarMirrorTextoOptimista(
-      String tabla, String id, Map<String, dynamic> data) async {
-    final d = await db;
+      String tabla, String id, Map<String, dynamic> data,
+      {DatabaseExecutor? txn}) async {
+    final d = txn ?? await db;
     final rows = await d.query(tabla,
         columns: ['sync_seq'], where: 'id=?', whereArgs: [id], limit: 1);
     final seq = rows.isEmpty ? 0 : (rows.first['sync_seq'] as int? ?? 0);
-    await upsertMirrorTexto(tabla, id, data, seq);
+    await upsertMirrorTexto(tabla, id, data, seq, txn: d);
   }
 
   /// Cierra la base de datos (para reemplazar el archivo al importar).
