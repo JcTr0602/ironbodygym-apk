@@ -23,4 +23,15 @@ void main() {
     expect(_src, contains('puede faltar algún'));
     expect(_src, contains('entrenador sin cobros este mes.'));
   });
+
+  test('A5d-33: el conteo Plus se filtra por _desde/_hasta', () {
+    expect(
+        _src,
+        contains(
+            'if (f.compareTo(_desde) >= 0 && f.compareTo(_hasta) <= 0)'));
+    // El dinero sigue entrando a las filas: resumenIngresos lo
+    // filtra por rango como antes (dinero intacto).
+    expect(_src,
+        contains("filas.add(FilaIngreso('plus', 'transferencia'"));
+  });
 }

@@ -848,7 +848,14 @@ class _IngresosPeriodoScreenState extends State<IngresosPeriodoScreen> {
             '${fecha.month.toString().padLeft(2, '0')}-'
             '${fecha.day.toString().padLeft(2, '0')}';
         filas.add(FilaIngreso('plus', 'transferencia', r.monto, f));
-        nPlus++;
+        // 1.50 (A5d-33): el CONTEO se filtra por el mismo rango
+        // que el dinero (resumenIngresos ya filtra el importe
+        // por _desde/_hasta; la fecha viene en marco Habana de
+        // instanteServidorHabana): el rótulo «confirmados en el
+        // rango» deja de contar confirmados de fuera del rango.
+        if (f.compareTo(_desde) >= 0 && f.compareTo(_hasta) <= 0) {
+          nPlus++;
+        }
       }
       if (!mounted || gen != _generacion) return;
       setState(() {
