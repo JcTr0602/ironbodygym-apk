@@ -28,6 +28,13 @@ Future<bool> mostrarDialogoResolverDiferencia(
 }) async {
   final ok = await showDialog<bool>(
     context: context,
+    // DIN2-1-15 (1.49): la barrera no cierra el diálogo
+    // — con la resolución en curso, un toque fuera lo
+    // cerraba aunque «Cancelar» estuviera deshabilitado
+    // y el llamador recibía «no resuelto» sin recargar.
+    // La salida es Cancelar (deshabilitado en curso) o
+    // el PopScope del propio diálogo.
+    barrierDismissible: false,
     builder: (ctx) => _DialogoResolverDiferencia(
       expediente: expediente,
     ),
@@ -79,7 +86,10 @@ class _DialogoResolverDiferenciaState
   Widget build(BuildContext context) {
     final expediente = widget.expediente;
     final notaObligatoria = _resolucion == 'otro';
-    return DialogoApp(
+    // DIN2-1-15: atrás tampoco cierra mientras resuelve.
+    return PopScope(
+      canPop: !_resolviendo,
+      child: DialogoApp(
           titulo: 'Resolver diferencia',
           iconoTitulo: Icons.task_alt_rounded,
           contenido: Column(
@@ -122,10 +132,14 @@ class _DialogoResolverDiferenciaState
                           label: Text(
                               etiquetaResolucionDiferencia(r)),
                           selected: _resolucion == r,
-                          onSelected: (_) => setState(() {
-                            _resolucion = r;
-                            _errorNota = false;
-                          }),
+                          // DIN2-1-15: en curso, los chips
+                          // no cambian lo ya enviado.
+                          onSelected: _resolviendo
+                              ? null
+                              : (_) => setState(() {
+                                    _resolucion = r;
+                                    _errorNota = false;
+                                  }),
                         ),
                       ),
                   ],
@@ -245,7 +259,7 @@ class _DialogoResolverDiferenciaState
                   : const Text('Resolver'),
             ),
           ],
-        );
+        ));
   }
 }
 
