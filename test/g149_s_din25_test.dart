@@ -6,6 +6,8 @@ library;
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ironbody_gym/cobro_parcial.dart';
+import 'package:ironbody_gym/tipos_pago.dart';
+import 'package:ironbody_gym/ui/dialogo_pago.dart';
 import 'package:ironbody_gym/precio_cobro.dart';
 import 'package:ironbody_gym/tarifa_especial.dart';
 
@@ -168,6 +170,54 @@ void main() {
           '2026-11-30');
       expect(diaHabanaDeSelloTarifa(null), '');
       expect(diaHabanaDeSelloTarifa('no-fecha'), '');
+    });
+  });
+
+  group('DIN2-5-20 · la especial se juzga a la fecha del pago',
+      () {
+    const tipoMensual =
+        TipoPago(id: 'mensual', nombre: 'Mensualidad', monto: 2000, dias: 30);
+    final filas = <Map<String, dynamic>>[
+      {
+        'activa': 1,
+        'periodo': 'mensual',
+        'monto_efectivo': 1000.0,
+        'monto_transferencia': 1200.0,
+        'vigente_desde': '2026-11-01',
+        'vigente_hasta': '2026-11-30',
+      },
+    ];
+    PeriodoSel sel(String? fecha) => periodoSelDeCobro(
+          tipoSel: tipoMensual,
+          metodo: 'efectivo',
+          meses: 1,
+          diasTexto: '',
+          montoTexto: '',
+          esCasa: false,
+          esMenor: false,
+          preciosMapa: const {
+            'mensual': 2000.0,
+            'menores': 1500.0,
+            'transfer': 2500.0,
+            'semanal': 600.0,
+            'quincenal': 1200.0,
+          },
+          filasEspecial: filas,
+          fechaCobro: fecha,
+        );
+
+    test('pago fechado al 30-nov (especial vigente): precio '
+        'especial aunque hoy ya venció', () {
+      final r = sel('2026-11-30');
+      expect(r.escalon, 'especial');
+      expect(r.monto, 1000);
+    });
+
+    test('pago fechado al 5-dic (especial vencida): estándar',
+        () {
+      final r = sel('2026-12-05');
+      expect(r.escalon, 'estandar');
+      expect(r.monto, 2000);
     });
   });
 
