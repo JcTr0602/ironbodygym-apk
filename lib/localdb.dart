@@ -4212,10 +4212,13 @@ class LocalDb {
       throw ArgumentError('Móvil inválido');
     }
     final d = await db;
+    // 1.50 (A2-20·A): dedup + insert + poda en UNA transacción
+    // (dos registros concurrentes ya no duplican la constancia).
+    await d.transaction((txn) async {
     // 1.44 (GES-11): dedup por ventana — la MISMA constancia
     // (tarjeta + móvil + canal) dentro de 60 s es el doble
     // toque, no un segundo envío: no se duplica la fila.
-    final recientes = await d.query('envios_transferencia',
+    final recientes = await txn.query('envios_transferencia',
         columns: ['enviada_ts'],
         where: 'tarjeta = ? AND movil = ? AND canal = ?',
         whereArgs: [tarjeta, movilLimpio, canal],
@@ -4230,19 +4233,27 @@ class LocalDb {
       final sello = '${recientes.first['enviada_ts']}';
       final ingenua = sello.length >= 19 ? sello.substring(0, 19) : sello;
       final ultima = DateTime.tryParse(ingenua);
-      if (ultima != null && ahoraHabana().difference(ultima).inSeconds < 60) {
+      // 1.50 (A2-20·A): ventana 0<=diff<60 — un sello «del
+      // futuro» (reloj atrasado tras haber estado adelantado)
+      // daba diff negativo, también < 60, y suprimía el registro
+      // para siempre; ahora ese caso SÍ registra.
+      final diffSeg = ultima == null
+          ? null
+          : ahoraHabana().difference(ultima).inSeconds;
+      if (diffSeg != null && diffSeg >= 0 && diffSeg < 60) {
         return;
       }
     }
-    await d.insert('envios_transferencia', {
+    await txn.insert('envios_transferencia', {
       'tarjeta': tarjeta,
       'movil': movilLimpio,
       'canal': canal,
       'enviada_ts': isoHabana(ahoraHabana()),
     });
-    await d.execute('DELETE FROM envios_transferencia WHERE id NOT IN '
+    await txn.execute('DELETE FROM envios_transferencia WHERE id NOT IN '
         '(SELECT id FROM envios_transferencia '
         'ORDER BY enviada_ts DESC, id DESC LIMIT 100)');
+    });
   }
 
   /// Últimos envíos de datos de transferencia, del más reciente al
