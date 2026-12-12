@@ -531,20 +531,20 @@ class _NominaScreenState extends State<NominaScreen> {
     for (final ent in ['duany', 'gabriel']) {
       final persona = _personasAdelantos[ent];
       if (persona == null) continue;
-      var bono = _bonoPara(ent);
-      var comision = _comisionDosis[ent]?.total ?? 0;
       final libro = _libroMes[ent];
-      var adelantos = libro?.adelantos ?? 0;
-      var deuda = libro?.deudaEntrante ?? 0;
       final liquidada = _nominaLiquidadaMes[ent] ?? false;
-      var baseFila = base;
-      var neto = NominaCalc.totalVivo(
-        base: base,
-        bono: bono,
-        comision: comision,
-        adelantos: adelantos,
-        deudaEntrante: deuda,
-      );
+      // 1.49 (A9e-07): el ensamblado (vivo u override de
+      // la foto) sale de NominaCalc.filaViva; aquí solo se
+      // resuelve la foto cuando el mes está liquidado.
+      ({
+        double? base,
+        double? tarifa,
+        double bonos,
+        double comisiones,
+        double adelantos,
+        double deudaEntrante,
+        double? neto,
+      })? imp;
       if (liquidada) {
         // Yunque R5-M8-1 (ALTA): un mes ya liquidado manda
         // por su FOTO de liquidación (regla N-5), no por el
@@ -563,32 +563,25 @@ class _NominaScreenState extends State<NominaScreen> {
           entrenadorId: persona.id,
           telegramId: persona.telegramId,
         );
-        final imp =
-            AdelantosService.importesDeFotoLiquidacion(snap);
-        if (imp != null) {
-          baseFila = imp.base ?? baseFila;
-          bono = imp.bonos;
-          comision = imp.comisiones;
-          adelantos = imp.adelantos;
-          deuda = imp.deudaEntrante;
-          neto = imp.neto ??
-              NominaCalc.totalVivo(
-                base: baseFila,
-                bono: bono,
-                comision: comision,
-                adelantos: adelantos,
-                deudaEntrante: deuda,
-              );
-        }
+        imp = AdelantosService.importesDeFotoLiquidacion(snap);
       }
+      final fila = NominaCalc.filaViva(
+        base: base,
+        bonos: _bonos,
+        ent: ent,
+        comision: _comisionDosis[ent]?.total ?? 0,
+        adelantos: libro?.adelantos,
+        deudaEntrante: libro?.deudaEntrante,
+        foto: imp,
+      );
       porEnt[ent] = FilaCierreNomina(
         nombre: persona.nombre,
-        base: baseFila,
-        bono: bono,
-        comision: comision,
-        adelantos: adelantos,
-        deuda: deuda,
-        neto: neto,
+        base: fila.base,
+        bono: fila.bono,
+        comision: fila.comision,
+        adelantos: fila.adelantos,
+        deuda: fila.deudaEntrante,
+        neto: fila.total,
         liquidada: liquidada,
         // 1.39 (Argón M5-10): el sello de la imagen honra
         // el estado de sync ya calculado para el mes.
@@ -719,13 +712,10 @@ class _NominaScreenState extends State<NominaScreen> {
     return '${d.day} de ${_nombreMes(d.month).toLowerCase()}, $hh:$mm';
   }
 
-  /// Suma solo los bonos generales ('ambos'), contados una vez.
-  /// Respaldo defensivo cuando no se puede identificar al entrenador.
-  double _bonoSoloAmbos() => NominaCalc.bonoSoloAmbos(_bonos);
-
-  /// Suma de bonos aplicables a un entrenador ('duany' o 'gabriel').
-  double _bonoPara(String entrenador) =>
-      NominaCalc.bonosPara(_bonos, entrenador);
+  // 1.49 (A9e-07): los envoltorios _bonoPara/_bonoSoloAmbos
+  // de esta pantalla desaparecen: la selección del bono
+  // (por entrenador o solo 'ambos' para la vista 'mi')
+  // vive en NominaCalc.filaViva, su único consumidor.
 
   /// (1.30 D4 · UI130-12) Guarda el bono que trae la hoja
   /// [HojaAgregarBono] ya validado y capturado por ella (la
@@ -1073,8 +1063,8 @@ class _NominaScreenState extends State<NominaScreen> {
   }) _desgloseEntrenador(String ent, double base) {
     // 'mi' solo como respaldo si el username no es de un
     // entrenador conocido: en ese caso únicamente los
-    // bonos generales ('ambos'), contados UNA sola vez.
-    final bono = ent == 'mi' ? _bonoSoloAmbos() : _bonoPara(ent);
+    // bonos generales ('ambos'), contados UNA sola vez
+    // (la rama vive en NominaCalc.filaViva).
     // v1.8.0: la comisión por dosis se suma a la nómina
     // del mes; los adelantos y la deuda arrastrada
     // DESCUENTAN (el exceso queda como deuda, nunca un
@@ -1086,28 +1076,28 @@ class _NominaScreenState extends State<NominaScreen> {
         ? AdelantosService.importesDeFotoLiquidacion(
             _fotosLiquidadas[ent])
         : null;
-    final baseF = imp?.base ?? base;
-    final bonoF = imp?.bonos ?? bono;
-    final comisionF = imp?.comisiones ?? comision.total;
-    final adelantosF = imp?.adelantos ?? (libro?.adelantos ?? 0);
-    final deudaF = imp?.deudaEntrante ?? (libro?.deudaEntrante ?? 0);
     // 1.14 (M5.1): la fórmula vive en NominaCalc.totalVivo.
-    final total = imp?.neto ??
-        NominaCalc.totalVivo(
-          base: baseF,
-          bono: bonoF,
-          comision: comisionF,
-          adelantos: adelantosF,
-          deudaEntrante: deudaF,
-        );
+    // 1.49 (A9e-07): el ensamblado completo (bono según
+    // 'mi', defaults del libro y override de la foto)
+    // sale de NominaCalc.filaViva, con los mismos
+    // operandos y overrides de siempre.
+    final fila = NominaCalc.filaViva(
+      base: base,
+      bonos: _bonos,
+      ent: ent,
+      comision: comision.total,
+      adelantos: libro?.adelantos,
+      deudaEntrante: libro?.deudaEntrante,
+      foto: imp,
+    );
     return (
-      base: baseF,
-      bono: bonoF,
-      comision: comisionF,
+      base: fila.base,
+      bono: fila.bono,
+      comision: fila.comision,
       dosis: comision.dosis,
-      adelantos: adelantosF,
-      deuda: deudaF,
-      total: total,
+      adelantos: fila.adelantos,
+      deuda: fila.deudaEntrante,
+      total: fila.total,
       foto: imp,
     );
   }
@@ -2208,20 +2198,23 @@ class _NominaScreenState extends State<NominaScreen> {
       // viaja con la liquidación.
       final libroLiq = _libroMes[ent];
       final baseLiq = _clientesPagados * _tarifa;
-      final bonoLiq = ent == 'mi'
-          ? _bonoSoloAmbos()
-          : _bonoPara(ent);
-      final comisionLiq =
-          _comisionDosis[ent]?.total ?? 0;
-      final adelantosLiq = libroLiq?.adelantos ?? 0;
-      final deudaLiq = libroLiq?.deudaEntrante ?? 0;
-      final netoLiq = NominaCalc.totalVivo(
+      // 1.49 (A9e-07): el ensamblado sale de
+      // NominaCalc.filaViva (los nombres locales se
+      // conservan: aguas abajo se comparan contra el
+      // recálculo fresco y viajan en el resumen).
+      final filaLiq = NominaCalc.filaViva(
         base: baseLiq,
-        bono: bonoLiq,
-        comision: comisionLiq,
-        adelantos: adelantosLiq,
-        deudaEntrante: deudaLiq,
+        bonos: _bonos,
+        ent: ent,
+        comision: _comisionDosis[ent]?.total ?? 0,
+        adelantos: libroLiq?.adelantos,
+        deudaEntrante: libroLiq?.deudaEntrante,
       );
+      final bonoLiq = filaLiq.bono;
+      final comisionLiq = filaLiq.comision;
+      final adelantosLiq = filaLiq.adelantos;
+      final deudaLiq = filaLiq.deudaEntrante;
+      final netoLiq = filaLiq.total;
       // 1.29 (Oleada 2, FB-14): aviso honesto
       // ANTES de confirmar el pago — si en
       // ESTE teléfono quedan ventas de
@@ -2345,22 +2338,23 @@ class _NominaScreenState extends State<NominaScreen> {
           await NominaPrecalc.instance.asegurar(pref);
       final bonosF =
           await leerBonosMesConMigracion(pref);
-      final bonoF = ent == 'mi'
-          ? NominaCalc.bonoSoloAmbos(bonosF)
-          : NominaCalc.bonosPara(bonosF, ent);
-      final comisionF =
-          fotoF.comisionDosis[ent]?.total ?? 0;
-      final baseF =
-          pagaronF * fotoF.tarifa.toDouble();
-      final adelantosF = libroF?.adelantos ?? 0;
-      final deudaF = libroF?.deudaEntrante ?? 0;
-      final netoF = NominaCalc.totalVivo(
-        base: baseF,
-        bono: bonoF,
-        comision: comisionF,
-        adelantos: adelantosF,
-        deudaEntrante: deudaF,
+      // 1.49 (A9e-07): el ensamblado fresco sale de
+      // NominaCalc.filaViva sobre los bonos recién
+      // leídos (bonosF), con los mismos operandos.
+      final filaF = NominaCalc.filaViva(
+        base: pagaronF * fotoF.tarifa.toDouble(),
+        bonos: bonosF,
+        ent: ent,
+        comision: fotoF.comisionDosis[ent]?.total ?? 0,
+        adelantos: libroF?.adelantos,
+        deudaEntrante: libroF?.deudaEntrante,
       );
+      final bonoF = filaF.bono;
+      final comisionF = filaF.comision;
+      final baseF = filaF.base;
+      final adelantosF = filaF.adelantos;
+      final deudaF = filaF.deudaEntrante;
+      final netoF = filaF.total;
       // 1.39 (G-A-25): si la foto fresca difiere
       // de la cifra que el dueño confirmó, el
       // consentimiento fue sobre OTRA cifra: se
@@ -2952,18 +2946,21 @@ class _NominaScreenState extends State<NominaScreen> {
       // sus adelantos ya dados − su deuda entrante. Es
       // el techo blando del aviso del diálogo.
       final libroEnt = _libroMes[ent];
-      final nominaAcumuladaEnt = NominaCalc.totalVivo(
+      // 1.49 (A9e-07): el ensamblado sale de
+      // NominaCalc.filaViva.
+      // P-GES-32 (GES-204 A-08): para la vista 'mi' el
+      // bono es el de «ambos» contado una vez, como en la
+      // liquidación — _bonoPara('mi') no resolvía la
+      // clave y el aviso de exceso comparaba contra otra
+      // cifra (la rama 'mi' vive ahora en filaViva).
+      final nominaAcumuladaEnt = NominaCalc.filaViva(
         base: _clientesPagados * _tarifa,
-        // P-GES-32 (GES-204 A-08): para la vista 'mi' el
-        // bono es el de «ambos» contado una vez, como en la
-        // liquidación — _bonoPara('mi') no resolvía la
-        // clave y el aviso de exceso comparaba contra otra
-        // cifra.
-        bono: ent == 'mi' ? _bonoSoloAmbos() : _bonoPara(ent),
+        bonos: _bonos,
+        ent: ent,
         comision: _comisionDosis[ent]?.total ?? 0,
-        adelantos: libroEnt?.adelantos ?? 0,
-        deudaEntrante: libroEnt?.deudaEntrante ?? 0,
-      );
+        adelantos: libroEnt?.adelantos,
+        deudaEntrante: libroEnt?.deudaEntrante,
+      ).total;
       // P-GES-32 (GES-205 A-05/B-02): el adelanto se fecha
       // SOLO dentro del mes cargado — es el mes abierto
       // que esta pantalla está operando; fechar en un mes

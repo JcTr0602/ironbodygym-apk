@@ -496,6 +496,83 @@ class NominaCalc {
     return total < 0 ? 0 : total;
   }
 
+  /// 1.49 (A9e-07): ensamblado ÚNICO de la fila viva de
+  /// nómina: el bono sale de [bonos] para [ent] (la vista
+  /// 'mi' suma solo los bonos generales 'ambos', contados
+  /// una vez) y el total, de [totalVivo]. Si [foto] trae
+  /// los importes de una liquidación ya pagada (regla
+  /// N-5, la forma de `importesDeFotoLiquidacion`), la
+  /// foto MANDA operando a operando: su base y su neto
+  /// caen a los vivos solo cuando la foto no los trae, y
+  /// el neto sin foto se recalcula con [totalVivo] sobre
+  /// los operandos DE LA FOTO. Antes este ensamblado se
+  /// re-escribía a mano en cinco sitios de la UI de
+  /// Nómina (tarjeta, foto del cierre, resumen de
+  /// liquidación, recálculo fresco y diálogo de
+  /// adelanto), cada uno con su copia de la rama 'mi',
+  /// de los `?? 0` del libro y de los overrides.
+  static ({
+    double base,
+    double bono,
+    double comision,
+    double adelantos,
+    double deudaEntrante,
+    double total,
+  }) filaViva({
+    required double base,
+    required List<Map<String, dynamic>> bonos,
+    required String ent,
+    required double comision,
+    required double? adelantos,
+    required double? deudaEntrante,
+    ({
+      double? base,
+      double? tarifa,
+      double bonos,
+      double comisiones,
+      double adelantos,
+      double deudaEntrante,
+      double? neto,
+    })? foto,
+  }) {
+    if (foto != null) {
+      final baseFoto = foto.base ?? base;
+      return (
+        base: baseFoto,
+        bono: foto.bonos,
+        comision: foto.comisiones,
+        adelantos: foto.adelantos,
+        deudaEntrante: foto.deudaEntrante,
+        total: foto.neto ??
+            totalVivo(
+              base: baseFoto,
+              bono: foto.bonos,
+              comision: foto.comisiones,
+              adelantos: foto.adelantos,
+              deudaEntrante: foto.deudaEntrante,
+            ),
+      );
+    }
+    final bonoVivo =
+        ent == 'mi' ? bonoSoloAmbos(bonos) : bonosPara(bonos, ent);
+    final adelantosVivos = adelantos ?? 0;
+    final deudaViva = deudaEntrante ?? 0;
+    return (
+      base: base,
+      bono: bonoVivo,
+      comision: comision,
+      adelantos: adelantosVivos,
+      deudaEntrante: deudaViva,
+      total: totalVivo(
+        base: base,
+        bono: bonoVivo,
+        comision: comision,
+        adelantos: adelantosVivos,
+        deudaEntrante: deudaViva,
+      ),
+    );
+  }
+
   /// v1.8.0 (diseño dosis, Argón E-integración): comisión por dosis
   /// de un entrenador en el mes [pref] ('YYYY-MM'), desde el espejo
   /// de ventas de servicios. PURO. La comisión ya viene SNAPSOTEADA
