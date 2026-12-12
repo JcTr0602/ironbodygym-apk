@@ -1512,7 +1512,8 @@ class _FichaScreenState extends State<FichaScreen> {
         'cliente', widget.clienteId,
         soloCompartidas: !AuthService().isAdmin);
     // v1.3.3 (Argón spec 2): ¿ya se regaló este año?
-    final regaloAnio = await _regaloDelAnio(widget.clienteId);
+    final regaloAnio =
+        await _regaloDelAnio(widget.clienteId, filaCliente: c);
     // Argón Clientes #6: deuda de fiado viva (tolerante).
     var fiadoPend = <String, double>{};
     try {
@@ -1552,6 +1553,14 @@ class _FichaScreenState extends State<FichaScreen> {
     // «Sin foto» a quien la tenía registrada en el servidor
     // sin descargar en este teléfono.
     bool? tieneFotoVerificado;
+    // 1.49 (A6a-08): la intención de foto leída para el
+    // verificado se reutiliza en el bloque de foto de esta
+    // misma carga (antes ultimaIntencionFoto se leía dos
+    // veces por apertura). Solo vale si la lectura salió
+    // bien; si falló, el bloque de foto conserva su
+    // reintento acotado de siempre.
+    String? intencionFotoCarga;
+    var intencionFotoCargaOk = false;
     if (c != null) {
       // Semántica de _tieneFoto() con la fila fresca: la
       // intención manda; si no hay intención, manda el
@@ -1563,6 +1572,8 @@ class _FichaScreenState extends State<FichaScreen> {
       try {
         final intencion = await LocalDb.instance
             .ultimaIntencionFoto(widget.clienteId);
+        intencionFotoCarga = intencion;
+        intencionFotoCargaOk = true;
         tieneFotoVerificado = intencion == 'eliminar'
             ? false
             : (intencion == 'poner' || storageOk);
@@ -1740,7 +1751,15 @@ class _FichaScreenState extends State<FichaScreen> {
       // eliminación pendiente de sincronizar (F2).
       String? intencionBd;
       var consultaFallida = false;
-      for (var intento = 0; intento < 3; intento++) {
+      // 1.49 (A6a-08): si la carga ya leyó la intención con
+      // éxito unos awaits atrás, esa ES la lectura (sin
+      // reintento: no falló).
+      if (intencionFotoCargaOk) {
+        intencionBd = intencionFotoCarga;
+      }
+      for (var intento = 0;
+          !intencionFotoCargaOk && intento < 3;
+          intento++) {
         try {
           intencionBd = await LocalDb.instance
               .ultimaIntencionFoto(widget.clienteId);
@@ -1878,7 +1897,8 @@ class _FichaScreenState extends State<FichaScreen> {
   /// Fuentes: 1) meta local (inmediata, offline); 2) espejo de pagos con
   /// metodo='cortesia' del año actual, hora de La Habana (autoritativo
   /// tras sincronizar).
-  Future<Map<String, dynamic>?> _regaloDelAnio(int clienteId) async {
+  Future<Map<String, dynamic>?> _regaloDelAnio(int clienteId,
+      {Map<String, dynamic>? filaCliente}) async {
     // Argón Clientes #7: UNA sola fuente (negocio.dart), con
     // respaldo en el espejo de pagos. La copia local de aquí
     // reconstruía el «vencía el» restando 30 días fijos al
@@ -1892,8 +1912,13 @@ class _FichaScreenState extends State<FichaScreen> {
     // la lectura legada por año, que sigue leyendo las claves
     // y cortesías de siempre.
     try {
-      final filas =
-          await LocalDb.instance.mirrorPorIds('clientes', [clienteId]);
+      // 1.49 (A6a-08): quien ya trae la fila fresca del
+      // cliente (la carga de la ficha) la pasa y se ahorra
+      // releer el espejo solo para esta pregunta.
+      final filas = filaCliente != null
+          ? [filaCliente]
+          : await LocalDb.instance
+              .mirrorPorIds('clientes', [clienteId]);
       if (filas.isNotEmpty) {
         final ocurrencia =
             ocurrenciaCumpleVigente(filas.first, ahoraHabana());
