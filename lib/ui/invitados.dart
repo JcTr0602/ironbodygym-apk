@@ -5918,6 +5918,12 @@ class _InfoPublicaScreenState extends State<InfoPublicaScreen> {
   void initState() {
     super.initState();
     for (final c in clavesInfoPublica) {
+      // 1.49 (A9c-11): «horario_texto» NO lleva controlador:
+      // no es un campo editable (su valor sale del horario
+      // del sistema al guardar) y el suyo se creaba, se
+      // rellenaba al cargar y jamás se leía — todos los
+      // lectores ya lo saltaban con su continue.
+      if (c.clave == 'horario_texto') continue;
       _ctrls[c.clave] = TextEditingController();
       // P-GES-49: listener por controlador — _hayCambiosInfo
       // deja de depender de que algo fuerce un rebuild: cada
@@ -5964,7 +5970,9 @@ class _InfoPublicaScreenState extends State<InfoPublicaScreen> {
       setState(() {
         _originales = info;
         for (final c in clavesInfoPublica) {
-          _ctrls[c.clave]!.text = info[c.clave] ?? '';
+          // A9c-11: sin controlador (horario_texto) no hay
+          // nada que rellenar.
+          _ctrls[c.clave]?.text = info[c.clave] ?? '';
         }
         _horarioSistema = horario;
         _pendientesInfo = pendientesDurables;
