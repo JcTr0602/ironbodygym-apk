@@ -163,6 +163,39 @@ class NominaPrecalc {
       '${_canonNum(monto)}:${_canonStr(pagadoHasta)}:${_canonFlag(anulado)}:'
       '${_canonFlag(anulada)}:${_canonFlag(eliminado)}:${_canonStr(estado)}';
 
+  /// 1.49 (A9b-19): orden de las tuplas del RESPALDO igual al
+  /// de la ruta SQL (`ORDER BY id` numérico). El `sort()`
+  /// lexicográfico anterior ordenaba '10:…' antes que '2:…':
+  /// la misma data daba huella distinta según la ruta. Las
+  /// tuplas empiezan por el id canónico (ver _tuplaPago /
+  /// _tuplaCliente); ids no numéricos van al final, en orden
+  /// de texto entre ellos, y el orden previo se conserva en
+  /// empates (sort estable simulado por índice).
+  static void _ordenarPorIdNumerico(List<String> partes) {
+    final decoradas = <(int, int?, String)>[
+      for (var i = 0; i < partes.length; i++)
+        (
+          i,
+          int.tryParse(partes[i].split(':').first),
+          partes[i],
+        ),
+    ];
+    decoradas.sort((a, b) {
+      final na = a.$2, nb = b.$2;
+      if (na != null && nb != null && na != nb) return na.compareTo(nb);
+      if (na != null && nb == null) return -1;
+      if (na == null && nb != null) return 1;
+      if (na == null && nb == null) {
+        final c = a.$3.compareTo(b.$3);
+        if (c != 0) return c;
+      }
+      return a.$1.compareTo(b.$1);
+    });
+    for (var i = 0; i < partes.length; i++) {
+      partes[i] = decoradas[i].$3;
+    }
+  }
+
   static String _tuplaCliente({
     required dynamic id,
     required dynamic estado,
@@ -231,7 +264,7 @@ class NominaPrecalc {
             estado: p['estado'],
           ),
       ];
-      partes.sort();
+      _ordenarPorIdNumerico(partes);
       return 'p${partes.length}:${_fnv1a64DePartes(partes)}';
     }
   }
@@ -268,7 +301,7 @@ class NominaPrecalc {
             cuentaCasa: c['cuenta_casa'],
           ),
       ];
-      partes.sort();
+      _ordenarPorIdNumerico(partes);
       return 'c${partes.length}:${_fnv1a64DePartes(partes)}';
     }
   }
