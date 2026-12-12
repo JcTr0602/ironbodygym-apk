@@ -751,9 +751,9 @@ class FadeEntrada extends StatefulWidget {
   const FadeEntrada({super.key, required this.child, this.indice});
 
   // 1.50 (A7d-25): la ventana se mide con un reloj
-  // MONOTÓNICO (Stopwatch), no con DateTime.now() de
-  // pared: un salto manual del reloj ya no la extiende
-  // ni la cierra de golpe.
+  // MONOTÓNICO (Stopwatch), no con el reloj de pared:
+  // un salto manual de la hora ya no la extiende ni la
+  // cierra de golpe.
   static Stopwatch? _relojVentana;
 
   /// Abre la ventana de cascada (400 ms). Las pantallas con
