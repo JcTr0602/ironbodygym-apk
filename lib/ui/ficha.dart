@@ -3599,16 +3599,37 @@ class _FichaScreenState extends State<FichaScreen> {
   /// Elige un teléfono de los contactos del teléfono (v1.0.11).
   /// Devuelve el número en formato cubano (8 dígitos) o null.
   Future<String?> _elegirDeContactos(BuildContext ctx) async {
+    // 1.50 (A6a-25): los intents de plataforma (permiso y
+    // selector de contactos) van envueltos: una excepción del
+    // canal ya no tumba el flujo en silencio.
+    bool permiso;
+    try {
+      permiso = await FlutterContacts.requestPermission(readonly: true);
+    } catch (e) {
+      AppLog.error('ficha elegir de contactos (permiso)', '$e');
+      if (ctx.mounted) {
+        mostrarSnack(ctx, 'No se pudo abrir los contactos', significado: SignificadoChip.error);
+      }
+      return null;
+    }
     // Pedir permiso
-    if (!await FlutterContacts.requestPermission(readonly: true)) {
+    if (!permiso) {
       if (ctx.mounted) {
         mostrarSnack(ctx, 'Sin permiso de contactos no se puede elegir', significado: SignificadoChip.alerta);
       }
       return null;
     }
     // Abrir el selector nativo de contactos
-    final contacto =
-        await FlutterContacts.openExternalPick();
+    Contact? contacto;
+    try {
+      contacto = await FlutterContacts.openExternalPick();
+    } catch (e) {
+      AppLog.error('ficha elegir de contactos (selector)', '$e');
+      if (ctx.mounted) {
+        mostrarSnack(ctx, 'No se pudo abrir los contactos', significado: SignificadoChip.error);
+      }
+      return null;
+    }
     if (contacto == null) return null;
     // Tomar el primer número móvil válido
     for (final tel in contacto.phones) {
@@ -6447,8 +6468,15 @@ class _FichaScreenState extends State<FichaScreen> {
     }
     final url = Uri.parse('https://wa.me/$tel');
     // 136-320: bool comprobado.
-    final ok =
-        await launchUrl(url, mode: LaunchMode.externalApplication);
+    // 1.50 (A6a-25): launchUrl también puede LANZAR (sin app
+    // que responda, canal caído): se captura igual que el false.
+    bool ok;
+    try {
+      ok = await launchUrl(url, mode: LaunchMode.externalApplication);
+    } catch (e) {
+      AppLog.error('ficha abrir WhatsApp teléfono', '$e');
+      ok = false;
+    }
     if (!ok && mounted) {
       mostrarSnack(context, 'No se pudo abrir WhatsApp.',
           significado: SignificadoChip.alerta);
@@ -6467,8 +6495,16 @@ class _FichaScreenState extends State<FichaScreen> {
     final visible = _telefonoEfectivoVisible(c);
     final local = visible != '—' ? visible : _telefonoEfectivoWa(c);
     if (local.isEmpty) return;
-    final ok = await launchUrl(Uri.parse('tel:+53$local'),
-        mode: LaunchMode.externalApplication);
+    // 1.50 (A6a-25): la excepción de launchUrl se captura
+    // igual que el false.
+    bool ok;
+    try {
+      ok = await launchUrl(Uri.parse('tel:+53$local'),
+          mode: LaunchMode.externalApplication);
+    } catch (e) {
+      AppLog.error('ficha llamar teléfono', '$e');
+      ok = false;
+    }
     if (!ok && mounted) {
       mostrarSnack(context, 'No se pudo abrir el marcador.',
           significado: SignificadoChip.alerta);
