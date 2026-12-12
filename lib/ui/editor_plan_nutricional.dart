@@ -524,6 +524,12 @@ class _EditorPlanNutricionalState
       _cargando = true;
       _falloCarga = false;
     });
+    // A10-07·k: la lectura del borrador IA arranca YA, en
+    // paralelo a la RPC del plan, envuelta en un futuro que
+    // captura (valor, error) sin lanzar; se recoge solo
+    // tras interpretar el plan y se descarta si este falló
+    // (las puertas de _activarBorradorSiListo no cambian).
+    final futuroBorrador = _leerBorradorCapturado();
     try {
       if (widget.esInvitado) {
         // A3: la carga va por la RPC de staff
@@ -585,7 +591,7 @@ class _EditorPlanNutricionalState
               _actualizadoEn = actualizadoEn;
             });
         }
-        await _activarBorradorSiListo();
+        await _activarBorradorSiListo(preleido: futuroBorrador);
         if (!mounted) return;
         // 1.46 · G146-05 (S-08): la carga solo termina
         // DESPUÉS de leer el borrador — antes el editor
@@ -671,7 +677,7 @@ class _EditorPlanNutricionalState
             _actualizadoEn = actualizadoEn;
           });
       }
-      await _activarBorradorSiListo();
+      await _activarBorradorSiListo(preleido: futuroBorrador);
       if (!mounted) return;
       // 1.46 · G146-05 (S-08): la carga solo termina
       // DESPUÉS de leer el borrador (ver la vía invitado).
@@ -704,7 +710,28 @@ class _EditorPlanNutricionalState
   /// lectura buena del borrador, este método no hace
   /// nada y el editor es el de siempre — jamás un
   /// formulario vacío editable sobre un plan existente.
-  Future<void> _activarBorradorSiListo() async {
+  /// A10-07·k: la lectura estricta del borrador IA como
+  /// futuro que NUNCA lanza: devuelve (borrador, error).
+  /// Sin solicitud o con el editor bloqueado, resuelve a
+  /// (null, null) sin tocar la red.
+  Future<({BorradorPlanIa? borrador, Object? error})>
+      _leerBorradorCapturado() async {
+    final sid = widget.solicitudId;
+    if (sid == null || _bloqueadoConvertido) {
+      return (borrador: null, error: null);
+    }
+    try {
+      final b = await PlanesSolicitudesService()
+          .planIaObtenerEstricto(sid);
+      return (borrador: b, error: null);
+    } catch (e) {
+      return (borrador: null, error: e);
+    }
+  }
+
+  Future<void> _activarBorradorSiListo({
+    Future<({BorradorPlanIa? borrador, Object? error})>? preleido,
+  }) async {
     final sid = widget.solicitudId;
     if (sid == null || _falloCarga || _bloqueadoConvertido) {
       return;
@@ -714,16 +741,14 @@ class _EditorPlanNutricionalState
     // con su reintento — antes el servicio tragaba el
     // error, devolvía null y el editor se abría como si
     // no hubiera borrador, en silencio.
-    final BorradorPlanIa? b;
-    try {
-      b = await PlanesSolicitudesService()
-          .planIaObtenerEstricto(sid);
-    } catch (e) {
+    final lectura = await (preleido ?? _leerBorradorCapturado());
+    if (lectura.error != null) {
       AppLog.error('plan_nutricional', 'plan_ia_obtener_fallo',
-          d: '$e');
+          d: '${lectura.error}');
       if (mounted) setState(() => _falloLecturaBorrador = true);
       return;
     }
+    final b = lectura.borrador;
     if (!mounted) return;
     if (_falloLecturaBorrador) {
       setState(() => _falloLecturaBorrador = false);
