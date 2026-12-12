@@ -892,9 +892,18 @@ class FilaPersona extends StatelessWidget {
 
   DistintivoFila? get _distintivoElegido {
     if (onCobrar != null || distintivos.isEmpty) return null;
-    final ordenados = [...distintivos]
-      ..sort((a, b) => a.prioridad.index.compareTo(b.prioridad.index));
-    return ordenados.first;
+    // 1.50 (A7e-11): barrido lineal al mínimo en vez de
+    // copiar y ordenar la lista en cada build. El elegido
+    // es el mismo (el de mayor prioridad); ante empate de
+    // prioridad manda el PRIMERO de la lista — List.sort
+    // no es estable y podía variar el elegido entre builds.
+    var elegido = distintivos.first;
+    for (final d in distintivos) {
+      if (d.prioridad.index < elegido.prioridad.index) {
+        elegido = d;
+      }
+    }
+    return elegido;
   }
 
   @override

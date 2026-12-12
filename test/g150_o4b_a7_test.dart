@@ -12,6 +12,7 @@ import 'package:ironbody_gym/main.dart' as app;
 import 'package:ironbody_gym/ui/componentes.dart';
 import 'package:ironbody_gym/ui/home.dart';
 import 'package:ironbody_gym/ui/primitivas.dart';
+import 'package:ironbody_gym/ui/transversales.dart';
 import 'package:path/path.dart' as p;
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
@@ -292,6 +293,56 @@ void main() {
     test('no parte un emoji (corte por grafemas)', () {
       final r = truncarResumen('💪💪💪💪💪', 3);
       expect(r, '💪💪…');
+    });
+  });
+
+  group('A7e-11 · distintivo elegido de FilaPersona', () {
+    testWidgets('se pinta el de mayor prioridad, no el primero',
+        (tester) async {
+      await tester.pumpWidget(const MaterialApp(
+        home: Scaffold(
+          body: FilaPersona(
+            nombre: 'Ana',
+            distintivos: [
+              DistintivoFila(
+                  texto: 'Secundario',
+                  icono: Icons.info_outline_rounded,
+                  prioridad: PrioridadDistintivo.secundario),
+              DistintivoFila(
+                  texto: 'Bloqueante',
+                  icono: Icons.block_rounded,
+                  prioridad: PrioridadDistintivo.bloqueante),
+            ],
+          ),
+        ),
+      ));
+      await tester.pump();
+      expect(find.text('Bloqueante'), findsOneWidget);
+      expect(find.text('Secundario'), findsNothing);
+    });
+
+    testWidgets('ante empate de prioridad manda el primero',
+        (tester) async {
+      await tester.pumpWidget(const MaterialApp(
+        home: Scaffold(
+          body: FilaPersona(
+            nombre: 'Ana',
+            distintivos: [
+              DistintivoFila(
+                  texto: 'Primero',
+                  icono: Icons.info_outline_rounded,
+                  prioridad: PrioridadDistintivo.pendiente),
+              DistintivoFila(
+                  texto: 'Segundo',
+                  icono: Icons.info_outline_rounded,
+                  prioridad: PrioridadDistintivo.pendiente),
+            ],
+          ),
+        ),
+      ));
+      await tester.pump();
+      expect(find.text('Primero'), findsOneWidget);
+      expect(find.text('Segundo'), findsNothing);
     });
   });
 }
