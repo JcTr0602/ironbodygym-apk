@@ -5162,15 +5162,28 @@ Future<List<Map<String, dynamic>>> avisosWhatsappHoy() async {
   // en la sección 0 es Vencidos > Vencen hoy > Por vencer
   // > Recibos > Cumpleaños; el bloque vivía en 2ª posición
   // y la lista salía en otro orden — 1.36 H-B4 136-1059).
-  for (final c in await cumpleanosProximos(dias: 0, activosPre: activos)) {
-    if (esVistaProtegida(c, esDueno: esDueno)) continue;
-    if ((c['_dias_para'] as int?) != 0) continue;
+  // 1.49 S-A3 (A3a-07): los regalos de cumpleaños se resuelven
+  // en paralelo (Future.wait conserva el orden de la lista);
+  // antes, un await secuencial por cumpleañero. Los recibos
+  // externos ya comparten caché por id en clienteDeRecibo.
+  final cumplesHoy = [
+    for (final c in await cumpleanosProximos(dias: 0, activosPre: activos))
+      if (!esVistaProtegida(c, esDueno: esDueno) &&
+          (c['_dias_para'] as int?) == 0)
+        c,
+  ];
+  final regalosCumple = await Future.wait([
+    for (final c in cumplesHoy)
+      regaloCumpleDelAnio((c['id'] as num?)?.toInt() ?? 0),
+  ]);
+  for (var i = 0; i < cumplesHoy.length; i++) {
+    final c = cumplesHoy[i];
     // Corrección de campo 1.21: si el mes de cumpleaños YA se
     // regaló este año, el aviso anuncia el regalo con las dos
     // fechas (antes salía el saludo pelado y el cliente no se
     // enteraba del regalo por este mensaje).
     final cidCumple = (c['id'] as num?)?.toInt() ?? 0;
-    final regalo = await regaloCumpleDelAnio(cidCumple);
+    final regalo = regalosCumple[i];
     avisos.add({
       'tipo': 'cumple',
       'cliente_id': cidCumple,
