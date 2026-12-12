@@ -9475,30 +9475,7 @@ class LocalDb {
               where: 'id = ?', whereArgs: [id], limit: 1);
           if (m.isEmpty) continue;
           final r = m.first;
-          await txn.insert('incidencias_local', {
-            'id': r['id'],
-            'tipo': r['tipo'],
-            // v1.3.2 (Argón post-fix): no perder estas columnas al copiar.
-            'tipo_id': r['tipo_id'],
-            'prioridad': r['prioridad'],
-            'fecha_limite': r['fecha_limite'],
-            'ubicacion': r['ubicacion'],
-            'asignado_a': r['asignado_a'],
-            'actualizado_en': r['actualizada_en'],
-            'entidad': r['entidad'],
-            'entidad_id': r['entidad_id'],
-            'descripcion': r['descripcion'],
-            'detalle': r['detalle'],
-            'estado': r['estado'],
-            'creada_por': r['creada_por'],
-            'creada_en': r['creada_en'],
-            'resuelta_por': r['resuelta_por'],
-            'resuelta_en': r['resuelta_en'],
-            'nota_resolucion': r['nota_resolucion'],
-            'version': r['version'],
-            'sincronizada': 1,
-            'visibilidad': r['visibilidad'] ?? 'compartida',
-          });
+          await _copiarIncidenciaMirrorALocal(txn, r);
         }
         final rows = await txn.query(
           'incidencias_local',
@@ -12766,16 +12743,13 @@ class LocalDb {
   /// incidencias_local antes de agregarle hijos (fotos, comentarios).
   /// Si vino de otro móvil (solo está en incidencias_mirror), la copia.
   /// Evita FOREIGN KEY constraint failed con foreign_keys = ON.
-  Future<void> asegurarIncidenciaLocal(String id) async {
-    final d = await db;
-    final ya = await d.query('incidencias_local',
-        columns: ['id'], where: 'id = ?', whereArgs: [id], limit: 1);
-    if (ya.isNotEmpty) return;
-    final m = await d.query('incidencias_mirror',
-        where: 'id = ?', whereArgs: [id], limit: 1);
-    if (m.isEmpty) return;
-    final r = m.first;
-    await d.insert('incidencias_local', {
+  /// A2-13·B: la copia espejo→local de una incidencia,
+  /// compartida por asegurarIncidenciaLocal y
+  /// cambiarEstadoIncidenciasLote (antes el mapa de columnas
+  /// vivía duplicado en ambos).
+  Future<void> _copiarIncidenciaMirrorALocal(
+      DatabaseExecutor ex, Map<String, Object?> r) async {
+    await ex.insert('incidencias_local', {
       'id': r['id'],
       'tipo': r['tipo'],
       // v1.3.2 (Argón post-fix): no perder estas columnas al copiar.
@@ -12799,6 +12773,18 @@ class LocalDb {
       'sincronizada': 1,
       'visibilidad': r['visibilidad'] ?? 'compartida',
     });
+  }
+
+  Future<void> asegurarIncidenciaLocal(String id) async {
+    final d = await db;
+    final ya = await d.query('incidencias_local',
+        columns: ['id'], where: 'id = ?', whereArgs: [id], limit: 1);
+    if (ya.isNotEmpty) return;
+    final m = await d.query('incidencias_mirror',
+        where: 'id = ?', whereArgs: [id], limit: 1);
+    if (m.isEmpty) return;
+    final r = m.first;
+    await _copiarIncidenciaMirrorALocal(d, r);
   }
 
   /// Fix #9 (Sol): mutación local + encolado en UNA transacción.
