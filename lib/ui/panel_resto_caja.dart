@@ -58,8 +58,12 @@ Future<void> completarPendientesArqueoC1(
     List<Map<String, dynamic>> lista) async {
   for (final e in lista) {
     final tid = LocalDb.normalizarTelegramId(e['telegram_id']);
-    e['pendiente_c1'] =
-        tid != null ? await pendienteDeltaC1(tid) : e['cup'] as double;
+    // DIN2-3-16 (1.49): lectura tolerante del cup de la
+    // entrada sin tid — el cast duro `as double` lanzaría
+    // si una fuente futura metiera un int.
+    e['pendiente_c1'] = tid != null
+        ? await pendienteDeltaC1(tid)
+        : (e['cup'] as num?)?.toDouble() ?? 0;
     if (tid != null) {
       e['usd'] = await pendienteEntregaUsd(tid);
     }
