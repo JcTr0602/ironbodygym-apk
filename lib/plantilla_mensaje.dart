@@ -25,6 +25,11 @@ import 'tiempo.dart';
 
 /// Variables permitidas en plantillas. Cualquier otra {{var}} no se
 /// sustituye jamás.
+final _reVariablePlantilla = RegExp(
+    r'\{\{\s*([a-zA-Z_][a-zA-Z0-9_]*)\s*\}\}|\{\s*([a-zA-Z_][a-zA-Z0-9_]*)\s*\}');
+final _reFolioRecibo =
+    RegExp(r'\{\{\s*folio_recibo\s*\}\}|\{\s*folio_recibo\s*\}');
+
 const kVariablesPlantilla = {
   'nombre',
   'fecha_vencimiento',
@@ -71,10 +76,7 @@ PlantillaRender renderPlantilla(
   // pasadas, un VALOR insertado que trajera llaves se
   // re-escaneaba y podía sustituirse o corromperse en
   // la segunda; en una pasada lo insertado no se toca.
-  final texto = cuerpo.replaceAllMapped(
-      RegExp(
-          r'\{\{\s*([a-zA-Z_][a-zA-Z0-9_]*)\s*\}\}|\{\s*([a-zA-Z_][a-zA-Z0-9_]*)\s*\}'),
-      sustituir);
+  final texto = cuerpo.replaceAllMapped(_reVariablePlantilla, sustituir);
   return PlantillaRender(texto, bloqueadas);
 }
 
@@ -165,9 +167,7 @@ List<String> bloqueosEnvioPlantilla({
         '(${render.bloqueadas.map((b) => '{{$b}}').join(', ')}): '
         'saldrían tal cual, con las llaves, en el mensaje.');
   }
-  final usaFolio =
-      RegExp(r'\{\{\s*folio_recibo\s*\}\}|\{\s*folio_recibo\s*\}')
-          .hasMatch(cuerpo);
+  final usaFolio = _reFolioRecibo.hasMatch(cuerpo);
   if (usaFolio) {
     bloqueos.add('La plantilla usa {{folio_recibo}}: ese dato '
         'solo existe en el recibo de un cobro y no viaja en '
