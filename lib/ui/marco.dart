@@ -428,16 +428,18 @@ class CabeceraMarco extends StatelessWidget {
         child: Padding(
         padding: const EdgeInsets.symmetric(
             horizontal: AppEspacio.md, vertical: AppEspacio.xs),
-        // 1.48 (F2S-18): orden de sacrificio de la
-        // cabecera a ancho estrecho (<420 dp): cae la
-        // ACTIVIDAD antes que el nombre — el nombre es
-        // identidad y no se sacrifica; la versión
-        // visible se queda (decisión de la pieza).
-        child: LayoutBuilder(
-          builder: (context, limites) {
-            final mostrarActividad =
-                onActividad != null && limites.maxWidth >= 420;
-            return Row(
+        // 1.49 (RESTAURACIÓN · deuda de la 1.48, campo de
+        // Jc 2026-12-12): el botón de actividad reciente se
+        // pinta SIEMPRE que esté cableado, como en la 1.47.
+        // El orden de sacrificio de F2S-18 (la actividad
+        // caía a <420 dp) lo borró de la portada en el
+        // teléfono del dueño (384 dp lógicos) y Jc lo echó
+        // en falta en campo: es un botón de los
+        // importantes. Si el ancho aprieta, cede el NOMBRE
+        // con elipsis (CAMPO-16), nunca el botón. El resto
+        // de F2S-18 (Dock y etiquetas de pilares) no se
+        // toca.
+        child: Row(
           children: [
             // 1.35 (CAMPO-16): el avatar se queda con
             // TODO el holgado de la fila (Expanded) —
@@ -462,7 +464,7 @@ class CabeceraMarco extends StatelessWidget {
             // 1.35 (CAMPO-16): la actividad reciente, al
             // lado de la lupa — a su izquierda, para no
             // tocar la pareja lupa–sync de CAMPO-4/M-6.
-            if (mostrarActividad)
+            if (onActividad != null)
               IconButton(
                 key: const ValueKey('marco-actividad'),
                 tooltip: 'Actividad reciente',
@@ -481,8 +483,6 @@ class CabeceraMarco extends StatelessWidget {
             ),
             _interruptorSol(context),
           ],
-            );
-          },
         ),
         ),
       ),
