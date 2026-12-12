@@ -7346,6 +7346,29 @@ class LocalDb {
     return salida;
   }
 
+  /// 1.49 S-A3 (A3b-09): filas de un espejo cuyo JSON trae el
+  /// campo entero [campo] igual a [valor] (forma numérica o
+  /// textual), precortadas en SQL con json_extract. Devuelve
+  /// los mismos mapas que [allMirror] (vía _mapaMirror, con la
+  /// misma tolerancia a filas corruptas por fila); el llamador
+  /// conserva su filtro fino en Dart, así el resultado es el
+  /// mismo que filtrar allMirror entero.
+  Future<List<Map<String, dynamic>>> mirrorPorCampoEntero(
+      String tabla, String campo, int valor) async {
+    final d = await db;
+    final rows = await d.rawQuery(
+        'SELECT * FROM $tabla WHERE json_extract(data, ?) = ? '
+        'OR json_extract(data, ?) = ?',
+        ['\$.$campo', valor, '\$.$campo', '$valor']);
+    final salida = <Map<String, dynamic>>[];
+    for (final r in rows) {
+      try {
+        salida.add(_mapaMirror(tabla, r));
+      } catch (_) {}
+    }
+    return salida;
+  }
+
   /// ARGON-USD-APP (espejo USD): TODAS las filas del
   /// espejo de entregas, de las dos monedas — el espejo
   /// CUP (`espejo_entregas_efectivo`, siempre CUP por el
