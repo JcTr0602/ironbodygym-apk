@@ -72,6 +72,11 @@ class _FichaAccesoScreenState extends State<FichaAccesoScreen> {
   // (la RPC aún no volvió o falló sin red).
   bool _desdeCache = false;
 
+  // 1.50 (A6b-21): generación entre cargas solapadas — dos
+  // _cargar en vuelo pueden resolverse fuera de orden y la
+  // antigua NO debe pisar a la nueva (solo se miraba mounted).
+  int _cargaGen = 0;
+
   /// Mapa con la forma que consume _seccionDatos, desde el
   /// modelo del caché de accesos.
   Map<String, dynamic> _mapaDesdeCache(AccesoCliente a) => {
@@ -132,7 +137,10 @@ class _FichaAccesoScreenState extends State<FichaAccesoScreen> {
     // enseña los datos básicos al instante y la RPC los
     // sustituye al volver; si la red falla, la ficha se
     // queda con esos datos sellados, no con un error pelado.
+    // 1.50 (A6b-21): esta carga es la vigente desde ya.
+    final gen = ++_cargaGen;
     final cacheado = AccesoAppCache.instance.obtener(widget.clienteId);
+    if (!mounted) return;
     setState(() {
       _cargando = true;
       if (cacheado != null && _acceso == null) {
@@ -151,7 +159,9 @@ class _FichaAccesoScreenState extends State<FichaAccesoScreen> {
           )
           .timeout(const Duration(seconds: 12));
       final data = Map<String, dynamic>.from(res as Map);
-      if (mounted) {
+      // 1.50 (A6b-21): una respuesta de una carga ya superada
+      // se descarta entera.
+      if (mounted && gen == _cargaGen) {
         setState(() {
           _acceso = Map<String, dynamic>.from(data['acceso'] as Map);
           _historial = (data['historial'] as List?) ?? [];
@@ -161,7 +171,7 @@ class _FichaAccesoScreenState extends State<FichaAccesoScreen> {
         });
       }
     } catch (e) {
-      if (mounted) {
+      if (mounted && gen == _cargaGen) {
         setState(() => _cargando = false);
         if (_acceso == null) {
           AppLog.error('ficha_acceso', 'cargar_fallo', d: '$e');
@@ -177,6 +187,10 @@ class _FichaAccesoScreenState extends State<FichaAccesoScreen> {
 
   Future<void> _refrescarTodo() async {
     await AccesoAppCache.instance.cargar();
+    // 1.50 (A6b-21): tras el await de caché, sin mounted no
+    // se entra en _cargar (su setState inicial ya va guardado,
+    // pero la pantalla muerta no debe ni intentarlo).
+    if (!mounted) return;
     await _cargar();
   }
 
