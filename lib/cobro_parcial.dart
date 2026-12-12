@@ -118,6 +118,10 @@ CobroParcialCompuesto? componerCobroParcial({
       filasFifo.any((f) => !f.monto.isFinite)) {
     return null;
   }
+  // 1.50 A5a-21 (residuo adjudicado): un arrastre NEGATIVO
+  // tampoco compone — es un saldo a favor disfrazado que
+  // bajaría el esperado por debajo de la suma de filas.
+  if (arrastre < 0) return null;
   // DIN2-5-24 (1.49): la foto se deduplica por (tabla, id)
   // ANTES de componer — la misma fila dos veces (un cruce
   // espejo+cola del llamador) sumaba dos veces en el
@@ -237,7 +241,10 @@ CobroParcialCompuesto? componerCobroParcial({
     'adelantos': [],
   };
   for (final f in cubiertas) {
-    opIds[f.tabla]!.add(f.id);
+    // 1.50 A5a-21: sin `!` sobre la tabla — una fila de una
+    // tabla fuera del conjunto fijo se omite de op_ids en
+    // vez de tumbar la composición entera con un null-check.
+    opIds[f.tabla]?.add(f.id);
   }
   return CobroParcialCompuesto(
     opIds: opIds,
@@ -246,8 +253,12 @@ CobroParcialCompuesto? componerCobroParcial({
     // viaja redondeado a 2 decimales, como el esperado
     // y el nuevo arrastre.
     montoEntregado: _redondear2(monto),
+    // 1.50 A5a-21: el nuevo arrastre se calcula con la meta
+    // REDONDEADA (la misma cifra que viaja como entregado):
+    // con el monto crudo quedaba una desalineación de hasta
+    // 0,01 entre entregado y arrastre.
     nuevoArrastre: _redondear2(
-        (esperado - monto).clamp(0, double.infinity).toDouble()),
+        (esperado - meta).clamp(0, double.infinity).toDouble()),
     cubiertas: cubiertas,
   );
 }

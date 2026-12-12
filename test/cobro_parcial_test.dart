@@ -356,4 +356,35 @@ void main() {
       expect(resultado, 4800);
     });
   });
+
+  group('1.50 A5a-21 residuo del compositor', () {
+    test('arrastre negativo no compone', () {
+      expect(
+          componerCobroParcial(
+              filasFifo: [_f('pagos', 1, 2000, 4)],
+              arrastre: -100,
+              monto: 500),
+          isNull);
+    });
+
+    test('fila de tabla desconocida no tumba la composición', () {
+      final c = componerCobroParcial(
+          filasFifo: [_f('tabla_rara', 9, 2000, 4)],
+          arrastre: 0,
+          monto: 2000);
+      expect(c, isNotNull);
+      expect(c!.opIds.values.every((l) => l.isEmpty), isTrue);
+    });
+
+    test('nuevoArrastre usa el monto redondeado (meta)', () {
+      // monto con más de 2 decimales: entregado viaja
+      // redondeado y el arrastre debe salir de ESA cifra.
+      final c = componerCobroParcial(
+          filasFifo: [_f('pagos', 1, 2000, 4)],
+          arrastre: 0,
+          monto: 1000.004)!;
+      expect(c.montoEntregado, 1000.0);
+      expect(c.nuevoArrastre, 1000.0);
+    });
+  });
 }
