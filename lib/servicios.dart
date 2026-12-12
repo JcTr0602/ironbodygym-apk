@@ -2289,6 +2289,11 @@ Future<String> abrirBoteServicio({
   if (dosisRendimiento < 1) {
     throw Exception('El rendimiento debe ser al menos 1 dosis');
   }
+  // 1.50 A8a-19: el costo del bote, si viene, debe ser finito
+  // y positivo (NaN/Infinity no llegan a la cola de sync).
+  if (costoBote != null && (!costoBote.isFinite || costoBote <= 0)) {
+    throw Exception('El costo del bote debe ser mayor que 0');
+  }
   return _encolar('abrir_bote_servicio', {
     'suplemento_id': suplementoId,
     'dosis_rendimiento': dosisRendimiento,
@@ -3101,7 +3106,11 @@ Future<String> reponerAguaServicio({
   required double costoUnitario,
 }) async {
   if (cantidad < 1) throw Exception('La reposición debe ser de al menos 1 pomo');
-  if (costoUnitario <= 0) throw Exception('El costo debe ser mayor que 0');
+  // 1.50 A8a-19: NaN/Infinity pasaban el <= 0 y envenenaban la
+  // cola de sync; el costo debe ser finito y positivo.
+  if (!costoUnitario.isFinite || costoUnitario <= 0) {
+    throw Exception('El costo debe ser mayor que 0');
+  }
   return _encolar('reponer_agua', {
     'cantidad': cantidad,
     'costo_unitario': costoUnitario,
