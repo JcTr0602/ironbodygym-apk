@@ -286,7 +286,20 @@ class _ErroresSyncPanelScreenState extends State<ErroresSyncPanelScreen> {
   /// (antes la fila era solo tipo + error + «estado: error»
   /// crudo: con dos errores del mismo tipo no había forma de
   /// saber cuál era cuál ni cuánto llevaba atascado).
+  /// A10-06·n: el contexto de cada op se calcula una vez
+  /// por fila cargada (antes cada repintado re-parseaba la
+  /// fecha y re-decodificaba el payload).
+  final _contextoOpCache = Expando<String>('contextoOp');
+
   String _contextoOp(Map<String, dynamic> op) {
+    final cache = _contextoOpCache[op];
+    if (cache != null) return cache;
+    final r = _contextoOpSinCache(op);
+    _contextoOpCache[op] = r;
+    return r;
+  }
+
+  String _contextoOpSinCache(Map<String, dynamic> op) {
     final partes = <String>[];
     final creada = '${op['creada_ts'] ?? ''}';
     final f = DateTime.tryParse(creada);
