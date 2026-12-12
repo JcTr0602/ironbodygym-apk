@@ -540,17 +540,25 @@ class DelegadoCabeceraPegajosa extends SliverPersistentHeaderDelegate {
   final String? subtotalTexto;
   final bool compactaAlBajar;
 
+  /// 1.50 (A7e-17): escala de texto vigente al construir
+  /// el delegado (MediaQuery.textScaler del llamador):
+  /// las alturas 40/44 eran fijas y con letra grande la
+  /// cabecera desbordaba; ahora escalan con SUELO 40/44
+  /// (a escala 1.0 el delegado mide exactamente lo mismo).
+  final double escalaTexto;
+
   const DelegadoCabeceraPegajosa({
     required this.titulo,
     this.subtotalTexto,
     this.compactaAlBajar = false,
+    this.escalaTexto = 1.0,
   });
 
   @override
-  double get minExtent => 40;
+  double get minExtent => escalaTexto <= 1 ? 40 : 40 * escalaTexto;
 
   @override
-  double get maxExtent => 44;
+  double get maxExtent => escalaTexto <= 1 ? 44 : 44 * escalaTexto;
 
   @override
   Widget build(
@@ -567,7 +575,8 @@ class DelegadoCabeceraPegajosa extends SliverPersistentHeaderDelegate {
   bool shouldRebuild(DelegadoCabeceraPegajosa oldDelegate) =>
       titulo != oldDelegate.titulo ||
       subtotalTexto != oldDelegate.subtotalTexto ||
-      compactaAlBajar != oldDelegate.compactaAlBajar;
+      compactaAlBajar != oldDelegate.compactaAlBajar ||
+      escalaTexto != oldDelegate.escalaTexto;
 }
 
 /// Atajo: el sliver de cabecera pegajosa de una sección.
@@ -950,8 +959,13 @@ class FilaPersona extends StatelessWidget {
                             AppTexto.conTabulares(AppTexto.subtitulo)),
                   if (onCobrar != null) ...[
                     const SizedBox(height: AppEspacio.xs),
-                    SizedBox(
-                      width: 96,
+                    // 1.50 (A7e-17): el «Cobrar» ya no va en
+                    // una caja rígida de 96 dp — ancho MÍNIMO
+                    // 96 y crece con la letra grande en vez
+                    // de desbordar (a escala 1.0 mide igual).
+                    ConstrainedBox(
+                      constraints:
+                          const BoxConstraints(minWidth: 96),
                       child: BotonPrimario(
                         texto: textoCobrar,
                         expandido: false,

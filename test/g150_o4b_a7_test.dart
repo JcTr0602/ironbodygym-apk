@@ -345,4 +345,40 @@ void main() {
       expect(find.text('Segundo'), findsNothing);
     });
   });
+
+  group('A7e-17 · elasticidad con letra grande', () {
+    test('el delegado de cabecera escala con suelo 40/44', () {
+      const d1 = DelegadoCabeceraPegajosa(titulo: 'X');
+      expect(d1.minExtent, 40);
+      expect(d1.maxExtent, 44);
+      const d2 =
+          DelegadoCabeceraPegajosa(titulo: 'X', escalaTexto: 1.5);
+      expect(d2.minExtent, 60);
+      expect(d2.maxExtent, 66);
+      // Por debajo de 1.0 manda el suelo, no se encoge.
+      const d3 =
+          DelegadoCabeceraPegajosa(titulo: 'X', escalaTexto: 0.8);
+      expect(d3.minExtent, 40);
+      expect(d3.maxExtent, 44);
+    });
+
+    testWidgets('el «Cobrar» de FilaPersona no desborda a 2x',
+        (tester) async {
+      await tester.pumpWidget(MaterialApp(
+        home: MediaQuery(
+          data: const MediaQueryData(
+              textScaler: TextScaler.linear(2.0)),
+          child: Scaffold(
+            body: FilaPersona(
+              nombre: 'Ana',
+              onCobrar: () {},
+            ),
+          ),
+        ),
+      ));
+      await tester.pump();
+      expect(tester.takeException(), isNull);
+      expect(find.text('Cobrar'), findsOneWidget);
+    });
+  });
 }
