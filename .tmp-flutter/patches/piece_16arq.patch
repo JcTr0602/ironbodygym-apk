@@ -1,0 +1,27 @@
+diff --git a/lib/ui/arqueo.dart b/lib/ui/arqueo.dart
+index c76c6163..d0a75546 100644
+--- a/lib/ui/arqueo.dart
++++ b/lib/ui/arqueo.dart
+@@ -1329,7 +1394,13 @@ class _DetalleArqueoScreenState extends State<DetalleArqueoScreen>
+             child: Text('Solo el dueño puede ver este arqueo.')),
+       );
+     }
+-    return Scaffold(
++    // 1.50 (A5c-16): durante crearLiquidacion el Detalle
++    // no se cierra — perder el resultado/aviso invita a
++    // repetir la liquidación (patrón DIN-A-07 de la hoja
++    // de arqueo, extendido a esta superficie).
++    return PopScope(
++      canPop: !_liquidando,
++      child: Scaffold(
+       appBar: appBarIron( 'Arqueo · ${widget.nombre}'),
+       body: Column(
+         children: [
+@@ -1955,6 +2033,7 @@ class _DetalleArqueoScreenState extends State<DetalleArqueoScreen>
+           ),
+         ],
+       ),
++      ),
+     );
+   }
+ }

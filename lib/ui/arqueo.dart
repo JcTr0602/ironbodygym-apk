@@ -582,8 +582,15 @@ class _ArqueoScreenState extends State<ArqueoScreen> {
                             }
                             final e = _entrenadores[
                                 i - (_sinAplicar.isNotEmpty ? 3 : 2)];
-                            final cup = (e['cup'] as num).toDouble();
-                            final usd = (e['usd'] as num).toDouble();
+                            // 1.50 (A5c-11): parseo tolerante
+                            // en build — un null/String en una
+                            // fila a medio sincronizar ya no
+                            // lanza TypeError fuera del try de
+                            // _cargar (pantalla en rojo).
+                            final cup =
+                                (e['cup'] as num?)?.toDouble() ?? 0;
+                            final usd =
+                                (e['usd'] as num?)?.toDouble() ?? 0;
                             // (M2-BC C3) porción del total a
                             // recoger que le toca a este
                             // entrenador y color por antigüedad
@@ -591,14 +598,11 @@ class _ArqueoScreenState extends State<ArqueoScreen> {
                             // 1.39 (Argón M3B-07): por moneda
                             // (porcionArqueo), sin sumar
                             // CUP+USD 1:1.
-                            final totalCup = _entrenadores.fold<double>(
-                                0,
-                                (s, x) =>
-                                    s + (x['cup'] as num).toDouble());
-                            final totalUsd = _entrenadores.fold<double>(
-                                0,
-                                (s, x) =>
-                                    s + (x['usd'] as num).toDouble());
+                            // 1.50 (A5c-11): los totales de la
+                            // banda precalculados en _cargar,
+                            // no dos fold O(N) por fila.
+                            final totalCup = _bandaCupTotal;
+                            final totalUsd = _bandaUsdTotal;
                             final porcion = porcionArqueo(
                                 cup: cup,
                                 usd: usd,

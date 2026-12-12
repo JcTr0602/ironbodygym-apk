@@ -1,0 +1,41 @@
+diff --git a/lib/ui/arqueo.dart b/lib/ui/arqueo.dart
+index c76c6163..d0a75546 100644
+--- a/lib/ui/arqueo.dart
++++ b/lib/ui/arqueo.dart
+@@ -978,14 +1023,19 @@ class _DetalleArqueoScreenState extends State<DetalleArqueoScreen>
+     String? uuid;
+     try {
+       uuid = await uuidLiquidacionEnCola(widget.telegramId, m);
+-    } catch (_) {
++    } catch (e) {
++      // 1.50 (A5c-13): el fallo queda en bitácora (antes el
++      // sello viejo quedaba pintado sin rastro del porqué).
++      AppLog.error('arqueo', 'refrescar_en_cola_fallo', d: '$e');
+       uuid = null;
+     }
+     String? resumen;
+     try {
+       resumen = await LocalDb.instance
+           .getMeta('resumen_liq_${widget.telegramId}_$m');
+-    } catch (_) {}
++    } catch (e) {
++      AppLog.error('arqueo', 'resumen_en_cola_fallo', d: '$e');
++    }
+     if (mounted && m == _moneda) {
+       setState(() {
+         _uuidEnCola = uuid;
+@@ -1091,6 +1141,14 @@ class _DetalleArqueoScreenState extends State<DetalleArqueoScreen>
+     setState(() => _liquidando = true);
+     try {
+       await _liquidarReal();
++    } catch (e) {
++      // 1.50 (A5c-13): las lecturas frescas de _liquidarReal
++      // (pendienteArqueo / idsPendienteArqueo) precedían al
++      // único try que protege crearLiquidacion: un fallo
++      // ahí dejaba el botón principal sin respuesta ni
++      // rastro. Ahora todo el flujo queda cercado.
++      AppLog.error('arqueo', 'liquidar_flujo_fallo', d: '$e');
++      _aviso('No se pudo liquidar: ${mensajeErrorAmable(e)}');
+     } finally {
+       if (mounted) setState(() => _liquidando = false);
+     }

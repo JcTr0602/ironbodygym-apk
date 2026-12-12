@@ -1,0 +1,140 @@
+diff --git a/lib/ui/hoja_liquidar.dart b/lib/ui/hoja_liquidar.dart
+index 22ee7fa1..03c7d3ba 100644
+--- a/lib/ui/hoja_liquidar.dart
++++ b/lib/ui/hoja_liquidar.dart
+@@ -67,6 +67,10 @@ void mostrarAvisoLiquidacionConDeshacer(
+     duracion: kDuracionVisualDeshacer,
+     accion: 'Deshacer',
+     alAccion: () async {
++      // 1.50 (A5c-19): las acciones ya no van sin captura —
++      // un fallo al deshacer/recuperar se registra y se
++      // dice, no se traga en la barra de aviso.
++      try {
+       final ok = await deshacerLiquidacion(liqId);
+       if (ok) {
+         await alDeshacer();
+@@ -83,6 +87,21 @@ void mostrarAvisoLiquidacionConDeshacer(
+           duracion: kDuracionVisualDeshacer,
+           accion: 'Recuperar',
+           alAccion: () async {
++            try {
++            // 1.50 (A5c-19): la foto global debe ser de
++            // ESTA liquidación — si otra reversión la
++            // sustituyó antes de tocar «Recuperar», no se
++            // restaura una liquidación ajena.
++            final uuidFoto = await _uuidFotoOpDeshecha();
++            if (uuidFoto != liqId) {
++              mostrarSnackEnMessenger(
++                messenger,
++                'Esa liquidación ya no es la última deshecha: '
++                'no se recuperó nada para no restaurar otra.',
++                significado: SignificadoChip.error,
++              );
++              return;
++            }
+             final r = await restaurarUltimaOpDeshecha();
+             if (r.ok) {
+               mostrarSnackEnMessenger(
+@@ -95,6 +114,15 @@ void mostrarAvisoLiquidacionConDeshacer(
+                 significado: SignificadoChip.error,
+               );
+             }
++            } catch (e) {
++              AppLog.error('ui', 'recuperar_liquidacion_fallo',
++                  d: '$e');
++              mostrarSnackEnMessenger(
++                messenger,
++                'No se pudo recuperar la liquidación.',
++                significado: SignificadoChip.error,
++              );
++            }
+           },
+         );
+       } else {
+@@ -104,10 +132,36 @@ void mostrarAvisoLiquidacionConDeshacer(
+           significado: SignificadoChip.error,
+         );
+       }
++      } catch (e) {
++        AppLog.error('ui', 'deshacer_liquidacion_fallo', d: '$e');
++        mostrarSnackEnMessenger(
++          messenger,
++          'No se pudo deshacer la liquidación.',
++          significado: SignificadoChip.error,
++        );
++      }
+     },
+   );
+ }
+ 
++/// 1.50 (A5c-19): el uuid de la op de la foto global de
++/// deshecha (null si no hay foto legible): la recuperación
++/// de una liquidación solo procede si la foto ES de ella.
++Future<String?> _uuidFotoOpDeshecha() async {
++  try {
++    final crudo =
++        await LocalDb.instance.getMeta(kMetaUltimaOpDeshecha);
++    if (crudo == null || crudo.isEmpty) return null;
++    final snap = jsonDecode(crudo) as Map<String, dynamic>;
++    final fila = snap['fila'];
++    if (fila is! Map) return null;
++    final uuid = '${fila['op_uuid'] ?? ''}'.trim();
++    return uuid.isEmpty ? null : uuid;
++  } catch (_) {
++    return null;
++  }
++}
++
+ /// El objetivo nombrado de la foto de op deshecha, si la
+ /// hay (para nombrar la reversión cuando el llamador no lo
+ /// trae). Vacío → el nombre genérico de siempre.
+@@ -387,15 +441,29 @@ class _HojaLiquidarState extends State<HojaLiquidar> {
+     // silencio vía un parseo distinto del de _liquidar:
+     // parseMontoEditable devuelve null y SOLO entonces se
+     // usa el esperado como foto neutra del resumen).
+-    final entregadoTecleado =
+-        parseMontoEditable(_entregadoCtrl.text) ?? _esperado;
+-    final parcial = !_cargando && entregadoTecleado < _esperado - 0.01;
++    // 1.50 (A5c-18, ADJ-150-09): campo vacío o inválido ya
++    // NO cae al esperado — el resumen pinta «—» en
++    // Entregado/Queda y nunca un «Completo» falso sin
++    // haber contado nada (_liquidar ya impedía enviarlo;
++    // esto es la veracidad del preview).
++    final entregadoParseado = parseMontoEditable(_entregadoCtrl.text);
++    final entregadoSinDato = entregadoParseado == null;
++    final entregadoTecleado = entregadoParseado ?? 0;
++    final parcial = !_cargando &&
++        !entregadoSinDato &&
++        entregadoTecleado < _esperado - 0.01;
+     // 1.30 (D3, UI130-15): la hoja compone HojaAccion (asa,
+     // cabecera y pie fijo de la casa); la superficie y el
+     // radio los da el bottomSheetTheme. El monto pasa por
+     // CampoMoneda y la nota por CampoTexto; el parseo y las
+     // validaciones de _liquidar no cambian.
+-    return HojaAccion(
++    // 1.50 (A5c-16): durante crearLiquidacion la hoja no
++    // se descarta (patrón DIN-A-07 de la hoja de arqueo):
++    // cerrar ahí perdía el ResultadoLiquidacion con la op
++    // ya en cola e invitaba a repetir la liquidación.
++    return PopScope(
++      canPop: !_liquidando,
++      child: HojaAccion(
+       titulo: 'Liquidar con arrastre · ${widget.nombre}',
+       icono: Icons.account_balance_wallet_rounded,
+       cuerpo: _cargando
+@@ -473,6 +541,7 @@ class _HojaLiquidarState extends State<HojaLiquidar> {
+                     queda: (_esperado - entregadoTecleado)
+                         .clamp(0, double.infinity),
+                     moneda: _moneda,
++                    entregadoSinDato: entregadoSinDato,
+                   ),
+                   const SizedBox(height: AppEspacio.sm),
+                 ],
+@@ -598,6 +667,7 @@ class _HojaLiquidarState extends State<HojaLiquidar> {
+               habilitado: !_liquidando,
+               onConfirmar: _liquidar,
+             ),
++      ),
+     );
+   }
+ }

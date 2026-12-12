@@ -1,0 +1,43 @@
+diff --git a/lib/ui/arqueo.dart b/lib/ui/arqueo.dart
+index c76c6163..d0a75546 100644
+--- a/lib/ui/arqueo.dart
++++ b/lib/ui/arqueo.dart
+@@ -233,13 +233,33 @@ class _ArqueoScreenState extends State<ArqueoScreen> {
+     }
+   }
+ 
++  // 1.50 (A5c-12): guarda anti-doble-toque de la vía
++  // manual de recuperación.
++  bool _sincronizando = false;
++
+   Future<void> _sincronizar() async {
+-    // 1.34 Campo 2 (P-7): regla de Jc — fresco (≤10 min)
+-    // solo relee lo local; viejo baja el alcance primero.
+-    if (!await SyncEngine.instance.datosFrescos()) {
+-      await SyncEngine.instance.sincronizarScope('arqueo');
++    if (_sincronizando) return;
++    _sincronizando = true;
++    try {
++      // 1.34 Campo 2 (P-7): regla de Jc — fresco (≤10 min)
++      // solo relee lo local; viejo baja el alcance primero.
++      if (!await SyncEngine.instance.datosFrescos()) {
++        await SyncEngine.instance.sincronizarScope('arqueo');
++      }
++      if (!mounted) return;
++      await _cargar();
++    } catch (e) {
++      // 1.50 (A5c-12): con conexión inestable el fallo ya
++      // no es mudo: bitácora y aviso visible.
++      AppLog.error('arqueo', 'sincronizar_fallo', d: '$e');
++      if (mounted) {
++        mostrarSnack(context,
++            'No se pudo bajar el arqueo: ${mensajeErrorAmable(e)}',
++            significado: SignificadoChip.error);
++      }
++    } finally {
++      _sincronizando = false;
+     }
+-    await _cargar();
+   }
+ 
+   /// 1.39 (Argón M3B-03): la sección «Recogido sin

@@ -1,0 +1,200 @@
+diff --git a/lib/ui/recogida.dart b/lib/ui/recogida.dart
+index 31bd1c71..d67813c5 100644
+--- a/lib/ui/recogida.dart
++++ b/lib/ui/recogida.dart
+@@ -544,11 +544,24 @@ Future<bool> mostrarRegistrarRecogida(
+         significado: SignificadoChip.alerta);
+     return false;
+   }
++  // 1.50 (A5c-21): sin autor identificado no se registra
++  // con el centinela 0: se detiene en la puerta.
++  final autorRegistro = AuthService().telegramId;
++  if (autorRegistro == null) {
++    AppLog.error('ui', 'recogida_sin_autor');
++    if (context.mounted) {
++      mostrarSnack(context,
++          'No se pudo identificar tu cuenta de dueño: '
++          'vuelve a entrar e inténtalo de nuevo.',
++          significado: SignificadoChip.error);
++    }
++    return false;
++  }
+   try {
+     await registrarEntregaEfectivo(
+       entrenadorTelegramId: trainerId,
+       montoEntregado: monto,
+-      autorDuenoId: AuthService().telegramId ?? 0,
++      autorDuenoId: autorRegistro,
+       permitirAnticipada: true,
+       moneda: monedaElegida,
+     );
+@@ -563,7 +576,12 @@ Future<bool> mostrarRegistrarRecogida(
+         significado: SignificadoChip.error);
+     return false;
+   }
+-  if (!context.mounted) return false;
++  // 1.50 (A5c-20): el registro YA tuvo éxito — el contrato
++  // dice que true = «quedó registrada»: si el contexto se
++  // desmontó, solo se guarda el snack, no el resultado
++  // (devolver false invitaba a repetir y duplicar la
++  // recogida).
++  if (!context.mounted) return true;
+   // P-GES-85: el recibo de éxito nombra quién, cuánto y en
+   // qué moneda — no un «registrada» genérico.
+   mostrarSnack(context,
+@@ -798,6 +816,11 @@ Future<({double cup, double usd})> recogidoSinAplicarDe(
+ /// elegida o null (cancelado, o roster vacío — con su
+ /// aviso: sin una primera sync no hay lista de
+ /// entrenadores en el teléfono).
++// 1.50 (A5c-22): candado anti-reentrada de la puerta de
++// la recogida (selector/roster): un doble toque no abre
++// dos selectores ni registra dos veces.
++bool _recogidaPuertaEnCurso = false;
++
+ Future<({int telegramId, String nombre, double pendiente})?>
+     mostrarSelectorRecogida(BuildContext context) async {
+   // ARGON-138 P3-B1: guarda de rol en el propio helper
+@@ -807,6 +830,10 @@ Future<({int telegramId, String nombre, double pendiente})?>
+   // el rol — una puerta futura sin guarda habría ofrecido
+   // el flujo entero a un no-dueño.
+   if (!AuthService().isOwner) return null;
++  // 1.50 (A5c-22): toda la cadena de cargas va cercada —
++  // un fallo de LocalDb ya no deja ni diálogo ni snack ni
++  // log: se registra y se avisa.
++  try {
+   final opciones = await cargarOpcionesRecogida();
+   if (!context.mounted) return null;
+   if (opciones.isEmpty) {
+@@ -839,7 +866,8 @@ Future<({int telegramId, String nombre, double pendiente})?>
+     if (u > 0.01) pendienteUsdPorTid[opciones[i].telegramId] = u;
+   }
+   if (!context.mounted) return null;
+-  return showDialog<({int telegramId, String nombre, double pendiente})>(
++  return await showDialog<
++      ({int telegramId, String nombre, double pendiente})>(
+     context: context,
+     builder: (ctx) => DialogoSelectorRecogida(
+         opciones: opciones,
+@@ -847,6 +875,16 @@ Future<({int telegramId, String nombre, double pendiente})?>
+         pendienteUsdPorTid: pendienteUsdPorTid,
+         sinAplicarUsdPorTid: sinAplicarUsd),
+   );
++  } catch (e) {
++    AppLog.error('ui', 'selector_recogida_fallo', d: '$e');
++    if (context.mounted) {
++      mostrarSnack(context,
++          'No se pudo cargar la lista de entrenadores: '
++          '${mensajeErrorAmable(e)}',
++          significado: SignificadoChip.error);
++    }
++    return null;
++  }
+ }
+ 
+ /// Flujo completo «Registrar recogida» desde el roster:
+@@ -870,6 +908,12 @@ Future<bool> registrarRecogidaDesdeRoster(
+   // en la entrada del flujo completo (ver
+   // mostrarSelectorRecogida).
+   if (!AuthService().isOwner) return false;
++  // 1.50 (A5c-22): anti-reentrada + cerco de errores de
++  // las lecturas frescas del flujo (antes los llamadores
++  // con try/finally sin catch dejaban el fallo sin dueño).
++  if (_recogidaPuertaEnCurso) return false;
++  _recogidaPuertaEnCurso = true;
++  try {
+   final opcion = await mostrarSelectorRecogida(context);
+   if (opcion == null || !context.mounted) return false;
+   // DIN-A-01 (1.48, origen DIN-1-03): el pendiente CUP se
+@@ -895,7 +939,7 @@ Future<bool> registrarRecogidaDesdeRoster(
+       0;
+   final pendienteUsd = await pendienteEntregaUsd(opcion.telegramId);
+   if (!context.mounted) return false;
+-  return mostrarRegistrarRecogida(
++  return await mostrarRegistrarRecogida(
+     context,
+     trainerId: opcion.telegramId,
+     nombre: opcion.nombre,
+@@ -904,6 +948,18 @@ Future<bool> registrarRecogidaDesdeRoster(
+     pendienteUsd: pendienteUsd,
+     sinAplicarUsd: sinAplicarUsd,
+   );
++  } catch (e) {
++    AppLog.error('ui', 'recogida_roster_fallo', d: '$e');
++    if (context.mounted) {
++      mostrarSnack(context,
++          'No se pudo preparar la recogida: '
++          '${mensajeErrorAmable(e)}',
++          significado: SignificadoChip.error);
++    }
++    return false;
++  } finally {
++    _recogidaPuertaEnCurso = false;
++  }
+ }
+ 
+ /// Diálogo «Anular recogida» (1.37 H4-B1): confirma con
+@@ -1015,7 +1071,35 @@ Future<bool> mostrarAnularRecogida(
+   required Map<String, dynamic> entrega,
+   required String nombre,
+ }) async {
+-  final monto = (entrega['monto_entregado'] as num?)?.toDouble() ?? 0;
++  // 1.50 (A5c-21): los centinelas se detienen en la
++  // PUERTA, no viajan a la operación — monto ausente/0,
++  // op_uuid vacío o literal «null», entrenador o autor
++  // sin identificar abortan con aviso antes del diálogo
++  // (antes el diálogo abría con 0 y la op nacía con
++  // telegramId/autor 0).
++  final monto = (entrega['monto_entregado'] as num?)?.toDouble();
++  final opUuid = '${entrega['op_uuid'] ?? ''}'.trim();
++  final tidAnular = LocalDb.normalizarTelegramId(
++      entrega['entrenador_telegram_id']);
++  final autorAnular = AuthService().telegramId;
++  if (monto == null ||
++      !monto.isFinite ||
++      monto <= 0 ||
++      opUuid.isEmpty ||
++      opUuid == 'null' ||
++      tidAnular == null ||
++      autorAnular == null) {
++    AppLog.error('ui', 'anular_recogida_datos_invalidos',
++        d: 'monto=$monto uuid=$opUuid tid=$tidAnular '
++            'autor=$autorAnular');
++    if (context.mounted) {
++      mostrarSnack(context,
++          'Esta recogida no trae los datos completos para '
++          'anularla: sincroniza y vuelve a intentarlo.',
++          significado: SignificadoChip.error);
++    }
++    return false;
++  }
+   final ok = await showDialog<bool>(
+     context: context,
+     builder: (ctx) => DialogoAnularRecogida(
+@@ -1033,12 +1117,10 @@ Future<bool> mostrarAnularRecogida(
+   if (ok != true || !context.mounted) return false;
+   try {
+     await anularEntregaEfectivo(
+-      entregaOpUuid: '${entrega['op_uuid']}',
+-      entrenadorTelegramId: LocalDb.normalizarTelegramId(
+-              entrega['entrenador_telegram_id']) ??
+-          0,
++      entregaOpUuid: opUuid,
++      entrenadorTelegramId: tidAnular,
+       montoEntregado: monto,
+-      autorDuenoId: AuthService().telegramId ?? 0,
++      autorDuenoId: autorAnular,
+     );
+   } catch (e) {
+     AppLog.error('ui', 'anulacion_recogida_fallo', d: '$e');
+@@ -1047,7 +1129,10 @@ Future<bool> mostrarAnularRecogida(
+         significado: SignificadoChip.error);
+     return false;
+   }
+-  if (!context.mounted) return false;
++  // 1.50 (A5c-20): la anulación YA quedó registrada —
++  // true aunque el contexto se haya desmontado; solo el
++  // snack se condiciona al mounted.
++  if (!context.mounted) return true;
+   mostrarSnack(context, 'Recogida anulada (se sincronizará)',
+       significado: SignificadoChip.exito);
+   return true;

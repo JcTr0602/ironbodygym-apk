@@ -1,0 +1,264 @@
+diff --git a/lib/ui/arqueo.dart b/lib/ui/arqueo.dart
+index c76c6163..d0a75546 100644
+--- a/lib/ui/arqueo.dart
++++ b/lib/ui/arqueo.dart
+@@ -233,13 +233,33 @@ class _ArqueoScreenState extends State<ArqueoScreen> {
+     }
+   }
+ 
++  // 1.50 (A5c-12): guarda anti-doble-toque de la vía
++  // manual de recuperación.
++  bool _sincronizando = false;
++
+   Future<void> _sincronizar() async {
+-    // 1.34 Campo 2 (P-7): regla de Jc — fresco (≤10 min)
+-    // solo relee lo local; viejo baja el alcance primero.
+-    if (!await SyncEngine.instance.datosFrescos()) {
+-      await SyncEngine.instance.sincronizarScope('arqueo');
++    if (_sincronizando) return;
++    _sincronizando = true;
++    try {
++      // 1.34 Campo 2 (P-7): regla de Jc — fresco (≤10 min)
++      // solo relee lo local; viejo baja el alcance primero.
++      if (!await SyncEngine.instance.datosFrescos()) {
++        await SyncEngine.instance.sincronizarScope('arqueo');
++      }
++      if (!mounted) return;
++      await _cargar();
++    } catch (e) {
++      // 1.50 (A5c-12): con conexión inestable el fallo ya
++      // no es mudo: bitácora y aviso visible.
++      AppLog.error('arqueo', 'sincronizar_fallo', d: '$e');
++      if (mounted) {
++        mostrarSnack(context,
++            'No se pudo bajar el arqueo: ${mensajeErrorAmable(e)}',
++            significado: SignificadoChip.error);
++      }
++    } finally {
++      _sincronizando = false;
+     }
+-    await _cargar();
+   }
+ 
+   /// 1.39 (Argón M3B-03): la sección «Recogido sin
+@@ -582,8 +602,15 @@ class _ArqueoScreenState extends State<ArqueoScreen> {
+                             }
+                             final e = _entrenadores[
+                                 i - (_sinAplicar.isNotEmpty ? 3 : 2)];
+-                            final cup = (e['cup'] as num).toDouble();
+-                            final usd = (e['usd'] as num).toDouble();
++                            // 1.50 (A5c-11): parseo tolerante
++                            // en build — un null/String en una
++                            // fila a medio sincronizar ya no
++                            // lanza TypeError fuera del try de
++                            // _cargar (pantalla en rojo).
++                            final cup =
++                                (e['cup'] as num?)?.toDouble() ?? 0;
++                            final usd =
++                                (e['usd'] as num?)?.toDouble() ?? 0;
+                             // (M2-BC C3) porción del total a
+                             // recoger que le toca a este
+                             // entrenador y color por antigüedad
+@@ -591,14 +618,11 @@ class _ArqueoScreenState extends State<ArqueoScreen> {
+                             // 1.39 (Argón M3B-07): por moneda
+                             // (porcionArqueo), sin sumar
+                             // CUP+USD 1:1.
+-                            final totalCup = _entrenadores.fold<double>(
+-                                0,
+-                                (s, x) =>
+-                                    s + (x['cup'] as num).toDouble());
+-                            final totalUsd = _entrenadores.fold<double>(
+-                                0,
+-                                (s, x) =>
+-                                    s + (x['usd'] as num).toDouble());
++                            // 1.50 (A5c-11): los totales de la
++                            // banda precalculados en _cargar,
++                            // no dos fold O(N) por fila.
++                            final totalCup = _bandaCupTotal;
++                            final totalUsd = _bandaUsdTotal;
+                             final porcion = porcionArqueo(
+                                 cup: cup,
+                                 usd: usd,
+@@ -809,6 +833,12 @@ class _DetalleArqueoScreenState extends State<DetalleArqueoScreen>
+   String? _monedaEnCola;
+   final _entregadoCtrl = TextEditingController();
+   final _notaCtrl = TextEditingController();
++  // 1.50 (A5c-23, ADJ-150-09): lo tecleado se guarda POR
++  // MONEDA también en el Detalle (ya existía en
++  // HojaLiquidar y en el diálogo de recogida): cambiar
++  // CUP/USD y volver ya no pisa el parcial contado con
++  // el esperado de la otra moneda.
++  final Map<String, String> _tecleadoPorMoneda = {};
+   // Yunque 1.37 (B-02): escucha del motor de sync — la misma
+   // vía que usa la Cola (statusStream, refresco al quedar el
+   // motor en reposo). Sin polling.
+@@ -865,6 +895,12 @@ class _DetalleArqueoScreenState extends State<DetalleArqueoScreen>
+     super.dispose();
+   }
+ 
++  // 1.50 (A5c-14, ADJ-150-09 acotada): token de
++  // generación de _cargar del Detalle — una carga vieja
++  // que aterriza tarde no pisa la foto (ni el conteo
++  // preservado) de la carga vigente.
++  int _genCarga = 0;
++
+   double get _esperado => _moneda == 'USD' ? _usd : _cup;
+ 
+   // 1.25 T05: el total canónico (con la cola) de la moneda
+@@ -872,6 +908,7 @@ class _DetalleArqueoScreenState extends State<DetalleArqueoScreen>
+   double get _totalMoneda => _moneda == 'USD' ? _usdTotal : _cupTotal;
+ 
+   Future<void> _cargar() async {
++    final gen = ++_genCarga;
+     setState(() {
+       _cargando = true;
+       _falloCarga = false;
+@@ -898,6 +935,10 @@ class _DetalleArqueoScreenState extends State<DetalleArqueoScreen>
+       } catch (_) {
+         falloExpedientes = true;
+       }
++      // A5c-14: si una carga más nueva ya arrancó, esta
++      // respuesta es vieja: no se aplica ni su foto ni
++      // su siembra del entregado.
++      if (!mounted || gen != _genCarga) return;
+       if (mounted) {
+         setState(() {
+           _cup = pend.cupConfirmado;
+@@ -930,11 +971,13 @@ class _DetalleArqueoScreenState extends State<DetalleArqueoScreen>
+     } catch (e) {
+       // SL-5 G07-1: fallo de lectura ≠ historial vacío.
+       AppLog.error('arqueo', 'detalle_carga_fallo', d: '$e');
+-      if (mounted) {
++      if (mounted && gen == _genCarga) {
+         setState(() {
+           _falloCarga = true;
+           _cargando = false;
+         });
++      } else {
++        return;
+       }
+     }
+     // 1.39 (Argón M3B-03): el «Recogido sin aplicar» de
+@@ -943,7 +986,7 @@ class _DetalleArqueoScreenState extends State<DetalleArqueoScreen>
+     try {
+       // 1.49 (A5c-05): la lectura compartida del par de mapas.
+       final r = await recogidoSinAplicarDe(widget.telegramId);
+-      if (mounted) {
++      if (mounted && gen == _genCarga) {
+         setState(() {
+           _sinAplicarCup = r.cup;
+           _sinAplicarUsd = r.usd;
+@@ -954,7 +997,9 @@ class _DetalleArqueoScreenState extends State<DetalleArqueoScreen>
+       // 1.50 (A5c-10): antes el catch mudo dejaba 0 como si
+       // fuera real y la sección simplemente no nacía.
+       AppLog.error('arqueo', 'detalle_sin_aplicar_fallo', d: '$e');
+-      if (mounted) setState(() => _falloSinAplicar = true);
++      if (mounted && gen == _genCarga) {
++        setState(() => _falloSinAplicar = true);
++      }
+     }
+     unawaited(_refrescarEnCola());
+   }
+@@ -978,14 +1023,19 @@ class _DetalleArqueoScreenState extends State<DetalleArqueoScreen>
+     String? uuid;
+     try {
+       uuid = await uuidLiquidacionEnCola(widget.telegramId, m);
+-    } catch (_) {
++    } catch (e) {
++      // 1.50 (A5c-13): el fallo queda en bitácora (antes el
++      // sello viejo quedaba pintado sin rastro del porqué).
++      AppLog.error('arqueo', 'refrescar_en_cola_fallo', d: '$e');
+       uuid = null;
+     }
+     String? resumen;
+     try {
+       resumen = await LocalDb.instance
+           .getMeta('resumen_liq_${widget.telegramId}_$m');
+-    } catch (_) {}
++    } catch (e) {
++      AppLog.error('arqueo', 'resumen_en_cola_fallo', d: '$e');
++    }
+     if (mounted && m == _moneda) {
+       setState(() {
+         _uuidEnCola = uuid;
+@@ -1091,6 +1141,14 @@ class _DetalleArqueoScreenState extends State<DetalleArqueoScreen>
+     setState(() => _liquidando = true);
+     try {
+       await _liquidarReal();
++    } catch (e) {
++      // 1.50 (A5c-13): las lecturas frescas de _liquidarReal
++      // (pendienteArqueo / idsPendienteArqueo) precedían al
++      // único try que protege crearLiquidacion: un fallo
++      // ahí dejaba el botón principal sin respuesta ni
++      // rastro. Ahora todo el flujo queda cercado.
++      AppLog.error('arqueo', 'liquidar_flujo_fallo', d: '$e');
++      _aviso('No se pudo liquidar: ${mensajeErrorAmable(e)}');
+     } finally {
+       if (mounted) setState(() => _liquidando = false);
+     }
+@@ -1236,7 +1294,14 @@ class _DetalleArqueoScreenState extends State<DetalleArqueoScreen>
+       try {
+         await LocalDb.instance.setMeta(
+             'resumen_liq_${widget.telegramId}_$_moneda', resumen);
+-      } catch (_) {}
++      } catch (e) {
++        // 1.50 (A5c-24): sin resumen persistido los botones
++        // de WhatsApp/copiar no nacen — el fallo ya no es
++        // mudo: queda en bitácora (la liquidación SÍ quedó
++        // en cola; lo que se pierde es la comunicación).
++        AppLog.error('arqueo', 'resumen_liq_persistir_fallo',
++            d: '$e');
++      }
+       if (mounted) {
+         // (M2-BC B2) el aviso de éxito lleva «Deshacer»
+         // mientras la op siga en el teléfono.
+@@ -1329,7 +1394,13 @@ class _DetalleArqueoScreenState extends State<DetalleArqueoScreen>
+             child: Text('Solo el dueño puede ver este arqueo.')),
+       );
+     }
+-    return Scaffold(
++    // 1.50 (A5c-16): durante crearLiquidacion el Detalle
++    // no se cierra — perder el resultado/aviso invita a
++    // repetir la liquidación (patrón DIN-A-07 de la hoja
++    // de arqueo, extendido a esta superficie).
++    return PopScope(
++      canPop: !_liquidando,
++      child: Scaffold(
+       appBar: appBarIron( 'Arqueo · ${widget.nombre}'),
+       body: Column(
+         children: [
+@@ -1374,6 +1445,11 @@ class _DetalleArqueoScreenState extends State<DetalleArqueoScreen>
+                             selected: {_moneda},
+                             onSelectionChanged: (s) {
+                               setState(() {
++                                // A5c-23: lo tecleado de la
++                                // moneda saliente se guarda
++                                // antes de cambiar.
++                                _tecleadoPorMoneda[_moneda] =
++                                    _entregadoCtrl.text;
+                                 _moneda = s.first;
+                                 // DIN2-1-11: el sello y el
+                                 // resumen de la moneda
+@@ -1382,9 +1458,11 @@ class _DetalleArqueoScreenState extends State<DetalleArqueoScreen>
+                                 _uuidEnCola = null;
+                                 _resumenReciente = null;
+                                 _monedaEnCola = null;
+-                                _entregadoCtrl.text = _esperado > 0
+-                                    ? _fmtEntregado(_esperado)
+-                                    : '';
++                                _entregadoCtrl.text =
++                                    _tecleadoPorMoneda[_moneda] ??
++                                        (_esperado > 0
++                                            ? _fmtEntregado(_esperado)
++                                            : '');
+                               });
+                               unawaited(_refrescarEnCola());
+                             },
+@@ -1955,6 +2033,7 @@ class _DetalleArqueoScreenState extends State<DetalleArqueoScreen>
+           ),
+         ],
+       ),
++      ),
+     );
+   }
+ }
