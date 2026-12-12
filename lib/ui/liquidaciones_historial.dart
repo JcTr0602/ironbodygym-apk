@@ -37,6 +37,12 @@ class _LiquidacionesHistorialScreenState
   // como error, no como «sin liquidaciones».
   String? _falloCarga;
   List<Map<String, dynamic>> _todas = [];
+  // 1.49 (A5d-06): el mes de negocio de cada fila se calcula
+  // UNA vez al cargar (antes mesNegocioHabana se invocaba dos
+  // veces por fila en _meses y otra en _visibles, y _meses se
+  // recalculaba desde el selector en el mismo build).
+  List<String> _mesDeFila = [];
+  List<String> _mesesCache = [];
   final _busquedaCtrl = TextEditingController();
   String _mes = ''; // '' = todos los meses
 
@@ -53,12 +59,26 @@ class _LiquidacionesHistorialScreenState
   }
 
   Future<void> _cargar() async {
+    // 1.49 (A5d-27): sin carga para un no-dueño (el candado
+    // vivía solo en build; la lectura corría igual).
+    if (!AuthService().isOwner) {
+      if (mounted) setState(() => _cargando = false);
+      return;
+    }
     setState(() => _cargando = true);
     try {
       final filas = await todasLasLiquidaciones();
       if (mounted) {
         setState(() {
           _todas = filas;
+          _mesDeFila = [
+            for (final h in filas) mesNegocioHabana(h['creada_en']),
+          ];
+          _mesesCache = (<String>{
+            for (final m in _mesDeFila)
+              if (m.isNotEmpty) m,
+          }.toList()
+            ..sort((a, b) => b.compareTo(a)));
           _falloCarga = null;
           _cargando = false;
         });
@@ -82,50 +102,24 @@ class _LiquidacionesHistorialScreenState
   /// negocio (La Habana), no del prefijo crudo de `creada_en`
   /// (UTC): una liquidación del 31 por la noche pertenece al
   /// mes habanero del 31, como la fecha que se pinta.
-  List<String> get _meses {
-    final s = <String>{
-      for (final h in _todas)
-        if (mesNegocioHabana(h['creada_en']).isNotEmpty)
-          mesNegocioHabana(h['creada_en']),
-    }.toList()
-      ..sort((a, b) => b.compareTo(a));
-    return s;
-  }
+  List<String> get _meses => _mesesCache;
 
   List<Map<String, dynamic>> get _visibles {
     final q = _busquedaCtrl.text.trim().toLowerCase();
     return [
-      for (final h in _todas)
-        if ((_mes.isEmpty ||
-                mesNegocioHabana(h['creada_en']) == _mes) &&
+      for (var i = 0; i < _todas.length; i++)
+        if ((_mes.isEmpty || _mesDeFila[i] == _mes) &&
             (q.isEmpty ||
-                '${h['entrenador_nombre'] ?? ''}'
+                '${_todas[i]['entrenador_nombre'] ?? ''}'
                     .toLowerCase()
                     .contains(q)))
-          h,
+          _todas[i],
     ];
   }
 
-  String _etiquetaMes(String mes) {
-    // yyyy-MM → «MM/yyyy» sin depender de intl.
-    if (mes.length < 7) return mes;
-    return '${mes.substring(5, 7)}/${mes.substring(0, 4)}';
-  }
-
-  /// 1.34 (C-48 · G-04): nombre del mes para el botón y la
-  /// hoja («Octubre 2026»): la forma que el diseño C-48 usa
-  /// en su ejemplo («Mes · Octubre 2026»).
-  String _nombreMes(String mes) {
-    const nombres = [
-      'Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio',
-      'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre',
-      'Diciembre',
-    ];
-    if (mes.length < 7) return mes;
-    final m = int.tryParse(mes.substring(5, 7)) ?? 0;
-    if (m < 1 || m > 12) return _etiquetaMes(mes);
-    return '${nombres[m - 1]} ${mes.substring(0, 4)}';
-  }
+  // 1.49 (A5d-16): fuera _etiquetaMes y _nombreMes, sin
+  // llamadores (el selector usa nombreMesBoton): dos fuentes
+  // aparentes para nombrar meses, una muerta.
 
   /// G07-7 (desbloqueo lote 141): el selector de meses es
   /// el SelectorIron de la casa (patrón DIS-05), en la fila
