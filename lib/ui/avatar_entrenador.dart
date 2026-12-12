@@ -12,6 +12,7 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 
+import '../app_log.dart';
 import '../fotos.dart';
 import '../localdb.dart';
 import 'componentes.dart';
@@ -95,13 +96,21 @@ class _AvatarEntrenadorState extends State<AvatarEntrenador> {
   Future<void> _resolver() async {
     final gen = ++_gen;
     final nombre = widget.nombre;
-    final mapa = await AvatarEntrenador._mapa();
-    final user = mapa[normalizarNombreTurno(nombre)];
-    if (user == null) return;
-    final f = await FotoCache.instance
-        .enCache('usuarios/${user.toLowerCase()}.jpg');
-    if (f == null || !mounted || gen != _gen) return;
-    setState(() => _foto = f);
+    // 1.49 (A9f-24): contención — un fallo de disco al
+    // buscar la foto ya no escapa como error asíncrono sin
+    // log: el avatar se queda con su respaldo (la inicial)
+    // y el fallo queda registrado.
+    try {
+      final mapa = await AvatarEntrenador._mapa();
+      final user = mapa[normalizarNombreTurno(nombre)];
+      if (user == null) return;
+      final f = await FotoCache.instance
+          .enCache('usuarios/${user.toLowerCase()}.jpg');
+      if (f == null || !mounted || gen != _gen) return;
+      setState(() => _foto = f);
+    } catch (e) {
+      AppLog.error('avatar_entrenador', 'resolver_fallo', d: '$e');
+    }
   }
 
   @override
@@ -111,34 +120,38 @@ class _AvatarEntrenadorState extends State<AvatarEntrenador> {
     final inicial = nombre.trim().isEmpty
         ? '?'
         : nombre.trim()[0].toUpperCase();
+    // 1.49 (A9f-06): el color del chip se resuelve UNA vez
+    // por build (antes 4 llamadas) y el respaldo solo se
+    // construye cuando no hay foto que pintar.
+    final color = colorChipEntrenador(nombre);
     // 1.36 H-B1 (136-381): el respaldo lleva EL MISMO
     // borde que la rama con foto (mismo aro, mismo radio
     // útil) — el avatar no cambia de silueta al cargar.
     final borde = BoxDecoration(
       shape: BoxShape.circle,
-      border: Border.all(
-          color: colorChipEntrenador(nombre), width: 1.6),
-    );
-    final respaldo = Container(
-      decoration: borde,
-      child: CircleAvatar(
-        radius: tamano / 2 - 1.6,
-        backgroundColor:
-            colorChipEntrenador(nombre).withValues(alpha: 0.18),
-        child: Text(
-          inicial,
-          style: TextStyle(
-            color: colorChipEntrenador(nombre),
-            fontWeight: FontWeight.bold,
-            fontSize: tamano * 0.42,
-          ),
-        ),
-      ),
+      border: Border.all(color: color, width: 1.6),
     );
     final f = _foto;
+    final respaldo = f == null
+        ? Container(
+            decoration: borde,
+            child: CircleAvatar(
+              radius: tamano / 2 - 1.6,
+              backgroundColor: color.withValues(alpha: 0.18),
+              child: Text(
+                inicial,
+                style: TextStyle(
+                  color: color,
+                  fontWeight: FontWeight.bold,
+                  fontSize: tamano * 0.42,
+                ),
+              ),
+            ),
+          )
+        : null;
     final Widget contenido = f == null
         ? KeyedSubtree(
-            key: const ValueKey('avatar-respaldo'), child: respaldo)
+            key: const ValueKey('avatar-respaldo'), child: respaldo!)
         : KeyedSubtree(
             key: const ValueKey('avatar-foto'),
             child: Container(
@@ -161,7 +174,7 @@ class _AvatarEntrenadorState extends State<AvatarEntrenador> {
                 child: Text(
                   inicial,
                   style: TextStyle(
-                    color: colorChipEntrenador(nombre),
+                    color: color,
                     fontWeight: FontWeight.bold,
                     fontSize: tamano * 0.42,
                   ),
