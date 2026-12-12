@@ -1019,6 +1019,18 @@ class _HojaMontoPad extends StatefulWidget {
 class _HojaMontoPadState extends State<_HojaMontoPad> {
   late String _valor = widget.valorInicial;
 
+  // 1.49 (A7e-15): la salida de la hoja es de UN solo
+  // disparo — un doble toque rápido en Aceptar/Cancelar
+  // no puede hacer dos pop (el segundo caería sobre la
+  // ruta de debajo).
+  bool _yaSalio = false;
+
+  void _salir([String? valor]) {
+    if (_yaSalio) return;
+    _yaSalio = true;
+    Navigator.pop(context, valor);
+  }
+
   @override
   Widget build(BuildContext context) {
     return Padding(
@@ -1120,7 +1132,7 @@ class _HojaMontoPadState extends State<_HojaMontoPad> {
             children: [
               Expanded(
                 child: OutlinedButton(
-                  onPressed: () => Navigator.pop(context),
+                  onPressed: () => _salir(),
                   child: const Text('Cancelar'),
                 ),
               ),
@@ -1131,9 +1143,8 @@ class _HojaMontoPadState extends State<_HojaMontoPad> {
                   // Aceptar está deshabilitado — antes
                   // devolvía '' y el llamador lo leía
                   // como un importe válido.
-                  onPressed: _valor.isEmpty
-                      ? null
-                      : () => Navigator.pop(context, _valor),
+                  onPressed:
+                      _valor.isEmpty ? null : () => _salir(_valor),
                   child: const Text('Aceptar'),
                 ),
               ),
@@ -1244,10 +1255,21 @@ Future<bool> confirmarDeslizando(
   String textoConfirmando = 'Un momento…',
   IconData icono = Icons.help_outline_rounded,
 }) async {
+  // 1.49 (A7e-15): la salida de la hoja es de UN solo
+  // disparo (ver _HojaMontoPad): ni el deslizamiento ni
+  // Cancelar pueden hacer dos pop.
+  var yaSalio = false;
   final ok = await showModalBottomSheet<bool>(
     context: context,
     showDragHandle: true,
-    builder: (ctx) => Padding(
+    builder: (ctx) {
+      void salir(bool v) {
+        if (yaSalio) return;
+        yaSalio = true;
+        Navigator.pop(ctx, v);
+      }
+
+      return Padding(
       padding: const EdgeInsets.fromLTRB(
           AppEspacio.lg, AppEspacio.sm, AppEspacio.lg, AppEspacio.lg),
       // 1.48 (F2S-07): las hojas hermanas de dinero
@@ -1274,20 +1296,20 @@ Future<bool> confirmarDeslizando(
             texto: textoDeslizar,
             textoConfirmando: textoConfirmando,
             habilitado: true,
-            onConfirmar: () => Navigator.pop(ctx, true),
+            onConfirmar: () => salir(true),
           ),
           const SizedBox(height: AppEspacio.sm),
           Align(
             alignment: Alignment.centerRight,
             child: OutlinedButton(
-              onPressed: () => Navigator.pop(ctx, false),
+              onPressed: () => salir(false),
               child: const Text('Cancelar'),
             ),
           ),
         ],
         ),
-      ),
-    ),
+      );
+    },
   );
   return ok == true;
 }
