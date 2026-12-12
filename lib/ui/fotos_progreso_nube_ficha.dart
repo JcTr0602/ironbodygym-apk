@@ -1090,6 +1090,20 @@ class _VisorFotosNubeState extends State<_VisorFotosNube> {
   // respetaba la pausa de fallo de la rejilla, que sí pasa
   // por el cargador con memoria de la sección).
   final Map<String, Future<Uint8List?>> _futuros = {};
+
+  // 1.50 (A6b-06): ventana de futuros del visor — al hojear
+  // se expulsan los futuros fuera de ±2 páginas del índice:
+  // antes _futuros retenía los bytes de CADA foto hojeada
+  // sin límite, sorteando el tope de 24 MB de la rejilla.
+  void _podarFuturos() {
+    final conservar = <String>{};
+    for (var i = _indice - 2; i <= _indice + 2; i++) {
+      if (i >= 0 && i < widget.fotos.length) {
+        conservar.add(widget.fotos[i]['id']?.toString() ?? '');
+      }
+    }
+    _futuros.removeWhere((id, _) => !conservar.contains(id));
+  }
   // La confirmación de eliminar DENTRO del visor no
   // tenía guarda: doble toque, dos confirmaciones
   // apiladas (M4-A13/C-R2M4-H1).
@@ -1160,7 +1174,12 @@ class _VisorFotosNubeState extends State<_VisorFotosNube> {
             child: PageView.builder(
               controller: _paginas,
               itemCount: widget.fotos.length,
-              onPageChanged: (i) => setState(() => _indice = i),
+              onPageChanged: (i) => setState(() {
+                _indice = i;
+                // 1.50 (A6b-06): la ventana de futuros sigue
+                // al índice.
+                _podarFuturos();
+              }),
               itemBuilder: (ctx, i) {
                 final id = widget.fotos[i]['id']?.toString() ?? '';
                 return FutureBuilder<Uint8List?>(
