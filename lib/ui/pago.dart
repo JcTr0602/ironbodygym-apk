@@ -138,6 +138,11 @@ class _PagoScreenState extends State<PagoScreen> {
   int _gen = 0;
   Timer? _debounceBusqueda;
 
+  // 1.50 A5a-30: token de generación de la carga de cobros
+  // del día — dos cargas solapadas (cobrar/deshacer +
+  // refresco) ya no dejan la foto vieja mandando.
+  int _genDatos = 0;
+
   void _buscarConDebounce() {
     _debounceBusqueda?.cancel();
     _debounceBusqueda =
@@ -167,14 +172,20 @@ class _PagoScreenState extends State<PagoScreen> {
   /// 2026-11-02). Sin esta red, un fallo dejaba el pie de
   /// caja oculto tras `_cargandoCobros` para siempre.
   Future<void> _cargarDatosSeguro() async {
+    // 1.50 A5a-30: cada carga nace con su generación; una
+    // carga obsoleta no pinta error ni apaga el spinner de
+    // la vigente.
+    final gen = ++_genDatos;
     try {
-      await _cargarDatos();
+      await _cargarDatos(gen);
     } catch (e) {
       // El error NO se traga: queda en bitácora.
       AppLog.error('ui', 'carga_fallo', d: '$e');
-      if (mounted) setState(() => _errorCobros = true);
+      if (mounted && gen == _genDatos) {
+        setState(() => _errorCobros = true);
+      }
     } finally {
-      if (mounted && _cargandoCobros) {
+      if (mounted && gen == _genDatos && _cargandoCobros) {
         setState(() => _cargandoCobros = false);
       }
     }
@@ -184,7 +195,7 @@ class _PagoScreenState extends State<PagoScreen> {
   /// + ops de inscripción cobradas hoy (X4-02: inscribir e
   /// inscripcion_venta_suplemento, valoradas como en Mi Día).
   /// Incluye las pendientes aunque no haya internet (caja offline).
-  Future<void> _cargarDatos() async {
+  Future<void> _cargarDatos(int gen) async {
     final hoyStr = _hoyStr();
     final cobros = <_Cobro>[];
     // DIN2-5-21: los agregados de protegidos nacen por carga.
@@ -255,7 +266,15 @@ class _PagoScreenState extends State<PagoScreen> {
       } catch (_) {
         continue;
       }
-      if (!'${payload['fecha'] ?? ''}'.startsWith(hoyStr)) continue;
+      // 1.50 A5a-30: el día se juzga como en las demás
+      // ramas — fecha del payload con fallback a creada_ts
+      // por fechaNegocioHabana, no startsWith a secas.
+      var fechaOp = '${payload['fecha'] ?? ''}';
+      if (fechaOp.length < 10) fechaOp = '${op['creada_ts'] ?? ''}';
+      if (fechaOp.length < 10 ||
+          fechaNegocioHabana(fechaOp) != hoyStr) {
+        continue;
+      }
       opsHoy.add(op);
       opsPayload.add(payload);
     }
@@ -273,8 +292,13 @@ class _PagoScreenState extends State<PagoScreen> {
     // overlay de la cola (toda anulación viva, no solo
     // pendiente/enviada): es el mismo conjunto que excluye al
     // pago de _cobros más abajo.
+    // 1.50 A5a-30: si una carga más nueva ya arrancó, esta
+    // foto vieja no toca el estado compartido (en especial
+    // _anulacionesVivas, que manda sobre «Deshacer»).
+    if (gen != _genDatos) return;
     _anulacionesVivas =
         await LocalDb.instance.pagosAnuladosEnCola();
+    if (gen != _genDatos) return;
     for (final op in opsVivas) {
       if ('${op['tipo']}' != 'anular_pago') continue;
       try {
@@ -586,7 +610,8 @@ class _PagoScreenState extends State<PagoScreen> {
     }
 
     cobros.sort((a, b) => b.ts.compareTo(a.ts));
-    if (mounted) {
+    // 1.50 A5a-30: la foto obsoleta no se pinta.
+    if (mounted && gen == _genDatos) {
       setState(() {
         _cobros = cobros;
         _protegidoEfectivoHoy = protegidoEfectivo;
