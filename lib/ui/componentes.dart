@@ -4286,14 +4286,25 @@ class _AvatarClienteConFotoState extends State<AvatarClienteConFoto> {
     if (local != null && local.isNotEmpty) {
       final f = File(local);
       if (await f.exists()) {
-        if (!mounted || _resueltoPara != sp) return;
+        // 1.49 (A7d-19): se revalida TAMBIÉN el local —
+        // antes solo el storage: si fotoLocal cambiaba
+        // durante la espera, esta llamada vieja escribía
+        // su archivo y la guarda de entrada impedía
+        // re-resolver: quedaba la foto anterior pegada.
+        if (!mounted ||
+            _resueltoPara != sp ||
+            _resueltoLocal != local) {
+          return;
+        }
         setState(() => _foto = f);
         return;
       }
     }
     if (sp == null || sp.isEmpty) return;
     final enCache = await FotoCache.instance.enCache(sp);
-    if (!mounted || _resueltoPara != sp) return;
+    if (!mounted || _resueltoPara != sp || _resueltoLocal != local) {
+      return;
+    }
     if (enCache != null) {
       setState(() => _foto = enCache);
       return;
