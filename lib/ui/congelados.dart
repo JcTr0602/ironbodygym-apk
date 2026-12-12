@@ -412,9 +412,10 @@ class _CongeladosScreenState extends State<CongeladosScreen> {
     // segunda fallaba quedaba la op encolada sin espejo, o
     // al revés).
     try {
-      final d = await LocalDb.instance.db;
+      final locDes = LocalDb.instance;
+      final d = await locDes.db;
       await d.transaction((txn) async {
-        await LocalDb.instance.queueOp(
+        await locDes.queueOp(
           opUuid: const Uuid().v4(),
           tipo: 'cambiar_estado',
           payload: {
@@ -425,7 +426,7 @@ class _CongeladosScreenState extends State<CongeladosScreen> {
         );
         // Actualización optimista del espejo local, en la
         // misma transacción que la op.
-        await LocalDb.instance
+        await locDes
             .updateMirrorEstado(id, 'activo', txn: txn);
       });
     } catch (e) {

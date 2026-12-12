@@ -2350,9 +2350,10 @@ class _FichaScreenState extends State<FichaScreen> {
     );
     if (motivo == null || !mounted) return;
     // 1.50 (A6a-22 · ADJ-150-10): op + espejo en UNA transacción.
-    final dCasa = await LocalDb.instance.db;
+    final locCasa = LocalDb.instance;
+    final dCasa = await locCasa.db;
     await dCasa.transaction((txn) async {
-      await LocalDb.instance.queueOp(
+      await locCasa.queueOp(
         opUuid: const Uuid().v4(),
         tipo: 'cuenta_casa',
         payload: payloadOpCuentaCasa(
@@ -2362,7 +2363,7 @@ class _FichaScreenState extends State<FichaScreen> {
         txn: txn,
       );
       // Reflejo optimista en el espejo (JSON + columnas dedicadas).
-      await LocalDb.instance.updateMirrorCuentaCasa(
+      await locCasa.updateMirrorCuentaCasa(
         widget.clienteId,
         activar: activar,
         motivo: motivo.isEmpty ? null : motivo,
@@ -2417,9 +2418,10 @@ class _FichaScreenState extends State<FichaScreen> {
     );
     if (ok != true || !mounted) return;
     // 1.50 (A6a-22 · ADJ-150-10): op + espejo en UNA transacción.
-    final dProt = await LocalDb.instance.db;
+    final locProt = LocalDb.instance;
+    final dProt = await locProt.db;
     await dProt.transaction((txn) async {
-      await LocalDb.instance.queueOp(
+      await locProt.queueOp(
         opUuid: const Uuid().v4(),
         tipo: 'set_cliente_protegido',
         payload: {
@@ -2428,7 +2430,7 @@ class _FichaScreenState extends State<FichaScreen> {
         },
         txn: txn,
       );
-      await LocalDb.instance.updateMirrorProtegido(
+      await locProt.updateMirrorProtegido(
         widget.clienteId,
         activar: activar,
         txn: txn,
@@ -3115,11 +3117,12 @@ class _FichaScreenState extends State<FichaScreen> {
       // teléfono que el servidor nunca recibirá, y el fallo
       // se anuncia en vez de escapar mudo.
       try {
-        final dTel = await LocalDb.instance.db;
+        final locTel = LocalDb.instance;
+        final dTel = await locTel.db;
         await dTel.transaction((txn) async {
-          await LocalDb.instance
+          await locTel
               .updateMirrorTelefono(widget.clienteId, tel8, txn: txn);
-          await LocalDb.instance.queueOp(
+          await locTel.queueOp(
             opUuid: const Uuid().v4(),
             tipo: 'editar_cliente',
             payload: payloadTel,
@@ -3414,15 +3417,16 @@ class _FichaScreenState extends State<FichaScreen> {
     // 1.50 (A6a-22 · ADJ-150-10): op + parche optimista en UNA
     // transacción (el parche va DESPUÉS de encolar dentro de
     // ella: si algo falla, nada queda a medias).
-    final dEd = await LocalDb.instance.db;
+    final locEd = LocalDb.instance;
+    final dEd = await locEd.db;
     await dEd.transaction((txn) async {
-      await LocalDb.instance.queueOp(
+      await locEd.queueOp(
         opUuid: const Uuid().v4(),
         tipo: 'editar_cliente',
         payload: payload,
         txn: txn,
       );
-      await LocalDb.instance.updateMirrorBasico(widget.clienteId, {
+      await locEd.updateMirrorBasico(widget.clienteId, {
         'nombre': nuevoNombre,
         'telefono': nuevoTel,
         // G#5 (Hy4): el espejo también: si el efectivo vive
@@ -3616,21 +3620,22 @@ class _FichaScreenState extends State<FichaScreen> {
         : payloadSensible(
             clienteId: widget.clienteId, pagadoHasta: phStr);
     // 1.50 (A6a-22 · ADJ-150-10): op + espejo en UNA transacción.
-    final dSens = await LocalDb.instance.db;
+    final locSens = LocalDb.instance;
+    final dSens = await locSens.db;
     await dSens.transaction((txn) async {
-      await LocalDb.instance.queueOp(
+      await locSens.queueOp(
         opUuid: const Uuid().v4(),
         tipo: 'update_cliente_sensible',
         payload: payloadOp,
         txn: txn,
       );
       if (phStr != null) {
-        await LocalDb.instance
+        await locSens
             .updateMirrorPagadoHasta(widget.clienteId, phStr, txn: txn);
       } else {
         // Argón P1#16: la limpieza también baja al espejo (null, no
         // quedarse con la fecha vieja hasta el próximo pull).
-        await LocalDb.instance.updateMirrorBasico(
+        await locSens.updateMirrorBasico(
             widget.clienteId, {'pagado_hasta': null},
             txn: txn);
       }
@@ -3668,16 +3673,17 @@ class _FichaScreenState extends State<FichaScreen> {
     final antesNotas = antesEdicionCliente(_c, payloadNotas);
     if (antesNotas.isNotEmpty) payloadNotas['antes'] = antesNotas;
     // 1.50 (A6a-22 · ADJ-150-10): op + espejo en UNA transacción.
-    final dNotas = await LocalDb.instance.db;
+    final locNotas = LocalDb.instance;
+    final dNotas = await locNotas.db;
     await dNotas.transaction((txn) async {
-      await LocalDb.instance.queueOp(
+      await locNotas.queueOp(
         opUuid: const Uuid().v4(),
         tipo: 'editar_cliente',
         payload: payloadNotas,
         txn: txn,
       );
       // Argón #7B-2: reflejo optimista o _cargar() relee la nota vieja.
-      await LocalDb.instance.updateMirrorBasico(widget.clienteId, {
+      await locNotas.updateMirrorBasico(widget.clienteId, {
         'notas': notaLimpia.isEmpty ? null : notaLimpia,
       }, txn: txn);
     });
@@ -4167,9 +4173,10 @@ class _FichaScreenState extends State<FichaScreen> {
     );
     if (ok != true || !mounted) return;
     // 1.50 (A6a-22 · ADJ-150-10): op + espejo en UNA transacción.
-    final dPap = await LocalDb.instance.db;
+    final locPap = LocalDb.instance;
+    final dPap = await locPap.db;
     await dPap.transaction((txn) async {
-      await LocalDb.instance.queueOp(
+      await locPap.queueOp(
         opUuid: const Uuid().v4(),
         tipo: 'cambiar_estado',
         payload: {'cliente_id': widget.clienteId, 'estado': 'inactivo'},
@@ -4177,7 +4184,7 @@ class _FichaScreenState extends State<FichaScreen> {
       );
       // Argón #7B-2: reflejo optimista o el cliente sigue activo en
       // las listas locales hasta sincronizar.
-      await LocalDb.instance.updateMirrorBasico(
+      await locPap.updateMirrorBasico(
           widget.clienteId, {'estado': 'inactivo'},
           txn: txn);
     });
@@ -4272,9 +4279,10 @@ class _FichaScreenState extends State<FichaScreen> {
       if (!mounted) return;
     }
     // 1.50 (A6a-22 · ADJ-150-10): op + espejo en UNA transacción.
-    final dCong = await LocalDb.instance.db;
+    final locCong = LocalDb.instance;
+    final dCong = await locCong.db;
     await dCong.transaction((txn) async {
-      await LocalDb.instance.queueOp(
+      await locCong.queueOp(
         opUuid: const Uuid().v4(),
         tipo: 'cambiar_estado',
         payload: {
@@ -4284,7 +4292,7 @@ class _FichaScreenState extends State<FichaScreen> {
         txn: txn,
       );
       // Argón #7B-2: reflejo optimista o _cargar() relee el estado viejo.
-      await LocalDb.instance.updateMirrorBasico(widget.clienteId,
+      await locCong.updateMirrorBasico(widget.clienteId,
           {'estado': esCongelado ? 'activo' : 'congelado'},
           txn: txn);
     });

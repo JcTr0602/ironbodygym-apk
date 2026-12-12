@@ -158,12 +158,13 @@ Future<String?> dialogoAgregarTelefono(
     // teléfono que el servidor nunca recibía, en silencio
     // (el mismo patrón que A6a-26 cerró en la ficha).
     try {
-      final d = await LocalDb.instance.db;
+      final locTel = LocalDb.instance;
+      final d = await locTel.db;
       await d.transaction((txn) async {
-        await LocalDb.instance
+        await locTel
             .updateMirrorTelefono(clienteId, tel, txn: txn);
         // Encolar la edición para el servidor.
-        await LocalDb.instance.queueOp(
+        await locTel.queueOp(
           opUuid: const Uuid().v4(),
           tipo: 'editar_cliente',
           payload: payloadTel,
