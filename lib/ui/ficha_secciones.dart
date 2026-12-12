@@ -1010,6 +1010,13 @@ class _TarjetaHistorialFichaState extends State<TarjetaHistorialFicha> {
   // cierra; el mes más reciente empieza abierto.
   Set<String> _mesesAbiertos = {};
 
+  // 1.50 (A6b-18): la apertura inicial (mes reciente abierto)
+  // se aplica UNA sola vez por cliente/filtro: antes el build
+  // reabría el primer mes siempre que el conjunto quedaba
+  // vacío, y cerrar el último mes abierto rebotaba en el
+  // mismo frame (vacío se confundía con «sin inicializar»).
+  bool _mesesInicializados = false;
+
   // 1.36 FICHA (136-207): la agrupación por mes (5
   // pasadas por mes) se memoiza por identidad de las
   // entradas + filtro: un build que no cambia los datos
@@ -1063,6 +1070,8 @@ class _TarjetaHistorialFichaState extends State<TarjetaHistorialFicha> {
     if (old.filtro != widget.filtro ||
         old.clienteId != widget.clienteId) {
       _mesesAbiertos = {};
+      // 1.50 (A6b-18): otro cliente/filtro = otra inicialización.
+      _mesesInicializados = false;
     }
     if (old.clienteId != widget.clienteId) {
       // Otra ficha: la búsqueda anterior no era suya.
@@ -1129,7 +1138,10 @@ class _TarjetaHistorialFichaState extends State<TarjetaHistorialFicha> {
                 entradaCoincideBusquedaHistorial(e, _busqueda))
             .toList()
         : const <Map<String, dynamic>>[];
-    if (_mesesAbiertos.isEmpty && grupos.isNotEmpty) {
+    // 1.50 (A6b-18): inicializar una sola vez — tras ella,
+    // «todos cerrados» es un estado válido que se respeta.
+    if (!_mesesInicializados && grupos.isNotEmpty) {
+      _mesesInicializados = true;
       _mesesAbiertos = {grupos.first.clave};
     }
     final visibles = fiados;
