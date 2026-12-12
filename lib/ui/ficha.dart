@@ -1468,6 +1468,13 @@ class _FichaScreenState extends State<FichaScreen> {
 
   Future<void> _cargarInterno() async {
     final gen = ++_cargaGen;
+    // 1.50 (A6a-21): la generación de foto se invalida AL
+    // INICIO de la carga, no al llegar al bloque de foto:
+    // cualquier descarga en vuelo de la carga anterior queda
+    // vieja desde ya, también si esta carga acaba ocultando
+    // la foto (antes el ++ solo ocurría dentro del bloque y
+    // tras los awaits locales: ventana de resurrección).
+    _fotoGen++;
     final c = await clientePorId(widget.clienteId);
     // G#16 (Hy4): UNA sola lectura de pagos, sin recorte:
     // el historial pinta los 10 primeros de esta misma
