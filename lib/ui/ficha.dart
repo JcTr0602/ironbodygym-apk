@@ -3912,13 +3912,35 @@ class _FichaScreenState extends State<FichaScreen> {
   /// FOTO-IMPL-4: reintento de la foto en error desde la
   /// etiqueta de la cabecera: reactiva sus filas de la cola
   /// y dispara el push (que drena la cola de fotos).
+  // 1.50 (A6a-33): guarda de reentrada del reintento de foto.
+  bool _reintentandoFoto = false;
+
   Future<void> _reintentarFoto() async {
-    final n = await FotosColaService.instance
-        .reintentarFotoEntidad(clienteId: widget.clienteId);
-    if (!mounted) return;
-    if (n > 0) {
-      setState(() => _estadoFoto = 'en_cola');
-      SyncEngine.instance.push();
+    if (_reintentandoFoto) return;
+    _reintentandoFoto = true;
+    try {
+      final n = await FotosColaService.instance
+          .reintentarFotoEntidad(clienteId: widget.clienteId);
+      if (!mounted) return;
+      if (n > 0) {
+        setState(() => _estadoFoto = 'en_cola');
+        SyncEngine.instance.push();
+      } else {
+        // 1.50 (A6a-33): 0 filas = nada que reencolar: se
+        // avisa en vez de dejar el aviso congelado e inerte.
+        mostrarSnack(context,
+            'No hay ninguna foto pendiente de reintentar.',
+            significado: SignificadoChip.alerta);
+      }
+    } catch (e) {
+      AppLog.error('ficha reintentar foto', '$e');
+      if (mounted) {
+        mostrarSnack(context,
+            'No se pudo reintentar la subida de la foto.',
+            significado: SignificadoChip.error);
+      }
+    } finally {
+      _reintentandoFoto = false;
     }
   }
 
