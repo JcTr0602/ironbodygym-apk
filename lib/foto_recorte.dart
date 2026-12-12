@@ -182,10 +182,15 @@ bool _escribirBytesAtomico(String ruta, Uint8List bytes) {
 /// plataforma), así que corre igual en el isolate; la escritura
 /// atómica va síncrona dentro del isolate y ante cualquier
 /// fallo se limpia el temporal y se devuelve null.
+/// 1.49 S-A3 (A3d-05): el isolate recibe las RUTAS y lee el
+/// archivo dentro — antes el isolate principal leía la foto
+/// entera y compute() la copiaba al isolate: doble huella de
+/// memoria antes de decodificar.
 ({int ancho, int alto})? _prepararFotoEnIsolate(
-    (Uint8List, String) args) {
-  final (bytes, ruta) = args;
+    (String, String) args) {
+  final (rutaOrigen, ruta) = args;
   try {
+    final bytes = File(rutaOrigen).readAsBytesSync();
     final im = img.decodeImage(bytes);
     if (im == null) return null;
     final ifd = im.exif.imageIfd;
@@ -215,9 +220,11 @@ bool _escribirBytesAtomico(String ruta, Uint8List bytes) {
 /// en un isolate. El Rect (dart:ui) no viaja entre isolates:
 /// pasan sus 4 enteros.
 bool _aplicarRecorteEnIsolate(
-    (Uint8List, String, int, int, int, int) args) {
-  final (bytes, ruta, x, y, ancho, alto) = args;
+    (String, String, int, int, int, int) args) {
+  final (rutaOrigen, ruta, x, y, ancho, alto) = args;
   try {
+    // A3d-05: lectura dentro del isolate (ver arriba).
+    final bytes = File(rutaOrigen).readAsBytesSync();
     final im = img.decodeImage(bytes);
     if (im == null) return false;
     // FOTO-IMPL-7: sin recorte REAL (el rectángulo es el
@@ -256,7 +263,6 @@ Future<FotoTrabajo?> prepararFotoTrabajo(
   required String rutaOrientada,
 }) async {
   try {
-    final bytes = await origen.readAsBytes();
     // Argón #8-2: el trabajo SIEMPRE es un archivo físico con los
     // píxeles ya orientados. Devolver `origen` cuando el
     // decodificador ya aplicó el EXIF dejaba la etiqueta en disco
@@ -266,7 +272,7 @@ Future<FotoTrabajo?> prepararFotoTrabajo(
     // (post-decode != 1); si ya la aplicó, hornear de nuevo giraría
     // dos veces. (La decisión vive en _prepararFotoEnIsolate.)
     final r = await compute(
-        _prepararFotoEnIsolate, (bytes, rutaOrientada));
+        _prepararFotoEnIsolate, (origen.path, rutaOrientada));
     if (r == null) {
       // Fallo dentro del isolate: misma limpieza que el camino
       // clásico (ni archivo final parcial ni temporal).
@@ -306,11 +312,10 @@ Future<File?> aplicarRecorteFoto({
   required String rutaDestino,
 }) async {
   try {
-    final bytes = await trabajo.readAsBytes();
     final ok = await compute(
         _aplicarRecorteEnIsolate,
         (
-          bytes,
+          trabajo.path,
           rutaDestino,
           recorte.left.toInt(),
           recorte.top.toInt(),
