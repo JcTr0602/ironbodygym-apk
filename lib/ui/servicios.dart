@@ -818,13 +818,20 @@ class _ServiciosScreenState extends State<ServiciosScreen> {
   Map<String, dynamic>? _pomoPrincipalPropio(
       Map<String, dynamic> pomo) {
     final sup = (pomo['suplemento_id'] as num?)?.toInt();
+    // 1.49 DIN2-4-06 (c): el nombre promete «principal» — se
+    // busca primero el pomo propio marcado es_principal == 1
+    // (como ya hacía pomoSeleccionadoEntre); solo si ninguno lo
+    // está (espejo legado sin la marca) se cae al primero propio
+    // del mismo suplemento, que era el comportamiento anterior.
+    Map<String, dynamic>? primeroPropio;
     for (final l in _misPomos) {
       if ((l['titular_tid'] as int?) == _miTid &&
           (l['suplemento_id'] as num?)?.toInt() == sup) {
-        return l;
+        if ((l['es_principal'] as num?)?.toInt() == 1) return l;
+        primeroPropio ??= l;
       }
     }
-    return null;
+    return primeroPropio;
   }
 
   void _aviso(String msg, {bool error = false}) {
