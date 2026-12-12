@@ -107,6 +107,15 @@ class _PagoScreenState extends State<PagoScreen> {
   // cobro (la bandera se pone antes del primer await).
   bool _pagoEnCurso = false;
   List<_Cobro> _cobros = [];
+  // DIN2-5-21 (1.49): importes de cobros PROTEGIDOS del
+  // día, por método. La protección oculta la IDENTIDAD
+  // (la fila no se pinta), pero el dinero es del propio
+  // entrenador que lo tiene en la mano: hasta esta pieza
+  // el `continue` de protegido se llevaba también la suma
+  // y sus totales del día salían cortos contra su gaveta.
+  // Las filas siguen ocultas; los totales cuentan todo.
+  double _protegidoEfectivoHoy = 0;
+  double _protegidoTransferHoy = 0;
   bool _cargandoCobros = true;
   // 1.36 H-B2 (136-607): el fallo de carga de cobros se
   // DECLARA (antes solo bitácora y la sección desaparecía).
@@ -178,6 +187,16 @@ class _PagoScreenState extends State<PagoScreen> {
   Future<void> _cargarDatos() async {
     final hoyStr = _hoyStr();
     final cobros = <_Cobro>[];
+    // DIN2-5-21: los agregados de protegidos nacen por carga.
+    var protegidoEfectivo = 0.0;
+    var protegidoTransfer = 0.0;
+    void contarProtegido(double monto, String metodo) {
+      if (metodo == 'transferencia') {
+        protegidoTransfer += monto;
+      } else {
+        protegidoEfectivo += monto;
+      }
+    }
     // P1#3: el dueño ve todo (soloTelegramId null); el entrenador
     // solo sus cobros. Los protegidos se omiten para no-dueño.
     final esDueno = _auth.isOwner;
@@ -287,7 +306,16 @@ class _PagoScreenState extends State<PagoScreen> {
 
     for (final p in pagosHoy) {
       final cid = (p['cliente_id'] as num?)?.toInt() ?? 0;
-      if (protegido(cid)) continue;
+      if (protegido(cid)) {
+        // DIN2-5-21: fila oculta, importe contado (si no
+        // está anulado: la anulación viva lo retira del
+        // día entero, como en las filas visibles).
+        if (!esPagoAnulado(p, _anulacionesVivas)) {
+          contarProtegido((p['monto'] as num?)?.toDouble() ?? 0,
+              '${p['metodo'] ?? 'efectivo'}');
+        }
+        continue;
+      }
       // 1.23 (auditoría extra #6): con anulación viva (cola o
       // marca en el JSON) el cobro ya no es del día: ni lista
       // ni totales.
@@ -317,7 +345,12 @@ class _PagoScreenState extends State<PagoScreen> {
       final op = opsHoy[i];
       final payload = opsPayload[i];
       final cid = (payload['cliente_id'] as num?)?.toInt() ?? 0;
-      if (protegido(cid)) continue;
+      if (protegido(cid)) {
+        // DIN2-5-21: fila oculta, importe contado.
+        contarProtegido((payload['monto'] as num?)?.toDouble() ?? 0,
+            '${payload['metodo'] ?? 'efectivo'}');
+        continue;
+      }
       final nombre = '${porId[cid]?['nombre'] ?? '¿?'}';
       DateTime ts;
       try {
@@ -524,8 +557,13 @@ class _PagoScreenState extends State<PagoScreen> {
         }
         if (esVentaSuplementoAnulada(v)) continue;
         final cidV = (v['cliente_id'] as num?)?.toInt() ?? 0;
-        if (protegido(cidV)) continue;
         final montoV = totalVentaCup(v);
+        if (protegido(cidV)) {
+          // DIN2-5-21: fila oculta, importe contado (el
+          // suplemento de inscripción es efectivo, D-04).
+          if (montoV > 0) contarProtegido(montoV, 'efectivo');
+          continue;
+        }
         if (montoV <= 0) continue;
         DateTime tsV;
         try {
@@ -551,25 +589,36 @@ class _PagoScreenState extends State<PagoScreen> {
     if (mounted) {
       setState(() {
         _cobros = cobros;
+        _protegidoEfectivoHoy = protegidoEfectivo;
+        _protegidoTransferHoy = protegidoTransfer;
         _cargandoCobros = false;
         _errorCobros = false;
       });
     }
   }
 
+  // DIN2-5-21: los totales incluyen los importes
+  // protegidos (filas ocultas): el dinero del día cuadra
+  // contra la gaveta aunque la identidad no se pinte.
   double get _totalHoy =>
-      _cobros.fold(0.0, (t, c) => t + c.monto);
-  double get _efectivoHoy => _cobros
-      .where((c) => c.metodo == 'efectivo')
-      .fold(0.0, (t, c) => t + c.monto);
+      _cobros.fold(0.0, (t, c) => t + c.monto) +
+      _protegidoEfectivoHoy +
+      _protegidoTransferHoy;
+  double get _efectivoHoy =>
+      _cobros
+          .where((c) => c.metodo == 'efectivo')
+          .fold(0.0, (t, c) => t + c.monto) +
+      _protegidoEfectivoHoy;
   // DIN2-5-25 (1.49): la transferencia se suma EXPLÍCITA
   // (metodo == 'transferencia'), no como «todo lo que no es
   // efectivo»: un método nulo/corrupto de una fila legado
   // inflaba la transferencia del día en el desglose contra
   // el que se cuadra la gaveta. El total no cambia.
-  double get _transferHoy => _cobros
-      .where((c) => c.metodo == 'transferencia')
-      .fold(0.0, (t, c) => t + c.monto);
+  double get _transferHoy =>
+      _cobros
+          .where((c) => c.metodo == 'transferencia')
+          .fold(0.0, (t, c) => t + c.monto) +
+      _protegidoTransferHoy;
 
   /// El último cobro propio del día (el que se puede deshacer).
   _Cobro? get _ultimoMio {
