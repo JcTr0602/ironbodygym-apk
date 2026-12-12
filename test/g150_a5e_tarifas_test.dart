@@ -74,4 +74,13 @@ void main() {
         greaterThanOrEqualTo(2));
     expect(_src, contains('periodoPedido != _periodo'));
   });
+
+  test('A5e-17: nombres reales con fallback «Cliente sin nombre»',
+      () {
+    expect(_src, isNot(contains("'Cliente \$cid:")));
+    expect(_src, contains("?? 'Cliente sin nombre'"));
+    expect(_src, contains("nombresMulti[cid] ?? 'Cliente sin nombre'"));
+    expect(_src, contains("nombreC.isEmpty"));
+    expect(_src, contains("nom.isNotEmpty ? nom : 'Cliente sin nombre'"));
+  });
 }

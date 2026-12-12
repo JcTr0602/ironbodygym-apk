@@ -104,7 +104,12 @@ class _TarifasScreenState extends State<TarifasScreen> {
     final nombres = <int, String>{};
     for (final c in clientes) {
       final id = (c['id'] as num?)?.toInt();
-      if (id != null) nombres[id] = '${c['nombre'] ?? 'Cliente $id'}';
+      if (id == null) continue;
+      // 1.50 (A5e-17): nombre real con fallback «Cliente sin
+      // nombre» (antes «Cliente <id>», que invita a confundir
+      // a quién se le quita la especial).
+      final nom = '${c['nombre'] ?? ''}'.trim();
+      nombres[id] = nom.isNotEmpty ? nom : 'Cliente sin nombre';
     }
     // A5e-15: una respuesta vieja no se aplica.
     if (!mounted || gen != _genCarga) return;
@@ -360,8 +365,12 @@ class _TarifasScreenState extends State<TarifasScreen> {
                                   context,
                                   clienteId:
                                       (e['cliente_id'] as num?)?.toInt(),
-                                  clienteNombre: _nombres[
-                                      (e['cliente_id'] as num?)?.toInt()],
+                                  // A5e-17: el formulario nunca
+                                  // abre sin encabezado de cliente.
+                                  clienteNombre: _nombres[(e['cliente_id']
+                                          as num?)
+                                      ?.toInt()] ??
+                                      'Cliente sin nombre',
                                   periodo:
                                       '${e['periodo'] ?? 'mensual'}',
                                 )) {
@@ -597,9 +606,15 @@ class _DialogoElegirClientesTarifaState
                           itemCount: visibles.length,
                           itemBuilder: (context, i) {
                             final c = visibles[i];
+                            // A5e-17: sin nombre, el título no
+                            // va en blanco: «Cliente sin nombre».
+                            final nombreC =
+                                '${c['nombre'] ?? ''}'.trim();
                             return CheckboxListTile(
                                 dense: true,
-                                title: Text('${c['nombre'] ?? ''}'),
+                                title: Text(nombreC.isEmpty
+                                    ? 'Cliente sin nombre'
+                                    : nombreC),
                                 subtitle: (c['id'] as num?)?.toInt() ==
                                         null
                                     ? const Text(
@@ -748,15 +763,30 @@ Future<bool> _formularioTarifa(
           significado: SignificadoChip.error);
       return false;
     }
+    // 1.50 (A5e-17): la confirmación nombra a los afectados
+    // por su nombre real (antes «Cliente <id>»): aprobar una
+    // quita sobre la persona equivocada es el error que se
+    // evita. Solo textos: no se guarda ningún dato nuevo.
+    final nombresMulti = <int, String>{};
+    for (final c in await LocalDb.instance
+        .mirrorPorIds('clientes', clienteIds)) {
+      final id = (c['id'] as num?)?.toInt();
+      if (id == null) continue;
+      final nom = '${c['nombre'] ?? ''}'.trim();
+      if (nom.isNotEmpty) nombresMulti[id] = nom;
+    }
+    String nombreDe(int cid) =>
+        nombresMulti[cid] ?? 'Cliente sin nombre';
     for (final cid in clienteIds) {
       final prev = previas[cid];
       if (prev == null) continue;
       if (ef == null && prev['monto_efectivo'] != null) {
-        afectados.add('Cliente $cid: efectivo quedará sin especial');
+        afectados
+            .add('${nombreDe(cid)}: efectivo quedará sin especial');
       }
       if (tr == null && prev['monto_transferencia'] != null) {
-        afectados
-            .add('Cliente $cid: transferencia quedará sin especial');
+        afectados.add(
+            '${nombreDe(cid)}: transferencia quedará sin especial');
       }
     }
     // 1.50 (A5e-13): si el contexto se desmontó durante el
