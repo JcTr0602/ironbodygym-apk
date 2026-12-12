@@ -5753,107 +5753,104 @@ class LocalDb {
 
   /// Artículos publicados del espejo local, decodificados, en el
   /// orden en que llegaron (sync_seq). La UI ordena por categoría.
-  Future<List<Map<String, dynamic>>> gympediaPublicados() async {
+  // A2-13·A: núcleos compartidos de las familias gemelas
+  // GymPedia/Guía (publicados, borradores, tumbas e imágenes
+  // de borrador): las API públicas de cada familia delegan
+  // aquí con su tabla y su directorio.
+  Future<List<Map<String, dynamic>>> _publicadosDe(String tabla,
+      {bool conNivel = false}) async {
     final d = await db;
-    final rows = await d.query('gympedia_articulos', orderBy: 'sync_seq ASC');
+    final rows = await d.query(tabla, orderBy: 'sync_seq ASC');
     final out = <Map<String, dynamic>>[];
     for (final r in rows) {
       try {
         final m = Map<String, dynamic>.from(jsonDecode('${r['data']}') as Map);
         m['id'] = '${r['id']}';
-        // v1.7.0 (v36): nivel efectivo — el del JSON si ya lo trae
-        // el servidor; si no, el de la columna dedicada (que a su
-        // vez nació del JSON o de la regla de slugs esenciales).
-        m['nivel'] = nivelGympediaDe({
-          ...m,
-          if (m['nivel'] == null && r['nivel'] != null) 'nivel': r['nivel'],
-        });
+        if (conNivel) {
+          // v1.7.0 (v36): nivel efectivo — el del JSON si ya
+          // lo trae el servidor; si no, el de la columna.
+          m['nivel'] = nivelGympediaDe({
+            ...m,
+            if (m['nivel'] == null && r['nivel'] != null)
+              'nivel': r['nivel'],
+          });
+        }
         out.add(m);
       } catch (_) {}
     }
     return out;
   }
 
-  /// Un artículo publicado del espejo (o null si no está).
-  Future<Map<String, dynamic>?> gympediaPublicado(String slug) async {
+  Future<Map<String, dynamic>?> _publicadoDe(String tabla, String slug,
+      {bool conNivel = false}) async {
     final d = await db;
-    final rows = await d.query('gympedia_articulos',
-        where: 'id=?', whereArgs: [slug], limit: 1);
+    final rows =
+        await d.query(tabla, where: 'id=?', whereArgs: [slug], limit: 1);
     if (rows.isEmpty) return null;
     try {
-      final m =
-          Map<String, dynamic>.from(jsonDecode('${rows.first['data']}') as Map);
+      final m = Map<String, dynamic>.from(
+          jsonDecode('${rows.first['data']}') as Map);
       m['id'] = '${rows.first['id']}';
-      // v1.7.0 (v36): nivel efectivo (ver gympediaPublicados).
-      m['nivel'] = nivelGympediaDe({
-        ...m,
-        if (m['nivel'] == null && rows.first['nivel'] != null)
-          'nivel': rows.first['nivel'],
-      });
+      if (conNivel) {
+        m['nivel'] = nivelGympediaDe({
+          ...m,
+          if (m['nivel'] == null && rows.first['nivel'] != null)
+            'nivel': rows.first['nivel'],
+        });
+      }
       return m;
     } catch (_) {
       return null;
     }
   }
 
-  /// Borradores locales de GymPedia (filas crudas de la tabla).
-  Future<List<Map<String, dynamic>>> gympediaBorradores() async {
+  Future<List<Map<String, dynamic>>> _borradoresDe(String tabla) async {
     final d = await db;
-    return d.query('gympedia_borradores', orderBy: 'actualizado_ts DESC');
+    return d.query(tabla, orderBy: 'actualizado_ts DESC');
   }
 
-  /// Un borrador por slug (o null).
-  Future<Map<String, dynamic>?> gympediaBorrador(String slug) async {
+  Future<Map<String, dynamic>?> _borradorDe(
+      String tabla, String slug) async {
     final d = await db;
-    final rows = await d.query('gympedia_borradores',
-        where: 'slug=?', whereArgs: [slug], limit: 1);
+    final rows =
+        await d.query(tabla, where: 'slug=?', whereArgs: [slug], limit: 1);
     return rows.isEmpty ? null : rows.first;
   }
 
-  /// Crea o actualiza un borrador (INSERT OR REPLACE por slug).
-  Future<void> gympediaGuardarBorrador(Map<String, dynamic> b) async {
+  Future<void> _guardarBorradorEn(
+      String tabla, Map<String, dynamic> b) async {
     final d = await db;
-    await d.insert('gympedia_borradores', b,
+    await d.insert(tabla, b,
         conflictAlgorithm: ConflictAlgorithm.replace);
   }
 
-  /// Elimina un borrador (al publicar con éxito de encolado o a mano).
-  Future<void> gympediaEliminarBorrador(String slug) async {
+  Future<void> _eliminarBorradorEn(String tabla, String slug) async {
     final d = await db;
-    await d.delete('gympedia_borradores', where: 'slug=?', whereArgs: [slug]);
+    await d.delete(tabla, where: 'slug=?', whereArgs: [slug]);
   }
 
-  /// Aplica una tumba de GymPedia SOLO si la fila local no es más
-  /// nueva que la tumba (panel 2026-10-21): si el artículo se
-  /// republicó (sync_seq mayor que el de la tumba), la versión
-  /// vigente sobrevive; la tumba se considera igualmente aplicada.
-  Future<void> gympediaAplicarTumba(String slug, int seqTumba) async {
+  Future<void> _aplicarTumbaEn(
+      String tabla, String slug, int seqTumba) async {
     final d = await db;
-    await d.delete('gympedia_articulos',
+    await d.delete(tabla,
         where: 'id=? AND sync_seq<=?', whereArgs: [slug, seqTumba]);
   }
 
-  Future<Directory> _dirImagenesBorrador() async {
+  Future<Directory> _dirImagenesBorradorDe(String nombre) async {
     final base = await getDatabasesPath();
-    final dir = Directory(p.join(base, 'gympedia_borrador_img'));
+    final dir = Directory(p.join(base, nombre));
     if (!await dir.exists()) await dir.create(recursive: true);
     return dir;
   }
 
-  /// Guarda en disco local la imagen NUEVA elegida para un borrador
-  /// (panel 2026-10-21): NO se sube al bucket al elegirla — la
-  /// subida ocurre al publicar, para que un borrador jamás altere
-  /// la imagen ya publicada. Devuelve la ruta del archivo.
-  Future<String> gympediaGuardarImagenLocal(
-      String slug, List<int> bytes) async {
-    final dir = await _dirImagenesBorrador();
+  Future<String> _guardarImagenBorrador(
+      Directory dir, String slug, List<int> bytes) async {
     final f = File(p.join(dir.path, '$slug.webp'));
     await f.writeAsBytes(bytes, flush: true);
     return f.path;
   }
 
-  /// Borra un archivo de imagen local de borrador (si existe).
-  Future<void> gympediaBorrarImagenLocal(String ruta) async {
+  Future<void> _borrarImagenBorrador(String ruta) async {
     if (ruta.isEmpty) return;
     try {
       final f = File(ruta);
@@ -5861,76 +5858,84 @@ class LocalDb {
     } catch (_) {}
   }
 
+  Future<List<Map<String, dynamic>>> gympediaPublicados() =>
+      _publicadosDe('gympedia_articulos', conNivel: true);
+
+  /// Un artículo publicado del espejo (o null si no está).
+  Future<Map<String, dynamic>?> gympediaPublicado(String slug) =>
+      _publicadoDe('gympedia_articulos', slug, conNivel: true);
+
+  /// Borradores locales de GymPedia (filas crudas de la tabla).
+  Future<List<Map<String, dynamic>>> gympediaBorradores() =>
+      _borradoresDe('gympedia_borradores');
+
+  /// Un borrador por slug (o null).
+  Future<Map<String, dynamic>?> gympediaBorrador(String slug) =>
+      _borradorDe('gympedia_borradores', slug);
+
+  /// Crea o actualiza un borrador (INSERT OR REPLACE por slug).
+  Future<void> gympediaGuardarBorrador(Map<String, dynamic> b) =>
+      _guardarBorradorEn('gympedia_borradores', b);
+
+  /// Elimina un borrador (al publicar con éxito de encolado o a mano).
+  Future<void> gympediaEliminarBorrador(String slug) =>
+      _eliminarBorradorEn('gympedia_borradores', slug);
+
+  /// Aplica una tumba de GymPedia SOLO si la fila local no es más
+  /// nueva que la tumba (panel 2026-10-21): si el artículo se
+  /// republicó (sync_seq mayor que el de la tumba), la versión
+  /// vigente sobrevive; la tumba se considera igualmente aplicada.
+  Future<void> gympediaAplicarTumba(String slug, int seqTumba) =>
+      _aplicarTumbaEn('gympedia_articulos', slug, seqTumba);
+
+  Future<Directory> _dirImagenesBorrador() =>
+      _dirImagenesBorradorDe('gympedia_borrador_img');
+
+  /// Guarda en disco local la imagen NUEVA elegida para un borrador
+  /// (panel 2026-10-21): NO se sube al bucket al elegirla — la
+  /// subida ocurre al publicar, para que un borrador jamás altere
+  /// la imagen ya publicada. Devuelve la ruta del archivo.
+  Future<String> gympediaGuardarImagenLocal(
+          String slug, List<int> bytes) async =>
+      _guardarImagenBorrador(await _dirImagenesBorrador(), slug, bytes);
+
+  /// Borra un archivo de imagen local de borrador (si existe).
+  Future<void> gympediaBorrarImagenLocal(String ruta) =>
+      _borrarImagenBorrador(ruta);
+
   // ── Biblioteca / Guía (v47) ─────────────────────────────────────
 
   /// Fichas publicadas del espejo local, decodificadas, en el
   /// orden en que llegaron (sync_seq). La UI agrupa por equipo.
-  Future<List<Map<String, dynamic>>> guiaPublicadas() async {
-    final d = await db;
-    final rows = await d.query('guia_fichas', orderBy: 'sync_seq ASC');
-    final out = <Map<String, dynamic>>[];
-    for (final r in rows) {
-      try {
-        final m = Map<String, dynamic>.from(jsonDecode('${r['data']}') as Map);
-        m['id'] = '${r['id']}';
-        out.add(m);
-      } catch (_) {}
-    }
-    return out;
-  }
+  Future<List<Map<String, dynamic>>> guiaPublicadas() =>
+      _publicadosDe('guia_fichas');
 
   /// Una ficha publicada del espejo (o null si no está).
-  Future<Map<String, dynamic>?> guiaPublicada(String slug) async {
-    final d = await db;
-    final rows = await d.query('guia_fichas',
-        where: 'id=?', whereArgs: [slug], limit: 1);
-    if (rows.isEmpty) return null;
-    try {
-      final m =
-          Map<String, dynamic>.from(jsonDecode('${rows.first['data']}') as Map);
-      m['id'] = '${rows.first['id']}';
-      return m;
-    } catch (_) {
-      return null;
-    }
-  }
+  Future<Map<String, dynamic>?> guiaPublicada(String slug) =>
+      _publicadoDe('guia_fichas', slug);
 
   /// Borradores locales de fichas (filas crudas de la tabla).
-  Future<List<Map<String, dynamic>>> guiaBorradores() async {
-    final d = await db;
-    return d.query('guia_borradores', orderBy: 'actualizado_ts DESC');
-  }
+  Future<List<Map<String, dynamic>>> guiaBorradores() =>
+      _borradoresDe('guia_borradores');
 
   /// Un borrador por slug (o null).
-  Future<Map<String, dynamic>?> guiaBorrador(String slug) async {
-    final d = await db;
-    final rows = await d.query('guia_borradores',
-        where: 'slug=?', whereArgs: [slug], limit: 1);
-    return rows.isEmpty ? null : rows.first;
-  }
+  Future<Map<String, dynamic>?> guiaBorrador(String slug) =>
+      _borradorDe('guia_borradores', slug);
 
   /// Crea o actualiza un borrador (INSERT OR REPLACE por slug).
-  Future<void> guiaGuardarBorrador(Map<String, dynamic> b) async {
-    final d = await db;
-    await d.insert('guia_borradores', b,
-        conflictAlgorithm: ConflictAlgorithm.replace);
-  }
+  Future<void> guiaGuardarBorrador(Map<String, dynamic> b) =>
+      _guardarBorradorEn('guia_borradores', b);
 
   /// Elimina un borrador (al publicar con éxito de encolado o a mano).
-  Future<void> guiaEliminarBorrador(String slug) async {
-    final d = await db;
-    await d.delete('guia_borradores', where: 'slug=?', whereArgs: [slug]);
-  }
+  Future<void> guiaEliminarBorrador(String slug) =>
+      _eliminarBorradorEn('guia_borradores', slug);
 
   /// Aplica una tumba de la Guía SOLO si la fila local no es más
   /// nueva que la tumba (misma regla que GymPedia): si la ficha
   /// se republicó (sync_seq mayor que el de la tumba), la versión
   /// vigente sobrevive; la tumba se considera igualmente aplicada.
-  Future<void> guiaAplicarTumba(String slug, int seqTumba) async {
-    final d = await db;
-    await d.delete('guia_fichas',
-        where: 'id=? AND sync_seq<=?', whereArgs: [slug, seqTumba]);
-  }
+  Future<void> guiaAplicarTumba(String slug, int seqTumba) =>
+      _aplicarTumbaEn('guia_fichas', slug, seqTumba);
 
   /// Borra la ficha publicada del espejo local (al retirar: el
   /// servidor la tombstonea y el pull confirma).
@@ -6002,32 +6007,19 @@ class LocalDb {
     });
   }
 
-  Future<Directory> _dirImagenesBorradorGuia() async {
-    final base = await getDatabasesPath();
-    final dir = Directory(p.join(base, 'guia_borrador_img'));
-    if (!await dir.exists()) await dir.create(recursive: true);
-    return dir;
-  }
+  Future<Directory> _dirImagenesBorradorGuia() =>
+      _dirImagenesBorradorDe('guia_borrador_img');
 
   /// Guarda en disco local la imagen NUEVA elegida para un borrador
   /// (misma regla que GymPedia): NO se sube al bucket al elegirla
   /// — la subida ocurre al publicar, para que un borrador jamás
   /// altere la imagen ya publicada. Devuelve la ruta del archivo.
-  Future<String> guiaGuardarImagenLocal(String slug, List<int> bytes) async {
-    final dir = await _dirImagenesBorradorGuia();
-    final f = File(p.join(dir.path, '$slug.webp'));
-    await f.writeAsBytes(bytes, flush: true);
-    return f.path;
-  }
+  Future<String> guiaGuardarImagenLocal(String slug, List<int> bytes) async =>
+      _guardarImagenBorrador(await _dirImagenesBorradorGuia(), slug, bytes);
 
   /// Borra un archivo de imagen local de borrador (si existe).
-  Future<void> guiaBorrarImagenLocal(String ruta) async {
-    if (ruta.isEmpty) return;
-    try {
-      final f = File(ruta);
-      if (await f.exists()) await f.delete();
-    } catch (_) {}
-  }
+  Future<void> guiaBorrarImagenLocal(String ruta) =>
+      _borrarImagenBorrador(ruta);
 
   /// 1.22 GY-04 (panel Pieza 7): ¿sigue en cola el upsert de
   /// biblioteca de [slug]? La marca «en cola de publicación»
