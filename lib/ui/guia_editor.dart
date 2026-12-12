@@ -166,25 +166,8 @@ class _GuiaEditorScreenState extends State<GuiaEditorScreen> {
     if (pub == null || !mounted) return;
     final rev = (pub['revision'] as num?)?.toInt() ?? 0;
     if (rev <= _baseRevision) return;
-    final usarPublicado = await showDialog<bool>(
-      context: context,
-      builder: (c) => AlertDialog(
-        title: const Text('Hay una versión más nueva'),
-        content: Text(
-            'Este borrador partió de la revisión $_baseRevision '
-            'y lo publicado ya va por la $rev.\n\n'
-            'Puedes cargar lo publicado (el borrador viejo se '
-            'elimina) o abrir el borrador de todas formas.'),
-        actions: [
-          TextButton(
-              onPressed: () => Navigator.pop(c, false),
-              child: const Text('Abrir el borrador')),
-          FilledButton(
-              onPressed: () => Navigator.pop(c, true),
-              child: const Text('Cargar lo publicado')),
-        ],
-      ),
-    );
+    final usarPublicado = await preguntarCargarPublicadoAlAbrir(
+        context, base: _baseRevision, rev: rev);
     if (usarPublicado != true || !mounted) return;
     final rutaVieja = _imagenLocal;
     setState(() {
@@ -409,26 +392,8 @@ class _GuiaEditorScreenState extends State<GuiaEditorScreen> {
     final rev = (actual['revision'] as num?)?.toInt() ?? 0;
     if (rev <= _baseRevision) return true;
     if (!mounted) return false;
-    final recargar = await showDialog<bool>(
-      context: context,
-      builder: (c) => AlertDialog(
-        title: const Text('La ficha cambió'),
-        content: Text(
-            'La versión publicada ya va por la revisión $rev y tu '
-            'borrador partió de la $_baseRevision. Si publicas ahora, '
-            'pisas esa versión más nueva.\n\n'
-            'Puedes recargar el borrador desde lo publicado (pierdes '
-            'tus cambios sin guardar) o cancelar.'),
-        actions: [
-          TextButton(
-              onPressed: () => Navigator.pop(c, false),
-              child: const Text('Cancelar')),
-          FilledButton(
-              onPressed: () => Navigator.pop(c, true),
-              child: const Text('Recargar desde lo publicado')),
-        ],
-      ),
-    );
+    final recargar = await preguntarRecargaAlPublicar(context,
+        titulo: 'La ficha cambió', base: _baseRevision, rev: rev);
     if (recargar == true && mounted) {
       final doc = await _db.guiaPublicada(_slug.text.trim());
       if (doc != null) {

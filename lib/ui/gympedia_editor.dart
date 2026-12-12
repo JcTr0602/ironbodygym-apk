@@ -175,27 +175,8 @@ class _GympediaEditorScreenState extends State<GympediaEditorScreen> {
             (fuente['base_revision'] as num?)?.toInt() ?? 0;
         var usarPublicado = false;
         if (pub != null && revPub > baseB && mounted) {
-          usarPublicado = await showDialog<bool>(
-                context: context,
-                builder: (c) => AlertDialog(
-                  title: const Text('Hay una versión más nueva'),
-                  content: Text(
-                      'Este borrador partió de la revisión $baseB '
-                      'y lo publicado ya va por la $revPub.\n\n'
-                      'Puedes cargar lo publicado (el borrador '
-                      'viejo se elimina) o abrir el borrador de '
-                      'todas formas.'),
-                  actions: [
-                    TextButton(
-                        onPressed: () => Navigator.pop(c, false),
-                        child: const Text('Abrir el borrador')),
-                    FilledButton(
-                        onPressed: () => Navigator.pop(c, true),
-                        child: const Text('Cargar lo publicado')),
-                  ],
-                ),
-              ) ??
-              false;
+          usarPublicado = await preguntarCargarPublicadoAlAbrir(
+              context, base: baseB, rev: revPub);
         }
         if (!mounted) return;
         if (usarPublicado && pub != null) {
@@ -510,26 +491,8 @@ class _GympediaEditorScreenState extends State<GympediaEditorScreen> {
     final rev = (actual['revision'] as num?)?.toInt() ?? 0;
     if (rev <= _baseRevision) return true;
     if (!mounted) return false;
-    final recargar = await showDialog<bool>(
-      context: context,
-      builder: (c) => AlertDialog(
-        title: const Text('El artículo cambió'),
-        content: Text(
-            'La versión publicada ya va por la revisión $rev y tu '
-            'borrador partió de la $_baseRevision. Si publicas ahora, '
-            'pisas esa versión más nueva.\n\n'
-            'Puedes recargar el borrador desde lo publicado (pierdes '
-            'tus cambios sin guardar) o cancelar.'),
-        actions: [
-          TextButton(
-              onPressed: () => Navigator.pop(c, false),
-              child: const Text('Cancelar')),
-          FilledButton(
-              onPressed: () => Navigator.pop(c, true),
-              child: const Text('Recargar desde lo publicado')),
-        ],
-      ),
-    );
+    final recargar = await preguntarRecargaAlPublicar(context,
+        titulo: 'El artículo cambió', base: _baseRevision, rev: rev);
     if (recargar == true) {
       // La recarga también reemplaza el borrador PERSISTIDO
       // (panel 2026-10-21): si solo cambiara la memoria, al salir
