@@ -170,6 +170,12 @@ class ImagenCierreNomina extends StatelessWidget {
                   child: Image.asset(
                     'assets/logo.jpg',
                     fit: BoxFit.contain,
+                    // 1.49 (A9e-06): decodificación acotada a
+                    // la altura pintada (92 px × 3 de margen
+                    // de densidad): antes el logo se
+                    // decodificaba a resolución completa en
+                    // cada apertura del diálogo de foto.
+                    cacheHeight: 276,
                     // P-GES-33 (GES-060 A-12): si el asset
                     // falla, el papel lleva el wordmark en
                     // texto — nunca una pastilla vacía.

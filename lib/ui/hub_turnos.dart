@@ -547,7 +547,12 @@ class _HubTurnosScreenState extends State<HubTurnosScreen> {
     if (fin <= inicio) return const SizedBox.shrink();
     final ahoraMin = _hoy.hour * 60 + _hoy.minute;
 
-    Widget bloque(({int inicio, int fin}) v, String franja) {
+    // 1.49 (A9d-16): el ancho llega por parámetro desde el
+    // LayoutBuilder (antes vivía en un campo del State que
+    // se ASIGNABA durante el build: un rebuild concurrente
+    // podía pintar la franja con el ancho del build
+    // anterior).
+    Widget bloque(({int inicio, int fin}) v, String franja, double ancho) {
       // P-GES-59: la misma cobertura única de _cargar.
       final mostrado = _franjaCobertura(franja).mostrado;
       final color = mostrado != null
@@ -556,8 +561,8 @@ class _HubTurnosScreenState extends State<HubTurnosScreen> {
       final fracIni = (v.inicio - inicio) / (fin - inicio);
       final fracFin = (v.fin - inicio) / (fin - inicio);
       return Positioned(
-        left: fracIni * _anchoLinea,
-        width: (fracFin - fracIni) * _anchoLinea,
+        left: fracIni * ancho,
+        width: (fracFin - fracIni) * ancho,
         top: 0,
         bottom: 0,
         child: Container(
@@ -585,7 +590,6 @@ class _HubTurnosScreenState extends State<HubTurnosScreen> {
         children: [
           LayoutBuilder(
             builder: (context, cons) {
-              _anchoLinea = cons.maxWidth;
               // UI136-08: la franja crece con la escala de
               // letra (a 1,45× el nombre no cabe en 34 dp).
               final escala =
@@ -595,8 +599,8 @@ class _HubTurnosScreenState extends State<HubTurnosScreen> {
                 child: Stack(
                   clipBehavior: Clip.none,
                   children: [
-                    if (vM != null) bloque(vM, 'manana'),
-                    if (vT != null) bloque(vT, 'tarde'),
+                    if (vM != null) bloque(vM, 'manana', cons.maxWidth),
+                    if (vT != null) bloque(vT, 'tarde', cons.maxWidth),
                     if (ahoraMin >= inicio && ahoraMin <= fin)
                       Positioned(
                         left: (ahoraMin - inicio) /
@@ -635,18 +639,38 @@ class _HubTurnosScreenState extends State<HubTurnosScreen> {
     );
   }
 
-  double _anchoLinea = 0;
-
   /// La cobertura resuelta de UN día para las superficies
   /// del hub: la misma resolución única de la hoja del día
   /// (P-GES-59) — para hoy, la compuesta en _cargar; para
   /// otro día, el resolvedor sobre sus filas crudas.
+  // 1.49 (A9d-03): la cobertura de un día se memoriza por
+  // iso mientras no cambien los insumos cargados (antes
+  // cada build de la semana resolvía los 7 días y cada
+  // resolución re-escaneaba las aperturas del espejo).
+  final Map<String, CoberturaDiaTurno> _coberturaCache = {};
+  Object? _coberturaCachePatron;
+  Object? _coberturaCacheExcepciones;
+  Object? _coberturaCacheCierres;
+  Object? _coberturaCacheAperturas;
+
   CoberturaDiaTurno _coberturaDe(DateTime dia) {
     final iso = isoFechaTurno(dia);
     if (iso == isoFechaTurno(_hoy) && _coberturaHoy != null) {
       return _coberturaHoy!;
     }
-    return resolverCoberturaDia(
+    if (!identical(_coberturaCachePatron, _patron) ||
+        !identical(_coberturaCacheExcepciones, _excepciones) ||
+        !identical(_coberturaCacheCierres, _cierres) ||
+        !identical(_coberturaCacheAperturas, _aperturasEspejo)) {
+      _coberturaCache.clear();
+      _coberturaCachePatron = _patron;
+      _coberturaCacheExcepciones = _excepciones;
+      _coberturaCacheCierres = _cierres;
+      _coberturaCacheAperturas = _aperturasEspejo;
+    }
+    final enCache = _coberturaCache[iso];
+    if (enCache != null) return enCache;
+    final resuelta = resolverCoberturaDia(
       fecha: dia,
       patron: _patron,
       excepciones: _excepciones,
@@ -657,6 +681,8 @@ class _HubTurnosScreenState extends State<HubTurnosScreen> {
       ],
       cierres: _cierres,
     );
+    _coberturaCache[iso] = resuelta;
+    return resuelta;
   }
 
   /// F3B-16 (1.48): la semana en FILAS DE DÍA — sustituye
@@ -1107,22 +1133,9 @@ class _HubTurnosScreenState extends State<HubTurnosScreen> {
       copia = podarExcepciones(copia,
           hoy: DateTime(_hoy.year, _hoy.month, _hoy.day));
       try {
-        // La misma escritura que el calendario de excepciones:
-        // op ajuste con uuid propio + ajustes completos.
-        final mapa = <String, dynamic>{
-          for (final e in copia.entries)
-            e.key: {
-              for (final f in e.value.entries) f.key: f.value,
-            },
-        };
-        await LocalDb.instance.queueOp(
-          opUuid: const Uuid().v4(),
-          tipo: 'ajuste',
-          payload: {'clave': 'horario_excepciones', 'valor': mapa},
-        );
-        final aj = await LocalDb.instance.getAjustes();
-        aj['horario_excepciones'] = mapa;
-        await LocalDb.instance.setAjustes(aj);
+        // La escritura ÚNICA de excepciones (A9d-08): la
+        // misma que el calendario.
+        await persistirExcepcionesTurnos(copia);
         unawaited(SyncEngine.instance.run());
         _snack(r.suplente == null
             ? 'Franja sin nadie ese día.'
@@ -1288,31 +1301,12 @@ class _HubTurnosScreenState extends State<HubTurnosScreen> {
                   // sin recibir toques (contrato M3-B2/C2:
                   // «Comprobar» vive en el hub), pero no
                   // ocupa espacio permanente.
-                  Tarjeta(
-                    padding: EdgeInsets.zero,
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        ListTile(
-                          title: const Text('¿Un cierre no baja?',
-                              style: AppTexto.cuerpo),
-                          trailing: Icon(_ayudaCierreAbierta
-                              ? Icons.expand_less_rounded
-                              : Icons.expand_more_rounded),
-                          onTap: () => setState(() =>
-                              _ayudaCierreAbierta =
-                                  !_ayudaCierreAbierta),
-                        ),
-                        ClipRect(
-                          child: Align(
-                            heightFactor:
-                                _ayudaCierreAbierta ? 1 : 0,
-                            alignment: Alignment.topCenter,
-                            child: Padding(
-                              padding: const EdgeInsets.fromLTRB(
-                                  AppEspacio.lg, 0, AppEspacio.lg,
-                                  AppEspacio.md),
-                              child: Column(
+                  _PlegableHub(
+                    titulo: '¿Un cierre no baja?',
+                    abierto: _ayudaCierreAbierta,
+                    alTocar: () => setState(() =>
+                        _ayudaCierreAbierta = !_ayudaCierreAbierta),
+                    hijo: Column(
                                 crossAxisAlignment:
                                     CrossAxisAlignment.start,
                                 children: [
@@ -1343,11 +1337,6 @@ class _HubTurnosScreenState extends State<HubTurnosScreen> {
                                   ),
                                 ],
                               ),
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
                   ),
                 ],
                 const SizedBox(height: 8),
@@ -1667,29 +1656,12 @@ class _HubTurnosScreenState extends State<HubTurnosScreen> {
                 // ExpansionTile suelto y la pantalla tenía
                 // dos mecanismos de plegado conviviendo.
                 const SizedBox(height: 12),
-                Tarjeta(
-                  padding: EdgeInsets.zero,
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      ListTile(
-                        title: const Text('¿Cómo funciona este hub?',
-                            style: AppTexto.cuerpo),
-                        trailing: Icon(_ayudaHubAbierta
-                            ? Icons.expand_less_rounded
-                            : Icons.expand_more_rounded),
-                        onTap: () => setState(() =>
-                            _ayudaHubAbierta = !_ayudaHubAbierta),
-                      ),
-                      ClipRect(
-                        child: Align(
-                          heightFactor: _ayudaHubAbierta ? 1 : 0,
-                          alignment: Alignment.topCenter,
-                          child: const Padding(
-                            padding: EdgeInsets.fromLTRB(
-                                AppEspacio.lg, 0, AppEspacio.lg,
-                                AppEspacio.md),
-                            child: Text(
+                _PlegableHub(
+                  titulo: '¿Cómo funciona este hub?',
+                  abierto: _ayudaHubAbierta,
+                  alTocar: () => setState(() =>
+                      _ayudaHubAbierta = !_ayudaHubAbierta),
+                  hijo: const Text(
                               // SL-11 (G12-4): sin re-explicar
                               // la precedencia (programado vs
                               // apertura real): esa explicación
@@ -1707,14 +1679,59 @@ class _HubTurnosScreenState extends State<HubTurnosScreen> {
                               '«Plan y ajustes de turnos».',
                               style: AppTexto.cuerpo,
                             ),
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
                 ),
               ],
             ),
+    );
+  }
+}
+
+/// 1.49 (A9d-10): el plegable propio del hub, ÚNICO: las
+/// dos ayudas («¿Un cierre no baja?» y «¿Cómo funciona
+/// este hub?») construían a mano la misma cáscara
+/// (Tarjeta + ListTile + ClipRect/Align con heightFactor).
+/// El contrato se conserva: contenido en el árbol con
+/// alto pintado cero y sin toques cuando está plegado.
+class _PlegableHub extends StatelessWidget {
+  const _PlegableHub({
+    required this.titulo,
+    required this.abierto,
+    required this.alTocar,
+    required this.hijo,
+  });
+
+  final String titulo;
+  final bool abierto;
+  final VoidCallback alTocar;
+  final Widget hijo;
+
+  @override
+  Widget build(BuildContext context) {
+    return Tarjeta(
+      padding: EdgeInsets.zero,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          ListTile(
+            title: Text(titulo, style: AppTexto.cuerpo),
+            trailing: Icon(abierto
+                ? Icons.expand_less_rounded
+                : Icons.expand_more_rounded),
+            onTap: alTocar,
+          ),
+          ClipRect(
+            child: Align(
+              heightFactor: abierto ? 1 : 0,
+              alignment: Alignment.topCenter,
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(
+                    AppEspacio.lg, 0, AppEspacio.lg, AppEspacio.md),
+                child: hijo,
+              ),
+            ),
+          ),
+        ],
+      ),
     );
   }
 }

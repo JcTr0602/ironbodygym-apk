@@ -77,10 +77,8 @@ class _ComparativaMensualState
     _cargar();
   }
 
-  String _iso(DateTime d) =>
-      '${d.year.toString().padLeft(4, '0')}-'
-      '${d.month.toString().padLeft(2, '0')}-'
-      '${d.day.toString().padLeft(2, '0')}';
+  // 1.49 (A9f-12): el formateador es isoDia (tiempo.dart).
+  String _iso(DateTime d) => isoDia(d);
 
   // 1.49 (A9f-01): los conjuntos de exclusión se leen UNA vez
   // por carga y se comparten entre métricas (antes cada
@@ -432,18 +430,33 @@ class _ComparativaMensualState
   }
 
   @override
+  /// 1.49 (A9f-13): la cabecera del período, ÚNICA: la
+  /// pintaban copiada la rama de error y la de éxito.
+  Widget _cabeceraPeriodo(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.all(AppEspacio.lg),
+      child: Text(
+        // 1.36 H-B3 (136-738): la cabecera dice
+        // AÑO y que el corte es MTD (mes hasta hoy).
+        // F2F-22 (113-09): también con el error, como en
+        // Entrenadores — no desaparece al fallar.
+        '$_mesActual $_anioActual (al día '
+        '${ahoraHabana().day} · corte MTD) vs '
+        '$_mesAnterior $_anioAnterior',
+        style: AppTexto.cuerpo.copyWith(
+            color: AppColores.textoSecundario(context)),
+      ),
+    );
+  }
+
   Widget build(BuildContext context) {
     // P2#4: sin guarda de dueño, un entrenador veía cifras de caja.
     if (!AuthService().isOwner) {
-      return Scaffold(
+      // F2F-22 (113-15): el acceso solo-dueño se dice con el
+      // componente de la casa, como en las hermanas.
+      return pantallaSoloDueno(
           appBar: appBarIron(context, 'Comparativa Mensual'),
-          // F2F-22 (113-15): el acceso solo-dueño se dice con el
-          // componente de la casa, como en las hermanas.
-          body: const EstadoVacio(
-            icono: Icons.lock_rounded,
-            titulo: 'Solo el dueño',
-            subtitulo: 'Solo el dueño ve esta pantalla.',
-          ));
+          subtitulo: 'Solo el dueño ve esta pantalla.');
     }
     return Scaffold(
       appBar: appBarIron(
@@ -464,19 +477,7 @@ class _ComparativaMensualState
           : _errorCarga
               ? Column(
                   children: [
-                    // F2F-22 (113-09): la cabecera del período se
-                    // queda también con el error, como en
-                    // Entrenadores — no desaparece al fallar.
-                    Padding(
-                      padding: const EdgeInsets.all(AppEspacio.lg),
-                      child: Text(
-                        '$_mesActual $_anioActual (al día '
-                        '${ahoraHabana().day} · corte MTD) vs '
-                        '$_mesAnterior $_anioAnterior',
-                        style: AppTexto.cuerpo.copyWith(
-                            color: AppColores.textoSecundario(context)),
-                      ),
-                    ),
+                    _cabeceraPeriodo(context),
                     Expanded(
                       child: EstadoError(
                         titulo: 'No se pudo cargar la comparativa',
@@ -490,17 +491,7 @@ class _ComparativaMensualState
                 )
               : Column(
               children: [
-                Padding(
-                  padding: const EdgeInsets.all(AppEspacio.lg),
-                  child: Text(
-                    // 1.36 H-B3 (136-738): la cabecera dice
-                    // AÑO y que el corte es MTD (mes hasta hoy).
-                    '$_mesActual $_anioActual (al día '
-                    '${ahoraHabana().day} · corte MTD) vs '
-                    '$_mesAnterior $_anioAnterior',
-                    style: AppTexto.cuerpo.copyWith(color: AppColores.textoSecundario(context)),
-                  ),
-                ),
+                _cabeceraPeriodo(context),
                 Expanded(
                   // F2-15: antes una rejilla 2×2 con
                   // childAspectRatio fijo (1.1): con el texto

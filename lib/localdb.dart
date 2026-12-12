@@ -4316,6 +4316,21 @@ class LocalDb {
     return (r.first['n'] as num?)?.toInt() ?? 0;
   }
 
+  /// 1.49 (A9a-07): conteo por CLAVE con COUNT(*) en SQL,
+  /// sin traer las filas del mes para contarlas en Dart
+  /// (mismo predicado que [visitasDeInvitado]: clave y
+  /// ts >= desde).
+  Future<int> conteoVisitasPorClave(
+      String clave, String desdeIso) async {
+    if (clave.isEmpty) return 0;
+    final d = await db;
+    final r = await d.rawQuery(
+        'SELECT COUNT(*) AS n FROM visitas_invitados '
+        'WHERE clave = ? AND ts >= ?',
+        [clave, desdeIso]);
+    return (r.first['n'] as num?)?.toInt() ?? 0;
+  }
+
   /// 1.49 (A9c-01): los conteos de [conteoVisitasPorInvitado]
   /// para TODA una lista de invitados en UNA consulta agrupada
   /// por id (antes la lista de invitados pagaba una consulta
@@ -5207,6 +5222,34 @@ class LocalDb {
 
   /// Lee solo las filas pedidas (evita el full scan de [allMirror] en
   /// rutas calientes como la búsqueda).
+  /// 1.49 (A9c-02): ids de clientes cuyo JSON trae
+  /// `estado` = [estado], resuelto en SQL con json_extract
+  /// (solo sale la columna id: la lista de invitados sellaba
+  /// las shells 'eliminado' escaneando el espejo ENTERO en
+  /// Dart). Sin JSON1, el mismo filtro sobre allMirror.
+  Future<List<int>> idsClientesPorEstadoJson(String estado) async {
+    final d = await db;
+    try {
+      final rows = await d.rawQuery(
+          "SELECT id FROM clientes "
+          "WHERE json_extract(data, '\$.estado') = ?",
+          [estado]);
+      return [
+        for (final r in rows)
+          if ((r['id'] as num?)?.toInt() != null)
+            (r['id'] as num).toInt(),
+      ];
+    } catch (_) {
+      final espejo = await allMirror('clientes');
+      return [
+        for (final c in espejo)
+          if ('${c['estado'] ?? ''}' == estado &&
+              (c['id'] as num?)?.toInt() != null)
+            (c['id'] as num).toInt(),
+      ];
+    }
+  }
+
   Future<List<Map<String, dynamic>>> mirrorPorIds(String tabla, List<int> ids,
       {DatabaseExecutor? txn}) async {
     if (ids.isEmpty) return [];
@@ -8446,6 +8489,40 @@ class LocalDb {
   /// espejo entero — la ventana es un superconjunto de las
   /// filas del mes (el día de negocio difiere del crudo
   /// en ≤1 día, el mismo supuesto de [pagosDelMes]).
+  /// 1.49 (A9f-03): los pagos DIARIOS de la ventana del mes
+  /// [pref], análogo a [ventasSuplementosVentanaMes]:
+  /// prefiltro por la columna `fecha` en la ventana del mes
+  /// ±1 día en los bordes, más las filas con fecha de
+  /// columna NULL. NO aplica filtro fino: el llamador
+  /// filtra por la fecha cruda con mesHabanaDe, exactamente
+  /// como cuando leía el espejo entero — la ventana es un
+  /// superconjunto de las filas del mes (el día de negocio
+  /// difiere del crudo en ≤1 día, el mismo supuesto de
+  /// [pagosDelMes] y de la ventana de ventas).
+  Future<List<Map<String, dynamic>>> pagosDiariosVentanaMes(
+      String pref) async {
+    final d = await db;
+    final res = <Map<String, dynamic>>[];
+    final primero = '$pref-01';
+    final baseMes = DateTime.tryParse(primero);
+    final siguiente = baseMes == null
+        ? primero
+        : DateTime(baseMes.year, baseMes.month + 1, 1)
+            .toIso8601String()
+            .substring(0, 10);
+    final rows = await d.rawQuery(
+        'SELECT id, data FROM pagos_diarios '
+        'WHERE fecha IS NULL OR (fecha >= ? AND fecha <= ?)',
+        [_desplazarDiaTxt(primero, -1), siguiente]);
+    for (final r in rows) {
+      try {
+        final v = jsonDecode(r['data'] as String) as Map<String, dynamic>;
+        res.add({...v, 'id': r['id']});
+      } catch (_) {}
+    }
+    return res;
+  }
+
   Future<List<Map<String, dynamic>>> ventasSuplementosVentanaMes(
       String pref) async {
     final d = await db;

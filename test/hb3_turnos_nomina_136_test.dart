@@ -123,11 +123,11 @@ void main() {
       expect(nombreVisibleSuplente({'nombre': '', 'username': ''}), '');
     });
 
-    test('la lista se recorta, deduplica y ordena', () {
-      expect(
-          normalizarListaSuplentes([' Zoe ', 'ana', 'Ana', '']),
-          ['ana', 'Zoe']);
-    });
+    // 1.49 (A9d-13, MATIZADA): normalizarListaSuplentes
+    // salió de turno_abrir.dart — sin llamadores en lib/
+    // desde P-GES-59 (las suplencias van por telegram_id);
+    // su único ejercicio era este test, que se retira con
+    // ella, como admitía la propia propuesta.
   });
 
   group('136-799 · bono con signo', () {

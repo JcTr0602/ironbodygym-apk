@@ -1355,8 +1355,9 @@ class ConversionInvitadoStore {
         .setMeta('$prefijo${c.invitadoId}', jsonEncode(c.toJson()));
   }
 
-  Future<ConversionInvitado?> leer(String invitadoId) async {
-    final v = await LocalDb.instance.getMeta('$prefijo$invitadoId');
+  /// Parseo de UN valor guardado (el de [leer], compartido
+  /// con [todas] desde A9a-02).
+  static ConversionInvitado? _desdeValor(String? v) {
     if (v == null || v.isEmpty) return null;
     try {
       final j = jsonDecode(v);
@@ -1368,11 +1369,21 @@ class ConversionInvitadoStore {
     return null;
   }
 
+  Future<ConversionInvitado?> leer(String invitadoId) async {
+    final v = await LocalDb.instance.getMeta('$prefijo$invitadoId');
+    return _desdeValor(v);
+  }
+
   Future<List<ConversionInvitado>> todas() async {
-    final claves = await LocalDb.instance.metasConPrefijo(prefijo);
+    // 1.49 (A9a-02): UNA consulta con clave y valor
+    // (metasValoresConPrefijo) en vez de un getMeta por
+    // registro en serie; el orden de filas es el de la
+    // misma consulta que antes traía solo las claves.
+    final valores =
+        await LocalDb.instance.metasValoresConPrefijo(prefijo);
     final res = <ConversionInvitado>[];
-    for (final k in claves) {
-      final c = await leer(k.substring(prefijo.length));
+    for (final v in valores.values) {
+      final c = _desdeValor(v);
       if (c != null) res.add(c);
     }
     return res;
@@ -1904,15 +1915,27 @@ class InvitadosService {
   /// Prepara la conversión en Supabase y registra el estado local
   /// `preparada` (durable: si la app se cierra en el formulario,
   /// el detalle ofrecerá «Reanudar inscripción» con ESTE uuid).
-  Future<DatosConversionInvitado> prepararConversion(
-      InvitadoDetalle detalle) async {
-    final res = await _rpc(
-        'invitado_preparar_conversion', {'p_invitado_id': detalle.id});
+  /// 1.49 (A9a-12): parseo ÚNICO de la respuesta de
+  /// `invitado_preparar_conversion` (la compartían
+  /// prepararConversion y _adoptarUuidDelServidor): exige
+  /// Map y lo re-clavea a texto. La VALIDACIÓN del uuid
+  /// queda en cada llamador: no es la misma (preparar
+  /// recorta y lanza DATOS con su mensaje; adoptar lanza
+  /// RED con el suyo) y unificarla cambiaría errores
+  /// visibles.
+  static Map<String, dynamic> _mapaRespuestaPreparar(dynamic res) {
     if (res is! Map) {
       throw const InvitadoError(
           'RED', 'Respuesta inesperada del servidor.');
     }
-    final m = res.map((k, v) => MapEntry('$k', v));
+    return res.map((k, v) => MapEntry('$k', v));
+  }
+
+  Future<DatosConversionInvitado> prepararConversion(
+      InvitadoDetalle detalle) async {
+    final res = await _rpc(
+        'invitado_preparar_conversion', {'p_invitado_id': detalle.id});
+    final m = _mapaRespuestaPreparar(res);
     // (1.36 H-A2 136-709) el conversion_uuid se valida ANTES de
     // guardar la conversión local: un uuid vacío persistido
     // dejaba un registro `preparada` inservible que ninguna
@@ -1991,11 +2014,7 @@ class InvitadosService {
   Future<void> _adoptarUuidDelServidor(ConversionInvitado conv) async {
     final res = await _rpc('invitado_preparar_conversion',
         {'p_invitado_id': conv.invitadoId});
-    if (res is! Map) {
-      throw const InvitadoError(
-          'RED', 'Respuesta inesperada del servidor.');
-    }
-    final m = res.map((k, v) => MapEntry('$k', v));
+    final m = _mapaRespuestaPreparar(res);
     final uuid = '${m['conversion_uuid'] ?? ''}';
     if (uuid.isEmpty) {
       throw const InvitadoError(
@@ -2473,14 +2492,32 @@ class InvitadosService {
     // primera pasada de verificarConversiones).
     await reconstruirConversionesDesdeCola();
     final res = <int>{};
-    for (final conv in await store.todas()) {
+    final convs = await store.todas();
+    // 1.49 (A9a-02): las ops de TODAS las conversiones en
+    // UNA consulta por uuids (antes opsPorUuids de una en
+    // una, en serie). opsPorUuids ordena creada_ts DESC:
+    // la primera fila de cada uuid es la misma que leía
+    // la consulta individual.
+    final uuids = <String>{
+      for (final c in convs)
+        if (c.estado == EstadoConversion.opEncolada && c.opUuid != null)
+          c.opUuid!,
+    };
+    final primeraPorUuid = <String, Map<String, dynamic>>{};
+    if (uuids.isNotEmpty) {
+      for (final op in await LocalDb.instance
+          .opsPorUuids(uuids.toList())) {
+        primeraPorUuid.putIfAbsent('${op['op_uuid']}', () => op);
+      }
+    }
+    for (final conv in convs) {
       if (conv.estado != EstadoConversion.opEncolada ||
           conv.opUuid == null) {
         continue;
       }
-      final ops = await LocalDb.instance.opsPorUuids([conv.opUuid!]);
-      if (ops.isEmpty) continue;
-      final crudo = ops.first['resultado_servidor'];
+      final op = primeraPorUuid[conv.opUuid!];
+      if (op == null) continue;
+      final crudo = op['resultado_servidor'];
       dynamic resultado;
       if (crudo is String && crudo.isNotEmpty) {
         try {

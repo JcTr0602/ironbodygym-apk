@@ -333,6 +333,15 @@ String isoHabana(DateTime habana) {
 /// Fecha ISO (yyyy-MM-dd) de hoy en La Habana.
 String hoyHabanaIso() => isoHabana(ahoraHabana()).substring(0, 10);
 
+/// 1.49 (A9f-12): 'YYYY-MM-DD' de los CAMPOS de [d], sin
+/// conversión de zona (el formateador que comparativa
+/// mensual y detalle de entrenador llevaban copiado como
+/// `_iso` local pese a importar este archivo).
+String isoDia(DateTime d) =>
+    '${d.year.toString().padLeft(4, '0')}-'
+    '${d.month.toString().padLeft(2, '0')}-'
+    '${d.day.toString().padLeft(2, '0')}';
+
 /// 1.23 AT-07 (auditoría total de Argón): la fecha de NEGOCIO
 /// (YYYY-MM-DD en hora de La Habana) de un valor `fecha` crudo
 /// del espejo o de un payload. Los datos que baja el servidor
@@ -503,6 +512,30 @@ String? mesHabanaDe(dynamic v) {
 /// umbrales. Ronda 3-9 #10: encapsulado para cumplir la regla
 /// «sin DateTime.now() crudo» sin excepciones visibles (el uso
 /// crudo queda solo en esta función, documentado).
+/// 1.49 (A9e-08): los nombres de mes en minúscula, ÚNICA
+/// lista (antes cada pantalla de nómina llevaba la suya:
+/// nomina.dart con hueco en 0 y mi_nomina.dart sin él).
+const mesesEsMinuscula = [
+  '',
+  'enero',
+  'febrero',
+  'marzo',
+  'abril',
+  'mayo',
+  'junio',
+  'julio',
+  'agosto',
+  'septiembre',
+  'octubre',
+  'noviembre',
+  'diciembre',
+];
+
+/// Nombre del mes [m] (1..12) en minúscula; '' fuera de
+/// rango (el contrato que ya tenía _nombreMes de Nómina).
+String nombreMesEs(int m) =>
+    (m >= 1 && m <= 12) ? mesesEsMinuscula[m] : '';
+
 DateTime ahoraDispositivoParaFs() => DateTime.now();
 
 /// v1.2.5 (3.2): vibración háptica TRAS una confirmación real (no al tocar).

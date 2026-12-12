@@ -110,9 +110,9 @@ Future<int> registrarVisitaInvitadoAhora({
     nombre: nombre,
     tsIso: ahoraUtcReal().toIso8601String(),
   );
-  final filas = await LocalDb.instance
-      .visitasDeInvitado(clave, _desdeIso(diasVentanaVisitas));
-  return filas.length;
+  // 1.49 (A9a-07): COUNT(*) en SQL, sin traer las filas.
+  return LocalDb.instance
+      .conteoVisitasPorClave(clave, _desdeIso(diasVentanaVisitas));
 }
 
 /// G-A-60: ¿ya hay una visita de [clave] HOY (día Habana)?
@@ -139,9 +139,9 @@ Future<bool> yaVisitoHoyInvitado(String clave) async {
 
 /// Visitas de [clave] en la ventana de 30 días.
 Future<int> conteoVisitasInvitado(String clave) async {
-  final filas = await LocalDb.instance
-      .visitasDeInvitado(clave, _desdeIso(diasVentanaVisitas));
-  return filas.length;
+  // 1.49 (A9a-07): COUNT(*) en SQL, sin traer las filas.
+  return LocalDb.instance
+      .conteoVisitasPorClave(clave, _desdeIso(diasVentanaVisitas));
 }
 
 /// 1.25 T87: visitas de un invitado por su ID (para la

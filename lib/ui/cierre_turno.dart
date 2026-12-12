@@ -297,8 +297,11 @@ class _TarjetaCierreTurnoScreenState
       }
       final boundary = objeto;
       final imagen = await boundary.toImage(pixelRatio: 3.0);
-      final datos =
-          await imagen.toByteData(format: ui.ImageByteFormat.png);
+      // 1.49 (A9d-15): la imagen nativa se libera al salir
+      // (antes toImage() sin dispose: fuga por compartir).
+      final datos = await imagen
+          .toByteData(format: ui.ImageByteFormat.png)
+          .whenComplete(imagen.dispose);
       if (datos == null) throw 'sin imagen';
       final dir = await getTemporaryDirectory();
       final f = await File('${dir.path}/cierre_turno.png')

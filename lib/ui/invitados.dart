@@ -97,6 +97,122 @@ Future<int> Function()? conteoReportesPlusParaTest;
 @visibleForTesting
 Future<List<ReportePlus>> Function()? reportesPendientesParaTest;
 
+/// 1.49 (A9c-09): la verificación de conversiones en
+/// SEGUNDO PLANO, ÚNICA: lista y detalle llevaban copias
+/// idénticas del método (llamar al servicio, contar
+/// confirmadas y recargar sin re-verificar si la
+/// generación sigue vigente). Cada pantalla aporta su
+/// guarda de vigencia y su recarga.
+Future<void> verificarConversionesEnFondoCompartido({
+  required InvitadosService svc,
+  required bool Function() sigueVigente,
+  required Future<void> Function() recargar,
+}) async {
+  int confirmadas = 0;
+  try {
+    confirmadas = await svc.verificarConversiones();
+  } catch (_) {}
+  if (confirmadas <= 0) return;
+  if (!sigueVigente()) return;
+  await recargar();
+}
+
+/// 1.49 (A9c-08): la persistencia del resultado de un
+/// lote, ÚNICA: lista y detalle copiaban el bloque entero
+/// (serializar el resultado y guardarlo con
+/// guardarResultadoLote ANTES de pintarlo, v1.12.0 E4,
+/// tragando el fallo de escritura como hasta ahora).
+Future<void> persistirResultadoLoteCompartido({
+  required String loteId,
+  required String accion,
+  required ResultadoLote res,
+}) async {
+  try {
+    await LocalDb.instance.guardarResultadoLote(
+      loteId: loteId,
+      accion: accion,
+      resultadoJson: jsonEncode({
+        'accion': res.accion,
+        'aplicados': res.aplicados,
+        'omitidos': res.omitidos,
+        'fallidos': res.fallidos,
+        'repetida': res.repetida,
+        'items': [
+          for (final it in res.items)
+            {
+              'id': it.id,
+              'ok': it.ok,
+              'codigo': it.codigo,
+              'motivo': it.motivo,
+              'plus_hasta': it.plusHasta?.toIso8601String(),
+              'caduca_en': it.caducaEn?.toIso8601String(),
+            },
+        ],
+      }),
+    );
+  } catch (_) {}
+}
+
+/// 1.49 (A9c-12): la fila etiqueta/valor de las fichas,
+/// ÚNICA: la llevaban copiada el detalle del invitado y
+/// el diálogo de clave (mismo cuerpo, mismo ancho 130).
+Widget lineaEtiquetaValorInvitado(String etiqueta, String valor) {
+  return Padding(
+    padding: const EdgeInsets.symmetric(vertical: 2),
+    child: Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        SizedBox(
+            width: 130,
+            child: Text(etiqueta, style: AppTexto.secundario)),
+        Expanded(child: Text(valor, style: AppTexto.cuerpo)),
+      ],
+    ),
+  );
+}
+
+/// 1.49 (A9c-13): el lanzamiento de WhatsApp/llamada de
+/// un invitado, ÚNICO: lista y detalle copiaban el flujo
+/// (normalizar, launchUrl externo, captura con log). Lo
+/// que NO se unifica es el aviso: cada superficie
+/// conserva el suyo (la lista, snack con guarda mounted;
+/// el detalle, su _snack y su aviso de número no válido
+/// antes de llamar aquí).
+Future<void> abrirWhatsappInvitadoCompartido(
+  String telefono, {
+  required String tagLog,
+  required void Function() alFallo,
+}) async {
+  final num = normalizarTelefonoWaMe(telefono);
+  if (num.isEmpty) return;
+  try {
+    final ok = await launchUrl(Uri.parse('https://wa.me/$num'),
+        mode: LaunchMode.externalApplication);
+    if (!ok) alFallo();
+  } catch (e) {
+    AppLog.error('invitados', tagLog, d: '$e');
+    alFallo();
+  }
+}
+
+/// La llamada, gemela de [abrirWhatsappInvitadoCompartido].
+Future<void> abrirLlamadaInvitadoCompartido(
+  String telefono, {
+  required String tagLog,
+  required void Function() alFallo,
+}) async {
+  final uri = uriLlamadaInvitado(telefono);
+  if (uri == null) return;
+  try {
+    final ok = await launchUrl(Uri.parse(uri),
+        mode: LaunchMode.externalApplication);
+    if (!ok) alFallo();
+  } catch (e) {
+    AppLog.error('invitados', tagLog, d: '$e');
+    alFallo();
+  }
+}
+
 class _InvitadosScreenState extends State<InvitadosScreen> {
   final _svcReal = InvitadosService();
   InvitadosService get _svc => servicioInvitadosParaTest ?? _svcReal;
@@ -233,7 +349,47 @@ class _InvitadosScreenState extends State<InvitadosScreen> {
   /// descartan aquí en vez de mostrarse como caducadas) + búsqueda
   /// + orden. Los conteos de cabecera NO se recalculan desde aquí:
   /// siguen siendo los del servidor (F4).
+  // 1.49 (A9c-05): la derivación visible se memoriza por
+  // sus insumos (antes cada rebuild re-filtraba y
+  // re-ordenaba la lista entera varias veces: el getter
+  // se lee en el cuerpo, en la banda y en el pie).
+  List<InvitadoResumen>? _visibleCache;
+  List<InvitadoResumen>? _visibleCacheDeLista;
+  String? _visibleCacheFiltro;
+  String? _visibleCacheFiltroLocal;
+  String? _visibleCacheBusqueda;
+  String? _visibleCacheOrden;
+  Map<String, int>? _visibleCacheVisitas;
+  int? _visibleCacheUmbral;
+  Set<String>? _visibleCacheReportes;
+
   List<InvitadoResumen> get _listaVisible {
+    final cache = _visibleCache;
+    if (cache != null &&
+        identical(_visibleCacheDeLista, _lista) &&
+        _visibleCacheFiltro == _filtro &&
+        _visibleCacheFiltroLocal == _filtroLocal &&
+        _visibleCacheBusqueda == _busqueda &&
+        _visibleCacheOrden == _orden &&
+        identical(_visibleCacheVisitas, _visitasLista) &&
+        _visibleCacheUmbral == _umbralLista &&
+        identical(_visibleCacheReportes, _idsConReportePendiente)) {
+      return cache;
+    }
+    final visible = _derivarListaVisible();
+    _visibleCache = visible;
+    _visibleCacheDeLista = _lista;
+    _visibleCacheFiltro = _filtro;
+    _visibleCacheFiltroLocal = _filtroLocal;
+    _visibleCacheBusqueda = _busqueda;
+    _visibleCacheOrden = _orden;
+    _visibleCacheVisitas = _visitasLista;
+    _visibleCacheUmbral = _umbralLista;
+    _visibleCacheReportes = _idsConReportePendiente;
+    return visible;
+  }
+
+  List<InvitadoResumen> _derivarListaVisible() {
     var lista = _lista;
     if (_filtro == 'caducados') {
       lista = [for (final i in lista) if (i.caducado) i];
@@ -370,10 +526,31 @@ class _InvitadosScreenState extends State<InvitadosScreen> {
       }
     }
     try {
-      final lista = await _svc.listar(filtro: _filtro);
-      final conteos = await _svc.resumen();
-      final locales = await ConversionInvitadoStore().todas();
-      final clientes = await LocalDb.instance.allMirror('clientes');
+      // 1.49 (A9c-03): listar, resumen, conversiones locales
+      // y clientes son independientes: se lanzan JUNTOS en
+      // vez de pagarse en serie antes del primer pintado
+      // fresco (los resultados se consumen en el mismo
+      // orden y con las mismas guardas de generación).
+      final fLista = _svc.listar(filtro: _filtro);
+      final fConteos = _svc.resumen();
+      final fLocales = ConversionInvitadoStore().todas();
+      final lista = await fLista;
+      final conteos = await fConteos;
+      final locales = await fLocales;
+      // 1.49 (A9c-02): los clientes que esta carga consume
+      // son los de la lista (su mapa por id) y las shells
+      // 'eliminado' por sellar: se leen POR IDS (los de las
+      // shells salen de una consulta SQL por estado), no
+      // el espejo entero.
+      final idsShells =
+          await LocalDb.instance.idsClientesPorEstadoJson('eliminado');
+      final idsClientes = <int>{
+        for (final inv in lista)
+          if (inv.clienteId != null) inv.clienteId!,
+        ...idsShells,
+      };
+      final clientes = await LocalDb.instance
+          .mirrorPorIds('clientes', idsClientes.toList());
       // v1.12.0 (B4): fechas de bajas ya registradas + sellar las
       // shells estado='eliminado' que se ven por primera vez (solo
       // las que faltan: INSERT OR IGNORE, sin reescribir fechas).
@@ -519,15 +696,12 @@ class _InvitadosScreenState extends State<InvitadosScreen> {
   /// re-verificar) para reflejar al convertido; la guarda de
   /// generación descarta el aterrizaje si la carga que lo
   /// lanzó ya fue superada.
-  Future<void> _verificarConversionesEnFondo(int gen) async {
-    int confirmadas = 0;
-    try {
-      confirmadas = await _svc.verificarConversiones();
-    } catch (_) {}
-    if (confirmadas <= 0) return;
-    if (!mounted || gen != _cargaGen) return;
-    await _cargar(verificar: false);
-  }
+  Future<void> _verificarConversionesEnFondo(int gen) =>
+      verificarConversionesEnFondoCompartido(
+        svc: _svc,
+        sigueVigente: () => mounted && gen == _cargaGen,
+        recargar: () => _cargar(verificar: false),
+      );
 
   /// 1.29 (FB-05 · D-B1-05): el conteo de reportes Plus por
   /// atender, en SEGUNDO PLANO tras pintar la lista (antes
@@ -980,20 +1154,9 @@ class _InvitadosScreenState extends State<InvitadosScreen> {
   /// los conteos del servidor (el mismo mapa que rotula
   /// los chips). Null si aún no hay conteos: sin total
   /// conocido no se ofrece paginar a ciegas.
-  int? get _totalFiltroActual {
-    final c = _conteos;
-    if (c == null) return null;
-    return switch (_filtro) {
-      'todos' => c.total,
-      'nuevos' => c.nuevos,
-      'por_expirar' => c.porExpirar,
-      'caducados' => c.caducados,
-      'plus' => c.plus,
-      'plus_por_vencer' => c.plusPorVencer,
-      'convertidos' => c.convertidos,
-      _ => null,
-    };
-  }
+  // 1.49 (A9c-12): era el switch de _conteoServidor
+  // copiado con _filtro fijo: es esa misma llamada.
+  int? get _totalFiltroActual => _conteoServidor(_filtro);
 
   /// ¿Quedan páginas por cargar del filtro activo?
   /// 1.44 (V3 §3.2): con total conocido, manda el total;
@@ -1088,43 +1251,29 @@ class _InvitadosScreenState extends State<InvitadosScreen> {
     if (mounted) _cargar();
   }
 
-  Future<void> _whatsappInvitado(InvitadoResumen inv) async {
-    final num = normalizarTelefonoWaMe(inv.telefono);
-    if (num.isEmpty) return;
-    try {
-      final ok = await launchUrl(Uri.parse('https://wa.me/$num'),
-          mode: LaunchMode.externalApplication);
-      if (!ok && mounted) {
-        mostrarSnack(context, 'No se pudo abrir WhatsApp.',
-            significado: SignificadoChip.error);
-      }
-    } catch (e) {
-      AppLog.error('invitados', 'whatsapp_lista_fallo', d: '$e');
-      if (mounted) {
-        mostrarSnack(context, 'No se pudo abrir WhatsApp.',
-            significado: SignificadoChip.error);
-      }
-    }
-  }
+  Future<void> _whatsappInvitado(InvitadoResumen inv) =>
+      abrirWhatsappInvitadoCompartido(
+        inv.telefono,
+        tagLog: 'whatsapp_lista_fallo',
+        alFallo: () {
+          if (mounted) {
+            mostrarSnack(context, 'No se pudo abrir WhatsApp.',
+                significado: SignificadoChip.error);
+          }
+        },
+      );
 
-  Future<void> _llamarInvitado(InvitadoResumen inv) async {
-    final uri = uriLlamadaInvitado(inv.telefono);
-    if (uri == null) return;
-    try {
-      final ok = await launchUrl(Uri.parse(uri),
-          mode: LaunchMode.externalApplication);
-      if (!ok && mounted) {
-        mostrarSnack(context, 'No se pudo abrir el marcador.',
-            significado: SignificadoChip.error);
-      }
-    } catch (e) {
-      AppLog.error('invitados', 'llamar_lista_fallo', d: '$e');
-      if (mounted) {
-        mostrarSnack(context, 'No se pudo abrir el marcador.',
-            significado: SignificadoChip.error);
-      }
-    }
-  }
+  Future<void> _llamarInvitado(InvitadoResumen inv) =>
+      abrirLlamadaInvitadoCompartido(
+        inv.telefono,
+        tagLog: 'llamar_lista_fallo',
+        alFallo: () {
+          if (mounted) {
+            mostrarSnack(context, 'No se pudo abrir el marcador.',
+                significado: SignificadoChip.error);
+          }
+        },
+      );
 
   /// LA acción principal de la tarjeta (una sola), con la
   /// prioridad y el rol de la tabla §4.2: dueño+reporte →
@@ -1541,30 +1690,11 @@ class _InvitadosScreenState extends State<InvitadosScreen> {
     }
     // v1.12.0 (E4): el resumen se persiste en SQLite ANTES de
     // pintarlo, para que sobreviva a muerte del proceso.
-    try {
-      await LocalDb.instance.guardarResultadoLote(
-        loteId: _loteInvitados.opIdActual,
-        accion: accion,
-        resultadoJson: jsonEncode({
-          'accion': res.accion,
-          'aplicados': res.aplicados,
-          'omitidos': res.omitidos,
-          'fallidos': res.fallidos,
-          'repetida': res.repetida,
-          'items': [
-            for (final it in res.items)
-              {
-                'id': it.id,
-                'ok': it.ok,
-                'codigo': it.codigo,
-                'motivo': it.motivo,
-                'plus_hasta': it.plusHasta?.toIso8601String(),
-                'caduca_en': it.caducaEn?.toIso8601String(),
-              },
-          ],
-        }),
-      );
-    } catch (_) {}
+    await persistirResultadoLoteCompartido(
+      loteId: _loteInvitados.opIdActual,
+      accion: accion,
+      res: res,
+    );
     // Los fallidos quedan seleccionados para reintento (con op_id
     // NUEVO, G4.3: la respuesta ya consumió la intención).
     final fallidos = {
@@ -2242,6 +2372,9 @@ class _InvitadosScreenState extends State<InvitadosScreen> {
   }
 
   Widget _cuerpo() {
+    // 1.49 (A9c-06): el rol se lee UNA vez por cuerpo, no
+    // por fila visible del itemBuilder.
+    final esDuenoFila = AuthService().isOwner;
     // F2D-02 (073-02): al cambiar de filtro, las filas del
     // filtro anterior no se enseñan como si fueran del
     // nuevo ni aparece un falso vacío: esqueleto mientras
@@ -2879,7 +3012,7 @@ class _InvitadosScreenState extends State<InvitadosScreen> {
                         // métricas anchas y la etiqueta se
                         // recorta ANTES que desbordar.
                         if (_accionTarjeta(inv,
-                                esDueno: AuthService().isOwner,
+                                esDueno: esDuenoFila,
                                 reporte: _idsConReportePendiente
                                     .contains(inv.id),
                                 preparada: _locales[inv.id]?.estado ==
@@ -3511,8 +3644,13 @@ String textoNacimientoConEdad(String? fechaNac, DateTime hoy) {
 /// (tel:+53 + 8 dígitos locales); null si no hay un número
 /// local utilizable.
 @visibleForTesting
+/// 1.49 (A9c-06): el patrón de «no dígito» se compila UNA
+/// vez (uriLlamadaInvitado corre varias veces por fila
+/// visible: _whatsDe/_llamarDe y la acción de la tarjeta).
+final _reNoDigitoInvitado = RegExp(r'\D');
+
 String? uriLlamadaInvitado(String telefono) {
-  var digitos = telefono.replaceAll(RegExp(r'\D'), '');
+  var digitos = telefono.replaceAll(_reNoDigitoInvitado, '');
   if (digitos.length == 10 && digitos.startsWith('53')) {
     digitos = digitos.substring(2);
   }
@@ -3898,9 +4036,12 @@ class _InvitadoDetalleScreenState extends State<InvitadoDetalleScreen> {
       EstadoConvertido? estadoConvertido;
       String? eliminadoEn;
       if (d.convertido && d.clienteId != null) {
-        final clientes = await LocalDb.instance.allMirror('clientes');
+        // 1.49 (A9c-02): la fila del cliente convertido se
+        // lee POR ID (antes el espejo entero para una fila).
+        final filasId = await LocalDb.instance
+            .mirrorPorIds('clientes', [d.clienteId!]);
         Map<String, dynamic>? fila;
-        for (final c in clientes) {
+        for (final c in filasId) {
           if ('${c['id']}' == '${d.clienteId}') {
             fila = c;
             break;
@@ -3996,15 +4137,12 @@ class _InvitadoDetalleScreenState extends State<InvitadoDetalleScreen> {
   /// 1.32 (H-B5-2): el cierre de conversiones en SEGUNDO
   /// PLANO (ver _cargar): si confirma alguna, la ficha se
   /// recarga (sin re-verificar) para reflejar al convertido.
-  Future<void> _verificarConversionesEnFondo(int gen) async {
-    int confirmadas = 0;
-    try {
-      confirmadas = await _svc.verificarConversiones();
-    } catch (_) {}
-    if (confirmadas <= 0) return;
-    if (!mounted || gen != _cargaGen) return;
-    await _cargar(verificar: false);
-  }
+  Future<void> _verificarConversionesEnFondo(int gen) =>
+      verificarConversionesEnFondoCompartido(
+        svc: _svc,
+        sigueVigente: () => mounted && gen == _cargaGen,
+        recargar: () => _cargar(verificar: false),
+      );
 
   /// 1.39 (Argón M6-03): en las rutas de CACHÉ del detalle,
   /// la conversión local se lee del store y las visitas se
@@ -4037,15 +4175,12 @@ class _InvitadoDetalleScreenState extends State<InvitadoDetalleScreen> {
     }
     // 1.36 H-B2 (136-701): el lanzamiento puede lanzar
     // (plataforma) además de devolver false — con captura
-    // y snack, no excepción sin dueño.
-    try {
-      final ok = await launchUrl(Uri.parse('https://wa.me/$num'),
-          mode: LaunchMode.externalApplication);
-      if (!ok) _snack('No se pudo abrir WhatsApp.');
-    } catch (e) {
-      AppLog.error('invitados', 'whatsapp_fallo', d: '$e');
-      _snack('No se pudo abrir WhatsApp.');
-    }
+    // y snack, no excepción sin dueño (en el compartido).
+    await abrirWhatsappInvitadoCompartido(
+      d.telefono,
+      tagLog: 'whatsapp_fallo',
+      alFallo: () => _snack('No se pudo abrir WhatsApp.'),
+    );
   }
 
   /// G142 · D14: llamar desde la propia fila del teléfono.
@@ -4055,14 +4190,11 @@ class _InvitadoDetalleScreenState extends State<InvitadoDetalleScreen> {
       _snack('El teléfono del invitado no es válido para llamar.');
       return;
     }
-    try {
-      final ok = await launchUrl(Uri.parse(uri),
-          mode: LaunchMode.externalApplication);
-      if (!ok) _snack('No se pudo abrir el marcador.');
-    } catch (e) {
-      AppLog.error('invitados', 'llamar_fallo', d: '$e');
-      _snack('No se pudo abrir el marcador.');
-    }
+    await abrirLlamadaInvitadoCompartido(
+      _d?.telefono ?? '',
+      tagLog: 'llamar_fallo',
+      alFallo: () => _snack('No se pudo abrir el marcador.'),
+    );
   }
 
   /// G142 · D14: copiar el teléfono desde su propia fila.
@@ -4415,7 +4547,13 @@ class _InvitadoDetalleScreenState extends State<InvitadoDetalleScreen> {
           // ficha, cada uno en su tarjeta y decidible (antes
           // solo se pintaba el primero y el resto quedaba
           // invisible hasta entrar a la bandeja).
-          for (final reporte in reportesPendientesDe(d)) ...[
+          // 1.49 (A9c-04): la línea de tiempo se calcula
+          // UNA vez por build de la ficha (antes tres:
+          // reportesPendientesDe, la guarda de la tarjeta
+          // y la propia tarjeta, cada una re-ordenando y
+          // re-formateando el historial entero).
+          for (final reporte in _eventosLinea(d)
+              .where((e) => e.esReportePendiente)) ...[
             const SizedBox(height: AppEspacio.md),
             _tarjetaReportePendiente(reporte),
           ],
@@ -4436,12 +4574,11 @@ class _InvitadoDetalleScreenState extends State<InvitadoDetalleScreen> {
           // visitas) en vez de las dos tarjetas de antes.
           // 1.44: el reporte pendiente ya no se pinta aquí
           // (vive en su bloque, arriba).
-          if (lineaTiempoInvitado(
-                  d.plus?.historial ?? const [], d.staffAcciones)
+          if (_eventosLinea(d)
               .where((e) => !e.esReportePendiente)
               .isNotEmpty) ...[
             const SizedBox(height: AppEspacio.md),
-            _tarjetaLineaTiempo(d),
+            _tarjetaLineaTiempo(d, eventosYa: _eventosLinea(d)),
           ],
           // G142 · D14: sin WhatsApp en Acciones, la tarjeta
           // solo vive si queda una acción (Extender vida,
@@ -4615,20 +4752,8 @@ class _InvitadoDetalleScreenState extends State<InvitadoDetalleScreen> {
     );
   }
 
-  Widget _linea(String etiqueta, String valor) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 2),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          SizedBox(
-              width: 130,
-              child: Text(etiqueta, style: AppTexto.secundario)),
-          Expanded(child: Text(valor, style: AppTexto.cuerpo)),
-        ],
-      ),
-    );
-  }
+  Widget _linea(String etiqueta, String valor) =>
+      lineaEtiquetaValorInvitado(etiqueta, valor);
 
   /// Ajuste 5 de Argón: lo sincronizado se ve ANTES de convertir;
   /// lo que siga en el teléfono del invitado se pierde al revocar.
@@ -5475,11 +5600,28 @@ class _InvitadoDetalleScreenState extends State<InvitadoDetalleScreen> {
     );
   }
 
-  Widget _tarjetaLineaTiempo(InvitadoDetalle d) {
+  // 1.49 (A9c-04): caché de la línea de tiempo por
+  // IDENTIDAD del detalle cargado: un mismo build la pide
+  // hasta tres veces y cada cálculo re-ordena y
+  // re-formatea el historial.
+  List<EventoLineaInvitado>? _lineaCache;
+  InvitadoDetalle? _lineaCacheDe;
+
+  List<EventoLineaInvitado> _eventosLinea(InvitadoDetalle d) {
+    final cache = _lineaCache;
+    if (cache != null && identical(_lineaCacheDe, d)) return cache;
+    final eventos = lineaTiempoInvitado(
+        d.plus?.historial ?? const [], d.staffAcciones);
+    _lineaCache = eventos;
+    _lineaCacheDe = d;
+    return eventos;
+  }
+
+  Widget _tarjetaLineaTiempo(InvitadoDetalle d,
+      {List<EventoLineaInvitado>? eventosYa}) {
     // 1.44 (V3 §7.1): sin el reporte pendiente (bloque
     // propio arriba); el resto del historial, igual.
-    final eventos = lineaTiempoInvitado(
-            d.plus?.historial ?? const [], d.staffAcciones)
+    final eventos = (eventosYa ?? _eventosLinea(d))
         .where((e) => !e.esReportePendiente)
         .toList();
     final visibles =
@@ -5602,30 +5744,11 @@ class _InvitadoDetalleScreenState extends State<InvitadoDetalleScreen> {
       if (!mounted) return;
       // v1.12.0 (E4): el resumen se persiste en SQLite ANTES de
       // pintarlo, para que sobreviva a muerte del proceso.
-      try {
-        await LocalDb.instance.guardarResultadoLote(
-          loteId: _loteInvitados.opIdActual,
-          accion: accion,
-          resultadoJson: jsonEncode({
-            'accion': res.accion,
-            'aplicados': res.aplicados,
-            'omitidos': res.omitidos,
-            'fallidos': res.fallidos,
-            'repetida': res.repetida,
-            'items': [
-              for (final it in res.items)
-                {
-                  'id': it.id,
-                  'ok': it.ok,
-                  'codigo': it.codigo,
-                  'motivo': it.motivo,
-                  'plus_hasta': it.plusHasta?.toIso8601String(),
-                  'caduca_en': it.caducaEn?.toIso8601String(),
-                },
-            ],
-          }),
-        );
-      } catch (_) {}
+      await persistirResultadoLoteCompartido(
+        loteId: _loteInvitados.opIdActual,
+        accion: accion,
+        res: res,
+      );
       await showDialog<void>(
         context: context,
         builder: (_) => _DialogoResultadoLote(
@@ -5874,6 +5997,12 @@ class _InfoPublicaScreenState extends State<InfoPublicaScreen> {
   void initState() {
     super.initState();
     for (final c in clavesInfoPublica) {
+      // 1.49 (A9c-11): «horario_texto» NO lleva controlador:
+      // no es un campo editable (su valor sale del horario
+      // del sistema al guardar) y el suyo se creaba, se
+      // rellenaba al cargar y jamás se leía — todos los
+      // lectores ya lo saltaban con su continue.
+      if (c.clave == 'horario_texto') continue;
       _ctrls[c.clave] = TextEditingController();
       // P-GES-49: listener por controlador — _hayCambiosInfo
       // deja de depender de que algo fuerce un rebuild: cada
@@ -5883,8 +6012,23 @@ class _InfoPublicaScreenState extends State<InfoPublicaScreen> {
     _cargar();
   }
 
+  // 1.49 (A9c-07): la refrescada al editar se AGREGA por
+  // frame (antes un setState de pantalla completa por
+  // tecla y otro por controlador al cargar: rellenar los
+  // campos disparaba un rebuild por campo). El resultado
+  // visible es el mismo: _hayCambiosInfo se reevalúa al
+  // pintar; solo cambia cuántas veces se pinta de más.
+  bool _editRefreshPendiente = false;
+  bool _cargandoInfoPublica = false;
+
   void _alEditarInfo() {
-    if (mounted) setState(() {});
+    if (!mounted || _cargandoInfoPublica) return;
+    if (_editRefreshPendiente) return;
+    _editRefreshPendiente = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _editRefreshPendiente = false;
+      if (mounted) setState(() {});
+    });
   }
 
   @override
@@ -5917,15 +6061,22 @@ class _InfoPublicaScreenState extends State<InfoPublicaScreen> {
         pendientesDurables = {};
       }
       if (!mounted) return;
+      // A9c-07: rellenar no es «editar»: los listeners no
+      // refrescan durante la carga (el setState de abajo
+      // ya pinta el resultado).
+      _cargandoInfoPublica = true;
       setState(() {
         _originales = info;
         for (final c in clavesInfoPublica) {
-          _ctrls[c.clave]!.text = info[c.clave] ?? '';
+          // A9c-11: sin controlador (horario_texto) no hay
+          // nada que rellenar.
+          _ctrls[c.clave]?.text = info[c.clave] ?? '';
         }
         _horarioSistema = horario;
         _pendientesInfo = pendientesDurables;
         _cargando = false;
       });
+      _cargandoInfoPublica = false;
     } catch (e) {
       if (!mounted) return;
       setState(() {
@@ -6371,20 +6522,8 @@ class _DialogoAjustarClaveInvitadoState
   bool get _claveValida =>
       RegExp(r'^\S{6,32}$').hasMatch(_ctrl.text.trim());
 
-  Widget _linea(String etiqueta, String valor) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 2),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          SizedBox(
-              width: 130,
-              child: Text(etiqueta, style: AppTexto.secundario)),
-          Expanded(child: Text(valor, style: AppTexto.cuerpo)),
-        ],
-      ),
-    );
-  }
+  Widget _linea(String etiqueta, String valor) =>
+      lineaEtiquetaValorInvitado(etiqueta, valor);
 
   @override
   Widget build(BuildContext context) {

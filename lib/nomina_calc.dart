@@ -81,20 +81,26 @@ class NominaCalc {
   /// Ante un error de lectura devuelve 0 (la pantalla muestra la base
   /// en 0 en vez de romperse, como hacía el cálculo original).
   static Future<int> clientesQuePagaronElMes(String pref,
-          {Set<int>? cuentasCasaPre}) async =>
-      (await _contar(pref, cuentasCasaPre: cuentasCasaPre)) ?? 0;
+          {Set<int>? cuentasCasaPre, Set<int>? anuladosColaPre}) async =>
+      (await _contar(pref,
+              cuentasCasaPre: cuentasCasaPre,
+              anuladosColaPre: anuladosColaPre)) ??
+      0;
 
   /// Igual que [clientesQuePagaronElMes] pero distingue el "0 real"
   /// (nadie pagó) de un error de lectura (null). La usa el
   /// pre-cálculo para NO persistir un 0 nacido de un error como si
   /// fuera una caché fresca (auditoría del código, DeepSeek).
   static Future<int?> clientesQuePagaronElMesSeguro(String pref,
-          {Set<int>? cuentasCasaPre}) =>
-      _contar(pref, cuentasCasaPre: cuentasCasaPre);
+          {Set<int>? cuentasCasaPre, Set<int>? anuladosColaPre}) =>
+      _contar(pref,
+          cuentasCasaPre: cuentasCasaPre,
+          anuladosColaPre: anuladosColaPre);
 
   static Future<int?> _contar(String pref,
-      {Set<int>? cuentasCasaPre}) async {
-    final ids = await _conjunto(pref, cuentasCasaPre: cuentasCasaPre);
+      {Set<int>? cuentasCasaPre, Set<int>? anuladosColaPre}) async {
+    final ids = await _conjunto(pref,
+        cuentasCasaPre: cuentasCasaPre, anuladosColaPre: anuladosColaPre);
     return ids?.length;
   }
 
@@ -105,8 +111,10 @@ class NominaCalc {
   /// discrepen. Ante un error de lectura devuelve lista vacía, como
   /// el contador devuelve 0.
   static Future<List<int>> idsQuePagaronElMes(String pref,
-          {Set<int>? cuentasCasaPre}) async =>
-      (await _conjunto(pref, cuentasCasaPre: cuentasCasaPre))
+          {Set<int>? cuentasCasaPre, Set<int>? anuladosColaPre}) async =>
+      (await _conjunto(pref,
+              cuentasCasaPre: cuentasCasaPre,
+              anuladosColaPre: anuladosColaPre))
           ?.toList() ??
       <int>[];
 
@@ -117,7 +125,7 @@ class NominaCalc {
   /// espejo de clientes en cada mes de un cálculo en cadena
   /// (la foto de nómina cuenta varios meses seguidos).
   static Future<Set<int>?> _conjunto(String pref,
-      {Set<int>? cuentasCasaPre}) async {
+      {Set<int>? cuentasCasaPre, Set<int>? anuladosColaPre}) async {
     try {
       final pagos = await LocalDb.instance.pagosDelMes(pref);
       // 1.23 (auditoría extra #6): un pago con anulación viva en
@@ -130,7 +138,12 @@ class NominaCalc {
       // `p['id'] is num` y dejaba pasar un pago anulado si alguna
       // ruta entregaba el id como String ('502'): el overlay
       // contiene 502 pero el pago volvía a generar comisión.
-      final anuladosCola =
+      // 1.49 (A9b-04): la cola de anulaciones se puede
+      // PREcargar una vez por cadena (anuladosColaPre),
+      // como ya se hacía con las Cuentas a la Casa: sin
+      // precarga cada mes de la cadena re-escaneaba la
+      // cola entera. Sin precarga se lee aquí, como antes.
+      final anuladosCola = anuladosColaPre ??
           await LocalDb.instance.pagosAnuladosEnCola();
       // Fase A 2026-10-25 (A3): la base solo cuenta mensualidades.
       // El filtro va ANTES de cualquier otra exclusión (Casa, mes
@@ -404,9 +417,16 @@ class NominaCalc {
   /// El dato verificado en producción es texto 'YYYY-MM-DD'; si
   /// llegara con hora (ISO), la fecha se toma en hora de Habana.
   /// Devuelve null si no se puede interpretar.
+  // 1.49 (A9b-03): los patrones se compilan UNA vez, no en
+  // cada llamada (la función corre dentro de bucles por fila).
+  static final RegExp _reFechaCompleta =
+      RegExp(r'^(\d{4})-(\d{2})-(\d{2})$');
+  static final RegExp _reFechaPrefijo =
+      RegExp(r'^(\d{4})-(\d{2})-(\d{2})');
+
   static String? _fechaCalendario(dynamic v) {
     if (v is! String || v.isEmpty) return null;
-    final m = RegExp(r'^(\d{4})-(\d{2})-(\d{2})$').firstMatch(v);
+    final m = _reFechaCompleta.firstMatch(v);
     if (m != null) {
       // La fecha debe EXISTIR (ronda 2, Terra): el formato solo
       // no basta — '2026-02-30' pasaría el regex y caería dentro
@@ -425,7 +445,7 @@ class NominaCalc {
     // normaliza fechas imposibles; validar la parte fecha con
     // round-trip ANTES de convertir. Ojo: NO comparar con la fecha
     // convertida, que legítimamente puede diferir un día por offset.
-    final parte = RegExp(r'^(\d{4})-(\d{2})-(\d{2})').firstMatch(v);
+    final parte = _reFechaPrefijo.firstMatch(v);
     if (parte == null) return null;
     final y = int.parse(parte.group(1)!);
     final mo = int.parse(parte.group(2)!);
@@ -459,18 +479,13 @@ class NominaCalc {
 
   /// Suma solo los bonos generales ('ambos'), contados una vez.
   /// Respaldo defensivo cuando no se puede identificar al entrenador.
-  static double bonoSoloAmbos(List<Map<String, dynamic>> bonos) {
-    double total = 0;
-    for (final b in bonos) {
-      if (b['rechazado'] == true) continue; // 1.28 (M3-A4)
-      final para = '${b['entrenador'] ?? 'ambos'}';
-      if (para == 'ambos') {
-        // 1.15 (N5): monto tolerante (String numérico también vale).
-        total += montoTolerante(b['monto']) ?? 0;
-      }
-    }
-    return total;
-  }
+  // 1.49 (A9b-09): era el bucle de [bonosPara] copiado con
+  // entrenador 'ambos' (con 'ambos', la condición
+  // `para == 'ambos' || para == entrenador` se reduce a
+  // `para == 'ambos'`: idéntico). Se delega en la única
+  // implementación.
+  static double bonoSoloAmbos(List<Map<String, dynamic>> bonos) =>
+      bonosPara(bonos, 'ambos');
 
   /// Total de nómina de un entrenador: base × tarifa + bonos.
   static double totalEntrenador({

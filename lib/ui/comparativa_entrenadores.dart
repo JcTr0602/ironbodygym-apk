@@ -139,23 +139,31 @@ class _ComparativaEntrenadoresScreenState
       _cargando = true;
       _errorCarga = false;
     });
-    final filas = await comparativaEntrenadores(_prefijo);
+    // 1.49 (A9f-05): el mes y el anterior se leen EN
+    // PARALELO (antes en serie: dos barridos completos uno
+    // tras otro en cada cambio de mes).
+    final prev = DateTime(_mes.year, _mes.month - 1);
+    final prefPrev =
+        '${prev.year.toString().padLeft(4, '0')}-'
+        '${prev.month.toString().padLeft(2, '0')}';
+    final futFilas = comparativaEntrenadores(_prefijo);
     // F3B-45: la base del delta es el mes anterior; si su
-    // lectura falla, la comparativa vive igual sin deltas.
-    var anteriores = <String, num>{};
-    try {
-      final prev = DateTime(_mes.year, _mes.month - 1);
-      final prefPrev =
-          '${prev.year.toString().padLeft(4, '0')}-'
-          '${prev.month.toString().padLeft(2, '0')}';
-      final filasPrev = await comparativaEntrenadores(prefPrev);
-      anteriores = {
+    // lectura falla, la comparativa vive igual sin deltas:
+    // su futuro ya nace degradado a null si falla.
+    final futPrev = () async {
+      try {
+        return await comparativaEntrenadores(prefPrev);
+      } catch (_) {
+        return null;
+      }
+    }();
+    final filas = await futFilas;
+    final filasPrev = await futPrev;
+    final anteriores = <String, num>{
+      if (filasPrev != null)
         for (final f in filasPrev)
           '${f['nombre']}': (f['total_cup'] as num?) ?? 0,
-      };
-    } catch (_) {
-      anteriores = {};
-    }
+    };
     if (!mounted || gen != _genCarga) return;
     setState(() {
       _totalesMesAnterior = anteriores;
@@ -178,14 +186,9 @@ class _ComparativaEntrenadoresScreenState
     if (!AuthService().isOwner) {
       // FIN-07 de Argón (1.20): mismo patrón visual que
       // conciliación y diferencias para el bloqueo de rol.
-      return Scaffold(
-        appBar:
-            appBarIron(context, 'Comparativa de entrenadores'),
-        body: const EstadoVacio(
-          icono: Icons.lock_rounded,
-          titulo: 'Solo el dueño',
-          subtitulo: 'La comparativa es solo del dueño.',
-        ),
+      return pantallaSoloDueno(
+        appBar: appBarIron(context, 'Comparativa de entrenadores'),
+        subtitulo: 'La comparativa es solo del dueño.',
       );
     }
     final n = ahoraHabana();
@@ -265,9 +268,44 @@ class _ComparativaEntrenadoresScreenState
   /// a la derecha; delta solo con base anterior y cambio
   /// distinto de cero. Todo a cero = sin barras (la
   /// sección no se pinta).
+  // 1.49 (A9f-05): el orden del ranking se memoriza por
+  // identidad de la lista cargada (antes _ranking()
+  // re-ordenaba en CADA build).
+  List<Map<String, dynamic>>? _rankingCache;
+  List<Map<String, dynamic>>? _rankingCacheDe;
+
+  List<Map<String, dynamic>> _filasOrdenadas() {
+    final cache = _rankingCache;
+    if (cache != null && identical(_rankingCacheDe, _filas)) {
+      return cache;
+    }
+    final ordenadas = [..._filas]..sort((a, b) =>
+        ((b['total_cup'] as num?) ?? 0)
+            .compareTo((a['total_cup'] as num?) ?? 0));
+    _rankingCache = ordenadas;
+    _rankingCacheDe = _filas;
+    return ordenadas;
+  }
+
+  /// El renglón del delta de UNA fila del ranking: el
+  /// texto se calcula una sola vez (A9f-05).
+  Widget _deltaRanking(Map<String, dynamic> fila) {
+    final texto = textoDeltaComparativa(
+        (fila['total_cup'] as num?) ?? 0,
+        _totalesMesAnterior['${fila['nombre']}']);
+    if (texto == null) return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.only(top: 2),
+      child: Text(
+        texto,
+        style: AppTexto.minuscula.copyWith(
+            color: AppColores.textoSecundario(context)),
+      ),
+    );
+  }
+
   Widget _ranking() {
-    final ordenadas = [..._filas]..sort((a, b) => ((b['total_cup'] as num?) ?? 0)
-        .compareTo((a['total_cup'] as num?) ?? 0));
+    final ordenadas = _filasOrdenadas();
     final lider =
         ordenadas.isEmpty ? 0 : ((ordenadas.first['total_cup'] as num?) ?? 0);
     if (lider <= 0) return const SizedBox.shrink();
@@ -312,23 +350,11 @@ class _ComparativaEntrenadoresScreenState
                               AppColores.superficieElevada(context),
                         ),
                       ),
-                      if (textoDeltaComparativa(
-                              (ordenadas[i]['total_cup'] as num?) ?? 0,
-                              _totalesMesAnterior[
-                                  '${ordenadas[i]['nombre']}']) !=
-                          null)
-                        Padding(
-                          padding: const EdgeInsets.only(top: 2),
-                          child: Text(
-                            textoDeltaComparativa(
-                                (ordenadas[i]['total_cup'] as num?) ?? 0,
-                                _totalesMesAnterior[
-                                    '${ordenadas[i]['nombre']}'])!,
-                            style: AppTexto.minuscula.copyWith(
-                                color: AppColores.textoSecundario(
-                                    context)),
-                          ),
-                        ),
+                      // 1.49 (A9f-05): el delta se calcula
+                      // UNA vez por fila dentro de
+                      // _deltaRanking (antes dos llamadas a
+                      // textoDeltaComparativa por build).
+                      _deltaRanking(ordenadas[i]),
                     ],
                   ),
                 ),

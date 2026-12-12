@@ -80,6 +80,46 @@ const String kTipoOpEliminarBonoNomina = 'eliminar_bono_nomina';
 ///   MUESTRAN con el aviso, pero NominaCalc NO las suma (el
 ///   dinero rechazado no se paga). Sin ventana de tiempo: un
 ///   rechazo no caduca solo.
+/// 1.49 (A9a-11): la normalización de UN bono a la forma
+/// común {id, bono_uuid, mes, entrenador, monto, nota,
+/// creado_en} ÚNICA: la repetían el espejo, las ops
+/// pendientes y las rechazadas de [fusionarBonosNomina],
+/// y la extracción de bono_uuid de las ops eliminar se
+/// repetía en dos bucles. Monto tolerante (#5) en un solo
+/// sitio.
+Map<String, dynamic> _bonoNormalizado(
+    String uuid, Map<String, dynamic> f,
+    {bool rechazado = false}) {
+  return {
+    'id': uuid,
+    'bono_uuid': uuid,
+    'mes': '${f['mes'] ?? ''}',
+    'entrenador': '${f['entrenador'] ?? 'ambos'}',
+    // #5 (Argón nómina): monto tolerante — un monto String
+    // ('500') valía 0 con el parseo directo.
+    'monto': NominaCalc.montoTolerante(f['monto']) ?? 0,
+    'nota': '${f['nota'] ?? ''}',
+    'creado_en': '${f['creado_en'] ?? ''}',
+    if (rechazado) 'rechazado': true,
+  };
+}
+
+/// bono_uuid de las ops `eliminar_bono_nomina` de [ops].
+Set<String> _uuidsEliminadosBonos(
+    List<Map<String, dynamic>> ops) {
+  final out = <String>{};
+  for (final op in ops) {
+    if (op['tipo'] != kTipoOpEliminarBonoNomina) continue;
+    try {
+      final p = jsonDecode(op['payload'] as String)
+          as Map<String, dynamic>;
+      final uuid = '${p['bono_uuid'] ?? ''}';
+      if (uuid.isNotEmpty) out.add(uuid);
+    } catch (_) {}
+  }
+  return out;
+}
+
 List<Map<String, dynamic>> fusionarBonosNomina({
   required List<Map<String, dynamic>> espejo,
   required List<Map<String, dynamic>> opsPendientes,
@@ -98,39 +138,14 @@ List<Map<String, dynamic>> fusionarBonosNomina({
     }
     final uuid = '${e['bono_uuid'] ?? e['id'] ?? ''}';
     if (uuid.isEmpty) continue;
-    porUuid[uuid] = {
-      'id': uuid,
-      'bono_uuid': uuid,
-      'mes': '${e['mes'] ?? ''}',
-      'entrenador': '${e['entrenador'] ?? 'ambos'}',
-      // #5 (Argón nómina): monto tolerante — un monto String
-      // ('500') valía 0 con el parseo directo.
-      'monto': NominaCalc.montoTolerante(e['monto']) ?? 0,
-      'nota': '${e['nota'] ?? ''}',
-      'creado_en': '${e['creado_en'] ?? ''}',
-    };
+    porUuid[uuid] = _bonoNormalizado(uuid, e);
   }
-  final eliminados = <String>{};
-  for (final op in opsPendientes) {
-    if (op['tipo'] != kTipoOpEliminarBonoNomina) continue;
-    try {
-      final p = jsonDecode(op['payload'] as String) as Map<String, dynamic>;
-      final uuid = '${p['bono_uuid'] ?? ''}';
-      if (uuid.isNotEmpty) eliminados.add(uuid);
-    } catch (_) {}
-  }
+  final eliminados = _uuidsEliminadosBonos(opsPendientes);
   // 1.39 (Argón M5-13b): una op eliminar RECHAZADA también
   // alimenta `eliminados` — la intención del dueño quedó
   // registrada y la fila no debe resucitar en la lista solo
   // porque su eliminación salió de pendientes sin aplicarse.
-  for (final op in opsRechazadas) {
-    if (op['tipo'] != kTipoOpEliminarBonoNomina) continue;
-    try {
-      final p = jsonDecode(op['payload'] as String) as Map<String, dynamic>;
-      final uuid = '${p['bono_uuid'] ?? ''}';
-      if (uuid.isNotEmpty) eliminados.add(uuid);
-    } catch (_) {}
-  }
+  eliminados.addAll(_uuidsEliminadosBonos(opsRechazadas));
   for (final op in opsPendientes) {
     if (op['tipo'] != kTipoOpRegistrarBonoNomina) continue;
     try {
@@ -139,16 +154,7 @@ List<Map<String, dynamic>> fusionarBonosNomina({
       if (uuid.isEmpty || eliminados.contains(uuid)) continue;
       // Si ya bajó al espejo, el espejo manda (no se duplica).
       if (porUuid.containsKey(uuid)) continue;
-      porUuid[uuid] = {
-        'id': uuid,
-        'bono_uuid': uuid,
-        'mes': '${p['mes'] ?? ''}',
-        'entrenador': '${p['entrenador'] ?? 'ambos'}',
-        // #5 (Argón nómina): monto tolerante (igual que arriba).
-        'monto': NominaCalc.montoTolerante(p['monto']) ?? 0,
-        'nota': '${p['nota'] ?? ''}',
-        'creado_en': '${p['creado_en'] ?? ''}',
-      };
+      porUuid[uuid] = _bonoNormalizado(uuid, p);
     } catch (_) {}
   }
   for (final uuid in eliminados) {
@@ -165,16 +171,7 @@ List<Map<String, dynamic>> fusionarBonosNomina({
       final uuid = '${p['bono_uuid'] ?? ''}';
       if (uuid.isEmpty || eliminados.contains(uuid)) continue;
       if (porUuid.containsKey(uuid)) continue;
-      porUuid[uuid] = {
-        'id': uuid,
-        'bono_uuid': uuid,
-        'mes': '${p['mes'] ?? ''}',
-        'entrenador': '${p['entrenador'] ?? 'ambos'}',
-        'monto': NominaCalc.montoTolerante(p['monto']) ?? 0,
-        'nota': '${p['nota'] ?? ''}',
-        'creado_en': '${p['creado_en'] ?? ''}',
-        'rechazado': true,
-      };
+      porUuid[uuid] = _bonoNormalizado(uuid, p, rechazado: true);
     } catch (_) {}
   }
   final out = porUuid.values.toList()
@@ -212,23 +209,23 @@ class BonosNominaService {
       final d = await _db.db;
       final corte =
           isoHabana(ahoraHabana().subtract(const Duration(hours: 48)));
-      final aplicadasCrudas = await d.query('ops_queue',
-          where: "tipo IN (?, ?) AND estado = 'aplicada'",
-          whereArgs: [
-            kTipoOpRegistrarBonoNomina,
-            kTipoOpEliminarBonoNomina,
-          ]);
       // F1D-09: la ventana de 48 h se mide desde la APLICACION
       // (enviada_ts, respaldo creada_ts), no desde la creacion:
       // un bono creado offline y aplicado tarde no desaparece
       // antes de que el pull lo baje al espejo.
-      aplicadas = [
-        for (final op in aplicadasCrudas)
-          if ('${op['enviada_ts'] ?? op['creada_ts'] ?? ''}'
-                  .compareTo(corte) >=
-              0)
-            op,
-      ];
+      // 1.49 (A9a-06, parcial): la ventana baja a SQL con el
+      // mismo COALESCE que el filtro Dart de antes
+      // (enviada_ts manda aunque venga vacía; creada_ts de
+      // respaldo; '' al final) — la comparación de cadenas
+      // ISO es la misma en SQLite y en Dart.
+      aplicadas = await d.query('ops_queue',
+          where: "tipo IN (?, ?) AND estado = 'aplicada' AND "
+              "COALESCE(enviada_ts, creada_ts, '') >= ?",
+          whereArgs: [
+            kTipoOpRegistrarBonoNomina,
+            kTipoOpEliminarBonoNomina,
+            corte,
+          ]);
       rechazadas = await d.query('ops_queue',
           where: "tipo IN (?, ?) AND estado IN "
               "('rechazada', 'necesita_revision')",

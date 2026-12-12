@@ -163,6 +163,50 @@ class NominaPrecalc {
       '${_canonNum(monto)}:${_canonStr(pagadoHasta)}:${_canonFlag(anulado)}:'
       '${_canonFlag(anulada)}:${_canonFlag(eliminado)}:${_canonStr(estado)}';
 
+  /// 1.49 (A9b-19): orden de las tuplas del RESPALDO igual al
+  /// de la ruta SQL (`ORDER BY id` numérico). El `sort()`
+  /// lexicográfico anterior ordenaba '10:…' antes que '2:…':
+  /// la misma data daba huella distinta según la ruta. Las
+  /// tuplas empiezan por el id canónico (ver _tuplaPago /
+  /// _tuplaCliente); ids no numéricos van al final, en orden
+  /// de texto entre ellos, y el orden previo se conserva en
+  /// empates (sort estable simulado por índice).
+  static void _ordenarPorIdNumerico(List<String> partes) {
+    final decoradas = <(int, int?, String)>[
+      for (var i = 0; i < partes.length; i++)
+        (
+          i,
+          int.tryParse(partes[i].split(':').first),
+          partes[i],
+        ),
+    ];
+    decoradas.sort((a, b) {
+      final na = a.$2, nb = b.$2;
+      if (na != null && nb != null && na != nb) return na.compareTo(nb);
+      if (na != null && nb == null) return -1;
+      if (na == null && nb != null) return 1;
+      if (na == null && nb == null) {
+        final c = a.$3.compareTo(b.$3);
+        if (c != 0) return c;
+      }
+      return a.$1.compareTo(b.$1);
+    });
+    for (var i = 0; i < partes.length; i++) {
+      partes[i] = decoradas[i].$3;
+    }
+  }
+
+  /// 1.49 (A9b-08): composición ÚNICA de la huella a partir
+  /// de las tuplas (prefijo + conteo + FNV): _huellaPagosNegocio
+  /// y _huellaClientes duplicaban consulta-tuplas-orden-hash;
+  /// la consulta y las tuplas son propias de cada tabla, la
+  /// composición y el orden del respaldo son esta sola pieza.
+  static String _huellaDePartes(
+      String prefijo, List<String> partes, {bool ordenarRespaldo = false}) {
+    if (ordenarRespaldo) _ordenarPorIdNumerico(partes);
+    return '$prefijo${partes.length}:${_fnv1a64DePartes(partes)}';
+  }
+
   static String _tuplaCliente({
     required dynamic id,
     required dynamic estado,
@@ -208,7 +252,7 @@ class NominaPrecalc {
             estado: r['estado'],
           ),
       ];
-      return 'p${partes.length}:${_fnv1a64DePartes(partes)}';
+      return _huellaDePartes('p', partes);
     } catch (_) {
       // Sin JSON1 (no esperado: media app lo usa): decodificar
       // y armar LAS MISMAS tuplas — la huella no cambia de
@@ -231,8 +275,7 @@ class NominaPrecalc {
             estado: p['estado'],
           ),
       ];
-      partes.sort();
-      return 'p${partes.length}:${_fnv1a64DePartes(partes)}';
+      return _huellaDePartes('p', partes, ordenarRespaldo: true);
     }
   }
 
@@ -256,7 +299,7 @@ class NominaPrecalc {
             cuentaCasa: r['casa'],
           ),
       ];
-      return 'c${partes.length}:${_fnv1a64DePartes(partes)}';
+      return _huellaDePartes('c', partes);
     } catch (_) {
       final espejo = await LocalDb.instance.allMirror('clientes');
       final partes = <String>[
@@ -268,8 +311,7 @@ class NominaPrecalc {
             cuentaCasa: c['cuenta_casa'],
           ),
       ];
-      partes.sort();
-      return 'c${partes.length}:${_fnv1a64DePartes(partes)}';
+      return _huellaDePartes('c', partes, ordenarRespaldo: true);
     }
   }
 

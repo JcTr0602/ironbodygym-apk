@@ -19,6 +19,7 @@ import '../auth.dart';
 import '../errores_sync.dart';
 import '../localdb.dart';
 import '../tiempo.dart';
+import '../turno_service.dart';
 import '../turnos_resolucion.dart';
 import 'app_bar.dart';
 import 'componentes.dart';
@@ -175,20 +176,8 @@ class _CalendarioTurnosScreenState extends State<CalendarioTurnosScreen> {
     setState(() => _guardando = true);
     try {
       final podadas = podarExcepciones(_excepciones);
-      final mapa = <String, dynamic>{
-        for (final e in podadas.entries)
-          e.key: {
-            for (final f in e.value.entries) f.key: f.value,
-          },
-      };
-      await LocalDb.instance.queueOp(
-        opUuid: const Uuid().v4(),
-        tipo: 'ajuste',
-        payload: {'clave': 'horario_excepciones', 'valor': mapa},
-      );
-      final aj = await LocalDb.instance.getAjustes();
-      aj['horario_excepciones'] = mapa;
-      await LocalDb.instance.setAjustes(aj);
+      // La escritura ÚNICA de excepciones (A9d-08).
+      await persistirExcepcionesTurnos(podadas);
       _excepciones = podadas;
       if (mounted) {
         mostrarSnack(context, 'Excepciones guardadas', significado: SignificadoChip.exito);
@@ -365,6 +354,10 @@ class _CalendarioTurnosScreenState extends State<CalendarioTurnosScreen> {
       );
     }
     final hoy = ahoraHabana();
+    // 1.49 (A9d-05): los nombres de la leyenda se resuelven
+    // UNA vez por build (antes dos recorridos completos
+    // del patrón y las excepciones: la guarda y el bucle).
+    final nombresCalendario = _nombresEnCalendario();
     final primero = DateTime(_mes.year, _mes.month, 1);
     final diasEnMes = DateTime(_mes.year, _mes.month + 1, 0).day;
     final offset = primero.weekday - 1; // lunes = 0
@@ -422,13 +415,13 @@ class _CalendarioTurnosScreenState extends State<CalendarioTurnosScreen> {
                 ),
                 // F3-21: leyenda de colores por entrenador
                 // (antes había que adivinarlos celda a celda).
-                if (_nombresEnCalendario().isNotEmpty) ...[
+                if (nombresCalendario.isNotEmpty) ...[
                   const SizedBox(height: AppEspacio.sm),
                   Wrap(
                     spacing: AppEspacio.md,
                     runSpacing: AppEspacio.xs,
                     children: [
-                      for (final n in _nombresEnCalendario())
+                      for (final n in nombresCalendario)
                         Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [

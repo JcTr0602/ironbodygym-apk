@@ -76,7 +76,10 @@ class FotoInvitadosInicio {
   final List<ReportePlus>? vencidos;
   final bool vencidosSinVerificar;
 
-  const FotoInvitadosInicio({
+  // Sin const desde A9c-05: la foto memoriza su última
+  // derivación de vencidos recientes (campos de caché
+  // mutables abajo); ningún llamador la construía const.
+  FotoInvitadosInicio({
     this.resumen,
     this.resumenDeFoto = false,
     this.resumenSinVerificar = false,
@@ -102,8 +105,29 @@ class FotoInvitadosInicio {
 
   /// F21: vencidos de los últimos 7 días (los de la línea
   /// plegada); sin lectura no hay línea (no se inventa).
-  List<ReportePlus> vencidosRecientes(DateTime ahora) =>
-      vencidos == null ? const [] : vencidosRecientesPlus(vencidos!, ahora);
+  // 1.49 (A9c-05): memorizado por (lista, instante): la
+  // tarjeta pide los vencidos recientes varias veces en
+  // el mismo build con el mismo ahora (todoEnCeroVerificado
+  // y los segmentos plegados).
+  List<ReportePlus>? _vencRecCache;
+  List<ReportePlus>? _vencRecCacheDe;
+  DateTime? _vencRecCacheAhora;
+
+  List<ReportePlus> vencidosRecientes(DateTime ahora) {
+    final v = vencidos;
+    if (v == null) return const [];
+    final cache = _vencRecCache;
+    if (cache != null &&
+        identical(_vencRecCacheDe, v) &&
+        _vencRecCacheAhora == ahora) {
+      return cache;
+    }
+    final res = vencidosRecientesPlus(v, ahora);
+    _vencRecCache = res;
+    _vencRecCacheDe = v;
+    _vencRecCacheAhora = ahora;
+    return res;
+  }
 
   /// ND7: todo en cero VERIFICADO — resumen leído, reportes
   /// leídos, vencidos leídos y ninguna cifra (ni la línea

@@ -104,6 +104,27 @@ class NominaScreen extends StatefulWidget {
   State<NominaScreen> createState() => _NominaScreenState();
 }
 
+/// 1.49 (A9e-04): el tipo del desglose por entrenador,
+/// nombrado para poder memorizarlo entre builds.
+typedef DesgloseEntrenadorNomina = ({
+  double base,
+  double bono,
+  double comision,
+  int dosis,
+  double adelantos,
+  double deuda,
+  double total,
+  ({
+    double? base,
+    double? tarifa,
+    double bonos,
+    double comisiones,
+    double adelantos,
+    double deudaEntrante,
+    double? neto,
+  })? foto,
+});
+
 class _NominaScreenState extends State<NominaScreen> {
   bool _cargando = true;
   // (1.36 H-A2 136-802) triestado de carga: el fallo se pinta
@@ -158,14 +179,14 @@ class _NominaScreenState extends State<NominaScreen> {
   /// datos del viejo.
   String get _prefVigente => _prefCargado.isNotEmpty
       ? _prefCargado
-      : hoyHabanaIso().substring(0, 7);
+      : NominaCalc.prefMesActual();
 
   /// 1.41 (G41): ¿el mes cargado es el mes en curso?
   bool get _esMesActual =>
-      _prefVigente == hoyHabanaIso().substring(0, 7);
+      _prefVigente == NominaCalc.prefMesActual();
 
   bool get _esMesPasado =>
-      _prefVigente.compareTo(hoyHabanaIso().substring(0, 7)) < 0;
+      _prefVigente.compareTo(NominaCalc.prefMesActual()) < 0;
 
   /// ¿Están liquidados TODOS los entrenadores en el mes
   /// cargado? El mapa de liquidadas de la foto trae a
@@ -281,14 +302,20 @@ class _NominaScreenState extends State<NominaScreen> {
   /// si la lectura FALLA: «no se pudo comprobar» jamás se
   /// convierte en «cero pendientes» (GES-204 A-07).
   Future<int?> _contarVentasSinSubir(
-      ({String id, int? telegramId, String nombre}) persona) async {
+      ({String id, int? telegramId, String nombre}) persona,
+      {List<Map<String, dynamic>>? espejoPre,
+      List<Map<String, dynamic>>? opsPre}) async {
     final tidPersona = persona.telegramId;
     if (tidPersona == null) return 0;
     try {
-      final espejoVentas =
+      // 1.49 (A9e-02): la carga precarga espejo y cola UNA
+      // vez y los pasa (antes se releían enteros por cada
+      // persona del bucle). Sin precarga (el diálogo de
+      // liquidar) se leen frescos, como siempre.
+      final espejoVentas = espejoPre ??
           await LocalDb.instance.allMirror('servicio_ventas');
       return servicios_lib.ventasEnColaDeEntrenador(
-        ops: await servicios_lib.opsPendientesServicios(),
+        ops: opsPre ?? await servicios_lib.opsPendientesServicios(),
         uuidsEspejo: {
           for (final v in espejoVentas) '${v['op_uuid'] ?? ''}',
         },
@@ -332,7 +359,7 @@ class _NominaScreenState extends State<NominaScreen> {
     // de otro mes.
     final pref = _prefSel.isNotEmpty
         ? _prefSel
-        : hoyHabanaIso().substring(0, 7); // YYYY-MM
+        : NominaCalc.prefMesActual(); // YYYY-MM
     _prefCargado = pref;
     // Misma fuente que "Pagos realizados": clientes únicos con pago
     // este mes. v1.4.0: cálculo compartido en NominaCalc (lo usan
@@ -360,6 +387,10 @@ class _NominaScreenState extends State<NominaScreen> {
           'No se pudo leer el conteo de clientes que pagaron '
           'el mes.');
     }
+    // 1.49 (A9e-03): la generación se comprueba TAMBIÉN
+    // entre awaits, no solo al final: una carga vieja no
+    // sigue componiendo fotos que nadie va a pintar.
+    if (!mounted || gen != _genCarga) return;
     if (mounted) {
       // La pantalla pudo cerrarse durante los awaits que
       // siguen: la guarda previa al setState está más abajo
@@ -380,6 +411,8 @@ class _NominaScreenState extends State<NominaScreen> {
       // conteo del pre-cálculo y el estado de la UI; los bonos
       // llegan de leerBonosMesConMigracion (arriba).
       final foto = await fotoNominaMes(pref);
+      // A9e-03: chequeo intermedio tras la foto del mes.
+      if (!mounted || gen != _genCarga) return;
       // 1.32 (H-DIN-1, cerrojo (b)): la foto de liquidación de
       // cada entrenador liquidado (espejo u op local), leída
       // con la carga para que la tarjeta pinte las cifras
@@ -413,8 +446,23 @@ class _NominaScreenState extends State<NominaScreen> {
       // no solo el diálogo de liquidar). Un fallo de lectura
       // queda null: «no comprobado», nunca cero.
       final ventasSinSubir = <String, int?>{};
+      // A9e-02: espejo y cola se leen una sola vez para
+      // todas las personas (un fallo deja cada conteo en
+      // su lectura propia, que devuelve null al fallar).
+      List<Map<String, dynamic>>? espejoVentasPre;
+      List<Map<String, dynamic>>? opsServiciosPre;
+      try {
+        espejoVentasPre =
+            await LocalDb.instance.allMirror('servicio_ventas');
+        opsServiciosPre =
+            await servicios_lib.opsPendientesServicios();
+      } catch (_) {
+        espejoVentasPre = null;
+        opsServiciosPre = null;
+      }
       for (final e in foto.personas.entries) {
-        ventasSinSubir[e.key] = await _contarVentasSinSubir(e.value);
+        ventasSinSubir[e.key] = await _contarVentasSinSubir(e.value,
+            espejoPre: espejoVentasPre, opsPre: opsServiciosPre);
       }
       // 1.41 (G41): el conteo del banner de solicitudes
       // (solo dueño; el espejo es la misma fuente que la
@@ -448,7 +496,7 @@ class _NominaScreenState extends State<NominaScreen> {
       // La puerta del cierre apunta al mes que se estaría
       // cerrando: el seleccionado si es pasado; si se está
       // en el mes en curso, el anterior (el cerrable).
-      final prefCierre = pref == hoyHabanaIso().substring(0, 7)
+      final prefCierre = pref == NominaCalc.prefMesActual()
           ? cierre_logica.prefMesAnterior()
           : pref;
       ({int verificados, int total})? cierreProgreso;
@@ -527,7 +575,7 @@ class _NominaScreenState extends State<NominaScreen> {
     // reloj.)
     final prefFoto = _prefCargado.isNotEmpty
         ? _prefCargado
-        : hoyHabanaIso().substring(0, 7);
+        : NominaCalc.prefMesActual();
     for (final ent in ['duany', 'gabriel']) {
       final persona = _personasAdelantos[ent];
       if (persona == null) continue;
@@ -662,8 +710,16 @@ class _NominaScreenState extends State<NominaScreen> {
                             .findRenderObject() as RenderRepaintBoundary;
                         final imagen =
                             await boundary.toImage(pixelRatio: 3.0);
-                        final datos = await imagen.toByteData(
-                            format: ui.ImageByteFormat.png);
+                        // 1.49 (A9e-11): dispose de la imagen
+                        // nativa y limpieza del PNG temporal
+                        // tras compartir (antes ambos quedaban:
+                        // la imagen sin liberar y un
+                        // cierre_nomina_*.png por foto en el
+                        // directorio temporal para siempre).
+                        final datos = await imagen
+                            .toByteData(
+                                format: ui.ImageByteFormat.png)
+                            .whenComplete(imagen.dispose);
                         // R5-M8-5: PNG nulo = error visible,
                         // no retorno mudo.
                         if (datos == null) throw 'sin imagen';
@@ -673,7 +729,8 @@ class _NominaScreenState extends State<NominaScreen> {
                                 '$prefFoto'
                                 '${solo == null ? '' : '_$solo'}.png')
                             .writeAsBytes(datos.buffer.asUint8List());
-                        await Share.shareXFiles([XFile(f.path)],
+                        try {
+                          await Share.shareXFiles([XFile(f.path)],
                             text: solo == null
                                 ? 'Cierre de nómina · $mesEtiqueta · '
                                     'Iron Body Gym\n'
@@ -685,6 +742,11 @@ class _NominaScreenState extends State<NominaScreen> {
                                     '${filas.first.nombre} · '
                                     '$mesEtiqueta · Iron Body Gym\n'
                                     '$lineaMensajeAutomatico');
+                        } finally {
+                          try {
+                            await f.delete();
+                          } catch (_) {}
+                        }
                       } catch (_) {
                         mostrarSnackEnMessenger(messengerFoto,
                             'No se pudo compartir la imagen',
@@ -953,24 +1015,9 @@ class _NominaScreenState extends State<NominaScreen> {
     }
   }
 
-  String _nombreMes(int m) {
-    const meses = [
-      '',
-      'enero',
-      'febrero',
-      'marzo',
-      'abril',
-      'mayo',
-      'junio',
-      'julio',
-      'agosto',
-      'septiembre',
-      'octubre',
-      'noviembre',
-      'diciembre'
-    ];
-    return (m >= 1 && m <= 12) ? meses[m] : '';
-  }
+  // 1.49 (A9e-08): la lista de meses es la compartida
+  // de tiempo.dart (nombreMesEs), no una copia local.
+  String _nombreMes(int m) => nombreMesEs(m);
 
   /// Claves de entrenador que esta sesión ve en la
   /// nómina: el dueño, las dos; el entrenador, solo la
@@ -1007,7 +1054,7 @@ class _NominaScreenState extends State<NominaScreen> {
         Expanded(
           child: SelectorMes(
             pref: _prefVigente,
-            prefMaximo: hoyHabanaIso().substring(0, 7),
+            prefMaximo: NominaCalc.prefMesActual(),
             onCambio: (nuevo) {
               if (nuevo == _prefVigente) return;
               setState(() {
@@ -1043,24 +1090,42 @@ class _NominaScreenState extends State<NominaScreen> {
   /// cifras CONGELADAS con las que se pagó, no el
   /// cálculo vivo; foto sin importes (fila legada con
   /// NULLs) → cálculo vivo, como manda N-5.
-  ({
-    double base,
-    double bono,
-    double comision,
-    int dosis,
-    double adelantos,
-    double deuda,
-    double total,
-    ({
-      double? base,
-      double? tarifa,
-      double bonos,
-      double comisiones,
-      double adelantos,
-      double deudaEntrante,
-      double? neto,
-    })? foto,
-  }) _desgloseEntrenador(String ent, double base) {
+  // 1.49 (A9e-04): el desglose se memoriza por
+  // (entrenador, base) mientras no cambien los insumos
+  // de la carga: la banda, las tarjetas y los totales lo
+  // pedían varias veces por build, re-ejecutando
+  // filaViva en cada llamada.
+  final Map<(String, double), DesgloseEntrenadorNomina>
+      _desgloseCache = {};
+  List<Object?>? _desgloseInsumos;
+
+  DesgloseEntrenadorNomina _desgloseEntrenador(
+      String ent, double base) {
+    final insumos = <Object?>[
+      _comisionDosis,
+      _libroMes,
+      _nominaLiquidadaMes,
+      _fotosLiquidadas,
+      _bonos,
+    ];
+    final previos = _desgloseInsumos;
+    if (previos == null ||
+        insumos.length != previos.length ||
+        insumos.asMap().entries.any(
+            (e) => !identical(e.value, previos[e.key]))) {
+      _desgloseCache.clear();
+      _desgloseInsumos = insumos;
+    }
+    final clave = (ent, base);
+    final enCache = _desgloseCache[clave];
+    if (enCache != null) return enCache;
+    final res = _calcularDesgloseEntrenador(ent, base);
+    _desgloseCache[clave] = res;
+    return res;
+  }
+
+  DesgloseEntrenadorNomina _calcularDesgloseEntrenador(
+      String ent, double base) {
     // 'mi' solo como respaldo si el username no es de un
     // entrenador conocido: en ese caso únicamente los
     // bonos generales ('ambos'), contados UNA sola vez

@@ -197,10 +197,10 @@ class _MiTurnoScreenState extends State<MiTurnoScreen> {
     // detallePendiente (su cuarta lista, con el mismo filtro);
     // aquí solo se anotan sus uuids para el cruce de la cola.
     final sup = pSup;
-    for (final v in sup) {
-      final u = '${v['op_uuid'] ?? ''}'.trim();
-      if (u.isNotEmpty) uuidsEspejo.add(u);
-    }
+    // 1.49 (A9d-14): los uuids de suplementos YA entran en
+    // uuidsEspejo por la comprensión de arriba (pSup es una
+    // de sus fuentes): el bucle que los re-añadía era
+    // trabajo repetido sin efecto.
     // 1.22 T-02: arrastre vigente (liquidación parcial CUP) con
     // su fecha: entra como línea del desglose por día.
     var arrastreCup = 0.0;
@@ -1241,7 +1241,41 @@ class _MiTurnoScreenState extends State<MiTurnoScreen> {
   /// Pendiente agrupado por día (para el detalle).
   /// 1.15-turnos (#9): antes solo sumaba mensuales y diarios; ahora
   /// cubre servicios, suplementos, adelantos (restan) y ops en cola.
+  // 1.49 (A9d-04): el pendiente por día se memoriza por
+  // las listas pendientes cargadas (antes el getter
+  // re-agrupaba las seis listas en cada lectura y el
+  // build lo lee dos veces: la guarda y el bucle).
+  Map<String, double>? _pendPorDiaCache;
+  List<Object?>? _pendPorDiaInsumos;
+
   Map<String, double> get _pendPorDia {
+    final insumos = <Object?>[
+      _pendMens,
+      _pendDiarios,
+      _pendServicios,
+      _pendSuplementos,
+      _pendAdelantos,
+      _pendOps,
+    ];
+    final cache = _pendPorDiaCache;
+    final previos = _pendPorDiaInsumos;
+    if (cache != null && previos != null) {
+      var iguales = true;
+      for (var i = 0; i < insumos.length; i++) {
+        if (!identical(insumos[i], previos[i])) {
+          iguales = false;
+          break;
+        }
+      }
+      if (iguales) return cache;
+    }
+    final m = _calcularPendPorDia();
+    _pendPorDiaCache = m;
+    _pendPorDiaInsumos = insumos;
+    return m;
+  }
+
+  Map<String, double> _calcularPendPorDia() {
     final m = <String, double>{};
     void suma(String? f, double v) {
       final d = (f ?? '').length >= 10 ? f!.substring(0, 10) : '—';

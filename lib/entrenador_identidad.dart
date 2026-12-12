@@ -80,47 +80,63 @@ bool filaEsDelEntrenador(
 }
 
 /// La meta usuarios_apk decodificada (lista de mapas).
+/// 1.49 (A9b-07): decodificación ÚNICA de la meta, en dos
+/// modos: tolerante (salta las filas que no son mapa: el
+/// de [usuariosApk]) y estricto (cualquier fila rara o
+/// JSON que no sea lista LANZA: el de la foto de nómina,
+/// que debe señalar el fallo en vez de degradar).
+List<Map<String, dynamic>> decodificarUsuariosApk(String? raw,
+    {bool estricto = false}) {
+  if (raw == null || raw.isEmpty) return const [];
+  final dec = jsonDecode(raw);
+  if (estricto) {
+    return [
+      for (final u in dec as List)
+        Map<String, dynamic>.from(u as Map),
+    ];
+  }
+  if (dec is! List) return const [];
+  // 1.28 (M5-A5/R3M5-H06): degradación FILA a fila —
+  // un elemento que no sea mapa se salta; antes, el
+  // cast reventaba y el catch global devolvía la
+  // lista ENTERA vacía (todos los entrenadores sin
+  // nombre ni telegram para la pantalla que leyera).
+  return [
+    for (final u in dec)
+      if (u is Map) Map<String, dynamic>.from(u),
+  ];
+}
+
 Future<List<Map<String, dynamic>>> usuariosApk() async {
   try {
-    final raw = await LocalDb.instance.getMeta('usuarios_apk');
-    if (raw == null || raw.isEmpty) return const [];
-    final dec = jsonDecode(raw);
-    if (dec is! List) return const [];
-    // 1.28 (M5-A5/R3M5-H06): degradación FILA a fila —
-    // un elemento que no sea mapa se salta; antes, el
-    // cast reventaba y el catch global devolvía la
-    // lista ENTERA vacía (todos los entrenadores sin
-    // nombre ni telegram para la pantalla que leyera).
-    return [
-      for (final u in dec)
-        if (u is Map) Map<String, dynamic>.from(u),
-    ];
+    return decodificarUsuariosApk(
+        await LocalDb.instance.getMeta('usuarios_apk'));
   } catch (_) {
     return const [];
   }
 }
 
+/// Como [usuariosApk] pero SIN red de seguridad: un fallo
+/// de lectura o de parseo se propaga (la ausencia de la
+/// meta sigue devolviendo lista vacía). Para llamadores
+/// que deben SEÑALAR el fallo (la foto de nómina, M5-02).
+Future<List<Map<String, dynamic>>> usuariosApkEstricto() async {
+  return decodificarUsuariosApk(
+      await LocalDb.instance.getMeta('usuarios_apk'),
+      estricto: true);
+}
+
 /// telegram_id → nombre visible canónico, desde el
 /// meta usuarios_apk.
 Future<Map<int, String>> nombresCanonEntrenadores() async {
+  // 1.49 (A9b-07): sobre la decodificación compartida de
+  // [usuariosApk] (antes re-decodificaba la meta entera).
   final out = <int, String>{};
-  try {
-    final raw = await LocalDb.instance.getMeta('usuarios_apk');
-    if (raw != null && raw.isNotEmpty) {
-      final dec = jsonDecode(raw);
-      if (dec is! List) return out;
-      // 1.28 (M5-A5): misma degradación fila a fila que
-      // usuariosApk (el cast `u as Map` tumbaba el mapa
-      // entero ante una sola fila rara).
-      for (final u in dec) {
-        if (u is! Map) continue;
-        final m = Map<String, dynamic>.from(u);
-        final tid = LocalDb.normalizarTelegramId(m['telegram_id']);
-        final nom = '${m['nombre'] ?? ''}'.trim();
-        if (tid != null && nom.isNotEmpty) out[tid] = nom;
-      }
-    }
-  } catch (_) {}
+  for (final m in await usuariosApk()) {
+    final tid = LocalDb.normalizarTelegramId(m['telegram_id']);
+    final nom = '${m['nombre'] ?? ''}'.trim();
+    if (tid != null && nom.isNotEmpty) out[tid] = nom;
+  }
   return out;
 }
 

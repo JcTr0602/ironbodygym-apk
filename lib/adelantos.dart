@@ -316,9 +316,16 @@ class AdelantosService {
                     telegramId))
           a,
     ];
-    final anulacionesPendientes = <int>{};
-    final correccionesPendientes =
-        <int, Map<String, dynamic>>{};
+    // 1.49 (A9a-10): anulaciones y correcciones en cola salen
+    // de overlayAdelantosEnCola (la construcción compartida
+    // de este archivo: misma decodificación, último payload
+    // manda en correcciones, ids tolerantes) en vez de
+    // re-decodificarlas aquí; este bucle solo añade los
+    // registrar_adelanto provisionales.
+    final opsLectura = await _db.pendingOpsLectura();
+    final overlay = overlayAdelantosEnCola(opsLectura);
+    final anulacionesPendientes = overlay.anuladosEnCola;
+    final correccionesPendientes = overlay.correcciones;
     // 1.49 (A9a-01): las fuentes de «mes liquidado» se leen
     // UNA vez para todas las estimaciones de esta pasada
     // (antes cada provisional pagaba espejo + cola + ops del
@@ -327,19 +334,12 @@ class AdelantosService {
     final espejoLiq = await _db.allMirror('nomina_liquidada');
     final opsPendientesLiq = await _db.pendingOps();
     final opsLiquidarLiq = await _db.opsDeTipo('liquidar_nomina');
-    for (final op in await _db.pendingOpsLectura()) {
+    for (final op in opsLectura) {
+      if (op['tipo'] != 'registrar_adelanto') continue;
       try {
         final p = jsonDecode(op['payload'] as String)
             as Map<String, dynamic>;
-        if (op['tipo'] == 'anular_adelanto') {
-          final id = SyncEngine.enteroTolerante(p['adelanto_id']);
-          if (id != null) anulacionesPendientes.add(id);
-        } else if (op['tipo'] == 'corregir_origen_adelanto') {
-          // Argón Dinero #5: la fila muestra el origen EFECTIVO
-          // y la marca que bloquea una segunda corrección.
-          final id = SyncEngine.enteroTolerante(p['adelanto_id']);
-          if (id != null) correccionesPendientes[id] = p;
-        } else if (op['tipo'] == 'registrar_adelanto' &&
+        if ('${p['entrenador']}' == entrenadorId &&
             '${p['entrenador']}' == entrenadorId &&
             !uuidsEspejo.contains('${op['op_uuid']}')) {
           filas.add({
@@ -443,9 +443,7 @@ class AdelantosService {
     // el telegram_id como `entrenador`). Se compara por ambas
     // columnas, en espejo y en ops pendientes.
     bool coincide(Map<String, dynamic> fila) =>
-        '${fila['mes']}' == mes &&
-        ('${fila['entrenador']}' == entrenadorId ||
-            '${fila['entrenador_telegram_id']}' == entrenadorId);
+        _coincideMesEntrenadorTexto(fila, mes, entrenadorId);
     for (final l in espejo) {
       if (coincide(l)) return true;
     }
@@ -509,9 +507,7 @@ class AdelantosService {
   Future<EstadoLiquidacionNomina> estadoLiquidacionNomina(
       String mes, String entrenadorId) async {
     bool coincide(Map<String, dynamic> fila) =>
-        '${fila['mes']}' == mes &&
-        ('${fila['entrenador']}' == entrenadorId ||
-            '${fila['entrenador_telegram_id']}' == entrenadorId);
+        _coincideMesEntrenadorTexto(fila, mes, entrenadorId);
     var enEspejo = false;
     for (final l in await _db.allMirror('nomina_liquidada')) {
       if (coincide(l)) {
@@ -767,6 +763,20 @@ class AdelantosService {
         if (deudaEntrante != null) 'deuda_entrante': deudaEntrante,
       });
   }
+
+  /// 1.49 (A9a-09): coincidencia mes/entrenador en modo
+  /// TEXTO, ÚNICA definición: la que usaban las clausuras
+  /// idénticas de _liquidadaEnFuentes y de
+  /// estadoLiquidacionNomina (comparación de texto cruda
+  /// contra entrenador y entrenador_telegram_id, SIN
+  /// normalizar). No confundir con [_coincideEntrenador],
+  /// que normaliza el telegram_id y lo compara como entero:
+  /// ese modo legado por texto se preserva tal cual.
+  static bool _coincideMesEntrenadorTexto(
+          Map<String, dynamic> fila, String mes, String entrenadorId) =>
+      '${fila['mes']}' == mes &&
+      ('${fila['entrenador']}' == entrenadorId ||
+          '${fila['entrenador_telegram_id']}' == entrenadorId);
 
   /// T22 (1.20): coincidencia de una fila de nómina (espejo u
   /// op) con un entrenador, por id APK o por telegram_id.
