@@ -698,29 +698,18 @@ class _PagoDiarioScreenState extends State<PagoDiarioScreen> {
   /// 1.36 H-B2 (136-623): edición directa de la cantidad
   /// del stepper (teclear en vez de pulsar + N veces).
   Future<void> _editarCantidadDirecta() async {
-    final ctrl =
-        TextEditingController(text: '$_cantidad');
+    // 1.49 (A5b-22): el diálogo es un StatefulWidget DUEÑO de
+    // su controlador (patrón de la casa, como
+    // _DialogoEditarDiario): antes el controlador se creaba
+    // aquí y se disponía nada más resolver el showDialog, con
+    // la animación de salida aún reconstruyendo el campo
+    // («usado tras dispose»). El comportamiento visible es el
+    // mismo: mismo título, campo y resultado.
     final n = await showDialog<int>(
       context: context,
-      builder: (ctx) => DialogoApp(
-        titulo: 'Cantidad de pagos',
-        contenido: CampoTexto(
-          controller: ctrl,
-          etiqueta: 'Cantidad',
-          teclado: TextInputType.number,
-        ),
-        acciones: [
-          TextButton(
-              onPressed: () => Navigator.pop(ctx),
-              child: const Text('Cancelar')),
-          ElevatedButton(
-              onPressed: () => Navigator.pop(
-                  ctx, int.tryParse(ctrl.text.trim())),
-              child: const Text('Fijar')),
-        ],
-      ),
+      builder: (ctx) =>
+          _DialogoCantidadDirecta(inicial: '$_cantidad'),
     );
-    ctrl.dispose();
     if (n != null && n >= 1 && mounted) {
       setState(() => _cantidad = n);
     }
@@ -1346,6 +1335,58 @@ class _PagoDiarioScreenState extends State<PagoDiarioScreen> {
 /// solo «Cantidad» y «Nota». Muestra también el turno y el
 /// precio por pago DEL REGISTRO (no la tarifa vigente).
 /// Devuelve los textos ya capturados al hacer pop.
+
+/// 1.49 (A5b-22): diálogo de edición directa de la cantidad,
+/// dueño de su controlador (lo dispone en dispose(), tras la
+/// animación de salida, no al resolver el showDialog).
+class _DialogoCantidadDirecta extends StatefulWidget {
+  const _DialogoCantidadDirecta({required this.inicial});
+
+  final String inicial;
+
+  @override
+  State<_DialogoCantidadDirecta> createState() =>
+      _DialogoCantidadDirectaState();
+}
+
+class _DialogoCantidadDirectaState
+    extends State<_DialogoCantidadDirecta> {
+  late final TextEditingController _ctrl;
+
+  @override
+  void initState() {
+    super.initState();
+    _ctrl = TextEditingController(text: widget.inicial);
+  }
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return DialogoApp(
+      titulo: 'Cantidad de pagos',
+      contenido: CampoTexto(
+        controller: _ctrl,
+        etiqueta: 'Cantidad',
+        teclado: TextInputType.number,
+      ),
+      acciones: [
+        TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Cancelar')),
+        ElevatedButton(
+            onPressed: () => Navigator.pop(
+                context, int.tryParse(_ctrl.text.trim())),
+            child: const Text('Fijar')),
+      ],
+    );
+  }
+}
+
 class _DialogoEditarDiario extends StatefulWidget {
   final String cantidadIni;
   final String notaIni;
