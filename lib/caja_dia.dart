@@ -139,7 +139,12 @@ class FotoCajaDia {
     totalesCajaDia(List<MovimientoCajaDia> movimientos) {
   var efCup = 0.0, trCup = 0.0, efUsd = 0.0, trUsd = 0.0;
   for (final m in movimientos) {
-    if (m.moneda == 'USD') {
+    // DIN2-3-05: la moneda se juzga con el normalizador
+    // canónico (LocalDb.monedaDe: solo 'USD' —en cualquier
+    // capitalización— es USD; el resto, CUP), no con la
+    // comparación exacta que mandaba un 'usd' a CUP... y
+    // un 'USD ' con espacio también.
+    if (LocalDb.monedaDe({'moneda': m.moneda}) == 'USD') {
       if (m.metodo == 'transferencia') {
         trUsd += m.monto;
       } else {
@@ -193,10 +198,16 @@ List<MovimientoCajaDia> fusionarMovimientosCajaDia({
   ];
 }
 
+/// DIN2-3-05 (1.49): el método se resuelve con la regla
+/// CANÓNICA de la casa (la de [esPagoDiarioEfectivo] en el
+/// espejo): ausente o 'efectivo' → efectivo; CUALQUIER
+/// otro texto → transferencia. La versión anterior solo
+/// reconocía 'transferencia' y un valor desconocido
+/// ('tarjeta') caía a EFECTIVO en la cola mientras el
+/// espejo lo leía transferencia: la misma fila cambiaba
+/// de cubo al sincronizar.
 String _metodoDe(Map<String, dynamic> f) =>
-    '${f['metodo'] ?? 'efectivo'}'.trim().toLowerCase() == 'transferencia'
-        ? 'transferencia'
-        : 'efectivo';
+    esPagoDiarioEfectivo(f) ? 'efectivo' : 'transferencia';
 
 /// DIN2-3-02 (1.49) PURO: ¿esta op de la cola se valora
 /// con la tarifa VIGENTE por no traer su importe
