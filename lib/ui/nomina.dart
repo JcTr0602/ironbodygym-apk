@@ -662,8 +662,16 @@ class _NominaScreenState extends State<NominaScreen> {
                             .findRenderObject() as RenderRepaintBoundary;
                         final imagen =
                             await boundary.toImage(pixelRatio: 3.0);
-                        final datos = await imagen.toByteData(
-                            format: ui.ImageByteFormat.png);
+                        // 1.49 (A9e-11): dispose de la imagen
+                        // nativa y limpieza del PNG temporal
+                        // tras compartir (antes ambos quedaban:
+                        // la imagen sin liberar y un
+                        // cierre_nomina_*.png por foto en el
+                        // directorio temporal para siempre).
+                        final datos = await imagen
+                            .toByteData(
+                                format: ui.ImageByteFormat.png)
+                            .whenComplete(imagen.dispose);
                         // R5-M8-5: PNG nulo = error visible,
                         // no retorno mudo.
                         if (datos == null) throw 'sin imagen';
@@ -673,7 +681,8 @@ class _NominaScreenState extends State<NominaScreen> {
                                 '$prefFoto'
                                 '${solo == null ? '' : '_$solo'}.png')
                             .writeAsBytes(datos.buffer.asUint8List());
-                        await Share.shareXFiles([XFile(f.path)],
+                        try {
+                          await Share.shareXFiles([XFile(f.path)],
                             text: solo == null
                                 ? 'Cierre de nómina · $mesEtiqueta · '
                                     'Iron Body Gym\n'
@@ -685,6 +694,11 @@ class _NominaScreenState extends State<NominaScreen> {
                                     '${filas.first.nombre} · '
                                     '$mesEtiqueta · Iron Body Gym\n'
                                     '$lineaMensajeAutomatico');
+                        } finally {
+                          try {
+                            await f.delete();
+                          } catch (_) {}
+                        }
                       } catch (_) {
                         mostrarSnackEnMessenger(messengerFoto,
                             'No se pudo compartir la imagen',
