@@ -303,9 +303,15 @@ class CacheSeccionesFicha {
   /// Devuelve la instancia cacheada si la versión coincide
   /// (el framework ni visita esa sección); si no, adopta y
   /// devuelve [candidato].
-  Widget obtener(String clave, Object version, Widget candidato) {
+  // 1.49 (A6a-04): el candidato llega como CONSTRUCTOR
+  // perezoso: antes se evaluaba al llamar (Dart evalúa los
+  // argumentos antes de la llamada) y la caché pagaba la
+  // construcción entera aunque sirviera la copia guardada.
+  Widget obtener(
+      String clave, Object version, Widget Function() construir) {
     final previa = _cache[clave];
     if (previa != null && previa.version == version) return previa.widget;
+    final candidato = construir();
     _cache[clave] = (version: version, widget: candidato);
     return candidato;
   }
@@ -751,6 +757,19 @@ class _HojaErrorSyncFichaState extends State<_HojaErrorSyncFicha> {
   }
 }
 
+/// 1.49 (A6a-14): envoltorio TIPADO de la tarjeta
+/// «Marcas en la app»: declara su pestaña (1, Progreso)
+/// como las clases propias, en vez de que
+/// pestanaDeSeccionFicha la adivine buscando el rótulo en
+/// el subárbol. Pinta exactamente a su hijo, sin añadidos.
+class SeccionMarcasAppFicha extends StatelessWidget {
+  final Widget hijo;
+  const SeccionMarcasAppFicha({super.key, required this.hijo});
+
+  @override
+  Widget build(BuildContext context) => hijo;
+}
+
 int pestanaDeSeccionFicha(Widget w) {
   // 1.36 FICHA (136-194): reparto EXPLÍCITO por tipo para
   // toda sección con clase propia, no por caída por
@@ -778,6 +797,10 @@ int pestanaDeSeccionFicha(Widget w) {
   // 1.41 (G41-FICHA): la rama de Resumen360Ficha se
   // retira con la clase (la banda muere; sus agregados
   // viven como líneas dentro de TarjetaHistorialFicha).
+  // 1.49 (A6a-14): Marcas ya se resuelve por TIPO; la
+  // búsqueda por rótulo queda solo como red para una
+  // Tarjeta genérica construida fuera de _seccionesCrudas.
+  if (w is SeccionMarcasAppFicha) return 1;
   if (w is Tarjeta) {
     if (_subarbolDice(w.child, 'Panel del dueño')) return 2;
     if (_subarbolDice(w.child, 'Marcas en la app')) return 1;
@@ -1140,17 +1163,22 @@ class _FichaScreenState extends State<FichaScreen> {
   // precalculados en _cargar (antes se reconstruían, ordenaban
   // y recorrían en CADA build de la ficha).
   List<Map<String, dynamic>> _entradasCache = [];
+  // 1.49 (A6a-03): la lista COMPLETA de pagos de la última
+  // carga (la muestra de 10 vive en _pagos): _cargarInterno
+  // ya la pagó entera (último pago y conciliar la recorren)
+  // y _verHistorialCompleto la reutiliza en vez de repetir
+  // el mismo escaneo de 100000.
+  List<Map<String, dynamic>>? _pagosCompletosCache;
   // E3-F (F-A §1.4): el campo _ultimaMedida (1.25 T57) se
   // retira con su tarjeta — la última medida vive en la
   // tarjeta de Medidas, que abre la pestaña «Progreso».
 
-  // 1.41 (G41-FICHA): metodoTop queda calculado pero ya
-  // no se pinta — el «método preferido» SALE de la ficha
-  // con la muerte de Resumen360Ficha (mezclaba la muestra
-  // de 10 con totales de por vida y, con precios por
-  // método desde el 2026-12-01, inducía a error).
-  ({int n, double total, String metodoTop}) _resumenPagos =
-      (n: 0, total: 0, metodoTop: '');
+  // 1.49 (A6a-09): metodoTop SALE del registro — se
+  // calculaba en cada carga y ningún código lo leía desde
+  // la 1.41 (G41-FICHA: el «método preferido» ya no se
+  // pinta). Quedan n y total, que sí alimentan la línea
+  // «Cuotas (histórico)».
+  ({int n, double total}) _resumenPagos = (n: 0, total: 0);
   // 1.30 FICHA-05: comprado de por vida (suplementos +
   // servicios) para la línea del Resumen 360.
   // 1.41 (G41-FICHA): alimenta la línea «Compras
@@ -1447,6 +1475,7 @@ class _FichaScreenState extends State<FichaScreen> {
     final pagosCompletos =
         await pagosDe(widget.clienteId, limit: 100000);
     final pagos = pagosCompletos.take(10).toList();
+    _pagosCompletosCache = pagosCompletos;
     // 1.25 T14: totales de por vida (sin el recorte de 10).
     final totalesVida = await totalesPagosCliente(widget.clienteId);
     // 1.25 T15: último pago real (la lista viene ordenada
@@ -1500,7 +1529,8 @@ class _FichaScreenState extends State<FichaScreen> {
         'cliente', widget.clienteId,
         soloCompartidas: !AuthService().isAdmin);
     // v1.3.3 (Argón spec 2): ¿ya se regaló este año?
-    final regaloAnio = await _regaloDelAnio(widget.clienteId);
+    final regaloAnio =
+        await _regaloDelAnio(widget.clienteId, filaCliente: c);
     // Argón Clientes #6: deuda de fiado viva (tolerante).
     var fiadoPend = <String, double>{};
     try {
@@ -1540,6 +1570,14 @@ class _FichaScreenState extends State<FichaScreen> {
     // «Sin foto» a quien la tenía registrada en el servidor
     // sin descargar en este teléfono.
     bool? tieneFotoVerificado;
+    // 1.49 (A6a-08): la intención de foto leída para el
+    // verificado se reutiliza en el bloque de foto de esta
+    // misma carga (antes ultimaIntencionFoto se leía dos
+    // veces por apertura). Solo vale si la lectura salió
+    // bien; si falló, el bloque de foto conserva su
+    // reintento acotado de siempre.
+    String? intencionFotoCarga;
+    var intencionFotoCargaOk = false;
     if (c != null) {
       // Semántica de _tieneFoto() con la fila fresca: la
       // intención manda; si no hay intención, manda el
@@ -1551,6 +1589,8 @@ class _FichaScreenState extends State<FichaScreen> {
       try {
         final intencion = await LocalDb.instance
             .ultimaIntencionFoto(widget.clienteId);
+        intencionFotoCarga = intencion;
+        intencionFotoCargaOk = true;
         tieneFotoVerificado = intencion == 'eliminar'
             ? false
             : (intencion == 'poner' || storageOk);
@@ -1657,24 +1697,13 @@ class _FichaScreenState extends State<FichaScreen> {
         // reciente del historial.
         _historialCompleto = false;
         _entradasCache = _construirEntradas();
-        final pagosReales =
-            _pagos.where((p) => p['metodo'] != 'cortesia').toList();
-        final metodos = <String, int>{};
-        for (final p in pagosReales) {
-          final m = (p['metodo'] as String?) ?? 'efectivo';
-          metodos[m] = (metodos[m] ?? 0) + 1;
-        }
         // 1.25 T14: n y total son de POR VIDA (sin el
-        // recorte de los últimos 10); el método preferido
-        // sigue saliendo de la muestra reciente.
+        // recorte de los últimos 10).
+        // 1.49 (A6a-09): el conteo por método que alimentaba
+        // metodoTop desaparece con el campo (nadie lo leía).
         _resumenPagos = (
           n: totalesVida.n,
           total: totalesVida.total,
-          metodoTop: metodos.entries.isEmpty
-              ? ''
-              : metodos.entries
-                  .reduce((a, b) => a.value >= b.value ? a : b)
-                  .key,
         );
         // 1.41 (G41-FICHA): la serie del mini-gráfico de
         // regularidad (1.25 T55) se retira con él — el
@@ -1739,7 +1768,15 @@ class _FichaScreenState extends State<FichaScreen> {
       // eliminación pendiente de sincronizar (F2).
       String? intencionBd;
       var consultaFallida = false;
-      for (var intento = 0; intento < 3; intento++) {
+      // 1.49 (A6a-08): si la carga ya leyó la intención con
+      // éxito unos awaits atrás, esa ES la lectura (sin
+      // reintento: no falló).
+      if (intencionFotoCargaOk) {
+        intencionBd = intencionFotoCarga;
+      }
+      for (var intento = 0;
+          !intencionFotoCargaOk && intento < 3;
+          intento++) {
         try {
           intencionBd = await LocalDb.instance
               .ultimaIntencionFoto(widget.clienteId);
@@ -1877,7 +1914,8 @@ class _FichaScreenState extends State<FichaScreen> {
   /// Fuentes: 1) meta local (inmediata, offline); 2) espejo de pagos con
   /// metodo='cortesia' del año actual, hora de La Habana (autoritativo
   /// tras sincronizar).
-  Future<Map<String, dynamic>?> _regaloDelAnio(int clienteId) async {
+  Future<Map<String, dynamic>?> _regaloDelAnio(int clienteId,
+      {Map<String, dynamic>? filaCliente}) async {
     // Argón Clientes #7: UNA sola fuente (negocio.dart), con
     // respaldo en el espejo de pagos. La copia local de aquí
     // reconstruía el «vencía el» restando 30 días fijos al
@@ -1891,8 +1929,13 @@ class _FichaScreenState extends State<FichaScreen> {
     // la lectura legada por año, que sigue leyendo las claves
     // y cortesías de siempre.
     try {
-      final filas =
-          await LocalDb.instance.mirrorPorIds('clientes', [clienteId]);
+      // 1.49 (A6a-08): quien ya trae la fila fresca del
+      // cliente (la carga de la ficha) la pasa y se ahorra
+      // releer el espejo solo para esta pregunta.
+      final filas = filaCliente != null
+          ? [filaCliente]
+          : await LocalDb.instance
+              .mirrorPorIds('clientes', [clienteId]);
       if (filas.isNotEmpty) {
         final ocurrencia =
             ocurrenciaCumpleVigente(filas.first, ahoraHabana());
@@ -1979,9 +2022,15 @@ class _FichaScreenState extends State<FichaScreen> {
     if (_historialCompleto || _cargandoHistorialCompleto) return;
     _cargandoHistorialCompleto = true;
     try {
-      final pagos = await pagosDe(widget.clienteId, limit: 100000);
-      final suplementos =
-          await _suplementosDe(widget.clienteId, sinLimite: true);
+      // 1.49 (A6a-03): sin re-escanear lo que la carga ya
+      // trajo: pagos completos de la caché de la carga; las
+      // ventas solo se re-piden sin límite si la muestra
+      // venía recortada (20).
+      final pagos = _pagosCompletosCache ??
+          await pagosDe(widget.clienteId, limit: 100000);
+      final suplementos = _suplementos.length >= 20
+          ? await _suplementosDe(widget.clienteId, sinLimite: true)
+          : _suplementos;
       if (!mounted) return;
       setState(() {
         _pagos = pagos;
@@ -4185,7 +4234,6 @@ class _FichaScreenState extends State<FichaScreen> {
             context,
             c: c,
             esCasa: esCasa,
-            congelado: congelado,
             pausado: pausado,
             vencido: vencido,
             dias: dias,
@@ -4248,7 +4296,8 @@ class _FichaScreenState extends State<FichaScreen> {
           indice: _cascadaInicialFicha ? 0 : entradaGlobalFicha++,
           yaAnimadas: _seccionesAnimadas,
           child:
-              _cacheSecciones.obtener(it.clave, it.version, it.widget),
+              _cacheSecciones.obtener(
+                  it.clave, it.version, () => it.widget),
         ),
       );
     }
@@ -4988,11 +5037,14 @@ class _FichaScreenState extends State<FichaScreen> {
   /// no el contenido ni el orden. Los enriquecimientos que
   /// antes hacían setState de pantalla (Plus, Acceso App)
   /// ahora son widgets con estado propio dentro de la lista.
+  // 1.49 (A6a-15): el parámetro congelado SALE de esta
+  // firma (y de la de _itemsFicha, que solo lo reenviaba):
+  // dentro nunca se leyó — la cabecera recibe pausado y la
+  // tarjeta de acciones deriva el estado de _c.
   List<Widget> _seccionesCrudas(
     BuildContext context, {
     required Map<String, dynamic> c,
     required bool esCasa,
-    required bool congelado,
     required bool pausado,
     required bool vencido,
     required int? dias,
@@ -5828,7 +5880,8 @@ class _FichaScreenState extends State<FichaScreen> {
                       // verificación por el personal
                       // (entrenadores y dueño: la guarda
                       // vive en el servidor).
-                      Tarjeta(
+                      SeccionMarcasAppFicha(
+                        hijo: Tarjeta(
                         // Material propio transparente: un
                         // ListTile desnudo dentro de la caja
                         // tintada de Tarjeta dispara la
@@ -5858,6 +5911,7 @@ class _FichaScreenState extends State<FichaScreen> {
                             ),
                           ),
                           ),
+                        ),
                         ),
                       ),
                       // Etapa 4 · F3: tarjeta «Acciones» (antes
@@ -6093,7 +6147,6 @@ class _FichaScreenState extends State<FichaScreen> {
     BuildContext context, {
     required Map<String, dynamic> c,
     required bool esCasa,
-    required bool congelado,
     required bool pausado,
     required bool vencido,
     required int? dias,
@@ -6105,7 +6158,6 @@ class _FichaScreenState extends State<FichaScreen> {
       context,
       c: c,
       esCasa: esCasa,
-      congelado: congelado,
       pausado: pausado,
       vencido: vencido,
       dias: dias,
@@ -6371,27 +6423,31 @@ class _FichaScreenState extends State<FichaScreen> {
       // E-1 legitimó (es_fiado: true) y tumbaba la carga del
       // historial de esta misma ficha.
       final esFiado = esFiadoPendienteVenta(s);
+      // 1.49 (A6a-05): total y moneda UNA vez por venta
+      // (antes totalVentaRegistrado y monedaDe se llamaban
+      // dos veces para la misma fila: trailing y monto).
+      final totalVenta = totalVentaRegistrado(s);
+      final monedaVenta = LocalDb.monedaDe(s);
       entradas.add({
         'tipo': 'venta',
         'fecha': '${s['fecha'] ?? ''}',
         'titulo':
             '${s['suplemento_nombre'] ?? s['nombre'] ?? 'Suplemento'} x${s['cantidad'] ?? 1}',
         'subtitulo':
-            '${fmtFecha(s['fecha'] as String?)} · ${LocalDb.monedaDe(s)}${esFiado ? ' · FIADO' : ''}',
+            '${fmtFecha(s['fecha'] as String?)} · $monedaVenta${esFiado ? ' · FIADO' : ''}',
         // Yunque 2.34 (C-2/E-3): el total REGISTRADO manda
         // (totalVentaRegistrado, la regla de C4-3): con el
         // precio unitario solo, una venta de cantidad 2 se
         // veía y sumaba a la mitad en la fila, en los
         // subtotales por mes y en «Comprado en total».
-        'trailing':
-            '${fmtMonto(totalVentaRegistrado(s))} ${LocalDb.monedaDe(s)}',
+        'trailing': '${fmtMonto(totalVenta)} $monedaVenta',
         'icono': Icons.shopping_bag_rounded,
         'color': AppColores.naranja,
         // 1.30 FICHA-05: monto estructurado para las
         // sumas de la cabecera de mes (antes solo vivía
         // como texto en 'trailing').
-        'montoVenta': totalVentaRegistrado(s),
-        'monedaVenta': LocalDb.monedaDe(s),
+        'montoVenta': totalVenta,
+        'monedaVenta': monedaVenta,
       });
     }
     for (final s in _serviciosHist) {
@@ -6446,9 +6502,17 @@ class _FichaScreenState extends State<FichaScreen> {
       return DateTime.tryParse(f) ?? DateTime.tryParse(f.substring(0, 10));
     }
 
+    // 1.49 (A6a-05): cada fecha se parsea UNA vez y el
+    // comparador solo compara DateTime ya resueltos (antes
+    // re-parseaba por cada comparación del sort: O(n log n)
+    // parseos del mismo texto). Mismo criterio de orden:
+    // descendente, sin fecha al final, empates en 0.
+    final fechasEntradas = <Map<String, dynamic>, DateTime?>{
+      for (final e in entradas) e: fechaDe(e),
+    };
     entradas.sort((a, b) {
-      final fa = fechaDe(a);
-      final fb = fechaDe(b);
+      final fa = fechasEntradas[a];
+      final fb = fechasEntradas[b];
       if (fa == null && fb == null) return 0;
       if (fa == null) return 1;
       if (fb == null) return -1;
@@ -7265,6 +7329,16 @@ class _DialogoElegirSuplementoState
     extends State<_DialogoElegirSuplemento> {
   final _ctrl = TextEditingController();
 
+  // 1.49 (A6b-08): los nombres en minúscula se calculan
+  // UNA vez por catálogo (antes toLowerCase por ítem en
+  // cada build, es decir, por tecla del buscador).
+  List<String>? _nombresMin;
+
+  List<String> get _nombres => _nombresMin ??= [
+        for (final x in widget.suplementos)
+          '${x['nombre'] ?? ''}'.toLowerCase(),
+      ];
+
   @override
   void dispose() {
     _ctrl.dispose();
@@ -7276,10 +7350,10 @@ class _DialogoElegirSuplementoState
     final q = _ctrl.text.trim().toLowerCase();
     final filtrados = q.isEmpty
         ? widget.suplementos
-        : widget.suplementos
-            .where((x) =>
-                '${x['nombre'] ?? ''}'.toLowerCase().contains(q))
-            .toList();
+        : [
+            for (var i = 0; i < widget.suplementos.length; i++)
+              if (_nombres[i].contains(q)) widget.suplementos[i],
+          ];
     return DialogoApp(
       titulo: 'Suplemento a vender',
       iconoTitulo: Icons.medication_rounded,
@@ -7314,7 +7388,8 @@ class _DialogoElegirSuplementoState
                           textAlign: TextAlign.center),
                     )
                   : ListView.builder(
-                      shrinkWrap: true,
+                      // 1.49 (A6b-08): sin shrinkWrap — la
+                      // lista ya vive acotada en un Expanded.
                       itemCount: filtrados.length,
                       itemBuilder: (_, i) {
                         final x = filtrados[i];

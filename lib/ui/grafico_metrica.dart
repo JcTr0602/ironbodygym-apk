@@ -51,11 +51,16 @@ List<double> fraccionesEjeTiempo(List<DateTime> fechas) {
   // mismo que rotulan las etiquetas (fmtFechaHabana): con
   // los campos crudos, una medición de madrugada UTC se
   // agrupaba por un día distinto del que decía su rótulo.
+  // 1.49 (A6d-08): aHabana se calcula UNA vez por fecha
+  // (antes tres: anno, mes y dia por separado).
   final dias = [
     for (final f in fechas)
-      DateTime.utc(aHabana(f).year, aHabana(f).month, aHabana(f).day)
-              .millisecondsSinceEpoch ~/
-          86400000,
+      () {
+        final h = aHabana(f);
+        return DateTime.utc(h.year, h.month, h.day)
+                .millisecondsSinceEpoch ~/
+            86400000;
+      }(),
   ];
   final span = dias.last - dias.first;
   if (span <= 0) {
@@ -92,27 +97,31 @@ int indicePuntoCercano(List<double> xs, double dx, double ancho) {
   return mejor;
 }
 
+/// 1.49 (A6c-16): formato de medida con un decimal y coma
+/// decimal, ÚNICA definición (antes _fmtMedida en
+/// medidas_cliente.dart y _fmt1 en pestana_progreso.dart,
+/// idénticas carácter a carácter).
+String fmtMedidaUnDecimal(double v) =>
+    v.toStringAsFixed(1).replaceAll('.', ',');
+
 class GraficoMetricaGestion extends StatefulWidget {
   final String titulo;
   final String unidad;
   final List<PuntoSerie> puntos;
   final Color color;
 
-  /// 1.35 (UX-08): el objetivo de la métrica (p. ej. el
-  /// peso objetivo), si el llamador lo tiene: el gráfico
-  /// lo marca con su banda y su palabra. Hoy NINGÚN
-  /// llamador lo pasa — el modelo no guarda un objetivo
-  /// por métrica — y la banda queda lista para cuando
-  /// el dato exista, sin inventarlo.
-  final double? objetivo;
-
+  // 1.49 (A6d-18): el campo objetivo SALE del widget y
+  // del painter — ningun llamador lo paso nunca (el
+  // modelo no guarda un objetivo por metrica, como el
+  // propio comentario de la 1.35 declaraba): la banda era
+  // codigo inalcanzable. Si el dato existe algun dia, la
+  // banda vuelve con su llamador real.
   const GraficoMetricaGestion({
     super.key,
     required this.titulo,
     required this.unidad,
     required this.puntos,
     this.color = AppColores.naranja,
-    this.objetivo,
   });
 
   @override
@@ -291,7 +300,11 @@ class _GraficoMetricaGestionState extends State<GraficoMetricaGestion>
                 child: SizedBox(
                   height: 180,
                   width: double.infinity,
-                  child: AnimatedBuilder(
+                  // 1.49 (A6d-09): RepaintBoundary — la
+                  // animacion del trazo repinta su capa sin
+                  // arrastrar al resto de la tarjeta.
+                  child: RepaintBoundary(
+                    child: AnimatedBuilder(
                     animation:
                         Listenable.merge([_trazo, _transSel]),
                     builder: (context, _) => CustomPaint(
@@ -302,7 +315,6 @@ class _GraficoMetricaGestionState extends State<GraficoMetricaGestion>
                         min: min,
                         prom: prom,
                         color: widget.color,
-                        objetivo: widget.objetivo,
                         seleccion: selValido ? _sel : null,
                         selFactor: _transSel.value,
                         progreso:
@@ -313,6 +325,7 @@ class _GraficoMetricaGestionState extends State<GraficoMetricaGestion>
                 ),
                 ),
               ),
+            ),
             ),
             const SizedBox(height: 8),
             Row(
@@ -353,33 +366,14 @@ class _GraficoMetricaGestionState extends State<GraficoMetricaGestion>
   /// valor de cada punto en filas legibles, el más
   /// reciente primero. Es la lectura sin gráfico de la
   /// misma serie pintada: ni un punto más, ni uno menos.
+  /// 1.49 (A6d-10): las filas nacen SOLO al desplegar
+  /// (antes el ExpansionTile montaba una fila por punto
+  /// aunque estuviera cerrado).
   Widget _datosSerie(List<PuntoSerie> ordenados) {
-    return ExpansionTile(
-      key: ValueKey('datos-serie-${widget.titulo}'),
-      tilePadding: EdgeInsets.zero,
-      childrenPadding: EdgeInsets.zero,
-      title: Text('Datos (${ordenados.length})',
-          style: AppTexto.secundario
-              .copyWith(fontWeight: FontWeight.w700)),
-      children: [
-        for (final p in ordenados.reversed)
-          Padding(
-            padding: const EdgeInsets.symmetric(vertical: 2),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Text(fmtFechaHabana(p.fecha),
-                    style: AppTexto.secundario),
-                Text(
-                  '${p.valor.toStringAsFixed(1)} ${widget.unidad}',
-                  style: AppTexto.conTabulares(
-                      AppTexto.secundario
-                          .copyWith(fontWeight: FontWeight.w700)),
-                ),
-              ],
-            ),
-          ),
-      ],
+    return _DatosSeriePlegable(
+      titulo: widget.titulo,
+      unidad: widget.unidad,
+      ordenados: ordenados,
     );
   }
 
@@ -408,9 +402,6 @@ class _GraficoMetricaGestionPainter extends CustomPainter {
   final double prom;
   final Color color;
 
-  /// 1.35 (UX-08): el objetivo a marcar con su banda
-  /// (null = sin banda: ningún llamador lo trae hoy).
-  final double? objetivo;
   final int? seleccion;
 
   /// 1.36 H-C1 (136-397): factor 0..1 de la transición del
@@ -430,7 +421,6 @@ class _GraficoMetricaGestionPainter extends CustomPainter {
     required this.min,
     required this.prom,
     required this.color,
-    this.objetivo,
     this.seleccion,
     this.selFactor = 1,
     this.progreso = 1,
@@ -471,40 +461,6 @@ class _GraficoMetricaGestionPainter extends CustomPainter {
           valores.isNotEmpty && valor == valores.first && xs.first < 0.05;
       _rotuloGuia(
           canvas, rotulo, Offset(coincidePrimero ? 56 : 2, y - 4), size);
-    }
-
-    // 1.35 (UX-08): la banda del objetivo, con su
-    // palabra — una franja naranja suave centrada en el
-    // valor objetivo y su rótulo a la derecha. Solo se
-    // pinta si el objetivo cae dentro del lienzo.
-    if (objetivo != null) {
-      final yObj = yDe(objetivo!);
-      if (yObj >= 0 && yObj <= size.height) {
-        final semibanda = altoUtil * 0.035;
-        canvas.drawRect(
-          Rect.fromLTRB(0, yObj - semibanda, size.width, yObj + semibanda),
-          Paint()..color = AppColores.naranja.withValues(alpha: 0.13),
-        );
-        _lineaPunteada(
-          canvas,
-          Offset(0, yObj),
-          Offset(size.width, yObj),
-          Paint()
-            ..color = AppColores.naranja.withValues(alpha: 0.55)
-            ..strokeWidth = 1
-            ..style = PaintingStyle.stroke,
-        );
-        final tp = TextPainter(
-          text: TextSpan(
-            text: 'objetivo ${objetivo!.toStringAsFixed(1)}',
-            style: AppTexto.metadato.copyWith(
-                color: AppColores.naranja, fontWeight: FontWeight.w700),
-          ),
-          textDirection: TextDirection.ltr,
-        )..layout();
-        tp.paint(
-            canvas, Offset(size.width - tp.width - 2, yObj - semibanda - tp.height - 1));
-      }
     }
 
     // 2. Área con gradiente.
@@ -591,40 +547,59 @@ class _GraficoMetricaGestionPainter extends CustomPainter {
     canvas.restore();
   }
 
-  void _rotuloGuia(Canvas canvas, String texto, Offset pos, Size size) {
+  // 1.49 (A6d-09): los rotulos del grafico se componen
+  // UNA vez por texto+color y se reutilizan entre frames
+  // de la animacion (antes TextPainter + layout() nuevos
+  // en cada paint). Cache pequena y acotada: el rotulo
+  // solo depende del texto y del color.
+  static final Map<String, TextPainter> _cacheRotulos = {};
+
+  static TextPainter _rotuloCacheado(String texto, TextStyle estilo) {
+    final clave = '$texto|${estilo.color?.value}|${estilo.fontWeight}';
+    final previo = _cacheRotulos[clave];
+    if (previo != null) return previo;
+    if (_cacheRotulos.length > 32) _cacheRotulos.clear();
     final tp = TextPainter(
-      text: TextSpan(
-        text: texto,
-        style: AppTexto.metadato.copyWith(color: Colors.grey),
-      ),
+      text: TextSpan(text: texto, style: estilo),
       textDirection: TextDirection.ltr,
     )..layout();
+    _cacheRotulos[clave] = tp;
+    return tp;
+  }
+
+  void _rotuloGuia(Canvas canvas, String texto, Offset pos, Size size) {
+    final tp = _rotuloCacheado(
+        texto, AppTexto.metadato.copyWith(color: Colors.grey));
     tp.paint(canvas, Offset(pos.dx, pos.dy - tp.height));
   }
 
   void _lineaPunteada(Canvas canvas, Offset a, Offset b, Paint paint) {
+    // 1.49 (A6d-09): los guiones van en UN solo Path y un
+    // solo drawPath (antes decenas de drawLine por guia y
+    // por frame de animacion). Mismos guiones: 4 y 4.
     const dash = 4.0;
     const gap = 4.0;
     final total = (b - a).distance;
     if (total == 0) return;
     final dir = (b - a) / total;
+    final trazo = Path();
     var d = 0.0;
     while (d < total) {
       final d2 = (d + dash).clamp(0.0, total);
-      canvas.drawLine(a + dir * d, a + dir * d2, paint);
+      final p0 = a + dir * d;
+      final p1 = a + dir * d2;
+      trazo.moveTo(p0.dx, p0.dy);
+      trazo.lineTo(p1.dx, p1.dy);
       d += dash + gap;
     }
+    canvas.drawPath(trazo, paint);
   }
 
   void _etiqueta(Canvas canvas, String texto, Offset pos, Size size) {
-    final tp = TextPainter(
-      text: TextSpan(
-        text: texto,
-        style: AppTexto.metadato
-            .copyWith(color: color, fontWeight: FontWeight.w700),
-      ),
-      textDirection: TextDirection.ltr,
-    )..layout();
+    final tp = _rotuloCacheado(
+        texto,
+        AppTexto.metadato
+            .copyWith(color: color, fontWeight: FontWeight.w700));
     var dx = pos.dx - tp.width / 2;
     dx = dx.clamp(0.0, size.width - tp.width);
     tp.paint(canvas, Offset(dx, pos.dy));
@@ -638,8 +613,64 @@ class _GraficoMetricaGestionPainter extends CustomPainter {
       old.min != min ||
       old.prom != prom ||
       old.color != color ||
-      old.objetivo != objetivo ||
       old.seleccion != seleccion ||
       old.selFactor != selFactor ||
       old.progreso != progreso;
+}
+
+
+/// 1.49 (A6d-10): el desplegable de datos con estado de
+/// despliegue propio: cerrado, solo existe su cabecera;
+/// las filas se construyen al abrirlo (y se conservan
+/// mientras el grafico viva, como hacia el ExpansionTile
+/// al montarlas todas desde el principio).
+class _DatosSeriePlegable extends StatefulWidget {
+  final String titulo;
+  final String unidad;
+  final List<PuntoSerie> ordenados;
+  const _DatosSeriePlegable({
+    required this.titulo,
+    required this.unidad,
+    required this.ordenados,
+  });
+
+  @override
+  State<_DatosSeriePlegable> createState() => _DatosSeriePlegableState();
+}
+
+class _DatosSeriePlegableState extends State<_DatosSeriePlegable> {
+  bool _abierto = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final ordenados = widget.ordenados;
+    return ExpansionTile(
+      key: ValueKey('datos-serie-${widget.titulo}'),
+      tilePadding: EdgeInsets.zero,
+      childrenPadding: EdgeInsets.zero,
+      title: Text('Datos (${ordenados.length})',
+          style: AppTexto.secundario
+              .copyWith(fontWeight: FontWeight.w700)),
+      onExpansionChanged: (v) => setState(() => _abierto = v),
+      children: [
+        if (_abierto)
+          for (final p in ordenados.reversed)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 2),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Text(fmtFechaHabana(p.fecha),
+                      style: AppTexto.secundario),
+                  Text(
+                    '${p.valor.toStringAsFixed(1)} ${widget.unidad}',
+                    style: AppTexto.conTabulares(AppTexto.secundario
+                        .copyWith(fontWeight: FontWeight.w700)),
+                  ),
+                ],
+              ),
+            ),
+      ],
+    );
+  }
 }

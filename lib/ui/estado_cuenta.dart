@@ -128,20 +128,26 @@ class _EstadoCuentaScreenState extends State<EstadoCuentaScreen> {
     // entero listo en el teléfono (la clase de la ficha
     // del 2026-11-02). Ahora se pinta ya y la RPC de abajo
     // enriquece en segundo plano recomponiendo el texto.
+    // 1.49 (A6c-18): la composicion del texto, UNA sola
+    // definicion local (antes textoEstadoCuenta se
+    // invocaba dos veces con los mismos 9 argumentos
+    // escritos dos veces: primer pintado y enriquecido).
+    // Solo cambia el texto del Plus entre ambas pasadas.
+    String componerTextoCuenta(String? plusTexto) => textoEstadoCuenta(
+          cliente: cliente,
+          pagos: pagos,
+          ventas: ventas,
+          servicios: servicios,
+          fiadoPendiente: fiado,
+          plusResidualTexto: plusTexto,
+          hoyIso: hoyHabanaIso(),
+          anuladosEnCola: anuladosColaCuenta,
+        );
     if (!mounted) return;
     setState(() {
       _cliente = cliente;
-      _texto = textoEstadoCuenta(
-        cliente: cliente,
-        pagos: pagos,
-        ventas: ventas,
-        servicios: servicios,
-        fiadoPendiente: fiado,
-        plusResidualTexto:
-            AuthService().session != null ? 'sin verificar' : null,
-        hoyIso: hoyHabanaIso(),
-        anuladosEnCola: anuladosColaCuenta,
-      );
+      _texto = componerTextoCuenta(
+          AuthService().session != null ? 'sin verificar' : null);
       _cargando = false;
     });
     // Residuo Plus (plu06_ H5a): todo el staff autenticado
@@ -184,16 +190,7 @@ class _EstadoCuentaScreenState extends State<EstadoCuentaScreen> {
         plusTxt = 'sin verificar';
       }
     }
-    final texto = textoEstadoCuenta(
-      cliente: cliente,
-      pagos: pagos,
-      ventas: ventas,
-      servicios: servicios,
-      fiadoPendiente: fiado,
-      plusResidualTexto: plusTxt,
-      hoyIso: hoyHabanaIso(),
-        anuladosEnCola: anuladosColaCuenta,
-    );
+    final texto = componerTextoCuenta(plusTxt);
     if (!mounted) return;
     setState(() {
       _cliente = cliente;

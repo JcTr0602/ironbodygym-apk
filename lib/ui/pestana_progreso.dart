@@ -145,7 +145,9 @@ double? _parseNum(String text) =>
 
 /// 1.36 H-B2 (136-566): formato decimal de la casa en esta
 /// pestaña: un decimal con COMA (como la tarjeta de Medidas).
-String _fmt1(double v) => v.toStringAsFixed(1).replaceAll('.', ',');
+// 1.49 (A6c-16): la definición vive en grafico_metrica
+// (fmtMedidaUnDecimal), compartida con medidas_cliente.
+String _fmt1(double v) => fmtMedidaUnDecimal(v);
 
 class PestanaProgreso extends StatefulWidget {
   final String clienteId;
@@ -379,16 +381,36 @@ class _PestanaProgresoState extends State<PestanaProgreso> {
 
     // 1.36 H-B2 (136-570): el paso local→RPC cruza con
     // fundido por clave de fuente en vez de parpadear.
+    final piezasProgreso = _piezasProgreso(context);
     return RefrescoIron(
       onRefresh: _cargar,
       child: AnimatedSwitcher(
         duration: AppMovimiento.resuelta(context, AppMovimiento.corta),
-        child: ListView(
+        // 1.49 (A6c-03): ListView.builder con constructores
+        // por pieza — antes TODAS las tarjetas de medición
+        // visibles (20, 40, 60… sin tope al ir pulsando
+        // «Ver más») se construían en cada build aunque la
+        // pantalla enseñara seis. El contenido, el orden y
+        // la paginación de 20 en 20 son los de siempre; cada
+        // pieza nace solo cuando entra en el viewport.
+        child: ListView.builder(
         key: ValueKey(_fuente),
         padding: const EdgeInsets.all(AppEspacio.lg),
-        children: [
+        itemCount: piezasProgreso.length,
+        itemBuilder: (context, i) => piezasProgreso[i](),
+        ),
+      ),
+    );
+  }
+
+  /// Las piezas de la pestaña como constructores perezosos
+  /// (A6c-03): la lista se compone igual que antes, pero
+  /// cada widget se construye solo al pedírselo el
+  /// ListView.builder.
+  List<Widget Function()> _piezasProgreso(BuildContext context) {
+    return [
           if (_avisoSinConexion || _avisoFalloRefresco)
-            Padding(
+            () => Padding(
               padding: const EdgeInsets.only(bottom: AppEspacio.md),
               child: Text(
                 _avisoSinConexion
@@ -403,7 +425,7 @@ class _PestanaProgresoState extends State<PestanaProgreso> {
           if (_mediciones.isNotEmpty &&
               (PermisosEntrenador().canRecordMeasurements ||
                   AuthService().isOwner)) ...[
-            SizedBox(
+            () => SizedBox(
               width: double.infinity,
               child: ElevatedButton.icon(
                 icon: const Icon(Icons.add_rounded),
@@ -412,10 +434,10 @@ class _PestanaProgresoState extends State<PestanaProgreso> {
                     _mostrarFormulario(context, null),
               ),
             ),
-            const SizedBox(height: 16),
+            () => const SizedBox(height: 16),
           ],
           // Botón de plan nutricional
-          Card(
+          () => Card(
             child: ListTile(
               leading: const Icon(Icons.restaurant_menu_rounded,
                   color: AppColores.exito),
@@ -436,22 +458,15 @@ class _PestanaProgresoState extends State<PestanaProgreso> {
               },
             ),
           ),
-          const SizedBox(height: 16),
+          () => const SizedBox(height: 16),
 
-          // 1.48 (F3B-37): la métrica en dos capas —
-          // selector como tarjetas-resumen (nombre, último
-          // valor, fecha) y debajo el gráfico de la
-          // elegida, con su cabecera de último valor/fecha
-          // y su «Datos (n)» (en GraficoMetricaGestion).
-          // Solo entran las métricas con al menos 1 punto
-          // VÁLIDO de su serie (las puertas por serie de
-          // 136-564 y R5-M9-4 se conservan: el conteo es
-          // por puntos válidos, no por mediciones).
-          ..._bloqueMetricas(),
+          // 1.48 (F3B-37): la métrica en dos capas (ver
+          // _bloqueMetricas).
+          for (final w in _bloqueMetricas()) () => w,
 
           // Lista de mediciones
           if (_mediciones.isEmpty)
-            EstadoVacio(
+            () => EstadoVacio(
               icono: Icons.monitor_weight_rounded,
               titulo: 'Sin mediciones registradas',
               subtitulo: 'Registra la primera medición para '
@@ -464,13 +479,12 @@ class _PestanaProgresoState extends State<PestanaProgreso> {
               onAccion: () => _mostrarFormulario(context, null),
             )
           else ...[
-            ..._mediciones
-                .take(_visiblesProgreso)
-                .map((m) => _buildMedicionCard(m)),
+            for (final m in _mediciones.take(_visiblesProgreso))
+              () => _buildMedicionCard(m),
             // F2G-26: paginación real — «Ver más» trae las
             // siguientes 20 en vez de un corte contado en una nota.
             if (_mediciones.length > _visiblesProgreso) ...[
-              Padding(
+              () => Padding(
                 padding: const EdgeInsets.only(top: AppEspacio.sm),
                 child: Text(
                   'Mostrando las $_visiblesProgreso más recientes de '
@@ -480,7 +494,7 @@ class _PestanaProgresoState extends State<PestanaProgreso> {
                       color: AppColores.textoSecundario(context)),
                 ),
               ),
-              SizedBox(
+              () => SizedBox(
                 width: double.infinity,
                 child: TextButton(
                   onPressed: () => setState(
@@ -490,10 +504,7 @@ class _PestanaProgresoState extends State<PestanaProgreso> {
               ),
             ],
           ],
-        ],
-        ),
-      ),
-    );
+    ];
   }
 
   /// 1.48 (F3B-37): el bloque de métricas — el selector
@@ -504,8 +515,21 @@ class _PestanaProgresoState extends State<PestanaProgreso> {
   /// de último valor/fecha desde 1 punto y su «Datos
   /// (n)»). Si la elegida ya no tiene datos (una edición
   /// la vació), manda la primera con datos.
-  List<Widget> _bloqueMetricas() {
-    final metricas =
+  // 1.49 (A6c-02): las 4 series se memoizan por identidad
+  // de las mediciones (antes se reconstruían enteras en
+  // cada build aunque solo una se grafica; las tarjetas
+  // del selector solo necesitan su último punto).
+  List<Medicion>? _medicionesMemoSeries;
+  List<({String id, String nombre, String unidad, List<PuntoSerie> serie})>?
+      _seriesMemoProgreso;
+
+  List<({String id, String nombre, String unidad, List<PuntoSerie> serie})>
+      _seriesProgreso() {
+    if (identical(_medicionesMemoSeries, _mediciones) &&
+        _seriesMemoProgreso != null) {
+      return _seriesMemoProgreso!;
+    }
+    final series =
         <({String id, String nombre, String unidad, List<PuntoSerie> serie})>[
       (
         id: 'peso',
@@ -532,6 +556,13 @@ class _PestanaProgresoState extends State<PestanaProgreso> {
         serie: serieMetricaOpcional(_mediciones, (m) => m.musloCm),
       ),
     ];
+    _medicionesMemoSeries = _mediciones;
+    _seriesMemoProgreso = series;
+    return series;
+  }
+
+  List<Widget> _bloqueMetricas() {
+    final metricas = _seriesProgreso();
     final conDatos = [
       for (final m in metricas)
         if (m.serie.isNotEmpty) m,
@@ -551,49 +582,7 @@ class _PestanaProgresoState extends State<PestanaProgreso> {
             runSpacing: AppEspacio.sm,
             children: [
               for (final m in conDatos)
-                SizedBox(
-                  width: ancho,
-                  child: Tarjeta(
-                    key: ValueKey('metrica-${m.id}'),
-                    onTap: () =>
-                        setState(() => _metricaSel = m.id),
-                    colorBorde: m.id == sel.id
-                        ? AppColores.naranja
-                        : null,
-                    child: Column(
-                      crossAxisAlignment:
-                          CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          children: [
-                            Expanded(
-                              child: Text(m.nombre,
-                                  style: AppTexto.subtitulo),
-                            ),
-                            if (m.id == sel.id)
-                              const Icon(
-                                  Icons.check_circle_rounded,
-                                  size: 18,
-                                  color: AppColores.naranja),
-                          ],
-                        ),
-                        const SizedBox(height: 4),
-                        Text(
-                          '${_fmt1(ultimoPuntoSerie(m.serie)!.valor)} '
-                          '${m.unidad}',
-                          style: AppTexto.titulo,
-                        ),
-                        Text(
-                          fmtFechaHabana(
-                              ultimoPuntoSerie(m.serie)!.fecha),
-                          style: AppTexto.metadato.copyWith(
-                              color: AppColores.textoSecundario(
-                                  context)),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
+                _tarjetaResumenMetrica(m, sel, ancho),
             ],
           );
         },
@@ -607,6 +596,52 @@ class _PestanaProgresoState extends State<PestanaProgreso> {
       ),
       const SizedBox(height: 16),
     ];
+  }
+
+  /// 1.49 (A6c-02): la tarjeta-resumen de una métrica,
+  /// extraída de _bloqueMetricas para pedir el último
+  /// punto UNA vez (antes ultimoPuntoSerie —que ordena la
+  /// serie— se llamaba dos veces por tarjeta: valor y
+  /// fecha). Mismo contenido y misma tarjeta.
+  Widget _tarjetaResumenMetrica(
+      ({String id, String nombre, String unidad, List<PuntoSerie> serie}) m,
+      ({String id, String nombre, String unidad, List<PuntoSerie> serie}) sel,
+      double ancho) {
+    final ultimo = ultimoPuntoSerie(m.serie)!;
+    return SizedBox(
+      width: ancho,
+      child: Tarjeta(
+        key: ValueKey('metrica-${m.id}'),
+        onTap: () => setState(() => _metricaSel = m.id),
+        colorBorde: m.id == sel.id ? AppColores.naranja : null,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Text(m.nombre, style: AppTexto.subtitulo),
+                ),
+                if (m.id == sel.id)
+                  const Icon(Icons.check_circle_rounded,
+                      size: 18, color: AppColores.naranja),
+              ],
+            ),
+            const SizedBox(height: 4),
+            Text(
+              '${_fmt1(ultimo.valor)} '
+              '${m.unidad}',
+              style: AppTexto.titulo,
+            ),
+            Text(
+              fmtFechaHabana(ultimo.fecha),
+              style: AppTexto.metadato.copyWith(
+                  color: AppColores.textoSecundario(context)),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 
   Widget _buildMedicionCard(Medicion m) {
@@ -777,7 +812,16 @@ class _PestanaProgresoState extends State<PestanaProgreso> {
     final musloStr = valores.muslo;
     final notasStr = valores.notas;
 
+    // 1.49 (A6c-15): cada campo se parsea UNA vez (antes
+    // _parseNum se repetia en el mapa de validacion y otra
+    // vez al armar los parametros de la RPC). El dialogo
+    // ya valido peso y rangos dentro (136-567), asi que la
+    // guarda de peso de aqui queda como red defensiva del
+    // flujo, no como validacion principal.
     final peso = _parseNum(pesoStr);
+    final cintura = _parseNum(cinturaStr);
+    final brazo = _parseNum(brazoStr);
+    final muslo = _parseNum(musloStr);
     if (peso == null) {
       if (mounted) {
         mostrarSnack(context, 'El peso es requerido', significado: SignificadoChip.alerta);
@@ -791,10 +835,9 @@ class _PestanaProgresoState extends State<PestanaProgreso> {
     // servidor y reventaban allí (o quedaban guardados).
     final medidasForm = <String, double>{
       'peso_kg': peso,
-      if (_parseNum(cinturaStr) != null)
-        'cintura_cm': _parseNum(cinturaStr)!,
-      if (_parseNum(brazoStr) != null) 'brazo_cm': _parseNum(brazoStr)!,
-      if (_parseNum(musloStr) != null) 'muslo_cm': _parseNum(musloStr)!,
+      if (cintura != null) 'cintura_cm': cintura,
+      if (brazo != null) 'brazo_cm': brazo,
+      if (muslo != null) 'muslo_cm': muslo,
     };
     final errorRango = validarMedicion(medidasForm);
     if (errorRango != null) {
@@ -872,10 +915,10 @@ class _PestanaProgresoState extends State<PestanaProgreso> {
         // valores previos; al crear van en null (igual que antes).
         'p_grasa_pct': existente?.grasaPct,
         'p_pecho_cm': existente?.pechoCm,
-        'p_cintura_cm': _parseNum(cinturaStr),
+        'p_cintura_cm': cintura,
         'p_cadera_cm': existente?.caderaCm,
-        'p_brazo_cm': _parseNum(brazoStr),
-        'p_muslo_cm': _parseNum(musloStr),
+        'p_brazo_cm': brazo,
+        'p_muslo_cm': muslo,
         'p_notas': notasStr.trim().isEmpty ? null : notasStr.trim(),
         // 1.32 (H-RPC-2): SOLO el id numérico de servidor
         // (idServidor), null al crear. El UUID de la vía de

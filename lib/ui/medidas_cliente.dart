@@ -36,8 +36,9 @@ String nombreMetrica(String clave) =>
     kNombreMetrica[clave] ?? clave.replaceAll('_', ' ');
 
 /// Valor con un decimal y coma, como pinta la ficha.
-String _fmtMedida(double v) =>
-    v.toStringAsFixed(1).replaceAll('.', ',');
+/// 1.49 (A6c-16): la definición vive en grafico_metrica
+/// (fmtMedidaUnDecimal), compartida con pestana_progreso.
+String _fmtMedida(double v) => fmtMedidaUnDecimal(v);
 
 class TarjetaMedidas extends StatefulWidget {
   final int clienteId;
@@ -282,9 +283,20 @@ class _TarjetaMedidasState extends State<TarjetaMedidas> {
     }
   }
 
+  // 1.49 (A6c-01): memo de _metricasConDatos por identidad
+  // de la lista de mediciones (antes se reescaneaban TODAS
+  // las mediciones en cada lectura del getter, y el build
+  // lo lee varias veces).
+  List<Map<String, dynamic>>? _medidasMemoMetricas;
+  List<String>? _metricasConDatosMemo;
+
   /// Métricas con al menos un punto, en el orden canónico
   /// de la lista cerrada (las que la tarjeta puede graficar).
   List<String> get _metricasConDatos {
+    if (identical(_medidasMemoMetricas, _medidas) &&
+        _metricasConDatosMemo != null) {
+      return _metricasConDatosMemo!;
+    }
     final presentes = <String>{};
     for (final m in _medidas) {
       final medidas = m['medidas'];
@@ -294,10 +306,13 @@ class _TarjetaMedidasState extends State<TarjetaMedidas> {
         }
       }
     }
-    return [
+    final resultado = [
       for (final k in kMetricasMedicion.keys)
         if (presentes.contains(k)) k,
     ];
+    _medidasMemoMetricas = _medidas;
+    _metricasConDatosMemo = resultado;
+    return resultado;
   }
 
   String get _metricaVigente {

@@ -241,6 +241,38 @@ Future<XFile?> _selectorReal(ImageSource origen) => ImagePicker().pickImage(
       imageQuality: 75,
     ); // Compresión obligatoria para Cuba.
 
+/// 1.49 (A6b-12): el preámbulo de datos perdidos, UNA sola
+/// vez para elegirFotoSegura y _elegirFotoFlujo (antes
+/// duplicado casi literal en ambos): retrieveLostData con
+/// su registro de excepción, la aceptación fail-closed de
+/// la recuperada (P-GES-83) y el descarte con registro si
+/// era de otro flujo. Devuelve la foto SOLO si se acepta;
+/// quien llama decide qué hace con ella y con la petición
+/// nueva que sigue cuando no hay aceptada.
+Future<XFile?> _fotoPerdidaAceptada({
+  RecuperadorFotoPerdida? recuperador,
+  String? flujoFoto,
+  String? entidadIdFoto,
+}) async {
+  final perdida = await (recuperador ??
+      () => ImagePicker().retrieveLostData())();
+  if (perdida.exception != null) {
+    AppLog.aviso('foto_elegir', 'datos_perdidos_con_error',
+        d: '${perdida.exception}');
+  }
+  if (fotoRecuperadaAceptable(
+      validacionOk: perdida.file != null &&
+          await fotoRecuperadaEsDeEsteFlujo(
+              flujoFoto, entidadIdFoto))) {
+    return perdida.file;
+  }
+  if (perdida.file != null) {
+    AppLog.aviso('foto_elegir', 'foto_recuperada_otro_flujo',
+        d: 'flujo=$flujoFoto entidad=$entidadIdFoto');
+  }
+  return null;
+}
+
 /// (Cierre §17, auditoría ×10) La misma red de seguridad de
 /// [elegirFotoEditada] SIN el editor de recorte ni la copia a
 /// documentos: para los flujos que solo necesitan la foto
@@ -288,22 +320,17 @@ Future<XFile?> elegirFotoSegura(
   // contexto nuevo se registra justo antes del selector.
   try {
     try {
-      // Datos perdidos primero: recupera la foto de una
-      // petición interrumpida y limpia el estado colgado
-      // del plugin (el que mataba en silencio todo toque
-      // posterior — fallo de campo 2026-11-07).
-      final perdida = await (recuperador ??
-          () => ImagePicker().retrieveLostData())();
-      if (perdida.exception != null) {
-        AppLog.aviso('foto_elegir', 'datos_perdidos_con_error',
-            d: '${perdida.exception}');
-      }
-      // P-GES-83: la recuperada solo se acepta si su
-      // validación pasa (fail-closed, fotoRecuperadaAceptable).
-      if (fotoRecuperadaAceptable(
-          validacionOk: perdida.file != null &&
-              await fotoRecuperadaEsDeEsteFlujo(
-                  flujoFoto, entidadIdFoto))) {
+      // Datos perdidos primero (preámbulo compartido
+      // _fotoPerdidaAceptada, A6b-12): recupera la foto de
+      // una petición interrumpida y limpia el estado
+      // colgado del plugin (el que mataba en silencio todo
+      // toque posterior — fallo de campo 2026-11-07).
+      final recuperadaFoto = await _fotoPerdidaAceptada(
+        recuperador: recuperador,
+        flujoFoto: flujoFoto,
+        entidadIdFoto: entidadIdFoto,
+      );
+      if (recuperadaFoto != null) {
         // 1.32 (H-B6-1): la foto recuperada se ANUNCIA —
         // antes volvía en silencio y el usuario veía una
         // foto «de la nada» en un flujo que acababa de
@@ -315,14 +342,7 @@ Future<XFile?> elegirFotoSegura(
             significado: SignificadoChip.info,
           );
         }
-        return perdida.file;
-      }
-      if (perdida.file != null) {
-        // 1.39 (Argón M2-02): la recuperada era de OTRO
-        // flujo/entidad: se descarta con registro (como en
-        // _elegirFotoFlujo) y se sigue con petición nueva.
-        AppLog.aviso('foto_elegir', 'foto_recuperada_otro_flujo',
-            d: 'flujo=$flujoFoto entidad=$entidadIdFoto');
+        return recuperadaFoto;
       }
       // El contexto de ESTA petición se persiste solo
       // ahora, justo antes de abrir el selector.
@@ -409,33 +429,21 @@ Future<File?> _elegirFotoFlujo(
     // interrumpida (y de paso limpia el estado colgado del plugin
     // que hacía fallar todo toque posterior con already_active).
     XFile? elegida;
-    final perdida = await (recuperador ??
-        () => ImagePicker().retrieveLostData())();
-    if (perdida.exception != null) {
-      // El plugin ya limpió su estado al entregar esta respuesta:
-      // se anota y se sigue con una petición nueva.
-      AppLog.aviso('foto_elegir', 'datos_perdidos_con_error',
-          d: '${perdida.exception}');
-    }
+    // Preámbulo compartido (A6b-12): retrieveLostData,
+    // su registro y la aceptación fail-closed (P-GES-83).
+    final perdidaAceptada = await _fotoPerdidaAceptada(
+      recuperador: recuperador,
+      flujoFoto: flujoFoto,
+      entidadIdFoto: entidadIdFoto,
+    );
     // 1.32 (H-B6-1): si la foto viene de la recuperación,
     // se anuncia al entregar el resultado (ver el aviso
     // tras el editor): que no entre «de la nada».
     var recuperada = false;
-    // P-GES-83: aceptación fail-closed de la recuperada.
-    if (fotoRecuperadaAceptable(
-        validacionOk: perdida.file != null &&
-            await fotoRecuperadaEsDeEsteFlujo(
-                flujoFoto, entidadIdFoto))) {
-      elegida = perdida.file;
+    if (perdidaAceptada != null) {
+      elegida = perdidaAceptada;
       recuperada = true;
     } else {
-      if (perdida.file != null) {
-        // 1.36 H-C1 (136-549): la recuperada era de OTRO
-        // flujo/entidad: se descarta con registro y se
-        // sigue con una petición nueva.
-        AppLog.aviso('foto_elegir', 'foto_recuperada_otro_flujo',
-            d: 'flujo=$flujoFoto entidad=$entidadIdFoto');
-      }
       // 2) Petición nueva al selector. 1.39 (Argón M2-02):
       // el contexto de ESTA petición se persiste SOLO
       // ahora, justo antes de abrir el selector — la

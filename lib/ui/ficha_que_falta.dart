@@ -136,7 +136,14 @@ class _SeccionQueFaltaFichaState extends State<SeccionQueFaltaFicha> {
         AuthService().isOwner &&
         !AccesoAppCache.instance.cargado) {
       _verificandoAccesoLocal = true;
-      AccesoAppCache.instance.cargar().whenComplete(() {
+      // 1.49 (A6b-31): el futuro ya no se descarta sin
+      // dueño: si cargar() lanzara, su error quedaba sin
+      // manejar aunque el spinner sí se apagara. Ahora el
+      // fallo se traga a propósito aquí (la sección sigue
+      // sin verificar, como con la caché sin cargar) y el
+      // spinner se apaga en el mismo sitio de siempre.
+      AccesoAppCache.instance.cargar().then((_) {},
+          onError: (_) {}).whenComplete(() {
         if (mounted) {
           setState(() => _verificandoAccesoLocal = false);
         }

@@ -368,7 +368,10 @@ class CabeceraFicha extends StatelessWidget {
     const double d = 80;
     final Widget imagen = foto != null
         ? Image(
-            image: providerFotoAcotada(FileImage(foto!), ancho: 720),
+            // 1.49 (A6b-09): el avatar se pinta a 80 dp:
+            // decodificar a 240 px (3x) basta y sobra
+            // (antes 720, ~9x los píxeles del hueco).
+            image: providerFotoAcotada(FileImage(foto!), ancho: 240),
             width: d,
             height: d,
             fit: BoxFit.cover)
@@ -858,6 +861,17 @@ class FilaInfoFicha extends StatelessWidget {
 /// 1.30 (Oleada 10, FICHA-09): normaliza un texto para
 /// buscar en el historial: minúsculas y sin tildes (la
 /// ñ se pliega a n). Pura.
+// 1.49 (A6b-02): los RegExp de la búsqueda se crean UNA
+// vez (antes nacían por entrada y por tecla) y la consulta
+// normalizada se memoiza: filtrar N entradas repetía la
+// misma normalización de la consulta N veces.
+final RegExp _reEspaciosBusquedaFicha = RegExp(r'\s+');
+final RegExp _reSoloDigitosBusquedaFicha = RegExp(r'^\d+$');
+final RegExp _reNoDigitoBusquedaFicha = RegExp(r'\D');
+final RegExp _reDigitosBusquedaFicha = RegExp(r'\d+');
+String? _memoConsultaBusquedaFicha;
+String? _memoConsultaBusquedaFichaNorm;
+
 String normalizarBusquedaFicha(String s) {
   var r = s.toLowerCase();
   const mapa = {
@@ -885,7 +899,17 @@ String normalizarBusquedaFicha(String s) {
 /// 2 500 aunque el texto lo separa con espacio. Pura.
 bool entradaCoincideBusquedaHistorial(
     Map<String, dynamic> e, String consulta) {
-  final q = normalizarBusquedaFicha(consulta).trim();
+  // 1.49 (A6b-02): la consulta normalizada sale del memo
+  // de una entrada cuando la llamada repite la consulta
+  // (el filtro la aplica a cada entrada de la lista).
+  final String q;
+  if (_memoConsultaBusquedaFicha == consulta) {
+    q = _memoConsultaBusquedaFichaNorm!;
+  } else {
+    q = normalizarBusquedaFicha(consulta).trim();
+    _memoConsultaBusquedaFicha = consulta;
+    _memoConsultaBusquedaFichaNorm = q;
+  }
   if (q.isEmpty) return true;
   final pago = e['pago'] as Map<String, dynamic>?;
   final pajar = normalizarBusquedaFicha(<String>[
@@ -898,14 +922,14 @@ bool entradaCoincideBusquedaHistorial(
       etiquetaConciliacion(estadoConciliacion(pago)),
     ],
   ].join(' '));
-  for (final t in q.split(RegExp(r'\s+'))) {
+  for (final t in q.split(_reEspaciosBusquedaFicha)) {
     if (t.isEmpty) continue;
     // Los términos de solo dígitos los juzga la
     // comparación de montos de abajo.
-    if (RegExp(r'^\d+$').hasMatch(t)) continue;
+    if (_reSoloDigitosBusquedaFicha.hasMatch(t)) continue;
     if (!pajar.contains(t)) return false;
   }
-  final digitosQ = q.replaceAll(RegExp(r'\D'), '');
+  final digitosQ = q.replaceAll(_reNoDigitoBusquedaFicha, '');
   if (digitosQ.isNotEmpty) {
     // 1.36 H-C1 (136-503): el monto se compara por TOKEN
     // completo (cada grupo de dígitos de las fuentes),
@@ -917,7 +941,7 @@ bool entradaCoincideBusquedaHistorial(
     ];
     final tokens = <String>{
       for (final f in fuentes)
-        for (final m in RegExp(r'\d+').allMatches(f)) m.group(0)!,
+        for (final m in _reDigitosBusquedaFicha.allMatches(f)) m.group(0)!,
     };
     final qNum = int.tryParse(digitosQ);
     final coincide = tokens.contains(digitosQ) ||
@@ -1010,6 +1034,22 @@ class _TarjetaHistorialFichaState extends State<TarjetaHistorialFicha> {
   // (controlador propio de la tarjeta, con su dispose).
   final _busquedaCtrl = TextEditingController();
   String _busqueda = '';
+
+  // 1.49 (A6b-03): el resumen de servicios del «Acumulado»
+  // se memoiza por identidad de la lista (antes
+  // resumenServiciosDeCliente recorría los servicios en
+  // cada build de la tarjeta).
+  List<Map<String, dynamic>>? _serviciosMemoFicha;
+  ({int dosis, int pomos, double importe})? _resumenServiciosMemoFicha;
+
+  ({int dosis, int pomos, double importe}) _resumenServicios() {
+    if (!identical(_serviciosMemoFicha, widget.serviciosHist)) {
+      _serviciosMemoFicha = widget.serviciosHist;
+      _resumenServiciosMemoFicha =
+          servicios_svc.resumenServiciosDeCliente(widget.serviciosHist);
+    }
+    return _resumenServiciosMemoFicha!;
+  }
 
   @override
   void dispose() {
@@ -1231,8 +1271,7 @@ class _TarjetaHistorialFichaState extends State<TarjetaHistorialFicha> {
           // cuando se ven ventas.
           if (widget.serviciosHist.isNotEmpty && filtro != 'pagos')
             Builder(builder: (_) {
-              final r = servicios_svc
-                  .resumenServiciosDeCliente(widget.serviciosHist);
+              final r = _resumenServicios();
               final partes = <String>[
                 if (r.dosis > 0) '${r.dosis} dosis',
                 if (r.pomos > 0) '${r.pomos} pomos de agua',
@@ -1537,6 +1576,17 @@ class FilaTimelineFicha extends StatelessWidget {
         : estadoConciliacion(pagoFila);
     final notaConcil =
         '${pagoFila?['conciliacion_nota'] ?? ''}'.trim();
+    // 1.49 (A6b-11): las condiciones del menú «⋮» se
+    // calculan UNA vez y mandan tanto en la guarda que lo
+    // pinta como en sus ítems (antes escritas dos veces:
+    // la raíz de la divergencia de A6b-34). Las expresiones
+    // son las de siempre, ítem a ítem.
+    final menuComprobante = uuidComprobante.isNotEmpty;
+    final menuCorregir = e['tipo'] == 'pago' && esAdmin;
+    final menuConciliar = e['tipo'] == 'pago' &&
+        pagoFila != null &&
+        '${pagoFila['metodo'] ?? ''}' == 'transferencia' &&
+        esOwner;
     // 1.49 (A6b-01): sin IntrinsicHeight — cada fila pagaba
     // la pasada intrínseca solo para estirar la línea del
     // timeline; la línea va ahora posicionada bajo el avatar
@@ -1602,13 +1652,9 @@ class FilaTimelineFicha extends StatelessWidget {
                       // la fila viven en un menú «⋮» (antes
                       // hasta 4 botones en la misma línea
                       // aplastaban el título con letra grande).
-                      if (uuidComprobante.isNotEmpty ||
-                          (e['tipo'] == 'pago' && esAdmin) ||
-                          (e['tipo'] == 'pago' &&
-                              pagoFila != null &&
-                              '${pagoFila['metodo'] ?? ''}' ==
-                                  'transferencia' &&
-                              esOwner))
+                      if (menuComprobante ||
+                          menuCorregir ||
+                          menuConciliar)
                         PopupMenuButton<String>(
                           popUpAnimationStyle: estiloAparicionMenuDe(context),
                           tooltip: 'Más acciones',
@@ -1626,23 +1672,19 @@ class FilaTimelineFicha extends StatelessWidget {
                             }
                           },
                           itemBuilder: (ctx) => [
-                            if (uuidComprobante.isNotEmpty)
+                            if (menuComprobante)
                               const PopupMenuItem(
                                 value: 'comprobante',
                                 child: Text('Ver comprobante'),
                               ),
-                            if (e['tipo'] == 'pago' && esAdmin)
+                            if (menuCorregir)
                               const PopupMenuItem(
                                 value: 'corregir',
                                 child: Text('Corregir pago'),
                               ),
                             // T4 (1.20): conciliar (solo el
                             // dueño; el servidor lo exige).
-                            if (e['tipo'] == 'pago' &&
-                                pagoFila != null &&
-                                '${pagoFila['metodo'] ?? ''}' ==
-                                    'transferencia' &&
-                                esOwner)
+                            if (menuConciliar)
                               const PopupMenuItem(
                                 value: 'conciliar',
                                 child:
@@ -1768,6 +1810,26 @@ class LineaPeriodoFicha extends StatelessWidget {
 }
 
 
+/// 1.49 (A6b-15): los nombres de mes en español, UNA sola
+/// definición compartida (antes idéntica y duplicada en
+/// fotos_progreso_nube_ficha.dart). Índice 0 = cadena
+/// vacía para que el mes 1..12 indexe directo.
+const List<String> mesesEsFicha = [
+  '',
+  'Enero',
+  'Febrero',
+  'Marzo',
+  'Abril',
+  'Mayo',
+  'Junio',
+  'Julio',
+  'Agosto',
+  'Septiembre',
+  'Octubre',
+  'Noviembre',
+  'Diciembre',
+];
+
 /// 1.25 T56: agrupa las entradas del historial por mes
 /// (clave AAAA-MM de su fecha), en el orden en que llegan
 /// (descendente). Cada grupo resume sus pagos: conteo y
@@ -1789,23 +1851,17 @@ List<
       double sumaVentasUsd,
       List<Map<String, dynamic>> entradas
     })> gruposHistorialPorMes(List<Map<String, dynamic>> entradas) {
-  const meses = [
-    '',
-    'Enero',
-    'Febrero',
-    'Marzo',
-    'Abril',
-    'Mayo',
-    'Junio',
-    'Julio',
-    'Agosto',
-    'Septiembre',
-    'Octubre',
-    'Noviembre',
-    'Diciembre',
-  ];
+  const meses = mesesEsFicha;
   final orden = <String>[];
   final porClave = <String, List<Map<String, dynamic>>>{};
+  // 1.49 (A6b-03): acumuladores por grupo en la MISMA
+  // pasada que agrupa (antes cada grupo se recorría 5
+  // veces más: where/fold por conteo y por suma).
+  final nPagosPor = <String, int>{};
+  final sumaPagosPor = <String, double>{};
+  final nVentasPor = <String, int>{};
+  final sumaCupPor = <String, double>{};
+  final sumaUsdPor = <String, double>{};
   for (final e in entradas) {
     final fecha = '${e['fecha'] ?? ''}';
     // 1.36 H-C1 (136-502): la clave solo vale si es
@@ -1825,6 +1881,21 @@ List<
       orden.add(clave);
     }
     porClave[clave]!.add(e);
+    if (e['tipo'] == 'pago') {
+      nPagosPor[clave] = (nPagosPor[clave] ?? 0) + 1;
+      sumaPagosPor[clave] = (sumaPagosPor[clave] ?? 0) +
+          (((e['pago'] as Map<String, dynamic>?)?['monto'] as num?)
+                  ?.toDouble() ??
+              0);
+    } else if (e['tipo'] == 'venta' && e['montoVenta'] != null) {
+      nVentasPor[clave] = (nVentasPor[clave] ?? 0) + 1;
+      final monto = (e['montoVenta'] as num?)?.toDouble() ?? 0;
+      if ('${e['monedaVenta'] ?? 'CUP'}' == 'USD') {
+        sumaUsdPor[clave] = (sumaUsdPor[clave] ?? 0) + monto;
+      } else {
+        sumaCupPor[clave] = (sumaCupPor[clave] ?? 0) + monto;
+      }
+    }
   }
   return [
     for (final clave in orden)
@@ -1834,36 +1905,11 @@ List<
             ? 'Sin fecha'
             : '${meses[int.tryParse(clave.substring(5, 7)) ?? 0]} '
                 '${clave.substring(0, 4)}',
-        nPagos: porClave[clave]!
-            .where((e) => e['tipo'] == 'pago')
-            .length,
-        sumaPagos: porClave[clave]!
-            .where((e) => e['tipo'] == 'pago')
-            .fold<double>(
-                0,
-                (s, e) =>
-                    s +
-                    (((e['pago'] as Map<String, dynamic>?)?['monto']
-                            as num?)
-                        ?.toDouble() ??
-                    0)),
-        nVentas: porClave[clave]!
-            .where((e) => e['tipo'] == 'venta' && e['montoVenta'] != null)
-            .length,
-        sumaVentasCup: porClave[clave]!
-            .where((e) =>
-                e['tipo'] == 'venta' &&
-                e['montoVenta'] != null &&
-                '${e['monedaVenta'] ?? 'CUP'}' != 'USD')
-            .fold<double>(
-                0, (s, e) => s + ((e['montoVenta'] as num?)?.toDouble() ?? 0)),
-        sumaVentasUsd: porClave[clave]!
-            .where((e) =>
-                e['tipo'] == 'venta' &&
-                e['montoVenta'] != null &&
-                '${e['monedaVenta'] ?? 'CUP'}' == 'USD')
-            .fold<double>(
-                0, (s, e) => s + ((e['montoVenta'] as num?)?.toDouble() ?? 0)),
+        nPagos: nPagosPor[clave] ?? 0,
+        sumaPagos: sumaPagosPor[clave] ?? 0,
+        nVentas: nVentasPor[clave] ?? 0,
+        sumaVentasCup: sumaCupPor[clave] ?? 0,
+        sumaVentasUsd: sumaUsdPor[clave] ?? 0,
         entradas: porClave[clave]!,
       ),
   ];

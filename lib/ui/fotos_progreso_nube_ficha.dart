@@ -10,6 +10,7 @@ import '../config.dart';
 import '../fotos_progreso_cache.dart';
 import '../negocio.dart' show fmtFecha;
 import 'componentes.dart';
+import 'ficha_secciones.dart' show mesesEsFicha;
 import 'diseno.dart';
 
 /// 1.39 (G4, adjudicación H1 nº 6): la llamada REAL de
@@ -141,11 +142,9 @@ class GrupoFotosMes {
   const GrupoFotosMes(this.titulo, this.fotos);
 }
 
-const List<String> _mesesEs = [
-  'Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio',
-  'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre',
-  'Diciembre',
-];
+// 1.49 (A6b-15): los nombres de mes salen de la ÚNICA
+// definición compartida (mesesEsFicha, con índice 0 vacío:
+// el mes 1..12 indexa directo), no de una copia local.
 
 /// 1.28 (M4-C5, PURA): agrupa las fotos por mes de su
 /// fecha, del mes más reciente al más viejo (el orden de
@@ -167,7 +166,7 @@ List<GrupoFotosMes> agruparFotosPorMes(
         '${fecha.year.toString().padLeft(4, '0')}-${fecha.month.toString().padLeft(2, '0')}';
     porClave.putIfAbsent(clave, () => []).add(f);
     titulos[clave] =
-        '${_mesesEs[fecha.month - 1]} ${fecha.year}';
+        '${mesesEsFicha[fecha.month]} ${fecha.year}';
   }
   final claves = porClave.keys.toList()..sort((a, b) => b.compareTo(a));
   return [
@@ -727,16 +726,10 @@ class _SeccionFotosProgresoNubeState
   Widget build(BuildContext context) {
     if (_cargando) {
       return const Tarjeta(
-        child: Row(
-          children: [
-            SizedBox(
-              width: 16,
-              height: 16,
-              child: CircularProgressIndicator(strokeWidth: 2),
-            ),
-            SizedBox(width: 10),
-            Text('Verificando sus fotos en la nube…'),
-          ],
+        child: FilaVerificandoFicha(
+          texto: 'Verificando sus fotos en la nube…',
+          expandido: false,
+          separacion: 10,
         ),
       );
     }

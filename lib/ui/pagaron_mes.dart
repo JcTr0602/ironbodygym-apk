@@ -72,12 +72,30 @@ class _PagaronMesScreenState extends State<PagaronMesScreen> {
     super.dispose();
   }
 
+  // 1.49 (A6c-13): _visibles se memoiza (antes el getter
+  // refiltraba toda la lista en CADA acceso y el
+  // itemBuilder lo toca dos veces por fila —itemCount y
+  // la fila—: O(N^2) con búsqueda activa).
+  List<Map<String, dynamic>>? _filasMemoVisibles;
+  String? _qMemoVisibles;
+  List<Map<String, dynamic>>? _visiblesMemo;
+
   List<Map<String, dynamic>> get _visibles {
+    if (identical(_filasMemoVisibles, _filas) &&
+        _qMemoVisibles == _q &&
+        _visiblesMemo != null) {
+      return _visiblesMemo!;
+    }
     final q = _q.trim().toLowerCase();
-    if (q.isEmpty) return _filas;
-    return _filas
-        .where((c) => '${c['nombre']}'.toLowerCase().contains(q))
-        .toList();
+    final res = q.isEmpty
+        ? _filas
+        : _filas
+            .where((c) => '${c['nombre']}'.toLowerCase().contains(q))
+            .toList();
+    _filasMemoVisibles = _filas;
+    _qMemoVisibles = _q;
+    _visiblesMemo = res;
+    return res;
   }
 
   /// 1.23 (H-04, Argón): total canónico de la cifra de Home
@@ -188,7 +206,10 @@ class _PagaronMesScreenState extends State<PagaronMesScreen> {
             'pagado_hasta': porId[id]!['pagado_hasta'],
             'foto_local': porId[id]!['foto_local'],
             'foto_storage': porId[id]!['foto_storage'],
-            'sin_datos': false,
+            // 1.49 (A6c-24): la clave 'sin_datos' sale —
+            // su única asignación era la constante false
+            // y toda la rama sinDatos de la fila era
+            // inalcanzable (código muerto demostrable).
           }
     ];
     lista.sort(compararPorNombre);
@@ -363,18 +384,12 @@ class _PagaronMesScreenState extends State<PagaronMesScreen> {
                               );
                             }
                             final c = _visibles[i];
-                            final sinDatos = c['sin_datos'] == true;
+                            // 1.49 (A6c-24): sin la rama
+                            // sinDatos (inalcanzable: la clave
+                            // solo existía como false) — la
+                            // fila es siempre la de datos.
                             return ListTile(
-                              leading: sinDatos
-                                  ? CircleAvatar(
-                                      backgroundColor: AppColores
-                                          .superficieHundida(context),
-                                      child: Icon(
-                                          Icons.person_outline_rounded,
-                                          color: AppColores.textoSecundario(
-                                              context)),
-                                    )
-                                  : ClienteAvatarThumb(
+                              leading: ClienteAvatarThumb(
                                       fotoLocal:
                                           c['foto_local'] as String?,
                                       fotoStorage:
@@ -387,9 +402,7 @@ class _PagaronMesScreenState extends State<PagaronMesScreen> {
                                     CrossAxisAlignment.start,
                                 children: [
                                   Text(
-                                    sinDatos
-                                        ? 'Datos aún sin descargar'
-                                        : 'Pagado hasta: '
+                                    'Pagado hasta: '
                                             '${fmtFecha(c['pagado_hasta'] as String?)}',
                                     style: AppTexto.metadato,
                                   ),
@@ -397,15 +410,14 @@ class _PagaronMesScreenState extends State<PagaronMesScreen> {
                                   // cercano — la lista ya trae
                                   // pagado_hasta y no se usaba
                                   // para priorizar.
-                                  if (!sinDatos)
-                                    _chipVencePronto(
+                                  _chipVencePronto(
                                         c['pagado_hasta'] as String?),
                                 ],
                               ),
-                              trailing: sinDatos || !esDueno
+                              trailing: !esDueno
                                   ? null
                                   : const Icon(Icons.chevron_right_rounded),
-                              onTap: sinDatos || !esDueno
+                              onTap: !esDueno
                                   ? null
                                   : () => Navigator.of(context)
                                       .push(RutaIron(

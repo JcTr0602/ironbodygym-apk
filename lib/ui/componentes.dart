@@ -889,6 +889,42 @@ class IronAppBar extends StatelessWidget implements PreferredSizeWidget {
   }
 }
 
+/// 1.49 (A6b-16): la fila «spinner + texto verificando»
+/// de las secciones de la ficha, compartida (antes
+/// copiada en Acceso App, Congelacion, Marcas y Fotos de
+/// progreso, con sus diferencias: texto expandido o no,
+/// estilo y separacion). La foto personal NO la usa: su
+/// estado de carga reserva 236 dp a proposito (136-212).
+class FilaVerificandoFicha extends StatelessWidget {
+  final String texto;
+  final bool expandido;
+  final TextStyle? estilo;
+  final double separacion;
+  const FilaVerificandoFicha({
+    super.key,
+    required this.texto,
+    this.expandido = true,
+    this.estilo,
+    this.separacion = AppEspacio.sm,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final t = Text(texto, style: estilo);
+    return Row(
+      children: [
+        const SizedBox(
+          width: 16,
+          height: 16,
+          child: CircularProgressIndicator(strokeWidth: 2),
+        ),
+        SizedBox(width: separacion),
+        if (expandido) Expanded(child: t) else t,
+      ],
+    );
+  }
+}
+
 class Tarjeta extends StatelessWidget {
   final Widget child;
   final EdgeInsetsGeometry padding;

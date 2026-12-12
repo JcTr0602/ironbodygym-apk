@@ -16,8 +16,12 @@ import 'diseno.dart';
 
 /// Formatea un teléfono de 8 dígitos como "5 816 1619" para presentación.
 /// Si no son exactamente 8 dígitos, devuelve el texto tal cual.
+/// 1.49 (A6d-15): el filtro de no-digitos del telefono,
+/// una sola instancia (antes RegExp por llamada).
+final RegExp _reNoDigitosTel = RegExp(r'[^0-9]');
+
 String formatoTelefonoPresentacion(String tel) {
-  final limpio = tel.replaceAll(RegExp(r'[^0-9]'), '');
+  final limpio = tel.replaceAll(_reNoDigitosTel, '');
   if (!RegExp(r'^\d{8}$').hasMatch(limpio)) return tel;
   return '${limpio.substring(0, 1)} ${limpio.substring(1, 4)} '
       '${limpio.substring(4)}';
