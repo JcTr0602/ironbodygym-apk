@@ -544,11 +544,24 @@ Future<bool> mostrarRegistrarRecogida(
         significado: SignificadoChip.alerta);
     return false;
   }
+  // 1.50 (A5c-21): sin autor identificado no se registra
+  // con el centinela 0: se detiene en la puerta.
+  final autorRegistro = AuthService().telegramId;
+  if (autorRegistro == null) {
+    AppLog.error('ui', 'recogida_sin_autor');
+    if (context.mounted) {
+      mostrarSnack(context,
+          'No se pudo identificar tu cuenta de dueño: '
+          'vuelve a entrar e inténtalo de nuevo.',
+          significado: SignificadoChip.error);
+    }
+    return false;
+  }
   try {
     await registrarEntregaEfectivo(
       entrenadorTelegramId: trainerId,
       montoEntregado: monto,
-      autorDuenoId: AuthService().telegramId ?? 0,
+      autorDuenoId: autorRegistro,
       permitirAnticipada: true,
       moneda: monedaElegida,
     );
@@ -1020,7 +1033,35 @@ Future<bool> mostrarAnularRecogida(
   required Map<String, dynamic> entrega,
   required String nombre,
 }) async {
-  final monto = (entrega['monto_entregado'] as num?)?.toDouble() ?? 0;
+  // 1.50 (A5c-21): los centinelas se detienen en la
+  // PUERTA, no viajan a la operación — monto ausente/0,
+  // op_uuid vacío o literal «null», entrenador o autor
+  // sin identificar abortan con aviso antes del diálogo
+  // (antes el diálogo abría con 0 y la op nacía con
+  // telegramId/autor 0).
+  final monto = (entrega['monto_entregado'] as num?)?.toDouble();
+  final opUuid = '${entrega['op_uuid'] ?? ''}'.trim();
+  final tidAnular = LocalDb.normalizarTelegramId(
+      entrega['entrenador_telegram_id']);
+  final autorAnular = AuthService().telegramId;
+  if (monto == null ||
+      !monto.isFinite ||
+      monto <= 0 ||
+      opUuid.isEmpty ||
+      opUuid == 'null' ||
+      tidAnular == null ||
+      autorAnular == null) {
+    AppLog.error('ui', 'anular_recogida_datos_invalidos',
+        d: 'monto=$monto uuid=$opUuid tid=$tidAnular '
+            'autor=$autorAnular');
+    if (context.mounted) {
+      mostrarSnack(context,
+          'Esta recogida no trae los datos completos para '
+          'anularla: sincroniza y vuelve a intentarlo.',
+          significado: SignificadoChip.error);
+    }
+    return false;
+  }
   final ok = await showDialog<bool>(
     context: context,
     builder: (ctx) => DialogoAnularRecogida(
@@ -1038,12 +1079,10 @@ Future<bool> mostrarAnularRecogida(
   if (ok != true || !context.mounted) return false;
   try {
     await anularEntregaEfectivo(
-      entregaOpUuid: '${entrega['op_uuid']}',
-      entrenadorTelegramId: LocalDb.normalizarTelegramId(
-              entrega['entrenador_telegram_id']) ??
-          0,
+      entregaOpUuid: opUuid,
+      entrenadorTelegramId: tidAnular,
       montoEntregado: monto,
-      autorDuenoId: AuthService().telegramId ?? 0,
+      autorDuenoId: autorAnular,
     );
   } catch (e) {
     AppLog.error('ui', 'anulacion_recogida_fallo', d: '$e');
