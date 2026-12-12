@@ -588,4 +588,25 @@ void main() {
       expect(ThemeController.fontScale.value, 0.85);
     });
   });
+
+  group('A7f-13 · ciclo desde el tema visible', () {
+    test(
+        'con Modo Sol activo y mode=system, el ciclo va a '
+        'oscuro (no claro→claro)', () async {
+      SharedPreferences.setMockInitialValues({});
+      ThemeController.mode.value = ThemeMode.system;
+      ThemeController.modoSol.value = true;
+      await ThemeController.ciclo();
+      expect(ThemeController.mode.value, ThemeMode.dark);
+      expect(ThemeController.modoSol.value, isFalse);
+    });
+
+    test('sin Sol, el ciclo histórico no cambia', () async {
+      SharedPreferences.setMockInitialValues({});
+      ThemeController.modoSol.value = false;
+      ThemeController.mode.value = ThemeMode.system;
+      await ThemeController.ciclo();
+      expect(ThemeController.mode.value, ThemeMode.light);
+    });
+  });
 }

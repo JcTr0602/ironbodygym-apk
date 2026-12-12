@@ -144,7 +144,16 @@ class ThemeController {
   /// (p. ej. un setTema a medias), el ciclo saltaba desde un
   /// tema que el usuario no estaba viendo.
   static Future<void> ciclo() async {
-    final sig = switch (mode.value) {
+    // 1.50 (A7f-13): el ciclo avanza desde el tema VISIBLE
+    // efectivo, no desde mode.value a secas — con el Modo
+    // Sol activo lo visible es CLARO aunque mode sea
+    // system, y avanzar desde system aterrizaba en 'claro'
+    // (claro→claro: toque muerto, contra el propio
+    // comentario de setTema). setTema apaga el Sol al
+    // entrar, así que el paso calculado desde lo visible
+    // es el que el usuario ve cambiar.
+    final visible = modoSol.value ? ThemeMode.light : mode.value;
+    final sig = switch (visible) {
       ThemeMode.system => 'claro',
       ThemeMode.light => 'oscuro',
       ThemeMode.dark => 'sistema',
