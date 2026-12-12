@@ -799,6 +799,36 @@ class _PendienteScreenState extends State<PendienteScreen> {
     final textoMontos = mixto
         ? '${fmtMonto(totalCup)} CUP + ${fmtMonto(totalUsd)} USD'
         : '${fmtMonto(total)} $moneda';
+    // DIN2-2-20 (1.49): las ventas con PRECIO MODIFICADO
+    // se enumeran EN el diálogo de confirmación — el chip
+    // ámbar vive en la fila, pero la señal no llegaba al
+    // momento de la firma: una venta cobrada a 200 con
+    // oficial 500 se confirmaba sin fricción y los 300
+    // dejaban de existir para toda reclamación. La
+    // comparación es la del chip (centavos enteros).
+    final lineasModificados = <String>[];
+    for (final p in dia.pagos) {
+      if (p.tipo != 'suplemento') continue;
+      final v = _detalleVentasSup[p.id];
+      if (v == null) continue;
+      final oficialCent = (v['precio_oficial_centavos'] as num?)
+              ?.toInt() ??
+          (((v['precio_oficial'] as num?)?.toDouble() ?? 0) * 100)
+              .round();
+      final cobradoCent = (v['precio_venta_centavos'] as num?)
+              ?.toInt() ??
+          (((v['precio'] as num?)?.toDouble() ?? 0) * 100).round();
+      if (oficialCent == 0 || cobradoCent == 0) continue;
+      if (cobradoCent == oficialCent) continue;
+      final monV = '${v['moneda'] ?? p.moneda}';
+      lineasModificados.add('• ${p.descripcion}: oficial '
+          '${fmtMonto(oficialCent / 100)} $monV → cobrado '
+          '${fmtMonto(cobradoCent / 100)} $monV');
+    }
+    final textoModificados = lineasModificados.isEmpty
+        ? ''
+        : '\n\n⚠️ Ventas con precio modificado en este grupo:\n'
+            '${lineasModificados.join('\n')}';
     // P-GES-20 (1.48): los ids de ADELANTOS se derivan ANTES del
     // diálogo y quedan congelados para la op (antes se releían
     // tras confirmar, fuera del total confirmado).
@@ -814,7 +844,8 @@ class _PendienteScreenState extends State<PendienteScreen> {
         content: Text(
             '¿Confirmas que recibiste $textoMontos de $nombre?\n\n'
             '$etiqueta'
-            '${mixto ? '\n\n⚠️ Este grupo mezcla monedas.' : ''}'),
+            '${mixto ? '\n\n⚠️ Este grupo mezcla monedas.' : ''}'
+            '$textoModificados'),
         actions: [
           TextButton(
               onPressed: () => Navigator.pop(ctx, false),
