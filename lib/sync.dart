@@ -14128,6 +14128,25 @@ class SyncEngine {
     if (pausar) throw alPausar();
   }
 
+  /// 1.49 (A1-11·c): las claves de una sesión TUS se
+  /// guardan y se descartan SIEMPRE juntas y en este orden
+  /// (había ≥8 sitios escribiendo la tripleta a mano y el
+  /// olvido de _path en una rama ya ocurrió: F-27).
+  Future<void> _guardarSesionTus(String claveLoc, String clavePath,
+      String claveOffset, String location, String path) async {
+    await _db.setMeta(claveLoc, location);
+    await _db.setMeta(clavePath, path);
+    await _db.setMeta(claveOffset, '0');
+  }
+
+  /// La tripleta de descarte: loc '', offset '0', path ''.
+  Future<void> _descartarSesionTus(
+      String claveLoc, String clavePath, String claveOffset) async {
+    await _db.setMeta(claveLoc, '');
+    await _db.setMeta(claveOffset, '0');
+    await _db.setMeta(clavePath, '');
+  }
+
   Future<ResultadoSubidaFoto> subirFotoCola({
     required String opUuid,
     required String tipo,
@@ -14169,9 +14188,8 @@ class SyncEngine {
       registrarMedicion();
       if (tus == true) {
         // Corrección Gemini #6: limpiar claves TUS exactas tras éxito.
-        await _db.setMeta(claveTusLoc, '');
-        await _db.setMeta(claveTusOffset, '0');
-        await _db.setMeta('${claveTusLoc}_path', '');
+        await _descartarSesionTus(
+            claveTusLoc, '${claveTusLoc}_path', claveTusOffset);
         return ResultadoSubidaFoto(
           estado: EstadoSubida.subida,
           storagePath: objectPath,
@@ -14200,9 +14218,8 @@ class SyncEngine {
         if (ok) {
           // Luna #3: tras fallback PUT exitoso, invalidar estado TUS
           // para que un reintento no reanude el upload viejo.
-          await _db.setMeta(claveTusLoc, '');
-          await _db.setMeta(claveTusOffset, '0');
-          await _db.setMeta('${claveTusLoc}_path', '');
+          await _descartarSesionTus(
+              claveTusLoc, '${claveTusLoc}_path', claveTusOffset);
           return ResultadoSubidaFoto(
             estado: EstadoSubida.subida,
             storagePath: objectPath,
@@ -14235,9 +14252,8 @@ class SyncEngine {
       // las ramas de éxito y de fallback PUT — sin esto el
       // _path viejo sobrevivía y el próximo intento creía
       // reanudar un upload ya descartado.
-      await _db.setMeta(claveTusLoc, '');
-      await _db.setMeta(claveTusOffset, '0');
-      await _db.setMeta('${claveTusLoc}_path', '');
+      await _descartarSesionTus(
+          claveTusLoc, '${claveTusLoc}_path', claveTusOffset);
       return ResultadoSubidaFoto(
         estado: EstadoSubida.permanente,
         error: e.message,
@@ -14320,9 +14336,8 @@ class SyncEngine {
     if (location == null) {
       location = await _tusCrear(objectPath, bytes.length);
       if (location == null) return null; // TUS no disponible
-      await _db.setMeta(claveTusLoc, location);
-      await _db.setMeta(claveTusPath, pathEsperado);
-      await _db.setMeta(claveTusOffset, '0');
+      await _guardarSesionTus(claveTusLoc,
+          claveTusPath, claveTusOffset, location, pathEsperado);
       offset = 0;
     } else {
       final remoto = await _tusOffset(location);
@@ -14337,9 +14352,8 @@ class SyncEngine {
       if (remoto == -1) {
         location = await _tusCrear(objectPath, bytes.length);
         if (location == null) return null;
-        await _db.setMeta(claveTusLoc, location);
-        await _db.setMeta(claveTusPath, pathEsperado);
-        await _db.setMeta(claveTusOffset, '0');
+        await _guardarSesionTus(claveTusLoc,
+            claveTusPath, claveTusOffset, location, pathEsperado);
         offset = 0;
       } else if (remoto >= 0) {
         // Fix Gemini (dead code): verificar ANTES de truncar.
@@ -14491,9 +14505,8 @@ class SyncEngine {
           } else if (r.statusCode == 404 || r.statusCode == 410) {
             // v1.3.1 (Argón r2): limpiar también claveTusPath para no
             // dejar estado huérfano.
-            await _db.setMeta(claveTusLoc, '');
-            await _db.setMeta(claveTusOffset, '0');
-            await _db.setMeta(claveTusPath, '');
+            await _descartarSesionTus(
+                claveTusLoc, claveTusPath, claveTusOffset);
             return false;
           } else if (r.statusCode == 409) {
             // SYNC-1 A-07 (auditoría Neon 4, CONFIRMADA): un 409
@@ -14510,9 +14523,8 @@ class SyncEngine {
             // (-2), reintentable SIN limpiar (filosofía SA-06).
             final remoto409 = await _tusOffset(location);
             if (remoto409 == -1 || remoto409 > bytes.length) {
-              await _db.setMeta(claveTusLoc, '');
-              await _db.setMeta(claveTusOffset, '0');
-              await _db.setMeta(claveTusPath, '');
+              await _descartarSesionTus(
+                  claveTusLoc, claveTusPath, claveTusOffset);
               return false;
             }
             if (remoto409 == -2) return false;
@@ -14530,9 +14542,8 @@ class SyncEngine {
             // v1.3.1 (Argón): URL TUS muerta (offset inválido, precondición
             // fallida). Limpiar claves para que el próximo ciclo empiece
             // desde 0 en vez de reintentar contra la URL muerta en bucle.
-            await _db.setMeta(claveTusLoc, '');
-            await _db.setMeta(claveTusOffset, '0');
-            await _db.setMeta(claveTusPath, '');
+            await _descartarSesionTus(
+                claveTusLoc, claveTusPath, claveTusOffset);
             return false;
           } else if (r.statusCode == 403) {
             // Luna #1: 403 es PERMANENTE (RLS/permisos), no reintentable.
@@ -14562,9 +14573,8 @@ class SyncEngine {
             final remotoTrasFallo = await _tusOffset(location);
             if (remotoTrasFallo == -1 ||
                 remotoTrasFallo > bytes.length) {
-              await _db.setMeta(claveTusLoc, '');
-              await _db.setMeta(claveTusOffset, '0');
-              await _db.setMeta(claveTusPath, '');
+              await _descartarSesionTus(
+                  claveTusLoc, claveTusPath, claveTusOffset);
               return false;
             }
             if (remotoTrasFallo >= 0) {
