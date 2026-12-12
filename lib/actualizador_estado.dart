@@ -574,11 +574,31 @@ class AlmacenActualizacion {
 /// La raíz del actualizador y las operaciones entre
 /// releases.
 abstract final class ActualizacionesRaiz {
+  /// A4A-03 (1.49): la raíz resuelta se cachea como
+  /// futuro en vuelo (una sola llamada al canal por
+  /// proceso); si la resolución falla, la caché se
+  /// limpia para que el siguiente intento reintente.
+  static Future<Directory>? _raizCache;
+
+  /// Solo para tests: olvida la raíz cacheada.
+  static void reiniciarCacheRaizParaTests() => _raizCache = null;
+
+  static final RegExp _reNoSeguro = RegExp(r'[^A-Za-z0-9_-]');
+
   /// <application-support>/actualizaciones — privado de
   /// la app, fuera de la BD y de la caché de imágenes.
-  static Future<Directory> raiz() async {
-    final soporte = await getApplicationSupportDirectory();
-    return Directory(p.join(soporte.path, 'actualizaciones'));
+  static Future<Directory> raiz() {
+    final cache = _raizCache;
+    if (cache != null) return cache;
+    final futura = () async {
+      final soporte = await getApplicationSupportDirectory();
+      return Directory(p.join(soporte.path, 'actualizaciones'));
+    }();
+    _raizCache = futura;
+    futura.then((_) {}, onError: (_) {
+      if (identical(_raizCache, futura)) _raizCache = null;
+    });
+    return futura;
   }
 
   static AlmacenActualizacion almacenEn(Directory raiz, String releaseId) {
@@ -588,7 +608,7 @@ abstract final class ActualizacionesRaiz {
     // solo [A-Za-z0-9_-] sobrevive (ni separadores ni
     // puntos: el nombre resultante es siempre UN
     // componente inocuo).
-    var seguro = releaseId.replaceAll(RegExp(r'[^A-Za-z0-9_-]'), '_');
+    var seguro = releaseId.replaceAll(_reNoSeguro, '_');
     if (seguro.isEmpty) seguro = 'release';
     return AlmacenActualizacion(Directory(p.join(raiz.path, seguro)));
   }
@@ -609,11 +629,13 @@ abstract final class ActualizacionesRaiz {
   /// aplicable, el parcial de la vieja se descarta).
   static Future<void> descartarOtras(
       Directory raiz, String conservar) async {
+    // La carpeta conservada se calcula UNA vez fuera
+    // del bucle (A4A-03).
+    final conservada = almacenEn(raiz, conservar);
     for (final nombre in await releasesEnDisco(raiz)) {
       final almacen = almacenEn(raiz, nombre);
       // La carpeta en disco lleva el id saneado; se
       // compara contra el saneado de la que se conserva.
-      final conservada = almacenEn(raiz, conservar);
       if (almacen.directorio.path != conservada.directorio.path) {
         await almacen.descartar();
       }
