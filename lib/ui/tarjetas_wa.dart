@@ -237,6 +237,7 @@ class _LienzoTarjetaWa extends StatelessWidget {
                       width: 52,
                       height: 52,
                       fit: BoxFit.cover,
+                      cacheWidth: 156,
                     ),
                   ),
                   const SizedBox(width: 12),
@@ -770,6 +771,7 @@ class TarjetaWaProducto extends StatelessWidget {
                   width: double.infinity,
                   height: 190,
                   fit: BoxFit.cover,
+                  cacheWidth: 1080,
                   // ARGON-RESTO-C (C7): si el archivo no
                   // decodifica (o desapareció), la tarjeta
                   // cae al MISMO panel de marca que pinta
@@ -981,6 +983,7 @@ class TarjetaWaRegaloCumple extends StatelessWidget {
                   width: double.infinity,
                   height: 200,
                   fit: BoxFit.cover,
+                  cacheWidth: 1080,
                   // Si el archivo se movió o no decodifica,
                   // la tarjeta cae al panel del logo: nunca
                   // un hueco ni un icono de error.
@@ -1074,6 +1077,7 @@ class _PanelLogoRegalo extends StatelessWidget {
             width: 120,
             height: 120,
             fit: BoxFit.cover,
+            cacheWidth: 360,
           ),
         ),
       ),
