@@ -9188,11 +9188,17 @@ class LocalDb {
         'FROM incidencias_fotos f '
         'LEFT JOIN incidencias_local i ON i.id = f.incidencia_id '
         "WHERE f.sync_estado = 'error' ORDER BY f.id ASC");
+    // A2-08·B: la comprobación de existencia pasa a asíncrona
+    // en paralelo (antes existsSync por fila bloqueaba el hilo
+    // en la construcción de la lista); orden y resultado iguales.
+    final recuperables = await Future.wait([
+      for (final f in filas) File('${f['local_path'] ?? ''}').exists(),
+    ]);
     return [
-      for (final f in filas)
+      for (var i = 0; i < filas.length; i++)
         {
-          ...f,
-          'recuperable': File('${f['local_path'] ?? ''}').existsSync(),
+          ...filas[i],
+          'recuperable': recuperables[i],
         },
     ];
   }
