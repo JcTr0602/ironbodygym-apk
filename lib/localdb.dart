@@ -14324,11 +14324,23 @@ class LocalDb {
   Future<List<Map<String, dynamic>>> opsEntreFechas(
       String desdeIso, String hastaIso) async {
     final d = await db;
-    return d.rawQuery(
-        'SELECT * FROM ops_queue '
-        'WHERE substr(creada_ts, 1, 10) BETWEEN ? AND ? '
-        'ORDER BY creada_ts DESC, rowid DESC',
-        [desdeIso, hastaIso]);
+    // A2-03·C: lectura por bloques (mismo orden creada_ts/rowid
+    // DESC) en vez de un SELECT * sin tope de una sola vez: la
+    // ventana es la misma y el resultado, fila a fila, también.
+    final out = <Map<String, dynamic>>[];
+    const bloque = 500;
+    var offset = 0;
+    while (true) {
+      final filas = await d.rawQuery(
+          'SELECT * FROM ops_queue '
+          'WHERE substr(creada_ts, 1, 10) BETWEEN ? AND ? '
+          'ORDER BY creada_ts DESC, rowid DESC LIMIT ? OFFSET ?',
+          [desdeIso, hastaIso, bloque, offset]);
+      out.addAll(filas);
+      if (filas.length < bloque) break;
+      offset += bloque;
+    }
+    return out;
   }
 
   /// 1.24 Bloque 2 (movido a LocalDb en 1.32, H-MUERTE-1):
@@ -14926,6 +14938,19 @@ class LocalDb {
           where:
               'op_uuid=? AND estado IN (\'pendiente\', \'error\', \'rechazada\', \'necesita_revision\')',
           whereArgs: [opUuid]);
+      if (n > 0) {
+        // A2-15·C: la op cancelada sale también del conjunto de
+        // rechazadas reconocidas (misma transacción): sin esta
+        // poda la meta crecía para siempre con uuids muertos.
+        // Sin propagar: un fallo leyendo la meta no debe tumbar
+        // la cancelación (el conjunto sale vacío y no se poda).
+        final reconocidas =
+            await opsRechazadasReconocidas(txn: txn);
+        if (reconocidas.remove(opUuid)) {
+          await setMetaEn(txn, metaOpsRechazadasReconocidas,
+              jsonEncode(reconocidas.toList()));
+        }
+      }
       if (n > 0 && '${op['tipo']}' == 'reponer_lote') {
         // La marca de reversión de H-MUERTE-2 muere con su op.
         await txn.delete('meta',
