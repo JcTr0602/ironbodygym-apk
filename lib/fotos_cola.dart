@@ -3118,9 +3118,36 @@ class FotosColaService {
   /// el borrado manda sobre el rescate.
   /// Sin ninguna de las dos, la foto sigue siendo candidata
   /// legítima de la red de autocura.
+  /// 1.49 S-A3 (A3c-07): los `eliminar_foto` de la cola,
+  /// decodificados UNA vez por barrido: (cliente_id,
+  /// suplemento_id, creada_ts) de cada payload legible.
+  /// Antes, _fotoConfirmadaOBorrada releía y re-decodificaba
+  /// TODOS los borrados por cada candidata del barrido.
+  Future<List<({int? clienteId, int? suplementoId, String ts})>>
+      _borradosFotoDecodificados(dynamic db) async {
+    final res = <({int? clienteId, int? suplementoId, String ts})>[];
+    final borrados = await db.query('ops_queue',
+        columns: ['payload', 'creada_ts'],
+        where: "tipo = 'eliminar_foto'");
+    for (final b in borrados) {
+      try {
+        final p = jsonDecode(b['payload'] as String)
+            as Map<String, dynamic>;
+        res.add((
+          clienteId: (p['cliente_id'] as num?)?.toInt(),
+          suplementoId: (p['suplemento_id'] as num?)?.toInt(),
+          ts: '${b['creada_ts'] ?? ''}',
+        ));
+      } catch (_) {}
+    }
+    return res;
+  }
+
   Future<bool> _fotoConfirmadaOBorrada(
       dynamic db, int clienteId, String opUuid, String tipo,
-      {bool suplemento = false}) async {
+      {bool suplemento = false,
+      List<({int? clienteId, int? suplementoId, String ts})>?
+          borradosPre}) async {
     try {
       final opUuidDeterminista = const Uuid().v5(
           '6ba7b811-9dad-11d1-80b4-00c04fd430c8',
@@ -3162,23 +3189,16 @@ class FotosColaService {
         }
       } catch (_) {}
       final referencia = creadaOpFoto ?? creadaFoto;
-      final borrados = await db.query('ops_queue',
-          columns: ['payload', 'creada_ts'],
-          where: "tipo = 'eliminar_foto'");
+      // A3c-07: borrados ya decodificados por el barrido (o
+      // se decodifican aquí, como antes, si nadie los trajo).
+      final borrados =
+          borradosPre ?? await _borradosFotoDecodificados(db);
       for (final b in borrados) {
-        try {
-          final p = jsonDecode(b['payload'] as String)
-              as Map<String, dynamic>;
-          final claveEntidad =
-              suplemento ? 'suplemento_id' : 'cliente_id';
-          if ((p[claveEntidad] as num?)?.toInt() != clienteId) {
-            continue;
-          }
-          final tsB = '${b['creada_ts'] ?? ''}';
-          if (referencia == null || tsB.compareTo(referencia) >= 0) {
-            return true;
-          }
-        } catch (_) {}
+        final idEntidad = suplemento ? b.suplementoId : b.clienteId;
+        if (idEntidad != clienteId) continue;
+        if (referencia == null || b.ts.compareTo(referencia) >= 0) {
+          return true;
+        }
       }
     } catch (_) {}
     return false;
@@ -3232,6 +3252,12 @@ class FotosColaService {
   Future<int> reencolarVinculacionesPerdidas() async {
     final db = await LocalDb.instance.db;
     var reencoladas = 0;
+    // A3c-07: borrados decodificados una vez para todo el
+    // barrido (clientes + suplementos), perezoso al primer uso.
+    List<({int? clienteId, int? suplementoId, String ts})>? borradosBarrido;
+    Future<List<({int? clienteId, int? suplementoId, String ts})>>
+        borrados() async =>
+            borradosBarrido ??= await _borradosFotoDecodificados(db);
     try {
       final candidatas = await db.query(
         'fotos_cola',
@@ -3254,7 +3280,8 @@ class FotosColaService {
         // después, el espejo sin enlace es la VERDAD, no
         // una pérdida: rescatarla resucitaba fotos borradas
         // en un bucle impurgable.
-        if (await _fotoConfirmadaOBorrada(db, clienteId, opUuid, tipo)) {
+        if (await _fotoConfirmadaOBorrada(db, clienteId, opUuid, tipo,
+            borradosPre: await borrados())) {
           continue;
         }
         if (tipo == 'original') {
@@ -3317,7 +3344,7 @@ class FotosColaService {
         if (enlaza != false) continue;
         if (await _fotoConfirmadaOBorrada(db, suplementoId, opUuid,
             tipo,
-            suplemento: true)) {
+            suplemento: true, borradosPre: await borrados())) {
           continue;
         }
         if (tipo == 'original') {
@@ -3395,6 +3422,13 @@ class FotosColaService {
         where: "estado = 'completada' AND actualizado_en < ?",
         whereArgs: [limite],
       );
+      // A3c-07: borrados decodificados una vez para toda la
+      // purga (perezoso al primer uso).
+      List<({int? clienteId, int? suplementoId, String ts})>?
+          borradosHuerfanosCache;
+      Future<List<({int? clienteId, int? suplementoId, String ts})>>
+          borradosHuerfanos() async => borradosHuerfanosCache ??=
+              await _borradosFotoDecodificados(db);
       for (final v in viejas) {
         // 1.35 (SP-01): una completada cuyo espejo existe pero no
         // enlaza ninguna foto NO se purga: su enlace se perdió y
@@ -3412,7 +3446,8 @@ class FotosColaService {
           // puede purgarse como cualquier completada vieja.
           final confirmadaOBorrada = enlazaPre == false &&
               await _fotoConfirmadaOBorrada(db, cliIdPre,
-                  v['op_uuid'] as String, v['tipo'] as String);
+                  v['op_uuid'] as String, v['tipo'] as String,
+                  borradosPre: await borradosHuerfanos());
           if (enlazaPre == false && !confirmadaOBorrada) {
             continue;
           }
@@ -3428,7 +3463,8 @@ class FotosColaService {
           final confirmadaOBorradaSup = enlazaPreSup == false &&
               await _fotoConfirmadaOBorrada(db, supIdPre,
                   v['op_uuid'] as String, v['tipo'] as String,
-                  suplemento: true);
+                  suplemento: true,
+                  borradosPre: await borradosHuerfanos());
           if (enlazaPreSup == false && !confirmadaOBorradaSup) {
             continue;
           }
