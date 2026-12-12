@@ -269,6 +269,7 @@ class _CuentasCasaScreenState extends State<CuentasCasaScreen>
                                 .then((_) => _cargar()),
                           ),
                         ),
+                      ),
                 ], padding: const EdgeInsets.all(AppEspacio.lg)),
     );
   }
@@ -377,6 +378,7 @@ class _SinFotoPrecioScreenState extends State<SinFotoPrecioScreen>
                                 (_) => _cargar()),
                           ),
                         ),
+                      ),
                 ], padding: const EdgeInsets.all(AppEspacio.lg)),
     );
   }
@@ -481,7 +483,6 @@ class _VencimientosProximosScreenState
                   },
                 )
           : _listaBloque2([
-              () =>
                 // 1.25 T121 (F5-27): antes se pintaban AMBOS
                 // encabezados aunque una lista estuviera vacía
                 // («Ya vencidos / Nadie vencido.» ocupando
