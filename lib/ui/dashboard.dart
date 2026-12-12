@@ -256,6 +256,67 @@ class _DashboardScreenState extends State<DashboardScreen> {
       try {
         cli = await fClientes;
       } catch (_) {}
+      // 1.50 (A7b-18): la conversión de `cli` se hace ANTES
+      // del setState y es TOLERANTE por campo (como la de
+      // novedades): antes los casts estrictos cli[0..7]
+      // corrían DENTRO del setState y un cast que lanzaba a
+      // mitad dejaba los campos de ingresos ya mutados y los
+      // de clientes a medias. Un campo con forma inesperada
+      // conserva su valor anterior; los demás se aplican.
+      ({
+        int activos,
+        int morosos,
+        int porVencer,
+        int vencenHoy,
+        double gastosMes,
+        int nuevos,
+        List<Map<String, dynamic>> ranking,
+        int inactivos,
+        List<Map<String, dynamic>> pend,
+        int atras30,
+      })? cliTol;
+      if (cli != null && cli.length > 7) {
+        try {
+          final c0 = cli[0];
+          final c1 = cli[1];
+          List<Map<String, dynamic>>? listaTolCli(dynamic x) {
+            if (x is! List) return null;
+            try {
+              return [
+                for (final e in x) Map<String, dynamic>.from(e as Map),
+              ];
+            } catch (_) {
+              return null;
+            }
+          }
+
+          final rankingTol = listaTolCli(cli[4]);
+          final pendTol = listaTolCli(cli[6]);
+          if (c0 is ({int activos, int morosos}) &&
+              c1 is ({
+                List<Map<String, dynamic>> porVencer,
+                List<Map<String, dynamic>> vencenHoy
+              }) &&
+              rankingTol != null &&
+              pendTol != null &&
+              cli[7] is List) {
+            cliTol = (
+              activos: c0.activos,
+              morosos: c0.morosos,
+              porVencer: c1.porVencer.length,
+              vencenHoy: c1.vencenHoy.length,
+              gastosMes: (cli[2] as num?)?.toDouble() ?? _gastosMes,
+              nuevos: (cli[3] as num?)?.toInt() ?? _nuevos,
+              ranking: rankingTol,
+              inactivos: (cli[5] as num?)?.toInt() ?? _inactivos,
+              pend: pendTol,
+              atras30: (cli[7] as List).length,
+            );
+          }
+        } catch (_) {
+          cliTol = null;
+        }
+      }
       if (mounted && v == _versionCarga) {
         setState(() {
           if (ing != null) {
@@ -270,29 +331,21 @@ class _DashboardScreenState extends State<DashboardScreen> {
             _ultimos7 = ing.ultimos7;
             _ultimos30 = ing.ultimos30;
           }
-          if (cli != null) {
-            // 1.49 (A3b-02): cli[0] es el resumen fusionado
-            // (activos + morosos de una lectura); el resto de
-            // índices baja un puesto.
-            final resumenAM = cli[0]
-                as ({int activos, int morosos});
-            final venc = cli[1]
-                as ({
-                  List<Map<String, dynamic>> porVencer,
-                  List<Map<String, dynamic>> vencenHoy,
-                });
-            _activos = resumenAM.activos;
-            _morosos = resumenAM.morosos;
+          if (cliTol != null) {
+            // 1.50 (A7b-18): se aplica la foto YA convertida
+            // fuera del setState; ningún cast corre aquí.
+            _activos = cliTol.activos;
+            _morosos = cliTol.morosos;
             // H3: la estadística sigue siendo el total 3d (sin hoy);
             // el subtítulo «N hoy» sale del mismo resumen.
-            _porVencer = venc.porVencer.length;
-            _vencenHoy = venc.vencenHoy.length;
-            _gastosMes = cli[2] as double;
-            _nuevos = cli[3] as int;
-            _ranking = cli[4] as List<Map<String, dynamic>>;
-            _inactivos = cli[5] as int;
-            _pend = cli[6] as List<Map<String, dynamic>>;
-            _atras30 = (cli[7] as List).length;
+            _porVencer = cliTol.porVencer;
+            _vencenHoy = cliTol.vencenHoy;
+            _gastosMes = cliTol.gastosMes;
+            _nuevos = cliTol.nuevos;
+            _ranking = cliTol.ranking;
+            _inactivos = cliTol.inactivos;
+            _pend = cliTol.pend;
+            _atras30 = cliTol.atras30;
           }
           _cargando = false;
           // G-A-01: si AMBOS grupos vinieron null (fallo de
@@ -302,7 +355,10 @@ class _DashboardScreenState extends State<DashboardScreen> {
           // los dos grupos: si falla clientes y no ingresos, el
           // panel pintaba 0 activos y 0 gastos (inflando la
           // utilidad) como si fuera verdad, sin aviso.
-          _falloCarga = ing == null || cli == null;
+          // 1.50 (A7b-18): una foto de clientes que llegó
+          // pero no se pudo convertir cuenta como grupo
+          // caído a efectos del aviso.
+          _falloCarga = ing == null || cliTol == null;
         });
       }
       // Campo 2026-11-02 (1.22): las novedades se aplican en
