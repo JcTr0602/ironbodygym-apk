@@ -1053,8 +1053,13 @@ class _PendienteScreenState extends State<PendienteScreen> {
           nombresPrevios: _nombresActuales);
       _totalUsd = _totalUsdNeto();
       if (_totalAutoritativoCup != null) {
-        _totalAutoritativoCup =
-            (_totalAutoritativoCup! - monto).clamp(0.0, double.infinity);
+        // DIN2-2-14 (1.49): se descuenta lo COMPUESTO
+        // (comp.montoEntregado), no lo tecleado: el
+        // compositor puede ajustar centavos y el héroe
+        // optimista debe bajar por lo que la op lleva.
+        _totalAutoritativoCup = (_totalAutoritativoCup! -
+                comp.montoEntregado)
+            .clamp(0.0, double.infinity);
         // DIN-A-05 (1.48): el ajuste neto se recalcula
         // también aquí (DIN-2-05). Revisión de mapas en
         // el mismo pase: contribución/exceso describen el
