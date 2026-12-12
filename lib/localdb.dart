@@ -12846,8 +12846,21 @@ class LocalDb {
       // campo con su backoff. Solo lo usa el flujo de cobro.
       String? retenerHastaIso,
       DatabaseExecutor? txn}) async {
-    final DatabaseExecutor ex = txn ?? await db;
-    await queueOpEn(ex,
+    // 1.50 (A2-19·B): sin ejecutor, chequeo de idempotencia +
+    // insert + reflejos optimistas corren en UNA transacción:
+    // dos queueOp concurrentes con el mismo op_uuid ya no pasan
+    // ambos el chequeo ni chocan con la PK fuera del dedup.
+    if (txn == null) {
+      final d0 = await db;
+      return d0.transaction((t) => queueOp(
+          opUuid: opUuid,
+          tipo: tipo,
+          payload: payload,
+          fotoPath: fotoPath,
+          retenerHastaIso: retenerHastaIso,
+          txn: t));
+    }
+    await queueOpEn(txn,
         opUuid: opUuid,
         tipo: tipo,
         payload: payload,
