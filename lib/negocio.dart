@@ -3997,9 +3997,19 @@ Future<String> crearLiquidacion({
   // Autoauditoría 1.22 #2 (D2-08): NaN no es < 0 ni supera lo
   // esperado (comparaciones falsas): sin el chequeo de finito,
   // una liquidación NaN viajaba en el payload.
+  // DIN2-1-20 (1.49): normalización a centavos en el
+  // borde, una sola vez y explícita — los importes
+  // nacen de pads de 2 decimales y de sumas del
+  // espejo; sin esto, un importe con más decimales se
+  // guardaba crudo mientras la UI lo enseñaba
+  // redondeado (deriva de centavos por operación).
   if (!montoEsperado.isFinite || !montoEntregado.isFinite) {
     throw Exception('Montos inválidos');
   }
+  // La normalización va DESPUÉS del chequeo de finito:
+  // round() sobre NaN/infinito lanzaría otro error.
+  montoEsperado = (montoEsperado * 100).round() / 100;
+  montoEntregado = (montoEntregado * 100).round() / 100;
   if (montoEsperado < 0 || montoEntregado < 0) {
     throw Exception('Montos no pueden ser negativos');
   }
