@@ -4011,9 +4011,16 @@ class _DialogoVentaServicioState extends State<_DialogoVentaServicio> {
     final esCasa = paraDuenoCasa;
     // Ítem 7: el precio depende del método elegido y se
     // recalcula en vivo al alternar Efectivo/Transferencia.
+    // 1.50 A8b-22: como en la venta múltiple, un método solo
+    // se ofrece si está activo Y su precio es > 0 — antes la
+    // venta simple dejaba elegir un método a precio 0 y el
+    // rechazo llegaba tarde, en el payload. El Consumo Casa
+    // no depende de esta lista (conserva su vía).
     final metodosActivos = <String>[
       for (final m in const ['efectivo', 'transferencia'])
-        if (metodoServicioActivo(_ajustes, tipo, m)) m,
+        if (metodoServicioActivo(_ajustes, tipo, m) &&
+            precioServicioMetodo(_ajustes, tipo, m) > 0)
+          m,
     ];
     final precioUnit =
         precioServicioMetodo(_ajustes, tipo, metodo);
