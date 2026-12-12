@@ -334,6 +334,13 @@ class _PagoScreenState extends State<PagoScreen> {
         ts: ts,
         opUuid: '${op['op_uuid']}',
         estadoOp: '${op['estado']}',
+        // DIN2-5-10 (1.49): el AUTOR de la op local viaja a
+        // la fila — hasta esta pieza `esMio` daba por «mía»
+        // toda op local y la confirmación de deshacer del
+        // dueño no nombraba al autor de un cobro ajeno
+        // encolado en su teléfono.
+        telegramUserId:
+            LocalDb.normalizarTelegramId(op['telegram_id']),
         clienteId: cid,
         tipoOp: 'pago_mensual',
         tienePagadoHastaAnterior:
@@ -766,8 +773,13 @@ class _PagoScreenState extends State<PagoScreen> {
             // operación — «deshacer» aquí y en el botón; la
             // ANULACIÓN de un pago ya sincronizado es otra
             // operación y conserva su nombre (030).
+            // DIN2-5-10 (1.49): si la op local NO es de quien
+            // deshace (el dueño viendo la cola de su
+            // teléfono), la confirmación lo DICE: deshacer lo
+            // ajeno es potestad del dueño, pero no a ciegas.
             '¿Deshacer el cobro de ${u.nombre} por '
-            '${fmtMonto(u.monto)} CUP (${u.hora})?'),
+            '${fmtMonto(u.monto)} CUP (${u.hora})?'
+            '${u.esLocal && u.telegramUserId != null && _auth.telegramId != null && u.telegramUserId != _auth.telegramId ? '\nLo registró otro usuario en este teléfono.' : ''}'),
         acciones: [
           TextButton(
               onPressed: () => Navigator.pop(ctx, false),
