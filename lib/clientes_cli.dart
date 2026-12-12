@@ -277,18 +277,41 @@ T? campoSnapshot<T>(EstadoFuente<Map<String, dynamic>> fuente, String campo) {
   return v is T ? v : null;
 }
 
+/// 1.50 (A3b-25): lectura TOLERANTE de un flag del snapshot:
+/// bool, numérico (1/0) o texto ('1'/'true'/'0'/'false');
+/// otra cosa o campo ausente ⇒ null («sin verificar»).
+bool? _flagSnapshotTolerante(
+    EstadoFuente<Map<String, dynamic>> fuente, String campo) {
+  final datos = fuente.valor;
+  if (datos == null || !datos.containsKey(campo)) return null;
+  final v = datos[campo];
+  if (v is bool) return v;
+  if (v is num) return v != 0;
+  if (v is String) {
+    final s = v.trim().toLowerCase();
+    if (s == '1' || s == 'true') return true;
+    if (s == '0' || s == 'false') return false;
+  }
+  return null;
+}
+
 /// La línea Plus sale SIEMPRE, también sin sesión, con su
 /// estado: sin verificar / activo / inactivo verificado.
 String lineaPlusSnapshot(EstadoFuente<Map<String, dynamic>> fuente) {
   if (!fuente.verificada) return 'Plus · Sin verificar';
-  final activo = campoSnapshot<bool>(fuente, 'plus_activo');
+  final activo = _flagSnapshotTolerante(fuente, 'plus_activo');
   if (activo == null) return 'Plus · Sin verificar';
   return activo ? 'Plus · Activo' : 'Plus · Inactivo';
 }
 
 /// Enviar/Copiar esperan mientras el Plus esté «sin verificar».
+/// 1.50 (A3b-25): «sin verificar» incluye el campo plus_activo
+/// AUSENTE o ilegible — antes bastaba fuente.verificada y se
+/// podía enviar con el campo sin llegar, contra lo que la
+/// propia línea anuncia.
 bool puedeEnviarConPlus(EstadoFuente<Map<String, dynamic>> fuente) =>
-    fuente.verificada;
+    fuente.verificada &&
+    _flagSnapshotTolerante(fuente, 'plus_activo') != null;
 
 // ---------------------------------------------------------------------
 // P-GES-40 · Acceso a la app: máquina de estados de la verificación
