@@ -1586,6 +1586,43 @@ Future<String?> elegirModoEliminacion(
 // Estado vacío
 // ---------------------------------------------------------------------------
 
+/// 1.49 (A7d-10): el marco elástico de los estados de
+/// pantalla — acolchado de página, Center con alto sin
+/// cota y scroll seguro con alto finito — que
+/// EstadoVacio y EstadoError copiaban casi literal:
+/// vive una sola vez.
+class _MarcoElastico extends StatelessWidget {
+  final bool compacto;
+  final BoxConstraints limites;
+  final Widget child;
+
+  const _MarcoElastico(
+      {required this.compacto, required this.limites, required this.child});
+
+  @override
+  Widget build(BuildContext context) {
+    final acolchado = Padding(
+      padding: EdgeInsets.symmetric(
+          horizontal: AppEspacio.lg,
+          vertical: compacto ? AppEspacio.md : AppEspacio.xxl),
+      child: child,
+    );
+    // Alto sin cota (dentro de una lista): el Center de
+    // siempre — la lista anfitriona ya scrollea.
+    if (!limites.maxHeight.isFinite) {
+      return Center(child: acolchado);
+    }
+    // Alto finito: centrado si sobra, scroll si falta —
+    // nunca recorte ni overflow.
+    return SingleChildScrollView(
+      child: ConstrainedBox(
+        constraints: BoxConstraints(minHeight: limites.maxHeight),
+        child: Center(child: acolchado),
+      ),
+    );
+  }
+}
+
 /// Estado vacío útil: icono, título, subtítulo y acción opcional.
 class EstadoVacio extends StatelessWidget {
   final IconData icono;
@@ -1741,26 +1778,10 @@ class EstadoVacio extends StatelessWidget {
     // 1.39 (GC-11): el acolchado horizontal es el eje de
     // página (lg) — también para el botón de acción, que
     // con xxl nacía inset a 32 dp —; el xxl queda solo
-    // en vertical.
-    final acolchado = Padding(
-      padding: EdgeInsets.symmetric(
-          horizontal: AppEspacio.lg,
-          vertical: compacto ? AppEspacio.md : AppEspacio.xxl),
-      child: columna,
-    );
-    // Alto sin cota (dentro de una lista): el Center de
-    // siempre — la lista anfitriona ya scrollea.
-    if (!limites.maxHeight.isFinite) {
-      return Center(child: acolchado);
-    }
-    // Alto finito: centrado si sobra, scroll si falta —
-    // nunca recorte ni overflow.
-    return SingleChildScrollView(
-      child: ConstrainedBox(
-        constraints: BoxConstraints(minHeight: limites.maxHeight),
-        child: Center(child: acolchado),
-      ),
-    );
+    // en vertical. El marco es el compartido _MarcoElastico
+    // (A7d-10).
+    return _MarcoElastico(
+        compacto: compacto, limites: limites, child: columna);
   }
 }
 
@@ -1844,21 +1865,9 @@ class EstadoError extends StatelessWidget {
             ],
           ],
         );
-        final acolchado = Padding(
-          padding: EdgeInsets.symmetric(
-              horizontal: AppEspacio.lg,
-              vertical: compacto ? AppEspacio.md : AppEspacio.xxl),
-          child: columna,
-        );
-        if (!limites.maxHeight.isFinite) {
-          return Center(child: acolchado);
-        }
-        return SingleChildScrollView(
-          child: ConstrainedBox(
-            constraints: BoxConstraints(minHeight: limites.maxHeight),
-            child: Center(child: acolchado),
-          ),
-        );
+        // 1.49 (A7d-10): el marco compartido con EstadoVacio.
+        return _MarcoElastico(
+            compacto: compacto, limites: limites, child: columna);
       },
     );
   }
