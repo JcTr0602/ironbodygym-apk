@@ -2825,6 +2825,18 @@ class _CampoSelectorCerradoState
 /// aquí tampoco se afirma lo que no es).
 /// Un [valor] null con tipo nullable es «sin selección» y
 /// enseña la [pista], como hoy.
+/// 1.49 (A7d-11): la resolución de la opción seleccionada
+/// vive una sola vez — SelectorIron la tenía en un getter
+/// y SelectorIronForm la repetía con un bucle inline en
+/// su builder.
+OpcionSelector<T>? opcionSeleccionada<T>(
+    List<OpcionSelector<T>> opciones, T? valor) {
+  for (final op in opciones) {
+    if (op.valor == valor) return op;
+  }
+  return null;
+}
+
 class SelectorIron<T> extends StatelessWidget {
   final T valor;
   final List<OpcionSelector<T>> opciones;
@@ -2856,12 +2868,8 @@ class SelectorIron<T> extends StatelessWidget {
     this.errorText,
   });
 
-  OpcionSelector<T>? get _seleccionada {
-    for (final op in opciones) {
-      if (op.valor == valor) return op;
-    }
-    return null;
-  }
+  OpcionSelector<T>? get _seleccionada =>
+      opcionSeleccionada(opciones, valor);
 
   /// P-GES-91: el valor NO está entre las opciones — un
   /// estado EXPLÍCITO, nunca «la primera opción como si
@@ -2955,13 +2963,9 @@ class SelectorIronForm<T> extends FormField<T> {
           onSaved: alGuardar,
           builder: (estado) {
             final valorActual = estado.value;
-            OpcionSelector<T>? seleccionada;
-            for (final op in opciones) {
-              if (op.valor == valorActual) {
-                seleccionada = op;
-                break;
-              }
-            }
+            // 1.49 (A7d-11): por la resolución compartida.
+            final seleccionada =
+                opcionSeleccionada(opciones, valorActual);
             String? texto = seleccionada?.etiqueta;
             // P-GES-91: valor fuera de la lista = estado
             // explícito (sin texto de selección + error bajo
