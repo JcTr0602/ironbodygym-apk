@@ -7904,15 +7904,12 @@ Future<Map<String, dynamic>> pendienteDetalleHoy(
     // entregar: este bucle lo sumaba como pendiente del día.
     if (!esPagoDiarioEfectivo(d)) continue;
     final tidDiarioPre = LocalDb.normalizarTelegramId(d['registrado_por']);
-    if ((await liquidadosDeHoy(tidDiarioPre))
-        .contains('pagos_diarios:${d['id']}')) {
-      continue;
-    }
-    if ((await libroDeHoy(tidDiarioPre))
-        .contains('pagos_diarios:${d['id']}')) {
-      continue;
-    }
     final tidDiario = tidDiarioPre;
+    // 1.49 S-A3 (A3b-06): los filtros baratos de la fila
+    // (dueño, entrenador pedido y fecha) van ANTES de resolver
+    // liquidados/libro de su entrenador: antes se resolvían
+    // los conjuntos de entrenadores cuyas filas se descartaban
+    // justo después. Mismos predicados, mismo resultado.
     // (136-1068) el diario del dueño tampoco es pendiente.
     if (tidDiario != null && AuthService.esDelDueno(tidDiario)) {
       continue;
@@ -7921,6 +7918,14 @@ Future<Map<String, dynamic>> pendienteDetalleHoy(
       continue;
     }
     if (fechaNegocioHabana(d['fecha']) != hoy) {
+      continue;
+    }
+    if ((await liquidadosDeHoy(tidDiarioPre))
+        .contains('pagos_diarios:${d['id']}')) {
+      continue;
+    }
+    if ((await libroDeHoy(tidDiarioPre))
+        .contains('pagos_diarios:${d['id']}')) {
       continue;
     }
     diar += (d['total'] as num?)?.toDouble() ?? 0;
