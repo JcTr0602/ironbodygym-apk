@@ -315,6 +315,41 @@ class ColaPrecargaFotos {
   }
 }
 
+/// 1.50 (A3c-01): contador INCREMENTAL de bytes de la caché
+/// de fotos. Antes, `_descargarRed` llamaba a `_aplicarLRU()`
+/// tras CADA descarga y este listaba + hacía `stat()` de todo
+/// el directorio aunque el total estuviera muy por debajo de
+/// los 200 MB. Ahora el total se mantiene sumando cada
+/// descarga y el escaneo completo (que lo refija con la
+/// verdad de disco) solo corre al CRUZAR el umbral — o cuando
+/// el total se desconoce (arranque, invalidación), caso en el
+/// que hay que escanear para saberlo. PURO, testeable.
+class ContadorBytesCacheFotos {
+  int? _total;
+
+  /// Total conocido, o null si aún no se ha escaneado.
+  int? get total => _total;
+
+  /// Registra una descarga de [bytes]. Devuelve true si toca
+  /// aplicar el LRU: total desconocido o umbral cruzado.
+  bool registrarDescarga(int bytes, int maxBytes) {
+    final t = _total;
+    if (t == null) return true;
+    _total = t + bytes;
+    return _total! > maxBytes;
+  }
+
+  /// El escaneo de disco fija el total real.
+  void fijarTotal(int total) => _total = total;
+
+  /// Un borrado ajeno al LRU (invalidación) deja el total
+  /// sin saber: el próximo LRU re-escanea en vez de fiarse.
+  void desconocer() => _total = null;
+
+  /// Caché vaciada por completo (limpieza total).
+  void vaciar() => _total = 0;
+}
+
 class FotoCache {
   FotoCache._();
   static final FotoCache instance = FotoCache._();
@@ -324,6 +359,9 @@ class FotoCache {
 
   final _auth = AuthService();
   final _memoria = <String, File>{};
+
+  /// A3c-01: total incremental de la caché (ver la clase).
+  final _contadorCache = ContadorBytesCacheFotos();
   // Fix Luna 8: lock simple para evitar evicciones concurrentes.
   bool _evictando = false;
 
@@ -887,7 +925,14 @@ class FotoCache {
         return null;
       }
       _recordar(storagePath, f);
-      await _aplicarLRU();
+      // A3c-01: el LRU solo corre si el contador incremental
+      // cruzó el umbral (o el total se desconoce); bajo el
+      // umbral, una descarga ya no paga el listado + stat()
+      // de todo el directorio.
+      if (_contadorCache.registrarDescarga(
+          r.bodyBytes.length, maxBytes)) {
+        await _aplicarLRU();
+      }
       return f;
     } catch (e) {
       // F1E-15: el temporal no sobrevive a un fallo de
@@ -914,6 +959,10 @@ class FotoCache {
   /// v1.3.3: preserva la extensión original al buscar el archivo.
   Future<void> invalidar(String? storagePath) async {
     if (storagePath == null || storagePath.isEmpty) return;
+    // A3c-01: la invalidación borra un archivo de tamaño no
+    // contabilizado aquí: el total incremental deja de ser
+    // fiable y el próximo LRU re-escanea.
+    _contadorCache.desconocer();
     // G12-02: la invalidación sube la generación y suelta la
     // descarga en vuelo de esta ruta — su resultado, al
     // llegar, se descarta por generación vieja y el próximo
@@ -994,7 +1043,13 @@ class FotoCache {
           }
         }
       }
-    } catch (_) {}
+      // A3c-01: directorio vaciado, el contador vuelve a 0.
+      _contadorCache.vaciar();
+    } catch (_) {
+      // A3c-01: si la limpieza falló a medias, el total ya
+      // no se conoce (nunca un 0 falso).
+      _contadorCache.desconocer();
+    }
   }
 
   /// 1.33: ¿[a] y [b] son dos variantes de la MISMA foto?
@@ -1113,6 +1168,9 @@ class FotoCache {
         }
       }
 
+      // A3c-01: el escaneo refija el contador incremental
+      // con la verdad de disco.
+      _contadorCache.fijarTotal(totalBytes);
       if (totalBytes <= maxBytes) return;
 
       items.sort((a, b) => a.lastAccessed.compareTo(b.lastAccessed));
@@ -1141,6 +1199,9 @@ class FotoCache {
           _colaPrecarga.olvidarAterrizaje(clave);
         }
       }
+      // A3c-01: el total tras la expulsión también refija el
+      // contador (totalBytes ya descuenta lo expulsado).
+      _contadorCache.fijarTotal(totalBytes);
     } catch (_) {}
     finally {
       _evictando = false;
