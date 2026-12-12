@@ -38,7 +38,11 @@ import 'package:flutter/material.dart';
 import '../app_log.dart';
 import '../localdb.dart';
 import '../negocio.dart'
-    show fmtMonto, guardarFotoOpDeshecha, restaurarUltimaOpDeshecha;
+    show
+        fmtMonto,
+        guardarFotoOpDeshecha,
+        invalidarFotoOpDeshecha,
+        restaurarUltimaOpDeshecha;
 import 'componentes.dart';
 import 'diseno.dart';
 import 'tarjeta_imagen.dart';
@@ -502,11 +506,32 @@ class _ConfirmacionOperacionScreenState
     // P-GES-25 (1.48): la FOTO de la op antes de borrarla —
     // la reversión es recuperable desde esta misma pantalla
     // (rama «deshecho» de abajo), no un borrado sin rastro.
-    await guardarFotoOpDeshecha(uuid, _objetivoDeshacer);
+    // DIN2-5-14 (1.49): el bool de la foto MANDA — si la
+    // foto falló, deshacer sería un borrado SIN red de
+    // recuperación (el reverso exacto de P-GES-25, invisible
+    // hasta esta pieza): no se borra y se dice por qué.
+    final fotoOk = await guardarFotoOpDeshecha(uuid, _objetivoDeshacer);
+    if (!fotoOk) {
+      if (!mounted) return;
+      AppLog.error('ui', 'confirmacion_foto_deshacer_fallo',
+          d: 'uuid=$uuid');
+      mostrarSnack(
+          context,
+          'No se pudo guardar la copia de seguridad del '
+          'cobro: no se deshace sin ella. Inténtalo de nuevo.',
+          significado: SignificadoChip.error);
+      return;
+    }
     // SA-03: si el borrado no tocó la fila, un push forzado la
     // subió entre la comprobación y aquí: no se anuncia deshecho.
     final borradas = await LocalDb.instance.deleteOp(uuid);
     _timer?.cancel();
+    if (borradas == 0) {
+      // DIN2-5-14: la op SÍ subió — la foto recién guardada
+      // se invalida: dejarla viva permitiría «recuperar»
+      // una op que el servidor ya tiene (duplicado).
+      await invalidarFotoOpDeshecha(uuid);
+    }
     if (!mounted) return;
     if (borradas == 0) {
       setState(() {
