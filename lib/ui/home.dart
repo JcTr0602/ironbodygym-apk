@@ -2118,20 +2118,39 @@ class _HomeScreenState extends State<HomeScreen>
     var rellenosSinVerificar = _buzon.rellenosSinVerificar;
     var conciliacionesSinVerificar =
         _buzon.conciliacionesSinVerificar;
-    try {
+    // 1.49 (A7a-11): UNA sola forma de leer una fuente
+    // del buzón — la lectura devuelve su conteo o null
+    // si falló; cada fuente conserva su conteo anterior
+    // en el fallo y marca su leída/sin-verificar con la
+    // misma regla (antes: cuatro bloques try/catch casi
+    // idénticos con las banderas copiadas a mano).
+    Future<int?> leerFuente(Future<int> lectura) async {
+      try {
+        return await lectura;
+      } catch (_) {
+        return null;
+      }
+    }
+
+    final rReservas = await leerFuente(LocalDb.instance
+        .contarMirrorPorCampo('reservas', 'estado', 'solicitada'));
+    if (rReservas != null) {
       // 1.49 (A7a-02): el buzón solo necesita el CONTEO:
       // contarMirrorPorCampo cuenta en SQL sin decodificar
       // el espejo entero (mismo criterio que el where de
       // siempre sobre el mapa crudo).
-      reservas = await LocalDb.instance
-          .contarMirrorPorCampo('reservas', 'estado', 'solicitada');
+      reservas = rReservas;
       verificado = true;
       reservasLeida = true;
       reservasSinVerificar = false;
-    } catch (_) {
+    } else {
       reservasSinVerificar = true;
     }
-    try {
+    final rAdelantos = await leerFuente(LocalDb.instance
+        .contarMirrorPorCampo('solicitudes_adelanto', 'estado',
+            'pendiente',
+            nuloEsValor: true));
+    if (rAdelantos != null) {
       // 1.49 (A7a-02): ídem adelantos — el conteo sale del
       // espejo sin construir la lista del dueño ni su
       // overlay de resoluciones (el overlay anota la
@@ -2139,23 +2158,23 @@ class _HomeScreenState extends State<HomeScreen>
       // el estado de la solicitud: el 'pendiente' que se
       // cuenta es el del espejo, con la tolerancia de
       // fromMirror — sin estado ⇒ 'pendiente').
-      adelantos = await LocalDb.instance.contarMirrorPorCampo(
-          'solicitudes_adelanto', 'estado', 'pendiente',
-          nuloEsValor: true);
+      adelantos = rAdelantos;
       verificado = true;
       adelantosLeida = true;
       adelantosSinVerificar = false;
-    } catch (_) {
+    } else {
       adelantosSinVerificar = true;
     }
-    try {
-      rellenos = (await SolicitudesRellenoService.instance
-              .pendientesParaDueno())
-          .length;
+    final rRellenos = await leerFuente(
+        SolicitudesRellenoService.instance
+            .pendientesParaDueno()
+            .then((l) => l.length));
+    if (rRellenos != null) {
+      rellenos = rRellenos;
       verificado = true;
       rellenosLeida = true;
       rellenosSinVerificar = false;
-    } catch (_) {
+    } else {
       rellenosSinVerificar = true;
     }
     // 1.30 (Oleada D2, UI130-33): la cuarta fuente — las
@@ -2165,16 +2184,17 @@ class _HomeScreenState extends State<HomeScreen>
     // pendiente + problema según conciliacionAccionable,
     // con el overlay de marcas en cola, así que lo que el
     // dueño marca en su teléfono deja de contar al
-    // instante). En su propio try y con la regla de la
-    // casa: un fallo conserva el conteo anterior de ESTA
-    // fuente, nunca lo pone a 0.
-    try {
-      conciliaciones =
-          await ConciliacionService.instance.conteoPorComprobar();
+    // instante). Con la regla de la casa: un fallo
+    // conserva el conteo anterior de ESTA fuente, nunca
+    // lo pone a 0.
+    final rConciliaciones = await leerFuente(
+        ConciliacionService.instance.conteoPorComprobar());
+    if (rConciliaciones != null) {
+      conciliaciones = rConciliaciones;
       verificado = true;
       conciliacionesLeida = true;
       conciliacionesSinVerificar = false;
-    } catch (_) {
+    } else {
       conciliacionesSinVerificar = true;
     }
     if (!mounted || gen != _buzonGen) return;
