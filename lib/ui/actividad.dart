@@ -648,15 +648,18 @@ String horasSubtituloActividad(Map<String, dynamic> a, DateTime ahora) {
 /// descendente, que es el orden real de aplicación, y las
 /// dos horas de la fila (horasSubtituloActividad) tampoco.
 /// [ahora] se inyecta para el test.
+/// Formato de día ISO (A10-08·c): una sola implementación
+/// para agrupar, filtrar por rango y la hoja de periodo.
+String isoDiaActividad(DateTime d) =>
+    '${d.year}-${d.month.toString().padLeft(2, '0')}-'
+    '${d.day.toString().padLeft(2, '0')}';
+
 List<MapEntry<String, List<Map<String, dynamic>>>> agruparActividadPorDia(
     List<Map<String, dynamic>> items, DateTime ahora) {
-  String isoDia(DateTime d) =>
-      '${d.year}-${d.month.toString().padLeft(2, '0')}-'
-      '${d.day.toString().padLeft(2, '0')}';
   final grupos = <String, List<Map<String, dynamic>>>{};
   final orden = <String>[];
-  final hoyStr = isoDia(ahora);
-  final ayerStr = isoDia(sumarDiasCalendario(ahora, -1));
+  final hoyStr = isoDiaActividad(ahora);
+  final ayerStr = isoDiaActividad(sumarDiasCalendario(ahora, -1));
   for (final a in items) {
     // F2F-01 (102-02): agrupa el día del HECHO (diaHechoActividad,
     // captura_ts), no el de subida: una op offline de ayer subida
@@ -1744,8 +1747,7 @@ class _ActividadScreenState extends State<ActividadScreen>
     }).toList();
   }
 
-  String _isoDia(DateTime d) =>
-      '${d.year}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
+  String _isoDia(DateTime d) => isoDiaActividad(d);
 
   /// v1.0.15: actores únicos para el filtro por entrenador.
   List<String> get _actores {
@@ -4447,9 +4449,7 @@ class _HojaFiltrosActividadState extends State<_HojaFiltrosActividad> {
 
   /// F2F-03: día ISO de un DateTime de la hoja (para rotular
   /// el rango elegido en su chip).
-  String _isoDiaHoja(DateTime d) =>
-      '${d.year}-${d.month.toString().padLeft(2, '0')}-'
-      '${d.day.toString().padLeft(2, '0')}';
+  String _isoDiaHoja(DateTime d) => isoDiaActividad(d);
 
   @override
   Widget build(BuildContext context) {
