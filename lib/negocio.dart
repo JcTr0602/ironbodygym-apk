@@ -5456,7 +5456,14 @@ Future<List<Map<String, dynamic>>> comparativaEntrenadores(
   // Argón Dinero #11: los pagos diarios también son cobros del
   // entrenador; sin este bucle, un entrenador de puros diarios
   // puntuaba por debajo sin haber cobrado menos.
-  for (final d in await LocalDb.instance.allMirror('pagos_diarios')) {
+  // 1.49 S-A3 (A3a-08): precorte por ventana del mes en SQL
+  // (mirrorPorFecha, con su ventana ensanchada ±1 día) en vez
+  // de traer TODO el historial de pagos_diarios y filtrar en
+  // Dart; el chequeo mesHabanaDe se queda como residual exacto,
+  // el mismo patrón del bucle de ventas de abajo.
+  final ultimoDiaComp = sumarDiasIso('${mesSiguiente(prefijo)}-01', -1);
+  for (final d in await LocalDb.instance.mirrorPorFecha(
+      'pagos_diarios', 'fecha', '$prefijo-01', ultimoDiaComp)) {
     if (mesHabanaDe(d['fecha']) != prefijo) continue;
     final f = filaDe(d);
     f['cobros_n'] = (f['cobros_n'] as int) + 1;
