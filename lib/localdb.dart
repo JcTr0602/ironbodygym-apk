@@ -11641,7 +11641,10 @@ class LocalDb {
   Future<Map<int, DateTime>> avisadosVigentesConFecha() async {
     final ids = await idsAvisados();
     if (ids.isEmpty) return const {};
-    final clientes = await allMirror('clientes');
+    // A2-01·B: solo se necesitan los clientes avisados, no el
+    // padrón entero: lectura por ids (mirrorPorIds, la misma
+    // vía que avisosWaContactados ya usa desde EB-03).
+    final clientes = await mirrorPorIds('clientes', ids.toList());
     final hastaPorId = <int, String?>{
       for (final c in clientes)
         if (c['id'] != null)
