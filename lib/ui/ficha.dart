@@ -303,9 +303,15 @@ class CacheSeccionesFicha {
   /// Devuelve la instancia cacheada si la versión coincide
   /// (el framework ni visita esa sección); si no, adopta y
   /// devuelve [candidato].
-  Widget obtener(String clave, Object version, Widget candidato) {
+  // 1.49 (A6a-04): el candidato llega como CONSTRUCTOR
+  // perezoso: antes se evaluaba al llamar (Dart evalúa los
+  // argumentos antes de la llamada) y la caché pagaba la
+  // construcción entera aunque sirviera la copia guardada.
+  Widget obtener(
+      String clave, Object version, Widget Function() construir) {
     final previa = _cache[clave];
     if (previa != null && previa.version == version) return previa.widget;
+    final candidato = construir();
     _cache[clave] = (version: version, widget: candidato);
     return candidato;
   }
@@ -4261,7 +4267,8 @@ class _FichaScreenState extends State<FichaScreen> {
           indice: _cascadaInicialFicha ? 0 : entradaGlobalFicha++,
           yaAnimadas: _seccionesAnimadas,
           child:
-              _cacheSecciones.obtener(it.clave, it.version, it.widget),
+              _cacheSecciones.obtener(
+                  it.clave, it.version, () => it.widget),
         ),
       );
     }
