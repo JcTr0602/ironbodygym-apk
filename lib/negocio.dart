@@ -11202,7 +11202,10 @@ bool esGastoAnulado(Map<String, dynamic> g) {
   return a == 1 || a == true || a == '1';
 }
 
-Future<List<Map<String, dynamic>>> _gastosPendientes() async {
+Future<List<Map<String, dynamic>>> _gastosPendientes(
+    {({bool Function(dynamic) opEsMia,
+      bool Function(Map<String, dynamic>) espejoEsMio})? filtroPre,
+    List<Map<String, dynamic>>? espejoPre}) async {
   final out = <Map<String, dynamic>>[];
   final db = await LocalDb.instance.db;
   // Ajuste Argón 1.28 (hallazgo #4): aislamiento por autor
@@ -11221,7 +11224,10 @@ Future<List<Map<String, dynamic>>> _gastosPendientes() async {
   // y el del espejo es el NOMBRE del autor — así que la
   // autoría la decide el predicado único [_filtroGastos]
   // (opEsMia para la cola, espejoEsMio para el espejo).
-  final filtro = await _filtroGastos();
+  // 1.49 S-A3 (A3b-07): el llamador que ya resolvió el filtro
+  // y/o leyó el espejo los pasa (gastosTodos lo hacía y esta
+  // función los re-resolvía y re-leía enteros).
+  final filtro = filtroPre ?? await _filtroGastos();
   bool gastoEsMio(dynamic selloAutor) => filtro.opEsMia(selloAutor);
   // Argón Dinero #4: también 'enviada' (en vuelo o retenida),
   // cruzando contra el espejo por (fecha, concepto, monto): la
@@ -11235,7 +11241,7 @@ Future<List<Map<String, dynamic>>> _gastosPendientes() async {
   // Cada op pendiente consume UNA ocurrencia del espejo. La
   // fecha se normaliza en ambos lados con fechaNegocioHabana.
   final conteoEspejo = <String, int>{};
-  for (final g in await LocalDb.instance.allMirror('gastos')) {
+  for (final g in espejoPre ?? await LocalDb.instance.allMirror('gastos')) {
     // Ajuste Argón 1.28 (hallazgo #4): el cruce solo
     // consume ocurrencias del PROPIO espejo visible: un
     // gasto espejado de otro autor no puede «tragarse»
@@ -11311,7 +11317,8 @@ Future<List<Map<String, dynamic>>> gastosTodos() async {
   // de exhibición).
   final filtro = await _filtroGastos();
   final rows = espejo.where(filtro.espejoEsMio).toList();
-  rows.addAll(await _gastosPendientes());
+  // A3b-07: los pendientes reutilizan ESTE filtro y ESTE espejo.
+  rows.addAll(await _gastosPendientes(filtroPre: filtro, espejoPre: espejo));
   rows.sort((a, b) => '${b['fecha']}'.compareTo('${a['fecha']}'));
   return rows;
 }
