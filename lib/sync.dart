@@ -7110,7 +7110,12 @@ class SyncEngine {
     // sesión cae mientras un barrido espera la red,
     // cancelarBarridosDiferidos() la invalida y el
     // rearme no nace aunque el barrido vuelva con saldo.
-    final gen = _genBarridos;
+    // 1.49 (A1-17·b): armar una cadena NUEVA también avanza
+    // la generación: una cadena vieja aún en vuelo (await de
+    // red) quedaba con la MISMA gen que la nueva y podía
+    // rearmar su etapa 3/4 sobre ella, dejando un timer
+    // huérfano. Ahora la vieja nace superada.
+    final gen = ++_genBarridos;
     Future<void> disparar(int etapa) async {
       var quedan = false;
       try {
