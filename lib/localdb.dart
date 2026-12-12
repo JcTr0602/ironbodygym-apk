@@ -7426,6 +7426,62 @@ class LocalDb {
   /// espejo CUP no vería las recogidas USD hechas en
   /// otros dispositivos. Si la gemela aún no existe (BD
   /// mínima de test), se lee solo el CUP.
+  /// A2-05·C/A2-06·C: lectura de un espejo filtrada por un
+  /// campo-id del JSON con la normalización de la casa
+  /// ([normalizarTelegramId]). El SQL solo hace un PRECORTE
+  /// (CAST del json_extract: es superconjunto de los valores
+  /// que la normalización acepta — texto numérico, reales que
+  /// truncan, ceros a la izquierda) y la igualdad final se
+  /// decide en Dart con el mismo predicado de siempre, así el
+  /// conjunto devuelto es idéntico al del barrido completo.
+  /// Sin JSON1 se cae a allMirror + filtro Dart.
+  Future<List<Map<String, dynamic>>> mirrorPorCampoIdNormalizado(
+      String tabla, String campo, int valor,
+      {DatabaseExecutor? txn}) async {
+    final d = txn ?? await db;
+    List<Map<String, Object?>> rows;
+    try {
+      rows = await d.rawQuery(
+          "SELECT id, data FROM $tabla "
+          "WHERE CAST(json_extract(data, '\$.$campo') AS INTEGER) = ?",
+          [valor]);
+    } catch (_) {
+      final todas = await allMirror(tabla, txn: txn);
+      return [
+        for (final m in todas)
+          if (normalizarTelegramId(m[campo]) == valor) m,
+      ];
+    }
+    final salida = <Map<String, dynamic>>[];
+    for (final r in rows) {
+      try {
+        final m = _mapaMirror(tabla, r);
+        if (normalizarTelegramId(m[campo]) == valor) salida.add(m);
+      } catch (_) {
+        // Fila corrupta: la misma red por fila que allMirror.
+      }
+    }
+    return salida;
+  }
+
+  /// A2-05·C: como [allMirrorEntregas] pero solo las filas de
+  /// un entrenador (lectura filtrada en vez de barrer los dos
+  /// espejos enteros para descartar en Dart).
+  Future<List<Map<String, dynamic>>> allMirrorEntregasDe(
+      int telegramId,
+      {DatabaseExecutor? txn}) async {
+    final cup = await mirrorPorCampoIdNormalizado(
+        'espejo_entregas_efectivo', 'entrenador_telegram_id', telegramId,
+        txn: txn);
+    List<Map<String, dynamic>> usd = const [];
+    try {
+      usd = await mirrorPorCampoIdNormalizado('espejo_entregas_efectivo_usd',
+          'entrenador_telegram_id', telegramId,
+          txn: txn);
+    } catch (_) {}
+    return [...cup, ...usd];
+  }
+
   Future<List<Map<String, dynamic>>> allMirrorEntregas(
       {DatabaseExecutor? txn}) async {
     final cup = await allMirror('espejo_entregas_efectivo', txn: txn);

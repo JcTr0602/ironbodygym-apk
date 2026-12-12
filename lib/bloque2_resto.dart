@@ -238,7 +238,10 @@ Future<List<Map<String, dynamic>>> _entregasFusionadas(
     // ARGON-USD-APP (espejo USD): la fusión lee los DOS
     // espejos — las recogidas USD de otros dispositivos
     // viven en la gemela.
-    final todas = await LocalDb.instance.allMirrorEntregas();
+    // A2-05·C: lectura filtrada por entrenador (antes se
+    // barrían los dos espejos enteros para filtrar aquí).
+    final todas =
+        await LocalDb.instance.allMirrorEntregasDe(telegramId);
     espejo = [
       for (final e in todas)
         if (LocalDb.normalizarTelegramId(e['entrenador_telegram_id']) ==
