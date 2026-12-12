@@ -77,23 +77,44 @@ Future<({ActualizadorControlador controlador, OfertaActualizacion? oferta})>
 /// pantalla pinta al instante con el último estado
 /// conocido; la comprobación viva corre dentro, en
 /// segundo plano, con su línea de estado.
+/// A4B-12 (1.49): apertura en curso — dos toques
+/// concurrentes no apilan dos rutas de la misma
+/// pantalla (obtener() ya comparte el controlador por
+/// su vuelo único F1F-04; lo que se apilaba era la
+/// ruta al completar ambos el mismo futuro).
+bool _abriendoActualizarApp = false;
+
 Future<void> abrirActualizarApp(
   BuildContext context, {
   OfertaActualizacion? oferta,
   VeredictoVersionGestion? veredicto,
 }) async {
-  final gestor = GestorSesionActualizacion.instancia;
-  final controlador =
-      await gestor.obtener(oferta: oferta ?? gestor.ofertaConocida);
-  if (!context.mounted) return;
-  await Navigator.of(context).push(
-    MaterialPageRoute<void>(
-      builder: (_) => ActualizarAppScreen(
-        controlador: controlador,
-        veredicto: veredicto,
+  if (_abriendoActualizarApp) return;
+  _abriendoActualizarApp = true;
+  try {
+    final gestor = GestorSesionActualizacion.instancia;
+    // Con tope: un canal de raíz/instalación colgado ya
+    // no deja el toque muerto sin aviso.
+    final controlador = await gestor
+        .obtener(oferta: oferta ?? gestor.ofertaConocida)
+        .timeout(const Duration(seconds: 20));
+    if (!context.mounted) return;
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => ActualizarAppScreen(
+          controlador: controlador,
+          veredicto: veredicto,
+        ),
       ),
-    ),
-  );
+    );
+  } catch (_) {
+    if (context.mounted) {
+      mostrarSnack(context,
+          'No se pudo abrir la actualización. Inténtalo de nuevo.');
+    }
+  } finally {
+    _abriendoActualizarApp = false;
+  }
 }
 
 class ActualizarAppScreen extends StatefulWidget {
