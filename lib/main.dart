@@ -548,7 +548,16 @@ Future<void> _seguirArranque() async {
   // espejo de Clientes), acotado a 4 s y con el fallo
   // tragado: jamás bloquea el cierre.
   AuthService.alCerrarSesion = () async {
-    await AvisosRecordatorios.cancelarTodos();
+    // 1.50 (A7b-12): los TRES pasos van acotados igual
+    // (try/catch + timeout de 4 s, el criterio del paso
+    // central): antes cancelarTodos (antes) y
+    // resetearGobierno (después) iban con await desnudo y
+    // un cuelgue/lanzamiento de cualquiera dejaba el cierre
+    // de sesión atrapado a mitad.
+    try {
+      await AvisosRecordatorios.cancelarTodos()
+          .timeout(const Duration(seconds: 4));
+    } catch (_) {}
     try {
       await PushRegistroStaff()
           .desvincularSesion()
@@ -557,7 +566,10 @@ Future<void> _seguirArranque() async {
     // G-INT-08: el gobierno nativo de avisos (el «suena»
     // por familia) se resetea al salir: el de la cuenta
     // que sale no lo hereda la siguiente en este aparato.
-    await PushNativa.resetearGobierno();
+    try {
+      await PushNativa.resetearGobierno()
+          .timeout(const Duration(seconds: 4));
+    } catch (_) {}
   };
   // 23/25: programar avisos de recordatorios de hoy (sin sesión
   // no hace nada; tras cada sync se reprograma con lista fresca).
