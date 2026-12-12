@@ -24,6 +24,36 @@ import 'ficha.dart';
 import 'suplementos.dart';
 import '../app_log.dart';
 
+/// A10-10·m: el esqueleto de carga local de las tres
+/// listas del bloque (red de seguridad R2-X1: la bandera
+/// baja SIEMPRE y el fallo queda en bitácora), en un solo
+/// mixin — antes el mismo try/catch/finally vivía copiado
+/// en los tres estados.
+mixin _CargaLocalBloque2<T extends StatefulWidget> on State<T> {
+  var _cargando = true;
+  // (136-802) triestado de carga.
+  String? _errorCarga;
+
+  Future<void> cargarConRed(Future<void> Function() datos) async {
+    // (Yunque R2-X1) red de seguridad: la bandera baja
+    // SIEMPRE (y el fallo queda en bitácora), también si
+    // una lectura local lanza a mitad (spinner eterno: la
+    // clase de la ficha 2026-11-02).
+    try {
+      await datos();
+    } catch (e) {
+      // El error NO se traga: queda en bitácora
+      // (la clase nació de fallos mudos).
+      AppLog.error('ui', 'carga_fallo', d: '$e');
+      if (mounted) setState(() => _errorCarga = mensajeErrorAmable(e));
+    } finally {
+      if (mounted && _cargando) {
+        setState(() => _cargando = false);
+      }
+    }
+  }
+}
+
 /// B2: las 14 claves de permiso, explicadas en sencillo.
 const kPermisosExplicados = {
   'can_generate_pin':
@@ -99,10 +129,8 @@ class CuentasCasaScreen extends StatefulWidget {
   State<CuentasCasaScreen> createState() => _CuentasCasaScreenState();
 }
 
-class _CuentasCasaScreenState extends State<CuentasCasaScreen> {
-  var _cargando = true;
-  // (136-802) triestado de carga.
-  String? _errorCarga;
+class _CuentasCasaScreenState extends State<CuentasCasaScreen>
+    with _CargaLocalBloque2 {
   var _sinAcceso = false;
   List<Map<String, dynamic>> _casas = [];
 
@@ -112,23 +140,7 @@ class _CuentasCasaScreenState extends State<CuentasCasaScreen> {
     _cargar();
   }
 
-  Future<void> _cargar() async {
-    // (Yunque R2-X1) red de seguridad: la bandera baja
-    // SIEMPRE (y el fallo queda en bitácora), también si una lectura local lanza a mitad
-    // (spinner eterno: la clase de la ficha 2026-11-02).
-    try {
-      await _cargarDatos();
-    } catch (e) {
-      // El error NO se traga: queda en bitácora
-      // (la clase nació de fallos mudos).
-      AppLog.error('ui', 'carga_fallo', d: '$e');
-      if (mounted) setState(() => _errorCarga = mensajeErrorAmable(e));
-    } finally {
-      if (mounted && _cargando) {
-        setState(() => _cargando = false);
-      }
-    }
-  }
+  Future<void> _cargar() => cargarConRed(_cargarDatos);
 
   Future<void> _cargarDatos() async {
     // 1.23 AT-02 (auditoría total de Argón): la Casa la otorga
@@ -261,10 +273,8 @@ class SinFotoPrecioScreen extends StatefulWidget {
   State<SinFotoPrecioScreen> createState() => _SinFotoPrecioScreenState();
 }
 
-class _SinFotoPrecioScreenState extends State<SinFotoPrecioScreen> {
-  var _cargando = true;
-  // (136-802) triestado de carga.
-  String? _errorCarga;
+class _SinFotoPrecioScreenState extends State<SinFotoPrecioScreen>
+    with _CargaLocalBloque2 {
   List<Map<String, dynamic>> _mal = [];
 
   @override
@@ -273,23 +283,7 @@ class _SinFotoPrecioScreenState extends State<SinFotoPrecioScreen> {
     _cargar();
   }
 
-  Future<void> _cargar() async {
-    // (Yunque R2-X1) red de seguridad: la bandera baja
-    // SIEMPRE (y el fallo queda en bitácora), también si una lectura local lanza a mitad
-    // (spinner eterno: la clase de la ficha 2026-11-02).
-    try {
-      await _cargarDatos();
-    } catch (e) {
-      // El error NO se traga: queda en bitácora
-      // (la clase nació de fallos mudos).
-      AppLog.error('ui', 'carga_fallo', d: '$e');
-      if (mounted) setState(() => _errorCarga = mensajeErrorAmable(e));
-    } finally {
-      if (mounted && _cargando) {
-        setState(() => _cargando = false);
-      }
-    }
-  }
+  Future<void> _cargar() => cargarConRed(_cargarDatos);
 
   Future<void> _cargarDatos() async {
     final todos = await LocalDb.instance.allMirror('suplementos');
@@ -406,9 +400,8 @@ class VencimientosProximosScreen extends StatefulWidget {
 }
 
 class _VencimientosProximosScreenState
-    extends State<VencimientosProximosScreen> {
-  var _cargando = true;
-  String? _errorCarga;
+    extends State<VencimientosProximosScreen>
+    with _CargaLocalBloque2  {
   List<Map<String, dynamic>> _vencidos = [];
   List<Map<String, dynamic>> _proximos = [];
 
@@ -418,23 +411,7 @@ class _VencimientosProximosScreenState
     _cargar();
   }
 
-  Future<void> _cargar() async {
-    // (Yunque R2-X1) red de seguridad: la bandera baja
-    // SIEMPRE (y el fallo queda en bitácora), también si una lectura local lanza a mitad
-    // (spinner eterno: la clase de la ficha 2026-11-02).
-    try {
-      await _cargarDatos();
-    } catch (e) {
-      // El error NO se traga: queda en bitácora
-      // (la clase nació de fallos mudos).
-      AppLog.error('ui', 'carga_fallo', d: '$e');
-      if (mounted) setState(() => _errorCarga = mensajeErrorAmable(e));
-    } finally {
-      if (mounted && _cargando) {
-        setState(() => _cargando = false);
-      }
-    }
-  }
+  Future<void> _cargar() => cargarConRed(_cargarDatos);
 
   Future<void> _cargarDatos() async {
     final hoy = hoyHabanaIso();
