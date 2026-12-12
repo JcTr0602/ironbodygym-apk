@@ -455,11 +455,20 @@ class _ConfirmacionOperacionScreenState
 
   Future<void> _deshacer() async {
     if (_deshaciendo || _deshecho) return;
-    _deshaciendo = true;
+    // DIN2-5-06 (1.49): el vuelo se PINTA (setState) para
+    // que la barra fija deshabilite «Entendido» mientras
+    // el borrado está en vuelo — antes se podía salir a
+    // mitad y el llamador seguía como «guardado» con el
+    // resultado aún sin decidir.
+    setState(() => _deshaciendo = true);
     try {
       await _deshacerFlujo();
     } finally {
-      _deshaciendo = false;
+      if (mounted) {
+        setState(() => _deshaciendo = false);
+      } else {
+        _deshaciendo = false;
+      }
     }
   }
 
@@ -592,8 +601,14 @@ class _ConfirmacionOperacionScreenState
       // superior de la casa en vez del Padding suelto).
       bottomNavigationBar: BarraAccionFija(
         textoAccion: 'Entendido',
-        onAccion: () => Navigator.of(context)
-            .pop(_deshecho ? 'deshecho' : null),
+        // DIN2-5-06: con el Deshacer en vuelo, «Entendido»
+        // espera: el resultado ('deshecho' o no) se decide
+        // al terminar el borrado, no a mitad.
+        onAccion: _deshaciendo
+            ? null
+            : () => Navigator.of(context)
+                .pop(_deshecho ? 'deshecho' : null),
+        cargando: _deshaciendo,
       ),
       body: SafeArea(
         child: Center(
