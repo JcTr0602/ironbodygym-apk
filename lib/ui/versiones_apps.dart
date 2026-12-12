@@ -308,9 +308,21 @@ class _VersionesAppsScreenState extends State<VersionesAppsScreen> {
                       style: AppTexto.secundario,
                     ),
                     const SizedBox(height: AppEspacio.lg),
-                    _seccionUmbrales('clientes', 'App de Clientes'),
+                    // A4B-01 (1.49): cada tarjeta de
+                    // umbrales se reconstruye SOLA al
+                    // teclear (StatefulBuilder), no la
+                    // pantalla entera con la flota.
+                    StatefulBuilder(
+                      builder: (context, refrescar) =>
+                          _seccionUmbrales('clientes', 'App de Clientes',
+                              refrescar: refrescar),
+                    ),
                     const SizedBox(height: AppEspacio.lg),
-                    _seccionUmbrales('gestion', 'App de Gestión'),
+                    StatefulBuilder(
+                      builder: (context, refrescar) =>
+                          _seccionUmbrales('gestion', 'App de Gestión',
+                              refrescar: refrescar),
+                    ),
                     const SizedBox(height: AppEspacio.lg),
                     SeccionReleasesActualizador(
                       cargarReleases: widget.cargarReleases ??
@@ -320,7 +332,10 @@ class _VersionesAppsScreenState extends State<VersionesAppsScreen> {
                       flota: _flota,
                     ),
                     const SizedBox(height: AppEspacio.lg),
-                    _seccionFlota(),
+                    StatefulBuilder(
+                      builder: (context, refrescar) =>
+                          _seccionFlota(refrescar: refrescar),
+                    ),
                   ],
                 ),
     );
@@ -339,7 +354,10 @@ class _VersionesAppsScreenState extends State<VersionesAppsScreen> {
             '${_ajustes['${app}_version_nota'] ?? ''}';
   }
 
-  Widget _seccionUmbrales(String app, String titulo) {
+  Widget _seccionUmbrales(String app, String titulo,
+      {StateSetter? refrescar}) {
+    final void Function(void Function()) repintar =
+        refrescar ?? setState;
     final m = _ctrls[app]!;
     final minimaTxt = m['minima']!.text.trim();
     final afectados = app == 'clientes' && _flota != null
@@ -359,13 +377,13 @@ class _VersionesAppsScreenState extends State<VersionesAppsScreen> {
             controller: m['ultima']!,
             etiqueta: 'Última versión (la buena)',
             soloLectura: _guardando[app] == true,
-            onChanged: (_) => setState(() {}),
+            onChanged: (_) => repintar(() {}),
           ),
           CampoTexto(
             controller: m['minima']!,
             etiqueta: 'Versión mínima',
             soloLectura: _guardando[app] == true,
-            onChanged: (_) => setState(() {}),
+            onChanged: (_) => repintar(() {}),
           ),
           if (app == 'clientes' &&
               minimaTxt.isNotEmpty &&
@@ -396,7 +414,7 @@ class _VersionesAppsScreenState extends State<VersionesAppsScreen> {
                   etiqueta: 'La mínima rige desde (AAAA-MM-DD, '
                       'opcional: antes hay gracia)',
                   soloLectura: _guardando[app] == true,
-                  onChanged: (_) => setState(() {}),
+                  onChanged: (_) => repintar(() {}),
                 ),
               ),
               IconButton(
@@ -420,7 +438,7 @@ class _VersionesAppsScreenState extends State<VersionesAppsScreen> {
                       elegida.month.toString().padLeft(2, '0');
                   final dd = elegida.day.toString().padLeft(2, '0');
                   m['desde']!.text = '${elegida.year}-$mm-$dd';
-                  setState(() {});
+                  repintar(() {});
                 },
               ),
             ],
@@ -429,7 +447,7 @@ class _VersionesAppsScreenState extends State<VersionesAppsScreen> {
             controller: m['nota']!,
             etiqueta: 'Nota del aviso (opcional)',
             soloLectura: _guardando[app] == true,
-            onChanged: (_) => setState(() {}),
+            onChanged: (_) => repintar(() {}),
           ),
           if (_estadoGuardado[app] != null) ...[
             const SizedBox(height: AppEspacio.sm),
@@ -471,7 +489,9 @@ class _VersionesAppsScreenState extends State<VersionesAppsScreen> {
     );
   }
 
-  Widget _seccionFlota() {
+  Widget _seccionFlota({StateSetter? refrescar}) {
+    final void Function(void Function()) repintar =
+        refrescar ?? setState;
     final flota = _flota;
     return Tarjeta(
       child: Column(
@@ -496,12 +516,12 @@ class _VersionesAppsScreenState extends State<VersionesAppsScreen> {
               style: AppTexto.secundario,
             )
           else ...[
-            _chipsFlota(flota),
+            _chipsFlota(flota, repintar),
             const SizedBox(height: AppEspacio.sm),
             CampoTexto(
               controller: _busquedaCtrl,
               etiqueta: 'Buscar por nombre o teléfono',
-              onChanged: (_) => setState(() {}),
+              onChanged: (_) => repintar(() {}),
             ),
             const SizedBox(height: AppEspacio.sm),
             ..._filasFlota(flota),
@@ -511,15 +531,16 @@ class _VersionesAppsScreenState extends State<VersionesAppsScreen> {
     );
   }
 
-  Widget _chipsFlota(List<AccesoCliente> flota) {
+  Widget _chipsFlota(List<AccesoCliente> flota,
+      [void Function(void Function())? repintar]) {
     final conteos = conteoPorVersion(flota);
     final sin = sinVersionRegistrada(flota);
     Widget chip(String etiqueta, String? valor) => ChoiceChip(
                   materialTapTargetSize: MaterialTapTargetSize.padded,
           label: Text(etiqueta),
           selected: _filtroVersion == valor,
-          onSelected: (_) =>
-              setState(() => _filtroVersion = valor),
+          onSelected: (_) => (repintar ?? setState)(
+              () => _filtroVersion = valor),
         );
     return Wrap(
       spacing: AppEspacio.sm,
