@@ -192,14 +192,19 @@ class _MiDiaScreenState extends State<MiDiaScreen> {
             if ((p['cliente_id'] as num?) != null)
               (p['cliente_id'] as num).toInt(),
         }.toList());
+    // 1.50 (A7c-14): los tres mapas normalizan el id con
+    // la MISMA conversión que clientePorId ((as num?)?.toInt()):
+    // antes nombres/fotos exigían `is int` y un id numérico
+    // no-entero rompía la carga entera de cobros del día.
     final nombres = <int, String>{
       for (final c in clientes)
-        if (c['id'] is int) c['id'] as int: '${c['nombre'] ?? '—'}'
+        if ((c['id'] as num?) != null)
+          (c['id'] as num).toInt(): '${c['nombre'] ?? '—'}'
     };
     final fotos = <int, String?>{
       for (final c in clientes)
-        if (c['id'] is int)
-          c['id'] as int: c['foto_storage'] as String?,
+        if ((c['id'] as num?) != null)
+          (c['id'] as num).toInt(): c['foto_storage'] as String?,
     };
     // ARG136-04 (= fila viva 136-104): la fila entera del
     // cliente por id, para aplicar esVistaProtegida también
@@ -234,11 +239,11 @@ class _MiDiaScreenState extends State<MiDiaScreen> {
         // G-A-03 (1.39): el id viaja en el mapa para que la
         // fila de «Cobros realizados hoy» pueda abrir la ficha.
         'cliente_id': (p['cliente_id'] as num?)?.toInt(),
-        'nombre': nombres[p['cliente_id'] as int?] ?? '—',
+        'nombre': nombres[(p['cliente_id'] as num?)?.toInt()] ?? '—',
         'monto': monto,
         'metodo': '${p['metodo'] ?? 'efectivo'}',
         'periodo': '${p['periodo'] ?? 'mensual'}',
-        'foto_storage': fotos[p['cliente_id'] as int?],
+        'foto_storage': fotos[(p['cliente_id'] as num?)?.toInt()],
         // v1.3.2: quién cobró (viene del servidor en data).
         'registrado_por': '${p['registrado_por'] ?? '—'}',
         // F3-28: hora de registro para ordenar y mostrar.
@@ -435,14 +440,17 @@ class _MiDiaScreenState extends State<MiDiaScreen> {
       final cierres = await LocalDb.instance
           .mirrorPorPrefijoFecha('turnos_cierre', 'fecha', fechaIso);
       cerrados = turnosCerradosDelDetalle(cierres, fechaIso, soloTid);
-    } catch (_) {}
+    } catch (e) {
+      AppLog.error('ui', 'midia_turnos_cierre_fallo', d: '$e');
+      falloCierres = true;
+    }
     if (mounted && gen == _genCarga) {
       setState(() {
         _diariosPorTurnoDet = porTurno;
         _totalPorTurnoDet = totales;
         _turnosCerrados = cerrados;
         _cargando = false;
-        _falloCarga = false;
+        _falloCarga = falloCierres;
       });
     }
   }
