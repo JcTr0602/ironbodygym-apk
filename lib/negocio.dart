@@ -8912,13 +8912,13 @@ Future<Map<String, List<int>>> confirmarEntregaPorIds({
   var servicioIdsVal = servicioIds.toSet().toList();
   final anuladosConf = await LocalDb.instance.pagosAnuladosEnCola();
   final casasConf = await LocalDb.instance.idsCuentasCasa();
-  Future<List<int>> revalidar(
-      String tabla, List<int> ids, bool Function(Map<String, dynamic>) ok) async {
+  Future<List<int>> revalidar(DatabaseExecutor ex, String tabla,
+      List<int> ids, bool Function(Map<String, dynamic>) ok) async {
     if (ids.isEmpty) return ids;
     // A3b-05: una sola lectura por lotes (filasPorIds); el
     // predicado se aplica recorriendo la lista original en
     // su orden, como cuando se leía fila a fila.
-    final filas = await filasPorIds(d, tabla, ids);
+    final filas = await filasPorIds(ex, tabla, ids);
     final buenos = <int>[];
     for (final id in ids) {
       final texto = filas[id];
@@ -8931,21 +8931,26 @@ Future<Map<String, List<int>>> confirmarEntregaPorIds({
     return buenos;
   }
 
-  mensualIdsVal = await revalidar('pagos', mensualIdsVal, (data) =>
-      esPendiente(data['entregado']) &&
-      !esPagoAnulado(data, anuladosConf) &&
-      !_esPagoCasa(data, casasConf) &&
-      '${data['metodo'] ?? 'efectivo'}' == 'efectivo');
-  diarioIdsVal = await revalidar('pagos_diarios', diarioIdsVal,
-      (data) => esPendiente(data['entregado']) && esPagoDiarioEfectivo(data));
-  servicioIdsVal = await revalidar('servicio_ventas', servicioIdsVal,
-      (data) =>
-          esPendiente(data['entregado']) &&
-          '${data['metodo'] ?? 'efectivo'}' == 'efectivo' &&
-          // 1.50 (A3a-20): intTol — un casa bool/texto ya no
-          // lanza TypeError y descarta servicios válidos.
-          (LocalDb.intTol(data['casa']) ?? 0) != 1);
   await d.transaction((txn) async {
+    // 1.50 (A3b-18): la revalidación lee DENTRO de la
+    // transacción que marca y encola (antes leía fuera con
+    // `d`: ventana TOCTOU entre revalidar y commit, mientras
+    // suplementos ya revalidaba dentro). Mismos predicados.
+    mensualIdsVal = await revalidar(txn, 'pagos', mensualIdsVal, (data) =>
+        esPendiente(data['entregado']) &&
+        !esPagoAnulado(data, anuladosConf) &&
+        !_esPagoCasa(data, casasConf) &&
+        '${data['metodo'] ?? 'efectivo'}' == 'efectivo');
+    diarioIdsVal = await revalidar(txn, 'pagos_diarios', diarioIdsVal,
+        (data) =>
+            esPendiente(data['entregado']) && esPagoDiarioEfectivo(data));
+    servicioIdsVal = await revalidar(txn, 'servicio_ventas', servicioIdsVal,
+        (data) =>
+            esPendiente(data['entregado']) &&
+            '${data['metodo'] ?? 'efectivo'}' == 'efectivo' &&
+            // 1.50 (A3a-20): intTol — un casa bool/texto ya no
+            // lanza TypeError y descarta servicios válidos.
+            (LocalDb.intTol(data['casa']) ?? 0) != 1);
     if (suplementoIds.isNotEmpty) {
       final noCup = <int>{};
       // A3b-05: lectura por lotes; el recorrido sigue la
