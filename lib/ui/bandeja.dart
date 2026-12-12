@@ -124,15 +124,24 @@ class _BandejaScreenState extends State<BandejaScreen>
       return;
     }
     try {
-      final solicitudes = await solicitudesBandeja();
-      final borradores = await borradoresBandeja();
-      final entrenadores =
-          _esDueno ? await entrenadoresBandeja() : const <Map<String, dynamic>>[];
+      // A10-05·i: las cuatro lecturas son independientes —
+      // van en paralelo y se aplican en el mismo orden.
+      final lecturas = await Future.wait<Object?>([
+        solicitudesBandeja(),
+        borradoresBandeja(),
+        _esDueno
+            ? entrenadoresBandeja()
+            : Future.value(const <Map<String, dynamic>>[]),
+        mapaNombresBandeja(),
+      ]);
+      final solicitudes = lecturas[0] as List<Map<String, dynamic>>;
+      final borradores = lecturas[1] as List<Map<String, dynamic>>;
+      final entrenadores = lecturas[2] as List<Map<String, dynamic>>;
       // Argón Gmail-15 #3: los nombres de autores se resuelven
       // para TODOS los que ven la bandeja, no solo para el dueño
       // (antes, un entrenador veía «Entrenador <id>» en borradores
       // de su compañero porque _entrenadores quedaba vacío).
-      final nombresTid = await mapaNombresBandeja();
+      final nombresTid = lecturas[3] as Map<String, String>;
       final clientes = <String, String>{};
       try {
         for (final c in await _db.allMirror('clientes')) {

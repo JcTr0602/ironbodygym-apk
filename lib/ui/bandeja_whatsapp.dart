@@ -395,13 +395,17 @@ class _BandejaWhatsappScreenState extends State<BandejaWhatsappScreen>
       return;
     }
     try {
+      // A10-05·i: avisos y registro son lecturas
+      // independientes — el registro arranca ANTES de
+      // esperar los avisos y se recoge después.
+      final futuroRegistro = leerRegistroEnviosHoyTriestado();
       final avisos = await avisosWhatsappHoy();
       // 1.45 (variante B): el registro de envíos
       // automáticos se lee en paralelo a la carga local;
       // su fuente nunca lanza (null si no respondió) y
       // su fallo jamás marca _falloCarga: la bandeja
       // manual no depende de él.
-      final lecturaRegistro = await leerRegistroEnviosHoyTriestado();
+      final lecturaRegistro = await futuroRegistro;
       final registro = lecturaRegistro.ok ? lecturaRegistro.registro : null;
       final registroNoLeido = !lecturaRegistro.ok;
       await _migrarDesdePrefs();
