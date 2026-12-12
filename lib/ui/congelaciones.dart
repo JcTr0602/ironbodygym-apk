@@ -472,7 +472,11 @@ class _CongelacionesScreenState extends State<CongelacionesScreen> {
         _itemsCongelaciones(pendientes, aprobadas, historial, hoy);
     return Scaffold(
       appBar: appBarIron( 'Congelaciones'),
-      body: _cargando
+      // 1.50 (A6c-36): el esqueleto solo tapa en la PRIMERA
+      // carga (sin lista que enseñar), patrón de
+      // congelados.dart — un refresco con datos pintados ya
+      // no desmonta la bandeja entera.
+      body: _cargando && _lista.isEmpty
           // 1.35 (UI-09): esqueleto con la forma de la
           // pantalla, no spinner en pantalla vacía.
           ? const SkeletonLista(items: 4)
