@@ -688,7 +688,18 @@ class _HomeScreenState extends State<HomeScreen>
     // sin subir. Las demás salidas con UI muestran el aviso
     // previo (cierre_sesion.dart); esta lo omitía. Se calcula
     // ANTES de mostrar el diálogo y se incorpora a su texto.
-    final aviso = await avisoPerdidaAlCerrarSesion();
+    // 1.49 (A7a-15): si el aviso lanza, la bandera de
+    // diálogo de suspendido NO puede quedar pegada toda
+    // la sesión: se libera, se registra y se sale sin
+    // diálogo (la secuencia de arranque sigue).
+    final String? aviso;
+    try {
+      aviso = await avisoPerdidaAlCerrarSesion();
+    } catch (e) {
+      _mostrandoDialogoSuspendido = false;
+      AppLog.error('home', 'aviso_perdida_suspendido_fallo', d: '$e');
+      return;
+    }
     if (!mounted) {
       _mostrandoDialogoSuspendido = false;
       return;
@@ -732,9 +743,18 @@ class _HomeScreenState extends State<HomeScreen>
           BotonPeligro(
             texto: 'Cerrar sesión',
             expandido: false,
-            onPressed: () {
+            onPressed: () async {
               Navigator.pop(ctx);
-              AuthService().signOut();
+              // 1.49 (A7a-15): el cierre de sesión de este
+              // diálogo va esperado y guardado, como en
+              // _salir: un fallo no queda como error
+              // asíncrono sin rastro.
+              try {
+                await AuthService().signOut();
+              } catch (e) {
+                AppLog.error('home', 'signout_suspendido_fallo',
+                    d: '$e');
+              }
             },
           ),
         ],
@@ -1246,6 +1266,19 @@ class _HomeScreenState extends State<HomeScreen>
   /// de cierre automático, la presentación de la
   /// curación del PIN, los avisos del dueño, la foto
   /// recuperada y, al final, «Lo Nuevo».
+  /// 1.49 (A7a-15): un paso de la secuencia de arranque
+  /// que lanza NO aborta los pasos restantes: se registra
+  /// y la serie continúa (antes la serie iba desnuda y un
+  /// lanzamiento dejaba sin presentar todo lo demás).
+  Future<void> _pasoArranque(
+      String nombre, Future<void> Function() paso) async {
+    try {
+      await paso();
+    } catch (e) {
+      AppLog.error('home', 'arranque_paso_fallo', d: '$nombre: $e');
+    }
+  }
+
   Future<void> _dialogosDeArranque() async {
     await _arranqueBloqueo();
     // Revisión terminada (con o sin pantalla de PIN de
@@ -1255,21 +1288,22 @@ class _HomeScreenState extends State<HomeScreen>
     if (!mounted) return;
     // v1.3.9 Sprint 1 (#14): cargar permisos y verificar
     // suspensión.
-    await _verificarPermisos();
+    await _pasoArranque('permisos', _verificarPermisos);
     if (!mounted || _mostrandoDialogoSuspendido) return;
     // v1.3.9 Sprint 4 (#9): verificar cierres automáticos.
-    await _verificarCierresAuto();
+    await _pasoArranque('cierres_auto', _verificarCierresAuto);
     if (!mounted) return;
-    await _presentarCuracionPendiente();
+    await _pasoArranque('curacion', _presentarCuracionPendiente);
     if (!mounted) return;
     // v1.12.0 (F4): avisos del dueño al montar.
-    await _mostrarAvisosDueno();
+    await _pasoArranque('avisos_dueno', _mostrarAvisosDueno);
     if (!mounted) return;
     // Compuerta 5: la foto recuperada del selector.
-    await _ofrecerFotoRecuperada();
+    await _pasoArranque('foto_recuperada', _ofrecerFotoRecuperada);
     if (!mounted) return;
     // "Lo Nuevo" una vez tras actualizar (punto 46).
-    await mostrarNovedadesSiHay(context);
+    await _pasoArranque(
+        'novedades', () => mostrarNovedadesSiHay(context));
   }
 
   /// 1.39 (Argón H-04): la revisión de bloqueo del
