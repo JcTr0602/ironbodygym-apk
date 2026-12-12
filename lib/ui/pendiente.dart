@@ -210,6 +210,10 @@ class _PendienteScreenState extends State<PendienteScreen> {
   // 1.36 H-B2 (136-679): el fallo de carga se declara (sin
   // él, una lectura rota pintaba «nada pendiente»).
   bool _falloCarga = false;
+  // DIN2-2-19 (1.49): hora de la última foto BUENA — con
+  // datos en pantalla y refresco roto, la pantalla declara
+  // la antigüedad de lo que enseña en vez de callarla.
+  DateTime? _fotoDe;
   late final bool _esDueno;
 
   @override
@@ -520,6 +524,8 @@ class _PendienteScreenState extends State<PendienteScreen> {
           };
           _cargando = false;
           _falloCarga = false;
+          // DIN2-2-19: la foto buena lleva su hora.
+          _fotoDe = ahoraHabana();
         });
       }
     } else {
@@ -594,6 +600,8 @@ class _PendienteScreenState extends State<PendienteScreen> {
           _ajusteNetoCup = ajusteCup.abs() > 0.01 ? ajusteCup : 0;
           _cargando = false;
           _falloCarga = false;
+          // DIN2-2-19: la foto buena lleva su hora.
+          _fotoDe = ahoraHabana();
         });
       }
     }
@@ -1367,6 +1375,27 @@ class _PendienteScreenState extends State<PendienteScreen> {
           // dice la cabecera del marco — el banner solo va
           // suelto (patrón de Bandeja WhatsApp).
           if (!widget.embebida) const SyncBanner(),
+          // DIN2-2-19 (1.49): con datos en pantalla y el
+          // refresco roto, la foto se declara RANCIA con su
+          // hora — cobros y reclamaciones no se deciden
+          // sobre un pendiente que ya cambió sin saberlo.
+          if (_falloCarga &&
+              !_cargando &&
+              (_entrenadores.isNotEmpty || _mens.isNotEmpty))
+            Padding(
+              padding: const EdgeInsets.fromLTRB(AppEspacio.lg,
+                  AppEspacio.sm, AppEspacio.lg, 0),
+              child: Text(
+                'No se pudo actualizar el pendiente: estás '
+                'viendo la foto de '
+                '${_fotoDe == null ? 'la última carga buena' : 'las ${_fotoDe!.hour.toString().padLeft(2, '0')}:${_fotoDe!.minute.toString().padLeft(2, '0')}'}'
+                '. Recarga antes de cobrar o reclamar.',
+                style: AppTexto.secundario.copyWith(
+                    color: AppColores.alertaTexto(context),
+                    fontWeight: FontWeight.w700),
+                textAlign: TextAlign.center,
+              ),
+            ),
           // SL-5B G04-2: la tarjeta total es héroe solo con
           // pendiente; en cero no se pinta (regla de filas
           // en cero). La cifra es la autoritativa, la misma
