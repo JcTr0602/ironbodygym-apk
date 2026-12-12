@@ -779,7 +779,11 @@ Future<List<Map<String, dynamic>>> pagosDe(int clienteId,
         ...jsonDecode(r['data'] as String) as Map<String, dynamic>,
         'id': r['id'],
       });
-    } catch (_) {}
+    } catch (e) {
+      // 1.50 (A3a-22): la fila ilegible se salta igual que
+      // antes, pero con señal (patrón B-07), no en silencio.
+      AppLog.error('negocio', 'pagos_de_fila_ilegible', d: '$e');
+    }
   }
   // Fallback: filas con columna cliente_id NULL cuyo JSON sí trae el
   // cliente (backfill incompleto o fila escrita por camino viejo).
@@ -793,7 +797,10 @@ Future<List<Map<String, dynamic>>> pagosDe(int clienteId,
       if (LocalDb.normalizarTelegramId(p['cliente_id']) == clienteId) {
         res.add({...p, 'id': r['id']});
       }
-    } catch (_) {}
+    } catch (e) {
+      // 1.50 (A3a-22): salto con señal, como el bucle principal.
+      AppLog.error('negocio', 'pagos_de_fila_ilegible', d: '$e');
+    }
   }
   // 1.32 (H-NULL-2): se ordena por el DÍA DE NEGOCIO (Habana) de
   // la fecha del JSON, no por su texto crudo: '2026-11-01T02:30Z'
@@ -3207,7 +3214,11 @@ Future<double> contribucionLibroC1(int? telegramId,
         porUuid[uuid] = Map<String, dynamic>.from(f);
       }
     }
-  } catch (_) {}
+  } catch (e) {
+    // 1.50 (A3a-22): patrón B-07 — se degrada igual que antes
+    // (la fuente local aporta 0), pero el fallo ya no es mudo.
+    AppLog.error('negocio', 'libro_c1_locales_fallo', d: '$e');
+  }
   try {
     for (final e
         in await LocalDb.instance.allMirrorEntregas()) {
@@ -3241,7 +3252,10 @@ Future<double> contribucionLibroC1(int? telegramId,
         'resto_sin_ids': e['resto_sin_ids'],
       };
     }
-  } catch (_) {}
+  } catch (e) {
+    // 1.50 (A3a-22): patrón B-07 — degrada igual, con señal.
+    AppLog.error('negocio', 'libro_c1_espejo_fallo', d: '$e');
+  }
   // 1.23 (Delta Argón 4ª#1B): sin entregas C1 (ni locales ni de
   // espejo) la contribución es 0 por construcción — el bucle
   // final itera porUuid. Retorno temprano ANTES de escanear las
