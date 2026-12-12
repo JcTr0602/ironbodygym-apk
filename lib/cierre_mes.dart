@@ -386,6 +386,11 @@ Future<EstadoCierreMes> evaluarCierreMes(String pref) async {
     var arqueoPendiente = <String>[];
     var entregaPendiente = <String>[];
     var sinTelegram = <String>[];
+    // DIN2-3-10 (1.49): sobre-entregas — el saldo CRUDO
+    // del arqueo en negativo (el canónico lo esconde con
+    // su suelo 0): entregó MÁS de lo cobrado y ese exceso
+    // compensaría en silencio un faltante posterior.
+    var sobreEntrega = <String>[];
     for (final e in personas.entries) {
       final tid = e.value.telegramId;
       if (tid == null) {
@@ -410,6 +415,13 @@ Future<EstadoCierreMes> evaluarCierreMes(String pref) async {
       if (arq.cup > 0.01 || arq.usd > 0.01) {
         arqueoPendiente.add(e.value.nombre);
       }
+      // DIN2-3-10: la pata negativa se lee del saldo
+      // CRUDO y bloquea el paso de arqueo con su nombre.
+      final crudo =
+          await saldoArqueoCrudo(tid, cubiertosPre: cubiertos);
+      if (crudo.cup < -0.01 || crudo.usd < -0.01) {
+        sobreEntrega.add(e.value.nombre);
+      }
       final ent = await entF;
       final entUsd = await entUsdF;
       if (ent > 0.01 || entUsd > 0.01) {
@@ -433,6 +445,7 @@ Future<EstadoCierreMes> evaluarCierreMes(String pref) async {
                       'arqueo con cada uno.',
       verificado: personas.isNotEmpty &&
           arqueoPendiente.isEmpty &&
+          sobreEntrega.isEmpty &&
           sinTelegram.isEmpty,
       esManual: false,
       // 1.36 H-B3 (136-815): checklist completa + estado.
@@ -441,6 +454,9 @@ Future<EstadoCierreMes> evaluarCierreMes(String pref) async {
           '$n: sin identificador de Telegram (no verificable)',
         for (final n in arqueoPendiente)
           '$n: efectivo sin pasar por liquidación de caja',
+        for (final n in sobreEntrega)
+          '$n: entregó MÁS de lo cobrado (sobre-entrega '
+              'sin explicar): revísala antes de cerrar',
       ],
       noVerificable: sinTelegram.isNotEmpty,
       destinoId: 'arqueo',

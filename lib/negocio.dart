@@ -3298,7 +3298,8 @@ Future<double> contribucionLibroC1(int? telegramId,
 /// solo filas espejo con sync_seq, IGNORANDO ops_queue. Es la base del
 /// monto_esperado de una liquidación: lo que el servidor ya vio.
 /// Incluye el saldo de arrastre de liquidaciones parciales.
-Future<({double cup, double usd})> pendienteArqueo(int? telegramId,
+Future<({double cup, double usd})> _pendienteArqueoCrudo(
+    int? telegramId,
     {Set<String>? cubiertosPre, FotoPendiente? fotoPre}) async {
   if (telegramId == null) return (cup: 0.0, usd: 0.0);
   // CAMPO-15: sin arqueo del dueño — la hoja «Liquidar
@@ -3410,8 +3411,36 @@ Future<({double cup, double usd})> pendienteArqueo(int? telegramId,
   // superan lo cobrado, la resta daba negativo (-200) y el diálogo
   // de Arqueo mostraba un "pendiente" negativo; el servidor ya
   // tenía max(0.0, ...) y rechazaba esperado < 0.
-  return (cup: cup < 0 ? 0.0 : cup, usd: usd < 0 ? 0.0 : usd);
+  // El suelo 0 de H3 lo aplica el envoltorio público
+  // [pendienteArqueo]; este cuerpo devuelve el saldo
+  // CRUDO para que la señal de sobre-entrega exista
+  // (DIN2-3-10: el negativo moría en el suelo y ningún
+  // consumidor podía verlo).
+  return (cup: cup, usd: usd);
 }
+
+/// El pendiente de arqueo de la casa, con el suelo 0 de
+/// H3 (Argón caja): con adelantos que superan lo cobrado,
+/// la resta daba negativo y el diálogo de Arqueo mostraba
+/// un «pendiente» negativo; el servidor ya tenía
+/// max(0.0, ...) y rechazaba esperado < 0.
+Future<({double cup, double usd})> pendienteArqueo(int? telegramId,
+    {Set<String>? cubiertosPre, FotoPendiente? fotoPre}) async {
+  final r = await _pendienteArqueoCrudo(telegramId,
+      cubiertosPre: cubiertosPre, fotoPre: fotoPre);
+  return (cup: r.cup < 0 ? 0.0 : r.cup, usd: r.usd < 0 ? 0.0 : r.usd);
+}
+
+/// DIN2-3-10 (1.49): el saldo de arqueo SIN suelo — un
+/// resultado NEGATIVO es una SOBRE-ENTREGA (o una doble
+/// aplicación): dinero entregado de más que el suelo 0
+/// ocultaba y que compensaba en silencio un faltante
+/// posterior. Los consumidores de «cuánto falta» siguen
+/// con [pendienteArqueo]; esta lectura es la SEÑAL.
+Future<({double cup, double usd})> saldoArqueoCrudo(int? telegramId,
+        {Set<String>? cubiertosPre, FotoPendiente? fotoPre}) =>
+    _pendienteArqueoCrudo(telegramId,
+        cubiertosPre: cubiertosPre, fotoPre: fotoPre);
 
 /// 1.26.1 (Cobrar Parcial): saldo de arrastre vivo CUP de
 /// un entrenador — lo que quedó debiendo de liquidaciones

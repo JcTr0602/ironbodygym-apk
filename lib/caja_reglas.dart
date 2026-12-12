@@ -21,7 +21,13 @@ VeredictoCobros veredictoCobros({
   required bool fuentesVerificadas,
 }) {
   if (!fuentesVerificadas) return VeredictoCobros.sinVerificar;
-  if (pendienteCup > 0 || pendienteUsd > 0) {
+  // DIN2-3-10 (1.49): un pendiente NEGATIVO tampoco es
+  // «cuadrado»: es una sobre-entrega sin explicar y no
+  // puede compensar en silencio un faltante posterior.
+  if (pendienteCup > 0 ||
+      pendienteUsd > 0 ||
+      pendienteCup < -0.01 ||
+      pendienteUsd < -0.01) {
     return VeredictoCobros.pendiente;
   }
   if (sinAplicarCup > 0 || sinAplicarUsd > 0) {
