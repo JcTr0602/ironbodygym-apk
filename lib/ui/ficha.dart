@@ -757,6 +757,19 @@ class _HojaErrorSyncFichaState extends State<_HojaErrorSyncFicha> {
   }
 }
 
+/// 1.49 (A6a-14): envoltorio TIPADO de la tarjeta
+/// «Marcas en la app»: declara su pestaña (1, Progreso)
+/// como las clases propias, en vez de que
+/// pestanaDeSeccionFicha la adivine buscando el rótulo en
+/// el subárbol. Pinta exactamente a su hijo, sin añadidos.
+class SeccionMarcasAppFicha extends StatelessWidget {
+  final Widget hijo;
+  const SeccionMarcasAppFicha({super.key, required this.hijo});
+
+  @override
+  Widget build(BuildContext context) => hijo;
+}
+
 int pestanaDeSeccionFicha(Widget w) {
   // 1.36 FICHA (136-194): reparto EXPLÍCITO por tipo para
   // toda sección con clase propia, no por caída por
@@ -784,6 +797,10 @@ int pestanaDeSeccionFicha(Widget w) {
   // 1.41 (G41-FICHA): la rama de Resumen360Ficha se
   // retira con la clase (la banda muere; sus agregados
   // viven como líneas dentro de TarjetaHistorialFicha).
+  // 1.49 (A6a-14): Marcas ya se resuelve por TIPO; la
+  // búsqueda por rótulo queda solo como red para una
+  // Tarjeta genérica construida fuera de _seccionesCrudas.
+  if (w is SeccionMarcasAppFicha) return 1;
   if (w is Tarjeta) {
     if (_subarbolDice(w.child, 'Panel del dueño')) return 2;
     if (_subarbolDice(w.child, 'Marcas en la app')) return 1;
@@ -5863,7 +5880,8 @@ class _FichaScreenState extends State<FichaScreen> {
                       // verificación por el personal
                       // (entrenadores y dueño: la guarda
                       // vive en el servidor).
-                      Tarjeta(
+                      SeccionMarcasAppFicha(
+                        hijo: Tarjeta(
                         // Material propio transparente: un
                         // ListTile desnudo dentro de la caja
                         // tintada de Tarjeta dispara la
@@ -5893,6 +5911,7 @@ class _FichaScreenState extends State<FichaScreen> {
                             ),
                           ),
                           ),
+                        ),
                         ),
                       ),
                       // Etapa 4 · F3: tarjeta «Acciones» (antes
