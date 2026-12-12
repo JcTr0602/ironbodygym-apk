@@ -11550,7 +11550,12 @@ class SyncEngine {
                 // H-03: solo las tablas que purgan piden el conteo
                 // exacto (cuesta un COUNT(*) por página en el
                 // servidor; el resto no lo necesita).
-                headers: recolectarPurga ? {'Prefer': 'count=exact'} : null);
+                // 1.49 (A1-03·b): y solo en la PRIMERA página: el
+                // total solo se consume ahí (esPrimeraPagina); en
+                // las siguientes el COUNT se pagaba y se desechaba.
+                headers: (recolectarPurga && esPrimeraPagina)
+                    ? {'Prefer': 'count=exact'}
+                    : null);
           } catch (_) {
             // Timeout/socket: escalera a 100 y mismo error por tabla.
             escalera.fallo();
