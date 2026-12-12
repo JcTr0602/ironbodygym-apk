@@ -171,6 +171,18 @@ class _SeccionFotoPersonalState extends State<SeccionFotoPersonal> {
   }
 
   Future<void> _retirar() async {
+    // 1.50 (A6b-29): cliente, generación y path se capturan
+    // ANTES del diálogo y de la RPC (como _consultar): si el
+    // padre reutiliza la sección para otro cliente en vuelo,
+    // la retirada no invalida el path ni pinta sobre la ficha
+    // nueva con los datos del anterior.
+    final idRetiro = widget.clienteId;
+    final genRetiro = ++_consultaGen;
+    final pathRetiro = _path;
+    bool vigenteRetiro() =>
+        mounted &&
+        genRetiro == _consultaGen &&
+        widget.clienteId == idRetiro;
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -190,13 +202,13 @@ class _SeccionFotoPersonalState extends State<SeccionFotoPersonal> {
         ],
       ),
     );
-    if (ok != true || !mounted) return;
+    if (ok != true || !vigenteRetiro()) return;
     setState(() => _retirando = true);
     try {
       final res = await Supabase.instance.client
           .rpc(
             'admin_retirar_foto_personal',
-            params: {'p_cliente_id': widget.clienteId},
+            params: {'p_cliente_id': idRetiro},
           )
           // 1.24 Bloque 4: timeout de escritura (12 s).
           .timeout(const Duration(seconds: 12));
@@ -204,8 +216,8 @@ class _SeccionFotoPersonalState extends State<SeccionFotoPersonal> {
       if (data['ok'] != true) {
         throw Exception('${data['codigo'] ?? 'ERROR'}');
       }
-      await FotoCache.instance.invalidar(_path);
-      if (!mounted) return;
+      await FotoCache.instance.invalidar(pathRetiro);
+      if (!vigenteRetiro()) return;
       setState(() {
         _estado = _EstadoFoto.sinFoto;
         _path = null;
@@ -213,7 +225,7 @@ class _SeccionFotoPersonalState extends State<SeccionFotoPersonal> {
       });
       mostrarSnack(context, 'Foto personal retirada', significado: SignificadoChip.exito);
     } catch (_) {
-      if (mounted) {
+      if (vigenteRetiro()) {
         mostrarSnack(context, 'No se pudo retirar la foto',
             significado: SignificadoChip.error);
       }
