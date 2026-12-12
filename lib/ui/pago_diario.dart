@@ -437,6 +437,16 @@ class _PagoDiarioScreenState extends State<PagoDiarioScreen> {
   /// Botón rápido: registra 1 pago de un toque.
   Future<void> _rapido() async {
     if (_guardando) return;
+    // 1.50 A5b-14: el atajo pasa por la MISMA guarda de
+    // tarifa que el camino largo — en arranque en frío,
+    // antes de cargar ajustes, encolaba un pago diario a
+    // 0 CUP que contaminaba totales y pendientes.
+    if (!pagoDiarioListo(_tarifaCargada ? _precio : null)) {
+      mostrarSnack(context,
+          'La tarifa del pago diario aún no cargó; no se registró.',
+          significado: SignificadoChip.alerta);
+      return;
+    }
     // 136-615: la guarda sube antes de la comprobación,
     // como en _guardar.
     setState(() => _guardando = true);
@@ -847,7 +857,11 @@ class _PagoDiarioScreenState extends State<PagoDiarioScreen> {
                         Align(
                           alignment: Alignment.centerRight,
                           child: TextButton(
-                            onPressed: _guardando ? null : _rapido,
+                            // 1.50 A5b-14: sin tarifa cargada,
+                            // el atajo también queda apagado.
+                            onPressed: (_guardando || !_tarifaCargada)
+                                ? null
+                                : _rapido,
                             // SL-4 · G10-10: el rótulo dice su
                             // hecho («Registrar 1 día»); «Cobro
                             // parcial» queda solo para saldar
