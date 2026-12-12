@@ -1500,6 +1500,40 @@ class _BandejaWhatsappScreenState extends State<BandejaWhatsappScreen>
     // el aviso SIN dias_atraso tiene el suyo («Sin dato de
     // atraso»): antes el 0 por defecto lo colaba en «1–7
     // días» con una antigüedad inventada.
+    // A10-16·i: la cabecera de sección y los subgrupos se
+    // construyen una vez aquí dentro (antes la cabecera se
+    // escribía dos veces y cada subgrupo repetía la misma
+    // estructura padding + título + tarjetas).
+    Widget Function() cabecera() => () => Padding(
+          padding:
+              const EdgeInsets.only(top: AppEspacio.sm, bottom: AppEspacio.sm),
+          child: Row(
+            children: [
+              Icon(seccion.icono,
+                  color: AppColores.textoSecundario(context), size: 20),
+              const SizedBox(width: 8),
+              Text('${seccion.titulo} (${items.length})${_conteoSeccion(seccion.tipo, items)}',
+                  style: AppTexto.subtitulo),
+            ],
+          ),
+        );
+    List<Widget Function()> subgrupo(
+        String titulo, List<Map<String, dynamic>> grupo,
+        {bool primero = false}) {
+      if (grupo.isEmpty) return const [];
+      return [
+        () => Padding(
+              padding: primero
+                  ? const EdgeInsets.only(bottom: AppEspacio.xs)
+                  : const EdgeInsets.only(
+                      bottom: AppEspacio.xs, top: AppEspacio.xs),
+              child: Text(titulo,
+                  style: const TextStyle(fontWeight: FontWeight.w600)),
+            ),
+        for (final a in grupo) () => _tarjeta(a),
+      ];
+    }
+
     if (seccion.tipo == 'vencido') {
       final recientes = items
           .where((a) => grupoAtrasoVencidoWa(a) == 'recientes')
@@ -1514,68 +1548,16 @@ class _BandejaWhatsappScreenState extends State<BandejaWhatsappScreen>
       final sinDato =
           items.where((a) => grupoAtrasoVencidoWa(a) == 'sin_dato').toList();
       return [
-        () => Padding(
-          padding:
-              const EdgeInsets.only(top: AppEspacio.sm, bottom: AppEspacio.sm),
-          child: Row(
-            children: [
-              Icon(seccion.icono,
-                  color: AppColores.textoSecundario(context), size: 20),
-              const SizedBox(width: 8),
-              Text('${seccion.titulo} (${items.length})${_conteoSeccion(seccion.tipo, items)}',
-                  style: AppTexto.subtitulo),
-            ],
-          ),
-        ),
-        if (recientes.isNotEmpty) ...[
-          () => const Padding(
-            padding: EdgeInsets.only(bottom: AppEspacio.xs),
-            child: Text('Hace 1–7 días',
-                style: TextStyle(fontWeight: FontWeight.w600)),
-          ),
-          for (final a in recientes) () => _tarjeta(a),
-        ],
-        if (viejos.isNotEmpty) ...[
-          () => const Padding(
-            padding: EdgeInsets.only(bottom: AppEspacio.xs, top: AppEspacio.xs),
-            child: Text('Hace 8–30 días',
-                style: TextStyle(fontWeight: FontWeight.w600)),
-          ),
-          for (final a in viejos) () => _tarjeta(a),
-        ],
-        if (graves.isNotEmpty) ...[
-          () => const Padding(
-            padding: EdgeInsets.only(bottom: AppEspacio.xs, top: AppEspacio.xs),
-            child: Text('Hace más de 30 días',
-                style: TextStyle(fontWeight: FontWeight.w600)),
-          ),
-          for (final a in graves) () => _tarjeta(a),
-        ],
-        if (sinDato.isNotEmpty) ...[
-          () => const Padding(
-            padding: EdgeInsets.only(bottom: AppEspacio.xs, top: AppEspacio.xs),
-            child: Text('Sin dato de atraso',
-                style: TextStyle(fontWeight: FontWeight.w600)),
-          ),
-          for (final a in sinDato) () => _tarjeta(a),
-        ],
+        cabecera(),
+        ...subgrupo('Hace 1–7 días', recientes, primero: true),
+        ...subgrupo('Hace 8–30 días', viejos),
+        ...subgrupo('Hace más de 30 días', graves),
+        ...subgrupo('Sin dato de atraso', sinDato),
         () => const SizedBox(height: AppEspacio.sm),
       ];
     }
     return [
-      () => Padding(
-        padding:
-            const EdgeInsets.only(top: AppEspacio.sm, bottom: AppEspacio.sm),
-        child: Row(
-          children: [
-            Icon(seccion.icono,
-                color: AppColores.textoSecundario(context), size: 20),
-            const SizedBox(width: 8),
-            Text('${seccion.titulo} (${items.length})${_conteoSeccion(seccion.tipo, items)}',
-                style: AppTexto.subtitulo),
-          ],
-        ),
-      ),
+      cabecera(),
       for (final a in items) () => _tarjeta(a),
       () => const SizedBox(height: AppEspacio.sm),
     ];
