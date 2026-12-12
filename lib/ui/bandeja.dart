@@ -259,24 +259,38 @@ class _BandejaScreenState extends State<BandejaScreen>
         'Se descartará al sincronizar.');
   }
 
-  /// Dueño: abre el editor pre-llenado con el tema; al publicar, la
-  /// op lleva solicitud_id y el servidor cierra la solicitud.
-  Future<void> _escribirArticulo(Map<String, dynamic> s) async {
+  /// A10-12·i: abrir el editor GymPedia (cargar publicados,
+  /// construir la ruta y empujarla) en un solo sitio; lo
+  /// usan «escribir artículo» y «abrir borrador en editor».
+  /// Devuelve lo que devuelva el editor (true si publicó).
+  Future<bool?> _abrirEditorGympedia({
+    required Map<String, dynamic> borrador,
+    String? solicitudId,
+  }) async {
     final publicados = await _db.gympediaPublicados();
     final slugs = {for (final p in publicados) '${p['id']}'};
-    if (!mounted) return;
-    await Navigator.push<void>(
+    if (!mounted) return null;
+    return Navigator.push<bool>(
       context,
       RutaIron(
         builder: (_) => GympediaEditorScreen(
-          borrador: {
-            'slug': slugBandeja('${s['tema'] ?? ''}'),
-            'titulo': '${s['tema'] ?? ''}',
-          },
-          solicitudId: '${s['id']}',
+          borrador: borrador,
+          solicitudId: solicitudId,
           slugsPublicados: slugs,
         ),
       ),
+    );
+  }
+
+  /// Dueño: abre el editor pre-llenado con el tema; al publicar, la
+  /// op lleva solicitud_id y el servidor cierra la solicitud.
+  Future<void> _escribirArticulo(Map<String, dynamic> s) async {
+    await _abrirEditorGympedia(
+      borrador: {
+        'slug': slugBandeja('${s['tema'] ?? ''}'),
+        'titulo': '${s['tema'] ?? ''}',
+      },
+      solicitudId: '${s['id']}',
     );
     await _cargar();
   }
@@ -407,24 +421,15 @@ class _BandejaScreenState extends State<BandejaScreen>
   }
 
   Future<void> _abrirBorradorEnEditor(Map<String, dynamic> b) async {
-    final publicados = await _db.gympediaPublicados();
-    final slugs = {for (final p in publicados) '${p['id']}'};
-    if (!mounted) return;
-    final publicado = await Navigator.push<bool>(
-      context,
-      RutaIron(
-        builder: (_) => GympediaEditorScreen(
-          borrador: {
-            'slug': '${b['id']}',
-            'titulo': '${b['titulo'] ?? ''}',
-            'explicacion_md': '${b['texto'] ?? ''}',
-          },
-          solicitudId: '${b['solicitud_id'] ?? ''}'.isNotEmpty
-              ? '${b['solicitud_id']}'
-              : null,
-          slugsPublicados: slugs,
-        ),
-      ),
+    final publicado = await _abrirEditorGympedia(
+      borrador: {
+        'slug': '${b['id']}',
+        'titulo': '${b['titulo'] ?? ''}',
+        'explicacion_md': '${b['texto'] ?? ''}',
+      },
+      solicitudId: '${b['solicitud_id'] ?? ''}'.isNotEmpty
+          ? '${b['solicitud_id']}'
+          : null,
     );
     // Argón Gmail-15 #1 (2ª parte): al publicar desde un borrador
     // compartido, el borrador ya cumplió su función y quedaba vivo
