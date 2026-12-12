@@ -11,6 +11,7 @@ library;
 import 'dart:io';
 
 import 'package:flutter/widgets.dart';
+import 'package:flutter_foreground_task/flutter_foreground_task.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ironbody_gym/fotos_foreground.dart';
 
@@ -144,6 +145,68 @@ void main() {
           isTrue,
           reason: 'durante la importación el arranque no '
               'reabre la base (mantenimientoActivo)');
+    });
+  });
+
+  group('A3d-16 · resultadoPeticionServicioOk', () {
+    test('éxito vale; fallo reportado NO se da por bueno', () {
+      expect(
+          resultadoPeticionServicioOk(
+              const ServiceRequestSuccess()),
+          isTrue);
+      expect(
+          resultadoPeticionServicioOk(ServiceRequestFailure(
+              error: Exception('fallo de plataforma'))),
+          isFalse,
+          reason: 'en 8.17.0 el fallo llega como resultado, '
+              'no como excepción: ignorarlo es el defecto');
+    });
+
+    test('al parar, «no iniciado» vale solo con '
+        'noIniciadoVale', () {
+      final noIniciado = ServiceRequestFailure(
+          error: ServiceNotStartedException());
+      expect(
+          resultadoPeticionServicioOk(noIniciado,
+              noIniciadoVale: true),
+          isTrue,
+          reason: 'parar lo que no corre ya cumple el '
+              'objetivo de la parada');
+      expect(resultadoPeticionServicioOk(noIniciado), isFalse,
+          reason: 'para arrancar/actualizar, no iniciado '
+              'es un fallo como otro cualquiera');
+      expect(
+          resultadoPeticionServicioOk(
+              ServiceRequestFailure(error: Exception('otro')),
+              noIniciadoVale: true),
+          isFalse);
+    });
+
+    test('contrato: ninguna llamada al servicio queda sin '
+        'comprobar en el archivo', () {
+      // Toda mención a start/stop/updateService va asignada
+      // a una variable de resultado o es la del helper
+      // _pararServicioFgs (que la asigna).
+      for (final linea in _src.split('\n')) {
+        final t = linea.trim();
+        if (t.startsWith('await FlutterForegroundTask.startService') ||
+            t.startsWith(
+                'await FlutterForegroundTask.stopService();') ||
+            t.startsWith(
+                'await FlutterForegroundTask.updateService')) {
+          fail('llamada sin comprobar: $t');
+        }
+      }
+      expect(_src.contains('_pararServicioFgs()'), isTrue);
+      final detener = _cuerpo(_src,
+          'Future<bool> detenerSubidaFotosForeground() async',
+          'enum EstadoExencionBateria');
+      expect(
+          detener
+              .contains('return resultadoPeticionServicioOk(r,'),
+          isTrue,
+          reason: 'detener devuelve el resultado REAL de la '
+              'parada: la importación se fía de él');
     });
   });
 }

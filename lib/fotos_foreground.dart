@@ -220,11 +220,17 @@ Future<void> iniciarSubidaFotosForeground() async {
         fotosIncSinSubir == 0) {
       return;
     }
-    await FlutterForegroundTask.startService(
+    // A3d-16: el resultado se comprueba — un startService
+    // fallido sin excepción ya no se da por arrancado.
+    final rArranque = await FlutterForegroundTask.startService(
       notificationTitle: 'Sincronizando Iron Body',
       notificationText: 'Subiendo cambios pendientes…',
       callback: _foregroundCallback,
     );
+    if (!resultadoPeticionServicioOk(rArranque)) {
+      debugPrint('[Foreground] arranque falló: '
+          '${(rArranque as ServiceRequestFailure).error}');
+    }
   } catch (e) {
     // El FGS es una ayuda: si el arranque falla (permiso,
     // fabricante), la sync normal de la app sigue intacta.
@@ -279,13 +285,52 @@ Future<bool> detenerSubidaFotosForeground() async {
   _deteniendoFgs = true;
   try {
     if (await FlutterForegroundTask.isRunningService) {
-      await FlutterForegroundTask.stopService();
+      // A3d-16: stopService no lanza, DEVUELVE el fallo —
+      // devolver true sin mirar el resultado dejaba a la
+      // importación reemplazar la base con el isolate vivo.
+      // «No iniciado» al parar vale como parado.
+      final r = await FlutterForegroundTask.stopService();
+      return resultadoPeticionServicioOk(r, noIniciadoVale: true);
     }
     return true;
   } catch (_) {
     return false;
   } finally {
     _deteniendoFgs = false;
+  }
+}
+
+/// 1.50 (A3d-16): ¿una petición al servicio se dio por
+/// buena? En flutter_foreground_task 8.17.0, startService /
+/// stopService / updateService NUNCA lanzan: devuelven
+/// ServiceRequestSuccess o ServiceRequestFailure(error) —
+/// ignorar el retorno daba por bueno un fallo reportado
+/// sin excepción (la importación de respaldo se fiaba de
+/// un «parado» que podía no serlo). Al parar, un
+/// ServiceNotStartedException ES el estado buscado y vale
+/// como éxito solo si [noIniciadoVale]. PURO, testeable.
+bool resultadoPeticionServicioOk(ServiceRequestResult resultado,
+    {bool noIniciadoVale = false}) {
+  if (resultado is ServiceRequestSuccess) return true;
+  if (resultado is ServiceRequestFailure) {
+    return noIniciadoVale &&
+        resultado.error is ServiceNotStartedException;
+  }
+  return false;
+}
+
+/// A3d-16: parada del servicio desde el handler, con el
+/// resultado COMPROBADO (un stopService fallido se registra,
+/// no se da por bueno en silencio). Nunca lanza.
+Future<void> _pararServicioFgs() async {
+  try {
+    final r = await FlutterForegroundTask.stopService();
+    if (!resultadoPeticionServicioOk(r, noIniciadoVale: true)) {
+      debugPrint('[Foreground] stopService falló: '
+          '${(r as ServiceRequestFailure).error}');
+    }
+  } catch (e) {
+    debugPrint('[Foreground] stopService lanzó: $e');
   }
 }
 
@@ -471,7 +516,7 @@ class _SyncTaskHandler extends TaskHandler {
       // Barrera de mantenimiento (importación de respaldo):
       // este isolate no toca la base mientras se reemplaza.
       if (await LocalDb.instance.mantenimientoActivo()) {
-        await FlutterForegroundTask.stopService();
+        await _pararServicioFgs(); // A3d-16: resultado comprobado
         return;
       }
       // Auditoría Definitiva (B-11): el progreso de fotos se
@@ -518,7 +563,7 @@ class _SyncTaskHandler extends TaskHandler {
         if (res.motivoNoCorrio == SyncMotivoNoCorrio.sinSesion) {
           _ticksSinSesion++;
           if (_ticksSinSesion >= _maxTicksSinProgreso) {
-            await FlutterForegroundTask.stopService();
+            await _pararServicioFgs(); // A3d-16
           }
         } else {
           _ticksSinSesion = 0;
@@ -577,7 +622,7 @@ class _SyncTaskHandler extends TaskHandler {
       );
       switch (decision) {
         case DecisionTickFgs.detenerTerminado:
-          await FlutterForegroundTask.stopService();
+          await _pararServicioFgs(); // A3d-16
         case DecisionTickFgs.esperarRetencion:
           // G41 A3: la op está en su ventana de retención:
           // el tick no cuenta como sin-progreso ni detiene
@@ -588,12 +633,18 @@ class _SyncTaskHandler extends TaskHandler {
           break;
         case DecisionTickFgs.seguir:
           _ticksSinProgreso = 0;
-          await FlutterForegroundTask.updateService(
+          // A3d-16: el resultado de updateService también se
+          // comprueba (un fallo reportado no es un éxito).
+          final rUpdate = await FlutterForegroundTask.updateService(
             notificationTitle: 'Sincronizando Iron Body',
             notificationText: reclamablesDespues > 0
                 ? 'Quedan $reclamablesDespues fotos y cambios…'
                 : 'Subiendo cambios pendientes…',
           );
+          if (!resultadoPeticionServicioOk(rUpdate)) {
+            debugPrint('[Foreground] updateService falló: '
+                '${(rUpdate as ServiceRequestFailure).error}');
+          }
         case DecisionTickFgs.contarSinProgreso:
           _ticksSinProgreso++;
         case DecisionTickFgs.detenerCortacircuitos:
@@ -620,7 +671,7 @@ class _SyncTaskHandler extends TaskHandler {
             debugPrint(
                 '[Foreground] cortacircuitos tras fallo: $fallo');
           }
-          await FlutterForegroundTask.stopService();
+          await _pararServicioFgs(); // A3d-16
       }
     } catch (e) {
       debugPrint('[Foreground] error: $e');
@@ -643,9 +694,9 @@ class _SyncTaskHandler extends TaskHandler {
                 userId: _userIdFgs());
           }
         } catch (_) {}
-        try {
-          await FlutterForegroundTask.stopService();
-        } catch (_) {}
+        // A3d-16: la parada del cortacircuitos por error
+        // también va comprobada (_pararServicioFgs no lanza).
+        await _pararServicioFgs();
       }
     } finally {
       _procesando = false;
