@@ -338,6 +338,19 @@ bool _pagoAnuladoAuditoria(
   return false;
 }
 
+/// ¿Esta venta de suplemento CUENTA como cobro? (A10-13·b:
+/// la regla — estado/claves de anulación, solo CUP y el
+/// fiado sin saldar de G11-09 — vivía replicada en
+/// auditarDineroPersona y en serieCobrosPorDia.)
+bool _ventaSuplementoCuentaAuditoria(Map<String, dynamic> v) {
+  if ('${v['estado'] ?? ''}' == 'anulada') return false;
+  if (_flagUno(v['anulada']) || _flagUno(v['anulado'])) return false;
+  final moneda = '${v['moneda'] ?? ''}';
+  if (moneda.isNotEmpty && moneda != 'CUP') return false;
+  if (_esFiadoSinSaldarAuditoria(v)) return false;
+  return true;
+}
+
 DineroAuditado auditarDineroPersona({
   required PersonaApk persona,
   required String desdeIso,
@@ -383,19 +396,10 @@ DineroAuditado auditarDineroPersona({
     if (!_enPeriodo(v, desdeIso, hastaIso)) continue;
     if (!filaEsDePersona(v, persona)) continue;
     // Argón P3#3: la columna es `precio` (no `precio_unitario`, que
-    // es de servicio_ventas); solo CUP; anuladas fuera por estado
-    // o por las claves anulada/anulado.
-    if ('${v['estado'] ?? ''}' == 'anulada') continue;
-    if (_flagUno(v['anulada']) || _flagUno(v['anulado'])) {
-      continue;
-    }
-    final moneda = '${v['moneda'] ?? ''}';
-    if (moneda.isNotEmpty && moneda != 'CUP') {
-      continue;
-    }
-    // 1.39 (G11-09): el fiado sin saldar no es cobro — no
-    // suma ni al conteo ni al total (descuadraba caja/arqueo).
-    if (_esFiadoSinSaldarAuditoria(v)) continue;
+    // es de servicio_ventas). La elegibilidad (anuladas, solo
+    // CUP, fiado sin saldar de G11-09) es la compartida
+    // _ventaSuplementoCuentaAuditoria (A10-13·b).
+    if (!_ventaSuplementoCuentaAuditoria(v)) continue;
     d.ventasSuplementos++;
     d.suplementosTotal += _totalVentaSuplemento(v);
   }
@@ -559,17 +563,9 @@ List<Map<String, dynamic>> serieCobrosPorDia({
     suma(p, _numTolerante(p['total']));
   }
   for (final v in ventasSuplementos) {
-    if ('${v['estado'] ?? ''}' == 'anulada') continue;
-    if (_flagUno(v['anulada']) || _flagUno(v['anulado'])) {
-      continue;
-    }
-    final moneda = '${v['moneda'] ?? ''}';
-    if (moneda.isNotEmpty && moneda != 'CUP') {
-      continue;
-    }
-    // 1.39 (G11-09): el fiado sin saldar tampoco pinta el
-    // gráfico diario como cobrado.
-    if (_esFiadoSinSaldarAuditoria(v)) continue;
+    // A10-13·b: la misma elegibilidad compartida — el fiado
+    // sin saldar (G11-09) tampoco pinta el gráfico diario.
+    if (!_ventaSuplementoCuentaAuditoria(v)) continue;
     suma(v, _totalVentaSuplemento(v));
   }
   for (final v in ventasServicios) {
