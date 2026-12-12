@@ -675,9 +675,29 @@ class _PendienteScreenState extends State<PendienteScreen> {
     return t;
   }
 
+  /// 1.50 (A5d-19): la guarda _confirmando se toma de
+  /// forma SÍNCRONA al entrar, antes de cualquier await o
+  /// diálogo (antes se ponía tras el diálogo de
+  /// confirmación y _liquidarConArrastre ni la ponía):
+  /// el doble toque y la reentrada en hojas no modales
+  /// ya no confirman dos veces.
+  Future<void> _confirmarPorIds(PendienteDia dia, String nombre,
+      String etiqueta, String trainerTelegramId) async {
+    if (!_esDueno || _confirmando) return;
+    setState(() => _confirmando = true);
+    try {
+      await _confirmarPorIdsReal(dia, nombre, etiqueta,
+          trainerTelegramId);
+    } finally {
+      if (mounted && _confirmando) {
+        setState(() => _confirmando = false);
+      }
+    }
+  }
+
   /// v1.3.0 (Pendiente v2): confirma por lista de IDs (día o todo).
   /// Optimistic UI: actualiza al instante, persiste en background.
-  Future<void> _confirmarPorIds(PendienteDia dia, String nombre,
+  Future<void> _confirmarPorIdsReal(PendienteDia dia, String nombre,
       String etiqueta, String trainerTelegramId) async {
     // Ronda 17 M4-H3: confirmar recibidos es solo del dueño
     // (la vista del entrenador es de lectura).
@@ -1294,8 +1314,25 @@ class _PendienteScreenState extends State<PendienteScreen> {
   /// del entrenador (la misma del Arqueo) y, al éxito,
   /// aplica la actualización optimista de la tarjeta y el
   /// aviso con «Deshacer» (B2).
+  /// 1.50 (A5d-19): _liquidarConArrastre leía la guarda
+  /// _confirmando pero NUNCA la ponía en todo el método:
+  /// la hoja no modal podía reentrar y liquidar dos
+  /// veces. La guarda se toma al entrar y se suelta en
+  /// finally, como en los demás flujos.
   Future<void> _liquidarConArrastre(EntrenadorPendiente ent) async {
     if (!_esDueno || _confirmando) return;
+    setState(() => _confirmando = true);
+    try {
+      await _liquidarConArrastreReal(ent);
+    } finally {
+      if (mounted && _confirmando) {
+        setState(() => _confirmando = false);
+      }
+    }
+  }
+
+  Future<void> _liquidarConArrastreReal(
+      EntrenadorPendiente ent) async {
     final tid = int.tryParse(ent.trainerTelegramId);
     if (tid == null) {
       mostrarSnack(context,
