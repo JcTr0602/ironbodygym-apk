@@ -1178,8 +1178,16 @@ class _DetalleSuplementoScreenState
   @override
   void didUpdateWidget(covariant DetalleSuplementoScreen oldWidget) {
     super.didUpdateWidget(oldWidget);
+    // 1.49 DIN2-4-12 (b): la foto también se rehace si cambió el
+    // PRECIO o la MONEDA (antes solo id/stock/foto: un widget
+    // reciclado con precio nuevo vendía con el viejo).
     if (oldWidget.suplemento['id'] != widget.suplemento['id'] ||
         oldWidget.suplemento['stock'] != widget.suplemento['stock'] ||
+        oldWidget.suplemento['precio_oficial'] !=
+            widget.suplemento['precio_oficial'] ||
+        oldWidget.suplemento['precio'] != widget.suplemento['precio'] ||
+        oldWidget.suplemento['moneda'] !=
+            widget.suplemento['moneda'] ||
         oldWidget.suplemento['foto_local'] !=
             widget.suplemento['foto_local'] ||
         oldWidget.suplemento['foto_storage'] !=
