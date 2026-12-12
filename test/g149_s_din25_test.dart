@@ -102,4 +102,72 @@ void main() {
       expect(out, hasLength(1));
     });
   });
+
+  group('DIN2-5-15 · un solo reloj de vigencia (día de La Habana)',
+      () {
+    const precios = {
+      'mensual': 2000.0,
+      'menores': 1500.0,
+      'transfer': 2500.0,
+      'semanal': 600.0,
+      'quincenal': 1200.0,
+    };
+    Map<String, dynamic> especialHasta(String hasta) => {
+          'periodo': 'mensual',
+          'monto_efectivo': 1000.0,
+          'monto_transferencia': 1200.0,
+          'vigente_desde': '2026-11-01',
+          'vigente_hasta': hasta,
+        };
+
+    test('sello 2026-12-01T02:30Z = 30-nov en La Habana: el '
+        '30-nov la especial AÚN rige y el 1-dic ya venció', () {
+      final r30 = calcularPrecioCobro(
+        periodo: 'mensual',
+        metodo: 'efectivo',
+        esCasa: false,
+        esMenor: false,
+        precios: precios,
+        especial: especialHasta('2026-12-01T02:30:00Z'),
+        hoyHabana: '2026-11-30',
+      );
+      expect(r30.escalon, 'especial');
+      expect(r30.monto, 1000);
+      final r01 = calcularPrecioCobro(
+        periodo: 'mensual',
+        metodo: 'efectivo',
+        esCasa: false,
+        esMenor: false,
+        precios: precios,
+        especial: especialHasta('2026-12-01T02:30:00Z'),
+        hoyHabana: '2026-12-01',
+      );
+      expect(r01.escalon, 'estandar',
+          reason: 'con el truncado viejo el motor la aplicaba '
+              'también el 1-dic, contra la revisión');
+      expect(r01.avisos.join(' '), contains('vencida el 2026-11-30'));
+    });
+
+    test('fecha sola se respeta tal cual (sin cambio)', () {
+      final r = calcularPrecioCobro(
+        periodo: 'mensual',
+        metodo: 'efectivo',
+        esCasa: false,
+        esMenor: false,
+        precios: precios,
+        especial: especialHasta('2026-12-01'),
+        hoyHabana: '2026-12-01',
+      );
+      expect(r.escalon, 'especial');
+    });
+
+    test('diaHabanaDeSelloTarifa: fecha sola, sello UTC y vacío',
+        () {
+      expect(diaHabanaDeSelloTarifa('2026-12-01'), '2026-12-01');
+      expect(diaHabanaDeSelloTarifa('2026-12-01T02:30:00Z'),
+          '2026-11-30');
+      expect(diaHabanaDeSelloTarifa(null), '');
+      expect(diaHabanaDeSelloTarifa('no-fecha'), '');
+    });
+  });
 }

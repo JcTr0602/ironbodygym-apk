@@ -114,14 +114,13 @@ class PrecioCobro {
 /// de inicio, vigente; sin fecha de fin, sin vencimiento.
 bool _especialVigente(Map<String, dynamic> especial, String hoy) {
   // Comparación solo por día (FIN-11 de Argón, 1.20).
-  String dia(Object? v) {
-    final s = '${v ?? ''}';
-    return s.length > 10 ? s.substring(0, 10) : s;
-  }
-
-  final desde = dia(especial['vigente_desde']);
+  // DIN2-5-15 (1.49): el día sale de diaHabanaDeSelloTarifa
+  // (parseo + día de La Habana), no del truncado a 10
+  // caracteres: un sello UTC de madrugada habanera cuenta
+  // por SU día, el mismo que pinta la revisión T14.
+  final desde = diaHabanaDeSelloTarifa(especial['vigente_desde']);
   if (desde.isNotEmpty && hoy.compareTo(desde) < 0) return false;
-  final hasta = dia(especial['vigente_hasta']);
+  final hasta = diaHabanaDeSelloTarifa(especial['vigente_hasta']);
   if (hasta.isNotEmpty && hoy.compareTo(hasta) > 0) {
     return false;
   }
@@ -156,17 +155,18 @@ PrecioCobro calcularPrecioCobro({
   // 2. Especial: exige periodo + método + fechas, todo a la vez.
   if (especial != null && '${especial['periodo'] ?? ''}' == periodo) {
     // FIN-11 de Argón (1.20): las fechas se comparan solo por
-    // día (10 chars), igual que estadoRevisionTarifa; si un
-    // valor trajera hora ISO, la comparación lexicográfica
-    // completa marcaría vencida el mismo día del vencimiento.
-    final desdeCrudo = '${especial['vigente_desde'] ?? ''}';
-    final desde = desdeCrudo.length > 10
-        ? desdeCrudo.substring(0, 10)
-        : desdeCrudo;
-    final hastaCruda = especial['vigente_hasta'] as String?;
-    final hasta = (hastaCruda != null && hastaCruda.length > 10)
-        ? hastaCruda.substring(0, 10)
-        : hastaCruda;
+    // día, igual que estadoRevisionTarifa.
+    // DIN2-5-15 (1.49): el día es el de LA HABANA del sello
+    // (diaHabanaDeSelloTarifa), no sus 10 primeros
+    // caracteres: con `2026-12-01T02:30Z` la revisión decía
+    // «vencida» el 30-nov (su día habanero) y el motor la
+    // aplicaba hasta el 1-dic — dos relojes para la misma
+    // vigencia. Sello ilegible → '' (sin fecha), como en
+    // la revisión.
+    final desde = diaHabanaDeSelloTarifa(especial['vigente_desde']);
+    final hastaCruda = especial['vigente_hasta'];
+    final hasta = diaHabanaDeSelloTarifa(hastaCruda);
+    final hastaTxt = hasta.isEmpty ? null : hasta;
     if (desde.isNotEmpty && hoyHabana.compareTo(desde) < 0) {
       // P-GES-03: el aviso nombra el escalón que DE VERDAD
       // rigió, no «tarifa normal» por defecto.
@@ -182,9 +182,7 @@ PrecioCobro calcularPrecioCobro({
         ...sig.avisos,
       ]);
     }
-    if (hasta != null &&
-        hasta.isNotEmpty &&
-        hoyHabana.compareTo(hasta) > 0) {
+    if (hastaTxt != null && hoyHabana.compareTo(hastaTxt) > 0) {
       // P-GES-03: ídem — con un menor, tras vencer la especial
       // rige la tarifa de MENORES, no la «normal».
       final sig = _siguienteEscalon(
@@ -194,7 +192,7 @@ PrecioCobro calcularPrecioCobro({
           esMenor: esMenor,
           montoOferta: montoOferta);
       return PrecioCobro(sig.monto, sig.escalon, [
-        'Especial vencida el $hasta · '
+        'Especial vencida el $hastaTxt · '
             '${_fraseEscalonSiguiente(sig.escalon)}',
         ...sig.avisos,
       ]);

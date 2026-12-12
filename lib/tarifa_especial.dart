@@ -469,6 +469,31 @@ Future<Map<int, Map<String, dynamic>>> tarifasActivasPorCliente(
   };
 }
 
+/// DIN2-5-15 (1.49): el DÍA DE LA HABANA de un sello de
+/// vigencia de tarifa (`vigente_desde` / `vigente_hasta`).
+/// Una fecha sola (`yyyy-mm-dd`) ya es el día de negocio y
+/// se devuelve tal cual; un sello con hora/offset se PARSEA
+/// y se lleva a su día habanero — nunca se truncan sus 10
+/// primeros caracteres: `2026-12-01T02:30Z` es el 30-nov en
+/// La Habana, no el 1-dic. Es el ÚNICO reloj de vigencia:
+/// lo usan la revisión T14 y el motor de precio, que antes
+/// truncaba y aplicaba la especial un día de más (o de
+/// menos) contra lo que la pantalla decía. Sello ilegible
+/// o vacío → '' (sin fecha).
+String diaHabanaDeSelloTarifa(Object? crudo) {
+  final s = crudo is String ? crudo : (crudo == null ? '' : '$crudo');
+  if (s.isEmpty) return '';
+  if (s.length == 10 && RegExp(r'^\d{4}-\d{2}-\d{2}$').hasMatch(s)) {
+    return s;
+  }
+  final dt = DateTime.tryParse(s);
+  if (dt == null) return '';
+  final hab = aHabana(dt.toUtc());
+  return '${hab.year.toString().padLeft(4, '0')}-'
+      '${hab.month.toString().padLeft(2, '0')}-'
+      '${hab.day.toString().padLeft(2, '0')}';
+}
+
 /// T14 (1.20): estado de revisión de una tarifa por su
 /// `vigente_hasta`: 'sin_fecha' | 'vigente' | 'por_vencer'
 /// (7 días o menos) | 'vencida'. La superficie de T14 es el
