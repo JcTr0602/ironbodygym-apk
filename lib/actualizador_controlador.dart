@@ -1106,6 +1106,14 @@ class ActualizadorControlador {
       await Future<void>.delayed(const Duration(milliseconds: 700));
       if (_cancelacionAplicacionPedida) {
         await delta.cancelarAplicacion();
+        // A4A-18 (1.49): el reconstruido cancelado
+        // jamás es utilizable: se borra, como ya se
+        // hacía en sin_espacio y tras el descarte.
+        try {
+          if (await almacen.reconstruido.exists()) {
+            await almacen.reconstruido.delete();
+          }
+        } catch (_) {}
         final listo = estado.copyWith(fase: FaseDescarga.parcheListo);
         await almacen.guardarEstado(listo);
         return listo;
@@ -1114,6 +1122,12 @@ class ActualizadorControlador {
       progresoAplicacionEnCurso = progreso.porcentaje;
       if (progreso.terminada) break;
       if (progreso.cancelada) {
+        // A4A-18: idem — reconstruido cancelado, fuera.
+        try {
+          if (await almacen.reconstruido.exists()) {
+            await almacen.reconstruido.delete();
+          }
+        } catch (_) {}
         final listo = estado.copyWith(fase: FaseDescarga.parcheListo);
         await almacen.guardarEstado(listo);
         return listo;
