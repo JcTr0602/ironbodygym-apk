@@ -1854,9 +1854,13 @@ Future<List<Map<String, dynamic>>> ventasSuplementosCup(
 }
 
 /// True si la venta es al fiado y aún no está saldada.
+/// 1.50 (A3a-19): marcas con la tolerancia única de la casa
+/// (LocalDb.flagTol: 1/true/'1'/'true'), como
+/// esFiadoPendienteVenta — una marca en texto ya no diverge
+/// entre Cuentas por cobrar y los totales de caja.
 bool _esFiadoSinSaldar(Map<String, dynamic> v) {
-  final esFiado = v['es_fiado'] == 1 || v['es_fiado'] == true;
-  final saldado = v['fiado_saldado'] == 1 || v['fiado_saldado'] == true;
+  final esFiado = LocalDb.flagTol(v['es_fiado']);
+  final saldado = LocalDb.flagTol(v['fiado_saldado']);
   return esFiado && !saldado;
 }
 
@@ -1867,9 +1871,9 @@ bool _esFiadoSinSaldar(Map<String, dynamic> v) {
 /// servidor borra las anuladas, el espejo SÍ puede traer filas
 /// marcadas y los lectores de pendiente no deben contarlas.
 bool esVentaSuplementoAnulada(Map<String, dynamic> v) {
-  bool marca(dynamic x) => x == 1 || x == true;
-  return marca(v['anulada']) ||
-      marca(v['anulado']) ||
+  // 1.50 (A3a-19): marcas con LocalDb.flagTol (también '1'/'true').
+  return LocalDb.flagTol(v['anulada']) ||
+      LocalDb.flagTol(v['anulado']) ||
       '${v['estado'] ?? ''}' == 'anulada';
 }
 
