@@ -211,18 +211,8 @@ class _MarcasClienteScreenState extends State<MarcasClienteScreen> {
             return const CruceEstados(
                 estado: 'cargando',
                 child: Tarjeta(
-                  child: Row(
-                    children: [
-                      SizedBox(
-                        width: 16,
-                        height: 16,
-                        child: CircularProgressIndicator(
-                            strokeWidth: 2),
-                      ),
-                      SizedBox(width: AppEspacio.sm),
-                      Expanded(child: Text('Marcas: verificando…')),
-                    ],
-                  ),
+                  child: FilaVerificandoFicha(
+                      texto: 'Marcas: verificando…'),
                 ));
           }
           if (_sinConexion || _errorServidor) {

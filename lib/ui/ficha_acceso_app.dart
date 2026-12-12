@@ -279,16 +279,10 @@ class _SeccionAccesoAppFichaState extends State<SeccionAccesoAppFicha> {
     if (acceso == null && _verificando) {
       // A8: estado «verificando» explícito — jamás la rama
       // «sin acceso» mientras no se sabe.
-      contenido = const Row(
-        children: [
-          SizedBox(
-            width: 16,
-            height: 16,
-            child: CircularProgressIndicator(strokeWidth: 2),
-          ),
-          SizedBox(width: AppEspacio.sm),
-          Text('Verificando acceso…', style: AppTexto.secundario),
-        ],
+      contenido = const FilaVerificandoFicha(
+        texto: 'Verificando acceso…',
+        expandido: false,
+        estilo: AppTexto.secundario,
       );
     } else if (acceso == null && _sinConexion && !cache.cargado) {
       // 1.36 H-B1 (136-525): la rama sin conexión es el

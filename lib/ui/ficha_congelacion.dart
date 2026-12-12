@@ -322,17 +322,7 @@ class _SeccionCongelacionFichaState
         _vigenteStaff == null) {
       // 136-196: estado pintado desde el primer frame.
       return const Tarjeta(
-        child: Row(
-          children: [
-            SizedBox(
-              width: 16,
-              height: 16,
-              child: CircularProgressIndicator(strokeWidth: 2),
-            ),
-            SizedBox(width: AppEspacio.sm),
-            Expanded(child: Text('Congelación: verificando…')),
-          ],
-        ),
+        child: FilaVerificandoFicha(texto: 'Congelación: verificando…'),
       );
     }
     // Vista del dueño (espejo completo).
