@@ -4304,8 +4304,9 @@ Future<void> invalidarFotoOpDeshecha(String opUuid) async {
 }
 
 /// Devuelve a la cola la última op deshecha, tal cual
-/// estaba (su estado de cola se conserva; otro estado se
-/// normaliza a 'pendiente'). Si la op ya volvió a la cola
+/// estaba (su estado de cola se conserva; 1.50 A3a-24: un
+/// estado que no sea pendiente/error se REHÚSA, no se
+/// normaliza — esa op ya subió). Si la op ya volvió a la cola
 /// por otra vía, NO se duplica: devuelve ok=false con el
 /// objetivo para que la pantalla lo diga.
 Future<({bool ok, String objetivo})> restaurarUltimaOpDeshecha() async {
@@ -4350,8 +4351,14 @@ Future<({bool ok, String objetivo})> restaurarUltimaOpDeshecha() async {
         // la 1.48); no se bloquea la recuperación por esto.
       }
     }
+    // 1.50 (A3a-24): una foto cuyo estado NO es pendiente/
+    // error es una op que ya subió (enviada/aplicada): no se
+    // normaliza a 'pendiente' ni se reencola — sería un
+    // duplicado contra el servidor. Se rehúsa y la foto
+    // envenenada se descarta.
     if (fila['estado'] != 'pendiente' && fila['estado'] != 'error') {
-      fila['estado'] = 'pendiente';
+      await LocalDb.instance.setMeta(kMetaUltimaOpDeshecha, '');
+      return (ok: false, objetivo: objetivo);
     }
     await d.insert('ops_queue', fila);
     await LocalDb.instance.setMeta(kMetaUltimaOpDeshecha, '');
@@ -4387,10 +4394,16 @@ Future<bool> deshacerLiquidacion(String opUuid) async {
           '${monto != null ? ' (${fmtMonto(monto)} $moneda)' : ''}';
     }
   } catch (_) {}
-  await guardarFotoOpDeshecha(opUuid, objetivo);
+  // 1.50 (A3a-24): el bool de la foto MANDA, como en cobros
+  // (DIN2-5-14) — sin foto no hay red de recuperación y no se
+  // deshace; y si la transacción no borra (la op ya subió o
+  // no es liquidación), la foto se invalida: dejarla viva
+  // permitiría «recuperar» una op que el servidor ya tiene.
+  final fotoOk = await guardarFotoOpDeshecha(opUuid, objetivo);
+  if (!fotoOk) return false;
   final raw = await LocalDb.instance.db;
   try {
-    return await raw.transaction((txn) async {
+    final ok = await raw.transaction((txn) async {
       final rows = await txn.query('ops_queue',
           columns: ['tipo', 'estado'],
           where: 'op_uuid = ?',
@@ -4409,7 +4422,12 @@ Future<bool> deshacerLiquidacion(String opUuid) async {
       if (n == 0) throw StateError('deshacer: borrado en 0');
       return true;
     });
+    return ok;
   } on StateError {
+    // 1.50 (A3a-24): no se deshizo — la foto no puede quedar
+    // viva (restaurar resucitaría una op que sigue en cola o
+    // que ya subió: duplicado contra el servidor).
+    await invalidarFotoOpDeshecha(opUuid);
     return false;
   }
 }
