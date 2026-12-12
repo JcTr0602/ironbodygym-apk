@@ -4148,11 +4148,41 @@ Future<({bool ok, String objetivo})> restaurarUltimaOpDeshecha() async {
         whereArgs: [uuid],
         limit: 1);
     if (existe.isNotEmpty) return (ok: false, objetivo: objetivo);
+    // DIN2-2-07 (1.49): si la foto es una liquidación y YA
+    // hay otra liquidación en cola para el mismo
+    // entrenador y moneda (una re-liquidación cubrió los
+    // mismos ids mientras tanto), resucitarla encolaría
+    // un duplicado sobre el mismo pendiente — la misma
+    // guarda liquidacionEnCola de crearLiquidacion. Se
+    // rehúsa y la foto se CONSERVA (no se borra la meta):
+    // cuando la otra liquidación sincronice, recuperar
+    // podrá juzgarse de nuevo.
+    if ('${fila['tipo']}' == 'liquidar_caja') {
+      try {
+        final p = jsonDecode('${fila['payload'] ?? ''}')
+            as Map<String, dynamic>;
+        final tidFoto = LocalDb.normalizarTelegramId(
+            p['entrenador_telegram_id']);
+        final monedaFoto = '${p['moneda'] ?? 'CUP'}';
+        if (tidFoto != null &&
+            await liquidacionEnCola(tidFoto, monedaFoto)) {
+          return (ok: false, objetivo: objetivo);
+        }
+      } catch (_) {
+        // Payload ilegible: la op restaurada la juzgará el
+        // servidor por su op_uuid (deduplica, verificado en
+        // la 1.48); no se bloquea la recuperación por esto.
+      }
+    }
     if (fila['estado'] != 'pendiente' && fila['estado'] != 'error') {
       fila['estado'] = 'pendiente';
     }
     await d.insert('ops_queue', fila);
     await LocalDb.instance.setMeta(kMetaUltimaOpDeshecha, '');
+    // DIN2-2-08 (1.49): la op restaurada EMPUJA, como los
+    // demás motores de dinero — sin push quedaba dormida
+    // en el teléfono hasta el siguiente ciclo de sync.
+    unawaited(SyncEngine.instance.push().then((_) {}, onError: (_) {}));
     return (ok: true, objetivo: objetivo);
   } catch (_) {
     return (ok: false, objetivo: '');
