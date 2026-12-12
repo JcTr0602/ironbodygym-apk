@@ -304,6 +304,12 @@ class AvisosRecordatorios {
         }
       } catch (_) {}
       final vigentes = <String>{};
+      // A10-07·b: foto ÚNICA de las metas notif_prog_* —
+      // antes un getMeta por debido y un segundo escaneo al
+      // barrer. Dentro de _enCadena no hay mutadores
+      // concurrentes: la foto no puede quedar vieja a mitad.
+      final programadosFoto =
+          await LocalDb.instance.metasValoresConPrefijo('notif_prog_');
       for (final d in debidos) {
         if (d.yaDisparado || !d.puedoDisparar) continue;
         // 1.22 R-2: la clave lleva la fecha del debido.
@@ -312,7 +318,7 @@ class AvisosRecordatorios {
             targetKey: d.targetKey,
             fecha: d.fechaHabana);
         vigentes.add(clave);
-        final ya = await LocalDb.instance.getMeta(clave);
+        final ya = programadosFoto[clave];
         if (ya != null && ya.isNotEmpty) {
           // Yunque R4-M1-1 (mitad segura): reponer la
           // alarma muerta por un reinicio, en el instante
@@ -362,9 +368,9 @@ class AvisosRecordatorios {
       // Cancelar los programados que ya no están vigentes
       // (desactivado, borrado, disparado desde otro lado, o de
       // un día anterior que quedó sin limpiar).
-      final programados =
-          await LocalDb.instance.metasConPrefijo('notif_prog_');
-      for (final k in programados) {
+      // El barrido final reutiliza la foto (A10-07·b): las
+      // claves programadas en ESTE pase están en vigentes.
+      for (final k in programadosFoto.keys) {
         if (!vigentes.contains(k)) {
           try {
             await _canal.invokeMethod('cancelar', {'id': k});
