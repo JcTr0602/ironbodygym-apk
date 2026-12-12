@@ -691,7 +691,23 @@ class _SeccionFotosProgresoNubeState
   /// y el rango de fechas) y borrado secuencial con el
   /// mismo candado H-06 por foto; el resultado se resume
   /// en un solo aviso.
+  // 1.50 (A6b-28): guarda del borrado EN LOTE (las bajas
+  // individuales ya tenían _eliminandoIds): sin ella, un
+  // segundo toque abría otra confirmación y otro bucle de
+  // borrado en paralelo con falsos errores parciales.
+  bool _eliminandoSeleccion = false;
+
   Future<void> _eliminarSeleccion() async {
+    if (_eliminandoSeleccion) return;
+    _eliminandoSeleccion = true;
+    try {
+      await _eliminarSeleccionFlujo();
+    } finally {
+      _eliminandoSeleccion = false;
+    }
+  }
+
+  Future<void> _eliminarSeleccionFlujo() async {
     final ids = [
       for (final f in _fotos)
         if (_seleccion.contains(f['id']?.toString()))
