@@ -10040,7 +10040,10 @@ Future<List<Map<String, dynamic>>> rankingEntrenadores() async {
   final pref = '${n.year.toString().padLeft(4, '0')}-'
       '${n.month.toString().padLeft(2, '0')}';
   final porEntrenador = <String, double>{};
-  final nombres = <String, String>{};
+  // 1.49 S-A3 (A3b-14): fuera el mapa `nombres` — se declaraba
+  // y se leía en el mapa final, pero ningún bucle lo escribía
+  // (el mapa vivo es porId): siempre vacío, el respaldo era la
+  // propia clave.
   // Ronda 3-9 #7: servicios del mes + Casa nunca suma (extensión
   // del #2, misma clase de bug).
   final casas = await LocalDb.instance.idsCuentasCasa();
@@ -10147,7 +10150,7 @@ Future<List<Map<String, dynamic>>> rankingEntrenadores() async {
   final res = porEntrenador.entries
       .map((e) => {
             'entrenador': e.key,
-            'nombre': nombres[e.key] ?? e.key,
+            'nombre': e.key,
             'total': e.value,
           })
       .toList();
