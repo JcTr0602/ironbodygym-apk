@@ -46,6 +46,7 @@ import '../localdb.dart';
 import 'app_bar.dart';
 import 'componentes.dart';
 import 'editor_avisos_clientes.dart';
+import 'editor_contenido.dart';
 import 'skeleton.dart';
 import 'diseno.dart';
 
@@ -1017,16 +1018,13 @@ class _EditorRutinasGymScreenState extends State<EditorRutinasGymScreen> {
                         );
                       },
                     ),
-      bottomNavigationBar: SafeArea(
-        top: false,
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(AppEspacio.lg,
-              AppEspacio.sm, AppEspacio.lg, AppEspacio.md),
-          child: BotonPrimario(
-            texto: 'Nueva rutina',
-            icono: Icons.add_rounded,
-            onPressed: () => _abrirFormulario(),
-          ),
+      // A10-14·k: el pie fijo compartido de los editores
+      // de contenido (misma SafeArea + padding).
+      bottomNavigationBar: PieFijoEditorContenido(
+        child: BotonPrimario(
+          texto: 'Nueva rutina',
+          icono: Icons.add_rounded,
+          onPressed: () => _abrirFormulario(),
         ),
       ),
     );
@@ -1739,12 +1737,9 @@ class _FormularioRutinaScreenState extends State<FormularioRutinaScreen> {
                         ),
                       ),
           ),
-          SafeArea(
-            top: false,
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(AppEspacio.lg,
-                  AppEspacio.sm, AppEspacio.lg, AppEspacio.md),
-              child: Column(
+          // A10-14·k: pie fijo compartido (ver lista).
+          PieFijoEditorContenido(
+            child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   OutlinedButton.icon(
@@ -1783,7 +1778,6 @@ class _FormularioRutinaScreenState extends State<FormularioRutinaScreen> {
                   ],
                 ],
               ),
-            ),
           ),
         ],
       ),
