@@ -2485,6 +2485,10 @@ class _CampoFechaState extends State<CampoFecha> {
       firstDate: widget.primera ?? DateTime(1930),
       lastDate: widget.ultima ?? DateTime(2100),
     );
+    // 1.49 (A7d-17): tras el await se mira mounted — si
+    // el campo salió de pantalla con el selector abierto,
+    // el cambio no se entrega a un widget muerto.
+    if (!mounted) return;
     if (f != null) widget.onCambio(f);
   }
 
@@ -2978,7 +2982,11 @@ class SelectorIronForm<T> extends FormField<T> {
                         valorActual: valorActual,
                         opciones: opciones,
                       );
-                      if (eleccion != null) {
+                      // 1.49 (A7d-17): el estado del campo
+                      // puede haber muerto durante la
+                      // espera del panel: didChange solo
+                      // con el campo vivo.
+                      if (eleccion != null && estado.mounted) {
                         estado.didChange(eleccion.valor);
                         alCambiar(eleccion.valor);
                       }
