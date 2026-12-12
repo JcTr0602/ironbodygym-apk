@@ -259,9 +259,11 @@ class _SeccionActividadAppClientesState
       ));
       if (!mounted || gen != _generacion) return;
       final ahora = ahoraUtcReal();
-      await _servicio.guardarCache(id, filas, ahora,
-          rangoClave: _rango.name);
-      if (!mounted || gen != _generacion) return;
+      // 1.50 (A6c-31): los datos se PINTAN primero y la
+      // caché se guarda después, en su propio try — antes
+      // un fallo de escritura caía en el catch de la RPC y
+      // rotulaba «sin conexión» con los datos buenos en la
+      // mano.
       setState(() {
         _filas = filas;
         _descargadoEn = ahora;
@@ -270,6 +272,12 @@ class _SeccionActividadAppClientesState
         _errorServidor = false;
         _consultando = false;
       });
+      try {
+        await _servicio.guardarCache(id, filas, ahora,
+            rangoClave: _rango.name);
+      } catch (e) {
+        AppLog.error('actividad', 'guardar_cache_fallo', d: '$e');
+      }
     } catch (e) {
       if (!mounted || gen != _generacion) return;
       setState(() {
