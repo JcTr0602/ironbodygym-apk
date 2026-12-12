@@ -44,14 +44,26 @@ class PlanesPendientesScreen extends StatefulWidget {
 /// F3B-19 (1.48): el estado de una solicitud DICHO EN
 /// PALABRAS, sin códigos internos (`iaEstado` crudo
 /// nunca se pinta). PURO.
+// 1.49 (A6d-20): los literales de estado de la IA, UNA
+// sola definicion (antes repetidos en la agrupacion de
+// _cuerpo, en estadoPlanEnPalabras y en _bloqueIa — la
+// divergencia entre esas copias ya ocurrio una vez,
+// ver A6d-30).
+const String kEstadoIaPedido = 'pedido';
+const String kEstadoIaArmando = 'armando';
+const String kEstadoIaListo = 'listo';
+const String kEstadoIaFallo = 'fallo';
+const String kEstadoIaDescartado = 'descartado';
+const String kEstadoIaAprobado = 'aprobado';
+
 String estadoPlanEnPalabras(String? iaEstado) => switch (iaEstado) {
       null => 'Sin borrador todavía',
-      'pedido' => 'Esperando a la IA',
-      'armando' => 'La IA está armando el borrador',
-      'listo' => 'Borrador listo para revisar',
-      'fallo' => 'La IA no pudo armar el borrador',
-      'descartado' => 'Borrador descartado',
-      'aprobado' => 'Plan ya aprobado',
+      kEstadoIaPedido => 'Esperando a la IA',
+      kEstadoIaArmando => 'La IA está armando el borrador',
+      kEstadoIaListo => 'Borrador listo para revisar',
+      kEstadoIaFallo => 'La IA no pudo armar el borrador',
+      kEstadoIaDescartado => 'Borrador descartado',
+      kEstadoIaAprobado => 'Plan ya aprobado',
       _ => 'Sin borrador todavía',
     };
 
@@ -143,6 +155,46 @@ class _PlanesPendientesScreenState extends State<PlanesPendientesScreen> {
     );
   }
 
+  // A6d-11: memo de la agrupacion y permiso del build.
+  List<SolicitudPlanPendiente>? _listaMemoGruposPlanes;
+  List<(String, List<SolicitudPlanPendiente>)>? _gruposMemoPlanes;
+  bool? _puedeIaDelBuild;
+
+  List<(String, List<SolicitudPlanPendiente>)> _gruposPlanes() {
+    if (identical(_listaMemoGruposPlanes, _lista) &&
+        _gruposMemoPlanes != null) {
+      return _gruposMemoPlanes!;
+    }
+    final grupos = <(String, List<SolicitudPlanPendiente>)>[
+      (
+        'Borrador listo para revisar',
+        [for (final s in _lista) if (s.iaEstado == kEstadoIaListo) s]
+      ),
+      (
+        'Esperando a la IA',
+        [
+          for (final s in _lista)
+            if (s.iaEstado == kEstadoIaPedido ||
+                s.iaEstado == kEstadoIaArmando)
+              s
+        ]
+      ),
+      (
+        'Sin borrador todavía',
+        [
+          for (final s in _lista)
+            if (s.iaEstado != kEstadoIaListo &&
+                s.iaEstado != kEstadoIaPedido &&
+                s.iaEstado != kEstadoIaArmando)
+              s
+        ]
+      ),
+    ];
+    _listaMemoGruposPlanes = _lista;
+    _gruposMemoPlanes = grupos;
+    return grupos;
+  }
+
   Widget _cuerpo() {
     if (_cargando) {
       // F2C-06 (1.48): carga con texto, no un spinner desnudo.
@@ -207,54 +259,43 @@ class _PlanesPendientesScreenState extends State<PlanesPendientesScreen> {
     // que ya se puede revisar va primero; lo que espera a la
     // IA y lo que aún no tiene borrador van después, cada
     // grupo con su conteo.
-    final listas = <(String, List<SolicitudPlanPendiente>)>[
-      (
-        'Borrador listo para revisar',
-        [for (final s in _lista) if (s.iaEstado == 'listo') s]
-      ),
-      (
-        'Esperando a la IA',
-        [
-          for (final s in _lista)
-            if (s.iaEstado == 'pedido' || s.iaEstado == 'armando') s
-        ]
-      ),
-      (
-        'Sin borrador todavía',
-        [
-          for (final s in _lista)
-            if (s.iaEstado != 'listo' &&
-                s.iaEstado != 'pedido' &&
-                s.iaEstado != 'armando')
-              s
-        ]
-      ),
-    ];
-    return ListView(
-      padding: const EdgeInsets.all(AppEspacio.lg),
-      children: [
-        Text(
-          _lista.length == 1
-              ? '1 solicitud sin atender'
-              : '${_lista.length} solicitudes sin atender',
-          style: AppTexto.subtitulo,
-        ),
-        const SizedBox(height: AppEspacio.md),
-        for (final (titulo, grupo) in listas)
-          if (grupo.isNotEmpty) ...[
-            Padding(
-              padding: const EdgeInsets.only(
-                  top: AppEspacio.sm, bottom: AppEspacio.xs),
-              child: Text('$titulo · ${grupo.length}',
-                  style: AppTexto.secundario
-                      .copyWith(fontWeight: FontWeight.w700)),
-            ),
-            for (final s in grupo) ...[
-              _fila(s),
-              const SizedBox(height: AppEspacio.sm),
-            ],
+    // 1.49 (A6d-11): la agrupacion se memoiza por
+    // identidad de la lista (antes x3 recorridos por
+    // build) y el permiso de IA se lee UNA vez por build
+    // para todas las filas (antes _puedeEditarIa, con su
+    // sonda de AuthService, se evaluaba por fila).
+    final listas = _gruposPlanes();
+    _puedeIaDelBuild = _puedeEditarIa;
+    // 1.49 (A6d-11): ListView.builder con piezas
+    // perezosas — antes todas las filas se construian en
+    // cada build. Mismo orden: cabecera, grupos y filas.
+    final piezas = <Widget Function()>[
+      () => Text(
+            _lista.length == 1
+                ? '1 solicitud sin atender'
+                : '${_lista.length} solicitudes sin atender',
+            style: AppTexto.subtitulo,
+          ),
+      () => const SizedBox(height: AppEspacio.md),
+      for (final (titulo, grupo) in listas)
+        if (grupo.isNotEmpty) ...[
+          () => Padding(
+                padding: const EdgeInsets.only(
+                    top: AppEspacio.sm, bottom: AppEspacio.xs),
+                child: Text('$titulo · ${grupo.length}',
+                    style: AppTexto.secundario
+                        .copyWith(fontWeight: FontWeight.w700)),
+              ),
+          for (final s in grupo) ...[
+            () => _fila(s),
+            () => const SizedBox(height: AppEspacio.sm),
           ],
-      ],
+        ],
+    ];
+    return ListView.builder(
+      padding: const EdgeInsets.all(AppEspacio.lg),
+      itemCount: piezas.length,
+      itemBuilder: (context, i) => piezas[i](),
     );
   }
 
@@ -402,7 +443,8 @@ class _PlanesPendientesScreenState extends State<PlanesPendientesScreen> {
   /// el estado se sigue leyendo sin él.
   List<Widget> _bloqueIa(SolicitudPlanPendiente s) {
     final estado = s.iaEstado;
-    final puede = _puedeEditarIa;
+    // A6d-11: el permiso calculado una vez en _cuerpo.
+    final puede = _puedeIaDelBuild ?? _puedeEditarIa;
     if (estado == null) {
       if (!puede) return const [];
       return [
@@ -417,30 +459,30 @@ class _PlanesPendientesScreenState extends State<PlanesPendientesScreen> {
       ];
     }
     final (texto, destacado) = switch (estado) {
-      'pedido' => (
+      kEstadoIaPedido => (
           'Plan encargado a la IA · esperando turno'
               '${s.iaEn != null ? ' · ${hace(s.iaEn)}' : ''}',
           false
         ),
-      'armando' => (
+      kEstadoIaArmando => (
           'Armando el plan…'
               '${s.iaEn != null ? ' · ${hace(s.iaEn)}' : ''}',
           false
         ),
-      'listo' => ('✨ Borrador de IA listo para revisar', true),
-      'fallo' => (
+      kEstadoIaListo => ('✨ Borrador de IA listo para revisar', true),
+      kEstadoIaFallo => (
           'La IA no pudo armarlo: ${s.iaError ?? 'sin motivo'}',
           false
         ),
       // 1.46 · G146-04 (S-07): el descartado deja de ser
       // un callejón — el servidor y la spec ya permitían
       // volver a encargar; faltaba el botón.
-      'descartado' => (
+      kEstadoIaDescartado => (
           'Borrador descartado: puedes volver a encargarlo '
               'o escribir el plan a mano',
           false
         ),
-      'aprobado' => ('Plan hecho con IA y aprobado', false),
+      kEstadoIaAprobado => ('Plan hecho con IA y aprobado', false),
       _ => ('Borrador de IA: $estado', false),
     };
     return [
@@ -451,7 +493,7 @@ class _PlanesPendientesScreenState extends State<PlanesPendientesScreen> {
             child: Text(
               texto,
               style: AppTexto.secundario.copyWith(
-                color: estado == 'fallo'
+                color: estado == kEstadoIaFallo
                     ? AppColores.alerta
                     : destacado
                         ? AppColores.exito
@@ -461,12 +503,12 @@ class _PlanesPendientesScreenState extends State<PlanesPendientesScreen> {
               ),
             ),
           ),
-          if (puede && estado == 'fallo')
+          if (puede && estado == kEstadoIaFallo)
             TextButton(
               onPressed: () => _pedirIa(s),
               child: const Text('Reintentar'),
             ),
-          if (puede && estado == 'descartado')
+          if (puede && estado == kEstadoIaDescartado)
             TextButton(
               onPressed: () => _pedirIa(s),
               child: const Text('Realizar con IA'),
