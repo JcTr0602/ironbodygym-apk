@@ -467,7 +467,6 @@ class _MiDiaScreenState extends State<MiDiaScreen> {
       // 1.36 H-B2 (136-635): AppBar de la casa (appBarIron)
       // y título del día con el mes en letra.
       appBar: appBarIron(
-        context,
         _modo == 2 && _diaDetalle != null
             ? 'Día ${int.parse(_diaDetalle!.substring(8, 10))} de '
                 '${_nombreMes(int.parse(_diaDetalle!.substring(5, 7))).toLowerCase()}'

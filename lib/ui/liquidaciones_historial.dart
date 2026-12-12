@@ -259,7 +259,7 @@ class _LiquidacionesHistorialScreenState
   Widget build(BuildContext context) {
     if (!AuthService().isOwner) {
       return Scaffold(
-        appBar: appBarIron(context, 'Últimas liquidaciones'),
+        appBar: appBarIron( 'Últimas liquidaciones'),
         body: const EstadoVacio(
             icono: Icons.lock_rounded,
             titulo: 'Solo el dueño',
@@ -269,7 +269,7 @@ class _LiquidacionesHistorialScreenState
     }
     final visibles = _visibles;
     return Scaffold(
-      appBar: appBarIron(context, 'Últimas liquidaciones'),
+      appBar: appBarIron( 'Últimas liquidaciones'),
       body: Column(
         children: [
           // UI136-02: sin SyncBanner propio — el estado de sync

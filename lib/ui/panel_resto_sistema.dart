@@ -322,12 +322,12 @@ class _ErroresSyncPanelScreenState extends State<ErroresSyncPanelScreen> {
     // 1.26 (BAJA): guarda propia de dueño (ver initState).
     if (!soyDueno) {
       return Scaffold(
-          appBar: appBarIron(context, 'Errores de sincronización'),
+          appBar: appBarIron( 'Errores de sincronización'),
           body: const Center(
               child: Text('Solo el dueño revisa los errores.')));
     }
     return Scaffold(
-      appBar: appBarIron(context, 'Errores de sincronización'),
+      appBar: appBarIron( 'Errores de sincronización'),
       body: _cargando
           ? const EstadoCargando(texto: 'Cargando sistema…')
           : _errorCarga != null
@@ -584,7 +584,7 @@ class _MantenimientoScreenState extends State<MantenimientoScreen> {
     }
 
     return Scaffold(
-      appBar: appBarIron(context, 'Mantenimiento'),
+      appBar: appBarIron( 'Mantenimiento'),
       body: ListView(
         padding: const EdgeInsets.all(AppEspacio.lg),
         children: [

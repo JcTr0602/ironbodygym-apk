@@ -683,7 +683,6 @@ class _BandejaScreenState extends State<BandejaScreen>
       // 1.25 T122 (F6-17): appBarIron, la barra compartida
       // de la casa (antes AppBar crudo).
       appBar: appBarIron(
-        context,
         'Bandeja GymPedia${pendientes > 0 ? ' ($pendientes)' : ''}',
         acciones: [
           IconButton(

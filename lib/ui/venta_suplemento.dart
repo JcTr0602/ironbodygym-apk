@@ -1122,7 +1122,7 @@ class _VentaSuplementoScreenState
     return PopScope(
       canPop: !_guardando && !_confirmando,
       child: Scaffold(
-      appBar: appBarIron(context, 'Registrar venta'),
+      appBar: appBarIron( 'Registrar venta'),
       body: ListView(
         padding: const EdgeInsets.all(AppEspacio.lg),
         children: [

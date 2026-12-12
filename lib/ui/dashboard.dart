@@ -789,7 +789,6 @@ class _DashboardScreenState extends State<DashboardScreen> {
     )) {
       return Scaffold(
         appBar: appBarIron(
-          context,
           'Mi panel',
           acciones: [
             IconButton(
@@ -831,7 +830,6 @@ class _DashboardScreenState extends State<DashboardScreen> {
     }
     return Scaffold(
       appBar: appBarIron(
-        context,
         'Mi panel',
         acciones: [
           IconButton(
@@ -1959,7 +1957,6 @@ class _DashboardScreenState extends State<DashboardScreen> {
         .alDia;
     return Scaffold(
       appBar: appBarIron(
-        context,
         'Panel del negocio',
         acciones: [
           IconButton(

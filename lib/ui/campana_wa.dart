@@ -919,14 +919,14 @@ class _CampanaWaScreenState extends State<CampanaWaScreen> {
     // de quien la monta — sin dueño no se muestra nada.
     if (!AuthService().isOwner) {
       return Scaffold(
-        appBar: appBarIron(context, 'Campaña WhatsApp'),
+        appBar: appBarIron( 'Campaña WhatsApp'),
         body: const Center(
           child: Text('Las campañas son solo del dueño.'),
         ),
       );
     }
     return Scaffold(
-      appBar: appBarIron(context, 'Campaña WhatsApp'),
+      appBar: appBarIron( 'Campaña WhatsApp'),
       body: _cargando
           ? const EstadoCargando(texto: 'Cargando campaña…')
           : switch (_fase) {

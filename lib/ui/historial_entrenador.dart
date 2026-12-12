@@ -300,7 +300,7 @@ class _HistorialEntrenadorScreenState
     // Argón P1#8: pantalla solo dueño.
     if (!AuthService().isOwner) {
       return Scaffold(
-        appBar: appBarIron(context, 'Historial por entrenador'),
+        appBar: appBarIron( 'Historial por entrenador'),
         body: const EstadoVacio(
           icono: Icons.lock_rounded,
           titulo: 'Solo el dueño',
@@ -315,7 +315,6 @@ class _HistorialEntrenadorScreenState
     ];
     return Scaffold(
       appBar: appBarIron(
-        context,
         'Historial por entrenador',
         acciones: [
           // F7 (1.20): comparativa lado a lado del mes.

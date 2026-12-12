@@ -958,7 +958,7 @@ class _GuiaEditorScreenState extends State<GuiaEditorScreen> {
   Widget build(BuildContext context) {
     if (!AuthService().isOwner) {
       return Scaffold(
-        appBar: appBarIron(context, 'Ficha'),
+        appBar: appBarIron( 'Ficha'),
         body: const Center(
             child: Text('Solo el dueño administra la Biblioteca.')),
       );
@@ -970,7 +970,6 @@ class _GuiaEditorScreenState extends State<GuiaEditorScreen> {
         _publicadoExiste || _baseRevision > 0 || _borradorGuardado;
     return Scaffold(
       appBar: appBarIron(
-        context,
         // SL-10 G13-8: el título de la ficha que se
         // corrige, no su slug técnico.
         _titulo.text.trim().isNotEmpty

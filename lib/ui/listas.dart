@@ -1295,7 +1295,7 @@ class _ListasScreenState extends State<ListasScreen>
     return Scaffold(
             appBar: widget.embebida
           ? null
-          : appBarIron(context, 'Vencimientos',
+          : appBarIron( 'Vencimientos',
               bottom: PreferredSize(
                   preferredSize: const Size.fromHeight(48),
                   child: _barraPestanasConPista())),

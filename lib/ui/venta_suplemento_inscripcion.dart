@@ -518,7 +518,7 @@ class _VentaSuplementoInscripcionScreenState
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: appBarIron(context, 'Nuevo cliente y venta de suplemento'),
+      appBar: appBarIron( 'Nuevo cliente y venta de suplemento'),
       // F3B-13: en revisión, el cuerpo es el recibo en la
       // misma pantalla; el formulario vuelve con «Volver
       // y revisar» de la barra inferior.

@@ -697,7 +697,7 @@ class _PanelPermisosState extends State<PanelPermisos> {
           Center(child: Text('Solo el dueño puede gestionar permisos.'));
       if (widget.embebido) return denegado;
       return Scaffold(
-        appBar: appBarIron(context, 'Permisos'),
+        appBar: appBarIron( 'Permisos'),
         body: denegado,
       );
     }
@@ -732,7 +732,6 @@ class _PanelPermisosState extends State<PanelPermisos> {
 
     return Scaffold(
       appBar: appBarIron(
-        context,
         'Permisos de Entrenadores',
         acciones: [
           IconButton(

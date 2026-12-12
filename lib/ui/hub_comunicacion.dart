@@ -122,7 +122,7 @@ class HubComunicacionScreen extends StatelessWidget {
     // solo de la puerta de Administración que hoy lo monta.
     if (!AuthService().isOwner) {
       return Scaffold(
-        appBar: appBarIron(context, 'Comunicación'),
+        appBar: appBarIron( 'Comunicación'),
         // 1.36 H-B1 (136-342): gate con el estado vacío
         // de la casa.
         body: const EstadoVacio(
@@ -133,7 +133,7 @@ class HubComunicacionScreen extends StatelessWidget {
       );
     }
     return Scaffold(
-      appBar: appBarIron(context, 'Comunicación'),
+      appBar: appBarIron( 'Comunicación'),
       body: ListView(
         padding: const EdgeInsets.all(AppEspacio.lg),
         children: [

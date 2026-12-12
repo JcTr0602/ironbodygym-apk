@@ -805,7 +805,7 @@ class _HorarioGymState extends State<HorarioGym> {
   Widget build(BuildContext context) {
     if (!AuthService().isOwner) {
       return Scaffold(
-        appBar: appBarIron(context, 'Horario'),
+        appBar: appBarIron( 'Horario'),
         body: _cargando && _dias.isEmpty
             ? const EstadoCargando(texto: 'Cargando horario…')
             : _dias.isEmpty
@@ -843,7 +843,6 @@ class _HorarioGymState extends State<HorarioGym> {
       },
       child: Scaffold(
       appBar: appBarIron(
-        context,
         'Horario del Gym',
       ),
       // P-GES-61: Guardar vive en la BARRA INFERIOR y SOLO

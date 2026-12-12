@@ -509,7 +509,7 @@ class _ServiciosAdminScreenState extends State<ServiciosAdminScreen> {
           child: Text('Solo el dueño administra los servicios.'));
       if (widget.embebida) return cuerpo;
       return Scaffold(
-        appBar: appBarIron(context, 'Inventario'),
+        appBar: appBarIron( 'Inventario'),
         body: cuerpo,
       );
     }
@@ -546,7 +546,6 @@ class _ServiciosAdminScreenState extends State<ServiciosAdminScreen> {
     if (widget.embebida) return cuerpo;
     return Scaffold(
       appBar: appBarIron(
-        context,
         'Inventario',
         acciones: [
           IconButton(

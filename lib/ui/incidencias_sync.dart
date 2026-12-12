@@ -331,7 +331,7 @@ class _IncidenciasSyncScreenState extends State<IncidenciasSyncScreen> {
   Widget build(BuildContext context) {
     if (!AuthService().isOwner) {
       return Scaffold(
-        appBar: appBarIron(context, 'Incidencias de sync'),
+        appBar: appBarIron( 'Incidencias de sync'),
         body: const Center(
             child: Text('Solo el dueño puede revisar estas incidencias.')),
       );
@@ -339,7 +339,6 @@ class _IncidenciasSyncScreenState extends State<IncidenciasSyncScreen> {
     final lista = _verResueltas ? _resueltas : _pendientes;
     return Scaffold(
       appBar: appBarIron(
-        context,
         'Incidencias de sync',
         acciones: [
           IconButton(

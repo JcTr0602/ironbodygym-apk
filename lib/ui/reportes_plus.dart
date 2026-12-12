@@ -739,7 +739,7 @@ class _ReportesPlusScreenState extends State<ReportesPlusScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: appBarIron(context, 'Reportes Plus'),
+      appBar: appBarIron( 'Reportes Plus'),
       body: Column(
         children: [
           // 1.38 (DES-FL-01): banda compacta, como el resto de

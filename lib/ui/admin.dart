@@ -2396,13 +2396,13 @@ class _AdminScreenState extends State<AdminScreen> {
     // todos los KPIs financieros del mes.
     if (!AuthService().isOwner) {
       return Scaffold(
-        appBar: appBarIron(context, 'Administración'),
+        appBar: appBarIron( 'Administración'),
         body: const Center(
             child: Text('Panel del dueño · Solo tú ves esta sección')),
       );
     }
     return Scaffold(
-      appBar: appBarIron(context, 'Administración', acciones: [
+      appBar: appBarIron( 'Administración', acciones: [
         // 1.25 T100: el buscador del Panel («¿Qué quieres
         // hacer?»): devuelve el id y aquí se navega.
         IconButton(
@@ -4012,7 +4012,7 @@ class _ModuloAdminScreenState extends State<_ModuloAdminScreen> {
     final itemsPorRevisar = widget.obtenerItems();
     final tarjetas = widget.obtenerTarjetas();
     return Scaffold(
-      appBar: appBarIron(context, widget.titulo),
+      appBar: appBarIron( widget.titulo),
       body: ListView(
         padding: const EdgeInsets.all(AppEspacio.lg),
         children: [

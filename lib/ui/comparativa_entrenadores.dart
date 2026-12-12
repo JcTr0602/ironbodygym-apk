@@ -180,7 +180,7 @@ class _ComparativaEntrenadoresScreenState
       // conciliación y diferencias para el bloqueo de rol.
       return Scaffold(
         appBar:
-            appBarIron(context, 'Comparativa de entrenadores'),
+            appBarIron( 'Comparativa de entrenadores'),
         body: const EstadoVacio(
           icono: Icons.lock_rounded,
           titulo: 'Solo el dueño',
@@ -191,7 +191,7 @@ class _ComparativaEntrenadoresScreenState
     final n = ahoraHabana();
     final esMesActual = _mes.year == n.year && _mes.month == n.month;
     return Scaffold(
-      appBar: appBarIron(context, 'Comparativa de entrenadores'),
+      appBar: appBarIron( 'Comparativa de entrenadores'),
       body: ListView(
         padding: const EdgeInsets.all(AppEspacio.lg),
         children: [

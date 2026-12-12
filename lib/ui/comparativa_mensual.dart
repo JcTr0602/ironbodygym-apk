@@ -436,7 +436,7 @@ class _ComparativaMensualState
     // P2#4: sin guarda de dueño, un entrenador veía cifras de caja.
     if (!AuthService().isOwner) {
       return Scaffold(
-          appBar: appBarIron(context, 'Comparativa Mensual'),
+          appBar: appBarIron( 'Comparativa Mensual'),
           // F2F-22 (113-15): el acceso solo-dueño se dice con el
           // componente de la casa, como en las hermanas.
           body: const EstadoVacio(
@@ -447,7 +447,6 @@ class _ComparativaMensualState
     }
     return Scaffold(
       appBar: appBarIron(
-        context,
         'Comparativa Mensual',
         acciones: [
           IconButton(

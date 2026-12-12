@@ -183,7 +183,7 @@ class _CongeladosScreenState extends State<CongeladosScreen> {
     // recientes de la Lupa eran la vía real).
     if (!AuthService().isOwner) {
       return Scaffold(
-        appBar: appBarIron(context, 'Congelados'),
+        appBar: appBarIron( 'Congelados'),
         body: const Center(
           child: Padding(
             padding: EdgeInsets.all(24),
@@ -197,7 +197,7 @@ class _CongeladosScreenState extends State<CongeladosScreen> {
       );
     }
     return Scaffold(
-      appBar: appBarIron(context, 'Congelados'),
+      appBar: appBarIron( 'Congelados'),
       // (1.39 corr G9-04 / nº53) el esqueleto solo tapa la
       // pantalla en la carga INICIAL (sin lista que
       // enseñar): un refresco con datos ya pintados no

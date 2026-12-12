@@ -517,7 +517,7 @@ class _CuentasPorCobrarScreenState
     // pestaña de «Por cobrar».
     if (widget.incrustada) return _cuerpo();
     return Scaffold(
-      appBar: appBarIron(context, 'Fiados por cobrar'),
+      appBar: appBarIron( 'Fiados por cobrar'),
       body: Column(
         children: [
           const SyncBanner(compact: true),

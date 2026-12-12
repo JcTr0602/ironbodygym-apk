@@ -197,7 +197,7 @@ class _FichaAccesoScreenState extends State<FichaAccesoScreen> {
   Widget build(BuildContext context) {
     if (!AuthService().isOwner) {
       return Scaffold(
-        appBar: appBarIron(context, 'Acceso del cliente'),
+        appBar: appBarIron( 'Acceso del cliente'),
         body: const Center(
             child: Text('La ficha de acceso es solo el dueño.')),
       );
@@ -207,7 +207,6 @@ class _FichaAccesoScreenState extends State<FichaAccesoScreen> {
       // 1.25 T119 (F3-25): barra de la casa, no la de Material
       // pelada (era la única pantalla de la zona sin appBarIron).
       appBar: appBarIron(
-        context,
         nombre,
         acciones: [
           IconButton(

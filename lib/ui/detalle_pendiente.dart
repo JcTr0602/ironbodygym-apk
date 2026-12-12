@@ -407,7 +407,7 @@ class _DetallePendienteScreenState extends State<DetallePendienteScreen> {
   Widget build(BuildContext context) {
     if (_restringido) {
       return Scaffold(
-        appBar: appBarIron(context, widget.nombre),
+        appBar: appBarIron( widget.nombre),
         // 136-674: restricción con el vacío de candado.
         body: const EstadoVacio(
           icono: Icons.lock_rounded,
@@ -419,7 +419,7 @@ class _DetallePendienteScreenState extends State<DetallePendienteScreen> {
     final total = _totalCup;
     final totalUsd = _totalUsd;
     return Scaffold(
-      appBar: appBarIron(context, widget.nombre),
+      appBar: appBarIron( widget.nombre),
       body: Column(
         children: [
           const SyncBanner(),

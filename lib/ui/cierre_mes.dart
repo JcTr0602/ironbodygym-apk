@@ -246,7 +246,7 @@ class _CierreMesScreenState extends State<CierreMesScreen> {
     // (la puerta en Nómina no es la única barrera).
     if (!AuthService().isOwner) {
       return Scaffold(
-          appBar: appBarIron(context, 'Cierre guiado'),
+          appBar: appBarIron( 'Cierre guiado'),
           // F2F-21 (112-13): acceso con el componente de la casa,
           // como en Compras — no un Center+Text artesanal.
           body: const EstadoVacio(
@@ -257,7 +257,7 @@ class _CierreMesScreenState extends State<CierreMesScreen> {
     }
     final e = _estado;
     return Scaffold(
-      appBar: appBarIron(context, 'Cierre guiado'),
+      appBar: appBarIron( 'Cierre guiado'),
       body: _cargando
           // 1.30 (Oleada D6, UI130-22): esqueleto de
           // lista en vez del spinner pelado.

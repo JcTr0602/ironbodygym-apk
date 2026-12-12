@@ -4128,7 +4128,7 @@ class _FichaScreenState extends State<FichaScreen> {
     // permitido: ver no es modificar.
     if (c != null && esVistaProtegida(c)) {
       return Scaffold(
-        appBar: appBarIron(context, nombre),
+        appBar: appBarIron( nombre),
         body: Column(
           children: [
             // 1.41 (pieza 10): también aquí la sync en
@@ -4255,7 +4255,6 @@ class _FichaScreenState extends State<FichaScreen> {
 
     return Scaffold(
       appBar: appBarIron(
-        context,
         nombre,
         acciones: [
           if (c != null) ...[

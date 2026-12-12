@@ -36,8 +36,10 @@ import 'package:flutter/material.dart';
 /// manda el AppBarTheme (hoy false), exactamente como las
 /// AppBar migradas se comportaban antes del helper. Solo una
 /// pantalla que lo pida explícitamente pasa true/false.
+// 1.49 (A7b-05): el BuildContext que recibía no se
+// leía nunca dentro — fuera el parámetro engañoso de
+// los 233 llamadores.
 AppBar appBarIron(
-  BuildContext context,
   String titulo, {
   List<Widget>? acciones,
   Widget? leading,

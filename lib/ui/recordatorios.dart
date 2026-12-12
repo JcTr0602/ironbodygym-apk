@@ -616,7 +616,7 @@ class _RecordatoriosScreenState extends State<RecordatoriosScreen>
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: appBarIron(context, 'Recordatorios automáticos'),
+      appBar: appBarIron( 'Recordatorios automáticos'),
       floatingActionButton: FloatingActionButton(
         // F2G-29: el FAB se nombra (tooltip) como toda acción.
         tooltip: 'Crear recordatorio',

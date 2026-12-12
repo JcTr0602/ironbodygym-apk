@@ -501,7 +501,7 @@ class _DiferenciasCajaScreenState
     // servicio filtra por su telegram_id).
     if (!_filtrada && !AuthService().isOwner) {
       return Scaffold(
-        appBar: appBarIron(context, 'Diferencias de caja'),
+        appBar: appBarIron( 'Diferencias de caja'),
         body: const EstadoVacio(
           icono: Icons.lock_rounded,
           titulo: 'Solo el dueño lleva las diferencias de caja',
@@ -510,7 +510,6 @@ class _DiferenciasCajaScreenState
     }
     return Scaffold(
       appBar: appBarIron(
-        context,
         _filtrada ? 'Mis diferencias de caja' : 'Diferencias de caja',
         acciones: [
           IconButton(

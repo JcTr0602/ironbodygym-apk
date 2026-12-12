@@ -399,7 +399,7 @@ class _HistorialCajaScreenState extends State<HistorialCajaScreen> {
     // P2#9: historial solo admin sin guarda de dueño.
     if (!AuthService().isOwner) {
       return Scaffold(
-          appBar: appBarIron(context, 'Historial de caja'),
+          appBar: appBarIron( 'Historial de caja'),
           body: const Center(
               child: Text('Solo el dueño ve esta pantalla.')));
     }
@@ -409,7 +409,7 @@ class _HistorialCajaScreenState extends State<HistorialCajaScreen> {
         ? const <Object>[]
         : itemsHistorialCajaPorDia(_cierres);
     return Scaffold(
-      appBar: appBarIron(context, 'Historial de caja'),
+      appBar: appBarIron( 'Historial de caja'),
       // 1.36 H-C2 (136-654): los estados cruzan con el
       // componente de la casa, no en seco.
       body: CruceEstados(

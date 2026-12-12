@@ -16,7 +16,7 @@ class BibliotecaScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     if (!AuthService().isOwner) {
       return Scaffold(
-        appBar: appBarIron(context, 'Biblioteca'),
+        appBar: appBarIron( 'Biblioteca'),
         body: const Center(
             child: Text('Solo el dueño administra la Biblioteca.')),
       );
@@ -27,7 +27,6 @@ class BibliotecaScreen extends StatelessWidget {
         // (1.36 H-B4 136-943) la cáscara usa appBarIron
         // con su TabBar, como el resto de la casa.
         appBar: appBarIron(
-          context,
           'Biblioteca',
           bottom: const TabBar(
             tabs: [

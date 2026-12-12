@@ -200,7 +200,7 @@ class _BandejaMarcasScreenState extends State<BandejaMarcasScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: appBarIron(context, 'Marcas por verificar'),
+      appBar: appBarIron( 'Marcas por verificar'),
       body: RefrescoIron(
         onRefresh: _cargar,
         child: ListView(

@@ -75,7 +75,7 @@ class _PlantillasScreenState extends State<PlantillasScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: appBarIron(context, 'Plantillas de mensajes'),
+      appBar: appBarIron( 'Plantillas de mensajes'),
       floatingActionButton: AuthService().isOwner
           ? FloatingActionButton.extended(
               onPressed: () async {
@@ -416,7 +416,7 @@ class _EditorPlantillaScreenState extends State<_EditorPlantillaScreen> {
     final p = widget.plantilla;
     return Scaffold(
       appBar: appBarIron(
-          context, p == null ? 'Nueva plantilla' : 'Editar plantilla'),
+          p == null ? 'Nueva plantilla' : 'Editar plantilla'),
       body: ListView(
         padding: const EdgeInsets.all(AppEspacio.lg),
         children: [

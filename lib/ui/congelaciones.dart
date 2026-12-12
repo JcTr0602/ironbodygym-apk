@@ -418,7 +418,7 @@ class _CongelacionesScreenState extends State<CongelacionesScreen> {
     // llegara por el buscador, la bandeja es solo del dueño.
     if (!AuthService().isOwner) {
       return Scaffold(
-        appBar: appBarIron(context, 'Congelaciones'),
+        appBar: appBarIron( 'Congelaciones'),
         body: const Center(
           child: Padding(
             padding: EdgeInsets.all(24),
@@ -447,7 +447,7 @@ class _CongelacionesScreenState extends State<CongelacionesScreen> {
     final items =
         _itemsCongelaciones(pendientes, aprobadas, historial, hoy);
     return Scaffold(
-      appBar: appBarIron(context, 'Congelaciones'),
+      appBar: appBarIron( 'Congelaciones'),
       body: _cargando
           // 1.35 (UI-09): esqueleto con la forma de la
           // pantalla, no spinner en pantalla vacía.

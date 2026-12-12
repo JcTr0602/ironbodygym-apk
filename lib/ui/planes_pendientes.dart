@@ -138,7 +138,7 @@ class _PlanesPendientesScreenState extends State<PlanesPendientesScreen> {
     return Scaffold(
       // F2C-06 (1.48): el AppBar de la casa, como el resto
       // de pantallas de esta zona.
-      appBar: appBarIron(context, 'Planes pedidos'),
+      appBar: appBarIron( 'Planes pedidos'),
       body: _cuerpo(),
     );
   }

@@ -3474,7 +3474,6 @@ class _ActividadScreenState extends State<ActividadScreen>
       appBar: widget.embebida
           ? null
           : appBarIron(
-              context,
               // ACT-IMPL-5: la vista honesta del entrenador se
               // titula por lo que es.
               _sinFeed ? 'Mis pendientes de subir' : 'Actividad reciente',

@@ -204,7 +204,6 @@ class _ListaIncidenciasScreenState extends State<ListaIncidenciasScreen> {
       },
       child: Scaffold(
         appBar: appBarIron(
-          context,
           _modoSeleccion
               ? '${_seleccionadas.length} seleccionadas'
               : 'Incidencias',

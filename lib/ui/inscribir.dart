@@ -1264,7 +1264,6 @@ class _InscribirScreenState extends State<InscribirScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: appBarIron(
-        context,
         widget.conversion != null ? 'Convertir invitado en cliente' : 'Inscribir cliente',
       ),
       body: Column(

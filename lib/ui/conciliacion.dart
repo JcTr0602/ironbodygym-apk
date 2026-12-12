@@ -531,7 +531,7 @@ class _ConciliacionScreenState extends State<ConciliacionScreen> {
   Widget build(BuildContext context) {
     if (!AuthService().isOwner) {
       return Scaffold(
-        appBar: appBarIron(context, 'Transferencias'),
+        appBar: appBarIron( 'Transferencias'),
         body: const EstadoVacio(
           icono: Icons.lock_rounded,
           titulo: 'Solo el dueño concilia transferencias',
@@ -540,7 +540,6 @@ class _ConciliacionScreenState extends State<ConciliacionScreen> {
     }
     return Scaffold(
       appBar: appBarIron(
-        context,
         'Transferencias por comprobar',
         acciones: [
           // (M2-BC B4) entrar/salir del modo de conciliación

@@ -802,14 +802,13 @@ class _ServiciosPreciosScreenState
   Widget build(BuildContext context) {
     if (!AuthService().isOwner) {
       return Scaffold(
-        appBar: appBarIron(context, 'Precios y comisión'),
+        appBar: appBarIron( 'Precios y comisión'),
         body: const Center(
             child: Text('Solo el dueño fija los precios.')),
       );
     }
     return Scaffold(
       appBar: appBarIron(
-        context,
         'Precios y comisión',
         acciones: [
           IconButton(

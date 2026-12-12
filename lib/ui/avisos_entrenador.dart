@@ -209,12 +209,12 @@ class _AvisosEntrenadorScreenState
     // los pickers son solo UI y se dejan como están.
     if (!AuthService().isOwner) {
       return Scaffold(
-          appBar: appBarIron(context, 'Avisos para entrenadores'),
+          appBar: appBarIron( 'Avisos para entrenadores'),
           body: const Center(
               child: Text('Solo el dueño ve esta pantalla.')));
     }
     return Scaffold(
-      appBar: appBarIron(context, 'Avisos para entrenadores'),
+      appBar: appBarIron( 'Avisos para entrenadores'),
       floatingActionButton: FloatingActionButton.extended(
         icon: const Icon(Icons.campaign_rounded),
         label: const Text('Nuevo aviso'),

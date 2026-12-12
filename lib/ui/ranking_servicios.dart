@@ -150,13 +150,12 @@ class _RankingServiciosScreenState extends State<RankingServiciosScreen> {
     if (!AuthService().isOwner &&
         !PermisosEntrenador().canVerRankingServicios) {
       return Scaffold(
-          appBar: appBarIron(context, 'Ranking de Servicios'),
+          appBar: appBarIron( 'Ranking de Servicios'),
           body: const Center(
               child: Text('No tienes permiso para ver el ranking.')));
     }
     return Scaffold(
       appBar: appBarIron(
-        context,
         'Ranking de Servicios',
         acciones: [
           // 1.36 H-C2 (136-733): actualizar manual con

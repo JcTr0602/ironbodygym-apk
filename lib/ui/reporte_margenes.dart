@@ -172,7 +172,7 @@ class _ReporteMargenesScreenState
     // gate (un entrenador por ruta veía costos USD y márgenes).
     if (!AuthService().isOwner) {
       return Scaffold(
-          appBar: appBarIron(context, 'Márgenes de Suplementos'),
+          appBar: appBarIron( 'Márgenes de Suplementos'),
           body: const Center(
               child: Text('Solo el dueño ve este reporte.')));
     }
@@ -184,7 +184,6 @@ class _ReporteMargenesScreenState
 
     return Scaffold(
       appBar: appBarIron(
-        context,
         'Márgenes de Suplementos',
         acciones: [
           // 1.36 H-B3 (136-763): recalcular sin salir — si la

@@ -169,7 +169,7 @@ class _AyudaScreenState extends State<AyudaScreen> {
       ));
     }
     return Scaffold(
-      appBar: appBarIron(context, 'Ayuda'),
+      appBar: appBarIron( 'Ayuda'),
       body: Column(
         children: [
           // SL-10 G13-2 (sync-una-vez): sin banda de sync

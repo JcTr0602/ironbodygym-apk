@@ -673,14 +673,13 @@ class _ServiciosEstadisticasScreenState
   Widget build(BuildContext context) {
     if (!AuthService().isOwner) {
       return Scaffold(
-        appBar: appBarIron(context, 'Servicios · Estadísticas'),
+        appBar: appBarIron( 'Servicios · Estadísticas'),
         body: const Center(
             child: Text('Solo el dueño ve las estadísticas.')),
       );
     }
     return Scaffold(
       appBar: appBarIron(
-        context,
         'Servicios · Estadísticas',
         acciones: [
           IconButton(

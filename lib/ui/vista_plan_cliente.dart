@@ -50,7 +50,7 @@ class VistaPlanCliente extends StatelessWidget {
   Widget build(BuildContext context) {
     final texto = contenido.trim();
     return Scaffold(
-      appBar: appBarIron(context, 'Vista del cliente'),
+      appBar: appBarIron( 'Vista del cliente'),
       body: SingleChildScrollView(
         padding: const EdgeInsets.all(AppEspacio.lg),
         child: Column(

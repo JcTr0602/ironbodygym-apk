@@ -299,7 +299,7 @@ class _VersionesAppsScreenState extends State<VersionesAppsScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: appBarIron(context, 'Versiones de las apps'),
+      appBar: appBarIron( 'Versiones de las apps'),
       body: _cargando
           ? const Center(child: CircularProgressIndicator())
           : _errorCarga

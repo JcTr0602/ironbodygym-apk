@@ -244,7 +244,6 @@ class _PagaronMesScreenState extends State<PagaronMesScreen> {
     final esDueno = AuthService().isOwner;
     return Scaffold(
       appBar: appBarIron(
-        context,
         _cargando
             ? (_esMesActual
                 ? 'Pagaron este mes'

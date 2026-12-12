@@ -68,7 +68,7 @@ class _PremiosHubScreenState extends State<PremiosHubScreen> {
   Widget build(BuildContext context) {
     if (!AuthService().isOwner) {
       return Scaffold(
-        appBar: appBarIron(context, 'Premios'),
+        appBar: appBarIron( 'Premios'),
         body: const Center(
             child: Text('Solo el dueño administra los premios.')),
       );
@@ -78,7 +78,6 @@ class _PremiosHubScreenState extends State<PremiosHubScreen> {
       length: 3,
       child: Scaffold(
         appBar: appBarIron(
-          context,
           'Premios',
           bottom: TabBar(
             tabs: [

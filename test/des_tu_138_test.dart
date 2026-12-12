@@ -16,7 +16,7 @@ void main() {
     final s = _src('lib/ui/horario_turnos.dart');
     expect(s.contains("'Entrenadores por turno'"), isFalse,
         reason: 'el nombre viejo no dice lo que la pantalla es');
-    expect("appBarIron(context, 'Patrón semanal')".allMatches(s).length +
+    expect("appBarIron('Patrón semanal')".allMatches(s).length +
         "'Patrón semanal',".allMatches(s).length,
         greaterThanOrEqualTo(2),
         reason: 'dueño y no-dueño ven el mismo nombre');

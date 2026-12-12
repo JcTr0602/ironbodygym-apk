@@ -358,7 +358,7 @@ class _CalendarioTurnosScreenState extends State<CalendarioTurnosScreen> {
   Widget build(BuildContext context) {
     if (!AuthService().isOwner) {
       return Scaffold(
-        appBar: appBarIron(context, 'Horario y turnos'),
+        appBar: appBarIron( 'Horario y turnos'),
         body: const Center(
           child: Text('Solo el dueño puede gestionar los turnos.'),
         ),
@@ -372,7 +372,6 @@ class _CalendarioTurnosScreenState extends State<CalendarioTurnosScreen> {
     final filas = (celdas / 7).ceil();
     return Scaffold(
       appBar: appBarIron(
-        context,
         'Calendario de turnos',
         acciones: [
           // F3-21: la navegación se limita a ±6 meses (las

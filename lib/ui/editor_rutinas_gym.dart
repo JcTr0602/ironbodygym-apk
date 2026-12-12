@@ -864,7 +864,7 @@ class _EditorRutinasGymScreenState extends State<EditorRutinasGymScreen> {
   Widget build(BuildContext context) {
     if (!AuthService().isOwner) {
       return Scaffold(
-        appBar: appBarIron(context, 'Rutinas del gym'),
+        appBar: appBarIron( 'Rutinas del gym'),
         body: const EstadoVacio(
           icono: Icons.lock_rounded,
           titulo: 'Solo el dueño',
@@ -873,7 +873,7 @@ class _EditorRutinasGymScreenState extends State<EditorRutinasGymScreen> {
       );
     }
     return Scaffold(
-      appBar: appBarIron(context, 'Rutinas del gym'),
+      appBar: appBarIron( 'Rutinas del gym'),
       // F3B-20 (1.48): sin FAB sobre la lista — «Nueva
       // rutina» vive en la barra inferior fija de la
       // pantalla (ver bottomNavigationBar).
@@ -1477,7 +1477,7 @@ class _FormularioRutinaScreenState extends State<FormularioRutinaScreen> {
         {for (final f in _catalogo) f.id: f.descansoSeg});
     return Scaffold(
       appBar: appBarIron(
-          context, esEdicion ? 'Editar rutina' : 'Nueva rutina'),
+          esEdicion ? 'Editar rutina' : 'Nueva rutina'),
       body: Column(
         children: [
           Padding(
@@ -2755,7 +2755,7 @@ class _SelectorFichasScreenState extends State<SelectorFichasScreen> {
     final visibles = _visibles;
     final grupos = gruposDelCatalogo(widget.catalogo);
     return Scaffold(
-      appBar: appBarIron(context, 'Fichas de GymPedia'),
+      appBar: appBarIron( 'Fichas de GymPedia'),
       body: Column(
         children: [
           Padding(

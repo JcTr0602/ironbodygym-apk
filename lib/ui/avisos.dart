@@ -91,7 +91,7 @@ class _AvisosScreenState extends State<AvisosScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: appBarIron(context, 'Mis avisos'),
+      appBar: appBarIron( 'Mis avisos'),
       // F2C-12 (1.48): el SyncBanner se ve TAMBIÉN
       // cargando, con la misma forma que en el resto del
       // área de avisos (antes solo nacía con el contenido).

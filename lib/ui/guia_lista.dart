@@ -731,7 +731,7 @@ class _GuiaScreenState extends State<GuiaScreen> {
       // (1.36 H-B4 136-948) la vista de no-dueño va en su
       // Scaffold con appBarIron, no un Center suelto.
       return Scaffold(
-        appBar: appBarIron(context, 'Guía'),
+        appBar: appBarIron( 'Guía'),
         body: const Center(
             child: Text('Solo el dueño administra la Biblioteca.')),
       );

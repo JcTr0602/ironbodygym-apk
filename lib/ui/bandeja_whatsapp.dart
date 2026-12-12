@@ -1037,7 +1037,6 @@ class _BandejaWhatsappScreenState extends State<BandejaWhatsappScreen>
       appBar: widget.embebida
           ? null
           : appBarIron(
-        context,
         'Avisos WhatsApp de hoy',
         acciones: [
           IconButton(
@@ -1898,7 +1897,7 @@ class _PasadaGuiadaScreenState extends State<PasadaGuiadaScreen> {
   Widget build(BuildContext context) {
     final total = widget.avisos.length;
     return Scaffold(
-      appBar: appBarIron(context, 'Pasada guiada'),
+      appBar: appBarIron( 'Pasada guiada'),
       body: SafeArea(
         child: _terminada
             ? _resumen(context, total)

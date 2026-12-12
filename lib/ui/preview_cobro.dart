@@ -125,7 +125,7 @@ class _PreviewCobroScreenState extends State<PreviewCobroScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: appBarIron(context, 'Revisar cobro'),
+      appBar: appBarIron( 'Revisar cobro'),
       body: SafeArea(
         child: Column(
           children: [

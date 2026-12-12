@@ -595,7 +595,7 @@ class ActividadAppPorClienteScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: appBarIron(context, 'Actividad en la app'),
+      appBar: appBarIron( 'Actividad en la app'),
       body: ListView(
         padding: const EdgeInsets.all(AppEspacio.md),
         children: [

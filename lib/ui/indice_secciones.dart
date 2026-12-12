@@ -369,7 +369,7 @@ class _IndiceSeccionesScreenState
     // depende solo de que la puerta monte con esDueno.
     if (!AuthService().isOwner) {
       return Scaffold(
-        appBar: appBarIron(context, 'Todas las secciones'),
+        appBar: appBarIron( 'Todas las secciones'),
         body: const EstadoVacio(
           icono: Icons.lock_rounded,
           titulo: 'Solo el dueño',
@@ -379,7 +379,7 @@ class _IndiceSeccionesScreenState
     }
     final grupos = gruposResueltosIndice();
     return Scaffold(
-      appBar: appBarIron(context, 'Todas las secciones'),
+      appBar: appBarIron( 'Todas las secciones'),
       body: ListView(
         padding: const EdgeInsets.all(AppEspacio.lg),
         children: [

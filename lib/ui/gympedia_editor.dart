@@ -934,14 +934,14 @@ class _GympediaEditorScreenState extends State<GympediaEditorScreen> {
     // retirar y tocar imágenes del bucket público.
     if (!AuthService().isOwner) {
       return Scaffold(
-        appBar: appBarIron(context, 'Artículo GymPedia'),
+        appBar: appBarIron( 'Artículo GymPedia'),
         body: const Center(
             child: Text('Solo el dueño administra la GymPedia.')),
       );
     }
     if (_falloInit) {
       return Scaffold(
-        appBar: appBarIron(context, 'Artículo GymPedia'),
+        appBar: appBarIron( 'Artículo GymPedia'),
         body: EstadoError(
           titulo: 'No se pudo abrir el editor',
           detalle: 'La lectura del artículo falló en este '
@@ -955,7 +955,7 @@ class _GympediaEditorScreenState extends State<GympediaEditorScreen> {
     }
     if (!_listo) {
       return Scaffold(
-        appBar: appBarIron(context, 'Artículo GymPedia'),
+        appBar: appBarIron( 'Artículo GymPedia'),
         body: const EstadoCargando(texto: 'Cargando editor…'),
       );
     }
@@ -1014,7 +1014,6 @@ class _GympediaEditorScreenState extends State<GympediaEditorScreen> {
       },
       child: Scaffold(
       appBar: appBarIron(
-        context,
         _hayPublicado || _slugBloqueado ? 'Editar artículo' : 'Nuevo artículo',
         acciones: [
           IconButton(

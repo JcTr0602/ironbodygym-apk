@@ -1812,7 +1812,7 @@ class _NominaScreenState extends State<NominaScreen> {
       return Scaffold(
         appBar: widget.embebida
             ? null
-            : appBarIron(context, 'Nómina del mes'),
+            : appBarIron( 'Nómina del mes'),
         body: const Center(
             child: Text('No tienes permiso para ver la nómina.')),
       );
@@ -1841,7 +1841,7 @@ class _NominaScreenState extends State<NominaScreen> {
     return Scaffold(
       appBar: widget.embebida
           ? null
-          : appBarIron(context, 'Nómina del mes'),
+          : appBarIron( 'Nómina del mes'),
       body: _cargando
           // 1.28 (M3-C6): esqueleto espejo de la pantalla.
           ? const SkeletonNomina()

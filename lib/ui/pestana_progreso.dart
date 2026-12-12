@@ -341,7 +341,7 @@ class _PestanaProgresoState extends State<PestanaProgreso> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: appBarIron(context, 'Progreso: ${widget.nombreCliente}'),
+      appBar: appBarIron( 'Progreso: ${widget.nombreCliente}'),
       body: _buildBody(context),
     );
   }

@@ -1287,7 +1287,7 @@ class _ReservasScreenState extends State<ReservasScreen> {
     // única ruta posible hasta aquí.
     if (!_puedeAcceder) {
       return Scaffold(
-        appBar: appBarIron(context, 'Reservas'),
+        appBar: appBarIron( 'Reservas'),
         // 1.36 H-B3 (136-748): el acceso denegado es un
         // EstadoVacio de la casa, no un texto centrado crudo.
         body: const EstadoVacio(
@@ -1334,7 +1334,6 @@ class _ReservasScreenState extends State<ReservasScreen> {
         !(verHistorial && historialF.isNotEmpty);
     return Scaffold(
       appBar: appBarIron(
-        context,
         'Reservas',
         acciones: [
           // 1.36 H-B3 (136-749): durante el refresco el botón

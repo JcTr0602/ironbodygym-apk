@@ -145,7 +145,7 @@ class ControlAccesoScreen extends StatelessWidget {
       // y la denegación CON SALIDA — no un Center pelado sin
       // camino de vuelta.
       return Scaffold(
-        appBar: appBarIron(context, 'Usuarios'),
+        appBar: appBarIron( 'Usuarios'),
         body: Center(
           child: Padding(
             padding: const EdgeInsets.all(AppEspacio.lg),
@@ -173,7 +173,7 @@ class ControlAccesoScreen extends StatelessWidget {
     return DefaultTabController(
       length: 3,
       child: Scaffold(
-        appBar: appBarIron(context, 'Usuarios',
+        appBar: appBarIron( 'Usuarios',
           acciones: [
             // v1.6.0 (Jc): una sola puerta «Turnos» (hub con el
             // plan semanal, los ajustes por fecha y la línea de
@@ -1968,7 +1968,7 @@ class _AuditoriaAccesosScreenState extends State<AuditoriaAccesosScreen> {
     // única vía posible hasta aquí).
     if (!AuthService().isOwner) {
       return Scaffold(
-        appBar: appBarIron(context, 'Auditoría de accesos'),
+        appBar: appBarIron( 'Auditoría de accesos'),
         body: const Center(
           child: Text('Solo el dueño puede ver la auditoría.'),
         ),
@@ -1976,7 +1976,6 @@ class _AuditoriaAccesosScreenState extends State<AuditoriaAccesosScreen> {
     }
     return Scaffold(
       appBar: appBarIron(
-        context,
         'Auditoría de accesos',
         acciones: [
           IconButton(

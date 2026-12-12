@@ -1091,7 +1091,6 @@ class _BuscarScreenState extends State<BuscarScreen>
       appBar: widget.embebida
           ? null
           : appBarIron(
-        context,
         'Buscar cliente',
         acciones: [
           IconButton(
