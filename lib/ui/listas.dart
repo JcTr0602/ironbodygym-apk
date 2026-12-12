@@ -9,6 +9,7 @@ import 'package:flutter/rendering.dart' show ScrollDirection;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../app_log.dart';
 import '../auth.dart';
 import '../congelaciones_gestion.dart';
 import '../localdb.dart';
@@ -876,19 +877,30 @@ class _ListasScreenState extends State<ListasScreen>
           nuevo: v['nuevo'] as String?,
         );
       }
-    } catch (_) {}
+    } catch (e) {
+      AppLog.error('listas', 'cobrados_persistidos_lectura_fallo', d: '$e');
+    }
   }
 
   Future<void> _persistirCobrados() async {
+    final crudo = jsonEncode({
+      for (final e in _cobradosPersistidos.entries)
+        '${e.key}': {'antes': e.value.antes, 'nuevo': e.value.nuevo},
+    });
     try {
       final prefs = await SharedPreferences.getInstance();
-      await prefs.setString(
-          kCobradosListasKey,
-          jsonEncode({
-            for (final e in _cobradosPersistidos.entries)
-              '${e.key}': {'antes': e.value.antes, 'nuevo': e.value.nuevo},
-          }));
-    } catch (_) {}
+      // A10-26·f: el bool de setString ya no se ignora —
+      // un false se reintenta una vez y, si persiste, se
+      // loguea (antes el fallo era invisible).
+      var ok = await prefs.setString(kCobradosListasKey, crudo);
+      if (!ok) ok = await prefs.setString(kCobradosListasKey, crudo);
+      if (!ok) {
+        AppLog.error('listas', 'cobrados_persistidos_escritura_fallo',
+            d: 'setString devolvió false dos veces');
+      }
+    } catch (e) {
+      AppLog.error('listas', 'cobrados_persistidos_escritura_fallo', d: '$e');
+    }
   }
 
   /// Ordena una lista según el criterio elegido (punto 26).
