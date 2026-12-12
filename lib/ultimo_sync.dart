@@ -123,7 +123,11 @@ String? haceX(String? ultimoSyncAt, DateTime ahora) {
 /// «Sin registro de sync» si no hay fila. PURO.
 String etiquetaUltimoSync(Map<String, dynamic>? fila, DateTime ahora) {
   if (fila == null) return 'Sin registro de sync';
-  final hace = haceX('${fila['ultimo_sync_at']}', ahora);
+  // 1.49 (A1-27·d): un `ultimo_sync_at` ausente es null de
+  // verdad, no el literal 'null' interpolado (que «funcionaba»
+  // solo porque su parseo fallaba): el resultado es el mismo.
+  final crudo = fila['ultimo_sync_at'];
+  final hace = crudo == null ? null : haceX('$crudo', ahora);
   if (hace == null) return 'Sin registro de sync';
   return 'Última sync: $hace';
 }
