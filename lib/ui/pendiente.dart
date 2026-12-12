@@ -238,6 +238,10 @@ class _PendienteScreenState extends State<PendienteScreen> {
   Map<String, List<Map<String, dynamic>>> _entregasPorTid = {};
   bool _anulacionEnCurso = false;
   bool _cargando = true;
+  // 1.50 (A5d-22): token de generación de _cargar/_cargarDatos
+  // — una carga vieja más lenta no pisa la foto nueva ni baja
+  // _cargando antes de tiempo (patrón A5a-30/A5b-15).
+  int _genCarga = 0;
   bool _confirmando = false;
   // 1.36 H-B2 (136-679): el fallo de carga se declara (sin
   // él, una lectura rota pintaba «nada pendiente»).
@@ -280,24 +284,30 @@ class _PendienteScreenState extends State<PendienteScreen> {
       {for (final e in _entrenadores) e.trainerTelegramId: e.nombre};
 
   Future<void> _cargar() async {
+    // A5d-22: cada arranque de carga invalida a las anteriores.
+    final gen = ++_genCarga;
     // (Yunque R2-X1) red de seguridad: la bandera baja
     // SIEMPRE (y el fallo queda en bitácora), también si una lectura local lanza a mitad
     // (spinner eterno: la clase de la ficha 2026-11-02).
     try {
-      await _cargarDatos();
+      await _cargarDatos(gen);
     } catch (e) {
       // El error NO se traga: queda en bitácora
       // (la clase nació de fallos mudos).
       AppLog.error('ui', 'carga_fallo', d: '$e');
-      if (mounted) setState(() => _falloCarga = true);
+      // A5d-22: el fallo de una carga vieja no marca la nueva.
+      if (mounted && gen == _genCarga) {
+        setState(() => _falloCarga = true);
+      }
     } finally {
-      if (mounted && _cargando) {
+      // A5d-22: solo la carga vigente baja la bandera.
+      if (mounted && gen == _genCarga && _cargando) {
         setState(() => _cargando = false);
       }
     }
   }
 
-  Future<void> _cargarDatos() async {
+  Future<void> _cargarDatos(int gen) async {
     final auth = AuthService();
     if (_esDueno) {
       // El dueño no se cuenta a sí mismo en lo pendiente a recoger.
@@ -533,7 +543,8 @@ class _PendienteScreenState extends State<PendienteScreen> {
       };
       final ventasSup = await LocalDb.instance
           .mirrorPorIds('ventas_suplementos', idsSup.toList());
-      if (mounted) {
+      // A5d-22: una respuesta vieja no pisa la foto nueva.
+      if (mounted && gen == _genCarga) {
         setState(() {
           _crudos = crudos;
           _entrenadores = lista;
@@ -605,7 +616,8 @@ class _PendienteScreenState extends State<PendienteScreen> {
       final bruto = brutoPendienteEntrenador(
           mensuales: m, diarios: d, servicios: s, suplementos: sups);
       final ajusteCup = bruto - autCup;
-      if (mounted) {
+      // A5d-22: una respuesta vieja no pisa la foto nueva.
+      if (mounted && gen == _genCarga) {
         setState(() {
           _mens = m;
           _diarios = d;
