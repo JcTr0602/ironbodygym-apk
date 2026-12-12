@@ -256,36 +256,8 @@ List<ValePendiente> valesVisibles(
 /// de Clientes (core/logros.dart): la pestaña Catálogo
 /// (1.27, S2/G2) ordena por esta lista; lo desconocido
 /// (un logro futuro aún no sembrado aquí) va al final.
-const List<String> ordenCatalogoLogros = [
-  'primer_paso',
-  'semana_completa',
-  'imparable',
-  'leyenda',
-  'constancia_real',
-  'sesiones_hito',
-  'veterano',
-  'toneladas',
-  'mananero',
-  'dueno_tarde',
-  'madrugador',
-  'nocturno',
-  'primera_medicion',
-  'control_total',
-  'primera_marca',
-  'cinco_marcas',
-  'club100_press',
-  'club100_sentadilla',
-  'club100_muerto',
-  'diez_ejercicios',
-  'primera_rutina',
-  'arquitecto',
-  'alumno_gym',
-  'semana_planificada',
-  'secreto_alba',
-  'secreto_trasnochador',
-  'reto_del_mes',
-  'manual',
-];
+final List<String> ordenCatalogoLogros =
+    nombresLogrosPremio.keys.toList(growable: false);
 
 /// Una entrada del catálogo de premios (S2): la fila de
 /// premios_catalogo de un logro, con su último cambio
