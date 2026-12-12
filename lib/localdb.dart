@@ -10037,8 +10037,11 @@ class LocalDb {
   }) async {
     final id = 'aud_${const Uuid().v4()}';
     final creadaEn = isoHabana(ahoraHabana()); // v1.3.4 (Argón)
+    // 1.50 (A2-21·B): el previo es la última fila INSERTADA
+    // (rowid), no la de mayor texto de fecha: con el reloj
+    // atrasado, ordenar por creada_en bifurcaba la cadena.
     final prev = await ex.rawQuery(
-        'SELECT hash_propio FROM auditoria_local ORDER BY creada_en DESC, rowid DESC LIMIT 1');
+        'SELECT hash_propio FROM auditoria_local ORDER BY rowid DESC LIMIT 1');
     final hashPrevio =
         prev.isEmpty ? null : prev.first['hash_propio'] as String?;
     final hashPropio = _hashAuditoria(
@@ -10072,7 +10075,9 @@ class LocalDb {
     return d.query('auditoria_local',
         where: 'sincronizada=?',
         whereArgs: [0],
-        orderBy: 'creada_en ASC',
+        // 1.50 (A2-21·B): orden de inserción exacto (rowid),
+        // coherente con la cadena de hashes.
+        orderBy: 'rowid ASC',
         limit: limit);
   }
 
