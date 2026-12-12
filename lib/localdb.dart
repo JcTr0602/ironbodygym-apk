@@ -461,12 +461,32 @@ class LocalDb {
   /// ante un error transitorio se reintenta en el próximo arranque.
   static bool _ftsReparado = false;
 
+  /// A2-22·A: un solo reintento en segundo plano por proceso
+  /// si la reparación de la apertura no fue concluyente (antes
+  /// un FGS longevo vivía toda la sesión con el fallback de
+  /// barrido completo hasta el próximo arranque).
+  static bool _reintentoFtsProgramado = false;
+
+  static void _programarReintentoFts(Database db) {
+    if (_reintentoFtsProgramado || _ftsReparado) return;
+    _reintentoFtsProgramado = true;
+    Future.delayed(const Duration(minutes: 2), () async {
+      if (_ftsReparado) return;
+      debugPrint('LocalDb: reintento en segundo plano de la '
+          'reparación FTS.');
+      await _repararFtsSiHaceFalta(db);
+    });
+  }
+
   static Future<void> _repararFtsSiHaceFalta(Database db) async {
     if (_ftsReparado) return;
     bool hayFts;
     try {
       hayFts = await _ftsDisponible(db);
     } catch (_) {
+      // A2-22·A: además del próximo arranque, un reintento en
+      // segundo plano dentro de la sesión.
+      _programarReintentoFts(db);
       return; // Sonda no concluyente: se reintenta en el próximo arranque.
     }
     if (!hayFts) {
@@ -486,6 +506,10 @@ class LocalDb {
       // Fallo en la reconstrucción: NO se marca como reparado; se
       // reintentará en el próximo arranque. Mientras tanto la búsqueda
       // usa el fallback sin FTS5.
+      // A2-22·A: queda registro y un reintento en segundo plano.
+      debugPrint('LocalDb: la reparación FTS no fue concluyente; '
+          'queda el fallback sin FTS5 y un reintento programado.');
+      _programarReintentoFts(db);
     }
   }
 
