@@ -10606,7 +10606,13 @@ class LocalDb {
   /// duplicar (protección ante doble tap).
   /// Retorna (turno_id, creado): creado=false si ya existía (el
   /// llamador NO debe encolar otra apertura en ese caso).
-  Future<(String, bool)> insertarTurno({
+  /// A2-13·B: núcleo compartido de insertarTurno y
+  /// abrirTurnoAtomico (buscar el turno de la franja o
+  /// insertarlo, con la red de carrera del índice único y la
+  /// marca cubreA sobre el existente): antes duplicado en
+  /// ambos, sobre distinto ejecutor.
+  Future<(String, bool)> _insertarTurnoEn(
+    DatabaseExecutor ex, {
     required String turnoId,
     required String fechaTurno,
     required String turno,
@@ -10614,8 +10620,7 @@ class LocalDb {
     required int telegramId,
     String? cubreA,
   }) async {
-    final d = await db;
-    final existente = await d.query('turnos',
+    final existente = await ex.query('turnos',
         columns: ['turno_id'],
         where: 'fecha_turno=? AND turno=? AND telegram_id=?',
         whereArgs: [fechaTurno, turno, telegramId],
@@ -10624,13 +10629,13 @@ class LocalDb {
       final idExistente = existente.first['turno_id'] as String;
       // F9: marcar el suplente sobre un turno ya abierto.
       if (cubreA != null) {
-        await d.update('turnos', {'cubre_a': cubreA},
+        await ex.update('turnos', {'cubre_a': cubreA},
             where: 'turno_id=?', whereArgs: [idExistente]);
       }
       return (idExistente, false);
     }
     try {
-      await d.insert('turnos', {
+      await ex.insert('turnos', {
         'turno_id': turnoId,
         'fecha_turno': fechaTurno,
         'turno': turno,
@@ -10642,7 +10647,7 @@ class LocalDb {
       });
     } catch (_) {
       // Carrera entre dos llamadas: el índice único ganó la otra.
-      final otro = await d.query('turnos',
+      final otro = await ex.query('turnos',
           columns: ['turno_id'],
           where: 'fecha_turno=? AND turno=? AND telegram_id=?',
           whereArgs: [fechaTurno, turno, telegramId],
@@ -10651,6 +10656,25 @@ class LocalDb {
       rethrow;
     }
     return (turnoId, true);
+  }
+
+  Future<(String, bool)> insertarTurno({
+    required String turnoId,
+    required String fechaTurno,
+    required String turno,
+    required String horaApertura,
+    required int telegramId,
+    String? cubreA,
+  }) async {
+    final d = await db;
+    // A2-13·B: delega en el núcleo compartido.
+    return _insertarTurnoEn(d,
+        turnoId: turnoId,
+        fechaTurno: fechaTurno,
+        turno: turno,
+        horaApertura: horaApertura,
+        telegramId: telegramId,
+        cubreA: cubreA);
   }
 
   /// Turno por id (o null).
@@ -11140,44 +11164,15 @@ class LocalDb {
   }) async {
     final d = await db;
     return d.transaction((txn) async {
-      final existente = await txn.query('turnos',
-          columns: ['turno_id'],
-          where: 'fecha_turno=? AND turno=? AND telegram_id=?',
-          whereArgs: [fechaTurno, turno, telegramId],
-          limit: 1);
-      if (existente.isNotEmpty) {
-        final idExistente = existente.first['turno_id'] as String;
-        // F9: marcar el suplente sobre un turno ya abierto
-        // (misma semántica que insertarTurno).
-        if (cubreA != null) {
-          await txn.update('turnos', {'cubre_a': cubreA},
-              where: 'turno_id=?', whereArgs: [idExistente]);
-        }
-        return (idExistente, false);
-      }
-      try {
-        await txn.insert('turnos', {
-          'turno_id': turnoId,
-          'fecha_turno': fechaTurno,
-          'turno': turno,
-          'hora_apertura': horaApertura,
-          'hora_cierre': null,
-          'telegram_id': telegramId,
-          'estado': 'abierto_local',
-          'cubre_a': cubreA,
-        });
-      } catch (_) {
-        // Carrera entre dos llamadas: el índice único ganó la otra.
-        final otro = await txn.query('turnos',
-            columns: ['turno_id'],
-            where: 'fecha_turno=? AND turno=? AND telegram_id=?',
-            whereArgs: [fechaTurno, turno, telegramId],
-            limit: 1);
-        if (otro.isNotEmpty) {
-          return (otro.first['turno_id'] as String, false);
-        }
-        rethrow;
-      }
+      // A2-13·B: núcleo compartido con insertarTurno.
+      final (idTurno, creado) = await _insertarTurnoEn(txn,
+          turnoId: turnoId,
+          fechaTurno: fechaTurno,
+          turno: turno,
+          horaApertura: horaApertura,
+          telegramId: telegramId,
+          cubreA: cubreA);
+      if (!creado) return (idTurno, false);
       // Anteriores ABIERTOS sin resolver → no_cerrado, con el
       // mismo criterio de «anterior» de turnosSinResolver
       // (fecha menor, o misma fecha y franja de orden menor) y
