@@ -2884,7 +2884,8 @@ class SyncEngine {
       if (s != null) sincronizado = DateTime.tryParse(s);
       // 1.39 (GS-10 pata 1): la frescura real de bajada,
       // con el criterio único de ultimaBajadaReal().
-      bajadaReal = await ultimaBajadaReal();
+      // 1.49 (A1-02·a): con el lastOk ya leído por esta foto.
+      bajadaReal = await _ultimaBajadaRealDesde(lastOk);
     } catch (_) {}
     // 1.33 (coherencia de sync, §7.4): la foto incorpora el
     // error de corrida PERSISTIDO (registro 1.33 o, en su
@@ -3144,7 +3145,13 @@ class SyncEngine {
   /// grite «24 h sin bajar cambios» el mismo día en que
   /// el gesto decide «fresco, solo relee lo local».
   Future<DateTime?> ultimaBajadaReal() async {
-    final ok = await _ultimaOk();
+    return _ultimaBajadaRealDesde(await _ultimaOk());
+  }
+
+  /// 1.49 (A1-02·a): el mismo cálculo con el `last_sync_ok`
+  /// YA leído por el llamador (la foto lo acababa de leer y
+  /// ultimaBajadaReal lo releía entero).
+  Future<DateTime?> _ultimaBajadaRealDesde(DateTime? ok) async {
     final pullTs = await _db.getMeta('ultimo_pull_ts');
     final pull = pullTs == null ? null : DateTime.tryParse(pullTs);
     if (ok == null) return pull;
