@@ -381,16 +381,36 @@ class _PestanaProgresoState extends State<PestanaProgreso> {
 
     // 1.36 H-B2 (136-570): el paso local→RPC cruza con
     // fundido por clave de fuente en vez de parpadear.
+    final piezasProgreso = _piezasProgreso(context);
     return RefrescoIron(
       onRefresh: _cargar,
       child: AnimatedSwitcher(
         duration: AppMovimiento.resuelta(context, AppMovimiento.corta),
-        child: ListView(
+        // 1.49 (A6c-03): ListView.builder con constructores
+        // por pieza — antes TODAS las tarjetas de medición
+        // visibles (20, 40, 60… sin tope al ir pulsando
+        // «Ver más») se construían en cada build aunque la
+        // pantalla enseñara seis. El contenido, el orden y
+        // la paginación de 20 en 20 son los de siempre; cada
+        // pieza nace solo cuando entra en el viewport.
+        child: ListView.builder(
         key: ValueKey(_fuente),
         padding: const EdgeInsets.all(AppEspacio.lg),
-        children: [
+        itemCount: piezasProgreso.length,
+        itemBuilder: (context, i) => piezasProgreso[i](),
+        ),
+      ),
+    );
+  }
+
+  /// Las piezas de la pestaña como constructores perezosos
+  /// (A6c-03): la lista se compone igual que antes, pero
+  /// cada widget se construye solo al pedírselo el
+  /// ListView.builder.
+  List<Widget Function()> _piezasProgreso(BuildContext context) {
+    return [
           if (_avisoSinConexion || _avisoFalloRefresco)
-            Padding(
+            () => Padding(
               padding: const EdgeInsets.only(bottom: AppEspacio.md),
               child: Text(
                 _avisoSinConexion
@@ -405,7 +425,7 @@ class _PestanaProgresoState extends State<PestanaProgreso> {
           if (_mediciones.isNotEmpty &&
               (PermisosEntrenador().canRecordMeasurements ||
                   AuthService().isOwner)) ...[
-            SizedBox(
+            () => SizedBox(
               width: double.infinity,
               child: ElevatedButton.icon(
                 icon: const Icon(Icons.add_rounded),
@@ -414,10 +434,10 @@ class _PestanaProgresoState extends State<PestanaProgreso> {
                     _mostrarFormulario(context, null),
               ),
             ),
-            const SizedBox(height: 16),
+            () => const SizedBox(height: 16),
           ],
           // Botón de plan nutricional
-          Card(
+          () => Card(
             child: ListTile(
               leading: const Icon(Icons.restaurant_menu_rounded,
                   color: AppColores.exito),
@@ -438,22 +458,15 @@ class _PestanaProgresoState extends State<PestanaProgreso> {
               },
             ),
           ),
-          const SizedBox(height: 16),
+          () => const SizedBox(height: 16),
 
-          // 1.48 (F3B-37): la métrica en dos capas —
-          // selector como tarjetas-resumen (nombre, último
-          // valor, fecha) y debajo el gráfico de la
-          // elegida, con su cabecera de último valor/fecha
-          // y su «Datos (n)» (en GraficoMetricaGestion).
-          // Solo entran las métricas con al menos 1 punto
-          // VÁLIDO de su serie (las puertas por serie de
-          // 136-564 y R5-M9-4 se conservan: el conteo es
-          // por puntos válidos, no por mediciones).
-          ..._bloqueMetricas(),
+          // 1.48 (F3B-37): la métrica en dos capas (ver
+          // _bloqueMetricas).
+          for (final w in _bloqueMetricas()) () => w,
 
           // Lista de mediciones
           if (_mediciones.isEmpty)
-            EstadoVacio(
+            () => EstadoVacio(
               icono: Icons.monitor_weight_rounded,
               titulo: 'Sin mediciones registradas',
               subtitulo: 'Registra la primera medición para '
@@ -466,13 +479,12 @@ class _PestanaProgresoState extends State<PestanaProgreso> {
               onAccion: () => _mostrarFormulario(context, null),
             )
           else ...[
-            ..._mediciones
-                .take(_visiblesProgreso)
-                .map((m) => _buildMedicionCard(m)),
+            for (final m in _mediciones.take(_visiblesProgreso))
+              () => _buildMedicionCard(m),
             // F2G-26: paginación real — «Ver más» trae las
             // siguientes 20 en vez de un corte contado en una nota.
             if (_mediciones.length > _visiblesProgreso) ...[
-              Padding(
+              () => Padding(
                 padding: const EdgeInsets.only(top: AppEspacio.sm),
                 child: Text(
                   'Mostrando las $_visiblesProgreso más recientes de '
@@ -482,7 +494,7 @@ class _PestanaProgresoState extends State<PestanaProgreso> {
                       color: AppColores.textoSecundario(context)),
                 ),
               ),
-              SizedBox(
+              () => SizedBox(
                 width: double.infinity,
                 child: TextButton(
                   onPressed: () => setState(
@@ -492,10 +504,7 @@ class _PestanaProgresoState extends State<PestanaProgreso> {
               ),
             ],
           ],
-        ],
-        ),
-      ),
-    );
+    ];
   }
 
   /// 1.48 (F3B-37): el bloque de métricas — el selector
