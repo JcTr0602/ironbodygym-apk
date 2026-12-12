@@ -163,7 +163,7 @@ class ActualizadorControlador {
   /// el parche no puede pasar del 75 % del APK (el
   /// servidor ya cortó en 70 %; esto es el cinturón).
   static bool parcheDentroDeUmbral(ParcheOferta parche, int tamanoApk) =>
-      parche.tamanoBytes * 4 <= tamanoApk * 3;
+      parche.dentroDeUmbral(tamanoApk);
 
   DescargadorActualizacion? _descargador;
   OfertaActualizacion? _oferta;

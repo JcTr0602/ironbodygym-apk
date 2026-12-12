@@ -122,6 +122,11 @@ class ParcheOferta {
   /// es válido mientras no cambie (§2.5).
   final String? etag;
 
+  /// A4A-12 (1.49): EL umbral de la vía ligera en un
+  /// solo sitio — el parche no puede pasar del 75 %
+  /// del APK. Textos y controlador llaman aquí.
+  bool dentroDeUmbral(int tamanoApk) => tamanoBytes * 4 <= tamanoApk * 3;
+
   const ParcheOferta({
     required this.desdeVersionCode,
     required this.desdeTamanoBytes,

@@ -56,7 +56,7 @@ bool esLigeraDisponible(
   final p = oferta.parche;
   if (p == null) return false;
   if (p.desdeVersionCode != versionCodeInstalado) return false;
-  if (p.tamanoBytes * 4 > oferta.tamanoBytes * 3) return false;
+  if (!p.dentroDeUmbral(oferta.tamanoBytes)) return false;
   final e = estadoLocal;
   if (e != null) {
     if (e.fase == FaseDescarga.lista) return false;
