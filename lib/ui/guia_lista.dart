@@ -719,34 +719,34 @@ class _GuiaScreenState extends State<GuiaScreen> {
     // 1.22 GY-02: subir al bucket público es solo del dueño.
     if (!AuthService().isOwner) return false;
     try {
-      final bytes = await _leerArchivo(local);
-      if (bytes == null) return false;
+      // A10-08·k: la foto sube en STREAMING desde el archivo
+      // (antes se cargaba entera en memoria con readAsBytes);
+      // misma URL, mismas cabeceras y mismos bytes.
+      final archivo = File(local);
       final token = AuthService().session?.accessToken ?? '';
-      final r = await http
-          .post(
-            Uri.parse('${AppConfig.supabaseUrl}/storage/v1/object/'
-                '${AppConfig.bucketGuia}/'
-                '${AppConfig.objetoImagenGuia(slug, revDestino)}'),
-            headers: {
-              'apikey': AppConfig.anonKey,
-              if (token.isNotEmpty) 'Authorization': 'Bearer $token',
-              'Content-Type': 'image/webp',
-              'x-upsert': 'true',
-            },
-            body: bytes,
-          )
-          .timeout(const Duration(seconds: 60));
+      final req = http.StreamedRequest(
+        'POST',
+        Uri.parse('${AppConfig.supabaseUrl}/storage/v1/object/'
+            '${AppConfig.bucketGuia}/'
+            '${AppConfig.objetoImagenGuia(slug, revDestino)}'),
+      );
+      req.headers['apikey'] = AppConfig.anonKey;
+      if (token.isNotEmpty) {
+        req.headers['Authorization'] = 'Bearer $token';
+      }
+      req.headers['Content-Type'] = 'image/webp';
+      req.headers['x-upsert'] = 'true';
+      req.contentLength = await archivo.length();
+      archivo.openRead().listen(
+        req.sink.add,
+        onError: req.sink.addError,
+        onDone: req.sink.close,
+      );
+      final r = await req.send().timeout(const Duration(seconds: 60));
+      await r.stream.drain<void>();
       return r.statusCode == 200 || r.statusCode == 201;
     } catch (_) {
       return false;
-    }
-  }
-
-  Future<List<int>?> _leerArchivo(String ruta) async {
-    try {
-      return await File(ruta).readAsBytes();
-    } catch (_) {
-      return null;
     }
   }
 
