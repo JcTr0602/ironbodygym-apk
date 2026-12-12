@@ -6855,23 +6855,29 @@ class LocalDb {
   Future<void> marcarAvisoWaContactado(
       int clienteId, String tipo, String fechaHabana) async {
     final d = await db;
-    await d.insert(
-      'avisos_wa_contactados',
-      {
-        'cliente_id': clienteId,
-        'tipo': tipo,
-        'fecha_habana': fechaHabana,
-        'contactado_en': isoHabana(ahoraHabana()),
-      },
-      conflictAlgorithm: ConflictAlgorithm.replace,
-    );
-    if (tiposAvisoVencimiento.contains(tipo)) {
-      final filas = await mirrorPorIds('clientes', [clienteId]);
-      if (filas.isNotEmpty) {
-        await marcarAvisado(clienteId,
-            pagadoHasta: filas.first['pagado_hasta'] as String?);
+    // 1.50 (A2-31·B): la fila de la Bandeja y el registro
+    // único (marcarAvisado) en UNA transacción — antes eran
+    // dos escrituras separadas y un corte entre ambas dejaba
+    // Bandeja y Listas discrepando.
+    await d.transaction((txn) async {
+      await txn.insert(
+        'avisos_wa_contactados',
+        {
+          'cliente_id': clienteId,
+          'tipo': tipo,
+          'fecha_habana': fechaHabana,
+          'contactado_en': isoHabana(ahoraHabana()),
+        },
+        conflictAlgorithm: ConflictAlgorithm.replace,
+      );
+      if (tiposAvisoVencimiento.contains(tipo)) {
+        final filas = await mirrorPorIds('clientes', [clienteId], txn: txn);
+        if (filas.isNotEmpty) {
+          await marcarAvisadoEn(txn, clienteId,
+              pagadoHasta: filas.first['pagado_hasta'] as String?);
+        }
       }
-    }
+    });
   }
 
   /// Desmarca un aviso contactado (el «deshacer» de la bandeja).
@@ -6882,14 +6888,17 @@ class LocalDb {
   Future<void> desmarcarAvisoWaContactado(
       int clienteId, String tipo, String fechaHabana) async {
     final d = await db;
-    await d.delete(
-      'avisos_wa_contactados',
-      where: 'cliente_id=? AND tipo=? AND fecha_habana=?',
-      whereArgs: [clienteId, tipo, fechaHabana],
-    );
-    if (tiposAvisoVencimiento.contains(tipo)) {
-      await desmarcarAvisado(clienteId);
-    }
+    // 1.50 (A2-31·B): el recorrido inverso, también atómico.
+    await d.transaction((txn) async {
+      await txn.delete(
+        'avisos_wa_contactados',
+        where: 'cliente_id=? AND tipo=? AND fecha_habana=?',
+        whereArgs: [clienteId, tipo, fechaHabana],
+      );
+      if (tiposAvisoVencimiento.contains(tipo)) {
+        await desmarcarAvisadoEn(txn, clienteId);
+      }
+    });
   }
 
   /// Contactados de un día (fecha Habana 'YYYY-MM-DD'): claves
@@ -12069,7 +12078,10 @@ class LocalDb {
   /// en el de noviembre, aunque nadie le hubiera escrito.
   /// Ahora, si renueva y su pagado_hasta cambia, la marca
   /// deja de valer sola (ver [idsAvisadosVigentes]).
-  Future<void> marcarAvisado(int clienteId,
+  /// 1.50 (A2-31·B): núcleo con ejecutor de [marcarAvisado]
+  /// para componer la marca dentro de la transacción de
+  /// [marcarAvisoWaContactado].
+  Future<void> marcarAvisadoEn(DatabaseExecutor txn, int clienteId,
       {required String? pagadoHasta}) async {
     final ahora = isoHabana(ahoraHabana()); // v1.3.4 (Argón)
     // F1B-12: meta y fila del índice van en UNA transacción
@@ -12096,20 +12108,24 @@ class LocalDb {
         : d == 0
             ? 'vence_hoy'
             : 'por_vencer';
-    final db_ = await db;
-    await db_.transaction((txn) async {
-      await setMetaEn(txn, 'avisado_$clienteId', '${pagadoHasta ?? ''}|$ahora');
-      await txn.insert(
-        'avisos_wa_contactados',
-        {
-          'cliente_id': clienteId,
-          'tipo': tipo,
-          'fecha_habana': hoy,
-          'contactado_en': ahora,
-        },
-        conflictAlgorithm: ConflictAlgorithm.replace,
-      );
-    });
+    await setMetaEn(txn, 'avisado_$clienteId', '${pagadoHasta ?? ''}|$ahora');
+    await txn.insert(
+      'avisos_wa_contactados',
+      {
+        'cliente_id': clienteId,
+        'tipo': tipo,
+        'fecha_habana': hoy,
+        'contactado_en': ahora,
+      },
+      conflictAlgorithm: ConflictAlgorithm.replace,
+    );
+  }
+
+  Future<void> marcarAvisado(int clienteId,
+      {required String? pagadoHasta}) async {
+    final d = await db;
+    await d.transaction((txn) =>
+        marcarAvisadoEn(txn, clienteId, pagadoHasta: pagadoHasta));
   }
 
   /// Desmarca el aviso (v1.1). Permite deshacer si fue un error.
@@ -12117,20 +12133,23 @@ class LocalDb {
   /// 1.36 (136-231): también retira las filas de vencimiento del
   /// índice por día — desmarcar en Listas devuelve al cliente a
   /// la Bandeja, no solo a la lista.
+  /// 1.50 (A2-31·B): núcleo con ejecutor de [desmarcarAvisado].
+  Future<void> desmarcarAvisadoEn(DatabaseExecutor txn, int clienteId) async {
+    await txn.delete('meta', where: 'k=?', whereArgs: ['avisado_$clienteId']);
+    await txn.delete(
+      'avisos_wa_contactados',
+      where: 'cliente_id=? AND tipo IN (?,?,?)',
+      whereArgs: [
+        clienteId,
+        ...tiposAvisoVencimiento,
+      ],
+    );
+  }
+
   Future<void> desmarcarAvisado(int clienteId) async {
     final d = await db;
     // F1B-12: el recorrido inverso, también en una transacción.
-    await d.transaction((txn) async {
-      await txn.delete('meta', where: 'k=?', whereArgs: ['avisado_$clienteId']);
-      await txn.delete(
-        'avisos_wa_contactados',
-        where: 'cliente_id=? AND tipo IN (?,?,?)',
-        whereArgs: [
-          clienteId,
-          ...tiposAvisoVencimiento,
-        ],
-      );
-    });
+    await d.transaction((txn) => desmarcarAvisadoEn(txn, clienteId));
   }
 
   /// Devuelve el timestamp de aviso, o null si no se ha avisado.
