@@ -305,6 +305,22 @@ class FranjaCuentaPrueba extends StatelessWidget {
   }
 }
 
+/// 1.50 (A7a-13): aislamiento por fuente de la carga de la
+/// portada. Cada lectura corre envuelta: si lanza, se
+/// registra y la ranura llega como null — la carga conserva
+/// la última cifra buena de ESA fuente (el patrón de las
+/// variantes «Seguro» que devuelven null) en vez de abortar
+/// la portada entera con `_falloCarga`. El camino feliz no
+/// cambia: con todo leído, ningún null aparece.
+Future<T?> fuenteAislada<T>(Future<T> fuente, String nombre) async {
+  try {
+    return await fuente;
+  } catch (e) {
+    AppLog.error('home', 'fuente_carga_fallo', d: '$nombre: $e');
+    return null;
+  }
+}
+
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
   @override
@@ -1565,15 +1581,27 @@ class _HomeScreenState extends State<HomeScreen>
       // compartirla cambiaría su semántica; clientesActivos()
       // como futuro tampoco, porque su resultado ES la foto y
       // aquí se deriva de la misma lectura sin releer.
-      final activosPre = await clientesActivos();
+      // 1.50 (A7a-13): la foto compartida también va aislada:
+      // si falla, llega null y cada lector lee la suya (el
+      // contrato de activosPre nullable de siempre).
+      final activosPre =
+          await fuenteAislada(clientesActivos(), 'clientesActivos');
       // Lecturas independientes en paralelo (no secuenciales).
+      // 1.50 (A7a-13): cada ranura va aislada con
+      // _fuenteAislada — un lanzamiento de UNA fuente ya no
+      // aborta la portada: su ranura llega null y el consumo
+      // conserva la última cifra buena de esa fuente.
       final res = await Future.wait([
-        vencenHoy(activosPre: activosPre), // 0
-        atrasados(masDe30: false, activosPre: activosPre), // 1
-        atrasados(masDe30: true, activosPre: activosPre), // 2
-        pendienteEntrega(_auth.telegramId), // 3
-        LocalDb.instance.countPendingOps(), // 4
-        SyncEngine.instance.detalle(), // 5
+        fuenteAislada(vencenHoy(activosPre: activosPre), 'vencenHoy'), // 0
+        fuenteAislada(atrasados(masDe30: false, activosPre: activosPre),
+            'atrasados'), // 1
+        fuenteAislada(atrasados(masDe30: true, activosPre: activosPre),
+            'atrasados30'), // 2
+        fuenteAislada(
+            pendienteEntrega(_auth.telegramId), 'pendienteEntrega'), // 3
+        fuenteAislada(
+            LocalDb.instance.countPendingOps(), 'countPendingOps'), // 4
+        fuenteAislada(SyncEngine.instance.detalle(), 'detalleSync'), // 5
         // 6: hueco retirado en la 1.39 (Hydrogen H-13,
         // adjudicado) — aquí corría actividadNoLeidas() en
         // cada carga y su resultado no se leía en ninguna
@@ -1583,30 +1611,38 @@ class _HomeScreenState extends State<HomeScreen>
         // se conserva para no mover los índices 7-23, como
         // los huecos 11 y 21.
         Future.value(0), // 6
-        PerfilService.instance.getNombreVisible(), // 7
-        cobradoHoyPorMetodo(), // 8
-        PerfilService.instance.getRecordatorioSync(), // 9
-        PerfilService.instance.getHorasAviso(), // 10
+        fuenteAislada(PerfilService.instance.getNombreVisible(),
+            'getNombreVisible'), // 7
+        fuenteAislada(cobradoHoyPorMetodo(), 'cobradoHoyPorMetodo'), // 8
+        fuenteAislada(PerfilService.instance.getRecordatorioSync(),
+            'getRecordatorioSync'), // 9
+        fuenteAislada(
+            PerfilService.instance.getHorasAviso(), 'getHorasAviso'), // 10
         // 11: hueco retirado en la 1.23 — aquí bajaba el feed de
         // actividad por actor para la alerta de «sin actividad
         // +12h», muerta desde la v1.3.3 (la sustituyó turnos sin
         // reporte) pero aún calculada en cada carga (H-05). El
         // hueco se conserva para no mover los índices 12-18.
         Future.value(<String, DateTime>{}), // 11
-        _auth.isOwner
-            ? pendienteRecoger(excluirTelegramId: _auth.telegramId)
-            : Future.value(0.0), // 12
-        cumpleanosProximos(dias: 0), // 13
-        _contarIncidenciasAbiertas(), // 14
+        fuenteAislada(
+            _auth.isOwner
+                ? pendienteRecoger(excluirTelegramId: _auth.telegramId)
+                : Future.value(0.0),
+            'pendienteRecoger'), // 12
+        fuenteAislada(
+            cumpleanosProximos(dias: 0), 'cumpleanosProximos'), // 13
+        _contarIncidenciasAbiertas(), // 14 (ya devuelve null en fallo)
         // v1.3.6 (Argón, diseño): contador del botón de WhatsApp.
-        _auth.isOwner
-            ? avisosWhatsappHoy().then((l) => l
-                // 1.25 T116 (F1-08): el contador promete
-                // «avisos de hoy»: fuera los recibos de pagos
-                // ya cobrados, que la lista también trae.
-                .where((a) => a['tipo'] != 'recibo')
-                .length)
-            : Future.value(0), // 15
+        fuenteAislada(
+            _auth.isOwner
+                ? avisosWhatsappHoy().then((l) => l
+                    // 1.25 T116 (F1-08): el contador promete
+                    // «avisos de hoy»: fuera los recibos de pagos
+                    // ya cobrados, que la lista también trae.
+                    .where((a) => a['tipo'] != 'recibo')
+                    .length)
+                : Future.value(0),
+            'avisosWhatsappHoy'), // 15
         // v1.4.0: Estadísticas Rápidas — clientes que pagaron el mes
         // (misma definición que la nómina: NominaCalc) y tarifa vigente.
         // 1.39 (Argón M1-03a): la variante SEGURA — un fallo
@@ -1615,25 +1651,33 @@ class _HomeScreenState extends State<HomeScreen>
         // la variante simple devuelve ante un error
         // (indistinguible del «nadie pagó» real).
         NominaCalc.clientesQuePagaronElMesSeguro(
-            hoyHabanaIso().substring(0, 7)), // 16
-        PerfilService.instance.getPagoEntrenador(), // 17
+            hoyHabanaIso().substring(0, 7)), // 16 (variante segura)
+        fuenteAislada(PerfilService.instance.getPagoEntrenador(),
+            'getPagoEntrenador'), // 17
         // post-1.15: neto a pagar a entrenadores (solo dueño;
         // null si no se pudo calcular: se conserva el anterior).
         _auth.isOwner
             ? totalNetoNominaMes(hoyHabanaIso().substring(0, 7))
-            : Future.value(null), // 18
+            : Future.value(null), // 18 (null ya tolerado: conserva)
         // 1.25 T07: el USD del pendiente según el rol.
-        _auth.isOwner
-            ? pendienteRecogerUsd(
-                excluirTelegramId: _auth.telegramId)
-            : pendienteEntregaUsd(_auth.telegramId), // 19
+        fuenteAislada(
+            _auth.isOwner
+                ? pendienteRecogerUsd(
+                    excluirTelegramId: _auth.telegramId)
+                : pendienteEntregaUsd(_auth.telegramId),
+            'pendienteUsd'), // 19
         // 1.25 T43: activos para el anillo «pagaron el mes».
         // 1.39 (G-F-06): sale de la foto compartida, sin releer.
         // 1.39 (Argón M1-05): el denominador sale del
         // universo COBRABLE de la foto (sin cuentas de
         // prueba ni Cuentas a la Casa), el mismo del que
         // puede salir el numerador — no el padrón crudo.
-        Future.value(conteoActivosCobrables(activosPre)), // 20
+        // 1.50 (A7a-13): sin foto compartida (su lectura
+        // falló) no hay denominador: la ranura llega null y
+        // se conserva el anterior.
+        activosPre != null
+            ? Future.value(conteoActivosCobrables(activosPre))
+            : Future<int?>.value(null), // 20
         // 1.25 T45: serie de 7 días para el mini-gráfico.
         // ARGON-138 P1-B1: la gráfica salió de la principal
         // (1.38) y el resultado se descartaba — pero la
@@ -1656,37 +1700,41 @@ class _HomeScreenState extends State<HomeScreen>
         // 1.36 H-C1 (136-331): marca de la op pendiente más
         // vieja — referencia del aviso de antigüedad cuando
         // nunca hubo un push que la ancle.
-        LocalDb.instance.creadaTsOpPendienteMasVieja(), // 23
+        fuenteAislada(LocalDb.instance.creadaTsOpPendienteMasVieja(),
+            'creadaTsOpPendienteMasVieja'), // 23
       ]);
       // Cliente protegido (2026-10-26, Protegido 2 H6): los
       // contadores de la principal no cuentan protegidos para un
       // no-dueño (esVistaProtegida ya es owner-safe: al dueño no
       // le quita nada). Se filtra aquí, en la vista, no en los
       // helpers de negocio, para no dejar al dueño sin alertas.
-      final v = (res[0] as List)
-          .where((c) => !esVistaProtegida(c as Map<String, dynamic>))
+      // 1.50 (A7a-13): las ranuras aisladas pueden llegar
+      // null (esa fuente falló): el consumo conserva la
+      // última cifra buena en el setState de abajo.
+      final v = (res[0] as List?)
+          ?.where((c) => !esVistaProtegida(c as Map<String, dynamic>))
           .toList();
-      final a = (res[1] as List)
-          .where((c) => !esVistaProtegida(c as Map<String, dynamic>))
+      final a = (res[1] as List?)
+          ?.where((c) => !esVistaProtegida(c as Map<String, dynamic>))
           .toList();
-      final a30 = (res[2] as List)
-          .where((c) => !esVistaProtegida(c as Map<String, dynamic>))
+      final a30 = (res[2] as List?)
+          ?.where((c) => !esVistaProtegida(c as Map<String, dynamic>))
           .toList();
-      final p = res[3] as double;
-      final porSubir = res[4] as int;
+      final p = res[3] as double?;
+      final porSubir = res[4] as int?;
       final det = res[5] as dynamic;
       final nombreVisible = res[7] as String?;
-      final cobrado = res[8] as Map<String, double>;
-      final quiereAviso = res[9] as bool;
-      final horasUmbral = res[10] as int;
-      final porRecoger = res[12] as double;
+      final cobrado = res[8] as Map<String, double>?;
+      final quiereAviso = res[9] as bool? ?? false;
+      final horasUmbral = res[10] as int?;
+      final porRecoger = res[12] as double?;
       // Cliente protegido (2026-10-26, Protegido 2 H6): igual que
       // los vencimientos, los cumpleaños de hoy no cuentan
       // protegidos para un no-dueño.
       // 1.38: tampoco cuentan las cuentas del entorno de
       // prueba (esClienteDePrueba, decisión de Jc 2026-11-20).
-      final cumple = (res[13] as List)
-          .where((c) =>
+      final cumple = (res[13] as List?)
+          ?.where((c) =>
               !esVistaProtegida(c as Map<String, dynamic>) &&
               !esClienteDePrueba(c))
           .toList();
@@ -1696,14 +1744,23 @@ class _HomeScreenState extends State<HomeScreen>
       // v1.3.3 (Argón): turnos de hoy sin reporte real (solo dueño).
       // Antes el chip usaba _entrenadoresSinSync, que mide inactividad
       // de +24h en el feed, no turnos sin reporte.
+      // 1.50 (A7a-13): también aislados — un fallo conserva
+      // la foto anterior de turnos sin reporte.
       final turnosSinRep = _auth.isOwner
-          ? await turnosSinReporte(
-              hoyHabanaIso()) // v1.3.4 (Argón): fecha de negocio en La Habana
+          ? await fuenteAislada(
+                  turnosSinReporte(
+                      hoyHabanaIso()), // v1.3.4 (Argón): fecha de negocio en La Habana
+                  'turnosSinReporte') ??
+              _turnosSinReporte
           : <String>[];
       // v1.6.0: recargar los descartes DURABLES del aviso (persisten
       // entre refrescos y reinicios; la detección no cambia).
       if (_auth.isOwner) {
-        await _cargarDescartesSinReporte(hoyHabanaIso());
+        try {
+          await _cargarDescartesSinReporte(hoyHabanaIso());
+        } catch (e) {
+          AppLog.error('home', 'descartes_sin_reporte_fallo', d: '$e');
+        }
       }
       // (La alerta de entrenadores sin actividad del feed se
       // retiró en la 1.23: llevaba muerta desde la v1.3.3 y era
@@ -1737,8 +1794,15 @@ class _HomeScreenState extends State<HomeScreen>
       // 1.35 (UI-23): la línea de contexto se compone con
       // la misma carga (para el dueño también: su turno
       // local es null y manda la resolución del espejo).
-      final lineaContexto = await _computarLineaContexto(turnoAct,
-          ajustesPre: ajustesCarga);
+      // 1.50 (A7a-13): aislada — un fallo conserva la línea
+      // anterior en vez de abortar la portada.
+      var lineaContexto = _lineaContexto;
+      try {
+        lineaContexto = await _computarLineaContexto(turnoAct,
+            ajustesPre: ajustesCarga);
+      } catch (e) {
+        AppLog.error('home', 'linea_contexto_fallo', d: '$e');
+      }
       // v1.3.3 (Argón): el entrenador ve SU cobrado (filtrado por él e
       // incluye su cola offline), no el global del gym (privacidad y
       // cuadre con MiTurnoScreen). El dueño sigue con el total global.
@@ -1753,9 +1817,18 @@ class _HomeScreenState extends State<HomeScreen>
           fechaCobro = '${turnoAct['fecha_turno']}';
         }
       }
+      // 1.50 (A7a-13): con la fuente caída (null) se
+      // conserva el cobrado anterior, no un cero fingido.
       final cobradoHoy = _auth.isOwner
-          ? (cobrado['efectivo'] ?? 0) + (cobrado['transferencia'] ?? 0)
-          : (await miTurnoHoy(_auth.telegramId, fecha: fechaCobro)).$1;
+          ? (cobrado != null
+              ? (cobrado['efectivo'] ?? 0) +
+                  (cobrado['transferencia'] ?? 0)
+              : _cobradoHoy)
+          : (await fuenteAislada(
+                      miTurnoHoy(_auth.telegramId, fecha: fechaCobro),
+                      'miTurnoHoy'))
+                  ?.$1 ??
+              _cobradoHoy;
       // Aviso "llevas +Xh sin subir" (item 10: horas configurables)
       String? aviso;
       // 1.36 H-C1 (136-331): la referencia ya no exige un
@@ -1763,9 +1836,13 @@ class _HomeScreenState extends State<HomeScreen>
       // vieja (res[23]); los pendientes sin ninguna marca
       // legible siguen sin aviso de horas (no se inventa).
       final refAviso = referenciaAntiguedadPendientes(
-          ultimaPush: det.ultimaPush as DateTime?,
+          ultimaPush: det?.ultimaPush as DateTime?,
           opMasVieja: res[23] as DateTime?);
-      if (quiereAviso && porSubir > 0 && refAviso != null) {
+      if (quiereAviso &&
+          porSubir != null &&
+          porSubir > 0 &&
+          horasUmbral != null &&
+          refAviso != null) {
         // H-05: diferencia entre instantes, en UTC (no el reloj
         // local crudo del teléfono).
         final horas = ahoraUtcReal().difference(refAviso).inHours;
@@ -1775,18 +1852,25 @@ class _HomeScreenState extends State<HomeScreen>
       }
       if (mounted) {
         setState(() {
-          _vencen = v.length;
-          _atras = a.length + a30.length;
-          _atras30 = a30.length;
-          _pendiente = p;
-          _porRecoger = porRecoger;
-          _pendienteUsd = res[19] as double;
-          if (_auth.isOwner) {
+          // 1.50 (A7a-13): ranura null = esa fuente falló y
+          // se conserva la última cifra buena.
+          if (v != null) _vencen = v.length;
+          if (a != null && a30 != null) {
+            _atras = a.length + a30.length;
+            _atras30 = a30.length;
+          }
+          if (p != null) _pendiente = p;
+          if (porRecoger != null) _porRecoger = porRecoger;
+          final pendienteUsdLeido = res[19] as double?;
+          if (pendienteUsdLeido != null) {
+            _pendienteUsd = pendienteUsdLeido;
+          }
+          if (_auth.isOwner && cobrado != null) {
             _cobradoHoyEf = cobrado['efectivo'] ?? 0;
             _cobradoHoyTr = cobrado['transferencia'] ?? 0;
           }
           _cobradoHoy = cobradoHoy;
-          _cumpleHoy = cumple.length;
+          if (cumple != null) _cumpleHoy = cumple.length;
           // 1.39 (Argón M1-03b): lectura fallida = se
           // conserva la última cifra buena y se marca la
           // fuente; jamás se asienta un 0 nacido de un error.
@@ -1796,7 +1880,8 @@ class _HomeScreenState extends State<HomeScreen>
           } else {
             _incidenciasSinVerificar = true;
           }
-          _avisosPendientes = res[15] as int;
+          final avisosLeidos = res[15] as int?;
+          if (avisosLeidos != null) _avisosPendientes = avisosLeidos;
           // 1.39 (Argón M1-03a): ídem con «pagaron el mes»
           // (res[16] Segura): null conserva y marca.
           final pagaronMesLeido = res[16] as int?;
@@ -1806,14 +1891,16 @@ class _HomeScreenState extends State<HomeScreen>
           } else {
             _pagaronMesSinLeer = true;
           }
-          _activosMes = res[20] as int;
+          final activosMesLeidos = res[20] as int?;
+          if (activosMesLeidos != null) _activosMes = activosMesLeidos;
           // res[21] era la serie de los últimos 7 días:
           // su gráfica salió de la principal por
           // decisión de Jc (1.38, 2026-11-20) y su
           // consulta murió con ella (ARGON-138 P1-B1):
           // el hueco del lote trae un valor vacío y su
           // resultado no se guarda ni se pinta.
-          _tarifaMes = res[17] as int;
+          final tarifaLeida = res[17] as int?;
+          if (tarifaLeida != null) _tarifaMes = tarifaLeida;
           // 1.39 (Hydrogen H-07, adjudicado): ídem con el
           // neto de nómina (res[18]): null conserva la
           // cifra anterior y MARCA la fuente sin leer —
