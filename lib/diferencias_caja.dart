@@ -97,6 +97,22 @@ class DiferenciasCajaService {
   /// como expediente provisional.
   Future<List<Map<String, dynamic>>> todas() async {
     final rows = await _db.allMirror('diferencias_caja');
+    // DIN2-1-14: el espejo ya confirma estos
+    // expedientes — sus lápidas locales se retiran
+    // (valor '' = sin lápida).
+    try {
+      for (final r in rows) {
+        final liqId = '${r['liquidacion_id'] ?? ''}';
+        if (liqId.isNotEmpty &&
+            await _db.getMeta('dif_tomb_abrir_$liqId') == '1') {
+          await _db.setMeta('dif_tomb_abrir_$liqId', '');
+        }
+        if ('${r['estado']}' == 'resuelta' &&
+            await _db.getMeta('dif_tomb_resolver_${r['id']}') == '1') {
+          await _db.setMeta('dif_tomb_resolver_${r['id']}', '');
+        }
+      }
+    } catch (_) {}
     // DIN2-1-13 (1.49): las liquidaciones locales (espejo y,
     // si aún no bajó, la op liquidar_caja en cola) para
     // derivar los datos del expediente provisional — la op
@@ -303,11 +319,25 @@ class DiferenciasCajaService {
         if (e is StateError) rethrow;
       }
     }
+    // DIN2-1-14 (1.49): lápida local de la intención —
+    // si una apertura anterior ya salió de la cola
+    // (ack) pero el espejo aún no la trae, la guarda de
+    // espejo+cola no la ve y se encolaría una segunda.
+    // La lápida vive hasta que el espejo confirma el
+    // expediente (la limpia todas()).
+    if (await _db.getMeta('dif_tomb_abrir_$liquidacionId') == '1') {
+      throw StateError(
+          'Esta liquidación ya tiene un expediente en '
+          'curso (esperando sincronizar).');
+    }
     await _queueYEmpujar('diferencia_abrir', {
       'liquidacion_id': liquidacionId,
       if (explicacion != null && explicacion.trim().isNotEmpty)
         'explicacion': explicacion.trim(),
     });
+    try {
+      await _db.setMeta('dif_tomb_abrir_$liquidacionId', '1');
+    } catch (_) {}
   }
 
   /// Resolver un expediente abierto con su clasificación
@@ -351,11 +381,20 @@ class DiferenciasCajaService {
         if (e is StateError) rethrow;
       }
     }
+    // DIN2-1-14: lápida simétrica de la resolución.
+    if (await _db.getMeta('dif_tomb_resolver_$expedienteId') == '1') {
+      throw StateError(
+          'Este expediente ya tiene una resolución en curso '
+          '(esperando sincronizar).');
+    }
     await _queueYEmpujar('diferencia_resolver', {
       'expediente_id': expedienteId,
       'resolucion': resolucion,
       if (nota != null && nota.trim().isNotEmpty)
         'resolucion_nota': nota.trim(),
     });
+    try {
+      await _db.setMeta('dif_tomb_resolver_$expedienteId', '1');
+    } catch (_) {}
   }
 }
