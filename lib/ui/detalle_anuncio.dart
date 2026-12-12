@@ -50,6 +50,36 @@ class DetalleAnuncioData {
   });
 }
 
+/// A10-11·l: la etiqueta visible de la categoría, en un
+/// solo sitio (la tarjeta del panel y este detalle la
+/// comparten).
+String etiquetaCategoriaAnuncio(String? categoria) {
+  return switch (categoria) {
+    'oferta' => 'Oferta',
+    'urgente' => 'Urgente',
+    _ => 'Aviso',
+  };
+}
+
+/// A10-11·l: el icono del botón (CTA) según su destino,
+/// compartido por la tarjeta y la previa del editor.
+IconData iconoCtaAnuncio(String? ctaTipo) {
+  return switch (ctaTipo) {
+    'whatsapp' => Icons.chat_rounded,
+    'web' => Icons.language_rounded,
+    _ => Icons.smartphone_rounded,
+  };
+}
+
+/// A10-11·l: el formato fecha/hora corto de los anuncios
+/// (d/m/a HH:mm), compartido por la ventana de la tarjeta
+/// y las fechas del editor.
+String fechaHoraCortaAnuncio(DateTime v) {
+  return '${v.day}/${v.month}/${v.year} '
+      '${v.hour.toString().padLeft(2, '0')}:'
+      '${v.minute.toString().padLeft(2, '0')}';
+}
+
 /// El detalle de un [AnuncioAdmin] del panel: la ventana
 /// la redacta el panel (su `_ventanaTexto`, la misma de
 /// la tarjeta) y aquí solo se recogen las filas que el
@@ -70,11 +100,7 @@ DetalleAnuncioData detalleDeAnuncioAdmin(
       if (a.categoria != null)
         (
           etiqueta: 'Categoría',
-          valor: switch (a.categoria) {
-            'oferta' => 'Oferta',
-            'urgente' => 'Urgente',
-            _ => 'Aviso',
-          },
+          valor: etiquetaCategoriaAnuncio(a.categoria),
         ),
       if (a.fijado) (etiqueta: 'Fijado', valor: 'Arriba del todo'),
       (

@@ -855,9 +855,7 @@ class _PanelAnunciosScreenState extends State<PanelAnunciosScreen> {
     String? fmt(String iso) {
       final h = _habanaDeIso(iso);
       if (h == null) return null;
-      return '${h.day}/${h.month}/${h.year} '
-          '${h.hour.toString().padLeft(2, '0')}:'
-          '${h.minute.toString().padLeft(2, '0')}';
+      return fechaHoraCortaAnuncio(h);
     }
 
     if (a.desde == null && a.hasta == null) {
@@ -1122,11 +1120,7 @@ class _PanelAnunciosScreenState extends State<PanelAnunciosScreen> {
                       significado: SignificadoChip.info),
                 if (a.categoria != null)
                   ChipEstado.semantico(
-                    texto: switch (a.categoria) {
-                      'oferta' => 'Oferta',
-                      'urgente' => 'Urgente',
-                      _ => 'Aviso',
-                    },
+                    texto: etiquetaCategoriaAnuncio(a.categoria),
                     significado: switch (a.categoria) {
                       'oferta' => SignificadoChip.exito,
                       'urgente' => SignificadoChip.error,
@@ -1195,14 +1189,7 @@ class _PanelAnunciosScreenState extends State<PanelAnunciosScreen> {
               child: IgnorePointer(
                 child: OutlinedButton.icon(
                   onPressed: () {},
-                  icon: Icon(
-                    switch (a.ctaTipo) {
-                      'whatsapp' => Icons.chat_rounded,
-                      'web' => Icons.language_rounded,
-                      _ => Icons.smartphone_rounded,
-                    },
-                    size: 18,
-                  ),
+                  icon: Icon(iconoCtaAnuncio(a.ctaTipo), size: 18),
                   label: Text(a.ctaTexto!),
                 ),
               ),
@@ -1699,9 +1686,7 @@ class _DialogoEditorAnuncioState extends State<_DialogoEditorAnuncio> {
 
   String _fechaTexto(DateTime? v) {
     if (v == null) return 'Sin fecha';
-    return '${v.day}/${v.month}/${v.year} '
-        '${v.hour.toString().padLeft(2, '0')}:'
-        '${v.minute.toString().padLeft(2, '0')}';
+    return fechaHoraCortaAnuncio(v);
   }
 
   Future<void> _enviar() async {
@@ -2025,14 +2010,8 @@ class _DialogoEditorAnuncioState extends State<_DialogoEditorAnuncio> {
                         IgnorePointer(
                           child: OutlinedButton.icon(
                             onPressed: () {},
-                            icon: Icon(
-                              switch (_ctaTipo) {
-                                'whatsapp' => Icons.chat_rounded,
-                                'web' => Icons.language_rounded,
-                                _ => Icons.smartphone_rounded,
-                              },
-                              size: 18,
-                            ),
+                            icon: Icon(iconoCtaAnuncio(_ctaTipo),
+                                size: 18),
                             label: Text(_ctaTextoCtrl.text.trim()),
                           ),
                         ),
