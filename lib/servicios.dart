@@ -592,8 +592,22 @@ bool pareceDuplicadaVentaMultiple(
 Map<String, dynamic> _payloadDeOp(Map<String, dynamic> op) {
   try {
     final p = jsonDecode(op['payload'] as String);
-    return p is Map<String, dynamic> ? p : <String, dynamic>{};
-  } catch (_) {
+    if (p is Map<String, dynamic>) return p;
+    // 1.49 DIN2-4-26 (b): un payload ilegible ya no se traga en
+    // silencio como «1 unidad a 0» en los cuadres: queda
+    // bitácora con la identidad de la op para poder rastrearla.
+    developer.log(
+      'payload de op ilegible (no es un mapa JSON)',
+      name: 'servicios.payloadDeOp',
+      error: 'op_uuid=${op['op_uuid']} tipo=${op['tipo']}',
+    );
+    return <String, dynamic>{};
+  } catch (e) {
+    developer.log(
+      'payload de op ilegible (JSON no decodifica)',
+      name: 'servicios.payloadDeOp',
+      error: 'op_uuid=${op['op_uuid']} tipo=${op['tipo']}: $e',
+    );
     return <String, dynamic>{};
   }
 }
