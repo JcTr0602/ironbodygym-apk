@@ -1,6 +1,8 @@
 /// 1.50 · Oleada 2C — piezas A3d de fotos_foreground.
 /// A3d-08: el sello `bateria_exencion_pedida` solo se
 /// escribe tras el éxito de pedir la exención.
+/// A3d-09: la rama de debounce marca el reintento.
+/// A3d-10: en pausa el reintento no se reprograma.
 /// (Contratos de fuente + funciones puras: el archivo
 /// habla con el canal de plataforma del FGS, que no se
 /// ejercita en el arnés; es el patrón de delta_1242_test.)
@@ -8,7 +10,9 @@ library;
 
 import 'dart:io';
 
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:ironbody_gym/fotos_foreground.dart';
 
 String get _src =>
     File('lib/fotos_foreground.dart').readAsStringSync();
@@ -59,5 +63,50 @@ void main() {
     expect(
         '_reintentoArranquePendiente = true;'.allMatches(c).length,
         greaterThanOrEqualTo(3));
+  });
+
+  group('A3d-10 · reintentoArranqueDebeProgramarse', () {
+    test('en pausa o inactiva NO se programa (fuera el sondeo '
+        'de 450 ms)', () {
+      expect(
+          reintentoArranqueDebeProgramarse(
+              pendiente: true, estado: AppLifecycleState.paused),
+          isFalse);
+      expect(
+          reintentoArranqueDebeProgramarse(
+              pendiente: true,
+              estado: AppLifecycleState.inactive),
+          isFalse);
+      expect(
+          reintentoArranqueDebeProgramarse(
+              pendiente: true,
+              estado: AppLifecycleState.detached),
+          isFalse);
+    });
+
+    test('en resumed (o sin estado) SÍ, y sin pendiente nunca',
+        () {
+      expect(
+          reintentoArranqueDebeProgramarse(
+              pendiente: true,
+              estado: AppLifecycleState.resumed),
+          isTrue);
+      expect(
+          reintentoArranqueDebeProgramarse(
+              pendiente: true, estado: null),
+          isTrue);
+      expect(
+          reintentoArranqueDebeProgramarse(
+              pendiente: false,
+              estado: AppLifecycleState.resumed),
+          isFalse);
+    });
+
+    test('contrato: el finally consulta la decisión pura', () {
+      final c = _cuerpo(_src, 'iniciarSubidaFotosForeground() async',
+          'Future<bool> detenerSubidaFotosForeground');
+      expect(c.contains('reintentoArranqueDebeProgramarse('),
+          isTrue);
+    });
   });
 }

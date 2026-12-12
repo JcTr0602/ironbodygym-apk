@@ -66,6 +66,23 @@ DateTime? _ultimoIntentoArranqueFgs;
 /// del intento en curso dispara al liberarse.
 bool _reintentoArranquePendiente = false;
 
+/// 1.50 (A3d-10): ¿el reintento pendiente se programa AHORA?
+/// En pausa NO: antes, la rama de pausa marcaba el
+/// reintento y el finally lo reprogramaba a los 450 ms; el
+/// nuevo intento volvía a marcar y reprogramar — sondeo
+/// indefinido cada 450 ms mientras la app siguiera pausada.
+/// En pausa el pendiente queda marcado, sin temporizador, y
+/// lo recoge el próximo arranque en primer plano (la vuelta
+/// a resumed dispara push y con él este arranque). Sin
+/// estado conocido (null, isolates de fondo) se programa
+/// como siempre. PURO, testeable.
+bool reintentoArranqueDebeProgramarse({
+  required bool pendiente,
+  required AppLifecycleState? estado,
+}) =>
+    pendiente &&
+    (estado == null || estado == AppLifecycleState.resumed);
+
 /// 1.49 S-A3 (A3d-06): el userId de la sesión, tolerante a
 /// AuthService aún no listo — la extracción con try/catch se
 /// repetía en el arranque, en el aviso del cortacircuitos y
@@ -189,7 +206,12 @@ Future<void> iniciarSubidaFotosForeground() async {
     _arrancandoFgs = false;
     // F1E-19: el reintento pendiente se dispara una vez,
     // pasado el debounce, sin bloquear a este llamador.
-    if (_reintentoArranquePendiente) {
+    // A3d-10: solo si procede programarlo AHORA — en pausa
+    // el pendiente queda marcado y sin temporizador (fuera
+    // el sondeo de 450 ms en segundo plano).
+    if (reintentoArranqueDebeProgramarse(
+        pendiente: _reintentoArranquePendiente,
+        estado: WidgetsBinding.instance.lifecycleState)) {
       _reintentoArranquePendiente = false;
       Future<void>.delayed(
         const Duration(milliseconds: 450),
