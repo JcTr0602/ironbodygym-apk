@@ -169,6 +169,12 @@ class _InscribirScreenState extends State<InscribirScreen> {
   // un payload DISTINTO (el usuario corrigió los datos tras
   // el fallo) nace un intento nuevo. Al completar, se limpia.
   String? _opUuidIntento;
+
+  // 1.50 (A6d-25): el Future de la restauración del intento
+  // — el guardado lo ESPERA antes de generar un uuid nuevo:
+  // sin esto, un guardado rápido pisaba el intento en curso
+  // que la restauración aún no había traído.
+  Future<void>? _restauracionIntento;
   String? _payloadIntentoJson;
   bool _opIntentoEncolada = false;
   String? _opUuidCasaIntento;
@@ -251,7 +257,7 @@ class _InscribirScreenState extends State<InscribirScreen> {
     // persistido (si la app murió o la pantalla se cerró con
     // un intento a medias, el reintento continúa ESE intento
     // con su mismo uuid en vez de nacer otro alta).
-    _restaurarIntentoInscripcion();
+    _restauracionIntento = _restaurarIntentoInscripcion();
     // 1.25 T61 + SL-3 (G02-1): la barra de pasos y el resumen
     // en vivo (T60) se refrescan al teclear nombre/teléfono/
     // días/monto. 1.49 (A6d-01): ya NO con un setState global
@@ -632,8 +638,10 @@ class _InscribirScreenState extends State<InscribirScreen> {
         _payloadCasaIntentoJson = intentoCasa.payloadJson;
         _opCasaEncolada = intentoCasa.encolada;
       }
-    } catch (_) {
-      // Sin intento legible se empieza de cero, como siempre.
+    } catch (e) {
+      // Sin intento legible se empieza de cero, como
+      // siempre — pero el fallo ya no es mudo (A6d-25).
+      AppLog.error('inscribir', 'restaurar_intento_fallo', d: '$e');
     }
   }
 
@@ -1097,6 +1105,12 @@ class _InscribirScreenState extends State<InscribirScreen> {
       // a la app; se restaura en initState).
       final payloadIntentoJson = jsonEncode(payload);
       var payloadCorregidoTrasEncolar = false;
+      // 1.50 (A6d-25): la restauración se ESPERA antes de
+      // decidir el uuid — si aún volaba, _opUuidIntento
+      // parecía null y nacía un intento nuevo pisando el
+      // persistido.
+      await _restauracionIntento;
+      if (!mounted) return;
       if (_opUuidIntento == null) {
         _opUuidIntento = const Uuid().v4();
         _payloadIntentoJson = payloadIntentoJson;
