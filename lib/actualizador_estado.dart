@@ -189,6 +189,7 @@ class EstadoDescarga {
     bool limpiarMotivoPausa = false,
     String? notas,
     String? versionNombre,
+    bool limpiarTramoParche = false,
   }) {
     return EstadoDescarga(
       releaseId: releaseId,
@@ -203,11 +204,16 @@ class EstadoDescarga {
       ultimoError: limpiarError ? null : (ultimoError ?? this.ultimoError),
       actualizadoEn: actualizadoEn ?? this.actualizadoEn,
       via: via ?? this.via,
-      parcheSha256: parcheSha256 ?? this.parcheSha256,
-      parcheSizeBytes: parcheSizeBytes ?? this.parcheSizeBytes,
-      parcheDownloadedBytes:
-          parcheDownloadedBytes ?? this.parcheDownloadedBytes,
-      parcheEtag: parcheEtag ?? this.parcheEtag,
+      parcheSha256: limpiarTramoParche
+          ? null
+          : (parcheSha256 ?? this.parcheSha256),
+      parcheSizeBytes:
+          limpiarTramoParche ? 0 : (parcheSizeBytes ?? this.parcheSizeBytes),
+      parcheDownloadedBytes: limpiarTramoParche
+          ? 0
+          : (parcheDownloadedBytes ?? this.parcheDownloadedBytes),
+      parcheEtag:
+          limpiarTramoParche ? null : (parcheEtag ?? this.parcheEtag),
       parcheDescartadoSha256: limpiarDescarteParche
           ? null
           : (parcheDescartadoSha256 ?? this.parcheDescartadoSha256),
@@ -247,28 +253,12 @@ class EstadoDescarga {
   /// o al decidir la vía): los campos de la vía completa
   /// no se tocan. Se construye directo (copyWith no
   /// limpia nulos por diseño).
-  EstadoDescarga sinTramoParche() {
-    return EstadoDescarga(
-      releaseId: releaseId,
-      versionCode: versionCode,
-      objectEtag: objectEtag,
-      sizeBytes: sizeBytes,
-      downloadedBytes: downloadedBytes,
-      sha256: sha256,
-      fase: fase,
-      wifiOnly: wifiOnly,
-      intentos: intentos,
-      ultimoError: ultimoError,
-      actualizadoEn: actualizadoEn,
-      via: via,
-      parcheDescartadoSha256: parcheDescartadoSha256,
-      intentosAplicacion: intentosAplicacion,
-      motivoNoLigera: motivoNoLigera,
-      motivoPausa: motivoPausa,
-      notas: notas,
-      versionNombre: versionNombre,
-    );
-  }
+  EstadoDescarga sinTramoParche() =>
+      // A4A-19 (1.49): vía copyWith con la limpieza del
+      // tramo — antes se reconstruía a mano campo a
+      // campo y un campo nuevo podía perderse en
+      // silencio (antecedente F1F-01).
+      copyWith(limpiarTramoParche: true);
 
   /// ¿Este estado describe a ESTA oferta? Si la release,
   /// el hash o el ETag difieren, el parcial no es válido

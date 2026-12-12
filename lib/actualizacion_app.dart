@@ -462,6 +462,29 @@ class OfertaActualizacion {
     );
   }
 
+  /// A4A-19 (1.49): la misma oferta con otro parche —
+  /// el ÚNICO sitio que reconstruye la oferta campo a
+  /// campo para cambiar el tramo (la renovación lo usa
+  /// en vez de repetir la lista entera).
+  OfertaActualizacion conParche(ParcheOferta? nuevoParche) {
+    return OfertaActualizacion(
+      releaseId: releaseId,
+      version: version,
+      versionCode: versionCode,
+      tamanoBytes: tamanoBytes,
+      sha256: sha256,
+      esObligatoria: esObligatoria,
+      urlDescarga: urlDescarga,
+      urlExpiraEn: urlExpiraEn,
+      etag: etag,
+      paquete: paquete,
+      certificadoSha256: certificadoSha256,
+      estadoRelease: estadoRelease,
+      parche: nuevoParche,
+      notes: notes,
+    );
+  }
+
   /// DELTA (§2.1): la renovación trata la URL del parche
   /// como la principal — se renuevan JUNTAS en la misma
   /// operación ligera del servidor (§1.4). Cualquier lado
@@ -480,23 +503,8 @@ class OfertaActualizacion {
     }
     final p = base.parche;
     if (p != null && urlParche != null) {
-      base = OfertaActualizacion(
-        releaseId: base.releaseId,
-        version: base.version,
-        versionCode: base.versionCode,
-        tamanoBytes: base.tamanoBytes,
-        sha256: base.sha256,
-        esObligatoria: base.esObligatoria,
-        urlDescarga: base.urlDescarga,
-        urlExpiraEn: base.urlExpiraEn,
-        etag: base.etag,
-        paquete: base.paquete,
-        certificadoSha256: base.certificadoSha256,
-        estadoRelease: base.estadoRelease,
-        parche: p.conUrl(urlParche,
-            expiraEn: expiraParcheEn, etag: etagParche),
-        notes: base.notes,
-      );
+      base = base.conParche(
+          p.conUrl(urlParche, expiraEn: expiraParcheEn, etag: etagParche));
     }
     return base;
   }
