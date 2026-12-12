@@ -3821,59 +3821,6 @@ class _ColaScreenState extends State<ColaScreen> {
     );
   }
 
-  /// Muestra el detalle de las fotos con error permanente.
-  Future<void> _verFallosFotos(BuildContext context) async {
-    List<Map<String, dynamic>> fallos = [];
-    try {
-      final db = await LocalDb.instance.db;
-      fallos = await db.query(
-        'fotos_cola',
-        columns: ['id', 'tipo', 'intentos', 'ultimo_error', 'actualizado_en'],
-        where: "estado = 'error'",
-        orderBy: 'actualizado_en DESC',
-        limit: 20,
-      );
-    } catch (_) {}
-    if (!context.mounted) return;
-    await showDialog(
-      context: context,
-      builder: (ctx) => DialogoApp(
-        titulo: 'Fotos con error',
-        iconoTitulo: Icons.error_outline_rounded,
-        contenido: fallos.isEmpty
-            ? const Text('No hay fotos con error.')
-            // UI136-11: hasta 20 filas ruedan en una zona
-            // acotada — la Column sin scroll desbordaba el
-            // diálogo en pantallas bajas.
-            : ConstrainedBox(
-                constraints: const BoxConstraints(maxHeight: 400),
-                child: SingleChildScrollView(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      for (final f in fallos)
-                        ListTile(
-                          dense: true,
-                          leading: const Icon(Icons.photo_rounded,
-                              color: AppColores.error),
-                          title: Text('Foto ${f['id']} (${f['tipo']}) — '
-                              '${f['intentos']} intentos'),
-                          subtitle: Text(
-                            // 1.35 (SP-08): también aquí se
-                            // pinta la frase por clase, no el
-                            // crudo.
-                            fraseErrorFoto(f['ultimo_error'] as String?),
-                            style: AppTexto.metadato,
-                          ),
-                        ),
-                    ],
-                  ),
-                ),
-              ),
-      ),
-    );
-  }
-
   /// Muestra el detalle completo de una operación al tocarla.
   Future<void> _reenviar(Map<String, dynamic> op) async {
     final uuid = op['op_uuid'] as String;
