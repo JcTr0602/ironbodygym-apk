@@ -149,10 +149,34 @@ class _SeccionCongelacionFichaState
   bool _errorCarga = false;
   bool _actuando = false;
 
+  // 1.50 (A6b-19): generación de carga de la sección — una
+  // respuesta del cliente anterior no pinta sobre el nuevo.
+  int _cargaGen = 0;
+
   @override
   void initState() {
     super.initState();
     _cargar();
+  }
+
+  // 1.50 (A6b-19): si el padre reutiliza el hueco para OTRO
+  // cliente, la sección se resetea ENTERA y recarga: sin esto,
+  // «Cerrar ahora» podía actuar sobre la pausa del cliente
+  // anterior (patrón de foto_personal_ficha.dart).
+  @override
+  void didUpdateWidget(SeccionCongelacionFicha oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.clienteId != widget.clienteId) {
+      _cargaGen++;
+      _pendiente = null;
+      _aprobada = null;
+      _materializada = null;
+      _vigenteStaff = null;
+      _errorCarga = false;
+      _actuando = false;
+      _cargandoCongelacion = true;
+      _cargar();
+    }
   }
 
   Future<void> _cargar() async {
@@ -165,10 +189,16 @@ class _SeccionCongelacionFichaState
   }
 
   Future<void> _cargarInterno() async {
+    // 1.50 (A6b-19): cliente y generación capturados al
+    // arrancar; la respuesta vieja se descarta.
+    final gen = ++_cargaGen;
+    final idCarga = widget.clienteId;
+    bool vigente() =>
+        mounted && gen == _cargaGen && widget.clienteId == idCarga;
     if (AuthService().isOwner) {
       final r = await CongelacionesService.instance
           .deClienteTri(widget.clienteId);
-      if (!mounted) return;
+      if (!vigente()) return;
       if (!r.ok) {
         setState(() => _errorCarga = true);
         return;
@@ -203,7 +233,7 @@ class _SeccionCongelacionFichaState
     } else {
       final r = await CongelacionesService.instance
           .vigenteStaffTri(widget.clienteId);
-      if (!mounted) return;
+      if (!vigente()) return;
       setState(() {
         _errorCarga = !r.ok;
         _vigenteStaff = r.datos;
