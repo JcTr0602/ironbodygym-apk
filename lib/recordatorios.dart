@@ -234,17 +234,10 @@ class RecordatoriosService {
 
   /// Activa/desactiva. Solo el dueño toca los de otros.
   Future<void> cambiarActiva(String id, bool activa) async {
-    final configs = await LocalDb.instance.listarRecordatorios();
-    final cfg = configs.firstWhere((c) => c['id'] == id, orElse: () => {});
-    if (cfg.isEmpty) throw Exception('Recordatorio no encontrado');
-    if ('${cfg['alcance']}' != 'solo_mio' && !_soyDueno) {
-      throw Exception('Solo el dueño puede activar recordatorios de otros');
-    }
-    if ('${cfg['alcance']}' == 'solo_mio' &&
-        cfg['creado_por'] != _yo &&
-        !_soyDueno) {
-      throw Exception('Ese recordatorio no es tuyo');
-    }
+    // A10-14·b: fuera la prelectura + guarda externa —
+    // _validarRolSobreFila, dentro de la transacción y
+    // sobre la fila releída, es la única autoridad y
+    // produce los mismos textos.
     // Panel 9/10 (Luna): guardar y encolar en UNA transacción. Dos
     // pasos separados dejaban el cambio local sin op si la app se
     // cerraba entre ambos (el servidor nunca se enteraba).
@@ -253,8 +246,8 @@ class RecordatoriosService {
     // la lectura de fuera: un pull entre la lectura y la
     // escritura dejaba el payload de la op con los campos
     // viejos de las demás columnas, pisando lo recién bajado).
-    // Los guardas de permiso de arriba siguen usando la lectura
-    // externa; la fila de la transacción manda para el contenido.
+    // La guarda de permiso vive dentro, sobre la fila
+    // releída (A10-14·b).
     final d = await LocalDb.instance.db;
     await d.transaction((txn) async {
       final filas = await txn.query('recordatorio_config',
@@ -295,17 +288,7 @@ class RecordatoriosService {
   /// (reanudar ahora). Mismos guardas de rol que
   /// [cambiarActiva] y mismo patrón de transacción.
   Future<void> pausarHasta(String id, String? hastaIso) async {
-    final configs = await LocalDb.instance.listarRecordatorios();
-    final cfg = configs.firstWhere((c) => c['id'] == id, orElse: () => {});
-    if (cfg.isEmpty) throw Exception('Recordatorio no encontrado');
-    if ('${cfg['alcance']}' != 'solo_mio' && !_soyDueno) {
-      throw Exception('Solo el dueño puede pausar recordatorios de otros');
-    }
-    if ('${cfg['alcance']}' == 'solo_mio' &&
-        cfg['creado_por'] != _yo &&
-        !_soyDueno) {
-      throw Exception('Ese recordatorio no es tuyo');
-    }
+    // A10-14·b: sin prelectura externa (ver cambiarActiva).
     final d = await LocalDb.instance.db;
     await d.transaction((txn) async {
       final filas = await txn.query('recordatorio_config',
@@ -333,23 +316,9 @@ class RecordatoriosService {
   }
 
   Future<void> eliminar(String id) async {
-    final configs = await LocalDb.instance.listarRecordatorios();
-    final cfg = configs.firstWhere((c) => c['id'] == id, orElse: () => {});
-    if (cfg.isNotEmpty &&
-        '${cfg['alcance']}' != 'solo_mio' &&
-        !_soyDueno) {
-      throw Exception('Solo el dueño puede eliminar recordatorios de otros');
-    }
-    // Corrección panel 1.11 (MEDIO): mismo bloqueo que
-    // cambiarActiva para los «solo_mio» ajenos. Antes el borrado
-    // local pasaba (el servidor lo rechazaba y el próximo pull lo
-    // devolvía, pero la pantalla engañaba en el medio).
-    if (cfg.isNotEmpty &&
-        '${cfg['alcance']}' == 'solo_mio' &&
-        cfg['creado_por'] != _yo &&
-        !_soyDueno) {
-      throw Exception('Ese recordatorio no es tuyo');
-    }
+    // A10-14·b: sin prelectura externa (ver cambiarActiva);
+    // la guarda transaccional cubre también el «solo_mio»
+    // ajeno del panel 1.11.
     // 1.22 R-6: borrado + op en UNA transacción, como
     // crear/cambiarActiva (panel 9/10): dos pasos separados
     // dejaban la config borrada local sin op si la app se
@@ -398,6 +367,24 @@ class RecordatoriosService {
     // consulta por cliente×config en cada pasada).
     final disparosHoy =
         await LocalDb.instance.disparosRecordatoriosDelDia(hoy);
+    // A10-04·b: los filtros POR CLIENTE (eliminado, estado,
+    // protegida, prueba, Casa) se evalúan UNA vez por
+    // cliente — antes se repetían por cada pareja
+    // config×cliente.
+    final clientesElegibles = <({Map<String, dynamic> c, int cid, bool esCasa})>[];
+    for (final c in clientes) {
+      final cid = (c['id'] as num?)?.toInt();
+      if (cid == null) continue;
+      if (c['eliminado'] == true ||
+          c['eliminado'] == 1 ||
+          esClienteEliminado(c) ||
+          (c['estado'] ?? 'activo') != 'activo') {
+        continue;
+      }
+      if (esVistaProtegida(c, esDueno: _soyDueno)) continue;
+      if (esClienteDePrueba(c)) continue;
+      clientesElegibles.add((c: c, cid: cid, esCasa: esCuentaCasa(c)));
+    }
     final out = <RecordatorioDebido>[];
     for (final cfg in configs) {
       if ((cfg['activa'] as num?)?.toInt() != 1) continue;
@@ -455,34 +442,16 @@ class RecordatoriosService {
         continue;
       }
       // cumpleanos / vencimiento: un debido por cliente.
-      for (final c in clientes) {
-        final cid = (c['id'] as num?)?.toInt();
-        if (cid == null) continue;
-        // Argón #10-2: ni eliminados ni protegidos generan avisos
-        // para entrenadores (para el dueño esVistaProtegida es
-        // false y los sigue viendo todos).
-        // Eliminado por cualquiera de las dos señales: el espejo
-        // puede traer 'eliminado' (siembra/tests) o estado
-        // 'eliminado'/distinto de 'activo' (producción). Solo una
-        // de ellas dejaba fuera al cliente 104 del test #10.
-        if (c['eliminado'] == true ||
-            c['eliminado'] == 1 ||
-            esClienteEliminado(c) ||
-            (c['estado'] ?? 'activo') != 'activo') {
-          continue;
-        }
-        if (esVistaProtegida(c, esDueno: _soyDueno)) continue;
-        // 1.38 Yunque C-H1: cuentas de prueba del banco
-        // (esClienteDePrueba, decisión de Jc 2026-11-20) fuera
-        // de TODOS los avisos — era la única bandeja sin el
-        // filtro (pantalla «Mis avisos» y notificaciones
-        // nativas comparten esta fuente, debidosHoy).
-        if (esClienteDePrueba(c)) continue;
+      // Los filtros por cliente (Argón #10-2 eliminados y
+      // protegidos, Yunque C-H1 prueba) ya corrieron una
+      // sola vez al construir clientesElegibles (A10-04·b).
+      for (final e in clientesElegibles) {
+        final c = e.c;
+        final cid = e.cid;
         // 1.22 R-4: Cuenta a la Casa no paga mensualidad ni
-        // vence: fuera de la rama de vencimiento (conserva su
-        // pagado_hasta y generaba avisos falsos de «vence
-        // pronto»). Su cumpleaños SÍ sigue avisando.
-        if (tipo == 'vencimiento' && esCuentaCasa(c)) continue;
+        // vence: fuera de la rama de vencimiento. Su
+        // cumpleaños SÍ sigue avisando.
+        if (tipo == 'vencimiento' && e.esCasa) continue;
         final target = 'cliente:$cid';
         bool aplica = false;
         if (tipo == 'cumpleanos') {

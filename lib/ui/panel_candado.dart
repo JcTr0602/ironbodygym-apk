@@ -667,13 +667,11 @@ class _PanelCandadoScreenState extends State<PanelCandadoScreen> {
         // rechazaba el servidor en silencio tras el «Candado
         // aplicado». Sin derivación posible (alcance «app»),
         // manda el selector.
-        'app': _alcance == 'global'
-            ? 'ambas'
-            : (appForzadaCandado(
-                    alcance: _alcance,
-                    rol: _rol,
-                    personaTipo: _personaTipo) ??
-                _app),
+        // A10-10·h: la MISMA appEfectiva que resumió la
+        // confirmación — antes se derivaba otra vez aquí y
+        // una divergencia haría diferir lo enviado de lo
+        // confirmado.
+        'app': appEfectiva,
         if (objetivo != null) 'objetivo': objetivo,
         if (tipoObj != null) 'tipo_objetivo': tipoObj,
         if (mensaje.isNotEmpty) 'mensaje': mensaje,

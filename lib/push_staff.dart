@@ -207,11 +207,26 @@ class PushRegistroStaff {
     try {
       final identidad = await _identidad();
       if (identidad == null) return false;
+      return await _registrarConIdentidad(identidad);
+    } catch (_) {
+      // RPC aún no desplegada (PGRST202), red caída o
+      // canal nativo ausente: el push nunca rompe el
+      // arranque ni el login.
+      return false;
+    }
+  }
+
+  /// El registro con la identidad YA recogida (A10-10·b):
+  /// reintentarRegistroSiPendiente la reutiliza en vez de
+  /// volver a pedir identidad y GMS al nativo.
+  Future<bool> _registrarConIdentidad(IdentidadPush identidad,
+      {bool? gmsConocido}) async {
+    try {
       // Crashlytics: el usuario es la instalación,
       // jamás un dato de la cuenta del staff.
       await CrashReport.fijarUsuario(identidad.installationId);
       final permiso = await _permiso();
-      final gms = await _gms();
+      final gms = gmsConocido ?? await _gms();
       final tokenEfectivo = gms ? identidad.token : null;
       final resp = await _rpc('registrar_token_push_staff', {
         'p_installation_id': identidad.installationId,
@@ -251,7 +266,7 @@ class PushRegistroStaff {
           _registradoToken == tokenEfectivo) {
         return true;
       }
-      return await registrarSesion();
+      return await _registrarConIdentidad(identidad, gmsConocido: gms);
     } catch (_) {
       return false;
     }

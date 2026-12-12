@@ -92,6 +92,7 @@ class FilaAjuste {
   final Set<RolSistema> audiencia;
   final RiesgoAjuste riesgo;
   final bool exigeConfirmacion;
+  final bool requiereSesion;
   const FilaAjuste({
     required this.id,
     required this.seccion,
@@ -100,6 +101,7 @@ class FilaAjuste {
     required this.audiencia,
     this.riesgo = RiesgoAjuste.normal,
     this.exigeConfirmacion = false,
+    this.requiereSesion = false,
   });
 }
 
@@ -161,6 +163,7 @@ const catalogoAjustes = <FilaAjuste>[
       subtitulo: 'Restaura una copia guardada',
       audiencia: _staffConSesion,
       riesgo: RiesgoAjuste.destructivo,
+      requiereSesion: true,
       exigeConfirmacion: true),
   FilaAjuste(
       id: 'limpiar_cache',
@@ -201,7 +204,7 @@ bool ajusteAccionable({
   final fila = filaAjustePorId(idFila);
   if (fila == null) return false;
   if (!fila.audiencia.contains(rol)) return false;
-  if (idFila == 'importar_respaldo' && !conSesion) return false;
+  if (fila.requiereSesion && !conSesion) return false;
   return true;
 }
 

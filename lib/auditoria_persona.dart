@@ -154,6 +154,28 @@ List<TurnoAuditado> auditarTurnosPersona({
       (id: u.id, nombre: u.nombre, activo: u.activo),
   ];
   final out = <TurnoAuditado>[];
+  // A10-05·b: índice fecha×franja construido UNA vez — antes
+  // cada día×franja reescaneaba aperturas y cierres enteros
+  // con toLowerCase() por fila. Una fila cae en cada cubo
+  // cuya marca contiene, como en el escaneo original.
+  Map<String, List<Map<String, dynamic>>> indexarTurnos(
+      List<Map<String, dynamic>> filas, String campoFecha) {
+    final idx = <String, List<Map<String, dynamic>>>{};
+    for (final f in filas) {
+      final turno = '${f['turno'] ?? ''}'.toLowerCase();
+      for (final marca in const ['ma', 'tarde']) {
+        if (turno.contains(marca)) {
+          idx
+              .putIfAbsent('${f[campoFecha] ?? ''}|$marca', () => [])
+              .add(f);
+        }
+      }
+    }
+    return idx;
+  }
+
+  final aperturasIdx = indexarTurnos(aperturas, 'fecha_turno');
+  final cierresIdx = indexarTurnos(cierres, 'fecha');
   // 1.28 (M4-A4/R1M4-A3): la iteración del período va en
   // UTC, como _diasDelPeriodo — con DateTime local + add de
   // 24 h, el día del cambio de hora de primavera quedaba
@@ -177,21 +199,14 @@ List<TurnoAuditado> auditarTurnosPersona({
       final eraSuyo = progId != null && progId == persona.id;
       // Aperturas de ESTA persona en la fecha/franja (la fila ya
       // declara su franja; la identidad manda, no la hora — P3).
+      final marca = franja == 'manana' ? 'ma' : 'tarde';
       final suyas = [
-        for (final a in aperturas)
-          if ('${a['fecha_turno'] ?? ''}' == fechaIso &&
-              '${a['turno'] ?? ''}'.toLowerCase().contains(
-                  franja == 'manana' ? 'ma' : 'tarde') &&
-              filaEsDePersona(a, persona))
-            a,
+        for (final a in aperturasIdx['$fechaIso|$marca'] ?? const [])
+          if (filaEsDePersona(a, persona)) a,
       ];
       final cierresSuyos = [
-        for (final c in cierres)
-          if ('${c['fecha'] ?? ''}' == fechaIso &&
-              '${c['turno'] ?? ''}'.toLowerCase().contains(
-                  franja == 'manana' ? 'ma' : 'tarde') &&
-              filaEsDePersona(c, persona))
-            c,
+        for (final c in cierresIdx['$fechaIso|$marca'] ?? const [])
+          if (filaEsDePersona(c, persona)) c,
       ];
       // 1.28 (M4-A4/M15): antes la franja sin ventana se
       // saltaba ANTES de mirar las aperturas — un turno REAL
@@ -323,6 +338,19 @@ bool _pagoAnuladoAuditoria(
   return false;
 }
 
+/// ¿Esta venta de suplemento CUENTA como cobro? (A10-13·b:
+/// la regla — estado/claves de anulación, solo CUP y el
+/// fiado sin saldar de G11-09 — vivía replicada en
+/// auditarDineroPersona y en serieCobrosPorDia.)
+bool _ventaSuplementoCuentaAuditoria(Map<String, dynamic> v) {
+  if ('${v['estado'] ?? ''}' == 'anulada') return false;
+  if (_flagUno(v['anulada']) || _flagUno(v['anulado'])) return false;
+  final moneda = '${v['moneda'] ?? ''}';
+  if (moneda.isNotEmpty && moneda != 'CUP') return false;
+  if (_esFiadoSinSaldarAuditoria(v)) return false;
+  return true;
+}
+
 DineroAuditado auditarDineroPersona({
   required PersonaApk persona,
   required String desdeIso,
@@ -368,19 +396,10 @@ DineroAuditado auditarDineroPersona({
     if (!_enPeriodo(v, desdeIso, hastaIso)) continue;
     if (!filaEsDePersona(v, persona)) continue;
     // Argón P3#3: la columna es `precio` (no `precio_unitario`, que
-    // es de servicio_ventas); solo CUP; anuladas fuera por estado
-    // o por las claves anulada/anulado.
-    if ('${v['estado'] ?? ''}' == 'anulada') continue;
-    if (_flagUno(v['anulada']) || _flagUno(v['anulado'])) {
-      continue;
-    }
-    final moneda = '${v['moneda'] ?? ''}';
-    if (moneda.isNotEmpty && moneda != 'CUP') {
-      continue;
-    }
-    // 1.39 (G11-09): el fiado sin saldar no es cobro — no
-    // suma ni al conteo ni al total (descuadraba caja/arqueo).
-    if (_esFiadoSinSaldarAuditoria(v)) continue;
+    // es de servicio_ventas). La elegibilidad (anuladas, solo
+    // CUP, fiado sin saldar de G11-09) es la compartida
+    // _ventaSuplementoCuentaAuditoria (A10-13·b).
+    if (!_ventaSuplementoCuentaAuditoria(v)) continue;
     d.ventasSuplementos++;
     d.suplementosTotal += _totalVentaSuplemento(v);
   }
@@ -544,17 +563,9 @@ List<Map<String, dynamic>> serieCobrosPorDia({
     suma(p, _numTolerante(p['total']));
   }
   for (final v in ventasSuplementos) {
-    if ('${v['estado'] ?? ''}' == 'anulada') continue;
-    if (_flagUno(v['anulada']) || _flagUno(v['anulado'])) {
-      continue;
-    }
-    final moneda = '${v['moneda'] ?? ''}';
-    if (moneda.isNotEmpty && moneda != 'CUP') {
-      continue;
-    }
-    // 1.39 (G11-09): el fiado sin saldar tampoco pinta el
-    // gráfico diario como cobrado.
-    if (_esFiadoSinSaldarAuditoria(v)) continue;
+    // A10-13·b: la misma elegibilidad compartida — el fiado
+    // sin saldar (G11-09) tampoco pinta el gráfico diario.
+    if (!_ventaSuplementoCuentaAuditoria(v)) continue;
     suma(v, _totalVentaSuplemento(v));
   }
   for (final v in ventasServicios) {

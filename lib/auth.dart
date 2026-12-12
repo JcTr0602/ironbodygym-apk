@@ -172,7 +172,12 @@ int epochServidorEstimado({
   required int ahoraLocalEpoch,
 }) {
   final diff = ahoraLocalEpoch - anclaParedEpoch;
-  return anclaServerEpoch + (diff > 0 ? diff : 0);
+  if (diff <= 0) return anclaServerEpoch;
+  // A10-10·a: mismo tope de 1 h que
+  // estimarHoraServidorDesdeAncla (acceso_bloqueo): un
+  // avance de pared mayor no se traslada al servidor.
+  if (diff > 3600) return anclaServerEpoch;
+  return anclaServerEpoch + diff;
 }
 
 /// Qué debe hacer el pipeline de sesión con lo que hay en

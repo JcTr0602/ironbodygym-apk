@@ -278,6 +278,10 @@ class _LoginScreenState extends State<LoginScreen>
             // el logo REAL del gym sustituye al arte del rayo.
             'assets/logo.jpg',
             fit: BoxFit.cover,
+            // A10-03·h: el activo es 1024²; decodificar a su
+            // tamaño nativo como mucho, nunca por encima.
+            cacheWidth: 1024,
+            cacheHeight: 1024,
             errorBuilder: (_, __, ___) => const SizedBox.expand(),
           ),
           Container(
@@ -341,6 +345,11 @@ class _LoginScreenState extends State<LoginScreen>
                             // con el teclado abierto.
                             height: 96,
                             width: 96,
+                            // A10-03·h: 96 dp a la densidad
+                            // mayor (x4) = 384 px; no bajar
+                            // de los píxeles mostrados.
+                            cacheWidth: 384,
+                            cacheHeight: 384,
                             // 1.39 (GC-13): contain — el arte
                             // no es cuadrado y cover recortaba
                             // el wordmark («RON BODY GYM»).

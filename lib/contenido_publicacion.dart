@@ -43,9 +43,10 @@ class InstantaneaPublicacion {
 
   factory InstantaneaPublicacion.crear(
       Map<String, dynamic> articulo, String opUuid) {
-    final copia = Map<String, dynamic>.unmodifiable(
+    final copia = _congelarProfundo(
         jsonDecode(jsonEncode(articulo)) as Map<String, dynamic>);
-    return InstantaneaPublicacion._(copia, opUuid, '${copia['id'] ?? ''}');
+    return InstantaneaPublicacion._(
+        copia as Map<String, dynamic>, opUuid, '${copia['id'] ?? ''}');
   }
 
   /// Payload de la op: la instantánea + la revisión base (CAS).
@@ -57,6 +58,21 @@ class InstantaneaPublicacion {
     }
     return p;
   }
+}
+
+/// Congelado PROFUNDO (A10-26·b): mapas y listas anidados
+/// también inmodificables; antes solo el nivel 1 lo era y
+/// una mutación compartida de una lista anidada tocaba la
+/// instantánea ya creada.
+Object? _congelarProfundo(Object? v) {
+  if (v is Map) {
+    return Map<String, dynamic>.unmodifiable(
+        v.map((k, val) => MapEntry('$k', _congelarProfundo(val))));
+  }
+  if (v is List) {
+    return List<dynamic>.unmodifiable(v.map(_congelarProfundo));
+  }
+  return v;
 }
 
 /// Migración de clave de borrador al renombrar el slug en

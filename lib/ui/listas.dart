@@ -9,6 +9,7 @@ import 'package:flutter/rendering.dart' show ScrollDirection;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../app_log.dart';
 import '../auth.dart';
 import '../congelaciones_gestion.dart';
 import '../localdb.dart';
@@ -37,6 +38,7 @@ import 'widgets.dart';
 /// 1.23 (Delta Argón 4ª#6): un solo RegExp reutilizado — antes
 /// se construía uno nuevo por cliente en cada búsqueda.
 final _reNoDigitosListas = RegExp(r'[^0-9]');
+final _reEspaciosListas = RegExp(r'\s+');
 
 /// 1.39 (G-B-08, corrección de 136-236): método del estimado
 /// de Listas derivado de la tarifa especial. La fila de
@@ -72,22 +74,43 @@ String metodoEstimadoDeEspecial(Map<String, dynamic>? especial) {
 /// tildes y por tokens en cualquier orden: «jose» encuentra
 /// a «José» y «perez juan» a «Juan Pérez». Antes era una
 /// subcadena literal y ambas búsquedas salían vacías.
-bool coincideBusquedaListas(Map<String, dynamic> c, String texto) {
+/// La consulta de Listas preparada UNA vez (A10-01·f):
+/// antes cada cliente por tecla repetía sinTildes(q), el
+/// split por espacios y el cálculo de dígitos.
+class ConsultaBusquedaListas {
+  final String q;
+  final List<String> tokens;
+  final String digQ;
+  const ConsultaBusquedaListas(this.q, this.tokens, this.digQ);
+}
+
+ConsultaBusquedaListas prepararConsultaListas(String texto) {
   final q = texto.trim().toLowerCase();
-  if (q.isEmpty) return true;
-  final nombreN = sinTildes('${c['nombre'] ?? ''}').toLowerCase();
   final tokens = sinTildes(q)
-      .split(RegExp(r'\s+'))
+      .split(_reEspaciosListas)
       .where((t) => t.isNotEmpty)
       .toList();
-  if (tokens.isNotEmpty && tokens.every(nombreN.contains)) {
-    return true;
-  }
   var digQ = q.replaceAll(_reNoDigitosListas, '');
   // Pegado con prefijo país: se contrasta por los 8 dígitos.
   if (digQ.length == 10 && digQ.startsWith('53')) {
     digQ = digQ.substring(2);
   }
+  return ConsultaBusquedaListas(q, tokens, digQ);
+}
+
+bool coincideBusquedaListas(Map<String, dynamic> c, String texto) =>
+    coincideConConsultaListas(c, prepararConsultaListas(texto));
+
+bool coincideConConsultaListas(
+    Map<String, dynamic> c, ConsultaBusquedaListas consulta) {
+  final q = consulta.q;
+  if (q.isEmpty) return true;
+  final nombreN = sinTildes('${c['nombre'] ?? ''}').toLowerCase();
+  final tokens = consulta.tokens;
+  if (tokens.isNotEmpty && tokens.every(nombreN.contains)) {
+    return true;
+  }
+  final digQ = consulta.digQ;
   if (digQ.isNotEmpty) {
     final tel = telefonoEfectivoLocal(c);
     if (tel != '—' && tel.contains(digQ)) return true;
@@ -422,17 +445,18 @@ class _ListasScreenState extends State<ListasScreen>
   }
 
   void _recalcularVisibles() {
-    _visHoy = _visibles(_hoy);
-    _visMenos30 = _visibles(_menos30);
+    final consulta = prepararConsultaListas(_busqueda);
+    _visHoy = _visibles(_hoy, consulta);
+    _visMenos30 = _visibles(_menos30, consulta);
     // T09: el grupo sin fecha NO pasa por _ordenar (su
     // posición es fija: al final; dentro, por nombre) pero
     // SÍ por la búsqueda (T10: lo que se ve es lo que hay).
     _visSinFecha = _sinFecha
-        .where((c) => coincideBusquedaListas(c, _busqueda))
+        .where((c) => coincideConConsultaListas(c, consulta))
         .toList();
-    _visMas30 = _visibles(_mas30);
-    _visPorVencer = _visibles(_porVencer);
-    _visAlDia = _visibles(_alDia);
+    _visMas30 = _visibles(_mas30, consulta);
+    _visPorVencer = _visibles(_porVencer, consulta);
+    _visAlDia = _visibles(_alDia, consulta);
     // 1.28 (M4-A2/R1M4-M3): el estimado de la cabecera se
     // calcula sobre los VISIBLES de la pestaña — antes era
     // el total sin filtrar mientras la cabecera contaba
@@ -876,19 +900,30 @@ class _ListasScreenState extends State<ListasScreen>
           nuevo: v['nuevo'] as String?,
         );
       }
-    } catch (_) {}
+    } catch (e) {
+      AppLog.error('listas', 'cobrados_persistidos_lectura_fallo', d: '$e');
+    }
   }
 
   Future<void> _persistirCobrados() async {
+    final crudo = jsonEncode({
+      for (final e in _cobradosPersistidos.entries)
+        '${e.key}': {'antes': e.value.antes, 'nuevo': e.value.nuevo},
+    });
     try {
       final prefs = await SharedPreferences.getInstance();
-      await prefs.setString(
-          kCobradosListasKey,
-          jsonEncode({
-            for (final e in _cobradosPersistidos.entries)
-              '${e.key}': {'antes': e.value.antes, 'nuevo': e.value.nuevo},
-          }));
-    } catch (_) {}
+      // A10-26·f: el bool de setString ya no se ignora —
+      // un false se reintenta una vez y, si persiste, se
+      // loguea (antes el fallo era invisible).
+      var ok = await prefs.setString(kCobradosListasKey, crudo);
+      if (!ok) ok = await prefs.setString(kCobradosListasKey, crudo);
+      if (!ok) {
+        AppLog.error('listas', 'cobrados_persistidos_escritura_fallo',
+            d: 'setString devolvió false dos veces');
+      }
+    } catch (e) {
+      AppLog.error('listas', 'cobrados_persistidos_escritura_fallo', d: '$e');
+    }
   }
 
   /// Ordena una lista según el criterio elegido (punto 26).
@@ -926,10 +961,15 @@ class _ListasScreenState extends State<ListasScreen>
   /// 16/25: lista ordenada y filtrada por la búsqueda (aplica a
   /// las 5 pestañas por igual).
   List<Map<String, dynamic>> _visibles(
-      List<Map<String, dynamic>> rows) {
-    return _ordenar(rows)
-        .where((c) => coincideBusquedaListas(c, _busqueda))
-        .toList();
+      List<Map<String, dynamic>> rows,
+      [ConsultaBusquedaListas? consulta]) {
+    // A10-01·f: filtrar ANTES de ordenar (antes se ordenaba
+    // la lista entera para descartar la mayoría) y con la
+    // consulta preparada una sola vez.
+    final con = consulta ?? prepararConsultaListas(_busqueda);
+    return _ordenar(rows
+        .where((c) => coincideConConsultaListas(c, con))
+        .toList());
   }
 
   Future<void> _pagoRapido(Map<String, dynamic> c) async {
@@ -995,7 +1035,7 @@ class _ListasScreenState extends State<ListasScreen>
     } else {
       _cargar();
     }
-    SyncEngine.instance.push();
+    SyncEngine.instance.pushEnSegundoPlano();
     // E3 (C5-02): el cobro saca al cliente de los
     // atrasados: la insignia del contenedor se recuenta ya.
     widget.alCambiarDatos?.call();
@@ -1743,7 +1783,7 @@ class _ListasScreenState extends State<ListasScreen>
       // 1.34 Campo 2 (P-5): conteo de avisados memoizado
       // por la pantalla (ver _refrescarConteosAvisados);
       // sin él se cae al escaneo de siempre.
-      int? avisadosPre,
+      required int avisadosPre,
       String? tituloCola,
       // 1.25 T116 (F1-25): acción del vacío (p. ej. ir a
       // «Al día» desde un «Sin atrasados»).
@@ -1815,12 +1855,10 @@ class _ListasScreenState extends State<ListasScreen>
     // sin avisos, la lista queda como siempre.
     final totalLista = rows.length + (cola?.length ?? 0);
     final desplaza = esColaCobro && totalLista > 0 ? 1 : 0;
-    // P-5: el conteo llega memoizado; el escaneo queda
-    // solo como respaldo si un llamador no lo pasa.
-    final avisadosLista = avisadosPre ??
-        [...rows, ...?cola]
-            .where((c) => _avisados.contains((c['id'] as int?) ?? 0))
-            .length;
+    // P-5/A10-09·f: el conteo llega SIEMPRE memoizado de
+    // los 5 llamadores de build; el escaneo de respaldo
+    // (con su cast divergente) era rama muerta.
+    final avisadosLista = avisadosPre;
     // 1.34 Campo 2 (P-7): el gesto sigue la regla de Jc
     // vía refrescoGeneralIron — fresco (≤10 min) solo
     // relee lo local; viejo corre un ciclo completo

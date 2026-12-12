@@ -28,34 +28,41 @@ class CrashReport {
   /// empiezan por 6 (válidos según validarTelefono), los
   /// tokens opacos (no-JWT) en parámetros de query y la
   /// cola de un Bearer con caracteres base64 (+, /, =).
+  static final RegExp _reJwt = _reJwt;
+  static final RegExp _reCorreo = _reCorreo;
+  static final RegExp _reTokenQuery = RegExp(r'((?:apikey|access_token|token)=)[^\s&]+', caseSensitive: false);
+  static final RegExp _reBearerCrash = _reBearerCrash;
+  static final RegExp _reCarnet = _reCarnet;
+  static final RegExp _reTelIntl = _reTelIntl;
+  static final RegExp _reTelSep = _reTelSep;
+  static final RegExp _reTelLocal = _reTelLocal;
   static String sanitizarParaCrash(String texto) {
     var t = texto;
     t = t.replaceAll(
-        RegExp(r'eyJ[\w-]+\.[\w-]+\.[\w-]+'), '[jwt]');
+        _reJwt, '[jwt]');
     t = t.replaceAll(
-        RegExp(r'[\w.+-]+@[\w-]+\.[\w.]+'), '[correo]');
+        _reCorreo, '[correo]');
     // Tokens en parámetros de query (apikey=, access_token=,
     // token=): un JWT ahí ya quedó enmascarado arriba; esto
     // caza el token OPACO, que no tiene otra red.
     t = t.replaceAllMapped(
-        RegExp(r'((?:apikey|access_token|token)=)[^\s&]+',
-            caseSensitive: false),
+        _reTokenQuery,
         (m) => '${m[1]}[token]');
     // Bearer con el alfabeto base64 COMPLETO (+, /, =):
     // con la clase anterior la máscara se cortaba en el
     // primer carácter fuera de [\w.-] y la cola del token
     // viajaba en claro.
     t = t.replaceAll(
-        RegExp(r'bearer\s+[\w.+\-/=]+', caseSensitive: false),
+        _reBearerCrash,
         'Bearer [token]');
-    t = t.replaceAll(RegExp(r'\b\d{11}\b'), '[carnet]');
+    t = t.replaceAll(_reCarnet, '[carnet]');
     // Teléfono internacional: 53 (con + opcional y
     // separador opcional) + los 8 dígitos, con separador
     // intermedio opcional (53 5819 1577). La alternancia
     // consume el '+' cuando va pegado (si no, quedaría un
     // '+' suelto junto a la máscara).
     t = t.replaceAll(
-        RegExp(r'(?:\+53|\b53)[\s-]?\d{4}[\s-]?\d{4}'),
+        _reTelIntl,
         '[telefono]');
     // Móvil local CON separador tras el cuarto dígito y
     // sin prefijo de país (5819 1577 / 5819-1577): la
@@ -63,9 +70,9 @@ class CrashReport {
     // de error. Yunque 1.40 (S-1): sin esta regla viajaba
     // en claro a Crashlytics.
     t = t.replaceAll(
-        RegExp(r'\b[56]\d{3}[\s-]\d{4}\b'), '[telefono]');
+        _reTelSep, '[telefono]');
     // Móvil local: 8 dígitos empezando por 5 o por 6.
-    t = t.replaceAll(RegExp(r'\b[56]\d{7}\b'), '[telefono]');
+    t = t.replaceAll(_reTelLocal, '[telefono]');
     return t;
   }
 

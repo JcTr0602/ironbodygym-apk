@@ -35,6 +35,12 @@ const tablasVigiladasAvisos = <String>['pagos', 'clientes'];
 /// Clave del cubo sin autor (E-5f): solo lo ve el dueño.
 const claveAutorSistema = 'sistema';
 
+/// Id de notificación de un autor (A10-15·b): una sola
+/// construcción para pintar, cancelar y resolver.
+String idNotifAvisosActividad(String clave) =>
+    'avisos_actividad_${clave.replaceAll(':', '_')}';
+const idNotifAvisosResumen = 'avisos_actividad_resumen';
+
 String claveAutorDeTid(int tid) => 'tid:$tid';
 
 int? tidDeClaveAutor(String clave) =>
@@ -144,13 +150,13 @@ class AvisosActividad {
             try {
               await _canal.invokeMethod('cancelar', {
                 'id':
-                    'avisos_actividad_${'$clave'.replaceAll(':', '_')}',
+                    idNotifAvisosActividad('$clave'),
               });
             } catch (_) {}
           }
           try {
             await _canal.invokeMethod(
-                'cancelar', {'id': 'avisos_actividad_resumen'});
+                'cancelar', {'id': idNotifAvisosResumen});
           } catch (_) {}
         }
       }
@@ -406,7 +412,20 @@ class AvisosActividad {
       if (!esAdmin) {
         duenoDeCliente = {};
         try {
-          for (final c in await _db.allMirror('clientes')) {
+          // A10-02·b: solo los clientes citados en los pagos
+          // de la corrida, por ids (antes: padrón completo).
+          final ids = <int>{};
+          for (final e in autores.entries) {
+            final cubo = e.value as Map<String, dynamic>;
+            for (final p in (cubo['pagos'] as List<dynamic>? ?? const [])) {
+              if (p is Map) {
+                final n = (p['c'] as num?)?.toInt() ??
+                    int.tryParse('${p['c'] ?? ''}');
+                if (n != null) ids.add(n);
+              }
+            }
+          }
+          for (final c in await _db.mirrorPorIds('clientes', ids.toList())) {
             duenoDeCliente['${c['id']}'] =
                 LocalDb.normalizarTelegramId(c['registrado_por']);
           }
@@ -463,29 +482,32 @@ class AvisosActividad {
 
       // Tope (D-5): máx. 3 por flush; con más autores, la
       // tercera ranura es el resumen de los restantes.
-      final aPintar = <({String id, String titulo, String cuerpo})>[];
+      final aPintar = <({String id, String titulo, String cuerpo, String? clave})>[];
       if (visibles.length <= 3) {
         for (final v in visibles) {
           if (!tocados.contains(v.clave)) continue;
           aPintar.add((
-            id: 'avisos_actividad_${v.clave.replaceAll(':', '_')}',
+            id: idNotifAvisosActividad(v.clave),
             titulo: v.titulo,
             cuerpo: v.cuerpo,
+            clave: v.clave,
           ));
         }
       } else {
         for (final v in visibles.take(2)) {
           if (!tocados.contains(v.clave)) continue;
           aPintar.add((
-            id: 'avisos_actividad_${v.clave.replaceAll(':', '_')}',
+            id: idNotifAvisosActividad(v.clave),
             titulo: v.titulo,
             cuerpo: v.cuerpo,
+            clave: v.clave,
           ));
         }
         final resto = visibles.skip(2).toList();
         if (resto.any((v) => tocados.contains(v.clave))) {
           aPintar.add((
-            id: 'avisos_actividad_resumen',
+            id: idNotifAvisosResumen,
+            clave: null,
             titulo: esAdmin ? 'Más actividad' : 'Actividad de tus clientes',
             cuerpo:
                 '…y actividad de ${resto.length} ${resto.length == 1 ? 'entrenador más' : 'entrenadores más'}.',
@@ -493,15 +515,10 @@ class AvisosActividad {
         }
       }
       for (final n in aPintar) {
-        final clave = n.id == 'avisos_actividad_resumen'
-            ? null
-            : visibles
-                .firstWhere(
-                    (v) =>
-                        'avisos_actividad_${v.clave.replaceAll(':', '_')}' ==
-                        n.id,
-                    orElse: () => visibles.first)
-                .clave;
+        // A10-15·b: la clave viaja CON la notificación a
+        // pintar; antes se resolvía al revés, recomponiendo
+        // el id por autor con orElse al primer autor.
+        final clave = n.clave;
         final tid = clave != null ? tidDeClaveAutor(clave) : null;
         final cubo = clave != null
             ? autores[clave] as Map<String, dynamic>?
@@ -579,14 +596,14 @@ class AvisosActividad {
         }
         try {
           await _canal.invokeMethod('cancelar', {
-            'id': 'avisos_actividad_${clave.replaceAll(':', '_')}',
+            'id': idNotifAvisosActividad(clave),
           });
         } catch (_) {}
       }
       if (autorTid == null && !sistema) {
         try {
           await _canal
-              .invokeMethod('cancelar', {'id': 'avisos_actividad_resumen'});
+              .invokeMethod('cancelar', {'id': idNotifAvisosResumen});
         } catch (_) {}
       }
       await _guardarEstado(estado);

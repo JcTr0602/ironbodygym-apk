@@ -401,6 +401,19 @@ class ReporteComunidadAdmin {
 
 /// F1E-09: con ok:true y la lista ausente/malformada
 /// devuelve null («no se pudo saber»), no lista vacía.
+/// Lectores tolerantes compartidos (A10-17·b): el patrón
+/// txt/entero/mapa se repetía por fila en cada parser.
+String? _txtComunidad(dynamic v) {
+  final s = '${v ?? ''}'.trim();
+  return s.isEmpty ? null : s;
+}
+
+int? _enteroComunidad(dynamic v) =>
+    v is num ? v.toInt() : int.tryParse('${v ?? ''}');
+
+Map<String, dynamic> _mapaComunidad(dynamic v) =>
+    v is Map ? Map<String, dynamic>.from(v) : const <String, dynamic>{};
+
 List<ReporteComunidadAdmin>? parseReportesComunidad(
     Map<String, dynamic> json) {
   if (json['ok'] != true) return const [];
@@ -409,27 +422,11 @@ List<ReporteComunidadAdmin>? parseReportesComunidad(
   final out = <ReporteComunidadAdmin>[];
   for (final e in lista) {
     if (e is! Map) continue;
-    final idCrudo = e['id'];
-    final id = idCrudo is num
-        ? idCrudo.toInt()
-        : int.tryParse('${idCrudo ?? ''}');
-    final rep = e['reportado'];
-    final repMap = rep is Map
-        ? Map<String, dynamic>.from(rep)
-        : const <String, dynamic>{};
-    final repIdCrudo = repMap['cliente_id'];
-    final repId = repIdCrudo is num
-        ? repIdCrudo.toInt()
-        : int.tryParse('${repIdCrudo ?? ''}');
+    final id = _enteroComunidad(e['id']);
+    final repMap = _mapaComunidad(e['reportado']);
+    final repId = _enteroComunidad(repMap['cliente_id']);
     if (id == null || repId == null) continue;
-    final rte = e['reportante'];
-    final rteMap = rte is Map
-        ? Map<String, dynamic>.from(rte)
-        : const <String, dynamic>{};
-    String? txt(dynamic v) {
-      final s = '${v ?? ''}'.trim();
-      return s.isEmpty ? null : s;
-    }
+    final rteMap = _mapaComunidad(e['reportante']);
 
     final proy = repMap['proyeccion'];
     out.add(ReporteComunidadAdmin(
@@ -437,16 +434,16 @@ List<ReporteComunidadAdmin>? parseReportesComunidad(
       creadoEn: e['creado_en']?.toString(),
       motivo: '${e['motivo'] ?? ''}',
       reportadoId: repId,
-      reportadoNick: txt(repMap['nick']),
-      reportadoNickAnterior: txt(repMap['nick_anterior']),
+      reportadoNick: _txtComunidad(repMap['nick']),
+      reportadoNickAnterior: _txtComunidad(repMap['nick_anterior']),
       reportadoNombreReal:
-          txt(repMap['nombre_real']) ?? 'Sin nombre',
+          _txtComunidad(repMap['nombre_real']) ?? 'Sin nombre',
       proyeccion: proy is Map
           ? Map<String, dynamic>.from(proy)
           : const {},
-      reportanteNick: txt(rteMap['nick']),
+      reportanteNick: _txtComunidad(rteMap['nick']),
       reportanteNombreReal:
-          txt(rteMap['nombre_real']) ?? 'Alguien',
+          _txtComunidad(rteMap['nombre_real']) ?? 'Alguien',
     ));
   }
   return out;
@@ -503,24 +500,18 @@ List<EventoModeracionComunidad>? parseHistorialComunidad(
   final out = <EventoModeracionComunidad>[];
   for (final e in lista) {
     if (e is! Map) continue;
-    int? entero(dynamic v) =>
-        v is num ? v.toInt() : int.tryParse('${v ?? ''}');
-    final id = entero(e['id']);
-    final cid = entero(e['cliente_id']);
+    final id = _enteroComunidad(e['id']);
+    final cid = _enteroComunidad(e['cliente_id']);
     if (id == null || cid == null) continue;
-    String? txt(dynamic v) {
-      final s = '${v ?? ''}'.trim();
-      return s.isEmpty ? null : s;
-    }
 
     out.add(EventoModeracionComunidad(
       id: id,
       creadoEn: e['creado_en']?.toString(),
       accion: '${e['accion'] ?? ''}',
       clienteId: cid,
-      nombreReal: txt(e['nombre_real']),
-      nick: txt(e['nick']),
-      reporteId: entero(e['reporte_id']),
+      nombreReal: _txtComunidad(e['nombre_real']),
+      nick: _txtComunidad(e['nick']),
+      reporteId: _enteroComunidad(e['reporte_id']),
     ));
   }
   return out;

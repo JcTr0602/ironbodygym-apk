@@ -2,6 +2,7 @@
 // v1.3.9 Sprint 1 (#14): permisos granulares desde Supabase.
 // El dueño (Jc) siempre tiene todo. Los entrenadores dependen del JSONB.
 // FIX Argón: persistencia en SharedPreferences para modo offline.
+import 'dart:async';
 import 'dart:convert';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -76,18 +77,27 @@ class PermisosEntrenador {
   /// (null si en esta sesión la RPC nunca respondió).
   DateTime? get ultimoRefrescoOk => _ultimoRefrescoOk;
 
+  StreamSubscription<dynamic>? _subSesion;
   PermisosEntrenador._internal() {
     // Al perder la sesión (signOut en cualquier ruta), la
     // memoria se limpia sola: ninguna foto sobrevive al cambio
     // de usuario aunque cargar() tarde en correr.
     try {
-      Supabase.instance.client.auth.onAuthStateChange.listen((d) {
+      _subSesion =
+          Supabase.instance.client.auth.onAuthStateChange.listen((d) {
         if (d.session == null) limpiar();
       });
     } catch (_) {
       // Sin Supabase inicializado (tests): la limpieza por
       // cambio de usuario en cargar() sigue activa.
     }
+  }
+
+  /// Cierre ordenado (A10-15·a): cancela la suscripción de
+  /// sesión. Solo para tests/cierre de la app.
+  Future<void> cerrar() async {
+    await _subSesion?.cancel();
+    _subSesion = null;
   }
 
   /// Limpia la foto en memoria (la caché persistida es por
@@ -261,7 +271,15 @@ class PermisosEntrenador {
   /// válido dentro de su vigencia): no afirma permisos ni
   /// suspensión — está «sin comprobar».
   bool get fotoPermisosVencida {
-    if (AuthService().isOwner || !_cargado) return false;
+    if (AuthService().isOwner) return false;
+    return _fotoVencidaSinDueno();
+  }
+
+  /// La vigencia de la foto SIN volver a preguntar si es
+  /// el dueño (A10-07·a): quien ya lo comprobó la usa
+  /// directa y no paga dos veces isOwner + ahoraHabana().
+  bool _fotoVencidaSinDueno() {
+    if (!_cargado) return false;
     final r = _ultimoRefrescoOk;
     if (r == null) return true;
     return ahoraHabana().difference(r) > kVigenciaFotoPermisos;
@@ -297,7 +315,7 @@ class PermisosEntrenador {
     // F1F-17: foto vencida = fail-closed (una suspensión o
     // revocación del dueño no puede quedar tapada por una
     // foto vieja con todo en true).
-    if (fotoPermisosVencida) return false;
+    if (_fotoVencidaSinDueno()) return false;
     return _permisos[key] == true;
   }
 

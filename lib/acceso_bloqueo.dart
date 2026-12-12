@@ -246,6 +246,21 @@ class AccesoBloqueoService {
   /// Adopta como ancla la marca de servidor más reciente de las
   /// filas (creada_ts/updated_at, en UTC): es una cota inferior
   /// de la hora del servidor al momento del pull.
+  /// Adopción de un ancla nueva (A10-11·a): asignar,
+  /// reiniciar el reloj monotónico y persistir la pareja —
+  /// el bloque vivía copiado en las tres ramas de
+  /// _refrescarAncla.
+  void _adoptarAncla(DateTime nueva) {
+    _anclaServer = nueva;
+    _anclaPared = ahoraUtcReal();
+    _reloj = Stopwatch()..start();
+    final db = LocalDb.instance;
+    unawaited(
+        db.setMeta(_kAnclaServer, nueva.toUtc().toIso8601String()));
+    unawaited(db.setMeta(
+        _kAnclaPared, _anclaPared!.toUtc().toIso8601String()));
+  }
+
   void _refrescarAncla(List<Map<String, dynamic>> filas) {
     DateTime? maxTs;
     for (final f in filas) {
@@ -264,14 +279,7 @@ class AccesoBloqueoService {
       if (_anclaServer != null) {
         final estimada = ahoraServidorEstimada();
         if (estimada.isAfter(_anclaServer!)) {
-          _anclaServer = estimada;
-          _anclaPared = ahoraUtcReal();
-          _reloj = Stopwatch()..start();
-          final db2 = LocalDb.instance;
-          unawaited(db2.setMeta(
-              _kAnclaServer, estimada.toUtc().toIso8601String()));
-          unawaited(db2.setMeta(_kAnclaPared,
-              _anclaPared!.toUtc().toIso8601String()));
+          _adoptarAncla(estimada);
         }
       }
       return;
@@ -279,24 +287,11 @@ class AccesoBloqueoService {
     if (_anclaServer != null && !maxTs.isAfter(_anclaServer!)) {
       final estimada = ahoraServidorEstimada();
       if (estimada.isAfter(_anclaServer!)) {
-        _anclaServer = estimada;
-        _anclaPared = ahoraUtcReal();
-        _reloj = Stopwatch()..start();
-        final db2 = LocalDb.instance;
-        unawaited(db2.setMeta(
-            _kAnclaServer, estimada.toUtc().toIso8601String()));
-        unawaited(db2.setMeta(
-            _kAnclaPared, _anclaPared!.toUtc().toIso8601String()));
+        _adoptarAncla(estimada);
       }
       return;
     }
-    _anclaServer = maxTs;
-    _anclaPared = ahoraUtcReal();
-    _reloj = Stopwatch()..start();
-    final db = LocalDb.instance;
-    unawaited(db.setMeta(_kAnclaServer, maxTs.toUtc().toIso8601String()));
-    unawaited(db.setMeta(
-        _kAnclaPared, _anclaPared!.toUtc().toIso8601String()));
+    _adoptarAncla(maxTs);
   }
 
   Future<void> _cargarAnclaPersistida() async {

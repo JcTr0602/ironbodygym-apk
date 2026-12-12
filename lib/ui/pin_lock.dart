@@ -361,6 +361,8 @@ class _PinLockScreenState extends State<PinLockScreen>
             // el logo REAL del gym sustituye al arte del rayo.
             'assets/logo.jpg',
             fit: BoxFit.cover,
+            cacheWidth: 1024,
+            cacheHeight: 1024,
             errorBuilder: (_, __, ___) => const SizedBox.expand(),
           ),
           Container(

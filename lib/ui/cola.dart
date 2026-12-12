@@ -378,7 +378,9 @@ class GrupoFotoCola {
       return 'subiendo';
     }
     if (displayVinculada || legadaVinculada) {
-      return confirmadaEnServidor ? 'subida' : 'confirmando';
+      // A10-12·e: confirmadaEnServidor ya retornó 'subida'
+      // arriba; aquí solo queda 'confirmando'.
+      return 'confirmando';
     }
     return 'pendiente';
   }
@@ -1306,7 +1308,6 @@ class _ColaScreenState extends State<ColaScreen> {
   // (LocalDb.conteosHeroeCola), NO de la lista visible
   // truncada a 30: una op en error/rechazada/enviada empujada
   // fuera de la ventana ya no desaparece del encabezado.
-  int _heroErrorOps = 0;
   int _heroEnLimbo = 0;
   // 1.15: desglose por tipo de LO PENDIENTE (mismo conjunto que
   // _totalPendientes), contado en la BD. Antes se agrupaba la
@@ -1989,7 +1990,6 @@ class _ColaScreenState extends State<ColaScreen> {
     // globales; para el entrenador van filtrados por el mismo
     // esOpMia. Si la lectura lanza, quedan los de la carga
     // anterior (nunca un cero inventado a mitad de sesión).
-    var heroErrorOps = _heroErrorOps;
     var heroEnLimbo = _heroEnLimbo;
     try {
       final hero = await LocalDb.instance.conteosHeroeCola(
@@ -1998,7 +1998,6 @@ class _ColaScreenState extends State<ColaScreen> {
             : (o) => esOpMiaAuditoria(o,
                 miActor: _miActor, miTelegramId: _miTelegramId),
       );
-      heroErrorOps = hero.error;
       heroEnLimbo = hero.enviada;
     } catch (_) {
       lecturasFallidas++;
@@ -2095,7 +2094,6 @@ class _ColaScreenState extends State<ColaScreen> {
         };
         _contextosOp = contextosOp;
         _retenidas = retenidas;
-        _heroErrorOps = heroErrorOps;
         _heroEnLimbo = heroEnLimbo;
         _totalPendientes = totalPendientesFinal;
         _desglosePendientes = desgloseFinal;
@@ -3819,59 +3817,6 @@ class _ColaScreenState extends State<ColaScreen> {
             ),
           ),
         ],
-      ),
-    );
-  }
-
-  /// Muestra el detalle de las fotos con error permanente.
-  Future<void> _verFallosFotos(BuildContext context) async {
-    List<Map<String, dynamic>> fallos = [];
-    try {
-      final db = await LocalDb.instance.db;
-      fallos = await db.query(
-        'fotos_cola',
-        columns: ['id', 'tipo', 'intentos', 'ultimo_error', 'actualizado_en'],
-        where: "estado = 'error'",
-        orderBy: 'actualizado_en DESC',
-        limit: 20,
-      );
-    } catch (_) {}
-    if (!context.mounted) return;
-    await showDialog(
-      context: context,
-      builder: (ctx) => DialogoApp(
-        titulo: 'Fotos con error',
-        iconoTitulo: Icons.error_outline_rounded,
-        contenido: fallos.isEmpty
-            ? const Text('No hay fotos con error.')
-            // UI136-11: hasta 20 filas ruedan en una zona
-            // acotada — la Column sin scroll desbordaba el
-            // diálogo en pantallas bajas.
-            : ConstrainedBox(
-                constraints: const BoxConstraints(maxHeight: 400),
-                child: SingleChildScrollView(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      for (final f in fallos)
-                        ListTile(
-                          dense: true,
-                          leading: const Icon(Icons.photo_rounded,
-                              color: AppColores.error),
-                          title: Text('Foto ${f['id']} (${f['tipo']}) — '
-                              '${f['intentos']} intentos'),
-                          subtitle: Text(
-                            // 1.35 (SP-08): también aquí se
-                            // pinta la frase por clase, no el
-                            // crudo.
-                            fraseErrorFoto(f['ultimo_error'] as String?),
-                            style: AppTexto.metadato,
-                          ),
-                        ),
-                    ],
-                  ),
-                ),
-              ),
       ),
     );
   }
@@ -5813,11 +5758,46 @@ class _DetalleSyncScreenState extends State<DetalleSyncScreen> {
   /// HH:mm, '—' si no hay fecha.
   /// Yunque B (YB-CLI-02): misma conversión a La Habana.
   String _fmtHoraCorta(String? iso) {
-    final d = parseFecha(iso);
-    if (d == null) return '—';
-    final h = d.isUtc ? aHabana(d) : d;
-    String p(int n) => n.toString().padLeft(2, '0');
-    return '${p(h.hour)}:${p(h.minute)}';
+    // A10-11·e: delega en horaCortaHabana (dd/MM HH:mm) y
+    // se queda con su HH:mm — antes reimplementaba la
+    // conversión a La Habana a mano.
+    final s = horaCortaHabana(parseFecha(iso));
+    return s == '—' ? s : s.substring(6);
+  }
+
+  /// Banner «sin cambios en el último chequeo» compartido
+  /// (A10-11·e): Subidos y Bajados pintaban la misma
+  /// carcasa con solo la primera frase distinta.
+  Widget _bannerLoteAnterior({
+    required String frase,
+    required String? tsChequeo,
+    required String? tsDetalle,
+  }) {
+    return Container(
+      margin: const EdgeInsets.only(
+          bottom: AppEspacio.md, top: AppEspacio.sm),
+      padding: const EdgeInsets.all(AppEspacio.md),
+      decoration: BoxDecoration(
+        color: AppColores.info.withValues(alpha: 0.12),
+        borderRadius: BorderRadius.circular(AppRadio.md),
+        border:
+            Border.all(color: AppColores.info.withValues(alpha: 0.4)),
+      ),
+      child: Row(
+        children: [
+          const Icon(Icons.info_rounded,
+              size: 20, color: AppColores.info),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              '$frase (${_fmtHoraCorta(tsChequeo)}). Mostrando datos '
+              'del lote anterior (${_fmtHoraCorta(tsDetalle)}).',
+              style: AppTexto.minuscula,
+            ),
+          ),
+        ],
+      ),
+    );
   }
 
   /// Motivo de rechazo legible para una op rechazada.
@@ -5891,32 +5871,11 @@ class _DetalleSyncScreenState extends State<DetalleSyncScreen> {
         }
         if (i == 1) {
           return mostrarBanner
-              ? Container(
-                  margin: const EdgeInsets.only(
-                      bottom: AppEspacio.md, top: AppEspacio.sm),
-                  padding: const EdgeInsets.all(AppEspacio.md),
-                  decoration: BoxDecoration(
-                    color: AppColores.info.withValues(alpha: 0.12),
-                    borderRadius: BorderRadius.circular(AppRadio.md),
-                    border: Border.all(
-                        color: AppColores.info.withValues(alpha: 0.4)),
-                  ),
-                  child: Row(
-                    children: [
-                      const Icon(Icons.info_rounded,
-                          size: 20, color: AppColores.info),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: Text(
-                          'Sin envíos en el último chequeo '
-                          '(${_fmtHoraCorta(_pushTs)}). Mostrando datos del lote '
-                          'anterior (${_fmtHoraCorta(_pushDetalleTs)}).',
-                          style: AppTexto.minuscula,
-                        ),
-                      ),
-                    ],
-                  ),
-                )
+              ? _bannerLoteAnterior(
+                  frase: 'Sin envíos en el último chequeo',
+                  tsChequeo: _pushTs,
+                  tsDetalle: _pushDetalleTs)
+
               : const SizedBox(height: 12);
         }
         return _tarjetaOp(_ops[i - 2]);
@@ -5983,32 +5942,11 @@ class _DetalleSyncScreenState extends State<DetalleSyncScreen> {
         }
         if (i == 1) {
           return mostrarBanner
-              ? Container(
-                  margin: const EdgeInsets.only(
-                      bottom: AppEspacio.md, top: AppEspacio.sm),
-                  padding: const EdgeInsets.all(AppEspacio.md),
-                  decoration: BoxDecoration(
-                    color: AppColores.info.withValues(alpha: 0.12),
-                    borderRadius: BorderRadius.circular(AppRadio.md),
-                    border: Border.all(
-                        color: AppColores.info.withValues(alpha: 0.4)),
-                  ),
-                  child: Row(
-                    children: [
-                      const Icon(Icons.info_rounded,
-                          size: 20, color: AppColores.info),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: Text(
-                          'Sin cambios en el último chequeo '
-                          '(${_fmtHoraCorta(_pullTs)}). Mostrando datos del lote '
-                          'anterior (${_fmtHoraCorta(_detalleTs)}).',
-                          style: AppTexto.minuscula,
-                        ),
-                      ),
-                    ],
-                  ),
-                )
+              ? _bannerLoteAnterior(
+                  frase: 'Sin cambios en el último chequeo',
+                  tsChequeo: _pullTs,
+                  tsDetalle: _detalleTs)
+
               : const SizedBox(height: 12);
         }
         final e = entradas[i - 2];

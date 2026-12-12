@@ -648,15 +648,18 @@ String horasSubtituloActividad(Map<String, dynamic> a, DateTime ahora) {
 /// descendente, que es el orden real de aplicación, y las
 /// dos horas de la fila (horasSubtituloActividad) tampoco.
 /// [ahora] se inyecta para el test.
+/// Formato de día ISO (A10-08·c): una sola implementación
+/// para agrupar, filtrar por rango y la hoja de periodo.
+String isoDiaActividad(DateTime d) =>
+    '${d.year}-${d.month.toString().padLeft(2, '0')}-'
+    '${d.day.toString().padLeft(2, '0')}';
+
 List<MapEntry<String, List<Map<String, dynamic>>>> agruparActividadPorDia(
     List<Map<String, dynamic>> items, DateTime ahora) {
-  String isoDia(DateTime d) =>
-      '${d.year}-${d.month.toString().padLeft(2, '0')}-'
-      '${d.day.toString().padLeft(2, '0')}';
   final grupos = <String, List<Map<String, dynamic>>>{};
   final orden = <String>[];
-  final hoyStr = isoDia(ahora);
-  final ayerStr = isoDia(sumarDiasCalendario(ahora, -1));
+  final hoyStr = isoDiaActividad(ahora);
+  final ayerStr = isoDiaActividad(sumarDiasCalendario(ahora, -1));
   for (final a in items) {
     // F2F-01 (102-02): agrupa el día del HECHO (diaHechoActividad,
     // captura_ts), no el de subida: una op offline de ayer subida
@@ -1744,8 +1747,7 @@ class _ActividadScreenState extends State<ActividadScreen>
     }).toList();
   }
 
-  String _isoDia(DateTime d) =>
-      '${d.year}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
+  String _isoDia(DateTime d) => isoDiaActividad(d);
 
   /// v1.0.15: actores únicos para el filtro por entrenador.
   List<String> get _actores {
@@ -1760,15 +1762,7 @@ class _ActividadScreenState extends State<ActividadScreen>
 
   /// v1.1: usa cliente_id del servidor; fallback a regex para
   /// entradas antiguas (v1.0.15).
-  int? _clienteIdDe(Map<String, dynamic> a) {
-    final cid = a['cliente_id'];
-    if (cid is int) return cid;
-    if (cid is String) return int.tryParse(cid);
-    final det = '${a['detalle'] ?? ''}';
-    final m = RegExp(r'cliente\s+(\d+)').firstMatch(det);
-    if (m != null) return int.tryParse(m.group(1)!);
-    return null;
-  }
+  int? _clienteIdDe(Map<String, dynamic> a) => clienteIdDeActividad(a);
 
   /// 1.18 (fix Actividad B): busca el nombre en el espejo local.
   /// Devuelve la fila solo si resuelve a UN solo cliente; null
@@ -1800,19 +1794,11 @@ class _ActividadScreenState extends State<ActividadScreen>
   /// v1.3.3: extrae cliente_id del payload de una op local.
   int? _clienteIdDePayload(Map<String, dynamic> payload) {
     for (final k in ['cliente_id', 'id']) {
-      final v = payload[k];
-      if (v is int) return v;
-      if (v is String) {
-        final n = int.tryParse(v);
-        if (n != null) return n;
-      }
+      final n = idNumericoActividad(payload[k]);
+      if (n != null) return n;
     }
     final c = payload['cliente'];
-    if (c is Map<String, dynamic>) {
-      final v = c['id'];
-      if (v is int) return v;
-      if (v is String) return int.tryParse(v);
-    }
+    if (c is Map<String, dynamic>) return idNumericoActividad(c['id']);
     return null;
   }
 
@@ -4174,6 +4160,26 @@ class _EncabezadoFechaSticky extends SliverPersistentHeaderDelegate {
       oldDelegate.altura != altura;
 }
 
+/// Parseo de id numérico (A10-07·c): int directo o texto
+/// parseable; cualquier otra forma, null.
+int? idNumericoActividad(Object? v) {
+  if (v is int) return v;
+  if (v is String) return int.tryParse(v);
+  return null;
+}
+
+final _reClienteEnDetalle = RegExp(r'cliente\s+(\d+)');
+
+/// cliente_id de un ítem de actividad (A10-07·c): campo
+/// directo o rescate «cliente N» del detalle — una sola
+/// implementación para la lista, el detalle y el badge.
+int? clienteIdDeActividad(Map<String, dynamic> a) {
+  final directo = idNumericoActividad(a['cliente_id']);
+  if (directo != null) return directo;
+  final m = _reClienteEnDetalle.firstMatch('${a['detalle'] ?? ''}');
+  return m == null ? null : int.tryParse(m.group(1)!);
+}
+
 /// 1.39 (G11-14): ¿este ítem del feed CUENTA para el badge de
 /// no leídas de quien mira? Aplica LOS MISMOS filtros de
 /// visibilidad que la lista de Actividad: un no-dueño no
@@ -4190,17 +4196,7 @@ bool actividadCuentaParaBadge(
   int? miTelegramId,
 }) {
   if (esDueno) return true;
-  int? cid;
-  final rawCid = a['cliente_id'];
-  if (rawCid is int) {
-    cid = rawCid;
-  } else if (rawCid is String) {
-    cid = int.tryParse(rawCid);
-  }
-  if (cid == null) {
-    final m = RegExp(r'cliente\s+(\d+)').firstMatch('${a['detalle'] ?? ''}');
-    if (m != null) cid = int.tryParse(m.group(1)!);
-  }
+  final cid = clienteIdDeActividad(a);
   if (cid != null && protegidosIds.contains(cid)) return false;
   if (nombresProtegidos.isNotEmpty &&
       detalleNombraProtegido('${a['detalle'] ?? ''}', nombresProtegidos)) {
@@ -4295,16 +4291,21 @@ class _DialogoGuardarFiltro extends StatefulWidget {
 class _DialogoGuardarFiltroState extends State<_DialogoGuardarFiltro> {
   final _ctrl = TextEditingController();
 
+  // A10-12·c: listener CON nombre, retirable en dispose —
+  // antes era una closure anónima imposible de retirar.
+  void _alCambiarNombre() => setState(() {});
+
   @override
   void initState() {
     super.initState();
     // F2F-03 (103-23): «Guardar» se deshabilita con el
     // nombre vacío en vez de cerrar sin guardar nada.
-    _ctrl.addListener(() => setState(() {}));
+    _ctrl.addListener(_alCambiarNombre);
   }
 
   @override
   void dispose() {
+    _ctrl.removeListener(_alCambiarNombre);
     _ctrl.dispose();
     super.dispose();
   }
@@ -4447,9 +4448,7 @@ class _HojaFiltrosActividadState extends State<_HojaFiltrosActividad> {
 
   /// F2F-03: día ISO de un DateTime de la hoja (para rotular
   /// el rango elegido en su chip).
-  String _isoDiaHoja(DateTime d) =>
-      '${d.year}-${d.month.toString().padLeft(2, '0')}-'
-      '${d.day.toString().padLeft(2, '0')}';
+  String _isoDiaHoja(DateTime d) => isoDiaActividad(d);
 
   @override
   Widget build(BuildContext context) {

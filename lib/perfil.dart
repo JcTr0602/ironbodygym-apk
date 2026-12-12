@@ -797,8 +797,9 @@ class PerfilService {
             }
           }
         } catch (_) {}
-        (await _p).setInt('pago_entrenador', n);
-        (await _p).setBool('pago_entrenador_confirmado', true);
+        final p = await _p;
+        await p.setInt('pago_entrenador', n);
+        await p.setBool('pago_entrenador_confirmado', true);
         // Write-through: la config local se alinea con el
         // servidor (solo si difiere, para no mover su sello en
         // cada lectura).

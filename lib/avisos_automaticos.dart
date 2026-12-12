@@ -90,7 +90,7 @@ class EnvioAutomatico {
 
 /// La foto del registro de envíos automáticos de hoy.
 class RegistroEnviosHoy {
-  const RegistroEnviosHoy({
+  RegistroEnviosHoy({
     required this.resumen,
     required this.envios,
   });
@@ -105,37 +105,31 @@ class RegistroEnviosHoy {
       (resumen['sin_whatsapp'] ?? 0) +
       (resumen['sin_telefono'] ?? 0);
 
-  List<EnvioAutomatico> get fallosHoy =>
+  // A10-11·b: derivados calculados UNA vez (la clase corre
+  // por temporizadores y la bandeja los pide por rebuild).
+  late final List<EnvioAutomatico> fallosHoy =
       envios.where((e) => e.esProblema).toList();
 
   /// Claves «tipoBandeja:clienteId» que el sistema ya
   /// envió hoy: la bandeja las pinta como hechas («Lo
   /// envió el sistema»), no como pendientes del dueño.
-  Set<String> get clavesEnviadasSistema {
-    final s = <String>{};
-    for (final e in envios) {
-      if (e.estado != 'enviado') continue;
-      final t = e.tipoBandeja;
-      final cid = e.clienteId;
-      if (t == null || cid == null) continue;
-      s.add('$t:$cid');
-    }
-    return s;
-  }
+  late final Set<String> clavesEnviadasSistema = {
+    for (final e in envios)
+      if (e.estado == 'enviado' && e.tipoBandeja != null && e.clienteId != null)
+        '${e.tipoBandeja}:${e.clienteId}',
+  };
+
+  late final Map<String, DateTime?> _horaPorClave = {
+    for (final e in envios)
+      if (e.estado == 'enviado' && e.tipoBandeja != null && e.clienteId != null)
+        '${e.tipoBandeja}:${e.clienteId}': e.fechaEnvio,
+  };
 
   /// La hora del envío del sistema para una clave
   /// «tipoBandeja:clienteId» (para el «Enviado por el
   /// sistema · 8:56» de la fila).
-  DateTime? horaEnvioSistema(String tipoBandeja, int clienteId) {
-    for (final e in envios) {
-      if (e.estado == 'enviado' &&
-          e.tipoBandeja == tipoBandeja &&
-          e.clienteId == clienteId) {
-        return e.fechaEnvio;
-      }
-    }
-    return null;
-  }
+  DateTime? horaEnvioSistema(String tipoBandeja, int clienteId) =>
+      _horaPorClave['$tipoBandeja:$clienteId'];
 }
 
 /// Parsea la respuesta jsonb de `envios_automaticos_listar`.
