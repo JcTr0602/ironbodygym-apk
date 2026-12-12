@@ -20,6 +20,28 @@ import 'app_log.dart';
 import 'localdb.dart';
 import 'sync.dart';
 
+/// 1.50 A5a-34: decodifica el payload de una op aceptando
+/// Map o String JSON (antes `jsonDecode(op['payload'] as
+/// String)` descartaba en silencio las ops cuyo payload ya
+/// venía como Map, perdiendo overlays y guardas
+/// anti-duplicado). Null si es ilegible, CON bitácora.
+Map<String, dynamic>? payloadOpDiferencias(
+    Map<String, dynamic> op) {
+  final crudo = op['payload'];
+  if (crudo is Map) return Map<String, dynamic>.from(crudo);
+  try {
+    final d = jsonDecode(crudo as String);
+    if (d is Map) return Map<String, dynamic>.from(d);
+  } catch (e) {
+    AppLog.error('diferencias', 'payload_ilegible',
+        d: 'op=${op['op_uuid']} tipo=${op['tipo']}: $e');
+    return null;
+  }
+  AppLog.error('diferencias', 'payload_ilegible',
+      d: 'op=${op['op_uuid']} tipo=${op['tipo']}: no es un mapa');
+  return null;
+}
+
 /// Clasificaciones cerradas de resolución (las mismas que
 /// valida el servidor).
 const kResolucionesDiferencia = [
@@ -149,14 +171,14 @@ class DiferenciasCajaService {
       final ops = await _db.pendingOpsLectura();
       for (final op in ops) {
         if ('${op['tipo']}' != 'liquidar_caja') continue;
-        try {
-          final p = jsonDecode(op['payload'] as String)
-              as Map<String, dynamic>;
+        // 1.50 A5a-34: payload tolerante (Map o String).
+        final p = payloadOpDiferencias(op);
+        if (p != null) {
           final id = '${p['liquidacion_id'] ?? ''}';
           if (id.isNotEmpty) {
             liquidacionesPorId.putIfAbsent(id, () => p);
           }
-        } catch (_) {}
+        }
       }
       final porId = <String, Map<String, dynamic>>{
         for (final r in rows) '${r['id']}': r,
@@ -167,13 +189,9 @@ class DiferenciasCajaService {
             '${r['liquidacion_id']}': r,
       };
       for (final op in ops) {
-        Map<String, dynamic> p;
-        try {
-          p = jsonDecode(op['payload'] as String)
-              as Map<String, dynamic>;
-        } catch (_) {
-          continue;
-        }
+        // 1.50 A5a-34: payload tolerante (Map o String).
+        final p = payloadOpDiferencias(op);
+        if (p == null) continue;
         if ('${op['tipo']}' == 'diferencia_resolver') {
           final exp = porId['${p['expediente_id'] ?? ''}'];
           if (exp != null && '${exp['estado']}' == 'abierta') {
@@ -328,16 +346,13 @@ class DiferenciasCajaService {
     }
     for (final op in await _db.pendingOpsLectura()) {
       if ('${op['tipo']}' != 'diferencia_abrir') continue;
-      try {
-        final p = jsonDecode(op['payload'] as String)
-            as Map<String, dynamic>;
-        if ('${p['liquidacion_id'] ?? ''}' == liquidacionId) {
-          throw StateError(
-              'Esta liquidación ya tiene un expediente en '
-              'curso (esperando sincronizar).');
-        }
-      } catch (e) {
-        if (e is StateError) rethrow;
+      // 1.50 A5a-34: payload tolerante (Map o String).
+      final p = payloadOpDiferencias(op);
+      if (p != null &&
+          '${p['liquidacion_id'] ?? ''}' == liquidacionId) {
+        throw StateError(
+            'Esta liquidación ya tiene un expediente en '
+            'curso (esperando sincronizar).');
       }
     }
     // DIN2-1-14 (1.49): lápida local de la intención —
@@ -390,16 +405,13 @@ class DiferenciasCajaService {
     // como ruido de revisión).
     for (final op in await _db.pendingOpsLectura()) {
       if ('${op['tipo']}' != 'diferencia_resolver') continue;
-      try {
-        final p = jsonDecode(op['payload'] as String)
-            as Map<String, dynamic>;
-        if ('${p['expediente_id'] ?? ''}' == expedienteId) {
-          throw StateError(
-              'Este expediente ya tiene una resolución en curso '
-              '(esperando sincronizar).');
-        }
-      } catch (e) {
-        if (e is StateError) rethrow;
+      // 1.50 A5a-34: payload tolerante (Map o String).
+      final p = payloadOpDiferencias(op);
+      if (p != null &&
+          '${p['expediente_id'] ?? ''}' == expedienteId) {
+        throw StateError(
+            'Este expediente ya tiene una resolución en curso '
+            '(esperando sincronizar).');
       }
     }
     // DIN2-1-14: lápida simétrica de la resolución.

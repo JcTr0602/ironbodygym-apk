@@ -18,6 +18,7 @@ import 'package:flutter/foundation.dart';
 import 'package:sqflite/sqflite.dart';
 import 'package:uuid/uuid.dart';
 
+import 'app_log.dart';
 import 'auth.dart';
 import 'localdb.dart';
 import 'negocio.dart';
@@ -124,13 +125,22 @@ class ConciliacionService {
   /// y SU criterio de estados; solo la extracción se comparte.
   static (int, String)? _marcaDeOp(Map<String, dynamic> op) {
     try {
-      final p = jsonDecode(op['payload'] as String)
-          as Map<String, dynamic>;
+      // 1.50 A5a-34: el payload puede venir ya como Map (lo
+      // demostrado en tarifas): antes el cast `as String`
+      // lanzaba y la marca se perdía en silencio, con su
+      // guarda anti-duplicado.
+      final crudo = op['payload'];
+      final p = crudo is Map
+          ? Map<String, dynamic>.from(crudo)
+          : jsonDecode(crudo as String) as Map<String, dynamic>;
       final id = (p['pago_id'] as num?)?.toInt();
       final est = '${p['estado'] ?? ''}';
       if (id == null || est.isEmpty) return null;
       return (id, est);
-    } catch (_) {
+    } catch (e) {
+      // 1.50 A5a-34: el descarte ya no es mudo.
+      AppLog.error('conciliacion', 'marca_payload_ilegible',
+          d: 'op=${op['op_uuid']}: $e');
       return null;
     }
   }
