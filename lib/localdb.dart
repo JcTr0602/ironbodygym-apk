@@ -13713,9 +13713,13 @@ class LocalDb {
   /// Las filas 'rechazada' que aún cuentan: todas menos las
   /// reconocidas. Devuelve op_uuid y tipo (lo que el conteo y
   /// la Salud necesitan, sin payloads).
-  Future<List<Map<String, dynamic>>> opsRechazadasSinReconocer() async {
+  /// A2-01·C: [reconocidasYa] permite al llamador que ya cargó
+  /// el conjunto (conteosHeroeCola) pasarlo y no releer la meta.
+  Future<List<Map<String, dynamic>>> opsRechazadasSinReconocer(
+      {Set<String>? reconocidasYa}) async {
     final d = await db;
-    final reconocidas = await opsRechazadasReconocidas();
+    final reconocidas =
+        reconocidasYa ?? await opsRechazadasReconocidas();
     final filas = await d.query('ops_queue',
         columns: ['op_uuid', 'tipo'], where: "estado = 'rechazada'");
     return [
@@ -13927,7 +13931,9 @@ class LocalDb {
           error += c;
         }
       }
-      error += (await opsRechazadasSinReconocer()).length;
+      error += (await opsRechazadasSinReconocer(
+              reconocidasYa: reconocidas))
+          .length;
       return (error: error, enviada: enviada);
     }
     final filas = await d.query('ops_queue',
