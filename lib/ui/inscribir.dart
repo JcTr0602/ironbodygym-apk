@@ -618,21 +618,21 @@ class _InscribirScreenState extends State<InscribirScreen> {
   }
 
   Future<void> _guardar() async {
-    // 1.24 Bloque 3: sin can_inscribir_clientes, aviso al tocar
-    // y no se abre el flujo de guardado (el servidor rebotaría
-    // la op con PERMISO_DENEGADO tras inscribir «de mentira»).
-    if (!await permisoOperativoOkConRefresco(
-        context, () => PermisosEntrenador().canInscribirClientes, 'inscribir clientes')) {
-      return;
-    }
-    // Argón lote 4 BLOQUEANTE: la bandera se activaba DESPUÉS de los
-    // awaits y los diálogos; un doble toque rápido abría dos
-    // diálogos y encolaba dos veces al mismo cliente. Ahora se
-    // activa antes del primer await y el finally del envoltorio la
-    // limpia en TODAS las salidas (validaciones, diálogos, errores).
+    // 1.50 (A6d-21): la bandera se activa ANTES del await
+    // del permiso — el comentario de Argón ya afirmaba ese
+    // orden, pero el código pedía el permiso primero y la
+    // ventana del doble toque seguía abierta durante ese
+    // await (que puede refrescar por red).
     if (_guardando) return;
     setState(() => _guardando = true);
     try {
+      // 1.24 Bloque 3: sin can_inscribir_clientes, aviso al tocar
+      // y no se abre el flujo de guardado (el servidor rebotaría
+      // la op con PERMISO_DENEGADO tras inscribir «de mentira»).
+      if (!await permisoOperativoOkConRefresco(
+          context, () => PermisosEntrenador().canInscribirClientes, 'inscribir clientes')) {
+        return;
+      }
       await _guardarAhora();
     } finally {
       if (mounted) setState(() => _guardando = false);
