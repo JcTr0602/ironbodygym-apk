@@ -2791,29 +2791,61 @@ class _FichaScreenState extends State<FichaScreen> {
       ),
     );
     if (confirmar != true || !mounted) return;
-    // a) Reflejo optimista en el espejo local: la ficha
-    // enseña el nuevo vencimiento en el acto.
-    await LocalDb.instance
-        .updateMirrorPagadoHasta(widget.clienteId, nuevoHasta);
-    // b) Encolar la op del contrato (payload {cliente_id,
-    // fecha}: la fecha de negocio, no la del día del push).
+    // 1.50 (A6a-16): aplicación ATÓMICA, como el regalo de
+    // cumpleaños (P-GES-86): espejo, op y procedencia en UNA
+    // transacción local, releyendo pagado_hasta DENTRO de ella
+    // (antes eran 3 awaits sueltos desde la foto previa al
+    // diálogo: un corte a mitad concedía el mes a medias y el
+    // snack afirmaba una fecha no confirmada).
     final opUuidCortesia = const Uuid().v4();
-    await LocalDb.instance.queueOp(
-      opUuid: opUuidCortesia,
-      tipo: 'regalar_mes',
-      payload: {
-        'cliente_id': widget.clienteId,
-        'fecha': isoHabana(ahoraHabana()).substring(0, 10),
-      },
-    );
-    // b1) Sello de procedencia, como en el regalo de
-    // cumpleaños: esta op es la autora del vencimiento
-    // recién pintado.
-    await LocalDb.instance
-        .registrarProcedenciaPago(widget.clienteId, opUuidCortesia);
+    var nuevoHastaFinal = nuevoHasta;
+    try {
+      final d = await LocalDb.instance.db;
+      await d.transaction((txn) async {
+        final filasCli = await txn.query('clientes',
+            where: 'id=?', whereArgs: [widget.clienteId], limit: 1);
+        if (filasCli.isNotEmpty) {
+          try {
+            final data = jsonDecode('${filasCli.first['data']}')
+                as Map<String, dynamic>;
+            nuevoHastaFinal =
+                previewHastaDias(data['pagado_hasta'] as String?, 30);
+          } catch (_) {}
+        }
+        // a) Reflejo optimista en el espejo local: la ficha
+        // enseña el nuevo vencimiento en el acto.
+        await LocalDb.instance.updateMirrorPagadoHasta(
+            widget.clienteId, nuevoHastaFinal,
+            txn: txn);
+        // b) Encolar la op del contrato (payload {cliente_id,
+        // fecha}: la fecha de negocio, no la del día del push).
+        await LocalDb.instance.queueOp(
+          opUuid: opUuidCortesia,
+          tipo: 'regalar_mes',
+          payload: {
+            'cliente_id': widget.clienteId,
+            'fecha': isoHabana(ahoraHabana()).substring(0, 10),
+          },
+          txn: txn,
+        );
+        // b1) Sello de procedencia, como en el regalo de
+        // cumpleaños: esta op es la autora del vencimiento
+        // recién pintado.
+        await LocalDb.instance.registrarProcedenciaPago(
+            widget.clienteId, opUuidCortesia,
+            txn: txn);
+      });
+    } catch (_) {
+      if (mounted) {
+        mostrarSnack(context,
+            'No se pudo dar el mes de cortesía. Inténtalo de nuevo.',
+            significado: SignificadoChip.error);
+      }
+      return;
+    }
     if (!mounted) return;
     mostrarSnack(context,
-        'Mes de cortesía dado: pagado hasta el ${fmtFecha(nuevoHasta)}',
+        'Mes de cortesía dado: pagado hasta el ${fmtFecha(nuevoHastaFinal)}',
         significado: SignificadoChip.exito);
     // c) Disparar sincronización sin esperar.
     unawaited(SyncEngine.instance.push());
