@@ -168,6 +168,14 @@ class ActualizadorControlador {
   DescargadorActualizacion? _descargador;
   OfertaActualizacion? _oferta;
 
+  /// A4A-01 (1.49): orígenes ya pre-validados en ESTE
+  /// proceso, por identidad completa del origen
+  /// (sha+tamaño+versionCode). El APK instalado no
+  /// puede cambiar dentro del proceso (instalar una
+  /// versión nueva lo mata), así que repetir el SHA
+  /// en cada reanudación/reintento es trabajo idéntico.
+  final Set<String> _origenesValidados = <String>{};
+
   /// N-02: la operación en curso de ESTE proceso (una
   /// descarga o una aplicación), identificada por un
   /// runId creciente. Mientras exista, ninguna
@@ -829,6 +837,9 @@ class ActualizadorControlador {
   /// en streaming después (~1 s): si no casa, la vía
   /// ligera se descarta SIN gastar red.
   Future<String?> _prevalidarOrigen(ParcheOferta p) async {
+    final claveOrigen =
+        '${p.desdeSha256.toLowerCase()}|${p.desdeTamanoBytes}|${p.desdeVersionCode}';
+    if (_origenesValidados.contains(claveOrigen)) return null;
     final delta = puenteDelta;
     if (delta == null) return MotivoDelta.noLegible;
     final ruta = await delta.rutaApkInstalada();
@@ -846,6 +857,7 @@ class ActualizadorControlador {
     } catch (_) {
       return MotivoDelta.noLegible;
     }
+    _origenesValidados.add(claveOrigen);
     return null;
   }
 
