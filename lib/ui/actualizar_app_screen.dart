@@ -201,6 +201,12 @@ class _ActualizarAppScreenState extends State<ActualizarAppScreen> {
   bool _comprobando = false;
   bool _falloComprobacion = false;
 
+  /// A4B-14 (1.49): el fallo de la comprobación fue de
+  /// una etapa LOCAL (alimentar la sesión / refrescar:
+  /// disco o puente), no del servidor — la línea lo
+  /// dice como lo que es, no como fallo de red.
+  bool _falloComprobacionLocal = false;
+
   /// 1.45 · §B/FLU-4 (porte de la canónica): el
   /// estimador de velocidad/ETA de la capa de
   /// presentación — se alimenta SOLO del estado
@@ -264,6 +270,7 @@ class _ActualizarAppScreenState extends State<ActualizarAppScreen> {
     setState(() {
       _comprobando = true;
       _falloComprobacion = false;
+      _falloComprobacionLocal = false;
     });
     // 1.47 (G147-01 · ACT-G146-BUSCANDO): hasta la 1.46
     // esta comprobación no llevaba try/finally ni topes
@@ -280,20 +287,29 @@ class _ActualizarAppScreenState extends State<ActualizarAppScreen> {
     // de fondo: si la etapa tardía aterriza después, su
     // propio refresco reconcilia la pantalla.
     var completa = false;
+    var falloLocal = false;
     try {
       final descubrir = widget.descubrirOferta ??
           () => FuenteActualizacionRemota().descubrir();
       final d = await descubrir();
       if (!mounted) return;
       if (!d.respondio) return;
-      final alimentar = widget.alimentarSesion ??
-          (oferta) async {
-            await GestorSesionActualizacion.instancia
-                .obtener(oferta: oferta);
-          };
-      await alimentar(d.oferta)
-          .timeout(widget.topeTrasDescubrimiento);
-      await _refrescar().timeout(widget.topeTrasDescubrimiento);
+      // A4B-14: desde aquí todo es canal LOCAL (raíz de
+      // archivos, puente nativo) con su propio tope: un
+      // fallo suyo se marca local, no «de servidor».
+      try {
+        final alimentar = widget.alimentarSesion ??
+            (oferta) async {
+              await GestorSesionActualizacion.instancia
+                  .obtener(oferta: oferta);
+            };
+        await alimentar(d.oferta)
+            .timeout(widget.topeTrasDescubrimiento);
+        await _refrescar().timeout(widget.topeTrasDescubrimiento);
+      } catch (_) {
+        falloLocal = true;
+        rethrow;
+      }
       completa = true;
     } catch (_) {
       completa = false;
@@ -303,8 +319,10 @@ class _ActualizarAppScreenState extends State<ActualizarAppScreen> {
           _comprobando = false;
           if (completa) {
             _ultimaComprobacion = DateTime.now();
+            _falloComprobacionLocal = false;
           } else {
             _falloComprobacion = true;
+            _falloComprobacionLocal = falloLocal;
           }
         });
       }
@@ -749,8 +767,12 @@ class _ActualizarAppScreenState extends State<ActualizarAppScreen> {
         const SizedBox(width: AppEspacio.sm),
         Expanded(
           child: Text(
-            'No se pudo comprobar ahora: el servidor no '
-            'respondió. Se enseña lo último sabido.',
+            _falloComprobacionLocal
+                ? 'No se pudo comprobar ahora: falló una '
+                    'lectura del propio teléfono. Se enseña '
+                    'lo último sabido.'
+                : 'No se pudo comprobar ahora: el servidor no '
+                    'respondió. Se enseña lo último sabido.',
             style: AppTexto.cuerpo
                 .copyWith(color: AppColores.textoSecundario(context)),
           ),
