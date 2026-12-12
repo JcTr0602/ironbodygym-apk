@@ -15,6 +15,8 @@
 ///   caen en «Sin hora registrada», nunca se inventa una franja.
 library;
 
+import 'negocio.dart' show fmtMonto;
+
 /// Indicadores de un bote. [pendiente] = true cuando no hay ventas
 /// comerciales todavía (0 vendidas, o solo Casa/mermas): la UI debe
 /// mostrar «Pendiente de primeras ventas» en punto de equilibrio y
@@ -221,41 +223,18 @@ String textoResumenSemanal({
   required double ingresos,
   required double comisiones,
 }) {
-  // Argón Estadísticas #8: la comparación anterior usaba el
-  // double crudo (truncateToDouble() == v) y un artefacto
-  // como 3119.9999999999995 salía como «3120.00». Misma
-  // regla que fmtMonto (negocio.dart, B-15): componer desde
-  // los centavos enteros, sin ceros de más. (Este archivo es
-  // puro y no importa negocio.dart; la regla se replica.)
-  // 1.39 (Argón M3B-09): la réplica ahora es COMPLETA —
-  // miles con '.' y decimales con ',', como fmtMonto desde
-  // G-E-01; el resumen semanal salía con el punto decimal
-  // y sin agrupar, distinto de toda la app.
-  String cup(double v) {
-    final centavos = (v * 100).round();
-    final signo = centavos < 0 ? '-' : '';
-    final absC = centavos.abs();
-    final entero = absC ~/ 100;
-    final dec = absC % 100;
-    final enteroTxt = entero.toString();
-    final buf = StringBuffer();
-    for (var i = 0; i < enteroTxt.length; i++) {
-      if (i > 0 && (enteroTxt.length - i) % 3 == 0) buf.write('.');
-      buf.write(enteroTxt[i]);
-    }
-    final enteroFmt = buf.toString();
-    if (dec == 0) return '$signo$enteroFmt';
-    var decS = dec.toString().padLeft(2, '0');
-    while (decS.endsWith('0')) {
-      decS = decS.substring(0, decS.length - 1);
-    }
-    return '$signo$enteroFmt,$decS';
-  }
+  // Argón Estadísticas #8 + 1.39 (Argón M3B-09): el formato
+  // es el de la casa (centavos enteros, miles con '.' y
+  // decimales con ','). 1.49 (A8a-13): la réplica local `cup`
+  // desaparece y se usa fmtMonto directamente — la copia ya
+  // divergió una vez; para un double finito ambas componen
+  // exactamente el mismo texto (mismos centavos, misma
+  // agrupación, mismos decimales cortos).
   return 'Iron Body Gym — Semana $lunes al $domingo\n'
       'Dosis vendidas: $dosis\n'
       'Pomos sueltos: $pomosSueltos\n'
-      'Ingresos: ${cup(ingresos)} CUP\n'
-      'Comisiones: ${cup(comisiones)} CUP';
+      'Ingresos: ${fmtMonto(ingresos)} CUP\n'
+      'Comisiones: ${fmtMonto(comisiones)} CUP';
 }
 
 /// Simulador B6 (hoja calculadora efímera, SOLO memoria): a partir
@@ -562,6 +541,49 @@ int diasDesdePrimeraVenta(
 ///   no pudo salir de él.
 /// - Sin fecha o sin botes con abierto_en utilizable: el
 ///   [respaldo] (la resolución estática por pomo de antes).
+// 1.49 (A8a-05): ventanas de bote PREPARSEADAS una vez por
+// lista. calcular1B resuelve el bote de CADA venta contra la
+// misma lista de botes y cada llamada volvía a trocear/parsear
+// abierto_en y cerrado_en de todos los botes. La preparación
+// se cachea por identidad de la lista (las filas del espejo
+// no se mutan mientras vive la lista) y las dos vías (día e
+// instante) consumen los mismos campos parseados, con la
+// semántica exacta de antes.
+typedef _VentanaBote = ({
+  int? id,
+  String aperturaTxt,
+  String? apDia,
+  bool cierreCorto,
+  String? cierreDia,
+  DateTime? aperturaInst,
+  DateTime? cierreInst,
+});
+
+final _cacheVentanasBotes =
+    Expando<List<_VentanaBote>>('ventanasBotes');
+
+List<_VentanaBote> _ventanasDe(
+    List<Map<String, dynamic>> botesDelSuplemento) {
+  final cache = _cacheVentanasBotes[botesDelSuplemento];
+  if (cache != null) return cache;
+  final out = <_VentanaBote>[];
+  for (final b in botesDelSuplemento) {
+    final apertura = (b['abierto_en'] as String?) ?? '';
+    final cierre = (b['cerrado_en'] as String?) ?? '';
+    out.add((
+      id: (b['id'] as num?)?.toInt(),
+      aperturaTxt: apertura,
+      apDia: apertura.length >= 10 ? apertura.substring(0, 10) : null,
+      cierreCorto: cierre.length < 10,
+      cierreDia: cierre.length >= 10 ? cierre.substring(0, 10) : null,
+      aperturaInst: DateTime.tryParse(apertura),
+      cierreInst: cierre.isEmpty ? null : DateTime.tryParse(cierre),
+    ));
+  }
+  _cacheVentanasBotes[botesDelSuplemento] = out;
+  return out;
+}
+
 int? botePorVentana(
   List<Map<String, dynamic>> botesDelSuplemento,
   String? fecha, {
@@ -586,14 +608,12 @@ int? botePorVentana(
   String? aperturaEnVentana;
   int? ultimoAntes;
   String? aperturaUltimoAntes;
-  for (final b in botesDelSuplemento) {
-    final id = (b['id'] as num?)?.toInt();
-    final apertura = (b['abierto_en'] as String?) ?? '';
-    if (id == null || apertura.length < 10) continue;
-    final ap = apertura.substring(0, 10);
+  for (final b in _ventanasDe(botesDelSuplemento)) {
+    final id = b.id;
+    final ap = b.apDia;
+    if (id == null || ap == null) continue;
     if (ap.compareTo(f) > 0) continue; // abierto después: no
-    final cierre = (b['cerrado_en'] as String?) ?? '';
-    final dentro = cierre.length < 10 || f.compareTo(cierre.substring(0, 10)) < 0;
+    final dentro = b.cierreCorto || f.compareTo(b.cierreDia!) < 0;
     if (dentro &&
         (aperturaEnVentana == null ||
             ap.compareTo(aperturaEnVentana) > 0)) {
@@ -607,7 +627,7 @@ int? botePorVentana(
     // ingreso y margen a un bote ya cerrado). Sin cierre
     // registrado, el último abierto antes sigue siendo la
     // atribución plausible: el caso que el fallback cubre.
-    if (cierre.length < 10 &&
+    if (b.cierreCorto &&
         (aperturaUltimoAntes == null ||
             ap.compareTo(aperturaUltimoAntes) > 0)) {
       ultimoAntes = id;
@@ -632,15 +652,12 @@ int? _botePorVentanaInstante(
   DateTime? aperturaEnVentana;
   int? ultimoAntes;
   DateTime? aperturaUltimoAntes;
-  for (final b in botesDelSuplemento) {
-    final id = (b['id'] as num?)?.toInt();
-    final aperturaTxt = (b['abierto_en'] as String?) ?? '';
-    final apertura = DateTime.tryParse(aperturaTxt);
+  for (final b in _ventanasDe(botesDelSuplemento)) {
+    final id = b.id;
+    final apertura = b.aperturaInst;
     if (id == null || apertura == null) continue;
     if (apertura.isAfter(fInst)) continue; // abierto después
-    final cierreTxt = (b['cerrado_en'] as String?) ?? '';
-    final cierre =
-        cierreTxt.isEmpty ? null : DateTime.tryParse(cierreTxt);
+    final cierre = b.cierreInst;
     final dentro = cierre == null || fInst.isBefore(cierre);
     if (dentro &&
         (aperturaEnVentana == null ||
@@ -799,10 +816,17 @@ double? deltaPct(double actual, double anterior) {
   return (actual - anterior) / anterior * 100;
 }
 
-int? _tidToleranteEst(dynamic v) {
+/// 1.49 (A8a-10): parseo tolerante de id ÚNICO de Servicios —
+/// `parseIdClienteServicio` (servicios.dart) y el lector de
+/// estadísticas comparten esta implementación (antes coexistían
+/// dos copias con la misma semántica: num → toInt; cualquier
+/// otro valor se stringifica, se recorta y se parsea).
+int? parseIdToleranteEst(dynamic v) {
   if (v is num) return v.toInt();
   return int.tryParse('${v ?? ''}'.trim());
 }
+
+int? _tidToleranteEst(dynamic v) => parseIdToleranteEst(v);
 
 /// Corte por vendedor (M3-B3): cuánto vendió cada quién en
 /// el período. Solo ventas COMERCIALES (la Cuenta a la Casa
