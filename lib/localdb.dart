@@ -941,28 +941,7 @@ class LocalDb {
           // Corrección Gemini ronda 2: SIN foreign key hacia ops_queue.
           // Corrección Luna: worker_id (reclamo exclusivo), lease_hasta
           // (crash recovery seguro), proximo_intento_en (backoff).
-          await db.execute('CREATE TABLE IF NOT EXISTS fotos_cola ('
-              'id INTEGER PRIMARY KEY AUTOINCREMENT, '
-              'op_uuid TEXT NOT NULL, '
-              "tipo TEXT NOT NULL CHECK(tipo IN ('thumb', 'display', 'original')), "
-              'cliente_id INTEGER, '
-              'suplemento_id INTEGER, '
-              'ruta_local TEXT NOT NULL, '
-              'storage_path TEXT, '
-              'tamano_bytes INTEGER, '
-              "estado TEXT NOT NULL DEFAULT 'pendiente' CHECK(estado IN ('pendiente', 'subiendo', 'completada', 'error')), "
-              'intentos INTEGER NOT NULL DEFAULT 0, '
-              'ultimo_error TEXT, '
-              'worker_id TEXT, '
-              'lease_hasta TEXT, '
-              'proximo_intento_en TEXT, '
-              'forzar_qos INTEGER NOT NULL DEFAULT 0, '
-              'creado_en TEXT NOT NULL, '
-              'actualizado_en TEXT NOT NULL)');
-          await db.execute(
-              'CREATE INDEX IF NOT EXISTS idx_fotos_cola_despachador ON fotos_cola(estado, intentos, creado_en)');
-          await db.execute(
-              'CREATE INDEX IF NOT EXISTS idx_fotos_cola_op_uuid ON fotos_cola(op_uuid)');
+          await _crearFotosColaSiFalta(db);
           // Punto C (Gemini): drenar fotos_pendientes como tipo 'original'.
           // Ajuste preventivo (veredicto final): try-catch defensivo por si
           // la tabla no existe o tiene estructura distinta en algún teléfono.
@@ -994,55 +973,13 @@ class LocalDb {
         // pero nunca en onUpgrade — los que actualizaban no tenían la
         // tabla y encolarFoto fallaba con "no such table".
         if (oldV < 15) {
-          await db.execute('CREATE TABLE IF NOT EXISTS fotos_cola ('
-              'id INTEGER PRIMARY KEY AUTOINCREMENT, '
-              'op_uuid TEXT NOT NULL, '
-              "tipo TEXT NOT NULL CHECK(tipo IN ('thumb', 'display', 'original')), "
-              'cliente_id INTEGER, '
-              'suplemento_id INTEGER, '
-              'ruta_local TEXT NOT NULL, '
-              'storage_path TEXT, '
-              'tamano_bytes INTEGER, '
-              "estado TEXT NOT NULL DEFAULT 'pendiente' CHECK(estado IN ('pendiente', 'subiendo', 'completada', 'error')), "
-              'intentos INTEGER NOT NULL DEFAULT 0, '
-              'ultimo_error TEXT, '
-              'worker_id TEXT, '
-              'lease_hasta TEXT, '
-              'proximo_intento_en TEXT, '
-              'forzar_qos INTEGER NOT NULL DEFAULT 0, '
-              'creado_en TEXT NOT NULL, '
-              'actualizado_en TEXT NOT NULL)');
-          await db.execute(
-              'CREATE INDEX IF NOT EXISTS idx_fotos_cola_despachador ON fotos_cola(estado, intentos, creado_en)');
-          await db.execute(
-              'CREATE INDEX IF NOT EXISTS idx_fotos_cola_op_uuid ON fotos_cola(op_uuid)');
+          await _crearFotosColaSiFalta(db);
         }
         // v16 (2026-10-12): reparación — si la v15 no creó la tabla
         // (migración fallida o interrumpida), crearla ahora. Usa
         // IF NOT EXISTS para ser idempotente.
         if (oldV < 16) {
-          await db.execute('CREATE TABLE IF NOT EXISTS fotos_cola ('
-              'id INTEGER PRIMARY KEY AUTOINCREMENT, '
-              'op_uuid TEXT NOT NULL, '
-              "tipo TEXT NOT NULL CHECK(tipo IN ('thumb', 'display', 'original')), "
-              'cliente_id INTEGER, '
-              'suplemento_id INTEGER, '
-              'ruta_local TEXT NOT NULL, '
-              'storage_path TEXT, '
-              'tamano_bytes INTEGER, '
-              "estado TEXT NOT NULL DEFAULT 'pendiente' CHECK(estado IN ('pendiente', 'subiendo', 'completada', 'error')), "
-              'intentos INTEGER NOT NULL DEFAULT 0, '
-              'ultimo_error TEXT, '
-              'worker_id TEXT, '
-              'lease_hasta TEXT, '
-              'proximo_intento_en TEXT, '
-              'forzar_qos INTEGER NOT NULL DEFAULT 0, '
-              'creado_en TEXT NOT NULL, '
-              'actualizado_en TEXT NOT NULL)');
-          await db.execute(
-              'CREATE INDEX IF NOT EXISTS idx_fotos_cola_despachador ON fotos_cola(estado, intentos, creado_en)');
-          await db.execute(
-              'CREATE INDEX IF NOT EXISTS idx_fotos_cola_op_uuid ON fotos_cola(op_uuid)');
+          await _crearFotosColaSiFalta(db);
         }
         // v17 (2026-10-13): bitácora local para diagnóstico forense
         // (pedido de Jc). Registra resultados de todas las lógicas.
@@ -3269,6 +3206,38 @@ class LocalDb {
     }
   }
 
+  /// A2-09·A: DDL de fotos_cola en UNA constante (antes
+  /// copiada literal en 4 sitios: tres pasos de onUpgrade y
+  /// _crearTablas). SQL exacto, con sus dos índices.
+  static const _sqlCrearFotosCola = <String>[
+    'CREATE TABLE IF NOT EXISTS fotos_cola ('
+        'id INTEGER PRIMARY KEY AUTOINCREMENT, '
+        'op_uuid TEXT NOT NULL, '
+        "tipo TEXT NOT NULL CHECK(tipo IN ('thumb', 'display', 'original')), "
+        'cliente_id INTEGER, '
+        'suplemento_id INTEGER, '
+        'ruta_local TEXT NOT NULL, '
+        'storage_path TEXT, '
+        'tamano_bytes INTEGER, '
+        "estado TEXT NOT NULL DEFAULT 'pendiente' CHECK(estado IN ('pendiente', 'subiendo', 'completada', 'error')), "
+        'intentos INTEGER NOT NULL DEFAULT 0, '
+        'ultimo_error TEXT, '
+        'worker_id TEXT, '
+        'lease_hasta TEXT, '
+        'proximo_intento_en TEXT, '
+        'forzar_qos INTEGER NOT NULL DEFAULT 0, '
+        'creado_en TEXT NOT NULL, '
+        'actualizado_en TEXT NOT NULL)',
+    'CREATE INDEX IF NOT EXISTS idx_fotos_cola_despachador ON fotos_cola(estado, intentos, creado_en)',
+    'CREATE INDEX IF NOT EXISTS idx_fotos_cola_op_uuid ON fotos_cola(op_uuid)',
+  ];
+
+  static Future<void> _crearFotosColaSiFalta(DatabaseExecutor db) async {
+    for (final sql in _sqlCrearFotosCola) {
+      await db.execute(sql);
+    }
+  }
+
   static Future<void> _crearTablas(Database db) async {
     for (final t in [
       'clientes',
@@ -3516,30 +3485,7 @@ class LocalDb {
     // la cola persistente (fotos_cola) es el único camino.
     // v15: cola persistente de fotos (también en onUpgrade para
     // quienes actualizan desde versiones anteriores).
-    await db.execute('CREATE TABLE IF NOT EXISTS fotos_cola ('
-        'id INTEGER PRIMARY KEY AUTOINCREMENT, '
-        'op_uuid TEXT NOT NULL, '
-        "tipo TEXT NOT NULL CHECK(tipo IN ('thumb', 'display', 'original')), "
-        'cliente_id INTEGER, '
-        'suplemento_id INTEGER, '
-        'ruta_local TEXT NOT NULL, '
-        'storage_path TEXT, '
-        'tamano_bytes INTEGER, '
-        "estado TEXT NOT NULL DEFAULT 'pendiente' CHECK(estado IN ('pendiente', 'subiendo', 'completada', 'error')), "
-        'intentos INTEGER NOT NULL DEFAULT 0, '
-        'ultimo_error TEXT, '
-        'worker_id TEXT, '
-        'lease_hasta TEXT, '
-        'proximo_intento_en TEXT, '
-        // v30: paridad con onUpgrade — sin esta columna, una
-        // instalación limpia rompía las consultas con forzar_qos.
-        'forzar_qos INTEGER NOT NULL DEFAULT 0, '
-        'creado_en TEXT NOT NULL, '
-        'actualizado_en TEXT NOT NULL)');
-    await db.execute(
-        'CREATE INDEX IF NOT EXISTS idx_fotos_cola_despachador ON fotos_cola(estado, intentos, creado_en)');
-    await db.execute(
-        'CREATE INDEX IF NOT EXISTS idx_fotos_cola_op_uuid ON fotos_cola(op_uuid)');
+    await _crearFotosColaSiFalta(db);
     // 1.29 (v68, Oleada 6, D-A3): sello de autor de la
     // foto — paridad con la migración v68 (la definición
     // sale del MISMO _addColumnIfMissing para que
