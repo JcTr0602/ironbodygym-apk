@@ -2,7 +2,10 @@
 /// (piezas OBVIA del punto A7). Cada grupo nombra su pieza.
 library;
 
+import 'dart:async';
+
 import 'package:flutter_test/flutter_test.dart';
+import 'package:ironbody_gym/main.dart' as app;
 import 'package:ironbody_gym/ui/home.dart';
 
 void main() {
@@ -26,6 +29,33 @@ void main() {
         fuenteAislada(Future<int>.value(3), 'c'),
       ]);
       expect(res, [1, null, 3]);
+    });
+  });
+
+  group('A7b-04 · pasoTrasSyncConTimeout (main)', () {
+    test('un paso colgado no bloquea el gancho: la cota lo libera',
+        () async {
+      final nunca = Completer<void>(); // jamás completa
+      final crono = Stopwatch()..start();
+      await app.pasoTrasSyncConTimeout('colgado', nunca.future,
+          cota: const Duration(milliseconds: 60));
+      crono.stop();
+      expect(crono.elapsed, lessThan(const Duration(seconds: 5)));
+    });
+
+    test('un paso que lanza tampoco escapa del gancho', () async {
+      await app.pasoTrasSyncConTimeout(
+          'lanza', Future<void>.error(StateError('x')),
+          cota: const Duration(seconds: 5));
+      // Llegar aquí sin excepción ES la aserción.
+    });
+
+    test('un paso sano corre y completa', () async {
+      var corrio = false;
+      await app.pasoTrasSyncConTimeout('sano', () async {
+        corrio = true;
+      }());
+      expect(corrio, isTrue);
     });
   });
 }

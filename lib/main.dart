@@ -61,28 +61,47 @@ Future<void> _republicarInfoPublicaPendiente() async {
   } catch (_) {}
 }
 
+/// 1.50 (A7b-04 · ADJ-150-09): un paso del gancho post-sync
+/// con timeout HOLGADO y red propia. Los pasos están
+/// construidos como «nunca lanzan», así que el riesgo vivo
+/// era el CUELGUE: uno colgado bloqueaba a todos los que
+/// venían detrás (recordatorios, copia automática). La cota
+/// (30 s) duplica con margen los reintentos de candado
+/// SQLite (~15 s) de la copia semanal; el orden en serie NO
+/// se toca (sin paralelizar, manda la adjudicación).
+Future<void> pasoTrasSyncConTimeout(String nombre, Future<void> paso,
+    {Duration cota = const Duration(seconds: 30)}) async {
+  try {
+    await paso.timeout(cota);
+  } catch (e) {
+    AppLog.error('app', 'tras_sync_paso_fallo', d: '$nombre: $e');
+  }
+}
+
 /// Gancho de fin de sync registrado en [SyncEngine]: las
 /// verificaciones posteriores a un ciclo exitoso, en orden.
 /// Cada una va con su propio try/catch y ninguna bloquea al
 /// motor ni a la otra.
 Future<void> _trasSyncExitosa() async {
-  await _verificarConversionesInvitados();
-  await _republicarInfoPublicaPendiente();
+  await pasoTrasSyncConTimeout(
+      'conversiones', _verificarConversionesInvitados());
+  await pasoTrasSyncConTimeout(
+      'republicar', _republicarInfoPublicaPendiente());
   // Q2 (1.20): siembra local de tarifas legacy con el espejo
   // fresco (nunca lanza; la canónica nace en el servidor y
   // baja por el espejo, esto cubre el hueco entre tanto).
-  await sembrarTarifasLegacy();
+  await pasoTrasSyncConTimeout('tarifas', sembrarTarifasLegacy());
   // 23/25: reprogramar avisos de recordatorios con la lista fresca
   // (nunca lanza; en el isolate de fondo el canal no existe y se
   // ignora en silencio).
-  await AvisosRecordatorios.sincronizar();
+  await pasoTrasSyncConTimeout('avisos', AvisosRecordatorios.sincronizar());
   // 1.28 (M1-B6): copia de seguridad automática semanal.
   // Corre AQUÍ (gancho post-sync), no dentro del ciclo: la
   // copia en frío toma el candado con reintentos y dentro
   // del ciclo esperaría ~15 s para registrar un fallo
   // espurio. Ella misma decide si toca (≥7 días) y nunca
   // lanza; el fallo queda visible en la Salud del sync.
-  await copiaAutomaticaSiToca();
+  await pasoTrasSyncConTimeout('copia', copiaAutomaticaSiToca());
 }
 
 /// Tarea en segundo plano (punto 21): sube lo pendiente aunque la app
