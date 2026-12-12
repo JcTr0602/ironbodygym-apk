@@ -314,6 +314,17 @@ MovimientoCajaDia? movimientoServicioEspejoCajaDia(
 /// regla del motor. Una inscripción con venta produce DOS
 /// movimientos con el mismo opUuid y subtipos distintos:
 /// la pareja que la llave de dedupe protege.
+/// 1.49 (A5a-18): la fecha de una op de la cola se derivaba
+/// igual en el conversor de movimientos y en el cargador
+/// (payload['fecha'], con caída a creada_ts si viene corta):
+/// una sola derivación para que ambos no diverjan.
+String fechaDeOpCajaDia(
+    Map<String, dynamic> payload, Map<String, dynamic> op) {
+  var fechaOp = (payload['fecha'] as String?) ?? '';
+  if (fechaOp.length < 10) fechaOp = '${op['creada_ts'] ?? ''}';
+  return fechaOp;
+}
+
 List<MovimientoCajaDia> movimientosDeOpColaCajaDia(
   Map<String, dynamic> op,
   Map<String, dynamic> payload, {
@@ -322,9 +333,7 @@ List<MovimientoCajaDia> movimientosDeOpColaCajaDia(
   final tipo = '${op['tipo']}';
   final uuid = '${op['op_uuid'] ?? ''}';
   final tid = LocalDb.normalizarTelegramId(op['telegram_id']);
-  var fechaOp = (payload['fecha'] as String?) ?? '';
-  if (fechaOp.length < 10) fechaOp = '${op['creada_ts'] ?? ''}';
-  final fecha = fechaNegocioHabana(fechaOp);
+  final fecha = fechaNegocioHabana(fechaDeOpCajaDia(payload, op));
   final clienteId = (payload['cliente_id'] as num?)?.toInt();
   final salida = <MovimientoCajaDia>[];
 
@@ -677,9 +686,9 @@ Future<({bool ok, FotoCajaDia? data, Object? error})> cargarCajaDia({
       // DIN2-3-03 (1.49): valoración por op — un cast del
       // payload que lance no aborta la cola entera.
       try {
-        var fechaOp = (payload['fecha'] as String?) ?? '';
-        if (fechaOp.length < 10) fechaOp = '${op['creada_ts'] ?? ''}';
-        if (fechaNegocioHabana(fechaOp) != dia) continue;
+        if (fechaNegocioHabana(fechaDeOpCajaDia(payload, op)) != dia) {
+          continue;
+        }
         final tipo = '${op['tipo']}';
         // 1.49 (DIN2-3-01): corte D-02 — el saldo de un
         // fiado cuya venta ya figura saldada en el espejo
