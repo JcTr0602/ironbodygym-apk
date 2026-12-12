@@ -117,6 +117,42 @@ Future<void> verificarConversionesEnFondoCompartido({
   await recargar();
 }
 
+/// 1.49 (A9c-08): la persistencia del resultado de un
+/// lote, ÚNICA: lista y detalle copiaban el bloque entero
+/// (serializar el resultado y guardarlo con
+/// guardarResultadoLote ANTES de pintarlo, v1.12.0 E4,
+/// tragando el fallo de escritura como hasta ahora).
+Future<void> persistirResultadoLoteCompartido({
+  required String loteId,
+  required String accion,
+  required ResultadoLote res,
+}) async {
+  try {
+    await LocalDb.instance.guardarResultadoLote(
+      loteId: loteId,
+      accion: accion,
+      resultadoJson: jsonEncode({
+        'accion': res.accion,
+        'aplicados': res.aplicados,
+        'omitidos': res.omitidos,
+        'fallidos': res.fallidos,
+        'repetida': res.repetida,
+        'items': [
+          for (final it in res.items)
+            {
+              'id': it.id,
+              'ok': it.ok,
+              'codigo': it.codigo,
+              'motivo': it.motivo,
+              'plus_hasta': it.plusHasta?.toIso8601String(),
+              'caduca_en': it.caducaEn?.toIso8601String(),
+            },
+        ],
+      }),
+    );
+  } catch (_) {}
+}
+
 class _InvitadosScreenState extends State<InvitadosScreen> {
   final _svcReal = InvitadosService();
   InvitadosService get _svc => servicioInvitadosParaTest ?? _svcReal;
@@ -1579,30 +1615,11 @@ class _InvitadosScreenState extends State<InvitadosScreen> {
     }
     // v1.12.0 (E4): el resumen se persiste en SQLite ANTES de
     // pintarlo, para que sobreviva a muerte del proceso.
-    try {
-      await LocalDb.instance.guardarResultadoLote(
-        loteId: _loteInvitados.opIdActual,
-        accion: accion,
-        resultadoJson: jsonEncode({
-          'accion': res.accion,
-          'aplicados': res.aplicados,
-          'omitidos': res.omitidos,
-          'fallidos': res.fallidos,
-          'repetida': res.repetida,
-          'items': [
-            for (final it in res.items)
-              {
-                'id': it.id,
-                'ok': it.ok,
-                'codigo': it.codigo,
-                'motivo': it.motivo,
-                'plus_hasta': it.plusHasta?.toIso8601String(),
-                'caduca_en': it.caducaEn?.toIso8601String(),
-              },
-          ],
-        }),
-      );
-    } catch (_) {}
+    await persistirResultadoLoteCompartido(
+      loteId: _loteInvitados.opIdActual,
+      accion: accion,
+      res: res,
+    );
     // Los fallidos quedan seleccionados para reintento (con op_id
     // NUEVO, G4.3: la respuesta ya consumió la intención).
     final fallidos = {
