@@ -171,6 +171,11 @@ class PestanaProgreso extends StatefulWidget {
 class _PestanaProgresoState extends State<PestanaProgreso> {
   List<Medicion> _mediciones = [];
   bool _cargando = true;
+
+  // 1.50 (A6c-28): token de generación de _cargar — una RPC
+  // lenta (hasta 12 s) que termina tras un pull-to-refresh o
+  // un guardado NO pisa los datos de la carga más reciente.
+  int _cargaGen = 0;
   // F2G-26: la lista de mediciones pagina de 20 en 20 con
   // «Ver más» — fuera el corte silencioso a 20.
   int _visiblesProgreso = 20;
@@ -250,6 +255,10 @@ class _PestanaProgresoState extends State<PestanaProgreso> {
       if (mounted) setState(() => _cargando = false);
       return;
     }
+    // 1.50 (A6c-28): esta carga es la vigente desde ya; las
+    // anteriores que aún vuelen se descartan al aterrizar.
+    final gen = ++_cargaGen;
+    bool vigente() => mounted && gen == _cargaGen;
     // Yunque B (YB-CLI-12): offline-first, como la ficha —
     // se pinta PRIMERO con el espejo local y la RPC
     // enriquece en segundo plano (con su timeout de 12 s).
@@ -267,7 +276,7 @@ class _PestanaProgresoState extends State<PestanaProgreso> {
           ? <Map<String, dynamic>>[]
           : await medicionesClienteLocal(cid);
       localesCrudas = locales;
-      if (mounted && locales.isNotEmpty) {
+      if (vigente() && locales.isNotEmpty) {
         setState(() {
           _mediciones = _desdeEspejoLocal(locales);
           _cargando = false;
@@ -279,7 +288,7 @@ class _PestanaProgresoState extends State<PestanaProgreso> {
     } catch (_) {
       // Espejo ilegible: no bloquea; la RPC sigue su curso.
     }
-    if (!pintoLocal && mounted) {
+    if (!pintoLocal && vigente()) {
       setState(() {
         _cargando = true;
         _error = null;
@@ -296,7 +305,7 @@ class _PestanaProgresoState extends State<PestanaProgreso> {
           .map((e) =>
               Medicion.fromJson(Map<String, dynamic>.from(e as Map)))
           .toList();
-      if (mounted) {
+      if (vigente()) {
         setState(() {
           // (136-565) la RPC no pisa las pendientes locales.
           final pendientes = _desdeEspejoLocal([
@@ -321,7 +330,7 @@ class _PestanaProgresoState extends State<PestanaProgreso> {
         // solo red/timeout dice «Sin conexión»; el resto,
         // neutro.
         AppLog.error('progreso', 'refresco_fallo', d: '$e');
-        if (mounted) {
+        if (vigente()) {
           setState(() {
             _avisoSinConexion = esErrorDeRed(e);
             _avisoFalloRefresco = !_avisoSinConexion;
@@ -330,7 +339,7 @@ class _PestanaProgresoState extends State<PestanaProgreso> {
         return;
       }
       AppLog.error('progreso', 'cargar_fallo', d: '$e');
-      if (mounted) {
+      if (vigente()) {
         setState(() {
           // G-A-09: sin datos locales, el rótulo también se
           // clasifica; el neutro no afirma conexión.
