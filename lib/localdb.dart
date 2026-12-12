@@ -8401,36 +8401,15 @@ class LocalDb {
   /// en Dart. Fallback en Dart para filas con `fecha` NULL, igual que
   /// [pagosPorDiaYEntrenador].
   Future<List<Map<String, dynamic>>> pagosDesde(String desdeIso) async {
-    final d = await db;
-    final res = <Map<String, dynamic>>[];
-    // 1.36 (136-925): el prefiltro baja un día (una fila con
-    // columna en desde-1 puede ser de `desde` en hora de
-    // negocio) y el filtro fino decide sobre TODAS las filas.
-    final rows = await d.rawQuery('SELECT id, data FROM pagos WHERE fecha >= ?',
-        [_desplazarDiaTxt(desdeIso, -1)]);
-    for (final r in rows) {
-      try {
-        final p = jsonDecode(r['data'] as String) as Map<String, dynamic>;
-        final f = fechaNegocioHabana(p['fecha']);
-        if (f.isNotEmpty && f.compareTo(desdeIso) >= 0) {
-          res.add({...p, 'id': r['id']});
-        }
-      } catch (_) {}
-    }
-    final nulos =
-        await d.rawQuery('SELECT id, data FROM pagos WHERE fecha IS NULL');
-    for (final r in nulos) {
-      try {
-        final p = jsonDecode(r['data'] as String) as Map<String, dynamic>;
-        // 1.23 AT-07: comparación por la fecha de negocio
-        // (Habana) en vez del corte crudo de fechaCorta.
-        final f = fechaNegocioHabana(p['fecha']);
-        if (f.isNotEmpty && f.compareTo(desdeIso) >= 0) {
-          res.add({...p, 'id': r['id']});
-        }
-      } catch (_) {}
-    }
-    return res;
+    // A2-09·B (parcial): wrapper sobre el núcleo pagosPorFiltro
+    // — equivalencia probada: mismo precorte (fecha >= desde-1),
+    // mismo fino (día de negocio >= desde; '' nunca lo cumple)
+    // y mismo fallback de fecha NULL. El resto de lectores
+    // pagos* NO se envuelven en esta pieza: sus ramas
+    // principales no aplican el fino Dart del núcleo y
+    // envolverlos cambiaría el trato de filas con la columna
+    // desfasada del JSON (ver informe).
+    return pagosPorFiltro(fechaDesde: desdeIso);
   }
 
   /// 1.49 (A10-05·o): ventas de suplementos de la VENTANA
