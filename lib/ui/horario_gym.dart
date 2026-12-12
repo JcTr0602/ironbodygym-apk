@@ -1176,9 +1176,11 @@ class _HorarioGymState extends State<HorarioGym> {
     );
   }
 
+  // 1.49 (A9d-12): _horaChip ya no acepta onLongPress:
+  // ningún llamador lo pasaba (verificados los 4 sitios);
+  // era código muerto conectado.
   Widget _horaChip(
-      String label, String? valor, VoidCallback onTap,
-      {VoidCallback? onLongPress}) {
+      String label, String? valor, VoidCallback onTap) {
     // 1.36 H-B3 (136-789): el chip se anuncia como botón
     // con su hora («Apertura: 06:00») y el InkWell recorta
     // la onda con el mismo radio del borde (antes la onda
@@ -1188,7 +1190,6 @@ class _HorarioGymState extends State<HorarioGym> {
       label: '$label: ${valor ?? 'sin hora'}',
       child: InkWell(
       onTap: onTap,
-      onLongPress: onLongPress,
       borderRadius: BorderRadius.circular(AppRadio.sm),
       child: Container(
         padding: const EdgeInsets.symmetric(
