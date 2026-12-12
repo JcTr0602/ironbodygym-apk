@@ -2249,15 +2249,25 @@ class FotosColaService {
   /// (siguen siendo errores reales a revisar).
   Future<void> _descartarHuerfanasViejas(DatabaseExecutor db) async {
     try {
-      final corte = isoHabana(
-          ahoraHabana().subtract(const Duration(hours: 24)));
+      // 1.50 (A3c-24): el corte de 24 h se compara por EPOCH
+      // (SA-04), como el resto del archivo — como texto ISO,
+      // la misma hora repetida del DST rompía el orden y el
+      // corte salía inexacto. El epoch va como ENTERO (como
+      // texto, SQLite compara por tipo). COALESCE(..., 0):
+      // un actualizado_en corrupto cuenta como vencido, el
+      // criterio sellado de SA-04 en el lease.
+      final corteEpoch = ahoraUtcReal()
+              .subtract(const Duration(hours: 24))
+              .millisecondsSinceEpoch ~/
+          1000;
       final n = await db.delete(
         'fotos_cola',
         where: "estado = 'error' AND "
             "(ultimo_error LIKE '%op padre%' OR "
             "ultimo_error LIKE '%op rechazada%') AND "
-            "(actualizado_en IS NULL OR actualizado_en < ?)",
-        whereArgs: [corte],
+            "(actualizado_en IS NULL OR "
+            "COALESCE(CAST(strftime('%s', actualizado_en) AS INTEGER), 0) < ?)",
+        whereArgs: [corteEpoch],
       );
       if (n > 0) {
         AppLog.info('fotos', 'huerfanas_viejas_descartadas', d: 'n=$n');
@@ -3451,16 +3461,21 @@ class FotosColaService {
       // reintentarTodasFotosCola). Una fila 'error' solo sale
       // por reactivación (sube) o por descarte manual en la
       // Cola, que es decisión visible del usuario.
-      final limite =
-          isoHabana(ahoraHabana().subtract(const Duration(days: 7)));
+      // A3c-24: también por EPOCH (SA-04), como su hermana
+      // _descartarHuerfanasViejas — fuera el texto ISO.
+      final limiteEpoch = ahoraUtcReal()
+              .subtract(const Duration(days: 7))
+              .millisecondsSinceEpoch ~/
+          1000;
       final viejas = await db.query(
         'fotos_cola',
         columns: [
           'id', 'ruta_local', 'suplemento_id', 'cliente_id', 'op_uuid',
           'tipo'
         ],
-        where: "estado = 'completada' AND actualizado_en < ?",
-        whereArgs: [limite],
+        where: "estado = 'completada' AND "
+            "COALESCE(CAST(strftime('%s', actualizado_en) AS INTEGER), 0) < ?",
+        whereArgs: [limiteEpoch],
       );
       // A3c-07: borrados decodificados una vez para toda la
       // purga (perezoso al primer uso).

@@ -2,6 +2,9 @@
 /// - A3c-19: contarPendientesReclamables alineado con el
 ///   despachador (escape por antigüedad y File.length()
 ///   solo cuando tamano_bytes IS NULL).
+/// - A3c-24: los cortes de antigüedad de
+///   _descartarHuerfanasViejas y limpiarHuerfanos comparan
+///   por epoch (SA-04), no como texto ISO.
 /// Arnés: el de fase1_correcciones_fotos_test.dart.
 library;
 
@@ -156,6 +159,86 @@ void main() {
           1,
           reason: 'tamano_bytes=100 KB manda (B-3a): si el '
               'conteo midiera el archivo (2 MB) daría 0');
+    });
+  });
+
+  group('A3c-24 · cortes por epoch (SA-04)', () {
+    Future<void> sembrarError(Database db, String opUuid,
+        {required Duration antiguedad}) async {
+      final t = ahoraHabana().subtract(antiguedad);
+      await db.insert('fotos_cola', {
+        'op_uuid': opUuid,
+        'tipo': 'display',
+        'cliente_id': 920,
+        'ruta_local': '${docs.path}/$opUuid.jpg',
+        'estado': 'error',
+        'intentos': 5,
+        'ultimo_error': 'op padre rechazada por el servidor',
+        'creado_en': isoHabana(t),
+        'actualizado_en': isoHabana(t),
+      });
+    }
+
+    test('_descartarHuerfanasViejas borra la de >24 h y '
+        'conserva la reciente (vía procesarCola)', () async {
+      final db = await _preparar();
+      await sembrarError(db, 'op-huerfana-vieja',
+          antiguedad: const Duration(hours: 25));
+      await sembrarError(db, 'op-huerfana-nueva',
+          antiguedad: const Duration(hours: 1));
+      await FotosColaService.instance
+          .procesarCola()
+          .timeout(const Duration(seconds: 60));
+      final quedan = await db.query('fotos_cola',
+          columns: ['op_uuid']);
+      expect([for (final f in quedan) f['op_uuid']],
+          ['op-huerfana-nueva'],
+          reason: 'el corte de 24 h por epoch descarta solo '
+              'la vieja; la reciente puede ser una poda en curso');
+    });
+
+    test('limpiarHuerfanos purga la completada de >7 días y '
+        'conserva la reciente', () async {
+      final db = await _preparar();
+      final dirFotos = Directory('${docs.path}/fotos');
+      await dirFotos.create(recursive: true);
+      Future<void> sembrarCompletada(String opUuid,
+          {required Duration antiguedad}) async {
+        final archivo = File('${dirFotos.path}/$opUuid.jpg');
+        await archivo.writeAsBytes(List.filled(64, 3));
+        final t = ahoraHabana().subtract(antiguedad);
+        await db.insert('fotos_cola', {
+          'op_uuid': opUuid,
+          'tipo': 'display',
+          'ruta_local': archivo.path,
+          'estado': 'completada',
+          'intentos': 1,
+          'creado_en': isoHabana(t),
+          'actualizado_en': isoHabana(t),
+        });
+      }
+
+      await sembrarCompletada('op-completada-vieja',
+          antiguedad: const Duration(days: 8));
+      await sembrarCompletada('op-completada-nueva',
+          antiguedad: const Duration(days: 1));
+      await FotosColaService.instance.limpiarHuerfanos();
+      final quedan = await db.query('fotos_cola',
+          columns: ['op_uuid']);
+      expect([for (final f in quedan) f['op_uuid']],
+          ['op-completada-nueva'],
+          reason: 'el corte de 7 días por epoch purga solo '
+              'la vieja');
+    });
+
+    test('contrato de fuente: ningún corte de estos dos '
+        'barridos compara actualizado_en como texto', () {
+      final src = File('lib/fotos_cola.dart').readAsStringSync();
+      expect(src.contains('actualizado_en < ?'), isFalse);
+      expect(
+          "strftime('%s', actualizado_en)".allMatches(src).length,
+          greaterThanOrEqualTo(2),
+          reason: 'ambos barridos comparan por epoch');
     });
   });
 }
