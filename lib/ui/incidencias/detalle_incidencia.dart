@@ -893,8 +893,92 @@ class _DetalleIncidenciaScreenState extends State<DetalleIncidenciaScreen> {
   }
 
   /// Devuelve true SOLO si el estado cambió (G11-05).
-  Future<bool> _cambiarEstadoDatos(String nuevo) async {
+  /// A10-15·n: la transacción de cambio de estado, en un
+  /// solo esqueleto para la resolución y la transición
+  /// directa. El ORDEN de escrituras es el histórico y no
+  /// se toca: update de incidencias_local → foto de
+  /// resolución (si la hay) → historial → insert en
+  /// ops_queue, todo dentro de la misma transacción.
+  Future<void> _aplicarCambioEstado({
+    required String anterior,
+    required String ahora,
+    required String nuevoEstado,
+    Map<String, Object?> extraLocal = const {},
+    Map<String, dynamic> extraPayload = const {},
+    String? fotoId,
+    String? fotoRuta,
+  }) async {
     final d = await LocalDb.instance.db;
+    await d.transaction((txn) async {
+      // v1.3.2 (Argón post-fix): generar el op_uuid antes
+      // para guardarlo también en la fila local.
+      final opUuid = const Uuid().v4();
+      // 1. Actualizar incidencia
+      await txn.update(
+        'incidencias_local',
+        {
+          'estado': nuevoEstado,
+          ...extraLocal,
+          'actualizado_en': ahora,
+          'sync_estado': 'pending',
+          'sincronizada': 0,
+          'op_uuid': opUuid,
+          // Argón B4: incrementar versión para OCC.
+          'version': _inc!.version + 1,
+        },
+        where: 'id = ?',
+        whereArgs: [_inc!.id],
+      );
+
+      // 2. Si tomó foto, registrarla (con la copia
+      // gestionada de B-14, no la ruta temporal).
+      if (fotoRuta != null) {
+        await txn.insert('incidencias_fotos', {
+          'id': fotoId,
+          'incidencia_id': _inc!.id,
+          'local_path': fotoRuta,
+          'tipo': 'resolucion',
+          'sync_estado': 'pending',
+          'creado_en': ahora,
+        });
+      }
+
+      // 3. Registrar en historial
+      await txn.insert('incidencias_historial', {
+        'id': const Uuid().v4(),
+        'incidencia_id': _inc!.id,
+        'campo': 'estado',
+        'valor_anterior': anterior,
+        'valor_nuevo': nuevoEstado,
+        'cambiado_por': _autorActual(),
+        'cambiado_en': ahora,
+      });
+
+      // 4. Fix #9 (Sol): encolar dentro de la transacción.
+      await txn.insert('ops_queue', {
+        'op_uuid': opUuid,
+        'tipo': 'cambiar_estado_incidencia',
+        'payload': jsonEncode({
+          'id': _inc!.id,
+          'estado_anterior': anterior,
+          'estado_nuevo': nuevoEstado,
+          ...extraPayload,
+          'version': _inc!.version + 1,
+          // Auditoría Definitiva (C-5): precondición OCC,
+          // como el editor — sin version_base el servidor
+          // no puede detectar que la fila cambió en otro
+          // teléfono entre la lectura y esta op.
+          'version_base': _inc!.version,
+        }),
+        'estado': 'pendiente',
+        'creada_ts': ahora,
+        'user_id': AuthService().userId,
+        'telegram_id': AuthService().telegramId,
+      });
+    });
+  }
+
+  Future<bool> _cambiarEstadoDatos(String nuevo) async {
     final ahora = isoHabana(ahoraHabana());
     final anterior = _inc!.estado;
     // v1.3.2 (Argón #8): puede venir de otro móvil (solo mirror).
@@ -937,128 +1021,33 @@ class _DetalleIncidenciaScreenState extends State<DetalleIncidenciaScreen> {
         }
       }
 
-      await d.transaction((txn) async {
-        // v1.3.2 (Argón post-fix): generar el op_uuid antes para
-        // guardarlo también en la fila local.
-        final opUuidEstado = const Uuid().v4();
-        // 1. Actualizar incidencia
-        await txn.update(
-          'incidencias_local',
-          {
-            'estado': 'resuelta',
-            'nota_resolucion': nota,
-            'resuelta_por': _autorActual(),
-            'resuelta_en': ahora,
-            'actualizado_en': ahora,
-            'sync_estado': 'pending',
-            'sincronizada': 0,
-            'op_uuid': opUuidEstado,
-            // Argón B4: incrementar versión para OCC.
-            'version': _inc!.version + 1,
-          },
-          where: 'id = ?',
-          whereArgs: [_inc!.id],
-        );
-
-        // 2. Si tomó foto, registrarla (con la copia
-        // gestionada de B-14, no la ruta temporal).
-        if (fotoRutaGestionada != null) {
-          await txn.insert('incidencias_fotos', {
-            'id': fotoIdResolucion,
-            'incidencia_id': _inc!.id,
-            'local_path': fotoRutaGestionada,
-            'tipo': 'resolucion',
-            'sync_estado': 'pending',
-            'creado_en': ahora,
-          });
-        }
-
-        // 3. Registrar en historial
-        await txn.insert('incidencias_historial', {
-          'id': const Uuid().v4(),
-          'incidencia_id': _inc!.id,
-          'campo': 'estado',
-          'valor_anterior': anterior,
-          'valor_nuevo': 'resuelta',
-          'cambiado_por': _autorActual(),
-          'cambiado_en': ahora,
-        });
-
-        // 4. Fix #9 (Sol): encolar dentro de la transacción.
-        await txn.insert('ops_queue', {
-          'op_uuid': opUuidEstado,
-          'tipo': 'cambiar_estado_incidencia',
-          'payload': jsonEncode({
-            'id': _inc!.id,
-            'estado_anterior': anterior,
-            'estado_nuevo': 'resuelta',
-            'nota_resolucion': nota,
-            'resuelta_por': _autorActual(),
-            'resuelta_en': ahora,
-            'version': _inc!.version + 1,
-            // Auditoría Definitiva (C-5): precondición OCC,
-            // como el editor — sin version_base el servidor
-            // no puede detectar que la fila cambió en otro
-            // teléfono entre la lectura y esta op.
-            'version_base': _inc!.version,
-          }),
-          'estado': 'pendiente',
-          'creada_ts': ahora,
-          'user_id': AuthService().userId,
-          'telegram_id': AuthService().telegramId,
-        });
-      });
+      await _aplicarCambioEstado(
+        anterior: anterior,
+        ahora: ahora,
+        nuevoEstado: 'resuelta',
+        extraLocal: {
+          'nota_resolucion': nota,
+          'resuelta_por': _autorActual(),
+          'resuelta_en': ahora,
+        },
+        extraPayload: {
+          'nota_resolucion': nota,
+          'resuelta_por': _autorActual(),
+          'resuelta_en': ahora,
+        },
+        fotoId: fotoIdResolucion,
+        fotoRuta: fotoRutaGestionada,
+      );
       _cargar();
       return true;
     }
 
     // Transición directa (en_proceso, bloqueada, etc.)
-    await d.transaction((txn) async {
-      // v1.3.2 (Argón post-fix): op_uuid en la fila local también.
-      final opUuidDirecto = const Uuid().v4();
-      await txn.update(
-        'incidencias_local',
-        {
-          'estado': nuevo,
-          'actualizado_en': ahora,
-          'sync_estado': 'pending',
-          'sincronizada': 0,
-          'op_uuid': opUuidDirecto,
-          // Argón B4: incrementar versión para OCC.
-          'version': _inc!.version + 1,
-        },
-        where: 'id = ?',
-        whereArgs: [_inc!.id],
-      );
-
-      await txn.insert('incidencias_historial', {
-        'id': const Uuid().v4(),
-        'incidencia_id': _inc!.id,
-        'campo': 'estado',
-        'valor_anterior': anterior,
-        'valor_nuevo': nuevo,
-        'cambiado_por': _autorActual(),
-        'cambiado_en': ahora,
-      });
-
-      // Fix #9 (Sol): encolar dentro de la transacción.
-      await txn.insert('ops_queue', {
-        'op_uuid': opUuidDirecto,
-        'tipo': 'cambiar_estado_incidencia',
-        'payload': jsonEncode({
-          'id': _inc!.id,
-          'estado_anterior': anterior,
-          'estado_nuevo': nuevo,
-          'version': _inc!.version + 1,
-          // Auditoría Definitiva (C-5): version_base OCC.
-          'version_base': _inc!.version,
-        }),
-        'estado': 'pendiente',
-        'creada_ts': ahora,
-        'user_id': AuthService().userId,
-        'telegram_id': AuthService().telegramId,
-      });
-    });
+    await _aplicarCambioEstado(
+      anterior: anterior,
+      ahora: ahora,
+      nuevoEstado: nuevo,
+    );
     _cargar();
     return true;
   }
