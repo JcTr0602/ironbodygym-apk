@@ -1923,6 +1923,24 @@ Map<String, dynamic> fusionarAjustesIntocables(
   return out;
 }
 
+/// 1.49 (A1-01·c): cuerpo de la compresión de fotos, apto
+/// para `compute` (función de nivel superior, sin estado): la
+/// MISMA política de siempre (decode + resize a 1024 px +
+/// JPEG 80; ante cualquier fallo, los bytes originales), pero
+/// ejecutada en un isolate secundario para no congelar el
+/// principal con bitmaps de cámara de varios MB. Los bytes de
+/// salida son idénticos a los de la versión síncrona.
+Uint8List comprimirFotoEnIsolate(Uint8List bytes) {
+  try {
+    final dec = img.decodeImage(bytes);
+    if (dec == null || dec.width <= 1024) return bytes;
+    final chica = img.copyResize(dec, width: 1024);
+    return Uint8List.fromList(img.encodeJpg(chica, quality: 80));
+  } catch (_) {
+    return bytes; // si falla, se intenta con la original
+  }
+}
+
 class SyncEngine {
   SyncEngine._() {
     // 1.39 (Yunque Y-07): los barridos diferidos de E-2
@@ -9758,35 +9776,164 @@ class SyncEngine {
     return null;
   }
 
+  /// 1.49 (A1-07·b): contrato ÚNICO de las tablas espejo
+  /// PLANAS del pull: las columnas que el select pide al
+  /// servidor (sin 'sync_seq', que se añade al armar el
+  /// select) y que `_prepararFilaMirror` copia al JSON local,
+  /// en este orden. Antes el contrato vivía declarado DOS
+  /// veces a mano (el switch de select de `_download` y las
+  /// listas de llaves del conversor) y la divergencia ya
+  /// costó pérdidas silenciosas documentadas (G-08: las 7
+  /// columnas de turnos_cierre que faltaban en una de las
+  /// dos listas; H-06: llaves que el conversor no copiaba).
+  /// La primera columna es la llave de la fila en el espejo
+  /// ('id'; 'op_uuid' en las entregas; 'telegram_id' en
+  /// permisos_bandeja). Las tablas con documento jsonb
+  /// ('id,data') no van aquí: su contrato no es una lista
+  /// de columnas.
+  static const Map<String, List<String>> columnasContratoPlano = {
+    // 1.44 (G-01/G-04/G-06/G-09): categoria, metodo, nota
+    // y la marca de anulación viajan en el espejo.
+    'gastos': [
+      'id', 'fecha', 'concepto', 'monto', 'registrado_por',
+      'categoria', 'metodo', 'nota', 'anulado',
+      'anulado_motivo', 'anulado_por', 'anulado_en',
+    ],
+    // 1.24.1 (Argón G-08): las 19 del contrato E-01 (las 12
+    // de siempre + turno_id, hora_apertura, hora_cierre,
+    // pendientes_count, pendientes_cup, pendientes_usd,
+    // revision_count). 'diferencia' NO es una de ellas: se
+    // calcula en el lector, no viaja en el espejo.
+    'turnos_cierre': [
+      'id', 'entrenador_id', 'entrenador_nombre', 'telegram_id',
+      'fecha', 'turno', 'total_cobrado', 'total_esperado',
+      'pagos_count', 'nota', 'cerrado_en', 'turno_id',
+      'hora_apertura', 'hora_cierre', 'pendientes_count',
+      'pendientes_cup', 'pendientes_usd', 'revision_count',
+    ],
+    // v1.3.6 (v28): esquemas planos con id TEXT (UUID);
+    // op_ids / payload son jsonb y el conversor los
+    // normaliza a String JSON con _jsonONulo.
+    'liquidaciones_caja': [
+      'id', 'entrenador_telegram_id', 'entrenador_nombre',
+      'monto_esperado', 'monto_entregado', 'saldo_arrastre',
+      'moneda', 'estado', 'op_ids', 'creada_por', 'creada_en',
+      'nota',
+    ],
+    'incidencias_sync': [
+      'id', 'op_uuid', 'tipo', 'payload', 'error',
+      'dispositivo', 'user_id', 'creada_en', 'estado',
+      'resuelta_por', 'resuelta_en', 'nota_resolucion',
+    ],
+    // v1.12.0 (Bloque 3, F3/F4): espejos planos con id TEXT
+    // (contrato servidor 59f2ffd). En adelanto, op_uuid es
+    // la llave exacta de deduplicación de la op en vuelo
+    // (1.30, S-130-2); en relleno, las columnas exactas de
+    // FB-09 (1.29); en vistos, las planas de GEN-10 (1.30).
+    'solicitudes_adelanto': [
+      'id', 'entrenador_telegram_id', 'entrenador_nombre',
+      'entrenador', 'monto', 'motivo', 'estado', 'creado_en',
+      'resuelto_en', 'resuelto_por', 'resuelto_por_nombre',
+      'motivo_resolucion', 'destino_resolucion', 'op_uuid',
+    ],
+    'solicitudes_relleno': [
+      'id', 'entrenador_telegram_id', 'entrenador_nombre',
+      'entrenador', 'suplemento_id', 'suplemento_nombre',
+      'estado', 'motivo_cierre', 'creado_en', 'resuelto_en',
+      'dosis_al_pedir',
+    ],
+    'avisos_entrenadores': [
+      'id', 'titulo', 'mensaje', 'modo', 'activo',
+      'vigente_desde', 'vigente_hasta',
+      'destinatario_telegram_id', 'creado_por', 'creada_ts',
+      'actualizada_ts',
+    ],
+    'avisos_vistos': [
+      'id', 'aviso_id', 'telegram_id', 'nombre', 'visto_en',
+      'descartado',
+    ],
+    // Fase A 2026-10-25 (A4): bonos manuales — si algún día
+    // llegara con columna 'data' JSON, el conversor la usa
+    // tal cual; si no, copia estas columnas (la llave es
+    // bono_uuid; 'id' no viaja en el JSON local).
+    // H-06 (1.19): 'eliminada' incluida — sin ella un bono
+    // borrado en el servidor seguía vivo en la app.
+    'nomina_bonos': [
+      'id', 'bono_uuid', 'mes', 'entrenador', 'monto', 'nota',
+      'creado_en', 'eliminada',
+    ],
+    // Fase A 2026-10-25 (A4 + pulls 1.10/1.11): columnas
+    // exactas del puente (publicar_tarifas_especiales,
+    // publicar_entregas_efectivo, publicar_recordatorio_
+    // config en sync_bridge.py). En las entregas la llave
+    // es op_uuid y 'moneda' viaja desde 1.38 (la gemela USD
+    // pide el MISMO contrato: 13 columnas idénticas).
+    // H-06 (1.19): op_ids_json y resto_sin_ids incluidos.
+    'espejo_tarifas_especiales': [
+      'id', 'cliente_id', 'nombre', 'periodo',
+      'monto_efectivo', 'monto_transferencia', 'vigente_desde',
+      'vigente_hasta', 'motivo', 'otorgado_por', 'activa',
+      'historial', 'creada_ts', 'actualizada_ts',
+    ],
+    'espejo_entregas_efectivo': [
+      'op_uuid', 'entrenador_telegram_id', 'monto_entregado',
+      'fecha_habana', 'autor_dueno_id', 'movimiento',
+      'creada_ts', 'op_ids_json', 'resto_sin_ids', 'moneda',
+    ],
+    'espejo_entregas_efectivo_usd': [
+      'op_uuid', 'entrenador_telegram_id', 'monto_entregado',
+      'fecha_habana', 'autor_dueno_id', 'movimiento',
+      'creada_ts', 'op_ids_json', 'resto_sin_ids', 'moneda',
+    ],
+    // 1.24.2 (auditoría sync M2): 'frecuencia' incluida —
+    // sin ella todo recordatorio recurrente llegaba
+    // degradado a disparo único (patrón G-08).
+    // 1.28 (A5-D1): 'pausada_hasta' igual — la pausa con
+    // fecha solo existía en el teléfono que la fijó.
+    'espejo_recordatorio_config': [
+      'id', 'titulo', 'tipo', 'alcance', 'target_key',
+      'dias_anticipacion', 'fecha_fija', 'frecuencia',
+      'pausada_hasta', 'activa', 'creado_por',
+      'disparado_en_fecha_habana', 'creada_ts',
+      'actualizada_ts',
+    ],
+    // Bandeja (1.19, v49): plano SIN columna 'data' y con
+    // telegram_id como PK (el default 'id,data,sync_seq'
+    // daba 400 y la tabla jamás bajaba).
+    'permisos_bandeja': ['telegram_id', 'otorgado_en'],
+  };
+
+  /// 1.49 (A1-07·b): select del pull para una tabla plana
+  /// del contrato: sus columnas + 'sync_seq'. Produce
+  /// EXACTAMENTE la misma cadena que los literales que
+  /// sustituye en el switch de `_download`.
+  static String selectContratoPlano(String tabla) =>
+      '${columnasContratoPlano[tabla]!.join(',')},sync_seq';
+
+  /// 1.49 (A1-07·b): copia al JSON local las columnas del
+  /// contrato plano de [tabla] desde la fila cruda [m], en
+  /// el orden del contrato. Si [idSustituto] viene, sella
+  /// con él la PRIMERA columna (la llave): el conversor
+  /// pone ahí su id ya normalizado en vez del crudo.
+  Map<String, dynamic> _copiaContratoPlano(
+      String tabla, Map<String, dynamic> m,
+      {Object? idSustituto}) {
+    final cols = columnasContratoPlano[tabla]!;
+    return <String, dynamic>{
+      for (var i = 0; i < cols.length; i++)
+        cols[i]:
+            i == 0 && idSustituto != null ? idSustituto : m[cols[i]],
+    };
+  }
+
   Map<String, dynamic>? _prepararFilaMirror(
       String tabla, Map<String, dynamic> m) {
     if (tabla == 'turnos_cierre') {
       final id = '${m['id'] ?? ''}';
       if (id.isEmpty) return null;
-      final data = <String, dynamic>{
-        'id': id,
-        'entrenador_id': m['entrenador_id'],
-        'entrenador_nombre': m['entrenador_nombre'],
-        'telegram_id': m['telegram_id'],
-        'fecha': m['fecha'],
-        'turno': m['turno'],
-        'total_cobrado': m['total_cobrado'],
-        'total_esperado': m['total_esperado'],
-        'pagos_count': m['pagos_count'],
-        'nota': m['nota'],
-        'cerrado_en': m['cerrado_en'],
-        // 1.24.1 (Argón G-08): las 7 columnas de E-01 que la
-        // rama no copiaba (el contrato real del servidor son
-        // 19 columnas; 'diferencia' NO es una de ellas — se
-        // calcula en el lector, no viaja en el espejo).
-        'turno_id': m['turno_id'],
-        'hora_apertura': m['hora_apertura'],
-        'hora_cierre': m['hora_cierre'],
-        'pendientes_count': m['pendientes_count'],
-        'pendientes_cup': m['pendientes_cup'],
-        'pendientes_usd': m['pendientes_usd'],
-        'revision_count': m['revision_count'],
-      };
+      // 1.49 (A1-07·b): las columnas salen del contrato
+      // único (antes la lista vivía aquí Y en el select).
+      final data = _copiaContratoPlano(tabla, m, idSustituto: id);
       return {'id': id, 'dataJson': jsonEncode(data), 'esTexto': true};
     }
     // v1.3.6 (v28): tablas planas con id TEXT (UUID). jsonb de Postgres
@@ -9794,34 +9941,16 @@ class SyncEngine {
     if (tabla == 'liquidaciones_caja' || tabla == 'incidencias_sync') {
       final id = '${m['id'] ?? ''}';
       if (id.isEmpty) return null;
-      final data = <String, dynamic>{
-        'id': id,
-        if (tabla == 'liquidaciones_caja') ...{
-          'entrenador_telegram_id': m['entrenador_telegram_id'],
-          'entrenador_nombre': m['entrenador_nombre'],
-          'monto_esperado': m['monto_esperado'],
-          'monto_entregado': m['monto_entregado'],
-          'saldo_arrastre': m['saldo_arrastre'],
-          'moneda': m['moneda'],
-          'estado': m['estado'],
-          'op_ids': _jsonONulo(m['op_ids']),
-          'creada_por': m['creada_por'],
-          'creada_en': m['creada_en'],
-          'nota': m['nota'],
-        } else ...{
-          'op_uuid': m['op_uuid'],
-          'tipo': m['tipo'],
-          'payload': _jsonONulo(m['payload']),
-          'error': m['error'],
-          'dispositivo': m['dispositivo'],
-          'user_id': m['user_id'],
-          'creada_en': m['creada_en'],
-          'estado': m['estado'],
-          'resuelta_por': m['resuelta_por'],
-          'resuelta_en': m['resuelta_en'],
-          'nota_resolucion': m['nota_resolucion'],
-        },
-      };
+      // 1.49 (A1-07·b): columnas del contrato único; las
+      // dos jsonb (op_ids / payload) se normalizan a String
+      // JSON con _jsonONulo, como antes (la reasignación
+      // conserva la posición de la llave en el mapa).
+      final data = _copiaContratoPlano(tabla, m, idSustituto: id);
+      if (tabla == 'liquidaciones_caja') {
+        data['op_ids'] = _jsonONulo(m['op_ids']);
+      } else {
+        data['payload'] = _jsonONulo(m['payload']);
+      }
       return {'id': id, 'dataJson': jsonEncode(data), 'esTexto': true};
     }
     // v1.4.4 (v33): GymPedia — espejo con id TEXT (slug) y la fila
@@ -9903,10 +10032,12 @@ class SyncEngine {
     if (tabla == 'permisos_bandeja') {
       final id = '${m['telegram_id'] ?? ''}';
       if (id.isEmpty) return null;
+      // 1.49 (A1-07·b): el resto de columnas sale del
+      // contrato único (telegram_id conserva su valor crudo
+      // en su llave, como antes; el id sellado es su String).
       final data = <String, dynamic>{
         'id': id,
-        'telegram_id': m['telegram_id'],
-        'otorgado_en': m['otorgado_en'],
+        ..._copiaContratoPlano(tabla, m),
       };
       return {'id': id, 'dataJson': jsonEncode(data), 'esTexto': true};
     }
@@ -9919,69 +10050,11 @@ class SyncEngine {
         tabla == 'avisos_vistos') {
       final id = '${m['id'] ?? ''}';
       if (id.isEmpty) return null;
-      final data = <String, dynamic>{'id': id};
-      if (tabla == 'solicitudes_relleno') {
-        // 1.29 (Oleada 4, FB-09): columnas exactas del espejo
-        // sync_solicitudes_relleno (las mismas que publica el
-        // puente desde gym.db).
-        data.addAll({
-          'entrenador_telegram_id': m['entrenador_telegram_id'],
-          'entrenador_nombre': m['entrenador_nombre'],
-          'entrenador': m['entrenador'],
-          'suplemento_id': m['suplemento_id'],
-          'suplemento_nombre': m['suplemento_nombre'],
-          'estado': m['estado'],
-          'motivo_cierre': m['motivo_cierre'],
-          'creado_en': m['creado_en'],
-          'resuelto_en': m['resuelto_en'],
-          'dosis_al_pedir': m['dosis_al_pedir'],
-        });
-      } else if (tabla == 'solicitudes_adelanto') {
-        data.addAll({
-          'entrenador_telegram_id': m['entrenador_telegram_id'],
-          'entrenador_nombre': m['entrenador_nombre'],
-          'entrenador': m['entrenador'],
-          'monto': m['monto'],
-          'motivo': m['motivo'],
-          'estado': m['estado'],
-          'creado_en': m['creado_en'],
-          'resuelto_en': m['resuelto_en'],
-          'resuelto_por': m['resuelto_por'],
-          'resuelto_por_nombre': m['resuelto_por_nombre'],
-          'motivo_resolucion': m['motivo_resolucion'],
-          'destino_resolucion': m['destino_resolucion'],
-          // 1.30 (Oleada 2): la llave de la op que originó la
-          // solicitud (deduplicación exacta en bloque3).
-          'op_uuid': m['op_uuid'],
-        });
-      } else if (tabla == 'avisos_vistos') {
-        // 1.30 (D2, GEN-10): columnas exactas del espejo
-        // sync_avisos_vistos (id compuesto aviso:telegram que
-        // publica el puente; el JSON local lleva las columnas
-        // planas para que bloque3 las lea sin decodificar más).
-        data.addAll({
-          'aviso_id': m['aviso_id'],
-          'telegram_id': m['telegram_id'],
-          'nombre': m['nombre'],
-          'visto_en': m['visto_en'],
-          'descartado': m['descartado'],
-        });
-      } else {
-        data.addAll({
-          'titulo': m['titulo'],
-          'mensaje': m['mensaje'],
-          'modo': m['modo'],
-          'activo': m['activo'],
-          'vigente_desde': m['vigente_desde'],
-          'vigente_hasta': m['vigente_hasta'],
-          // 1.19: destinatario del aviso (null = todos). Sin esta
-          // llave, el filtro del PopUp no distingue a quién va.
-          'destinatario_telegram_id': m['destinatario_telegram_id'],
-          'creado_por': m['creado_por'],
-          'creada_ts': m['creada_ts'],
-          'actualizada_ts': m['actualizada_ts'],
-        });
-      }
+      // 1.49 (A1-07·b): las columnas exactas de cada tabla
+      // salen del contrato único (ver columnasContratoPlano:
+      // FB-09 en relleno, op_uuid de deduplicación en
+      // adelanto, GEN-10 en vistos, destinatario en avisos).
+      final data = _copiaContratoPlano(tabla, m, idSustituto: id);
       return {'id': id, 'dataJson': jsonEncode(data), 'esTexto': true};
     }
     // Fase A 2026-10-25 (A4 + pulls 1.10/1.11): espejos planos
@@ -9997,72 +10070,23 @@ class SyncEngine {
           ? '${m['op_uuid'] ?? ''}'
           : '${m['id'] ?? ''}';
       if (id.isEmpty) return null;
-      final data = <String, dynamic>{'id': id};
-      if (tabla == 'espejo_tarifas_especiales') {
-        data.addAll({
-          'cliente_id': m['cliente_id'],
-          'nombre': m['nombre'],
-          'periodo': m['periodo'],
-          'monto_efectivo': m['monto_efectivo'],
-          'monto_transferencia': m['monto_transferencia'],
-          'vigente_desde': m['vigente_desde'],
-          'vigente_hasta': m['vigente_hasta'],
-          'motivo': m['motivo'],
-          'otorgado_por': m['otorgado_por'],
-          'activa': m['activa'],
-          'historial': m['historial'],
-          'creada_ts': m['creada_ts'],
-          'actualizada_ts': m['actualizada_ts'],
-        });
-      } else if (tabla == 'espejo_entregas_efectivo' ||
-          tabla == 'espejo_entregas_efectivo_usd') {
-        data.addAll({
-          'op_uuid': id,
-          'entrenador_telegram_id': m['entrenador_telegram_id'],
-          'monto_entregado': m['monto_entregado'],
-          'fecha_habana': m['fecha_habana'],
-          'autor_dueno_id': m['autor_dueno_id'],
-          'movimiento': m['movimiento'],
-          'creada_ts': m['creada_ts'],
-          // H-06 (1.19): sin estas dos llaves, el conversor las
-          // tiraba aunque el select las trajera.
-          'op_ids_json': m['op_ids_json'],
-          'resto_sin_ids': m['resto_sin_ids'],
-          // 1.38 (recogida USD): la moneda de la fila viaja
-          // con el espejo (el puente la publica; las filas
-          // anteriores a la pieza bajan 'CUP' por el DEFAULT
-          // del espejo del servidor).
-          // ARGON-USD-APP (espejo USD): en la gemela la
-          // moneda se SELLA a 'USD' — por contrato del
-          // servidor toda fila suya es USD; sellarla aquí
-          // hace imposible que una fila suya se lea CUP
-          // aunque el payload viniera sin la clave.
-          'moneda': tabla == 'espejo_entregas_efectivo_usd'
-              ? 'USD'
-              : m['moneda'],
-        });
-      } else {
-        data.addAll({
-          'titulo': m['titulo'],
-          'tipo': m['tipo'],
-          'alcance': m['alcance'],
-          'target_key': m['target_key'],
-          'dias_anticipacion': m['dias_anticipacion'],
-          'fecha_fija': m['fecha_fija'],
-          // 1.24.2 (auditoría sync M2): la copia de la
-          // frecuencia que faltaba (ver el select).
-          'frecuencia': m['frecuencia'],
-          // 1.28 (corrección A5-D1): la pausa con fecha
-          // también se copia (ver el select): sin esta llave,
-          // la fusión jamás la veía presente en el espejo y
-          // mandaba siempre el valor local de cada teléfono.
-          'pausada_hasta': m['pausada_hasta'],
-          'activa': m['activa'],
-          'creado_por': m['creado_por'],
-          'disparado_en_fecha_habana': m['disparado_en_fecha_habana'],
-          'creada_ts': m['creada_ts'],
-          'actualizada_ts': m['actualizada_ts'],
-        });
+      // 1.49 (A1-07·b): las columnas salen del contrato
+      // único. En las entregas, el JSON local lleva además
+      // 'id' (la llave op_uuid) delante, como antes.
+      final data = <String, dynamic>{
+        if (tabla == 'espejo_entregas_efectivo' ||
+            tabla == 'espejo_entregas_efectivo_usd')
+          'id': id,
+        ..._copiaContratoPlano(tabla, m, idSustituto: id),
+      };
+      // ARGON-USD-APP (espejo USD): en la gemela la moneda
+      // se SELLA a 'USD' — por contrato del servidor toda
+      // fila suya es USD; sellarla aquí hace imposible que
+      // una fila suya se lea CUP aunque el payload viniera
+      // sin la clave. (La reasignación conserva la posición
+      // de 'moneda', la última del contrato.)
+      if (tabla == 'espejo_entregas_efectivo_usd') {
+        data['moneda'] = 'USD';
       }
       return {'id': id, 'dataJson': jsonEncode(data), 'esTexto': true};
     }
@@ -10076,17 +10100,14 @@ class SyncEngine {
       if (rawData is Map) {
         data = Map<String, dynamic>.from(rawData);
       } else {
+        // 1.49 (A1-07·b): las columnas planas salen del
+        // contrato único (todas menos la primera, 'id',
+        // que en esta tabla no viaja en el JSON: la llave
+        // es bono_uuid). H-06 (1.19): 'eliminada' incluida.
         data = {
-          'bono_uuid': m['bono_uuid'],
-          'mes': m['mes'],
-          'entrenador': m['entrenador'],
-          'monto': m['monto'],
-          'nota': m['nota'],
-          'creado_en': m['creado_en'],
-          // H-06 (1.19): el select ya pedía eliminada, pero el
-          // conversor no la pasaba: un bono borrado en el servidor
-          // seguía vivo en la app.
-          'eliminada': m['eliminada'],
+          for (final col
+              in columnasContratoPlano['nomina_bonos']!.skip(1))
+            col: m[col],
         };
       }
       final uuid = '${data['bono_uuid'] ?? m['id'] ?? ''}';
@@ -10103,24 +10124,14 @@ class SyncEngine {
     // gastos usa columnas planas en Supabase (sin 'data' JSON)
     final Map<String, dynamic> data;
     if (tabla == 'gastos') {
-      data = {
-        'id': id,
-        'fecha': m['fecha'],
-        'concepto': m['concepto'],
-        'monto': m['monto'],
-        'registrado_por': m['registrado_por'],
-        // 1.44 (G-01/G-04/G-06/G-09): los campos nuevos del
-        // gasto viajan en el blob del espejo; una fila vieja
-        // sin ellos se lee con los defaults de siempre
-        // (Otros/efectivo/sin nota/no anulado).
-        'categoria': m['categoria'],
-        'metodo': m['metodo'],
-        'nota': m['nota'],
-        'anulado': m['anulado'] == true,
-        'anulado_motivo': m['anulado_motivo'],
-        'anulado_por': m['anulado_por'],
-        'anulado_en': m['anulado_en'],
-      };
+      // 1.49 (A1-07·b): las columnas salen del contrato
+      // único; la marca de anulación se sella a bool como
+      // antes (la reasignación conserva su posición). Una
+      // fila vieja sin los campos nuevos se lee con los
+      // defaults de siempre (Otros/efectivo/sin nota/no
+      // anulado) en los lectores del espejo.
+      data = _copiaContratoPlano(tabla, m, idSustituto: id);
+      data['anulado'] = m['anulado'] == true;
     } else {
       final rawData = m['data'];
       if (rawData is! Map) return null;
@@ -11380,111 +11391,45 @@ class SyncEngine {
           // (sin columna 'data' JSON).
           final select = switch (tabla) {
             'gastos' =>
-              // 1.44 (G-01/G-04/G-06/G-09): categoria, metodo,
-              // nota y la marca de anulacion bajan al espejo.
-              'id,fecha,concepto,monto,registrado_por,categoria,'
-                  'metodo,nota,anulado,anulado_motivo,anulado_por,'
-                  'anulado_en,sync_seq',
+              // 1.49 (A1-07·b): la lista sale del contrato
+              // único (columnasContratoPlano).
+              selectContratoPlano('gastos'),
             'turnos_cierre' =>
-              // 1.24.1 (Argón G-08): las 19 del contrato E-01
-              // (las 12 de siempre + turno_id, hora_apertura,
-              // hora_cierre, pendientes_count, pendientes_cup,
-              // pendientes_usd, revision_count). Sin las 7
-              // nuevas el reset de v62 re-bajaba la tabla
-              // mutilada y el watermark avanzaba igual.
-              'id,entrenador_id,entrenador_nombre,telegram_id,fecha,'
-                  'turno,total_cobrado,total_esperado,pagos_count,nota,'
-                  'cerrado_en,turno_id,hora_apertura,hora_cierre,'
-                  'pendientes_count,pendientes_cup,pendientes_usd,'
-                  'revision_count,sync_seq',
-            // v1.3.6 (v28): esquemas planos con id TEXT (UUID).
+              // 1.49 (A1-07·b): la lista sale del contrato
+              // único (las 19 de E-01, ver el contrato).
+              selectContratoPlano('turnos_cierre'),
             'liquidaciones_caja' =>
-              'id,entrenador_telegram_id,entrenador_nombre,'
-                  'monto_esperado,monto_entregado,saldo_arrastre,moneda,'
-                  'estado,op_ids,creada_por,creada_en,nota,sync_seq',
+              selectContratoPlano('liquidaciones_caja'),
             'incidencias_sync' =>
-              'id,op_uuid,tipo,payload,error,dispositivo,user_id,'
-                  'creada_en,estado,resuelta_por,resuelta_en,'
-                  'nota_resolucion,sync_seq',
-            // v1.12.0 (Bloque 3, F3/F4): espejos planos con id TEXT
-            // (contrato servidor 59f2ffd — columnas exactas).
-            // 1.30 (Oleada 2, S-130-2): op_uuid viaja en el pull —
-            // es la llave exacta con la que la app deduplica la op
-            // en vuelo contra su fila espejo (bloque3).
+              selectContratoPlano('incidencias_sync'),
             'solicitudes_adelanto' =>
-              'id,entrenador_telegram_id,entrenador_nombre,entrenador,'
-                  'monto,motivo,estado,creado_en,resuelto_en,resuelto_por,'
-                  'resuelto_por_nombre,motivo_resolucion,'
-                  'destino_resolucion,op_uuid,sync_seq',
-            // 1.29 (Oleada 4, FB-09): espejo de solicitudes de
-            // relleno (columnas exactas del espejo de Supabase).
+              selectContratoPlano('solicitudes_adelanto'),
             'solicitudes_relleno' =>
-              'id,entrenador_telegram_id,entrenador_nombre,entrenador,'
-                  'suplemento_id,suplemento_nombre,estado,motivo_cierre,'
-                  'creado_en,resuelto_en,dosis_al_pedir,sync_seq',
+              selectContratoPlano('solicitudes_relleno'),
             'avisos_entrenadores' =>
-              'id,titulo,mensaje,modo,activo,vigente_desde,vigente_hasta,'
-                  'destinatario_telegram_id,'
-                  'creado_por,creada_ts,actualizada_ts,sync_seq',
-            // 1.30 (D2, GEN-10): espejo de vistos (solo-dueño).
+              selectContratoPlano('avisos_entrenadores'),
             'avisos_vistos' =>
-              'id,aviso_id,telegram_id,nombre,visto_en,descartado,sync_seq',
-            // Fase A 2026-10-25 (A4 + pulls 1.10/1.11): columnas
-            // exactas del puente (publicar_tarifas_especiales,
-            // publicar_entregas_efectivo, publicar_recordatorio_
-            // config en sync_bridge.py). sync_nomina_bonos es el
-            // contrato nuevo para el servidor (ver nomina_bonos.dart).
-            'nomina_bonos' =>
-              'id,bono_uuid,mes,entrenador,monto,nota,creado_en,eliminada,sync_seq',
+              selectContratoPlano('avisos_vistos'),
+            'nomina_bonos' => selectContratoPlano('nomina_bonos'),
             'espejo_tarifas_especiales' =>
-              'id,cliente_id,nombre,periodo,monto_efectivo,'
-                  'monto_transferencia,vigente_desde,vigente_hasta,'
-                  'motivo,otorgado_por,activa,historial,creada_ts,'
-                  'actualizada_ts,sync_seq',
+              selectContratoPlano('espejo_tarifas_especiales'),
             'espejo_entregas_efectivo' =>
-              'op_uuid,entrenador_telegram_id,monto_entregado,'
-                  'fecha_habana,autor_dueno_id,movimiento,creada_ts,'
-                  // H-06 (1.19): el puente ya publica estas dos
-                  // columnas; sin pedirlas, la fusión del resto en
-                  // la app no sabía qué entregas ya estaban contadas.
-                  // 1.38 (recogida USD): 'moneda' igual — el
-                  // puente la publica desde la pieza de servidor
-                  // y la fusión separa el libro por moneda.
-                  'op_ids_json,resto_sin_ids,moneda,'
-                  'sync_seq',
+              selectContratoPlano('espejo_entregas_efectivo'),
             // ARGON-USD-APP (espejo USD): la gemela pide el
             // MISMO select que el espejo CUP (contrato del
             // servidor, IBG-USD-SRV): 13 columnas idénticas,
             // moneda incluida.
             'espejo_entregas_efectivo_usd' =>
-              'op_uuid,entrenador_telegram_id,monto_entregado,'
-                  'fecha_habana,autor_dueno_id,movimiento,creada_ts,'
-                  'op_ids_json,resto_sin_ids,moneda,'
-                  'sync_seq',
+              selectContratoPlano('espejo_entregas_efectivo_usd'),
             'espejo_recordatorio_config' =>
-              // 1.24.2 (auditoría sync M2): 'frecuencia' entra
-              // en el select — el puente la publica y la fusión
-              // local la espera, pero nadie la pedía: todo
-              // recordatorio recurrente llegaba degradado a
-              // disparo único (patrón G-08).
-              // 1.28 (corrección A5-D1): 'pausada_hasta' entra
-              // igual — la pausa con fecha de M5-B3 se guardaba
-              // y el servidor la publicaba, pero el select no la
-              // pedía y el conversor no la copiaba: la pausa
-              // solo existía en el teléfono que la fijó y los
-              // demás seguían disparando (mismo patrón G-08).
-              'id,titulo,tipo,alcance,target_key,dias_anticipacion,'
-                  'fecha_fija,frecuencia,pausada_hasta,activa,creado_por,'
-                  'disparado_en_fecha_habana,creada_ts,actualizada_ts,'
-                  'sync_seq',
+              // 1.49 (A1-07·b): la lista sale del contrato
+              // único ('frecuencia' de M2 y 'pausada_hasta'
+              // de A5-D1 viven en el contrato).
+              selectContratoPlano('espejo_recordatorio_config'),
             // Bandeja (1.19, v49): permisos_bandeja es plano SIN
             // columna 'data' y con telegram_id como PK (el default
             // 'id,data,sync_seq' daba 400 y la tabla jamás bajaba).
-            'permisos_bandeja' => 'telegram_id,otorgado_en,sync_seq',
-            // SB-03 (auditoría sync 1.21): sync_equipos_guia NO
-            // tiene columna id (su PK es equipo_id): el default
-            // daba 400 y el catálogo de equipos de la Guía NUNCA
-            // bajaba (tolerado como «tabla ausente»).
+            'permisos_bandeja' => selectContratoPlano('permisos_bandeja'),
             'guia_equipos' => 'equipo_id,data,sync_seq',
             _ => 'id,data,sync_seq',
           };
@@ -13967,7 +13912,7 @@ class SyncEngine {
   /// (`suplementos/<uuid>.jpg`), o null si falla. La op `foto_suplemento`
   /// enlaza esa ruta en el servidor.
   Future<String?> subirFotoSuplemento(String opUuid, Uint8List bytes) async {
-    final comprimida = _comprimirFoto(bytes);
+    final comprimida = await _comprimirFoto(bytes);
     final path = 'suplementos/$opUuid.jpg';
     // Argón P1#2 (auditoría sync 2026-10-29): vía subirFotoCola
     // (TUS con claves por variante, 403 permanente y pausa QoS por
@@ -14486,21 +14431,18 @@ class SyncEngine {
     return true;
   }
 
-  Uint8List _comprimirFoto(Uint8List bytes) {
-    try {
-      final dec = img.decodeImage(bytes);
-      if (dec == null || dec.width <= 1024) return bytes;
-      final chica = img.copyResize(dec, width: 1024);
-      return Uint8List.fromList(img.encodeJpg(chica, quality: 80));
-    } catch (_) {
-      return bytes; // si falla, se intenta con la original
-    }
-  }
+  /// 1.49 (A1-01·c): la compresión corre en un isolate
+  /// secundario vía `compute` (ver comprimirFotoEnIsolate):
+  /// mismos bytes de salida, mismo protocolo de subida; el
+  /// isolate principal ya no se congela segundos ni retiene
+  /// el bitmap grande mientras comprime.
+  Future<Uint8List> _comprimirFoto(Uint8List bytes) =>
+      compute(comprimirFotoEnIsolate, bytes);
 
   /// Costura de test (H16): la política común de compresión
   /// que reciben las fotos de incidencias antes de subir.
   @visibleForTesting
-  Uint8List comprimirFotoParaTest(Uint8List bytes) =>
+  Future<Uint8List> comprimirFotoParaTest(Uint8List bytes) =>
       _comprimirFoto(bytes);
 
   /// Crea una subida tus reanudable. Devuelve la URL de subida o null
@@ -16088,7 +16030,7 @@ class SyncEngine {
         // cola reanudable TUS queda fuera de este lote:
         // mejora diferida, ver el informe de correcciones.)
         final bytes =
-            _comprimirFoto(await file.readAsBytes());
+            await _comprimirFoto(await file.readAsBytes());
         // Corrección A1-D1 (auditoría 1 de la 1.28): esta
         // subida monolítica era la ÚNICA que no recibía la
         // guarda QoS — durante su PUT (y sus 3 reintentos

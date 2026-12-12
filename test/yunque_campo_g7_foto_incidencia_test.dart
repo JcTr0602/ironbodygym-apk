@@ -301,8 +301,8 @@ void main() {
 
       // Lo que la política H16 enviará, calculado por la
       // propia costura de producción.
-      final esperado =
-          SyncEngine.instance.comprimirFotoParaTest(originales);
+      final esperado = await SyncEngine.instance
+          .comprimirFotoParaTest(originales);
       expect(esperado.length, lessThan(originales.length),
           reason: 'la compresión reduce la foto de cámara');
       // ignore: avoid_print

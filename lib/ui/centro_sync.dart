@@ -974,16 +974,15 @@ class _DetalleCorridaSyncScreenState extends State<DetalleCorridaSyncScreen> {
   @override
   Widget build(BuildContext context) {
     final c = widget.corrida;
-    return Scaffold(
-      appBar: appBarIron(context, 'Detalle de la corrida'),
-      body: _cargando
-          ? const Padding(
-              padding: EdgeInsets.all(AppEspacio.lg),
-              child: SkeletonLista(items: 5))
-          : ListView(
-              padding: const EdgeInsets.all(AppEspacio.lg),
-              children: [
-                Tarjeta(
+    // 1.49 (A1-03·d): el detalle de la corrida se
+    // construye con ListView.builder: cada constructor
+    // SOLO se invoca cuando su tarjeta va a entrar en
+    // pantalla. Antes, los spreads ansiosos de _tablas
+    // y _ops creaban cientos de tarjetas antes del
+    // primer frame en una corrida grande. Contenido,
+    // orden y textos idénticos.
+    final constructores = <Widget Function()>[
+      () => Tarjeta(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
@@ -1034,11 +1033,12 @@ class _DetalleCorridaSyncScreenState extends State<DetalleCorridaSyncScreen> {
                     ],
                   ),
                 ),
-                if (_tablas.isNotEmpty) ...[
-                  const SizedBox(height: 16),
-                  const Text('Por tabla', style: AppTexto.subtitulo),
-                  const SizedBox(height: 8),
-                  ..._tablas.map((t) {
+      if (_tablas.isNotEmpty) ...[
+        () => const SizedBox(height: 16),
+        () => const Text('Por tabla', style: AppTexto.subtitulo),
+        () => const SizedBox(height: 8),
+        for (final t in _tablas)
+          () {
                     final partes = [
                       if (t.recibidas > 0) '${t.recibidas} vistas',
                       if (t.aplicadas > 0) '${t.aplicadas} nuevas',
@@ -1067,13 +1067,14 @@ class _DetalleCorridaSyncScreenState extends State<DetalleCorridaSyncScreen> {
                                         context)),
                               ),
                             )));
-                  }),
-                ],
-                if (_ops.isNotEmpty) ...[
-                  const SizedBox(height: 16),
-                  const Text('Operaciones subidas', style: AppTexto.subtitulo),
-                  const SizedBox(height: 8),
-                  ..._ops.map((op) => Padding(
+          },
+      ],
+      if (_ops.isNotEmpty) ...[
+        () => const SizedBox(height: 16),
+        () => const Text('Operaciones subidas', style: AppTexto.subtitulo),
+        () => const SizedBox(height: 8),
+        for (final op in _ops)
+          () => Padding(
                       padding: const EdgeInsets.only(bottom: AppEspacio.sm),
                       child: Tarjeta(
                           padding: EdgeInsets.zero,
@@ -1098,15 +1099,15 @@ class _DetalleCorridaSyncScreenState extends State<DetalleCorridaSyncScreen> {
                                           ? AppColores.error
                                           : AppColores.alerta),
                             ),
-                          )))),
-                ],
-                if (_lecturasFallidas > 0) ...[
-                  const SizedBox(height: 16),
+                          ))),
+      ],
+      if (_lecturasFallidas > 0) ...[
+        () => const SizedBox(height: 16),
                   // 1.40 (ADJ-SISG-04): el fallo parcial del
                   // detalle deja de ser un texto suelto —
                   // tarjeta de la casa con borde de error y
                   // «Reintentar» de 48 dp, como el Centro.
-                  Tarjeta(
+        () => Tarjeta(
                     padding: const EdgeInsets.all(AppEspacio.md),
                     colorBorde: AppColores.error,
                     child: Row(
@@ -1132,15 +1133,25 @@ class _DetalleCorridaSyncScreenState extends State<DetalleCorridaSyncScreen> {
                       ],
                     ),
                   ),
-                ],
-                if (_tablas.isEmpty && _ops.isEmpty && _lecturasFallidas == 0)
-                  Text(
+      ],
+      if (_tablas.isEmpty && _ops.isEmpty && _lecturasFallidas == 0)
+        () => Text(
                     'Esta corrida no dejó desglose (chequeo sin '
                     'movimientos).',
                     style: AppTexto.cuerpo
                         .copyWith(color: AppColores.textoSecundario(context)),
                   ),
-              ],
+    ];
+    return Scaffold(
+      appBar: appBarIron(context, 'Detalle de la corrida'),
+      body: _cargando
+          ? const Padding(
+              padding: EdgeInsets.all(AppEspacio.lg),
+              child: SkeletonLista(items: 5))
+          : ListView.builder(
+              padding: const EdgeInsets.all(AppEspacio.lg),
+              itemCount: constructores.length,
+              itemBuilder: (context, i) => constructores[i](),
             ),
     );
   }

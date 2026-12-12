@@ -20,59 +20,31 @@
 ///    debe LEVANTAR la pausa local (la quitó otro teléfono).
 library;
 
-import 'dart:io';
-
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ironbody_gym/localdb.dart';
+import 'package:ironbody_gym/sync.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
-/// Columnas del select del pull para espejo_recordatorio_config,
-/// leídas de la fuente real (el switch de columnas de sync.dart).
-/// Los comentarios se retiran antes: traen palabras
-/// entrecomilladas ('frecuencia', 'G-08'…) que no son columnas.
+/// Columnas del select del pull para espejo_recordatorio_config.
+/// 1.49 (A1-07·b): el select se arma del contrato único
+/// (columnasContratoPlano) — la extracción lee el MISMO
+/// mecanismo que el código ejecuta, no un literal de fuente
+/// (la lista literal desapareció con la duplicación).
 List<String> _columnasSelect() {
-  final sync = File('lib/sync.dart').readAsStringSync();
-  final i = sync.indexOf("'espejo_recordatorio_config' =>");
-  expect(i, isNonNegative, reason: 'select de recordatorios no encontrado');
-  final j = sync.indexOf("'permisos_bandeja' =>", i);
-  expect(j, isNonNegative, reason: 'select sin cierre');
-  final sinComentarios = sync
-      .substring(i, j)
-      .split('\n')
-      .map((l) {
-        final k = l.indexOf('//');
-        return k >= 0 ? l.substring(0, k) : l;
-      })
-      .join('\n');
-  final fragmentos = RegExp(r"'([^']*)'")
-      .allMatches(sinComentarios)
-      .map((m) => m.group(1)!)
-      // El primer fragmento es el nombre de la tabla (la llave
-      // del switch), no una columna.
-      .skip(1)
-      .toList();
-  return [
-    for (final c in fragmentos.join().split(','))
-      if (c.trim().isNotEmpty) c.trim(),
-  ];
+  return SyncEngine.selectContratoPlano('espejo_recordatorio_config')
+      .split(',');
 }
 
 /// Claves que la rama de espejo_recordatorio_config de
-/// `_prepararFilaMirror` copia al JSON del espejo, leídas de la
-/// fuente real: pares `'clave': m['clave']` del bloque de la
-/// rama (del if de las tres tablas planas a su return).
+/// `_prepararFilaMirror` copia al JSON del espejo: las del
+/// contrato único (1.49, A1-07·b), sin 'id' — la fila de
+/// prueba lo añade aparte como llave, como hacía la
+/// extracción de pares `'clave': m['clave']` de la fuente.
 Set<String> _clavesConversor() {
-  final sync = File('lib/sync.dart').readAsStringSync();
-  final i = sync.indexOf("tabla == 'espejo_recordatorio_config'");
-  expect(i, isNonNegative, reason: 'rama del conversor no encontrada');
-  final j = sync.indexOf("'dataJson': jsonEncode(data)", i);
-  expect(j, isNonNegative, reason: 'rama del conversor sin cierre');
-  final bloque = sync.substring(i, j);
-  return RegExp(r"'([a-z_0-9]+)': m\['\1'\]")
-      .allMatches(bloque)
-      .map((m) => m.group(1)!)
+  return SyncEngine.columnasContratoPlano['espejo_recordatorio_config']!
+      .skip(1)
       .toSet();
 }
 

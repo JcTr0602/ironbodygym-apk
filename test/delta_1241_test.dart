@@ -116,12 +116,32 @@ void main() {
 
     test('G-08: el select de turnos_cierre pide las 19 y el '
         'conversor copia las 7 nuevas de E-01', () {
-      expect(
-          sync,
-          contains('pendientes_count,pendientes_cup,'
-              'pendientes_usd,'),
-          reason: 'el select sigue pidiendo solo las 12 viejas');
+      // 1.49 (A1-07·b): el contrato vive UNA sola vez en
+      // columnasContratoPlano y de él salen el select del
+      // pull y la copia del conversor: el pin vigila ahora
+      // el contrato (la forma literal antigua desapareció
+      // con la duplicación que causó G-08).
+      final iContrato = sync.indexOf('columnasContratoPlano = {');
+      expect(iContrato, isNonNegative,
+          reason: 'desapareció el contrato único de espejos '
+              'planos');
+      final iTurnos = sync.indexOf("'turnos_cierre': [", iContrato);
+      expect(iTurnos, isNonNegative,
+          reason: 'turnos_cierre fuera del contrato único');
+      final bloqueTurnos =
+          sync.substring(iTurnos, sync.indexOf('],', iTurnos));
       for (final c in [
+        'id',
+        'entrenador_id',
+        'entrenador_nombre',
+        'telegram_id',
+        'fecha',
+        'turno',
+        'total_cobrado',
+        'total_esperado',
+        'pagos_count',
+        'nota',
+        'cerrado_en',
         'turno_id',
         'hora_apertura',
         'hora_cierre',
@@ -130,9 +150,16 @@ void main() {
         'pendientes_usd',
         'revision_count',
       ]) {
-        expect(sync, contains("'$c': m['$c']"),
-            reason: 'el conversor no copia $c al espejo');
+        expect(bloqueTurnos, contains("'$c'"),
+            reason: 'el contrato de turnos_cierre ya no pide '
+                '$c: el select vuelve a mutilar la tabla (G-08)');
       }
+      expect(sync, contains("selectContratoPlano('turnos_cierre')"),
+          reason: 'el select de turnos_cierre ya no sale del '
+              'contrato único');
+      expect(sync, contains('_copiaContratoPlano'),
+          reason: 'el conversor ya no copia desde el contrato '
+              'único: las 7 nuevas de E-01 pueden perderse');
     });
 
     test('G-08: la migración v63 existe y resetea el watermark '
