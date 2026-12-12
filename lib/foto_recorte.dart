@@ -211,7 +211,11 @@ bool _escribirBytesAtomico(String ruta, Uint8List bytes) {
       return null;
     }
     return (ancho: orientada.width, alto: orientada.height);
-  } catch (_) {
+  } catch (e) {
+    // 1.49 S-A3 (A3d-15): la causa queda registrada — antes
+    // todo error de lectura/decodificación/escritura se
+    // convertía en null sin rastro.
+    debugPrint('[FotoRecorte] preparar en isolate falló: $e');
     return null;
   }
 }
@@ -242,7 +246,9 @@ bool _aplicarRecorteEnIsolate(
         img.copyCrop(im, x: x, y: y, width: ancho, height: alto);
     return _escribirBytesAtomico(
         ruta, img.encodeJpg(cortada, quality: 80));
-  } catch (_) {
+  } catch (e) {
+    // A3d-15: con registro, como el isolate de preparación.
+    debugPrint('[FotoRecorte] aplicar recorte en isolate falló: $e');
     return false;
   }
 }
@@ -289,7 +295,9 @@ Future<FotoTrabajo?> prepararFotoTrabajo(
       ancho: r.ancho,
       alto: r.alto,
     );
-  } catch (_) {
+  } catch (e) {
+    // A3d-15: con registro.
+    debugPrint('[FotoRecorte] prepararFotoTrabajo falló: $e');
     // [rutaOrientada] es una ruta de trabajo del llamador
     // (nombre único del editor): si algo falló a mitad de camino
     // no se deja ni el archivo final parcial ni su temporal.
@@ -329,7 +337,9 @@ Future<File?> aplicarRecorteFoto({
       return null;
     }
     return File(rutaDestino);
-  } catch (_) {
+  } catch (e) {
+    // A3d-15: con registro.
+    debugPrint('[FotoRecorte] aplicarRecorteFoto falló: $e');
     try {
       await File('$rutaDestino.tmp').delete();
     } catch (_) {}
