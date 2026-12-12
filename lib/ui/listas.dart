@@ -1007,7 +1007,7 @@ class _ListasScreenState extends State<ListasScreen>
     } else {
       _cargar();
     }
-    SyncEngine.instance.push();
+    SyncEngine.instance.pushEnSegundoPlano();
     // E3 (C5-02): el cobro saca al cliente de los
     // atrasados: la insignia del contenedor se recuenta ya.
     widget.alCambiarDatos?.call();
