@@ -249,7 +249,8 @@ Future<FotoAtascos> capturarAtascos() async {
 
   Future<int> ops(String estado) async {
     try {
-      return (await db.opsByEstado(estado)).length;
+      // 1.49 (A1-01·d): COUNT en SQL, sin cargar las filas.
+      return await db.contarOpsPorEstado(estado);
     } catch (e) {
       fallo('ops_$estado', e);
       return 0;

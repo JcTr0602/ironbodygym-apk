@@ -12958,6 +12958,16 @@ class LocalDb {
   }
 
   /// Ops con un estado específico (ej: 'enviada' para verificar resultado).
+  /// 1.49 (A1-01·d): conteo por estado SIN traer las filas
+  /// (opsByEstado(...).length cargaba cada payload entero
+  /// solo para contar).
+  Future<int> contarOpsPorEstado(String estado) async {
+    final d = await db;
+    final r = await d.rawQuery(
+        'SELECT COUNT(*) AS n FROM ops_queue WHERE estado = ?', [estado]);
+    return (r.first['n'] as num?)?.toInt() ?? 0;
+  }
+
   Future<List<Map<String, dynamic>>> opsByEstado(String estado) async {
     final d = await db;
     return d.query('ops_queue',
