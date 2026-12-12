@@ -4006,7 +4006,11 @@ Future<List<Map<String, dynamic>>> liquidacionesDeEntrenador(
 /// guarda vive en el servicio (todas las vías pasan por aquí) y
 /// escanea la cola, que es la foto que importa: una liquidación
 /// ya sincronizada sale en el espejo y su pendiente ya bajó.
-Future<bool> liquidacionEnCola(
+/// 1.49 S-A3 (A3a-14): el escaneo de la cola en busca de la
+/// liquidación de (entrenador, moneda) vive en UN sitio;
+/// [liquidacionEnCola] y [uuidLiquidacionEnCola] eran el
+/// mismo bucle con dos salidas.
+Future<Map<String, dynamic>?> _liquidacionEnColaOp(
     int entrenadorTelegramId, String moneda) async {
   final monedaNorm = moneda.trim().toUpperCase();
   for (final op in await LocalDb.instance.pendingOpsLectura()) {
@@ -4018,11 +4022,15 @@ Future<bool> liquidacionEnCola(
         continue;
       }
       final m = '${p['moneda'] ?? 'CUP'}'.trim().toUpperCase();
-      if (m == monedaNorm) return true;
+      if (m == monedaNorm) return op;
     } catch (_) {}
   }
-  return false;
+  return null;
 }
+
+Future<bool> liquidacionEnCola(
+        int entrenadorTelegramId, String moneda) async =>
+    await _liquidacionEnColaOp(entrenadorTelegramId, moneda) != null;
 
 /// Crea una liquidación de caja (solo dueño). Encola la op `liquidar_caja`
 /// con UUID idempotente y dispara el push en segundo plano.
@@ -4268,20 +4276,9 @@ Future<bool> deshacerLiquidacion(String opUuid) async {
 /// Deshacer y el sello «Liquidado» mientras la op no sube.
 Future<String?> uuidLiquidacionEnCola(
     int entrenadorTelegramId, String moneda) async {
-  final monedaNorm = moneda.trim().toUpperCase();
-  for (final op in await LocalDb.instance.pendingOpsLectura()) {
-    if ('${op['tipo']}' != 'liquidar_caja') continue;
-    try {
-      final p = jsonDecode(op['payload'] as String) as Map<String, dynamic>;
-      if (LocalDb.normalizarTelegramId(p['entrenador_telegram_id']) !=
-          entrenadorTelegramId) {
-        continue;
-      }
-      final m = '${p['moneda'] ?? 'CUP'}'.trim().toUpperCase();
-      if (m == monedaNorm) return '${op['op_uuid']}';
-    } catch (_) {}
-  }
-  return null;
+  // A3a-14: delega en el escaneo único _liquidacionEnColaOp.
+  final op = await _liquidacionEnColaOp(entrenadorTelegramId, moneda);
+  return op == null ? null : '${op['op_uuid']}';
 }
 
 /// (M2-BC B1) Texto del resumen de una liquidación, listo para
