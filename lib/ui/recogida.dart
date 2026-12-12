@@ -796,16 +796,27 @@ Future<({int telegramId, String nombre, double pendiente})?>
         significado: SignificadoChip.alerta);
     return null;
   }
-  final sinAplicar = await recogidoSinAplicarPorEntrenador();
-  if (!context.mounted) return null;
+  // 1.49 (A5c-02): snapshot en PARALELO — antes el selector
+  // esperaba en serie el «sin aplicar» CUP, el USD y el
+  // pendiente USD de CADA entrenador antes de abrir. Las
+  // lecturas son independientes; los resultados y el orden
+  // del mapa son los mismos.
+  final sinAplicarF = recogidoSinAplicarPorEntrenador();
   // 1.38 (recogida USD): la fila del selector también
   // dice su USD (pendiente y exceso), en su línea.
-  final sinAplicarUsd =
-      await recogidoSinAplicarPorEntrenador(moneda: 'USD');
+  final sinAplicarUsdF =
+      recogidoSinAplicarPorEntrenador(moneda: 'USD');
+  final pendientesUsdF = Future.wait([
+    for (final o in opciones) pendienteEntregaUsd(o.telegramId),
+  ]);
+  final sinAplicar = await sinAplicarF;
+  if (!context.mounted) return null;
+  final sinAplicarUsd = await sinAplicarUsdF;
+  final pendientesUsd = await pendientesUsdF;
   final pendienteUsdPorTid = <int, double>{};
-  for (final o in opciones) {
-    final u = await pendienteEntregaUsd(o.telegramId);
-    if (u > 0.01) pendienteUsdPorTid[o.telegramId] = u;
+  for (var i = 0; i < opciones.length; i++) {
+    final u = pendientesUsd[i];
+    if (u > 0.01) pendienteUsdPorTid[opciones[i].telegramId] = u;
   }
   if (!context.mounted) return null;
   return showDialog<({int telegramId, String nombre, double pendiente})>(
