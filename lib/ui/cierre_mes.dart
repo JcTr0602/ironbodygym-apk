@@ -58,6 +58,15 @@ class _CierreMesScreenState extends State<CierreMesScreen> {
   }
 
   Future<void> _cargar() async {
+    // 1.49 (A5d-27): la carga NO corre para un no-dueño — el
+    // candado vivía solo en build y la evaluación de dinero
+    // corría igual en initState en un rol equivocado (los
+    // datos no se pintaban, pero se cargaban). Para el dueño
+    // no cambia nada.
+    if (!AuthService().isOwner) {
+      if (mounted) setState(() => _cargando = false);
+      return;
+    }
     setState(() {
       _cargando = true;
       _errorCarga = false;
@@ -101,34 +110,18 @@ class _CierreMesScreenState extends State<CierreMesScreen> {
   /// formato YYYY-MM (para cerrar un mes atrasado sin
   /// caminar flecha a flecha).
   Future<void> _elegirMesDirecto() async {
-    final ctrl = TextEditingController(text: _pref);
+    // 1.49 (A5d-31): el diálogo es DUEÑO de su controlador
+    // (antes se disponía nada más resolver el showDialog, con
+    // la animación de salida aún reconstruyendo el campo —
+    // el antipatrón de A5b-22). Mismo diálogo y resultado.
     final elegido = await showDialog<String>(
       context: context,
       // 1.36 (cierre de Aplica-136): migrado a DialogoApp — la
       // compuerta 136-264 (test compuertas_136) prohíbe
       // AlertDialog nuevos fuera de la primitiva y este diálogo
       // nació crudo en H-B3 (136-815).
-      builder: (ctx) => DialogoApp(
-        titulo: 'Ir a un mes',
-        contenido: CampoTexto(
-          controller: ctrl,
-          etiqueta: 'Mes (AAAA-MM)',
-          hint: '2026-09',
-          teclado: TextInputType.datetime,
-        ),
-        acciones: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('Cancelar'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(ctx, ctrl.text.trim()),
-            child: const Text('Ir'),
-          ),
-        ],
-      ),
+      builder: (ctx) => _DialogoElegirMes(inicial: _pref),
     );
-    ctrl.dispose();
     if (elegido == null || !mounted) return;
     if (!RegExp(r'^\d{4}-(0[1-9]|1[0-2])$').hasMatch(elegido)) {
       mostrarSnack(context,
@@ -508,6 +501,58 @@ class _CierreMesScreenState extends State<CierreMesScreen> {
           ],
         ),
       ),
+    );
+  }
+}
+
+
+/// 1.49 (A5d-31): «Ir a un mes» como StatefulWidget dueño de
+/// su controlador (se dispone en dispose(), tras la salida).
+class _DialogoElegirMes extends StatefulWidget {
+  const _DialogoElegirMes({required this.inicial});
+
+  final String inicial;
+
+  @override
+  State<_DialogoElegirMes> createState() => _DialogoElegirMesState();
+}
+
+class _DialogoElegirMesState extends State<_DialogoElegirMes> {
+  late final TextEditingController _ctrl;
+
+  @override
+  void initState() {
+    super.initState();
+    _ctrl = TextEditingController(text: widget.inicial);
+  }
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return DialogoApp(
+      titulo: 'Ir a un mes',
+      contenido: CampoTexto(
+        controller: _ctrl,
+        etiqueta: 'Mes (AAAA-MM)',
+        hint: '2026-09',
+        teclado: TextInputType.datetime,
+      ),
+      acciones: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Cancelar'),
+        ),
+        FilledButton(
+          onPressed: () =>
+              Navigator.pop(context, _ctrl.text.trim()),
+          child: const Text('Ir'),
+        ),
+      ],
     );
   }
 }
