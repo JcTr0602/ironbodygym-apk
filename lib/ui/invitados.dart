@@ -97,6 +97,26 @@ Future<int> Function()? conteoReportesPlusParaTest;
 @visibleForTesting
 Future<List<ReportePlus>> Function()? reportesPendientesParaTest;
 
+/// 1.49 (A9c-09): la verificación de conversiones en
+/// SEGUNDO PLANO, ÚNICA: lista y detalle llevaban copias
+/// idénticas del método (llamar al servicio, contar
+/// confirmadas y recargar sin re-verificar si la
+/// generación sigue vigente). Cada pantalla aporta su
+/// guarda de vigencia y su recarga.
+Future<void> verificarConversionesEnFondoCompartido({
+  required InvitadosService svc,
+  required bool Function() sigueVigente,
+  required Future<void> Function() recargar,
+}) async {
+  int confirmadas = 0;
+  try {
+    confirmadas = await svc.verificarConversiones();
+  } catch (_) {}
+  if (confirmadas <= 0) return;
+  if (!sigueVigente()) return;
+  await recargar();
+}
+
 class _InvitadosScreenState extends State<InvitadosScreen> {
   final _svcReal = InvitadosService();
   InvitadosService get _svc => servicioInvitadosParaTest ?? _svcReal;
@@ -540,15 +560,12 @@ class _InvitadosScreenState extends State<InvitadosScreen> {
   /// re-verificar) para reflejar al convertido; la guarda de
   /// generación descarta el aterrizaje si la carga que lo
   /// lanzó ya fue superada.
-  Future<void> _verificarConversionesEnFondo(int gen) async {
-    int confirmadas = 0;
-    try {
-      confirmadas = await _svc.verificarConversiones();
-    } catch (_) {}
-    if (confirmadas <= 0) return;
-    if (!mounted || gen != _cargaGen) return;
-    await _cargar(verificar: false);
-  }
+  Future<void> _verificarConversionesEnFondo(int gen) =>
+      verificarConversionesEnFondoCompartido(
+        svc: _svc,
+        sigueVigente: () => mounted && gen == _cargaGen,
+        recargar: () => _cargar(verificar: false),
+      );
 
   /// 1.29 (FB-05 · D-B1-05): el conteo de reportes Plus por
   /// atender, en SEGUNDO PLANO tras pintar la lista (antes
@@ -4020,15 +4037,12 @@ class _InvitadoDetalleScreenState extends State<InvitadoDetalleScreen> {
   /// 1.32 (H-B5-2): el cierre de conversiones en SEGUNDO
   /// PLANO (ver _cargar): si confirma alguna, la ficha se
   /// recarga (sin re-verificar) para reflejar al convertido.
-  Future<void> _verificarConversionesEnFondo(int gen) async {
-    int confirmadas = 0;
-    try {
-      confirmadas = await _svc.verificarConversiones();
-    } catch (_) {}
-    if (confirmadas <= 0) return;
-    if (!mounted || gen != _cargaGen) return;
-    await _cargar(verificar: false);
-  }
+  Future<void> _verificarConversionesEnFondo(int gen) =>
+      verificarConversionesEnFondoCompartido(
+        svc: _svc,
+        sigueVigente: () => mounted && gen == _cargaGen,
+        recargar: () => _cargar(verificar: false),
+      );
 
   /// 1.39 (Argón M6-03): en las rutas de CACHÉ del detalle,
   /// la conversión local se lee del store y las visitas se
