@@ -197,9 +197,23 @@ PrecioCobro calcularPrecioCobro({
         ...sig.avisos,
       ]);
     }
-    final montoMetodo = metodo == 'transferencia'
-        ? (especial['monto_transferencia'] as num?)?.toDouble()
-        : (especial['monto_efectivo'] as num?)?.toDouble();
+    // DIN2-5-19 (1.49): un método NO reconocido no cae al
+    // monto de efectivo en el escalón especial — el escalón
+    // estándar ya lanzaba `metodo:…` (P-GES-02) y la especial
+    // cobraba 2000 en vez de 2500 en silencio si un llamador
+    // pasaba un método corrupto. Los métodos válidos no
+    // cambian; el fail-open de CONFIGURACIÓN del diálogo
+    // (metodosAceptadosEfectivos, decisión del panel 1.14)
+    // queda intacto: esto es solo el motor.
+    final double? montoMetodo;
+    if (metodo == 'transferencia') {
+      montoMetodo =
+          (especial['monto_transferencia'] as num?)?.toDouble();
+    } else if (metodo == 'efectivo') {
+      montoMetodo = (especial['monto_efectivo'] as num?)?.toDouble();
+    } else {
+      throw PrecioNoDisponible('metodo:$metodo');
+    }
     if (montoMetodo != null) {
       // P-GES-02: invariante — una especial con monto no
       // finito o ≤ 0 no se cobra: es un precio no disponible.

@@ -170,4 +170,32 @@ void main() {
       expect(diaHabanaDeSelloTarifa('no-fecha'), '');
     });
   });
+
+  group('DIN2-5-19 · método corrupto en el escalón especial', () {
+    test('método no reconocido lanza PrecioNoDisponible, no '
+        'cobra el monto de efectivo', () {
+      expect(
+        () => calcularPrecioCobro(
+          periodo: 'mensual',
+          metodo: 'tarjeta',
+          esCasa: false,
+          esMenor: false,
+          precios: const {
+            'mensual': 2000.0,
+            'menores': 1500.0,
+            'transfer': 2500.0,
+            'semanal': 600.0,
+            'quincenal': 1200.0,
+          },
+          especial: const {
+            'periodo': 'mensual',
+            'monto_efectivo': 1000.0,
+            'monto_transferencia': 1200.0,
+          },
+          hoyHabana: '2026-12-01',
+        ),
+        throwsA(isA<PrecioNoDisponible>()),
+      );
+    });
+  });
 }
