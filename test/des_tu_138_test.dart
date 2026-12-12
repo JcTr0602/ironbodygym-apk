@@ -16,8 +16,14 @@ void main() {
     final s = _src('lib/ui/horario_turnos.dart');
     expect(s.contains("'Entrenadores por turno'"), isFalse,
         reason: 'el nombre viejo no dice lo que la pantalla es');
-    expect("appBarIron('Patrón semanal')".allMatches(s).length +
-        "'Patrón semanal',".allMatches(s).length,
+    // 1.49 (A7b-05): sin el context de la firma vieja; la
+    // grafía de la casa admite el espacio tras el
+    // paréntesis, así que el conteo lo tolera.
+    expect(
+        RegExp(r"appBarIron\(\s*'Patrón semanal'\)")
+                .allMatches(s)
+                .length +
+            "'Patrón semanal',".allMatches(s).length,
         greaterThanOrEqualTo(2),
         reason: 'dueño y no-dueño ven el mismo nombre');
     final hub = _src('lib/ui/turnos_hub.dart');
