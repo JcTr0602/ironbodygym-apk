@@ -90,7 +90,6 @@ class _ComunidadPanelScreenState extends State<ComunidadPanelScreen> {
   bool _falloCarga = false;
   List<PerfilComunidadAdmin> _perfiles = const [];
   int _totalClientes = 0;
-  int _reportesPendientes = 0;
 
   /// A1-M5-01: los ids de los reportes pendientes
   /// (la marca de vistos se ancla al id mayor).
@@ -217,8 +216,6 @@ class _ComunidadPanelScreenState extends State<ComunidadPanelScreen> {
       setState(() {
         _perfiles = perfiles ?? const [];
         _totalClientes = raiz?.totalClientes ?? _totalClientes;
-        _reportesPendientes =
-            raiz?.reportesPendientes ?? _reportesPendientes;
         _idsReportesPendientes = ids ?? const [];
         _cargando = false;
         // 1.28 (M5-A2 ★): un {ok:false} ES un fallo de
@@ -273,10 +270,6 @@ class _ComunidadPanelScreenState extends State<ComunidadPanelScreen> {
         // INTEGRACIÓN 1.48: F1E-09 (ok:true malformado = fallo)
         // + F-SIS-2 (badge vía badgeReportesComunidad).
         _falloReportes = json['ok'] != true || reportes == null;
-        if (json['ok'] == true && reportes != null) {
-          _reportesPendientes =
-              badgeReportesComunidad(_reportes) ?? 0;
-        }
       });
     } catch (_) {
       if (mounted) {
@@ -429,8 +422,6 @@ class _ComunidadPanelScreenState extends State<ComunidadPanelScreen> {
             for (final x in _reportes)
               if (x.id != r.id) x,
           ];
-          _reportesPendientes =
-              badgeReportesComunidad(_reportes) ?? 0;
           if (accion == 'ocultar') {
             _perfiles = [
               for (final x in _perfiles)
