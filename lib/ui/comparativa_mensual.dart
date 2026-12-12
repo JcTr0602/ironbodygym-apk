@@ -430,6 +430,25 @@ class _ComparativaMensualState
   }
 
   @override
+  /// 1.49 (A9f-13): la cabecera del período, ÚNICA: la
+  /// pintaban copiada la rama de error y la de éxito.
+  Widget _cabeceraPeriodo(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.all(AppEspacio.lg),
+      child: Text(
+        // 1.36 H-B3 (136-738): la cabecera dice
+        // AÑO y que el corte es MTD (mes hasta hoy).
+        // F2F-22 (113-09): también con el error, como en
+        // Entrenadores — no desaparece al fallar.
+        '$_mesActual $_anioActual (al día '
+        '${ahoraHabana().day} · corte MTD) vs '
+        '$_mesAnterior $_anioAnterior',
+        style: AppTexto.cuerpo.copyWith(
+            color: AppColores.textoSecundario(context)),
+      ),
+    );
+  }
+
   Widget build(BuildContext context) {
     // P2#4: sin guarda de dueño, un entrenador veía cifras de caja.
     if (!AuthService().isOwner) {
@@ -462,19 +481,7 @@ class _ComparativaMensualState
           : _errorCarga
               ? Column(
                   children: [
-                    // F2F-22 (113-09): la cabecera del período se
-                    // queda también con el error, como en
-                    // Entrenadores — no desaparece al fallar.
-                    Padding(
-                      padding: const EdgeInsets.all(AppEspacio.lg),
-                      child: Text(
-                        '$_mesActual $_anioActual (al día '
-                        '${ahoraHabana().day} · corte MTD) vs '
-                        '$_mesAnterior $_anioAnterior',
-                        style: AppTexto.cuerpo.copyWith(
-                            color: AppColores.textoSecundario(context)),
-                      ),
-                    ),
+                    _cabeceraPeriodo(context),
                     Expanded(
                       child: EstadoError(
                         titulo: 'No se pudo cargar la comparativa',
@@ -488,17 +495,7 @@ class _ComparativaMensualState
                 )
               : Column(
               children: [
-                Padding(
-                  padding: const EdgeInsets.all(AppEspacio.lg),
-                  child: Text(
-                    // 1.36 H-B3 (136-738): la cabecera dice
-                    // AÑO y que el corte es MTD (mes hasta hoy).
-                    '$_mesActual $_anioActual (al día '
-                    '${ahoraHabana().day} · corte MTD) vs '
-                    '$_mesAnterior $_anioAnterior',
-                    style: AppTexto.cuerpo.copyWith(color: AppColores.textoSecundario(context)),
-                  ),
-                ),
+                _cabeceraPeriodo(context),
                 Expanded(
                   // F2-15: antes una rejilla 2×2 con
                   // childAspectRatio fijo (1.1): con el texto
