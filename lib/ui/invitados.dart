@@ -4485,7 +4485,13 @@ class _InvitadoDetalleScreenState extends State<InvitadoDetalleScreen> {
           // ficha, cada uno en su tarjeta y decidible (antes
           // solo se pintaba el primero y el resto quedaba
           // invisible hasta entrar a la bandeja).
-          for (final reporte in reportesPendientesDe(d)) ...[
+          // 1.49 (A9c-04): la línea de tiempo se calcula
+          // UNA vez por build de la ficha (antes tres:
+          // reportesPendientesDe, la guarda de la tarjeta
+          // y la propia tarjeta, cada una re-ordenando y
+          // re-formateando el historial entero).
+          for (final reporte in _eventosLinea(d)
+              .where((e) => e.esReportePendiente)) ...[
             const SizedBox(height: AppEspacio.md),
             _tarjetaReportePendiente(reporte),
           ],
@@ -4506,12 +4512,11 @@ class _InvitadoDetalleScreenState extends State<InvitadoDetalleScreen> {
           // visitas) en vez de las dos tarjetas de antes.
           // 1.44: el reporte pendiente ya no se pinta aquí
           // (vive en su bloque, arriba).
-          if (lineaTiempoInvitado(
-                  d.plus?.historial ?? const [], d.staffAcciones)
+          if (_eventosLinea(d)
               .where((e) => !e.esReportePendiente)
               .isNotEmpty) ...[
             const SizedBox(height: AppEspacio.md),
-            _tarjetaLineaTiempo(d),
+            _tarjetaLineaTiempo(d, eventosYa: _eventosLinea(d)),
           ],
           // G142 · D14: sin WhatsApp en Acciones, la tarjeta
           // solo vive si queda una acción (Extender vida,
@@ -5533,11 +5538,28 @@ class _InvitadoDetalleScreenState extends State<InvitadoDetalleScreen> {
     );
   }
 
-  Widget _tarjetaLineaTiempo(InvitadoDetalle d) {
+  // 1.49 (A9c-04): caché de la línea de tiempo por
+  // IDENTIDAD del detalle cargado: un mismo build la pide
+  // hasta tres veces y cada cálculo re-ordena y
+  // re-formatea el historial.
+  List<EventoLineaInvitado>? _lineaCache;
+  InvitadoDetalle? _lineaCacheDe;
+
+  List<EventoLineaInvitado> _eventosLinea(InvitadoDetalle d) {
+    final cache = _lineaCache;
+    if (cache != null && identical(_lineaCacheDe, d)) return cache;
+    final eventos = lineaTiempoInvitado(
+        d.plus?.historial ?? const [], d.staffAcciones);
+    _lineaCache = eventos;
+    _lineaCacheDe = d;
+    return eventos;
+  }
+
+  Widget _tarjetaLineaTiempo(InvitadoDetalle d,
+      {List<EventoLineaInvitado>? eventosYa}) {
     // 1.44 (V3 §7.1): sin el reporte pendiente (bloque
     // propio arriba); el resto del historial, igual.
-    final eventos = lineaTiempoInvitado(
-            d.plus?.historial ?? const [], d.staffAcciones)
+    final eventos = (eventosYa ?? _eventosLinea(d))
         .where((e) => !e.esReportePendiente)
         .toList();
     final visibles =
