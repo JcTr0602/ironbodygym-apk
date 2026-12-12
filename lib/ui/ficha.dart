@@ -1935,8 +1935,12 @@ class _FichaScreenState extends State<FichaScreen> {
   /// equipo). Antes esto era indistinguible de «cargando»
   /// y la ficha giraba para siempre.
   Widget _clienteNoEncontrado() {
+    // 1.50 (A6a-31): desplazable — con fuente grande o
+    // pantalla baja la columna (con su fila de botones)
+    // desbordaba; el Center conserva el centrado normal.
     return Center(
-      child: Padding(
+      child: SingleChildScrollView(
+        child: Padding(
         padding: const EdgeInsets.all(AppEspacio.xxl),
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -1978,6 +1982,7 @@ class _FichaScreenState extends State<FichaScreen> {
               ],
             ),
           ],
+        ),
         ),
       ),
     );
@@ -4451,7 +4456,15 @@ class _FichaScreenState extends State<FichaScreen> {
     if (c != null && esVistaProtegida(c)) {
       return Scaffold(
         appBar: appBarIron( nombre),
-        body: Column(
+        // 1.50 (A6a-31): la vista protegida es DESPLAZABLE con
+        // el centrado conservado (ConstrainedBox de alto
+        // mínimo): con fuente grande o pantalla baja la
+        // Column con Spacer desbordaba.
+        body: LayoutBuilder(
+          builder: (ctxProt, consProt) => SingleChildScrollView(
+            child: ConstrainedBox(
+              constraints: BoxConstraints(minHeight: consProt.maxHeight),
+              child: Column(
           children: [
             // 1.41 (pieza 10): también aquí la sync en
             // curso es la línea fina, no la tarjeta.
@@ -4493,6 +4506,9 @@ class _FichaScreenState extends State<FichaScreen> {
             Text(nombre, style: AppTexto.titulo),
             const Spacer(),
           ],
+              ),
+            ),
+          ),
         ),
       );
     }
