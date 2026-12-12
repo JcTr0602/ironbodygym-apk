@@ -2400,28 +2400,36 @@ class LocalDb {
       'data=excluded.data, sync_seq=excluded.sync_seq, '
       'moneda=excluded.moneda';
 
-  /// v1.4.6 (v35): rellena la columna `moneda` de las filas ya
-  /// existentes de [tabla] desde su JSON (migración v35). Las filas
-  /// cuyo JSON no trae moneda quedan en el DEFAULT 'CUP' de la
-  /// columna. Tolerante: sin tabla o sin columna no hace nada (el
-  /// onUpgrade no debe reventar en BDs mínimas de test).
-  static Future<void> _backfillMoneda(Database db, String tabla) async {
+  /// A2-12·A: esqueleto compartido de los backfills de una
+  /// columna desde el JSON (moneda v35, cuenta_casa v36,
+  /// nivel GymPedia): misma tolerancia (sin tabla o sin
+  /// columna no hace nada; fila dañada se salta; el error
+  /// externo se traga), mismo loteo. [extractor] devuelve las
+  /// columnas a escribir para la fila o null si no se toca.
+  static Future<void> _backfillColumnaDesdeJson(
+      Database db,
+      String tabla,
+      String columna,
+      Map<String, Object?>? Function(
+              Map<String, dynamic> data, Object? id)
+          extractor) async {
     try {
       final t = await db.rawQuery(
           "SELECT name FROM sqlite_master WHERE type='table' AND name=?",
           [tabla]);
       if (t.isEmpty) return;
       final info = await db.rawQuery('PRAGMA table_info($tabla)');
-      if (!info.any((c) => '${c['name']}' == 'moneda')) return;
+      if (!info.any((c) => '${c['name']}' == columna)) return;
       final rows = await db.rawQuery('SELECT id, data FROM $tabla');
       final batch = db.batch();
       var cambios = 0;
       for (final r in rows) {
         try {
-          final data = jsonDecode(r['data'] as String) as Map<String, dynamic>;
-          final m = monedaDe(data);
-          if (m != 'CUP') {
-            batch.update(tabla, {'moneda': m},
+          final data =
+              jsonDecode(r['data'] as String) as Map<String, dynamic>;
+          final cols = extractor(data, r['id']);
+          if (cols != null) {
+            batch.update(tabla, cols,
                 where: 'id=?', whereArgs: [r['id']]);
             cambios++;
           }
@@ -2429,6 +2437,19 @@ class LocalDb {
       }
       if (cambios > 0) await batch.commit(noResult: true);
     } catch (_) {}
+  }
+
+  /// v1.4.6 (v35): rellena la columna `moneda` de las filas ya
+  /// existentes de [tabla] desde su JSON (migración v35). Las filas
+  /// cuyo JSON no trae moneda quedan en el DEFAULT 'CUP' de la
+  /// columna. Tolerante: sin tabla o sin columna no hace nada (el
+  /// onUpgrade no debe reventar en BDs mínimas de test).
+  static Future<void> _backfillMoneda(Database db, String tabla) async {
+    // A2-12·A: sobre el esqueleto compartido.
+    await _backfillColumnaDesdeJson(db, tabla, 'moneda', (data, id) {
+      final m = monedaDe(data);
+      return m != 'CUP' ? {'moneda': m} : null;
+    });
   }
 
   // ── v1.7.0 (v36): Cuenta a la Casa + nivel GymPedia ─────────────
@@ -2475,31 +2496,17 @@ class LocalDb {
   /// v36). Las filas cuyo JSON no trae el flag quedan en el DEFAULT
   /// 0 de la columna. Tolerante como [_backfillMoneda].
   static Future<void> _backfillCuentaCasa(Database db) async {
-    try {
-      final t = await db.rawQuery(
-          "SELECT name FROM sqlite_master WHERE type='table' AND name='clientes'");
-      if (t.isEmpty) return;
-      final info = await db.rawQuery('PRAGMA table_info(clientes)');
-      if (!info.any((c) => '${c['name']}' == 'cuenta_casa')) return;
-      final rows = await db.rawQuery('SELECT id, data FROM clientes');
-      final batch = db.batch();
-      var cambios = 0;
-      for (final r in rows) {
-        try {
-          final data = jsonDecode(r['data'] as String) as Map<String, dynamic>;
-          if (data['cuenta_casa'] == null &&
-              data['cuenta_casa_motivo'] == null &&
-              data['cuenta_casa_en'] == null &&
-              data['cuenta_casa_por'] == null) {
-            continue; // Sin datos Casa en el JSON: manda el DEFAULT.
-          }
-          batch.update('clientes', columnasClientes(data),
-              where: 'id=?', whereArgs: [r['id']]);
-          cambios++;
-        } catch (_) {}
+    // A2-12·A: sobre el esqueleto compartido.
+    await _backfillColumnaDesdeJson(db, 'clientes', 'cuenta_casa',
+        (data, id) {
+      if (data['cuenta_casa'] == null &&
+          data['cuenta_casa_motivo'] == null &&
+          data['cuenta_casa_en'] == null &&
+          data['cuenta_casa_por'] == null) {
+        return null; // Sin datos Casa en el JSON: manda el DEFAULT.
       }
-      if (cambios > 0) await batch.commit(noResult: true);
-    } catch (_) {}
+      return columnasClientes(data);
+    });
   }
 
   /// Los 7 artículos GymPedia aprobados por Jc como nivel
@@ -2571,30 +2578,13 @@ class LocalDb {
   /// existentes de gympedia_articulos desde su JSON (o por slug si
   /// el JSON aún no lo trae). Tolerante como [_backfillMoneda].
   static Future<void> _backfillNivelGympedia(Database db) async {
-    try {
-      final t =
-          await db.rawQuery("SELECT name FROM sqlite_master WHERE type='table' "
-              "AND name='gympedia_articulos'");
-      if (t.isEmpty) return;
-      final info = await db.rawQuery('PRAGMA table_info(gympedia_articulos)');
-      if (!info.any((c) => '${c['name']}' == 'nivel')) return;
-      final rows = await db.rawQuery('SELECT id, data FROM gympedia_articulos');
-      final batch = db.batch();
-      var cambios = 0;
-      for (final r in rows) {
-        try {
-          final data = jsonDecode(r['data'] as String) as Map<String, dynamic>;
-          data['id'] = '${r['id']}';
-          final n = nivelGympediaDe(data);
-          if (n != 'plus') {
-            batch.update('gympedia_articulos', {'nivel': n},
-                where: 'id=?', whereArgs: [r['id']]);
-            cambios++;
-          }
-        } catch (_) {}
-      }
-      if (cambios > 0) await batch.commit(noResult: true);
-    } catch (_) {}
+    // A2-12·A: sobre el esqueleto compartido.
+    await _backfillColumnaDesdeJson(
+        db, 'gympedia_articulos', 'nivel', (data, id) {
+      data['id'] = '$id';
+      final n = nivelGympediaDe(data);
+      return n != 'plus' ? {'nivel': n} : null;
+    });
   }
 
   /// v1.7.0: IDs de los clientes Cuenta a la Casa según el espejo
