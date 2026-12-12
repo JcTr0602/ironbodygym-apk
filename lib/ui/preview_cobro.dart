@@ -22,6 +22,7 @@ import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:uuid/uuid.dart';
 
+import '../app_log.dart';
 import '../comprobantes.dart';
 import '../localdb.dart';
 import '../sync.dart';
@@ -982,12 +983,29 @@ Future<ResultadoCobro> _cobrarConPreviewYReciboFlujo({
   final opUuid = const Uuid().v4();
   final retenerHasta =
       isoHabana(ahoraHabana().add(const Duration(seconds: 15)));
-  await LocalDb.instance.queueOp(
-    opUuid: opUuid,
-    tipo: 'pago_mensual',
-    payload: payloadOp,
-    retenerHastaIso: retenerHasta,
-  );
+  // 1.50 A5b-13: el queueOp decisivo va CAPTURADO — un fallo
+  // de disco/SQLite aquí es el punto de no retorno del cobro:
+  // sin captura, la excepción quedaba sin dueño, sin snack ni
+  // log, y el intento de cobro desaparecía invitando a
+  // recobrar. Se registra, se avisa y se aborta sin avanzar.
+  try {
+    await LocalDb.instance.queueOp(
+      opUuid: opUuid,
+      tipo: 'pago_mensual',
+      payload: payloadOp,
+      retenerHastaIso: retenerHasta,
+    );
+  } catch (e) {
+    AppLog.error('preview_cobro', 'queue_op_fallo', d: '$e');
+    if (context.mounted) {
+      mostrarSnack(
+          context,
+          'No se pudo guardar el cobro en este teléfono: '
+          'no se registró. Inténtalo de nuevo.',
+          significado: SignificadoChip.error);
+    }
+    return ResultadoCobro.cancelado;
+  }
   // G41 (AUD-CONFIRMACIONES A1+A2): la op nace retenida
   // 15 s y este flujo no llama a push() al encolar — sin
   // estos disparos, ningún gatillo la recogía al vencer
