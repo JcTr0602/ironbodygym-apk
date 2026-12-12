@@ -452,7 +452,14 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 300));
       expect(tester.takeException(), isNull);
-      expect(find.byType(RotationTransition), findsNothing);
+      // El icono de sync está, pero SIN RotationTransition
+      // ancestro: el giro no se montó con el ajuste activo.
+      expect(find.byIcon(Icons.sync_rounded), findsOneWidget);
+      expect(
+          find.ancestor(
+              of: find.byIcon(Icons.sync_rounded),
+              matching: find.byType(RotationTransition)),
+          findsNothing);
     });
   });
 }
