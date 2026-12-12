@@ -14071,13 +14071,34 @@ class LocalDb {
   /// [conteosHeroeCola]); el conjunto contado es el de la
   /// rama entrenador histórica: solo 'pendiente' (la 'enviada'
   /// y el 'error' los nombra el héroe, no esta tarjeta).
+  /// A2-02·C: lectura ÚNICA compartida de las variantes por
+  /// autor: mismas columnas base que el predicado esMia
+  /// necesita (la firma de autor vive en el payload y no es
+  /// expresable en SQL, así que el WHERE solo acota estados y
+  /// el predicado sigue aplicándose en Dart, fila a fila).
+  Future<List<Map<String, dynamic>>> _opsParaFiltroAutor({
+    required String where,
+    List<String> columnasExtra = const [],
+    String? orderBy,
+  }) async {
+    final d = await db;
+    return d.query('ops_queue',
+        columns: [
+          'op_uuid',
+          'tipo',
+          'estado',
+          'payload',
+          'telegram_id',
+          ...columnasExtra,
+        ],
+        where: where,
+        orderBy: orderBy);
+  }
+
   Future<({int total, Map<String, int> porTipo})> conteoPendientesPropias({
     required bool Function(Map<String, dynamic> op) esMia,
   }) async {
-    final d = await db;
-    final filas = await d.query('ops_queue',
-        columns: ['op_uuid', 'tipo', 'estado', 'payload', 'telegram_id'],
-        where: "estado = 'pendiente'");
+    final filas = await _opsParaFiltroAutor(where: "estado = 'pendiente'");
     var total = 0;
     final porTipo = <String, int>{};
     for (final f in filas) {
@@ -15544,17 +15565,9 @@ class LocalDb {
   Future<int> countOpsRetenidasDe({
     required bool Function(Map<String, dynamic> op) esMia,
   }) async {
-    final d = await db;
     final ahoraEpoch = DateTime.now().millisecondsSinceEpoch ~/ 1000;
-    final filas = await d.query('ops_queue',
-        columns: [
-          'op_uuid',
-          'tipo',
-          'estado',
-          'payload',
-          'telegram_id',
-          'proximo_reintento'
-        ],
+    final filas = await _opsParaFiltroAutor(
+        columnasExtra: const ['proximo_reintento'],
         where: "estado IN ('pendiente','error') "
             'AND proximo_reintento IS NOT NULL');
     var n = 0;
@@ -15571,16 +15584,8 @@ class LocalDb {
   Future<String?> isoOpPendienteMasAntiguaDe({
     required bool Function(Map<String, dynamic> op) esMia,
   }) async {
-    final d = await db;
-    final filas = await d.query('ops_queue',
-        columns: [
-          'op_uuid',
-          'tipo',
-          'estado',
-          'payload',
-          'telegram_id',
-          'creada_ts'
-        ],
+    final filas = await _opsParaFiltroAutor(
+        columnasExtra: const ['creada_ts'],
         where: "estado IN ('pendiente','enviada','error')",
         // 1.39 (Argón M4B-16): orden por ÉPOCA como su gemela
         // isoOpPendienteMasAntigua (G-B-09): el orden por
