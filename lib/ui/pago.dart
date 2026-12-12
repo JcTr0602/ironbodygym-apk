@@ -735,6 +735,16 @@ class _PagoScreenState extends State<PagoScreen> {
   /// deshacer desde aquí (null = sí se puede). El botón se
   /// pintaba para todo _ultimoMio y el motivo solo salía
   /// tras tocar y confirmar: ahora se dice antes.
+  /// 1.49 (A5a-19): la elegibilidad de deshacer se deriva en
+  /// UN sitio — el último cobro propio y su motivo de bloqueo
+  /// juntos. Antes _ultimoMio se recorría en el build y en el
+  /// flujo, y el motivo se calculaba aparte en el botón: una
+  /// sola derivación para que botón y flujo no discrepen.
+  ({_Cobro? cobro, String? motivo}) get _elegibilidadDeshacer {
+    final u = _ultimoMio;
+    return (cobro: u, motivo: u == null ? null : _motivoNoDeshacer(u));
+  }
+
   String? _motivoNoDeshacer(_Cobro u) {
     if (u.esLocal) {
       if (u.estadoOp == 'pendiente' || u.estadoOp == 'error') {
@@ -768,7 +778,7 @@ class _PagoScreenState extends State<PagoScreen> {
   }
 
   Future<void> _deshacerUltimoFlujo() async {
-    final u = _ultimoMio;
+    final u = _elegibilidadDeshacer.cobro;
     if (u == null) return;
     final ok = await showDialog<bool>(
       context: context,
@@ -998,7 +1008,9 @@ class _PagoScreenState extends State<PagoScreen> {
       );
     }
     final items = _cobros.take(10).toList();
-    final ultimo = _ultimoMio;
+    // A5a-19: una sola derivación de elegibilidad por build.
+    final elegibilidad = _elegibilidadDeshacer;
+    final ultimo = elegibilidad.cobro;
     final cs = Theme.of(context).colorScheme;
     // 1.36 H-B2 (136-608): sin cobros, el vacío se ve SIN
     // desplegar la tarjeta.
@@ -1108,7 +1120,7 @@ class _PagoScreenState extends State<PagoScreen> {
               // el botón nace apagado y el motivo se lee
               // debajo, sin tener que tocar para descubrirlo.
               Builder(builder: (_) {
-                final motivo = _motivoNoDeshacer(ultimo);
+                final motivo = elegibilidad.motivo;
                 return Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
