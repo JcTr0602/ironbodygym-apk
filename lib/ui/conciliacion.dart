@@ -819,7 +819,14 @@ class _DialogoConciliarState extends State<_DialogoConciliar> {
   Widget build(BuildContext context) {
     final notaObligatoria =
         _destino == 'problema' || _destino == 'rechazada';
-    return DialogoApp(
+    // 1.50 A5b-16: mientras se guarda, el diálogo no se
+    // cierra (PopScope + Cancelar deshabilitado): antes
+    // «Cancelar» cerraba sin condición con marcar() en
+    // vuelo y la conciliación quedaba marcada sin refresco
+    // ni aviso — una conciliación fantasma.
+    return PopScope(
+      canPop: !_guardando,
+      child: DialogoApp(
           titulo: 'Conciliar transferencia',
           iconoTitulo: Icons.fact_check_rounded,
           contenido: Column(
@@ -975,7 +982,10 @@ class _DialogoConciliarState extends State<_DialogoConciliar> {
             ),
           acciones: [
             TextButton(
-              onPressed: () => Navigator.pop(context),
+              // 1.50 A5b-16: durante el guardado, Cancelar
+              // tampoco cierra.
+              onPressed:
+                  _guardando ? null : () => Navigator.pop(context),
               child: const Text('Cancelar'),
             ),
             ElevatedButton(
@@ -1018,6 +1028,7 @@ class _DialogoConciliarState extends State<_DialogoConciliar> {
               child: const Text('Conciliar'),
             ),
           ],
-        );
+        ),
+    );
   }
 }
