@@ -1430,10 +1430,14 @@ class _FichaScreenState extends State<FichaScreen> {
     final ctxSeccion = clave.currentContext;
     // 1.36 FICHA (136-220): «Reducir movimiento» también
     // en los desplazamientos programados de la ficha.
-    final durDesplazar = (ctxSeccion != null &&
-            MediaQuery.of(ctxSeccion).disableAnimations)
-        ? Duration.zero
-        : AppMovimiento.larga;
+    // 1.50 (A6a-30): la preferencia se lee del contexto
+    // PROPIO antes de forzar la construcción de la sección:
+    // el de la sección es null justo cuando hay que
+    // construirla, y entonces la duración cero nunca aplicaba.
+    final reducirMovimiento =
+        MediaQuery.disableAnimationsOf(context);
+    final durDesplazar =
+        reducirMovimiento ? Duration.zero : AppMovimiento.larga;
     if (ctxSeccion != null) {
       await Scrollable.ensureVisible(
         ctxSeccion,
@@ -1455,7 +1459,10 @@ class _FichaScreenState extends State<FichaScreen> {
     if (ctx2 != null) {
       await Scrollable.ensureVisible(
         ctx2,
-        duration: AppMovimiento.media,
+        // 1.50 (A6a-30): el segundo ensureVisible respeta la
+        // misma preferencia (antes siempre duración media).
+        duration:
+            reducirMovimiento ? Duration.zero : AppMovimiento.media,
         curve: Curves.easeOut,
         alignment: 0.05,
       );
