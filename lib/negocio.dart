@@ -7402,6 +7402,10 @@ Future<List<Map<String, dynamic>>> historialTurno(int? telegramId,
     if (id != null) nombres[id] = '${c['nombre'] ?? ''}';
   }
   final porDia = <String, Map<String, dynamic>>{};
+  // 1.49 S-A3 (A3b-04): las ops se guardan con el monto NUMÉRICO
+  // y el fmtMonto se aplica SOLO a los días que salen (antes se
+  // formateaba cada op histórica y el take(dias) final tiraba
+  // casi todo ese texto). La forma devuelta no cambia.
   void suma(String fecha, double monto, String metodo,
       String etiqueta) {
     final e = porDia.putIfAbsent(fecha, () => {
@@ -7409,7 +7413,7 @@ Future<List<Map<String, dynamic>>> historialTurno(int? telegramId,
           'cobrado': 0.0,
           'efectivo': 0.0,
           'transferencia': 0.0,
-          'ops': <Map<String, String>>[],
+          'ops': <({String etiqueta, double monto})>[],
         });
     e['cobrado'] = (e['cobrado'] as double) + monto;
     if (metodo == 'transferencia') {
@@ -7417,8 +7421,8 @@ Future<List<Map<String, dynamic>>> historialTurno(int? telegramId,
     } else {
       e['efectivo'] = (e['efectivo'] as double) + monto;
     }
-    (e['ops'] as List<Map<String, String>>)
-        .add({'etiqueta': etiqueta, 'monto': fmtMonto(monto)});
+    (e['ops'] as List<({String etiqueta, double monto})>)
+        .add((etiqueta: etiqueta, monto: monto));
   }
 
   // 1.23 (2ª auditoría): un pago anulado no es cobro del turno.
@@ -7485,7 +7489,18 @@ Future<List<Map<String, dynamic>>> historialTurno(int? telegramId,
   }
   final lista = porDia.values.toList()
     ..sort((a, b) => '${b['fecha']}'.compareTo('${a['fecha']}'));
-  return lista.take(dias).toList();
+  // A3b-04: materializar el texto de monto solo en los días
+  // devueltos, con la misma forma de siempre.
+  return [
+    for (final d in lista.take(dias))
+      {
+        ...d,
+        'ops': <Map<String, String>>[
+          for (final o in d['ops'] as List<({String etiqueta, double monto})>)
+            {'etiqueta': o.etiqueta, 'monto': fmtMonto(o.monto)},
+        ],
+      },
+  ];
 }
 
 /// Última entrega confirmada por Jc: el pago con entregado=1 más reciente
