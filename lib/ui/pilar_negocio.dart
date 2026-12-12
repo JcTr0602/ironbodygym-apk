@@ -73,6 +73,53 @@ import 'tarifas_especiales.dart';
 import 'turnos_hub.dart';
 import 'usuarios.dart';
 
+/// 1.49 (A7c-10): LA fila-destino del pilar — Padding +
+/// Tarjeta + insignia + título (+ detalle) + chevron —
+/// en un solo constructor: _filaEnlaces, _listaDestinos
+/// y el _enlace de Caja la copiaban cada uno por su
+/// cuenta dentro del mismo archivo. [chevronTenue] es
+/// la única diferencia de pintura entre las copias
+/// (los enlaces simples lo llevan atenuado).
+Widget filaDestinoPilar(
+  BuildContext context,
+  String titulo,
+  IconData icono,
+  VoidCallback accion, {
+  String? detalle,
+  bool chevronTenue = false,
+}) {
+  return Padding(
+    padding: const EdgeInsets.only(bottom: AppEspacio.sm),
+    child: Tarjeta(
+      onTap: accion,
+      child: Row(
+        children: [
+          IconoModuloBadge.naranja(icono),
+          const SizedBox(width: AppEspacio.md),
+          Expanded(
+            child: detalle == null
+                ? Text(titulo, style: AppTexto.cuerpo)
+                : Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(titulo, style: AppTexto.cuerpo),
+                      Text(detalle,
+                          style: AppTexto.metadato.copyWith(
+                              color:
+                                  AppColores.textoSecundario(context))),
+                    ],
+                  ),
+          ),
+          Icon(Icons.chevron_right_rounded,
+              color: chevronTenue
+                  ? AppColores.textoSecundario(context)
+                  : null),
+        ],
+      ),
+    ),
+  );
+}
+
 class PilarNegocio extends StatefulWidget {
   final bool esDueno;
 
@@ -290,26 +337,8 @@ class _PilarNegocioState extends State<PilarNegocio> {
       child: Column(
         children: [
           for (final (titulo, icono, accion) in enlaces)
-            Padding(
-              padding:
-                  const EdgeInsets.only(bottom: AppEspacio.sm),
-              child: Tarjeta(
-                onTap: accion,
-                child: Row(
-                  children: [
-                    IconoModuloBadge.naranja(icono),
-                    const SizedBox(width: AppEspacio.md),
-                    Expanded(
-                      child:
-                          Text(titulo, style: AppTexto.cuerpo),
-                    ),
-                    Icon(Icons.chevron_right_rounded,
-                        color:
-                            AppColores.textoSecundario(context)),
-                  ],
-                ),
-              ),
-            ),
+            filaDestinoPilar(context, titulo, icono, accion,
+                chevronTenue: true),
         ],
       ),
     );
@@ -320,36 +349,14 @@ class _PilarNegocioState extends State<PilarNegocio> {
     return ListView(
       padding: const EdgeInsets.all(AppEspacio.lg),
       children: [
+        // 1.33 (diseño): fila-destino del pilar en chip de
+        // marca — este constructor compartido pinta Equipo,
+        // App y Reglas y Mis Turnos: la corrección cascada
+        // a sus 19 destinos (la fila vive en
+        // filaDestinoPilar desde A7c-10).
         for (final (titulo, detalle, icono, accion) in destinos)
-          Padding(
-            padding: const EdgeInsets.only(bottom: AppEspacio.sm),
-            child: Tarjeta(
-              onTap: accion,
-              child: Row(
-                children: [
-                  // 1.33 (diseño): fila-destino del pilar en
-                  // chip de marca — este constructor compartido
-                  // pinta Equipo, App y Reglas y Mis Turnos:
-                  // la corrección cascada a sus 19 destinos.
-                  IconoModuloBadge.naranja(icono),
-                  const SizedBox(width: AppEspacio.md),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(titulo, style: AppTexto.cuerpo),
-                        Text(detalle,
-                            style: AppTexto.metadato.copyWith(
-                                color:
-                                    AppColores.textoSecundario(context))),
-                      ],
-                    ),
-                  ),
-                  const Icon(Icons.chevron_right_rounded),
-                ],
-              ),
-            ),
-          ),
+          filaDestinoPilar(context, titulo, icono, accion,
+              detalle: detalle),
         // Pie de cierre del Pilar 4 (1.32, Oleada 2 F1 —
         // desviación 8 de Argón; decisión de Jc: SÍ al
         // copyright): versión de compilación, acceso a
@@ -1039,33 +1046,12 @@ class _TabCajaState extends State<_TabCaja> {
 
   Widget _enlace(
       String titulo, String detalle, IconData icono, VoidCallback accion) {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: AppEspacio.sm),
-      child: Tarjeta(
-        onTap: accion,
-        child: Row(
-          children: [
-            // 1.33 (diseño): los enlaces de «Caja y Arqueo»
-            // (Arqueo, Historial, Diferencias, Conciliación,
-            // Gastos) en el mismo chip de marca que el resto
-            // de filas-destino del pilar.
-            IconoModuloBadge.naranja(icono),
-            const SizedBox(width: AppEspacio.md),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(titulo, style: AppTexto.cuerpo),
-                  Text(detalle,
-                      style: AppTexto.metadato.copyWith(
-                          color: AppColores.textoSecundario(context))),
-                ],
-              ),
-            ),
-            const Icon(Icons.chevron_right_rounded),
-          ],
-        ),
-      ),
-    );
+    // 1.33 (diseño): los enlaces de «Caja y Arqueo»
+    // (Arqueo, Historial, Diferencias, Conciliación,
+    // Gastos) en el mismo chip de marca que el resto de
+    // filas-destino del pilar — la fila compartida
+    // filaDestinoPilar (A7c-10).
+    return filaDestinoPilar(context, titulo, icono, accion,
+        detalle: detalle);
   }
 }
