@@ -11965,11 +11965,18 @@ class LocalDb {
     final tablas = esAdmin == null
         ? tablasConWatermark
         : tablasConWatermarkParaRol(esAdmin);
+    // A2-02·B: UNA sola lectura de las metas wm_* para todo el
+    // catálogo (antes: 3 getMeta por tabla). El watermark sigue
+    // la semántica de getWatermarkTabla: fila ausente o no
+    // numérica = 0; el orden y el desempate (< estricto, gana
+    // la primera) no cambian.
+    final metas = await metasValoresConPrefijo('wm_');
     for (final t in tablas) {
       if (excluir.contains(t)) continue;
-      if (await getMeta('wm_${t}_ausente') == '1') continue;
-      if (await getMeta('wm_${t}_sin_permiso') == '1') continue;
-      final w = await getWatermarkTabla(t);
+      if (metas['wm_${t}_ausente'] == '1') continue;
+      if (metas['wm_${t}_sin_permiso'] == '1') continue;
+      final v = metas['wm_$t'];
+      final w = v == null ? 0 : (int.tryParse(v) ?? 0);
       if (w < m) {
         m = w;
         cual = t;
