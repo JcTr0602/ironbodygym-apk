@@ -6012,8 +6012,23 @@ class _InfoPublicaScreenState extends State<InfoPublicaScreen> {
     _cargar();
   }
 
+  // 1.49 (A9c-07): la refrescada al editar se AGREGA por
+  // frame (antes un setState de pantalla completa por
+  // tecla y otro por controlador al cargar: rellenar los
+  // campos disparaba un rebuild por campo). El resultado
+  // visible es el mismo: _hayCambiosInfo se reevalúa al
+  // pintar; solo cambia cuántas veces se pinta de más.
+  bool _editRefreshPendiente = false;
+  bool _cargandoInfoPublica = false;
+
   void _alEditarInfo() {
-    if (mounted) setState(() {});
+    if (!mounted || _cargandoInfoPublica) return;
+    if (_editRefreshPendiente) return;
+    _editRefreshPendiente = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _editRefreshPendiente = false;
+      if (mounted) setState(() {});
+    });
   }
 
   @override
@@ -6046,6 +6061,10 @@ class _InfoPublicaScreenState extends State<InfoPublicaScreen> {
         pendientesDurables = {};
       }
       if (!mounted) return;
+      // A9c-07: rellenar no es «editar»: los listeners no
+      // refrescan durante la carga (el setState de abajo
+      // ya pinta el resultado).
+      _cargandoInfoPublica = true;
       setState(() {
         _originales = info;
         for (final c in clavesInfoPublica) {
@@ -6057,6 +6076,7 @@ class _InfoPublicaScreenState extends State<InfoPublicaScreen> {
         _pendientesInfo = pendientesDurables;
         _cargando = false;
       });
+      _cargandoInfoPublica = false;
     } catch (e) {
       if (!mounted) return;
       setState(() {
