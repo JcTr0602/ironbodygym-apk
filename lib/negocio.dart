@@ -4856,6 +4856,32 @@ Future<List<Map<String, dynamic>>> avisosWhatsappHoy() async {
   // que la forma wa.me del efectivo es compatible.
   String telDe(Map<String, dynamic> c) => telefonoEfectivoWa(c);
 
+  // 1.49 S-A3 (A3a-13): el mapa del aviso se compone en UN
+  // sitio (antes el mismo literal de 7 claves repetido en las
+  // 6 secciones; [extra] lleva las claves propias de una
+  // sección, hoy solo dias_atraso de vencidos). Mismas claves,
+  // mismos valores, mismo orden de inserción.
+  Map<String, dynamic> avisoWa({
+    required String tipo,
+    required int clienteId,
+    required String nombre,
+    required String telefono,
+    required dynamic fotoStorage,
+    required String detalle,
+    required String mensaje,
+    Map<String, dynamic>? extra,
+  }) =>
+      {
+        'tipo': tipo,
+        'cliente_id': clienteId,
+        'nombre': nombre,
+        'telefono': telefono,
+        'foto_storage': fotoStorage,
+        if (extra != null) ...extra,
+        'detalle': detalle,
+        'mensaje': mensaje,
+      };
+
   // 0) Vencidos (1-30 días de atraso). Van primero: son los que más
   // dinero representan (v1.3.8, 1C: Vencidos > Vencen hoy > Por vencer
   // > Recibos > Cumpleaños).
@@ -4881,26 +4907,26 @@ Future<List<Map<String, dynamic>>> avisosWhatsappHoy() async {
     final ph = '${c['pagado_hasta'] ?? ''}';
     final dias = _diasAtraso(ph, hoy);
     final sinFecha = c['pagado_hasta'] == null;
-    avisos.add({
-      'tipo': 'vencido',
-      'cliente_id': cid,
-      'nombre': nombreDe(c),
-      'telefono': telDe(c),
+    avisos.add(avisoWa(
+      tipo: 'vencido',
+      clienteId: cid,
+      nombre: nombreDe(c),
+      telefono: telDe(c),
       // 1.30 (Oleada D6, UI130-28): la foto viaja con el
       // aviso para el avatar de la bandeja.
-      'foto_storage': c['foto_storage'],
+      fotoStorage: c['foto_storage'],
       // v1.13.0 (Bloque 4): días de atraso numéricos para los
       // subgrupos de la bandeja (1–7 / 8–30 días).
-      'dias_atraso': dias,
-      'detalle': sinFecha
+      extra: {'dias_atraso': dias},
+      detalle: sinFecha
           ? 'Sin fecha de vencimiento · nunca pagó'
           : dias > 0
               ? 'Vencido hace $dias día${dias == 1 ? '' : 's'}'
               : 'Mensualidad vencida',
-      'mensaje': sinFecha
+      mensaje: sinFecha
           ? mensajeWaSinFecha(nombreDe(c))
           : mensajeWaVencido(nombreDe(c)),
-    });
+    ));
   }
 
   // 2) Vencen hoy.
@@ -4910,15 +4936,15 @@ Future<List<Map<String, dynamic>>> avisosWhatsappHoy() async {
     final cid = (c['id'] as num?)?.toInt() ?? 0;
     if (congeladosHoy.contains(cid)) continue;
     idsVenceHoy.add(cid);
-    avisos.add({
-      'tipo': 'vence_hoy',
-      'cliente_id': cid,
-      'nombre': nombreDe(c),
-      'telefono': telDe(c),
-      'foto_storage': c['foto_storage'],
-      'detalle': 'Su mensualidad vence hoy',
-      'mensaje': mensajeWaVenceHoy(nombreDe(c)),
-    });
+    avisos.add(avisoWa(
+      tipo: 'vence_hoy',
+      clienteId: cid,
+      nombre: nombreDe(c),
+      telefono: telDe(c),
+      fotoStorage: c['foto_storage'],
+      detalle: 'Su mensualidad vence hoy',
+      mensaje: mensajeWaVenceHoy(nombreDe(c)),
+    ));
   }
 
   // 3) Por vencer (próximos 3 días, sin los que vencen hoy).
@@ -4930,15 +4956,15 @@ Future<List<Map<String, dynamic>>> avisosWhatsappHoy() async {
     final ph = '${c['pagado_hasta'] ?? ''}';
     final fechaCorta =
         ph.length >= 10 ? '${ph.substring(8, 10)}/${ph.substring(5, 7)}' : ph;
-    avisos.add({
-      'tipo': 'por_vencer',
-      'cliente_id': cid,
-      'nombre': nombreDe(c),
-      'telefono': telDe(c),
-      'foto_storage': c['foto_storage'],
-      'detalle': 'Vence el $fechaCorta',
-      'mensaje': mensajeWaPorVencer(nombreDe(c), fechaCorta),
-    });
+    avisos.add(avisoWa(
+      tipo: 'por_vencer',
+      clienteId: cid,
+      nombre: nombreDe(c),
+      telefono: telDe(c),
+      fotoStorage: c['foto_storage'],
+      detalle: 'Vence el $fechaCorta',
+      mensaje: mensajeWaPorVencer(nombreDe(c), fechaCorta),
+    ));
   }
 
   // 4) Recibos de pagos de hoy.
@@ -5190,16 +5216,16 @@ Future<List<Map<String, dynamic>>> avisosWhatsappHoy() async {
     // enteraba del regalo por este mensaje).
     final cidCumple = (c['id'] as num?)?.toInt() ?? 0;
     final regalo = regalosCumple[i];
-    avisos.add({
-      'tipo': 'cumple',
-      'cliente_id': cidCumple,
-      'nombre': nombreDe(c),
-      'telefono': telDe(c),
-      'foto_storage': c['foto_storage'],
-      'detalle': regalo != null
+    avisos.add(avisoWa(
+      tipo: 'cumple',
+      clienteId: cidCumple,
+      nombre: nombreDe(c),
+      telefono: telDe(c),
+      fotoStorage: c['foto_storage'],
+      detalle: regalo != null
           ? 'Cumple ${c['_cumple']} años · Mes regalado 🎁'
           : 'Cumple ${c['_cumple']} años',
-      'mensaje': regalo != null
+      mensaje: regalo != null
           ? mensajeCumpleConRegalo(
               nombre: nombreDe(c),
               anteriorIso: regalo['anterior'] as String?,
@@ -5208,7 +5234,7 @@ Future<List<Map<String, dynamic>>> avisosWhatsappHoy() async {
           : '¡Feliz cumpleaños, ${nombreDe(c)}! 🎂\n'
               'De parte de todo el equipo de Iron Body Gym, '
               'que tengas un día excelente 💪$lineaMensajeAutomatico',
-    });
+    ));
   }
 
   return avisos;
