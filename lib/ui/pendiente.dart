@@ -1144,8 +1144,13 @@ class _PendienteScreenState extends State<PendienteScreen> {
     esperado = fresco;
     setState(() => _confirmando = true);
     String liqIdTotal;
+    // DIN2-2-15 (1.49): los ids liquidados quedan fuera del
+    // try para que la retirada optimista salga SOLO por
+    // ellos (ver el setState de abajo).
+    Map<String, List<int>> opIdsTotal = const {};
     try {
       final opIds = await idsPendienteArqueo(tid, moneda: 'CUP');
+      opIdsTotal = opIds;
       liqIdTotal = await crearLiquidacion(
         entrenadorTelegramId: tid,
         entrenadorNombre: ent.nombre,
@@ -1168,10 +1173,30 @@ class _PendienteScreenState extends State<PendienteScreen> {
       // USD del entrenador NO se tocó y sigue visible
       // (autoauditoría 1.26.1: la retirada optimista
       // inicial borraba también sus filas USD).
+      // DIN2-2-15 (1.49): la retirada es por los IDS que
+      // la liquidación lleva, no por «todo lo CUP del
+      // entrenador»: una fila CUP nacida tras la carga y
+      // NO incluida en opIds (p. ej. un arrastre nuevo que
+      // se fue por otra vía) desaparecía de la foto sin
+      // estar liquidada. El libro no se tocaba (reaparecía
+      // en la siguiente carga), pero la foto mentía.
+      const tipoPorClaveOpIds = {
+        'pagos': 'mensual',
+        'pagos_diarios': 'diario',
+        'ventas_suplementos': 'suplemento',
+        'servicio_ventas': 'servicio',
+      };
+      final uidsLiquidados = <String>{
+        for (final e in opIdsTotal.entries)
+          if (tipoPorClaveOpIds[e.key] != null)
+            for (final id in e.value) '${tipoPorClaveOpIds[e.key]}_$id',
+      };
       _crudos.removeWhere((p) =>
           '${p['trainer_telegram_id'] ?? p['entrenador_id'] ?? ''}' ==
               ent.trainerTelegramId &&
-          (p['moneda'] as String? ?? 'CUP') == 'CUP');
+          (p['moneda'] as String? ?? 'CUP') == 'CUP' &&
+          uidsLiquidados.contains(
+              '${p['tipo']}_${(p['id'] as num?)?.toInt() ?? -1}'));
       // 1.26.1 (ajuste 1 de Argón): mismo criterio que
       // en el cobro parcial — arrastre a 0 primero y
       // reconstrucción que conserva las tarjetas
