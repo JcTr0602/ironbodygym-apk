@@ -320,53 +320,89 @@ class _LiquidacionesHistorialScreenState
             child: _cargando
                 ? const EstadoCargando(
                     texto: 'Cargando liquidaciones…')
-                : _falloCarga != null
+                // 1.50 (A5d-28): el error sustituye la lista
+                // SOLO si no hay datos (patrón
+                // historial_caja.dart) — un refresco fallido
+                // con filas ya cargadas las conserva y avisa
+                // encima, no deja al dueño sin ver lo que ya
+                // tenía en pantalla.
+                : _falloCarga != null && _todas.isEmpty
                     ? EstadoError(
                         detalle: _falloCarga,
                         onReintentar: _cargar,
                       )
-                    : RefrescoIron(
-                    onRefresh: _cargar,
-                    child: visibles.isEmpty
-                        ? ListView(
-                            children: [
-                              // F2G-18 (124-09): el vacío distingue
-                              // nunca-hubo de búsqueda/mes sin
-                              // coincidencias, con su salida.
-                              if (_busquedaCtrl.text.trim().isNotEmpty)
-                                EstadoVacio(
-                                  icono: Icons.search_off_rounded,
-                                  titulo:
-                                      'Sin liquidaciones para esa búsqueda.',
-                                  textoAccion: 'Limpiar búsqueda',
-                                  onAccion: () {
-                                    _busquedaCtrl.clear();
-                                    setState(() {});
-                                  },
-                                )
-                              else if (_mes.isNotEmpty)
-                                EstadoVacio(
-                                  icono: Icons.receipt_long_rounded,
-                                  titulo:
-                                      'Sin liquidaciones en ese mes.',
-                                  textoAccion: 'Ver todos los meses',
-                                  onAccion: () =>
-                                      setState(() => _mes = ''),
-                                )
-                              else
-                                const EstadoVacio(
-                                  icono: Icons.receipt_long_rounded,
-                                  titulo:
-                                      'Todavía no hay liquidaciones.',
-                                ),
-                            ],
-                          )
-                        : ListView.builder(
-                            padding: const EdgeInsets.all(AppEspacio.lg),
-                            itemCount: visibles.length,
-                            itemBuilder: (_, i) => _fila(visibles[i]),
+                    : Column(
+                        children: [
+                          if (_falloCarga != null)
+                            Padding(
+                              padding: const EdgeInsets.fromLTRB(
+                                  AppEspacio.lg, AppEspacio.sm,
+                                  AppEspacio.lg, 0),
+                              child: Text(
+                                'No se pudo actualizar: estás '
+                                'viendo las liquidaciones de la '
+                                'última carga buena. '
+                                '$_falloCarga',
+                                style: AppTexto.secundario.copyWith(
+                                    color: AppColores.alertaTexto(context),
+                                    fontWeight: FontWeight.w700),
+                                textAlign: TextAlign.center,
+                              ),
+                            ),
+                          Expanded(
+                            child: RefrescoIron(
+                              onRefresh: _cargar,
+                              child: visibles.isEmpty
+                                  ? ListView(
+                                      children: [
+                                        // F2G-18 (124-09): el vacío distingue
+                                        // nunca-hubo de búsqueda/mes sin
+                                        // coincidencias, con su salida.
+                                        if (_busquedaCtrl.text
+                                            .trim()
+                                            .isNotEmpty)
+                                          EstadoVacio(
+                                            icono:
+                                                Icons.search_off_rounded,
+                                            titulo:
+                                                'Sin liquidaciones para esa búsqueda.',
+                                            textoAccion: 'Limpiar búsqueda',
+                                            onAccion: () {
+                                              _busquedaCtrl.clear();
+                                              setState(() {});
+                                            },
+                                          )
+                                        else if (_mes.isNotEmpty)
+                                          EstadoVacio(
+                                            icono: Icons
+                                                .receipt_long_rounded,
+                                            titulo:
+                                                'Sin liquidaciones en ese mes.',
+                                            textoAccion:
+                                                'Ver todos los meses',
+                                            onAccion: () =>
+                                                setState(() => _mes = ''),
+                                          )
+                                        else
+                                          const EstadoVacio(
+                                            icono: Icons
+                                                .receipt_long_rounded,
+                                            titulo:
+                                                'Todavía no hay liquidaciones.',
+                                          ),
+                                      ],
+                                    )
+                                  : ListView.builder(
+                                      padding: const EdgeInsets.all(
+                                          AppEspacio.lg),
+                                      itemCount: visibles.length,
+                                      itemBuilder: (_, i) =>
+                                          _fila(visibles[i]),
+                                    ),
+                            ),
                           ),
-                  ),
+                        ],
+                      ),
           ),
         ],
       ),
