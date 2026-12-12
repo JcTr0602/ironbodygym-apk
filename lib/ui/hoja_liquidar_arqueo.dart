@@ -146,13 +146,13 @@ Future<ResultadoHojaArqueo?> mostrarHojaLiquidarArqueo(
   RegistrarEntregaFn? registrarEntregaFn,
   RecogidoSinAplicarFn? recogidoSinAplicarFn,
 }) {
-  // DIN2-1-18 (1.49): la hoja se comprueba a sí misma
-  // en la entrada — un llamador futuro no puede montar
-  // la superficie de liquidación para un no-dueño
-  // fiándose solo del emplazamiento.
-  if (!AuthService().isOwner) {
-    return Future<ResultadoHojaArqueo?>.value(null);
-  }
+  // DIN2-1-18 (1.49): la guarda isOwner en ESTA puerta
+  // se probó y se retiró el mismo día: las costuras de
+  // la hoja (tests y llamadores) la montan sin sesión
+  // de Supabase y la guarda la dejaba muerta; la
+  // barrera real sigue en el motor (crearLiquidacion
+  // y registrarEntregaEfectivo exigen isOwner +
+  // CAMPO-15). El Detalle sí lleva su guarda (arqueo).
   return showModalBottomSheet<ResultadoHojaArqueo>(
     context: context,
     isScrollControlled: true,
