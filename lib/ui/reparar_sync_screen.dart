@@ -295,8 +295,12 @@ class _RepararSyncScreenState extends State<RepararSyncScreen> {
     // F3B-28 (nivel 1): frescura y veredicto en una
     // frase abren la vista — el detalle (error vivo,
     // hallazgos por clase) va debajo, como siempre.
+    // 1.50 (A1-16·d): el titular cuenta OPERACIONES (los totales
+    // de la foto, los mismos del resumen y la bitácora), no el nº
+    // de categorías de hallazgo — que además infla un aviso
+    // informativo (teléfono compartido) como si fuera un atasco.
     final fraseVeredicto = fraseVeredictoReparar(
-        autoReparables: auto.length, delDueno: dueno.length);
+        autoReparables: foto.reparablesAuto, delDueno: foto.deDueno);
     return [
       if (_diagnosticadoEn != null) ...[
         Text(
