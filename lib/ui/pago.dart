@@ -918,19 +918,24 @@ class _PagoScreenState extends State<PagoScreen> {
         // restaurar el espejo a ese valor al borrarla. Sin ese
         // campo (otro agente aún no lo escribe en preview_cobro),
         // no se inventa otro mecanismo: solo se borra la op.
-        if (u.tienePagadoHastaAnterior && u.clienteId != null) {
-          final anterior = u.pagadoHastaAnterior;
-          if (anterior != null && anterior.isNotEmpty) {
-            await LocalDb.instance
-                .updateMirrorPagadoHasta(u.clienteId!, anterior);
-          } else {
-            // Anterior null: updateMirrorPagadoHasta no acepta
-            // null, así que se quita la clave del JSON del espejo
-            // (pagado_hasta no es columna dedicada, solo JSON).
-            await LocalDb.instance.updateMirrorBasico(
-                u.clienteId!, {'pagado_hasta': null});
+        // 1.50 A5a-31: la reversión del espejo va CAPTURADA —
+        // la op ya se borró; si una limpieza local lanza, el
+        // flujo no puede saltarse el aviso de éxito ni la
+        // recarga final (divergencia de dinero sin señal).
+        try {
+          if (u.tienePagadoHastaAnterior && u.clienteId != null) {
+            final anterior = u.pagadoHastaAnterior;
+            if (anterior != null && anterior.isNotEmpty) {
+              await LocalDb.instance
+                  .updateMirrorPagadoHasta(u.clienteId!, anterior);
+            } else {
+              // Anterior null: updateMirrorPagadoHasta no acepta
+              // null, así que se quita la clave del JSON del espejo
+              // (pagado_hasta no es columna dedicada, solo JSON).
+              await LocalDb.instance.updateMirrorBasico(
+                  u.clienteId!, {'pagado_hasta': null});
+            }
           }
-        }
         // G#18 (Hy4): el sello de procedencia tampoco
         // sobrevive a la op deshecha — la vía de la vista
         // previa ya lo limpiaba (YS-5) y esta no: si el
@@ -940,10 +945,18 @@ class _PagoScreenState extends State<PagoScreen> {
         // su vencimiento falso. La limpieza es condicional
         // al uuid: si un cobro posterior ya selló el suyo,
         // no se toca.
-        if (u.clienteId != null) {
-          await LocalDb.instance
-              .limpiarProcedenciaPago(u.clienteId!, u.opUuid!);
+          if (u.clienteId != null) {
+            await LocalDb.instance
+                .limpiarProcedenciaPago(u.clienteId!, u.opUuid!);
+          }
+        } catch (e) {
+          // 1.50 A5a-31: el borrado ya ocurrió; el fallo de la
+          // reversión local queda en bitácora y el aviso de
+          // abajo (y la recarga) ocurren igual.
+          AppLog.error('pago', 'deshacer_reversion_espejo_fallo',
+              d: '$e');
         }
+        if (!mounted) return;
         mostrarSnack(context, 'Pago deshecho (no había sido enviado)', significado: SignificadoChip.exito);
       } else {
         // 'enviada': ya va en camino al servidor, no se puede borrar.
