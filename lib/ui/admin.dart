@@ -193,7 +193,6 @@ class _AdminScreenState extends State<AdminScreen> {
   List<Map<String, dynamic>> _gastos = [];
   Map<String, double> _caja = {'efectivo': 0, 'transferencia': 0};
   double _gastosHoy = 0;
-  final Map<String, TextEditingController> _montos = {};
   // v1.2.4: datos bancarios (strings, no montos)
   final Map<String, TextEditingController> _bancarios = {};
   bool _cargando = true;
@@ -355,9 +354,6 @@ class _AdminScreenState extends State<AdminScreen> {
   @override
   void dispose() {
     _senalRetorno.dispose();
-    for (final c in _montos.values) {
-      c.dispose();
-    }
     for (final c in _bancarios.values) {
       c.dispose();
     }
@@ -1356,27 +1352,9 @@ class _AdminScreenState extends State<AdminScreen> {
       Map<String, dynamic> aj, List<TipoPago> tipos, int pagoEnt) {
     _tipos = tipos;
     _pagoEntrenador = pagoEnt;
-    for (final (clave, _) in clavesMontoConfig) {
-      // Corrección A5-D2: 'Mensualidad menores' muestra la
-      // FUENTE ÚNICA (precioMenoresDesdeAjustes: el tipo del
-      // blob manda), no la clave fija legacy — el campo
-      // enseñaba una cifra que podía no ser la cobrada.
-      // Yunque 4 (L2-2, clase K6-3): lector tolerante —
-      // el cast duro moría a mitad del bucle con la clave
-      // en texto y la foto de precios quedaba a medias.
-      final num? v = clave == 'mensualidad_menores'
-          ? precioMenoresDesdeAjustes(aj)
-          : montoAjusteTolerante(aj[clave]);
-      _montos
-          .putIfAbsent(clave, () => TextEditingController())
-          .text = v != null
-              ? (v == v.roundToDouble() ? '${v.toInt()}' : '$v')
-              : '';
-      // INV-RESTOS-G142 (N4): precio_app_plus sin fijar queda
-      // VACÍO, como las demás claves — antes se pre-rellenaba
-      // 1000 en silencio y el precio parecía fijado sin
-      // estarlo (el servidor cotiza con PLUS_NO_CONFIGURADO).
-    }
+    // A10-10·f: el bucle que poblaba _montos se retiró
+    // con el mapa: sus controladores jamás se adjuntaban
+    // a ningún campo ni se leían (vía muerta demostrable).
     // v1.2.4: datos bancarios (strings) + titular (v0.6.0).
     for (final clave
         in ['tarjeta_bandec', 'tarjeta_bpa', 'movil_confirmacion', 'titular']) {
