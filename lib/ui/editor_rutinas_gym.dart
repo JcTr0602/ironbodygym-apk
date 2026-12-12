@@ -816,6 +816,81 @@ Future<List<FichaCatalogo>> _cargarCatalogo() async {
 /// del espejo local. En producción vale siempre null.
 Future<List<FichaCatalogo>> Function()? cargarCatalogoRutinasParaTest;
 
+/// A10-13·k: el listado real de rutinas (RPC + parseo) en
+/// un solo sitio — lo comparten la pantalla de lista y el
+/// formulario (guardado/retiro verificados).
+Future<List<RutinaGymAdmin>> listarRutinasGymReal() async {
+  final res = await Supabase.instance.client
+      .rpc('admin_listar_rutinas')
+      .timeout(const Duration(seconds: 12));
+  return ((res as List?) ?? const [])
+      .map((e) =>
+          RutinaGymAdmin.fromJson(Map<String, dynamic>.from(e as Map)))
+      .toList();
+}
+
+/// A10-13·k: la miniatura de una ficha del catálogo y su
+/// caja de reserva, compartidas por la tarjeta del editor
+/// y el selector de fichas (cada sitio conserva su tamaño
+/// y su ancho de decodificación).
+class _CajaMiniaturaFicha extends StatelessWidget {
+  const _CajaMiniaturaFicha({required this.tamano, required this.icono});
+
+  final double tamano;
+  final double icono;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: tamano,
+      height: tamano,
+      alignment: Alignment.center,
+      decoration: BoxDecoration(
+        color: AppColores.superficieHundida(context),
+        borderRadius: BorderRadius.circular(AppRadio.sm),
+        border: Border.all(color: AppColores.borde(context)),
+      ),
+      child: Icon(Icons.fitness_center_rounded,
+          size: icono, color: AppColores.textoSecundario(context)),
+    );
+  }
+}
+
+class _MiniaturaFichaCatalogo extends StatelessWidget {
+  const _MiniaturaFichaCatalogo({
+    required this.ficha,
+    required this.tamano,
+    required this.ancho,
+    required this.icono,
+  });
+
+  final FichaCatalogo ficha;
+  final double tamano;
+  final int ancho;
+  final double icono;
+
+  @override
+  Widget build(BuildContext context) {
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(AppRadio.sm),
+      child: Image(
+        image: providerFotoAcotada(
+            NetworkImage(
+                AppConfig.urlImagenGuia(ficha.slug, ficha.imagenRev)),
+            ancho: ancho),
+        width: tamano,
+        height: tamano,
+        fit: BoxFit.cover,
+        errorBuilder: (_, __, ___) =>
+            _CajaMiniaturaFicha(tamano: tamano, icono: icono),
+        loadingBuilder: (_, hijo, progreso) => progreso == null
+            ? hijo
+            : _CajaMiniaturaFicha(tamano: tamano, icono: icono),
+      ),
+    );
+  }
+}
+
 class EditorRutinasGymScreen extends StatefulWidget {
   const EditorRutinasGymScreen({super.key});
 
@@ -843,13 +918,7 @@ class _EditorRutinasGymScreenState extends State<EditorRutinasGymScreen> {
       });
     }
     try {
-      final res = await Supabase.instance.client
-          .rpc('admin_listar_rutinas')
-          .timeout(const Duration(seconds: 12));
-      final lista = ((res as List?) ?? const [])
-          .map((e) =>
-              RutinaGymAdmin.fromJson(Map<String, dynamic>.from(e as Map)))
-          .toList();
+      final lista = await listarRutinasGymReal();
       if (!mounted) return;
       setState(() {
         _rutinas = lista;
@@ -1412,15 +1481,8 @@ class _FormularioRutinaScreenState extends State<FormularioRutinaScreen> {
         .timeout(const Duration(seconds: 12));
   }
 
-  Future<List<RutinaGymAdmin>> _listarReal() async {
-    final res = await Supabase.instance.client
-        .rpc('admin_listar_rutinas')
-        .timeout(const Duration(seconds: 12));
-    return ((res as List?) ?? const [])
-        .map((e) =>
-            RutinaGymAdmin.fromJson(Map<String, dynamic>.from(e as Map)))
-        .toList();
-  }
+  Future<List<RutinaGymAdmin>> _listarReal() =>
+      listarRutinasGymReal();
 
   Future<void> _retirar() async {
     // Yunque R5-M6-5: guarda de rol en la acción, como
@@ -2263,37 +2325,8 @@ class _TarjetaEjercicioEditorState
   }
 
   Widget _miniatura() {
-    final ficha = widget.ficha!;
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(AppRadio.sm),
-      child: Image(
-        image: providerFotoAcotada(
-            NetworkImage(
-                AppConfig.urlImagenGuia(ficha.slug, ficha.imagenRev)),
-            ancho: 240),
-        width: 40,
-        height: 40,
-        fit: BoxFit.cover,
-        errorBuilder: (_, __, ___) => _cajaMiniatura(),
-        loadingBuilder: (_, hijo, progreso) =>
-            progreso == null ? hijo : _cajaMiniatura(),
-      ),
-    );
-  }
-
-  Widget _cajaMiniatura() {
-    return Container(
-      width: 40,
-      height: 40,
-      alignment: Alignment.center,
-      decoration: BoxDecoration(
-        color: AppColores.superficieHundida(context),
-        borderRadius: BorderRadius.circular(AppRadio.sm),
-        border: Border.all(color: AppColores.borde(context)),
-      ),
-      child: Icon(Icons.fitness_center_rounded,
-          size: 18, color: AppColores.textoSecundario(context)),
-    );
+    return _MiniaturaFichaCatalogo(
+        ficha: widget.ficha!, tamano: 40, ancho: 240, icono: 18);
   }
 
   @override
@@ -2755,36 +2788,11 @@ class _SelectorFichasScreenState extends State<SelectorFichasScreen> {
   }
 
   Widget _miniatura(FichaCatalogo f) {
-    if (!f.tieneImagen) return _cajaMiniatura();
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(AppRadio.sm),
-      child: Image(
-        image: providerFotoAcotada(
-            NetworkImage(AppConfig.urlImagenGuia(f.slug, f.imagenRev)),
-            ancho: 264),
-        width: 44,
-        height: 44,
-        fit: BoxFit.cover,
-        errorBuilder: (_, __, ___) => _cajaMiniatura(),
-        loadingBuilder: (_, hijo, progreso) =>
-            progreso == null ? hijo : _cajaMiniatura(),
-      ),
-    );
-  }
-
-  Widget _cajaMiniatura() {
-    return Container(
-      width: 44,
-      height: 44,
-      alignment: Alignment.center,
-      decoration: BoxDecoration(
-        color: AppColores.superficieHundida(context),
-        borderRadius: BorderRadius.circular(AppRadio.sm),
-        border: Border.all(color: AppColores.borde(context)),
-      ),
-      child: Icon(Icons.fitness_center_rounded,
-          size: 20, color: AppColores.textoSecundario(context)),
-    );
+    if (!f.tieneImagen) {
+      return const _CajaMiniaturaFicha(tamano: 44, icono: 20);
+    }
+    return _MiniaturaFichaCatalogo(
+        ficha: f, tamano: 44, ancho: 264, icono: 20);
   }
 
   @override
