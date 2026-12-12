@@ -506,8 +506,21 @@ class _PestanaProgresoState extends State<PestanaProgreso> {
   /// de último valor/fecha desde 1 punto y su «Datos
   /// (n)»). Si la elegida ya no tiene datos (una edición
   /// la vació), manda la primera con datos.
-  List<Widget> _bloqueMetricas() {
-    final metricas =
+  // 1.49 (A6c-02): las 4 series se memoizan por identidad
+  // de las mediciones (antes se reconstruían enteras en
+  // cada build aunque solo una se grafica; las tarjetas
+  // del selector solo necesitan su último punto).
+  List<Medicion>? _medicionesMemoSeries;
+  List<({String id, String nombre, String unidad, List<PuntoSerie> serie})>?
+      _seriesMemoProgreso;
+
+  List<({String id, String nombre, String unidad, List<PuntoSerie> serie})>
+      _seriesProgreso() {
+    if (identical(_medicionesMemoSeries, _mediciones) &&
+        _seriesMemoProgreso != null) {
+      return _seriesMemoProgreso!;
+    }
+    final series =
         <({String id, String nombre, String unidad, List<PuntoSerie> serie})>[
       (
         id: 'peso',
@@ -534,6 +547,13 @@ class _PestanaProgresoState extends State<PestanaProgreso> {
         serie: serieMetricaOpcional(_mediciones, (m) => m.musloCm),
       ),
     ];
+    _medicionesMemoSeries = _mediciones;
+    _seriesMemoProgreso = series;
+    return series;
+  }
+
+  List<Widget> _bloqueMetricas() {
+    final metricas = _seriesProgreso();
     final conDatos = [
       for (final m in metricas)
         if (m.serie.isNotEmpty) m,
@@ -553,49 +573,7 @@ class _PestanaProgresoState extends State<PestanaProgreso> {
             runSpacing: AppEspacio.sm,
             children: [
               for (final m in conDatos)
-                SizedBox(
-                  width: ancho,
-                  child: Tarjeta(
-                    key: ValueKey('metrica-${m.id}'),
-                    onTap: () =>
-                        setState(() => _metricaSel = m.id),
-                    colorBorde: m.id == sel.id
-                        ? AppColores.naranja
-                        : null,
-                    child: Column(
-                      crossAxisAlignment:
-                          CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          children: [
-                            Expanded(
-                              child: Text(m.nombre,
-                                  style: AppTexto.subtitulo),
-                            ),
-                            if (m.id == sel.id)
-                              const Icon(
-                                  Icons.check_circle_rounded,
-                                  size: 18,
-                                  color: AppColores.naranja),
-                          ],
-                        ),
-                        const SizedBox(height: 4),
-                        Text(
-                          '${_fmt1(ultimoPuntoSerie(m.serie)!.valor)} '
-                          '${m.unidad}',
-                          style: AppTexto.titulo,
-                        ),
-                        Text(
-                          fmtFechaHabana(
-                              ultimoPuntoSerie(m.serie)!.fecha),
-                          style: AppTexto.metadato.copyWith(
-                              color: AppColores.textoSecundario(
-                                  context)),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
+                _tarjetaResumenMetrica(m, sel, ancho),
             ],
           );
         },
@@ -609,6 +587,52 @@ class _PestanaProgresoState extends State<PestanaProgreso> {
       ),
       const SizedBox(height: 16),
     ];
+  }
+
+  /// 1.49 (A6c-02): la tarjeta-resumen de una métrica,
+  /// extraída de _bloqueMetricas para pedir el último
+  /// punto UNA vez (antes ultimoPuntoSerie —que ordena la
+  /// serie— se llamaba dos veces por tarjeta: valor y
+  /// fecha). Mismo contenido y misma tarjeta.
+  Widget _tarjetaResumenMetrica(
+      ({String id, String nombre, String unidad, List<PuntoSerie> serie}) m,
+      ({String id, String nombre, String unidad, List<PuntoSerie> serie}) sel,
+      double ancho) {
+    final ultimo = ultimoPuntoSerie(m.serie)!;
+    return SizedBox(
+      width: ancho,
+      child: Tarjeta(
+        key: ValueKey('metrica-${m.id}'),
+        onTap: () => setState(() => _metricaSel = m.id),
+        colorBorde: m.id == sel.id ? AppColores.naranja : null,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Text(m.nombre, style: AppTexto.subtitulo),
+                ),
+                if (m.id == sel.id)
+                  const Icon(Icons.check_circle_rounded,
+                      size: 18, color: AppColores.naranja),
+              ],
+            ),
+            const SizedBox(height: 4),
+            Text(
+              '${_fmt1(ultimo.valor)} '
+              '${m.unidad}',
+              style: AppTexto.titulo,
+            ),
+            Text(
+              fmtFechaHabana(ultimo.fecha),
+              style: AppTexto.metadato.copyWith(
+                  color: AppColores.textoSecundario(context)),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 
   Widget _buildMedicionCard(Medicion m) {
