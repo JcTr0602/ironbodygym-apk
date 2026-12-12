@@ -739,9 +739,16 @@ class _DashboardScreenState extends State<DashboardScreen> {
     );
   }
 
+  // 1.50 (A7b-22): candado de apertura de las hojas de
+  // detalle — un doble toque ya no apila dos showHojaIron
+  // (la espera de la lectura dejaba la ventana abierta).
+  bool _detalleEnCurso = false;
+
   /// Detalle de ingresos por período (v1.0.11).
   /// Muestra desglose por método de pago.
   Future<void> _detalleIngresos(String periodo) async {
+    if (_detalleEnCurso) return;
+    _detalleEnCurso = true;
     // 1.36 H-C3 (136-1029, GF-065): un fallo de la lectura
     // se DICE (snack amable); antes la hoja simplemente no
     // se abría y no pasaba nada visible.
@@ -755,6 +762,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
             'No se pudo cargar el detalle: ${mensajeErrorAmable(e)}',
             significado: SignificadoChip.error);
       }
+    } finally {
+      _detalleEnCurso = false;
     }
   }
 
@@ -1745,6 +1754,10 @@ class _DashboardScreenState extends State<DashboardScreen> {
   /// de las propias filas de la hoja (el monto de la barra puede
   /// estar viejo si hubo un sync entre la carga y el toque).
   Future<void> _detalleDia(String fechaIso) async {
+    // 1.50 (A7b-22): el mismo candado de apertura que
+    // _detalleIngresos (compartido: una sola hoja a la vez).
+    if (_detalleEnCurso) return;
+    _detalleEnCurso = true;
     // 1.50 (A7b-21): el mismo patrón que _detalleIngresos —
     // un fallo de la lectura se DICE (log + snack) en vez de
     // escapar del callback y dejar la burbuja sin cambiar.
@@ -1758,6 +1771,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
             'No se pudo cargar el detalle: ${mensajeErrorAmable(e)}',
             significado: SignificadoChip.error);
       }
+    } finally {
+      _detalleEnCurso = false;
     }
   }
 
