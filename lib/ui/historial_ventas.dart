@@ -261,6 +261,10 @@ class _HistorialVentasScreenState
   // candado del comprador en cada fila (el espejo ya lo trae).
   Map<int, Map<String, dynamic>> _clientes = {};
   bool _cargando = true;
+  // 1.49 (A8e-27): token de generación de carga — una
+  // carga vieja que termina tarde no pisa los datos de la
+  // nueva (dos _cargar solapados: refresco + reintento).
+  int _genCarga = 0;
   // (136-764) fallo de carga: EstadoError con reintento, no
   // un «Sin ventas registradas» falso.
   String? _errorCarga;
@@ -300,6 +304,11 @@ class _HistorialVentasScreenState
   // filtros, vía _refiltrar().
   List<Map<String, dynamic>> _filtradasCache = [];
   List<Object> _itemsCache = [];
+  // 1.49 (A8e-08): los TOTALES también se memoizan aquí —
+  // _totales() los recalculaba (doble escaneo de la lista
+  // filtrada) en CADA build.
+  ({double cup, double usd}) _totalesCache = (cup: 0, usd: 0);
+  int _nVentasCache = 0;
 
   List<Map<String, dynamic>> get _ventasFiltradas => _filtradasCache;
 
@@ -313,6 +322,19 @@ class _HistorialVentasScreenState
       desde: _desde,
       hasta: _hasta,
     );
+    _totalesCache = totalesHistorialVentas(_filtradasCache, _clientes,
+        esDueno: AuthService().isOwner,
+        anuladasPendientes: _anuladasPendientes);
+    // L5-4: el conteo «Ventas» sigue la misma regla que los
+    // totales (lo anulado no cuenta; lo protegido sí cuenta:
+    // el número no revela montos).
+    _nVentasCache = _filtradasCache.where((v) {
+      final idV = (v['id'] as num?)?.toInt();
+      if (idV != null && _anuladasPendientes.contains(idV)) {
+        return false;
+      }
+      return !esVentaAnulada(v);
+    }).length;
     final items = <Object>[];
     String? diaActual;
     _posResaltado = -1;
@@ -375,6 +397,7 @@ class _HistorialVentasScreenState
   }
 
   Future<void> _cargarDatos() async {
+    final gen = ++_genCarga;
     final todas =
         await LocalDb.instance.allMirror('ventas_suplementos');
     // v1.2.1: el entrenador solo ve su propio historial.
@@ -426,7 +449,7 @@ class _HistorialVentasScreenState
         // curso en el sync; la marca es solo visual).
       }
     }
-    if (!mounted) return;
+    if (!mounted || gen != _genCarga) return;
     setState(() {
       _errorCarga = null;
       _identidadNoResuelta = widget.soloMias && tid == null;
@@ -499,8 +522,16 @@ class _HistorialVentasScreenState
     // función (antes solo el botón se ocultaba): un doble toque
     // o una lista sin refrescar encolaba DOS anulaciones de la
     // misma venta.
-    final encolada =
-        await encolarAnulacionVenta((v['id'] as num).toInt());
+    // 1.49 (A8e-33): cast tolerante — un id no numérico
+    // aborta con aviso en vez de lanzar un TypeError mudo.
+    final idAnular = (v['id'] as num?)?.toInt();
+    if (idAnular == null) {
+      mostrarSnack(context,
+          'Esta venta no tiene un identificador válido para anularla',
+          significado: SignificadoChip.alerta);
+      return;
+    }
+    final encolada = await encolarAnulacionVenta(idAnular);
     if (!mounted) return;
     if (!encolada) {
       mostrarSnack(context,
@@ -555,21 +586,11 @@ class _HistorialVentasScreenState
   Widget _totales() {
     // Argón #9 (ALTO): los totales excluían nada y revelaban el
     // monto de ventas protegidas que la tarjeta oculta con candado.
-    final t = totalesHistorialVentas(_ventasFiltradas, _clientes,
-        esDueno: AuthService().isOwner,
-        anuladasPendientes: _anuladasPendientes);
-    final cup = t.cup;
-    final usd = t.usd;
-    // L5-4: el conteo «Ventas» sigue la misma regla que los
-    // totales (lo anulado no cuenta; lo protegido sí cuenta:
-    // el número no revela montos).
-    final nVentas = _ventasFiltradas.where((v) {
-      final idV = (v['id'] as num?)?.toInt();
-      if (idV != null && _anuladasPendientes.contains(idV)) {
-        return false;
-      }
-      return !esVentaAnulada(v);
-    }).length;
+    // A8e-08: se leen de la memo de _refiltrar, no se
+    // recalculan por build.
+    final cup = _totalesCache.cup;
+    final usd = _totalesCache.usd;
+    final nVentas = _nVentasCache;
     return Padding(
       padding: const EdgeInsets.fromLTRB(
           AppEspacio.md, AppEspacio.sm, AppEspacio.md, 0),
@@ -845,7 +866,13 @@ class _HistorialVentasScreenState
     // en la fila (antes solo la pendiente de sincronizar tenía
     // chip y la aplicada se veía normal sin sumar en totales).
     final anuladaAplicada = esVentaAnulada(v);
-    final llave = _llaves.putIfAbsent(idVenta, () => GlobalKey());
+    // 1.49 (A8e-09): la GlobalKey por fila solo se crea si
+    // hay un resaltado que buscar — sin resaltarId, cada
+    // fila pagaba una llave (y su entrada en el mapa) que
+    // nadie consultaba jamás.
+    final llave = widget.resaltarId == null
+        ? null
+        : _llaves.putIfAbsent(idVenta, () => GlobalKey());
     return Padding(
       key: llave,
       padding:

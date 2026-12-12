@@ -86,11 +86,21 @@ class _ReporteMargenesScreenState
   // 1.36 H-B3 (136-763): el fallo de carga se pinta con
   // reintento, no como «Sin productos».
   String? _errorCarga;
+  // 1.49 (A8e-26): la puerta (solo dueño) se evalúa ANTES
+  // de cargar — antes initState leía el espejo entero y
+  // los ajustes aunque el build fuera a denegar.
+  bool _sinPermiso = false;
+  // A8e-27: token de generación de carga.
+  int _genCarga = 0;
+  // A8e-10: total del inventario calculado al cargar, no
+  // re-sumado en cada build.
+  double _totalMargenInventario = 0;
 
   @override
   void initState() {
     super.initState();
-    _cargar();
+    _sinPermiso = !AuthService().isOwner;
+    if (!_sinPermiso) _cargar();
   }
 
   Future<void> _cargar() async {
@@ -113,6 +123,7 @@ class _ReporteMargenesScreenState
   }
 
   Future<void> _cargarDatos() async {
+    final gen = ++_genCarga;
     // Argón #9 (BLOQUEANTE): la tabla espejo suplementos es JSON
     // (id, data, sync_seq, ultimo_precio, moneda): NO existen las
     // columnas nombre/costo/precio/stock/activo y el rawQuery viejo
@@ -157,10 +168,15 @@ class _ReporteMargenesScreenState
       if (mb == null) return -1;
       return mb.compareTo(ma);
     });
-    if (mounted) {
+    if (mounted && gen == _genCarga) {
       setState(() {
         _datos = datos;
         _tasaAplicada = tasa;
+        // A8e-10: el total nace con los datos.
+        _totalMargenInventario = datos.fold(
+            0.0,
+            (acc, r) =>
+                acc + ((r['margen_potencial'] as num?)?.toDouble() ?? 0.0));
         _cargando = false;
       });
     }
@@ -170,17 +186,16 @@ class _ReporteMargenesScreenState
   Widget build(BuildContext context) {
     // Argón stats MEDIO: el docstring dice solo dueño, pero no había
     // gate (un entrenador por ruta veía costos USD y márgenes).
-    if (!AuthService().isOwner) {
+    // A8e-26: la decisión se tomó en initState, antes de
+    // cargar; el build solo la pinta. A8e-10: el total se
+    // lee del campo calculado al cargar.
+    if (_sinPermiso) {
       return Scaffold(
           appBar: appBarIron(context, 'Márgenes de Suplementos'),
           body: const Center(
               child: Text('Solo el dueño ve este reporte.')));
     }
-    double totalMargenInventario = 0;
-    for (final r in _datos) {
-      totalMargenInventario +=
-          (r['margen_potencial'] as num?)?.toDouble() ?? 0.0;
-    }
+    final totalMargenInventario = _totalMargenInventario;
 
     return Scaffold(
       appBar: appBarIron(

@@ -48,11 +48,21 @@ class _RankingServiciosScreenState extends State<RankingServiciosScreen> {
   // ventasServicioSinReversos, como en Estadísticas e
   // Historial.
   Set<int> _reversosPendientes = const {};
+  // 1.49 (A8e-26): la puerta de permiso se evalúa ANTES de
+  // cargar — antes initState leía ventas y clientes enteros
+  // aunque el build fuera a denegar la pantalla.
+  bool _sinPermiso = false;
+  // A8e-27: token de generación de carga.
+  int _genCarga = 0;
+  // A8e-11: memo del último cálculo del ranking.
+  Object? _memoRankingClave;
 
   @override
   void initState() {
     super.initState();
-    _cargar();
+    _sinPermiso = !AuthService().isOwner &&
+        !PermisosEntrenador().canVerRankingServicios;
+    if (!_sinPermiso) _cargar();
   }
 
   Future<void> _cargar() async {
@@ -83,6 +93,7 @@ class _RankingServiciosScreenState extends State<RankingServiciosScreen> {
   }
 
   Future<void> _cargarDatos() async {
+    final gen = ++_genCarga;
     final ventas =
         await LocalDb.instance.allMirror('servicio_ventas');
     // 1.39 (Argón M3B-08): las ventas con reverso aún en
@@ -112,7 +123,7 @@ class _RankingServiciosScreenState extends State<RankingServiciosScreen> {
             (c['id'] as num).toInt(),
       };
     }
-    if (mounted) {
+    if (mounted && gen == _genCarga) {
       setState(() {
         _todas = ventas;
         _nombresPorId = nombres;
@@ -126,6 +137,17 @@ class _RankingServiciosScreenState extends State<RankingServiciosScreen> {
   }
 
   void _recalcular() {
+    // A8e-11: mismo insumo + mismo período ⇒ mismo ranking;
+    // no se recalcula en cada build/toque redundante.
+    final clave = (
+      identityHashCode(_todas),
+      _esteMes,
+      identityHashCode(_reversosPendientes),
+      identityHashCode(_nombresPorId),
+      identityHashCode(_protegidosIds),
+    );
+    if (_memoRankingClave == clave) return;
+    _memoRankingClave = clave;
     String? desde;
     if (_esteMes) {
       final n = ahoraHabana();
@@ -147,8 +169,9 @@ class _RankingServiciosScreenState extends State<RankingServiciosScreen> {
     // Argón stats MEDIO: el docstring promete dueño + permiso
     // can_ver_ranking_servicios, pero el build no lo comprobaba y
     // dependía de que el menú ocultara el botón.
-    if (!AuthService().isOwner &&
-        !PermisosEntrenador().canVerRankingServicios) {
+    // A8e-26: la decisión se tomó en initState (antes de
+    // cargar dato alguno); el build solo la pinta.
+    if (_sinPermiso) {
       return Scaffold(
           appBar: appBarIron(context, 'Ranking de Servicios'),
           body: const Center(
@@ -242,12 +265,15 @@ class _RankingServiciosScreenState extends State<RankingServiciosScreen> {
                           itemCount: _filas.length,
                           itemBuilder: (c, i) {
                             final f = _filas[i];
+                            // 1.49 (A8e-33): casts tolerantes —
+                            // un conteo/monto no numérico ya no
+                            // tumba la fila en el build.
                             final detalle = <String>[
-                              if ((f['raciones'] as int) > 0)
+                              if (((f['raciones'] as num?)?.toInt() ?? 0) > 0)
                                 'Dosis: ${f['raciones']}',
-                              if ((f['combos'] as int) > 0)
+                              if (((f['combos'] as num?)?.toInt() ?? 0) > 0)
                                 'Dosis con agua: ${f['combos']}',
-                              if ((f['aguas'] as int) > 0)
+                              if (((f['aguas'] as num?)?.toInt() ?? 0) > 0)
                                 'Agua: ${f['aguas']}',
                             ].join(' · ');
                             // F4-18: el podio se distingue por
@@ -258,9 +284,12 @@ class _RankingServiciosScreenState extends State<RankingServiciosScreen> {
                             // se ve de un vistazo.
                             final maximo = _filas.isEmpty
                                 ? 0.0
-                                : (_filas.first['monto'] as double);
+                                : ((_filas.first['monto'] as num?)
+                                        ?.toDouble() ??
+                                    0);
                             final fraccion = maximo > 0
-                                ? ((f['monto'] as double) / maximo)
+                                ? (((f['monto'] as num?)?.toDouble() ?? 0) /
+                                        maximo)
                                     .clamp(0.0, 1.0)
                                 : 0.0;
                             final colorPodio = switch (i) {
@@ -311,7 +340,7 @@ class _RankingServiciosScreenState extends State<RankingServiciosScreen> {
                                       // a su tamaño, en dos líneas
                                       // si hace falta.
                                       trailing: Text(
-                                          '${fmtMonto(f['monto'] as double)} CUP',
+                                          '${fmtMonto((f['monto'] as num?)?.toDouble() ?? 0)} CUP',
                                           maxLines: 2,
                                           textAlign: TextAlign.right,
                                           style: AppTexto.conTabulares(
