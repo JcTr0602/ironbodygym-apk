@@ -463,7 +463,13 @@ class _HojaLiquidarArqueoState extends State<HojaLiquidarArqueo> {
     setState(() {
       _contado = v;
       final n = _contadoNum;
-      if (n != null && (_esperado - n).abs() <= 0.01 && _abrirExp) {
+      // DIN2-1-19 (1.49): la marca se limpia en TODA
+      // transición a «sin diferencia» — exacto, exceso
+      // o conteo vacío/ilegible — no solo en el exacto:
+      // la explicación vieja no puede quedar armada
+      // para un faltante distinto (el re-juicio del
+      // envío en _liquidar sigue mandando).
+      if (_abrirExp && (n == null || _esperado - n <= 0.01)) {
         _abrirExp = false;
         _expCtrl.clear();
       }
