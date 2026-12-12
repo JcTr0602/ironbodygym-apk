@@ -522,6 +522,26 @@ class _InscribirScreenState extends State<InscribirScreen> {
     return FutureBuilder<Map<String, double>>(
       future: _preciosFut,
       builder: (ctx, snap) {
+        // 1.50 (A6d-22): con error en los precios el resumen
+        // lo DICE — antes pintaba los de referencia como si
+        // fueran los vigentes.
+        if (snap.hasError) {
+          return Container(
+            width: double.infinity,
+            padding: const EdgeInsets.symmetric(
+                horizontal: AppEspacio.md, vertical: AppEspacio.sm),
+            decoration: BoxDecoration(
+              color: AppColores.alertaSuperficie(context),
+              borderRadius: BorderRadius.circular(AppRadio.md),
+            ),
+            child: Text(
+                'Precios no disponibles: no se pudo cargar la '
+                'tarifa vigente.',
+                style: AppTexto.secundario.copyWith(
+                    color: AppColores.errorTexto(context)),
+                textAlign: TextAlign.center),
+          );
+        }
         final pr = snap.data ?? kPreciosReferenciaInscripcion;
         final dias = _diasPeriodo();
         // 1.35 (CAMPO-8): el vencimiento corre desde la
@@ -634,6 +654,16 @@ class _InscribirScreenState extends State<InscribirScreen> {
         return;
       }
       await _guardarAhora();
+    } on PrecioNoDisponible catch (e) {
+      // 1.50 (A6d-22): sin tarifa vigente NO se inscribe —
+      // el error se dice con su causa y queda en la
+      // bitácora (antes la excepción de _precios() moría
+      // sin capturar en _guardarAhora: ni alta ni mensaje).
+      AppLog.error('inscribir', 'precio_no_disponible', d: '$e');
+      if (mounted) {
+        mostrarSnack(context, '$e',
+            significado: SignificadoChip.error);
+      }
     } finally {
       if (mounted) setState(() => _guardando = false);
     }
