@@ -22,8 +22,11 @@
 ///   de rol como pieza separada desapareció (M-6).
 library;
 
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
+import '../sync.dart';
 import '../theme.dart';
 import 'componentes.dart';
 import 'diseno.dart';
@@ -105,6 +108,14 @@ class MarcoNav {
 /// interruptor del Modo Sol. UNA fila fina (M-6 de la
 /// 1.35): la fila entera de la píldora y el chip de rol
 /// como pieza separada ya no existen.
+///
+/// 1.49.1: bajo la fila va la banda de la palabra de
+/// sync ([BandaSyncCabecera]): la palabra salió de la
+/// fila porque su forma larga se cobraba el ancho de
+/// la identidad hasta hacer desaparecer el avatar/menú
+/// (campo de Jc, 2026-12-12). En la fila, el estado se
+/// dice con el icono; la palabra completa, en la banda
+/// (estados persistentes) y en el tooltip del icono.
 class CabeceraMarco extends StatelessWidget {
   /// «Dueño» | «Administrador» | «Entrenador».
   final String rol;
@@ -142,6 +153,15 @@ class CabeceraMarco extends StatelessWidget {
   /// diagnostico | ayuda | tema | salir.
   final void Function(String accion) onAccionPerfil;
 
+  /// 1.49.1: fuente del estado de sync para el icono y
+  /// la banda. Por defecto, la del motor. Inyectable en
+  /// tests (el singleton no se re-siembra por test),
+  /// como en PieVersionVisible.
+  final Stream<SyncStatus>? flujoSync;
+
+  /// 1.49.1: estado de sync inicial inyectado (tests).
+  final SyncStatus? estadoSyncInicial;
+
   const CabeceraMarco({
     super.key,
     required this.rol,
@@ -152,6 +172,8 @@ class CabeceraMarco extends StatelessWidget {
     required this.onAccionPerfil,
     this.plegada = false,
     this.conScroll = false,
+    this.flujoSync,
+    this.estadoSyncInicial,
   });
 
   Widget _interruptorSol(BuildContext context) {
@@ -238,8 +260,7 @@ class CabeceraMarco extends StatelessWidget {
               Text(nombre,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: AppTexto.cuerpo
-                      .copyWith(fontWeight: FontWeight.w700)),
+                  style: AppTexto.cuerpo.copyWith(fontWeight: FontWeight.w700)),
               Text(rol, style: AppTexto.secundario),
             ],
           ),
@@ -247,19 +268,16 @@ class CabeceraMarco extends StatelessWidget {
         const PopupMenuDivider(),
         PopupMenuItem(
             value: 'perfil',
-            child: _filaMenu(ctx, Icons.person_rounded,
-                'Mi perfil y ajustes')),
+            child: _filaMenu(ctx, Icons.person_rounded, 'Mi perfil y ajustes')),
         PopupMenuItem(
             value: 'auditoria',
-            child:
-                _filaMenu(ctx, Icons.fact_check_rounded, 'Auditoría')),
+            child: _filaMenu(ctx, Icons.fact_check_rounded, 'Auditoría')),
         PopupMenuItem(
             value: 'respaldo',
             child: _filaMenu(ctx, Icons.backup_rounded, 'Respaldo')),
         PopupMenuItem(
             value: 'diagnostico',
-            child: _filaMenu(
-                ctx, Icons.monitor_heart_rounded, 'Diagnóstico')),
+            child: _filaMenu(ctx, Icons.monitor_heart_rounded, 'Diagnóstico')),
         PopupMenuItem(
             value: 'ayuda',
             // 1.48 (F2S-19): «Ayuda» con el glifo RELLENO,
@@ -273,8 +291,8 @@ class CabeceraMarco extends StatelessWidget {
         // oferta no había forma de comprobar a mano.
         PopupMenuItem(
             value: 'actualizaciones',
-            child: _filaMenu(ctx, Icons.system_update_rounded,
-                'Actualizaciones')),
+            child:
+                _filaMenu(ctx, Icons.system_update_rounded, 'Actualizaciones')),
         // 1.48 (F2S-19): UN solo control de luz en la
         // casa y se llama como el interruptor de la
         // cabecera — «Modo Sol», con su sol y su marca de
@@ -298,8 +316,8 @@ class CabeceraMarco extends StatelessWidget {
                 ),
                 const SizedBox(width: AppEspacio.sm),
                 Text(sol ? 'Activado' : 'Desactivado',
-                    style: AppTexto.metadato.copyWith(
-                        color: AppColores.textoSecundario(ctx))),
+                    style: AppTexto.metadato
+                        .copyWith(color: AppColores.textoSecundario(ctx))),
               ],
             ),
           ),
@@ -307,9 +325,8 @@ class CabeceraMarco extends StatelessWidget {
         const PopupMenuDivider(),
         PopupMenuItem(
             value: 'salir',
-            child:
-                _filaMenu(ctx, Icons.logout_rounded, 'Cerrar sesión',
-                    salir: true)),
+            child: _filaMenu(ctx, Icons.logout_rounded, 'Cerrar sesión',
+                salir: true)),
       ],
       // 1.32 (integración, RD-3): el avatar es la ÚNICA
       // puerta a Respaldo, Auditoría, Diagnóstico y Ayuda
@@ -351,8 +368,7 @@ class CabeceraMarco extends StatelessWidget {
               child: AnimatedSize(
                 // 1.39 (G14-01): nunca cero con «Reducir
                 // movimiento» — el suelo de 1 ms del helper.
-                duration: AppMovimiento.resuelta(
-                    context, AppMovimiento.media),
+                duration: AppMovimiento.resuelta(context, AppMovimiento.media),
                 curve: AppMovimiento.curvaSuave,
                 alignment: Alignment.centerLeft,
                 child: plegada
@@ -365,14 +381,13 @@ class CabeceraMarco extends StatelessWidget {
                           const SizedBox(width: AppEspacio.sm),
                           Flexible(
                             child: ConstrainedBox(
-                              constraints: const BoxConstraints(
-                                  maxWidth: 130),
+                              constraints: const BoxConstraints(maxWidth: 130),
                               child: Text(
                                 nombre,
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
-                                style: AppTexto.cuerpo.copyWith(
-                                    fontWeight: FontWeight.w600),
+                                style: AppTexto.cuerpo
+                                    .copyWith(fontWeight: FontWeight.w600),
                               ),
                             ),
                           ),
@@ -417,75 +432,99 @@ class CabeceraMarco extends StatelessWidget {
             : Color.lerp(
                 bordeBase, AppColores.texto(context), AppOpacidad.tinte)!)
         : bordeBase;
-    return Material(
-      color: Theme.of(context).colorScheme.surface,
-      elevation: 1,
-      child: DecoratedBox(
-        key: const ValueKey('cabecera-borde'),
-        decoration: BoxDecoration(
-          border: Border(bottom: BorderSide(color: bordeCabecera, width: 1)),
-        ),
-        child: Padding(
-        padding: const EdgeInsets.symmetric(
-            horizontal: AppEspacio.md, vertical: AppEspacio.xs),
-        // 1.49 (RESTAURACIÓN · deuda de la 1.48, campo de
-        // Jc 2026-12-12): el botón de actividad reciente se
-        // pinta SIEMPRE que esté cableado, como en la 1.47.
-        // El orden de sacrificio de F2S-18 (la actividad
-        // caía a <420 dp) lo borró de la portada en el
-        // teléfono del dueño (384 dp lógicos) y Jc lo echó
-        // en falta en campo: es un botón de los
-        // importantes. Si el ancho aprieta, cede el NOMBRE
-        // con elipsis (CAMPO-16), nunca el botón. El resto
-        // de F2S-18 (Dock y etiquetas de pilares) no se
-        // toca.
-        child: Row(
-          children: [
-            // 1.35 (CAMPO-16): el avatar se queda con
-            // TODO el holgado de la fila (Expanded) —
-            // antes un Spacer se llevaba la mitad y el
-            // nombre, sin cadena flexible, desbordaba
-            // al sumar el cuarto icono. El Align deja
-            // el toque del avatar en su tamaño de
-            // siempre: lo que crece es el aire, no el
-            // botón.
-            Expanded(
-              child: Align(
-                alignment: Alignment.centerLeft,
-                child: _avatar(context),
+    // 1.49.1: la cabecera es la fila + la banda de la
+    // palabra de sync. La fila ya NO lleva la palabra
+    // (su forma larga colapsaba la identidad a ancho
+    // cero con el aviso persistido — campo de Jc del
+    // 2026-12-12): su coste fijo quedó cerrado (versión
+    // + 4 botones de 48) y la identidad conserva siempre
+    // su suelo. La banda, debajo, enseña la palabra
+    // completa solo en los estados persistentes.
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Material(
+          color: Theme.of(context).colorScheme.surface,
+          elevation: 1,
+          child: DecoratedBox(
+            key: const ValueKey('cabecera-borde'),
+            decoration: BoxDecoration(
+              border:
+                  Border(bottom: BorderSide(color: bordeCabecera, width: 1)),
+            ),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(
+                  horizontal: AppEspacio.md, vertical: AppEspacio.xs),
+              // 1.49 (RESTAURACIÓN · deuda de la 1.48, campo de
+              // Jc 2026-12-12): el botón de actividad reciente se
+              // pinta SIEMPRE que esté cableado, como en la 1.47.
+              // El orden de sacrificio de F2S-18 (la actividad
+              // caía a <420 dp) lo borró de la portada en el
+              // teléfono del dueño (384 dp lógicos) y Jc lo echó
+              // en falta en campo: es un botón de los
+              // importantes. Si el ancho aprieta, cede el NOMBRE
+              // con elipsis (CAMPO-16), nunca el botón. El resto
+              // de F2S-18 (Dock y etiquetas de pilares) no se
+              // toca.
+              child: Row(
+                children: [
+                  // 1.35 (CAMPO-16): el avatar se queda con
+                  // TODO el holgado de la fila (Expanded) —
+                  // antes un Spacer se llevaba la mitad y el
+                  // nombre, sin cadena flexible, desbordaba
+                  // al sumar el cuarto icono. El Align deja
+                  // el toque del avatar en su tamaño de
+                  // siempre: lo que crece es el aire, no el
+                  // botón.
+                  Expanded(
+                    child: Align(
+                      alignment: Alignment.centerLeft,
+                      child: _avatar(context),
+                    ),
+                  ),
+                  // 1.47 (G147-11, corrección de Jc 2026-12-06):
+                  // la versión visible vive AQUÍ — zona superior,
+                  // junto a la identidad, pequeña y atenuada, con
+                  // su toque a Actualizaciones. En la 1.46 estaba
+                  // al pie de la principal y Jc la mandó subir.
+                  const PieVersionVisible(),
+                  // 1.35 (CAMPO-16): la actividad reciente, al
+                  // lado de la lupa — a su izquierda, para no
+                  // tocar la pareja lupa–sync de CAMPO-4/M-6.
+                  if (onActividad != null)
+                    IconButton(
+                      key: const ValueKey('marco-actividad'),
+                      tooltip: 'Actividad reciente',
+                      icon: const Icon(Icons.history_rounded),
+                      onPressed: onActividad,
+                    ),
+                  IconButton(
+                    key: const ValueKey('marco-lupa'),
+                    tooltip: 'Buscar en el gym',
+                    icon: const Icon(Icons.search_rounded),
+                    onPressed: onLupa,
+                  ),
+                  IconoSyncCabecera(
+                    key: const ValueKey('marco-pildora'),
+                    onTap: onSyncTap,
+                    flujo: flujoSync,
+                    estadoInicial: estadoSyncInicial,
+                  ),
+                  _interruptorSol(context),
+                ],
               ),
             ),
-            // 1.47 (G147-11, corrección de Jc 2026-12-06):
-            // la versión visible vive AQUÍ — zona superior,
-            // junto a la identidad, pequeña y atenuada, con
-            // su toque a Actualizaciones. En la 1.46 estaba
-            // al pie de la principal y Jc la mandó subir.
-            const PieVersionVisible(),
-            // 1.35 (CAMPO-16): la actividad reciente, al
-            // lado de la lupa — a su izquierda, para no
-            // tocar la pareja lupa–sync de CAMPO-4/M-6.
-            if (onActividad != null)
-              IconButton(
-                key: const ValueKey('marco-actividad'),
-                tooltip: 'Actividad reciente',
-                icon: const Icon(Icons.history_rounded),
-                onPressed: onActividad,
-              ),
-            IconButton(
-              key: const ValueKey('marco-lupa'),
-              tooltip: 'Buscar en el gym',
-              icon: const Icon(Icons.search_rounded),
-              onPressed: onLupa,
-            ),
-            IconoSyncCabecera(
-              key: const ValueKey('marco-pildora'),
-              onTap: onSyncTap,
-            ),
-            _interruptorSol(context),
-          ],
+          ),
         ),
+        // 1.49.1: la banda de la palabra de sync, bajo
+        // la fila — visible solo en los estados
+        // persistentes (BandaSyncCabecera decide con el
+        // mapeo canónico; en el resto, altura cero).
+        BandaSyncCabecera(
+          flujo: flujoSync,
+          estadoInicial: estadoSyncInicial,
         ),
-      ),
+      ],
     );
   }
 }
@@ -620,8 +659,7 @@ class BarraPilares extends StatelessWidget {
                         // urgencias ya están a la vista en la
                         // pantalla; el conteo reaparece
                         // intacto desde cualquier otro pilar.
-                        insignia: destinos[i].conInsignia &&
-                                activo != i
+                        insignia: destinos[i].conInsignia && activo != i
                             ? urgencias
                             : 0,
                         // 1.48 (F2S-19): el conteo
@@ -680,19 +718,16 @@ class _DestinoGrafito extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final color = activo
-        ? AppColores.sobreMarca
-        : AppColores.fantasmaBarra;
-    Widget iconoW = Icon(activo ? iconoActivo : icono,
-        color: color, size: 24);
+    final color = activo ? AppColores.sobreMarca : AppColores.fantasmaBarra;
+    Widget iconoW = Icon(activo ? iconoActivo : icono, color: color, size: 24);
     if (insignia > 0) {
       iconoW = Badge(
         isLabelVisible: true,
         // 1.32 (integración, RD-10): la cifra de la
         // insignia usa el token mínimo de la escala
         // (minuscula, 11) en vez del literal 10.
-        label: Text('$insignia',
-            style: AppTexto.conTabulares(AppTexto.minuscula)),
+        label:
+            Text('$insignia', style: AppTexto.conTabulares(AppTexto.minuscula)),
         child: iconoW,
       );
     }
@@ -710,13 +745,10 @@ class _DestinoGrafito extends StatelessWidget {
               horizontal: AppEspacio.xs, vertical: AppEspacio.sm),
           child: AnimatedContainer(
             // 1.39 (G14-01): nunca cero — suelo de 1 ms.
-            duration: AppMovimiento.resueltaPor(
-                reducido, AppMovimiento.corta),
+            duration: AppMovimiento.resueltaPor(reducido, AppMovimiento.corta),
             curve: AppMovimiento.curvaSuave,
             decoration: BoxDecoration(
-              color: activo
-                  ? AppColores.naranja
-                  : Colors.transparent,
+              color: activo ? AppColores.naranja : Colors.transparent,
               borderRadius: BorderRadius.circular(AppRadio.lg),
             ),
             padding: const EdgeInsets.symmetric(
@@ -736,9 +768,7 @@ class _DestinoGrafito extends StatelessWidget {
                   textAlign: TextAlign.center,
                   style: AppTexto.etiqueta.copyWith(
                     color: color,
-                    fontWeight: activo
-                        ? FontWeight.w700
-                        : FontWeight.w600,
+                    fontWeight: activo ? FontWeight.w700 : FontWeight.w600,
                   ),
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
@@ -824,8 +854,7 @@ class DockMostrador extends StatelessWidget {
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   Icon(icono,
-                      size: 22,
-                      color: esCobrar ? AppColores.sobreMarca : null),
+                      size: 22, color: esCobrar ? AppColores.sobreMarca : null),
                   const SizedBox(height: 2),
                   // 1.32 (integración, RD-4): a 360 dp el
                   // Dock del dueño reparte ≈48 dp por acción
@@ -859,8 +888,7 @@ class DockMostrador extends StatelessWidget {
                         maxLines: 1,
                         textAlign: TextAlign.center,
                         style: AppTexto.etiqueta.copyWith(
-                          color:
-                              esCobrar ? AppColores.sobreMarca : null,
+                          color: esCobrar ? AppColores.sobreMarca : null,
                           fontWeight: FontWeight.w700,
                         ),
                       ),
@@ -902,8 +930,8 @@ class DockMostrador extends StatelessWidget {
               // al medir sin límite como ya asentada.
               crossAxisAlignment: CrossAxisAlignment.center,
               children: [
-                accion('dock-cobrar', Icons.payments_rounded, 'Cobrar',
-                    onCobrar,
+                accion(
+                    'dock-cobrar', Icons.payments_rounded, 'Cobrar', onCobrar,
                     esCobrar: true),
               ],
             ),
@@ -915,8 +943,7 @@ class DockMostrador extends StatelessWidget {
       color: Theme.of(context).colorScheme.surface,
       elevation: 2,
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(
-            1, AppEspacio.sm, 1, AppEspacio.sm),
+        padding: const EdgeInsets.fromLTRB(1, AppEspacio.sm, 1, AppEspacio.sm),
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -977,13 +1004,12 @@ class DockMostrador extends StatelessWidget {
             // adelantada se quedaba sin puerta en la
             // principal (campo 2026-12-01).
             if (esDueno && onRecogida != null) ...[
-              accion('dock-recogida', Icons.handshake_rounded,
-                  'Recogida', onRecogida,
+              accion('dock-recogida', Icons.handshake_rounded, 'Recogida',
+                  onRecogida,
                   flex: 100),
               const SizedBox(width: 2),
             ],
-            accion('dock-servicio', IconosCasa.servicio, 'Servicio',
-                onServicio,
+            accion('dock-servicio', IconosCasa.servicio, 'Servicio', onServicio,
                 flex: esDueno ? 100 : 1),
             const SizedBox(width: 2),
             accion('dock-pase', Icons.today_rounded, 'Pase', onPase,
@@ -994,8 +1020,8 @@ class DockMostrador extends StatelessWidget {
                 flex: esDueno ? 100 : 1),
             if (esDueno && onSuplemento != null) ...[
               const SizedBox(width: 2),
-              accion('dock-suplemento', Icons.medication_rounded,
-                  'Suplemento', onSuplemento,
+              accion('dock-suplemento', Icons.medication_rounded, 'Suplemento',
+                  onSuplemento,
                   flex: 108),
             ],
             if (esDueno && onGasto != null) ...[
