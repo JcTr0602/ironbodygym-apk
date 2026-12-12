@@ -1008,7 +1008,13 @@ class _TabCajaState extends State<_TabCaja> {
             'Ver en Pendiente a recoger',
             'La lista completa de lo pendiente por entrenador',
             Icons.list_alt_rounded,
-            () => widget.onIr(const PendienteScreen()),
+            // 1.49 (A7c-21): por _irYRefrescar, como los
+            // demás enlaces de esta pestaña: con onIr a
+            // secas, tras recoger en «Pendiente a recoger»
+            // la foto de Caja volvía vieja (sin el
+            // incremento de _refrescoCaja de
+            // alVolverDePantalla).
+            () => _irYRefrescar(const PendienteScreen()),
           ),
         ],
         const SizedBox(height: AppEspacio.md),
