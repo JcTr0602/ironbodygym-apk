@@ -391,6 +391,10 @@ class _ActualizarAppScreenState extends State<ActualizarAppScreen> {
   }
 
   Future<void> _descargar({bool forzarCompleta = false}) async {
+    // A4B-11 (1.49): guarda síncrona al entrar, como
+    // _instalar — una doble invocación en la ventana de
+    // un frame compartía temporizador y flags.
+    if (_trabajando) return;
     setState(() {
       _trabajando = true;
       _errorAccion = null;
@@ -432,6 +436,7 @@ class _ActualizarAppScreenState extends State<ActualizarAppScreen> {
   /// puente por el getter del controlador; el sondeo lo
   /// repinta.
   Future<void> _aplicar() async {
+    if (_trabajando) return; // A4B-11: idem _descargar.
     setState(() {
       _trabajando = true;
       _errorAccion = null;
@@ -467,7 +472,26 @@ class _ActualizarAppScreenState extends State<ActualizarAppScreen> {
     _evaluarLigera();
   }
 
+  bool _suaveEnCurso = false;
+
   Future<void> _refrescarSuave() async {
+    // A4B-15 (1.49): guarda de curso y catch — las
+    // lecturas solapadas con disco lento podían pintar
+    // una foto vieja sobre la nueva, y un error se
+    // repetía como excepción no atrapada en cada tick.
+    if (_suaveEnCurso) return;
+    _suaveEnCurso = true;
+    try {
+      return await _refrescarSuaveInterno();
+    } catch (_) {
+      // El sondeo es best-effort: el siguiente tick o el
+      // desenlace de la acción vuelven a leer.
+    } finally {
+      _suaveEnCurso = false;
+    }
+  }
+
+  Future<void> _refrescarSuaveInterno() async {
     // SOLO lectura: refrescar() reconcilia (recorta el
     // parcial a lo persistido) y corrompería la pasada
     // en curso; el sondeo durante la descarga lee el
