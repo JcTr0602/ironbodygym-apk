@@ -632,7 +632,9 @@ class _DetallePendienteScreenState extends State<DetallePendienteScreen> {
                                       '${fmtFecha(it['fecha'])}'
                                       '${_txt(it['cliente_nombre']).isNotEmpty ? ' · ${it['cliente_nombre']}' : ''}'),
                                   trailing: Text(
-                                      '${fmtMonto(_num(it['total']))} CUP',
+                                      // A5d-25: la moneda del ítem,
+                                      // no CUP fijo.
+                                      '${fmtMonto(_num(it['total']))} ${it['moneda'] ?? 'CUP'}',
                                       style: const TextStyle(
                                           fontWeight:
                                               FontWeight.bold)),
@@ -654,7 +656,9 @@ class _DetallePendienteScreenState extends State<DetallePendienteScreen> {
                                       '${it['cantidad']} clientes'
                                       '${_txt(it['nota']).isNotEmpty ? ' · ${it['nota']}' : ''}'),
                                   trailing: Text(
-                                      '${fmtMonto(_num(it['total']))} CUP',
+                                      // A5d-25: la moneda del ítem,
+                                      // no CUP fijo.
+                                      '${fmtMonto(_num(it['total']))} ${it['moneda'] ?? 'CUP'}',
                                       style: const TextStyle(
                                           fontWeight:
                                               FontWeight.bold)),
@@ -685,7 +689,9 @@ class _DetallePendienteScreenState extends State<DetallePendienteScreen> {
                                     '${esInsc ? 'Inscripción' : etiquetaPeriodo(it, detallado: true)} · '
                                     '${fmtFecha(it['fecha'])}'),
                                 trailing: Text(
-                                    '${fmtMonto(_num(it['monto']))} CUP',
+                                    // A5d-25: la moneda del ítem,
+                                    // no CUP fijo.
+                                    '${fmtMonto(_num(it['monto']))} ${it['moneda'] ?? 'CUP'}',
                                     style: const TextStyle(
                                         fontWeight:
                                             FontWeight.bold)),

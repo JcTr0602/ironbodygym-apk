@@ -24,6 +24,14 @@ void main() {
     expect(_txtUsos(), greaterThanOrEqualTo(3));
     expect(_numUsos(), greaterThanOrEqualTo(4));
   });
+
+  test('A5d-25: trailing de servicio/diario/pago usa la moneda del '
+      'ítem con fallback CUP', () {
+    expect("it['moneda'] ?? 'CUP'".allMatches(_src).length,
+        greaterThanOrEqualTo(3));
+    expect(_src, isNot(contains("_num(it['total']))} CUP'")));
+    expect(_src, isNot(contains("_num(it['monto']))} CUP'")));
+  });
 }
 
 int _txtUsos() => "_txt(it[".allMatches(_src).length;
