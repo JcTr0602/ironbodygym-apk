@@ -180,6 +180,10 @@ class ConciliacionService {
     required String estado,
     required String estadoEsperado,
     String? nota,
+    // 1.50 A5a-08: el lote encola todas sus marcas y empuja
+    // UNA sola vez al final; el llamador individual empuja
+    // como siempre.
+    bool empujar = true,
   }) async {
     // 1.39 (Argón M6-04): validaciones EN EL SERVICIO (la
     // raíz), no solo en el diálogo — la ficha ofrece el
@@ -249,7 +253,8 @@ class ConciliacionService {
     // 1.23 (auditoría extra P3): sin await — no congelar la UI.
     // Delta panel M2: helper compartido (consume el error
     // asíncrono; el try/catch de antes no lo veía).
-    SyncEngine.instance.pushEnSegundoPlano();
+    // 1.50 A5a-08: en lote, el empuje lo hace el lote una vez.
+    if (empujar) SyncEngine.instance.pushEnSegundoPlano();
   }
 
   /// (M2-BC B4) Conciliación EN LOTE: marca como
@@ -271,16 +276,21 @@ class ConciliacionService {
         continue;
       }
       try {
+        // 1.50 A5a-08: sin empuje por fila — N marcas ya no
+        // disparan N pushes ni N pasadas del motor; el lote
+        // empuja una sola vez al final si marcó algo.
         await marcar(
           pagoId: id,
           estado: 'comprobada',
           estadoEsperado: estadoConciliacion(f),
+          empujar: false,
         );
         marcadas++;
       } catch (_) {
         omitidas++;
       }
     }
+    if (marcadas > 0) SyncEngine.instance.pushEnSegundoPlano();
     return (marcadas: marcadas, omitidas: omitidas);
   }
 
