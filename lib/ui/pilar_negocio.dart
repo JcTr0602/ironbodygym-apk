@@ -953,9 +953,15 @@ class _TabCajaState extends State<_TabCaja> {
           // importes, no dos veces separado por moneda; y
           // la etiqueta no repite el encabezado de la
           // sección: el importe manda solo.
-          for (final nombre in <String>{
-            for (final x in _sinAplicar) x.nombre,
-            for (final x in _sinAplicarUsd) x.nombre,
+          // 1.49 (A7c-18): la tarjeta se agrupa por
+          // telegramId, NO por nombre: dos entrenadores
+          // homónimos —o dos con el respaldo «Entrenador»—
+          // salían fusionados en una tarjeta con los
+          // importes concatenados. El nombre pintado es el
+          // del primer record de ESE id.
+          for (final tid in <int>{
+            for (final x in _sinAplicar) x.telegramId,
+            for (final x in _sinAplicarUsd) x.telegramId,
           })
             Padding(
               padding: const EdgeInsets.only(bottom: AppEspacio.sm),
@@ -963,15 +969,23 @@ class _TabCajaState extends State<_TabCaja> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(nombre, style: AppTexto.subtitulo),
+                    Text(
+                        _sinAplicar
+                            .where((x) => x.telegramId == tid)
+                            .map((x) => x.nombre)
+                            .followedBy(_sinAplicarUsd
+                                .where((x) => x.telegramId == tid)
+                                .map((x) => x.nombre))
+                            .first,
+                        style: AppTexto.subtitulo),
                     const SizedBox(height: AppEspacio.xs),
                     Text(
                       [
                         for (final x in _sinAplicar)
-                          if (x.nombre == nombre)
+                          if (x.telegramId == tid)
                             '${fmtMonto(x.monto)} CUP',
                         for (final x in _sinAplicarUsd)
-                          if (x.nombre == nombre)
+                          if (x.telegramId == tid)
                             '${fmtMonto(x.monto)} USD',
                       ].join(' · '),
                       style:
