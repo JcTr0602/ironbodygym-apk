@@ -224,15 +224,9 @@ class _MiDiaScreenState extends State<MiDiaScreen> {
       if (c != 0) return c;
       return (b['monto'] as double).compareTo(a['monto'] as double);
     });
-    // v1.3.2: agrupar por entrenador.
-    final porEntrenador = <String, Map<String, dynamic>>{};
-    for (final c in cobrados) {
-      final quien = c['registrado_por'] as String;
-      final g = porEntrenador.putIfAbsent(
-          quien, () => {'total': 0.0, 'items': <Map<String, dynamic>>[]});
-      g['total'] = (g['total'] as double) + (c['monto'] as double);
-      (g['items'] as List<Map<String, dynamic>>).add(c);
-    }
+    // 1.49 (A7c-08): el agrupado por entrenador que aquí
+    // se construía completo quedó sin ningún lector al
+    // retirarse su desglose (F2G-22): fuera el mapa muerto.
     // P1#3: los protegidos no aparecen en "Por cobrar hoy" para
     // un no-dueño (esVistaProtegida ya es false para el dueño).
     final porCobrar =
