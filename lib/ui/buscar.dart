@@ -3221,15 +3221,8 @@ class _FilaClienteState extends State<_FilaCliente> {
     // 1.28 (M4-A9/R3M4-H10): nombre visible de la casa — una
     // fila sin nombre se pinta «Sin nombre», no «null».
     final nombre = nombreVisibleCliente(c);
-    final partes = nombre.trim().split(RegExp(r'\s+'));
-    String iniciales = '';
-    if (partes.isNotEmpty) {
-      iniciales = partes[0].isNotEmpty ? partes[0][0].toUpperCase() : '';
-      if (partes.length > 1 && partes.last.isNotEmpty) {
-        iniciales += partes.last[0].toUpperCase();
-      }
-    }
-    if (iniciales.isEmpty) iniciales = '?';
+    // A10-15·d: las «iniciales» que se calculaban aquí no
+    // las leía nadie (AvatarCliente recibe el nombre).
     // Foto (mismo widget en la rama normal y en la protegida).
     final foto = AvatarCliente(
       nombre: nombre,
