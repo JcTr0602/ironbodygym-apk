@@ -54,7 +54,15 @@ class PagoPendiente {
     // descarta si de verdad no es una moneda/tipo de la
     // casa.
     final tipo = '${map['tipo'] ?? 'mensual'}'.trim().toLowerCase();
-    final monto = (map['monto'] as num?)?.toDouble();
+    // 1.50 (A2-24·C): monto tolerante — un num o su texto
+    // valen; cualquier otra cosa es fila inválida (null),
+    // nunca un TypeError que tumbe la agrupación entera.
+    final montoCrudo = map['monto'];
+    final monto = montoCrudo is num
+        ? montoCrudo.toDouble()
+        : (montoCrudo is String
+            ? double.tryParse(montoCrudo.trim())
+            : null);
     if (monto == null || monto == 0) return null;
     if (monto < 0 && tipo != 'servicio') return null;
     final fechaRaw = map['creada_en'] ?? map['fecha'];
@@ -75,9 +83,13 @@ class PagoPendiente {
       moneda: moneda ?? 'CUP',
       fecha: aHabana(fechaParsed),
       tipo: tipo,
-      descripcion: map['descripcion'] as String? ?? '',
-      entrenador:
-          map['entrenador_nombre'] as String? ?? 'Sin asignar',
+      // 1.50 (A2-24·C): textos tolerantes — un valor no
+      // textual degrada al default, no lanza.
+      descripcion:
+          map['descripcion'] is String ? map['descripcion'] as String : '',
+      entrenador: map['entrenador_nombre'] is String
+          ? map['entrenador_nombre'] as String
+          : 'Sin asignar',
       // Fix #17: conservar el ID aunque el nombre cambie.
       trainerTelegramId:
           '${map['trainer_telegram_id'] ?? map['entrenador_id'] ?? ''}',
