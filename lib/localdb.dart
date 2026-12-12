@@ -4762,6 +4762,28 @@ class LocalDb {
     return a == b;
   }
 
+  /// A2-11·A: la guarda «sin cambio» COMPARTIDA de
+  /// upsertMirror y upsertMirrorTexto (antes duplicada en
+  /// ambos, como el propio comentario de la segunda admitía):
+  /// JSON idéntico o canónicamente equivalente → no se
+  /// reescribe la fila; solo se repone el sync_seq si el
+  /// entrante es mayor. Devuelve true si la guarda resolvió
+  /// (el llamador devuelve false sin escribir).
+  Future<bool> _guardaSinCambioEspejo(DatabaseExecutor d, String tabla,
+      Object id, String? dataPrevia, int seqGuardado, String nuevoJson,
+      int syncSeq) async {
+    if (dataPrevia == null) return false;
+    if (dataPrevia != nuevoJson &&
+        !_sonDatosEspejoEquivalentes(tabla, dataPrevia, nuevoJson)) {
+      return false;
+    }
+    if (syncSeq > seqGuardado) {
+      await d.update(tabla, {'sync_seq': syncSeq},
+          where: 'id=?', whereArgs: [id]);
+    }
+    return true;
+  }
+
   Future<bool> upsertMirror(
       String tabla, int id, Map<String, dynamic> data, int syncSeq) async {
     final d = await db;
@@ -4787,26 +4809,20 @@ class LocalDb {
         ? 0
         : ((previas.first['sync_seq'] as num?)?.toInt() ?? 0);
     final seqEfectivo = syncSeq > seqGuardado ? syncSeq : seqGuardado;
-    if (previas.isNotEmpty && previas.first['data'] == nuevoJson) {
-      if (syncSeq > seqGuardado) {
-        await d.update(tabla, {'sync_seq': syncSeq},
-            where: 'id=?', whereArgs: [id]);
-      }
-      return false;
-    }
     // 1.39 (fluidez F-G4): equivalencia canónica — el eco
     // de la propia escritura no reescribe la fila (ni
     // columnas derivadas, ni FTS, ni invalidación de foto:
-    // foto_storage coincide en valor); solo se repone el
-    // sync_seq si el entrante es mayor, como en el camino
-    // «sin cambio» exacto de arriba.
-    if (previas.isNotEmpty &&
-        _sonDatosEspejoEquivalentes(
-            tabla, previas.first['data'] as String, nuevoJson)) {
-      if (syncSeq > seqGuardado) {
-        await d.update(tabla, {'sync_seq': syncSeq},
-            where: 'id=?', whereArgs: [id]);
-      }
+    // foto_storage coincide en valor). A2-11·A: la guarda
+    // vive en _guardaSinCambioEspejo, compartida con
+    // upsertMirrorTexto.
+    if (await _guardaSinCambioEspejo(
+        d,
+        tabla,
+        id,
+        previas.isEmpty ? null : previas.first['data'] as String?,
+        seqGuardado,
+        nuevoJson,
+        syncSeq)) {
       return false;
     }
     // v1.0.9.1: si cambia foto_storage, invalidar caché para forzar re-descarga.
@@ -4830,9 +4846,9 @@ class LocalDb {
     if (tabla == 'suplementos') {
       // v1.3.1: preservar ultimo_precio (columna SQL, no JSON).
       // v1.4.6 (v35): poblar también la columna moneda desde el JSON.
-      await d.rawInsert(
-          'INSERT INTO suplementos (id, data, sync_seq, moneda) VALUES (?, ?, ?, ?)'
-          ' ON CONFLICT(id) DO UPDATE SET data=excluded.data, sync_seq=excluded.sync_seq, moneda=excluded.moneda',
+      // A2-11·A: el SQL es sqlUpsertSuplementoPull, la
+      // constante que el pull ya usa (antes, una copia inline).
+      await d.rawInsert(sqlUpsertSuplementoPull,
           [id, nuevoJson, seqEfectivo, monedaDe(data)]);
       // F1B-12: la rama de suplementos no invalidaba el memo de
       // conteo legible (la general sí): el conteo quedaba viejo.
@@ -5163,23 +5179,17 @@ class LocalDb {
         limit: 1);
     final seqGuardado =
         rows.isEmpty ? 0 : ((rows.first['sync_seq'] as num?)?.toInt() ?? 0);
-    if (rows.isNotEmpty && rows.first['data'] == nuevoJson) {
-      if (syncSeq > seqGuardado) {
-        await d.update(tabla, {'sync_seq': syncSeq},
-            where: 'id=?', whereArgs: [id]);
-      }
-      return false;
-    }
-    // 1.39 (fluidez F-G4): equivalencia canónica, como en
-    // upsertMirror — el eco no reescribe la fila; solo se
-    // repone el sync_seq si el entrante es mayor.
-    if (rows.isNotEmpty &&
-        _sonDatosEspejoEquivalentes(
-            tabla, rows.first['data'] as String, nuevoJson)) {
-      if (syncSeq > seqGuardado) {
-        await d.update(tabla, {'sync_seq': syncSeq},
-            where: 'id=?', whereArgs: [id]);
-      }
+    // A2-11·A: la misma guarda, compartida (ver
+    // _guardaSinCambioEspejo): JSON idéntico o equivalente
+    // no reescribe la fila; solo repone el seq si es mayor.
+    if (await _guardaSinCambioEspejo(
+        d,
+        tabla,
+        id,
+        rows.isEmpty ? null : rows.first['data'] as String?,
+        seqGuardado,
+        nuevoJson,
+        syncSeq)) {
       return false;
     }
     final fila = <String, Object?>{
