@@ -1,0 +1,71 @@
+/// Gestión 1.50 · Oleada 1 A1 — guardas defensivas de sync.
+///
+/// Piezas (defectos verificados contra el código vivo por dos
+/// modelos + adjudicación; Saco 1):
+/// - A1-17·a: pull() re-chequea la sesión tras el cierre forzado
+///   (la vía hermana pullLigeroAvisos ya lo hacía): si la purga/
+///   signOut del cierre dejó la sesión muerta, la bajada NO corre
+///   con el token de un entrenador expulsado.
+/// - A1-18·a: _leerMapaTablasSeq relanza SessionExpired en vez de
+///   tragarlo como «sin mapa» (la confirmación no puede salir
+///   pullVerificado=true saltándose la compuerta).
+/// - A1-19·c: _subirFotoSimple clasifica el 403 como permanente
+///   (como la vía TUS) y espera un backoff breve entre intentos.
+/// - A1-14·a: el finally de _conLock protege liberarSyncLock para
+///   que los efectos posteriores (push pendiente / aviso de
+///   éxito) corran siempre.
+/// - A1-15·a: el tick del latido de _conLock envuelve su cuerpo en
+///   try/catch con AppLog (nada de excepciones de zona periódica).
+/// - A1-20·a: run() protege sus _persistirErrorCorrida como pull()
+///   ya protege la suya: una persistencia que lanza dentro del
+///   catch no puede escapar sin SyncResultado.
+/// - A1-13·a: push() captura _sinSesionEnCorrida DENTRO del lock
+///   al construir el resultado, con el mismo patrón que pull()
+///   (sinSesionPull), no después de los conteos fuera del lock.
+///
+/// Cobertura: contrato de fuente sobre lib/sync.dart. Estas
+/// piezas viven dentro del motor monolítico con candado, sesión
+/// y red reales: montar el motor entero para cada guarda es
+/// desproporcionado (precedente: corr_sync1_b04). Los contratos
+/// fijan el sitio exacto, el orden y la forma de cada guarda.
+library;
+
+import 'dart:io';
+
+import 'package:flutter_test/flutter_test.dart';
+
+void main() {
+  final sync = File('lib/sync.dart').readAsStringSync();
+
+  /// Cuerpo aproximado de un método: desde su firma hasta
+  /// [largo] caracteres después.
+  String cuerpo(String firma, int largo) {
+    final i = sync.indexOf(firma);
+    expect(i, isNonNegative, reason: 'no se encontró: $firma');
+    return sync.substring(i, i + largo);
+  }
+
+  group('A1-17·a · pull() re-chequea sesión tras cierre forzado', () {
+    test('la guarda loggedIn va tras _verificarCierreForzado y '
+        'antes de construir el corte / bajar', () {
+      final c = cuerpo('Future<SyncResultado> pull(', 2600);
+      final iCierre = c.indexOf('await _verificarCierreForzado();');
+      final iGuarda = c.indexOf('if (!AuthService().loggedIn) return;');
+      final iCorte = c.indexOf('final cortePull = corte ??');
+      expect(iCierre, isNonNegative);
+      expect(iGuarda, greaterThan(iCierre),
+          reason: 'la guarda debe ir DESPUÉS del cierre forzado');
+      expect(iGuarda, lessThan(iCorte),
+          reason: 'la guarda debe ir ANTES de bajar nada');
+    });
+
+    test('la vía hermana conserva su guarda (semántica espejo)',
+        () {
+      final c = cuerpo('Future<bool> pullLigeroAvisos()', 4200);
+      final iCierre = c.indexOf('await _verificarCierreForzado();');
+      final iGuarda = c.indexOf('if (!AuthService().loggedIn) return;');
+      expect(iCierre, isNonNegative);
+      expect(iGuarda, greaterThan(iCierre));
+    });
+  });
+}

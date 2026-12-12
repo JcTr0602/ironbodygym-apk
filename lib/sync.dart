@@ -5937,6 +5937,13 @@ class SyncEngine {
     final noCorrio = await _conLock(() async {
       // v1.0.12: cierre remoto de sesión (el dueño lo forzó)
       await _verificarCierreForzado();
+      // 1.50 (A1-17·a): si el cierre forzado ejecutó la purga/
+      // signOut, la sesión ya no vive y la bajada NO corre —
+      // la misma guarda que pullLigeroAvisos ya tenía. Sin
+      // ella, si la purga fallaba a mitad (la función traga
+      // la excepción), el pull seguía bajando datos con el
+      // token vivo de un entrenador expulsado.
+      if (!AuthService().loggedIn) return;
       // 1.39 (Argón M4A-05): pull() baja CON corte — sin uno
       // del llamador, el global de la casa (4 min / 3 fallos
       // de transporte, el de la corrida manual de run()),
