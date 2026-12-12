@@ -427,6 +427,18 @@ Future<String> registrarEntregaEfectivo({
           moneda: moneda,
         ));
 
+/// A2-13·C: la elegibilidad BASE compartida de las cuatro
+/// fuentes de candidatos de la entrega (id presente y ni
+/// cubierto por el libro ni ya liquidado): antes repetida
+/// literal en cada fuente. Los predicados propios de cada
+/// fuente (método, entregado, anulación, casa…) se siguen
+/// aplicando en su sitio, en el mismo orden.
+bool _candidatoEntregaBaseOk(Set<String> cubiertos,
+        Set<String> liquidados, String tabla, int? id) =>
+    id != null &&
+    !cubiertos.contains('$tabla:$id') &&
+    !liquidados.contains('$tabla:$id');
+
 Future<String> _registrarEntregaEfectivoImpl({
   required int entrenadorTelegramId,
   required double montoEntregado,
@@ -511,9 +523,8 @@ Future<String> _registrarEntregaEfectivoImpl({
       : await LocalDb.instance.mirrorFiltrado(
           'pagos', {'telegram_user_id': entrenadorTelegramId})) {
     final id = (p['id'] as num?)?.toInt();
-    if (id == null ||
-        cubiertosLibro.contains('pagos:$id') ||
-        liquidados.contains('pagos:$id') ||
+    if (!_candidatoEntregaBaseOk(
+            cubiertosLibro, liquidados, 'pagos', id) ||
         esPagoAnulado(p, anuladosCola) ||
         esPagoCasa(p, casaIdsF1D)) {
       continue;
@@ -535,9 +546,8 @@ Future<String> _registrarEntregaEfectivoImpl({
       : await LocalDb.instance.mirrorPorCampoIdNormalizado(
           'pagos_diarios', 'registrado_por', entrenadorTelegramId)) {
     final id = (d['id'] as num?)?.toInt();
-    if (id == null ||
-        cubiertosLibro.contains('pagos_diarios:$id') ||
-        liquidados.contains('pagos_diarios:$id')) {
+    if (!_candidatoEntregaBaseOk(
+        cubiertosLibro, liquidados, 'pagos_diarios', id)) {
       continue;
     }
     if (LocalDb.normalizarTelegramId(d['registrado_por']) ==
@@ -559,9 +569,8 @@ Future<String> _registrarEntregaEfectivoImpl({
       ? ventasSuplementosUsd(registradoPor: entrenadorTelegramId)
       : ventasSuplementosCup(registradoPor: entrenadorTelegramId))) {
     final id = (v['id'] as num?)?.toInt();
-    if (id == null ||
-        cubiertosLibro.contains('ventas_suplementos:$id') ||
-        liquidados.contains('ventas_suplementos:$id')) {
+    if (!_candidatoEntregaBaseOk(
+        cubiertosLibro, liquidados, 'ventas_suplementos', id)) {
       continue;
     }
     // corr139-dinero nº7/nº8 (G5-02/G10-01): una venta por
@@ -589,9 +598,8 @@ Future<String> _registrarEntregaEfectivoImpl({
       : await LocalDb.instance.servicioVentasPorFiltro(
           responsableId: entrenadorTelegramId, metodo: 'efectivo')) {
     final id = (v['id'] as num?)?.toInt();
-    if (id == null ||
-        cubiertosLibro.contains('servicio_ventas:$id') ||
-        liquidados.contains('servicio_ventas:$id')) {
+    if (!_candidatoEntregaBaseOk(
+        cubiertosLibro, liquidados, 'servicio_ventas', id)) {
       continue;
     }
     final resp =
