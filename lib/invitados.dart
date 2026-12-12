@@ -1915,15 +1915,27 @@ class InvitadosService {
   /// Prepara la conversión en Supabase y registra el estado local
   /// `preparada` (durable: si la app se cierra en el formulario,
   /// el detalle ofrecerá «Reanudar inscripción» con ESTE uuid).
-  Future<DatosConversionInvitado> prepararConversion(
-      InvitadoDetalle detalle) async {
-    final res = await _rpc(
-        'invitado_preparar_conversion', {'p_invitado_id': detalle.id});
+  /// 1.49 (A9a-12): parseo ÚNICO de la respuesta de
+  /// `invitado_preparar_conversion` (la compartían
+  /// prepararConversion y _adoptarUuidDelServidor): exige
+  /// Map y lo re-clavea a texto. La VALIDACIÓN del uuid
+  /// queda en cada llamador: no es la misma (preparar
+  /// recorta y lanza DATOS con su mensaje; adoptar lanza
+  /// RED con el suyo) y unificarla cambiaría errores
+  /// visibles.
+  static Map<String, dynamic> _mapaRespuestaPreparar(dynamic res) {
     if (res is! Map) {
       throw const InvitadoError(
           'RED', 'Respuesta inesperada del servidor.');
     }
-    final m = res.map((k, v) => MapEntry('$k', v));
+    return res.map((k, v) => MapEntry('$k', v));
+  }
+
+  Future<DatosConversionInvitado> prepararConversion(
+      InvitadoDetalle detalle) async {
+    final res = await _rpc(
+        'invitado_preparar_conversion', {'p_invitado_id': detalle.id});
+    final m = _mapaRespuestaPreparar(res);
     // (1.36 H-A2 136-709) el conversion_uuid se valida ANTES de
     // guardar la conversión local: un uuid vacío persistido
     // dejaba un registro `preparada` inservible que ninguna
@@ -2002,11 +2014,7 @@ class InvitadosService {
   Future<void> _adoptarUuidDelServidor(ConversionInvitado conv) async {
     final res = await _rpc('invitado_preparar_conversion',
         {'p_invitado_id': conv.invitadoId});
-    if (res is! Map) {
-      throw const InvitadoError(
-          'RED', 'Respuesta inesperada del servidor.');
-    }
-    final m = res.map((k, v) => MapEntry('$k', v));
+    final m = _mapaRespuestaPreparar(res);
     final uuid = '${m['conversion_uuid'] ?? ''}';
     if (uuid.isEmpty) {
       throw const InvitadoError(
