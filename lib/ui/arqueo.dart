@@ -27,6 +27,7 @@ import 'componentes.dart';
 import 'diferencias_caja.dart';
 import 'diseno.dart';
 import 'primitivas.dart';
+import 'hoja_dinero.dart';
 import 'hoja_liquidar.dart';
 import 'liquidaciones_historial.dart';
 import 'recogida.dart';
@@ -117,6 +118,11 @@ class _ArqueoScreenState extends State<ArqueoScreen> {
   // con datos leídos sin error.
   bool _falloCarga = false;
   List<Map<String, dynamic>> _entrenadores = [];
+  // 1.49 (A5c-04): los totales de la banda de pendiente se
+  // calculan UNA vez al asignar la lista (antes dos fold por
+  // rebuild dentro de _bandaPendienteTotal).
+  double _bandaCupTotal = 0;
+  double _bandaUsdTotal = 0;
   // T5 (1.20): expedientes de diferencia abiertos (badge de
   // la entrada a la bandeja).
   int _difAbiertas = 0;
@@ -202,6 +208,10 @@ class _ArqueoScreenState extends State<ArqueoScreen> {
       if (mounted) {
         setState(() {
           _entrenadores = lista;
+          _bandaCupTotal = lista.fold<double>(
+              0, (s, e) => s + (e['cup'] as num).toDouble());
+          _bandaUsdTotal = lista.fold<double>(
+              0, (s, e) => s + (e['usd'] as num).toDouble());
           _falloSecundario = falloSecundario;
           _difAbiertas = difAbiertas;
           _antiguedad = antiguedad;
@@ -294,10 +304,9 @@ class _ArqueoScreenState extends State<ArqueoScreen> {
   /// que la pantalla detalla debajo. El USD acompaña
   /// solo si hay pendiente en USD.
   Widget _bandaPendienteTotal() {
-    final cupTotal = _entrenadores.fold<double>(
-        0, (s, e) => s + (e['cup'] as num).toDouble());
-    final usdTotal = _entrenadores.fold<double>(
-        0, (s, e) => s + (e['usd'] as num).toDouble());
+    // A5c-04: totales precalculados al asignar _entrenadores.
+    final cupTotal = _bandaCupTotal;
+    final usdTotal = _bandaUsdTotal;
     // Corrección ronda 3 (Neon, gestion-tipo-sis): la
     // banda se monta DENTRO de la lista (ver el builder):
     // el margen lo pone la propia lista, no la banda.
@@ -764,6 +773,10 @@ class _DetalleArqueoScreenState extends State<DetalleArqueoScreen>
   double _sinAplicarUsd = 0;
   String _moneda = 'CUP';
   List<Map<String, dynamic>> _historial = [];
+  // 1.49 (A5c-03): los grupos por día del historial se
+  // calculan UNA vez en _cargar (antes agruparHistorialPorDia
+  // corría dentro del build, en cada rebuild).
+  List<GrupoHistorialDia> _gruposHistorial = [];
   // F3B-17 (1.48): días del historial plegados por el
   // dueño (la cabecera del día queda con su total).
   final Set<String> _diasColapsados = {};
@@ -888,6 +901,7 @@ class _DetalleArqueoScreenState extends State<DetalleArqueoScreen>
           _cupTotal = pend.cupTotal;
           _usdTotal = pend.usdTotal;
           _historial = hist;
+          _gruposHistorial = agruparHistorialPorDia(hist);
           _expedientes = exps;
           _falloExpedientes = falloExpedientes;
           _cargando = false;
@@ -904,10 +918,8 @@ class _DetalleArqueoScreenState extends State<DetalleArqueoScreen>
             // inicial o tras liquidar/deshacer.
             _preservarConteo = false;
           } else {
-            _entregadoCtrl.text = _esperado > 0
-                ? _esperado.toStringAsFixed(
-                    _esperado == _esperado.roundToDouble() ? 0 : 2)
-                : '';
+            _entregadoCtrl.text =
+                _esperado > 0 ? _fmtEntregado(_esperado) : '';
           }
         });
       }
@@ -925,13 +937,12 @@ class _DetalleArqueoScreenState extends State<DetalleArqueoScreen>
     // este entrenador — lectura secundaria: si falla, la
     // línea simplemente no nace; no tumba el detalle.
     try {
-      final cupMap = await recogidoSinAplicarPorEntrenador();
-      final usdMap =
-          await recogidoSinAplicarPorEntrenador(moneda: 'USD');
+      // 1.49 (A5c-05): la lectura compartida del par de mapas.
+      final r = await recogidoSinAplicarDe(widget.telegramId);
       if (mounted) {
         setState(() {
-          _sinAplicarCup = cupMap[widget.telegramId] ?? 0;
-          _sinAplicarUsd = usdMap[widget.telegramId] ?? 0;
+          _sinAplicarCup = r.cup;
+          _sinAplicarUsd = r.usd;
         });
       }
     } catch (_) {}
@@ -1077,7 +1088,7 @@ class _DetalleArqueoScreenState extends State<DetalleArqueoScreen>
 
   Future<void> _liquidarReal() async {
     final entregado =
-        double.tryParse(_entregadoCtrl.text.replaceAll(',', '.'));
+        parsearMontoTecleado(_entregadoCtrl.text);
     // Autoauditoría 1.22 #2 (clase N-2 fuera de nómina): NaN no
     // es < 0 ni supera lo esperado (toda comparación con NaN es
     // falsa) y se colaba como monto de liquidación válido.
@@ -1243,8 +1254,8 @@ class _DetalleArqueoScreenState extends State<DetalleArqueoScreen>
   /// el campo de entregado (entero sin decimales; con
   /// decimales, dos) — el mismo criterio del cambio de
   /// moneda.
-  String _fmtEntregado(double v) =>
-      v.toStringAsFixed(v == v.roundToDouble() ? 0 : 2);
+  // 1.49 (A5c-07): el formato compartido de caja_reglas.
+  String _fmtEntregado(double v) => fmtMontoTecleado(v);
 
   void _aviso(String msg) {
     if (!mounted) return;
@@ -1362,11 +1373,7 @@ class _DetalleArqueoScreenState extends State<DetalleArqueoScreen>
                                 _resumenReciente = null;
                                 _monedaEnCola = null;
                                 _entregadoCtrl.text = _esperado > 0
-                                    ? _esperado.toStringAsFixed(
-                                        _esperado ==
-                                                _esperado.roundToDouble()
-                                            ? 0
-                                            : 2)
+                                    ? _fmtEntregado(_esperado)
                                     : '';
                               });
                               unawaited(_refrescarEnCola());
@@ -1706,7 +1713,7 @@ class _DetalleArqueoScreenState extends State<DetalleArqueoScreen>
                               'Cuando liquides un arqueo, quedará '
                               'en este historial.',
                         ),
-                      for (final g in agruparHistorialPorDia(_historial)) ...[
+                      for (final g in _gruposHistorial) ...[
                         _cabeceraDiaHistorial(g),
                         if (!_diasColapsados.contains(g.dia))
                           for (final h in g.filas)
@@ -2005,25 +2012,19 @@ class _DialogoConfirmarLiquidacionState
   }
 
   /// (M2-BC C4) fila del recibo: la misma de la pantalla.
+  /// 1.49 (A5c-09): delega en la fila compartida
+  /// [FilaReciboHojaDinero] (que ya expone destacado, color
+  /// y el relleno de 3 de este diálogo): misma anatomía,
+  /// una sola implementación.
   Widget _filaRecibo(String etiqueta, String valor,
       {bool destacado = false, Color? color}) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 3),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        children: [
-          Text(etiqueta, style: AppTexto.secundario),
-          Text(
-            valor,
-            style: AppTexto.cuerpo.copyWith(
-              fontWeight: FontWeight.w700,
-              fontSize: destacado ? 18 : null,
-              color: color,
-              fontFeatures: const [FontFeature.tabularFigures()],
-            ),
-          ),
-        ],
-      ),
+    return FilaReciboHojaDinero(
+      etiqueta: etiqueta,
+      valor: valor,
+      manda: true,
+      destacado: destacado,
+      color: color,
+      rellenoVertical: 3,
     );
   }
 

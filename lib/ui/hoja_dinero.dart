@@ -97,24 +97,42 @@ class FilaReciboHojaDinero extends StatelessWidget {
   final String valor;
   final bool manda;
 
+  /// 1.49 (A5c-09): la anatomía que el diálogo de confirmar
+  /// liquidación de arqueo reimplementaba por su cuenta —
+  /// destacado (cifra a 18), color del valor y relleno
+  /// vertical propio. Sin llamadores previos, la fila
+  /// compartida los expone sin cambiar a nadie más.
+  final bool destacado;
+  final Color? color;
+  final double? rellenoVertical;
+
   const FilaReciboHojaDinero({
     super.key,
     required this.etiqueta,
     required this.valor,
     this.manda = false,
+    this.destacado = false,
+    this.color,
+    this.rellenoVertical,
   });
 
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: AppEspacio.xs),
+      padding:
+          EdgeInsets.symmetric(vertical: rellenoVertical ?? AppEspacio.xs),
       child: Row(
         children: [
           Expanded(child: Text(etiqueta, style: AppTexto.secundario)),
           Text(valor,
               style: AppTexto.cuerpo.copyWith(
                   fontWeight:
-                      manda ? FontWeight.w700 : FontWeight.w600)),
+                      manda ? FontWeight.w700 : FontWeight.w600,
+                  fontSize: destacado ? 18 : null,
+                  color: color,
+                  fontFeatures: const [
+                    FontFeature.tabularFigures()
+                  ])),
         ],
       ),
     );
