@@ -193,7 +193,7 @@ Future<void> _copiarVerificado(File origen, File destino) async {
   // destino se pisaran el temporal (y una podía publicar el
   // parcial de la otra).
   final tmp = File('${destino.path}'
-      '.tmp-copia-${DateTime.now().microsecondsSinceEpoch}');
+      '.tmp-copia-${ahoraHabana().microsecondsSinceEpoch}');
   try {
     if (await tmp.exists()) await tmp.delete();
     await origen.copy(tmp.path);

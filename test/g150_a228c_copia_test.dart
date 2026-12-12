@@ -36,7 +36,7 @@ void main() {
 
   test('contratos: temporal único y guarda de reentrada', () {
     final seg = File('lib/copia_seguridad.dart').readAsStringSync();
-    expect(seg, contains('.tmp-copia-\${DateTime.now()'));
+    expect(seg, contains('.tmp-copia-\${ahoraHabana()'));
     final aut = File('lib/copia_automatica.dart').readAsStringSync();
     expect(aut, contains('_copiaAutoEnCurso'));
     expect(aut, contains("endsWith('.db')"));
