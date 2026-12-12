@@ -530,16 +530,17 @@ class _BandejaScreenState extends State<BandejaScreen>
               ? 'Aún no se publicó ningún artículo desde la bandeja.'
               : 'Ninguna solicitud descartada.');
     }
+    // A10-03·i: construcción perezosa (antes ListView con
+    // todos los hijos construidos de golpe).
     return RefrescoIron(
       onRefresh: _actualizarBandeja,
-      child: ListView(
+      child: ListView.builder(
         padding: const EdgeInsets.all(AppEspacio.lg),
-        children: [
-          for (final s in lista) ...[
-            _tarjetaSolicitud(s, estado),
-            const SizedBox(height: 8),
-          ],
-        ],
+        itemCount: lista.length,
+        itemBuilder: (_, i) => Padding(
+          padding: const EdgeInsets.only(bottom: 8),
+          child: _tarjetaSolicitud(lista[i], estado),
+        ),
       ),
     );
   }
@@ -549,79 +550,81 @@ class _BandejaScreenState extends State<BandejaScreen>
       return _vacio('Sin borradores compartidos.\nCrea uno desde una '
           'solicitud pendiente.');
     }
+    // A10-03·i: construcción perezosa con la tarjeta
+    // extraída a _tarjetaBorrador.
     return RefrescoIron(
       onRefresh: _actualizarBandeja,
-      child: ListView(
+      child: ListView.builder(
         padding: const EdgeInsets.all(AppEspacio.lg),
+        itemCount: _borradores.length,
+        itemBuilder: (_, i) => Padding(
+          padding: const EdgeInsets.only(bottom: 8),
+          child: _tarjetaBorrador(_borradores[i]),
+        ),
+      ),
+    );
+  }
+
+  Widget _tarjetaBorrador(Map<String, dynamic> b) {
+    return Tarjeta(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-        for (final b in _borradores) ...[
-          Tarjeta(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    Expanded(
-                      child: Text('${b['titulo'] ?? ''}',
-                          style: AppTexto.subtitulo),
-                    ),
-                    if (b['pendiente'] == true)
-                      const Chip(label: Text('Por subir')),
-                  ],
+          Row(
+            children: [
+              Expanded(
+                child: Text('${b['titulo'] ?? ''}', style: AppTexto.subtitulo),
+              ),
+              if (b['pendiente'] == true) const Chip(label: Text('Por subir')),
+            ],
+          ),
+          const SizedBox(height: 4),
+          Text(
+            '${_nombreAutor(b['autor_telegram_id'])} · '
+            '${_fecha('${b['actualizado_en'] ?? ''}')}'
+            '${'${b['solicitud_id'] ?? ''}'.isNotEmpty ? ' · De una solicitud' : ''}',
+            style: AppTexto.metadato.copyWith(color: AppColores.textoSecundario(context)),
+          ),
+          if ('${b['texto'] ?? ''}'.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            Text('${b['texto']}', maxLines: 3, overflow: TextOverflow.ellipsis),
+          ],
+          const SizedBox(height: 8),
+          Row(
+            children: [
+              // Argón Gmail-15 #1 (1ª parte): el dueño también
+              // edita y elimina borradores (antes solo veía
+              // «Abrir en editor» y no podía limpiar basura
+              // de los entrenadores). El servidor conserva el
+              // autor original cuando edita el dueño.
+              if (_esDueno) ...[
+                FilledButton(
+                  onPressed: () => _abrirBorradorEnEditor(b),
+                  child: const Text('Abrir en editor'),
                 ),
-                const SizedBox(height: 4),
-                Text(
-                  '${_nombreAutor(b['autor_telegram_id'])} · '
-                  '${_fecha('${b['actualizado_en'] ?? ''}')}'
-                  '${'${b['solicitud_id'] ?? ''}'.isNotEmpty ? ' · De una solicitud' : ''}',
-                  style: AppTexto.metadato.copyWith(color: AppColores.textoSecundario(context)),
+                const SizedBox(width: 8),
+                TextButton(
+                  onPressed: () => _editarBorrador(b),
+                  child: const Text('Editar'),
                 ),
-                if ('${b['texto'] ?? ''}'.isNotEmpty) ...[
-                  const SizedBox(height: 8),
-                  Text('${b['texto']}',
-                      maxLines: 3, overflow: TextOverflow.ellipsis),
-                ],
-                const SizedBox(height: 8),
-                Row(
-                  children: [
-                    // Argón Gmail-15 #1 (1ª parte): el dueño también
-                    // edita y elimina borradores (antes solo veía
-                    // «Abrir en editor» y no podía limpiar basura
-                    // de los entrenadores). El servidor conserva el
-                    // autor original cuando edita el dueño.
-                    if (_esDueno) ...[
-                      FilledButton(
-                        onPressed: () => _abrirBorradorEnEditor(b),
-                        child: const Text('Abrir en editor'),
-                      ),
-                      const SizedBox(width: 8),
-                      TextButton(
-                        onPressed: () => _editarBorrador(b),
-                        child: const Text('Editar'),
-                      ),
-                      const SizedBox(width: 8),
-                      TextButton(
-                        onPressed: () => _eliminarBorrador(b),
-                        child: const Text('Eliminar'),
-                      ),
-                    ] else if ('${b['autor_telegram_id']}' == '$_miTid') ...[
-                      TextButton(
-                        onPressed: () => _editarBorrador(b),
-                        child: const Text('Editar'),
-                      ),
-                      const SizedBox(width: 8),
-                      TextButton(
-                        onPressed: () => _eliminarBorrador(b),
-                        child: const Text('Eliminar'),
-                      ),
-                    ],
-                  ],
+                const SizedBox(width: 8),
+                TextButton(
+                  onPressed: () => _eliminarBorrador(b),
+                  child: const Text('Eliminar'),
+                ),
+              ] else if ('${b['autor_telegram_id']}' == '$_miTid') ...[
+                TextButton(
+                  onPressed: () => _editarBorrador(b),
+                  child: const Text('Editar'),
+                ),
+                const SizedBox(width: 8),
+                TextButton(
+                  onPressed: () => _eliminarBorrador(b),
+                  child: const Text('Eliminar'),
                 ),
               ],
-            ),
+            ],
           ),
-          const SizedBox(height: 8),
-        ],
         ],
       ),
     );
@@ -631,61 +634,68 @@ class _BandejaScreenState extends State<BandejaScreen>
     if (_entrenadores.isEmpty) {
       return _vacio('Sin entrenadores registrados en la app.');
     }
+    // A10-03·i: construcción perezosa; el índice 0 es la
+    // nota de cabecera y el resto, un entrenador por ítem.
     return RefrescoIron(
       onRefresh: _actualizarBandeja,
-      child: ListView(
+      child: ListView.builder(
         padding: const EdgeInsets.all(AppEspacio.lg),
+        itemCount: _entrenadores.length + 1,
+        itemBuilder: (_, i) {
+          if (i == 0) {
+            return const Padding(
+              padding: EdgeInsets.only(bottom: AppEspacio.md),
+              child: Text('Con permiso, el entrenador ve la bandeja, '
+                  'descarta solicitudes y crea borradores. Publicar '
+                  'sigue siendo solo tuyo.'),
+            );
+          }
+          return Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: _tarjetaPermiso(_entrenadores[i - 1]),
+          );
+        },
+      ),
+    );
+  }
+
+  Widget _tarjetaPermiso(Map<String, dynamic> e) {
+    return Tarjeta(
+      child: Row(
         children: [
-        const Padding(
-          padding: EdgeInsets.only(bottom: AppEspacio.md),
-          child: Text('Con permiso, el entrenador ve la bandeja, '
-              'descarta solicitudes y crea borradores. Publicar '
-              'sigue siendo solo tuyo.'),
-        ),
-        for (final e in _entrenadores) ...[
-          Tarjeta(
-            child: Row(
-              children: [
-                Expanded(
-                  child: Text('${e['nombre']}', style: AppTexto.subtitulo),
-                ),
-                Switch(
-                  value: e['permiso'] == true,
-                  // Argón Gmail-15 Q7.3: el onChanged es async y
-                  // cada toque encolaba una op antes de que
-                  // terminara _cargar. Doble toque = cola sucia.
-                  onChanged: (_cargando || _guardandoPermiso)
-                      ? null
-                      : (v) async {
-                          final tid =
-                              int.tryParse('${e['telegram_id']}');
-                          if (tid == null) return;
-                          setState(() => _guardandoPermiso = true);
-                          try {
-                            // G-A-51: por _mutar — antes el
-                            // try/finally NO tenía catch y un
-                            // fallo del encolado rebotaba en
-                            // silencio. _mutar avisa del error,
-                            // confirma el éxito y recarga.
-                            await _mutar(
-                              () => cambiarPermisoBandeja(tid, v),
-                              v
-                                  ? 'Permiso otorgado. Se aplicará al sincronizar.'
-                                  : 'Permiso revocado. Se aplicará al sincronizar.',
-                            );
-                          } finally {
-                            if (mounted) {
-                              setState(
-                                  () => _guardandoPermiso = false);
-                            }
-                          }
-                        },
-                ),
-              ],
-            ),
+          Expanded(
+            child: Text('${e['nombre']}', style: AppTexto.subtitulo),
           ),
-          const SizedBox(height: 8),
-        ],
+          Switch(
+            value: e['permiso'] == true,
+            // Argón Gmail-15 Q7.3: el onChanged es async y
+            // cada toque encolaba una op antes de que
+            // terminara _cargar. Doble toque = cola sucia.
+            onChanged: (_cargando || _guardandoPermiso)
+                ? null
+                : (v) async {
+                    final tid = int.tryParse('${e['telegram_id']}');
+                    if (tid == null) return;
+                    setState(() => _guardandoPermiso = true);
+                    try {
+                      // G-A-51: por _mutar — antes el
+                      // try/finally NO tenía catch y un
+                      // fallo del encolado rebotaba en
+                      // silencio. _mutar avisa del error,
+                      // confirma el éxito y recarga.
+                      await _mutar(
+                        () => cambiarPermisoBandeja(tid, v),
+                        v
+                            ? 'Permiso otorgado. Se aplicará al sincronizar.'
+                            : 'Permiso revocado. Se aplicará al sincronizar.',
+                      );
+                    } finally {
+                      if (mounted) {
+                        setState(() => _guardandoPermiso = false);
+                      }
+                    }
+                  },
+          ),
         ],
       ),
     );
@@ -725,15 +735,15 @@ class _BandejaScreenState extends State<BandejaScreen>
                   ? _vacio('No se pudo leer la bandeja.\n'
                       'Toca Actualizar para reintentar.')
                   : TabBarView(
-                  controller: _tab,
-                  children: [
-                    _listaSolicitudes(kBandejaPendiente),
-                    _listaSolicitudes(kBandejaPublicada),
-                    _listaSolicitudes(kBandejaDescartada),
-                    _listaBorradores(),
-                    if (_esDueno) _listaPermisos(),
-                  ],
-                ),
+                      controller: _tab,
+                      children: [
+                        _listaSolicitudes(kBandejaPendiente),
+                        _listaSolicitudes(kBandejaPublicada),
+                        _listaSolicitudes(kBandejaDescartada),
+                        _listaBorradores(),
+                        if (_esDueno) _listaPermisos(),
+                      ],
+                    ),
     );
   }
 }
@@ -761,8 +771,7 @@ class _DialogoBorradorBandeja extends StatefulWidget {
       _DialogoBorradorBandejaState();
 }
 
-class _DialogoBorradorBandejaState
-    extends State<_DialogoBorradorBandeja> {
+class _DialogoBorradorBandejaState extends State<_DialogoBorradorBandeja> {
   late final TextEditingController _tituloCtrl;
   late final TextEditingController _textoCtrl;
 
@@ -790,14 +799,12 @@ class _DialogoBorradorBandejaState
           children: [
             TextField(
                 controller: _tituloCtrl,
-                decoration:
-                    const InputDecoration(labelText: 'Título')),
+                decoration: const InputDecoration(labelText: 'Título')),
             const SizedBox(height: 8),
             TextField(
                 controller: _textoCtrl,
                 maxLines: 5,
-                decoration:
-                    InputDecoration(labelText: widget.etiquetaTexto)),
+                decoration: InputDecoration(labelText: widget.etiquetaTexto)),
           ],
         ),
       ),
