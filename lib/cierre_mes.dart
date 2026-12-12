@@ -189,6 +189,19 @@ Future<void> _guardarProgreso(
   await LocalDb.instance.setMeta(_claveMeta(pref), jsonEncode(p));
 }
 
+/// DIN2-3-23 (1.49): las escrituras del progreso son
+/// lectura-modificación-escritura; dos en vuelo a la vez
+/// (confirmar un paso y cerrar el mes) se pisaban la
+/// constancia. Se serializan en una cadena: cada acción
+/// espera a la anterior, falle o no.
+Future<void> _colaProgreso = Future<void>.value();
+
+Future<T> _enSerieProgreso<T>(Future<T> Function() accion) {
+  final r = _colaProgreso.then((_) => accion());
+  _colaProgreso = r.then((_) {}, onError: (_) {});
+  return r;
+}
+
 /// Lectura tolerante del mapa de pasos manuales del progreso:
 /// si el dato guardado viene con un tipo inesperado (p. ej.
 /// una lista o un texto, escribible por fuera de la app), se
@@ -202,27 +215,29 @@ Map<String, dynamic> _manualesDe(Map<String, dynamic> progreso) {
 }
 
 /// Confirmación manual de un paso (nomina / respaldo).
-Future<void> confirmarPasoCierreMes(String pref, String pasoId) async {
-  final p = await _progreso(pref);
-  final manuales = _manualesDe(p);
-  manuales[pasoId] = isoHabana(ahoraHabana());
-  p['manuales'] = manuales;
-  await _guardarProgreso(pref, p);
-}
+Future<void> confirmarPasoCierreMes(String pref, String pasoId) =>
+    _enSerieProgreso(() async {
+      final p = await _progreso(pref);
+      final manuales = _manualesDe(p);
+      manuales[pasoId] = isoHabana(ahoraHabana());
+      p['manuales'] = manuales;
+      await _guardarProgreso(pref, p);
+    });
 
 /// Marca el mes como cerrado. REEVALÚA el estado en el
 /// momento de cerrar (delta del panel del Bloque 6): si algún
 /// paso dejó de estar verificado desde que se pintó la
 /// pantalla, el cierre se RECHAZA (false) y no se escribe
 /// ninguna constancia falsa.
-Future<bool> marcarMesCerrado(String pref) async {
-  final estado = await evaluarCierreMes(pref);
-  if (!estado.listo) return false;
-  final p = await _progreso(pref);
-  p['cerradoEn'] = isoHabana(ahoraHabana());
-  await _guardarProgreso(pref, p);
-  return true;
-}
+Future<bool> marcarMesCerrado(String pref) =>
+    _enSerieProgreso(() async {
+      final estado = await evaluarCierreMes(pref);
+      if (!estado.listo) return false;
+      final p = await _progreso(pref);
+      p['cerradoEn'] = isoHabana(ahoraHabana());
+      await _guardarProgreso(pref, p);
+      return true;
+    });
 
 /// Evalúa el estado completo del cierre de [pref] en vivo.
 Future<EstadoCierreMes> evaluarCierreMes(String pref) async {
