@@ -131,4 +131,24 @@ void main() {
           reason: 'el aviso de éxito pendiente corre al final');
     });
   });
+
+  group('A1-15·a · el tick del latido de _conLock no lanza a la '
+      'zona periódica', () {
+    test('el cuerpo del Timer.periodic va en try/catch con AppLog '
+        'y la renovación queda dentro', () {
+      final c = cuerpo('Future<SyncMotivoNoCorrio?> _conLock(', 4200);
+      final iTimer = c.indexOf('Timer.periodic(');
+      final iTry = c.indexOf('try {', iTimer);
+      final iRenovar = c.indexOf('renovarSyncLock(owner)', iTimer);
+      final iCatch = c.indexOf('} catch (e) {', iRenovar);
+      final iLog = c.indexOf("'sync_latido_fallo'", iCatch);
+      expect(iTimer, isNonNegative);
+      expect(iTry, greaterThan(iTimer));
+      expect(iRenovar, greaterThan(iTry),
+          reason: 'la renovación debe quedar DENTRO del try');
+      expect(iCatch, greaterThan(iRenovar));
+      expect(iLog, greaterThan(iCatch),
+          reason: 'el catch del tick deja AppLog');
+    });
+  });
 }

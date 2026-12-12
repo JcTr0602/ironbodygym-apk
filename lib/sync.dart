@@ -5139,28 +5139,38 @@ class SyncEngine {
     // de control del ciclo (_exigirLockVivo) lo detienen.
     final latido = Timer.periodic(const Duration(seconds: 60),
         (_) async {
-      if (_lockPerdido) return;
-      // 1.37 (137-20): tick de un ciclo ya cerrado (o de
-      // uno anterior): no escribe nada.
-      if (genLatido != _genLatido) return;
-      // 1.32 (F-24): si una purga de datos sensibles
-      // arrancó con este ciclo en vuelo, el ciclo se
-      // detiene en su próximo punto de control
-      // (_exigirLockVivo) en vez de seguir escribiendo
-      // sobre lo que la purga está borrando.
-      if (await _db.purgaEnCursoActiva()) {
+      // 1.50 (A1-15·a): el cuerpo del tick va envuelto — un
+      // lanzamiento de purgaEnCursoActiva/renovarSyncLock era
+      // una excepción de zona periódica sin dueño. Con el
+      // try/catch el fallo queda en AppLog y el latido sigue
+      // su cadencia; el ciclo se juzga en sus puntos de
+      // control de siempre.
+      try {
+        if (_lockPerdido) return;
+        // 1.37 (137-20): tick de un ciclo ya cerrado (o de
+        // uno anterior): no escribe nada.
         if (genLatido != _genLatido) return;
-        _lockPerdido = true;
-        AppLog.error('sync', 'sync_ciclo_abortado_purga',
-            d: 'purga de datos sensibles en curso: '
-                'el ciclo se detiene');
-        return;
-      }
-      if (!await _db.renovarSyncLock(owner)) {
-        if (genLatido != _genLatido) return;
-        _lockPerdido = true;
-        AppLog.error('sync', 'sync_lock_perdido',
-            d: 'el ciclo se detiene: otro proceso tomó el relevo');
+        // 1.32 (F-24): si una purga de datos sensibles
+        // arrancó con este ciclo en vuelo, el ciclo se
+        // detiene en su próximo punto de control
+        // (_exigirLockVivo) en vez de seguir escribiendo
+        // sobre lo que la purga está borrando.
+        if (await _db.purgaEnCursoActiva()) {
+          if (genLatido != _genLatido) return;
+          _lockPerdido = true;
+          AppLog.error('sync', 'sync_ciclo_abortado_purga',
+              d: 'purga de datos sensibles en curso: '
+                  'el ciclo se detiene');
+          return;
+        }
+        if (!await _db.renovarSyncLock(owner)) {
+          if (genLatido != _genLatido) return;
+          _lockPerdido = true;
+          AppLog.error('sync', 'sync_lock_perdido',
+              d: 'el ciclo se detiene: otro proceso tomó el relevo');
+        }
+      } catch (e) {
+        AppLog.error('sync', 'sync_latido_fallo', d: '$e');
       }
     });
     Object? errorFn;
