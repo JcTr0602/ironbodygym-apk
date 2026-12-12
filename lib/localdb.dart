@@ -4316,6 +4316,21 @@ class LocalDb {
     return (r.first['n'] as num?)?.toInt() ?? 0;
   }
 
+  /// 1.49 (A9a-07): conteo por CLAVE con COUNT(*) en SQL,
+  /// sin traer las filas del mes para contarlas en Dart
+  /// (mismo predicado que [visitasDeInvitado]: clave y
+  /// ts >= desde).
+  Future<int> conteoVisitasPorClave(
+      String clave, String desdeIso) async {
+    if (clave.isEmpty) return 0;
+    final d = await db;
+    final r = await d.rawQuery(
+        'SELECT COUNT(*) AS n FROM visitas_invitados '
+        'WHERE clave = ? AND ts >= ?',
+        [clave, desdeIso]);
+    return (r.first['n'] as num?)?.toInt() ?? 0;
+  }
+
   /// 1.49 (A9c-01): los conteos de [conteoVisitasPorInvitado]
   /// para TODA una lista de invitados en UNA consulta agrupada
   /// por id (antes la lista de invitados pagaba una consulta
