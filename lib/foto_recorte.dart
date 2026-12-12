@@ -11,7 +11,9 @@ library;
 
 import 'dart:io';
 import 'dart:math' as math;
-import 'dart:typed_data';
+// (A3d-05: Uint8List llega por foundation; el import de
+// dart:typed_data quedó innecesario al salir los bytes de
+// las firmas de los isolates.)
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
