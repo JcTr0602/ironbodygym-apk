@@ -79,7 +79,13 @@ class _CongelacionesScreenState extends State<CongelacionesScreen> {
   final Set<String> _actuandoIds = {};
   String? _errorRemoto;
   List<CongelacionGestion> _lista = [];
-  final Map<int, String> _phPorCliente = {};
+  // 1.50 (A6c-21 · ADJ-150-11 acotada): el mapa se REEMPLAZA
+  // en cada lectura exitosa (antes solo crecía: un
+  // pagado_hasta desaparecido del espejo se enseñaba de
+  // respaldo toda la sesión). Ante un fallo se conserva el
+  // respaldo, marcado antiguo.
+  Map<int, String> _phPorCliente = {};
+  bool _phRespaldoAntiguo = false;
   // (1.39 corr G9-05 / nº53) contador de secuencia de
   // cargas: una respuesta lenta de una carga vieja ya no
   // pisa el estado que una acción (aprobar/cerrar) acaba
@@ -201,14 +207,25 @@ class _CongelacionesScreenState extends State<CongelacionesScreen> {
       final filas =
           await LocalDb.instance.mirrorPorIds('clientes', ids.toList());
       if (!mounted || seq != _seqCarga) return;
+      // 1.50 (A6c-21): lectura exitosa = mapa NUEVO, sin
+      // claves fantasma de lecturas anteriores.
+      final nuevo = <int, String>{};
+      for (final f in filas) {
+        final id = (f['id'] as num?)?.toInt();
+        final ph = f['pagado_hasta'] as String?;
+        if (id != null && ph != null) nuevo[id] = ph;
+      }
       setState(() {
-        for (final f in filas) {
-          final id = (f['id'] as num?)?.toInt();
-          final ph = f['pagado_hasta'] as String?;
-          if (id != null && ph != null) _phPorCliente[id] = ph;
-        }
+        _phPorCliente = nuevo;
+        _phRespaldoAntiguo = false;
       });
-    } catch (_) {}
+    } catch (_) {
+      // 1.50 (A6c-21): ante el fallo se conserva el respaldo
+      // y se marca antiguo (no se afirma como fresco).
+      if (mounted && seq == _seqCarga) {
+        setState(() => _phRespaldoAntiguo = true);
+      }
+    }
   }
 
   void _snack(String texto,
