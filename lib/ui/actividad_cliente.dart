@@ -194,12 +194,20 @@ class _SeccionActividadAppClientesState
   /// generación de siempre.
   Future<void> _pintarCacheYConsultar(
       int gen, int id, String rangoClave) async {
-    final cache =
-        await _servicio.leerCache(id, rangoClave: rangoClave);
+    // 1.50 (A6c-30): la caché se lee en su PROPIO try — su
+    // fallo ya no se lleva la consulta fresca por delante
+    // (antes un error de disco dejaba el selector sin RPC
+    // y sin mensaje).
+    CacheActividadCliente? cache;
+    try {
+      cache = await _servicio.leerCache(id, rangoClave: rangoClave);
+    } catch (e) {
+      AppLog.error('actividad', 'leer_cache_fallo', d: '$e');
+    }
     if (!mounted || gen != _generacion) return;
     if (cache != null) {
       setState(() {
-        _filas = cache.filas;
+        _filas = cache!.filas;
         _descargadoEn = cache.descargadoEn;
         _desdeCache = true;
       });
