@@ -495,6 +495,9 @@ class _ActualizarAppScreenState extends State<ActualizarAppScreen> {
     );
   }
 
+  /// A4B-15: el sondeo suave en curso (guarda anti-solape).
+  bool _suaveEnCurso = false;
+
   Future<void> _refrescarSuave() async {
     // A4B-15 (1.49): guarda de curso y catch — las
     // lecturas solapadas con disco lento podían pintar
