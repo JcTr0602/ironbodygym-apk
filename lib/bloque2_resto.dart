@@ -42,6 +42,7 @@ library;
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:sqflite/sqflite.dart' show DatabaseException;
 import 'package:uuid/uuid.dart';
 
 import 'auth.dart';
@@ -248,7 +249,16 @@ Future<List<Map<String, dynamic>>> _entregasFusionadas(
             telegramId)
           e,
     ];
-  } catch (_) {}
+  } catch (e) {
+    // 1.50 (A2-22·C, ADJ-150-07): solo la tabla ausente (BD
+    // mínima) equivale a espejo vacío; un fallo real de BD se
+    // PROPAGA — el dinero no se calcula en silencio solo con
+    // el libro local.
+    if (e is! DatabaseException ||
+        !'$e'.toLowerCase().contains('no such table')) {
+      rethrow;
+    }
+  }
   return fusionarEntregasEfectivo(
       locales.map((r) => Map<String, dynamic>.from(r)).toList(), espejo);
 }
@@ -355,7 +365,14 @@ Future<List<int>> entrenadoresConEntregasC1() async {
   List<Map<String, dynamic>> espejo = const [];
   try {
     espejo = await LocalDb.instance.allMirrorEntregas();
-  } catch (_) {}
+  } catch (e) {
+    // 1.50 (A2-22·C, ADJ-150-07): idem _entregasFusionadas —
+    // tabla ausente = espejo vacío; el resto se propaga.
+    if (e is! DatabaseException ||
+        !'$e'.toLowerCase().contains('no such table')) {
+      rethrow;
+    }
+  }
   final fusion = fusionarEntregasEfectivo(
       locales.map((r) => Map<String, dynamic>.from(r)).toList(),
       espejo);
