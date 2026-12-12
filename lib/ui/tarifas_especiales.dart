@@ -81,9 +81,19 @@ class _TarifasScreenState extends State<TarifasScreen> {
       }
       return;
     }
-    final precios = await preciosVigentes();
-    final especiales = await tarifasActivas();
-    final clientes = await LocalDb.instance.allMirror('clientes');
+    // 1.49 (A5e-01): precios y especiales son independientes
+    // y se esperan en paralelo; los nombres se piden SOLO
+    // para los cliente_id de las especiales (mirrorPorIds),
+    // no el espejo entero de clientes.
+    final (precios, especiales) =
+        await (preciosVigentes(), tarifasActivas()).wait;
+    final idsEspeciales = <int>{
+      for (final e in especiales)
+        if ((e['cliente_id'] as num?)?.toInt() != null)
+          (e['cliente_id'] as num).toInt(),
+    };
+    final clientes = await LocalDb.instance
+        .mirrorPorIds('clientes', idsEspeciales.toList());
     final nombres = <int, String>{};
     for (final c in clientes) {
       final id = (c['id'] as num?)?.toInt();
@@ -117,12 +127,26 @@ class _TarifasScreenState extends State<TarifasScreen> {
     // F2G-33: la sección «activas» NO incluye vencidas —
     // las vencidas van en su propia sección, nombrada.
     final hoyLista = hoyHabanaIso();
+    // 1.49 (A5e-04): el estado de revisión de cada tarifa se
+    // calcula UNA vez por build (antes: al separar, otra vez
+    // en el aviso y otra en cada tarjeta, con hoyHabanaIso()
+    // repetido). La separación y las tarjetas leen del mapa.
+    final estadoPorId = <String, String>{
+      for (final e in _especiales)
+        '${e['id']}': estadoRevisionTarifa(e, hoyLista),
+    };
     final vigentesL = _especiales
-        .where((e) => estadoRevisionTarifa(e, hoyLista) != 'vencida')
+        .where((e) => estadoPorId['${e['id']}'] != 'vencida')
         .toList();
     final vencidasL = _especiales
-        .where((e) => estadoRevisionTarifa(e, hoyLista) == 'vencida')
+        .where((e) => estadoPorId['${e['id']}'] == 'vencida')
         .toList();
+    // A5e-03: las secciones se arman una vez por build y el
+    // ListView.builder las pinta perezosamente.
+    final secciones = _seccionesTarifas(
+        vigentesL: vigentesL,
+        vencidasL: vencidasL,
+        estadoPorId: estadoPorId);
     return Scaffold(
       appBar: appBarIron(context, 'Tarifas'),
       body: _cargando
@@ -141,9 +165,33 @@ class _TarifasScreenState extends State<TarifasScreen> {
                 )
               : RefrescoIron(
               onRefresh: _cargar,
-              child: ListView(
+              child: ListView.builder(
                 padding: const EdgeInsets.all(AppEspacio.lg),
-                children: [
+                // 1.49 (A5e-03): construcción perezosa de las
+                // secciones (antes ListView(children:) creaba
+                // precios, aviso y TODAS las tarjetas en el
+                // primer frame). Las secciones se arman en
+                // _seccionesTarifas() con el mismo contenido y
+                // orden; el builder las pinta al hacer scroll.
+                itemCount: secciones.length,
+                itemBuilder: (context, i) => secciones[i],
+              ),
+            ),
+    );
+  }
+
+  /// A5e-03: las secciones de la pantalla, en orden: precios
+  /// estándar, la explicación, la cabecera de especiales con
+  /// su botón, el aviso de revisión, las vigentes y las
+  /// vencidas. El mismo contenido que pintaba el
+  /// ListView(children:) anterior.
+  List<Widget> _seccionesTarifas({
+    required List<Map<String, dynamic>> vigentesL,
+    required List<Map<String, dynamic>> vencidasL,
+    required Map<String, String> estadoPorId,
+  }) {
+    return [
+
                   const Text('Precios estándar', style: AppTexto.titulo),
                   const SizedBox(height: 8),
                   // P-GES-02 (1.48): sin literales de reserva —
@@ -175,8 +223,14 @@ class _TarifasScreenState extends State<TarifasScreen> {
                       if (AuthService().isOwner)
                         FilledButton.icon(
                           onPressed: () async {
-                            await mostrarModalTarifaEspecial(context);
-                            _cargar();
+                            // 1.49 (A5e-10): solo se recarga
+                            // si el modal cambió algo (antes
+                            // cancelar también costaba las tres
+                            // lecturas y el repintado completo).
+                            if (await mostrarModalTarifaEspecial(
+                                context)) {
+                              _cargar();
+                            }
                           },
                           icon: const Icon(Icons.add_rounded, size: 18),
                           label: const Text('Nueva'),
@@ -192,15 +246,13 @@ class _TarifasScreenState extends State<TarifasScreen> {
                   // aplicando» de ambas y era falso para las
                   // vencidas.
                   Builder(builder: (_) {
-                    final hoy = hoyHabanaIso();
-                    final vencidas = _especiales
-                        .where((e) =>
-                            estadoRevisionTarifa(e, hoy) == 'vencida')
+                    // A5e-04: los conteos salen del mapa de
+                    // estados de este build, no de recalcular.
+                    final vencidas = estadoPorId.values
+                        .where((e) => e == 'vencida')
                         .length;
-                    final porVencer = _especiales
-                        .where((e) =>
-                            estadoRevisionTarifa(e, hoy) ==
-                            'por_vencer')
+                    final porVencer = estadoPorId.values
+                        .where((e) => e == 'por_vencer')
                         .length;
                     if (vencidas == 0 && porVencer == 0) {
                       return const SizedBox.shrink();
@@ -245,23 +297,27 @@ class _TarifasScreenState extends State<TarifasScreen> {
                   if (vigentesL.isEmpty)
                     const Text('Ninguna tarifa especial activa.',
                         style: AppTexto.secundario),
-                  for (final e in vigentesL) _tarjetaEspecial(e),
+                  for (final e in vigentesL)
+                    _tarjetaEspecial(e,
+                        estadoRevision: estadoPorId['${e['id']}']!),
+
                   if (vencidasL.isNotEmpty) ...[
                     const SizedBox(height: 24),
                     const Text('Vencidas — ya no se aplican',
                         style: AppTexto.titulo),
                     const SizedBox(height: 8),
-                    for (final e in vencidasL) _tarjetaEspecial(e),
+                    for (final e in vencidasL)
+                    _tarjetaEspecial(e,
+                        estadoRevision: estadoPorId['${e['id']}']!),
+
                   ],
-                ],
-              ),
-            ),
-    );
+    ];
   }
 
   /// F2G-33: la tarjeta de una tarifa especial (la pintan
   /// las dos secciones: vigentes y vencidas).
-  Widget _tarjetaEspecial(Map<String, dynamic> e) {
+  Widget _tarjetaEspecial(Map<String, dynamic> e,
+      {required String estadoRevision}) {
     return Card(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
@@ -290,7 +346,9 @@ class _TarifasScreenState extends State<TarifasScreen> {
                                 // en el periodo de ESTA tarjeta —
                                 // antes siempre abría en 'mensual'
                                 // y guardar sobrescribía la mensual.
-                                await mostrarModalTarifaEspecial(
+                                // A5e-10: recargar solo si
+                                // hubo cambio.
+                                if (await mostrarModalTarifaEspecial(
                                   context,
                                   clienteId:
                                       (e['cliente_id'] as num?)?.toInt(),
@@ -298,14 +356,16 @@ class _TarifasScreenState extends State<TarifasScreen> {
                                       (e['cliente_id'] as num?)?.toInt()],
                                   periodo:
                                       '${e['periodo'] ?? 'mensual'}',
-                                );
-                                _cargar();
+                                )) {
+                                  _cargar();
+                                }
                               }
                             : null,
                       ),
                       Builder(builder: (_) {
-                        final est = estadoRevisionTarifa(
-                            e, hoyHabanaIso());
+                        // A5e-04: el estado calculado una vez
+                        // por build (llega por parámetro).
+                        final est = estadoRevision;
                         if (est != 'vencida' && est != 'por_vencer') {
                           return const SizedBox.shrink();
                         }
@@ -403,6 +463,8 @@ class _DialogoElegirClientesTarifaState
   // 1.36 H-B3 (136-845): la lista se carga DENTRO del
   // diálogo ya abierto.
   List<Map<String, dynamic>> _todos = const [];
+  // A5e-02: nombres en minúscula, paralelos a _todos.
+  List<String> _nombresMin = const [];
   bool _cargando = true;
 
   @override
@@ -413,6 +475,13 @@ class _DialogoElegirClientesTarifaState
       if (!mounted) return;
       setState(() {
         _todos = todos;
+        // 1.49 (A5e-02): el índice de nombres en minúscula se
+        // precalcula al cargar (antes cada tecla re-bajaba el
+        // nombre de TODOS los clientes para filtrar).
+        _nombresMin = [
+          for (final c in todos)
+            '${c['nombre'] ?? ''}'.toLowerCase(),
+        ];
         _cargando = false;
       });
     }();
@@ -429,10 +498,10 @@ class _DialogoElegirClientesTarifaState
     final q = _filtro.text.trim().toLowerCase();
     final visibles = q.isEmpty
         ? _todos
-        : _todos
-            .where((c) =>
-                '${c['nombre'] ?? ''}'.toLowerCase().contains(q))
-            .toList();
+        : [
+            for (var i = 0; i < _todos.length; i++)
+              if (_nombresMin[i].contains(q)) _todos[i],
+          ];
     return DialogoApp(
       titulo: 'Elegir clientes',
       iconoTitulo: Icons.group_rounded,
@@ -462,10 +531,13 @@ class _DialogoElegirClientesTarifaState
                           icono: Icons.search_off_rounded,
                           titulo: 'Sin resultados para ese nombre.',
                         )
-                      : ListView(
-                          children: [
-                            for (final c in visibles)
-                              CheckboxListTile(
+                      : ListView.builder(
+                          // A5e-02: perezoso, como el resto de
+                          // listas de la oleada.
+                          itemCount: visibles.length,
+                          itemBuilder: (context, i) {
+                            final c = visibles[i];
+                            return CheckboxListTile(
                                 dense: true,
                                 title: Text('${c['nombre'] ?? ''}'),
                                 subtitle: (c['id'] as num?)?.toInt() ==
@@ -488,8 +560,8 @@ class _DialogoElegirClientesTarifaState
                                             _elegidos.remove(id);
                                           }
                                         }),
-                              ),
-                          ],
+                              );
+                          },
                         ),
             ),
           ],
@@ -658,7 +730,12 @@ Future<bool> _formularioTarifa(
 /// error o null si los datos valen. Las fechas llegan en ISO
 /// (aaaa-mm-dd) desde el CampoFecha de la casa: el mensaje
 /// nunca pide un formato de máquina (G09-2).
-String? errorValidacionTarifaEspecial({
+// 1.49 (A5e-07): núcleo de validación ÚNICO del formulario
+// de tarifa especial: cada chequeo produce a la vez el
+// MENSAJE (para errorValidacionTarifaEspecial) y el CAMPO
+// culpable (para campoErrorTarifaEspecial) — antes las dos
+// funciones repetían la cadena de chequeos y podían derivar.
+({String? campo, String? mensaje}) _chequeoTarifaEspecial({
   required String nombre,
   required String efectivo,
   required String transfer,
@@ -669,40 +746,84 @@ String? errorValidacionTarifaEspecial({
   final ef = _parseMonto(efectivo);
   final tr = _parseMonto(transfer);
   if (nombre.trim().isEmpty) {
-    return 'Falta el nombre de la tarifa.';
+    return (
+      campo: 'nombre',
+      mensaje: 'Falta el nombre de la tarifa.'
+    );
   } else if (_montoIlegible(efectivo)) {
     // 1.39 (G2-04): un monto escrito que no se entiende NO se
     // guarda como «sin especial» en silencio (eso borraba la
     // tarifa buena al editar): es error visible.
-    return 'El monto en efectivo no se entiende: escribe el '
-        'número (ej. 1.500) o déjalo vacío.';
+    return (
+      campo: 'montos',
+      mensaje: 'El monto en efectivo no se entiende: escribe el '
+          'número (ej. 1.500) o déjalo vacío.'
+    );
   } else if (_montoIlegible(transfer)) {
-    return 'El monto por transferencia no se entiende: '
-        'escribe el número (ej. 1.500) o déjalo vacío.';
+    return (
+      campo: 'montos',
+      mensaje: 'El monto por transferencia no se entiende: '
+          'escribe el número (ej. 1.500) o déjalo vacío.'
+    );
   } else if (ef == null && tr == null) {
-    return 'Pon al menos un monto (efectivo o transferencia).';
+    return (
+      campo: 'montos',
+      mensaje: 'Pon al menos un monto (efectivo o transferencia).'
+    );
   } else if ((ef != null && ef <= 0) || (tr != null && tr <= 0)) {
-    return 'Los montos deben ser mayores que 0.';
+    return (
+      campo: 'montos',
+      mensaje: 'Los montos deben ser mayores que 0.'
+    );
   } else if (motivo.trim().isEmpty) {
-    return 'Falta el motivo (es obligatorio y queda en el historial).';
+    return (
+      campo: 'motivo',
+      mensaje:
+          'Falta el motivo (es obligatorio y queda en el historial).'
+    );
   } else if (DateTime.tryParse(desde.trim()) == null) {
-    return 'Elige la fecha desde la que rige la tarifa.';
+    return (
+      campo: 'desde',
+      mensaje: 'Elige la fecha desde la que rige la tarifa.'
+    );
   } else if (hasta.trim().isNotEmpty &&
       DateTime.tryParse(hasta.trim()) == null) {
-    return 'La fecha de fin no es válida; elígela de nuevo.';
+    return (
+      campo: 'hasta',
+      mensaje: 'La fecha de fin no es válida; elígela de nuevo.'
+    );
   } else if (hasta.trim().isNotEmpty &&
       hasta.trim().compareTo(desde.trim()) < 0) {
-    return 'Vigente hasta no puede ser antes que vigente desde.';
+    return (
+      campo: 'hasta',
+      mensaje: 'Vigente hasta no puede ser antes que vigente desde.'
+    );
   }
-  return null;
+  return (campo: null, mensaje: null);
 }
 
+String? errorValidacionTarifaEspecial({
+  required String nombre,
+  required String efectivo,
+  required String transfer,
+  required String desde,
+  required String hasta,
+  required String motivo,
+}) =>
+    _chequeoTarifaEspecial(
+      nombre: nombre,
+      efectivo: efectivo,
+      transfer: transfer,
+      desde: desde,
+      hasta: hasta,
+      motivo: motivo,
+    ).mensaje;
+
 /// 1.36 H-B3 (136-839): el CAMPO culpable de la validación
-/// ('nombre' | 'montos' | 'motivo' | 'desde' | 'hasta'),
-/// con el mismo orden de chequeos que
-/// errorValidacionTarifaEspecial — el diálogo pinta el
-/// errorText en ese campo en vez de un texto suelto al
-/// final del formulario. PURO.
+/// ('nombre' | 'montos' | 'motivo' | 'desde' | 'hasta') —
+/// el diálogo pinta el errorText en ese campo en vez de un
+/// texto suelto al final del formulario. PURO. Sale del
+/// mismo núcleo que el mensaje (A5e-07).
 String? campoErrorTarifaEspecial({
   required String nombre,
   required String efectivo,
@@ -710,28 +831,15 @@ String? campoErrorTarifaEspecial({
   required String desde,
   required String hasta,
   required String motivo,
-}) {
-  final ef = _parseMonto(efectivo);
-  final tr = _parseMonto(transfer);
-  if (nombre.trim().isEmpty) return 'nombre';
-  // 1.39 (G2-04): monto ilegible = campo 'montos', como el
-  // resto de errores de monto.
-  if (_montoIlegible(efectivo) || _montoIlegible(transfer)) {
-    return 'montos';
-  }
-  if (ef == null && tr == null) return 'montos';
-  if ((ef != null && ef <= 0) || (tr != null && tr <= 0)) {
-    return 'montos';
-  }
-  if (motivo.trim().isEmpty) return 'motivo';
-  if (DateTime.tryParse(desde.trim()) == null) return 'desde';
-  if (hasta.trim().isNotEmpty &&
-      (DateTime.tryParse(hasta.trim()) == null ||
-          hasta.trim().compareTo(desde.trim()) < 0)) {
-    return 'hasta';
-  }
-  return null;
-}
+}) =>
+    _chequeoTarifaEspecial(
+      nombre: nombre,
+      efectivo: efectivo,
+      transfer: transfer,
+      desde: desde,
+      hasta: hasta,
+      motivo: motivo,
+    ).campo;
 
 /// ISO (aaaa-mm-dd) de una fecha elegida con CampoFecha: el
 /// formato que viaja en el payload de la tarifa, sin que el
@@ -954,14 +1062,11 @@ class _DialogoFormularioTarifaState
     }
   }
 
-  @override
-  Widget build(BuildContext context) {
-    return DialogoApp(
-      titulo: _activaPrevia != null
-          ? 'Editar tarifa especial'
-          : 'Nueva tarifa especial',
-      iconoTitulo: Icons.local_offer_rounded,
-      contenido: IgnorePointer(
+  /// 1.49 (A5e-09): los campos del formulario, fuera del
+  /// build (que queda como cáscara: título, campos y
+  /// acciones). El mismo contenido y orden.
+  Widget _campos(BuildContext context) {
+    return IgnorePointer(
         // 1.36 H-B3 (136-845): campos inertes mientras la
         // previa del periodo carga.
           ignoring: _cargandoPrevia,
@@ -1062,16 +1167,14 @@ class _DialogoFormularioTarifaState
             ],
           ],
           ),
-        ),
-      acciones: [
-        if (_activaPrevia != null && !_esMulti)
-          TextButton(
-              // 1.39 (G2-05): Revocar nace bloqueado mientras la
-              // previa carga, si su carga falló o si ya hay una
-              // revocación en curso.
-              onPressed: _accionesBloqueadas
-                  ? null
-                  : () async {
+        );
+  }
+
+  /// 1.49 (A5e-09): la revocación del formulario, fuera del
+  /// build: pide el motivo, revoca, sube la op y cierra con
+  /// revocada=true. La misma secuencia del botón Revocar.
+  Future<void> _revocar() async {
+
                       // 1.39 (G2-05): guarda anti-doble-toque y
                       // try/catch — antes un doble toque revocaba
                       // dos veces y un fallo lanzaba sin aviso.
@@ -1120,20 +1223,14 @@ class _DialogoFormularioTarifaState
                           setState(() => _revocando = false);
                         }
                       }
-                    },
-              child: const Text('Revocar',
-                  style: TextStyle(color: AppColores.error))),
-        TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('Cancelar')),
-        FilledButton(
-            // 1.39 (G2-05): Guardar bloqueado mientras la previa
-            // del periodo carga, si su carga falló o si hay una
-            // revocación en curso (antes se podía guardar con
-            // los valores del periodo anterior).
-            onPressed: _accionesBloqueadas
-                ? null
-                : () {
+                    
+  }
+
+  /// 1.49 (A5e-09): el Guardar del formulario, fuera del
+  /// build: valida ANTES de cerrar (SL-9) y solo entonces
+  /// hace pop con los datos. La misma secuencia.
+  void _guardar() {
+
               // SL-9 (G09-1): validar ANTES de cerrar; si algo
               // falla, el error se pinta dentro y lo tecleado
               // se conserva (antes el pop salía primero y el
@@ -1172,7 +1269,35 @@ class _DialogoFormularioTarifaState
                 return;
               }
               Navigator.pop(context, datos);
-            },
+            
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return DialogoApp(
+      titulo: _activaPrevia != null
+          ? 'Editar tarifa especial'
+          : 'Nueva tarifa especial',
+      iconoTitulo: Icons.local_offer_rounded,
+      contenido: _campos(context),
+      acciones: [
+        if (_activaPrevia != null && !_esMulti)
+          TextButton(
+              // 1.39 (G2-05): Revocar nace bloqueado mientras la
+              // previa carga, si su carga falló o si ya hay una
+              // revocación en curso.
+              onPressed: _accionesBloqueadas ? null : _revocar,
+              child: const Text('Revocar',
+                  style: TextStyle(color: AppColores.error))),
+        TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Cancelar')),
+        FilledButton(
+            // 1.39 (G2-05): Guardar bloqueado mientras la previa
+            // del periodo carga, si su carga falló o si hay una
+            // revocación en curso (antes se podía guardar con
+            // los valores del periodo anterior).
+            onPressed: _accionesBloqueadas ? null : _guardar,
             child: const Text('Guardar')),
       ],
     );
