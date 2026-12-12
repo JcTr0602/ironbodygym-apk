@@ -405,6 +405,18 @@ class _SeccionCobrosScreenState extends State<SeccionCobrosScreen> {
                         'sin valorar (payload ilegible).',
                         style: AppTexto.metadato.copyWith(color: AppColores.error),
                       ),
+                    // DIN2-3-02 (1.49): la valoración con
+                    // tarifa vigente se declara — el total
+                    // de esas ops es el de hoy, no
+                    // necesariamente el cobrado.
+                    if (foto.opsConPrecioVigente > 0)
+                      Text(
+                        '${foto.opsConPrecioVigente} operación(es) en cola '
+                        'valoradas con la tarifa de hoy (su registro no '
+                        'trae el importe cobrado): si la tarifa cambió, '
+                        'su cifra puede diferir de lo cobrado.',
+                        style: AppTexto.metadato.copyWith(color: AppColores.error),
+                      ),
                     for (final m in movs.take(30))
                       ListTile(
                         dense: true,
