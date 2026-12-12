@@ -18,6 +18,38 @@ String haceTextoDuplicado(DateTime? creada, DateTime ahora) {
   return ' (hace $mins min)';
 }
 
+/// 1.49 DIN2-4-03 (a) / DIN2-4-05 (b): huella de duplicado de la
+/// venta de suplemento. Antes solo comparaba suplemento +
+/// cantidad + precio en centavos: dos ventas legítimas iguales
+/// en importe pero a distinto cliente, método o fiado disparaban
+/// el aviso (y una repetida real con otro cliente pasaba por
+/// «distinta» solo en apariencia). La huella completa compara
+/// también cliente, método y fiado contra el payload asentado.
+bool huellaVentaSuplementoCoincide(
+  Map<String, dynamic> payload, {
+  required int suplementoId,
+  required int cantidad,
+  required int precioVentaCentavos,
+  required int? clienteId,
+  required String? metodoPago,
+  required bool esFiado,
+}) {
+  if ((payload['suplemento_id'] as num?)?.toInt() != suplementoId) {
+    return false;
+  }
+  if ((payload['cantidad'] as num?)?.toInt() != cantidad) return false;
+  if ((payload['precio_venta_centavos'] as num?)?.toInt() !=
+      precioVentaCentavos) {
+    return false;
+  }
+  if ((payload['cliente_id'] as num?)?.toInt() != clienteId) return false;
+  final metodoPayload = payload['metodo_pago'] as String?;
+  if (metodoPayload != metodoPago) return false;
+  final fiadoPayload = payload['es_fiado'];
+  final fiado = fiadoPayload == 1 || fiadoPayload == true;
+  return fiado == esFiado;
+}
+
 /// T16 (1.20): si en la cola hay una operación casi
 /// idéntica de hace pocos minutos, avisa y pide confirmar
 /// antes de registrar otra igual. Devuelve true si se

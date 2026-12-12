@@ -12583,6 +12583,27 @@ class LocalDb {
         retenerHastaIso: retenerHastaIso);
   }
 
+  /// 1.49 DIN2-4-17 (a): sustituye el payload de una op que
+  /// sigue PENDIENTE en la cola (mismo op_uuid). Para el
+  /// reintento corregido de un alta: queueOp es idempotente por
+  /// uuid y conservaría el PRIMER payload, así que la corrección
+  /// del dueño (precio/stock tras fallar la foto) nunca llegaba.
+  /// Solo toca ops 'pendiente': una op ya enviada/aplicada no se
+  /// reescribe jamás. Devuelve true si reemplazó.
+  Future<bool> reemplazarPayloadOpPendiente({
+    required String opUuid,
+    required Map<String, dynamic> payload,
+  }) async {
+    final d = await db;
+    final n = await d.update(
+      'ops_queue',
+      {'payload': jsonEncode(payload)},
+      where: 'op_uuid = ? AND estado = ?',
+      whereArgs: [opUuid, 'pendiente'],
+    );
+    return n > 0;
+  }
+
   /// Ajuste Argón 1.28 (hallazgo #1): núcleo con ejecutor
   /// EXPLÍCITO de [queueOp]. Dentro de una transacción se
   /// llama a esta forma: el núcleo no conoce el getter [db]

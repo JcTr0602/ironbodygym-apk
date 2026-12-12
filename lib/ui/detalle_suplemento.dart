@@ -283,6 +283,22 @@ class _DialogoVentaRapidaState extends State<_DialogoVentaRapida> {
           _clienteId = null;
           _clienteNombre = '';
         }
+        // 1.49 DIN2-4-06 (b): el preseleccionado también se
+        // revalida contra la vista PROTEGIDA (el toque en la
+        // lista sí bloquea protegidos; la preselección no lo
+        // hacía y la venta a un protegido rebotaba en el
+        // servidor tras descontar stock local).
+        if (_clienteId != null) {
+          final preseleccionado = _clientes
+              .where(
+                  (c) => (c['id'] as num?)?.toInt() == _clienteId)
+              .firstOrNull;
+          if (preseleccionado != null &&
+              esVistaProtegida(preseleccionado)) {
+            _clienteId = null;
+            _clienteNombre = '';
+          }
+        }
         _cargandoDatos = false;
         _errorCargaDatos = null;
       });
@@ -339,14 +355,20 @@ class _DialogoVentaRapidaState extends State<_DialogoVentaRapida> {
     final sidPre = (widget.sup['id'] as num?)?.toInt();
     if (sidPre != null) {
       final centavosUnit = (_precioVenta! * 100).round();
+      final fiadoRapida =
+          _esFiado && _conCliente && _monedaSup == 'CUP';
       final sigue = await confirmarSiPareceDuplicado(
         context,
         tipo: 'venta_suplemento',
-        coincide: (p) =>
-            (p['suplemento_id'] as num?)?.toInt() == sidPre &&
-            (p['cantidad'] as num?)?.toInt() == _cantidad &&
-            (p['precio_venta_centavos'] as num?)?.toInt() ==
-                centavosUnit,
+        coincide: (p) => huellaVentaSuplementoCoincide(
+          p,
+          suplementoId: sidPre,
+          cantidad: _cantidad,
+          precioVentaCentavos: centavosUnit,
+          clienteId: _conCliente ? _clienteId : null,
+          metodoPago: fiadoRapida ? null : _metodoPago,
+          esFiado: fiadoRapida,
+        ),
         descripcion:
             'una venta de ${widget.sup['nombre']} x$_cantidad',
       );
@@ -1156,8 +1178,16 @@ class _DetalleSuplementoScreenState
   @override
   void didUpdateWidget(covariant DetalleSuplementoScreen oldWidget) {
     super.didUpdateWidget(oldWidget);
+    // 1.49 DIN2-4-12 (b): la foto también se rehace si cambió el
+    // PRECIO o la MONEDA (antes solo id/stock/foto: un widget
+    // reciclado con precio nuevo vendía con el viejo).
     if (oldWidget.suplemento['id'] != widget.suplemento['id'] ||
         oldWidget.suplemento['stock'] != widget.suplemento['stock'] ||
+        oldWidget.suplemento['precio_oficial'] !=
+            widget.suplemento['precio_oficial'] ||
+        oldWidget.suplemento['precio'] != widget.suplemento['precio'] ||
+        oldWidget.suplemento['moneda'] !=
+            widget.suplemento['moneda'] ||
         oldWidget.suplemento['foto_local'] !=
             widget.suplemento['foto_local'] ||
         oldWidget.suplemento['foto_storage'] !=
@@ -1759,6 +1789,9 @@ Future<bool> _ajustarStock(BuildContext context,
       nuevoStock: nuevo,
       motivo: motivo,
       nota: notaTexto,
+      // DIN2-4-13 (b): el conteo confirmado es el esperado; si
+      // el stock se movió entretanto, el servicio rebota.
+      stockEsperado: stockActual,
     );
     if (context.mounted) {
       mostrarSnack(
@@ -2095,8 +2128,17 @@ Future<CuentasCascada> cuentasCascadaSuplemento(int suplementoId) async {
 /// PURO (1.30, Oleada 4, §5.3 punto 2): la frase de cuentas de
 /// la confirmación, en lenguaje llano. Sin nada que se vaya,
 /// cadena vacía.
-String textoCuentasCascada(CuentasCascada c) {
+String textoCuentasCascada(CuentasCascada c,
+    {int stockDirecto = 0, double? valorStock}) {
   final partes = <String>[];
+  // 1.49 DIN2-4-21 (b): el stock DIRECTO del producto y su valor
+  // también se van al eliminar — la confirmación lo omite era
+  // justo el inventario principal.
+  if (stockDirecto > 0) {
+    partes.add('$stockDirecto '
+        '${stockDirecto == 1 ? 'unidad' : 'unidades'} en stock'
+        '${valorStock != null ? ' (valor ≈ ${valorStock.toStringAsFixed(2)})' : ''}');
+  }
   if (c.pomos > 0) {
     partes.add('${c.pomos} ${c.pomos == 1 ? 'pomo' : 'pomos'} '
         'con ${c.dosis} dosis en total');
@@ -2118,8 +2160,10 @@ String textoCuentasCascada(CuentasCascada c) {
 
 /// PURO: el mensaje completo de la confirmación de eliminar
 /// (la pregunta de siempre + las cuentas de lo que se va).
-String mensajeConfirmacionCascada(String nombre, CuentasCascada c) {
-  final cuentas = textoCuentasCascada(c);
+String mensajeConfirmacionCascada(String nombre, CuentasCascada c,
+    {int stockDirecto = 0, double? valorStock}) {
+  final cuentas =
+      textoCuentasCascada(c, stockDirecto: stockDirecto, valorStock: valorStock);
   return '¿Eliminar "$nombre" del catálogo? '
       'Esta acción no se puede deshacer.'
       '${cuentas.isEmpty ? '' : '\n\n$cuentas'}';
@@ -2268,7 +2312,12 @@ Future<void> _eliminarSuplemento(
   final ok = await DialogoApp.confirmar(
     context,
     titulo: 'Eliminar suplemento',
-    mensaje: mensajeConfirmacionCascada(nombre, cuentas),
+    mensaje: mensajeConfirmacionCascada(nombre, cuentas,
+        stockDirecto: (s['stock'] as num?)?.toInt() ?? 0,
+        valorStock: ((s['stock'] as num?)?.toInt() ?? 0) > 0
+            ? ((s['stock'] as num?)!.toDouble() *
+                (precioVisibleSuplemento(s).precio ?? 0))
+            : null),
     aceptar: 'Eliminar',
   );
   if (ok != true || !context.mounted) return;

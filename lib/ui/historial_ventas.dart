@@ -53,12 +53,13 @@ import '../app_log.dart';
       continue;
     }
     if (esVentaAnulada(v)) continue;
-    final cidVenta = (v['cliente_id'] as num?)?.toInt() ??
-        (v['fiado_cliente_id'] as num?)?.toInt();
-    final clienteVenta =
-        cidVenta != null ? clientesPorId[cidVenta] : null;
-    if (clienteVenta != null &&
-        esVistaProtegida(clienteVenta, esDueno: esDueno)) {
+    // 1.49 DIN2-4-22 (c): UN solo criterio de protección en la
+    // pantalla — el de la fila (P-GES-57, ventaHistorialProtegida:
+    // marca de la venta, ficha en el mapa o AUSENTE = protegido
+    // para el no-dueño). Antes los totales solo excluían si el
+    // cliente estaba en el mapa: el ausente sumaba y el
+    // entrenador infería el importe protegido por el total.
+    if (ventaHistorialProtegida(v, clientesPorId, esDueno: esDueno)) {
       continue;
     }
     final precio = (v['precio'] as num?)?.toDouble() ?? 0;
@@ -377,6 +378,48 @@ class _HistorialVentasScreenState
   Future<void> _cargarDatos() async {
     final todas =
         await LocalDb.instance.allMirror('ventas_suplementos');
+    // 1.49 DIN2-4-19 (c): espejo + COLA, como ya hace Servicios.
+    // Las ventas offline (op venta_suplemento aún pendiente /
+    // enviada / en error) se componen como filas sintéticas
+    // marcadas `pendiente_sync`: antes eran invisibles en «Mis
+    // ventas» y sus totales hasta sincronizar, con riesgo de
+    // que el vendedor repitiera la venta creyendo que no quedó.
+    try {
+      final uuidsEspejo = <String>{
+        for (final v in todas)
+          if ('${v['op_uuid'] ?? ''}'.isNotEmpty) '${v['op_uuid']}',
+      };
+      final ops = await LocalDb.instance.pendingOpsLectura();
+      for (final op in ops) {
+        if ('${op['tipo']}' != 'venta_suplemento') continue;
+        final uuid = '${op['op_uuid'] ?? ''}';
+        if (uuid.isNotEmpty && uuidsEspejo.contains(uuid)) continue;
+        try {
+          final p = jsonDecode('${op['payload']}')
+              as Map<String, dynamic>;
+          todas.add({
+            'op_uuid': uuid,
+            'pendiente_sync': 1,
+            'suplemento_id': p['suplemento_id'],
+            'cantidad': p['cantidad'],
+            'precio': p['precio'],
+            'precio_oficial': p['precio_oficial'],
+            'moneda': p['moneda'],
+            'fecha': p['fecha'] ?? op['creada_ts'],
+            'comprador_nombre': p['comprador_nombre'],
+            'cliente_id': p['cliente_id'],
+            'es_fiado': p['es_fiado'],
+            'metodo_pago': p['metodo_pago'],
+            'vendedor_id': op['telegram_id'],
+            'registrado_por': op['telegram_id'],
+          });
+        } catch (_) {
+          // Payload ilegible: no se inventa la fila.
+        }
+      }
+    } catch (_) {
+      // Sin cola legible, el historial es el espejo de siempre.
+    }
     // v1.2.1: el entrenador solo ve su propio historial.
     // Fix auditoría Gemini: fallar cerrado — si tid es null, lista vacía.
     final tid = AuthService().telegramId;
@@ -485,13 +528,29 @@ class _HistorialVentasScreenState
   }
 
   Future<void> _anular(Map<String, dynamic> v) async {
+    // 1.49 DIN2-4-21 (c): la confirmación ya no es genérica —
+    // nombra los efectos colaterales de ESTA venta (fiado,
+    // promo, inscripción) para que el dueño decida sabiendo
+    // qué más debe revisar al anular.
+    final avisos = <String>[
+      'Se anulará esta venta y se restaurará el stock.',
+      if (v['es_fiado'] == 1 || v['es_fiado'] == true)
+        'Era una venta FIADA: la deuda del cliente también '
+            'deja de existir.',
+      if (ventaConPromo(v))
+        'Aplicó la promo de 1 mes gratis: revisa la '
+            'mensualidad del cliente tras anular.',
+      if ((v['via_inscripcion'] as num?)?.toInt() == 1 ||
+          v['via_inscripcion'] == true)
+        'Vino de una inscripción: revisa también el asiento '
+            'de esa inscripción.',
+    ];
     final ok = await DialogoApp.confirmar(
       context,
       titulo: 'Anular venta',
       icono: Icons.undo_rounded,
       peligro: true,
-      mensaje: 'Se anulará esta venta y se restaurará el stock. '
-          '¿Continuar?',
+      mensaje: '${avisos.join(' ')} ¿Continuar?',
       aceptar: 'Anular venta',
     );
     if (!ok) return;
@@ -499,8 +558,13 @@ class _HistorialVentasScreenState
     // función (antes solo el botón se ocultaba): un doble toque
     // o una lista sin refrescar encolaba DOS anulaciones de la
     // misma venta.
-    final encolada =
-        await encolarAnulacionVenta((v['id'] as num).toInt());
+    // 1.49 DIN2-4-24 (c): lectura tolerante del id (patrón
+    // D-05 del archivo): un flag/id como bool no revienta la
+    // anulación con un cast duro.
+    final idAnular = (v['id'] as num?)?.toInt() ??
+        int.tryParse('${v['id'] ?? ''}');
+    if (idAnular == null) return;
+    final encolada = await encolarAnulacionVenta(idAnular);
     if (!mounted) return;
     if (!encolada) {
       mostrarSnack(context,
@@ -801,7 +865,11 @@ class _HistorialVentasScreenState
     final nombreProd =
         '${prod?['nombre'] ?? 'Producto sin nombre'}';
     final precio = (v['precio'] as num?)?.toDouble() ?? 0;
-    final oficial =
+    // 1.49 DIN2-4-23 (c): el chip «precio diferente» compara
+    // contra el oficial ASENTADO en la propia venta, no contra
+    // el oficial ACTUAL del producto — tras una subida de
+    // precio, todas las ventas viejas salían marcadas.
+    final oficial = (v['precio_oficial'] as num?)?.toDouble() ??
         (prod?['precio_oficial'] as num?)?.toDouble();
     final difiere = oficial != null &&
         (precio - oficial).abs() > 0.009;
@@ -881,6 +949,7 @@ class _HistorialVentasScreenState
                 // anulación ya en cola el botón sobra.
                 if (AuthService().isOwner &&
                     !anuladaAplicada &&
+                    v['pendiente_sync'] != 1 &&
                     !_anuladasPendientes.contains(idVenta))
                   IconButton(
                     icon: const Icon(Icons.undo_rounded,
@@ -926,6 +995,12 @@ class _HistorialVentasScreenState
                         significado: SignificadoChip.alerta),
                 ],
               ),
+            ],
+            if (v['pendiente_sync'] == 1) ...[
+              const SizedBox(height: 4),
+              const ChipEstado.semantico(
+                  texto: 'Pendiente de sincronizar',
+                  significado: SignificadoChip.alerta),
             ],
             if (_anuladasPendientes.contains(idVenta)) ...[
               const SizedBox(height: 4),
@@ -1082,6 +1157,16 @@ class _HistorialVentasScreenState
   /// Detalle expandido de una venta con inscripción: dos bloques,
   /// "Cliente" (del espejo local si ya sincronizó) y "Venta".
   Future<void> _detalle(Map<String, dynamic> v) async {
+    // 1.49 DIN2-4-22 (c): el detalle aplica el MISMO criterio
+    // de protección que la fila y los totales — antes pintaba
+    // precio/total sin guarda y el importe protegido se leía
+    // abriendo el detalle.
+    if (ventaHistorialProtegida(v, _clientes,
+        esDueno: AuthService().isOwner)) {
+      mostrarSnack(context, 'Venta de un cliente protegido.',
+          significado: SignificadoChip.alerta);
+      return;
+    }
     // D-10 (1.21): el cliente sale del mapa ya cargado en el
     // estado; antes se releía el espejo entero por un id.
     final cid = (v['cliente_id'] as num?)?.toInt();

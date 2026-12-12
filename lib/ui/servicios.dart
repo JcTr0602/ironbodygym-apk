@@ -580,12 +580,23 @@ class _ServiciosScreenState extends State<ServiciosScreen> {
             parseIdClienteServicio(v['cliente_id'])!,
       };
       if (idsClientesVentas.isNotEmpty) {
+        final filasClientes = await LocalDb.instance
+            .mirrorPorIds('clientes', idsClientesVentas.toList());
+        final devueltos = <int>{
+          for (final c in filasClientes)
+            if ((c['id'] as num?)?.toInt() != null)
+              (c['id'] as num).toInt(),
+        };
         protegidosVentasIds = <int>{
-          for (final c in await LocalDb.instance.mirrorPorIds(
-              'clientes', idsClientesVentas.toList()))
+          for (final c in filasClientes)
             if (clienteEstaProtegido(c) &&
                 (c['id'] as num?)?.toInt() != null)
               (c['id'] as num).toInt(),
+          // 1.49 DIN2-4-12 (c): el cliente que el espejo NO
+          // devuelve entra como protegido (falla CERRADA, el
+          // criterio de P-GES-57): antes el ausente no entraba
+          // en el set y su importe se fugaba en «Ventas de hoy».
+          ...idsClientesVentas.difference(devueltos),
         };
       }
     }
@@ -672,6 +683,35 @@ class _ServiciosScreenState extends State<ServiciosScreen> {
         if (tipo == 'dosis_sin_agua' || tipo == 'dosis_con_agua') {
           dosis30 += (v['cantidad'] as num?)?.toInt() ?? 1;
         }
+      }
+      // 1.49 DIN2-4-14 (c): las ventas de dosis aún EN COLA de
+      // este pomo también cuentan en el ritmo de 30 días — solo
+      // con el espejo, días offline la autonomía salía
+      // sobreestimada y el dueño retrasaba el relleno.
+      final uuidsEspejoDesglose = <String>{
+        for (final v in ventas)
+          if ('${v['op_uuid'] ?? ''}'.isNotEmpty) '${v['op_uuid']}',
+      };
+      for (final op in ops) {
+        if ('${op['tipo']}' != 'venta_servicio') continue;
+        final uuid = '${op['op_uuid'] ?? ''}';
+        if (uuid.isNotEmpty && uuidsEspejoDesglose.contains(uuid)) {
+          continue;
+        }
+        try {
+          final p = jsonDecode(op['payload'] as String);
+          if (p is! Map) continue;
+          if ((p['pomo_id'] as num?)?.toInt() != pid) continue;
+          if (p['casa'] == true) continue;
+          final tipo = '${p['tipo'] ?? ''}';
+          if (tipo != 'dosis_sin_agua' && tipo != 'dosis_con_agua') {
+            continue;
+          }
+          final f = fechaNegocioHabana(
+              '${p['fecha'] ?? op['creada_ts'] ?? ''}');
+          if (f.isEmpty || f.compareTo(desdeIso) < 0) continue;
+          dosis30 += (p['cantidad'] as num?)?.toInt() ?? 1;
+        } catch (_) {}
       }
       autoDias = autonomiaPomoDias(
         saldo: (pomoFila['saldo_local'] as num?)?.toInt() ?? 0,
@@ -818,13 +858,20 @@ class _ServiciosScreenState extends State<ServiciosScreen> {
   Map<String, dynamic>? _pomoPrincipalPropio(
       Map<String, dynamic> pomo) {
     final sup = (pomo['suplemento_id'] as num?)?.toInt();
+    // 1.49 DIN2-4-06 (c): el nombre promete «principal» — se
+    // busca primero el pomo propio marcado es_principal == 1
+    // (como ya hacía pomoSeleccionadoEntre); solo si ninguno lo
+    // está (espejo legado sin la marca) se cae al primero propio
+    // del mismo suplemento, que era el comportamiento anterior.
+    Map<String, dynamic>? primeroPropio;
     for (final l in _misPomos) {
       if ((l['titular_tid'] as int?) == _miTid &&
           (l['suplemento_id'] as num?)?.toInt() == sup) {
-        return l;
+        if ((l['es_principal'] as num?)?.toInt() == 1) return l;
+        primeroPropio ??= l;
       }
     }
-    return null;
+    return primeroPropio;
   }
 
   void _aviso(String msg, {bool error = false}) {
@@ -958,8 +1005,12 @@ class _ServiciosScreenState extends State<ServiciosScreen> {
         personas: _personas,
         miTid: _miTid,
         esDueno: _esDueno,
-        comisionInicial:
-            (_precios?.comision ?? 50).toStringAsFixed(0),
+        // 1.49 DIN2-4-07 (c): la precarga editable ya no redondea
+        // la comisión vigente a entero (toStringAsFixed(0)
+        // subía 50.5 a 51 en silencio); los decimales viajan.
+        comisionInicial: ((_precios?.comision ?? 50) % 1 == 0)
+            ? (_precios?.comision ?? 50).toStringAsFixed(0)
+            : (_precios?.comision ?? 50).toStringAsFixed(2),
         alElegirCliente: _elegirCliente,
         clienteInicial: widget.clientePreseleccionado,
       ),
@@ -4057,10 +4108,18 @@ class _DialogoVentaServicioState extends State<_DialogoVentaServicio> {
               Text('$cantidad',
                   style: AppTexto.titulo),
               IconButton(
+                // 1.49 DIN2-4-04 (c): la dosis CON agua consume
+                // un pomo de agua por dosis — su stepper topa
+                // también por el agua común disponible, no solo
+                // por dosis (antes se elegía de más y el registro
+                // lanzaba «Sin pomos de agua» al confirmar).
                 onPressed: cantidad <
                         (tipo == 'agua_suelta'
                             ? _aguaSaldo
-                            : topeCantidad)
+                            : tipo == 'dosis_con_agua' &&
+                                    _aguaSaldo < topeCantidad
+                                ? _aguaSaldo
+                                : topeCantidad)
                     ? () => setState(() => cantidad++)
                     : null,
                 icon: const Icon(Icons.add_circle_outline_rounded),

@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:developer' as developer;
 
 import 'package:sqflite/sqflite.dart' show DatabaseExecutor;
 import 'package:uuid/uuid.dart';
@@ -592,8 +593,22 @@ bool pareceDuplicadaVentaMultiple(
 Map<String, dynamic> _payloadDeOp(Map<String, dynamic> op) {
   try {
     final p = jsonDecode(op['payload'] as String);
-    return p is Map<String, dynamic> ? p : <String, dynamic>{};
-  } catch (_) {
+    if (p is Map<String, dynamic>) return p;
+    // 1.49 DIN2-4-26 (b): un payload ilegible ya no se traga en
+    // silencio como «1 unidad a 0» en los cuadres: queda
+    // bitácora con la identidad de la op para poder rastrearla.
+    developer.log(
+      'payload de op ilegible (no es un mapa JSON)',
+      name: 'servicios.payloadDeOp',
+      error: 'op_uuid=${op['op_uuid']} tipo=${op['tipo']}',
+    );
+    return <String, dynamic>{};
+  } catch (e) {
+    developer.log(
+      'payload de op ilegible (JSON no decodifica)',
+      name: 'servicios.payloadDeOp',
+      error: 'op_uuid=${op['op_uuid']} tipo=${op['tipo']}: $e',
+    );
     return <String, dynamic>{};
   }
 }
@@ -1451,6 +1466,16 @@ Future<List<String>> repetirUltimaVentaServicio(
   final vendedorId = (ultima['vendedor_id'] as num?)?.toInt();
   final responsableEfectivoId =
       (ultima['responsable_efectivo_id'] as num?)?.toInt();
+  // 1.49 DIN2-4-17 (b): el beneficiario y la comisión pactada
+  // también se propagan. Sin beneficiario, repetir un Consumo
+  // Casa SIEMPRE lanzaba en el registrador (Casa exige
+  // beneficiario 'dueno') y la dosis física quedaba sin
+  // asiento; el descriptor que no lo trae lo deriva de la
+  // propia marca Casa, que solo existe para el dueño.
+  final beneficiario = ultima['beneficiario'] as String? ??
+      (casa ? 'dueno' : null);
+  final comisionUnitaria =
+      (ultima['comision_unitaria'] as num?)?.toDouble();
   if ('${ultima['forma'] ?? 'simple'}' == 'multiple') {
     return registrarVentaMultipleServicio(
       pomoId: pomoId ?? 0,
@@ -1463,6 +1488,8 @@ Future<List<String>> repetirUltimaVentaServicio(
       responsableEfectivoId: responsableEfectivoId,
       clienteId: clienteId,
       casa: casa,
+      beneficiario: beneficiario,
+      comisionUnitaria: comisionUnitaria,
       // El entrenador no ve los saldos (regla dura): su tope
       // local de dosis es el centinela, como en el diálogo de
       // venta; el pomo valida lo suyo contra el espejo.
@@ -1482,6 +1509,8 @@ Future<List<String>> repetirUltimaVentaServicio(
       responsableEfectivoId: responsableEfectivoId,
       clienteId: clienteId,
       casa: casa,
+      beneficiario: beneficiario,
+      comisionUnitaria: comisionUnitaria,
     ),
   ];
 }
@@ -1570,11 +1599,24 @@ Future<({int saldo, double cpp})> stockAguaLocal(
         if ((_payloadDeOp(op)['venta_id'] as num?)?.toInt() != null)
           (_payloadDeOp(op)['venta_id'] as num).toInt(),
   };
-  final ventas = idsReversos.isEmpty
+  var ventas = idsReversos.isEmpty
       ? const <Map<String, dynamic>>[]
       : await LocalDb.instance.mirrorPorIds(
           'servicio_ventas', idsReversos.toList(),
           txn: txn);
+  // 1.49 DIN2-4-19 (b): también las filas REVERSO ya espejadas
+  // de esas ventas (reverso_de = id de la original). Sin ellas,
+  // reversosAguaYa nacía vacío en esta ruta y un reverso ya
+  // espejado con su op aún en cola devolvía el agua DOS veces.
+  if (idsReversos.isNotEmpty) {
+    final conReversos = [...ventas];
+    for (final id in idsReversos) {
+      conReversos.addAll(await LocalDb.instance.mirrorPorCampo(
+          'servicio_ventas', 'reverso_de', id,
+          txn: txn));
+    }
+    ventas = conReversos;
+  }
   return aguaDesde(
     movimientosEspejo: movs,
     opsPendientes: ops,

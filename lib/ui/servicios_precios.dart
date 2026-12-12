@@ -407,11 +407,16 @@ class _ServiciosPreciosScreenState
             '${(_baseActivo[clave] ?? true) ? 'Sí' : 'No'} → ${nuevoActivo == 1 ? 'Sí' : 'No'}');
       }
     }
+    // 1.49 DIN2-4-16 (c): _guardando se marca ANTES del diálogo
+    // de confirmación, no después — con la marca tardía, dos
+    // toques abrían dos diálogos seguidos y encolaban el mismo
+    // diff dos veces.
+    setState(() => _guardando = stem);
     if (!await _confirmarCambios('¿Guardar estos precios?', lineas)) {
+      if (mounted) setState(() => _guardando = null);
       return;
     }
     if (!mounted) return;
-    setState(() => _guardando = stem);
     // 1.39 G-A-41: red de error (patrón de Categorías 136-759):
     // si el guardado lanza, se avisa y el grupo SIGUE «Cambios
     // sin guardar» (no se marca guardado ni se recarga la base).
@@ -441,7 +446,7 @@ class _ServiciosPreciosScreenState
       }
       _guardadoEn[stem] = _horaHabana();
     });
-    _aviso('Precios guardados');
+    _aviso('Precios guardados en este teléfono · se sincronizarán'); // 1.49 DIN2-4-17 (c): el «guardado» es local hasta que el sync lo aplica — el rótulo ya no promete servidor.
   }
 
   /// 1.30 D5 (UI130-17): la comisión es su propio grupo, con
@@ -487,14 +492,17 @@ class _ServiciosPreciosScreenState
       return;
     }
     // P-GES-88 (B-05): confirmación antiguo→nuevo.
+    // DIN2-4-16 (c): la marca de guardado precede al diálogo,
+    // como en el grupo de precios.
+    setState(() => _guardando = 'comision');
     if (!await _confirmarCambios('¿Guardar esta comisión?', [
       'Comisión por dosis: ${_textoMonto((guardada ?? 0).toDouble())} → '
           '${_textoMonto(comision.toDouble())} CUP',
     ])) {
+      if (mounted) setState(() => _guardando = null);
       return;
     }
     if (!mounted) return;
-    setState(() => _guardando = 'comision');
     // 1.39 G-A-41: misma red que el grupo de precios.
     try {
       await _aplicarCambiosAjustes(cambios);
@@ -514,7 +522,7 @@ class _ServiciosPreciosScreenState
       _erroresCampo.remove('comision');
       _guardadoEn['comision'] = _horaHabana();
     });
-    _aviso('Precios guardados');
+    _aviso('Precios guardados en este teléfono · se sincronizarán'); // 1.49 DIN2-4-17 (c): el «guardado» es local hasta que el sync lo aplica — el rótulo ya no promete servidor.
   }
 
   /// El final común de todo guardado de ajustes de esta
@@ -543,14 +551,29 @@ class _ServiciosPreciosScreenState
     } catch (e) {
       for (final clave in encoladas) {
         final anterior = fotoPrevia[clave];
-        if (anterior is num) {
+        // 1.49 DIN2-4-15 (c): la compensación ya no exige que el
+        // valor anterior sea `num` (un activo guardado como bool
+        // se compensa como 1/0) y sus fallos ya no se tragan en
+        // silencio: quedan en bitácora.
+        final valorAnterior = anterior is num
+            ? anterior
+            : anterior is bool
+                ? (anterior ? 1 : 0)
+                : num.tryParse('${anterior ?? ''}');
+        if (valorAnterior != null) {
           try {
             await LocalDb.instance.queueOp(
               opUuid: const Uuid().v4(),
               tipo: 'ajuste',
-              payload: {'clave': clave, 'valor': anterior},
+              payload: {'clave': clave, 'valor': valorAnterior},
             );
-          } catch (_) {}
+          } catch (e) {
+            AppLog.error('servicios_precios', 'compensacion_fallo',
+                d: '$clave: $e');
+          }
+        } else {
+          AppLog.error('servicios_precios', 'compensacion_sin_valor',
+              d: '$clave: anterior=$anterior');
         }
       }
       rethrow;

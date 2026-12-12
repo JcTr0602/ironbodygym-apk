@@ -494,6 +494,31 @@ class _VentaSuplementoScreenState
     return (filas.first['stock'] as num?)?.toInt() ?? 0;
   }
 
+  /// 1.49 DIN2-4-06 (a): ¿cambió el precio oficial (o su moneda)
+  /// en el espejo desde que se abrió la pantalla? El stock ya se
+  /// releía (S-7) pero el precio no: si el dueño sube el precio y
+  /// baja un pull con la pantalla abierta, la venta salía y se
+  /// comparaba contra el precio retirado. Devuelve null si no se
+  /// pudo releer (sin fila en el espejo: manda la foto, como en
+  /// _stockVigente).
+  Future<bool?> _precioOficialCambio() async {
+    final sid = (widget.suplemento['id'] as num?)?.toInt();
+    if (sid == null) return null;
+    final filas =
+        await LocalDb.instance.mirrorPorIds('suplementos', [sid]);
+    if (filas.isEmpty) return null;
+    final fresco = filas.first;
+    final precioFresco = precioVisibleSuplemento(fresco).precio;
+    final precioFoto = precioVisibleSuplemento(widget.suplemento).precio;
+    if ((precioFresco == null) != (precioFoto == null)) return true;
+    if (precioFresco != null &&
+        precioFoto != null &&
+        (precioFresco * 100).round() != (precioFoto * 100).round()) {
+      return true;
+    }
+    return LocalDb.monedaDe(fresco) != LocalDb.monedaDe(widget.suplemento);
+  }
+
   Future<void> _confirmar() async {
     // (136-754) la bandera nace AQUÍ, antes del primer await, y
     // se libera en finally pase lo que pase: la regresión 1 de
@@ -526,6 +551,21 @@ class _VentaSuplementoScreenState
     // el usuario llegaba al final para enterarse).
     // 1.23 S-7: contra el espejo VIGENTE, no contra la foto
     // del widget (ver _stockVigente).
+    // 1.49 DIN2-4-06 (a): el precio oficial también se relee al
+    // confirmar — si cambió con la pantalla abierta, no se vende
+    // contra la referencia retirada: se avisa y se sale (la
+    // pantalla se reabre con el precio vigente).
+    if (await _precioOficialCambio() == true) {
+      await DialogoApp.confirmar(context,
+          titulo: 'El precio cambió',
+          mensaje: 'El precio oficial de este suplemento cambió '
+              'mientras tenías la pantalla abierta. Cierra y '
+              'vuelve a abrir la venta para vender con el precio '
+              'vigente.',
+          aceptar: 'Entendido',
+          cancelar: '');
+      return;
+    }
     final stockActual = await _stockVigente();
     if (_cantidad < 1 || _cantidad > stockActual) {
       await DialogoApp.confirmar(context,
@@ -590,6 +630,24 @@ class _VentaSuplementoScreenState
           aceptar: 'Entendido',
           cancelar: '');
       return;
+    }
+    // 1.49 DIN2-4-20 (a): revalidación EN EL INSTANTE de
+    // confirmar (P-GES-54 solo validaba al preseleccionar): si
+    // el cliente se dio de baja con la pantalla abierta, no se
+    // vende a su nombre fiándose de la foto.
+    if (_tipoComprador == 'cliente' && _clienteId != null) {
+      final filasCliente = await LocalDb.instance
+          .mirrorPorIds('clientes', [_clienteId!]);
+      if (filasCliente.isEmpty ||
+          (filasCliente.first['estado'] as String?) != 'activo') {
+        await DialogoApp.confirmar(context,
+            titulo: 'El comprador ya no está activo',
+            mensaje: 'El cliente elegido ya no consta activo en '
+                'este teléfono. Elige otro comprador.',
+            aceptar: 'Entendido',
+            cancelar: '');
+        return;
+      }
     }
     if (_tipoComprador == 'externo_nombre' &&
         _compradorNombre.text.trim().isEmpty) {
@@ -672,11 +730,15 @@ class _VentaSuplementoScreenState
     final sigueVenta = await confirmarSiPareceDuplicado(
       context,
       tipo: 'venta_suplemento',
-      coincide: (p) =>
-          (p['suplemento_id'] as num?)?.toInt() == sid &&
-          (p['cantidad'] as num?)?.toInt() == _cantidad &&
-          (p['precio_venta_centavos'] as num?)?.toInt() ==
-              centavosUnit,
+      coincide: (p) => huellaVentaSuplementoCoincide(
+        p,
+        suplementoId: sid,
+        cantidad: _cantidad,
+        precioVentaCentavos: centavosUnit,
+        clienteId: _tipoComprador == 'cliente' ? _clienteId : null,
+        metodoPago: esFiadoAhora ? null : _metodoPago,
+        esFiado: esFiadoAhora,
+      ),
       descripcion: 'una venta de '
           '${widget.suplemento['nombre']} x$_cantidad',
     );
