@@ -2,6 +2,15 @@ import 'package:flutter/material.dart';
 
 import '../tiempo.dart';
 
+// 1.50 (A2-25·C): parseo tolerante de los fromMap de este
+// archivo — un valor no canónico (bool/texto donde se espera
+// num, num donde se espera texto) degrada la fila suelta a
+// su default en vez de lanzar y tumbar la lista entera.
+String? _textoTolInc(dynamic v) => v is String ? v : null;
+int? _intTolInc(dynamic v) =>
+    v is num ? v.toInt() : (v is String ? int.tryParse(v.trim()) : null);
+bool _flagTolInc(dynamic v) => v == 1 || v == true || v == '1' || v == 'true';
+
 /// Tipo personalizado de incidencia.
 /// Revisado por Gemini 2026-10-13.
 class TipoIncidencia {
@@ -27,11 +36,11 @@ class TipoIncidencia {
     return TipoIncidencia(
       id: '${m['id']}',
       nombre: '${m['nombre'] ?? ''}',
-      icono: m['icono'] as String?,
-      color: (m['color'] as num?)?.toInt(),
-      activo: (m['activo'] as num?)?.toInt() == 1,
-      orden: (m['orden'] as num?)?.toInt() ?? 0,
-      plantillaDescripcion: m['plantilla_descripcion'] as String?,
+      icono: _textoTolInc(m['icono']),
+      color: _intTolInc(m['color']),
+      activo: _flagTolInc(m['activo']),
+      orden: _intTolInc(m['orden']) ?? 0,
+      plantillaDescripcion: _textoTolInc(m['plantilla_descripcion']),
     );
   }
 
@@ -134,26 +143,26 @@ class Incidencia {
 
     return Incidencia(
       id: '${m['id']}',
-      tipoId: m['tipo_id'] as String?,
+      tipoId: _textoTolInc(m['tipo_id']),
       descripcion: '${m['descripcion'] ?? ''}',
-      detalle: m['detalle'] as String?,
+      detalle: _textoTolInc(m['detalle']),
       // Argón 1.21 (pregunta 6): red de seguridad — un
       // 'en_revision' del servidor se lee como 'en_proceso'
       // (la UI solo conoce 4 estados con transiciones).
       estado: m['estado'] == 'en_revision'
           ? 'en_proceso'
           : '${m['estado'] ?? 'pendiente'}',
-      asignadoA: m['asignado_a'] as String?,
+      asignadoA: _textoTolInc(m['asignado_a']),
       prioridad: '${m['prioridad'] ?? 'media'}',
       fechaLimite: _dt(m['fecha_limite']),
-      ubicacion: m['ubicacion'] as String?,
+      ubicacion: _textoTolInc(m['ubicacion']),
       creadaPor: '${m['creada_por'] ?? ''}',
       // Fix #24: null si inválida, no DateTime.now().
       creadaEn: _dt(m['creada_en']),
-      resueltaPor: m['resuelta_por'] as String?,
+      resueltaPor: _textoTolInc(m['resuelta_por']),
       resueltaEn: _dt(m['resuelta_en']),
-      notaResolucion: m['nota_resolucion'] as String?,
-      version: (m['version'] as num?)?.toInt() ?? 1,
+      notaResolucion: _textoTolInc(m['nota_resolucion']),
+      version: _intTolInc(m['version']) ?? 1,
       syncEstado: '${m['sync_estado'] ?? 'synced'}',
       actualizadoEn: _dt(m['actualizado_en']),
     );
@@ -378,7 +387,7 @@ class IncidenciaFoto {
       id: '${m['id']}',
       incidenciaId: '${m['incidencia_id']}',
       localPath: '${m['local_path']}',
-      storagePath: m['storage_path'] as String?,
+      storagePath: _textoTolInc(m['storage_path']),
       tipo: '${m['tipo'] ?? 'evidencia'}',
       syncEstado: '${m['sync_estado'] ?? 'pending'}',
       creadoEn: DateTime.tryParse('${m['creado_en'] ?? ''}'),
@@ -467,8 +476,8 @@ class IncidenciaHistorial {
       id: '${m['id']}',
       incidenciaId: '${m['incidencia_id']}',
       campo: '${m['campo']}',
-      valorAnterior: m['valor_anterior'] as String?,
-      valorNuevo: m['valor_nuevo'] as String?,
+      valorAnterior: _textoTolInc(m['valor_anterior']),
+      valorNuevo: _textoTolInc(m['valor_nuevo']),
       cambiadoPor: '${m['cambiado_por']}',
       cambiadoEn: DateTime.tryParse('${m['cambiado_en'] ?? ''}'),
     );
