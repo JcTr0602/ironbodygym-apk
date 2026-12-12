@@ -2711,17 +2711,38 @@ class _SelectorFichasScreenState extends State<SelectorFichasScreen> {
   String _busqueda = '';
   String? _grupo;
 
+  /// A10-05·k: los textos buscables del catálogo,
+  /// normalizados UNA vez al abrir el selector (antes cada
+  /// tecla re-normalizaba título, equipo, sinónimos y
+  /// músculos de todo el catálogo). El separador \u0000
+  /// conserva la coincidencia por campo de
+  /// [fichaCoincideConBusqueda]: la consulta no puede
+  /// cruzar de un campo a otro.
+  late final List<String> _normCatalogo = [
+    for (final f in widget.catalogo)
+      [
+        sinAcentosBusqueda(f.titulo),
+        sinAcentosBusqueda(f.equipoNombre),
+        for (final t in f.sinonimos) sinAcentosBusqueda(t),
+        for (final t in f.musculos) sinAcentosBusqueda(t),
+      ].join('\u0000'),
+  ];
+
   @override
   void initState() {
     super.initState();
     _seleccion = List.of(widget.seleccionInicial);
   }
 
-  List<FichaCatalogo> get _visibles => widget.catalogo
-      .where((f) =>
-          (_grupo == null || f.grupo == _grupo) &&
-          fichaCoincideConBusqueda(f, _busqueda))
-      .toList();
+  List<FichaCatalogo> get _visibles {
+    final q = sinAcentosBusqueda(_busqueda.trim());
+    return [
+      for (var i = 0; i < widget.catalogo.length; i++)
+        if ((_grupo == null || widget.catalogo[i].grupo == _grupo) &&
+            (q.isEmpty || _normCatalogo[i].contains(q)))
+          widget.catalogo[i],
+    ];
+  }
 
   void _alternar(FichaCatalogo f) {
     setState(() {
