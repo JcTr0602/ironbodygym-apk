@@ -563,7 +563,12 @@ Future<bool> mostrarRegistrarRecogida(
         significado: SignificadoChip.error);
     return false;
   }
-  if (!context.mounted) return false;
+  // 1.50 (A5c-20): el registro YA tuvo éxito — el contrato
+  // dice que true = «quedó registrada»: si el contexto se
+  // desmontó, solo se guarda el snack, no el resultado
+  // (devolver false invitaba a repetir y duplicar la
+  // recogida).
+  if (!context.mounted) return true;
   // P-GES-85: el recibo de éxito nombra quién, cuánto y en
   // qué moneda — no un «registrada» genérico.
   mostrarSnack(context,
@@ -1047,7 +1052,10 @@ Future<bool> mostrarAnularRecogida(
         significado: SignificadoChip.error);
     return false;
   }
-  if (!context.mounted) return false;
+  // 1.50 (A5c-20): la anulación YA quedó registrada —
+  // true aunque el contexto se haya desmontado; solo el
+  // snack se condiciona al mounted.
+  if (!context.mounted) return true;
   mostrarSnack(context, 'Recogida anulada (se sincronizará)',
       significado: SignificadoChip.exito);
   return true;
