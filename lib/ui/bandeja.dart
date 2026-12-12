@@ -281,6 +281,26 @@ class _BandejaScreenState extends State<BandejaScreen>
     await _cargar();
   }
 
+  /// A10-18·i: la invocación del diálogo de borrador, en
+  /// un solo sitio (crear y editar comparten widget,
+  /// controladores y disposición).
+  Future<({String titulo, String texto})?> _pedirBorrador({
+    required String tituloDialogo,
+    required String tituloInicial,
+    String? textoInicial,
+    required String etiquetaTexto,
+  }) {
+    return showDialog<({String titulo, String texto})>(
+      context: context,
+      builder: (_) => _DialogoBorradorBandeja(
+        tituloDialogo: tituloDialogo,
+        tituloInicial: tituloInicial,
+        textoInicial: textoInicial,
+        etiquetaTexto: etiquetaTexto,
+      ),
+    );
+  }
+
   /// Entrenador con permiso: borrador compartido en texto (el dueño
   /// lo abre luego en el editor y lo publica).
   Future<void> _crearBorrador(Map<String, dynamic> s) async {
@@ -289,13 +309,10 @@ class _BandejaScreenState extends State<BandejaScreen>
     // (_DialogoBorradorBandeja); antes se disponían nada más
     // resolver el showDialog, con la animación de salida aún
     // reconstruyendo los campos (defecto D-B1-08).
-    final r = await showDialog<({String titulo, String texto})>(
-      context: context,
-      builder: (_) => _DialogoBorradorBandeja(
-        tituloDialogo: 'Borrador compartido',
-        tituloInicial: '${s['tema'] ?? ''}',
-        etiquetaTexto: 'Texto (opcional)',
-      ),
+    final r = await _pedirBorrador(
+      tituloDialogo: 'Borrador compartido',
+      tituloInicial: '${s['tema'] ?? ''}',
+      etiquetaTexto: 'Texto (opcional)',
     );
     if (r == null) return;
     final titulo = r.titulo;
@@ -345,14 +362,11 @@ class _BandejaScreenState extends State<BandejaScreen>
   Future<void> _editarBorrador(Map<String, dynamic> b) async {
     // 1.29 (Oleada 4, barrido): mismo StatefulWidget dueño
     // que _crearBorrador (_DialogoBorradorBandeja).
-    final r = await showDialog<({String titulo, String texto})>(
-      context: context,
-      builder: (_) => _DialogoBorradorBandeja(
-        tituloDialogo: 'Editar borrador',
-        tituloInicial: '${b['titulo'] ?? ''}',
-        textoInicial: '${b['texto'] ?? ''}',
-        etiquetaTexto: 'Texto',
-      ),
+    final r = await _pedirBorrador(
+      tituloDialogo: 'Editar borrador',
+      tituloInicial: '${b['titulo'] ?? ''}',
+      textoInicial: '${b['texto'] ?? ''}',
+      etiquetaTexto: 'Texto',
     );
     if (r == null) return;
     final titulo = r.titulo;
