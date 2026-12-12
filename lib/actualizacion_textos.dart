@@ -99,8 +99,9 @@ String textoBandaActualizacion(
   required bool ligera,
 }) {
   final version = oferta.version ?? veredicto.ultima ?? 'nueva';
-  if (ligera) {
-    final t = textoTamanoActualizacion(oferta.parche!.tamanoBytes);
+  final parche = oferta.parche;
+  if (ligera && parche != null) {
+    final t = textoTamanoActualizacion(parche.tamanoBytes);
     if (veredicto.esMinima) {
       return 'Tu versión quedó atrás · actualiza a la '
           '$version ($t)';
@@ -120,13 +121,14 @@ String cuerpoVentanaActualizacion(
   OfertaActualizacion oferta, {
   required bool ligera,
 }) {
-  if (!ligera) {
+  final parche = oferta.parche;
+  if (!ligera || parche == null) {
     return 'Ya puedes bajarla desde la propia app: se descarga '
         'sola, se comprueba y el instalador te pide '
         'confirmación al final. No pierdes nada de lo guardado.';
   }
   final objetivo = oferta.version ?? veredicto.ultima ?? 'nueva';
-  final tLigera = textoTamanoActualizacion(oferta.parche!.tamanoBytes);
+  final tLigera = textoTamanoActualizacion(parche.tamanoBytes);
   final tCompleta = textoTamanoActualizacion(oferta.tamanoBytes);
   if (veredicto.esMinima) {
     final instalada = veredicto.instalada;
@@ -145,6 +147,7 @@ String etiquetaBotonVentanaActualizacion(
   OfertaActualizacion oferta, {
   required bool ligera,
 }) {
-  if (!ligera) return 'Actualizar ahora';
-  return 'Actualizar (${textoTamanoActualizacion(oferta.parche!.tamanoBytes)})';
+  final parche = oferta.parche;
+  if (!ligera || parche == null) return 'Actualizar ahora';
+  return 'Actualizar (${textoTamanoActualizacion(parche.tamanoBytes)})';
 }
