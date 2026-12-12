@@ -166,21 +166,46 @@ class _GuiaScreenState extends State<GuiaScreen> {
       if (mounted) setState(() => _cargando = false);
       return;
     }
-    final pub = await _db.guiaPublicadas();
-    final bor = await _db.guiaBorradores();
-    final eq = await _db.guiaEquipos();
-    final act = await _db.opsRecientesBiblioteca();
-    final marcas = await _db.metasConPrefijo('guia_en_cola_');
+    // A10-03·k: las cinco lecturas locales son
+    // independientes — en paralelo, mismo orden de uso.
+    final lecturas = await Future.wait<Object?>([
+      _db.guiaPublicadas(),
+      _db.guiaBorradores(),
+      _db.guiaEquipos(),
+      _db.opsRecientesBiblioteca(),
+      _db.metasConPrefijo('guia_en_cola_'),
+    ]);
+    final pub = lecturas[0] as List<Map<String, dynamic>>;
+    final bor = lecturas[1] as List<Map<String, dynamic>>;
+    final eq = lecturas[2] as List<Map<String, dynamic>>;
+    final act = lecturas[3] as List<Map<String, dynamic>>;
+    final marcas = lecturas[4] as List<String>;
     // Panel Pieza 7: la marca se AUTOLIMPIA al cargar si el
     // borrador ya no existe o su op ya se resolvió (aplicada
     // o rechazada): sin esto quedaba pegada para siempre y
     // el lote excluía el slug eternamente.
+    // A10-03·k: la limpieza de marcas también va en
+    // paralelo (cada marca es independiente); el conjunto
+    // resultante es el mismo.
+    final slugsBorrador = {for (final b in bor) '${b['slug']}'};
+    final limpieza = await Future.wait<bool>([
+      for (final k in marcas)
+        if (k.isEmpty)
+          Future.value(false)
+        else if (slugsBorrador.contains(k.substring('guia_en_cola_'.length)))
+          _db.upsertBibliotecaEnCola(k.substring('guia_en_cola_'.length))
+        else
+          _db.setMeta(k, '').then((_) => false),
+    ]);
     final enCola = <String>{};
-    for (final k in marcas) {
+    for (var i = 0; i < marcas.length; i++) {
+      final k = marcas[i];
       if (k.isEmpty) continue;
       final slug = k.substring('guia_en_cola_'.length);
-      final existeBorrador = bor.any((b) => '${b['slug']}' == slug);
-      if (existeBorrador && await _db.upsertBibliotecaEnCola(slug)) {
+      if (!slugsBorrador.contains(slug)) {
+        continue; // su meta ya se limpió en el lote paralelo
+      }
+      if (limpieza[i]) {
         enCola.add(slug);
       } else {
         await _db.setMeta(k, '');
