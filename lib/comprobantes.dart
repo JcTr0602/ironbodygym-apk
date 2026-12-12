@@ -135,8 +135,7 @@ class ComprobantesService {
   static bool _candadoMutacionesOcupado = false;
   static final List<Completer<void>> _candadoMutacionesCola = [];
 
-  static Future<T> _conCandadoMutaciones<T>(
-      Future<T> Function() accion) async {
+  static Future<T> _conCandadoMutaciones<T>(Future<T> Function() accion) async {
     if (_candadoMutacionesOcupado) {
       final turno = Completer<void>();
       _candadoMutacionesCola.add(turno);
@@ -305,42 +304,49 @@ class ComprobantesService {
     // apuntaba a un archivo borrado. Se captura primero qué
     // hay que retirar (rutas ajenas a la nueva y las claves).
     final rutaLocal = '${dir.path}/$comprobanteUuid.$ext';
-    await staging.rename(rutaLocal);
-
+    // 1.50 A5a-25: la ventana corta rename + transacción va
+    // bajo el MISMO candado que descartar/purgar — antes
+    // encolar usaba solo su cadena por uuid y un descarte
+    // concurrente podía borrar los bytes recién renombrados
+    // aún sin fila sellada. La compresión queda fuera (larga).
     final db = await LocalDb.instance.db;
-    // Auditoría Definitiva (A-5): cada encolado SUBE la
-    // generación de la fila. El worker sella su resultado con
-    // CAS sobre la generación que leyó al reclamar: si esta
-    // fila (bytes nuevos) reemplaza a la que está en vuelo, el
-    // sello del worker viejo toca 0 filas y se descarta.
-    // Yunque de App 1.31 (YC-5): lectura de la generación e
-    // inserción en UNA transacción — dos encolar concurrentes
-    // calculaban la MISMA generación nueva fuera de
-    // transacción, y el CAS dejaba de distinguir la fila nueva
-    // de la vieja justo en el camino que lo alimenta.
-    await db.transaction((txn) async {
-      final previas = await txn.query(
-        'comprobantes_pago',
-        columns: ['generacion'],
-        where: 'comprobante_uuid = ?',
-        whereArgs: [comprobanteUuid],
-        limit: 1,
-      );
-      final generacion =
-          (previas.isEmpty ? 0 : (previas.first['generacion'] as int? ?? 0)) +
-              1;
-      await txn.insert(
-        'comprobantes_pago',
-        {
-          'comprobante_uuid': comprobanteUuid,
-          'ruta_local': rutaLocal,
-          'storage_path': rutaStorageComprobante(comprobanteUuid, ext),
-          'estado': 'pendiente',
-          'creado_en': isoHabana(ahoraHabana()),
-          'generacion': generacion,
-        },
-        conflictAlgorithm: ConflictAlgorithm.replace,
-      );
+    final stagingListo = staging;
+    await _conCandadoMutaciones(() async {
+      await stagingListo.rename(rutaLocal);
+      // Auditoría Definitiva (A-5): cada encolado SUBE la
+      // generación de la fila. El worker sella su resultado con
+      // CAS sobre la generación que leyó al reclamar: si esta
+      // fila (bytes nuevos) reemplaza a la que está en vuelo, el
+      // sello del worker viejo toca 0 filas y se descarta.
+      // Yunque de App 1.31 (YC-5): lectura de la generación e
+      // inserción en UNA transacción — dos encolar concurrentes
+      // calculaban la MISMA generación nueva fuera de
+      // transacción, y el CAS dejaba de distinguir la fila nueva
+      // de la vieja justo en el camino que lo alimenta.
+      await db.transaction((txn) async {
+        final previas = await txn.query(
+          'comprobantes_pago',
+          columns: ['generacion'],
+          where: 'comprobante_uuid = ?',
+          whereArgs: [comprobanteUuid],
+          limit: 1,
+        );
+        final generacion =
+            (previas.isEmpty ? 0 : (previas.first['generacion'] as int? ?? 0)) +
+                1;
+        await txn.insert(
+          'comprobantes_pago',
+          {
+            'comprobante_uuid': comprobanteUuid,
+            'ruta_local': rutaLocal,
+            'storage_path': rutaStorageComprobante(comprobanteUuid, ext),
+            'estado': 'pendiente',
+            'creado_en': isoHabana(ahoraHabana()),
+            'generacion': generacion,
+          },
+          conflictAlgorithm: ConflictAlgorithm.replace,
+        );
+      });
     });
     // 1.31 (H-05): SOLO con el reemplazo ya confirmado se
     // retira lo viejo: el archivo de la OTRA extensión (la
