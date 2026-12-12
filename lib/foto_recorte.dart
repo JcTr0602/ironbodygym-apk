@@ -157,6 +157,24 @@ class FotoTrabajo {
   Size get tamano => Size(ancho.toDouble(), alto.toDouble());
 }
 
+/// 1.49 S-A3 (A3d-07): escritura atómica de un archivo dentro
+/// de los isolates — tmp + flush + rename, con borrado del
+/// temporal si algo falla. Antes el patrón estaba copiado en
+/// los dos isolates (y la limpieza, repetida en los llamadores).
+bool _escribirBytesAtomico(String ruta, Uint8List bytes) {
+  final tmp = File('$ruta.tmp');
+  try {
+    tmp.writeAsBytesSync(bytes, flush: true);
+    tmp.renameSync(ruta);
+    return true;
+  } catch (_) {
+    try {
+      tmp.deleteSync();
+    } catch (_) {}
+    return false;
+  }
+}
+
 /// 1.23 (Delta Argón 4ª#5): núcleo pesado de [prepararFotoTrabajo]
 /// en un isolate vía compute(): decodificar + hornear EXIF +
 /// codificar un JPEG de varios megapíxeles en el hilo principal
@@ -175,22 +193,16 @@ class FotoTrabajo {
     final orientada = (orientacion != null && orientacion != 1)
         ? img.bakeOrientation(im)
         : im;
-    final tmp = File('$ruta.tmp');
-    try {
-      // FOTO-IMPL-7 (adjudicación §2): la copia de trabajo se
-      // exporta a q80 — antes q92 re-guardaba la foto POR
-      // ENCIMA de la calidad que el selector ya entregó
-      // (q75), inflando la fuente sin ganar nada visible.
-      // (Aquí no cabe «conservar los bytes»: la orientación
-      // EXIF debe quedar horneada en los píxeles, que es el
-      // contrato de prepararFotoTrabajo.)
-      tmp.writeAsBytesSync(img.encodeJpg(orientada, quality: 80),
-          flush: true);
-      tmp.renameSync(ruta);
-    } catch (_) {
-      try {
-        tmp.deleteSync();
-      } catch (_) {}
+    // FOTO-IMPL-7 (adjudicación §2): la copia de trabajo se
+    // exporta a q80 — antes q92 re-guardaba la foto POR
+    // ENCIMA de la calidad que el selector ya entregó
+    // (q75), inflando la fuente sin ganar nada visible.
+    // (Aquí no cabe «conservar los bytes»: la orientación
+    // EXIF debe quedar horneada en los píxeles, que es el
+    // contrato de prepararFotoTrabajo.)
+    // A3d-07: la escritura atómica es la compartida.
+    if (!_escribirBytesAtomico(
+        ruta, img.encodeJpg(orientada, quality: 80))) {
       return null;
     }
     return (ancho: orientada.width, alto: orientada.height);
@@ -215,24 +227,14 @@ bool _aplicarRecorteEnIsolate(
     // el selector entregó).
     final sinRecorteReal =
         x == 0 && y == 0 && ancho == im.width && alto == im.height;
-    final tmp = File('$ruta.tmp');
-    try {
-      if (sinRecorteReal) {
-        tmp.writeAsBytesSync(bytes, flush: true);
-      } else {
-        final cortada =
-            img.copyCrop(im, x: x, y: y, width: ancho, height: alto);
-        tmp.writeAsBytesSync(img.encodeJpg(cortada, quality: 80),
-            flush: true);
-      }
-      tmp.renameSync(ruta);
-    } catch (_) {
-      try {
-        tmp.deleteSync();
-      } catch (_) {}
-      return false;
+    // A3d-07: la escritura atómica es la compartida.
+    if (sinRecorteReal) {
+      return _escribirBytesAtomico(ruta, bytes);
     }
-    return true;
+    final cortada =
+        img.copyCrop(im, x: x, y: y, width: ancho, height: alto);
+    return _escribirBytesAtomico(
+        ruta, img.encodeJpg(cortada, quality: 80));
   } catch (_) {
     return false;
   }
