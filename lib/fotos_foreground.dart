@@ -23,6 +23,8 @@
 
 library;
 
+import 'dart:async';
+
 import 'package:flutter/widgets.dart';
 import 'package:flutter_foreground_task/flutter_foreground_task.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -65,6 +67,26 @@ DateTime? _ultimoIntentoArranqueFgs;
 /// silencio: deja un REINTENTO pendiente que el finally
 /// del intento en curso dispara al liberarse.
 bool _reintentoArranquePendiente = false;
+
+/// 1.50 (A3d-12): el reintento programado vive en un Timer
+/// CANCELABLE (antes un Future.delayed inalcanzable) y la
+/// parada en curso se marca: mientras [detenerSubidaFotosForeground]
+/// no confirma, ningún arranque nuevo puede relanzar el
+/// servicio — la importación de respaldo exige el isolate
+/// muerto antes de reemplazar la base.
+Timer? _timerReintentoArranque;
+bool _deteniendoFgs = false;
+
+/// A3d-12: ¿hay mantenimiento activo (importación de
+/// respaldo)? Con red de seguridad: un fallo al consultar
+/// no bloquea el arranque normal.
+Future<bool> _mantenimientoActivoSeguro() async {
+  try {
+    return await LocalDb.instance.mantenimientoActivo();
+  } catch (_) {
+    return false;
+  }
+}
 
 /// 1.50 (A3d-10): ¿el reintento pendiente se programa AHORA?
 /// En pausa NO: antes, la rama de pausa marcaba el
@@ -121,6 +143,10 @@ Future<int> _totalTrabajoFgs() async {
 ///   arrancar un FGS desde fondo; en los isolates de fondo el
 ///   lifecycle es null y el arranque se salta solo.
 Future<void> iniciarSubidaFotosForeground() async {
+  // A3d-12: con una parada en curso (importación de
+  // respaldo), un arranque concurrente NO relanza el
+  // servicio ni deja reintento: la parada manda.
+  if (_deteniendoFgs) return;
   if (_arrancandoFgs) {
     // F1E-19: el disparo no se pierde: queda reintento
     // pendiente para cuando el intento en vuelo termine.
@@ -129,6 +155,10 @@ Future<void> iniciarSubidaFotosForeground() async {
   }
   _arrancandoFgs = true;
   try {
+    // A3d-12: en mantenimiento (la base se está
+    // reemplazando) no se arranca ni se consume el intento:
+    // el FGS reabriría la base en pleno reemplazo.
+    if (await _mantenimientoActivoSeguro()) return;
     final ahora = DateTime.now();
     final ultimo = _ultimoIntentoArranqueFgs;
     if (ultimo != null &&
@@ -213,9 +243,16 @@ Future<void> iniciarSubidaFotosForeground() async {
         pendiente: _reintentoArranquePendiente,
         estado: WidgetsBinding.instance.lifecycleState)) {
       _reintentoArranquePendiente = false;
-      Future<void>.delayed(
+      // A3d-12: Timer cancelable — detenerSubidaFotosForeground
+      // lo apaga para que un reintento ya programado no
+      // relance el servicio durante la importación.
+      _timerReintentoArranque?.cancel();
+      _timerReintentoArranque = Timer(
         const Duration(milliseconds: 450),
-        () => iniciarSubidaFotosForeground(),
+        () {
+          _timerReintentoArranque = null;
+          iniciarSubidaFotosForeground();
+        },
       );
     }
   }
@@ -230,6 +267,16 @@ Future<void> iniciarSubidaFotosForeground() async {
 /// de «falló al parar» en una operación que reemplaza la
 /// base entera, y la importación lo exige o lo dice.
 Future<bool> detenerSubidaFotosForeground() async {
+  // 1.50 (A3d-12): primero se apaga todo lo que podría
+  // RELANZAR el servicio — el reintento pendiente y su
+  // Timer — y los arranques quedan bloqueados hasta que
+  // la parada se confirma (bandera _deteniendoFgs, que
+  // iniciarSubidaFotosForeground comprueba al entrar, y
+  // el mantenimiento activo durante toda la importación).
+  _reintentoArranquePendiente = false;
+  _timerReintentoArranque?.cancel();
+  _timerReintentoArranque = null;
+  _deteniendoFgs = true;
   try {
     if (await FlutterForegroundTask.isRunningService) {
       await FlutterForegroundTask.stopService();
@@ -237,6 +284,8 @@ Future<bool> detenerSubidaFotosForeground() async {
     return true;
   } catch (_) {
     return false;
+  } finally {
+    _deteniendoFgs = false;
   }
 }
 

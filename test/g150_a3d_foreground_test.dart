@@ -109,4 +109,41 @@ void main() {
           isTrue);
     });
   });
+
+  group('A3d-12 · la parada apaga el reintento y bloquea '
+      'arranques', () {
+    test('detener limpia el pendiente, cancela el Timer y '
+        'marca la parada en curso', () {
+      final c = _cuerpo(_src,
+          'Future<bool> detenerSubidaFotosForeground() async',
+          'enum EstadoExencionBateria');
+      final iStop = c.indexOf('stopService()');
+      expect(c.indexOf('_reintentoArranquePendiente = false;'),
+          lessThan(iStop));
+      expect(c.indexOf('_timerReintentoArranque?.cancel();'),
+          lessThan(iStop));
+      expect(c.indexOf('_deteniendoFgs = true;'), lessThan(iStop),
+          reason: 'el bloqueo de arranques nace antes de parar');
+    });
+
+    test('el reintento programado es un Timer (no un '
+        'Future.delayed inalcanzable)', () {
+      final c = _cuerpo(_src, 'iniciarSubidaFotosForeground() async',
+          'Future<bool> detenerSubidaFotosForeground');
+      expect(c.contains('_timerReintentoArranque = Timer('),
+          isTrue);
+      expect(c.contains('Future<void>.delayed('), isFalse);
+    });
+
+    test('iniciar respeta la parada en curso y el '
+        'mantenimiento activo', () {
+      final c = _cuerpo(_src, 'iniciarSubidaFotosForeground() async',
+          'Future<bool> detenerSubidaFotosForeground');
+      expect(c.contains('if (_deteniendoFgs) return;'), isTrue);
+      expect(c.contains('await _mantenimientoActivoSeguro()'),
+          isTrue,
+          reason: 'durante la importación el arranque no '
+              'reabre la base (mantenimientoActivo)');
+    });
+  });
 }
