@@ -1061,6 +1061,12 @@ class _PreciosMetodoScreenState extends State<PreciosMetodoScreen> {
   /// vigente. Inválido: aviso y el campo vuelve al valor
   /// que SÍ rige (nunca queda en pantalla un precio que
   /// no está guardado).
+  /// DIN2-3-14 (1.49): envoltorio del autoguardado — la
+  /// cola se drena en el finally de ESTA llamada, también
+  /// cuando el guardado propio sale temprano (inválido o
+  /// igual): antes, una clave B encolada tras una A que
+  /// retornaba antes de su try/finally quedaba varada en
+  /// _colaAutoguardar hasta el próximo autoguardado.
   Future<void> _autoguardar(String k) async {
     // 1.22 T-10: cambiar precios es solo del dueño, también
     // guardado en el método.
@@ -1075,6 +1081,22 @@ class _PreciosMetodoScreenState extends State<PreciosMetodoScreen> {
       }
       return;
     }
+    try {
+      await _autoguardarUno(k);
+    } finally {
+      // (136-861) drenar la cola por clave: cada edición
+      // encolada se autoguarda ahora, en orden de llegada.
+      if (_colaAutoguardar.isNotEmpty) {
+        final siguientes = _colaAutoguardar.toList();
+        _colaAutoguardar.clear();
+        for (final sig in siguientes) {
+          unawaited(_autoguardar(sig));
+        }
+      }
+    }
+  }
+
+  Future<void> _autoguardarUno(String k) async {
     final ctrl = _ctrls[k];
     if (ctrl == null) return;
     final v = parsePrecioCampo(ctrl.text);
@@ -1133,16 +1155,6 @@ class _PreciosMetodoScreenState extends State<PreciosMetodoScreen> {
         setState(() => _guardandoCampo = null);
         AppLog.error('panel_caja', 'guardar_campo_fallo', d: '$e');
         mostrarSnack(context, mensajeErrorAmable(e), significado: SignificadoChip.error);
-      }
-    } finally {
-      // (136-861) drenar la cola por clave: cada edición
-      // encolada se autoguarda ahora, en orden de llegada.
-      if (_colaAutoguardar.isNotEmpty) {
-        final siguientes = _colaAutoguardar.toList();
-        _colaAutoguardar.clear();
-        for (final sig in siguientes) {
-          unawaited(_autoguardar(sig));
-        }
       }
     }
   }
