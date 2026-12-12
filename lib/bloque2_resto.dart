@@ -964,6 +964,16 @@ ResumenIngresos resumenIngresos(
 /// [casaIds]: cuentas a la Casa del espejo, para excluir los
 /// pagos por pertenencia (la marca propia de la fila manda
 /// siempre; sin conjunto, solo manda la marca).
+/// 1.50 (A2-26·C): importe tolerante del reporte — un num o
+/// su texto valen; otra cosa es 0 (la fila se juzga por su
+/// monto, no revienta el reporte entero).
+double _numTolIngreso(dynamic v) =>
+    v is num ? v.toDouble() : (v is String ? double.tryParse(v.trim()) ?? 0 : 0);
+
+/// Variante anulable: distingue «sin valor» de cero.
+double? _numTolIngresoN(dynamic v) =>
+    v is num ? v.toDouble() : (v is String ? double.tryParse(v.trim()) : null);
+
 FilaIngreso? filaIngresoDesdeEspejo(
     String fuente, Map<String, dynamic> r,
     {Set<int>? casaIds}) {
@@ -986,11 +996,11 @@ FilaIngreso? filaIngresoDesdeEspejo(
       // (la rama de servicio_ventas ya miraba su marca; esta
       // no miraba ni la marca ni la pertenencia).
       if (esPagoCasa(r, casaIds ?? const <int>{})) return null;
-      final monto = (r['monto'] as num?)?.toDouble() ?? 0;
+      final monto = _numTolIngreso(r['monto']);
       if (monto == 0) return null;
       return FilaIngreso('mensualidades', metodo, monto, fecha);
     case 'pagos_diarios':
-      final monto = (r['total'] as num?)?.toDouble() ?? 0;
+      final monto = _numTolIngreso(r['total']);
       if (monto == 0) return null;
       // (1.36 H-B4 136-1075) el método del diario se
       // clasifica con el predicado de la casa, no con el
@@ -1011,15 +1021,18 @@ FilaIngreso? filaIngresoDesdeEspejo(
       // casa — el cast estricto explotaba con es_fiado en
       // bool (la forma que E-1 legitimó) y moría el reporte.
       if (esFiadoPendienteVenta(r)) return null;
-      final monto = (r['total'] as num?)?.toDouble() ??
-          ((r['precio'] as num?)?.toDouble() ?? 0) *
-              ((r['cantidad'] as num?)?.toDouble() ?? 0);
+      final monto = _numTolIngresoN(r['total']) ??
+          _numTolIngreso(r['precio']) * _numTolIngreso(r['cantidad']);
       if (monto == 0) return null;
       return FilaIngreso('suplementos', metodo, monto, fecha);
     case 'servicio_ventas':
-      if ((r['casa'] as num?)?.toInt() == 1) return null;
-      final precio = (r['precio_unitario'] as num?)?.toDouble() ?? 0;
-      final cant = (r['cantidad'] as num?)?.toDouble() ?? 0;
+      // 1.50 (A2-26·C): casa con el flag tolerante de la casa
+      // (bool/texto valen, como en anulada) y precio/cantidad
+      // tolerantes: la rama ya no lanza con valores no
+      // canónicos mientras las demás sí se protegían.
+      if (LocalDb.flagTol(r['casa'])) return null;
+      final precio = _numTolIngreso(r['precio_unitario']);
+      final cant = _numTolIngreso(r['cantidad']);
       final monto = precio * cant;
       if (monto == 0) return null;
       // El tipo lo dice la fila: agua_suelta va a 'agua'; las dosis
