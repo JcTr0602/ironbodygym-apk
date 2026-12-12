@@ -237,6 +237,11 @@ class _SeccionAccesoAppFichaState extends State<SeccionAccesoAppFicha> {
   /// ofrecer un PIN que competiría con el traslado.
   bool _conversionPendiente = false;
 
+  /// 1.50 (A6b-25): la lectura de la conversión FALLÓ —
+  /// «no verificado»: el PIN queda bloqueado hasta reintentar
+  /// (fail-closed), no ofrecido como si no hubiera conversión.
+  bool _conversionNoVerificada = false;
+
   @override
   void initState() {
     super.initState();
@@ -271,6 +276,7 @@ class _SeccionAccesoAppFichaState extends State<SeccionAccesoAppFicha> {
       _revocando = false;
       _recienGenerado = false;
       _conversionPendiente = false;
+      _conversionNoVerificada = false;
       _alMontar();
     }
   }
@@ -282,12 +288,24 @@ class _SeccionAccesoAppFichaState extends State<SeccionAccesoAppFicha> {
     try {
       final ids =
           await InvitadosService().clientesConConversionPendiente();
-      if (mounted &&
-          widget.clienteId == idCarga &&
-          ids.contains(idCarga)) {
-        setState(() => _conversionPendiente = true);
+      if (mounted && widget.clienteId == idCarga) {
+        setState(() {
+          // 1.50 (A6b-25): lectura buena = verificado, haya
+          // o no conversión.
+          _conversionNoVerificada = false;
+          _conversionPendiente = ids.contains(idCarga);
+        });
       }
-    } catch (_) {}
+    } catch (e) {
+      // 1.50 (A6b-25): fail-closed — el fallo NO es «sin
+      // conversión»: queda registrado y el PIN se bloquea
+      // (ver la rama de build), como _cargarCache ya hacía
+      // con su lectura.
+      AppLog.error('ficha acceso conversión pendiente', '$e');
+      if (mounted && widget.clienteId == idCarga) {
+        setState(() => _conversionNoVerificada = true);
+      }
+    }
   }
 
   Future<void> _cargarCache() async {
@@ -369,6 +387,27 @@ class _SeccionAccesoAppFichaState extends State<SeccionAccesoAppFicha> {
               'se crea cuando la conversión se confirme en '
               'el servidor.',
               style: AppTexto.secundario),
+        ],
+      );
+    } else if (acceso == null && _conversionNoVerificada) {
+      // 1.50 (A6b-25): conversión NO verificada (la lectura
+      // local falló): sin botón de PIN — generarlo aquí es
+      // justo el caso a bloquear — y con reintento.
+      contenido = Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text(
+              'No se pudo verificar si este cliente viene de '
+              'una conversión de invitado. Por seguridad no se '
+              'ofrece generar el PIN hasta comprobarlo.',
+              style: AppTexto.secundario),
+          const SizedBox(height: AppEspacio.sm),
+          OutlinedButton.icon(
+            icon: const Icon(Icons.refresh_rounded, size: 18),
+            label: const Text('Reintentar'),
+            onPressed: () =>
+                unawaited(_cargarConversionPendiente()),
+          ),
         ],
       );
     } else if (acceso == null && _recienGenerado) {
