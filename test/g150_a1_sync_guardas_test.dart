@@ -68,4 +68,22 @@ void main() {
       expect(iGuarda, greaterThan(iCierre));
     });
   });
+
+  group('A1-18·a · _leerMapaTablasSeq relanza SessionExpired', () {
+    test('on SessionExpired con rethrow antes del catch genérico '
+        'que devuelve null', () {
+      final c = cuerpo('_leerMapaTablasSeq() async {', 1500);
+      final iOn = c.indexOf('} on SessionExpired {');
+      final iRethrow = c.indexOf('rethrow;', iOn);
+      final iCatch = c.indexOf('} catch (_) {', iOn);
+      expect(iOn, isNonNegative,
+          reason: 'falta la cláusula on SessionExpired');
+      expect(iRethrow, greaterThan(iOn));
+      expect(iRethrow, lessThan(iCatch),
+          reason: 'el rethrow debe estar en la cláusula '
+              'SessionExpired, no en el catch genérico');
+      // El catch genérico sigue devolviendo null («sin mapa»).
+      expect(c.substring(iCatch, iCatch + 60), contains('return null'));
+    });
+  });
 }

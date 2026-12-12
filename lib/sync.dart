@@ -6377,6 +6377,15 @@ class SyncEngine {
         }
       }
       return (mapa: mapa, adminSeqMax: adminSeqMax);
+    } on SessionExpired {
+      // 1.50 (A1-18·a): la sesión expirada NO es «sin mapa»:
+      // tragarla devolvía null y la confirmación podía salir
+      // pullVerificado=true saltándose la compuerta de
+      // borrados/incidencias con la sesión muerta. Se relanza
+      // para que la corrida la juzgue como sesión, como en el
+      // resto del motor; cualquier otro error sigue siendo
+      // «sin mapa» (comportamiento de hoy).
+      rethrow;
     } catch (_) {
       return null;
     }
