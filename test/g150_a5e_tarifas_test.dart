@@ -65,4 +65,13 @@ void main() {
     expect(_src, contains('Future<void> _cargarDatos(int gen)'));
     expect(_src, contains('if (!mounted || gen != _genCarga) return;'));
   });
+
+  test('A5e-16: _cargarPrevia descarta previas obsoletas', () {
+    expect(_src, contains('int _genPrevia = 0;'));
+    expect(_src, contains('final gen = ++_genPrevia;'));
+    expect(_src, contains('final periodoPedido = _periodo;'));
+    expect('gen != _genPrevia'.allMatches(_src).length,
+        greaterThanOrEqualTo(2));
+    expect(_src, contains('periodoPedido != _periodo'));
+  });
 }

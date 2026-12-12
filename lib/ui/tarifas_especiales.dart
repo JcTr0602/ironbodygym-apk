@@ -1057,6 +1057,9 @@ class _DialogoFormularioTarifaState
   // pantalla pueden ser del periodo anterior: Guardar y
   // Revocar quedan bloqueados hasta una carga buena.
   bool _errorCargaPrevia = false;
+  // 1.50 (A5e-16): contador de secuencia de _cargarPrevia —
+  // una previa lenta de un periodo ya cambiado no se aplica.
+  int _genPrevia = 0;
   // 1.39 (G2-05): guarda anti-doble-toque de Revocar.
   bool _revocando = false;
   var _periodo = 'mensual';
@@ -1128,10 +1131,18 @@ class _DialogoFormularioTarifaState
     // quedan INERTES (IgnorePointer en el build): la
     // previa no pisa a ciegas lo que se esté tecleando.
     setState(() => _cargandoPrevia = true);
+    // A5e-16: secuencia y periodo pedidos — al volver se
+    // verifica que sigan siendo los vigentes.
+    final gen = ++_genPrevia;
+    final periodoPedido = _periodo;
     try {
       final previa =
           await tarifaActivaPara(widget.clienteIds.first, _periodo);
-      if (!mounted) return;
+      if (!mounted ||
+          gen != _genPrevia ||
+          periodoPedido != _periodo) {
+        return;
+      }
       setState(() => _aplicarPrevia(previa));
     } catch (e) {
       // 1.39 (G2-05): antes este catch no existía y un fallo
@@ -1141,7 +1152,13 @@ class _DialogoFormularioTarifaState
       // bloqueadas (ver _accionesBloqueadas) hasta que un
       // cambio de periodo cargue bien.
       AppLog.error('tarifas', 'cargar_previa_fallo', d: '$e');
-      if (!mounted) return;
+      // A5e-16: el fallo de una previa obsoleta tampoco se
+      // aplica (no bloquea el periodo nuevo por un error viejo).
+      if (!mounted ||
+          gen != _genPrevia ||
+          periodoPedido != _periodo) {
+        return;
+      }
       setState(() {
         _errorCargaPrevia = true;
         _error = 'No se pudo cargar la tarifa de este periodo. '
@@ -1150,7 +1167,10 @@ class _DialogoFormularioTarifaState
         _campoError = null;
       });
     } finally {
-      if (mounted) setState(() => _cargandoPrevia = false);
+      // A5e-16: solo la previa vigente baja su bandera.
+      if (mounted && gen == _genPrevia) {
+        setState(() => _cargandoPrevia = false);
+      }
     }
   }
 
