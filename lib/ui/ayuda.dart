@@ -73,10 +73,10 @@ class _AyudaScreenState extends State<AyudaScreen> {
     final buscando = q.isNotEmpty;
     bool coincide(_SeccionAyuda s, String nombreTema) =>
         !buscando ||
-        _sinAcentosAyuda(s.titulo).contains(q) ||
-        _sinAcentosAyuda(s.texto).contains(q) ||
+        _tituloNormDe(s).contains(q) ||
+        _textoNormDe(s).contains(q) ||
         // 136-1034: también coincide el NOMBRE DEL TEMA.
-        _sinAcentosAyuda(nombreTema).contains(q);
+        _temaNormDe(nombreTema).contains(q);
     final hijos = <Widget>[];
     var resultados = 0;
     // P-GES-72: el buscador TAMBIÉN recorre las novedades.
@@ -85,7 +85,7 @@ class _AyudaScreenState extends State<AyudaScreen> {
         : [
             for (final n in novedades)
               for (final c in n.cambios)
-                if (_sinAcentosAyuda(c).contains(q)) (n.version, c),
+                if (_cambioNormDe(c).contains(q)) (n.version, c),
           ];
     resultados += novedadesBuscadas.length;
     for (final t in _temasAyuda) {
@@ -246,6 +246,31 @@ class _AyudaScreenState extends State<AyudaScreen> {
     );
   }
 
+  /// A10-12·o: la fila de UN cambio de novedad, la misma
+  /// para la versión actual y para las anteriores (antes
+  /// el mismo Padding+Row vivía dos veces).
+  Widget _filaCambioNovedad(BuildContext context, String cambio) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(
+          vertical: 5, horizontal: AppEspacio.sm),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(
+            padding: const EdgeInsets.only(top: 2),
+            child: Icon(Icons.check_circle_rounded,
+                size: 18, color: AppColores.textoSecundario(context)),
+          ),
+          const SizedBox(width: AppEspacio.sm),
+          Expanded(
+            child:
+                Text(cambio, style: AppTexto.cuerpo.copyWith(height: 1.35)),
+          ),
+        ],
+      ),
+    );
+  }
+
   /// Tarjeta "Lo Nuevo": la versión actual destacada, las anteriores plegadas.
   /// Tarjeta "Lo Nuevo" v1.1.1: cabecera con gradiente, cambios con
   /// iconos y versiones anteriores con chips. Ya no es plegable la actual.
@@ -309,28 +334,7 @@ class _AyudaScreenState extends State<AyudaScreen> {
               child: Column(
                 children: [
                   for (final c in actual.cambios)
-                    Padding(
-                      padding: const EdgeInsets.symmetric(
-                          vertical: 5, horizontal: AppEspacio.sm),
-                      child: Row(
-                        crossAxisAlignment:
-                            CrossAxisAlignment.start,
-                        children: [
-                          Padding(
-                            padding: const EdgeInsets.only(top: 2),
-                            child: Icon(Icons.check_circle_rounded,
-                                size: 18,
-                                color: AppColores.textoSecundario(context)),
-                          ),
-                          const SizedBox(width: AppEspacio.sm),
-                          Expanded(
-                            child: Text(c,
-                                style: AppTexto.cuerpo.copyWith(
-                                    height: 1.35)),
-                          ),
-                        ],
-                      ),
-                    ),
+                    _filaCambioNovedad(context, c),
                 ],
               ),
             ),
@@ -371,31 +375,7 @@ class _AyudaScreenState extends State<AyudaScreen> {
                       // icono, mismo cuerpo, mismo ritmo):
                       // un solo sistema de changelog.
                       for (final c in n.cambios)
-                        Padding(
-                          padding: const EdgeInsets.symmetric(
-                              vertical: 5, horizontal: AppEspacio.sm),
-                          child: Row(
-                            crossAxisAlignment:
-                                CrossAxisAlignment.start,
-                            children: [
-                              Padding(
-                                padding:
-                                    const EdgeInsets.only(top: 2),
-                                child: Icon(
-                                    Icons.check_circle_rounded,
-                                    size: 18,
-                                    color: AppColores.textoSecundario(
-                                        context)),
-                              ),
-                              const SizedBox(width: AppEspacio.sm),
-                              Expanded(
-                                child: Text(c,
-                                    style: AppTexto.cuerpo
-                                        .copyWith(height: 1.35)),
-                              ),
-                            ],
-                          ),
-                        ),
+                        _filaCambioNovedad(context, c),
                       const SizedBox(height: AppEspacio.sm),
                     ],
                   ],
@@ -740,6 +720,25 @@ class _TemaAyuda {
 
 /// Pliegue del buscador de Ayuda: sin acentos
 /// (mismo patrón que la búsqueda de la Guía).
+/// A10-07·o: el título y el texto de cada sección,
+/// normalizados UNA vez (las secciones son datos
+/// constantes; antes se re-normalizaban en cada build y
+/// en cada tecla del buscador). Lo mismo para el nombre
+/// de cada tema y para cada cambio de las novedades.
+final _tituloNormAyuda = <_SeccionAyuda, String>{};
+final _textoNormAyuda = <_SeccionAyuda, String>{};
+final _temaNormAyuda = <String, String>{};
+final _cambioNormAyuda = <String, String>{};
+
+String _tituloNormDe(_SeccionAyuda s) => _tituloNormAyuda.putIfAbsent(
+    s, () => _sinAcentosAyuda(s.titulo));
+String _textoNormDe(_SeccionAyuda s) => _textoNormAyuda.putIfAbsent(
+    s, () => _sinAcentosAyuda(s.texto));
+String _temaNormDe(String nombre) =>
+    _temaNormAyuda.putIfAbsent(nombre, () => _sinAcentosAyuda(nombre));
+String _cambioNormDe(String c) =>
+    _cambioNormAyuda.putIfAbsent(c, () => _sinAcentosAyuda(c));
+
 String _sinAcentosAyuda(String s) {
   const mapa = {
     'á': 'a', 'é': 'e', 'í': 'i', 'ó': 'o', 'ú': 'u',
