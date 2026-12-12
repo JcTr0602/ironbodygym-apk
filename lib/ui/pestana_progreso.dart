@@ -82,8 +82,13 @@ class Medicion {
 
   factory Medicion.fromJson(Map<String, dynamic> j) {
     return Medicion(
-      id: (j['id'] as num?)?.toInt() ??
-          int.tryParse('${j['id'] ?? ''}') ??
+      // 1.50 (A6c-27): el id se parsea POR TIPO — el cast
+      // `(j['id'] as num?)` lanzaba TypeError con un id en
+      // String ANTES de llegar al int.tryParse pensado para
+      // ese caso, y una fila abortaba toda la lista RPC.
+      id: (j['id'] is num
+              ? (j['id'] as num).toInt()
+              : int.tryParse('${j['id'] ?? ''}')) ??
           0,
       idCrudo: (j['medicion_id'] is String &&
               (j['medicion_id'] as String).isNotEmpty)
