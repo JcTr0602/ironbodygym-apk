@@ -677,6 +677,21 @@ class _PendienteScreenState extends State<PendienteScreen> {
     // sí los descuenta. Sin esto, confirmar 1000 con 400 de
     // adelanto dejaba un descuadre de 400.
     final tidBloqueo = int.tryParse(trainerTelegramId);
+    // DIN2-2-02 (1.49): sin entrenador identificado
+    // (tidBloqueo == null, la tarjeta «Sin asignar») las
+    // tres guardas de abajo no pueden correr — ni H11, ni
+    // la re-derivación de ids vivos, ni el cruce con la
+    // cola — y la confirmación quedaría ciega y sin
+    // atribución fiable. El productor vivo nunca emite
+    // filas sin tid (pagosPendientesDetalle las descarta),
+    // así que este camino es hoy inalcanzable; si una
+    // fuente futura lo abriera, la puerta queda CERRADA,
+    // no abierta: no se confirma lo que no se puede
+    // revalidar ni atribuir.
+    if (tidBloqueo == null) {
+      mostrarSnack(context, 'Este grupo no trae entrenador identificado: no se puede confirmar un recibido sin saber de quién es. Si el pendiente es real, regístralo desde el Arqueo cuando tenga entrenador asignado.', significado: SignificadoChip.alerta);
+      return;
+    }
     if (tidBloqueo != null) {
       final adelantos = await adelantosEnPendiente(tidBloqueo);
       double restoC1 = 0;
