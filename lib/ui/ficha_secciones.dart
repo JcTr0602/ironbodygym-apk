@@ -1576,6 +1576,17 @@ class FilaTimelineFicha extends StatelessWidget {
         : estadoConciliacion(pagoFila);
     final notaConcil =
         '${pagoFila?['conciliacion_nota'] ?? ''}'.trim();
+    // 1.49 (A6b-11): las condiciones del menú «⋮» se
+    // calculan UNA vez y mandan tanto en la guarda que lo
+    // pinta como en sus ítems (antes escritas dos veces:
+    // la raíz de la divergencia de A6b-34). Las expresiones
+    // son las de siempre, ítem a ítem.
+    final menuComprobante = uuidComprobante.isNotEmpty;
+    final menuCorregir = e['tipo'] == 'pago' && esAdmin;
+    final menuConciliar = e['tipo'] == 'pago' &&
+        pagoFila != null &&
+        '${pagoFila['metodo'] ?? ''}' == 'transferencia' &&
+        esOwner;
     // 1.49 (A6b-01): sin IntrinsicHeight — cada fila pagaba
     // la pasada intrínseca solo para estirar la línea del
     // timeline; la línea va ahora posicionada bajo el avatar
@@ -1641,13 +1652,9 @@ class FilaTimelineFicha extends StatelessWidget {
                       // la fila viven en un menú «⋮» (antes
                       // hasta 4 botones en la misma línea
                       // aplastaban el título con letra grande).
-                      if (uuidComprobante.isNotEmpty ||
-                          (e['tipo'] == 'pago' && esAdmin) ||
-                          (e['tipo'] == 'pago' &&
-                              pagoFila != null &&
-                              '${pagoFila['metodo'] ?? ''}' ==
-                                  'transferencia' &&
-                              esOwner))
+                      if (menuComprobante ||
+                          menuCorregir ||
+                          menuConciliar)
                         PopupMenuButton<String>(
                           popUpAnimationStyle: estiloAparicionMenuDe(context),
                           tooltip: 'Más acciones',
@@ -1665,23 +1672,19 @@ class FilaTimelineFicha extends StatelessWidget {
                             }
                           },
                           itemBuilder: (ctx) => [
-                            if (uuidComprobante.isNotEmpty)
+                            if (menuComprobante)
                               const PopupMenuItem(
                                 value: 'comprobante',
                                 child: Text('Ver comprobante'),
                               ),
-                            if (e['tipo'] == 'pago' && esAdmin)
+                            if (menuCorregir)
                               const PopupMenuItem(
                                 value: 'corregir',
                                 child: Text('Corregir pago'),
                               ),
                             // T4 (1.20): conciliar (solo el
                             // dueño; el servidor lo exige).
-                            if (e['tipo'] == 'pago' &&
-                                pagoFila != null &&
-                                '${pagoFila['metodo'] ?? ''}' ==
-                                    'transferencia' &&
-                                esOwner)
+                            if (menuConciliar)
                               const PopupMenuItem(
                                 value: 'conciliar',
                                 child:
