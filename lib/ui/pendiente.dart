@@ -2020,13 +2020,55 @@ class _PendienteScreenState extends State<PendienteScreen> {
 
   /// Copia el texto de cuadre al portapapeles (Gemini #5).
   Future<void> _copiarCuadre(
-      EntrenadorPendiente ent) async {
+      EntrenadorPendiente entrada) async {
+    // DIN2-2-11 (1.49): el cuadre es en campo la
+    // instrucción de cobro real y era la ÚNICA salida de
+    // dinero-información compuesta sobre la foto de la
+    // carga de pantalla: si otra puerta entregó parte
+    // tras cargar, el texto volvía a reclamarlo. Se
+    // RE-DERIVA la foto de este entrenador al tocar
+    // (listado, arrastres, adelantos, libro C1) y el
+    // texto lleva la hora de su foto.
+    var ent = entrada;
+    var arrastre = _arrastresCup[ent.trainerTelegramId] ?? 0;
+    var arrastreUsd = _arrastresUsd[ent.trainerTelegramId] ?? 0;
+    var adelantos = _adelantosCup[ent.trainerTelegramId] ?? 0;
+    var exceso = _excesosCup[ent.trainerTelegramId] ?? 0;
+    var excesoUsd = _excesosUsd[ent.trainerTelegramId] ?? 0;
+    var contribucion = _contribucionCup[ent.trainerTelegramId] ?? 0;
+    var contribucionUsd =
+        _contribucionUsd[ent.trainerTelegramId] ?? 0;
+    final tidCuadre = int.tryParse(ent.trainerTelegramId);
+    if (tidCuadre != null) {
+      try {
+        final frescos =
+            procesarPendientes(await pagosPendientesDetalle());
+        for (final f in frescos) {
+          if (f.trainerTelegramId == ent.trainerTelegramId) {
+            ent = f;
+            break;
+          }
+        }
+        arrastre = await arrastreVivoCup(tidCuadre);
+        arrastreUsd = await arrastreVivoUsd(tidCuadre);
+        adelantos = await adelantosEnPendiente(tidCuadre);
+        exceso =
+            (await recogidoSinAplicarPorEntrenador())[tidCuadre] ?? 0;
+        excesoUsd = (await recogidoSinAplicarPorEntrenador(
+                moneda: 'USD'))[tidCuadre] ??
+            0;
+        contribucion = await contribucionLibroC1(tidCuadre);
+        contribucionUsd =
+            await contribucionLibroC1(tidCuadre, moneda: 'USD');
+      } catch (e) {
+        // La relectura falló: se compone con la foto de
+        // pantalla, pero el texto lo DECLARA (foto de la
+        // carga, con su antigüedad) en vez de callarlo.
+        AppLog.error('ui', 'cuadre_relectura_fallo', d: '$e');
+      }
+    }
     final totalCup = ent.totalPorMoneda('CUP');
     final totalUsd = ent.totalPorMoneda('USD');
-    // 1.26.1: el saldo de cobros parciales también es
-    // dinero en su mano — el cuadre lo nombra y lo suma,
-    // como hace el resumen del servidor.
-    final arrastre = _arrastresCup[ent.trainerTelegramId] ?? 0;
     final buf = StringBuffer();
     buf.writeln(
         '${ent.nombre}, pendiente a entregar:');
@@ -2047,7 +2089,6 @@ class _PendienteScreenState extends State<PendienteScreen> {
     // 1.39 (Argón H-02): el arrastre USD también es
     // dinero en su mano — se nombra y se suma a su neto,
     // como el CUP.
-    final arrastreUsd = _arrastresUsd[ent.trainerTelegramId] ?? 0;
     if (arrastreUsd > 0.01) {
       buf.writeln(
           '• Saldo de cobros parciales: ${fmtMonto(arrastreUsd)} USD');
@@ -2056,7 +2097,6 @@ class _PendienteScreenState extends State<PendienteScreen> {
     // nombran restando y el Total de abajo los descuenta
     // — sin esta línea, el cuadre pedía el bruto (cobra
     // 3.000 con 1.000 de adelanto → pedía 3.000).
-    final adelantos = _adelantosCup[ent.trainerTelegramId] ?? 0;
     if (adelantos > 0.01) {
       buf.writeln(
           '• Menos adelantos de gaveta: ${fmtMonto(adelantos)} CUP');
@@ -2064,7 +2104,6 @@ class _PendienteScreenState extends State<PendienteScreen> {
     // 1.37 (H4): lo ya recogido y aún sin aplicar se nombra
     // (NO se suma al total: ya está en mano del dueño, no
     // es pendiente del entrenador).
-    final exceso = _excesosCup[ent.trainerTelegramId] ?? 0;
     if (exceso > 0.01) {
       buf.writeln(
           '• Recogido sin aplicar: ${fmtMonto(exceso)} CUP');
@@ -2072,7 +2111,6 @@ class _PendienteScreenState extends State<PendienteScreen> {
     // 1.38 (recogida USD): el exceso USD también se nombra
     // en el cuadre, con su moneda (no se suma a ningún
     // total: ya está en mano del dueño).
-    final excesoUsd = _excesosUsd[ent.trainerTelegramId] ?? 0;
     if (excesoUsd > 0.01) {
       buf.writeln(
           '• Recogido sin aplicar: ${fmtMonto(excesoUsd)} USD');
@@ -2083,7 +2121,6 @@ class _PendienteScreenState extends State<PendienteScreen> {
     // no se le puede pedir dos veces: antes el texto decía
     // «Recogido sin aplicar: 2 000» y «Total: 3 000» cuando
     // el neto real era 0, contradiciendo a la pantalla.
-    final contribucion = _contribucionCup[ent.trainerTelegramId] ?? 0;
     final cubierto = cubiertoLibroC1(
         contribucion: contribucion, exceso: exceso);
     if (cubierto > 0.01) {
@@ -2100,8 +2137,6 @@ class _PendienteScreenState extends State<PendienteScreen> {
     // el mensaje reclamaba «+ 100 USD» cuando el neto
     // era 0 (y con 40 recogidos, 100 en vez de los 60
     // reales).
-    final contribucionUsd =
-        _contribucionUsd[ent.trainerTelegramId] ?? 0;
     final cubiertoUsd = cubiertoLibroC1(
         contribucion: contribucionUsd, exceso: excesoUsd);
     if (cubiertoUsd > 0.01) {
@@ -2132,6 +2167,12 @@ class _PendienteScreenState extends State<PendienteScreen> {
     if (totalUsd > 0 || arrastreUsd > 0.01 || cubiertoUsd > 0.01) {
       buf.write(' + ${fmtMonto(netoUsd)} USD');
     }
+    // DIN2-2-11: la foto lleva su hora — quien recibe el
+    // cuadre sabe de cuándo es la cifra que reclama.
+    buf.writeln();
+    buf.write('(Foto de ${fmtFechaHabana(ahoraHabana())} '
+        '${ahoraHabana().hour.toString().padLeft(2, '0')}:'
+        '${ahoraHabana().minute.toString().padLeft(2, '0')})');
     await Clipboard.setData(
         ClipboardData(text: buf.toString()));
     if (!mounted) return;

@@ -66,9 +66,9 @@ class PagoPendiente {
     final moneda = monedaCruda == null
         ? null
         : '$monedaCruda'.trim().toUpperCase();
-    if (moneda != null &&
-        moneda != 'CUP' &&
-        moneda != 'USD') return null;
+    if (moneda != null && moneda != 'CUP' && moneda != 'USD') {
+      return null;
+    }
     return PagoPendiente(
       id: id,
       monto: monto,
