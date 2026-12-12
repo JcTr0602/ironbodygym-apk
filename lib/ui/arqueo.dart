@@ -833,6 +833,12 @@ class _DetalleArqueoScreenState extends State<DetalleArqueoScreen>
   String? _monedaEnCola;
   final _entregadoCtrl = TextEditingController();
   final _notaCtrl = TextEditingController();
+  // 1.50 (A5c-23, ADJ-150-09): lo tecleado se guarda POR
+  // MONEDA también en el Detalle (ya existía en
+  // HojaLiquidar y en el diálogo de recogida): cambiar
+  // CUP/USD y volver ya no pisa el parcial contado con
+  // el esperado de la otra moneda.
+  final Map<String, String> _tecleadoPorMoneda = {};
   // Yunque 1.37 (B-02): escucha del motor de sync — la misma
   // vía que usa la Cola (statusStream, refresco al quedar el
   // motor en reposo). Sin polling.
@@ -1432,6 +1438,11 @@ class _DetalleArqueoScreenState extends State<DetalleArqueoScreen>
                             selected: {_moneda},
                             onSelectionChanged: (s) {
                               setState(() {
+                                // A5c-23: lo tecleado de la
+                                // moneda saliente se guarda
+                                // antes de cambiar.
+                                _tecleadoPorMoneda[_moneda] =
+                                    _entregadoCtrl.text;
                                 _moneda = s.first;
                                 // DIN2-1-11: el sello y el
                                 // resumen de la moneda
@@ -1440,9 +1451,11 @@ class _DetalleArqueoScreenState extends State<DetalleArqueoScreen>
                                 _uuidEnCola = null;
                                 _resumenReciente = null;
                                 _monedaEnCola = null;
-                                _entregadoCtrl.text = _esperado > 0
-                                    ? _fmtEntregado(_esperado)
-                                    : '';
+                                _entregadoCtrl.text =
+                                    _tecleadoPorMoneda[_moneda] ??
+                                        (_esperado > 0
+                                            ? _fmtEntregado(_esperado)
+                                            : '');
                               });
                               unawaited(_refrescarEnCola());
                             },
