@@ -5040,6 +5040,9 @@ Future<List<Map<String, dynamic>>> avisosWhatsappHoy() async {
     return '';
   }
 
+  // 1.49 S-A3 (A3a-06): precios leídos UNA vez para
+  // todo el bucle (antes: preciosVigentes() por op).
+  final preciosOpsA3a06 = await preciosVigentes();
   for (final op in await LocalDb.instance.pendingOpsLectura()) {
     // F1A-18: sin identidad resuelta, tampoco recibos de la cola.
     if (sinIdentidad) break;
@@ -5070,7 +5073,7 @@ Future<List<Map<String, dynamic>>> avisosWhatsappHoy() async {
           fechaNegocioHabana(fechaOp) != hoy) {
         continue;
       }
-      final monto = await montoCobradoCupOp(op);
+      final monto = await montoCobradoCupOpConPrecios(op, preciosOpsA3a06);
       if (monto <= 0) continue;
       final cobradoPor = cobradoPorDe(op);
       final lineaCobrado =
@@ -7011,6 +7014,9 @@ Future<(double, double)> miTurnoHoy(int? telegramId, {String? fecha}) async {
   // del payload), igual que el espejo. Y si el payload no trae
   // fecha raíz, se usa la fecha de creación de la op.
   var noCalculadasTurno = 0;
+  // 1.49 S-A3 (A3a-06): precios leídos UNA vez para
+  // todo el bucle (antes: preciosVigentes() por op).
+  final preciosOpsA3a06 = await preciosVigentes();
   for (final op in await LocalDb.instance.pendingOpsLectura()) {
     // ARG136-03 (b): en las ops venta_servicio el
     // beneficiario es el responsable del efectivo del
@@ -7054,7 +7060,7 @@ Future<(double, double)> miTurnoHoy(int? telegramId, {String? fecha}) async {
           await _fiadoDeOpYaSaldadoEnEspejo(payload)) {
         continue;
       }
-      cobrado += await montoCobradoCupOp(op);
+      cobrado += await montoCobradoCupOpConPrecios(op, preciosOpsA3a06);
     } catch (_) {
       // Yunque B (YB-TRA-08): contada, no tragada.
       noCalculadasTurno++;
@@ -7157,6 +7163,9 @@ Future<int> conteoPagosDia(int? telegramId, {String? fecha}) async {
   // pendingOpsLectura() + fallback a creada_ts si el payload no
   // trae fecha (mismo criterio que miTurnoHoy).
     var noCalculadasConteo = 0;
+  // 1.49 S-A3 (A3a-06): precios leídos UNA vez para
+  // todo el bucle (antes: preciosVigentes() por op).
+  final preciosOpsA3a06 = await preciosVigentes();
   for (final op in await LocalDb.instance.pendingOpsLectura()) {
     // Yunque 1.36 (C1-01): en las ops venta_servicio el
     // beneficiario es el responsable del efectivo del
@@ -7203,7 +7212,7 @@ Future<int> conteoPagosDia(int? telegramId, {String? fecha}) async {
       // la regla de Jc de arriba, un fiado CUENTA como registro
       // aunque montoCobradoCupOp devuelva 0 (no hay dinero aún):
       // se detecta por su marca en el payload, no por el monto.
-      var cuenta = (await montoCobradoCupOp(op)) > 0 ||
+      var cuenta = (await montoCobradoCupOpConPrecios(op, preciosOpsA3a06)) > 0 ||
           montoCobradoUsdOp(op) > 0;
       if (!cuenta) {
         final tipo = '${op['tipo']}';
@@ -10445,6 +10454,9 @@ Future<FotoIngresos> fotoIngresosDashboard() async {
   // salen en 0 ahí); aquí solo se atribuye cada op a su familia.
   try {
     var noCalculadasDelta = 0;
+    // 1.49 S-A3 (A3a-06): precios leídos UNA vez para
+    // todo el bucle (antes: preciosVigentes() por op).
+    final preciosOpsA3a06 = await preciosVigentes();
     for (final op in await LocalDb.instance.pendingOpsLectura()) {
       if (uuidsEspejo.contains('${op['op_uuid']}')) continue;
       try {
@@ -10480,7 +10492,7 @@ Future<FotoIngresos> fotoIngresosDashboard() async {
             await _fiadoDeOpYaSaldadoEnEspejo(payload)) {
           continue;
         }
-        final monto = await montoCobradoCupOp(op);
+        final monto = await montoCobradoCupOpConPrecios(op, preciosOpsA3a06);
         if (monto <= 0) continue;
         if (tipo == 'venta_suplemento' ||
             tipo == 'saldar_fiado_suplemento') {
@@ -11451,6 +11463,9 @@ Future<Map<String, double>> cobradoHoyPorMetodo(
   // miTurnoHoy (fecha del payload con fallback a creada_ts,
   // por día de negocio), el mismo «hoy» de los bucles espejo.
     var noCalculadasMetodo = 0;
+  // 1.49 S-A3 (A3a-06): precios leídos UNA vez para
+  // todo el bucle (antes: preciosVigentes() por op).
+  final preciosOpsA3a06 = await preciosVigentes();
   for (final op in await LocalDb.instance.pendingOpsLectura()) {
     if (uuidsEspejo.contains('${op['op_uuid']}')) continue;
     // F1A-10 (1.48): en venta_servicio la gaveta es del RESPONSABLE
@@ -11497,7 +11512,7 @@ Future<Map<String, double>> cobradoHoyPorMetodo(
           await _fiadoDeOpYaSaldadoEnEspejo(payload)) {
         continue;
       }
-      final monto = await montoCobradoCupOp(op);
+      final monto = await montoCobradoCupOpConPrecios(op, preciosOpsA3a06);
       if (monto <= 0) continue;
       // Paridad con los bucles espejo de arriba: la venta de
       // suplementos en CUP siempre cae en efectivo en esta
