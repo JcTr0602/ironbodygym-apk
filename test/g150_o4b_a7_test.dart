@@ -250,4 +250,31 @@ void main() {
       expect(find.byType(DatePickerDialog), findsOneWidget);
     });
   });
+
+  group('A7d-25 · duraciones a prueba de saltos de reloj', () {
+    tearDown(() => fijarRelojAvisosParaTest(null));
+
+    test('una antigüedad negativa se blinda a cero', () {
+      final ahora = DateTime(2026, 12, 12, 12);
+      fijarRelojAvisosParaTest(() => ahora);
+      // El aviso «nació» en el futuro según el reloj: el
+      // reloj saltó atrás entre su registro y esta lectura.
+      final desdeFuturo = ahora.add(const Duration(seconds: 30));
+      expect(antiguedadAvisoDesde(desdeFuturo), Duration.zero);
+    });
+
+    test('una antigüedad normal se mide igual que siempre', () {
+      final ahora = DateTime(2026, 12, 12, 12);
+      fijarRelojAvisosParaTest(() => ahora);
+      final desde = ahora.subtract(const Duration(seconds: 5));
+      expect(antiguedadAvisoDesde(desde),
+          const Duration(seconds: 5));
+    });
+
+    test('la ventana de FadeEntrada nace activa al reiniciar',
+        () {
+      FadeEntrada.reiniciarVentana();
+      expect(FadeEntrada.ventanaActiva, isTrue);
+    });
+  });
 }

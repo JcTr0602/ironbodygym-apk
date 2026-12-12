@@ -743,17 +743,20 @@ class FadeEntrada extends StatefulWidget {
 
   const FadeEntrada({super.key, required this.child, this.indice});
 
-  static DateTime? _inicioVentana;
+  // 1.50 (A7d-25): la ventana se mide con un reloj
+  // MONOTÓNICO (Stopwatch), no con DateTime.now() de
+  // pared: un salto manual del reloj ya no la extiende
+  // ni la cierra de golpe.
+  static Stopwatch? _relojVentana;
 
   /// Abre la ventana de cascada (400 ms). Las pantallas con
   /// listas la llaman en initState.
-  static void reiniciarVentana() => _inicioVentana = DateTime.now();
+  static void reiniciarVentana() =>
+      _relojVentana = Stopwatch()..start();
 
   static bool get ventanaActiva {
-    final ahora = DateTime.now();
-    _inicioVentana ??= ahora;
-    return ahora.difference(_inicioVentana!) <
-        const Duration(milliseconds: 400);
+    final reloj = _relojVentana ??= (Stopwatch()..start());
+    return reloj.elapsed < const Duration(milliseconds: 400);
   }
 
   @override
@@ -5451,6 +5454,16 @@ void fijarRelojAvisosParaTest(DateTime Function()? reloj) {
   _relojAvisos = reloj ?? DateTime.now;
 }
 
+/// 1.50 (A7d-25): antigüedad de un aviso medida con el
+/// reloj de avisos, con suelo CERO: un salto atrás del
+/// reloj de pared produce una diferencia negativa que la
+/// política de prioridades leería como «recién nacido»
+/// eterno; blindada, vale cero.
+Duration antiguedadAvisoDesde(DateTime desde) {
+  final d = _relojAvisos().difference(desde);
+  return d.isNegative ? Duration.zero : d;
+}
+
 /// Aviso breve unificado (V7): SnackBar con icono y color según el
 /// significado (mismo vocabulario que [SignificadoChip], V6). El
 /// fondo, la forma flotante y la acción los da el tema; aquí solo se
@@ -5768,7 +5781,12 @@ ScaffoldFeatureController<SnackBar, SnackBarClosedReason>?
       identical(activo.dueno, messenger) &&
       avisoEntranteSeDescarta(
         activaEsCritica: activo.critica,
-        antiguedadActiva: _relojAvisos().difference(activo.desde),
+        // 1.50 (A7d-25): duración blindada — un salto atrás
+        // del reloj de pared daría una antigüedad NEGATIVA
+        // y la política la leería como aviso recién nacido
+        // para siempre; el suelo es cero (el reloj sigue
+        // siendo el inyectable de tests).
+        antiguedadActiva: antiguedadAvisoDesde(activo.desde),
         entranteEsCritica: critica,
         origenEntrante: origen,
         // P-GES-91: la barra con acción se protege durante
