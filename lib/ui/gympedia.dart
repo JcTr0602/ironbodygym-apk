@@ -163,26 +163,47 @@ class _GympediaScreenState extends State<GympediaScreen> {
     super.dispose();
   }
 
-  /// Listas filtradas por la búsqueda (vacía = todo).
-  List<Map<String, dynamic>> get _publicadosVisibles => _publicados
-      .where((p) => GympediaValidacion.coincideBusqueda(p, _busqueda))
-      .toList();
+  /// A10-05·j: los derivados de la búsqueda se calculan
+  /// UNA vez por cambio de datos o de consulta (antes cada
+  /// build re-filtraba todo y _publicadoDe buscaba lineal
+  /// por borrador). Mismos grupos, orden y estados.
+  List<Map<String, dynamic>> _pubVisCache = [];
+  List<Map<String, dynamic>> _borVisCache = [];
+  List<Map<String, dynamic>> _otrasCatCache = [];
+  Map<String, Map<String, dynamic>> _publicadoPorSlug = {};
 
-  /// G-A-58: publicados visibles cuya categoría NO está en
-  /// la taxonomía conocida (se cuentan pero no caían en
-  /// ningún bucle de categoría).
+  void _recalcularDerivados() {
+    _pubVisCache = _publicados
+        .where((p) => GympediaValidacion.coincideBusqueda(p, _busqueda))
+        .toList();
+    _borVisCache = _borradores
+        .where((b) => GympediaValidacion.coincideBusqueda(b, _busqueda))
+        .toList();
+    // G-A-58: visibles cuya categoría NO está en la
+    // taxonomía conocida (se cuentan pero no caían en
+    // ningún bucle de categoría).
+    _otrasCatCache = _pubVisCache
+        .where((p) =>
+            !GympediaValidacion.categorias.contains('${p['categoria']}'))
+        .toList();
+    _publicadoPorSlug = {
+      for (final p in _publicados) '${p['id']}': p,
+    };
+  }
+
+  /// Listas filtradas por la búsqueda (vacía = todo).
+  List<Map<String, dynamic>> get _publicadosVisibles => _pubVisCache;
+
   List<Map<String, dynamic>> get _publicadosOtrasCategorias =>
-      _publicadosVisibles
-          .where((p) =>
-              !GympediaValidacion.categorias.contains('${p['categoria']}'))
-          .toList();
-  List<Map<String, dynamic>> get _borradoresVisibles => _borradores
-      .where((b) => GympediaValidacion.coincideBusqueda(b, _busqueda))
-      .toList();
+      _otrasCatCache;
+  List<Map<String, dynamic>> get _borradoresVisibles => _borVisCache;
 
   void _limpiarBusqueda() {
     _busquedaCtrl.clear();
-    setState(() => _busqueda = '');
+    setState(() {
+      _busqueda = '';
+      _recalcularDerivados();
+    });
   }
 
   @override
@@ -251,6 +272,7 @@ class _GympediaScreenState extends State<GympediaScreen> {
       _publicados = pub;
       _borradores = bor;
       _enCola = enCola;
+      _recalcularDerivados();
       _cargando = false;
     });
   }
@@ -294,12 +316,8 @@ class _GympediaScreenState extends State<GympediaScreen> {
     }
   }
 
-  Map<String, dynamic>? _publicadoDe(String slug) {
-    for (final p in _publicados) {
-      if ('${p['id']}' == slug) return p;
-    }
-    return null;
-  }
+  Map<String, dynamic>? _publicadoDe(String slug) =>
+      _publicadoPorSlug[slug];
 
   bool _obsoleto(Map<String, dynamic> borrador) {
     final pub = _publicadoDe('${borrador['slug']}');
@@ -508,7 +526,10 @@ class _GympediaScreenState extends State<GympediaScreen> {
                 hint: 'Buscar artículo…',
                 icono: Icons.search_rounded,
                 onChanged: (v) =>
-                    setState(() => _busqueda = v.trim()),
+                    setState(() {
+                      _busqueda = v.trim();
+                      _recalcularDerivados();
+                    }),
               ),
             ),
             if (_busqueda.isNotEmpty)
