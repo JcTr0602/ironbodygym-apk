@@ -1078,8 +1078,10 @@ class _HomeScreenState extends State<HomeScreen>
     if (debeSellarActividad(state,
         pinEnPantalla: _pinEnPantalla,
         arranquePendiente: _veloArranque)) {
-      PerfilService.instance.setUltimaActividad(
-          DateTime.now().millisecondsSinceEpoch);
+      // 1.49 (A7a-10): por el sello de la casa
+      // (_sellarActividad), no escribiendo la preferencia
+      // a mano: un solo sitio pone la marca de actividad.
+      _sellarActividad();
     } else if (state == AppLifecycleState.resumed) {
       _revisarBloqueo();
       if (!_veloArranque) {
