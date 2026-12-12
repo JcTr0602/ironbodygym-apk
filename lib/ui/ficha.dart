@@ -2061,6 +2061,11 @@ class _FichaScreenState extends State<FichaScreen> {
   Future<void> _verHistorialCompleto() async {
     if (_historialCompleto || _cargandoHistorialCompleto) return;
     _cargandoHistorialCompleto = true;
+    // 1.50 (A6a-19): generación de la carga al entrar — una
+    // respuesta tardía NO pisa los datos de una recarga más
+    // nueva; y el fallo se ANUNCIA (antes: try/finally sin
+    // catch, fallo mudo).
+    final genAlEntrar = _cargaGen;
     try {
       // 1.49 (A6a-03): sin re-escanear lo que la carga ya
       // trajo: pagos completos de la caché de la carga; las
@@ -2076,13 +2081,20 @@ class _FichaScreenState extends State<FichaScreen> {
       final suplementos = (suplementosTri != null && !suplementosTri.ok)
           ? _suplementos
           : (suplementosTri?.datos ?? _suplementos);
-      if (!mounted) return;
+      if (!mounted || genAlEntrar != _cargaGen) return;
       setState(() {
         _pagos = pagos;
         _suplementos = suplementos;
         _historialCompleto = true;
         _entradasCache = _construirEntradas();
       });
+    } catch (e) {
+      AppLog.error('ficha historial completo', e);
+      if (mounted && genAlEntrar == _cargaGen) {
+        mostrarSnack(context,
+            'No se pudo cargar el historial completo. Se sigue con la muestra reciente.',
+            significado: SignificadoChip.error);
+      }
     } finally {
       _cargandoHistorialCompleto = false;
     }
