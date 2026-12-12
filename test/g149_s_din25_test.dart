@@ -171,6 +171,29 @@ void main() {
     });
   });
 
+  group('DIN2-5-26 · montos de tarifa validados en la frontera',
+      () {
+    test('monto 0, negativo o no finito lanzan ArgumentError', () {
+      expect(
+          () => validarMontosTarifaEspecial(montoEfectivo: 0),
+          throwsArgumentError);
+      expect(
+          () => validarMontosTarifaEspecial(
+              montoTransferencia: -100),
+          throwsArgumentError);
+      expect(
+          () => validarMontosTarifaEspecial(
+              montoEfectivo: double.infinity),
+          throwsArgumentError);
+    });
+
+    test('montos válidos y ausentes (solo un método) pasan', () {
+      validarMontosTarifaEspecial(
+          montoEfectivo: 1000, montoTransferencia: null);
+      validarMontosTarifaEspecial();
+    });
+  });
+
   group('DIN2-5-25 · resumenExtracto: anulada tolerante', () {
     test("anulada como '1'/'true' (texto) tampoco suma", () {
       final r = resumenExtracto([

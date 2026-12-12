@@ -611,6 +611,29 @@ String historialAppend(String? historialJson, Map<String, dynamic> ev) {
   return jsonEncode(lista);
 }
 
+/// DIN2-5-26 (1.49): validación de montos EN LA FRONTERA
+/// del servicio de otorgar. Hasta esta pieza vivía solo en
+/// la UI: un llamador no-UI podía guardar una especial con
+/// monto 0/negativo/no finito y el motor lanzaba
+/// PrecioNoDisponible DESPUÉS, al cobrar a ese cliente
+/// (la familia de A5a-20). Un monto AUSENTE (null) es
+/// válido: la especial puede ser solo de un método.
+/// PURO, para fijarlo sin BD.
+void validarMontosTarifaEspecial({
+  double? montoEfectivo,
+  double? montoTransferencia,
+}) {
+  for (final (nombre, m) in [
+    ('efectivo', montoEfectivo),
+    ('transferencia', montoTransferencia),
+  ]) {
+    if (m != null && (!m.isFinite || m <= 0)) {
+      throw ArgumentError.value(
+          m, nombre, 'monto de tarifa especial no válido');
+    }
+  }
+}
+
 /// Otorga (o re-otorga) una tarifa a UN cliente, en UNA transacción:
 /// inactiva la fila activa previa del mismo (cliente, periodo) y
 /// crea la nueva. El índice único parcial exige este orden: primero
@@ -689,6 +712,12 @@ Future<void> _otorgarTarifaEnTxn(
   required String motivo,
   int? otorgadoPor,
 }) async {
+  // DIN2-5-26: la frontera valida antes de tocar la BD
+  // (vale para el otorgamiento simple y el múltiple, que
+  // comparten este núcleo).
+  validarMontosTarifaEspecial(
+      montoEfectivo: montoEfectivo,
+      montoTransferencia: montoTransferencia);
   final previasEspejo = [
     for (final f in fusionadasPrevias)
       if ((f['cliente_id'] as num?)?.toInt() == clienteId &&
