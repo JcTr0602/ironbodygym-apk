@@ -295,9 +295,18 @@ class _RecordatoriosScreenState extends State<RecordatoriosScreen>
   /// junto a la acción de siempre («Disparar» o «Ver
   /// ficha»), la tarjeta ofrece «WhatsApp» cuando el cliente
   /// tiene teléfono válido — avisar NO asienta el debido.
+  /// A10-11·j: la resolución del debido (cliente, teléfono
+  /// efectivo y sufijo de estado) vive en un solo sitio —
+  /// la tarjeta y su detalle la comparten.
+  Map<String, dynamic>? _clienteDebido(RecordatorioDebido d) =>
+      d.clienteId != null ? _clientesDebidos[d.clienteId] : null;
+
+  String _sufijoEstadoDebido(RecordatorioDebido d) =>
+      '${d.yaDisparado ? ' · ya disparado hoy' : ''}'
+      '${!d.yaDisparado && !d.puedoDisparar ? ' · lo dispara el dueño' : ''}';
+
   Widget _tarjetaDebido(RecordatorioDebido d) {
-    final cliente =
-        d.clienteId != null ? _clientesDebidos[d.clienteId] : null;
+    final cliente = _clienteDebido(d);
     final telWa = cliente != null ? telefonoEfectivoWa(cliente) : '';
     return Tarjeta(
       child: Column(
@@ -322,8 +331,7 @@ class _RecordatoriosScreenState extends State<RecordatoriosScreen>
                 style: AppTexto.cuerpo),
             subtitle: Text(
                 '${d.titulo} · ${_tipoLegible(d.tipo)}'
-                '${d.yaDisparado ? ' · ya disparado hoy' : ''}'
-                '${!d.yaDisparado && !d.puedoDisparar ? ' · lo dispara el dueño' : ''}',
+                '${_sufijoEstadoDebido(d)}',
                 style: AppTexto.secundario),
           ),
           // F2G-29: las acciones en su propia fila inferior a
@@ -370,8 +378,7 @@ class _RecordatoriosScreenState extends State<RecordatoriosScreen>
   /// acciones (WhatsApp / Disparar / Ver ficha) viven aquí
   /// además de en la fila.
   void _abrirDetalleDebido(RecordatorioDebido d) {
-    final cliente =
-        d.clienteId != null ? _clientesDebidos[d.clienteId] : null;
+    final cliente = _clienteDebido(d);
     final telWa = cliente != null ? telefonoEfectivoWa(cliente) : '';
     final mensaje = cliente != null
         ? mensajeWaRecordatorio(
@@ -395,8 +402,7 @@ class _RecordatoriosScreenState extends State<RecordatoriosScreen>
               Text(
                   '${_tipoLegible(d.tipo)} · '
                   '${d.clienteNombre ?? d.targetKey}'
-                  '${d.yaDisparado ? ' · ya disparado hoy' : ''}'
-                  '${!d.yaDisparado && !d.puedoDisparar ? ' · lo dispara el dueño' : ''}',
+                  '${_sufijoEstadoDebido(d)}',
                   style: AppTexto.cuerpo),
               if (mensaje != null) ...[
                 const SizedBox(height: AppEspacio.md),
