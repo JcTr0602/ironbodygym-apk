@@ -95,7 +95,28 @@ class DiferenciasCajaService {
   /// de más; y desde dos teléfonos se podía resolver dos
   /// veces en la ventana), y una apertura encolada aparece
   /// como expediente provisional.
-  Future<List<Map<String, dynamic>>> todas() async {
+  // 1.49 (A5a-09): deduplicación de cargas CONCURRENTES de
+  // [todas]. El badge (conteoAbiertas), el historial, el mapa
+  // por liquidación y la vista del entrenador pedían cada uno
+  // su propia lectura completa del espejo + overlay de la cola
+  // aunque se lanzaran a la vez; ahora las llamadas que se
+  // solapan comparten UNA ejecución. Las llamadas secuenciales
+  // siguen leyendo fresco (la deduplicación muere al completar),
+  // así que ningún resultado cambia ni se sirve una foto vieja.
+  Future<List<Map<String, dynamic>>>? _todasEnVuelo;
+
+  Future<List<Map<String, dynamic>>> todas() {
+    final enVuelo = _todasEnVuelo;
+    if (enVuelo != null) return enVuelo;
+    final f = _todasFrescas();
+    _todasEnVuelo = f;
+    f.whenComplete(() {
+      if (identical(_todasEnVuelo, f)) _todasEnVuelo = null;
+    }).ignore();
+    return f;
+  }
+
+  Future<List<Map<String, dynamic>>> _todasFrescas() async {
     final rows = await _db.allMirror('diferencias_caja');
     // DIN2-1-14: el espejo ya confirma estos
     // expedientes — sus lápidas locales se retiran
