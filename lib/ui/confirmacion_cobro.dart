@@ -977,10 +977,6 @@ class ConfirmacionCobroScreen extends StatelessWidget {
   final String monto;
   final String nuevoVencimiento;
 
-  /// Compatibilidad de la API histórica: la pantalla nunca lo
-  /// pintó y sigue sin pintarlo.
-  final String? fotoUrl;
-
   /// Op local del cobro. null = recibo sin deshacer (llamadas viejas).
   final String? opUuid;
 
@@ -1013,7 +1009,6 @@ class ConfirmacionCobroScreen extends StatelessWidget {
     required this.nombreCliente,
     required this.monto,
     required this.nuevoVencimiento,
-    this.fotoUrl,
     this.opUuid,
     this.montoValor,
     this.montoFormato,
