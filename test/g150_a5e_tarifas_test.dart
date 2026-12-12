@@ -57,4 +57,12 @@ void main() {
     expect(trozo, contains('_modalTarifaEnCurso = false;'));
     expect(trozo, contains('await _abrirModalTarifaEspecial('));
   });
+
+  test('A5e-15: token de generación en la carga de TarifasScreen',
+      () {
+    expect(_src, contains('int _genCarga = 0;'));
+    expect(_src, contains('await _cargarDatos(gen);'));
+    expect(_src, contains('Future<void> _cargarDatos(int gen)'));
+    expect(_src, contains('if (!mounted || gen != _genCarga) return;'));
+  });
 }

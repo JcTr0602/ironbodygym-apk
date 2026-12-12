@@ -35,6 +35,9 @@ class TarifasScreen extends StatefulWidget {
 
 class _TarifasScreenState extends State<TarifasScreen> {
   var _cargando = true;
+  // 1.50 (A5e-15): token de generación de la carga — una
+  // respuesta lenta anterior no pisa precios/totales actuales.
+  int _genCarga = 0;
   // (136-802) triestado de carga con EstadoError y reintento.
   String? _errorCarga;
   Map<String, double> _precios = {};
@@ -48,31 +51,35 @@ class _TarifasScreenState extends State<TarifasScreen> {
   }
 
   Future<void> _cargar() async {
+    // A5e-15: cada arranque invalida a las cargas anteriores.
+    final gen = ++_genCarga;
     // (Yunque R2-X1) red de seguridad: la bandera baja
     // SIEMPRE (y el fallo queda en bitácora), también si una lectura local lanza a mitad
     // (spinner eterno: la clase de la ficha 2026-11-02).
     try {
-      await _cargarDatos();
+      await _cargarDatos(gen);
     } catch (e) {
       // El error NO se traga: queda en bitácora
       // (la clase nació de fallos mudos).
       AppLog.error('ui', 'carga_fallo', d: '$e');
-      if (mounted) setState(() => _errorCarga = mensajeErrorAmable(e));
+      if (mounted && gen == _genCarga) {
+        setState(() => _errorCarga = mensajeErrorAmable(e));
+      }
     } finally {
-      if (mounted && _cargando) {
+      if (mounted && gen == _genCarga && _cargando) {
         setState(() => _cargando = false);
       }
     }
   }
 
-  Future<void> _cargarDatos() async {
+  Future<void> _cargarDatos(int gen) async {
     // Yunque exhaustivo 1.37 (X5-04, defensa en profundidad): la
     // pantalla tiene puerta de rol PROPIA — un no-dueño ni
     // siquiera carga nombres/montos pactados en memoria (todas
     // sus puertas de llegada ya eran solo-dueño, pero la lista
     // no depende de ellas para no filtrar).
     if (!AuthService().isOwner) {
-      if (mounted) {
+      if (mounted && gen == _genCarga) {
         setState(() {
           _especiales = [];
           _nombres = {};
@@ -99,7 +106,8 @@ class _TarifasScreenState extends State<TarifasScreen> {
       final id = (c['id'] as num?)?.toInt();
       if (id != null) nombres[id] = '${c['nombre'] ?? 'Cliente $id'}';
     }
-    if (!mounted) return;
+    // A5e-15: una respuesta vieja no se aplica.
+    if (!mounted || gen != _genCarga) return;
     setState(() {
       _precios = precios;
       _especiales = especiales;

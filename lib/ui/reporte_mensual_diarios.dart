@@ -37,6 +37,10 @@ class _ReporteMensualDiariosScreenState
   // 1.39 G-A-46: la última carga falló — el build pinta
   // el error, no «Total del mes: 0 CUP · 0 días».
   bool _errorCarga = false;
+  // 1.50 (A5e-15): token de generación de la carga — una
+  // respuesta lenta del mes anterior no se pinta bajo el
+  // rótulo del mes nuevo.
+  int _genCarga = 0;
 
   static const _meses = [
     'Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio',
@@ -51,35 +55,44 @@ class _ReporteMensualDiariosScreenState
   }
 
   Future<void> _cargar() async {
+    // A5e-15: cada arranque invalida a las cargas anteriores.
+    final gen = ++_genCarga;
     // (Yunque R2-X1) red de seguridad: la bandera baja
     // SIEMPRE (y el fallo queda en bitácora), también si una lectura local lanza a mitad
     // (spinner eterno: la clase de la ficha 2026-11-02).
     try {
-      await _cargarDatos();
+      await _cargarDatos(gen);
     } catch (e) {
       // El error NO se traga: queda en bitácora
       // (la clase nació de fallos mudos).
       AppLog.error('ui', 'carga_fallo', d: '$e');
       // 1.39 G-A-46: y se VE (espejo de comparativa_mensual).
-      if (mounted) setState(() => _errorCarga = true);
+      // A5e-15: solo si esta carga sigue vigente.
+      if (mounted && gen == _genCarga) {
+        setState(() => _errorCarga = true);
+      }
     } finally {
-      if (mounted && _cargando) {
+      if (mounted && gen == _genCarga && _cargando) {
         setState(() => _cargando = false);
       }
     }
   }
 
-  Future<void> _cargarDatos() async {
+  Future<void> _cargarDatos(int gen) async {
     setState(() => _cargando = true);
+    // A5e-15: el mes se CONGELA antes del await — si el dueño
+    // cambia de mes mientras esta lectura corre, sus datos no
+    // aterrizan bajo el rótulo del mes nuevo.
+    final mes = _mes;
     // Argón stats MENOR: la pantalla la abre también el entrenador
     // desde Pago diario. El dueño ve todo; el entrenador, solo lo
     // suyo (resumenMensualDiarios ya soporta soloTelegramId; -1 si
     // no hay id, para no mostrar nada en vez de todo).
-    final datos = await resumenMensualDiarios(_mes.year, _mes.month,
+    final datos = await resumenMensualDiarios(mes.year, mes.month,
         soloTelegramId: AuthService().isOwner
             ? null
             : (AuthService().telegramId ?? -1));
-    if (mounted) {
+    if (mounted && gen == _genCarga) {
       setState(() {
         _datos = datos;
         _errorCarga = false;
