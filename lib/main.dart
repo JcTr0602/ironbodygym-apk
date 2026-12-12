@@ -686,6 +686,11 @@ class _IronBodyAppState extends State<IronBodyApp>
     _pullTimer = null;
     _pushTimer?.cancel();
     _pushTimer = null;
+    // 1.50 (A7b-15): también el de arranque (2 s) — si la
+    // app pasa a fondo recién abierta, ya no dispara un
+    // SyncEngine.run(esArranque) huérfano en segundo plano.
+    _inicioTimer?.cancel();
+    _inicioTimer = null;
   }
 
   @override
