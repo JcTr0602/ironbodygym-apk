@@ -2505,9 +2505,9 @@ class FotosColaService {
     // v1.3.2 (Argón #10): incluir la variante (tipo) para que thumb,
     // display y original no colisionen entre sí.
     final tipoVariante = f['tipo'] as String? ?? 'original';
-    final opUuidDeterminista = const Uuid().v5(
-        '6ba7b811-9dad-11d1-80b4-00c04fd430c8',
-        'foto:${f['op_uuid']}:$tipoVariante');
+    // A3c-11: la fórmula v5 vive en opFotoDeterminista.
+    final opUuidDeterminista =
+        opFotoDeterminista('${f['op_uuid']}', tipoVariante);
 
     // SYNC-1 A-03 (auditoría Neon 4, CONFIRMADA): si la op
     // determinista de ESTA foto ya recibió un desenlace
@@ -3149,9 +3149,8 @@ class FotosColaService {
       List<({int? clienteId, int? suplementoId, String ts})>?
           borradosPre}) async {
     try {
-      final opUuidDeterminista = const Uuid().v5(
-          '6ba7b811-9dad-11d1-80b4-00c04fd430c8',
-          'foto:$opUuid:$tipo');
+      // A3c-11: la fórmula v5 vive en opFotoDeterminista.
+      final opUuidDeterminista = opFotoDeterminista(opUuid, tipo);
       final ops = await db.query('ops_queue',
           columns: ['estado', 'creada_ts'],
           where: 'op_uuid = ?',
