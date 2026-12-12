@@ -177,10 +177,26 @@ class _ServiciosHistorialCuerpoState
   }
 
   Future<void> _cargarDatos() async {
-    final ventas = await LocalDb.instance.allMirror('servicio_ventas');
-    final pomosCrudos =
-        await LocalDb.instance.allMirror('servicio_pomos');
-    final sups = await LocalDb.instance.allMirror('suplementos');
+    // 1.49 (A8c-04): las lecturas de la carga son
+    // independientes y corren EN PARALELO (antes, cinco
+    // espejos esperados en serie).
+    final lecturas = await Future.wait<Object?>([
+      LocalDb.instance.allMirror('servicio_ventas'),
+      LocalDb.instance.allMirror('servicio_pomos'),
+      LocalDb.instance.allMirror('suplementos'),
+      if (widget.esDueno)
+        LocalDb.instance.allMirror('servicio_salidas')
+      else
+        Future.value(const <Map<String, dynamic>>[]),
+      if (!widget.esDueno)
+        LocalDb.instance.allMirror('clientes')
+      else
+        Future.value(const <Map<String, dynamic>>[]),
+      reversosPendientesVentaIds(),
+    ]);
+    final ventas = lecturas[0] as List<Map<String, dynamic>>;
+    final pomosCrudos = lecturas[1] as List<Map<String, dynamic>>;
+    final sups = lecturas[2] as List<Map<String, dynamic>>;
     final supPorId = <int, Map<String, dynamic>>{
       for (final x in sups)
         if ((x['id'] as num?)?.toInt() != null)
@@ -188,9 +204,7 @@ class _ServiciosHistorialCuerpoState
     };
     final pomosResueltos = resolverPomosHistorial(
         pomosCrudos, supPorId, widget.personas);
-    final salidas = widget.esDueno
-        ? await LocalDb.instance.allMirror('servicio_salidas')
-        : <Map<String, dynamic>>[];
+    final salidas = lecturas[3] as List<Map<String, dynamic>>;
     bool visibleParaMi(Map<String, dynamic> v) {
       if (widget.esDueno) return true;
       final vend = LocalDb.normalizarTelegramId(v['vendedor_id']) ??
@@ -206,8 +220,7 @@ class _ServiciosHistorialCuerpoState
     // dueño no puebla el conjunto: ve todo.
     var protegidosIds = const <int>{};
     if (!widget.esDueno) {
-      final clientes =
-          await LocalDb.instance.allMirror('clientes');
+      final clientes = lecturas[4] as List<Map<String, dynamic>>;
       protegidosIds = <int>{
         for (final c in clientes)
           if (clienteEstaProtegido(c) &&
@@ -222,7 +235,7 @@ class _ServiciosHistorialCuerpoState
           (v['reverso_de'] as num).toInt(),
       // Argón Servicios #6: también las reversiones aún en la
       // cola (sin espejar), como en la pantalla principal.
-      ...await reversosPendientesVentaIds(),
+      ...(lecturas[5] as Set<int>),
     };
     final entradas = entradasHistorialServicios(
       ventas: historial,
@@ -239,6 +252,15 @@ class _ServiciosHistorialCuerpoState
       if (r.isNotEmpty) respaldo[tid] = r;
     }
     if (!mounted) return;
+    // 1.49 (A8c-13): poda de _llaves — se creaba un GlobalKey
+    // por venta construida y nunca se borraban: el mapa
+    // crecía con todo el historial visto en la sesión. Solo
+    // sobreviven las llaves de las entradas actuales.
+    final idsVivos = <int>{
+      for (final e in entradas)
+        if (e['kind'] == 'venta') (e['id'] as num?)?.toInt() ?? 0,
+    };
+    _llaves.removeWhere((id, _) => !idsVivos.contains(id));
     setState(() {
       _entradas = entradas;
       _respaldoPorTid = respaldo;
@@ -264,8 +286,31 @@ class _ServiciosHistorialCuerpoState
     return 'Entrenador';
   }
 
+  // 1.49 (A8c-05): _visibles/_vendedores memoizados por
+  // (entradas, filtro tipo, filtro vendedor, búsqueda) —
+  // antes cada build y cada tecla refiltraban todo.
+  List<Map<String, dynamic>>? _visiblesCache;
+  List<int>? _vendedoresCache;
+  Object? _claveCache;
+
+  Object _claveFiltros() =>
+      (identityHashCode(_entradas), _filtroTipo, _filtroVendedor,
+          _busqueda, identityHashCode(widget.personas));
+
+  void _invalidarCachesSiCambio() {
+    final clave = _claveFiltros();
+    if (_claveCache != clave) {
+      _claveCache = clave;
+      _visiblesCache = null;
+      _vendedoresCache = null;
+    }
+  }
+
   List<Map<String, dynamic>> get _visibles {
-    return _entradas.where((e) {
+    _invalidarCachesSiCambio();
+    final cache = _visiblesCache;
+    if (cache != null) return cache;
+    final r = _entradas.where((e) {
       final esVenta = e['kind'] == 'venta';
       switch (_filtroTipo) {
         case 'racion':
@@ -292,9 +337,14 @@ class _ServiciosHistorialCuerpoState
       }
       return true;
     }).toList();
+    _visiblesCache = r;
+    return r;
   }
 
   List<int> get _vendedores {
+    _invalidarCachesSiCambio();
+    final cache = _vendedoresCache;
+    if (cache != null) return cache;
     final tids = <int>{};
     for (final e in _entradas) {
       if (e['kind'] != 'venta') continue;
@@ -302,6 +352,7 @@ class _ServiciosHistorialCuerpoState
       if (tid != null) tids.add(tid);
     }
     final lista = tids.toList()..sort();
+    _vendedoresCache = lista;
     return lista;
   }
 

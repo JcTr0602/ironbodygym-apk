@@ -11,6 +11,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../cliente_protegido.dart';
 import '../fotos.dart';
 import '../sync.dart';
 import '../tiempo.dart';
@@ -6465,6 +6466,169 @@ class _DialogoIrAMesState extends State<_DialogoIrAMes> {
           onPressed: _ir,
         ),
       ],
+    );
+  }
+}
+
+/// 1.49 (A8d-09): la ventana «Confirma la venta» con la
+/// vista previa del comprobante, en UN sitio — la venta
+/// rápida del detalle y la venta completa copiaban el
+/// diálogo entero (título, burbuja del comprobante, aviso
+/// de precio y acciones) y las copias ya divergían. Cada
+/// flujo compone SU texto (y su aviso, con su formato de
+/// precio) y esta función solo pinta la ventana, idéntica.
+Future<bool> confirmarVentaConVistaPrevia(
+  BuildContext context, {
+  required String textoComprobante,
+  required String? avisoPrecioDistinto,
+}) async {
+  final r = await showDialog<bool>(
+    context: context,
+    builder: (ctx) => DialogoApp(
+      titulo: 'Confirma la venta',
+      iconoTitulo: Icons.point_of_sale_rounded,
+      contenido: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'Revisa el comprobante tal y como lo recibirá el cliente:',
+            style:
+                AppTexto.cuerpo.copyWith(fontWeight: FontWeight.w600),
+          ),
+          const SizedBox(height: 8),
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.all(AppEspacio.md),
+            decoration: BoxDecoration(
+              color: AppColores.comprobanteFondo,
+              borderRadius: BorderRadius.circular(AppRadio.md),
+            ),
+            child: Text(
+              textoComprobante.replaceAll('*', ''),
+              // Color FIJO del comprobante: sobre el fondo
+              // claro de la vista previa el texto heredado
+              // del tema salía blanco en modo oscuro
+              // (ilegible, campo 2026-12-03).
+              style: AppTexto.cuerpo
+                  .copyWith(color: AppColores.comprobanteTexto),
+            ),
+          ),
+          if (avisoPrecioDistinto != null) ...[
+            const SizedBox(height: 12),
+            Text(
+              avisoPrecioDistinto,
+              style: AppTexto.cuerpo
+                  .copyWith(color: AppColores.errorTexto(context)),
+            ),
+          ],
+        ],
+      ),
+      acciones: [
+        TextButton(
+          onPressed: () => Navigator.pop(ctx, false),
+          child: const Text('Cancelar'),
+        ),
+        BotonPrimario(
+          texto: 'Confirmar venta',
+          onPressed: () => Navigator.pop(ctx, true),
+          expandido: false,
+        ),
+      ],
+    ),
+  );
+  return r == true;
+}
+
+/// 1.49 (A8d-11): la alerta «precio distinto al oficial» de
+/// las ventas de suplemento, en UN sitio — la venta rápida
+/// y la venta completa copiaban el contenedor entero; cada
+/// flujo compone su etiqueta de precio (la rápida con el
+/// formato de la casa del suplemento; la completa con la
+/// conversión a la moneda de la venta cuando la hay).
+Widget alertaPrecioDistintoSuplemento(String etiquetaPrecio) {
+  return Padding(
+    padding: const EdgeInsets.only(top: AppEspacio.sm),
+    child: Container(
+      padding: const EdgeInsets.all(AppEspacio.md),
+      decoration: BoxDecoration(
+        color: AppColores.alerta.withValues(alpha: 0.12),
+        borderRadius: BorderRadius.circular(AppRadio.md),
+        border: Border.all(
+            color: AppColores.alerta.withValues(alpha: 0.4)),
+      ),
+      child: Row(
+        children: [
+          const Icon(Icons.warning_amber_rounded,
+              color: AppColores.alerta),
+          const SizedBox(width: AppEspacio.sm),
+          Expanded(
+            child: Text(
+              'Vas a vender a un precio distinto al oficial '
+              '($etiquetaPrecio). '
+              'Quedarán registrados ambos precios para auditoría.',
+              style: AppTexto.secundario,
+            ),
+          ),
+        ],
+      ),
+    ),
+  );
+}
+
+/// 1.49 (A8d-13): la fila de cliente de los buscadores de
+/// venta de suplemento, en UN sitio — la venta rápida y la
+/// venta completa copiaban la fila (avatar, nombre,
+/// teléfono, marca «Protegido» y candado con su aviso al
+/// tocar): la lógica de seguridad de protegidos vivía
+/// duplicada. El llamador decide qué pasa al elegir un
+/// cliente válido; al protegido siempre se le intercepta
+/// con el aviso de la casa. [conIconoAlta] conserva el
+/// icono «+» de la rápida; [paddingCero], su padding.
+class FilaClienteBuscadorSuplemento extends StatelessWidget {
+  final Map<String, dynamic> cliente;
+  final void Function(Map<String, dynamic> cliente) alElegir;
+  final bool conIconoAlta;
+  final bool paddingCero;
+
+  const FilaClienteBuscadorSuplemento({
+    super.key,
+    required this.cliente,
+    required this.alElegir,
+    this.conIconoAlta = false,
+    this.paddingCero = false,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final protegido = esVistaProtegida(cliente);
+    final tel = '${cliente['telefono'] ?? ''}'.trim();
+    return ListTile(
+      // F2B-03: fila de elección ≥48 dp.
+      minTileHeight: 56,
+      contentPadding: paddingCero ? EdgeInsets.zero : null,
+      leading: AvatarCliente(
+          nombre: '${cliente['nombre'] ?? ''}',
+          tamano: TamanoAvatar.s),
+      title: Text('${cliente['nombre'] ?? ''}'),
+      subtitle: Text(
+          '${tel.isEmpty ? 'Sin teléfono' : tel}'
+          '${protegido ? ' · Protegido' : ''}'),
+      trailing: protegido
+          ? const Icon(Icons.lock_rounded,
+              color: AppColores.naranja)
+          : (conIconoAlta
+              ? const Icon(Icons.add_circle_outline_rounded,
+                  color: AppColores.naranja)
+              : null),
+      onTap: () {
+        if (protegido) {
+          mostrarSnack(context, mensajeClienteProtegido,
+              significado: SignificadoChip.alerta);
+          return;
+        }
+        alElegir(cliente);
+      },
     );
   }
 }

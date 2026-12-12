@@ -68,7 +68,24 @@ String etiquetaDeSuplemento(
 /// sin diacríticos y el separador «·» como espacio, para que
 /// «proteina» encuentre «Proteína» y «c4 pre» cruce el
 /// separador de la etiqueta compuesta.
+// 1.49 (A8a-06): memoización acotada de la normalización —
+// los buscadores la llaman por fila y por pulsación sobre los
+// mismos textos (nombres/etiquetas del catálogo). Función
+// pura: el resultado por texto es estable.
+final _cacheNormBusquedaProducto = <String, String>{};
+
 String normalizarBusquedaProducto(String texto) {
+  final cache = _cacheNormBusquedaProducto[texto];
+  if (cache != null) return cache;
+  final r = _normalizarBusquedaProductoSinCache(texto);
+  if (_cacheNormBusquedaProducto.length >= 512) {
+    _cacheNormBusquedaProducto.clear();
+  }
+  _cacheNormBusquedaProducto[texto] = r;
+  return r;
+}
+
+String _normalizarBusquedaProductoSinCache(String texto) {
   var t = texto.toLowerCase().replaceAll('·', ' ');
   const acentos = {
     'á': 'a', 'à': 'a', 'ä': 'a', 'â': 'a',

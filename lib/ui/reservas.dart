@@ -63,6 +63,10 @@ class ReservaVista {
   final String estado;
   final String creadaTs;
   final String? expiraEn;
+  // 1.49 (A8e-04): vencimiento YA parseado (lo aporta quien
+  // construye la vista desde el espejo); si falta, [vence]
+  // parsea el texto como antes.
+  final DateTime? venceEnDt;
   final String? notaResolucion;
   // R3 (estéticas 1.19): fotos para la tarjeta (opcionales; la
   // tarjeta muestra iniciales/icono cuando no hay).
@@ -86,6 +90,7 @@ class ReservaVista {
     required this.estado,
     required this.creadaTs,
     required this.expiraEn,
+    this.venceEnDt,
     required this.notaResolucion,
     this.fotoClienteLocal,
     this.fotoClienteStorage,
@@ -94,6 +99,14 @@ class ReservaVista {
   });
 
   double get totalFoto => cantidad * precioUnitario;
+
+  /// 1.49 (A8e-04): el vencimiento parseado UNA vez —
+  /// apartadoVencido/solicitudVencida/estadoEfectivo lo
+  /// consultan en comparadores, tarjetas y banderas, y cada
+  /// consulta volvía a hacer DateTime.tryParse del texto.
+  DateTime? get vence =>
+      venceEnDt ??
+      (expiraEn == null ? null : DateTime.tryParse(expiraEn!));
 
   /// 1.29 (Oleada 2, D-B2-03): apartado cuyo vencimiento
   /// ya pasó pero el espejo aún lo trae como 'reservada'
@@ -104,8 +117,8 @@ class ReservaVista {
   /// (las solicitadas no tienen stock apartado).
   bool apartadoVencido(DateTime ahora) {
     if (estado != 'reservada') return false;
-    final vence = expiraEn == null ? null : DateTime.tryParse(expiraEn!);
-    return vence != null && vence.isBefore(ahora);
+    final v = vence;
+    return v != null && v.isBefore(ahora);
   }
 
   /// Yunque B (YB-SER-07): SOLICITUD cuyo plazo ya pasó pero
@@ -117,8 +130,8 @@ class ReservaVista {
   /// solicitada no tenía ninguna.
   bool solicitudVencida(DateTime ahora) {
     if (estado != 'solicitada') return false;
-    final vence = expiraEn == null ? null : DateTime.tryParse(expiraEn!);
-    return vence != null && vence.isBefore(ahora);
+    final v = vence;
+    return v != null && v.isBefore(ahora);
   }
 
   /// P-GES-56: el ESTADO EFECTIVO único de la reserva —
@@ -200,6 +213,67 @@ String? _textoNoVacio(dynamic v) {
 double _doble(dynamic v) =>
     v is num ? v.toDouble() : double.tryParse('$v') ?? 0;
 
+/// 1.49 (A8e-06/e-16): la vista de UNA fila de reserva,
+/// extraída de construirBandeja para que quien solo
+/// necesita UNA reserva (la viva de un cliente) no arme la
+/// bandeja entera con sus tres ordenaciones.
+ReservaVista _vistaReserva(
+  Map<String, dynamic> r,
+  Map<int, Map<String, dynamic>> clientePorId,
+  Map<int, Map<String, dynamic>> suplPorId,
+) {
+  final sid = _entero(r['suplemento_id']);
+  final supl = suplPorId[sid];
+  final cli = clientePorId[_entero(r['cliente_id'])];
+  final nombreCli = '${cli?['nombre'] ?? ''}';
+  return ReservaVista(
+    id: _entero(r['id']),
+    clienteId: _entero(r['cliente_id']),
+    // G06-4 (familia, desbloqueo lote 141): sin nombre en
+    // el espejo, genérico sin id — ningún id crudo a
+    // pantalla (patrón de servicios_admin: «Suplemento
+    // sin nombre» / «Persona sin nombre»).
+    // F2B-06: nombre vacío ('') también cae al fallback —
+    // la clave existe con '' y el título salía en blanco.
+    clienteNombre:
+        nombreCli.trim().isEmpty ? 'Cliente sin nombre' : nombreCli,
+    suplementoId: sid,
+    // VIT-IMPL-7: el nombre es el del espejo si el
+    // producto vive; si fue eliminado, la FOTO que la
+    // reserva trae (r['suplemento_nombre']) — no un
+    // genérico que esconde qué se había reservado. El
+    // último recurso conserva el patrón G06-4 (sin ids
+    // crudos a pantalla).
+    suplementoNombre: _textoNoVacio(supl?['nombre']) ??
+        _textoNoVacio(r['suplemento_nombre']) ??
+        'Suplemento sin nombre',
+    suplementoEnEspejo: supl != null,
+    cantidad: _entero(r['cantidad']),
+    precioUnitario: _doble(r['precio_unitario']),
+    // v1.4.6: moneda snapshot que trae la propia reserva.
+    moneda: LocalDb.monedaDe(r),
+    // v1.4.6: moneda vigente del catálogo; sin suplemento en
+    // el espejo, la del snapshot (nada con qué comparar).
+    monedaVigente:
+        supl == null ? LocalDb.monedaDe(r) : LocalDb.monedaDe(supl),
+    precioVigente:
+        supl == null ? null : _doble(supl['precio_oficial']),
+    estado: '${r['estado'] ?? ''}',
+    creadaTs: '${r['creada_ts'] ?? ''}',
+    expiraEn: r['expira_en']?.toString(),
+    // A8e-04: el vencimiento se parsea aquí, una sola vez.
+    venceEnDt: r['expira_en'] == null
+        ? null
+        : DateTime.tryParse('${r['expira_en']}'),
+    notaResolucion: r['nota_resolucion']?.toString(),
+    // R3 (estéticas 1.19): fotos para la tarjeta.
+    fotoClienteLocal: cli?['foto_local']?.toString(),
+    fotoClienteStorage: cli?['foto_storage']?.toString(),
+    fotoSuplementoLocal: supl?['foto_local']?.toString(),
+    fotoSuplementoStorage: supl?['foto_storage']?.toString(),
+  );
+}
+
 /// Arma la bandeja desde los espejos: solicitadas en orden de
 /// llegada (FIFO), reservadas por vencimiento más cercano,
 /// historial (terminales) reciente primero, tope 30.
@@ -223,61 +297,14 @@ BandejaReservas construirBandeja(
                 esDueno: esDueno))
               r,
         ];
-  final nombreCliente = {
-    for (final c in clientes) _entero(c['id']): '${c['nombre'] ?? ''}',
-  };
   final suplPorId = {
     for (final s in suplementos) _entero(s['id']): s,
   };
-  ReservaVista vista(Map<String, dynamic> r) {
-    final sid = _entero(r['suplemento_id']);
-    final supl = suplPorId[sid];
-    final cli = clientePorId[_entero(r['cliente_id'])];
-    return ReservaVista(
-      id: _entero(r['id']),
-      clienteId: _entero(r['cliente_id']),
-      // G06-4 (familia, desbloqueo lote 141): sin nombre en
-      // el espejo, genérico sin id — ningún id crudo a
-      // pantalla (patrón de servicios_admin: «Suplemento
-      // sin nombre» / «Persona sin nombre»).
-      // F2B-06: nombre vacío ('') también cae al fallback —
-      // la clave existe con '' y el título salía en blanco.
-      clienteNombre:
-          (nombreCliente[_entero(r['cliente_id'])] ?? '').trim().isEmpty
-              ? 'Cliente sin nombre'
-              : nombreCliente[_entero(r['cliente_id'])]!,
-      suplementoId: sid,
-      // VIT-IMPL-7: el nombre es el del espejo si el
-      // producto vive; si fue eliminado, la FOTO que la
-      // reserva trae (r['suplemento_nombre']) — no un
-      // genérico que esconde qué se había reservado. El
-      // último recurso conserva el patrón G06-4 (sin ids
-      // crudos a pantalla).
-      suplementoNombre: _textoNoVacio(supl?['nombre']) ??
-          _textoNoVacio(r['suplemento_nombre']) ??
-          'Suplemento sin nombre',
-      suplementoEnEspejo: supl != null,
-      cantidad: _entero(r['cantidad']),
-      precioUnitario: _doble(r['precio_unitario']),
-      // v1.4.6: moneda snapshot que trae la propia reserva.
-      moneda: LocalDb.monedaDe(r),
-      // v1.4.6: moneda vigente del catálogo; sin suplemento en
-      // el espejo, la del snapshot (nada con qué comparar).
-      monedaVigente:
-          supl == null ? LocalDb.monedaDe(r) : LocalDb.monedaDe(supl),
-      precioVigente:
-          supl == null ? null : _doble(supl['precio_oficial']),
-      estado: '${r['estado'] ?? ''}',
-      creadaTs: '${r['creada_ts'] ?? ''}',
-      expiraEn: r['expira_en']?.toString(),
-      notaResolucion: r['nota_resolucion']?.toString(),
-      // R3 (estéticas 1.19): fotos para la tarjeta.
-      fotoClienteLocal: cli?['foto_local']?.toString(),
-      fotoClienteStorage: cli?['foto_storage']?.toString(),
-      fotoSuplementoLocal: supl?['foto_local']?.toString(),
-      fotoSuplementoStorage: supl?['foto_storage']?.toString(),
-    );
-  }
+  // 1.49 (A8e-16): fuera el mapa nombreCliente redundante —
+  // la vista lee el nombre de la fila del cliente que ya
+  // trae clientePorId.
+  ReservaVista vista(Map<String, dynamic> r) =>
+      _vistaReserva(r, clientePorId, suplPorId);
 
   final todas = [for (final r in reservasVisibles) vista(r)];
   // P-GES-56: la ORDENACIÓN también consume el estado
@@ -368,19 +395,30 @@ String? avisoMonedaReserva(ReservaVista r) {
       '${fmtMonto(r.precioUnitario)} ${r.moneda}.';
 }
 
+
+/// 1.49 (A8e-14): el reserva_id del payload de una op, en
+/// UN sitio — cinco bucles lo extraían con el mismo
+/// try/jsonDecode/_entero. Null si el payload es ilegible
+/// o el id no es positivo (cada llamador conserva su
+/// «no bloquea / no se inventa» ante el null).
+int? _reservaIdDeOp(Map<String, dynamic> op) {
+  try {
+    final payload = jsonDecode(op['payload'] as String) as Map;
+    final rid = _entero(payload['reserva_id']);
+    return rid > 0 ? rid : null;
+  } catch (_) {
+    return null;
+  }
+}
+
 /// Ids de reservas con una op encolada (pendiente o en error):
 /// su tarjeta se bloquea hasta que la sincronización resuelva.
 Set<int> reservasConOpPendiente(List<Map<String, dynamic>> ops) {
   final ids = <int>{};
   for (final op in ops) {
     if (!tiposOpReserva.contains(op['tipo'])) continue;
-    try {
-      final payload = jsonDecode(op['payload'] as String) as Map;
-      final rid = _entero(payload['reserva_id']);
-      if (rid > 0) ids.add(rid);
-    } catch (_) {
-      // Payload ilegible: no bloquea nada.
-    }
+    final rid = _reservaIdDeOp(op);
+    if (rid != null) ids.add(rid);
   }
   return ids;
 }
@@ -394,16 +432,11 @@ Map<int, String> erroresOpsReserva(List<Map<String, dynamic>> ops) {
   for (final op in ops) {
     if (!tiposOpReserva.contains(op['tipo'])) continue;
     if ('${op['estado'] ?? ''}' != 'error') continue;
-    try {
-      final payload = jsonDecode(op['payload'] as String) as Map;
-      final rid = _entero(payload['reserva_id']);
-      if (rid > 0) {
-        final detalle = '${op['error'] ?? ''}'.trim();
-        errores[rid] =
-            detalle.isEmpty ? 'Sin detalle del error.' : detalle;
-      }
-    } catch (_) {
-      // Payload ilegible: no se inventa un error.
+    final rid = _reservaIdDeOp(op);
+    if (rid != null) {
+      final detalle = '${op['error'] ?? ''}'.trim();
+      errores[rid] =
+          detalle.isEmpty ? 'Sin detalle del error.' : detalle;
     }
   }
   return errores;
@@ -494,13 +527,8 @@ Map<int, String> codigosConfirmacionRechazada(
   for (final op in ops) {
     if ('${op['tipo'] ?? ''}' != 'confirmar_reserva') continue;
     if ('${op['estado'] ?? ''}' != 'rechazada') continue;
-    try {
-      final payload = jsonDecode(op['payload'] as String) as Map;
-      final rid = _entero(payload['reserva_id']);
-      if (rid > 0) codigos[rid] = codigoDeOpConfirmacion(op);
-    } catch (_) {
-      // Payload ilegible: sin código, como sin motivo.
-    }
+    final rid = _reservaIdDeOp(op);
+    if (rid != null) codigos[rid] = codigoDeOpConfirmacion(op);
   }
   return codigos;
 }
@@ -518,13 +546,8 @@ Map<int, String> confirmacionesRechazadas(
   for (final op in ops) {
     if ('${op['tipo'] ?? ''}' != 'confirmar_reserva') continue;
     if ('${op['estado'] ?? ''}' != 'rechazada') continue;
-    try {
-      final payload = jsonDecode(op['payload'] as String) as Map;
-      final rid = _entero(payload['reserva_id']);
-      if (rid > 0) motivos[rid] = motivoConfirmacionRechazada(op);
-    } catch (_) {
-      // Payload ilegible: no se inventa un motivo.
-    }
+    final rid = _reservaIdDeOp(op);
+    if (rid != null) motivos[rid] = motivoConfirmacionRechazada(op);
   }
   return motivos;
 }
@@ -564,15 +587,28 @@ ReservaVista? reservaVivaDeCliente({
   required DateTime ahora,
   bool esDueno = true,
 }) {
-  final bandeja =
-      construirBandeja(reservas, clientes, suplementos, esDueno: esDueno);
+  // 1.49 (A8e-06): sin armar la bandeja entera — se
+  // filtran las filas del cliente en estado vivo y se
+  // construye solo su vista, con la MISMA guarda de
+  // protegidos (no-dueño + cliente protegido ⇒ ninguna) y
+  // las MISMAS defensas de vencimiento.
+  final clientePorId = {
+    for (final c in clientes) _entero(c['id']): c,
+  };
+  if (!esDueno &&
+      esVistaProtegida(clientePorId[clienteId] ?? {}, esDueno: esDueno)) {
+    return null;
+  }
+  final suplPorId = {
+    for (final s in suplementos) _entero(s['id']): s,
+  };
   final vivas = [
-    for (final v in [...bandeja.solicitadas, ...bandeja.reservadas])
-      if (v.clienteId == clienteId &&
-          !v.apartadoVencido(ahora) &&
-          !v.solicitudVencida(ahora))
-        v,
-  ];
+    for (final r in reservas)
+      if (_entero(r['cliente_id']) == clienteId &&
+          (r['estado'] == 'solicitada' || r['estado'] == 'reservada'))
+        _vistaReserva(r, clientePorId, suplPorId),
+  ]..removeWhere(
+      (v) => v.apartadoVencido(ahora) || v.solicitudVencida(ahora));
   if (vivas.isEmpty) return null;
   vivas.sort(
       (a, b) => (a.expiraEn ?? '9999').compareTo(b.expiraEn ?? '9999'));
@@ -706,6 +742,19 @@ class ReservasScreen extends StatefulWidget {
 
 class _ReservasScreenState extends State<ReservasScreen> {
   BandejaReservas? _bandeja;
+  // A8e-27: token de generación de carga.
+  int _genCarga = 0;
+  // A8e-01: hijos de la lista principal (ver _hijosBandeja).
+  List<Widget> _hijos = const [];
+  // 1.49 (A8e-05): memo de las listas filtradas del build —
+  // filtrar y partir por vencimiento en CADA build (cada
+  // tecla, cada rebuild del padre) repetía el trabajo; la
+  // clave es (bandeja, búsqueda, minuto): el corte de
+  // vencidas se reevalúa al cambiar el minuto.
+  Object? _memoListasClave;
+  ({List<ReservaVista> vencidas, List<ReservaVista> solicitadas,
+      List<ReservaVista> reservadas, List<ReservaVista> historial})?
+      _memoListas;
   Set<int> _conOpPendiente = {};
 
   /// Reservas con una op encolándose AHORA (panel Gestión
@@ -777,6 +826,9 @@ class _ReservasScreenState extends State<ReservasScreen> {
   }
 
   Future<void> _cargarDatos() async {
+    // 1.49 (A8e-27): token de generación — una carga vieja
+    // que termina tarde no pisa la bandeja de la nueva.
+    final gen = ++_genCarga;
     final reservas = await LocalDb.instance.allMirror('reservas');
     final clientes = await LocalDb.instance.allMirror('clientes');
     final suplementos = await LocalDb.instance.allMirror('suplementos');
@@ -793,7 +845,7 @@ class _ReservasScreenState extends State<ReservasScreen> {
     // pendingOpsLectura: no están pendientes).
     final opsConfirmar = await LocalDb.instance
         .opsDeTipo('confirmar_reserva', estados: ['rechazada']);
-    if (!mounted) return;
+    if (!mounted || gen != _genCarga) return;
     setState(() {
       _bandeja = construirBandeja(reservas, clientes, suplementos,
           esDueno: AuthService().isOwner);
@@ -921,16 +973,23 @@ class _ReservasScreenState extends State<ReservasScreen> {
     };
     final requeridos = estadosRequeridos[tipo];
     if (requeridos != null) {
-      final espejo = await LocalDb.instance.allMirror('reservas');
+      // 1.49 (A8e-07): la revalidación lee SOLO la fila y
+      // las ops de reserva — antes cargaba el espejo
+      // entero de reservas y TODAS las ops pendientes por
+      // cada acción.
       final filas =
-          espejo.where((r) => _entero(r['id']) == rid).toList();
+          await LocalDb.instance.mirrorPorIds('reservas', [rid]);
       final estadoActual =
           filas.isEmpty ? null : '${filas.first['estado'] ?? ''}';
       // 1.29 (D-B2-02): la revalidación mira la misma
       // lectura que la carga (con 'enviada'), no la del
       // push: si no, la ventana entre subir y bajar el
       // espejo dejaba encolar la acción contradictoria.
-      final opsFrescas = await LocalDb.instance.pendingOpsLectura();
+      final opsFrescas = <Map<String, dynamic>>[
+        for (final t in tiposOpReserva)
+          ...await LocalDb.instance.opsDeTipo(t,
+              estados: const ['pendiente', 'enviada', 'error']),
+      ];
       final conOp = reservasConOpPendiente(opsFrescas).contains(rid);
       // (1.36 H-A2 136-743) el VENCIMIENTO también se revalida
       // aquí, tras los awaits y junto al estado: la solicitud o
@@ -981,6 +1040,10 @@ class _ReservasScreenState extends State<ReservasScreen> {
     if (_conOpPendiente.contains(rid)) return;
     if (_enCurso.contains(rid) && !accionYaMarcada) return;
     // Bloqueo SINCRÓNICO, antes del primer await (panel).
+    // 1.49 (A8e-28): con mounted comprobado — el setState
+    // tras los awaits de la revalidación podía caer sobre
+    // un State ya desmontado.
+    if (!mounted) return;
     setState(() => _enCurso.add(rid));
     try {
       await LocalDb.instance.queueOp(
@@ -1280,6 +1343,29 @@ class _ReservasScreenState extends State<ReservasScreen> {
     }
   }
 
+  /// 1.49 (A8e-15): la tarjeta de reserva se construye en
+  /// UN sitio — las cuatro secciones la copiaban con los
+  /// mismos 10 argumentos. El motivo de confirmación
+  /// rechazada se pasa siempre: la tarjeta solo lo pinta
+  /// para solicitadas, así que reservadas/historial quedan
+  /// como estaban.
+  Widget _tarjetaReserva(ReservaVista r) {
+    return TarjetaReserva(
+      // 1.36 H-B3 (136-749): clave estable por reserva —
+      // la lista ya no salta al reconstruirse.
+      key: ValueKey('reserva-${r.id}'),
+      reserva: r,
+      bloqueada: _bloqueada(r.id),
+      errorSync: _erroresOp[r.id],
+      motivoConfirmRechazada: _confirmRechazada[r.id],
+      onReintentar: () => _reintentarSync(),
+      onConfirmar: () => _confirmar(r),
+      onRechazar: () => _rechazar(r),
+      onCancelar: () => _cancelar(r),
+      onCobrar: () => _cobrar(r),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     // La puerta de acceso vive TAMBIÉN en la pantalla (panel
@@ -1305,25 +1391,40 @@ class _ReservasScreenState extends State<ReservasScreen> {
     // contra el instante real (ahoraUtcReal), no contra el
     // wall-clock habanero.
     final ahoraB = ahoraUtcReal();
-    bool coincideBusqueda(ReservaVista r) {
-      final q = _busqueda.trim().toLowerCase();
-      if (q.isEmpty) return true;
-      return r.clienteNombre.toLowerCase().contains(q) ||
-          r.suplementoNombre.toLowerCase().contains(q);
-    }
+    // A8e-05: filtrado+partición memoizados (ver campos).
+    final claveListas = (
+      identityHashCode(b),
+      _busqueda,
+      ahoraB.millisecondsSinceEpoch ~/ 60000,
+    );
+    if (_memoListas == null || _memoListasClave != claveListas) {
+      bool coincideBusqueda(ReservaVista r) {
+        final q = _busqueda.trim().toLowerCase();
+        if (q.isEmpty) return true;
+        return r.clienteNombre.toLowerCase().contains(q) ||
+            r.suplementoNombre.toLowerCase().contains(q);
+      }
 
-    final partidas = b == null
-        ? (vencidas: <ReservaVista>[], vigentes: <ReservaVista>[])
-        : partirSolicitadasVencidas(
-            b.solicitadas.where(coincideBusqueda).toList(), ahoraB);
-    final vencidasF = partidas.vencidas;
-    final solicitadasF = partidas.vigentes;
-    final reservadasF = b == null
-        ? <ReservaVista>[]
-        : b.reservadas.where(coincideBusqueda).toList();
-    final historialF = b == null
-        ? <ReservaVista>[]
-        : b.historial.where(coincideBusqueda).toList();
+      final partidas = b == null
+          ? (vencidas: <ReservaVista>[], vigentes: <ReservaVista>[])
+          : partirSolicitadasVencidas(
+              b.solicitadas.where(coincideBusqueda).toList(), ahoraB);
+      _memoListas = (
+        vencidas: partidas.vencidas,
+        solicitadas: partidas.vigentes,
+        reservadas: b == null
+            ? <ReservaVista>[]
+            : b.reservadas.where(coincideBusqueda).toList(),
+        historial: b == null
+            ? <ReservaVista>[]
+            : b.historial.where(coincideBusqueda).toList(),
+      );
+      _memoListasClave = claveListas;
+    }
+    final vencidasF = _memoListas!.vencidas;
+    final solicitadasF = _memoListas!.solicitadas;
+    final reservadasF = _memoListas!.reservadas;
+    final historialF = _memoListas!.historial;
     final verSolicitadas = _filtro == 'todas' || _filtro == 'solicitadas';
     final verReservadas = _filtro == 'todas' || _filtro == 'reservadas';
     final verHistorial = _filtro == 'todas' || _filtro == 'historial';
@@ -1332,6 +1433,16 @@ class _ReservasScreenState extends State<ReservasScreen> {
                 (vencidasF.isNotEmpty || solicitadasF.isNotEmpty)) &&
         !(verReservadas && reservadasF.isNotEmpty) &&
         !(verHistorial && historialF.isNotEmpty);
+    _hijos = _hijosBandeja(
+      vencidasF: vencidasF,
+      solicitadasF: solicitadasF,
+      reservadasF: reservadasF,
+      historialF: historialF,
+      verSolicitadas: verSolicitadas,
+      verReservadas: verReservadas,
+      verHistorial: verHistorial,
+      nadaVisible: nadaVisible,
+    );
     return Scaffold(
       appBar: appBarIron(
         context,
@@ -1407,178 +1518,150 @@ class _ReservasScreenState extends State<ReservasScreen> {
                 )
               : RefrescoIron(
                   onRefresh: _refrescar,
-                  child: ListView(
+                  child: ListView.builder(
                     padding: const EdgeInsets.all(AppEspacio.md),
-                    children: [
-                      // P-GES-56: con datos en pantalla, un
-                      // fallo de recarga se pinta SOBRE la
-                      // lista (no la sustituye ni se esconde):
-                      // la bandeja sigue usable y el error
-                      // tiene su reintento.
-                      if (_errorCarga != null)
-                        Padding(
-                          padding: const EdgeInsets.only(
-                              bottom: AppEspacio.sm),
-                          child: Row(
-                            children: [
-                              Expanded(
-                                  child: ErrorInline(_errorCarga!)),
-                              TextButton(
-                                onPressed: () {
-                                  setState(() => _errorCarga = null);
-                                  _cargar();
-                                },
-                                child: const Text('Reintentar'),
-                              ),
-                            ],
-                          ),
-                        ),
-                      // 1.36 H-B3 (136-749): buscador, chips de
-                      // estado y hora de última sincronización
-                      // sobre la bandeja.
-                      TextField(
-                        decoration: const InputDecoration(
-                          hintText: 'Buscar por cliente o suplemento',
-                          prefixIcon: Icon(Icons.search_rounded),
-                          border: OutlineInputBorder(),
-                          isDense: true,
-                        ),
-                        onChanged: (v) =>
-                            setState(() => _busqueda = v),
-                      ),
-                      const SizedBox(height: AppEspacio.sm),
-                      SingleChildScrollView(
-                        scrollDirection: Axis.horizontal,
-                        child: Row(
-                          children: [
-                            for (final (valor, etiqueta) in const [
-                              ('todas', 'Todas'),
-                              ('solicitadas', 'Solicitadas'),
-                              ('reservadas', 'Reservadas'),
-                              ('historial', 'Historial'),
-                            ]) ...[
-                              FilterChip(
-                                label: Text(etiqueta),
-                                selected: _filtro == valor,
-                                onSelected: (_) =>
-                                    setState(() => _filtro = valor),
-                              ),
-                              const SizedBox(width: AppEspacio.xs),
-                            ],
-                          ],
-                        ),
-                      ),
-                      if (_bajadaTipo == 'local')
-                        Padding(
-                          padding:
-                              const EdgeInsets.only(top: AppEspacio.xs),
-                          child: Text(
-                            // P-GES-56: sin bajada no hay hora
-                            // que presumir: se dice que lo que
-                            // se ve es lo local.
-                            'Sin bajada nueva: mostrando los datos '
-                            'de este teléfono'
-                            '${_ultimaSync != null ? ' (última bajada: ${fmtFechaDeInstanteServidor(_ultimaSync!.toIso8601String())})' : ''}',
-                            style: AppTexto.secundario,
-                          ),
-                        )
-                      else if (_ultimaSync != null)
-                        Padding(
-                          padding:
-                              const EdgeInsets.only(top: AppEspacio.xs),
-                          child: Text(
-                            // P-GES-56: frescura con desenlace
-                            // y DÍA, no solo la hora.
-                            '${_bajadaTipo == 'parcial' ? 'Actualización incompleta' : 'Actualizado'} '
-                            'el ${fmtFechaDeInstanteServidor(_ultimaSync!.toIso8601String())} a las '
-                            '${_ultimaSync!.hour.toString().padLeft(2, '0')}:'
-                            '${_ultimaSync!.minute.toString().padLeft(2, '0')}',
-                            style: AppTexto.secundario,
-                          ),
-                        ),
-                      if (nadaVisible)
-                        const EstadoVacio(
-                          sinMarco: true,
-                          icono: Icons.search_off_rounded,
-                          titulo: 'Sin resultados',
-                          subtitulo:
-                              'Prueba con otra búsqueda o filtro.',
-                        ),
-                      if (verSolicitadas && vencidasF.isNotEmpty) ...[
-                        _tituloSeccion('Vencidas', vencidasF.length),
-                        for (final r in vencidasF)
-                          TarjetaReserva(
-                            // 1.36 H-B3 (136-749): clave
-                            // estable por reserva — la lista ya
-                            // no salta al reconstruirse.
-                            key: ValueKey('reserva-${r.id}'),
-                            reserva: r,
-                            bloqueada: _bloqueada(r.id),
-                            errorSync: _erroresOp[r.id],
-                            motivoConfirmRechazada:
-                                _confirmRechazada[r.id],
-                            onReintentar: () => _reintentarSync(),
-                            onConfirmar: () => _confirmar(r),
-                            onRechazar: () => _rechazar(r),
-                            onCancelar: () => _cancelar(r),
-                            onCobrar: () => _cobrar(r),
-                          ),
-                      ],
-                      if (verSolicitadas && solicitadasF.isNotEmpty) ...[
-                        _tituloSeccion(
-                            'Solicitadas', solicitadasF.length),
-                        for (final r in solicitadasF)
-                          TarjetaReserva(
-                            key: ValueKey('reserva-${r.id}'),
-                            reserva: r,
-                            bloqueada: _bloqueada(r.id),
-                            errorSync: _erroresOp[r.id],
-                            motivoConfirmRechazada:
-                                _confirmRechazada[r.id],
-                            onReintentar: () => _reintentarSync(),
-                            onConfirmar: () => _confirmar(r),
-                            onRechazar: () => _rechazar(r),
-                            onCancelar: () => _cancelar(r),
-                            onCobrar: () => _cobrar(r),
-                          ),
-                      ],
-                      if (verReservadas && reservadasF.isNotEmpty) ...[
-                        _tituloSeccion('Reservadas', reservadasF.length),
-                        for (final r in reservadasF)
-                          TarjetaReserva(
-                            key: ValueKey('reserva-${r.id}'),
-                            reserva: r,
-                            bloqueada: _bloqueada(r.id),
-                            errorSync: _erroresOp[r.id],
-                            onReintentar: () => _reintentarSync(),
-                            onConfirmar: () => _confirmar(r),
-                            onRechazar: () => _rechazar(r),
-                            onCancelar: () => _cancelar(r),
-                            onCobrar: () => _cobrar(r),
-                          ),
-                      ],
-                      if (verHistorial && historialF.isNotEmpty) ...[
-                        // 1.36 H-B3 (136-748): el historial se
-                        // rotula con su tope real (30).
-                        _tituloSeccion(
-                            'Historial · últimas 30', historialF.length),
-                        for (final r in historialF)
-                          TarjetaReserva(
-                            key: ValueKey('reserva-${r.id}'),
-                            reserva: r,
-                            bloqueada: _bloqueada(r.id),
-                            errorSync: _erroresOp[r.id],
-                            onReintentar: () => _reintentarSync(),
-                            onConfirmar: () => _confirmar(r),
-                            onRechazar: () => _rechazar(r),
-                            onCancelar: () => _cancelar(r),
-                            onCobrar: () => _cobrar(r),
-                          ),
-                      ],
-                    ],
+                    itemCount: _hijos.length,
+                    itemBuilder: (_, i) => _hijos[i],
                   ),
                 ),
     );
+  }
+
+
+  /// 1.49 (A8e-01): los hijos de la bandeja se arman en un
+  /// método y la lista es ListView.builder — antes un
+  /// ListView(children:) construía el árbol entero de
+  /// tarjetas en cada build.
+  List<Widget> _hijosBandeja({
+    required List<ReservaVista> vencidasF,
+    required List<ReservaVista> solicitadasF,
+    required List<ReservaVista> reservadasF,
+    required List<ReservaVista> historialF,
+    required bool verSolicitadas,
+    required bool verReservadas,
+    required bool verHistorial,
+    required bool nadaVisible,
+  }) {
+    return [
+    // P-GES-56: con datos en pantalla, un
+    // fallo de recarga se pinta SOBRE la
+    // lista (no la sustituye ni se esconde):
+    // la bandeja sigue usable y el error
+    // tiene su reintento.
+    if (_errorCarga != null)
+      Padding(
+        padding: const EdgeInsets.only(
+            bottom: AppEspacio.sm),
+        child: Row(
+          children: [
+            Expanded(
+                child: ErrorInline(_errorCarga!)),
+            TextButton(
+              onPressed: () {
+                setState(() => _errorCarga = null);
+                _cargar();
+              },
+              child: const Text('Reintentar'),
+            ),
+          ],
+        ),
+      ),
+    // 1.36 H-B3 (136-749): buscador, chips de
+    // estado y hora de última sincronización
+    // sobre la bandeja.
+    TextField(
+      decoration: const InputDecoration(
+        hintText: 'Buscar por cliente o suplemento',
+        prefixIcon: Icon(Icons.search_rounded),
+        border: OutlineInputBorder(),
+        isDense: true,
+      ),
+      onChanged: (v) =>
+          setState(() => _busqueda = v),
+    ),
+    const SizedBox(height: AppEspacio.sm),
+    SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      child: Row(
+        children: [
+          for (final (valor, etiqueta) in const [
+            ('todas', 'Todas'),
+            ('solicitadas', 'Solicitadas'),
+            ('reservadas', 'Reservadas'),
+            ('historial', 'Historial'),
+          ]) ...[
+            FilterChip(
+              label: Text(etiqueta),
+              selected: _filtro == valor,
+              onSelected: (_) =>
+                  setState(() => _filtro = valor),
+            ),
+            const SizedBox(width: AppEspacio.xs),
+          ],
+        ],
+      ),
+    ),
+    if (_bajadaTipo == 'local')
+      Padding(
+        padding:
+            const EdgeInsets.only(top: AppEspacio.xs),
+        child: Text(
+          // P-GES-56: sin bajada no hay hora
+          // que presumir: se dice que lo que
+          // se ve es lo local.
+          'Sin bajada nueva: mostrando los datos '
+          'de este teléfono'
+          '${_ultimaSync != null ? ' (última bajada: ${fmtFechaDeInstanteServidor(_ultimaSync!.toIso8601String())})' : ''}',
+          style: AppTexto.secundario,
+        ),
+      )
+    else if (_ultimaSync != null)
+      Padding(
+        padding:
+            const EdgeInsets.only(top: AppEspacio.xs),
+        child: Text(
+          // P-GES-56: frescura con desenlace
+          // y DÍA, no solo la hora.
+          '${_bajadaTipo == 'parcial' ? 'Actualización incompleta' : 'Actualizado'} '
+          'el ${fmtFechaDeInstanteServidor(_ultimaSync!.toIso8601String())} a las '
+          '${_ultimaSync!.hour.toString().padLeft(2, '0')}:'
+          '${_ultimaSync!.minute.toString().padLeft(2, '0')}',
+          style: AppTexto.secundario,
+        ),
+      ),
+    if (nadaVisible)
+      const EstadoVacio(
+        sinMarco: true,
+        icono: Icons.search_off_rounded,
+        titulo: 'Sin resultados',
+        subtitulo:
+            'Prueba con otra búsqueda o filtro.',
+      ),
+    if (verSolicitadas && vencidasF.isNotEmpty) ...[
+      _tituloSeccion('Vencidas', vencidasF.length),
+      for (final r in vencidasF)
+        _tarjetaReserva(r),
+    ],
+    if (verSolicitadas && solicitadasF.isNotEmpty) ...[
+      _tituloSeccion(
+          'Solicitadas', solicitadasF.length),
+      for (final r in solicitadasF)
+        _tarjetaReserva(r),
+    ],
+    if (verReservadas && reservadasF.isNotEmpty) ...[
+      _tituloSeccion('Reservadas', reservadasF.length),
+      for (final r in reservadasF)
+        _tarjetaReserva(r),
+    ],
+    if (verHistorial && historialF.isNotEmpty) ...[
+      // 1.36 H-B3 (136-748): el historial se
+      // rotula con su tope real (30).
+      _tituloSeccion(
+          'Historial · últimas 30', historialF.length),
+      for (final r in historialF)
+        _tarjetaReserva(r),
+    ],
+    ];
   }
 
   Widget _tituloSeccion(String titulo, int n) {
@@ -1657,6 +1740,10 @@ class _MiniFotoReservaState extends State<_MiniFotoReserva> {
             f,
             fit: BoxFit.cover,
             cacheWidth:
+                (48 * MediaQuery.devicePixelRatioOf(ctx)).round(),
+            // 1.49 (A8e-03): el hueco es cuadrado (48×48) —
+            // también se acota el alto de decodificación.
+            cacheHeight:
                 (48 * MediaQuery.devicePixelRatioOf(ctx)).round(),
             // 1.36 H-B3 (136-749): la foto entra con fundido,
             // no de golpe sobre el placeholder.

@@ -9,13 +9,11 @@ library;
 
 import 'dart:async';
 import 'dart:convert';
-import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:uuid/uuid.dart';
 
 import '../clientes_cli.dart';
-import '../fotos.dart';
 import '../negocio.dart';
 import '../localdb.dart';
 import '../permisos_entrenador.dart';
@@ -29,6 +27,7 @@ import 'permisos_ui.dart';
 import 'widgets.dart';
 import '../errores_sync.dart';
 import '../app_log.dart';
+import 'foto_resuelta.dart';
 
 /// Construye el payload de la op 'inscripcion_venta_suplemento'.
 ///
@@ -958,42 +957,21 @@ class _VentaSuplementoInscripcionScreenState
 /// F4-19: miniatura del producto en la banda de la venta —
 /// mismo patrón de resolución que la del catálogo
 /// (resolverFotoSuplemento, en fotos.dart).
-class _FotoBandaVenta extends StatefulWidget {
+// 1.49 (A8d-12): la resolución vive en FotoResueltaSuplemento;
+// aquí queda solo la presentación.
+class _FotoBandaVenta extends StatelessWidget {
   final Map<String, dynamic> sup;
   const _FotoBandaVenta({required this.sup});
 
   @override
-  State<_FotoBandaVenta> createState() => _FotoBandaVentaState();
-}
-
-class _FotoBandaVentaState extends State<_FotoBandaVenta> {
-  late Future<File?> _futura;
-
-  @override
-  void initState() {
-    super.initState();
-    _futura = resolverFotoSuplemento(widget.sup);
-  }
-
-  @override
-  void didUpdateWidget(covariant _FotoBandaVenta oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.sup['id'] != widget.sup['id'] ||
-        oldWidget.sup['foto_local'] != widget.sup['foto_local'] ||
-        oldWidget.sup['foto_storage'] != widget.sup['foto_storage']) {
-      _futura = resolverFotoSuplemento(widget.sup);
-    }
-  }
-
-  @override
   Widget build(BuildContext context) {
-    return FutureBuilder<File?>(
-      future: _futura,
-      builder: (ctx, snap) {
+    return FotoResueltaSuplemento(
+      sup: sup,
+      builder: (ctx, f, estado, error) {
         // 1.36 H-B3 (136-716): mientras carga NO se pinta
         // «sin foto» (parpadeo): hay un estado de carga propio
         // del mismo tamaño.
-        if (snap.connectionState == ConnectionState.waiting) {
+        if (estado == ConnectionState.waiting) {
           return const SizedBox(
             width: 56,
             height: 56,
@@ -1007,7 +985,6 @@ class _FotoBandaVentaState extends State<_FotoBandaVenta> {
             ),
           );
         }
-        final f = snap.data;
         if (f == null) {
           // SL-6 (G05-13): la marca de «sin foto» es la
           // única de la casa (PlaceholderSuplemento).

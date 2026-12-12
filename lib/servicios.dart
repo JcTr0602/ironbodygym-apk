@@ -6,7 +6,8 @@ import 'package:sqflite/sqflite.dart' show DatabaseExecutor;
 import 'package:uuid/uuid.dart';
 
 import 'auth.dart';
-import 'estadisticas_servicios.dart' show esCasaTolerante;
+import 'estadisticas_servicios.dart'
+    show esCasaTolerante, parseIdToleranteEst;
 import 'localdb.dart';
 import 'negocio.dart' show fechaNacDeCarnet;
 import 'nomina_calc.dart' show NominaCalc;
@@ -105,12 +106,50 @@ Future<({
   // texto numérico y devuelve null ante basura (→ default).
   double v(String k, double d) => NominaCalc.montoTolerante(aj[k]) ?? d;
   return (
-    sinAgua: v('servicio_precio_sin_agua', 600),
-    conAgua: v('servicio_precio_con_agua', 900),
-    agua: v('servicio_precio_agua', 0),
-    comision: v('servicio_comision_dosis', 50),
+    sinAgua: v('servicio_precio_sin_agua', _defPrecioSinAgua),
+    conAgua: v('servicio_precio_con_agua', _defPrecioConAgua),
+    agua: v('servicio_precio_agua', _defPrecioAgua),
+    comision: v('servicio_comision_dosis', _defComisionDosis),
   );
 }
+
+/// 1.49 (A8b-11): texto de error «limpio» para avisos de
+/// Servicios (fuera el prefijo `Exception: `), en un solo
+/// sitio — antes lo replicaban las tres pantallas del área.
+String textoErrorLimpio(Object e) =>
+    e.toString().replaceFirst('Exception: ', '');
+
+/// 1.49 (A8b-09): personas conocidas desde la meta
+/// `usuarios_apk` (telegram_id → nombre), en un solo sitio —
+/// la pantalla principal y la de administración parseaban la
+/// misma meta con el mismo bucle. El llamador siembra su
+/// propia etiqueta («Yo…») antes o después, como siempre.
+Future<Map<int, String>> personasDesdeMetaUsuariosApk() async {
+  final personas = <int, String>{};
+  try {
+    final rawApk = await LocalDb.instance.getMeta('usuarios_apk');
+    if (rawApk != null && rawApk.isNotEmpty) {
+      for (final u in jsonDecode(rawApk) as List) {
+        final m = Map<String, dynamic>.from(u as Map);
+        final utid = LocalDb.normalizarTelegramId(m['telegram_id']);
+        final nombre = '${m['nombre'] ?? ''}'.trim();
+        if (utid != null && nombre.isNotEmpty) {
+          personas.putIfAbsent(utid, () => nombre);
+        }
+      }
+    }
+  } catch (_) {}
+  return personas;
+}
+
+// 1.49 (A8a-11): precios/comisión POR DEFECTO en un solo sitio
+// (antes los literales 600/900/0/50 se repetían en
+// preciosServicios, precioServicioMetodo y metodoServicioActivo
+// vía sus cadenas de fallback, con riesgo de divergencia).
+const _defPrecioSinAgua = 600.0;
+const _defPrecioConAgua = 900.0;
+const _defPrecioAgua = 0.0;
+const _defComisionDosis = 50.0;
 
 /// Ítem 7 (post-1.8.0, Argón): nombre de producto en las claves de
 /// precios por método — ración = dosis sin agua, combo = dosis con
@@ -150,9 +189,9 @@ double precioServicioMetodo(
   double v(String k, double d) =>
       NominaCalc.montoTolerante(ajustes[k]) ?? d;
   return switch (tipo) {
-    'dosis_sin_agua' => v('servicio_precio_sin_agua', 600),
-    'dosis_con_agua' => v('servicio_precio_con_agua', 900),
-    _ => v('servicio_precio_agua', 0),
+    'dosis_sin_agua' => v('servicio_precio_sin_agua', _defPrecioSinAgua),
+    'dosis_con_agua' => v('servicio_precio_con_agua', _defPrecioConAgua),
+    _ => v('servicio_precio_agua', _defPrecioAgua),
   };
 }
 
@@ -255,7 +294,14 @@ String etiquetaMetodoServicio(String? metodo) => switch (metodo) {
 /// 1.36 H-B3 (136-726): texto de búsqueda de Servicios —
 /// minúsculas y sin tildes («pena» encuentra «Peña»). Mapeo
 /// 1:1, como el sinTildes de Actividad. PURO.
+// 1.49 (A8a-06): memoización acotada — los buscadores
+// normalizan los mismos textos por fila y por pulsación.
+// Función pura: el resultado por texto es estable.
+final _cacheTextoBusquedaServicios = <String, String>{};
+
 String textoBusquedaServicios(String s) {
+  final cache = _cacheTextoBusquedaServicios[s];
+  if (cache != null) return cache;
   const con = 'áéíóúüñÁÉÍÓÚÜÑ';
   const sin = 'aeiouunAEIOUUN';
   final buf = StringBuffer();
@@ -265,7 +311,12 @@ String textoBusquedaServicios(String s) {
     final idx = con.indexOf(c);
     buf.write(idx >= 0 ? sin[idx] : c);
   }
-  return buf.toString();
+  final r = buf.toString();
+  if (_cacheTextoBusquedaServicios.length >= 512) {
+    _cacheTextoBusquedaServicios.clear();
+  }
+  _cacheTextoBusquedaServicios[s] = r;
+  return r;
 }
 
 /// 1.36 H-B3 (136-730): parseo ÚNICO del cliente_id de una
@@ -274,9 +325,11 @@ String textoBusquedaServicios(String s) {
 /// texto, el nombre caía a «Sin identificar» y el ranking
 /// descartaba la venta). PURO.
 int? parseIdClienteServicio(dynamic crudo) {
-  if (crudo is num) return crudo.toInt();
-  if (crudo is String) return int.tryParse(crudo.trim());
-  return null;
+  // 1.49 (A8a-10): delega en la implementación única
+  // (parseIdToleranteEst, en estadisticas_servicios.dart):
+  // num → toInt; texto → parseo recortado; el resto, la
+  // stringificación+parseo da el mismo null de antes.
+  return parseIdToleranteEst(crudo);
 }
 
 String nombreClienteVentaServicio(Map<String, dynamic> v) {
@@ -590,27 +643,89 @@ bool pareceDuplicadaVentaMultiple(
 // Cálculos puros (testeables sin BD)
 // ------------------------------------------------------------------
 
+// 1.49 (A8a-03): caché de payloads decodificados por IDENTIDAD
+// de la fila de la cola. Las derivaciones (lote, pomo, agua,
+// cuadre, nómina…) recorren la MISMA lista de ops una y otra
+// vez y cada paseo volvía a hacer jsonDecode del mismo texto.
+// La fila de la cola es inmutable mientras vive el objeto (el
+// payload se escribe al encolar y no se muta en memoria), así
+// que decodificar una vez por objeto es exacto.
+final _cachePayloadOp =
+    Expando<Map<String, dynamic>>('payloadDeOp');
+
 Map<String, dynamic> _payloadDeOp(Map<String, dynamic> op) {
+  final cache = _cachePayloadOp[op];
+  if (cache != null) return cache;
+  Map<String, dynamic> p;
   try {
-    final p = jsonDecode(op['payload'] as String);
-    if (p is Map<String, dynamic>) return p;
-    // 1.49 DIN2-4-26 (b): un payload ilegible ya no se traga en
-    // silencio como «1 unidad a 0» en los cuadres: queda
-    // bitácora con la identidad de la op para poder rastrearla.
-    developer.log(
-      'payload de op ilegible (no es un mapa JSON)',
-      name: 'servicios.payloadDeOp',
-      error: 'op_uuid=${op['op_uuid']} tipo=${op['tipo']}',
-    );
-    return <String, dynamic>{};
+    final d = jsonDecode(op['payload'] as String);
+    if (d is Map<String, dynamic>) {
+      p = d;
+    } else {
+      // 1.49 DIN2-4-26 (b): un payload ilegible ya no se traga en
+      // silencio como «1 unidad a 0» en los cuadres: queda
+      // bitácora con la identidad de la op para poder rastrearla.
+      developer.log(
+        'payload de op ilegible (no es un mapa JSON)',
+        name: 'servicios.payloadDeOp',
+        error: 'op_uuid=${op['op_uuid']} tipo=${op['tipo']}',
+      );
+      p = <String, dynamic>{};
+    }
   } catch (e) {
     developer.log(
       'payload de op ilegible (JSON no decodifica)',
       name: 'servicios.payloadDeOp',
       error: 'op_uuid=${op['op_uuid']} tipo=${op['tipo']}: $e',
     );
-    return <String, dynamic>{};
+    p = <String, dynamic>{};
   }
+  _cachePayloadOp[op] = p;
+  return p;
+}
+
+/// 1.49 (A8a-08): construcción ÚNICA del conjunto de op_uuid ya
+/// espejados (ventas + salidas) que usan las tres derivaciones
+/// de saldo (lote, pomo, agua). La dedup es la de F1F-22 (1.48)
+/// y su forma exacta —incluir '' cuando la fila no trae
+/// op_uuid— se conserva tal cual; antes cada derivación
+/// reconstruía el conjunto por su cuenta y podían divergir.
+Set<String> _uuidsEspejoDe(
+  List<Map<String, dynamic>> ventas,
+  List<Map<String, dynamic>> salidas,
+) {
+  return <String>{
+    for (final v in ventas) '${v['op_uuid'] ?? ''}',
+    for (final s in salidas) '${s['op_uuid'] ?? ''}',
+  };
+}
+
+/// 1.49 (A8a-08): ventas ya reversadas en el espejo (por
+/// venta_id), base de la dedup F1F-22 de reversos compartida
+/// por las derivaciones de lote, pomo y agua.
+Set<int> _reversosEspejadosDe(List<Map<String, dynamic>> ventas) {
+  return <int>{
+    for (final v in ventas)
+      if ((v['reverso_de'] as num?) != null)
+        (v['reverso_de'] as num).toInt(),
+  };
+}
+
+/// 1.49 (A8a-09): fecha de negocio de una op en cola, en UN
+/// sitio. La política histórica (F1F-21): fecha del payload →
+/// creada_ts de la fila → (solo si [sinFechaEsHoy]) hoy. Las
+/// tres lecturas que recorren la cola (conteo del sello,
+/// ventas de hoy y cuadre) comparten esta cadena; la nómina
+/// usa su propia regla y NO pasa por aquí.
+String _fechaOpEnCola(
+  Map<String, dynamic> op,
+  Map<String, dynamic> p, {
+  bool sinFechaEsHoy = true,
+}) {
+  var f = fechaNegocioHabana(p['fecha']);
+  if (f.isEmpty) f = fechaNegocioHabana(op['creada_ts']);
+  if (f.isEmpty && sinFechaEsHoy) f = hoyHabanaIso();
+  return f;
 }
 
 /// Saldo derivado de un lote: espejo + ops pendientes cuyo op_uuid
@@ -628,10 +743,7 @@ int saldoLoteDesde({
 }) {
   var saldo = (lote['dosis_iniciales'] as num?)?.toInt() ?? 0;
   saldo += (lote['dosis_repuestas'] as num?)?.toInt() ?? 0;
-  final uuidsEspejo = <String>{
-    for (final v in ventasEspejo) '${v['op_uuid'] ?? ''}',
-    for (final s in salidasEspejo) '${s['op_uuid'] ?? ''}',
-  };
+  final uuidsEspejo = _uuidsEspejoDe(ventasEspejo, salidasEspejo);
   for (final v in ventasEspejo) {
     saldo -= (v['cantidad'] as num?)?.toInt() ?? 0;
   }
@@ -648,11 +760,7 @@ int saldoLoteDesde({
   // pendientes (dos reversos pendientes de la misma venta
   // — p. ej. el creado en otro teléfono — restauraban dos
   // veces el stock).
-  final reversosYa = <int>{
-    for (final v in ventasEspejo)
-      if ((v['reverso_de'] as num?) != null)
-        (v['reverso_de'] as num).toInt(),
-  };
+  final reversosYa = _reversosEspejadosDe(ventasEspejo);
   for (final op in opsPendientes) {
     final uuid = '${op['op_uuid'] ?? ''}';
     if (uuidsEspejo.contains(uuid)) continue;
@@ -721,21 +829,15 @@ int saldoLoteDesde({
   for (final s in salidasFiltradas) {
     salidas += (s['dosis'] as num?)?.toInt() ?? 0;
   }
-  final uuidsEspejo = <String>{
-    for (final v in ventasFiltradas) '${v['op_uuid'] ?? ''}',
-    for (final s in salidasFiltradas) '${s['op_uuid'] ?? ''}',
-  };
+  final uuidsEspejo =
+      _uuidsEspejoDe(ventasFiltradas, salidasFiltradas);
   final ventaPorId = <int, Map<String, dynamic>>{
     for (final v in ventasFiltradas)
       if ((v['id'] as num?) != null) (v['id'] as num).toInt(): v,
   };
   // F1F-22: dedup de reversos por venta_id (espejados +
   // pendientes), como en saldoLoteDesde.
-  final reversosYa = <int>{
-    for (final v in ventasFiltradas)
-      if ((v['reverso_de'] as num?) != null)
-        (v['reverso_de'] as num).toInt(),
-  };
+  final reversosYa = _reversosEspejadosDe(ventasFiltradas);
   final esPrincipal = (pomo['es_principal'] as num?)?.toInt() == 1;
   for (final op in opsPendientes) {
     final uuid = '${op['op_uuid'] ?? ''}';
@@ -839,14 +941,16 @@ int saldoPomoDesde({
 }) {
   var saldo = 0;
   var cpp = 0.0;
-  final uuidsEspejo = <String>{
-    for (final m in movimientosEspejo) '${m['op_uuid'] ?? ''}',
-  };
+  final uuidsEspejo =
+      _uuidsEspejoDe(movimientosEspejo, const <Map<String, dynamic>>[]);
   // F1F-22: reversos ya espejados (reverso_de en ventas).
-  final reversosAguaYa = <int>{
+  final reversosAguaYa = _reversosEspejadosDe(ventasEspejo);
+  // 1.49 (A8a-03): índice por id construido UNA vez — antes
+  // cada reverso pendiente rescaneba la lista de ventas
+  // (_ventaPorIdAgua, escaneo lineal por reverso).
+  final ventaPorIdAgua = <int, Map<String, dynamic>>{
     for (final v in ventasEspejo)
-      if ((v['reverso_de'] as num?) != null)
-        (v['reverso_de'] as num).toInt(),
+      if ((v['id'] as num?) != null) (v['id'] as num).toInt(): v,
   };
   final movs = [...movimientosEspejo]
     ..sort((a, b) => ((a['id'] as num?)?.toInt() ?? 0)
@@ -902,7 +1006,7 @@ int saldoPomoDesde({
         final ventaIdAgua = (p['venta_id'] as num?)?.toInt();
         final orig = (ventaIdAgua != null &&
                 reversosAguaYa.add(ventaIdAgua))
-            ? _ventaPorIdAgua(ventasEspejo, ventaIdAgua)
+            ? ventaPorIdAgua[ventaIdAgua]
             : null;
         if (orig != null) {
           final subtipo = '${orig['tipo'] ?? ''}';
@@ -916,15 +1020,8 @@ int saldoPomoDesde({
   return (saldo: saldo, cpp: cpp);
 }
 
-/// Busca una venta de servicio por id en la lista del espejo.
-Map<String, dynamic>? _ventaPorIdAgua(
-    List<Map<String, dynamic>> ventas, int? id) {
-  if (id == null) return null;
-  for (final v in ventas) {
-    if ((v['id'] as num?)?.toInt() == id) return v;
-  }
-  return null;
-}
+// 1.49 (A8a-03): _ventaPorIdAgua (escaneo lineal por reverso)
+// desaparece: aguaDesde indexa las ventas por id una sola vez.
 
 /// v1.13.0 (Bloque 4, Argón ajuste 1): bloqueo de stock SEPARADO
 /// dosis vs pomos — nunca un interruptor único. PURO.
@@ -1166,16 +1263,13 @@ Future<List<Map<String, dynamic>>> opsPendientesServicios() =>
   var ventas = 0;
   for (final op in ops) {
     final p = _payloadDeOp(op);
-    var fechaP = fechaNegocioHabana(p['fecha']);
     // 1.36 H-B3 (136-730): una op SIN fecha en el payload ya
     // no cuenta en cualquier período: su fecha es la de la
     // fila de la cola (creada_ts). Sin creada_ts tampoco,
     // manda la regla histórica del cuadre: es de HOY (cuenta
     // solo en el período que contiene hoy, no en cualquiera).
-    if (fechaP.isEmpty) {
-      fechaP = fechaNegocioHabana(op['creada_ts']);
-    }
-    if (fechaP.isEmpty) fechaP = hoyHabanaIso();
+    // La cadena vive en _fechaOpEnCola (A8a-09).
+    final fechaP = _fechaOpEnCola(op, p);
     if (desde != null && fechaP.compareTo(desde) < 0) continue;
     if (hasta != null && fechaP.compareTo(hasta) > 0) continue;
     total++;
@@ -1220,9 +1314,8 @@ List<Map<String, dynamic>> ventasHoyDesdeCola({
     // F1F-21: fecha ausente o '' cae a creada_ts de la op
     // (antes '' se trataba como «hoy» y la venta contaba
     // en el día equivocado cada día que siguiera en cola).
-    var fechaP = fechaNegocioHabana(p['fecha']);
-    if (fechaP.isEmpty) fechaP = fechaNegocioHabana(op['creada_ts']);
-    if (fechaP.isEmpty) fechaP = hoyHabanaIso();
+    // La cadena vive en _fechaOpEnCola (A8a-09).
+    final fechaP = _fechaOpEnCola(op, p);
     if (fechaP != fechaIso) continue;
     final autor =
         LocalDb.normalizarTelegramId(op['telegram_id']) ?? tidSesion;
@@ -1599,6 +1692,10 @@ Future<({int saldo, double cpp})> stockAguaLocal(
         if ((_payloadDeOp(op)['venta_id'] as num?)?.toInt() != null)
           (_payloadDeOp(op)['venta_id'] as num).toInt(),
   };
+  // (A8a-03: el payload de cada op se decodifica una sola vez
+  // gracias a la caché por identidad de _payloadDeOp.)
+  // `var` y no `final`: DIN2-4-19 (b) reasigna abajo la lista
+  // añadiendo las filas reverso ya espejadas.
   var ventas = idsReversos.isEmpty
       ? const <Map<String, dynamic>>[]
       : await LocalDb.instance.mirrorPorIds(
@@ -1802,19 +1899,26 @@ Future<List<Map<String, dynamic>>> historialServiciosCliente(
   // (ids en texto incluidos) y el orden es por la fecha de
   // NEGOCIO habanera — la misma que entradasHistorialServicios
   // — no por el texto crudo de fecha.
-  final out = ventas
-      .where((v) => parseIdClienteServicio(v['cliente_id']) == clienteId)
-      .toList()
-    ..sort((a, b) {
-      final fa = fechaNegocioHabana(a['fecha']);
-      final fb = fechaNegocioHabana(b['fecha']);
-      final porFecha = (fb.isNotEmpty ? fb : '${b['fecha']}')
-          .compareTo(fa.isNotEmpty ? fa : '${a['fecha']}');
+  // 1.49 (A8a-04): decorate-sort-undecorate — la fecha de
+  // negocio se calcula UNA vez por fila antes de ordenar,
+  // no en cada comparación del sort.
+  final decoradas = <({Map<String, dynamic> v, String clave})>[
+    for (final v in ventas)
+      if (parseIdClienteServicio(v['cliente_id']) == clienteId)
+        (
+          v: v,
+          clave: () {
+            final f = fechaNegocioHabana(v['fecha']);
+            return f.isNotEmpty ? f : '${v['fecha']}';
+          }(),
+        ),
+  ]..sort((a, b) {
+      final porFecha = b.clave.compareTo(a.clave);
       if (porFecha != 0) return porFecha;
-      return ((b['id'] as num?)?.toInt() ?? 0)
-          .compareTo((a['id'] as num?)?.toInt() ?? 0);
+      return ((b.v['id'] as num?)?.toInt() ?? 0)
+          .compareTo((a.v['id'] as num?)?.toInt() ?? 0);
     });
-  return out;
+  return [for (final d in decoradas) d.v];
 }
 
 /// Cuadre corto del día de un vendedor (diseño base §5): ventas del
@@ -1943,10 +2047,9 @@ Future<Map<String, dynamic>> _cuadreServiciosDia(
     final p = _payloadDeOp(op);
     // F1F-21: misma regla que ventasHoyDesdeCola — fecha
     // ausente o '' se resuelve desde creada_ts; solo si
-    // tampoco hay creada_ts manda «hoy».
-    var fechaP = fechaNegocioHabana(p['fecha']);
-    if (fechaP.isEmpty) fechaP = fechaNegocioHabana(op['creada_ts']);
-    if (fechaP.isEmpty) fechaP = hoyHabanaIso();
+    // tampoco hay creada_ts manda «hoy». La cadena vive en
+    // _fechaOpEnCola (A8a-09).
+    final fechaP = _fechaOpEnCola(op, p);
     if (fechaP != fechaIso) {
       continue;
     }
@@ -1985,6 +2088,13 @@ Future<Map<String, dynamic>> _cuadreServiciosDia(
   // que lo aplica; salvo un cruce de medianoche en cola, es
   // el día de la op). Al bajar el reverso real al espejo, la
   // guarda por op_uuid y por venta ya espejada apaga esta vía.
+  // 1.49 (A8a-07): las originales fuera del día se traen en
+  // UNA sola lectura por ids antes del bucle (antes, un
+  // mirrorPorIds por reverso dentro del bucle). Primera
+  // pasada: candidatos en el mismo orden y con la misma
+  // dedup de siempre; segunda: el neteo, idéntico.
+  final candidatosReverso = <({Map<String, dynamic> op, int ventaId})>[];
+  final idsFueraDelDia = <int>{};
   for (final op in opsPendientes) {
     if ('${op['tipo']}' != 'revertir_venta_servicio') continue;
     if (uuidsEspejo.contains('${op['op_uuid'] ?? ''}')) continue;
@@ -1999,12 +2109,23 @@ Future<Map<String, dynamic>> _cuadreServiciosDia(
     // Dos reversos pendientes de la misma venta: el servidor
     // rechaza el segundo; se netea una sola vez.
     reversosEspejados.add(ventaId);
-    var orig = ventasDiaPorId[ventaId];
-    if (orig == null) {
-      final filas = await LocalDb.instance
-          .mirrorPorIds('servicio_ventas', [ventaId]);
-      if (filas.isNotEmpty) orig = filas.first;
+    candidatosReverso.add((op: op, ventaId: ventaId));
+    if (!ventasDiaPorId.containsKey(ventaId)) {
+      idsFueraDelDia.add(ventaId);
     }
+  }
+  final fueraDelDiaPorId = <int, Map<String, dynamic>>{};
+  if (idsFueraDelDia.isNotEmpty) {
+    for (final f in await LocalDb.instance
+        .mirrorPorIds('servicio_ventas', idsFueraDelDia.toList())) {
+      final fid = (f['id'] as num?)?.toInt();
+      if (fid != null) fueraDelDiaPorId.putIfAbsent(fid, () => f);
+    }
+  }
+  for (final cand in candidatosReverso) {
+    final op = cand.op;
+    final ventaId = cand.ventaId;
+    final orig = ventasDiaPorId[ventaId] ?? fueraDelDiaPorId[ventaId];
     if (orig == null) continue;
     final oMetodo = orig['metodo'] as String?;
     final oCasa = esCasaTolerante(orig['casa']);

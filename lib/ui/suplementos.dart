@@ -7,10 +7,9 @@ library;
 
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 
 import '../etiqueta_producto.dart';
-import 'dart:io';
-import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart' show ScrollDirection;
@@ -19,7 +18,6 @@ import 'package:share_plus/share_plus.dart';
 import 'package:uuid/uuid.dart';
 
 import '../auth.dart';
-import '../fotos.dart';
 import '../permisos_entrenador.dart';
 import '../fotos_cola.dart';
 import '../localdb.dart';
@@ -44,6 +42,7 @@ import 'servicios.dart';
 import 'servicios_admin.dart';
 import 'widgets.dart';
 import '../app_log.dart';
+import 'foto_resuelta.dart';
 
 class SuplementosScreen extends StatefulWidget {
   // 1.25 T12: cliente preseleccionado (desde Buscar): la
@@ -112,8 +111,13 @@ class _SuplementosScreenState extends State<SuplementosScreen> {
 
   Future<void> _cargarReservasPendientes() async {
     if (!_puedeReservas) return;
-    final reservas = await LocalDb.instance.allMirror('reservas');
-    final clientes = await LocalDb.instance.allMirror('clientes');
+    // 1.49 (A8c-06): las dos lecturas, en paralelo.
+    final lecturas = await Future.wait([
+      LocalDb.instance.allMirror('reservas'),
+      LocalDb.instance.allMirror('clientes'),
+    ]);
+    final reservas = lecturas[0];
+    final clientes = lecturas[1];
     if (!mounted) return;
     setState(() {
       // Yunque B (YB-SER-06): el contador aplica el filtro de
@@ -218,17 +222,23 @@ class _SuplementosScreenState extends State<SuplementosScreen> {
   }
 
   Future<void> _cargarDatos() async {
-    final items = await LocalDb.instance.allMirror('suplementos');
-    final cats =
-        await LocalDb.instance.allMirror('categorias_suplemento');
-    final aj = await LocalDb.instance.getAjustes();
-    // v1.2.1: top vendidos para la sección destacada.
-    // D-04 (1.21): agregado en SQL, sin decodificar el espejo
-    // entero de ventas solo para el top-4.
-    final topIds =
-        await LocalDb.instance.topVendidosSuplementos();
-    final topTotales =
-        await LocalDb.instance.totalesVendidosSuplementos();
+    // 1.49 (A8c-06): las cinco lecturas de la carga son
+    // independientes y corren EN PARALELO (antes, en serie).
+    final lecturas = await Future.wait<Object?>([
+      LocalDb.instance.allMirror('suplementos'),
+      LocalDb.instance.allMirror('categorias_suplemento'),
+      LocalDb.instance.getAjustes(),
+      // v1.2.1: top vendidos para la sección destacada.
+      // D-04 (1.21): agregado en SQL, sin decodificar el
+      // espejo entero de ventas solo para el top-4.
+      LocalDb.instance.topVendidosSuplementos(),
+      LocalDb.instance.totalesVendidosSuplementos(),
+    ]);
+    final items = lecturas[0] as List<Map<String, dynamic>>;
+    final cats = lecturas[1] as List<Map<String, dynamic>>;
+    final aj = lecturas[2] as Map<String, dynamic>;
+    final topIds = lecturas[3] as List<int>;
+    final topTotales = lecturas[4] as Map<int, int>;
     if (!mounted) return;
     setState(() {
       // v1.2.2: entrenadores solo ven productos con stock > 0
@@ -315,15 +325,25 @@ class _SuplementosScreenState extends State<SuplementosScreen> {
     ];
   }
 
+  // 1.49 (A8c-07): índice id→nombre memoizado por identidad
+  // de la lista de categorías — antes _nombreCategoria
+  // barría la lista por llamada (2× por comparación en el
+  // sort de compartir, y por tarjeta al pintar).
+  Map<int, String>? _catNombrePorId;
+  List<Map<String, dynamic>>? _catNombreFuente;
+
   /// v1.2.1: nombre de la categoría por id.
   String _nombreCategoria(int? id) {
     if (id == null) return 'Sin categoría';
-    for (final c in _categorias) {
-      if ((c['id'] as int?) == id) {
-        return '${c['nombre'] ?? 'Sin categoría'}';
-      }
+    if (!identical(_catNombreFuente, _categorias)) {
+      _catNombreFuente = _categorias;
+      _catNombrePorId = <int, String>{
+        for (final c in _categorias)
+          if ((c['id'] as int?) != null)
+            (c['id'] as int): '${c['nombre'] ?? 'Sin categoría'}',
+      };
     }
-    return 'Sin categoría';
+    return _catNombrePorId![id] ?? 'Sin categoría';
   }
 
   List<Map<String, dynamic>> get _filtrados {
@@ -611,51 +631,7 @@ class _SuplementosScreenState extends State<SuplementosScreen> {
             popUpAnimationStyle: estiloAparicionMenuDe(context),
             icon: const Icon(Icons.more_vert_rounded),
             tooltip: 'Más opciones',
-            onSelected: (v) async {
-              if (v == 'compartir') {
-                _compartirCatalogo();
-              } else if (v == 'fiados') {
-                await Navigator.push(
-                  context,
-                  RutaIron(
-                      builder: (_) => const PorCobrarScreen(
-                          pestanaInicial: 1)),
-                );
-              } else if (v == 'historial') {
-                await Navigator.push(
-                  context,
-                  RutaIron(
-                      builder: (_) => HistorialVentasScreen(
-                          soloMias: !_esDueno)),
-                );
-              } else if (v == 'categorias') {
-                await Navigator.push(
-                  context,
-                  RutaIron(
-                      builder: (_) =>
-                          const CategoriasSuplementoScreen()),
-                );
-                if (mounted) _cargar();
-              } else if (v == 'admin_servicios') {
-                // 1.23 (backlog de campo): la administración de
-                // dosis y botes (precios, comisión, pomos, agua)
-                // también se alcanza desde la sección, sin tener
-                // que entrar primero a vender un servicio.
-                await Navigator.push(
-                  context,
-                  RutaIron(
-                      builder: (_) =>
-                          const ServiciosAdminScreen()),
-                );
-                if (mounted) _cargar();
-              } else if (v == 'servicios') {
-                await Navigator.push(
-                  context,
-                  RutaIron(
-                      builder: (_) => const ServiciosScreen()),
-                );
-              }
-            },
+            onSelected: (v) => _ejecutarDestinoSuplementos(v),
             // F4-14: bloques Vender / Consultar / Administrar.
             itemBuilder: (_) => [
               const PopupMenuItem(
@@ -1183,6 +1159,13 @@ class _SuplementosScreenState extends State<SuplementosScreen> {
       ),
     );
     if (v == null || !mounted) return;
+    await _ejecutarDestinoSuplementos(v);
+  }
+
+  /// 1.49 (A8c-17): despacho de destinos del menú ⋮ en UN
+  /// sitio — el menú del AppBar y la hoja embebida copiaban
+  /// la misma cadena de rutas; ahora ambos llaman aquí.
+  Future<void> _ejecutarDestinoSuplementos(String v) async {
     if (v == 'compartir') {
       _compartirCatalogo();
     } else if (v == 'fiados') {
@@ -1207,6 +1190,10 @@ class _SuplementosScreenState extends State<SuplementosScreen> {
       );
       if (mounted) _cargar();
     } else if (v == 'admin_servicios') {
+      // 1.23 (backlog de campo): la administración de dosis
+      // y botes (precios, comisión, pomos, agua) también se
+      // alcanza desde la sección, sin tener que entrar
+      // primero a vender un servicio.
       await Navigator.push(
         context,
         RutaIron(builder: (_) => const ServiciosAdminScreen()),
@@ -2285,36 +2272,12 @@ class SuplementoCard extends StatelessWidget {
 /// recién tomada manda; si no, caché/descarga de la remota.
 /// Antes _miniTop hacía existsSync() y creaba el futuro de
 /// FotoCache DENTRO del build (parpadeo y E/S en el hilo de UI).
-class _FotoMiniTop extends StatefulWidget {
+// 1.49 (A8c-16): la resolución vive en FotoResueltaSuplemento
+// (compartida con _FotoSuplemento y las demás pantallas);
+// aquí queda solo la presentación.
+class _FotoMiniTop extends StatelessWidget {
   final Map<String, dynamic> sup;
   const _FotoMiniTop({required this.sup});
-
-  @override
-  State<_FotoMiniTop> createState() => _FotoMiniTopState();
-}
-
-class _FotoMiniTopState extends State<_FotoMiniTop> {
-  late Future<File?> _futura;
-
-  @override
-  void initState() {
-    super.initState();
-    _futura = _resolver();
-  }
-
-  @override
-  void didUpdateWidget(covariant _FotoMiniTop oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.sup['id'] != widget.sup['id'] ||
-        oldWidget.sup['foto_local'] != widget.sup['foto_local'] ||
-        oldWidget.sup['foto_storage'] != widget.sup['foto_storage']) {
-      _futura = _resolver();
-    }
-  }
-
-  // Fuente única compartida con el detalle (fotos.dart):
-  // mismo archivo en ambos extremos del Hero.
-  Future<File?> _resolver() => resolverFotoSuplemento(widget.sup);
 
   // 1.35 (UI-14): el placeholder compartido de la casa.
   Widget _sinFoto(BuildContext context) =>
@@ -2322,24 +2285,23 @@ class _FotoMiniTopState extends State<_FotoMiniTop> {
 
   @override
   Widget build(BuildContext context) {
-    return FutureBuilder<File?>(
-      future: _futura,
-      builder: (ctx, snap) {
+    return FotoResueltaSuplemento(
+      sup: sup,
+      builder: (ctx, f, estado, error) {
         // 1.36 H-B3 (136-769): «Más vendidos» enseña lo
         // mismo que el catálogo — mientras resuelve, el
         // shimmer de la casa (antes salía el placeholder
         // final y parpadeaba); sin foto propia, la genérica
         // de su clase (antes nunca llegaba aquí).
-        if (snap.connectionState == ConnectionState.waiting) {
+        if (estado == ConnectionState.waiting) {
           return const _ShimmerFoto();
         }
-        final f = snap.data;
         if (f == null) {
-          if (supSinFotoPropia(widget.sup)) {
+          if (supSinFotoPropia(sup)) {
             return Image(
                 image: providerFotoAcotada(
                     AssetImage(assetFotoGenericaSuplemento(
-                        '${widget.sup['nombre'] ?? ''}')),
+                        '${sup['nombre'] ?? ''}')),
                     ancho: 1080),
                 height: 64,
                 width: double.infinity,
@@ -2354,7 +2316,7 @@ class _FotoMiniTopState extends State<_FotoMiniTop> {
         // ImageProvider es el mismo (no parpadea) y no
         // deforma (hotfix de campo).
         return Hero(
-          tag: tagHeroSuplemento(widget.sup['id']),
+          tag: tagHeroSuplemento(sup['id']),
           flightShuttleBuilder: shuttleHeroFoto,
           child: Image(
               image: providerFotoAcotada(FileImage(f),
@@ -2369,7 +2331,11 @@ class _FotoMiniTopState extends State<_FotoMiniTop> {
   }
 }
 
-class _FotoSuplemento extends StatefulWidget {
+// 1.49 (A8c-16): la resolución vive en FotoResueltaSuplemento;
+// aquí queda solo la presentación. (Si el widget se recicla
+// para otro suplemento —filtro, búsqueda, sync— el widget
+// compartido re-resuelve la foto, como antes.)
+class _FotoSuplemento extends StatelessWidget {
   final Map<String, dynamic> sup;
 
   /// 1.30 D5 (UI130-18, ALTA-02): foto genérica de la clase
@@ -2377,36 +2343,6 @@ class _FotoSuplemento extends StatefulWidget {
   /// resolver (la tarjeta la marca «Foto genérica»).
   final String? assetGenerica;
   const _FotoSuplemento({required this.sup, this.assetGenerica});
-
-  @override
-  State<_FotoSuplemento> createState() => _FotoSuplementoState();
-}
-
-class _FotoSuplementoState extends State<_FotoSuplemento> {
-  late Future<File?> _futura;
-
-  @override
-  void initState() {
-    super.initState();
-    _futura = _resolver();
-  }
-
-  /// Si el widget se recicla para otro suplemento (filtro, búsqueda,
-  /// sync), re-resolver la foto en vez de conservar la anterior.
-  @override
-  void didUpdateWidget(covariant _FotoSuplemento oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.sup['id'] != widget.sup['id'] ||
-        oldWidget.sup['foto_local'] != widget.sup['foto_local'] ||
-        oldWidget.sup['foto_storage'] != widget.sup['foto_storage']) {
-      _futura = _resolver();
-    }
-  }
-
-  // Fuente única compartida con el detalle (fotos.dart).
-  // (Antes consultaba enCache antes que obtener: obtener
-  // ya devuelve el archivo de caché si está, sin red.)
-  Future<File?> _resolver() => resolverFotoSuplemento(widget.sup);
 
   @override
   Widget build(BuildContext context) {
@@ -2421,13 +2357,12 @@ class _FotoSuplementoState extends State<_FotoSuplemento> {
                 MediaQuery.devicePixelRatioOf(ctx))
             .ceil()
             .clamp(56, 1440);
-        return FutureBuilder<File?>(
-          future: _futura,
-          builder: (ctx2, snap) {
-            if (snap.connectionState == ConnectionState.waiting) {
+        return FotoResueltaSuplemento(
+          sup: sup,
+          builder: (ctx2, f, estado, error) {
+            if (estado == ConnectionState.waiting) {
               return const _ShimmerFoto();
             }
-            final f = snap.data;
             if (f != null) {
               return Image(
                 image: providerFotoAcotada(FileImage(f), ancho: ancho),
@@ -2440,7 +2375,7 @@ class _FotoSuplementoState extends State<_FotoSuplemento> {
             // 1.30 D5 (UI130-18, ALTA-02): sin foto propia, la
             // genérica de su clase (la tarjeta la marca como
             // genérica); si ni eso, el placeholder de siempre.
-            final generica = widget.assetGenerica;
+            final generica = assetGenerica;
             if (generica != null) {
               return Image(
                 image:
@@ -2467,32 +2402,60 @@ class _ShimmerFoto extends StatefulWidget {
   State<_ShimmerFoto> createState() => _ShimmerFotoState();
 }
 
-class _ShimmerFotoState extends State<_ShimmerFoto>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController _c;
+/// 1.49 (A8c-08): pulso del shimmer COMPARTIDO — antes cada
+/// foto en espera creaba su propio AnimationController (con
+/// una lista cargando, decenas de tickers para el mismo
+/// pulso). Un solo temporizador alimenta la fase global
+/// (triángulo 0.45→0.95 en 900 ms, como el repeat(reverse)
+/// de antes) y vive solo mientras haya shimmers montados.
+class _PulsoShimmer {
+  static final ValueNotifier<double> fase = ValueNotifier(0.45);
+  static Timer? _timer;
+  static int _oyentes = 0;
 
+  static void adquirir() {
+    _oyentes++;
+    _timer ??= Timer.periodic(
+        const Duration(milliseconds: 50), (_) => _tick());
+  }
+
+  static void liberar() {
+    _oyentes--;
+    if (_oyentes <= 0) {
+      _oyentes = 0;
+      _timer?.cancel();
+      _timer = null;
+    }
+  }
+
+  static void _tick() {
+    final t = DateTime.now().millisecondsSinceEpoch % 1800;
+    final x = t < 900 ? t / 900 : (1800 - t) / 900;
+    fase.value = 0.45 + 0.5 * x;
+  }
+}
+
+class _ShimmerFotoState extends State<_ShimmerFoto> {
   @override
   void initState() {
     super.initState();
-    _c = AnimationController(
-      vsync: this,
-      // 1.35 (UI-13): período del pulso en bucle, no una
-      // transición: fuera de los tokens a propósito.
-      duration: const Duration(milliseconds: 900),
-    )..repeat(reverse: true);
+    _PulsoShimmer.adquirir();
   }
 
   @override
   void dispose() {
-    _c.dispose();
+    _PulsoShimmer.liberar();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    return FadeTransition(
-      opacity: Tween<double>(begin: 0.45, end: 0.95).animate(_c),
-      child: const PlaceholderSuplemento(alto: null, radio: 0),
+    return ValueListenableBuilder<double>(
+      valueListenable: _PulsoShimmer.fase,
+      builder: (_, opacidad, __) => Opacity(
+        opacity: opacidad,
+        child: const PlaceholderSuplemento(alto: null, radio: 0),
+      ),
     );
   }
 }
@@ -2610,7 +2573,9 @@ class _EditarSuplementoScreenState
   // el dueño la cambia al editar.
   String _moneda = 'CUP';
   String _monedaIni = 'CUP';
-  Uint8List? _fotoNueva;
+  // 1.49 (A8c-10): la foto nueva vive SOLO en su archivo
+  // (la ruta); antes el editor guardaba además el Uint8List
+  // completo en memoria y previsualizaba desde RAM.
   // v1.2.1 fix auditoría Gemini: ruta local de la foto para el
   // mecanismo de fotos pendientes (no se pierde offline).
   String? _fotoNuevaPath;
@@ -2661,7 +2626,7 @@ class _EditarSuplementoScreenState
         _moneda != _monedaIni ||
         _categoriaId != _iniCategoriaId ||
         _activo != _iniActivo ||
-        _fotoNueva != null;
+        _fotoNuevaPath != null;
   }
 
   /// Salida del editor marcando la PopScope como libre y
@@ -2837,10 +2802,11 @@ class _EditarSuplementoScreenState
     );
     if (img == null || !mounted) return;
     try {
-      final bytes = await img.readAsBytes();
+      // A8c-10: basta la ruta — la vista previa lee el
+      // archivo; ya no se cargan los bytes en memoria.
+      await img.length();
       if (mounted) {
         setState(() {
-          _fotoNueva = bytes;
           _fotoNuevaPath = img.path;
         });
       }
@@ -3268,11 +3234,11 @@ class _EditarSuplementoScreenState
                         border: Border.all(
                             color: AppColores.borde(context)),
                       ),
-                      child: _fotoNueva != null
+                      child: _fotoNuevaPath != null
                           ? ClipRRect(
                               borderRadius: BorderRadius.circular(
                                   AppRadio.lg),
-                              child: Image.memory(_fotoNueva!,
+                              child: Image.file(File(_fotoNuevaPath!),
                                   fit: BoxFit.cover),
                             )
                           : (_editando && widget.suplemento != null)
@@ -3314,7 +3280,7 @@ class _EditarSuplementoScreenState
                 ],
                 if (fotoLocalActual != null &&
                     fotoLocalActual.isNotEmpty &&
-                    _fotoNueva == null &&
+                    _fotoNuevaPath == null &&
                     widget.suplemento?['id'] is num) ...[
                   const SizedBox(height: AppEspacio.sm),
                   // 1.36 H-B3 (136-768): el aviso se decide

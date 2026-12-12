@@ -35,7 +35,7 @@ import 'permisos_ui.dart';
 import '../tiempo.dart';
 import '../tipos_pago.dart';
 import '../cliente_banco.dart';
-import '../cliente_protegido.dart';
+
 import 'app_bar.dart';
 import 'componentes.dart';
 import 'aviso_duplicado.dart';
@@ -373,7 +373,10 @@ class _VentaSuplementoScreenState
       // padrón cargado — si ya no es un cliente activo de
       // este teléfono, la selección se retira (la venta no
       // nace a nombre de una foto vieja).
-      LocalDb.instance.allMirror('clientes').then((clientes) {
+      // 1.49 (A8d-03): un solo cliente por PK, no el padrón
+      // entero (mirrorPorIds, como ya hace _stockVigente).
+      LocalDb.instance
+          .mirrorPorIds('clientes', [_clienteId!]).then((clientes) {
         if (!mounted || _clienteId == null) return;
         final sigue = clientes.any((c) =>
             (c['id'] as num?)?.toInt() == _clienteId &&
@@ -533,19 +536,15 @@ class _VentaSuplementoScreenState
     }
   }
 
-  Future<void> _confirmarFlujo() async {
-    // v1.3.1: guarda de reentrada (evita venta duplicada).
-    if (_guardando) return;
-    // Yunque B (YB-SER-01): el servidor exige
-    // can_vender_suplementos para venta_suplemento y
-    // rebotaría la op tras el «Venta registrada». La guarda
-    // va antes de validar y registrar nada (H-02).
-    if (!await permisoOperativoOkConRefresco(context,
-        () => PermisosEntrenador().canVenderSuplementos,
-        'vender suplementos')) {
-      return;
-    }
-    if (!mounted) return;
+  /// 1.49 (A8d-10): validaciones comunes de la venta
+  /// (stock vigente, precio y tasa) en UN sitio — el flujo
+  /// simple y el de inscripción+venta las copiaban enteras.
+  /// Devuelve el precio parseado o null si alguna falla (el
+  /// diálogo de aviso ya se mostró). El resto de
+  /// validaciones de cada flujo (comprador, método, nota,
+  /// conversión) quedan en su sitio: su ORDEN difiere entre
+  /// flujos y se conserva.
+  Future<double?> _validarStockPrecioTasa() async {
     // Argón P1#2-parte: pre-chequeo de stock antes de confirmar
     // (la transacción ya lanza «Stock insuficiente», pero sin esto
     // el usuario llegaba al final para enterarse).
@@ -564,7 +563,7 @@ class _VentaSuplementoScreenState
               'vigente.',
           aceptar: 'Entendido',
           cancelar: '');
-      return;
+      return null;
     }
     final stockActual = await _stockVigente();
     if (_cantidad < 1 || _cantidad > stockActual) {
@@ -575,7 +574,7 @@ class _VentaSuplementoScreenState
               : 'Solo quedan $stockActual en stock.',
           aceptar: 'Entendido',
           cancelar: '');
-      return;
+      return null;
     }
     final precio =
         double.tryParse(_precio.text.trim().replaceAll(',', '.'));
@@ -585,7 +584,7 @@ class _VentaSuplementoScreenState
           mensaje: 'Indica un precio de venta mayor que 0.',
           aceptar: 'Entendido',
           cancelar: '');
-      return;
+      return null;
     }
     // 1.23 AT-15: la tasa viaja siempre que haya una válida.
     // En CUP convierte el oficial; en USD el servidor la
@@ -594,6 +593,7 @@ class _VentaSuplementoScreenState
     // el aviso al dueño decía «tasa 1»). El campo sigue oculto
     // en USD (pedido de Jc 2026-10-16): el valor es la tasa
     // del día precargada desde Admin; sin ella no se vende.
+    // 1.36 H-B3 (136-755): se valida en CUALQUIER moneda.
     final tasa = _tasaUsd;
     if (tasa == null || tasa <= 0 || !tasa.isFinite) {
       await DialogoApp.confirmar(context,
@@ -604,8 +604,28 @@ class _VentaSuplementoScreenState
                   'USD. Jc la configura en Admin (tasa USD).',
           aceptar: 'Entendido',
           cancelar: '');
+      return null;
+    }
+    return precio;
+  }
+
+  Future<void> _confirmarFlujo() async {
+    // v1.3.1: guarda de reentrada (evita venta duplicada).
+    if (_guardando) return;
+    // Yunque B (YB-SER-01): el servidor exige
+    // can_vender_suplementos para venta_suplemento y
+    // rebotaría la op tras el «Venta registrada». La guarda
+    // va antes de validar y registrar nada (H-02).
+    if (!await permisoOperativoOkConRefresco(context,
+        () => PermisosEntrenador().canVenderSuplementos,
+        'vender suplementos')) {
       return;
     }
+    if (!mounted) return;
+    // A8d-10: stock/precio/tasa, compartidos con el flujo
+    // de inscripción (ver _validarStockPrecioTasa).
+    final precio = await _validarStockPrecioTasa();
+    if (precio == null) return;
     // Lote 1 Argón (bloqueante): sin conversión válida NO se vende.
     // Antes el fallback caía al precio crudo etiquetado con la moneda
     // de la venta (15000 CUP guardados como 15000 USD) y _precioDifiere
@@ -764,7 +784,7 @@ class _VentaSuplementoScreenState
         precioOficial: oficialRef,
         precioVenta: precio,
         moneda: _moneda,
-        usdTasa: tasa,
+        usdTasa: _tasaUsd,
         // ChatGPT CRÍTICO 2: el servidor solo acepta 'cliente'|'externo'.
         // 'externo_nombre' y 'externo_generico' se mapean a 'externo'.
         compradorTipo:
@@ -841,7 +861,9 @@ class _VentaSuplementoScreenState
     String? waNum;
     String? nuevoVencimiento;
     if (_tipoComprador == 'cliente' && _clienteId != null) {
-      final clientes = await LocalDb.instance.allMirror('clientes');
+      // 1.49 (A8d-03): el cliente del comprobante, por PK.
+      final clientes = await LocalDb.instance
+          .mirrorPorIds('clientes', [_clienteId!]);
       final cli = clientes.cast<Map<String, dynamic>?>().firstWhere(
             (c) => (c?['id'] as num?)?.toInt() == _clienteId,
             orElse: () => null,
@@ -903,72 +925,18 @@ class _VentaSuplementoScreenState
       precio: precio,
     );
     if (!mounted) return false;
-    final r = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => DialogoApp(
-        titulo: 'Confirma la venta',
-        iconoTitulo: Icons.point_of_sale_rounded,
-        // Yunque 3 (banco_flujos): el contenido va en un
-        // desplazable. Desde que el comprobante cierra con la
-        // línea automática (C6-4 del Yunque 1), la columna pide
-        // más alto que el tope del AlertDialog en pantallas
-        // bajas o con texto grande y el comprobante se recortaba
-        // en silencio (en el banco: desborde de 58 px a 800×600).
-        contenido: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-            Text(
-              'Revisa el comprobante tal y como lo recibirá el cliente:',
-              style: AppTexto.cuerpo
-                  .copyWith(fontWeight: FontWeight.w600),
-            ),
-            const SizedBox(height: 8),
-            Container(
-              width: double.infinity,
-              padding: const EdgeInsets.all(AppEspacio.md),
-              decoration: BoxDecoration(
-                color: AppColores.comprobanteFondo,
-                borderRadius: BorderRadius.circular(AppRadio.md),
-              ),
-              child: Text(
-                c.texto.replaceAll('*', ''),
-                // Color FIJO del comprobante: sobre el fondo
-                // claro de la vista previa el texto heredado
-                // del tema salía blanco en modo oscuro
-                // (ilegible, campo 2026-12-03).
-                style: AppTexto.cuerpo
-                    .copyWith(color: AppColores.comprobanteTexto),
-              ),
-            ),
-            if (difiere) ...[
-              const SizedBox(height: 12),
-              Text(
-                // 1.36 H-B3 (136-756): token adaptable
-                // errorTexto y sin emoji en el texto (el
-                // aviso ya va en la vista previa del cobro).
-                'Precio distinto al oficial '
-                '(${fmtMonto(oficialRef)} $_moneda).',
-                style: AppTexto.cuerpo
-                    .copyWith(color: AppColores.errorTexto(context)),
-              ),
-            ],
-            ],
-          ),
-        acciones: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('Cancelar'),
-          ),
-          BotonPrimario(
-            texto: 'Confirmar venta',
-            onPressed: () => Navigator.pop(ctx, true),
-            expandido: false,
-          ),
-        ],
-      ),
+    // 1.49 (A8d-09): la ventana vive en
+    // confirmarVentaConVistaPrevia (componentes.dart),
+    // compartida con la venta rápida; este flujo aporta su
+    // texto y su aviso (sin emoji, con fmtMonto — 136-756).
+    return confirmarVentaConVistaPrevia(
+      context,
+      textoComprobante: c.texto,
+      avisoPrecioDistinto: difiere
+          ? 'Precio distinto al oficial '
+              '(${fmtMonto(oficialRef)} $_moneda).'
+          : null,
     );
-    return r == true;
   }
 
   /// v1.3.7: muestra el comprobante de la venta con opción de enviarlo
@@ -1080,48 +1048,11 @@ class _VentaSuplementoScreenState
       return false;
     }
     if (!mounted) return false;
-    // Argón P1#2-parte: mismo pre-chequeo de stock que _confirmar.
-    // 1.23 S-7: contra el espejo VIGENTE (ver _stockVigente).
-    final stockActual = await _stockVigente();
-    if (_cantidad < 1 || _cantidad > stockActual) {
-      await DialogoApp.confirmar(context,
-          titulo: 'Stock insuficiente',
-          mensaje: _cantidad < 1
-              ? 'Indica una cantidad mayor que 0.'
-              : 'Solo quedan $stockActual en stock.',
-          aceptar: 'Entendido',
-          cancelar: '');
-      return false;
-    }
-    final precio =
-        double.tryParse(_precio.text.trim().replaceAll(',', '.'));
-    if (precio == null || !precio.isFinite || precio <= 0) {
-      await DialogoApp.confirmar(context,
-          titulo: 'Revisa el precio',
-          mensaje: 'Indica un precio de venta mayor que 0.',
-          aceptar: 'Entendido',
-          cancelar: '');
-      return false;
-    }
-    {
-      // 1.36 H-B3 (136-755): la tasa se valida en CUALQUIER
-      // moneda, como en la venta simple (1.23 AT-15: en USD el
-      // servidor la EXIGE para valorar la venta). Antes esta
-      // vía solo la miraba en CUP y pasaba _tasaUsd sin
-      // validar en USD.
-      final tasa = _tasaUsd;
-      if (tasa == null || tasa <= 0 || !tasa.isFinite) {
-        await DialogoApp.confirmar(context,
-            titulo: 'Revisa la valoración',
-            mensaje: _moneda == 'CUP'
-                ? 'Indica a cuántos CUP equivale 1 USD para esta venta.'
-                : 'Falta la tasa del día para valorar la venta en '
-                    'USD. Jc la configura en Admin (tasa USD).',
-            aceptar: 'Entendido',
-            cancelar: '');
-        return false;
-      }
-    }
+    // A8d-10: stock/precio/tasa, compartidos con el flujo
+    // simple (ver _validarStockPrecioTasa; la tasa se
+    // valida en CUALQUIER moneda, 136-755).
+    final precio = await _validarStockPrecioTasa();
+    if (precio == null) return false;
     // Auditoría (Argón): el flujo inscribir_nuevo no puede bypassear
     // el candado de nota_precio. Misma validación que _guardar().
     final difiere = _precioDifiere;
@@ -1548,43 +1479,16 @@ class _VentaSuplementoScreenState
     );
   }
 
-  Widget _alertaPrecio() {
-    return Padding(
-      padding:
-          const EdgeInsets.only(top: AppEspacio.sm),
-      child: Container(
-        padding: const EdgeInsets.all(AppEspacio.md),
-        decoration: BoxDecoration(
-          color: AppColores.alerta.withValues(alpha: 0.12),
-          borderRadius:
-              BorderRadius.circular(AppRadio.md),
-          border: Border.all(
-              color: AppColores.alerta.withValues(alpha: 0.4)),
-        ),
-        child: Row(
-          children: [
-            const Icon(Icons.warning_amber_rounded,
-                color: AppColores.alerta),
-            const SizedBox(width: AppEspacio.sm),
-            Expanded(
-              child: Text(
-                // Lote 1 Argón: el oficial convertido a la moneda de la
-                // venta (antes mostraba el crudo con la moneda fija
-                // del suplemento).
-                // 1.36 H-B3 (136-755): si no hay conversión, el
-                // crudo se etiqueta con la moneda DEL SUPLEMENTO
-                // (la suya), no con la de la venta.
-                'Vas a vender a un precio distinto al oficial '
-                '(${_oficialEnMoneda != null ? '${fmtMonto(_oficialEnMoneda)} $_moneda' : '${fmtMonto(_precioOficial)} $_monedaSuplemento'}). '
-                'Quedarán registrados ambos precios para auditoría.',
-                style: AppTexto.secundario,
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
+  // 1.49 (A8d-11): el contenedor vive en
+  // alertaPrecioDistintoSuplemento (componentes.dart).
+  // Lote 1 Argón: el oficial convertido a la moneda de la
+  // venta (antes mostraba el crudo con la moneda fija del
+  // suplemento). 1.36 H-B3 (136-755): si no hay conversión,
+  // el crudo se etiqueta con la moneda DEL SUPLEMENTO.
+  Widget _alertaPrecio() => alertaPrecioDistintoSuplemento(
+      _oficialEnMoneda != null
+          ? '${fmtMonto(_oficialEnMoneda)} $_moneda'
+          : '${fmtMonto(_precioOficial)} $_monedaSuplemento');
 
   // SL-6 (G05-12): la moneda se elige con el SelectorIron
   // de la casa, como el resto de selectores de la sección
@@ -1793,38 +1697,18 @@ class _DialogoBuscarClienteState extends State<_DialogoBuscarCliente> {
                       itemCount: filtrados.length,
                       itemBuilder: (_, i) {
                         final c = filtrados[i];
-                        // Cliente protegido (2026-10-26, A3):
-                        // candado junto al nombre y la selección se
-                        // intercepta en el acto (el diálogo queda
-                        // abierto); el servidor rechazaría la venta
-                        // de todos modos.
-                        // P-GES-54: el MISMO patrón de fila
-                        // de cliente que la venta rápida —
-                        // avatar, nombre, teléfono y la marca
-                        // «Protegido» con su explicación al
-                        // tocar (mensajeClienteProtegido).
-                        final tel = '${c['telefono'] ?? ''}'.trim();
-                        return ListTile(
-                          // F2B-03: una sola zona de toque, ≥48 dp.
-                          minTileHeight: 56,
-                          leading: AvatarCliente(
-                              nombre: '${c['nombre'] ?? ''}',
-                              tamano: TamanoAvatar.s),
-                          title: Text('${c['nombre'] ?? ''}'),
-                          subtitle: Text(
-                              '${tel.isEmpty ? 'Sin teléfono' : tel}'
-                              '${esVistaProtegida(c) ? ' · Protegido' : ''}'),
-                          trailing: esVistaProtegida(c)
-                              ? const Icon(Icons.lock_rounded,
-                                  color: AppColores.naranja)
-                              : null,
-                          onTap: () {
-                            if (esVistaProtegida(c)) {
-                              mostrarSnack(context, mensajeClienteProtegido, significado: SignificadoChip.alerta);
-                              return;
-                            }
-                            Navigator.pop(context, c);
-                          },
+                        // Cliente protegido (2026-10-26, A3) +
+                        // P-GES-54 + 1.49 (A8d-13): la fila es
+                        // la compartida
+                        // FilaClienteBuscadorSuplemento — el
+                        // protegido se intercepta en el acto
+                        // con candado + aviso (el diálogo queda
+                        // abierto); el servidor rechazaría la
+                        // venta de todos modos.
+                        return FilaClienteBuscadorSuplemento(
+                          cliente: c,
+                          alElegir: (elegido) =>
+                              Navigator.pop(context, elegido),
                         );
                       },
                     ),

@@ -1,5 +1,4 @@
 import 'dart:convert';
-import 'dart:io';
 
 import 'package:flutter/material.dart';
 
@@ -7,7 +6,6 @@ import '../auth.dart';
 import '../bloque3.dart';
 import '../estadisticas_servicios.dart';
 import '../etiqueta_producto.dart';
-import '../fotos.dart';
 import '../localdb.dart';
 import '../negocio.dart'
     show edadDeCarnet, fmtMonto, kUmbralStockPomosAgua;
@@ -25,6 +23,7 @@ import 'diseno.dart';
 import 'hoja_accion.dart';
 import 'primitivas.dart';
 import 'servicios_detalle.dart';
+import 'foto_resuelta.dart';
 import 'skeleton.dart';
 import 'ranking_servicios.dart';
 import 'servicios_admin.dart';
@@ -173,6 +172,9 @@ String etiquetaEfectivoCuadre({
 /// NATURAL con un tope del 45 % de la fila (con elipsis
 /// si la escala lo exige, contrato B-4) y el selector se
 /// queda con todo el resto, como antes de la cesión.
+// 1.49 (A8b-07): caché de anchos naturales de rótulo.
+final _cacheAnchoRotulo = <String, double>{};
+
 class _FilaRotuloSelector extends StatelessWidget {
   final String rotulo;
   final Widget selector;
@@ -204,20 +206,36 @@ class _FilaRotuloSelector extends StatelessWidget {
     // tope — el selector, en Expanded dentro del Row
     // real, recibe siempre el resto exacto de la fila.
     final estilo = DefaultTextStyle.of(context).style;
-    final pintor = TextPainter(
-      text: TextSpan(text: rotulo, style: estilo),
-      textScaler: MediaQuery.textScalerOf(context),
-      maxLines: 1,
-      textDirection: Directionality.of(context),
-    )..layout();
+    final escalador = MediaQuery.textScalerOf(context);
+    // 1.49 (A8b-07): el ancho natural del rótulo se MEMOIZA
+    // por (texto, estilo, escala, dirección) — antes cada
+    // build creaba y medía un TextPainter nuevo para los
+    // mismos rótulos de siempre («A nombre de:», «Efectivo
+    // lo entrega:»…). La medición sigue siendo la misma.
+    final claveMedida =
+        '$rotulo|${estilo.fontFamily}|${estilo.fontSize}|'
+        '${estilo.fontWeight}|${escalador.scale(10)}|'
+        '${Directionality.of(context)}';
+    var anchoNatural = _cacheAnchoRotulo[claveMedida];
+    if (anchoNatural == null) {
+      final pintor = TextPainter(
+        text: TextSpan(text: rotulo, style: estilo),
+        textScaler: escalador,
+        maxLines: 1,
+        textDirection: Directionality.of(context),
+      )..layout();
+      anchoNatural = pintor.width;
+      // G-INT-17: el TextPainter es desechable tras medir —
+      // sin dispose() fuga su párrafo nativo en cada build
+      // de la fila.
+      pintor.dispose();
+      if (_cacheAnchoRotulo.length >= 64) _cacheAnchoRotulo.clear();
+      _cacheAnchoRotulo[claveMedida] = anchoNatural;
+    }
     final anchoContenido = MediaQuery.sizeOf(context).width - 128;
     final referencia = anchoContenido < 560 ? anchoContenido : 560.0;
-    final tope = referencia > 0 ? referencia * 0.45 : pintor.width;
-    final anchoRotulo = pintor.width < tope ? pintor.width : tope;
-    // G-INT-17: el TextPainter es desechable tras medir —
-    // sin dispose() fuga su párrafo nativo en cada build
-    // de la fila.
-    pintor.dispose();
+    final tope = referencia > 0 ? referencia * 0.45 : anchoNatural;
+    final anchoRotulo = anchoNatural < tope ? anchoNatural : tope;
     return Row(
       children: [
         SizedBox(
@@ -403,9 +421,25 @@ class _ServiciosScreenState extends State<ServiciosScreen> {
     final auth = AuthService();
     final tid = auth.telegramId;
     final hoy = hoyHabanaIso();
-    final precios = await preciosServicios();
-    final ajustes = await LocalDb.instance.getAjustes();
-    final agua = await stockAguaLocal();
+    // 1.49 (A8b-01): las lecturas independientes de la
+    // cabecera (precios, ajustes, agua, meta de personas y
+    // pomos) corren EN PARALELO — antes se encadenaban en
+    // serie y la pantalla pagaba la suma de todas.
+    final cabecera = await Future.wait<Object?>([
+      preciosServicios(),
+      LocalDb.instance.getAjustes(),
+      stockAguaLocal(),
+      personasDesdeMetaUsuariosApk(),
+      pomosActivosLocal(titularId: auth.isOwner ? null : tid),
+    ]);
+    final precios = cabecera[0] as ({
+      double sinAgua,
+      double conAgua,
+      double agua,
+      double comision
+    });
+    final ajustes = cabecera[1] as Map<String, dynamic>;
+    final agua = cabecera[2] as ({int saldo, double cpp});
     // 10/25 (rendimiento): el directorio de entrenadores ya NO se
     // arma escaneando `pagos` y `ventas_suplementos` completos.
     // Fuente principal: la meta usuarios_apk (la lista mantenida
@@ -415,23 +449,14 @@ class _ServiciosScreenState extends State<ServiciosScreen> {
     if (tid != null) {
       personas[tid] = auth.isOwner ? 'Yo (dueño)' : 'Yo';
     }
-    try {
-      final rawApk = await LocalDb.instance.getMeta('usuarios_apk');
-      if (rawApk != null && rawApk.isNotEmpty) {
-        for (final u in jsonDecode(rawApk) as List) {
-          final m = Map<String, dynamic>.from(u as Map);
-          final utid = LocalDb.normalizarTelegramId(m['telegram_id']);
-          final nombre = '${m['nombre'] ?? ''}'.trim();
-          if (utid != null && nombre.isNotEmpty) {
-            personas.putIfAbsent(utid, () => nombre);
-          }
-        }
-      }
-    } catch (_) {}
+    // 1.49 (A8b-09): el parseo de la meta vive en
+    // personasDesdeMetaUsuariosApk (compartido con Admin);
+    // la siembra «Yo…» manda (putIfAbsent, como antes).
+    (cabecera[3] as Map<int, String>)
+        .forEach((k, v) => personas.putIfAbsent(k, () => v));
     // Ítem 8: el dueño ve TODOS los pomos activos (vende del
     // principal; puede elegir otro); el entrenador solo el suyo.
-    final pomos = await pomosActivosLocal(
-        titularId: auth.isOwner ? null : tid);
+    final pomos = cabecera[4] as List<Map<String, dynamic>>;
     // Nombre del producto en cada pomo: pomo → suplemento directo.
     // Ítem 13: etiqueta compuesta «Nombre · Categoría».
     final cats = mapaCategoriasSuplemento(
@@ -881,8 +906,46 @@ class _ServiciosScreenState extends State<ServiciosScreen> {
             error ? SignificadoChip.error : SignificadoChip.neutral);
   }
 
-  String _limpio(Object e) =>
-      e.toString().replaceFirst('Exception: ', '');
+  // 1.49 (A8b-11): delega en el helper compartido.
+  String _limpio(Object e) => textoErrorLimpio(e);
+
+  /// 1.49 (A8b-12): memorización de la «última venta» para
+  /// «Otra igual» (M3-B8) en UN sitio — el bloque estaba
+  /// copiado en la venta simple y en la múltiple, con los
+  /// campos comunes (método, pomo, cliente nulo, vendedor y
+  /// fecha reales P-GES-23) escritos dos veces. Cada flujo
+  /// aporta su forma y sus roles ya resueltos; el descriptor
+  /// resultante es idéntico al de antes.
+  Future<void> _memorizarUltimaVentaServicio({
+    required Map<String, dynamic> forma,
+    required String metodo,
+    required int? pomoId,
+    required bool casa,
+    required bool vendedorEsDueno,
+    required int? vendedorId,
+    required int? responsableEfectivoId,
+  }) async {
+    try {
+      await LocalDb.instance.setMeta(
+        'ultima_venta_servicio',
+        jsonEncode({
+          ...forma,
+          'metodo': metodo,
+          'pomo_id': pomoId,
+          // 1.39 (Argón M3A-09a): «Otra igual» es para el
+          // SIGUIENTE cliente del mostrador: el descriptor
+          // nunca arrastra al comprador anterior.
+          'cliente_id': null,
+          'casa': casa,
+          'vendedor_es_dueno': vendedorEsDueno,
+          // P-GES-23 (1.48): vendedor y fecha reales.
+          'vendedor_id': vendedorId,
+          'fecha': hoyHabanaIso(),
+          'responsable_efectivo_id': responsableEfectivoId,
+        }),
+      );
+    } catch (_) {}
+  }
 
   // ---------------------------------------------------------------
   // Venta
@@ -1170,49 +1233,30 @@ class _ServiciosScreenState extends State<ServiciosScreen> {
       // nunca con beneficiario «dueño» (esa forma no se
       // repite sin su selector).
       if (!_esDueno && !paraDuenoCasa) {
-        try {
-          await LocalDb.instance.setMeta(
-            'ultima_venta_servicio',
-            jsonEncode({
-              if (tipo != 'agua_suelta' && cantidad > 1) ...{
-                'forma': 'multiple',
-                'dosis_n': cantidad,
-                'pomos_m': tipo == 'dosis_con_agua' ? cantidad : 0,
-              } else ...{
-                'forma': 'simple',
-                'tipo': tipo,
-                'cantidad': cantidad,
-              },
-              'metodo': metodo,
-              'pomo_id': tipo == 'agua_suelta'
-                  ? null
-                  : (pomoVenta!['id'] as num).toInt(),
-              // 1.39 (Argón M3A-09a): «Otra igual» es para el
-              // SIGUIENTE cliente del mostrador: el
-              // descriptor nunca arrastra al comprador
-              // anterior (la repetición ya tolera el null).
-              'cliente_id': null,
-              // Rectificación 2026-11-23: la venta a un
-              // cliente Casa ya es una venta normal cobrada;
-              // el descriptor de repetición nunca nace Casa
-              // (el Casa sin cobro es solo del dueño y ese
-              // bloque ya excluye paraDuenoCasa).
-              'casa': false,
-              // ARG136-12: el descriptor guarda también
-              // los roles de la venta, para que la
-              // repetición los conserve si algún día se
-              // escribe para una venta del dueño.
-              'vendedor_es_dueno': _esDueno && vendedorSel == _miTid,
-              // P-GES-23 (1.48): el descriptor guarda VENDEDOR
-              // y FECHA reales (antes el vendedor del entrenador
-              // se guardaba null y «Otra igual» podía ofrecer la
-              // venta de otro en el mismo teléfono).
-              'vendedor_id': _esDueno ? vendedorSel : _miTid,
-              'fecha': hoyHabanaIso(),
-              'responsable_efectivo_id': responsableForm,
-            }),
-          );
-        } catch (_) {}
+        // Rectificación 2026-11-23: la venta a un cliente
+        // Casa ya es una venta normal cobrada; el descriptor
+        // de repetición nunca nace Casa (casa: false).
+        await _memorizarUltimaVentaServicio(
+          forma: tipo != 'agua_suelta' && cantidad > 1
+              ? {
+                  'forma': 'multiple',
+                  'dosis_n': cantidad,
+                  'pomos_m': tipo == 'dosis_con_agua' ? cantidad : 0,
+                }
+              : {
+                  'forma': 'simple',
+                  'tipo': tipo,
+                  'cantidad': cantidad,
+                },
+          metodo: metodo,
+          pomoId: tipo == 'agua_suelta'
+              ? null
+              : (pomoVenta!['id'] as num).toInt(),
+          casa: false,
+          vendedorEsDueno: _esDueno && vendedorSel == _miTid,
+          vendedorId: _esDueno ? vendedorSel : _miTid,
+          responsableEfectivoId: responsableForm,
+        );
       }
       // 1.35 (UI-02): la venta de servicio guardada se siente.
       Tacto.confirmacion();
@@ -1982,33 +2026,18 @@ class _ServiciosScreenState extends State<ServiciosScreen> {
       );
       // 1.28 (M3-B8): «Otra igual» también desde la múltiple.
       if (!_esDueno && !paraDuenoCasa) {
-        try {
-          await LocalDb.instance.setMeta(
-            'ultima_venta_servicio',
-            jsonEncode({
-              'forma': 'multiple',
-              'dosis_n': n,
-              'pomos_m': m,
-              'metodo': metodo,
-              'pomo_id': (pomoFinal['id'] as num).toInt(),
-              // 1.39 (Argón M3A-09a): como en el flujo
-              // simple, el descriptor no arrastra cliente.
-              'cliente_id': null,
-              'casa': esCasa,
-              // ARG136-12: roles de la venta, como en el
-              // flujo simple.
-              'vendedor_es_dueno': _esDueno && vendedorSel == _miTid,
-              // P-GES-23 (1.48): vendedor y fecha reales, como
-              // en el flujo simple.
-              'vendedor_id': _esDueno ? vendedorSel : _miTid,
-              'fecha': hoyHabanaIso(),
-              'responsable_efectivo_id':
-                  _esDueno && !esCasa && metodo == 'efectivo'
-                      ? responsableSel
-                      : null,
-            }),
-          );
-        } catch (_) {}
+        await _memorizarUltimaVentaServicio(
+          forma: {'forma': 'multiple', 'dosis_n': n, 'pomos_m': m},
+          metodo: metodo,
+          pomoId: (pomoFinal['id'] as num).toInt(),
+          casa: esCasa,
+          vendedorEsDueno: _esDueno && vendedorSel == _miTid,
+          vendedorId: _esDueno ? vendedorSel : _miTid,
+          responsableEfectivoId:
+              _esDueno && !esCasa && metodo == 'efectivo'
+                  ? responsableSel
+                  : null,
+        );
       }
       // 1.35 (UI-02): la venta múltiple guardada se siente.
       Tacto.confirmacion();
@@ -2274,24 +2303,39 @@ class _ServiciosScreenState extends State<ServiciosScreen> {
             child: KeyedSubtree(
               key: ValueKey('dia-$_diaVista'),
               child: _diaVista == 0
-              ? ListView(
+              ? ListView.builder(
+                  // 1.49 (A8b-06): construcción perezosa —
+                  // antes la lista de ventas de hoy se
+                  // construía ENTERA en cada build (Column
+                  // eager dentro del ListView).
                   padding: const EdgeInsets.all(AppEspacio.lg),
-                  children: [
-                    _tarjetaCuadre(conEnlaces: false),
-                    const SizedBox(height: AppEspacio.lg),
-                    Text('Ventas de hoy', style: AppTexto.titulo),
-                    const SizedBox(height: AppEspacio.sm),
-                    if (_ventasHoy.isEmpty)
-                      const EstadoVacio(
-                        sinMarco: true,
-                        ilustracion: 'assets/vacio_caja.webp',
-                        icono: Icons.receipt_long_rounded,
-                        titulo: 'Sin ventas registradas hoy.',
-                        subtitulo: 'Las ventas de hoy aparecen aquí.',
-                      )
-                    else
-                      for (final v in _ventasHoy) _filaVenta(v),
-                  ],
+                  itemCount:
+                      _ventasHoy.isEmpty ? 5 : 4 + _ventasHoy.length,
+                  itemBuilder: (_, i) {
+                    switch (i) {
+                      case 0:
+                        return _tarjetaCuadre();
+                      case 1:
+                        return const SizedBox(height: AppEspacio.lg);
+                      case 2:
+                        return Text('Ventas de hoy',
+                            style: AppTexto.titulo);
+                      case 3:
+                        return const SizedBox(height: AppEspacio.sm);
+                      default:
+                        if (_ventasHoy.isEmpty) {
+                          return const EstadoVacio(
+                            sinMarco: true,
+                            ilustracion: 'assets/vacio_caja.webp',
+                            icono: Icons.receipt_long_rounded,
+                            titulo: 'Sin ventas registradas hoy.',
+                            subtitulo:
+                                'Las ventas de hoy aparecen aquí.',
+                          );
+                        }
+                        return _filaVenta(_ventasHoy[i - 4]);
+                    }
+                  },
                 )
               : ServiciosHistorialCuerpo(
                   esDueno: _esDueno,
@@ -2985,10 +3029,11 @@ class _ServiciosScreenState extends State<ServiciosScreen> {
     );
   }
 
-  /// [conEnlaces] false en la zona Día del hub (la 1.31): los
-  /// enlaces a Estadísticas/Ranking viven en Análisis, no al
-  /// pie del cuadre.
-  Widget _tarjetaCuadre({bool conEnlaces = true}) {
+  /// 1.49 (A8b-13): el parámetro `conEnlaces` desaparece —
+  /// su único llamador pasaba siempre `false` (los enlaces a
+  /// Estadísticas/Ranking viven en Análisis desde la 1.31),
+  /// así que la rama de enlaces era código muerto.
+  Widget _tarjetaCuadre() {
     // 9/25: el dueño alterna entre su cuadre personal y el del gym.
     // F2B-07 (038-07 ALTA): si «Mía» está vacía pero «Gym» tiene
     // datos, el segmento existe igual y se pinta el cuadre del gym
@@ -3178,43 +3223,10 @@ class _ServiciosScreenState extends State<ServiciosScreen> {
           // dice una sola vez, en el marco (Regla 6). Las
           // cifras del cuadre siguen componiendo espejo +
           // cola, como siempre.
-          // Rediseño 1.18 (Jc 2026-10-29): Estadísticas y
-          // Ranking bajan del AppBar a enlaces con texto aquí.
-          // Ranking: dueño siempre; entrenador solo con su
-          // permiso (fail-closed, igual que antes).
-          if (conEnlaces &&
-              (_esDueno ||
-                  PermisosEntrenador().canVerRankingServicios)) ...[
-            const Divider(height: 24),
-            Row(
-              children: [
-                if (_esDueno)
-                  TextButton.icon(
-                    onPressed: () => Navigator.push(
-                      context,
-                      RutaIron(
-                          builder: (_) =>
-                              const ServiciosEstadisticasScreen()),
-                    ).then((_) => _cargar()),
-                    icon: const Icon(Icons.bar_chart_rounded, size: 18),
-                    label: const Text('Estadísticas'),
-                  ),
-                if (_esDueno ||
-                    PermisosEntrenador().canVerRankingServicios)
-                  TextButton.icon(
-                    onPressed: () => Navigator.push(
-                      context,
-                      RutaIron(
-                          builder: (_) =>
-                              const RankingServiciosScreen()),
-                    ),
-                    icon: const Icon(Icons.emoji_events_rounded,
-                        size: 18),
-                    label: const Text('Ranking'),
-                  ),
-              ],
-            ),
-          ],
+          // (A8b-13: la fila de enlaces a Estadísticas/Ranking
+          // que vivía aquí era inalcanzable — su único llamador
+          // la apagaba siempre; esos destinos viven en
+          // Análisis desde la 1.31.)
         ],
       ),
     );
@@ -3456,6 +3468,12 @@ class _DialogoCliente extends StatefulWidget {
 
 class _DialogoClienteState extends State<_DialogoCliente> {
   final _ctrl = TextEditingController();
+  // 1.49 (A8b-05): memoización del padrón ofrecible y del
+  // filtrado por consulta — antes cada build (cada tecla)
+  // reprocesaba el padrón entero y renormalizaba nombres.
+  List<Map<String, dynamic>>? _ofrecidosCache;
+  String? _qCache;
+  List<Map<String, dynamic>>? _filtradosCache;
 
   @override
   void dispose() {
@@ -3476,25 +3494,30 @@ class _DialogoClienteState extends State<_DialogoCliente> {
     // puede vender una dosis a un cliente «Prueba Banco
     // …» (vender a uno real rebotaría en el servidor y
     // ensuciaría la corrida con una op rechazada).
-    final ofrecidos = padronOfrecibleBanco(widget.clientes,
+    final ofrecidos = _ofrecidosCache ??= padronOfrecibleBanco(
+        widget.clientes,
         sesionBanco: AuthService().esSesionBanco);
-    final filtrados = q.isEmpty
-        ? ofrecidos
-        : ofrecidos.where((c) {
-            if (textoBusquedaServicios('${c['nombre'] ?? ''}')
-                .contains(q)) {
-              return true;
-            }
-            // Cliente protegido (2026-10-26, Protegido 2 H4): al
-            // protegido solo se llega por nombre, nunca por carnet.
-            if (esVistaProtegida(c)) return false;
-            if (qDigitos.isNotEmpty) {
-              final carnet =
-                  '${c['carnet'] ?? ''}'.replaceAll(_reNoDigitosServicios, '');
-              if (carnet.contains(qDigitos)) return true;
-            }
-            return false;
-          }).toList();
+    if (_qCache != q || _filtradosCache == null) {
+      _qCache = q;
+      _filtradosCache = q.isEmpty
+          ? ofrecidos
+          : ofrecidos.where((c) {
+              if (textoBusquedaServicios('${c['nombre'] ?? ''}')
+                  .contains(q)) {
+                return true;
+              }
+              // Cliente protegido (2026-10-26, Protegido 2 H4): al
+              // protegido solo se llega por nombre, nunca por carnet.
+              if (esVistaProtegida(c)) return false;
+              if (qDigitos.isNotEmpty) {
+                final carnet = '${c['carnet'] ?? ''}'
+                    .replaceAll(_reNoDigitosServicios, '');
+                if (carnet.contains(qDigitos)) return true;
+              }
+              return false;
+            }).toList();
+    }
+    final filtrados = _filtradosCache!;
     return DialogoApp(
       titulo: 'Cliente del gym',
       iconoTitulo: Icons.person_search_rounded,
@@ -3605,41 +3628,18 @@ class _DialogoClienteState extends State<_DialogoCliente> {
 /// 1.25 T95: foto del producto en la tarjeta del pomo
 /// de Servicios (mismo resolver que el catálogo; el
 /// futuro vive en el State, nunca en el build).
-class _FotoPomoServicios extends StatefulWidget {
+// 1.49 (A8b-08): la resolución vive en FotoResueltaSuplemento
+// (compartida con Admin y el catálogo); aquí queda solo la
+// presentación de esta pantalla.
+class _FotoPomoServicios extends StatelessWidget {
   final Map<String, dynamic> sup;
   const _FotoPomoServicios({required this.sup});
 
   @override
-  State<_FotoPomoServicios> createState() =>
-      _FotoPomoServiciosState();
-}
-
-class _FotoPomoServiciosState extends State<_FotoPomoServicios> {
-  late Future<File?> _futura;
-
-  @override
-  void initState() {
-    super.initState();
-    _futura = resolverFotoSuplemento(widget.sup);
-  }
-
-  @override
-  void didUpdateWidget(covariant _FotoPomoServicios oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.sup['id'] != widget.sup['id'] ||
-        oldWidget.sup['foto_local'] != widget.sup['foto_local'] ||
-        oldWidget.sup['foto_storage'] !=
-            widget.sup['foto_storage']) {
-      _futura = resolverFotoSuplemento(widget.sup);
-    }
-  }
-
-  @override
   Widget build(BuildContext context) {
-    return FutureBuilder<File?>(
-      future: _futura,
-      builder: (ctx, snap) {
-        final f = snap.data;
+    return FotoResueltaSuplemento(
+      sup: sup,
+      builder: (ctx, f, estado, error) {
         if (f == null) {
           return IconoModuloBadge.naranja(
               Icons.local_drink_rounded);
