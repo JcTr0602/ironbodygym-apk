@@ -464,13 +464,19 @@ Future<XFile?> elegirFotoSegura(
 /// ESTE flujo/entidad? El contexto guardado al abrir el
 /// selector manda: si la petición interrumpida era de
 /// OTRO flujo u OTRA entidad, su foto no se cuela en
-/// este. Sin contexto o sin flujo declarado, no hay
-/// contra qué validar y se acepta (flujos legados).
+/// este. Sin flujo declarado no hay contra qué validar y
+/// se acepta (flujos legados).
+/// 1.50 (A6b-33): con flujo DECLARADO y contexto AUSENTE
+/// ya no se acepta (fail-open): sin contexto no se puede
+/// probar que la foto sea de este flujo — el mismo
+/// fail-closed de fotoRecuperadaAceptable (P-GES-83). Se
+/// pierde la recuperación solo si el contexto no llegó a
+/// persistirse; nunca se cruza una foto de otro flujo.
 Future<bool> fotoRecuperadaEsDeEsteFlujo(
     String? flujoFoto, String? entidadIdFoto) async {
   if (flujoFoto == null) return true;
   final ctx = await leerContextoFoto();
-  if (ctx == null) return true;
+  if (ctx == null) return false;
   if (ctx.flujo != flujoFoto) return false;
   if (ctx.entidadId != null &&
       entidadIdFoto != null &&
