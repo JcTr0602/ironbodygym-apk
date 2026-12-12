@@ -459,6 +459,78 @@ class SyncStatus {
       this.avisoSyncTs,
       this.avisoSyncCodigo});
 
+  /// 1.49 (A1-06·a): copia con campos sustituidos. Los campos
+  /// anulables usan un centinela: omitir el argumento conserva
+  /// el valor y pasarlo (aunque sea null) lo sustituye. Nace
+  /// para que la emisión ligera deje de copiar a mano los ~25
+  /// campos (EA-2 y F1C-02 documentan olvidos reales de esa
+  /// copia manual: un campo nuevo nacía en null en la foto
+  /// ligera hasta la siguiente foto completa).
+  static const Object _sinCambio = Object();
+
+  SyncStatus copyWith({
+    SyncPhase? phase,
+    int? pending,
+    int? fueraCola,
+    bool? fueraColaSinLeer,
+    int? fueraColaFallos,
+    int? fueraColaRutinarios,
+    Object? lastOk = _sinCambio,
+    Object? lastError = _sinCambio,
+    Object? progreso = _sinCambio,
+    Object? detalle = _sinCambio,
+    Object? hayNovedades = _sinCambio,
+    Object? ultimoResumen = _sinCambio,
+    Object? ultimoResumenHora = _sinCambio,
+    Object? enLinea = _sinCambio,
+    Object? ultimoGuardado = _sinCambio,
+    Object? ultimoSincronizado = _sinCambio,
+    Object? ultimaBajada = _sinCambio,
+    Object? calculadoEn = _sinCambio,
+    int? watermarkMinimo,
+    int? serverSeq,
+    Object? tablaAtrasada = _sinCambio,
+    Object? tablaSinVerificar = _sinCambio,
+    Object? avisoSyncCorto = _sinCambio,
+    Object? avisoSyncTs = _sinCambio,
+    Object? avisoSyncCodigo = _sinCambio,
+  }) {
+    T conserva<T>(Object? v, T actual) =>
+        identical(v, _sinCambio) ? actual : v as T;
+    return SyncStatus(
+      phase: phase ?? this.phase,
+      pending: pending ?? this.pending,
+      fueraCola: fueraCola ?? this.fueraCola,
+      fueraColaSinLeer: fueraColaSinLeer ?? this.fueraColaSinLeer,
+      fueraColaFallos: fueraColaFallos ?? this.fueraColaFallos,
+      fueraColaRutinarios:
+          fueraColaRutinarios ?? this.fueraColaRutinarios,
+      lastOk: conserva(lastOk, this.lastOk),
+      lastError: conserva(lastError, this.lastError),
+      progreso: conserva(progreso, this.progreso),
+      detalle: conserva(detalle, this.detalle),
+      hayNovedades: conserva(hayNovedades, this.hayNovedades),
+      ultimoResumen: conserva(ultimoResumen, this.ultimoResumen),
+      ultimoResumenHora:
+          conserva(ultimoResumenHora, this.ultimoResumenHora),
+      enLinea: conserva(enLinea, this.enLinea),
+      ultimoGuardado: conserva(ultimoGuardado, this.ultimoGuardado),
+      ultimoSincronizado:
+          conserva(ultimoSincronizado, this.ultimoSincronizado),
+      ultimaBajada: conserva(ultimaBajada, this.ultimaBajada),
+      calculadoEn: conserva(calculadoEn, this.calculadoEn),
+      watermarkMinimo: watermarkMinimo ?? this.watermarkMinimo,
+      serverSeq: serverSeq ?? this.serverSeq,
+      tablaAtrasada: conserva(tablaAtrasada, this.tablaAtrasada),
+      tablaSinVerificar:
+          conserva(tablaSinVerificar, this.tablaSinVerificar),
+      avisoSyncCorto: conserva(avisoSyncCorto, this.avisoSyncCorto),
+      avisoSyncTs: conserva(avisoSyncTs, this.avisoSyncTs),
+      avisoSyncCodigo:
+          conserva(avisoSyncCodigo, this.avisoSyncCodigo),
+    );
+  }
+
   /// v1.2.5 (D11): frase en lenguaje humano según las 3 dimensiones.
   ///
   /// SYNC-12 (1.35): con la línea sin verificar (null) y la
@@ -2596,45 +2668,17 @@ class SyncEngine {
     final resL = resumen ?? _current.ultimoResumen;
     final resHoraL =
         resumen != null ? ahoraHabana() : _current.ultimoResumenHora;
-    _current = SyncStatus(
+    // 1.49 (A1-06·a): la copia a mano de ~25 campos queda
+    // sustituida por copyWith: solo se nombran los campos que
+    // la ligera SÍ cambia (fase, error, progreso, detalle y el
+    // resumen con su hora); el resto se hereda por construcción.
+    _current = _current.copyWith(
         phase: phase,
-        pending: _current.pending,
-        // Yunque 1.36 exhaustivo (EA-2): la emisión ligera
-        // también hereda el trabajo fuera de cola (136-142);
-        // sin esto, cada emisión de progreso dejaba la foto
-        // en memoria con fueraCola en 0 hasta la siguiente
-        // emisión completa.
-        fueraCola: _current.fueraCola,
-        fueraColaSinLeer: _current.fueraColaSinLeer,
-        // 1.39 (GD-02): la descomposición también se hereda.
-        fueraColaFallos: _current.fueraColaFallos,
-        fueraColaRutinarios: _current.fueraColaRutinarios,
-        lastOk: _current.lastOk,
         lastError: error,
         progreso: progreso,
         detalle: detalle,
-        hayNovedades: _current.hayNovedades,
         ultimoResumen: resL,
-        ultimoResumenHora: resHoraL,
-        enLinea: _current.enLinea,
-        ultimoGuardado: _current.ultimoGuardado,
-        ultimoSincronizado: _current.ultimoSincronizado,
-        ultimaBajada: _current.ultimaBajada,
-        // 1.28 (M1-B5): la emisión ligera no recalcula la
-        // foto: hereda su sello y sus valores tal cual.
-        calculadoEn: _current.calculadoEn,
-        watermarkMinimo: _current.watermarkMinimo,
-        serverSeq: _current.serverSeq,
-        tablaAtrasada: _current.tablaAtrasada,
-        tablaSinVerificar: _current.tablaSinVerificar,
-        // 1.33: la emisión ligera tampoco recalcula el
-        // aviso del error persistido: lo hereda tal cual.
-        avisoSyncCorto: _current.avisoSyncCorto,
-        // 1.48 (F1C-02): la ligera también hereda el CÓDIGO del
-        // aviso (antes quedaba en null y borraba la distinción
-        // ámbar/rojo que la foto completa acababa de publicar).
-        avisoSyncCodigo: _current.avisoSyncCodigo,
-        avisoSyncTs: _current.avisoSyncTs);
+        ultimoResumenHora: resHoraL);
     _emitAplicada = seqEmision;
     _status.add(_current);
   }
