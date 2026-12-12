@@ -1,6 +1,6 @@
-/// 1.49 · Oleada 2 · ALTA-A10b: equivalencias de las
-/// optimizaciones SEGURAS del paquete — la salida debe
-/// ser IDÉNTICA a la del mecanismo anterior.
+// 1.49 · Oleada 2 · ALTA-A10b: equivalencias de las
+// optimizaciones SEGURAS del paquete — la salida debe
+// ser IDÉNTICA a la del mecanismo anterior.
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:ironbody_gym/ui/auditoria_silenciosa.dart'
