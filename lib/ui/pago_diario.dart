@@ -404,20 +404,23 @@ class _PagoDiarioScreenState extends State<PagoDiarioScreen> {
     // comprobación de permiso: durante ese await el botón
     // ya está deshabilitado y un segundo toque no pasa.
     setState(() => _guardando = true);
-    // 1.39 (G-G-02): con sesión del banco no se registra.
-    if (_sinPasesPorSesionBanco()) {
-      if (mounted) setState(() => _guardando = false);
-      return;
-    }
-    // 1.24 Bloque 3: el pago diario cuelga de can_cobrar_pagos
-    // en el servidor; sin la clave, aviso al tocar y no se
-    // encola una op condenada a rebotar.
-    if (!await permisoOperativoOkConRefresco(
-        context, () => PermisosEntrenador().canCobrarPagos, 'cobrar pagos')) {
-      if (mounted) setState(() => _guardando = false);
-      return;
-    }
+    // 1.50 A5b-21: TODO el flujo (banco, permiso y escritura)
+    // va dentro del try/catch/finally — antes la fase de
+    // permiso quedaba fuera: si lanzaba, _guardando quedaba
+    // en true para siempre (pantalla muerta) y la escritura
+    // fallaba sin snack ni log.
     try {
+      // 1.39 (G-G-02): con sesión del banco no se registra.
+      if (_sinPasesPorSesionBanco()) return;
+      // 1.24 Bloque 3: el pago diario cuelga de can_cobrar_pagos
+      // en el servidor; sin la clave, aviso al tocar y no se
+      // encola una op condenada a rebotar.
+      if (!await permisoOperativoOkConRefresco(
+          context,
+          () => PermisosEntrenador().canCobrarPagos,
+          'cobrar pagos')) {
+        return;
+      }
       final cantGuardada = _cantidad;
       final uuid = await _guardarOp(
         cantidad: cantGuardada,
@@ -429,6 +432,13 @@ class _PagoDiarioScreenState extends State<PagoDiarioScreen> {
       _notaCtrl.clear();
       setState(() => _cantidad = 1);
       _trasGuardar(uuid, cantGuardada);
+    } catch (e) {
+      AppLog.error('ui', 'pago_diario_guardar_fallo', d: '$e');
+      if (mounted) {
+        mostrarSnack(context,
+            'No se pudo registrar el pago diario: inténtalo de nuevo.',
+            significado: SignificadoChip.error);
+      }
     } finally {
       if (mounted) setState(() => _guardando = false);
     }
@@ -450,23 +460,23 @@ class _PagoDiarioScreenState extends State<PagoDiarioScreen> {
     // 136-615: la guarda sube antes de la comprobación,
     // como en _guardar.
     setState(() => _guardando = true);
-    // 1.39 (G-G-02): el atajo pasa por la MISMA guarda
-    // del banco que el camino largo (como ya hace con el
-    // permiso, SL-4 · G10-1).
-    if (_sinPasesPorSesionBanco()) {
-      if (mounted) setState(() => _guardando = false);
-      return;
-    }
-    // SL-4 · G10-1 🚩: el atajo pasa por la MISMA comprobación
-    // de permiso que el camino largo (_guardar): sin ella, un
-    // entrenador sin can_cobrar_pagos veía «1 pago guardado»
-    // y la op rebotaba después en el servidor.
-    if (!await permisoOperativoOkConRefresco(
-        context, () => PermisosEntrenador().canCobrarPagos, 'cobrar pagos')) {
-      if (mounted) setState(() => _guardando = false);
-      return;
-    }
+    // 1.50 A5b-21: como en _guardar, todo el flujo dentro de
+    // try/catch/finally (permiso incluido).
     try {
+      // 1.39 (G-G-02): el atajo pasa por la MISMA guarda
+      // del banco que el camino largo (como ya hace con el
+      // permiso, SL-4 · G10-1).
+      if (_sinPasesPorSesionBanco()) return;
+      // SL-4 · G10-1 🚩: el atajo pasa por la MISMA comprobación
+      // de permiso que el camino largo (_guardar): sin ella, un
+      // entrenador sin can_cobrar_pagos veía «1 pago guardado»
+      // y la op rebotaba después en el servidor.
+      if (!await permisoOperativoOkConRefresco(
+          context,
+          () => PermisosEntrenador().canCobrarPagos,
+          'cobrar pagos')) {
+        return;
+      }
       // 1.23 (Delta Argón 5ª#7): el botón rápido también lleva
       // la nota escrita — antes llamaba _guardarOp SIN nota y
       // la nota del usuario se perdía en silencio en el camino
@@ -480,6 +490,13 @@ class _PagoDiarioScreenState extends State<PagoDiarioScreen> {
       if (uuid == null) return;
       _notaCtrl.clear();
       _trasGuardar(uuid, 1);
+    } catch (e) {
+      AppLog.error('ui', 'pago_diario_rapido_fallo', d: '$e');
+      if (mounted) {
+        mostrarSnack(context,
+            'No se pudo registrar el pago diario: inténtalo de nuevo.',
+            significado: SignificadoChip.error);
+      }
     } finally {
       if (mounted) setState(() => _guardando = false);
     }
