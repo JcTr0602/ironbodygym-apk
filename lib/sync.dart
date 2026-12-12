@@ -3728,6 +3728,11 @@ class SyncEngine {
     // es posterior al último OK sellado (Pieza 4e: el héroe
     // no pinta «Todo al día» por defecto contra un error
     // persistido más nuevo que el sello).
+    // 1.49 (A1-02·a, matizada): _ultimaOk se lee UNA vez y la
+    // comparten la comparación con la última corrida y el
+    // SyncDetalle devuelto (antes detalle() la leía dos
+    // veces; entre ambas lecturas no hay escritura alguna).
+    DateTime? ultimoOkLeido;
     try {
       // Los conteos «último» salen del último lote REAL de
       // cada dirección (la última corrida CON ops / CON
@@ -3742,7 +3747,7 @@ class SyncEngine {
       if (ultima != null && ultima.estado != EstadoCorrida.enCurso) {
         if ((error == null || error.isEmpty) &&
             ultima.estado != EstadoCorrida.completa) {
-          final ultimoOk = await _ultimaOk();
+          final ultimoOk = ultimoOkLeido = await _ultimaOk();
           final finEpoch = ultima.finEpoch ?? ultima.inicioEpoch;
           if (ultimoOk == null ||
               finEpoch * 1000 > ultimoOk.millisecondsSinceEpoch) {
@@ -3769,7 +3774,7 @@ class SyncEngine {
     return SyncDetalle(
       ultimaPull: pull,
       ultimaPush: push,
-      ultimaSyncOk: await _ultimaOk(),
+      ultimaSyncOk: ultimoOkLeido ?? await _ultimaOk(),
       subidosUltimo: subidosUltimo,
       bajadosUltimo: bajadosUltimo,
       totalSubidos:
