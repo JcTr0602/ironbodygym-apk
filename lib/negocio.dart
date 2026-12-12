@@ -5365,7 +5365,19 @@ Future<List<Map<String, dynamic>>> avisosWhatsappHoy() async {
   ];
   final regalosCumple = await Future.wait([
     for (final c in cumplesHoy)
-      regaloCumpleDelAnio((c['id'] as num?)?.toInt() ?? 0),
+      // 1.50 (A3a-26): criterio ÚNICO por ocurrencia
+      // (P-GES-86), como cumpleanos.dart y ficha.dart — la
+      // clave por año civil anunciaba mal el regalo en el
+      // borde diciembre/enero; el DelAnio queda de respaldo
+      // si la fila no trae nacimiento computable.
+      () async {
+        final cid = (c['id'] as num?)?.toInt() ?? 0;
+        final ocurrencia = ocurrenciaCumpleVigente(c, ahoraHabana());
+        return ocurrencia != null
+            ? await regaloCumpleDeOcurrencia(
+                cid, ocurrenciaIsoDe(ocurrencia))
+            : await regaloCumpleDelAnio(cid);
+      }(),
   ]);
   for (var i = 0; i < cumplesHoy.length; i++) {
     final c = cumplesHoy[i];
