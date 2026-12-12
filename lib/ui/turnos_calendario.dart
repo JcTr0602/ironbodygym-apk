@@ -365,6 +365,10 @@ class _CalendarioTurnosScreenState extends State<CalendarioTurnosScreen> {
       );
     }
     final hoy = ahoraHabana();
+    // 1.49 (A9d-05): los nombres de la leyenda se resuelven
+    // UNA vez por build (antes dos recorridos completos
+    // del patrón y las excepciones: la guarda y el bucle).
+    final nombresCalendario = _nombresEnCalendario();
     final primero = DateTime(_mes.year, _mes.month, 1);
     final diasEnMes = DateTime(_mes.year, _mes.month + 1, 0).day;
     final offset = primero.weekday - 1; // lunes = 0
@@ -422,13 +426,13 @@ class _CalendarioTurnosScreenState extends State<CalendarioTurnosScreen> {
                 ),
                 // F3-21: leyenda de colores por entrenador
                 // (antes había que adivinarlos celda a celda).
-                if (_nombresEnCalendario().isNotEmpty) ...[
+                if (nombresCalendario.isNotEmpty) ...[
                   const SizedBox(height: AppEspacio.sm),
                   Wrap(
                     spacing: AppEspacio.md,
                     runSpacing: AppEspacio.xs,
                     children: [
-                      for (final n in _nombresEnCalendario())
+                      for (final n in nombresCalendario)
                         Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
