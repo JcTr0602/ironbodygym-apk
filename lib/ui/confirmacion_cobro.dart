@@ -536,6 +536,19 @@ class _ConfirmacionOperacionScreenState
     setState(() => _deshaciendo = true);
     try {
       await _deshacerFlujo();
+    } catch (e) {
+      // 1.50 A5b-18: el flujo de deshacer (foto + borrado)
+      // ya no falla en silencio: si algo lanza entre guardar
+      // la foto y borrar la op, queda bitácora y aviso — sin
+      // esto, una foto persistida con la op viva podía
+      // «recuperarse» después y duplicar el cobro.
+      AppLog.error('ui', 'confirmacion_deshacer_fallo', d: '$e');
+      if (mounted) {
+        mostrarSnack(
+            context,
+            'No se pudo deshacer el cobro: inténtalo de nuevo.',
+            significado: SignificadoChip.error);
+      }
     } finally {
       if (mounted) {
         setState(() => _deshaciendo = false);
