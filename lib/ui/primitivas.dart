@@ -46,9 +46,18 @@ abstract final class Tacto {
     if (h != null) return h;
     if (!_leyendo) {
       _leyendo = true;
-      PerfilService.instance.getVibracion().then(
-          (v) => _habilitado = v,
-          onError: (_) => _habilitado = true);
+      PerfilService.instance.getVibracion().then((v) {
+        _habilitado = v;
+        _leyendo = false;
+      }, onError: (_) {
+        // 1.50 (A7e-21): la lectura que falla ya no fija
+        // _habilitado=true para toda la sesión ni deja
+        // _leyendo clavado: se libera la marca y el
+        // próximo tacto REINTENTA la lectura (este tacto
+        // no vibra, como manda la regla de la foto no
+        // leída).
+        _leyendo = false;
+      });
     }
     return false;
   }

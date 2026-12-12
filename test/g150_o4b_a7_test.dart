@@ -6,6 +6,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ironbody_gym/localdb.dart';
 import 'package:ironbody_gym/main.dart' as app;
@@ -480,6 +481,38 @@ void main() {
       await tester.pump();
       expect(tester.takeException(), isNull);
       expect(find.text('AD'), findsOneWidget);
+    });
+  });
+
+  group('A7e-21 · copiar con el portapapeles roto', () {
+    testWidgets(
+        'un fallo de Clipboard.setData se avisa y no se '
+        'propaga al llamador', (tester) async {
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(SystemChannels.platform,
+          (call) async {
+        if (call.method == 'Clipboard.setData') {
+          throw PlatformException(code: 'error', message: 'sin canal');
+        }
+        return null;
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(
+          SystemChannels.platform, null));
+      late BuildContext ctx;
+      await tester.pumpWidget(MaterialApp(
+        home: Scaffold(
+          body: Builder(builder: (c) {
+            ctx = c;
+            return const SizedBox.shrink();
+          }),
+        ),
+      ));
+      await copiar(ctx, '9224 0699');
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(tester.takeException(), isNull);
+      expect(find.text('No se pudo copiar'), findsOneWidget);
     });
   });
 }

@@ -259,6 +259,12 @@ class _SyncBannerState extends State<SyncBanner>
       // error del ciclo no queda flotando como error
       // asíncrono no manejado (autoauditoría 1.26).
       unawaited(ciclo.then((_) => cb(), onError: (Object _) => cb()));
+    } else {
+      // 1.50 (A7e-21): sin aviso al terminar (casi todos
+      // los llamadores), el futuro derivado también lleva
+      // su onError — antes quedaba flotando y un ciclo
+      // fallido salía como error asíncrono no manejado.
+      unawaited(ciclo.then((_) {}, onError: (Object _) {}));
     }
   }
 
@@ -727,7 +733,18 @@ class _SyncBannerState extends State<SyncBanner>
 }
 
 Future<void> copiar(BuildContext context, String texto) async {
-  await Clipboard.setData(ClipboardData(text: texto));
+  // 1.50 (A7e-21): el portapapeles puede fallar (canal de
+  // plataforma) y la excepción ya no se propaga en
+  // silencio al llamador: se avisa de que no se copió.
+  try {
+    await Clipboard.setData(ClipboardData(text: texto));
+  } catch (_) {
+    if (context.mounted) {
+      mostrarSnack(context, 'No se pudo copiar',
+          significado: SignificadoChip.error);
+    }
+    return;
+  }
   if (context.mounted) {
     // 1.48 (F2S-08): el aviso dice a DÓNDE fue el texto.
     mostrarSnack(context, 'Copiado al portapapeles');
