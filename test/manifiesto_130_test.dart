@@ -169,10 +169,17 @@ void main() {
       // permisos: el select del pull pide telegram_id como
       // primera columna (la fila local nace con id =
       // telegram_id; la RPC devuelve rid = telegram_id::text).
-      expect(fuente,
-          contains("'permisos_bandeja' => 'telegram_id,otorgado_en,sync_seq'"),
+      // 1.49 (A1-07·b): el select se arma del contrato único
+      // (columnasContratoPlano): el pin vigila la cadena que
+      // el contrato produce (idéntica a la literal antigua)
+      // y que el switch del pull la consume de ahí.
+      expect(SyncEngine.selectContratoPlano('permisos_bandeja'),
+          'telegram_id,otorgado_en,sync_seq',
           reason: 'el manifiesto de permisos compara contra '
               'ids locales = telegram_id');
+      expect(fuente, contains("selectContratoPlano('permisos_bandeja')"),
+          reason: 'el select de permisos_bandeja ya no sale '
+              'del contrato único');
     });
 
     test('la RPC y sus timeouts: la llamada del manifiesto '
