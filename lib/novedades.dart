@@ -16,6 +16,18 @@ class Novedad {
 }
 
 const novedades = [
+  Novedad('1.49.0', [
+    'Vuelve el botón de cambios recientes a la cabecera: en la 1.48 desaparecía en las pantallas estrechas y ya está siempre a un toque',
+    'Cobrar es a prueba de errores: si la tarifa especial de un cliente no es válida, el cobro se bloquea y dice el motivo en llano, en vez de romperse y dejar al cliente incobrable',
+    'Los reportes de error viajan limpios: ningún teléfono, carnet ni token sale en claro en un reporte de fallo',
+    'El historial de ventas ya no filtra importes protegidos: para el entrenador, el total suma solo lo que puede ver, también cuando el cliente no está en su lista',
+    'El cuadre a WhatsApp se genera en el momento de tocarlo y lleva la hora de la foto: nunca sale un cuadre viejo',
+    'Deshacer una operación es más seguro: pide su foto de recuperación y vuelve a juzgar la ventana antes de borrar nada',
+    'Anular un pago ya no revienta con un identificador raro: la lectura es tolerante y la anulación sigue su curso',
+    'El stock se confirma contra el conteo real: si alguien pisó el conteo entre la foto y la confirmación, la operación rebota en vez de resucitar unidades',
+    'La app carga más ligera: el historial lee solo el mes que enseña y varias pantallas cargan sus datos en paralelo',
+    'La cabecera ya no se mueve: el nombre cede con elipsis cuando el ancho aprieta y ningún botón desaparece',
+  ]),
   Novedad('1.48.0', [
     'La pantalla principal ya no se queda en blanco al deslizar: el contenido sigue a la vista y la barra de acciones se compacta y se expande sin fallos',
     'Los adelantos quedan bien atados: un adelanto mal etiquetado ya no borra la deuda real de un entrenador',
