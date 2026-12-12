@@ -4526,13 +4526,11 @@ class SyncEngine {
               ].join(' · ');
         _emit(SyncPhase.idle, resumen: resumen);
         // Cliente protegido (2026-10-26, A4): ídem que en pull().
-        await _pullSiProtegidoPendiente();
         // 1.39 (Argón M4A-05): con el corte de la corrida
         // agotado, el drenado H-03 tampoco quema viajes
         // (anotaciones durables: el próximo ciclo las retoma).
-        if (cortePull?.agotado != true) {
-          await _refrescarClientesSinEscrituraPendientes();
-        }
+        await _drenarProtegidoYRefresco(
+            corteAgotado: cortePull?.agotado == true);
         // v1.5.0 (Bloque G): ciclo completo sin error de push →
         // avisar al gancho (confirmación de conversiones).
         // Auditoría Definitiva (A-2): el gancho de éxito solo
@@ -4898,12 +4896,9 @@ class SyncEngine {
         // Cliente protegido (2026-10-26, A4): el alcance no trae
         // todas las tablas; el pull extra garantiza que el espejo
         // del cliente quede pisado aunque el alcance no lo cubra.
-        await _pullSiProtegidoPendiente();
         // 1.39 (Argón M4A-05): con el corte agotado, el
         // drenado H-03 tampoco quema viajes.
-        if (!corteScope.agotado) {
-          await _refrescarClientesSinEscrituraPendientes();
-        }
+        await _drenarProtegidoYRefresco(corteAgotado: corteScope.agotado);
         // Fase 1 (SYNC-07): el alcance entra en el registro
         // único, como los demás puntos de entrada. Con filas
         // fallidas persiste su bajada_incompleta y el gancho
@@ -5494,13 +5489,11 @@ class SyncEngine {
             codigo: 'subida_incompleta', pierna: 'subida');
       }
       // Cliente protegido (2026-10-26, A4): ídem que en pull().
-      await _pullSiProtegidoPendiente();
       // 1.39 (Argón M4A-05): con el corte del ciclo agotado,
       // el drenado H-03 tampoco quema viajes: las anotaciones
       // son durables y el próximo ciclo las retoma.
-      if (!cortePushPull.agotado) {
-        await _refrescarClientesSinEscrituraPendientes();
-      }
+      await _drenarProtegidoYRefresco(
+          corteAgotado: cortePushPull.agotado);
       // 1.23: cierre de la tubería del drenado de fondo — las
       // fotos de incidencias, esperadas (ver el doc de arriba).
       if (esperarIncidencias) {
@@ -5984,13 +5977,10 @@ class SyncEngine {
       // Cliente protegido (2026-10-26, A4): si en este pull se
       // descartó una op por CLIENTE_PROTEGIDO, un pull silencioso
       // extra pisa el estado optimista local.
-      await _pullSiProtegidoPendiente();
       // 1.39 (Argón M4A-05): con el corte agotado, el drenado
       // H-03 tampoco quema viajes (anotaciones durables: el
       // próximo ciclo las retoma).
-      if (!cortePull.agotado) {
-        await _refrescarClientesSinEscrituraPendientes();
-      }
+      await _drenarProtegidoYRefresco(corteAgotado: cortePull.agotado);
       // 1.32 (O2F2S, Pieza 4a): con la sesión muerta la
       // bajada no ocurrió — el resultado lo DECLARA (antes
       // este camino devolvía éxito vacío y el gancho de
@@ -7261,8 +7251,7 @@ class SyncEngine {
       // G41 (A4): el saldo tras barrer — lectura local sin
       // red sobre el mismo conjunto que dispara el barrido.
       quedan = (await _db.opsEnviadasOSospechosas()).isNotEmpty;
-      await _pullSiProtegidoPendiente();
-      await _refrescarClientesSinEscrituraPendientes();
+      await _drenarProtegidoYRefresco();
     }, registrarEnDiario: false);
     return quedan;
   }
@@ -7337,8 +7326,7 @@ class SyncEngine {
     await _conLock(() async {
       if (!await _hayOpsFotoEnviadas()) return;
       await _syncOpStatus();
-      await _pullSiProtegidoPendiente();
-      await _refrescarClientesSinEscrituraPendientes();
+      await _drenarProtegidoYRefresco();
     }, registrarEnDiario: false);
   }
 
@@ -8889,6 +8877,21 @@ class SyncEngine {
   /// del lock del ciclo en curso: _doPull nunca adquiere el lock,
   /// así que no hay auto-bloqueo). Solo corre cuando hubo un
   /// rechazo real, así que el costo es despreciable.
+  /// 1.49 (A1-10·a): la pareja protegido→refresco que cierra
+  /// cada ciclo y cada barrido, en un solo sitio (estaba
+  /// copiada en 6 sitios — run, alcance, push, pull y los dos
+  /// barridos — y los barridos ni siquiera llevaban la guarda
+  /// de corte que los ciclos sí). [corteAgotado]: el refresco
+  /// H-03 no quema viajes con el corte agotado; el pull
+  /// protegido va siempre.
+  Future<void> _drenarProtegidoYRefresco(
+      {bool corteAgotado = false}) async {
+    await _pullSiProtegidoPendiente();
+    if (!corteAgotado) {
+      await _refrescarClientesSinEscrituraPendientes();
+    }
+  }
+
   Future<void> _pullSiProtegidoPendiente() async {
     if (!_pullProtegidoPendiente) return;
     _pullProtegidoPendiente = false;
