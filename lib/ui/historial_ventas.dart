@@ -558,8 +558,13 @@ class _HistorialVentasScreenState
     // función (antes solo el botón se ocultaba): un doble toque
     // o una lista sin refrescar encolaba DOS anulaciones de la
     // misma venta.
-    final encolada =
-        await encolarAnulacionVenta((v['id'] as num).toInt());
+    // 1.49 DIN2-4-24 (c): lectura tolerante del id (patrón
+    // D-05 del archivo): un flag/id como bool no revienta la
+    // anulación con un cast duro.
+    final idAnular = (v['id'] as num?)?.toInt() ??
+        int.tryParse('${v['id'] ?? ''}');
+    if (idAnular == null) return;
+    final encolada = await encolarAnulacionVenta(idAnular);
     if (!mounted) return;
     if (!encolada) {
       mostrarSnack(context,
