@@ -1308,7 +1308,6 @@ class _ColaScreenState extends State<ColaScreen> {
   // (LocalDb.conteosHeroeCola), NO de la lista visible
   // truncada a 30: una op en error/rechazada/enviada empujada
   // fuera de la ventana ya no desaparece del encabezado.
-  int _heroErrorOps = 0;
   int _heroEnLimbo = 0;
   // 1.15: desglose por tipo de LO PENDIENTE (mismo conjunto que
   // _totalPendientes), contado en la BD. Antes se agrupaba la
@@ -1991,7 +1990,6 @@ class _ColaScreenState extends State<ColaScreen> {
     // globales; para el entrenador van filtrados por el mismo
     // esOpMia. Si la lectura lanza, quedan los de la carga
     // anterior (nunca un cero inventado a mitad de sesión).
-    var heroErrorOps = _heroErrorOps;
     var heroEnLimbo = _heroEnLimbo;
     try {
       final hero = await LocalDb.instance.conteosHeroeCola(
@@ -2000,7 +1998,6 @@ class _ColaScreenState extends State<ColaScreen> {
             : (o) => esOpMiaAuditoria(o,
                 miActor: _miActor, miTelegramId: _miTelegramId),
       );
-      heroErrorOps = hero.error;
       heroEnLimbo = hero.enviada;
     } catch (_) {
       lecturasFallidas++;
@@ -2097,7 +2094,6 @@ class _ColaScreenState extends State<ColaScreen> {
         };
         _contextosOp = contextosOp;
         _retenidas = retenidas;
-        _heroErrorOps = heroErrorOps;
         _heroEnLimbo = heroEnLimbo;
         _totalPendientes = totalPendientesFinal;
         _desglosePendientes = desgloseFinal;
