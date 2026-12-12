@@ -343,7 +343,13 @@ class _HojaLiquidarArqueoState extends State<HojaLiquidarArqueo> {
     // fuera de pantalla, no una foto vieja editable) y el
     // conteo tecleado se CONSERVA: la recarga no lo
     // sobrescribe en silencio con el esperado nuevo.
-    final esRecarga = !_cargaInicial;
+    // 1.50 (A5c-17): tras un primer FALLO, _cargaInicial
+    // seguía en true (solo baja en el éxito) y el reintento
+    // se clasificaba como carga inicial: no ponía
+    // _cargando y la hoja enseñaba el formulario en 0,
+    // interactivo, mientras recargaba. Un reintento tras
+    // error ES recarga.
+    final esRecarga = !_cargaInicial || _errorCarga;
     final contadoPrevio = _contado;
     if (mounted) {
       setState(() {
