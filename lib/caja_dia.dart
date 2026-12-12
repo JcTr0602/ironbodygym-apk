@@ -110,6 +110,14 @@ class FotoCajaDia {
   /// totales de la foto se afirman como la caja del día.
   bool get completa => fallosPorSeccion.isEmpty;
 
+  /// DIN2-3-04 (1.49): algún movimiento sin op_uuid — la
+  /// decisión de la casa lo CONSERVA siempre (nunca se
+  /// borra dinero por no poder deduplicarlo), pero sin
+  /// llave no se pudo contrastar contra su posible
+  /// gemelo: la foto no se afirma como exacta.
+  bool get tieneMovimientosSinUuid =>
+      movimientos.any((m) => m.opUuid.isEmpty);
+
   List<String> get seccionesEnFallo => fallosPorSeccion.keys.toList();
 
   /// Totales CONTADOS de la foto entera (alcance gym).

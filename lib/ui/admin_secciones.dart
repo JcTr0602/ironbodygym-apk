@@ -405,6 +405,19 @@ class _SeccionCobrosScreenState extends State<SeccionCobrosScreen> {
                         'sin valorar (payload ilegible).',
                         style: AppTexto.metadato.copyWith(color: AppColores.error),
                       ),
+                    // DIN2-3-04 (1.49): movimientos sin
+                    // identificador — se conservan (nunca
+                    // se borra dinero por no poder
+                    // deduplicarlo), pero la foto no se
+                    // afirma como exacta.
+                    if (foto.tieneMovimientosSinUuid)
+                      Text(
+                        'Hay movimientos sin identificador: no se '
+                        'pudieron contrastar contra un posible '
+                        'duplicado, así que esta foto no se afirma '
+                        'como exacta.',
+                        style: AppTexto.metadato.copyWith(color: AppColores.error),
+                      ),
                     // DIN2-3-02 (1.49): la valoración con
                     // tarifa vigente se declara — el total
                     // de esas ops es el de hoy, no
