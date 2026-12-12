@@ -12,6 +12,7 @@ import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:uuid/uuid.dart';
+import 'package:sqflite/sqflite.dart' show DatabaseExecutor;
 
 import '../auth.dart';
 import '../clientes_cli.dart';
@@ -171,6 +172,20 @@ class FiadoDuplicadoNoVerificable implements Exception {
       'No se pudo comprobar si este fiado ya tiene un cobro en cola.';
 }
 
+/// 1.49 (A6c-20): la lectura de las ops VIVAS de saldo de
+/// fiado, en UN solo sitio (antes duplicada en
+/// _cargarDatos y en encolarSaldarFiado). La lectura es la
+/// misma; lo que cada llamador hace ante un payload
+/// corrupto queda en su decodificacion, documentada en
+/// cada sitio: la guarda anti-doble-cobro es fail-closed
+/// (P-GES-05) y el listado excluye lo que si decodifica.
+Future<List<Map<String, Object?>>> leerOpsSaldarFiadoVivas(
+        DatabaseExecutor executor) =>
+    executor.query('ops_queue',
+        columns: ['payload'],
+        where: "tipo = 'saldar_fiado_suplemento' "
+            "AND estado NOT IN ('aplicada', 'rechazada')");
+
 Future<bool> encolarSaldarFiado({
   required int ventaId,
   required String fecha,
@@ -181,10 +196,7 @@ Future<bool> encolarSaldarFiado({
   final db = LocalDb.instance;
   final conn = await db.db;
   return conn.transaction((txn) async {
-    final vivas = await txn.query('ops_queue',
-        columns: ['payload'],
-        where: "tipo = 'saldar_fiado_suplemento' "
-            "AND estado NOT IN ('aplicada', 'rechazada')");
+    final vivas = await leerOpsSaldarFiadoVivas(txn);
     for (final o in vivas) {
       try {
         final p =
@@ -284,10 +296,17 @@ class _CuentasPorCobrarScreenState
     }
     final clientes = await LocalDb.instance
         .mirrorPorIdsCompleto('clientes', idsDeudores.toList());
+    // 1.49 (A6c-19): los dos mapas de clientes (por id y
+    // de nombres) salen de UNA sola pasada (antes dos
+    // recorridos seguidos sobre la misma lista).
     final clientesPorId = <int, Map<String, dynamic>>{};
+    final mapaCli = <int, String>{};
     for (final c in clientes) {
       final id = (c['id'] as num?)?.toInt();
-      if (id != null) clientesPorId[id] = c;
+      if (id != null) {
+        clientesPorId[id] = c;
+        mapaCli[id] = '${c['nombre'] ?? 'Cliente $id'}';
+      }
     }
     var fiados = fiadosVisiblesPara(
       todas.where(_esFiadoPendiente).toList(),
@@ -305,10 +324,7 @@ class _CuentasPorCobrarScreenState
     // pendiente en ops_queue (solo ops vivas: aplicada ya está en
     // el espejo y rechazada no se aplicará).
     final dbOps = await LocalDb.instance.db;
-    final opsSaldar = await dbOps.query('ops_queue',
-        columns: ['payload'],
-        where: "tipo = 'saldar_fiado_suplemento' "
-            "AND estado NOT IN ('aplicada', 'rechazada')");
+    final opsSaldar = await leerOpsSaldarFiadoVivas(dbOps);
     final cobradosPendientes = <int>{};
     for (final o in opsSaldar) {
       try {
@@ -338,11 +354,6 @@ class _CuentasPorCobrarScreenState
     for (final p in prods) {
       final id = (p['id'] as num?)?.toInt();
       if (id != null) mapaProd[id] = p;
-    }
-    final mapaCli = <int, String>{};
-    for (final c in clientes) {
-      final id = (c['id'] as num?)?.toInt();
-      if (id != null) mapaCli[id] = '${c['nombre'] ?? 'Cliente $id'}';
     }
     if (!mounted) return;
     setState(() {
