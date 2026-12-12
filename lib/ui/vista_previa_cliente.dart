@@ -309,11 +309,40 @@ class _VistaPreviaClienteScreenState
     }
   }
 
-  Map<String, dynamic> get _cliente => mapaSeguro(_datos?['cliente']);
-  Map<String, dynamic> get _meta => mapaSeguro(_datos?['meta']);
+  // 1.49 (A6d-06): _cliente/_meta/_lista se memoizan por
+  // identidad de _datos (antes cada lectura del getter
+  // COPIABA el mapa o la lista, y un build los lee
+  // decenas de veces).
+  Map<String, dynamic>? _datosMemoVista;
+  Map<String, dynamic>? _clienteMemoVista;
+  Map<String, dynamic>? _metaMemoVista;
+  final Map<String, List<dynamic>> _listasMemoVista = {};
+
+  void _sincronizarMemosVista() {
+    if (!identical(_datosMemoVista, _datos)) {
+      _datosMemoVista = _datos;
+      _clienteMemoVista = null;
+      _metaMemoVista = null;
+      _listasMemoVista.clear();
+    }
+  }
+
+  Map<String, dynamic> get _cliente {
+    _sincronizarMemosVista();
+    return _clienteMemoVista ??= mapaSeguro(_datos?['cliente']);
+  }
+
+  Map<String, dynamic> get _meta {
+    _sincronizarMemosVista();
+    return _metaMemoVista ??= mapaSeguro(_datos?['meta']);
+  }
+
   List<dynamic> _lista(String clave) {
-    final v = _datos?[clave];
-    return v is List ? List<dynamic>.from(v) : const [];
+    _sincronizarMemosVista();
+    return _listasMemoVista.putIfAbsent(clave, () {
+      final v = _datos?[clave];
+      return v is List ? List<dynamic>.from(v) : const [];
+    });
   }
   int? _total(String clave) {
     final v = _datos?[clave];
@@ -1083,8 +1112,14 @@ class _VistaPreviaClienteScreenState
   /// peso y grasa en orden cronológico y la variación
   /// total de la serie visible. Sin color bueno/malo.
   Widget _tarjetaTendencia(List<dynamic> mediciones) {
+    // 1.49 (A6d-06): cada serie de tendencia se calcula
+    // UNA vez (antes hasta 4: hayPeso/hayGrasa y otra vez
+    // dentro de cada linea).
+    final seriePeso = serieTendenciaVistaPrevia(mediciones, 'peso_kg');
+    final serieGrasa =
+        serieTendenciaVistaPrevia(mediciones, 'grasa_pct');
     Widget linea(String nombre, String clave, String unidad) {
-      final serie = serieTendenciaVistaPrevia(mediciones, clave);
+      final serie = clave == 'peso_kg' ? seriePeso : serieGrasa;
       if (serie.length < 2) return const SizedBox.shrink();
       final d = serie.last - serie.first;
       return Padding(
@@ -1120,10 +1155,8 @@ class _VistaPreviaClienteScreenState
       );
     }
 
-    final hayPeso =
-        serieTendenciaVistaPrevia(mediciones, 'peso_kg').length >= 2;
-    final hayGrasa =
-        serieTendenciaVistaPrevia(mediciones, 'grasa_pct').length >= 2;
+    final hayPeso = seriePeso.length >= 2;
+    final hayGrasa = serieGrasa.length >= 2;
     if (!hayPeso && !hayGrasa) return const SizedBox.shrink();
     return _tarjeta([
       const Text('Tendencia',
