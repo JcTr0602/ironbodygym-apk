@@ -9206,8 +9206,9 @@ class LocalDb {
         limit: limit);
   }
 
-  Future<void> marcarIncidenciaSincronizada(String id) async {
-    final d = await db;
+  Future<void> marcarIncidenciaSincronizada(String id,
+      {DatabaseExecutor? txn}) async {
+    final d = txn ?? await db;
     // Argón B1: también actualizar sync_estado para que el pull
     // no lo vea como conflicto perpetuo.
     await d.update(
@@ -13169,25 +13170,14 @@ class LocalDb {
             where: 'op_uuid=?', whereArgs: [opUuid]);
       }
       if (incidenciaId != null) {
-        // Réplica sobre txn de marcarIncidenciaSincronizada.
-        await txn.update(
-            'incidencias_local', {'sincronizada': 1, 'sync_estado': 'synced'},
-            where: 'id=?', whereArgs: [incidenciaId]);
+        // A2-12·B: se reutiliza el helper (con el txn como
+        // ejecutor) en vez de la réplica inline que vivía aquí.
+        await marcarIncidenciaSincronizada(incidenciaId, txn: txn);
       }
       if (tablaOptimista != null) {
-        // Réplica sobre txn de limpiarOptimista.
-        final filas = await txn.query(tablaOptimista,
-            where: 'id < 0 AND data LIKE ?', whereArgs: ['%$opUuid%']);
-        for (final r in filas) {
-          try {
-            final data =
-                jsonDecode(r['data'] as String) as Map<String, dynamic>;
-            if (data['op_uuid'] == opUuid) {
-              await txn
-                  .delete(tablaOptimista, where: 'id=?', whereArgs: [r['id']]);
-            }
-          } catch (_) {}
-        }
+        // A2-12·B: ídem con _limpiarOptimistaEn, el núcleo con
+        // ejecutor que limpiarOptimista ya usa fuera de txn.
+        await _limpiarOptimistaEn(txn, tablaOptimista, opUuid);
       }
     });
   }
