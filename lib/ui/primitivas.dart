@@ -574,6 +574,192 @@ class _DeslizarConfirmarState extends State<DeslizarConfirmar>
     }
   }
 
+  /// 1.49 (A7e-10): el build de _DeslizarConfirmarState
+  /// (~240 líneas) partido en sus tres piezas pintadas —
+  /// extracción mecánica, misma pintura y mismos gestos.
+  Widget _rellenoCarril(double alto) {
+    return       Positioned.fill(
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(alto / 2),
+          child: Transform(
+            alignment: Alignment.centerLeft,
+            transform: Matrix4.identity()
+              ..scaleByDouble(
+                  _progreso.clamp(0.0, 1.0), 1, 1, 1),
+            child: ColoredBox(
+              color: AppColores.naranja.withValues(
+                  alpha: _exitoMostrado ? 0.9 : 0.35),
+            ),
+          ),
+        ),
+      );
+  }
+
+  Widget _rotuloCarril() {
+    return     Center(
+      // 1.37 (137-06 · G-13): el rótulo va acotado —
+      // una línea, encogido si no cabe. Sin acotar,
+      // un texto largo o la escala grande del
+      // sistema desbordaba el carril de 56 dp.
+      // 1.41 (pieza 9a): el rótulo se funde con el
+      // avance (opacidad) para que el relleno
+      // respire; confirmado vuelve a pleno con su
+      // texto de «confirmando».
+      child: Opacity(
+        // 1.48 (F2S-05): el rótulo ya NO se funde
+        // a invisible en el tramo crítico (antes
+        // desaparecía desde ~67 % del arrastre,
+        // cuando el gesto exige ~92 %): conserva
+        // un suelo legible de 0,4 y vuelve a pleno
+        // al entrar en «confirmando».
+        opacity: (_confirmando || _exitoMostrado)
+            ? 1
+            : (1 - _progreso * 0.6).clamp(0.4, 1.0),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(
+              horizontal: AppEspacio.md),
+          // 1.48 (F2S-05): sin FittedBox scaleDown
+          // — el rótulo no se encoge con la fuente
+          // grande; si no cabe, elide al final.
+          child: Text(
+            (_confirmando || _exitoMostrado)
+                ? widget.textoConfirmando
+                : widget.texto,
+            maxLines: 1,
+            softWrap: false,
+            overflow: TextOverflow.ellipsis,
+            style: AppTexto.etiqueta.copyWith(
+              fontWeight: FontWeight.w700,
+              color: widget.habilitado
+                  ? null
+                  : AppColores.textoSecundario(context),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _pulgarCarril(double alto, double recorrido) {
+    return     Positioned(
+      left: 0,
+      top: 0,
+      bottom: 0,
+      child: Transform.translate(
+        offset:
+            Offset(_progreso.clamp(0.0, 1.0) * recorrido, 0),
+        child: GestureDetector(
+          key: const ValueKey('deslizar-pulgar'),
+          onHorizontalDragStart:
+              widget.habilitado && !_confirmando && !_exitoMostrado
+                  ? (d) {
+                      _anim.stop();
+                      // La medida exacta antes
+                      // de anclar el arrastre
+                      // absoluto (pieza 9c).
+                      _medir();
+                      _inicioDx = d.globalPosition.dx;
+                      _inicioProgreso = _progreso;
+                      _aviso70 = _progreso >= 0.7;
+                    }
+                  : null,
+          onHorizontalDragUpdate:
+              widget.habilitado && !_confirmando && !_exitoMostrado
+                  ? (d) {
+                      // 1.41 (pieza 9a): posición
+                      // ABSOLUTA del arrastre — el
+                      // pulgar va exactamente donde
+                      // va el dedo (1:1), no por
+                      // suma de deltas.
+                      final nuevo = (_inicioProgreso +
+                              (d.globalPosition.dx -
+                                      _inicioDx) /
+                                  _recorridoPx)
+                          .clamp(0.0, 1.0);
+                      // Háptica suave al cruzar el
+                      // ~70 % (una vez por pasada;
+                      // se rearma bajo el 60 %).
+                      if (nuevo >= 0.7 && !_aviso70) {
+                        _aviso70 = true;
+                        // 1.48 (F2S-05): al
+                        // cruzar el umbral suena
+                        // la háptica de
+                        // CONFIRMACIÓN, la del
+                        // gesto deliberado.
+                        Tacto.confirmacion();
+                      } else if (nuevo < 0.6) {
+                        _aviso70 = false;
+                      }
+                      setState(() => _progreso = nuevo);
+                    }
+                  : null,
+          onHorizontalDragEnd:
+              widget.habilitado && !_confirmando && !_exitoMostrado
+                  ? (d) {
+                      // 1.36 H-B1 (136-359): llegada
+                      // y retroceso animados.
+                      // 1.41 (pieza 9a): un flick
+                      // rápido hacia el final con un
+                      // cuarto del carril recorrido
+                      // también confirma (600 px/s:
+                      // un arrastre cuidadoso que se
+                      // suelta a mitad no llega); soltar
+                      // antes del umbral rebota con
+                      // la elástica.
+                      // 1.42 (G142): el suelo del
+                      // flick sube al 40 % del
+                      // carril (ver `_sueloFlick`):
+                      // un gesto rápido que no pasa
+                      // el suelo NO confirma, por
+                      // rápido que sea.
+                      final velocidad =
+                          d.primaryVelocity ?? 0;
+                      if (_progreso >= 0.92 ||
+                          (velocidad > 600 &&
+                              _progreso > _sueloFlick)) {
+                        _animarA(1, confirmar: true);
+                      } else {
+                        _animarA(0, rebote: true);
+                      }
+                    }
+                  : null,
+          child: Container(
+            width: alto,
+            decoration: BoxDecoration(
+              // 1.48 (F2S-07): deshabilitado, el
+              // pulgar también se atenúa — antes
+              // quedaba en naranja pleno con el
+              // carril apagado.
+              color: widget.habilitado
+                  ? AppColores.naranja
+                  : AppColores.naranja
+                      .withValues(alpha: 0.35),
+              shape: BoxShape.circle,
+            ),
+            child: _exitoMostrado
+                ? const Icon(Icons.check_rounded,
+                    color: AppColores.sobreMarca, size: 30)
+                : _confirmando
+                    // Confirmando ≠ éxito: el pulgar
+                    // muestra espera, no el ✓.
+                    ? const SizedBox(
+                        width: 26,
+                        height: 26,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2.5,
+                          color: AppColores.sobreMarca,
+                        ),
+                      )
+                    : const Icon(
+                        Icons.chevron_right_rounded,
+                        color: AppColores.sobreMarca,
+                        size: 30),
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     const alto = _altoCarril;
@@ -635,181 +821,9 @@ class _DeslizarConfirmarState extends State<DeslizarConfirmar>
               // Transform.scaleX (sin layout: 60 fps). Al
               // confirmar se asienta casi pleno: la barra
               // ya es su estado de éxito.
-              if (widget.habilitado)
-                Positioned.fill(
-                  child: ClipRRect(
-                    borderRadius: BorderRadius.circular(alto / 2),
-                    child: Transform(
-                      alignment: Alignment.centerLeft,
-                      transform: Matrix4.identity()
-                        ..scaleByDouble(
-                            _progreso.clamp(0.0, 1.0), 1, 1, 1),
-                      child: ColoredBox(
-                        color: AppColores.naranja.withValues(
-                            alpha: _exitoMostrado ? 0.9 : 0.35),
-                      ),
-                    ),
-                  ),
-                ),
-              Center(
-                // 1.37 (137-06 · G-13): el rótulo va acotado —
-                // una línea, encogido si no cabe. Sin acotar,
-                // un texto largo o la escala grande del
-                // sistema desbordaba el carril de 56 dp.
-                // 1.41 (pieza 9a): el rótulo se funde con el
-                // avance (opacidad) para que el relleno
-                // respire; confirmado vuelve a pleno con su
-                // texto de «confirmando».
-                child: Opacity(
-                  // 1.48 (F2S-05): el rótulo ya NO se funde
-                  // a invisible en el tramo crítico (antes
-                  // desaparecía desde ~67 % del arrastre,
-                  // cuando el gesto exige ~92 %): conserva
-                  // un suelo legible de 0,4 y vuelve a pleno
-                  // al entrar en «confirmando».
-                  opacity: (_confirmando || _exitoMostrado)
-                      ? 1
-                      : (1 - _progreso * 0.6).clamp(0.4, 1.0),
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(
-                        horizontal: AppEspacio.md),
-                    // 1.48 (F2S-05): sin FittedBox scaleDown
-                    // — el rótulo no se encoge con la fuente
-                    // grande; si no cabe, elide al final.
-                    child: Text(
-                      (_confirmando || _exitoMostrado)
-                          ? widget.textoConfirmando
-                          : widget.texto,
-                      maxLines: 1,
-                      softWrap: false,
-                      overflow: TextOverflow.ellipsis,
-                      style: AppTexto.etiqueta.copyWith(
-                        fontWeight: FontWeight.w700,
-                        color: widget.habilitado
-                            ? null
-                            : AppColores.textoSecundario(context),
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-              Positioned(
-                left: 0,
-                top: 0,
-                bottom: 0,
-                child: Transform.translate(
-                  offset:
-                      Offset(_progreso.clamp(0.0, 1.0) * recorrido, 0),
-                  child: GestureDetector(
-                    key: const ValueKey('deslizar-pulgar'),
-                    onHorizontalDragStart:
-                        widget.habilitado && !_confirmando && !_exitoMostrado
-                            ? (d) {
-                                _anim.stop();
-                                // La medida exacta antes
-                                // de anclar el arrastre
-                                // absoluto (pieza 9c).
-                                _medir();
-                                _inicioDx = d.globalPosition.dx;
-                                _inicioProgreso = _progreso;
-                                _aviso70 = _progreso >= 0.7;
-                              }
-                            : null,
-                    onHorizontalDragUpdate:
-                        widget.habilitado && !_confirmando && !_exitoMostrado
-                            ? (d) {
-                                // 1.41 (pieza 9a): posición
-                                // ABSOLUTA del arrastre — el
-                                // pulgar va exactamente donde
-                                // va el dedo (1:1), no por
-                                // suma de deltas.
-                                final nuevo = (_inicioProgreso +
-                                        (d.globalPosition.dx -
-                                                _inicioDx) /
-                                            _recorridoPx)
-                                    .clamp(0.0, 1.0);
-                                // Háptica suave al cruzar el
-                                // ~70 % (una vez por pasada;
-                                // se rearma bajo el 60 %).
-                                if (nuevo >= 0.7 && !_aviso70) {
-                                  _aviso70 = true;
-                                  // 1.48 (F2S-05): al
-                                  // cruzar el umbral suena
-                                  // la háptica de
-                                  // CONFIRMACIÓN, la del
-                                  // gesto deliberado.
-                                  Tacto.confirmacion();
-                                } else if (nuevo < 0.6) {
-                                  _aviso70 = false;
-                                }
-                                setState(() => _progreso = nuevo);
-                              }
-                            : null,
-                    onHorizontalDragEnd:
-                        widget.habilitado && !_confirmando && !_exitoMostrado
-                            ? (d) {
-                                // 1.36 H-B1 (136-359): llegada
-                                // y retroceso animados.
-                                // 1.41 (pieza 9a): un flick
-                                // rápido hacia el final con un
-                                // cuarto del carril recorrido
-                                // también confirma (600 px/s:
-                                // un arrastre cuidadoso que se
-                                // suelta a mitad no llega); soltar
-                                // antes del umbral rebota con
-                                // la elástica.
-                                // 1.42 (G142): el suelo del
-                                // flick sube al 40 % del
-                                // carril (ver `_sueloFlick`):
-                                // un gesto rápido que no pasa
-                                // el suelo NO confirma, por
-                                // rápido que sea.
-                                final velocidad =
-                                    d.primaryVelocity ?? 0;
-                                if (_progreso >= 0.92 ||
-                                    (velocidad > 600 &&
-                                        _progreso > _sueloFlick)) {
-                                  _animarA(1, confirmar: true);
-                                } else {
-                                  _animarA(0, rebote: true);
-                                }
-                              }
-                            : null,
-                    child: Container(
-                      width: alto,
-                      decoration: BoxDecoration(
-                        // 1.48 (F2S-07): deshabilitado, el
-                        // pulgar también se atenúa — antes
-                        // quedaba en naranja pleno con el
-                        // carril apagado.
-                        color: widget.habilitado
-                            ? AppColores.naranja
-                            : AppColores.naranja
-                                .withValues(alpha: 0.35),
-                        shape: BoxShape.circle,
-                      ),
-                      child: _exitoMostrado
-                          ? const Icon(Icons.check_rounded,
-                              color: AppColores.sobreMarca, size: 30)
-                          : _confirmando
-                              // Confirmando ≠ éxito: el pulgar
-                              // muestra espera, no el ✓.
-                              ? const SizedBox(
-                                  width: 26,
-                                  height: 26,
-                                  child: CircularProgressIndicator(
-                                    strokeWidth: 2.5,
-                                    color: AppColores.sobreMarca,
-                                  ),
-                                )
-                              : const Icon(
-                                  Icons.chevron_right_rounded,
-                                  color: AppColores.sobreMarca,
-                                  size: 30),
-                    ),
-                  ),
-                ),
-              ),
+              if (widget.habilitado) _rellenoCarril(alto),
+              _rotuloCarril(),
+              _pulgarCarril(alto, recorrido),
             ],
           ),
           ),
