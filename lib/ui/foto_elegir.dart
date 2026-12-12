@@ -25,6 +25,7 @@
 ///   justo lo que produce `already_active`).
 library;
 
+import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -64,6 +65,12 @@ bool get elegirFotoEnCurso => _elegirFotoEnCurso;
 
 const _kFotoCtxFlujo = 'foto_ctx_flujo_v1';
 const _kFotoCtxEntidad = 'foto_ctx_entidad_v1';
+// 1.50 (A6b-32): clave ÚNICA del contexto (JSON con flujo y
+// entidad): una sola escritura atómica en vez de dos claves
+// que podían quedar a medias si el proceso moría entre
+// ambas. Las claves legadas se leen como respaldo y se
+// borran al limpiar.
+const _kFotoCtxUnico = 'foto_ctx_unico_v2';
 
 /// El contexto de una petición de foto en curso: QUÉ flujo
 /// la pidió y para QUÉ entidad. Se persiste ANTES de abrir
@@ -88,12 +95,19 @@ Future<void> registrarContextoFoto({
 }) async {
   try {
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(_kFotoCtxFlujo, flujo);
-    if (entidadId == null || entidadId.isEmpty) {
-      await prefs.remove(_kFotoCtxEntidad);
-    } else {
-      await prefs.setString(_kFotoCtxEntidad, entidadId);
-    }
+    // 1.50 (A6b-32): UNA sola escritura con todo el contexto.
+    await prefs.setString(
+        _kFotoCtxUnico,
+        jsonEncode({
+          'flujo': flujo,
+          'entidad': (entidadId == null || entidadId.isEmpty)
+              ? null
+              : entidadId,
+        }));
+    // Las claves legadas ya no mandan: fuera para que una
+    // lectura vieja no resucite un contexto anterior.
+    await prefs.remove(_kFotoCtxFlujo);
+    await prefs.remove(_kFotoCtxEntidad);
   } catch (e) {
     AppLog.aviso('foto_elegir', 'contexto_registrar_fallo', d: '$e');
   }
@@ -104,6 +118,25 @@ Future<void> registrarContextoFoto({
 Future<ContextoFotoPendiente?> leerContextoFoto() async {
   try {
     final prefs = await SharedPreferences.getInstance();
+    // 1.50 (A6b-32): primero la clave única; las legadas
+    // solo como respaldo de contextos escritos por versiones
+    // anteriores.
+    final unico = prefs.getString(_kFotoCtxUnico);
+    if (unico != null && unico.isNotEmpty) {
+      try {
+        final m = jsonDecode(unico) as Map<String, dynamic>;
+        final flujo = ('${m['flujo'] ?? ''}').trim();
+        if (flujo.isEmpty) return null;
+        final entidad = m['entidad'] as String?;
+        return ContextoFotoPendiente(
+          flujo: flujo,
+          entidadId:
+              (entidad == null || entidad.isEmpty) ? null : entidad,
+        );
+      } catch (_) {
+        // JSON corrupto: se cae a las claves legadas.
+      }
+    }
     final flujo = (prefs.getString(_kFotoCtxFlujo) ?? '').trim();
     if (flujo.isEmpty) return null;
     final entidad = prefs.getString(_kFotoCtxEntidad);
@@ -120,6 +153,7 @@ Future<ContextoFotoPendiente?> leerContextoFoto() async {
 Future<void> limpiarContextoFoto() async {
   try {
     final prefs = await SharedPreferences.getInstance();
+    await prefs.remove(_kFotoCtxUnico);
     await prefs.remove(_kFotoCtxFlujo);
     await prefs.remove(_kFotoCtxEntidad);
   } catch (_) {}
@@ -227,12 +261,15 @@ Future<File?> elegirFotoEditada(
       entidadIdFoto: entidadIdFoto,
     );
   } finally {
-    _elegirFotoEnCurso = false;
+    // 1.50 (A6b-32): el contexto se limpia ANTES de soltar
+    // la guarda — al revés, otro flujo podía registrar el
+    // suyo en la ventana y esta limpieza lo borraba.
+    if (flujoFoto != null) await limpiarContextoFoto();
     // El flujo terminó con el proceso VIVO: el contexto
     // ya no hace falta. Si el proceso hubiera muerto a
     // mitad, este finally no corre y el contexto sobrevive
     // para el gancho de rehidratación.
-    if (flujoFoto != null) await limpiarContextoFoto();
+    _elegirFotoEnCurso = false;
   }
 }
 
@@ -414,11 +451,12 @@ Future<XFile?> elegirFotoSegura(
       return null;
     }
   } finally {
-    _elegirFotoEnCurso = false;
+    // 1.50 (A6b-32): limpiar ANTES de soltar la guarda.
+    if (flujoFoto != null) await limpiarContextoFoto();
     // Con el proceso vivo, el contexto de la petición ya
     // no hace falta (si hubiera muerto a mitad, este
     // finally no corre y lo recoge el gancho).
-    if (flujoFoto != null) await limpiarContextoFoto();
+    _elegirFotoEnCurso = false;
   }
 }
 
