@@ -67,6 +67,10 @@ void mostrarAvisoLiquidacionConDeshacer(
     duracion: kDuracionVisualDeshacer,
     accion: 'Deshacer',
     alAccion: () async {
+      // 1.50 (A5c-19): las acciones ya no van sin captura —
+      // un fallo al deshacer/recuperar se registra y se
+      // dice, no se traga en la barra de aviso.
+      try {
       final ok = await deshacerLiquidacion(liqId);
       if (ok) {
         await alDeshacer();
@@ -83,6 +87,21 @@ void mostrarAvisoLiquidacionConDeshacer(
           duracion: kDuracionVisualDeshacer,
           accion: 'Recuperar',
           alAccion: () async {
+            try {
+            // 1.50 (A5c-19): la foto global debe ser de
+            // ESTA liquidación — si otra reversión la
+            // sustituyó antes de tocar «Recuperar», no se
+            // restaura una liquidación ajena.
+            final uuidFoto = await _uuidFotoOpDeshecha();
+            if (uuidFoto != liqId) {
+              mostrarSnackEnMessenger(
+                messenger,
+                'Esa liquidación ya no es la última deshecha: '
+                'no se recuperó nada para no restaurar otra.',
+                significado: SignificadoChip.error,
+              );
+              return;
+            }
             final r = await restaurarUltimaOpDeshecha();
             if (r.ok) {
               mostrarSnackEnMessenger(
@@ -95,6 +114,15 @@ void mostrarAvisoLiquidacionConDeshacer(
                 significado: SignificadoChip.error,
               );
             }
+            } catch (e) {
+              AppLog.error('ui', 'recuperar_liquidacion_fallo',
+                  d: '$e');
+              mostrarSnackEnMessenger(
+                messenger,
+                'No se pudo recuperar la liquidación.',
+                significado: SignificadoChip.error,
+              );
+            }
           },
         );
       } else {
@@ -104,8 +132,34 @@ void mostrarAvisoLiquidacionConDeshacer(
           significado: SignificadoChip.error,
         );
       }
+      } catch (e) {
+        AppLog.error('ui', 'deshacer_liquidacion_fallo', d: '$e');
+        mostrarSnackEnMessenger(
+          messenger,
+          'No se pudo deshacer la liquidación.',
+          significado: SignificadoChip.error,
+        );
+      }
     },
   );
+}
+
+/// 1.50 (A5c-19): el uuid de la op de la foto global de
+/// deshecha (null si no hay foto legible): la recuperación
+/// de una liquidación solo procede si la foto ES de ella.
+Future<String?> _uuidFotoOpDeshecha() async {
+  try {
+    final crudo =
+        await LocalDb.instance.getMeta(kMetaUltimaOpDeshecha);
+    if (crudo == null || crudo.isEmpty) return null;
+    final snap = jsonDecode(crudo) as Map<String, dynamic>;
+    final fila = snap['fila'];
+    if (fila is! Map) return null;
+    final uuid = '${fila['op_uuid'] ?? ''}'.trim();
+    return uuid.isEmpty ? null : uuid;
+  } catch (_) {
+    return null;
+  }
 }
 
 /// El objetivo nombrado de la foto de op deshecha, si la
