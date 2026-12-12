@@ -50,6 +50,22 @@ bool tipoCustomListoParaGuardar({
 }) =>
     haySeleccion && dias > 0 && monto > 0;
 
+/// 1.49 (A6d-15): el mapa de precios de REFERENCIA de la
+/// inscripcion (solo pintura mientras cargan los vigentes;
+/// el cobro real pasa por _precios, sin literales), UNA
+/// sola definicion — antes escrito dos veces en los dos
+/// FutureBuilder de la pantalla.
+const Map<String, double> kPreciosReferenciaInscripcion = {
+  'mensual': 2000.0,
+  'semanal': 600.0,
+  'quincenal': 1200.0,
+  'transfer': 2500.0,
+};
+
+/// 1.49 (A6d-15): el filtro de no-digitos del carnet, una
+/// sola instancia (antes RegExp nuevo por llamada).
+final RegExp reNoDigitosInscripcion = RegExp(r'[^0-9]');
+
 class InscribirScreen extends StatefulWidget {
   /// v1.5.0 (Bloque G): conversión de un invitado — la pantalla se
   /// abre pre-llenada desde la bandeja de Invitados y la op
@@ -350,7 +366,7 @@ class _InscribirScreenState extends State<InscribirScreen> {
     // que el guardado. Y un error de carnet ya fijado se
     // limpia en vivo cuando el carnet queda válido (o
     // vacío), no solo al reintentar el guardado.
-    final digitos = _carnet.text.replaceAll(RegExp(r'[^0-9]'), '');
+    final digitos = _carnet.text.replaceAll(reNoDigitosInscripcion, '');
     final esMenorVal = esMenor(digitos);
     final fechaInvalida = carnetFechaInvalida(digitos);
     final pareceTel = carnetPareceTelefono(digitos,
@@ -506,13 +522,7 @@ class _InscribirScreenState extends State<InscribirScreen> {
     return FutureBuilder<Map<String, double>>(
       future: _preciosFut,
       builder: (ctx, snap) {
-        final pr = snap.data ??
-            const {
-              'mensual': 2000.0,
-              'semanal': 600.0,
-              'quincenal': 1200.0,
-              'transfer': 2500.0,
-            };
+        final pr = snap.data ?? kPreciosReferenciaInscripcion;
         final dias = _diasPeriodo();
         // 1.35 (CAMPO-8): el vencimiento corre desde la
         // fecha de inicio efectiva (hoy salvo excepción
@@ -689,7 +699,7 @@ class _InscribirScreenState extends State<InscribirScreen> {
     // esa función ya hacía por dentro. El FORMATO no se
     // comprueba: nunca bloquea una inscripción (1.37.1,
     // rectificación de Jc 2026-11-20; ver validarCarnet).
-    final carnet = _carnet.text.replaceAll(RegExp(r'[^0-9]'), '');
+    final carnet = _carnet.text.replaceAll(reNoDigitosInscripcion, '');
     // Argón lote 4 MEDIO: la fecha inválida solo avisaba en la UI y
     // pasaba en silencio. Decisión de Jc 2026-10-22: NO bloquear
     // (un tecleo invertido no puede impedir inscribir); se pide
@@ -766,7 +776,9 @@ class _InscribirScreenState extends State<InscribirScreen> {
         carnet: carnet.isEmpty ? null : carnet,
         telefono: tel.isEmpty ? null : tel,
         incluirNoActivos: true);
-    final carnetDigitos = carnet.replaceAll(RegExp(r'[^0-9]'), '');
+    // A6d-15: el carnet ya viene limpio de no-digitos de
+    // arriba: re-sanitizarlo era un paseo identico.
+    final carnetDigitos = carnet;
     final carnetDuplicado =
         carnetBloqueaInscripcion(carnetDigitos, dups);
     if (carnetDuplicado && mounted) {
@@ -1677,17 +1689,11 @@ class _InscribirScreenState extends State<InscribirScreen> {
                           Map<String, double>>(
                         future: _preciosFut,
                         builder: (ctx, snap) {
+                          // A6d-15: el mapa de respaldo es el
+                          // compartido (trae 'transfer', como
+                          // pedia Argón #7A-2).
                           final pr = snap.data ??
-                              {
-                                'mensual': 2000.0,
-                                'semanal': 600.0,
-                                'quincenal': 1200.0,
-                                // Argón #7A-2: el mapa de respaldo debe
-                                // traer 'transfer' o el chip de
-                                // transferencia rompe el primer frame
-                                // con pr['transfer']!.
-                                'transfer': 2500.0,
-                              };
+                              kPreciosReferenciaInscripcion;
                           // 1.36 H-B2 (136-694): si los
                           // precios no cargaron, se DICE (las
                           // etiquetas salen de los de
