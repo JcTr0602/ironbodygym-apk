@@ -28,6 +28,6 @@ void main() {
       'hasta': '2026-11-10',
     });
     expect(mala.desde, isNull);
-    expect(mala.hasta, DateTime.utc(2026, 11, 10));
+    expect(mala.hasta, DateTime(2026, 11, 10));
   });
 }

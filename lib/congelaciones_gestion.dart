@@ -64,8 +64,12 @@ DateTime? _fecha(Object? v) {
   if (v == null) return null;
   // 1.50 (A3b-32): validación de calendario real
   // (fechaIsoEstricta) — el tryParse a secas convertía
-  // 2026-02-31 en 3 de marzo.
-  return fechaIsoEstricta('$v');
+  // 2026-02-31 en 3 de marzo. Se construye la medianoche
+  // LOCAL de siempre (fechaIsoEstricta devuelve UTC y la
+  // igualdad de DateTime distingue la zona).
+  final f = fechaIsoEstricta('$v');
+  if (f == null) return null;
+  return DateTime(f.year, f.month, f.day);
 }
 
 class CongelacionGestion {
