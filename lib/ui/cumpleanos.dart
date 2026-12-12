@@ -85,6 +85,16 @@ class _CumpleanosScreenState extends State<CumpleanosScreen>
   /// (triestado): nadie se pinta «no regalado» y el botón de
   /// regalar queda deshabilitado hasta verificar de verdad.
   bool _falloRegalos = false;
+
+  // 1.50 (A6c-10): la pestaña del mes se carga DIFERIDA — al
+  // abrir solo se ve «Próximos 7 días» y el mes (con sus 2
+  // consultas de regalos) solo se pide en la primera visita
+  // a su pestaña. _falloRegalos es la suma de ambas mitades.
+  bool _mesPedido = false;
+  bool _falloRegalosProx = false;
+  bool _falloRegalosMes = false;
+  int _mesGen = 0;
+  String? _mesClaveCargada;
   // N141-06-03: estados de la pestaña del mes juzgados
   // con el AÑO MIRADO (_anioSel), en sets paralelos a
   // los del año en curso: mirando otro año, las tarjetas
@@ -138,6 +148,13 @@ class _CumpleanosScreenState extends State<CumpleanosScreen>
       if (_tabs.index == ultimoIndiceTabs) return;
       ultimoIndiceTabs = _tabs.index;
       if (mounted) setState(() {});
+      // 1.50 (A6c-10): primera visita a la pestaña del mes
+      // (o visita con otro mes/año elegido): se pide entonces.
+      if (_tabs.index == 1 &&
+          (!_mesPedido || _mesClaveCargada != '$_mesSel-$_anioSel')) {
+        _mesPedido = true;
+        unawaited(_cargarMes());
+      }
     });
     final hoy = ahoraHabana();
     _mesSel = hoy.month;
@@ -192,10 +209,15 @@ class _CumpleanosScreenState extends State<CumpleanosScreen>
       // 1.41 (pieza 1): la pestaña del mes mira el mes
       // ELEGIDO (el en curso por defecto), no siempre el
       // actual: cumpleanosDelMesAnio compone igual.
-      final mes = (await cumpleanosDelMesAnio(
-              mes: _mesSel, anio: _anioSel))
-          .where((c) => !esVistaProtegida(c) && !esClienteDePrueba(c))
-          .toList();
+      // 1.50 (A6c-10): SOLO si la pestaña del mes ya se pidió
+      // (primera visita): al abrir, esta mitad no corre.
+      final mes = _mesPedido
+          ? (await cumpleanosDelMesAnio(
+                  mes: _mesSel, anio: _anioSel))
+              .where(
+                  (c) => !esVistaProtegida(c) && !esClienteDePrueba(c))
+              .toList()
+          : <Map<String, dynamic>>[];
       final prefs = await SharedPreferences.getInstance();
       final felicitados = <String>{};
       for (final c in [...proximos, ...mes]) {
@@ -241,8 +263,10 @@ class _CumpleanosScreenState extends State<CumpleanosScreen>
             (c['id'] as num).toInt(): ocurrenciaIsoDe(DateTime.utc(
                 _anioSel, _mesSel, (c['_dia'] as num?)?.toInt() ?? 1)),
       };
-      final regaladosMes =
-          await _regaladosPorOcurrencia(ocurrenciasMes);
+      final regaladosMes = _mesPedido
+          ? await _regaladosPorOcurrencia(ocurrenciasMes)
+          : <int>{};
+      if (_mesPedido) _mesClaveCargada = '$_mesSel-$_anioSel';
       if (!mounted || gen != _cargaGen) return;
       if (mounted) {
         setState(() {
@@ -255,7 +279,12 @@ class _CumpleanosScreenState extends State<CumpleanosScreen>
           _regaladosAnio = regalados ?? {};
           _felicitadosMes = felicitadosMes;
           _regaladosMes = regaladosMes ?? {};
-          _falloRegalos = regalados == null || regaladosMes == null;
+          // 1.50 (A6c-10): el fallo de regalos suma las dos
+          // mitades por separado (la del mes solo cuenta si
+          // la pestaña ya se pidió).
+          _falloRegalosProx = regalados == null;
+          if (_mesPedido) _falloRegalosMes = regaladosMes == null;
+          _falloRegalos = _falloRegalosProx || _falloRegalosMes;
           _cargando = false;
         });
       }
@@ -264,6 +293,60 @@ class _CumpleanosScreenState extends State<CumpleanosScreen>
         setState(() {
           _cargando = false;
           _falloCarga = true;
+        });
+      }
+    }
+  }
+
+  /// 1.50 (A6c-10): la mitad DIFERIDA de la carga — la
+  /// pestaña del mes con sus consultas de regalos. Corre en
+  /// la primera visita a la pestaña (o al cambiar el mes
+  /// mirado con la pestaña activa); generación propia para
+  /// no invalidar la carga principal ni ser invalidada por
+  /// ella.
+  Future<void> _cargarMes() async {
+    final gen = ++_mesGen;
+    final mesSelFijado = _mesSel;
+    final anioSelFijado = _anioSel;
+    try {
+      final mes = (await cumpleanosDelMesAnio(
+              mes: mesSelFijado, anio: anioSelFijado))
+          .where((c) => !esVistaProtegida(c) && !esClienteDePrueba(c))
+          .toList();
+      final prefs = await SharedPreferences.getInstance();
+      final anioMirado = '$anioSelFijado';
+      final felicitadosMes = <String>{};
+      for (final c in mes) {
+        final id = (c['id'] as num?)?.toInt() ?? 0;
+        final clave = _claveFelicitadoDe(id, anioMirado);
+        if (prefs.getBool(clave) == true) {
+          felicitadosMes.add(clave);
+        }
+      }
+      final ocurrenciasMes = <int, String>{
+        for (final c in mes)
+          if (((c['id'] as num?)?.toInt() ?? 0) > 0)
+            (c['id'] as num).toInt(): ocurrenciaIsoDe(DateTime.utc(
+                anioSelFijado,
+                mesSelFijado,
+                (c['_dia'] as num?)?.toInt() ?? 1)),
+      };
+      final regaladosMes =
+          await _regaladosPorOcurrencia(ocurrenciasMes);
+      if (!mounted || gen != _mesGen) return;
+      setState(() {
+        _mes = mes;
+        _felicitadosMes = felicitadosMes;
+        _regaladosMes = regaladosMes ?? {};
+        _falloRegalosMes = regaladosMes == null;
+        _falloRegalos = _falloRegalosProx || _falloRegalosMes;
+        _mesClaveCargada = '$mesSelFijado-$anioSelFijado';
+      });
+    } catch (_) {
+      if (mounted && gen == _mesGen) {
+        setState(() {
+          _falloRegalosMes = true;
+          _falloRegalos = true;
         });
       }
     }
