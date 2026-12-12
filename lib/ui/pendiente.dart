@@ -37,6 +37,38 @@ import '../app_log.dart';
 /// entrenador YA cubierta por lo recogido del libro C1:
 /// la contribución completa menos el exceso que aún no
 /// tiene pagos que lo cubran. Nunca negativa. PURA.
+
+/// 1.49 (A5d-12): el BRUTO del pendiente del entrenador (la
+/// suma de sus cuatro listas: mensuales por monto, diarios
+/// por total, servicios por precio×cantidad y suplementos
+/// CUP por monto) se calculaba dos veces con el mismo código
+/// — en _cargarDatos (para el ajuste neto) y en el getter del
+/// total. Una sola función pura; mismos operandos y orden.
+double brutoPendienteEntrenador({
+  required List<Map<String, dynamic>> mensuales,
+  required List<Map<String, dynamic>> diarios,
+  required List<Map<String, dynamic>> servicios,
+  required List<Map<String, dynamic>> suplementos,
+}) {
+  double t = 0;
+  for (final p in mensuales) {
+    t += (p['monto'] as num?)?.toDouble() ?? 0;
+  }
+  for (final d in diarios) {
+    t += (d['total'] as num?)?.toDouble() ?? 0;
+  }
+  for (final s in servicios) {
+    t += ((s['precio_unitario'] as num?)?.toDouble() ?? 0) *
+        ((s['cantidad'] as num?)?.toDouble() ?? 0);
+  }
+  // Solo los suplementos CUP: los USD viven en el total USD.
+  for (final s in suplementos) {
+    if ((s['moneda'] as String? ?? 'CUP') != 'CUP') continue;
+    t += (s['monto'] as num?)?.toDouble() ?? 0;
+  }
+  return t;
+}
+
 double cubiertoLibroC1({
   required double contribucion,
   required double exceso,
@@ -549,11 +581,11 @@ class _PendienteScreenState extends State<PendienteScreen> {
       var sinAplicarPropioUsd = 0.0;
       if (tid != null) {
         try {
-          sinAplicarPropioCup =
-              (await recogidoSinAplicarPorEntrenador())[tid] ?? 0;
-          sinAplicarPropioUsd =
-              (await recogidoSinAplicarPorEntrenador(moneda: 'USD'))[tid] ??
-                  0;
+          // A5d-01: la lectura compartida del par de mapas
+          // (antes dos mapas completos para leer solo [tid]).
+          final propio = await recogidoSinAplicarDe(tid);
+          sinAplicarPropioCup = propio.cup;
+          sinAplicarPropioUsd = propio.usd;
         } catch (_) {}
       }
       // Gemini: USD separado del CUP.
@@ -562,24 +594,10 @@ class _PendienteScreenState extends State<PendienteScreen> {
       // mismo que usa su liquidación: pendienteDeltaC1) y ajuste
       // neto frente a la suma bruta de sus listas.
       final autCup = tid != null ? await pendienteDeltaC1(tid) : 0.0;
-      double bruto = 0;
-      for (final p in m) {
-        bruto += (p['monto'] as num?)?.toDouble() ?? 0;
-      }
-      for (final dd in d) {
-        bruto += (dd['total'] as num?)?.toDouble() ?? 0;
-      }
-      for (final sv in s) {
-        bruto += ((sv['precio_unitario'] as num?)?.toDouble() ?? 0) *
-            ((sv['cantidad'] as num?)?.toDouble() ?? 0);
-      }
-      for (final sp in sups) {
-        // 1.39 (Argón M3B-03): el bruto CUP solo suma los
-        // suplementos CUP (los USD ya viven en _totalUsd;
-        // sumarlos aquí inflaría el ajuste neto CUP).
-        if ((sp['moneda'] as String? ?? 'CUP') != 'CUP') continue;
-        bruto += (sp['monto'] as num?)?.toDouble() ?? 0;
-      }
+      // A5d-12: el bruto sale de la función pura compartida
+      // (la misma que usa el getter _totalEntrenador).
+      final bruto = brutoPendienteEntrenador(
+          mensuales: m, diarios: d, servicios: s, suplementos: sups);
       final ajusteCup = bruto - autCup;
       if (mounted) {
         setState(() {
@@ -599,27 +617,12 @@ class _PendienteScreenState extends State<PendienteScreen> {
     }
   }
 
-  double get _totalEntrenador {
-    double t = 0;
-    for (final p in _mens) {
-      t += (p['monto'] as num?)?.toDouble() ?? 0;
-    }
-    for (final d in _diarios) {
-      t += (d['total'] as num?)?.toDouble() ?? 0;
-    }
-    for (final s in _servicios) {
-      t += ((s['precio_unitario'] as num?)?.toDouble() ?? 0) *
-          ((s['cantidad'] as num?)?.toDouble() ?? 0);
-    }
-    // Ronda 17 M4-H2: suplementos en efectivo en CUP.
-    // 1.39 (Argón M3B-03): solo los CUP — este total es
-    // CUP; los USD viven en _totalUsd (pendienteEntregaUsd).
-    for (final s in _suplementos) {
-      if ((s['moneda'] as String? ?? 'CUP') != 'CUP') continue;
-      t += (s['monto'] as num?)?.toDouble() ?? 0;
-    }
-    return t;
-  }
+  // A5d-12: el total del entrenador es el bruto compartido.
+  double get _totalEntrenador => brutoPendienteEntrenador(
+      mensuales: _mens,
+      diarios: _diarios,
+      servicios: _servicios,
+      suplementos: _suplementos);
 
   double get _totalDueno {
     double t = 0;
@@ -676,20 +679,14 @@ class _PendienteScreenState extends State<PendienteScreen> {
     // se confirma aquí; se redirige a Arqueo, donde la liquidación
     // sí los descuenta. Sin esto, confirmar 1000 con 400 de
     // adelanto dejaba un descuadre de 400.
+    // 1.49 (A5d-11): la guarda H11 es la COMPARTIDA
+    // (_redirigirArqueoSiBloqueado, la que ya usaban los demás
+    // flujos): esta copia en línea era la única que no la
+    // usaba y podía divergir de la regla.
     final tidBloqueo = int.tryParse(trainerTelegramId);
-    if (tidBloqueo != null) {
-      final adelantos = await adelantosEnPendiente(tidBloqueo);
-      double restoC1 = 0;
-      for (final e in await historialEntregasC1(tidBloqueo)) {
-        restoC1 += (e['resto_sin_ids'] as num?)?.toDouble() ?? 0;
-      }
-      if (adelantos > 0.01 || restoC1.abs() > 0.01) {
-        if (!mounted) return;
-        mostrarSnack(context, 'Este entrenador tiene adelantos o entregas parciales sin liquidar: liquida desde Arqueo para no dejar descuadres.', significado: SignificadoChip.alerta);
-        Navigator.push(context,
-            RutaIron(builder: (_) => const ArqueoScreen()));
-        return;
-      }
+    if (tidBloqueo != null &&
+        await _redirigirArqueoSiBloqueado(tidBloqueo)) {
+      return;
     }
     // (M2-A A2) la foto de pantalla puede estar vieja: otro
     // flujo (una liquidación, una entrega por el bot) pudo
@@ -767,15 +764,16 @@ class _PendienteScreenState extends State<PendienteScreen> {
         ? 'CUP'
         : dia.pagos.first.moneda;
     final total = dia.totalPorMoneda(moneda);
-    // Verificación: todos los pagos del día deben ser de la misma moneda.
-    final mixto =
-        dia.pagos.any((p) => p.moneda != moneda);
-    // Argón B2: si es mixto, mostrar ambos totales.
+    // El total CUP del día: lo usa el descuento optimista del
+    // autoritativo más abajo (con la guarda de arriba, aquí
+    // moneda siempre es CUP y coincide con `total`).
     final totalCup = dia.totalPorMoneda('CUP');
-    final totalUsd = dia.totalPorMoneda('USD');
-    final textoMontos = mixto
-        ? '${fmtMonto(totalCup)} CUP + ${fmtMonto(totalUsd)} USD'
-        : '${fmtMonto(total)} $moneda';
+    // 1.49 (A5d-13): la rama «mixta» era inalcanzable — la
+    // guarda de arriba ya redirige al Arqueo si CUALQUIER pago
+    // del día no es CUP, así que aquí todos son de `moneda`
+    // (la mezcla se liquida en Arqueo, nunca mixto). Fuera el
+    // código muerto y su aviso de mezcla.
+    final textoMontos = '${fmtMonto(total)} $moneda';
     // P-GES-20 (1.48): los ids de ADELANTOS se derivan ANTES del
     // diálogo y quedan congelados para la op (antes se releían
     // tras confirmar, fuera del total confirmado).
@@ -790,8 +788,7 @@ class _PendienteScreenState extends State<PendienteScreen> {
         title: Text('Confirmar recibido de $nombre'),
         content: Text(
             '¿Confirmas que recibiste $textoMontos de $nombre?\n\n'
-            '$etiqueta'
-            '${mixto ? '\n\n⚠️ Este grupo mezcla monedas.' : ''}'),
+            '$etiqueta'),
         actions: [
           TextButton(
               onPressed: () => Navigator.pop(ctx, false),
@@ -1504,10 +1501,11 @@ class _PendienteScreenState extends State<PendienteScreen> {
     }
     final haySupUsd = _suplementos
         .any((s) => (s['moneda'] as String? ?? 'CUP') == 'USD');
-    return ListView(
-      padding:
-          const EdgeInsets.symmetric(horizontal: AppEspacio.lg),
-      children: [
+    // 1.49 (A5d-04): la lista del entrenador se construye
+    // PEREZOSA (ListView.builder, como la rama del dueño):
+    // antes todas las tarjetas y filas nacían en el primer
+    // frame. Las secciones y su orden son los mismos.
+    final secciones = <Widget>[
         if (_mens.isNotEmpty)
           _tarjetaConceptoPendiente(
             titulo: 'Mensualidades en efectivo',
@@ -1623,10 +1621,14 @@ class _PendienteScreenState extends State<PendienteScreen> {
                 ),
             ],
           ),
-      ],
+    ];
+    return ListView.builder(
+      padding:
+          const EdgeInsets.symmetric(horizontal: AppEspacio.lg),
+      itemCount: secciones.length,
+      itemBuilder: (_, i) => secciones[i],
     );
   }
-
   /// 1.37 (H4): registrar la recogida de ESTE entrenador
   /// desde su tarjeta. El pendiente que prellena el diálogo
   /// es el delta C1 vigente (ya descuenta el libro).
@@ -1649,11 +1651,10 @@ class _PendienteScreenState extends State<PendienteScreen> {
       // dos monedas — la vía del roster ya la traía y el
       // diálogo la enseña por moneda al cambiar el
       // selector.
-      final sinAplicar =
-          (await recogidoSinAplicarPorEntrenador())[tid] ?? 0;
-      final sinAplicarUsd =
-          (await recogidoSinAplicarPorEntrenador(moneda: 'USD'))[tid] ??
-              0;
+      // A5d-01: la lectura compartida del par de mapas.
+      final sinAplicarPar = await recogidoSinAplicarDe(tid);
+      final sinAplicar = sinAplicarPar.cup;
+      final sinAplicarUsd = sinAplicarPar.usd;
       if (!mounted) return;
       final ok = await mostrarRegistrarRecogida(context,
           trainerId: tid,
@@ -1775,6 +1776,30 @@ class _PendienteScreenState extends State<PendienteScreen> {
         ],
       );
     }
+    // 1.49 (A5d-03): los netos por entrenador y el total
+    // general se calculan UNA vez antes del builder (antes
+    // netoCupDe y el fold corrían por CADA tarjeta dentro
+    // del itemBuilder).
+    // (M2-BC C3) porción del total CUP a recoger que le
+    // corresponde a este entrenador.
+    // 1.39 (G-A-17): la porción se calcula sobre el NETO
+    // (listado + arrastre − cubierto C1), como la cifra
+    // que la tarjeta pinta — antes salía del bruto y la
+    // barra no casaba con el total anunciado.
+    double netoCupDe(EntrenadorPendiente e) => netoPendienteEntrenador(
+          listado: e.totalPorMoneda('CUP'),
+          arrastre: _arrastresCup[e.trainerTelegramId] ?? 0,
+          contribucion: _contribucionCup[e.trainerTelegramId] ?? 0,
+          exceso: _excesosCup[e.trainerTelegramId] ?? 0,
+          // 1.39 (Argón M3B-01): la porción también
+          // sale del neto CON adelantos.
+          adelantos: _adelantosCup[e.trainerTelegramId] ?? 0,
+        );
+    final netosCup = [
+      for (final e in _entrenadores) netoCupDe(e),
+    ];
+    final totalGeneral =
+        netosCup.fold<double>(0, (s, n) => s + n);
     return ListView.builder(
       padding:
           const EdgeInsets.symmetric(horizontal: AppEspacio.lg, vertical: AppEspacio.xs),
@@ -1782,26 +1807,7 @@ class _PendienteScreenState extends State<PendienteScreen> {
       itemCount: _entrenadores.length + 1,
       itemBuilder: (ctx, i) {
         if (i == _entrenadores.length) return _entradaRecogida();
-        // (M2-BC C3) porción del total CUP a recoger que le
-        // corresponde a este entrenador.
-        // 1.39 (G-A-17): la porción se calcula sobre el NETO
-        // (listado + arrastre − cubierto C1), como la cifra
-        // que la tarjeta pinta — antes salía del bruto y la
-        // barra no casaba con el total anunciado.
-        double netoCupDe(EntrenadorPendiente e) =>
-            netoPendienteEntrenador(
-              listado: e.totalPorMoneda('CUP'),
-              arrastre: _arrastresCup[e.trainerTelegramId] ?? 0,
-              contribucion:
-                  _contribucionCup[e.trainerTelegramId] ?? 0,
-              exceso: _excesosCup[e.trainerTelegramId] ?? 0,
-              // 1.39 (Argón M3B-01): la porción también
-              // sale del neto CON adelantos.
-              adelantos: _adelantosCup[e.trainerTelegramId] ?? 0,
-            );
-        final totalGeneral =
-            _entrenadores.fold<double>(0, (s, e) => s + netoCupDe(e));
-        final mio = netoCupDe(_entrenadores[i]);
+        final mio = netosCup[i];
         return _EntrenadorCard(
         entrenador: _entrenadores[i],
         porcion: totalGeneral > 0 ? mio / totalGeneral : 0,
