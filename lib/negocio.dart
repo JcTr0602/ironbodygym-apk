@@ -8710,7 +8710,11 @@ Future<List<Map<String, dynamic>>> pagosPendientesDetalle(
       'creada_en': p['creada_en'] ?? p['fecha'],
       'tipo': 'mensual',
       'descripcion': 'Mensualidad',
-      'entrenador_nombre':
+      // 1.50 (A3b-33): nombre CANÓNICO por tid (nombresPorTid,
+      // como ya hacían los servicios) — el registrado_por
+      // crudo dejaba que una fila vieja sobrescribiera el
+      // nombre del grupo en procesarPendientes.
+      'entrenador_nombre': nombresPorTid[tid] ??
           '${p['registrado_por'] ?? 'Entrenador $tid'}',
       'trainer_telegram_id': tid,
     });
@@ -8735,7 +8739,8 @@ Future<List<Map<String, dynamic>>> pagosPendientesDetalle(
       'creada_en': d['fecha'],
       'tipo': 'diario',
       'descripcion': 'Pago diario',
-      'entrenador_nombre':
+      // 1.50 (A3b-33): nombre canónico por tid, como arriba.
+      'entrenador_nombre': nombresPorTid[tid] ??
           '${d['registrado_por_nombre'] ?? 'Entrenador $tid'}',
       'trainer_telegram_id': tid,
     });
@@ -8768,7 +8773,8 @@ Future<List<Map<String, dynamic>>> pagosPendientesDetalle(
       'creada_en': s['creada_en'] ?? s['fecha'],
       'tipo': 'suplemento',
       'descripcion': 'Venta suplemento: ${s['suplemento_nombre'] ?? ''}',
-      'entrenador_nombre':
+      // 1.50 (A3b-33): nombre canónico por tid, como arriba.
+      'entrenador_nombre': nombresPorTid[tid] ??
           '${s['registrado_por_nombre'] ?? 'Entrenador $tid'}',
       'trainer_telegram_id': tid,
     });
