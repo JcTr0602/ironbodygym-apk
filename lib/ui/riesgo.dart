@@ -221,6 +221,10 @@ class _RiesgoScreenState extends State<RiesgoScreen> {
               titulo: 'Solo el dueño',
               subtitulo: 'Solo el dueño ve esta pantalla.'));
     }
+    // A10-01·o: los visibles se calculan UNA vez por build
+    // (antes el getter re-filtraba y re-ordenaba en el
+    // isEmpty, en el itemCount y en cada fila).
+    final visibles = _visibles;
     return Scaffold(
       appBar: appBarIron(
         context,
@@ -318,7 +322,7 @@ class _RiesgoScreenState extends State<RiesgoScreen> {
                           onAccion: () =>
                               Navigator.of(context).maybePop(),
                         )
-                      : _visibles.isEmpty
+                      : visibles.isEmpty
                           ? EstadoVacio(
                               icono: Icons.search_off_rounded,
                               titulo: 'Sin resultados',
@@ -337,9 +341,9 @@ class _RiesgoScreenState extends State<RiesgoScreen> {
                             padding: const EdgeInsets.symmetric(
                                 horizontal: AppEspacio.md,
                                 vertical: AppEspacio.sm),
-                            itemCount: _visibles.length,
+                            itemCount: visibles.length,
                             itemBuilder: (ctx, i) {
-                              final r = _visibles[i];
+                              final r = visibles[i];
                               return Padding(
                                 padding: const EdgeInsets.only(
                                     bottom: AppEspacio.sm),
