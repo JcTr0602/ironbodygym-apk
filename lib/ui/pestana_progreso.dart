@@ -812,7 +812,16 @@ class _PestanaProgresoState extends State<PestanaProgreso> {
     final musloStr = valores.muslo;
     final notasStr = valores.notas;
 
+    // 1.49 (A6c-15): cada campo se parsea UNA vez (antes
+    // _parseNum se repetia en el mapa de validacion y otra
+    // vez al armar los parametros de la RPC). El dialogo
+    // ya valido peso y rangos dentro (136-567), asi que la
+    // guarda de peso de aqui queda como red defensiva del
+    // flujo, no como validacion principal.
     final peso = _parseNum(pesoStr);
+    final cintura = _parseNum(cinturaStr);
+    final brazo = _parseNum(brazoStr);
+    final muslo = _parseNum(musloStr);
     if (peso == null) {
       if (mounted) {
         mostrarSnack(context, 'El peso es requerido', significado: SignificadoChip.alerta);
@@ -826,10 +835,9 @@ class _PestanaProgresoState extends State<PestanaProgreso> {
     // servidor y reventaban allí (o quedaban guardados).
     final medidasForm = <String, double>{
       'peso_kg': peso,
-      if (_parseNum(cinturaStr) != null)
-        'cintura_cm': _parseNum(cinturaStr)!,
-      if (_parseNum(brazoStr) != null) 'brazo_cm': _parseNum(brazoStr)!,
-      if (_parseNum(musloStr) != null) 'muslo_cm': _parseNum(musloStr)!,
+      if (cintura != null) 'cintura_cm': cintura,
+      if (brazo != null) 'brazo_cm': brazo,
+      if (muslo != null) 'muslo_cm': muslo,
     };
     final errorRango = validarMedicion(medidasForm);
     if (errorRango != null) {
@@ -907,10 +915,10 @@ class _PestanaProgresoState extends State<PestanaProgreso> {
         // valores previos; al crear van en null (igual que antes).
         'p_grasa_pct': existente?.grasaPct,
         'p_pecho_cm': existente?.pechoCm,
-        'p_cintura_cm': _parseNum(cinturaStr),
+        'p_cintura_cm': cintura,
         'p_cadera_cm': existente?.caderaCm,
-        'p_brazo_cm': _parseNum(brazoStr),
-        'p_muslo_cm': _parseNum(musloStr),
+        'p_brazo_cm': brazo,
+        'p_muslo_cm': muslo,
         'p_notas': notasStr.trim().isEmpty ? null : notasStr.trim(),
         // 1.32 (H-RPC-2): SOLO el id numérico de servidor
         // (idServidor), null al crear. El UUID de la vía de
