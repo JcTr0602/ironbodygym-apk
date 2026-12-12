@@ -2125,8 +2125,17 @@ Future<CuentasCascada> cuentasCascadaSuplemento(int suplementoId) async {
 /// PURO (1.30, Oleada 4, §5.3 punto 2): la frase de cuentas de
 /// la confirmación, en lenguaje llano. Sin nada que se vaya,
 /// cadena vacía.
-String textoCuentasCascada(CuentasCascada c) {
+String textoCuentasCascada(CuentasCascada c,
+    {int stockDirecto = 0, double? valorStock}) {
   final partes = <String>[];
+  // 1.49 DIN2-4-21 (b): el stock DIRECTO del producto y su valor
+  // también se van al eliminar — la confirmación lo omite era
+  // justo el inventario principal.
+  if (stockDirecto > 0) {
+    partes.add('$stockDirecto '
+        '${stockDirecto == 1 ? 'unidad' : 'unidades'} en stock'
+        '${valorStock != null ? ' (valor ≈ ${valorStock.toStringAsFixed(2)})' : ''}');
+  }
   if (c.pomos > 0) {
     partes.add('${c.pomos} ${c.pomos == 1 ? 'pomo' : 'pomos'} '
         'con ${c.dosis} dosis en total');
@@ -2148,8 +2157,10 @@ String textoCuentasCascada(CuentasCascada c) {
 
 /// PURO: el mensaje completo de la confirmación de eliminar
 /// (la pregunta de siempre + las cuentas de lo que se va).
-String mensajeConfirmacionCascada(String nombre, CuentasCascada c) {
-  final cuentas = textoCuentasCascada(c);
+String mensajeConfirmacionCascada(String nombre, CuentasCascada c,
+    {int stockDirecto = 0, double? valorStock}) {
+  final cuentas =
+      textoCuentasCascada(c, stockDirecto: stockDirecto, valorStock: valorStock);
   return '¿Eliminar "$nombre" del catálogo? '
       'Esta acción no se puede deshacer.'
       '${cuentas.isEmpty ? '' : '\n\n$cuentas'}';
@@ -2298,7 +2309,12 @@ Future<void> _eliminarSuplemento(
   final ok = await DialogoApp.confirmar(
     context,
     titulo: 'Eliminar suplemento',
-    mensaje: mensajeConfirmacionCascada(nombre, cuentas),
+    mensaje: mensajeConfirmacionCascada(nombre, cuentas,
+        stockDirecto: (s['stock'] as num?)?.toInt() ?? 0,
+        valorStock: ((s['stock'] as num?)?.toInt() ?? 0) > 0
+            ? ((s['stock'] as num?)!.toDouble() *
+                (precioVisibleSuplemento(s).precio ?? 0))
+            : null),
     aceptar: 'Eliminar',
   );
   if (ok != true || !context.mounted) return;
