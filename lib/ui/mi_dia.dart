@@ -433,6 +433,16 @@ class _MiDiaScreenState extends State<MiDiaScreen> {
     // cerró caja (136-636: filtrado por el entrenador de
     // la vista cuando la vista es de un entrenador).
     var cerrados = <String>{};
+    // 1.50 (A7c-15 · ADJ-150-11 acotada): la lectura de
+    // turnos_cierre ya NO va en catch vacío — el envoltorio
+    // (_cargarDiaDetalle) marca _falloCarga solo si el error
+    // le LLEGA, y este catch lo interceptaba en silencio:
+    // un fallo dejaba `cerrados` vacío sin registro y el
+    // detalle pintaba los turnos sin su sello de cerrados
+    // como si se hubiera comprobado. Ahora: log + marca
+    // (la bandera de carga existente, aplicada en el
+    // setState de abajo).
+    var falloCierres = false;
     try {
       // 1.49 (A7c-01): solo los cierres de ESTA fecha,
       // filtrados en SQL — turnosCerradosDelDetalle
