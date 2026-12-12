@@ -2047,10 +2047,16 @@ class _HomeScreenState extends State<HomeScreen>
   Future<void> _cargarRecogidasPanel() async {
     final gen = ++_recogidasGen;
     try {
-      final opciones = await cargarOpcionesRecogida();
-      final sinCup = await recogidoSinAplicarPorEntrenador();
-      final sinUsd =
-          await recogidoSinAplicarPorEntrenador(moneda: 'USD');
+      // 1.49 (A7a-03): las tres lecturas raíz nacen a la
+      // vez y se esperan después (antes: opciones →
+      // sinCup → sinUsd en serie en cada pase).
+      final fOpciones = cargarOpcionesRecogida();
+      final fSinCup = recogidoSinAplicarPorEntrenador();
+      final fSinUsd =
+          recogidoSinAplicarPorEntrenador(moneda: 'USD');
+      final opciones = await fOpciones;
+      final sinCup = await fSinCup;
+      final sinUsd = await fSinUsd;
       // N141-03-01: las claves de los mapas que no están
       // en el roster (entrenador bloqueado o de baja con
       // exceso vivo) también tienen fila — el panel
@@ -2066,10 +2072,18 @@ class _HomeScreenState extends State<HomeScreen>
         ...opciones,
         ...await cargarOpcionesHuerfanasRecogida(huerfanos),
       ];
+      // 1.49 (A7a-03): el pendiente USD de cada
+      // entrenador se lee en paralelo (antes: un await
+      // por entrenador en bucle); el mapa se compone en
+      // el orden del panel, con el mismo umbral.
+      final usds = await Future.wait([
+        for (final o in opcionesPanel)
+          pendienteEntregaUsd(o.telegramId),
+      ]);
       final pendUsd = <int, double>{};
-      for (final o in opcionesPanel) {
-        final u = await pendienteEntregaUsd(o.telegramId);
-        if (u > 0.01) pendUsd[o.telegramId] = u;
+      for (var i = 0; i < opcionesPanel.length; i++) {
+        final u = usds[i];
+        if (u > 0.01) pendUsd[opcionesPanel[i].telegramId] = u;
       }
       if (!mounted || gen != _recogidasGen) return;
       setState(() {
@@ -2132,8 +2146,23 @@ class _HomeScreenState extends State<HomeScreen>
       }
     }
 
-    final rReservas = await leerFuente(LocalDb.instance
+    // 1.49 (A7a-03): las cuatro lecturas NACEN a la vez
+    // y se esperan después — van en paralelo, no en
+    // serie; el resultado y las banderas de cada fuente
+    // se aplican en el mismo orden y con la misma regla.
+    final fReservas = leerFuente(LocalDb.instance
         .contarMirrorPorCampo('reservas', 'estado', 'solicitada'));
+    final fAdelantos = leerFuente(LocalDb.instance
+        .contarMirrorPorCampo('solicitudes_adelanto', 'estado',
+            'pendiente',
+            nuloEsValor: true));
+    final fRellenos = leerFuente(SolicitudesRellenoService
+        .instance
+        .pendientesParaDueno()
+        .then((l) => l.length));
+    final fConciliaciones = leerFuente(
+        ConciliacionService.instance.conteoPorComprobar());
+    final rReservas = await fReservas;
     if (rReservas != null) {
       // 1.49 (A7a-02): el buzón solo necesita el CONTEO:
       // contarMirrorPorCampo cuenta en SQL sin decodificar
@@ -2146,10 +2175,7 @@ class _HomeScreenState extends State<HomeScreen>
     } else {
       reservasSinVerificar = true;
     }
-    final rAdelantos = await leerFuente(LocalDb.instance
-        .contarMirrorPorCampo('solicitudes_adelanto', 'estado',
-            'pendiente',
-            nuloEsValor: true));
+    final rAdelantos = await fAdelantos;
     if (rAdelantos != null) {
       // 1.49 (A7a-02): ídem adelantos — el conteo sale del
       // espejo sin construir la lista del dueño ni su
@@ -2165,10 +2191,7 @@ class _HomeScreenState extends State<HomeScreen>
     } else {
       adelantosSinVerificar = true;
     }
-    final rRellenos = await leerFuente(
-        SolicitudesRellenoService.instance
-            .pendientesParaDueno()
-            .then((l) => l.length));
+    final rRellenos = await fRellenos;
     if (rRellenos != null) {
       rellenos = rRellenos;
       verificado = true;
@@ -2187,8 +2210,7 @@ class _HomeScreenState extends State<HomeScreen>
     // instante). Con la regla de la casa: un fallo
     // conserva el conteo anterior de ESTA fuente, nunca
     // lo pone a 0.
-    final rConciliaciones = await leerFuente(
-        ConciliacionService.instance.conteoPorComprobar());
+    final rConciliaciones = await fConciliaciones;
     if (rConciliaciones != null) {
       conciliaciones = rConciliaciones;
       verificado = true;
