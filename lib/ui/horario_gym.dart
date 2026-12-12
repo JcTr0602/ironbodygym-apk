@@ -385,8 +385,6 @@ class _HorarioGymState extends State<HorarioGym> {
   bool get _hayCambios =>
       _dias.length == 7 && _firmaActual != _firmaCargada;
 
-  static const _kCacheKey = kCacheHorariosGymKey;
-
   @override
   void initState() {
     super.initState();
