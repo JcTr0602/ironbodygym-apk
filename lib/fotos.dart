@@ -252,6 +252,15 @@ class ColaPrecargaFotos {
     _generacionLimpieza++;
     _cola.clear();
     _enColaSet.clear();
+    // 1.50 (A3c-20): también _enCurso — sin vaciarlo, tras
+    // el logout pendiente() seguía viendo las rutas en
+    // vuelo de la sesión saliente y encolar() descartaba
+    // las peticiones de la nueva hasta que el futuro viejo
+    // acabara. Los futuros en vuelo siguen vivos, pero su
+    // resultado ya se descarta por generación (F1E-15) y
+    // su whenComplete ya no retira la entrada ajena
+    // (guarda identical de _bombear).
+    _enCurso.clear();
     _falloEn.clear();
     _aterrizadaEn.clear();
   }
@@ -274,7 +283,13 @@ class ColaPrecargaFotos {
       final fut = _descargarUna(ruta);
       _enCurso[ruta] = fut;
       fut.whenComplete(() {
-        _enCurso.remove(ruta);
+        // A3c-20: solo se retira la entrada si sigue siendo
+        // ESTE futuro — tras un limpiarTodo, la ruta puede
+        // estar en curso otra vez con un futuro nuevo de la
+        // sesión entrante y el viejo no puede llevárselo.
+        if (identical(_enCurso[ruta], fut)) {
+          _enCurso.remove(ruta);
+        }
         _bombear();
       });
     }

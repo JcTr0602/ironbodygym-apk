@@ -111,6 +111,37 @@ void main() {
       expect(llamadas, 1);
     });
 
+    test('A3c-20 · limpiarTodo suelta las rutas en curso: la '
+        'sesión nueva puede reencolar y el futuro viejo no '
+        'retira la entrada nueva', () async {
+      final compuertas = <Completer<File?>>[];
+      final cola = colaCon((ruta, t) {
+        final c = Completer<File?>();
+        compuertas.add(c);
+        return c.future;
+      });
+      cola.encolar(['x']);
+      expect(cola.pendiente('x'), isTrue);
+      cola.limpiarTodo();
+      expect(cola.pendiente('x'), isFalse,
+          reason: 'tras el logout la ruta en vuelo ya no '
+              'ocupa la cola de la sesión entrante');
+      cola.encolar(['x']);
+      expect(compuertas, hasLength(2),
+          reason: 'la petición nueva SÍ arranca una descarga');
+      expect(cola.pendiente('x'), isTrue);
+      // El futuro VIEJO completa: no puede retirar la
+      // entrada del nuevo (guarda identical).
+      compuertas[0].complete(File('x'));
+      await Future<void>.delayed(Duration.zero);
+      expect(cola.pendiente('x'), isTrue,
+          reason: 'el whenComplete del futuro viejo no toca '
+              'la entrada nueva');
+      compuertas[1].complete(File('x'));
+      await Future<void>.delayed(Duration.zero);
+      expect(cola.pendiente('x'), isFalse);
+    });
+
     test('el timeout que recibe el descargador es el de la cola '
         '(30 s, el de la ficha, desde la 1.33)', () async {
       Duration? visto;
