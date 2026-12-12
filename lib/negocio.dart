@@ -394,12 +394,16 @@ List<int> _typoFallbackAislado(Map<String, dynamic> args) {
         if (palabras.any((p) => p.startsWith(t))) score += 2;
         continue;
       }
+      final umbral = t.length >= 6 ? 2 : (t.length >= 4 ? 1 : 0);
       var mejor = 999;
       for (final p in palabras) {
+        // A3a-09: la distancia nunca baja de la diferencia de
+        // longitudes: si ya supera el umbral, ni se calcula
+        // (el veredicto de la palabra no cambia).
+        if ((t.length - p.length).abs() > umbral) continue;
         final d = _levenshtein(t, p);
         if (d < mejor) mejor = d;
       }
-      final umbral = t.length >= 6 ? 2 : (t.length >= 4 ? 1 : 0);
       if (mejor <= umbral) {
         score += 1;
         continue;
@@ -424,19 +428,25 @@ int _levenshtein(String a, String b) {
   if (a == b) return 0;
   if (a.isEmpty) return b.length;
   if (b.isEmpty) return a.length;
-  // Solo necesitamos la fila anterior.
+  // Solo necesitamos la fila anterior. 1.49 S-A3 (A3a-09):
+  // filas preasignadas y mínimo sin lista temporal por celda
+  // (antes: una lista + un reduce por celda). Mismo resultado.
   var prev = List<int>.generate(b.length + 1, (i) => i);
+  var curr = List<int>.filled(b.length + 1, 0);
   for (var i = 1; i <= a.length; i++) {
-    var curr = <int>[i];
+    curr[0] = i;
     for (var j = 1; j <= b.length; j++) {
       final costo = a[i - 1] == b[j - 1] ? 0 : 1;
-      curr.add([
-        prev[j] + 1, // borrado
-        curr[j - 1] + 1, // inserción
-        prev[j - 1] + costo, // sustitución
-      ].reduce((x, y) => x < y ? x : y));
+      var m = prev[j] + 1; // borrado
+      final ins = curr[j - 1] + 1; // inserción
+      if (ins < m) m = ins;
+      final sub = prev[j - 1] + costo; // sustitución
+      if (sub < m) m = sub;
+      curr[j] = m;
     }
+    final tmp = prev;
     prev = curr;
+    curr = tmp;
   }
   return prev[b.length];
 }
