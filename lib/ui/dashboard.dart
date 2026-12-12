@@ -1745,6 +1745,23 @@ class _DashboardScreenState extends State<DashboardScreen> {
   /// de las propias filas de la hoja (el monto de la barra puede
   /// estar viejo si hubo un sync entre la carga y el toque).
   Future<void> _detalleDia(String fechaIso) async {
+    // 1.50 (A7b-21): el mismo patrón que _detalleIngresos —
+    // un fallo de la lectura se DICE (log + snack) en vez de
+    // escapar del callback y dejar la burbuja sin cambiar.
+    try {
+      await _detalleDiaDatos(fechaIso);
+    } catch (e) {
+      AppLog.error('ui', 'dashboard_detalle_dia_hoja_fallo',
+          d: '$e');
+      if (mounted) {
+        mostrarSnack(context,
+            'No se pudo cargar el detalle: ${mensajeErrorAmable(e)}',
+            significado: SignificadoChip.error);
+      }
+    }
+  }
+
+  Future<void> _detalleDiaDatos(String fechaIso) async {
     // H2 (Argón): el cálculo vive en negocio.dart
     // (`resumenIngresosDia`); la UI solo muestra el resultado.
     final r = await resumenIngresosDia(fechaIso);
