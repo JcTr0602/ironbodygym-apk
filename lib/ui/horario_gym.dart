@@ -212,9 +212,14 @@ List<DiaHorario>? _diasDesdeFilas(dynamic filas) {
   }
 }
 
+/// 1.49 (A9d-11): la clave de la caché del horario, ÚNICA
+/// (antes literal repetido en la escritura libre, en la
+/// lectura del cargador y como constante de la pantalla).
+const kCacheHorariosGymKey = 'cache_horarios_gym';
+
 Future<void> _escribirCacheHorarioGym(List<DiaHorario> dias) async {
   final prefs = await SharedPreferences.getInstance();
-  await prefs.setString('cache_horarios_gym',
+  await prefs.setString(kCacheHorariosGymKey,
       jsonEncode(dias.map((d) => d.toJson()).toList()));
 }
 
@@ -240,7 +245,7 @@ Future<ResultadoHorarioGym> cargarHorarioGymUnico({
     final raw = leerCacheCruda != null
         ? await leerCacheCruda()
         : (await SharedPreferences.getInstance())
-            .getString('cache_horarios_gym');
+            .getString(kCacheHorariosGymKey);
     if (raw != null && raw.isNotEmpty) {
       diasCache = _diasDesdeFilas(jsonDecode(raw));
     }
@@ -380,7 +385,7 @@ class _HorarioGymState extends State<HorarioGym> {
   bool get _hayCambios =>
       _dias.length == 7 && _firmaActual != _firmaCargada;
 
-  static const _kCacheKey = 'cache_horarios_gym';
+  static const _kCacheKey = kCacheHorariosGymKey;
 
   @override
   void initState() {
@@ -390,11 +395,10 @@ class _HorarioGymState extends State<HorarioGym> {
 
   /// P-GES-61: escribir la caché local del horario, en su
   /// propio paso (separado de la RPC: ver _guardar).
-  Future<void> _escribirCache(List<DiaHorario> dias) async {
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(
-        _kCacheKey, jsonEncode(dias.map((d) => d.toJson()).toList()));
-  }
+  // 1.49 (A9d-11): la escritura es la compartida
+  // _escribirCacheHorarioGym (mismo cuerpo, misma clave).
+  Future<void> _escribirCache(List<DiaHorario> dias) =>
+      _escribirCacheHorarioGym(dias);
 
   Future<void> _cargar() async {
     setState(() => _cargando = true);
