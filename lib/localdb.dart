@@ -5222,6 +5222,34 @@ class LocalDb {
 
   /// Lee solo las filas pedidas (evita el full scan de [allMirror] en
   /// rutas calientes como la búsqueda).
+  /// 1.49 (A9c-02): ids de clientes cuyo JSON trae
+  /// `estado` = [estado], resuelto en SQL con json_extract
+  /// (solo sale la columna id: la lista de invitados sellaba
+  /// las shells 'eliminado' escaneando el espejo ENTERO en
+  /// Dart). Sin JSON1, el mismo filtro sobre allMirror.
+  Future<List<int>> idsClientesPorEstadoJson(String estado) async {
+    final d = await db;
+    try {
+      final rows = await d.rawQuery(
+          "SELECT id FROM clientes "
+          "WHERE json_extract(data, '\$.estado') = ?",
+          [estado]);
+      return [
+        for (final r in rows)
+          if ((r['id'] as num?)?.toInt() != null)
+            (r['id'] as num).toInt(),
+      ];
+    } catch (_) {
+      final espejo = await allMirror('clientes');
+      return [
+        for (final c in espejo)
+          if ('${c['estado'] ?? ''}' == estado &&
+              (c['id'] as num?)?.toInt() != null)
+            (c['id'] as num).toInt(),
+      ];
+    }
+  }
+
   Future<List<Map<String, dynamic>>> mirrorPorIds(String tabla, List<int> ids,
       {DatabaseExecutor? txn}) async {
     if (ids.isEmpty) return [];
