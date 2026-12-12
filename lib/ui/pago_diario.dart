@@ -182,6 +182,32 @@ class _PagoDiarioScreenState extends State<PagoDiarioScreen> {
   // vieja pise la vigente.
   int _genReporte = 0;
 
+
+  /// 1.49 (A5b-12): el diálogo «¿Eliminar?» del diario se
+  /// construía dos veces casi idéntico (registro pendiente y
+  /// registro ya creado); solo cambia el texto del contenido.
+  Future<bool> _confirmarEliminarDiario(String contenido) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => DialogoApp(
+        titulo: '¿Eliminar?',
+        iconoTitulo: Icons.delete_outline_rounded,
+        contenido: Text(contenido),
+        acciones: [
+          TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('Cancelar')),
+          ElevatedButton(
+              style: ElevatedButton.styleFrom(
+                  backgroundColor: AppColores.error),
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('Eliminar')),
+        ],
+      ),
+    );
+    return ok == true;
+  }
+
   Future<void> _cargarReporteDatos() async {
     final gen = ++_genReporte;
     setState(() => _cargandoReporte = true);
@@ -480,26 +506,9 @@ class _PagoDiarioScreenState extends State<PagoDiarioScreen> {
     // v1.3.1: si es optimista (sin id), solo permite eliminar de la cola.
     if (id == null) {
       if (opUuid == null) return;
-      final ok = await showDialog<bool>(
-        context: context,
-        builder: (ctx) => DialogoApp(
-          titulo: '¿Eliminar?',
-          iconoTitulo: Icons.delete_outline_rounded,
-          contenido: const Text(
-              'Se eliminará este registro pendiente (aún no sincronizado).'),
-          acciones: [
-            TextButton(
-                onPressed: () => Navigator.pop(ctx, false),
-                child: const Text('Cancelar')),
-            ElevatedButton(
-                style: ElevatedButton.styleFrom(
-                    backgroundColor: AppColores.error),
-                onPressed: () => Navigator.pop(ctx, true),
-                child: const Text('Eliminar')),
-          ],
-        ),
-      );
-      if (ok == true) {
+      final ok = await _confirmarEliminarDiario(
+          'Se eliminará este registro pendiente (aún no sincronizado).');
+      if (ok) {
         final cancelado = await LocalDb.instance.cancelOp(opUuid);
         _cargarHoy();
         if (mounted) {
@@ -537,26 +546,9 @@ class _PagoDiarioScreenState extends State<PagoDiarioScreen> {
     final notaTexto = res.nota;
 
     if (accion == 'eliminar') {
-      final ok = await showDialog<bool>(
-        context: context,
-        builder: (ctx) => DialogoApp(
-          titulo: '¿Eliminar?',
-          iconoTitulo: Icons.delete_outline_rounded,
-          contenido: const Text(
-              'Se eliminará este registro de pago diario.'),
-          acciones: [
-            TextButton(
-                onPressed: () => Navigator.pop(ctx, false),
-                child: const Text('Cancelar')),
-            ElevatedButton(
-                style: ElevatedButton.styleFrom(
-                    backgroundColor: AppColores.error),
-                onPressed: () => Navigator.pop(ctx, true),
-                child: const Text('Eliminar')),
-          ],
-        ),
-      );
-      if (ok != true) return;
+      final ok = await _confirmarEliminarDiario(
+          'Se eliminará este registro de pago diario.');
+      if (!ok) return;
       // v1.3.1: borrado optimista local.
       // Autoauditoría 1.22 #2 (D2-05): borrado del espejo + op
       // en UNA transacción (antes dos awaits sueltos: un cierre
