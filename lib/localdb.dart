@@ -7024,6 +7024,58 @@ class LocalDb {
     });
   }
 
+  /// A2-04·B: referencias (campo del payload) de las ops NO
+  /// terminales, resueltas con json_extract/json_type en SQL
+  /// en vez de decodificar cada payload en Dart. La conversión
+  /// a entero replica EXACTAMENTE el parseo tolerante
+  /// histórico (`int.tryParse('\${p[campo]}')`): entero y
+  /// texto numérico valen; un real (601.0) NO vale — su
+  /// representación '601.0' no parsea — y bool/arrays/objetos
+  /// tampoco. Sin JSON1 se cae a la decodificación Dart de
+  /// siempre.
+  Future<List<({int? refId, String? tipo})>> _refsOpsVivas(
+      String campo,
+      {DatabaseExecutor? txn, bool conTipo = false}) async {
+    final DatabaseExecutor d = txn ?? await db;
+    try {
+      final rows = await d.rawQuery(
+          "SELECT json_extract(payload, '\$.$campo') AS ref_v, "
+          "json_type(payload, '\$.$campo') AS ref_t"
+          '${conTipo ? ', tipo' : ''} FROM ops_queue '
+          "WHERE estado NOT IN ($estadosOpsTerminalesSql)");
+      return [
+        for (final r in rows)
+          (
+            refId: (r['ref_t'] == 'integer' ||
+                    r['ref_t'] == 'real' ||
+                    r['ref_t'] == 'text')
+                ? int.tryParse('${r['ref_v']}')
+                : null,
+            tipo: conTipo ? r['tipo'] as String? : null,
+          ),
+      ];
+    } catch (_) {
+      final rows = await d.query('ops_queue',
+          columns: [if (conTipo) 'tipo', 'payload'],
+          where: "estado NOT IN ($estadosOpsTerminalesSql)");
+      return [
+        for (final r in rows)
+          (
+            refId: () {
+              try {
+                final p = jsonDecode(r['payload'] as String)
+                    as Map<String, dynamic>;
+                return int.tryParse('${p[campo]}');
+              } catch (_) {
+                return null;
+              }
+            }(),
+            tipo: conTipo ? r['tipo'] as String? : null,
+          ),
+      ];
+    }
+  }
+
   /// 1.32 (O2F2S, adjudicación F-18): ids de clientes
   /// referenciados por alguna op VIVA (el payload trae
   /// cliente_id) — el criterio de [refrescarMirrorCliente]
@@ -7034,19 +7086,11 @@ class LocalDb {
     // 1.39 (Argón M4B-13): ejecutor inyectable — el motor
     // puede leer las ops vivas DENTRO de su transacción de
     // página del pull, sin la ventana de carrera previa.
-    final DatabaseExecutor d = txn ?? await db;
-    final rows = await d.query('ops_queue',
-        columns: ['payload'],
-        where: "estado NOT IN ($estadosOpsTerminalesSql)");
-    final ids = <int>{};
-    for (final r in rows) {
-      try {
-        final p = jsonDecode(r['payload'] as String) as Map<String, dynamic>;
-        final id = int.tryParse('${p['cliente_id']}');
-        if (id != null) ids.add(id);
-      } catch (_) {}
-    }
-    return ids;
+    final refs = await _refsOpsVivas('cliente_id', txn: txn);
+    return {
+      for (final r in refs)
+        if (r.refId != null) r.refId!,
+    };
   }
 
   /// 1.32 (O2F2S, F-18): ids de pagos referenciados por
@@ -7055,19 +7099,11 @@ class LocalDb {
   Future<Set<int>> pagosConOpViva({DatabaseExecutor? txn}) async {
     // 1.39 (Argón M4B-13): ejecutor inyectable, como
     // clientesConOpViva.
-    final DatabaseExecutor d = txn ?? await db;
-    final rows = await d.query('ops_queue',
-        columns: ['payload'],
-        where: "estado NOT IN ($estadosOpsTerminalesSql)");
-    final ids = <int>{};
-    for (final r in rows) {
-      try {
-        final p = jsonDecode(r['payload'] as String) as Map<String, dynamic>;
-        final id = int.tryParse('${p['pago_id']}');
-        if (id != null) ids.add(id);
-      } catch (_) {}
-    }
-    return ids;
+    final refs = await _refsOpsVivas('pago_id', txn: txn);
+    return {
+      for (final r in refs)
+        if (r.refId != null) r.refId!,
+    };
   }
 
   /// 1.39 (caza G-B, G-B-06): la misma noción de
@@ -7080,20 +7116,13 @@ class LocalDb {
   Future<Map<int, Set<String>>> clientesOpsVivasPorTipo(
       {DatabaseExecutor? txn}) async {
     // 1.39 (Argón M4B-13): ejecutor inyectable.
-    final DatabaseExecutor d = txn ?? await db;
-    final rows = await d.query('ops_queue',
-        columns: ['tipo', 'payload'],
-        where: "estado NOT IN ($estadosOpsTerminalesSql)");
+    final refs =
+        await _refsOpsVivas('cliente_id', txn: txn, conTipo: true);
     final mapa = <int, Set<String>>{};
-    for (final r in rows) {
-      try {
-        final p = jsonDecode(r['payload'] as String) as Map<String, dynamic>;
-        final id = int.tryParse('${p['cliente_id']}');
-        final tipo = r['tipo'];
-        if (id != null && tipo is String) {
-          (mapa[id] ??= <String>{}).add(tipo);
-        }
-      } catch (_) {}
+    for (final r in refs) {
+      if (r.refId != null && r.tipo != null) {
+        (mapa[r.refId!] ??= <String>{}).add(r.tipo!);
+      }
     }
     return mapa;
   }
@@ -7104,20 +7133,12 @@ class LocalDb {
   Future<Map<int, Set<String>>> pagosOpsVivasPorTipo(
       {DatabaseExecutor? txn}) async {
     // 1.39 (Argón M4B-13): ejecutor inyectable.
-    final DatabaseExecutor d = txn ?? await db;
-    final rows = await d.query('ops_queue',
-        columns: ['tipo', 'payload'],
-        where: "estado NOT IN ($estadosOpsTerminalesSql)");
+    final refs = await _refsOpsVivas('pago_id', txn: txn, conTipo: true);
     final mapa = <int, Set<String>>{};
-    for (final r in rows) {
-      try {
-        final p = jsonDecode(r['payload'] as String) as Map<String, dynamic>;
-        final id = int.tryParse('${p['pago_id']}');
-        final tipo = r['tipo'];
-        if (id != null && tipo is String) {
-          (mapa[id] ??= <String>{}).add(tipo);
-        }
-      } catch (_) {}
+    for (final r in refs) {
+      if (r.refId != null && r.tipo != null) {
+        (mapa[r.refId!] ??= <String>{}).add(r.tipo!);
+      }
     }
     return mapa;
   }
