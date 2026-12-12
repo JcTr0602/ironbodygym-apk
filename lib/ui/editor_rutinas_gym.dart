@@ -105,45 +105,59 @@ const int kMaxSeriesPorEjercicioRutina = 20;
 /// regla — la barra de publicar lo usa para DESPLEGAR ese
 /// ejercicio en el acordeón al tocarla con un error.
 /// PURO; -1 si todo es publicable.
-int indicePrimerEjercicioConError(List<EjercicioGymAdmin> ejercicios) {
+/// A10-12·k: el escaneo de la primera violación de las
+/// reglas de series vive UNA vez (antes lo copiaban
+/// [indicePrimerEjercicioConError] y
+/// [errorValidacionSeriesRutina], cada uno con su bucle).
+/// Devuelve (índice del ejercicio, índice de la serie o
+/// -1 si es el conteo, código de la regla) o null si todo
+/// es publicable. Códigos: 'muchas', 'repsMin', 'repsMax',
+/// 'peso'.
+(int, int, String)? _primeraViolacionSeries(
+    List<EjercicioGymAdmin> ejercicios) {
   for (var i = 0; i < ejercicios.length; i++) {
     final ej = ejercicios[i];
-    if (ej.series.length > kMaxSeriesPorEjercicioRutina) return i;
-    for (final s in ej.series) {
-      if (s.repsMin < 1) return i;
-      if (s.repsMax != null && s.repsMax! < s.repsMin) return i;
-      if (s.pesoKg != null && s.pesoKg! < 0) return i;
+    if (ej.series.length > kMaxSeriesPorEjercicioRutina) {
+      return (i, -1, 'muchas');
+    }
+    for (var j = 0; j < ej.series.length; j++) {
+      final s = ej.series[j];
+      if (s.repsMin < 1) return (i, j, 'repsMin');
+      if (s.repsMax != null && s.repsMax! < s.repsMin) {
+        return (i, j, 'repsMax');
+      }
+      if (s.pesoKg != null && s.pesoKg! < 0) return (i, j, 'peso');
     }
   }
-  return -1;
+  return null;
+}
+
+int indicePrimerEjercicioConError(List<EjercicioGymAdmin> ejercicios) {
+  return _primeraViolacionSeries(ejercicios)?.$1 ?? -1;
 }
 
 String? errorValidacionSeriesRutina(List<EjercicioGymAdmin> ejercicios,
     {required String Function(String fichaId) tituloDe}) {
-  for (final ej in ejercicios) {
-    final titulo = tituloDe(ej.fichaId);
-    if (ej.series.length > kMaxSeriesPorEjercicioRutina) {
+  final v = _primeraViolacionSeries(ejercicios);
+  if (v == null) return null;
+  final ej = ejercicios[v.$1];
+  final titulo = tituloDe(ej.fichaId);
+  switch (v.$3) {
+    case 'muchas':
       return '«$titulo» tiene ${ej.series.length} series: '
           'el máximo es $kMaxSeriesPorEjercicioRutina por ejercicio.';
-    }
-    for (var i = 0; i < ej.series.length; i++) {
-      final s = ej.series[i];
-      if (s.repsMin < 1) {
-        return '«$titulo», serie ${i + 1}: escribe las repeticiones '
-            'mínimas (al menos 1).';
-      }
-      if (s.repsMax != null && s.repsMax! < s.repsMin) {
-        return '«$titulo», serie ${i + 1}: las repeticiones máximas '
-            '(${s.repsMax}) no pueden ser menos que las mínimas '
-            '(${s.repsMin}).';
-      }
-      if (s.pesoKg != null && s.pesoKg! < 0) {
-        return '«$titulo», serie ${i + 1}: el peso no puede ser '
-            'negativo.';
-      }
-    }
+    case 'repsMin':
+      return '«$titulo», serie ${v.$2 + 1}: escribe las repeticiones '
+          'mínimas (al menos 1).';
+    case 'repsMax':
+      final s = ej.series[v.$2];
+      return '«$titulo», serie ${v.$2 + 1}: las repeticiones máximas '
+          '(${s.repsMax}) no pueden ser menos que las mínimas '
+          '(${s.repsMin}).';
+    default:
+      return '«$titulo», serie ${v.$2 + 1}: el peso no puede ser '
+          'negativo.';
   }
-  return null;
 }
 
 /// Un ejercicio de la rutina con sus series prescritas.
