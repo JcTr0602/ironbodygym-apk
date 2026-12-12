@@ -383,15 +383,26 @@ class _IndiceSeccionesScreenState
     final grupos = gruposResueltosIndice();
     return Scaffold(
       appBar: appBarIron( 'Todas las secciones'),
-      body: ListView(
+      // 1.49 (A7f-01): la lista es builder por GRUPO —
+      // antes ListView(children) construía las ~72 filas
+      // de todos los grupos en cada build/pliegue aunque
+      // estuvieran fuera de pantalla; ahora cada grupo
+      // (cabecera + su tarjeta) se construye al entrar.
+      body: ListView.builder(
         padding: const EdgeInsets.all(AppEspacio.lg),
-        children: [
-          const Text(
-            'Todo lo que puedes consultar del negocio, '
-            'en un solo lugar.',
-            style: AppTexto.secundario,
-          ),
-          for (var gi = 0; gi < grupos.length; gi++) ...[
+        itemCount: grupos.length + 1,
+        itemBuilder: (context, indice) {
+          if (indice == 0) {
+            return const Text(
+              'Todo lo que puedes consultar del negocio, '
+              'en un solo lugar.',
+              style: AppTexto.secundario,
+            );
+          }
+          final gi = indice - 1;
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
             // La cabecera del grupo: en los grupos 2..n es
             // también su pliegue (chevron + toque).
             InkWell(
@@ -499,8 +510,9 @@ class _IndiceSeccionesScreenState
                 ),
               ),
             const SizedBox(height: AppEspacio.sm),
-          ],
-        ],
+            ],
+          );
+        },
       ),
     );
   }
