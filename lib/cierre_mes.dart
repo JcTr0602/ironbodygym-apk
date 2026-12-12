@@ -120,6 +120,16 @@ class EstadoCierreMes {
 
   bool get listo => pasos.every((p) => p.verificado);
   int get verificados => pasos.where((p) => p.verificado).length;
+
+  /// DIN2-3-12 (1.49): el mes se cerró (hay constancia)
+  /// pero la re-evaluación en vivo dice que un paso YA no
+  /// verifica — llegó una op con fecha del mes cerrado y
+  /// movió el pendiente tras la firma. La constancia no
+  /// se reescribe sola, pero tampoco puede seguir
+  /// diciéndose «cerrado y cuadrado»: queda INVALIDADA
+  /// a la vista.
+  bool get constanciaInvalidada =>
+      cerradoEn != null && pasos.any((p) => !p.verificado);
 }
 
 /// F3B-44: el motivo del bloqueo del cierre, en una frase

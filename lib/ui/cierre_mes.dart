@@ -340,7 +340,18 @@ class _CierreMesScreenState extends State<CierreMesScreen> {
                   ),
                   const SizedBox(height: AppEspacio.xs),
                   Text(
-                    e.cerradoEn != null
+                    e.cerradoEn != null && e.constanciaInvalidada
+                        // DIN2-3-12 (1.49): la constancia
+                        // firmada ya no cuadra con la
+                        // re-evaluación en vivo: se dice
+                        // INVALIDADA, no «cerrado».
+                        ? 'Mes cerrado el '
+                            '${textoUltimaSyncOk(e.cerradoEn)}, '
+                            'pero un paso dejó de verificar '
+                            'después (llegaron datos del mes '
+                            'ya cerrado): la constancia quedó '
+                            'INVALIDADA. Revisa el paso en rojo.'
+                        : e.cerradoEn != null
                         ? 'Mes cerrado el '
                             '${textoUltimaSyncOk(e.cerradoEn)}. '
                             'Esta es la constancia del cierre.'
@@ -358,7 +369,8 @@ class _CierreMesScreenState extends State<CierreMesScreen> {
                     // F2F-21 (112-19): la constancia inválida lleva
                     // señal de alerta; el resto, el secundario de
                     // siempre.
-                    style: e.cerradoEn == null && e.constanciaInvalida
+                    style: (e.cerradoEn == null && e.constanciaInvalida) ||
+                            e.constanciaInvalidada
                         ? AppTexto.secundario.copyWith(
                             color: AppColores.alertaTexto(context),
                             fontWeight: FontWeight.w700)
