@@ -747,7 +747,15 @@ PeriodoSel periodoSelDeCobro({
   required bool esMenor,
   required Map<String, double> preciosMapa,
   required List<Map<String, dynamic>> filasEspecial,
+  // DIN2-5-20 (1.49): el día contra el que se juzga la
+  // vigencia de la especial es la FECHA DEL PAGO elegida,
+  // no siempre hoy: se podía fechar el cobro al día en que
+  // la especial regía (o a un día en que aún no regía) y el
+  // precio salía con la vigencia de hoy. Sin fecha (los
+  // llamadores puros de test y el repetir), hoy, como antes.
+  String? fechaCobro,
 }) {
+  final diaVigencia = fechaCobro ?? hoyHabanaIso();
   double monto;
   String periodo;
   int dias = 0;
@@ -772,7 +780,7 @@ PeriodoSel periodoSelDeCobro({
         esMenor: esMenor,
         precios: preciosMapa,
         especial: especialParaPeriodo(filasEspecial, id),
-        hoyHabana: hoyHabanaIso());
+        hoyHabana: diaVigencia);
     monto = r.monto;
     escalon = r.escalon;
     avisos = r.avisos;
@@ -785,7 +793,7 @@ PeriodoSel periodoSelDeCobro({
         esMenor: esMenor,
         precios: preciosMapa,
         especial: especialParaPeriodo(filasEspecial, 'mensual'),
-        hoyHabana: hoyHabanaIso());
+        hoyHabana: diaVigencia);
     monto = r.monto * meses;
     escalon = r.escalon;
     avisos = r.avisos;
@@ -999,6 +1007,9 @@ class _DialogoPaso1PagoState extends State<_DialogoPaso1Pago> {
         esMenor: menor,
         preciosMapa: preciosMapa,
         filasEspecial: filasEspecial,
+        // DIN2-5-20: la vigencia se juzga a la fecha del
+        // pago que el paso tiene elegida.
+        fechaCobro: isoFechaHabana(fechaPago),
       );
 
   // 1.49 (A5a-04): memo de las etiquetas por (tipo, método,

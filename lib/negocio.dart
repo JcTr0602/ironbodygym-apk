@@ -4232,6 +4232,24 @@ Future<bool> guardarFotoOpDeshecha(String opUuid, String objetivo) async {
   }
 }
 
+/// DIN2-5-14 (1.49): invalida la foto de la op [opUuid] si
+/// es la que vive en meta — se usa cuando el borrado de la
+/// op tocó 0 filas (un push la subió entre la foto y el
+/// borrado): sin esto, la foto de una op que SÍ subió
+/// quedaba viva y un «Recuperar» posterior la resucitaba
+/// duplicada contra el servidor. Solo borra si el uuid de
+/// la foto coincide; otra foto más nueva no se toca.
+Future<void> invalidarFotoOpDeshecha(String opUuid) async {
+  try {
+    final crudo = await LocalDb.instance.getMeta(kMetaUltimaOpDeshecha);
+    if (crudo == null || crudo.isEmpty) return;
+    final snap = jsonDecode(crudo) as Map<String, dynamic>;
+    final fila = Map<String, dynamic>.from(snap['fila'] as Map);
+    if ('${fila['op_uuid'] ?? ''}' != opUuid) return;
+    await LocalDb.instance.setMeta(kMetaUltimaOpDeshecha, '');
+  } catch (_) {}
+}
+
 /// Devuelve a la cola la última op deshecha, tal cual
 /// estaba (su estado de cola se conserva; otro estado se
 /// normaliza a 'pendiente'). Si la op ya volvió a la cola

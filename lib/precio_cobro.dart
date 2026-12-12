@@ -42,7 +42,8 @@
 /// por meses solo en mensual/menores, como siempre.
 library;
 
-import 'negocio.dart' show esMenor, fmtMonto, preciosVigentes;
+import 'negocio.dart'
+    show esCuentaCasa, esMenor, fmtMonto, preciosVigentes;
 import 'tarifa_especial.dart';
 import 'tiempo.dart';
 
@@ -114,14 +115,13 @@ class PrecioCobro {
 /// de inicio, vigente; sin fecha de fin, sin vencimiento.
 bool _especialVigente(Map<String, dynamic> especial, String hoy) {
   // Comparación solo por día (FIN-11 de Argón, 1.20).
-  String dia(Object? v) {
-    final s = '${v ?? ''}';
-    return s.length > 10 ? s.substring(0, 10) : s;
-  }
-
-  final desde = dia(especial['vigente_desde']);
+  // DIN2-5-15 (1.49): el día sale de diaHabanaDeSelloTarifa
+  // (parseo + día de La Habana), no del truncado a 10
+  // caracteres: un sello UTC de madrugada habanera cuenta
+  // por SU día, el mismo que pinta la revisión T14.
+  final desde = diaHabanaDeSelloTarifa(especial['vigente_desde']);
   if (desde.isNotEmpty && hoy.compareTo(desde) < 0) return false;
-  final hasta = dia(especial['vigente_hasta']);
+  final hasta = diaHabanaDeSelloTarifa(especial['vigente_hasta']);
   if (hasta.isNotEmpty && hoy.compareTo(hasta) > 0) {
     return false;
   }
@@ -156,17 +156,18 @@ PrecioCobro calcularPrecioCobro({
   // 2. Especial: exige periodo + método + fechas, todo a la vez.
   if (especial != null && '${especial['periodo'] ?? ''}' == periodo) {
     // FIN-11 de Argón (1.20): las fechas se comparan solo por
-    // día (10 chars), igual que estadoRevisionTarifa; si un
-    // valor trajera hora ISO, la comparación lexicográfica
-    // completa marcaría vencida el mismo día del vencimiento.
-    final desdeCrudo = '${especial['vigente_desde'] ?? ''}';
-    final desde = desdeCrudo.length > 10
-        ? desdeCrudo.substring(0, 10)
-        : desdeCrudo;
-    final hastaCruda = especial['vigente_hasta'] as String?;
-    final hasta = (hastaCruda != null && hastaCruda.length > 10)
-        ? hastaCruda.substring(0, 10)
-        : hastaCruda;
+    // día, igual que estadoRevisionTarifa.
+    // DIN2-5-15 (1.49): el día es el de LA HABANA del sello
+    // (diaHabanaDeSelloTarifa), no sus 10 primeros
+    // caracteres: con `2026-12-01T02:30Z` la revisión decía
+    // «vencida» el 30-nov (su día habanero) y el motor la
+    // aplicaba hasta el 1-dic — dos relojes para la misma
+    // vigencia. Sello ilegible → '' (sin fecha), como en
+    // la revisión.
+    final desde = diaHabanaDeSelloTarifa(especial['vigente_desde']);
+    final hastaCruda = especial['vigente_hasta'];
+    final hasta = diaHabanaDeSelloTarifa(hastaCruda);
+    final hastaTxt = hasta.isEmpty ? null : hasta;
     if (desde.isNotEmpty && hoyHabana.compareTo(desde) < 0) {
       // P-GES-03: el aviso nombra el escalón que DE VERDAD
       // rigió, no «tarifa normal» por defecto.
@@ -182,9 +183,7 @@ PrecioCobro calcularPrecioCobro({
         ...sig.avisos,
       ]);
     }
-    if (hasta != null &&
-        hasta.isNotEmpty &&
-        hoyHabana.compareTo(hasta) > 0) {
+    if (hastaTxt != null && hoyHabana.compareTo(hastaTxt) > 0) {
       // P-GES-03: ídem — con un menor, tras vencer la especial
       // rige la tarifa de MENORES, no la «normal».
       final sig = _siguienteEscalon(
@@ -194,14 +193,28 @@ PrecioCobro calcularPrecioCobro({
           esMenor: esMenor,
           montoOferta: montoOferta);
       return PrecioCobro(sig.monto, sig.escalon, [
-        'Especial vencida el $hasta · '
+        'Especial vencida el $hastaTxt · '
             '${_fraseEscalonSiguiente(sig.escalon)}',
         ...sig.avisos,
       ]);
     }
-    final montoMetodo = metodo == 'transferencia'
-        ? (especial['monto_transferencia'] as num?)?.toDouble()
-        : (especial['monto_efectivo'] as num?)?.toDouble();
+    // DIN2-5-19 (1.49): un método NO reconocido no cae al
+    // monto de efectivo en el escalón especial — el escalón
+    // estándar ya lanzaba `metodo:…` (P-GES-02) y la especial
+    // cobraba 2000 en vez de 2500 en silencio si un llamador
+    // pasaba un método corrupto. Los métodos válidos no
+    // cambian; el fail-open de CONFIGURACIÓN del diálogo
+    // (metodosAceptadosEfectivos, decisión del panel 1.14)
+    // queda intacto: esto es solo el motor.
+    final double? montoMetodo;
+    if (metodo == 'transferencia') {
+      montoMetodo =
+          (especial['monto_transferencia'] as num?)?.toDouble();
+    } else if (metodo == 'efectivo') {
+      montoMetodo = (especial['monto_efectivo'] as num?)?.toDouble();
+    } else {
+      throw PrecioNoDisponible('metodo:$metodo');
+    }
     if (montoMetodo != null) {
       // P-GES-02: invariante — una especial con monto no
       // finito o ≤ 0 no se cobra: es un precio no disponible.
@@ -332,7 +345,11 @@ Future<PrecioCobro> precioCobroParaCliente({
 }) async {
   final pr = precios ?? await preciosVigentes();
   final clienteId = (cliente['id'] as num?)?.toInt() ?? 0;
-  final esCasa = cliente['cuenta_casa'] == 1 || cliente['cuenta_casa'] == true;
+  // DIN2-5-22 (1.49): Casa con el lector TOLERANTE de la
+  // casa (esCuentaCasa: 1/true/'1'), el mismo del embudo
+  // real de cobro — la comparación estricta dejaba pasar
+  // una Casa marcada como '1' por esta ruta de listas.
+  final esCasa = esCuentaCasa(cliente);
   final menor = esMenor(cliente['carnet']?.toString());
   Map<String, dynamic>? especial;
   if (clienteId > 0) {
@@ -363,7 +380,11 @@ PrecioCobro precioCobroConEspecial({
   Map<String, dynamic>? especial,
   double? montoOferta,
 }) {
-  final esCasa = cliente['cuenta_casa'] == 1 || cliente['cuenta_casa'] == true;
+  // DIN2-5-22 (1.49): Casa con el lector TOLERANTE de la
+  // casa (esCuentaCasa: 1/true/'1'), el mismo del embudo
+  // real de cobro — la comparación estricta dejaba pasar
+  // una Casa marcada como '1' por esta ruta de listas.
+  final esCasa = esCuentaCasa(cliente);
   final menor = esMenor(cliente['carnet']?.toString());
   return calcularPrecioCobro(
     periodo: periodo,
@@ -466,7 +487,14 @@ ResumenExtracto resumenExtracto(List<Map<String, dynamic>> filas) {
   final sup = <String, double>{};
   final ser = <String, double>{};
   for (final f in filas) {
-    if (f['anulada'] == 1 || f['anulada'] == true) continue;
+    // DIN2-5-25 (1.49): `anulada` con la tolerancia de la
+    // casa (1/true/'1'/'true') — una anulada marcada como
+    // texto desde el bot/SQL sumaba en el extracto y
+    // falseaba el cuadre contra el que el dueño arquea.
+    final an = f['anulada'];
+    if (an == 1 || an == true || an == '1' || an == 'true') {
+      continue;
+    }
     final monto = (f['monto'] as num?)?.toDouble() ?? 0;
     // 1.15 (M1c-01): la moneda se normaliza (espacios y minúsculas):
     // 'usd' y 'USD' son la misma moneda y no deben sumar aparte.

@@ -43,6 +43,22 @@ const kSeedTarifaKevin = 'seed_esp_70';
 bool esIdSemillaTarifa(String id) =>
     id == kSeedTarifaYennifer || id == kSeedTarifaKevin;
 
+/// DIN2-5-14 (1.49): ¿es [id] una fila sembrada LEGACY
+/// (`seed_legacy_<cliente_id>`, la siembra Q2 de la columna
+/// vieja `tarifa_especial_transferencia`)? Hasta esta pieza
+/// NO era «semilla» a ojos de la fusión: nacía con el sello
+/// de instalación y, si la revocación bajaba después de
+/// sembrar, la semilla activa ganaba por `actualizada_ts`
+/// en `tarifaActivaPara` y el descuento de una especial ya
+/// revocada se seguía cobrando, cobro a cobro. Es la misma
+/// familia que F1B-01 cerró para `seed_esp_*`.
+bool esIdSemillaLegacyTarifa(String id) => id.startsWith('seed_legacy_');
+
+/// Toda fila sembrada (histórica o legacy): en la fusión
+/// nunca gana por sello a la fila del espejo con su mismo id.
+bool esIdSemillaTarifaAmplia(String id) =>
+    esIdSemillaTarifa(id) || esIdSemillaLegacyTarifa(id);
+
 /// Compara dos marcas `actualizada_ts` por INSTANTE (auditoría
 /// 1.21 B-14): los ISO locales llevan offset Habana y los del
 /// espejo pueden venir en UTC; compararlos como texto invierte
@@ -99,7 +115,7 @@ List<Map<String, dynamic>> fusionarTarifasEspeciales(
     if (id.isEmpty) continue;
     final local = porId[id];
     if (local != null &&
-        !esIdSemillaTarifa(id) &&
+        !esIdSemillaTarifaAmplia(id) &&
         cmpTsTarifa(local['actualizada_ts'], e['actualizada_ts']) > 0) {
       continue;
     }
@@ -139,6 +155,26 @@ List<Map<String, dynamic>> fusionarTarifasEspeciales(
     };
     porId.removeWhere((id, fila) =>
         esIdSemillaTarifa(id) && !idsEspejo.contains(id));
+    // DIN2-5-14: la semilla LEGACY se descarta con un
+    // criterio más fino que la histórica — la fila canónica
+    // `seed_legacy_<id>` nace TAMBIÉN en el servidor y baja
+    // por el espejo con el mismo id, así que un pull de
+    // tarifas de OTROS clientes no debe borrarla (su fila
+    // del servidor puede no haber bajado aún). Solo sale
+    // cuando el espejo ya habló de SU cliente: trae una
+    // fila para ese cliente_id (la misma canónica —que ya
+    // manda en porId—, una revocación o una especial nueva)
+    // y la sembrada local no es esa fila.
+    final clientesEspejo = <int>{
+      for (final e in espejo)
+        if ((e['cliente_id'] as num?) != null)
+          (e['cliente_id'] as num).toInt(),
+    };
+    porId.removeWhere((id, fila) =>
+        esIdSemillaLegacyTarifa(id) &&
+        !idsEspejo.contains(id) &&
+        clientesEspejo
+            .contains((fila['cliente_id'] as num?)?.toInt() ?? -1));
   }
   return porId.values.toList();
 }
@@ -194,7 +230,13 @@ List<Map<String, dynamic>> aplicarOpsPendientesTarifas(
           ? Map<String, dynamic>.from(
               jsonDecode(raw) as Map<String, dynamic>)
           : Map<String, dynamic>.from(raw as Map);
-    } catch (_) {
+    } catch (e) {
+      // DIN2-5-16: la op de tarifa ilegible se salta, pero
+      // ya no en silencio: si era una revocación, la foto
+      // cobra la especial revocada y la bitácora es la
+      // única forma de enterarse.
+      AppLog.error('tarifas', 'op_tarifa_ilegible',
+          d: 'tipo=$tipo detalle=$e');
       continue;
     }
     final id = '${p['id'] ?? ''}';
@@ -253,13 +295,23 @@ Future<List<Map<String, dynamic>>> _todasFusionadas() async {
   List<Map<String, dynamic>> espejo = const [];
   try {
     espejo = await LocalDb.instance.allMirror('espejo_tarifas_especiales');
-  } catch (_) {}
+  } catch (e) {
+    // DIN2-5-16: espejo ilegible también deja rastro (la
+    // foto sale solo con lo local, como antes).
+    AppLog.error('tarifas', 'espejo_ilegible', d: '$e');
+  }
   final fusionadas = fusionarTarifasEspeciales(
       locales.map((r) => Map<String, dynamic>.from(r)).toList(), espejo);
   try {
     return aplicarOpsPendientesTarifas(
         fusionadas, await LocalDb.instance.pendingOps());
-  } catch (_) {
+  } catch (e) {
+    // DIN2-5-16 (1.49): el overlay ilegible ya no cae en
+    // silencio — una revocación pendiente que no se aplica
+    // a la foto cambia el precio cobrado y nadie se
+    // enteraba. La fusión sin overlay se sigue devolviendo
+    // (mismo comportamiento), pero queda en bitácora.
+    AppLog.error('tarifas', 'overlay_ops_ilegible', d: '$e');
     return fusionadas;
   }
 }
@@ -433,6 +485,31 @@ Future<Map<int, Map<String, dynamic>>> tarifasActivasPorCliente(
   };
 }
 
+/// DIN2-5-15 (1.49): el DÍA DE LA HABANA de un sello de
+/// vigencia de tarifa (`vigente_desde` / `vigente_hasta`).
+/// Una fecha sola (`yyyy-mm-dd`) ya es el día de negocio y
+/// se devuelve tal cual; un sello con hora/offset se PARSEA
+/// y se lleva a su día habanero — nunca se truncan sus 10
+/// primeros caracteres: `2026-12-01T02:30Z` es el 30-nov en
+/// La Habana, no el 1-dic. Es el ÚNICO reloj de vigencia:
+/// lo usan la revisión T14 y el motor de precio, que antes
+/// truncaba y aplicaba la especial un día de más (o de
+/// menos) contra lo que la pantalla decía. Sello ilegible
+/// o vacío → '' (sin fecha).
+String diaHabanaDeSelloTarifa(Object? crudo) {
+  final s = crudo is String ? crudo : (crudo == null ? '' : '$crudo');
+  if (s.isEmpty) return '';
+  if (s.length == 10 && RegExp(r'^\d{4}-\d{2}-\d{2}$').hasMatch(s)) {
+    return s;
+  }
+  final dt = DateTime.tryParse(s);
+  if (dt == null) return '';
+  final hab = aHabana(dt.toUtc());
+  return '${hab.year.toString().padLeft(4, '0')}-'
+      '${hab.month.toString().padLeft(2, '0')}-'
+      '${hab.day.toString().padLeft(2, '0')}';
+}
+
 /// T14 (1.20): estado de revisión de una tarifa por su
 /// `vigente_hasta`: 'sin_fecha' | 'vigente' | 'por_vencer'
 /// (7 días o menos) | 'vencida'. La superficie de T14 es el
@@ -534,6 +611,29 @@ String historialAppend(String? historialJson, Map<String, dynamic> ev) {
   return jsonEncode(lista);
 }
 
+/// DIN2-5-26 (1.49): validación de montos EN LA FRONTERA
+/// del servicio de otorgar. Hasta esta pieza vivía solo en
+/// la UI: un llamador no-UI podía guardar una especial con
+/// monto 0/negativo/no finito y el motor lanzaba
+/// PrecioNoDisponible DESPUÉS, al cobrar a ese cliente
+/// (la familia de A5a-20). Un monto AUSENTE (null) es
+/// válido: la especial puede ser solo de un método.
+/// PURO, para fijarlo sin BD.
+void validarMontosTarifaEspecial({
+  double? montoEfectivo,
+  double? montoTransferencia,
+}) {
+  for (final (nombre, m) in [
+    ('efectivo', montoEfectivo),
+    ('transferencia', montoTransferencia),
+  ]) {
+    if (m != null && (!m.isFinite || m <= 0)) {
+      throw ArgumentError.value(
+          m, nombre, 'monto de tarifa especial no válido');
+    }
+  }
+}
+
 /// Otorga (o re-otorga) una tarifa a UN cliente, en UNA transacción:
 /// inactiva la fila activa previa del mismo (cliente, periodo) y
 /// crea la nueva. El índice único parcial exige este orden: primero
@@ -612,6 +712,12 @@ Future<void> _otorgarTarifaEnTxn(
   required String motivo,
   int? otorgadoPor,
 }) async {
+  // DIN2-5-26: la frontera valida antes de tocar la BD
+  // (vale para el otorgamiento simple y el múltiple, que
+  // comparten este núcleo).
+  validarMontosTarifaEspecial(
+      montoEfectivo: montoEfectivo,
+      montoTransferencia: montoTransferencia);
   final previasEspejo = [
     for (final f in fusionadasPrevias)
       if ((f['cliente_id'] as num?)?.toInt() == clienteId &&

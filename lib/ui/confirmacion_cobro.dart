@@ -30,6 +30,7 @@
 library;
 
 import 'dart:async';
+import 'dart:convert';
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
@@ -38,7 +39,11 @@ import 'package:flutter/material.dart';
 import '../app_log.dart';
 import '../localdb.dart';
 import '../negocio.dart'
-    show fmtMonto, guardarFotoOpDeshecha, restaurarUltimaOpDeshecha;
+    show
+        fmtMonto,
+        guardarFotoOpDeshecha,
+        invalidarFotoOpDeshecha,
+        restaurarUltimaOpDeshecha;
 import 'componentes.dart';
 import 'diseno.dart';
 import 'tarjeta_imagen.dart';
@@ -276,6 +281,20 @@ EstadoDeshacerConfirmacion estadoDeshacerConfirmacion({
   return EstadoDeshacerConfirmacion.fueraDeCola;
 }
 
+/// DIN2-5-09 (1.49): ¿el importe que el ticket enseña
+/// difiere del que la op GUARDÓ? La confirmación recibía
+/// el monto como texto y como double, ambos del llamador,
+/// y ninguna salida (héroe, texto de deshacer, WhatsApp)
+/// se derivaba del payload de la op: el comprobante del
+/// cliente y el asiento podían contar importes distintos
+/// sin detector. PURO: tolerancia de medio centavo (los
+/// importes del negocio son CUP enteros).
+bool montoConfirmacionDifiereDeOp(double? montoValor, double? montoOp) {
+  if (montoValor == null || montoOp == null) return false;
+  if (!montoValor.isFinite || !montoOp.isFinite) return true;
+  return (montoValor - montoOp).abs() > 0.005;
+}
+
 /// La palabra de cada estado (la que la pantalla enseña).
 String palabraEstadoDeshacer(EstadoDeshacerConfirmacion e) => switch (e) {
       EstadoDeshacerConfirmacion.comprobando =>
@@ -287,8 +306,12 @@ String palabraEstadoDeshacer(EstadoDeshacerConfirmacion e) => switch (e) {
         'La ventana para deshacer venció: el cobro sigue '
             'su curso y cualquier corrección es del dueño.',
       EstadoDeshacerConfirmacion.fueraDeCola =>
-        'El cobro ya subió: cualquier corrección posterior '
-            'es solo del dueño.',
+        // DIN2-5-10 (1.49): sin fila en la cola NO es un
+        // acuse del servidor — la op pudo aplicarse y salir
+        // de la cola, pero esta pantalla no lo comprobó
+        // contra el servidor: se dice lo que se sabe.
+        'El cobro ya no está en la cola de este teléfono: '
+            'cualquier corrección posterior es solo del dueño.',
       EstadoDeshacerConfirmacion.sinComprobar =>
         'No se pudo comprobar si el cobro ya subió.',
     };
@@ -316,6 +339,26 @@ class _ConfirmacionOperacionScreenState
   bool _deshaciendo = false;
   bool _deshecho = false;
 
+  /// DIN2-5-13 (1.49): la comprobación del estado de la op
+  /// aún no resolvió — la zona del deshacer enseña su
+  /// palabra («Comprobando…», que la máquina P-GES-14 ya
+  /// tenía) en vez de caer en la clave `nada` (columna
+  /// vacía bajo el check de éxito).
+  bool get _comprobando =>
+      widget.opUuid != null &&
+      !_deshecho &&
+      !_puedeDeshacer &&
+      !_yaSubio &&
+      !_sinComprobar &&
+      !_vencida &&
+      !_montoDifiere;
+
+  /// DIN2-5-09: el importe del ticket NO coincide con el
+  /// guardado en la op — se dice en la pantalla y el
+  /// Deshacer no se ofrece (deshacer a ciegas sobre un
+  /// importe divergente esconde el descuadre).
+  bool _montoDifiere = false;
+
   @override
   void initState() {
     super.initState();
@@ -325,6 +368,17 @@ class _ConfirmacionOperacionScreenState
   Future<void> _verificarDeshacer() async {
     final estado = await _estadoOp();
     if (!mounted || _deshecho) return;
+    // DIN2-5-09: el ticket se coteja contra el importe
+    // GUARDADO en la op; si difieren, queda en bitácora,
+    // se enseña en la pantalla y no se ofrece deshacer.
+    final montoOp = await _montoOpGuardado();
+    if (!mounted || _deshecho) return;
+    if (montoConfirmacionDifiereDeOp(widget.montoValor, montoOp)) {
+      AppLog.error('ui', 'confirmacion_monto_difiere_op',
+          d: 'ticket=${widget.montoValor} op=$montoOp');
+      setState(() => _montoDifiere = true);
+      return;
+    }
     // P-GES-14: la resolución pasa por la máquina de
     // estados única.
     final maquina = estadoDeshacerConfirmacion(
@@ -352,6 +406,30 @@ class _ConfirmacionOperacionScreenState
       });
     } else {
       setState(() => _yaSubio = true);
+    }
+  }
+
+  /// DIN2-5-09: el importe GUARDADO en el payload de la
+  /// op (o null si no se puede leer): el detector contra
+  /// el que se coteja el importe del ticket.
+  Future<double?> _montoOpGuardado() async {
+    final uuid = widget.opUuid;
+    if (uuid == null) return null;
+    try {
+      final db = await LocalDb.instance.db;
+      final rows = await db.query('ops_queue',
+          columns: ['payload'],
+          where: 'op_uuid = ?',
+          whereArgs: [uuid],
+          limit: 1);
+      if (rows.isEmpty) return null;
+      final raw = rows.first['payload'];
+      final p = raw is String
+          ? jsonDecode(raw) as Map<String, dynamic>
+          : Map<String, dynamic>.from(raw as Map);
+      return (p['monto'] as num?)?.toDouble();
+    } catch (_) {
+      return null;
     }
   }
 
@@ -401,31 +479,85 @@ class _ConfirmacionOperacionScreenState
   /// foto — vuelve a la cola tal cual y la pantalla sale
   /// con 'recuperado' (el llamador lo trata como guardado:
   /// el cobro/venta queda en pie otra vez).
-  Future<void> _recuperar() async {
-    final r = await restaurarUltimaOpDeshecha();
+  /// DIN2-5-13 (1.49): reintento de la comprobación del
+  /// estado de la op — hasta esta pieza `_sinComprobar` se
+  /// fijaba y la corrección quedaba imposible en el momento,
+  /// con el cliente delante. Reintentar vuelve a leer la op
+  /// y rearma la ventana si aún procede.
+  Future<void> _reintentarComprobacion() async {
     if (!mounted) return;
-    if (r.ok) {
-      Navigator.of(context).pop('recuperado');
-    } else {
-      mostrarSnack(context,
-          'No se pudo recuperar ${r.objetivo.isEmpty ? 'la operación' : r.objetivo}.',
-          significado: SignificadoChip.error);
+    setState(() => _sinComprobar = false);
+    await _verificarDeshacer();
+  }
+
+  // DIN2-5-07 (b) (1.49): vuelo único de «Recuperar» — la
+  // capa de negocio ya es idempotente, pero el doble toque
+  // producía un «No se pudo recuperar» falso tras recuperar
+  // bien con el primer toque.
+  bool _recuperando = false;
+
+  Future<void> _recuperar() async {
+    if (_recuperando) return;
+    _recuperando = true;
+    try {
+      final r = await restaurarUltimaOpDeshecha();
+      if (!mounted) return;
+      if (r.ok) {
+        Navigator.of(context).pop('recuperado');
+      } else {
+        mostrarSnack(context,
+            'No se pudo recuperar ${r.objetivo.isEmpty ? 'la operación' : r.objetivo}.',
+            significado: SignificadoChip.error);
+      }
+    } finally {
+      _recuperando = false;
     }
   }
 
   Future<void> _deshacer() async {
     if (_deshaciendo || _deshecho) return;
-    _deshaciendo = true;
+    // DIN2-5-06 (1.49): el vuelo se PINTA (setState) para
+    // que la barra fija deshabilite «Entendido» mientras
+    // el borrado está en vuelo — antes se podía salir a
+    // mitad y el llamador seguía como «guardado» con el
+    // resultado aún sin decidir.
+    setState(() => _deshaciendo = true);
     try {
       await _deshacerFlujo();
     } finally {
-      _deshaciendo = false;
+      if (mounted) {
+        setState(() => _deshaciendo = false);
+      } else {
+        _deshaciendo = false;
+      }
     }
   }
 
   Future<void> _deshacerFlujo() async {
     final uuid = widget.opUuid;
     if (uuid == null) return;
+    // DIN2-5-05 (1.49): la ventana se RE-JUZGA aquí dentro.
+    // Hasta esta pieza el flujo solo revalidaba el estado
+    // de la op: con una BD lenta el temporizador aún no
+    // había arrancado (arranca tras la lectura asíncrona) y
+    // se podía deshacer fuera de los 15 s con la ventana
+    // «viva» solo en la UI. Vencida la ventana, no se borra:
+    // la retención real de la op es la segunda barrera,
+    // esta es la de la pantalla.
+    if (_vencida || _segundos <= 0) {
+      _timer?.cancel();
+      if (!mounted) return;
+      setState(() {
+        _puedeDeshacer = false;
+        _vencida = true;
+      });
+      mostrarSnack(
+          context,
+          'La ventana para deshacer venció: el cobro sigue '
+          'su curso y cualquier corrección es del dueño.',
+          significado: SignificadoChip.alerta);
+      return;
+    }
     final estado = await _estadoOp();
     if (!mounted) return;
     if (estado == 'desconocido') {
@@ -456,11 +588,32 @@ class _ConfirmacionOperacionScreenState
     // P-GES-25 (1.48): la FOTO de la op antes de borrarla —
     // la reversión es recuperable desde esta misma pantalla
     // (rama «deshecho» de abajo), no un borrado sin rastro.
-    await guardarFotoOpDeshecha(uuid, _objetivoDeshacer);
+    // DIN2-5-14 (1.49): el bool de la foto MANDA — si la
+    // foto falló, deshacer sería un borrado SIN red de
+    // recuperación (el reverso exacto de P-GES-25, invisible
+    // hasta esta pieza): no se borra y se dice por qué.
+    final fotoOk = await guardarFotoOpDeshecha(uuid, _objetivoDeshacer);
+    if (!fotoOk) {
+      if (!mounted) return;
+      AppLog.error('ui', 'confirmacion_foto_deshacer_fallo',
+          d: 'uuid=$uuid');
+      mostrarSnack(
+          context,
+          'No se pudo guardar la copia de seguridad del '
+          'cobro: no se deshace sin ella. Inténtalo de nuevo.',
+          significado: SignificadoChip.error);
+      return;
+    }
     // SA-03: si el borrado no tocó la fila, un push forzado la
     // subió entre la comprobación y aquí: no se anuncia deshecho.
     final borradas = await LocalDb.instance.deleteOp(uuid);
     _timer?.cancel();
+    if (borradas == 0) {
+      // DIN2-5-14: la op SÍ subió — la foto recién guardada
+      // se invalida: dejarla viva permitiría «recuperar»
+      // una op que el servidor ya tiene (duplicado).
+      await invalidarFotoOpDeshecha(uuid);
+    }
     if (!mounted) return;
     if (borradas == 0) {
       setState(() {
@@ -509,8 +662,14 @@ class _ConfirmacionOperacionScreenState
       // superior de la casa en vez del Padding suelto).
       bottomNavigationBar: BarraAccionFija(
         textoAccion: 'Entendido',
-        onAccion: () => Navigator.of(context)
-            .pop(_deshecho ? 'deshecho' : null),
+        // DIN2-5-06: con el Deshacer en vuelo, «Entendido»
+        // espera: el resultado ('deshecho' o no) se decide
+        // al terminar el borrado, no a mitad.
+        onAccion: _deshaciendo
+            ? null
+            : () => Navigator.of(context)
+                .pop(_deshecho ? 'deshecho' : null),
+        cargando: _deshaciendo,
       ),
       body: SafeArea(
         child: Center(
@@ -730,7 +889,9 @@ class _ConfirmacionOperacionScreenState
                     duration:
                         AppMovimiento.resuelta(context, AppMovimiento.media),
                     child: KeyedSubtree(
-                      key: ValueKey(_deshecho
+                      key: ValueKey(_montoDifiere
+                          ? 'montodifiere'
+                          : _deshecho
                           ? 'deshecho'
                           : (_puedeDeshacer
                               ? 'deshacer'
@@ -740,11 +901,28 @@ class _ConfirmacionOperacionScreenState
                                       ? 'sincomprobar'
                                       : (_vencida
                                           ? 'vencida'
-                                          : 'nada'))))),
+                                          : (_comprobando
+                                              ? 'comprobando'
+                                              : 'nada')))))),
                       child: Column(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                                    if (_deshecho) ...[
+                                    if (_montoDifiere) ...[
+                            // DIN2-5-09: la divergencia de
+                            // importe se DICE, no se esconde.
+                            const Padding(
+                              padding: EdgeInsets.symmetric(horizontal: 48),
+                              child: Text(
+                                'El importe de este recibo no '
+                                'coincide con el importe guardado '
+                                'del cobro: no se ofrece deshacer '
+                                'hasta revisarlo.',
+                                textAlign: TextAlign.center,
+                                style: AppTexto.metadato,
+                              ),
+                            ),
+                            const SizedBox(height: AppEspacio.lg),
+                          ] else if (_deshecho) ...[
                             // P-GES-25 (1.48): la reversión hecha se
                             // NOMBRA y se puede RECUPERAR aquí mismo.
                             Padding(
@@ -861,13 +1039,45 @@ class _ConfirmacionOperacionScreenState
                                 style: AppTexto.metadato,
                               ),
                             ),
+                            const SizedBox(height: AppEspacio.sm),
+                            // DIN2-5-13 (1.49): con REINTENTO —
+                            // la corrección ya no queda imposible
+                            // en el momento por una lectura rota.
+                            Padding(
+                              padding: const EdgeInsets.symmetric(horizontal: 48),
+                              child: SizedBox(
+                                width: double.infinity,
+                                child: OutlinedButton.icon(
+                                  icon: const Icon(Icons.refresh_rounded, size: 18),
+                                  label: const Text('Reintentar comprobación'),
+                                  onPressed: _reintentarComprobacion,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(height: AppEspacio.lg),
+                          ] else if (_comprobando) ...[
+                            // DIN2-5-13 (1.49): la palabra de la
+                            // máquina de estados, pintada al fin.
+                            Padding(
+                              padding:
+                                  const EdgeInsets.symmetric(horizontal: 48),
+                              child: Text(
+                                palabraEstadoDeshacer(
+                                    EstadoDeshacerConfirmacion.comprobando),
+                                textAlign: TextAlign.center,
+                                style: AppTexto.metadato,
+                              ),
+                            ),
                             const SizedBox(height: AppEspacio.lg),
                           ] else if (_yaSubio) ...[
                             const Padding(
                               padding: EdgeInsets.symmetric(horizontal: 48),
                               child: Text(
-                                'El cobro ya subió: cualquier corrección posterior '
-                                'es solo del dueño.',
+                                // DIN2-5-10: misma honestidad
+                                // que la palabra de la máquina.
+                                'El cobro ya no está en la cola de '
+                                'este teléfono: cualquier corrección '
+                                'posterior es solo del dueño.',
                                 textAlign: TextAlign.center,
                                 style: AppTexto.metadato,
                               ),
