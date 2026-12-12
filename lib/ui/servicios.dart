@@ -580,12 +580,23 @@ class _ServiciosScreenState extends State<ServiciosScreen> {
             parseIdClienteServicio(v['cliente_id'])!,
       };
       if (idsClientesVentas.isNotEmpty) {
+        final filasClientes = await LocalDb.instance
+            .mirrorPorIds('clientes', idsClientesVentas.toList());
+        final devueltos = <int>{
+          for (final c in filasClientes)
+            if ((c['id'] as num?)?.toInt() != null)
+              (c['id'] as num).toInt(),
+        };
         protegidosVentasIds = <int>{
-          for (final c in await LocalDb.instance.mirrorPorIds(
-              'clientes', idsClientesVentas.toList()))
+          for (final c in filasClientes)
             if (clienteEstaProtegido(c) &&
                 (c['id'] as num?)?.toInt() != null)
               (c['id'] as num).toInt(),
+          // 1.49 DIN2-4-12 (c): el cliente que el espejo NO
+          // devuelve entra como protegido (falla CERRADA, el
+          // criterio de P-GES-57): antes el ausente no entraba
+          // en el set y su importe se fugaba en «Ventas de hoy».
+          ...idsClientesVentas.difference(devueltos),
         };
       }
     }
