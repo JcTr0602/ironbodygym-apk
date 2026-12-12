@@ -1755,7 +1755,7 @@ class _ListasScreenState extends State<ListasScreen>
       // 1.34 Campo 2 (P-5): conteo de avisados memoizado
       // por la pantalla (ver _refrescarConteosAvisados);
       // sin él se cae al escaneo de siempre.
-      int? avisadosPre,
+      required int avisadosPre,
       String? tituloCola,
       // 1.25 T116 (F1-25): acción del vacío (p. ej. ir a
       // «Al día» desde un «Sin atrasados»).
@@ -1827,12 +1827,10 @@ class _ListasScreenState extends State<ListasScreen>
     // sin avisos, la lista queda como siempre.
     final totalLista = rows.length + (cola?.length ?? 0);
     final desplaza = esColaCobro && totalLista > 0 ? 1 : 0;
-    // P-5: el conteo llega memoizado; el escaneo queda
-    // solo como respaldo si un llamador no lo pasa.
-    final avisadosLista = avisadosPre ??
-        [...rows, ...?cola]
-            .where((c) => _avisados.contains((c['id'] as int?) ?? 0))
-            .length;
+    // P-5/A10-09·f: el conteo llega SIEMPRE memoizado de
+    // los 5 llamadores de build; el escaneo de respaldo
+    // (con su cast divergente) era rama muerta.
+    final avisadosLista = avisadosPre;
     // 1.34 Campo 2 (P-7): el gesto sigue la regla de Jc
     // vía refrescoGeneralIron — fresco (≤10 min) solo
     // relee lo local; viejo corre un ciclo completo
