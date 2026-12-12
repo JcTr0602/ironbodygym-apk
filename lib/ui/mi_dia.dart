@@ -160,7 +160,22 @@ class _MiDiaScreenState extends State<MiDiaScreen> {
     setState(() => _cargando = true);
     final hoy = _hoyCorto();
     final soloTid = _filtroEntrenador;
-    final clientes = await LocalDb.instance.allMirror('clientes');
+    // 1.49 (A7c-01): los pagos de hoy se leen PRIMERO y
+    // los clientes se traen SOLO por sus ids (mirrorPorIds)
+    // — antes se decodificaba el espejo entero de clientes
+    // en cada carga para los nombres/fotos de los pagos
+    // del día. Los tres mapas de abajo se alimentan solo
+    // de esas filas, que son las únicas que se consultan.
+    // v1.3.4 (ítem 2): columna `fecha` indexada en vez de allMirror.
+    final pagosHoy = await LocalDb.instance
+        .pagosDelDia(hoy, soloTelegramId: soloTid);
+    final clientes = await LocalDb.instance.mirrorPorIds(
+        'clientes',
+        <int>{
+          for (final p in pagosHoy)
+            if ((p['cliente_id'] as num?) != null)
+              (p['cliente_id'] as num).toInt(),
+        }.toList());
     final nombres = <int, String>{
       for (final c in clientes)
         if (c['id'] is int) c['id'] as int: '${c['nombre'] ?? '—'}'
@@ -180,8 +195,7 @@ class _MiDiaScreenState extends State<MiDiaScreen> {
     final cobrados = <Map<String, dynamic>>[];
     // 1.23 (auditoría extra #6): lo anulado no es cobrado del día.
     final anuladosCola = await LocalDb.instance.pagosAnuladosEnCola();
-    // v1.3.4 (ítem 2): columna `fecha` indexada en vez de allMirror.
-    for (final p in await LocalDb.instance.pagosDelDia(hoy, soloTelegramId: soloTid)) {
+    for (final p in pagosHoy) {
       if (esPagoAnulado(p, anuladosCola)) continue;
       // ARG136-04 (= 136-104): el cobro de un protegido no
       // entra en la lista de un no-dueño — ni su fila, ni su
@@ -403,7 +417,11 @@ class _MiDiaScreenState extends State<MiDiaScreen> {
     // la vista cuando la vista es de un entrenador).
     var cerrados = <String>{};
     try {
-      final cierres = await LocalDb.instance.allMirror('turnos_cierre');
+      // 1.49 (A7c-01): solo los cierres de ESTA fecha,
+      // filtrados en SQL — turnosCerradosDelDetalle
+      // vuelve a comprobar el prefijo sobre estas filas.
+      final cierres = await LocalDb.instance
+          .mirrorPorPrefijoFecha('turnos_cierre', 'fecha', fechaIso);
       cerrados = turnosCerradosDelDetalle(cierres, fechaIso, soloTid);
     } catch (_) {}
     if (mounted && gen == _genCarga) {

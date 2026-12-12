@@ -9046,6 +9046,39 @@ class LocalDb {
     }
   }
 
+  /// 1.49 (A7c-01): las filas de un espejo cuyo campo de
+  /// fecha empieza por [fechaIso] (YYYY-MM-DD), filtradas
+  /// en SQL por substr(json_extract) y decodificando SOLO
+  /// las filas del día — el llamador (Mi Día) antes traía
+  /// el espejo entero de turnos_cierre para filtrar una
+  /// fecha en memoria. El criterio es el del consumidor:
+  /// los 10 primeros caracteres del valor en texto. Si
+  /// JSON1 no responde, cae a allMirror + el mismo
+  /// prefijo en Dart: el resultado es idéntico.
+  Future<List<Map<String, dynamic>>> mirrorPorPrefijoFecha(
+      String tabla, String campo, String fechaIso) async {
+    final d = await db;
+    try {
+      final rows = await d.rawQuery(
+          "SELECT id, data FROM $tabla WHERE "
+          "substr(json_extract(data, '\$.$campo'), 1, 10) = ?",
+          [fechaIso]);
+      final res = <Map<String, dynamic>>[];
+      for (final r in rows) {
+        final data = _decodificarDataGuardada(r['data']);
+        if (data == null) continue;
+        res.add({...data, 'id': r['id']});
+      }
+      return res;
+    } catch (_) {
+      final todos = await allMirror(tabla);
+      return todos.where((m) {
+        final f = '${m[campo] ?? ''}';
+        return f.length >= 10 && f.substring(0, 10) == fechaIso;
+      }).toList();
+    }
+  }
+
   /// Filtra por rango de fechas en SQL sobre un campo de fecha ISO.
   /// [campoFecha] es el nombre del campo (ej: 'fecha', 'creado_en').
   /// Las fechas se comparan como strings ISO (YYYY-MM-DD...).
