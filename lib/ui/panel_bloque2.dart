@@ -24,6 +24,18 @@ import 'ficha.dart';
 import 'suplementos.dart';
 import '../app_log.dart';
 
+/// A10-05·m (parcial): las listas del bloque se construyen
+/// perezosas (ListView.builder sobre constructores); las
+/// filas fuera de pantalla ya no se montan al abrir.
+Widget _listaBloque2(List<Widget Function()> items,
+    {EdgeInsetsGeometry? padding}) {
+  return ListView.builder(
+    padding: padding,
+    itemCount: items.length,
+    itemBuilder: (context, i) => items[i](),
+  );
+}
+
 /// A10-10·m: el esqueleto de carga local de las tres
 /// listas del bloque (red de seguridad R2-X1: la bandera
 /// baja SIEMPRE y el fallo queda en bitácora), en un solo
@@ -213,17 +225,15 @@ class _CuentasCasaScreenState extends State<CuentasCasaScreen>
                       'caja y nómina. Solo el dueño otorga o quita '
                       'la Casa desde la ficha.',
                 )
-              : ListView(
-                  padding: const EdgeInsets.all(AppEspacio.lg),
-                  children: [
-                    const Text(
-                      'Precio 0, nunca vencen, fuera de ingresos, caja '
-                      'y nómina. Solo el dueño otorga o quita la Casa '
-                      'desde la ficha.',
-                      style: AppTexto.secundario,
-                    ),
-                    const SizedBox(height: 12),
-                    for (final c in _casas)
+              : _listaBloque2([
+                  () => const Text(
+                        'Precio 0, nunca vencen, fuera de ingresos, caja '
+                        'y nómina. Solo el dueño otorga o quita la Casa '
+                        'desde la ficha.',
+                        style: AppTexto.secundario,
+                      ),
+                  () => const SizedBox(height: 12),
+                  for (final c in _casas) () =>
                       // 1.40 (ADJ-SISG-09): la fila de la Casa
                       // va en la Tarjeta de la casa teñida con
                       // sus tokens (casaFondo/casaTexto,
@@ -259,9 +269,7 @@ class _CuentasCasaScreenState extends State<CuentasCasaScreen>
                                 .then((_) => _cargar()),
                           ),
                         ),
-                      ),
-                  ],
-                ),
+                ], padding: const EdgeInsets.all(AppEspacio.lg)),
     );
   }
 }
@@ -334,10 +342,8 @@ class _SinFotoPrecioScreenState extends State<SinFotoPrecioScreen>
                   icono: Icons.check_circle_rounded,
                   titulo: 'Todos los productos tienen foto y precio',
                 )
-              : ListView(
-                  padding: const EdgeInsets.all(AppEspacio.lg),
-                  children: [
-                    for (final s in _mal)
+              : _listaBloque2([
+                  for (final s in _mal) () =>
                       // 1.40 (ADJ-SISG-09): Tarjeta de la casa
                       // y el motivo en el token de alerta de
                       // texto; fuera la Card cruda.
@@ -371,9 +377,7 @@ class _SinFotoPrecioScreenState extends State<SinFotoPrecioScreen>
                                 (_) => _cargar()),
                           ),
                         ),
-                      ),
-                  ],
-                ),
+                ], padding: const EdgeInsets.all(AppEspacio.lg)),
     );
   }
 
@@ -476,9 +480,8 @@ class _VencimientosProximosScreenState
                     _cargar();
                   },
                 )
-          : ListView(
-              padding: const EdgeInsets.all(AppEspacio.lg),
-              children: [
+          : _listaBloque2([
+              () =>
                 // 1.25 T121 (F5-27): antes se pintaban AMBOS
                 // encabezados aunque una lista estuviera vacía
                 // («Ya vencidos / Nadie vencido.» ocupando
@@ -489,7 +492,7 @@ class _VencimientosProximosScreenState
                 // los grupos que existen — con un solo
                 // grupo no se anuncia el cero del omitido.
                 if (_vencidos.isNotEmpty || _proximos.isNotEmpty)
-                  Text(
+                  () => Text(
                     [
                       if (_vencidos.isNotEmpty)
                         '${_vencidos.length} '
@@ -500,8 +503,8 @@ class _VencimientosProximosScreenState
                     style: AppTexto.secundario,
                   ),
                 if (_vencidos.isEmpty && _proximos.isEmpty) ...[
-                  const SizedBox(height: 24),
-                  const EstadoVacio(
+                  () => const SizedBox(height: 24),
+                  () => const EstadoVacio(
                     icono: Icons.check_circle_rounded,
                     titulo: 'Nadie vencido ni por vencer',
                     subtitulo: 'Ningún cliente está vencido ni vence '
@@ -509,21 +512,21 @@ class _VencimientosProximosScreenState
                   ),
                 ],
                 if (_vencidos.isNotEmpty) ...[
-                  const SizedBox(height: 16),
-                  Text('Ya vencidos (${_vencidos.length})',
+                  () => const SizedBox(height: 16),
+                  () => Text('Ya vencidos (${_vencidos.length})',
                       style: AppTexto.titulo),
-                  const SizedBox(height: 8),
-                  for (final c in _vencidos) _filaCliente(c, true),
+                  () => const SizedBox(height: 8),
+                  for (final c in _vencidos) () => _filaCliente(c, true),
                 ],
                 if (_proximos.isNotEmpty) ...[
-                  const SizedBox(height: 24),
-                  Text('Próximos 7 días (${_proximos.length})',
+                  () => const SizedBox(height: 24),
+                  () => Text('Próximos 7 días (${_proximos.length})',
                       style: AppTexto.titulo),
-                  const SizedBox(height: 8),
-                  for (final c in _proximos) _filaCliente(c, false),
+                  () => const SizedBox(height: 8),
+                  for (final c in _proximos)
+                    () => _filaCliente(c, false),
                 ],
-              ],
-            ),
+            ], padding: const EdgeInsets.all(AppEspacio.lg)),
     );
   }
 
