@@ -12832,6 +12832,7 @@ class SyncEngine {
           await _db.setMeta('wm_err_gympedia_borrados', '');
           final rows = jsonDecode(r.body) as List;
           if (rows.isEmpty) break;
+          final gbMaxAntesPagina = gbMax;
           var paginaCortada = false;
           for (final row in rows) {
             final m = Map<String, dynamic>.from(row as Map);
@@ -12871,6 +12872,20 @@ class SyncEngine {
             if (seq > gbMax) gbMax = seq;
           }
           if (paginaCortada || rows.length < kPisoPagina) break;
+          // 1.49 (A1-18·b, matizada): guarda de estancamiento —
+          // una página ENTERA que no avanza el cursor solo es
+          // posible si el servidor ignora el filtro gt.$gbMax;
+          // sin esta guarda el bucle pedía la misma página para
+          // siempre (el corte por páginas no la cubre: cada
+          // respuesta es «válida»). Se corta y queda en la meta
+          // de error, como cualquier otro fallo de la vía.
+          if (gbMax <= gbMaxAntesPagina) {
+            AppLog.error('sync', 'pull_gympedia_borrados_sin_avance',
+                d: 'cursor=$gbMax pagina=${rows.length}');
+            await _db.setMeta('wm_err_gympedia_borrados',
+                'La página de tumbas no avanza (cursor $gbMax)');
+            break;
+          }
         }
         if (gbMax > cursorGb) {
           await _db.setMeta('wm_gympedia_borrados', '$gbMax');
@@ -12936,6 +12951,7 @@ class SyncEngine {
           await _db.setMeta('wm_err_guia_borrados', '');
           final rows = jsonDecode(r.body) as List;
           if (rows.isEmpty) break;
+          final guiaMaxAntesPagina = guiaMax;
           var paginaCortada = false;
           for (final row in rows) {
             final m = Map<String, dynamic>.from(row as Map);
@@ -12962,6 +12978,15 @@ class SyncEngine {
             if (seq > guiaMax) guiaMax = seq;
           }
           if (paginaCortada || rows.length < kPisoPagina) break;
+          // 1.49 (A1-18·b): la misma guarda de estancamiento
+          // que en GymPedia, en su bucle gemelo.
+          if (guiaMax <= guiaMaxAntesPagina) {
+            AppLog.error('sync', 'pull_guia_borrados_sin_avance',
+                d: 'cursor=$guiaMax pagina=${rows.length}');
+            await _db.setMeta('wm_err_guia_borrados',
+                'La página de tumbas no avanza (cursor $guiaMax)');
+            break;
+          }
         }
         if (guiaMax > cursorGuia) {
           await _db.setMeta('wm_guia_borrados', '$guiaMax');
