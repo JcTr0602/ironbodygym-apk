@@ -210,6 +210,10 @@ class _PendienteScreenState extends State<PendienteScreen> {
   // 1.36 H-B2 (136-679): el fallo de carga se declara (sin
   // él, una lectura rota pintaba «nada pendiente»).
   bool _falloCarga = false;
+  // DIN2-2-19 (1.49): hora de la última foto BUENA — con
+  // datos en pantalla y refresco roto, la pantalla declara
+  // la antigüedad de lo que enseña en vez de callarla.
+  DateTime? _fotoDe;
   late final bool _esDueno;
 
   @override
@@ -520,6 +524,8 @@ class _PendienteScreenState extends State<PendienteScreen> {
           };
           _cargando = false;
           _falloCarga = false;
+          // DIN2-2-19: la foto buena lleva su hora.
+          _fotoDe = ahoraHabana();
         });
       }
     } else {
@@ -594,6 +600,8 @@ class _PendienteScreenState extends State<PendienteScreen> {
           _ajusteNetoCup = ajusteCup.abs() > 0.01 ? ajusteCup : 0;
           _cargando = false;
           _falloCarga = false;
+          // DIN2-2-19: la foto buena lleva su hora.
+          _fotoDe = ahoraHabana();
         });
       }
     }
@@ -677,6 +685,21 @@ class _PendienteScreenState extends State<PendienteScreen> {
     // sí los descuenta. Sin esto, confirmar 1000 con 400 de
     // adelanto dejaba un descuadre de 400.
     final tidBloqueo = int.tryParse(trainerTelegramId);
+    // DIN2-2-02 (1.49): sin entrenador identificado
+    // (tidBloqueo == null, la tarjeta «Sin asignar») las
+    // tres guardas de abajo no pueden correr — ni H11, ni
+    // la re-derivación de ids vivos, ni el cruce con la
+    // cola — y la confirmación quedaría ciega y sin
+    // atribución fiable. El productor vivo nunca emite
+    // filas sin tid (pagosPendientesDetalle las descarta),
+    // así que este camino es hoy inalcanzable; si una
+    // fuente futura lo abriera, la puerta queda CERRADA,
+    // no abierta: no se confirma lo que no se puede
+    // revalidar ni atribuir.
+    if (tidBloqueo == null) {
+      mostrarSnack(context, 'Este grupo no trae entrenador identificado: no se puede confirmar un recibido sin saber de quién es. Si el pendiente es real, regístralo desde el Arqueo cuando tenga entrenador asignado.', significado: SignificadoChip.alerta);
+      return;
+    }
     if (tidBloqueo != null) {
       final adelantos = await adelantosEnPendiente(tidBloqueo);
       double restoC1 = 0;
@@ -776,6 +799,36 @@ class _PendienteScreenState extends State<PendienteScreen> {
     final textoMontos = mixto
         ? '${fmtMonto(totalCup)} CUP + ${fmtMonto(totalUsd)} USD'
         : '${fmtMonto(total)} $moneda';
+    // DIN2-2-20 (1.49): las ventas con PRECIO MODIFICADO
+    // se enumeran EN el diálogo de confirmación — el chip
+    // ámbar vive en la fila, pero la señal no llegaba al
+    // momento de la firma: una venta cobrada a 200 con
+    // oficial 500 se confirmaba sin fricción y los 300
+    // dejaban de existir para toda reclamación. La
+    // comparación es la del chip (centavos enteros).
+    final lineasModificados = <String>[];
+    for (final p in dia.pagos) {
+      if (p.tipo != 'suplemento') continue;
+      final v = _detalleVentasSup[p.id];
+      if (v == null) continue;
+      final oficialCent = (v['precio_oficial_centavos'] as num?)
+              ?.toInt() ??
+          (((v['precio_oficial'] as num?)?.toDouble() ?? 0) * 100)
+              .round();
+      final cobradoCent = (v['precio_venta_centavos'] as num?)
+              ?.toInt() ??
+          (((v['precio'] as num?)?.toDouble() ?? 0) * 100).round();
+      if (oficialCent == 0 || cobradoCent == 0) continue;
+      if (cobradoCent == oficialCent) continue;
+      final monV = '${v['moneda'] ?? p.moneda}';
+      lineasModificados.add('• ${p.descripcion}: oficial '
+          '${fmtMonto(oficialCent / 100)} $monV → cobrado '
+          '${fmtMonto(cobradoCent / 100)} $monV');
+    }
+    final textoModificados = lineasModificados.isEmpty
+        ? ''
+        : '\n\n⚠️ Ventas con precio modificado en este grupo:\n'
+            '${lineasModificados.join('\n')}';
     // P-GES-20 (1.48): los ids de ADELANTOS se derivan ANTES del
     // diálogo y quedan congelados para la op (antes se releían
     // tras confirmar, fuera del total confirmado).
@@ -791,7 +844,8 @@ class _PendienteScreenState extends State<PendienteScreen> {
         content: Text(
             '¿Confirmas que recibiste $textoMontos de $nombre?\n\n'
             '$etiqueta'
-            '${mixto ? '\n\n⚠️ Este grupo mezcla monedas.' : ''}'),
+            '${mixto ? '\n\n⚠️ Este grupo mezcla monedas.' : ''}'
+            '$textoModificados'),
         actions: [
           TextButton(
               onPressed: () => Navigator.pop(ctx, false),
@@ -811,10 +865,24 @@ class _PendienteScreenState extends State<PendienteScreen> {
     // Optimistic UI: quitar de la lista al instante.
     final crudosAnteriores =
         List<Map<String, dynamic>>.from(_crudos);
+    // DIN2-2-04 (1.49): la foto de los DOS campos que el
+    // setState optimista muta y el catch debe restaurar —
+    // sin guardarlos, un fallo al guardar dejaba el héroe
+    // descontado (autoritativo y ajuste) sobre una lista ya
+    // restaurada: la pantalla se contradecía y el dueño
+    // sub-reclamaba hasta recargar a mano.
+    final autoritativoAnterior = _totalAutoritativoCup;
+    final ajusteAnterior = _ajusteNetoCup;
     setState(() {
       _crudos.removeWhere((p) {
         final tipo = '${p['tipo']}';
-        final id = p['id'] as int? ?? -1;
+        // DIN2-2-23 (1.49): id tolerante (num o texto) —
+        // el cast duro `as int?` lanzaba con un id legado
+        // en double/texto y la mutación optimista moría a
+        // mitad, sin encolar el dinero.
+        final id = (p['id'] as num?)?.toInt() ??
+            int.tryParse('${p['id'] ?? ''}') ??
+            -1;
         return uids.contains('${tipo}_$id');
       });
       _entrenadores = _reconstruirEntrenadores(_crudos, _arrastresCup,
@@ -855,6 +923,11 @@ class _PendienteScreenState extends State<PendienteScreen> {
         trainerTelegramId: tidConf,
       );
     } catch (e) {
+      // DIN2-2-04 (1.49): el rollback restaura TAMBIÉN el
+      // autoritativo y el ajuste neto (quedaban descontados
+      // sobre la lista restaurada) y el fallo queda en
+      // bitácora, como el resto de fallos de dinero.
+      AppLog.error('ui', 'confirmar_entrega_fallo', d: '$e');
       if (mounted) {
         setState(() {
           _crudos = crudosAnteriores;
@@ -862,6 +935,8 @@ class _PendienteScreenState extends State<PendienteScreen> {
               _crudos, _arrastresCup,
               nombresPrevios: _nombresActuales);
           _totalUsd = _totalUsdNeto();
+          _totalAutoritativoCup = autoritativoAnterior;
+          _ajusteNetoCup = ajusteAnterior;
         });
         mostrarSnack(context, 'Error al guardar, intenta de nuevo', significado: SignificadoChip.error);
       }
@@ -1038,8 +1113,13 @@ class _PendienteScreenState extends State<PendienteScreen> {
           nombresPrevios: _nombresActuales);
       _totalUsd = _totalUsdNeto();
       if (_totalAutoritativoCup != null) {
-        _totalAutoritativoCup =
-            (_totalAutoritativoCup! - monto).clamp(0.0, double.infinity);
+        // DIN2-2-14 (1.49): se descuenta lo COMPUESTO
+        // (comp.montoEntregado), no lo tecleado: el
+        // compositor puede ajustar centavos y el héroe
+        // optimista debe bajar por lo que la op lleva.
+        _totalAutoritativoCup = (_totalAutoritativoCup! -
+                comp.montoEntregado)
+            .clamp(0.0, double.infinity);
         // DIN-A-05 (1.48): el ajuste neto se recalcula
         // también aquí (DIN-2-05). Revisión de mapas en
         // el mismo pase: contribución/exceso describen el
@@ -1124,8 +1204,13 @@ class _PendienteScreenState extends State<PendienteScreen> {
     esperado = fresco;
     setState(() => _confirmando = true);
     String liqIdTotal;
+    // DIN2-2-15 (1.49): los ids liquidados quedan fuera del
+    // try para que la retirada optimista salga SOLO por
+    // ellos (ver el setState de abajo).
+    Map<String, List<int>> opIdsTotal = const {};
     try {
       final opIds = await idsPendienteArqueo(tid, moneda: 'CUP');
+      opIdsTotal = opIds;
       liqIdTotal = await crearLiquidacion(
         entrenadorTelegramId: tid,
         entrenadorNombre: ent.nombre,
@@ -1148,10 +1233,30 @@ class _PendienteScreenState extends State<PendienteScreen> {
       // USD del entrenador NO se tocó y sigue visible
       // (autoauditoría 1.26.1: la retirada optimista
       // inicial borraba también sus filas USD).
+      // DIN2-2-15 (1.49): la retirada es por los IDS que
+      // la liquidación lleva, no por «todo lo CUP del
+      // entrenador»: una fila CUP nacida tras la carga y
+      // NO incluida en opIds (p. ej. un arrastre nuevo que
+      // se fue por otra vía) desaparecía de la foto sin
+      // estar liquidada. El libro no se tocaba (reaparecía
+      // en la siguiente carga), pero la foto mentía.
+      const tipoPorClaveOpIds = {
+        'pagos': 'mensual',
+        'pagos_diarios': 'diario',
+        'ventas_suplementos': 'suplemento',
+        'servicio_ventas': 'servicio',
+      };
+      final uidsLiquidados = <String>{
+        for (final e in opIdsTotal.entries)
+          if (tipoPorClaveOpIds[e.key] != null)
+            for (final id in e.value) '${tipoPorClaveOpIds[e.key]}_$id',
+      };
       _crudos.removeWhere((p) =>
           '${p['trainer_telegram_id'] ?? p['entrenador_id'] ?? ''}' ==
               ent.trainerTelegramId &&
-          (p['moneda'] as String? ?? 'CUP') == 'CUP');
+          (p['moneda'] as String? ?? 'CUP') == 'CUP' &&
+          uidsLiquidados.contains(
+              '${p['tipo']}_${(p['id'] as num?)?.toInt() ?? -1}'));
       // 1.26.1 (ajuste 1 de Argón): mismo criterio que
       // en el cobro parcial — arrastre a 0 primero y
       // reconstrucción que conserva las tarjetas
@@ -1301,6 +1406,27 @@ class _PendienteScreenState extends State<PendienteScreen> {
           // dice la cabecera del marco — el banner solo va
           // suelto (patrón de Bandeja WhatsApp).
           if (!widget.embebida) const SyncBanner(),
+          // DIN2-2-19 (1.49): con datos en pantalla y el
+          // refresco roto, la foto se declara RANCIA con su
+          // hora — cobros y reclamaciones no se deciden
+          // sobre un pendiente que ya cambió sin saberlo.
+          if (_falloCarga &&
+              !_cargando &&
+              (_entrenadores.isNotEmpty || _mens.isNotEmpty))
+            Padding(
+              padding: const EdgeInsets.fromLTRB(AppEspacio.lg,
+                  AppEspacio.sm, AppEspacio.lg, 0),
+              child: Text(
+                'No se pudo actualizar el pendiente: estás '
+                'viendo la foto de '
+                '${_fotoDe == null ? 'la última carga buena' : 'las ${_fotoDe!.hour.toString().padLeft(2, '0')}:${_fotoDe!.minute.toString().padLeft(2, '0')}'}'
+                '. Recarga antes de cobrar o reclamar.',
+                style: AppTexto.secundario.copyWith(
+                    color: AppColores.alertaTexto(context),
+                    fontWeight: FontWeight.w700),
+                textAlign: TextAlign.center,
+              ),
+            ),
           // SL-5B G04-2: la tarjeta total es héroe solo con
           // pendiente; en cero no se pinta (regla de filas
           // en cero). La cifra es la autoritativa, la misma
@@ -1431,11 +1557,17 @@ class _PendienteScreenState extends State<PendienteScreen> {
               ),
             // H11 (Argón caja): desglose solo cuando el autoritativo
             // difiere del bruto (adelantos, parciales, arrastres).
+            // DIN2-2-16 (1.49): la etiqueta ya NO bautiza TODA
+            // la diferencia como adelantos/parciales/arrastres:
+            // una fila descartada al leer, una mezcla de fotos
+            // o un rollback también la mueven, y la coartada
+            // contable genérica tapaba el descuadre real. Se
+            // nombran las causas conocidas Y «otros ajustes».
             if (_ajusteNetoCup != null && _ajusteNetoCup!.abs() > 0.01)
               Padding(
                 padding: const EdgeInsets.only(top: AppEspacio.xs),
                 child: Text(
-                    'Ajuste neto ${_ajusteNetoCup! > 0 ? '-' : '+'}${fmtMonto(_ajusteNetoCup!.abs())} CUP por adelantos, entregas parciales o arrastres',
+                    'Ajuste neto ${_ajusteNetoCup! > 0 ? '-' : '+'}${fmtMonto(_ajusteNetoCup!.abs())} CUP: adelantos, entregas parciales, arrastres u otros ajustes',
                     textAlign: TextAlign.center,
                     style: AppTexto.secundario.copyWith(
                         color: AppColores.textoSecundario(context))),
@@ -1954,13 +2086,55 @@ class _PendienteScreenState extends State<PendienteScreen> {
 
   /// Copia el texto de cuadre al portapapeles (Gemini #5).
   Future<void> _copiarCuadre(
-      EntrenadorPendiente ent) async {
+      EntrenadorPendiente entrada) async {
+    // DIN2-2-11 (1.49): el cuadre es en campo la
+    // instrucción de cobro real y era la ÚNICA salida de
+    // dinero-información compuesta sobre la foto de la
+    // carga de pantalla: si otra puerta entregó parte
+    // tras cargar, el texto volvía a reclamarlo. Se
+    // RE-DERIVA la foto de este entrenador al tocar
+    // (listado, arrastres, adelantos, libro C1) y el
+    // texto lleva la hora de su foto.
+    var ent = entrada;
+    var arrastre = _arrastresCup[ent.trainerTelegramId] ?? 0;
+    var arrastreUsd = _arrastresUsd[ent.trainerTelegramId] ?? 0;
+    var adelantos = _adelantosCup[ent.trainerTelegramId] ?? 0;
+    var exceso = _excesosCup[ent.trainerTelegramId] ?? 0;
+    var excesoUsd = _excesosUsd[ent.trainerTelegramId] ?? 0;
+    var contribucion = _contribucionCup[ent.trainerTelegramId] ?? 0;
+    var contribucionUsd =
+        _contribucionUsd[ent.trainerTelegramId] ?? 0;
+    final tidCuadre = int.tryParse(ent.trainerTelegramId);
+    if (tidCuadre != null) {
+      try {
+        final frescos =
+            procesarPendientes(await pagosPendientesDetalle());
+        for (final f in frescos) {
+          if (f.trainerTelegramId == ent.trainerTelegramId) {
+            ent = f;
+            break;
+          }
+        }
+        arrastre = await arrastreVivoCup(tidCuadre);
+        arrastreUsd = await arrastreVivoUsd(tidCuadre);
+        adelantos = await adelantosEnPendiente(tidCuadre);
+        exceso =
+            (await recogidoSinAplicarPorEntrenador())[tidCuadre] ?? 0;
+        excesoUsd = (await recogidoSinAplicarPorEntrenador(
+                moneda: 'USD'))[tidCuadre] ??
+            0;
+        contribucion = await contribucionLibroC1(tidCuadre);
+        contribucionUsd =
+            await contribucionLibroC1(tidCuadre, moneda: 'USD');
+      } catch (e) {
+        // La relectura falló: se compone con la foto de
+        // pantalla, pero el texto lo DECLARA (foto de la
+        // carga, con su antigüedad) en vez de callarlo.
+        AppLog.error('ui', 'cuadre_relectura_fallo', d: '$e');
+      }
+    }
     final totalCup = ent.totalPorMoneda('CUP');
     final totalUsd = ent.totalPorMoneda('USD');
-    // 1.26.1: el saldo de cobros parciales también es
-    // dinero en su mano — el cuadre lo nombra y lo suma,
-    // como hace el resumen del servidor.
-    final arrastre = _arrastresCup[ent.trainerTelegramId] ?? 0;
     final buf = StringBuffer();
     buf.writeln(
         '${ent.nombre}, pendiente a entregar:');
@@ -1981,7 +2155,6 @@ class _PendienteScreenState extends State<PendienteScreen> {
     // 1.39 (Argón H-02): el arrastre USD también es
     // dinero en su mano — se nombra y se suma a su neto,
     // como el CUP.
-    final arrastreUsd = _arrastresUsd[ent.trainerTelegramId] ?? 0;
     if (arrastreUsd > 0.01) {
       buf.writeln(
           '• Saldo de cobros parciales: ${fmtMonto(arrastreUsd)} USD');
@@ -1990,7 +2163,6 @@ class _PendienteScreenState extends State<PendienteScreen> {
     // nombran restando y el Total de abajo los descuenta
     // — sin esta línea, el cuadre pedía el bruto (cobra
     // 3.000 con 1.000 de adelanto → pedía 3.000).
-    final adelantos = _adelantosCup[ent.trainerTelegramId] ?? 0;
     if (adelantos > 0.01) {
       buf.writeln(
           '• Menos adelantos de gaveta: ${fmtMonto(adelantos)} CUP');
@@ -1998,7 +2170,6 @@ class _PendienteScreenState extends State<PendienteScreen> {
     // 1.37 (H4): lo ya recogido y aún sin aplicar se nombra
     // (NO se suma al total: ya está en mano del dueño, no
     // es pendiente del entrenador).
-    final exceso = _excesosCup[ent.trainerTelegramId] ?? 0;
     if (exceso > 0.01) {
       buf.writeln(
           '• Recogido sin aplicar: ${fmtMonto(exceso)} CUP');
@@ -2006,7 +2177,6 @@ class _PendienteScreenState extends State<PendienteScreen> {
     // 1.38 (recogida USD): el exceso USD también se nombra
     // en el cuadre, con su moneda (no se suma a ningún
     // total: ya está en mano del dueño).
-    final excesoUsd = _excesosUsd[ent.trainerTelegramId] ?? 0;
     if (excesoUsd > 0.01) {
       buf.writeln(
           '• Recogido sin aplicar: ${fmtMonto(excesoUsd)} USD');
@@ -2017,7 +2187,6 @@ class _PendienteScreenState extends State<PendienteScreen> {
     // no se le puede pedir dos veces: antes el texto decía
     // «Recogido sin aplicar: 2 000» y «Total: 3 000» cuando
     // el neto real era 0, contradiciendo a la pantalla.
-    final contribucion = _contribucionCup[ent.trainerTelegramId] ?? 0;
     final cubierto = cubiertoLibroC1(
         contribucion: contribucion, exceso: exceso);
     if (cubierto > 0.01) {
@@ -2034,8 +2203,6 @@ class _PendienteScreenState extends State<PendienteScreen> {
     // el mensaje reclamaba «+ 100 USD» cuando el neto
     // era 0 (y con 40 recogidos, 100 en vez de los 60
     // reales).
-    final contribucionUsd =
-        _contribucionUsd[ent.trainerTelegramId] ?? 0;
     final cubiertoUsd = cubiertoLibroC1(
         contribucion: contribucionUsd, exceso: excesoUsd);
     if (cubiertoUsd > 0.01) {
@@ -2066,6 +2233,12 @@ class _PendienteScreenState extends State<PendienteScreen> {
     if (totalUsd > 0 || arrastreUsd > 0.01 || cubiertoUsd > 0.01) {
       buf.write(' + ${fmtMonto(netoUsd)} USD');
     }
+    // DIN2-2-11: la foto lleva su hora — quien recibe el
+    // cuadre sabe de cuándo es la cifra que reclama.
+    buf.writeln();
+    buf.write('(Foto de ${fmtFechaHabana(ahoraHabana())} '
+        '${ahoraHabana().hour.toString().padLeft(2, '0')}:'
+        '${ahoraHabana().minute.toString().padLeft(2, '0')})');
     await Clipboard.setData(
         ClipboardData(text: buf.toString()));
     if (!mounted) return;

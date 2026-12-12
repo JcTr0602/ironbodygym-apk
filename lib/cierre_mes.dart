@@ -120,6 +120,16 @@ class EstadoCierreMes {
 
   bool get listo => pasos.every((p) => p.verificado);
   int get verificados => pasos.where((p) => p.verificado).length;
+
+  /// DIN2-3-12 (1.49): el mes se cerró (hay constancia)
+  /// pero la re-evaluación en vivo dice que un paso YA no
+  /// verifica — llegó una op con fecha del mes cerrado y
+  /// movió el pendiente tras la firma. La constancia no
+  /// se reescribe sola, pero tampoco puede seguir
+  /// diciéndose «cerrado y cuadrado»: queda INVALIDADA
+  /// a la vista.
+  bool get constanciaInvalidada =>
+      cerradoEn != null && pasos.any((p) => !p.verificado);
 }
 
 /// F3B-44: el motivo del bloqueo del cierre, en una frase
@@ -179,6 +189,19 @@ Future<void> _guardarProgreso(
   await LocalDb.instance.setMeta(_claveMeta(pref), jsonEncode(p));
 }
 
+/// DIN2-3-23 (1.49): las escrituras del progreso son
+/// lectura-modificación-escritura; dos en vuelo a la vez
+/// (confirmar un paso y cerrar el mes) se pisaban la
+/// constancia. Se serializan en una cadena: cada acción
+/// espera a la anterior, falle o no.
+Future<void> _colaProgreso = Future<void>.value();
+
+Future<T> _enSerieProgreso<T>(Future<T> Function() accion) {
+  final r = _colaProgreso.then((_) => accion());
+  _colaProgreso = r.then((_) {}, onError: (_) {});
+  return r;
+}
+
 /// Lectura tolerante del mapa de pasos manuales del progreso:
 /// si el dato guardado viene con un tipo inesperado (p. ej.
 /// una lista o un texto, escribible por fuera de la app), se
@@ -192,27 +215,29 @@ Map<String, dynamic> _manualesDe(Map<String, dynamic> progreso) {
 }
 
 /// Confirmación manual de un paso (nomina / respaldo).
-Future<void> confirmarPasoCierreMes(String pref, String pasoId) async {
-  final p = await _progreso(pref);
-  final manuales = _manualesDe(p);
-  manuales[pasoId] = isoHabana(ahoraHabana());
-  p['manuales'] = manuales;
-  await _guardarProgreso(pref, p);
-}
+Future<void> confirmarPasoCierreMes(String pref, String pasoId) =>
+    _enSerieProgreso(() async {
+      final p = await _progreso(pref);
+      final manuales = _manualesDe(p);
+      manuales[pasoId] = isoHabana(ahoraHabana());
+      p['manuales'] = manuales;
+      await _guardarProgreso(pref, p);
+    });
 
 /// Marca el mes como cerrado. REEVALÚA el estado en el
 /// momento de cerrar (delta del panel del Bloque 6): si algún
 /// paso dejó de estar verificado desde que se pintó la
 /// pantalla, el cierre se RECHAZA (false) y no se escribe
 /// ninguna constancia falsa.
-Future<bool> marcarMesCerrado(String pref) async {
-  final estado = await evaluarCierreMes(pref);
-  if (!estado.listo) return false;
-  final p = await _progreso(pref);
-  p['cerradoEn'] = isoHabana(ahoraHabana());
-  await _guardarProgreso(pref, p);
-  return true;
-}
+Future<bool> marcarMesCerrado(String pref) =>
+    _enSerieProgreso(() async {
+      final estado = await evaluarCierreMes(pref);
+      if (!estado.listo) return false;
+      final p = await _progreso(pref);
+      p['cerradoEn'] = isoHabana(ahoraHabana());
+      await _guardarProgreso(pref, p);
+      return true;
+    });
 
 /// Evalúa el estado completo del cierre de [pref] en vivo.
 Future<EstadoCierreMes> evaluarCierreMes(String pref) async {
@@ -241,6 +266,11 @@ Future<EstadoCierreMes> evaluarCierreMes(String pref) async {
     var telefonosVerificables = true;
     try {
       final evaluados = await evaluarTelefonosSync();
+      // DIN2-3-11 (1.49): lista VACÍA no es «nadie
+      // atrasado»: es «no se pudo comprobar a nadie» —
+      // con cero teléfonos evaluados el paso quedaba
+      // verificado sin haber mirado un solo teléfono.
+      if (evaluados.isEmpty) telefonosVerificables = false;
       for (final t in evaluados) {
         if (t.estado == EstadoSyncTelefono.atrasado) atrasados++;
         if (t.enTurno && t.estado == EstadoSyncTelefono.sinRegistro) {
@@ -386,6 +416,11 @@ Future<EstadoCierreMes> evaluarCierreMes(String pref) async {
     var arqueoPendiente = <String>[];
     var entregaPendiente = <String>[];
     var sinTelegram = <String>[];
+    // DIN2-3-10 (1.49): sobre-entregas — el saldo CRUDO
+    // del arqueo en negativo (el canónico lo esconde con
+    // su suelo 0): entregó MÁS de lo cobrado y ese exceso
+    // compensaría en silencio un faltante posterior.
+    var sobreEntrega = <String>[];
     for (final e in personas.entries) {
       final tid = e.value.telegramId;
       if (tid == null) {
@@ -410,6 +445,13 @@ Future<EstadoCierreMes> evaluarCierreMes(String pref) async {
       if (arq.cup > 0.01 || arq.usd > 0.01) {
         arqueoPendiente.add(e.value.nombre);
       }
+      // DIN2-3-10: la pata negativa se lee del saldo
+      // CRUDO y bloquea el paso de arqueo con su nombre.
+      final crudo =
+          await saldoArqueoCrudo(tid, cubiertosPre: cubiertos);
+      if (crudo.cup < -0.01 || crudo.usd < -0.01) {
+        sobreEntrega.add(e.value.nombre);
+      }
       final ent = await entF;
       final entUsd = await entUsdF;
       if (ent > 0.01 || entUsd > 0.01) {
@@ -433,6 +475,7 @@ Future<EstadoCierreMes> evaluarCierreMes(String pref) async {
                       'arqueo con cada uno.',
       verificado: personas.isNotEmpty &&
           arqueoPendiente.isEmpty &&
+          sobreEntrega.isEmpty &&
           sinTelegram.isEmpty,
       esManual: false,
       // 1.36 H-B3 (136-815): checklist completa + estado.
@@ -441,6 +484,9 @@ Future<EstadoCierreMes> evaluarCierreMes(String pref) async {
           '$n: sin identificador de Telegram (no verificable)',
         for (final n in arqueoPendiente)
           '$n: efectivo sin pasar por liquidación de caja',
+        for (final n in sobreEntrega)
+          '$n: entregó MÁS de lo cobrado (sobre-entrega '
+              'sin explicar): revísala antes de cerrar',
       ],
       noVerificable: sinTelegram.isNotEmpty,
       destinoId: 'arqueo',

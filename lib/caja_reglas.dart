@@ -21,7 +21,13 @@ VeredictoCobros veredictoCobros({
   required bool fuentesVerificadas,
 }) {
   if (!fuentesVerificadas) return VeredictoCobros.sinVerificar;
-  if (pendienteCup > 0 || pendienteUsd > 0) {
+  // DIN2-3-10 (1.49): un pendiente NEGATIVO tampoco es
+  // «cuadrado»: es una sobre-entrega sin explicar y no
+  // puede compensar en silencio un faltante posterior.
+  if (pendienteCup > 0 ||
+      pendienteUsd > 0 ||
+      pendienteCup < -0.01 ||
+      pendienteUsd < -0.01) {
     return VeredictoCobros.pendiente;
   }
   if (sinAplicarCup > 0 || sinAplicarUsd > 0) {
@@ -95,6 +101,20 @@ double? faltaLiquidacion({double? esperado, double? entregado}) {
   if (esperado == null || entregado == null) return null;
   final f = esperado - entregado;
   return f > 0 ? f : 0;
+}
+
+/// DIN2-3-15 (1.49) PURO: ¿la variación de un precio es
+/// tan grande que huele a dígito de más (o de menos)?
+/// ×3 o ÷3 contra el vigente: el autoguardado pide
+/// confirmación expresa antes de que esa tarifa rija
+/// todos los cobros nuevos del gimnasio. Sin precio
+/// anterior no hay variación que juzgar.
+bool variacionPrecioGrande({
+  required double? anterior,
+  required double nuevo,
+}) {
+  if (anterior == null || anterior <= 0) return false;
+  return nuevo >= anterior * 3 || nuevo <= anterior / 3;
 }
 
 /// P-GES-24: la resolución de una diferencia nace SIN elegir

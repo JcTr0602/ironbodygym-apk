@@ -58,8 +58,12 @@ Future<void> completarPendientesArqueoC1(
     List<Map<String, dynamic>> lista) async {
   for (final e in lista) {
     final tid = LocalDb.normalizarTelegramId(e['telegram_id']);
-    e['pendiente_c1'] =
-        tid != null ? await pendienteDeltaC1(tid) : e['cup'] as double;
+    // DIN2-3-16 (1.49): lectura tolerante del cup de la
+    // entrada sin tid — el cast duro `as double` lanzaría
+    // si una fuente futura metiera un int.
+    e['pendiente_c1'] = tid != null
+        ? await pendienteDeltaC1(tid)
+        : (e['cup'] as num?)?.toDouble() ?? 0;
     if (tid != null) {
       e['usd'] = await pendienteEntregaUsd(tid);
     }
@@ -432,6 +436,11 @@ class _AdelantosListaScreenState extends State<AdelantosListaScreen> {
   String? _errorCarga;
   List<Map<String, dynamic>> _filas = [];
   String _filtroMes = 'todos';
+  // DIN2-3-17 (1.49): ops de adelanto en cola que no se
+  // pudieron leer (fecha ausente/corta/nula lanzaba en el
+  // substring y el catch vacío las hacía desaparecer):
+  // se cuentan y se avisan, no se tragan.
+  int _adelantosIlegibles = 0;
 
   @override
   void initState() {
@@ -460,6 +469,7 @@ class _AdelantosListaScreenState extends State<AdelantosListaScreen> {
       // 'enviada'): con pendingOps, un adelanto recién enviado
       // desaparecía de la lista en esa ventana (T-06 era solo
       // el duplicado; la ventana inversa quedaba).
+      var ilegibles = 0;
       for (final op in await LocalDb.instance.pendingOpsLectura()) {
         final opUuid = '${op['op_uuid'] ?? ''}'.trim();
         if (opUuid.isNotEmpty && uuidsEspejo.contains(opUuid)) {
@@ -469,19 +479,36 @@ class _AdelantosListaScreenState extends State<AdelantosListaScreen> {
           final p = jsonDecode(op['payload'] as String)
               as Map<String, dynamic>;
           if (op['tipo'] == 'registrar_adelanto') {
+            // DIN2-3-17: la fecha se valida ANTES del
+            // substring — ausente/corta/nula ya no tumba
+            // la fila en silencio: la op cuenta como
+            // ilegible y se avisa (liquidar la nómina sin
+            // ver un adelanto entregado paga dos veces).
+            final fechaCruda = '${p['fecha'] ?? ''}';
+            if (fechaCruda.length < 7) {
+              ilegibles++;
+              AppLog.error('panel_caja', 'adelanto_cola_ilegible',
+                  d: 'op $opUuid sin fecha legible');
+              continue;
+            }
             filas.add({
               'id': null,
               'entrenador': p['entrenador'],
               'entrenador_nombre': p['entrenador_nombre'],
               'monto': p['monto'],
               'fecha': p['fecha'],
-              'mes_nomina': '${p['fecha']}'.substring(0, 7),
+              'mes_nomina': fechaCruda.substring(0, 7),
               'nota': p['nota'],
               'pendiente': 1,
             });
           }
-        } catch (_) {}
+        } catch (e) {
+          ilegibles++;
+          AppLog.error('panel_caja', 'adelanto_cola_ilegible',
+              d: '$e');
+        }
       }
+      _adelantosIlegibles = ilegibles;
       filas.sort((a, b) =>
           '${b['fecha']}'.compareTo('${a['fecha']}'));
       if (mounted) {
@@ -539,6 +566,21 @@ class _AdelantosListaScreenState extends State<AdelantosListaScreen> {
           : ListView(
               padding: const EdgeInsets.all(AppEspacio.lg),
               children: [
+                // DIN2-3-17: los adelantos ilegibles se
+                // avisan ANTES de la lista — no liquidar
+                // la nómina creyendo que la lista es todo.
+                if (_adelantosIlegibles > 0) ...[
+                  Text(
+                    '⚠️ $_adelantosIlegibles adelanto(s) en cola '
+                    'no se pudieron leer (su registro está '
+                    'dañado) y NO aparecen en esta lista: no '
+                    'liquides la nómina sin revisarlos.',
+                    style: AppTexto.cuerpo.copyWith(
+                        color: AppColores.alertaTexto(context),
+                        fontWeight: FontWeight.w700),
+                  ),
+                  const SizedBox(height: AppEspacio.md),
+                ],
                 const Text(
                   // (1.36 H-B4 136-858) consecuencia, no jerga.
                   'Solo lectura: aquí no se cambia nada. Si un '
@@ -1023,6 +1065,12 @@ class _PreciosMetodoScreenState extends State<PreciosMetodoScreen> {
   /// vigente. Inválido: aviso y el campo vuelve al valor
   /// que SÍ rige (nunca queda en pantalla un precio que
   /// no está guardado).
+  /// DIN2-3-14 (1.49): envoltorio del autoguardado — la
+  /// cola se drena en el finally de ESTA llamada, también
+  /// cuando el guardado propio sale temprano (inválido o
+  /// igual): antes, una clave B encolada tras una A que
+  /// retornaba antes de su try/finally quedaba varada en
+  /// _colaAutoguardar hasta el próximo autoguardado.
   Future<void> _autoguardar(String k) async {
     // 1.22 T-10: cambiar precios es solo del dueño, también
     // guardado en el método.
@@ -1037,6 +1085,22 @@ class _PreciosMetodoScreenState extends State<PreciosMetodoScreen> {
       }
       return;
     }
+    try {
+      await _autoguardarUno(k);
+    } finally {
+      // (136-861) drenar la cola por clave: cada edición
+      // encolada se autoguarda ahora, en orden de llegada.
+      if (_colaAutoguardar.isNotEmpty) {
+        final siguientes = _colaAutoguardar.toList();
+        _colaAutoguardar.clear();
+        for (final sig in siguientes) {
+          unawaited(_autoguardar(sig));
+        }
+      }
+    }
+  }
+
+  Future<void> _autoguardarUno(String k) async {
     final ctrl = _ctrls[k];
     if (ctrl == null) return;
     final v = parsePrecioCampo(ctrl.text);
@@ -1046,6 +1110,27 @@ class _PreciosMetodoScreenState extends State<PreciosMetodoScreen> {
       return;
     }
     if (v == _valores[k]) return;
+    // DIN2-3-15 (1.49): una variación ×3 o ÷3 contra el
+    // precio vigente pide CONFIRMACIÓN expresa — un cero
+    // de más (15.000 por 1.500) no rige todos los cobros
+    // nuevos por un desliz al teclear. Si no confirma, el
+    // campo vuelve al valor que SÍ rige.
+    if (variacionPrecioGrande(anterior: _valores[k], nuevo: v)) {
+      final ok = await DialogoApp.confirmar(
+        context,
+        titulo: 'Cambio grande de precio',
+        mensaje: '${_kEtiquetasPrecios[k] ?? k} pasaría de '
+            '${fmtMonto(_valores[k])} a ${fmtMonto(v)}. '
+            'Es una variación muy grande: ¿seguro que no '
+            'sobra o falta un dígito?',
+        aceptar: 'Sí, cambiar el precio',
+      );
+      if (ok != true) {
+        ctrl.text = '${_valores[k] ?? ''}';
+        return;
+      }
+      if (!mounted) return;
+    }
     setState(() {
       _guardandoCampo = k;
       _okCampo.remove(k);
@@ -1095,16 +1180,6 @@ class _PreciosMetodoScreenState extends State<PreciosMetodoScreen> {
         setState(() => _guardandoCampo = null);
         AppLog.error('panel_caja', 'guardar_campo_fallo', d: '$e');
         mostrarSnack(context, mensajeErrorAmable(e), significado: SignificadoChip.error);
-      }
-    } finally {
-      // (136-861) drenar la cola por clave: cada edición
-      // encolada se autoguarda ahora, en orden de llegada.
-      if (_colaAutoguardar.isNotEmpty) {
-        final siguientes = _colaAutoguardar.toList();
-        _colaAutoguardar.clear();
-        for (final sig in siguientes) {
-          unawaited(_autoguardar(sig));
-        }
       }
     }
   }

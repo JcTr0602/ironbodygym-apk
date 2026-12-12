@@ -73,6 +73,11 @@ Future<bool> mostrarDialogoConciliar(
 Future<void> verComprobanteTransferencia(
     BuildContext context, String uuid) async {
   File? local;
+  // DIN2-3-25 (1.49): cada ruta se intenta en SU try — un
+  // solo try/catch envolvía la ruta exacta y el bucle de
+  // rutas deterministas, y si obtener(exacta) lanzaba, el
+  // bucle nunca corría: el comprobante existía en otra
+  // ruta y el dueño no podía verlo.
   try {
     final fila = await ComprobantesService.instance.filaDe(uuid);
     final ruta = fila?['ruta_local'] as String?;
@@ -83,13 +88,23 @@ Future<void> verComprobanteTransferencia(
     if (local == null) {
       final exacta = fila?['storage_path'] as String?;
       if (exacta != null && exacta.isNotEmpty) {
-        local = await FotoCache.instance.obtener(exacta);
+        try {
+          local = await FotoCache.instance.obtener(exacta);
+        } catch (e) {
+          AppLog.error('conciliacion', 'comprobante_fallo',
+              d: 'ruta exacta: $e');
+        }
       }
     }
     if (local == null) {
       for (final ext in ['webp', 'jpg']) {
-        local = await FotoCache.instance
-            .obtener(rutaStorageComprobante(uuid, ext));
+        try {
+          local = await FotoCache.instance
+              .obtener(rutaStorageComprobante(uuid, ext));
+        } catch (e) {
+          AppLog.error('conciliacion', 'comprobante_fallo',
+              d: 'ruta $ext: $e');
+        }
         if (local != null) break;
       }
     }
@@ -168,6 +183,11 @@ class _ConciliacionScreenState extends State<ConciliacionScreen> {
   List<Map<String, dynamic>> _porComprobar = [];
   List<Map<String, dynamic>> _resueltas = [];
   int _resueltasTotal = 0;
+  // DIN2-3-18 (1.49): filas cuyo estado no es ninguno de
+  // los conocidos (ni accionable ni resuelta): antes no
+  // entraban en NINGUNA sección y una transferencia con
+  // un estado raro quedaba fuera de la vista del dueño.
+  List<Map<String, dynamic>> _otrosEstados = [];
   Map<int, String> _nombres = {};
   // (M2-BC B4) conciliación en lote: modo selección sobre
   // las «por comprobar» y el conjunto de ids elegidos.
@@ -298,6 +318,17 @@ class _ConciliacionScreenState extends State<ConciliacionScreen> {
           // en la cabecera de la sección, no es silencioso.
           _resueltasTotal = resueltasTodas.length;
           _resueltas = resueltasTodas.take(20).toList();
+          // DIN2-3-18: todo lo que no es accionable ni
+          // resuelta conocida va a «Otros estados» —
+          // 'historico' y cualquier estado desconocido
+          // quedan a la vista, no en un limbo.
+          _otrosEstados = filas
+              .where((r) =>
+                  !conciliacionAccionable(
+                      r['_conciliacion'] as String) &&
+                  r['_conciliacion'] != 'comprobada' &&
+                  r['_conciliacion'] != 'rechazada')
+              .toList();
           // 1.36 H-C2 (136-665): la selección se poda a los
           // ids que siguen por comprobar (antes el contador
           // contaba filas ya fuera de la lista).
@@ -631,6 +662,26 @@ class _ConciliacionScreenState extends State<ConciliacionScreen> {
                                       '$_resueltasTotal)'
                                   : 'Resueltas recientes'),
                           for (final p in _resueltas) _fila(p),
+                        ],
+                        // DIN2-3-18: la sección que recoge
+                        // lo que no encaja en ninguna otra.
+                        if (_otrosEstados.isNotEmpty) ...[
+                          EncabezadoSeccion(
+                              titulo: 'Otros estados '
+                                  '(${_otrosEstados.length})'),
+                          const Padding(
+                            padding: EdgeInsets.only(
+                                bottom: AppEspacio.sm),
+                            child: Text(
+                              'Transferencias con un estado '
+                              'que la bandeja no clasifica '
+                              '(históricas o un estado '
+                              'desconocido): quedan a la vista '
+                              'para que ninguna se pierda.',
+                              style: AppTexto.metadato,
+                            ),
+                          ),
+                          for (final p in _otrosEstados) _fila(p),
                         ],
                       ],
                     ),

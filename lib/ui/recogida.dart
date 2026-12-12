@@ -34,6 +34,7 @@ import '../negocio.dart'
         fmtFecha,
         fmtMonto,
         pagosPendientesDetalle,
+        parseMontoEditable,
         pendienteEntregaUsd;
 import 'componentes.dart';
 import 'diseno.dart';
@@ -95,7 +96,15 @@ double excesoRecogidoSinAplicar({
   double adelantos = 0,
 }) {
   final e = contribucionLibro - listadoCup - arrastreCup + adelantos;
-  return e > 0 ? e : 0;
+  if (e <= 0) return 0;
+  // DIN2-2-10 (1.49): TECHO en la contribución — el
+  // «sin aplicar» es parte de lo RECOGIDO, nunca puede
+  // afirmar más dinero en mano que el que el libro dice
+  // que se recogió. Sin techo, adelantos mayores que
+  // listado+arrastre (lista que bajó por anulaciones)
+  // afirmaban en mano más de lo recogido (1.000 recogidos
+  // con 2.000 de adelantos → «2.500 sin aplicar»).
+  return e > contribucionLibro ? contribucionLibro : e;
 }
 
 /// «Recogido sin aplicar» VISIBLE por entrenador
@@ -330,6 +339,12 @@ class _DialogoRegistrarRecogidaState
   /// y prellena SUS cifras; nunca se mezclan.
   String _moneda = 'CUP';
 
+  /// DIN2-2-13 (1.49): lo tecleado por moneda — cambiar
+  /// de moneda y volver NO descarta el fajo ya contado
+  /// (la hoja de liquidar lo corrigió en F2C-04; este
+  /// diálogo no lo heredó).
+  final Map<String, String> _tecleadoPorMoneda = {};
+
   double get _pendienteSel =>
       _moneda == 'USD' ? widget.pendienteUsd : widget.pendiente;
   double get _sinAplicarSel =>
@@ -362,21 +377,25 @@ class _DialogoRegistrarRecogidaState
     super.dispose();
   }
 
-  /// El monto tecleado, parseado como lo parsea el
-  /// registro (coma o punto decimal). Null si no es un
-  /// número utilizable.
-  double? get _montoTecleado =>
-      double.tryParse(_montoCtrl.text.trim().replaceAll(',', '.')); 
+  /// El monto tecleado, parseado con el parser de la
+  /// casa (DIN2-2-09): «7.500» — así escribe la propia
+  /// app los miles en fmtMonto — vale 7500, no 7,50.
+  /// Null si no es un número utilizable.
+  double? get _montoTecleado => parseMontoEditable(_montoCtrl.text);
 
   void _cambiarMoneda(String moneda) {
     if (moneda == _moneda) return;
     setState(() {
+      // DIN2-2-13: lo tecleado en la moneda saliente se
+      // guarda y lo de la entrante se restaura; solo si
+      // nunca se tecleó en ella manda su prellenado (el
+      // pendiente de la otra no contamina el campo).
+      _tecleadoPorMoneda[_moneda] = _montoCtrl.text;
       _moneda = moneda;
-      // El prellenado es de la moneda elegida: el
-      // pendiente de la otra no contamina el campo.
-      _montoCtrl.text = _pendienteSel > 0
-          ? textoPrellenadoRecogida(_pendienteSel)
-          : '';
+      _montoCtrl.text = _tecleadoPorMoneda[moneda] ??
+          (_pendienteSel > 0
+              ? textoPrellenadoRecogida(_pendienteSel)
+              : '');
     });
     widget.onMonedaCambia?.call(moneda);
   }
@@ -517,8 +536,9 @@ Future<bool> mostrarRegistrarRecogida(
     ),
   );
   if (montoTexto == null || !context.mounted) return false;
-  final monto =
-      double.tryParse(montoTexto.trim().replaceAll(',', '.'));
+  // DIN2-2-09 (1.49): el registro parsea con el parser de
+  // la casa, como el diálogo que produjo el texto.
+  final monto = parseMontoEditable(montoTexto);
   if (monto == null || !monto.isFinite || monto <= 0) {
     mostrarSnack(context, 'Monto inválido',
         significado: SignificadoChip.alerta);
@@ -875,8 +895,17 @@ class DialogoAnularRecogida extends StatelessWidget {
   /// anula — la confirmación la nombra con SU moneda, nunca
   /// con un CUP fijo que mentiría sobre una fila USD.
   final String moneda;
+
+  /// DIN2-2-21 (1.49): el resto de la recogida que aún NO
+  /// se aplicó a pagos (resto_sin_ids del libro). Con
+  /// resto > 0 la recogida está aplicada EN PARTE y el
+  /// diálogo lo desglosa en vez de afirmar sin matices
+  /// que todo vuelve «como si no se hubiera hecho».
+  /// Null = la fila no trae el dato (no se inventa).
+  final double? restoSinAplicar;
   const DialogoAnularRecogida({
     super.key,
+    this.restoSinAplicar,
     required this.nombre,
     required this.monto,
     required this.fecha,
@@ -900,13 +929,34 @@ class DialogoAnularRecogida extends StatelessWidget {
             '${fecha.isNotEmpty ? ' · Fecha: ${fmtFecha(fecha)}' : ''}',
             style: AppTexto.cuerpo,
           ),
+          // DIN2-2-21: desglose original/aplicado/resto
+          // cuando la recogida ya se aplicó en parte.
+          if (restoSinAplicar != null &&
+              restoSinAplicar! > 0.01 &&
+              restoSinAplicar! < monto - 0.01) ...[
+            const SizedBox(height: 8),
+            Text(
+              'De esa recogida, ${fmtMonto(monto - restoSinAplicar!)} '
+              '$moneda ya se aplicaron a pagos y '
+              '${fmtMonto(restoSinAplicar!)} $moneda siguen '
+              'sin aplicar.',
+              style: AppTexto.cuerpo,
+            ),
+          ],
           const SizedBox(height: 8),
-          const Text(
-            'Si la anulas, ese monto vuelve al pendiente '
-            'del entrenador, como si la recogida no se '
-            'hubiera hecho. Si la recogida ya entró en un '
-            'cierre de caja, el servidor no la anula y te '
-            'lo avisa.',
+          Text(
+            restoSinAplicar != null && restoSinAplicar! > 0.01
+                ? 'Si la anulas, el resto sin aplicar vuelve '
+                    'al pendiente del entrenador; la parte ya '
+                    'aplicada solo se revierte si el servidor '
+                    'acepta la anulación. Si la recogida ya '
+                    'entró en un cierre de caja, el servidor '
+                    'no la anula y te lo avisa.'
+                : 'Si la anulas, ese monto vuelve al pendiente '
+                    'del entrenador, como si la recogida no se '
+                    'hubiera hecho. Si la recogida ya entró en un '
+                    'cierre de caja, el servidor no la anula y te '
+                    'lo avisa.',
             style: AppTexto.metadato,
           ),
           const SizedBox(height: 16),
@@ -950,6 +1000,10 @@ Future<bool> mostrarAnularRecogida(
       fecha: '${entrega['fecha_habana'] ?? ''}',
       // 1.38: la confirmación nombra la moneda de la fila.
       moneda: LocalDb.monedaDe(entrega),
+      // DIN2-2-21: el resto sin aplicar de la fila, si la
+      // fila lo trae (las entregas C1 lo guardan).
+      restoSinAplicar:
+          (entrega['resto_sin_ids'] as num?)?.toDouble(),
     ),
   );
   if (ok != true || !context.mounted) return false;

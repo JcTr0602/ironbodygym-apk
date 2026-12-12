@@ -405,6 +405,45 @@ class _SeccionCobrosScreenState extends State<SeccionCobrosScreen> {
                         'sin valorar (payload ilegible).',
                         style: AppTexto.metadato.copyWith(color: AppColores.error),
                       ),
+                    // DIN2-3-19 (1.49): transferencias
+                    // rechazadas dentro de la foto — el
+                    // total las incluye (la marca es
+                    // control, no contabilidad) y se avisa.
+                    if (foto.transferenciasRechazadas > 0)
+                      Text(
+                        '${foto.transferenciasRechazadas} transferencia(s) '
+                        'de hoy están marcadas RECHAZADAS en '
+                        'Conciliación (el dinero no llegó al banco) y '
+                        'aun así cuentan en el total de transferencias: '
+                        'si no van a entrar, anula el pago para '
+                        'sacarlas de la caja.',
+                        style: AppTexto.metadato.copyWith(color: AppColores.error),
+                      ),
+                    // DIN2-3-04 (1.49): movimientos sin
+                    // identificador — se conservan (nunca
+                    // se borra dinero por no poder
+                    // deduplicarlo), pero la foto no se
+                    // afirma como exacta.
+                    if (foto.tieneMovimientosSinUuid)
+                      Text(
+                        'Hay movimientos sin identificador: no se '
+                        'pudieron contrastar contra un posible '
+                        'duplicado, así que esta foto no se afirma '
+                        'como exacta.',
+                        style: AppTexto.metadato.copyWith(color: AppColores.error),
+                      ),
+                    // DIN2-3-02 (1.49): la valoración con
+                    // tarifa vigente se declara — el total
+                    // de esas ops es el de hoy, no
+                    // necesariamente el cobrado.
+                    if (foto.opsConPrecioVigente > 0)
+                      Text(
+                        '${foto.opsConPrecioVigente} operación(es) en cola '
+                        'valoradas con la tarifa de hoy (su registro no '
+                        'trae el importe cobrado): si la tarifa cambió, '
+                        'su cifra puede diferir de lo cobrado.',
+                        style: AppTexto.metadato.copyWith(color: AppColores.error),
+                      ),
                     for (final m in movs.take(30))
                       ListTile(
                         dense: true,

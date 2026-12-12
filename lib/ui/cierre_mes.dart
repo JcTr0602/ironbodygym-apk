@@ -43,6 +43,10 @@ class _CierreMesScreenState extends State<CierreMesScreen> {
   bool _errorCarga = false;
   // (136-776) guarda anti doble toque de las acciones del cierre.
   bool _operando = false;
+  // DIN2-3-23 (1.49): token de generación de la carga —
+  // la foto de un mes lento no se pinta bajo el nombre de
+  // otro mes si el dueño cambió de mes mientras tanto.
+  int _generacionCarga = 0;
 
   static const _meses = [
     'enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio',
@@ -58,6 +62,10 @@ class _CierreMesScreenState extends State<CierreMesScreen> {
   }
 
   Future<void> _cargar() async {
+    // DIN2-3-23: la carga captura SU generación y SU mes;
+    // si otra carga la superó, su resultado se descarta.
+    final gen = ++_generacionCarga;
+    final pref = _pref;
     setState(() {
       _cargando = true;
       _errorCarga = false;
@@ -68,14 +76,14 @@ class _CierreMesScreenState extends State<CierreMesScreen> {
       _estado = null;
     });
     try {
-      final e = await evaluarCierreMes(_pref);
-      if (!mounted) return;
+      final e = await evaluarCierreMes(pref);
+      if (!mounted || gen != _generacionCarga) return;
       setState(() {
         _estado = e;
         _cargando = false;
       });
     } catch (_) {
-      if (!mounted) return;
+      if (!mounted || gen != _generacionCarga) return;
       setState(() {
         _cargando = false;
         _errorCarga = true;
@@ -171,20 +179,24 @@ class _CierreMesScreenState extends State<CierreMesScreen> {
   Future<void> _confirmarManual(PasoCierreMes paso) async {
     // (136-776) guarda síncrona antes del primer await.
     if (_operando) return;
-    // F2F-21 (112-17): confirmar un paso manual pesa como lo que
-    // cuesta — pide confirmación antes de escribir la constancia
-    // (el cierre del mes ya se hace deslizando).
-    final ok = await DialogoApp.confirmar(
-      context,
-      titulo: 'Confirmar paso',
-      mensaje: '¿Confirmas que ya hiciste este paso? '
-          '«${paso.titulo}» quedará marcado como verificado '
-          'en la constancia del cierre.',
-      aceptar: 'Confirmar paso',
-    );
-    if (ok != true || !mounted) return;
+    // DIN2-3-23 (1.49): la guarda se toma ANTES del
+    // diálogo, no después — con el diálogo abierto,
+    // _operando seguía en false y otra acción del cierre
+    // (cerrar el mes) podía correr en paralelo.
     _operando = true;
     try {
+      // F2F-21 (112-17): confirmar un paso manual pesa como lo que
+      // cuesta — pide confirmación antes de escribir la constancia
+      // (el cierre del mes ya se hace deslizando).
+      final ok = await DialogoApp.confirmar(
+        context,
+        titulo: 'Confirmar paso',
+        mensaje: '¿Confirmas que ya hiciste este paso? '
+            '«${paso.titulo}» quedará marcado como verificado '
+            'en la constancia del cierre.',
+        aceptar: 'Confirmar paso',
+      );
+      if (ok != true || !mounted) return;
       await confirmarPasoCierreMes(_pref, paso.id);
       if (!mounted) return;
       _cargar();
@@ -340,7 +352,18 @@ class _CierreMesScreenState extends State<CierreMesScreen> {
                   ),
                   const SizedBox(height: AppEspacio.xs),
                   Text(
-                    e.cerradoEn != null
+                    e.cerradoEn != null && e.constanciaInvalidada
+                        // DIN2-3-12 (1.49): la constancia
+                        // firmada ya no cuadra con la
+                        // re-evaluación en vivo: se dice
+                        // INVALIDADA, no «cerrado».
+                        ? 'Mes cerrado el '
+                            '${textoUltimaSyncOk(e.cerradoEn)}, '
+                            'pero un paso dejó de verificar '
+                            'después (llegaron datos del mes '
+                            'ya cerrado): la constancia quedó '
+                            'INVALIDADA. Revisa el paso en rojo.'
+                        : e.cerradoEn != null
                         ? 'Mes cerrado el '
                             '${textoUltimaSyncOk(e.cerradoEn)}. '
                             'Esta es la constancia del cierre.'
@@ -358,7 +381,8 @@ class _CierreMesScreenState extends State<CierreMesScreen> {
                     // F2F-21 (112-19): la constancia inválida lleva
                     // señal de alerta; el resto, el secundario de
                     // siempre.
-                    style: e.cerradoEn == null && e.constanciaInvalida
+                    style: (e.cerradoEn == null && e.constanciaInvalida) ||
+                            e.constanciaInvalidada
                         ? AppTexto.secundario.copyWith(
                             color: AppColores.alertaTexto(context),
                             fontWeight: FontWeight.w700)
@@ -368,7 +392,11 @@ class _CierreMesScreenState extends State<CierreMesScreen> {
                   const SizedBox(height: AppEspacio.lg),
                   for (var i = 0; i < e.pasos.length; i++)
                     _tarjetaPaso(i, e.pasos[i]),
-                  if (e.listo && e.cerradoEn == null) ...[
+                  // DIN2-3-23: con constanciaInválida (hay
+                  // constancia pero su fecha no se lee) el
+                  // botón NO se ofrece: su propio texto dice
+                  // que no se ofrece cerrar otra vez.
+                  if (e.listo && e.cerradoEn == null && !e.constanciaInvalida) ...[
                     const SizedBox(height: AppEspacio.md),
                     FilledButton.icon(
                       onPressed: _operando ? null : _cerrarMes,

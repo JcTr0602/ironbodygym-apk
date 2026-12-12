@@ -90,16 +90,43 @@ class FotoCajaDia {
   /// descartan sin tumbar su sección y se cuentan aquí.
   final int opsNoValoradas;
 
+  /// DIN2-3-02 (1.49): ops de la cola valoradas con la
+  /// TARIFA VIGENTE porque su payload no trae el importe
+  /// congelado (ops legadas sin `monto`/`total`): si la
+  /// tarifa cambió desde el cobro, su cifra en la foto es
+  /// la de HOY, no la cobrada. La pantalla lo declara en
+  /// vez de afirmar el total como exacto.
+  final int opsConPrecioVigente;
+
+  /// DIN2-3-19 (1.49): pagos por transferencia del día
+  /// cuya conciliación está RECHAZADA (el dinero no llegó
+  /// al banco) y que aun así cuentan en el total de
+  /// transferencias de la foto — la conciliación es
+  /// CONTROL, no contabilidad (diseño aprobado: la marca
+  /// no mueve dinero; sacarlo de la caja es anular el
+  /// pago). Lo que faltaba era la SEÑAL en la Caja.
+  final int transferenciasRechazadas;
+
   const FotoCajaDia({
     required this.fecha,
     required this.movimientos,
     required this.fallosPorSeccion,
     required this.opsNoValoradas,
+    this.opsConPrecioVigente = 0,
+    this.transferenciasRechazadas = 0,
   });
 
   /// Todas las fuentes verificadas: solo entonces los
   /// totales de la foto se afirman como la caja del día.
   bool get completa => fallosPorSeccion.isEmpty;
+
+  /// DIN2-3-04 (1.49): algún movimiento sin op_uuid — la
+  /// decisión de la casa lo CONSERVA siempre (nunca se
+  /// borra dinero por no poder deduplicarlo), pero sin
+  /// llave no se pudo contrastar contra su posible
+  /// gemelo: la foto no se afirma como exacta.
+  bool get tieneMovimientosSinUuid =>
+      movimientos.any((m) => m.opUuid.isEmpty);
 
   List<String> get seccionesEnFallo => fallosPorSeccion.keys.toList();
 
@@ -122,7 +149,12 @@ class FotoCajaDia {
     totalesCajaDia(List<MovimientoCajaDia> movimientos) {
   var efCup = 0.0, trCup = 0.0, efUsd = 0.0, trUsd = 0.0;
   for (final m in movimientos) {
-    if (m.moneda == 'USD') {
+    // DIN2-3-05: la moneda se juzga con el normalizador
+    // canónico (LocalDb.monedaDe: solo 'USD' —en cualquier
+    // capitalización— es USD; el resto, CUP), no con la
+    // comparación exacta que mandaba un 'usd' a CUP... y
+    // un 'USD ' con espacio también.
+    if (LocalDb.monedaDe({'moneda': m.moneda}) == 'USD') {
       if (m.metodo == 'transferencia') {
         trUsd += m.monto;
       } else {
@@ -176,10 +208,42 @@ List<MovimientoCajaDia> fusionarMovimientosCajaDia({
   ];
 }
 
+/// DIN2-3-05 (1.49): el método se resuelve con la regla
+/// CANÓNICA de la casa (la de [esPagoDiarioEfectivo] en el
+/// espejo): ausente o 'efectivo' → efectivo; CUALQUIER
+/// otro texto → transferencia. La versión anterior solo
+/// reconocía 'transferencia' y un valor desconocido
+/// ('tarjeta') caía a EFECTIVO en la cola mientras el
+/// espejo lo leía transferencia: la misma fila cambiaba
+/// de cubo al sincronizar.
 String _metodoDe(Map<String, dynamic> f) =>
-    '${f['metodo'] ?? 'efectivo'}'.trim().toLowerCase() == 'transferencia'
-        ? 'transferencia'
-        : 'efectivo';
+    esPagoDiarioEfectivo(f) ? 'efectivo' : 'transferencia';
+
+/// DIN2-3-02 (1.49) PURO: ¿esta op de la cola se valora
+/// con la tarifa VIGENTE por no traer su importe
+/// congelado en el payload? Espejo de la prioridad de
+/// [montoCobradoCupOpConPrecios]: con `monto` (mensualidad
+/// e inscripción) o `total` (diario) en el payload manda
+/// lo cobrado; sin él, la valoración cae a
+/// `preciosVigentes()` del momento de abrir la foto.
+bool opDeColaSinMontoCongelado(
+    String tipo, Map<String, dynamic> payload) {
+  switch (tipo) {
+    case 'pago_mensual':
+    case 'pago':
+    case 'mensual':
+    case 'inscribir':
+      return payload['monto'] == null;
+    case 'pago_diario':
+    case 'diario':
+      return payload['total'] == null;
+    case 'inscripcion_venta_suplemento':
+      final c = payload['cliente'];
+      return c is Map && c['monto'] == null;
+    default:
+      return false;
+  }
+}
 
 /// Pago del espejo → movimiento. Null si está anulado
 /// (marca propia o anulación viva en cola) o es de una
@@ -516,6 +580,12 @@ Future<({bool ok, FotoCajaDia? data, Object? error})> cargarCajaDia({
   final deEspejo = <MovimientoCajaDia>[];
   final deCola = <MovimientoCajaDia>[];
   var noValoradas = 0;
+  // DIN2-3-02: ops valoradas con tarifa vigente (sin
+  // importe congelado en su payload).
+  var conPrecioVigente = 0;
+  // DIN2-3-19: transferencias del día marcadas
+  // rechazadas en conciliación (señal, no resta).
+  var rechazadas = 0;
   final db = LocalDb.instance;
 
   var anulados = <int>{};
@@ -553,7 +623,17 @@ Future<({bool ok, FotoCajaDia? data, Object? error})> cargarCajaDia({
         try {
           final m = movimientoPagoEspejoCajaDia(p,
               anuladosEnCola: anulados, casas: casas);
-          if (m != null) deEspejo.add(m);
+          if (m != null) {
+            deEspejo.add(m);
+            // DIN2-3-19: la rechazada cuenta en el total
+            // (control, no contabilidad) pero se CUENTA
+            // aparte para la señal de la pantalla.
+            if (m.metodo == 'transferencia' &&
+                '${p['conciliacion'] ?? ''}'.trim() ==
+                    'rechazada') {
+              rechazadas++;
+            }
+          }
         } catch (_) {
           noValoradas++;
         }
@@ -697,6 +777,11 @@ Future<({bool ok, FotoCajaDia? data, Object? error})> cargarCajaDia({
             tipo == 'inscribir' ||
             tipo == 'inscripcion_venta_suplemento') {
           montoPago = await montoCobradoCupOpConPrecios(op, precios);
+          // DIN2-3-02: sin importe congelado, la cifra
+          // salió de la tarifa de hoy — se cuenta.
+          if (opDeColaSinMontoCongelado(tipo, payload)) {
+            conPrecioVigente++;
+          }
         }
         deCola.addAll(movimientosDeOpColaCajaDia(op, payload,
             montoPago: montoPago));
@@ -717,6 +802,8 @@ Future<({bool ok, FotoCajaDia? data, Object? error})> cargarCajaDia({
         fusionarMovimientosCajaDia(deCola: deCola, deEspejo: deEspejo),
     fallosPorSeccion: fallos,
     opsNoValoradas: noValoradas,
+    opsConPrecioVigente: conPrecioVigente,
+    transferenciasRechazadas: rechazadas,
   );
   return (ok: true, data: foto, error: null);
 }
