@@ -192,7 +192,14 @@ class _CongelacionesScreenState extends State<CongelacionesScreen> {
 
   Future<void> _enriquecerClientes(int seq) async {
     try {
-      final filas = await LocalDb.instance.allMirror('clientes');
+      // 1.49 (A6c-08): solo los clientes de la lista en
+      // pantalla (antes allMirror('clientes') ENTERO por
+      // carga, para rellenar el mismo mapa de respaldo).
+      final ids = <int>{
+        for (final c in _lista) c.clienteId,
+      };
+      final filas =
+          await LocalDb.instance.mirrorPorIds('clientes', ids.toList());
       if (!mounted || seq != _seqCarga) return;
       setState(() {
         for (final f in filas) {
