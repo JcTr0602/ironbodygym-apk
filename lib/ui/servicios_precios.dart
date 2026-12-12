@@ -446,7 +446,7 @@ class _ServiciosPreciosScreenState
       }
       _guardadoEn[stem] = _horaHabana();
     });
-    _aviso('Precios guardados');
+    _aviso('Precios guardados en este teléfono · se sincronizarán'); // 1.49 DIN2-4-17 (c): el «guardado» es local hasta que el sync lo aplica — el rótulo ya no promete servidor.
   }
 
   /// 1.30 D5 (UI130-17): la comisión es su propio grupo, con
@@ -522,7 +522,7 @@ class _ServiciosPreciosScreenState
       _erroresCampo.remove('comision');
       _guardadoEn['comision'] = _horaHabana();
     });
-    _aviso('Precios guardados');
+    _aviso('Precios guardados en este teléfono · se sincronizarán'); // 1.49 DIN2-4-17 (c): el «guardado» es local hasta que el sync lo aplica — el rótulo ya no promete servidor.
   }
 
   /// El final común de todo guardado de ajustes de esta
