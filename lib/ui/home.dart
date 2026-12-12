@@ -3629,7 +3629,25 @@ class _HomeScreenState extends State<HomeScreen>
   /// sin verificar (atención, buzón) > antigüedad de sync
   /// > espejo. Cada entrada lleva su texto de tira y su
   /// fila del detalle.
+  // 1.49 (A7a-04): memoizado por contenido, como
+  // _turnosSinReporteVisibles (D-17) — el getter se lee
+  // varias veces por build (slot, _saludEsSync, detalle)
+  // y reconstruía la lista en cada lectura.
+  List<({String id, String texto})>? _psCache;
+  String _psClave = '';
+
   List<({String id, String texto})> get _problemasSalud {
+    final clave = '$_falloSync|${_atencion.sinVerificar}|'
+        '$_planesSinVerificar|${_buzon.sinVerificar}|'
+        '${_buzon.textoSinVerificar}|$_avisoSync|$_espejoProblema';
+    if (_psCache == null || _psClave != clave) {
+      _psClave = clave;
+      _psCache = _calcularProblemasSalud();
+    }
+    return _psCache!;
+  }
+
+  List<({String id, String texto})> _calcularProblemasSalud() {
     final out = <({String id, String texto})>[];
     if (_falloSync != null) {
       out.add((
@@ -5697,8 +5715,27 @@ class _HomeScreenState extends State<HomeScreen>
   /// Campo 1.35 (2026-11-17): extraídos de _tiraAlertas
   /// — las filas las comparten la tarjeta «Atención
   /// hoy» del entrenador y la Zona 2 del dueño.
+  // 1.49 (A7a-04): memoizado por contenido (patrón
+  // D-17): la tira y la tarjeta lo piden varias veces
+  // por build y cada llamada reconstruía las filas con
+  // sus cierres de navegación.
+  List<({IconData icono, String texto, int conteo, Color color, VoidCallback ir})>?
+      _dfaCache;
+  String _dfaClave = '';
+
   List<({IconData icono, String texto, int conteo, Color color, VoidCallback ir})>
       _datosFilasAtencion() {
+    final clave = '$_vencen|$_atras|$_atras30|'
+        '${_planesPendientes?.length}|$_cumpleHoy';
+    if (_dfaCache == null || _dfaClave != clave) {
+      _dfaClave = clave;
+      _dfaCache = _calcularFilasAtencion();
+    }
+    return _dfaCache!;
+  }
+
+  List<({IconData icono, String texto, int conteo, Color color, VoidCallback ir})>
+      _calcularFilasAtencion() {
     final filas = <({IconData icono, String texto, int conteo, Color color, VoidCallback ir})>[];
     // 1.35 (corrección E3, C6-01): la fila «Esperando
     // atención» SALE de la tira: agregaba las solicitudes
