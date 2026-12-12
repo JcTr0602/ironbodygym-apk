@@ -209,23 +209,23 @@ class BonosNominaService {
       final d = await _db.db;
       final corte =
           isoHabana(ahoraHabana().subtract(const Duration(hours: 48)));
-      final aplicadasCrudas = await d.query('ops_queue',
-          where: "tipo IN (?, ?) AND estado = 'aplicada'",
-          whereArgs: [
-            kTipoOpRegistrarBonoNomina,
-            kTipoOpEliminarBonoNomina,
-          ]);
       // F1D-09: la ventana de 48 h se mide desde la APLICACION
       // (enviada_ts, respaldo creada_ts), no desde la creacion:
       // un bono creado offline y aplicado tarde no desaparece
       // antes de que el pull lo baje al espejo.
-      aplicadas = [
-        for (final op in aplicadasCrudas)
-          if ('${op['enviada_ts'] ?? op['creada_ts'] ?? ''}'
-                  .compareTo(corte) >=
-              0)
-            op,
-      ];
+      // 1.49 (A9a-06, parcial): la ventana baja a SQL con el
+      // mismo COALESCE que el filtro Dart de antes
+      // (enviada_ts manda aunque venga vacía; creada_ts de
+      // respaldo; '' al final) — la comparación de cadenas
+      // ISO es la misma en SQLite y en Dart.
+      aplicadas = await d.query('ops_queue',
+          where: "tipo IN (?, ?) AND estado = 'aplicada' AND "
+              "COALESCE(enviada_ts, creada_ts, '') >= ?",
+          whereArgs: [
+            kTipoOpRegistrarBonoNomina,
+            kTipoOpEliminarBonoNomina,
+            corte,
+          ]);
       rechazadas = await d.query('ops_queue',
           where: "tipo IN (?, ?) AND estado IN "
               "('rechazada', 'necesita_revision')",
