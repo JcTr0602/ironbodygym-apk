@@ -367,6 +367,24 @@ class RecordatoriosService {
     // consulta por cliente×config en cada pasada).
     final disparosHoy =
         await LocalDb.instance.disparosRecordatoriosDelDia(hoy);
+    // A10-04·b: los filtros POR CLIENTE (eliminado, estado,
+    // protegida, prueba, Casa) se evalúan UNA vez por
+    // cliente — antes se repetían por cada pareja
+    // config×cliente.
+    final clientesElegibles = <({Map<String, dynamic> c, int cid, bool esCasa})>[];
+    for (final c in clientes) {
+      final cid = (c['id'] as num?)?.toInt();
+      if (cid == null) continue;
+      if (c['eliminado'] == true ||
+          c['eliminado'] == 1 ||
+          esClienteEliminado(c) ||
+          (c['estado'] ?? 'activo') != 'activo') {
+        continue;
+      }
+      if (esVistaProtegida(c, esDueno: _soyDueno)) continue;
+      if (esClienteDePrueba(c)) continue;
+      clientesElegibles.add((c: c, cid: cid, esCasa: esCuentaCasa(c)));
+    }
     final out = <RecordatorioDebido>[];
     for (final cfg in configs) {
       if ((cfg['activa'] as num?)?.toInt() != 1) continue;
@@ -424,34 +442,16 @@ class RecordatoriosService {
         continue;
       }
       // cumpleanos / vencimiento: un debido por cliente.
-      for (final c in clientes) {
-        final cid = (c['id'] as num?)?.toInt();
-        if (cid == null) continue;
-        // Argón #10-2: ni eliminados ni protegidos generan avisos
-        // para entrenadores (para el dueño esVistaProtegida es
-        // false y los sigue viendo todos).
-        // Eliminado por cualquiera de las dos señales: el espejo
-        // puede traer 'eliminado' (siembra/tests) o estado
-        // 'eliminado'/distinto de 'activo' (producción). Solo una
-        // de ellas dejaba fuera al cliente 104 del test #10.
-        if (c['eliminado'] == true ||
-            c['eliminado'] == 1 ||
-            esClienteEliminado(c) ||
-            (c['estado'] ?? 'activo') != 'activo') {
-          continue;
-        }
-        if (esVistaProtegida(c, esDueno: _soyDueno)) continue;
-        // 1.38 Yunque C-H1: cuentas de prueba del banco
-        // (esClienteDePrueba, decisión de Jc 2026-11-20) fuera
-        // de TODOS los avisos — era la única bandeja sin el
-        // filtro (pantalla «Mis avisos» y notificaciones
-        // nativas comparten esta fuente, debidosHoy).
-        if (esClienteDePrueba(c)) continue;
+      // Los filtros por cliente (Argón #10-2 eliminados y
+      // protegidos, Yunque C-H1 prueba) ya corrieron una
+      // sola vez al construir clientesElegibles (A10-04·b).
+      for (final e in clientesElegibles) {
+        final c = e.c;
+        final cid = e.cid;
         // 1.22 R-4: Cuenta a la Casa no paga mensualidad ni
-        // vence: fuera de la rama de vencimiento (conserva su
-        // pagado_hasta y generaba avisos falsos de «vence
-        // pronto»). Su cumpleaños SÍ sigue avisando.
-        if (tipo == 'vencimiento' && esCuentaCasa(c)) continue;
+        // vence: fuera de la rama de vencimiento. Su
+        // cumpleaños SÍ sigue avisando.
+        if (tipo == 'vencimiento' && e.esCasa) continue;
         final target = 'cliente:$cid';
         bool aplica = false;
         if (tipo == 'cumpleanos') {
