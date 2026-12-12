@@ -46,6 +46,14 @@ typedef FotoNominaMes = ({
   Map<String, Map<String, dynamic>?> confirmaciones,
 });
 
+/// 1.49 (A9b-10): la lista fija de entrenadores de nómina,
+/// ÚNICA definición: la iteran [netoTotalDueno] aquí y
+/// `totalNetoNomina` en nomina_total.dart (antes cada una
+/// llevaba su literal ['duany','gabriel'] con los mismos
+/// defaults; la única diferencia entre ambas sigue siendo
+/// que el neto del dueño excluye liquidados).
+const entrenadoresNominaFijos = ['duany', 'gabriel'];
+
 /// Saldo PENDIENTE de pago a los entrenadores en el mes de la
 /// foto, para la línea «a pagar» del dueño: suma de
 /// [NominaCalc.totalVivo] de duany y gabriel (la misma lista
@@ -65,7 +73,7 @@ double? netoTotalDueno(
   required int clientesPagados,
   required List<Map<String, dynamic>> bonos,
 }) {
-  for (final ent in const ['duany', 'gabriel']) {
+  for (final ent in entrenadoresNominaFijos) {
     final persona = foto.personas[ent];
     if (persona == null ||
         persona.id.isEmpty ||
@@ -75,7 +83,7 @@ double? netoTotalDueno(
   }
   final base = clientesPagados * foto.tarifa.toDouble();
   var total = 0.0;
-  for (final ent in const ['duany', 'gabriel']) {
+  for (final ent in entrenadoresNominaFijos) {
     if (foto.liquidadas[ent] == true) continue;
     final comision = foto.comisionDosis[ent] ?? (dosis: 0, total: 0.0);
     final libro = foto.libroMes[ent];

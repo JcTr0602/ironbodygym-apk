@@ -36,7 +36,7 @@ double totalNetoNomina({
   required Map<String, MesLibroAdelantos> libroMes,
 }) {
   var total = 0.0;
-  for (final ent in const ['duany', 'gabriel']) {
+  for (final ent in entrenadoresNominaFijos) {
     final libro = libroMes[ent];
     total += NominaCalc.totalVivo(
       base: base,
