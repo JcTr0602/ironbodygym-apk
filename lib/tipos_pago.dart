@@ -292,6 +292,15 @@ Map<String, dynamic> ajustesTrasGuardarTipos(
   return nuevos;
 }
 
+/// 1.50 (A3c-10): claves ya avisadas en bitácora por
+/// getTiposPago — el aviso va UNA vez por sesión y clave,
+/// como el dedup de tipos_operacion.dart: sin esto, cada
+/// invocación (y el diálogo de cobro invoca mucho) repetía
+/// el mismo aviso por el mismo tipo inválido o la misma
+/// clave ausente, inundando la bitácora sin añadir señal.
+final Set<String> _tipoPagoLiteralAvisados = <String>{};
+final Set<String> _tipoPagoInvalidoAvisados = <String>{};
+
 /// Lee los tipos de pago de los ajustes sincronizados.
 /// Con `soloActivos=true` filtra los desactivados.
 /// Con `paraMenor=true`: el tipo 'mensual' se reemplaza por 'menores'
@@ -322,7 +331,8 @@ Future<List<TipoPago>> getTiposPago(
     // clave, para que el dueño lo corrija en Administración.
     double valor(String k, double def) {
       final v = montoAjusteTolerante(aj[k]);
-      if (v == null) {
+      // A3c-10: aviso deduplicado por sesión y clave.
+      if (v == null && _tipoPagoLiteralAvisados.add(k)) {
         AppLog.aviso('ui', 'tipo_pago_literal_por_ausencia',
             d: '$k: sin clave válida en ajustes; se usa el '
                 'valor histórico $def');
@@ -395,7 +405,13 @@ Future<List<TipoPago>> getTiposPago(
   // lo corrija en el editor (antes el filtro final lo
   // descartaba sin dejar rastro y el tipo «no existía»).
   for (final t in tipos) {
-    if (t.id.isNotEmpty && (t.nombre.isEmpty || t.monto <= 0)) {
+    // A3c-10: aviso deduplicado por sesión y tipo+estado:
+    // el mismo tipo inválido se avisa una vez; si su monto
+    // o nombre cambian, la clave cambia y se vuelve a avisar.
+    if (t.id.isNotEmpty &&
+        (t.nombre.isEmpty || t.monto <= 0) &&
+        _tipoPagoInvalidoAvisados
+            .add('${t.id}|${t.monto}|${t.nombre}')) {
       AppLog.aviso('ui', 'tipo_pago_precio_no_valido',
           d: '${t.id} (monto=${t.monto}, nombre="${t.nombre}")');
     }

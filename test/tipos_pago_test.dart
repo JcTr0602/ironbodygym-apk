@@ -94,6 +94,39 @@ void main() {
         reason: 'el monto del servidor manda sobre la clave fija');
   });
 
+  test('A3c-10 · llamadas repetidas con un tipo inválido y sin '
+      'claves fijas: el resultado no cambia (solo se deduplica '
+      'el aviso de bitácora)', () async {
+    await _conAjustes({
+      'tipos_pago': [
+        ..._blobSinMenores(),
+        {'id': 'roto', 'nombre': '', 'monto': 0, 'dias': 30},
+      ],
+      // Sin claves fijas: el fallback de literales también
+      // pasa por el dedup (segunda llamada idéntica).
+    });
+    final a = await getTiposPago();
+    final b = await getTiposPago();
+    expect([for (final t in b) t.id], [for (final t in a) t.id],
+        reason: 'el dedup del aviso no altera la lista');
+    expect([for (final t in a) t.id], isNot(contains('roto')),
+        reason: 'el tipo inválido sigue filtrado en cada llamada');
+    final c = await getTiposPago(paraMenor: true);
+    final d = await getTiposPago(paraMenor: true);
+    expect([for (final t in d) t.id], [for (final t in c) t.id]);
+  });
+
+  test('A3c-10 · contrato de fuente: ambos avisos van tras su '
+      'Set de dedup por sesión', () {
+    final src = File('lib/tipos_pago.dart').readAsStringSync();
+    expect(src.contains('_tipoPagoLiteralAvisados.add(k)'), isTrue);
+    expect(src.contains('_tipoPagoInvalidoAvisados'), isTrue);
+    expect(
+        src.contains(
+            "'ui', 'tipo_pago_literal_por_ausencia'"),
+        isTrue);
+  });
+
   test('adulto con el mismo blob: ve la mensual y NO ve menores',
       () async {
     await _conAjustes({
