@@ -421,6 +421,15 @@ class _DashboardScreenState extends State<DashboardScreen> {
           }
         });
       }
+      // 1.50 (A7b-19): si el grupo de novedades falló
+      // entero (nov == null), el panel lo DICE con la misma
+      // bandera de siempre — antes no había setState ni
+      // _falloCarga nuevo y las novedades (nómina
+      // proyectada, diferencias, Plus) quedaban viejas en
+      // silencio como si estuvieran verificadas.
+      if (mounted && v == _versionCarga && nov == null) {
+        setState(() => _falloCarga = true);
+      }
     } catch (e) {
       // Un fallo de lectura no debe dejar el spinner eterno ni
       // borrar lo ya mostrado: se conserva el estado anterior.
@@ -533,8 +542,16 @@ class _DashboardScreenState extends State<DashboardScreen> {
           if (n.isNotEmpty) vencen.add(n);
         }
         nv = vencen;
-        } catch (_) {}
-        return (nc, nv);
+        } catch (_) {
+          // 1.50 (A7b-19): la sala ya no traga el fallo en
+          // silencio: se anota como las demás métricas
+          // (huboFalloLectura) y la sala NO se marca
+          // cargada — «Nadie» no se pinta como vacío
+          // verificado tras una lectura rota.
+          huboFalloLectura = true;
+          return (nc, nv, false);
+        }
+        return (nc, nv, true);
       }();
       final misDif = await fMisDif;
       final resSala = await fSala;
@@ -553,7 +570,11 @@ class _DashboardScreenState extends State<DashboardScreen> {
           _cumpleHoyNombres = nombresCump;
           _vencenHoyNombres = nombresVencen;
           _misDiferencias = misDif;
-          _salaCargada = true;
+          // 1.50 (A7b-19): la sala solo se da por cargada
+          // si su lectura corrió; con fallo conserva el
+          // estado anterior (y el banner de primera carga
+          // lo cuenta vía huboFalloLectura).
+          if (resSala.$3) _salaCargada = true;
           _cargando = false;
           // 1.39 (G10-05, nº 84): fallo parcial en la primera
           // carga = banner con Reintentar; tras una carga buena,
