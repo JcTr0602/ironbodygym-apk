@@ -158,14 +158,14 @@ class _NominaScreenState extends State<NominaScreen> {
   /// datos del viejo.
   String get _prefVigente => _prefCargado.isNotEmpty
       ? _prefCargado
-      : hoyHabanaIso().substring(0, 7);
+      : NominaCalc.prefMesActual();
 
   /// 1.41 (G41): ¿el mes cargado es el mes en curso?
   bool get _esMesActual =>
-      _prefVigente == hoyHabanaIso().substring(0, 7);
+      _prefVigente == NominaCalc.prefMesActual();
 
   bool get _esMesPasado =>
-      _prefVigente.compareTo(hoyHabanaIso().substring(0, 7)) < 0;
+      _prefVigente.compareTo(NominaCalc.prefMesActual()) < 0;
 
   /// ¿Están liquidados TODOS los entrenadores en el mes
   /// cargado? El mapa de liquidadas de la foto trae a
@@ -332,7 +332,7 @@ class _NominaScreenState extends State<NominaScreen> {
     // de otro mes.
     final pref = _prefSel.isNotEmpty
         ? _prefSel
-        : hoyHabanaIso().substring(0, 7); // YYYY-MM
+        : NominaCalc.prefMesActual(); // YYYY-MM
     _prefCargado = pref;
     // Misma fuente que "Pagos realizados": clientes únicos con pago
     // este mes. v1.4.0: cálculo compartido en NominaCalc (lo usan
@@ -448,7 +448,7 @@ class _NominaScreenState extends State<NominaScreen> {
       // La puerta del cierre apunta al mes que se estaría
       // cerrando: el seleccionado si es pasado; si se está
       // en el mes en curso, el anterior (el cerrable).
-      final prefCierre = pref == hoyHabanaIso().substring(0, 7)
+      final prefCierre = pref == NominaCalc.prefMesActual()
           ? cierre_logica.prefMesAnterior()
           : pref;
       ({int verificados, int total})? cierreProgreso;
@@ -527,7 +527,7 @@ class _NominaScreenState extends State<NominaScreen> {
     // reloj.)
     final prefFoto = _prefCargado.isNotEmpty
         ? _prefCargado
-        : hoyHabanaIso().substring(0, 7);
+        : NominaCalc.prefMesActual();
     for (final ent in ['duany', 'gabriel']) {
       final persona = _personasAdelantos[ent];
       if (persona == null) continue;
@@ -967,24 +967,9 @@ class _NominaScreenState extends State<NominaScreen> {
     }
   }
 
-  String _nombreMes(int m) {
-    const meses = [
-      '',
-      'enero',
-      'febrero',
-      'marzo',
-      'abril',
-      'mayo',
-      'junio',
-      'julio',
-      'agosto',
-      'septiembre',
-      'octubre',
-      'noviembre',
-      'diciembre'
-    ];
-    return (m >= 1 && m <= 12) ? meses[m] : '';
-  }
+  // 1.49 (A9e-08): la lista de meses es la compartida
+  // de tiempo.dart (nombreMesEs), no una copia local.
+  String _nombreMes(int m) => nombreMesEs(m);
 
   /// Claves de entrenador que esta sesión ve en la
   /// nómina: el dueño, las dos; el entrenador, solo la
@@ -1021,7 +1006,7 @@ class _NominaScreenState extends State<NominaScreen> {
         Expanded(
           child: SelectorMes(
             pref: _prefVigente,
-            prefMaximo: hoyHabanaIso().substring(0, 7),
+            prefMaximo: NominaCalc.prefMesActual(),
             onCambio: (nuevo) {
               if (nuevo == _prefVigente) return;
               setState(() {

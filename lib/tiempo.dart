@@ -503,6 +503,30 @@ String? mesHabanaDe(dynamic v) {
 /// umbrales. Ronda 3-9 #10: encapsulado para cumplir la regla
 /// «sin DateTime.now() crudo» sin excepciones visibles (el uso
 /// crudo queda solo en esta función, documentado).
+/// 1.49 (A9e-08): los nombres de mes en minúscula, ÚNICA
+/// lista (antes cada pantalla de nómina llevaba la suya:
+/// nomina.dart con hueco en 0 y mi_nomina.dart sin él).
+const mesesEsMinuscula = [
+  '',
+  'enero',
+  'febrero',
+  'marzo',
+  'abril',
+  'mayo',
+  'junio',
+  'julio',
+  'agosto',
+  'septiembre',
+  'octubre',
+  'noviembre',
+  'diciembre',
+];
+
+/// Nombre del mes [m] (1..12) en minúscula; '' fuera de
+/// rango (el contrato que ya tenía _nombreMes de Nómina).
+String nombreMesEs(int m) =>
+    (m >= 1 && m <= 12) ? mesesEsMinuscula[m] : '';
+
 DateTime ahoraDispositivoParaFs() => DateTime.now();
 
 /// v1.2.5 (3.2): vibración háptica TRAS una confirmación real (no al tocar).

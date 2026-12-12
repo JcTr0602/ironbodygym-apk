@@ -735,17 +735,13 @@ class _MiNominaScreenState extends State<MiNominaScreen> {
     }
   }
 
-  static const _meses = [
-    'enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio',
-    'julio', 'agosto', 'septiembre', 'octubre', 'noviembre',
-    'diciembre',
-  ];
-
   /// '2026-10' → 'octubre de 2026' (si no parsea, tal cual).
   String _etiquetaMes(String mes) {
     final m = int.tryParse(mes.length >= 7 ? mes.substring(5, 7) : '');
     if (m == null || m < 1 || m > 12) return mes;
-    return '${_meses[m - 1]} de ${mes.substring(0, 4)}';
+    // 1.49 (A9e-08): nombre del mes desde la lista
+    // compartida de tiempo.dart (nombreMesEs).
+    return '${nombreMesEs(m)} de ${mes.substring(0, 4)}';
   }
 
   /// T22 (1.20): confirmar que recibí la nómina de un mes.
