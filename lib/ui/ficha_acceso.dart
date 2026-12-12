@@ -66,8 +66,32 @@ class _FichaAccesoScreenState extends State<FichaAccesoScreen> {
   bool _cargando = true;
   bool _ocupado = false;
   Map<String, dynamic>? _acceso;
-  List<dynamic> _historial = [];
-  List<dynamic> _auditoria = [];
+  // 1.50 (A6b-23): historial y auditoría se guardan YA
+  // sanitizados (solo mapas): un elemento no-Mapa de la RPC
+  // ya no tumba la pantalla en build con un cast.
+  List<Map<String, dynamic>> _historial = [];
+  List<Map<String, dynamic>> _auditoria = [];
+
+  /// 1.50 (A6b-23): filtra una lista cruda de la RPC a mapas,
+  /// registrando los elementos descartados.
+  List<Map<String, dynamic>> _listaMapasSanitizada(
+      dynamic cruda, String nombre) {
+    if (cruda is! List) return [];
+    final out = <Map<String, dynamic>>[];
+    var descartados = 0;
+    for (final e in cruda) {
+      if (e is Map) {
+        out.add(Map<String, dynamic>.from(e));
+      } else {
+        descartados++;
+      }
+    }
+    if (descartados > 0) {
+      AppLog.error('ficha_acceso', 'lista_sanitizada',
+          d: '$nombre: $descartados elementos no-Mapa descartados');
+    }
+    return out;
+  }
   // 1.28 (M4-A14): lo pintado viene del caché de accesos
   // (la RPC aún no volvió o falló sin red).
   bool _desdeCache = false;
@@ -164,8 +188,8 @@ class _FichaAccesoScreenState extends State<FichaAccesoScreen> {
       if (mounted && gen == _cargaGen) {
         setState(() {
           _acceso = Map<String, dynamic>.from(data['acceso'] as Map);
-          _historial = (data['historial'] as List?) ?? [];
-          _auditoria = (data['auditoria'] as List?) ?? [];
+          _historial = _listaMapasSanitizada(data['historial'], 'historial');
+          _auditoria = _listaMapasSanitizada(data['auditoria'], 'auditoria');
           _desdeCache = false;
           _cargando = false;
         });
@@ -712,7 +736,7 @@ class _FichaAccesoScreenState extends State<FichaAccesoScreen> {
               dense: true,
               contentPadding: EdgeInsets.zero,
               leading: const Icon(Icons.login_rounded, size: 18),
-              title: Text(_fmtFecha((h as Map)['ingresado_en'])),
+              title: Text(_fmtFecha(h['ingresado_en'])),
               subtitle: Text(
                 [
                   if (h['dispositivo'] != null) '${h['dispositivo']}',
@@ -759,7 +783,7 @@ class _FichaAccesoScreenState extends State<FichaAccesoScreen> {
               contentPadding: EdgeInsets.zero,
               leading: const Icon(Icons.history_rounded, size: 18),
               title: Text(
-                  etiquetaAccionAcceso((u as Map)['accion'])),
+                  etiquetaAccionAcceso(u['accion'])),
               subtitle: Text(
                 '${u['actor'] ?? 'sistema'} · ${_fmtFecha(u['creado_en'])}',
                 style: AppTexto.secundario,
