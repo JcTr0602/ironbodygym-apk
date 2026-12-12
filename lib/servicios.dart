@@ -112,6 +112,35 @@ Future<({
   );
 }
 
+/// 1.49 (A8b-11): texto de error «limpio» para avisos de
+/// Servicios (fuera el prefijo `Exception: `), en un solo
+/// sitio — antes lo replicaban las tres pantallas del área.
+String textoErrorLimpio(Object e) =>
+    e.toString().replaceFirst('Exception: ', '');
+
+/// 1.49 (A8b-09): personas conocidas desde la meta
+/// `usuarios_apk` (telegram_id → nombre), en un solo sitio —
+/// la pantalla principal y la de administración parseaban la
+/// misma meta con el mismo bucle. El llamador siembra su
+/// propia etiqueta («Yo…») antes o después, como siempre.
+Future<Map<int, String>> personasDesdeMetaUsuariosApk() async {
+  final personas = <int, String>{};
+  try {
+    final rawApk = await LocalDb.instance.getMeta('usuarios_apk');
+    if (rawApk != null && rawApk.isNotEmpty) {
+      for (final u in jsonDecode(rawApk) as List) {
+        final m = Map<String, dynamic>.from(u as Map);
+        final utid = LocalDb.normalizarTelegramId(m['telegram_id']);
+        final nombre = '${m['nombre'] ?? ''}'.trim();
+        if (utid != null && nombre.isNotEmpty) {
+          personas.putIfAbsent(utid, () => nombre);
+        }
+      }
+    }
+  } catch (_) {}
+  return personas;
+}
+
 // 1.49 (A8a-11): precios/comisión POR DEFECTO en un solo sitio
 // (antes los literales 600/900/0/50 se repetían en
 // preciosServicios, precioServicioMetodo y metodoServicioActivo

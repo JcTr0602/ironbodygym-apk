@@ -269,8 +269,8 @@ Future<bool> revertirVentaServicioUI(
   required bool esDueno,
   required void Function(String mensaje, {bool error}) aviso,
 }) async {
-  String limpio(Object e) =>
-      e.toString().replaceFirst('Exception: ', '');
+  // 1.49 (A8b-11): delega en el helper compartido.
+  String limpio(Object e) => textoErrorLimpio(e);
   final pomoId = (v['pomo_id'] as num?)?.toInt();
   // Guardarraíl: si el pomo ya fue desactivado por el dueño, la
   // reversión está BLOQUEADA con motivo visible (la dosis no

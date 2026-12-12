@@ -26,14 +26,12 @@
 library;
 
 import 'dart:async';
-import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:uuid/uuid.dart';
 
 import '../auth.dart';
 import '../errores_sync.dart';
-import '../fotos.dart';
 import '../localdb.dart';
 import '../negocio.dart';
 import '../precio_cobro.dart';
@@ -47,6 +45,7 @@ import 'primitivas.dart';
 import 'historial_ventas.dart';
 import 'servicios_historial.dart';
 import '../app_log.dart';
+import 'foto_resuelta.dart';
 
 /// 1.25 T93, PURO: ¿la fecha cae en el período elegido
 /// del Extracto? 'hoy' | 'semana' (desde el lunes) |
@@ -1450,43 +1449,21 @@ class _DialogoElegirClienteComprasState
 /// 1.25 T93: miniatura del producto en las filas del
 /// Extracto (mismo resolver que el catálogo; futuro en
 /// el State, nunca dentro del build).
-class _FotoExtracto extends StatefulWidget {
+// 1.49 (A8d-12): la resolución vive en FotoResueltaSuplemento;
+// aquí queda solo la presentación.
+class _FotoExtracto extends StatelessWidget {
   final Map<String, dynamic> sup;
   final bool anulada;
   const _FotoExtracto({required this.sup, required this.anulada});
 
   @override
-  State<_FotoExtracto> createState() => _FotoExtractoState();
-}
-
-class _FotoExtractoState extends State<_FotoExtracto> {
-  late Future<File?> _futura;
-
-  @override
-  void initState() {
-    super.initState();
-    _futura = resolverFotoSuplemento(widget.sup);
-  }
-
-  @override
-  void didUpdateWidget(covariant _FotoExtracto oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.sup['id'] != widget.sup['id'] ||
-        oldWidget.sup['foto_local'] != widget.sup['foto_local'] ||
-        oldWidget.sup['foto_storage'] !=
-            widget.sup['foto_storage']) {
-      _futura = resolverFotoSuplemento(widget.sup);
-    }
-  }
-
-  @override
   Widget build(BuildContext context) {
-    return FutureBuilder<File?>(
-      future: _futura,
-      builder: (ctx, snap) {
+    return FotoResueltaSuplemento(
+      sup: sup,
+      builder: (ctx, f, estado, error) {
         // 1.36 H-B3 (136-762): el error de foto se distingue
         // de «sin foto» y la imagen entra con fundido.
-        if (snap.hasError) {
+        if (error != null) {
           return SizedBox(
             width: 40,
             height: 40,
@@ -1498,7 +1475,7 @@ class _FotoExtractoState extends State<_FotoExtracto> {
             ),
           );
         }
-        if (snap.connectionState != ConnectionState.done) {
+        if (estado != ConnectionState.done) {
           // F2F-20 (112-04): mientras la foto carga, caja neutra —
           // el placeholder de «sin foto» no se pinta como definitivo.
           return SizedBox(
@@ -1507,7 +1484,6 @@ class _FotoExtractoState extends State<_FotoExtracto> {
             child: Container(color: AppColores.superficieHundida(ctx)),
           );
         }
-        final f = snap.data;
         if (f == null) {
           // SL-6 (G05-13): sin foto, la marca única de la
           // casa (PlaceholderSuplemento), no el icono de

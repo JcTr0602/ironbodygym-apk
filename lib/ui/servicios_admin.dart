@@ -1,12 +1,9 @@
-import 'dart:convert';
-import 'dart:io';
 
 import 'package:flutter/material.dart';
 
 import '../auth.dart';
 import '../bloque3.dart';
 import '../entrenador_identidad.dart';
-import '../fotos.dart';
 import '../etiqueta_producto.dart';
 import '../localdb.dart';
 import '../negocio.dart' show fmtMonto, fmtFecha;
@@ -17,6 +14,7 @@ import 'componentes.dart';
 import 'diseno.dart';
 import 'iconos_propios.dart';
 import 'servicios_detalle.dart';
+import 'foto_resuelta.dart';
 import 'servicios_precios.dart';
 import 'skeleton.dart';
 import '../app_log.dart';
@@ -161,18 +159,34 @@ class _ServiciosAdminScreenState extends State<ServiciosAdminScreen> {
   }
 
   Future<void> _cargarDatos() async {
-    final precios = await preciosServicios();
-    final agua = await stockAguaLocal();
-    final movsAgua =
-        await LocalDb.instance.allMirror('servicio_agua_movimientos');
-    final botes = await LocalDb.instance.allMirror('servicio_botes');
-    // 1.15: pomos activos con su saldo local (el espejo ya trae
-    // asignadas/repartidas; el saldo deriva espejo + pendientes).
-    final pomos = await pomosActivosLocal();
-    final suplementos =
-        await LocalDb.instance.allMirror('suplementos');
-    final categorias =
-        await LocalDb.instance.allMirror('categorias_suplemento');
+    // 1.49 (A8b-03): las lecturas de la carga son
+    // independientes entre sí y corren EN PARALELO (antes,
+    // siete esperas en serie, cuatro de ellas allMirror de
+    // tablas completas).
+    final carga = await Future.wait<Object?>([
+      preciosServicios(),
+      stockAguaLocal(),
+      LocalDb.instance.allMirror('servicio_agua_movimientos'),
+      LocalDb.instance.allMirror('servicio_botes'),
+      // 1.15: pomos activos con su saldo local (el espejo ya
+      // trae asignadas/repartidas; el saldo deriva espejo +
+      // pendientes).
+      pomosActivosLocal(),
+      LocalDb.instance.allMirror('suplementos'),
+      LocalDb.instance.allMirror('categorias_suplemento'),
+    ]);
+    final precios = carga[0] as ({
+      double sinAgua,
+      double conAgua,
+      double agua,
+      double comision
+    });
+    final agua = carga[1] as ({int saldo, double cpp});
+    final movsAgua = carga[2] as List<Map<String, dynamic>>;
+    final botes = carga[3] as List<Map<String, dynamic>>;
+    final pomos = carga[4] as List<Map<String, dynamic>>;
+    final suplementos = carga[5] as List<Map<String, dynamic>>;
+    final categorias = carga[6] as List<Map<String, dynamic>>;
     // Personas conocidas (para titulares y nombres).
     // Argón Servicios #9: misma fuente que la pantalla
     // principal (meta usuarios_apk + respaldo indexado por
@@ -183,19 +197,12 @@ class _ServiciosAdminScreenState extends State<ServiciosAdminScreen> {
     final personas = <int, String>{};
     final miTid = AuthService().telegramId;
     if (miTid != null) personas[miTid] = 'Yo (dueño)';
-    try {
-      final rawApk = await LocalDb.instance.getMeta('usuarios_apk');
-      if (rawApk != null && rawApk.isNotEmpty) {
-        for (final u in jsonDecode(rawApk) as List) {
-          final m = Map<String, dynamic>.from(u as Map);
-          final utid = LocalDb.normalizarTelegramId(m['telegram_id']);
-          final nombre = '${m['nombre'] ?? ''}'.trim();
-          if (utid != null && nombre.isNotEmpty) {
-            personas.putIfAbsent(utid, () => nombre);
-          }
-        }
-      }
-    } catch (_) {}
+    // 1.49 (A8b-09): el parseo de la meta vive en
+    // personasDesdeMetaUsuariosApk (compartido con la
+    // pantalla principal); la siembra «Yo (dueño)» manda
+    // (putIfAbsent, como antes).
+    (await personasDesdeMetaUsuariosApk())
+        .forEach((k, v) => personas.putIfAbsent(k, () => v));
     final titularesSinNombre = <int>{};
     for (final l in pomos) {
       final rt = LocalDb.normalizarTelegramId(l['titular_telegram_id']);
@@ -250,8 +257,8 @@ class _ServiciosAdminScreenState extends State<ServiciosAdminScreen> {
             error ? SignificadoChip.error : SignificadoChip.neutral);
   }
 
-  String _limpio(Object e) =>
-      e.toString().replaceFirst('Exception: ', '');
+  // 1.49 (A8b-11): delega en el helper compartido.
+  String _limpio(Object e) => textoErrorLimpio(e);
 
   // ---------------------------------------------------------------
   // Precios
@@ -275,25 +282,18 @@ class _ServiciosAdminScreenState extends State<ServiciosAdminScreen> {
     // Ronda 3-9 #10: solo el dueño (ver _guardarGrupoPrecios).
     if (!AuthService().isOwner) return;
     final datos =
-        await showDialog<({String cantidad, String costo})>(
+        await showDialog<({int cantidad, double costo})>(
       context: context,
       builder: (ctx) => const _DialogoReponerAgua(),
     );
     if (datos == null) return;
     // (1.36 H-A2 136-731) el costo se valida ANTES de encolar:
-    // un costo no numérico, no finito o negativo se dice aquí
-    // en vez de encolar un 0 que el servicio rechaza después.
-    final costoCrudo =
-        double.tryParse(datos.costo.trim().replaceAll(',', '.'));
-    if (costoCrudo == null || !costoCrudo.isFinite || costoCrudo <= 0) {
-      _aviso('El costo del agua no es válido: escribe un importe '
-          'mayor que 0.', error: true);
-      return;
-    }
+    // esa validación vive ahora DENTRO del diálogo (A8b-15),
+    // que solo devuelve valores parseados y válidos.
     try {
       await reponerAguaServicio(
-        cantidad: int.tryParse(datos.cantidad.trim()) ?? 0,
-        costoUnitario: costoCrudo,
+        cantidad: datos.cantidad,
+        costoUnitario: datos.costo,
       );
       _aviso('Entrada de agua registrada');
       await _cargar();
@@ -319,14 +319,14 @@ class _ServiciosAdminScreenState extends State<ServiciosAdminScreen> {
     // Ronda 3-9 #10: solo el dueño (ver _guardarGrupoPrecios).
     if (!AuthService().isOwner) return;
     final datos = await showDialog<
-        ({String cantidad, String motivo, String nota})>(
+        ({int cantidad, String motivo, String nota})>(
       context: context,
       builder: (ctx) => _DialogoSalidaAgua(saldo: _agua.saldo),
     );
     if (datos == null) return;
     try {
       await registrarSalidaAguaServicio(
-        cantidad: int.tryParse(datos.cantidad.trim()) ?? 0,
+        cantidad: datos.cantidad,
         motivo: datos.motivo,
         nota: datos.nota.trim().isEmpty ? null : datos.nota.trim(),
       );
@@ -359,7 +359,7 @@ class _ServiciosAdminScreenState extends State<ServiciosAdminScreen> {
       return;
     }
     final datos = await showDialog<
-        ({int supId, String rendimiento, String costo})>(
+        ({int supId, int rendimiento, double? costo})>(
       context: context,
       builder: (ctx) => _DialogoAbrirBote(
         suplementos: _suplementos,
@@ -368,24 +368,14 @@ class _ServiciosAdminScreenState extends State<ServiciosAdminScreen> {
     );
     if (datos == null) return;
     // (136-731) costo del bote: vacío = «sin costo nuevo»
-    // (opcional legítimo); con texto, debe ser finito y > 0 —
-    // antes un texto inválido se volvía null en silencio y el
-    // bote se abría con el costo viejo sin que nadie lo supiera.
-    final costoTexto = datos.costo.trim();
-    final costo = costoTexto.isEmpty
-        ? null
-        : double.tryParse(costoTexto.replaceAll(',', '.'));
-    if (costoTexto.isNotEmpty &&
-        (costo == null || !costo.isFinite || costo <= 0)) {
-      _aviso('El costo del bote no es válido: déjalo vacío o '
-          'escribe un importe mayor que 0.', error: true);
-      return;
-    }
+    // (opcional legítimo); con texto, debe ser finito y > 0.
+    // Esa validación vive ahora DENTRO del diálogo (A8b-15),
+    // que solo devuelve valores parseados y válidos.
     try {
       await abrirBoteServicio(
         suplementoId: datos.supId,
-        dosisRendimiento: int.tryParse(datos.rendimiento.trim()) ?? 0,
-        costoBote: costo,
+        dosisRendimiento: datos.rendimiento,
+        costoBote: datos.costo,
       );
       _aviso('Bote abierto: sus dosis van al pomo principal '
           '');
@@ -1123,39 +1113,18 @@ class _ServiciosAdminScreenState extends State<ServiciosAdminScreen> {
 
 /// F4-17: miniatura del producto de un pomo (mismo patrón de
 /// resolución que la del catálogo: resolverFotoSuplemento).
-class _FotoPomoAdmin extends StatefulWidget {
+// 1.49 (A8b-08): la resolución vive en FotoResueltaSuplemento
+// (compartida con la pantalla principal y el catálogo); aquí
+// queda solo la presentación de esta pantalla.
+class _FotoPomoAdmin extends StatelessWidget {
   final Map<String, dynamic> sup;
   const _FotoPomoAdmin({required this.sup});
 
   @override
-  State<_FotoPomoAdmin> createState() => _FotoPomoAdminState();
-}
-
-class _FotoPomoAdminState extends State<_FotoPomoAdmin> {
-  late Future<File?> _futura;
-
-  @override
-  void initState() {
-    super.initState();
-    _futura = resolverFotoSuplemento(widget.sup);
-  }
-
-  @override
-  void didUpdateWidget(covariant _FotoPomoAdmin oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.sup['id'] != widget.sup['id'] ||
-        oldWidget.sup['foto_local'] != widget.sup['foto_local'] ||
-        oldWidget.sup['foto_storage'] != widget.sup['foto_storage']) {
-      _futura = resolverFotoSuplemento(widget.sup);
-    }
-  }
-
-  @override
   Widget build(BuildContext context) {
-    return FutureBuilder<File?>(
-      future: _futura,
-      builder: (ctx, snap) {
-        final f = snap.data;
+    return FotoResueltaSuplemento(
+      sup: sup,
+      builder: (ctx, f, estado, error) {
         if (f == null) {
           return Container(
             width: 40,
@@ -1338,8 +1307,10 @@ class _DialogoReponerAguaState extends State<_DialogoReponerAgua> {
               : null;
     });
     if (_errorCant != null || _errorCosto != null) return;
-    Navigator.pop(context,
-        (cantidad: _cantCtrl.text, costo: _costoCtrl.text));
+    // 1.49 (A8b-15): el diálogo devuelve los valores YA
+    // parseados (antes devolvía los textos y el llamador
+    // reparseaba, con su propia validación duplicada).
+    Navigator.pop(context, (cantidad: cant!, costo: costo!));
   }
 
   @override
@@ -1424,8 +1395,9 @@ class _DialogoSalidaAguaState extends State<_DialogoSalidaAgua> {
           'Solo hay ${widget.saldo} pomos en stock.');
       return;
     }
+    // 1.49 (A8b-15): cantidad ya parseada al devolver.
     Navigator.pop(context, (
-      cantidad: _cantCtrl.text,
+      cantidad: cant!,
       motivo: _motivo,
       nota: _notaCtrl.text,
     ));
@@ -1540,10 +1512,12 @@ class _DialogoAbrirBoteState extends State<_DialogoAbrirBote> {
     if (_errorProducto != null ||
         _errorRend != null ||
         _errorCosto != null) return;
+    // 1.49 (A8b-15): valores ya parseados al devolver
+    // (rendimiento int; costo double o null si quedó vacío).
     Navigator.pop(context, (
       supId: _supId!,
-      rendimiento: _rendCtrl.text,
-      costo: _costoCtrl.text,
+      rendimiento: rend!,
+      costo: costo,
     ));
   }
 
