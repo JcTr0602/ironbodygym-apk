@@ -1673,6 +1673,12 @@ class EstadoVacio extends StatelessWidget {
         child: Image.asset(ilustracion!,
             width: lado,
             height: lado,
+            // 1.49 (A7d-04): decodificar a la medida de
+            // pantalla, no a la resolución intrínseca
+            // completa en cada aparición del vacío.
+            cacheWidth:
+                (lado * MediaQuery.devicePixelRatioOf(context))
+                    .round(),
             fit: esSpot ? BoxFit.contain : BoxFit.cover),
       );
     } else if (sinMarco) {
