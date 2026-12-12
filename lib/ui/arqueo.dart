@@ -120,6 +120,12 @@ class _ArqueoScreenState extends State<ArqueoScreen> {
   // T5 (1.20): expedientes de diferencia abiertos (badge de
   // la entrada a la bandeja).
   int _difAbiertas = 0;
+
+  /// DIN2-1-09 (1.49): alguna lectura SECUNDARIA falló
+  /// en la última carga (diferencias, antigüedad o
+  /// recogido sin aplicar): no se afirma «Todo
+  /// cuadrado» ni se pinta badge 0 como si fuera real.
+  bool _falloSecundario = false;
   // (M2-BC C3) antigüedad del pendiente por entrenador
   // (telegram_id en texto → días/nivel), de la foto canónica
   // agrupada que ya usa Pendiente.
@@ -149,10 +155,13 @@ class _ArqueoScreenState extends State<ArqueoScreen> {
       // antigüedad NO conservan el valor de la carga
       // anterior como si fuera actual.
       var difAbiertas = 0;
+      var falloSecundario = false;
       try {
         difAbiertas =
             await DiferenciasCajaService.instance.conteoAbiertas();
-      } catch (_) {}
+      } catch (_) {
+        falloSecundario = true;
+      }
       var antiguedad = <String, EntrenadorPendiente>{};
       try {
         final agrupados =
@@ -160,7 +169,9 @@ class _ArqueoScreenState extends State<ArqueoScreen> {
         antiguedad = {
           for (final e in agrupados) e.trainerTelegramId: e,
         };
-      } catch (_) {}
+      } catch (_) {
+        falloSecundario = true;
+      }
       // 1.39 (Argón M3B-03): el «Recogido sin aplicar» es
       // otra lectura secundaria (mismo criterio: si falla,
       // nace vacío, no conserva la foto anterior).
@@ -185,10 +196,13 @@ class _ArqueoScreenState extends State<ArqueoScreen> {
               ),
           ];
         }
-      } catch (_) {}
+      } catch (_) {
+        falloSecundario = true;
+      }
       if (mounted) {
         setState(() {
           _entrenadores = lista;
+          _falloSecundario = falloSecundario;
           _difAbiertas = difAbiertas;
           _antiguedad = antiguedad;
           _sinAplicar = sinAplicar;
@@ -496,12 +510,24 @@ class _ArqueoScreenState extends State<ArqueoScreen> {
                           children: [
                             // 1.36 H-B2 (136-642): el vacío con
                             // el componente de la casa.
-                            const EstadoVacio(
+                            EstadoVacio(
                               icono: Icons.check_circle_outline_rounded,
-                              titulo: 'Nada pendiente. Todo cuadrado.',
-                              subtitulo: 'El esperado se calcula '
-                                  'solo sobre datos confirmados '
-                                  'por el servidor.',
+                              // DIN2-1-09: con una lectura
+                              // secundaria fallida no se
+                              // afirma el cuadre.
+                              titulo: _falloSecundario
+                                  ? 'Nada pendiente en la lectura '
+                                      'principal.'
+                                  : 'Nada pendiente. Todo cuadrado.',
+                              subtitulo: _falloSecundario
+                                  ? 'Parte de los datos no se '
+                                      'pudo leer (diferencias o '
+                                      'recogido sin aplicar): '
+                                      'reintenta antes de dar el '
+                                      'día por cuadrado.'
+                                  : 'El esperado se calcula '
+                                      'solo sobre datos confirmados '
+                                      'por el servidor.',
                             ),
                             // 1.39 (Argón M3B-03): el exceso
                             // se ve TAMBIÉN sin pendientes.
@@ -723,6 +749,7 @@ class _DetalleArqueoScreenState extends State<DetalleArqueoScreen>
   // la lectura del detalle falla, no se afirma «Sin
   // liquidaciones» ni un pendiente de 0: se pinta el error.
   bool _falloCarga = false;
+  bool _falloExpedientes = false;
   bool _liquidando = false;
   double _cup = 0;
   double _usd = 0;
@@ -836,11 +863,19 @@ class _DetalleArqueoScreenState extends State<DetalleArqueoScreen>
       // 1.36 H-C2 (136-641): igual que en la lista — si la
       // lectura de expedientes falla, no se pintan los de
       // la carga anterior como actuales.
-      var exps = <String, Map<String, dynamic>>{};
+      // DIN2-1-09: si la lectura de expedientes falla,
+      // se CONSERVA la foto anterior (antes el mapa
+      // vacío volvía a ofrecer «Abrir expediente» para
+      // liquidaciones que ya lo tienen) y se marca el
+      // fallo para avisarlo.
+      var exps = _expedientes;
+      var falloExpedientes = false;
       try {
         exps = await DiferenciasCajaService.instance
             .porLiquidacion();
-      } catch (_) {}
+      } catch (_) {
+        falloExpedientes = true;
+      }
       if (mounted) {
         setState(() {
           _cup = pend.cupConfirmado;
@@ -849,6 +884,7 @@ class _DetalleArqueoScreenState extends State<DetalleArqueoScreen>
           _usdTotal = pend.usdTotal;
           _historial = hist;
           _expedientes = exps;
+          _falloExpedientes = falloExpedientes;
           _cargando = false;
           // 1.39 (Argón M3B-07): la corrección de moneda
           // era de un solo sentido — con pendiente SOLO
@@ -1530,6 +1566,12 @@ class _DetalleArqueoScreenState extends State<DetalleArqueoScreen>
                       ),
                       const SizedBox(height: AppEspacio.lg),
                       const Text('Historial', style: AppTexto.subtitulo),
+                      if (_falloExpedientes)
+                        const Text(
+                          'Los expedientes no se pudieron leer: '
+                          'se enseña la última foto conocida.',
+                          style: AppTexto.secundario,
+                        ),
                       const SizedBox(height: AppEspacio.sm),
                       // 1.25 T118 (F2-21): resumen del mes
                       // sobre la lista plana (antes había que
