@@ -435,10 +435,8 @@ class _DetalleEntrenadorScreenState extends State<DetalleEntrenadorScreen> {
     if (mounted) setState(() => _cargando = false);
   }
 
-  String _iso(DateTime d) =>
-      '${d.year.toString().padLeft(4, '0')}-'
-      '${d.month.toString().padLeft(2, '0')}-'
-      '${d.day.toString().padLeft(2, '0')}';
+  // 1.49 (A9f-12): el formateador es isoDia (tiempo.dart).
+  String _iso(DateTime d) => isoDia(d);
 
   String _nombrePeriodo() =>
       const ['esta semana', 'este mes', 'últimos 90 días'][_filtro];

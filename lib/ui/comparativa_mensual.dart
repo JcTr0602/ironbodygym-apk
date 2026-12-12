@@ -77,10 +77,8 @@ class _ComparativaMensualState
     _cargar();
   }
 
-  String _iso(DateTime d) =>
-      '${d.year.toString().padLeft(4, '0')}-'
-      '${d.month.toString().padLeft(2, '0')}-'
-      '${d.day.toString().padLeft(2, '0')}';
+  // 1.49 (A9f-12): el formateador es isoDia (tiempo.dart).
+  String _iso(DateTime d) => isoDia(d);
 
   // 1.49 (A9f-01): los conjuntos de exclusión se leen UNA vez
   // por carga y se comparten entre métricas (antes cada

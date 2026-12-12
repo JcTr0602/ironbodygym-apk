@@ -333,6 +333,15 @@ String isoHabana(DateTime habana) {
 /// Fecha ISO (yyyy-MM-dd) de hoy en La Habana.
 String hoyHabanaIso() => isoHabana(ahoraHabana()).substring(0, 10);
 
+/// 1.49 (A9f-12): 'YYYY-MM-DD' de los CAMPOS de [d], sin
+/// conversión de zona (el formateador que comparativa
+/// mensual y detalle de entrenador llevaban copiado como
+/// `_iso` local pese a importar este archivo).
+String isoDia(DateTime d) =>
+    '${d.year.toString().padLeft(4, '0')}-'
+    '${d.month.toString().padLeft(2, '0')}-'
+    '${d.day.toString().padLeft(2, '0')}';
+
 /// 1.23 AT-07 (auditoría total de Argón): la fecha de NEGOCIO
 /// (YYYY-MM-DD en hora de La Habana) de un valor `fecha` crudo
 /// del espejo o de un payload. Los datos que baja el servidor
