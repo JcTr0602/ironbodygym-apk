@@ -2297,6 +2297,9 @@ class _InvitadosScreenState extends State<InvitadosScreen> {
   }
 
   Widget _cuerpo() {
+    // 1.49 (A9c-06): el rol se lee UNA vez por cuerpo, no
+    // por fila visible del itemBuilder.
+    final esDuenoFila = AuthService().isOwner;
     // F2D-02 (073-02): al cambiar de filtro, las filas del
     // filtro anterior no se enseñan como si fueran del
     // nuevo ni aparece un falso vacío: esqueleto mientras
@@ -2934,7 +2937,7 @@ class _InvitadosScreenState extends State<InvitadosScreen> {
                         // métricas anchas y la etiqueta se
                         // recorta ANTES que desbordar.
                         if (_accionTarjeta(inv,
-                                esDueno: AuthService().isOwner,
+                                esDueno: esDuenoFila,
                                 reporte: _idsConReportePendiente
                                     .contains(inv.id),
                                 preparada: _locales[inv.id]?.estado ==
@@ -3566,8 +3569,13 @@ String textoNacimientoConEdad(String? fechaNac, DateTime hoy) {
 /// (tel:+53 + 8 dígitos locales); null si no hay un número
 /// local utilizable.
 @visibleForTesting
+/// 1.49 (A9c-06): el patrón de «no dígito» se compila UNA
+/// vez (uriLlamadaInvitado corre varias veces por fila
+/// visible: _whatsDe/_llamarDe y la acción de la tarjeta).
+final _reNoDigitoInvitado = RegExp(r'\D');
+
 String? uriLlamadaInvitado(String telefono) {
-  var digitos = telefono.replaceAll(RegExp(r'\D'), '');
+  var digitos = telefono.replaceAll(_reNoDigitoInvitado, '');
   if (digitos.length == 10 && digitos.startsWith('53')) {
     digitos = digitos.substring(2);
   }
