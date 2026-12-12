@@ -196,6 +196,17 @@ class NominaPrecalc {
     }
   }
 
+  /// 1.49 (A9b-08): composición ÚNICA de la huella a partir
+  /// de las tuplas (prefijo + conteo + FNV): _huellaPagosNegocio
+  /// y _huellaClientes duplicaban consulta-tuplas-orden-hash;
+  /// la consulta y las tuplas son propias de cada tabla, la
+  /// composición y el orden del respaldo son esta sola pieza.
+  static String _huellaDePartes(
+      String prefijo, List<String> partes, {bool ordenarRespaldo = false}) {
+    if (ordenarRespaldo) _ordenarPorIdNumerico(partes);
+    return '$prefijo${partes.length}:${_fnv1a64DePartes(partes)}';
+  }
+
   static String _tuplaCliente({
     required dynamic id,
     required dynamic estado,
@@ -241,7 +252,7 @@ class NominaPrecalc {
             estado: r['estado'],
           ),
       ];
-      return 'p${partes.length}:${_fnv1a64DePartes(partes)}';
+      return _huellaDePartes('p', partes);
     } catch (_) {
       // Sin JSON1 (no esperado: media app lo usa): decodificar
       // y armar LAS MISMAS tuplas — la huella no cambia de
@@ -264,8 +275,7 @@ class NominaPrecalc {
             estado: p['estado'],
           ),
       ];
-      _ordenarPorIdNumerico(partes);
-      return 'p${partes.length}:${_fnv1a64DePartes(partes)}';
+      return _huellaDePartes('p', partes, ordenarRespaldo: true);
     }
   }
 
@@ -289,7 +299,7 @@ class NominaPrecalc {
             cuentaCasa: r['casa'],
           ),
       ];
-      return 'c${partes.length}:${_fnv1a64DePartes(partes)}';
+      return _huellaDePartes('c', partes);
     } catch (_) {
       final espejo = await LocalDb.instance.allMirror('clientes');
       final partes = <String>[
@@ -301,8 +311,7 @@ class NominaPrecalc {
             cuentaCasa: c['cuenta_casa'],
           ),
       ];
-      _ordenarPorIdNumerico(partes);
-      return 'c${partes.length}:${_fnv1a64DePartes(partes)}';
+      return _huellaDePartes('c', partes, ordenarRespaldo: true);
     }
   }
 
