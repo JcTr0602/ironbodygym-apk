@@ -2517,8 +2517,8 @@ class FotoPendiente {
   /// telegram_user_id, la consulta de ambos lectores CUP).
   final List<Map<String, dynamic>> pagos;
 
-  /// Espejo `pagos_diarios` del entrenador (mirrorFiltrado
-  /// por registrado_por).
+  /// Espejo `pagos_diarios` del entrenador (sin precorte
+  /// crudo: _diariosEspejoDe, A3a-21).
   final List<Map<String, dynamic>> diarios;
 
   /// ventasSuplementosCup() tal cual (espejo + overlay).
@@ -2542,13 +2542,29 @@ class FotoPendiente {
   final Set<int> anuladosCola;
 }
 
+/// 1.50 (A3a-21): diarios del espejo de UN entrenador SIN el
+/// precorte SQL por `registrado_por` crudo — doctrina F1A-22
+/// (la de diariosDeHoy): mirrorFiltrado compara el valor crudo
+/// del JSON y un id que viajó como texto no casaba con el
+/// entero, infracuenta la gaveta. Se lee la tabla y se filtra
+/// en Dart con normalizarTelegramId.
+Future<List<Map<String, dynamic>>> _diariosEspejoDe(
+    int? telegramId) async {
+  final todos = await LocalDb.instance.allMirror('pagos_diarios');
+  if (telegramId == null) return todos;
+  return todos
+      .where((d) =>
+          LocalDb.normalizarTelegramId(d['registrado_por']) ==
+          telegramId)
+      .toList();
+}
+
 Future<FotoPendiente> _cargarFotoPendiente(int telegramId) async {
   final db = LocalDb.instance;
   return FotoPendiente(
     pagos: await db
         .mirrorFiltrado('pagos', {'telegram_user_id': telegramId}),
-    diarios: await db
-        .mirrorFiltrado('pagos_diarios', {'registrado_por': telegramId}),
+    diarios: await _diariosEspejoDe(telegramId),
     ventasCup: await ventasSuplementosCup(),
     ventasUsd: await ventasSuplementosUsd(),
     servicios: await db.servicioVentasPorFiltro(
@@ -2668,8 +2684,7 @@ Future<double> pendienteEntrega(int? telegramId,
     }
   }
   for (final d in fotoPre?.diarios ??
-      await LocalDb.instance
-          .mirrorFiltrado('pagos_diarios', {'registrado_por': telegramId})) {
+      await _diariosEspejoDe(telegramId)) {
     notaUuid(d);
     if (cubiertos.contains('pagos_diarios:${d['id']}')) continue;
     if (esPendiente(d['entregado']) && esPagoDiarioEfectivo(d)) {
@@ -3403,8 +3418,7 @@ Future<({double cup, double usd})> _pendienteArqueoCrudo(
     }
   }
   for (final d in fotoPre?.diarios ??
-      await LocalDb.instance
-          .mirrorFiltrado('pagos_diarios', {'registrado_por': telegramId})) {
+      await _diariosEspejoDe(telegramId)) {
     if (cubiertos.contains('pagos_diarios:${d['id']}')) continue;
     // Fase A 2026-10-25 (A1): solo efectivo (sin método = efectivo
     // legacy); una transferencia nunca es pendiente a entregar.
@@ -3655,8 +3669,7 @@ Future<List<FilaCobro>> filasPendientesCupFifo(int telegramId) async {
       }
     }
   }
-  for (final d in await LocalDb.instance
-      .mirrorFiltrado('pagos_diarios', {'registrado_por': telegramId})) {
+  for (final d in await _diariosEspejoDe(telegramId)) {
     if (cubiertos.contains('pagos_diarios:${d['id']}')) continue;
     if (cubiertosLibro.contains('pagos_diarios:${d['id']}')) {
       continue;
@@ -3848,8 +3861,7 @@ Future<Map<String, List<int>>> idsPendienteArqueo(int? telegramId,
       if (id != null) res['pagos']!.add(id);
     }
   }
-  for (final d in await LocalDb.instance
-      .mirrorFiltrado('pagos_diarios', {'registrado_por': telegramId})) {
+  for (final d in await _diariosEspejoDe(telegramId)) {
     if (esUsd) continue; // los pagos diarios siempre son CUP
     if (cubiertos.contains('pagos_diarios:${d['id']}')) continue;
     if (cubiertosLibro.contains('pagos_diarios:${d['id']}')) continue;
@@ -11535,10 +11547,10 @@ Future<Map<String, double>> cobradoHoyPorMetodo(
     }
   }
   // v1.3.6 (Argón): filtro SQL + verificación de normalización.
-  final diarios = soloTelegramId == null
-      ? await LocalDb.instance.allMirror('pagos_diarios')
-      : await LocalDb.instance.mirrorFiltrado(
-          'pagos_diarios', {'registrado_por': soloTelegramId});
+  // 1.50 (A3a-21): sin precorte SQL crudo (doctrina F1A-22):
+  // _diariosEspejoDe lee la tabla y filtra normalizado en Dart;
+  // la verificación de abajo se queda como residual.
+  final diarios = await _diariosEspejoDe(soloTelegramId);
   for (final d in diarios) {
     notaUuid(d);
     if (soloTelegramId != null &&
