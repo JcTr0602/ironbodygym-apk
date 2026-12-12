@@ -77,23 +77,44 @@ Future<({ActualizadorControlador controlador, OfertaActualizacion? oferta})>
 /// pantalla pinta al instante con el último estado
 /// conocido; la comprobación viva corre dentro, en
 /// segundo plano, con su línea de estado.
+/// A4B-12 (1.49): apertura en curso — dos toques
+/// concurrentes no apilan dos rutas de la misma
+/// pantalla (obtener() ya comparte el controlador por
+/// su vuelo único F1F-04; lo que se apilaba era la
+/// ruta al completar ambos el mismo futuro).
+bool _abriendoActualizarApp = false;
+
 Future<void> abrirActualizarApp(
   BuildContext context, {
   OfertaActualizacion? oferta,
   VeredictoVersionGestion? veredicto,
 }) async {
-  final gestor = GestorSesionActualizacion.instancia;
-  final controlador =
-      await gestor.obtener(oferta: oferta ?? gestor.ofertaConocida);
-  if (!context.mounted) return;
-  await Navigator.of(context).push(
-    MaterialPageRoute<void>(
-      builder: (_) => ActualizarAppScreen(
-        controlador: controlador,
-        veredicto: veredicto,
+  if (_abriendoActualizarApp) return;
+  _abriendoActualizarApp = true;
+  try {
+    final gestor = GestorSesionActualizacion.instancia;
+    // Con tope: un canal de raíz/instalación colgado ya
+    // no deja el toque muerto sin aviso.
+    final controlador = await gestor
+        .obtener(oferta: oferta ?? gestor.ofertaConocida)
+        .timeout(const Duration(seconds: 20));
+    if (!context.mounted) return;
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => ActualizarAppScreen(
+          controlador: controlador,
+          veredicto: veredicto,
+        ),
       ),
-    ),
-  );
+    );
+  } catch (_) {
+    if (context.mounted) {
+      mostrarSnack(context,
+          'No se pudo abrir la actualización. Inténtalo de nuevo.');
+    }
+  } finally {
+    _abriendoActualizarApp = false;
+  }
 }
 
 class ActualizarAppScreen extends StatefulWidget {
@@ -180,6 +201,12 @@ class _ActualizarAppScreenState extends State<ActualizarAppScreen> {
   bool _comprobando = false;
   bool _falloComprobacion = false;
 
+  /// A4B-14 (1.49): el fallo de la comprobación fue de
+  /// una etapa LOCAL (alimentar la sesión / refrescar:
+  /// disco o puente), no del servidor — la línea lo
+  /// dice como lo que es, no como fallo de red.
+  bool _falloComprobacionLocal = false;
+
   /// 1.45 · §B/FLU-4 (porte de la canónica): el
   /// estimador de velocidad/ETA de la capa de
   /// presentación — se alimenta SOLO del estado
@@ -243,6 +270,7 @@ class _ActualizarAppScreenState extends State<ActualizarAppScreen> {
     setState(() {
       _comprobando = true;
       _falloComprobacion = false;
+      _falloComprobacionLocal = false;
     });
     // 1.47 (G147-01 · ACT-G146-BUSCANDO): hasta la 1.46
     // esta comprobación no llevaba try/finally ni topes
@@ -259,20 +287,29 @@ class _ActualizarAppScreenState extends State<ActualizarAppScreen> {
     // de fondo: si la etapa tardía aterriza después, su
     // propio refresco reconcilia la pantalla.
     var completa = false;
+    var falloLocal = false;
     try {
       final descubrir = widget.descubrirOferta ??
           () => FuenteActualizacionRemota().descubrir();
       final d = await descubrir();
       if (!mounted) return;
       if (!d.respondio) return;
-      final alimentar = widget.alimentarSesion ??
-          (oferta) async {
-            await GestorSesionActualizacion.instancia
-                .obtener(oferta: oferta);
-          };
-      await alimentar(d.oferta)
-          .timeout(widget.topeTrasDescubrimiento);
-      await _refrescar().timeout(widget.topeTrasDescubrimiento);
+      // A4B-14: desde aquí todo es canal LOCAL (raíz de
+      // archivos, puente nativo) con su propio tope: un
+      // fallo suyo se marca local, no «de servidor».
+      try {
+        final alimentar = widget.alimentarSesion ??
+            (oferta) async {
+              await GestorSesionActualizacion.instancia
+                  .obtener(oferta: oferta);
+            };
+        await alimentar(d.oferta)
+            .timeout(widget.topeTrasDescubrimiento);
+        await _refrescar().timeout(widget.topeTrasDescubrimiento);
+      } catch (_) {
+        falloLocal = true;
+        rethrow;
+      }
       completa = true;
     } catch (_) {
       completa = false;
@@ -282,8 +319,10 @@ class _ActualizarAppScreenState extends State<ActualizarAppScreen> {
           _comprobando = false;
           if (completa) {
             _ultimaComprobacion = DateTime.now();
+            _falloComprobacionLocal = false;
           } else {
             _falloComprobacion = true;
+            _falloComprobacionLocal = falloLocal;
           }
         });
       }
@@ -348,6 +387,12 @@ class _ActualizarAppScreenState extends State<ActualizarAppScreen> {
       setState(() {
         _estado = estado;
         _cargando = false;
+        // A4B-13 (1.49): un refresco que aterriza con
+        // datos frescos limpia el fallo de la
+        // comprobación — antes la línea «el servidor no
+        // respondió» convivía con la oferta recién
+        // pintada tras el timeout tardío.
+        _falloComprobacion = false;
         // 1.45 (ACT-GEST-APERTURA): la «última
         // comprobación» ya no se sella aquí — este
         // refresco lee memoria y disco, sin red; sellarla
@@ -368,6 +413,13 @@ class _ActualizarAppScreenState extends State<ActualizarAppScreen> {
         _sondeo?.cancel();
         _sondeo = Timer.periodic(const Duration(milliseconds: 700),
             (_) => unawaited(_refrescarSuave()));
+      } else {
+        // A4B-05 (1.49): al salir de la fase activa el
+        // sondeo se cancela aquí — antes una descarga
+        // iniciada fuera de la pantalla lo dejaba vivo
+        // cada 700 ms hasta el dispose.
+        _sondeo?.cancel();
+        _sondeo = null;
       }
       _evaluarLigera();
     } finally {
@@ -377,7 +429,16 @@ class _ActualizarAppScreenState extends State<ActualizarAppScreen> {
     }
   }
 
-  Future<void> _descargar({bool forzarCompleta = false}) async {
+  /// A4B-07 (1.49): el esqueleto común de las acciones
+  /// con sondeo (_descargar/_aplicar): guarda de curso,
+  /// flags, temporizador de 700 ms, try/catch con el
+  /// texto de cada acción y el cierre común. Antes
+  /// estaba copiado en ambas.
+  Future<void> _ejecutarConSondeo({
+    required Future<EstadoDescarga?> Function() accion,
+    required String Function() textoError,
+  }) async {
+    if (_trabajando) return;
     setState(() {
       _trabajando = true;
       _errorAccion = null;
@@ -387,19 +448,13 @@ class _ActualizarAppScreenState extends State<ActualizarAppScreen> {
     _sondeo = Timer.periodic(const Duration(milliseconds: 700),
         (_) => unawaited(_refrescarSuave()));
     try {
-      final estado = await _c.descargarOReanudar(
-          wifiOnly: _wifiOnly, forzarCompleta: forzarCompleta);
+      final estado = await accion();
       if (!mounted) return;
       setState(() => _estado = estado);
     } catch (e) {
-      // 1.44 (H-21): la acción ya no muere en silencio:
-      // error en llano en la pantalla y detalle al pie.
       if (!mounted) return;
       setState(() {
-        _errorAccion = 'La descarga no se pudo completar. '
-            'Revisa la conexión y toca el botón de descarga '
-            'de esta pantalla («Descargar actualización» o '
-            '«Seguir descargando»): sigue desde donde iba.';
+        _errorAccion = textoError();
         _detalleAccion = e.toString();
       });
     } finally {
@@ -412,6 +467,19 @@ class _ActualizarAppScreenState extends State<ActualizarAppScreen> {
       }
     }
     _evaluarLigera();
+  }
+
+  Future<void> _descargar({bool forzarCompleta = false}) async {
+    // A4B-11: la guarda síncrona vive en _ejecutarConSondeo.
+    await _ejecutarConSondeo(
+      accion: () => _c.descargarOReanudar(
+          wifiOnly: _wifiOnly, forzarCompleta: forzarCompleta),
+      // A4B-17: sin atribuir la causa a la conexión.
+      textoError: () => 'La descarga no se pudo completar. '
+          'Toca el botón de descarga '
+          'de esta pantalla («Descargar actualización» o '
+          '«Seguir descargando»): sigue desde donde iba.',
+    );
   }
 
   /// DELTA: la preparación del parche (fase parcheListo
@@ -419,42 +487,35 @@ class _ActualizarAppScreenState extends State<ActualizarAppScreen> {
   /// puente por el getter del controlador; el sondeo lo
   /// repinta.
   Future<void> _aplicar() async {
-    setState(() {
-      _trabajando = true;
-      _errorAccion = null;
-      _detalleAccion = null;
-    });
-    _sondeo?.cancel();
-    _sondeo = Timer.periodic(const Duration(milliseconds: 700),
-        (_) => unawaited(_refrescarSuave()));
-    try {
-      final estado = await _c.aplicarParche();
-      if (!mounted) return;
-      setState(() => _estado = estado);
-    } catch (e) {
-      if (!mounted) return;
-      setState(() {
-        _errorAccion = 'La preparación no se pudo '
-            'completar. Toca «Seguir preparando» '
-            'para intentarlo de nuevo.';
-        _detalleAccion = e.toString();
-      });
-    } finally {
-      _sondeo?.cancel();
-      if (mounted) {
-        setState(() {
-          _trabajando = false;
-          // 1.49 (A4B-10): la preparación también cierra
-          // una cancelación pedida, como el finally de
-          // _descargar — la bandera no queda huérfana.
-          _cancelando = false;
-        });
-      }
-    }
-    _evaluarLigera();
+    await _ejecutarConSondeo(
+      accion: () => _c.aplicarParche(),
+      textoError: () => 'La preparación no se pudo '
+          'completar. Toca «Seguir preparando» '
+          'para intentarlo de nuevo.',
+    );
   }
 
+  /// A4B-15: el sondeo suave en curso (guarda anti-solape).
+  bool _suaveEnCurso = false;
+
   Future<void> _refrescarSuave() async {
+    // A4B-15 (1.49): guarda de curso y catch — las
+    // lecturas solapadas con disco lento podían pintar
+    // una foto vieja sobre la nueva, y un error se
+    // repetía como excepción no atrapada en cada tick.
+    if (_suaveEnCurso) return;
+    _suaveEnCurso = true;
+    try {
+      return await _refrescarSuaveInterno();
+    } catch (_) {
+      // El sondeo es best-effort: el siguiente tick o el
+      // desenlace de la acción vuelven a leer.
+    } finally {
+      _suaveEnCurso = false;
+    }
+  }
+
+  Future<void> _refrescarSuaveInterno() async {
     // SOLO lectura: refrescar() reconcilia (recorta el
     // parcial a lo persistido) y corrompería la pasada
     // en curso; el sondeo durante la descarga lee el
@@ -615,8 +676,12 @@ class _ActualizarAppScreenState extends State<ActualizarAppScreen> {
           return 'La actualización ligera no se pudo usar en '
               'este teléfono. Puedes bajar la versión completa.';
         }
-        return 'La descarga se cortó. Revisa la conexión y '
-            'toca «Reintentar»: sigue desde donde iba.';
+        // A4B-17 (1.49): código desconocido o nulo — el
+        // texto no prescribe un remedio de conexión que
+        // puede ser mentira (sin_espacio SÍ está mapeado
+        // arriba, corrección N-14).
+        return 'La descarga se cortó. Toca «Reintentar»: '
+            'sigue desde donde iba.';
     }
   }
 
@@ -691,8 +756,12 @@ class _ActualizarAppScreenState extends State<ActualizarAppScreen> {
         const SizedBox(width: AppEspacio.sm),
         Expanded(
           child: Text(
-            'No se pudo comprobar ahora: el servidor no '
-            'respondió. Se enseña lo último sabido.',
+            _falloComprobacionLocal
+                ? 'No se pudo comprobar ahora: falló una '
+                    'lectura del propio teléfono. Se enseña '
+                    'lo último sabido.'
+                : 'No se pudo comprobar ahora: el servidor no '
+                    'respondió. Se enseña lo último sabido.',
             style: AppTexto.cuerpo
                 .copyWith(color: AppColores.textoSecundario(context)),
           ),
@@ -920,42 +989,41 @@ class _ActualizarAppScreenState extends State<ActualizarAppScreen> {
     );
   }
 
-  Widget _conOferta() {
-    final oferta = _oferta!;
-    final estado = _estado;
-    final fase = estado?.fase ?? FaseDescarga.ofrecida;
-    final descargados = estado?.downloadedBytes ?? 0;
-    final total = oferta.tamanoBytes;
-    // 1.47 (G147-02 · foto única de progreso): la foto
-    // de ESTE estado — el anillo, la fila de datos y la
-    // línea de estancamiento de las fases con progreso
-    // salen de ella, calculada sobre la misma
-    // instancia que alimenta el estimador.
-    final foto = estado == null
-        ? null
-        : FotoProgresoActualizacion.desde(
-            estado: estado,
-            estimador: _estimador,
-            ahora: DateTime.now(),
-            progresoAplicacion: _c.progresoAplicacionEnCurso,
-          );
-    // F2E-01 (resto): la cabecera se deriva de la fase —
-    // en revocada no promete «disponible», en lista no
-    // habla de descargar y en curso habla de actualizar.
-    final titularFase = switch (fase) {
-      FaseDescarga.revocada =>
-        'Versión ${oferta.version ?? oferta.versionCode} retirada',
-      FaseDescarga.lista =>
-        'Versión ${oferta.version ?? oferta.versionCode} lista para instalar',
-      FaseDescarga.descargando ||
-      FaseDescarga.aplicando ||
-      FaseDescarga.verificando =>
-        'Actualizando a la versión ${oferta.version ?? oferta.versionCode}',
-      FaseDescarga.error =>
-        'La actualización a la versión ${oferta.version ?? oferta.versionCode} se detuvo',
-      _ =>
-        'Versión ${oferta.version ?? oferta.versionCode} disponible',
-    };
+  /// A4B-06 (1.49): la tarjeta de novedades en un solo
+  /// sitio — antes duplicada antes/después del switch
+  /// de fases, coordinada por una bandera.
+  Widget _tarjetaNovedades(OfertaActualizacion oferta) {
+    return Tarjeta(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'Novedades de la versión '
+            '${oferta.version ?? oferta.versionCode}',
+            style: AppTexto.subtitulo
+                .copyWith(color: AppColores.texto(context)),
+          ),
+          const SizedBox(height: AppEspacio.sm),
+          Text(
+            oferta.notes!.trim(),
+            style: AppTexto.cuerpo
+                .copyWith(color: AppColores.textoSecundario(context)),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// A4B-08 (1.49): cabecera de _conOferta — titular
+  /// por fase, línea de tamaño/vía ligera y, en las
+  /// fases que ya deciden, la tarjeta de novedades
+  /// ANTES de la acción (F2E-01).
+  ({List<Widget> hijos, bool novedadesYaPintadas}) _hijosCabecera({
+    required OfertaActualizacion oferta,
+    required FaseDescarga fase,
+    required int total,
+    required String titularFase,
+  }) {
     final hijos = <Widget>[
       Text(
         titularFase,
@@ -1001,25 +1069,7 @@ class _ActualizarAppScreenState extends State<ActualizarAppScreen> {
             fase == FaseDescarga.pausada)) {
       novedadesYaPintadas = true;
       hijos.addAll([
-        Tarjeta(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                'Novedades de la versión '
-                '${oferta.version ?? oferta.versionCode}',
-                style: AppTexto.subtitulo
-                    .copyWith(color: AppColores.texto(context)),
-              ),
-              const SizedBox(height: AppEspacio.sm),
-              Text(
-                oferta.notes!.trim(),
-                style: AppTexto.cuerpo.copyWith(
-                    color: AppColores.textoSecundario(context)),
-              ),
-            ],
-          ),
-        ),
+        _tarjetaNovedades(oferta),
         const SizedBox(height: AppEspacio.lg),
       ]);
     }
@@ -1069,6 +1119,57 @@ class _ActualizarAppScreenState extends State<ActualizarAppScreen> {
         const SizedBox(height: AppEspacio.md),
       ]);
     }
+
+    return (hijos: hijos, novedadesYaPintadas: novedadesYaPintadas);
+  }
+
+  Widget _conOferta() {
+    final oferta = _oferta!;
+    final estado = _estado;
+    final fase = estado?.fase ?? FaseDescarga.ofrecida;
+    final descargados = estado?.downloadedBytes ?? 0;
+    final total = oferta.tamanoBytes;
+    // 1.47 (G147-02 · foto única de progreso): la foto
+    // de ESTE estado — el anillo, la fila de datos y la
+    // línea de estancamiento de las fases con progreso
+    // salen de ella, calculada sobre la misma
+    // instancia que alimenta el estimador.
+    final foto = estado == null
+        ? null
+        : FotoProgresoActualizacion.desde(
+            estado: estado,
+            estimador: _estimador,
+            ahora: DateTime.now(),
+            progresoAplicacion: _c.progresoAplicacionEnCurso,
+          );
+    // F2E-01 (resto): la cabecera se deriva de la fase —
+    // en revocada no promete «disponible», en lista no
+    // habla de descargar y en curso habla de actualizar.
+    final titularFase = switch (fase) {
+      FaseDescarga.revocada =>
+        'Versión ${oferta.version ?? oferta.versionCode} retirada',
+      FaseDescarga.lista =>
+        'Versión ${oferta.version ?? oferta.versionCode} lista para instalar',
+      FaseDescarga.descargando ||
+      FaseDescarga.aplicando ||
+      FaseDescarga.verificando =>
+        'Actualizando a la versión ${oferta.version ?? oferta.versionCode}',
+      FaseDescarga.error =>
+        'La actualización a la versión ${oferta.version ?? oferta.versionCode} se detuvo',
+      _ =>
+        'Versión ${oferta.version ?? oferta.versionCode} disponible',
+    };
+    // A4B-08 (1.49): la cabecera (titular, tamaño y las
+    // novedades previas a la acción) vive en su propio
+    // método; _conOferta conserva el switch de fases.
+    final cabecera = _hijosCabecera(
+      oferta: oferta,
+      fase: fase,
+      total: total,
+      titularFase: titularFase,
+    );
+    final hijos = cabecera.hijos;
+    final novedadesYaPintadas = cabecera.novedadesYaPintadas;
 
     switch (fase) {
       case FaseDescarga.ofrecida:
@@ -1439,25 +1540,7 @@ class _ActualizarAppScreenState extends State<ActualizarAppScreen> {
         !novedadesYaPintadas) {
       hijos.addAll([
         const SizedBox(height: AppEspacio.lg),
-        Tarjeta(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                'Novedades de la versión '
-                '${oferta.version ?? oferta.versionCode}',
-                style: AppTexto.subtitulo
-                    .copyWith(color: AppColores.texto(context)),
-              ),
-              const SizedBox(height: AppEspacio.sm),
-              Text(
-                oferta.notes!.trim(),
-                style: AppTexto.cuerpo.copyWith(
-                    color: AppColores.textoSecundario(context)),
-              ),
-            ],
-          ),
-        ),
+        _tarjetaNovedades(oferta),
       ]);
     }
 
@@ -1528,7 +1611,11 @@ class _ActualizarAppScreenState extends State<ActualizarAppScreen> {
   /// telemetría drenados — para pegarlo en el mensaje
   /// al soporte sin dictar códigos por teléfono.
   Future<void> _copiarDiagnostico(EstadoDescarga estado) async {
-    final eventos = await _c.telemetria.drenar();
+    // A4B-18 (1.49): se LEE sin drenar y solo se drena
+    // tras copiar con éxito — antes, si la copia
+    // fallaba, los eventos ya drenados se perdían y el
+    // reintento copiaba un diagnóstico vacío.
+    final eventos = await _c.telemetria.leerEventos();
     final texto = StringBuffer()
       ..writeln('Gestión ${_versionInstalada ?? ''}')
       ..writeln('Fase: ${estado.fase.name}')
@@ -1542,7 +1629,14 @@ class _ActualizarAppScreenState extends State<ActualizarAppScreen> {
     for (final e in eventos) {
       texto.writeln('- $e');
     }
-    await Clipboard.setData(ClipboardData(text: texto.toString()));
+    try {
+      await Clipboard.setData(ClipboardData(text: texto.toString()));
+    } catch (_) {
+      if (!mounted) return;
+      _snack('No se pudo copiar el diagnóstico. Inténtalo de nuevo.');
+      return;
+    }
+    await _c.telemetria.drenar();
     if (!mounted) return;
     _snack('Diagnóstico copiado: pégalo en el mensaje al soporte.');
   }

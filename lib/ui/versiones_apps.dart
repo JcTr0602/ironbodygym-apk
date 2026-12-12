@@ -210,6 +210,11 @@ class _VersionesAppsScreenState extends State<VersionesAppsScreen> {
   /// servidor (VER-1): versión juzgable o vacío; la
   /// fecha de gracia, fecha AAAA-MM-DD o instante ISO.
   Future<void> _guardarUmbrales(String app) async {
+    // A4B-23 (1.49): guarda de curso al entrar — el
+    // botón se deshabilita tras el rebuild, pero un
+    // doble toque en la misma ventana de frame colaba
+    // un segundo guardado completo.
+    if (_guardando[app] == true) return;
     final m = _ctrls[app]!;
     final ultima = m['ultima']!.text.trim();
     final minima = m['minima']!.text.trim();
@@ -249,8 +254,26 @@ class _VersionesAppsScreenState extends State<VersionesAppsScreen> {
       return;
     }
     setState(() => _guardando[app] = true);
+    // A4B-20 (1.49): guardar y recargar son pasos
+    // distintos — si el guardado ya tuvo éxito, un fallo
+    // de la recarga NO se anuncia como «no se pudo
+    // guardar» (falso fallo sobre los umbrales de toda
+    // la flota).
     try {
       await guardarConfigGym(cambios);
+    } catch (e) {
+      AppLog.error('versiones', 'guardar_umbrales_fallo', d: '$e');
+      if (!mounted) return;
+      setState(() {
+        _guardando[app] = false;
+        // F2G-36: el mensaje se distingue y no escupe la
+        // excepción cruda (el detalle queda en el registro).
+        _estadoGuardado[app] =
+            'No se pudo guardar. Revisa la conexión y reinténtalo.';
+      });
+      return;
+    }
+    try {
       final ajustes = await LocalDb.instance.getAjustes();
       if (!mounted) return;
       setState(() {
@@ -262,14 +285,13 @@ class _VersionesAppsScreenState extends State<VersionesAppsScreen> {
       });
       _rellenarCtrls(soloApp: app);
     } catch (e) {
-      AppLog.error('versiones', 'guardar_umbrales_fallo', d: '$e');
+      AppLog.error('versiones', 'recargar_ajustes_fallo', d: '$e');
       if (!mounted) return;
       setState(() {
         _guardando[app] = false;
-        // F2G-36: el mensaje se distingue y no escupe la
-        // excepción cruda (el detalle queda en el registro).
-        _estadoGuardado[app] =
-            'No se pudo guardar. Revisa la conexión y reinténtalo.';
+        _estadoGuardado[app] = 'Guardado. La pantalla no '
+            'pudo recargar los ajustes: sal y vuelve a '
+            'entrar para verlos.';
       });
     }
   }
@@ -308,9 +330,21 @@ class _VersionesAppsScreenState extends State<VersionesAppsScreen> {
                       style: AppTexto.secundario,
                     ),
                     const SizedBox(height: AppEspacio.lg),
-                    _seccionUmbrales('clientes', 'App de Clientes'),
+                    // A4B-01 (1.49): cada tarjeta de
+                    // umbrales se reconstruye SOLA al
+                    // teclear (StatefulBuilder), no la
+                    // pantalla entera con la flota.
+                    StatefulBuilder(
+                      builder: (context, refrescar) =>
+                          _seccionUmbrales('clientes', 'App de Clientes',
+                              refrescar: refrescar),
+                    ),
                     const SizedBox(height: AppEspacio.lg),
-                    _seccionUmbrales('gestion', 'App de Gestión'),
+                    StatefulBuilder(
+                      builder: (context, refrescar) =>
+                          _seccionUmbrales('gestion', 'App de Gestión',
+                              refrescar: refrescar),
+                    ),
                     const SizedBox(height: AppEspacio.lg),
                     SeccionReleasesActualizador(
                       cargarReleases: widget.cargarReleases ??
@@ -320,7 +354,10 @@ class _VersionesAppsScreenState extends State<VersionesAppsScreen> {
                       flota: _flota,
                     ),
                     const SizedBox(height: AppEspacio.lg),
-                    _seccionFlota(),
+                    StatefulBuilder(
+                      builder: (context, refrescar) =>
+                          _seccionFlota(refrescar: refrescar),
+                    ),
                   ],
                 ),
     );
@@ -339,7 +376,10 @@ class _VersionesAppsScreenState extends State<VersionesAppsScreen> {
             '${_ajustes['${app}_version_nota'] ?? ''}';
   }
 
-  Widget _seccionUmbrales(String app, String titulo) {
+  Widget _seccionUmbrales(String app, String titulo,
+      {StateSetter? refrescar}) {
+    final void Function(void Function()) repintar =
+        refrescar ?? setState;
     final m = _ctrls[app]!;
     final minimaTxt = m['minima']!.text.trim();
     final afectados = app == 'clientes' && _flota != null
@@ -359,13 +399,13 @@ class _VersionesAppsScreenState extends State<VersionesAppsScreen> {
             controller: m['ultima']!,
             etiqueta: 'Última versión (la buena)',
             soloLectura: _guardando[app] == true,
-            onChanged: (_) => setState(() {}),
+            onChanged: (_) => repintar(() {}),
           ),
           CampoTexto(
             controller: m['minima']!,
             etiqueta: 'Versión mínima',
             soloLectura: _guardando[app] == true,
-            onChanged: (_) => setState(() {}),
+            onChanged: (_) => repintar(() {}),
           ),
           if (app == 'clientes' &&
               minimaTxt.isNotEmpty &&
@@ -396,7 +436,7 @@ class _VersionesAppsScreenState extends State<VersionesAppsScreen> {
                   etiqueta: 'La mínima rige desde (AAAA-MM-DD, '
                       'opcional: antes hay gracia)',
                   soloLectura: _guardando[app] == true,
-                  onChanged: (_) => setState(() {}),
+                  onChanged: (_) => repintar(() {}),
                 ),
               ),
               IconButton(
@@ -409,9 +449,21 @@ class _VersionesAppsScreenState extends State<VersionesAppsScreen> {
                     : () async {
                   final actual =
                       DateTime.tryParse(m['desde']!.text.trim());
+                  // A4B-22 (1.49): la fecha tecleada
+                  // puede caer fuera del rango del
+                  // selector (2023/2031): se ajusta al
+                  // rango antes de abrirlo o el assert
+                  // del selector rompe la pantalla.
+                  var inicial = actual ?? ahoraHabana();
+                  if (inicial.isBefore(DateTime(2024))) {
+                    inicial = DateTime(2024);
+                  }
+                  if (inicial.isAfter(DateTime(2030, 12, 31))) {
+                    inicial = DateTime(2030, 12, 31);
+                  }
                   final elegida = await showDatePicker(
                     context: context,
-                    initialDate: actual ?? ahoraHabana(),
+                    initialDate: inicial,
                     firstDate: DateTime(2024),
                     lastDate: DateTime(2030),
                   );
@@ -420,7 +472,7 @@ class _VersionesAppsScreenState extends State<VersionesAppsScreen> {
                       elegida.month.toString().padLeft(2, '0');
                   final dd = elegida.day.toString().padLeft(2, '0');
                   m['desde']!.text = '${elegida.year}-$mm-$dd';
-                  setState(() {});
+                  repintar(() {});
                 },
               ),
             ],
@@ -429,7 +481,7 @@ class _VersionesAppsScreenState extends State<VersionesAppsScreen> {
             controller: m['nota']!,
             etiqueta: 'Nota del aviso (opcional)',
             soloLectura: _guardando[app] == true,
-            onChanged: (_) => setState(() {}),
+            onChanged: (_) => repintar(() {}),
           ),
           if (_estadoGuardado[app] != null) ...[
             const SizedBox(height: AppEspacio.sm),
@@ -471,7 +523,9 @@ class _VersionesAppsScreenState extends State<VersionesAppsScreen> {
     );
   }
 
-  Widget _seccionFlota() {
+  Widget _seccionFlota({StateSetter? refrescar}) {
+    final void Function(void Function()) repintar =
+        refrescar ?? setState;
     final flota = _flota;
     return Tarjeta(
       child: Column(
@@ -496,30 +550,35 @@ class _VersionesAppsScreenState extends State<VersionesAppsScreen> {
               style: AppTexto.secundario,
             )
           else ...[
-            _chipsFlota(flota),
+            _chipsFlota(flota, repintar),
             const SizedBox(height: AppEspacio.sm),
             CampoTexto(
               controller: _busquedaCtrl,
               etiqueta: 'Buscar por nombre o teléfono',
-              onChanged: (_) => setState(() {}),
+              onChanged: (_) => repintar(() {}),
             ),
             const SizedBox(height: AppEspacio.sm),
-            ..._filasFlota(flota),
+            // A4B-02 (1.49): las filas de la flota se
+            // construyen perezosamente (ListView.builder
+            // con shrinkWrap dentro de la tarjeta) y cada
+            // una lleva su ValueKey por cliente.
+            _listaFlota(flota),
           ],
         ],
       ),
     );
   }
 
-  Widget _chipsFlota(List<AccesoCliente> flota) {
+  Widget _chipsFlota(List<AccesoCliente> flota,
+      [void Function(void Function())? repintar]) {
     final conteos = conteoPorVersion(flota);
     final sin = sinVersionRegistrada(flota);
     Widget chip(String etiqueta, String? valor) => ChoiceChip(
                   materialTapTargetSize: MaterialTapTargetSize.padded,
           label: Text(etiqueta),
           selected: _filtroVersion == valor,
-          onSelected: (_) =>
-              setState(() => _filtroVersion = valor),
+          onSelected: (_) => (repintar ?? setState)(
+              () => _filtroVersion = valor),
         );
     return Wrap(
       spacing: AppEspacio.sm,
@@ -536,44 +595,48 @@ class _VersionesAppsScreenState extends State<VersionesAppsScreen> {
     );
   }
 
-  List<Widget> _filasFlota(List<AccesoCliente> flota) {
+  Widget _listaFlota(List<AccesoCliente> flota) {
     final visibles = filtrarFlota(
       flota,
       texto: _busquedaCtrl.text,
       version: _filtroVersion,
     );
     if (visibles.isEmpty) {
-      return const [
-        Text('Ningún cliente coincide con ese filtro.',
-            style: AppTexto.secundario),
-      ];
+      return const Text('Ningún cliente coincide con ese filtro.',
+          style: AppTexto.secundario);
     }
-    String dos(int n) => n.toString().padLeft(2, '0');
-    String accesoTxt(AccesoCliente a) {
-      final d = a.ultimoAccesoEn;
-      if (d == null) return 'sin acceso registrado';
-      return 'último acceso ${dos(d.day)}/${dos(d.month)}/${d.year} '
-          '${dos(d.hour)}:${dos(d.minute)}';
-    }
+    return ListView.builder(
+      shrinkWrap: true,
+      physics: const NeverScrollableScrollPhysics(),
+      itemCount: visibles.length,
+      itemBuilder: (context, i) => _filaFlota(visibles[i]),
+    );
+  }
 
-    return [
-      for (final a in visibles)
-        ListTile(
-          contentPadding: EdgeInsets.zero,
-          dense: true,
-          title: Text(a.nombre.isEmpty ? 'Cliente ${a.clienteId}' : a.nombre),
-          subtitle: Text(accesoTxt(a)),
-          trailing: Text(
-            versionFlotaDe(a) ?? 'sin registrar',
-            style: AppTexto.cuerpo.copyWith(
-              fontWeight: FontWeight.w600,
-              color: versionFlotaDe(a) == null
-                  ? AppColores.textoSecundario(context)
-                  : AppColores.texto(context),
-            ),
-          ),
+  Widget _filaFlota(AccesoCliente a) {
+    String dos(int n) => n.toString().padLeft(2, '0');
+    final d = a.ultimoAccesoEn;
+    final accesoTxt = d == null
+        ? 'sin acceso registrado'
+        : 'último acceso ${dos(d.day)}/${dos(d.month)}/${d.year} '
+            '${dos(d.hour)}:${dos(d.minute)}';
+    final version = versionFlotaDe(a);
+    return ListTile(
+      key: ValueKey<int>(a.clienteId),
+      contentPadding: EdgeInsets.zero,
+      dense: true,
+      title: Text(a.nombre.isEmpty ? 'Cliente ${a.clienteId}' : a.nombre),
+      subtitle: Text(accesoTxt),
+      trailing: Text(
+        version ?? 'sin registrar',
+        style: AppTexto.cuerpo.copyWith(
+          fontWeight: FontWeight.w600,
+          color: version == null
+              ? AppColores.textoSecundario(context)
+              : AppColores.texto(context),
         ),
-    ];
+      ),
+    );
   }
 }
 
@@ -611,6 +674,11 @@ class _SeccionReleasesActualizadorState
   String? _mensaje;
   bool _actuando = false;
 
+  /// A4B-24 (1.49): token de secuencia de las cargas —
+  /// una respuesta vieja que llega tras una más nueva
+  /// (o tras la recarga de una acción) no pisa la lista.
+  int _secuenciaCarga = 0;
+
   @override
   void initState() {
     super.initState();
@@ -618,13 +686,14 @@ class _SeccionReleasesActualizadorState
   }
 
   Future<void> _cargar() async {
+    final secuencia = ++_secuenciaCarga;
     setState(() {
       _cargando = true;
       _error = null;
     });
     try {
       final res = await widget.cargarReleases();
-      if (!mounted) return;
+      if (!mounted || secuencia != _secuenciaCarga) return;
       final codigo = errorDeRespuestaReleases(res);
       setState(() {
         _cargando = false;
@@ -643,7 +712,7 @@ class _SeccionReleasesActualizadorState
       });
     } catch (e) {
       AppLog.error('versiones', 'cargar_releases_fallo', d: '$e');
-      if (!mounted) return;
+      if (!mounted || secuencia != _secuenciaCarga) return;
       setState(() {
         _cargando = false;
         _error = 'No se pudieron cargar las actualizaciones. '
@@ -958,7 +1027,7 @@ class _SeccionReleasesActualizadorState
               IconButton(
                 icon: const Icon(Icons.refresh_rounded),
                 tooltip: 'Actualizar la lista',
-                onPressed: _cargando ? null : _cargar,
+                onPressed: (_cargando || _actuando) ? null : _cargar,
               ),
             ],
           ),

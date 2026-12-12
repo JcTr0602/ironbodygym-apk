@@ -163,10 +163,18 @@ class ActualizadorControlador {
   /// el parche no puede pasar del 75 % del APK (el
   /// servidor ya cortó en 70 %; esto es el cinturón).
   static bool parcheDentroDeUmbral(ParcheOferta parche, int tamanoApk) =>
-      parche.tamanoBytes * 4 <= tamanoApk * 3;
+      parche.dentroDeUmbral(tamanoApk);
 
   DescargadorActualizacion? _descargador;
   OfertaActualizacion? _oferta;
+
+  /// A4A-01 (1.49): orígenes ya pre-validados en ESTE
+  /// proceso, por identidad completa del origen
+  /// (sha+tamaño+versionCode). El APK instalado no
+  /// puede cambiar dentro del proceso (instalar una
+  /// versión nueva lo mata), así que repetir el SHA
+  /// en cada reanudación/reintento es trabajo idéntico.
+  final Set<String> _origenesValidados = <String>{};
 
   /// N-02: la operación en curso de ESTE proceso (una
   /// descarga o una aplicación), identificada por un
@@ -260,10 +268,7 @@ class ActualizadorControlador {
   Future<int> versionCodeInstalado() async {
     final info = await puente.infoInstalada();
     if (info?.versionCode != null) return info!.versionCode;
-    final texto = await VersionApp.leer();
-    final mas = texto.lastIndexOf('+');
-    if (mas >= 0) return int.tryParse(texto.substring(mas + 1)) ?? 0;
-    return 0;
+    return VersionApp.versionCodeEntero();
   }
 
   Future<AlmacenActualizacion> _almacenDe(
@@ -419,6 +424,24 @@ class ActualizadorControlador {
     return almacen.reconciliar(estado);
   }
 
+  /// A4A-10 (1.49): el chequeo «archivo íntegro» en un
+  /// solo sitio — existe + tamaño exacto y, solo si
+  /// [shaEsperado] no es null, SHA-256. Con null se
+  /// reproduce el criterio de solo-tamaño de siempre.
+  Future<bool> _archivoIntegro(
+      File archivo, int tamanoEsperado, String? shaEsperado) async {
+    try {
+      if (tamanoEsperado <= 0) return false;
+      if (!await archivo.exists()) return false;
+      if (await archivo.length() != tamanoEsperado) return false;
+      if (shaEsperado == null) return true;
+      final digest = await sha256DeArchivoEnIsolate(archivo.path);
+      return digest == shaEsperado.toLowerCase();
+    } catch (_) {
+      return false;
+    }
+  }
+
   /// 1.47 (G147-05 · F-27): ¿el parche PROMOVIDO sigue
   /// siendo exactamente el que el estado declara?
   /// Tamaño + SHA-256 contra la huella PERSISTIDA en
@@ -427,22 +450,10 @@ class ActualizadorControlador {
   /// = no íntegro.
   Future<bool> _parchePromovidoIntegro(
       AlmacenActualizacion almacen, EstadoDescarga estado) async {
-    try {
-      final esperado = estado.parcheSha256;
-      if (esperado == null || estado.parcheSizeBytes <= 0) {
-        return false;
-      }
-      if (!await almacen.parcheCompleto.exists()) return false;
-      if (await almacen.parcheCompleto.length() !=
-          estado.parcheSizeBytes) {
-        return false;
-      }
-      final digest =
-          await sha256.bind(almacen.parcheCompleto.openRead()).first;
-      return digest.toString() == esperado.toLowerCase();
-    } catch (_) {
-      return false;
-    }
+    final esperado = estado.parcheSha256;
+    if (esperado == null) return false;
+    return _archivoIntegro(
+        almacen.parcheCompleto, estado.parcheSizeBytes, esperado);
   }
 
   /// DELTA: si el tramo del estado ya no describe al
@@ -545,16 +556,8 @@ class ActualizadorControlador {
   /// completarse la descarga; aquí basta tamaño +
   /// presencia para decidir la vuelta a `parcheListo`.)
   Future<bool> _parcheIntegro(
-      AlmacenActualizacion almacen, EstadoDescarga estado) async {
-    try {
-      if (estado.parcheSizeBytes <= 0) return false;
-      if (!await almacen.parcheCompleto.exists()) return false;
-      return await almacen.parcheCompleto.length() ==
-          estado.parcheSizeBytes;
-    } catch (_) {
-      return false;
-    }
-  }
+          AlmacenActualizacion almacen, EstadoDescarga estado) =>
+      _archivoIntegro(almacen.parcheCompleto, estado.parcheSizeBytes, null);
 
   /// Descarga o reanuda la release de la oferta vigente.
   /// Decide la vía (DELTA §2.2) salvo que la pantalla
@@ -829,6 +832,9 @@ class ActualizadorControlador {
   /// en streaming después (~1 s): si no casa, la vía
   /// ligera se descarta SIN gastar red.
   Future<String?> _prevalidarOrigen(ParcheOferta p) async {
+    final claveOrigen =
+        '${p.desdeSha256.toLowerCase()}|${p.desdeTamanoBytes}|${p.desdeVersionCode}';
+    if (_origenesValidados.contains(claveOrigen)) return null;
     final delta = puenteDelta;
     if (delta == null) return MotivoDelta.noLegible;
     final ruta = await delta.rutaApkInstalada();
@@ -839,13 +845,14 @@ class ActualizadorControlador {
       if (await archivo.length() != p.desdeTamanoBytes) {
         return MotivoDelta.shaOrigen;
       }
-      final digest = await sha256.bind(archivo.openRead()).first;
-      if (digest.toString() != p.desdeSha256.toLowerCase()) {
+      final digest = await sha256DeArchivoEnIsolate(archivo.path);
+      if (digest != p.desdeSha256.toLowerCase()) {
         return MotivoDelta.shaOrigen;
       }
     } catch (_) {
       return MotivoDelta.noLegible;
     }
+    _origenesValidados.add(claveOrigen);
     return null;
   }
 
@@ -924,13 +931,11 @@ class ActualizadorControlador {
     // y la promoción no se repite (borraría el bueno).
     final sobreCompleto = !await almacen.parcheParcial.exists() &&
         await almacen.parcheCompleto.exists();
-    final digest = await sha256
-        .bind((sobreCompleto
-                ? almacen.parcheCompleto
-                : almacen.parcheParcial)
-            .openRead())
-        .first;
-    if (digest.toString() != p.sha256.toLowerCase()) {
+    final digest = await sha256DeArchivoEnIsolate((sobreCompleto
+            ? almacen.parcheCompleto
+            : almacen.parcheParcial)
+        .path);
+    if (digest != p.sha256.toLowerCase()) {
       return _trasDescarteParche(
         almacen: almacen,
         estado: vigente,
@@ -1101,6 +1106,14 @@ class ActualizadorControlador {
       await Future<void>.delayed(const Duration(milliseconds: 700));
       if (_cancelacionAplicacionPedida) {
         await delta.cancelarAplicacion();
+        // A4A-18 (1.49): el reconstruido cancelado
+        // jamás es utilizable: se borra, como ya se
+        // hacía en sin_espacio y tras el descarte.
+        try {
+          if (await almacen.reconstruido.exists()) {
+            await almacen.reconstruido.delete();
+          }
+        } catch (_) {}
         final listo = estado.copyWith(fase: FaseDescarga.parcheListo);
         await almacen.guardarEstado(listo);
         return listo;
@@ -1109,6 +1122,12 @@ class ActualizadorControlador {
       progresoAplicacionEnCurso = progreso.porcentaje;
       if (progreso.terminada) break;
       if (progreso.cancelada) {
+        // A4A-18: idem — reconstruido cancelado, fuera.
+        try {
+          if (await almacen.reconstruido.exists()) {
+            await almacen.reconstruido.delete();
+          }
+        } catch (_) {}
         final listo = estado.copyWith(fase: FaseDescarga.parcheListo);
         await almacen.guardarEstado(listo);
         return listo;
@@ -1575,19 +1594,8 @@ class ActualizadorControlador {
   /// verificación completa (P-09). Un archivo ausente,
   /// ilegible o distinto = no íntegro.
   Future<bool> _definitivoIntegro(
-      AlmacenActualizacion almacen, OfertaActualizacion oferta) async {
-    try {
-      final definitivo = almacen.definitivo;
-      if (!await definitivo.exists()) return false;
-      if (await definitivo.length() != oferta.tamanoBytes) {
-        return false;
-      }
-      final digest = await sha256.bind(definitivo.openRead()).first;
-      return digest.toString() == oferta.sha256.toLowerCase();
-    } catch (_) {
-      return false;
-    }
-  }
+          AlmacenActualizacion almacen, OfertaActualizacion oferta) =>
+      _archivoIntegro(almacen.definitivo, oferta.tamanoBytes, oferta.sha256);
 
   /// Abre los ajustes del permiso de instalar (cuando
   /// instalar() devolvió sinPermiso).

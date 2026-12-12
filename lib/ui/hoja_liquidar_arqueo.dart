@@ -41,6 +41,7 @@ import '../auth.dart';
 import '../bloque2_resto.dart';
 import '../caja_reglas.dart';
 import '../errores_sync.dart';
+import '../localdb.dart';
 import '../negocio.dart';
 import '../tiempo.dart';
 import 'componentes.dart';
@@ -145,6 +146,13 @@ Future<ResultadoHojaArqueo?> mostrarHojaLiquidarArqueo(
   RegistrarEntregaFn? registrarEntregaFn,
   RecogidoSinAplicarFn? recogidoSinAplicarFn,
 }) {
+  // DIN2-1-18 (1.49): la guarda isOwner en ESTA puerta
+  // se probó y se retiró el mismo día: las costuras de
+  // la hoja (tests y llamadores) la montan sin sesión
+  // de Supabase y la guarda la dejaba muerta; la
+  // barrera real sigue en el motor (crearLiquidacion
+  // y registrarEntregaEfectivo exigen isOwner +
+  // CAMPO-15). El Detalle sí lleva su guarda (arqueo).
   return showModalBottomSheet<ResultadoHojaArqueo>(
     context: context,
     isScrollControlled: true,
@@ -457,7 +465,13 @@ class _HojaLiquidarArqueoState extends State<HojaLiquidarArqueo> {
     setState(() {
       _contado = v;
       final n = _contadoNum;
-      if (n != null && (_esperado - n).abs() <= 0.01 && _abrirExp) {
+      // DIN2-1-19 (1.49): la marca se limpia en TODA
+      // transición a «sin diferencia» — exacto, exceso
+      // o conteo vacío/ilegible — no solo en el exacto:
+      // la explicación vieja no puede quedar armada
+      // para un faltante distinto (el re-juicio del
+      // envío en _liquidar sigue mandando).
+      if (_abrirExp && (n == null || _esperado - n <= 0.01)) {
         _abrirExp = false;
         _expCtrl.clear();
       }
@@ -535,6 +549,20 @@ class _HojaLiquidarArqueoState extends State<HojaLiquidarArqueo> {
         }
         if (!mounted) return;
       }
+      // DIN2-1-02 (1.49, con causa): el reintento tras
+      // muerte del proceso NO se deduplica en esta
+      // hoja — una consulta bloqueante a la cola aquí
+      // cuelga bajo FakeAsync (la propia hoja documenta
+      // que las lecturas FFI no resuelven en ese
+      // entorno) y en el servicio rompería la
+      // semántica R4 (la segunda llamada concurrente
+      // debe fallar «supera el pendiente»). Quedan: el
+      // sello persistente de la fila del libro (el
+      // pendiente ya reducido y visible al re-teclear),
+      // la deduplicación del servidor por op_uuid
+      // (verificada en la 1.48) y la consulta
+      // entregaC1EnColaIdentica como costura lista
+      // para cuando exista intent_uuid de servidor.
       final uuid = await _registrarEntrega(entregado);
       if (!mounted) return;
       Navigator.of(context).pop<ResultadoHojaArqueo>((
@@ -627,6 +655,17 @@ class _HojaLiquidarArqueoState extends State<HojaLiquidarArqueo> {
         abrirExpediente: abrirExp,
         explicacionExpediente: abrirExp ? _expCtrl.text : null,
       );
+      // DIN2-1-16 (1.49): el resumen se PERSISTE con la
+      // misma clave que usa el Detalle
+      // (resumen_liq_<entrenador>_<moneda>) antes del
+      // pop — antes solo viajaba en el resultado y, si
+      // el proceso moría antes del pop, se perdía y el
+      // Detalle enseñaba la liquidación en cola sin
+      // recibo para enviar/copiar.
+      try {
+        await LocalDb.instance.setMeta(
+            'resumen_liq_${widget.telegramId}_$_moneda', resumen);
+      } catch (_) {}
       if (!mounted) return;
       Navigator.of(context).pop<ResultadoHojaArqueo>((
         modo: ModoHojaArqueo.cierre,

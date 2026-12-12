@@ -56,7 +56,7 @@ bool esLigeraDisponible(
   final p = oferta.parche;
   if (p == null) return false;
   if (p.desdeVersionCode != versionCodeInstalado) return false;
-  if (p.tamanoBytes * 4 > oferta.tamanoBytes * 3) return false;
+  if (!p.dentroDeUmbral(oferta.tamanoBytes)) return false;
   final e = estadoLocal;
   if (e != null) {
     if (e.fase == FaseDescarga.lista) return false;
@@ -73,7 +73,32 @@ bool esLigeraDisponible(
 /// para las superficies que no tienen el estado a mano
 /// (banda, ventana, Ajustes). Cualquier fallo de lectura
 /// = false: no se promete lo que no se pudo comprobar.
-Future<bool> esLigeraDisponibleAhora(OfertaActualizacion oferta) async {
+/// A4A-05 (1.49): evaluaciones en vuelo por release,
+/// compartidas entre llamadores concurrentes (banda,
+/// ventana, Inicio): una sola lectura de disco/puente
+/// por release mientras haya una en curso.
+final Map<String, Future<bool>> _ligeraEnVuelo = {};
+
+Future<bool> esLigeraDisponibleAhora(OfertaActualizacion oferta) {
+  final clave = oferta.releaseId;
+  final enVuelo = _ligeraEnVuelo[clave];
+  if (enVuelo != null) return enVuelo;
+  final futura = _esLigeraDisponibleAhoraSinCompartir(oferta);
+  _ligeraEnVuelo[clave] = futura;
+  futura.then((_) {
+    if (identical(_ligeraEnVuelo[clave], futura)) {
+      _ligeraEnVuelo.remove(clave);
+    }
+  }, onError: (_) {
+    if (identical(_ligeraEnVuelo[clave], futura)) {
+      _ligeraEnVuelo.remove(clave);
+    }
+  });
+  return futura;
+}
+
+Future<bool> _esLigeraDisponibleAhoraSinCompartir(
+    OfertaActualizacion oferta) async {
   try {
     final raiz = await ActualizacionesRaiz.raiz();
     final almacen = ActualizacionesRaiz.almacenEn(raiz, oferta.releaseId);
@@ -99,8 +124,9 @@ String textoBandaActualizacion(
   required bool ligera,
 }) {
   final version = oferta.version ?? veredicto.ultima ?? 'nueva';
-  if (ligera) {
-    final t = textoTamanoActualizacion(oferta.parche!.tamanoBytes);
+  final parche = oferta.parche;
+  if (ligera && parche != null) {
+    final t = textoTamanoActualizacion(parche.tamanoBytes);
     if (veredicto.esMinima) {
       return 'Tu versión quedó atrás · actualiza a la '
           '$version ($t)';
@@ -120,13 +146,14 @@ String cuerpoVentanaActualizacion(
   OfertaActualizacion oferta, {
   required bool ligera,
 }) {
-  if (!ligera) {
+  final parche = oferta.parche;
+  if (!ligera || parche == null) {
     return 'Ya puedes bajarla desde la propia app: se descarga '
         'sola, se comprueba y el instalador te pide '
         'confirmación al final. No pierdes nada de lo guardado.';
   }
   final objetivo = oferta.version ?? veredicto.ultima ?? 'nueva';
-  final tLigera = textoTamanoActualizacion(oferta.parche!.tamanoBytes);
+  final tLigera = textoTamanoActualizacion(parche.tamanoBytes);
   final tCompleta = textoTamanoActualizacion(oferta.tamanoBytes);
   if (veredicto.esMinima) {
     final instalada = veredicto.instalada;
@@ -145,6 +172,7 @@ String etiquetaBotonVentanaActualizacion(
   OfertaActualizacion oferta, {
   required bool ligera,
 }) {
-  if (!ligera) return 'Actualizar ahora';
-  return 'Actualizar (${textoTamanoActualizacion(oferta.parche!.tamanoBytes)})';
+  final parche = oferta.parche;
+  if (!ligera || parche == null) return 'Actualizar ahora';
+  return 'Actualizar (${textoTamanoActualizacion(parche.tamanoBytes)})';
 }

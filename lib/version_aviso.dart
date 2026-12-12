@@ -50,6 +50,10 @@ class VeredictoVersionGestion {
 /// número limpio (versión ilegible: no se juzga).
 /// (esVersionMayor de negocio.dart no sirve aquí: trata
 /// lo ilegible como 0 y juzgaría a ciegas.)
+/// A4A-06 (1.49): el RegExp de «solo dígitos» se
+/// compila una vez, no por componente y llamada.
+final RegExp _reSoloDigitos = RegExp(r'^\d+$');
+
 int? compararVersionesEstricto(String a, String b) {
   List<int>? partes(String v) {
     final nucleo = v.trim().split('+').first.trim();
@@ -58,7 +62,7 @@ int? compararVersionesEstricto(String a, String b) {
     for (final p in nucleo.split('.')) {
       // Solo dígitos (la misma regla del servidor: un
       // umbral o una instalada con letras no se juzga).
-      if (!RegExp(r'^\d+$').hasMatch(p.trim())) return null;
+      if (!_reSoloDigitos.hasMatch(p.trim())) return null;
       out.add(int.parse(p.trim()));
     }
     return out;

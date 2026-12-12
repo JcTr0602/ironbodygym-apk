@@ -189,6 +189,7 @@ class EstadoDescarga {
     bool limpiarMotivoPausa = false,
     String? notas,
     String? versionNombre,
+    bool limpiarTramoParche = false,
   }) {
     return EstadoDescarga(
       releaseId: releaseId,
@@ -203,11 +204,16 @@ class EstadoDescarga {
       ultimoError: limpiarError ? null : (ultimoError ?? this.ultimoError),
       actualizadoEn: actualizadoEn ?? this.actualizadoEn,
       via: via ?? this.via,
-      parcheSha256: parcheSha256 ?? this.parcheSha256,
-      parcheSizeBytes: parcheSizeBytes ?? this.parcheSizeBytes,
-      parcheDownloadedBytes:
-          parcheDownloadedBytes ?? this.parcheDownloadedBytes,
-      parcheEtag: parcheEtag ?? this.parcheEtag,
+      parcheSha256: limpiarTramoParche
+          ? null
+          : (parcheSha256 ?? this.parcheSha256),
+      parcheSizeBytes:
+          limpiarTramoParche ? 0 : (parcheSizeBytes ?? this.parcheSizeBytes),
+      parcheDownloadedBytes: limpiarTramoParche
+          ? 0
+          : (parcheDownloadedBytes ?? this.parcheDownloadedBytes),
+      parcheEtag:
+          limpiarTramoParche ? null : (parcheEtag ?? this.parcheEtag),
       parcheDescartadoSha256: limpiarDescarteParche
           ? null
           : (parcheDescartadoSha256 ?? this.parcheDescartadoSha256),
@@ -247,28 +253,12 @@ class EstadoDescarga {
   /// o al decidir la vía): los campos de la vía completa
   /// no se tocan. Se construye directo (copyWith no
   /// limpia nulos por diseño).
-  EstadoDescarga sinTramoParche() {
-    return EstadoDescarga(
-      releaseId: releaseId,
-      versionCode: versionCode,
-      objectEtag: objectEtag,
-      sizeBytes: sizeBytes,
-      downloadedBytes: downloadedBytes,
-      sha256: sha256,
-      fase: fase,
-      wifiOnly: wifiOnly,
-      intentos: intentos,
-      ultimoError: ultimoError,
-      actualizadoEn: actualizadoEn,
-      via: via,
-      parcheDescartadoSha256: parcheDescartadoSha256,
-      intentosAplicacion: intentosAplicacion,
-      motivoNoLigera: motivoNoLigera,
-      motivoPausa: motivoPausa,
-      notas: notas,
-      versionNombre: versionNombre,
-    );
-  }
+  EstadoDescarga sinTramoParche() =>
+      // A4A-19 (1.49): vía copyWith con la limpieza del
+      // tramo — antes se reconstruía a mano campo a
+      // campo y un campo nuevo podía perderse en
+      // silencio (antecedente F1F-01).
+      copyWith(limpiarTramoParche: true);
 
   /// ¿Este estado describe a ESTA oferta? Si la release,
   /// el hash o el ETag difieren, el parcial no es válido
@@ -574,11 +564,31 @@ class AlmacenActualizacion {
 /// La raíz del actualizador y las operaciones entre
 /// releases.
 abstract final class ActualizacionesRaiz {
+  /// A4A-03 (1.49): la raíz resuelta se cachea como
+  /// futuro en vuelo (una sola llamada al canal por
+  /// proceso); si la resolución falla, la caché se
+  /// limpia para que el siguiente intento reintente.
+  static Future<Directory>? _raizCache;
+
+  /// Solo para tests: olvida la raíz cacheada.
+  static void reiniciarCacheRaizParaTests() => _raizCache = null;
+
+  static final RegExp _reNoSeguro = RegExp(r'[^A-Za-z0-9_-]');
+
   /// <application-support>/actualizaciones — privado de
   /// la app, fuera de la BD y de la caché de imágenes.
-  static Future<Directory> raiz() async {
-    final soporte = await getApplicationSupportDirectory();
-    return Directory(p.join(soporte.path, 'actualizaciones'));
+  static Future<Directory> raiz() {
+    final cache = _raizCache;
+    if (cache != null) return cache;
+    final futura = () async {
+      final soporte = await getApplicationSupportDirectory();
+      return Directory(p.join(soporte.path, 'actualizaciones'));
+    }();
+    _raizCache = futura;
+    futura.then((_) {}, onError: (_) {
+      if (identical(_raizCache, futura)) _raizCache = null;
+    });
+    return futura;
   }
 
   static AlmacenActualizacion almacenEn(Directory raiz, String releaseId) {
@@ -588,7 +598,7 @@ abstract final class ActualizacionesRaiz {
     // solo [A-Za-z0-9_-] sobrevive (ni separadores ni
     // puntos: el nombre resultante es siempre UN
     // componente inocuo).
-    var seguro = releaseId.replaceAll(RegExp(r'[^A-Za-z0-9_-]'), '_');
+    var seguro = releaseId.replaceAll(_reNoSeguro, '_');
     if (seguro.isEmpty) seguro = 'release';
     return AlmacenActualizacion(Directory(p.join(raiz.path, seguro)));
   }
@@ -609,11 +619,13 @@ abstract final class ActualizacionesRaiz {
   /// aplicable, el parcial de la vieja se descarta).
   static Future<void> descartarOtras(
       Directory raiz, String conservar) async {
+    // La carpeta conservada se calcula UNA vez fuera
+    // del bucle (A4A-03).
+    final conservada = almacenEn(raiz, conservar);
     for (final nombre in await releasesEnDisco(raiz)) {
       final almacen = almacenEn(raiz, nombre);
       // La carpeta en disco lleva el id saneado; se
       // compara contra el saneado de la que se conserva.
-      final conservada = almacenEn(raiz, conservar);
       if (almacen.directorio.path != conservada.directorio.path) {
         await almacen.descartar();
       }

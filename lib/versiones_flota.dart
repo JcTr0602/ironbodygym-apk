@@ -58,17 +58,21 @@ List<AccesoCliente> filtrarFlota(
   String? version,
 }) {
   final t = texto.trim().toLowerCase();
-  return [
-    for (final a in flota)
-      if ((version == null ||
-              (version.isEmpty
-                  ? versionFlotaDe(a) == null
-                  : versionFlotaDe(a) == version)) &&
-          (t.isEmpty ||
-              a.nombre.toLowerCase().contains(t) ||
-              a.telefono.contains(t)))
-        a,
-  ];
+  final out = <AccesoCliente>[];
+  for (final a in flota) {
+    // A4A-06: versionFlotaDe(a) una sola vez por cliente.
+    final v = versionFlotaDe(a);
+    final pasaVersion =
+        version == null || (version.isEmpty ? v == null : v == version);
+    if (!pasaVersion) continue;
+    if (t.isNotEmpty &&
+        !a.nombre.toLowerCase().contains(t) &&
+        !a.telefono.contains(t)) {
+      continue;
+    }
+    out.add(a);
+  }
+  return out;
 }
 
 /// Los clientes AFECTADOS si la mínima de Clientes se
@@ -79,10 +83,12 @@ List<AccesoCliente> filtrarFlota(
 List<AccesoCliente> afectadosPorMinima(
     List<AccesoCliente> flota, String minima) {
   if (!esVersionJuzgable(minima)) return const [];
-  return [
-    for (final a in flota)
-      if (versionFlotaDe(a) != null &&
-          compararVersionesEstricto(versionFlotaDe(a)!, minima)! < 0)
-        a,
-  ];
+  final out = <AccesoCliente>[];
+  for (final a in flota) {
+    final v = versionFlotaDe(a);
+    if (v != null && compararVersionesEstricto(v, minima)! < 0) {
+      out.add(a);
+    }
+  }
+  return out;
 }

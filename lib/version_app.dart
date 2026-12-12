@@ -82,6 +82,16 @@ class VersionApp {
     }();
   }
 
+  /// A4A-11 (1.49): el versionCode entero tras el
+  /// último '+' de [leer], en un solo sitio (antes
+  /// copiado en el controlador y en la fuente).
+  static Future<int> versionCodeEntero() async {
+    final texto = await leer();
+    final mas = texto.lastIndexOf('+');
+    if (mas >= 0) return int.tryParse(texto.substring(mas + 1)) ?? 0;
+    return 0;
+  }
+
   /// Dispara la lectura sin esperarla (arranque): las
   /// superficies la encontrarán en caché.
   static void precargar() {

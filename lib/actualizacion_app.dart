@@ -93,6 +93,45 @@ bool etagsCoinciden(String? a, String? b) {
 /// exige antes de bajar un solo byte. Parseo con la
 /// tolerancia de siempre: un obligatorio corrupto del
 /// bloque mata SOLO el bloque, nunca la oferta.
+/// A4A-08 (1.49): lectores JSON compartidos por la
+/// oferta y el parche — antes copiados campo a campo
+/// en ambos fromJson (código de seguridad: solo HTTPS,
+/// caducidad, precedencia de ETag). Mismos valores
+/// aceptados y rechazados.
+final RegExp _reSha256Compartido = RegExp(r'^[0-9a-f]{64}$');
+
+String? _textoDe(Map<String, dynamic> j, String clave) {
+  final txt = j[clave]?.toString().trim() ?? '';
+  return txt.isEmpty ? null : txt;
+}
+
+int? _enteroDe(Map<String, dynamic> j, String clave) {
+  final v = j[clave];
+  if (v is int) return v;
+  if (v is num) return v.toInt();
+  return int.tryParse(v?.toString() ?? '');
+}
+
+/// Lee el bloque `descarga`: URL solo si es HTTPS,
+/// caducidad parseada y ETag del bloque con
+/// precedencia sobre el de la raíz ([etagRaiz]).
+({String? url, DateTime? expira, String? etag}) _leerDescarga(
+    Map<String, dynamic> j, String? etagRaiz) {
+  String? url;
+  DateTime? expira;
+  var etag = etagRaiz;
+  final descarga = j['descarga'];
+  if (descarga is Map) {
+    final d = Map<String, dynamic>.from(descarga);
+    final u = d['url']?.toString().trim() ?? '';
+    if (u.startsWith('https://')) url = u;
+    expira = DateTime.tryParse(d['expira_en']?.toString() ?? '');
+    final e = d['etag']?.toString().trim() ?? '';
+    if (e.isNotEmpty) etag = e;
+  }
+  return (url: url, expira: expira, etag: etag);
+}
+
 class ParcheOferta {
   /// versionCode del APK de origen (el instalado).
   final int desdeVersionCode;
@@ -122,6 +161,11 @@ class ParcheOferta {
   /// es válido mientras no cambie (§2.5).
   final String? etag;
 
+  /// A4A-12 (1.49): EL umbral de la vía ligera en un
+  /// solo sitio — el parche no puede pasar del 75 %
+  /// del APK. Textos y controlador llaman aquí.
+  bool dentroDeUmbral(int tamanoApk) => tamanoBytes * 4 <= tamanoApk * 3;
+
   const ParcheOferta({
     required this.desdeVersionCode,
     required this.desdeTamanoBytes,
@@ -133,7 +177,7 @@ class ParcheOferta {
     this.etag,
   });
 
-  static final _reSha256 = RegExp(r'^[0-9a-f]{64}$');
+  static final _reSha256 = _reSha256Compartido;
 
   /// Parsea el bloque `parche`; cualquier obligatorio
   /// corrupto devuelve null (el bloque se descarta y la
@@ -141,17 +185,8 @@ class ParcheOferta {
   static ParcheOferta? fromJson(Object? crudo) {
     if (crudo is! Map) return null;
     final j = Map<String, dynamic>.from(crudo);
-    String? texto(String clave) {
-      final t = j[clave]?.toString().trim() ?? '';
-      return t.isEmpty ? null : t;
-    }
-
-    int? entero(String clave) {
-      final v = j[clave];
-      if (v is int) return v;
-      if (v is num) return v.toInt();
-      return int.tryParse(v?.toString() ?? '');
-    }
+    String? texto(String clave) => _textoDe(j, clave);
+    int? entero(String clave) => _enteroDe(j, clave);
 
     final desdeCode = entero('desde_version_code');
     final desdeTamano = entero('desde_tamano_bytes');
@@ -171,19 +206,11 @@ class ParcheOferta {
       return null;
     }
 
-    String? url;
-    DateTime? expira;
-    String? etag = texto('etag');
-    final descarga = j['descarga'];
-    if (descarga is Map) {
-      final d = Map<String, dynamic>.from(descarga);
-      final u = d['url']?.toString().trim() ?? '';
-      // Solo HTTPS, como la URL principal (§5.11).
-      if (u.startsWith('https://')) url = u;
-      expira = DateTime.tryParse(d['expira_en']?.toString() ?? '');
-      final e = d['etag']?.toString().trim() ?? '';
-      if (e.isNotEmpty) etag = e;
-    }
+    // Solo HTTPS, como la URL principal (§5.11).
+    final descargaLeida = _leerDescarga(j, texto('etag'));
+    final url = descargaLeida.url;
+    final expira = descargaLeida.expira;
+    final etag = descargaLeida.etag;
 
     return ParcheOferta(
       desdeVersionCode: desdeCode,
@@ -319,7 +346,7 @@ class OfertaActualizacion {
     this.notes,
   });
 
-  static final _reSha256 = RegExp(r'^[0-9a-f]{64}$');
+  static final _reSha256 = _reSha256Compartido;
 
   /// Parsea la oferta con tolerancia total: cualquier
   /// obligatorio corrupto (o el mapa entero con forma
@@ -328,17 +355,8 @@ class OfertaActualizacion {
   static OfertaActualizacion? fromJson(Object? crudo) {
     if (crudo is! Map) return null;
     final j = Map<String, dynamic>.from(crudo);
-    String? texto(String clave) {
-      final t = j[clave]?.toString().trim() ?? '';
-      return t.isEmpty ? null : t;
-    }
-
-    int? entero(String clave) {
-      final v = j[clave];
-      if (v is int) return v;
-      if (v is num) return v.toInt();
-      return int.tryParse(v?.toString() ?? '');
-    }
+    String? texto(String clave) => _textoDe(j, clave);
+    int? entero(String clave) => _enteroDe(j, clave);
 
     final releaseId = texto('release_id');
     final versionCode = entero('version_code');
@@ -354,21 +372,13 @@ class OfertaActualizacion {
       return null;
     }
 
-    String? url;
-    DateTime? expira;
-    String? etag = texto('etag');
-    final descarga = j['descarga'];
-    if (descarga is Map) {
-      final d = Map<String, dynamic>.from(descarga);
-      final u = d['url']?.toString().trim() ?? '';
-      // Solo HTTPS (§5.11): una URL de otro esquema no es
-      // una oferta válida, pero tampoco tumba el resto de
-      // la oferta — simplemente nace sin URL y se renueva.
-      if (u.startsWith('https://')) url = u;
-      expira = DateTime.tryParse(d['expira_en']?.toString() ?? '');
-      final e = d['etag']?.toString().trim() ?? '';
-      if (e.isNotEmpty) etag = e;
-    }
+    // Solo HTTPS (§5.11): una URL de otro esquema no es
+    // una oferta válida, pero tampoco tumba el resto de
+    // la oferta — simplemente nace sin URL y se renueva.
+    final descargaLeida = _leerDescarga(j, texto('etag'));
+    final url = descargaLeida.url;
+    final expira = descargaLeida.expira;
+    final etag = descargaLeida.etag;
 
     final obligatoriedad =
         texto('obligatoriedad')?.toLowerCase() ?? '';
@@ -452,6 +462,29 @@ class OfertaActualizacion {
     );
   }
 
+  /// A4A-19 (1.49): la misma oferta con otro parche —
+  /// el ÚNICO sitio que reconstruye la oferta campo a
+  /// campo para cambiar el tramo (la renovación lo usa
+  /// en vez de repetir la lista entera).
+  OfertaActualizacion conParche(ParcheOferta? nuevoParche) {
+    return OfertaActualizacion(
+      releaseId: releaseId,
+      version: version,
+      versionCode: versionCode,
+      tamanoBytes: tamanoBytes,
+      sha256: sha256,
+      esObligatoria: esObligatoria,
+      urlDescarga: urlDescarga,
+      urlExpiraEn: urlExpiraEn,
+      etag: etag,
+      paquete: paquete,
+      certificadoSha256: certificadoSha256,
+      estadoRelease: estadoRelease,
+      parche: nuevoParche,
+      notes: notes,
+    );
+  }
+
   /// DELTA (§2.1): la renovación trata la URL del parche
   /// como la principal — se renuevan JUNTAS en la misma
   /// operación ligera del servidor (§1.4). Cualquier lado
@@ -470,23 +503,8 @@ class OfertaActualizacion {
     }
     final p = base.parche;
     if (p != null && urlParche != null) {
-      base = OfertaActualizacion(
-        releaseId: base.releaseId,
-        version: base.version,
-        versionCode: base.versionCode,
-        tamanoBytes: base.tamanoBytes,
-        sha256: base.sha256,
-        esObligatoria: base.esObligatoria,
-        urlDescarga: base.urlDescarga,
-        urlExpiraEn: base.urlExpiraEn,
-        etag: base.etag,
-        paquete: base.paquete,
-        certificadoSha256: base.certificadoSha256,
-        estadoRelease: base.estadoRelease,
-        parche: p.conUrl(urlParche,
-            expiraEn: expiraParcheEn, etag: etagParche),
-        notes: base.notes,
-      );
+      base = base.conParche(
+          p.conUrl(urlParche, expiraEn: expiraParcheEn, etag: etagParche));
     }
     return base;
   }

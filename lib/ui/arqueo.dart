@@ -120,6 +120,12 @@ class _ArqueoScreenState extends State<ArqueoScreen> {
   // T5 (1.20): expedientes de diferencia abiertos (badge de
   // la entrada a la bandeja).
   int _difAbiertas = 0;
+
+  /// DIN2-1-09 (1.49): alguna lectura SECUNDARIA falló
+  /// en la última carga (diferencias, antigüedad o
+  /// recogido sin aplicar): no se afirma «Todo
+  /// cuadrado» ni se pinta badge 0 como si fuera real.
+  bool _falloSecundario = false;
   // (M2-BC C3) antigüedad del pendiente por entrenador
   // (telegram_id en texto → días/nivel), de la foto canónica
   // agrupada que ya usa Pendiente.
@@ -149,10 +155,13 @@ class _ArqueoScreenState extends State<ArqueoScreen> {
       // antigüedad NO conservan el valor de la carga
       // anterior como si fuera actual.
       var difAbiertas = 0;
+      var falloSecundario = false;
       try {
         difAbiertas =
             await DiferenciasCajaService.instance.conteoAbiertas();
-      } catch (_) {}
+      } catch (_) {
+        falloSecundario = true;
+      }
       var antiguedad = <String, EntrenadorPendiente>{};
       try {
         final agrupados =
@@ -160,7 +169,9 @@ class _ArqueoScreenState extends State<ArqueoScreen> {
         antiguedad = {
           for (final e in agrupados) e.trainerTelegramId: e,
         };
-      } catch (_) {}
+      } catch (_) {
+        falloSecundario = true;
+      }
       // 1.39 (Argón M3B-03): el «Recogido sin aplicar» es
       // otra lectura secundaria (mismo criterio: si falla,
       // nace vacío, no conserva la foto anterior).
@@ -185,10 +196,13 @@ class _ArqueoScreenState extends State<ArqueoScreen> {
               ),
           ];
         }
-      } catch (_) {}
+      } catch (_) {
+        falloSecundario = true;
+      }
       if (mounted) {
         setState(() {
           _entrenadores = lista;
+          _falloSecundario = falloSecundario;
           _difAbiertas = difAbiertas;
           _antiguedad = antiguedad;
           _sinAplicar = sinAplicar;
@@ -496,12 +510,24 @@ class _ArqueoScreenState extends State<ArqueoScreen> {
                           children: [
                             // 1.36 H-B2 (136-642): el vacío con
                             // el componente de la casa.
-                            const EstadoVacio(
+                            EstadoVacio(
                               icono: Icons.check_circle_outline_rounded,
-                              titulo: 'Nada pendiente. Todo cuadrado.',
-                              subtitulo: 'El esperado se calcula '
-                                  'solo sobre datos confirmados '
-                                  'por el servidor.',
+                              // DIN2-1-09: con una lectura
+                              // secundaria fallida no se
+                              // afirma el cuadre.
+                              titulo: _falloSecundario
+                                  ? 'Nada pendiente en la lectura '
+                                      'principal.'
+                                  : 'Nada pendiente. Todo cuadrado.',
+                              subtitulo: _falloSecundario
+                                  ? 'Parte de los datos no se '
+                                      'pudo leer (diferencias o '
+                                      'recogido sin aplicar): '
+                                      'reintenta antes de dar el '
+                                      'día por cuadrado.'
+                                  : 'El esperado se calcula '
+                                      'solo sobre datos confirmados '
+                                      'por el servidor.',
                             ),
                             // 1.39 (Argón M3B-03): el exceso
                             // se ve TAMBIÉN sin pendientes.
@@ -723,6 +749,7 @@ class _DetalleArqueoScreenState extends State<DetalleArqueoScreen>
   // la lectura del detalle falla, no se afirma «Sin
   // liquidaciones» ni un pendiente de 0: se pinta el error.
   bool _falloCarga = false;
+  bool _falloExpedientes = false;
   bool _liquidando = false;
   double _cup = 0;
   double _usd = 0;
@@ -757,6 +784,12 @@ class _DetalleArqueoScreenState extends State<DetalleArqueoScreen>
   // al liquidar y se persiste en meta para sobrevivir a
   // la recarga de la pantalla.
   String? _resumenReciente;
+
+  /// DIN2-1-11 (1.49): la moneda DE la liquidación en
+  /// cola que muestran el sello y el resumen (capturada
+  /// con el uuid): el diálogo de deshacer nombra ESTA,
+  /// no la moneda que el selector tenga ahora.
+  String? _monedaEnCola;
   final _entregadoCtrl = TextEditingController();
   final _notaCtrl = TextEditingController();
   // Yunque 1.37 (B-02): escucha del motor de sync — la misma
@@ -787,9 +820,17 @@ class _DetalleArqueoScreenState extends State<DetalleArqueoScreen>
   /// B-02: al volver la app a primer plano (el push pudo
   /// confirmar mientras Jc estaba en otra app), la foto del
   /// sello se refresca igual que al terminar un ciclo.
+  /// DIN2-1-08 (1.49): la próxima carga viene de una
+  /// reanudación (volver de WhatsApp / del bloqueo): el
+  /// conteo tecleado se preserva, como ya hace la hoja
+  /// de mostrador (DIN-A-08); el Detalle no heredó la
+  /// cura y re-sembraba el esperado entero.
+  bool _preservarConteo = false;
+
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed && mounted) {
+      _preservarConteo = true;
       // F2C-02 (1.48): al volver a primer plano se recalcula
       // el detalle ENTERO (_cup/_usd/_historial), no solo el
       // sello en-cola: la sync pudo confirmar en segundo
@@ -827,11 +868,19 @@ class _DetalleArqueoScreenState extends State<DetalleArqueoScreen>
       // 1.36 H-C2 (136-641): igual que en la lista — si la
       // lectura de expedientes falla, no se pintan los de
       // la carga anterior como actuales.
-      var exps = <String, Map<String, dynamic>>{};
+      // DIN2-1-09: si la lectura de expedientes falla,
+      // se CONSERVA la foto anterior (antes el mapa
+      // vacío volvía a ofrecer «Abrir expediente» para
+      // liquidaciones que ya lo tienen) y se marca el
+      // fallo para avisarlo.
+      var exps = _expedientes;
+      var falloExpedientes = false;
       try {
         exps = await DiferenciasCajaService.instance
             .porLiquidacion();
-      } catch (_) {}
+      } catch (_) {
+        falloExpedientes = true;
+      }
       if (mounted) {
         setState(() {
           _cup = pend.cupConfirmado;
@@ -840,6 +889,7 @@ class _DetalleArqueoScreenState extends State<DetalleArqueoScreen>
           _usdTotal = pend.usdTotal;
           _historial = hist;
           _expedientes = exps;
+          _falloExpedientes = falloExpedientes;
           _cargando = false;
           // 1.39 (Argón M3B-07): la corrección de moneda
           // era de un solo sentido — con pendiente SOLO
@@ -848,10 +898,17 @@ class _DetalleArqueoScreenState extends State<DetalleArqueoScreen>
             _moneda = 'USD';
           }
           if (_moneda == 'USD' && _usd <= 0) _moneda = 'CUP';
-          _entregadoCtrl.text = _esperado > 0
-              ? _esperado.toStringAsFixed(
-                  _esperado == _esperado.roundToDouble() ? 0 : 2)
-              : '';
+          if (_preservarConteo) {
+            // DIN2-1-08: lo tecleado manda en la recarga
+            // por reanudación; solo se siembra en carga
+            // inicial o tras liquidar/deshacer.
+            _preservarConteo = false;
+          } else {
+            _entregadoCtrl.text = _esperado > 0
+                ? _esperado.toStringAsFixed(
+                    _esperado == _esperado.roundToDouble() ? 0 : 2)
+                : '';
+          }
         });
       }
     } catch (e) {
@@ -894,8 +951,15 @@ class _DetalleArqueoScreenState extends State<DetalleArqueoScreen>
   /// moneda no pintan el sello de la moneda equivocada.
   Future<void> _refrescarEnCola([String? moneda]) async {
     final m = moneda ?? _moneda;
-    final uuid =
-        await uuidLiquidacionEnCola(widget.telegramId, m);
+    // DIN2-1-11: la lectura de la cola también puede
+    // fallar: sin captura, la excepción dejaba el sello
+    // viejo pintado para siempre.
+    String? uuid;
+    try {
+      uuid = await uuidLiquidacionEnCola(widget.telegramId, m);
+    } catch (_) {
+      uuid = null;
+    }
     String? resumen;
     try {
       resumen = await LocalDb.instance
@@ -905,6 +969,7 @@ class _DetalleArqueoScreenState extends State<DetalleArqueoScreen>
       setState(() {
         _uuidEnCola = uuid;
         _resumenReciente = resumen;
+        _monedaEnCola = uuid == null ? null : m;
       });
     }
   }
@@ -952,6 +1017,9 @@ class _DetalleArqueoScreenState extends State<DetalleArqueoScreen>
     if (_deshaciendo) return;
     final uuid = _uuidEnCola;
     if (uuid == null) return;
+    // DIN2-1-11: la moneda de ESTA liquidación, no la
+    // que el selector tenga al abrir el diálogo.
+    final monedaDeLaOp = _monedaEnCola ?? _moneda;
     // F2C-03 (1.48, ALTA): deshacer una liquidación pide
     // confirmación con recibo — importe/moneda del resumen
     // en cola y la consecuencia — con el mismo peso de
@@ -961,7 +1029,7 @@ class _DetalleArqueoScreenState extends State<DetalleArqueoScreen>
       context,
       titulo: '¿Deshacer esta liquidación?',
       mensaje: 'Se deshace la liquidación en cola en '
-          '$_moneda${_resumenReciente != null ? ':\n\n$_resumenReciente' : ''}'
+          '$monedaDeLaOp${_resumenReciente != null ? ':\n\n$_resumenReciente' : ''}'
           '\n\nEl pendiente del entrenador volverá a '
           'subir y la liquidación dejará de estar en cola.',
       aceptar: 'Deshacer liquidación',
@@ -1229,6 +1297,17 @@ class _DetalleArqueoScreenState extends State<DetalleArqueoScreen>
 
   @override
   Widget build(BuildContext context) {
+    // DIN2-1-18 (1.49): el Detalle comprueba por sí
+    // mismo que quien liquida es el dueño (antes la
+    // defensa era solo el emplazamiento; el motor ya
+    // exigía isOwner + CAMPO-15 en el servicio).
+    if (!AuthService().isOwner) {
+      return Scaffold(
+        appBar: appBarIron(context, 'Arqueo · ${widget.nombre}'),
+        body: const Center(
+            child: Text('Solo el dueño puede ver este arqueo.')),
+      );
+    }
     return Scaffold(
       appBar: appBarIron(context, 'Arqueo · ${widget.nombre}'),
       body: Column(
@@ -1275,6 +1354,13 @@ class _DetalleArqueoScreenState extends State<DetalleArqueoScreen>
                             onSelectionChanged: (s) {
                               setState(() {
                                 _moneda = s.first;
+                                // DIN2-1-11: el sello y el
+                                // resumen de la moneda
+                                // anterior se limpian YA, no
+                                // cuando aterrice el refresco.
+                                _uuidEnCola = null;
+                                _resumenReciente = null;
+                                _monedaEnCola = null;
                                 _entregadoCtrl.text = _esperado > 0
                                     ? _esperado.toStringAsFixed(
                                         _esperado ==
@@ -1514,6 +1600,12 @@ class _DetalleArqueoScreenState extends State<DetalleArqueoScreen>
                       ),
                       const SizedBox(height: AppEspacio.lg),
                       const Text('Historial', style: AppTexto.subtitulo),
+                      if (_falloExpedientes)
+                        const Text(
+                          'Los expedientes no se pudieron leer: '
+                          'se enseña la última foto conocida.',
+                          style: AppTexto.secundario,
+                        ),
                       const SizedBox(height: AppEspacio.sm),
                       // 1.25 T118 (F2-21): resumen del mes
                       // sobre la lista plana (antes había que
