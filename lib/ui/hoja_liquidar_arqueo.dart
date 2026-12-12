@@ -675,7 +675,13 @@ class _HojaLiquidarArqueoState extends State<HojaLiquidarArqueo> {
       try {
         await LocalDb.instance.setMeta(
             'resumen_liq_${widget.telegramId}_$_moneda', resumen);
-      } catch (_) {}
+      } catch (e) {
+        // 1.50 (A5c-24): ver el gemelo en el Detalle de
+        // arqueo — el resumen que no se persiste se
+        // registra, no se traga.
+        AppLog.error('ui', 'resumen_liq_persistir_fallo',
+            d: '$e');
+      }
       if (!mounted) return;
       Navigator.of(context).pop<ResultadoHojaArqueo>((
         modo: ModoHojaArqueo.cierre,

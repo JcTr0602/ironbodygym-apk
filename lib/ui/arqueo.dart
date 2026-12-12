@@ -1294,7 +1294,14 @@ class _DetalleArqueoScreenState extends State<DetalleArqueoScreen>
       try {
         await LocalDb.instance.setMeta(
             'resumen_liq_${widget.telegramId}_$_moneda', resumen);
-      } catch (_) {}
+      } catch (e) {
+        // 1.50 (A5c-24): sin resumen persistido los botones
+        // de WhatsApp/copiar no nacen — el fallo ya no es
+        // mudo: queda en bitácora (la liquidación SÍ quedó
+        // en cola; lo que se pierde es la comunicación).
+        AppLog.error('arqueo', 'resumen_liq_persistir_fallo',
+            d: '$e');
+      }
       if (mounted) {
         // (M2-BC B2) el aviso de éxito lleva «Deshacer»
         // mientras la op siga en el teléfono.
