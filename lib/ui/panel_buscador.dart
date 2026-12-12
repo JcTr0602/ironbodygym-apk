@@ -761,6 +761,18 @@ class _BuscadorPanelScreenState extends State<BuscadorPanelScreen> {
         onTap: () => _elegir(f),
       );
 
+
+  /// A10-07·m: envuelve los ítems (como constructores
+  /// perezosos) en un ListView.builder: antes cada lista
+  /// del buscador construía todas sus filas en cada build.
+  Widget _listaPerezosa(Key key, List<Widget Function()> items) {
+    return ListView.builder(
+      key: key,
+      itemCount: items.length,
+      itemBuilder: (context, i) => items[i](),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     if (!_soyDueno) {
@@ -804,31 +816,27 @@ class _BuscadorPanelScreenState extends State<BuscadorPanelScreen> {
               duration:
                   AppMovimiento.resuelta(context, AppMovimiento.corta),
               child: _consulta.trim().isEmpty
-                  ? ListView(
-                      key: const ValueKey('panel-catalogo'),
-                      children: [
-                        if (recientes.isNotEmpty) ...[
-                          // 136-577: encabezado de sección de la
-                          // casa; 136-581: con «Borrar recientes».
-                          EncabezadoSeccion(
-                            titulo: 'USADOS RECIENTEMENTE',
-                            accionTexto: 'Borrar recientes',
-                            onAccion: _borrarRecientesPanel,
-                          ),
-                          for (final f in recientes)
-                            _fila(f, esReciente: true),
-                          const Divider(),
-                        ],
-                        const EncabezadoSeccion(
-                            titulo: 'TODAS LAS FUNCIONES'),
-                        // F2E-28: lo ya mostrado en
-                        // Recientes no se repite en el
-                        // catálogo completo.
-                        for (final f in catalogoFuncionesPanel)
-                          if (!_recientesIds.contains(f.id))
-                            _fila(f),
+                  ? _listaPerezosa(const ValueKey('panel-catalogo'), [
+                      if (recientes.isNotEmpty) ...[
+                        // 136-577: encabezado de sección de la
+                        // casa; 136-581: con «Borrar recientes».
+                        () => EncabezadoSeccion(
+                              titulo: 'USADOS RECIENTEMENTE',
+                              accionTexto: 'Borrar recientes',
+                              onAccion: _borrarRecientesPanel,
+                            ),
+                        for (final f in recientes)
+                          () => _fila(f, esReciente: true),
+                        () => const Divider(),
                       ],
-                    )
+                      () => const EncabezadoSeccion(
+                          titulo: 'TODAS LAS FUNCIONES'),
+                      // F2E-28: lo ya mostrado en Recientes no
+                      // se repite en el catálogo completo.
+                      for (final f in catalogoFuncionesPanel)
+                        if (!_recientesIds.contains(f.id))
+                          () => _fila(f),
+                    ])
                   : _cargandoClientes &&
                           resultados.isEmpty &&
                           clientesRes.isEmpty
@@ -847,31 +855,28 @@ class _BuscadorPanelScreenState extends State<BuscadorPanelScreen> {
                               onReintentar: _cargarClientes,
                             )
                           : _errorClientes
-                              ? ListView(
-                                  key: const ValueKey(
-                                      'panel-resultados'),
-                                  children: [
-                                    EstadoError(
-                                      titulo: 'No se pudo leer '
-                                          'el espejo de clientes',
-                                      detalle: 'Los clientes no '
-                                          'se pueden buscar ahora; '
-                                          'las funciones sí.',
-                                      onReintentar: () {
-                                        setState(() =>
-                                            _cargandoClientes =
-                                                true);
-                                        _cargarClientes();
-                                      },
-                                    ),
-                                    if (resultados.isNotEmpty) ...[
-                                      const EncabezadoSeccion(
-                                          titulo: 'FUNCIONES'),
-                                      for (final f in resultados)
-                                        _fila(f),
-                                    ],
+                              ? _listaPerezosa(
+                                  const ValueKey('panel-resultados'), [
+                                  () => EstadoError(
+                                        titulo: 'No se pudo leer '
+                                            'el espejo de clientes',
+                                        detalle: 'Los clientes no '
+                                            'se pueden buscar ahora; '
+                                            'las funciones sí.',
+                                        onReintentar: () {
+                                          setState(() =>
+                                              _cargandoClientes =
+                                                  true);
+                                          _cargarClientes();
+                                        },
+                                      ),
+                                  if (resultados.isNotEmpty) ...[
+                                    () => const EncabezadoSeccion(
+                                        titulo: 'FUNCIONES'),
+                                    for (final f in resultados)
+                                      () => _fila(f),
                                   ],
-                                )
+                                ])
                               : (resultados.isEmpty && clientesRes.isEmpty)
                               ? const EstadoVacio(
                                   key: ValueKey('panel-vacio'),
@@ -881,27 +886,26 @@ class _BuscadorPanelScreenState extends State<BuscadorPanelScreen> {
                                   subtitulo: 'Prueba con «sync», '
                                       '«precios» o «acceso».',
                                 )
-                              : ListView(
-                                  key: const ValueKey('panel-resultados'),
-                                  children: [
+                              : _listaPerezosa(
+                                  const ValueKey('panel-resultados'), [
                                     if (parecePersona &&
                                         clientesRes.isNotEmpty) ...[
-                                      const EncabezadoSeccion(
+                                      () => const EncabezadoSeccion(
                                           titulo: 'CLIENTES'),
                                       for (final c in clientesRes)
-                                        _filaCliente(c),
+                                        () => _filaCliente(c),
                                       if (resultados.isNotEmpty)
-                                        const Divider(),
+                                        () => const Divider(),
                                     ],
                                     if (resultados.isNotEmpty) ...[
-                                      const EncabezadoSeccion(
+                                      () => const EncabezadoSeccion(
                                           titulo: 'FUNCIONES'),
                                       for (final f in resultados)
-                                        _fila(f),
+                                        () => _fila(f),
                                       if (parecePersona &&
                                           resultadosTodos.length >
                                               resultados.length)
-                                        Padding(
+                                        () => Padding(
                                           padding: const EdgeInsets
                                               .symmetric(
                                               horizontal:
@@ -920,14 +924,13 @@ class _BuscadorPanelScreenState extends State<BuscadorPanelScreen> {
                                     if (!parecePersona &&
                                         clientesRes.isNotEmpty) ...[
                                       if (resultados.isNotEmpty)
-                                        const Divider(),
-                                      const EncabezadoSeccion(
+                                        () => const Divider(),
+                                      () => const EncabezadoSeccion(
                                           titulo: 'CLIENTES'),
                                       for (final c in clientesRes)
-                                        _filaCliente(c),
+                                        () => _filaCliente(c),
                                     ],
-                                  ],
-                                ),
+                                ]),
             ),
           ),
         ],
