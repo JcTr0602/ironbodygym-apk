@@ -490,10 +490,16 @@ Future<List<Map<String, dynamic>>> clientesAlDiaPestana(
   // foto del padrón que las demás pestañas de Listas.
   final rows = activosPre ?? await _activos();
   final alDia = await clientesAlDia(activosPre: rows);
+  // A3a-05: la foto de pausas se lee UNA vez y se comparte
+  // con los lectores hermanos (antes: una consulta por lector
+  // más la propia de abajo).
+  final congelados = await _congeladosEnCurso();
   final excluidos = <int>{
-    for (final c in await vencenHoy(activosPre: rows))
+    for (final c in await vencenHoy(
+        activosPre: rows, congeladosPre: congelados))
       if (c['id'] != null) (c['id'] as num).toInt(),
-    for (final c in await porVencer(dias: 3, activosPre: rows))
+    for (final c in await porVencer(
+        dias: 3, activosPre: rows, congeladosPre: congelados))
       if (c['id'] != null) (c['id'] as num).toInt(),
   };
   // 1.39 (G1-02, nº73 del consolidado): las cuentas de prueba
@@ -506,7 +512,6 @@ Future<List<Map<String, dynamic>>> clientesAlDiaPestana(
           !esClienteDePrueba(c) &&
           !excluidos.contains((c['id'] as num?)?.toInt()))
       .toList();
-  final congelados = await _congeladosEnCurso();
   if (congelados.isEmpty) return base;
   final idsBase = {
     for (final c in base) (c['id'] as num?)?.toInt(),
@@ -554,9 +559,22 @@ int conteoPastillaVencimientos({
 /// fórmula única es [conteoPastillaVencimientos]).
 Future<int> conteoInsigniaVencimientosDatos() async {
   final activos = await clientesActivos();
-  final hoy = await vencenHoy(activosPre: activos);
-  final m30 = await atrasados(masDe30: false, activosPre: activos);
-  final p30 = await atrasados(masDe30: true, activosPre: activos);
+  // A3a-05: una sola foto de pausas para los tres lectores y
+  // sin sorts internos: aquí solo se CUENTA (el orden de las
+  // listas no entra en conteoPastillaVencimientos).
+  final congelados = await _congeladosEnCurso();
+  final hoy = await vencenHoy(
+      activosPre: activos, congeladosPre: congelados, ordenar: false);
+  final m30 = await atrasados(
+      masDe30: false,
+      activosPre: activos,
+      congeladosPre: congelados,
+      ordenar: false);
+  final p30 = await atrasados(
+      masDe30: true,
+      activosPre: activos,
+      congeladosPre: congelados,
+      ordenar: false);
   final avisados = await LocalDb.instance.avisadosVigentesConFecha();
   return conteoPastillaVencimientos(
     vencenHoyLista: hoy,
@@ -595,10 +613,16 @@ bool _enPausa(Map<String, dynamic> c, Set<int> congelados) =>
 /// «Vencen hoy» de la principal y una cuenta del entorno de
 /// prueba vencida hoy no es un vencimiento real que contar.
 Future<List<Map<String, dynamic>>> vencenHoy(
-    {List<Map<String, dynamic>>? activosPre}) async {
+    {List<Map<String, dynamic>>? activosPre,
+    Set<int>? congeladosPre,
+    bool ordenar = true}) async {
   final hoy = _hoyIso();
   final rows = activosPre ?? await _activos();
-  final congelados = await _congeladosEnCurso();
+  // 1.49 S-A3 (A3a-05): [congeladosPre] comparte la foto de
+  // pausas entre lectores hermanos y [ordenar] permite a un
+  // llamador que solo CUENTA saltarse el sort. Por defecto,
+  // comportamiento idéntico al histórico.
+  final congelados = congeladosPre ?? await _congeladosEnCurso();
   final res = rows
       .where((c) =>
           !esCuentaCasa(c) &&
@@ -606,7 +630,7 @@ Future<List<Map<String, dynamic>>> vencenHoy(
           !_enPausa(c, congelados) &&
           (c['pagado_hasta'] as String?) == hoy)
       .toList();
-  res.sort(compararPorNombre);
+  if (ordenar) res.sort(compararPorNombre);
   return res;
 }
 
@@ -614,11 +638,13 @@ Future<List<Map<String, dynamic>>> vencenHoy(
 /// masDe30=true -> más de 30 días.
 Future<List<Map<String, dynamic>>> atrasados(
     {required bool masDe30,
-    List<Map<String, dynamic>>? activosPre}) async {
+    List<Map<String, dynamic>>? activosPre,
+    Set<int>? congeladosPre,
+    bool ordenar = true}) async {
   final hoy = _hoyIso();
   final limite = _hace(30);
   final rows = activosPre ?? await _activos();
-  final congelados = await _congeladosEnCurso();
+  final congelados = congeladosPre ?? await _congeladosEnCurso();
   List<Map<String, dynamic>> res;
   // v1.7.0: la Cuenta a la Casa queda FUERA de atrasados en ambas
   // ramas (su pagado_hasta puede ser NULL o viejo sin que deba
@@ -648,8 +674,10 @@ Future<List<Map<String, dynamic>>> atrasados(
           (ph.compareTo(hoy) < 0 && ph.compareTo(limite) >= 0);
     }).toList();
   }
-  res.sort((a, b) =>
-      ('${a['pagado_hasta']}'.compareTo('${b['pagado_hasta']}')));
+  if (ordenar) {
+    res.sort((a, b) =>
+        ('${a['pagado_hasta']}'.compareTo('${b['pagado_hasta']}')));
+  }
   return res;
 }
 
@@ -4534,13 +4562,15 @@ Future<List<Map<String, dynamic>>> listaClientes([String q = '']) async {
 
 /// Clientes que vencen en los próximos `dias` (incluye hoy).
 Future<List<Map<String, dynamic>>> porVencer(
-    {int dias = 3, List<Map<String, dynamic>>? activosPre}) async {
+    {int dias = 3,
+    List<Map<String, dynamic>>? activosPre,
+    Set<int>? congeladosPre}) async {
   final hoy = _hoyIso();
   // 1.24 B2: límite por aritmética de fecha pura (sumarDiasIso),
   // no por Duration sobre el wall-clock.
   final limIso = sumarDiasIso(hoy, dias);
   final rows = activosPre ?? await _activos();
-  final congelados = await _congeladosEnCurso();
+  final congelados = congeladosPre ?? await _congeladosEnCurso();
   final res = rows.where((c) {
     // F1A-11: la ruta por defecto tampoco lista cuentas de prueba.
     if (esClienteDePrueba(c)) return false;
