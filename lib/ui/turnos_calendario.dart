@@ -19,6 +19,7 @@ import '../auth.dart';
 import '../errores_sync.dart';
 import '../localdb.dart';
 import '../tiempo.dart';
+import '../turno_service.dart';
 import '../turnos_resolucion.dart';
 import 'app_bar.dart';
 import 'componentes.dart';
@@ -175,20 +176,8 @@ class _CalendarioTurnosScreenState extends State<CalendarioTurnosScreen> {
     setState(() => _guardando = true);
     try {
       final podadas = podarExcepciones(_excepciones);
-      final mapa = <String, dynamic>{
-        for (final e in podadas.entries)
-          e.key: {
-            for (final f in e.value.entries) f.key: f.value,
-          },
-      };
-      await LocalDb.instance.queueOp(
-        opUuid: const Uuid().v4(),
-        tipo: 'ajuste',
-        payload: {'clave': 'horario_excepciones', 'valor': mapa},
-      );
-      final aj = await LocalDb.instance.getAjustes();
-      aj['horario_excepciones'] = mapa;
-      await LocalDb.instance.setAjustes(aj);
+      // La escritura ÚNICA de excepciones (A9d-08).
+      await persistirExcepcionesTurnos(podadas);
       _excepciones = podadas;
       if (mounted) {
         mostrarSnack(context, 'Excepciones guardadas', significado: SignificadoChip.exito);

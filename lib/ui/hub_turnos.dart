@@ -1133,22 +1133,9 @@ class _HubTurnosScreenState extends State<HubTurnosScreen> {
       copia = podarExcepciones(copia,
           hoy: DateTime(_hoy.year, _hoy.month, _hoy.day));
       try {
-        // La misma escritura que el calendario de excepciones:
-        // op ajuste con uuid propio + ajustes completos.
-        final mapa = <String, dynamic>{
-          for (final e in copia.entries)
-            e.key: {
-              for (final f in e.value.entries) f.key: f.value,
-            },
-        };
-        await LocalDb.instance.queueOp(
-          opUuid: const Uuid().v4(),
-          tipo: 'ajuste',
-          payload: {'clave': 'horario_excepciones', 'valor': mapa},
-        );
-        final aj = await LocalDb.instance.getAjustes();
-        aj['horario_excepciones'] = mapa;
-        await LocalDb.instance.setAjustes(aj);
+        // La escritura ÚNICA de excepciones (A9d-08): la
+        // misma que el calendario.
+        await persistirExcepcionesTurnos(copia);
         unawaited(SyncEngine.instance.run());
         _snack(r.suplente == null
             ? 'Franja sin nadie ese día.'

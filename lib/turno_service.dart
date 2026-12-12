@@ -137,6 +137,31 @@ String textoFaseSyncCierre(String fase) {
   };
 }
 
+/// 1.49 (A9d-08): la escritura de las excepciones de
+/// turnos, ÚNICA: serializar el mapa, encolar la op
+/// «ajuste» con uuid propio y volcarlo en los ajustes
+/// locales. La llevaban copiada el hub (suplencia) y el
+/// calendario de excepciones; cada llamador poda antes
+/// con SU criterio y conserva su aviso y su post-paso
+/// (el hub dispara la sync; el calendario, no).
+Future<void> persistirExcepcionesTurnos(
+    Map<String, Map<String, String?>> excepciones) async {
+  final mapa = <String, dynamic>{
+    for (final e in excepciones.entries)
+      e.key: {
+        for (final f in e.value.entries) f.key: f.value,
+      },
+  };
+  await LocalDb.instance.queueOp(
+    opUuid: const Uuid().v4(),
+    tipo: 'ajuste',
+    payload: {'clave': 'horario_excepciones', 'valor': mapa},
+  );
+  final aj = await LocalDb.instance.getAjustes();
+  aj['horario_excepciones'] = mapa;
+  await LocalDb.instance.setAjustes(aj);
+}
+
 class TurnoService {
   TurnoService._();
   static final TurnoService instance = TurnoService._();
