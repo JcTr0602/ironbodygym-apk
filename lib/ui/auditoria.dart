@@ -771,14 +771,7 @@ class _AuditoriaScreenState extends State<AuditoriaScreen> {
           final q = ' (${lineasAD.join('; ')})';
           return nombre != null ? 'Editó a $nombre$q' : 'Edición$q';
         }
-        final campos = {
-          'nombre': 'nombre',
-          'telefono': 'teléfono',
-          'carnet': 'carnet',
-          'notas': 'notas',
-          'sexo': 'sexo',
-          'pagado_hasta': 'vencimiento',
-        };
+        final campos = etiquetasCamposEditablesCliente;
         final cambiados = [
           for (final k in p.keys)
             if (campos.containsKey(k)) campos[k]!
@@ -1718,18 +1711,24 @@ class _AuditoriaScreenState extends State<AuditoriaScreen> {
 /// salían también los presentes en la foto con el mismo
 /// valor, que no son un cambio). Cada fila trae la etiqueta
 /// legible y ambos valores ya formateados.
+/// A10-20·n: el mapa campo→etiqueta de la edición de
+/// cliente, en un solo sitio: lo comparten la tabla
+/// «Antes | Después» y el detalle sin foto previa (antes
+/// cada uno definía el suyo y podían divergir).
+const etiquetasCamposEditablesCliente = {
+  'nombre': 'nombre',
+  'telefono': 'teléfono',
+  'carnet': 'carnet',
+  'sexo': 'sexo',
+  'notas': 'notas',
+  'pagado_hasta': 'vencimiento',
+};
+
 List<({String campo, String antes, String despues})> filasAntesDespues(
     Map<String, dynamic> payload) {
   final antes = payload['antes'];
   if (antes is! Map) return const [];
-  const etiquetas = {
-    'nombre': 'nombre',
-    'telefono': 'teléfono',
-    'carnet': 'carnet',
-    'sexo': 'sexo',
-    'notas': 'notas',
-    'pagado_hasta': 'vencimiento',
-  };
+  const etiquetas = etiquetasCamposEditablesCliente;
   String fmt(Object? v) {
     final t = '${v ?? ''}'.trim();
     if (t.isEmpty) return '—';
