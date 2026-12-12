@@ -75,6 +75,8 @@ class _SuplementosScreenState extends State<SuplementosScreen> {
   String _busqueda = '';
   final _busquedaCtrl = TextEditingController();
   bool _promoActiva = true;
+  // 1.49 DIN2-4-15 (a): guarda de reentrada del toggle de promo.
+  bool _togglingPromo = false;
   // 1.36 H-B3 (136-769): hasta que los ajustes cargan, la
   // tarjeta de promo NO afirma «activa» (el valor inicial
   // true se leía como estado real, también el entrenador).
@@ -388,30 +390,47 @@ class _SuplementosScreenState extends State<SuplementosScreen> {
   }
 
   Future<void> _togglePromo(bool v) async {
+    // 1.49 DIN2-4-15 (a): guarda de reentrada — dos toques
+    // seguidos encolaban dos ops de ajuste contradictorias.
+    if (_togglingPromo) return;
+    _togglingPromo = true;
     // 1.36 H-B3 (136-768): encolar y guardar el ajuste van
     // con red — si algo falla, el interruptor NO se mueve
     // y el dueño ve el aviso (antes la excepción quedaba
     // sin manejar y la promo parecía cambiada sin estarlo).
+    // DIN2-4-15 (a): el orden se invierte — primero el ajuste
+    // local y después la op; antes la op quedaba encolada y el
+    // catch anunciaba «No se pudo cambiar» con la promo ya
+    // aplicada en el servidor contra lo que el dueño creía.
+    // Si encolar falla tras guardar el ajuste, se revierte.
+    Map<String, dynamic>? ajustesPrevios;
     try {
+      final aj = await LocalDb.instance.getAjustes();
+      ajustesPrevios = Map<String, dynamic>.from(aj);
+      aj['promo_suplementos'] = v ? 1 : 0;
+      await LocalDb.instance.setAjustes(aj);
       await LocalDb.instance.queueOp(
         opUuid: const Uuid().v4(),
         tipo: 'ajuste',
         payload: {'clave': 'promo_suplementos', 'valor': v ? 1 : 0},
       );
-      // Optimista: reflejar de inmediato en ajustes locales.
-      final aj = await LocalDb.instance.getAjustes();
-      aj['promo_suplementos'] = v ? 1 : 0;
-      await LocalDb.instance.setAjustes(aj);
     } catch (e) {
+      if (ajustesPrevios != null) {
+        try {
+          await LocalDb.instance.setAjustes(ajustesPrevios);
+        } catch (_) {}
+      }
       AppLog.error('ui', 'promo_toggle_fallo', d: '$e');
       if (mounted) {
         mostrarSnack(
             context, 'No se pudo cambiar la promo: ${mensajeErrorAmable(e)}',
             significado: SignificadoChip.error);
       }
+      _togglingPromo = false;
       return;
     }
     unawaited(SyncEngine.instance.push());
+    _togglingPromo = false;
     if (mounted) setState(() => _promoActiva = v);
   }
 
