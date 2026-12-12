@@ -692,13 +692,8 @@ class _GympediaEditorScreenState extends State<GympediaEditorScreen> {
       return false;
     }
     if (codigo == 200 || codigo == 201) return true;
-    if (codigo > 0) {
-      _aviso('La subida de la imagen falló. '
-          'No se publicó nada; revisa la conexión e inténtalo de nuevo.');
-    } else {
-      _aviso('La subida de la imagen falló. No se publicó nada; '
-          'revisa la conexión e inténtalo de nuevo.');
-    }
+    _aviso('La subida de la imagen falló. No se publicó nada; '
+        'revisa la conexión e inténtalo de nuevo.');
     return false;
   }
 
