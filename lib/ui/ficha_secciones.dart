@@ -1288,8 +1288,17 @@ class _TarjetaHistorialFichaState extends State<TarjetaHistorialFicha> {
                 style: AppTexto.secundario,
               ),
               const SizedBox(height: AppEspacio.xs),
-              for (var i = 0; i < coincidencias.length; i++)
-                FilaTimelineFicha(
+              // 1.49 (A6b-01): las coincidencias se construyen
+              // con constructor perezoso (antes, Column+for
+              // ansioso: todas las filas al montar la tarjeta).
+              // Mismo contenido y orden; la tarjeta vive dentro
+              // del ListView de la ficha, de ahí shrinkWrap y
+              // física inerte.
+              ListView.builder(
+                shrinkWrap: true,
+                physics: const NeverScrollableScrollPhysics(),
+                itemCount: coincidencias.length,
+                itemBuilder: (_, i) => FilaTimelineFicha(
                     e: coincidencias[i],
                     esUltima: i == coincidencias.length - 1,
                     esAdmin: widget.esAdmin,
@@ -1298,6 +1307,7 @@ class _TarjetaHistorialFichaState extends State<TarjetaHistorialFicha> {
                     onVerComprobante: widget.onVerComprobante,
                     onCorregirPago: widget.onCorregirPago,
                     onConciliar: widget.onConciliar),
+              ),
             ],
           ],
           // 1.25 T56: los meses, plegables. La cabecera
@@ -1370,30 +1380,30 @@ class _TarjetaHistorialFichaState extends State<TarjetaHistorialFicha> {
               curve: AppMovimiento.curva,
               alignment: Alignment.topCenter,
               child: _mesesAbiertos.contains(grupos[g].clave)
-                  ? Column(
-                      children: [
-                        for (var i = 0;
-                            i < grupos[g].entradas.length;
-                            i++)
-                          FilaTimelineFicha(
-                              e: grupos[g].entradas[i],
-                              // F3B-04: si hay fiados, la
-                              // línea no termina en el mes:
-                              // sigue hasta el subgrupo.
-                              esUltima: visibles.isEmpty &&
-                                  g == grupos.length - 1 &&
-                                  i ==
-                                      grupos[g].entradas.length -
-                                          1,
-                              esAdmin: widget.esAdmin,
-                              esOwner: widget.esOwner,
-                              onReenviarRecibo:
-                                  widget.onReenviarRecibo,
-                              onVerComprobante:
-                                  widget.onVerComprobante,
-                              onCorregirPago: widget.onCorregirPago,
-                              onConciliar: widget.onConciliar),
-                      ],
+                  ? ListView.builder(
+                      // 1.49 (A6b-01): el mes abierto se
+                      // construye con constructor perezoso
+                      // (antes, Column+for ansioso). Mismo
+                      // contenido y orden; shrinkWrap y física
+                      // inerte porque la tarjeta vive dentro
+                      // del ListView de la ficha.
+                      shrinkWrap: true,
+                      physics: const NeverScrollableScrollPhysics(),
+                      itemCount: grupos[g].entradas.length,
+                      itemBuilder: (_, i) => FilaTimelineFicha(
+                          e: grupos[g].entradas[i],
+                          // F3B-04: si hay fiados, la
+                          // línea no termina en el mes:
+                          // sigue hasta el subgrupo.
+                          esUltima: visibles.isEmpty &&
+                              g == grupos.length - 1 &&
+                              i == grupos[g].entradas.length - 1,
+                          esAdmin: widget.esAdmin,
+                          esOwner: widget.esOwner,
+                          onReenviarRecibo: widget.onReenviarRecibo,
+                          onVerComprobante: widget.onVerComprobante,
+                          onCorregirPago: widget.onCorregirPago,
+                          onConciliar: widget.onConciliar),
                     )
                   : const SizedBox(width: double.infinity),
             ),
@@ -1428,8 +1438,13 @@ class _TarjetaHistorialFichaState extends State<TarjetaHistorialFicha> {
               ],
             ),
             const SizedBox(height: AppEspacio.xs),
-            for (var i = 0; i < visibles.length; i++)
-              FilaTimelineFicha(
+            // 1.49 (A6b-01): los fiados, también con
+            // constructor perezoso (mismo contenido y orden).
+            ListView.builder(
+              shrinkWrap: true,
+              physics: const NeverScrollableScrollPhysics(),
+              itemCount: visibles.length,
+              itemBuilder: (_, i) => FilaTimelineFicha(
                   e: visibles[i],
                   esUltima: i == visibles.length - 1,
                   esAdmin: widget.esAdmin,
@@ -1438,6 +1453,7 @@ class _TarjetaHistorialFichaState extends State<TarjetaHistorialFicha> {
                   onVerComprobante: widget.onVerComprobante,
                   onCorregirPago: widget.onCorregirPago,
                   onConciliar: widget.onConciliar),
+            ),
           ],
           // 1.29 (FB-03): el pie de la muestra — la tarjeta
           // declara que enseña una muestra y ofrece la
@@ -1521,26 +1537,31 @@ class FilaTimelineFicha extends StatelessWidget {
         : estadoConciliacion(pagoFila);
     final notaConcil =
         '${pagoFila?['conciliacion_nota'] ?? ''}'.trim();
-    return IntrinsicHeight(
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Column(
-            children: [
-              CircleAvatar(
-                radius: 16,
-                backgroundColor: color.withValues(alpha: 0.15),
-                child: Icon(e['icono'] as IconData,
-                    size: 18, color: color),
-              ),
-              if (!esUltima)
-                Expanded(
-                  child: Container(
-                      width: 2, color: AppColores.borde(context)),
-                ),
-            ],
+    // 1.49 (A6b-01): sin IntrinsicHeight — cada fila pagaba
+    // la pasada intrínseca solo para estirar la línea del
+    // timeline; la línea va ahora posicionada bajo el avatar
+    // (mismo trazo: 2 dp centrada en el avatar —left 15 con
+    // radio 16—, desde la base del avatar al pie de la fila).
+    return Stack(
+      children: [
+        if (!esUltima)
+          Positioned(
+            left: 15,
+            top: 32,
+            bottom: 0,
+            child: Container(
+                width: 2, color: AppColores.borde(context)),
           ),
-          const SizedBox(width: AppEspacio.sm),
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            CircleAvatar(
+              radius: 16,
+              backgroundColor: color.withValues(alpha: 0.15),
+              child: Icon(e['icono'] as IconData,
+                  size: 18, color: color),
+            ),
+            const SizedBox(width: AppEspacio.sm),
           Expanded(
             child: Padding(
               padding:
@@ -1664,8 +1685,9 @@ class FilaTimelineFicha extends StatelessWidget {
               ),
             ),
           ),
-        ],
-      ),
+          ],
+        ),
+      ],
     );
   }
 }
