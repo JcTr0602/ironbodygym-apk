@@ -631,6 +631,24 @@ class _VentaSuplementoScreenState
           cancelar: '');
       return;
     }
+    // 1.49 DIN2-4-20 (a): revalidación EN EL INSTANTE de
+    // confirmar (P-GES-54 solo validaba al preseleccionar): si
+    // el cliente se dio de baja con la pantalla abierta, no se
+    // vende a su nombre fiándose de la foto.
+    if (_tipoComprador == 'cliente' && _clienteId != null) {
+      final filasCliente = await LocalDb.instance
+          .mirrorPorIds('clientes', [_clienteId!]);
+      if (filasCliente.isEmpty ||
+          (filasCliente.first['estado'] as String?) != 'activo') {
+        await DialogoApp.confirmar(context,
+            titulo: 'El comprador ya no está activo',
+            mensaje: 'El cliente elegido ya no consta activo en '
+                'este teléfono. Elige otro comprador.',
+            aceptar: 'Entendido',
+            cancelar: '');
+        return;
+      }
+    }
     if (_tipoComprador == 'externo_nombre' &&
         _compradorNombre.text.trim().isEmpty) {
       await DialogoApp.confirmar(context,
