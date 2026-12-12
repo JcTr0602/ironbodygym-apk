@@ -322,7 +322,7 @@ class _BandejaScreenState extends State<BandejaScreen>
       builder: (_) => _DialogoBorradorBandeja(
         tituloDialogo: tituloDialogo,
         tituloInicial: tituloInicial,
-        textoInicial: textoInicial,
+        textoInicial: textoInicial ?? '',
         etiquetaTexto: etiquetaTexto,
       ),
     );
