@@ -198,21 +198,27 @@ class AvisosRecordatorios {
   /// debe saltar ya sin sesión (sincronizar() devuelve
   /// temprano sin sesión a propósito, así que la
   /// cancelación tiene que ser explícita).
+  /// Bucle de cancelación compartido (A10-16·b): cancela en
+  /// nativo y limpia la marca de cada aviso programado.
+  /// NO abre la cadena: quien llama ya corre dentro de la
+  /// suya (reencolarla aquí la partiría en dos).
+  static Future<void> _cancelarProgramados() async {
+    final programados =
+        await LocalDb.instance.metasConPrefijo('notif_prog_');
+    for (final k in programados) {
+      try {
+        await _canal.invokeMethod('cancelar', {'id': k});
+        await LocalDb.instance.setMeta(k, '');
+      } catch (_) {}
+    }
+  }
+
   static Future<void> cancelarTodos() {
     // F1E-13: en la cadena común, y el setMeta DENTRO del
     // try por clave — si lanzaba, el catch externo abortaba
     // el bucle y las claves restantes ni se cancelaban ni
     // se limpiaban.
-    return _enCadena(() async {
-      final programados =
-          await LocalDb.instance.metasConPrefijo('notif_prog_');
-      for (final k in programados) {
-        try {
-          await _canal.invokeMethod('cancelar', {'id': k});
-          await LocalDb.instance.setMeta(k, '');
-        } catch (_) {}
-      }
-    });
+    return _enCadena(_cancelarProgramados);
   }
 
   /// 1.29 (FB-13): la hora vigente de los avisos (0-23),
@@ -245,14 +251,7 @@ class AvisosRecordatorios {
     await _enCadena(() async {
       await LocalDb.instance
           .setMeta(kMetaHoraAvisosRecordatorios, '$h');
-      final programados =
-          await LocalDb.instance.metasConPrefijo('notif_prog_');
-      for (final k in programados) {
-        try {
-          await _canal.invokeMethod('cancelar', {'id': k});
-          await LocalDb.instance.setMeta(k, '');
-        } catch (_) {}
-      }
+      await _cancelarProgramados();
     });
     await sincronizar();
   }
