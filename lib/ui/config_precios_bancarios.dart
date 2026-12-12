@@ -165,8 +165,17 @@ Future<void> aplicarCambiosMontos(Map<String, double> cambios) async {
 /// dejaba ops sin espejo o espejo sin ops.
 Future<void> aplicarCambiosBancarios(
     Map<String, String> cambios, Map<String, dynamic> ajustes) async {
+  // 1.50 (A5d-34): se trabaja sobre una COPIA — antes el
+  // mapa del llamador se mutaba ANTES de la transacción y,
+  // si queueOp o la transacción fallaban, la BD revertía
+  // pero la memoria ya llevaba los datos nuevos: una
+  // revalidación posterior creía que no hubo cambio y no
+  // reencolaba, y el dato bancario se perdía en silencio
+  // dentro de la sesión. El mapa del llamador solo se
+  // toca tras el commit.
+  final copia = Map<String, dynamic>.from(ajustes);
   for (final e in cambios.entries) {
-    ajustes[e.key] = e.value;
+    copia[e.key] = e.value;
   }
   final conn = await LocalDb.instance.db;
   await conn.transaction((txn) async {
@@ -178,6 +187,7 @@ Future<void> aplicarCambiosBancarios(
         txn: txn,
       );
     }
-    await LocalDb.instance.setAjustes(ajustes, executor: txn);
+    await LocalDb.instance.setAjustes(copia, executor: txn);
   });
+  ajustes.addAll(copia);
 }
