@@ -342,6 +342,9 @@ class _DiferenciasCajaScreenState
   bool _falloCarga = false;
   List<Map<String, dynamic>> _abiertas = [];
   List<Map<String, dynamic>> _resueltas = [];
+  // A5d-09: totales por moneda precalculados en _cargar.
+  String _totalAbiertasTxt = '';
+  String _totalResueltasTxt = '';
   // P-GES-24 (1.48): las resueltas ya no se cortan en silencio
   // a 20: se muestran 20 y un «Mostrar más» trae el resto.
   bool _mostrarTodasResueltas = false;
@@ -355,6 +358,14 @@ class _DiferenciasCajaScreenState
   }
 
   Future<void> _cargar() async {
+    // 1.49 (A5d-27): la vista completa (no filtrada) no carga
+    // datos para un no-dueño — el candado vivía solo en
+    // build. La vista filtrada del entrenador sí carga (son
+    // sus propios expedientes), como manda D-A4.
+    if (!_filtrada && !AuthService().isOwner) {
+      if (mounted) setState(() => _cargando = false);
+      return;
+    }
     setState(() {
       _cargando = true;
       _falloCarga = false;
@@ -372,6 +383,12 @@ class _DiferenciasCajaScreenState
           _resueltas = filas
               .where((r) => '${r['estado']}' == 'resuelta')
               .toList();
+          // 1.49 (A5d-09): los totales por moneda se calculan
+          // al cargar, no con un fold dentro del build.
+          _totalAbiertasTxt =
+              totalesPorMonedaExpedientes(_abiertas);
+          _totalResueltasTxt =
+              totalesPorMonedaExpedientes(_resueltas);
           _cargando = false;
         });
       }
@@ -549,62 +566,78 @@ class _DiferenciasCajaScreenState
                   )
                 : RefrescoIron(
               onRefresh: _cargar,
-              child: ListView(
-                padding: const EdgeInsets.all(AppEspacio.lg),
-                children: [
-                  EncabezadoSeccion(
-                      titulo: 'Abiertas (${_abiertas.length})'),
-                  if (_abiertas.isEmpty)
-                    // SL-5 G07-4: en cero NO se pinta una
-                    // tarjeta: el vacío va sin marco, como
-                    // sección, y la calma solo se afirma con
-                    // la lectura hecha (ver _falloCarga).
-                    const EstadoVacio(
-                      sinMarco: true,
-                      icono: Icons.check_circle_outline_rounded,
-                      titulo: 'No hay diferencias de caja abiertas.',
-                    )
-                  else
-                    for (final e in _abiertas) _fila(e),
-                  // P-GES-24 (1.48): total pendiente por moneda
-                  // siempre a la vista sobre la lista.
-                  if (_abiertas.isNotEmpty)
-                    Tarjeta(
-                      child: Text(
-                        // DIN2-1-12: totales estrictamente
-                        // por moneda normalizada.
-                        'Total pendiente: '
-                        '${totalesPorMonedaExpedientes(_abiertas)}',
-                        style: AppTexto.subtitulo,
-                      ),
+              // 1.49 (A5d-09): construcción perezosa — antes el
+              // ListView(children:) creaba abiertas + TODAS las
+              // resueltas al pulsar «Mostrar más» de golpe.
+              child: CustomScrollView(
+                slivers: [
+                  SliverPadding(
+                    padding: const EdgeInsets.all(AppEspacio.lg),
+                    sliver: SliverList.builder(
+                      itemCount: _constructoresDiferencias.length,
+                      itemBuilder: (context, i) =>
+                          _constructoresDiferencias[i](),
                     ),
-                  if (_resueltas.isNotEmpty) ...[
-                    EncabezadoSeccion(
-                        // DIN2-1-12: las resueltas también
-                        // van por moneda, no un fold 1:1
-                        // etiquetado «en total».
-                        titulo: 'Resueltas · '
-                            '${totalesPorMonedaExpedientes(_resueltas)}'),
-                    for (final e in (_mostrarTodasResueltas
-                        ? _resueltas
-                        : _resueltas.take(20).toList()))
-                      _fila(e),
-                    if (!_mostrarTodasResueltas &&
-                        _resueltas.length > 20)
-                      BotonSecundario(
-                        texto: 'Mostrar más '
-                            '(${_resueltas.length - 20} más)',
-                        icono: Icons.expand_more_rounded,
-                        onPressed: () => setState(
-                            () => _mostrarTodasResueltas = true),
-                      ),
-                  ],
+                  ),
                 ],
               ),
             ),
         ),
     );
   }
+
+  /// A5d-09: los constructores de la lista, en el orden de
+  /// siempre: cabecera de abiertas, vacío o filas, total
+  /// pendiente, cabecera de resueltas, sus filas (20 o todas)
+  /// y el botón «Mostrar más».
+  List<Widget Function()> get _constructoresDiferencias => [
+        () => EncabezadoSeccion(
+            titulo: 'Abiertas (${_abiertas.length})'),
+        if (_abiertas.isEmpty)
+          // SL-5 G07-4: en cero NO se pinta una
+          // tarjeta: el vacío va sin marco, como
+          // sección, y la calma solo se afirma con
+          // la lectura hecha (ver _falloCarga).
+          () => const EstadoVacio(
+                sinMarco: true,
+                icono: Icons.check_circle_outline_rounded,
+                titulo: 'No hay diferencias de caja abiertas.',
+              )
+        else
+          for (final e in _abiertas) () => _fila(e),
+        // P-GES-24 (1.48): total pendiente por moneda
+        // siempre a la vista sobre la lista.
+        if (_abiertas.isNotEmpty)
+          () => Tarjeta(
+                child: Text(
+                  // DIN2-1-12: totales estrictamente
+                  // por moneda normalizada.
+                  'Total pendiente: '
+                  '$_totalAbiertasTxt',
+                  style: AppTexto.subtitulo,
+                ),
+              ),
+        if (_resueltas.isNotEmpty) ...[
+          () => EncabezadoSeccion(
+              // DIN2-1-12: las resueltas también
+              // van por moneda, no un fold 1:1
+              // etiquetado «en total».
+              titulo: 'Resueltas · '
+                  '$_totalResueltasTxt'),
+          for (final e in (_mostrarTodasResueltas
+              ? _resueltas
+              : _resueltas.take(20).toList()))
+            () => _fila(e),
+          if (!_mostrarTodasResueltas && _resueltas.length > 20)
+            () => BotonSecundario(
+                  texto: 'Mostrar más '
+                      '(${_resueltas.length - 20} más)',
+                  icono: Icons.expand_more_rounded,
+                  onPressed: () => setState(
+                      () => _mostrarTodasResueltas = true),
+                ),
+        ],
+      ];
 }
 
 /// 1.29 (Oleada 2, D-A4): el resumen de expedientes de la
