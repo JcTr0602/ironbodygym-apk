@@ -92,6 +92,13 @@ int indicePuntoCercano(List<double> xs, double dx, double ancho) {
   return mejor;
 }
 
+/// 1.49 (A6c-16): formato de medida con un decimal y coma
+/// decimal, ÚNICA definición (antes _fmtMedida en
+/// medidas_cliente.dart y _fmt1 en pestana_progreso.dart,
+/// idénticas carácter a carácter).
+String fmtMedidaUnDecimal(double v) =>
+    v.toStringAsFixed(1).replaceAll('.', ',');
+
 class GraficoMetricaGestion extends StatefulWidget {
   final String titulo;
   final String unidad;

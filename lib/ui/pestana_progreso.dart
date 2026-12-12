@@ -145,7 +145,9 @@ double? _parseNum(String text) =>
 
 /// 1.36 H-B2 (136-566): formato decimal de la casa en esta
 /// pestaña: un decimal con COMA (como la tarjeta de Medidas).
-String _fmt1(double v) => v.toStringAsFixed(1).replaceAll('.', ',');
+// 1.49 (A6c-16): la definición vive en grafico_metrica
+// (fmtMedidaUnDecimal), compartida con medidas_cliente.
+String _fmt1(double v) => fmtMedidaUnDecimal(v);
 
 class PestanaProgreso extends StatefulWidget {
   final String clienteId;

@@ -36,8 +36,9 @@ String nombreMetrica(String clave) =>
     kNombreMetrica[clave] ?? clave.replaceAll('_', ' ');
 
 /// Valor con un decimal y coma, como pinta la ficha.
-String _fmtMedida(double v) =>
-    v.toStringAsFixed(1).replaceAll('.', ',');
+/// 1.49 (A6c-16): la definición vive en grafico_metrica
+/// (fmtMedidaUnDecimal), compartida con pestana_progreso.
+String _fmtMedida(double v) => fmtMedidaUnDecimal(v);
 
 class TarjetaMedidas extends StatefulWidget {
   final int clienteId;
