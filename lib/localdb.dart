@@ -2137,6 +2137,11 @@ class LocalDb {
   static bool flagTol(dynamic v) =>
       v == 1 || v == true || v == '1' || v == 'true';
 
+  /// 1.50 (A2-18·B): texto tolerante — solo un String es texto;
+  /// cualquier otro tipo degrada a null en vez de lanzar en un
+  /// cast `as String?` tras haber insertado la op.
+  static String? _textoTol(dynamic v) => v is String ? v : null;
+
   static double? _montoTol(dynamic v) {
     if (v is num) return v.toDouble();
     if (v is String) return double.tryParse(v.trim());
@@ -6893,7 +6898,7 @@ class LocalDb {
     await d.transaction((txn) async {
       for (final f in filas) {
         if (f is! Map) continue;
-        final tid = (f['telegram_user_id'] as num?)?.toInt();
+        final tid = intTol(f['telegram_user_id']);
         final at = f['ultimo_sync_at'];
         if (tid == null || at == null || '$at'.isEmpty) continue;
         await txn.insert(
@@ -6902,7 +6907,7 @@ class LocalDb {
             'telegram_user_id': tid,
             'nombre': '${f['nombre'] ?? 'Usuario $tid'}',
             'ultimo_sync_at': '$at',
-            'sync_seq': (f['sync_seq'] as num?)?.toInt() ?? 0,
+            'sync_seq': intTol(f['sync_seq']) ?? 0,
           },
           conflictAlgorithm: ConflictAlgorithm.replace,
         );
@@ -12839,8 +12844,8 @@ class LocalDb {
     // Actualización optimista: refleja el cambio en el espejo local de
     // inmediato, sin esperar al pull del servidor.
     if (tipo == 'cambiar_estado') {
-      final cid = (payload['cliente_id'] as int?) ?? 0;
-      final est = (payload['estado'] as String?) ?? '';
+      final cid = intTol(payload['cliente_id']) ?? 0;
+      final est = _textoTol(payload['estado']) ?? '';
       if (cid > 0 && est.isNotEmpty) {
         // 1.23 (auditoría extra #1): delegar en updateMirrorEstado
         // sobre el mismo executor. La copia inline que vivía aquí
@@ -12855,7 +12860,7 @@ class LocalDb {
     // el pago seguía sumando en ingresos/nómina/caja hasta que el
     // pull lo retiraba del espejo.
     if (tipo == 'anular_pago') {
-      final pid = (payload['pago_id'] as num?)?.toInt() ?? 0;
+      final pid = intTol(payload['pago_id']) ?? 0;
       if (pid > 0) {
         await marcarPagoAnuladoEnEspejo(pid, txn: ex);
       }
@@ -12864,13 +12869,13 @@ class LocalDb {
     // un pago, sobre el mismo executor. Sin él, la corrección no
     // se veía en ficha/caja hasta el pull.
     if (tipo == 'editar_pago') {
-      final pid = (payload['pago_id'] as num?)?.toInt() ?? 0;
+      final pid = intTol(payload['pago_id']) ?? 0;
       if (pid > 0) {
         await reflejarEditarPagoEnEspejo(
           pid,
-          monto: (payload['monto'] as num?)?.toDouble(),
-          fecha: payload['fecha'] as String?,
-          metodo: payload['metodo'] as String?,
+          monto: _montoTol(payload['monto']),
+          fecha: _textoTol(payload['fecha']),
+          metodo: _textoTol(payload['metodo']),
           txn: ex,
         );
       }
@@ -13325,10 +13330,10 @@ class LocalDb {
       for (final op in ops) {
         try {
           final p = jsonDecode(op['payload'] as String) as Map<String, dynamic>;
-          if ((p['cliente_id'] as num?)?.toInt() != clienteId) {
+          if (intTol(p['cliente_id']) != clienteId) {
             continue;
           }
-          final ts = DateTime.tryParse(op['creada_ts'] as String? ?? '');
+          final ts = DateTime.tryParse('${op['creada_ts'] ?? ''}');
           if (ts != null && (tsEliminar == null || ts.isAfter(tsEliminar))) {
             tsEliminar = ts;
           }
@@ -13497,7 +13502,7 @@ class LocalDb {
           try {
             final p = jsonDecode(rows.first['payload'] as String)
                 as Map<String, dynamic>;
-            final pid = (p['pago_id'] as num?)?.toInt();
+            final pid = intTol(p['pago_id']);
             if (pid != null && pid > 0) {
               await _desmarcarPagoAnuladoSiSinViva(txn, pid);
             }
