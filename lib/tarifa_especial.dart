@@ -230,7 +230,13 @@ List<Map<String, dynamic>> aplicarOpsPendientesTarifas(
           ? Map<String, dynamic>.from(
               jsonDecode(raw) as Map<String, dynamic>)
           : Map<String, dynamic>.from(raw as Map);
-    } catch (_) {
+    } catch (e) {
+      // DIN2-5-16: la op de tarifa ilegible se salta, pero
+      // ya no en silencio: si era una revocación, la foto
+      // cobra la especial revocada y la bitácora es la
+      // única forma de enterarse.
+      AppLog.error('tarifas', 'op_tarifa_ilegible',
+          d: 'tipo=$tipo detalle=$e');
       continue;
     }
     final id = '${p['id'] ?? ''}';
@@ -289,13 +295,23 @@ Future<List<Map<String, dynamic>>> _todasFusionadas() async {
   List<Map<String, dynamic>> espejo = const [];
   try {
     espejo = await LocalDb.instance.allMirror('espejo_tarifas_especiales');
-  } catch (_) {}
+  } catch (e) {
+    // DIN2-5-16: espejo ilegible también deja rastro (la
+    // foto sale solo con lo local, como antes).
+    AppLog.error('tarifas', 'espejo_ilegible', d: '$e');
+  }
   final fusionadas = fusionarTarifasEspeciales(
       locales.map((r) => Map<String, dynamic>.from(r)).toList(), espejo);
   try {
     return aplicarOpsPendientesTarifas(
         fusionadas, await LocalDb.instance.pendingOps());
-  } catch (_) {
+  } catch (e) {
+    // DIN2-5-16 (1.49): el overlay ilegible ya no cae en
+    // silencio — una revocación pendiente que no se aplica
+    // a la foto cambia el precio cobrado y nadie se
+    // enteraba. La fusión sin overlay se sigue devolviendo
+    // (mismo comportamiento), pero queda en bitácora.
+    AppLog.error('tarifas', 'overlay_ops_ilegible', d: '$e');
     return fusionadas;
   }
 }
