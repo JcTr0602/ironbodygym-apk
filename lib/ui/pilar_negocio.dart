@@ -531,6 +531,12 @@ class _TabCajaState extends State<_TabCaja> {
   // anti-doble-toque de la puerta de recogida de la
   // pestaña (el patrón de las demás puertas de dinero).
   bool _recogidaEnCurso = false;
+  // 1.49 (A7c-17): candado de reentrada de «Liquidar
+  // Arqueo» — el mismo patrón que la recogida de este
+  // archivo ya tenía: sin él, un doble toque (o un toque
+  // mientras la hoja tardaba en montar) abría la hoja de
+  // arqueo dos veces sobre el mismo pendiente.
+  bool _liquidando = false;
 
   @override
   void initState() {
@@ -684,6 +690,16 @@ class _TabCajaState extends State<_TabCaja> {
   }
 
   Future<void> _liquidar(Map<String, dynamic> e) async {
+    if (_liquidando) return;
+    _liquidando = true;
+    try {
+      await _liquidarReal(e);
+    } finally {
+      _liquidando = false;
+    }
+  }
+
+  Future<void> _liquidarReal(Map<String, dynamic> e) async {
     final tid = (e['telegram_id'] as num?)?.toInt();
     // 1.36 H-B1 (136-339): sin telegram_id no hay silencio —
     // se dice por qué no se puede liquidar.
@@ -870,7 +886,8 @@ class _TabCajaState extends State<_TabCaja> {
                             'liquidar-arqueo-${e['telegram_id']}'),
                         // 1.36 H-B1 (136-339): sin telegram_id
                         // el botón nace deshabilitado.
-                        onPressed: e['telegram_id'] == null
+                        onPressed: e['telegram_id'] == null ||
+                                _liquidando
                             ? null
                             : () => _liquidar(e),
                         icon: const Icon(
