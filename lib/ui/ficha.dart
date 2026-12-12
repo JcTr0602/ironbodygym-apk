@@ -1783,97 +1783,106 @@ class _FichaScreenState extends State<FichaScreen> {
         if (mounted) _irASeccionAcceso();
       });
     }
-    // v1.3.6 (reporte de campo): la foto carga en SEGUNDO PLANO sin
-    // bloquear la ficha. Con red lenta, el await de FotoCache.obtener
-    // (descarga) dejaba la pantalla en spinner indefinido. Ahora los
-    // datos se muestran de inmediato con el avatar de iniciales y,
-    // al llegar la foto, solo se actualiza ese widget.
+    // 1.50 (A6a-20): la foto de la carga corre DESACOPLADA en
+    // segundo plano de verdad: _cargar ya no espera a la
+    // descarga de red (FotoCache, hasta 30 s) para devolver,
+    // así verificar/refrescar no quedan colgados tras pintar
+    // los datos locales.
     if (c != null) {
-      // Si hay una eliminación local pendiente, el espejo aún
-      // trae foto_storage hasta sincronizar: la foto NO se
-      // muestra ni se descarga (etapa 4 · F2: la intención
-      // pendiente manda también al pintar; corrección del
-      // panel — una carga NUEVA, no solo una en vuelo, podía
-      // resucitar la foto eliminada al reabrir la ficha).
-      // Fix foto ficha (2026-10-29, ajuste panel Terra): la
-      // pregunta de intención puede fallar si la BD está
-      // bloqueada; sin red de seguridad la foto nunca se cargaba
-      // (las listas no preguntan y sí la muestran). Reintento
-      // acotado ante el bloqueo; si sigue fallando, decide
-      // mostrarFotoFicha: mostrar salvo que en esta sesión se
-      // haya borrado la foto (tombstone), para no resucitar una
-      // eliminación pendiente de sincronizar (F2).
-      String? intencionBd;
-      var consultaFallida = false;
-      // 1.49 (A6a-08): si la carga ya leyó la intención con
-      // éxito unos awaits atrás, esa ES la lectura (sin
-      // reintento: no falló).
-      if (intencionFotoCargaOk) {
-        intencionBd = intencionFotoCarga;
-      }
-      for (var intento = 0;
-          !intencionFotoCargaOk && intento < 3;
-          intento++) {
-        try {
-          intencionBd = await LocalDb.instance
-              .ultimaIntencionFoto(widget.clienteId);
-          consultaFallida = false;
-          break;
-        } catch (_) {
-          consultaFallida = true;
-          if (intento < 2) {
-            await Future.delayed(const Duration(milliseconds: 200));
-          }
-        }
-      }
-      if (mostrarFotoFicha(
-        intencionBd: intencionBd,
-        consultaFallida: consultaFallida,
-        eliminadaEnSesion:
-            LocalDb.fotoEliminadaEnSesion(widget.clienteId),
-      )) {
-        // 1.28 (M4-A7/R1M4-B5): la rama INCREMENTA la
-        // generación al arrancar. Antes la capturaba sin
-        // incrementar y una descarga de una carga anterior
-        // podía resucitar la foto vieja si foto_storage
-        // cambiaba entre cargas.
-        final gen = ++_fotoGen;
-        // 1.28 (M4-A7/R2M4-H4): si el espejo ya trae la foto
-        // recién puesta en este teléfono (foto_local, la
-        // escribe encolarFoto), se enseña ESA sin esperar a
-        // que suba y baje por sync.
-        File? foto;
-        final local = c['foto_local'] as String?;
-        if (local != null && local.isNotEmpty) {
-          final f = File(local);
-          if (await f.exists()) foto = f;
-        }
-        foto ??= await FotoCache.instance
-            .obtener(c['foto_storage'] as String?);
-        // FOTO-IMPL-4: el estado de confirmación de la foto
-        // vigente (proyección de fotos_cola + ops_queue).
-        String? estadoFoto;
-        final fotoUuid = c['foto_uuid'] as String?;
-        if (fotoUuid != null && fotoUuid.isNotEmpty) {
-          try {
-            estadoFoto = await FotosColaService.instance
-                .estadoConfirmacionFoto(fotoUuid);
-          } catch (_) {}
-        }
-        // Si mientras descargaba se eliminó o se puso otra foto,
-        // el resultado ya es viejo: no resucitarla.
-        if (mounted && gen == _fotoGen) {
-          setState(() {
-            _estadoFoto = estadoFoto;
-            if (foto != null) {
-              _foto = foto;
-              // 1.29 (FB-04): foto en pantalla = foto verificada.
-              _tieneFotoVerificado = true;
-            }
-          });
-        }
+      unawaited(_fotoCargaSegundoPlano(
+          c, intencionFotoCarga, intencionFotoCargaOk));
+    }
+  }
+
+  /// 1.50 (A6a-20): cuerpo de la foto de la carga, extraído de
+  /// _cargarInterno para correr en segundo plano (unawaited):
+  /// la guarda _fotoGen sigue descartando resultados viejos.
+  Future<void> _fotoCargaSegundoPlano(Map<String, dynamic> c,
+      String? intencionFotoCarga, bool intencionFotoCargaOk) async {
+  // Si hay una eliminación local pendiente, el espejo aún
+  // trae foto_storage hasta sincronizar: la foto NO se
+  // muestra ni se descarga (etapa 4 · F2: la intención
+  // pendiente manda también al pintar; corrección del
+  // panel — una carga NUEVA, no solo una en vuelo, podía
+  // resucitar la foto eliminada al reabrir la ficha).
+  // Fix foto ficha (2026-10-29, ajuste panel Terra): la
+  // pregunta de intención puede fallar si la BD está
+  // bloqueada; sin red de seguridad la foto nunca se cargaba
+  // (las listas no preguntan y sí la muestran). Reintento
+  // acotado ante el bloqueo; si sigue fallando, decide
+  // mostrarFotoFicha: mostrar salvo que en esta sesión se
+  // haya borrado la foto (tombstone), para no resucitar una
+  // eliminación pendiente de sincronizar (F2).
+  String? intencionBd;
+  var consultaFallida = false;
+  // 1.49 (A6a-08): si la carga ya leyó la intención con
+  // éxito unos awaits atrás, esa ES la lectura (sin
+  // reintento: no falló).
+  if (intencionFotoCargaOk) {
+    intencionBd = intencionFotoCarga;
+  }
+  for (var intento = 0;
+      !intencionFotoCargaOk && intento < 3;
+      intento++) {
+    try {
+      intencionBd = await LocalDb.instance
+          .ultimaIntencionFoto(widget.clienteId);
+      consultaFallida = false;
+      break;
+    } catch (_) {
+      consultaFallida = true;
+      if (intento < 2) {
+        await Future.delayed(const Duration(milliseconds: 200));
       }
     }
+  }
+  if (mostrarFotoFicha(
+    intencionBd: intencionBd,
+    consultaFallida: consultaFallida,
+    eliminadaEnSesion:
+        LocalDb.fotoEliminadaEnSesion(widget.clienteId),
+  )) {
+    // 1.28 (M4-A7/R1M4-B5): la rama INCREMENTA la
+    // generación al arrancar. Antes la capturaba sin
+    // incrementar y una descarga de una carga anterior
+    // podía resucitar la foto vieja si foto_storage
+    // cambiaba entre cargas.
+    final gen = ++_fotoGen;
+    // 1.28 (M4-A7/R2M4-H4): si el espejo ya trae la foto
+    // recién puesta en este teléfono (foto_local, la
+    // escribe encolarFoto), se enseña ESA sin esperar a
+    // que suba y baje por sync.
+    File? foto;
+    final local = c['foto_local'] as String?;
+    if (local != null && local.isNotEmpty) {
+      final f = File(local);
+      if (await f.exists()) foto = f;
+    }
+    foto ??= await FotoCache.instance
+        .obtener(c['foto_storage'] as String?);
+    // FOTO-IMPL-4: el estado de confirmación de la foto
+    // vigente (proyección de fotos_cola + ops_queue).
+    String? estadoFoto;
+    final fotoUuid = c['foto_uuid'] as String?;
+    if (fotoUuid != null && fotoUuid.isNotEmpty) {
+      try {
+        estadoFoto = await FotosColaService.instance
+            .estadoConfirmacionFoto(fotoUuid);
+      } catch (_) {}
+    }
+    // Si mientras descargaba se eliminó o se puso otra foto,
+    // el resultado ya es viejo: no resucitarla.
+    if (mounted && gen == _fotoGen) {
+      setState(() {
+        _estadoFoto = estadoFoto;
+        if (foto != null) {
+          _foto = foto;
+          // 1.29 (FB-04): foto en pantalla = foto verificada.
+          _tieneFotoVerificado = true;
+        }
+      });
+    }
+  }
   }
 
   /// Enriquecimiento de red de la ficha, SIEMPRE en segundo
