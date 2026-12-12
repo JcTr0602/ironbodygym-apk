@@ -188,9 +188,6 @@ class PuertaTodasSecciones extends StatelessWidget {
     // que el índice pinta — la misma derivación en los dos
     // sitios, no ids en crudo contra ids resueltos.
     final resueltos = gruposResueltosIndice();
-    final conteoPorTitulo = {
-      for (final g in resueltos) g.titulo: g.funciones.length
-    };
     final total = resueltos.fold<int>(
         0, (suma, g) => suma + g.funciones.length);
     return Tarjeta(
@@ -223,7 +220,13 @@ class PuertaTodasSecciones extends StatelessWidget {
           const SizedBox(height: AppEspacio.sm),
           const Divider(height: 1),
           const SizedBox(height: AppEspacio.sm),
-          for (final g in gruposIndiceSecciones)
+          // 1.49 (A7f-04): se renderizan los grupos
+          // RESUELTOS, con su conteo directo — antes se
+          // iteraban los grupos CRUDOS y se unían por el
+          // título con los resueltos: renombrar un grupo
+          // en un solo sitio dejaba su conteo a 0 en
+          // silencio.
+          for (final g in resueltos)
             Padding(
               padding: const EdgeInsets.symmetric(vertical: 2),
               child: Row(
@@ -234,7 +237,7 @@ class PuertaTodasSecciones extends StatelessWidget {
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis),
                   ),
-                  Text('${conteoPorTitulo[g.titulo] ?? 0}',
+                  Text('${g.funciones.length}',
                       style: AppTexto.secundario.copyWith(
                         fontWeight: FontWeight.w700,
                       )),
