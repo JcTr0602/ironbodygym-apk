@@ -14,6 +14,7 @@
 /// mensaje honesto.
 library;
 
+import 'dart:isolate';
 import 'dart:typed_data';
 
 import 'package:flutter_image_compress/flutter_image_compress.dart';
@@ -69,6 +70,34 @@ bool imagenAnuncioDentroDePresupuesto(Uint8List bytes) {
   }
 }
 
+/// 1.49 (A10-07·l): el fallback JPEG puro, como función
+/// de nivel superior para poder correrla en un isolate
+/// con `Isolate.run` — decodificar/redimensionar/codificar
+/// una foto grande en el hilo de UI congelaba la pantalla.
+/// Devuelve los primeros bytes JPEG que caben en el
+/// presupuesto, o null si ni decodifica ni cabe a la
+/// calidad más baja. Misma lógica y mismo orden de
+/// calidades que la vía en línea anterior.
+Uint8List? _jpegAnuncioDentroDePresupuesto(Uint8List original) {
+  try {
+    final decodificada = img.decodeImage(original);
+    if (decodificada == null) return null;
+    var trabajo = decodificada;
+    if (trabajo.width > anchoMaxImagenAnuncio) {
+      trabajo = img.copyResize(trabajo, width: anchoMaxImagenAnuncio);
+    }
+    for (final calidad in const [85, 70, 55, 40, 30]) {
+      final bytes = img.encodeJpg(trabajo, quality: calidad);
+      if (bytes.length <= bytesMaxImagenAnuncio) {
+        return bytes;
+      }
+    }
+    return null;
+  } catch (_) {
+    return null;
+  }
+}
+
 /// Comprime [original] al presupuesto: primero WebP
 /// vía flutter_image_compress (el compresor de la
 /// casa, el de comprobantes) bajando la calidad hasta
@@ -93,7 +122,11 @@ Future<({Uint8List bytes, String ext})?> comprimirImagenAnuncio(
         // ancho se verifica midiendo el resultado. Si
         // rebasa, bajar la calidad no lo recorta: se
         // sigue con el fallback JPEG, que sí lo recorta.
-        if (imagenAnuncioDentroDePresupuesto(res)) {
+        // 1.49 (A10-07·l): la medición decodifica la
+        // imagen: corre en un isolate para no congelar
+        // la UI con fotos grandes.
+        if (await Isolate.run(
+            () => imagenAnuncioDentroDePresupuesto(res))) {
           return (bytes: res, ext: 'webp');
         }
         break;
@@ -108,23 +141,13 @@ Future<({Uint8List bytes, String ext})?> comprimirImagenAnuncio(
     // Sin plugin (tests) o fallo de plataforma: fallback.
   }
   // Fallback JPEG puro (package:image, Dart puro).
-  try {
-    final decodificada = img.decodeImage(original);
-    if (decodificada == null) return null;
-    var trabajo = decodificada;
-    if (trabajo.width > anchoMaxImagenAnuncio) {
-      trabajo = img.copyResize(trabajo, width: anchoMaxImagenAnuncio);
-    }
-    for (final calidad in const [85, 70, 55, 40, 30]) {
-      final bytes = img.encodeJpg(trabajo, quality: calidad);
-      if (bytes.length <= bytesMaxImagenAnuncio) {
-        return (bytes: bytes, ext: 'jpg');
-      }
-    }
-    return null;
-  } catch (_) {
-    return null;
-  }
+  // 1.49 (A10-07·l): todo el trabajo corre en un isolate;
+  // el resultado (bytes o null) es idéntico al de la vía
+  // en línea anterior.
+  final bytes =
+      await Isolate.run(() => _jpegAnuncioDentroDePresupuesto(original));
+  if (bytes == null) return null;
+  return (bytes: bytes, ext: 'jpg');
 }
 
 /// Adaptador de subida real: sube al bucket y devuelve

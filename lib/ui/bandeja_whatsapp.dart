@@ -449,6 +449,8 @@ class _BandejaWhatsappScreenState extends State<BandejaWhatsappScreen>
           _registroNoLeido = registroNoLeido;
           _cargando = false;
           _falloCarga = false;
+          // A10-01·i: entradas nuevas ⇒ derivados nuevos.
+          _invalidarDerivadosWa();
         });
         // P-GES-62: reponer la confirmación de envío que
         // hubiera quedado pendiente de una sesión muerta.
@@ -464,36 +466,68 @@ class _BandejaWhatsappScreenState extends State<BandejaWhatsappScreen>
     }
   }
 
+  /// 1.49 (A10-01·i): caché de la clasificación y del
+  /// filtrado. Antes, CADA acceso a `_clasificados`
+  /// reclasificaba todos los avisos y `_clasificadoDe`
+  /// barría la lista por aviso (trabajo cuadrático en
+  /// cada rebuild, y teclear en la búsqueda dispara un
+  /// rebuild por tecla). La caché se invalida en los
+  /// únicos sitios que mutan sus entradas: `_cargar`
+  /// (avisos/tocados/registro nuevos), el pintado
+  /// optimista de `_setAtendido` (tocados) y los cambios
+  /// de filtro/búsqueda. Con las mismas entradas, la
+  /// clasificación y el filtrado son los mismos.
+  List<AvisoClasificado>? _clasificadosCache;
+  Map<Map<String, dynamic>, AvisoClasificado>? _clasificadoPorAviso;
+  List<Map<String, dynamic>>? _filtradosCache;
+
+  void _invalidarDerivadosWa() {
+    _clasificadosCache = null;
+    _clasificadoPorAviso = null;
+    _filtradosCache = null;
+  }
+
   /// P-GES-62: la clasificación ÚNICA de los avisos de hoy
   /// (avisos_wa_modelo.dart): franja, secciones, progreso y
   /// lote derivan de estos estados excluyentes, no cada uno
   /// por su cuenta. Los fallos activos salen del registro
   /// por clave tipo+cliente.
-  List<AvisoClasificado> get _clasificados => clasificarAvisosWa(
-        _avisos,
-        tocados: _tocados,
-        enviadosSistema: _registro?.clavesEnviadasSistema ?? const {},
-        fallosSistema: {
-          for (final e in _registro?.fallosHoy ?? const <EnvioAutomatico>[])
-            if (e.tipoBandeja != null && e.clienteId != null)
-              '${e.tipoBandeja}:${e.clienteId}',
-        },
-        tieneTelefono: (a) =>
-            normalizarTelefonoWaMe('${a['telefono'] ?? ''}').isNotEmpty,
-      );
+  List<AvisoClasificado> get _clasificados {
+    final cache = _clasificadosCache;
+    if (cache != null) return cache;
+    final lista = clasificarAvisosWa(
+      _avisos,
+      tocados: _tocados,
+      enviadosSistema: _registro?.clavesEnviadasSistema ?? const {},
+      fallosSistema: {
+        for (final e in _registro?.fallosHoy ?? const <EnvioAutomatico>[])
+          if (e.tipoBandeja != null && e.clienteId != null)
+            '${e.tipoBandeja}:${e.clienteId}',
+      },
+      tieneTelefono: (a) =>
+          normalizarTelefonoWaMe('${a['telefono'] ?? ''}').isNotEmpty,
+    );
+    _clasificadosCache = lista;
+    // Lookup O(1) por identidad del aviso (las claves de
+    // un Map en Dart comparan por identidad cuando el tipo
+    // no redefine ==, como estos Map de fila): equivale al
+    // barrido con `identical` de antes.
+    _clasificadoPorAviso = {for (final c in lista) c.aviso: c};
+    return lista;
+  }
 
   AvisoClasificado? _clasificadoDe(Map<String, dynamic> a) {
-    for (final c in _clasificados) {
-      if (identical(c.aviso, a)) return c;
-    }
-    return null;
+    _clasificados; // asegura la caché construida
+    return _clasificadoPorAviso?[a];
   }
 
   /// Avisos tras aplicar los filtros (teléfono + búsqueda).
   /// P-GES-62: la búsqueda compara SIN acentos («jose»
   /// encuentra a «José»).
   List<Map<String, dynamic>> get _avisosFiltrados {
-    return _avisos.where((a) {
+    final cache = _filtradosCache;
+    if (cache != null) return cache;
+    final lista = _avisos.where((a) {
       if (_soloConTelefono &&
           normalizarTelefonoWaMe('${a['telefono'] ?? ''}').isEmpty) {
         return false;
@@ -504,6 +538,8 @@ class _BandejaWhatsappScreenState extends State<BandejaWhatsappScreen>
       }
       return true;
     }).toList();
+    _filtradosCache = lista;
+    return lista;
   }
 
   /// Próximo aviso del lote: sin contactar y CON teléfono, en el
@@ -861,6 +897,8 @@ class _BandejaWhatsappScreenState extends State<BandejaWhatsappScreen>
         } else {
           _tocados.remove(_clave(a));
         }
+        // A10-01·i: la clasificación depende de _tocados.
+        _invalidarDerivadosWa();
       });
     }
 
@@ -1084,16 +1122,24 @@ class _BandejaWhatsappScreenState extends State<BandejaWhatsappScreen>
                             prefixIcon: Icon(Icons.search_rounded, size: 20),
                             isDense: true,
                           ),
-                          onChanged: (v) =>
-                              setState(() => _busqueda = v.trim()),
+                          onChanged: (v) => setState(() {
+                            _busqueda = v.trim();
+                            // A10-01·i: el filtrado cacheado
+                            // depende de la búsqueda.
+                            _filtradosCache = null;
+                          }),
                         ),
                       ),
                       const SizedBox(width: 8),
                       FilterChip(
                         label: const Text('Con teléfono'),
                         selected: _soloConTelefono,
-                        onSelected: (v) => setState(
-                            () => _soloConTelefono = v),
+                        onSelected: (v) => setState(() {
+                          _soloConTelefono = v;
+                          // A10-01·i: el filtrado cacheado
+                          // depende de este filtro.
+                          _filtradosCache = null;
+                        }),
                       ),
                     ],
                   ),
@@ -1201,20 +1247,30 @@ class _BandejaWhatsappScreenState extends State<BandejaWhatsappScreen>
                           ),
                         ),
                       )
-                    : RefrescoIron(
-                        onRefresh: _cargar,
-                        child: ListView(
-                          padding: const EdgeInsets.all(AppEspacio.lg),
-                          children: [
-                            _franjaResumen(),
-                            ..._bloqueFallosHoy(),
-                            for (final seccion in _secciones())
-                              ..._bloqueSeccion(seccion),
-                          ],
-                        ),
-                      ),
+                    : _listaBandeja(),
           ),
         ],
+      ),
+    );
+  }
+
+  /// 1.49 (A10-02·i): la lista del día como fábricas de
+  /// fila aplanadas (franja, bloque de fallos, secciones)
+  /// para el ListView.builder de build: solo se construye
+  /// lo que entra en pantalla. Mismo orden y contenido
+  /// que el ListView con hijos anterior.
+  Widget _listaBandeja() {
+    final filas = <Widget Function()>[
+      () => _franjaResumen(),
+      ..._bloqueFallosHoy(),
+      for (final seccion in _secciones()) ..._bloqueSeccion(seccion),
+    ];
+    return RefrescoIron(
+      onRefresh: _cargar,
+      child: ListView.builder(
+        padding: const EdgeInsets.all(AppEspacio.lg),
+        itemCount: filas.length,
+        itemBuilder: (ctx, i) => filas[i](),
       ),
     );
   }
@@ -1318,11 +1374,12 @@ class _BandejaWhatsappScreenState extends State<BandejaWhatsappScreen>
   /// llano y «Reintentar» cuando el aviso manual del
   /// mismo cliente está en la bandeja: reintentar es
   /// enviarlo a mano por el camino de siempre.
-  List<Widget> _bloqueFallosHoy() {
+  /// A10-02·i: devuelve fábricas de fila (ver _listaBandeja).
+  List<Widget Function()> _bloqueFallosHoy() {
     final reg = _registro;
     if (reg == null || reg.fallosHoy.isEmpty) return const [];
     return [
-      Padding(
+      () => Padding(
         padding:
             const EdgeInsets.only(top: AppEspacio.sm, bottom: AppEspacio.sm),
         child: Row(
@@ -1334,8 +1391,8 @@ class _BandejaWhatsappScreenState extends State<BandejaWhatsappScreen>
           ],
         ),
       ),
-      for (final e in reg.fallosHoy) _tarjetaFallo(e),
-      const SizedBox(height: AppEspacio.sm),
+      for (final e in reg.fallosHoy) () => _tarjetaFallo(e),
+      () => const SizedBox(height: AppEspacio.sm),
     ];
   }
 
@@ -1415,7 +1472,8 @@ class _BandejaWhatsappScreenState extends State<BandejaWhatsappScreen>
     return ' · $conTel con teléfono';
   }
 
-  List<Widget> _bloqueSeccion(
+  /// A10-02·i: devuelve fábricas de fila (ver _listaBandeja).
+  List<Widget Function()> _bloqueSeccion(
       ({String tipo, String titulo, IconData icono}) seccion) {
     // P-GES-62: «otros» agrupa todo tipo sin sección propia.
     final items = seccion.tipo == 'otros'
@@ -1443,7 +1501,7 @@ class _BandejaWhatsappScreenState extends State<BandejaWhatsappScreen>
       final sinDato =
           items.where((a) => grupoAtrasoVencidoWa(a) == 'sin_dato').toList();
       return [
-        Padding(
+        () => Padding(
           padding:
               const EdgeInsets.only(top: AppEspacio.sm, bottom: AppEspacio.sm),
           child: Row(
@@ -1457,42 +1515,42 @@ class _BandejaWhatsappScreenState extends State<BandejaWhatsappScreen>
           ),
         ),
         if (recientes.isNotEmpty) ...[
-          const Padding(
+          () => const Padding(
             padding: EdgeInsets.only(bottom: AppEspacio.xs),
             child: Text('Hace 1–7 días',
                 style: TextStyle(fontWeight: FontWeight.w600)),
           ),
-          for (final a in recientes) _tarjeta(a),
+          for (final a in recientes) () => _tarjeta(a),
         ],
         if (viejos.isNotEmpty) ...[
-          const Padding(
+          () => const Padding(
             padding: EdgeInsets.only(bottom: AppEspacio.xs, top: AppEspacio.xs),
             child: Text('Hace 8–30 días',
                 style: TextStyle(fontWeight: FontWeight.w600)),
           ),
-          for (final a in viejos) _tarjeta(a),
+          for (final a in viejos) () => _tarjeta(a),
         ],
         if (graves.isNotEmpty) ...[
-          const Padding(
+          () => const Padding(
             padding: EdgeInsets.only(bottom: AppEspacio.xs, top: AppEspacio.xs),
             child: Text('Hace más de 30 días',
                 style: TextStyle(fontWeight: FontWeight.w600)),
           ),
-          for (final a in graves) _tarjeta(a),
+          for (final a in graves) () => _tarjeta(a),
         ],
         if (sinDato.isNotEmpty) ...[
-          const Padding(
+          () => const Padding(
             padding: EdgeInsets.only(bottom: AppEspacio.xs, top: AppEspacio.xs),
             child: Text('Sin dato de atraso',
                 style: TextStyle(fontWeight: FontWeight.w600)),
           ),
-          for (final a in sinDato) _tarjeta(a),
+          for (final a in sinDato) () => _tarjeta(a),
         ],
-        const SizedBox(height: AppEspacio.sm),
+        () => const SizedBox(height: AppEspacio.sm),
       ];
     }
     return [
-      Padding(
+      () => Padding(
         padding:
             const EdgeInsets.only(top: AppEspacio.sm, bottom: AppEspacio.sm),
         child: Row(
@@ -1505,8 +1563,8 @@ class _BandejaWhatsappScreenState extends State<BandejaWhatsappScreen>
           ],
         ),
       ),
-      for (final a in items) _tarjeta(a),
-      const SizedBox(height: AppEspacio.sm),
+      for (final a in items) () => _tarjeta(a),
+      () => const SizedBox(height: AppEspacio.sm),
     ];
   }
 
