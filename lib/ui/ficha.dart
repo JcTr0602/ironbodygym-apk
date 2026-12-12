@@ -2282,22 +2282,28 @@ class _FichaScreenState extends State<FichaScreen> {
           _DialogoMotivoCuentaCasa(activar: activar, nombre: nombre),
     );
     if (motivo == null || !mounted) return;
-    await LocalDb.instance.queueOp(
-      opUuid: const Uuid().v4(),
-      tipo: 'cuenta_casa',
-      payload: payloadOpCuentaCasa(
-          clienteId: widget.clienteId,
-          activar: activar,
-          motivo: motivo),
-    );
-    // Reflejo optimista en el espejo (JSON + columnas dedicadas).
-    await LocalDb.instance.updateMirrorCuentaCasa(
-      widget.clienteId,
-      activar: activar,
-      motivo: motivo.isEmpty ? null : motivo,
-      enIso: isoHabana(ahoraHabana()),
-      por: AuthService().displayName,
-    );
+    // 1.50 (A6a-22 · ADJ-150-10): op + espejo en UNA transacción.
+    final dCasa = await LocalDb.instance.db;
+    await dCasa.transaction((txn) async {
+      await LocalDb.instance.queueOp(
+        opUuid: const Uuid().v4(),
+        tipo: 'cuenta_casa',
+        payload: payloadOpCuentaCasa(
+            clienteId: widget.clienteId,
+            activar: activar,
+            motivo: motivo),
+        txn: txn,
+      );
+      // Reflejo optimista en el espejo (JSON + columnas dedicadas).
+      await LocalDb.instance.updateMirrorCuentaCasa(
+        widget.clienteId,
+        activar: activar,
+        motivo: motivo.isEmpty ? null : motivo,
+        enIso: isoHabana(ahoraHabana()),
+        por: AuthService().displayName,
+        txn: txn,
+      );
+    });
     if (!mounted) return;
     mostrarSnack(context, activar
             ? 'Cuenta a la Casa activada'
@@ -2343,18 +2349,24 @@ class _FichaScreenState extends State<FichaScreen> {
       ),
     );
     if (ok != true || !mounted) return;
-    await LocalDb.instance.queueOp(
-      opUuid: const Uuid().v4(),
-      tipo: 'set_cliente_protegido',
-      payload: {
-        'cliente_id': widget.clienteId,
-        'protegido': activar ? 1 : 0,
-      },
-    );
-    await LocalDb.instance.updateMirrorProtegido(
-      widget.clienteId,
-      activar: activar,
-    );
+    // 1.50 (A6a-22 · ADJ-150-10): op + espejo en UNA transacción.
+    final dProt = await LocalDb.instance.db;
+    await dProt.transaction((txn) async {
+      await LocalDb.instance.queueOp(
+        opUuid: const Uuid().v4(),
+        tipo: 'set_cliente_protegido',
+        payload: {
+          'cliente_id': widget.clienteId,
+          'protegido': activar ? 1 : 0,
+        },
+        txn: txn,
+      );
+      await LocalDb.instance.updateMirrorProtegido(
+        widget.clienteId,
+        activar: activar,
+        txn: txn,
+      );
+    });
     if (!mounted) return;
     mostrarSnack(context, activar
             ? 'Cliente protegido'
@@ -3308,22 +3320,27 @@ class _FichaScreenState extends State<FichaScreen> {
     // para el registro antes → después de la Auditoría.
     final antesBasico = antesEdicionCliente(orig, payload);
     if (antesBasico.isNotEmpty) payload['antes'] = antesBasico;
-    await LocalDb.instance.queueOp(
-      opUuid: const Uuid().v4(),
-      tipo: 'editar_cliente',
-      payload: payload,
-    );
-    // El parche optimista va DESPUÉS de encolar (si queueOp falla,
-    // el espejo no debe mostrar un cambio que nunca salió).
-    await LocalDb.instance.updateMirrorBasico(widget.clienteId, {
-      'nombre': nuevoNombre,
-      'telefono': nuevoTel,
-      // G#5 (Hy4): el espejo también: si el efectivo vive
-      // en `movil`, ahí es donde el lector lo seguirá
-      // buscando tras la edición.
-      if (editaMovil) 'movil': nuevoTel,
-      'carnet': nuevoCar,
-      'sexo': sexo,
+    // 1.50 (A6a-22 · ADJ-150-10): op + parche optimista en UNA
+    // transacción (el parche va DESPUÉS de encolar dentro de
+    // ella: si algo falla, nada queda a medias).
+    final dEd = await LocalDb.instance.db;
+    await dEd.transaction((txn) async {
+      await LocalDb.instance.queueOp(
+        opUuid: const Uuid().v4(),
+        tipo: 'editar_cliente',
+        payload: payload,
+        txn: txn,
+      );
+      await LocalDb.instance.updateMirrorBasico(widget.clienteId, {
+        'nombre': nuevoNombre,
+        'telefono': nuevoTel,
+        // G#5 (Hy4): el espejo también: si el efectivo vive
+        // en `movil`, ahí es donde el lector lo seguirá
+        // buscando tras la edición.
+        if (editaMovil) 'movil': nuevoTel,
+        'carnet': nuevoCar,
+        'sexo': sexo,
+      }, txn: txn);
     });
     // 1.30 O7 (clase B): los controladores viven y mueren en
     // el State de _DialogoEditarCliente; aquí ya no hay nada
@@ -3507,20 +3524,26 @@ class _FichaScreenState extends State<FichaScreen> {
           }
         : payloadSensible(
             clienteId: widget.clienteId, pagadoHasta: phStr);
-    await LocalDb.instance.queueOp(
-      opUuid: const Uuid().v4(),
-      tipo: 'update_cliente_sensible',
-      payload: payloadOp,
-    );
-    if (phStr != null) {
-      await LocalDb.instance
-          .updateMirrorPagadoHasta(widget.clienteId, phStr);
-    } else {
-      // Argón P1#16: la limpieza también baja al espejo (null, no
-      // quedarse con la fecha vieja hasta el próximo pull).
-      await LocalDb.instance.updateMirrorBasico(
-          widget.clienteId, {'pagado_hasta': null});
-    }
+    // 1.50 (A6a-22 · ADJ-150-10): op + espejo en UNA transacción.
+    final dSens = await LocalDb.instance.db;
+    await dSens.transaction((txn) async {
+      await LocalDb.instance.queueOp(
+        opUuid: const Uuid().v4(),
+        tipo: 'update_cliente_sensible',
+        payload: payloadOp,
+        txn: txn,
+      );
+      if (phStr != null) {
+        await LocalDb.instance
+            .updateMirrorPagadoHasta(widget.clienteId, phStr, txn: txn);
+      } else {
+        // Argón P1#16: la limpieza también baja al espejo (null, no
+        // quedarse con la fecha vieja hasta el próximo pull).
+        await LocalDb.instance.updateMirrorBasico(
+            widget.clienteId, {'pagado_hasta': null},
+            txn: txn);
+      }
+    });
     if (!mounted) return;
     mostrarSnack(context, 'Cambios guardados', significado: SignificadoChip.exito);
     _cargar();
@@ -3553,14 +3576,19 @@ class _FichaScreenState extends State<FichaScreen> {
     };
     final antesNotas = antesEdicionCliente(_c, payloadNotas);
     if (antesNotas.isNotEmpty) payloadNotas['antes'] = antesNotas;
-    await LocalDb.instance.queueOp(
-      opUuid: const Uuid().v4(),
-      tipo: 'editar_cliente',
-      payload: payloadNotas,
-    );
-    // Argón #7B-2: reflejo optimista o _cargar() relee la nota vieja.
-    await LocalDb.instance.updateMirrorBasico(widget.clienteId, {
-      'notas': notaLimpia.isEmpty ? null : notaLimpia,
+    // 1.50 (A6a-22 · ADJ-150-10): op + espejo en UNA transacción.
+    final dNotas = await LocalDb.instance.db;
+    await dNotas.transaction((txn) async {
+      await LocalDb.instance.queueOp(
+        opUuid: const Uuid().v4(),
+        tipo: 'editar_cliente',
+        payload: payloadNotas,
+        txn: txn,
+      );
+      // Argón #7B-2: reflejo optimista o _cargar() relee la nota vieja.
+      await LocalDb.instance.updateMirrorBasico(widget.clienteId, {
+        'notas': notaLimpia.isEmpty ? null : notaLimpia,
+      }, txn: txn);
     });
     if (!mounted) return;
     mostrarSnack(context, 'Nota guardada', significado: SignificadoChip.exito);
@@ -3979,15 +4007,21 @@ class _FichaScreenState extends State<FichaScreen> {
       ),
     );
     if (ok != true || !mounted) return;
-    await LocalDb.instance.queueOp(
-      opUuid: const Uuid().v4(),
-      tipo: 'cambiar_estado',
-      payload: {'cliente_id': widget.clienteId, 'estado': 'inactivo'},
-    );
-    // Argón #7B-2: reflejo optimista o el cliente sigue activo en
-    // las listas locales hasta sincronizar.
-    await LocalDb.instance
-        .updateMirrorBasico(widget.clienteId, {'estado': 'inactivo'});
+    // 1.50 (A6a-22 · ADJ-150-10): op + espejo en UNA transacción.
+    final dPap = await LocalDb.instance.db;
+    await dPap.transaction((txn) async {
+      await LocalDb.instance.queueOp(
+        opUuid: const Uuid().v4(),
+        tipo: 'cambiar_estado',
+        payload: {'cliente_id': widget.clienteId, 'estado': 'inactivo'},
+        txn: txn,
+      );
+      // Argón #7B-2: reflejo optimista o el cliente sigue activo en
+      // las listas locales hasta sincronizar.
+      await LocalDb.instance.updateMirrorBasico(
+          widget.clienteId, {'estado': 'inactivo'},
+          txn: txn);
+    });
     if (!mounted) return;
     mostrarSnack(context, 'Enviado a la papelera', significado: SignificadoChip.exito);
     Navigator.of(context).pop();
@@ -4078,17 +4112,23 @@ class _FichaScreenState extends State<FichaScreen> {
       }
       if (!mounted) return;
     }
-    await LocalDb.instance.queueOp(
-      opUuid: const Uuid().v4(),
-      tipo: 'cambiar_estado',
-      payload: {
-        'cliente_id': widget.clienteId,
-        'estado': esCongelado ? 'activo' : 'congelado'
-      },
-    );
-    // Argón #7B-2: reflejo optimista o _cargar() relee el estado viejo.
-    await LocalDb.instance.updateMirrorBasico(widget.clienteId,
-        {'estado': esCongelado ? 'activo' : 'congelado'});
+    // 1.50 (A6a-22 · ADJ-150-10): op + espejo en UNA transacción.
+    final dCong = await LocalDb.instance.db;
+    await dCong.transaction((txn) async {
+      await LocalDb.instance.queueOp(
+        opUuid: const Uuid().v4(),
+        tipo: 'cambiar_estado',
+        payload: {
+          'cliente_id': widget.clienteId,
+          'estado': esCongelado ? 'activo' : 'congelado'
+        },
+        txn: txn,
+      );
+      // Argón #7B-2: reflejo optimista o _cargar() relee el estado viejo.
+      await LocalDb.instance.updateMirrorBasico(widget.clienteId,
+          {'estado': esCongelado ? 'activo' : 'congelado'},
+          txn: txn);
+    });
     if (!mounted) return;
     mostrarSnack(context, esCongelado
             ? aprobadas.isEmpty
