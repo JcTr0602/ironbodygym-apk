@@ -524,7 +524,11 @@ class _VersionesAppsScreenState extends State<VersionesAppsScreen> {
               onChanged: (_) => repintar(() {}),
             ),
             const SizedBox(height: AppEspacio.sm),
-            ..._filasFlota(flota),
+            // A4B-02 (1.49): las filas de la flota se
+            // construyen perezosamente (ListView.builder
+            // con shrinkWrap dentro de la tarjeta) y cada
+            // una lleva su ValueKey por cliente.
+            _listaFlota(flota),
           ],
         ],
       ),
@@ -557,44 +561,48 @@ class _VersionesAppsScreenState extends State<VersionesAppsScreen> {
     );
   }
 
-  List<Widget> _filasFlota(List<AccesoCliente> flota) {
+  Widget _listaFlota(List<AccesoCliente> flota) {
     final visibles = filtrarFlota(
       flota,
       texto: _busquedaCtrl.text,
       version: _filtroVersion,
     );
     if (visibles.isEmpty) {
-      return const [
-        Text('Ningún cliente coincide con ese filtro.',
-            style: AppTexto.secundario),
-      ];
+      return const Text('Ningún cliente coincide con ese filtro.',
+          style: AppTexto.secundario);
     }
-    String dos(int n) => n.toString().padLeft(2, '0');
-    String accesoTxt(AccesoCliente a) {
-      final d = a.ultimoAccesoEn;
-      if (d == null) return 'sin acceso registrado';
-      return 'último acceso ${dos(d.day)}/${dos(d.month)}/${d.year} '
-          '${dos(d.hour)}:${dos(d.minute)}';
-    }
+    return ListView.builder(
+      shrinkWrap: true,
+      physics: const NeverScrollableScrollPhysics(),
+      itemCount: visibles.length,
+      itemBuilder: (context, i) => _filaFlota(visibles[i]),
+    );
+  }
 
-    return [
-      for (final a in visibles)
-        ListTile(
-          contentPadding: EdgeInsets.zero,
-          dense: true,
-          title: Text(a.nombre.isEmpty ? 'Cliente ${a.clienteId}' : a.nombre),
-          subtitle: Text(accesoTxt(a)),
-          trailing: Text(
-            versionFlotaDe(a) ?? 'sin registrar',
-            style: AppTexto.cuerpo.copyWith(
-              fontWeight: FontWeight.w600,
-              color: versionFlotaDe(a) == null
-                  ? AppColores.textoSecundario(context)
-                  : AppColores.texto(context),
-            ),
-          ),
+  Widget _filaFlota(AccesoCliente a) {
+    String dos(int n) => n.toString().padLeft(2, '0');
+    final d = a.ultimoAccesoEn;
+    final accesoTxt = d == null
+        ? 'sin acceso registrado'
+        : 'último acceso ${dos(d.day)}/${dos(d.month)}/${d.year} '
+            '${dos(d.hour)}:${dos(d.minute)}';
+    final version = versionFlotaDe(a);
+    return ListTile(
+      key: ValueKey<int>(a.clienteId),
+      contentPadding: EdgeInsets.zero,
+      dense: true,
+      title: Text(a.nombre.isEmpty ? 'Cliente ${a.clienteId}' : a.nombre),
+      subtitle: Text(accesoTxt),
+      trailing: Text(
+        version ?? 'sin registrar',
+        style: AppTexto.cuerpo.copyWith(
+          fontWeight: FontWeight.w600,
+          color: version == null
+              ? AppColores.textoSecundario(context)
+              : AppColores.texto(context),
         ),
-    ];
+      ),
+    );
   }
 }
 
