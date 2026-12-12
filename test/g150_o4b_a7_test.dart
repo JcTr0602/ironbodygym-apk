@@ -381,4 +381,45 @@ void main() {
       expect(find.text('Cobrar'), findsOneWidget);
     });
   });
+
+  group('A7e-18 · DeslizarConfirmar ante gesto cancelado', () {
+    testWidgets(
+        'un arrastre cancelado a mitad rebota y NO confirma',
+        (tester) async {
+      var confirmaciones = 0;
+      await tester.pumpWidget(MaterialApp(
+        home: Scaffold(
+          body: Center(
+            child: SizedBox(
+              width: 320,
+              child: DeslizarConfirmar(
+                texto: 'Desliza para confirmar',
+                habilitado: true,
+                onConfirmar: () => confirmaciones++,
+              ),
+            ),
+          ),
+        ),
+      ));
+      await tester.pump();
+      final pulgar = find.byKey(const ValueKey('deslizar-pulgar'));
+      expect(pulgar, findsOneWidget);
+      final dxInicial = tester.getCenter(pulgar).dx;
+      final gesto =
+          await tester.startGesture(tester.getCenter(pulgar));
+      await gesto.moveBy(const Offset(80, 0));
+      await tester.pump();
+      // A mitad de arrastre el pulgar siguió al dedo.
+      expect(tester.getCenter(pulgar).dx, greaterThan(dxInicial + 40));
+      await gesto.cancel();
+      // El rebote elástico necesita sus frames.
+      await tester.pump(const Duration(milliseconds: 600));
+      await tester.pump(const Duration(milliseconds: 600));
+      expect(tester.takeException(), isNull);
+      expect(confirmaciones, 0);
+      // El pulgar volvió a su posición inicial.
+      expect(tester.getCenter(pulgar).dx,
+          closeTo(dxInicial, 1.0));
+    });
+  });
 }

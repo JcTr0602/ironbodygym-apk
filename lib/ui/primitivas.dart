@@ -443,12 +443,16 @@ class _DeslizarConfirmarState extends State<DeslizarConfirmar>
   void initState() {
     super.initState();
     _anim.addListener(() {
+      // 1.50 (A7e-18): guarda mounted — un tick que llega
+      // tras el dispose no toca un State muerto.
+      if (!mounted) return;
       setState(() {
         _progreso = _animDesde +
             (_animHasta - _animDesde) * _curva.transform(_anim.value);
       });
     });
     _anim.addStatusListener((s) {
+      if (!mounted) return;
       if (s == AnimationStatus.completed && _confirmarAlLlegar) {
         _confirmarAlLlegar = false;
         _confirmar();
@@ -492,6 +496,9 @@ class _DeslizarConfirmarState extends State<DeslizarConfirmar>
   }
 
   void _confirmar() {
+    // 1.50 (A7e-18): guarda mounted al inicio, como en los
+    // listeners de la animación.
+    if (!mounted) return;
     if (_confirmando || _exitoMostrado) return;
     // 1.48 (F2S-05): el gesto completo pone el estado
     // «confirmando» — SIN ✓ y SIN háptica de éxito — y
@@ -728,6 +735,15 @@ class _DeslizarConfirmarState extends State<DeslizarConfirmar>
                         _animarA(0, rebote: true);
                       }
                     }
+                  : null,
+          // 1.50 (A7e-18): un gesto CANCELADO (el sistema
+          // lo interrumpe: llamada, gesto del SO, scroll
+          // padre) ya no deja el pulgar clavado a mitad —
+          // rebota al inicio como al soltar antes del
+          // umbral, y jamás confirma.
+          onHorizontalDragCancel:
+              widget.habilitado && !_confirmando && !_exitoMostrado
+                  ? () => _animarA(0, rebote: true)
                   : null,
           child: Container(
             width: alto,
