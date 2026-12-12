@@ -1680,24 +1680,56 @@ class SolicitudesAdelantoService {
     if (!solicitud.pendiente) {
       throw Exception('Esa solicitud ya no está pendiente');
     }
+    // B1: el destino efectivo (forzado) es el que viaja en
+    // la op, no el elegido en crudo.
+    final destinoEfectivo = aprobar
+        ? destinoEfectivoF3(metodo: metodo, destino: destino)
+        : destino;
+    // 1.50 (A2-17·C): chequeo de resolución viva + encolado en
+    // UNA transacción (antes, dos operaciones separadas: dos
+    // resoluciones concurrentes de la misma solicitud podían
+    // pasar el chequeo y encolarse las dos, contradictorias).
+    final payloadResolucion = <String, dynamic>{
+      'solicitud_id': solicitud.id,
+      'decision': aprobar ? 'aprobado' : 'rechazado',
+      if (!aprobar) 'motivo': motivo!.trim(),
+      if (aprobar) 'destino': destinoEfectivo,
+      if (aprobar) 'metodo': metodo,
+    };
     var yaViva = false;
+    var encolando = false;
+    final d = await LocalDb.instance.db;
     try {
-      final vivas = await LocalDb.instance.opsDeTipo(
-          kTipoOpResolverSolicitudAdelanto,
-          estados: const ['pendiente', 'enviada', 'error']);
-      for (final op in vivas) {
-        Map<String, dynamic>? pl;
-        try {
-          final d = jsonDecode(op['payload'] as String);
-          if (d is Map<String, dynamic>) pl = d;
-        } catch (_) {}
-        if (pl != null &&
-            '${pl['solicitud_id'] ?? ''}' == solicitud.id) {
-          yaViva = true;
-          break;
+      await d.transaction((txn) async {
+        final vivas = await txn.query('ops_queue',
+            where: 'tipo = ? AND estado IN (?, ?, ?)',
+            whereArgs: [
+              kTipoOpResolverSolicitudAdelanto,
+              'pendiente',
+              'enviada',
+              'error',
+            ],
+            orderBy: 'creada_ts ASC');
+        for (final op in vivas) {
+          Map<String, dynamic>? pl;
+          try {
+            final dec = jsonDecode(op['payload'] as String);
+            if (dec is Map<String, dynamic>) pl = dec;
+          } catch (_) {}
+          if (pl != null && '${pl['solicitud_id'] ?? ''}' == solicitud.id) {
+            yaViva = true;
+            break;
+          }
         }
-      }
+        if (yaViva) return;
+        encolando = true;
+        await LocalDb.instance.queueOpEn(txn,
+            opUuid: const Uuid().v4(),
+            tipo: kTipoOpResolverSolicitudAdelanto,
+            payload: payloadResolucion);
+      });
     } catch (e) {
+      if (encolando) rethrow; // el fallo fue al encolar, no al comprobar
       // F1D-16: lectura anti-doble-resolucion fallida = fail-closed.
       throw Exception(
           'No se pudo comprobar si ya hay una decision en curso: $e');
@@ -1707,22 +1739,6 @@ class SolicitudesAdelantoService {
           'Ya hay una decisión de esta solicitud esperando '
           'sincronización');
     }
-    // B1: el destino efectivo (forzado) es el que viaja en
-    // la op, no el elegido en crudo.
-    final destinoEfectivo = aprobar
-        ? destinoEfectivoF3(metodo: metodo, destino: destino)
-        : destino;
-    await LocalDb.instance.queueOp(
-      opUuid: const Uuid().v4(),
-      tipo: kTipoOpResolverSolicitudAdelanto,
-      payload: {
-        'solicitud_id': solicitud.id,
-        'decision': aprobar ? 'aprobado' : 'rechazado',
-        if (!aprobar) 'motivo': motivo!.trim(),
-        if (aprobar) 'destino': destinoEfectivo,
-        if (aprobar) 'metodo': metodo,
-      },
-    );
     // 1.39 (Argón M6-02): NADA de escritura optimista al
     // espejo. Antes se sobrescribía la fila con el estado
     // final conservando el sync_seq viejo: si el servidor

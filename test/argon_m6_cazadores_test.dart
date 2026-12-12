@@ -393,6 +393,37 @@ void main() {
       expect(ops, hasLength(1));
     });
 
+    test('1.50 A2-17·C: dos resolver CONCURRENTES de la misma '
+        'solicitud encolan una sola decisión', () async {
+      await _espejo('solicitudes_adelanto', 's1', _filaSolicitud());
+      final s = SolicitudAdelanto.fromMirror(_filaSolicitud());
+      final resultados = await Future.wait([
+        () async {
+          try {
+            await svc.resolver(solicitud: s, aprobar: true);
+            return null;
+          } catch (e) {
+            return e;
+          }
+        }(),
+        () async {
+          try {
+            await svc.resolver(
+                solicitud: s, aprobar: false, motivo: 'cambio');
+            return null;
+          } catch (e) {
+            return e;
+          }
+        }(),
+      ]);
+      final ops = await LocalDb.instance
+          .opsDeTipo('resolver_solicitud_adelanto');
+      expect(ops, hasLength(1),
+          reason: 'chequeo+encolado en una transacción: la segunda '
+              'resolución ve la primera ya encolada');
+      expect(resultados.where((e) => e != null), hasLength(1));
+    });
+
     test('resolver sobre una ya resuelta rebota', () async {
       await _espejo('solicitudes_adelanto', 's1',
           _filaSolicitud(estado: 'aprobado'));
