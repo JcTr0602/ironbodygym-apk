@@ -7784,6 +7784,60 @@ class LocalDb {
     return res;
   }
 
+  /// A2-10·B: el bucle COMPARTIDO de los tres *PorFiltro
+  /// (consulta principal por columnas + fallback de filas con
+  /// alguna columna en NULL filtrado en Dart, con Set de
+  /// vistos). [finoEnPrincipal] conserva la diferencia
+  /// histórica: pagos aplica además el predicado fino Dart a
+  /// la rama principal (su SQL es un precorte ±1 día);
+  /// servicio_ventas y ventas_suplementos no (su SQL es
+  /// exacto) — esa divergencia es otra pieza (A2-16·B).
+  Future<List<Map<String, dynamic>>> _correrPorFiltro(
+    String tabla,
+    List<
+            ({
+              String sql,
+              List<Object?> args,
+              String sqlNulo,
+              bool Function(Map<String, dynamic>) dart
+            })>
+        conds, {
+    required bool finoEnPrincipal,
+  }) async {
+    final d = await db;
+    final res = <Map<String, dynamic>>[];
+    final rows = await d.rawQuery(
+      'SELECT id, data FROM $tabla WHERE '
+      '${conds.map((c) => c.sql).join(' AND ')}',
+      [for (final c in conds) ...c.args],
+    );
+    for (final r in rows) {
+      try {
+        final p = jsonDecode(r['data'] as String) as Map<String, dynamic>;
+        if (finoEnPrincipal && !conds.every((c) => c.dart(p))) {
+          continue;
+        }
+        res.add({...p, 'id': r['id']});
+      } catch (_) {}
+    }
+    final nulos = await d.rawQuery(
+      'SELECT id, data FROM $tabla WHERE '
+      '${conds.map((c) => c.sqlNulo).join(' OR ')}',
+    );
+    final vistos = res.map((p) => p['id']).toSet();
+    for (final r in nulos) {
+      if (vistos.contains(r['id'])) continue;
+      try {
+        final p = jsonDecode(r['data'] as String) as Map<String, dynamic>;
+        if (conds.every((c) => c.dart(p))) {
+          res.add({...p, 'id': r['id']});
+          vistos.add(r['id']);
+        }
+      } catch (_) {}
+    }
+    return res;
+  }
+
   /// v1.3.4 (B2): lector genérico del espejo `pagos` sobre las columnas
   /// indexadas de la migración v26 (fecha, cliente_id, telegram_user_id,
   /// metodo). Construye el WHERE dinámicamente con los filtros dados y
@@ -7880,48 +7934,22 @@ class LocalDb {
     // Sin filtros no hay nada que indexar: full scan como antes.
     if (conds.isEmpty) return allMirror('pagos');
 
-    final d = await db;
-    final res = <Map<String, dynamic>>[];
-    final rows = await d.rawQuery(
-      'SELECT id, data FROM pagos WHERE '
-      '${conds.map((c) => c.sql).join(' AND ')}',
-      [for (final c in conds) ...c.args],
+    // A2-10·B: bucle compartido (_correrPorFiltro). En pagos
+    // el fino Dart también manda en la rama principal
+    // (ARG136-11 + M4B-09i: el SQL es solo el precorte ±1).
+    return _correrPorFiltro(
+      'pagos',
+      [
+        for (final c in conds)
+          (
+            sql: c.sql,
+            args: c.args,
+            sqlNulo: '${c.columna} IS NULL',
+            dart: c.dart
+          ),
+      ],
+      finoEnPrincipal: true,
     );
-    for (final r in rows) {
-      try {
-        final p = jsonDecode(r['data'] as String) as Map<String, dynamic>;
-        // ARG136-11 + 1.39 (Argón M4B-09i): el SQL es solo
-        // el precorte (ventana ±1 en fecha/fechaPrefijo/
-        // fechaDesde); TODOS los predicados finos se
-        // aplican también a la rama principal, no solo al
-        // fallback — antes fechaPrefijo/fechaDesde mandaban
-        // por la columna cruda en esta rama.
-        if (!conds.every((c) => c.dart(p))) continue;
-        res.add({...p, 'id': r['id']});
-      } catch (_) {}
-    }
-    // Fallback: filas con alguna columna filtrada en NULL (escritura
-    // vieja o backfill incompleto). Disjunto de la consulta anterior
-    // por construcción (aquí alguna es NULL, allá ninguna lo es).
-    final nulos = await d.rawQuery(
-      'SELECT id, data FROM pagos WHERE '
-      '${conds.map((c) => '${c.columna} IS NULL').join(' OR ')}',
-    );
-    // v1.3.4 (Argón, luz roja condicional): anti-duplicados. Aunque el
-    // fallback es disjunto por construcción, en SQLite con escrituras
-    // concurrentes de pulls no se asume disyunción pura sin un Set vistos.
-    final vistos = res.map((p) => p['id']).toSet();
-    for (final r in nulos) {
-      if (vistos.contains(r['id'])) continue;
-      try {
-        final p = jsonDecode(r['data'] as String) as Map<String, dynamic>;
-        if (conds.every((c) => c.dart(p))) {
-          res.add({...p, 'id': r['id']});
-          vistos.add(r['id']);
-        }
-      } catch (_) {}
-    }
-    return res;
   }
 
   /// 1.23 (v61, P1): ventas de servicios filtradas por las
@@ -8001,42 +8029,15 @@ class LocalDb {
     // Sin filtros no hay nada que indexar: full scan como antes.
     if (conds.isEmpty) return allMirror('servicio_ventas');
 
-    final d = await db;
-    final res = <Map<String, dynamic>>[];
-    final rows = await d.rawQuery(
-      'SELECT id, data FROM servicio_ventas WHERE '
-      '${conds.map((c) => c.sql).join(' AND ')}',
-      [for (final c in conds) ...c.args],
+    // A2-10·B: bucle compartido (_correrPorFiltro).
+    return _correrPorFiltro(
+      'servicio_ventas',
+      [
+        for (final c in conds)
+          (sql: c.sql, args: c.args, sqlNulo: c.sqlNulo, dart: c.dart),
+      ],
+      finoEnPrincipal: false,
     );
-    for (final r in rows) {
-      try {
-        res.add({
-          ...jsonDecode(r['data'] as String) as Map<String, dynamic>,
-          'id': r['id'],
-        });
-      } catch (_) {}
-    }
-    // Fallback: filas con alguna columna de las filtradas en
-    // NULL. Disjunto de la consulta principal por construcción
-    // (aquí alguna es NULL, allá la condición SQL se cumple con
-    // las columnas pobladas); aun así, Set de vistos por la
-    // misma cautela que pagosPorFiltro.
-    final nulos = await d.rawQuery(
-      'SELECT id, data FROM servicio_ventas WHERE '
-      '${conds.map((c) => c.sqlNulo).join(' OR ')}',
-    );
-    final vistos = res.map((p) => p['id']).toSet();
-    for (final r in nulos) {
-      if (vistos.contains(r['id'])) continue;
-      try {
-        final p = jsonDecode(r['data'] as String) as Map<String, dynamic>;
-        if (conds.every((c) => c.dart(p))) {
-          res.add({...p, 'id': r['id']});
-          vistos.add(r['id']);
-        }
-      } catch (_) {}
-    }
-    return res;
   }
 
   /// 1.23 (v61, P1): ventas de suplementos filtradas por las
@@ -8095,39 +8096,15 @@ class LocalDb {
     // Sin filtros no hay nada que indexar: full scan como antes.
     if (conds.isEmpty) return allMirror('ventas_suplementos');
 
-    final d = await db;
-    final res = <Map<String, dynamic>>[];
-    final rows = await d.rawQuery(
-      'SELECT id, data FROM ventas_suplementos WHERE '
-      '${conds.map((c) => c.sql).join(' AND ')}',
-      [for (final c in conds) ...c.args],
+    // A2-10·B: bucle compartido (_correrPorFiltro).
+    return _correrPorFiltro(
+      'ventas_suplementos',
+      [
+        for (final c in conds)
+          (sql: c.sql, args: c.args, sqlNulo: c.sqlNulo, dart: c.dart),
+      ],
+      finoEnPrincipal: false,
     );
-    for (final r in rows) {
-      try {
-        res.add({
-          ...jsonDecode(r['data'] as String) as Map<String, dynamic>,
-          'id': r['id'],
-        });
-      } catch (_) {}
-    }
-    // Fallback: filas con alguna columna de las filtradas en
-    // NULL, con Set de vistos como en pagosPorFiltro.
-    final nulos = await d.rawQuery(
-      'SELECT id, data FROM ventas_suplementos WHERE '
-      '${conds.map((c) => c.sqlNulo).join(' OR ')}',
-    );
-    final vistos = res.map((p) => p['id']).toSet();
-    for (final r in nulos) {
-      if (vistos.contains(r['id'])) continue;
-      try {
-        final p = jsonDecode(r['data'] as String) as Map<String, dynamic>;
-        if (conds.every((c) => c.dart(p))) {
-          res.add({...p, 'id': r['id']});
-          vistos.add(r['id']);
-        }
-      } catch (_) {}
-    }
-    return res;
   }
 
   /// v1.3.4 (ítem 2): pagos de un mes ('YYYY-MM') usando la columna
