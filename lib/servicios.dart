@@ -1594,11 +1594,24 @@ Future<({int saldo, double cpp})> stockAguaLocal(
         if ((_payloadDeOp(op)['venta_id'] as num?)?.toInt() != null)
           (_payloadDeOp(op)['venta_id'] as num).toInt(),
   };
-  final ventas = idsReversos.isEmpty
+  var ventas = idsReversos.isEmpty
       ? const <Map<String, dynamic>>[]
       : await LocalDb.instance.mirrorPorIds(
           'servicio_ventas', idsReversos.toList(),
           txn: txn);
+  // 1.49 DIN2-4-19 (b): también las filas REVERSO ya espejadas
+  // de esas ventas (reverso_de = id de la original). Sin ellas,
+  // reversosAguaYa nacía vacío en esta ruta y un reverso ya
+  // espejado con su op aún en cola devolvía el agua DOS veces.
+  if (idsReversos.isNotEmpty) {
+    final conReversos = [...ventas];
+    for (final id in idsReversos) {
+      conReversos.addAll(await LocalDb.instance.mirrorPorCampo(
+          'servicio_ventas', 'reverso_de', id,
+          txn: txn));
+    }
+    ventas = conReversos;
+  }
   return aguaDesde(
     movimientosEspejo: movs,
     opsPendientes: ops,
