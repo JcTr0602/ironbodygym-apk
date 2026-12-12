@@ -426,6 +426,28 @@ class _ConfirmacionOperacionScreenState
   Future<void> _deshacerFlujo() async {
     final uuid = widget.opUuid;
     if (uuid == null) return;
+    // DIN2-5-05 (1.49): la ventana se RE-JUZGA aquí dentro.
+    // Hasta esta pieza el flujo solo revalidaba el estado
+    // de la op: con una BD lenta el temporizador aún no
+    // había arrancado (arranca tras la lectura asíncrona) y
+    // se podía deshacer fuera de los 15 s con la ventana
+    // «viva» solo en la UI. Vencida la ventana, no se borra:
+    // la retención real de la op es la segunda barrera,
+    // esta es la de la pantalla.
+    if (_vencida || _segundos <= 0) {
+      _timer?.cancel();
+      if (!mounted) return;
+      setState(() {
+        _puedeDeshacer = false;
+        _vencida = true;
+      });
+      mostrarSnack(
+          context,
+          'La ventana para deshacer venció: el cobro sigue '
+          'su curso y cualquier corrección es del dueño.',
+          significado: SignificadoChip.alerta);
+      return;
+    }
     final estado = await _estadoOp();
     if (!mounted) return;
     if (estado == 'desconocido') {
