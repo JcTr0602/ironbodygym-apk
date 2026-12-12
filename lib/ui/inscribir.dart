@@ -149,6 +149,11 @@ class _InscribirScreenState extends State<InscribirScreen> {
         '${sel.year}-${dos(sel.month)}-${dos(sel.day)}');
   }
   File? _foto;
+
+  // 1.50 (A6d-26): true mientras encolarFoto copia la foto
+  // a la cola — en esa ventana ni dispose ni «Quitar foto»
+  // pueden borrar el original.
+  bool _fotoEncolandose = false;
   bool _guardando = false;
   // 1.36 H-B2 (136-696): el spinner del botón solo tras
   // CONFIRMAR (tras el diálogo de resumen): _guardando es
@@ -417,11 +422,35 @@ class _InscribirScreenState extends State<InscribirScreen> {
     // borrado, cada inscripción con foto dejaba el original
     // del picker ocupando espacio para siempre.
     final foto = _foto;
-    if (foto != null) {
+    // 1.50 (A6d-26): si encolarFoto aún está copiando la
+    // foto a la cola, el borrado se DIFIERE (no se ejecuta):
+    // borrar el original a mitad de copia dejaba la
+    // inscripción sin foto. El archivo del selector es
+    // temporal del sistema y lo recoge su propia limpieza.
+    if (foto != null && !_fotoEncolandose) {
       // Borrado en segundo plano: dispose no puede esperar.
       foto.delete().catchError((_) => foto);
     }
     super.dispose();
+  }
+
+  /// 1.50 (A6d-26): encolarFoto marcando la ventana de
+  /// copia — mientras corre, el original no se borra
+  /// (dispose y «Quitar foto» lo respetan); la bandera se
+  /// libera en finally, haya ido bien o mal.
+  Future<void> _encolarFotoSegura({
+    required String opUuid,
+    required String rutaOriginal,
+  }) async {
+    _fotoEncolandose = true;
+    try {
+      await FotosColaService.instance.encolarFoto(
+        opUuid: opUuid,
+        rutaOriginal: rutaOriginal,
+      );
+    } finally {
+      _fotoEncolandose = false;
+    }
   }
 
   Future<void> _tomarFoto(ImageSource origen) async {
@@ -972,7 +1001,7 @@ class _InscribirScreenState extends State<InscribirScreen> {
           );
         }
         if (_foto?.path != null) {
-          await FotosColaService.instance.encolarFoto(
+          await _encolarFotoSegura(
             opUuid: opUuidCasa,
             rutaOriginal: _foto!.path,
           );
@@ -1174,7 +1203,7 @@ class _InscribirScreenState extends State<InscribirScreen> {
       }
       if (fotoPath != null) {
         // v1.2.9: usar la cola persistente (no fotos_pendientes).
-        await FotosColaService.instance.encolarFoto(
+        await _encolarFotoSegura(
           opUuid: opUuid,
           rutaOriginal: fotoPath,
         );
@@ -2160,7 +2189,14 @@ class _InscribirScreenState extends State<InscribirScreen> {
                             // en segundo plano (antes solo se
                             // soltaba la referencia y el
                             // original quedaba huérfano).
-                            onPressed: () {
+                            // 1.50 (A6d-26): durante el
+                            // guardado el botón se deshabilita
+                            // — quitar la foto a mitad de
+                            // encolarFoto dejaba la op sin
+                            // su archivo.
+                            onPressed: _guardando
+                                ? null
+                                : () {
                               final descartada = _foto;
                               setState(() => _foto = null);
                               if (descartada != null) {
