@@ -2773,8 +2773,14 @@ class SyncEngine {
       // cliente_congelaciones): su atasco existía en la meta
       // pero ninguna superficie lo nombraba.
       final tablas = tablasEspejoActivasParaRol(_esAdminSeguro);
+      // 1.49 (A1-01·a): las metas wm_sinverificar_* se leen en
+      // UNA consulta por prefijo (metasValoresConPrefijo), no
+      // una por tabla: el orden de recorrido y la primera
+      // tabla con atasco que se devuelve son los mismos.
+      final sinVerificar =
+          await _db.metasValoresConPrefijo('wm_sinverificar_');
       for (final t in tablas) {
-        final v = await _db.getMeta('wm_sinverificar_$t');
+        final v = sinVerificar['wm_sinverificar_$t'];
         if (v == null || v.isEmpty) continue;
         int? seq;
         var filas = 0;
@@ -3629,17 +3635,19 @@ class SyncEngine {
   /// Tolerante: ante cualquier fallo de lectura, no bloquea.
   Future<bool> _hayTablaCaidaPersistente() async {
     try {
+      // 1.49 (A1-01·a): las banderas y los contadores de ciclos
+      // wm_* se leen en UNA consulta por prefijo en vez de
+      // hasta 3 getMeta por tabla; las decisiones (qué tabla
+      // cuenta como caída persistente) no cambian.
+      final metasWm = await _db.metasValoresConPrefijo('wm_');
       for (final t in tablasEspejoActivasParaRol(_esAdminSeguro)) {
-        final aus = await _db.getMeta('wm_${t}_ausente') == '1';
-        final sin = await _db.getMeta('wm_${t}_sin_permiso') == '1';
+        final aus = metasWm['wm_${t}_ausente'] == '1';
+        final sin = metasWm['wm_${t}_sin_permiso'] == '1';
         if (!aus && !sin) continue;
         final ciclos = aus
-            ? int.tryParse(
-                    await _db.getMeta('wm_${t}_ausente_ciclos') ?? '') ??
-                0
-            : int.tryParse(await _db
-                        .getMeta('wm_${t}_sin_permiso_ciclos') ??
-                    '') ??
+            ? int.tryParse(metasWm['wm_${t}_ausente_ciclos'] ?? '') ?? 0
+            : int.tryParse(
+                    metasWm['wm_${t}_sin_permiso_ciclos'] ?? '') ??
                 0;
         if (ciclos < 3) continue;
         final wm = await _db.getWatermarkTabla(t);
