@@ -425,17 +425,9 @@ class _RepositorioCacheActividad {
   static const String _claveIndice = 'fb23_indice';
   static const String _prefijo = ActividadClienteService._prefijo;
 
-  Future<List<int>> leerIndice() async {
-    final crudo = await _db.getMeta(_claveIndice);
-    if (crudo == null || crudo.isEmpty) return const [];
-    try {
-      final dec = jsonDecode(crudo);
-      if (dec is List) {
-        return [for (final e in dec) if (e is num) e.toInt()];
-      }
-    } catch (_) {}
-    return const [];
-  }
+  // 1.49 S-A3 (A3b-15): fuera leerIndice() — sin llamadores
+  // (grep en lib/ y test/: solo su definición); la vía viva es
+  // _leerIndiceEn(txn) desde guardarFoto (F1E-24).
 
   Future<List<int>> _leerIndiceEn(DatabaseExecutor txn) async {
     final crudo = await _db.getMeta(_claveIndice, txn: txn);
