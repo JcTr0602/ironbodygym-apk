@@ -432,6 +432,25 @@ class _AdelantosListaScreenState extends State<AdelantosListaScreen> {
   String? _errorCarga;
   List<Map<String, dynamic>> _filas = [];
   String _filtroMes = 'todos';
+  // 1.49 (A5d-10): los meses del selector y las filas
+  // visibles se calculan al cargar / al cambiar el filtro,
+  // no en cada build.
+  List<String> _mesesAdelantos = ['todos'];
+  List<Map<String, dynamic>> _visiblesAdelantos = [];
+
+  void _recalcularFiltroAdelantos() {
+    final meses = <String>{'todos'};
+    for (final f in _filas) {
+      meses.add('${f['mes_nomina'] ?? ''}');
+    }
+    meses.remove('');
+    _mesesAdelantos = meses.toList();
+    _visiblesAdelantos = _filtroMes == 'todos'
+        ? _filas
+        : _filas
+            .where((f) => '${f['mes_nomina']}' == _filtroMes)
+            .toList();
+  }
 
   @override
   void initState() {
@@ -487,6 +506,7 @@ class _AdelantosListaScreenState extends State<AdelantosListaScreen> {
       if (mounted) {
         setState(() {
           _filas = filas;
+          _recalcularFiltroAdelantos();
           _errorCarga = null;
           _cargando = false;
         });
@@ -510,16 +530,10 @@ class _AdelantosListaScreenState extends State<AdelantosListaScreen> {
           body: const Center(
               child: Text('Solo el dueño ve esta pantalla.')));
     }
-    final meses = <String>{'todos'};
-    for (final f in _filas) {
-      meses.add('${f['mes_nomina'] ?? ''}');
-    }
-    meses.remove('');
-    final visibles = _filtroMes == 'todos'
-        ? _filas
-        : _filas
-            .where((f) => '${f['mes_nomina']}' == _filtroMes)
-            .toList();
+    // A5d-10: meses y visibles precalculados (ver
+    // _recalcularFiltroAdelantos).
+    final meses = _mesesAdelantos;
+    final visibles = _visiblesAdelantos;
     return Scaffold(
       appBar: appBarIron(context, 'Adelantos'),
       body: _cargando
@@ -536,72 +550,86 @@ class _AdelantosListaScreenState extends State<AdelantosListaScreen> {
                     _cargar();
                   },
                 )
-          : ListView(
+          : ListView.builder(
               padding: const EdgeInsets.all(AppEspacio.lg),
-              children: [
-                const Text(
-                  // (1.36 H-B4 136-858) consecuencia, no jerga.
-                  'Solo lectura: aquí no se cambia nada. Si un '
-                  'adelanto supera lo que el entrenador ganó en el '
-                  'mes, el excedente se le descuenta el mes '
-                  'siguiente como deuda.',
-                  style: AppTexto.secundario,
-                ),
-                const SizedBox(height: 8),
-                SelectorIron<String>(
-                  valor: _filtroMes,
-                  tituloPanel: 'Mes',
-                  opciones: [
-                    for (final m in meses)
-                      OpcionSelector(
-                          m, m == 'todos' ? 'Todos los meses' : m)
-                  ],
-                  alCambiar: (v) =>
-                      setState(() => _filtroMes = v ?? 'todos'),
-                ),
-                const SizedBox(height: 8),
-                if (visibles.isEmpty)
+              // A5d-10: perezoso — las tarjetas de adelantos
+              // nacen al hacer scroll, no todas en el primer
+              // frame. Cabecera fija (ítems 0..3), filas y pie.
+              itemCount: visibles.isEmpty
+                  ? 5
+                  : visibles.length + 5,
+              itemBuilder: (context, i) {
+                if (i == 0) {
+                  return const Text(
+                    // (1.36 H-B4 136-858) consecuencia, no jerga.
+                    'Solo lectura: aquí no se cambia nada. Si un '
+                    'adelanto supera lo que el entrenador ganó en el '
+                    'mes, el excedente se le descuenta el mes '
+                    'siguiente como deuda.',
+                    style: AppTexto.secundario,
+                  );
+                }
+                if (i == 1) return const SizedBox(height: 8);
+                if (i == 2) {
+                  return SelectorIron<String>(
+                    valor: _filtroMes,
+                    tituloPanel: 'Mes',
+                    opciones: [
+                      for (final m in meses)
+                        OpcionSelector(
+                            m, m == 'todos' ? 'Todos los meses' : m)
+                    ],
+                    alCambiar: (v) => setState(() {
+                          _filtroMes = v ?? 'todos';
+                          _recalcularFiltroAdelantos();
+                        }),
+                  );
+                }
+                if (i == 3) return const SizedBox(height: 8);
+                if (visibles.isEmpty) {
                   // 1.25 T107: vacío con el estándar
                   // EstadoVacio (icono + explicación).
-                  const EstadoVacio(
+                  return const EstadoVacio(
                     icono: Icons.forward_rounded,
                     titulo: 'Sin adelantos en este filtro',
                     subtitulo:
                         'Cuando un entrenador reciba un adelanto '
                         'de su nómina, saldrá aquí.',
-                  )
-                else
-                  for (final f in visibles)
-                    Tarjeta(
-                      child: ListTile(
-                        contentPadding: EdgeInsets.zero,
-                        title: Text(
-                            '${f['entrenador_nombre'] ?? f['entrenador'] ?? '—'} · '
-                            // UI136-17: el formateador de la
-                            // casa (fmtMonto), como el resto
-                            // del archivo — no el crudo.
-                            '${fmtMonto((f['monto'] as num?)?.toDouble() ?? 0)} CUP',
-                            style: AppTexto.cuerpo),
-                        subtitle: Text(
-                            // SL-5 G07-5: fecha habanera con
-                            // fmtFecha, no el ISO crudo.
-                            '${fmtFecha('${f['fecha'] ?? ''}')} · mes nómina: '
-                            '${f['mes_nomina'] ?? ''}'
-                            '${f['pendiente'] == 1 ? ' · aún sin subir' : ''}'
-                            '${f['nota'] != null && '${f['nota']}'.isNotEmpty ? ' · ${f['nota']}' : ''}',
-                            style: AppTexto.secundario),
+                  );
+                }
+                if (i == visibles.length + 4) {
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      const SizedBox(height: 16),
+                      TextButton(
+                        onPressed: () => Navigator.push(
+                            context,
+                            RutaIron(
+                                builder: (_) => const NominaScreen())),
+                        child: const Text(
+                            'Registrar un adelanto nuevo (pantalla de Nómina)'),
                       ),
-                    ),
-                const SizedBox(height: 16),
-                TextButton(
-                  onPressed: () => Navigator.push(
-                      context,
-                      RutaIron(
-                          builder: (_) => const NominaScreen())),
-                  child: const Text(
-                      'Registrar un adelanto nuevo (pantalla de Nómina)'),
-                ),
-              ],
+                    ],
+                  );
+                }
+                final f = visibles[i - 4];
+                return Tarjeta(
+                  child: ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: Text(
+                        '${f['entrenador_nombre'] ?? f['entrenador'] ?? '—'} · '
+                        '${fmtMonto((f['monto'] as num?)?.toDouble() ?? 0)} CUP',
+                        style: AppTexto.cuerpo),
+                    subtitle: Text(
+                        '${fmtFecha('${f['fecha'] ?? ''}')} · mes nómina: '
+                        '${f['mes_nomina'] ?? ''}'
+                        '${f['pendiente'] == 1 ? ' · aún sin subir' : ''}'
+                        '${f['nota'] != null && '${f['nota']}'.isNotEmpty ? ' · ${f['nota']}' : ''}',
+                        style: AppTexto.secundario),
+                  ),
+                );
+              },
             ),
     );
   }
