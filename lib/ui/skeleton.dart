@@ -593,14 +593,34 @@ class SkeletonServicios extends StatelessWidget {
 class SkeletonNomina extends StatelessWidget {
   const SkeletonNomina({super.key});
 
+  /// 1.49 (A7e-12): la tarjeta de entrenador del
+  /// esqueleto, una sola vez — el build la repetía dos
+  /// veces línea a línea.
+  Widget _tarjetaEntrenador() {
+    return const Tarjeta(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SkeletonLinea(ancho: 130, alto: 18),
+          SizedBox(height: 10),
+          SkeletonLinea(ancho: 240, alto: 14),
+          SizedBox(height: 6),
+          SkeletonLinea(ancho: 200, alto: 14),
+          SizedBox(height: 10),
+          SkeletonLinea(ancho: 160, alto: 24),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return conPulsoEsqueleto(
       context,
       ListView(
       padding: const EdgeInsets.all(AppEspacio.lg),
-      children: const [
-        Tarjeta(
+      children: [
+        const Tarjeta(
           child: Row(
             children: [
               SkeletonLinea(ancho: 42, alto: 42),
@@ -618,40 +638,14 @@ class SkeletonNomina extends StatelessWidget {
             ],
           ),
         ),
-        SizedBox(height: AppEspacio.md),
-        SkeletonLinea(ancho: 150, alto: 20),
-        SizedBox(height: 6),
-        SkeletonLinea(ancho: 210, alto: 14),
-        SizedBox(height: AppEspacio.md),
-        Tarjeta(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              SkeletonLinea(ancho: 130, alto: 18),
-              SizedBox(height: 10),
-              SkeletonLinea(ancho: 240, alto: 14),
-              SizedBox(height: 6),
-              SkeletonLinea(ancho: 200, alto: 14),
-              SizedBox(height: 10),
-              SkeletonLinea(ancho: 160, alto: 24),
-            ],
-          ),
-        ),
-        SizedBox(height: AppEspacio.md),
-        Tarjeta(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              SkeletonLinea(ancho: 130, alto: 18),
-              SizedBox(height: 10),
-              SkeletonLinea(ancho: 240, alto: 14),
-              SizedBox(height: 6),
-              SkeletonLinea(ancho: 200, alto: 14),
-              SizedBox(height: 10),
-              SkeletonLinea(ancho: 160, alto: 24),
-            ],
-          ),
-        ),
+        const SizedBox(height: AppEspacio.md),
+        const SkeletonLinea(ancho: 150, alto: 20),
+        const SizedBox(height: 6),
+        const SkeletonLinea(ancho: 210, alto: 14),
+        const SizedBox(height: AppEspacio.md),
+        _tarjetaEntrenador(),
+        const SizedBox(height: AppEspacio.md),
+        _tarjetaEntrenador(),
       ],
     ));
   }
