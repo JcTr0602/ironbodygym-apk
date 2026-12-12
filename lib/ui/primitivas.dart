@@ -551,6 +551,8 @@ class _DeslizarConfirmarState extends State<DeslizarConfirmar>
   /// 1.41 (pieza 9c): la llave del carril para MEDIR su
   /// ancho tras el frame (ver el build).
   final _claveMedida = GlobalKey();
+  // 1.49 (A7e-04): una sola medición post-frame programada.
+  bool _medicionProgramada = false;
   double? _anchoCarril;
 
   /// El alto del carril (la medida de siempre).
@@ -585,7 +587,16 @@ class _DeslizarConfirmarState extends State<DeslizarConfirmar>
     // con la llave (el patrón de ScrollHorizontalConPista)
     // y se vuelve a medir al empezar cada arrastre; el
     // primer frame estima con el ancho de la pantalla.
-    WidgetsBinding.instance.addPostFrameCallback((_) => _medir());
+    // 1.49 (A7e-04): la medición tras el frame se
+    // programa UNA vez por ciclo — antes cada rebuild
+    // apilaba otro callback idéntico.
+    if (!_medicionProgramada) {
+      _medicionProgramada = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        _medicionProgramada = false;
+        _medir();
+      });
+    }
     final ancho =
         _anchoCarril ?? (MediaQuery.sizeOf(context).width - 32);
     final recorrido = (ancho - alto).clamp(1.0, double.infinity);
@@ -1345,11 +1356,19 @@ class _ScrollHorizontalConPistaState
     }
   }
 
+  // 1.49 (A7e-04): un solo recálculo programado por ciclo.
+  bool _recalculoProgramado = false;
+
   @override
   Widget build(BuildContext context) {
     // Tras el primer frame se sabe si el contenido desborda.
-    WidgetsBinding.instance
-        .addPostFrameCallback((_) => _recalcular());
+    if (!_recalculoProgramado) {
+      _recalculoProgramado = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        _recalculoProgramado = false;
+        _recalcular();
+      });
+    }
     return Stack(
       children: [
         SingleChildScrollView(
