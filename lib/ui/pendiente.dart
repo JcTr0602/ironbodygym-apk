@@ -876,7 +876,34 @@ class _PendienteScreenState extends State<PendienteScreen> {
       ),
     );
     if (ok != true || !mounted) return;
-    if (_confirmando) return;
+    // 1.50 (A5d-21): revalidación H11 TRAS congelar y tras
+    // el diálogo — si un adelanto NUEVO apareció entre la
+    // guarda inicial y este momento, no está en el total
+    // que el dueño confirmó en pantalla: se aborta y se
+    // recarga, no se salda fuera de la foto confirmada
+    // (P-GES-20 congeló los ids pero no revalidaba).
+    if (tidPrevio != null) {
+      final adelantosAhora =
+          (await idsPendientesEntrega(trainerId: tidPrevio))
+              .adelantos
+              .toSet();
+      final congeladosSet = adelantosCongelados.toSet();
+      if (adelantosAhora.difference(congeladosSet).isNotEmpty) {
+        if (!mounted) return;
+        mostrarSnack(context,
+            'Apareció un adelanto nuevo de $nombre mientras '
+            'confirmabas: no se confirmó nada para no saldar '
+            'fuera del total que viste. Recargué la lista.',
+            significado: SignificadoChip.alerta);
+        await _cargar();
+        return;
+      }
+    }
+    // A5d-19: la antigua comprobación `if (_confirmando)
+    // return;` tras el diálogo desaparece: la guarda la
+    // posee la envoltura desde la entrada (con la guarda
+    // tomada al entrar, este check abortaría TODA
+    // confirmación).
     // Gemini: UIDs compuestos para evitar colisión de IDs.
     final uids = dia.pagos.map((p) => p.uid).toSet();
     // Optimistic UI: quitar de la lista al instante.
