@@ -123,7 +123,11 @@ Future<bool> cancelarMedicionPendienteSiExiste(
 Future<List<Map<String, dynamic>>> medicionesClienteLocal(
     int clienteId) async {
   final db = LocalDb.instance;
-  final espejo = await db.allMirror('cliente_mediciones');
+  // 1.49 S-A3 (A3b-09): precorte del espejo por cliente_id en
+  // SQL (la fila ya expone el campo en su JSON); el filtro fino
+  // de abajo se conserva idéntico.
+  final espejo =
+      await db.mirrorPorCampoEntero('cliente_mediciones', 'cliente_id', clienteId);
   final porId = <String, Map<String, dynamic>>{};
   for (final r in espejo) {
     if ((r['cliente_id'] as num?)?.toInt() != clienteId) continue;

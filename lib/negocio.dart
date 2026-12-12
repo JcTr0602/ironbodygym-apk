@@ -31,15 +31,25 @@ import 'turnos_resolucion.dart';
 /// número. S1 (servicios.dart) ya lo usa en vez de su 10 a mano.
 const int kUmbralStockPomosAgua = 10;
 
-String _norm(String s) {
-  var n = s.toLowerCase().trim();
-  const conTilde = 'áéíóúüñ';
-  const sinTilde = 'aeiouun';
-  for (var i = 0; i < conTilde.length; i++) {
-    n = n.replaceAll(conTilde[i], sinTilde[i]);
-  }
-  return n;
-}
+final _reTildesNorm = RegExp('[áéíóúüñ]');
+const _sinTildeNorm = {
+  'á': 'a',
+  'é': 'e',
+  'í': 'i',
+  'ó': 'o',
+  'ú': 'u',
+  'ü': 'u',
+  'ñ': 'n',
+};
+
+/// 1.49 S-A3 (A3a-01): una sola pasada con [replaceAllMapped]
+/// en vez de un `replaceAll` por carácter (7 recorridos y 7
+/// cadenas intermedias por nombre, y esto se invoca por
+/// comparación al ordenar). Mismos operandos y mismo resultado.
+String _norm(String s) => s
+    .toLowerCase()
+    .trim()
+    .replaceAllMapped(_reTildesNorm, (m) => _sinTildeNorm[m[0]]!);
 
 /// Orden alfabético de personas/productos para TODAS las listas
 /// (v1.4.3): comparar el nombre CRUDO con compareTo manda las
@@ -384,12 +394,16 @@ List<int> _typoFallbackAislado(Map<String, dynamic> args) {
         if (palabras.any((p) => p.startsWith(t))) score += 2;
         continue;
       }
+      final umbral = t.length >= 6 ? 2 : (t.length >= 4 ? 1 : 0);
       var mejor = 999;
       for (final p in palabras) {
+        // A3a-09: la distancia nunca baja de la diferencia de
+        // longitudes: si ya supera el umbral, ni se calcula
+        // (el veredicto de la palabra no cambia).
+        if ((t.length - p.length).abs() > umbral) continue;
         final d = _levenshtein(t, p);
         if (d < mejor) mejor = d;
       }
-      final umbral = t.length >= 6 ? 2 : (t.length >= 4 ? 1 : 0);
       if (mejor <= umbral) {
         score += 1;
         continue;
@@ -414,19 +428,25 @@ int _levenshtein(String a, String b) {
   if (a == b) return 0;
   if (a.isEmpty) return b.length;
   if (b.isEmpty) return a.length;
-  // Solo necesitamos la fila anterior.
+  // Solo necesitamos la fila anterior. 1.49 S-A3 (A3a-09):
+  // filas preasignadas y mínimo sin lista temporal por celda
+  // (antes: una lista + un reduce por celda). Mismo resultado.
   var prev = List<int>.generate(b.length + 1, (i) => i);
+  var curr = List<int>.filled(b.length + 1, 0);
   for (var i = 1; i <= a.length; i++) {
-    var curr = <int>[i];
+    curr[0] = i;
     for (var j = 1; j <= b.length; j++) {
       final costo = a[i - 1] == b[j - 1] ? 0 : 1;
-      curr.add([
-        prev[j] + 1, // borrado
-        curr[j - 1] + 1, // inserción
-        prev[j - 1] + costo, // sustitución
-      ].reduce((x, y) => x < y ? x : y));
+      var m = prev[j] + 1; // borrado
+      final ins = curr[j - 1] + 1; // inserción
+      if (ins < m) m = ins;
+      final sub = prev[j - 1] + costo; // sustitución
+      if (sub < m) m = sub;
+      curr[j] = m;
     }
+    final tmp = prev;
     prev = curr;
+    curr = tmp;
   }
   return prev[b.length];
 }
@@ -470,10 +490,16 @@ Future<List<Map<String, dynamic>>> clientesAlDiaPestana(
   // foto del padrón que las demás pestañas de Listas.
   final rows = activosPre ?? await _activos();
   final alDia = await clientesAlDia(activosPre: rows);
+  // A3a-05: la foto de pausas se lee UNA vez y se comparte
+  // con los lectores hermanos (antes: una consulta por lector
+  // más la propia de abajo).
+  final congelados = await _congeladosEnCurso();
   final excluidos = <int>{
-    for (final c in await vencenHoy(activosPre: rows))
+    for (final c in await vencenHoy(
+        activosPre: rows, congeladosPre: congelados))
       if (c['id'] != null) (c['id'] as num).toInt(),
-    for (final c in await porVencer(dias: 3, activosPre: rows))
+    for (final c in await porVencer(
+        dias: 3, activosPre: rows, congeladosPre: congelados))
       if (c['id'] != null) (c['id'] as num).toInt(),
   };
   // 1.39 (G1-02, nº73 del consolidado): las cuentas de prueba
@@ -486,7 +512,6 @@ Future<List<Map<String, dynamic>>> clientesAlDiaPestana(
           !esClienteDePrueba(c) &&
           !excluidos.contains((c['id'] as num?)?.toInt()))
       .toList();
-  final congelados = await _congeladosEnCurso();
   if (congelados.isEmpty) return base;
   final idsBase = {
     for (final c in base) (c['id'] as num?)?.toInt(),
@@ -534,9 +559,22 @@ int conteoPastillaVencimientos({
 /// fórmula única es [conteoPastillaVencimientos]).
 Future<int> conteoInsigniaVencimientosDatos() async {
   final activos = await clientesActivos();
-  final hoy = await vencenHoy(activosPre: activos);
-  final m30 = await atrasados(masDe30: false, activosPre: activos);
-  final p30 = await atrasados(masDe30: true, activosPre: activos);
+  // A3a-05: una sola foto de pausas para los tres lectores y
+  // sin sorts internos: aquí solo se CUENTA (el orden de las
+  // listas no entra en conteoPastillaVencimientos).
+  final congelados = await _congeladosEnCurso();
+  final hoy = await vencenHoy(
+      activosPre: activos, congeladosPre: congelados, ordenar: false);
+  final m30 = await atrasados(
+      masDe30: false,
+      activosPre: activos,
+      congeladosPre: congelados,
+      ordenar: false);
+  final p30 = await atrasados(
+      masDe30: true,
+      activosPre: activos,
+      congeladosPre: congelados,
+      ordenar: false);
   final avisados = await LocalDb.instance.avisadosVigentesConFecha();
   return conteoPastillaVencimientos(
     vencenHoyLista: hoy,
@@ -575,10 +613,16 @@ bool _enPausa(Map<String, dynamic> c, Set<int> congelados) =>
 /// «Vencen hoy» de la principal y una cuenta del entorno de
 /// prueba vencida hoy no es un vencimiento real que contar.
 Future<List<Map<String, dynamic>>> vencenHoy(
-    {List<Map<String, dynamic>>? activosPre}) async {
+    {List<Map<String, dynamic>>? activosPre,
+    Set<int>? congeladosPre,
+    bool ordenar = true}) async {
   final hoy = _hoyIso();
   final rows = activosPre ?? await _activos();
-  final congelados = await _congeladosEnCurso();
+  // 1.49 S-A3 (A3a-05): [congeladosPre] comparte la foto de
+  // pausas entre lectores hermanos y [ordenar] permite a un
+  // llamador que solo CUENTA saltarse el sort. Por defecto,
+  // comportamiento idéntico al histórico.
+  final congelados = congeladosPre ?? await _congeladosEnCurso();
   final res = rows
       .where((c) =>
           !esCuentaCasa(c) &&
@@ -586,7 +630,7 @@ Future<List<Map<String, dynamic>>> vencenHoy(
           !_enPausa(c, congelados) &&
           (c['pagado_hasta'] as String?) == hoy)
       .toList();
-  res.sort(compararPorNombre);
+  if (ordenar) res.sort(compararPorNombre);
   return res;
 }
 
@@ -594,11 +638,13 @@ Future<List<Map<String, dynamic>>> vencenHoy(
 /// masDe30=true -> más de 30 días.
 Future<List<Map<String, dynamic>>> atrasados(
     {required bool masDe30,
-    List<Map<String, dynamic>>? activosPre}) async {
+    List<Map<String, dynamic>>? activosPre,
+    Set<int>? congeladosPre,
+    bool ordenar = true}) async {
   final hoy = _hoyIso();
   final limite = _hace(30);
   final rows = activosPre ?? await _activos();
-  final congelados = await _congeladosEnCurso();
+  final congelados = congeladosPre ?? await _congeladosEnCurso();
   List<Map<String, dynamic>> res;
   // v1.7.0: la Cuenta a la Casa queda FUERA de atrasados en ambas
   // ramas (su pagado_hasta puede ser NULL o viejo sin que deba
@@ -628,8 +674,10 @@ Future<List<Map<String, dynamic>>> atrasados(
           (ph.compareTo(hoy) < 0 && ph.compareTo(limite) >= 0);
     }).toList();
   }
-  res.sort((a, b) =>
-      ('${a['pagado_hasta']}'.compareTo('${b['pagado_hasta']}')));
+  if (ordenar) {
+    res.sort((a, b) =>
+        ('${a['pagado_hasta']}'.compareTo('${b['pagado_hasta']}')));
+  }
   return res;
 }
 
@@ -1178,23 +1226,47 @@ String tiempoRelativo(String? iso) {
 String fmtMontoConMoneda(dynamic m, String moneda) =>
     '${fmtMonto(m)}\u00A0$moneda';
 
-String fmtMonto(dynamic m) {
-  if (m == null) return '—';
-  // Mini Terra (MEDIO): aceptar texto numérico en vez de reventar
-  // con TypeError; lo no numérico cae al marcador '—'.
+/// 1.49 S-A3 (A3a-12): descomposición en centavos COMPARTIDA
+/// por [fmtMonto] y [fmtMontoEditable] (antes duplicada en
+/// ambas): (signo, entero, decimales) o null si la entrada no
+/// es un número finito. Cada función conserva SU marcador de
+/// inválido ('—' al pintar, '' en el campo editable).
+({String signo, int entero, int dec})? _partesCentavos(dynamic m) {
   final num? entrada =
       m is num ? m : (m is String ? num.tryParse(m.trim()) : null);
-  if (entrada == null) return '—';
+  if (entrada == null) return null;
   final v = entrada.toDouble();
-  if (v.isNaN || v.isInfinite) return '—';
+  if (v.isNaN || v.isInfinite) return null;
   // Auditoría 1.21 B-15: componer el texto desde los CENTAVOS
   // enteros en vez de volver a double — (2.675 * 100).round()/100
   // daba 2.67 por el artefacto binario de 2.675.
   final centavos = (v * 100).round();
-  final signo = centavos < 0 ? '-' : '';
-  final absC = centavos.abs();
-  final entero = absC ~/ 100;
-  final dec = absC % 100;
+  return (
+    signo: centavos < 0 ? '-' : '',
+    entero: centavos.abs() ~/ 100,
+    dec: centavos.abs() % 100,
+  );
+}
+
+/// Decimales cortos de la casa: dos dígitos sin ceros finales
+/// ('50' → '5', '05' → '05', '33' → '33'). Compartido A3a-12.
+String _decimalesCortos(int dec) {
+  var decS = dec.toString().padLeft(2, '0');
+  while (decS.endsWith('0')) {
+    decS = decS.substring(0, decS.length - 1);
+  }
+  return decS;
+}
+
+String fmtMonto(dynamic m) {
+  if (m == null) return '—';
+  // Mini Terra (MEDIO): aceptar texto numérico en vez de reventar
+  // con TypeError; lo no numérico cae al marcador '—'.
+  final partes = _partesCentavos(m);
+  if (partes == null) return '—';
+  final signo = partes.signo;
+  final entero = partes.entero;
+  final dec = partes.dec;
   // 1.39 G-E-01: formato de la casa — miles agrupados de 3 en 3
   // con '.' y decimales con ',': 20800 → «20.800»,
   // 1133.33 → «1.133,33», 100.5 → «100,5».
@@ -1206,11 +1278,7 @@ String fmtMonto(dynamic m) {
   }
   final enteroFmt = buf.toString();
   if (dec == 0) return '$signo$enteroFmt';
-  var decS = dec.toString().padLeft(2, '0');
-  while (decS.endsWith('0')) {
-    decS = decS.substring(0, decS.length - 1);
-  }
-  return '$signo$enteroFmt,$decS';
+  return '$signo$enteroFmt,${_decimalesCortos(dec)}';
 }
 
 /// 1.39 (Argón M2-01): el monto CRUDO para precargar un
@@ -1221,22 +1289,13 @@ String fmtMonto(dynamic m) {
 /// convertía 2.000 CUP en 2.0 al editar un pago sin tocar
 /// el monto: corrupción de dinero cazada por Argón.
 String fmtMontoEditable(dynamic m) {
-  final num? entrada =
-      m is num ? m : (m is String ? num.tryParse(m.trim()) : null);
-  if (entrada == null) return '';
-  final v = entrada.toDouble();
-  if (v.isNaN || v.isInfinite) return '';
-  final centavos = (v * 100).round();
-  final signo = centavos < 0 ? '-' : '';
-  final absC = centavos.abs();
-  final entero = absC ~/ 100;
-  final dec = absC % 100;
-  if (dec == 0) return '$signo$entero';
-  var decS = dec.toString().padLeft(2, '0');
-  while (decS.endsWith('0')) {
-    decS = decS.substring(0, decS.length - 1);
-  }
-  return '$signo$entero,$decS';
+  // A3a-12: misma descomposición en centavos que fmtMonto
+  // (_partesCentavos); aquí el inválido es '' y no se agrupan
+  // miles (el texto debe re-parsearse, M2-01).
+  final partes = _partesCentavos(m);
+  if (partes == null) return '';
+  if (partes.dec == 0) return '${partes.signo}${partes.entero}';
+  return '${partes.signo}${partes.entero},${_decimalesCortos(partes.dec)}';
 }
 
 /// 1.39 (Argón M2-10): los pagos de un cliente con la
@@ -1702,11 +1761,9 @@ double totalVentaCup(Map<String, dynamic> v) {
   // totales mientras Historial y Cuentas por cobrar la contaban
   // como CUP: tres cifras distintas para la misma venta.
   if (LocalDb.monedaDe(v) != 'CUP') return 0;
-  final total = (v['total'] as num?)?.toDouble();
-  if (total != null) return total;
-  final precio = (v['precio'] as num?)?.toDouble() ?? 0;
-  final cant = (v['cantidad'] as num?)?.toInt() ?? 0;
-  return precio * cant;
+  // A3a-12: el núcleo sin filtro ya vive en
+  // totalVentaRegistrado; la gemela solo pone su moneda.
+  return totalVentaRegistrado(v);
 }
 
 /// Total REGISTRADO de una venta de suplemento, en su propia
@@ -1841,11 +1898,8 @@ bool esVentaSuplementoTransferencia(Map<String, dynamic> v) =>
 double totalVentaUsd(Map<String, dynamic> v) {
   // D2-09: normalizada (ver totalVentaCup).
   if (LocalDb.monedaDe(v) != 'USD') return 0;
-  final total = (v['total'] as num?)?.toDouble();
-  if (total != null) return total;
-  final precio = (v['precio'] as num?)?.toDouble() ?? 0;
-  final cant = (v['cantidad'] as num?)?.toInt() ?? 0;
-  return precio * cant;
+  // A3a-12: mismo núcleo compartido que la gemela CUP.
+  return totalVentaRegistrado(v);
 }
 
 /// Ventas de suplementos en USD del espejo local.
@@ -3870,7 +3924,10 @@ Future<List<Map<String, dynamic>>> entrenadoresConPendiente() async {
       nombresSupl.putIfAbsent(tid, () => n);
     }
   }
-  final nombresServ = <int, String>{};
+  // 1.49 S-A3 (A3a-15): fuera el mapa nombresServ — se
+  // declaraba y se leía como respaldo, pero su bucle nunca
+  // insertaba (F1A-14 lo prohibió): siempre vacío, el
+  // respaldo nunca resolvía nada.
   for (final v in await LocalDb.instance.allMirror('servicio_ventas')) {
     // 1.15 (Panel A1): el responsable del efectivo, no quien registró.
     final tid =
@@ -3900,8 +3957,7 @@ Future<List<Map<String, dynamic>>> entrenadoresConPendiente() async {
     final nombre = canonPend[tid] ??
         nombresPago[tid] ??
         nombresDiarios[tid] ??
-        nombresSupl[tid] ??
-        nombresServ[tid];
+        nombresSupl[tid];
     final pend = await pendienteArqueo(tid);
     await acumular(tid, nombre, pend.cup, pend.usd);
   }
@@ -3954,7 +4010,11 @@ Future<List<Map<String, dynamic>>> liquidacionesDeEntrenador(
 /// guarda vive en el servicio (todas las vías pasan por aquí) y
 /// escanea la cola, que es la foto que importa: una liquidación
 /// ya sincronizada sale en el espejo y su pendiente ya bajó.
-Future<bool> liquidacionEnCola(
+/// 1.49 S-A3 (A3a-14): el escaneo de la cola en busca de la
+/// liquidación de (entrenador, moneda) vive en UN sitio;
+/// [liquidacionEnCola] y [uuidLiquidacionEnCola] eran el
+/// mismo bucle con dos salidas.
+Future<Map<String, dynamic>?> _liquidacionEnColaOp(
     int entrenadorTelegramId, String moneda) async {
   final monedaNorm = moneda.trim().toUpperCase();
   for (final op in await LocalDb.instance.pendingOpsLectura()) {
@@ -3966,11 +4026,15 @@ Future<bool> liquidacionEnCola(
         continue;
       }
       final m = '${p['moneda'] ?? 'CUP'}'.trim().toUpperCase();
-      if (m == monedaNorm) return true;
+      if (m == monedaNorm) return op;
     } catch (_) {}
   }
-  return false;
+  return null;
 }
+
+Future<bool> liquidacionEnCola(
+        int entrenadorTelegramId, String moneda) async =>
+    await _liquidacionEnColaOp(entrenadorTelegramId, moneda) != null;
 
 /// Crea una liquidación de caja (solo dueño). Encola la op `liquidar_caja`
 /// con UUID idempotente y dispara el push en segundo plano.
@@ -4216,20 +4280,9 @@ Future<bool> deshacerLiquidacion(String opUuid) async {
 /// Deshacer y el sello «Liquidado» mientras la op no sube.
 Future<String?> uuidLiquidacionEnCola(
     int entrenadorTelegramId, String moneda) async {
-  final monedaNorm = moneda.trim().toUpperCase();
-  for (final op in await LocalDb.instance.pendingOpsLectura()) {
-    if ('${op['tipo']}' != 'liquidar_caja') continue;
-    try {
-      final p = jsonDecode(op['payload'] as String) as Map<String, dynamic>;
-      if (LocalDb.normalizarTelegramId(p['entrenador_telegram_id']) !=
-          entrenadorTelegramId) {
-        continue;
-      }
-      final m = '${p['moneda'] ?? 'CUP'}'.trim().toUpperCase();
-      if (m == monedaNorm) return '${op['op_uuid']}';
-    } catch (_) {}
-  }
-  return null;
+  // A3a-14: delega en el escaneo único _liquidacionEnColaOp.
+  final op = await _liquidacionEnColaOp(entrenadorTelegramId, moneda);
+  return op == null ? null : '${op['op_uuid']}';
 }
 
 /// (M2-BC B1) Texto del resumen de una liquidación, listo para
@@ -4516,13 +4569,15 @@ Future<List<Map<String, dynamic>>> listaClientes([String q = '']) async {
 
 /// Clientes que vencen en los próximos `dias` (incluye hoy).
 Future<List<Map<String, dynamic>>> porVencer(
-    {int dias = 3, List<Map<String, dynamic>>? activosPre}) async {
+    {int dias = 3,
+    List<Map<String, dynamic>>? activosPre,
+    Set<int>? congeladosPre}) async {
   final hoy = _hoyIso();
   // 1.24 B2: límite por aritmética de fecha pura (sumarDiasIso),
   // no por Duration sobre el wall-clock.
   final limIso = sumarDiasIso(hoy, dias);
   final rows = activosPre ?? await _activos();
-  final congelados = await _congeladosEnCurso();
+  final congelados = congeladosPre ?? await _congeladosEnCurso();
   final res = rows.where((c) {
     // F1A-11: la ruta por defecto tampoco lista cuentas de prueba.
     if (esClienteDePrueba(c)) return false;
@@ -4802,6 +4857,32 @@ Future<List<Map<String, dynamic>>> avisosWhatsappHoy() async {
   // que la forma wa.me del efectivo es compatible.
   String telDe(Map<String, dynamic> c) => telefonoEfectivoWa(c);
 
+  // 1.49 S-A3 (A3a-13): el mapa del aviso se compone en UN
+  // sitio (antes el mismo literal de 7 claves repetido en las
+  // 6 secciones; [extra] lleva las claves propias de una
+  // sección, hoy solo dias_atraso de vencidos). Mismas claves,
+  // mismos valores, mismo orden de inserción.
+  Map<String, dynamic> avisoWa({
+    required String tipo,
+    required int clienteId,
+    required String nombre,
+    required String telefono,
+    required dynamic fotoStorage,
+    required String detalle,
+    required String mensaje,
+    Map<String, dynamic>? extra,
+  }) =>
+      {
+        'tipo': tipo,
+        'cliente_id': clienteId,
+        'nombre': nombre,
+        'telefono': telefono,
+        'foto_storage': fotoStorage,
+        if (extra != null) ...extra,
+        'detalle': detalle,
+        'mensaje': mensaje,
+      };
+
   // 0) Vencidos (1-30 días de atraso). Van primero: son los que más
   // dinero representan (v1.3.8, 1C: Vencidos > Vencen hoy > Por vencer
   // > Recibos > Cumpleaños).
@@ -4827,26 +4908,26 @@ Future<List<Map<String, dynamic>>> avisosWhatsappHoy() async {
     final ph = '${c['pagado_hasta'] ?? ''}';
     final dias = _diasAtraso(ph, hoy);
     final sinFecha = c['pagado_hasta'] == null;
-    avisos.add({
-      'tipo': 'vencido',
-      'cliente_id': cid,
-      'nombre': nombreDe(c),
-      'telefono': telDe(c),
+    avisos.add(avisoWa(
+      tipo: 'vencido',
+      clienteId: cid,
+      nombre: nombreDe(c),
+      telefono: telDe(c),
       // 1.30 (Oleada D6, UI130-28): la foto viaja con el
       // aviso para el avatar de la bandeja.
-      'foto_storage': c['foto_storage'],
+      fotoStorage: c['foto_storage'],
       // v1.13.0 (Bloque 4): días de atraso numéricos para los
       // subgrupos de la bandeja (1–7 / 8–30 días).
-      'dias_atraso': dias,
-      'detalle': sinFecha
+      extra: {'dias_atraso': dias},
+      detalle: sinFecha
           ? 'Sin fecha de vencimiento · nunca pagó'
           : dias > 0
               ? 'Vencido hace $dias día${dias == 1 ? '' : 's'}'
               : 'Mensualidad vencida',
-      'mensaje': sinFecha
+      mensaje: sinFecha
           ? mensajeWaSinFecha(nombreDe(c))
           : mensajeWaVencido(nombreDe(c)),
-    });
+    ));
   }
 
   // 2) Vencen hoy.
@@ -4856,15 +4937,15 @@ Future<List<Map<String, dynamic>>> avisosWhatsappHoy() async {
     final cid = (c['id'] as num?)?.toInt() ?? 0;
     if (congeladosHoy.contains(cid)) continue;
     idsVenceHoy.add(cid);
-    avisos.add({
-      'tipo': 'vence_hoy',
-      'cliente_id': cid,
-      'nombre': nombreDe(c),
-      'telefono': telDe(c),
-      'foto_storage': c['foto_storage'],
-      'detalle': 'Su mensualidad vence hoy',
-      'mensaje': mensajeWaVenceHoy(nombreDe(c)),
-    });
+    avisos.add(avisoWa(
+      tipo: 'vence_hoy',
+      clienteId: cid,
+      nombre: nombreDe(c),
+      telefono: telDe(c),
+      fotoStorage: c['foto_storage'],
+      detalle: 'Su mensualidad vence hoy',
+      mensaje: mensajeWaVenceHoy(nombreDe(c)),
+    ));
   }
 
   // 3) Por vencer (próximos 3 días, sin los que vencen hoy).
@@ -4876,15 +4957,15 @@ Future<List<Map<String, dynamic>>> avisosWhatsappHoy() async {
     final ph = '${c['pagado_hasta'] ?? ''}';
     final fechaCorta =
         ph.length >= 10 ? '${ph.substring(8, 10)}/${ph.substring(5, 7)}' : ph;
-    avisos.add({
-      'tipo': 'por_vencer',
-      'cliente_id': cid,
-      'nombre': nombreDe(c),
-      'telefono': telDe(c),
-      'foto_storage': c['foto_storage'],
-      'detalle': 'Vence el $fechaCorta',
-      'mensaje': mensajeWaPorVencer(nombreDe(c), fechaCorta),
-    });
+    avisos.add(avisoWa(
+      tipo: 'por_vencer',
+      clienteId: cid,
+      nombre: nombreDe(c),
+      telefono: telDe(c),
+      fotoStorage: c['foto_storage'],
+      detalle: 'Vence el $fechaCorta',
+      mensaje: mensajeWaPorVencer(nombreDe(c), fechaCorta),
+    ));
   }
 
   // 4) Recibos de pagos de hoy.
@@ -4992,6 +5073,9 @@ Future<List<Map<String, dynamic>>> avisosWhatsappHoy() async {
     return '';
   }
 
+  // 1.49 S-A3 (A3a-06): precios leídos UNA vez para
+  // todo el bucle (antes: preciosVigentes() por op).
+  final preciosOpsA3a06 = await preciosVigentes();
   for (final op in await LocalDb.instance.pendingOpsLectura()) {
     // F1A-18: sin identidad resuelta, tampoco recibos de la cola.
     if (sinIdentidad) break;
@@ -5022,7 +5106,7 @@ Future<List<Map<String, dynamic>>> avisosWhatsappHoy() async {
           fechaNegocioHabana(fechaOp) != hoy) {
         continue;
       }
-      final monto = await montoCobradoCupOp(op);
+      final monto = await montoCobradoCupOpConPrecios(op, preciosOpsA3a06);
       if (monto <= 0) continue;
       final cobradoPor = cobradoPorDe(op);
       final lineaCobrado =
@@ -5111,25 +5195,38 @@ Future<List<Map<String, dynamic>>> avisosWhatsappHoy() async {
   // en la sección 0 es Vencidos > Vencen hoy > Por vencer
   // > Recibos > Cumpleaños; el bloque vivía en 2ª posición
   // y la lista salía en otro orden — 1.36 H-B4 136-1059).
-  for (final c in await cumpleanosProximos(dias: 0, activosPre: activos)) {
-    if (esVistaProtegida(c, esDueno: esDueno)) continue;
-    if ((c['_dias_para'] as int?) != 0) continue;
+  // 1.49 S-A3 (A3a-07): los regalos de cumpleaños se resuelven
+  // en paralelo (Future.wait conserva el orden de la lista);
+  // antes, un await secuencial por cumpleañero. Los recibos
+  // externos ya comparten caché por id en clienteDeRecibo.
+  final cumplesHoy = [
+    for (final c in await cumpleanosProximos(dias: 0, activosPre: activos))
+      if (!esVistaProtegida(c, esDueno: esDueno) &&
+          (c['_dias_para'] as int?) == 0)
+        c,
+  ];
+  final regalosCumple = await Future.wait([
+    for (final c in cumplesHoy)
+      regaloCumpleDelAnio((c['id'] as num?)?.toInt() ?? 0),
+  ]);
+  for (var i = 0; i < cumplesHoy.length; i++) {
+    final c = cumplesHoy[i];
     // Corrección de campo 1.21: si el mes de cumpleaños YA se
     // regaló este año, el aviso anuncia el regalo con las dos
     // fechas (antes salía el saludo pelado y el cliente no se
     // enteraba del regalo por este mensaje).
     final cidCumple = (c['id'] as num?)?.toInt() ?? 0;
-    final regalo = await regaloCumpleDelAnio(cidCumple);
-    avisos.add({
-      'tipo': 'cumple',
-      'cliente_id': cidCumple,
-      'nombre': nombreDe(c),
-      'telefono': telDe(c),
-      'foto_storage': c['foto_storage'],
-      'detalle': regalo != null
+    final regalo = regalosCumple[i];
+    avisos.add(avisoWa(
+      tipo: 'cumple',
+      clienteId: cidCumple,
+      nombre: nombreDe(c),
+      telefono: telDe(c),
+      fotoStorage: c['foto_storage'],
+      detalle: regalo != null
           ? 'Cumple ${c['_cumple']} años · Mes regalado 🎁'
           : 'Cumple ${c['_cumple']} años',
-      'mensaje': regalo != null
+      mensaje: regalo != null
           ? mensajeCumpleConRegalo(
               nombre: nombreDe(c),
               anteriorIso: regalo['anterior'] as String?,
@@ -5138,7 +5235,7 @@ Future<List<Map<String, dynamic>>> avisosWhatsappHoy() async {
           : '¡Feliz cumpleaños, ${nombreDe(c)}! 🎂\n'
               'De parte de todo el equipo de Iron Body Gym, '
               'que tengas un día excelente 💪$lineaMensajeAutomatico',
-    });
+    ));
   }
 
   return avisos;
@@ -5392,7 +5489,14 @@ Future<List<Map<String, dynamic>>> comparativaEntrenadores(
   // Argón Dinero #11: los pagos diarios también son cobros del
   // entrenador; sin este bucle, un entrenador de puros diarios
   // puntuaba por debajo sin haber cobrado menos.
-  for (final d in await LocalDb.instance.allMirror('pagos_diarios')) {
+  // 1.49 S-A3 (A3a-08): precorte por ventana del mes en SQL
+  // (mirrorPorFecha, con su ventana ensanchada ±1 día) en vez
+  // de traer TODO el historial de pagos_diarios y filtrar en
+  // Dart; el chequeo mesHabanaDe se queda como residual exacto,
+  // el mismo patrón del bucle de ventas de abajo.
+  final ultimoDiaComp = sumarDiasIso('${mesSiguiente(prefijo)}-01', -1);
+  for (final d in await LocalDb.instance.mirrorPorFecha(
+      'pagos_diarios', 'fecha', '$prefijo-01', ultimoDiaComp)) {
     if (mesHabanaDe(d['fecha']) != prefijo) continue;
     final f = filaDe(d);
     f['cobros_n'] = (f['cobros_n'] as int) + 1;
@@ -6963,6 +7067,9 @@ Future<(double, double)> miTurnoHoy(int? telegramId, {String? fecha}) async {
   // del payload), igual que el espejo. Y si el payload no trae
   // fecha raíz, se usa la fecha de creación de la op.
   var noCalculadasTurno = 0;
+  // 1.49 S-A3 (A3a-06): precios leídos UNA vez para
+  // todo el bucle (antes: preciosVigentes() por op).
+  final preciosOpsA3a06 = await preciosVigentes();
   for (final op in await LocalDb.instance.pendingOpsLectura()) {
     // ARG136-03 (b): en las ops venta_servicio el
     // beneficiario es el responsable del efectivo del
@@ -7006,7 +7113,7 @@ Future<(double, double)> miTurnoHoy(int? telegramId, {String? fecha}) async {
           await _fiadoDeOpYaSaldadoEnEspejo(payload)) {
         continue;
       }
-      cobrado += await montoCobradoCupOp(op);
+      cobrado += await montoCobradoCupOpConPrecios(op, preciosOpsA3a06);
     } catch (_) {
       // Yunque B (YB-TRA-08): contada, no tragada.
       noCalculadasTurno++;
@@ -7109,6 +7216,9 @@ Future<int> conteoPagosDia(int? telegramId, {String? fecha}) async {
   // pendingOpsLectura() + fallback a creada_ts si el payload no
   // trae fecha (mismo criterio que miTurnoHoy).
     var noCalculadasConteo = 0;
+  // 1.49 S-A3 (A3a-06): precios leídos UNA vez para
+  // todo el bucle (antes: preciosVigentes() por op).
+  final preciosOpsA3a06 = await preciosVigentes();
   for (final op in await LocalDb.instance.pendingOpsLectura()) {
     // Yunque 1.36 (C1-01): en las ops venta_servicio el
     // beneficiario es el responsable del efectivo del
@@ -7155,7 +7265,7 @@ Future<int> conteoPagosDia(int? telegramId, {String? fecha}) async {
       // la regla de Jc de arriba, un fiado CUENTA como registro
       // aunque montoCobradoCupOp devuelva 0 (no hay dinero aún):
       // se detecta por su marca en el payload, no por el monto.
-      var cuenta = (await montoCobradoCupOp(op)) > 0 ||
+      var cuenta = (await montoCobradoCupOpConPrecios(op, preciosOpsA3a06)) > 0 ||
           montoCobradoUsdOp(op) > 0;
       if (!cuenta) {
         final tipo = '${op['tipo']}';
@@ -7294,6 +7404,10 @@ Future<List<Map<String, dynamic>>> historialTurno(int? telegramId,
     if (id != null) nombres[id] = '${c['nombre'] ?? ''}';
   }
   final porDia = <String, Map<String, dynamic>>{};
+  // 1.49 S-A3 (A3b-04): las ops se guardan con el monto NUMÉRICO
+  // y el fmtMonto se aplica SOLO a los días que salen (antes se
+  // formateaba cada op histórica y el take(dias) final tiraba
+  // casi todo ese texto). La forma devuelta no cambia.
   void suma(String fecha, double monto, String metodo,
       String etiqueta) {
     final e = porDia.putIfAbsent(fecha, () => {
@@ -7301,7 +7415,7 @@ Future<List<Map<String, dynamic>>> historialTurno(int? telegramId,
           'cobrado': 0.0,
           'efectivo': 0.0,
           'transferencia': 0.0,
-          'ops': <Map<String, String>>[],
+          'ops': <({String etiqueta, double monto})>[],
         });
     e['cobrado'] = (e['cobrado'] as double) + monto;
     if (metodo == 'transferencia') {
@@ -7309,8 +7423,8 @@ Future<List<Map<String, dynamic>>> historialTurno(int? telegramId,
     } else {
       e['efectivo'] = (e['efectivo'] as double) + monto;
     }
-    (e['ops'] as List<Map<String, String>>)
-        .add({'etiqueta': etiqueta, 'monto': fmtMonto(monto)});
+    (e['ops'] as List<({String etiqueta, double monto})>)
+        .add((etiqueta: etiqueta, monto: monto));
   }
 
   // 1.23 (2ª auditoría): un pago anulado no es cobro del turno.
@@ -7377,7 +7491,18 @@ Future<List<Map<String, dynamic>>> historialTurno(int? telegramId,
   }
   final lista = porDia.values.toList()
     ..sort((a, b) => '${b['fecha']}'.compareTo('${a['fecha']}'));
-  return lista.take(dias).toList();
+  // A3b-04: materializar el texto de monto solo en los días
+  // devueltos, con la misma forma de siempre.
+  return [
+    for (final d in lista.take(dias))
+      {
+        ...d,
+        'ops': <Map<String, String>>[
+          for (final o in d['ops'] as List<({String etiqueta, double monto})>)
+            {'etiqueta': o.etiqueta, 'monto': fmtMonto(o.monto)},
+        ],
+      },
+  ];
 }
 
 /// Última entrega confirmada por Jc: el pago con entregado=1 más reciente
@@ -7577,11 +7702,12 @@ Future<int?> antiguedadPendiente({int? telegramId}) async {
 /// Mejora 12 del Home.
 Future<List<Map<String, dynamic>>> entregasRecientes(
     {int limite = 3}) async {
-  final ops =
-      await LocalDb.instance.opsByEstado('aplicada');
+  // A3b-03: el tipo se filtra en SQL (opsByEstadoYTipo); el
+  // orden final y el take(limite) son los de siempre.
+  final ops = await LocalDb.instance
+      .opsByEstadoYTipo('aplicada', 'confirmar_entrega');
   final lista = <Map<String, dynamic>>[];
   for (final op in ops) {
-    if (op['tipo'] != 'confirmar_entrega') continue;
     Map<String, dynamic> payload = {};
     try {
       payload = Map<String, dynamic>.from(
@@ -7780,15 +7906,12 @@ Future<Map<String, dynamic>> pendienteDetalleHoy(
     // entregar: este bucle lo sumaba como pendiente del día.
     if (!esPagoDiarioEfectivo(d)) continue;
     final tidDiarioPre = LocalDb.normalizarTelegramId(d['registrado_por']);
-    if ((await liquidadosDeHoy(tidDiarioPre))
-        .contains('pagos_diarios:${d['id']}')) {
-      continue;
-    }
-    if ((await libroDeHoy(tidDiarioPre))
-        .contains('pagos_diarios:${d['id']}')) {
-      continue;
-    }
     final tidDiario = tidDiarioPre;
+    // 1.49 S-A3 (A3b-06): los filtros baratos de la fila
+    // (dueño, entrenador pedido y fecha) van ANTES de resolver
+    // liquidados/libro de su entrenador: antes se resolvían
+    // los conjuntos de entrenadores cuyas filas se descartaban
+    // justo después. Mismos predicados, mismo resultado.
     // (136-1068) el diario del dueño tampoco es pendiente.
     if (tidDiario != null && AuthService.esDelDueno(tidDiario)) {
       continue;
@@ -7797,6 +7920,14 @@ Future<Map<String, dynamic>> pendienteDetalleHoy(
       continue;
     }
     if (fechaNegocioHabana(d['fecha']) != hoy) {
+      continue;
+    }
+    if ((await liquidadosDeHoy(tidDiarioPre))
+        .contains('pagos_diarios:${d['id']}')) {
+      continue;
+    }
+    if ((await libroDeHoy(tidDiarioPre))
+        .contains('pagos_diarios:${d['id']}')) {
       continue;
     }
     diar += (d['total'] as num?)?.toDouble() ?? 0;
@@ -9786,7 +9917,11 @@ String fechaAltaCliente(Map<String, dynamic> c) {
   return fechaNegocioHabana('${c['fecha_inscripcion'] ?? ''}');
 }
 
-Future<int> nuevosEsteMes() async {
+/// 1.49 S-A3 (A3b-17): el conteo de altas del mes vive en un
+/// solo cuerpo — [nuevosEsteMes] e [inscripcionesMes] eran
+/// idénticos (mismo prefijo, mismos filtros, misma fuente
+/// canónica fechaAltaCliente).
+Future<int> _altasDelMes() async {
   final n = ahoraHabana();
   final pref = '${n.year.toString().padLeft(4, '0')}-'
       '${n.month.toString().padLeft(2, '0')}';
@@ -9800,6 +9935,8 @@ Future<int> nuevosEsteMes() async {
   }
   return c;
 }
+
+Future<int> nuevosEsteMes() => _altasDelMes();
 
 /// v1.0.15: clientes por vencer en 7 días.
 Future<List<Map<String, dynamic>>> porVencer7Dias() async {
@@ -9843,54 +9980,13 @@ Future<List<Map<String, dynamic>>> ingresosUltimos30Dias() async {
   final hastaIso = _hoyIso();
   final desdeIso = sumarDiasIso(hastaIso, -29);
   const dias = ['Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb', 'Dom'];
-  // v1.3-r3 (Gemini): UNA sola carga por rango de 30 días, no 60.
-  // Antes: 30 iteraciones × 2 allMirror = 60 full scans.
-  final pagos = await LocalDb.instance
-      .mirrorPorFecha('pagos', 'fecha', desdeIso, hastaIso);
-  final diarios = await LocalDb.instance
-      .mirrorPorFecha('pagos_diarios', 'fecha', desdeIso, hastaIso);
-  final suplementos = await ventasSuplementosCupVivas();
-  // Agrupar por día en Dart (datasets ya acotados a 30 días).
-  final porDia = <String, double>{};
-  // Ronda 3-9 #7: Casa nunca suma (extensión del #2).
-  final casas = await LocalDb.instance.idsCuentasCasa();
-  // 1.23 (2ª auditoría): overlay de anulados en la serie diaria.
-  final anuladosCola = await LocalDb.instance.pagosAnuladosEnCola();
-  final pruebaF1A11_3 = await idsClientesDePrueba();
-  for (final p in pagos) {
-    if (_esPagoCasa(p, casas)) continue;
-    if (esPagoAnulado(p, anuladosCola)) continue;
-    if (pruebaF1A11_3.contains((p['cliente_id'] as num?)?.toInt())) continue;
-    final dia = fechaNegocioHabana(p['fecha']);
-    if (dia.isNotEmpty) {
-      porDia[dia] = (porDia[dia] ?? 0) +
-          ((p['monto'] as num?)?.toDouble() ?? 0);
-    }
-  }
-  for (final d in diarios) {
-    final dia = fechaNegocioHabana(d['fecha']);
-    if (dia.isNotEmpty) {
-      porDia[dia] =
-          (porDia[dia] ?? 0) + ((d['total'] as num?)?.toDouble() ?? 0);
-    }
-  }
-  for (final v in suplementos) {
-    final dia = fechaNegocioHabana(v['fecha']);
-    if (dia.isNotEmpty) {
-      if (dia.compareTo(desdeIso) >= 0 && dia.compareTo(hastaIso) <= 0) {
-        porDia[dia] = (porDia[dia] ?? 0) + totalVentaCup(v);
-      }
-    }
-  }
-  // Ronda 3-9 #7: servicios de los últimos 30 días.
-  for (final v in await _servicioVentasNetas()) {
-    final dia = fechaNegocioHabana(v['fecha']);
-    if (dia.isNotEmpty) {
-      if (dia.compareTo(desdeIso) >= 0 && dia.compareTo(hastaIso) <= 0) {
-        porDia[dia] = (porDia[dia] ?? 0) + _montoServicioVenta(v);
-      }
-    }
-  }
+  // 1.49 S-A3 (A3b-16): la agrupación por día delega en
+  // ingresosPorDia con ventana — los mismos predicados por
+  // familia (Casa, anulados, prueba, fiado, neteo de
+  // servicios) que ya usa ingresosUltimos7Dias; antes esta
+  // función reimplementaba las cuatro fuentes a mano.
+  final porDia =
+      await ingresosPorDia(desdeIso: desdeIso, hastaIso: hastaIso);
   final res = <Map<String, dynamic>>[];
   for (var i = 29; i >= 0; i--) {
     final diaIso = sumarDiasIso(hastaIso, -i);
@@ -9911,7 +10007,10 @@ Future<List<Map<String, dynamic>>> rankingEntrenadores() async {
   final pref = '${n.year.toString().padLeft(4, '0')}-'
       '${n.month.toString().padLeft(2, '0')}';
   final porEntrenador = <String, double>{};
-  final nombres = <String, String>{};
+  // 1.49 S-A3 (A3b-14): fuera el mapa `nombres` — se declaraba
+  // y se leía en el mapa final, pero ningún bucle lo escribía
+  // (el mapa vivo es porId): siempre vacío, el respaldo era la
+  // propia clave.
   // Ronda 3-9 #7: servicios del mes + Casa nunca suma (extensión
   // del #2, misma clase de bug).
   final casas = await LocalDb.instance.idsCuentasCasa();
@@ -10018,7 +10117,7 @@ Future<List<Map<String, dynamic>>> rankingEntrenadores() async {
   final res = porEntrenador.entries
       .map((e) => {
             'entrenador': e.key,
-            'nombre': nombres[e.key] ?? e.key,
+            'nombre': e.key,
             'total': e.value,
           })
       .toList();
@@ -10397,6 +10496,9 @@ Future<FotoIngresos> fotoIngresosDashboard() async {
   // salen en 0 ahí); aquí solo se atribuye cada op a su familia.
   try {
     var noCalculadasDelta = 0;
+    // 1.49 S-A3 (A3a-06): precios leídos UNA vez para
+    // todo el bucle (antes: preciosVigentes() por op).
+    final preciosOpsA3a06 = await preciosVigentes();
     for (final op in await LocalDb.instance.pendingOpsLectura()) {
       if (uuidsEspejo.contains('${op['op_uuid']}')) continue;
       try {
@@ -10432,7 +10534,7 @@ Future<FotoIngresos> fotoIngresosDashboard() async {
             await _fiadoDeOpYaSaldadoEnEspejo(payload)) {
           continue;
         }
-        final monto = await montoCobradoCupOp(op);
+        final monto = await montoCobradoCupOpConPrecios(op, preciosOpsA3a06);
         if (monto <= 0) continue;
         if (tipo == 'venta_suplemento' ||
             tipo == 'saldar_fiado_suplemento') {
@@ -10859,20 +10961,7 @@ Future<int> activosCount() async =>
     (await _activos()).where((c) => !esClienteDePrueba(c)).length;
 
 /// Inscripciones del mes calendario actual.
-Future<int> inscripcionesMes() async {
-  final n = ahoraHabana();
-  final pref = '${n.year.toString().padLeft(4, '0')}-'
-      '${n.month.toString().padLeft(2, '0')}';
-  var c = 0;
-  for (final cl in await LocalDb.instance.allMirror('clientes')) {
-    if (esClienteEliminado(cl)) continue; // v1.8.0: no es persona
-    // F1A-11: ni prueba, y el alta se cuenta desde la fuente
-    // canónica fechaAltaCliente (como nuevosEsteMes).
-    if (esClienteDePrueba(cl)) continue;
-    if (fechaAltaCliente(cl).startsWith(pref)) c++;
-  }
-  return c;
-}
+Future<int> inscripcionesMes() => _altasDelMes();
 
 /// Inscripciones del mes agrupadas por entrenador (v1.0.7).
 /// Devuelve lista de {nombre, cantidad}.
@@ -11070,7 +11159,10 @@ bool esGastoAnulado(Map<String, dynamic> g) {
   return a == 1 || a == true || a == '1';
 }
 
-Future<List<Map<String, dynamic>>> _gastosPendientes() async {
+Future<List<Map<String, dynamic>>> _gastosPendientes(
+    {({bool Function(dynamic) opEsMia,
+      bool Function(Map<String, dynamic>) espejoEsMio})? filtroPre,
+    List<Map<String, dynamic>>? espejoPre}) async {
   final out = <Map<String, dynamic>>[];
   final db = await LocalDb.instance.db;
   // Ajuste Argón 1.28 (hallazgo #4): aislamiento por autor
@@ -11089,7 +11181,10 @@ Future<List<Map<String, dynamic>>> _gastosPendientes() async {
   // y el del espejo es el NOMBRE del autor — así que la
   // autoría la decide el predicado único [_filtroGastos]
   // (opEsMia para la cola, espejoEsMio para el espejo).
-  final filtro = await _filtroGastos();
+  // 1.49 S-A3 (A3b-07): el llamador que ya resolvió el filtro
+  // y/o leyó el espejo los pasa (gastosTodos lo hacía y esta
+  // función los re-resolvía y re-leía enteros).
+  final filtro = filtroPre ?? await _filtroGastos();
   bool gastoEsMio(dynamic selloAutor) => filtro.opEsMia(selloAutor);
   // Argón Dinero #4: también 'enviada' (en vuelo o retenida),
   // cruzando contra el espejo por (fecha, concepto, monto): la
@@ -11103,7 +11198,7 @@ Future<List<Map<String, dynamic>>> _gastosPendientes() async {
   // Cada op pendiente consume UNA ocurrencia del espejo. La
   // fecha se normaliza en ambos lados con fechaNegocioHabana.
   final conteoEspejo = <String, int>{};
-  for (final g in await LocalDb.instance.allMirror('gastos')) {
+  for (final g in espejoPre ?? await LocalDb.instance.allMirror('gastos')) {
     // Ajuste Argón 1.28 (hallazgo #4): el cruce solo
     // consume ocurrencias del PROPIO espejo visible: un
     // gasto espejado de otro autor no puede «tragarse»
@@ -11179,7 +11274,8 @@ Future<List<Map<String, dynamic>>> gastosTodos() async {
   // de exhibición).
   final filtro = await _filtroGastos();
   final rows = espejo.where(filtro.espejoEsMio).toList();
-  rows.addAll(await _gastosPendientes());
+  // A3b-07: los pendientes reutilizan ESTE filtro y ESTE espejo.
+  rows.addAll(await _gastosPendientes(filtroPre: filtro, espejoPre: espejo));
   rows.sort((a, b) => '${b['fecha']}'.compareTo('${a['fecha']}'));
   return rows;
 }
@@ -11403,6 +11499,9 @@ Future<Map<String, double>> cobradoHoyPorMetodo(
   // miTurnoHoy (fecha del payload con fallback a creada_ts,
   // por día de negocio), el mismo «hoy» de los bucles espejo.
     var noCalculadasMetodo = 0;
+  // 1.49 S-A3 (A3a-06): precios leídos UNA vez para
+  // todo el bucle (antes: preciosVigentes() por op).
+  final preciosOpsA3a06 = await preciosVigentes();
   for (final op in await LocalDb.instance.pendingOpsLectura()) {
     if (uuidsEspejo.contains('${op['op_uuid']}')) continue;
     // F1A-10 (1.48): en venta_servicio la gaveta es del RESPONSABLE
@@ -11449,7 +11548,7 @@ Future<Map<String, double>> cobradoHoyPorMetodo(
           await _fiadoDeOpYaSaldadoEnEspejo(payload)) {
         continue;
       }
-      final monto = await montoCobradoCupOp(op);
+      final monto = await montoCobradoCupOpConPrecios(op, preciosOpsA3a06);
       if (monto <= 0) continue;
       // Paridad con los bucles espejo de arriba: la venta de
       // suplementos en CUP siempre cae en efectivo en esta

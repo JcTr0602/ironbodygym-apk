@@ -29,6 +29,7 @@
 library;
 
 import 'dart:async';
+import 'dart:collection';
 import 'dart:io';
 
 import 'package:http/http.dart' as http;
@@ -127,9 +128,14 @@ DateTime Function() relojMonotonico() {
 /// `clientes/<id>/<uuid>_original.jpg` ↔ `..._display.jpg`
 /// ↔ `..._thumb.jpg` (la extensión se conserva: las
 /// hermanas con otra extensión no se adivinan).
+final _reVarianteRuta =
+    RegExp(r'_(original|display|thumb)(\.[a-z0-9]+)$');
+final _reNoAlfanumerico = RegExp(r'[^a-zA-Z0-9]');
+final _reExtFoto = RegExp(r'\.(jpg|jpeg|png|webp)$');
+final _reSufijoVariante = RegExp(r'_(display|original|thumb)$');
+
 String? rutaConVariante(String ruta, String variante) {
-  final m = RegExp(r'_(original|display|thumb)(\.[a-z0-9]+)$')
-      .firstMatch(ruta.toLowerCase());
+  final m = _reVarianteRuta.firstMatch(ruta.toLowerCase());
   if (m == null || m.group(1) == variante) return null;
   final corte = ruta.length - m.group(0)!.length;
   return '${ruta.substring(0, corte)}_$variante${m.group(2)}';
@@ -174,7 +180,13 @@ class ColaPrecargaFotos {
   final Duration ventanaAterrizaje;
   final DateTime Function() _ahora;
 
-  final _cola = <String>[];
+  // 1.49 S-A3 (A3c-04): la cola es una Queue (removeFirst O(1),
+  // antes removeAt(0) sobre List) con su Set espejo para que
+  // pendiente() no haga contains() lineal por ruta (O(N²) al
+  // encolar una lista larga). Ambos se mueven juntos en
+  // encolar/_bombear/limpiarTodo.
+  final _cola = Queue<String>();
+  final _enColaSet = <String>{};
   final _enCurso = <String, Future<File?>>{};
   final _falloEn = <String, DateTime>{};
   final _aterrizadaEn = <String, DateTime>{};
@@ -191,7 +203,7 @@ class ColaPrecargaFotos {
 
   /// ¿La ruta está encolada o descargándose ahora mismo?
   bool pendiente(String ruta) =>
-      _enCurso.containsKey(ruta) || _cola.contains(ruta);
+      _enCurso.containsKey(ruta) || _enColaSet.contains(ruta);
 
   /// Registra un fallo venido de fuera de la cola (la ficha
   /// con obtener): las listas tampoco reintentan esa ruta
@@ -239,6 +251,7 @@ class ColaPrecargaFotos {
   void limpiarTodo() {
     _generacionLimpieza++;
     _cola.clear();
+    _enColaSet.clear();
     _falloEn.clear();
     _aterrizadaEn.clear();
   }
@@ -249,13 +262,15 @@ class ColaPrecargaFotos {
         continue;
       }
       _cola.add(r);
+      _enColaSet.add(r);
     }
     _bombear();
   }
 
   void _bombear() {
     while (_enCurso.length < concurrencia && _cola.isNotEmpty) {
-      final ruta = _cola.removeAt(0);
+      final ruta = _cola.removeFirst();
+      _enColaSet.remove(ruta);
       final fut = _descargarUna(ruta);
       _enCurso[ruta] = fut;
       fut.whenComplete(() {
@@ -517,7 +532,14 @@ class FotoCache {
   /// vez por proceso, en el primer acceso al directorio.
   bool _migracionLegadoHecha = false;
 
+  /// 1.49 S-A3 (A3c-03): el directorio de la caché se resuelve
+  /// UNA vez por proceso (antes: una llamada de canal por cada
+  /// acceso a _dir()).
+  Directory? _dirCache;
+
   Future<Directory> _dir() async {
+    final cache = _dirCache;
+    if (cache != null) return cache;
     final base = await getApplicationDocumentsDirectory();
     // NOTA: 'fotos_cache' es distinto de 'fotos/' (cola de subida).
     // El LRU nunca toca el directorio de la cola (Fix Luna 9).
@@ -527,7 +549,7 @@ class FotoCache {
       _migracionLegadoHecha = true;
       await _migrarNombresLegado(d);
     }
-    return d;
+    return _dirCache = d;
   }
 
   /// 1.33: el nombre canónico de un archivo legado, o null
@@ -576,7 +598,7 @@ class FotoCache {
   }
 
   String _nombreArchivo(String storagePath) =>
-      storagePath.replaceAll(RegExp(r'[^a-zA-Z0-9]'), '_');
+      storagePath.replaceAll(_reNoAlfanumerico, '_');
 
   /// v1.3.3: extrae la extensión real del storagePath (.webp, .png).
   /// Por defecto .jpg para rutas sin extensión reconocible.
@@ -633,8 +655,16 @@ class FotoCache {
   /// como un fallo de la pantalla.
   Future<int> _longitudSegura(File f) async {
     try {
-      if (!await f.exists()) return -1;
-      return await f.length();
+      // A3c-03: UN stat en vez de exists()+length() (dos
+      // llamadas al sistema sobre el mismo archivo); un
+      // directorio en la ruta vale -1, como cuando length()
+      // lanzaba FileSystemException.
+      final st = await f.stat();
+      if (st.type == FileSystemEntityType.notFound ||
+          st.type == FileSystemEntityType.directory) {
+        return -1;
+      }
+      return st.size;
     } on FileSystemException {
       return -1;
     }
@@ -976,8 +1006,8 @@ class FotoCache {
   static bool _esVarianteDeLaMismaFoto(String a, String b) {
     String raiz(String p) {
       var s = p.toLowerCase();
-      s = s.replaceFirst(RegExp(r'\.(jpg|jpeg|png|webp)$'), '');
-      s = s.replaceFirst(RegExp(r'_(display|original|thumb)$'), '');
+      s = s.replaceFirst(_reExtFoto, '');
+      s = s.replaceFirst(_reSufijoVariante, '');
       return s;
     }
 

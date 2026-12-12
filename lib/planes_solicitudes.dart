@@ -333,6 +333,21 @@ class PlanesSolicitudesService {
   /// atendida seguía saliendo pendiente.
   static const _kCierresPendientes = 'plan_cierres_pendientes';
 
+  /// 1.49 S-A3 (A3c-15): candado de los cierres pendientes —
+  /// el conjunto se lee-modifica-escribe en
+  /// [intentarMarcarAtendidaCliente] y en
+  /// [reintentarCierresPlanPendientes]; sin serializar, dos
+  /// cierres solapados partían del mismo conjunto viejo y el
+  /// último guardado pisaba el marcador del otro (lost-update).
+  /// El formato guardado y los marcadores no cambian.
+  Future<void> _cadenaCierres = Future<void>.value();
+
+  Future<T> _conCandadoCierres<T>(Future<T> Function() accion) {
+    final resultado = _cadenaCierres.then((_) => accion());
+    _cadenaCierres = resultado.then<void>((_) {}, onError: (_) {});
+    return resultado;
+  }
+
   Future<Set<String>> _cierresPendientes() async {
     try {
       final p = await SharedPreferences.getInstance();
@@ -350,6 +365,13 @@ class PlanesSolicitudesService {
   }
 
   Future<bool> intentarMarcarAtendidaCliente(String clienteId,
+          {void Function(Object error)? registrarFallo}) =>
+      _conCandadoCierres(
+          () => _intentarMarcarAtendidaClienteSinCandado(clienteId,
+              registrarFallo: registrarFallo));
+
+  Future<bool> _intentarMarcarAtendidaClienteSinCandado(
+      String clienteId,
       {void Function(Object error)? registrarFallo}) async {
     try {
       await marcarAtendidaCliente(clienteId);
@@ -374,7 +396,10 @@ class PlanesSolicitudesService {
 
   /// F1F-18: reintenta los cierres marcados; devuelve
   /// cuántos se asentaron. Se invoca al cargar pendientes.
-  Future<int> reintentarCierresPlanPendientes() async {
+  Future<int> reintentarCierresPlanPendientes() =>
+      _conCandadoCierres(_reintentarCierresPlanPendientesSinCandado);
+
+  Future<int> _reintentarCierresPlanPendientesSinCandado() async {
     final pendientes = await _cierresPendientes();
     var asentados = 0;
     for (final id in pendientes.toList()) {

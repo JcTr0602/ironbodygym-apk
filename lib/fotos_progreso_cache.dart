@@ -93,6 +93,14 @@ class FotosProgresoCache {
   }
 
   Future<Directory> _dirRaiz() async {
+    // 1.49 S-A3 (A3d-04): la raíz conocida se REUTILIZA (antes
+    // solo alimentaba al LRU y cada acceso volvía a pedir el
+    // directorio de documentos al canal de plataforma).
+    final conocida = _raizConocida;
+    if (dirBasePruebas == null && conocida != null) {
+      if (!conocida.existsSync()) conocida.createSync(recursive: true);
+      return conocida;
+    }
     final base =
         dirBasePruebas ?? await getApplicationDocumentsDirectory();
     final d = Directory('${base.path}/$nombreDir');
@@ -280,7 +288,14 @@ class FotosProgresoCache {
       for (final part in raiz.listSync()) {
         if (part is! Directory) continue;
         for (final e in part.listSync()) {
-          if (e is File && !e.path.endsWith('.tmp')) {
+          // 1.49 S-A3 (A3d-14): los *.tmp TAMBIÉN cuentan y
+          // pueden expulsarse — antes quedaban fuera del
+          // cómputo y del borrado, y un temporal huérfano de
+          // una escritura interrumpida solo lo recogía una
+          // purga. El orden por mtime expulsa primero los
+          // viejos (los huérfanos); un tmp en vuelo es el más
+          // reciente y sale el último.
+          if (e is File) {
             archivos.add(e);
             total += e.lengthSync();
           }

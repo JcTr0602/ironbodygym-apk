@@ -871,9 +871,11 @@ class TurnoService {
     final revision = await _db.opsNecesitanRevision(userId: uid);
     double cup = 0, usd = 0;
     var noCalculados = 0;
+    // 1.49 S-A3 (A3a-06): precios una vez para todo el bucle.
+    final preciosOpsA3a06 = await preciosVigentes();
     for (final op in pendientes) {
       try {
-        cup += await montoCobradoCupOp(op);
+        cup += await montoCobradoCupOpConPrecios(op, preciosOpsA3a06);
         usd += montoCobradoUsdOp(op);
       } catch (_) {
         noCalculados++;

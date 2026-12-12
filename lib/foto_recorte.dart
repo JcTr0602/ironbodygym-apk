@@ -11,7 +11,9 @@ library;
 
 import 'dart:io';
 import 'dart:math' as math;
-import 'dart:typed_data';
+// (A3d-05: Uint8List llega por foundation; el import de
+// dart:typed_data quedó innecesario al salir los bytes de
+// las firmas de los isolates.)
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
@@ -157,6 +159,24 @@ class FotoTrabajo {
   Size get tamano => Size(ancho.toDouble(), alto.toDouble());
 }
 
+/// 1.49 S-A3 (A3d-07): escritura atómica de un archivo dentro
+/// de los isolates — tmp + flush + rename, con borrado del
+/// temporal si algo falla. Antes el patrón estaba copiado en
+/// los dos isolates (y la limpieza, repetida en los llamadores).
+bool _escribirBytesAtomico(String ruta, Uint8List bytes) {
+  final tmp = File('$ruta.tmp');
+  try {
+    tmp.writeAsBytesSync(bytes, flush: true);
+    tmp.renameSync(ruta);
+    return true;
+  } catch (_) {
+    try {
+      tmp.deleteSync();
+    } catch (_) {}
+    return false;
+  }
+}
+
 /// 1.23 (Delta Argón 4ª#5): núcleo pesado de [prepararFotoTrabajo]
 /// en un isolate vía compute(): decodificar + hornear EXIF +
 /// codificar un JPEG de varios megapíxeles en el hilo principal
@@ -164,10 +184,15 @@ class FotoTrabajo {
 /// plataforma), así que corre igual en el isolate; la escritura
 /// atómica va síncrona dentro del isolate y ante cualquier
 /// fallo se limpia el temporal y se devuelve null.
+/// 1.49 S-A3 (A3d-05): el isolate recibe las RUTAS y lee el
+/// archivo dentro — antes el isolate principal leía la foto
+/// entera y compute() la copiaba al isolate: doble huella de
+/// memoria antes de decodificar.
 ({int ancho, int alto})? _prepararFotoEnIsolate(
-    (Uint8List, String) args) {
-  final (bytes, ruta) = args;
+    (String, String) args) {
+  final (rutaOrigen, ruta) = args;
   try {
+    final bytes = File(rutaOrigen).readAsBytesSync();
     final im = img.decodeImage(bytes);
     if (im == null) return null;
     final ifd = im.exif.imageIfd;
@@ -175,26 +200,24 @@ class FotoTrabajo {
     final orientada = (orientacion != null && orientacion != 1)
         ? img.bakeOrientation(im)
         : im;
-    final tmp = File('$ruta.tmp');
-    try {
-      // FOTO-IMPL-7 (adjudicación §2): la copia de trabajo se
-      // exporta a q80 — antes q92 re-guardaba la foto POR
-      // ENCIMA de la calidad que el selector ya entregó
-      // (q75), inflando la fuente sin ganar nada visible.
-      // (Aquí no cabe «conservar los bytes»: la orientación
-      // EXIF debe quedar horneada en los píxeles, que es el
-      // contrato de prepararFotoTrabajo.)
-      tmp.writeAsBytesSync(img.encodeJpg(orientada, quality: 80),
-          flush: true);
-      tmp.renameSync(ruta);
-    } catch (_) {
-      try {
-        tmp.deleteSync();
-      } catch (_) {}
+    // FOTO-IMPL-7 (adjudicación §2): la copia de trabajo se
+    // exporta a q80 — antes q92 re-guardaba la foto POR
+    // ENCIMA de la calidad que el selector ya entregó
+    // (q75), inflando la fuente sin ganar nada visible.
+    // (Aquí no cabe «conservar los bytes»: la orientación
+    // EXIF debe quedar horneada en los píxeles, que es el
+    // contrato de prepararFotoTrabajo.)
+    // A3d-07: la escritura atómica es la compartida.
+    if (!_escribirBytesAtomico(
+        ruta, img.encodeJpg(orientada, quality: 80))) {
       return null;
     }
     return (ancho: orientada.width, alto: orientada.height);
-  } catch (_) {
+  } catch (e) {
+    // 1.49 S-A3 (A3d-15): la causa queda registrada — antes
+    // todo error de lectura/decodificación/escritura se
+    // convertía en null sin rastro.
+    debugPrint('[FotoRecorte] preparar en isolate falló: $e');
     return null;
   }
 }
@@ -203,9 +226,11 @@ class FotoTrabajo {
 /// en un isolate. El Rect (dart:ui) no viaja entre isolates:
 /// pasan sus 4 enteros.
 bool _aplicarRecorteEnIsolate(
-    (Uint8List, String, int, int, int, int) args) {
-  final (bytes, ruta, x, y, ancho, alto) = args;
+    (String, String, int, int, int, int) args) {
+  final (rutaOrigen, ruta, x, y, ancho, alto) = args;
   try {
+    // A3d-05: lectura dentro del isolate (ver arriba).
+    final bytes = File(rutaOrigen).readAsBytesSync();
     final im = img.decodeImage(bytes);
     if (im == null) return false;
     // FOTO-IMPL-7: sin recorte REAL (el rectángulo es el
@@ -215,25 +240,17 @@ bool _aplicarRecorteEnIsolate(
     // el selector entregó).
     final sinRecorteReal =
         x == 0 && y == 0 && ancho == im.width && alto == im.height;
-    final tmp = File('$ruta.tmp');
-    try {
-      if (sinRecorteReal) {
-        tmp.writeAsBytesSync(bytes, flush: true);
-      } else {
-        final cortada =
-            img.copyCrop(im, x: x, y: y, width: ancho, height: alto);
-        tmp.writeAsBytesSync(img.encodeJpg(cortada, quality: 80),
-            flush: true);
-      }
-      tmp.renameSync(ruta);
-    } catch (_) {
-      try {
-        tmp.deleteSync();
-      } catch (_) {}
-      return false;
+    // A3d-07: la escritura atómica es la compartida.
+    if (sinRecorteReal) {
+      return _escribirBytesAtomico(ruta, bytes);
     }
-    return true;
-  } catch (_) {
+    final cortada =
+        img.copyCrop(im, x: x, y: y, width: ancho, height: alto);
+    return _escribirBytesAtomico(
+        ruta, img.encodeJpg(cortada, quality: 80));
+  } catch (e) {
+    // A3d-15: con registro, como el isolate de preparación.
+    debugPrint('[FotoRecorte] aplicar recorte en isolate falló: $e');
     return false;
   }
 }
@@ -254,7 +271,6 @@ Future<FotoTrabajo?> prepararFotoTrabajo(
   required String rutaOrientada,
 }) async {
   try {
-    final bytes = await origen.readAsBytes();
     // Argón #8-2: el trabajo SIEMPRE es un archivo físico con los
     // píxeles ya orientados. Devolver `origen` cuando el
     // decodificador ya aplicó el EXIF dejaba la etiqueta en disco
@@ -264,7 +280,7 @@ Future<FotoTrabajo?> prepararFotoTrabajo(
     // (post-decode != 1); si ya la aplicó, hornear de nuevo giraría
     // dos veces. (La decisión vive en _prepararFotoEnIsolate.)
     final r = await compute(
-        _prepararFotoEnIsolate, (bytes, rutaOrientada));
+        _prepararFotoEnIsolate, (origen.path, rutaOrientada));
     if (r == null) {
       // Fallo dentro del isolate: misma limpieza que el camino
       // clásico (ni archivo final parcial ni temporal).
@@ -281,7 +297,9 @@ Future<FotoTrabajo?> prepararFotoTrabajo(
       ancho: r.ancho,
       alto: r.alto,
     );
-  } catch (_) {
+  } catch (e) {
+    // A3d-15: con registro.
+    debugPrint('[FotoRecorte] prepararFotoTrabajo falló: $e');
     // [rutaOrientada] es una ruta de trabajo del llamador
     // (nombre único del editor): si algo falló a mitad de camino
     // no se deja ni el archivo final parcial ni su temporal.
@@ -304,11 +322,10 @@ Future<File?> aplicarRecorteFoto({
   required String rutaDestino,
 }) async {
   try {
-    final bytes = await trabajo.readAsBytes();
     final ok = await compute(
         _aplicarRecorteEnIsolate,
         (
-          bytes,
+          trabajo.path,
           rutaDestino,
           recorte.left.toInt(),
           recorte.top.toInt(),
@@ -322,7 +339,9 @@ Future<File?> aplicarRecorteFoto({
       return null;
     }
     return File(rutaDestino);
-  } catch (_) {
+  } catch (e) {
+    // A3d-15: con registro.
+    debugPrint('[FotoRecorte] aplicarRecorteFoto falló: $e');
     try {
       await File('$rutaDestino.tmp').delete();
     } catch (_) {}

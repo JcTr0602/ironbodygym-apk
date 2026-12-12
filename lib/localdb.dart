@@ -7430,6 +7430,29 @@ class LocalDb {
     return salida;
   }
 
+  /// 1.49 S-A3 (A3b-09): filas de un espejo cuyo JSON trae el
+  /// campo entero [campo] igual a [valor] (forma numérica o
+  /// textual), precortadas en SQL con json_extract. Devuelve
+  /// los mismos mapas que [allMirror] (vía _mapaMirror, con la
+  /// misma tolerancia a filas corruptas por fila); el llamador
+  /// conserva su filtro fino en Dart, así el resultado es el
+  /// mismo que filtrar allMirror entero.
+  Future<List<Map<String, dynamic>>> mirrorPorCampoEntero(
+      String tabla, String campo, int valor) async {
+    final d = await db;
+    final rows = await d.rawQuery(
+        'SELECT * FROM $tabla WHERE json_extract(data, ?) = ? '
+        'OR json_extract(data, ?) = ?',
+        ['\$.$campo', valor, '\$.$campo', '$valor']);
+    final salida = <Map<String, dynamic>>[];
+    for (final r in rows) {
+      try {
+        salida.add(_mapaMirror(tabla, r));
+      } catch (_) {}
+    }
+    return salida;
+  }
+
   /// ARGON-USD-APP (espejo USD): TODAS las filas del
   /// espejo de entregas, de las dos monedas — el espejo
   /// CUP (`espejo_entregas_efectivo`, siempre CUP por el
@@ -10472,6 +10495,28 @@ class LocalDb {
     return rows.isEmpty ? null : rows.first['v'] as String;
   }
 
+  /// 1.49 S-A3 (A3c-08): varias metas en UNA consulta (lotes de
+  /// 400 claves). Devuelve solo las claves presentes; la
+  /// ausencia vale lo mismo que el null de [getMeta].
+  Future<Map<String, String>> getMetas(Iterable<String> claves) async {
+    final lista = claves.toList();
+    final res = <String, String>{};
+    if (lista.isEmpty) return res;
+    final d = await db;
+    for (var i = 0; i < lista.length; i += 400) {
+      final fin = i + 400 > lista.length ? lista.length : i + 400;
+      final lote = lista.sublist(i, fin);
+      final marks = List.filled(lote.length, '?').join(',');
+      final rows =
+          await d.query('meta', where: 'k IN ($marks)', whereArgs: lote);
+      for (final r in rows) {
+        final v = r['v'];
+        if (v is String) res['${r['k']}'] = v;
+      }
+    }
+    return res;
+  }
+
   /// Borra en UNA transacción todas las metas cuyo nombre
   /// empieza con [prefijo]. Devuelve cuántas claves había.
   Future<int> borrarMetasConPrefijo(String prefijo) async {
@@ -13080,6 +13125,19 @@ class LocalDb {
     final d = await db;
     return d.query('ops_queue',
         where: 'estado = ?', whereArgs: [estado], orderBy: 'creada_ts ASC');
+  }
+
+  /// 1.49 S-A3 (A3b-03): ops de un estado Y un tipo, filtradas
+  /// en SQL (mismo orden que [opsByEstado]). Quien solo busca
+  /// un tipo (p. ej. las `confirmar_entrega` aplicadas) ya no
+  /// carga la cola aplicada entera para descartarla en Dart.
+  Future<List<Map<String, dynamic>>> opsByEstadoYTipo(
+      String estado, String tipo) async {
+    final d = await db;
+    return d.query('ops_queue',
+        where: 'estado = ? AND tipo = ?',
+        whereArgs: [estado, tipo],
+        orderBy: 'creada_ts ASC');
   }
 
   /// 1.23 (Push-S P-5; Argón, pasada 2 del Push — nota 2): ops
