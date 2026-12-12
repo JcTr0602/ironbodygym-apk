@@ -114,17 +114,33 @@ class ConciliacionService {
   /// La bandeja la pinta sobre el espejo para que lo ya
   /// marcado no siga saliendo «por comprobar» hasta que el
   /// sync baje la fila nueva.
+  /// 1.49 (A5a-17): extracción ÚNICA de la marca de una op
+  /// `marcar_conciliacion` (pago_id + estado destino del
+  /// payload). Los dos escáneres —el de la cola viva
+  /// [_marcasEnCola] y el detallado por estado de op
+  /// [_marcasDetalladas]— decodificaban el payload cada uno
+  /// por su cuenta: si el formato cambiaba en uno, la guarda
+  /// y el overlay divergían. Cada escáner conserva SU fuente
+  /// y SU criterio de estados; solo la extracción se comparte.
+  static (int, String)? _marcaDeOp(Map<String, dynamic> op) {
+    try {
+      final p = jsonDecode(op['payload'] as String)
+          as Map<String, dynamic>;
+      final id = (p['pago_id'] as num?)?.toInt();
+      final est = '${p['estado'] ?? ''}';
+      if (id == null || est.isEmpty) return null;
+      return (id, est);
+    } catch (_) {
+      return null;
+    }
+  }
+
   Future<Map<int, String>> _marcasEnCola({DatabaseExecutor? txn}) async {
     final out = <int, String>{};
     for (final op in await _db.pendingOpsLectura(txn: txn)) {
       if ('${op['tipo']}' != 'marcar_conciliacion') continue;
-      try {
-        final p = jsonDecode(op['payload'] as String)
-            as Map<String, dynamic>;
-        final id = (p['pago_id'] as num?)?.toInt();
-        final est = '${p['estado'] ?? ''}';
-        if (id != null && est.isNotEmpty) out[id] = est;
-      } catch (_) {}
+      final marca = _marcaDeOp(op);
+      if (marca != null) out[marca.$1] = marca.$2;
     }
     return out;
   }
@@ -144,21 +160,17 @@ class ConciliacionService {
     final ops = await _db.opsDeTipo('marcar_conciliacion',
         estados: const ['pendiente', 'enviada', 'error', 'rechazada']);
     for (final op in ops) {
-      try {
-        final p = jsonDecode(op['payload'] as String)
-            as Map<String, dynamic>;
-        final id = (p['pago_id'] as num?)?.toInt();
-        final est = '${p['estado'] ?? ''}';
-        if (id == null || est.isEmpty) continue;
-        final estadoOp = '${op['estado'] ?? ''}';
-        out[id] = (
-          destino: est,
-          estadoOp: estadoOp,
-          motivo: (estadoOp == 'error' || estadoOp == 'rechazada')
-              ? LocalDb.motivoServidorDeOp(op)
-              : null,
-        );
-      } catch (_) {}
+      final marca = _marcaDeOp(op);
+      if (marca == null) continue;
+      final (id, est) = marca;
+      final estadoOp = '${op['estado'] ?? ''}';
+      out[id] = (
+        destino: est,
+        estadoOp: estadoOp,
+        motivo: (estadoOp == 'error' || estadoOp == 'rechazada')
+            ? LocalDb.motivoServidorDeOp(op)
+            : null,
+      );
     }
     return out;
   }
