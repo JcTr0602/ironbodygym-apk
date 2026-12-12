@@ -74,6 +74,22 @@ class _PlanesPendientesScreenState extends State<PlanesPendientesScreen> {
   bool _cargando = true;
   bool _error = false;
 
+  // 1.50 (A6d-32): acciones por solicitud en curso — la
+  // guarda se toma ANTES del primer await y se libera en
+  // finally: el doble toque ya no duplica el encargo a la
+  // IA, el reenvío del aviso ni la apertura del editor.
+  final Set<String> _accionesEnCurso = {};
+
+  Future<void> _conGuardaAccion(
+      String clave, Future<void> Function() cuerpo) async {
+    if (!_accionesEnCurso.add(clave)) return;
+    try {
+      await cuerpo();
+    } finally {
+      _accionesEnCurso.remove(clave);
+    }
+  }
+
   @override
   void initState() {
     super.initState();
@@ -105,7 +121,10 @@ class _PlanesPendientesScreenState extends State<PlanesPendientesScreen> {
   /// resuelve antes si ya se convirtió (el editor abre
   /// bloqueado, como desde su ficha); si esa lectura falla,
   /// se abre sin la marca — el editor carga igual.
-  Future<void> _abrirReal(SolicitudPlanPendiente s) async {
+  Future<void> _abrirReal(SolicitudPlanPendiente s) =>
+      _conGuardaAccion('abrir:${s.id}', () => _abrirRealFlujo(s));
+
+  Future<void> _abrirRealFlujo(SolicitudPlanPendiente s) async {
     if (widget.alAbrir != null) {
       await widget.alAbrir!(context, s);
       return;
@@ -544,7 +563,10 @@ class _PlanesPendientesScreenState extends State<PlanesPendientesScreen> {
   /// 1.46 · G146-07: el reenvío del aviso fallido. La
   /// RPC lo deja otra vez en `pendiente` y el enviador
   /// de la VM lo despacha en su próxima pasada.
-  Future<void> _reenviarAviso(SolicitudPlanPendiente s) async {
+  Future<void> _reenviarAviso(SolicitudPlanPendiente s) =>
+      _conGuardaAccion('aviso:${s.id}', () => _reenviarAvisoFlujo(s));
+
+  Future<void> _reenviarAvisoFlujo(SolicitudPlanPendiente s) async {
     try {
       await _svc.planIaAvisoReenviar(s.id);
       if (mounted) {
@@ -568,7 +590,10 @@ class _PlanesPendientesScreenState extends State<PlanesPendientesScreen> {
   /// apruebe», APAGADO por defecto — se enciende a mano
   /// por caso. En un invitado ya convertido no se
   /// ofrece: su plan se atiende por la vía de cliente.
-  Future<void> _pedirIa(SolicitudPlanPendiente s) async {
+  Future<void> _pedirIa(SolicitudPlanPendiente s) =>
+      _conGuardaAccion('ia:${s.id}', () => _pedirIaFlujo(s));
+
+  Future<void> _pedirIaFlujo(SolicitudPlanPendiente s) async {
     if (s.esInvitado) {
       try {
         final d = await InvitadosService().detalle(s.invitadoId!);
