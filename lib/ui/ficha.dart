@@ -1156,13 +1156,12 @@ class _FichaScreenState extends State<FichaScreen> {
   // retira con su tarjeta — la última medida vive en la
   // tarjeta de Medidas, que abre la pestaña «Progreso».
 
-  // 1.41 (G41-FICHA): metodoTop queda calculado pero ya
-  // no se pinta — el «método preferido» SALE de la ficha
-  // con la muerte de Resumen360Ficha (mezclaba la muestra
-  // de 10 con totales de por vida y, con precios por
-  // método desde el 2026-12-01, inducía a error).
-  ({int n, double total, String metodoTop}) _resumenPagos =
-      (n: 0, total: 0, metodoTop: '');
+  // 1.49 (A6a-09): metodoTop SALE del registro — se
+  // calculaba en cada carga y ningún código lo leía desde
+  // la 1.41 (G41-FICHA: el «método preferido» ya no se
+  // pinta). Quedan n y total, que sí alimentan la línea
+  // «Cuotas (histórico)».
+  ({int n, double total}) _resumenPagos = (n: 0, total: 0);
   // 1.30 FICHA-05: comprado de por vida (suplementos +
   // servicios) para la línea del Resumen 360.
   // 1.41 (G41-FICHA): alimenta la línea «Compras
@@ -1670,24 +1669,13 @@ class _FichaScreenState extends State<FichaScreen> {
         // reciente del historial.
         _historialCompleto = false;
         _entradasCache = _construirEntradas();
-        final pagosReales =
-            _pagos.where((p) => p['metodo'] != 'cortesia').toList();
-        final metodos = <String, int>{};
-        for (final p in pagosReales) {
-          final m = (p['metodo'] as String?) ?? 'efectivo';
-          metodos[m] = (metodos[m] ?? 0) + 1;
-        }
         // 1.25 T14: n y total son de POR VIDA (sin el
-        // recorte de los últimos 10); el método preferido
-        // sigue saliendo de la muestra reciente.
+        // recorte de los últimos 10).
+        // 1.49 (A6a-09): el conteo por método que alimentaba
+        // metodoTop desaparece con el campo (nadie lo leía).
         _resumenPagos = (
           n: totalesVida.n,
           total: totalesVida.total,
-          metodoTop: metodos.entries.isEmpty
-              ? ''
-              : metodos.entries
-                  .reduce((a, b) => a.value >= b.value ? a : b)
-                  .key,
         );
         // 1.41 (G41-FICHA): la serie del mini-gráfico de
         // regularidad (1.25 T55) se retira con él — el
