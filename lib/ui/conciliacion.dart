@@ -277,7 +277,16 @@ class _ConciliacionScreenState extends State<ConciliacionScreen> {
     try {
       final filas =
           await ConciliacionService.instance.transferencias();
-      final clientes = await LocalDb.instance.allMirror('clientes');
+      // 1.49 (A5b-01): el mapa id→nombre solo necesita los
+      // clientes de ESTAS transferencias, no el espejo entero
+      // de clientes (mirrorPorIds, la vía que ya usan otros
+      // flujos). El mapa resultante es el mismo para esos ids.
+      final idsClientes = <int>{
+        for (final r in filas)
+          if (r['cliente_id'] is num) (r['cliente_id'] as num).toInt(),
+      };
+      final clientes = await LocalDb.instance
+          .mirrorPorIds('clientes', idsClientes.toList());
       if (mounted) {
         setState(() {
           _nombres = {
