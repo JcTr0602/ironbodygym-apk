@@ -338,11 +338,10 @@ class _LienzoTarjetaWa extends StatelessWidget {
 /// ancho fijo; el valor envuelve en hasta 2 líneas, jamás
 /// se recorta con puntos suspensivos.
 class _FilaTarjetaWa extends StatelessWidget {
-  const _FilaTarjetaWa(this.etiqueta, this.valor, {this.valorVerde = false});
+  const _FilaTarjetaWa(this.etiqueta, this.valor);
 
   final String etiqueta;
   final String valor;
-  final bool valorVerde;
 
   @override
   Widget build(BuildContext context) {
@@ -366,7 +365,7 @@ class _FilaTarjetaWa extends StatelessWidget {
               overflow: TextOverflow.visible,
               textAlign: TextAlign.right,
               style: TextStyle(
-                color: valorVerde ? _verdeWa : Colors.white,
+                color: Colors.white,
                 fontSize: 15,
                 fontWeight: FontWeight.w700,
               ),
