@@ -2110,12 +2110,26 @@ class CampoMoneda extends StatefulWidget {
 }
 
 class _CampoMonedaState extends State<CampoMoneda> {
-  late final FocusNode _foco;
-  late final bool _focoPropio;
+  late FocusNode _foco;
+  late bool _focoPropio;
 
   @override
   void initState() {
     super.initState();
+    _focoPropio = widget.focusNode == null;
+    _foco = widget.focusNode ?? FocusNode();
+  }
+
+  // 1.49 (A7d-27): si el padre cambia o recrea el
+  // FocusNode, el campo adopta el nuevo (y libera el
+  // propio anterior): antes los fijaba en initState sin
+  // didUpdateWidget y seguía con el nodo viejo, ya
+  // liberado por su dueño.
+  @override
+  void didUpdateWidget(CampoMoneda oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.focusNode == widget.focusNode) return;
+    if (_focoPropio) _foco.dispose();
     _focoPropio = widget.focusNode == null;
     _foco = widget.focusNode ?? FocusNode();
   }
