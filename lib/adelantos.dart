@@ -316,9 +316,16 @@ class AdelantosService {
                     telegramId))
           a,
     ];
-    final anulacionesPendientes = <int>{};
-    final correccionesPendientes =
-        <int, Map<String, dynamic>>{};
+    // 1.49 (A9a-10): anulaciones y correcciones en cola salen
+    // de overlayAdelantosEnCola (la construcción compartida
+    // de este archivo: misma decodificación, último payload
+    // manda en correcciones, ids tolerantes) en vez de
+    // re-decodificarlas aquí; este bucle solo añade los
+    // registrar_adelanto provisionales.
+    final opsLectura = await _db.pendingOpsLectura();
+    final overlay = overlayAdelantosEnCola(opsLectura);
+    final anulacionesPendientes = overlay.anuladosEnCola;
+    final correccionesPendientes = overlay.correcciones;
     // 1.49 (A9a-01): las fuentes de «mes liquidado» se leen
     // UNA vez para todas las estimaciones de esta pasada
     // (antes cada provisional pagaba espejo + cola + ops del
@@ -327,19 +334,12 @@ class AdelantosService {
     final espejoLiq = await _db.allMirror('nomina_liquidada');
     final opsPendientesLiq = await _db.pendingOps();
     final opsLiquidarLiq = await _db.opsDeTipo('liquidar_nomina');
-    for (final op in await _db.pendingOpsLectura()) {
+    for (final op in opsLectura) {
+      if (op['tipo'] != 'registrar_adelanto') continue;
       try {
         final p = jsonDecode(op['payload'] as String)
             as Map<String, dynamic>;
-        if (op['tipo'] == 'anular_adelanto') {
-          final id = SyncEngine.enteroTolerante(p['adelanto_id']);
-          if (id != null) anulacionesPendientes.add(id);
-        } else if (op['tipo'] == 'corregir_origen_adelanto') {
-          // Argón Dinero #5: la fila muestra el origen EFECTIVO
-          // y la marca que bloquea una segunda corrección.
-          final id = SyncEngine.enteroTolerante(p['adelanto_id']);
-          if (id != null) correccionesPendientes[id] = p;
-        } else if (op['tipo'] == 'registrar_adelanto' &&
+        if ('${p['entrenador']}' == entrenadorId &&
             '${p['entrenador']}' == entrenadorId &&
             !uuidsEspejo.contains('${op['op_uuid']}')) {
           filas.add({
