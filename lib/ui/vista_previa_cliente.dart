@@ -185,6 +185,11 @@ class _VistaPreviaClienteScreenState
   Map<String, dynamic>? _datos;
   bool _cargando = true;
   String? _error;
+
+  // 1.50 (A6d-29): número de secuencia de _cargar — una
+  // respuesta (o el horario en paralelo) de una carga
+  // superada por un reintento no pisa la vigente.
+  int _seqCarga = 0;
   // 1.28 (M4-A10): foto LOCAL del cliente (espejo) para la
   // primera pintura y para saber si es Cuenta a la Casa sin
   // depender de que la RPC lo traiga.
@@ -259,15 +264,19 @@ class _VistaPreviaClienteScreenState
       });
       return;
     }
+    final seq = ++_seqCarga;
+    bool vigente() => mounted && seq == _seqCarga;
     setState(() {
       _cargando = true;
       _error = null;
-      
+
     });
     // Horario canónico en paralelo al RPC (caché local primero).
     cargarHorarioCanonico().then((dias) {
       final texto = textoHorarioCanonico(dias);
-      if (texto.isNotEmpty && mounted) {
+      // 1.50 (A6d-29): el horario también respeta la
+      // secuencia — el de una carga muerta no se pinta.
+      if (texto.isNotEmpty && vigente()) {
         setState(() => _horarioCanonico = texto);
       }
     }).catchError((_) {});
@@ -287,14 +296,14 @@ class _VistaPreviaClienteScreenState
       if ((textoSeguro(data['status']) ?? '').trim() != '200') {
         throw '${data['error'] ?? 'Error desconocido'}';
       }
-      if (mounted) {
+      if (vigente()) {
         setState(() {
           _datos = data;
           _cargando = false;
         });
       }
     } catch (e) {
-      if (mounted) {
+      if (vigente()) {
         setState(() {
           // 1.25 T20: mensaje en sencillo + reintento.
           // SL-2 G03-8: la excepción cruda NO se pinta ni
