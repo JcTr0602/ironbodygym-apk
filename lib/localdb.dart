@@ -11283,16 +11283,16 @@ class LocalDb {
   ///   ('pendiente' y 'error' reactivable — C-2; la purga borra
   ///   la tabla entera y los archivos; lo ya subido vive en el
   ///   servidor y no es pérdida).
-  /// - incidencias: ops VIVAS de incidencias PRIVADAS (las que
-  ///   [purgarDatosSensibles] elimina de ops_queue: crear/editar
-  ///   con visibilidad privada y las hijas que referencian ids
-  ///   privados) + fotos NO confirmadas de esas incidencias
-  ///   (sync_estado ≠ 'synced'; la purga borra la fila y el
-  ///   archivo físico sin filtrar por estado — delta panel N1).
-  /// Solo se cuentan elementos en estados vivos: una op ya
-  /// 'aplicada' está en el servidor y no se pierde. Alimenta el
-  /// aviso previo al cerrar sesión (la purga se mantiene; lo que
-  /// cambia es que ya no es silenciosa).
+  /// - incidencias: lo que [purgarDatosSensibles] elimina de
+  ///   verdad y no está en el servidor (1.50 A2-23·B: predicado
+  ///   COMPARTIDO con la purga): ops terminales no aplicadas
+  ///   (rechazada/archivada) de incidencias privadas PURGABLES
+  ///   (las protegidas por F-23 quedan fuera de todo conteo),
+  ///   sus hijas terminales y las fotos NO confirmadas de las
+  ///   purgables (sync_estado ≠ 'synced'). Una op 'aplicada'
+  ///   está en el servidor y no se pierde. Alimenta el aviso
+  ///   previo al cerrar sesión (la purga se mantiene; lo que
+  ///   cambia es que ya no es silenciosa).
   ///
   /// 1.23 (delta panel M1): [indeterminado] distingue «cero
   /// confirmado» de «no se pudo determinar»: si CUALQUIER
@@ -11328,23 +11328,66 @@ class LocalDb {
     } catch (_) {
       indeterminado = true;
     }
-    const vivos =
-        "estado IN ('pendiente','enviada','error','necesita_revision')";
+    // 1.50 (A2-23·B): el conteo comparte el PREDICADO de la
+    // purga — antes contaba las ops VIVAS de privadas y el
+    // aviso decía que «se perderán», cuando la purga solo
+    // borra ops TERMINALES y CONSERVA las protegidas (F-23):
+    // se cuenta la intersección exacta sin-subir × que-se-borra
+    // (terminales no aplicadas —rechazada/archivada— de
+    // incidencias purgables, e hijas terminales y fotos no
+    // confirmadas de esas mismas purgables).
+    final idsProtegidas = <String>{};
+    if (idsPrivadas.isNotEmpty) {
+      try {
+        final locales = await d.query('incidencias_local',
+            columns: ['id', 'sync_estado'], where: "visibilidad='privada'");
+        for (final f in locales) {
+          if ('${f['sync_estado']}' != 'synced') {
+            final id = '${f['id']}';
+            if (id.isNotEmpty && id != 'null') idsProtegidas.add(id);
+          }
+        }
+        final opsVivas = await d.query('ops_queue',
+            columns: ['payload'],
+            where: "estado NOT IN ($estadosOpsTerminalesSql)");
+        for (final op in opsVivas) {
+          try {
+            final p =
+                jsonDecode(op['payload'] as String) as Map<String, dynamic>;
+            for (final clave in const ['id', 'incidencia_id']) {
+              final ref = '${p[clave]}';
+              if (idsPrivadas.contains(ref)) idsProtegidas.add(ref);
+            }
+          } catch (_) {}
+        }
+      } catch (_) {
+        // Como en la purga (M4B-05): lectura fallida = se
+        // protege todo lo privado conocido; nada se cuenta
+        // como purgable.
+        idsProtegidas.addAll(idsPrivadas);
+      }
+    }
+    final idsPurgables = idsPrivadas.difference(idsProtegidas);
+    const terminalesSinSubir = "estado IN ('rechazada','archivada')";
     try {
-      final r =
-          await d.rawQuery('SELECT COUNT(*) c FROM ops_queue WHERE $vivos AND '
-              "tipo IN ('crear_incidencia','editar_incidencia') AND "
-              "json_extract(payload,'\$.visibilidad')='privada'");
+      final marcasProt =
+          List.filled(idsProtegidas.length, '?').join(',');
+      final r = await d.rawQuery(
+          'SELECT COUNT(*) c FROM ops_queue WHERE $terminalesSinSubir AND '
+          "tipo IN ('crear_incidencia','editar_incidencia') AND "
+          "json_extract(payload,'\$.visibilidad')='privada'"
+          '${idsProtegidas.isEmpty ? '' : " AND json_extract(payload,'\$.id') NOT IN ($marcasProt)"}',
+          idsProtegidas.toList());
       incidencias += (r.first['c'] as int?) ?? 0;
     } catch (_) {
       indeterminado = true;
     }
-    if (idsPrivadas.isNotEmpty) {
-      final marcas = List.filled(idsPrivadas.length, '?').join(',');
-      final argsIds = idsPrivadas.toList();
+    if (idsPurgables.isNotEmpty) {
+      final marcas = List.filled(idsPurgables.length, '?').join(',');
+      final argsIds = idsPurgables.toList();
       try {
         final r = await d.rawQuery(
-            'SELECT COUNT(*) c FROM ops_queue WHERE $vivos AND '
+            'SELECT COUNT(*) c FROM ops_queue WHERE $terminalesSinSubir AND '
             "tipo IN ('cambiar_estado_incidencia','agregar_comentario_incidencia','registrar_foto_incidencia') "
             "AND (json_extract(payload,'\$.id') IN ($marcas) OR json_extract(payload,'\$.incidencia_id') IN ($marcas))",
             [...argsIds, ...argsIds]);
@@ -11353,17 +11396,9 @@ class LocalDb {
         indeterminado = true;
       }
       try {
-        // 1.23 (delta panel N1): NO ('pending','retry') — esa es
-        // la lista de RECLAMABLES por el worker de subida
-        // (contarFotosIncidenciasPendientes), no la de
-        // destruibles. purgarDatosSensibles borra TODAS las
-        // fotos de las incidencias privadas, sin filtro de
-        // estado, y el archivo físico con ellas. Lo «sin subir
-        // que se perdería» es lo no confirmado en el servidor:
-        // todo estado ≠ 'synced' (pending, retry, uploading —
-        // reclamada pero sin confirmar — y error — agotó
-        // intentos o sin archivo, reactivable y tampoco está
-        // en el servidor).
+        // Fotos no confirmadas de las PURGABLES (la purga
+        // borra las fotos de purgables sin filtrar estado; lo
+        // «sin subir» es sync_estado != 'synced', delta N1).
         final r = await d.rawQuery(
             'SELECT COUNT(*) c FROM incidencias_fotos '
             "WHERE sync_estado <> 'synced' "
