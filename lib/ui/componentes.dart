@@ -6371,9 +6371,17 @@ class SelectorMes extends StatelessWidget {
   });
 
   String _mover(int delta) {
+    // 1.50 (A7d-23): sin int.parse a ciegas — un prefijo
+    // corrupto dejaba el selector en crash de flecha. Sin
+    // año/mes legibles no hay movimiento: se devuelve el
+    // prefijo tal cual y el llamador sigue con él.
     final p = pref.split('-');
-    final d = DateTime(int.parse(p[0]), int.parse(p[1]) + delta);
-    return '${d.year}-${d.month.toString().padLeft(2, '0')}';
+    final ano = p.isNotEmpty ? int.tryParse(p[0]) : null;
+    final mes = p.length > 1 ? int.tryParse(p[1]) : null;
+    if (ano == null || mes == null) return pref;
+    final d = DateTime(ano, mes + delta);
+    return '${d.year.toString().padLeft(4, '0')}-'
+        '${d.month.toString().padLeft(2, '0')}';
   }
 
   Future<void> _elegirDirecto(BuildContext context) async {
@@ -6508,8 +6516,12 @@ class _DialogoIrAMesState extends State<_DialogoIrAMes> {
     super.dispose();
   }
 
+  // 1.50 (A7d-23): el año va SIEMPRE a 4 dígitos — el
+  // llamador valida ^\d{4}- y un año <1000 componía un
+  // prefijo que él mismo rechazaba.
   String _prefDe(int ano, int mes) =>
-      '$ano-${mes.toString().padLeft(2, '0')}';
+      '${ano.toString().padLeft(4, '0')}-'
+      '${mes.toString().padLeft(2, '0')}';
 
   void _ir() {
     final texto = _ctrl.text.trim();
@@ -6549,7 +6561,11 @@ class _DialogoIrAMesState extends State<_DialogoIrAMes> {
             children: [
               IconButton(
                 tooltip: 'Año anterior',
-                onPressed: () => setState(() => _ano--),
+                // 1.50 (A7d-23): suelo del año — por debajo
+                // de 1000 el prefijo deja de ser AAAA-MM.
+                onPressed: _ano <= 1000
+                    ? null
+                    : () => setState(() => _ano--),
                 icon: const Icon(Icons.chevron_left_rounded),
               ),
               Text('$_ano', style: AppTexto.titulo),

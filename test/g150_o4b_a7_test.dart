@@ -191,4 +191,41 @@ void main() {
       expect(tester.takeException(), isNull);
     });
   });
+
+  group('A7d-23 · SelectorMes endurecido', () {
+    testWidgets('un prefijo corrupto no revienta las flechas',
+        (tester) async {
+      String? recibido;
+      await tester.pumpWidget(MaterialApp(
+        home: Scaffold(
+          body: SelectorMes(
+            pref: 'basura',
+            prefMaximo: '2026-12',
+            onCambio: (p) => recibido = p,
+          ),
+        ),
+      ));
+      await tester.tap(find.byTooltip('Mes anterior'));
+      await tester.pump();
+      expect(tester.takeException(), isNull);
+      expect(recibido, 'basura'); // sin movimiento, sin crash
+    });
+
+    testWidgets('el año se compone siempre a 4 dígitos',
+        (tester) async {
+      String? recibido;
+      await tester.pumpWidget(MaterialApp(
+        home: Scaffold(
+          body: SelectorMes(
+            pref: '0999-12',
+            prefMaximo: '2026-12',
+            onCambio: (p) => recibido = p,
+          ),
+        ),
+      ));
+      await tester.tap(find.byTooltip('Mes siguiente'));
+      await tester.pump();
+      expect(recibido, '1000-01');
+    });
+  });
 }
