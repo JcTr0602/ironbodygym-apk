@@ -1062,6 +1062,15 @@ class _FichaScreenState extends State<FichaScreen> {
   DateTime? _ultimaMedicionFecha;
   List<Map<String, dynamic>> _pagos = [];
   List<Map<String, dynamic>> _suplementos = [];
+  // 1.50 (A6a-17 · ADJ-150-11): banderas de «desconocido» de la
+  // carga — un fallo de lectura local NO es un vacío: tarifa,
+  // fiado, congelación y suplementos degradan por sección con
+  // triestado (como _medicionesFicha) en vez de afirmar
+  // 0 ventas / sin deuda / sin pausa.
+  bool _suplementosError = false;
+  bool _tarifaDesconocida = false;
+  bool _fiadoDesconocido = false;
+  bool _congelacionDesconocida = false;
   // v1.2.5 (#10): incidencias relacionadas con el cliente.
   List<Map<String, dynamic>> _incidencias = [];
   File? _foto;
@@ -1492,7 +1501,8 @@ class _FichaScreenState extends State<FichaScreen> {
     // fecha descendente).
     final ultimaTransfPorConciliar =
         ultimaTransferenciaPorConciliar(pagosCompletos);
-    final suplementos = await _suplementosDe(widget.clienteId);
+    final suplementosTri = await _suplementosDe(widget.clienteId);
+    final suplementos = suplementosTri.datos;
     final serviciosHist = await servicios_svc
         .historialServiciosCliente(widget.clienteId);
     // 1.30 FICHA-05: comprado de por vida para el Resumen
@@ -1500,9 +1510,12 @@ class _FichaScreenState extends State<FichaScreen> {
     // a 20 ventas: si se llenó, el total se calcula con la
     // lista sin recorte (si no, «de por vida» mentiría
     // justo en los clientes que más compran).
-    final suplementosVida = suplementos.length >= 20
+    final suplementosVidaTri = suplementos.length >= 20
         ? await _suplementosDe(widget.clienteId, sinLimite: true)
-        : suplementos;
+        : null;
+    final suplementosVida = suplementosVidaTri?.datos ?? suplementos;
+    final suplementosOk =
+        suplementosTri.ok && (suplementosVidaTri?.ok ?? true);
     final compradoVida =
         totalesCompradoVida(suplementosVida, serviciosHist);
     // v1.10.0 (Bloque 2, D6): especial activa + existencia de
@@ -1510,12 +1523,17 @@ class _FichaScreenState extends State<FichaScreen> {
     // entorno de test viejo, la ficha igual abre).
     Map<String, dynamic>? especialActiva;
     var tieneRegistro = false;
+    // 1.50 (A6a-17): si la lectura de tarifa FALLA, no se afirma
+    // «sin tarifa especial»: queda marcada desconocida.
+    var tarifaDesconocida = false;
     try {
       especialActiva =
           await tarifaActivaPara(widget.clienteId, 'mensual');
       tieneRegistro =
           await tieneAlgunRegistroTarifa(widget.clienteId);
-    } catch (_) {}
+    } catch (_) {
+      tarifaDesconocida = true;
+    }
     // 17/25 (1.19): el Plus residual se consulta en
     // _enriquecerDesdeServidor, DESPUÉS de pintar. Antes vivía
     // aquí como un await más de la cadena y, sin conexión, la
@@ -1532,11 +1550,16 @@ class _FichaScreenState extends State<FichaScreen> {
     final regaloAnio =
         await _regaloDelAnio(widget.clienteId, filaCliente: c);
     // Argón Clientes #6: deuda de fiado viva (tolerante).
+    // 1.50 (A6a-17): tolerante en la PINTURA, no en la verdad:
+    // si la lectura falla, la deuda queda DESCONOCIDA, no cero.
     var fiadoPend = <String, double>{};
+    var fiadoDesconocido = false;
     try {
       fiadoPend = await LocalDb.instance
           .fiadoPendienteDeCliente(widget.clienteId);
-    } catch (_) {}
+    } catch (_) {
+      fiadoDesconocido = true;
+    }
     // 1.25 T57: última medida con peso, del espejo local
     // (tolerante: sin espejo, la fila-resumen no sale).
     // 1.28 (M4-B3/B4): la lista COMPLETA se conserva — es
@@ -1603,14 +1626,23 @@ class _FichaScreenState extends State<FichaScreen> {
     // y no viola la regla de pintar offline-first). Tolerante:
     // si la lectura falla, la ficha abre como siempre.
     var enPausaCongelacion = false;
+    // 1.50 (A6a-17): el triestado de deClienteTri ya no se
+    // descarta: ok=false (o excepción) = pausa DESCONOCIDA,
+    // no «sin congelación».
+    var congelacionDesconocida = false;
     if (c != null) {
       try {
-        enPausaCongelacion = clienteCongeladoEnCurso(
-            await CongelacionesService.instance
-                .deClienteTri(widget.clienteId).then((r) => r.datos),
-            widget.clienteId,
-            ahoraHabana());
-      } catch (_) {}
+        final rCong = await CongelacionesService.instance
+            .deClienteTri(widget.clienteId);
+        if (!rCong.ok) {
+          congelacionDesconocida = true;
+        } else {
+          enPausaCongelacion = clienteCongeladoEnCurso(
+              rCong.datos, widget.clienteId, ahoraHabana());
+        }
+      } catch (_) {
+        congelacionDesconocida = true;
+      }
     }
     // 1.32 (Oleada 2, Fase 3 — Momento 2C): la reserva
     // viva del cliente, de los espejos LOCALES (la
@@ -1691,6 +1723,11 @@ class _FichaScreenState extends State<FichaScreen> {
         _fiadoPendiente = fiadoPend;
         _especialActiva = especialActiva;
         _tieneRegistroTarifa = tieneRegistro;
+        // 1.50 (A6a-17): veredictos «desconocido» de esta carga.
+        _suplementosError = !suplementosOk;
+        _tarifaDesconocida = tarifaDesconocida;
+        _fiadoDesconocido = fiadoDesconocido;
+        _congelacionDesconocida = congelacionDesconocida;
         // D-13: con _pagos/_suplementos/_serviciosHist ya
         // asignados, se precalculan entradas y resumen.
         // 1.29 (FB-03): cada recarga vuelve a la muestra
@@ -1952,7 +1989,10 @@ class _FichaScreenState extends State<FichaScreen> {
   /// La tabla usa columna data (JSON), se filtra con json_extract.
   /// 1.29 (FB-03): [sinLimite] levanta el tope de 20 ventas
   /// cuando la ficha amplía el historial a petición.
-  Future<List<Map<String, dynamic>>> _suplementosDe(int clienteId,
+  /// 1.50 (A6a-17 · ADJ-150-11): triestado — ok=false cuando la
+  /// lectura de BD falló (datos vacío SIN afirmar «sin ventas»).
+  Future<({bool ok, List<Map<String, dynamic>> datos})> _suplementosDe(
+      int clienteId,
       {bool sinLimite = false}) async {
     try {
       final db = await LocalDb.instance.db;
@@ -2007,9 +2047,9 @@ class _FichaScreenState extends State<FichaScreen> {
         if (fb == null) return 1;
         return '$fb'.compareTo('$fa');
       });
-      return lista.take(limite).toList();
+      return (ok: true, datos: lista.take(limite).toList());
     } catch (_) {
-      return [];
+      return (ok: false, datos: <Map<String, dynamic>>[]);
     }
   }
 
@@ -2028,9 +2068,14 @@ class _FichaScreenState extends State<FichaScreen> {
       // venía recortada (20).
       final pagos = _pagosCompletosCache ??
           await pagosDe(widget.clienteId, limit: 100000);
-      final suplementos = _suplementos.length >= 20
+      final suplementosTri = _suplementos.length >= 20
           ? await _suplementosDe(widget.clienteId, sinLimite: true)
-          : _suplementos;
+          : null;
+      // 1.50 (A6a-17): si la relectura falla, se conserva la
+      // muestra ya pintada en vez de afirmar una lista vacía.
+      final suplementos = (suplementosTri != null && !suplementosTri.ok)
+          ? _suplementos
+          : (suplementosTri?.datos ?? _suplementos);
       if (!mounted) return;
       setState(() {
         _pagos = pagos;
@@ -2287,6 +2332,8 @@ class _FichaScreenState extends State<FichaScreen> {
   /// v1.10.0 (Bloque 2, D6): texto de la fila «Tarifa especial» de
   /// Membresía. Null = no mostrar la fila.
   String? _textoTarifaEspecial(Map<String, dynamic> c) {
+    // 1.50 (A6a-17): lectura fallida ≠ sin tarifa: se dice.
+    if (_tarifaDesconocida) return 'No se pudo comprobar';
     final e = _especialActiva;
     if (e != null) {
       final ef = (e['monto_efectivo'] as num?)?.toDouble();
