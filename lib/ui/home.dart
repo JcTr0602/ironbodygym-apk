@@ -3340,7 +3340,10 @@ class _HomeScreenState extends State<HomeScreen>
   /// (grafito, ~150 dp medidos de la banda real), el
   /// bloque de espera/atención (~120 dp de su tarjeta) y
   /// la rejilla de accesos (~110 dp de la rejilla real).
-  Widget _esqueletoMostrador(bool esDueno) {
+  // 1.49 (A7a-08): el parámetro esDueno que recibía no
+  // lo leía nadie dentro (la forma es la misma para los
+  // dos roles): fuera el parámetro engañoso.
+  Widget _esqueletoMostrador() {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -3389,7 +3392,7 @@ class _HomeScreenState extends State<HomeScreen>
             // accesos — con las alturas medidas de las
             // piezas reales que lo sustituyen, no
             // copiadas de ninguna propuesta.
-            child: _esqueletoMostrador(esDueno),
+            child: _esqueletoMostrador(),
           ),
         ),
       ];
