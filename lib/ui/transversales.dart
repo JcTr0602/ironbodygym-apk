@@ -759,7 +759,7 @@ String inicialesPersona(String nombre) {
 /// Sustituye gradualmente los avatares dispersos; no toca
 /// [AvatarCliente] ni el avatar del entrenador, que migran
 /// en sus propias piezas.
-class AvatarPersona extends StatelessWidget {
+class AvatarPersona extends StatefulWidget {
   final String nombre;
 
   /// Foto ya resuelta por el llamador (ImageProvider); null =
@@ -782,8 +782,26 @@ class AvatarPersona extends StatelessWidget {
     this.estadoTexto,
   });
 
+  @override
+  State<AvatarPersona> createState() => _AvatarPersonaState();
+}
+
+class _AvatarPersonaState extends State<AvatarPersona> {
+  // 1.50 (A7e-20): si la foto falla al decodificar, el
+  // avatar cae a las iniciales — antes foto != null dejaba
+  // el hijo nulo y un fallo de imagen pintaba un círculo
+  // vacío sin iniciales. (La clase pasa a StatefulWidget
+  // solo por esta marca; su API no cambia.)
+  bool _fotoFallo = false;
+
+  @override
+  void didUpdateWidget(covariant AvatarPersona oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.foto != widget.foto) _fotoFallo = false;
+  }
+
   double get _diametro =>
-      tamano == TamanoAvatarPersona.ficha ? 56 : 40;
+      widget.tamano == TamanoAvatarPersona.ficha ? 56 : 40;
 
   @override
   Widget build(BuildContext context) {
@@ -793,9 +811,11 @@ class AvatarPersona extends StatelessWidget {
     // a resolución completa. Los llamadores que ya
     // entregan la foto acotada (providerFotoAcotada)
     // conservan su cota si es menor.
-    final fotoAcotada = foto == null
+    final foto = widget.foto;
+    final sinFoto = foto == null || _fotoFallo;
+    final fotoAcotada = sinFoto
         ? null
-        : ResizeImage(foto!,
+        : ResizeImage(foto,
             width:
                 (_diametro * MediaQuery.devicePixelRatioOf(context))
                     .round(),
@@ -803,34 +823,47 @@ class AvatarPersona extends StatelessWidget {
                 (_diametro * MediaQuery.devicePixelRatioOf(context))
                     .round());
     final avatar = Semantics(
-      label: nombre,
+      label: widget.nombre,
       image: true,
       child: CircleAvatar(
         radius: _diametro / 2,
         backgroundColor: AppColores.grafitoTactico,
         backgroundImage: fotoAcotada,
-        child: foto == null
+        // 1.50 (A7e-20): el fallo de la foto cae a las
+        // iniciales (la marca la pone el callback y el
+        // rebuild retira la imagen y pinta el hijo).
+        onBackgroundImageError: fotoAcotada == null
+            ? null
+            : (_, __) {
+                if (mounted) setState(() => _fotoFallo = true);
+              },
+        child: sinFoto
             ? Text(
-                inicialesPersona(nombre),
+                inicialesPersona(widget.nombre),
                 style: AppTexto.subtitulo.copyWith(
                   color: AppColores.textoSobreOscuro,
-                  fontSize: tamano == TamanoAvatarPersona.ficha ? 20 : 15,
+                  fontSize:
+                      widget.tamano == TamanoAvatarPersona.ficha
+                          ? 20
+                          : 15,
                 ),
               )
             : null,
       ),
     );
-    if (estadoIcono == null && estadoTexto == null) return avatar;
+    if (widget.estadoIcono == null && widget.estadoTexto == null) {
+      return avatar;
+    }
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
         avatar,
         const SizedBox(width: AppEspacio.sm),
-        Icon(estadoIcono ?? Icons.info_outline_rounded,
+        Icon(widget.estadoIcono ?? Icons.info_outline_rounded,
             size: 16, color: AppColores.textoSecundario(context)),
-        if (estadoTexto != null) ...[
+        if (widget.estadoTexto != null) ...[
           const SizedBox(width: AppEspacio.xs),
-          Text(estadoTexto!, style: AppTexto.metadato),
+          Text(widget.estadoTexto!, style: AppTexto.metadato),
         ],
       ],
     );

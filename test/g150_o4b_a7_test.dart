@@ -462,4 +462,24 @@ void main() {
           findsNothing);
     });
   });
+
+  group('A7e-20 · AvatarPersona con foto que falla', () {
+    testWidgets('la decodificación fallida cae a las iniciales',
+        (tester) async {
+      await tester.pumpWidget(MaterialApp(
+        home: Scaffold(
+          body: AvatarPersona(
+            nombre: 'Ana Díaz',
+            foto: FileImage(File('/ruta/que/no/existe/avatar.jpg')),
+          ),
+        ),
+      ));
+      await tester.runAsync(() async {
+        await Future<void>.delayed(const Duration(milliseconds: 200));
+      });
+      await tester.pump();
+      expect(tester.takeException(), isNull);
+      expect(find.text('AD'), findsOneWidget);
+    });
+  });
 }
