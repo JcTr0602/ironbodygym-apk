@@ -234,17 +234,10 @@ class RecordatoriosService {
 
   /// Activa/desactiva. Solo el dueño toca los de otros.
   Future<void> cambiarActiva(String id, bool activa) async {
-    final configs = await LocalDb.instance.listarRecordatorios();
-    final cfg = configs.firstWhere((c) => c['id'] == id, orElse: () => {});
-    if (cfg.isEmpty) throw Exception('Recordatorio no encontrado');
-    if ('${cfg['alcance']}' != 'solo_mio' && !_soyDueno) {
-      throw Exception('Solo el dueño puede activar recordatorios de otros');
-    }
-    if ('${cfg['alcance']}' == 'solo_mio' &&
-        cfg['creado_por'] != _yo &&
-        !_soyDueno) {
-      throw Exception('Ese recordatorio no es tuyo');
-    }
+    // A10-14·b: fuera la prelectura + guarda externa —
+    // _validarRolSobreFila, dentro de la transacción y
+    // sobre la fila releída, es la única autoridad y
+    // produce los mismos textos.
     // Panel 9/10 (Luna): guardar y encolar en UNA transacción. Dos
     // pasos separados dejaban el cambio local sin op si la app se
     // cerraba entre ambos (el servidor nunca se enteraba).
@@ -253,8 +246,8 @@ class RecordatoriosService {
     // la lectura de fuera: un pull entre la lectura y la
     // escritura dejaba el payload de la op con los campos
     // viejos de las demás columnas, pisando lo recién bajado).
-    // Los guardas de permiso de arriba siguen usando la lectura
-    // externa; la fila de la transacción manda para el contenido.
+    // La guarda de permiso vive dentro, sobre la fila
+    // releída (A10-14·b).
     final d = await LocalDb.instance.db;
     await d.transaction((txn) async {
       final filas = await txn.query('recordatorio_config',
@@ -295,17 +288,7 @@ class RecordatoriosService {
   /// (reanudar ahora). Mismos guardas de rol que
   /// [cambiarActiva] y mismo patrón de transacción.
   Future<void> pausarHasta(String id, String? hastaIso) async {
-    final configs = await LocalDb.instance.listarRecordatorios();
-    final cfg = configs.firstWhere((c) => c['id'] == id, orElse: () => {});
-    if (cfg.isEmpty) throw Exception('Recordatorio no encontrado');
-    if ('${cfg['alcance']}' != 'solo_mio' && !_soyDueno) {
-      throw Exception('Solo el dueño puede pausar recordatorios de otros');
-    }
-    if ('${cfg['alcance']}' == 'solo_mio' &&
-        cfg['creado_por'] != _yo &&
-        !_soyDueno) {
-      throw Exception('Ese recordatorio no es tuyo');
-    }
+    // A10-14·b: sin prelectura externa (ver cambiarActiva).
     final d = await LocalDb.instance.db;
     await d.transaction((txn) async {
       final filas = await txn.query('recordatorio_config',
@@ -333,23 +316,9 @@ class RecordatoriosService {
   }
 
   Future<void> eliminar(String id) async {
-    final configs = await LocalDb.instance.listarRecordatorios();
-    final cfg = configs.firstWhere((c) => c['id'] == id, orElse: () => {});
-    if (cfg.isNotEmpty &&
-        '${cfg['alcance']}' != 'solo_mio' &&
-        !_soyDueno) {
-      throw Exception('Solo el dueño puede eliminar recordatorios de otros');
-    }
-    // Corrección panel 1.11 (MEDIO): mismo bloqueo que
-    // cambiarActiva para los «solo_mio» ajenos. Antes el borrado
-    // local pasaba (el servidor lo rechazaba y el próximo pull lo
-    // devolvía, pero la pantalla engañaba en el medio).
-    if (cfg.isNotEmpty &&
-        '${cfg['alcance']}' == 'solo_mio' &&
-        cfg['creado_por'] != _yo &&
-        !_soyDueno) {
-      throw Exception('Ese recordatorio no es tuyo');
-    }
+    // A10-14·b: sin prelectura externa (ver cambiarActiva);
+    // la guarda transaccional cubre también el «solo_mio»
+    // ajeno del panel 1.11.
     // 1.22 R-6: borrado + op en UNA transacción, como
     // crear/cambiarActiva (panel 9/10): dos pasos separados
     // dejaban la config borrada local sin op si la app se
