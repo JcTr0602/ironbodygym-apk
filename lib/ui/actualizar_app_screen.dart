@@ -1011,42 +1011,16 @@ class _ActualizarAppScreenState extends State<ActualizarAppScreen> {
     );
   }
 
-  Widget _conOferta() {
-    final oferta = _oferta!;
-    final estado = _estado;
-    final fase = estado?.fase ?? FaseDescarga.ofrecida;
-    final descargados = estado?.downloadedBytes ?? 0;
-    final total = oferta.tamanoBytes;
-    // 1.47 (G147-02 · foto única de progreso): la foto
-    // de ESTE estado — el anillo, la fila de datos y la
-    // línea de estancamiento de las fases con progreso
-    // salen de ella, calculada sobre la misma
-    // instancia que alimenta el estimador.
-    final foto = estado == null
-        ? null
-        : FotoProgresoActualizacion.desde(
-            estado: estado,
-            estimador: _estimador,
-            ahora: DateTime.now(),
-            progresoAplicacion: _c.progresoAplicacionEnCurso,
-          );
-    // F2E-01 (resto): la cabecera se deriva de la fase —
-    // en revocada no promete «disponible», en lista no
-    // habla de descargar y en curso habla de actualizar.
-    final titularFase = switch (fase) {
-      FaseDescarga.revocada =>
-        'Versión ${oferta.version ?? oferta.versionCode} retirada',
-      FaseDescarga.lista =>
-        'Versión ${oferta.version ?? oferta.versionCode} lista para instalar',
-      FaseDescarga.descargando ||
-      FaseDescarga.aplicando ||
-      FaseDescarga.verificando =>
-        'Actualizando a la versión ${oferta.version ?? oferta.versionCode}',
-      FaseDescarga.error =>
-        'La actualización a la versión ${oferta.version ?? oferta.versionCode} se detuvo',
-      _ =>
-        'Versión ${oferta.version ?? oferta.versionCode} disponible',
-    };
+  /// A4B-08 (1.49): cabecera de _conOferta — titular
+  /// por fase, línea de tamaño/vía ligera y, en las
+  /// fases que ya deciden, la tarjeta de novedades
+  /// ANTES de la acción (F2E-01).
+  ({List<Widget> hijos, bool novedadesYaPintadas}) _hijosCabecera({
+    required OfertaActualizacion oferta,
+    required FaseDescarga fase,
+    required int total,
+    required String titularFase,
+  }) {
     final hijos = <Widget>[
       Text(
         titularFase,
@@ -1142,6 +1116,57 @@ class _ActualizarAppScreenState extends State<ActualizarAppScreen> {
         const SizedBox(height: AppEspacio.md),
       ]);
     }
+
+    return (hijos: hijos, novedadesYaPintadas: novedadesYaPintadas);
+  }
+
+  Widget _conOferta() {
+    final oferta = _oferta!;
+    final estado = _estado;
+    final fase = estado?.fase ?? FaseDescarga.ofrecida;
+    final descargados = estado?.downloadedBytes ?? 0;
+    final total = oferta.tamanoBytes;
+    // 1.47 (G147-02 · foto única de progreso): la foto
+    // de ESTE estado — el anillo, la fila de datos y la
+    // línea de estancamiento de las fases con progreso
+    // salen de ella, calculada sobre la misma
+    // instancia que alimenta el estimador.
+    final foto = estado == null
+        ? null
+        : FotoProgresoActualizacion.desde(
+            estado: estado,
+            estimador: _estimador,
+            ahora: DateTime.now(),
+            progresoAplicacion: _c.progresoAplicacionEnCurso,
+          );
+    // F2E-01 (resto): la cabecera se deriva de la fase —
+    // en revocada no promete «disponible», en lista no
+    // habla de descargar y en curso habla de actualizar.
+    final titularFase = switch (fase) {
+      FaseDescarga.revocada =>
+        'Versión ${oferta.version ?? oferta.versionCode} retirada',
+      FaseDescarga.lista =>
+        'Versión ${oferta.version ?? oferta.versionCode} lista para instalar',
+      FaseDescarga.descargando ||
+      FaseDescarga.aplicando ||
+      FaseDescarga.verificando =>
+        'Actualizando a la versión ${oferta.version ?? oferta.versionCode}',
+      FaseDescarga.error =>
+        'La actualización a la versión ${oferta.version ?? oferta.versionCode} se detuvo',
+      _ =>
+        'Versión ${oferta.version ?? oferta.versionCode} disponible',
+    };
+    // A4B-08 (1.49): la cabecera (titular, tamaño y las
+    // novedades previas a la acción) vive en su propio
+    // método; _conOferta conserva el switch de fases.
+    final cabecera = _hijosCabecera(
+      oferta: oferta,
+      fase: fase,
+      total: total,
+      titularFase: titularFase,
+    );
+    final hijos = cabecera.hijos;
+    final novedadesYaPintadas = cabecera.novedadesYaPintadas;
 
     switch (fase) {
       case FaseDescarga.ofrecida:
