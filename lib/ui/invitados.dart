@@ -307,7 +307,47 @@ class _InvitadosScreenState extends State<InvitadosScreen> {
   /// descartan aquí en vez de mostrarse como caducadas) + búsqueda
   /// + orden. Los conteos de cabecera NO se recalculan desde aquí:
   /// siguen siendo los del servidor (F4).
+  // 1.49 (A9c-05): la derivación visible se memoriza por
+  // sus insumos (antes cada rebuild re-filtraba y
+  // re-ordenaba la lista entera varias veces: el getter
+  // se lee en el cuerpo, en la banda y en el pie).
+  List<InvitadoResumen>? _visibleCache;
+  List<InvitadoResumen>? _visibleCacheDeLista;
+  String? _visibleCacheFiltro;
+  String? _visibleCacheFiltroLocal;
+  String? _visibleCacheBusqueda;
+  String? _visibleCacheOrden;
+  Map<String, int>? _visibleCacheVisitas;
+  int? _visibleCacheUmbral;
+  Set<String>? _visibleCacheReportes;
+
   List<InvitadoResumen> get _listaVisible {
+    final cache = _visibleCache;
+    if (cache != null &&
+        identical(_visibleCacheDeLista, _lista) &&
+        _visibleCacheFiltro == _filtro &&
+        _visibleCacheFiltroLocal == _filtroLocal &&
+        _visibleCacheBusqueda == _busqueda &&
+        _visibleCacheOrden == _orden &&
+        identical(_visibleCacheVisitas, _visitasLista) &&
+        _visibleCacheUmbral == _umbralLista &&
+        identical(_visibleCacheReportes, _idsConReportePendiente)) {
+      return cache;
+    }
+    final visible = _derivarListaVisible();
+    _visibleCache = visible;
+    _visibleCacheDeLista = _lista;
+    _visibleCacheFiltro = _filtro;
+    _visibleCacheFiltroLocal = _filtroLocal;
+    _visibleCacheBusqueda = _busqueda;
+    _visibleCacheOrden = _orden;
+    _visibleCacheVisitas = _visitasLista;
+    _visibleCacheUmbral = _umbralLista;
+    _visibleCacheReportes = _idsConReportePendiente;
+    return visible;
+  }
+
+  List<InvitadoResumen> _derivarListaVisible() {
     var lista = _lista;
     if (_filtro == 'caducados') {
       lista = [for (final i in lista) if (i.caducado) i];
