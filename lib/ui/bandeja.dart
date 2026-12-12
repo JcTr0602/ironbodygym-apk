@@ -144,7 +144,16 @@ class _BandejaScreenState extends State<BandejaScreen>
       final nombresTid = lecturas[3] as Map<String, String>;
       final clientes = <String, String>{};
       try {
-        for (final c in await _db.allMirror('clientes')) {
+        // A10-04·i: solo se resuelven los nombres de los
+        // clientes citados por las solicitudes cargadas —
+        // lectura por ids (mirrorPorIds), no todo el espejo.
+        final idsClientes = <int>{
+          for (final sol in solicitudes)
+            if ((sol['cliente_id'] as num?)?.toInt() != null)
+              (sol['cliente_id'] as num).toInt(),
+        };
+        for (final c
+            in await _db.mirrorPorIds('clientes', idsClientes.toList())) {
           // 1.39 (G11-14): un no-dueño NO recibe el nombre de
           // un cliente protegido en este mapa (antes se
           // construía con TODO el espejo y la solicitud de un
