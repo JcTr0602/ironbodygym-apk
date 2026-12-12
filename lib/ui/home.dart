@@ -6321,7 +6321,13 @@ class _HomeScreenState extends State<HomeScreen>
 /// del Mostrador: el dinero primero.) Las secciones
 /// entran en cascada (fundación de D1) con sus
 /// ValueKey estables.
-class _VistaHoyDueno extends StatelessWidget {
+// 1.49 (A7a-09): ya no es un widget — nadie lo monta
+// (su único uso es construirlo, llamar .secciones() y
+// descartarlo; el build() que devolvía
+// Column(children: secciones()) nunca se ejecutaba).
+// Queda como portador de datos con su constructor de
+// siempre y su método secciones().
+class _VistaHoyDueno {
   final Set<String> bloquesHoy;
   // E3-G (G-A): la banda de dinero (las antiguas Zona
   // 1 y Zona 3 fundidas en una sola superficie
@@ -6504,9 +6510,6 @@ class _VistaHoyDueno extends StatelessWidget {
     ];
   }
 
-  @override
-  Widget build(BuildContext context) =>
-      Column(children: secciones());
 }
 
 /// 1.30 (Oleada D2, UI130-31): la vista de «Hoy» del
@@ -6518,7 +6521,9 @@ class _VistaHoyDueno extends StatelessWidget {
 /// en esta vista, y ningún dato de stock de Servicios
 /// entra por sus parámetros — la tarjeta financiera se
 /// construye en HomeScreen con lo de siempre.
-class _VistaHoyEntrenador extends StatelessWidget {
+// 1.49 (A7a-09): ídem la del dueño — portador de datos
+// + secciones(context), sin build() muerto.
+class _VistaHoyEntrenador {
   final Set<String> bloquesHoy;
   // E3-G (G-A): la banda de dinero del entrenador
   // («Mi Turno Hoy» sobre grafito). Null cuando no
@@ -6683,9 +6688,6 @@ class _VistaHoyEntrenador extends StatelessWidget {
     ];
   }
 
-  @override
-  Widget build(BuildContext context) =>
-      Column(children: secciones(context));
 }
 
 
