@@ -128,7 +128,15 @@ class _CumpleanosScreenState extends State<CumpleanosScreen>
     _tabs = TabController(length: 2, vsync: this);
     // 1.41 (pieza 1): el título sigue a la pestaña y al mes
     // elegido — al cambiar cualquiera de los dos se repinta.
+    // 1.49 (A6c-11): el listener solo repinta cuando la
+    // pestaña CAMBIA de verdad (antes setState en cada
+    // notificación del controlador, incluidos los frames
+    // de la animación del swipe: decenas de rebuilds de
+    // toda la pantalla por gesto).
+    var ultimoIndiceTabs = _tabs.index;
     _tabs.addListener(() {
+      if (_tabs.index == ultimoIndiceTabs) return;
+      ultimoIndiceTabs = _tabs.index;
       if (mounted) setState(() {});
     });
     final hoy = ahoraHabana();
@@ -1200,8 +1208,11 @@ class _CumpleanosScreenState extends State<CumpleanosScreen>
     // grupos salen de _dias_para; en la del mes, el grupo
     // único es «Este mes» (los días se juzgan contra el mes
     // mirado, no contra hoy).
-    final hijos = <Widget>[
-      Padding(
+    // 1.49 (A6c-12): las piezas nacen perezosas
+    // (ListView.builder): antes todas las tarjetas del
+    // mes se construían de golpe al abrir la pestaña.
+    final hijos = <Widget Function()>[
+      () => Padding(
         padding: const EdgeInsets.all(AppEspacio.md),
         child: Text(
           // DES-TU-10 (aprobada por Jc 2026-11-21): con cero
@@ -1215,9 +1226,9 @@ class _CumpleanosScreenState extends State<CumpleanosScreen>
       ),
     ];
     if (enMes) {
-      hijos.add(_cabeceraGrupoCumple('Este mes'));
+      hijos.add(() => _cabeceraGrupoCumple('Este mes'));
       for (final c in items) {
-        hijos.add(_tarjeta(c, mesEnCurso: mesEnCurso));
+        hijos.add(() => _tarjeta(c, mesEnCurso: mesEnCurso));
       }
     } else {
       for (final g in ['Hoy', 'Esta semana', 'Este mes']) {
@@ -1226,15 +1237,18 @@ class _CumpleanosScreenState extends State<CumpleanosScreen>
                 grupoCumpleanos((c['_dias_para'] as num?)?.toInt()) == g)
             .toList();
         if (delGrupo.isEmpty) continue;
-        hijos.add(_cabeceraGrupoCumple(g));
+        hijos.add(() => _cabeceraGrupoCumple(g));
         for (final c in delGrupo) {
-          hijos.add(_tarjeta(c, mesEnCurso: mesEnCurso));
+          hijos.add(() => _tarjeta(c, mesEnCurso: mesEnCurso));
         }
       }
     }
     return RefrescoIron(
       onRefresh: _cargar,
-      child: ListView(children: hijos),
+      child: ListView.builder(
+        itemCount: hijos.length,
+        itemBuilder: (context, i) => hijos[i](),
+      ),
     );
   }
 
