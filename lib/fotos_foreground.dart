@@ -117,6 +117,12 @@ Future<void> iniciarSubidaFotosForeground() async {
     if (ultimo != null &&
         ahora.difference(ultimo) <
             const Duration(milliseconds: 400)) {
+      // 1.50 (A3d-09): la rama de debounce también deja
+      // reintento pendiente (F1E-19), como las de
+      // concurrencia y pausa — antes retornaba sin marcar
+      // y un disparo en esa ventana (p. ej. un cobro justo
+      // tras una comprobación vacía) se perdía.
+      _reintentoArranquePendiente = true;
       return;
     }
     if (WidgetsBinding.instance.lifecycleState !=

@@ -42,4 +42,22 @@ void main() {
     final iError = c.indexOf('ResultadoPedirExencion.error');
     expect(iSello, lessThan(iError));
   });
+
+  test('A3d-09 · la rama de debounce (<400 ms) marca el '
+      'reintento pendiente antes de retornar', () {
+    final c = _cuerpo(_src, 'iniciarSubidaFotosForeground() async',
+        'Future<bool> detenerSubidaFotosForeground');
+    final iDebounce = c.indexOf('milliseconds: 400');
+    expect(iDebounce, greaterThanOrEqualTo(0));
+    final rama = c.substring(iDebounce, iDebounce + 700);
+    expect(rama.contains('_reintentoArranquePendiente = true;'),
+        isTrue,
+        reason: 'sin la marca, el disparo en la ventana de '
+            'debounce se pierde (F1E-19 incompleto)');
+    // Las tres ramas que no arrancan marcan: concurrencia,
+    // debounce y pausa.
+    expect(
+        '_reintentoArranquePendiente = true;'.allMatches(c).length,
+        greaterThanOrEqualTo(3));
+  });
 }
