@@ -10376,6 +10376,22 @@ class LocalDb {
     }
   }
 
+  /// 1.49 (A1-01·b): metas por prefijo INCLUYENDO valores
+  /// vacíos (metasValoresConPrefijo filtra `v != ''`: no
+  /// distingue «clave ausente» de «clave en ''», y hay
+  /// protocolos — purga_v144_* — donde esa distinción ES el
+  /// estado). Devuelve clave → valor tal cual está en la BD.
+  Future<Map<String, String>> metasCrudasConPrefijo(String prefijo) async {
+    final d = await db;
+    try {
+      final rows = await d.query('meta',
+          columns: ['k', 'v'], where: 'k LIKE ?', whereArgs: ['$prefijo%']);
+      return {for (final r in rows) '${r['k']}': '${r['v'] ?? ''}'};
+    } catch (_) {
+      return {};
+    }
+  }
+
   // -- meta (watermark + ajustes) --------------------------------------
   Future<void> setMeta(String k, String v, {DatabaseExecutor? executor}) async {
     final d = executor ?? await db;

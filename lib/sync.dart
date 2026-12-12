@@ -10924,9 +10924,17 @@ class SyncEngine {
       // marca nace AUSENTE (null), pasa a '1' y al completarse la
       // purga queda ''. Sin meta global: un cierre a mitad de la
       // programación no deja tablas olvidadas para siempre.
+      // 1.49 (A1-01·b): las marcas purga_v144_* se leen en
+      // UNA consulta por prefijo (con valores vacíos: null y
+      // '' son estados distintos del protocolo) y el mapa se
+      // mantiene al día con lo que la propia programación
+      // escribe, en vez de un getMeta por tabla y por fase.
+      final marcasPurga =
+          await _db.metasCrudasConPrefijo('purga_v144_');
       for (final t in tablasPurgables) {
-        if (await _db.getMeta('purga_v144_$t') == null) {
+        if (!marcasPurga.containsKey('purga_v144_$t')) {
           await _db.setMeta('purga_v144_$t', '1');
+          marcasPurga['purga_v144_$t'] = '1';
         }
       }
     } catch (_) {}
@@ -11455,6 +11463,17 @@ class SyncEngine {
       var conteoConfirmado = false;
       int? totalServidor;
       var esPrimeraPagina = true;
+      // 1.49 (A1-01·b): estado de las marcas wm_<tabla>_ausente
+      // / _sin_permiso leído UNA vez al entrar a la tabla y
+      // mantenido en memoria durante la pasada: la limpieza
+      // por página solo escribe si la marca estaba puesta
+      // (antes: 4 setMeta por respuesta de página, también con
+      // la tabla ya limpia) y el cierre lee estas variables en
+      // vez de releer las metas. La pasada corre bajo el lock
+      // de sync: nadie más escribe estas claves mientras tanto.
+      var marcaAusente = await _db.getMeta('wm_${tabla}_ausente') == '1';
+      var marcaSinPermiso =
+          await _db.getMeta('wm_${tabla}_sin_permiso') == '1';
       // v1.4.4: ids vistos en la pasada completa (purga).
       final recolectarPurga = tablasPurga.contains(tabla);
       final idsPurga = <Object>{};
@@ -11598,6 +11617,7 @@ class SyncEngine {
             // antiguos y se perderían). Se marca "ausente" para que no
             // bloquee el "sincronizado"; al reaparecer se baja desde el
             // cursor real.
+            marcaAusente = true;
             await _db.setMeta('wm_${tabla}_ausente', '1');
             // 1.32 (O2F2S, adjudicación F-8): contador de
             // pasadas consecutivas ausente — al llegar al
@@ -11613,8 +11633,12 @@ class SyncEngine {
             break;
           }
           // La tabla existe y responde: limpiar marca de ausente.
-          await _db.setMeta('wm_${tabla}_ausente', '');
-          await _db.setMeta('wm_${tabla}_ausente_ciclos', '');
+          // 1.49 (A1-01·b): solo si estaba puesta.
+          if (marcaAusente) {
+            marcaAusente = false;
+            await _db.setMeta('wm_${tabla}_ausente', '');
+            await _db.setMeta('wm_${tabla}_ausente_ciclos', '');
+          }
           // v1.3.1 (Argón pull): 403 = falta GRANT SELECT a nivel de tabla.
           // (Si fuera RLS filtrando filas, PostgREST devuelve 200 con [].)
           // Entrenador: se marca sin_permiso y no bloquea el mínimo.
@@ -11623,6 +11647,7 @@ class SyncEngine {
             if (!_auth.isOwner) {
               AppLog.aviso('sync', 'pull_tabla_sin_permiso',
                   d: '$tabla http=403');
+              marcaSinPermiso = true;
               await _db.setMeta('wm_${tabla}_sin_permiso', '1');
               // 1.32 (F-8): contador de pasadas sin permiso.
               final ciclosSin = (int.tryParse(await _db.getMeta(
@@ -11638,8 +11663,12 @@ class SyncEngine {
                 'bajada $tabla: HTTP 403 (revisar GRANT SELECT en Supabase)');
           }
           // La tabla responde con permiso: limpiar marca de sin_permiso.
-          await _db.setMeta('wm_${tabla}_sin_permiso', '');
-          await _db.setMeta('wm_${tabla}_sin_permiso_ciclos', '');
+          // 1.49 (A1-01·b): solo si estaba puesta.
+          if (marcaSinPermiso) {
+            marcaSinPermiso = false;
+            await _db.setMeta('wm_${tabla}_sin_permiso', '');
+            await _db.setMeta('wm_${tabla}_sin_permiso_ciclos', '');
+          }
           // Argón (sync adaptativa, paso 4): 429/5xx son fallos
           // de transporte, no "tabla ausente" ni "sin permiso":
           // bajar la escalera a 100 y fallar esta tabla (el
@@ -12178,10 +12207,10 @@ class SyncEngine {
       // salto a serverSeq desharía el tope del marcador en el
       // mismo ciclo. La tabla reintenta desde el tope en el
       // próximo ciclo.
-      final ausente =
-          await _db.getMeta('wm_${tabla}_ausente') == '1';
-      final sinPermiso =
-          await _db.getMeta('wm_${tabla}_sin_permiso') == '1';
+      // 1.49 (A1-01·b): el estado mantenido durante la pasada
+      // (antes se releían ambas metas aquí).
+      final ausente = marcaAusente;
+      final sinPermiso = marcaSinPermiso;
       if (serverSeq != null &&
           !ausente &&
           !sinPermiso &&
