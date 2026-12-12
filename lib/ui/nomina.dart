@@ -281,14 +281,20 @@ class _NominaScreenState extends State<NominaScreen> {
   /// si la lectura FALLA: «no se pudo comprobar» jamás se
   /// convierte en «cero pendientes» (GES-204 A-07).
   Future<int?> _contarVentasSinSubir(
-      ({String id, int? telegramId, String nombre}) persona) async {
+      ({String id, int? telegramId, String nombre}) persona,
+      {List<Map<String, dynamic>>? espejoPre,
+      List<Map<String, dynamic>>? opsPre}) async {
     final tidPersona = persona.telegramId;
     if (tidPersona == null) return 0;
     try {
-      final espejoVentas =
+      // 1.49 (A9e-02): la carga precarga espejo y cola UNA
+      // vez y los pasa (antes se releían enteros por cada
+      // persona del bucle). Sin precarga (el diálogo de
+      // liquidar) se leen frescos, como siempre.
+      final espejoVentas = espejoPre ??
           await LocalDb.instance.allMirror('servicio_ventas');
       return servicios_lib.ventasEnColaDeEntrenador(
-        ops: await servicios_lib.opsPendientesServicios(),
+        ops: opsPre ?? await servicios_lib.opsPendientesServicios(),
         uuidsEspejo: {
           for (final v in espejoVentas) '${v['op_uuid'] ?? ''}',
         },
@@ -419,8 +425,23 @@ class _NominaScreenState extends State<NominaScreen> {
       // no solo el diálogo de liquidar). Un fallo de lectura
       // queda null: «no comprobado», nunca cero.
       final ventasSinSubir = <String, int?>{};
+      // A9e-02: espejo y cola se leen una sola vez para
+      // todas las personas (un fallo deja cada conteo en
+      // su lectura propia, que devuelve null al fallar).
+      List<Map<String, dynamic>>? espejoVentasPre;
+      List<Map<String, dynamic>>? opsServiciosPre;
+      try {
+        espejoVentasPre =
+            await LocalDb.instance.allMirror('servicio_ventas');
+        opsServiciosPre =
+            await servicios_lib.opsPendientesServicios();
+      } catch (_) {
+        espejoVentasPre = null;
+        opsServiciosPre = null;
+      }
       for (final e in foto.personas.entries) {
-        ventasSinSubir[e.key] = await _contarVentasSinSubir(e.value);
+        ventasSinSubir[e.key] = await _contarVentasSinSubir(e.value,
+            espejoPre: espejoVentasPre, opsPre: opsServiciosPre);
       }
       // 1.41 (G41): el conteo del banner de solicitudes
       // (solo dueño; el espejo es la misma fuente que la
