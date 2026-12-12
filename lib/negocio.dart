@@ -3661,6 +3661,11 @@ Future<List<FilaCobro>> filasPendientesCupFifo(int telegramId) async {
     if (cubiertosLibro.contains('ventas_suplementos:${v['id']}')) {
       continue;
     }
+    // 1.50 (A3a-16): las guardas que aplican TODOS los lectores
+    // hermanos — una venta por transferencia no es efectivo
+    // cobrable y una anulada no se cobra.
+    if (esVentaSuplementoTransferencia(v)) continue;
+    if (esVentaSuplementoAnulada(v)) continue;
     if (esPendiente(v['entregado'])) {
       final id = (v['id'] as num?)?.toInt();
       if (id != null) {
