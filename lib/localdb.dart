@@ -5373,6 +5373,63 @@ class LocalDb {
   /// Así ninguna pantalla enseña enlaces rotos mientras el pull
   /// confirma. Si el servidor rechaza la op, la restauración va
   /// por la re-descarga focalizada de sync.dart (§5.3 punto 4).
+  /// A2-06·A: mirrorPorCampo para un CONJUNTO de valores en
+  /// una sola consulta IN por trozos de 400 (antes: una
+  /// consulta por valor dentro de eliminarSuplementoLocal).
+  /// Ante error de la consulta (sin JSON1, data malformada)
+  /// cae a la vía por valor de siempre, con su propia red.
+  Future<List<Map<String, dynamic>>> _mirrorPorCampoEn(
+      DatabaseExecutor txn, String tabla, String campo,
+      List<int> valores) async {
+    if (valores.isEmpty) return const [];
+    final salida = <Map<String, dynamic>>[];
+    final vistos = <Object?>{};
+    for (var i = 0; i < valores.length; i += 400) {
+      final trozo = valores.sublist(
+          i, i + 400 > valores.length ? valores.length : i + 400);
+      List<Map<String, Object?>> rows;
+      try {
+        final ph = List.filled(trozo.length, '?').join(',');
+        rows = await txn.rawQuery(
+            "SELECT id, data FROM $tabla "
+            "WHERE json_extract(data, '\$.$campo') IN ($ph)",
+            trozo);
+      } catch (_) {
+        for (final v in trozo) {
+          for (final m
+              in await mirrorPorCampo(tabla, campo, v, txn: txn)) {
+            if (vistos.add(m['id'])) salida.add(m);
+          }
+        }
+        continue;
+      }
+      for (final r in rows) {
+        final data = _decodificarDataGuardada(r['data']);
+        if (data == null) continue;
+        if (vistos.add(r['id'])) salida.add({...data, 'id': r['id']});
+      }
+    }
+    return salida;
+  }
+
+  /// A2-06·A: borrado de espejos por lote (IN troceado) dentro
+  /// de la transacción: equivale a un deleteMirror por id para
+  /// las tablas de servicios (sin efectos FTS, que son solo de
+  /// clientes) e invalida el memo de conteo una vez por tabla.
+  Future<void> _borrarEspejoEnLote(
+      DatabaseExecutor txn, String tabla, Set<int> ids) async {
+    if (ids.isEmpty) return;
+    final lista = ids.toList();
+    for (var i = 0; i < lista.length; i += 400) {
+      final trozo = lista.sublist(
+          i, i + 400 > lista.length ? lista.length : i + 400);
+      final ph = List.filled(trozo.length, '?').join(',');
+      await txn.rawDelete(
+          'DELETE FROM $tabla WHERE id IN ($ph)', trozo);
+    }
+    _invalidarMemoConteoLegible(tabla);
+  }
+
   Future<void> eliminarSuplementoLocal(int id) async {
     final d = await db;
     await d.transaction((txn) async {
@@ -5388,53 +5445,38 @@ class LocalDb {
         for (final p in pomos)
           if ((p['id'] as num?) != null) (p['id'] as num).toInt(),
       };
-      final loteIds = <int>{};
-      for (final boteId in boteIds) {
-        final lotes =
-            await mirrorPorCampo('servicio_lotes', 'bote_id', boteId, txn: txn);
-        loteIds.addAll({
-          for (final l in lotes)
-            if ((l['id'] as num?) != null) (l['id'] as num).toInt(),
-        });
-      }
+      final loteIds = <int>{
+        for (final l in await _mirrorPorCampoEn(
+            txn, 'servicio_lotes', 'bote_id', boteIds.toList()))
+          if ((l['id'] as num?) != null) (l['id'] as num).toInt(),
+      };
       // Historia de dosis: desvincular, jamás borrar (§5.2 paso 3).
-      for (final loteId in loteIds) {
-        for (final v in await mirrorPorCampo(
-            'servicio_ventas', 'lote_id', loteId,
-            txn: txn)) {
-          await _desvincularEspejoEnTxn(txn, 'servicio_ventas', v, ['lote_id']);
-        }
-        for (final s in await mirrorPorCampo(
-            'servicio_salidas', 'lote_id', loteId,
-            txn: txn)) {
-          await _desvincularEspejoEnTxn(
-              txn, 'servicio_salidas', s, ['lote_id']);
-        }
+      // A2-06·A: una consulta IN por tabla y campo (antes: una
+      // por lote/pomo); la desvinculación sigue fila a fila.
+      for (final v in await _mirrorPorCampoEn(
+          txn, 'servicio_ventas', 'lote_id', loteIds.toList())) {
+        await _desvincularEspejoEnTxn(txn, 'servicio_ventas', v, ['lote_id']);
       }
-      for (final pomoId in pomoIds) {
-        for (final v in await mirrorPorCampo(
-            'servicio_ventas', 'pomo_id', pomoId,
-            txn: txn)) {
-          await _desvincularEspejoEnTxn(txn, 'servicio_ventas', v, ['pomo_id']);
-        }
-        for (final s in await mirrorPorCampo(
-            'servicio_salidas', 'pomo_id', pomoId,
-            txn: txn)) {
-          await _desvincularEspejoEnTxn(
-              txn, 'servicio_salidas', s, ['pomo_id']);
-        }
+      for (final s in await _mirrorPorCampoEn(
+          txn, 'servicio_salidas', 'lote_id', loteIds.toList())) {
+        await _desvincularEspejoEnTxn(
+            txn, 'servicio_salidas', s, ['lote_id']);
+      }
+      for (final v in await _mirrorPorCampoEn(
+          txn, 'servicio_ventas', 'pomo_id', pomoIds.toList())) {
+        await _desvincularEspejoEnTxn(txn, 'servicio_ventas', v, ['pomo_id']);
+      }
+      for (final s in await _mirrorPorCampoEn(
+          txn, 'servicio_salidas', 'pomo_id', pomoIds.toList())) {
+        await _desvincularEspejoEnTxn(
+            txn, 'servicio_salidas', s, ['pomo_id']);
       }
       // Lotes, botes y pomos se borran (§5.2 pasos 4-6; el saldo
       // que se va ya se contó derivado en la confirmación).
-      for (final loteId in loteIds) {
-        await deleteMirror('servicio_lotes', loteId, txn: txn);
-      }
-      for (final boteId in boteIds) {
-        await deleteMirror('servicio_botes', boteId, txn: txn);
-      }
-      for (final pomoId in pomoIds) {
-        await deleteMirror('servicio_pomos', pomoId, txn: txn);
-      }
+      // A2-06·A: borrado en lote (IN) en vez de un delete por id.
+      await _borrarEspejoEnLote(txn, 'servicio_lotes', loteIds);
+      await _borrarEspejoEnLote(txn, 'servicio_botes', boteIds);
+      await _borrarEspejoEnLote(txn, 'servicio_pomos', pomoIds);
       // Compras: historia de gasto, se desvincula (§5.2 paso 7).
       for (final c in await mirrorPorCampo(
           'servicio_compras', 'suplemento_id', id,
