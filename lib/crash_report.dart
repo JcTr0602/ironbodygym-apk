@@ -28,14 +28,19 @@ class CrashReport {
   /// empiezan por 6 (válidos según validarTelefono), los
   /// tokens opacos (no-JWT) en parámetros de query y la
   /// cola de un Bearer con caracteres base64 (+, /, =).
-  static final RegExp _reJwt = _reJwt;
-  static final RegExp _reCorreo = _reCorreo;
+  // Cadena 1.49 (reparación de cierre): A10-06·a dejó estas
+  // constantes autorreferenciadas (`_reJwt = _reJwt`), lo que
+  // rompía sanitizarParaCrash al primer uso y dejaba los
+  // reportes sin sanear. Se restauran los patrones exactos de
+  // la 1.48 (donde vivían inline en la función).
+  static final RegExp _reJwt = RegExp(r'eyJ[\w-]+\.[\w-]+\.[\w-]+');
+  static final RegExp _reCorreo = RegExp(r'[\w.+-]+@[\w-]+\.[\w.]+');
   static final RegExp _reTokenQuery = RegExp(r'((?:apikey|access_token|token)=)[^\s&]+', caseSensitive: false);
-  static final RegExp _reBearerCrash = _reBearerCrash;
-  static final RegExp _reCarnet = _reCarnet;
-  static final RegExp _reTelIntl = _reTelIntl;
-  static final RegExp _reTelSep = _reTelSep;
-  static final RegExp _reTelLocal = _reTelLocal;
+  static final RegExp _reBearerCrash = RegExp(r'bearer\s+[\w.+\-/=]+', caseSensitive: false);
+  static final RegExp _reCarnet = RegExp(r'\b\d{11}\b');
+  static final RegExp _reTelIntl = RegExp(r'(?:\+53|\b53)[\s-]?\d{4}[\s-]?\d{4}');
+  static final RegExp _reTelSep = RegExp(r'\b[56]\d{3}[\s-]\d{4}\b');
+  static final RegExp _reTelLocal = RegExp(r'\b[56]\d{7}\b');
   static String sanitizarParaCrash(String texto) {
     var t = texto;
     t = t.replaceAll(
