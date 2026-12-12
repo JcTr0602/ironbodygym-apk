@@ -2735,7 +2735,9 @@ class _EditarSuplementoScreenState
                 ? servIni.toInt()
                 : null;
       }
-      _activo = (s['activo'] as int?) == 1;
+      // 1.49 DIN2-4-18 (a): cast tolerante como el de la tarjeta
+      // — si `activo` llega como bool, el editor no revienta.
+      _activo = s['activo'] == 1 || s['activo'] == true;
       _categoriaId = s['categoria_id'] as int?;
       // v1.4.6: moneda actual del suplemento (fallback 'CUP').
       _moneda = LocalDb.monedaDe(s);
