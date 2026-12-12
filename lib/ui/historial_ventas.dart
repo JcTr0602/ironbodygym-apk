@@ -53,12 +53,13 @@ import '../app_log.dart';
       continue;
     }
     if (esVentaAnulada(v)) continue;
-    final cidVenta = (v['cliente_id'] as num?)?.toInt() ??
-        (v['fiado_cliente_id'] as num?)?.toInt();
-    final clienteVenta =
-        cidVenta != null ? clientesPorId[cidVenta] : null;
-    if (clienteVenta != null &&
-        esVistaProtegida(clienteVenta, esDueno: esDueno)) {
+    // 1.49 DIN2-4-22 (c): UN solo criterio de protección en la
+    // pantalla — el de la fila (P-GES-57, ventaHistorialProtegida:
+    // marca de la venta, ficha en el mapa o AUSENTE = protegido
+    // para el no-dueño). Antes los totales solo excluían si el
+    // cliente estaba en el mapa: el ausente sumaba y el
+    // entrenador infería el importe protegido por el total.
+    if (ventaHistorialProtegida(v, clientesPorId, esDueno: esDueno)) {
       continue;
     }
     final precio = (v['precio'] as num?)?.toDouble() ?? 0;
@@ -1082,6 +1083,16 @@ class _HistorialVentasScreenState
   /// Detalle expandido de una venta con inscripción: dos bloques,
   /// "Cliente" (del espejo local si ya sincronizó) y "Venta".
   Future<void> _detalle(Map<String, dynamic> v) async {
+    // 1.49 DIN2-4-22 (c): el detalle aplica el MISMO criterio
+    // de protección que la fila y los totales — antes pintaba
+    // precio/total sin guarda y el importe protegido se leía
+    // abriendo el detalle.
+    if (ventaHistorialProtegida(v, _clientes,
+        esDueno: AuthService().isOwner)) {
+      mostrarSnack(context, 'Venta de un cliente protegido.',
+          significado: SignificadoChip.alerta);
+      return;
+    }
     // D-10 (1.21): el cliente sale del mapa ya cargado en el
     // estado; antes se releía el espejo entero por un id.
     final cid = (v['cliente_id'] as num?)?.toInt();
