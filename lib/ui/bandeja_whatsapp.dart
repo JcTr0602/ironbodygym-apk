@@ -351,7 +351,13 @@ class _BandejaWhatsappScreenState extends State<BandejaWhatsappScreen>
   /// ÚLTIMO segmento y el tipo es todo lo del medio; y una
   /// clave de hoy con valor true que no parsea NO se borra,
   /// para no perderla en un reintento futuro.
+  /// A10-06·i: la migración legacy corre UNA vez por
+  /// proceso; el flag solo se marca si el bucle termina
+  /// sin excepción (si falla, la próxima carga reintenta).
+  static bool _migracionPrefsHecha = false;
+
   Future<void> _migrarDesdePrefs() async {
+    if (_migracionPrefsHecha) return;
     try {
       final prefs = await SharedPreferences.getInstance();
       for (final k in prefs.getKeys().toList()) {
@@ -380,6 +386,7 @@ class _BandejaWhatsappScreenState extends State<BandejaWhatsappScreen>
         await LocalDb.instance.marcarAvisoWaContactado(cid, tipo, _hoy);
         await prefs.remove(k);
       }
+      _migracionPrefsHecha = true;
     } catch (_) {}
   }
 
