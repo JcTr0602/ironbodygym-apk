@@ -41,6 +41,17 @@ class HojaCobrarParcial extends StatefulWidget {
 class HojaCobrarParcialState extends State<HojaCobrarParcial> {
   final _ctrl = TextEditingController();
   double? _monto;
+
+  // 1.50 A5b-24: guarda de único cierre — Confirmar y
+  // Cancelar hacían pop sin marca: un doble toque podía
+  // cerrar dos veces y perder el importe parcial recogido.
+  bool _cerrando = false;
+
+  void _cerrar([double? resultado]) {
+    if (_cerrando) return;
+    _cerrando = true;
+    Navigator.pop(context, resultado);
+  }
   // 1.36 H-B2 (136-622): confirmación visual breve al fijar
   // un atajo, con UN temporizador reiniciable.
   bool _recienFijado = false;
@@ -195,7 +206,7 @@ class HojaCobrarParcialState extends State<HojaCobrarParcial> {
         children: [
           Expanded(
             child: OutlinedButton(
-              onPressed: () => Navigator.pop(context),
+              onPressed: () => _cerrar(),
               child: const Text('Cancelar'),
             ),
           ),
@@ -203,9 +214,7 @@ class HojaCobrarParcialState extends State<HojaCobrarParcial> {
           Expanded(
             child: BotonPrimario(
               texto: 'Confirmar cobro',
-              onPressed: _valido
-                  ? () => Navigator.pop(context, _monto)
-                  : null,
+              onPressed: _valido ? () => _cerrar(_monto) : null,
             ),
           ),
         ],
