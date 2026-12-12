@@ -12,7 +12,7 @@ import '../turno_service.dart';
 import '../turnos_resolucion.dart'
     show cierreCorrespondeApertura, fechaDiaTurno, tokenFranjaTurno;
 import 'app_bar.dart';
-import 'auditoria.dart' show descripcionOp;
+import 'auditoria.dart' show clienteIdDePayload, descripcionOp;
 import 'auditoria_persona.dart';
 import 'cola.dart' show etiquetaEstadoOp;
 import 'componentes.dart';
@@ -568,7 +568,7 @@ class _AuditoriaSilenciosaScreenState
         final p = jsonDecode('${op['payload'] ?? ''}');
         if (p is Map) {
           clienteIdEdicion =
-              int.tryParse('${p['cliente_id'] ?? ''}');
+              clienteIdDePayload(Map<String, dynamic>.from(p));
         }
       } catch (_) {}
       _casos.add(_Caso(

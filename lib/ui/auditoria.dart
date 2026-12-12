@@ -60,6 +60,29 @@ String etiquetaEstadoAuditoria(String estado) {
   }
 }
 
+/// A10-14·n: el cliente_id de un payload, en UN solo
+/// extractor para las tres pantallas que lo leen
+/// (auditoría, errores de sync y auditoría silenciosa),
+/// con la política de fallback EXPLÍCITA por llamante:
+/// sin [existeEnEspejo], solo manda `cliente_id` (numérico
+/// o texto); con él, las claves genéricas ('id',
+/// 'cliente') valen solo si el id existe en el espejo
+/// (GF-053: un 'id' de suplemento no abre otra ficha).
+int? clienteIdDePayload(Map<String, dynamic> p,
+    {bool Function(int id)? existeEnEspejo}) {
+  int? de(dynamic v) =>
+      v is num ? v.toInt() : (v is String ? int.tryParse(v) : null);
+  final directo = de(p['cliente_id']);
+  if (directo != null) return directo;
+  if (existeEnEspejo != null) {
+    for (final k in ['id', 'cliente']) {
+      final n = de(p[k]);
+      if (n != null && existeEnEspejo(n)) return n;
+    }
+  }
+  return null;
+}
+
 /// Decodifica el payload (JSON) de una op de la cola local.
 Map<String, dynamic> payloadDeOp(Map<String, dynamic> op) {
   try {
@@ -709,20 +732,9 @@ class _AuditoriaScreenState extends State<AuditoriaScreen> {
       _payloadPorOp[op] ?? payloadDeOp(op);
 
   int? _clienteId(Map<String, dynamic> p, String tipo) {
-    // 1.36 H-C3 (136-1018, GF-053): el id sale de
-    // `cliente_id`; las claves genéricas ('id', 'cliente')
-    // solo valen si el id EXISTE en el espejo de clientes
-    // (antes cualquier 'id' de un payload — p. ej. el de un
-    // suplemento — abría la ficha de un cliente equivocado).
-    int? de(dynamic v) =>
-        v is num ? v.toInt() : (v is String ? int.tryParse(v) : null);
-    final directo = de(p['cliente_id']);
-    if (directo != null) return directo;
-    for (final k in ['id', 'cliente']) {
-      final n = de(p[k]);
-      if (n != null && _porId.containsKey(n)) return n;
-    }
-    return null;
+    // 1.36 H-C3 (136-1018, GF-053): la política de esta
+    // pantalla en el extractor común (A10-14·n).
+    return clienteIdDePayload(p, existeEnEspejo: _porId.containsKey);
   }
 
   /// v1.3.7: traduce el tipo técnico a lenguaje humano.

@@ -21,6 +21,7 @@
 library;
 
 import 'dart:convert';
+import 'auditoria.dart' show clienteIdDePayload, payloadDeOp;
 
 import 'package:flutter/material.dart';
 
@@ -269,17 +270,9 @@ class _ErroresSyncPanelScreenState extends State<ErroresSyncPanelScreen> {
   }
 
   /// F5-22: cliente_id del payload de una op (si lo trae).
-  int? _clienteIdDeOp(Map<String, dynamic> op) {
-    try {
-      final p = jsonDecode('${op['payload'] ?? ''}');
-      if (p is Map) {
-        final v = p['cliente_id'];
-        if (v is num) return v.toInt();
-        if (v is String) return int.tryParse(v);
-      }
-    } catch (_) {}
-    return null;
-  }
+  /// A10-14·n: la extracción vive en el extractor común.
+  int? _clienteIdDeOp(Map<String, dynamic> op) =>
+      clienteIdDePayload(payloadDeOp(op));
 
   /// F5-22: línea de contexto de una op con error — fecha y
   /// antigüedad, cliente afectado y estado en lenguaje llano
