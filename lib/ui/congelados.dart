@@ -407,23 +407,40 @@ class _CongeladosScreenState extends State<CongeladosScreen> {
     }
     // (1.36 H-B4 136-878) éxito SOLO tras confirmar ambas
     // escrituras (encolar + espejo); un fallo se dice.
+    // 1.50 (A6c-37 · ADJ-150-10): op + espejo en UNA
+    // transacción local (antes dos escrituras sueltas: si la
+    // segunda fallaba quedaba la op encolada sin espejo, o
+    // al revés).
     try {
-      await LocalDb.instance.queueOp(
-        opUuid: const Uuid().v4(),
-        tipo: 'cambiar_estado',
-        payload: {
-          'cliente_id': id,
-          'estado': 'activo',
-        },
-      );
-      // Actualización optimista del espejo local
-      await LocalDb.instance.updateMirrorEstado(id, 'activo');
+      final d = await LocalDb.instance.db;
+      await d.transaction((txn) async {
+        await LocalDb.instance.queueOp(
+          opUuid: const Uuid().v4(),
+          tipo: 'cambiar_estado',
+          payload: {
+            'cliente_id': id,
+            'estado': 'activo',
+          },
+          txn: txn,
+        );
+        // Actualización optimista del espejo local, en la
+        // misma transacción que la op.
+        await LocalDb.instance
+            .updateMirrorEstado(id, 'activo', txn: txn);
+      });
     } catch (e) {
       AppLog.error('congelados', 'descongelar_fallo', d: '$e');
       if (mounted) {
         mostrarSnack(context,
-            'No se pudo descongelar a $nombre: '
-            '${mensajeErrorAmable(e)}',
+            // 1.50 (A6c-37): si la pausa ya cerró en el
+            // servidor, el aviso lo dice — no es «no se
+            // pudo descongelar» a secas.
+            aprobadas.isNotEmpty
+                ? 'La congelación de $nombre ya se cerró en '
+                    'el servidor, pero no se pudo reactivarlo '
+                    'en este teléfono: ${mensajeErrorAmable(e)}'
+                : 'No se pudo descongelar a $nombre: '
+                    '${mensajeErrorAmable(e)}',
             significado: SignificadoChip.error);
       }
       return;
