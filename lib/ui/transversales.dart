@@ -144,7 +144,8 @@ class ConBarraAccionFija extends StatelessWidget {
   Widget build(BuildContext context) {
     return Padding(
       padding:
-          EdgeInsets.only(bottom: MediaQuery.of(context).viewInsets.bottom),
+          // 1.49 (A7e-06): solo el aspecto viewInsets.
+          EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
       child: Column(
         children: [
           Expanded(child: cuerpo),

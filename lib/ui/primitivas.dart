@@ -1038,7 +1038,11 @@ class _HojaMontoPadState extends State<_HojaMontoPad> {
         left: AppEspacio.lg,
         right: AppEspacio.lg,
         top: AppEspacio.sm,
-        bottom: MediaQuery.of(context).viewInsets.bottom +
+        // 1.49 (A7e-06): solo el aspecto viewInsets —
+        // el subárbol ya no se reconstruye con cualquier
+        // cambio de MediaQuery (el patrón de la casa:
+        // AppMovimiento.resuelta usa viewInsetsOf).
+        bottom: MediaQuery.viewInsetsOf(context).bottom +
             AppEspacio.lg,
       ),
       // 1.36 H-C1 (136-353): la columna va en scroll — con
