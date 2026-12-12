@@ -9972,54 +9972,13 @@ Future<List<Map<String, dynamic>>> ingresosUltimos30Dias() async {
   final hastaIso = _hoyIso();
   final desdeIso = sumarDiasIso(hastaIso, -29);
   const dias = ['Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb', 'Dom'];
-  // v1.3-r3 (Gemini): UNA sola carga por rango de 30 días, no 60.
-  // Antes: 30 iteraciones × 2 allMirror = 60 full scans.
-  final pagos = await LocalDb.instance
-      .mirrorPorFecha('pagos', 'fecha', desdeIso, hastaIso);
-  final diarios = await LocalDb.instance
-      .mirrorPorFecha('pagos_diarios', 'fecha', desdeIso, hastaIso);
-  final suplementos = await ventasSuplementosCupVivas();
-  // Agrupar por día en Dart (datasets ya acotados a 30 días).
-  final porDia = <String, double>{};
-  // Ronda 3-9 #7: Casa nunca suma (extensión del #2).
-  final casas = await LocalDb.instance.idsCuentasCasa();
-  // 1.23 (2ª auditoría): overlay de anulados en la serie diaria.
-  final anuladosCola = await LocalDb.instance.pagosAnuladosEnCola();
-  final pruebaF1A11_3 = await idsClientesDePrueba();
-  for (final p in pagos) {
-    if (_esPagoCasa(p, casas)) continue;
-    if (esPagoAnulado(p, anuladosCola)) continue;
-    if (pruebaF1A11_3.contains((p['cliente_id'] as num?)?.toInt())) continue;
-    final dia = fechaNegocioHabana(p['fecha']);
-    if (dia.isNotEmpty) {
-      porDia[dia] = (porDia[dia] ?? 0) +
-          ((p['monto'] as num?)?.toDouble() ?? 0);
-    }
-  }
-  for (final d in diarios) {
-    final dia = fechaNegocioHabana(d['fecha']);
-    if (dia.isNotEmpty) {
-      porDia[dia] =
-          (porDia[dia] ?? 0) + ((d['total'] as num?)?.toDouble() ?? 0);
-    }
-  }
-  for (final v in suplementos) {
-    final dia = fechaNegocioHabana(v['fecha']);
-    if (dia.isNotEmpty) {
-      if (dia.compareTo(desdeIso) >= 0 && dia.compareTo(hastaIso) <= 0) {
-        porDia[dia] = (porDia[dia] ?? 0) + totalVentaCup(v);
-      }
-    }
-  }
-  // Ronda 3-9 #7: servicios de los últimos 30 días.
-  for (final v in await _servicioVentasNetas()) {
-    final dia = fechaNegocioHabana(v['fecha']);
-    if (dia.isNotEmpty) {
-      if (dia.compareTo(desdeIso) >= 0 && dia.compareTo(hastaIso) <= 0) {
-        porDia[dia] = (porDia[dia] ?? 0) + _montoServicioVenta(v);
-      }
-    }
-  }
+  // 1.49 S-A3 (A3b-16): la agrupación por día delega en
+  // ingresosPorDia con ventana — los mismos predicados por
+  // familia (Casa, anulados, prueba, fiado, neteo de
+  // servicios) que ya usa ingresosUltimos7Dias; antes esta
+  // función reimplementaba las cuatro fuentes a mano.
+  final porDia =
+      await ingresosPorDia(desdeIso: desdeIso, hastaIso: hastaIso);
   final res = <Map<String, dynamic>>[];
   for (var i = 29; i >= 0; i--) {
     final diaIso = sumarDiasIso(hastaIso, -i);
