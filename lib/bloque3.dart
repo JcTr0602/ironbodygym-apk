@@ -198,11 +198,15 @@ bool accionRellenoEntrenadorVisible({required bool esDueno}) =>
 
 /// Búsqueda por nombre o teléfono sobre la página cargada. El teléfono
 /// se compara por dígitos (con o sin prefijo 53 en lo tecleado).
+/// A2-09·C: regex compartida de «no dígito» (antes se creaba
+/// por llamada y por invitado dentro del filtro).
+final _reNoDigitoB3 = RegExp(r'\D');
+
 List<InvitadoResumen> filtrarInvitadosBusqueda(
     List<InvitadoResumen> lista, String texto) {
   final q = texto.trim().toLowerCase();
   if (q.isEmpty) return lista;
-  var digitosQ = q.replaceAll(RegExp(r'\D'), '');
+  var digitosQ = q.replaceAll(_reNoDigitoB3, '');
   // Los teléfonos se guardan con 8 dígitos (regla de frontera);
   // si el usuario teclea el número con el prefijo 53 de Cuba
   // (10 dígitos), se quita para que la búsqueda lo encuentre.
@@ -213,7 +217,7 @@ List<InvitadoResumen> filtrarInvitadosBusqueda(
     for (final inv in lista)
       if (inv.nombre.toLowerCase().contains(q) ||
           (digitosQ.isNotEmpty &&
-              inv.telefono.replaceAll(RegExp(r'\D'), '').contains(digitosQ)))
+              inv.telefono.replaceAll(_reNoDigitoB3, '').contains(digitosQ)))
         inv,
   ];
 }
@@ -672,10 +676,13 @@ const List<String> _mesesVistoCorto = [
 /// '2026-11-08T07:42:…' → '8 nov, 07:42'. Se lee de la propia
 /// cadena ISO (hora Habana guardada) sin convertir zonas; si
 /// no rima con el formato, cadena vacía.
+/// A2-09·C: regex compartida de la fecha ISO corta.
+final _reFechaIsoCortaB3 =
+    RegExp(r'^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})');
+
 String fechaVistoCorta(String? iso) {
   if (iso == null) return '';
-  final m = RegExp(r'^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})')
-      .firstMatch(iso);
+  final m = _reFechaIsoCortaB3.firstMatch(iso);
   if (m == null) return '';
   final mes = int.parse(m[2]!);
   if (mes < 1 || mes > 12) return '';
@@ -1192,8 +1199,11 @@ class SolicitudAdelanto {
 /// «Almuerzo » y «almuerzo» son el mismo motivo — con la
 /// comparación cruda, un espacio del teclado predictivo
 /// burlaba la puerta anti-duplicado y el fallback de abajo.
+/// A2-09·C: regex compartida de espacios (antes por llamada).
+final _reEspaciosB3 = RegExp(r'\s+');
+
 String normalizarMotivoAdelanto(String motivo) =>
-    motivo.trim().toLowerCase().replaceAll(RegExp(r'\s+'), ' ');
+    motivo.trim().toLowerCase().replaceAll(_reEspaciosB3, ' ');
 
 /// PURO (testeable sin BD): espejo + ops `solicitar_adelanto`
 /// aún VIVAS en la cola de este teléfono (los TRES estados:
