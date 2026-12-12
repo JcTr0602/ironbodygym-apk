@@ -1278,9 +1278,26 @@ class BadgeEstado extends StatelessWidget {
   /// el DefaultTextStyle del árbol — sin la fusión, el
   /// pintor mediría con la familia por defecto y no con
   /// la heredada del tema, y el ancho saldría otro.
+  /// 1.49 (A7d-01): caché de mediciones — BadgeEstado
+  /// mide su fecha y su frase en CADA build dentro de un
+  /// LayoutBuilder, y en las listas de clientes eso se
+  /// repite al reciclar cada fila: el mismo texto con el
+  /// mismo estilo efectivo y el mismo escalador devuelve
+  /// el mismo ancho sin crear ni maquetar otro pintor.
+  /// Caché acotada: al pasar de 256 entradas se vacía.
+  static final Map<(String, int, double), double> _cacheAnchoTexto =
+      {};
+
   static double _anchoTexto(
       String s, TextStyle estilo, BuildContext context) {
     final efectivo = DefaultTextStyle.of(context).style.merge(estilo);
+    final clave = (
+      s,
+      efectivo.hashCode,
+      MediaQuery.textScalerOf(context).scale(1),
+    );
+    final enCache = _cacheAnchoTexto[clave];
+    if (enCache != null) return enCache;
     final tp = TextPainter(
       text: TextSpan(text: s, style: efectivo),
       textDirection: Directionality.of(context),
@@ -1291,6 +1308,8 @@ class BadgeEstado extends StatelessWidget {
     // cada medición dejaba un TextPainter sin dispose.
     final ancho = tp.width;
     tp.dispose();
+    if (_cacheAnchoTexto.length > 256) _cacheAnchoTexto.clear();
+    _cacheAnchoTexto[clave] = ancho;
     return ancho;
   }
 
