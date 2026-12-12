@@ -93,6 +93,11 @@ class _NominaPrecalculadaScreenState extends State<NominaPrecalculadaScreen> {
   bool _cargando = true;
   // (136-802) triestado de carga.
   String? _errorCarga;
+  // 1.50 (A5d-32): la lista usuarios_apk no se pudo decodificar
+  // y la nómina sale del respaldo de cobradores del mes: puede
+  // faltar un entrenador sin cobros este mes y la pantalla lo
+  // DICE (antes, catch mudo y desaparición silenciosa).
+  bool _rosterDegradado = false;
   String _mes = '';
   String _calculadoEn = '';
 
@@ -152,6 +157,7 @@ class _NominaPrecalculadaScreenState extends State<NominaPrecalculadaScreen> {
       // Entrenadores desde usuarios_apk (rol != admin); si el meta
       // falta, respaldo con los cobradores del mes sin el dueño.
       final personas = <Map<String, dynamic>>[];
+      var rosterDegradado = false;
       try {
         final raw = await LocalDb.instance.getMeta('usuarios_apk');
         if (raw != null && raw.isNotEmpty) {
@@ -168,7 +174,14 @@ class _NominaPrecalculadaScreenState extends State<NominaPrecalculadaScreen> {
             });
           }
         }
-      } catch (_) {}
+      } catch (e) {
+        // A5d-32: el respaldo se CONSERVA y la pantalla no se
+        // bloquea, pero el fallo queda en bitácora y se avisa
+        // en pantalla (la nómina puede venir incompleta).
+        AppLog.error('panel_caja', 'usuarios_apk_ilegible',
+            d: '$e');
+        rosterDegradado = true;
+      }
       if (personas.isEmpty) {
         final yo = AuthService().telegramId;
         final nombres = <int, String>{};
@@ -247,6 +260,7 @@ class _NominaPrecalculadaScreenState extends State<NominaPrecalculadaScreen> {
           _pagaronGlobal = pagaron;
           _tarifa = tarifa;
           _baseGlobal = baseGlobal;
+          _rosterDegradado = rosterDegradado;
           _errorCarga = null;
           _cargando = false;
         });
@@ -312,6 +326,21 @@ class _NominaPrecalculadaScreenState extends State<NominaPrecalculadaScreen> {
                   style: AppTexto.secundario,
                 ),
                 const SizedBox(height: 8),
+                // A5d-32: aviso visible de la degradación del
+                // roster (el respaldo puede omitir entrenadores
+                // sin cobros este mes, con base o deuda entrante).
+                if (_rosterDegradado) ...[
+                  Text(
+                    'La lista de entrenadores no se pudo leer '
+                    'completa: esta nómina sale del respaldo de '
+                    'cobradores del mes y puede faltar algún '
+                    'entrenador sin cobros este mes.',
+                    style: AppTexto.secundario.copyWith(
+                        color: AppColores.alertaTexto(context),
+                        fontWeight: FontWeight.w700),
+                  ),
+                  const SizedBox(height: 8),
+                ],
                 Text('Mes: $_mes · calculado: ${_calculadoEnLegible()}',
                     style: AppTexto.secundario),
                 const SizedBox(height: 12),
