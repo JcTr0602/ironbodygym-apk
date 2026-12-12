@@ -4291,16 +4291,21 @@ class _DialogoGuardarFiltro extends StatefulWidget {
 class _DialogoGuardarFiltroState extends State<_DialogoGuardarFiltro> {
   final _ctrl = TextEditingController();
 
+  // A10-12·c: listener CON nombre, retirable en dispose —
+  // antes era una closure anónima imposible de retirar.
+  void _alCambiarNombre() => setState(() {});
+
   @override
   void initState() {
     super.initState();
     // F2F-03 (103-23): «Guardar» se deshabilita con el
     // nombre vacío en vez de cerrar sin guardar nada.
-    _ctrl.addListener(() => setState(() {}));
+    _ctrl.addListener(_alCambiarNombre);
   }
 
   @override
   void dispose() {
+    _ctrl.removeListener(_alCambiarNombre);
     _ctrl.dispose();
     super.dispose();
   }
