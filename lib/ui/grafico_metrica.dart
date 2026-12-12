@@ -326,6 +326,7 @@ class _GraficoMetricaGestionState extends State<GraficoMetricaGestion>
                 ),
               ),
             ),
+            ),
             const SizedBox(height: 8),
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
