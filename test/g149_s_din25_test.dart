@@ -171,6 +171,38 @@ void main() {
     });
   });
 
+  group('DIN2-5-05 · el compositor no compone con cifras no '
+      'finitas', () {
+    FilaCobro fila(int id, double monto) => FilaCobro(
+        tabla: 'pagos', id: id, monto: monto, fecha: DateTime(2026, 12, 1));
+
+    test('fila con monto Na/Infinity → null, pendiente intacto',
+        () {
+      expect(
+          componerCobroParcial(
+              filasFifo: [fila(1, double.nan)],
+              arrastre: 0,
+              monto: 100),
+          isNull);
+      expect(
+          componerCobroParcial(
+              filasFifo: [fila(1, 500)],
+              arrastre: double.infinity,
+              monto: 100),
+          isNull);
+    });
+
+    test('la composición normal no cambia', () {
+      final r = componerCobroParcial(
+          filasFifo: [fila(1, 500), fila(2, 500)],
+          arrastre: 0,
+          monto: 700);
+      expect(r, isNotNull);
+      expect(r!.montoEsperado, 1000);
+      expect(r.nuevoArrastre, 300);
+    });
+  });
+
   group('DIN2-5-26 · montos de tarifa validados en la frontera',
       () {
     test('monto 0, negativo o no finito lanzan ArgumentError', () {

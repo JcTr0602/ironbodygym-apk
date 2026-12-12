@@ -107,6 +107,17 @@ CobroParcialCompuesto? componerCobroParcial({
   required double monto,
 }) {
   if (!monto.isFinite || monto <= 0) return null;
+  // DIN2-5-05 (1.49, pata segura del contrato débil de
+  // FilaCobro): el compositor puro ya no confía a ciegas en
+  // la foto — un arrastre o un monto de fila NO finitos
+  // (NaN/Infinity de una fila corrupta) invalidan la
+  // composición entera en vez de bajar el pendiente con
+  // una cifra sin billete detrás. Las filas negativas
+  // legítimas (reversos) no cambian.
+  if (!arrastre.isFinite ||
+      filasFifo.any((f) => !f.monto.isFinite)) {
+    return null;
+  }
   final total =
       arrastre + filasFifo.fold(0.0, (a, f) => a + f.monto);
   // SL-4 · BG-02: SIN tolerancia hacia arriba — la misma
