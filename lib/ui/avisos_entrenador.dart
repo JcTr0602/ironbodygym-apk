@@ -36,9 +36,8 @@ class _AvisosEntrenadorScreenState
   // error, no «No hay avisos» sobre una lectura rota.
   bool _errorCarga = false;
   List<AvisoEntrenador> _avisos = [];
-  // GEN-10: vistos del espejo (solo bajan al dueño).
-  List<VistoAviso> _vistos = [];
-
+  // GEN-10: vistos del espejo (solo bajan al dueño) —
+  // viven agrupados en _vistosPorAviso desde la 1.49.
   /// A10-07·i: vistos agrupados por aviso, construidos al
   /// cargar (antes cada tarjeta filtraba _vistos entero).
   Map<String, List<VistoAviso>> _vistosPorAviso = {};
@@ -88,7 +87,6 @@ class _AvisosEntrenadorScreenState
     if (!mounted) return;
     setState(() {
       _avisos = avisos;
-      _vistos = vistos;
       _vistosPorAviso = agruparVistosPorAviso(vistos);
       _estados = estados;
       _errorCarga = false;
