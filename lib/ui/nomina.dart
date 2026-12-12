@@ -104,6 +104,27 @@ class NominaScreen extends StatefulWidget {
   State<NominaScreen> createState() => _NominaScreenState();
 }
 
+/// 1.49 (A9e-04): el tipo del desglose por entrenador,
+/// nombrado para poder memorizarlo entre builds.
+typedef DesgloseEntrenadorNomina = ({
+  double base,
+  double bono,
+  double comision,
+  int dosis,
+  double adelantos,
+  double deuda,
+  double total,
+  ({
+    double? base,
+    double? tarifa,
+    double bonos,
+    double comisiones,
+    double adelantos,
+    double deudaEntrante,
+    double? neto,
+  })? foto,
+});
+
 class _NominaScreenState extends State<NominaScreen> {
   bool _cargando = true;
   // (1.36 H-A2 136-802) triestado de carga: el fallo se pinta
@@ -1069,24 +1090,42 @@ class _NominaScreenState extends State<NominaScreen> {
   /// cifras CONGELADAS con las que se pagó, no el
   /// cálculo vivo; foto sin importes (fila legada con
   /// NULLs) → cálculo vivo, como manda N-5.
-  ({
-    double base,
-    double bono,
-    double comision,
-    int dosis,
-    double adelantos,
-    double deuda,
-    double total,
-    ({
-      double? base,
-      double? tarifa,
-      double bonos,
-      double comisiones,
-      double adelantos,
-      double deudaEntrante,
-      double? neto,
-    })? foto,
-  }) _desgloseEntrenador(String ent, double base) {
+  // 1.49 (A9e-04): el desglose se memoriza por
+  // (entrenador, base) mientras no cambien los insumos
+  // de la carga: la banda, las tarjetas y los totales lo
+  // pedían varias veces por build, re-ejecutando
+  // filaViva en cada llamada.
+  final Map<(String, double), DesgloseEntrenadorNomina>
+      _desgloseCache = {};
+  List<Object?>? _desgloseInsumos;
+
+  DesgloseEntrenadorNomina _desgloseEntrenador(
+      String ent, double base) {
+    final insumos = <Object?>[
+      _comisionDosis,
+      _libroMes,
+      _nominaLiquidadaMes,
+      _fotosLiquidadas,
+      _bonos,
+    ];
+    final previos = _desgloseInsumos;
+    if (previos == null ||
+        insumos.length != previos.length ||
+        insumos.asMap().entries.any(
+            (e) => !identical(e.value, previos[e.key]))) {
+      _desgloseCache.clear();
+      _desgloseInsumos = insumos;
+    }
+    final clave = (ent, base);
+    final enCache = _desgloseCache[clave];
+    if (enCache != null) return enCache;
+    final res = _calcularDesgloseEntrenador(ent, base);
+    _desgloseCache[clave] = res;
+    return res;
+  }
+
+  DesgloseEntrenadorNomina _calcularDesgloseEntrenador(
+      String ent, double base) {
     // 'mi' solo como respaldo si el username no es de un
     // entrenador conocido: en ese caso únicamente los
     // bonos generales ('ambos'), contados UNA sola vez
