@@ -357,6 +357,27 @@ class EditorPlanNutricional extends StatefulWidget {
       _EditorPlanNutricionalState();
 }
 
+/// A10-15·k: la resolución del objetivo al cargar, en un
+/// solo sitio (antes copiada en las cuatro ramas de
+/// _cargar: sin/con plan × invitado/cliente). Regla
+/// G146-02 (S-06): sin plan, la solicitud precarga el campo
+/// y la base queda vacía; con plan, la base es el objetivo
+/// guardado y la solicitud MANDA sobre él si difiere.
+/// Devuelve (campo a pintar, base cargada, vino de la
+/// solicitud).
+({String campo, String base, bool desdeSolicitud}) resolverObjetivoCarga({
+  required String objetivoPlan,
+  required String? objetivoSolicitud,
+}) {
+  final objSol = objetivoSolicitud?.trim() ?? '';
+  final desde = objSol.isNotEmpty && objSol != objetivoPlan;
+  return (
+    campo: desde ? objSol : objetivoPlan,
+    base: objetivoPlan,
+    desdeSolicitud: desde,
+  );
+}
+
 class _EditorPlanNutricionalState
     extends State<EditorPlanNutricional> {
   final _ctrl = TextEditingController();
@@ -528,13 +549,13 @@ class _EditorPlanNutricionalState
             setState(() {
               _ctrl.text = '';
               _contenidoCargado = '';
-              _ctrlObjetivo.text = '';
-              _objetivoCargado = '';
-              // 1.46 · G146-02 (S-06): el objetivo de la
-              // solicitud precarga también el plan nuevo.
-              final objSol = widget.objetivoSolicitud?.trim() ?? '';
-              if (objSol.isNotEmpty) {
-                _ctrlObjetivo.text = objSol;
+              // A10-15·k: resolución del objetivo compartida.
+              final objRes = resolverObjetivoCarga(
+                  objetivoPlan: '',
+                  objetivoSolicitud: widget.objetivoSolicitud);
+              _ctrlObjetivo.text = objRes.campo;
+              _objetivoCargado = objRes.base;
+              if (objRes.desdeSolicitud) {
                 _objetivoDesdeSolicitud = true;
               }
               _pintarMacros(const MacrosPlan());
@@ -549,16 +570,14 @@ class _EditorPlanNutricionalState
             setState(() {
               _ctrl.text = contenido;
               _contenidoCargado = contenido;
-              _ctrlObjetivo.text = objetivo;
-              _objetivoCargado = objetivo;
-              // 1.46 · G146-02 (S-06): en un AJUSTE, el
-              // objetivo que trae la solicitud MANDA sobre
-              // el guardado — antes solo precargaba si el
-              // campo estaba vacío y el cambio se perdía
-              // en silencio.
-              final objSol = widget.objetivoSolicitud?.trim() ?? '';
-              if (objSol.isNotEmpty && objSol != objetivo) {
-                _ctrlObjetivo.text = objSol;
+              // A10-15·k: resolución del objetivo compartida
+              // (G146-02: en un ajuste, la solicitud manda).
+              final objRes = resolverObjetivoCarga(
+                  objetivoPlan: objetivo,
+                  objetivoSolicitud: widget.objetivoSolicitud);
+              _ctrlObjetivo.text = objRes.campo;
+              _objetivoCargado = objRes.base;
+              if (objRes.desdeSolicitud) {
                 _objetivoDesdeSolicitud = true;
               }
               _pintarMacros(macros);
@@ -604,13 +623,13 @@ class _EditorPlanNutricionalState
           setState(() {
             _ctrl.text = '';
             _contenidoCargado = '';
-            _ctrlObjetivo.text = '';
-            _objetivoCargado = '';
-            // 1.46 · G146-02 (S-06): el objetivo de la
-            // solicitud precarga también el plan nuevo.
-            final objSol = widget.objetivoSolicitud?.trim() ?? '';
-            if (objSol.isNotEmpty) {
-              _ctrlObjetivo.text = objSol;
+            // A10-15·k: resolución del objetivo compartida.
+            final objRes = resolverObjetivoCarga(
+                objetivoPlan: '',
+                objetivoSolicitud: widget.objetivoSolicitud);
+            _ctrlObjetivo.text = objRes.campo;
+            _objetivoCargado = objRes.base;
+            if (objRes.desdeSolicitud) {
               _objetivoDesdeSolicitud = true;
             }
             _pintarMacros(const MacrosPlan());
@@ -633,11 +652,14 @@ class _EditorPlanNutricionalState
             // se PINTA por fin (la RPC lo devolvía y el
             // editor lo tiraba) — y en un ajuste, el de la
             // solicitud manda sobre el guardado.
-            _ctrlObjetivo.text = objetivo;
-            _objetivoCargado = objetivo;
-            final objSol = widget.objetivoSolicitud?.trim() ?? '';
-            if (objSol.isNotEmpty && objSol != objetivo) {
-              _ctrlObjetivo.text = objSol;
+            // A10-15·k: resolución del objetivo compartida
+            // (G146-02: en un ajuste, la solicitud manda).
+            final objRes = resolverObjetivoCarga(
+                objetivoPlan: objetivo,
+                objetivoSolicitud: widget.objetivoSolicitud);
+            _ctrlObjetivo.text = objRes.campo;
+            _objetivoCargado = objRes.base;
+            if (objRes.desdeSolicitud) {
               _objetivoDesdeSolicitud = true;
             }
             _pintarMacros(macros);
