@@ -22,4 +22,16 @@ void main() {
     expect(_src, contains('_errorCargaSel'));
     expect(_src, contains('onReintentar: _cargarClientes'));
   });
+
+  test('A5e-12: la precarga de un cliente se captura y aborta', () {
+    expect(_src, contains("'precarga_fallo'"));
+    expect(_src,
+        contains('No se pudo cargar la tarifa actual:'));
+  });
+
+  test('A5e-12: la precarga multi se captura y aborta', () {
+    expect(_src, contains("'precarga_multi_fallo'"));
+    expect(_src,
+        contains('No se pudieron cargar las tarifas actuales:'));
+  });
 }

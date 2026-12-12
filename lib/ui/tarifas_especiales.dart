@@ -636,8 +636,22 @@ Future<bool> _formularioTarifa(
   // de la fila activa de ESE periodo (o vacío si no hay).
   Map<String, dynamic>? activaPrevia;
   if (!esMulti) {
-    activaPrevia =
-        await tarifaActivaPara(clienteIds.first, periodoInicial);
+    // 1.50 (A5e-12): la precarga se captura — antes un fallo
+    // subía sin aviso hasta el onPressed/onTap y el toque
+    // moría en silencio. Con fallo: bitácora, snack y la
+    // apertura se aborta.
+    try {
+      activaPrevia =
+          await tarifaActivaPara(clienteIds.first, periodoInicial);
+    } catch (e) {
+      AppLog.error('tarifas', 'precarga_fallo', d: '$e');
+      if (!context.mounted) return false;
+      mostrarSnack(context,
+          'No se pudo cargar la tarifa actual: '
+          '${mensajeErrorAmable(e)}',
+          significado: SignificadoChip.error);
+      return false;
+    }
   }
   if (!context.mounted) return false;
 
@@ -684,7 +698,21 @@ Future<bool> _formularioTarifa(
     // resuelven en lote una sola vez (misma regla que
     // tarifaActivaPara) en vez de refusionar el universo
     // de tarifas por cliente.
-    final previas = await tarifasActivasPorCliente(periodo);
+    // A5e-12: también precarga capturada — sin ella no se
+    // puede saber a quién se le quita la especial: se avisa
+    // y se aborta el guardado, no se sigue a ciegas.
+    final Map<int, Map<String, dynamic>> previas;
+    try {
+      previas = await tarifasActivasPorCliente(periodo);
+    } catch (e) {
+      AppLog.error('tarifas', 'precarga_multi_fallo', d: '$e');
+      if (!context.mounted) return false;
+      mostrarSnack(context,
+          'No se pudieron cargar las tarifas actuales: '
+          '${mensajeErrorAmable(e)}',
+          significado: SignificadoChip.error);
+      return false;
+    }
     for (final cid in clienteIds) {
       final prev = previas[cid];
       if (prev == null) continue;
