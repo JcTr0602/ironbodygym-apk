@@ -429,10 +429,15 @@ class _ActualizarAppScreenState extends State<ActualizarAppScreen> {
     }
   }
 
-  Future<void> _descargar({bool forzarCompleta = false}) async {
-    // A4B-11 (1.49): guarda síncrona al entrar, como
-    // _instalar — una doble invocación en la ventana de
-    // un frame compartía temporizador y flags.
+  /// A4B-07 (1.49): el esqueleto común de las acciones
+  /// con sondeo (_descargar/_aplicar): guarda de curso,
+  /// flags, temporizador de 700 ms, try/catch con el
+  /// texto de cada acción y el cierre común. Antes
+  /// estaba copiado en ambas.
+  Future<void> _ejecutarConSondeo({
+    required Future<EstadoDescarga?> Function() accion,
+    required String Function() textoError,
+  }) async {
     if (_trabajando) return;
     setState(() {
       _trabajando = true;
@@ -443,21 +448,13 @@ class _ActualizarAppScreenState extends State<ActualizarAppScreen> {
     _sondeo = Timer.periodic(const Duration(milliseconds: 700),
         (_) => unawaited(_refrescarSuave()));
     try {
-      final estado = await _c.descargarOReanudar(
-          wifiOnly: _wifiOnly, forzarCompleta: forzarCompleta);
+      final estado = await accion();
       if (!mounted) return;
       setState(() => _estado = estado);
     } catch (e) {
-      // 1.44 (H-21): la acción ya no muere en silencio:
-      // error en llano en la pantalla y detalle al pie.
       if (!mounted) return;
       setState(() {
-        // A4B-17: sin atribuir la causa a la conexión —
-        // la excepción puede ser de disco o de puente.
-        _errorAccion = 'La descarga no se pudo completar. '
-            'Toca el botón de descarga '
-            'de esta pantalla («Descargar actualización» o '
-            '«Seguir descargando»): sigue desde donde iba.';
+        _errorAccion = textoError();
         _detalleAccion = e.toString();
       });
     } finally {
@@ -470,6 +467,19 @@ class _ActualizarAppScreenState extends State<ActualizarAppScreen> {
       }
     }
     _evaluarLigera();
+  }
+
+  Future<void> _descargar({bool forzarCompleta = false}) async {
+    // A4B-11: la guarda síncrona vive en _ejecutarConSondeo.
+    await _ejecutarConSondeo(
+      accion: () => _c.descargarOReanudar(
+          wifiOnly: _wifiOnly, forzarCompleta: forzarCompleta),
+      // A4B-17: sin atribuir la causa a la conexión.
+      textoError: () => 'La descarga no se pudo completar. '
+          'Toca el botón de descarga '
+          'de esta pantalla («Descargar actualización» o '
+          '«Seguir descargando»): sigue desde donde iba.',
+    );
   }
 
   /// DELTA: la preparación del parche (fase parcheListo
@@ -477,43 +487,13 @@ class _ActualizarAppScreenState extends State<ActualizarAppScreen> {
   /// puente por el getter del controlador; el sondeo lo
   /// repinta.
   Future<void> _aplicar() async {
-    if (_trabajando) return; // A4B-11: idem _descargar.
-    setState(() {
-      _trabajando = true;
-      _errorAccion = null;
-      _detalleAccion = null;
-    });
-    _sondeo?.cancel();
-    _sondeo = Timer.periodic(const Duration(milliseconds: 700),
-        (_) => unawaited(_refrescarSuave()));
-    try {
-      final estado = await _c.aplicarParche();
-      if (!mounted) return;
-      setState(() => _estado = estado);
-    } catch (e) {
-      if (!mounted) return;
-      setState(() {
-        _errorAccion = 'La preparación no se pudo '
-            'completar. Toca «Seguir preparando» '
-            'para intentarlo de nuevo.';
-        _detalleAccion = e.toString();
-      });
-    } finally {
-      _sondeo?.cancel();
-      if (mounted) {
-        setState(() {
-          _trabajando = false;
-          // 1.49 (A4B-10): la preparación también cierra
-          // una cancelación pedida, como el finally de
-          // _descargar — la bandera no queda huérfana.
-          _cancelando = false;
-        });
-      }
-    }
-    _evaluarLigera();
+    await _ejecutarConSondeo(
+      accion: () => _c.aplicarParche(),
+      textoError: () => 'La preparación no se pudo '
+          'completar. Toca «Seguir preparando» '
+          'para intentarlo de nuevo.',
+    );
   }
-
-  bool _suaveEnCurso = false;
 
   Future<void> _refrescarSuave() async {
     // A4B-15 (1.49): guarda de curso y catch — las
