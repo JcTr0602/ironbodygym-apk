@@ -238,7 +238,10 @@ Future<List<Map<String, dynamic>>> _entregasFusionadas(
     // ARGON-USD-APP (espejo USD): la fusión lee los DOS
     // espejos — las recogidas USD de otros dispositivos
     // viven en la gemela.
-    final todas = await LocalDb.instance.allMirrorEntregas();
+    // A2-05·C: lectura filtrada por entrenador (antes se
+    // barrían los dos espejos enteros para filtrar aquí).
+    final todas =
+        await LocalDb.instance.allMirrorEntregasDe(telegramId);
     espejo = [
       for (final e in todas)
         if (LocalDb.normalizarTelegramId(e['entrenador_telegram_id']) ==
@@ -424,6 +427,18 @@ Future<String> registrarEntregaEfectivo({
           moneda: moneda,
         ));
 
+/// A2-13·C: la elegibilidad BASE compartida de las cuatro
+/// fuentes de candidatos de la entrega (id presente y ni
+/// cubierto por el libro ni ya liquidado): antes repetida
+/// literal en cada fuente. Los predicados propios de cada
+/// fuente (método, entregado, anulación, casa…) se siguen
+/// aplicando en su sitio, en el mismo orden.
+bool _candidatoEntregaBaseOk(Set<String> cubiertos,
+        Set<String> liquidados, String tabla, int? id) =>
+    id != null &&
+    !cubiertos.contains('$tabla:$id') &&
+    !liquidados.contains('$tabla:$id');
+
 Future<String> _registrarEntregaEfectivoImpl({
   required int entrenadorTelegramId,
   required double montoEntregado,
@@ -508,9 +523,8 @@ Future<String> _registrarEntregaEfectivoImpl({
       : await LocalDb.instance.mirrorFiltrado(
           'pagos', {'telegram_user_id': entrenadorTelegramId})) {
     final id = (p['id'] as num?)?.toInt();
-    if (id == null ||
-        cubiertosLibro.contains('pagos:$id') ||
-        liquidados.contains('pagos:$id') ||
+    if (!_candidatoEntregaBaseOk(
+            cubiertosLibro, liquidados, 'pagos', id) ||
         esPagoAnulado(p, anuladosCola) ||
         esPagoCasa(p, casaIdsF1D)) {
       continue;
@@ -519,19 +533,21 @@ Future<String> _registrarEntregaEfectivoImpl({
         esPendiente(p['entregado'])) {
       candidatos.add((
         tabla: 'pagos',
-        id: id,
+        id: id!,
         monto: (p['monto'] as num?)?.toDouble() ?? 0,
         fecha: '${p['fecha'] ?? ''}',
       ));
     }
   }
+  // A2-06·C: pagos_diarios filtrado por registrado_por en la
+  // lectura (antes: espejo entero y descarte en Dart).
   for (final d in esUsd
       ? const <Map<String, dynamic>>[]
-      : await LocalDb.instance.allMirror('pagos_diarios')) {
+      : await LocalDb.instance.mirrorPorCampoIdNormalizado(
+          'pagos_diarios', 'registrado_por', entrenadorTelegramId)) {
     final id = (d['id'] as num?)?.toInt();
-    if (id == null ||
-        cubiertosLibro.contains('pagos_diarios:$id') ||
-        liquidados.contains('pagos_diarios:$id')) {
+    if (!_candidatoEntregaBaseOk(
+        cubiertosLibro, liquidados, 'pagos_diarios', id)) {
       continue;
     }
     if (LocalDb.normalizarTelegramId(d['registrado_por']) ==
@@ -540,18 +556,21 @@ Future<String> _registrarEntregaEfectivoImpl({
         esPagoDiarioEfectivo(d)) {
       candidatos.add((
         tabla: 'pagos_diarios',
-        id: id,
+        id: id!,
         monto: (d['total'] as num?)?.toDouble() ?? 0,
         fecha: '${d['fecha'] ?? ''}',
       ));
     }
   }
-  for (final v
-      in await (esUsd ? ventasSuplementosUsd() : ventasSuplementosCup())) {
+  // A2-06·C: ventas filtradas por registrado_por en la lectura
+  // (ventasSuplementosPorFiltro, con su fallback de columnas
+  // NULL y el mismo filtro de fiado sin saldar dentro).
+  for (final v in await (esUsd
+      ? ventasSuplementosUsd(registradoPor: entrenadorTelegramId)
+      : ventasSuplementosCup(registradoPor: entrenadorTelegramId))) {
     final id = (v['id'] as num?)?.toInt();
-    if (id == null ||
-        cubiertosLibro.contains('ventas_suplementos:$id') ||
-        liquidados.contains('ventas_suplementos:$id')) {
+    if (!_candidatoEntregaBaseOk(
+        cubiertosLibro, liquidados, 'ventas_suplementos', id)) {
       continue;
     }
     // corr139-dinero nº7/nº8 (G5-02/G10-01): una venta por
@@ -565,7 +584,7 @@ Future<String> _registrarEntregaEfectivoImpl({
         esPendiente(v['entregado'])) {
       candidatos.add((
         tabla: 'ventas_suplementos',
-        id: id,
+        id: id!,
         monto: esUsd ? totalVentaUsd(v) : totalVentaCup(v),
         fecha: '${v['fecha'] ?? ''}',
       ));
@@ -579,9 +598,8 @@ Future<String> _registrarEntregaEfectivoImpl({
       : await LocalDb.instance.servicioVentasPorFiltro(
           responsableId: entrenadorTelegramId, metodo: 'efectivo')) {
     final id = (v['id'] as num?)?.toInt();
-    if (id == null ||
-        cubiertosLibro.contains('servicio_ventas:$id') ||
-        liquidados.contains('servicio_ventas:$id')) {
+    if (!_candidatoEntregaBaseOk(
+        cubiertosLibro, liquidados, 'servicio_ventas', id)) {
       continue;
     }
     final resp =
@@ -593,7 +611,7 @@ Future<String> _registrarEntregaEfectivoImpl({
         esPendiente(v['entregado'])) {
       candidatos.add((
         tabla: 'servicio_ventas',
-        id: id,
+        id: id!,
         monto: ((v['precio_unitario'] as num?)?.toDouble() ?? 0) *
             ((v['cantidad'] as num?)?.toDouble() ?? 0),
         fecha: '${v['fecha'] ?? ''}',

@@ -1775,7 +1775,7 @@ bool esFiadoPendienteVenta(Map<String, dynamic> v) {
 /// llamador dejaba pasar: moneda por monedaDe y fuera el
 /// fiado sin saldar, como en la vía completa.
 Future<List<Map<String, dynamic>>> ventasSuplementosCup(
-    {String? diaDesde, String? diaHasta}) async {
+    {String? diaDesde, String? diaHasta, int? registradoPor}) async {
   final out = <Map<String, dynamic>>[];
   // v61 (P1): filtro por la columna `moneda` (normalizada con
   // monedaDe al poblar, el mismo criterio de la autoauditoría
@@ -1785,7 +1785,8 @@ Future<List<Map<String, dynamic>>> ventasSuplementosCup(
   final fuente = enVentana
       ? await LocalDb.instance.mirrorPorFecha(
           'ventas_suplementos', 'fecha', diaDesde, diaHasta)
-      : await LocalDb.instance.ventasSuplementosPorFiltro(moneda: 'CUP');
+      : await LocalDb.instance.ventasSuplementosPorFiltro(
+          moneda: 'CUP', registradoPor: registradoPor);
   for (final v in fuente) {
     if (enVentana && LocalDb.monedaDe(v) != 'CUP') continue;
     if (!_esFiadoSinSaldar(v)) {
@@ -1850,7 +1851,7 @@ double totalVentaUsd(Map<String, dynamic> v) {
 /// Ventas de suplementos en USD del espejo local.
 /// Igual que en CUP: fuera las ventas al fiado sin saldar (Argón P3#2).
 Future<List<Map<String, dynamic>>> ventasSuplementosUsd(
-    {String? diaDesde, String? diaHasta}) async {
+    {String? diaDesde, String? diaHasta, int? registradoPor}) async {
   final out = <Map<String, dynamic>>[];
   // v61 (P1): por la columna `moneda`, como ventasSuplementosCup.
   // 1.49 (A5a-02/A5d-07): ventana opcional, como en la CUP.
@@ -1858,7 +1859,8 @@ Future<List<Map<String, dynamic>>> ventasSuplementosUsd(
   final fuente = enVentana
       ? await LocalDb.instance.mirrorPorFecha(
           'ventas_suplementos', 'fecha', diaDesde, diaHasta)
-      : await LocalDb.instance.ventasSuplementosPorFiltro(moneda: 'USD');
+      : await LocalDb.instance.ventasSuplementosPorFiltro(
+          moneda: 'USD', registradoPor: registradoPor);
   for (final v in fuente) {
     if (enVentana && LocalDb.monedaDe(v) != 'USD') continue;
     if (!_esFiadoSinSaldar(v)) {
