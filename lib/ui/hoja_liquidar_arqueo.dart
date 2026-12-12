@@ -145,6 +145,11 @@ Future<ResultadoHojaArqueo?> mostrarHojaLiquidarArqueo(
   RegistrarEntregaFn? registrarEntregaFn,
   RecogidoSinAplicarFn? recogidoSinAplicarFn,
 }) {
+  // DIN2-1-18 (1.49): la hoja se comprueba a sí misma
+  // en la entrada — un llamador futuro no puede montar
+  // la superficie de liquidación para un no-dueño
+  // fiándose solo del emplazamiento.
+  if (!AuthService().isOwner) return null;
   return showModalBottomSheet<ResultadoHojaArqueo>(
     context: context,
     isScrollControlled: true,

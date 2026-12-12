@@ -1298,6 +1298,17 @@ class _DetalleArqueoScreenState extends State<DetalleArqueoScreen>
 
   @override
   Widget build(BuildContext context) {
+    // DIN2-1-18 (1.49): el Detalle comprueba por sí
+    // mismo que quien liquida es el dueño (antes la
+    // defensa era solo el emplazamiento; el motor ya
+    // exigía isOwner + CAMPO-15 en el servicio).
+    if (!AuthService().isOwner) {
+      return Scaffold(
+        appBar: appBarIron(context, 'Arqueo · ${widget.nombre}'),
+        body: const Center(
+            child: Text('Solo el dueño puede ver este arqueo.')),
+      );
+    }
     return Scaffold(
       appBar: appBarIron(context, 'Arqueo · ${widget.nombre}'),
       body: Column(
