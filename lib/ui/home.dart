@@ -1994,6 +1994,11 @@ class _HomeScreenState extends State<HomeScreen>
   /// descarta resultados de refrescos ya superados.
   Future<void> _cargarAtencionDueno() async {
     final gen = ++_atencionGen;
+    // 1.50 (A7a-14 · ADJ-150-09): las cuatro fuentes corren
+    // EN PARALELO con Future.wait (antes en serie: hasta
+    // 4×12 s de espera). Cada fuente conserva su try/catch
+    // propio y degrada sola; el setState sigue siendo único
+    // al final, con la foto conjunta de siempre.
     // SL-3 (G01-2): un fallo conserva el último conteo bueno
     // y marca su «sin verificar»; jamás deja el contador en
     // un cero que parezca leído (antes el catch vacío apagaba
@@ -2006,13 +2011,16 @@ class _HomeScreenState extends State<HomeScreen>
     // señal de la barra y la tarjeta salen de ella (C2).
     List<ReportePlus>? pendientes = _reportesPendientesFoto;
     var pendientesSinVerificar = false;
-    try {
-      pendientes = await PlusReportesService().pendientes();
-      reportes = pendientes.length;
-      reportesSinVerificar = false;
-    } catch (_) {
-      reportesSinVerificar = true;
-      pendientesSinVerificar = true;
+    Future<void> leerReportes() async {
+      try {
+        final leidos = await PlusReportesService().pendientes();
+        pendientes = leidos;
+        reportes = leidos.length;
+        reportesSinVerificar = false;
+      } catch (_) {
+        reportesSinVerificar = true;
+        pendientesSinVerificar = true;
+      }
     }
     // 1.42 (INV-INICIO): el bloque resumen de la tarjeta,
     // por su propia fuente (C1/C2: degrada solo, sin
@@ -2027,36 +2035,43 @@ class _HomeScreenState extends State<HomeScreen>
     // o no foto previa; antes el «else if» solo marcaba
     // cuando no había foto y el colapso ND7 podía afirmar
     // un cero no verificado en ese pase.
-    InvitadosConteos? leido;
-    try {
-      leido = await InvitadosService().resumen();
-    } catch (_) {
-      leido = null;
-    }
-    InvitadosConteos? cacheResumen;
-    if (leido == null && _fotoInvitados?.resumen == null) {
+    InvitadosConteos? resumen;
+    var resumenDeFoto = false;
+    var resumenSinVerificar = false;
+    Future<void> leerResumen() async {
+      InvitadosConteos? leido;
       try {
-        cacheResumen =
-            (await InvitadosService().leerCacheInvitados())?.resumen;
-      } catch (_) {}
+        leido = await InvitadosService().resumen();
+      } catch (_) {
+        leido = null;
+      }
+      InvitadosConteos? cacheResumen;
+      if (leido == null && _fotoInvitados?.resumen == null) {
+        try {
+          cacheResumen =
+              (await InvitadosService().leerCacheInvitados())?.resumen;
+        } catch (_) {}
+      }
+      final resuelto = resolverResumenPaseInvitados(
+        leido: leido,
+        previo: _fotoInvitados?.resumen,
+        previoDeFoto: _fotoInvitados?.resumenDeFoto ?? false,
+        cache: cacheResumen,
+      );
+      resumen = resuelto.resumen;
+      resumenDeFoto = resuelto.deFoto;
+      resumenSinVerificar = resuelto.sinVerificar;
     }
-    final resuelto = resolverResumenPaseInvitados(
-      leido: leido,
-      previo: _fotoInvitados?.resumen,
-      previoDeFoto: _fotoInvitados?.resumenDeFoto ?? false,
-      cache: cacheResumen,
-    );
-    final resumen = resuelto.resumen;
-    final resumenDeFoto = resuelto.deFoto;
-    final resumenSinVerificar = resuelto.sinVerificar;
     // 1.42 (INV-INICIO · F21): los vencidos de la línea
     // plegada, también por su fuente.
     List<ReportePlus>? vencidos = _fotoInvitados?.vencidos;
     var vencidosSinVerificar = false;
-    try {
-      vencidos = await PlusReportesService().vencidos();
-    } catch (_) {
-      vencidosSinVerificar = true;
+    Future<void> leerVencidos() async {
+      try {
+        vencidos = await PlusReportesService().vencidos();
+      } catch (_) {
+        vencidosSinVerificar = true;
+      }
     }
     // 1.42 · PLANES-INICIO: las solicitudes de plan sin
     // atender, por su propia fuente (la RPC hermana de la
@@ -2066,12 +2081,25 @@ class _HomeScreenState extends State<HomeScreen>
     // señal existe para que no vuelva a pasar).
     var planes = _planesPendientes;
     var planesSinVerificar = _planesSinVerificar;
-    try {
-      planes = await PlanesSolicitudesService().pendientes();
-      planesSinVerificar = false;
-    } catch (_) {
-      planesSinVerificar = true;
+    Future<void> leerPlanes() async {
+      try {
+        planes = await PlanesSolicitudesService().pendientes();
+        planesSinVerificar = false;
+      } catch (_) {
+        planesSinVerificar = true;
+      }
     }
+
+    // 1.50 (A7a-14 · ADJ-150-09): las cuatro lecturas nacen
+    // a la vez y se esperan juntas; ninguna lanza (cada una
+    // degrada en su try/catch), así que el Future.wait no
+    // aborta el pase.
+    await Future.wait([
+      leerReportes(),
+      leerResumen(),
+      leerVencidos(),
+      leerPlanes(),
+    ]);
     if (!mounted || gen != _atencionGen) return;
     setState(() {
       _planesPendientes = planes;
