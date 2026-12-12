@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:developer' as developer;
 
 import 'package:sqflite/sqflite.dart' show DatabaseExecutor;
 import 'package:uuid/uuid.dart';
@@ -1487,6 +1488,8 @@ Future<List<String>> repetirUltimaVentaServicio(
       responsableEfectivoId: responsableEfectivoId,
       clienteId: clienteId,
       casa: casa,
+      beneficiario: beneficiario,
+      comisionUnitaria: comisionUnitaria,
       // El entrenador no ve los saldos (regla dura): su tope
       // local de dosis es el centinela, como en el diálogo de
       // venta; el pomo valida lo suyo contra el espejo.
@@ -1506,6 +1509,8 @@ Future<List<String>> repetirUltimaVentaServicio(
       responsableEfectivoId: responsableEfectivoId,
       clienteId: clienteId,
       casa: casa,
+      beneficiario: beneficiario,
+      comisionUnitaria: comisionUnitaria,
     ),
   ];
 }
