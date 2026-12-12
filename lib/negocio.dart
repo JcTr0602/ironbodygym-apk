@@ -8997,14 +8997,59 @@ Future<Map<String, List<int>>> confirmarEntregaPorIds({
     await marcarEntregados(txn, 'servicio_ventas', servicioIdsVal);
     // 1b. Los adelantos saldados salen del pendiente vivo también
     // en el espejo local (en_pendiente=0 en su JSON).
-    // A3b-05: lectura por lotes, mismo recorrido y escrituras.
+    // 1.50 (A3b-20, residuo de F1A-04): los adelantos se
+    // DEDUPLICAN y se REVALIDAN como las demás categorías —
+    // antes cerraban tal como llegaban del llamante (sin mirar
+    // en_pendiente/método/gaveta ni el overlay de la cola) y
+    // el payload viajaba con la lista cruda. La revalidación
+    // es la de la selección (idsPendientesEntrega): vivo
+    // (en_pendiente), no anulado en cola, y con el origen
+    // EFECTIVO (corrección en cola manda) en caja_turno +
+    // efectivo + gaveta de este entrenador.
+    var adelantoIdsVal = adelantoIds.toSet().toList();
     final filasAdel =
-        await filasPorIds(txn, 'adelantos', adelantoIds);
-    for (final id in adelantoIds) {
+        await filasPorIds(txn, 'adelantos', adelantoIdsVal);
+    if (adelantoIdsVal.isNotEmpty) {
+      final overlay = overlayAdelantosEnCola(
+          await LocalDb.instance.pendingOpsLectura(txn: txn));
+      bool adelantoCerrable(int id) {
+        final texto = filasAdel[id];
+        if (texto == null) return false;
+        final Map<String, dynamic> data;
+        try {
+          data = Map<String, dynamic>.from(jsonDecode(texto));
+        } catch (_) {
+          return false;
+        }
+        if (!flagToleranteF1D(data['en_pendiente'])) return false;
+        if (overlay.anuladosEnCola.contains(id)) return false;
+        bool gavetaOk(Object? crudo) =>
+            trainerTelegramId == null ||
+            LocalDb.normalizarTelegramId(crudo) == trainerTelegramId;
+        final corr = overlay.correcciones[id];
+        if (corr != null) {
+          return '${corr['nuevo_origen'] ?? ''}' == 'caja_turno' &&
+              '${data['metodo'] ?? 'efectivo'}' == 'efectivo' &&
+              gavetaOk(corr['descuenta_a'] ?? data['descuenta_a']);
+        }
+        return '${data['origen'] ?? 'caja_turno'}' == 'caja_turno' &&
+            '${data['metodo'] ?? 'efectivo'}' == 'efectivo' &&
+            gavetaOk(data['descuenta_a'] ??
+                data['entrenador_telegram_id']);
+      }
+
+      adelantoIdsVal = [
+        for (final id in adelantoIdsVal)
+          if (adelantoCerrable(id)) id,
+      ];
+    }
+    // A3b-05: lectura por lotes, mismo recorrido y escrituras.
+    for (final id in adelantoIdsVal) {
       final texto = filasAdel[id];
       if (texto == null) continue;
       final data = Map<String, dynamic>.from(jsonDecode(texto));
       data['en_pendiente'] = 0;
+      (marcados['adelantos'] ??= []).add(id);
       await txn.update(
         'adelantos',
         {'data': jsonEncode(data)},
@@ -9031,7 +9076,8 @@ Future<Map<String, List<int>>> confirmarEntregaPorIds({
         // ciega por categoría o por entrenador.
         'servicio_ids': servicioIdsVal,
         // Argón Dinero #2: el servidor cierra estos adelantos.
-        if (adelantoIds.isNotEmpty) 'adelanto_ids': adelantoIds,
+        // 1.50 (A3b-20): viaja la lista REVALIDADA, no la cruda.
+        if (adelantoIdsVal.isNotEmpty) 'adelanto_ids': adelantoIdsVal,
       }),
       'estado': 'pendiente',
       'creada_ts': ahora,
