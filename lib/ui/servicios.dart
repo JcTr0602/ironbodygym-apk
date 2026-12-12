@@ -684,6 +684,35 @@ class _ServiciosScreenState extends State<ServiciosScreen> {
           dosis30 += (v['cantidad'] as num?)?.toInt() ?? 1;
         }
       }
+      // 1.49 DIN2-4-14 (c): las ventas de dosis aún EN COLA de
+      // este pomo también cuentan en el ritmo de 30 días — solo
+      // con el espejo, días offline la autonomía salía
+      // sobreestimada y el dueño retrasaba el relleno.
+      final uuidsEspejoDesglose = <String>{
+        for (final v in ventas)
+          if ('${v['op_uuid'] ?? ''}'.isNotEmpty) '${v['op_uuid']}',
+      };
+      for (final op in ops) {
+        if ('${op['tipo']}' != 'venta_servicio') continue;
+        final uuid = '${op['op_uuid'] ?? ''}';
+        if (uuid.isNotEmpty && uuidsEspejoDesglose.contains(uuid)) {
+          continue;
+        }
+        try {
+          final p = jsonDecode(op['payload'] as String);
+          if (p is! Map) continue;
+          if ((p['pomo_id'] as num?)?.toInt() != pid) continue;
+          if (p['casa'] == true) continue;
+          final tipo = '${p['tipo'] ?? ''}';
+          if (tipo != 'dosis_sin_agua' && tipo != 'dosis_con_agua') {
+            continue;
+          }
+          final f = fechaNegocioHabana(
+              '${p['fecha'] ?? op['creada_ts'] ?? ''}');
+          if (f.isEmpty || f.compareTo(desdeIso) < 0) continue;
+          dosis30 += (p['cantidad'] as num?)?.toInt() ?? 1;
+        } catch (_) {}
+      }
       autoDias = autonomiaPomoDias(
         saldo: (pomoFila['saldo_local'] as num?)?.toInt() ?? 0,
         dosisVendidas: dosis30,
