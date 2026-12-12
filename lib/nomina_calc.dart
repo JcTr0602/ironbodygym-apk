@@ -466,18 +466,13 @@ class NominaCalc {
 
   /// Suma solo los bonos generales ('ambos'), contados una vez.
   /// Respaldo defensivo cuando no se puede identificar al entrenador.
-  static double bonoSoloAmbos(List<Map<String, dynamic>> bonos) {
-    double total = 0;
-    for (final b in bonos) {
-      if (b['rechazado'] == true) continue; // 1.28 (M3-A4)
-      final para = '${b['entrenador'] ?? 'ambos'}';
-      if (para == 'ambos') {
-        // 1.15 (N5): monto tolerante (String numérico también vale).
-        total += montoTolerante(b['monto']) ?? 0;
-      }
-    }
-    return total;
-  }
+  // 1.49 (A9b-09): era el bucle de [bonosPara] copiado con
+  // entrenador 'ambos' (con 'ambos', la condición
+  // `para == 'ambos' || para == entrenador` se reduce a
+  // `para == 'ambos'`: idéntico). Se delega en la única
+  // implementación.
+  static double bonoSoloAmbos(List<Map<String, dynamic>> bonos) =>
+      bonosPara(bonos, 'ambos');
 
   /// Total de nómina de un entrenador: base × tarifa + bonos.
   static double totalEntrenador({
