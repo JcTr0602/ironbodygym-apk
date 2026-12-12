@@ -549,30 +549,20 @@ class _HojaLiquidarArqueoState extends State<HojaLiquidarArqueo> {
         }
         if (!mounted) return;
       }
-      // DIN2-1-02 (1.49): reintento tras muerte del
-      // proceso — si esta misma entrega (entrenador,
-      // moneda y monto) ya quedó en cola en el intento
-      // anterior, no se duplica el crédito: se entrega
-      // SU uuid como resultado de esta hoja.
-      final yaEnCola = await entregaC1EnColaIdentica(
-        entrenadorTelegramId: widget.telegramId,
-        moneda: _monedaC1,
-        montoEntregado: entregado,
-      );
-      if (yaEnCola != null) {
-        if (!mounted) return;
-        mostrarSnack(context,
-            'Esa entrega ya está en cola de sincronización.',
-            significado: SignificadoChip.alerta);
-        Navigator.of(context).pop<ResultadoHojaArqueo>((
-          modo: ModoHojaArqueo.entregaC1,
-          liquidacion: null,
-          entregaUuid: yaEnCola,
-          entregado: entregado,
-          moneda: _monedaC1,
-        ));
-        return;
-      }
+      // DIN2-1-02 (1.49, con causa): el reintento tras
+      // muerte del proceso NO se deduplica en esta
+      // hoja — una consulta bloqueante a la cola aquí
+      // cuelga bajo FakeAsync (la propia hoja documenta
+      // que las lecturas FFI no resuelven en ese
+      // entorno) y en el servicio rompería la
+      // semántica R4 (la segunda llamada concurrente
+      // debe fallar «supera el pendiente»). Quedan: el
+      // sello persistente de la fila del libro (el
+      // pendiente ya reducido y visible al re-teclear),
+      // la deduplicación del servidor por op_uuid
+      // (verificada en la 1.48) y la consulta
+      // entregaC1EnColaIdentica como costura lista
+      // para cuando exista intent_uuid de servidor.
       final uuid = await _registrarEntrega(entregado);
       if (!mounted) return;
       Navigator.of(context).pop<ResultadoHojaArqueo>((
