@@ -712,11 +712,15 @@ class _VentaSuplementoScreenState
     final sigueVenta = await confirmarSiPareceDuplicado(
       context,
       tipo: 'venta_suplemento',
-      coincide: (p) =>
-          (p['suplemento_id'] as num?)?.toInt() == sid &&
-          (p['cantidad'] as num?)?.toInt() == _cantidad &&
-          (p['precio_venta_centavos'] as num?)?.toInt() ==
-              centavosUnit,
+      coincide: (p) => huellaVentaSuplementoCoincide(
+        p,
+        suplementoId: sid,
+        cantidad: _cantidad,
+        precioVentaCentavos: centavosUnit,
+        clienteId: _tipoComprador == 'cliente' ? _clienteId : null,
+        metodoPago: esFiadoAhora ? null : _metodoPago,
+        esFiado: esFiadoAhora,
+      ),
       descripcion: 'una venta de '
           '${widget.suplemento['nombre']} x$_cantidad',
     );

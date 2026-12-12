@@ -339,14 +339,20 @@ class _DialogoVentaRapidaState extends State<_DialogoVentaRapida> {
     final sidPre = (widget.sup['id'] as num?)?.toInt();
     if (sidPre != null) {
       final centavosUnit = (_precioVenta! * 100).round();
+      final fiadoRapida =
+          _esFiado && _conCliente && _monedaSup == 'CUP';
       final sigue = await confirmarSiPareceDuplicado(
         context,
         tipo: 'venta_suplemento',
-        coincide: (p) =>
-            (p['suplemento_id'] as num?)?.toInt() == sidPre &&
-            (p['cantidad'] as num?)?.toInt() == _cantidad &&
-            (p['precio_venta_centavos'] as num?)?.toInt() ==
-                centavosUnit,
+        coincide: (p) => huellaVentaSuplementoCoincide(
+          p,
+          suplementoId: sidPre,
+          cantidad: _cantidad,
+          precioVentaCentavos: centavosUnit,
+          clienteId: _conCliente ? _clienteId : null,
+          metodoPago: fiadoRapida ? null : _metodoPago,
+          esFiado: fiadoRapida,
+        ),
         descripcion:
             'una venta de ${widget.sup['nombre']} x$_cantidad',
       );
