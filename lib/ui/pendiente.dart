@@ -822,7 +822,13 @@ class _PendienteScreenState extends State<PendienteScreen> {
     setState(() {
       _crudos.removeWhere((p) {
         final tipo = '${p['tipo']}';
-        final id = p['id'] as int? ?? -1;
+        // DIN2-2-23 (1.49): id tolerante (num o texto) —
+        // el cast duro `as int?` lanzaba con un id legado
+        // en double/texto y la mutación optimista moría a
+        // mitad, sin encolar el dinero.
+        final id = (p['id'] as num?)?.toInt() ??
+            int.tryParse('${p['id'] ?? ''}') ??
+            -1;
         return uids.contains('${tipo}_$id');
       });
       _entrenadores = _reconstruirEntrenadores(_crudos, _arrastresCup,

@@ -159,14 +159,23 @@ class _DetallePendienteScreenState extends State<DetallePendienteScreen> {
   /// servicios se separan en raciones, combos y pomos de agua (no un
   /// solo saco), y al pie van los adelantos de gaveta si los hay.
   Widget _resumenCategorias(BuildContext context) {
+    // DIN2-2-23 (1.49): monto tolerante — el `as num` duro
+    // dentro de build lanzaba con un monto legado en texto
+    // y tumbaba la pantalla entera; un monto ilegible suma
+    // 0 en su fila, no tumba el resumen.
+    double montoDe(Map<String, dynamic> e) =>
+        ((e['tipo'] == 'pago' ? e['monto'] : e['total']) as num?)
+            ?.toDouble() ??
+        double.tryParse(
+            '${e['tipo'] == 'pago' ? e['monto'] : e['total'] ?? ''}') ??
+        0;
     double suma(bool Function(Map<String, dynamic>) f) => _items
         .where(f)
         .fold(
             0.0,
             (s, e) =>
                 s +
-                ((e['tipo'] == 'pago' ? e['monto'] : e['total']) as num)
-                    .toDouble() *
+                montoDe(e) *
                     ((e['moneda'] as String? ?? 'CUP') == 'USD' ? 0 : 1));
     // F2C-14 (1.48): el desglose reconcilia TAMBIÉN el
     // USD — mismas categorías, su moneda (antes suma()
@@ -176,8 +185,7 @@ class _DetallePendienteScreenState extends State<DetallePendienteScreen> {
             0.0,
             (s, e) =>
                 s +
-                ((e['tipo'] == 'pago' ? e['monto'] : e['total']) as num)
-                        .toDouble() *
+                montoDe(e) *
                     ((e['moneda'] as String? ?? 'CUP') == 'USD' ? 1 : 0));
     final filasUsd = <(String, double)>[
       ('Mensualidades USD', sumaUsd((e) => e['tipo'] == 'pago')),
