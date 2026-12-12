@@ -11383,15 +11383,22 @@ class LocalDb {
       indeterminado = true;
     }
     if (idsPurgables.isNotEmpty) {
-      final marcas = List.filled(idsPurgables.length, '?').join(',');
-      final argsIds = idsPurgables.toList();
+      // 1.50 (A2-24·B): IN troceado — la consulta de hijas pasa
+      // la lista DOS veces (tope ~499 ids sin trocear): lotes
+      // de 200 (400 variables) y de 400 para las fotos.
+      final listaPurgables = idsPurgables.toList();
       try {
-        final r = await d.rawQuery(
-            'SELECT COUNT(*) c FROM ops_queue WHERE $terminalesSinSubir AND '
-            "tipo IN ('cambiar_estado_incidencia','agregar_comentario_incidencia','registrar_foto_incidencia') "
-            "AND (json_extract(payload,'\$.id') IN ($marcas) OR json_extract(payload,'\$.incidencia_id') IN ($marcas))",
-            [...argsIds, ...argsIds]);
-        incidencias += (r.first['c'] as int?) ?? 0;
+        for (var i = 0; i < listaPurgables.length; i += 200) {
+          final lote = listaPurgables.sublist(i,
+              i + 200 > listaPurgables.length ? listaPurgables.length : i + 200);
+          final marcas = List.filled(lote.length, '?').join(',');
+          final r = await d.rawQuery(
+              'SELECT COUNT(*) c FROM ops_queue WHERE $terminalesSinSubir AND '
+              "tipo IN ('cambiar_estado_incidencia','agregar_comentario_incidencia','registrar_foto_incidencia') "
+              "AND (json_extract(payload,'\$.id') IN ($marcas) OR json_extract(payload,'\$.incidencia_id') IN ($marcas))",
+              [...lote, ...lote]);
+          incidencias += (r.first['c'] as int?) ?? 0;
+        }
       } catch (_) {
         indeterminado = true;
       }
@@ -11399,12 +11406,17 @@ class LocalDb {
         // Fotos no confirmadas de las PURGABLES (la purga
         // borra las fotos de purgables sin filtrar estado; lo
         // «sin subir» es sync_estado != 'synced', delta N1).
-        final r = await d.rawQuery(
-            'SELECT COUNT(*) c FROM incidencias_fotos '
-            "WHERE sync_estado <> 'synced' "
-            'AND incidencia_id IN ($marcas)',
-            argsIds);
-        incidencias += (r.first['c'] as int?) ?? 0;
+        for (var i = 0; i < listaPurgables.length; i += 400) {
+          final lote = listaPurgables.sublist(i,
+              i + 400 > listaPurgables.length ? listaPurgables.length : i + 400);
+          final marcas = List.filled(lote.length, '?').join(',');
+          final r = await d.rawQuery(
+              'SELECT COUNT(*) c FROM incidencias_fotos '
+              "WHERE sync_estado <> 'synced' "
+              'AND incidencia_id IN ($marcas)',
+              lote);
+          incidencias += (r.first['c'] as int?) ?? 0;
+        }
       } catch (_) {
         indeterminado = true;
       }
@@ -13997,14 +14009,23 @@ class LocalDb {
   Future<Map<String, String?>> estadosOps(List<String> opUuids) async {
     if (opUuids.isEmpty) return const {};
     final d = await db;
-    final huecos = List.filled(opUuids.length, '?').join(',');
-    final rows = await d.rawQuery(
-        'SELECT op_uuid, estado FROM ops_queue '
-        'WHERE op_uuid IN ($huecos)',
-        opUuids);
-    return {
-      for (final r in rows) '${r['op_uuid']}': r['estado'] as String?,
-    };
+    // 1.50 (A2-24·B): IN troceado a 400 como seqsFilasMirror —
+    // sin trocear, más uuids que el límite de variables de
+    // SQLite lanzaban en vez de devolver el mapa completo.
+    final salida = <String, String?>{};
+    for (var i = 0; i < opUuids.length; i += 400) {
+      final lote = opUuids.sublist(
+          i, i + 400 > opUuids.length ? opUuids.length : i + 400);
+      final huecos = List.filled(lote.length, '?').join(',');
+      final rows = await d.rawQuery(
+          'SELECT op_uuid, estado FROM ops_queue '
+          'WHERE op_uuid IN ($huecos)',
+          lote);
+      for (final r in rows) {
+        salida['${r['op_uuid']}'] = r['estado'] as String?;
+      }
+    }
+    return salida;
   }
 
   /// 1.21 (candado, Opción B): retiene una op pausada por el
