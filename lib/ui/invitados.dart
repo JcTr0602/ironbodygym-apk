@@ -153,6 +153,24 @@ Future<void> persistirResultadoLoteCompartido({
   } catch (_) {}
 }
 
+/// 1.49 (A9c-12): la fila etiqueta/valor de las fichas,
+/// ÚNICA: la llevaban copiada el detalle del invitado y
+/// el diálogo de clave (mismo cuerpo, mismo ancho 130).
+Widget lineaEtiquetaValorInvitado(String etiqueta, String valor) {
+  return Padding(
+    padding: const EdgeInsets.symmetric(vertical: 2),
+    child: Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        SizedBox(
+            width: 130,
+            child: Text(etiqueta, style: AppTexto.secundario)),
+        Expanded(child: Text(valor, style: AppTexto.cuerpo)),
+      ],
+    ),
+  );
+}
+
 class _InvitadosScreenState extends State<InvitadosScreen> {
   final _svcReal = InvitadosService();
   InvitadosService get _svc => servicioInvitadosParaTest ?? _svcReal;
@@ -1054,20 +1072,9 @@ class _InvitadosScreenState extends State<InvitadosScreen> {
   /// los conteos del servidor (el mismo mapa que rotula
   /// los chips). Null si aún no hay conteos: sin total
   /// conocido no se ofrece paginar a ciegas.
-  int? get _totalFiltroActual {
-    final c = _conteos;
-    if (c == null) return null;
-    return switch (_filtro) {
-      'todos' => c.total,
-      'nuevos' => c.nuevos,
-      'por_expirar' => c.porExpirar,
-      'caducados' => c.caducados,
-      'plus' => c.plus,
-      'plus_por_vencer' => c.plusPorVencer,
-      'convertidos' => c.convertidos,
-      _ => null,
-    };
-  }
+  // 1.49 (A9c-12): era el switch de _conteoServidor
+  // copiado con _filtro fijo: es esa misma llamada.
+  int? get _totalFiltroActual => _conteoServidor(_filtro);
 
   /// ¿Quedan páginas por cargar del filtro activo?
   /// 1.44 (V3 §3.2): con total conocido, manda el total;
@@ -4678,20 +4685,8 @@ class _InvitadoDetalleScreenState extends State<InvitadoDetalleScreen> {
     );
   }
 
-  Widget _linea(String etiqueta, String valor) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 2),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          SizedBox(
-              width: 130,
-              child: Text(etiqueta, style: AppTexto.secundario)),
-          Expanded(child: Text(valor, style: AppTexto.cuerpo)),
-        ],
-      ),
-    );
-  }
+  Widget _linea(String etiqueta, String valor) =>
+      lineaEtiquetaValorInvitado(etiqueta, valor);
 
   /// Ajuste 5 de Argón: lo sincronizado se ve ANTES de convertir;
   /// lo que siga en el teléfono del invitado se pierde al revocar.
@@ -6423,20 +6418,8 @@ class _DialogoAjustarClaveInvitadoState
   bool get _claveValida =>
       RegExp(r'^\S{6,32}$').hasMatch(_ctrl.text.trim());
 
-  Widget _linea(String etiqueta, String valor) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 2),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          SizedBox(
-              width: 130,
-              child: Text(etiqueta, style: AppTexto.secundario)),
-          Expanded(child: Text(valor, style: AppTexto.cuerpo)),
-        ],
-      ),
-    );
-  }
+  Widget _linea(String etiqueta, String valor) =>
+      lineaEtiquetaValorInvitado(etiqueta, valor);
 
   @override
   Widget build(BuildContext context) {
