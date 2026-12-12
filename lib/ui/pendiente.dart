@@ -811,6 +811,14 @@ class _PendienteScreenState extends State<PendienteScreen> {
     // Optimistic UI: quitar de la lista al instante.
     final crudosAnteriores =
         List<Map<String, dynamic>>.from(_crudos);
+    // DIN2-2-04 (1.49): la foto de los DOS campos que el
+    // setState optimista muta y el catch debe restaurar —
+    // sin guardarlos, un fallo al guardar dejaba el héroe
+    // descontado (autoritativo y ajuste) sobre una lista ya
+    // restaurada: la pantalla se contradecía y el dueño
+    // sub-reclamaba hasta recargar a mano.
+    final autoritativoAnterior = _totalAutoritativoCup;
+    final ajusteAnterior = _ajusteNetoCup;
     setState(() {
       _crudos.removeWhere((p) {
         final tipo = '${p['tipo']}';
@@ -855,6 +863,11 @@ class _PendienteScreenState extends State<PendienteScreen> {
         trainerTelegramId: tidConf,
       );
     } catch (e) {
+      // DIN2-2-04 (1.49): el rollback restaura TAMBIÉN el
+      // autoritativo y el ajuste neto (quedaban descontados
+      // sobre la lista restaurada) y el fallo queda en
+      // bitácora, como el resto de fallos de dinero.
+      AppLog.error('ui', 'confirmar_entrega_fallo', d: '$e');
       if (mounted) {
         setState(() {
           _crudos = crudosAnteriores;
@@ -862,6 +875,8 @@ class _PendienteScreenState extends State<PendienteScreen> {
               _crudos, _arrastresCup,
               nombresPrevios: _nombresActuales);
           _totalUsd = _totalUsdNeto();
+          _totalAutoritativoCup = autoritativoAnterior;
+          _ajusteNetoCup = ajusteAnterior;
         });
         mostrarSnack(context, 'Error al guardar, intenta de nuevo', significado: SignificadoChip.error);
       }
