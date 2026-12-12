@@ -817,10 +817,16 @@ class DescargadorActualizacion {
     await almacen.asegurar();
     if (desde == 0 && offset > 0) {
       try {
+        // A4A-17 (1.49): el handle se cierra en un
+        // finally independiente: si truncate() lanza,
+        // close() corre igual (antes quedaba abierto).
         final previo =
             await tramo.objetivo.archivo.open(mode: FileMode.writeOnly);
-        await previo.truncate(0);
-        await previo.close();
+        try {
+          await previo.truncate(0);
+        } finally {
+          await previo.close();
+        }
         est = tramo.conBytes(est, 0);
       } catch (e) {
         await _descartarCuerpo(respuesta);
@@ -911,13 +917,17 @@ class DescargadorActualizacion {
       errorFlujo = ClaseErrorDescarga.sinConexion;
       detalleFlujo = e.runtimeType.toString();
     } finally {
+      // A4A-17: flush y close en try independientes —
+      // si flush() lanza, close() corre igual.
       try {
         await raf.flush();
-        await raf.close();
       } catch (_) {
         // El cierre no inventa un error nuevo: los
         // bytes contados son los que el flush confirmó.
       }
+      try {
+        await raf.close();
+      } catch (_) {}
     }
 
     if (escritos != tramo.leerBytes(est)) {
