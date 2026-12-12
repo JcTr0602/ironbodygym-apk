@@ -508,6 +508,37 @@ class _GympediaEditorScreenState extends State<GympediaEditorScreen> {
     return false;
   }
 
+  /// A10-14·j: fase de validación de _publicar — valida el
+  /// artículo contra el espejo ACTUAL de publicados y, si
+  /// hay errores, los muestra en el diálogo de siempre.
+  /// Devuelve false si no se puede seguir publicando.
+  Future<bool> _validarAntesDePublicar(Map<String, dynamic> a) async {
+    // Relacionados contra el espejo ACTUAL (panel 2026-10-21),
+    // no contra la foto de slugs capturada al navegar.
+    final publicados = await _db.gympediaPublicados();
+    final slugs = {for (final p in publicados) '${p['id']}'};
+    final errores =
+        GympediaValidacion.validar(a, slugsPublicados: slugs);
+    // related_ids no puede apuntar al propio artículo aunque la
+    // validación ya lo marca; los slugs ofrecidos ya lo excluyen.
+    if (errores.isEmpty) return true;
+    if (!mounted) return false;
+    await showDialog<void>(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: const Text('Falta corregir'),
+        content: SingleChildScrollView(
+            child: Text(errores.map((e) => '• $e').join('\n'))),
+        actions: [
+          FilledButton(
+              onPressed: () => Navigator.pop(c),
+              child: const Text('Entendido')),
+        ],
+      ),
+    );
+    return false;
+  }
+
   Future<void> _publicar() async {
     // Ronda 17 M3-H1.
     if (!AuthService().isOwner) return;
@@ -519,31 +550,9 @@ class _GympediaEditorScreenState extends State<GympediaEditorScreen> {
     try {
       if (!await _chequearObsoleto()) return;
       final a = _articuloActual();
-      // Relacionados contra el espejo ACTUAL (panel 2026-10-21),
-      // no contra la foto de slugs capturada al navegar.
-      final publicados = await _db.gympediaPublicados();
-      final slugs = {for (final p in publicados) '${p['id']}'};
-      final errores =
-          GympediaValidacion.validar(a, slugsPublicados: slugs);
-      // related_ids no puede apuntar al propio artículo aunque la
-      // validación ya lo marca; los slugs ofrecidos ya lo excluyen.
-      if (errores.isNotEmpty) {
-        if (!mounted) return;
-        await showDialog<void>(
-          context: context,
-          builder: (c) => AlertDialog(
-            title: const Text('Falta corregir'),
-            content: SingleChildScrollView(
-                child: Text(errores.map((e) => '• $e').join('\n'))),
-            actions: [
-              FilledButton(
-                  onPressed: () => Navigator.pop(c),
-                  child: const Text('Entendido')),
-            ],
-          ),
-        );
-        return;
-      }
+      // A10-14·j: la fase de validación vive en
+      // _validarAntesDePublicar (mismo orden y diálogo).
+      if (!await _validarAntesDePublicar(a)) return;
       // Imagen nueva: se sube AHORA, al publicar (panel): un
       // borrador jamás toca el objeto público. Si la subida falla,
       // no se encola nada y el borrador queda intacto.
