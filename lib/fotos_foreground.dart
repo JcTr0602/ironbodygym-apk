@@ -140,9 +140,13 @@ Future<void> iniciarSubidaFotosForeground() async {
       notificationText: 'Subiendo cambios pendientes…',
       callback: _foregroundCallback,
     );
-  } catch (_) {
+  } catch (e) {
     // El FGS es una ayuda: si el arranque falla (permiso,
     // fabricante), la sync normal de la app sigue intacta.
+    // 1.49 S-A3 (A3d-13): el fallo QUEDA REGISTRADO — antes se
+    // descartaba en silencio y un fallo de permiso/OEM/BD era
+    // indistinguible de «sin trabajo».
+    debugPrint('[Foreground] arranque falló: $e');
   } finally {
     _arrancandoFgs = false;
     // F1E-19: el reintento pendiente se dispara una vez,
@@ -332,8 +336,10 @@ class _SyncTaskHandler extends TaskHandler {
         authOptions:
             const FlutterAuthClientOptions(autoRefreshToken: false),
       );
-    } catch (_) {
+    } catch (e) {
       // Si ya estaba inicializado, continuar.
+      // A3d-13: con registro, como el arranque.
+      debugPrint('[Foreground] onStart: inicialización con error: $e');
     }
   }
 
