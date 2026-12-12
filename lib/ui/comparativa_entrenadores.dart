@@ -178,14 +178,9 @@ class _ComparativaEntrenadoresScreenState
     if (!AuthService().isOwner) {
       // FIN-07 de Argón (1.20): mismo patrón visual que
       // conciliación y diferencias para el bloqueo de rol.
-      return Scaffold(
-        appBar:
-            appBarIron(context, 'Comparativa de entrenadores'),
-        body: const EstadoVacio(
-          icono: Icons.lock_rounded,
-          titulo: 'Solo el dueño',
-          subtitulo: 'La comparativa es solo del dueño.',
-        ),
+      return pantallaSoloDueno(
+        appBar: appBarIron(context, 'Comparativa de entrenadores'),
+        subtitulo: 'La comparativa es solo del dueño.',
       );
     }
     final n = ahoraHabana();

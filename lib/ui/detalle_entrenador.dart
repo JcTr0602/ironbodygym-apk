@@ -448,12 +448,9 @@ class _DetalleEntrenadorScreenState extends State<DetalleEntrenadorScreen> {
   Widget build(BuildContext context) {
     // P2#9: pantalla de admin sin guarda de dueño.
     if (!AuthService().isOwner) {
-      return Scaffold(
+      return pantallaSoloDueno(
           appBar: appBarIron(context, widget.nombre),
-          body: const EstadoVacio(
-              icono: Icons.lock_rounded,
-              titulo: 'Solo el dueño',
-              subtitulo: 'Solo el dueño ve esta pantalla.'));
+          subtitulo: 'Solo el dueño ve esta pantalla.');
     }
     return Scaffold(
       appBar: appBarIron(context, widget.nombre),

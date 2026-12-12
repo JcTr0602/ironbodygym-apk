@@ -1563,6 +1563,25 @@ Future<String?> elegirModoEliminacion(
 // Estado vacío
 // ---------------------------------------------------------------------------
 
+/// 1.49 (A9f-07): la pantalla «Solo el dueño» ÚNICA (antes
+/// el Scaffold con su EstadoVacio de candado estaba copiado
+/// en las 5 pantallas de entrenadores/adelantos que gatean
+/// por rol). El appBar y el subtítulo son de cada pantalla;
+/// el resto es este solo cuerpo.
+Widget pantallaSoloDueno({
+  required PreferredSizeWidget appBar,
+  required String subtitulo,
+}) {
+  return Scaffold(
+    appBar: appBar,
+    body: EstadoVacio(
+      icono: Icons.lock_rounded,
+      titulo: 'Solo el dueño',
+      subtitulo: subtitulo,
+    ),
+  );
+}
+
 /// Estado vacío útil: icono, título, subtítulo y acción opcional.
 class EstadoVacio extends StatelessWidget {
   final IconData icono;

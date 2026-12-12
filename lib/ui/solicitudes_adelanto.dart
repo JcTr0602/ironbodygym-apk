@@ -208,12 +208,9 @@ class _SolicitudesAdelantoScreenState
   Widget build(BuildContext context) {
     // P2#9: pantalla SOLO dueño sin guarda.
     if (!AuthService().isOwner) {
-      return Scaffold(
+      return pantallaSoloDueno(
           appBar: appBarIron(context, 'Solicitudes de adelanto'),
-          body: const EstadoVacio(
-              icono: Icons.lock_rounded,
-              titulo: 'Solo el dueño',
-              subtitulo: 'Solo el dueño ve esta pantalla.'));
+          subtitulo: 'Solo el dueño ve esta pantalla.');
     }
     return Scaffold(
       appBar: appBarIron(context, 'Solicitudes de adelanto'),

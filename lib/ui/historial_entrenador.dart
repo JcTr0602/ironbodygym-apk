@@ -299,14 +299,10 @@ class _HistorialEntrenadorScreenState
   Widget build(BuildContext context) {
     // Argón P1#8: pantalla solo dueño.
     if (!AuthService().isOwner) {
-      return Scaffold(
+      return pantallaSoloDueno(
         appBar: appBarIron(context, 'Historial por entrenador'),
-        body: const EstadoVacio(
-          icono: Icons.lock_rounded,
-          titulo: 'Solo el dueño',
-          subtitulo:
-              'Solo el dueño puede ver el historial por entrenador.',
-        ),
+        subtitulo:
+            'Solo el dueño puede ver el historial por entrenador.',
       );
     }
     const meses = [

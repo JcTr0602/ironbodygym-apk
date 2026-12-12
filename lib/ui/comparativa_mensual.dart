@@ -452,15 +452,11 @@ class _ComparativaMensualState
   Widget build(BuildContext context) {
     // P2#4: sin guarda de dueño, un entrenador veía cifras de caja.
     if (!AuthService().isOwner) {
-      return Scaffold(
+      // F2F-22 (113-15): el acceso solo-dueño se dice con el
+      // componente de la casa, como en las hermanas.
+      return pantallaSoloDueno(
           appBar: appBarIron(context, 'Comparativa Mensual'),
-          // F2F-22 (113-15): el acceso solo-dueño se dice con el
-          // componente de la casa, como en las hermanas.
-          body: const EstadoVacio(
-            icono: Icons.lock_rounded,
-            titulo: 'Solo el dueño',
-            subtitulo: 'Solo el dueño ve esta pantalla.',
-          ));
+          subtitulo: 'Solo el dueño ve esta pantalla.');
     }
     return Scaffold(
       appBar: appBarIron(
