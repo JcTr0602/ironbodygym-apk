@@ -414,7 +414,10 @@ class _ServiciosScreenState extends State<ServiciosScreen> {
     final gen = ++_genCarga;
     try {
       await _cargarInterno(gen);
-    } catch (_) {
+    } catch (e) {
+      // 1.50 A8b-18: el fallo de carga queda en bitácora
+      // (antes se tragaba sin registro).
+      AppLog.error('servicios', 'carga_fallo', d: '$e');
       // 1.50 A8b-16: el fallo de una carga ya superada no
       // marca error sobre la foto nueva.
       if (mounted && gen == _genCarga) {
@@ -829,9 +832,15 @@ class _ServiciosScreenState extends State<ServiciosScreen> {
       mensaje = 'Sin conexión, mostrando datos locales';
       esError = true;
     }
-    try {
-      await _cargar();
-    } catch (_) {}
+    await _cargar();
+    // 1.50 A8b-18: si el refresco local falló (_cargar lo
+    // deja en _errorCarga), no se anuncia éxito: la pantalla
+    // puede estar enseñando la foto vieja.
+    if (_errorCarga) {
+      mensaje = 'La sincronización terminó, pero no se pudo '
+          'recargar la vista; toca Reintentar';
+      esError = true;
+    }
     if (!mounted) return;
     setState(() => _actualizando = false);
     _aviso(mensaje, error: esError);
