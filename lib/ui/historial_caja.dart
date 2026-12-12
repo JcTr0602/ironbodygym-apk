@@ -57,7 +57,7 @@ import '../errores_sync.dart';
 /// dejaba +1.500 fantasma cuando el servidor dejaba el
 /// responsable del reverso en null (el dueño revierte una
 /// venta entregada).
-({Map<String, double> cup, Map<String, double> usd})
+({Map<String, double> cup, Map<String, double> usd, Set<String> clavesInciertas})
     agruparCobradosPorFranja({
   required Set<String> paresDia,
   required Set<String> claves,
@@ -70,6 +70,14 @@ import '../errores_sync.dart';
 }) {
   final cup = <String, double>{};
   final usd = <String, double>{};
+  // DIN2-3-09 (1.49): claves cuyo cobrado incluye filas
+  // asignadas por RESPALDO (sin turno determinable → el
+  // primer turno del día, para que el total del día
+  // cuadre): el reparto por turno de esas claves es
+  // APROXIMADO y la pantalla lo declara, en vez de acusar
+  // el faltante en el turno equivocado como si fuera
+  // exacto.
+  final clavesInciertas = <String>{};
   void suma(Map<String, double> destino, String? fecha, String? turnoFila,
       int? tid, double monto) {
     if (fecha == null || fecha.length < 10 || tid == null) return;
@@ -77,11 +85,14 @@ import '../errores_sync.dart';
     final dk = '$f10|$tid';
     if (!paresDia.contains(dk)) return;
     var turno = turnoFila;
+    var porRespaldo = false;
     if (turno == null || !claves.contains('$f10|$turno|$tid')) {
       turno = primerTurno[dk];
+      porRespaldo = true;
     }
     if (turno == null) return;
     final k = '$f10|$turno|$tid';
+    if (porRespaldo) clavesInciertas.add(k);
     destino[k] = (destino[k] ?? 0) + monto;
   }
   for (final p in pagos) {
@@ -94,7 +105,12 @@ import '../errores_sync.dart';
     final f = '${p['fecha'] ?? ''}';
     final fecha10 = f.length >= 10 ? f.substring(0, 10) : f;
     suma(cup, fecha10, _HistorialCajaScreenState._franjaDe(p),
-        LocalDb.normalizarTelegramId(p['telegram_user_id']),
+        // DIN2-3-09: el responsable cae a registrado_por,
+        // como en la Caja del día — un pago sin
+        // telegram_user_id pero con registrador no se
+        // pierde del turno de quien lo cobró.
+        LocalDb.normalizarTelegramId(
+            p['telegram_user_id'] ?? p['registrado_por']),
         (p['monto'] as num?)?.toDouble() ?? 0);
   }
   for (final d in diarios) {
@@ -155,7 +171,7 @@ import '../errores_sync.dart';
         ((v['precio_unitario'] as num?)?.toDouble() ?? 0) *
             ((v['cantidad'] as num?)?.toDouble() ?? 0));
   }
-  return (cup: cup, usd: usd);
+  return (cup: cup, usd: usd, clavesInciertas: clavesInciertas);
 }
 
 /// 1.32 (Oleada 2 Fase 2 · G-33): la lista adopta la plantilla
@@ -286,6 +302,10 @@ class _HistorialCajaScreenState extends State<HistorialCajaScreen> {
         ...c,
         'cobrado': cobrados.cup[key] ?? 0.0,
         'cobrado_usd': cobrados.usd[key] ?? 0.0,
+        // DIN2-3-09: la fila avisa si su cobrado incluye
+        // asignaciones por respaldo (turno no
+        // determinable): el reparto es aproximado.
+        'cobrado_incierto': cobrados.clavesInciertas.contains(key),
       });
     }
     if (mounted) {
@@ -328,14 +348,22 @@ class _HistorialCajaScreenState extends State<HistorialCajaScreen> {
   /// por franja). La agregación vive en agruparCobradosPorFranja (PURO,
   /// testeable); aquí solo se leen los espejos. La query de pagos
   /// sigue indexada (v1.3.4, ítem 2), no un escaneo completo.
-  Future<({Map<String, double> cup, Map<String, double> usd})>
-      _cobradosPorFranja(List<Map<String, dynamic>> cierres) async {
+  Future<
+      ({
+        Map<String, double> cup,
+        Map<String, double> usd,
+        Set<String> clavesInciertas
+      })> _cobradosPorFranja(List<Map<String, dynamic>> cierres) async {
     final keys = clavesDeCierres(cierres);
     // 1.39 (Argón M3B-05): sin pares día no hay cobrado
     // posible (la agregación descarta todo lo que no
     // case un par): retorno temprano sin leer espejos.
     if (keys.paresDia.isEmpty) {
-      return (cup: <String, double>{}, usd: <String, double>{});
+      return (
+        cup: <String, double>{},
+        usd: <String, double>{},
+        clavesInciertas: <String>{}
+      );
     }
     // 1.39 (G-F-03): diarios y ventas de servicio se leen por
     // la ventana de días de los cierres pintados (ensanchada
@@ -529,6 +557,20 @@ class _HistorialCajaScreenState extends State<HistorialCajaScreen> {
                                       FontFeature.tabularFigures()
                                     ]),
                               ),
+                              // DIN2-3-09: el reparto por
+                              // turno aproximado se declara.
+                              if (c['cobrado_incierto'] == true)
+                                Text(
+                                  'Incluye cobros sin turno '
+                                  'determinable, asignados a '
+                                  'este turno: el reparto por '
+                                  'turno es aproximado (el '
+                                  'total del día sí es el '
+                                  'cobrado).',
+                                  style: AppTexto.metadato.copyWith(
+                                      color: AppColores.textoSecundario(
+                                          context)),
+                                ),
                               if (usd > 0)
                                 Text(
                                   'Cobrado: ${fmtMonto(usd)} USD',
