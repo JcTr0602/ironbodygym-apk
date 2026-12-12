@@ -2998,20 +2998,23 @@ class FotosColaService {
     // 'enviada'), coherente con el reclamo real de procesarCola.
     final opsPendientesNoFoto =
         await LocalDb.instance.countPendingOpsBloqueantesFoto();
-    final excepcionPequena = !puedeOriginal && opsPendientesNoFoto == 0
-        ? " OR (tamano_bytes > 0 AND tamano_bytes <= 524288)"
-        : '';
+    // 1.50 (A3c-19): la SQL principal cuenta lo no-'original'
+    // y las 'original' con forzar_qos; el resto de
+    // 'original' se evalúa en Dart con la MISMA decisión
+    // que toma procesarCola al reclamar (abajo), en vez de
+    // la excepción SQL por tamaño de columna que no veía
+    // ni el escape por antigüedad ni la fila sin columna.
     final r = await db.rawQuery(
         "SELECT COUNT(*) as n FROM fotos_cola WHERE estado = 'pendiente' "
         "AND intentos < 5 "
         "AND (proximo_intento_en IS NULL OR "
             "COALESCE(CAST(strftime('%s', proximo_intento_en) AS INTEGER), 0) <= ?)"
-        "${puedeOriginal ? '' : " AND (tipo != 'original' OR forzar_qos = 1$excepcionPequena)"}",
+        "${puedeOriginal ? '' : " AND (tipo != 'original' OR forzar_qos = 1)"}",
         [ahoraEpoch]);
     var n = r.first['n'] as int? ?? 0;
-    if (!puedeOriginal && opsPendientesNoFoto == 0) {
+    if (!puedeOriginal) {
       // Yunque 4 (L4-3): procesarCola reclama por vía
-      // inmediata DOS casos que la excepción SQL no ve —
+      // inmediata DOS casos que una excepción SQL no ve —
       // la 'original' ya en Storage (storage_path
       // persistido: solo falta vincular, sin importar el
       // tamaño) y la TUS reanudada cuyo tramo RESTANTE
@@ -3019,11 +3022,18 @@ class FotosColaService {
       // que el propio procesarCola lee). Sin contarlas, el
       // FGS no arrancaba o se detenía por «terminado» con
       // trabajo completable en ese mismo ciclo.
+      // A3c-19: y DOS más que procesarCola SÍ reclama y el
+      // conteo omitía — el escape por antigüedad F1E-20
+      // (>7 días diferida: se reclama aunque haya ops en
+      // cola, como hace el despachador) y la fila con
+      // tamano_bytes NULO, cuyo tamaño el despachador mide
+      // con File.length() (SOLO en ese caso: con columna,
+      // la columna manda y no se paga I/O de disco).
       final cand = await db.rawQuery(
-          "SELECT op_uuid, tamano_bytes, storage_path FROM fotos_cola "
+          "SELECT op_uuid, tamano_bytes, storage_path, ruta_local, "
+          "creado_en FROM fotos_cola "
           "WHERE estado = 'pendiente' AND intentos < 5 "
           "AND tipo = 'original' AND COALESCE(forzar_qos, 0) != 1 "
-          "AND (tamano_bytes IS NULL OR tamano_bytes > 524288) "
           "AND (proximo_intento_en IS NULL OR "
           "COALESCE(CAST(strftime('%s', proximo_intento_en) AS INTEGER), 0) <= ?)",
           [ahoraEpoch]);
@@ -3033,8 +3043,7 @@ class FotosColaService {
       final offsetsTus = await LocalDb.instance.getMetas([
         for (final f in cand)
           if ((f['storage_path'] as String?)?.isNotEmpty != true &&
-              (f['op_uuid'] as String?)?.isNotEmpty == true &&
-              ((f['tamano_bytes'] as num?)?.toInt() ?? 0) > 0)
+              (f['op_uuid'] as String?)?.isNotEmpty == true)
             'tus_offset_${f['op_uuid']}_original',
       ]);
       for (final f in cand) {
@@ -3043,18 +3052,46 @@ class FotosColaService {
           n++;
           continue;
         }
-        final opUuid = f['op_uuid'] as String?;
-        final tamano = (f['tamano_bytes'] as num?)?.toInt() ?? 0;
-        if (opUuid == null || opUuid.isEmpty || tamano <= 0) {
+        // A3c-19: escape por antigüedad — procesarCola lo
+        // aplica sin exigir la vía inmediata ni ops vacía.
+        if (originalEscapePorAntiguedad(
+          creadoEn: DateTime.tryParse('${f['creado_en'] ?? ''}'),
+          ahora: ahora,
+        )) {
+          n++;
           continue;
         }
-        final offset =
-            int.tryParse(offsetsTus['tus_offset_${opUuid}_original'] ?? '') ??
-                0;
-        if (offset > 0) {
-          var restantes = tamano - offset;
-          if (restantes < 0) restantes = 0;
-          if (restantes > 0 && restantes <= 524288) n++;
+        if (opsPendientesNoFoto != 0) continue;
+        // Corte B de Argón (B-3a), como en procesarCola: la
+        // columna tamano_bytes MANDA; File.length() SOLO
+        // cuando la columna viene nula (filas legadas).
+        final columna = (f['tamano_bytes'] as num?)?.toInt();
+        var tamano = columna ?? 0;
+        if (columna == null) {
+          final rutaLocal = f['ruta_local'] as String?;
+          if (rutaLocal != null && rutaLocal.isNotEmpty) {
+            try {
+              tamano = await File(rutaLocal).length();
+            } catch (_) {
+              tamano = 0; // ilegible: la vía inmediata no aplica
+            }
+          }
+        }
+        var restantes = tamano;
+        final opUuid = f['op_uuid'] as String?;
+        if (opUuid != null && opUuid.isNotEmpty && tamano > 0) {
+          final offset =
+              int.tryParse(offsetsTus['tus_offset_${opUuid}_original'] ?? '') ??
+                  0;
+          if (offset > 0) {
+            restantes = tamano - offset;
+            if (restantes < 0) restantes = 0;
+          }
+        }
+        if (originalInmediataPermitida(
+            tamanoBytes: restantes,
+            opsPendientesNoFoto: opsPendientesNoFoto)) {
+          n++;
         }
       }
     }
