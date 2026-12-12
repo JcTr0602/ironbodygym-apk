@@ -712,16 +712,20 @@ Map<String, dynamic> _payloadDeOp(Map<String, dynamic> op) {
 /// 1.49 (A8a-08): construcción ÚNICA del conjunto de op_uuid ya
 /// espejados (ventas + salidas) que usan las tres derivaciones
 /// de saldo (lote, pomo, agua). La dedup es la de F1F-22 (1.48)
-/// y su forma exacta —incluir '' cuando la fila no trae
-/// op_uuid— se conserva tal cual; antes cada derivación
-/// reconstruía el conjunto por su cuenta y podían divergir.
+/// y su forma exacta se conserva tal cual; antes cada
+/// derivación reconstruía el conjunto por su cuenta y podían
+/// divergir. 1.50 A8a-18: el '' de una fila sin op_uuid YA NO
+/// entra en el conjunto — una op pendiente sin UUID se creía
+/// espejada por ese '' y desaparecía de los derivados.
 Set<String> _uuidsEspejoDe(
   List<Map<String, dynamic>> ventas,
   List<Map<String, dynamic>> salidas,
 ) {
   return <String>{
-    for (final v in ventas) '${v['op_uuid'] ?? ''}',
-    for (final s in salidas) '${s['op_uuid'] ?? ''}',
+    for (final v in ventas)
+      if ('${v['op_uuid'] ?? ''}'.isNotEmpty) '${v['op_uuid']}',
+    for (final s in salidas)
+      if ('${s['op_uuid'] ?? ''}'.isNotEmpty) '${s['op_uuid']}',
   };
 }
 
@@ -788,7 +792,8 @@ int saldoLoteDesde({
   final reversosYa = _reversosEspejadosDe(ventasEspejo);
   for (final op in opsPendientes) {
     final uuid = '${op['op_uuid'] ?? ''}';
-    if (uuidsEspejo.contains(uuid)) continue;
+    // 1.50 A8a-18: una op sin UUID nunca cuenta como espejada.
+    if (uuid.isNotEmpty && uuidsEspejo.contains(uuid)) continue;
     final p = _payloadDeOp(op);
     switch ('${op['tipo']}') {
       case 'venta_servicio':
@@ -866,7 +871,8 @@ int saldoLoteDesde({
   final esPrincipal = (pomo['es_principal'] as num?)?.toInt() == 1;
   for (final op in opsPendientes) {
     final uuid = '${op['op_uuid'] ?? ''}';
-    if (uuidsEspejo.contains(uuid)) continue;
+    // 1.50 A8a-18: una op sin UUID nunca cuenta como espejada.
+    if (uuid.isNotEmpty && uuidsEspejo.contains(uuid)) continue;
     final p = _payloadDeOp(op);
     switch ('${op['tipo']}') {
       case 'venta_servicio':
@@ -1003,7 +1009,8 @@ int saldoPomoDesde({
   }
   for (final op in opsPendientes) {
     final uuid = '${op['op_uuid'] ?? ''}';
-    if (uuidsEspejo.contains(uuid)) continue;
+    // 1.50 A8a-18: una op sin UUID nunca cuenta como espejada.
+    if (uuid.isNotEmpty && uuidsEspejo.contains(uuid)) continue;
     final p = _payloadDeOp(op);
     switch ('${op['tipo']}') {
       case 'reponer_agua':
@@ -1418,7 +1425,9 @@ List<Map<String, dynamic>> filasNominaDesdeCola({
   int? tidSesion,
 }) {
   final uuidsEspejo = <String>{
-    for (final v in ventasEspejo) '${v['op_uuid'] ?? ''}',
+    // 1.50 A8a-18: sin el '' (ver _uuidsEspejoDe).
+    for (final v in ventasEspejo)
+      if ('${v['op_uuid'] ?? ''}'.isNotEmpty) '${v['op_uuid']}',
   };
   final espejoPorId = <int, Map<String, dynamic>>{
     for (final v in ventasEspejo)
@@ -2032,7 +2041,10 @@ Future<Map<String, dynamic>> _cuadreServiciosDia(
   final reversosEspejados = <int>{};
   for (final v in await LocalDb.instance
       .mirrorPorFecha('servicio_ventas', 'fecha', fechaIso, fechaIso)) {
-    uuidsEspejo.add('${v['op_uuid'] ?? ''}');
+    // 1.50 A8a-18: el '' no entra en el conjunto de espejados.
+    if ('${v['op_uuid'] ?? ''}'.isNotEmpty) {
+      uuidsEspejo.add('${v['op_uuid']}');
+    }
     if (fechaNegocioHabana(v['fecha']) == fechaIso) {
       final vid = (v['id'] as num?)?.toInt();
       if (vid != null) ventasDiaPorId[vid] = v;
@@ -2068,7 +2080,10 @@ Future<Map<String, dynamic>> _cuadreServiciosDia(
   final opsPendientes = await _opsServicioPendientes();
   for (final op in opsPendientes) {
     if ('${op['tipo']}' != 'venta_servicio') continue;
-    if (uuidsEspejo.contains('${op['op_uuid'] ?? ''}')) continue;
+    if ('${op['op_uuid'] ?? ''}'.isNotEmpty &&
+        uuidsEspejo.contains('${op['op_uuid']}')) {
+      continue;
+    }
     final p = _payloadDeOp(op);
     // F1F-21: misma regla que ventasHoyDesdeCola — fecha
     // ausente o '' se resuelve desde creada_ts; solo si
@@ -2122,7 +2137,10 @@ Future<Map<String, dynamic>> _cuadreServiciosDia(
   final idsFueraDelDia = <int>{};
   for (final op in opsPendientes) {
     if ('${op['tipo']}' != 'revertir_venta_servicio') continue;
-    if (uuidsEspejo.contains('${op['op_uuid'] ?? ''}')) continue;
+    if ('${op['op_uuid'] ?? ''}'.isNotEmpty &&
+        uuidsEspejo.contains('${op['op_uuid']}')) {
+      continue;
+    }
     if (fechaNegocioHabana(op['creada_ts']) != fechaIso) {
       continue;
     }
