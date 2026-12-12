@@ -4108,10 +4108,18 @@ class _DialogoVentaServicioState extends State<_DialogoVentaServicio> {
               Text('$cantidad',
                   style: AppTexto.titulo),
               IconButton(
+                // 1.49 DIN2-4-04 (c): la dosis CON agua consume
+                // un pomo de agua por dosis — su stepper topa
+                // también por el agua común disponible, no solo
+                // por dosis (antes se elegía de más y el registro
+                // lanzaba «Sin pomos de agua» al confirmar).
                 onPressed: cantidad <
                         (tipo == 'agua_suelta'
                             ? _aguaSaldo
-                            : topeCantidad)
+                            : tipo == 'dosis_con_agua' &&
+                                    _aguaSaldo < topeCantidad
+                                ? _aguaSaldo
+                                : topeCantidad)
                     ? () => setState(() => cantidad++)
                     : null,
                 icon: const Icon(Icons.add_circle_outline_rounded),
