@@ -1451,6 +1451,16 @@ Future<List<String>> repetirUltimaVentaServicio(
   final vendedorId = (ultima['vendedor_id'] as num?)?.toInt();
   final responsableEfectivoId =
       (ultima['responsable_efectivo_id'] as num?)?.toInt();
+  // 1.49 DIN2-4-17 (b): el beneficiario y la comisión pactada
+  // también se propagan. Sin beneficiario, repetir un Consumo
+  // Casa SIEMPRE lanzaba en el registrador (Casa exige
+  // beneficiario 'dueno') y la dosis física quedaba sin
+  // asiento; el descriptor que no lo trae lo deriva de la
+  // propia marca Casa, que solo existe para el dueño.
+  final beneficiario = ultima['beneficiario'] as String? ??
+      (casa ? 'dueno' : null);
+  final comisionUnitaria =
+      (ultima['comision_unitaria'] as num?)?.toDouble();
   if ('${ultima['forma'] ?? 'simple'}' == 'multiple') {
     return registrarVentaMultipleServicio(
       pomoId: pomoId ?? 0,
