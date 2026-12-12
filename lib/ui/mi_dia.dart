@@ -876,6 +876,284 @@ class _MiDiaScreenState extends State<MiDiaScreen> {
     return ' · $hh:$mm';
   }
 
+
+  /// 1.49 (A7c-12): _contenidoHoy partido en sus cinco
+  /// secciones — extracción mecánica, misma lista y
+  /// mismo orden de pintura.
+  List<Widget> _seccionHeroeHoy(double sumaLista) =>
+      [
+  // F3-28: sin SyncBanner aquí — el estado
+  // de sync se dice una sola vez en la app,
+  // con el icono de cabecera (136-157 retiró
+  // también la píldora que esta pantalla
+  // llevaba); dos indicadores a la vez
+  // sobraban.
+  Tarjeta(
+    color: AppColores.naranja,
+    padding: const EdgeInsets.all(AppEspacio.lg),
+    child: Column(
+      children: [
+        Text('Cobrado hoy',
+            style: AppTexto.secundario.copyWith(
+                color: Colors.white.withValues(
+                    alpha: 0.85))),
+        // 1.36 H-B2 (136-640): el total de
+        // la cabecera de marca cuenta hasta
+        // su valor.
+        MontoAnimado(
+          valor: _totalHoy,
+          formato: (v) => '${fmtMonto(v)} CUP',
+          style: AppTexto.display.copyWith(
+              color: Colors.white),
+        ),
+        const SizedBox(height: 4),
+        // F3-18: los dos montos van
+        // etiquetados (antes «$X · $Y» sin
+        // decir cuál era efectivo).
+        Text(
+            // F2G-21 (126-18): métodos deletreados,
+            // como la lista los nombra.
+            '${_cobrados.length} cobros · '
+            'Efectivo ${fmtMonto(_efectivo)} · '
+            'Transferencia ${fmtMonto(_transferencia)}',
+            style: AppTexto.minuscula.copyWith(
+                color: Colors.white.withValues(
+                    alpha: 0.85))),
+        // F2G-21 (126-04): si el total canónico y
+        // la lista visible no coinciden (cobros
+        // en cola aún sin reflejar), la diferencia
+        // se NOMBRA en el héroe, no se esconde.
+        if ((_totalHoy - sumaLista).abs() > 0.009)
+          Text(
+              'Incluye ${fmtMonto(_totalHoy - sumaLista)} CUP '
+              'de cobros aún sin reflejar en la lista de abajo.',
+              style: AppTexto.minuscula.copyWith(
+                  color: Colors.white,
+                  fontWeight: FontWeight.w700)),
+        // 1.25 T31: el hoy cuenta TODOS los
+        // cobros (no solo los diarios): se
+        // dice aquí, espejo de la etiqueta del
+        // «Total del mes».
+        Text(
+            'Todos los cobros de hoy, '
+            'no solo los diarios',
+            style: AppTexto.minuscula.copyWith(
+                color: Colors.white.withValues(
+                    alpha: 0.85))),
+        // Yunque B (YB-TRA-08): desglose
+        // incompleto, avisado en la misma
+        // tarjeta que presenta las cifras.
+        if (_sumaIncompleta > 0)
+          Text(
+              '⚠ $_sumaIncompleta operación(es) '
+              'no se pudieron sumar: el desglose '
+              'puede estar incompleto',
+              style: AppTexto.minuscula.copyWith(
+                  color: Colors.white)),
+      ],
+    ),
+  ),
+  const SizedBox(height: 16),
+  ];
+
+  List<Widget> _seccionAvisoTurnosHoy() =>
+      [
+  // v1.3.2: aviso de turnos sin reporte de caja.
+  if (_turnosSinReporte.isNotEmpty)
+    Padding(
+      padding:
+          const EdgeInsets.only(bottom: AppEspacio.md),
+      child: Tarjeta(
+        color: AppColores.alerta,
+        child: Row(
+          children: [
+            const Icon(Icons.warning_amber_rounded,
+                color: Colors.white),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                'Sin reporte de caja: turno ${_turnosSinReporte.join(' y ')}.',
+                style: const TextStyle(
+                    color: Colors.white,
+                    fontWeight:
+                        FontWeight.w600),
+              ),
+            ),
+          ],
+        ),
+      ),
+    ),
+  const SizedBox(height: 16),
+  ];
+
+  List<Widget> _seccionPorCobrarHoy() =>
+      [
+  Text(
+      'Por cobrar hoy (${_porCobrar.length})',
+      style: AppTexto.subtitulo),
+  const SizedBox(height: 8),
+  if (_porCobrar.isEmpty)
+    // 1.36 H-B2 (136-640): el vacío con el
+    // componente de la casa.
+    const EstadoVacio(
+      icono: Icons.check_circle_rounded,
+      titulo: 'Nadie vence hoy',
+      subtitulo: 'Todo al día.',
+    )
+  else
+    for (final c in _porCobrar)
+      Padding(
+        padding:
+            const EdgeInsets.only(bottom: AppEspacio.sm),
+        child: Tarjeta(
+          padding: EdgeInsets.zero,
+          child: ListTile(
+            // G-A-03 (1.39): la fila abre la
+            // ficha (la fila de vencenHoy trae
+            // su id de cliente).
+            onTap: (c['id'] as num?)?.toInt() == null
+                ? null
+                : () => _abrirFicha(
+                    (c['id'] as num).toInt()),
+            leading: _FotoMini(
+              fotoStorage:
+                  c['foto_storage'] as String?,
+              fallback: const Icon(
+                  Icons.warning_amber_rounded,
+                  color: AppColores.alerta),
+            ),
+            title: Text(
+                '${c['nombre'] ?? 'Cliente sin nombre'}'),
+            subtitle: Text(
+                'Vence hoy · ${fmtFecha(c['pagado_hasta'] as String?)}'),
+            // F2G-22 (126-10): la lista accionable
+            // dice su acción: «Cobrar».
+            trailing: const Text('Cobrar',
+                style: TextStyle(
+                    color: AppColores.naranja,
+                    fontWeight: FontWeight.w700)),
+          ),
+        ),
+      ),
+  ];
+
+  List<Widget> _seccionTurnosHoy() =>
+      [
+  // F2G-22 (126-06): tarjetas de turno SOLO con
+  // datos (fuera «0 CUP / 0 pagos» fantasma) y con
+  // todos los turnos que existan, también «noche».
+  if (['mañana', 'tarde', 'noche'].any((t) =>
+      ((_diariosPorTurno[t]?['total'] ?? 0) as num) >
+          0 ||
+      ((_diariosPorTurno[t]?['cantidad'] ?? 0) as num) >
+          0)) ...[
+  const Text('Pagos diarios por turno',
+      style: AppTexto.subtitulo),
+  const SizedBox(height: 8),
+  Row(
+    children: [
+      for (final t in ['mañana', 'tarde', 'noche'].where((t) => ((_diariosPorTurno[t]?['total'] ?? 0) as num) > 0 || ((_diariosPorTurno[t]?['cantidad'] ?? 0) as num) > 0))
+        Expanded(
+          child: Padding(
+            padding: EdgeInsets.only(
+                right: t == 'mañana'
+                    ? 8
+                    : 0),
+            child: Tarjeta(
+              child: Column(
+                crossAxisAlignment:
+                    CrossAxisAlignment.start,
+                children: [
+                  Text(
+                      t == 'mañana'
+                          ? 'Mañana'
+                          : t == 'tarde'
+                              ? 'Tarde'
+                              : 'Noche',
+                      style: AppTexto
+                          .secundario),
+                  Text(
+                    '${fmtMonto(_diariosPorTurno[t]?['total'] ?? 0)} CUP',
+                    style: AppTexto.titulo,
+                  ),
+                  Text(
+                      // F2G-22 (126-19): plural declinado.
+                      '${(_diariosPorTurno[t]?['cantidad'] ?? 0).toInt() == 1 ? '1 pago' : '${(_diariosPorTurno[t]?['cantidad'] ?? 0).toInt()} pagos'}'),
+                ],
+              ),
+            ),
+          ),
+        ),
+    ],
+  ),
+  ],
+  ];
+
+  List<Widget> _seccionCobradosHoy() =>
+      [
+  const SizedBox(height: 16),
+  const Text('Cobros realizados hoy',
+      style: AppTexto.subtitulo),
+  const SizedBox(height: 8),
+  if (_cobrados.isEmpty)
+    Tarjeta(
+      child: Text(
+          'Aún no hay cobros registrados hoy.',
+          textAlign: TextAlign.center,
+          style: AppTexto.secundario.copyWith(
+              color: AppColores
+                  .textoSecundario(context))),
+    )
+  else
+    for (final c in _cobrados)
+      Padding(
+        padding:
+            const EdgeInsets.only(bottom: AppEspacio.sm),
+        child: Tarjeta(
+          padding: EdgeInsets.zero,
+          child: ListTile(
+            // G-A-03 (1.39): la fila abre la
+            // ficha; sin id conocido, sin destino.
+            onTap: (c['cliente_id'] as num?)
+                        ?.toInt() ==
+                    null
+                ? null
+                : () => _abrirFicha(
+                    (c['cliente_id'] as num).toInt()),
+            leading: _FotoMini(
+              fotoStorage:
+                  c['foto_storage'] as String?,
+              fallback: Icon(
+                (c['metodo'] as String) ==
+                        'transferencia'
+                    ? Icons.smartphone_rounded
+                    : Icons.payments_rounded,
+                size: 22,
+                color: AppColores.textoSecundario(context),
+              ),
+            ),
+            title: Text('${c['nombre']}'),
+            subtitle: Text(
+                // F3-28: período · método · hora
+                // siempre en texto (antes el
+                // método solo se veía en el icono
+                // cuando la fila no tenía foto, y
+                // la hora no se veía nunca).
+                '${etiquetaPeriodo(c)} · '
+                '${c['metodo'] == 'transferencia' ? 'Transferencia' : 'Efectivo'}'
+                '${_horaCobro(c)}'),
+            trailing: Text(
+              '${fmtMonto(c['monto'])} CUP',
+              style: const TextStyle(
+                  fontWeight: FontWeight.bold,
+                  color: AppColores.naranja),
+            ),
+          ),
+        ),
+      ),
+  const SizedBox(height: 24),
+  ];
+
   Widget _contenidoHoy() {
     // 1.49 (A7c-05): la suma de la lista visible se
     // calcula UNA vez por build — el héroe la plegaba
@@ -886,260 +1164,11 @@ class _MiDiaScreenState extends State<MiDiaScreen> {
     return ListView(
       padding: const EdgeInsets.all(AppEspacio.lg),
       children: [
-                  // F3-28: sin SyncBanner aquí — el estado
-                  // de sync se dice una sola vez en la app,
-                  // con el icono de cabecera (136-157 retiró
-                  // también la píldora que esta pantalla
-                  // llevaba); dos indicadores a la vez
-                  // sobraban.
-                  Tarjeta(
-                    color: AppColores.naranja,
-                    padding: const EdgeInsets.all(AppEspacio.lg),
-                    child: Column(
-                      children: [
-                        Text('Cobrado hoy',
-                            style: AppTexto.secundario.copyWith(
-                                color: Colors.white.withValues(
-                                    alpha: 0.85))),
-                        // 1.36 H-B2 (136-640): el total de
-                        // la cabecera de marca cuenta hasta
-                        // su valor.
-                        MontoAnimado(
-                          valor: _totalHoy,
-                          formato: (v) => '${fmtMonto(v)} CUP',
-                          style: AppTexto.display.copyWith(
-                              color: Colors.white),
-                        ),
-                        const SizedBox(height: 4),
-                        // F3-18: los dos montos van
-                        // etiquetados (antes «$X · $Y» sin
-                        // decir cuál era efectivo).
-                        Text(
-                            // F2G-21 (126-18): métodos deletreados,
-                            // como la lista los nombra.
-                            '${_cobrados.length} cobros · '
-                            'Efectivo ${fmtMonto(_efectivo)} · '
-                            'Transferencia ${fmtMonto(_transferencia)}',
-                            style: AppTexto.minuscula.copyWith(
-                                color: Colors.white.withValues(
-                                    alpha: 0.85))),
-                        // F2G-21 (126-04): si el total canónico y
-                        // la lista visible no coinciden (cobros
-                        // en cola aún sin reflejar), la diferencia
-                        // se NOMBRA en el héroe, no se esconde.
-                        if ((_totalHoy - sumaLista).abs() > 0.009)
-                          Text(
-                              'Incluye ${fmtMonto(_totalHoy - sumaLista)} CUP '
-                              'de cobros aún sin reflejar en la lista de abajo.',
-                              style: AppTexto.minuscula.copyWith(
-                                  color: Colors.white,
-                                  fontWeight: FontWeight.w700)),
-                        // 1.25 T31: el hoy cuenta TODOS los
-                        // cobros (no solo los diarios): se
-                        // dice aquí, espejo de la etiqueta del
-                        // «Total del mes».
-                        Text(
-                            'Todos los cobros de hoy, '
-                            'no solo los diarios',
-                            style: AppTexto.minuscula.copyWith(
-                                color: Colors.white.withValues(
-                                    alpha: 0.85))),
-                        // Yunque B (YB-TRA-08): desglose
-                        // incompleto, avisado en la misma
-                        // tarjeta que presenta las cifras.
-                        if (_sumaIncompleta > 0)
-                          Text(
-                              '⚠ $_sumaIncompleta operación(es) '
-                              'no se pudieron sumar: el desglose '
-                              'puede estar incompleto',
-                              style: AppTexto.minuscula.copyWith(
-                                  color: Colors.white)),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(height: 16),
-                  // v1.3.2: aviso de turnos sin reporte de caja.
-                  if (_turnosSinReporte.isNotEmpty)
-                    Padding(
-                      padding:
-                          const EdgeInsets.only(bottom: AppEspacio.md),
-                      child: Tarjeta(
-                        color: AppColores.alerta,
-                        child: Row(
-                          children: [
-                            const Icon(Icons.warning_amber_rounded,
-                                color: Colors.white),
-                            const SizedBox(width: 8),
-                            Expanded(
-                              child: Text(
-                                'Sin reporte de caja: turno ${_turnosSinReporte.join(' y ')}.',
-                                style: const TextStyle(
-                                    color: Colors.white,
-                                    fontWeight:
-                                        FontWeight.w600),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                  const SizedBox(height: 16),
-                  Text(
-                      'Por cobrar hoy (${_porCobrar.length})',
-                      style: AppTexto.subtitulo),
-                  const SizedBox(height: 8),
-                  if (_porCobrar.isEmpty)
-                    // 1.36 H-B2 (136-640): el vacío con el
-                    // componente de la casa.
-                    const EstadoVacio(
-                      icono: Icons.check_circle_rounded,
-                      titulo: 'Nadie vence hoy',
-                      subtitulo: 'Todo al día.',
-                    )
-                  else
-                    for (final c in _porCobrar)
-                      Padding(
-                        padding:
-                            const EdgeInsets.only(bottom: AppEspacio.sm),
-                        child: Tarjeta(
-                          padding: EdgeInsets.zero,
-                          child: ListTile(
-                            // G-A-03 (1.39): la fila abre la
-                            // ficha (la fila de vencenHoy trae
-                            // su id de cliente).
-                            onTap: (c['id'] as num?)?.toInt() == null
-                                ? null
-                                : () => _abrirFicha(
-                                    (c['id'] as num).toInt()),
-                            leading: _FotoMini(
-                              fotoStorage:
-                                  c['foto_storage'] as String?,
-                              fallback: const Icon(
-                                  Icons.warning_amber_rounded,
-                                  color: AppColores.alerta),
-                            ),
-                            title: Text(
-                                '${c['nombre'] ?? 'Cliente sin nombre'}'),
-                            subtitle: Text(
-                                'Vence hoy · ${fmtFecha(c['pagado_hasta'] as String?)}'),
-                            // F2G-22 (126-10): la lista accionable
-                            // dice su acción: «Cobrar».
-                            trailing: const Text('Cobrar',
-                                style: TextStyle(
-                                    color: AppColores.naranja,
-                                    fontWeight: FontWeight.w700)),
-                          ),
-                        ),
-                      ),
-                  // F2G-22 (126-06): tarjetas de turno SOLO con
-                  // datos (fuera «0 CUP / 0 pagos» fantasma) y con
-                  // todos los turnos que existan, también «noche».
-                  if (['mañana', 'tarde', 'noche'].any((t) =>
-                      ((_diariosPorTurno[t]?['total'] ?? 0) as num) >
-                          0 ||
-                      ((_diariosPorTurno[t]?['cantidad'] ?? 0) as num) >
-                          0)) ...[
-                  const Text('Pagos diarios por turno',
-                      style: AppTexto.subtitulo),
-                  const SizedBox(height: 8),
-                  Row(
-                    children: [
-                      for (final t in ['mañana', 'tarde', 'noche'].where((t) => ((_diariosPorTurno[t]?['total'] ?? 0) as num) > 0 || ((_diariosPorTurno[t]?['cantidad'] ?? 0) as num) > 0))
-                        Expanded(
-                          child: Padding(
-                            padding: EdgeInsets.only(
-                                right: t == 'mañana'
-                                    ? 8
-                                    : 0),
-                            child: Tarjeta(
-                              child: Column(
-                                crossAxisAlignment:
-                                    CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                      t == 'mañana'
-                                          ? 'Mañana'
-                                          : t == 'tarde'
-                                              ? 'Tarde'
-                                              : 'Noche',
-                                      style: AppTexto
-                                          .secundario),
-                                  Text(
-                                    '${fmtMonto(_diariosPorTurno[t]?['total'] ?? 0)} CUP',
-                                    style: AppTexto.titulo,
-                                  ),
-                                  Text(
-                                      // F2G-22 (126-19): plural declinado.
-                                      '${(_diariosPorTurno[t]?['cantidad'] ?? 0).toInt() == 1 ? '1 pago' : '${(_diariosPorTurno[t]?['cantidad'] ?? 0).toInt()} pagos'}'),
-                                ],
-                              ),
-                            ),
-                          ),
-                        ),
-                    ],
-                  ),
-                  ],
-                  const SizedBox(height: 16),
-                  const Text('Cobros realizados hoy',
-                      style: AppTexto.subtitulo),
-                  const SizedBox(height: 8),
-                  if (_cobrados.isEmpty)
-                    Tarjeta(
-                      child: Text(
-                          'Aún no hay cobros registrados hoy.',
-                          textAlign: TextAlign.center,
-                          style: AppTexto.secundario.copyWith(
-                              color: AppColores
-                                  .textoSecundario(context))),
-                    )
-                  else
-                    for (final c in _cobrados)
-                      Padding(
-                        padding:
-                            const EdgeInsets.only(bottom: AppEspacio.sm),
-                        child: Tarjeta(
-                          padding: EdgeInsets.zero,
-                          child: ListTile(
-                            // G-A-03 (1.39): la fila abre la
-                            // ficha; sin id conocido, sin destino.
-                            onTap: (c['cliente_id'] as num?)
-                                        ?.toInt() ==
-                                    null
-                                ? null
-                                : () => _abrirFicha(
-                                    (c['cliente_id'] as num).toInt()),
-                            leading: _FotoMini(
-                              fotoStorage:
-                                  c['foto_storage'] as String?,
-                              fallback: Icon(
-                                (c['metodo'] as String) ==
-                                        'transferencia'
-                                    ? Icons.smartphone_rounded
-                                    : Icons.payments_rounded,
-                                size: 22,
-                                color: AppColores.textoSecundario(context),
-                              ),
-                            ),
-                            title: Text('${c['nombre']}'),
-                            subtitle: Text(
-                                // F3-28: período · método · hora
-                                // siempre en texto (antes el
-                                // método solo se veía en el icono
-                                // cuando la fila no tenía foto, y
-                                // la hora no se veía nunca).
-                                '${etiquetaPeriodo(c)} · '
-                                '${c['metodo'] == 'transferencia' ? 'Transferencia' : 'Efectivo'}'
-                                '${_horaCobro(c)}'),
-                            trailing: Text(
-                              '${fmtMonto(c['monto'])} CUP',
-                              style: const TextStyle(
-                                  fontWeight: FontWeight.bold,
-                                  color: AppColores.naranja),
-                            ),
-                          ),
-                        ),
-                      ),
-                  const SizedBox(height: 24),
+      ..._seccionHeroeHoy(sumaLista),
+      ..._seccionAvisoTurnosHoy(),
+      ..._seccionPorCobrarHoy(),
+      ..._seccionTurnosHoy(),
+      ..._seccionCobradosHoy(),
       ],
     );
   }
