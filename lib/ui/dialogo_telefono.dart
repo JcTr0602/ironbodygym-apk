@@ -18,8 +18,10 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:uuid/uuid.dart';
 
+import '../app_log.dart';
 import '../auth.dart';
 import '../clientes_cli.dart';
+import '../errores_sync.dart' show mensajeErrorAmable;
 import '../localdb.dart';
 import '../negocio.dart'
     show validarTelefono, antesEdicionCliente;
@@ -150,13 +152,34 @@ Future<String?> dialogoAgregarTelefono(
     final antesTel = antesEdicionCliente(
         previas.isEmpty ? null : previas.first, payloadTel);
     if (antesTel.isNotEmpty) payloadTel['antes'] = antesTel;
-    await LocalDb.instance.updateMirrorTelefono(clienteId, tel);
-    // Encolar la edición para el servidor.
-    await LocalDb.instance.queueOp(
-      opUuid: const Uuid().v4(),
-      tipo: 'editar_cliente',
-      payload: payloadTel,
-    );
+    // 1.50 (A6d-27): espejo + op en UNA transacción y con
+    // captura — antes updateMirrorTelefono iba suelto y
+    // sin try: si queueOp fallaba, el espejo enseñaba un
+    // teléfono que el servidor nunca recibía, en silencio
+    // (el mismo patrón que A6a-26 cerró en la ficha).
+    try {
+      final d = await LocalDb.instance.db;
+      await d.transaction((txn) async {
+        await LocalDb.instance
+            .updateMirrorTelefono(clienteId, tel, txn: txn);
+        // Encolar la edición para el servidor.
+        await LocalDb.instance.queueOp(
+          opUuid: const Uuid().v4(),
+          tipo: 'editar_cliente',
+          payload: payloadTel,
+          txn: txn,
+        );
+      });
+    } catch (e) {
+      AppLog.error('telefono', 'guardar_telefono_fallo', d: '$e');
+      if (context.mounted) {
+        mostrarSnack(context,
+            'No se pudo guardar el teléfono: '
+            '${mensajeErrorAmable(e)}',
+            significado: SignificadoChip.error);
+      }
+      return null;
+    }
     unawaited(SyncEngine.instance.push());
     if (context.mounted) {
       mostrarSnack(context, 'Teléfono guardado.',
