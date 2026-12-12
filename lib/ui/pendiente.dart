@@ -1497,11 +1497,17 @@ class _PendienteScreenState extends State<PendienteScreen> {
               ),
             // H11 (Argón caja): desglose solo cuando el autoritativo
             // difiere del bruto (adelantos, parciales, arrastres).
+            // DIN2-2-16 (1.49): la etiqueta ya NO bautiza TODA
+            // la diferencia como adelantos/parciales/arrastres:
+            // una fila descartada al leer, una mezcla de fotos
+            // o un rollback también la mueven, y la coartada
+            // contable genérica tapaba el descuadre real. Se
+            // nombran las causas conocidas Y «otros ajustes».
             if (_ajusteNetoCup != null && _ajusteNetoCup!.abs() > 0.01)
               Padding(
                 padding: const EdgeInsets.only(top: AppEspacio.xs),
                 child: Text(
-                    'Ajuste neto ${_ajusteNetoCup! > 0 ? '-' : '+'}${fmtMonto(_ajusteNetoCup!.abs())} CUP por adelantos, entregas parciales o arrastres',
+                    'Ajuste neto ${_ajusteNetoCup! > 0 ? '-' : '+'}${fmtMonto(_ajusteNetoCup!.abs())} CUP: adelantos, entregas parciales, arrastres u otros ajustes',
                     textAlign: TextAlign.center,
                     style: AppTexto.secundario.copyWith(
                         color: AppColores.textoSecundario(context))),
