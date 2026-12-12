@@ -996,8 +996,18 @@ class _HomeScreenState extends State<HomeScreen>
         } else if (_falloSync == null &&
             (s.avisoSyncTs == null ||
                 s.avisoSyncTs != _falloSyncDescartadoTs)) {
-          final quiere =
-              await PerfilService.instance.getAvisoFalloSync();
+          // 1.50 (A7a-16): la lectura de la preferencia va
+          // envuelta — si lanza, el error no escapa del
+          // listener y el resto del idle (marcar la sync y
+          // recargar) corre igual; sin preferencia leída, el
+          // banner no se enciende en este pase.
+          var quiere = false;
+          try {
+            quiere =
+                await PerfilService.instance.getAvisoFalloSync();
+          } catch (e) {
+            AppLog.error('home', 'aviso_fallo_sync_lectura', d: '$e');
+          }
           if (quiere &&
               mounted &&
               genIdle == _genFalloSync &&
@@ -1019,8 +1029,16 @@ class _HomeScreenState extends State<HomeScreen>
         _cargar(forceRefresh: true);
       } else if (s.phase == SyncPhase.error) {
         final gen = ++_genFalloSync;
-        final quiere =
-            await PerfilService.instance.getAvisoFalloSync();
+        // 1.50 (A7a-16): ídem en la rama de error — un
+        // lanzamiento de la preferencia no escapa del
+        // listener; sin lectura, el banner no se toca.
+        var quiere = false;
+        try {
+          quiere =
+              await PerfilService.instance.getAvisoFalloSync();
+        } catch (e) {
+          AppLog.error('home', 'aviso_fallo_sync_lectura', d: '$e');
+        }
         // 1.39 (Argón M1-08): si durante la espera llegó un
         // idle (la sync se recuperó), esta foto del error
         // ya no manda.
