@@ -1519,21 +1519,29 @@ class SolicitudesAdelantoService {
   /// 1.30 (Oleada 2): la fusión lee los TRES estados y deduplica
   /// por op_uuid contra el espejo (con el fallback MEDIA-02 si
   /// la llave llega nula): ver [solicitudesConPendientes].
+  /// A2-08·C: el espejo SOLO del entrenador (lectura filtrada
+  /// por entrenador_telegram_id en vez del espejo completo).
+  Future<List<SolicitudAdelanto>> _espejoDe(int tid) async {
+    final filas = await LocalDb.instance.mirrorPorCampoIdNormalizado(
+        'solicitudes_adelanto', 'entrenador_telegram_id', tid);
+    final out = [for (final f in filas) SolicitudAdelanto.fromMirror(f)];
+    out.sort((a, b) => (b.creadoEn ?? '').compareTo(a.creadoEn ?? ''));
+    return out;
+  }
+
   Future<List<SolicitudAdelanto>> mias() async {
     final tid = AuthService().telegramId;
     if (tid == null) return [];
-    final todas = await _todas();
-    final miasEspejo = [
-      for (final s in todas)
-        if (s.entrenadorTelegramId == tid) s,
-    ];
+    final miasEspejo = await _espejoDe(tid);
     List<Map<String, dynamic>> ops = [];
     try {
       // 1.30 (Oleada 2): lectura AMPLIA (incluye 'enviada'):
       // con pendingOps() la petición en vuelo ni llegaba al
       // filtro y desaparecía de «mías» (el defecto gemelo que
       // H-03 corrigió en rellenos en la 1.29).
-      ops = await LocalDb.instance.pendingOpsLectura();
+      // A2-08·C: filtradas por autor en SQL (el filtro Dart de
+      // abajo se conserva como red).
+      ops = await LocalDb.instance.pendingOpsLectura(telegramId: tid);
     } catch (_) {}
     // 1.39 (Argón M6-02): también las ops que el servidor
     // RECHAZÓ — atribuidas a la sesión, como las vivas —:
@@ -1542,7 +1550,7 @@ class SolicitudesAdelantoService {
     try {
       opsRechazadas = await LocalDb.instance.opsDeTipo(
           kTipoOpSolicitarAdelanto,
-          estados: const ['rechazada']);
+          estados: const ['rechazada'], telegramId: tid);
     } catch (_) {}
     return solicitudesConPendientes(
       espejo: miasEspejo,
@@ -1987,20 +1995,25 @@ class SolicitudesRellenoService {
   /// Solicitudes del entrenador actual (espejo + sus ops aún
   /// en cola como 'por_enviar'). Sin telegram_id, ninguna se
   /// atribuye: lista vacía en vez de mostrar ajenas.
+  /// A2-08·C: el espejo SOLO del entrenador (lectura filtrada).
+  Future<List<SolicitudRelleno>> _espejoDe(int tid) async {
+    final filas = await LocalDb.instance.mirrorPorCampoIdNormalizado(
+        'solicitudes_relleno', 'entrenador_telegram_id', tid);
+    final out = [for (final f in filas) SolicitudRelleno.fromMirror(f)];
+    out.sort((a, b) => (b.creadoEn ?? '').compareTo(a.creadoEn ?? ''));
+    return out;
+  }
+
   Future<List<SolicitudRelleno>> mias() async {
     final tid = AuthService().telegramId;
     if (tid == null) return [];
-    final todas = await _todas();
-    final miasEspejo = [
-      for (final s in todas)
-        if (s.entrenadorTelegramId == tid) s,
-    ];
+    final miasEspejo = await _espejoDe(tid);
     List<Map<String, dynamic>> ops = [];
     try {
       // H-03: lectura AMPLIA (incluye 'enviada'): con
       // pendingOps() la petición en vuelo ni siquiera
       // llegaba al filtro y desaparecía de «mías».
-      ops = await LocalDb.instance.pendingOpsLectura();
+      ops = await LocalDb.instance.pendingOpsLectura(telegramId: tid);
     } catch (_) {}
     return solicitudesRellenoConPendientes(
       espejo: miasEspejo,

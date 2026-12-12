@@ -12993,13 +12993,17 @@ class LocalDb {
   /// duplicar cuando el pull ya bajó la fila. NO usar para la
   /// selección del push (eso es pendientesParaEnvio).
   Future<List<Map<String, dynamic>>> pendingOpsLectura(
-      {DatabaseExecutor? txn}) async {
+      {DatabaseExecutor? txn, int? telegramId}) async {
     // 1.28 (M3-A2): ejecutor inyectable, como pendingOps — los
     // derivados de Servicios la leen también DENTRO de la
     // transacción de registro (PF-6), sin abrir otra conexión.
+    // A2-08·C: [telegramId] filtra por autor EN SQL (la columna
+    // telegram_id de la cola); sin él, la lectura de siempre.
     final d = txn ?? await db;
     return d.query('ops_queue',
-        where: "estado IN ('pendiente', 'enviada', 'error')",
+        where: "estado IN ('pendiente', 'enviada', 'error')" +
+            (telegramId == null ? '' : ' AND telegram_id = ?'),
+        whereArgs: telegramId == null ? null : [telegramId],
         orderBy: 'creada_ts ASC');
   }
 
@@ -13017,13 +13021,16 @@ class LocalDb {
   /// servidor no aceptó. Sin el parámetro, el contrato
   /// histórico no cambia.
   Future<List<Map<String, dynamic>>> opsDeTipo(String tipo,
-      {List<String>? estados}) async {
+      {List<String>? estados, int? telegramId}) async {
     final d = await db;
     final lista = estados ?? const ['pendiente', 'enviada', 'aplicada'];
     final marcas = List.filled(lista.length, '?').join(', ');
+    // A2-08·C: filtro opcional por autor en SQL, como en
+    // pendingOpsLectura.
     return d.query('ops_queue',
-        where: 'tipo = ? AND estado IN ($marcas)',
-        whereArgs: [tipo, ...lista],
+        where: 'tipo = ? AND estado IN ($marcas)' +
+            (telegramId == null ? '' : ' AND telegram_id = ?'),
+        whereArgs: [tipo, ...lista, if (telegramId != null) telegramId],
         orderBy: 'creada_ts ASC');
   }
 
