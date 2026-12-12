@@ -750,6 +750,10 @@ class _CuentasPorCobrarScreenState
       },
     );
     if (widget.incrustada) return lista;
-    return RefrescoIron(onRefresh: _cargarDatos, child: lista);
+    // 1.50 (A6c-35): el refresco pasa por _cargar (el
+    // envoltorio con try/catch/finally) — directo a
+    // _cargarDatos, un fallo sin datos previos dejaba el
+    // esqueleto eterno sin mensaje.
+    return RefrescoIron(onRefresh: _cargar, child: lista);
   }
 }
