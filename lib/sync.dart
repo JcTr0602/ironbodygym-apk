@@ -5191,7 +5191,18 @@ class SyncEngine {
       _genLatido++;
       latido.cancel();
       _running = false;
-      await _db.liberarSyncLock(owner);
+      // 1.50 (A1-14·a): la liberación va protegida — si lanza,
+      // los efectos de después (re-disparo del push pendiente
+      // y aviso de éxito pendiente) deben correr IGUAL y la
+      // excepción no debe enmascarar el resultado del ciclo.
+      // El lock tiene su propio relevo por expiración: una
+      // liberación fallida no deja el candado tomado para
+      // siempre.
+      try {
+        await _db.liberarSyncLock(owner);
+      } catch (e) {
+        AppLog.error('sync', 'sync_liberar_lock_fallo', d: '$e');
+      }
       // 1.39 (Fluidez E-3): con el candado YA liberado, un push
       // en segundo plano que rebotó contra ESTA corrida se
       // re-dispara (a 200 ms) como corrida independiente.

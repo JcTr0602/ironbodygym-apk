@@ -110,4 +110,25 @@ void main() {
       expect(sync, contains("throw _TusPermanente('403 Forbidden"));
     });
   });
+
+  group('A1-14·a · _conLock: liberar el lock no puede tumbar los '
+      'efectos posteriores', () {
+    test('liberarSyncLock va en try/catch con AppLog y los dos '
+        'efectos corren después', () {
+      final c = cuerpo('Future<SyncMotivoNoCorrio?> _conLock(', 6500);
+      final iTry = c.indexOf('try {\n        await _db.liberarSyncLock(owner);');
+      final iLog = c.indexOf("'sync_liberar_lock_fallo'", iTry);
+      final iPush = c.indexOf('_consumirPushPendienteTrasLock();', iTry);
+      final iAviso = c.indexOf('_dispararAvisoExitoPendiente();', iTry);
+      expect(iTry, isNonNegative,
+          reason: 'liberarSyncLock debe ir protegido con try');
+      expect(iLog, greaterThan(iTry),
+          reason: 'el catch debe dejar AppLog');
+      expect(iPush, greaterThan(iLog),
+          reason: 'el re-disparo del push pendiente corre tras '
+              'la liberación protegida');
+      expect(iAviso, greaterThan(iPush),
+          reason: 'el aviso de éxito pendiente corre al final');
+    });
+  });
 }
