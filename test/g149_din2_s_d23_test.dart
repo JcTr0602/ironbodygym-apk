@@ -216,7 +216,9 @@ void main() {
         {'fecha': '2026-10-30', 'turno': 'tarde', 'telegram_id': 111},
       ];
       final keys = clavesDeCierres(cierres);
+      final inciertas = <String>{};
       final res = agruparCobradosPorFranja(
+        clavesInciertasOut: inciertas,
         paresDia: keys.paresDia,
         claves: keys.claves,
         primerTurno: keys.primerTurno,
@@ -244,10 +246,8 @@ void main() {
       );
       expect(res.cup['2026-10-30|manana|111'], 600);
       expect(res.cup['2026-10-30|tarde|111'], 900);
-      expect(res.clavesInciertas,
-          contains('2026-10-30|manana|111'));
-      expect(res.clavesInciertas,
-          isNot(contains('2026-10-30|tarde|111')));
+      expect(inciertas, contains('2026-10-30|manana|111'));
+      expect(inciertas, isNot(contains('2026-10-30|tarde|111')));
     });
   });
 }

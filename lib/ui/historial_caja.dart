@@ -57,7 +57,7 @@ import '../errores_sync.dart';
 /// dejaba +1.500 fantasma cuando el servidor dejaba el
 /// responsable del reverso en null (el dueño revierte una
 /// venta entregada).
-({Map<String, double> cup, Map<String, double> usd, Set<String> clavesInciertas})
+({Map<String, double> cup, Map<String, double> usd})
     agruparCobradosPorFranja({
   required Set<String> paresDia,
   required Set<String> claves,
@@ -67,6 +67,10 @@ import '../errores_sync.dart';
   required List<Map<String, dynamic>> ventasCup,
   required List<Map<String, dynamic>> ventasUsd,
   required List<Map<String, dynamic>> ventasServicio,
+  // DIN2-3-09: si el llamador pasa un set, se llena con
+  // las claves cuyo cobrado incluye asignaciones por
+  // respaldo (turno no determinable → primer turno).
+  Set<String>? clavesInciertasOut,
 }) {
   final cup = <String, double>{};
   final usd = <String, double>{};
@@ -77,7 +81,7 @@ import '../errores_sync.dart';
   // APROXIMADO y la pantalla lo declara, en vez de acusar
   // el faltante en el turno equivocado como si fuera
   // exacto.
-  final clavesInciertas = <String>{};
+  final clavesInciertas = clavesInciertasOut ?? <String>{};
   void suma(Map<String, double> destino, String? fecha, String? turnoFila,
       int? tid, double monto) {
     if (fecha == null || fecha.length < 10 || tid == null) return;
@@ -171,7 +175,7 @@ import '../errores_sync.dart';
         ((v['precio_unitario'] as num?)?.toDouble() ?? 0) *
             ((v['cantidad'] as num?)?.toDouble() ?? 0));
   }
-  return (cup: cup, usd: usd, clavesInciertas: clavesInciertas);
+  return (cup: cup, usd: usd);
 }
 
 /// 1.32 (Oleada 2 Fase 2 · G-33): la lista adopta la plantilla
@@ -382,7 +386,8 @@ class _HistorialCajaScreenState extends State<HistorialCajaScreen> {
         .mirrorPorFecha('pagos_diarios', 'fecha', desde, hasta);
     final ventasServicio = await LocalDb.instance
         .mirrorPorFecha('servicio_ventas', 'fecha', desde, hasta);
-    return agruparCobradosPorFranja(
+    final inciertas = <String>{};
+    final agrupados = await agruparCobradosPorFranja(
       paresDia: keys.paresDia,
       claves: keys.claves,
       primerTurno: keys.primerTurno,
@@ -398,6 +403,12 @@ class _HistorialCajaScreenState extends State<HistorialCajaScreen> {
       ventasUsd:
           await ventasSuplementosUsd(diaDesde: desde, diaHasta: hasta),
       ventasServicio: ventasServicio,
+      clavesInciertasOut: inciertas,
+    );
+    return (
+      cup: agrupados.cup,
+      usd: agrupados.usd,
+      clavesInciertas: inciertas
     );
   }
 
