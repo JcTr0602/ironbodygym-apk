@@ -342,6 +342,59 @@ class _ConciliacionScreenState extends State<ConciliacionScreen> {
     return 'Sin cliente';
   }
 
+  /// A5b-02: los constructores de la bandeja, en el orden de
+  /// siempre: cabecera, aviso de selección, filas por comprobar
+  /// (o el vacío), cabecera de resueltas y sus filas (máx. 20).
+  List<Widget Function()> get _constructoresBandeja => [
+
+                        () => EncabezadoSeccion(
+                            titulo:
+                                'Por comprobar (${_porComprobar.length})'),
+                        if (_seleccionando)
+                          () => Builder(
+                                builder: (context) => Padding(
+                                  padding: const EdgeInsets.only(
+                                      bottom: AppEspacio.sm),
+                                  child: Text(
+                                    'Toca las casillas de las que ya '
+                                    'comprobaste en tu cuenta y márcalas '
+                                    'todas de una vez.',
+                                    style: AppTexto.metadato.copyWith(
+                                        color:
+                                            AppColores.textoSecundario(
+                                                context)),
+                                  ),
+                                ),
+                              ),
+                        if (_porComprobar.isEmpty)
+                          // 1.30 (Oleada D6, UI130-22): la
+                          // cola por revisar vacía pasa del
+                          // texto plano en tarjeta al
+                          // EstadoVacio sin marco, con el
+                          // calendario de la lámina. (La
+                          // FranjaPorRevisar no pinta nada
+                          // sin ítems, por diseño D-23.)
+                          () => const EstadoVacio(
+                                sinMarco: true,
+                                ilustracion:
+                                    'assets/vacio_calendario.webp',
+                                icono: Icons.event_available_rounded,
+                                titulo: 'No hay transferencias '
+                                    'esperando comprobación.',
+                              )
+                        else
+                          for (final p in _porComprobar) () => _fila(p),
+                        if (_resueltas.isNotEmpty) ...[
+                          () => EncabezadoSeccion(
+                              titulo: _resueltasTotal > _resueltas.length
+                                  ? 'Resueltas recientes '
+                                      '(${_resueltas.length} de '
+                                      '$_resueltasTotal)'
+                                  : 'Resueltas recientes'),
+                          for (final p in _resueltas) () => _fila(p),
+                        ],
+  ];
+
   Widget _fila(Map<String, dynamic> p) {
     final estado = p['_conciliacion'] as String;
     final uuid = '${p['comprobante_uuid'] ?? ''}';
@@ -595,52 +648,25 @@ class _ConciliacionScreenState extends State<ConciliacionScreen> {
                 Expanded(
                   child: RefrescoIron(
                     onRefresh: _cargar,
-                    child: ListView(
-                      padding: const EdgeInsets.all(AppEspacio.lg),
-                      children: [
-                        EncabezadoSeccion(
-                            titulo:
-                                'Por comprobar (${_porComprobar.length})'),
-                        if (_seleccionando)
-                          Padding(
-                            padding: const EdgeInsets.only(
-                                bottom: AppEspacio.sm),
-                            child: Text(
-                              'Toca las casillas de las que ya '
-                              'comprobaste en tu cuenta y márcalas '
-                              'todas de una vez.',
-                              style: AppTexto.metadato.copyWith(
-                                  color: AppColores.textoSecundario(
-                                      context)),
-                            ),
+                    // 1.49 (A5b-02): construcción PEREZOSA de la
+                    // bandeja — antes el ListView(children:)
+                    // creaba todas las filas en el primer frame.
+                    // La lista de constructores es ligera
+                    // (cierres) y cada widget nace solo cuando
+                    // el sliver lo pide; contenido y orden, los
+                    // mismos de siempre.
+                    child: CustomScrollView(
+                      slivers: [
+                        SliverPadding(
+                          padding:
+                              const EdgeInsets.all(AppEspacio.lg),
+                          sliver: SliverList.builder(
+                            itemCount:
+                                _constructoresBandeja.length,
+                            itemBuilder: (context, i) =>
+                                _constructoresBandeja[i](),
                           ),
-                        if (_porComprobar.isEmpty)
-                          // 1.30 (Oleada D6, UI130-22): la
-                          // cola por revisar vacía pasa del
-                          // texto plano en tarjeta al
-                          // EstadoVacio sin marco, con el
-                          // calendario de la lámina. (La
-                          // FranjaPorRevisar no pinta nada
-                          // sin ítems, por diseño D-23.)
-                          const EstadoVacio(
-                            sinMarco: true,
-                            ilustracion:
-                                'assets/vacio_calendario.webp',
-                            icono: Icons.event_available_rounded,
-                            titulo: 'No hay transferencias '
-                                'esperando comprobación.',
-                          )
-                        else
-                          for (final p in _porComprobar) _fila(p),
-                        if (_resueltas.isNotEmpty) ...[
-                          EncabezadoSeccion(
-                              titulo: _resueltasTotal > _resueltas.length
-                                  ? 'Resueltas recientes '
-                                      '(${_resueltas.length} de '
-                                      '$_resueltasTotal)'
-                                  : 'Resueltas recientes'),
-                          for (final p in _resueltas) _fila(p),
-                        ],
+                        ),
                       ],
                     ),
                   ),
