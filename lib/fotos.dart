@@ -517,7 +517,14 @@ class FotoCache {
   /// vez por proceso, en el primer acceso al directorio.
   bool _migracionLegadoHecha = false;
 
+  /// 1.49 S-A3 (A3c-03): el directorio de la caché se resuelve
+  /// UNA vez por proceso (antes: una llamada de canal por cada
+  /// acceso a _dir()).
+  Directory? _dirCache;
+
   Future<Directory> _dir() async {
+    final cache = _dirCache;
+    if (cache != null) return cache;
     final base = await getApplicationDocumentsDirectory();
     // NOTA: 'fotos_cache' es distinto de 'fotos/' (cola de subida).
     // El LRU nunca toca el directorio de la cola (Fix Luna 9).
@@ -527,7 +534,7 @@ class FotoCache {
       _migracionLegadoHecha = true;
       await _migrarNombresLegado(d);
     }
-    return d;
+    return _dirCache = d;
   }
 
   /// 1.33: el nombre canónico de un archivo legado, o null
@@ -633,8 +640,16 @@ class FotoCache {
   /// como un fallo de la pantalla.
   Future<int> _longitudSegura(File f) async {
     try {
-      if (!await f.exists()) return -1;
-      return await f.length();
+      // A3c-03: UN stat en vez de exists()+length() (dos
+      // llamadas al sistema sobre el mismo archivo); un
+      // directorio en la ruta vale -1, como cuando length()
+      // lanzaba FileSystemException.
+      final st = await f.stat();
+      if (st.type == FileSystemEntityType.notFound ||
+          st.type == FileSystemEntityType.directory) {
+        return -1;
+      }
+      return st.size;
     } on FileSystemException {
       return -1;
     }
