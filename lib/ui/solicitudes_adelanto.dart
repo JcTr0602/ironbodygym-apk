@@ -209,11 +209,11 @@ class _SolicitudesAdelantoScreenState
     // P2#9: pantalla SOLO dueño sin guarda.
     if (!AuthService().isOwner) {
       return pantallaSoloDueno(
-          appBar: appBarIron(context, 'Solicitudes de adelanto'),
+          appBar: appBarIron( 'Solicitudes de adelanto'),
           subtitulo: 'Solo el dueño ve esta pantalla.');
     }
     return Scaffold(
-      appBar: appBarIron(context, 'Solicitudes de adelanto'),
+      appBar: appBarIron( 'Solicitudes de adelanto'),
       body: Column(
         children: [
           const SyncBanner(compact: true),

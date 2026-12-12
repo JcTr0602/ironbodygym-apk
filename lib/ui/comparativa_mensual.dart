@@ -455,12 +455,11 @@ class _ComparativaMensualState
       // F2F-22 (113-15): el acceso solo-dueño se dice con el
       // componente de la casa, como en las hermanas.
       return pantallaSoloDueno(
-          appBar: appBarIron(context, 'Comparativa Mensual'),
+          appBar: appBarIron( 'Comparativa Mensual'),
           subtitulo: 'Solo el dueño ve esta pantalla.');
     }
     return Scaffold(
       appBar: appBarIron(
-        context,
         'Comparativa Mensual',
         acciones: [
           IconButton(

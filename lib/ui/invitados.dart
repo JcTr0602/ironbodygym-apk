@@ -2363,7 +2363,6 @@ class _InvitadosScreenState extends State<InvitadosScreen> {
     if (widget.embebido) return cuerpo;
     return Scaffold(
       appBar: appBarIron(
-        context,
         'Invitados',
         acciones: _acciones(esAdmin),
       ),
@@ -4467,7 +4466,7 @@ class _InvitadoDetalleScreenState extends State<InvitadoDetalleScreen> {
       // G142 · D16: el nombre manda en la cabecera (como en
       // la ficha del cliente); antes de cargar, el título
       // genérico.
-      appBar: appBarIron(context, _d?.nombre ?? 'Ficha del invitado'),
+      appBar: appBarIron( _d?.nombre ?? 'Ficha del invitado'),
       body: Column(
         children: [
           // F2D-01: con la ficha servida desde la caché
@@ -6292,7 +6291,7 @@ class _InfoPublicaScreenState extends State<InfoPublicaScreen> {
         }
       },
       child: Scaffold(
-        appBar: appBarIron(context, 'Información pública'),
+        appBar: appBarIron( 'Información pública'),
         body: Column(
           children: [
             const SyncBanner(compact: true),

@@ -162,7 +162,7 @@ class _MarcasClienteScreenState extends State<MarcasClienteScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: appBarIron(context, 'Marcas en la app'),
+      appBar: appBarIron( 'Marcas en la app'),
       // 1.36 H-B2 (136-536): recarga por gesto (pull) además
       // del reintento del aviso de error.
       body: RefrescoIron(

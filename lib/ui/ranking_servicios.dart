@@ -173,13 +173,12 @@ class _RankingServiciosScreenState extends State<RankingServiciosScreen> {
     // cargar dato alguno); el build solo la pinta.
     if (_sinPermiso) {
       return Scaffold(
-          appBar: appBarIron(context, 'Ranking de Servicios'),
+          appBar: appBarIron( 'Ranking de Servicios'),
           body: const Center(
               child: Text('No tienes permiso para ver el ranking.')));
     }
     return Scaffold(
       appBar: appBarIron(
-        context,
         'Ranking de Servicios',
         acciones: [
           // 1.36 H-C2 (136-733): actualizar manual con

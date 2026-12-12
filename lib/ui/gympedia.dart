@@ -464,7 +464,7 @@ class _GympediaScreenState extends State<GympediaScreen> {
   Widget build(BuildContext context) {
     if (!AuthService().isOwner) {
       return Scaffold(
-        appBar: appBarIron(context, 'GymPedia'),
+        appBar: appBarIron( 'GymPedia'),
         body: const Center(
             child: Text('Solo el dueño administra la GymPedia.')),
       );
@@ -472,7 +472,6 @@ class _GympediaScreenState extends State<GympediaScreen> {
     if (widget.embebida) return _cuerpo();
     return Scaffold(
       appBar: appBarIron(
-        context,
         'GymPedia',
         acciones: [
           IconButton(

@@ -344,7 +344,6 @@ class _CuentasCobrarScreenState
     if (widget.incrustada) return cuerpo;
     return Scaffold(
       appBar: appBarIron(
-        context,
         'Vencidos por cobrar',
         acciones: [
           IconButton(

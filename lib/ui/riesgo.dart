@@ -237,7 +237,7 @@ class _RiesgoScreenState extends State<RiesgoScreen> {
     // "solo dueño" pero no había guarda).
     if (!AuthService().isOwner) {
       return Scaffold(
-          appBar: appBarIron(context, 'Clientes en riesgo'),
+          appBar: appBarIron( 'Clientes en riesgo'),
           body: const EstadoVacio(
               icono: Icons.lock_rounded,
               titulo: 'Solo el dueño',
@@ -249,7 +249,6 @@ class _RiesgoScreenState extends State<RiesgoScreen> {
     final visibles = _visibles;
     return Scaffold(
       appBar: appBarIron(
-        context,
         'Clientes en riesgo',
         acciones: [
           IconButton(

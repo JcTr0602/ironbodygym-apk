@@ -83,12 +83,12 @@ class _TiposIncidenciaScreenState
     // P2#9: CRUD solo dueño sin guarda.
     if (!AuthService().isOwner) {
       return Scaffold(
-          appBar: appBarIron(context, 'Tipos de incidencia'),
+          appBar: appBarIron( 'Tipos de incidencia'),
           body: const Center(
               child: Text('Solo el dueño ve esta pantalla.')));
     }
     return Scaffold(
-      appBar: appBarIron(context, 'Tipos de incidencia'),
+      appBar: appBarIron( 'Tipos de incidencia'),
       body: _cargando
           ? const Center(
               child: CircularProgressIndicator())

@@ -222,6 +222,13 @@ class _SyncBannerState extends State<SyncBanner>
   /// lleva el toque de la tira de error — 1.38, G10.)
   bool _expandidoPendientes = false;
 
+  // 1.49 (A7e-01): la consulta del desglose se crea UNA
+  // vez por expansión — antes el FutureBuilder recibía
+  // pendingByType() creado EN el build y cada emisión
+  // del StreamBuilder durante una subida relanzaba la
+  // consulta entera.
+  Future<Map<String, int>>? _futuroPendientes;
+
   @override
   void initState() {
     super.initState();
@@ -590,7 +597,14 @@ class _SyncBannerState extends State<SyncBanner>
                 // En curso, el toque despliega el desglose
                 // de pendientes (136-364: y el desglose se
                 // pinta también en curso — algo real).
-                setState(() => _expandidoPendientes = !_expandidoPendientes);
+                setState(() {
+                  _expandidoPendientes = !_expandidoPendientes;
+                  // 1.49 (A7e-01): al expandir nace la
+                  // consulta; al plegar se descarta.
+                  _futuroPendientes = _expandidoPendientes
+                      ? LocalDb.instance.pendingByType()
+                      : null;
+                });
               } else {
                 _dispararSync();
               }
@@ -675,7 +689,8 @@ class _SyncBannerState extends State<SyncBanner>
                   ],
                   if (_expandidoPendientes && s.pending > 0)
                     FutureBuilder<Map<String, int>>(
-                      future: LocalDb.instance.pendingByType(),
+                      future: _futuroPendientes ??
+                          LocalDb.instance.pendingByType(),
                       builder: (c2, s2) {
                         final det = (s2.data ?? {})
                             .entries

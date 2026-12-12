@@ -326,7 +326,7 @@ class _CategoriasSuplementoScreenState
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: appBarIron(context, 'Categorías'),
+      appBar: appBarIron( 'Categorías'),
       floatingActionButton: _esDueno
           ? FloatingActionButton.extended(
               onPressed: () => _dialogoNombre(),

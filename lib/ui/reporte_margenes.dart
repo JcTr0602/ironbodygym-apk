@@ -194,7 +194,7 @@ class _ReporteMargenesScreenState
     // lee del campo calculado al cargar.
     if (_sinPermiso) {
       return Scaffold(
-          appBar: appBarIron(context, 'Márgenes de Suplementos'),
+          appBar: appBarIron( 'Márgenes de Suplementos'),
           body: const Center(
               child: Text('Solo el dueño ve este reporte.')));
     }
@@ -202,7 +202,6 @@ class _ReporteMargenesScreenState
 
     return Scaffold(
       appBar: appBarIron(
-        context,
         'Márgenes de Suplementos',
         acciones: [
           // 1.36 H-B3 (136-763): recalcular sin salir — si la

@@ -941,12 +941,12 @@ class _MiNominaScreenState extends State<MiNominaScreen> {
         !PermisosEntrenador().canViewPayroll) {
       return Scaffold(
           appBar:
-              widget.embebida ? null : appBarIron(context, 'Mi nómina'),
+              widget.embebida ? null : appBarIron( 'Mi nómina'),
           body: const Center(
               child: Text('No tienes permiso para ver tu nómina.')));
     }
     return Scaffold(
-      appBar: widget.embebida ? null : appBarIron(context, 'Mi nómina'),
+      appBar: widget.embebida ? null : appBarIron( 'Mi nómina'),
       body: Column(
         children: [
           // UI136-02: sin SyncBanner propio — el estado de sync

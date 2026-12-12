@@ -4722,7 +4722,7 @@ class _ColaScreenState extends State<ColaScreen> {
         _bloqueadas.isEmpty &&
         _fallidas.isEmpty) {
       return Scaffold(
-        appBar: appBarIron(context, 'Sincronización'),
+        appBar: appBarIron( 'Sincronización'),
         body: EstadoError(
           titulo: 'No se pudo cargar la cola',
           detalle: 'No se pudo leer la cola guardada en este teléfono. Reintenta.',
@@ -4731,7 +4731,7 @@ class _ColaScreenState extends State<ColaScreen> {
       );
     }
     return Scaffold(
-      appBar: appBarIron(context, 'Sincronización'),
+      appBar: appBarIron( 'Sincronización'),
       body: RefrescoIron(
         // P-7: regla de Jc (refrescoGeneralIron) — la
         // pantalla ya tiene sus botones de sincronizar;
@@ -6104,7 +6104,6 @@ class _DetalleSyncScreenState extends State<DetalleSyncScreen> {
     final esSubidos = widget.tipo == TipoDetalleSync.subidos;
     return Scaffold(
       appBar: appBarIron(
-        context,
         esSubidos ? 'Detalle de subidos' : 'Detalle de bajados',
         acciones: [
           // (1.36 H-B4 136-933) recarga manual del detalle.

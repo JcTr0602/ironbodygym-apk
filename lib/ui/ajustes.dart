@@ -2084,7 +2084,7 @@ class _AjustesScreenState extends State<AjustesScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: appBarIron(context, 'Ajustes'),
+      appBar: appBarIron( 'Ajustes'),
       body: Column(
         children: [
           // SL-9 (G09-5): fuera la banda de sync repetida — la

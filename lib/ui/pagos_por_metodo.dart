@@ -162,7 +162,7 @@ class _PagosPorMetodoState
     // Argón P1#8: pantalla solo dueño.
     if (!AuthService().isOwner) {
       return Scaffold(
-        appBar: appBarIron(context, 'Pagos por Método'),
+        appBar: appBarIron( 'Pagos por Método'),
         // 1.36 H-B2 (136-630): acceso no-dueño con el
         // componente de la casa e icono de bloqueo.
         body: const EstadoVacio(
@@ -177,7 +177,7 @@ class _PagosPorMetodoState
         _efectivo + _transferencia + _sinMetodoValido;
 
     return Scaffold(
-      appBar: appBarIron(context, 'Pagos por Método'),
+      appBar: appBarIron( 'Pagos por Método'),
       body: Column(
         children: [
           Padding(

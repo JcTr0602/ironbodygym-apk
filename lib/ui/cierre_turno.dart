@@ -342,7 +342,7 @@ class _TarjetaCierreTurnoScreenState
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: appBarIron(context, 'Cierre de turno'),
+      appBar: appBarIron( 'Cierre de turno'),
       body: SafeArea(
         child: SingleChildScrollView(
           padding: const EdgeInsets.all(AppEspacio.xl),

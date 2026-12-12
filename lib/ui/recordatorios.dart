@@ -626,7 +626,7 @@ class _RecordatoriosScreenState extends State<RecordatoriosScreen>
     // configuración (antes se recalculaba por fila y botón).
     final hoyIso = hoyHabanaIso();
     return Scaffold(
-      appBar: appBarIron(context, 'Recordatorios automáticos'),
+      appBar: appBarIron( 'Recordatorios automáticos'),
       floatingActionButton: FloatingActionButton(
         // F2G-29: el FAB se nombra (tooltip) como toda acción.
         tooltip: 'Crear recordatorio',

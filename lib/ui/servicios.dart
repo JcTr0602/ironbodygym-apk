@@ -2143,7 +2143,6 @@ class _ServiciosScreenState extends State<ServiciosScreen> {
       appBar: widget.embebida
           ? null
           : appBarIron(
-        context,
         'Servicios',
         acciones: [
           IconButton(

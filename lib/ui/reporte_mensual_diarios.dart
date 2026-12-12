@@ -337,7 +337,7 @@ class _ReporteMensualDiariosScreenState
         .compareTo((a.value['total'] as num?)?.toDouble() ?? 0));
 
     return Scaffold(
-      appBar: appBarIron(context, 'Pagos diarios del mes'),
+      appBar: appBarIron( 'Pagos diarios del mes'),
       body: _cargando
           // 1.25 T118 (F2-20): carga del sistema (antes un
           // CircularProgressIndicator crudo; las pantallas

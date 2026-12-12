@@ -187,7 +187,7 @@ class _CuentasCasaScreenState extends State<CuentasCasaScreen>
   Widget build(BuildContext context) {
     if (_sinAcceso) {
       return Scaffold(
-        appBar: appBarIron(context, 'Cuentas a la Casa'),
+        appBar: appBarIron( 'Cuentas a la Casa'),
         body: const EstadoVacio(
           icono: Icons.lock_rounded,
           titulo: 'Solo el dueño',
@@ -197,7 +197,7 @@ class _CuentasCasaScreenState extends State<CuentasCasaScreen>
       );
     }
     return Scaffold(
-      appBar: appBarIron(context, 'Cuentas a la Casa'),
+      appBar: appBarIron( 'Cuentas a la Casa'),
       body: _cargando
           ? const EstadoCargando(texto: 'Cargando…')
           : _errorCarga != null
@@ -322,7 +322,7 @@ class _SinFotoPrecioScreenState extends State<SinFotoPrecioScreen>
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: appBarIron(context, 'Productos sin foto o sin precio'),
+      appBar: appBarIron( 'Productos sin foto o sin precio'),
       body: _cargando
           ? const EstadoCargando(texto: 'Cargando…')
           : _errorCarga != null
@@ -467,7 +467,7 @@ class _VencimientosProximosScreenState
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: appBarIron(context, 'Vencimientos próximos'),
+      appBar: appBarIron( 'Vencimientos próximos'),
       body: _cargando
           ? const EstadoCargando(texto: 'Cargando…')
           : _errorCarga != null

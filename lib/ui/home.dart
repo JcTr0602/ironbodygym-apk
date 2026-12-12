@@ -688,7 +688,18 @@ class _HomeScreenState extends State<HomeScreen>
     // sin subir. Las demás salidas con UI muestran el aviso
     // previo (cierre_sesion.dart); esta lo omitía. Se calcula
     // ANTES de mostrar el diálogo y se incorpora a su texto.
-    final aviso = await avisoPerdidaAlCerrarSesion();
+    // 1.49 (A7a-15): si el aviso lanza, la bandera de
+    // diálogo de suspendido NO puede quedar pegada toda
+    // la sesión: se libera, se registra y se sale sin
+    // diálogo (la secuencia de arranque sigue).
+    final String? aviso;
+    try {
+      aviso = await avisoPerdidaAlCerrarSesion();
+    } catch (e) {
+      _mostrandoDialogoSuspendido = false;
+      AppLog.error('home', 'aviso_perdida_suspendido_fallo', d: '$e');
+      return;
+    }
     if (!mounted) {
       _mostrandoDialogoSuspendido = false;
       return;
@@ -732,9 +743,18 @@ class _HomeScreenState extends State<HomeScreen>
           BotonPeligro(
             texto: 'Cerrar sesión',
             expandido: false,
-            onPressed: () {
+            onPressed: () async {
               Navigator.pop(ctx);
-              AuthService().signOut();
+              // 1.49 (A7a-15): el cierre de sesión de este
+              // diálogo va esperado y guardado, como en
+              // _salir: un fallo no queda como error
+              // asíncrono sin rastro.
+              try {
+                await AuthService().signOut();
+              } catch (e) {
+                AppLog.error('home', 'signout_suspendido_fallo',
+                    d: '$e');
+              }
             },
           ),
         ],
@@ -1058,8 +1078,10 @@ class _HomeScreenState extends State<HomeScreen>
     if (debeSellarActividad(state,
         pinEnPantalla: _pinEnPantalla,
         arranquePendiente: _veloArranque)) {
-      PerfilService.instance.setUltimaActividad(
-          DateTime.now().millisecondsSinceEpoch);
+      // 1.49 (A7a-10): por el sello de la casa
+      // (_sellarActividad), no escribiendo la preferencia
+      // a mano: un solo sitio pone la marca de actividad.
+      _sellarActividad();
     } else if (state == AppLifecycleState.resumed) {
       _revisarBloqueo();
       if (!_veloArranque) {
@@ -1120,11 +1142,13 @@ class _HomeScreenState extends State<HomeScreen>
   /// fecha con «Sin turno abierto»: jamás bloquea la
   /// carga ni inventa un nombre.
   Future<String> _computarLineaContexto(
-      Map<String, dynamic>? turnoLocal) async {
+      Map<String, dynamic>? turnoLocal,
+      {Map<String, dynamic>? ajustesPre}) async {
     final ahora = ahoraHabana();
     try {
       final db = LocalDb.instance;
-      final ajustes = await db.getAjustes();
+      // 1.49 (A7a-05): la carga comparte su lectura.
+      final ajustes = ajustesPre ?? await db.getAjustes();
       final patron = parsePatronTurnos(ajustes['horario_turnos']);
       final excepciones =
           parseExcepcionesTurnos(ajustes['horario_excepciones']);
@@ -1246,6 +1270,19 @@ class _HomeScreenState extends State<HomeScreen>
   /// de cierre automático, la presentación de la
   /// curación del PIN, los avisos del dueño, la foto
   /// recuperada y, al final, «Lo Nuevo».
+  /// 1.49 (A7a-15): un paso de la secuencia de arranque
+  /// que lanza NO aborta los pasos restantes: se registra
+  /// y la serie continúa (antes la serie iba desnuda y un
+  /// lanzamiento dejaba sin presentar todo lo demás).
+  Future<void> _pasoArranque(
+      String nombre, Future<void> Function() paso) async {
+    try {
+      await paso();
+    } catch (e) {
+      AppLog.error('home', 'arranque_paso_fallo', d: '$nombre: $e');
+    }
+  }
+
   Future<void> _dialogosDeArranque() async {
     await _arranqueBloqueo();
     // Revisión terminada (con o sin pantalla de PIN de
@@ -1255,21 +1292,22 @@ class _HomeScreenState extends State<HomeScreen>
     if (!mounted) return;
     // v1.3.9 Sprint 1 (#14): cargar permisos y verificar
     // suspensión.
-    await _verificarPermisos();
+    await _pasoArranque('permisos', _verificarPermisos);
     if (!mounted || _mostrandoDialogoSuspendido) return;
     // v1.3.9 Sprint 4 (#9): verificar cierres automáticos.
-    await _verificarCierresAuto();
+    await _pasoArranque('cierres_auto', _verificarCierresAuto);
     if (!mounted) return;
-    await _presentarCuracionPendiente();
+    await _pasoArranque('curacion', _presentarCuracionPendiente);
     if (!mounted) return;
     // v1.12.0 (F4): avisos del dueño al montar.
-    await _mostrarAvisosDueno();
+    await _pasoArranque('avisos_dueno', _mostrarAvisosDueno);
     if (!mounted) return;
     // Compuerta 5: la foto recuperada del selector.
-    await _ofrecerFotoRecuperada();
+    await _pasoArranque('foto_recuperada', _ofrecerFotoRecuperada);
     if (!mounted) return;
     // "Lo Nuevo" una vez tras actualizar (punto 46).
-    await mostrarNovedadesSiHay(context);
+    await _pasoArranque(
+        'novedades', () => mostrarNovedadesSiHay(context));
   }
 
   /// 1.39 (Argón H-04): la revisión de bloqueo del
@@ -1503,7 +1541,7 @@ class _HomeScreenState extends State<HomeScreen>
       // locales (la lectura vive en
       // _leerDatosTransferencia: la comparten la carga,
       // la apertura de la puerta y el regreso al pilar).
-      await _leerDatosTransferencia();
+      final ajustesCarga = await _leerDatosTransferencia();
       // VER-5: el veredicto de versión se reevalúa con
       // los ajustes ya frescos de esta carga (defensivo:
       // su fallo no tumba la carga de la principal).
@@ -1517,7 +1555,8 @@ class _HomeScreenState extends State<HomeScreen>
       // (cazado por e1_g1_navegacion_tira: pasa en la base,
       // caía solo con este frente; con la llamada fuera de
       // la cadena de la carga, +4 en ~1 min).
-      unawaited(_evaluarVersionGestion());
+      unawaited(
+          _evaluarVersionGestion(ajustesPre: ajustesCarga));
       // 1.39 (G-F-06): UNA lectura del padrón activo compartida
       // por los cálculos que la aceptan (vencenHoy, atrasados ×2
       // y el anillo de activos), en vez de releerla ~4 veces por
@@ -1698,7 +1737,8 @@ class _HomeScreenState extends State<HomeScreen>
       // 1.35 (UI-23): la línea de contexto se compone con
       // la misma carga (para el dueño también: su turno
       // local es null y manda la resolución del espejo).
-      final lineaContexto = await _computarLineaContexto(turnoAct);
+      final lineaContexto = await _computarLineaContexto(turnoAct,
+          ajustesPre: ajustesCarga);
       // v1.3.3 (Argón): el entrenador ve SU cobrado (filtrado por él e
       // incluye su cola offline), no el global del gym (privacidad y
       // cuadre con MiTurnoScreen). El dueño sigue con el total global.
@@ -2013,10 +2053,16 @@ class _HomeScreenState extends State<HomeScreen>
   Future<void> _cargarRecogidasPanel() async {
     final gen = ++_recogidasGen;
     try {
-      final opciones = await cargarOpcionesRecogida();
-      final sinCup = await recogidoSinAplicarPorEntrenador();
-      final sinUsd =
-          await recogidoSinAplicarPorEntrenador(moneda: 'USD');
+      // 1.49 (A7a-03): las tres lecturas raíz nacen a la
+      // vez y se esperan después (antes: opciones →
+      // sinCup → sinUsd en serie en cada pase).
+      final fOpciones = cargarOpcionesRecogida();
+      final fSinCup = recogidoSinAplicarPorEntrenador();
+      final fSinUsd =
+          recogidoSinAplicarPorEntrenador(moneda: 'USD');
+      final opciones = await fOpciones;
+      final sinCup = await fSinCup;
+      final sinUsd = await fSinUsd;
       // N141-03-01: las claves de los mapas que no están
       // en el roster (entrenador bloqueado o de baja con
       // exceso vivo) también tienen fila — el panel
@@ -2032,10 +2078,18 @@ class _HomeScreenState extends State<HomeScreen>
         ...opciones,
         ...await cargarOpcionesHuerfanasRecogida(huerfanos),
       ];
+      // 1.49 (A7a-03): el pendiente USD de cada
+      // entrenador se lee en paralelo (antes: un await
+      // por entrenador en bucle); el mapa se compone en
+      // el orden del panel, con el mismo umbral.
+      final usds = await Future.wait([
+        for (final o in opcionesPanel)
+          pendienteEntregaUsd(o.telegramId),
+      ]);
       final pendUsd = <int, double>{};
-      for (final o in opcionesPanel) {
-        final u = await pendienteEntregaUsd(o.telegramId);
-        if (u > 0.01) pendUsd[o.telegramId] = u;
+      for (var i = 0; i < opcionesPanel.length; i++) {
+        final u = usds[i];
+        if (u > 0.01) pendUsd[opcionesPanel[i].telegramId] = u;
       }
       if (!mounted || gen != _recogidasGen) return;
       setState(() {
@@ -2084,20 +2138,51 @@ class _HomeScreenState extends State<HomeScreen>
     var rellenosSinVerificar = _buzon.rellenosSinVerificar;
     var conciliacionesSinVerificar =
         _buzon.conciliacionesSinVerificar;
-    try {
+    // 1.49 (A7a-11): UNA sola forma de leer una fuente
+    // del buzón — la lectura devuelve su conteo o null
+    // si falló; cada fuente conserva su conteo anterior
+    // en el fallo y marca su leída/sin-verificar con la
+    // misma regla (antes: cuatro bloques try/catch casi
+    // idénticos con las banderas copiadas a mano).
+    Future<int?> leerFuente(Future<int> lectura) async {
+      try {
+        return await lectura;
+      } catch (_) {
+        return null;
+      }
+    }
+
+    // 1.49 (A7a-03): las cuatro lecturas NACEN a la vez
+    // y se esperan después — van en paralelo, no en
+    // serie; el resultado y las banderas de cada fuente
+    // se aplican en el mismo orden y con la misma regla.
+    final fReservas = leerFuente(LocalDb.instance
+        .contarMirrorPorCampo('reservas', 'estado', 'solicitada'));
+    final fAdelantos = leerFuente(LocalDb.instance
+        .contarMirrorPorCampo('solicitudes_adelanto', 'estado',
+            'pendiente',
+            nuloEsValor: true));
+    final fRellenos = leerFuente(SolicitudesRellenoService
+        .instance
+        .pendientesParaDueno()
+        .then((l) => l.length));
+    final fConciliaciones = leerFuente(
+        ConciliacionService.instance.conteoPorComprobar());
+    final rReservas = await fReservas;
+    if (rReservas != null) {
       // 1.49 (A7a-02): el buzón solo necesita el CONTEO:
       // contarMirrorPorCampo cuenta en SQL sin decodificar
       // el espejo entero (mismo criterio que el where de
       // siempre sobre el mapa crudo).
-      reservas = await LocalDb.instance
-          .contarMirrorPorCampo('reservas', 'estado', 'solicitada');
+      reservas = rReservas;
       verificado = true;
       reservasLeida = true;
       reservasSinVerificar = false;
-    } catch (_) {
+    } else {
       reservasSinVerificar = true;
     }
-    try {
+    final rAdelantos = await fAdelantos;
+    if (rAdelantos != null) {
       // 1.49 (A7a-02): ídem adelantos — el conteo sale del
       // espejo sin construir la lista del dueño ni su
       // overlay de resoluciones (el overlay anota la
@@ -2105,23 +2190,20 @@ class _HomeScreenState extends State<HomeScreen>
       // el estado de la solicitud: el 'pendiente' que se
       // cuenta es el del espejo, con la tolerancia de
       // fromMirror — sin estado ⇒ 'pendiente').
-      adelantos = await LocalDb.instance.contarMirrorPorCampo(
-          'solicitudes_adelanto', 'estado', 'pendiente',
-          nuloEsValor: true);
+      adelantos = rAdelantos;
       verificado = true;
       adelantosLeida = true;
       adelantosSinVerificar = false;
-    } catch (_) {
+    } else {
       adelantosSinVerificar = true;
     }
-    try {
-      rellenos = (await SolicitudesRellenoService.instance
-              .pendientesParaDueno())
-          .length;
+    final rRellenos = await fRellenos;
+    if (rRellenos != null) {
+      rellenos = rRellenos;
       verificado = true;
       rellenosLeida = true;
       rellenosSinVerificar = false;
-    } catch (_) {
+    } else {
       rellenosSinVerificar = true;
     }
     // 1.30 (Oleada D2, UI130-33): la cuarta fuente — las
@@ -2131,16 +2213,16 @@ class _HomeScreenState extends State<HomeScreen>
     // pendiente + problema según conciliacionAccionable,
     // con el overlay de marcas en cola, así que lo que el
     // dueño marca en su teléfono deja de contar al
-    // instante). En su propio try y con la regla de la
-    // casa: un fallo conserva el conteo anterior de ESTA
-    // fuente, nunca lo pone a 0.
-    try {
-      conciliaciones =
-          await ConciliacionService.instance.conteoPorComprobar();
+    // instante). Con la regla de la casa: un fallo
+    // conserva el conteo anterior de ESTA fuente, nunca
+    // lo pone a 0.
+    final rConciliaciones = await fConciliaciones;
+    if (rConciliaciones != null) {
+      conciliaciones = rConciliaciones;
       verificado = true;
       conciliacionesLeida = true;
       conciliacionesSinVerificar = false;
-    } catch (_) {
+    } else {
       conciliacionesSinVerificar = true;
     }
     if (!mounted || gen != _buzonGen) return;
@@ -2589,7 +2671,13 @@ class _HomeScreenState extends State<HomeScreen>
   /// viejo hasta reabrir la app. Lectura defensiva: si
   /// falla, se conservan los valores anteriores y la
   /// principal carga igual.
-  Future<void> _leerDatosTransferencia() async {
+  /// 1.49 (A7a-05): devuelve los ajustes leídos (o null
+  /// si la lectura falló) para que la carga los comparta
+  /// con el veredicto de versión y la línea de contexto
+  /// en vez de releerlos tres veces por carga; llamada
+  /// sin compartir (la puerta, la apertura del diálogo)
+  /// lee los suyos como siempre.
+  Future<Map<String, dynamic>?> _leerDatosTransferencia() async {
     try {
       final ajPuerta = await LocalDb.instance.getAjustes();
       _datosTransferencia = <String, String>{
@@ -2600,9 +2688,11 @@ class _HomeScreenState extends State<HomeScreen>
       };
       _montoTransferenciaTxt = fmtMonto(
           montoAjusteTolerante(ajPuerta['transferencia']) ?? 2500);
+      return ajPuerta;
     } catch (e) {
       AppLog.error('home', 'cargar_datos_transferencia_fallo',
           d: '$e');
+      return null;
     }
   }
 
@@ -2614,9 +2704,14 @@ class _HomeScreenState extends State<HomeScreen>
   /// principal); si pide aviso y ya hubo una sync en la
   /// sesión, la ventana de una-vez-por-objetivo se
   /// intenta (ella misma decide por su marca).
-  Future<void> _evaluarVersionGestion() async {
+  Future<void> _evaluarVersionGestion(
+      {Map<String, dynamic>? ajustesPre}) async {
     try {
-      final ajustes = await LocalDb.instance.getAjustes();
+      // 1.49 (A7a-05): con ajustesPre (la carga) no se
+      // relee; sin él (las demás llamadas) se lee como
+      // siempre.
+      final ajustes =
+          ajustesPre ?? await LocalDb.instance.getAjustes();
       final instalada = VersionApp.enCache ?? await VersionApp.leer();
       final v = veredictoVersionGestion(
         instaladaCruda: instalada,
@@ -3247,7 +3342,10 @@ class _HomeScreenState extends State<HomeScreen>
   /// (grafito, ~150 dp medidos de la banda real), el
   /// bloque de espera/atención (~120 dp de su tarjeta) y
   /// la rejilla de accesos (~110 dp de la rejilla real).
-  Widget _esqueletoMostrador(bool esDueno) {
+  // 1.49 (A7a-08): el parámetro esDueno que recibía no
+  // lo leía nadie dentro (la forma es la misma para los
+  // dos roles): fuera el parámetro engañoso.
+  Widget _esqueletoMostrador() {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -3296,7 +3394,7 @@ class _HomeScreenState extends State<HomeScreen>
             // accesos — con las alturas medidas de las
             // piezas reales que lo sustituyen, no
             // copiadas de ninguna propuesta.
-            child: _esqueletoMostrador(esDueno),
+            child: _esqueletoMostrador(),
           ),
         ),
       ];
@@ -3531,7 +3629,25 @@ class _HomeScreenState extends State<HomeScreen>
   /// sin verificar (atención, buzón) > antigüedad de sync
   /// > espejo. Cada entrada lleva su texto de tira y su
   /// fila del detalle.
+  // 1.49 (A7a-04): memoizado por contenido, como
+  // _turnosSinReporteVisibles (D-17) — el getter se lee
+  // varias veces por build (slot, _saludEsSync, detalle)
+  // y reconstruía la lista en cada lectura.
+  List<({String id, String texto})>? _psCache;
+  String _psClave = '';
+
   List<({String id, String texto})> get _problemasSalud {
+    final clave = '$_falloSync|${_atencion.sinVerificar}|'
+        '$_planesSinVerificar|${_buzon.sinVerificar}|'
+        '${_buzon.textoSinVerificar}|$_avisoSync|$_espejoProblema';
+    if (_psCache == null || _psClave != clave) {
+      _psClave = clave;
+      _psCache = _calcularProblemasSalud();
+    }
+    return _psCache!;
+  }
+
+  List<({String id, String texto})> _calcularProblemasSalud() {
     final out = <({String id, String texto})>[];
     if (_falloSync != null) {
       out.add((
@@ -5334,13 +5450,31 @@ class _HomeScreenState extends State<HomeScreen>
     // Seguridad del diálogo "Sincronizando": solo se cierra si somos
     // nosotros quienes lo abrimos (auditoría ChatGPT: otros riesgos).
     var dialogoSyncAbierto = false;
+    // 1.49 (A7a-19): la RUTA PROPIA del diálogo de sync,
+    // capturada en su builder. cerrarDialogoSync ya no
+    // hace pop a ciegas sobre el contexto de la pantalla:
+    // si encima se montó el PIN o el diálogo de
+    // suspensión, el pop cerraba ESA ruta y el diálogo
+    // no-cancelable quedaba atrapado con la bandera ya
+    // limpia. Ahora: si nuestra ruta es la actual se hace
+    // pop; si quedó debajo, se retira SOLO ella
+    // (removeRoute) sin tocar las de encima.
+    Route<dynamic>? rutaDialogoSync;
     void cerrarDialogoSync() {
-      if (dialogoSyncAbierto && mounted && Navigator.canPop(context)) {
-        try {
+      if (!dialogoSyncAbierto) return;
+      dialogoSyncAbierto = false;
+      if (!mounted) return;
+      final ruta = rutaDialogoSync;
+      rutaDialogoSync = null;
+      try {
+        if (ruta != null && ruta.isCurrent) {
           Navigator.of(context).pop();
-        } catch (_) {}
-        dialogoSyncAbierto = false;
-      }
+        } else if (ruta != null) {
+          Navigator.of(context).removeRoute(ruta);
+        } else if (Navigator.canPop(context)) {
+          Navigator.of(context).pop();
+        }
+      } catch (_) {}
     }
 
     try {
@@ -5352,7 +5486,11 @@ class _HomeScreenState extends State<HomeScreen>
             context: context,
             barrierDismissible: false,
             // 1.37 (HOME-D13): sobre DialogoApp.
-            builder: (ctx) => DialogoApp(
+            builder: (ctx) {
+              // 1.49 (A7a-19): capturar la ruta propia en
+              // el primer build del diálogo.
+              rutaDialogoSync ??= ModalRoute.of(ctx);
+              return DialogoApp(
               titulo: 'Cerrar turno',
               contenido: Row(
                 children: [
@@ -5375,7 +5513,8 @@ class _HomeScreenState extends State<HomeScreen>
                   ),
                 ],
               ),
-            ),
+              );
+            },
           );
           dialogoSyncAbierto = true;
         }
@@ -5576,8 +5715,27 @@ class _HomeScreenState extends State<HomeScreen>
   /// Campo 1.35 (2026-11-17): extraídos de _tiraAlertas
   /// — las filas las comparten la tarjeta «Atención
   /// hoy» del entrenador y la Zona 2 del dueño.
+  // 1.49 (A7a-04): memoizado por contenido (patrón
+  // D-17): la tira y la tarjeta lo piden varias veces
+  // por build y cada llamada reconstruía las filas con
+  // sus cierres de navegación.
+  List<({IconData icono, String texto, int conteo, Color color, VoidCallback ir})>?
+      _dfaCache;
+  String _dfaClave = '';
+
   List<({IconData icono, String texto, int conteo, Color color, VoidCallback ir})>
       _datosFilasAtencion() {
+    final clave = '$_vencen|$_atras|$_atras30|'
+        '${_planesPendientes?.length}|$_cumpleHoy';
+    if (_dfaCache == null || _dfaClave != clave) {
+      _dfaClave = clave;
+      _dfaCache = _calcularFilasAtencion();
+    }
+    return _dfaCache!;
+  }
+
+  List<({IconData icono, String texto, int conteo, Color color, VoidCallback ir})>
+      _calcularFilasAtencion() {
     final filas = <({IconData icono, String texto, int conteo, Color color, VoidCallback ir})>[];
     // 1.35 (corrección E3, C6-01): la fila «Esperando
     // atención» SALE de la tira: agregaba las solicitudes
@@ -6202,7 +6360,13 @@ class _HomeScreenState extends State<HomeScreen>
 /// del Mostrador: el dinero primero.) Las secciones
 /// entran en cascada (fundación de D1) con sus
 /// ValueKey estables.
-class _VistaHoyDueno extends StatelessWidget {
+// 1.49 (A7a-09): ya no es un widget — nadie lo monta
+// (su único uso es construirlo, llamar .secciones() y
+// descartarlo; el build() que devolvía
+// Column(children: secciones()) nunca se ejecutaba).
+// Queda como portador de datos con su constructor de
+// siempre y su método secciones().
+class _VistaHoyDueno {
   final Set<String> bloquesHoy;
   // E3-G (G-A): la banda de dinero (las antiguas Zona
   // 1 y Zona 3 fundidas en una sola superficie
@@ -6331,38 +6495,17 @@ class _VistaHoyDueno extends StatelessWidget {
       // botón «Personalizar mi día» en el cuerpo y el
       // texto que declara que los accesos quedan debajo.
       if (bloquesHoy.isEmpty)
-        KeyedSubtree(
-          key: const ValueKey('hoy-vacio'),
-          child: ItemCascada(
-            indice: sigCascada(),
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(
-                  AppEspacio.lg, AppEspacio.md, AppEspacio.lg, 0),
-              child: Tarjeta(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Text(
-                        porDecidirTiene
-                            ? 'Ocultaste todos los bloques de tu día. '
-                                '«Por Decidir» sigue visible arriba y '
-                                'los accesos quedan debajo.'
-                            : 'Ocultaste todos los bloques de tu día. '
-                                '«Por Decidir» sigue activa: se '
-                                'mostrará en cuanto haya algo que '
-                                'decidir. Los accesos quedan debajo.',
-                        textAlign: TextAlign.center,
-                        style: AppTexto.secundario),
-                    const SizedBox(height: AppEspacio.md),
-                    BotonPrimario(
-                      texto: 'Personalizar mi día',
-                      onPressed: onPersonalizar,
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ),
+        _slotEstacionVacia(
+          indice: sigCascada(),
+          texto: porDecidirTiene
+              ? 'Ocultaste todos los bloques de tu día. '
+                  '«Por Decidir» sigue visible arriba y '
+                  'los accesos quedan debajo.'
+              : 'Ocultaste todos los bloques de tu día. '
+                  '«Por Decidir» sigue activa: se '
+                  'mostrará en cuanto haya algo que '
+                  'decidir. Los accesos quedan debajo.',
+          onPersonalizar: onPersonalizar,
         ),
       // E3-G (G-A): la rejilla de puertas cierra la pila —
       // visible sin bajar en un día normal, con cada
@@ -6385,9 +6528,42 @@ class _VistaHoyDueno extends StatelessWidget {
     ];
   }
 
-  @override
-  Widget build(BuildContext context) =>
-      Column(children: secciones());
+}
+
+/// 1.49 (A7a-12): el slot de la estación vacía, UNA
+/// sola construcción para las dos vistas de Hoy — cada
+/// vista lo copiaba entero (KeyedSubtree + cascada +
+/// tarjeta + botón) cambiando solo el texto.
+Widget _slotEstacionVacia({
+  required int indice,
+  required String texto,
+  required VoidCallback onPersonalizar,
+}) {
+  return KeyedSubtree(
+    key: const ValueKey('hoy-vacio'),
+    child: ItemCascada(
+      indice: indice,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(
+            AppEspacio.lg, AppEspacio.md, AppEspacio.lg, 0),
+        child: Tarjeta(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(texto,
+                  textAlign: TextAlign.center,
+                  style: AppTexto.secundario),
+              const SizedBox(height: AppEspacio.md),
+              BotonPrimario(
+                texto: 'Personalizar mi día',
+                onPressed: onPersonalizar,
+              ),
+            ],
+          ),
+        ),
+      ),
+    ),
+  );
 }
 
 /// 1.30 (Oleada D2, UI130-31): la vista de «Hoy» del
@@ -6399,7 +6575,9 @@ class _VistaHoyDueno extends StatelessWidget {
 /// en esta vista, y ningún dato de stock de Servicios
 /// entra por sus parámetros — la tarjeta financiera se
 /// construye en HomeScreen con lo de siempre.
-class _VistaHoyEntrenador extends StatelessWidget {
+// 1.49 (A7a-09): ídem la del dueño — portador de datos
+// + secciones(context), sin build() muerto.
+class _VistaHoyEntrenador {
   final Set<String> bloquesHoy;
   // E3-G (G-A): la banda de dinero del entrenador
   // («Mi Turno Hoy» sobre grafito). Null cuando no
@@ -6517,32 +6695,11 @@ class _VistaHoyEntrenador extends StatelessWidget {
       // la misma tarjeta común del dueño, ANTES de las
       // puertas.
       if (bloquesHoy.isEmpty)
-        KeyedSubtree(
-          key: const ValueKey('hoy-vacio'),
-          child: ItemCascada(
-            indice: sigCascada(),
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(
-                  AppEspacio.lg, AppEspacio.md, AppEspacio.lg, 0),
-              child: Tarjeta(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    const Text(
-                        'Ocultaste todos los bloques de tu día. '
-                        'Los accesos quedan debajo.',
-                        textAlign: TextAlign.center,
-                        style: AppTexto.secundario),
-                    const SizedBox(height: AppEspacio.md),
-                    BotonPrimario(
-                      texto: 'Personalizar mi día',
-                      onPressed: onPersonalizar,
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ),
+        _slotEstacionVacia(
+          indice: sigCascada(),
+          texto: 'Ocultaste todos los bloques de tu día. '
+              'Los accesos quedan debajo.',
+          onPersonalizar: onPersonalizar,
         ),
       // E3-G (G-A): la rejilla de puertas del
       // entrenador, tras su banda (o tras el estado
@@ -6564,9 +6721,6 @@ class _VistaHoyEntrenador extends StatelessWidget {
     ];
   }
 
-  @override
-  Widget build(BuildContext context) =>
-      Column(children: secciones(context));
 }
 
 

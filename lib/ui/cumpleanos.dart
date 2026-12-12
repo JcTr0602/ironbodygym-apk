@@ -1110,7 +1110,6 @@ class _CumpleanosScreenState extends State<CumpleanosScreen>
     return Scaffold(
       // 1.25 T122 (F6-17): appBarIron, la barra compartida.
       appBar: appBarIron(
-        context,
         'Cumpleaños de $mes',
         bottom: TabBar(
           controller: _tabs,

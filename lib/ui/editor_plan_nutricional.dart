@@ -1206,7 +1206,6 @@ class _EditorPlanNutricionalState
       },
       child: Scaffold(
       appBar: appBarIron(
-        context,
         'Plan: ${widget.nombreCliente}',
         acciones: [
           // 1.46 · G146-10 (pedido de Jc): ver el plan

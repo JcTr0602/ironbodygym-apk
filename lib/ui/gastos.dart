@@ -138,7 +138,7 @@ class _GastosScreenState extends State<GastosScreen> {
       // 1.36 H-B2 (136-683): esqueleto y AppBar de la casa
       // también en los estados previos de esta pantalla.
       return Scaffold(
-        appBar: appBarIron(context, 'Gastos'),
+        appBar: appBarIron( 'Gastos'),
         body: const Padding(
           padding: EdgeInsets.all(AppEspacio.lg),
           child: SkeletonLista(items: 4),
@@ -147,7 +147,7 @@ class _GastosScreenState extends State<GastosScreen> {
     }
     if (_errorCarga != null) {
       return Scaffold(
-        appBar: appBarIron(context, 'Gastos'),
+        appBar: appBarIron( 'Gastos'),
         body: EstadoError(
           detalle: _errorCarga,
           onReintentar: _recargar,

@@ -887,7 +887,7 @@ class _PanelAnunciosScreenState extends State<PanelAnunciosScreen> {
             child: Text('Solo el dueño publica anuncios.'));
       }
       return Scaffold(
-        appBar: appBarIron(context, 'Anuncio a clientes'),
+        appBar: appBarIron( 'Anuncio a clientes'),
         body: const Center(
             child:
                 Text('Solo el dueño publica anuncios.')),
@@ -920,7 +920,7 @@ class _PanelAnunciosScreenState extends State<PanelAnunciosScreen> {
       );
     }
     return Scaffold(
-      appBar: appBarIron(context, 'Anuncio a clientes'),
+      appBar: appBarIron( 'Anuncio a clientes'),
       body: _cuerpo(),
       floatingActionButton: FloatingActionButton.extended(
         onPressed: () => _editar(null),

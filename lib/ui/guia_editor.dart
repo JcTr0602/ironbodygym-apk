@@ -932,7 +932,7 @@ class _GuiaEditorScreenState extends State<GuiaEditorScreen> {
   Widget build(BuildContext context) {
     if (!AuthService().isOwner) {
       return Scaffold(
-        appBar: appBarIron(context, 'Ficha'),
+        appBar: appBarIron( 'Ficha'),
         body: const Center(
             child: Text('Solo el dueño administra la Biblioteca.')),
       );
@@ -950,7 +950,7 @@ class _GuiaEditorScreenState extends State<GuiaEditorScreen> {
         preferredSize: const Size.fromHeight(kToolbarHeight),
         child: ValueListenableBuilder<String>(
           valueListenable: _tituloBarra,
-          builder: (ctx, titulo, _) => appBarIron(ctx, titulo),
+          builder: (ctx, titulo, _) => appBarIron( titulo),
         ),
       ),
       body: ListView(

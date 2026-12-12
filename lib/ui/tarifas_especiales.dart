@@ -116,7 +116,7 @@ class _TarifasScreenState extends State<TarifasScreen> {
     // (candado + «Solo el dueño», cuerpoSoloDuenoAdmin).
     if (!AuthService().isOwner) {
       return Scaffold(
-        appBar: appBarIron(context, 'Tarifas'),
+        appBar: appBarIron( 'Tarifas'),
         body: const EstadoVacio(
           icono: Icons.lock_rounded,
           titulo: 'Solo el dueño',
@@ -148,7 +148,7 @@ class _TarifasScreenState extends State<TarifasScreen> {
         vencidasL: vencidasL,
         estadoPorId: estadoPorId);
     return Scaffold(
-      appBar: appBarIron(context, 'Tarifas'),
+      appBar: appBarIron( 'Tarifas'),
       body: _cargando
           ? const EstadoCargando(texto: 'Cargando tarifas…')
           : _errorCarga != null

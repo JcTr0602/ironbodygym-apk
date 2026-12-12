@@ -187,14 +187,14 @@ class _ComparativaEntrenadoresScreenState
       // FIN-07 de Argón (1.20): mismo patrón visual que
       // conciliación y diferencias para el bloqueo de rol.
       return pantallaSoloDueno(
-        appBar: appBarIron(context, 'Comparativa de entrenadores'),
+        appBar: appBarIron( 'Comparativa de entrenadores'),
         subtitulo: 'La comparativa es solo del dueño.',
       );
     }
     final n = ahoraHabana();
     final esMesActual = _mes.year == n.year && _mes.month == n.month;
     return Scaffold(
-      appBar: appBarIron(context, 'Comparativa de entrenadores'),
+      appBar: appBarIron( 'Comparativa de entrenadores'),
       body: ListView(
         padding: const EdgeInsets.all(AppEspacio.lg),
         children: [

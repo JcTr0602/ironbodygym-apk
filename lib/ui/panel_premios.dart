@@ -551,7 +551,7 @@ class _PremiosPanelScreenState extends State<PremiosPanelScreen> {
           child: Text('Solo el dueño aprueba premios.'));
       if (widget.embebida) return cuerpo;
       return Scaffold(
-          appBar: appBarIron(context, 'Premios por aprobar'),
+          appBar: appBarIron( 'Premios por aprobar'),
           body: cuerpo);
     }
     // SL-10 G13-2 (sync-una-vez): sin banda de sync en
@@ -562,7 +562,7 @@ class _PremiosPanelScreenState extends State<PremiosPanelScreen> {
     final cuerpo = _cuerpo();
     if (widget.embebida) return cuerpo;
     return Scaffold(
-      appBar: appBarIron(context, 'Premios por aprobar'),
+      appBar: appBarIron( 'Premios por aprobar'),
       body: cuerpo,
     );
   }

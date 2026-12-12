@@ -460,7 +460,6 @@ class _AuditoriaPersonaScreenState extends State<AuditoriaPersonaScreen> {
       appBar: widget.embebida
           ? null
           : appBarIron(
-        context,
         'Auditoría por persona',
         acciones: [
           IconButton(

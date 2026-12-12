@@ -72,7 +72,7 @@ class CentroControlScreen extends StatelessWidget {
     // el salto (índice, lupa o un enlace futuro).
     if (!AuthService().isOwner) {
       return Scaffold(
-        appBar: appBarIron(context, 'Centro de control'),
+        appBar: appBarIron( 'Centro de control'),
         body: const Center(
             child: Text('Solo el dueño ve el centro de control.')),
       );

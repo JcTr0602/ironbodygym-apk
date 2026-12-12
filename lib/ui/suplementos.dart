@@ -565,7 +565,6 @@ class _SuplementosScreenState extends State<SuplementosScreen> {
       appBar: widget.embebida
           ? null
           : appBarIron(
-        context,
         'Suplementos',
         acciones: [
           // v1.3.4 (C5): "+ Nuevo" compacto en la cabecera (solo dueño).
@@ -3192,7 +3191,6 @@ class _EditarSuplementoScreenState
       },
       child: Scaffold(
       appBar: appBarIron(
-        context,
         _editando ? 'Editar suplemento' : _duplicando ? 'Duplicar suplemento' : 'Nuevo suplemento',
       ),
       body: ListView(

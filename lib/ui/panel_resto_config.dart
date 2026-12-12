@@ -300,7 +300,7 @@ class _AjustesGymScreenState extends State<AjustesGymScreen> {
   Widget build(BuildContext context) {
     if (!AuthService().isOwner) {
       return Scaffold(
-          appBar: appBarIron(context, 'Ajustes del gym'),
+          appBar: appBarIron( 'Ajustes del gym'),
           body: const Center(
               child: Padding(padding: EdgeInsets.all(AppEspacio.lg), child: Text('Solo el dueño puede ver esta pantalla.', textAlign: TextAlign.center))));
     }
@@ -325,7 +325,7 @@ class _AjustesGymScreenState extends State<AjustesGymScreen> {
         }
       },
       child: Scaffold(
-      appBar: appBarIron(context, 'Ajustes del gym'),
+      appBar: appBarIron( 'Ajustes del gym'),
       body: _cargando
           ? const EstadoCargando(texto: 'Cargando ajustes…')
           : _errorCarga
@@ -626,7 +626,7 @@ class _RegistroMensualScreenState extends State<RegistroMensualScreen> {
   Widget build(BuildContext context) {
     if (!AuthService().isOwner) {
       return Scaffold(
-          appBar: appBarIron(context, 'Registro mensual'),
+          appBar: appBarIron( 'Registro mensual'),
           body: const Center(
               child: Padding(padding: EdgeInsets.all(AppEspacio.lg), child: Text('Solo el dueño puede ver esta pantalla.', textAlign: TextAlign.center))));
     }
@@ -635,7 +635,7 @@ class _RegistroMensualScreenState extends State<RegistroMensualScreen> {
         ? ''
         : resumenMensualMarkdown(mes: _mes, ingresos: r, pagaron: _pagaron);
     return Scaffold(
-      appBar: appBarIron(context, 'Registro mensual'),
+      appBar: appBarIron( 'Registro mensual'),
       body: _cargando
           ? const EstadoCargando(texto: 'Cargando registro mensual…')
           : _errorCarga != null
@@ -1136,12 +1136,12 @@ class _CopiaSeguridadScreenState extends State<CopiaSeguridadScreen> {
   Widget build(BuildContext context) {
     if (!AuthService().isOwner) {
       return Scaffold(
-          appBar: appBarIron(context, 'Copia de seguridad'),
+          appBar: appBarIron( 'Copia de seguridad'),
           body: const Center(
               child: Padding(padding: EdgeInsets.all(AppEspacio.lg), child: Text('Solo el dueño puede ver esta pantalla.', textAlign: TextAlign.center))));
     }
     return Scaffold(
-      appBar: appBarIron(context, 'Copia de seguridad'),
+      appBar: appBarIron( 'Copia de seguridad'),
       body: ListView(
         padding: const EdgeInsets.all(AppEspacio.lg),
         children: [

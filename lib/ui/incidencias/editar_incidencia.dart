@@ -491,8 +491,7 @@ class _EditarIncidenciaScreenState extends State<EditarIncidenciaScreen> {
     final editando = widget.existente != null;
     return Scaffold(
       appBar: appBarIron(
-        context,
-        editando ? 'Editar incidencia' : 'Nueva incidencia',
+                editando ? 'Editar incidencia' : 'Nueva incidencia',
       ),
       body: Form(
         key: _formKey,

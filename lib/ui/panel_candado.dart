@@ -823,13 +823,13 @@ class _PanelCandadoScreenState extends State<PanelCandadoScreen> {
         alcance: _alcance, rol: _rol, personaTipo: _personaTipo);
     if (!AuthService().isOwner) {
       return Scaffold(
-        appBar: appBarIron(context, 'Candado de acceso'),
+        appBar: appBarIron( 'Candado de acceso'),
         body: const Center(
             child: Text('Solo el dueño puede gestionar el candado.')),
       );
     }
     return Scaffold(
-      appBar: appBarIron(context, 'Candado de acceso'),
+      appBar: appBarIron( 'Candado de acceso'),
       body: _cargando
           ? const EstadoCargando(texto: 'Cargando candados…')
           : _falloCarga

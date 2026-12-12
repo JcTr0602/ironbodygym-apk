@@ -144,7 +144,8 @@ class ConBarraAccionFija extends StatelessWidget {
   Widget build(BuildContext context) {
     return Padding(
       padding:
-          EdgeInsets.only(bottom: MediaQuery.of(context).viewInsets.bottom),
+          // 1.49 (A7e-06): solo el aspecto viewInsets.
+          EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
       child: Column(
         children: [
           Expanded(child: cuerpo),
@@ -777,13 +778,28 @@ class AvatarPersona extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // 1.49 (A7e-02): la foto se decodifica a la medida
+    // del avatar (40/56 dp × densidad) — el provider ya
+    // no pasa tal cual a CircleAvatar, que decodificaba
+    // a resolución completa. Los llamadores que ya
+    // entregan la foto acotada (providerFotoAcotada)
+    // conservan su cota si es menor.
+    final fotoAcotada = foto == null
+        ? null
+        : ResizeImage(foto!,
+            width:
+                (_diametro * MediaQuery.devicePixelRatioOf(context))
+                    .round(),
+            height:
+                (_diametro * MediaQuery.devicePixelRatioOf(context))
+                    .round());
     final avatar = Semantics(
       label: nombre,
       image: true,
       child: CircleAvatar(
         radius: _diametro / 2,
         backgroundColor: AppColores.grafitoTactico,
-        backgroundImage: foto,
+        backgroundImage: fotoAcotada,
         child: foto == null
             ? Text(
                 inicialesPersona(nombre),

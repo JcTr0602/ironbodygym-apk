@@ -1198,7 +1198,6 @@ class _DetalleSuplementoScreenState
       // la de su sección — antes esta ficha armaba una
       // AppBar directa, la única de Suplementos.
       appBar: appBarIron(
-        context,
         nombre,
         acciones: [
           IconButton(

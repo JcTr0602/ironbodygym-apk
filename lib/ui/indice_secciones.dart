@@ -188,9 +188,6 @@ class PuertaTodasSecciones extends StatelessWidget {
     // que el índice pinta — la misma derivación en los dos
     // sitios, no ids en crudo contra ids resueltos.
     final resueltos = gruposResueltosIndice();
-    final conteoPorTitulo = {
-      for (final g in resueltos) g.titulo: g.funciones.length
-    };
     final total = resueltos.fold<int>(
         0, (suma, g) => suma + g.funciones.length);
     return Tarjeta(
@@ -223,7 +220,13 @@ class PuertaTodasSecciones extends StatelessWidget {
           const SizedBox(height: AppEspacio.sm),
           const Divider(height: 1),
           const SizedBox(height: AppEspacio.sm),
-          for (final g in gruposIndiceSecciones)
+          // 1.49 (A7f-04): se renderizan los grupos
+          // RESUELTOS, con su conteo directo — antes se
+          // iteraban los grupos CRUDOS y se unían por el
+          // título con los resueltos: renombrar un grupo
+          // en un solo sitio dejaba su conteo a 0 en
+          // silencio.
+          for (final g in resueltos)
             Padding(
               padding: const EdgeInsets.symmetric(vertical: 2),
               child: Row(
@@ -234,7 +237,7 @@ class PuertaTodasSecciones extends StatelessWidget {
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis),
                   ),
-                  Text('${conteoPorTitulo[g.titulo] ?? 0}',
+                  Text('${g.funciones.length}',
                       style: AppTexto.secundario.copyWith(
                         fontWeight: FontWeight.w700,
                       )),
@@ -369,7 +372,7 @@ class _IndiceSeccionesScreenState
     // depende solo de que la puerta monte con esDueno.
     if (!AuthService().isOwner) {
       return Scaffold(
-        appBar: appBarIron(context, 'Todas las secciones'),
+        appBar: appBarIron( 'Todas las secciones'),
         body: const EstadoVacio(
           icono: Icons.lock_rounded,
           titulo: 'Solo el dueño',
@@ -379,16 +382,27 @@ class _IndiceSeccionesScreenState
     }
     final grupos = gruposResueltosIndice();
     return Scaffold(
-      appBar: appBarIron(context, 'Todas las secciones'),
-      body: ListView(
+      appBar: appBarIron( 'Todas las secciones'),
+      // 1.49 (A7f-01): la lista es builder por GRUPO —
+      // antes ListView(children) construía las ~72 filas
+      // de todos los grupos en cada build/pliegue aunque
+      // estuvieran fuera de pantalla; ahora cada grupo
+      // (cabecera + su tarjeta) se construye al entrar.
+      body: ListView.builder(
         padding: const EdgeInsets.all(AppEspacio.lg),
-        children: [
-          const Text(
-            'Todo lo que puedes consultar del negocio, '
-            'en un solo lugar.',
-            style: AppTexto.secundario,
-          ),
-          for (var gi = 0; gi < grupos.length; gi++) ...[
+        itemCount: grupos.length + 1,
+        itemBuilder: (context, indice) {
+          if (indice == 0) {
+            return const Text(
+              'Todo lo que puedes consultar del negocio, '
+              'en un solo lugar.',
+              style: AppTexto.secundario,
+            );
+          }
+          final gi = indice - 1;
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
             // La cabecera del grupo: en los grupos 2..n es
             // también su pliegue (chevron + toque).
             InkWell(
@@ -496,8 +510,9 @@ class _IndiceSeccionesScreenState
                 ),
               ),
             const SizedBox(height: AppEspacio.sm),
-          ],
-        ],
+            ],
+          );
+        },
       ),
     );
   }

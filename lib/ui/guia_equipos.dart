@@ -308,13 +308,13 @@ class _GuiaEquiposScreenState extends State<GuiaEquiposScreen> {
   Widget build(BuildContext context) {
     if (!AuthService().isOwner) {
       return Scaffold(
-        appBar: appBarIron(context, 'Equipamiento'),
+        appBar: appBarIron( 'Equipamiento'),
         body: const Center(
             child: Text('Solo el dueño administra la Biblioteca.')),
       );
     }
     return Scaffold(
-      appBar: appBarIron(context, 'Equipamiento'),
+      appBar: appBarIron( 'Equipamiento'),
       // (1.36 H-B4 136-947) sin FAB mientras carga o con
       // error: crear sobre una lista no leída duplicaría.
       floatingActionButton: (_cargando || _falloCarga != null)

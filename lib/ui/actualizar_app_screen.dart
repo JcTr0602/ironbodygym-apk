@@ -688,7 +688,7 @@ class _ActualizarAppScreenState extends State<ActualizarAppScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: appBarIron(context, 'Actualización de la app'),
+      appBar: appBarIron( 'Actualización de la app'),
       body: SafeArea(
         child: ListView(
           padding: const EdgeInsets.all(AppEspacio.lg),

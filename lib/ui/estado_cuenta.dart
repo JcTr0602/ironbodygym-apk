@@ -225,7 +225,7 @@ class _EstadoCuentaScreenState extends State<EstadoCuentaScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: appBarIron(context, 'Estado de cuenta'),
+      appBar: appBarIron( 'Estado de cuenta'),
       body: _cargando
           ? const EstadoCargando()
           : _falloCarga != null && _cliente == null

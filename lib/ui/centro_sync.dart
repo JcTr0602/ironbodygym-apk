@@ -553,7 +553,7 @@ class _CentroSyncScreenState extends State<CentroSyncScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: appBarIron(context, 'Centro de sincronización'),
+      appBar: appBarIron( 'Centro de sincronización'),
       body: _cargando
           ? const Padding(
               padding: EdgeInsets.all(AppEspacio.lg),
@@ -1173,7 +1173,7 @@ class _DetalleCorridaSyncScreenState extends State<DetalleCorridaSyncScreen> {
                   ),
     ];
     return Scaffold(
-      appBar: appBarIron(context, 'Detalle de la corrida'),
+      appBar: appBarIron( 'Detalle de la corrida'),
       body: _cargando
           ? const Padding(
               padding: EdgeInsets.all(AppEspacio.lg),

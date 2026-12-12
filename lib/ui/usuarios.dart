@@ -624,7 +624,7 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
     // propio guard (puedeEjecutarAccionesUsuarios).
     if (!AuthService().isOwner) {
       return Scaffold(
-        appBar: appBarIron(context, 'Usuarios APK'),
+        appBar: appBarIron( 'Usuarios APK'),
         // 1.36 H-B3 (136-852): la guarda se pinta con la
         // primitiva de vacío con candado, no un texto suelto.
         body: const EstadoVacio(
@@ -635,7 +635,6 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
     }
     return Scaffold(
       appBar: appBarIron(
-        context,
         'Usuarios APK',
         acciones: [
           // 1.36 H-B3 (136-852): el refresco muestra su

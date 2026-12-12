@@ -1211,7 +1211,7 @@ class _PagoScreenState extends State<PagoScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: appBarIron(context, 'Agregar pago'),
+      appBar: appBarIron( 'Agregar pago'),
       body: Column(
         children: [
           // UI136-02: sin SyncBanner propio — el estado de sync

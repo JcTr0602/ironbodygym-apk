@@ -366,7 +366,7 @@ class _SaludSyncScreenState extends State<SaludSyncScreen> {
   Widget build(BuildContext context) {
     if (!AuthService().isOwner) {
       return Scaffold(
-          appBar: appBarIron(context, 'Salud de la sincronización'),
+          appBar: appBarIron( 'Salud de la sincronización'),
           // (1.36 H-B4 136-898) aviso de la casa, con motivo.
           body: const EstadoVacio(
             icono: Icons.health_and_safety_rounded,
@@ -378,7 +378,7 @@ class _SaludSyncScreenState extends State<SaludSyncScreen> {
     }
     final d = _datos;
     return Scaffold(
-      appBar: appBarIron(context, 'Salud de la sincronización'),
+      appBar: appBarIron( 'Salud de la sincronización'),
       body: _cargando
           ? const EstadoCargando(texto: 'Leyendo la salud del sync…')
           : (_errorCarga && d == null) || d == null

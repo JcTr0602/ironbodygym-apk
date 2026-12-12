@@ -1399,7 +1399,7 @@ class _MiTurnoScreenState extends State<MiTurnoScreen> {
     // admin que no es el dueño veía la vista del dueño).
     final esDueno = _auth.isOwner;
     return Scaffold(
-      appBar: appBarIron(context, esDueno ? 'Mis cobros' : 'Mi turno'),
+      appBar: appBarIron( esDueno ? 'Mis cobros' : 'Mi turno'),
       // SL-11 (G12-2): cierre en posición fija y alcanzable
       // sin scroll (solo entrenador, con la carga ya asentada
       // y sin error: cerrar exige los datos reales del día).

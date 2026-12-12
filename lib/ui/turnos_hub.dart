@@ -24,7 +24,7 @@ class TurnosHubScreen extends StatelessWidget {
     // aunque se llegue al hub por cualquier ruta.
     if (!AuthService().isOwner) {
       return Scaffold(
-        appBar: appBarIron(context, 'Horario y turnos'),
+        appBar: appBarIron( 'Horario y turnos'),
         // 1.36 H-B1 (136-342): el gate se pinta con el
         // estado vacío de la casa, no un Text centrado.
         body: const EstadoVacio(
@@ -35,7 +35,7 @@ class TurnosHubScreen extends StatelessWidget {
       );
     }
     return Scaffold(
-      appBar: appBarIron(context, 'Horario y turnos'),
+      appBar: appBarIron( 'Horario y turnos'),
       body: ListView(
         padding: const EdgeInsets.all(AppEspacio.lg),
         children: [

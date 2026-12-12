@@ -210,7 +210,7 @@ class _RepararSyncScreenState extends State<RepararSyncScreen> {
     // disparaba desde el banner de error, sin puerta.
     if (!AuthService().isOwner) {
       return Scaffold(
-          appBar: appBarIron(context, 'Reparar sincronización'),
+          appBar: appBarIron( 'Reparar sincronización'),
           body: const EstadoVacio(
             icono: Icons.build_rounded,
             titulo: 'Solo el dueño',
@@ -220,7 +220,7 @@ class _RepararSyncScreenState extends State<RepararSyncScreen> {
           ));
     }
     return Scaffold(
-      appBar: appBarIron(context, 'Reparar sincronización'),
+      appBar: appBarIron( 'Reparar sincronización'),
       body: _cargando
           ? const EstadoCargando(texto: 'Revisando la sincronización…')
           : ListView(

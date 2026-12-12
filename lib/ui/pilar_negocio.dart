@@ -73,6 +73,53 @@ import 'tarifas_especiales.dart';
 import 'turnos_hub.dart';
 import 'usuarios.dart';
 
+/// 1.49 (A7c-10): LA fila-destino del pilar — Padding +
+/// Tarjeta + insignia + título (+ detalle) + chevron —
+/// en un solo constructor: _filaEnlaces, _listaDestinos
+/// y el _enlace de Caja la copiaban cada uno por su
+/// cuenta dentro del mismo archivo. [chevronTenue] es
+/// la única diferencia de pintura entre las copias
+/// (los enlaces simples lo llevan atenuado).
+Widget filaDestinoPilar(
+  BuildContext context,
+  String titulo,
+  IconData icono,
+  VoidCallback accion, {
+  String? detalle,
+  bool chevronTenue = false,
+}) {
+  return Padding(
+    padding: const EdgeInsets.only(bottom: AppEspacio.sm),
+    child: Tarjeta(
+      onTap: accion,
+      child: Row(
+        children: [
+          IconoModuloBadge.naranja(icono),
+          const SizedBox(width: AppEspacio.md),
+          Expanded(
+            child: detalle == null
+                ? Text(titulo, style: AppTexto.cuerpo)
+                : Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(titulo, style: AppTexto.cuerpo),
+                      Text(detalle,
+                          style: AppTexto.metadato.copyWith(
+                              color:
+                                  AppColores.textoSecundario(context))),
+                    ],
+                  ),
+          ),
+          Icon(Icons.chevron_right_rounded,
+              color: chevronTenue
+                  ? AppColores.textoSecundario(context)
+                  : null),
+        ],
+      ),
+    ),
+  );
+}
+
 class PilarNegocio extends StatefulWidget {
   final bool esDueno;
 
@@ -290,26 +337,8 @@ class _PilarNegocioState extends State<PilarNegocio> {
       child: Column(
         children: [
           for (final (titulo, icono, accion) in enlaces)
-            Padding(
-              padding:
-                  const EdgeInsets.only(bottom: AppEspacio.sm),
-              child: Tarjeta(
-                onTap: accion,
-                child: Row(
-                  children: [
-                    IconoModuloBadge.naranja(icono),
-                    const SizedBox(width: AppEspacio.md),
-                    Expanded(
-                      child:
-                          Text(titulo, style: AppTexto.cuerpo),
-                    ),
-                    Icon(Icons.chevron_right_rounded,
-                        color:
-                            AppColores.textoSecundario(context)),
-                  ],
-                ),
-              ),
-            ),
+            filaDestinoPilar(context, titulo, icono, accion,
+                chevronTenue: true),
         ],
       ),
     );
@@ -320,36 +349,14 @@ class _PilarNegocioState extends State<PilarNegocio> {
     return ListView(
       padding: const EdgeInsets.all(AppEspacio.lg),
       children: [
+        // 1.33 (diseño): fila-destino del pilar en chip de
+        // marca — este constructor compartido pinta Equipo,
+        // App y Reglas y Mis Turnos: la corrección cascada
+        // a sus 19 destinos (la fila vive en
+        // filaDestinoPilar desde A7c-10).
         for (final (titulo, detalle, icono, accion) in destinos)
-          Padding(
-            padding: const EdgeInsets.only(bottom: AppEspacio.sm),
-            child: Tarjeta(
-              onTap: accion,
-              child: Row(
-                children: [
-                  // 1.33 (diseño): fila-destino del pilar en
-                  // chip de marca — este constructor compartido
-                  // pinta Equipo, App y Reglas y Mis Turnos:
-                  // la corrección cascada a sus 19 destinos.
-                  IconoModuloBadge.naranja(icono),
-                  const SizedBox(width: AppEspacio.md),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(titulo, style: AppTexto.cuerpo),
-                        Text(detalle,
-                            style: AppTexto.metadato.copyWith(
-                                color:
-                                    AppColores.textoSecundario(context))),
-                      ],
-                    ),
-                  ),
-                  const Icon(Icons.chevron_right_rounded),
-                ],
-              ),
-            ),
-          ),
+          filaDestinoPilar(context, titulo, icono, accion,
+              detalle: detalle),
         // Pie de cierre del Pilar 4 (1.32, Oleada 2 F1 —
         // desviación 8 de Argón; decisión de Jc: SÍ al
         // copyright): versión de compilación, acceso a
@@ -445,20 +452,15 @@ class _PilarNegocioState extends State<PilarNegocio> {
           ),
         ),
         Expanded(
-          child: FundidoAlCambiar(
-            indice: tabs.indexWhere((t) => t.id == _tab),
-            child: IndexedStack(
-              index: tabs.indexWhere((t) => t.id == _tab),
-              children: [
-                for (final t in tabs)
-                  if (_visitados.contains(t.id))
-                    KeyedSubtree(
-                        key: ValueKey('pilar-negocio-${t.id}'),
-                        child: _vistaDe(t.id))
-                  else
-                    const SizedBox.shrink(),
-              ],
-            ),
+          // 1.49 (A7c-09): la pila compartida de
+          // primitivas (el indexWhere sobre las pestañas
+          // es el indexOf de sus ids).
+          child: PilaVisitados(
+            ids: [for (final t in tabs) t.id],
+            actual: _tab,
+            visitados: _visitados,
+            prefijoKey: 'pilar-negocio',
+            builder: _vistaDe,
           ),
         ),
       ],
@@ -531,6 +533,12 @@ class _TabCajaState extends State<_TabCaja> {
   // anti-doble-toque de la puerta de recogida de la
   // pestaña (el patrón de las demás puertas de dinero).
   bool _recogidaEnCurso = false;
+  // 1.49 (A7c-17): candado de reentrada de «Liquidar
+  // Arqueo» — el mismo patrón que la recogida de este
+  // archivo ya tenía: sin él, un doble toque (o un toque
+  // mientras la hoja tardaba en montar) abría la hoja de
+  // arqueo dos veces sobre el mismo pendiente.
+  bool _liquidando = false;
 
   @override
   void initState() {
@@ -580,7 +588,28 @@ class _TabCajaState extends State<_TabCaja> {
   Future<_FotoTabCaja> _cargarFoto() async {
     final previa = _fuente.estado.valor;
     final fallos = <String, Object>{};
-    final lista = await entrenadoresConPendiente();
+    // 1.49 (A7c-07): las tres lecturas raíz NACEN a la
+    // vez y se esperan en su punto de uso — antes iban
+    // en serie (pendientes → sin aplicar CUP → sin
+    // aplicar USD). Cada «sin aplicar» viaja con su
+    // error propio, como su try/catch de siempre.
+    Future<(Map<int, double>?, Object?)> leerSinAplicar(
+        bool esUsd) async {
+      try {
+        return (
+          await recogidoSinAplicarPorEntrenador(
+              moneda: esUsd ? 'USD' : 'CUP'),
+          null
+        );
+      } catch (e) {
+        return (null, e);
+      }
+    }
+
+    final fLista = entrenadoresConPendiente();
+    final fSinCup = leerSinAplicar(false);
+    final fSinUsd = leerSinAplicar(true);
+    final lista = await fLista;
     // ARGON-USD-APP 2.1: la exclusión es POR MONEDA.
     // La regla nació monomoneda (exceso > 0 ⟺
     // pendiente 0 en LA MISMA moneda); con dos
@@ -602,18 +631,11 @@ class _TabCajaState extends State<_TabCaja> {
     // ARGON-138 P3-A1: el exceso «recogido sin aplicar» de
     // quien NO está en la lista (pendiente 0): la anticipada
     // registrada se sigue viendo.
-    Map<int, double>? mapaSinAplicar;
-    try {
-      mapaSinAplicar = await recogidoSinAplicarPorEntrenador();
-    } catch (e) {
-      fallos['sinAplicar'] = e;
-    }
-    Map<int, double>? mapaSinAplicarUsd;
-    try {
-      mapaSinAplicarUsd =
-          await recogidoSinAplicarPorEntrenador(moneda: 'USD');
-    } catch (e) {
-      fallos['sinAplicarUsd'] = e;
+    final (mapaSinAplicar, errorSinCup) = await fSinCup;
+    if (errorSinCup != null) fallos['sinAplicar'] = errorSinCup;
+    final (mapaSinAplicarUsd, errorSinUsd) = await fSinUsd;
+    if (errorSinUsd != null) {
+      fallos['sinAplicarUsd'] = errorSinUsd;
     }
     // Sección leída bien: su lista nace vacía y se rellena
     // abajo si hay excesos. Sección en fallo: conserva la
@@ -637,29 +659,27 @@ class _TabCajaState extends State<_TabCaja> {
     if (tidsExceso.isNotEmpty || tidsExcesoUsd.isNotEmpty) {
       try {
         final canon = await nombresCanonEntrenadores();
+        // 1.49 (A7c-11): la lista de excesos de UNA moneda
+        // sale de un solo constructor — CUP y USD copiaban
+        // el patrón mapa-o-previa con el nombre de
+        // respaldo; la lógica de dinero ya no vive dos
+        // veces por moneda.
+        List<({int telegramId, String nombre, double monto})>
+            excesosDe(Map<int, double> mapa, List<int> tids) => [
+                  for (final t in tids)
+                    (
+                      telegramId: t,
+                      nombre: (canon[t] ?? '').trim().isEmpty
+                          ? 'Entrenador'
+                          : (canon[t] ?? '').trim(),
+                      monto: mapa[t]!,
+                    ),
+                ];
         if (mapaSinAplicar != null) {
-          excesos = [
-            for (final t in tidsExceso)
-              (
-                telegramId: t,
-                nombre: (canon[t] ?? '').trim().isEmpty
-                    ? 'Entrenador'
-                    : (canon[t] ?? '').trim(),
-                monto: mapaSinAplicar[t]!,
-              ),
-          ];
+          excesos = excesosDe(mapaSinAplicar, tidsExceso);
         }
         if (mapaSinAplicarUsd != null) {
-          excesosUsd = [
-            for (final t in tidsExcesoUsd)
-              (
-                telegramId: t,
-                nombre: (canon[t] ?? '').trim().isEmpty
-                    ? 'Entrenador'
-                    : (canon[t] ?? '').trim(),
-                monto: mapaSinAplicarUsd[t]!,
-              ),
-          ];
+          excesosUsd = excesosDe(mapaSinAplicarUsd, tidsExcesoUsd);
         }
       } catch (e) {
         // Los nombres son de la sección «sin aplicar»: su
@@ -684,6 +704,16 @@ class _TabCajaState extends State<_TabCaja> {
   }
 
   Future<void> _liquidar(Map<String, dynamic> e) async {
+    if (_liquidando) return;
+    _liquidando = true;
+    try {
+      await _liquidarReal(e);
+    } finally {
+      _liquidando = false;
+    }
+  }
+
+  Future<void> _liquidarReal(Map<String, dynamic> e) async {
     final tid = (e['telegram_id'] as num?)?.toInt();
     // 1.36 H-B1 (136-339): sin telegram_id no hay silencio —
     // se dice por qué no se puede liquidar.
@@ -870,7 +900,8 @@ class _TabCajaState extends State<_TabCaja> {
                             'liquidar-arqueo-${e['telegram_id']}'),
                         // 1.36 H-B1 (136-339): sin telegram_id
                         // el botón nace deshabilitado.
-                        onPressed: e['telegram_id'] == null
+                        onPressed: e['telegram_id'] == null ||
+                                _liquidando
                             ? null
                             : () => _liquidar(e),
                         icon: const Icon(
@@ -936,9 +967,15 @@ class _TabCajaState extends State<_TabCaja> {
           // importes, no dos veces separado por moneda; y
           // la etiqueta no repite el encabezado de la
           // sección: el importe manda solo.
-          for (final nombre in <String>{
-            for (final x in _sinAplicar) x.nombre,
-            for (final x in _sinAplicarUsd) x.nombre,
+          // 1.49 (A7c-18): la tarjeta se agrupa por
+          // telegramId, NO por nombre: dos entrenadores
+          // homónimos —o dos con el respaldo «Entrenador»—
+          // salían fusionados en una tarjeta con los
+          // importes concatenados. El nombre pintado es el
+          // del primer record de ESE id.
+          for (final tid in <int>{
+            for (final x in _sinAplicar) x.telegramId,
+            for (final x in _sinAplicarUsd) x.telegramId,
           })
             Padding(
               padding: const EdgeInsets.only(bottom: AppEspacio.sm),
@@ -946,15 +983,23 @@ class _TabCajaState extends State<_TabCaja> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(nombre, style: AppTexto.subtitulo),
+                    Text(
+                        _sinAplicar
+                            .where((x) => x.telegramId == tid)
+                            .map((x) => x.nombre)
+                            .followedBy(_sinAplicarUsd
+                                .where((x) => x.telegramId == tid)
+                                .map((x) => x.nombre))
+                            .first,
+                        style: AppTexto.subtitulo),
                     const SizedBox(height: AppEspacio.xs),
                     Text(
                       [
                         for (final x in _sinAplicar)
-                          if (x.nombre == nombre)
+                          if (x.telegramId == tid)
                             '${fmtMonto(x.monto)} CUP',
                         for (final x in _sinAplicarUsd)
-                          if (x.nombre == nombre)
+                          if (x.telegramId == tid)
                             '${fmtMonto(x.monto)} USD',
                       ].join(' · '),
                       style:
@@ -977,7 +1022,13 @@ class _TabCajaState extends State<_TabCaja> {
             'Ver en Pendiente a recoger',
             'La lista completa de lo pendiente por entrenador',
             Icons.list_alt_rounded,
-            () => widget.onIr(const PendienteScreen()),
+            // 1.49 (A7c-21): por _irYRefrescar, como los
+            // demás enlaces de esta pestaña: con onIr a
+            // secas, tras recoger en «Pendiente a recoger»
+            // la foto de Caja volvía vieja (sin el
+            // incremento de _refrescoCaja de
+            // alVolverDePantalla).
+            () => _irYRefrescar(const PendienteScreen()),
           ),
         ],
         const SizedBox(height: AppEspacio.md),
@@ -1007,33 +1058,12 @@ class _TabCajaState extends State<_TabCaja> {
 
   Widget _enlace(
       String titulo, String detalle, IconData icono, VoidCallback accion) {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: AppEspacio.sm),
-      child: Tarjeta(
-        onTap: accion,
-        child: Row(
-          children: [
-            // 1.33 (diseño): los enlaces de «Caja y Arqueo»
-            // (Arqueo, Historial, Diferencias, Conciliación,
-            // Gastos) en el mismo chip de marca que el resto
-            // de filas-destino del pilar.
-            IconoModuloBadge.naranja(icono),
-            const SizedBox(width: AppEspacio.md),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(titulo, style: AppTexto.cuerpo),
-                  Text(detalle,
-                      style: AppTexto.metadato.copyWith(
-                          color: AppColores.textoSecundario(context))),
-                ],
-              ),
-            ),
-            const Icon(Icons.chevron_right_rounded),
-          ],
-        ),
-      ),
-    );
+    // 1.33 (diseño): los enlaces de «Caja y Arqueo»
+    // (Arqueo, Historial, Diferencias, Conciliación,
+    // Gastos) en el mismo chip de marca que el resto de
+    // filas-destino del pilar — la fila compartida
+    // filaDestinoPilar (A7c-10).
+    return filaDestinoPilar(context, titulo, icono, accion,
+        detalle: detalle);
   }
 }

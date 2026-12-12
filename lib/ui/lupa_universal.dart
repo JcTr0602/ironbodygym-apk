@@ -618,7 +618,7 @@ class _LupaUniversalScreenState extends State<LupaUniversalScreen> {
     return Scaffold(
       // 1.35 (UI-05): la cabecera de la casa, no un AppBar
       // crudo.
-      appBar: appBarIron(context, 'Buscar en el gym'),
+      appBar: appBarIron( 'Buscar en el gym'),
       body: Column(
         children: [
           Padding(

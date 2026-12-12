@@ -26,7 +26,10 @@ import 'diseno.dart';
 /// Cuánto se queda la marca tras el primer frame antes de
 /// fundirse. Es pausa de LECTURA sobre la carga existente,
 /// no una espera añadida: la pantalla de debajo ya es la
-/// real y recibe los toques desde el primer instante.
+/// real — pero NO recibe los toques mientras la marca
+/// está en pantalla: la capa los absorbe (AbsorbPointer,
+/// F2F-09: lo visible es lo tocable) durante la marca y
+/// el fundido.
 const duracionMarcaArranque = Duration(milliseconds: 450);
 
 class EnvoltorioArranqueMarca extends StatefulWidget {
@@ -90,7 +93,11 @@ class _EnvoltorioArranqueMarcaState
                   }
                 });
               },
-              child: const MarcaArranque(),
+              // 1.49 (A7f-02): la capa de marca va
+              // aislada en su propia capa de repintado
+              // durante el fundido: el fundido no
+              // repinta la pantalla de debajo.
+              child: const RepaintBoundary(child: MarcaArranque()),
             ),
           ),
         ),
@@ -140,6 +147,15 @@ class MarcaArranque extends StatelessWidget {
                   child: Image.asset('assets/logo.jpg',
                       height: 156,
                       width: 156,
+                      // 1.49 (A7f-02): decodificar a la
+                      // medida pintada (156 × densidad),
+                      // no a la resolución intrínseca.
+                      cacheWidth: (156 *
+                              MediaQuery.devicePixelRatioOf(context))
+                          .round(),
+                      cacheHeight: (156 *
+                              MediaQuery.devicePixelRatioOf(context))
+                          .round(),
                       // 1.39 (G14-06): contain, como en el
                       // login — cover recortaba el wordmark
                       // por los lados («RON BODY GYM»).

@@ -51,7 +51,7 @@ class ServiciosHistorialScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: appBarIron(context, 'Historial de Servicios'),
+      appBar: appBarIron( 'Historial de Servicios'),
       body: ServiciosHistorialCuerpo(
         esDueno: esDueno,
         miTid: miTid,

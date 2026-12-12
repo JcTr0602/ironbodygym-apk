@@ -777,7 +777,7 @@ class _BuscadorPanelScreenState extends State<BuscadorPanelScreen> {
   Widget build(BuildContext context) {
     if (!_soyDueno) {
       return Scaffold(
-        appBar: appBarIron(context, 'Buscar en el Panel'),
+        appBar: appBarIron( 'Buscar en el Panel'),
         // 136-577: vacío con candado de la casa, no texto suelto.
         body: const EstadoVacio(
           icono: Icons.lock_rounded,
@@ -795,7 +795,7 @@ class _BuscadorPanelScreenState extends State<BuscadorPanelScreen> {
     final clientesRes = buscarClientesPanel(_consulta, _clientes);
     final recientes = recientesPanel(_recientesIds);
     return Scaffold(
-      appBar: appBarIron(context, 'Buscar en el Panel'),
+      appBar: appBarIron( 'Buscar en el Panel'),
       body: Column(
         children: [
           Padding(

@@ -208,7 +208,6 @@ class _DetalleIncidenciaScreenState extends State<DetalleIncidenciaScreen> {
     final inc = _inc;
     return Scaffold(
       appBar: appBarIron(
-        context,
         inc?.descripcion ?? 'Incidencia',
         acciones: [
           if (inc != null)

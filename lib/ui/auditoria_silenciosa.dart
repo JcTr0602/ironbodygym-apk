@@ -656,7 +656,7 @@ class _AuditoriaSilenciosaScreenState
       return Scaffold(
         appBar: widget.embebida
             ? null
-            : appBarIron(context, 'Auditoría'),
+            : appBarIron( 'Auditoría'),
         body: const Center(
           child: Text('Solo el dueño puede ver la auditoría.'),
         ),
@@ -683,7 +683,6 @@ class _AuditoriaSilenciosaScreenState
       appBar: widget.embebida
           ? null
           : appBarIron(
-        context,
         'Auditoría silenciosa',
         acciones: [
           IconButton(

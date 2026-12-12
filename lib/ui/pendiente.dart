@@ -1394,7 +1394,6 @@ class _PendienteScreenState extends State<PendienteScreen> {
       appBar: widget.embebida
           ? null
           : appBarIron(
-              context,
               _esDueno ? 'Pendiente a recoger' : 'Pendiente a entregar',
             ),
       body: Column(

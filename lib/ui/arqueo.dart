@@ -411,14 +411,13 @@ class _ArqueoScreenState extends State<ArqueoScreen> {
   Widget build(BuildContext context) {
     if (!AuthService().isOwner) {
       return Scaffold(
-        appBar: appBarIron(context, 'Arqueo del día'),
+        appBar: appBarIron( 'Arqueo del día'),
         body: const Center(
             child: Text('Solo el dueño puede ver el arqueo de caja.')),
       );
     }
     return Scaffold(
       appBar: appBarIron(
-        context,
         'Arqueo del día',
         acciones: [
           IconButton(
@@ -1314,13 +1313,13 @@ class _DetalleArqueoScreenState extends State<DetalleArqueoScreen>
     // exigía isOwner + CAMPO-15 en el servicio).
     if (!AuthService().isOwner) {
       return Scaffold(
-        appBar: appBarIron(context, 'Arqueo · ${widget.nombre}'),
+        appBar: appBarIron( 'Arqueo · ${widget.nombre}'),
         body: const Center(
             child: Text('Solo el dueño puede ver este arqueo.')),
       );
     }
     return Scaffold(
-      appBar: appBarIron(context, 'Arqueo · ${widget.nombre}'),
+      appBar: appBarIron( 'Arqueo · ${widget.nombre}'),
       body: Column(
         children: [
           // SL-5 G07-2: sin SyncBanner propio en el detalle

@@ -27,10 +27,24 @@ import 'diseno.dart' show AppColores;
 const String lineaOficialTarjetaImagen =
     'Mensaje automático de nuestro sistema de gestión';
 
+/// 1.49 (A7f-06): el número de contacto y el wordmark,
+/// UNA sola vez — el pie volvía a escribir '58191577' a
+/// mano en sus TextSpan (si el número cambia, la imagen
+/// seguiría llevando el antiguo) y 'IRON BODY GYM' se
+/// repetía entre la cabecera y el pie.
+const String numeroContactoTarjetaImagen = '58191577';
+const String wordmarkTarjetaImagen = 'IRON BODY GYM';
+
+/// El tramo inicial de la línea de contacto (sin el
+/// número, que viaja en su propio tramo con peso).
+const String prefijoContactoTarjetaImagen =
+    'Si vas a responder, escríbenos al ';
+
 /// La línea de contacto del pie: el número al que se
-/// responde (el de Jc), visible en la imagen.
+/// responde (el de Jc), visible en la imagen. Se compone
+/// de sus tramos: una sola fuente para el número.
 const String lineaContactoTarjetaImagen =
-    'Si vas a responder, escríbenos al 58191577';
+    '$prefijoContactoTarjetaImagen$numeroContactoTarjetaImagen';
 
 /// 1.35 (UX-07): la cabecera única de las tarjetas en
 /// imagen — banda grafito con el arte del rayo y el
@@ -58,7 +72,7 @@ class CabeceraTarjetaIron extends StatelessWidget {
       child: const Row(
         children: [
           Text(
-            'IRON BODY GYM',
+            wordmarkTarjetaImagen,
             style: TextStyle(
               color: Colors.white,
               fontSize: 13,
@@ -109,7 +123,7 @@ class PieTarjetaImagen extends StatelessWidget {
       children: [
         if (conWordmark) ...[
           Text(
-            'IRON BODY GYM',
+            wordmarkTarjetaImagen,
             textAlign: TextAlign.center,
             style: TextStyle(
               color: colorPrincipal,
@@ -132,10 +146,9 @@ class PieTarjetaImagen extends StatelessWidget {
         Text.rich(
           TextSpan(
             children: [
-              const TextSpan(
-                  text: 'Si vas a responder, escríbenos al '),
+              const TextSpan(text: prefijoContactoTarjetaImagen),
               TextSpan(
-                text: '58191577',
+                text: numeroContactoTarjetaImagen,
                 style: TextStyle(
                   fontSize: 13,
                   fontWeight: FontWeight.w800,

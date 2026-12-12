@@ -478,7 +478,7 @@ class _ComunidadPanelScreenState extends State<ComunidadPanelScreen> {
     // dueño, el mismo patrón de PremiosHubScreen.
     if (!AuthService().isOwner) {
       return Scaffold(
-        appBar: appBarIron(context, 'Comunidad'),
+        appBar: appBarIron( 'Comunidad'),
         body: const Center(
             child: Text('Solo el dueño administra la comunidad.')),
       );
@@ -486,7 +486,7 @@ class _ComunidadPanelScreenState extends State<ComunidadPanelScreen> {
     return DefaultTabController(
       length: 3,
       child: Scaffold(
-        appBar: appBarIron(context, 'Comunidad'),
+        appBar: appBarIron( 'Comunidad'),
         body: Column(
           children: [
             TabBar(
@@ -1118,7 +1118,7 @@ class _VerPerfilComunidadScreenState
   Widget build(BuildContext context) {
     final p = widget.perfil;
     return Scaffold(
-      appBar: appBarIron(context, 'Así lo ven los clientes'),
+      appBar: appBarIron( 'Así lo ven los clientes'),
       body: _cargando
           ? const Center(child: CircularProgressIndicator())
           : _fallo

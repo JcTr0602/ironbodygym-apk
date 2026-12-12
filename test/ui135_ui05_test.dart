@@ -71,7 +71,7 @@ void main() {
 
   test('contrato: cabecera de la casa y fila rica', () {
     final src = File('lib/ui/lupa_universal.dart').readAsStringSync();
-    expect(src, contains("appBarIron(context, 'Buscar en el gym')"));
+    expect(src, contains("appBarIron( 'Buscar en el gym')"));
     expect(src, isNot(contains('AppBar(title:')));
     expect(src, contains('FilaCliente('));
   });

@@ -112,18 +112,34 @@ class BotonPrimario extends StatefulWidget {
   State<BotonPrimario> createState() => _BotonPrimarioState();
 }
 
-class _BotonPrimarioState extends State<BotonPrimario> {
+/// 1.49 (A7d-08): la lógica anti-doble-toque de los
+/// botones con acción asíncrona (enCurso + lanzar con
+/// try/finally) vive UNA vez en este mixin — los tres
+/// botones (Primario/Secundario/Peligro) la copiaban
+/// literalmente, y es la guarda de las acciones de
+/// dinero: un solo sitio la mantiene.
+mixin _LanzadorBotonState<T extends StatefulWidget> on State<T> {
   bool _enCurso = false;
+
+  /// La acción asíncrona del botón concreto.
+  Future<void> Function() get _accionDelBoton;
 
   Future<void> _lanzar() async {
     if (_enCurso) return;
     setState(() => _enCurso = true);
     try {
-      await widget.accion!();
+      await _accionDelBoton();
     } finally {
       if (mounted) setState(() => _enCurso = false);
     }
   }
+}
+
+class _BotonPrimarioState extends State<BotonPrimario>
+    with _LanzadorBotonState<BotonPrimario> {
+  @override
+  Future<void> Function() get _accionDelBoton => widget.accion!;
+
 
   @override
   Widget build(BuildContext context) {
@@ -538,18 +554,11 @@ class BotonSecundario extends StatefulWidget {
   State<BotonSecundario> createState() => _BotonSecundarioState();
 }
 
-class _BotonSecundarioState extends State<BotonSecundario> {
-  bool _enCurso = false;
+class _BotonSecundarioState extends State<BotonSecundario>
+    with _LanzadorBotonState<BotonSecundario> {
+  @override
+  Future<void> Function() get _accionDelBoton => widget.accion!;
 
-  Future<void> _lanzar() async {
-    if (_enCurso) return;
-    setState(() => _enCurso = true);
-    try {
-      await widget.accion!();
-    } finally {
-      if (mounted) setState(() => _enCurso = false);
-    }
-  }
 
   @override
   Widget build(BuildContext context) {
@@ -666,18 +675,11 @@ class BotonPeligro extends StatefulWidget {
   State<BotonPeligro> createState() => _BotonPeligroState();
 }
 
-class _BotonPeligroState extends State<BotonPeligro> {
-  bool _enCurso = false;
+class _BotonPeligroState extends State<BotonPeligro>
+    with _LanzadorBotonState<BotonPeligro> {
+  @override
+  Future<void> Function() get _accionDelBoton => widget.accion!;
 
-  Future<void> _lanzar() async {
-    if (_enCurso) return;
-    setState(() => _enCurso = true);
-    try {
-      await widget.accion!();
-    } finally {
-      if (mounted) setState(() => _enCurso = false);
-    }
-  }
 
   @override
   Widget build(BuildContext context) {
@@ -968,10 +970,16 @@ class Tarjeta extends StatelessWidget {
     // 1 = tarjeta), con su equivalente en oscuro.
     // 1.36 H-B1 (136-423): en alto contraste la tarjeta es
     // plana del todo — también sin sombra.
-    final sombra = altoContraste ||
-            AppElevacion.sombra(context, 1).isEmpty
+    // 1.49 (A7d-12): la sombra se pide UNA vez (antes
+    // AppElevacion.sombra se evaluaba dos veces por
+    // build en la misma expresión) y el color resuelto
+    // de la superficie es uno solo para las dos ramas.
+    final sombras = AppElevacion.sombra(context, 1);
+    final sombra = altoContraste || sombras.isEmpty
         ? const BoxShadow(color: Colors.transparent)
-        : AppElevacion.sombra(context, 1).first;
+        : sombras.first;
+    final colorFinal =
+        color ?? colorTema ?? AppColores.superficie(context);
     final lineaLuz = oscuro && !altoContraste
         ? Positioned(
             top: 0,
@@ -991,7 +999,7 @@ class Tarjeta extends StatelessWidget {
     if (onTap == null) {
       return Container(
         decoration: BoxDecoration(
-          color: color ?? colorTema ?? AppColores.superficie(context),
+          color: colorFinal,
           borderRadius: radio,
           border: Border.all(
               color: colorBorde ?? AppColores.bordeTarjeta(context)),
@@ -1032,7 +1040,7 @@ class Tarjeta extends StatelessWidget {
         boxShadow: [sombra],
       ),
       child: Material(
-        color: color ?? colorTema ?? AppColores.superficie(context),
+        color: colorFinal,
         borderRadius: radio,
         // 1.48 (F2S-06): el contenido se RECORTA al radio
         // — un hijo recto ya no pinta sobre las esquinas.
@@ -1315,16 +1323,39 @@ class BadgeEstado extends StatelessWidget {
   /// el DefaultTextStyle del árbol — sin la fusión, el
   /// pintor mediría con la familia por defecto y no con
   /// la heredada del tema, y el ancho saldría otro.
+  /// 1.49 (A7d-01): caché de mediciones — BadgeEstado
+  /// mide su fecha y su frase en CADA build dentro de un
+  /// LayoutBuilder, y en las listas de clientes eso se
+  /// repite al reciclar cada fila: el mismo texto con el
+  /// mismo estilo efectivo y el mismo escalador devuelve
+  /// el mismo ancho sin crear ni maquetar otro pintor.
+  /// Caché acotada: al pasar de 256 entradas se vacía.
+  static final Map<(String, int, double), double> _cacheAnchoTexto =
+      {};
+
   static double _anchoTexto(
       String s, TextStyle estilo, BuildContext context) {
     final efectivo = DefaultTextStyle.of(context).style.merge(estilo);
+    final clave = (
+      s,
+      efectivo.hashCode,
+      MediaQuery.textScalerOf(context).scale(1),
+    );
+    final enCache = _cacheAnchoTexto[clave];
+    if (enCache != null) return enCache;
     final tp = TextPainter(
       text: TextSpan(text: s, style: efectivo),
       textDirection: Directionality.of(context),
       textScaler: MediaQuery.textScalerOf(context),
       maxLines: 1,
     )..layout();
-    return tp.width;
+    // 1.49 (A7d-14): el pintor se libera al medir — antes
+    // cada medición dejaba un TextPainter sin dispose.
+    final ancho = tp.width;
+    tp.dispose();
+    if (_cacheAnchoTexto.length > 256) _cacheAnchoTexto.clear();
+    _cacheAnchoTexto[clave] = ancho;
+    return ancho;
   }
 
   /// Construye el badge desde días restantes (helper común).
@@ -1618,6 +1649,42 @@ Widget pantallaSoloDueno({
     ),
   );
 }
+/// 1.49 (A7d-10): el marco elástico de los estados de
+/// pantalla — acolchado de página, Center con alto sin
+/// cota y scroll seguro con alto finito — que
+/// EstadoVacio y EstadoError copiaban casi literal:
+/// vive una sola vez.
+class _MarcoElastico extends StatelessWidget {
+  final bool compacto;
+  final BoxConstraints limites;
+  final Widget child;
+
+  const _MarcoElastico(
+      {required this.compacto, required this.limites, required this.child});
+
+  @override
+  Widget build(BuildContext context) {
+    final acolchado = Padding(
+      padding: EdgeInsets.symmetric(
+          horizontal: AppEspacio.lg,
+          vertical: compacto ? AppEspacio.md : AppEspacio.xxl),
+      child: child,
+    );
+    // Alto sin cota (dentro de una lista): el Center de
+    // siempre — la lista anfitriona ya scrollea.
+    if (!limites.maxHeight.isFinite) {
+      return Center(child: acolchado);
+    }
+    // Alto finito: centrado si sobra, scroll si falta —
+    // nunca recorte ni overflow.
+    return SingleChildScrollView(
+      child: ConstrainedBox(
+        constraints: BoxConstraints(minHeight: limites.maxHeight),
+        child: Center(child: acolchado),
+      ),
+    );
+  }
+}
 
 /// Estado vacío útil: icono, título, subtítulo y acción opcional.
 class EstadoVacio extends StatelessWidget {
@@ -1706,6 +1773,12 @@ class EstadoVacio extends StatelessWidget {
         child: Image.asset(ilustracion!,
             width: lado,
             height: lado,
+            // 1.49 (A7d-04): decodificar a la medida de
+            // pantalla, no a la resolución intrínseca
+            // completa en cada aparición del vacío.
+            cacheWidth:
+                (lado * MediaQuery.devicePixelRatioOf(context))
+                    .round(),
             fit: esSpot ? BoxFit.contain : BoxFit.cover),
       );
     } else if (sinMarco) {
@@ -1768,26 +1841,10 @@ class EstadoVacio extends StatelessWidget {
     // 1.39 (GC-11): el acolchado horizontal es el eje de
     // página (lg) — también para el botón de acción, que
     // con xxl nacía inset a 32 dp —; el xxl queda solo
-    // en vertical.
-    final acolchado = Padding(
-      padding: EdgeInsets.symmetric(
-          horizontal: AppEspacio.lg,
-          vertical: compacto ? AppEspacio.md : AppEspacio.xxl),
-      child: columna,
-    );
-    // Alto sin cota (dentro de una lista): el Center de
-    // siempre — la lista anfitriona ya scrollea.
-    if (!limites.maxHeight.isFinite) {
-      return Center(child: acolchado);
-    }
-    // Alto finito: centrado si sobra, scroll si falta —
-    // nunca recorte ni overflow.
-    return SingleChildScrollView(
-      child: ConstrainedBox(
-        constraints: BoxConstraints(minHeight: limites.maxHeight),
-        child: Center(child: acolchado),
-      ),
-    );
+    // en vertical. El marco es el compartido _MarcoElastico
+    // (A7d-10).
+    return _MarcoElastico(
+        compacto: compacto, limites: limites, child: columna);
   }
 }
 
@@ -1871,21 +1928,9 @@ class EstadoError extends StatelessWidget {
             ],
           ],
         );
-        final acolchado = Padding(
-          padding: EdgeInsets.symmetric(
-              horizontal: AppEspacio.lg,
-              vertical: compacto ? AppEspacio.md : AppEspacio.xxl),
-          child: columna,
-        );
-        if (!limites.maxHeight.isFinite) {
-          return Center(child: acolchado);
-        }
-        return SingleChildScrollView(
-          child: ConstrainedBox(
-            constraints: BoxConstraints(minHeight: limites.maxHeight),
-            child: Center(child: acolchado),
-          ),
-        );
+        // 1.49 (A7d-10): el marco compartido con EstadoVacio.
+        return _MarcoElastico(
+            compacto: compacto, limites: limites, child: columna);
       },
     );
   }
@@ -2120,12 +2165,26 @@ class CampoMoneda extends StatefulWidget {
 }
 
 class _CampoMonedaState extends State<CampoMoneda> {
-  late final FocusNode _foco;
-  late final bool _focoPropio;
+  late FocusNode _foco;
+  late bool _focoPropio;
 
   @override
   void initState() {
     super.initState();
+    _focoPropio = widget.focusNode == null;
+    _foco = widget.focusNode ?? FocusNode();
+  }
+
+  // 1.49 (A7d-27): si el padre cambia o recrea el
+  // FocusNode, el campo adopta el nuevo (y libera el
+  // propio anterior): antes los fijaba en initState sin
+  // didUpdateWidget y seguía con el nodo viejo, ya
+  // liberado por su dueño.
+  @override
+  void didUpdateWidget(CampoMoneda oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.focusNode == widget.focusNode) return;
+    if (_focoPropio) _foco.dispose();
     _focoPropio = widget.focusNode == null;
     _foco = widget.focusNode ?? FocusNode();
   }
@@ -2171,9 +2230,15 @@ class _CampoMonedaState extends State<CampoMoneda> {
 /// admite más de 8. El controlador NUNCA guarda el prefijo:
 /// el dato guardado son los 8 dígitos limpios y el +53 es
 /// solo el prefijo visual del campo.
+/// 1.49 (A7d-06): el regex de «no dígito» de los campos
+/// de teléfono de este archivo, compilado UNA vez — la
+/// limpieza y los formateadores lo compilaban en cada
+/// llamada (y el campo se reconstruye por pulsación).
+final _reNoDigito = RegExp(r'[^0-9]');
+
 String limpiarDigitosTelefono(String crudo) {
   final conMas = crudo.trimLeft().startsWith('+');
-  var d = crudo.replaceAll(RegExp(r'[^0-9]'), '');
+  var d = crudo.replaceAll(_reNoDigito, '');
   // 1.39 (G14-02): el prefijo 53 solo se recorta con la
   // longitud INTERNACIONAL exacta (10 = 53 + 8 locales).
   // La forma anterior lo quitaba con cualquier longitud
@@ -2215,9 +2280,9 @@ class FormateadorTelefono extends TextInputFormatter {
     // pegado/reemplazo con selección sigue su curso).
     final viejoLimpio = limpiarDigitosTelefono(oldValue.text);
     final digitosNuevos =
-        newValue.text.replaceAll(RegExp(r'[^0-9]'), '').length;
+        newValue.text.replaceAll(_reNoDigito, '').length;
     final digitosViejos =
-        oldValue.text.replaceAll(RegExp(r'[^0-9]'), '').length;
+        oldValue.text.replaceAll(_reNoDigito, '').length;
     if (viejoLimpio.length == 8 &&
         oldValue.selection.isCollapsed &&
         digitosNuevos > digitosViejos) {
@@ -2279,7 +2344,7 @@ class CampoTelefono extends StatelessWidget {
     return ValueListenableBuilder<TextEditingValue>(
       valueListenable: controller,
       builder: (context, value, _) {
-        final d = value.text.replaceAll(RegExp(r'[^0-9]'), '');
+        final d = value.text.replaceAll(_reNoDigito, '');
         final esInternacional = d.length > 8;
         return TextFormField(
           controller: controller,
@@ -2489,6 +2554,10 @@ class _CampoFechaState extends State<CampoFecha> {
       firstDate: widget.primera ?? DateTime(1930),
       lastDate: widget.ultima ?? DateTime(2100),
     );
+    // 1.49 (A7d-17): tras el await se mira mounted — si
+    // el campo salió de pantalla con el selector abierto,
+    // el cambio no se entrega a un widget muerto.
+    if (!mounted) return;
     if (f != null) widget.onCambio(f);
   }
 
@@ -2811,6 +2880,18 @@ class _CampoSelectorCerradoState
 /// aquí tampoco se afirma lo que no es).
 /// Un [valor] null con tipo nullable es «sin selección» y
 /// enseña la [pista], como hoy.
+/// 1.49 (A7d-11): la resolución de la opción seleccionada
+/// vive una sola vez — SelectorIron la tenía en un getter
+/// y SelectorIronForm la repetía con un bucle inline en
+/// su builder.
+OpcionSelector<T>? opcionSeleccionada<T>(
+    List<OpcionSelector<T>> opciones, T? valor) {
+  for (final op in opciones) {
+    if (op.valor == valor) return op;
+  }
+  return null;
+}
+
 class SelectorIron<T> extends StatelessWidget {
   final T valor;
   final List<OpcionSelector<T>> opciones;
@@ -2842,12 +2923,8 @@ class SelectorIron<T> extends StatelessWidget {
     this.errorText,
   });
 
-  OpcionSelector<T>? get _seleccionada {
-    for (final op in opciones) {
-      if (op.valor == valor) return op;
-    }
-    return null;
-  }
+  OpcionSelector<T>? get _seleccionada =>
+      opcionSeleccionada(opciones, valor);
 
   /// P-GES-91: el valor NO está entre las opciones — un
   /// estado EXPLÍCITO, nunca «la primera opción como si
@@ -2941,13 +3018,9 @@ class SelectorIronForm<T> extends FormField<T> {
           onSaved: alGuardar,
           builder: (estado) {
             final valorActual = estado.value;
-            OpcionSelector<T>? seleccionada;
-            for (final op in opciones) {
-              if (op.valor == valorActual) {
-                seleccionada = op;
-                break;
-              }
-            }
+            // 1.49 (A7d-11): por la resolución compartida.
+            final seleccionada =
+                opcionSeleccionada(opciones, valorActual);
             String? texto = seleccionada?.etiqueta;
             // P-GES-91: valor fuera de la lista = estado
             // explícito (sin texto de selección + error bajo
@@ -2982,7 +3055,11 @@ class SelectorIronForm<T> extends FormField<T> {
                         valorActual: valorActual,
                         opciones: opciones,
                       );
-                      if (eleccion != null) {
+                      // 1.49 (A7d-17): el estado del campo
+                      // puede haber muerto durante la
+                      // espera del panel: didChange solo
+                      // con el campo vivo.
+                      if (eleccion != null && estado.mounted) {
                         estado.didChange(eleccion.valor);
                         alCambiar(eleccion.valor);
                       }
@@ -3294,8 +3371,12 @@ class _CampoTextoState extends State<CampoTexto> {
 /// decide `carnetFechaInvalida` (negocio.dart), única fuente.
 /// Q5 (cola 1.20): aviso de que el carnet parece un teléfono
 /// (mismo lenguaje visual que [AvisoFechaCarnet]; no bloquea).
-class AvisoCarnetTelefono extends StatelessWidget {
-  const AvisoCarnetTelefono({super.key});
+/// 1.49 (A7d-13): el aviso de carnet (icono de alerta +
+/// texto en alertaTexto) vive una sola vez — las dos
+/// clases públicas solo difieren en el texto.
+class _AvisoCarnet extends StatelessWidget {
+  final String texto;
+  const _AvisoCarnet(this.texto);
 
   @override
   Widget build(BuildContext context) {
@@ -3306,13 +3387,10 @@ class AvisoCarnetTelefono extends StatelessWidget {
         children: [
           Icon(Icons.warning_amber_rounded,
               size: 16, color: AppColores.alertaTexto(context)),
-          SizedBox(width: 8),
+          const SizedBox(width: 8),
           Expanded(
             child: Text(
-              'Esto parece un número de teléfono, no un '
-              'carnet. Revísalo: del carnet solo hacen falta '
-              'los 6 dígitos de la fecha de nacimiento. '
-              'Puedes guardar igual.',
+              texto,
               // 1.36 H-C1 (136-414): el texto de alerta se
               // resuelve por tema (alertaTexto), no con el
               // tono oscuro fijo en ambos.
@@ -3326,31 +3404,27 @@ class AvisoCarnetTelefono extends StatelessWidget {
   }
 }
 
+class AvisoCarnetTelefono extends StatelessWidget {
+  const AvisoCarnetTelefono({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return const _AvisoCarnet(
+        'Esto parece un número de teléfono, no un '
+        'carnet. Revísalo: del carnet solo hacen falta '
+        'los 6 dígitos de la fecha de nacimiento. '
+        'Puedes guardar igual.');
+  }
+}
+
 class AvisoFechaCarnet extends StatelessWidget {
   const AvisoFechaCarnet({super.key});
 
   @override
   Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.only(top: AppEspacio.sm),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Icon(Icons.warning_amber_rounded,
-              size: 16, color: AppColores.alertaTexto(context)),
-          SizedBox(width: 8),
-          Expanded(
-            child: Text(
-              'Esa fecha no existe, revísala: el día y el mes '
-              'pueden estar invertidos. Puedes guardar igual.',
-              // 1.36 H-C1 (136-414): idem AvisoCarnetTelefono.
-              style: AppTexto.metadato.copyWith(
-                  color: AppColores.alertaTexto(context)),
-            ),
-          ),
-        ],
-      ),
-    );
+    return const _AvisoCarnet(
+        'Esa fecha no existe, revísala: el día y el mes '
+        'pueden estar invertidos. Puedes guardar igual.');
   }
 }
 
@@ -3833,9 +3907,22 @@ class PlaceholderSuplemento extends StatelessWidget {
 /// 4.57:1 o más. Geometría 20×20 (múltiplo de 4, retícula V2): con
 /// etiqueta a 12 px el contenido mide 18.4 px y el mínimo 18 lo
 /// dejaba ovalado.
-class ContadorBadge extends StatelessWidget {
+/// 1.49 (A7d-13): la píldora de contador vive una sola
+/// vez — ContadorBadge y ContadorUrgente copiaban la
+/// caja (mínimo 20×20, «99+», etiqueta en negrita) y
+/// solo difieren en los colores y el borde opcional.
+class _ContadorPildora extends StatelessWidget {
   final int numero;
-  const ContadorBadge({super.key, required this.numero});
+  final Color colorFondo;
+  final Color colorTexto;
+  final bool conBorde;
+
+  const _ContadorPildora({
+    required this.numero,
+    required this.colorFondo,
+    required this.colorTexto,
+    this.conBorde = false,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -3847,18 +3934,37 @@ class ContadorBadge extends StatelessWidget {
       constraints: const BoxConstraints(minWidth: 20, minHeight: 20),
       padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
       decoration: BoxDecoration(
-        color: AppColores.naranjaTexto,
+        color: colorFondo,
         borderRadius: BorderRadius.circular(AppRadio.circular),
+        border: conBorde
+            ? Border.all(
+                color: Colors.white.withValues(alpha: 0.55), width: 1)
+            : null,
       ),
       child: Center(
         child: Text(
           texto,
           style: AppTexto.etiqueta.copyWith(
             fontWeight: FontWeight.bold,
-            color: AppColores.contenidoClaro, // 1.36 (136-286): renombrado desde sobreNaranja
+            color: colorTexto,
           ),
         ),
       ),
+    );
+  }
+}
+
+class ContadorBadge extends StatelessWidget {
+  final int numero;
+  const ContadorBadge({super.key, required this.numero});
+
+  @override
+  Widget build(BuildContext context) {
+    return _ContadorPildora(
+      numero: numero,
+      colorFondo: AppColores.naranjaTexto,
+      // 1.36 (136-286): renombrado desde sobreNaranja.
+      colorTexto: AppColores.contenidoClaro,
     );
   }
 }
@@ -3884,29 +3990,11 @@ class ContadorUrgente extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    // 1.48 (F2S-13): sin urgencias, sin insignia.
-    if (numero <= 0) return const SizedBox.shrink();
-    final texto = numero > 99 ? '99+' : '$numero';
-    return Container(
-      constraints: const BoxConstraints(minWidth: 20, minHeight: 20),
-      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-      decoration: BoxDecoration(
-        color: AppColores.errorFondo,
-        borderRadius: BorderRadius.circular(AppRadio.circular),
-        border: conBorde
-            ? Border.all(
-                color: Colors.white.withValues(alpha: 0.55), width: 1)
-            : null,
-      ),
-      child: Center(
-        child: Text(
-          texto,
-          style: AppTexto.etiqueta.copyWith(
-            fontWeight: FontWeight.bold,
-            color: Colors.white,
-          ),
-        ),
-      ),
+    return _ContadorPildora(
+      numero: numero,
+      colorFondo: AppColores.errorFondo,
+      colorTexto: Colors.white,
+      conBorde: conBorde,
     );
   }
 }
@@ -4282,14 +4370,25 @@ class _AvatarClienteConFotoState extends State<AvatarClienteConFoto> {
     if (local != null && local.isNotEmpty) {
       final f = File(local);
       if (await f.exists()) {
-        if (!mounted || _resueltoPara != sp) return;
+        // 1.49 (A7d-19): se revalida TAMBIÉN el local —
+        // antes solo el storage: si fotoLocal cambiaba
+        // durante la espera, esta llamada vieja escribía
+        // su archivo y la guarda de entrada impedía
+        // re-resolver: quedaba la foto anterior pegada.
+        if (!mounted ||
+            _resueltoPara != sp ||
+            _resueltoLocal != local) {
+          return;
+        }
         setState(() => _foto = f);
         return;
       }
     }
     if (sp == null || sp.isEmpty) return;
     final enCache = await FotoCache.instance.enCache(sp);
-    if (!mounted || _resueltoPara != sp) return;
+    if (!mounted || _resueltoPara != sp || _resueltoLocal != local) {
+      return;
+    }
     if (enCache != null) {
       setState(() => _foto = enCache);
       return;

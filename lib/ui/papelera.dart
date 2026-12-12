@@ -627,7 +627,6 @@ class _PapeleraScreenState extends State<PapeleraScreen> {
     final listaFiltrada = _filtrarInactivosCache(_res);
     return Scaffold(
       appBar: appBarIron(
-        context,
         'Papelera',
         acciones: _seleccionados.isNotEmpty
             ? [

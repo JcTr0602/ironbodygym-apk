@@ -267,12 +267,12 @@ class _NominaPrecalculadaScreenState extends State<NominaPrecalculadaScreen> {
     // Lote 3 (BLOQUEANTE): ver guarda en _cargar.
     if (!AuthService().isOwner) {
       return Scaffold(
-          appBar: appBarIron(context, 'Nómina pre-calculada'),
+          appBar: appBarIron( 'Nómina pre-calculada'),
           body: const Center(
               child: Text('Solo el dueño ve esta pantalla.')));
     }
     return Scaffold(
-      appBar: appBarIron(context, 'Nómina pre-calculada', acciones: [
+      appBar: appBarIron( 'Nómina pre-calculada', acciones: [
         // (1.36 H-B4 136-859) recalcular sin salir.
         IconButton(
           tooltip: 'Recalcular',
@@ -553,7 +553,7 @@ class _AdelantosListaScreenState extends State<AdelantosListaScreen> {
   Widget build(BuildContext context) {
     if (!AuthService().isOwner) {
       return Scaffold(
-          appBar: appBarIron(context, 'Adelantos'),
+          appBar: appBarIron( 'Adelantos'),
           body: const Center(
               child: Text('Solo el dueño ve esta pantalla.')));
     }
@@ -562,7 +562,7 @@ class _AdelantosListaScreenState extends State<AdelantosListaScreen> {
     final meses = _mesesAdelantos;
     final visibles = _visiblesAdelantos;
     return Scaffold(
-      appBar: appBarIron(context, 'Adelantos'),
+      appBar: appBarIron( 'Adelantos'),
       body: _cargando
           ? const EstadoCargando(texto: 'Cargando adelantos…')
           : _errorCarga != null
@@ -841,13 +841,13 @@ class _IngresosPeriodoScreenState extends State<IngresosPeriodoScreen> {
   Widget build(BuildContext context) {
     if (!AuthService().isOwner) {
       return Scaffold(
-          appBar: appBarIron(context, 'Ingresos por período'),
+          appBar: appBarIron( 'Ingresos por período'),
           body: const Center(
               child: Text('Solo el dueño ve esta pantalla.')));
     }
     final r = _resumen;
     return Scaffold(
-      appBar: appBarIron(context, 'Ingresos por período'),
+      appBar: appBarIron( 'Ingresos por período'),
       body: _cargando
           ? const EstadoCargando(texto: 'Cargando ingresos…')
           : _errorCarga != null
@@ -1293,12 +1293,12 @@ class _PreciosMetodoScreenState extends State<PreciosMetodoScreen> {
   Widget build(BuildContext context) {
     if (!AuthService().isOwner) {
       return Scaffold(
-          appBar: appBarIron(context, 'Precios por método'),
+          appBar: appBarIron( 'Precios por método'),
           body: const Center(
               child: Text('Solo el dueño cambia precios.')));
     }
     return Scaffold(
-      appBar: appBarIron(context, 'Precios por método'),
+      appBar: appBarIron( 'Precios por método'),
       body: _cargando
           ? const EstadoCargando(texto: 'Cargando precios…')
           : _errorCarga != null

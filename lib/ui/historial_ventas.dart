@@ -615,7 +615,6 @@ class _HistorialVentasScreenState
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: appBarIron(
-        context,
         widget.soloMias ? 'Mis ventas' : 'Ventas de suplementos',
       ),
       body: Column(

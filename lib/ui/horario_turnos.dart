@@ -308,7 +308,7 @@ class _HorarioTurnosScreenState extends State<HorarioTurnosScreen> {
   Widget build(BuildContext context) {
     if (!AuthService().isOwner) {
       return Scaffold(
-        appBar: appBarIron(context, 'Patrón semanal'),
+        appBar: appBarIron( 'Patrón semanal'),
         // 1.36 H-B3 (136-782): estado de la casa con icono
         // y tipografía (antes un Text pelado centrado).
         body: const EstadoVacio(
@@ -341,7 +341,6 @@ class _HorarioTurnosScreenState extends State<HorarioTurnosScreen> {
       },
       child: Scaffold(
       appBar: appBarIron(
-        context,
         // DES-TU-01 (1.38): la pantalla se llama como su
         // puerta («Patrón semanal» en el hub de turnos):
         // el nombre dice lo que la pantalla ES.

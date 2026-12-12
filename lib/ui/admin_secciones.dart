@@ -292,7 +292,7 @@ class _SeccionCobrosScreenState extends State<SeccionCobrosScreen> {
       // 1.25 T121 (F5-13): la pantalla legada se titula por
       // lo que contiene (cierre, pendiente, arqueo, nómina
       // del día), no «Cobros».
-      appBar: appBarIron(context, 'Caja de hoy'),
+      appBar: appBarIron( 'Caja de hoy'),
       body: ListView(
         padding: const EdgeInsets.all(AppEspacio.lg),
         children: [
@@ -813,7 +813,6 @@ class _SeccionAjustesScreenState extends State<SeccionAjustesScreen> {
     final tipos = widget.getTipos();
     return Scaffold(
       appBar: appBarIron(
-        context,
         widget.seccion == 'bancarios' ? 'Datos bancarios' : widget.seccion == 'tipos' ? 'Tipos de pago' : 'Ajustes',
       ),
       body: ListView(
@@ -1374,7 +1373,7 @@ class _SeccionGastosScreenState extends State<SeccionGastosScreen> {
         ],
       );
     return Scaffold(
-      appBar: appBarIron(context, 'Gastos'),
+      appBar: appBarIron( 'Gastos'),
       // 136-683: gesto de recarga cuando la pantalla lo da.
       body: widget.onRecargar == null
           ? lista
@@ -1987,12 +1986,11 @@ class _SeccionDiagnosticoScreenState extends State<SeccionDiagnosticoScreen> {
     // con la pantalla.
     if (!AuthService().isOwner) {
       return Scaffold(
-          appBar: appBarIron(context, 'Diagnóstico de sync'),
+          appBar: appBarIron( 'Diagnóstico de sync'),
           body: cuerpoSoloDuenoAdmin('El diagnóstico es solo del dueño.'));
     }
     return Scaffold(
       appBar: appBarIron(
-        context,
         'Diagnóstico',
         acciones: [
           IconButton(
@@ -2291,11 +2289,11 @@ class _HistorialSyncScreenState extends State<HistorialSyncScreen> {
     // el detalle crudo de eventos de sync).
     if (!AuthService().isOwner) {
       return Scaffold(
-          appBar: appBarIron(context, 'Historial de sync'),
+          appBar: appBarIron( 'Historial de sync'),
           body: cuerpoSoloDuenoAdmin('El historial es solo del dueño.'));
     }
     return Scaffold(
-      appBar: appBarIron(context, 'Historial de sync'),
+      appBar: appBarIron( 'Historial de sync'),
       body: _cargando
           ? const EstadoCargando(texto: 'Leyendo historial…')
           : _fallo
@@ -2650,12 +2648,11 @@ class _VerificacionEspejoScreenState
   Widget build(BuildContext context) {
     if (!AuthService().isOwner) {
       return Scaffold(
-          appBar: appBarIron(context, 'Verificación del espejo'),
+          appBar: appBarIron( 'Verificación del espejo'),
           body: cuerpoSoloDuenoAdmin('Verificar el espejo es solo del dueño.'));
     }
     return Scaffold(
       appBar: appBarIron(
-        context,
         'Verificación del espejo',
         acciones: [
           IconButton(
@@ -3026,12 +3023,12 @@ class _BajadaCompletaScreenState extends State<BajadaCompletaScreen> {
   Widget build(BuildContext context) {
     if (!AuthService().isOwner) {
       return Scaffold(
-          appBar: appBarIron(context, 'Bajada completa'),
+          appBar: appBarIron( 'Bajada completa'),
           body: cuerpoSoloDuenoAdmin('La bajada completa es solo del dueño.'));
     }
     final sinPendientes = _pendientes == 0;
     return Scaffold(
-      appBar: appBarIron(context, 'Bajada completa'),
+      appBar: appBarIron( 'Bajada completa'),
       body: ListView(
         padding: const EdgeInsets.all(AppEspacio.lg),
         children: [
@@ -3245,12 +3242,12 @@ class _InvitadosFrecuentesScreenState
   Widget build(BuildContext context) {
     if (!AuthService().isOwner) {
       return Scaffold(
-          appBar: appBarIron(context, 'Invitados frecuentes'),
+          appBar: appBarIron( 'Invitados frecuentes'),
           body: cuerpoSoloDuenoAdmin(
               'Los candidatos son solo del dueño.'));
     }
     return Scaffold(
-      appBar: appBarIron(context, 'Invitados frecuentes'),
+      appBar: appBarIron( 'Invitados frecuentes'),
       body: _cargando
           ? const EstadoCargando(texto: 'Buscando candidatos…')
           : _errorCarga != null

@@ -149,7 +149,6 @@ class _EstadisticasAdopcionScreenState
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: appBarIron(
-        context,
         'Adopción de la app',
         acciones: [
           IconButton(

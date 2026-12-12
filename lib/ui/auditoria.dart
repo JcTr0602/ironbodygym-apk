@@ -1076,7 +1076,6 @@ class _AuditoriaScreenState extends State<AuditoriaScreen> {
       appBar: widget.embebida
           ? null
           : appBarIron(
-        context,
         'Auditoría',
         acciones: [
           // v1.8.0: vista por persona (turnos, dinero, sensibles).

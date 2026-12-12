@@ -54,6 +54,16 @@ class MiDiaScreen extends StatefulWidget {
 
 class _MiDiaScreenState extends State<MiDiaScreen> {
   bool _cargando = true;
+  // 1.49 (A7c-13): token de generación de carga — una
+  // carga vieja y lenta NO puede sobrescribir el estado
+  // de la nueva (ni sus listas, ni bajar _cargando, ni
+  // borrar/marcar _falloCarga). Cada arranque de carga
+  // (Hoy, Mes o Detalle) toma el token siguiente y solo
+  // aplica su resultado si sigue siendo la vigente; las
+  // vistas se sustituyen entre sí por el mismo token,
+  // que es el single-flight efectivo de esta pantalla:
+  // nunca hay dos fotos «vivas» a la vez.
+  int _genCarga = 0;
   // SL-3 (G01-3): la carga principal falló. Sin esta bandera,
   // el catch solo registraba y las listas vacías pintaban
   // «Nadie vence hoy. Todo al día.»: una calma inventada
@@ -108,14 +118,15 @@ class _MiDiaScreenState extends State<MiDiaScreen> {
   }
 
   Future<void> _cargar() async {
+    final gen = ++_genCarga;
     // (Yunque R2-X1) red de seguridad: la bandera baja
     // SIEMPRE (y el fallo queda en bitácora), también si una lectura local lanza a mitad
     // (spinner eterno: la clase de la ficha 2026-11-02).
     try {
-      await _cargarDatos();
+      await _cargarDatos(gen);
       // SL-3 (G01-3): una carga buena retira la marca de
       // fallo (el Reintentar de EstadoError la relanza).
-      if (mounted && _falloCarga) {
+      if (mounted && gen == _genCarga && _falloCarga) {
         setState(() => _falloCarga = false);
       }
     } catch (e) {
@@ -124,9 +135,11 @@ class _MiDiaScreenState extends State<MiDiaScreen> {
       AppLog.error('ui', 'carga_fallo', d: '$e');
       // SL-3 (G01-3): y se NOMBRA en pantalla — las listas
       // vacías tras el fallo no son «todo al día».
-      if (mounted) setState(() => _falloCarga = true);
+      if (mounted && gen == _genCarga) {
+        setState(() => _falloCarga = true);
+      }
     } finally {
-      if (mounted && _cargando) {
+      if (mounted && gen == _genCarga && _cargando) {
         setState(() => _cargando = false);
       }
     }
@@ -143,11 +156,42 @@ class _MiDiaScreenState extends State<MiDiaScreen> {
     ).then((_) => _cargar());
   }
 
-  Future<void> _cargarDatos() async {
+  Future<void> _cargarDatos(int gen) async {
     setState(() => _cargando = true);
     final hoy = _hoyCorto();
     final soloTid = _filtroEntrenador;
-    final clientes = await LocalDb.instance.allMirror('clientes');
+    // 1.49 (A7c-02): las lecturas independientes de la
+    // carga NACEN a la vez aquí y se esperan en su punto
+    // de uso — antes esperaban en serie una tras otra en
+    // cada carga (anulados → pagos → vencen → por método
+    // → diarios → sin reporte).
+    final fAnulados = LocalDb.instance.pagosAnuladosEnCola();
+    final fVencen = vencenHoy();
+    final fPorMetodo = cobradoHoyPorMetodo(
+      soloTelegramId: soloTid,
+      excluirProtegidos: !AuthService().isOwner,
+      excluirPrueba: true,
+    );
+    final fDiarios =
+        resumenDiarioPorTurno(hoy, soloTelegramId: soloTid);
+    final fSinReporte =
+        turnosSinReporte(hoy, soloTelegramId: soloTid);
+    // 1.49 (A7c-01): los pagos de hoy se leen PRIMERO y
+    // los clientes se traen SOLO por sus ids (mirrorPorIds)
+    // — antes se decodificaba el espejo entero de clientes
+    // en cada carga para los nombres/fotos de los pagos
+    // del día. Los tres mapas de abajo se alimentan solo
+    // de esas filas, que son las únicas que se consultan.
+    // v1.3.4 (ítem 2): columna `fecha` indexada en vez de allMirror.
+    final pagosHoy = await LocalDb.instance
+        .pagosDelDia(hoy, soloTelegramId: soloTid);
+    final clientes = await LocalDb.instance.mirrorPorIds(
+        'clientes',
+        <int>{
+          for (final p in pagosHoy)
+            if ((p['cliente_id'] as num?) != null)
+              (p['cliente_id'] as num).toInt(),
+        }.toList());
     final nombres = <int, String>{
       for (final c in clientes)
         if (c['id'] is int) c['id'] as int: '${c['nombre'] ?? '—'}'
@@ -166,9 +210,8 @@ class _MiDiaScreenState extends State<MiDiaScreen> {
     };
     final cobrados = <Map<String, dynamic>>[];
     // 1.23 (auditoría extra #6): lo anulado no es cobrado del día.
-    final anuladosCola = await LocalDb.instance.pagosAnuladosEnCola();
-    // v1.3.4 (ítem 2): columna `fecha` indexada en vez de allMirror.
-    for (final p in await LocalDb.instance.pagosDelDia(hoy, soloTelegramId: soloTid)) {
+    final anuladosCola = await fAnulados;
+    for (final p in pagosHoy) {
       if (esPagoAnulado(p, anuladosCola)) continue;
       // ARG136-04 (= 136-104): el cobro de un protegido no
       // entra en la lista de un no-dueño — ni su fila, ni su
@@ -211,34 +254,24 @@ class _MiDiaScreenState extends State<MiDiaScreen> {
       if (c != 0) return c;
       return (b['monto'] as double).compareTo(a['monto'] as double);
     });
-    // v1.3.2: agrupar por entrenador.
-    final porEntrenador = <String, Map<String, dynamic>>{};
-    for (final c in cobrados) {
-      final quien = c['registrado_por'] as String;
-      final g = porEntrenador.putIfAbsent(
-          quien, () => {'total': 0.0, 'items': <Map<String, dynamic>>[]});
-      g['total'] = (g['total'] as double) + (c['monto'] as double);
-      (g['items'] as List<Map<String, dynamic>>).add(c);
-    }
+    // 1.49 (A7c-08): el agrupado por entrenador que aquí
+    // se construía completo quedó sin ningún lector al
+    // retirarse su desglose (F2G-22): fuera el mapa muerto.
     // P1#3: los protegidos no aparecen en "Por cobrar hoy" para
     // un no-dueño (esVistaProtegida ya es false para el dueño).
     final porCobrar =
-        (await vencenHoy()).where((c) => !esVistaProtegida(c)).toList();
+        (await fVencen).where((c) => !esVistaProtegida(c)).toList();
     // 1.39 (G10-06, nº 86): el titular sale de la vía canónica
     // pero excluyendo lo que las listas de esta pantalla ya
     // excluyen: protegidos para el no-dueño (la lista los
     // oculta y el total los sumaba, filtrando su importe) y
     // cuentas de prueba (fuera de «Por cobrar» vía vencenHoy;
     // el total las sumaba).
-    final porMetodo = await cobradoHoyPorMetodo(
-      soloTelegramId: soloTid,
-      excluirProtegidos: !AuthService().isOwner,
-      excluirPrueba: true,
-    );
+    final porMetodo = await fPorMetodo;
     // v1.3.2: pagos diarios por turno y turnos sin reporte.
-    final diariosPorTurno = await resumenDiarioPorTurno(hoy, soloTelegramId: soloTid);
-    final sinReporte = await turnosSinReporte(hoy, soloTelegramId: soloTid);
-    if (mounted) {
+    final diariosPorTurno = await fDiarios;
+    final sinReporte = await fSinReporte;
+    if (mounted && gen == _genCarga) {
       setState(() {
         _cobrados = cobrados;
         _porCobrar = porCobrar;
@@ -286,14 +319,15 @@ class _MiDiaScreenState extends State<MiDiaScreen> {
   }
 
   Future<void> _cargarMes() async {
+    final gen = ++_genCarga;
     // 1.36 H-B2 (136-635): red de seguridad como _cargar —
     // un fallo aquí dejaba el spinner eterno (la bandera
     // solo bajaba en el camino feliz).
     try {
-      await _cargarMesDatos();
+      await _cargarMesDatos(gen);
     } catch (e) {
       AppLog.error('ui', 'carga_fallo', d: '$e');
-      if (mounted) {
+      if (mounted && gen == _genCarga) {
         setState(() {
           _falloCarga = true;
           _cargando = false;
@@ -302,7 +336,7 @@ class _MiDiaScreenState extends State<MiDiaScreen> {
     }
   }
 
-  Future<void> _cargarMesDatos() async {
+  Future<void> _cargarMesDatos(int gen) async {
     setState(() => _cargando = true);
     // v1.3.6: filtro por entrenador (null = dueño, ve todo).
     final soloTid = _filtroEntrenador;
@@ -322,7 +356,7 @@ class _MiDiaScreenState extends State<MiDiaScreen> {
       diasMes[hoyIso] = totalHoy;
       totalMes = totalMes - anterior + totalHoy;
     }
-    if (mounted) {
+    if (mounted && gen == _genCarga) {
       setState(() {
         _diasMes = diasMes;
         _totalMes = totalMes;
@@ -348,12 +382,13 @@ class _MiDiaScreenState extends State<MiDiaScreen> {
   }
 
   Future<void> _cargarDiaDetalle(String fechaIso) async {
+    final gen = ++_genCarga;
     // 136-635: misma red que _cargarMes.
     try {
-      await _cargarDiaDetalleDatos(fechaIso);
+      await _cargarDiaDetalleDatos(fechaIso, gen);
     } catch (e) {
       AppLog.error('ui', 'carga_fallo', d: '$e');
-      if (mounted) {
+      if (mounted && gen == _genCarga) {
         setState(() {
           _falloCarga = true;
           _cargando = false;
@@ -362,7 +397,7 @@ class _MiDiaScreenState extends State<MiDiaScreen> {
     }
   }
 
-  Future<void> _cargarDiaDetalleDatos(String fechaIso) async {
+  Future<void> _cargarDiaDetalleDatos(String fechaIso, int gen) async {
     setState(() {
       _cargando = true;
       _diaDetalle = fechaIso;
@@ -394,10 +429,14 @@ class _MiDiaScreenState extends State<MiDiaScreen> {
     // la vista cuando la vista es de un entrenador).
     var cerrados = <String>{};
     try {
-      final cierres = await LocalDb.instance.allMirror('turnos_cierre');
+      // 1.49 (A7c-01): solo los cierres de ESTA fecha,
+      // filtrados en SQL — turnosCerradosDelDetalle
+      // vuelve a comprobar el prefijo sobre estas filas.
+      final cierres = await LocalDb.instance
+          .mirrorPorPrefijoFecha('turnos_cierre', 'fecha', fechaIso);
       cerrados = turnosCerradosDelDetalle(cierres, fechaIso, soloTid);
     } catch (_) {}
-    if (mounted) {
+    if (mounted && gen == _genCarga) {
       setState(() {
         _diariosPorTurnoDet = porTurno;
         _totalPorTurnoDet = totales;
@@ -458,7 +497,6 @@ class _MiDiaScreenState extends State<MiDiaScreen> {
       // 1.36 H-B2 (136-635): AppBar de la casa (appBarIron)
       // y título del día con el mes en letra.
       appBar: appBarIron(
-        context,
         _modo == 2 && _diaDetalle != null
             ? 'Día ${int.parse(_diaDetalle!.substring(8, 10))} de '
                 '${_nombreMes(int.parse(_diaDetalle!.substring(5, 7))).toLowerCase()}'
@@ -838,271 +876,299 @@ class _MiDiaScreenState extends State<MiDiaScreen> {
     return ' · $hh:$mm';
   }
 
+
+  /// 1.49 (A7c-12): _contenidoHoy partido en sus cinco
+  /// secciones — extracción mecánica, misma lista y
+  /// mismo orden de pintura.
+  List<Widget> _seccionHeroeHoy(double sumaLista) =>
+      [
+  // F3-28: sin SyncBanner aquí — el estado
+  // de sync se dice una sola vez en la app,
+  // con el icono de cabecera (136-157 retiró
+  // también la píldora que esta pantalla
+  // llevaba); dos indicadores a la vez
+  // sobraban.
+  Tarjeta(
+    color: AppColores.naranja,
+    padding: const EdgeInsets.all(AppEspacio.lg),
+    child: Column(
+      children: [
+        Text('Cobrado hoy',
+            style: AppTexto.secundario.copyWith(
+                color: Colors.white.withValues(
+                    alpha: 0.85))),
+        // 1.36 H-B2 (136-640): el total de
+        // la cabecera de marca cuenta hasta
+        // su valor.
+        MontoAnimado(
+          valor: _totalHoy,
+          formato: (v) => '${fmtMonto(v)} CUP',
+          style: AppTexto.display.copyWith(
+              color: Colors.white),
+        ),
+        const SizedBox(height: 4),
+        // F3-18: los dos montos van
+        // etiquetados (antes «$X · $Y» sin
+        // decir cuál era efectivo).
+        Text(
+            // F2G-21 (126-18): métodos deletreados,
+            // como la lista los nombra.
+            '${_cobrados.length} cobros · '
+            'Efectivo ${fmtMonto(_efectivo)} · '
+            'Transferencia ${fmtMonto(_transferencia)}',
+            style: AppTexto.minuscula.copyWith(
+                color: Colors.white.withValues(
+                    alpha: 0.85))),
+        // F2G-21 (126-04): si el total canónico y
+        // la lista visible no coinciden (cobros
+        // en cola aún sin reflejar), la diferencia
+        // se NOMBRA en el héroe, no se esconde.
+        if ((_totalHoy - sumaLista).abs() > 0.009)
+          Text(
+              'Incluye ${fmtMonto(_totalHoy - sumaLista)} CUP '
+              'de cobros aún sin reflejar en la lista de abajo.',
+              style: AppTexto.minuscula.copyWith(
+                  color: Colors.white,
+                  fontWeight: FontWeight.w700)),
+        // 1.25 T31: el hoy cuenta TODOS los
+        // cobros (no solo los diarios): se
+        // dice aquí, espejo de la etiqueta del
+        // «Total del mes».
+        Text(
+            'Todos los cobros de hoy, '
+            'no solo los diarios',
+            style: AppTexto.minuscula.copyWith(
+                color: Colors.white.withValues(
+                    alpha: 0.85))),
+        // Yunque B (YB-TRA-08): desglose
+        // incompleto, avisado en la misma
+        // tarjeta que presenta las cifras.
+        if (_sumaIncompleta > 0)
+          Text(
+              '⚠ $_sumaIncompleta operación(es) '
+              'no se pudieron sumar: el desglose '
+              'puede estar incompleto',
+              style: AppTexto.minuscula.copyWith(
+                  color: Colors.white)),
+      ],
+    ),
+  ),
+  const SizedBox(height: 16),
+  ];
+
+  List<Widget> _seccionAvisoTurnosHoy() =>
+      [
+  // v1.3.2: aviso de turnos sin reporte de caja.
+  if (_turnosSinReporte.isNotEmpty)
+    Padding(
+      padding:
+          const EdgeInsets.only(bottom: AppEspacio.md),
+      child: Tarjeta(
+        color: AppColores.alerta,
+        child: Row(
+          children: [
+            const Icon(Icons.warning_amber_rounded,
+                color: Colors.white),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                'Sin reporte de caja: turno ${_turnosSinReporte.join(' y ')}.',
+                style: const TextStyle(
+                    color: Colors.white,
+                    fontWeight:
+                        FontWeight.w600),
+              ),
+            ),
+          ],
+        ),
+      ),
+    ),
+  const SizedBox(height: 16),
+  ];
+
+  List<Widget> _seccionPorCobrarHoy() =>
+      [
+  Text(
+      'Por cobrar hoy (${_porCobrar.length})',
+      style: AppTexto.subtitulo),
+  const SizedBox(height: 8),
+  if (_porCobrar.isEmpty)
+    // 1.36 H-B2 (136-640): el vacío con el
+    // componente de la casa.
+    const EstadoVacio(
+      icono: Icons.check_circle_rounded,
+      titulo: 'Nadie vence hoy',
+      subtitulo: 'Todo al día.',
+    )
+  else
+    for (final c in _porCobrar)
+      Padding(
+        padding:
+            const EdgeInsets.only(bottom: AppEspacio.sm),
+        child: Tarjeta(
+          padding: EdgeInsets.zero,
+          child: ListTile(
+            // G-A-03 (1.39): la fila abre la
+            // ficha (la fila de vencenHoy trae
+            // su id de cliente).
+            onTap: (c['id'] as num?)?.toInt() == null
+                ? null
+                : () => _abrirFicha(
+                    (c['id'] as num).toInt()),
+            leading: _FotoMini(
+              fotoStorage:
+                  c['foto_storage'] as String?,
+              fallback: const Icon(
+                  Icons.warning_amber_rounded,
+                  color: AppColores.alerta),
+            ),
+            title: Text(
+                '${c['nombre'] ?? 'Cliente sin nombre'}'),
+            subtitle: Text(
+                'Vence hoy · ${fmtFecha(c['pagado_hasta'] as String?)}'),
+            // F2G-22 (126-10): la lista accionable
+            // dice su acción: «Cobrar».
+            trailing: const Text('Cobrar',
+                style: TextStyle(
+                    color: AppColores.naranja,
+                    fontWeight: FontWeight.w700)),
+          ),
+        ),
+      ),
+  ];
+
+  List<Widget> _seccionTurnosHoy() =>
+      [
+  // F2G-22 (126-06): tarjetas de turno SOLO con
+  // datos (fuera «0 CUP / 0 pagos» fantasma) y con
+  // todos los turnos que existan, también «noche».
+  if (['mañana', 'tarde', 'noche'].any((t) =>
+      ((_diariosPorTurno[t]?['total'] ?? 0) as num) >
+          0 ||
+      ((_diariosPorTurno[t]?['cantidad'] ?? 0) as num) >
+          0)) ...[
+  const Text('Pagos diarios por turno',
+      style: AppTexto.subtitulo),
+  const SizedBox(height: 8),
+  Row(
+    children: [
+      for (final t in ['mañana', 'tarde', 'noche'].where((t) => ((_diariosPorTurno[t]?['total'] ?? 0) as num) > 0 || ((_diariosPorTurno[t]?['cantidad'] ?? 0) as num) > 0))
+        Expanded(
+          child: Padding(
+            padding: EdgeInsets.only(
+                right: t == 'mañana'
+                    ? 8
+                    : 0),
+            child: Tarjeta(
+              child: Column(
+                crossAxisAlignment:
+                    CrossAxisAlignment.start,
+                children: [
+                  Text(
+                      t == 'mañana'
+                          ? 'Mañana'
+                          : t == 'tarde'
+                              ? 'Tarde'
+                              : 'Noche',
+                      style: AppTexto
+                          .secundario),
+                  Text(
+                    '${fmtMonto(_diariosPorTurno[t]?['total'] ?? 0)} CUP',
+                    style: AppTexto.titulo,
+                  ),
+                  Text(
+                      // F2G-22 (126-19): plural declinado.
+                      '${(_diariosPorTurno[t]?['cantidad'] ?? 0).toInt() == 1 ? '1 pago' : '${(_diariosPorTurno[t]?['cantidad'] ?? 0).toInt()} pagos'}'),
+                ],
+              ),
+            ),
+          ),
+        ),
+    ],
+  ),
+  ],
+  ];
+
+  List<Widget> _seccionCobradosHoy() =>
+      [
+  const SizedBox(height: 16),
+  const Text('Cobros realizados hoy',
+      style: AppTexto.subtitulo),
+  const SizedBox(height: 8),
+  if (_cobrados.isEmpty)
+    Tarjeta(
+      child: Text(
+          'Aún no hay cobros registrados hoy.',
+          textAlign: TextAlign.center,
+          style: AppTexto.secundario.copyWith(
+              color: AppColores
+                  .textoSecundario(context))),
+    )
+  else
+    for (final c in _cobrados)
+      Padding(
+        padding:
+            const EdgeInsets.only(bottom: AppEspacio.sm),
+        child: Tarjeta(
+          padding: EdgeInsets.zero,
+          child: ListTile(
+            // G-A-03 (1.39): la fila abre la
+            // ficha; sin id conocido, sin destino.
+            onTap: (c['cliente_id'] as num?)
+                        ?.toInt() ==
+                    null
+                ? null
+                : () => _abrirFicha(
+                    (c['cliente_id'] as num).toInt()),
+            leading: _FotoMini(
+              fotoStorage:
+                  c['foto_storage'] as String?,
+              fallback: Icon(
+                (c['metodo'] as String) ==
+                        'transferencia'
+                    ? Icons.smartphone_rounded
+                    : Icons.payments_rounded,
+                size: 22,
+                color: AppColores.textoSecundario(context),
+              ),
+            ),
+            title: Text('${c['nombre']}'),
+            subtitle: Text(
+                // F3-28: período · método · hora
+                // siempre en texto (antes el
+                // método solo se veía en el icono
+                // cuando la fila no tenía foto, y
+                // la hora no se veía nunca).
+                '${etiquetaPeriodo(c)} · '
+                '${c['metodo'] == 'transferencia' ? 'Transferencia' : 'Efectivo'}'
+                '${_horaCobro(c)}'),
+            trailing: Text(
+              '${fmtMonto(c['monto'])} CUP',
+              style: const TextStyle(
+                  fontWeight: FontWeight.bold,
+                  color: AppColores.naranja),
+            ),
+          ),
+        ),
+      ),
+  const SizedBox(height: 24),
+  ];
+
   Widget _contenidoHoy() {
+    // 1.49 (A7c-05): la suma de la lista visible se
+    // calcula UNA vez por build — el héroe la plegaba
+    // dos veces (en su condición y en su texto) en cada
+    // reconstrucción.
+    final sumaLista = _cobrados.fold<double>(
+        0, (a, c) => a + (c['monto'] as double));
     return ListView(
       padding: const EdgeInsets.all(AppEspacio.lg),
       children: [
-                  // F3-28: sin SyncBanner aquí — el estado
-                  // de sync se dice una sola vez en la app,
-                  // con el icono de cabecera (136-157 retiró
-                  // también la píldora que esta pantalla
-                  // llevaba); dos indicadores a la vez
-                  // sobraban.
-                  Tarjeta(
-                    color: AppColores.naranja,
-                    padding: const EdgeInsets.all(AppEspacio.lg),
-                    child: Column(
-                      children: [
-                        Text('Cobrado hoy',
-                            style: AppTexto.secundario.copyWith(
-                                color: Colors.white.withValues(
-                                    alpha: 0.85))),
-                        // 1.36 H-B2 (136-640): el total de
-                        // la cabecera de marca cuenta hasta
-                        // su valor.
-                        MontoAnimado(
-                          valor: _totalHoy,
-                          formato: (v) => '${fmtMonto(v)} CUP',
-                          style: AppTexto.display.copyWith(
-                              color: Colors.white),
-                        ),
-                        const SizedBox(height: 4),
-                        // F3-18: los dos montos van
-                        // etiquetados (antes «$X · $Y» sin
-                        // decir cuál era efectivo).
-                        Text(
-                            // F2G-21 (126-18): métodos deletreados,
-                            // como la lista los nombra.
-                            '${_cobrados.length} cobros · '
-                            'Efectivo ${fmtMonto(_efectivo)} · '
-                            'Transferencia ${fmtMonto(_transferencia)}',
-                            style: AppTexto.minuscula.copyWith(
-                                color: Colors.white.withValues(
-                                    alpha: 0.85))),
-                        // F2G-21 (126-04): si el total canónico y
-                        // la lista visible no coinciden (cobros
-                        // en cola aún sin reflejar), la diferencia
-                        // se NOMBRA en el héroe, no se esconde.
-                        if ((_totalHoy -
-                                    _cobrados.fold<double>(
-                                        0,
-                                        (a, c) =>
-                                            a +
-                                            (c['monto'] as double)))
-                                .abs() >
-                            0.009)
-                          Text(
-                              'Incluye ${fmtMonto(_totalHoy - _cobrados.fold<double>(0, (a, c) => a + (c['monto'] as double)))} CUP '
-                              'de cobros aún sin reflejar en la lista de abajo.',
-                              style: AppTexto.minuscula.copyWith(
-                                  color: Colors.white,
-                                  fontWeight: FontWeight.w700)),
-                        // 1.25 T31: el hoy cuenta TODOS los
-                        // cobros (no solo los diarios): se
-                        // dice aquí, espejo de la etiqueta del
-                        // «Total del mes».
-                        Text(
-                            'Todos los cobros de hoy, '
-                            'no solo los diarios',
-                            style: AppTexto.minuscula.copyWith(
-                                color: Colors.white.withValues(
-                                    alpha: 0.85))),
-                        // Yunque B (YB-TRA-08): desglose
-                        // incompleto, avisado en la misma
-                        // tarjeta que presenta las cifras.
-                        if (_sumaIncompleta > 0)
-                          Text(
-                              '⚠ $_sumaIncompleta operación(es) '
-                              'no se pudieron sumar: el desglose '
-                              'puede estar incompleto',
-                              style: AppTexto.minuscula.copyWith(
-                                  color: Colors.white)),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(height: 16),
-                  // v1.3.2: aviso de turnos sin reporte de caja.
-                  if (_turnosSinReporte.isNotEmpty)
-                    Padding(
-                      padding:
-                          const EdgeInsets.only(bottom: AppEspacio.md),
-                      child: Tarjeta(
-                        color: AppColores.alerta,
-                        child: Row(
-                          children: [
-                            const Icon(Icons.warning_amber_rounded,
-                                color: Colors.white),
-                            const SizedBox(width: 8),
-                            Expanded(
-                              child: Text(
-                                'Sin reporte de caja: turno ${_turnosSinReporte.join(' y ')}.',
-                                style: const TextStyle(
-                                    color: Colors.white,
-                                    fontWeight:
-                                        FontWeight.w600),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                  const SizedBox(height: 16),
-                  Text(
-                      'Por cobrar hoy (${_porCobrar.length})',
-                      style: AppTexto.subtitulo),
-                  const SizedBox(height: 8),
-                  if (_porCobrar.isEmpty)
-                    // 1.36 H-B2 (136-640): el vacío con el
-                    // componente de la casa.
-                    const EstadoVacio(
-                      icono: Icons.check_circle_rounded,
-                      titulo: 'Nadie vence hoy',
-                      subtitulo: 'Todo al día.',
-                    )
-                  else
-                    for (final c in _porCobrar)
-                      Padding(
-                        padding:
-                            const EdgeInsets.only(bottom: AppEspacio.sm),
-                        child: Tarjeta(
-                          padding: EdgeInsets.zero,
-                          child: ListTile(
-                            // G-A-03 (1.39): la fila abre la
-                            // ficha (la fila de vencenHoy trae
-                            // su id de cliente).
-                            onTap: (c['id'] as num?)?.toInt() == null
-                                ? null
-                                : () => _abrirFicha(
-                                    (c['id'] as num).toInt()),
-                            leading: _FotoMini(
-                              fotoStorage:
-                                  c['foto_storage'] as String?,
-                              fallback: const Icon(
-                                  Icons.warning_amber_rounded,
-                                  color: AppColores.alerta),
-                            ),
-                            title: Text(
-                                '${c['nombre'] ?? 'Cliente sin nombre'}'),
-                            subtitle: Text(
-                                'Vence hoy · ${fmtFecha(c['pagado_hasta'] as String?)}'),
-                            // F2G-22 (126-10): la lista accionable
-                            // dice su acción: «Cobrar».
-                            trailing: const Text('Cobrar',
-                                style: TextStyle(
-                                    color: AppColores.naranja,
-                                    fontWeight: FontWeight.w700)),
-                          ),
-                        ),
-                      ),
-                  // F2G-22 (126-06): tarjetas de turno SOLO con
-                  // datos (fuera «0 CUP / 0 pagos» fantasma) y con
-                  // todos los turnos que existan, también «noche».
-                  if (['mañana', 'tarde', 'noche'].any((t) =>
-                      ((_diariosPorTurno[t]?['total'] ?? 0) as num) >
-                          0 ||
-                      ((_diariosPorTurno[t]?['cantidad'] ?? 0) as num) >
-                          0)) ...[
-                  const Text('Pagos diarios por turno',
-                      style: AppTexto.subtitulo),
-                  const SizedBox(height: 8),
-                  Row(
-                    children: [
-                      for (final t in ['mañana', 'tarde', 'noche'].where((t) => ((_diariosPorTurno[t]?['total'] ?? 0) as num) > 0 || ((_diariosPorTurno[t]?['cantidad'] ?? 0) as num) > 0))
-                        Expanded(
-                          child: Padding(
-                            padding: EdgeInsets.only(
-                                right: t == 'mañana'
-                                    ? 8
-                                    : 0),
-                            child: Tarjeta(
-                              child: Column(
-                                crossAxisAlignment:
-                                    CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                      t == 'mañana'
-                                          ? 'Mañana'
-                                          : t == 'tarde'
-                                              ? 'Tarde'
-                                              : 'Noche',
-                                      style: AppTexto
-                                          .secundario),
-                                  Text(
-                                    '${fmtMonto(_diariosPorTurno[t]?['total'] ?? 0)} CUP',
-                                    style: AppTexto.titulo,
-                                  ),
-                                  Text(
-                                      // F2G-22 (126-19): plural declinado.
-                                      '${(_diariosPorTurno[t]?['cantidad'] ?? 0).toInt() == 1 ? '1 pago' : '${(_diariosPorTurno[t]?['cantidad'] ?? 0).toInt()} pagos'}'),
-                                ],
-                              ),
-                            ),
-                          ),
-                        ),
-                    ],
-                  ),
-                  ],
-                  const SizedBox(height: 16),
-                  const Text('Cobros realizados hoy',
-                      style: AppTexto.subtitulo),
-                  const SizedBox(height: 8),
-                  if (_cobrados.isEmpty)
-                    Tarjeta(
-                      child: Text(
-                          'Aún no hay cobros registrados hoy.',
-                          textAlign: TextAlign.center,
-                          style: AppTexto.secundario.copyWith(
-                              color: AppColores
-                                  .textoSecundario(context))),
-                    )
-                  else
-                    for (final c in _cobrados)
-                      Padding(
-                        padding:
-                            const EdgeInsets.only(bottom: AppEspacio.sm),
-                        child: Tarjeta(
-                          padding: EdgeInsets.zero,
-                          child: ListTile(
-                            // G-A-03 (1.39): la fila abre la
-                            // ficha; sin id conocido, sin destino.
-                            onTap: (c['cliente_id'] as num?)
-                                        ?.toInt() ==
-                                    null
-                                ? null
-                                : () => _abrirFicha(
-                                    (c['cliente_id'] as num).toInt()),
-                            leading: _FotoMini(
-                              fotoStorage:
-                                  c['foto_storage'] as String?,
-                              fallback: Icon(
-                                (c['metodo'] as String) ==
-                                        'transferencia'
-                                    ? Icons.smartphone_rounded
-                                    : Icons.payments_rounded,
-                                size: 22,
-                                color: AppColores.textoSecundario(context),
-                              ),
-                            ),
-                            title: Text('${c['nombre']}'),
-                            subtitle: Text(
-                                // F3-28: período · método · hora
-                                // siempre en texto (antes el
-                                // método solo se veía en el icono
-                                // cuando la fila no tenía foto, y
-                                // la hora no se veía nunca).
-                                '${etiquetaPeriodo(c)} · '
-                                '${c['metodo'] == 'transferencia' ? 'Transferencia' : 'Efectivo'}'
-                                '${_horaCobro(c)}'),
-                            trailing: Text(
-                              '${fmtMonto(c['monto'])} CUP',
-                              style: const TextStyle(
-                                  fontWeight: FontWeight.bold,
-                                  color: AppColores.naranja),
-                            ),
-                          ),
-                        ),
-                      ),
-                  const SizedBox(height: 24),
+      ..._seccionHeroeHoy(sumaLista),
+      ..._seccionAvisoTurnosHoy(),
+      ..._seccionPorCobrarHoy(),
+      ..._seccionTurnosHoy(),
+      ..._seccionCobradosHoy(),
       ],
     );
   }

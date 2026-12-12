@@ -466,7 +466,7 @@ class _EditorAvisosClientesScreenState
       );
       if (widget.embebida) return guardia;
       return Scaffold(
-        appBar: appBarIron(context, 'Avisos a clientes'),
+        appBar: appBarIron( 'Avisos a clientes'),
         body: guardia,
       );
     }
@@ -620,7 +620,7 @@ class _EditorAvisosClientesScreenState
       );
     }
     return Scaffold(
-      appBar: appBarIron(context, 'Avisos a clientes'),
+      appBar: appBarIron( 'Avisos a clientes'),
       floatingActionButton: FloatingActionButton.extended(
         onPressed: () => _abrirFormulario(),
         icon: const Icon(Icons.add_rounded),
@@ -852,7 +852,7 @@ class _FormularioAvisoScreenState extends State<_FormularioAvisoScreen> {
       canPop: !_guardando,
       child: Scaffold(
       appBar: appBarIron(
-          context, esEdicion ? 'Editar aviso' : 'Nuevo aviso'),
+          esEdicion ? 'Editar aviso' : 'Nuevo aviso'),
       body: ListView(
         padding: const EdgeInsets.all(AppEspacio.lg),
         children: [

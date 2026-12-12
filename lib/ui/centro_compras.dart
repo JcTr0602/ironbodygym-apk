@@ -511,7 +511,7 @@ class _CentroComprasScreenState extends State<CentroComprasScreen> {
     // P2#6: guarda de dueño en build (antes solo el FAB la tenía).
     if (!AuthService().isOwner) {
       return Scaffold(
-          appBar: appBarIron(context, 'Extracto de compras'),
+          appBar: appBarIron( 'Extracto de compras'),
           body: const Center(
               child: Text('Solo el dueño ve esta pantalla.')));
     }
@@ -525,7 +525,7 @@ class _CentroComprasScreenState extends State<CentroComprasScreen> {
     return Scaffold(
       // v1.13.0: la vista de ventas se llama Extracto (E4 extendido,
       // no duplicado). El registro manual de compras sigue aquí.
-      appBar: appBarIron(context, 'Extracto de compras'),
+      appBar: appBarIron( 'Extracto de compras'),
       floatingActionButton: AuthService().isOwner
           ? FloatingActionButton.extended(
               onPressed: () async {

@@ -154,7 +154,7 @@ class _PublicadorScreenState extends State<PublicadorScreen> {
     );
     if (puerta != PuertaPublicador.ok) {
       return Scaffold(
-        appBar: appBarIron(context, 'Publicar a Clientes'),
+        appBar: appBarIron( 'Publicar a Clientes'),
         body: puerta == PuertaPublicador.sesionSinResolver
             ? const EstadoVacio(
                 icono: Icons.hourglass_top_rounded,
@@ -172,7 +172,7 @@ class _PublicadorScreenState extends State<PublicadorScreen> {
       );
     }
     return Scaffold(
-      appBar: appBarIron(context, 'Publicar a Clientes'),
+      appBar: appBarIron( 'Publicar a Clientes'),
       body: Column(
         children: [
           Padding(

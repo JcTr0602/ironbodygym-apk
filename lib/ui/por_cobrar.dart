@@ -240,7 +240,6 @@ class _PorCobrarScreenState extends State<PorCobrarScreen>
     final cargando = combinadoCup == null;
     return Scaffold(
       appBar: appBarIron(
-        context,
         'Por cobrar',
         bottom: PreferredSize(
           preferredSize: const Size.fromHeight(48),

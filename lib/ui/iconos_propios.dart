@@ -17,24 +17,13 @@ import 'package:flutter/material.dart';
 ///
 /// [tamano] es el lado del cuadrado donde se pinta; el
 /// suelo de la casa es 22 (se aserta en debug).
-class IconoPomo extends StatelessWidget {
-  final double tamano;
-  final Color color;
-
-  const IconoPomo({
-    super.key,
-    this.tamano = 24,
-    required this.color,
-  }) : assert(tamano >= 22,
+class IconoPomo extends _IconoPropioBase {
+  const IconoPomo({super.key, super.tamano, required super.color})
+      : assert(tamano >= 22,
             'IconoPomo: suelo de uso 22 px (1.29 D-10); prohibido en chips de 16');
 
   @override
-  Widget build(BuildContext context) {
-    return CustomPaint(
-      size: Size.square(tamano),
-      painter: _PomoPainter(color),
-    );
-  }
+  CustomPainter painter(Color color) => _PomoPainter(color);
 }
 
 /// Silueta de una dosis: la cucharada medidora con su
@@ -42,24 +31,13 @@ class IconoPomo extends StatelessWidget {
 ///
 /// [tamano] es el lado del cuadrado donde se pinta; el
 /// suelo de la casa es 22 (se aserta en debug).
-class IconoDosis extends StatelessWidget {
-  final double tamano;
-  final Color color;
-
-  const IconoDosis({
-    super.key,
-    this.tamano = 24,
-    required this.color,
-  }) : assert(tamano >= 22,
+class IconoDosis extends _IconoPropioBase {
+  const IconoDosis({super.key, super.tamano, required super.color})
+      : assert(tamano >= 22,
             'IconoDosis: suelo de uso 22 px (1.29 D-10); prohibido en chips de 16');
 
   @override
-  Widget build(BuildContext context) {
-    return CustomPaint(
-      size: Size.square(tamano),
-      painter: _DosisPainter(color),
-    );
-  }
+  CustomPainter painter(Color color) => _DosisPainter(color);
 }
 
 /// Escala un punto del lienzo de diseño (24) al tamaño real.
@@ -202,9 +180,22 @@ Path _circulo(double t, double cx, double cy, double radio) {
         center: Offset(_e(cx, t), _e(cy, t)), radius: _e(radio, t)));
 }
 
-class _CobrarPainter extends CustomPainter {
+/// 1.49 (A7f-05): la base de los painters propios — el
+/// campo color y el shouldRepaint por color viven una
+/// sola vez (los diez los repetían).
+abstract class _PainterPropio extends CustomPainter {
   final Color color;
-  const _CobrarPainter(this.color);
+  const _PainterPropio(this.color);
+
+  @override
+  bool shouldRepaint(CustomPainter oldDelegate) =>
+      oldDelegate is _PainterPropio
+          ? oldDelegate.color != color
+          : true;
+}
+
+class _CobrarPainter extends _PainterPropio {
+  const _CobrarPainter(super.color);
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -214,13 +205,10 @@ class _CobrarPainter extends CustomPainter {
     _silueta(canvas, color, p);
   }
 
-  @override
-  bool shouldRepaint(_CobrarPainter old) => old.color != color;
 }
 
-class _PasePainter extends CustomPainter {
-  final Color color;
-  const _PasePainter(this.color);
+class _PasePainter extends _PainterPropio {
+  const _PasePainter(super.color);
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -238,13 +226,10 @@ class _PasePainter extends CustomPainter {
     _silueta(canvas, color, p);
   }
 
-  @override
-  bool shouldRepaint(_PasePainter old) => old.color != color;
 }
 
-class _TurnoPainter extends CustomPainter {
-  final Color color;
-  const _TurnoPainter(this.color);
+class _TurnoPainter extends _PainterPropio {
+  const _TurnoPainter(super.color);
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -269,13 +254,10 @@ class _TurnoPainter extends CustomPainter {
     canvas.drawPath(agujas, relleno);
   }
 
-  @override
-  bool shouldRepaint(_TurnoPainter old) => old.color != color;
 }
 
-class _VencimientoPainter extends CustomPainter {
-  final Color color;
-  const _VencimientoPainter(this.color);
+class _VencimientoPainter extends _PainterPropio {
+  const _VencimientoPainter(super.color);
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -290,13 +272,10 @@ class _VencimientoPainter extends CustomPainter {
     _silueta(canvas, color, p);
   }
 
-  @override
-  bool shouldRepaint(_VencimientoPainter old) => old.color != color;
 }
 
-class _MostradorPainter extends CustomPainter {
-  final Color color;
-  const _MostradorPainter(this.color);
+class _MostradorPainter extends _PainterPropio {
+  const _MostradorPainter(super.color);
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -317,13 +296,10 @@ class _MostradorPainter extends CustomPainter {
     _silueta(canvas, color, cuerpo);
   }
 
-  @override
-  bool shouldRepaint(_MostradorPainter old) => old.color != color;
 }
 
-class _ClientesPainter extends CustomPainter {
-  final Color color;
-  const _ClientesPainter(this.color);
+class _ClientesPainter extends _PainterPropio {
+  const _ClientesPainter(super.color);
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -341,13 +317,10 @@ class _ClientesPainter extends CustomPainter {
     canvas.drawPath(figuras, relleno);
   }
 
-  @override
-  bool shouldRepaint(_ClientesPainter old) => old.color != color;
 }
 
-class _TiendaPainter extends CustomPainter {
-  final Color color;
-  const _TiendaPainter(this.color);
+class _TiendaPainter extends _PainterPropio {
+  const _TiendaPainter(super.color);
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -370,13 +343,10 @@ class _TiendaPainter extends CustomPainter {
           ..style = PaintingStyle.fill);
   }
 
-  @override
-  bool shouldRepaint(_TiendaPainter old) => old.color != color;
 }
 
-class _NegocioPainter extends CustomPainter {
-  final Color color;
-  const _NegocioPainter(this.color);
+class _NegocioPainter extends _PainterPropio {
+  const _NegocioPainter(super.color);
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -393,13 +363,10 @@ class _NegocioPainter extends CustomPainter {
     _silueta(canvas, color, _rrect(t, 10.6, 12.5, 13.4, 16, 0.8));
   }
 
-  @override
-  bool shouldRepaint(_NegocioPainter old) => old.color != color;
 }
 
-class _PomoPainter extends CustomPainter {
-  final Color color;
-  const _PomoPainter(this.color);
+class _PomoPainter extends _PainterPropio {
+  const _PomoPainter(super.color);
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -426,14 +393,10 @@ class _PomoPainter extends CustomPainter {
     canvas.drawPath(cuerpo, pintura);
   }
 
-  @override
-  bool shouldRepaint(_PomoPainter oldDelegate) =>
-      oldDelegate.color != color;
 }
 
-class _DosisPainter extends CustomPainter {
-  final Color color;
-  const _DosisPainter(this.color);
+class _DosisPainter extends _PainterPropio {
+  const _DosisPainter(super.color);
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -470,7 +433,4 @@ class _DosisPainter extends CustomPainter {
     );
   }
 
-  @override
-  bool shouldRepaint(_DosisPainter oldDelegate) =>
-      oldDelegate.color != color;
 }

@@ -201,12 +201,22 @@ Future<void> _programarSubidaFondo() async {
 /// sistema la corre en cuanto haya red, sin esperar a la
 /// periódica de 1 h. appendOrReplace (sello de Argón): encolar
 /// otra no duplica ni descarta la anterior a la fuerza.
+/// 1.49 (A7b-06): el uid de la sesión leído sin lanzar
+/// (sin sesión o con el cliente aún no listo devuelve
+/// null): UN solo sitio para el bloque try/catch que
+/// vivía copiado en los cuatro caminos de sync de este
+/// archivo.
+String? _uidSeguro(AuthService auth) {
+  try {
+    return auth.userId;
+  } catch (_) {
+    return null;
+  }
+}
+
 Future<void> programarOneOffSyncSiPendientes() async {
   try {
-    String? uid;
-    try {
-      uid = AuthService().userId;
-    } catch (_) {}
+    final uid = _uidSeguro(AuthService());
     final conteo =
         await LocalDb.instance.conteoPendientesSync(uid);
     final ops = conteo.porSubir + conteo.conError;
@@ -254,8 +264,27 @@ Future<void> _pasoArranqueDegradable(
   }
 }
 
+/// 1.49 (A7b-01): la carga del tema arrancada en main()
+/// — se solapa con AppLog, el centinela y
+/// Supabase.initialize en vez de esperarse recién en
+/// _seguirArranque; allí se espera ESTE futuro con la
+/// misma red degradable de siempre (timeout de 10 s y
+/// puerta runApp intactas: el resultado es el mismo,
+/// solo llega antes).
+Future<void>? _cargaTemaEnArranque;
+
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  // 1.49 (A7b-01): el tema empieza a cargar ya. El
+  // catchError deja el fallo anotado sin convertirlo en
+  // error asíncrono huérfano si la espera de
+  // _seguirArranque aún no llegó; esa espera juzga el
+  // MISMO futuro con su red degradable.
+  _cargaTemaEnArranque =
+      ThemeController.load().catchError((Object e) {
+        debugPrint('[arranque] tema (adelantado) falló: $e');
+      });
+
   // 1.35 (HZ-2): la tasa de refresco alta se pide UNA
   // sola vez, aquí, tras el binding — nunca por
   // pantalla (un cambio de modo en mitad de la
@@ -435,7 +464,12 @@ Future<void> _seguirArranque() async {
     unawaited(VersionApp.leer().then(
         (v) => AppLog.info('app', 'inicio', d: 'IronBody Gym $v')));
   }
-  await _pasoArranqueDegradable('tema', ThemeController.load);
+  // 1.49 (A7b-01): se espera la carga ARRANCADA en
+  // main() (solapada con los pasos previos); si por la
+  // vía del reintento no hubiera futuro adelantado, se
+  // carga aquí como siempre.
+  await _pasoArranqueDegradable(
+      'tema', () => _cargaTemaEnArranque ?? ThemeController.load());
   // Subida en segundo plano (punto 21): aunque cierren la app.
   // 1.31 (campo 2026-11-09): el registro de WorkManager SALE
   // de la cadena previa a runApp — con el canal colgado, los
@@ -551,10 +585,7 @@ class _IronBodyAppState extends State<IronBodyApp>
     try {
       final res = await SyncEngine.instance.pull();
       if (!res.corrio) return;
-      String? uid;
-      try {
-        uid = _auth.userId;
-      } catch (_) {}
+      final uid = _uidSeguro(_auth);
       if (await LocalDb.instance.hayOpsReclamablesAhora(uid)) {
         SyncEngine.instance.pushEnSegundoPlano();
       }
@@ -578,10 +609,7 @@ class _IronBodyAppState extends State<IronBodyApp>
   /// Ante cualquier duda del chequeo, se empuja igual.
   Future<void> _pushHorarioSiHayTrabajo() async {
     try {
-      String? uid;
-      try {
-        uid = _auth.userId;
-      } catch (_) {}
+      final uid = _uidSeguro(_auth);
       final conteo =
           await LocalDb.instance.conteoPendientesSync(uid);
       final pierna = await LocalDb.instance
@@ -722,10 +750,7 @@ class _IronBodyAppState extends State<IronBodyApp>
   /// push horario cubren el resto.
   Future<void> _pushSiReclamablesAlVolver() async {
     try {
-      String? uid;
-      try {
-        uid = _auth.userId;
-      } catch (_) {}
+      final uid = _uidSeguro(_auth);
       final conteo =
           await LocalDb.instance.conteoPendientesSync(uid);
       final ops = conteo.porSubir + conteo.conError;

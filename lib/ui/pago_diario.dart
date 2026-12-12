@@ -652,7 +652,6 @@ class _PagoDiarioScreenState extends State<PagoDiarioScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: appBarIron(
-        context,
         'Pago diario',
         acciones: [
           // v1.0.15: alternar entre registrar y reporte
