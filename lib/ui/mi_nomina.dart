@@ -272,7 +272,13 @@ class _MiNominaScreenState extends State<MiNominaScreen> {
     // (antes solo al final): una carga superada abandona
     // sin seguir leyendo espejos ni componiendo.
     if (!mounted || gen != _genCarga) return;
-    final tarifa = await PerfilService.instance.getPagoEntrenador();
+    // 1.49 (A9e-01): la tarifa y la foto de usuarios_apk
+    // son lecturas INDEPENDIENTES: en paralelo (antes la
+    // carga las esperaba en fila, una tras otra).
+    final (tarifa, usuariosApk) = await (
+      PerfilService.instance.getPagoEntrenador(),
+      _leerUsuariosApk(),
+    ).wait;
     var dosis = 0;
     var comision = 0.0;
     List<Map<String, dynamic>> ventasServicio = [];
@@ -281,7 +287,6 @@ class _MiNominaScreenState extends State<MiNominaScreen> {
     // foto); si esa lectura FALLA, el error sube y la
     // pantalla lo pinta — no se compone una nómina de
     // ceros fingidos.
-    final usuariosApk = await _leerUsuariosApk();
     final miFila = _miFilaEn(usuariosApk);
     final miClave = _claveDeFila(miFila);
     // Autoauditoría 1.22 #1: TODOS mis telegram_id (el
@@ -291,8 +296,13 @@ class _MiNominaScreenState extends State<MiNominaScreen> {
     final misTids =
         tid == null ? const <int>[] : _tidsDeClave(usuariosApk, miClave);
     if (tid != null) {
-      final espejo =
-          await LocalDb.instance.allMirror('servicio_ventas');
+      // A9e-01: el espejo de ventas y las ops pendientes
+      // de servicios tampoco dependen entre sí: en
+      // paralelo (la fusión de abajo espera a ambas).
+      final (espejo, ops) = await (
+        LocalDb.instance.allMirror('servicio_ventas'),
+        servicios_lib.opsPendientesServicios(),
+      ).wait;
       // 1.29 (Oleada 2, D-B2-01): la foto suma espejo +
       // cola — las ventas que ESTE teléfono ya cobró y
       // aún no bajan al espejo entran en la comisión, y
@@ -301,7 +311,6 @@ class _MiNominaScreenState extends State<MiNominaScreen> {
       // por op_uuid). Sin esto la foto era solo-espejo y
       // una venta sin sincronizar no existía para la
       // nómina hasta que el sync la bajara.
-      final ops = await servicios_lib.opsPendientesServicios();
       ventasServicio = [
         ...espejo,
         ...servicios_lib.filasNominaDesdeCola(
