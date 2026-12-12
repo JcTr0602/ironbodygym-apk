@@ -151,4 +151,31 @@ void main() {
           reason: 'el catch del tick deja AppLog');
     });
   });
+
+  group('A1-20·a · run() nunca escapa sin SyncResultado por una '
+      'persistencia que lanza', () {
+    test('existe el envoltorio Seguro con try/catch y AppLog', () {
+      final c = cuerpo('Future<void> _persistirErrorCorridaSeguro({', 900);
+      expect(c, contains('await _persistirErrorCorrida('));
+      expect(c, contains('} catch (e) {'));
+      expect(c, contains("'persistir_error_corrida_fallo'"));
+    });
+
+    test('TODAS las llamadas dentro de run() usan el envoltorio '
+        'Seguro (ramas de veredicto + SessionExpired + catch '
+        'genérico)', () {
+      final iRun = sync.indexOf('Future<SyncResultado> run({');
+      final iFin = sync.indexOf('_marcarRedescargaPorCorruptas', iRun);
+      final run = sync.substring(iRun, iFin);
+      final sinProteger =
+          'await _persistirErrorCorrida('.allMatches(run).length;
+      final protegidas =
+          'await _persistirErrorCorridaSeguro('.allMatches(run).length;
+      expect(sinProteger, 0,
+          reason: 'queda una llamada sin proteger en run()');
+      expect(protegidas, 11,
+          reason: 'las 11 llamadas de run() deben ir por el '
+              'envoltorio Seguro');
+    });
+  });
 }

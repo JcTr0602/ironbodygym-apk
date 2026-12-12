@@ -3229,6 +3229,30 @@ class SyncEngine {
     });
   }
 
+  /// 1.50 (A1-20·a): la persistencia del error SIN poder
+  /// lanzar — para las ramas de veredicto y los catch de
+  /// run(). Si _persistirErrorCorrida lanzaba dentro del
+  /// catch genérico de run(), la excepción escapaba de run()
+  /// SIN SyncResultado (pull() ya protegía la suya en su
+  /// catch de la bajada). El fallo de la persistencia queda
+  /// en AppLog y la corrida sigue a su desenlace normal: el
+  /// error visible de la UI lo llevan el Diario y la fase,
+  /// no solo este registro. Patrón *Seguro de la casa (como
+  /// _conteoPendientesSeguro).
+  Future<void> _persistirErrorCorridaSeguro({
+    required String codigo,
+    required String pierna,
+    List<String> tablasClaves = const [],
+  }) async {
+    try {
+      await _persistirErrorCorrida(
+          codigo: codigo, pierna: pierna, tablasClaves: tablasClaves);
+    } catch (e) {
+      AppLog.error('sync', 'persistir_error_corrida_fallo',
+          d: '$codigo/$pierna: $e');
+    }
+  }
+
   /// Retira el error de corrida completo (las cuatro metas
   /// juntas: un registro a medias sería otra incoherencia).
   /// Fase 1 (SYNC-09): también en UNA transacción.
@@ -4307,7 +4331,7 @@ class SyncEngine {
               'tiene datos: se forzará la re-descarga de clientes '
               'en el próximo ciclo.';
           await _db.setMeta('forzar_redescarga_clientes', '1');
-          await _persistirErrorCorrida(
+          await _persistirErrorCorridaSeguro(
               codigo: 'espejo_vacio', pierna: 'bajada');
           errorCorrida = msgEspejoVacio;
           _diarioVeredicto(EstadoCorrida.parcial,
@@ -4323,7 +4347,7 @@ class SyncEngine {
               'Una tabla que antes bajaba bien lleva varias '
               'pasadas sin aparecer en el servidor. Revisa la '
               'Salud de la sincronización.';
-          await _persistirErrorCorrida(
+          await _persistirErrorCorridaSeguro(
               codigo: 'tabla_caida',
               pierna: 'bajada',
               tablasClaves: await _clavesTablasBajadaEnRojo());
@@ -4344,7 +4368,7 @@ class SyncEngine {
               'agotar su presupuesto de tiempo y red; lo que '
               'bajó quedó aplicado y el resto seguirá en el '
               'próximo ciclo.';
-          await _persistirErrorCorrida(
+          await _persistirErrorCorridaSeguro(
               codigo: 'presupuesto_agotado', pierna: 'ciclo');
           errorCorrida = msgCorte;
           _diarioVeredicto(EstadoCorrida.parcial,
@@ -4395,7 +4419,7 @@ class SyncEngine {
                   'el próximo ciclo.';
           // 1.33: sin excepción clasificada (ops golpeadas
           // sin lanzar), el código es el del desenlace.
-          await _persistirErrorCorrida(
+          await _persistirErrorCorridaSeguro(
               codigo: errPushSync?.codigo ?? 'subida_incompleta',
               pierna: 'subida');
           errorCorrida = msgPushSucio;
@@ -4405,7 +4429,7 @@ class SyncEngine {
               motivo: msgPushSucio,
               error: msgPushSucio);
         } else if (errPush != null) {
-          await _persistirErrorCorrida(
+          await _persistirErrorCorridaSeguro(
               codigo: errPushSync?.codigo ?? 'desconocido',
               pierna: 'subida');
           // B-8: el fallo es de la SUBIDA de ops ya encoladas:
@@ -4438,7 +4462,7 @@ class SyncEngine {
           // no se pisaba hasta el ciclo siguiente.
           await Future.delayed(const Duration(seconds: 2));
         } else if (errPull != null) {
-          await _persistirErrorCorrida(
+          await _persistirErrorCorridaSeguro(
               codigo: errPullSync?.codigo ?? 'desconocido',
               pierna: 'bajada',
               tablasClaves: await _clavesTablasBajadaEnRojo());
@@ -4464,7 +4488,7 @@ class SyncEngine {
               'falló; se reintentará en el próximo ciclo.';
           AppLog.error('sync', 'corrida_incidencias_fallo',
               d: _errorIncidenciasUltimaPasada ?? '');
-          await _persistirErrorCorrida(
+          await _persistirErrorCorridaSeguro(
               codigo: 'descarga_incidencias', pierna: 'incidencias');
           errorCorrida = msgIncidencias;
           _diarioVeredicto(EstadoCorrida.parcial,
@@ -4485,7 +4509,7 @@ class SyncEngine {
               'reintentarán en el próximo ciclo.';
           await _db.setMeta('last_push_error',
               'La subida dejó operaciones sin enviar');
-          await _persistirErrorCorrida(
+          await _persistirErrorCorridaSeguro(
               codigo: 'bajada_incompleta',
               pierna: 'bajada',
               tablasClaves: await _clavesTablasBajadaEnRojo());
@@ -4517,7 +4541,7 @@ class SyncEngine {
           // tablas de la bajada en rojo (la atascada sin
           // verificar se sigue nombrando en el mensaje
           // forense de aquí arriba y en el Diario).
-          await _persistirErrorCorrida(
+          await _persistirErrorCorridaSeguro(
               codigo: 'bajada_incompleta',
               pierna: 'bajada',
               tablasClaves: await _clavesTablasBajadaEnRojo());
@@ -4578,7 +4602,7 @@ class SyncEngine {
         // (el sello de _doPull cubre la expiración detectada
         // en la bajada; la que vuela en la subida o entre
         // fases solo pasaba por aquí).
-        await _persistirErrorCorrida(
+        await _persistirErrorCorridaSeguro(
             codigo: 'sesion_invalida', pierna: 'sesion');
         _emit(SyncPhase.idle);
         errorCorrida = 'La sesión venció. Entra de nuevo.';
@@ -4589,7 +4613,7 @@ class SyncEngine {
             error: errorCorrida);
       } catch (e) {
         final errSync = await _describeErrorVisible(e);
-        await _persistirErrorCorrida(
+        await _persistirErrorCorridaSeguro(
             codigo: errSync.codigo, pierna: 'ciclo');
         _emit(SyncPhase.error, error: errSync);
         errorCorrida = errSync.mensaje;
