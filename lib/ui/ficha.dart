@@ -4192,7 +4192,6 @@ class _FichaScreenState extends State<FichaScreen> {
             context,
             c: c,
             esCasa: esCasa,
-            congelado: congelado,
             pausado: pausado,
             vencido: vencido,
             dias: dias,
@@ -4996,11 +4995,14 @@ class _FichaScreenState extends State<FichaScreen> {
   /// no el contenido ni el orden. Los enriquecimientos que
   /// antes hacían setState de pantalla (Plus, Acceso App)
   /// ahora son widgets con estado propio dentro de la lista.
+  // 1.49 (A6a-15): el parámetro congelado SALE de esta
+  // firma (y de la de _itemsFicha, que solo lo reenviaba):
+  // dentro nunca se leyó — la cabecera recibe pausado y la
+  // tarjeta de acciones deriva el estado de _c.
   List<Widget> _seccionesCrudas(
     BuildContext context, {
     required Map<String, dynamic> c,
     required bool esCasa,
-    required bool congelado,
     required bool pausado,
     required bool vencido,
     required int? dias,
@@ -6101,7 +6103,6 @@ class _FichaScreenState extends State<FichaScreen> {
     BuildContext context, {
     required Map<String, dynamic> c,
     required bool esCasa,
-    required bool congelado,
     required bool pausado,
     required bool vencido,
     required int? dias,
@@ -6113,7 +6114,6 @@ class _FichaScreenState extends State<FichaScreen> {
       context,
       c: c,
       esCasa: esCasa,
-      congelado: congelado,
       pausado: pausado,
       vencido: vencido,
       dias: dias,
