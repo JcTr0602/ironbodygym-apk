@@ -378,7 +378,9 @@ class GrupoFotoCola {
       return 'subiendo';
     }
     if (displayVinculada || legadaVinculada) {
-      return confirmadaEnServidor ? 'subida' : 'confirmando';
+      // A10-12·e: confirmadaEnServidor ya retornó 'subida'
+      // arriba; aquí solo queda 'confirmando'.
+      return 'confirmando';
     }
     return 'pendiente';
   }
