@@ -230,13 +230,12 @@ class _HojaLiquidarState extends State<HojaLiquidar> {
   /// simplemente no nace.
   Future<void> _cargarSinAplicar() async {
     try {
-      final cupMap = await recogidoSinAplicarPorEntrenador();
-      final usdMap =
-          await recogidoSinAplicarPorEntrenador(moneda: 'USD');
+      // 1.49 (A5c-05): la lectura compartida del par de mapas.
+      final r = await recogidoSinAplicarDe(widget.telegramId);
       if (mounted) {
         setState(() {
-          _sinAplicarCup = cupMap[widget.telegramId] ?? 0;
-          _sinAplicarUsd = usdMap[widget.telegramId] ?? 0;
+          _sinAplicarCup = r.cup;
+          _sinAplicarUsd = r.usd;
         });
       }
     } catch (_) {}
@@ -248,6 +247,9 @@ class _HojaLiquidarState extends State<HojaLiquidar> {
     // 7500 (miles con punto, como escribe fmtMonto), no
     // 7,50: el tryParse crudo dejaba 7.492,50 de
     // pendiente fantasma reclamable otra vez.
+    // (Integración A5c-07: su parseo compartido era el
+    // tryParse verbatim y queda sustituido por este parser
+    // de la casa en los tres sitios de la hoja.)
     final entregado = parseMontoEditable(_entregadoCtrl.text);
     if (entregado == null || !entregado.isFinite || entregado < 0) {
       mostrarSnack(context, 'Escribe un monto válido.',

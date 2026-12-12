@@ -461,6 +461,20 @@ bool esMitadExactaDelEstandar(double? monto, double? estandar) =>
 /// Antes TODO tipo personalizado nacía 'oferta' y se
 /// traducía al literal «OFERTA 50 %» aunque costara
 /// 1 200 o 1 500 CUP.
+
+/// 1.49 (A5b-10): el sello y el texto largo de la oferta
+/// compartían la extracción del nombre del tipo y el chequeo
+/// de la mitad exacta del estándar; una sola derivación pura
+/// (nombre recortado + si es la mitad exacta) para ambos.
+(String, bool) _datosOfertaPreview(
+    String? nombreTipo, double? monto, double? montoEstandar) {
+  final nombre = (nombreTipo ?? '').trim();
+  return (
+    nombre,
+    nombre.isEmpty && esMitadExactaDelEstandar(monto, montoEstandar),
+  );
+}
+
 String? selloPrecioPreview(String? escalon,
     {String? nombreTipo, double? monto, double? montoEstandar}) {
   switch (escalon) {
@@ -469,11 +483,10 @@ String? selloPrecioPreview(String? escalon,
     case 'menores':
       return 'MENORES';
     case 'oferta':
-      final nombre = (nombreTipo ?? '').trim();
+      final (nombre, esMitad) =
+          _datosOfertaPreview(nombreTipo, monto, montoEstandar);
       if (nombre.isNotEmpty) return nombre.toUpperCase();
-      return esMitadExactaDelEstandar(monto, montoEstandar)
-          ? 'OFERTA 50 %'
-          : 'OFERTA';
+      return esMitad ? 'OFERTA 50 %' : 'OFERTA';
     default:
       return null;
   }
@@ -487,15 +500,26 @@ String? escalonTextoPreview(String? escalon,
     case 'menores':
       return 'Tarifa de menores';
     case 'oferta':
-      final nombre = (nombreTipo ?? '').trim();
+      final (nombre, esMitad) =
+          _datosOfertaPreview(nombreTipo, monto, montoEstandar);
       if (nombre.isNotEmpty) return nombre;
-      return esMitadExactaDelEstandar(monto, montoEstandar)
-          ? 'Oferta 50 %'
-          : 'Oferta';
+      return esMitad ? 'Oferta 50 %' : 'Oferta';
     default:
       return null;
   }
 }
+
+
+/// 1.49 (A5b-07): la etiqueta del método que ve el cliente
+/// ('Transferencia'/'Efectivo') se derivaba con el mismo
+/// literal en seis sitios de este archivo (preview, recibo y
+/// tarjeta de WhatsApp): una divergencia entre copias enviaría
+/// un método distinto según la pantalla. Una sola derivación,
+/// con el mismo operando de siempre (payload['metodo']).
+String metodoTextoPreview(Map<String, dynamic> payload) =>
+    '${payload['metodo'] ?? ''}' == 'transferencia'
+        ? 'Transferencia'
+        : 'Efectivo';
 
 String periodoTextoPreview(Map<String, dynamic> payload) {
   final periodo = '${payload['periodo'] ?? ''}';
@@ -813,9 +837,7 @@ Future<ResultadoCobro> _cobrarConPreviewYReciboFlujo({
         nombreCliente: nombreCliente,
         montoTexto: '${fmtMonto(monto)} CUP',
         metodoTexto:
-            '${payload['metodo'] ?? ''}' == 'transferencia'
-                ? 'Transferencia'
-                : 'Efectivo',
+            metodoTextoPreview(payload),
         periodoTexto: periodoTextoPreview(payload),
         nuevoVencimientoTexto:
             vencRaw.length >= 10 ? fmtFecha(vencRaw) : vencRaw,
@@ -987,9 +1009,7 @@ Future<ResultadoCobro> _cobrarConPreviewYReciboFlujo({
   final pieComprobante = textoReciboCobroWa(
     nombreCliente: nombreCliente,
     montoTxt: '${fmtMonto(monto)} CUP',
-    metodoTxt: '${payload['metodo'] ?? ''}' == 'transferencia'
-        ? 'Transferencia'
-        : 'Efectivo',
+    metodoTxt: metodoTextoPreview(payload),
     periodoTxt: periodoTextoPreview(payload),
     vencimientoTxt:
         vencRaw.length >= 10 ? fmtFecha(vencRaw) : vencRaw,
@@ -1035,9 +1055,7 @@ Future<ResultadoCobro> _cobrarConPreviewYReciboFlujo({
         // ofrece (null), nunca sale un documento a medias.
         tarjetaWa: erroresDatosTarjetaRecibo(
           cliente: nombreCliente,
-          metodo: '${payload['metodo'] ?? ''}' == 'transferencia'
-              ? 'Transferencia'
-              : 'Efectivo',
+          metodo: metodoTextoPreview(payload),
           total: monto.toDouble(),
           fechaIso: hoyHabanaIso(),
           pagadoHastaIso:
@@ -1047,9 +1065,7 @@ Future<ResultadoCobro> _cobrarConPreviewYReciboFlujo({
             : TarjetaWaRecibo(
                 cliente: nombreCliente,
                 concepto: periodoTextoPreview(payload),
-                metodo: '${payload['metodo'] ?? ''}' == 'transferencia'
-                    ? 'Transferencia'
-                    : 'Efectivo',
+                metodo: metodoTextoPreview(payload),
                 fechaIso: hoyHabanaIso(),
                 total: monto.toDouble(),
                 pagadoHastaIso: vencRaw.length >= 10
@@ -1082,10 +1098,7 @@ Future<ResultadoCobro> _cobrarConPreviewYReciboFlujo({
                 final texto = textoReciboCobroWa(
                   nombreCliente: nombreCliente,
                   montoTxt: '${fmtMonto(monto)} CUP',
-                  metodoTxt: '${payload['metodo'] ?? ''}' ==
-                          'transferencia'
-                      ? 'Transferencia'
-                      : 'Efectivo',
+                  metodoTxt: metodoTextoPreview(payload),
                   periodoTxt: periodoTextoPreview(payload),
                   vencimientoTxt: vencRaw.length >= 10
                       ? fmtFecha(vencRaw)
@@ -1114,10 +1127,7 @@ Future<ResultadoCobro> _cobrarConPreviewYReciboFlujo({
                     nombreCliente: nombreCliente,
                     montoTxt: '${fmtMonto(monto)} CUP',
                     metodoTxt:
-                        '${payload['metodo'] ?? ''}' ==
-                                'transferencia'
-                            ? 'Transferencia'
-                            : 'Efectivo',
+                        metodoTextoPreview(payload),
                     periodoTxt: periodoTextoPreview(payload),
                     vencimientoTxt: vencRaw.length >= 10
                         ? fmtFecha(vencRaw)

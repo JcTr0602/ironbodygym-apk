@@ -160,12 +160,25 @@ CobroParcialCompuesto? componerCobroParcial({
     // sigue consumiendo hasta cubrir el monto otra vez;
     // la pareja venta+reverso siempre viaja junta.
     var extendido = true;
+    // 1.49 (A5a-10): el conjunto de ids consumidos se mantiene
+    // INCREMENTALMENTE (se añade cada fila al cubrirla) en vez
+    // de reconstruirlo desde cero en cada vuelta del cierre de
+    // neteo — era O(n²) con pendientes largos. El contenido del
+    // conjunto en cada comprobación es idéntico al de antes:
+    // los ids de servicio_ventas de las filas ya cubiertas.
+    // (Integración DIN2-5: el recorrido va sobre `filas`, la
+    // foto ya deduplicada por DIN2-5-24, no sobre filasFifo.)
+    final idsConsumidos = <int>{
+      for (final f in cubiertas)
+        if (f.tabla == 'servicio_ventas') f.id,
+    };
+    void cubrir(FilaCobro f) {
+      cubiertas.add(f);
+      if (f.tabla == 'servicio_ventas') idsConsumidos.add(f.id);
+    }
+
     while (extendido && n < filas.length) {
       extendido = false;
-      final idsConsumidos = <int>{
-        for (final f in cubiertas)
-          if (f.tabla == 'servicio_ventas') f.id,
-      };
       var hasta = -1;
       for (var i = n; i < filas.length; i++) {
         final f = filas[i];
@@ -200,14 +213,14 @@ CobroParcialCompuesto? componerCobroParcial({
       }
       if (hasta >= 0) {
         while (n <= hasta) {
-          cubiertas.add(filas[n]);
+          cubrir(filas[n]);
           acumulado += filas[n].monto;
           n++;
         }
         extendido = true;
       }
       while (acumulado < meta && n < filas.length) {
-        cubiertas.add(filas[n]);
+        cubrir(filas[n]);
         acumulado += filas[n].monto;
         n++;
         extendido = true;

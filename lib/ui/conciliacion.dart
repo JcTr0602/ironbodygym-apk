@@ -297,7 +297,16 @@ class _ConciliacionScreenState extends State<ConciliacionScreen> {
     try {
       final filas =
           await ConciliacionService.instance.transferencias();
-      final clientes = await LocalDb.instance.allMirror('clientes');
+      // 1.49 (A5b-01): el mapa id→nombre solo necesita los
+      // clientes de ESTAS transferencias, no el espejo entero
+      // de clientes (mirrorPorIds, la vía que ya usan otros
+      // flujos). El mapa resultante es el mismo para esos ids.
+      final idsClientes = <int>{
+        for (final r in filas)
+          if (r['cliente_id'] is num) (r['cliente_id'] as num).toInt(),
+      };
+      final clientes = await LocalDb.instance
+          .mirrorPorIds('clientes', idsClientes.toList());
       if (mounted) {
         setState(() {
           _nombres = {
@@ -363,6 +372,82 @@ class _ConciliacionScreenState extends State<ConciliacionScreen> {
     if (id is num) return _nombres[id.toInt()] ?? 'Cliente sin identificar';
     return 'Sin cliente';
   }
+
+  /// A5b-02: los constructores de la bandeja, en el orden de
+  /// siempre: cabecera, aviso de selección, filas por comprobar
+  /// (o el vacío), cabecera de resueltas y sus filas (máx. 20),
+  /// y la sección de otros estados (DIN2-3-18).
+  List<Widget Function()> get _constructoresBandeja => [
+
+                        () => EncabezadoSeccion(
+                            titulo:
+                                'Por comprobar (${_porComprobar.length})'),
+                        if (_seleccionando)
+                          () => Builder(
+                                builder: (context) => Padding(
+                                  padding: const EdgeInsets.only(
+                                      bottom: AppEspacio.sm),
+                                  child: Text(
+                                    'Toca las casillas de las que ya '
+                                    'comprobaste en tu cuenta y márcalas '
+                                    'todas de una vez.',
+                                    style: AppTexto.metadato.copyWith(
+                                        color:
+                                            AppColores.textoSecundario(
+                                                context)),
+                                  ),
+                                ),
+                              ),
+                        if (_porComprobar.isEmpty)
+                          // 1.30 (Oleada D6, UI130-22): la
+                          // cola por revisar vacía pasa del
+                          // texto plano en tarjeta al
+                          // EstadoVacio sin marco, con el
+                          // calendario de la lámina. (La
+                          // FranjaPorRevisar no pinta nada
+                          // sin ítems, por diseño D-23.)
+                          () => const EstadoVacio(
+                                sinMarco: true,
+                                ilustracion:
+                                    'assets/vacio_calendario.webp',
+                                icono: Icons.event_available_rounded,
+                                titulo: 'No hay transferencias '
+                                    'esperando comprobación.',
+                              )
+                        else
+                          for (final p in _porComprobar) () => _fila(p),
+                        if (_resueltas.isNotEmpty) ...[
+                          () => EncabezadoSeccion(
+                              titulo: _resueltasTotal > _resueltas.length
+                                  ? 'Resueltas recientes '
+                                      '(${_resueltas.length} de '
+                                      '$_resueltasTotal)'
+                                  : 'Resueltas recientes'),
+                          for (final p in _resueltas) () => _fila(p),
+                        ],
+                        // DIN2-3-18: la sección que recoge
+                        // lo que no encaja en ninguna otra.
+                        // (Integración: vive en los constructores
+                        // perezosos de A5b-02, no en el build.)
+                        if (_otrosEstados.isNotEmpty) ...[
+                          () => EncabezadoSeccion(
+                              titulo: 'Otros estados '
+                                  '(${_otrosEstados.length})'),
+                          () => const Padding(
+                            padding: EdgeInsets.only(
+                                bottom: AppEspacio.sm),
+                            child: Text(
+                              'Transferencias con un estado '
+                              'que la bandeja no clasifica '
+                              '(históricas o un estado '
+                              'desconocido): quedan a la vista '
+                              'para que ninguna se pierda.',
+                              style: AppTexto.metadato,
+                            ),
+                          ),
+                          for (final p in _otrosEstados) () => _fila(p),
+                        ],
+  ];
 
   Widget _fila(Map<String, dynamic> p) {
     final estado = p['_conciliacion'] as String;
@@ -617,72 +702,25 @@ class _ConciliacionScreenState extends State<ConciliacionScreen> {
                 Expanded(
                   child: RefrescoIron(
                     onRefresh: _cargar,
-                    child: ListView(
-                      padding: const EdgeInsets.all(AppEspacio.lg),
-                      children: [
-                        EncabezadoSeccion(
-                            titulo:
-                                'Por comprobar (${_porComprobar.length})'),
-                        if (_seleccionando)
-                          Padding(
-                            padding: const EdgeInsets.only(
-                                bottom: AppEspacio.sm),
-                            child: Text(
-                              'Toca las casillas de las que ya '
-                              'comprobaste en tu cuenta y márcalas '
-                              'todas de una vez.',
-                              style: AppTexto.metadato.copyWith(
-                                  color: AppColores.textoSecundario(
-                                      context)),
-                            ),
+                    // 1.49 (A5b-02): construcción PEREZOSA de la
+                    // bandeja — antes el ListView(children:)
+                    // creaba todas las filas en el primer frame.
+                    // La lista de constructores es ligera
+                    // (cierres) y cada widget nace solo cuando
+                    // el sliver lo pide; contenido y orden, los
+                    // mismos de siempre.
+                    child: CustomScrollView(
+                      slivers: [
+                        SliverPadding(
+                          padding:
+                              const EdgeInsets.all(AppEspacio.lg),
+                          sliver: SliverList.builder(
+                            itemCount:
+                                _constructoresBandeja.length,
+                            itemBuilder: (context, i) =>
+                                _constructoresBandeja[i](),
                           ),
-                        if (_porComprobar.isEmpty)
-                          // 1.30 (Oleada D6, UI130-22): la
-                          // cola por revisar vacía pasa del
-                          // texto plano en tarjeta al
-                          // EstadoVacio sin marco, con el
-                          // calendario de la lámina. (La
-                          // FranjaPorRevisar no pinta nada
-                          // sin ítems, por diseño D-23.)
-                          const EstadoVacio(
-                            sinMarco: true,
-                            ilustracion:
-                                'assets/vacio_calendario.webp',
-                            icono: Icons.event_available_rounded,
-                            titulo: 'No hay transferencias '
-                                'esperando comprobación.',
-                          )
-                        else
-                          for (final p in _porComprobar) _fila(p),
-                        if (_resueltas.isNotEmpty) ...[
-                          EncabezadoSeccion(
-                              titulo: _resueltasTotal > _resueltas.length
-                                  ? 'Resueltas recientes '
-                                      '(${_resueltas.length} de '
-                                      '$_resueltasTotal)'
-                                  : 'Resueltas recientes'),
-                          for (final p in _resueltas) _fila(p),
-                        ],
-                        // DIN2-3-18: la sección que recoge
-                        // lo que no encaja en ninguna otra.
-                        if (_otrosEstados.isNotEmpty) ...[
-                          EncabezadoSeccion(
-                              titulo: 'Otros estados '
-                                  '(${_otrosEstados.length})'),
-                          const Padding(
-                            padding: EdgeInsets.only(
-                                bottom: AppEspacio.sm),
-                            child: Text(
-                              'Transferencias con un estado '
-                              'que la bandeja no clasifica '
-                              '(históricas o un estado '
-                              'desconocido): quedan a la vista '
-                              'para que ninguna se pierda.',
-                              style: AppTexto.metadato,
-                            ),
-                          ),
-                          for (final p in _otrosEstados) _fila(p),
-                        ],
+                        ),
                       ],
                     ),
                   ),

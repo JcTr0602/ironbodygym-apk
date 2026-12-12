@@ -182,6 +182,32 @@ class _PagoDiarioScreenState extends State<PagoDiarioScreen> {
   // vieja pise la vigente.
   int _genReporte = 0;
 
+
+  /// 1.49 (A5b-12): el diálogo «¿Eliminar?» del diario se
+  /// construía dos veces casi idéntico (registro pendiente y
+  /// registro ya creado); solo cambia el texto del contenido.
+  Future<bool> _confirmarEliminarDiario(String contenido) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => DialogoApp(
+        titulo: '¿Eliminar?',
+        iconoTitulo: Icons.delete_outline_rounded,
+        contenido: Text(contenido),
+        acciones: [
+          TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('Cancelar')),
+          ElevatedButton(
+              style: ElevatedButton.styleFrom(
+                  backgroundColor: AppColores.error),
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('Eliminar')),
+        ],
+      ),
+    );
+    return ok == true;
+  }
+
   Future<void> _cargarReporteDatos() async {
     final gen = ++_genReporte;
     setState(() => _cargandoReporte = true);
@@ -189,9 +215,14 @@ class _PagoDiarioScreenState extends State<PagoDiarioScreen> {
         '${_fechaReporte.year.toString().padLeft(4, '0')}-'
         '${_fechaReporte.month.toString().padLeft(2, '0')}-'
         '${_fechaReporte.day.toString().padLeft(2, '0')}';
-    final datos = await diariosDeFecha(iso);
-    final turnos = await resumenDiarioPorTurno(iso);
-    final ult7 = await totalesDiariosUltimos(7);
+    // 1.49 (A5b-04): las tres lecturas del reporte son
+    // independientes y se esperan EN PARALELO (antes en serie:
+    // el reporte tardaba la suma de las tres).
+    final (datos, turnos, ult7) = await (
+      diariosDeFecha(iso),
+      resumenDiarioPorTurno(iso),
+      totalesDiariosUltimos(7),
+    ).wait;
     if (mounted && gen == _genReporte) {
       setState(() {
         _reporteDatos = datos;
@@ -475,26 +506,9 @@ class _PagoDiarioScreenState extends State<PagoDiarioScreen> {
     // v1.3.1: si es optimista (sin id), solo permite eliminar de la cola.
     if (id == null) {
       if (opUuid == null) return;
-      final ok = await showDialog<bool>(
-        context: context,
-        builder: (ctx) => DialogoApp(
-          titulo: '¿Eliminar?',
-          iconoTitulo: Icons.delete_outline_rounded,
-          contenido: const Text(
-              'Se eliminará este registro pendiente (aún no sincronizado).'),
-          acciones: [
-            TextButton(
-                onPressed: () => Navigator.pop(ctx, false),
-                child: const Text('Cancelar')),
-            ElevatedButton(
-                style: ElevatedButton.styleFrom(
-                    backgroundColor: AppColores.error),
-                onPressed: () => Navigator.pop(ctx, true),
-                child: const Text('Eliminar')),
-          ],
-        ),
-      );
-      if (ok == true) {
+      final ok = await _confirmarEliminarDiario(
+          'Se eliminará este registro pendiente (aún no sincronizado).');
+      if (ok) {
         final cancelado = await LocalDb.instance.cancelOp(opUuid);
         _cargarHoy();
         if (mounted) {
@@ -532,26 +546,9 @@ class _PagoDiarioScreenState extends State<PagoDiarioScreen> {
     final notaTexto = res.nota;
 
     if (accion == 'eliminar') {
-      final ok = await showDialog<bool>(
-        context: context,
-        builder: (ctx) => DialogoApp(
-          titulo: '¿Eliminar?',
-          iconoTitulo: Icons.delete_outline_rounded,
-          contenido: const Text(
-              'Se eliminará este registro de pago diario.'),
-          acciones: [
-            TextButton(
-                onPressed: () => Navigator.pop(ctx, false),
-                child: const Text('Cancelar')),
-            ElevatedButton(
-                style: ElevatedButton.styleFrom(
-                    backgroundColor: AppColores.error),
-                onPressed: () => Navigator.pop(ctx, true),
-                child: const Text('Eliminar')),
-          ],
-        ),
-      );
-      if (ok != true) return;
+      final ok = await _confirmarEliminarDiario(
+          'Se eliminará este registro de pago diario.');
+      if (!ok) return;
       // v1.3.1: borrado optimista local.
       // Autoauditoría 1.22 #2 (D2-05): borrado del espejo + op
       // en UNA transacción (antes dos awaits sueltos: un cierre
@@ -701,29 +698,18 @@ class _PagoDiarioScreenState extends State<PagoDiarioScreen> {
   /// 1.36 H-B2 (136-623): edición directa de la cantidad
   /// del stepper (teclear en vez de pulsar + N veces).
   Future<void> _editarCantidadDirecta() async {
-    final ctrl =
-        TextEditingController(text: '$_cantidad');
+    // 1.49 (A5b-22): el diálogo es un StatefulWidget DUEÑO de
+    // su controlador (patrón de la casa, como
+    // _DialogoEditarDiario): antes el controlador se creaba
+    // aquí y se disponía nada más resolver el showDialog, con
+    // la animación de salida aún reconstruyendo el campo
+    // («usado tras dispose»). El comportamiento visible es el
+    // mismo: mismo título, campo y resultado.
     final n = await showDialog<int>(
       context: context,
-      builder: (ctx) => DialogoApp(
-        titulo: 'Cantidad de pagos',
-        contenido: CampoTexto(
-          controller: ctrl,
-          etiqueta: 'Cantidad',
-          teclado: TextInputType.number,
-        ),
-        acciones: [
-          TextButton(
-              onPressed: () => Navigator.pop(ctx),
-              child: const Text('Cancelar')),
-          ElevatedButton(
-              onPressed: () => Navigator.pop(
-                  ctx, int.tryParse(ctrl.text.trim())),
-              child: const Text('Fijar')),
-        ],
-      ),
+      builder: (ctx) =>
+          _DialogoCantidadDirecta(inicial: '$_cantidad'),
     );
-    ctrl.dispose();
     if (n != null && n >= 1 && mounted) {
       setState(() => _cantidad = n);
     }
@@ -1349,6 +1335,58 @@ class _PagoDiarioScreenState extends State<PagoDiarioScreen> {
 /// solo «Cantidad» y «Nota». Muestra también el turno y el
 /// precio por pago DEL REGISTRO (no la tarifa vigente).
 /// Devuelve los textos ya capturados al hacer pop.
+
+/// 1.49 (A5b-22): diálogo de edición directa de la cantidad,
+/// dueño de su controlador (lo dispone en dispose(), tras la
+/// animación de salida, no al resolver el showDialog).
+class _DialogoCantidadDirecta extends StatefulWidget {
+  const _DialogoCantidadDirecta({required this.inicial});
+
+  final String inicial;
+
+  @override
+  State<_DialogoCantidadDirecta> createState() =>
+      _DialogoCantidadDirectaState();
+}
+
+class _DialogoCantidadDirectaState
+    extends State<_DialogoCantidadDirecta> {
+  late final TextEditingController _ctrl;
+
+  @override
+  void initState() {
+    super.initState();
+    _ctrl = TextEditingController(text: widget.inicial);
+  }
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return DialogoApp(
+      titulo: 'Cantidad de pagos',
+      contenido: CampoTexto(
+        controller: _ctrl,
+        etiqueta: 'Cantidad',
+        teclado: TextInputType.number,
+      ),
+      acciones: [
+        TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Cancelar')),
+        ElevatedButton(
+            onPressed: () => Navigator.pop(
+                context, int.tryParse(_ctrl.text.trim())),
+            child: const Text('Fijar')),
+      ],
+    );
+  }
+}
+
 class _DialogoEditarDiario extends StatefulWidget {
   final String cantidadIni;
   final String notaIni;

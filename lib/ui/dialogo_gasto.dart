@@ -55,6 +55,44 @@ typedef DatosGasto = ({
 /// Gastos, que antes abría el flujo genérico sin
 /// preselección y obligaba a elegir a mano justo la
 /// categoría que el aviso ya sabía.
+
+/// 1.49 (A5b-08): el esqueleto queueOp + log + snack + push
+/// se repetía en los tres flujos de gasto (agregar, editar,
+/// anular) — solo cambian el tipo de op, el payload, la
+/// etiqueta de la bitácora y los textos. Un solo esqueleto;
+/// cada flujo conserva sus guardas y sus textos verbatim.
+/// Devuelve el mismo bool que devolvían los flujos: false si
+/// el encolado falló (con su snack de error), true si quedó
+/// encolado (con su snack de éxito y el empuje pedidos).
+Future<bool> _encolarGasto(
+  BuildContext context, {
+  required String tipo,
+  required Map<String, dynamic> payload,
+  required String etiquetaFallo,
+  required String Function(Object e) textoError,
+  required String textoExito,
+}) async {
+  try {
+    await LocalDb.instance.queueOp(
+      opUuid: const Uuid().v4(),
+      tipo: tipo,
+      payload: payload,
+    );
+  } catch (e) {
+    if (context.mounted) {
+      AppLog.error('dialogo_gasto', etiquetaFallo, d: '$e');
+      mostrarSnack(context, textoError(e),
+          significado: SignificadoChip.error);
+    }
+    return false;
+  }
+  if (!context.mounted) return true;
+  mostrarSnack(context, textoExito,
+      significado: SignificadoChip.exito);
+  SyncEngine.instance.push();
+  return true;
+}
+
 Future<bool> agregarGastoFlow(BuildContext context,
     {String? categoriaInicial}) async {
   // H-02 (Argón 1.27): guarda de permiso DENTRO del
@@ -96,37 +134,27 @@ Future<bool> agregarGastoFlow(BuildContext context,
   // (M2-A A7) el encolado también puede fallar: nada de
   // silencio — sin op en cola no hay gasto, y el snack de
   // éxito de abajo sería mentira.
-  try {
-    await LocalDb.instance.queueOp(
-      opUuid: const Uuid().v4(),
-      tipo: 'gasto',
-      payload: {
-        // 1.44 (G-03): la fecha la elige quien registra
-        // (por defecto hoy; nunca futura: el diálogo la
-        // limita). Antes el gasto nacía SIEMPRE con la
-        // fecha del teléfono y un gasto de ayer era
-        // imposible de asentar en su día.
-        'fecha': datos.fecha,
-        'concepto': datos.concepto,
-        'monto': datos.monto,
-        'categoria': datos.categoria,
-        'metodo': datos.metodo,
-        if (datos.nota.isNotEmpty) 'nota': datos.nota,
-      },
-    );
-  } catch (e) {
-    if (context.mounted) {
-      AppLog.error('dialogo_gasto', 'guardar_fallo', d: '$e');
-      mostrarSnack(context, 'No se pudo guardar el gasto: ${mensajeErrorAmable(e)}',
-          significado: SignificadoChip.error);
-    }
-    return false;
-  }
-  if (!context.mounted) return true;
-  mostrarSnack(context, 'Gasto guardado (se sincronizará)',
-      significado: SignificadoChip.exito);
-  SyncEngine.instance.push();
-  return true;
+  return _encolarGasto(
+    context,
+    tipo: 'gasto',
+    payload: {
+      // 1.44 (G-03): la fecha la elige quien registra
+      // (por defecto hoy; nunca futura: el diálogo la
+      // limita). Antes el gasto nacía SIEMPRE con la
+      // fecha del teléfono y un gasto de ayer era
+      // imposible de asentar en su día.
+      'fecha': datos.fecha,
+      'concepto': datos.concepto,
+      'monto': datos.monto,
+      'categoria': datos.categoria,
+      'metodo': datos.metodo,
+      if (datos.nota.isNotEmpty) 'nota': datos.nota,
+    },
+    etiquetaFallo: 'guardar_fallo',
+    textoError: (e) =>
+        'No se pudo guardar el gasto: ${mensajeErrorAmable(e)}',
+    textoExito: 'Gasto guardado (se sincronizará)',
+  );
 }
 
 /// 1.44 (G-04): flujo de EDITAR un gasto ya sincronizado
@@ -151,34 +179,23 @@ Future<bool> editarGastoFlow(
     builder: (_) => DialogoAgregarGasto(inicial: gasto),
   );
   if (datos == null || !context.mounted) return false;
-  try {
-    await LocalDb.instance.queueOp(
-      opUuid: const Uuid().v4(),
-      tipo: 'editar_gasto',
-      payload: {
-        'gasto_id': id,
-        'fecha': datos.fecha,
-        'concepto': datos.concepto,
-        'monto': datos.monto,
-        'categoria': datos.categoria,
-        'metodo': datos.metodo,
-        'nota': datos.nota,
-      },
-    );
-  } catch (e) {
-    if (context.mounted) {
-      AppLog.error('dialogo_gasto', 'editar_fallo', d: '$e');
-      mostrarSnack(context,
-          'No se pudo guardar la corrección: ${mensajeErrorAmable(e)}',
-          significado: SignificadoChip.error);
-    }
-    return false;
-  }
-  if (!context.mounted) return true;
-  mostrarSnack(context, 'Gasto corregido (se sincronizará)',
-      significado: SignificadoChip.exito);
-  SyncEngine.instance.push();
-  return true;
+  return _encolarGasto(
+    context,
+    tipo: 'editar_gasto',
+    payload: {
+      'gasto_id': id,
+      'fecha': datos.fecha,
+      'concepto': datos.concepto,
+      'monto': datos.monto,
+      'categoria': datos.categoria,
+      'metodo': datos.metodo,
+      'nota': datos.nota,
+    },
+    etiquetaFallo: 'editar_fallo',
+    textoError: (e) =>
+        'No se pudo guardar la corrección: ${mensajeErrorAmable(e)}',
+    textoExito: 'Gasto corregido (se sincronizará)',
+  );
 }
 
 /// 1.44 (G-04): flujo de ANULAR un gasto (op
@@ -203,29 +220,18 @@ Future<bool> anularGastoFlow(
     builder: (_) => _DialogoAnularGasto(gasto: gasto),
   );
   if (motivo == null || !context.mounted) return false;
-  try {
-    await LocalDb.instance.queueOp(
-      opUuid: const Uuid().v4(),
-      tipo: 'anular_gasto',
-      payload: {
-        'gasto_id': id,
-        if (motivo.isNotEmpty) 'motivo': motivo,
-      },
-    );
-  } catch (e) {
-    if (context.mounted) {
-      AppLog.error('dialogo_gasto', 'anular_fallo', d: '$e');
-      mostrarSnack(context,
-          'No se pudo anular el gasto: ${mensajeErrorAmable(e)}',
-          significado: SignificadoChip.error);
-    }
-    return false;
-  }
-  if (!context.mounted) return true;
-  mostrarSnack(context, 'Gasto anulado (se sincronizará)',
-      significado: SignificadoChip.exito);
-  SyncEngine.instance.push();
-  return true;
+  return _encolarGasto(
+    context,
+    tipo: 'anular_gasto',
+    payload: {
+      'gasto_id': id,
+      if (motivo.isNotEmpty) 'motivo': motivo,
+    },
+    etiquetaFallo: 'anular_fallo',
+    textoError: (e) =>
+        'No se pudo anular el gasto: ${mensajeErrorAmable(e)}',
+    textoExito: 'Gasto anulado (se sincronizará)',
+  );
 }
 
 /// Diálogo de anulación: resumen del gasto + motivo

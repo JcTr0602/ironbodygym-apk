@@ -356,14 +356,7 @@ class ComprobantesService {
       await _borrarArchivoSiNoReferenciado(
           db, '${dir.path}/$comprobanteUuid.$extPrevia');
     }
-    for (final clave in [
-      'tus_loc_${comprobanteUuid}_comp',
-      'tus_offset_${comprobanteUuid}_comp',
-    ]) {
-      try {
-        await db.delete('meta', where: 'k = ?', whereArgs: [clave]);
-      } catch (_) {}
-    }
+    await _borrarClavesTus(db, comprobanteUuid, tolerarErrores: true);
     // El staging que no ganó (un parcial de compresión) no
     // queda huérfano (FIN-01 de Argón, 1.20).
     for (final s in [stagingWebp, stagingJpg]) {
@@ -385,6 +378,32 @@ class ComprobantesService {
   /// quiere borrar — el CAS por generación protege la FILA,
   /// pero sin esta revalidación el archivo de los bytes
   /// vigentes desaparecía bajo la fila nueva.
+  /// 1.49 (A5a-16): las claves TUS de reanudación de un
+  /// comprobante (el par tus_loc_/tus_offset_) se borran en UN
+  /// solo sitio. Antes el par estaba copiado en tres mutaciones
+  /// (reemplazo, descarte y descarte de error): una clave nueva
+  /// se habría olvidado en alguna. [tolerarErrores] reproduce el
+  /// matiz del reemplazo, que envolvía cada borrado en try/catch;
+  /// los descartes dejan propagar, como hacían.
+  Future<void> _borrarClavesTus(
+    DatabaseExecutor db,
+    String comprobanteUuid, {
+    bool tolerarErrores = false,
+  }) async {
+    for (final clave in [
+      'tus_loc_${comprobanteUuid}_comp',
+      'tus_offset_${comprobanteUuid}_comp',
+    ]) {
+      if (tolerarErrores) {
+        try {
+          await db.delete('meta', where: 'k = ?', whereArgs: [clave]);
+        } catch (_) {}
+      } else {
+        await db.delete('meta', where: 'k = ?', whereArgs: [clave]);
+      }
+    }
+  }
+
   Future<void> _borrarArchivoSiNoReferenciado(Database db, String? ruta) async {
     if (ruta == null) return;
     try {
@@ -441,12 +460,7 @@ class ComprobantesService {
     // dejaba tus_loc_/tus_offset_ huérfanas en meta para siempre,
     // y un re-encolado posterior con el mismo uuid reanudaba la
     // subida descartada.
-    for (final clave in [
-      'tus_loc_${comprobanteUuid}_comp',
-      'tus_offset_${comprobanteUuid}_comp',
-    ]) {
-      await db.delete('meta', where: 'k = ?', whereArgs: [clave]);
-    }
+    await _borrarClavesTus(db, comprobanteUuid);
   }
 
   /// Fila local de un comprobante (o null si este teléfono no
@@ -533,12 +547,7 @@ class ComprobantesService {
         db, filas.first['ruta_local'] as String?);
     // Como en descartar(): las claves TUS de reanudación
     // también se borran, para no dejar huérfanas en meta.
-    for (final clave in [
-      'tus_loc_${comprobanteUuid}_comp',
-      'tus_offset_${comprobanteUuid}_comp',
-    ]) {
-      await db.delete('meta', where: 'k = ?', whereArgs: [clave]);
-    }
+    await _borrarClavesTus(db, comprobanteUuid);
     AppLog.info('comprobantes', 'error_descartado', d: 'uuid=$comprobanteUuid');
     return true;
   }

@@ -781,6 +781,19 @@ class DialogoSelectorRecogida extends StatelessWidget {
   }
 }
 
+
+/// 1.49 (A5c-05): el par de mapas (CUP + USD) de «recogido sin
+/// aplicar» y la extracción de UN entrenador se copiaba en las
+/// dos hojas de liquidar y en el detalle de arqueo. Una sola
+/// lectura compartida: mismos mapas, misma extracción
+/// ([telegramId] con caída a 0), mismo resultado.
+Future<({double cup, double usd})> recogidoSinAplicarDe(
+    int telegramId) async {
+  final cupMap = await recogidoSinAplicarPorEntrenador();
+  final usdMap = await recogidoSinAplicarPorEntrenador(moneda: 'USD');
+  return (cup: cupMap[telegramId] ?? 0, usd: usdMap[telegramId] ?? 0);
+}
+
 /// Carga el roster y abre el selector; devuelve la opción
 /// elegida o null (cancelado, o roster vacío — con su
 /// aviso: sin una primera sync no hay lista de
@@ -803,16 +816,27 @@ Future<({int telegramId, String nombre, double pendiente})?>
         significado: SignificadoChip.alerta);
     return null;
   }
-  final sinAplicar = await recogidoSinAplicarPorEntrenador();
-  if (!context.mounted) return null;
+  // 1.49 (A5c-02): snapshot en PARALELO — antes el selector
+  // esperaba en serie el «sin aplicar» CUP, el USD y el
+  // pendiente USD de CADA entrenador antes de abrir. Las
+  // lecturas son independientes; los resultados y el orden
+  // del mapa son los mismos.
+  final sinAplicarF = recogidoSinAplicarPorEntrenador();
   // 1.38 (recogida USD): la fila del selector también
   // dice su USD (pendiente y exceso), en su línea.
-  final sinAplicarUsd =
-      await recogidoSinAplicarPorEntrenador(moneda: 'USD');
+  final sinAplicarUsdF =
+      recogidoSinAplicarPorEntrenador(moneda: 'USD');
+  final pendientesUsdF = Future.wait([
+    for (final o in opciones) pendienteEntregaUsd(o.telegramId),
+  ]);
+  final sinAplicar = await sinAplicarF;
+  if (!context.mounted) return null;
+  final sinAplicarUsd = await sinAplicarUsdF;
+  final pendientesUsd = await pendientesUsdF;
   final pendienteUsdPorTid = <int, double>{};
-  for (final o in opciones) {
-    final u = await pendienteEntregaUsd(o.telegramId);
-    if (u > 0.01) pendienteUsdPorTid[o.telegramId] = u;
+  for (var i = 0; i < opciones.length; i++) {
+    final u = pendientesUsd[i];
+    if (u > 0.01) pendienteUsdPorTid[opciones[i].telegramId] = u;
   }
   if (!context.mounted) return null;
   return showDialog<({int telegramId, String nombre, double pendiente})>(

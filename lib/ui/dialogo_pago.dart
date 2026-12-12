@@ -1622,9 +1622,22 @@ class _DialogoPaso1PagoState extends State<_DialogoPaso1Pago> {
                             mainAxisSize: MainAxisSize.min,
                             children: [
                               Flexible(
+                                // 1.49 (A5a-11): la vista ampliada
+                                // acota la decodificación al ancho
+                                // físico de la pantalla (como la
+                                // miniatura ya hacía): antes decodificaba
+                                // la foto a resolución completa en
+                                // pleno cobro. La imagen mostrada es
+                                // la misma (BoxFit.contain sobre el
+                                // mismo archivo).
                                 child: Image.file(
                                     File(comprobanteRuta!),
-                                    fit: BoxFit.contain),
+                                    fit: BoxFit.contain,
+                                    cacheWidth: (MediaQuery.sizeOf(context)
+                                                .width *
+                                            MediaQuery.devicePixelRatioOf(
+                                                context))
+                                        .round()),
                               ),
                               Align(
                                 alignment: Alignment.centerRight,

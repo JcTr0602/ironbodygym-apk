@@ -14,6 +14,7 @@ import 'app_bar.dart';
 import 'componentes.dart';
 import 'diseno.dart';
 import 'ficha.dart';
+import 'pendiente.dart';
 import 'recogida.dart';
 import 'skeleton.dart';
 import 'widgets.dart';
@@ -41,6 +42,11 @@ class _DetallePendienteScreenState extends State<DetallePendienteScreen> {
   // y un cuadre que no cuadraba sin explicación).
   bool _secundarioIncompleto = false;
   List<Map<String, dynamic>> _items = [];
+  // 1.49 (A5d-05): las sumas por categoría del resumen se
+  // calculan UNA vez en _cargarDatos (antes suma/sumaUsd
+  // recorrían _items para seis categorías en CADA build).
+  List<(String, double)> _filasResumenCup = [];
+  List<(String, double)> _filasResumenUsd = [];
   double _adelantos = 0;
   // 1.22 T-01: la cabecera sale de la función CANÓNICA
   // (pendienteEntrega/pendienteEntregaUsd), no de sumar los
@@ -122,24 +128,25 @@ class _DetallePendienteScreenState extends State<DetallePendienteScreen> {
     try {
       final contribucion =
           await contribucionLibroC1(widget.trainerId);
-      excesoCup =
-          (await recogidoSinAplicarPorEntrenador())[widget.trainerId] ??
-              0;
-      excesoUsd = (await recogidoSinAplicarPorEntrenador(
-              moneda: 'USD'))[widget.trainerId] ??
-          0;
-      // Cubierto = lo recogido que SÍ se aplicó a estos
-      // pagos (contribución − exceso, piso 0: la fórmula
-      // de cubiertoLibroC1 de pendiente.dart).
-      final cub = contribucion - excesoCup;
-      cubiertoCup = cub > 0 ? cub : 0;
+      // A5c-05/A5d-01: el par de excesos sale de la lectura
+      // compartida de los dos mapas.
+      final excesos =
+          await recogidoSinAplicarDe(widget.trainerId);
+      excesoCup = excesos.cup;
+      excesoUsd = excesos.usd;
+      // 1.49 (A5d-15): el cubierto sale de la fórmula
+      // COMPARTIDA cubiertoLibroC1 (contribución − exceso,
+      // piso 0) — esta pantalla la reimplementaba a mano
+      // para las dos monedas y podía divergir del héroe.
+      cubiertoCup = cubiertoLibroC1(
+          contribucion: contribucion, exceso: excesoCup);
       // DIN-A-02 (1.48): la misma reconciliación en USD,
       // con SUS insumos (libro USD y exceso USD).
       final contribucionUsd = await contribucionLibroC1(
           widget.trainerId,
           moneda: 'USD');
-      final cubUsd = contribucionUsd - excesoUsd;
-      cubiertoUsd = cubUsd > 0 ? cubUsd : 0;
+      cubiertoUsd = cubiertoLibroC1(
+          contribucion: contribucionUsd, exceso: excesoUsd);
       arrastreCup = await arrastreVivoCup(widget.trainerId);
       arrastreUsd = await arrastreVivoUsd(widget.trainerId);
     } catch (e) {
@@ -151,6 +158,9 @@ class _DetallePendienteScreenState extends State<DetallePendienteScreen> {
     if (mounted) {
       setState(() {
         _items = items;
+        final resumen = _sumasCategorias(items);
+        _filasResumenCup = resumen.$1;
+        _filasResumenUsd = resumen.$2;
         _adelantos = adelantos;
         _totalCup = totalCup;
         _totalUsd = totalUsd;
@@ -169,18 +179,23 @@ class _DetallePendienteScreenState extends State<DetallePendienteScreen> {
   /// post-1.8.0 (ítem 10, Argón): resumen por categorías — los
   /// servicios se separan en raciones, combos y pomos de agua (no un
   /// solo saco), y al pie van los adelantos de gaveta si los hay.
-  Widget _resumenCategorias(BuildContext context) {
+  /// A5d-05: las sumas por categoría (CUP y USD) sobre los
+  /// ítems — las mismas seis categorías y los mismos
+  /// operandos de siempre, calculadas al cargar.
+  (List<(String, double)>, List<(String, double)>)
+      _sumasCategorias(List<Map<String, dynamic>> items) {
     // DIN2-2-23 (1.49): monto tolerante — el `as num` duro
-    // dentro de build lanzaba con un monto legado en texto
-    // y tumbaba la pantalla entera; un monto ilegible suma
-    // 0 en su fila, no tumba el resumen.
+    // lanzaba con un monto legado en texto y tumbaba la
+    // pantalla entera; un monto ilegible suma 0 en su fila,
+    // no tumba el resumen. (Integración: la tolerancia vive
+    // en el cálculo al cargar de A5d-05, no en el build.)
     double montoDe(Map<String, dynamic> e) =>
         ((e['tipo'] == 'pago' ? e['monto'] : e['total']) as num?)
             ?.toDouble() ??
         double.tryParse(
             '${e['tipo'] == 'pago' ? e['monto'] : e['total'] ?? ''}') ??
         0;
-    double suma(bool Function(Map<String, dynamic>) f) => _items
+    double suma(bool Function(Map<String, dynamic>) f) => items
         .where(f)
         .fold(
             0.0,
@@ -192,7 +207,7 @@ class _DetallePendienteScreenState extends State<DetallePendienteScreen> {
     // USD — mismas categorías, su moneda (antes suma()
     // multiplicaba el USD por 0 y todo se etiquetaba CUP).
     double sumaUsd(bool Function(Map<String, dynamic>) f) =>
-        _items.where(f).fold(
+        items.where(f).fold(
             0.0,
             (s, e) =>
                 s +
@@ -238,6 +253,15 @@ class _DetallePendienteScreenState extends State<DetallePendienteScreen> {
             e['tipo'] == 'servicio' && e['servicio_tipo'] == 'agua_suelta')
       ),
     ]..removeWhere((f) => f.$2 == 0);
+    return (filas, filasUsd);
+  }
+
+  /// post-1.8.0 (ítem 10, Argón): resumen por categorías — los
+  /// servicios se separan en raciones, combos y pomos de agua (no un
+  /// solo saco), y al pie van los adelantos de gaveta si los hay.
+  Widget _resumenCategorias(BuildContext context) {
+    final filas = _filasResumenCup;
+    final filasUsd = _filasResumenUsd;
     // 1.25 T118 (F2-09): el desglose se muestra SIEMPRE que
     // haya algo que desglosar — antes desaparecía justo en el
     // caso simple (una sola categoría sin adelantos), que es

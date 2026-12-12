@@ -591,34 +591,39 @@ class _PagoScreenState extends State<PagoScreen> {
         _cobros = cobros;
         _protegidoEfectivoHoy = protegidoEfectivo;
         _protegidoTransferHoy = protegidoTransfer;
+        _totalesHoyCache = null; // A5a-05: la foto cambió.
         _cargandoCobros = false;
         _errorCobros = false;
       });
     }
   }
 
-  // DIN2-5-21: los totales incluyen los importes
-  // protegidos (filas ocultas): el dinero del día cuadra
-  // contra la gaveta aunque la identidad no se pinte.
+  // Integración A5a-05 × DIN2-5-21/25: los totales de los
+  // cobros VISIBLES se calculan en UNA pasada y se memoizan
+  // hasta que la lista cambia (A5a-05), con la transferencia
+  // sumada EXPLÍCITA por método (DIN2-5-25, no como resto) y
+  // los importes PROTEGIDOS sumados en cada getter
+  // (DIN2-5-21: fila oculta, importe contado).
+  (double, double, double)? _totalesHoyCache;
+
+  (double, double, double) get _totalesHoy {
+    final cache = _totalesHoyCache;
+    if (cache != null) return cache;
+    var total = 0.0;
+    var efectivo = 0.0;
+    var transfer = 0.0;
+    for (final c in _cobros) {
+      total += c.monto;
+      if (c.metodo == 'efectivo') efectivo += c.monto;
+      if (c.metodo == 'transferencia') transfer += c.monto;
+    }
+    return _totalesHoyCache = (total, efectivo, transfer);
+  }
+
   double get _totalHoy =>
-      _cobros.fold(0.0, (t, c) => t + c.monto) +
-      _protegidoEfectivoHoy +
-      _protegidoTransferHoy;
-  double get _efectivoHoy =>
-      _cobros
-          .where((c) => c.metodo == 'efectivo')
-          .fold(0.0, (t, c) => t + c.monto) +
-      _protegidoEfectivoHoy;
-  // DIN2-5-25 (1.49): la transferencia se suma EXPLÍCITA
-  // (metodo == 'transferencia'), no como «todo lo que no es
-  // efectivo»: un método nulo/corrupto de una fila legado
-  // inflaba la transferencia del día en el desglose contra
-  // el que se cuadra la gaveta. El total no cambia.
-  double get _transferHoy =>
-      _cobros
-          .where((c) => c.metodo == 'transferencia')
-          .fold(0.0, (t, c) => t + c.monto) +
-      _protegidoTransferHoy;
+      _totalesHoy.$1 + _protegidoEfectivoHoy + _protegidoTransferHoy;
+  double get _efectivoHoy => _totalesHoy.$2 + _protegidoEfectivoHoy;
+  double get _transferHoy => _totalesHoy.$3 + _protegidoTransferHoy;
 
   /// El último cobro propio del día (el que se puede deshacer).
   _Cobro? get _ultimoMio {
@@ -654,13 +659,15 @@ class _PagoScreenState extends State<PagoScreen> {
       r = r.where((c) => !esVistaProtegida(c)).toList();
     }
     // Vencidos primero, luego por vencer.
-    r.sort((a, b) {
-      final da = _diasRestantes(a);
-      final db = _diasRestantes(b);
-      return da.compareTo(db);
-    });
+    // 1.49 (A5a-05): _diasRestantes se calcula UNA vez por cliente
+    // y se reutiliza en el comparador y en el filtro (antes se
+    // invocaba en cada comparación del sort y otra vez al filtrar).
+    final diasPorCliente = <Map<String, dynamic>, int>{
+      for (final c in r) c: _diasRestantes(c),
+    };
+    r.sort((a, b) => diasPorCliente[a]!.compareTo(diasPorCliente[b]!));
     if (_soloVencidos) {
-      r = r.where((c) => _diasRestantes(c) < 0).toList();
+      r = r.where((c) => diasPorCliente[c]! < 0).toList();
     }
     if (mounted) {
       setState(() {
@@ -777,6 +784,16 @@ class _PagoScreenState extends State<PagoScreen> {
   /// deshacer desde aquí (null = sí se puede). El botón se
   /// pintaba para todo _ultimoMio y el motivo solo salía
   /// tras tocar y confirmar: ahora se dice antes.
+  /// 1.49 (A5a-19): la elegibilidad de deshacer se deriva en
+  /// UN sitio — el último cobro propio y su motivo de bloqueo
+  /// juntos. Antes _ultimoMio se recorría en el build y en el
+  /// flujo, y el motivo se calculaba aparte en el botón: una
+  /// sola derivación para que botón y flujo no discrepen.
+  ({_Cobro? cobro, String? motivo}) get _elegibilidadDeshacer {
+    final u = _ultimoMio;
+    return (cobro: u, motivo: u == null ? null : _motivoNoDeshacer(u));
+  }
+
   String? _motivoNoDeshacer(_Cobro u) {
     if (u.esLocal) {
       if (u.estadoOp == 'pendiente' || u.estadoOp == 'error') {
@@ -810,7 +827,7 @@ class _PagoScreenState extends State<PagoScreen> {
   }
 
   Future<void> _deshacerUltimoFlujo() async {
-    final u = _ultimoMio;
+    final u = _elegibilidadDeshacer.cobro;
     if (u == null) return;
     final ok = await showDialog<bool>(
       context: context,
@@ -1045,7 +1062,9 @@ class _PagoScreenState extends State<PagoScreen> {
       );
     }
     final items = _cobros.take(10).toList();
-    final ultimo = _ultimoMio;
+    // A5a-19: una sola derivación de elegibilidad por build.
+    final elegibilidad = _elegibilidadDeshacer;
+    final ultimo = elegibilidad.cobro;
     final cs = Theme.of(context).colorScheme;
     // 1.36 H-B2 (136-608): sin cobros, el vacío se ve SIN
     // desplegar la tarjeta.
@@ -1155,7 +1174,7 @@ class _PagoScreenState extends State<PagoScreen> {
               // el botón nace apagado y el motivo se lee
               // debajo, sin tener que tocar para descubrirlo.
               Builder(builder: (_) {
-                final motivo = _motivoNoDeshacer(ultimo);
+                final motivo = elegibilidad.motivo;
                 return Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [

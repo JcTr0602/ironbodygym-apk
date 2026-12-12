@@ -20,6 +20,46 @@ import '../errores_sync.dart';
 /// Claves de franja derivadas de los cierres (PURO): pares día-entrenador,
 /// claves de cierre y primer turno del día. Lo usa _cobradosPorFranja para
 /// la query indexada y agruparCobradosPorFranja para asignar cada cobro.
+
+/// 1.49 (A5d-17): la clave de franja/día del historial se
+/// construía a mano en tres sitios (clavesDeCierres, las
+/// sumas de agruparCobradosPorFranja y la búsqueda del
+/// cargador) y el truncado de la fecha a 10 caracteres
+/// también: cambiar el formato en un sitio convertía
+/// cobrados en cero silenciosos. Una sola construcción.
+/// La franja de una fila vive aquí como función pura
+/// (antes era un static del State del que dependía la
+/// función pura de agrupar).
+String claveDiaHistorialCaja(String f10, int tid) => '$f10|$tid';
+
+String claveFranjaHistorialCaja(
+        String f10, String turno, Object? tid) =>
+    '$f10|$turno|$tid';
+
+/// Franja (manana/tarde/noche) de una fila, por su turno
+/// explícito (diarios) o por la hora de su fecha/hora. Sin
+/// hora determinable devuelve null (el llamador la asigna al
+/// primer cierre del día, para que la suma de las tarjetas
+/// siga siendo el total del día).
+String? franjaDeHistorialCaja(Map<String, dynamic> r) {
+  final turno = '${r['turno'] ?? ''}'.toLowerCase();
+  if (turno.contains('mañana') || turno == 'manana') return 'manana';
+  if (turno.contains('tarde')) return 'tarde';
+  if (turno.contains('noche')) return 'noche';
+  var horaStr = '${r['hora'] ?? ''}';
+  if (horaStr.isEmpty) {
+    final f = '${r['fecha'] ?? ''}';
+    // Fecha ISO con hora ('2026-10-16T14:30:00').
+    if (f.length > 11 && f.contains('T')) horaStr = f.substring(11);
+  }
+  final h =
+      horaStr.length >= 2 ? int.tryParse(horaStr.substring(0, 2)) : null;
+  if (h == null) return null;
+  if (h >= 5 && h < 12) return 'manana';
+  if (h >= 12 && h < 18) return 'tarde';
+  return 'noche';
+}
+
 ({Set<String> paresDia, Set<String> claves, Map<String, String> primerTurno})
     clavesDeCierres(List<Map<String, dynamic>> cierres) {
   final paresDia = <String>{};
@@ -32,10 +72,10 @@ import '../errores_sync.dart';
     final fecha = '${c['fecha'] ?? ''}';
     if (fecha.length < 10) continue;
     final f10 = fecha.substring(0, 10);
-    paresDia.add('$f10|$tid');
+    paresDia.add(claveDiaHistorialCaja(f10, tid));
     final turno = '${c['turno'] ?? '—'}';
-    claves.add('$f10|$turno|$tid');
-    final dk = '$f10|$tid';
+    claves.add(claveFranjaHistorialCaja(f10, turno, tid));
+    final dk = claveDiaHistorialCaja(f10, tid);
     final prev = primerTurno[dk];
     if (prev == null ||
         (orden[turno] ?? 99) < (orden[prev] ?? 99)) {
@@ -86,16 +126,19 @@ import '../errores_sync.dart';
       int? tid, double monto) {
     if (fecha == null || fecha.length < 10 || tid == null) return;
     final f10 = fecha.substring(0, 10);
-    final dk = '$f10|$tid';
+    final dk = claveDiaHistorialCaja(f10, tid);
     if (!paresDia.contains(dk)) return;
     var turno = turnoFila;
+    // DIN2-3-09: la asignación por respaldo se marca para
+    // declarar el reparto aproximado (ver clavesInciertas).
     var porRespaldo = false;
-    if (turno == null || !claves.contains('$f10|$turno|$tid')) {
+    if (turno == null ||
+        !claves.contains(claveFranjaHistorialCaja(f10, turno, tid))) {
       turno = primerTurno[dk];
       porRespaldo = true;
     }
     if (turno == null) return;
-    final k = '$f10|$turno|$tid';
+    final k = claveFranjaHistorialCaja(f10, turno, tid);
     if (porRespaldo) clavesInciertas.add(k);
     destino[k] = (destino[k] ?? 0) + monto;
   }
@@ -108,7 +151,7 @@ import '../errores_sync.dart';
     // no coincidiría con pares (que usa YYYY-MM-DD) y el pago se perdía.
     final f = '${p['fecha'] ?? ''}';
     final fecha10 = f.length >= 10 ? f.substring(0, 10) : f;
-    suma(cup, fecha10, _HistorialCajaScreenState._franjaDe(p),
+    suma(cup, fecha10, franjaDeHistorialCaja(p),
         // DIN2-3-09: el responsable cae a registrado_por,
         // como en la Caja del día — un pago sin
         // telegram_user_id pero con registrador no se
@@ -121,7 +164,7 @@ import '../errores_sync.dart';
     // H12 (Argón caja): mismo filtro de efectivo (un diario por
     // transferencia no es cobro del turno).
     if (!esPagoDiarioEfectivo(d)) continue;
-    suma(cup, '${d['fecha']}', _HistorialCajaScreenState._franjaDe(d),
+    suma(cup, '${d['fecha']}', franjaDeHistorialCaja(d),
         LocalDb.normalizarTelegramId(d['registrado_por']),
         (d['total'] as num?)?.toDouble() ?? 0);
   }
@@ -129,14 +172,14 @@ import '../errores_sync.dart';
     // H12 (Argón caja): ventasSuplementosCup NO filtra por
     // método (trae transferencias): filtrar aquí.
     if ((v['metodo'] as String?) != 'efectivo') continue;
-    suma(cup, '${v['fecha']}', _HistorialCajaScreenState._franjaDe(v),
+    suma(cup, '${v['fecha']}', franjaDeHistorialCaja(v),
         LocalDb.normalizarTelegramId(v['registrado_por']),
         totalVentaCup(v));
   }
   for (final v in ventasUsd) {
     // H12 también en USD: solo el efectivo cobrado en el turno.
     if ((v['metodo'] as String?) != 'efectivo') continue;
-    suma(usd, '${v['fecha']}', _HistorialCajaScreenState._franjaDe(v),
+    suma(usd, '${v['fecha']}', franjaDeHistorialCaja(v),
         LocalDb.normalizarTelegramId(v['registrado_por']),
         totalVentaUsd(v));
   }
@@ -171,7 +214,7 @@ import '../errores_sync.dart';
     final resp =
         LocalDb.normalizarTelegramId(v['responsable_efectivo_id']) ??
             LocalDb.normalizarTelegramId(v['registrado_por']);
-    suma(cup, '${v['fecha']}', _HistorialCajaScreenState._franjaDe(v), resp,
+    suma(cup, '${v['fecha']}', franjaDeHistorialCaja(v), resp,
         ((v['precio_unitario'] as num?)?.toDouble() ?? 0) *
             ((v['cantidad'] as num?)?.toDouble() ?? 0));
   }
@@ -237,6 +280,9 @@ class HistorialCajaScreen extends StatefulWidget {
 
 class _HistorialCajaScreenState extends State<HistorialCajaScreen> {
   List<Map<String, dynamic>> _cierres = [];
+  // 1.49 (A5d-08): la lista aplanada por día se calcula al
+  // cargar (antes itemsHistorialCajaPorDia corría en build).
+  List<Object> _itemsHistorial = const [];
   bool _cargando = true;
   // 1.36 H-C2 (136-653): la carga falló — no es «sin
   // cierres»: se pinta error con reintento y el fallo del
@@ -280,6 +326,9 @@ class _HistorialCajaScreenState extends State<HistorialCajaScreen> {
   }
 
   Future<void> _cargarDatos() async {
+    // 1.49 (A5d-27): sin carga para un no-dueño (el candado
+    // vivía solo en build; la lectura corría igual).
+    if (!AuthService().isOwner) return;
     // v1.2.5-rev5: desde el espejo sincronizado (admin ve todos los
     // entrenadores). Fallback al meta local si el espejo está vacío.
     var cierres = await LocalDb.instance.historialCierresMirror();
@@ -301,7 +350,8 @@ class _HistorialCajaScreenState extends State<HistorialCajaScreen> {
       final f10 = fechaC.length >= 10
           ? fechaC.substring(0, 10)
           : fechaC;
-      final key = '$f10|${c['turno'] ?? '—'}|$tid';
+      final key =
+          claveFranjaHistorialCaja(f10, '${c['turno'] ?? '—'}', tid);
       res.add({
         ...c,
         'cobrado': cobrados.cup[key] ?? 0.0,
@@ -315,6 +365,7 @@ class _HistorialCajaScreenState extends State<HistorialCajaScreen> {
     if (mounted) {
       setState(() {
         _cierres = res;
+        _itemsHistorial = itemsHistorialCajaPorDia(res);
         _cargando = false;
       });
     }
@@ -328,24 +379,6 @@ class _HistorialCajaScreenState extends State<HistorialCajaScreen> {
   /// (diarios) o por la hora de su fecha/hora. Sin hora determinable
   /// devuelve null (el llamador la asigna al primer cierre del día,
   /// para que la suma de las tarjetas siga siendo el total del día).
-  static String? _franjaDe(Map<String, dynamic> r) {
-    final turno = '${r['turno'] ?? ''}'.toLowerCase();
-    if (turno.contains('mañana') || turno == 'manana') return 'manana';
-    if (turno.contains('tarde')) return 'tarde';
-    if (turno.contains('noche')) return 'noche';
-    var horaStr = '${r['hora'] ?? ''}';
-    if (horaStr.isEmpty) {
-      final f = '${r['fecha'] ?? ''}';
-      // Fecha ISO con hora ('2026-10-16T14:30:00').
-      if (f.length > 11 && f.contains('T')) horaStr = f.substring(11);
-    }
-    final h =
-        horaStr.length >= 2 ? int.tryParse(horaStr.substring(0, 2)) : null;
-    if (h == null) return null;
-    if (h >= 5 && h < 12) return 'manana';
-    if (h >= 12 && h < 18) return 'tarde';
-    return 'noche';
-  }
 
   /// Cobrado por (fecha, franja, telegram_id) en CUP y USD. 1.15-turnos
   /// (#10): dos cierres el mismo día ya no comparten total (se agrupa
@@ -444,9 +477,8 @@ class _HistorialCajaScreenState extends State<HistorialCajaScreen> {
     }
     // G-33: la lista se aplana por día (cabecera con los
     // totales del día + sus cierres), como el Día de Servicios.
-    final items = _cargando || _cierres.isEmpty
-        ? const <Object>[]
-        : itemsHistorialCajaPorDia(_cierres);
+    final items =
+        _cargando || _cierres.isEmpty ? const <Object>[] : _itemsHistorial;
     return Scaffold(
       appBar: appBarIron(context, 'Historial de caja'),
       // 1.36 H-C2 (136-654): los estados cruzan con el

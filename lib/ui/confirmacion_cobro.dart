@@ -320,7 +320,17 @@ class _ConfirmacionOperacionScreenState
     extends State<ConfirmacionOperacionScreen> {
   static const _ventanaSegundos = 15;
   Timer? _timer;
-  int _segundos = _ventanaSegundos;
+  // 1.49 (A5b-06): la cuenta atrás vive en un ValueNotifier y
+  // solo la etiqueta del botón y la barra la escuchan — antes
+  // el Timer hacía setState en la RAÍZ cada segundo y el
+  // ticket entero se reconstruía por segundo. El vencimiento
+  // (una sola vez) sigue haciendo setState en la raíz, como
+  // antes, y los mismos valores se pintan.
+  final ValueNotifier<int> _segundosVN =
+      ValueNotifier<int>(_ventanaSegundos);
+
+  int get _segundos => _segundosVN.value;
+  set _segundos(int v) => _segundosVN.value = v;
   bool _puedeDeshacer = false;
   bool _yaSubio = false;
   // 1.37 (137-13, ADJ-09 K1-D1): la comprobación del estado
@@ -401,7 +411,9 @@ class _ConfirmacionOperacionScreenState
             _vencida = true;
           });
         } else {
-          setState(() => _segundos--);
+          // A5b-06: tick sin setState en la raíz — lo oyen
+          // solo la etiqueta y la barra (ValueListenableBuilder).
+          _segundos--;
         }
       });
     } else {
@@ -639,6 +651,7 @@ class _ConfirmacionOperacionScreenState
   @override
   void dispose() {
     _timer?.cancel();
+    _segundosVN.dispose();
     super.dispose();
   }
 
@@ -965,7 +978,11 @@ class _ConfirmacionOperacionScreenState
                                 child: OutlinedButton.icon(
                                   icon:
                                       const Icon(Icons.undo_rounded, size: 18),
-                                  label: Text('Deshacer ($_segundos s)'),
+                                  label: ValueListenableBuilder<int>(
+                                    valueListenable: _segundosVN,
+                                    builder: (_, seg, __) =>
+                                        Text('Deshacer ($seg s)'),
+                                  ),
                                   style: OutlinedButton.styleFrom(
                                       foregroundColor: AppColores.error),
                                   onPressed: _deshacer,
@@ -984,9 +1001,12 @@ class _ConfirmacionOperacionScreenState
                               child: ClipRRect(
                                 borderRadius:
                                     BorderRadius.circular(AppRadio.sm),
-                                child: TweenAnimationBuilder<double>(
+                                child: ValueListenableBuilder<int>(
+                                  valueListenable: _segundosVN,
+                                  builder: (_, seg, __) =>
+                                      TweenAnimationBuilder<double>(
                                   tween: Tween<double>(
-                                      end: (_segundos / 15).clamp(0.0, 1.0)),
+                                      end: (seg / 15).clamp(0.0, 1.0)),
                                   // 1.35 (UI-13): NO es un token a
                                   // propósito: la barra sigue a la
                                   // cuenta atrás real de 15 s.
@@ -998,6 +1018,7 @@ class _ConfirmacionOperacionScreenState
                                     color: AppColores.error,
                                     backgroundColor: AppColores.borde(context),
                                   ),
+                                ),
                                 ),
                               ),
                             ),
@@ -1166,10 +1187,6 @@ class ConfirmacionCobroScreen extends StatelessWidget {
   final String monto;
   final String nuevoVencimiento;
 
-  /// Compatibilidad de la API histórica: la pantalla nunca lo
-  /// pintó y sigue sin pintarlo.
-  final String? fotoUrl;
-
   /// Op local del cobro. null = recibo sin deshacer (llamadas viejas).
   final String? opUuid;
 
@@ -1202,7 +1219,6 @@ class ConfirmacionCobroScreen extends StatelessWidget {
     required this.nombreCliente,
     required this.monto,
     required this.nuevoVencimiento,
-    this.fotoUrl,
     this.opUuid,
     this.montoValor,
     this.montoFormato,

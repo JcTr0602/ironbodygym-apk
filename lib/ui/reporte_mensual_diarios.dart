@@ -202,6 +202,29 @@ class _ReporteMensualDiariosScreenState
     );
   }
 
+  /// 1.49 (A5e-08): la tarjeta de un turno (rótulo, total y
+  /// conteo) — la pintan Mañana/Tarde en la fila y Noche en
+  /// su bloque propio; antes el subárbol iba copiado a mano.
+  Widget _tarjetaTurno({
+    required String rotulo,
+    required double total,
+    required int cantidad,
+  }) {
+    return Tarjeta(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(rotulo, style: AppTexto.secundario),
+          Text(
+            '${fmtMonto(total)} CUP',
+            style: AppTexto.titulo,
+          ),
+          Text(_conteo(cantidad, 'pago', 'pagos')),
+        ],
+      ),
+    );
+  }
+
   void _cambiarMes(int delta) {
     setState(() {
       _mes = DateTime(_mes.year, _mes.month + delta);
@@ -465,26 +488,19 @@ class _ReporteMensualDiariosScreenState
                               right: i < turnosVisibles.length - 1
                                   ? 8
                                   : 0),
-                          child: Tarjeta(
-                            child: Column(
-                              crossAxisAlignment:
-                                  CrossAxisAlignment
-                                      .start,
-                              children: [
-                                Text(
-                                    turnosVisibles[i] == 'mañana'
-                                        ? 'Mañana'
-                                        : 'Tarde',
-                                    style: AppTexto
-                                        .secundario),
-                                Text(
-                                  '${fmtMonto((porTurno[turnosVisibles[i]]?['total'] as num?)?.toDouble() ?? 0)} CUP',
-                                  style: AppTexto.titulo,
-                                ),
-                                Text(
-                                    _conteo(((porTurno[turnosVisibles[i]]?['cantidad'] as num?)?.toDouble() ?? 0).toInt(), 'pago', 'pagos')),
-                              ],
-                            ),
+                          child: _tarjetaTurno(
+                            rotulo: turnosVisibles[i] == 'mañana'
+                                ? 'Mañana'
+                                : 'Tarde',
+                            total: (porTurno[turnosVisibles[i]]
+                                        ?['total'] as num?)
+                                    ?.toDouble() ??
+                                0,
+                            cantidad: ((porTurno[turnosVisibles[i]]
+                                            ?['cantidad'] as num?)
+                                        ?.toDouble() ??
+                                    0)
+                                .toInt(),
                           ),
                         ),
                       ),
@@ -499,19 +515,16 @@ class _ReporteMensualDiariosScreenState
                     0)
                   Padding(
                     padding: const EdgeInsets.only(top: AppEspacio.sm),
-                    child: Tarjeta(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          const Text('Noche', style: AppTexto.secundario),
-                          Text(
-                            '${fmtMonto((porTurno['noche']?['total'] as num?)?.toDouble() ?? 0)} CUP',
-                            style: AppTexto.titulo,
-                          ),
-                          Text(
-                              _conteo(((porTurno['noche']?['cantidad'] as num?)?.toDouble() ?? 0).toInt(), 'pago', 'pagos')),
-                        ],
-                      ),
+                    child: _tarjetaTurno(
+                      rotulo: 'Noche',
+                      total: (porTurno['noche']?['total'] as num?)
+                              ?.toDouble() ??
+                          0,
+                      cantidad: ((porTurno['noche']?['cantidad']
+                                  as num?)
+                              ?.toDouble() ??
+                          0)
+                          .toInt(),
                     ),
                   ),
                 const SizedBox(height: 16),

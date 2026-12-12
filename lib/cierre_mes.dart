@@ -458,66 +458,87 @@ Future<EstadoCierreMes> evaluarCierreMes(String pref) async {
         entregaPendiente.add(e.value.nombre);
       }
     }
-      pasoArqueo = PasoCierreMes(
+    // 1.49 (A5a-13): los pasos de arqueo y de entrega se
+    // construían por duplicado con la misma estructura (mismos
+    // operandos: personas/sinTelegram/pendientes; mismo
+    // verificado y mismos bloqueos por nombre). Una sola
+    // factoría local con los textos de cada paso pasados
+    // verbatim: el resultado es idéntico campo a campo.
+    PasoCierreMes pasoPorEntrenadores({
+      required String id,
+      required String titulo,
+      required List<String> pendientes,
+      required String detalleSinVerificar,
+      required String detalleOk,
+      required String detallePendientes,
+      required String sufijoBloqueoPendiente,
+      // Integración DIN2-3-10: bloqueos y condición de
+      // verificado EXTRA propios de un solo paso (la
+      // sobre-entrega solo bloquea el arqueo, no la entrega).
+      List<String> bloqueosExtra = const [],
+      bool verificadoExtra = true,
+    }) {
+      return PasoCierreMes(
+        id: id,
+        titulo: titulo,
+        detalle: personas.isEmpty
+            ? 'Sin datos de entrenadores para este mes.'
+            : sinTelegram.isNotEmpty
+                ? detalleSinVerificar
+                : pendientes.isEmpty
+                    ? detalleOk
+                    : detallePendientes,
+        verificado: personas.isNotEmpty &&
+            pendientes.isEmpty &&
+            verificadoExtra &&
+            sinTelegram.isEmpty,
+        esManual: false,
+        bloqueos: [
+          for (final n in sinTelegram)
+            '$n: sin identificador de Telegram (no verificable)',
+          for (final n in pendientes) '$n: $sufijoBloqueoPendiente',
+          ...bloqueosExtra,
+        ],
+        noVerificable: sinTelegram.isNotEmpty,
+        destinoId: id,
+      );
+    }
+
+      pasoArqueo = pasoPorEntrenadores(
       id: 'arqueo',
       titulo: 'Arqueo de caja',
-      detalle: personas.isEmpty
-          ? 'Sin datos de entrenadores para este mes.'
-          : sinTelegram.isNotEmpty
-              ? 'No se puede verificar el arqueo de: '
-                  '${resumenNombres(sinTelegram)} (su usuario no trae '
-                  'identificador de Telegram).'
-              : arqueoPendiente.isEmpty
-                  ? 'Todo el efectivo cobrado ya pasó por una '
-                      'liquidación de caja.'
-                  : 'Efectivo sin liquidar de: '
-                      '${resumenNombres(arqueoPendiente)}. Haz el '
-                      'arqueo con cada uno.',
-      verificado: personas.isNotEmpty &&
-          arqueoPendiente.isEmpty &&
-          sobreEntrega.isEmpty &&
-          sinTelegram.isEmpty,
-      esManual: false,
-      // 1.36 H-B3 (136-815): checklist completa + estado.
-      bloqueos: [
-        for (final n in sinTelegram)
-          '$n: sin identificador de Telegram (no verificable)',
-        for (final n in arqueoPendiente)
-          '$n: efectivo sin pasar por liquidación de caja',
+      pendientes: arqueoPendiente,
+      detalleSinVerificar: 'No se puede verificar el arqueo de: '
+          '${resumenNombres(sinTelegram)} (su usuario no trae '
+          'identificador de Telegram).',
+      detalleOk: 'Todo el efectivo cobrado ya pasó por una '
+          'liquidación de caja.',
+      detallePendientes: 'Efectivo sin liquidar de: '
+          '${resumenNombres(arqueoPendiente)}. Haz el '
+          'arqueo con cada uno.',
+      sufijoBloqueoPendiente:
+          'efectivo sin pasar por liquidación de caja',
+      // DIN2-3-10: la sobre-entrega bloquea SOLO este paso.
+      bloqueosExtra: [
         for (final n in sobreEntrega)
           '$n: entregó MÁS de lo cobrado (sobre-entrega '
               'sin explicar): revísala antes de cerrar',
       ],
-      noVerificable: sinTelegram.isNotEmpty,
-      destinoId: 'arqueo',
+      verificadoExtra: sobreEntrega.isEmpty,
     );
-      pasoEntrega = PasoCierreMes(
+      pasoEntrega = pasoPorEntrenadores(
       id: 'entrega',
       titulo: 'Pendiente a entregar en cero',
-      detalle: personas.isEmpty
-          ? 'Sin datos de entrenadores para este mes.'
-          : sinTelegram.isNotEmpty
-              ? 'No se puede verificar la entrega de: '
-                  '${resumenNombres(sinTelegram)} (su usuario no trae '
-                  'identificador de Telegram).'
-              : entregaPendiente.isEmpty
-                  ? 'Ningún entrenador te debe efectivo por '
-                      'entregar.'
-                  : 'Aún te deben entregar: '
-                      '${resumenNombres(entregaPendiente)}. Confirma '
-                      'la entrega con cada uno.',
-      verificado: personas.isNotEmpty &&
-          entregaPendiente.isEmpty &&
-          sinTelegram.isEmpty,
-      esManual: false,
-      bloqueos: [
-        for (final n in sinTelegram)
-          '$n: sin identificador de Telegram (no verificable)',
-        for (final n in entregaPendiente)
-          '$n: aún debe entregar efectivo',
-      ],
-      noVerificable: sinTelegram.isNotEmpty,
-      destinoId: 'entrega',
+      pendientes: entregaPendiente,
+      detalleSinVerificar: 'No se puede verificar la entrega de: '
+          '${resumenNombres(sinTelegram)} (su usuario no trae '
+          'identificador de Telegram).',
+      detalleOk: 'Ningún entrenador te debe efectivo por '
+          'entregar.',
+      detallePendientes: 'Aún te deben entregar: '
+          '${resumenNombres(entregaPendiente)}. Confirma '
+          'la entrega con cada uno.',
+      sufijoBloqueoPendiente: 'aún debe entregar efectivo',
     );
     } catch (e) {
       AppLog.error('cierre_mes', 'paso_arqueo_fallo', d: '$e');
