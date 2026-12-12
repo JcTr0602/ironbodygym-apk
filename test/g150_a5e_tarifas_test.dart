@@ -34,4 +34,16 @@ void main() {
     expect(_src,
         contains('No se pudieron cargar las tarifas actuales:'));
   });
+
+  test('A5e-13: tras el bucle de afectados, desmonte = abortar',
+      () {
+    final i = _src.indexOf('for (final cid in clienteIds)');
+    final j = _src.indexOf('if (!context.mounted) return false;', i);
+    final k = _src.indexOf('if (afectados.isNotEmpty)', i);
+    expect(i, greaterThanOrEqualTo(0));
+    expect(j, greaterThan(i));
+    expect(k, greaterThan(j));
+    expect(_src,
+        isNot(contains('afectados.isNotEmpty && context.mounted')));
+  });
 }

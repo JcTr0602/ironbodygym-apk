@@ -724,7 +724,11 @@ Future<bool> _formularioTarifa(
             .add('Cliente $cid: transferencia quedará sin especial');
       }
     }
-    if (afectados.isNotEmpty && context.mounted) {
+    // 1.50 (A5e-13): si el contexto se desmontó durante el
+    // bucle de chequeo, se aborta — la confirmación de quita
+    // NUNCA se salta para caer directo a otorgarTarifaEspecialMulti.
+    if (!context.mounted) return false;
+    if (afectados.isNotEmpty) {
       final conf = await showDialog<bool>(
         context: context,
         builder: (ctx) => AlertDialog(
