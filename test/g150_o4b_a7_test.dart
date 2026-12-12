@@ -15,6 +15,7 @@ import 'package:ironbody_gym/perfil.dart';
 import 'package:ironbody_gym/sync.dart';
 import 'package:ironbody_gym/theme.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:ironbody_gym/ui/arranque_marca.dart';
 import 'package:ironbody_gym/ui/carga_honesta_widgets.dart';
 import 'package:ironbody_gym/ui/componentes.dart';
 import 'package:ironbody_gym/ui/home.dart';
@@ -607,6 +608,44 @@ void main() {
       ThemeController.mode.value = ThemeMode.system;
       await ThemeController.ciclo();
       expect(ThemeController.mode.value, ThemeMode.light);
+    });
+  });
+
+  group('A7f-15 · velo de arranque con red de seguridad', () {
+    testWidgets(
+        'la capa se retira sola (fundido + plazo) y la '
+        'pantalla de debajo queda tocable', (tester) async {
+      var toques = 0;
+      await tester.pumpWidget(MaterialApp(
+        home: EnvoltorioArranqueMarca(
+          child: Scaffold(
+            body: Center(
+              child: TextButton(
+                onPressed: () => toques++,
+                child: const Text('Entrar'),
+              ),
+            ),
+          ),
+        ),
+      ));
+      await tester.pump();
+      // Marca visible: la capa absorbe los toques (se
+      // acota al envoltorio: el árbol trae otros
+      // AbsorbPointer ajenos).
+      final capaVelo = find.descendant(
+          of: find.byType(EnvoltorioArranqueMarca),
+          matching: find.byType(AbsorbPointer));
+      expect(capaVelo, findsOneWidget);
+      // Pausa de marca (450 ms) → fundido (250 ms) → onEnd
+      // retira; el plazo de seguridad (500 ms) es la red.
+      await tester.pump(const Duration(milliseconds: 500));
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.pump(const Duration(milliseconds: 600));
+      await tester.pump();
+      expect(capaVelo, findsNothing);
+      await tester.tap(find.text('Entrar'));
+      await tester.pump();
+      expect(toques, 1);
     });
   });
 }

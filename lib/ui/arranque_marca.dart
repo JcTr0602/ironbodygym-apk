@@ -47,13 +47,29 @@ class _EnvoltorioArranqueMarcaState
   int _fase = 0;
   Timer? _temporizador;
 
+  /// 1.50 (A7f-15): temporizador de SEGURIDAD de la fase
+  /// 1: el paso a fase 2 dependía solo del onEnd de
+  /// AnimatedOpacity; si ese callback no llega (fundido
+  /// interrumpido, árbol reconstruido), el AbsorbPointer
+  /// se quedaba absorbiendo toques para siempre sobre la
+  /// app ya cargada. Al entrar en fase 1 se arma un plazo
+  /// holgado (500 ms > los 250 ms del fundido) que retira
+  /// la capa igual; el onEnd normal lo cancela.
+  Timer? _seguridad;
+  static const _plazoSeguridad = Duration(milliseconds: 500);
+
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       _temporizador = Timer(duracionMarcaArranque, () {
-        if (mounted) setState(() => _fase = 1);
+        if (!mounted) return;
+        setState(() => _fase = 1);
+        _seguridad?.cancel();
+        _seguridad = Timer(_plazoSeguridad, () {
+          if (mounted && _fase == 1) setState(() => _fase = 2);
+        });
       });
     });
   }
@@ -61,6 +77,7 @@ class _EnvoltorioArranqueMarcaState
   @override
   void dispose() {
     _temporizador?.cancel();
+    _seguridad?.cancel();
     super.dispose();
   }
 
@@ -89,6 +106,9 @@ class _EnvoltorioArranqueMarcaState
                 // difiere al post-frame o explota.
                 WidgetsBinding.instance.addPostFrameCallback((_) {
                   if (mounted && _fase == 1) {
+                    // 1.50 (A7f-15): el camino normal
+                    // cancela el temporizador de seguridad.
+                    _seguridad?.cancel();
                     setState(() => _fase = 2);
                   }
                 });
