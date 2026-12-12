@@ -352,7 +352,13 @@ class PlanesSolicitudesService {
     try {
       final p = await SharedPreferences.getInstance();
       return (p.getStringList(_kCierresPendientes) ?? const []).toSet();
-    } catch (_) {
+    } catch (e) {
+      // 1.50 (A3c-16): el best-effort se conserva (devolver
+      // vacío), pero el fallo de SharedPreferences ya no se
+      // traga en silencio: sin traza, el marcador de
+      // reintento F1F-18 se perdía sin dejar rastro.
+      AppLog.aviso('planes', 'cierres_pendientes_lectura_fallo',
+          d: '$e');
       return {};
     }
   }
@@ -361,7 +367,11 @@ class PlanesSolicitudesService {
     try {
       final p = await SharedPreferences.getInstance();
       await p.setStringList(_kCierresPendientes, ids.toList());
-    } catch (_) {}
+    } catch (e) {
+      // A3c-16: idem en el guardado — best-effort con traza.
+      AppLog.aviso('planes', 'cierres_pendientes_guardado_fallo',
+          d: '$e');
+    }
   }
 
   Future<bool> intentarMarcarAtendidaCliente(String clienteId,
