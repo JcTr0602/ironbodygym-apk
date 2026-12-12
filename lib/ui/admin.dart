@@ -997,8 +997,13 @@ class _AdminScreenState extends State<AdminScreen> {
   /// caché es una cortesía de apertura, no un dato.
   Future<void> _guardarCachePanel() async {
     try {
-      final prefs = await SharedPreferences.getInstance();
       final tid = AuthService().telegramId;
+      // 1.50 (A2-27·C): sin sesión identificada NO se escribe
+      // la caché — la clave compartida «_0» mezclaba las
+      // cifras de una cuenta con la siguiente (el criterio
+      // H-B4 que publicador_cache ya aplica).
+      if (tid == null) return;
+      final prefs = await SharedPreferences.getInstance();
       await prefs.setString(
         claveCachePanel(tid),
         FotoPanelCache(ahoraHabana(), _cifrasParaCache())
@@ -1020,8 +1025,11 @@ class _AdminScreenState extends State<AdminScreen> {
   /// carga real aún no pintó lo fresco.
   Future<void> _restaurarCachePanel() async {
     try {
-      final prefs = await SharedPreferences.getInstance();
       final tid = AuthService().telegramId;
+      // 1.50 (A2-27·C): sin sesión no se lee la caché (idem
+      // guardar): nada de heredar la foto del apartado «_0».
+      if (tid == null) return;
+      final prefs = await SharedPreferences.getInstance();
       final badgesTxt = prefs.getString(claveBadgesPanel(tid));
       if (badgesTxt != null) {
         final j = jsonDecode(badgesTxt);
