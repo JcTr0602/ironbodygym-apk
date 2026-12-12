@@ -296,17 +296,24 @@ class _BandejaWhatsappScreenState extends State<BandejaWhatsappScreen>
   /// regalo_cumpleanos); la bandeja, en el suyo
   /// (vencido/vence_hoy/por_vencer/recibo/cumple): el
   /// puente es el tipo normalizado de cada lado.
-  bool _enviadoSistema(Map<String, dynamic> a) {
-    final reg = _registro;
-    if (reg == null) return false;
-    final cid = (a['cliente_id'] as num?)?.toInt() ?? 0;
-    if (cid <= 0) return false;
-    final t = switch ('${a['tipo']}') {
+  /// A10-15·i: el tipo de la bandeja en el vocabulario
+  /// del registro del sistema, en un solo sitio (antes el
+  /// switch vivía copiado en _enviadoSistema y _horaSistema).
+  String? _tipoSistemaDe(Map<String, dynamic> a) {
+    return switch ('${a['tipo']}') {
       'vencido' || 'vence_hoy' || 'por_vencer' => 'vencimiento',
       'recibo' => 'recibo',
       'cumple' => 'cumple',
       _ => null,
     };
+  }
+
+  bool _enviadoSistema(Map<String, dynamic> a) {
+    final reg = _registro;
+    if (reg == null) return false;
+    final cid = (a['cliente_id'] as num?)?.toInt() ?? 0;
+    if (cid <= 0) return false;
+    final t = _tipoSistemaDe(a);
     if (t == null) return false;
     return reg.clavesEnviadasSistema.contains('$t:$cid');
   }
@@ -318,12 +325,7 @@ class _BandejaWhatsappScreenState extends State<BandejaWhatsappScreen>
     if (reg == null) return null;
     final cid = (a['cliente_id'] as num?)?.toInt() ?? 0;
     if (cid <= 0) return null;
-    final t = switch ('${a['tipo']}') {
-      'vencido' || 'vence_hoy' || 'por_vencer' => 'vencimiento',
-      'recibo' => 'recibo',
-      'cumple' => 'cumple',
-      _ => null,
-    };
+    final t = _tipoSistemaDe(a);
     if (t == null) return null;
     return reg.horaEnvioSistema(t, cid);
   }
