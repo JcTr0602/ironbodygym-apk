@@ -502,16 +502,13 @@ Future<String> _registrarEntregaEfectivoImpl({
   if (!montoEntregado.isFinite || montoEntregado <= 0) {
     throw Exception('El monto entregado debe ser positivo');
   }
-  // DIN2-1-02: reintento idempotente — si esta misma
-  // entrega ya está en cola (el proceso murió tras
-  // encolar y el dueño la teclea de nuevo), se
-  // devuelve SU uuid en vez de duplicar el crédito.
-  final yaEnCola = await entregaC1EnColaIdentica(
-    entrenadorTelegramId: entrenadorTelegramId,
-    moneda: monedaLibro,
-    montoEntregado: montoEntregado,
-  );
-  if (yaEnCola != null) return yaEnCola;
+  // DIN2-1-02 (ajuste): la deduplicación NO vive aquí
+  // — dos llamadas concurrentes legítimas a este
+  // servicio deben seguir juzgándose contra el
+  // pendiente (la segunda falla «supera el
+  // pendiente», panel 1.15 R4). El reintento tras
+  // muerte del proceso entra por la hoja, que SÍ
+  // consulta entregaC1EnColaIdentica antes de llamar.
   // 1.38: cada moneda valida contra SU pendiente (el USD es
   // pendienteEntregaUsd, ya neto de su libro; el CUP, el delta
   // C1 de siempre).

@@ -549,6 +549,30 @@ class _HojaLiquidarArqueoState extends State<HojaLiquidarArqueo> {
         }
         if (!mounted) return;
       }
+      // DIN2-1-02 (1.49): reintento tras muerte del
+      // proceso — si esta misma entrega (entrenador,
+      // moneda y monto) ya quedó en cola en el intento
+      // anterior, no se duplica el crédito: se entrega
+      // SU uuid como resultado de esta hoja.
+      final yaEnCola = await entregaC1EnColaIdentica(
+        entrenadorTelegramId: widget.telegramId,
+        moneda: _monedaC1,
+        montoEntregado: entregado,
+      );
+      if (yaEnCola != null) {
+        if (!mounted) return;
+        mostrarSnack(context,
+            'Esa entrega ya está en cola de sincronización.',
+            significado: SignificadoChip.alerta);
+        Navigator.of(context).pop<ResultadoHojaArqueo>((
+          modo: ModoHojaArqueo.entregaC1,
+          liquidacion: null,
+          entregaUuid: yaEnCola,
+          entregado: entregado,
+          moneda: _monedaC1,
+        ));
+        return;
+      }
       final uuid = await _registrarEntrega(entregado);
       if (!mounted) return;
       Navigator.of(context).pop<ResultadoHojaArqueo>((
