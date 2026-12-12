@@ -2610,8 +2610,16 @@ class LocalDb {
           if (cuentaCasaDe(data)) out.add(id);
         } catch (_) {}
       }
-    } catch (_) {
-      // Sin columna (BD mínima de test): se cae al JSON del espejo.
+    } catch (e) {
+      // 1.50 (A2-16·A): el plan B JSON es SOLO para el error
+      // benigno «no such column» (BD mínima sin la columna
+      // dedicada). Cualquier otro fallo (BUSY, I/O) se PROPAGA:
+      // caer al fallback enmascaraba el error y podía devolver
+      // un conjunto parcial a nómina/caja.
+      if (e is! DatabaseException ||
+          !'$e'.toLowerCase().contains('no such column')) {
+        rethrow;
+      }
       for (final c in await allMirror('clientes')) {
         final id = (c['id'] as num?)?.toInt();
         if (id != null && cuentaCasaDe(c)) out.add(id);
