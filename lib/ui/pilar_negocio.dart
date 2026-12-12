@@ -588,7 +588,24 @@ class _TabCajaState extends State<_TabCaja> {
   Future<_FotoTabCaja> _cargarFoto() async {
     final previa = _fuente.estado.valor;
     final fallos = <String, Object>{};
-    final lista = await entrenadoresConPendiente();
+    // 1.49 (A7c-07): las tres lecturas raíz NACEN a la
+    // vez y se esperan en su punto de uso — antes iban
+    // en serie (pendientes → sin aplicar CUP → sin
+    // aplicar USD). Cada «sin aplicar» viaja con su
+    // error propio, como su try/catch de siempre.
+    Future<(Map<int, double>?, Object?)> leerSinAplicar(
+        String? moneda) async {
+      try {
+        return (await recogidoSinAplicarPorEntrenador(moneda: moneda), null);
+      } catch (e) {
+        return (null, e);
+      }
+    }
+
+    final fLista = entrenadoresConPendiente();
+    final fSinCup = leerSinAplicar(null);
+    final fSinUsd = leerSinAplicar('USD');
+    final lista = await fLista;
     // ARGON-USD-APP 2.1: la exclusión es POR MONEDA.
     // La regla nació monomoneda (exceso > 0 ⟺
     // pendiente 0 en LA MISMA moneda); con dos
@@ -610,18 +627,11 @@ class _TabCajaState extends State<_TabCaja> {
     // ARGON-138 P3-A1: el exceso «recogido sin aplicar» de
     // quien NO está en la lista (pendiente 0): la anticipada
     // registrada se sigue viendo.
-    Map<int, double>? mapaSinAplicar;
-    try {
-      mapaSinAplicar = await recogidoSinAplicarPorEntrenador();
-    } catch (e) {
-      fallos['sinAplicar'] = e;
-    }
-    Map<int, double>? mapaSinAplicarUsd;
-    try {
-      mapaSinAplicarUsd =
-          await recogidoSinAplicarPorEntrenador(moneda: 'USD');
-    } catch (e) {
-      fallos['sinAplicarUsd'] = e;
+    final (mapaSinAplicar, errorSinCup) = await fSinCup;
+    if (errorSinCup != null) fallos['sinAplicar'] = errorSinCup;
+    final (mapaSinAplicarUsd, errorSinUsd) = await fSinUsd;
+    if (errorSinUsd != null) {
+      fallos['sinAplicarUsd'] = errorSinUsd;
     }
     // Sección leída bien: su lista nace vacía y se rellena
     // abajo si hay excesos. Sección en fallo: conserva la
