@@ -8461,6 +8461,40 @@ class LocalDb {
   /// espejo entero — la ventana es un superconjunto de las
   /// filas del mes (el día de negocio difiere del crudo
   /// en ≤1 día, el mismo supuesto de [pagosDelMes]).
+  /// 1.49 (A9f-03): los pagos DIARIOS de la ventana del mes
+  /// [pref], análogo a [ventasSuplementosVentanaMes]:
+  /// prefiltro por la columna `fecha` en la ventana del mes
+  /// ±1 día en los bordes, más las filas con fecha de
+  /// columna NULL. NO aplica filtro fino: el llamador
+  /// filtra por la fecha cruda con mesHabanaDe, exactamente
+  /// como cuando leía el espejo entero — la ventana es un
+  /// superconjunto de las filas del mes (el día de negocio
+  /// difiere del crudo en ≤1 día, el mismo supuesto de
+  /// [pagosDelMes] y de la ventana de ventas).
+  Future<List<Map<String, dynamic>>> pagosDiariosVentanaMes(
+      String pref) async {
+    final d = await db;
+    final res = <Map<String, dynamic>>[];
+    final primero = '$pref-01';
+    final baseMes = DateTime.tryParse(primero);
+    final siguiente = baseMes == null
+        ? primero
+        : DateTime(baseMes.year, baseMes.month + 1, 1)
+            .toIso8601String()
+            .substring(0, 10);
+    final rows = await d.rawQuery(
+        'SELECT id, data FROM pagos_diarios '
+        'WHERE fecha IS NULL OR (fecha >= ? AND fecha <= ?)',
+        [_desplazarDiaTxt(primero, -1), siguiente]);
+    for (final r in rows) {
+      try {
+        final v = jsonDecode(r['data'] as String) as Map<String, dynamic>;
+        res.add({...v, 'id': r['id']});
+      } catch (_) {}
+    }
+    return res;
+  }
+
   Future<List<Map<String, dynamic>>> ventasSuplementosVentanaMes(
       String pref) async {
     final d = await db;

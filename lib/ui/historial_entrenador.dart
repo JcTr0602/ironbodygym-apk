@@ -209,20 +209,29 @@ class _HistorialEntrenadorScreenState
 
     // Pagos del mes agrupados por entrenador (por IDENTIDAD
     // desde G8-02), con los saltos del detalle (L5-3).
-    final anuladosCola =
-        await LocalDb.instance.pagosAnuladosEnCola();
-    final casas = await LocalDb.instance.idsCuentasCasa();
-    final canon = await nombresCanonEntrenadores();
+    // 1.49 (A9f-03): las lecturas independientes se lanzan
+    // JUNTAS (antes en serie) y los diarios se leen por la
+    // VENTANA del mes (columna fecha ±1 día) en vez del
+    // espejo entero: el filtro fino por mes Habana del
+    // agregador descarta lo de fuera, como con allMirror.
+    final fAnulados = LocalDb.instance.pagosAnuladosEnCola();
+    final fCasas = LocalDb.instance.idsCuentasCasa();
+    final fCanon = nombresCanonEntrenadores();
+    final fPagos = LocalDb.instance.pagosDelMes(pref);
+    final fDiarios = LocalDb.instance.pagosDiariosVentanaMes(pref);
+    final anuladosCola = await fAnulados;
+    final casas = await fCasas;
+    final canon = await fCanon;
     final tidPorNombre = <String, int>{
       for (final e in canon.entries)
         e.value.trim().toLowerCase(): e.key,
     };
     // v1.3.4 (ítem 2): columna `fecha` indexada en vez de allMirror.
     final agg = agregarCobradoPorEntrenador(
-      await LocalDb.instance.pagosDelMes(pref),
+      await fPagos,
       anuladosCola,
       casas,
-      diarios: await LocalDb.instance.allMirror('pagos_diarios'),
+      diarios: await fDiarios,
       prefijoMes: pref,
       tidPorNombre: tidPorNombre,
       nombresCanon: canon,
