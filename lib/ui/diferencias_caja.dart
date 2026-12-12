@@ -19,6 +19,37 @@ import 'componentes.dart';
 import 'diseno.dart';
 import 'skeleton.dart';
 
+/// DIN2-1-12 (1.49): la moneda de un expediente,
+/// normalizada (trim + mayúsculas): solo 'CUP' y 'USD'
+/// son monedas; cualquier otra cosa (nula, vacía o
+/// desconocida) es «sin moneda» y NUNCA cae al saco
+/// CUP como antes.
+String monedaExpediente(Map<String, dynamic> e) {
+  final m = '${e['moneda'] ?? ''}'.trim().toUpperCase();
+  return (m == 'CUP' || m == 'USD') ? m : 'sin moneda';
+}
+
+/// Total de [lista] SOLO en la moneda [moneda]
+/// (normalizada con [monedaExpediente]).
+double totalExpedientesEn(
+        List<Map<String, dynamic>> lista, String moneda) =>
+    lista
+        .where((e) => monedaExpediente(e) == moneda)
+        .fold<double>(
+            0, (s, e) => s + ((e['monto'] as num?)?.toDouble() ?? 0));
+
+/// Las líneas de total por moneda presentes en
+/// [lista]: una por moneda con saldo, sin mezclar.
+String totalesPorMonedaExpedientes(List<Map<String, dynamic>> lista) {
+  final partes = <String>[];
+  for (final m in const ['CUP', 'USD', 'sin moneda']) {
+    if (lista.any((e) => monedaExpediente(e) == m)) {
+      partes.add('${fmtMonto(totalExpedientesEn(lista, m))} $m');
+    }
+  }
+  return partes.join(' · ');
+}
+
 /// Diálogo para resolver un expediente: clasificación
 /// cerrada + nota (obligatoria para «Otro», el servidor
 /// lo vuelve a validar). Devuelve true si se encoló.
@@ -540,16 +571,20 @@ class _DiferenciasCajaScreenState
                   if (_abiertas.isNotEmpty)
                     Tarjeta(
                       child: Text(
+                        // DIN2-1-12: totales estrictamente
+                        // por moneda normalizada.
                         'Total pendiente: '
-                        '${fmtMonto(_abiertas.where((e) => '${e['moneda'] ?? 'CUP'}' != 'USD').fold<double>(0, (s, e) => s + ((e['monto'] as num?)?.toDouble() ?? 0)))} CUP'
-                        '${_abiertas.any((e) => '${e['moneda'] ?? ''}' == 'USD') ? ' · ${fmtMonto(_abiertas.where((e) => '${e['moneda'] ?? ''}' == 'USD').fold<double>(0, (s, e) => s + ((e['monto'] as num?)?.toDouble() ?? 0)))} USD' : ''}',
+                        '${totalesPorMonedaExpedientes(_abiertas)}',
                         style: AppTexto.subtitulo,
                       ),
                     ),
                   if (_resueltas.isNotEmpty) ...[
                     EncabezadoSeccion(
+                        // DIN2-1-12: las resueltas también
+                        // van por moneda, no un fold 1:1
+                        // etiquetado «en total».
                         titulo: 'Resueltas · '
-                            '${fmtMonto(_resueltas.fold<double>(0, (s, e) => s + ((e['monto'] as num?)?.toDouble() ?? 0)))} en total'),
+                            '${totalesPorMonedaExpedientes(_resueltas)}'),
                     for (final e in (_mostrarTodasResueltas
                         ? _resueltas
                         : _resueltas.take(20).toList()))
