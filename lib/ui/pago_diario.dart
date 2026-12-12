@@ -162,6 +162,12 @@ class _PagoDiarioScreenState extends State<PagoDiarioScreen> {
     // (Yunque R2-X1) red de seguridad: la bandera baja
     // SIEMPRE (y el fallo queda en bitácora), también si una lectura local lanza a mitad
     // (spinner eterno: la clase de la ficha 2026-11-02).
+    // 1.50 A5b-28: la generación que ESTA petición crea en
+    // _cargarReporteDatos es la siguiente a la vigente al
+    // entrar; el catch/finally solo tocan el estado si esa
+    // generación sigue siendo la vigente — antes la petición
+    // vieja apagaba el spinner (y marcaba error) de la nueva.
+    final miGen = _genReporte + 1;
     try {
       await _cargarReporteDatos();
     } catch (e) {
@@ -169,9 +175,11 @@ class _PagoDiarioScreenState extends State<PagoDiarioScreen> {
       // (la clase nació de fallos mudos).
       AppLog.error('ui', 'carga_fallo', d: '$e');
       // 136-618: y se DECLARA en la vista del reporte.
-      if (mounted) setState(() => _errorReporte = true);
+      if (mounted && _genReporte == miGen) {
+        setState(() => _errorReporte = true);
+      }
     } finally {
-      if (mounted && _cargandoReporte) {
+      if (mounted && _genReporte == miGen && _cargandoReporte) {
         setState(() => _cargandoReporte = false);
       }
     }
