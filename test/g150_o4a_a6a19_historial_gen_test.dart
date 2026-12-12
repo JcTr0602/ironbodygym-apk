@@ -17,7 +17,7 @@ void main() {
 
   test('el fallo se anuncia y se registra, no queda mudo', () {
     expect(flujo, contains('} catch (e) {'));
-    expect(flujo, contains("AppLog.error('ficha historial completo', e)"));
+    expect(flujo, contains("AppLog.error('ficha historial completo', '\$e')"));
     expect(flujo, contains('No se pudo cargar el historial completo'));
   });
 }
