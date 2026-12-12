@@ -2237,7 +2237,12 @@ class _HomeScreenState extends State<HomeScreen>
     } catch (_) {
       // Fail-silent: se conserva la foto anterior — y la
       // franja lo marca dentro de su desplegado (F3H-03).
-      if (mounted && _recogidasPanel.isNotEmpty) {
+      // 1.50 (A7a-17): con la misma guarda de generación
+      // del try — un catch tardío de un pase superado no
+      // marca la foto vigente como anterior.
+      if (mounted &&
+          gen == _recogidasGen &&
+          _recogidasPanel.isNotEmpty) {
         setState(() => _recogidasFotoAnterior = true);
       }
     }
@@ -2837,8 +2842,14 @@ class _HomeScreenState extends State<HomeScreen>
   /// principal); si pide aviso y ya hubo una sync en la
   /// sesión, la ventana de una-vez-por-objetivo se
   /// intenta (ella misma decide por su marca).
+  // 1.50 (A7a-17): generación de la evaluación de versión —
+  // un resultado tardío de una evaluación superada no pisa
+  // el veredicto vigente ni dispara sus tareas.
+  int _genVersionGestion = 0;
+
   Future<void> _evaluarVersionGestion(
       {Map<String, dynamic>? ajustesPre}) async {
+    final gen = ++_genVersionGestion;
     try {
       // 1.49 (A7a-05): con ajustesPre (la carga) no se
       // relee; sin él (las demás llamadas) se lee como
@@ -2852,6 +2863,10 @@ class _HomeScreenState extends State<HomeScreen>
         hoyHabana: ahoraHabana(),
         ahoraReal: DateTime.now().toUtc(),
       );
+      // 1.50 (A7a-17): tras los awaits, solo la evaluación
+      // vigente (y con la pantalla viva) asienta el
+      // veredicto y dispara sus tareas.
+      if (!mounted || gen != _genVersionGestion) return;
       final cambio = v?.estado != _veredictoVersion?.estado ||
           v?.versionObjetivo != _veredictoVersion?.versionObjetivo ||
           v?.instalada != _veredictoVersion?.instalada;
