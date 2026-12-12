@@ -296,7 +296,6 @@ class _EditarIncidenciaScreenState extends State<EditarIncidenciaScreen> {
     }
   }
 
-  @override
   /// A10-19·n: la sección de responsable del formulario
   /// (segmentado, aviso de no-leídos, selector de
   /// entrenador, buscador y sugerencias de cliente), fuera
@@ -487,6 +486,7 @@ class _EditarIncidenciaScreenState extends State<EditarIncidenciaScreen> {
                 );
   }
 
+  @override
   Widget build(BuildContext context) {
     final editando = widget.existente != null;
     return Scaffold(
