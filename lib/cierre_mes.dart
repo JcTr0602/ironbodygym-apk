@@ -1,5 +1,7 @@
 import 'dart:convert';
 
+import 'package:sqflite/sqflite.dart';
+
 import 'app_log.dart';
 import 'localdb.dart';
 import 'negocio.dart';
@@ -173,20 +175,34 @@ String prefMesAnterior([DateTime? ahora]) {
 
 String _claveMeta(String pref) => 'cierre_mes_$pref';
 
-Future<Map<String, dynamic>> _progreso(String pref) async {
-  final txt = await LocalDb.instance.getMeta(_claveMeta(pref));
+Future<Map<String, dynamic>> _progreso(String pref,
+    {DatabaseExecutor? txn}) async {
+  final txt =
+      await LocalDb.instance.getMeta(_claveMeta(pref), txn: txn);
   if (txt == null || txt.isEmpty) return {};
   try {
     final j = jsonDecode(txt);
     return j is Map ? Map<String, dynamic>.from(j) : {};
-  } catch (_) {
+  } catch (e) {
+    // 1.50 A5a-35: el JSON corrupto ya no se traga en
+    // silencio — queda bitácora y una COPIA del texto roto
+    // en su propia clave, para poder rastrear qué se perdió
+    // (el mes puede «reaparecer abierto» sin explicación).
+    AppLog.error('cierre_mes', 'progreso_corrupto', d: '$pref: $e');
+    try {
+      await LocalDb.instance.setMeta(
+          '${_claveMeta(pref)}_corrupto', txt,
+          executor: txn);
+    } catch (_) {}
     return {};
   }
 }
 
 Future<void> _guardarProgreso(
-    String pref, Map<String, dynamic> p) async {
-  await LocalDb.instance.setMeta(_claveMeta(pref), jsonEncode(p));
+    String pref, Map<String, dynamic> p,
+    {DatabaseExecutor? executor}) async {
+  await LocalDb.instance
+      .setMeta(_claveMeta(pref), jsonEncode(p), executor: executor);
 }
 
 /// DIN2-3-23 (1.49): las escrituras del progreso son
@@ -217,11 +233,17 @@ Map<String, dynamic> _manualesDe(Map<String, dynamic> progreso) {
 /// Confirmación manual de un paso (nomina / respaldo).
 Future<void> confirmarPasoCierreMes(String pref, String pasoId) =>
     _enSerieProgreso(() async {
-      final p = await _progreso(pref);
-      final manuales = _manualesDe(p);
-      manuales[pasoId] = isoHabana(ahoraHabana());
-      p['manuales'] = manuales;
-      await _guardarProgreso(pref, p);
+      // 1.50 A5a-35: lectura-modificación-escritura dentro
+      // de una transacción SQLite (la serie en memoria de
+      // DIN2-3-23 no protege frente a otros escritores).
+      final db = await LocalDb.instance.db;
+      await db.transaction((txn) async {
+        final p = await _progreso(pref, txn: txn);
+        final manuales = _manualesDe(p);
+        manuales[pasoId] = isoHabana(ahoraHabana());
+        p['manuales'] = manuales;
+        await _guardarProgreso(pref, p, executor: txn);
+      });
     });
 
 /// Marca el mes como cerrado. REEVALÚA el estado en el
@@ -233,9 +255,13 @@ Future<bool> marcarMesCerrado(String pref) =>
     _enSerieProgreso(() async {
       final estado = await evaluarCierreMes(pref);
       if (!estado.listo) return false;
-      final p = await _progreso(pref);
-      p['cerradoEn'] = isoHabana(ahoraHabana());
-      await _guardarProgreso(pref, p);
+      // 1.50 A5a-35: RMW en transacción, como la confirmación.
+      final db = await LocalDb.instance.db;
+      await db.transaction((txn) async {
+        final p = await _progreso(pref, txn: txn);
+        p['cerradoEn'] = isoHabana(ahoraHabana());
+        await _guardarProgreso(pref, p, executor: txn);
+      });
       return true;
     });
 
