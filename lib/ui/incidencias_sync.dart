@@ -161,6 +161,34 @@ class _IncidenciasSyncScreenState extends State<IncidenciasSyncScreen> {
     }
   }
 
+  /// 1.49 (A1-10·d): la cola común de decidir una incidencia
+  /// (ejecutar la decisión, avisar, recargar y soltar el
+  /// candado pase lo que pase): _aprobar y _descartar la
+  /// copiaban entera y ya habían divergido una vez en la
+  /// parte del diálogo. El diálogo de cada una se queda en
+  /// su sitio — esta cola empieza DESPUÉS de decidir.
+  Future<void> _ejecutarDecision(
+    String idInc, {
+    required Future<void> Function() accion,
+    required String snackOk,
+    required String eventoFallo,
+    required String avisoFallo,
+  }) async {
+    try {
+      await accion();
+      if (mounted) {
+        mostrarSnack(context, snackOk,
+            significado: SignificadoChip.exito);
+        await _cargar();
+      }
+    } catch (e) {
+      AppLog.error('incidencias_sync', eventoFallo, d: '$e');
+      _aviso('$avisoFallo: ${mensajeErrorAmable(e)}');
+    } finally {
+      if (mounted) setState(() => _procesandoIds.remove(idInc));
+    }
+  }
+
   Future<void> _aprobar(Map<String, dynamic> inc) async {
     // 1.39 (G11-04): el candado se toma ANTES del diálogo —
     // antes se añadía tras confirmarlo y un doble toque
@@ -211,19 +239,11 @@ class _IncidenciasSyncScreenState extends State<IncidenciasSyncScreen> {
       if (mounted) setState(() => _procesandoIds.remove(idInc));
       return;
     }
-    try {
-      await aprobarIncidenciaSync(idInc);
-      if (mounted) {
-        mostrarSnack(context, 'Aprobación enviada. Se aplicará al sincronizar.',
-            significado: SignificadoChip.exito);
-        await _cargar();
-      }
-    } catch (e) {
-      AppLog.error('incidencias_sync', 'aprobar_fallo', d: '$e');
-      _aviso('No se pudo aprobar: ${mensajeErrorAmable(e)}');
-    } finally {
-      if (mounted) setState(() => _procesandoIds.remove(idInc));
-    }
+    await _ejecutarDecision(idInc,
+        accion: () => aprobarIncidenciaSync(idInc),
+        snackOk: 'Aprobación enviada. Se aplicará al sincronizar.',
+        eventoFallo: 'aprobar_fallo',
+        avisoFallo: 'No se pudo aprobar');
   }
 
   Future<void> _descartar(Map<String, dynamic> inc) async {
@@ -251,23 +271,15 @@ class _IncidenciasSyncScreenState extends State<IncidenciasSyncScreen> {
       if (mounted) setState(() => _procesandoIds.remove(idIncD));
       return;
     }
-    try {
-      await descartarIncidenciaSync(idIncD, nota: nota.isEmpty ? null : nota);
-      if (mounted) {
-        // 1.39 (G-A-44): simétrico al de aprobar —
-        // descartarIncidenciaSync solo ENCOLA la op; la
-        // incidencia sale de Pendientes mientras su
-        // decisión siga en cola (negocio.dart).
-        mostrarSnack(context, 'Descartada. Se aplicará al sincronizar.',
-            significado: SignificadoChip.exito);
-        await _cargar();
-      }
-    } catch (e) {
-      AppLog.error('incidencias_sync', 'descartar_fallo', d: '$e');
-      _aviso('No se pudo descartar: ${mensajeErrorAmable(e)}');
-    } finally {
-      if (mounted) setState(() => _procesandoIds.remove(idIncD));
-    }
+    // 1.39 (G-A-44): descartarIncidenciaSync solo ENCOLA la
+    // op; la incidencia sale de Pendientes mientras su
+    // decisión siga en cola (negocio.dart).
+    await _ejecutarDecision(idIncD,
+        accion: () => descartarIncidenciaSync(idIncD,
+            nota: nota.isEmpty ? null : nota),
+        snackOk: 'Descartada. Se aplicará al sincronizar.',
+        eventoFallo: 'descartar_fallo',
+        avisoFallo: 'No se pudo descartar');
   }
 
   void _aviso(String msg) {
