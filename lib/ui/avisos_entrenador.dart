@@ -38,6 +38,10 @@ class _AvisosEntrenadorScreenState
   List<AvisoEntrenador> _avisos = [];
   // GEN-10: vistos del espejo (solo bajan al dueño).
   List<VistoAviso> _vistos = [];
+
+  /// A10-07·i: vistos agrupados por aviso, construidos al
+  /// cargar (antes cada tarjeta filtraba _vistos entero).
+  Map<String, List<VistoAviso>> _vistosPorAviso = {};
   // P-GES-68: estado efectivo de envío por aviso
   // (encolado/enviado/sin confirmar), cruzado al cargar.
   Map<String, EstadoEfectivoAviso> _estados = {};
@@ -85,6 +89,7 @@ class _AvisosEntrenadorScreenState
     setState(() {
       _avisos = avisos;
       _vistos = vistos;
+      _vistosPorAviso = agruparVistosPorAviso(vistos);
       _estados = estados;
       _errorCarga = false;
       _cargando = false;
@@ -301,7 +306,7 @@ class _AvisosEntrenadorScreenState
                   ),
                   (
                     etiqueta: 'Visto por',
-                    valor: textoVistoPor(a, vistosDeAviso(_vistos, a.id)),
+                    valor: textoVistoPor(a, (_vistosPorAviso[a.id] ?? const [])),
                   ),
                 ],
                 acciones: BotonPrimario(
@@ -357,7 +362,7 @@ class _AvisosEntrenadorScreenState
                   const SizedBox(height: 4),
                   Text(
                     'Visto por: '
-                    '${textoVistoPor(a, vistosDeAviso(_vistos, a.id))}',
+                    '${textoVistoPor(a, (_vistosPorAviso[a.id] ?? const []))}',
                     style: AppTexto.secundario,
                   ),
                   // P-GES-68: el estado EFECTIVO de envío

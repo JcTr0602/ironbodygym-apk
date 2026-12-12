@@ -664,6 +664,17 @@ class VistoAviso {
   }
 }
 
+/// A10-07·i: agrupa los vistos por aviso una sola vez
+/// (el orden dentro de cada grupo es el de la lista).
+Map<String, List<VistoAviso>> agruparVistosPorAviso(
+    List<VistoAviso> vistos) {
+  final salida = <String, List<VistoAviso>>{};
+  for (final v in vistos) {
+    (salida[v.avisoId] ??= []).add(v);
+  }
+  return salida;
+}
+
 /// Vistos de UN aviso (los demás se quedan fuera).
 List<VistoAviso> vistosDeAviso(List<VistoAviso> vistos, String avisoId) =>
     [for (final v in vistos) if (v.avisoId == avisoId) v];

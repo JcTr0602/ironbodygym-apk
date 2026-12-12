@@ -39,6 +39,10 @@ class _BandejaScreenState extends State<BandejaScreen>
   bool _guardandoPermiso = false;
   List<Map<String, dynamic>> _solicitudes = [];
   List<Map<String, dynamic>> _borradores = [];
+
+  /// A10-07·i: primer título de borrador por solicitud,
+  /// derivado de _borradores en cada carga.
+  Map<String, String> _tituloBorradorPorSolicitud = {};
   List<Map<String, dynamic>> _entrenadores = [];
   Map<String, String> _clientes = {};
   Map<String, String> _nombresTid = {};
@@ -170,6 +174,15 @@ class _BandejaScreenState extends State<BandejaScreen>
         _acceso = true;
         _solicitudes = solicitudes;
         _borradores = borradores;
+        // Primer borrador por solicitud (putIfAbsent =
+        // el break de la búsqueda lineal de antes).
+        _tituloBorradorPorSolicitud = {};
+        for (final b in borradores) {
+          final sid = '${b['solicitud_id'] ?? ''}';
+          if (sid.isEmpty) continue;
+          _tituloBorradorPorSolicitud.putIfAbsent(
+              sid, () => '${b['titulo'] ?? ''}');
+        }
         _entrenadores = entrenadores;
         _clientes = clientes;
         _nombresTid = nombresTid;
@@ -470,13 +483,10 @@ class _BandejaScreenState extends State<BandejaScreen>
     final pendiente = estado == kBandejaPendiente;
     // Argón Gmail-15 Q7.2: si ya hay un borrador para esta
     // solicitud, se avisa para no redactar dos veces lo mismo.
-    String? tituloBorrador;
-    for (final b in _borradores) {
-      if ('${b['solicitud_id'] ?? ''}' == '${s['id']}') {
-        tituloBorrador = '${b['titulo'] ?? ''}';
-        break;
-      }
-    }
+    // A10-07·i: la correspondencia solicitud→borrador se
+    // resuelve sobre el mapa construido al cargar (primer
+    // borrador por solicitud, como hacía el break).
+    final tituloBorrador = _tituloBorradorPorSolicitud['${s['id']}'];
     // Argón Gmail-15 #2: la publicación optimista (op en cola)
     // llega aquí con estado 'publicada' y 'pendiente': true.
     final publicacionEnCola =
