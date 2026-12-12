@@ -407,11 +407,16 @@ class _ServiciosPreciosScreenState
             '${(_baseActivo[clave] ?? true) ? 'Sí' : 'No'} → ${nuevoActivo == 1 ? 'Sí' : 'No'}');
       }
     }
+    // 1.49 DIN2-4-16 (c): _guardando se marca ANTES del diálogo
+    // de confirmación, no después — con la marca tardía, dos
+    // toques abrían dos diálogos seguidos y encolaban el mismo
+    // diff dos veces.
+    setState(() => _guardando = stem);
     if (!await _confirmarCambios('¿Guardar estos precios?', lineas)) {
+      if (mounted) setState(() => _guardando = null);
       return;
     }
     if (!mounted) return;
-    setState(() => _guardando = stem);
     // 1.39 G-A-41: red de error (patrón de Categorías 136-759):
     // si el guardado lanza, se avisa y el grupo SIGUE «Cambios
     // sin guardar» (no se marca guardado ni se recarga la base).
@@ -487,14 +492,17 @@ class _ServiciosPreciosScreenState
       return;
     }
     // P-GES-88 (B-05): confirmación antiguo→nuevo.
+    // DIN2-4-16 (c): la marca de guardado precede al diálogo,
+    // como en el grupo de precios.
+    setState(() => _guardando = 'comision');
     if (!await _confirmarCambios('¿Guardar esta comisión?', [
       'Comisión por dosis: ${_textoMonto((guardada ?? 0).toDouble())} → '
           '${_textoMonto(comision.toDouble())} CUP',
     ])) {
+      if (mounted) setState(() => _guardando = null);
       return;
     }
     if (!mounted) return;
-    setState(() => _guardando = 'comision');
     // 1.39 G-A-41: misma red que el grupo de precios.
     try {
       await _aplicarCambiosAjustes(cambios);
