@@ -738,6 +738,37 @@ class _AuditoriaPersonaScreenState extends State<AuditoriaPersonaScreen> {
 
   Widget _bloqueDinero() {
     final d = _dinero;
+    // A10-18·n: los pares (etiqueta, monto) NO nulos se
+    // construyen una vez; las filas y el caso vacío salen
+    // de esta lista.
+    final pares = d == null
+        ? const <(String, num)>[]
+        : <(String, num)>[
+            for (final par in <(String, num)>[
+              (
+                'Mensualidades (${d.pagosMes}) — efectivo',
+                d.mensualEfectivo
+              ),
+              ('Mensualidades — transferencia', d.mensualTransferencia),
+              ('Pagos diarios (${d.pagosDiarios})', d.diarioTotal),
+              (
+                'Suplementos (${d.ventasSuplementos})',
+                d.suplementosTotal
+              ),
+              ('Dosis vendidas (${d.ventasDosis})', d.dosisTotal),
+              ('Su comisión por dosis', d.comisionDosis),
+              (
+                'Pendiente a entregar (generado)',
+                d.pendienteGenerado
+              ),
+              ('Entregado y confirmado', d.entregadoConfirmado),
+              (
+                'Arqueos suyos (${d.arqueos}) — diferencia total',
+                d.diferenciaArqueos
+              ),
+            ])
+              if (par.$2 != 0) par,
+          ];
     Widget fila(String etiqueta, String valor) => Padding(
           padding: const EdgeInsets.only(bottom: AppEspacio.xs),
           child: Row(
@@ -762,41 +793,8 @@ class _AuditoriaPersonaScreenState extends State<AuditoriaPersonaScreen> {
             // F2F-10 (106-01): filas en cero FUERA (la misma
             // pantalla ya omitía el arqueo en cero): nueve
             // filas de «0» no informan, ocupan.
-            if (d.mensualEfectivo != 0)
-              fila('Mensualidades (${d.pagosMes}) — efectivo',
-                  fmtMonto(d.mensualEfectivo)),
-            if (d.mensualTransferencia != 0)
-              fila('Mensualidades — transferencia',
-                  fmtMonto(d.mensualTransferencia)),
-            if (d.diarioTotal != 0)
-              fila('Pagos diarios (${d.pagosDiarios})',
-                  fmtMonto(d.diarioTotal)),
-            if (d.suplementosTotal != 0)
-              fila('Suplementos (${d.ventasSuplementos})',
-                  fmtMonto(d.suplementosTotal)),
-            if (d.dosisTotal != 0)
-              fila('Dosis vendidas (${d.ventasDosis})',
-                  fmtMonto(d.dosisTotal)),
-            if (d.comisionDosis != 0)
-              fila('Su comisión por dosis', fmtMonto(d.comisionDosis)),
-            if (d.pendienteGenerado != 0)
-              fila('Pendiente a entregar (generado)',
-                  fmtMonto(d.pendienteGenerado)),
-            if (d.entregadoConfirmado != 0)
-              fila('Entregado y confirmado',
-                  fmtMonto(d.entregadoConfirmado)),
-            if (d.diferenciaArqueos != 0)
-              fila('Arqueos suyos (${d.arqueos}) — diferencia total',
-                  fmtMonto(d.diferenciaArqueos)),
-            if (d.mensualEfectivo == 0 &&
-                d.mensualTransferencia == 0 &&
-                d.diarioTotal == 0 &&
-                d.suplementosTotal == 0 &&
-                d.dosisTotal == 0 &&
-                d.comisionDosis == 0 &&
-                d.pendienteGenerado == 0 &&
-                d.entregadoConfirmado == 0 &&
-                d.diferenciaArqueos == 0)
+            for (final par in pares) fila(par.$1, fmtMonto(par.$2)),
+            if (pares.isEmpty)
               const Text('Sin dinero movido en el período.',
                   style: AppTexto.cuerpo),
           ],
