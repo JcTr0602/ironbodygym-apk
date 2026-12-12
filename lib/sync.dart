@@ -14756,6 +14756,15 @@ class SyncEngine {
         AppLog.aviso('fotos', 'put_rechazado',
             d: 'path=$path intento=$intento status=${r.statusCode} '
                 'body=${r.body.length > 200 ? r.body.substring(0, 200) : r.body}');
+        // 1.50 (A1-19·c): el 403 es PERMANENTE en esta vía
+        // también — la misma clasificación que la vía TUS
+        // (_TusPermanente) aplica en este archivo: es RLS/
+        // permisos, no un fallo transitorio, y reintentarlo
+        // al instante solo quema otro 403. Se devuelve false
+        // sin segundo intento; los llamadores ya tratan el
+        // false como «no subida» (la fila queda en 'retry'
+        // para el próximo ciclo, como ante cualquier false).
+        if (r.statusCode == 403) return false;
       } on SessionExpired {
         // 136-07 (reconciliación): como _tusCrear y _tusOffset
         // (Auditoría Definitiva B-3), la sesión vencida NO se
@@ -14768,6 +14777,12 @@ class SyncEngine {
         // v1.2.9+46: loguear la excepción real.
         AppLog.aviso('fotos', 'put_excepcion',
             d: 'path=$path intento=$intento error=$e');
+      }
+      // 1.50 (A1-19·c): backoff breve entre intentos — antes
+      // el segundo intento salía pegado al primero contra el
+      // mismo fallo transitorio.
+      if (intento < 1) {
+        await Future.delayed(const Duration(seconds: 2));
       }
     }
     return false;

@@ -86,4 +86,28 @@ void main() {
       expect(c.substring(iCatch, iCatch + 60), contains('return null'));
     });
   });
+
+  group('A1-19·c · _subirFotoSimple: 403 permanente + backoff', () {
+    test('el 403 devuelve false sin segundo intento (clasificación '
+        'de la vía TUS)', () {
+      final c = cuerpo('Future<bool> _subirFotoSimple(', 3600);
+      expect(c, contains('if (r.statusCode == 403) return false;'));
+      // La clasificación vive tras el log del rechazo y dentro
+      // del intento (antes del on SessionExpired).
+      final iLog = c.indexOf("'put_rechazado'");
+      final i403 = c.indexOf('if (r.statusCode == 403) return false;');
+      expect(i403, greaterThan(iLog));
+    });
+
+    test('hay un backoff con Future.delayed entre intentos', () {
+      final c = cuerpo('Future<bool> _subirFotoSimple(', 4200);
+      expect(c, contains('await Future.delayed('));
+      expect(c, contains('if (intento < 1)'));
+    });
+
+    test('la vía TUS conserva su clasificación 403 permanente '
+        '(la fuente de la que hereda la simple)', () {
+      expect(sync, contains("throw _TusPermanente('403 Forbidden"));
+    });
+  });
 }
