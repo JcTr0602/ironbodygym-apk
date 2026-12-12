@@ -115,6 +115,11 @@ class _CuentasCobrarScreenState
     for (final c in todos) {
       final ph = '${c['pagado_hasta'] ?? ''}';
       int dias = 0;
+      // 1.50 (A6c-33): la fecha se marca VÁLIDA solo si el
+      // cálculo canónico la parsea — una no parseable ya no
+      // cae en dias=0 (banda «De 1 a 30 días») sino en la de
+      // sin fecha.
+      var fechaValida = false;
       if (ph.length >= 10) {
         // Yunque B (YB-CLI-08): el atraso sale del cálculo
         // canónico (días en UTC): antes se restaba
@@ -122,7 +127,10 @@ class _CuentasCobrarScreenState
         // — instante contra día — y el conteo heredaba el
         // sesgo del cambio de hora.
         final dr = diasRestantes(ph);
-        if (dr != null && dr < 0) dias = -dr;
+        if (dr != null) {
+          fechaValida = true;
+          if (dr < 0) dias = -dr;
+        }
       }
       // P2#5: el precio respeta tarifas especiales
       // (el esMenor?menores:mensual viejo las ignoraba). Casa ya
@@ -142,6 +150,7 @@ class _CuentasCobrarScreenState
         'cliente_id': (c['id'] as num?)?.toInt(),
         'nombre': '${c['nombre'] ?? '—'}',
         'dias': dias,
+        'fecha_valida': fechaValida,
         'monto': monto,
         'pagado_hasta': ph.length >= 10
             ? ph.substring(0, 10)
@@ -379,8 +388,12 @@ class _CuentasCobrarScreenState
 
   List<(String, List<Map<String, dynamic>>, double)>
       _gruposAntiguedadCalculados() {
+    // 1.50 (A6c-33): «sin fecha» = vacía O no parseable
+    // (fecha_valida false): la corrupta no se disfraza de
+    // atraso reciente.
     bool sinFecha(Map<String, dynamic> c) =>
-        (c['pagado_hasta'] as String).isEmpty;
+        (c['pagado_hasta'] as String).isEmpty ||
+        c['fecha_valida'] != true;
     final bandas =
         <(String, bool Function(Map<String, dynamic>))>[
       (
