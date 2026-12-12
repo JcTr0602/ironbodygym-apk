@@ -820,7 +820,6 @@ class _DetalleArqueoScreenState extends State<DetalleArqueoScreen>
   /// B-02: al volver la app a primer plano (el push pudo
   /// confirmar mientras Jc estaba en otra app), la foto del
   /// sello se refresca igual que al terminar un ciclo.
-  @override
   /// DIN2-1-08 (1.49): la próxima carga viene de una
   /// reanudación (volver de WhatsApp / del bloqueo): el
   /// conteo tecleado se preserva, como ya hace la hoja

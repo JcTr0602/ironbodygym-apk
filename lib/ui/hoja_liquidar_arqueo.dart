@@ -150,7 +150,9 @@ Future<ResultadoHojaArqueo?> mostrarHojaLiquidarArqueo(
   // en la entrada — un llamador futuro no puede montar
   // la superficie de liquidación para un no-dueño
   // fiándose solo del emplazamiento.
-  if (!AuthService().isOwner) return null;
+  if (!AuthService().isOwner) {
+    return Future<ResultadoHojaArqueo?>.value(null);
+  }
   return showModalBottomSheet<ResultadoHojaArqueo>(
     context: context,
     isScrollControlled: true,
