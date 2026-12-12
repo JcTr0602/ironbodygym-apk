@@ -1032,6 +1032,22 @@ class _TarjetaHistorialFichaState extends State<TarjetaHistorialFicha> {
   final _busquedaCtrl = TextEditingController();
   String _busqueda = '';
 
+  // 1.49 (A6b-03): el resumen de servicios del «Acumulado»
+  // se memoiza por identidad de la lista (antes
+  // resumenServiciosDeCliente recorría los servicios en
+  // cada build de la tarjeta).
+  List<Map<String, dynamic>>? _serviciosMemoFicha;
+  ({int dosis, int pomos, double importe})? _resumenServiciosMemoFicha;
+
+  ({int dosis, int pomos, double importe}) _resumenServicios() {
+    if (!identical(_serviciosMemoFicha, widget.serviciosHist)) {
+      _serviciosMemoFicha = widget.serviciosHist;
+      _resumenServiciosMemoFicha =
+          servicios_svc.resumenServiciosDeCliente(widget.serviciosHist);
+    }
+    return _resumenServiciosMemoFicha!;
+  }
+
   @override
   void dispose() {
     _busquedaCtrl.dispose();
@@ -1252,8 +1268,7 @@ class _TarjetaHistorialFichaState extends State<TarjetaHistorialFicha> {
           // cuando se ven ventas.
           if (widget.serviciosHist.isNotEmpty && filtro != 'pagos')
             Builder(builder: (_) {
-              final r = servicios_svc
-                  .resumenServiciosDeCliente(widget.serviciosHist);
+              final r = _resumenServicios();
               final partes = <String>[
                 if (r.dosis > 0) '${r.dosis} dosis',
                 if (r.pomos > 0) '${r.pomos} pomos de agua',
