@@ -8246,13 +8246,12 @@ Future<double> ingresosHoyPorEntrenador(int? telegramId) async {
 /// Dashboard por rol (v1.2): ingresos últimos 7 días de un entrenador.
 Future<double> ingresosSemanaPorEntrenador(int? telegramId) async {
   if (telegramId == null) return 0;
-  final hoy = ahoraHabana();
-  final desde = hoy.subtract(const Duration(days: 6));
-  String iso(DateTime d) => '${d.year.toString().padLeft(4, '0')}-'
-      '${d.month.toString().padLeft(2, '0')}-'
-      '${d.day.toString().padLeft(2, '0')}';
-  final desdeIso = iso(desde);
-  final hoyIso = iso(hoy);
+  // 1.50 (A3b-23): la ventana se calcula con aritmética de
+  // calendario (sumarDiasIso sobre _hoyIso), como todas sus
+  // hermanas — restar Duration(days: 6) al instante de pared
+  // cruzaba mal el día DST de 23/25 h.
+  final hoyIso = _hoyIso();
+  final desdeIso = sumarDiasIso(hoyIso, -6);
   // Ajuste A1 (Argón delta 3-9): Casa nunca suma, tampoco aquí.
   final casas = await LocalDb.instance.idsCuentasCasa();
   // 1.23 (auditoría extra #6): lo anulado no es ingreso.
