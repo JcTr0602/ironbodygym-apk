@@ -360,6 +360,10 @@ class _NominaScreenState extends State<NominaScreen> {
           'No se pudo leer el conteo de clientes que pagaron '
           'el mes.');
     }
+    // 1.49 (A9e-03): la generación se comprueba TAMBIÉN
+    // entre awaits, no solo al final: una carga vieja no
+    // sigue componiendo fotos que nadie va a pintar.
+    if (!mounted || gen != _genCarga) return;
     if (mounted) {
       // La pantalla pudo cerrarse durante los awaits que
       // siguen: la guarda previa al setState está más abajo
@@ -380,6 +384,8 @@ class _NominaScreenState extends State<NominaScreen> {
       // conteo del pre-cálculo y el estado de la UI; los bonos
       // llegan de leerBonosMesConMigracion (arriba).
       final foto = await fotoNominaMes(pref);
+      // A9e-03: chequeo intermedio tras la foto del mes.
+      if (!mounted || gen != _genCarga) return;
       // 1.32 (H-DIN-1, cerrojo (b)): la foto de liquidación de
       // cada entrenador liquidado (espejo u op local), leída
       // con la carga para que la tarjeta pinte las cifras

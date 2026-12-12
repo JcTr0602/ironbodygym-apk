@@ -268,6 +268,10 @@ class _MiNominaScreenState extends State<MiNominaScreen> {
     }
     final tid = AuthService().telegramId;
     final clientesPagados = conteoSeguro;
+    // 1.49 (A9e-03): chequeos de generación ENTRE awaits
+    // (antes solo al final): una carga superada abandona
+    // sin seguir leyendo espejos ni componiendo.
+    if (!mounted || gen != _genCarga) return;
     final tarifa = await PerfilService.instance.getPagoEntrenador();
     var dosis = 0;
     var comision = 0.0;
@@ -320,6 +324,7 @@ class _MiNominaScreenState extends State<MiNominaScreen> {
         comision += c.total;
       }
     }
+    if (!mounted || gen != _genCarga) return;
     final miId = miFila == null ? '' : '${miFila['id'] ?? ''}';
     final miUser = miFila == null ? '' : '${miFila['username'] ?? ''}';
     final eventos = miId.isEmpty
