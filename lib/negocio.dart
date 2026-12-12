@@ -7685,11 +7685,12 @@ Future<int?> antiguedadPendiente({int? telegramId}) async {
 /// Mejora 12 del Home.
 Future<List<Map<String, dynamic>>> entregasRecientes(
     {int limite = 3}) async {
-  final ops =
-      await LocalDb.instance.opsByEstado('aplicada');
+  // A3b-03: el tipo se filtra en SQL (opsByEstadoYTipo); el
+  // orden final y el take(limite) son los de siempre.
+  final ops = await LocalDb.instance
+      .opsByEstadoYTipo('aplicada', 'confirmar_entrega');
   final lista = <Map<String, dynamic>>[];
   for (final op in ops) {
-    if (op['tipo'] != 'confirmar_entrega') continue;
     Map<String, dynamic> payload = {};
     try {
       payload = Map<String, dynamic>.from(

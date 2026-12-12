@@ -12926,6 +12926,19 @@ class LocalDb {
         where: 'estado = ?', whereArgs: [estado], orderBy: 'creada_ts ASC');
   }
 
+  /// 1.49 S-A3 (A3b-03): ops de un estado Y un tipo, filtradas
+  /// en SQL (mismo orden que [opsByEstado]). Quien solo busca
+  /// un tipo (p. ej. las `confirmar_entrega` aplicadas) ya no
+  /// carga la cola aplicada entera para descartarla en Dart.
+  Future<List<Map<String, dynamic>>> opsByEstadoYTipo(
+      String estado, String tipo) async {
+    final d = await db;
+    return d.query('ops_queue',
+        where: 'estado = ? AND tipo = ?',
+        whereArgs: [estado, tipo],
+        orderBy: 'creada_ts ASC');
+  }
+
   /// 1.23 (Push-S P-5; Argón, pasada 2 del Push — nota 2): ops
   /// que SALIERON alguna vez de este teléfono: en 'enviada', o
   /// ya reseteadas a 'pendiente' por el desbloqueo de atascadas
