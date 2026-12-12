@@ -505,6 +505,20 @@ class DiarioSync {
     );
   }
 
+  /// 1.49 (A1-13·c): LA guarda «la corrida sigue en_curso»
+  /// de los volcados, en un solo sitio (volcarTablas y
+  /// volcarOps la repetían literal dentro de su transacción;
+  /// cerrarCorrida y podarRetencion tienen variantes con
+  /// semántica propia —devuelven desenlace / borran— y no se
+  /// pliegan a esta).
+  Future<bool> _sigueEnCurso(DatabaseExecutor txn, String corridaId) async {
+    final viva = await txn.query('sync_corridas',
+        columns: ['id'],
+        where: 'id = ? AND estado = ?',
+        whereArgs: [corridaId, EstadoCorrida.enCurso]);
+    return viva.isNotEmpty;
+  }
+
   /// Vuelca los acumulados por tabla de la corrida con
   /// acumulación ON CONFLICT (M1-A3): si el pull reintentó,
   /// el segundo volcado SUMA sobre el primero conservando el
@@ -521,11 +535,7 @@ class DiarioSync {
       // F1F-15: solo se vuelca sobre una corrida que sigue
       // en_curso (como anotarProgreso/cerrarCorrida): una
       // corrida ya cortada como huérfana no se reescribe.
-      final viva = await txn.query('sync_corridas',
-          columns: ['id'],
-          where: 'id = ? AND estado = ?',
-          whereArgs: [corridaId, EstadoCorrida.enCurso]);
-      if (viva.isEmpty) return;
+      if (!await _sigueEnCurso(txn, corridaId)) return;
       for (final e in acum.entries) {
         final a = e.value;
         await txn.rawInsert(
@@ -578,11 +588,7 @@ class DiarioSync {
     final d = await _db.db;
     await d.transaction((txn) async {
       // F1F-15: misma guarda que volcarTablas.
-      final viva = await txn.query('sync_corridas',
-          columns: ['id'],
-          where: 'id = ? AND estado = ?',
-          whereArgs: [corridaId, EstadoCorrida.enCurso]);
-      if (viva.isEmpty) return;
+      if (!await _sigueEnCurso(txn, corridaId)) return;
       for (final op in ops) {
         await txn.insert(
           'sync_corrida_ops',

@@ -61,7 +61,9 @@ class _IncidenciasSyncScreenState extends State<IncidenciasSyncScreen> {
   @override
   void initState() {
     super.initState();
-    _cargar();
+    // 1.49 (A1-20·d): idem — la carga inicial solo corre
+    // para el dueño, que es quien ve la pantalla.
+    if (AuthService().isOwner) _cargar();
   }
 
   Future<void> _cargar() async {
@@ -76,14 +78,21 @@ class _IncidenciasSyncScreenState extends State<IncidenciasSyncScreen> {
       final r = await incidenciasSyncResueltas();
       // F6-05: resolver los nombres de los clientes citados
       // en los payloads (una pasada, sin N+1 en build).
-      final nombres = <int, String>{};
+      // 1.49 (A1-04·d): los nombres se resuelven en PARALELO
+      // (antes un await por cliente distinto, en serie, y la
+      // pantalla no pintaba hasta acabar el último).
+      final cids = <int>{};
       for (final inc in [...p, ...r]) {
         final cid = _clienteIdDe(inc);
-        if (cid == null || cid <= 0 || nombres.containsKey(cid)) {
-          continue;
-        }
-        final fila = await clientePorId(cid);
-        final n = (fila?['nombre'] as String?)?.trim();
+        if (cid != null && cid > 0) cids.add(cid);
+      }
+      final filas = await Future.wait([
+        for (final cid in cids) clientePorId(cid),
+      ]);
+      final nombres = <int, String>{};
+      var i = 0;
+      for (final cid in cids) {
+        final n = (filas[i++]?['nombre'] as String?)?.trim();
         if (n != null && n.isNotEmpty) nombres[cid] = n;
       }
       if (mounted) {
@@ -108,14 +117,27 @@ class _IncidenciasSyncScreenState extends State<IncidenciasSyncScreen> {
     }
   }
 
-  /// cliente_id citado en el payload de la incidencia.
-  int? _clienteIdDe(Map<String, dynamic> inc) {
+  /// 1.49 (A1-09·d): LA decodificación del payload de una
+  /// incidencia, en un solo sitio (antes _clienteIdDe y
+  /// _resumenPayload decodificaban cada una por su cuenta, y
+  /// el resumen se volvía a decodificar en cada build).
+  Map<String, dynamic>? _payloadDe(Map<String, dynamic> inc) {
+    final raw = inc['payload'];
+    if (raw == null || (raw is String && raw.isEmpty)) return null;
     try {
-      final raw = inc['payload'];
-      if (raw == null) return null;
-      final p = raw is String
+      return raw is String
           ? jsonDecode(raw) as Map<String, dynamic>
           : Map<String, dynamic>.from(raw as Map);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// cliente_id citado en el payload de la incidencia.
+  int? _clienteIdDe(Map<String, dynamic> inc) {
+    final p = _payloadDe(inc);
+    if (p == null) return null;
+    try {
       return (p['cliente_id'] as num?)?.toInt();
     } catch (_) {
       return null;
@@ -139,6 +161,34 @@ class _IncidenciasSyncScreenState extends State<IncidenciasSyncScreen> {
     }
   }
 
+  /// 1.49 (A1-10·d): la cola común de decidir una incidencia
+  /// (ejecutar la decisión, avisar, recargar y soltar el
+  /// candado pase lo que pase): _aprobar y _descartar la
+  /// copiaban entera y ya habían divergido una vez en la
+  /// parte del diálogo. El diálogo de cada una se queda en
+  /// su sitio — esta cola empieza DESPUÉS de decidir.
+  Future<void> _ejecutarDecision(
+    String idInc, {
+    required Future<void> Function() accion,
+    required String snackOk,
+    required String eventoFallo,
+    required String avisoFallo,
+  }) async {
+    try {
+      await accion();
+      if (mounted) {
+        mostrarSnack(context, snackOk,
+            significado: SignificadoChip.exito);
+        await _cargar();
+      }
+    } catch (e) {
+      AppLog.error('incidencias_sync', eventoFallo, d: '$e');
+      _aviso('$avisoFallo: ${mensajeErrorAmable(e)}');
+    } finally {
+      if (mounted) setState(() => _procesandoIds.remove(idInc));
+    }
+  }
+
   Future<void> _aprobar(Map<String, dynamic> inc) async {
     // 1.39 (G11-04): el candado se toma ANTES del diálogo —
     // antes se añadía tras confirmarlo y un doble toque
@@ -148,6 +198,9 @@ class _IncidenciasSyncScreenState extends State<IncidenciasSyncScreen> {
     if (_procesandoIds.contains(idInc)) return;
     setState(() => _procesandoIds.add(idInc));
     bool? ok;
+    // 1.49 (A1-09·d): el resumen se calcula UNA vez para el
+    // diálogo (antes se decodificaba dos veces en el mismo Text).
+    final resumenDialogo = _resumenPayload(inc);
     try {
       ok = await showDialog<bool>(
         context: context,
@@ -164,7 +217,7 @@ class _IncidenciasSyncScreenState extends State<IncidenciasSyncScreen> {
             // IMPORTE (el mismo resumen de la tarjeta) —
             // aprobar a ciegas con solo el tipo de op era
             // decidir dinero sin ver de quién es.
-            '${_resumenPayload(inc).isEmpty ? '' : '\n\n${_resumenPayload(inc)}'}'
+            '${resumenDialogo.isEmpty ? '' : '\n\n$resumenDialogo'}'
             ' ¿Continuar?',
           ),
           actions: [
@@ -186,19 +239,11 @@ class _IncidenciasSyncScreenState extends State<IncidenciasSyncScreen> {
       if (mounted) setState(() => _procesandoIds.remove(idInc));
       return;
     }
-    try {
-      await aprobarIncidenciaSync(idInc);
-      if (mounted) {
-        mostrarSnack(context, 'Aprobación enviada. Se aplicará al sincronizar.',
-            significado: SignificadoChip.exito);
-        await _cargar();
-      }
-    } catch (e) {
-      AppLog.error('incidencias_sync', 'aprobar_fallo', d: '$e');
-      _aviso('No se pudo aprobar: ${mensajeErrorAmable(e)}');
-    } finally {
-      if (mounted) setState(() => _procesandoIds.remove(idInc));
-    }
+    await _ejecutarDecision(idInc,
+        accion: () => aprobarIncidenciaSync(idInc),
+        snackOk: 'Aprobación enviada. Se aplicará al sincronizar.',
+        eventoFallo: 'aprobar_fallo',
+        avisoFallo: 'No se pudo aprobar');
   }
 
   Future<void> _descartar(Map<String, dynamic> inc) async {
@@ -226,23 +271,15 @@ class _IncidenciasSyncScreenState extends State<IncidenciasSyncScreen> {
       if (mounted) setState(() => _procesandoIds.remove(idIncD));
       return;
     }
-    try {
-      await descartarIncidenciaSync(idIncD, nota: nota.isEmpty ? null : nota);
-      if (mounted) {
-        // 1.39 (G-A-44): simétrico al de aprobar —
-        // descartarIncidenciaSync solo ENCOLA la op; la
-        // incidencia sale de Pendientes mientras su
-        // decisión siga en cola (negocio.dart).
-        mostrarSnack(context, 'Descartada. Se aplicará al sincronizar.',
-            significado: SignificadoChip.exito);
-        await _cargar();
-      }
-    } catch (e) {
-      AppLog.error('incidencias_sync', 'descartar_fallo', d: '$e');
-      _aviso('No se pudo descartar: ${mensajeErrorAmable(e)}');
-    } finally {
-      if (mounted) setState(() => _procesandoIds.remove(idIncD));
-    }
+    // 1.39 (G-A-44): descartarIncidenciaSync solo ENCOLA la
+    // op; la incidencia sale de Pendientes mientras su
+    // decisión siga en cola (negocio.dart).
+    await _ejecutarDecision(idIncD,
+        accion: () => descartarIncidenciaSync(idIncD,
+            nota: nota.isEmpty ? null : nota),
+        snackOk: 'Descartada. Se aplicará al sincronizar.',
+        eventoFallo: 'descartar_fallo',
+        avisoFallo: 'No se pudo descartar');
   }
 
   void _aviso(String msg) {
@@ -252,12 +289,9 @@ class _IncidenciasSyncScreenState extends State<IncidenciasSyncScreen> {
 
   /// Resumen legible del payload para la tarjeta.
   String _resumenPayload(Map<String, dynamic> inc) {
-    final raw = inc['payload'];
-    if (raw == null || (raw is String && raw.isEmpty)) return '';
+    final p = _payloadDe(inc);
+    if (p == null) return '';
     try {
-      final p = raw is String
-          ? jsonDecode(raw) as Map<String, dynamic>
-          : Map<String, dynamic>.from(raw as Map);
       // F6-05: etiquetas en llano, sin claves del payload
       // («cliente_id: 123 · monto: 2000» no dice nada al
       // decidir). El cliente sale por su NOMBRE si el

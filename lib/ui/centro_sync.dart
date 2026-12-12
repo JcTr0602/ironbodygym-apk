@@ -136,8 +136,15 @@ class _CentroSyncScreenState extends State<CentroSyncScreen> {
     _cargar();
     // A8 se alimenta de la meta que verificarReloj escribe:
     // se refresca tras pintar y los avisos se re-evalúan.
+    // 1.49 (A1-02·d): la re-evaluación espera a que la carga
+    // inicial TERMINE (single-flight: await _cargar() no
+    // dispara otra). Antes corría concurrente con ella: la
+    // vigilancia se evaluaba dos veces a la vez y el bloque
+    // independiente podía pisar _avisos con una foto anterior
+    // a la del reloj, o al revés, según quién acabara último.
     unawaited(() async {
       try {
+        await _cargar();
         await SyncEngine.instance.verificarReloj();
         final nuevos = await evaluarVigilanciaSync();
         if (mounted) setState(() => _avisos = nuevos);
@@ -173,30 +180,54 @@ class _CentroSyncScreenState extends State<CentroSyncScreen> {
     var fallidas = 0;
     // P-GES-13: por fuente — si la lectura falla, se
     // conserva el último dato bueno de ESA fuente.
-    try {
-      corridas = await DiarioSync.instance.historial(limite: 30);
-    } catch (_) {
-      fallidas++;
-      corridas = _corridas;
+    // 1.49 (A1-02·d): las cuatro fuentes son independientes:
+    // se lanzan a la vez y se espera cada una (antes iban en
+    // serie y la pantalla tardaba la suma de las cuatro).
+    // Cada una conserva su try/catch y su último dato bueno.
+    Future<List<CorridaSync>> leerCorridas() async {
+      try {
+        return await DiarioSync.instance.historial(limite: 30);
+      } catch (_) {
+        fallidas++;
+        return _corridas;
+      }
     }
-    try {
-      locales = await DiarioSync.instance.conteosLocales(tablas);
-    } catch (_) {
-      fallidas++;
-      locales = _locales;
+
+    Future<Map<String, int?>> leerLocales() async {
+      try {
+        return await DiarioSync.instance.conteosLocales(tablas);
+      } catch (_) {
+        fallidas++;
+        return _locales;
+      }
     }
-    try {
-      publicados = await DiarioSync.instance.conteosPublicados();
-    } catch (_) {
-      fallidas++;
-      publicados = _publicados;
+
+    Future<Map<String, int?>?> leerPublicados() async {
+      try {
+        return await DiarioSync.instance.conteosPublicados();
+      } catch (_) {
+        fallidas++;
+        return _publicados;
+      }
     }
-    try {
-      avisos = await evaluarVigilanciaSync();
-    } catch (_) {
-      fallidas++;
-      avisos = _avisos;
+
+    Future<List<AvisoSync>> leerAvisos() async {
+      try {
+        return await evaluarVigilanciaSync();
+      } catch (_) {
+        fallidas++;
+        return _avisos;
+      }
     }
+
+    final fCorridas = leerCorridas();
+    final fLocales = leerLocales();
+    final fPublicados = leerPublicados();
+    final fAvisos = leerAvisos();
+    corridas = await fCorridas;
+    locales = await fLocales;
+    publicados = await fPublicados;
+    avisos = await fAvisos;
     if (!mounted || generacion != _generacionCarga) return;
     setState(() {
       _corridas = corridas;
@@ -933,14 +964,13 @@ class _DetalleCorridaSyncScreenState extends State<DetalleCorridaSyncScreen> {
   // con alguna, el vacío no se atribuye a la corrida.
   int _lecturasFallidas = 0;
 
-  // P-GES-13 (1.48): carga single-flight con generación y
-  // último dato bueno POR FUENTE: una recarga que falla en
-  // una fuente conserva su foto anterior (con su hora en
-  // _horaFoto) y lo declara en la sección «Necesita
-  // atención», en vez de sustituirla por un vacío.
-  Future<void>? _cargaEnVuelo;
-  int _generacionCarga = 0;
-  DateTime? _horaFoto;
+  // 1.49 (A1-07·d): esta pantalla NO declara ya los campos
+  // de la garantía P-GES-13 (_cargaEnVuelo/_generacionCarga/
+  // _horaFoto): los declaraba con el comentario de la
+  // pantalla principal pero su _cargar() no los usaba —
+  // una garantía fantasma que parecía cubrir el detalle y
+  // no cubría nada. La carga del detalle es la de abajo,
+  // sin single-flight, y se dice tal cual.
 
   @override
   void initState() {

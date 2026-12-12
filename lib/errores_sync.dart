@@ -442,6 +442,10 @@ ErrorSync? _errorPorCodigoHttp(int httpStatus, String detalle) {
   return null;
 }
 
+// 1.49 (A1-08·c): TODAS las ramas del clasificador salen del
+// registro canónico (_desdeRegistro): los ErrorSync literales
+// que quedaban aquí coincidían campo a campo con su entrada
+// del registro (verificado al migrar) y ya no pueden divergir.
 ErrorSync _clasificarErrorSync(Object error,
     {int? httpStatus, StackTrace? stack}) {
   final raw = error.toString().toLowerCase();
@@ -476,27 +480,11 @@ ErrorSync _clasificarErrorSync(Object error,
   if (raw.contains('cameradenied') ||
       raw.contains('camera permission') ||
       (raw.contains('camera') && raw.contains('denied'))) {
-    return ErrorSync(
-      codigo: 'permiso_camara',
-      tipo: TipoErrorSync.permiso,
-      mensaje: 'La app no tiene permiso para usar la cámara.',
-      accionTexto: 'Activa el permiso de cámara en los ajustes del teléfono.',
-      accionBoton: AccionBoton.verAjustes,
-      datosGuardadosLocalmente: true,
-      detalleTecnicoOculto: error.toString(),
-    );
+    return _desdeRegistro('permiso_camara', error.toString());
   }
   if ((raw.contains('storage') || raw.contains('photos')) &&
       (raw.contains('denied') || raw.contains('permission'))) {
-    return ErrorSync(
-      codigo: 'permiso_almacen',
-      tipo: TipoErrorSync.permiso,
-      mensaje: 'La app necesita permiso para guardar fotos.',
-      accionTexto: 'Permite el acceso a las fotos en los ajustes del teléfono.',
-      accionBoton: AccionBoton.verAjustes,
-      datosGuardadosLocalmente: true,
-      detalleTecnicoOculto: error.toString(),
-    );
+    return _desdeRegistro('permiso_almacen', error.toString());
   }
 
   // 2. Almacenamiento local / SQLite (Regla de la verdad: datos NO guardados)
@@ -504,52 +492,20 @@ ErrorSync _clasificarErrorSync(Object error,
       raw.contains('no space left') ||
       raw.contains('disk full') ||
       raw.contains('enospc')) {
-    return ErrorSync(
-      codigo: 'disco_lleno',
-      tipo: TipoErrorSync.local,
-      mensaje: 'El teléfono no tiene espacio libre.',
-      accionTexto: 'Libera espacio borrando fotos o archivos viejos.',
-      accionBoton: AccionBoton.entendido,
-      datosGuardadosLocalmente: false,
-      detalleTecnicoOculto: error.toString(),
-    );
+    return _desdeRegistro('disco_lleno', error.toString());
   }
   if (raw.contains('sqlite_busy') ||
       raw.contains('database is locked') ||
       raw.contains('sqlite_locked')) {
-    return ErrorSync(
-      codigo: 'bd_bloqueada',
-      tipo: TipoErrorSync.local,
-      mensaje: 'El teléfono está ocupado con otra tarea.',
-      accionTexto: 'Espera unos segundos y vuelve a intentarlo.',
-      accionBoton: AccionBoton.reintentar,
-      datosGuardadosLocalmente: false,
-      detalleTecnicoOculto: error.toString(),
-    );
+    return _desdeRegistro('bd_bloqueada', error.toString());
   }
   if (raw.contains('sqlite_corrupt') || raw.contains('database disk image')) {
-    return ErrorSync(
-      codigo: 'bd_corrupta',
-      tipo: TipoErrorSync.local,
-      mensaje: 'Hubo un problema con los datos guardados en el teléfono.',
-      accionTexto: 'Contacta al soporte para reparar la aplicación.',
-      accionBoton: AccionBoton.contactarSoporte,
-      datosGuardadosLocalmente: false,
-      detalleTecnicoOculto: error.toString(),
-    );
+    return _desdeRegistro('bd_corrupta', error.toString());
   }
 
   // 3. Desfase de sincronización (watermark/server_seq)
   if (raw.contains('watermark') || raw.contains('server_seq')) {
-    return ErrorSync(
-      codigo: 'desfase_servidor',
-      tipo: TipoErrorSync.conflicto,
-      mensaje: 'Hay información nueva del servidor por descargar.',
-      accionTexto: 'Toca el botón para actualizar los datos.',
-      accionBoton: AccionBoton.refrescarTodo,
-      datosGuardadosLocalmente: true,
-      detalleTecnicoOculto: error.toString(),
-    );
+    return _desdeRegistro('desfase_servidor', error.toString());
   }
 
   // 4. Multimedia / fotos / TUS
@@ -561,27 +517,11 @@ ErrorSync _clasificarErrorSync(Object error,
       raw.contains('tus_') ||
       (raw.contains('upload') && raw.contains('fail')) ||
       raw.contains('storage_error')) {
-    return ErrorSync(
-      codigo: 'foto_subida_fallida',
-      tipo: TipoErrorSync.transitorio,
-      mensaje: 'No se pudo subir la foto por la conexión.',
-      accionTexto: 'Se reintentará automáticamente cuando mejore la señal.',
-      accionBoton: AccionBoton.reintentar,
-      datosGuardadosLocalmente: true,
-      detalleTecnicoOculto: error.toString(),
-    );
+    return _desdeRegistro('foto_subida_fallida', error.toString());
   }
   if (raw.contains('compress') && raw.contains('fail') ||
       raw.contains('image too large')) {
-    return ErrorSync(
-      codigo: 'foto_muy_pesada',
-      tipo: TipoErrorSync.transitorio,
-      mensaje: 'La foto es muy grande para esta conexión.',
-      accionTexto: 'La app la comprimirá automáticamente.',
-      accionBoton: AccionBoton.reintentar,
-      datosGuardadosLocalmente: true,
-      detalleTecnicoOculto: error.toString(),
-    );
+    return _desdeRegistro('foto_muy_pesada', error.toString());
   }
 
   // 5. Autenticación
@@ -595,26 +535,10 @@ ErrorSync _clasificarErrorSync(Object error,
       // «desconocido» y ninguna superficie la nombraba.
       raw.contains('sesión vencida') ||
       raw.contains('unauthorized')) {
-    return ErrorSync(
-      codigo: 'sesion_caducada',
-      tipo: TipoErrorSync.auth,
-      mensaje: 'Tu sesión venció.',
-      accionTexto: 'Entra de nuevo con tu usuario para continuar.',
-      accionBoton: AccionBoton.iniciarSesion,
-      datosGuardadosLocalmente: true,
-      detalleTecnicoOculto: error.toString(),
-    );
+    return _desdeRegistro('sesion_caducada', error.toString());
   }
   if (httpStatus == 403 || raw.contains('forbidden')) {
-    return ErrorSync(
-      codigo: 'sin_permiso_rol',
-      tipo: TipoErrorSync.auth,
-      mensaje: 'No puedes hacer esta acción con tu cuenta.',
-      accionTexto: 'Consulta al responsable de tu organización.',
-      accionBoton: AccionBoton.entendido,
-      datosGuardadosLocalmente: true,
-      detalleTecnicoOculto: error.toString(),
-    );
+    return _desdeRegistro('sin_permiso_rol', error.toString());
   }
 
   // 6. Red y conexión
@@ -644,17 +568,7 @@ ErrorSync _clasificarErrorSync(Object error,
       (raw.contains('unexpected character') ||
           raw.contains('unexpected end of input') ||
           raw.contains('unterminated string'))) {
-    return ErrorSync(
-      codigo: 'respuesta_invalida',
-      tipo: TipoErrorSync.transitorio,
-      mensaje: 'El servidor respondió con datos que no se '
-          'pudieron leer.',
-      accionTexto: 'Tus datos están guardados en el teléfono. '
-          'Se reintentará solo.',
-      accionBoton: AccionBoton.reintentar,
-      datosGuardadosLocalmente: true,
-      detalleTecnicoOculto: error.toString(),
-    );
+    return _desdeRegistro('respuesta_invalida', error.toString());
   }
   if (raw.contains('socketexception') ||
       raw.contains('socket') && raw.contains('exception') ||
@@ -676,29 +590,12 @@ ErrorSync _clasificarErrorSync(Object error,
       raw.contains('certificate') ||
       raw.contains('sin internet') ||
       raw.contains('sin conexión')) {
-    return ErrorSync(
-      codigo: 'sin_conexion',
-      tipo: TipoErrorSync.transitorio,
-      mensaje: 'No hay conexión a internet.',
-      accionTexto:
-          'Tus datos están guardados en el teléfono. Se enviarán solos cuando vuelva la señal.',
-      accionBoton: AccionBoton.reintentar,
-      datosGuardadosLocalmente: true,
-      detalleTecnicoOculto: error.toString(),
-    );
+    return _desdeRegistro('sin_conexion', error.toString());
   }
   if (raw.contains('timeout') ||
       raw.contains('timed out') ||
       httpStatus == 408) {
-    return ErrorSync(
-      codigo: 'tiempo_agotado',
-      tipo: TipoErrorSync.transitorio,
-      mensaje: 'La conexión está muy lenta.',
-      accionTexto: 'Inténtalo de nuevo en un lugar con mejor señal.',
-      accionBoton: AccionBoton.reintentar,
-      datosGuardadosLocalmente: true,
-      detalleTecnicoOculto: error.toString(),
-    );
+    return _desdeRegistro('tiempo_agotado', error.toString());
   }
 
   // 6b. Validación por TEXTO (1.36 H-B4 136-905): un

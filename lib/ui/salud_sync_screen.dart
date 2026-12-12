@@ -221,7 +221,10 @@ class _SaludSyncScreenState extends State<SaludSyncScreen> {
   @override
   void initState() {
     super.initState();
-    _cargar();
+    // 1.49 (A1-20·d): un no-dueño solo ve «Solo el dueño» en
+    // el build: cargar para él era trabajo invisible y sin
+    // efecto (el resultado jamás se le enseña).
+    if (AuthService().isOwner) _cargar();
   }
 
   Future<void> _cargar() {

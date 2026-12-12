@@ -459,6 +459,78 @@ class SyncStatus {
       this.avisoSyncTs,
       this.avisoSyncCodigo});
 
+  /// 1.49 (A1-06·a): copia con campos sustituidos. Los campos
+  /// anulables usan un centinela: omitir el argumento conserva
+  /// el valor y pasarlo (aunque sea null) lo sustituye. Nace
+  /// para que la emisión ligera deje de copiar a mano los ~25
+  /// campos (EA-2 y F1C-02 documentan olvidos reales de esa
+  /// copia manual: un campo nuevo nacía en null en la foto
+  /// ligera hasta la siguiente foto completa).
+  static const Object _sinCambio = Object();
+
+  SyncStatus copyWith({
+    SyncPhase? phase,
+    int? pending,
+    int? fueraCola,
+    bool? fueraColaSinLeer,
+    int? fueraColaFallos,
+    int? fueraColaRutinarios,
+    Object? lastOk = _sinCambio,
+    Object? lastError = _sinCambio,
+    Object? progreso = _sinCambio,
+    Object? detalle = _sinCambio,
+    Object? hayNovedades = _sinCambio,
+    Object? ultimoResumen = _sinCambio,
+    Object? ultimoResumenHora = _sinCambio,
+    Object? enLinea = _sinCambio,
+    Object? ultimoGuardado = _sinCambio,
+    Object? ultimoSincronizado = _sinCambio,
+    Object? ultimaBajada = _sinCambio,
+    Object? calculadoEn = _sinCambio,
+    int? watermarkMinimo,
+    int? serverSeq,
+    Object? tablaAtrasada = _sinCambio,
+    Object? tablaSinVerificar = _sinCambio,
+    Object? avisoSyncCorto = _sinCambio,
+    Object? avisoSyncTs = _sinCambio,
+    Object? avisoSyncCodigo = _sinCambio,
+  }) {
+    T conserva<T>(Object? v, T actual) =>
+        identical(v, _sinCambio) ? actual : v as T;
+    return SyncStatus(
+      phase: phase ?? this.phase,
+      pending: pending ?? this.pending,
+      fueraCola: fueraCola ?? this.fueraCola,
+      fueraColaSinLeer: fueraColaSinLeer ?? this.fueraColaSinLeer,
+      fueraColaFallos: fueraColaFallos ?? this.fueraColaFallos,
+      fueraColaRutinarios:
+          fueraColaRutinarios ?? this.fueraColaRutinarios,
+      lastOk: conserva(lastOk, this.lastOk),
+      lastError: conserva(lastError, this.lastError),
+      progreso: conserva(progreso, this.progreso),
+      detalle: conserva(detalle, this.detalle),
+      hayNovedades: conserva(hayNovedades, this.hayNovedades),
+      ultimoResumen: conserva(ultimoResumen, this.ultimoResumen),
+      ultimoResumenHora:
+          conserva(ultimoResumenHora, this.ultimoResumenHora),
+      enLinea: conserva(enLinea, this.enLinea),
+      ultimoGuardado: conserva(ultimoGuardado, this.ultimoGuardado),
+      ultimoSincronizado:
+          conserva(ultimoSincronizado, this.ultimoSincronizado),
+      ultimaBajada: conserva(ultimaBajada, this.ultimaBajada),
+      calculadoEn: conserva(calculadoEn, this.calculadoEn),
+      watermarkMinimo: watermarkMinimo ?? this.watermarkMinimo,
+      serverSeq: serverSeq ?? this.serverSeq,
+      tablaAtrasada: conserva(tablaAtrasada, this.tablaAtrasada),
+      tablaSinVerificar:
+          conserva(tablaSinVerificar, this.tablaSinVerificar),
+      avisoSyncCorto: conserva(avisoSyncCorto, this.avisoSyncCorto),
+      avisoSyncTs: conserva(avisoSyncTs, this.avisoSyncTs),
+      avisoSyncCodigo:
+          conserva(avisoSyncCodigo, this.avisoSyncCodigo),
+    );
+  }
+
   /// v1.2.5 (D11): frase en lenguaje humano según las 3 dimensiones.
   ///
   /// SYNC-12 (1.35): con la línea sin verificar (null) y la
@@ -1695,16 +1767,6 @@ String? motivoRechazo(dynamic resultado, String? errorServidor) {
 // sin columnas nuevas en ops_queue). Funciones puras para tests.
 // ---------------------------------------------------------------------------
 
-/// Serializa el desglose por tabla de un pull a JSON para la meta
-/// `ultimo_pull_detalle`. Solo incluye tablas con filas > 0.
-String serializarDetallePull(Map<String, int> porTabla) {
-  final limpio = <String, int>{};
-  for (final e in porTabla.entries) {
-    if (e.value > 0) limpio[e.key] = e.value;
-  }
-  return jsonEncode(limpio);
-}
-
 /// Incrementa el contador de una tabla en el desglose del pull.
 /// Se usa tanto para filas aplicadas (upsert) como para tombstones
 /// aplicados (deleteMirror): un pull que solo trajo eliminaciones debe
@@ -1730,14 +1792,13 @@ Map<String, int> parsearDetallePull(String? json) {
   }
 }
 
-/// Regla de persistencia del detalle (veredicto Argón, trampa 2):
-/// el desglose solo se actualiza cuando el pull trajo filas (> 0).
-/// Un pull vacío preserva el desglose del último pull con datos.
-bool debeActualizarDetallePull(int filasBajadas) => filasBajadas > 0;
-
-/// Serializa los UUIDs procesados en un push para la meta
-/// `ultimo_push_op_uuids`.
-String serializarUuidsPush(List<String> uuids) => jsonEncode(uuids);
+// 1.49 (A1-09·a): serializarDetallePull, serializarUuidsPush y
+// debeActualizarDetallePull se retiran: ningún código de
+// producción los llamaba (las metas ultimo_pull_detalle /
+// ultimo_push_op_uuids quedaron jubiladas en la 1.32 y el
+// detalle vivo es el del Diario); solo los tests los
+// mantenían vivos. parsearDetallePull / parsearUuidsPush SÍ
+// viven (los lee lib/ui/cola.dart) y se quedan.
 
 /// Parsea `ultimo_push_op_uuids` de vuelta a lista. Tolerante.
 List<String> parsearUuidsPush(String? json) {
@@ -2596,45 +2657,17 @@ class SyncEngine {
     final resL = resumen ?? _current.ultimoResumen;
     final resHoraL =
         resumen != null ? ahoraHabana() : _current.ultimoResumenHora;
-    _current = SyncStatus(
+    // 1.49 (A1-06·a): la copia a mano de ~25 campos queda
+    // sustituida por copyWith: solo se nombran los campos que
+    // la ligera SÍ cambia (fase, error, progreso, detalle y el
+    // resumen con su hora); el resto se hereda por construcción.
+    _current = _current.copyWith(
         phase: phase,
-        pending: _current.pending,
-        // Yunque 1.36 exhaustivo (EA-2): la emisión ligera
-        // también hereda el trabajo fuera de cola (136-142);
-        // sin esto, cada emisión de progreso dejaba la foto
-        // en memoria con fueraCola en 0 hasta la siguiente
-        // emisión completa.
-        fueraCola: _current.fueraCola,
-        fueraColaSinLeer: _current.fueraColaSinLeer,
-        // 1.39 (GD-02): la descomposición también se hereda.
-        fueraColaFallos: _current.fueraColaFallos,
-        fueraColaRutinarios: _current.fueraColaRutinarios,
-        lastOk: _current.lastOk,
         lastError: error,
         progreso: progreso,
         detalle: detalle,
-        hayNovedades: _current.hayNovedades,
         ultimoResumen: resL,
-        ultimoResumenHora: resHoraL,
-        enLinea: _current.enLinea,
-        ultimoGuardado: _current.ultimoGuardado,
-        ultimoSincronizado: _current.ultimoSincronizado,
-        ultimaBajada: _current.ultimaBajada,
-        // 1.28 (M1-B5): la emisión ligera no recalcula la
-        // foto: hereda su sello y sus valores tal cual.
-        calculadoEn: _current.calculadoEn,
-        watermarkMinimo: _current.watermarkMinimo,
-        serverSeq: _current.serverSeq,
-        tablaAtrasada: _current.tablaAtrasada,
-        tablaSinVerificar: _current.tablaSinVerificar,
-        // 1.33: la emisión ligera tampoco recalcula el
-        // aviso del error persistido: lo hereda tal cual.
-        avisoSyncCorto: _current.avisoSyncCorto,
-        // 1.48 (F1C-02): la ligera también hereda el CÓDIGO del
-        // aviso (antes quedaba en null y borraba la distinción
-        // ámbar/rojo que la foto completa acababa de publicar).
-        avisoSyncCodigo: _current.avisoSyncCodigo,
-        avisoSyncTs: _current.avisoSyncTs);
+        ultimoResumenHora: resHoraL);
     _emitAplicada = seqEmision;
     _status.add(_current);
   }
@@ -2729,8 +2762,14 @@ class SyncEngine {
       // cliente_congelaciones): su atasco existía en la meta
       // pero ninguna superficie lo nombraba.
       final tablas = tablasEspejoActivasParaRol(_esAdminSeguro);
+      // 1.49 (A1-01·a): las metas wm_sinverificar_* se leen en
+      // UNA consulta por prefijo (metasValoresConPrefijo), no
+      // una por tabla: el orden de recorrido y la primera
+      // tabla con atasco que se devuelve son los mismos.
+      final sinVerificar =
+          await _db.metasValoresConPrefijo('wm_sinverificar_');
       for (final t in tablas) {
-        final v = await _db.getMeta('wm_sinverificar_$t');
+        final v = sinVerificar['wm_sinverificar_$t'];
         if (v == null || v.isEmpty) continue;
         int? seq;
         var filas = 0;
@@ -2845,7 +2884,8 @@ class SyncEngine {
       if (s != null) sincronizado = DateTime.tryParse(s);
       // 1.39 (GS-10 pata 1): la frescura real de bajada,
       // con el criterio único de ultimaBajadaReal().
-      bajadaReal = await ultimaBajadaReal();
+      // 1.49 (A1-02·a): con el lastOk ya leído por esta foto.
+      bajadaReal = await _ultimaBajadaRealDesde(lastOk);
     } catch (_) {}
     // 1.33 (coherencia de sync, §7.4): la foto incorpora el
     // error de corrida PERSISTIDO (registro 1.33 o, en su
@@ -2955,7 +2995,11 @@ class SyncEngine {
         _current = foto;
         if (!identica) _status.add(_current);
       }
-    } catch (_) {}
+    } catch (e) {
+      // 1.49 (A1-23·a): el catch sigue tragando (la foto
+      // vigente se devuelve igual), pero ya no en silencio.
+      AppLog.error('sync', 'calcular_foto_fallo', d: '$e');
+    }
     return _current;
   }
 
@@ -2965,7 +3009,9 @@ class SyncEngine {
     try {
       await _db.setMeta(
           'ultimo_guardado_local', isoHabana(ahoraHabana()));
-    } catch (_) {}
+    } catch (e) {
+      AppLog.error('sync', 'marcar_guardado_fallo', d: '$e');
+    }
   }
 
   /// v1.2.5 (D12): marca "sincronizado" cuando el servidor confirma (ack).
@@ -2974,7 +3020,9 @@ class SyncEngine {
     try {
       await _db.setMeta(
           'ultimo_sincronizado', isoHabana(ahoraHabana()));
-    } catch (_) {}
+    } catch (e) {
+      AppLog.error('sync', 'marcar_sincronizado_fallo', d: '$e');
+    }
   }
 
   /// SYNC-1 B-06 (pata 2): la línea según la ÚLTIMA petición
@@ -3097,7 +3145,13 @@ class SyncEngine {
   /// grite «24 h sin bajar cambios» el mismo día en que
   /// el gesto decide «fresco, solo relee lo local».
   Future<DateTime?> ultimaBajadaReal() async {
-    final ok = await _ultimaOk();
+    return _ultimaBajadaRealDesde(await _ultimaOk());
+  }
+
+  /// 1.49 (A1-02·a): el mismo cálculo con el `last_sync_ok`
+  /// YA leído por el llamador (la foto lo acababa de leer y
+  /// ultimaBajadaReal lo releía entero).
+  Future<DateTime?> _ultimaBajadaRealDesde(DateTime? ok) async {
     final pullTs = await _db.getMeta('ultimo_pull_ts');
     final pull = pullTs == null ? null : DateTime.tryParse(pullTs);
     if (ok == null) return pull;
@@ -3138,6 +3192,18 @@ class SyncEngine {
   // viviendo en el Diario (motivo/error de la corrida) y en
   // SyncResultado, que son forenses, no la foto pública.
 
+  /// 1.49 (A1-11·a): las CUATRO claves del error de corrida,
+  /// en su orden de escritura, declaradas UNA vez: persistir
+  /// y limpiar las recorren desde aquí (antes cada sitio
+  /// listaba las cuatro a mano y un olvido futuro habría
+  /// dejado una compañera huérfana con datos de otra corrida).
+  static const List<String> _clavesErrorCorrida = [
+    'last_sync_error',
+    'last_sync_error_pierna',
+    'last_sync_error_tablas',
+    'last_sync_error_ts',
+  ];
+
   /// Persiste el error de la corrida en su forma 1.33.
   /// Fase 1 (SYNC-09): las cuatro metas se escriben en UNA
   /// transacción — secuenciales, un corte a mitad dejaba un
@@ -3149,17 +3215,17 @@ class SyncEngine {
     required String pierna,
     List<String> tablasClaves = const [],
   }) async {
+    final valores = <String, String>{
+      _clavesErrorCorrida[0]: codigo,
+      _clavesErrorCorrida[1]: pierna,
+      _clavesErrorCorrida[2]: tablasClaves.join(','),
+      _clavesErrorCorrida[3]: isoHabana(ahoraHabana()),
+    };
     final d = await _db.db;
     await d.transaction((txn) async {
-      await _db.setMeta('last_sync_error', codigo, executor: txn);
-      await _db.setMeta('last_sync_error_pierna', pierna,
-          executor: txn);
-      await _db.setMeta('last_sync_error_tablas',
-          tablasClaves.join(','),
-          executor: txn);
-      await _db.setMeta('last_sync_error_ts',
-          isoHabana(ahoraHabana()),
-          executor: txn);
+      for (final clave in _clavesErrorCorrida) {
+        await _db.setMeta(clave, valores[clave]!, executor: txn);
+      }
     });
   }
 
@@ -3169,10 +3235,9 @@ class SyncEngine {
   Future<void> _limpiarErrorCorrida() async {
     final d = await _db.db;
     await d.transaction((txn) async {
-      await _db.setMeta('last_sync_error', '', executor: txn);
-      await _db.setMeta('last_sync_error_pierna', '', executor: txn);
-      await _db.setMeta('last_sync_error_tablas', '', executor: txn);
-      await _db.setMeta('last_sync_error_ts', '', executor: txn);
+      for (final clave in _clavesErrorCorrida) {
+        await _db.setMeta(clave, '', executor: txn);
+      }
     });
   }
 
@@ -3208,7 +3273,10 @@ class SyncEngine {
       if (tablasError.difference(alcance.toSet()).isEmpty) {
         await _limpiarErrorCorrida();
       }
-    } catch (_) {}
+    } catch (e) {
+      // 1.49 (A1-23·a): sin cambio de conducta, con rastro.
+      AppLog.error('sync', 'limpiar_error_corrida_fallo', d: '$e');
+    }
   }
 
   /// Limpieza CONDICIONADA a la pierna (simetría de pull(),
@@ -3251,6 +3319,25 @@ class SyncEngine {
   /// veredicto (donde hoy deciden sellos y errores); el
   /// cierre real ocurre UNA vez, en el `finally` de
   /// `_conLock`, con el candado aún tomado.
+  /// 1.49 (A1-07·a): el cierre de corrida por sesión muerta,
+  /// en un solo sitio (el patrón persistir error de sesión +
+  /// veredicto con el mensaje canónico estaba copiado en
+  /// run/alcance/push/pull y la rama de excepción del
+  /// alcance). [persistir]: la vía de bandera del alcance ya
+  /// persiste el error por su cuenta y aquí solo veredicta.
+  Future<void> _cerrarCorridaPorSesionMuerta(String estado,
+      {int subidos = 0, int bajados = 0, bool persistir = true}) async {
+    if (persistir) {
+      await _persistirErrorCorrida(
+          codigo: 'sesion_invalida', pierna: 'sesion');
+    }
+    _diarioVeredicto(estado,
+        subidos: subidos,
+        bajados: bajados,
+        motivo: mensajeSesionInvalida,
+        error: mensajeSesionInvalida);
+  }
+
   void _diarioVeredicto(
     String estado, {
     int subidos = 0,
@@ -3563,17 +3650,19 @@ class SyncEngine {
   /// Tolerante: ante cualquier fallo de lectura, no bloquea.
   Future<bool> _hayTablaCaidaPersistente() async {
     try {
+      // 1.49 (A1-01·a): las banderas y los contadores de ciclos
+      // wm_* se leen en UNA consulta por prefijo en vez de
+      // hasta 3 getMeta por tabla; las decisiones (qué tabla
+      // cuenta como caída persistente) no cambian.
+      final metasWm = await _db.metasValoresConPrefijo('wm_');
       for (final t in tablasEspejoActivasParaRol(_esAdminSeguro)) {
-        final aus = await _db.getMeta('wm_${t}_ausente') == '1';
-        final sin = await _db.getMeta('wm_${t}_sin_permiso') == '1';
+        final aus = metasWm['wm_${t}_ausente'] == '1';
+        final sin = metasWm['wm_${t}_sin_permiso'] == '1';
         if (!aus && !sin) continue;
         final ciclos = aus
-            ? int.tryParse(
-                    await _db.getMeta('wm_${t}_ausente_ciclos') ?? '') ??
-                0
-            : int.tryParse(await _db
-                        .getMeta('wm_${t}_sin_permiso_ciclos') ??
-                    '') ??
+            ? int.tryParse(metasWm['wm_${t}_ausente_ciclos'] ?? '') ?? 0
+            : int.tryParse(
+                    metasWm['wm_${t}_sin_permiso_ciclos'] ?? '') ??
                 0;
         if (ciclos < 3) continue;
         final wm = await _db.getWatermarkTabla(t);
@@ -3665,6 +3754,11 @@ class SyncEngine {
     // es posterior al último OK sellado (Pieza 4e: el héroe
     // no pinta «Todo al día» por defecto contra un error
     // persistido más nuevo que el sello).
+    // 1.49 (A1-02·a, matizada): _ultimaOk se lee UNA vez y la
+    // comparten la comparación con la última corrida y el
+    // SyncDetalle devuelto (antes detalle() la leía dos
+    // veces; entre ambas lecturas no hay escritura alguna).
+    DateTime? ultimoOkLeido;
     try {
       // Los conteos «último» salen del último lote REAL de
       // cada dirección (la última corrida CON ops / CON
@@ -3679,7 +3773,7 @@ class SyncEngine {
       if (ultima != null && ultima.estado != EstadoCorrida.enCurso) {
         if ((error == null || error.isEmpty) &&
             ultima.estado != EstadoCorrida.completa) {
-          final ultimoOk = await _ultimaOk();
+          final ultimoOk = ultimoOkLeido = await _ultimaOk();
           final finEpoch = ultima.finEpoch ?? ultima.inicioEpoch;
           if (ultimoOk == null ||
               finEpoch * 1000 > ultimoOk.millisecondsSinceEpoch) {
@@ -3706,7 +3800,7 @@ class SyncEngine {
     return SyncDetalle(
       ultimaPull: pull,
       ultimaPush: push,
-      ultimaSyncOk: await _ultimaOk(),
+      ultimaSyncOk: ultimoOkLeido ?? await _ultimaOk(),
       subidosUltimo: subidosUltimo,
       bajadosUltimo: bajadosUltimo,
       totalSubidos:
@@ -3858,7 +3952,9 @@ class SyncEngine {
         );
       }
       return degradadas;
-    } catch (_) {
+    } catch (e) {
+      // 1.49 (A1-23·a): el 0 se sigue devolviendo, con rastro.
+      AppLog.error('sync', 'forzar_atascadas_fallo', d: '$e');
       return 0;
     }
   }
@@ -4198,17 +4294,13 @@ class SyncEngine {
           // error VISIBLE y persistido, jamás éxito vacío.
           // Es el desenlace que la incidencia Duany no tuvo:
           // su teléfono selló «al día» con la sesión muerta.
-          await _persistirErrorCorrida(
-              codigo: 'sesion_invalida', pierna: 'sesion');
           errorCorrida = mensajeSesionInvalida;
-          _diarioVeredicto(
+          await _cerrarCorridaPorSesionMuerta(
               subidos > 0 || bajados > 0
                   ? EstadoCorrida.parcial
                   : EstadoCorrida.fallida,
               subidos: subidos,
-              bajados: bajados,
-              motivo: mensajeSesionInvalida,
-              error: mensajeSesionInvalida);
+              bajados: bajados);
         } else if (espejoVacioBloquea) {
           const msgEspejoVacio =
               'El teléfono quedó sin clientes aunque el servidor '
@@ -4449,13 +4541,11 @@ class SyncEngine {
               ].join(' · ');
         _emit(SyncPhase.idle, resumen: resumen);
         // Cliente protegido (2026-10-26, A4): ídem que en pull().
-        await _pullSiProtegidoPendiente();
         // 1.39 (Argón M4A-05): con el corte de la corrida
         // agotado, el drenado H-03 tampoco quema viajes
         // (anotaciones durables: el próximo ciclo las retoma).
-        if (cortePull?.agotado != true) {
-          await _refrescarClientesSinEscrituraPendientes();
-        }
+        await _drenarProtegidoYRefresco(
+            corteAgotado: cortePull?.agotado == true);
         // v1.5.0 (Bloque G): ciclo completo sin error de push →
         // avisar al gancho (confirmación de conversiones).
         // Auditoría Definitiva (A-2): el gancho de éxito solo
@@ -4821,12 +4911,9 @@ class SyncEngine {
         // Cliente protegido (2026-10-26, A4): el alcance no trae
         // todas las tablas; el pull extra garantiza que el espejo
         // del cliente quede pisado aunque el alcance no lo cubra.
-        await _pullSiProtegidoPendiente();
         // 1.39 (Argón M4A-05): con el corte agotado, el
         // drenado H-03 tampoco quema viajes.
-        if (!corteScope.agotado) {
-          await _refrescarClientesSinEscrituraPendientes();
-        }
+        await _drenarProtegidoYRefresco(corteAgotado: corteScope.agotado);
         // Fase 1 (SYNC-07): el alcance entra en el registro
         // único, como los demás puntos de entrada. Con filas
         // fallidas persiste su bajada_incompleta y el gancho
@@ -4879,10 +4966,8 @@ class SyncEngine {
         // alcance es fallida, y «completa» exige además el
         // cursor confirmado de la bajada.
         if (sesionMuertaScope) {
-          _diarioVeredicto(EstadoCorrida.fallida,
-              bajados: bajadosScope,
-              motivo: mensajeSesionInvalida,
-              error: mensajeSesionInvalida);
+          await _cerrarCorridaPorSesionMuerta(EstadoCorrida.fallida,
+              bajados: bajadosScope, persistir: false);
         } else {
           final alcanceCompleto = alcanceSellableComoExito(
                   fallidasScope: fallidasScope,
@@ -4929,10 +5014,8 @@ class SyncEngine {
         await _persistirErrorCorrida(
             codigo: 'sesion_invalida', pierna: 'sesion');
         _emit(SyncPhase.idle);
-        _diarioVeredicto(EstadoCorrida.fallida,
-            bajados: bajadosScope,
-            motivo: mensajeSesionInvalida,
-            error: mensajeSesionInvalida);
+        await _cerrarCorridaPorSesionMuerta(EstadoCorrida.fallida,
+            bajados: bajadosScope, persistir: false);
       } catch (e) {
         errorEnCiclo = true;
         final errSync = await _describeErrorVisible(e);
@@ -5417,13 +5500,11 @@ class SyncEngine {
             codigo: 'subida_incompleta', pierna: 'subida');
       }
       // Cliente protegido (2026-10-26, A4): ídem que en pull().
-      await _pullSiProtegidoPendiente();
       // 1.39 (Argón M4A-05): con el corte del ciclo agotado,
       // el drenado H-03 tampoco quema viajes: las anotaciones
       // son durables y el próximo ciclo las retoma.
-      if (!cortePushPull.agotado) {
-        await _refrescarClientesSinEscrituraPendientes();
-      }
+      await _drenarProtegidoYRefresco(
+          corteAgotado: cortePushPull.agotado);
       // 1.23: cierre de la tubería del drenado de fondo — las
       // fotos de incidencias, esperadas (ver el doc de arriba).
       if (esperarIncidencias) {
@@ -5444,13 +5525,8 @@ class SyncEngine {
         // propia rama de excepción de este push() — antes solo
         // anotaba el diario y, con el registro previo limpio, la
         // UI seguía enseñando «al día» con la sesión muerta.
-        await _persistirErrorCorrida(
-            codigo: 'sesion_invalida', pierna: 'sesion');
-        _diarioVeredicto(EstadoCorrida.parcial,
-            subidos: subidos,
-            bajados: bajados,
-            motivo: mensajeSesionInvalida,
-            error: mensajeSesionInvalida);
+        await _cerrarCorridaPorSesionMuerta(EstadoCorrida.parcial,
+            subidos: subidos, bajados: bajados);
       } else if (_ultimoPushLimpio && pullVerificado) {
         _diarioVeredicto(EstadoCorrida.completa,
             subidos: subidos, bajados: bajados);
@@ -5907,13 +5983,10 @@ class SyncEngine {
       // Cliente protegido (2026-10-26, A4): si en este pull se
       // descartó una op por CLIENTE_PROTEGIDO, un pull silencioso
       // extra pisa el estado optimista local.
-      await _pullSiProtegidoPendiente();
       // 1.39 (Argón M4A-05): con el corte agotado, el drenado
       // H-03 tampoco quema viajes (anotaciones durables: el
       // próximo ciclo las retoma).
-      if (!cortePull.agotado) {
-        await _refrescarClientesSinEscrituraPendientes();
-      }
+      await _drenarProtegidoYRefresco(corteAgotado: cortePull.agotado);
       // 1.32 (O2F2S, Pieza 4a): con la sesión muerta la
       // bajada no ocurrió — el resultado lo DECLARA (antes
       // este camino devolvía éxito vacío y el gancho de
@@ -5921,12 +5994,8 @@ class SyncEngine {
       // la pantalla y para el diario.
       if (_sinSesionEnCorrida) {
         sinSesionPull = true;
-        await _persistirErrorCorrida(
-            codigo: 'sesion_invalida', pierna: 'sesion');
-        _diarioVeredicto(EstadoCorrida.fallida,
-            bajados: bajados,
-            motivo: mensajeSesionInvalida,
-            error: mensajeSesionInvalida);
+        await _cerrarCorridaPorSesionMuerta(EstadoCorrida.fallida,
+            bajados: bajados);
       } else {
         // Fase 1 (SYNC-02 + SYNC-05): el veredicto de pull()
         // mira la bajada ENTERA, como run() — la pasada de
@@ -7110,7 +7179,12 @@ class SyncEngine {
     // sesión cae mientras un barrido espera la red,
     // cancelarBarridosDiferidos() la invalida y el
     // rearme no nace aunque el barrido vuelva con saldo.
-    final gen = _genBarridos;
+    // 1.49 (A1-17·b): armar una cadena NUEVA también avanza
+    // la generación: una cadena vieja aún en vuelo (await de
+    // red) quedaba con la MISMA gen que la nueva y podía
+    // rearmar su etapa 3/4 sobre ella, dejando un timer
+    // huérfano. Ahora la vieja nace superada.
+    final gen = ++_genBarridos;
     Future<void> disparar(int etapa) async {
       var quedan = false;
       try {
@@ -7179,8 +7253,7 @@ class SyncEngine {
       // G41 (A4): el saldo tras barrer — lectura local sin
       // red sobre el mismo conjunto que dispara el barrido.
       quedan = (await _db.opsEnviadasOSospechosas()).isNotEmpty;
-      await _pullSiProtegidoPendiente();
-      await _refrescarClientesSinEscrituraPendientes();
+      await _drenarProtegidoYRefresco();
     }, registrarEnDiario: false);
     return quedan;
   }
@@ -7255,8 +7328,7 @@ class SyncEngine {
     await _conLock(() async {
       if (!await _hayOpsFotoEnviadas()) return;
       await _syncOpStatus();
-      await _pullSiProtegidoPendiente();
-      await _refrescarClientesSinEscrituraPendientes();
+      await _drenarProtegidoYRefresco();
     }, registrarEnDiario: false);
   }
 
@@ -7686,7 +7758,10 @@ class SyncEngine {
     }
     List<Map<String, dynamic>> espejo;
     try {
-      espejo = await _db.allMirror('incidencias_sync');
+      // 1.49 (A1-05·b): solo las filas resueltas de ESTAS ops,
+      // no la tabla entera (ver LocalDb.incidenciasSyncResueltasDeOps).
+      espejo = await _db.incidenciasSyncResueltasDeOps(
+          [for (final o in enRevision) '${o['op_uuid'] ?? ''}']);
     } catch (_) {
       return (confirmadas: confirmadas, uuids: uuids, cerradas: cerradas);
     }
@@ -7803,12 +7878,18 @@ class SyncEngine {
     // op que ya había salido sigue contando como "previamente
     // enviada" aunque el reset la devuelva a 'pendiente'.
     var habiaEnviadas = false;
+    // 1.49 (A1-04·b): la lista de 'enviada' se lee UNA vez y
+    // la comparten el cálculo de habiaEnviadas y el de
+    // candidatasReset (entre ambas lecturas no hay ninguna
+    // escritura: solo se fijaba _corteUnaPorUna en null).
+    List<Map<String, dynamic>>? enviadasLeidas;
     try {
       // 1.48 (F1C-18): el conteo también filtra por usuario
       // (las 'enviada' ajenas no son historia de envío de
       // esta sesión).
       final uidEnvio = _auth.userId;
-      habiaEnviadas = (await _db.opsByEstado('enviada')).any((o) =>
+      enviadasLeidas = await _db.opsByEstado('enviada');
+      habiaEnviadas = enviadasLeidas.any((o) =>
           uidEnvio == null ||
           o['user_id'] == null ||
           '${o['user_id']}' == '$uidEnvio');
@@ -7846,7 +7927,7 @@ class SyncEngine {
           .subtract(const Duration(minutes: 2))
           .millisecondsSinceEpoch;
       final uidR = _auth.userId;
-      for (final op in await _db.opsByEstado('enviada')) {
+      for (final op in enviadasLeidas ?? await _db.opsByEstado('enviada')) {
         final duenio = op['user_id'];
         if (uidR != null && duenio != null && '$duenio' != '$uidR') {
           continue;
@@ -8798,6 +8879,21 @@ class SyncEngine {
   /// del lock del ciclo en curso: _doPull nunca adquiere el lock,
   /// así que no hay auto-bloqueo). Solo corre cuando hubo un
   /// rechazo real, así que el costo es despreciable.
+  /// 1.49 (A1-10·a): la pareja protegido→refresco que cierra
+  /// cada ciclo y cada barrido, en un solo sitio (estaba
+  /// copiada en 6 sitios — run, alcance, push, pull y los dos
+  /// barridos — y los barridos ni siquiera llevaban la guarda
+  /// de corte que los ciclos sí). [corteAgotado]: el refresco
+  /// H-03 no quema viajes con el corte agotado; el pull
+  /// protegido va siempre.
+  Future<void> _drenarProtegidoYRefresco(
+      {bool corteAgotado = false}) async {
+    await _pullSiProtegidoPendiente();
+    if (!corteAgotado) {
+      await _refrescarClientesSinEscrituraPendientes();
+    }
+  }
+
   Future<void> _pullSiProtegidoPendiente() async {
     if (!_pullProtegidoPendiente) return;
     _pullProtegidoPendiente = false;
@@ -10833,9 +10929,17 @@ class SyncEngine {
       // marca nace AUSENTE (null), pasa a '1' y al completarse la
       // purga queda ''. Sin meta global: un cierre a mitad de la
       // programación no deja tablas olvidadas para siempre.
+      // 1.49 (A1-01·b): las marcas purga_v144_* se leen en
+      // UNA consulta por prefijo (con valores vacíos: null y
+      // '' son estados distintos del protocolo) y el mapa se
+      // mantiene al día con lo que la propia programación
+      // escribe, en vez de un getMeta por tabla y por fase.
+      final marcasPurga =
+          await _db.metasCrudasConPrefijo('purga_v144_');
       for (final t in tablasPurgables) {
-        if (await _db.getMeta('purga_v144_$t') == null) {
+        if (!marcasPurga.containsKey('purga_v144_$t')) {
           await _db.setMeta('purga_v144_$t', '1');
+          marcasPurga['purga_v144_$t'] = '1';
         }
       }
     } catch (_) {}
@@ -11364,6 +11468,17 @@ class SyncEngine {
       var conteoConfirmado = false;
       int? totalServidor;
       var esPrimeraPagina = true;
+      // 1.49 (A1-01·b): estado de las marcas wm_<tabla>_ausente
+      // / _sin_permiso leído UNA vez al entrar a la tabla y
+      // mantenido en memoria durante la pasada: la limpieza
+      // por página solo escribe si la marca estaba puesta
+      // (antes: 4 setMeta por respuesta de página, también con
+      // la tabla ya limpia) y el cierre lee estas variables en
+      // vez de releer las metas. La pasada corre bajo el lock
+      // de sync: nadie más escribe estas claves mientras tanto.
+      var marcaAusente = await _db.getMeta('wm_${tabla}_ausente') == '1';
+      var marcaSinPermiso =
+          await _db.getMeta('wm_${tabla}_sin_permiso') == '1';
       // v1.4.4: ids vistos en la pasada completa (purga).
       final recolectarPurga = tablasPurga.contains(tabla);
       final idsPurga = <Object>{};
@@ -11463,7 +11578,12 @@ class SyncEngine {
                 // H-03: solo las tablas que purgan piden el conteo
                 // exacto (cuesta un COUNT(*) por página en el
                 // servidor; el resto no lo necesita).
-                headers: recolectarPurga ? {'Prefer': 'count=exact'} : null);
+                // 1.49 (A1-03·b): y solo en la PRIMERA página: el
+                // total solo se consume ahí (esPrimeraPagina); en
+                // las siguientes el COUNT se pagaba y se desechaba.
+                headers: (recolectarPurga && esPrimeraPagina)
+                    ? {'Prefer': 'count=exact'}
+                    : null);
           } catch (_) {
             // Timeout/socket: escalera a 100 y mismo error por tabla.
             escalera.fallo();
@@ -11502,6 +11622,7 @@ class SyncEngine {
             // antiguos y se perderían). Se marca "ausente" para que no
             // bloquee el "sincronizado"; al reaparecer se baja desde el
             // cursor real.
+            marcaAusente = true;
             await _db.setMeta('wm_${tabla}_ausente', '1');
             // 1.32 (O2F2S, adjudicación F-8): contador de
             // pasadas consecutivas ausente — al llegar al
@@ -11517,8 +11638,12 @@ class SyncEngine {
             break;
           }
           // La tabla existe y responde: limpiar marca de ausente.
-          await _db.setMeta('wm_${tabla}_ausente', '');
-          await _db.setMeta('wm_${tabla}_ausente_ciclos', '');
+          // 1.49 (A1-01·b): solo si estaba puesta.
+          if (marcaAusente) {
+            marcaAusente = false;
+            await _db.setMeta('wm_${tabla}_ausente', '');
+            await _db.setMeta('wm_${tabla}_ausente_ciclos', '');
+          }
           // v1.3.1 (Argón pull): 403 = falta GRANT SELECT a nivel de tabla.
           // (Si fuera RLS filtrando filas, PostgREST devuelve 200 con [].)
           // Entrenador: se marca sin_permiso y no bloquea el mínimo.
@@ -11527,6 +11652,7 @@ class SyncEngine {
             if (!_auth.isOwner) {
               AppLog.aviso('sync', 'pull_tabla_sin_permiso',
                   d: '$tabla http=403');
+              marcaSinPermiso = true;
               await _db.setMeta('wm_${tabla}_sin_permiso', '1');
               // 1.32 (F-8): contador de pasadas sin permiso.
               final ciclosSin = (int.tryParse(await _db.getMeta(
@@ -11542,8 +11668,12 @@ class SyncEngine {
                 'bajada $tabla: HTTP 403 (revisar GRANT SELECT en Supabase)');
           }
           // La tabla responde con permiso: limpiar marca de sin_permiso.
-          await _db.setMeta('wm_${tabla}_sin_permiso', '');
-          await _db.setMeta('wm_${tabla}_sin_permiso_ciclos', '');
+          // 1.49 (A1-01·b): solo si estaba puesta.
+          if (marcaSinPermiso) {
+            marcaSinPermiso = false;
+            await _db.setMeta('wm_${tabla}_sin_permiso', '');
+            await _db.setMeta('wm_${tabla}_sin_permiso_ciclos', '');
+          }
           // Argón (sync adaptativa, paso 4): 429/5xx son fallos
           // de transporte, no "tabla ausente" ni "sin permiso":
           // bajar la escalera a 100 y fallar esta tabla (el
@@ -12082,10 +12212,10 @@ class SyncEngine {
       // salto a serverSeq desharía el tope del marcador en el
       // mismo ciclo. La tabla reintenta desde el tope en el
       // próximo ciclo.
-      final ausente =
-          await _db.getMeta('wm_${tabla}_ausente') == '1';
-      final sinPermiso =
-          await _db.getMeta('wm_${tabla}_sin_permiso') == '1';
+      // 1.49 (A1-01·b): el estado mantenido durante la pasada
+      // (antes se releían ambas metas aquí).
+      final ausente = marcaAusente;
+      final sinPermiso = marcaSinPermiso;
       if (serverSeq != null &&
           !ausente &&
           !sinPermiso &&
@@ -12707,6 +12837,7 @@ class SyncEngine {
           await _db.setMeta('wm_err_gympedia_borrados', '');
           final rows = jsonDecode(r.body) as List;
           if (rows.isEmpty) break;
+          final gbMaxAntesPagina = gbMax;
           var paginaCortada = false;
           for (final row in rows) {
             final m = Map<String, dynamic>.from(row as Map);
@@ -12746,6 +12877,20 @@ class SyncEngine {
             if (seq > gbMax) gbMax = seq;
           }
           if (paginaCortada || rows.length < kPisoPagina) break;
+          // 1.49 (A1-18·b, matizada): guarda de estancamiento —
+          // una página ENTERA que no avanza el cursor solo es
+          // posible si el servidor ignora el filtro gt.$gbMax;
+          // sin esta guarda el bucle pedía la misma página para
+          // siempre (el corte por páginas no la cubre: cada
+          // respuesta es «válida»). Se corta y queda en la meta
+          // de error, como cualquier otro fallo de la vía.
+          if (gbMax <= gbMaxAntesPagina) {
+            AppLog.error('sync', 'pull_gympedia_borrados_sin_avance',
+                d: 'cursor=$gbMax pagina=${rows.length}');
+            await _db.setMeta('wm_err_gympedia_borrados',
+                'La página de tumbas no avanza (cursor $gbMax)');
+            break;
+          }
         }
         if (gbMax > cursorGb) {
           await _db.setMeta('wm_gympedia_borrados', '$gbMax');
@@ -12811,6 +12956,7 @@ class SyncEngine {
           await _db.setMeta('wm_err_guia_borrados', '');
           final rows = jsonDecode(r.body) as List;
           if (rows.isEmpty) break;
+          final guiaMaxAntesPagina = guiaMax;
           var paginaCortada = false;
           for (final row in rows) {
             final m = Map<String, dynamic>.from(row as Map);
@@ -12837,6 +12983,15 @@ class SyncEngine {
             if (seq > guiaMax) guiaMax = seq;
           }
           if (paginaCortada || rows.length < kPisoPagina) break;
+          // 1.49 (A1-18·b): la misma guarda de estancamiento
+          // que en GymPedia, en su bucle gemelo.
+          if (guiaMax <= guiaMaxAntesPagina) {
+            AppLog.error('sync', 'pull_guia_borrados_sin_avance',
+                d: 'cursor=$guiaMax pagina=${rows.length}');
+            await _db.setMeta('wm_err_guia_borrados',
+                'La página de tumbas no avanza (cursor $guiaMax)');
+            break;
+          }
         }
         if (guiaMax > cursorGuia) {
           await _db.setMeta('wm_guia_borrados', '$guiaMax');
@@ -13386,13 +13541,17 @@ class SyncEngine {
       // misma escala propia), no contra un watermark
       // 'incidencias_mirror' que nadie escribe (siempre 0:
       // la rápida se habría degradado a completa siempre).
-      final wmPropiaF21 = local == 'incidencias_mirror'
-          ? await _db.getWatermarkTabla('incidencias')
-          : await _db.getWatermarkTabla(local);
+      // 1.49 (A1-07·c): el watermark propio solo se lee si
+      // puede USARSE (hay corte rápido y la tabla es de
+      // secuencia propia); antes se leía para TODAS las
+      // tablas de la pasada, incluidas las ajenas y las de
+      // pasada completa, y se desechaba.
       if (desdeSeqF21 != null &&
-          tablasConSecuenciaPropia.contains(local) &&
-          desdeSeqF21 > wmPropiaF21) {
-        desdeSeqF21 = null;
+          tablasConSecuenciaPropia.contains(local)) {
+        final wmPropiaF21 = local == 'incidencias_mirror'
+            ? await _db.getWatermarkTabla('incidencias')
+            : await _db.getWatermarkTabla(local);
+        if (desdeSeqF21 > wmPropiaF21) desdeSeqF21 = null;
       }
       final r = await _verificarTablaManifiesto(entry.key, local, nBuckets,
           desdeSeq: desdeSeqF21);
@@ -13956,6 +14115,43 @@ class SyncEngine {
   /// v1.2.9: subida para la cola persistente (fotos_cola).
   /// Envuelve _subirFotoTus con claves compuestas op_uuid+tipo (Gemini #1)
   /// y política de fallback estricta (Luna #2, Gemini).
+  /// 1.49 (A1-12·c): LA sonda QoS fail-closed, en un solo
+  /// sitio (había tres copias con el mismo log sonda_qos_fallo
+  /// y solo cambiaba la excepción de pausa de cada vía): si la
+  /// sonda dice pausar — o ELLA MISMA falla — se lanza la
+  /// pausa que fabrica [alPausar].
+  Future<void> _exigirSondaQos(Future<bool> Function()? sonda,
+      Object Function() alPausar) async {
+    if (sonda == null) return;
+    var pausar = false;
+    try {
+      pausar = await sonda();
+    } catch (e) {
+      AppLog.error('sync', 'sonda_qos_fallo', d: '$e');
+      pausar = true;
+    }
+    if (pausar) throw alPausar();
+  }
+
+  /// 1.49 (A1-11·c): las claves de una sesión TUS se
+  /// guardan y se descartan SIEMPRE juntas y en este orden
+  /// (había ≥8 sitios escribiendo la tripleta a mano y el
+  /// olvido de _path en una rama ya ocurrió: F-27).
+  Future<void> _guardarSesionTus(String claveLoc, String clavePath,
+      String claveOffset, String location, String path) async {
+    await _db.setMeta(claveLoc, location);
+    await _db.setMeta(clavePath, path);
+    await _db.setMeta(claveOffset, '0');
+  }
+
+  /// La tripleta de descarte: loc '', offset '0', path ''.
+  Future<void> _descartarSesionTus(
+      String claveLoc, String clavePath, String claveOffset) async {
+    await _db.setMeta(claveLoc, '');
+    await _db.setMeta(claveOffset, '0');
+    await _db.setMeta(clavePath, '');
+  }
+
   Future<ResultadoSubidaFoto> subirFotoCola({
     required String opUuid,
     required String tipo,
@@ -13997,9 +14193,8 @@ class SyncEngine {
       registrarMedicion();
       if (tus == true) {
         // Corrección Gemini #6: limpiar claves TUS exactas tras éxito.
-        await _db.setMeta(claveTusLoc, '');
-        await _db.setMeta(claveTusOffset, '0');
-        await _db.setMeta('${claveTusLoc}_path', '');
+        await _descartarSesionTus(
+            claveTusLoc, '${claveTusLoc}_path', claveTusOffset);
         return ResultadoSubidaFoto(
           estado: EstadoSubida.subida,
           storagePath: objectPath,
@@ -14028,9 +14223,8 @@ class SyncEngine {
         if (ok) {
           // Luna #3: tras fallback PUT exitoso, invalidar estado TUS
           // para que un reintento no reanude el upload viejo.
-          await _db.setMeta(claveTusLoc, '');
-          await _db.setMeta(claveTusOffset, '0');
-          await _db.setMeta('${claveTusLoc}_path', '');
+          await _descartarSesionTus(
+              claveTusLoc, '${claveTusLoc}_path', claveTusOffset);
           return ResultadoSubidaFoto(
             estado: EstadoSubida.subida,
             storagePath: objectPath,
@@ -14063,9 +14257,8 @@ class SyncEngine {
       // las ramas de éxito y de fallback PUT — sin esto el
       // _path viejo sobrevivía y el próximo intento creía
       // reanudar un upload ya descartado.
-      await _db.setMeta(claveTusLoc, '');
-      await _db.setMeta(claveTusOffset, '0');
-      await _db.setMeta('${claveTusLoc}_path', '');
+      await _descartarSesionTus(
+          claveTusLoc, '${claveTusLoc}_path', claveTusOffset);
       return ResultadoSubidaFoto(
         estado: EstadoSubida.permanente,
         error: e.message,
@@ -14143,23 +14336,13 @@ class SyncEngine {
     // sesión creada quedaba huérfana hasta el próximo
     // ciclo. Misma semántica fail-closed de 137-18 que el
     // chequeo por chunk: si la sonda falla, se pausa.
-    if (debePausarPorCobro != null) {
-      bool pausar = false;
-      try {
-        pausar = await debePausarPorCobro();
-      } catch (e) {
-        AppLog.error('sync', 'sonda_qos_fallo', d: '$e');
-        pausar = true;
-      }
-      if (pausar) throw _PausaQos();
-    }
+    await _exigirSondaQos(debePausarPorCobro, () => _PausaQos());
 
     if (location == null) {
       location = await _tusCrear(objectPath, bytes.length);
       if (location == null) return null; // TUS no disponible
-      await _db.setMeta(claveTusLoc, location);
-      await _db.setMeta(claveTusPath, pathEsperado);
-      await _db.setMeta(claveTusOffset, '0');
+      await _guardarSesionTus(claveTusLoc,
+          claveTusPath, claveTusOffset, location, pathEsperado);
       offset = 0;
     } else {
       final remoto = await _tusOffset(location);
@@ -14174,9 +14357,8 @@ class SyncEngine {
       if (remoto == -1) {
         location = await _tusCrear(objectPath, bytes.length);
         if (location == null) return null;
-        await _db.setMeta(claveTusLoc, location);
-        await _db.setMeta(claveTusPath, pathEsperado);
-        await _db.setMeta(claveTusOffset, '0');
+        await _guardarSesionTus(claveTusLoc,
+            claveTusPath, claveTusOffset, location, pathEsperado);
         offset = 0;
       } else if (remoto >= 0) {
         // Fix Gemini (dead code): verificar ANTES de truncar.
@@ -14224,16 +14406,7 @@ class SyncEngine {
       // subía con la sonda rota, sin rastro. Pausar no
       // pierde nada — el offset y las claves se conservan
       // y el próximo ciclo reanuda.
-      if (debePausarPorCobro != null) {
-        bool pausar = false;
-        try {
-          pausar = await debePausarPorCobro();
-        } catch (e) {
-          AppLog.error('sync', 'sonda_qos_fallo', d: '$e');
-          pausar = true;
-        }
-        if (pausar) throw _PausaQos();
-      }
+      await _exigirSondaQos(debePausarPorCobro, () => _PausaQos());
       var okChunk = false;
       for (var intento = 0; intento < 3 && !okChunk; intento++) {
         // Fix Gemini: delay entre reintentos (caídas de torre en Cuba).
@@ -14337,9 +14510,8 @@ class SyncEngine {
           } else if (r.statusCode == 404 || r.statusCode == 410) {
             // v1.3.1 (Argón r2): limpiar también claveTusPath para no
             // dejar estado huérfano.
-            await _db.setMeta(claveTusLoc, '');
-            await _db.setMeta(claveTusOffset, '0');
-            await _db.setMeta(claveTusPath, '');
+            await _descartarSesionTus(
+                claveTusLoc, claveTusPath, claveTusOffset);
             return false;
           } else if (r.statusCode == 409) {
             // SYNC-1 A-07 (auditoría Neon 4, CONFIRMADA): un 409
@@ -14356,9 +14528,8 @@ class SyncEngine {
             // (-2), reintentable SIN limpiar (filosofía SA-06).
             final remoto409 = await _tusOffset(location);
             if (remoto409 == -1 || remoto409 > bytes.length) {
-              await _db.setMeta(claveTusLoc, '');
-              await _db.setMeta(claveTusOffset, '0');
-              await _db.setMeta(claveTusPath, '');
+              await _descartarSesionTus(
+                  claveTusLoc, claveTusPath, claveTusOffset);
               return false;
             }
             if (remoto409 == -2) return false;
@@ -14376,9 +14547,8 @@ class SyncEngine {
             // v1.3.1 (Argón): URL TUS muerta (offset inválido, precondición
             // fallida). Limpiar claves para que el próximo ciclo empiece
             // desde 0 en vez de reintentar contra la URL muerta en bucle.
-            await _db.setMeta(claveTusLoc, '');
-            await _db.setMeta(claveTusOffset, '0');
-            await _db.setMeta(claveTusPath, '');
+            await _descartarSesionTus(
+                claveTusLoc, claveTusPath, claveTusOffset);
             return false;
           } else if (r.statusCode == 403) {
             // Luna #1: 403 es PERMANENTE (RLS/permisos), no reintentable.
@@ -14408,9 +14578,8 @@ class SyncEngine {
             final remotoTrasFallo = await _tusOffset(location);
             if (remotoTrasFallo == -1 ||
                 remotoTrasFallo > bytes.length) {
-              await _db.setMeta(claveTusLoc, '');
-              await _db.setMeta(claveTusOffset, '0');
-              await _db.setMeta(claveTusPath, '');
+              await _descartarSesionTus(
+                  claveTusLoc, claveTusPath, claveTusOffset);
               return false;
             }
             if (remotoTrasFallo >= 0) {
@@ -14553,16 +14722,8 @@ class SyncEngine {
       // foto — y no dejaba AppLog. Con la guarda: AppLog
       // `sonda_qos_fallo` y pausa (_PausaQosSimple), la
       // misma semántica que en la vía principal.
-      if (debePausarPorCobro != null) {
-        bool pausar = false;
-        try {
-          pausar = await debePausarPorCobro();
-        } catch (e) {
-          AppLog.error('sync', 'sonda_qos_fallo', d: '$e');
-          pausar = true;
-        }
-        if (pausar) throw _PausaQosSimple();
-      }
+      await _exigirSondaQos(
+          debePausarPorCobro, () => _PausaQosSimple());
       try {
         final r = await _postAuth(
             Uri.parse('$_base/storage/v1/object/'

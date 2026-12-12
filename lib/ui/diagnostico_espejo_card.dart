@@ -134,12 +134,20 @@ class _TarjetaDiagnosticoEspejoState
     // una recuperación fantasma.
     var filas = 0;
     var conteoOk = true;
-    try {
-      filas =
-          (await LocalDb.instance.conteoMirrorLegible('clientes'))
-              .legibles;
-    } catch (_) {
-      conteoOk = false;
+    // 1.49 (A1-06·d): la evaluación que acaba de correr YA
+    // contó los clientes legibles; solo se vuelve a contar si
+    // no hay conteo de esa evaluación (p. ej. si falló).
+    final conteoEvaluado = ultimoConteoEspejoEvaluado;
+    if (conteoEvaluado != null) {
+      filas = conteoEvaluado;
+    } else {
+      try {
+        filas =
+            (await LocalDb.instance.conteoMirrorLegible('clientes'))
+                .legibles;
+      } catch (_) {
+        conteoOk = false;
+      }
     }
     if (!mounted) return;
     // P-GES-84: el rescate se juzga contra los clientes que

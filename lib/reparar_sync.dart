@@ -249,7 +249,8 @@ Future<FotoAtascos> capturarAtascos() async {
 
   Future<int> ops(String estado) async {
     try {
-      return (await db.opsByEstado(estado)).length;
+      // 1.49 (A1-01·d): COUNT en SQL, sin cargar las filas.
+      return await db.contarOpsPorEstado(estado);
     } catch (e) {
       fallo('ops_$estado', e);
       return 0;
@@ -315,36 +316,56 @@ Future<FotoAtascos> capturarAtascos() async {
     fallo('espejo_vacio', e);
   }
 
+  // 1.49 (A1-01·d): las lecturas de la foto son
+  // independientes: se lanzan TODAS a la vez y la foto se
+  // compone al final (antes eran ~13 awaits en serie dentro
+  // de los argumentos del constructor, y la reparación
+  // captura la foto dos veces). Cada lectura conserva su
+  // try/catch y su conteo en lecturasFallidas; la foto
+  // resultante es la misma.
+  final fPendientes = ops('pendiente');
+  final fEnviadas = ops('enviada');
+  final fError = ops('error');
+  // 1.39 (Argón M4B-11): las rechazadas ya reconocidas
+  // por el gesto local no son un atasco (misma regla que
+  // countOpsFallidas y la A5 de Vigilancia).
+  final fRechazadas = contarSeguro('ops_rechazadas_sin_reconocer',
+      () async => (await db.opsRechazadasSinReconocer()).length);
+  final fRevision = ops('necesita_revision');
+  // Auditoría Definitiva (B-27): la foto suma a las fotos
+  // pendientes las 'subiendo' con el lease vencido
+  // (reclamables: no salían en ningún contador), y los
+  // comprobantes se cuentan con la semántica «sin subir»
+  // (pendiente + error, la del aviso previo a la purga):
+  // con contarComprobantesPendientes un comprobante en
+  // 'error' desaparecía de la foto y del hallazgo.
+  final fFotosPendientes = () async =>
+      await contar('fotos_cola', "estado = 'pendiente'") +
+      await contarSeguro('fotos_subiendo_vencidas',
+          db.contarFotosSubiendoLeaseVencido);
+  final fFotosError = contar('fotos_cola', "estado = 'error'");
+  // 1.39 (Argón M4B-11): a las fotos pendientes se suma
+  // el trabajo de incidencias en 'error' (fotos e
+  // incidencias locales), invisible hasta hoy aquí.
+  final fFotosIncidencias = () async =>
+      await contarSeguro(
+          'fotos_incidencias', db.contarFotosIncidenciasPendientes) +
+      await contarSeguro(
+          'incidencias_error', db.contarTrabajoIncidenciasEnError);
+  final fComprobantes = contarSeguro(
+      'comprobantes', db.contarComprobantesSinSubir);
+  final fotosPendientes = await fFotosPendientes();
+  final fotosIncidenciasPendientes = await fFotosIncidencias();
   return FotoAtascos(
-    opsPendientes: await ops('pendiente'),
-    opsEnviadas: await ops('enviada'),
-    opsError: await ops('error'),
-    // 1.39 (Argón M4B-11): las rechazadas ya reconocidas
-    // por el gesto local no son un atasco (misma regla que
-    // countOpsFallidas y la A5 de Vigilancia).
-    opsRechazadas: await contarSeguro('ops_rechazadas_sin_reconocer',
-        () async => (await db.opsRechazadasSinReconocer()).length),
-    opsRevision: await ops('necesita_revision'),
-    // Auditoría Definitiva (B-27): la foto suma a las fotos
-    // pendientes las 'subiendo' con el lease vencido
-    // (reclamables: no salían en ningún contador), y los
-    // comprobantes se cuentan con la semántica «sin subir»
-    // (pendiente + error, la del aviso previo a la purga):
-    // con contarComprobantesPendientes un comprobante en
-    // 'error' desaparecía de la foto y del hallazgo.
-    fotosPendientes: await contar('fotos_cola', "estado = 'pendiente'") +
-        await contarSeguro('fotos_subiendo_vencidas',
-            db.contarFotosSubiendoLeaseVencido),
-    fotosError: await contar('fotos_cola', "estado = 'error'"),
-    // 1.39 (Argón M4B-11): a las fotos pendientes se suma
-    // el trabajo de incidencias en 'error' (fotos e
-    // incidencias locales), invisible hasta hoy aquí.
-    fotosIncidenciasPendientes: await contarSeguro(
-            'fotos_incidencias', db.contarFotosIncidenciasPendientes) +
-        await contarSeguro('incidencias_error',
-            db.contarTrabajoIncidenciasEnError),
-    comprobantesPendientes: await contarSeguro(
-        'comprobantes', db.contarComprobantesSinSubir),
+    opsPendientes: await fPendientes,
+    opsEnviadas: await fEnviadas,
+    opsError: await fError,
+    opsRechazadas: await fRechazadas,
+    opsRevision: await fRevision,
+    fotosPendientes: fotosPendientes,
+    fotosError: await fFotosError,
+    fotosIncidenciasPendientes: fotosIncidenciasPendientes,
+    comprobantesPendientes: await fComprobantes,
     tablasPorRedescargar: banderas,
     manifiestoSinVerificar: sinVerificar,
     espejoVacioSospechoso: espejoVacio,

@@ -98,9 +98,40 @@ String causaProbableEspejoVacio({
       'ahora y envíasela al dueño: es la evidencia del momento.';
 }
 
+/// 1.49 (A1-05·d): evaluación EN VUELO compartida — dos
+/// tarjetas montadas a la vez (Home y Buscar) lanzaban cada
+/// una su propia evaluación completa (conteo + metas en
+/// serie, dos veces el mismo trabajo). Mientras una está en
+/// vuelo, las demás esperan LA MISMA; al terminar, la
+/// siguiente llamada evalúa de nuevo, como siempre.
+Future<DiagnosticoEspejo?>? _evaluacionEspejoEnVuelo;
+
+/// 1.49 (A1-06·d): conteo legible de clientes que calculó la
+/// ÚLTIMA evaluación terminada (null si aún no hubo ninguna o
+/// la última falló): quien ya evaluó no tiene que volver a
+/// pagar el conteo completo para saber cuántos clientes hay.
+int? ultimoConteoEspejoEvaluado;
+
 /// Evalúa el estado actual. Devuelve null cuando no hay nada
 /// que diagnosticar (espejo con clientes, o sin testigo).
-Future<DiagnosticoEspejo?> evaluarEspejoVacio() async {
+Future<DiagnosticoEspejo?> evaluarEspejoVacio() {
+  final enVuelo = _evaluacionEspejoEnVuelo;
+  if (enVuelo != null) return enVuelo;
+  final f = _evaluarEspejoVacioAhora();
+  _evaluacionEspejoEnVuelo = f;
+  f.whenComplete(() {
+    if (identical(_evaluacionEspejoEnVuelo, f)) {
+      _evaluacionEspejoEnVuelo = null;
+    }
+  }).ignore();
+  return f;
+}
+
+Future<DiagnosticoEspejo?> _evaluarEspejoVacioAhora() async {
+  // El conteo anterior caduca al empezar una evaluación
+  // nueva: si esta falla antes de contar, no queda un número
+  // viejo haciéndose pasar por el de ahora.
+  ultimoConteoEspejoEvaluado = null;
   final db = LocalDb.instance;
   // 1.28 (M1-A3/R3M1-F1): el conteo que manda es el de filas
   // LEGIBLES. contarFilasMirror cuenta crudo: con el JSON de
@@ -109,6 +140,7 @@ Future<DiagnosticoEspejo?> evaluarEspejoVacio() async {
   // disparaba — ciego justo en la variante corrupción.
   final conteoMirror = await db.conteoMirrorLegible('clientes');
   final conteo = conteoMirror.legibles;
+  ultimoConteoEspejoEvaluado = conteo;
   final previosTxt = await db.getMeta('clientes_previos_buenos');
   final previos = int.tryParse(previosTxt ?? '') ?? 0;
   if (!esEspejoVacioSospechoso(
