@@ -583,9 +583,11 @@ class FotosColaService {
           final data = Map<String, dynamic>.from(
               raw is String ? jsonDecode(raw) : raw as Map);
           data['foto_uuid'] = opUuid;
-          data['foto_local'] = variantes['display'] ??
-              variantes['thumb'] ??
-              variantes['original'];
+          // A3c-13: el mapa de variantes SOLO produce
+          // 'display' (_generarVariantes y el respaldo de
+          // encolar): la cadena ?? thumb ?? original era
+          // inalcanzable.
+          data['foto_local'] = variantes['display'];
           await txn.update(
             'clientes',
             {'data': jsonEncode(data)},
@@ -607,9 +609,11 @@ class FotosColaService {
           final data = Map<String, dynamic>.from(
               raw is String ? jsonDecode(raw) : raw as Map);
           data['foto_uuid'] = opUuid;
-          data['foto_local'] = variantes['display'] ??
-              variantes['thumb'] ??
-              variantes['original'];
+          // A3c-13: el mapa de variantes SOLO produce
+          // 'display' (_generarVariantes y el respaldo de
+          // encolar): la cadena ?? thumb ?? original era
+          // inalcanzable.
+          data['foto_local'] = variantes['display'];
           await txn.update(
             'suplementos',
             {'data': jsonEncode(data)},
