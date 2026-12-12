@@ -13595,6 +13595,43 @@ class LocalDb {
   /// para DESGLOSES y CIERRES de un usuario concreto, las filas sin
   /// autor no deben sumarse a su nombre. El push NO lo usa: las ops
   /// sin autor sí deben subir con la sesión que haya.
+  /// A2-14·B: constructor ÚNICO de la condición de ops
+  /// reclamables (la que pendientesParaEnvio, hayOpsReclamables
+  /// y proximoVencimientoReintento construían cada una por su
+  /// lado, con el comentario de identidad que las ataba).
+  /// - [forzar]: sin la cláusula de vencimiento del reintento.
+  /// - [soloFuturas]: la variante del próximo vencimiento
+  ///   (NOT NULL y estrictamente futuras).
+  /// - [soloPropias]: autor exacto; si no, propias o sin autor.
+  ({String where, List<dynamic> args}) _condicionReclamables({
+    required int ahoraEpoch,
+    String? userId,
+    bool forzar = false,
+    bool soloPropias = false,
+    bool soloFuturas = false,
+  }) {
+    final where = StringBuffer("estado IN ('pendiente','error')");
+    final args = <dynamic>[];
+    if (soloFuturas) {
+      where.write(' AND proximo_reintento IS NOT NULL AND '
+          "CAST(strftime('%s', proximo_reintento) AS INTEGER) > ?");
+      args.add(ahoraEpoch);
+    } else if (!forzar) {
+      where.write(' AND (proximo_reintento IS NULL OR '
+          "CAST(strftime('%s', proximo_reintento) AS INTEGER) <= ?)");
+      args.add(ahoraEpoch);
+    }
+    if (userId != null) {
+      if (soloPropias) {
+        where.write(' AND user_id = ?');
+      } else {
+        where.write(' AND (user_id = ? OR user_id IS NULL)');
+      }
+      args.add(userId);
+    }
+    return (where: where.toString(), args: args);
+  }
+
   Future<List<Map<String, dynamic>>> pendientesParaEnvio(String? userId,
       {bool forzar = false, bool soloPropias = false}) async {
     final d = await db;
@@ -13611,21 +13648,14 @@ class LocalDb {
     // instante, no una fecha de negocio: no viola la regla de
     // hora Habana para lógica/payloads.
     final ahoraEpoch = DateTime.now().millisecondsSinceEpoch ~/ 1000;
-    final where = StringBuffer("estado IN ('pendiente','error')");
-    final args = <dynamic>[];
-    if (!forzar) {
-      where.write(' AND (proximo_reintento IS NULL OR '
-          "CAST(strftime('%s', proximo_reintento) AS INTEGER) <= ?)");
-      args.add(ahoraEpoch);
-    }
-    if (userId != null) {
-      if (soloPropias) {
-        where.write(' AND user_id = ?');
-      } else {
-        where.write(' AND (user_id = ? OR user_id IS NULL)');
-      }
-      args.add(userId);
-    }
+    // A2-14·B: la condición sale del constructor compartido.
+    final cond = _condicionReclamables(
+        ahoraEpoch: ahoraEpoch,
+        userId: userId,
+        forzar: forzar,
+        soloPropias: soloPropias);
+    final where = cond.where;
+    final args = cond.args;
     // 1.28 (M1-A8/R1M1-H3): el ORDEN también va por INSTANTE
     // (epoch entero vía strftime), no lexicográfico: en la
     // hora repetida del fall-back, dos ops a ambos lados de
@@ -13633,7 +13663,7 @@ class LocalDb {
     // que el alta de su cliente). rowid desempata: es el
     // orden real de inserción en la cola.
     return d.query('ops_queue',
-        where: where.toString(),
+        where: where,
         whereArgs: args,
         orderBy: "CAST(strftime('%s', creada_ts) AS INTEGER) ASC, "
             'rowid ASC');
@@ -13657,18 +13687,13 @@ class LocalDb {
     // Mismo instante que pendientesParaEnvio (epoch real vía
     // DateTime.now(): es un instante, no una fecha de negocio).
     final ahoraEpoch = DateTime.now().millisecondsSinceEpoch ~/ 1000;
-    final where = StringBuffer("estado IN ('pendiente','error')"
-        ' AND (proximo_reintento IS NULL OR '
-        "CAST(strftime('%s', proximo_reintento) AS INTEGER) <= ?)");
-    final args = <dynamic>[ahoraEpoch];
-    if (userId != null) {
-      where.write(' AND (user_id = ? OR user_id IS NULL)');
-      args.add(userId);
-    }
+    // A2-14·B: la misma condición, del constructor compartido.
+    final cond =
+        _condicionReclamables(ahoraEpoch: ahoraEpoch, userId: userId);
     final r = await d.query('ops_queue',
         columns: ['op_uuid'],
-        where: where.toString(),
-        whereArgs: args,
+        where: cond.where,
+        whereArgs: cond.args,
         limit: 1);
     return r.isNotEmpty;
   }
@@ -13688,14 +13713,11 @@ class LocalDb {
   Future<DateTime?> proximoVencimientoReintento(String? userId) async {
     final d = await db;
     final ahoraEpoch = DateTime.now().millisecondsSinceEpoch ~/ 1000;
-    final where = StringBuffer("estado IN ('pendiente','error')"
-        ' AND proximo_reintento IS NOT NULL AND '
-        "CAST(strftime('%s', proximo_reintento) AS INTEGER) > ?");
-    final args = <dynamic>[ahoraEpoch];
-    if (userId != null) {
-      where.write(' AND (user_id = ? OR user_id IS NULL)');
-      args.add(userId);
-    }
+    // A2-14·B: variante soloFuturas del constructor compartido.
+    final cond = _condicionReclamables(
+        ahoraEpoch: ahoraEpoch, userId: userId, soloFuturas: true);
+    final where = cond.where;
+    final args = cond.args;
     final r = await d.rawQuery(
         "SELECT MIN(CAST(strftime('%s', proximo_reintento) "
         'AS INTEGER)) AS m FROM ops_queue WHERE $where',
