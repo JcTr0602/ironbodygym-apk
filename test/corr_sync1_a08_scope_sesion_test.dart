@@ -353,7 +353,15 @@ void main() {
       expect(rama, contains('_sesionVencida()'));
       expect(rama, contains("codigo: 'sesion_invalida'"));
       expect(rama, contains("pierna: 'sesion'"));
-      expect(rama, contains('mensajeSesionInvalida'));
+      // 1.49 (A1-07·a): el veredicto con mensajeSesionInvalida
+      // vive ahora en el helper compartido
+      // _cerrarCorridaPorSesionMuerta (la rama lo invoca): el
+      // contrato se comprueba en la rama Y en el helper.
+      expect(rama, contains('_cerrarCorridaPorSesionMuerta'));
+      final iHelper = sync.indexOf('_cerrarCorridaPorSesionMuerta(');
+      final helper = sync.substring(iHelper, iHelper + 900);
+      expect(helper, contains('mensajeSesionInvalida'));
+      expect(helper, contains("codigo: 'sesion_invalida'"));
     });
   });
 }
