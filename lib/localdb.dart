@@ -13841,7 +13841,12 @@ class LocalDb {
   Future<String> bumpOp(String opUuid, Object error, {int? httpStatus}) async {
     final d = await db;
     final ec = clasificarError(error, httpStatus: httpStatus);
-    final rows = await d.query('ops_queue',
+    // 1.50 (A2-20·B): lectura + cálculo + UPDATE en UNA
+    // transacción y el incremento hecho por SQL
+    // (intentos = intentos + 1): un ciclo zombi y uno nuevo
+    // bumping la misma op ya no pierden un incremento.
+    return d.transaction((txn) async {
+    final rows = await txn.query('ops_queue',
         columns: ['intentos'], where: 'op_uuid=?', whereArgs: [opUuid]);
     final intentos =
         rows.isEmpty ? 0 : ((rows.first['intentos'] as int?) ?? 0) + 1;
@@ -13891,13 +13896,14 @@ class LocalDb {
     // la guarda, un ciclo zombi que perdió el lock podía
     // «re-fallar» una op que el dueño nuevo ya confirmó
     // 'aplicada' y devolverla a error/necesita_revision.
-    await d.rawUpdate(
-        'UPDATE ops_queue SET intentos=?, estado=?, error=?, '
+    await txn.rawUpdate(
+        'UPDATE ops_queue SET intentos=intentos+1, estado=?, error=?, '
         'codigo_error=?, proximo_reintento=?, '
         'resultado_servidor=NULL WHERE op_uuid=? '
         "AND estado IN ('pendiente', 'enviada', 'error')",
-        [intentos, estado, error.toString(), ec.codigo, proximo, opUuid]);
+        [estado, error.toString(), ec.codigo, proximo, opUuid]);
     return ec.codigo;
+    });
   }
 
   /// 1.24.1 (Argón G-10b): estado actual de una op de la cola
