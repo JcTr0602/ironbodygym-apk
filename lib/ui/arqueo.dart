@@ -788,8 +788,17 @@ class _DetalleArqueoScreenState extends State<DetalleArqueoScreen>
   /// confirmar mientras Jc estaba en otra app), la foto del
   /// sello se refresca igual que al terminar un ciclo.
   @override
+  /// DIN2-1-08 (1.49): la próxima carga viene de una
+  /// reanudación (volver de WhatsApp / del bloqueo): el
+  /// conteo tecleado se preserva, como ya hace la hoja
+  /// de mostrador (DIN-A-08); el Detalle no heredó la
+  /// cura y re-sembraba el esperado entero.
+  bool _preservarConteo = false;
+
+  @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed && mounted) {
+      _preservarConteo = true;
       // F2C-02 (1.48): al volver a primer plano se recalcula
       // el detalle ENTERO (_cup/_usd/_historial), no solo el
       // sello en-cola: la sync pudo confirmar en segundo
@@ -848,10 +857,17 @@ class _DetalleArqueoScreenState extends State<DetalleArqueoScreen>
             _moneda = 'USD';
           }
           if (_moneda == 'USD' && _usd <= 0) _moneda = 'CUP';
-          _entregadoCtrl.text = _esperado > 0
-              ? _esperado.toStringAsFixed(
-                  _esperado == _esperado.roundToDouble() ? 0 : 2)
-              : '';
+          if (_preservarConteo) {
+            // DIN2-1-08: lo tecleado manda en la recarga
+            // por reanudación; solo se siembra en carga
+            // inicial o tras liquidar/deshacer.
+            _preservarConteo = false;
+          } else {
+            _entregadoCtrl.text = _esperado > 0
+                ? _esperado.toStringAsFixed(
+                    _esperado == _esperado.roundToDouble() ? 0 : 2)
+                : '';
+          }
         });
       }
     } catch (e) {
