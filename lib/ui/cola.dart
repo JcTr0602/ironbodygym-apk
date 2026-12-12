@@ -5758,11 +5758,46 @@ class _DetalleSyncScreenState extends State<DetalleSyncScreen> {
   /// HH:mm, '—' si no hay fecha.
   /// Yunque B (YB-CLI-02): misma conversión a La Habana.
   String _fmtHoraCorta(String? iso) {
-    final d = parseFecha(iso);
-    if (d == null) return '—';
-    final h = d.isUtc ? aHabana(d) : d;
-    String p(int n) => n.toString().padLeft(2, '0');
-    return '${p(h.hour)}:${p(h.minute)}';
+    // A10-11·e: delega en horaCortaHabana (dd/MM HH:mm) y
+    // se queda con su HH:mm — antes reimplementaba la
+    // conversión a La Habana a mano.
+    final s = horaCortaHabana(parseFecha(iso));
+    return s == '—' ? s : s.substring(6);
+  }
+
+  /// Banner «sin cambios en el último chequeo» compartido
+  /// (A10-11·e): Subidos y Bajados pintaban la misma
+  /// carcasa con solo la primera frase distinta.
+  Widget _bannerLoteAnterior({
+    required String frase,
+    required String? tsChequeo,
+    required String? tsDetalle,
+  }) {
+    return Container(
+      margin: const EdgeInsets.only(
+          bottom: AppEspacio.md, top: AppEspacio.sm),
+      padding: const EdgeInsets.all(AppEspacio.md),
+      decoration: BoxDecoration(
+        color: AppColores.info.withValues(alpha: 0.12),
+        borderRadius: BorderRadius.circular(AppRadio.md),
+        border:
+            Border.all(color: AppColores.info.withValues(alpha: 0.4)),
+      ),
+      child: Row(
+        children: [
+          const Icon(Icons.info_rounded,
+              size: 20, color: AppColores.info),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              '$frase (${_fmtHoraCorta(tsChequeo)}). Mostrando datos '
+              'del lote anterior (${_fmtHoraCorta(tsDetalle)}).',
+              style: AppTexto.minuscula,
+            ),
+          ),
+        ],
+      ),
+    );
   }
 
   /// Motivo de rechazo legible para una op rechazada.
@@ -5836,32 +5871,11 @@ class _DetalleSyncScreenState extends State<DetalleSyncScreen> {
         }
         if (i == 1) {
           return mostrarBanner
-              ? Container(
-                  margin: const EdgeInsets.only(
-                      bottom: AppEspacio.md, top: AppEspacio.sm),
-                  padding: const EdgeInsets.all(AppEspacio.md),
-                  decoration: BoxDecoration(
-                    color: AppColores.info.withValues(alpha: 0.12),
-                    borderRadius: BorderRadius.circular(AppRadio.md),
-                    border: Border.all(
-                        color: AppColores.info.withValues(alpha: 0.4)),
-                  ),
-                  child: Row(
-                    children: [
-                      const Icon(Icons.info_rounded,
-                          size: 20, color: AppColores.info),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: Text(
-                          'Sin envíos en el último chequeo '
-                          '(${_fmtHoraCorta(_pushTs)}). Mostrando datos del lote '
-                          'anterior (${_fmtHoraCorta(_pushDetalleTs)}).',
-                          style: AppTexto.minuscula,
-                        ),
-                      ),
-                    ],
-                  ),
-                )
+              ? _bannerLoteAnterior(
+                  frase: 'Sin envíos en el último chequeo',
+                  tsChequeo: _pushTs,
+                  tsDetalle: _pushDetalleTs)
+
               : const SizedBox(height: 12);
         }
         return _tarjetaOp(_ops[i - 2]);
@@ -5928,32 +5942,11 @@ class _DetalleSyncScreenState extends State<DetalleSyncScreen> {
         }
         if (i == 1) {
           return mostrarBanner
-              ? Container(
-                  margin: const EdgeInsets.only(
-                      bottom: AppEspacio.md, top: AppEspacio.sm),
-                  padding: const EdgeInsets.all(AppEspacio.md),
-                  decoration: BoxDecoration(
-                    color: AppColores.info.withValues(alpha: 0.12),
-                    borderRadius: BorderRadius.circular(AppRadio.md),
-                    border: Border.all(
-                        color: AppColores.info.withValues(alpha: 0.4)),
-                  ),
-                  child: Row(
-                    children: [
-                      const Icon(Icons.info_rounded,
-                          size: 20, color: AppColores.info),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: Text(
-                          'Sin cambios en el último chequeo '
-                          '(${_fmtHoraCorta(_pullTs)}). Mostrando datos del lote '
-                          'anterior (${_fmtHoraCorta(_detalleTs)}).',
-                          style: AppTexto.minuscula,
-                        ),
-                      ),
-                    ],
-                  ),
-                )
+              ? _bannerLoteAnterior(
+                  frase: 'Sin cambios en el último chequeo',
+                  tsChequeo: _pullTs,
+                  tsDetalle: _detalleTs)
+
               : const SizedBox(height: 12);
         }
         final e = entradas[i - 2];
