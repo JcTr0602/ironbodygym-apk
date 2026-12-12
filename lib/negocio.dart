@@ -9915,7 +9915,11 @@ String fechaAltaCliente(Map<String, dynamic> c) {
   return fechaNegocioHabana('${c['fecha_inscripcion'] ?? ''}');
 }
 
-Future<int> nuevosEsteMes() async {
+/// 1.49 S-A3 (A3b-17): el conteo de altas del mes vive en un
+/// solo cuerpo — [nuevosEsteMes] e [inscripcionesMes] eran
+/// idénticos (mismo prefijo, mismos filtros, misma fuente
+/// canónica fechaAltaCliente).
+Future<int> _altasDelMes() async {
   final n = ahoraHabana();
   final pref = '${n.year.toString().padLeft(4, '0')}-'
       '${n.month.toString().padLeft(2, '0')}';
@@ -9929,6 +9933,8 @@ Future<int> nuevosEsteMes() async {
   }
   return c;
 }
+
+Future<int> nuevosEsteMes() => _altasDelMes();
 
 /// v1.0.15: clientes por vencer en 7 días.
 Future<List<Map<String, dynamic>>> porVencer7Dias() async {
@@ -10953,20 +10959,7 @@ Future<int> activosCount() async =>
     (await _activos()).where((c) => !esClienteDePrueba(c)).length;
 
 /// Inscripciones del mes calendario actual.
-Future<int> inscripcionesMes() async {
-  final n = ahoraHabana();
-  final pref = '${n.year.toString().padLeft(4, '0')}-'
-      '${n.month.toString().padLeft(2, '0')}';
-  var c = 0;
-  for (final cl in await LocalDb.instance.allMirror('clientes')) {
-    if (esClienteEliminado(cl)) continue; // v1.8.0: no es persona
-    // F1A-11: ni prueba, y el alta se cuenta desde la fuente
-    // canónica fechaAltaCliente (como nuevosEsteMes).
-    if (esClienteDePrueba(cl)) continue;
-    if (fechaAltaCliente(cl).startsWith(pref)) c++;
-  }
-  return c;
-}
+Future<int> inscripcionesMes() => _altasDelMes();
 
 /// Inscripciones del mes agrupadas por entrenador (v1.0.7).
 /// Devuelve lista de {nombre, cantidad}.
