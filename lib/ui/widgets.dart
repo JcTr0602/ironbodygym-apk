@@ -409,11 +409,16 @@ class _SyncBannerState extends State<SyncBanner>
         // 1.48 (F2S-08): el giro del banner respeta
         // «Reducir movimiento» (disableAnimationsOf),
         // como ya hacía el icono de cabecera.
-        if (enProgreso &&
-            !_giro.isAnimating &&
-            !MediaQuery.disableAnimationsOf(context)) {
+        // 1.50 (A7e-19): la parada ya no exige
+        // !enProgreso — activar «reducir movimiento» A
+        // MITAD de una sync también detiene el giro (antes
+        // la condición dejaba el ticker corriendo hasta
+        // que la sync terminara).
+        final reducirMovBanner = MediaQuery.disableAnimationsOf(context);
+        if (enProgreso && !_giro.isAnimating && !reducirMovBanner) {
           _giro.repeat();
-        } else if (!enProgreso && _giro.isAnimating) {
+        } else if ((!enProgreso || reducirMovBanner) &&
+            _giro.isAnimating) {
           _giro.stop();
         }
         final pct =
@@ -962,7 +967,11 @@ class _IconoSyncCabeceraState extends State<IconoSyncCabecera>
           s.phase == SyncPhase.photos;
       if (gira != _girando) {
         _girando = gira;
-        if (gira) {
+        // 1.50 (A7e-19): con «reducir movimiento» activo
+        // el giro NO arranca — antes el listener lo ponía
+        // a repetir y el ticker corría invisible (build
+        // omitía la rotación) quemando batería/CPU.
+        if (gira && !MediaQuery.disableAnimationsOf(context)) {
           _giro.repeat();
         } else {
           _giro.stop();
@@ -984,6 +993,13 @@ class _IconoSyncCabeceraState extends State<IconoSyncCabecera>
   @override
   Widget build(BuildContext context) {
     final reducido = MediaQuery.disableAnimationsOf(context);
+    // 1.50 (A7e-19): si «reducir movimiento» se activa con
+    // el giro ya en marcha (sin evento nuevo del motor que
+    // pase por el listener), el ticker se detiene aquí.
+    if (reducido && _giro.isAnimating) {
+      _giro.stop();
+      _giro.value = 0;
+    }
     return StreamBuilder<SyncStatus>(
       stream: widget.flujo ?? SyncEngine.instance.statusStream,
       initialData: widget.estadoInicial ?? SyncEngine.instance.currentStatus,

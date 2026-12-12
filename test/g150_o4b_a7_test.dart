@@ -9,10 +9,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ironbody_gym/localdb.dart';
 import 'package:ironbody_gym/main.dart' as app;
+import 'package:ironbody_gym/sync.dart';
 import 'package:ironbody_gym/ui/componentes.dart';
 import 'package:ironbody_gym/ui/home.dart';
 import 'package:ironbody_gym/ui/primitivas.dart';
 import 'package:ironbody_gym/ui/transversales.dart';
+import 'package:ironbody_gym/ui/widgets.dart';
 import 'package:path/path.dart' as p;
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
@@ -420,6 +422,35 @@ void main() {
       // El pulgar volvió a su posición inicial.
       expect(tester.getCenter(pulgar).dx,
           closeTo(dxInicial, 1.0));
+    });
+  });
+
+  group('A7e-19 · giro de sync con «reducir movimiento»', () {
+    testWidgets(
+        'IconoSyncCabecera no monta RotationTransition con '
+        'el movimiento reducido aunque la fase sea de subida',
+        (tester) async {
+      final flujo = StreamController<SyncStatus>();
+      addTearDown(flujo.close);
+      await tester.pumpWidget(MaterialApp(
+        home: MediaQuery(
+          data: const MediaQueryData(disableAnimations: true),
+          child: Scaffold(
+            body: IconoSyncCabecera(
+              onTap: () {},
+              flujo: flujo.stream,
+              estadoInicial:
+                  const SyncStatus(phase: SyncPhase.idle),
+            ),
+          ),
+        ),
+      ));
+      await tester.pump();
+      flujo.add(const SyncStatus(phase: SyncPhase.uploading));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(tester.takeException(), isNull);
+      expect(find.byType(RotationTransition), findsNothing);
     });
   });
 }
