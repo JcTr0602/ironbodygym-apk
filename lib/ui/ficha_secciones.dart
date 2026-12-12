@@ -1594,7 +1594,12 @@ class FilaTimelineFicha extends StatelessWidget {
     // la raíz de la divergencia de A6b-34). Las expresiones
     // son las de siempre, ítem a ítem.
     final menuComprobante = uuidComprobante.isNotEmpty;
-    final menuCorregir = e['tipo'] == 'pago' && esAdmin;
+    // 1.50 (A6b-34): «Corregir pago» exige la fila de pago,
+    // como «Conciliar» — sin ella el onSelected casteaba
+    // e['pago'] a ciegas y una entrada sin mapa tumbaba la
+    // ficha al tocar.
+    final menuCorregir =
+        e['tipo'] == 'pago' && pagoFila != null && esAdmin;
     final menuConciliar = e['tipo'] == 'pago' &&
         pagoFila != null &&
         '${pagoFila['metodo'] ?? ''}' == 'transferencia' &&
@@ -1677,8 +1682,9 @@ class FilaTimelineFicha extends StatelessWidget {
                               case 'comprobante':
                                 onVerComprobante(uuidComprobante);
                               case 'corregir':
-                                onCorregirPago(e['pago']
-                                    as Map<String, dynamic>);
+                                // 1.50 (A6b-34): la fila ya
+                                // validada, sin cast en vivo.
+                                onCorregirPago(pagoFila!);
                               case 'conciliar':
                                 onConciliar(pagoFila!);
                             }
