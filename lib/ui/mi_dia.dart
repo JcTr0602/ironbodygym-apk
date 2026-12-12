@@ -52,8 +52,15 @@ class MiDiaScreen extends StatefulWidget {
   State<MiDiaScreen> createState() => _MiDiaScreenState();
 }
 
-class _MiDiaScreenState extends State<MiDiaScreen> {
+class _MiDiaScreenState extends State<MiDiaScreen>
+    with WidgetsBindingObserver {
   bool _cargando = true;
+
+  // 1.50 (A7c-22): el día de La Habana con el que nació la
+  // foto actual — si la app cruza la medianoche con el
+  // proceso vivo, al volver a primer plano se recarga:
+  // antes «Hoy» seguía siendo ayer hasta un refresco manual.
+  String _diaFoto = '';
   // 1.49 (A7c-13): token de generación de carga — una
   // carga vieja y lenta NO puede sobrescribir el estado
   // de la nueva (ni sus listas, ni bajar _cargando, ni
@@ -98,10 +105,32 @@ class _MiDiaScreenState extends State<MiDiaScreen> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     final n = ahoraHabana();
     _mesAnio = n.year;
     _mesMes = n.month;
+    _diaFoto = _hoyCorto();
     _cargar();
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    // 1.50 (A7c-22): solo se recarga si el DÍA cambió —
+    // un resumed cualquiera no toca la vista.
+    if (state != AppLifecycleState.resumed) return;
+    final hoy = _hoyCorto();
+    if (hoy == _diaFoto) return;
+    _diaFoto = hoy;
+    final n = ahoraHabana();
+    _mesAnio = n.year;
+    _mesMes = n.month;
+    _reintentarModoActual();
   }
 
   /// v1.3.6 (Argón): telegramId del entrenador actual, o null si es el
