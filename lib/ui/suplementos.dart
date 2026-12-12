@@ -2428,7 +2428,7 @@ class _PulsoShimmer {
   }
 
   static void _tick() {
-    final t = DateTime.now().millisecondsSinceEpoch % 1800;
+    final t = DateTime.now().millisecondsSinceEpoch % 1800; // ironbody-allow:datetime-now fase visual del shimmer (animación), sin lógica ni payload
     final x = t < 900 ? t / 900 : (1800 - t) / 900;
     fase.value = 0.45 + 0.5 * x;
   }

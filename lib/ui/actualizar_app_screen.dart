@@ -1139,7 +1139,7 @@ class _ActualizarAppScreenState extends State<ActualizarAppScreen> {
         : FotoProgresoActualizacion.desde(
             estado: estado,
             estimador: _estimador,
-            ahora: DateTime.now(),
+            ahora: DateTime.now(), // ironbody-allow:datetime-now reloj del estimador de descarga: solo mide estancamiento/velocidad contra marcas del mismo reloj en sesión; no es lógica ni payload
             progresoAplicacion: _c.progresoAplicacionEnCurso,
           );
     // F2E-01 (resto): la cabecera se deriva de la fase —
