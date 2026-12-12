@@ -211,11 +211,19 @@ class _EstadoCuentaScreenState extends State<EstadoCuentaScreen> {
           significado: SignificadoChip.alerta);
       return;
     }
-    final ok = await launchUrl(
-      Uri.parse(
-          'https://wa.me/$tel?text=${Uri.encodeComponent(_texto)}'),
-      mode: LaunchMode.externalApplication,
-    );
+    // 1.50 (A6c-32): launchUrl puede LANZAR (sin WhatsApp
+    // instalado / plataforma), no solo devolver false — el
+    // try/catch que las pantallas hermanas ya llevan.
+    var ok = false;
+    try {
+      ok = await launchUrl(
+        Uri.parse(
+            'https://wa.me/$tel?text=${Uri.encodeComponent(_texto)}'),
+        mode: LaunchMode.externalApplication,
+      );
+    } catch (e) {
+      AppLog.error('estado_cuenta', 'abrir_whatsapp_fallo', d: '$e');
+    }
     if (!ok && mounted) {
       mostrarSnack(context, 'No se pudo abrir WhatsApp',
           significado: SignificadoChip.error);
@@ -290,8 +298,23 @@ class _EstadoCuentaScreenState extends State<EstadoCuentaScreen> {
                       texto: 'Copiar texto',
                       icono: Icons.copy_rounded,
                       onPressed: () async {
-                        await Clipboard.setData(
-                            ClipboardData(text: _texto));
+                        // 1.50 (A6c-32): el portapapeles
+                        // también puede lanzar; se avisa en
+                        // vez de morir en silencio.
+                        try {
+                          await Clipboard.setData(
+                              ClipboardData(text: _texto));
+                        } catch (e) {
+                          AppLog.error('estado_cuenta',
+                              'copiar_fallo',
+                              d: '$e');
+                          if (context.mounted) {
+                            mostrarSnack(context,
+                                'No se pudo copiar el texto',
+                                significado: SignificadoChip.error);
+                          }
+                          return;
+                        }
                         if (context.mounted) {
                           mostrarSnack(context,
                               'Estado de cuenta copiado',
