@@ -154,6 +154,28 @@ List<TurnoAuditado> auditarTurnosPersona({
       (id: u.id, nombre: u.nombre, activo: u.activo),
   ];
   final out = <TurnoAuditado>[];
+  // A10-05·b: índice fecha×franja construido UNA vez — antes
+  // cada día×franja reescaneaba aperturas y cierres enteros
+  // con toLowerCase() por fila. Una fila cae en cada cubo
+  // cuya marca contiene, como en el escaneo original.
+  Map<String, List<Map<String, dynamic>>> indexarTurnos(
+      List<Map<String, dynamic>> filas, String campoFecha) {
+    final idx = <String, List<Map<String, dynamic>>>{};
+    for (final f in filas) {
+      final turno = '${f['turno'] ?? ''}'.toLowerCase();
+      for (final marca in const ['ma', 'tarde']) {
+        if (turno.contains(marca)) {
+          idx
+              .putIfAbsent('${f[campoFecha] ?? ''}|$marca', () => [])
+              .add(f);
+        }
+      }
+    }
+    return idx;
+  }
+
+  final aperturasIdx = indexarTurnos(aperturas, 'fecha_turno');
+  final cierresIdx = indexarTurnos(cierres, 'fecha');
   // 1.28 (M4-A4/R1M4-A3): la iteración del período va en
   // UTC, como _diasDelPeriodo — con DateTime local + add de
   // 24 h, el día del cambio de hora de primavera quedaba
@@ -177,21 +199,14 @@ List<TurnoAuditado> auditarTurnosPersona({
       final eraSuyo = progId != null && progId == persona.id;
       // Aperturas de ESTA persona en la fecha/franja (la fila ya
       // declara su franja; la identidad manda, no la hora — P3).
+      final marca = franja == 'manana' ? 'ma' : 'tarde';
       final suyas = [
-        for (final a in aperturas)
-          if ('${a['fecha_turno'] ?? ''}' == fechaIso &&
-              '${a['turno'] ?? ''}'.toLowerCase().contains(
-                  franja == 'manana' ? 'ma' : 'tarde') &&
-              filaEsDePersona(a, persona))
-            a,
+        for (final a in aperturasIdx['$fechaIso|$marca'] ?? const [])
+          if (filaEsDePersona(a, persona)) a,
       ];
       final cierresSuyos = [
-        for (final c in cierres)
-          if ('${c['fecha'] ?? ''}' == fechaIso &&
-              '${c['turno'] ?? ''}'.toLowerCase().contains(
-                  franja == 'manana' ? 'ma' : 'tarde') &&
-              filaEsDePersona(c, persona))
-            c,
+        for (final c in cierresIdx['$fechaIso|$marca'] ?? const [])
+          if (filaEsDePersona(c, persona)) c,
       ];
       // 1.28 (M4-A4/M15): antes la franja sin ventana se
       // saltaba ANTES de mirar las aperturas — un turno REAL
