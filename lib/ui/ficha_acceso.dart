@@ -173,12 +173,20 @@ class _FichaAccesoScreenState extends State<FichaAccesoScreen> {
     } catch (e) {
       if (mounted && gen == _cargaGen) {
         setState(() => _cargando = false);
+        // 1.50 (A6b-22): el fallo se registra SIEMPRE y el
+        // aviso nombra la causa real — antes la rama de caché
+        // atribuía todo a «sin conexión» sin log, y un refresco
+        // fallido sobre datos ya cargados callaba del todo.
+        AppLog.error('ficha_acceso', 'cargar_fallo', d: '$e');
         if (_acceso == null) {
-          AppLog.error('ficha_acceso', 'cargar_fallo', d: '$e');
           mostrarSnack(context, 'Error al cargar la ficha: ${mensajeErrorAmable(e)}', significado: SignificadoChip.error);
         } else if (_desdeCache) {
           mostrarSnack(context,
-              'Sin conexión: se muestran los datos guardados del acceso.',
+              'No se pudo actualizar (${mensajeErrorAmable(e)}): se muestran los datos guardados del acceso.',
+              significado: SignificadoChip.alerta);
+        } else {
+          mostrarSnack(context,
+              'No se pudo actualizar el acceso (${mensajeErrorAmable(e)}): se muestran los datos de la última carga.',
               significado: SignificadoChip.alerta);
         }
       }
