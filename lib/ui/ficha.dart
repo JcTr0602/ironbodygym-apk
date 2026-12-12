@@ -3128,7 +3128,12 @@ class _FichaScreenState extends State<FichaScreen> {
   // de información va DESPLEGADO y ya no hay puerta que
   // resumir.
 
-  Future<void> _editar() async {
+  // 1.50 (A6a-18): editar entra en la guardia única de la
+  // ficha (P-GES-34), como el resto de acciones sensibles:
+  // el doble toque ya no apila dos diálogos de edición.
+  Future<void> _editar() => _conGuardaFicha(_editarFlujo);
+
+  Future<void> _editarFlujo() async {
     final c = _c;
     if (c == null) return;
     // 1.24 Bloque 3: editar la ficha cuelga de can_editar_fichas.
@@ -3302,7 +3307,12 @@ class _FichaScreenState extends State<FichaScreen> {
   /// y accesos tienen sus flujos dedicados y NO se duplican en este
   /// modal: desde aquí se enlaza a ellos. Encola la op NUEVA
   /// update_cliente_sensible (el servidor deberá validarla después).
-  Future<void> _editarSensible() async {
+  // 1.50 (A6a-18): también bajo la guardia única (toca
+  // pagado_hasta: un doble toque duplicaría la op sensible).
+  Future<void> _editarSensible() =>
+      _conGuardaFicha(_editarSensibleFlujo);
+
+  Future<void> _editarSensibleFlujo() async {
     final c = _c;
     if (c == null || !AuthService().isOwner) return;
     DateTime? pagadoHasta;
@@ -3483,7 +3493,10 @@ class _FichaScreenState extends State<FichaScreen> {
     SyncEngine.instance.push();
   }
 
-  Future<void> _editarNotas() async {
+  // 1.50 (A6a-18): también bajo la guardia única.
+  Future<void> _editarNotas() => _conGuardaFicha(_editarNotasFlujo);
+
+  Future<void> _editarNotasFlujo() async {
     final c = _c;
     if (c == null) return;
     // 1.24 Bloque 3: las notas viajan como editar_cliente.
@@ -6619,7 +6632,12 @@ class _FichaScreenState extends State<FichaScreen> {
   /// transferencia desde el historial (el diálogo y la
   /// recarga viven en la ficha; la fila del historial es
   /// una vista tonta que solo invoca el callback).
-  Future<void> _conciliarDesdeHistorial(
+  // 1.50 (A6a-18): también bajo la guardia única — el doble
+  // toque ya no abre dos diálogos de conciliación.
+  Future<void> _conciliarDesdeHistorial(Map<String, dynamic> pago) =>
+      _conGuardaFicha(() => _conciliarDesdeHistorialFlujo(pago));
+
+  Future<void> _conciliarDesdeHistorialFlujo(
       Map<String, dynamic> pago) async {
     final okConc = await mostrarDialogoConciliar(
       context,
