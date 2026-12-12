@@ -651,8 +651,7 @@ class _SyncBannerState extends State<SyncBanner>
                                 subtitulo ?? '',
                                 key: ValueKey<String>(subtitulo ?? ''),
                                 style: AppTexto.metadato.copyWith(
-                                    color:
-                                        AppColores.textoSecundario(context)),
+                                    color: AppColores.textoSecundario(context)),
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                               ),
@@ -689,8 +688,8 @@ class _SyncBannerState extends State<SyncBanner>
                   ],
                   if (_expandidoPendientes && s.pending > 0)
                     FutureBuilder<Map<String, int>>(
-                      future: _futuroPendientes ??
-                          LocalDb.instance.pendingByType(),
+                      future:
+                          _futuroPendientes ?? LocalDb.instance.pendingByType(),
                       builder: (c2, s2) {
                         final det = (s2.data ?? {})
                             .entries
@@ -867,9 +866,38 @@ FotoEstadoSync fotoEstadoDeSyncStatus(SyncStatus s) => (
 /// gira mientras sincroniza y enseña la cifra de
 /// pendientes como insignia. El toque abre el detalle
 /// (el mismo destino que tenía la píldora).
+///
+/// 1.49.1 (campo de Jc, 2026-12-12): la PALABRA del
+/// estado YA NO va escrita junto al icono en la fila.
+/// P-GES-12 (1.48) la añadió ahí y su forma larga
+/// («Falló la sincronización», ~118 dp a 11 sp) era un
+/// coste rígido que la fila pagaba con su único
+/// elemento flexible — la zona de identidad —: con el
+/// aviso persistido, el avatar/menú colapsaba a ancho
+/// cero y desaparecía de la portada del dueño (la
+/// misma clase de pérdida que F2S-18 causó con el
+/// botón de actividad). La palabra vive ahora en
+/// [BandaSyncCabecera], bajo la cabecera y solo en los
+/// estados persistentes; la frase completa sigue en el
+/// tooltip de este botón (su etiqueta semántica). El
+/// estado se sigue diciendo UNA sola vez: icono aquí,
+/// palabra en la banda, detalle a un toque.
 class IconoSyncCabecera extends StatefulWidget {
   final VoidCallback onTap;
-  const IconoSyncCabecera({super.key, required this.onTap});
+
+  /// Fuente del estado. Por defecto, la del motor
+  /// ([SyncEngine]). Inyectable en tests, como la de
+  /// PieVersionVisible: el singleton no se puede
+  /// re-sembrar por test.
+  final Stream<SyncStatus>? flujo;
+
+  /// Estado inicial del StreamBuilder. Por defecto, el
+  /// último estado real del motor. Inyectable en tests
+  /// junto a [flujo].
+  final SyncStatus? estadoInicial;
+
+  const IconoSyncCabecera(
+      {super.key, required this.onTap, this.flujo, this.estadoInicial});
 
   @override
   State<IconoSyncCabecera> createState() => _IconoSyncCabeceraState();
@@ -915,8 +943,9 @@ class _IconoSyncCabeceraState extends State<IconoSyncCabecera>
     _ticFrescura = Timer.periodic(const Duration(minutes: 1), (_) {
       if (mounted) setState(() {});
     });
-    _pendientesVistos = SyncEngine.instance.currentStatus.pending;
-    _sub = SyncEngine.instance.statusStream.listen((s) {
+    _pendientesVistos =
+        (widget.estadoInicial ?? SyncEngine.instance.currentStatus).pending;
+    _sub = (widget.flujo ?? SyncEngine.instance.statusStream).listen((s) {
       if (!mounted) return;
       // E3 (C9-01): con el movimiento reducido (ajuste de
       // la app o del sistema, ya fusionados en el
@@ -956,8 +985,8 @@ class _IconoSyncCabeceraState extends State<IconoSyncCabecera>
   Widget build(BuildContext context) {
     final reducido = MediaQuery.disableAnimationsOf(context);
     return StreamBuilder<SyncStatus>(
-      stream: SyncEngine.instance.statusStream,
-      initialData: SyncEngine.instance.currentStatus,
+      stream: widget.flujo ?? SyncEngine.instance.statusStream,
+      initialData: widget.estadoInicial ?? SyncEngine.instance.currentStatus,
       builder: (ctx, snap) {
         final e = estadoSyncCabecera(snap.data!, ahora: ahoraHabana());
         // Solo gira el GLIFO de sincronizar (no el botón
@@ -981,34 +1010,117 @@ class _IconoSyncCabeceraState extends State<IconoSyncCabecera>
             child: icono,
           );
         }
-        final boton = IconButton(
+        // 1.49.1: SOLO el botón. La palabra del estado
+        // salió de la fila (ver la nota de la clase):
+        // vive en BandaSyncCabecera en los estados
+        // persistentes y en el tooltip de este botón
+        // (e.texto, la frase completa) en todos.
+        return IconButton(
           tooltip: e.texto,
           icon: icono,
           onPressed: widget.onTap,
         );
-        // P-GES-12 (1.48, B11-P20): la PALABRA del estado
-        // va visible junto al icono (del mapeo canónico),
-        // no solo en el tooltip: el color solo no dice
-        // qué pasa a quien no distingue el glifo.
-        final palabra =
-            mapearEstadoSync(fotoEstadoDeSyncStatus(snap.data!)).palabra;
-        final conPalabra = Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            boton,
-            Text(palabra,
-                style: AppTexto.minuscula
-                    .copyWith(color: e.color, fontWeight: FontWeight.w700)),
-          ],
-        );
-        // E3 (C9-01): sin movimiento, sin ScaleTransition
-        // — el botón se pinta tal cual (la escala vive
-        // ahora sobre el glifo, ver arriba).
-        return conPalabra;
       },
     );
   }
 }
+
+/// 1.49.1 (campo de Jc, 2026-12-12): ¿la palabra del
+/// estado merece banda visible bajo la cabecera? SOLO
+/// los estados PERSISTENTES — los que no se resuelven
+/// solos o exigen reinterpretar la pantalla: el error
+/// vivo, el aviso persistido, la falta de conexión, el
+/// trabajo fallido por atender y el «sin verificar».
+/// Los transitorios automáticos (sincronizando, por
+/// subir, hay novedades) y el «al día» se dicen con el
+/// icono (giro, pulso, insignia, glifo) y con la frase
+/// completa del tooltip: enseñarlos en banda haría
+/// subir y bajar todo el contenido en cada guardado
+/// (al día → por subir → sincronizando → al día).
+/// PURO.
+bool bandaSyncVisible(EstadoSyncCanonico estado) {
+  switch (estado) {
+    case EstadoSyncCanonico.errorVivo:
+    case EstadoSyncCanonico.avisoPersistido:
+    case EstadoSyncCanonico.sinConexion:
+    case EstadoSyncCanonico.fueraColaFallos:
+    case EstadoSyncCanonico.sinVerificar:
+      return true;
+    case EstadoSyncCanonico.enCurso:
+    case EstadoSyncCanonico.porSubir:
+    case EstadoSyncCanonico.novedades:
+    case EstadoSyncCanonico.fueraColaSinLeer:
+    case EstadoSyncCanonico.alDia:
+      return false;
+  }
+}
+
+/// La banda de la palabra de sync bajo la cabecera del
+/// marco (1.49.1): una franja fina a lo ancho con el
+/// icono y la PALABRA canónica completa, visible solo
+/// en los estados de [bandaSyncVisible] y con altura
+/// cero en el resto (nada reservado). Es PRESENTACIÓN:
+/// no recibe gestos (el toque del estado es el icono
+/// de la cabecera, 48 dp) y va excluida de la semántica
+/// — el estado se anuncia una sola vez, en la etiqueta
+/// del botón. Deriva del MISMO stream y del MISMO
+/// mapeo que [IconoSyncCabecera]: una sola fuente.
+class BandaSyncCabecera extends StatelessWidget {
+  /// Fuente del estado (por defecto, la del motor).
+  /// Inyectable en tests, como la de [IconoSyncCabecera].
+  final Stream<SyncStatus>? flujo;
+
+  /// Estado inicial (por defecto, el del motor).
+  final SyncStatus? estadoInicial;
+
+  const BandaSyncCabecera({super.key, this.flujo, this.estadoInicial});
+
+  @override
+  Widget build(BuildContext context) {
+    return StreamBuilder<SyncStatus>(
+      stream: flujo ?? SyncEngine.instance.statusStream,
+      initialData: estadoInicial ?? SyncEngine.instance.currentStatus,
+      builder: (ctx, snap) {
+        final s = snap.data!;
+        final r = mapearEstadoSync(fotoEstadoDeSyncStatus(s));
+        final e = estadoSyncCabecera(s, ahora: ahoraHabana());
+        final visible = bandaSyncVisible(r.estado);
+        final colorTexto = _colorTextoSyncPill(ctx, e.color);
+        return ExcludeSemantics(
+          child: AnimatedSize(
+            duration: AppMovimiento.resuelta(context, AppMovimiento.media),
+            curve: AppMovimiento.curvaSuave,
+            alignment: Alignment.topCenter,
+            child: visible
+                ? Container(
+                    key: const ValueKey('banda-sync'),
+                    width: double.infinity,
+                    color: e.color.withValues(alpha: 0.14),
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: AppEspacio.md, vertical: AppEspacio.xs + 2),
+                    child: Row(
+                      children: [
+                        Icon(e.icono, size: 16, color: colorTexto),
+                        const SizedBox(width: AppEspacio.sm),
+                        Expanded(
+                          child: Text(
+                            r.palabra,
+                            maxLines: 2,
+                            style: AppTexto.minuscula.copyWith(
+                                color: colorTexto, fontWeight: FontWeight.w700),
+                          ),
+                        ),
+                      ],
+                    ),
+                  )
+                : const SizedBox.shrink(key: ValueKey('banda-sync-oculta')),
+          ),
+        );
+      },
+    );
+  }
+}
+
 /// 1.48 (F2S-02): el rol de TEXTO que corresponde a un
 /// color de estado de sync al pintarse sobre su tinte —
 /// el brillante es gráfico (icono/punto/borde); el texto
