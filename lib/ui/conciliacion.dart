@@ -73,6 +73,11 @@ Future<bool> mostrarDialogoConciliar(
 Future<void> verComprobanteTransferencia(
     BuildContext context, String uuid) async {
   File? local;
+  // DIN2-3-25 (1.49): cada ruta se intenta en SU try — un
+  // solo try/catch envolvía la ruta exacta y el bucle de
+  // rutas deterministas, y si obtener(exacta) lanzaba, el
+  // bucle nunca corría: el comprobante existía en otra
+  // ruta y el dueño no podía verlo.
   try {
     final fila = await ComprobantesService.instance.filaDe(uuid);
     final ruta = fila?['ruta_local'] as String?;
@@ -83,13 +88,23 @@ Future<void> verComprobanteTransferencia(
     if (local == null) {
       final exacta = fila?['storage_path'] as String?;
       if (exacta != null && exacta.isNotEmpty) {
-        local = await FotoCache.instance.obtener(exacta);
+        try {
+          local = await FotoCache.instance.obtener(exacta);
+        } catch (e) {
+          AppLog.error('conciliacion', 'comprobante_fallo',
+              d: 'ruta exacta: $e');
+        }
       }
     }
     if (local == null) {
       for (final ext in ['webp', 'jpg']) {
-        local = await FotoCache.instance
-            .obtener(rutaStorageComprobante(uuid, ext));
+        try {
+          local = await FotoCache.instance
+              .obtener(rutaStorageComprobante(uuid, ext));
+        } catch (e) {
+          AppLog.error('conciliacion', 'comprobante_fallo',
+              d: 'ruta $ext: $e');
+        }
         if (local != null) break;
       }
     }
