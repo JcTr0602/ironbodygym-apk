@@ -878,7 +878,38 @@ class TarjetaIncidenciasFicha extends StatefulWidget {
 class _TarjetaIncidenciasFichaState
     extends State<TarjetaIncidenciasFicha> {
   /// 1.36 H-B1 (136-476): filas de incidencia expandidas.
-  final Set<int> _expandidas = {};
+  /// 1.50 (A6a-32): la expansión se clavea por ID de incidencia
+  /// y se respalda en PageStorage (como _TarjetaPlegableFicha):
+  /// al reciclarse la fila en el ListView, la incidencia ya no
+  /// se colapsa sola.
+  final Set<String> _expandidas = {};
+  bool _expandidasRestauradas = false;
+
+  String _claveIncidencia(Map<String, dynamic> inc, int k) =>
+      '${inc['id'] ?? 'idx$k'}';
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (!_expandidasRestauradas) {
+      _expandidasRestauradas = true;
+      final v = PageStorage.of(context)
+          .readState(context, identifier: 'tarjeta-incidencias-ficha');
+      if (v is List) {
+        _expandidas.addAll(v.map((e) => '$e'));
+      }
+    }
+  }
+
+  void _alternarIncidencia(String clave) {
+    setState(() {
+      if (!_expandidas.remove(clave)) {
+        _expandidas.add(clave);
+      }
+    });
+    PageStorage.of(context).writeState(context, _expandidas.toList(),
+        identifier: 'tarjeta-incidencias-ficha');
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -896,11 +927,8 @@ class _TarjetaIncidenciasFichaState
               // 1.36 H-B1 (136-476): la fila se toca y
               // EXPANDE — el texto completo se lee, no
               // queda cortado a 2 líneas.
-              onTap: () => setState(() {
-                if (!_expandidas.remove(k)) {
-                  _expandidas.add(k);
-                }
-              }),
+              onTap: () =>
+                  _alternarIncidencia(_claveIncidencia(incidencias[k], k)),
               leading: Icon(
                 incidencias[k]['visibilidad'] == 'privada'
                     ? Icons.lock_rounded
@@ -911,8 +939,12 @@ class _TarjetaIncidenciasFichaState
               title: Text(
                   '${incidencias[k]['descripcion'] ?? ''}',
                   style: AppTexto.cuerpo,
-                  maxLines: _expandidas.contains(k) ? null : 2,
-                  overflow: _expandidas.contains(k)
+                  maxLines: _expandidas
+                          .contains(_claveIncidencia(incidencias[k], k))
+                      ? null
+                      : 2,
+                  overflow: _expandidas
+                          .contains(_claveIncidencia(incidencias[k], k))
                       ? TextOverflow.visible
                       : TextOverflow.ellipsis),
               // 1.48 (F2A-03): la visibilidad se dice en
@@ -920,7 +952,7 @@ class _TarjetaIncidenciasFichaState
               // y la fila enseña que se puede expandir
               // (015-01).
               trailing: Icon(
-                _expandidas.contains(k)
+                _expandidas.contains(_claveIncidencia(incidencias[k], k))
                     ? Icons.expand_less_rounded
                     : Icons.expand_more_rounded,
                 size: 20,
