@@ -427,6 +427,24 @@ class ActualizadorControlador {
     return almacen.reconciliar(estado);
   }
 
+  /// A4A-10 (1.49): el chequeo «archivo íntegro» en un
+  /// solo sitio — existe + tamaño exacto y, solo si
+  /// [shaEsperado] no es null, SHA-256. Con null se
+  /// reproduce el criterio de solo-tamaño de siempre.
+  Future<bool> _archivoIntegro(
+      File archivo, int tamanoEsperado, String? shaEsperado) async {
+    try {
+      if (tamanoEsperado <= 0) return false;
+      if (!await archivo.exists()) return false;
+      if (await archivo.length() != tamanoEsperado) return false;
+      if (shaEsperado == null) return true;
+      final digest = await sha256DeArchivoEnIsolate(archivo.path);
+      return digest == shaEsperado.toLowerCase();
+    } catch (_) {
+      return false;
+    }
+  }
+
   /// 1.47 (G147-05 · F-27): ¿el parche PROMOVIDO sigue
   /// siendo exactamente el que el estado declara?
   /// Tamaño + SHA-256 contra la huella PERSISTIDA en
@@ -435,22 +453,10 @@ class ActualizadorControlador {
   /// = no íntegro.
   Future<bool> _parchePromovidoIntegro(
       AlmacenActualizacion almacen, EstadoDescarga estado) async {
-    try {
-      final esperado = estado.parcheSha256;
-      if (esperado == null || estado.parcheSizeBytes <= 0) {
-        return false;
-      }
-      if (!await almacen.parcheCompleto.exists()) return false;
-      if (await almacen.parcheCompleto.length() !=
-          estado.parcheSizeBytes) {
-        return false;
-      }
-      final digest =
-          await sha256DeArchivoEnIsolate(almacen.parcheCompleto.path);
-      return digest == esperado.toLowerCase();
-    } catch (_) {
-      return false;
-    }
+    final esperado = estado.parcheSha256;
+    if (esperado == null) return false;
+    return _archivoIntegro(
+        almacen.parcheCompleto, estado.parcheSizeBytes, esperado);
   }
 
   /// DELTA: si el tramo del estado ya no describe al
@@ -553,16 +559,8 @@ class ActualizadorControlador {
   /// completarse la descarga; aquí basta tamaño +
   /// presencia para decidir la vuelta a `parcheListo`.)
   Future<bool> _parcheIntegro(
-      AlmacenActualizacion almacen, EstadoDescarga estado) async {
-    try {
-      if (estado.parcheSizeBytes <= 0) return false;
-      if (!await almacen.parcheCompleto.exists()) return false;
-      return await almacen.parcheCompleto.length() ==
-          estado.parcheSizeBytes;
-    } catch (_) {
-      return false;
-    }
-  }
+          AlmacenActualizacion almacen, EstadoDescarga estado) =>
+      _archivoIntegro(almacen.parcheCompleto, estado.parcheSizeBytes, null);
 
   /// Descarga o reanuda la release de la oferta vigente.
   /// Decide la vía (DELTA §2.2) salvo que la pantalla
@@ -1585,19 +1583,8 @@ class ActualizadorControlador {
   /// verificación completa (P-09). Un archivo ausente,
   /// ilegible o distinto = no íntegro.
   Future<bool> _definitivoIntegro(
-      AlmacenActualizacion almacen, OfertaActualizacion oferta) async {
-    try {
-      final definitivo = almacen.definitivo;
-      if (!await definitivo.exists()) return false;
-      if (await definitivo.length() != oferta.tamanoBytes) {
-        return false;
-      }
-      final digest = await sha256DeArchivoEnIsolate(definitivo.path);
-      return digest == oferta.sha256.toLowerCase();
-    } catch (_) {
-      return false;
-    }
-  }
+          AlmacenActualizacion almacen, OfertaActualizacion oferta) =>
+      _archivoIntegro(almacen.definitivo, oferta.tamanoBytes, oferta.sha256);
 
   /// Abre los ajustes del permiso de instalar (cuando
   /// instalar() devolvió sinPermiso).
