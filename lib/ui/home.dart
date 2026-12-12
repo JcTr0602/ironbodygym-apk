@@ -3046,10 +3046,15 @@ class _HomeScreenState extends State<HomeScreen>
   /// DialogoApp aporta el único (la lección de
   /// CAMPO-G15).
   Future<void> _mostrarDatosTransferir() async {
-    // B6: lectura fresca al abrir, no la de la carga.
-    await _leerDatosTransferencia();
-    if (!mounted) return;
-    showDialog<void>(
+    // 1.50 (A7a-20): candado antes del await de la lectura —
+    // un doble toque no apila dos diálogos.
+    if (_datosTransferirEnCurso) return;
+    _datosTransferirEnCurso = true;
+    try {
+      // B6: lectura fresca al abrir, no la de la carga.
+      await _leerDatosTransferencia();
+      if (!mounted) return;
+      showDialog<void>(
       context: context,
       builder: (ctx) => DialogoApp(
         titulo: 'Datos para transferir',
@@ -3082,8 +3087,11 @@ class _HomeScreenState extends State<HomeScreen>
             child: const Text('Cerrar'),
           ),
         ],
-      ),
-    );
+        ),
+      );
+    } finally {
+      _datosTransferirEnCurso = false;
+    }
   }
 
   /// Campo 1.35 (2026-11-17): la frescura cierra la
@@ -3298,10 +3306,16 @@ class _HomeScreenState extends State<HomeScreen>
           esDueno: esDueno,
           onCobrar: () => _ir(const PagoScreen()),
           onServicio: () async {
-            if (await permisoOperativoOkConRefresco(
-                context,
-                () => PermisosEntrenador().canVenderSuplementos,
-                'vender servicios')) {
+            // 1.50 (A7a-20): candado antes del await del
+            // permiso y mounted antes de navegar.
+            if (_servicioEnCurso) return;
+            _servicioEnCurso = true;
+            try {
+              if (await permisoOperativoOkConRefresco(
+                  context,
+                  () => PermisosEntrenador().canVenderSuplementos,
+                  'vender servicios')) {
+                if (!mounted) return;
               // 1.33 (decisión de Jc): el Dock es de
               // ACCIONES — «Servicio» abre DIRECTO la
               // pantalla de vender (Servicios nace en su
@@ -3313,15 +3327,27 @@ class _HomeScreenState extends State<HomeScreen>
               // Inventario · Análisis · Suplementos) sigue
               // viviendo en la pestaña, intacto.
               _ir(const ServiciosScreen());
+              }
+            } finally {
+              _servicioEnCurso = false;
             }
           },
           onPase: () => _ir(const PagoDiarioScreen()),
           onInscribir: () async {
-            if (await permisoOperativoOkConRefresco(
-                context,
-                () => PermisosEntrenador().canInscribirClientes,
-                'inscribir clientes')) {
-              _ir(const InscribirScreen());
+            // 1.50 (A7a-20): ídem — candado antes del await
+            // y mounted antes de navegar.
+            if (_inscribirEnCurso) return;
+            _inscribirEnCurso = true;
+            try {
+              if (await permisoOperativoOkConRefresco(
+                  context,
+                  () => PermisosEntrenador().canInscribirClientes,
+                  'inscribir clientes')) {
+                if (!mounted) return;
+                _ir(const InscribirScreen());
+              }
+            } finally {
+              _inscribirEnCurso = false;
             }
           },
           onSuplemento:
@@ -4528,6 +4554,15 @@ class _HomeScreenState extends State<HomeScreen>
       })> _recogidasPanel = const [];
   int _recogidasGen = 0;
   bool _recogidaPanelEnCurso = false;
+
+  // 1.50 (A7a-20): candados de reentrada de las puertas del
+  // Dock y del diálogo de datos para transferir — la bandera
+  // se pone ANTES del await de permiso/lectura (el patrón de
+  // _registrarRecogidaPanel), para que un doble toque no
+  // apile dos pantallas ni dos diálogos.
+  bool _servicioEnCurso = false;
+  bool _inscribirEnCurso = false;
+  bool _datosTransferirEnCurso = false;
 
   /// 1.48 (F3H-03): la franja de recogidas nace colapsada;
   /// el detalle por entrenador vive en el desplegado.
