@@ -161,4 +161,34 @@ void main() {
       expect(find.text('Nada por aquí'), findsOneWidget);
     });
   });
+
+  group('A7d-21 · _lanzar atrapa el fallo de la acción', () {
+    testWidgets(
+        'una acción que lanza no escapa como error no '
+        'controlado y el botón se rehabilita', (tester) async {
+      var intentos = 0;
+      await tester.pumpWidget(MaterialApp(
+        home: Scaffold(
+          body: BotonPrimario(
+            texto: 'Cobrar',
+            accion: () async {
+              intentos++;
+              throw StateError('fallo de la acción');
+            },
+          ),
+        ),
+      ));
+      await tester.tap(find.text('Cobrar'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(tester.takeException(), isNull);
+      expect(intentos, 1);
+      // El botón volvió a habilitarse: un segundo toque
+      // vuelve a lanzar la acción.
+      await tester.tap(find.text('Cobrar'));
+      await tester.pump();
+      expect(intentos, 2);
+      expect(tester.takeException(), isNull);
+    });
+  });
 }

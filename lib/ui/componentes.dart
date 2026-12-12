@@ -11,6 +11,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../app_log.dart';
 import '../cliente_protegido.dart';
 import '../fotos.dart';
 import '../sync.dart';
@@ -129,6 +130,14 @@ mixin _LanzadorBotonState<T extends StatefulWidget> on State<T> {
     setState(() => _enCurso = true);
     try {
       await _accionDelBoton();
+    } catch (e) {
+      // 1.50 (A7d-21): la acción que lanza ya no escapa
+      // como error asíncrono NO controlado (nadie lo veía:
+      // ni el usuario ni la bitácora). Se registra aquí,
+      // en la guarda común de los botones — sin snack
+      // genérico: cada acción que sabe decir su fallo ya
+      // lo dice ella, y un aviso duplicado taparía el suyo.
+      AppLog.error('ui', 'boton_accion_fallo', d: '$T: $e');
     } finally {
       if (mounted) setState(() => _enCurso = false);
     }
