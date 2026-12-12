@@ -178,10 +178,14 @@ class _VentaSuplementoInscripcionScreenState
         setState(() {
           // Yunque 3 (K6-3): lector tolerante de flags A2-D2.
           _promoActiva = flagAjusteTolerante(aj['promo_suplementos']);
-          _mensualEfectivo =
-              montoAjusteTolerante(aj['mensualidad']) ?? 2000;
+          // 1.49 DIN2-4-09 (a): sin literal de reserva — si la
+          // clave falta en ajustes, la mensualidad queda null y
+          // la pantalla lo dice (el servidor calcula el precio
+          // de inscripción); antes pintaba 2000/2500 inventados
+          // y el asiento podía diferir de lo mostrado.
+          _mensualEfectivo = montoAjusteTolerante(aj['mensualidad']);
           _mensualTransferencia =
-              montoAjusteTolerante(aj['transferencia']) ?? 2500;
+              montoAjusteTolerante(aj['transferencia']);
         });
       }
     });
