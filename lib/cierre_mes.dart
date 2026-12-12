@@ -241,6 +241,11 @@ Future<EstadoCierreMes> evaluarCierreMes(String pref) async {
     var telefonosVerificables = true;
     try {
       final evaluados = await evaluarTelefonosSync();
+      // DIN2-3-11 (1.49): lista VACÍA no es «nadie
+      // atrasado»: es «no se pudo comprobar a nadie» —
+      // con cero teléfonos evaluados el paso quedaba
+      // verificado sin haber mirado un solo teléfono.
+      if (evaluados.isEmpty) telefonosVerificables = false;
       for (final t in evaluados) {
         if (t.estado == EstadoSyncTelefono.atrasado) atrasados++;
         if (t.enTurno && t.estado == EstadoSyncTelefono.sinRegistro) {
