@@ -457,11 +457,14 @@ bool esPagoValidoRiesgo(Map<String, dynamic> p) {
 
 /// Días CALENDARIO de La Habana entre dos instantes (no 24 h
 /// flotantes): se comparan las fechas habaneras.
+/// 1.50 (A3b-24): las medianoches se construyen en UTC — con
+/// medianoches LOCALES, el día DST de 23 h truncaba el
+/// difference().inDays y el conteo salía un día corto.
 int diasCalendarioHabana(DateTime desde, DateTime hasta) {
   final a = aHabana(desde);
   final b = aHabana(hasta);
-  final da = DateTime(a.year, a.month, a.day);
-  final db = DateTime(b.year, b.month, b.day);
+  final da = DateTime.utc(a.year, a.month, a.day);
+  final db = DateTime.utc(b.year, b.month, b.day);
   return db.difference(da).inDays;
 }
 
@@ -561,11 +564,17 @@ String consecuenciaMetodoCobro(String metodo) {
   final actual = parseFechaTolerante(solicitud['pagado_hasta']);
   int? dias;
   if (desde != null && hasta != null) {
-    dias = diasCalendarioHabana(desde, hasta) + 1;
-    if (dias < 0) dias = 0;
+    // 1.50 (A3b-24): un rango INVERTIDO devuelve null (dato
+    // ausente), no un 0 recortado indistinguible del 0
+    // legítimo.
+    final dc = diasCalendarioHabana(desde, hasta);
+    if (dc >= 0) dias = dc + 1;
   }
+  // 1.50 (A3b-24): la resultante suma días de CALENDARIO
+  // (componentes), no un Duration de 24 h que el DST desplaza.
   final resultante = (actual != null && dias != null)
-      ? actual.add(Duration(days: dias))
+      ? DateTime(actual.year, actual.month, actual.day + dias,
+          actual.hour, actual.minute, actual.second)
       : null;
   return (
     desde: desde,
