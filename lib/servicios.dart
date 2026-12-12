@@ -332,6 +332,30 @@ int? parseIdClienteServicio(dynamic crudo) {
   return parseIdToleranteEst(crudo);
 }
 
+/// 1.50 A8a-14: lecturas tolerantes de filas espejo. Una fila
+/// con id/monto/cantidad stringificados («12», «350.5») se
+/// parsea en vez de tumbar historial, nómina, cuadre o ranking
+/// con un TypeError; el camino feliz (num nativo) no cambia.
+int enteroToleranteServicio(dynamic v, [int defecto = 0]) {
+  if (v is num) return v.toInt();
+  if (v is String) return int.tryParse(v.trim()) ?? defecto;
+  return defecto;
+}
+
+int? enteroToleranteONullServicio(dynamic v) {
+  if (v == null) return null;
+  if (v is num) return v.toInt();
+  if (v is String) return int.tryParse(v.trim());
+  return null;
+}
+
+double montoToleranteServicio(dynamic v, [double defecto = 0]) =>
+    NominaCalc.montoTolerante(v) ?? defecto;
+
+/// 1.50 A8a-14: texto o null — un valor no textual en una
+/// columna de texto ya no revienta el cast.
+String? textoONullServicio(dynamic v) => v is String ? v : null;
+
 String nombreClienteVentaServicio(Map<String, dynamic> v) {
   final propio = '${v['cliente_nombre'] ?? ''}'.trim();
   if (propio.isNotEmpty) return propio;
@@ -389,7 +413,7 @@ List<Map<String, dynamic>> entradasHistorialServicios({
 }) {
   final entradas = <Map<String, dynamic>>[];
   for (final v in ventas) {
-    final id = (v['id'] as num?)?.toInt() ?? 0;
+    final id = enteroToleranteServicio(v['id']);
     final protegida = clientesProtegidosIds
         .contains(parseIdClienteServicio(v['cliente_id']));
     entradas.add({
@@ -398,7 +422,7 @@ List<Map<String, dynamic>> entradasHistorialServicios({
       'fecha': '${v['fecha'] ?? ''}',
       'hora': '${v['hora'] ?? ''}',
       'tipo': '${v['tipo'] ?? ''}',
-      'cantidad': (v['cantidad'] as num?)?.toInt() ?? 1,
+      'cantidad': enteroToleranteServicio(v['cantidad'], 1),
       'cliente': protegida
           ? 'Cliente protegido 🔒'
           : nombreClienteVentaServicio(v),
@@ -408,15 +432,15 @@ List<Map<String, dynamic>> entradasHistorialServicios({
       'registradoPor': '${v['registrado_por_nombre'] ?? ''}',
       'monto': protegida
           ? 0.0
-          : ((v['precio_unitario'] as num?)?.toDouble() ?? 0) *
-              ((v['cantidad'] as num?)?.toDouble() ?? 0),
+          : montoToleranteServicio(v['precio_unitario']) *
+              montoToleranteServicio(v['cantidad']),
       'metodo': '${v['metodo'] ?? ''}',
       'casa': esCasaTolerante(v['casa']),
-      'esReverso': (v['reverso_de'] as num?) != null,
+      'esReverso': v['reverso_de'] != null,
       'yaReversada': reversadas.contains(id),
       // 1.31 (Mejoras): el pomo viaja en la entrada: la fila
       // de salida lo nombra y el detalle único lo resuelve.
-      'pomoId': (v['pomo_id'] as num?)?.toInt(),
+      'pomoId': enteroToleranteONullServicio(v['pomo_id']),
       // La fila cruda del espejo, para el detalle único del
       // historial (misma forma que usa «Ventas de hoy»).
       'cruda': v,
@@ -425,7 +449,7 @@ List<Map<String, dynamic>> entradasHistorialServicios({
   for (final s in salidas) {
     entradas.add({
       'kind': 'salida',
-      'id': (s['id'] as num?)?.toInt() ?? 0,
+      'id': enteroToleranteServicio(s['id']),
       'fecha': '${s['fecha'] ?? ''}',
       // 1.36 H-B3 (136-732): la salida conserva su hora cruda
       // (o «—» si no trae) y su fila/nota para el detalle —
@@ -435,7 +459,7 @@ List<Map<String, dynamic>> entradasHistorialServicios({
           ? '—'
           : '${s['hora']}',
       'tipo': '${s['tipo_item'] ?? ''}',
-      'cantidad': (s['dosis'] as num?)?.toInt() ?? 0,
+      'cantidad': enteroToleranteServicio(s['dosis']),
       'motivo': '${s['motivo'] ?? ''}',
       'nota': '${s['nota'] ?? s['motivo'] ?? ''}',
       'cruda': s,
@@ -443,7 +467,7 @@ List<Map<String, dynamic>> entradasHistorialServicios({
       'casa': false,
       'esReverso': false,
       'yaReversada': false,
-      'pomoId': (s['pomo_id'] as num?)?.toInt(),
+      'pomoId': enteroToleranteONullServicio(s['pomo_id']),
     });
   }
   String f10(Map<String, dynamic> e) {
@@ -456,7 +480,8 @@ List<Map<String, dynamic>> entradasHistorialServicios({
   entradas.sort((a, b) {
     final porFecha = f10(b).compareTo(f10(a));
     if (porFecha != 0) return porFecha;
-    return ((b['id'] as int)).compareTo((a['id'] as int));
+    return enteroToleranteServicio(b['id'])
+        .compareTo(enteroToleranteServicio(a['id']));
   });
   return entradas;
 }
@@ -488,7 +513,7 @@ List<Map<String, dynamic>> entradasHistorialServicios({
       protegidas++;
       continue;
     }
-    importe += (e['monto'] as num?)?.toDouble() ?? 0;
+    importe += montoToleranteServicio(e['monto']);
   }
   return (
     operaciones: entradasDelDia.length,
@@ -538,7 +563,7 @@ String horaVentaServicio(Map<String, dynamic> v) {
   final h = '${v['hora'] ?? ''}'.trim();
   if (h.isNotEmpty) return h.length >= 5 ? h.substring(0, 5) : h;
   final f = '${v['fecha'] ?? ''}';
-  if (f.length > 11) return f.substring(11, 16);
+  if (f.length >= 16) return f.substring(11, 16);
   return '—';
 }
 
@@ -1544,7 +1569,7 @@ Future<List<String>> repetirUltimaVentaServicio(
   // atribuido, que al repetir sigue sin ser el dueño).
   required bool actorEsDueno,
 }) async {
-  final metodo = ultima['metodo'] as String?;
+  final metodo = textoONullServicio(ultima['metodo']);
   final pomoId = (ultima['pomo_id'] as num?)?.toInt();
   final clienteId = (ultima['cliente_id'] as num?)?.toInt();
   final casa = ultima['casa'] == true;
@@ -1565,7 +1590,7 @@ Future<List<String>> repetirUltimaVentaServicio(
   // beneficiario 'dueno') y la dosis física quedaba sin
   // asiento; el descriptor que no lo trae lo deriva de la
   // propia marca Casa, que solo existe para el dueño.
-  final beneficiario = ultima['beneficiario'] as String? ??
+  final beneficiario = textoONullServicio(ultima['beneficiario']) ??
       (casa ? 'dueno' : null);
   final comisionUnitaria =
       (ultima['comision_unitaria'] as num?)?.toDouble();
@@ -2032,7 +2057,7 @@ Future<Map<String, dynamic>> _cuadreServiciosDia(
         (v['precio_unitario'] as num?)?.toDouble() ?? 0,
         (v['comision_unitaria'] as num?)?.toDouble() ?? 0,
         (v['comision_monto'] as num?)?.toDouble(),
-        v['metodo'] as String?,
+        textoONullServicio(v['metodo']),
         esCasaTolerante(v['casa']),
         rol(v['vendedor_id']),
         rol(v['responsable_efectivo_id']),
@@ -2067,7 +2092,7 @@ Future<Map<String, dynamic>> _cuadreServiciosDia(
       (p['precio_unitario'] as num?)?.toDouble() ?? 0,
       (p['comision_unitaria'] as num?)?.toDouble() ?? 0,
       (p['comision_monto'] as num?)?.toDouble(),
-      p['metodo'] as String?,
+      textoONullServicio(p['metodo']),
       p['casa'] == true,
       vend,
       (p['responsable_efectivo_id'] as num?)?.toInt() ?? vend,
@@ -2127,7 +2152,7 @@ Future<Map<String, dynamic>> _cuadreServiciosDia(
     final ventaId = cand.ventaId;
     final orig = ventasDiaPorId[ventaId] ?? fueraDelDiaPorId[ventaId];
     if (orig == null) continue;
-    final oMetodo = orig['metodo'] as String?;
+    final oMetodo = textoONullServicio(orig['metodo']);
     final oCasa = esCasaTolerante(orig['casa']);
     final int? responsable;
     if (oCasa || oMetodo == 'transferencia') {
@@ -3171,9 +3196,8 @@ List<Map<String, dynamic>> rankingServicios(
     if (desde != null && '${v['fecha'] ?? ''}'.compareTo(desde) < 0) {
       continue;
     }
-    final cant = (v['cantidad'] as num?)?.toInt() ?? 0;
-    final monto =
-        ((v['precio_unitario'] as num?)?.toDouble() ?? 0) * cant;
+    final cant = enteroToleranteServicio(v['cantidad']);
+    final monto = montoToleranteServicio(v['precio_unitario']) * cant;
     final e = porCliente.putIfAbsent(cid, () => {
           'cliente_id': cid,
           'cliente_nombre': nombreDe(cid, v),
