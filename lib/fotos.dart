@@ -29,6 +29,7 @@
 library;
 
 import 'dart:async';
+import 'dart:collection';
 import 'dart:io';
 
 import 'package:http/http.dart' as http;
@@ -174,7 +175,13 @@ class ColaPrecargaFotos {
   final Duration ventanaAterrizaje;
   final DateTime Function() _ahora;
 
-  final _cola = <String>[];
+  // 1.49 S-A3 (A3c-04): la cola es una Queue (removeFirst O(1),
+  // antes removeAt(0) sobre List) con su Set espejo para que
+  // pendiente() no haga contains() lineal por ruta (O(N²) al
+  // encolar una lista larga). Ambos se mueven juntos en
+  // encolar/_bombear/limpiarTodo.
+  final _cola = Queue<String>();
+  final _enColaSet = <String>{};
   final _enCurso = <String, Future<File?>>{};
   final _falloEn = <String, DateTime>{};
   final _aterrizadaEn = <String, DateTime>{};
@@ -191,7 +198,7 @@ class ColaPrecargaFotos {
 
   /// ¿La ruta está encolada o descargándose ahora mismo?
   bool pendiente(String ruta) =>
-      _enCurso.containsKey(ruta) || _cola.contains(ruta);
+      _enCurso.containsKey(ruta) || _enColaSet.contains(ruta);
 
   /// Registra un fallo venido de fuera de la cola (la ficha
   /// con obtener): las listas tampoco reintentan esa ruta
@@ -239,6 +246,7 @@ class ColaPrecargaFotos {
   void limpiarTodo() {
     _generacionLimpieza++;
     _cola.clear();
+    _enColaSet.clear();
     _falloEn.clear();
     _aterrizadaEn.clear();
   }
@@ -249,13 +257,15 @@ class ColaPrecargaFotos {
         continue;
       }
       _cola.add(r);
+      _enColaSet.add(r);
     }
     _bombear();
   }
 
   void _bombear() {
     while (_enCurso.length < concurrencia && _cola.isNotEmpty) {
-      final ruta = _cola.removeAt(0);
+      final ruta = _cola.removeFirst();
+      _enColaSet.remove(ruta);
       final fut = _descargarUna(ruta);
       _enCurso[ruta] = fut;
       fut.whenComplete(() {
