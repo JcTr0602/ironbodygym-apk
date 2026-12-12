@@ -1005,8 +1005,12 @@ class _ServiciosScreenState extends State<ServiciosScreen> {
         personas: _personas,
         miTid: _miTid,
         esDueno: _esDueno,
-        comisionInicial:
-            (_precios?.comision ?? 50).toStringAsFixed(0),
+        // 1.49 DIN2-4-07 (c): la precarga editable ya no redondea
+        // la comisión vigente a entero (toStringAsFixed(0)
+        // subía 50.5 a 51 en silencio); los decimales viajan.
+        comisionInicial: ((_precios?.comision ?? 50) % 1 == 0)
+            ? (_precios?.comision ?? 50).toStringAsFixed(0)
+            : (_precios?.comision ?? 50).toStringAsFixed(2),
         alElegirCliente: _elegirCliente,
         clienteInicial: widget.clientePreseleccionado,
       ),
