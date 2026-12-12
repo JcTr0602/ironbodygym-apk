@@ -26,7 +26,10 @@ import 'diseno.dart';
 /// Cuánto se queda la marca tras el primer frame antes de
 /// fundirse. Es pausa de LECTURA sobre la carga existente,
 /// no una espera añadida: la pantalla de debajo ya es la
-/// real y recibe los toques desde el primer instante.
+/// real — pero NO recibe los toques mientras la marca
+/// está en pantalla: la capa los absorbe (AbsorbPointer,
+/// F2F-09: lo visible es lo tocable) durante la marca y
+/// el fundido.
 const duracionMarcaArranque = Duration(milliseconds: 450);
 
 class EnvoltorioArranqueMarca extends StatefulWidget {
