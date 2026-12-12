@@ -464,7 +464,19 @@ class _CumpleanosScreenState extends State<CumpleanosScreen>
           await LocalDb.instance.desmarcarAvisoWaContactado(
               id, 'cumple', hoyHabanaIso());
         }
-      } catch (_) {}
+      } catch (e) {
+        // 1.50 (A6c-39): el catch mudo se acabó — si la
+        // marca compartida falla, la Bandeja puede repetir
+        // la felicitación: se registra y se avisa.
+        AppLog.error('cumpleanos', 'marca_compartida_fallo',
+            d: '$e');
+        if (mounted) {
+          mostrarSnack(context,
+              'La felicitación quedó marcada aquí, pero no '
+              'se pudo avisar a la bandeja de WhatsApp.',
+              significado: SignificadoChip.alerta);
+        }
+      }
     }
     if (mounted) {
       setState(() {
