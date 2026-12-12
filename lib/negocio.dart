@@ -3922,7 +3922,10 @@ Future<List<Map<String, dynamic>>> entrenadoresConPendiente() async {
       nombresSupl.putIfAbsent(tid, () => n);
     }
   }
-  final nombresServ = <int, String>{};
+  // 1.49 S-A3 (A3a-15): fuera el mapa nombresServ — se
+  // declaraba y se leía como respaldo, pero su bucle nunca
+  // insertaba (F1A-14 lo prohibió): siempre vacío, el
+  // respaldo nunca resolvía nada.
   for (final v in await LocalDb.instance.allMirror('servicio_ventas')) {
     // 1.15 (Panel A1): el responsable del efectivo, no quien registró.
     final tid =
@@ -3952,8 +3955,7 @@ Future<List<Map<String, dynamic>>> entrenadoresConPendiente() async {
     final nombre = canonPend[tid] ??
         nombresPago[tid] ??
         nombresDiarios[tid] ??
-        nombresSupl[tid] ??
-        nombresServ[tid];
+        nombresSupl[tid];
     final pend = await pendienteArqueo(tid);
     await acumular(tid, nombre, pend.cup, pend.usd);
   }
