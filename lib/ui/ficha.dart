@@ -3801,9 +3801,27 @@ class _FichaScreenState extends State<FichaScreen> {
       ),
     );
     if (ok != true || !mounted) return;
+    // 1.50 (A6a-27): la op se encola PRIMERO y la UI solo se
+    // mueve si la cola aceptó: antes la foto se quitaba de
+    // pantalla antes de encolar y un fallo de cola la dejaba
+    // «eliminada» en pantalla para resucitar al recargar.
+    try {
+      await LocalDb.instance.queueOp(
+        opUuid: const Uuid().v4(),
+        tipo: 'eliminar_foto',
+        payload: {'cliente_id': widget.clienteId},
+      );
+    } catch (e) {
+      AppLog.error('ficha eliminar foto (encolar)', '$e');
+      if (mounted) {
+        mostrarSnack(context,
+            'No se pudo eliminar la foto. Inténtalo de nuevo.',
+            significado: SignificadoChip.error);
+      }
+      return;
+    }
     // Invalida cualquier descarga en vuelo y quita la foto de
-    // pantalla YA (etapa 4 · F2): feedback inmediato, ANTES de
-    // los await de caché y BD (corrección del panel).
+    // pantalla (etapa 4 · F2).
     _fotoGen++;
     setState(() {
       _foto = null;
@@ -3815,12 +3833,6 @@ class _FichaScreenState extends State<FichaScreen> {
     // Limpia el caché local
     await FotoCache.instance.invalidar('bot/${widget.clienteId}.jpg');
     await FotoCache.instance.invalidar('apk/${widget.clienteId}.jpg');
-    // Encola la operación para el servidor
-    await LocalDb.instance.queueOp(
-      opUuid: const Uuid().v4(),
-      tipo: 'eliminar_foto',
-      payload: {'cliente_id': widget.clienteId},
-    );
     // Tombstone de sesión (panel Terra): si la BD se bloquea al
     // reabrir la ficha, la intención no se puede leer y sin esto
     // la foto resucitaría.
@@ -3936,12 +3948,25 @@ class _FichaScreenState extends State<FichaScreen> {
     }
     if (!mounted) return;
     // v1.2.9: usar la cola persistente (no fotos_pendientes).
+    // 1.50 (A6a-27): si encolar falla, se anuncia y la UI no
+    // da la foto por cambiada (antes el fallo escapaba sin
+    // captura útil).
     final opUuid = const Uuid().v4();
-    await FotosColaService.instance.encolarFoto(
-      opUuid: opUuid,
-      clienteId: widget.clienteId,
-      rutaOriginal: editada.path,
-    );
+    try {
+      await FotosColaService.instance.encolarFoto(
+        opUuid: opUuid,
+        clienteId: widget.clienteId,
+        rutaOriginal: editada.path,
+      );
+    } catch (e) {
+      AppLog.error('ficha cambiar foto (encolar)', '$e');
+      if (mounted) {
+        mostrarSnack(context,
+            'No se pudo guardar la foto. Inténtalo de nuevo.',
+            significado: SignificadoChip.error);
+      }
+      return;
+    }
     // Una foto nueva deja sin efecto el tombstone de una
     // eliminación anterior en esta sesión.
     LocalDb.limpiarFotoEliminadaSesion(widget.clienteId);
