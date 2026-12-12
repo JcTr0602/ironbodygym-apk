@@ -192,7 +192,8 @@ Future<void> abrirFuncionLupa(BuildContext context, String id,
   // A10-18·o: el resolvedor delega por familias.
   _destinoLupaNegocio(id, ir, irPilar) ||
       _destinoLupaClientes(id, ir, irPilar) ||
-      _destinoLupaSistema(id, ir, irPilar);
+      _destinoLupaSistema(id, ir, irPilar,
+          context: context, cerrarActual: cerrarActual);
   return navegacion;
 }
 
@@ -291,7 +292,8 @@ bool _destinoLupaClientes(String id, void Function(Widget) ir,
 /// destino ni el orden de casos cambian, e `ir`/`irPilar`
 /// siguen siendo los únicos mecanismos de salto).
 bool _destinoLupaSistema(String id, void Function(Widget) ir,
-    void Function(VoidCallback) irPilar) {
+    void Function(VoidCallback) irPilar,
+    {required BuildContext context, required bool cerrarActual}) {
   switch (id) {
     case 'info_publica':
       ir(const InfoPublicaScreen());
