@@ -45,7 +45,7 @@ String textoVersionVisible(String versionInstalada) {
   return v.isEmpty ? '' : 'v$v';
 }
 
-class PieVersionVisible extends StatelessWidget {
+class PieVersionVisible extends StatefulWidget {
   const PieVersionVisible({super.key, this.escuchable, this.alTocar});
 
   /// La fuente de la versión. Por defecto, la de la
@@ -62,14 +62,30 @@ class PieVersionVisible extends StatelessWidget {
   final VoidCallback? alTocar;
 
   @override
+  State<PieVersionVisible> createState() => _PieVersionVisibleState();
+}
+
+class _PieVersionVisibleState extends State<PieVersionVisible> {
+  @override
+  void initState() {
+    super.initState();
+    // A4B-04 (1.49): la precarga sale del build (efecto
+    // lateral en build) a initState — su coste ya era
+    // ~cero por la guarda de VersionApp; esto es la
+    // limpieza, no un ahorro.
+    if ((widget.escuchable ?? VersionApp.escuchable).value == null) {
+      VersionApp.precargar();
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
     return ValueListenableBuilder<String?>(
-      valueListenable: escuchable ?? VersionApp.escuchable,
+      valueListenable: widget.escuchable ?? VersionApp.escuchable,
       builder: (context, version, _) {
         if (version == null) {
-          // Como ConVersion: se dispara la lectura y
-          // la cifra entra sola cuando aterrice.
-          VersionApp.precargar();
+          // La cifra entra sola cuando la lectura
+          // aterrice (disparada en initState).
           // F2G-13 (133-14): el hueco se RESERVA desde el primer
           // pintado — la cabecera no se desplaza cuando la
           // versión aterriza.
@@ -86,7 +102,7 @@ class PieVersionVisible extends StatelessWidget {
         return ConstrainedBox(
           constraints: const BoxConstraints(minHeight: 48),
           child: InkWell(
-          onTap: alTocar ??
+          onTap: widget.alTocar ??
               () => unawaited(abrirActualizarApp(context)),
           borderRadius: BorderRadius.circular(AppRadio.sm),
           child: Padding(
