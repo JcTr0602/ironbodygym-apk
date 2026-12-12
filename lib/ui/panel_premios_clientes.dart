@@ -70,15 +70,8 @@ class PremiosClientesTab extends StatefulWidget {
 class _PremiosClientesTabState extends State<PremiosClientesTab> {
   /// G13-06: la guarda de dueño de ESTA pantalla (el hub
   /// y la Bandeja ya la tenían; Clientes y Catálogo no).
-  bool _esDueno() {
-    final f = widget.esDueno;
-    if (f != null) return f();
-    try {
-      return AuthService().isOwner;
-    } catch (_) {
-      return false;
-    }
-  }
+  bool _esDueno() =>
+      esDuenoPremios(widget.esDueno, () => AuthService().isOwner);
 
   /// G13-06: revalidación dentro de cada acción de admin.
   bool _revalidarDueno() {
@@ -165,7 +158,7 @@ class _PremiosClientesTabState extends State<PremiosClientesTab> {
     final res = await Supabase.instance.client.rpc(
       'admin_premios_cliente',
       params: {'p_cliente_id': clienteId},
-    ).timeout(const Duration(seconds: 12));
+    ).timeout(kTimeoutRpcPremios);
     if (res is Map) return Map<String, dynamic>.from(res);
     return {};
   }
@@ -173,7 +166,7 @@ class _PremiosClientesTabState extends State<PremiosClientesTab> {
   Future<List<EntradaCatalogoPremio>> _catalogoReal() async {
     final res = await Supabase.instance.client
         .rpc('admin_premios_catalogo')
-        .timeout(const Duration(seconds: 12));
+        .timeout(kTimeoutRpcPremios);
     return parseCatalogoPremios(res);
   }
 
@@ -187,7 +180,7 @@ class _PremiosClientesTabState extends State<PremiosClientesTab> {
         'p_premio_dias': premioDias,
         'p_nota': nota,
       },
-    ).timeout(const Duration(seconds: 12));
+    ).timeout(kTimeoutRpcPremios);
     if (res is Map) return Map<String, dynamic>.from(res);
     return {};
   }
@@ -197,7 +190,7 @@ class _PremiosClientesTabState extends State<PremiosClientesTab> {
     final res = await Supabase.instance.client.rpc(
       'admin_reiniciar_ciclo_premio',
       params: {'p_cliente_id': clienteId, 'p_nota': nota},
-    ).timeout(const Duration(seconds: 12));
+    ).timeout(kTimeoutRpcPremios);
     if (res is Map) return Map<String, dynamic>.from(res);
     return {};
   }

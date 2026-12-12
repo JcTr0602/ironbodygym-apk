@@ -7,6 +7,23 @@ library;
 
 import 'tiempo.dart';
 
+/// A10-09·m: el timeout de las RPC de premios, en un solo
+/// sitio (antes `Duration(seconds: 12)` repetido en las
+/// tres pestañas del hub de premios).
+const kTimeoutRpcPremios = Duration(seconds: 12);
+
+/// A10-08·m: la guarda de dueño de las pestañas de
+/// premios — sonda inyectable (tests) o el rol real, con
+/// fallo cerrado — en un solo sitio.
+bool esDuenoPremios(bool Function()? sonda, bool Function() real) {
+  if (sonda != null) return sonda();
+  try {
+    return real();
+  } catch (_) {
+    return false;
+  }
+}
+
 /// Un vale reclamado, pendiente de decisión del dueño.
 class ValePendiente {
   final int id;
