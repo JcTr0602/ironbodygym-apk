@@ -139,10 +139,19 @@ Future<void> iniciarSubidaFotosForeground() async {
     // USUARIO ACTUAL (delta del panel: countPendingOps cuenta
     // también las de otro usuario del mismo teléfono, que este
     // isolate no puede subir, y arrancar por ellas era ruido).
-    final fotosReclamables =
-        await FotosColaService.instance.contarPendientesReclamables();
-    final conteo = await LocalDb.instance
-        .conteoPendientesSync(_userIdFgs());
+    // 1.49 S-A3 (A3d-01): los cuatro conteos del arranque se
+    // lanzan a la vez y se esperan en orden (antes: cuatro
+    // rondas secuenciales a la BD antes de poder arrancar).
+    final fFotosReclamables =
+        FotosColaService.instance.contarPendientesReclamables();
+    final fConteo =
+        LocalDb.instance.conteoPendientesSync(_userIdFgs());
+    final fComprobantes =
+        LocalDb.instance.contarComprobantesSinSubir();
+    final fFotosInc =
+        LocalDb.instance.contarFotosIncidenciasPendientes();
+    final fotosReclamables = await fFotosReclamables;
+    final conteo = await fConteo;
     final ops = conteo.porSubir + conteo.conError;
     // Auditoría Definitiva (B-12): el servicio drena la
     // tubería COMPLETA (cabecera de este archivo) pero
@@ -150,10 +159,8 @@ Future<void> iniciarSubidaFotosForeground() async {
     // comprobantes o fotos de incidencias por subir, nunca
     // arrancaba. Esas dos cuentas también son motivo de
     // arranque (y de parada/progreso en el tick).
-    final comprobantesSinSubir =
-        await LocalDb.instance.contarComprobantesSinSubir();
-    final fotosIncSinSubir = await LocalDb.instance
-        .contarFotosIncidenciasPendientes();
+    final comprobantesSinSubir = await fComprobantes;
+    final fotosIncSinSubir = await fFotosInc;
     if (fotosReclamables == 0 &&
         ops == 0 &&
         comprobantesSinSubir == 0 &&
@@ -391,12 +398,16 @@ class _SyncTaskHandler extends TaskHandler {
       // el cortacircuitos con la red caída. (B-12): los
       // comprobantes y las fotos de incidencias cuentan para
       // progreso y para la parada, como en el arranque.
-      final completadasAntes =
-          await FotosColaService.instance.contarCompletadas();
-      final comprobantesAntes =
-          await LocalDb.instance.contarComprobantesSinSubir();
-      final fotosIncAntes = await LocalDb.instance
-          .contarFotosIncidenciasPendientes();
+      // A3d-01: los tres conteos previos al push, en paralelo.
+      final fCompletadasAntes =
+          FotosColaService.instance.contarCompletadas();
+      final fComprobantesAntes =
+          LocalDb.instance.contarComprobantesSinSubir();
+      final fFotosIncAntes =
+          LocalDb.instance.contarFotosIncidenciasPendientes();
+      final completadasAntes = await fCompletadasAntes;
+      final comprobantesAntes = await fComprobantesAntes;
+      final fotosIncAntes = await fFotosIncAntes;
       SyncResultado? res;
       Object? fallo;
       try {
@@ -432,14 +443,19 @@ class _SyncTaskHandler extends TaskHandler {
         return;
       }
       _ticksSinSesion = 0;
-      final reclamablesDespues = await FotosColaService.instance
-          .contarPendientesReclamables();
-      final completadasDespues =
-          await FotosColaService.instance.contarCompletadas();
-      final comprobantesDespues =
-          await LocalDb.instance.contarComprobantesSinSubir();
-      final fotosIncDespues = await LocalDb.instance
-          .contarFotosIncidenciasPendientes();
+      // A3d-01: los cuatro conteos posteriores, en paralelo.
+      final fReclamablesDespues =
+          FotosColaService.instance.contarPendientesReclamables();
+      final fCompletadasDespues =
+          FotosColaService.instance.contarCompletadas();
+      final fComprobantesDespues =
+          LocalDb.instance.contarComprobantesSinSubir();
+      final fFotosIncDespues =
+          LocalDb.instance.contarFotosIncidenciasPendientes();
+      final reclamablesDespues = await fReclamablesDespues;
+      final completadasDespues = await fCompletadasDespues;
+      final comprobantesDespues = await fComprobantesDespues;
+      final fotosIncDespues = await fFotosIncDespues;
       // Deltas con suelo en 0: la limpieza de huérfanos puede
       // BORRAR filas completadas entre las dos lecturas, y ese
       // descenso no es progreso negativo ni positivo.
