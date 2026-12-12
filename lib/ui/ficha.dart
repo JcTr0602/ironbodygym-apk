@@ -1284,7 +1284,16 @@ class _FichaScreenState extends State<FichaScreen> {
     super.dispose();
   }
 
+  // 1.50 (A6a-28): retorno programático de la cabecera en
+  // curso — durante su animación el listener NO repliega.
+  bool _desplegandoCabecera = false;
+
   void _alMoverScrollFicha() {
+    // 1.50 (A6a-28): mientras _desplegarCabeceraFicha anima el
+    // retorno a 0, el offset aún supera el umbral y el listener
+    // volvía a plegar lo desplegado: parpadeo. Se ignora el
+    // repliegue hasta que la animación termina.
+    if (_desplegandoCabecera) return;
     final activo = _scrollActivo;
     if (!activo.hasClients) return;
     // 1.36 FICHA (136-209): histéresis del pliegue — se
@@ -1377,14 +1386,19 @@ class _FichaScreenState extends State<FichaScreen> {
     setState(() => _cabeceraCompacta = false);
     final activo = _scrollActivo;
     if (activo.hasClients && activo.offset > 0.5) {
-      activo.animateTo(
-        0,
-        // 1.35 (UI-13): retorno de la cabecera al desplegar
-        // — no es una transición entre estados: fuera de
-        // los tokens (250 ms no es corta/media/larga).
-        duration: const Duration(milliseconds: 250),
-        curve: Curves.easeOut,
-      );
+      // 1.50 (A6a-28): la bandera cubre TODA la animación; el
+      // listener la respeta y no repliega a mitad de camino.
+      _desplegandoCabecera = true;
+      activo
+          .animateTo(
+            0,
+            // 1.35 (UI-13): retorno de la cabecera al desplegar
+            // — no es una transición entre estados: fuera de
+            // los tokens (250 ms no es corta/media/larga).
+            duration: const Duration(milliseconds: 250),
+            curve: Curves.easeOut,
+          )
+          .whenComplete(() => _desplegandoCabecera = false);
     }
   }
 
