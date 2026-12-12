@@ -493,13 +493,27 @@ class _CuentasPorCobrarScreenState
       );
     } on FiadoDuplicadoNoVerificable {
       if (mounted) {
-        setState(() => _saldando.remove(ventaId));
         mostrarSnack(context,
             'No se pudo comprobar si este fiado ya tiene un cobro '
             'en cola: no se cobró. Revisa la cola de sincronización.',
             significado: SignificadoChip.error);
       }
       return;
+    } catch (e) {
+      // 1.50 (A6c-34): la excepción GENÉRICA también se
+      // captura — antes solo se capturaba la de duplicado y
+      // cualquier otro fallo dejaba el id en _saldando para
+      // siempre (la venta quedaba incobrable en la sesión).
+      AppLog.error('fiados', 'saldar_fallo', d: '$e');
+      if (mounted) {
+        mostrarSnack(context,
+            'No se pudo cobrar el fiado: ${mensajeErrorAmable(e)}',
+            significado: SignificadoChip.error);
+      }
+      return;
+    } finally {
+      // 1.50 (A6c-34): el candado se libera SIEMPRE aquí.
+      if (mounted) setState(() => _saldando.remove(ventaId));
     }
     if (!encolado) {
       if (mounted) {
