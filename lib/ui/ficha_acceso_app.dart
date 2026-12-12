@@ -69,13 +69,36 @@ class _FilaPlusResidualFichaState extends State<FilaPlusResidualFicha> {
   bool _sinVerificar = false;
   bool _listo = false;
 
+  // 1.50 (A6b-20): generación de la consulta — la respuesta
+  // del cliente anterior no pinta sobre el nuevo.
+  int _consultaGen = 0;
+
   @override
   void initState() {
     super.initState();
     _consultar();
   }
 
+  // 1.50 (A6b-20): si el padre reutiliza el hueco para otro
+  // cliente, el Plus del anterior no se queda visible en la
+  // ficha equivocada: reset y reconsulta.
+  @override
+  void didUpdateWidget(FilaPlusResidualFicha oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.clienteId != widget.clienteId) {
+      _consultaGen++;
+      _plus = null;
+      _sinVerificar = false;
+      _listo = false;
+      _consultar();
+    }
+  }
+
   Future<void> _consultar() async {
+    final gen = ++_consultaGen;
+    final idConsulta = widget.clienteId;
+    bool vigente() =>
+        mounted && gen == _consultaGen && widget.clienteId == idConsulta;
     // plu06_ H5a: la consulta ya no es solo del dueño —
     // la RPC responde el residual real a todo el staff
     // (es_staff()) y el entrenador debe poder devolverlo.
@@ -94,7 +117,7 @@ class _FilaPlusResidualFichaState extends State<FilaPlusResidualFicha> {
           // 1.32: 12 s, la norma de lectura de Gestión
           // (antes 8 s, fuera de norma según el barrido).
           .timeout(const Duration(seconds: 12));
-      if (!mounted) return;
+      if (!vigente()) return;
       // Cola menor del estudio (R1M4-B7): una RPC que devuelve
       // null SIN lanzar no es «sin Plus»: es «no se pudo
       // verificar». plusResidualDe(null) cerraba en inactivo
@@ -115,7 +138,7 @@ class _FilaPlusResidualFichaState extends State<FilaPlusResidualFicha> {
       // 1.25 T117 (F1-41): sin red o sin la RPC, la fila dice
       // «Sin verificar en esta visita» — no verificar no es
       // lo mismo que no tener Plus.
-      if (mounted) {
+      if (vigente()) {
         setState(() {
           _sinVerificar = true;
           _listo = true;
@@ -217,6 +240,10 @@ class _SeccionAccesoAppFichaState extends State<SeccionAccesoAppFicha> {
   @override
   void initState() {
     super.initState();
+    _alMontar();
+  }
+
+  void _alMontar() {
     // Solo el dueño puede cargar el listado (RPC solo-dueño);
     // el entrenador con permiso ve la rama «sin verificar».
     // 1.36 H-B1 (136-529): se refresca AL ENTRAR aunque el
@@ -231,11 +258,33 @@ class _SeccionAccesoAppFichaState extends State<SeccionAccesoAppFicha> {
     unawaited(_cargarConversionPendiente());
   }
 
+  // 1.50 (A6b-20): si el padre reutiliza el hueco para otro
+  // cliente, el acceso/PIN/conversión del anterior no se
+  // quedan en la ficha equivocada: reset entero y recarga.
+  @override
+  void didUpdateWidget(SeccionAccesoAppFicha oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.clienteId != widget.clienteId) {
+      _sinConexion = false;
+      _verificando = false;
+      _generandoPin = false;
+      _revocando = false;
+      _recienGenerado = false;
+      _conversionPendiente = false;
+      _alMontar();
+    }
+  }
+
   Future<void> _cargarConversionPendiente() async {
+    // 1.50 (A6b-20): el cliente se captura al arrancar — la
+    // respuesta de una ficha anterior no marca a la nueva.
+    final idCarga = widget.clienteId;
     try {
       final ids =
           await InvitadosService().clientesConConversionPendiente();
-      if (mounted && ids.contains(widget.clienteId)) {
+      if (mounted &&
+          widget.clienteId == idCarga &&
+          ids.contains(idCarga)) {
         setState(() => _conversionPendiente = true);
       }
     } catch (_) {}
