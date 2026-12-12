@@ -685,6 +685,17 @@ class _ServiciosScreenState extends State<ServiciosScreen> {
   /// por pomo (mirrorPorCampo) en vez del espejo completo. Solo
   /// el dueño ve el desglose; el entrenador no lo necesita.
   Future<void> _cargarDesglose() async {
+    // 1.50 A8b-17: red de error del desglose (se lanza sin
+    // await desde la carga y el selector).
+    try {
+      await _cargarDesgloseInterno();
+    } catch (e) {
+      AppLog.error('servicios', 'desglose_fallo', d: '$e');
+      _aviso('No se pudo cargar el desglose del pomo.', error: true);
+    }
+  }
+
+  Future<void> _cargarDesgloseInterno() async {
     final pid = _pomoSel;
     if (!_esDueno || pid == null) return;
     // 1.50 A8b-16: token propio — dos desgloses del MISMO
@@ -971,7 +982,15 @@ class _ServiciosScreenState extends State<ServiciosScreen> {
     // cacheado hasta la próxima recarga de la pantalla.
     var clientes = _clientesCache;
     if (clientes == null) {
-      clientes = await LocalDb.instance.allMirror('clientes');
+      // 1.50 A8b-17: un fallo de BD al leer el padrón se
+      // avisa, no queda como toque mudo en mostrador.
+      try {
+        clientes = await LocalDb.instance.allMirror('clientes');
+      } catch (e) {
+        AppLog.error('servicios', 'elegir_cliente_fallo', d: '$e');
+        _aviso('No se pudo leer la lista de clientes.', error: true);
+        return null;
+      }
       clientes.sort((a, b) =>
           '${a['nombre'] ?? ''}'.compareTo('${b['nombre'] ?? ''}'));
       _clientesCache = clientes;
@@ -2792,8 +2811,18 @@ class _ServiciosScreenState extends State<ServiciosScreen> {
       }
       return;
     }
-    final pedida = await SolicitudesRellenoService.instance
-        .tengoPendientePara(supId);
+    // 1.50 A8b-17: fallo de BD visible en bitácora y aviso,
+    // no toque mudo.
+    bool pedida;
+    try {
+      pedida = await SolicitudesRellenoService.instance
+          .tengoPendientePara(supId);
+    } catch (e) {
+      AppLog.error('servicios', 'estado_relleno_fallo', d: '$e');
+      _aviso('No se pudo comprobar tu petición de relleno.',
+          error: true);
+      return;
+    }
     // 1.36 H-C2 (136-722): si el pomo cambió mientras la
     // respuesta venía, esta ya no describe al pomo actual:
     // se descarta en vez de pintar el estado de otro pomo.
@@ -3442,6 +3471,17 @@ class _ServiciosScreenState extends State<ServiciosScreen> {
   /// Historial (servicios_detalle.dart): monto arriba, cliente
   /// protagonista y Revertir al pie.
   Future<void> _detalleVenta(Map<String, dynamic> v) async {
+    // 1.50 A8b-17: el detalle lee espejos por dentro; un
+    // fallo de BD se registra y se avisa.
+    try {
+      await _detalleVentaInterno(v);
+    } catch (e) {
+      AppLog.error('servicios', 'detalle_venta_fallo', d: '$e');
+      _aviso('No se pudo abrir el detalle de la venta.', error: true);
+    }
+  }
+
+  Future<void> _detalleVentaInterno(Map<String, dynamic> v) async {
     await mostrarDetalleVentaServicio(
       context,
       venta: v,
