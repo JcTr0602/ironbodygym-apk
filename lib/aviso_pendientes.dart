@@ -58,7 +58,9 @@ class AvisoPendientesSync {
           _metaMarca,
           '${userId ?? ''}|$pendientesPropios|'
           '${ahoraUtcReal().toIso8601String()}');
-    } catch (_) {}
+    } catch (e) {
+      AppLog.error('sync', 'aviso_pendientes_dejar_marca_fallo', d: '$e');
+    }
   }
 
   /// Lo invoca la UI al volver a primer plano: si hay marca
