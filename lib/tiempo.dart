@@ -197,17 +197,32 @@ String fmtFechaHabana(DateTime dt) {
 /// del Centro de sync. [ultimo] y [ahora] son instantes;
 /// la comparación de día se hace en hora de La Habana.
 /// PURO.
-String textoFrescuraEspejo(DateTime ultimo, DateTime ahora) {
+/// 1.49 S-A3 (A3c-14): el núcleo de frescura — conversión
+/// habanera, HH:MM y clasificación hoy/ayer/fecha — vive una
+/// sola vez; [textoFrescuraEspejo] y [textoActCorto] solo
+/// aportan sus prefijos. Mismos textos resultantes.
+({String hhmm, int caso, String ddmm}) _frescuraHabana(
+    DateTime ultimo, DateTime ahora) {
   final h = aHabana(ultimo);
   final hoy = aHabana(ahora);
   String p(int n) => n.toString().padLeft(2, '0');
   final hhmm = '${p(h.hour)}:${p(h.minute)}';
   bool mismoDia(DateTime a, DateTime b) =>
       a.year == b.year && a.month == b.month && a.day == b.day;
-  if (mismoDia(h, hoy)) return 'actualizado a las $hhmm';
+  final ddmm = '${p(h.day)}/${p(h.month)}';
+  if (mismoDia(h, hoy)) return (hhmm: hhmm, caso: 0, ddmm: ddmm);
   final ayer = hoy.subtract(const Duration(days: 1));
-  if (mismoDia(h, ayer)) return 'actualizado ayer a las $hhmm';
-  return 'actualizado el ${p(h.day)}/${p(h.month)} a las $hhmm';
+  if (mismoDia(h, ayer)) return (hhmm: hhmm, caso: 1, ddmm: ddmm);
+  return (hhmm: hhmm, caso: 2, ddmm: ddmm);
+}
+
+String textoFrescuraEspejo(DateTime ultimo, DateTime ahora) {
+  final f = _frescuraHabana(ultimo, ahora);
+  return switch (f.caso) {
+    0 => 'actualizado a las ${f.hhmm}',
+    1 => 'actualizado ayer a las ${f.hhmm}',
+    _ => 'actualizado el ${f.ddmm} a las ${f.hhmm}',
+  };
 }
 
 /// Campo 1.35 (2026-11-17): la forma CORTA de la misma
@@ -218,16 +233,13 @@ String textoFrescuraEspejo(DateTime ultimo, DateTime ahora) {
 /// Misma pauta de días en hora de La Habana que
 /// [textoFrescuraEspejo]. PURO.
 String textoActCorto(DateTime ultimo, DateTime ahora) {
-  final h = aHabana(ultimo);
-  final hoy = aHabana(ahora);
-  String p(int n) => n.toString().padLeft(2, '0');
-  final hhmm = '${p(h.hour)}:${p(h.minute)}';
-  bool mismoDia(DateTime a, DateTime b) =>
-      a.year == b.year && a.month == b.month && a.day == b.day;
-  if (mismoDia(h, hoy)) return 'act. $hhmm';
-  final ayer = hoy.subtract(const Duration(days: 1));
-  if (mismoDia(h, ayer)) return 'act. ayer $hhmm';
-  return 'act. ${p(h.day)}/${p(h.month)} $hhmm';
+  // A3c-14: mismo núcleo _frescuraHabana que textoFrescuraEspejo.
+  final f = _frescuraHabana(ultimo, ahora);
+  return switch (f.caso) {
+    0 => 'act. ${f.hhmm}',
+    1 => 'act. ayer ${f.hhmm}',
+    _ => 'act. ${f.ddmm} ${f.hhmm}',
+  };
 }
 
 /// 1.32 (H-B7-3/B567): fecha corta dd/mm/aaaa de un
