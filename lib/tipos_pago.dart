@@ -310,8 +310,25 @@ Future<List<TipoPago>> getTiposPago(
     ];
   } else {
     // Fallback: construir desde las claves fijas
-    double valor(String k, double def) =>
-        montoAjusteTolerante(aj[k]) ?? def;
+    // DIN2-5-02 (1.49, pata segura): si la clave plana FALTA
+    // o no es un importe válido, el tipo nace del LITERAL
+    // histórico (2000/1500/600/1200) y la guarda P-GES-02
+    // del diálogo lo ve como tipo legítimo: el precio
+    // inventado pasaba en silencio. Cambiar ese fallback
+    // por un bloqueo es CAMBIA-COMPORTAMIENTO (teléfonos
+    // legado sin ajustes quedarían sin tipos), así que la
+    // pata que se cierra aquí es la VISIBILIDAD: cada
+    // literal usado por ausencia queda en bitácora con su
+    // clave, para que el dueño lo corrija en Administración.
+    double valor(String k, double def) {
+      final v = montoAjusteTolerante(aj[k]);
+      if (v == null) {
+        AppLog.aviso('ui', 'tipo_pago_literal_por_ausencia',
+            d: '$k: sin clave válida en ajustes; se usa el '
+                'valor histórico $def');
+      }
+      return v ?? def;
+    }
     tipos = [
       TipoPago(
           id: 'mensual',
