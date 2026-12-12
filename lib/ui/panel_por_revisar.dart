@@ -15,6 +15,12 @@
 /// carga, compartida por distintivo y franja: pueden
 /// rezagarse juntos un ciclo de sync, jamás divergir.
 ///
+/// A10-14·m (aclaración): con DOS excepciones deliberadas
+/// que viven en `modulosPanel` — el distintivo de Control
+/// suma además el conteo de cambios por subir, y el de
+/// Suplementos, el stock crítico, aunque sus franjas no
+/// listen un ítem por cada uno.
+///
 /// Hermana de `pendientesAtencion`
 /// (panel_dueno_atencion.dart, la bandeja raíz, que NO
 /// se toca: puede agregar con otra granularidad, nunca
