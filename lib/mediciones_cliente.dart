@@ -130,7 +130,9 @@ Future<List<Map<String, dynamic>>> medicionesClienteLocal(
       await db.mirrorPorCampoEntero('cliente_mediciones', 'cliente_id', clienteId);
   final porId = <String, Map<String, dynamic>>{};
   for (final r in espejo) {
-    if ((r['cliente_id'] as num?)?.toInt() != clienteId) continue;
+    // 1.50 (A3b-29): intTol — un cliente_id en texto ya no
+    // tumba la lectura entera con un cast.
+    if (LocalDb.intTol(r['cliente_id']) != clienteId) continue;
     final id = '${r['id'] ?? r['medicion_id'] ?? ''}';
     if (id.isEmpty) continue;
     // Corrección panel 1.13 (D4): el espejo baja la fila en
@@ -182,7 +184,7 @@ Future<List<Map<String, dynamic>>> medicionesClienteLocal(
     } catch (_) {
       continue;
     }
-    if ((p['cliente_id'] as num?)?.toInt() != clienteId) continue;
+    if (LocalDb.intTol(p['cliente_id']) != clienteId) continue;
     final id = '${p['medicion_id'] ?? ''}';
     if (id.isEmpty || porId.containsKey(id)) continue;
     porId[id] = {
@@ -244,7 +246,9 @@ Map<String, double> deltasUltimaMedicion(
   if (ultima is! Map) return const {};
   final r = <String, double>{};
   for (final e in ultima.entries) {
-    final v = (e.value as num?)?.toDouble();
+    // 1.50 (A3b-29): parseo tolerante (parseNumeroTolerante):
+    // un número como texto vale; lo ilegible se omite.
+    final v = parseNumeroTolerante(e.value);
     // 1.36 H-B2 (136-560): el mismo filtro de validez de
     // serieMedicion (>0 y finito): un 0/NaN legado no genera
     // delta ni sirve de anterior comparable.
@@ -252,7 +256,7 @@ Map<String, double> deltasUltimaMedicion(
     for (var i = 1; i < mediciones.length; i++) {
       final m = mediciones[i]['medidas'];
       if (m is! Map) continue;
-      final anterior = (m[e.key] as num?)?.toDouble();
+      final anterior = parseNumeroTolerante(m[e.key]);
       if (anterior != null && anterior > 0 && anterior.isFinite) {
         r['${e.key}'] = v - anterior;
         break;
@@ -275,10 +279,13 @@ List<({DateTime fecha, double valor})> serieMedicion(
     for (final m in mediciones)
       <String, dynamic>{
         'fecha': m['fecha_medicion'],
+        // 1.50 (A3b-29): sin cast duro — parseNumeroTolerante
+        // decide si el valor vale y es > 0.
         metrica: (m['medidas'] is Map &&
-                ((m['medidas'] as Map)[metrica] as num?)?.toDouble() !=
-                    null &&
-                ((m['medidas'] as Map)[metrica] as num)!.toDouble() > 0)
+                (parseNumeroTolerante(
+                        (m['medidas'] as Map)[metrica]) ??
+                    0) >
+                0)
             ? (m['medidas'] as Map)[metrica]
             : null,
       },
@@ -300,7 +307,7 @@ List<({DateTime fecha, double valor})> serieMedicion(
   double? pesoDe(Map<String, dynamic> m) {
     final medidas = m['medidas'];
     if (medidas is Map) {
-      final p = (medidas['peso_kg'] as num?)?.toDouble();
+      final p = parseNumeroTolerante(medidas['peso_kg']);
       // 1.36 H-B2 (136-560): filtro de validez de serieMedicion.
       if (p == null || p <= 0 || !p.isFinite) return null;
       return p;

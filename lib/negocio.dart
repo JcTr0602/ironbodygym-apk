@@ -9518,11 +9518,12 @@ Future<
   // sumando en su día para siempre.
   final reversadasServ = <int>{
     for (final v in await LocalDb.instance.allMirror('servicio_ventas'))
-      if ((v['reverso_de'] as num?) != null)
-        (v['reverso_de'] as num).toInt(),
+      // 1.50 (A3b-29): intTol, como en _servicioVentasNetas.
+      if (LocalDb.intTol(v['reverso_de']) != null)
+        LocalDb.intTol(v['reverso_de'])!,
   };
   for (final v in ventasServ) {
-    if ((v['reverso_de'] as num?) != null) continue;
+    if (LocalDb.intTol(v['reverso_de']) != null) continue;
     final idServ = (v['id'] as num?)?.toInt();
     if (idServ != null && reversadasServ.contains(idServ)) continue;
     if (LocalDb.intTol(v['casa']) == 1) continue;
@@ -10463,11 +10464,13 @@ Future<List<Map<String, dynamic>>> _servicioVentasNetas(
       ? await LocalDb.instance.idsOriginalesReversadasServicioVentas()
       : <int>{
           for (final v in ventas)
-            if ((v['reverso_de'] as num?) != null)
-              (v['reverso_de'] as num).toInt(),
+            // 1.50 (A3b-29): intTol — un reverso_de en texto
+            // ya no tumba el cálculo entero con un cast.
+            if (LocalDb.intTol(v['reverso_de']) != null)
+              LocalDb.intTol(v['reverso_de'])!,
         };
   return ventas.where((v) {
-    if ((v['reverso_de'] as num?) != null) return false;
+    if (LocalDb.intTol(v['reverso_de']) != null) return false;
     final id = (v['id'] as num?)?.toInt();
     if (id != null && reversadas.contains(id)) return false;
     // Yunque R4-M4-6: detección Casa TOLERANTE (1/true/'1',
