@@ -402,7 +402,6 @@ bool _destinoLupaSistema(String id, void Function(Widget) ir,
       irPilar(() => MarcoNav.irANegocio('reglas'));
     case 'bajada':
       ir(const BajadaCompletaScreen());
-  }
     default:
       return false;
   }
