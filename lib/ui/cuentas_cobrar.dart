@@ -361,8 +361,25 @@ class _CuentasCobrarScreenState
   /// subtotal (cada monto sigue siendo UNA mensualidad).
   /// Dentro de cada grupo se conserva el orden por monto
   /// descendente de _cargar.
+  // 1.49 (A6c-06): los grupos se memoizan por identidad
+  // de las cuentas (antes 3 where + 3 fold por build).
+  List<Map<String, dynamic>>? _cuentasMemoGrupos;
+  List<(String, List<Map<String, dynamic>>, double)>? _gruposMemo;
+
   List<(String, List<Map<String, dynamic>>, double)>
       _gruposAntiguedad() {
+    if (identical(_cuentasMemoGrupos, _cuentas) &&
+        _gruposMemo != null) {
+      return _gruposMemo!;
+    }
+    final res = _gruposAntiguedadCalculados();
+    _cuentasMemoGrupos = _cuentas;
+    _gruposMemo = res;
+    return res;
+  }
+
+  List<(String, List<Map<String, dynamic>>, double)>
+      _gruposAntiguedadCalculados() {
     bool sinFecha(Map<String, dynamic> c) =>
         (c['pagado_hasta'] as String).isEmpty;
     final bandas =
