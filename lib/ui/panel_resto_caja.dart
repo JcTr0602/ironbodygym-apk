@@ -432,6 +432,11 @@ class _AdelantosListaScreenState extends State<AdelantosListaScreen> {
   String? _errorCarga;
   List<Map<String, dynamic>> _filas = [];
   String _filtroMes = 'todos';
+  // DIN2-3-17 (1.49): ops de adelanto en cola que no se
+  // pudieron leer (fecha ausente/corta/nula lanzaba en el
+  // substring y el catch vacío las hacía desaparecer):
+  // se cuentan y se avisan, no se tragan.
+  int _adelantosIlegibles = 0;
 
   @override
   void initState() {
@@ -460,6 +465,7 @@ class _AdelantosListaScreenState extends State<AdelantosListaScreen> {
       // 'enviada'): con pendingOps, un adelanto recién enviado
       // desaparecía de la lista en esa ventana (T-06 era solo
       // el duplicado; la ventana inversa quedaba).
+      var ilegibles = 0;
       for (final op in await LocalDb.instance.pendingOpsLectura()) {
         final opUuid = '${op['op_uuid'] ?? ''}'.trim();
         if (opUuid.isNotEmpty && uuidsEspejo.contains(opUuid)) {
@@ -469,19 +475,36 @@ class _AdelantosListaScreenState extends State<AdelantosListaScreen> {
           final p = jsonDecode(op['payload'] as String)
               as Map<String, dynamic>;
           if (op['tipo'] == 'registrar_adelanto') {
+            // DIN2-3-17: la fecha se valida ANTES del
+            // substring — ausente/corta/nula ya no tumba
+            // la fila en silencio: la op cuenta como
+            // ilegible y se avisa (liquidar la nómina sin
+            // ver un adelanto entregado paga dos veces).
+            final fechaCruda = '${p['fecha'] ?? ''}';
+            if (fechaCruda.length < 7) {
+              ilegibles++;
+              AppLog.error('panel_caja', 'adelanto_cola_ilegible',
+                  d: 'op $opUuid sin fecha legible');
+              continue;
+            }
             filas.add({
               'id': null,
               'entrenador': p['entrenador'],
               'entrenador_nombre': p['entrenador_nombre'],
               'monto': p['monto'],
               'fecha': p['fecha'],
-              'mes_nomina': '${p['fecha']}'.substring(0, 7),
+              'mes_nomina': fechaCruda.substring(0, 7),
               'nota': p['nota'],
               'pendiente': 1,
             });
           }
-        } catch (_) {}
+        } catch (e) {
+          ilegibles++;
+          AppLog.error('panel_caja', 'adelanto_cola_ilegible',
+              d: '$e');
+        }
       }
+      _adelantosIlegibles = ilegibles;
       filas.sort((a, b) =>
           '${b['fecha']}'.compareTo('${a['fecha']}'));
       if (mounted) {
@@ -539,6 +562,21 @@ class _AdelantosListaScreenState extends State<AdelantosListaScreen> {
           : ListView(
               padding: const EdgeInsets.all(AppEspacio.lg),
               children: [
+                // DIN2-3-17: los adelantos ilegibles se
+                // avisan ANTES de la lista — no liquidar
+                // la nómina creyendo que la lista es todo.
+                if (_adelantosIlegibles > 0) ...[
+                  Text(
+                    '⚠️ $_adelantosIlegibles adelanto(s) en cola '
+                    'no se pudieron leer (su registro está '
+                    'dañado) y NO aparecen en esta lista: no '
+                    'liquides la nómina sin revisarlos.',
+                    style: AppTexto.cuerpo.copyWith(
+                        color: AppColores.alertaTexto(context),
+                        fontWeight: FontWeight.w700),
+                  ),
+                  const SizedBox(height: AppEspacio.md),
+                ],
                 const Text(
                   // (1.36 H-B4 136-858) consecuencia, no jerga.
                   'Solo lectura: aquí no se cambia nada. Si un '
