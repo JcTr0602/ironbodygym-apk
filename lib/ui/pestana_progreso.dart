@@ -867,11 +867,14 @@ class _PestanaProgresoState extends State<PestanaProgreso> {
         }
         return;
       }
-      final eraPendiente = await cancelarMedicionPendienteSiExiste(
-          existente.idCrudo ?? '');
+      // 1.50 (A6c-26): cancelación + alta ATÓMICAS (antes:
+      // cancelar y luego registrar en awaits sueltos — si el
+      // registro fallaba, la única copia local ya murió).
+      bool eraPendiente;
       try {
-        await registrarMedicionCliente(
+        eraPendiente = await reemplazarMedicionPendiente(
           clienteId: cidOps,
+          medicionIdAnterior: existente.idCrudo ?? '',
           medidas: {
             ...medidasForm,
             if (existente.grasaPct != null)

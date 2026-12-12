@@ -120,6 +120,68 @@ Future<bool> cancelarMedicionPendienteSiExiste(
   return false;
 }
 
+/// 1.50 (A6c-26): reemplazo ATÓMICO de una medición local
+/// pendiente al editarla: validación ANTES de tocar nada y
+/// cancelación de la op original + alta de la corregida en
+/// UNA transacción SQLite. Antes se cancelaba primero y se
+/// registraba después en awaits sueltos: si el registro
+/// fallaba, la única copia local (la op original) ya había
+/// muerto. Devuelve si la original estaba pendiente (true)
+/// o ya había salido de la cola (false: la corrección entra
+/// como fila nueva, igual que antes).
+Future<bool> reemplazarMedicionPendiente({
+  required int clienteId,
+  required String medicionIdAnterior,
+  required Map<String, double> medidas,
+  String? fechaHabana,
+}) async {
+  if (clienteId <= 0) throw Exception('Cliente inválido');
+  final error = validarMedicion(medidas);
+  if (error != null) throw Exception(error);
+  final db = LocalDb.instance;
+  final d = await db.db;
+  final medicionId = const Uuid().v4();
+  final opUuid = const Uuid().v4();
+  var eraPendiente = false;
+  await d.transaction((txn) async {
+    if (medicionIdAnterior.isNotEmpty) {
+      final ops = await txn.query('ops_queue',
+          where: "tipo='registrar_medicion_cliente' AND estado IN "
+              "('pendiente','error','rechazada','necesita_revision')");
+      for (final op in ops) {
+        try {
+          final p = jsonDecode('${op['payload']}');
+          if (p is Map && '${p['medicion_id'] ?? ''}' == medicionIdAnterior) {
+            await db.resolverEfectosOpMuerta(
+                op,
+                'La operación fue reemplazada por la edición local.',
+                txn: txn);
+            final n = await txn.delete('ops_queue',
+                where: 'op_uuid=?', whereArgs: ['${op['op_uuid']}']);
+            if (n > 0) eraPendiente = true;
+          }
+        } catch (_) {
+          // Payload ilegible: no es la op buscada.
+        }
+      }
+    }
+    await db.queueOp(
+      opUuid: opUuid,
+      tipo: 'registrar_medicion_cliente',
+      payload: {
+        'medicion_id': medicionId,
+        'cliente_id': clienteId,
+        'fecha_medicion': fechaHabana ?? hoyHabanaIso(),
+        'medidas': medidas,
+        'registrado_por': AuthService().telegramId,
+      },
+      txn: txn,
+    );
+  });
+  unawaited(SyncEngine.instance.push().then((_) {}, onError: (_) {}));
+  return eraPendiente;
+}
+
 /// Lectura local de medidas de un cliente: espejo + ops pendientes
 /// del propio teléfono (dedupe por medicion_id: la fila espejada
 /// manda sobre la op pendiente con el mismo id). Recientes primero.
