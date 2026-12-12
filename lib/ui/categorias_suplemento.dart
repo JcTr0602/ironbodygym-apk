@@ -97,11 +97,41 @@ class _CategoriasSuplementoScreenState
     }
   }
 
+  // 1.49 (A8d-08): últimos suplementos leídos — renombrar o
+  // (des)activar una categoría NO altera los conteos, así
+  // que esas recargas no vuelven a leer el espejo entero de
+  // suplementos: recomputan sobre esta copia.
+  List<Map<String, dynamic>>? _supsCache;
+
   Future<void> _cargarDatos() async {
     final items =
         await LocalDb.instance.allMirror('categorias_suplemento');
     final sups =
         await LocalDb.instance.allMirror('suplementos');
+    _supsCache = sups;
+    _aplicarDatos(items, sups);
+  }
+
+  /// 1.49 (A8d-08): recarga SOLO de categorías tras renombrar
+  /// o (des)activar — los conteos se recomputan sobre la
+  /// última copia de suplementos, sin releer su espejo.
+  Future<void> _recargarSinSuplementos() async {
+    final sups = _supsCache;
+    if (sups == null) {
+      _cargar();
+      return;
+    }
+    try {
+      final items =
+          await LocalDb.instance.allMirror('categorias_suplemento');
+      _aplicarDatos(items, sups);
+    } catch (e) {
+      AppLog.error('ui', 'carga_fallo', d: '$e');
+    }
+  }
+
+  void _aplicarDatos(List<Map<String, dynamic>> items,
+      List<Map<String, dynamic>> sups) {
     // 1.36 H-B3 (136-757): ids con lectura tolerante (el
     // espejo puede traerlos como texto).
     final idsCategorias = <int>{
@@ -194,7 +224,7 @@ class _CategoriasSuplementoScreenState
               {...actual, 'id': id, 'nombre': nombre.trim()}, 0);
         }
       }
-      _cargar();
+      _recargarSinSuplementos();
       // ARG136-08: el catch de este try solo ve errores
       // síncronos; el push va por la vía que consume el
       // error a propósito.
@@ -256,7 +286,7 @@ class _CategoriasSuplementoScreenState
           id,
           {...c, 'id': id, 'activa': activa ? 1 : 0},
           0);
-      _cargar();
+      _recargarSinSuplementos();
       // ARG136-08: por la vía que consume el error a
       // propósito (el catch no ve el fallo asíncrono).
       SyncEngine.instance.pushEnSegundoPlano();

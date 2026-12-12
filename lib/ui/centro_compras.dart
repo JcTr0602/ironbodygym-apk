@@ -1417,19 +1417,22 @@ class _DialogoElegirClienteComprasState
                       subtitulo:
                           'Ningún cliente coincide con ese filtro.',
                     )
-                  : ListView(
-                      children: [
-                        for (final c in visibles)
-                          ListTile(
-                            // F2F-20 (112-10): sin dense — la fila de
-                            // cliente se toca con la altura de la casa.
-                            title: Text('${c['nombre'] ?? ''}'),
-                            onTap: () => Navigator.pop(context, (
-                                  id: (c['id'] as num?)?.toInt(),
-                                  nombre: '${c['nombre'] ?? ''}',
-                                )),
-                          ),
-                      ],
+                  : ListView.builder(
+                      // 1.49 (A8d-06): construcción perezosa del
+                      // selector (antes, todas las filas por build).
+                      itemCount: visibles.length,
+                      itemBuilder: (_, i) {
+                        final c = visibles[i];
+                        return ListTile(
+                          // F2F-20 (112-10): sin dense — la fila de
+                          // cliente se toca con la altura de la casa.
+                          title: Text('${c['nombre'] ?? ''}'),
+                          onTap: () => Navigator.pop(context, (
+                                id: (c['id'] as num?)?.toInt(),
+                                nombre: '${c['nombre'] ?? ''}',
+                              )),
+                        );
+                      },
                     ),
             ),
           ],

@@ -17,7 +17,7 @@ import 'package:share_plus/share_plus.dart';
 
 import '../app_log.dart';
 import '../auth.dart';
-import '../cliente_protegido.dart';
+
 import '../fotos.dart';
 import '../localdb.dart';
 import '../negocio.dart';
@@ -358,7 +358,10 @@ class _DialogoVentaRapidaState extends State<_DialogoVentaRapida> {
     {
       final sidStock = (widget.sup['id'] as num?)?.toInt();
       if (sidStock != null) {
-        final filas = await LocalDb.instance.allMirror('suplementos');
+        // 1.49 (A8d-03): el stock se relee por PK, no con el
+        // espejo entero de suplementos.
+        final filas = await LocalDb.instance
+            .mirrorPorIds('suplementos', [sidStock]);
         final fila = filas
             .where((f) => (f['id'] as num?)?.toInt() == sidStock)
             .firstOrNull;
@@ -465,70 +468,18 @@ class _DialogoVentaRapidaState extends State<_DialogoVentaRapida> {
       vendedor: AuthService().displayName,
     );
     if (!mounted) return false;
-    final r = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => DialogoApp(
-        titulo: 'Confirma la venta',
-        iconoTitulo: Icons.point_of_sale_rounded,
-        // Yunque 4 (L3-1): la vista previa envuelve su
-        // contenido en un desplazable, el mismo patrón que
-        // d2fdade (Y3) aplicó al gemelo de Vender — esta
-        // puerta (venta rápida desde el detalle) quedó con
-        // la Column desnuda y el comprobante completo
-        // desbordaba igual en pantallas bajas.
-        contenido: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              'Revisa el comprobante tal y como lo recibirá el cliente:',
-              style: AppTexto.cuerpo
-                  .copyWith(fontWeight: FontWeight.w600),
-            ),
-            const SizedBox(height: 8),
-            Container(
-              width: double.infinity,
-              padding: const EdgeInsets.all(AppEspacio.md),
-              decoration: BoxDecoration(
-                color: AppColores.comprobanteFondo,
-                borderRadius:
-                    BorderRadius.circular(AppRadio.md),
-              ),
-              child: Text(
-                texto.replaceAll('*', ''),
-                // Color FIJO del comprobante: sobre el fondo
-                // claro de la vista previa el texto heredado
-                // del tema salía blanco en modo oscuro
-                // (ilegible, campo 2026-12-03).
-                style: AppTexto.cuerpo
-                    .copyWith(color: AppColores.comprobanteTexto),
-              ),
-            ),
-            if (_precioDifiere) ...[
-              const SizedBox(height: 12),
-              Text(
-                '⚠️ Precio distinto al oficial '
-                '(${fmtPrecioCasa(_precioOficial)} $_monedaSup).',
-                style: AppTexto.cuerpo
-                    .copyWith(color: AppColores.errorTexto(context)),
-              ),
-            ],
-          ],
-          ),
-        acciones: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('Cancelar'),
-          ),
-          BotonPrimario(
-            texto: 'Confirmar venta',
-            onPressed: () => Navigator.pop(ctx, true),
-            expandido: false,
-          ),
-        ],
-      ),
+    // 1.49 (A8d-09): la ventana vive en
+    // confirmarVentaConVistaPrevia (componentes.dart),
+    // compartida con la venta completa; este flujo aporta
+    // su texto y su aviso (con su emoji y su formato).
+    return confirmarVentaConVistaPrevia(
+      context,
+      textoComprobante: texto,
+      avisoPrecioDistinto: _precioDifiere
+          ? '⚠️ Precio distinto al oficial '
+              '(${fmtPrecioCasa(_precioOficial)} $_monedaSup).'
+          : null,
     );
-    return r == true;
   }
 
   @override
@@ -590,37 +541,20 @@ class _DialogoVentaRapidaState extends State<_DialogoVentaRapida> {
                     // el stock ya descontado. Igual que
                     // venta_suplemento.dart: candado + aviso, sin
                     // seleccionar.
-                    final protegido = esVistaProtegida(c);
-                    // P-GES-54: mismo patrón de fila que la
-                    // venta completa — avatar, nombre,
-                    // teléfono y «Protegido» en palabra.
-                    final telRapida =
-                        '${c['telefono'] ?? ''}'.trim();
-                    return ListTile(
-                      // F2B-03: fila de elección ≥48 dp.
-                      minTileHeight: 56,
-                      contentPadding: EdgeInsets.zero,
-                      leading: AvatarCliente(
-                          nombre: '${c['nombre'] ?? ''}',
-                          tamano: TamanoAvatar.s),
-                      title: Text('${c['nombre'] ?? ''}'),
-                      subtitle: Text(
-                          '${telRapida.isEmpty ? 'Sin teléfono' : telRapida}'
-                          '${protegido ? ' · Protegido' : ''}'),
-                      trailing: Icon(
-                          protegido
-                              ? Icons.lock_rounded
-                              : Icons.add_circle_outline_rounded,
-                          color: AppColores.naranja),
-                      onTap: () {
-                        if (protegido) {
-                          mostrarSnack(context, mensajeClienteProtegido, significado: SignificadoChip.alerta);
-                          return;
-                        }
+                    // P-GES-54 + 1.49 (A8d-13): la fila es la
+                    // compartida FilaClienteBuscadorSuplemento
+                    // (avatar, nombre, teléfono y «Protegido»
+                    // en palabra; el protegido se intercepta
+                    // con candado + aviso, sin seleccionar).
+                    return FilaClienteBuscadorSuplemento(
+                      cliente: c,
+                      conIconoAlta: true,
+                      paddingCero: true,
+                      alElegir: (elegido) {
                         setState(() {
                           _clienteId =
-                              (c['id'] as num?)?.toInt();
-                          _clienteNombre = '${c['nombre'] ?? ''}';
+                              (elegido['id'] as num?)?.toInt();
+                          _clienteNombre = '${elegido['nombre'] ?? ''}';
                           _busqueda.clear();
                         });
                       },
@@ -805,35 +739,10 @@ class _DialogoVentaRapidaState extends State<_DialogoVentaRapida> {
     );
   }
 
-  Widget _alertaPrecio() {
-    return Padding(
-      padding: const EdgeInsets.only(top: AppEspacio.sm),
-      child: Container(
-        padding: const EdgeInsets.all(AppEspacio.md),
-        decoration: BoxDecoration(
-          color: AppColores.alerta.withValues(alpha: 0.12),
-          borderRadius: BorderRadius.circular(AppRadio.md),
-          border: Border.all(
-              color: AppColores.alerta.withValues(alpha: 0.4)),
-        ),
-        child: Row(
-          children: [
-            const Icon(Icons.warning_amber_rounded,
-                color: AppColores.alerta),
-            const SizedBox(width: AppEspacio.sm),
-            Expanded(
-              child: Text(
-                'Vas a vender a un precio distinto al oficial '
-                '(${fmtPrecioCasa(_precioOficial)} $_monedaSup). '
-                'Quedarán registrados ambos precios para auditoría.',
-                style: AppTexto.secundario,
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
+  // 1.49 (A8d-11): el contenedor vive en
+  // alertaPrecioDistintoSuplemento (componentes.dart).
+  Widget _alertaPrecio() => alertaPrecioDistintoSuplemento(
+      '${fmtPrecioCasa(_precioOficial)} $_monedaSup');
 
   Widget _clienteSeleccionado() {
     return Container(
@@ -1143,6 +1052,13 @@ class _DetalleSuplementoScreenState
   /// anterior.
   late Map<String, dynamic> _snapshot;
 
+  // 1.49 (A8d-04): el future de la foto de portada se crea
+  // UNA vez por foto_storage — antes nacía en build y cada
+  // rebuild relanzaba la resolución y parpadeaba a
+  // «Cargando foto…».
+  Future<File?>? _fotoPortadaFuture;
+  String? _fotoPortadaClave;
+
   Map<String, dynamic> get suplemento => _snapshot;
   String get categoriaNombre => widget.categoriaNombre;
   double? get tasaUsd => widget.tasaUsd;
@@ -1221,6 +1137,10 @@ class _DetalleSuplementoScreenState
     final vendible = estadoStockSuplemento(suplemento) !=
         EstadoStockSuplemento.inactivo;
     final foto = suplemento['foto_storage'] as String?;
+    if (_fotoPortadaClave != foto) {
+      _fotoPortadaClave = foto;
+      _fotoPortadaFuture = FotoCache.instance.obtener(foto);
+    }
     // v1.3.3: foto local recién tomada (offline) tiene prioridad.
     final fotoLocal = suplemento['foto_local'] as String?;
     // Fuente única (fotos.dart): el MISMO archivo que
@@ -1417,7 +1337,7 @@ class _DetalleSuplementoScreenState
               tag: tagHeroSuplemento(suplemento['id']),
               flightShuttleBuilder: shuttleHeroFoto,
               child: FutureBuilder(
-                future: FotoCache.instance.obtener(foto),
+                future: _fotoPortadaFuture,
                 builder: (ctx, snap) {
                   // F2B-05: cargando ≠ sin foto ≠ error — tres
                   // estados, tres pinturas (antes colapsaban en
@@ -2065,22 +1985,30 @@ typedef CuentasCascada = ({
 /// vivas se desvinculan y no cuentan como pérdida).
 Future<CuentasCascada> cuentasCascadaSuplemento(int suplementoId) async {
   final db = LocalDb.instance;
-  final pomos = (await db.allMirror('servicio_pomos'))
-      .where((p) => (p['suplemento_id'] as num?)?.toInt() == suplementoId)
-      .toList();
+  // 1.49 (A8d-05): filas del suplemento por mirrorPorCampo
+  // (filtradas en SQLite) en vez de decodificar tres espejos
+  // completos, y los saldos de los pomos en PARALELO en vez
+  // de un await por pomo en bucle. Mismos conteos.
+  final lecturas = await Future.wait<Object?>([
+    db.mirrorPorCampo('servicio_pomos', 'suplemento_id', suplementoId),
+    db.mirrorPorCampo('servicio_botes', 'suplemento_id', suplementoId),
+    db.mirrorPorCampo('reservas', 'suplemento_id', suplementoId),
+  ]);
+  final pomos = lecturas[0] as List<Map<String, dynamic>>;
+  final saldos = await Future.wait([
+    for (final p in pomos)
+      if ((p['id'] as num?)?.toInt() != null)
+        saldoPomoLocal((p['id'] as num).toInt()),
+  ]);
   var dosis = 0;
-  for (final p in pomos) {
-    final pid = (p['id'] as num?)?.toInt();
-    if (pid != null) dosis += await saldoPomoLocal(pid);
+  for (final s in saldos) {
+    dosis += s;
   }
-  final botes = (await db.allMirror('servicio_botes'))
-      .where((b) => (b['suplemento_id'] as num?)?.toInt() == suplementoId)
-      .toList();
-  final reservasVivas = (await db.allMirror('reservas'))
+  final botes = lecturas[1] as List<Map<String, dynamic>>;
+  final reservasVivas = (lecturas[2] as List<Map<String, dynamic>>)
       .where((r) =>
-          (r['suplemento_id'] as num?)?.toInt() == suplementoId &&
-          (r['estado']?.toString() == 'solicitada' ||
-              r['estado']?.toString() == 'reservada'))
+          r['estado']?.toString() == 'solicitada' ||
+          r['estado']?.toString() == 'reservada')
       .length;
   return (
     pomos: pomos.length,
