@@ -1287,7 +1287,11 @@ class BadgeEstado extends StatelessWidget {
       textScaler: MediaQuery.textScalerOf(context),
       maxLines: 1,
     )..layout();
-    return tp.width;
+    // 1.49 (A7d-14): el pintor se libera al medir — antes
+    // cada medición dejaba un TextPainter sin dispose.
+    final ancho = tp.width;
+    tp.dispose();
+    return ancho;
   }
 
   /// Construye el badge desde días restantes (helper común).
