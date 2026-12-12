@@ -187,6 +187,39 @@ class _SeccionActividadAppClientesState
     });
   }
 
+  /// 1.49 (A6c-17): el tramo caché→RPC de _elegir y
+  /// _cambiarRango, UNA sola vez (antes duplicado en
+  /// ambos): pinta la caché del rango si la hay y después
+  /// consulta en segundo plano, con la guarda de
+  /// generación de siempre.
+  Future<void> _pintarCacheYConsultar(
+      int gen, int id, String rangoClave) async {
+    final cache =
+        await _servicio.leerCache(id, rangoClave: rangoClave);
+    if (!mounted || gen != _generacion) return;
+    if (cache != null) {
+      setState(() {
+        _filas = cache.filas;
+        _descargadoEn = cache.descargadoEn;
+        _desdeCache = true;
+      });
+    }
+    await _consultar(gen);
+  }
+
+  /// 1.49 (A6c-17): el botón Reintentar de los avisos, una
+  /// sola construcción (antes copiado en cada aviso).
+  Widget _botonReintentar(VoidCallback alPulsar) => TextButton(
+        onPressed: alPulsar,
+        child: const Text('Reintentar'),
+      );
+
+  void _reintentarConsulta() {
+    if (_clienteId != null) {
+      _consultar(++_generacion);
+    }
+  }
+
   /// Elige persona: pinta primero la caché (si la hay) y
   /// después enriquece con la RPC en segundo plano.
   Future<void> _elegir(int? id) async {
@@ -202,17 +235,7 @@ class _SeccionActividadAppClientesState
       _errorServidor = false;
     });
     if (id == null) return;
-    final cache =
-        await _servicio.leerCache(id, rangoClave: _rango.name);
-    if (!mounted || gen != _generacion) return;
-    if (cache != null) {
-      setState(() {
-        _filas = cache.filas;
-        _descargadoEn = cache.descargadoEn;
-        _desdeCache = true;
-      });
-    }
-    await _consultar(gen);
+    await _pintarCacheYConsultar(gen, id, _rango.name);
   }
 
   Future<void> _consultar(int gen) async {
@@ -277,16 +300,7 @@ class _SeccionActividadAppClientesState
     });
     final id = _clienteId;
     if (id == null) return;
-    final cache = await _servicio.leerCache(id, rangoClave: r.name);
-    if (!mounted || gen != _generacion) return;
-    if (cache != null) {
-      setState(() {
-        _filas = cache.filas;
-        _descargadoEn = cache.descargadoEn;
-        _desdeCache = true;
-      });
-    }
-    await _consultar(gen);
+    await _pintarCacheYConsultar(gen, id, r.name);
   }
 
   /// DES-PR-12 (aprobada por Jc 2026-11-21): el rango
@@ -375,10 +389,7 @@ class _SeccionActividadAppClientesState
               texto: 'No se pudo cargar la lista de clientes '
                   'de este teléfono. Inténtalo de nuevo.',
               acciones: [
-                TextButton(
-                  onPressed: _cargarClientes,
-                  child: const Text('Reintentar'),
-                ),
+                _botonReintentar(_cargarClientes),
               ],
             )
           else if (_clientes.isEmpty)
@@ -410,14 +421,7 @@ class _SeccionActividadAppClientesState
                 // 1.36 H-C3 (136-1006, GF-040): el aviso de
                 // fallo ofrece Reintentar en el propio aviso.
                 acciones: [
-                  TextButton(
-                    onPressed: () {
-                      if (_clienteId != null) {
-                        _consultar(++_generacion);
-                      }
-                    },
-                    child: const Text('Reintentar'),
-                  ),
+                  _botonReintentar(_reintentarConsulta),
                 ],
               )
             else if (_sinConexion && _descargadoEn != null)
@@ -427,14 +431,7 @@ class _SeccionActividadAppClientesState
                 // 1.39 (G1-06): los estados sin conexión también
                 // ofrecen Reintentar (antes solo el de servidor).
                 acciones: [
-                  TextButton(
-                    onPressed: () {
-                      if (_clienteId != null) {
-                        _consultar(++_generacion);
-                      }
-                    },
-                    child: const Text('Reintentar'),
-                  ),
+                  _botonReintentar(_reintentarConsulta),
                 ],
               )
             else if (_sinConexion)
@@ -444,14 +441,7 @@ class _SeccionActividadAppClientesState
                     'todavía de esta persona: no hay actividad '
                     'que mostrar.',
                 acciones: [
-                  TextButton(
-                    onPressed: () {
-                      if (_clienteId != null) {
-                        _consultar(++_generacion);
-                      }
-                    },
-                    child: const Text('Reintentar'),
-                  ),
+                  _botonReintentar(_reintentarConsulta),
                 ],
               )
             else if (_consultando && _filas.isEmpty)
