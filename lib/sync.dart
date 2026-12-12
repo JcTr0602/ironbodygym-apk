@@ -2999,7 +2999,11 @@ class SyncEngine {
         _current = foto;
         if (!identica) _status.add(_current);
       }
-    } catch (_) {}
+    } catch (e) {
+      // 1.49 (A1-23·a): el catch sigue tragando (la foto
+      // vigente se devuelve igual), pero ya no en silencio.
+      AppLog.error('sync', 'calcular_foto_fallo', d: '$e');
+    }
     return _current;
   }
 
@@ -3009,7 +3013,9 @@ class SyncEngine {
     try {
       await _db.setMeta(
           'ultimo_guardado_local', isoHabana(ahoraHabana()));
-    } catch (_) {}
+    } catch (e) {
+      AppLog.error('sync', 'marcar_guardado_fallo', d: '$e');
+    }
   }
 
   /// v1.2.5 (D12): marca "sincronizado" cuando el servidor confirma (ack).
@@ -3018,7 +3024,9 @@ class SyncEngine {
     try {
       await _db.setMeta(
           'ultimo_sincronizado', isoHabana(ahoraHabana()));
-    } catch (_) {}
+    } catch (e) {
+      AppLog.error('sync', 'marcar_sincronizado_fallo', d: '$e');
+    }
   }
 
   /// SYNC-1 B-06 (pata 2): la línea según la ÚLTIMA petición
@@ -3263,7 +3271,10 @@ class SyncEngine {
       if (tablasError.difference(alcance.toSet()).isEmpty) {
         await _limpiarErrorCorrida();
       }
-    } catch (_) {}
+    } catch (e) {
+      // 1.49 (A1-23·a): sin cambio de conducta, con rastro.
+      AppLog.error('sync', 'limpiar_error_corrida_fallo', d: '$e');
+    }
   }
 
   /// Limpieza CONDICIONADA a la pierna (simetría de pull(),
@@ -3913,7 +3924,9 @@ class SyncEngine {
         );
       }
       return degradadas;
-    } catch (_) {
+    } catch (e) {
+      // 1.49 (A1-23·a): el 0 se sigue devolviendo, con rastro.
+      AppLog.error('sync', 'forzar_atascadas_fallo', d: '$e');
       return 0;
     }
   }
