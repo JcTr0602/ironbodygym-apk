@@ -171,6 +171,26 @@ void main() {
     });
   });
 
+  group('DIN2-5-22 · Casa tolerante en la ruta de listas', () {
+    test("cuenta_casa como '1' (texto) también rige Casa (0)",
+        () {
+      final r = precioCobroConEspecial(
+        cliente: const {'id': 7, 'cuenta_casa': '1'},
+        periodo: 'mensual',
+        metodo: 'efectivo',
+        precios: const {
+          'mensual': 2000.0,
+          'menores': 1500.0,
+          'transfer': 2500.0,
+          'semanal': 600.0,
+          'quincenal': 1200.0,
+        },
+      );
+      expect(r.escalon, 'casa');
+      expect(r.monto, 0);
+    });
+  });
+
   group('DIN2-5-19 · método corrupto en el escalón especial', () {
     test('método no reconocido lanza PrecioNoDisponible, no '
         'cobra el monto de efectivo', () {

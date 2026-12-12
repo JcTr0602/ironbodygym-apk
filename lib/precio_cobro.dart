@@ -42,7 +42,8 @@
 /// por meses solo en mensual/menores, como siempre.
 library;
 
-import 'negocio.dart' show esMenor, fmtMonto, preciosVigentes;
+import 'negocio.dart'
+    show esCuentaCasa, esMenor, fmtMonto, preciosVigentes;
 import 'tarifa_especial.dart';
 import 'tiempo.dart';
 
@@ -344,7 +345,11 @@ Future<PrecioCobro> precioCobroParaCliente({
 }) async {
   final pr = precios ?? await preciosVigentes();
   final clienteId = (cliente['id'] as num?)?.toInt() ?? 0;
-  final esCasa = cliente['cuenta_casa'] == 1 || cliente['cuenta_casa'] == true;
+  // DIN2-5-22 (1.49): Casa con el lector TOLERANTE de la
+  // casa (esCuentaCasa: 1/true/'1'), el mismo del embudo
+  // real de cobro — la comparación estricta dejaba pasar
+  // una Casa marcada como '1' por esta ruta de listas.
+  final esCasa = esCuentaCasa(cliente);
   final menor = esMenor(cliente['carnet']?.toString());
   Map<String, dynamic>? especial;
   if (clienteId > 0) {
@@ -375,7 +380,11 @@ PrecioCobro precioCobroConEspecial({
   Map<String, dynamic>? especial,
   double? montoOferta,
 }) {
-  final esCasa = cliente['cuenta_casa'] == 1 || cliente['cuenta_casa'] == true;
+  // DIN2-5-22 (1.49): Casa con el lector TOLERANTE de la
+  // casa (esCuentaCasa: 1/true/'1'), el mismo del embudo
+  // real de cobro — la comparación estricta dejaba pasar
+  // una Casa marcada como '1' por esta ruta de listas.
+  final esCasa = esCuentaCasa(cliente);
   final menor = esMenor(cliente['carnet']?.toString());
   return calcularPrecioCobro(
     periodo: periodo,
