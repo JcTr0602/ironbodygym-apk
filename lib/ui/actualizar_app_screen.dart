@@ -348,6 +348,12 @@ class _ActualizarAppScreenState extends State<ActualizarAppScreen> {
       setState(() {
         _estado = estado;
         _cargando = false;
+        // A4B-13 (1.49): un refresco que aterriza con
+        // datos frescos limpia el fallo de la
+        // comprobación — antes la línea «el servidor no
+        // respondió» convivía con la oferta recién
+        // pintada tras el timeout tardío.
+        _falloComprobacion = false;
         // 1.45 (ACT-GEST-APERTURA): la «última
         // comprobación» ya no se sella aquí — este
         // refresco lee memoria y disco, sin red; sellarla
@@ -368,6 +374,13 @@ class _ActualizarAppScreenState extends State<ActualizarAppScreen> {
         _sondeo?.cancel();
         _sondeo = Timer.periodic(const Duration(milliseconds: 700),
             (_) => unawaited(_refrescarSuave()));
+      } else {
+        // A4B-05 (1.49): al salir de la fase activa el
+        // sondeo se cancela aquí — antes una descarga
+        // iniciada fuera de la pantalla lo dejaba vivo
+        // cada 700 ms hasta el dispose.
+        _sondeo?.cancel();
+        _sondeo = null;
       }
       _evaluarLigera();
     } finally {
