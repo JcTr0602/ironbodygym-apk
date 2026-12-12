@@ -171,6 +171,48 @@ Widget lineaEtiquetaValorInvitado(String etiqueta, String valor) {
   );
 }
 
+/// 1.49 (A9c-13): el lanzamiento de WhatsApp/llamada de
+/// un invitado, ÚNICO: lista y detalle copiaban el flujo
+/// (normalizar, launchUrl externo, captura con log). Lo
+/// que NO se unifica es el aviso: cada superficie
+/// conserva el suyo (la lista, snack con guarda mounted;
+/// el detalle, su _snack y su aviso de número no válido
+/// antes de llamar aquí).
+Future<void> abrirWhatsappInvitadoCompartido(
+  String telefono, {
+  required String tagLog,
+  required void Function() alFallo,
+}) async {
+  final num = normalizarTelefonoWaMe(telefono);
+  if (num.isEmpty) return;
+  try {
+    final ok = await launchUrl(Uri.parse('https://wa.me/$num'),
+        mode: LaunchMode.externalApplication);
+    if (!ok) alFallo();
+  } catch (e) {
+    AppLog.error('invitados', tagLog, d: '$e');
+    alFallo();
+  }
+}
+
+/// La llamada, gemela de [abrirWhatsappInvitadoCompartido].
+Future<void> abrirLlamadaInvitadoCompartido(
+  String telefono, {
+  required String tagLog,
+  required void Function() alFallo,
+}) async {
+  final uri = uriLlamadaInvitado(telefono);
+  if (uri == null) return;
+  try {
+    final ok = await launchUrl(Uri.parse(uri),
+        mode: LaunchMode.externalApplication);
+    if (!ok) alFallo();
+  } catch (e) {
+    AppLog.error('invitados', tagLog, d: '$e');
+    alFallo();
+  }
+}
+
 class _InvitadosScreenState extends State<InvitadosScreen> {
   final _svcReal = InvitadosService();
   InvitadosService get _svc => servicioInvitadosParaTest ?? _svcReal;
@@ -1209,43 +1251,29 @@ class _InvitadosScreenState extends State<InvitadosScreen> {
     if (mounted) _cargar();
   }
 
-  Future<void> _whatsappInvitado(InvitadoResumen inv) async {
-    final num = normalizarTelefonoWaMe(inv.telefono);
-    if (num.isEmpty) return;
-    try {
-      final ok = await launchUrl(Uri.parse('https://wa.me/$num'),
-          mode: LaunchMode.externalApplication);
-      if (!ok && mounted) {
-        mostrarSnack(context, 'No se pudo abrir WhatsApp.',
-            significado: SignificadoChip.error);
-      }
-    } catch (e) {
-      AppLog.error('invitados', 'whatsapp_lista_fallo', d: '$e');
-      if (mounted) {
-        mostrarSnack(context, 'No se pudo abrir WhatsApp.',
-            significado: SignificadoChip.error);
-      }
-    }
-  }
+  Future<void> _whatsappInvitado(InvitadoResumen inv) =>
+      abrirWhatsappInvitadoCompartido(
+        inv.telefono,
+        tagLog: 'whatsapp_lista_fallo',
+        alFallo: () {
+          if (mounted) {
+            mostrarSnack(context, 'No se pudo abrir WhatsApp.',
+                significado: SignificadoChip.error);
+          }
+        },
+      );
 
-  Future<void> _llamarInvitado(InvitadoResumen inv) async {
-    final uri = uriLlamadaInvitado(inv.telefono);
-    if (uri == null) return;
-    try {
-      final ok = await launchUrl(Uri.parse(uri),
-          mode: LaunchMode.externalApplication);
-      if (!ok && mounted) {
-        mostrarSnack(context, 'No se pudo abrir el marcador.',
-            significado: SignificadoChip.error);
-      }
-    } catch (e) {
-      AppLog.error('invitados', 'llamar_lista_fallo', d: '$e');
-      if (mounted) {
-        mostrarSnack(context, 'No se pudo abrir el marcador.',
-            significado: SignificadoChip.error);
-      }
-    }
-  }
+  Future<void> _llamarInvitado(InvitadoResumen inv) =>
+      abrirLlamadaInvitadoCompartido(
+        inv.telefono,
+        tagLog: 'llamar_lista_fallo',
+        alFallo: () {
+          if (mounted) {
+            mostrarSnack(context, 'No se pudo abrir el marcador.',
+                significado: SignificadoChip.error);
+          }
+        },
+      );
 
   /// LA acción principal de la tarjeta (una sola), con la
   /// prioridad y el rol de la tabla §4.2: dueño+reporte →
@@ -4147,15 +4175,12 @@ class _InvitadoDetalleScreenState extends State<InvitadoDetalleScreen> {
     }
     // 1.36 H-B2 (136-701): el lanzamiento puede lanzar
     // (plataforma) además de devolver false — con captura
-    // y snack, no excepción sin dueño.
-    try {
-      final ok = await launchUrl(Uri.parse('https://wa.me/$num'),
-          mode: LaunchMode.externalApplication);
-      if (!ok) _snack('No se pudo abrir WhatsApp.');
-    } catch (e) {
-      AppLog.error('invitados', 'whatsapp_fallo', d: '$e');
-      _snack('No se pudo abrir WhatsApp.');
-    }
+    // y snack, no excepción sin dueño (en el compartido).
+    await abrirWhatsappInvitadoCompartido(
+      d.telefono,
+      tagLog: 'whatsapp_fallo',
+      alFallo: () => _snack('No se pudo abrir WhatsApp.'),
+    );
   }
 
   /// G142 · D14: llamar desde la propia fila del teléfono.
@@ -4165,14 +4190,11 @@ class _InvitadoDetalleScreenState extends State<InvitadoDetalleScreen> {
       _snack('El teléfono del invitado no es válido para llamar.');
       return;
     }
-    try {
-      final ok = await launchUrl(Uri.parse(uri),
-          mode: LaunchMode.externalApplication);
-      if (!ok) _snack('No se pudo abrir el marcador.');
-    } catch (e) {
-      AppLog.error('invitados', 'llamar_fallo', d: '$e');
-      _snack('No se pudo abrir el marcador.');
-    }
+    await abrirLlamadaInvitadoCompartido(
+      _d?.telefono ?? '',
+      tagLog: 'llamar_fallo',
+      alFallo: () => _snack('No se pudo abrir el marcador.'),
+    );
   }
 
   /// G142 · D14: copiar el teléfono desde su propia fila.
