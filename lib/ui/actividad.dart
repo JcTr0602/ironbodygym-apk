@@ -197,6 +197,20 @@ bool esCobroServidor(String accion) {
 /// limpia para mostrarlo: quita "(vía APK)", ids internos, montos (que
 /// ya van en el badge) y el nombre del cliente cuando ya es el título,
 /// y traduce los tipos crudos de servicio. Si no queda nada, ''.
+// 1.49 (A10-02·c): los patrones de lineaDetalleActividad se
+// compilan UNA vez (antes: ~12 RegExp nuevos por llamada y
+// la función corre por tarjeta). Mismos patrones, mismo orden
+// de aplicación: el resultado es idéntico.
+final _reComaParen = RegExp(r',\s*\)');
+final _reParenComa = RegExp(r'\(\s*,');
+final _reVentaNum = RegExp(r'\(venta #\d+\)');
+final _reTasa = RegExp(r'\(tasa\s*\d+(?:[.,]\d+)?\)');
+final _rePrecioUnitario = RegExp(r'\(\d+(?:\.\d+)?\s*c/u\)');
+final _reFueraDeCierre = RegExp(r'fuera_de_cierre=\S+');
+final _rePrefijoCliente = RegExp(r'^cliente\s+\d+\s+—\s+');
+final _reMontoMoneda = RegExp(r'\d+(?:\.\d+)?\s*(CUP|USD)');
+final _reEspacios = RegExp(r'\s+');
+
 String lineaDetalleActividad(String det, String titulo) {
   var s = det;
   // Tipos crudos de servicio → etiquetas de la app.
@@ -208,39 +222,39 @@ String lineaDetalleActividad(String det, String titulo) {
   // limpiar los paréntesis que deja vacíos o a medias.
   s = s.replaceAll('(vía APK)', '');
   s = s.replaceAll('vía APK', '');
-  s = s.replaceAll(RegExp(r',\s*\)'), ')');
-  s = s.replaceAll(RegExp(r'\(\s*,'), '(');
-  s = s.replaceAll(RegExp(r'\(venta #\d+\)'), '');
+  s = s.replaceAll(_reComaParen, ')');
+  s = s.replaceAll(_reParenComa, '(');
+  s = s.replaceAll(_reVentaNum, '');
   // ACT-IMPL-17 (H9.3): la tasa se retira sea cual sea su
   // valor — antes solo se quitaba el literal «(tasa 1)» y un
   // «(tasa 880)» quedaba como resto técnico en la fila.
-  s = s.replaceAll(RegExp(r'\(tasa\s*\d+(?:[.,]\d+)?\)'), '');
+  s = s.replaceAll(_reTasa, '');
   // ACT-IMPL-17: el paréntesis del precio unitario
   // «(100 c/u)» se retira ENTERO aquí, para poder dejar de
   // borrar los paréntesis numéricos a ciegas (abajo): un
   // «(500 g)» o un «(500)» del nombre de un producto es
   // parte del nombre, no un resto.
-  s = s.replaceAll(RegExp(r'\(\d+(?:\.\d+)?\s*c/u\)'), '');
-  s = s.replaceAll(RegExp(r'fuera_de_cierre=\S+'), '');
+  s = s.replaceAll(_rePrecioUnitario, '');
+  s = s.replaceAll(_reFueraDeCierre, '');
   // Prefijo "cliente 123 — " o "{título} — "/" {título} ".
-  s = s.replaceAll(RegExp(r'^cliente\s+\d+\s+—\s+'), '');
+  s = s.replaceAll(_rePrefijoCliente, '');
   final t = titulo.trim();
   if (t.isNotEmpty) {
     if (s.startsWith('$t — ')) s = s.substring(t.length + 3);
     if (s.startsWith('$t ')) s = s.substring(t.length + 1);
   }
   // Montos (ya van en el badge) y "c/u" huérfano.
-  s = s.replaceAll(RegExp(r'\d+(?:\.\d+)?\s*(CUP|USD)'), '');
+  s = s.replaceAll(_reMontoMoneda, '');
   s = s.replaceAll(' c/u', '');
   // ACT-IMPL-17 (H9.3): ya NO se borran los paréntesis
   // numéricos: «Whey (500 g)» conserva su nombre entero. El
   // único paréntesis numérico que era resto — el del precio
   // «(N c/u)» — se retira completo más arriba.
   // Limpieza de puntuación sobrante.
-  s = s.replaceAll(RegExp(r',\s*\)'), ')');
-  s = s.replaceAll(RegExp(r'\(\s*,'), '(');
+  s = s.replaceAll(_reComaParen, ')');
+  s = s.replaceAll(_reParenComa, '(');
   s = s.replaceAll('()', '');
-  s = s.replaceAll(RegExp(r'\s+'), ' ').trim();
+  s = s.replaceAll(_reEspacios, ' ').trim();
   s = s.replaceAll('— ·', '·').replaceAll('· —', '·');
   // ACT-IMPL-17: al retirar «(N c/u)» entero, el «= » del
   // formato «(precio c/u) = total» queda huérfano ante el
@@ -1593,6 +1607,24 @@ class _ActividadScreenState extends State<ActividadScreen>
     // sinTildes().toLowerCase() la consulta Y los campos,
     // como ya hacía el resaltado: «jose» encuentra «José».
     final q = sinTildes(_busqueda.trim()).toLowerCase();
+    // 1.49 (A10-01·c): el marco de fechas del filtro se
+    // calcula UNA vez por pasada (antes: ahoraHabana(),
+    // hoy/ayer y el prefijo del mes se recomputaban por
+    // ítem dentro del where). Mismos valores, mismo filtro.
+    final conFecha = _filtroFecha != 'todo';
+    final ahoraF = conFecha ? ahoraHabana() : null;
+    final hoyStrF = ahoraF != null ? _isoDia(ahoraF) : '';
+    final ayerStrF = conFecha ? sumarDiasIso(hoyStrF, -1) : '';
+    final limite7F = conFecha ? sumarDiasIso(hoyStrF, -6) : '';
+    final prefMesF = ahoraF != null
+        ? '${ahoraF.year}-${ahoraF.month.toString().padLeft(2, '0')}'
+        : '';
+    // 1.49 (A10-01·c): el texto traducido de la búsqueda solo
+    // depende de la acción (se repite mucho en el feed) y el
+    // nombre normalizado solo del cliente: se memorizan por
+    // pasada en vez de recalcular sinTildes por ítem.
+    final tradCache = <String, String>{};
+    final nombreCache = <int, String>{};
     return _items.where((a) {
       // 1.45 (Avisos P-5 + E-7): filtro de ruta — solo las
       // filas de ESE autor desde su marca «visto». Las
@@ -1642,10 +1674,11 @@ class _ActividadScreenState extends State<ActividadScreen>
         // (diaHechoActividad), no el de subida.
         final dia = diaHechoActividad(a);
         // P2#11 (Argón): hoy/ayer/7 días/mes en hora Habana.
-        final ahora = ahoraHabana();
-        final hoyStr = _isoDia(ahora);
         // 1.24 B2: ayer por aritmética de fecha pura (sumarDiasIso).
-        final ayerStr = sumarDiasIso(hoyStr, -1);
+        // 1.49 (A10-01·c): hoyStr/ayerStr/limite7/prefMes son
+        // los calculados una vez por pasada (arriba).
+        final hoyStr = hoyStrF;
+        final ayerStr = ayerStrF;
         switch (_filtroFecha) {
           case 'hoy':
             if (dia != hoyStr) return false;
@@ -1658,13 +1691,10 @@ class _ActividadScreenState extends State<ActividadScreen>
             // incluyendo hoy (hoy−6…hoy); con −7 la
             // ventana conservaba 8 y no casaba con el
             // rango anterior de la comparativa.
-            final limite = sumarDiasIso(hoyStr, -6);
-            if (dia.compareTo(limite) < 0) return false;
+            if (dia.compareTo(limite7F) < 0) return false;
             break;
           case 'mes':
-            final pref =
-                '${ahora.year}-${ahora.month.toString().padLeft(2, '0')}';
-            if (!dia.startsWith(pref)) return false;
+            if (!dia.startsWith(prefMesF)) return false;
             break;
           case 'rango':
             if (_rangoIni != null) {
@@ -1683,18 +1713,25 @@ class _ActividadScreenState extends State<ActividadScreen>
       // v1.2.1: buscador por nombre de cliente o texto del detalle
       if (q.isNotEmpty) {
         final id = _clienteIdDe(a);
-        final nombre = id != null ? (_nombres[id] ?? '') : '';
+        final nombreNorm = id != null
+            ? nombreCache.putIfAbsent(
+                id,
+                () => sinTildes(_nombres[id] ?? '').toLowerCase())
+            : '';
         final detalle = sinTildes('${a['detalle'] ?? ''}').toLowerCase();
         final actor = sinTildes('${a['actor'] ?? ''}').toLowerCase();
         // F2F-03 (102-05): también el texto TRADUCIDO que la
         // fila enseña (título de la acción y categoría), no
         // solo el detalle crudo: buscar «entregas» u «otra»
         // encuentra lo que la pantalla nombra así.
-        final traducido = sinTildes(
-                '${_tituloAccion('${a['accion'] ?? ''}')} '
-                '${_etiquetaFiltro(_categoriaDe('${a['accion'] ?? ''}'))}')
-            .toLowerCase();
-        if (!sinTildes(nombre).toLowerCase().contains(q) &&
+        final accionTxt = '${a['accion'] ?? ''}';
+        final traducido = tradCache.putIfAbsent(
+            accionTxt,
+            () => sinTildes(
+                    '${_tituloAccion(accionTxt)} '
+                    '${_etiquetaFiltro(_categoriaDe(accionTxt))}')
+                .toLowerCase());
+        if (!nombreNorm.contains(q) &&
             !detalle.contains(q) &&
             !actor.contains(q) &&
             !traducido.contains(q)) {
@@ -3679,8 +3716,23 @@ class _ActividadScreenState extends State<ActividadScreen>
   /// v1.3.7 (Fase 2, B4): Text con el término buscado resaltado.
   /// Sin término activo devuelve el Text idéntico al original
   /// (cero costo, render sin cambios).
+  // 1.49 (A10-02·c): la consulta normalizada del resaltado se
+  // calcula una vez por valor de _busqueda (antes: sinTildes
+  // completo en CADA _textoResaltado, ×3 por tarjeta). Es
+  // función pura del texto buscado: misma q, mismo resaltado.
+  String? _qResaltadoFuente;
+  String _qResaltadoCache = '';
+
+  String get _qResaltado {
+    if (_qResaltadoFuente != _busqueda) {
+      _qResaltadoFuente = _busqueda;
+      _qResaltadoCache = sinTildes(_busqueda.trim().toLowerCase());
+    }
+    return _qResaltadoCache;
+  }
+
   Widget _textoResaltado(String texto, TextStyle? estilo, int maxLines) {
-    final q = sinTildes(_busqueda.trim().toLowerCase());
+    final q = _qResaltado;
     if (q.isEmpty) {
       return Text(texto,
           style: estilo, maxLines: maxLines, overflow: TextOverflow.ellipsis);

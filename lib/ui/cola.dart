@@ -5412,7 +5412,16 @@ class _ColaScreenState extends State<ColaScreen> {
                           key: const ValueKey('sl8-auxiliares'),
                           alignment: Alignment.topCenter,
                           heightFactor: _auxAbierto ? 1.0 : 0.0,
-                          child: Padding(
+                          // 1.49 (A10-03·e): con el pliegue
+                          // cerrado el contenido NO se
+                          // construye (antes se construía
+                          // entero — tarjetas, bloqueadas,
+                          // listas — y quedaba recortado a
+                          // altura 0 por el Align). Cerrado
+                          // pinta exactamente lo mismo: nada,
+                          // a altura 0.
+                          child: _auxAbierto
+                              ? Padding(
                             padding: const EdgeInsets.fromLTRB(
                                 AppEspacio.lg, 0, AppEspacio.lg, AppEspacio.lg),
                             child: Column(
@@ -5554,7 +5563,8 @@ class _ColaScreenState extends State<ColaScreen> {
                                 // 16 px muertos al pie del pliegue.
                               ],
                             ),
-                          ),
+                          )
+                              : const SizedBox.shrink(),
                         ),
                       ),
                     ],

@@ -124,6 +124,22 @@ class _BuscarScreenState extends State<BuscarScreen>
   String _filtro = 'todos'; // todos | aldia | vencidos | porvencer |
   // sinfoto | sinmovil | sincarnet
   bool _enNotas = false; // v1.0.15: búsqueda avanzada en notas
+  // 1.49 (A10-02·d): memo de notas normalizadas para la vía
+  // de notas — sinTildes+minúsculas es función pura del texto
+  // de la nota: con la misma nota el resultado es el mismo y
+  // no se recalcula por cliente en cada debounce. Acotado:
+  // al pasar de 2000 entradas se vacía (la nota editada entra
+  // como texto nuevo, nunca se sirve una versión vieja).
+  final Map<String, String> _notasNormCache = {};
+
+  String _notasNorm(String notas) {
+    final hit = _notasNormCache[notas];
+    if (hit != null) return hit;
+    final v = sinTildes(notas).toLowerCase();
+    if (_notasNormCache.length >= 2000) _notasNormCache.clear();
+    _notasNormCache[notas] = v;
+    return v;
+  }
   String _rangoEdad = 'todas'; // todas | menores | 18-25 | 26-35 | 36-50 | 50+
   // Bloque 1: contadores por estado (siempre visibles), frescura
   // de la lista, deslizables configurables y salto por letra.
@@ -535,7 +551,7 @@ class _BuscarScreenState extends State<BuscarScreen>
       final extra = todosL.where((c) =>
           !vistos.contains(c['id']) &&
           !esVistaProtegida(c) &&
-          sinTildes('${c['notas'] ?? ''}').toLowerCase().contains(nq));
+          _notasNorm('${c['notas'] ?? ''}').contains(nq));
       r = [...r, ...extra];
       r.sort(
           compararPorNombre);
@@ -696,12 +712,21 @@ class _BuscarScreenState extends State<BuscarScreen>
         if (i > 0) {
           r.insert(0, r.removeAt(i));
         } else if (i < 0 && sinFiltros) {
-          final todosL2 = await todos();
+          // 1.49 (A10-03·d): el rescate resuelve el id concreto
+          // con clientePorId en vez de releer el padrón entero.
+          // Se conservan las dos lentes que el padrón aplicaba:
+          // solo entra un cliente ACTIVO (listaClientes sale de
+          // mirrorPorEstado 'activo': estado 'activo' o sin
+          // estado) y, con sesión del banco, solo si es
+          // ofrecible (padronOfrecibleBanco, como en todos()).
+          final porIdCrudo = await clientePorId(idBuscado);
           if (gen != _gen) return;
-          final porId = todosL2
-              .where((c) =>
-                  (c['id'] as num?)?.toInt() == idBuscado)
-              .toList();
+          final porId = porIdCrudo == null ||
+                  !(porIdCrudo['estado'] == 'activo' ||
+                      porIdCrudo['estado'] == null)
+              ? const <Map<String, dynamic>>[]
+              : padronOfrecibleBanco([porIdCrudo],
+                  sesionBanco: sesionBanco);
           if (porId.isNotEmpty) r = [...porId, ...r];
         }
       }
@@ -873,20 +898,33 @@ class _BuscarScreenState extends State<BuscarScreen>
   void _aplicarOrden(List<Map<String, dynamic>> r) {
     switch (_orden) {
       case 'venceAntes':
-        r.sort((a, b) {
-          // 1.28 (M4-A9/R1M4-B2): la Cuenta a la Casa tampoco
-          // «vence antes» — no vence nunca; con clave '' (sin
-          // fecha) encabezaba la lista. Va al final, como el
-          // protegido, desempatando por nombre.
-          String clave(Map<String, dynamic> c) =>
-              (esVistaProtegida(c) || esCuentaCasa(c))
+        // 1.49 (A10-01·d): decorate-sort — la clave se calcula
+        // UNA vez por cliente (antes: esVistaProtegida/
+        // esCuentaCasa por cada comparación del sort). Mismo
+        // comparador final, mismo orden.
+        final decorados = <({Map<String, dynamic> c, String clave})>[
+          for (final c in r)
+            (
+              c: c,
+              // 1.28 (M4-A9/R1M4-B2): la Cuenta a la Casa tampoco
+              // «vence antes» — no vence nunca; con clave '' (sin
+              // fecha) encabezaba la lista. Va al final, como el
+              // protegido, desempatando por nombre.
+              clave: (esVistaProtegida(c) || esCuentaCasa(c))
                   ? '~~~~'
-                  : '${c['pagado_hasta'] ?? ''}';
-          final cmp = clave(a).compareTo(clave(b));
-          return cmp != 0 ? cmp : compararPorNombre(a, b);
+                  : '${c['pagado_hasta'] ?? ''}',
+            ),
+        ];
+        decorados.sort((a, b) {
+          final cmp = a.clave.compareTo(b.clave);
+          return cmp != 0 ? cmp : compararPorNombre(a.c, b.c);
         });
+        r.setAll(0, [for (final d in decorados) d.c]);
       case 'vencidosPrimero':
-        int grupo(Map<String, dynamic> c) {
+        // 1.49 (A10-01·d): decorate-sort — grupo y fecha se
+        // calculan UNA vez por cliente (antes: diasRestantes
+        // por cada comparación). Mismo orden final.
+        int grupoDe(Map<String, dynamic> c) {
           if (esVistaProtegida(c)) return 4;
           if (esCuentaCasa(c)) return 3;
           final d = diasRestantes(c['pagado_hasta'] as String?);
@@ -895,17 +933,23 @@ class _BuscarScreenState extends State<BuscarScreen>
           return 2;
         }
 
-        r.sort((a, b) {
-          final ga = grupo(a);
-          final gb = grupo(b);
-          if (ga != gb) return ga.compareTo(gb);
-          if (ga <= 1) {
-            final cmp = '${a['pagado_hasta'] ?? ''}'
-                .compareTo('${b['pagado_hasta'] ?? ''}');
+        final decorados = <({Map<String, dynamic> c, int grupo, String ph})>[
+          for (final c in r)
+            (
+              c: c,
+              grupo: grupoDe(c),
+              ph: '${c['pagado_hasta'] ?? ''}',
+            ),
+        ];
+        decorados.sort((a, b) {
+          if (a.grupo != b.grupo) return a.grupo.compareTo(b.grupo);
+          if (a.grupo <= 1) {
+            final cmp = a.ph.compareTo(b.ph);
             if (cmp != 0) return cmp;
           }
-          return compararPorNombre(a, b);
+          return compararPorNombre(a.c, b.c);
         });
+        r.setAll(0, [for (final d in decorados) d.c]);
       case 'recientes':
         r.sort((a, b) {
           final ia = (a['id'] as num?)?.toInt() ?? 0;
@@ -2361,7 +2405,23 @@ class _BuscarScreenState extends State<BuscarScreen>
     // exclusiones se CUENTAN Y SE NOMBRAN: antes todo
     // terminaba en «sin teléfono válido», falso cuando la
     // causa era ser Casa o protegido.
-    final todosL = await listaClientes('');
+    // 1.49 (A10-03·d): la base se resuelve id a id
+    // (clientePorId) en vez de cargar el padrón entero para
+    // quedarse con los seleccionados. Se reproduce la foto
+    // que listaClientes('') daba de ellos: solo ACTIVOS
+    // (estado 'activo' o sin estado, como mirrorPorEstado)
+    // y en su orden (compararPorNombre), porque el orden de
+    // entrada alimenta el orden de la cadena tras el sort
+    // por pagado_hasta de abajo.
+    final todosL = <Map<String, dynamic>>[];
+    for (final cid in _seleccionados) {
+      final c = await clientePorId(cid);
+      if (c != null &&
+          (c['estado'] == 'activo' || c['estado'] == null)) {
+        todosL.add(c);
+      }
+    }
+    todosL.sort(compararPorNombre);
     if (!mounted) return;
     final hoy = hoyHabanaIso();
     final tocados = await LocalDb.instance.avisosWaContactados(hoy);
@@ -2994,6 +3054,59 @@ class _FilaClienteState extends State<_FilaCliente> {
   // aparece sin esperar a un scroll o a volver de la ficha.
   StreamSubscription<String>? _subFoto;
 
+  // 1.49 (A10-05·d): consultas EN VUELO compartidas entre
+  // filas — al hacer scroll, el framework recrea estados y
+  // la misma foto/uuid se resolvía varias veces a la vez
+  // (disco y BD por fila). Compartir SOLO la consulta en
+  // curso (al completarse, la entrada sale del mapa: la
+  // siguiente resolución vuelve a leer fresco, como antes)
+  // no cambia ningún resultado: cada fila aplica el suyo
+  // con sus guardas de siempre.
+  static final Map<String, Future<String?>> _estadoFotoEnVuelo = {};
+  static final Map<String, Future<File?>> _fotoDiscoEnVuelo = {};
+
+  static Future<String?> _estadoFotoCompartido(String uuid) {
+    final enVuelo = _estadoFotoEnVuelo[uuid];
+    if (enVuelo != null) return enVuelo;
+    final f = () async {
+      try {
+        return await FotosColaService.instance
+            .estadoConfirmacionFoto(uuid);
+      } finally {
+        _estadoFotoEnVuelo.remove(uuid);
+      }
+    }();
+    _estadoFotoEnVuelo[uuid] = f;
+    return f;
+  }
+
+  /// Fases de DISCO de la resolución de foto (local, luego
+  /// caché): null si la foto no está en el teléfono.
+  static Future<File?> _fotoEnDisco(
+      String? local, String? sp) async {
+    if (local != null && local.isNotEmpty) {
+      final f = File(local);
+      if (await f.exists()) return f;
+    }
+    if (sp == null || sp.isEmpty) return null;
+    return FotoCache.instance.enCacheParaLista(sp);
+  }
+
+  static Future<File?> _fotoDiscoCompartida(String? local, String? sp) {
+    final clave = '${local ?? ''}|${sp ?? ''}';
+    final enVuelo = _fotoDiscoEnVuelo[clave];
+    if (enVuelo != null) return enVuelo;
+    final f = () async {
+      try {
+        return await _fotoEnDisco(local, sp);
+      } finally {
+        _fotoDiscoEnVuelo.remove(clave);
+      }
+    }();
+    _fotoDiscoEnVuelo[clave] = f;
+    return f;
+  }
+
   @override
   void initState() {
     super.initState();
@@ -3023,8 +3136,7 @@ class _FilaClienteState extends State<_FilaCliente> {
     _estadoResueltoPara = uuid;
     String? estado;
     try {
-      estado =
-          await FotosColaService.instance.estadoConfirmacionFoto(uuid);
+      estado = await _estadoFotoCompartido(uuid);
     } catch (_) {
       estado = null;
     }
@@ -3080,29 +3192,20 @@ class _FilaClienteState extends State<_FilaCliente> {
       setState(() => _foto = null);
     }
     _resueltoPara = sp;
-    // FASE DISCO 1: la foto local de este teléfono manda
-    // (vale aunque foto_storage aún sea null: no ha subido).
-    final local = widget.cliente['foto_local'] as String?;
-    if (local != null && local.isNotEmpty) {
-      final f = File(local);
-      if (await f.exists()) {
-        if (!mounted || _resueltoPara != sp) return;
-        setState(() => _foto = f);
-        return;
-      }
-    }
-    if (sp == null || sp.isEmpty) return;
-    // FASE DISCO 2: la caché descargada.
-    // 1.34 Campo 2 (P-3): resolución de lista — si la
-    // original no está pero su hermana ligera sí, se
+    // FASES DE DISCO (compartidas en vuelo, A10-05·d):
+    // 1: la foto local de este teléfono manda (vale aunque
+    // foto_storage aún sea null: no ha subido). 2: la caché
+    // descargada — 1.34 Campo 2 (P-3): resolución de lista,
+    // si la original no está pero su hermana ligera sí, se
     // pinta la ligera.
-    final enCache =
-        await FotoCache.instance.enCacheParaLista(sp);
+    final local = widget.cliente['foto_local'] as String?;
+    final enDisco = await _fotoDiscoCompartida(local, sp);
     if (!mounted || _resueltoPara != sp) return;
-    if (enCache != null) {
-      setState(() => _foto = enCache);
+    if (enDisco != null) {
+      setState(() => _foto = enDisco);
       return;
     }
+    if (sp == null || sp.isEmpty) return;
     // FASE RED (fuera de la fila): precarga encolada.
     FotoCache.instance.precargar([sp]);
   }

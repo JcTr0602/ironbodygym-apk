@@ -302,15 +302,25 @@ class _AccesosClientesTabState extends State<AccesosClientesTab> {
   }
 
   String _normalizar(String s) {
+    // 1.49 (A10-01·h): los patrones se compilan una vez
+    // (antes: 5 RegExp nuevos por nombre normalizado, y la
+    // normalización corre por cliente en cada filtro/orden).
     var n = s.toLowerCase();
-    n = n.replaceAll(RegExp(r'[áàäâ]'), 'a');
-    n = n.replaceAll(RegExp(r'[éèëê]'), 'e');
-    n = n.replaceAll(RegExp(r'[íìïî]'), 'i');
-    n = n.replaceAll(RegExp(r'[óòöô]'), 'o');
-    n = n.replaceAll(RegExp(r'[úùüû]'), 'u');
+    n = n.replaceAll(_reVocalA, 'a');
+    n = n.replaceAll(_reVocalE, 'e');
+    n = n.replaceAll(_reVocalI, 'i');
+    n = n.replaceAll(_reVocalO, 'o');
+    n = n.replaceAll(_reVocalU, 'u');
     n = n.replaceAll('ñ', 'n');
     return n;
   }
+
+  static final _reVocalA = RegExp(r'[áàäâ]');
+  static final _reVocalE = RegExp(r'[éèëê]');
+  static final _reVocalI = RegExp(r'[íìïî]');
+  static final _reVocalO = RegExp(r'[óòöô]');
+  static final _reVocalU = RegExp(r'[úùüû]');
+  static final _reNoDigitos = RegExp(r'[^0-9]');
 
   Future<void> _cargar() async {
     // Lote 1 Argón: sin dueño no se dispara el RPC.
@@ -396,19 +406,31 @@ class _AccesosClientesTabState extends State<AccesosClientesTab> {
     }
   }
 
-  bool _coincideBusqueda(String nombre, String telefono) {
+  // 1.49 (A10-01·h): la consulta normalizada y sus dígitos
+  // se calculan UNA vez por pasada de filtrado y se pasan
+  // hechos (antes: _normalizar(_busqueda) y el RegExp de
+  // dígitos se rehacían por cada cliente comprobado).
+  bool _coincideBusqueda(
+      String nombre, String telefono, String q, String qDig) {
     if (_busqueda.isEmpty) return true;
-    final q = _normalizar(_busqueda);
     if (_normalizar(nombre).contains(q)) return true;
-    final qDig = q.replaceAll(RegExp(r'[^0-9]'), '');
     if (qDig.isEmpty) return false;
-    return telefono.replaceAll(RegExp(r'[^0-9]'), '').contains(qDig);
+    return telefono.replaceAll(_reNoDigitos, '').contains(qDig);
+  }
+
+  ({String q, String qDig}) get _consultaNorm {
+    final q = _normalizar(_busqueda);
+    return (q: q, qDig: q.replaceAll(_reNoDigitos, ''));
   }
 
   List<AccesoCliente> _filtrarAccesos(List<AccesoCliente> todos) {
     final ahora = ahoraHabana();
+    final consulta = _consultaNorm;
     var lista = todos.where((a) {
-      if (!_coincideBusqueda(a.nombre, a.telefono)) return false;
+      if (!_coincideBusqueda(
+          a.nombre, a.telefono, consulta.q, consulta.qDig)) {
+        return false;
+      }
       switch (_vista) {
         case 'activos':
           if (a.estado != 'activo') return false;
@@ -441,8 +463,15 @@ class _AccesosClientesTabState extends State<AccesosClientesTab> {
 
     switch (_orden) {
       case 'nombre':
-        lista.sort((a, b) =>
-            _normalizar(a.nombre).compareTo(_normalizar(b.nombre)));
+        // 1.49 (A10-01·h): decorate-sort — el nombre
+        // normalizado se calcula una vez por acceso, no dos
+        // veces por comparación.
+        final decorados = <({AccesoCliente a, String nombre})>[
+          for (final a in lista) (a: a, nombre: _normalizar(a.nombre)),
+        ];
+        decorados
+            .sort((x, y) => x.nombre.compareTo(y.nombre));
+        lista = [for (final d in decorados) d.a];
         break;
       case 'activacion':
         lista.sort((a, b) => (b.createdAt ?? DateTime(2000))
@@ -570,9 +599,17 @@ class _AccesosClientesTabState extends State<AccesosClientesTab> {
     final bloqueados = todos.where((a) => a.estado == 'bloqueado').length;
     final revocados = todos.where((a) => a.estado == 'revocado').length;
 
-    final filtrados = _filtrarAccesos(todos);
+    // 1.49 (A10-01·h): en la vista «sin acceso» la lista de
+    // accesos filtrada no se pinta ni se cuenta (el contador
+    // enseña la de sin-acceso): no se calcula. _filtrarAccesos
+    // es puro, así que saltarlo no cambia nada visible.
+    final filtrados = _vista == 'sinacceso'
+        ? const <AccesoCliente>[]
+        : _filtrarAccesos(todos);
+    final consultaB = _consultaNorm;
     final sinAccesoFiltrados = _sinAcceso
-        .where((c) => _coincideBusqueda(c.nombre, c.telefono))
+        .where((c) =>
+            _coincideBusqueda(c.nombre, c.telefono, consultaB.q, consultaB.qDig))
         .toList();
     // Lote 1 Argón: seleccionados visibles (misma intersección que
     // usa _generarMasivo): el botón cuenta solo lo que se ve.
@@ -1465,8 +1502,10 @@ class _AccesosClientesTabState extends State<AccesosClientesTab> {
     // Lote 1 Argón: solo los seleccionados VISIBLES con el buscador
     // actual. La selección sobrevive al tecleo y al cambio de tarjeta;
     // sin esta intersección se generaban PINs a clientes ocultos.
+    final consultaM = _consultaNorm;
     final visibles = _sinAcceso
-        .where((c) => _coincideBusqueda(c.nombre, c.telefono))
+        .where((c) => _coincideBusqueda(
+            c.nombre, c.telefono, consultaM.q, consultaM.qDig))
         .map((c) => c.clienteId)
         .toSet();
     final ids = _seleccion.intersection(visibles).toList();
