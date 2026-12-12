@@ -76,7 +76,10 @@ class FotoInvitadosInicio {
   final List<ReportePlus>? vencidos;
   final bool vencidosSinVerificar;
 
-  const FotoInvitadosInicio({
+  // Sin const desde A9c-05: la foto memoriza su última
+  // derivación de vencidos recientes (campos de caché
+  // mutables abajo); ningún llamador la construía const.
+  FotoInvitadosInicio({
     this.resumen,
     this.resumenDeFoto = false,
     this.resumenSinVerificar = false,
