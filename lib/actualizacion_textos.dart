@@ -73,7 +73,32 @@ bool esLigeraDisponible(
 /// para las superficies que no tienen el estado a mano
 /// (banda, ventana, Ajustes). Cualquier fallo de lectura
 /// = false: no se promete lo que no se pudo comprobar.
-Future<bool> esLigeraDisponibleAhora(OfertaActualizacion oferta) async {
+/// A4A-05 (1.49): evaluaciones en vuelo por release,
+/// compartidas entre llamadores concurrentes (banda,
+/// ventana, Inicio): una sola lectura de disco/puente
+/// por release mientras haya una en curso.
+final Map<String, Future<bool>> _ligeraEnVuelo = {};
+
+Future<bool> esLigeraDisponibleAhora(OfertaActualizacion oferta) {
+  final clave = oferta.releaseId;
+  final enVuelo = _ligeraEnVuelo[clave];
+  if (enVuelo != null) return enVuelo;
+  final futura = _esLigeraDisponibleAhoraSinCompartir(oferta);
+  _ligeraEnVuelo[clave] = futura;
+  futura.then((_) {
+    if (identical(_ligeraEnVuelo[clave], futura)) {
+      _ligeraEnVuelo.remove(clave);
+    }
+  }, onError: (_) {
+    if (identical(_ligeraEnVuelo[clave], futura)) {
+      _ligeraEnVuelo.remove(clave);
+    }
+  });
+  return futura;
+}
+
+Future<bool> _esLigeraDisponibleAhoraSinCompartir(
+    OfertaActualizacion oferta) async {
   try {
     final raiz = await ActualizacionesRaiz.raiz();
     final almacen = ActualizacionesRaiz.almacenEn(raiz, oferta.releaseId);
