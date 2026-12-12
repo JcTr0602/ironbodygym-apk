@@ -176,6 +176,14 @@ class _DetallePendienteScreenState extends State<DetallePendienteScreen> {
     }
   }
 
+  // 1.50 (A5d-24): parseo tolerante para el build de la lista,
+  // mismo patrón que DIN2-2-23 aplicó en _sumasCategorias: un
+  // nulo o un legado en texto degradan la fila (texto vacío /
+  // monto 0) en vez de tumbar la pantalla entera.
+  String _txt(dynamic v) => v is String ? v : '';
+  double _num(dynamic v) =>
+      v is num ? v.toDouble() : (double.tryParse('${v ?? ''}') ?? 0);
+
   /// post-1.8.0 (ítem 10, Argón): resumen por categorías — los
   /// servicios se separan en raciones, combos y pomos de agua (no un
   /// solo saco), y al pie van los adelantos de gaveta si los hay.
@@ -592,9 +600,9 @@ class _DetallePendienteScreenState extends State<DetallePendienteScreen> {
                                       '${it['suplemento_nombre']} x${it['cantidad']}'),
                                   subtitle: Text(
                                       '${fmtFecha(it['fecha'])}'
-                                      '${(it['nota'] as String).isNotEmpty ? ' · ${it['nota']}' : ''}'),
+                                      '${_txt(it['nota']).isNotEmpty ? ' · ${it['nota']}' : ''}'),
                                   trailing: Text(
-                                      '${fmtMonto((it['total'] as num).toDouble())} ${it['moneda']}',
+                                      '${fmtMonto(_num(it['total']))} ${it['moneda']}',
                                       style: const TextStyle(
                                           fontWeight:
                                               FontWeight.bold)),
@@ -622,9 +630,9 @@ class _DetallePendienteScreenState extends State<DetallePendienteScreen> {
                                   }),
                                   subtitle: Text(
                                       '${fmtFecha(it['fecha'])}'
-                                      '${(it['cliente_nombre'] as String).isNotEmpty ? ' · ${it['cliente_nombre']}' : ''}'),
+                                      '${_txt(it['cliente_nombre']).isNotEmpty ? ' · ${it['cliente_nombre']}' : ''}'),
                                   trailing: Text(
-                                      '${fmtMonto((it['total'] as num).toDouble())} CUP',
+                                      '${fmtMonto(_num(it['total']))} CUP',
                                       style: const TextStyle(
                                           fontWeight:
                                               FontWeight.bold)),
@@ -644,9 +652,9 @@ class _DetallePendienteScreenState extends State<DetallePendienteScreen> {
                                   subtitle: Text(
                                       '${fmtFecha(it['fecha'])} · '
                                       '${it['cantidad']} clientes'
-                                      '${(it['nota'] as String).isNotEmpty ? ' · ${it['nota']}' : ''}'),
+                                      '${_txt(it['nota']).isNotEmpty ? ' · ${it['nota']}' : ''}'),
                                   trailing: Text(
-                                      '${fmtMonto((it['total'] as num).toDouble())} CUP',
+                                      '${fmtMonto(_num(it['total']))} CUP',
                                       style: const TextStyle(
                                           fontWeight:
                                               FontWeight.bold)),
@@ -677,13 +685,14 @@ class _DetallePendienteScreenState extends State<DetallePendienteScreen> {
                                     '${esInsc ? 'Inscripción' : etiquetaPeriodo(it, detallado: true)} · '
                                     '${fmtFecha(it['fecha'])}'),
                                 trailing: Text(
-                                    '${fmtMonto((it['monto'] as num).toDouble())} CUP',
+                                    '${fmtMonto(_num(it['monto']))} CUP',
                                     style: const TextStyle(
                                         fontWeight:
                                             FontWeight.bold)),
                                 onTap: () {
                                   final cid =
-                                      it['cliente_id'] as int?;
+                                      (it['cliente_id'] as num?)
+                                          ?.toInt();
                                   if (cid == null ||
                                       cid == 0) {
                                     return;
