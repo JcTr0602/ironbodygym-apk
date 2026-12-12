@@ -178,6 +178,23 @@ class _PilarNegocioState extends State<PilarNegocio> {
       ];
 
   @override
+  void didUpdateWidget(covariant PilarNegocio oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    // 1.50 (A7c-20): la pestaña activa se validaba solo al
+    // nacer; si el rol cambia sobre el MISMO State, _tab
+    // puede quedar fuera de las pestañas del rol nuevo y
+    // la pila recibía un índice -1. Se revalida con el
+    // oráculo de siempre (pestanaNegocioValida).
+    // (pestanaNegocioValida devuelve la pedida si vale y
+    // la primera del rol si no: basta comparar.)
+    final valida = pestanaNegocioValida(_rol, _tab);
+    if (valida != null && valida != _tab) {
+      _tab = valida;
+      _visitados.add(_tab);
+    }
+  }
+
+  @override
   void initState() {
     super.initState();
     _visitados.add(_tab);

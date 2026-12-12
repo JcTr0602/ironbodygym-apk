@@ -139,7 +139,13 @@ class PilaVisitados extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final i = ids.indexOf(actual);
+    // 1.50 (A7c-20): si `actual` no está en `ids` (el rol
+    // cambió y la selección quedó huérfana), indexOf da -1
+    // y el IndexedStack reventaba: se acota a la primera
+    // vista mientras el dueño de la selección la revalida
+    // (didUpdateWidget de los pilares).
+    final crudo = ids.indexOf(actual);
+    final i = crudo < 0 ? 0 : crudo;
     return FundidoAlCambiar(
       indice: i,
       child: IndexedStack(

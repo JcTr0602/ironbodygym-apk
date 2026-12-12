@@ -5,10 +5,12 @@ library;
 import 'dart:async';
 import 'dart:io';
 
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ironbody_gym/localdb.dart';
 import 'package:ironbody_gym/main.dart' as app;
 import 'package:ironbody_gym/ui/home.dart';
+import 'package:ironbody_gym/ui/primitivas.dart';
 import 'package:path/path.dart' as p;
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
@@ -93,6 +95,27 @@ void main() {
         'creado_en': '2026-12-12T00:00:00',
       });
       expect(await app.hayTrabajoSyncPendiente(null), isTrue);
+    });
+  });
+
+  group('A7c-20 · PilaVisitados con selección huérfana', () {
+    testWidgets(
+        'actual fuera de ids no revienta el IndexedStack: '
+        'cae a la primera vista', (tester) async {
+      await tester.pumpWidget(MaterialApp(
+        home: Scaffold(
+          body: PilaVisitados(
+            ids: const ['a', 'b'],
+            actual: 'avisos', // huérfana: no está en ids
+            visitados: const {'a', 'b'},
+            prefijoKey: 'prueba',
+            builder: (id) => Text('vista-$id'),
+          ),
+        ),
+      ));
+      await tester.pump();
+      expect(tester.takeException(), isNull);
+      expect(find.text('vista-a'), findsOneWidget);
     });
   });
 }

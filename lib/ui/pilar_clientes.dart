@@ -305,6 +305,21 @@ class _PilarClientesState extends State<PilarClientes> {
   }
 
   @override
+  void didUpdateWidget(covariant PilarClientes oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    // 1.50 (A7c-20): los segmentos válidos derivan de
+    // widget.esDueno en cada build, pero la selección solo
+    // se validaba al nacer: si el rol cambia sobre el MISMO
+    // State (p. ej. deja de ser dueño con «avisos» elegido),
+    // la selección quedaba huérfana y la pila recibía un
+    // índice -1. Se revalida aquí: cae al primer segmento.
+    if (!_segmentos.contains(_segmento)) {
+      _segmento = _segmentos.first;
+      _visitados.add(_segmento);
+    }
+  }
+
+  @override
   void dispose() {
     MarcoNav.destinoClientes.removeListener(_aplicarDestino);
     _subSync?.cancel();
