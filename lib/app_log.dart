@@ -304,11 +304,16 @@ class AppLog {
   /// Firma de tormenta: módulo + evento + detalle normalizado
   /// (los dígitos son la parte variable típica: errno, ids,
   /// conteos). Solo niveles altos; el resto no se agrupa.
+  static final RegExp _reDigitos = RegExp(r'\d+');
+  static final RegExp _reBearer = RegExp(r'Bearer\s+\S+', caseSensitive: false);
+  static final RegExp _reClaveValor = RegExp(r'(token|api_key|apikey|password|secret)=([^&\s]+)', caseSensitive: false);
+  static final RegExp _reClaveValorTexto = RegExp(r'(token|api_key|apikey|password|secret)\s*[:=]\s*\S+', caseSensitive: false);
+  static final RegExp _reClaveJson = RegExp(r'"(access_token|refresh_token|token|api_?key|apikey|password|secret)"\s*:\s*"[^"]*"', caseSensitive: false);
   static String? _firmaDe(String nivel, String modulo,
       String evento, String? detalle) {
     if (!_esNivelAlto(nivel)) return null;
     final base =
-        (detalle ?? '').replaceAll(RegExp(r'\d+'), '#');
+        (detalle ?? '').replaceAll(_reDigitos, '#');
     return '$modulo|$evento|'
         '${base.length <= 120 ? base : base.substring(0, 120)}';
   }
@@ -336,14 +341,8 @@ class AppLog {
         continue;
       }
       var v = '${e.value}';
-      v = v.replaceAll(
-          RegExp(r'Bearer\s+\S+',
-              caseSensitive: false),
-          'Bearer ***');
-      v = v.replaceAllMapped(
-          RegExp(r'(token|api_key|apikey|password|secret)=([^&\s]+)',
-              caseSensitive: false),
-          (m) => '${m[1]}=***');
+      v = v.replaceAll(_reBearer, 'Bearer ***');
+      v = v.replaceAllMapped(_reClaveValor, (m) => '${m[1]}=***');
       out[e.key] = v;
     }
     return out;
@@ -357,23 +356,14 @@ class AppLog {
 
   static String _sanitizarTexto(String t) {
     var v = t;
-    v = v.replaceAll(
-        RegExp(r'Bearer\s+\S+',
-            caseSensitive: false),
-        'Bearer ***');
+    v = v.replaceAll(_reBearer, 'Bearer ***');
     // M1 (Argón): también ocultar token/api_key/password en texto.
-    v = v.replaceAllMapped(
-        RegExp(r'(token|api_key|apikey|password|secret)\s*[:=]\s*\S+',
-            caseSensitive: false),
-        (m) => '${m[1]}=***');
+    v = v.replaceAllMapped(_reClaveValorTexto, (m) => '${m[1]}=***');
     // v1.3.2 (Argón #19): también con comillas JSON ("password": "...").
     // F1E-22: la lista cubre access_token/refresh_token/
     // apikey/secret — `{"access_token":"…"}` y `?apikey=`
     // pasaban intactos a la bitácora exportable.
-    v = v.replaceAllMapped(
-        RegExp(r'"(access_token|refresh_token|token|api_?key|apikey|password|secret)"\s*:\s*"[^"]*"',
-            caseSensitive: false),
-        (m) => '"${m[1]}":"***"');
+    v = v.replaceAllMapped(_reClaveJson, (m) => '"${m[1]}":"***"');
     return v;
   }
 
