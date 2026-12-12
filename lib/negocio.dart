@@ -1226,23 +1226,47 @@ String tiempoRelativo(String? iso) {
 String fmtMontoConMoneda(dynamic m, String moneda) =>
     '${fmtMonto(m)}\u00A0$moneda';
 
-String fmtMonto(dynamic m) {
-  if (m == null) return '—';
-  // Mini Terra (MEDIO): aceptar texto numérico en vez de reventar
-  // con TypeError; lo no numérico cae al marcador '—'.
+/// 1.49 S-A3 (A3a-12): descomposición en centavos COMPARTIDA
+/// por [fmtMonto] y [fmtMontoEditable] (antes duplicada en
+/// ambas): (signo, entero, decimales) o null si la entrada no
+/// es un número finito. Cada función conserva SU marcador de
+/// inválido ('—' al pintar, '' en el campo editable).
+({String signo, int entero, int dec})? _partesCentavos(dynamic m) {
   final num? entrada =
       m is num ? m : (m is String ? num.tryParse(m.trim()) : null);
-  if (entrada == null) return '—';
+  if (entrada == null) return null;
   final v = entrada.toDouble();
-  if (v.isNaN || v.isInfinite) return '—';
+  if (v.isNaN || v.isInfinite) return null;
   // Auditoría 1.21 B-15: componer el texto desde los CENTAVOS
   // enteros en vez de volver a double — (2.675 * 100).round()/100
   // daba 2.67 por el artefacto binario de 2.675.
   final centavos = (v * 100).round();
-  final signo = centavos < 0 ? '-' : '';
-  final absC = centavos.abs();
-  final entero = absC ~/ 100;
-  final dec = absC % 100;
+  return (
+    signo: centavos < 0 ? '-' : '',
+    entero: centavos.abs() ~/ 100,
+    dec: centavos.abs() % 100,
+  );
+}
+
+/// Decimales cortos de la casa: dos dígitos sin ceros finales
+/// ('50' → '5', '05' → '05', '33' → '33'). Compartido A3a-12.
+String _decimalesCortos(int dec) {
+  var decS = dec.toString().padLeft(2, '0');
+  while (decS.endsWith('0')) {
+    decS = decS.substring(0, decS.length - 1);
+  }
+  return decS;
+}
+
+String fmtMonto(dynamic m) {
+  if (m == null) return '—';
+  // Mini Terra (MEDIO): aceptar texto numérico en vez de reventar
+  // con TypeError; lo no numérico cae al marcador '—'.
+  final partes = _partesCentavos(m);
+  if (partes == null) return '—';
+  final signo = partes.signo;
+  final entero = partes.entero;
+  final dec = partes.dec;
   // 1.39 G-E-01: formato de la casa — miles agrupados de 3 en 3
   // con '.' y decimales con ',': 20800 → «20.800»,
   // 1133.33 → «1.133,33», 100.5 → «100,5».
@@ -1254,11 +1278,7 @@ String fmtMonto(dynamic m) {
   }
   final enteroFmt = buf.toString();
   if (dec == 0) return '$signo$enteroFmt';
-  var decS = dec.toString().padLeft(2, '0');
-  while (decS.endsWith('0')) {
-    decS = decS.substring(0, decS.length - 1);
-  }
-  return '$signo$enteroFmt,$decS';
+  return '$signo$enteroFmt,${_decimalesCortos(dec)}';
 }
 
 /// 1.39 (Argón M2-01): el monto CRUDO para precargar un
@@ -1269,22 +1289,13 @@ String fmtMonto(dynamic m) {
 /// convertía 2.000 CUP en 2.0 al editar un pago sin tocar
 /// el monto: corrupción de dinero cazada por Argón.
 String fmtMontoEditable(dynamic m) {
-  final num? entrada =
-      m is num ? m : (m is String ? num.tryParse(m.trim()) : null);
-  if (entrada == null) return '';
-  final v = entrada.toDouble();
-  if (v.isNaN || v.isInfinite) return '';
-  final centavos = (v * 100).round();
-  final signo = centavos < 0 ? '-' : '';
-  final absC = centavos.abs();
-  final entero = absC ~/ 100;
-  final dec = absC % 100;
-  if (dec == 0) return '$signo$entero';
-  var decS = dec.toString().padLeft(2, '0');
-  while (decS.endsWith('0')) {
-    decS = decS.substring(0, decS.length - 1);
-  }
-  return '$signo$entero,$decS';
+  // A3a-12: misma descomposición en centavos que fmtMonto
+  // (_partesCentavos); aquí el inválido es '' y no se agrupan
+  // miles (el texto debe re-parsearse, M2-01).
+  final partes = _partesCentavos(m);
+  if (partes == null) return '';
+  if (partes.dec == 0) return '${partes.signo}${partes.entero}';
+  return '${partes.signo}${partes.entero},${_decimalesCortos(partes.dec)}';
 }
 
 /// 1.39 (Argón M2-10): los pagos de un cliente con la
@@ -1750,11 +1761,9 @@ double totalVentaCup(Map<String, dynamic> v) {
   // totales mientras Historial y Cuentas por cobrar la contaban
   // como CUP: tres cifras distintas para la misma venta.
   if (LocalDb.monedaDe(v) != 'CUP') return 0;
-  final total = (v['total'] as num?)?.toDouble();
-  if (total != null) return total;
-  final precio = (v['precio'] as num?)?.toDouble() ?? 0;
-  final cant = (v['cantidad'] as num?)?.toInt() ?? 0;
-  return precio * cant;
+  // A3a-12: el núcleo sin filtro ya vive en
+  // totalVentaRegistrado; la gemela solo pone su moneda.
+  return totalVentaRegistrado(v);
 }
 
 /// Total REGISTRADO de una venta de suplemento, en su propia
@@ -1888,11 +1897,8 @@ bool esVentaSuplementoTransferencia(Map<String, dynamic> v) =>
 double totalVentaUsd(Map<String, dynamic> v) {
   // D2-09: normalizada (ver totalVentaCup).
   if (LocalDb.monedaDe(v) != 'USD') return 0;
-  final total = (v['total'] as num?)?.toDouble();
-  if (total != null) return total;
-  final precio = (v['precio'] as num?)?.toDouble() ?? 0;
-  final cant = (v['cantidad'] as num?)?.toInt() ?? 0;
-  return precio * cant;
+  // A3a-12: mismo núcleo compartido que la gemela CUP.
+  return totalVentaRegistrado(v);
 }
 
 /// Ventas de suplementos en USD del espejo local.
