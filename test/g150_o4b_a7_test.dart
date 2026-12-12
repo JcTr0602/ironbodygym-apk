@@ -277,4 +277,21 @@ void main() {
       expect(FadeEntrada.ventanaActiva, isTrue);
     });
   });
+
+  group('A7d-26 · truncarResumen defensiva', () {
+    test('max <= 0 no lanza RangeError: devuelve vacío', () {
+      expect(truncarResumen('Proteína', 0), '');
+      expect(truncarResumen('Proteína', -3), '');
+    });
+
+    test('el camino feliz no cambia', () {
+      expect(truncarResumen('Corto', 10), 'Corto');
+      expect(truncarResumen('Un nombre muy largo', 6), 'Un no…');
+    });
+
+    test('no parte un emoji (corte por grafemas)', () {
+      final r = truncarResumen('💪💪💪💪💪', 3);
+      expect(r, '💪💪…');
+    });
+  });
 }

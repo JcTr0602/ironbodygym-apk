@@ -8,6 +8,7 @@ library;
 import 'dart:async';
 import 'dart:io';
 
+import 'package:characters/characters.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -425,8 +426,15 @@ String primeraPalabraResumen(String nombre) {
 /// resúmenes plegados (un producto de 30 caracteres no puede
 /// comerse el rango de fechas del mismo botón).
 String truncarResumen(String texto, int max) {
-  if (texto.length <= max) return texto;
-  return '${texto.substring(0, max - 1).trimRight()}…';
+  // 1.50 (A7d-26): guarda defensiva de la API — con
+  // max <= 0 el substring(0, max-1) lanzaba RangeError; y
+  // el corte va por CARACTERES (grafemas), no por unidades
+  // UTF-16: un emoji en un nombre de producto ya no se
+  // parte en un surrogate huérfano.
+  if (max <= 0) return '';
+  final caracteres = texto.characters;
+  if (caracteres.length <= max) return texto;
+  return '${caracteres.take(max - 1).toString().trimRight()}…';
 }
 
 /// Yunque 2.34 (F-2): RefreshIndicator en la marca.
