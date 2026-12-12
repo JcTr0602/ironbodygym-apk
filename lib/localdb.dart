@@ -1888,7 +1888,16 @@ class LocalDb {
           // pull del dueño. MISMO método que onCreate
           // (idempotente: paridad garantizada, siembra su
           // watermark y no toca lo ya creado).
-          await _crearTablasBloque3(db);
+          // A2-08·A: el paso asegura SOLO avisos_vistos (su
+          // tabla, su índice _seq y su watermark), que es la
+          // pieza que le faltaba a la flota en v68; el resto
+          // del bloque 3 ya nació en sus propios pasos.
+          await _crearTablaAvisosVistos(db);
+          await _crearIndiceSiExisteTabla(db, 'avisos_vistos',
+              'CREATE INDEX IF NOT EXISTS idx_avisos_vistos_seq '
+              'ON avisos_vistos(sync_seq)');
+          await db.rawInsert("INSERT OR IGNORE INTO meta (k, v) "
+              "VALUES ('wm_avisos_vistos', '0')");
         }
         if (oldV < 70) {
           // Congelación 0.5: espejo local de las solicitudes de
@@ -3909,6 +3918,17 @@ class LocalDb {
   /// comparación `id = ?` aplica la misma afinidad al parámetro).
   /// Sus cursores propios se siembran en 0 (nunca heredan el global:
   /// heredar saltaría filas con sync_seq menor que ya existen).
+  /// A2-08·A: el espejo avisos_vistos con método propio (antes
+  /// solo nacía dentro de _crearTablasBloque3 entero, y el paso
+  /// <69 de onUpgrade tenía que crear TODAS las tablas del
+  /// bloque 3 para asegurar esta). Mismo SQL exacto.
+  static Future<void> _crearTablaAvisosVistos(
+      DatabaseExecutor db) async {
+    await db.execute('CREATE TABLE IF NOT EXISTS avisos_vistos ('
+        'id TEXT PRIMARY KEY, data TEXT NOT NULL, '
+        'sync_seq INTEGER NOT NULL, op_uuid TEXT)');
+  }
+
   static Future<void> _crearTablasBloque3(DatabaseExecutor db) async {
     // G1 (Fase C): TODA tabla nueva nace CON op_uuid, aunque hoy
     // no se use en espejos (los espejos siguen el patrón
@@ -3936,9 +3956,7 @@ class LocalDb {
     // dueño quién vio cada aviso. Genérico (id/data/sync_seq)
     // como el resto de espejos planos convertidos por el pull;
     // prohibido para entrenadores (tablasProhibidasEntrenador).
-    await db.execute('CREATE TABLE IF NOT EXISTS avisos_vistos ('
-        'id TEXT PRIMARY KEY, data TEXT NOT NULL, '
-        'sync_seq INTEGER NOT NULL, op_uuid TEXT)');
+    await _crearTablaAvisosVistos(db);
     // F4: vistos puramente LOCALES (nunca viajan por sync_ops).
     // En modo 'una_vez' se inserta al MONTARSE el PopUp; en modo
     // 'descartable', al tocar «Entendido / Cerrar». Así un reintento
