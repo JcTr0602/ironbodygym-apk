@@ -153,6 +153,32 @@ class _DetalleEntrenadorScreenState extends State<DetalleEntrenadorScreen> {
     }
   }
 
+  /// 1.49 (A9f-09): la clasificación de UN cobro en
+  /// transferencia / pendiente / entregado, ÚNICA: la
+  /// repetían el bucle de pagos y el de diarios con las
+  /// mismas reglas (P-GES-04 y G8-01). Lo propio de cada
+  /// fuente es solo cómo se decide «es transferencia» y
+  /// la clave de liquidación cubierta.
+  void _clasificarCobro({
+    required bool esTransferencia,
+    required Map<String, dynamic> fila,
+    required bool esDiario,
+    required bool cubiertoLiquidacion,
+    required bool cobradorEsDueno,
+    required double monto,
+  }) {
+    if (esTransferencia) {
+      _transferencia += monto;
+    } else if (sumaPendienteDetalle(fila,
+        esDiario: esDiario,
+        cubiertoLiquidacion: cubiertoLiquidacion,
+        cobradorEsDueno: cobradorEsDueno)) {
+      _pendiente += monto;
+    } else {
+      _entregado += monto;
+    }
+  }
+
   Future<void> _cargarDatos() async {
     final gen = ++_genCarga;
     setState(() => _cargando = true);
@@ -304,18 +330,16 @@ class _DetalleEntrenadorScreenState extends State<DetalleEntrenadorScreen> {
       // (y nunca del dueño, CAMPO-15); el resto es entregado.
       // P-GES-04: la transferencia se separa ANTES — no es
       // efectivo en mano y nunca se pinta «Entregado».
-      if (clasificarMetodoPago(p['metodo']) ==
-          ClaseMetodoPago.transferencia) {
-        _transferencia += monto;
-      } else if (sumaPendienteDetalle(p,
-          esDiario: false,
-          cubiertoLiquidacion:
-              cubiertosDetalle.contains('pagos:${p['id']}'),
-          cobradorEsDueno: cobradorEsDueno)) {
-        _pendiente += monto;
-      } else {
-        _entregado += monto;
-      }
+      _clasificarCobro(
+        esTransferencia: clasificarMetodoPago(p['metodo']) ==
+            ClaseMetodoPago.transferencia,
+        fila: p,
+        esDiario: false,
+        cubiertoLiquidacion:
+            cubiertosDetalle.contains('pagos:${p['id']}'),
+        cobradorEsDueno: cobradorEsDueno,
+        monto: monto,
+      );
       porDia[fecha] = (porDia[fecha] ?? 0) + monto;
       final cid = (p['cliente_id'] as num?)?.toInt() ?? 0;
       _cobros.add({
@@ -365,17 +389,15 @@ class _DetalleEntrenadorScreenState extends State<DetalleEntrenadorScreen> {
       // del dueño.
       // P-GES-04: el diario por transferencia va a su cubeta,
       // no a «Entregado».
-      if (!esPagoDiarioEfectivo(d)) {
-        _transferencia += total;
-      } else if (sumaPendienteDetalle(d,
-          esDiario: true,
-          cubiertoLiquidacion: cubiertosDetalle
-              .contains('pagos_diarios:${d['id']}'),
-          cobradorEsDueno: cobradorEsDueno)) {
-        _pendiente += total;
-      } else {
-        _entregado += total;
-      }
+      _clasificarCobro(
+        esTransferencia: !esPagoDiarioEfectivo(d),
+        fila: d,
+        esDiario: true,
+        cubiertoLiquidacion:
+            cubiertosDetalle.contains('pagos_diarios:${d['id']}'),
+        cobradorEsDueno: cobradorEsDueno,
+        monto: total,
+      );
       porDia[fecha] = (porDia[fecha] ?? 0) + total;
     }
     // Inscripciones con nombre (idea 4)
