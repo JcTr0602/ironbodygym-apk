@@ -7802,10 +7802,17 @@ Future<double> cobradoAyer() async {
   // (sus hermanas ingresosHoy/resumenSemanal ya lo filtraban).
   final anuladosColaAyer =
       await LocalDb.instance.pagosAnuladosEnCola();
+  // 1.50 (A3b-28): las cuentas de prueba tampoco son cobrado
+  // de ayer (idsClientesDePrueba, como en pagosEntreFechas y
+  // el resto de hermanas).
+  final pruebaAyer = await idsClientesDePrueba();
   for (final p in await LocalDb.instance
       .mirrorPorFecha('pagos', 'fecha', ayer, ayer)) {
     if (_esPagoCasa(p, casas)) continue;
     if (esPagoAnulado(p, anuladosColaAyer)) continue;
+    if (pruebaAyer.contains((p['cliente_id'] as num?)?.toInt())) {
+      continue;
+    }
     total += (p['monto'] as num?)?.toDouble() ?? 0;
   }
   for (final d in await LocalDb.instance
@@ -8044,6 +8051,9 @@ Future<Map<String, dynamic>> resumenSemanal() async {
   var nuevos = 0;
   for (final c in await LocalDb.instance.allMirror('clientes')) {
     if (esClienteEliminado(c)) continue; // v1.8.0: no es persona
+    // 1.50 (A3b-28): un alta de prueba no es un cliente nuevo
+    // (esClienteDePrueba, como en nuevosEsteMes).
+    if (esClienteDePrueba(c)) continue;
     // 1.36 H-C3 (136-1065, GF-104): fuente canónica única
     // de alta (fechaAltaCliente), la misma de nuevosEsteMes.
     final f = fechaAltaCliente(c);
