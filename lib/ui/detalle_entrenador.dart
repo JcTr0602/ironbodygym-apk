@@ -222,30 +222,42 @@ class _DetalleEntrenadorScreenState extends State<DetalleEntrenadorScreen> {
     // v1.3.4 (ítem 2): columna `fecha` indexada en vez de allMirror;
     // trae desde el inicio del período anterior (los filtros enRango /
     // enAnterior se aplican en Dart como antes).
-    final pagos =
-        await LocalDb.instance.pagosDesde(_iso(inicioAnterior));
     // Argón 1.25 (menor): el detalle debe cuadrar con
     // comparativaEntrenadores — fuera los pagos cuya
     // anulación sigue en cola y los de Cuentas a la
     // Casa (antes sumaban aquí y no allí).
-    final anuladosCola =
-        await LocalDb.instance.pagosAnuladosEnCola();
-    final casasDetalle = await LocalDb.instance.idsCuentasCasa();
     // 1.39 G8-01: eliminados y cuentas de prueba fuera del
     // detalle (cobros e inscripciones), y cruce con las
     // liquidaciones para no pintar como pendiente lo ya
     // liquidado aunque el espejo aún no traiga entregado=1.
-    final eliminadosDetalle =
-        await LocalDb.instance.idsClientesEliminados();
-    final diarios = await LocalDb.instance.allMirror('pagos_diarios');
-    final clientes = await LocalDb.instance.allMirror('clientes');
+    // 1.49 (A9f-02): las lecturas son independientes y se
+    // lanzan JUNTAS en vez de pagarse en serie en cada cambio
+    // de filtro; y los diarios se leen POR RANGO desde el
+    // inicio del período anterior — el bucle solo consume
+    // filas de ahí en adelante ('9999-12-31' = sin techo,
+    // como el enRango de hoy, que no acota por arriba) — en
+    // vez del espejo entero de pagos_diarios.
+    final fPagos = LocalDb.instance.pagosDesde(_iso(inicioAnterior));
+    final fAnulados = LocalDb.instance.pagosAnuladosEnCola();
+    final fCasas = LocalDb.instance.idsCuentasCasa();
+    final fEliminados = LocalDb.instance.idsClientesEliminados();
+    final fDiarios = LocalDb.instance.mirrorPorFecha(
+        'pagos_diarios', 'fecha', _iso(inicioAnterior), '9999-12-31');
+    final fClientes = LocalDb.instance.allMirror('clientes');
+    final fCubiertos = miTid == null
+        ? Future.value(const <String>{})
+        : idsLiquidados(miTid);
+    final pagos = await fPagos;
+    final anuladosCola = await fAnulados;
+    final casasDetalle = await fCasas;
+    final eliminadosDetalle = await fEliminados;
+    final diarios = await fDiarios;
+    final clientes = await fClientes;
     final pruebaDetalle = <int>{
       for (final c in clientes)
         if (esClienteDePrueba(c)) (c['id'] as num?)?.toInt() ?? -1,
     }..remove(-1);
-    final cubiertosDetalle = miTid == null
-        ? const <String>{}
-        : await idsLiquidados(miTid);
+    final cubiertosDetalle = await fCubiertos;
     final cobradorEsDueno =
         miTid != null && AuthService.esDelDueno(miTid);
     final nombrePorId = <int, String>{};
@@ -650,8 +662,21 @@ segments: const [
                         // Actividad por día (ideas 6 y 7)
                         if (_diasActivos.isNotEmpty)
                           _seccion(Icons.calendar_today_rounded, 'Actividad por día', [
-                            for (final d in _diasActivos)
-                              Padding(
+                            // 1.49 (A9f-04): las filas por día se
+                            // construyen con constructor perezoso
+                            // (antes, for ansioso dentro de la
+                            // sección). Mismo contenido y orden;
+                            // shrinkWrap y física inerte porque
+                            // la sección vive en el ListView de
+                            // la pantalla.
+                            ListView.builder(
+                              shrinkWrap: true,
+                              physics:
+                                  const NeverScrollableScrollPhysics(),
+                              itemCount: _diasActivos.length,
+                              itemBuilder: (_, i) {
+                                final d = _diasActivos[i];
+                                return Padding(
                                 padding:
                                     const EdgeInsets.only(
                                         bottom: 6),
@@ -702,7 +727,9 @@ segments: const [
                                     ),
                                   ],
                                 ),
-                              ),
+                                );
+                              },
+                            ),
                           ]),
                         // Cobros del período (idea 1)
                         _seccion(Icons.receipt_long_rounded, 'Cobros (${_cobros.length})',
@@ -712,10 +739,25 @@ segments: const [
                                     'Sin cobros en el período.',
                                     style: AppTexto.secundario.copyWith(color: AppColores
                                             .textoSecundario(context))),
-                              for (final c in (_verTodosCobros
-                                  ? _cobros
-                                  : _cobros.take(50)))
-                                ListTile(
+                              // 1.49 (A9f-04): los cobros se
+                              // construyen con constructor
+                              // perezoso (antes, for ansioso:
+                              // al pulsar «Ver todos» se
+                              // construían TODOS los ListTile
+                              // de golpe). Mismo contenido,
+                              // orden y corte de 50.
+                              ListView.builder(
+                                shrinkWrap: true,
+                                physics:
+                                    const NeverScrollableScrollPhysics(),
+                                itemCount: _verTodosCobros
+                                    ? _cobros.length
+                                    : (_cobros.length < 50
+                                        ? _cobros.length
+                                        : 50),
+                                itemBuilder: (_, i) {
+                                  final c = _cobros[i];
+                                  return ListTile(
                                   dense: true,
                                   contentPadding:
                                       EdgeInsets.zero,
@@ -760,7 +802,9 @@ segments: const [
                                                         clienteId:
                                                             cid)));
                                   },
-                                ),
+                                  );
+                                },
+                              ),
                               if (_cobros.length > 50)
                                 Align(
                                   alignment: Alignment.centerLeft,
@@ -785,9 +829,17 @@ segments: const [
                                     'Sin inscripciones en el período.',
                                     style: AppTexto.secundario.copyWith(color: AppColores
                                             .textoSecundario(context))),
-                              for (final ins
-                                  in _inscripciones)
-                                ListTile(
+                              // 1.49 (A9f-04): las inscripciones,
+                              // también con constructor perezoso
+                              // (mismo contenido y orden).
+                              ListView.builder(
+                                shrinkWrap: true,
+                                physics:
+                                    const NeverScrollableScrollPhysics(),
+                                itemCount: _inscripciones.length,
+                                itemBuilder: (_, i) {
+                                  final ins = _inscripciones[i];
+                                  return ListTile(
                                   dense: true,
                                   contentPadding:
                                       EdgeInsets.zero,
@@ -819,7 +871,9 @@ segments: const [
                                                         clienteId:
                                                             cid)));
                                   },
-                                ),
+                                  );
+                                },
+                              ),
                             ]),
                       ],
                     ),

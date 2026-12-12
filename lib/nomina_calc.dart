@@ -496,6 +496,83 @@ class NominaCalc {
     return total < 0 ? 0 : total;
   }
 
+  /// 1.49 (A9e-07): ensamblado ÚNICO de la fila viva de
+  /// nómina: el bono sale de [bonos] para [ent] (la vista
+  /// 'mi' suma solo los bonos generales 'ambos', contados
+  /// una vez) y el total, de [totalVivo]. Si [foto] trae
+  /// los importes de una liquidación ya pagada (regla
+  /// N-5, la forma de `importesDeFotoLiquidacion`), la
+  /// foto MANDA operando a operando: su base y su neto
+  /// caen a los vivos solo cuando la foto no los trae, y
+  /// el neto sin foto se recalcula con [totalVivo] sobre
+  /// los operandos DE LA FOTO. Antes este ensamblado se
+  /// re-escribía a mano en cinco sitios de la UI de
+  /// Nómina (tarjeta, foto del cierre, resumen de
+  /// liquidación, recálculo fresco y diálogo de
+  /// adelanto), cada uno con su copia de la rama 'mi',
+  /// de los `?? 0` del libro y de los overrides.
+  static ({
+    double base,
+    double bono,
+    double comision,
+    double adelantos,
+    double deudaEntrante,
+    double total,
+  }) filaViva({
+    required double base,
+    required List<Map<String, dynamic>> bonos,
+    required String ent,
+    required double comision,
+    required double? adelantos,
+    required double? deudaEntrante,
+    ({
+      double? base,
+      double? tarifa,
+      double bonos,
+      double comisiones,
+      double adelantos,
+      double deudaEntrante,
+      double? neto,
+    })? foto,
+  }) {
+    if (foto != null) {
+      final baseFoto = foto.base ?? base;
+      return (
+        base: baseFoto,
+        bono: foto.bonos,
+        comision: foto.comisiones,
+        adelantos: foto.adelantos,
+        deudaEntrante: foto.deudaEntrante,
+        total: foto.neto ??
+            totalVivo(
+              base: baseFoto,
+              bono: foto.bonos,
+              comision: foto.comisiones,
+              adelantos: foto.adelantos,
+              deudaEntrante: foto.deudaEntrante,
+            ),
+      );
+    }
+    final bonoVivo =
+        ent == 'mi' ? bonoSoloAmbos(bonos) : bonosPara(bonos, ent);
+    final adelantosVivos = adelantos ?? 0;
+    final deudaViva = deudaEntrante ?? 0;
+    return (
+      base: base,
+      bono: bonoVivo,
+      comision: comision,
+      adelantos: adelantosVivos,
+      deudaEntrante: deudaViva,
+      total: totalVivo(
+        base: base,
+        bono: bonoVivo,
+        comision: comision,
+        adelantos: adelantosVivos,
+        deudaEntrante: deudaViva,
+      ),
+    );
+  }
+
   /// v1.8.0 (diseño dosis, Argón E-integración): comisión por dosis
   /// de un entrenador en el mes [pref] ('YYYY-MM'), desde el espejo
   /// de ventas de servicios. PURO. La comisión ya viene SNAPSOTEADA
@@ -568,12 +645,54 @@ class NominaCalc {
     int telegramId,
     String primero,
     String hastaMes,
+  ) =>
+      _comisionesPorMesMulti(ventas, {telegramId: 1}, primero, hastaMes);
+
+  /// 1.49 (A9b-02): pasada ÚNICA sobre las ventas para todos
+  /// los tid y meses pedidos. La versión anterior re-escaneaba
+  /// el espejo entero por tid y por mes (O(tids × meses ×
+  /// ventas)) vía [comisionDosisDesdeVentas]; esta aplica a
+  /// cada fila, una sola vez, EXACTAMENTE el mismo predicado y
+  /// la misma fórmula de monto que aquella (dueño de la
+  /// comisión con respaldo, mes habanero, Casa fuera, snapshot
+  /// manda con su regla de reverso) y la deposita en la cubeta
+  /// (tid, mes). [multiplicidad] conserva la semántica de la
+  /// suma por ocurrencia: un tid repetido en la lista de
+  /// entrada suma tantas veces como ocurrencias traía.
+  static Map<String, double> _comisionesPorMesMulti(
+    List<Map<String, dynamic>> ventas,
+    Map<int, int> multiplicidad,
+    String primero,
+    String hastaMes,
   ) {
     final out = <String, double>{};
     var mes = primero;
     while (mes.compareTo(hastaMes) <= 0) {
-      out[mes] = comisionDosisDesdeVentas(ventas, telegramId, mes).total;
+      out[mes] = 0;
       mes = mesSiguiente(mes);
+    }
+    if (multiplicidad.isEmpty) return out;
+    for (final v in ventas) {
+      final duenoComision =
+          LocalDb.normalizarTelegramId(v['comision_entrenador_id']) ??
+              LocalDb.normalizarTelegramId(v['registrado_por']);
+      if (duenoComision == null) continue;
+      final veces = multiplicidad[duenoComision];
+      if (veces == null) continue;
+      final fechaCal = _fechaCalendario(v['fecha']);
+      if (fechaCal == null) continue;
+      final mesVenta = fechaCal.substring(0, 7);
+      if (!out.containsKey(mesVenta)) continue;
+      final casa = v['casa'];
+      if (casa == 1 || casa == true || casa == '1') continue;
+      final cant = idTolerante(v['cantidad']) ?? 0;
+      final com = montoTolerante(v['comision_unitaria']) ?? 0;
+      final snap = montoTolerante(v['comision_monto']);
+      var montoCom = snap ?? com * cant;
+      if (snap != null && cant < 0 && montoCom > 0) {
+        montoCom = -montoCom;
+      }
+      out[mesVenta] = out[mesVenta]! + montoCom * veces;
     }
     return out;
   }
@@ -604,13 +723,16 @@ class NominaCalc {
     String primero,
     String hastaMes,
   ) {
-    final out = <String, double>{};
+    // 1.49 (A9b-02): una sola pasada sobre las ventas para
+    // todos los tid (ver _comisionesPorMesMulti). Sin tid no
+    // hay meses que devolver: el mapa vacío de siempre.
+    if (telegramIds.isEmpty) return <String, double>{};
+    final multiplicidad = <int, int>{};
     for (final tid in telegramIds) {
-      final parcial =
-          comisionesPorMesDesdeVentas(ventas, tid, primero, hastaMes);
-      parcial.forEach((mes, v) => out[mes] = (out[mes] ?? 0) + v);
+      multiplicidad[tid] = (multiplicidad[tid] ?? 0) + 1;
     }
-    return out;
+    return _comisionesPorMesMulti(
+        ventas, multiplicidad, primero, hastaMes);
   }
 
   /// Nómina del dueño (fix 1.15, PURO): entrenadores a evaluar para

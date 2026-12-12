@@ -148,8 +148,44 @@ class _HubTurnosScreenState extends State<HubTurnosScreen> {
           parsePatronTurnos(ajustes['horario_turnos']);
       final excepciones =
           parseExcepcionesTurnos(ajustes['horario_excepciones']);
-      final apMirror = await db.allMirror('turnos_apertura');
-      final cierresEspejo = await db.allMirror('turnos_cierre');
+      // 1.49 (A9d-01): el hub solo pinta la semana visible
+      // (lunes a domingo de hoy): aperturas y cierres se leen
+      // por rango de semana en vez del espejo entero. La
+      // ventana de lectura se ensancha ±1 día porque
+      // mirrorPorFecha juzga por el día de negocio Habana y
+      // el hub casa por fechaDiaTurno (prefijo crudo de la
+      // fecha escrita): sin zona, ambos días coinciden; con
+      // zona, el día de negocio dista del escrito como mucho
+      // un día. El filtro fino de abajo deja EXACTAMENTE las
+      // filas con día crudo en la semana — las únicas que los
+      // resolvedores del hub pueden ver (todo consumo casa
+      // por fechaDiaTurno contra un día de esta semana).
+      final lunesSemana =
+          DateTime(hoy.year, hoy.month, hoy.day - (hoy.weekday - 1));
+      final domingoSemana = DateTime(
+          lunesSemana.year, lunesSemana.month, lunesSemana.day + 6);
+      final lunesIso = isoFechaTurno(lunesSemana);
+      final domingoIso = isoFechaTurno(domingoSemana);
+      bool enSemana(dynamic v) {
+        final dia = fechaDiaTurno(v);
+        return dia.compareTo(lunesIso) >= 0 &&
+            dia.compareTo(domingoIso) <= 0;
+      }
+
+      final desdeAmplio = isoFechaTurno(DateTime(
+          lunesSemana.year, lunesSemana.month, lunesSemana.day - 1));
+      final hastaAmplio = isoFechaTurno(DateTime(domingoSemana.year,
+          domingoSemana.month, domingoSemana.day + 1));
+      final apMirror = [
+        for (final a in await db.mirrorPorFecha(
+            'turnos_apertura', 'fecha_turno', desdeAmplio, hastaAmplio))
+          if (enSemana(a['fecha_turno'])) a,
+      ];
+      final cierresEspejo = [
+        for (final c in await db.mirrorPorFecha(
+            'turnos_cierre', 'fecha', desdeAmplio, hastaAmplio))
+          if (enSemana(c['fecha'])) c,
+      ];
       // Mi turno local es más fresco que el espejo: si tengo un
       // turno abierto hoy, cuenta como apertura viva aunque el
       // espejo aún no lo traiga.

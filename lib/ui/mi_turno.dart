@@ -164,11 +164,19 @@ class _MiTurnoScreenState extends State<MiTurnoScreen> {
 
   Future<void> _cargarDatos() async {
     final tid = _auth.telegramId;
-    final t = await miTurnoHoy(tid);
-    final hist = await historialTurno(tid, dias: 60);
-    final ult = await ultimaEntregaConfirmada(tid);
-    final mes = await cobradoMes(tid);
-    final (pm, pd, ps, pSup) = await detallePendiente(tid);
+    // 1.49 (A9d-02): las cinco lecturas de cabecera son
+    // independientes (solo leen): se lanzan juntas en vez de
+    // pagarse en serie.
+    final fTurno = miTurnoHoy(tid);
+    final fHist = historialTurno(tid, dias: 60);
+    final fUlt = ultimaEntregaConfirmada(tid);
+    final fMes = cobradoMes(tid);
+    final fDetalle = detallePendiente(tid);
+    final t = await fTurno;
+    final hist = await fHist;
+    final ult = await fUlt;
+    final mes = await fMes;
+    final (pm, pd, ps, pSup) = await fDetalle;
     // (1.22 T-04: fuera la variable `cubiertos` muerta que aquí
     // se calculaba sin usarse: detallePendiente ya excluye lo
     // liquidado por dentro, AR-01.)
@@ -612,8 +620,12 @@ class _MiTurnoScreenState extends State<MiTurnoScreen> {
     final hoy = _hoy();
     final limite = sumarDiasIso(hoy, 7);
     // Clientes que el entrenador inscribió o a los que cobró
+    // 1.49 (A9d-02): el espejo de clientes se lee UNA vez y se
+    // reusa para el filtro (antes corría entero dos veces:
+    // aquí y en la llamada a filtrarMisVencimientos).
+    final clientes = await LocalDb.instance.allMirror('clientes');
     final mios = <int>{};
-    for (final c in await LocalDb.instance.allMirror('clientes')) {
+    for (final c in clientes) {
       if (LocalDb.normalizarTelegramId(c['registrado_por']) == tid) {
         final id = (c['id'] as num?)?.toInt();
         if (id != null) mios.add(id);
@@ -626,7 +638,7 @@ class _MiTurnoScreenState extends State<MiTurnoScreen> {
       if (id != null) mios.add(id);
     }
     return filtrarMisVencimientos(
-      await LocalDb.instance.allMirror('clientes'),
+      clientes,
       mios,
       hoy: hoy,
       limite: limite,

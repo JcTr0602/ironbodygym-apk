@@ -4337,6 +4337,46 @@ class LocalDb {
     return (r.first['n'] as num?)?.toInt() ?? 0;
   }
 
+  /// 1.49 (A9c-01): los conteos de [conteoVisitasPorInvitado]
+  /// para TODA una lista de invitados en UNA consulta agrupada
+  /// por id (antes la lista de invitados pagaba una consulta
+  /// por invitado, y «cargar más» la repetía sobre la lista
+  /// fusionada entera: O(n²) con la autopaginación). Mismo
+  /// predicado que la individual (CAST a TEXT, ts >= desde);
+  /// los ids sin visitas no salen en el mapa (su conteo es 0)
+  /// y los ids vacíos se ignoran, como en la individual.
+  /// La lista se trocea para no acercarse al tope de
+  /// parámetros de SQLite.
+  Future<Map<String, int>> conteosVisitasPorInvitados(
+      List<String> invitadoIds, String desdeIso) async {
+    final ids = <String>{
+      for (final id in invitadoIds)
+        if (id.isNotEmpty) id,
+    }.toList();
+    final out = <String, int>{};
+    if (ids.isEmpty) return out;
+    final d = await db;
+    const paso = 400;
+    for (var i = 0; i < ids.length; i += paso) {
+      final trozo = ids.sublist(
+          i, i + paso > ids.length ? ids.length : i + paso);
+      final huecos = List.filled(trozo.length, '?').join(',');
+      final r = await d.rawQuery(
+          'SELECT CAST(invitado_id AS TEXT) AS iid, '
+          'COUNT(*) AS n FROM visitas_invitados '
+          'WHERE ts >= ? AND CAST(invitado_id AS TEXT) '
+          'IN ($huecos) GROUP BY iid',
+          [desdeIso, ...trozo]);
+      for (final fila in r) {
+        final iid = fila['iid'];
+        if (iid is String) {
+          out[iid] = (fila['n'] as num?)?.toInt() ?? 0;
+        }
+      }
+    }
+    return out;
+  }
+
   /// Candidatos a cliente (W7): claves con al menos [umbral]
   /// visitas desde [desdeIso]. Devuelve clave, conteo, último
   /// nombre visto, invitado_id más reciente y última visita,

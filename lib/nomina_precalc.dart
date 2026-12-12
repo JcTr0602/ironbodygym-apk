@@ -208,7 +208,7 @@ class NominaPrecalc {
             estado: r['estado'],
           ),
       ];
-      return 'p${partes.length}:${_fnv1a64(partes.join('|'))}';
+      return 'p${partes.length}:${_fnv1a64DePartes(partes)}';
     } catch (_) {
       // Sin JSON1 (no esperado: media app lo usa): decodificar
       // y armar LAS MISMAS tuplas — la huella no cambia de
@@ -232,7 +232,7 @@ class NominaPrecalc {
           ),
       ];
       partes.sort();
-      return 'p${partes.length}:${_fnv1a64(partes.join('|'))}';
+      return 'p${partes.length}:${_fnv1a64DePartes(partes)}';
     }
   }
 
@@ -256,7 +256,7 @@ class NominaPrecalc {
             cuentaCasa: r['casa'],
           ),
       ];
-      return 'c${partes.length}:${_fnv1a64(partes.join('|'))}';
+      return 'c${partes.length}:${_fnv1a64DePartes(partes)}';
     } catch (_) {
       final espejo = await LocalDb.instance.allMirror('clientes');
       final partes = <String>[
@@ -269,18 +269,33 @@ class NominaPrecalc {
           ),
       ];
       partes.sort();
-      return 'c${partes.length}:${_fnv1a64(partes.join('|'))}';
+      return 'c${partes.length}:${_fnv1a64DePartes(partes)}';
     }
   }
 
   /// FNV-1a de 64 bits sobre UTF-8, en hex. Determinista entre
   /// ejecuciones; la huella solo vive y se compara en el propio
   /// dispositivo (app Android, enteros de 64 bits).
-  static String _fnv1a64(String s) {
+  ///
+  /// 1.49 (A9b-01): se alimenta parte a parte en vez de sobre
+  /// la cadena `partes.join('|')` ya unida: el hash es
+  /// secuencial por bytes, así que intercalar el byte '|'
+  /// entre partes da bit a bit el mismo resultado sin
+  /// materializar la cadena entera (la huella corre varias
+  /// veces por foto y la cadena de tuplas crece con el
+  /// historial). La huella resultante NO cambia: las cachés
+  /// escritas con la forma unida siguen casando.
+  static String _fnv1a64DePartes(List<String> partes) {
     var h = 0xcbf29ce484222325;
-    for (final b in utf8.encode(s)) {
-      h ^= b;
-      h = (h * 0x100000001b3) & 0xFFFFFFFFFFFFFFFF;
+    for (var i = 0; i < partes.length; i++) {
+      if (i > 0) {
+        h ^= 0x7c; // '|'
+        h = (h * 0x100000001b3) & 0xFFFFFFFFFFFFFFFF;
+      }
+      for (final b in utf8.encode(partes[i])) {
+        h ^= b;
+        h = (h * 0x100000001b3) & 0xFFFFFFFFFFFFFFFF;
+      }
     }
     return h.toRadixString(16);
   }

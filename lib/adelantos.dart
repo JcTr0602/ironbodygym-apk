@@ -319,6 +319,14 @@ class AdelantosService {
     final anulacionesPendientes = <int>{};
     final correccionesPendientes =
         <int, Map<String, dynamic>>{};
+    // 1.49 (A9a-01): las fuentes de «mes liquidado» se leen
+    // UNA vez para todas las estimaciones de esta pasada
+    // (antes cada provisional pagaba espejo + cola + ops del
+    // tipo por cada mes del bucle de rodado de
+    // _mesEstimadoAdelanto).
+    final espejoLiq = await _db.allMirror('nomina_liquidada');
+    final opsPendientesLiq = await _db.pendingOps();
+    final opsLiquidarLiq = await _db.opsDeTipo('liquidar_nomina');
     for (final op in await _db.pendingOpsLectura()) {
       try {
         final p = jsonDecode(op['payload'] as String)
@@ -348,8 +356,11 @@ class AdelantosService {
             // la estimación local hace lo mismo, para que el
             // provisional no «caiga» en un mes cerrado (donde la
             // UI ofrecería anular/corregir contra la guarda).
-            'mes_nomina': await _mesEstimadoAdelanto(
-                '${p['fecha']}'.substring(0, 7), entrenadorId),
+            'mes_nomina': _mesEstimadoAdelanto(
+                '${p['fecha']}'.substring(0, 7), entrenadorId,
+                espejo: espejoLiq,
+                opsPendientes: opsPendientesLiq,
+                opsLiquidar: opsLiquidarLiq),
             'nota': p['nota'],
             'metodo': p['metodo'],
             'origen': p['origen'],
@@ -380,12 +391,25 @@ class AdelantosService {
   /// Mes de nómina estimado para un adelanto provisional:
   /// el de su fecha, rodado al siguiente si ya está liquidado
   /// para el entrenador (Argón Dinero #9; espejo del servidor).
-  Future<String> _mesEstimadoAdelanto(
-      String mesFecha, String entrenadorId) async {
+  /// 1.49 (A9a-01): síncrono sobre las fuentes ya leídas por
+  /// [eventosDe] — el bucle de rodado ya no relee espejo y
+  /// cola por cada mes.
+  String _mesEstimadoAdelanto(
+    String mesFecha,
+    String entrenadorId, {
+    required List<Map<String, dynamic>> espejo,
+    required List<Map<String, dynamic>> opsPendientes,
+    required List<Map<String, dynamic>> opsLiquidar,
+  }) {
     // F1D-18: rodar en bucle hasta un mes NO liquidado.
     var mes = mesFecha;
     var guard = 0;
-    while (await nominaLiquidada(mes, entrenadorId) && guard < 36) {
+    while (
+        _liquidadaEnFuentes(mes, entrenadorId,
+                espejo: espejo,
+                opsPendientes: opsPendientes,
+                opsLiquidar: opsLiquidar) &&
+            guard < 36) {
       mes = mesSiguiente(mes);
       guard++;
     }
@@ -396,6 +420,24 @@ class AdelantosService {
   /// op pendiente de este teléfono).
   Future<bool> nominaLiquidada(
       String mes, String entrenadorId) async {
+    return _liquidadaEnFuentes(mes, entrenadorId,
+        espejo: await _db.allMirror('nomina_liquidada'),
+        opsPendientes: await _db.pendingOps(),
+        opsLiquidar: await _db.opsDeTipo('liquidar_nomina'));
+  }
+
+  /// 1.49 (A9a-01): el juicio de [nominaLiquidada] sobre
+  /// fuentes YA leídas, para quien consulta muchos meses o
+  /// muchos provisionales de una pasada (eventosDe y su
+  /// rodado): las tres lecturas (espejo, cola y ops del tipo)
+  /// se hacen una sola vez y cada consulta es memoria.
+  bool _liquidadaEnFuentes(
+    String mes,
+    String entrenadorId, {
+    required List<Map<String, dynamic>> espejo,
+    required List<Map<String, dynamic>> opsPendientes,
+    required List<Map<String, dynamic>> opsLiquidar,
+  }) {
     // 1.14 (D17): la liquidación puede venir keyada por id APK/UID
     // o consultarse por telegram_id (adelantos aprobados guardan
     // el telegram_id como `entrenador`). Se compara por ambas
@@ -404,10 +446,10 @@ class AdelantosService {
         '${fila['mes']}' == mes &&
         ('${fila['entrenador']}' == entrenadorId ||
             '${fila['entrenador_telegram_id']}' == entrenadorId);
-    for (final l in await _db.allMirror('nomina_liquidada')) {
+    for (final l in espejo) {
       if (coincide(l)) return true;
     }
-    for (final op in await _db.pendingOps()) {
+    for (final op in opsPendientes) {
       if (op['tipo'] != 'liquidar_nomina') continue;
       try {
         final p = jsonDecode(op['payload'] as String)
@@ -419,7 +461,7 @@ class AdelantosService {
     // servidor aceptó la liquidación pero el espejo aún no
     // bajó: en esa ventana el botón «Marcar como pagada»
     // reaparecía). opsDeTipo trae pendiente/enviada/aplicada.
-    for (final op in await _db.opsDeTipo('liquidar_nomina')) {
+    for (final op in opsLiquidar) {
       try {
         final p = jsonDecode(op['payload'] as String)
             as Map<String, dynamic>;
@@ -753,13 +795,36 @@ class AdelantosService {
   /// pantalla, en Mi Nómina y en el Excel.
   Future<Map<String, dynamic>?> snapshotNomina(String mes,
       {required String entrenadorId, int? telegramId}) async {
-    for (final s
-        in await _db.allMirror('nomina_liquidada_snapshot')) {
+    return _snapshotEnFuentes(mes,
+        entrenadorId: entrenadorId,
+        telegramId: telegramId,
+        espejo: await _db.allMirror('nomina_liquidada_snapshot'),
+        opsLiquidar: await _db.opsDeTipo('liquidar_nomina',
+            estados: const [
+              'pendiente',
+              'enviada',
+              'aplicada',
+              'error'
+            ]));
+  }
+
+  /// 1.49 (A9a-01): la búsqueda de [snapshotNomina] sobre
+  /// fuentes YA leídas — [aplicarFotosLibro] consulta un mes
+  /// tras otro y antes pagaba el espejo de fotos y las ops de
+  /// liquidación POR MES.
+  Map<String, dynamic>? _snapshotEnFuentes(
+    String mes, {
+    required String entrenadorId,
+    int? telegramId,
+    required List<Map<String, dynamic>> espejo,
+    required List<Map<String, dynamic>> opsLiquidar,
+  }) {
+    for (final s in espejo) {
       if (_coincideEntrenador(s, mes, entrenadorId, telegramId)) {
         return s;
       }
     }
-    for (final op in await _db.opsDeTipo('liquidar_nomina', estados: const ['pendiente','enviada','aplicada','error'])) {
+    for (final op in opsLiquidar) {
       try {
         final p = jsonDecode(op['payload'] as String)
             as Map<String, dynamic>;
@@ -836,9 +901,20 @@ class AdelantosService {
       ...comisionesPorMes.keys,
       ...bonosPorMes.keys,
     };
+    // 1.49 (A9a-01): las fuentes de la foto se leen UNA vez
+    // para todos los meses del libro (antes, espejo de fotos
+    // + ops de liquidación por cada mes vía snapshotNomina).
+    final espejoFotos =
+        await _db.allMirror('nomina_liquidada_snapshot');
+    final opsLiquidarFotos = await _db.opsDeTipo(
+        'liquidar_nomina',
+        estados: const ['pendiente', 'enviada', 'aplicada', 'error']);
     for (final mes in meses) {
-      final snap = await snapshotNomina(mes,
-          entrenadorId: entrenadorId, telegramId: telegramId);
+      final snap = _snapshotEnFuentes(mes,
+          entrenadorId: entrenadorId,
+          telegramId: telegramId,
+          espejo: espejoFotos,
+          opsLiquidar: opsLiquidarFotos);
       if (snap == null) continue;
       // 1.36 H-C2 (136-807): la lectura de la foto pasa
       // por el lector tolerante ÚNICO (importesDeFoto-
