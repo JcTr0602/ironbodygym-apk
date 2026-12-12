@@ -278,7 +278,10 @@ class _GuiaScreenState extends State<GuiaScreen> {
       // relectura; viejos → el alcance baja primero.
       corrio = await SyncEngine.instance.datosFrescos() ||
           await SyncEngine.instance.sincronizarScope('guia');
-    } catch (_) {}
+    } catch (e) {
+      // A10-23·k: el fallo de sync no se traga en silencio.
+      AppLog.error('ui', 'guia_sincronizar_fallo', d: '$e');
+    }
     await _cargar();
     if (!mounted) return;
     setState(() => _sincronizando = false);
@@ -745,7 +748,9 @@ class _GuiaScreenState extends State<GuiaScreen> {
       final r = await req.send().timeout(const Duration(seconds: 60));
       await r.stream.drain<void>();
       return r.statusCode == 200 || r.statusCode == 201;
-    } catch (_) {
+    } catch (e) {
+      // A10-23·k: el fallo de subida queda en bitácora.
+      AppLog.error('ui', 'guia_subir_imagen_fallo', d: '$e');
       return false;
     }
   }
