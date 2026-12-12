@@ -15329,7 +15329,18 @@ class LocalDb {
         where: where);
     var n = 0;
     var huerfanas = 0;
-    for (final f in filas) {
+    // A2-04·C (matiz F1B-03): las comprobaciones de existencia
+    // se resuelven en paralelo ANTES del bucle; los updates
+    // siguen en serie y fila a fila con su guarda de estado
+    // intacta (where id + estado leído).
+    final existen = await Future.wait([
+      for (final f in filas)
+        f['ruta_local'] is String
+            ? File(f['ruta_local'] as String).exists()
+            : Future<bool>.value(false),
+    ]);
+    for (var i = 0; i < filas.length; i++) {
+      final f = filas[i];
       // Filtrar por tipo en Dart para poder contar huérfanas.
       final cid = f['cliente_id'];
       final sid = f['suplemento_id'];
@@ -15341,8 +15352,7 @@ class LocalDb {
         if (cid == null) huerfanas++;
         continue;
       }
-      final path = f['ruta_local'] as String?;
-      if (path == null || !await File(path).exists()) continue;
+      if (!existen[i]) continue;
       final afectadas = await d.update(
           'fotos_cola',
           {
