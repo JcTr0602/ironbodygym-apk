@@ -8,9 +8,11 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:ironbody_gym/carga_honesta.dart';
 import 'package:ironbody_gym/localdb.dart';
 import 'package:ironbody_gym/main.dart' as app;
 import 'package:ironbody_gym/sync.dart';
+import 'package:ironbody_gym/ui/carga_honesta_widgets.dart';
 import 'package:ironbody_gym/ui/componentes.dart';
 import 'package:ironbody_gym/ui/home.dart';
 import 'package:ironbody_gym/ui/primitivas.dart';
@@ -513,6 +515,58 @@ void main() {
       await tester.pump(const Duration(milliseconds: 100));
       expect(tester.takeException(), isNull);
       expect(find.text('No se pudo copiar'), findsOneWidget);
+    });
+  });
+
+  group('A7f-11 · presencia explícita en EstadoFuente', () {
+    final hora = DateTime(2026, 12, 12, 10);
+
+    test('un null VERIFICADO de un T nullable es dato', () {
+      final e = EstadoFuente<double?>.datos(null, verificadoEn: hora);
+      expect(e.tieneDato, isTrue);
+      expect(e.valor, isNull);
+      expect(e.verificada, isTrue);
+    });
+
+    test('sin dato pasado no hay presencia (el centinela)', () {
+      final e = EstadoFuente<double?>.cargando();
+      expect(e.tieneDato, isFalse);
+      final conNulo =
+          EstadoFuente<double?>.cargando(ultimoBueno: null);
+      expect(conNulo.tieneDato, isTrue);
+    });
+
+    test('la presencia sobrevive a recarga y a error', () {
+      final e = EstadoFuente<double?>.datos(null, verificadoEn: hora);
+      expect(e.aCargando().tieneDato, isTrue);
+      expect(e.aError(StateError('x'), hora).tieneDato, isTrue);
+    });
+
+    test('CargadorFuente con lectura null queda en datos',
+        () async {
+      final c = CargadorFuente<double?>(reloj: () => hora);
+      final dejo = await c.cargar(() async => null);
+      expect(dejo, isTrue);
+      expect(c.estado.tieneDato, isTrue);
+      expect(c.estado.verificada, isTrue);
+    });
+
+    testWidgets(
+        'VistaFuente pinta conDatos con un null verificado, '
+        'no «Cargando…»', (tester) async {
+      await tester.pumpWidget(MaterialApp(
+        home: Scaffold(
+          body: VistaFuente<double?>(
+            estado:
+                EstadoFuente<double?>.datos(null, verificadoEn: hora),
+            conDatos: (v) =>
+                Text(v == null ? 'sin precio base' : 'con precio'),
+          ),
+        ),
+      ));
+      await tester.pump();
+      expect(find.text('sin precio base'), findsOneWidget);
+      expect(find.text('Cargando…'), findsNothing);
     });
   });
 }

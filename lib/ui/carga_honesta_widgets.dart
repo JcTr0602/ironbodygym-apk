@@ -83,8 +83,12 @@ class VistaFuente<T> extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final valor = estado.valor;
-    if (valor != null) {
+    // 1.50 (A7f-11): la rama manda por PRESENCIA explícita
+    // (tieneDato), no por `valor != null` — un null
+    // verificado de un T nullable es dato y se pinta con
+    // conDatos, no se queda en «Cargando…» perpetuo.
+    if (estado.tieneDato) {
+      final valor = estado.valor as T;
       if (!estado.conError) return conDatos(valor);
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,

@@ -65,6 +65,17 @@ class EstadoFuente<T> {
 
   final T? _datoBueno;
 
+  /// 1.50 (A7f-11): presencia EXPLÍCITA del dato bueno.
+  /// Antes la presencia se infería de `_datoBueno != null`:
+  /// con un `T` nullable, un null LEGÍTIMO verificado (p.
+  /// ej. el `double?` sin precio base de reportes_plus, que
+  /// tuvo que esquivar tieneDato a mano) caía en «cargando»
+  /// perpetuo. La marca viaja con el estado en todas sus
+  /// transiciones; las fábricas la fijan con un centinela:
+  /// no pasar el argumento = sin dato; pasarlo (aunque sea
+  /// null) = dato presente.
+  final bool _hayDato;
+
   /// Hora (La Habana) en que se verificó [_datoBueno].
   final DateTime? horaDatoBueno;
 
@@ -79,18 +90,28 @@ class EstadoFuente<T> {
   const EstadoFuente._({
     required this.fase,
     T? datoBueno,
+    bool hayDato = false,
     this.horaDatoBueno,
     this.error,
     this.horaError,
-  }) : _datoBueno = datoBueno;
+  })  : _datoBueno = datoBueno,
+        _hayDato = hayDato;
+
+  /// Centinela de «argumento no pasado» de las fábricas.
+  static const Object _ausente = Object();
 
   /// Estado inicial / de recarga: aún sin verificar. Si se pasa
   /// [ultimoBueno], es una REcarga sobre contenido bueno: el
   /// dato se sigue pintando mientras se verifica.
-  factory EstadoFuente.cargando({T? ultimoBueno, DateTime? horaUltimoBueno}) {
+  factory EstadoFuente.cargando({
+    Object? ultimoBueno = _ausente,
+    DateTime? horaUltimoBueno,
+  }) {
+    final hay = !identical(ultimoBueno, _ausente);
     return EstadoFuente._(
       fase: FaseCarga.cargando,
-      datoBueno: ultimoBueno,
+      datoBueno: hay ? ultimoBueno as T? : null,
+      hayDato: hay,
       horaDatoBueno: horaUltimoBueno,
     );
   }
@@ -100,6 +121,7 @@ class EstadoFuente<T> {
     return EstadoFuente._(
       fase: FaseCarga.datos,
       datoBueno: valor,
+      hayDato: true,
       horaDatoBueno: verificadoEn,
     );
   }
@@ -109,12 +131,14 @@ class EstadoFuente<T> {
   factory EstadoFuente.error(
     Object error, {
     required DateTime ocurridoEn,
-    T? ultimoBueno,
+    Object? ultimoBueno = _ausente,
     DateTime? horaUltimoBueno,
   }) {
+    final hay = !identical(ultimoBueno, _ausente);
     return EstadoFuente._(
       fase: FaseCarga.error,
-      datoBueno: ultimoBueno,
+      datoBueno: hay ? ultimoBueno as T? : null,
+      hayDato: hay,
       horaDatoBueno: horaUltimoBueno,
       error: error,
       horaError: ocurridoEn,
@@ -128,7 +152,9 @@ class EstadoFuente<T> {
   T? get valor => _datoBueno;
 
   /// Hay contenido bueno que pintar (fresco o conservado).
-  bool get tieneDato => _datoBueno != null;
+  /// 1.50 (A7f-11): es la marca explícita, no `valor != null`
+  /// — un null verificado de un `T` nullable SÍ es dato.
+  bool get tieneDato => _hayDato;
 
   bool get estaCargando => fase == FaseCarga.cargando;
   bool get conError => fase == FaseCarga.error;
@@ -142,6 +168,7 @@ class EstadoFuente<T> {
   EstadoFuente<T> aCargando() => EstadoFuente._(
         fase: FaseCarga.cargando,
         datoBueno: _datoBueno,
+        hayDato: _hayDato,
         horaDatoBueno: horaDatoBueno,
       );
 
@@ -154,6 +181,7 @@ class EstadoFuente<T> {
   EstadoFuente<T> aError(Object e, DateTime hora) => EstadoFuente._(
         fase: FaseCarga.error,
         datoBueno: _datoBueno,
+        hayDato: _hayDato,
         horaDatoBueno: horaDatoBueno,
         error: e,
         horaError: hora,
