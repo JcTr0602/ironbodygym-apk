@@ -81,7 +81,14 @@ class _PagosPorMetodoState
     _cargar();
   }
 
+  // 1.50 A5b-15: token de generación de la carga — dos
+  // cambios rápidos de periodo ya no dejan que la respuesta
+  // lenta del periodo anterior sobrescriba los totales bajo
+  // la etiqueta del nuevo.
+  int _genCarga = 0;
+
   Future<void> _cargar() async {
+    final gen = ++_genCarga;
     setState(() => _cargando = true);
     try {
       final periodo = _periodos[_periodoIdx];
@@ -127,7 +134,8 @@ class _PagosPorMetodoState
       final efectivoUsd = usdRango.efectivo;
       final transferenciaUsd = usdRango.transferencia;
 
-      if (mounted) {
+      // 1.50 A5b-15: respuesta obsoleta, fuera.
+      if (mounted && gen == _genCarga) {
         setState(() {
           _efectivo = efectivo;
           _transferencia = transferencia;
@@ -143,7 +151,7 @@ class _PagosPorMetodoState
         });
       }
     } catch (e) {
-      if (mounted) {
+      if (mounted && gen == _genCarga) {
         // 1.36 H-C2 (136-628): el fallo deja el estado de
         // error (con reintento), no los totales anteriores.
         setState(() {
