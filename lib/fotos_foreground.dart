@@ -66,6 +66,35 @@ DateTime? _ultimoIntentoArranqueFgs;
 /// del intento en curso dispara al liberarse.
 bool _reintentoArranquePendiente = false;
 
+/// 1.49 S-A3 (A3d-06): el userId de la sesión, tolerante a
+/// AuthService aún no listo — la extracción con try/catch se
+/// repetía en el arranque, en el aviso del cortacircuitos y
+/// en el catch del tick.
+String? _userIdFgs() {
+  try {
+    return AuthService().userId;
+  } catch (_) {
+    return null;
+  }
+}
+
+/// A3d-06: el total de trabajo propio que mantiene vivo al
+/// FGS (ops del usuario + fotos reclamables + comprobantes +
+/// fotos de incidencias), ensamblado en UN sitio: lo usan el
+/// arranque y el catch del tick con las ops de
+/// conteoPendientesSync.
+Future<int> _totalTrabajoFgs() async {
+  final conteo =
+      await LocalDb.instance.conteoPendientesSync(_userIdFgs());
+  final fotos =
+      await FotosColaService.instance.contarPendientesReclamables();
+  final comprobantes =
+      await LocalDb.instance.contarComprobantesSinSubir();
+  final fotosInc =
+      await LocalDb.instance.contarFotosIncidenciasPendientes();
+  return conteo.porSubir + conteo.conError + fotos + comprobantes + fotosInc;
+}
+
 /// Arranca el servicio si hay trabajo reclamable (ops por
 /// subir o fotos reclamables). Sellos:
 /// - Bandera SÍNCRONA: dos push() en ráfaga no duplican el
@@ -112,12 +141,8 @@ Future<void> iniciarSubidaFotosForeground() async {
     // isolate no puede subir, y arrancar por ellas era ruido).
     final fotosReclamables =
         await FotosColaService.instance.contarPendientesReclamables();
-    String? uid;
-    try {
-      uid = AuthService().userId;
-    } catch (_) {}
-    final conteo =
-        await LocalDb.instance.conteoPendientesSync(uid);
+    final conteo = await LocalDb.instance
+        .conteoPendientesSync(_userIdFgs());
     final ops = conteo.porSubir + conteo.conError;
     // Auditoría Definitiva (B-12): el servicio drena la
     // tubería COMPLETA (cabecera de este archivo) pero
@@ -489,12 +514,8 @@ class _SyncTaskHandler extends TaskHandler {
               comprobantesDespues +
               fotosIncDespues;
           if (propios > 0) {
-            String? uidAviso;
-            try {
-              uidAviso = AuthService().userId;
-            } catch (_) {}
             await AvisoPendientesSync.dejarMarca(propios,
-                userId: uidAviso);
+                userId: _userIdFgs());
           }
           if (fallo != null) {
             debugPrint(
@@ -515,22 +536,12 @@ class _SyncTaskHandler extends TaskHandler {
       _ticksSinProgreso++;
       if (_ticksSinProgreso >= _maxTicksSinProgreso) {
         try {
-          String? uid;
-          try {
-            uid = AuthService().userId;
-          } catch (_) {}
-          final conteo =
-              await LocalDb.instance.conteoPendientesSync(uid);
-          final quedan = conteo.porSubir +
-              conteo.conError +
-              await FotosColaService.instance
-                  .contarPendientesReclamables() +
-              await LocalDb.instance.contarComprobantesSinSubir() +
-              await LocalDb.instance
-                  .contarFotosIncidenciasPendientes();
+          // A3d-06: el total sale de _totalTrabajoFgs, el
+          // mismo ensamblado del arranque.
+          final quedan = await _totalTrabajoFgs();
           if (quedan > 0) {
             await AvisoPendientesSync.dejarMarca(quedan,
-                userId: uid);
+                userId: _userIdFgs());
           }
         } catch (_) {}
         try {
