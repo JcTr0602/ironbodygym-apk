@@ -345,19 +345,36 @@ class _PremiosClientesTabState extends State<PremiosClientesTab> {
   /// muestra igual, solo sin el botón de anular afinado.
   Future<({String? hasta, Set<int> enCurso})> _apoyosDe(
       int id, DetallePremiosCliente detalle) async {
-    String? hasta;
-    try {
-      hasta = await (widget.pagadoHastaDe ?? _pagadoHastaReal)(id);
-    } catch (_) {}
-    final enCurso = <int>{};
-    for (final v in detalle.vales) {
-      if (!v.canjeado) continue;
+    // A10-02·m: el vencimiento y las marcas en curso se
+    // piden EN PARALELO (antes un await por vale, en
+    // serie); cada chequeo conserva su try/catch y el
+    // conjunto resultante es el mismo.
+    final hastaF = () async {
       try {
-        if (await (widget.anulacionEnCursoDe ?? _enCursoReal)(v.id)) {
-          enCurso.add(v.id);
-        }
-      } catch (_) {}
-    }
+        return await (widget.pagadoHastaDe ?? _pagadoHastaReal)(id);
+      } catch (_) {
+        return null;
+      }
+    }();
+    final chequeos = await Future.wait([
+      for (final v in detalle.vales)
+        if (v.canjeado)
+          () async {
+            try {
+              final enCurso =
+                  await (widget.anulacionEnCursoDe ?? _enCursoReal)(
+                      v.id);
+              return enCurso ? v.id : null;
+            } catch (_) {
+              return null;
+            }
+          }(),
+    ]);
+    final hasta = await hastaF;
+    final enCurso = <int>{
+      for (final c in chequeos)
+        if (c != null) c,
+    };
     return (hasta: hasta, enCurso: enCurso);
   }
 
