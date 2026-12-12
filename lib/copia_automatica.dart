@@ -55,7 +55,14 @@ bool copiaAutoToca({required DateTime? ultima, required DateTime ahora}) {
 /// [conservar] más recientes. Función pura.
 List<String> copiasAutoParaBorrar(List<String> nombres,
     {int conservar = copiasAutoConservar}) {
-  final ordenados = [...nombres]..sort();
+  // 1.50 (A2-28·C): solo cuentan copias de verdad (nombre
+  // terminado en .db, el invariante F1E-21): un temporal
+  // '.tmp-copia' en curso casa con el prefijo pero no es una
+  // copia y no debe expulsar a una buena de la rotación.
+  final ordenados = [
+    for (final n in nombres)
+      if (n.endsWith('.db')) n,
+  ]..sort();
   if (ordenados.length <= conservar) return const [];
   return ordenados.sublist(0, ordenados.length - conservar);
 }
@@ -74,7 +81,13 @@ String _nombreCopia(DateTime ahora) {
 /// ciclo lo tiene), así que se llama DESDE el gancho
 /// post-sync (main.dart, _trasSyncExitosa), donde el ciclo
 /// ya soltó el candado.
+/// 1.50 (A2-28·C): guarda de reentrada en memoria — dos
+/// disparos solapados (post-sync + manual) no corren a la vez.
+bool _copiaAutoEnCurso = false;
+
 Future<bool> copiaAutomaticaSiToca() async {
+  if (_copiaAutoEnCurso) return false;
+  _copiaAutoEnCurso = true;
   final db = LocalDb.instance;
   try {
     // Yunque B (YB-TRA-03): la copia automática SOLO corre
@@ -129,5 +142,7 @@ Future<bool> copiaAutomaticaSiToca() async {
     } catch (_) {}
     AppLog.error('copia', 'copia_automatica_fallo', d: '$e');
     return false;
+  } finally {
+    _copiaAutoEnCurso = false;
   }
 }

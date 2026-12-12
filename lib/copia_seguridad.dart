@@ -188,7 +188,12 @@ Future<File> _copiarConCandado({File? destinoDirecto}) async {
 /// una copia buena. Un parcial nunca lleva el nombre final
 /// ni cuenta en la rotación.
 Future<void> _copiarVerificado(File origen, File destino) async {
-  final tmp = File('${destino.path}.tmp-copia');
+  // 1.50 (A2-28·C): temporal ÚNICO por invocación — el fijo
+  // '.tmp-copia' hacía que dos copias solapadas al mismo
+  // destino se pisaran el temporal (y una podía publicar el
+  // parcial de la otra).
+  final tmp = File('${destino.path}'
+      '.tmp-copia-${DateTime.now().microsecondsSinceEpoch}');
   try {
     if (await tmp.exists()) await tmp.delete();
     await origen.copy(tmp.path);
