@@ -10383,6 +10383,28 @@ class LocalDb {
     return rows.isEmpty ? null : rows.first['v'] as String;
   }
 
+  /// 1.49 S-A3 (A3c-08): varias metas en UNA consulta (lotes de
+  /// 400 claves). Devuelve solo las claves presentes; la
+  /// ausencia vale lo mismo que el null de [getMeta].
+  Future<Map<String, String>> getMetas(Iterable<String> claves) async {
+    final lista = claves.toList();
+    final res = <String, String>{};
+    if (lista.isEmpty) return res;
+    final d = await db;
+    for (var i = 0; i < lista.length; i += 400) {
+      final fin = i + 400 > lista.length ? lista.length : i + 400;
+      final lote = lista.sublist(i, fin);
+      final marks = List.filled(lote.length, '?').join(',');
+      final rows =
+          await d.query('meta', where: 'k IN ($marks)', whereArgs: lote);
+      for (final r in rows) {
+        final v = r['v'];
+        if (v is String) res['${r['k']}'] = v;
+      }
+    }
+    return res;
+  }
+
   /// Borra en UNA transacción todas las metas cuyo nombre
   /// empieza con [prefijo]. Devuelve cuántas claves había.
   Future<int> borrarMetasConPrefijo(String prefijo) async {

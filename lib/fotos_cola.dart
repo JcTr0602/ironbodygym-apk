@@ -2931,10 +2931,16 @@ class FotosColaService {
     // y ningún otro la verá nunca. La op viva (no aplicada ni
     // archivada) también cuenta como pendiente de confirmar.
     try {
+      // A3c-09: precorte en SQL por el suplemento_id del
+      // payload (forma numérica o textual); el chequeo fino en
+      // Dart de abajo se conserva idéntico.
       final ops = await db.query('ops_queue',
           columns: ['payload'],
           where: "tipo = 'foto_suplemento' AND estado NOT IN "
-              "('aplicada', 'archivada')");
+              "('aplicada', 'archivada') AND "
+              "(json_extract(payload, '\$.suplemento_id') = ? OR "
+              "json_extract(payload, '\$.suplemento_id') = ?)",
+          whereArgs: [suplementoId, '$suplementoId']);
       for (final o in ops) {
         try {
           final p = jsonDecode(o['payload'] as String)
@@ -3017,6 +3023,16 @@ class FotosColaService {
           "AND (proximo_intento_en IS NULL OR "
           "COALESCE(CAST(strftime('%s', proximo_intento_en) AS INTEGER), 0) <= ?)",
           [ahoraEpoch]);
+      // A3c-08: los offsets TUS de TODAS las candidatas se
+      // leen en UNA consulta (antes: un getMeta secuencial por
+      // candidata, N+1 real).
+      final offsetsTus = await LocalDb.instance.getMetas([
+        for (final f in cand)
+          if ((f['storage_path'] as String?)?.isNotEmpty != true &&
+              (f['op_uuid'] as String?)?.isNotEmpty == true &&
+              ((f['tamano_bytes'] as num?)?.toInt() ?? 0) > 0)
+            'tus_offset_${f['op_uuid']}_original',
+      ]);
       for (final f in cand) {
         final sp = f['storage_path'] as String?;
         if (sp != null && sp.isNotEmpty) {
@@ -3028,9 +3044,9 @@ class FotosColaService {
         if (opUuid == null || opUuid.isEmpty || tamano <= 0) {
           continue;
         }
-        final offset = int.tryParse(await LocalDb.instance
-                .getMeta('tus_offset_${opUuid}_original') ?? '') ??
-            0;
+        final offset =
+            int.tryParse(offsetsTus['tus_offset_${opUuid}_original'] ?? '') ??
+                0;
         if (offset > 0) {
           var restantes = tamano - offset;
           if (restantes < 0) restantes = 0;
