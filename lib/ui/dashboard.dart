@@ -427,27 +427,37 @@ class _DashboardScreenState extends State<DashboardScreen> {
       final porMet = r[5] as Map<String, double>;
       final porTip = r[6] as Map<String, double>;
       final mp = r[7] as Map<String, Map<String, dynamic>>;
-      // T5 (1.20): sus expedientes de diferencia de caja
-      // (degrada en silencio: un fallo no tumba el panel).
-      var misDif = _misDiferencias;
-      try {
-        if (tid != null) {
-          misDif = await DiferenciasCajaService.instance
-              .deEntrenador(tid);
-        }
-      } catch (_) {}
-      // H5 (Argón): «Hoy en sala» sin montos. Los nombres ya
-      // vienen filtrados: un cliente protegido NO se le muestra
-      // al entrenador (misma regla que la bandeja de avisos).
-      // Si la lectura de la sala falla, se conservan los
-      // nombres anteriores en vez de vaciar la sección.
-      var nombresCump = _cumpleHoyNombres;
-      var nombresVencen = _vencenHoyNombres;
-      try {
-        final sala = await Future.wait([
-          cumpleanosProximos(dias: 0),
-          vencenHoy(),
-        ]);
+      // 1.49 (A7b-03): las diferencias y la sala nacen a
+      // la vez y se esperan después — tras el Future.wait
+      // principal esperaban EN SERIE y sumaban su latencia
+      // a cada carga; cada una conserva su degradación de
+      // siempre (la sala conserva los nombres anteriores;
+      // las diferencias degradan en silencio).
+      final fMisDif = () async {
+        // T5 (1.20): sus expedientes de diferencia de caja
+        // (degrada en silencio: un fallo no tumba el panel).
+        try {
+          if (tid != null) {
+            return await DiferenciasCajaService.instance
+                .deEntrenador(tid);
+          }
+        } catch (_) {}
+        return _misDiferencias;
+      }();
+      final fSala = () async {
+        // H5 (Argón): «Hoy en sala» sin montos. Los nombres
+        // ya vienen filtrados: un cliente protegido NO se
+        // le muestra al entrenador (misma regla que la
+        // bandeja de avisos). Si la lectura de la sala
+        // falla, se conservan los nombres anteriores en
+        // vez de vaciar la sección.
+        var nc = _cumpleHoyNombres;
+        var nv = _vencenHoyNombres;
+        try {
+          final sala = await Future.wait([
+            cumpleanosProximos(dias: 0),
+            vencenHoy(),
+          ]);
         final cump = <String>[];
         for (final c in sala[0]) {
           if ((c['_dias_para'] as int?) != 0) continue;
@@ -458,7 +468,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
           final n = '${c['nombre'] ?? ''}'.trim();
           if (n.isNotEmpty) cump.add(n);
         }
-        nombresCump = cump;
+        nc = cump;
         final vencen = <String>[];
         for (final c in sala[1]) {
           if (esVistaProtegida(c, esDueno: false)) continue;
@@ -466,8 +476,14 @@ class _DashboardScreenState extends State<DashboardScreen> {
           final n = '${c['nombre'] ?? ''}'.trim();
           if (n.isNotEmpty) vencen.add(n);
         }
-        nombresVencen = vencen;
-      } catch (_) {}
+        nv = vencen;
+        } catch (_) {}
+        return (nc, nv);
+      }();
+      final misDif = await fMisDif;
+      final resSala = await fSala;
+      final nombresCump = resSala.$1;
+      final nombresVencen = resSala.$2;
       if (mounted && v == _versionCarga) {
         setState(() {
           _miHoy = hoy;
