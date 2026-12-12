@@ -200,7 +200,10 @@ class Incidencia {
         ? resueltaEn!
         // v1.3.4: hora de La Habana, no la del dispositivo.
         : ahoraHabana();
-    return fin.difference(inicio).inDays;
+    // 1.50 (A2-29·C): suelo en 0 — una creadaEn en el futuro
+    // (desfase de reloj) daba días NEGATIVOS en la tarjeta.
+    final dias = fin.difference(inicio).inDays;
+    return dias < 0 ? 0 : dias;
   }
 
   // v1.3.4: hora de La Habana, no la del dispositivo.
