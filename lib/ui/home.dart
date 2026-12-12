@@ -5368,13 +5368,31 @@ class _HomeScreenState extends State<HomeScreen>
     // Seguridad del diálogo "Sincronizando": solo se cierra si somos
     // nosotros quienes lo abrimos (auditoría ChatGPT: otros riesgos).
     var dialogoSyncAbierto = false;
+    // 1.49 (A7a-19): la RUTA PROPIA del diálogo de sync,
+    // capturada en su builder. cerrarDialogoSync ya no
+    // hace pop a ciegas sobre el contexto de la pantalla:
+    // si encima se montó el PIN o el diálogo de
+    // suspensión, el pop cerraba ESA ruta y el diálogo
+    // no-cancelable quedaba atrapado con la bandera ya
+    // limpia. Ahora: si nuestra ruta es la actual se hace
+    // pop; si quedó debajo, se retira SOLO ella
+    // (removeRoute) sin tocar las de encima.
+    Route<dynamic>? rutaDialogoSync;
     void cerrarDialogoSync() {
-      if (dialogoSyncAbierto && mounted && Navigator.canPop(context)) {
-        try {
+      if (!dialogoSyncAbierto) return;
+      dialogoSyncAbierto = false;
+      if (!mounted) return;
+      final ruta = rutaDialogoSync;
+      rutaDialogoSync = null;
+      try {
+        if (ruta != null && ruta.isCurrent) {
           Navigator.of(context).pop();
-        } catch (_) {}
-        dialogoSyncAbierto = false;
-      }
+        } else if (ruta != null) {
+          Navigator.of(context).removeRoute(ruta);
+        } else if (Navigator.canPop(context)) {
+          Navigator.of(context).pop();
+        }
+      } catch (_) {}
     }
 
     try {
@@ -5386,7 +5404,11 @@ class _HomeScreenState extends State<HomeScreen>
             context: context,
             barrierDismissible: false,
             // 1.37 (HOME-D13): sobre DialogoApp.
-            builder: (ctx) => DialogoApp(
+            builder: (ctx) {
+              // 1.49 (A7a-19): capturar la ruta propia en
+              // el primer build del diálogo.
+              rutaDialogoSync ??= ModalRoute.of(ctx);
+              return DialogoApp(
               titulo: 'Cerrar turno',
               contenido: Row(
                 children: [
@@ -5409,7 +5431,8 @@ class _HomeScreenState extends State<HomeScreen>
                   ),
                 ],
               ),
-            ),
+              );
+            },
           );
           dialogoSyncAbierto = true;
         }
