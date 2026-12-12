@@ -295,9 +295,18 @@ class _RecordatoriosScreenState extends State<RecordatoriosScreen>
   /// junto a la acción de siempre («Disparar» o «Ver
   /// ficha»), la tarjeta ofrece «WhatsApp» cuando el cliente
   /// tiene teléfono válido — avisar NO asienta el debido.
+  /// A10-11·j: la resolución del debido (cliente, teléfono
+  /// efectivo y sufijo de estado) vive en un solo sitio —
+  /// la tarjeta y su detalle la comparten.
+  Map<String, dynamic>? _clienteDebido(RecordatorioDebido d) =>
+      d.clienteId != null ? _clientesDebidos[d.clienteId] : null;
+
+  String _sufijoEstadoDebido(RecordatorioDebido d) =>
+      '${d.yaDisparado ? ' · ya disparado hoy' : ''}'
+      '${!d.yaDisparado && !d.puedoDisparar ? ' · lo dispara el dueño' : ''}';
+
   Widget _tarjetaDebido(RecordatorioDebido d) {
-    final cliente =
-        d.clienteId != null ? _clientesDebidos[d.clienteId] : null;
+    final cliente = _clienteDebido(d);
     final telWa = cliente != null ? telefonoEfectivoWa(cliente) : '';
     return Tarjeta(
       child: Column(
@@ -322,8 +331,7 @@ class _RecordatoriosScreenState extends State<RecordatoriosScreen>
                 style: AppTexto.cuerpo),
             subtitle: Text(
                 '${d.titulo} · ${_tipoLegible(d.tipo)}'
-                '${d.yaDisparado ? ' · ya disparado hoy' : ''}'
-                '${!d.yaDisparado && !d.puedoDisparar ? ' · lo dispara el dueño' : ''}',
+                '${_sufijoEstadoDebido(d)}',
                 style: AppTexto.secundario),
           ),
           // F2G-29: las acciones en su propia fila inferior a
@@ -370,8 +378,7 @@ class _RecordatoriosScreenState extends State<RecordatoriosScreen>
   /// acciones (WhatsApp / Disparar / Ver ficha) viven aquí
   /// además de en la fila.
   void _abrirDetalleDebido(RecordatorioDebido d) {
-    final cliente =
-        d.clienteId != null ? _clientesDebidos[d.clienteId] : null;
+    final cliente = _clienteDebido(d);
     final telWa = cliente != null ? telefonoEfectivoWa(cliente) : '';
     final mensaje = cliente != null
         ? mensajeWaRecordatorio(
@@ -395,8 +402,7 @@ class _RecordatoriosScreenState extends State<RecordatoriosScreen>
               Text(
                   '${_tipoLegible(d.tipo)} · '
                   '${d.clienteNombre ?? d.targetKey}'
-                  '${d.yaDisparado ? ' · ya disparado hoy' : ''}'
-                  '${!d.yaDisparado && !d.puedoDisparar ? ' · lo dispara el dueño' : ''}',
+                  '${_sufijoEstadoDebido(d)}',
                   style: AppTexto.cuerpo),
               if (mensaje != null) ...[
                 const SizedBox(height: AppEspacio.md),
@@ -452,9 +458,9 @@ class _RecordatoriosScreenState extends State<RecordatoriosScreen>
   /// pausa hasta el…»); vencida la fecha, vuelve a
   /// «activo» sin tocar nada (la reactivación es por
   /// lectura, no por escritura).
-  String _estadoLegible(Map<String, dynamic> c) {
+  String _estadoLegible(Map<String, dynamic> c, {String? hoy}) {
     if ((c['activa'] as num?)?.toInt() != 1) return 'pausado';
-    if (recordatorioEnPausaConFecha(c, hoyHabanaIso())) {
+    if (recordatorioEnPausaConFecha(c, hoy ?? hoyHabanaIso())) {
       final hasta = '${c['pausada_hasta']}';
       return 'en pausa hasta el '
           '${fmtFecha(hasta.length >= 10 ? hasta.substring(0, 10) : hasta)}';
@@ -615,6 +621,10 @@ class _RecordatoriosScreenState extends State<RecordatoriosScreen>
 
   @override
   Widget build(BuildContext context) {
+    // A10-04·j: el «hoy» de Habana se calcula UNA vez por
+    // build y se pasa a los helpers de la tarjeta de
+    // configuración (antes se recalculaba por fila y botón).
+    final hoyIso = hoyHabanaIso();
     return Scaffold(
       appBar: appBarIron(context, 'Recordatorios automáticos'),
       floatingActionButton: FloatingActionButton(
@@ -783,7 +793,7 @@ class _RecordatoriosScreenState extends State<RecordatoriosScreen>
                         subtitle: Text(
                             '${_tipoLegible('${c['tipo']}')} · '
                             '${_alcanceLegible('${c['alcance']}')} · '
-                            '${_estadoLegible(c)}'
+                            '${_estadoLegible(c, hoy: hoyIso)}'
                             '${'${c['frecuencia'] ?? 'ninguna'}' == 'semanal' ? ' · cada semana' : '${c['frecuencia'] ?? 'ninguna'}' == 'mensual' ? ' · cada mes' : ''}',
                             style: AppTexto.secundario),
                         // 1.28 (M5-A6/R1M5-H1): sin permiso
@@ -806,13 +816,13 @@ class _RecordatoriosScreenState extends State<RecordatoriosScreen>
                               tooltip: (c['activa'] as num?)?.toInt() ==
                                           1 &&
                                       !recordatorioEnPausaConFecha(
-                                          c, hoyHabanaIso())
+                                          c, hoyIso)
                                   ? 'Pausar'
                                   : 'Reanudar',
                               icon: Icon(
                                   (c['activa'] as num?)?.toInt() == 1 &&
                                           !recordatorioEnPausaConFecha(
-                                              c, hoyHabanaIso())
+                                              c, hoyIso)
                                       ? Icons.pause_rounded
                                       : Icons.play_arrow_rounded,
                                   size: 20),

@@ -237,6 +237,7 @@ class _LienzoTarjetaWa extends StatelessWidget {
                       width: 52,
                       height: 52,
                       fit: BoxFit.cover,
+                      cacheWidth: 156,
                     ),
                   ),
                   const SizedBox(width: 12),
@@ -337,11 +338,10 @@ class _LienzoTarjetaWa extends StatelessWidget {
 /// ancho fijo; el valor envuelve en hasta 2 líneas, jamás
 /// se recorta con puntos suspensivos.
 class _FilaTarjetaWa extends StatelessWidget {
-  const _FilaTarjetaWa(this.etiqueta, this.valor, {this.valorVerde = false});
+  const _FilaTarjetaWa(this.etiqueta, this.valor);
 
   final String etiqueta;
   final String valor;
-  final bool valorVerde;
 
   @override
   Widget build(BuildContext context) {
@@ -365,7 +365,7 @@ class _FilaTarjetaWa extends StatelessWidget {
               overflow: TextOverflow.visible,
               textAlign: TextAlign.right,
               style: TextStyle(
-                color: valorVerde ? _verdeWa : Colors.white,
+                color: Colors.white,
                 fontSize: 15,
                 fontWeight: FontWeight.w700,
               ),
@@ -453,8 +453,11 @@ class _CajaImporteWa extends StatelessWidget {
 /// _LienzoTarjetaWa.selloCabecera); en el comprobante va
 /// junto al título, lejos de la caja del importe y del
 /// «Pagado hasta».
-class _SelloPagadoWa extends StatelessWidget {
-  const _SelloPagadoWa();
+class _SelloTarjetaWa extends StatelessWidget {
+  const _SelloTarjetaWa({required this.texto, required this.color});
+
+  final String texto;
+  final Color color;
 
   @override
   Widget build(BuildContext context) {
@@ -463,13 +466,13 @@ class _SelloPagadoWa extends StatelessWidget {
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
         decoration: BoxDecoration(
-          border: Border.all(color: _verdeWa, width: 2.5),
+          border: Border.all(color: color, width: 2.5),
           borderRadius: BorderRadius.circular(10),
         ),
-        child: const Text(
-          'PAGADO',
+        child: Text(
+          texto,
           style: TextStyle(
-            color: _verdeWa,
+            color: color,
             fontSize: 21,
             fontWeight: FontWeight.w800,
             letterSpacing: 1.5,
@@ -477,6 +480,15 @@ class _SelloPagadoWa extends StatelessWidget {
         ),
       ),
     );
+  }
+}
+
+class _SelloPagadoWa extends StatelessWidget {
+  const _SelloPagadoWa();
+
+  @override
+  Widget build(BuildContext context) {
+    return const _SelloTarjetaWa(texto: 'PAGADO', color: _verdeWa);
   }
 }
 
@@ -489,25 +501,8 @@ class _DistintivoFiadoWa extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Transform.rotate(
-      angle: -0.09,
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
-        decoration: BoxDecoration(
-          border: Border.all(color: const Color(0xFFFBBF24), width: 2.5),
-          borderRadius: BorderRadius.circular(10),
-        ),
-        child: const Text(
-          'FIADO',
-          style: TextStyle(
-            color: Color(0xFFFBBF24),
-            fontSize: 21,
-            fontWeight: FontWeight.w800,
-            letterSpacing: 1.5,
-          ),
-        ),
-      ),
-    );
+    return const _SelloTarjetaWa(
+        texto: 'FIADO', color: Color(0xFFFBBF24));
   }
 }
 
@@ -770,6 +765,7 @@ class TarjetaWaProducto extends StatelessWidget {
                   width: double.infinity,
                   height: 190,
                   fit: BoxFit.cover,
+                  cacheWidth: 1080,
                   // ARGON-RESTO-C (C7): si el archivo no
                   // decodifica (o desapareció), la tarjeta
                   // cae al MISMO panel de marca que pinta
@@ -981,6 +977,7 @@ class TarjetaWaRegaloCumple extends StatelessWidget {
                   width: double.infinity,
                   height: 200,
                   fit: BoxFit.cover,
+                  cacheWidth: 1080,
                   // Si el archivo se movió o no decodifica,
                   // la tarjeta cae al panel del logo: nunca
                   // un hueco ni un icono de error.
@@ -1074,6 +1071,7 @@ class _PanelLogoRegalo extends StatelessWidget {
             width: 120,
             height: 120,
             fit: BoxFit.cover,
+            cacheWidth: 360,
           ),
         ),
       ),

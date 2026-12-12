@@ -682,6 +682,12 @@ class _DialogoElegirClientePlantillaState
     extends State<_DialogoElegirClientePlantilla> {
   final _filtro = TextEditingController();
 
+  /// A10-02·j: los no-protegidos se calculan UNA vez (la
+  /// lista de origen no cambia durante el diálogo); el
+  /// filtro por nombre se deriva de esa lista cacheada.
+  late final List<Map<String, dynamic>> _sinProtegidos =
+      widget.todos.where((c) => !esVistaProtegida(c)).toList();
+
   @override
   void dispose() {
     _filtro.dispose();
@@ -695,11 +701,9 @@ class _DialogoElegirClientePlantillaState
     // diálogo de envío, no dentro de buscarClientes (que es
     // compartida). El diálogo muestra además el teléfono, así
     // que un protegido no debe llegar a esta lista.
-    final sinProtegidos =
-        widget.todos.where((c) => !esVistaProtegida(c)).toList();
     final visibles = q.isEmpty
-        ? sinProtegidos
-        : sinProtegidos
+        ? _sinProtegidos
+        : _sinProtegidos
             .where((c) =>
                 '${c['nombre'] ?? ''}'.toLowerCase().contains(q))
             .toList();
@@ -720,21 +724,22 @@ class _DialogoElegirClientePlantillaState
             ),
             const SizedBox(height: 8),
             Expanded(
-              child: ListView(
-                children: [
-                  for (final c in visibles)
-                    ListTile(
-                      dense: true,
-                      title: Text('${c['nombre'] ?? ''}'),
-                      // 1.32 (Yunque, Y-2): el subtítulo enseña
-                      // el teléfono EFECTIVO (al que saldrá el
-                      // mensaje), no el campo crudo — en los
-                      // migrados el crudo trae el carnet
-                      // (regla FB-01) y el selector mentía.
-                      subtitle: Text(telefonoEfectivoLocal(c)),
-                      onTap: () => Navigator.pop(context, c),
-                    ),
-                ],
+              child: ListView.builder(
+                itemCount: visibles.length,
+                itemBuilder: (_, i) {
+                  final c = visibles[i];
+                  return ListTile(
+                    dense: true,
+                    title: Text('${c['nombre'] ?? ''}'),
+                    // 1.32 (Yunque, Y-2): el subtítulo enseña
+                    // el teléfono EFECTIVO (al que saldrá el
+                    // mensaje), no el campo crudo — en los
+                    // migrados el crudo trae el carnet
+                    // (regla FB-01) y el selector mentía.
+                    subtitle: Text(telefonoEfectivoLocal(c)),
+                    onTap: () => Navigator.pop(context, c),
+                  );
+                },
               ),
             ),
           ],

@@ -166,21 +166,46 @@ class _GuiaScreenState extends State<GuiaScreen> {
       if (mounted) setState(() => _cargando = false);
       return;
     }
-    final pub = await _db.guiaPublicadas();
-    final bor = await _db.guiaBorradores();
-    final eq = await _db.guiaEquipos();
-    final act = await _db.opsRecientesBiblioteca();
-    final marcas = await _db.metasConPrefijo('guia_en_cola_');
+    // A10-03·k: las cinco lecturas locales son
+    // independientes — en paralelo, mismo orden de uso.
+    final lecturas = await Future.wait<Object?>([
+      _db.guiaPublicadas(),
+      _db.guiaBorradores(),
+      _db.guiaEquipos(),
+      _db.opsRecientesBiblioteca(),
+      _db.metasConPrefijo('guia_en_cola_'),
+    ]);
+    final pub = lecturas[0] as List<Map<String, dynamic>>;
+    final bor = lecturas[1] as List<Map<String, dynamic>>;
+    final eq = lecturas[2] as List<Map<String, dynamic>>;
+    final act = lecturas[3] as List<Map<String, dynamic>>;
+    final marcas = lecturas[4] as List<String>;
     // Panel Pieza 7: la marca se AUTOLIMPIA al cargar si el
     // borrador ya no existe o su op ya se resolvió (aplicada
     // o rechazada): sin esto quedaba pegada para siempre y
     // el lote excluía el slug eternamente.
+    // A10-03·k: la limpieza de marcas también va en
+    // paralelo (cada marca es independiente); el conjunto
+    // resultante es el mismo.
+    final slugsBorrador = {for (final b in bor) '${b['slug']}'};
+    final limpieza = await Future.wait<bool>([
+      for (final k in marcas)
+        if (k.isEmpty)
+          Future.value(false)
+        else if (slugsBorrador.contains(k.substring('guia_en_cola_'.length)))
+          _db.upsertBibliotecaEnCola(k.substring('guia_en_cola_'.length))
+        else
+          _db.setMeta(k, '').then((_) => false),
+    ]);
     final enCola = <String>{};
-    for (final k in marcas) {
+    for (var i = 0; i < marcas.length; i++) {
+      final k = marcas[i];
       if (k.isEmpty) continue;
       final slug = k.substring('guia_en_cola_'.length);
-      final existeBorrador = bor.any((b) => '${b['slug']}' == slug);
-      if (existeBorrador && await _db.upsertBibliotecaEnCola(slug)) {
+      if (!slugsBorrador.contains(slug)) {
+        continue; // su meta ya se limpió en el lote paralelo
+      }
+      if (limpieza[i]) {
         enCola.add(slug);
       } else {
         await _db.setMeta(k, '');
@@ -253,7 +278,10 @@ class _GuiaScreenState extends State<GuiaScreen> {
       // relectura; viejos → el alcance baja primero.
       corrio = await SyncEngine.instance.datosFrescos() ||
           await SyncEngine.instance.sincronizarScope('guia');
-    } catch (_) {}
+    } catch (e) {
+      // A10-23·k: el fallo de sync no se traga en silencio.
+      AppLog.error('ui', 'guia_sincronizar_fallo', d: '$e');
+    }
     await _cargar();
     if (!mounted) return;
     setState(() => _sincronizando = false);
@@ -694,34 +722,36 @@ class _GuiaScreenState extends State<GuiaScreen> {
     // 1.22 GY-02: subir al bucket público es solo del dueño.
     if (!AuthService().isOwner) return false;
     try {
-      final bytes = await _leerArchivo(local);
-      if (bytes == null) return false;
+      // A10-08·k: la foto sube en STREAMING desde el archivo
+      // (antes se cargaba entera en memoria con readAsBytes);
+      // misma URL, mismas cabeceras y mismos bytes.
+      final archivo = File(local);
       final token = AuthService().session?.accessToken ?? '';
-      final r = await http
-          .post(
-            Uri.parse('${AppConfig.supabaseUrl}/storage/v1/object/'
-                '${AppConfig.bucketGuia}/'
-                '${AppConfig.objetoImagenGuia(slug, revDestino)}'),
-            headers: {
-              'apikey': AppConfig.anonKey,
-              if (token.isNotEmpty) 'Authorization': 'Bearer $token',
-              'Content-Type': 'image/webp',
-              'x-upsert': 'true',
-            },
-            body: bytes,
-          )
-          .timeout(const Duration(seconds: 60));
+      final req = http.StreamedRequest(
+        'POST',
+        Uri.parse('${AppConfig.supabaseUrl}/storage/v1/object/'
+            '${AppConfig.bucketGuia}/'
+            '${AppConfig.objetoImagenGuia(slug, revDestino)}'),
+      );
+      req.headers['apikey'] = AppConfig.anonKey;
+      if (token.isNotEmpty) {
+        req.headers['Authorization'] = 'Bearer $token';
+      }
+      req.headers['Content-Type'] = 'image/webp';
+      req.headers['x-upsert'] = 'true';
+      req.contentLength = await archivo.length();
+      archivo.openRead().listen(
+        req.sink.add,
+        onError: req.sink.addError,
+        onDone: req.sink.close,
+      );
+      final r = await req.send().timeout(const Duration(seconds: 60));
+      await r.stream.drain<void>();
       return r.statusCode == 200 || r.statusCode == 201;
-    } catch (_) {
+    } catch (e) {
+      // A10-23·k: el fallo de subida queda en bitácora.
+      AppLog.error('ui', 'guia_subir_imagen_fallo', d: '$e');
       return false;
-    }
-  }
-
-  Future<List<int>?> _leerArchivo(String ruta) async {
-    try {
-      return await File(ruta).readAsBytes();
-    } catch (_) {
-      return null;
     }
   }
 

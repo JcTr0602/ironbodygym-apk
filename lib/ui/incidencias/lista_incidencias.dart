@@ -144,6 +144,7 @@ class _ListaIncidenciasScreenState extends State<ListaIncidenciasScreen> {
     if (mounted) {
       setState(() {
         _tipos = tiposRows.map((m) => TipoIncidencia.fromMap(m)).toList();
+        _tiposMapCache = null;
         _todas = incRows.map((m) => Incidencia.fromMap(m)).toList();
         _cargando = false;
       });
@@ -177,8 +178,11 @@ class _ListaIncidenciasScreenState extends State<ListaIncidenciasScreen> {
     }).toList();
   }
 
+  /// A10-07·n: el mapa de tipos se construye una vez por
+  /// carga (antes el getter lo rearmaba en cada fila).
+  Map<String, TipoIncidencia>? _tiposMapCache;
   Map<String, TipoIncidencia> get _tiposMap =>
-      {for (final t in _tipos) t.id: t};
+      _tiposMapCache ??= {for (final t in _tipos) t.id: t};
 
   @override
   Widget build(BuildContext context) {

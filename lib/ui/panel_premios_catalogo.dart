@@ -37,15 +37,8 @@ class PremiosCatalogoTab extends StatefulWidget {
 class _PremiosCatalogoTabState extends State<PremiosCatalogoTab> {
   /// G13-06: la guarda de dueño de ESTA pantalla (el hub
   /// y la Bandeja ya la tenían; Clientes y Catálogo no).
-  bool _esDueno() {
-    final f = widget.esDueno;
-    if (f != null) return f();
-    try {
-      return AuthService().isOwner;
-    } catch (_) {
-      return false;
-    }
-  }
+  bool _esDueno() =>
+      esDuenoPremios(widget.esDueno, () => AuthService().isOwner);
 
   bool _cargando = true;
   bool _falloCarga = false;
@@ -70,7 +63,7 @@ class _PremiosCatalogoTabState extends State<PremiosCatalogoTab> {
   Future<Map<String, dynamic>> _cargarReal() async {
     final res = await Supabase.instance.client
         .rpc('admin_premios_catalogo')
-        .timeout(const Duration(seconds: 12));
+        .timeout(kTimeoutRpcPremios);
     if (res is Map) return Map<String, dynamic>.from(res);
     return {};
   }
@@ -85,7 +78,7 @@ class _PremiosCatalogoTabState extends State<PremiosCatalogoTab> {
         'p_premio_dias': premioDias,
         'p_activo': activo,
       },
-    ).timeout(const Duration(seconds: 12));
+    ).timeout(kTimeoutRpcPremios);
     if (res is Map) return Map<String, dynamic>.from(res);
     return {};
   }

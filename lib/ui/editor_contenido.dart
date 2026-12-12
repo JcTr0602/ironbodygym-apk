@@ -127,3 +127,64 @@ class TarjetaImagenHeroeEditor extends StatelessWidget {
     );
   }
 }
+
+/// A10-13·j: el diálogo de «hay una versión más nueva» al
+/// ABRIR un editor de contenido (Guía y GymPedia comparten
+/// título, cuerpo y botones): true si el dueño elige
+/// cargar lo publicado; false si abre el borrador o cierra.
+Future<bool> preguntarCargarPublicadoAlAbrir(
+  BuildContext context, {
+  required int base,
+  required int rev,
+}) async {
+  final r = await showDialog<bool>(
+    context: context,
+    builder: (c) => AlertDialog(
+      title: const Text('Hay una versión más nueva'),
+      content: Text('Este borrador partió de la revisión $base '
+          'y lo publicado ya va por la $rev.\n\n'
+          'Puedes cargar lo publicado (el borrador viejo se '
+          'elimina) o abrir el borrador de todas formas.'),
+      actions: [
+        TextButton(
+            onPressed: () => Navigator.pop(c, false),
+            child: const Text('Abrir el borrador')),
+        FilledButton(
+            onPressed: () => Navigator.pop(c, true),
+            child: const Text('Cargar lo publicado')),
+      ],
+    ),
+  );
+  return r == true;
+}
+
+/// A10-13·j: el diálogo de obsolescencia al PUBLICAR un
+/// editor de contenido: devuelve la respuesta cruda del
+/// diálogo (true = recargar desde lo publicado); los
+/// efectos de la recarga quedan en cada editor.
+Future<bool?> preguntarRecargaAlPublicar(
+  BuildContext context, {
+  required String titulo,
+  required int base,
+  required int rev,
+}) {
+  return showDialog<bool>(
+    context: context,
+    builder: (c) => AlertDialog(
+      title: Text(titulo),
+      content: Text('La versión publicada ya va por la revisión $rev y tu '
+          'borrador partió de la $base. Si publicas ahora, '
+          'pisas esa versión más nueva.\n\n'
+          'Puedes recargar el borrador desde lo publicado (pierdes '
+          'tus cambios sin guardar) o cancelar.'),
+      actions: [
+        TextButton(
+            onPressed: () => Navigator.pop(c, false),
+            child: const Text('Cancelar')),
+        FilledButton(
+            onPressed: () => Navigator.pop(c, true),
+            child: const Text('Recargar desde lo publicado')),
+      ],
+    ),
+  );
+}

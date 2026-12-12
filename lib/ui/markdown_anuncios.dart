@@ -72,6 +72,10 @@ Widget imagenMarkdownAnuncio(Uri uri, String? titulo, String? alt) {
       constraints: const BoxConstraints(maxHeight: 220),
       child: Image.network(
         uri.toString(),
+        // A10-08·l: decodificación acotada al tope visible
+        // (220 dp de alto, ancho de pantalla) — antes la
+        // imagen de red se decodificaba a tamaño completo.
+        cacheWidth: 1080,
         // F2G-20 (125-12): el alt recibido se usa (semántica).
         semanticLabel: (alt != null && alt.trim().isNotEmpty)
             ? alt

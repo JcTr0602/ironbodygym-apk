@@ -12,9 +12,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
-import 'package:flutter_image_compress/flutter_image_compress.dart';
 import 'package:http/http.dart' as http;
-import 'package:image_picker/image_picker.dart';
 import 'package:uuid/uuid.dart';
 
 import '../app_log.dart';
@@ -43,6 +41,20 @@ class _GuiaEditorScreenState extends State<GuiaEditorScreen> {
   final _db = LocalDb.instance;
   final _titulo = TextEditingController();
   final _slug = TextEditingController();
+
+  /// A10-06·j: el título de la AppBar vive en su propio
+  /// ValueNotifier — teclear título/slug ya no reconstruye
+  /// el editor entero, solo la barra.
+  final ValueNotifier<String> _tituloBarra = ValueNotifier('Nueva ficha');
+
+  String _textoTituloBarra() => _titulo.text.trim().isNotEmpty
+      ? _titulo.text.trim()
+      : (_slug.text.isEmpty ? 'Nueva ficha' : 'Ficha');
+
+  void _refrescarTituloBarra() {
+    final t = _textoTituloBarra();
+    if (_tituloBarra.value != t) _tituloBarra.value = t;
+  }
   final _sinonimoNuevo = TextEditingController();
   final _muscPrinc = TextEditingController();
   final _muscSec = TextEditingController();
@@ -96,6 +108,8 @@ class _GuiaEditorScreenState extends State<GuiaEditorScreen> {
   @override
   void initState() {
     super.initState();
+    _titulo.addListener(_refrescarTituloBarra);
+    _slug.addListener(_refrescarTituloBarra);
     // Ronda 17 M3-H1: sin dueño no se inicializa el editor
     // (antes initState ya disparaba _cargarEquipos y _cargarDoc).
     if (!AuthService().isOwner) return;
@@ -150,25 +164,8 @@ class _GuiaEditorScreenState extends State<GuiaEditorScreen> {
     if (pub == null || !mounted) return;
     final rev = (pub['revision'] as num?)?.toInt() ?? 0;
     if (rev <= _baseRevision) return;
-    final usarPublicado = await showDialog<bool>(
-      context: context,
-      builder: (c) => AlertDialog(
-        title: const Text('Hay una versión más nueva'),
-        content: Text(
-            'Este borrador partió de la revisión $_baseRevision '
-            'y lo publicado ya va por la $rev.\n\n'
-            'Puedes cargar lo publicado (el borrador viejo se '
-            'elimina) o abrir el borrador de todas formas.'),
-        actions: [
-          TextButton(
-              onPressed: () => Navigator.pop(c, false),
-              child: const Text('Abrir el borrador')),
-          FilledButton(
-              onPressed: () => Navigator.pop(c, true),
-              child: const Text('Cargar lo publicado')),
-        ],
-      ),
-    );
+    final usarPublicado = await preguntarCargarPublicadoAlAbrir(
+        context, base: _baseRevision, rev: rev);
     if (usarPublicado != true || !mounted) return;
     final rutaVieja = _imagenLocal;
     setState(() {
@@ -393,26 +390,8 @@ class _GuiaEditorScreenState extends State<GuiaEditorScreen> {
     final rev = (actual['revision'] as num?)?.toInt() ?? 0;
     if (rev <= _baseRevision) return true;
     if (!mounted) return false;
-    final recargar = await showDialog<bool>(
-      context: context,
-      builder: (c) => AlertDialog(
-        title: const Text('La ficha cambió'),
-        content: Text(
-            'La versión publicada ya va por la revisión $rev y tu '
-            'borrador partió de la $_baseRevision. Si publicas ahora, '
-            'pisas esa versión más nueva.\n\n'
-            'Puedes recargar el borrador desde lo publicado (pierdes '
-            'tus cambios sin guardar) o cancelar.'),
-        actions: [
-          TextButton(
-              onPressed: () => Navigator.pop(c, false),
-              child: const Text('Cancelar')),
-          FilledButton(
-              onPressed: () => Navigator.pop(c, true),
-              child: const Text('Recargar desde lo publicado')),
-        ],
-      ),
-    );
+    final recargar = await preguntarRecargaAlPublicar(context,
+        titulo: 'La ficha cambió', base: _baseRevision, rev: rev);
     if (recargar == true && mounted) {
       final doc = await _db.guiaPublicada(_slug.text.trim());
       if (doc != null) {
@@ -616,7 +595,9 @@ class _GuiaEditorScreenState extends State<GuiaEditorScreen> {
         if (_tieneImagen && _imagenLocal.isNotEmpty)
           Padding(
             padding: const EdgeInsets.only(bottom: AppEspacio.sm),
-            child: Image.file(File(_imagenLocal),
+            child: Image(
+            image: providerFotoAcotada(FileImage(File(_imagenLocal)),
+                ancho: 1080),
             height: 120,
             width: double.infinity,
             fit: BoxFit.cover),
@@ -624,9 +605,12 @@ class _GuiaEditorScreenState extends State<GuiaEditorScreen> {
         else if (_tieneImagen && _publicadoExiste)
           Padding(
             padding: const EdgeInsets.only(bottom: AppEspacio.sm),
-            child: Image.network(
+            child: Image(
               // 1.23 (#9): URL versionada por imagen_rev.
-              AppConfig.urlImagenGuia(_slug.text.trim(), _imagenRev),
+              image: providerFotoAcotada(
+                  NetworkImage(
+                      AppConfig.urlImagenGuia(_slug.text.trim(), _imagenRev)),
+                  ancho: 1080),
               height: 120,
               errorBuilder: (_, __, ___) =>
                   const Text('Sin vista previa de la imagen.'),
@@ -728,26 +712,17 @@ class _GuiaEditorScreenState extends State<GuiaEditorScreen> {
     // (foto_elegir.dart) — try/catch con aviso visible,
     // recuperación con retrieveLostData y guarda
     // anti-doble-toque. Era un pickImage pelado.
-    final img = await elegirFotoSegura(
-      context,
-      origen: ImageSource.gallery,
-      maxWidth: 1024,
-      maxHeight: 1024,
-    );
-    if (img == null || !mounted) return;
+    // A10-15·j: elegir + comprimir, compartido con
+    // GymPedia (elegirYComprimirFotoContenido).
+    final eleccion = await elegirYComprimirFotoContenido(context);
+    if (eleccion.cancelada || !mounted) return;
+    final bytes = eleccion.bytes;
+    if (bytes == null) {
+      _aviso('No se pudo procesar la imagen.');
+      return;
+    }
     setState(() => _ocupado = true);
     try {
-      final bytes = await FlutterImageCompress.compressWithFile(
-        img.path,
-        minWidth: 1024,
-        minHeight: 1024,
-        quality: 82,
-        format: CompressFormat.webp,
-      );
-      if (bytes == null) {
-        _aviso('No se pudo procesar la imagen.');
-        return;
-      }
       final rutaVieja = _imagenLocal;
       final ruta = await _db.guiaGuardarImagenLocal(slug, bytes);
       if (rutaVieja.isNotEmpty && rutaVieja != ruta) {
@@ -842,11 +817,10 @@ class _GuiaEditorScreenState extends State<GuiaEditorScreen> {
       padding: const EdgeInsets.only(bottom: AppEspacio.md),
       child: TextField(
         controller: c,
-        // F2C-10 (1.48): el título de la AppBar se
-        // refresca al escribir el título de la ficha.
-        onChanged: identical(c, _titulo)
-            ? (_) => setState(() {})
-            : null,
+        // F2C-10 (1.48): el título de la AppBar se refresca
+        // al escribir el título de la ficha — desde la
+        // 1.49 (A10-06·j) por el listener de _tituloBarra,
+        // sin setState sobre todo el editor.
         maxLines: maxLines,
         keyboardType: tipo,
         decoration: InputDecoration(
@@ -969,13 +943,15 @@ class _GuiaEditorScreenState extends State<GuiaEditorScreen> {
     final slugBloqueado =
         _publicadoExiste || _baseRevision > 0 || _borradorGuardado;
     return Scaffold(
-      appBar: appBarIron(
-        context,
-        // SL-10 G13-8: el título de la ficha que se
-        // corrige, no su slug técnico.
-        _titulo.text.trim().isNotEmpty
-            ? _titulo.text.trim()
-            : (_slug.text.isEmpty ? 'Nueva ficha' : 'Ficha'),
+      // SL-10 G13-8: el título de la ficha que se corrige,
+      // no su slug técnico — ahora tras ValueListenableBuilder
+      // (A10-06·j) para no reconstruir el cuerpo por tecla.
+      appBar: PreferredSize(
+        preferredSize: const Size.fromHeight(kToolbarHeight),
+        child: ValueListenableBuilder<String>(
+          valueListenable: _tituloBarra,
+          builder: (ctx, titulo, _) => appBarIron(ctx, titulo),
+        ),
       ),
       body: ListView(
         padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
@@ -993,7 +969,8 @@ class _GuiaEditorScreenState extends State<GuiaEditorScreen> {
                     : 'Se genera desde el título: minúsculas y guiones.',
                 border: const OutlineInputBorder(),
               ),
-              onChanged: (_) => setState(() {}),
+              // A10-06·j: sin onChanged — el listener de
+              // _slug alimenta _tituloBarra.
             ),
             const SizedBox(height: 12),
             // G13-08: el fallo de lectura de equipos se dice
@@ -1142,7 +1119,9 @@ class _GuiaEditorScreenState extends State<GuiaEditorScreen> {
             if (_tieneImagen && _imagenLocal.isNotEmpty)
               Padding(
                 padding: const EdgeInsets.only(bottom: AppEspacio.sm),
-                child: Image.file(File(_imagenLocal),
+                child: Image(
+                    image: providerFotoAcotada(
+                        FileImage(File(_imagenLocal)), ancho: 1080),
                     height: 160,
                     width: double.infinity,
                     fit: BoxFit.cover),
@@ -1150,13 +1129,15 @@ class _GuiaEditorScreenState extends State<GuiaEditorScreen> {
             else if (_tieneImagen && _publicadoExiste)
               Padding(
                 padding: const EdgeInsets.only(bottom: AppEspacio.sm),
-                child: Image.network(
+                child: Image(
                   // Argón P2#14 pedía reventar la caché tras
                   // republicar: con el nombre versionado por
                   // imagen_rev (1.23 #9) cada revisión es un
                   // objeto distinto y la caché se invalida sola.
-                  AppConfig.urlImagenGuia(
-                      _slug.text.trim(), _imagenRev),
+                  image: providerFotoAcotada(
+                      NetworkImage(AppConfig.urlImagenGuia(
+                          _slug.text.trim(), _imagenRev)),
+                      ancho: 1080),
                   height: 160,
                   errorBuilder: (_, __, ___) =>
                       const Text('Sin vista previa de la imagen.'),
@@ -1254,6 +1235,7 @@ class _GuiaEditorScreenState extends State<GuiaEditorScreen> {
 
   @override
   void dispose() {
+    _tituloBarra.dispose();
     _titulo.dispose();
     _slug.dispose();
     _sinonimoNuevo.dispose();

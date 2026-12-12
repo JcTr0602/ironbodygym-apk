@@ -39,6 +39,10 @@ class _BandejaScreenState extends State<BandejaScreen>
   bool _guardandoPermiso = false;
   List<Map<String, dynamic>> _solicitudes = [];
   List<Map<String, dynamic>> _borradores = [];
+
+  /// A10-07·i: primer título de borrador por solicitud,
+  /// derivado de _borradores en cada carga.
+  Map<String, String> _tituloBorradorPorSolicitud = {};
   List<Map<String, dynamic>> _entrenadores = [];
   Map<String, String> _clientes = {};
   Map<String, String> _nombresTid = {};
@@ -124,18 +128,36 @@ class _BandejaScreenState extends State<BandejaScreen>
       return;
     }
     try {
-      final solicitudes = await solicitudesBandeja();
-      final borradores = await borradoresBandeja();
-      final entrenadores =
-          _esDueno ? await entrenadoresBandeja() : const <Map<String, dynamic>>[];
+      // A10-05·i: las cuatro lecturas son independientes —
+      // van en paralelo y se aplican en el mismo orden.
+      final lecturas = await Future.wait<Object?>([
+        solicitudesBandeja(),
+        borradoresBandeja(),
+        _esDueno
+            ? entrenadoresBandeja()
+            : Future.value(const <Map<String, dynamic>>[]),
+        mapaNombresBandeja(),
+      ]);
+      final solicitudes = lecturas[0] as List<Map<String, dynamic>>;
+      final borradores = lecturas[1] as List<Map<String, dynamic>>;
+      final entrenadores = lecturas[2] as List<Map<String, dynamic>>;
       // Argón Gmail-15 #3: los nombres de autores se resuelven
       // para TODOS los que ven la bandeja, no solo para el dueño
       // (antes, un entrenador veía «Entrenador <id>» en borradores
       // de su compañero porque _entrenadores quedaba vacío).
-      final nombresTid = await mapaNombresBandeja();
+      final nombresTid = lecturas[3] as Map<String, String>;
       final clientes = <String, String>{};
       try {
-        for (final c in await _db.allMirror('clientes')) {
+        // A10-04·i: solo se resuelven los nombres de los
+        // clientes citados por las solicitudes cargadas —
+        // lectura por ids (mirrorPorIds), no todo el espejo.
+        final idsClientes = <int>{
+          for (final sol in solicitudes)
+            if ((sol['cliente_id'] as num?)?.toInt() != null)
+              (sol['cliente_id'] as num).toInt(),
+        };
+        for (final c
+            in await _db.mirrorPorIds('clientes', idsClientes.toList())) {
           // 1.39 (G11-14): un no-dueño NO recibe el nombre de
           // un cliente protegido en este mapa (antes se
           // construía con TODO el espejo y la solicitud de un
@@ -152,6 +174,15 @@ class _BandejaScreenState extends State<BandejaScreen>
         _acceso = true;
         _solicitudes = solicitudes;
         _borradores = borradores;
+        // Primer borrador por solicitud (putIfAbsent =
+        // el break de la búsqueda lineal de antes).
+        _tituloBorradorPorSolicitud = {};
+        for (final b in borradores) {
+          final sid = '${b['solicitud_id'] ?? ''}';
+          if (sid.isEmpty) continue;
+          _tituloBorradorPorSolicitud.putIfAbsent(
+              sid, () => '${b['titulo'] ?? ''}');
+        }
         _entrenadores = entrenadores;
         _clientes = clientes;
         _nombresTid = nombresTid;
@@ -241,26 +272,60 @@ class _BandejaScreenState extends State<BandejaScreen>
         'Se descartará al sincronizar.');
   }
 
-  /// Dueño: abre el editor pre-llenado con el tema; al publicar, la
-  /// op lleva solicitud_id y el servidor cierra la solicitud.
-  Future<void> _escribirArticulo(Map<String, dynamic> s) async {
+  /// A10-12·i: abrir el editor GymPedia (cargar publicados,
+  /// construir la ruta y empujarla) en un solo sitio; lo
+  /// usan «escribir artículo» y «abrir borrador en editor».
+  /// Devuelve lo que devuelva el editor (true si publicó).
+  Future<bool?> _abrirEditorGympedia({
+    required Map<String, dynamic> borrador,
+    String? solicitudId,
+  }) async {
     final publicados = await _db.gympediaPublicados();
     final slugs = {for (final p in publicados) '${p['id']}'};
-    if (!mounted) return;
-    await Navigator.push<void>(
+    if (!mounted) return null;
+    return Navigator.push<bool>(
       context,
       RutaIron(
         builder: (_) => GympediaEditorScreen(
-          borrador: {
-            'slug': slugBandeja('${s['tema'] ?? ''}'),
-            'titulo': '${s['tema'] ?? ''}',
-          },
-          solicitudId: '${s['id']}',
+          borrador: borrador,
+          solicitudId: solicitudId,
           slugsPublicados: slugs,
         ),
       ),
     );
+  }
+
+  /// Dueño: abre el editor pre-llenado con el tema; al publicar, la
+  /// op lleva solicitud_id y el servidor cierra la solicitud.
+  Future<void> _escribirArticulo(Map<String, dynamic> s) async {
+    await _abrirEditorGympedia(
+      borrador: {
+        'slug': slugBandeja('${s['tema'] ?? ''}'),
+        'titulo': '${s['tema'] ?? ''}',
+      },
+      solicitudId: '${s['id']}',
+    );
     await _cargar();
+  }
+
+  /// A10-18·i: la invocación del diálogo de borrador, en
+  /// un solo sitio (crear y editar comparten widget,
+  /// controladores y disposición).
+  Future<({String titulo, String texto})?> _pedirBorrador({
+    required String tituloDialogo,
+    required String tituloInicial,
+    String? textoInicial,
+    required String etiquetaTexto,
+  }) {
+    return showDialog<({String titulo, String texto})>(
+      context: context,
+      builder: (_) => _DialogoBorradorBandeja(
+        tituloDialogo: tituloDialogo,
+        tituloInicial: tituloInicial,
+        textoInicial: textoInicial ?? '',
+        etiquetaTexto: etiquetaTexto,
+      ),
+    );
   }
 
   /// Entrenador con permiso: borrador compartido en texto (el dueño
@@ -271,13 +336,10 @@ class _BandejaScreenState extends State<BandejaScreen>
     // (_DialogoBorradorBandeja); antes se disponían nada más
     // resolver el showDialog, con la animación de salida aún
     // reconstruyendo los campos (defecto D-B1-08).
-    final r = await showDialog<({String titulo, String texto})>(
-      context: context,
-      builder: (_) => _DialogoBorradorBandeja(
-        tituloDialogo: 'Borrador compartido',
-        tituloInicial: '${s['tema'] ?? ''}',
-        etiquetaTexto: 'Texto (opcional)',
-      ),
+    final r = await _pedirBorrador(
+      tituloDialogo: 'Borrador compartido',
+      tituloInicial: '${s['tema'] ?? ''}',
+      etiquetaTexto: 'Texto (opcional)',
     );
     if (r == null) return;
     final titulo = r.titulo;
@@ -327,14 +389,11 @@ class _BandejaScreenState extends State<BandejaScreen>
   Future<void> _editarBorrador(Map<String, dynamic> b) async {
     // 1.29 (Oleada 4, barrido): mismo StatefulWidget dueño
     // que _crearBorrador (_DialogoBorradorBandeja).
-    final r = await showDialog<({String titulo, String texto})>(
-      context: context,
-      builder: (_) => _DialogoBorradorBandeja(
-        tituloDialogo: 'Editar borrador',
-        tituloInicial: '${b['titulo'] ?? ''}',
-        textoInicial: '${b['texto'] ?? ''}',
-        etiquetaTexto: 'Texto',
-      ),
+    final r = await _pedirBorrador(
+      tituloDialogo: 'Editar borrador',
+      tituloInicial: '${b['titulo'] ?? ''}',
+      textoInicial: '${b['texto'] ?? ''}',
+      etiquetaTexto: 'Texto',
     );
     if (r == null) return;
     final titulo = r.titulo;
@@ -375,24 +434,15 @@ class _BandejaScreenState extends State<BandejaScreen>
   }
 
   Future<void> _abrirBorradorEnEditor(Map<String, dynamic> b) async {
-    final publicados = await _db.gympediaPublicados();
-    final slugs = {for (final p in publicados) '${p['id']}'};
-    if (!mounted) return;
-    final publicado = await Navigator.push<bool>(
-      context,
-      RutaIron(
-        builder: (_) => GympediaEditorScreen(
-          borrador: {
-            'slug': '${b['id']}',
-            'titulo': '${b['titulo'] ?? ''}',
-            'explicacion_md': '${b['texto'] ?? ''}',
-          },
-          solicitudId: '${b['solicitud_id'] ?? ''}'.isNotEmpty
-              ? '${b['solicitud_id']}'
-              : null,
-          slugsPublicados: slugs,
-        ),
-      ),
+    final publicado = await _abrirEditorGympedia(
+      borrador: {
+        'slug': '${b['id']}',
+        'titulo': '${b['titulo'] ?? ''}',
+        'explicacion_md': '${b['texto'] ?? ''}',
+      },
+      solicitudId: '${b['solicitud_id'] ?? ''}'.isNotEmpty
+          ? '${b['solicitud_id']}'
+          : null,
     );
     // Argón Gmail-15 #1 (2ª parte): al publicar desde un borrador
     // compartido, el borrador ya cumplió su función y quedaba vivo
@@ -433,13 +483,10 @@ class _BandejaScreenState extends State<BandejaScreen>
     final pendiente = estado == kBandejaPendiente;
     // Argón Gmail-15 Q7.2: si ya hay un borrador para esta
     // solicitud, se avisa para no redactar dos veces lo mismo.
-    String? tituloBorrador;
-    for (final b in _borradores) {
-      if ('${b['solicitud_id'] ?? ''}' == '${s['id']}') {
-        tituloBorrador = '${b['titulo'] ?? ''}';
-        break;
-      }
-    }
+    // A10-07·i: la correspondencia solicitud→borrador se
+    // resuelve sobre el mapa construido al cargar (primer
+    // borrador por solicitud, como hacía el break).
+    final tituloBorrador = _tituloBorradorPorSolicitud['${s['id']}'];
     // Argón Gmail-15 #2: la publicación optimista (op en cola)
     // llega aquí con estado 'publicada' y 'pendiente': true.
     final publicacionEnCola =
@@ -512,16 +559,17 @@ class _BandejaScreenState extends State<BandejaScreen>
               ? 'Aún no se publicó ningún artículo desde la bandeja.'
               : 'Ninguna solicitud descartada.');
     }
+    // A10-03·i: construcción perezosa (antes ListView con
+    // todos los hijos construidos de golpe).
     return RefrescoIron(
       onRefresh: _actualizarBandeja,
-      child: ListView(
+      child: ListView.builder(
         padding: const EdgeInsets.all(AppEspacio.lg),
-        children: [
-          for (final s in lista) ...[
-            _tarjetaSolicitud(s, estado),
-            const SizedBox(height: 8),
-          ],
-        ],
+        itemCount: lista.length,
+        itemBuilder: (_, i) => Padding(
+          padding: const EdgeInsets.only(bottom: 8),
+          child: _tarjetaSolicitud(lista[i], estado),
+        ),
       ),
     );
   }
@@ -531,79 +579,81 @@ class _BandejaScreenState extends State<BandejaScreen>
       return _vacio('Sin borradores compartidos.\nCrea uno desde una '
           'solicitud pendiente.');
     }
+    // A10-03·i: construcción perezosa con la tarjeta
+    // extraída a _tarjetaBorrador.
     return RefrescoIron(
       onRefresh: _actualizarBandeja,
-      child: ListView(
+      child: ListView.builder(
         padding: const EdgeInsets.all(AppEspacio.lg),
+        itemCount: _borradores.length,
+        itemBuilder: (_, i) => Padding(
+          padding: const EdgeInsets.only(bottom: 8),
+          child: _tarjetaBorrador(_borradores[i]),
+        ),
+      ),
+    );
+  }
+
+  Widget _tarjetaBorrador(Map<String, dynamic> b) {
+    return Tarjeta(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-        for (final b in _borradores) ...[
-          Tarjeta(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    Expanded(
-                      child: Text('${b['titulo'] ?? ''}',
-                          style: AppTexto.subtitulo),
-                    ),
-                    if (b['pendiente'] == true)
-                      const Chip(label: Text('Por subir')),
-                  ],
+          Row(
+            children: [
+              Expanded(
+                child: Text('${b['titulo'] ?? ''}', style: AppTexto.subtitulo),
+              ),
+              if (b['pendiente'] == true) const Chip(label: Text('Por subir')),
+            ],
+          ),
+          const SizedBox(height: 4),
+          Text(
+            '${_nombreAutor(b['autor_telegram_id'])} · '
+            '${_fecha('${b['actualizado_en'] ?? ''}')}'
+            '${'${b['solicitud_id'] ?? ''}'.isNotEmpty ? ' · De una solicitud' : ''}',
+            style: AppTexto.metadato.copyWith(color: AppColores.textoSecundario(context)),
+          ),
+          if ('${b['texto'] ?? ''}'.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            Text('${b['texto']}', maxLines: 3, overflow: TextOverflow.ellipsis),
+          ],
+          const SizedBox(height: 8),
+          Row(
+            children: [
+              // Argón Gmail-15 #1 (1ª parte): el dueño también
+              // edita y elimina borradores (antes solo veía
+              // «Abrir en editor» y no podía limpiar basura
+              // de los entrenadores). El servidor conserva el
+              // autor original cuando edita el dueño.
+              if (_esDueno) ...[
+                FilledButton(
+                  onPressed: () => _abrirBorradorEnEditor(b),
+                  child: const Text('Abrir en editor'),
                 ),
-                const SizedBox(height: 4),
-                Text(
-                  '${_nombreAutor(b['autor_telegram_id'])} · '
-                  '${_fecha('${b['actualizado_en'] ?? ''}')}'
-                  '${'${b['solicitud_id'] ?? ''}'.isNotEmpty ? ' · De una solicitud' : ''}',
-                  style: AppTexto.metadato.copyWith(color: AppColores.textoSecundario(context)),
+                const SizedBox(width: 8),
+                TextButton(
+                  onPressed: () => _editarBorrador(b),
+                  child: const Text('Editar'),
                 ),
-                if ('${b['texto'] ?? ''}'.isNotEmpty) ...[
-                  const SizedBox(height: 8),
-                  Text('${b['texto']}',
-                      maxLines: 3, overflow: TextOverflow.ellipsis),
-                ],
-                const SizedBox(height: 8),
-                Row(
-                  children: [
-                    // Argón Gmail-15 #1 (1ª parte): el dueño también
-                    // edita y elimina borradores (antes solo veía
-                    // «Abrir en editor» y no podía limpiar basura
-                    // de los entrenadores). El servidor conserva el
-                    // autor original cuando edita el dueño.
-                    if (_esDueno) ...[
-                      FilledButton(
-                        onPressed: () => _abrirBorradorEnEditor(b),
-                        child: const Text('Abrir en editor'),
-                      ),
-                      const SizedBox(width: 8),
-                      TextButton(
-                        onPressed: () => _editarBorrador(b),
-                        child: const Text('Editar'),
-                      ),
-                      const SizedBox(width: 8),
-                      TextButton(
-                        onPressed: () => _eliminarBorrador(b),
-                        child: const Text('Eliminar'),
-                      ),
-                    ] else if ('${b['autor_telegram_id']}' == '$_miTid') ...[
-                      TextButton(
-                        onPressed: () => _editarBorrador(b),
-                        child: const Text('Editar'),
-                      ),
-                      const SizedBox(width: 8),
-                      TextButton(
-                        onPressed: () => _eliminarBorrador(b),
-                        child: const Text('Eliminar'),
-                      ),
-                    ],
-                  ],
+                const SizedBox(width: 8),
+                TextButton(
+                  onPressed: () => _eliminarBorrador(b),
+                  child: const Text('Eliminar'),
+                ),
+              ] else if ('${b['autor_telegram_id']}' == '$_miTid') ...[
+                TextButton(
+                  onPressed: () => _editarBorrador(b),
+                  child: const Text('Editar'),
+                ),
+                const SizedBox(width: 8),
+                TextButton(
+                  onPressed: () => _eliminarBorrador(b),
+                  child: const Text('Eliminar'),
                 ),
               ],
-            ),
+            ],
           ),
-          const SizedBox(height: 8),
-        ],
         ],
       ),
     );
@@ -613,61 +663,68 @@ class _BandejaScreenState extends State<BandejaScreen>
     if (_entrenadores.isEmpty) {
       return _vacio('Sin entrenadores registrados en la app.');
     }
+    // A10-03·i: construcción perezosa; el índice 0 es la
+    // nota de cabecera y el resto, un entrenador por ítem.
     return RefrescoIron(
       onRefresh: _actualizarBandeja,
-      child: ListView(
+      child: ListView.builder(
         padding: const EdgeInsets.all(AppEspacio.lg),
+        itemCount: _entrenadores.length + 1,
+        itemBuilder: (_, i) {
+          if (i == 0) {
+            return const Padding(
+              padding: EdgeInsets.only(bottom: AppEspacio.md),
+              child: Text('Con permiso, el entrenador ve la bandeja, '
+                  'descarta solicitudes y crea borradores. Publicar '
+                  'sigue siendo solo tuyo.'),
+            );
+          }
+          return Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: _tarjetaPermiso(_entrenadores[i - 1]),
+          );
+        },
+      ),
+    );
+  }
+
+  Widget _tarjetaPermiso(Map<String, dynamic> e) {
+    return Tarjeta(
+      child: Row(
         children: [
-        const Padding(
-          padding: EdgeInsets.only(bottom: AppEspacio.md),
-          child: Text('Con permiso, el entrenador ve la bandeja, '
-              'descarta solicitudes y crea borradores. Publicar '
-              'sigue siendo solo tuyo.'),
-        ),
-        for (final e in _entrenadores) ...[
-          Tarjeta(
-            child: Row(
-              children: [
-                Expanded(
-                  child: Text('${e['nombre']}', style: AppTexto.subtitulo),
-                ),
-                Switch(
-                  value: e['permiso'] == true,
-                  // Argón Gmail-15 Q7.3: el onChanged es async y
-                  // cada toque encolaba una op antes de que
-                  // terminara _cargar. Doble toque = cola sucia.
-                  onChanged: (_cargando || _guardandoPermiso)
-                      ? null
-                      : (v) async {
-                          final tid =
-                              int.tryParse('${e['telegram_id']}');
-                          if (tid == null) return;
-                          setState(() => _guardandoPermiso = true);
-                          try {
-                            // G-A-51: por _mutar — antes el
-                            // try/finally NO tenía catch y un
-                            // fallo del encolado rebotaba en
-                            // silencio. _mutar avisa del error,
-                            // confirma el éxito y recarga.
-                            await _mutar(
-                              () => cambiarPermisoBandeja(tid, v),
-                              v
-                                  ? 'Permiso otorgado. Se aplicará al sincronizar.'
-                                  : 'Permiso revocado. Se aplicará al sincronizar.',
-                            );
-                          } finally {
-                            if (mounted) {
-                              setState(
-                                  () => _guardandoPermiso = false);
-                            }
-                          }
-                        },
-                ),
-              ],
-            ),
+          Expanded(
+            child: Text('${e['nombre']}', style: AppTexto.subtitulo),
           ),
-          const SizedBox(height: 8),
-        ],
+          Switch(
+            value: e['permiso'] == true,
+            // Argón Gmail-15 Q7.3: el onChanged es async y
+            // cada toque encolaba una op antes de que
+            // terminara _cargar. Doble toque = cola sucia.
+            onChanged: (_cargando || _guardandoPermiso)
+                ? null
+                : (v) async {
+                    final tid = int.tryParse('${e['telegram_id']}');
+                    if (tid == null) return;
+                    setState(() => _guardandoPermiso = true);
+                    try {
+                      // G-A-51: por _mutar — antes el
+                      // try/finally NO tenía catch y un
+                      // fallo del encolado rebotaba en
+                      // silencio. _mutar avisa del error,
+                      // confirma el éxito y recarga.
+                      await _mutar(
+                        () => cambiarPermisoBandeja(tid, v),
+                        v
+                            ? 'Permiso otorgado. Se aplicará al sincronizar.'
+                            : 'Permiso revocado. Se aplicará al sincronizar.',
+                      );
+                    } finally {
+                      if (mounted) {
+                        setState(() => _guardandoPermiso = false);
+                      }
+                    }
+                  },
+          ),
         ],
       ),
     );
@@ -707,15 +764,15 @@ class _BandejaScreenState extends State<BandejaScreen>
                   ? _vacio('No se pudo leer la bandeja.\n'
                       'Toca Actualizar para reintentar.')
                   : TabBarView(
-                  controller: _tab,
-                  children: [
-                    _listaSolicitudes(kBandejaPendiente),
-                    _listaSolicitudes(kBandejaPublicada),
-                    _listaSolicitudes(kBandejaDescartada),
-                    _listaBorradores(),
-                    if (_esDueno) _listaPermisos(),
-                  ],
-                ),
+                      controller: _tab,
+                      children: [
+                        _listaSolicitudes(kBandejaPendiente),
+                        _listaSolicitudes(kBandejaPublicada),
+                        _listaSolicitudes(kBandejaDescartada),
+                        _listaBorradores(),
+                        if (_esDueno) _listaPermisos(),
+                      ],
+                    ),
     );
   }
 }
@@ -743,8 +800,7 @@ class _DialogoBorradorBandeja extends StatefulWidget {
       _DialogoBorradorBandejaState();
 }
 
-class _DialogoBorradorBandejaState
-    extends State<_DialogoBorradorBandeja> {
+class _DialogoBorradorBandejaState extends State<_DialogoBorradorBandeja> {
   late final TextEditingController _tituloCtrl;
   late final TextEditingController _textoCtrl;
 
@@ -772,14 +828,12 @@ class _DialogoBorradorBandejaState
           children: [
             TextField(
                 controller: _tituloCtrl,
-                decoration:
-                    const InputDecoration(labelText: 'Título')),
+                decoration: const InputDecoration(labelText: 'Título')),
             const SizedBox(height: 8),
             TextField(
                 controller: _textoCtrl,
                 maxLines: 5,
-                decoration:
-                    InputDecoration(labelText: widget.etiquetaTexto)),
+                decoration: InputDecoration(labelText: widget.etiquetaTexto)),
           ],
         ),
       ),

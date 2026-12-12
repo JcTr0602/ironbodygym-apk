@@ -438,6 +438,20 @@ class _BandejaPorDecidirState extends State<BandejaPorDecidir> {
   // en los cambios.
   bool _contenidoReportado = false;
 
+  /// A10-16·o: la disciplina de reporte a Home —si el
+  /// valor cambió, se guarda y se avisa en el siguiente
+  /// frame— en un solo helper para los tres canales
+  /// (contenido, conteo y conteo de acción).
+  void _reportarSiCambio<T>(
+      T valor, T ultimo, void Function(T) guardar,
+      void Function(T)? reporte) {
+    if (reporte == null || valor == ultimo) return;
+    guardar(valor);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) reporte(valor);
+    });
+  }
+
   // E3-G: último total reportado al contenedor
   // (alCambiarConteo), con la misma disciplina.
   int _conteoReportado = 0;
@@ -659,7 +673,6 @@ class _BandejaPorDecidirState extends State<BandejaPorDecidir> {
       required String titulo,
       required int? valor,
       bool deFoto = false,
-      bool localOk = true,
       required VoidCallback onTap,
     }) {
       // 1.34 Campo 2 (B-2, regla de Jc 2026-11-14): una
@@ -911,14 +924,12 @@ class _BandejaPorDecidirState extends State<BandejaPorDecidir> {
             titulo: 'Reportes App Plus por confirmar',
             valor: vPlus.valor,
             deFoto: vPlus.deFoto,
-            localOk: false,
             onTap: () => widget.onIr(const ReportesPlusScreen()),
           ),
           fila(
             icono: Icons.ac_unit_rounded,
             titulo: 'Congelaciones por decidir',
             valor: _congelacionesOk ? _congelaciones : null,
-            localOk: _congelacionesOk,
             onTap: () => widget.onIr(const CongelacionesScreen()),
           ),
           if (!_congelacionesOk)
@@ -931,7 +942,6 @@ class _BandejaPorDecidirState extends State<BandejaPorDecidir> {
             titulo: 'Vales de premio por aprobar',
             valor: vVales.valor,
             deFoto: vVales.deFoto,
-            localOk: false,
             onTap: () => widget.onIr(const PremiosHubScreen()),
           ),
           // 1.48 (F3B-36): la fila de catálogo vive ahora
@@ -945,7 +955,6 @@ class _BandejaPorDecidirState extends State<BandejaPorDecidir> {
             titulo: 'Reportes de Comunidad',
             valor: vCom.valor,
             deFoto: vCom.deFoto,
-            localOk: false,
             onTap: () => widget.onIr(const ComunidadPanelScreen()),
           ),
     ];
@@ -956,7 +965,6 @@ class _BandejaPorDecidirState extends State<BandejaPorDecidir> {
             icono: Icons.inventory_2_rounded,
             titulo: 'Alertas de catálogo (stock o precio)',
             valor: _catalogoOk ? _alertasCatalogo : null,
-            localOk: _catalogoOk,
             onTap: () => widget.onIr(const SuplementosScreen()),
           ),
           if (!_catalogoOk)
@@ -1053,36 +1061,21 @@ class _BandejaPorDecidirState extends State<BandejaPorDecidir> {
         !_catalogoOk ||
         widget.incidenciasSinVerificar ||
         algunaSinVerificar;
-    final reporte = widget.alCambiarContenido;
-    if (reporte != null && hayContenido != _contenidoReportado) {
-      _contenidoReportado = hayContenido;
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) reporte(hayContenido);
-      });
-    }
+    _reportarSiCambio(hayContenido, _contenidoReportado,
+        (v) => _contenidoReportado = v, widget.alCambiarContenido);
     // E3-G: el total viaja al contenedor con la misma
     // disciplina post-frame que el «hay contenido».
-    final reporteConteo = widget.alCambiarConteo;
-    if (reporteConteo != null && totalPd != _conteoReportado) {
-      _conteoReportado = totalPd;
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) reporteConteo(totalPd);
-      });
-    }
+    _reportarSiCambio(totalPd, _conteoReportado,
+        (v) => _conteoReportado = v, widget.alCambiarConteo);
     // 1.41 (pieza 6): el total de ACCIÓN viaja por su
     // propio canal, con la misma disciplina: totalPd
     // sin las alertas de catálogo (que solo suman si
     // su lectura fue buena, como en locales).
     final conteoAccion =
         totalPd - (_catalogoOk ? _alertasCatalogo : 0);
-    final reporteAccion = widget.alCambiarConteoAccion;
-    if (reporteAccion != null &&
-        conteoAccion != _conteoAccionReportado) {
-      _conteoAccionReportado = conteoAccion;
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) reporteAccion(conteoAccion);
-      });
-    }
+    _reportarSiCambio(conteoAccion, _conteoAccionReportado,
+        (v) => _conteoAccionReportado = v,
+        widget.alCambiarConteoAccion);
     if (widget.embebida) {
       return hayContenido
           ? Column(

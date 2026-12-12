@@ -189,6 +189,20 @@ Future<void> abrirFuncionLupa(BuildContext context, String id,
     salto();
   }
 
+  // A10-18·o: el resolvedor delega por familias.
+  _destinoLupaNegocio(id, ir, irPilar) ||
+      _destinoLupaClientes(id, ir, irPilar) ||
+      _destinoLupaSistema(id, ir, irPilar,
+          context: context, cerrarActual: cerrarActual);
+  return navegacion;
+}
+
+/// A10-18·o: familia Negocio del resolvedor de la Lupa
+/// (el switch gigante se partió por familias; ningún
+/// destino ni el orden de casos cambian, e `ir`/`irPilar`
+/// siguen siendo los únicos mecanismos de salto).
+bool _destinoLupaNegocio(String id, void Function(Widget) ir,
+    void Function(VoidCallback) irPilar) {
   switch (id) {
     case 'centro_control':
       ir(const CentroControlScreen());
@@ -220,6 +234,19 @@ Future<void> abrirFuncionLupa(BuildContext context, String id,
       ir(const AdelantosListaScreen());
     case 'solicitudes_adelanto':
       ir(const SolicitudesAdelantoScreen());
+    default:
+      return false;
+  }
+  return true;
+}
+
+/// A10-18·o: familia Clientes del resolvedor de la Lupa
+/// (el switch gigante se partió por familias; ningún
+/// destino ni el orden de casos cambian, e `ir`/`irPilar`
+/// siguen siendo los únicos mecanismos de salto).
+bool _destinoLupaClientes(String id, void Function(Widget) ir,
+    void Function(VoidCallback) irPilar) {
+  switch (id) {
     case 'congelaciones':
       ir(const CongelacionesScreen());
     case 'usuarios':
@@ -254,6 +281,20 @@ Future<void> abrirFuncionLupa(BuildContext context, String id,
       ir(const PublicadorScreen(segmentoInicial: 1));
     case 'recordatorios':
       ir(const RecordatoriosScreen());
+    default:
+      return false;
+  }
+  return true;
+}
+
+/// A10-18·o: familia Sistema del resolvedor de la Lupa
+/// (el switch gigante se partió por familias; ningún
+/// destino ni el orden de casos cambian, e `ir`/`irPilar`
+/// siguen siendo los únicos mecanismos de salto).
+bool _destinoLupaSistema(String id, void Function(Widget) ir,
+    void Function(VoidCallback) irPilar,
+    {required BuildContext context, required bool cerrarActual}) {
+  switch (id) {
     case 'info_publica':
       ir(const InfoPublicaScreen());
     case 'entrenadores_apk':
@@ -363,9 +404,12 @@ Future<void> abrirFuncionLupa(BuildContext context, String id,
       irPilar(() => MarcoNav.irANegocio('reglas'));
     case 'bajada':
       ir(const BajadaCompletaScreen());
+    default:
+      return false;
   }
-  return navegacion;
+  return true;
 }
+
 
 /// La pantalla de la lupa: campo arriba, recientes con el
 /// campo vacío y resultados (Clientes · Herramientas) al
@@ -384,6 +428,33 @@ class _LupaUniversalScreenState extends State<LupaUniversalScreen> {
   List<Map<String, dynamic>> _clientes = const [];
   List<String> _recientes = const [];
   String _consulta = '';
+
+  /// A10-03·o: los resultados de la búsqueda se calculan
+  /// una vez por (consulta, lista de clientes, rol); antes
+  /// cada build re-normalizaba todo el espejo por tecla.
+  String? _cacheConsulta;
+  List<Map<String, dynamic>>? _cacheBase;
+  bool? _cacheEsDueno;
+  List<Map<String, dynamic>> _cacheClientesRes = const [];
+  List<FuncionPanel> _cacheFuncionesRes = const [];
+
+  ({List<Map<String, dynamic>> clientes, List<FuncionPanel> funciones})
+      _resultados(bool esDueno) {
+    if (_cacheConsulta != _consulta ||
+        !identical(_cacheBase, _clientes) ||
+        _cacheEsDueno != esDueno) {
+      _cacheConsulta = _consulta;
+      _cacheBase = _clientes;
+      _cacheEsDueno = esDueno;
+      final buscando = _consulta.trim().isNotEmpty;
+      _cacheClientesRes =
+          buscando ? buscarClientesPanel(_consulta, _clientes) : const [];
+      _cacheFuncionesRes = (buscando && esDueno)
+          ? buscarFuncionesPanel(_consulta)
+          : const <FuncionPanel>[];
+    }
+    return (clientes: _cacheClientesRes, funciones: _cacheFuncionesRes);
+  }
   // 1.36 H-B2 (136-572): la primera carga del espejo se
   // distingue del vacío: hasta que termina, hay indicador.
   bool _cargando = true;
@@ -541,11 +612,9 @@ class _LupaUniversalScreenState extends State<LupaUniversalScreen> {
   Widget build(BuildContext context) {
     final esDueno = _auth.isOwner;
     final buscando = _consulta.trim().isNotEmpty;
-    final clientesRes =
-        buscando ? buscarClientesPanel(_consulta, _clientes) : const [];
-    final funcionesRes = (buscando && esDueno)
-        ? buscarFuncionesPanel(_consulta)
-        : const <FuncionPanel>[];
+    final res = _resultados(esDueno);
+    final clientesRes = res.clientes;
+    final funcionesRes = res.funciones;
     return Scaffold(
       // 1.35 (UI-05): la cabecera de la casa, no un AppBar
       // crudo.
@@ -589,51 +658,8 @@ class _LupaUniversalScreenState extends State<LupaUniversalScreen> {
                           onReintentar: _cargar)
                       : !buscando
                       ? _recientesVista()
-                      : ListView(
-                    key: const ValueKey('lupa-resultados'),
-                    children: [
-                      if (clientesRes.isNotEmpty) ...[
-                        // 1.39 (GC-01): variante pagina — esta
-                        // lista no aporta margen horizontal y
-                        // la variante sección (horizontal 0)
-                        // dejaba el rótulo pegado al borde
-                        // (x=0) mientras el buscador y las
-                        // filas viven a 16.
-                        const EncabezadoSeccion(
-                            titulo: 'CLIENTES',
-                            variante: VarianteEncabezado.pagina),
-                        for (final c in clientesRes) _filaCliente(c),
-                      ],
-                      if (funcionesRes.isNotEmpty) ...[
-                        const EncabezadoSeccion(
-                            titulo: 'HERRAMIENTAS',
-                            variante: VarianteEncabezado.pagina),
-                        for (final f in funcionesRes)
-                          ListTile(
-                            leading: Icon(f.icono),
-                            title: Text(f.titulo),
-                            subtitle:
-                                f.detalle == null ? null : Text(f.detalle!),
-                            onTap: () => _abrirFuncion(f),
-                          ),
-                      ],
-                      if (clientesRes.isEmpty && funcionesRes.isEmpty)
-                        // F2G-19 (125-05): el vacío dice la causa
-                        // real, no culpa siempre a la sync.
-                        EstadoVacio(
-                          icono: Icons.search_off_rounded,
-                          titulo: 'Sin resultados para esa búsqueda',
-                          subtitulo: _errorCarga
-                              ? 'Los datos de clientes no se '
-                                  'pudieron leer en este teléfono; '
-                                  'las herramientas sí se pueden '
-                                  'buscar.'
-                              : 'Ningún cliente'
-                                  '${esDueno ? ' ni herramienta' : ''} '
-                                  'coincide con lo que escribiste.',
-                        ),
-                    ],
-                  ),
+                      : _listaResultados(clientesRes, funcionesRes,
+                          esDueno: esDueno),
             ),
           ),
         ],
@@ -641,18 +667,80 @@ class _LupaUniversalScreenState extends State<LupaUniversalScreen> {
     );
   }
 
+  /// A10-04·o: la lista de resultados es perezosa
+  /// (ListView.builder sobre descriptores); antes se
+  /// construían todas las filas en cada build.
+  Widget _listaResultados(
+    List<Map<String, dynamic>> clientesRes,
+    List<FuncionPanel> funcionesRes, {
+    required bool esDueno,
+  }) {
+    final items = <Object>[
+      if (clientesRes.isNotEmpty) 'h:CLIENTES',
+      ...clientesRes,
+      if (funcionesRes.isNotEmpty) 'h:HERRAMIENTAS',
+      ...funcionesRes,
+      if (clientesRes.isEmpty && funcionesRes.isEmpty) 'vacio',
+    ];
+    return ListView.builder(
+      key: const ValueKey('lupa-resultados'),
+      itemCount: items.length,
+      itemBuilder: (context, i) {
+        final it = items[i];
+        if (it is String) {
+          if (it == 'vacio') {
+            // F2G-19 (125-05): el vacío dice la causa
+            // real, no culpa siempre a la sync.
+            return EstadoVacio(
+              icono: Icons.search_off_rounded,
+              titulo: 'Sin resultados para esa búsqueda',
+              subtitulo: _errorCarga
+                  ? 'Los datos de clientes no se '
+                      'pudieron leer en este teléfono; '
+                      'las herramientas sí se pueden '
+                      'buscar.'
+                  : 'Ningún cliente'
+                      '${esDueno ? ' ni herramienta' : ''} '
+                      'coincide con lo que escribiste.',
+            );
+          }
+          // 1.39 (GC-01): variante pagina — esta lista no
+          // aporta margen horizontal y la variante sección
+          // (horizontal 0) dejaba el rótulo pegado al borde.
+          return EncabezadoSeccion(
+              titulo: it.substring(2),
+              variante: VarianteEncabezado.pagina);
+        }
+        if (it is Map<String, dynamic>) return _filaCliente(it);
+        final f = it as FuncionPanel;
+        return ListTile(
+          leading: Icon(f.icono),
+          title: Text(f.titulo),
+          subtitle: f.detalle == null ? null : Text(f.detalle!),
+          onTap: () => _abrirFuncion(f),
+        );
+      },
+    );
+  }
+
+  /// A10-15·o: el vacío de recientes, en un solo sitio
+  /// (antes el mismo bloque se repetía tras el filtrado).
+  Widget _vacioRecientes() {
+    // 136-577: vacío centrado de la casa (antes un párrafo
+    // suelto en la esquina).
+    return EstadoVacio(
+      key: const ValueKey('lupa-recientes'),
+      icono: Icons.history_rounded,
+      titulo: 'Sin recientes todavía',
+      subtitulo: 'Escribe un nombre (en cualquier orden, sin '
+          'tildes) o los últimos 4 dígitos de un teléfono'
+          '${_auth.isOwner ? ' o el nombre de una herramienta.' : '.'}',
+    );
+  }
+
   Widget _recientesVista() {
     if (_recientes.isEmpty) {
-      // 136-577: vacío centrado de la casa (antes un párrafo
-      // suelto en la esquina).
-      return EstadoVacio(
-        key: const ValueKey('lupa-recientes'),
-        icono: Icons.history_rounded,
-        titulo: 'Sin recientes todavía',
-        subtitulo: 'Escribe un nombre (en cualquier orden, sin '
-            'tildes) o los últimos 4 dígitos de un teléfono'
-            '${_auth.isOwner ? ' o el nombre de una herramienta.' : '.'}',
-      );
+      return _vacioRecientes();
     }
     // C-2: los recientes de funciones pasan por la puerta de
     // rol (recientesFuncionesLupa); los de cliente, por la
@@ -673,14 +761,7 @@ class _LupaUniversalScreenState extends State<LupaUniversalScreen> {
     // ids caducos); si todo se filtró, el vacío honesto.
     final hayClientesVisibles = recientesClientesVisibles.isNotEmpty;
     if (!hayClientesVisibles && funciones.isEmpty) {
-      return EstadoVacio(
-        key: const ValueKey('lupa-recientes'),
-        icono: Icons.history_rounded,
-        titulo: 'Sin recientes todavía',
-        subtitulo: 'Escribe un nombre (en cualquier orden, sin '
-            'tildes) o los últimos 4 dígitos de un teléfono'
-            '${_auth.isOwner ? ' o el nombre de una herramienta.' : '.'}',
-      );
+      return _vacioRecientes();
     }
     return ListView(
       key: const ValueKey('lupa-recientes'),
@@ -697,24 +778,27 @@ class _LupaUniversalScreenState extends State<LupaUniversalScreen> {
         for (final r in _recientes) ...[
           if (recientesClientesVisibles.contains(r))
             // 136-581: borrado individual por fila.
-            FilaCliente(
-              cliente: porId[r.substring(8)]!,
-              compacta: true,
-              desambiguar:
-                  !esVistaProtegida(porId[r.substring(8)]!,
-                      esDueno: _auth.isOwner),
-              trailing: IconButton(
-                // F2G-13 (125-09): área de toque de 48 dp aunque
-                // el glifo siga en 18.
-                constraints:
-                    const BoxConstraints(minWidth: 48, minHeight: 48),
-                icon: const Icon(Icons.close_rounded, size: 18),
-                tooltip: 'Quitar de recientes',
-                onPressed: () => _borrarReciente(r),
-              ),
-              onTap: () => _abrirCliente(
-                  (porId[r.substring(8)]!['id'] as num).toInt()),
-            ),
+            // A10-15·o: el cliente se resuelve una vez.
+            Builder(builder: (context) {
+              final cli = porId[r.substring(8)]!;
+              return FilaCliente(
+                cliente: cli,
+                compacta: true,
+                desambiguar:
+                    !esVistaProtegida(cli, esDueno: _auth.isOwner),
+                trailing: IconButton(
+                  // F2G-13 (125-09): área de toque de 48 dp aunque
+                  // el glifo siga en 18.
+                  constraints:
+                      const BoxConstraints(minWidth: 48, minHeight: 48),
+                  icon: const Icon(Icons.close_rounded, size: 18),
+                  tooltip: 'Quitar de recientes',
+                  onPressed: () => _borrarReciente(r),
+                ),
+                onTap: () =>
+                    _abrirCliente((cli['id'] as num).toInt()),
+              );
+            }),
           if (!r.startsWith('cliente:'))
             for (final f in funciones)
               if (f.id == r)

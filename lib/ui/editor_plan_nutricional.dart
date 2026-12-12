@@ -357,6 +357,27 @@ class EditorPlanNutricional extends StatefulWidget {
       _EditorPlanNutricionalState();
 }
 
+/// A10-15·k: la resolución del objetivo al cargar, en un
+/// solo sitio (antes copiada en las cuatro ramas de
+/// _cargar: sin/con plan × invitado/cliente). Regla
+/// G146-02 (S-06): sin plan, la solicitud precarga el campo
+/// y la base queda vacía; con plan, la base es el objetivo
+/// guardado y la solicitud MANDA sobre él si difiere.
+/// Devuelve (campo a pintar, base cargada, vino de la
+/// solicitud).
+({String campo, String base, bool desdeSolicitud}) resolverObjetivoCarga({
+  required String objetivoPlan,
+  required String? objetivoSolicitud,
+}) {
+  final objSol = objetivoSolicitud?.trim() ?? '';
+  final desde = objSol.isNotEmpty && objSol != objetivoPlan;
+  return (
+    campo: desde ? objSol : objetivoPlan,
+    base: objetivoPlan,
+    desdeSolicitud: desde,
+  );
+}
+
 class _EditorPlanNutricionalState
     extends State<EditorPlanNutricional> {
   final _ctrl = TextEditingController();
@@ -503,6 +524,12 @@ class _EditorPlanNutricionalState
       _cargando = true;
       _falloCarga = false;
     });
+    // A10-07·k: la lectura del borrador IA arranca YA, en
+    // paralelo a la RPC del plan, envuelta en un futuro que
+    // captura (valor, error) sin lanzar; se recoge solo
+    // tras interpretar el plan y se descarta si este falló
+    // (las puertas de _activarBorradorSiListo no cambian).
+    final futuroBorrador = _leerBorradorCapturado();
     try {
       if (widget.esInvitado) {
         // A3: la carga va por la RPC de staff
@@ -528,13 +555,13 @@ class _EditorPlanNutricionalState
             setState(() {
               _ctrl.text = '';
               _contenidoCargado = '';
-              _ctrlObjetivo.text = '';
-              _objetivoCargado = '';
-              // 1.46 · G146-02 (S-06): el objetivo de la
-              // solicitud precarga también el plan nuevo.
-              final objSol = widget.objetivoSolicitud?.trim() ?? '';
-              if (objSol.isNotEmpty) {
-                _ctrlObjetivo.text = objSol;
+              // A10-15·k: resolución del objetivo compartida.
+              final objRes = resolverObjetivoCarga(
+                  objetivoPlan: '',
+                  objetivoSolicitud: widget.objetivoSolicitud);
+              _ctrlObjetivo.text = objRes.campo;
+              _objetivoCargado = objRes.base;
+              if (objRes.desdeSolicitud) {
                 _objetivoDesdeSolicitud = true;
               }
               _pintarMacros(const MacrosPlan());
@@ -549,16 +576,14 @@ class _EditorPlanNutricionalState
             setState(() {
               _ctrl.text = contenido;
               _contenidoCargado = contenido;
-              _ctrlObjetivo.text = objetivo;
-              _objetivoCargado = objetivo;
-              // 1.46 · G146-02 (S-06): en un AJUSTE, el
-              // objetivo que trae la solicitud MANDA sobre
-              // el guardado — antes solo precargaba si el
-              // campo estaba vacío y el cambio se perdía
-              // en silencio.
-              final objSol = widget.objetivoSolicitud?.trim() ?? '';
-              if (objSol.isNotEmpty && objSol != objetivo) {
-                _ctrlObjetivo.text = objSol;
+              // A10-15·k: resolución del objetivo compartida
+              // (G146-02: en un ajuste, la solicitud manda).
+              final objRes = resolverObjetivoCarga(
+                  objetivoPlan: objetivo,
+                  objetivoSolicitud: widget.objetivoSolicitud);
+              _ctrlObjetivo.text = objRes.campo;
+              _objetivoCargado = objRes.base;
+              if (objRes.desdeSolicitud) {
                 _objetivoDesdeSolicitud = true;
               }
               _pintarMacros(macros);
@@ -566,7 +591,7 @@ class _EditorPlanNutricionalState
               _actualizadoEn = actualizadoEn;
             });
         }
-        await _activarBorradorSiListo();
+        await _activarBorradorSiListo(preleido: futuroBorrador);
         if (!mounted) return;
         // 1.46 · G146-05 (S-08): la carga solo termina
         // DESPUÉS de leer el borrador — antes el editor
@@ -604,13 +629,13 @@ class _EditorPlanNutricionalState
           setState(() {
             _ctrl.text = '';
             _contenidoCargado = '';
-            _ctrlObjetivo.text = '';
-            _objetivoCargado = '';
-            // 1.46 · G146-02 (S-06): el objetivo de la
-            // solicitud precarga también el plan nuevo.
-            final objSol = widget.objetivoSolicitud?.trim() ?? '';
-            if (objSol.isNotEmpty) {
-              _ctrlObjetivo.text = objSol;
+            // A10-15·k: resolución del objetivo compartida.
+            final objRes = resolverObjetivoCarga(
+                objetivoPlan: '',
+                objetivoSolicitud: widget.objetivoSolicitud);
+            _ctrlObjetivo.text = objRes.campo;
+            _objetivoCargado = objRes.base;
+            if (objRes.desdeSolicitud) {
               _objetivoDesdeSolicitud = true;
             }
             _pintarMacros(const MacrosPlan());
@@ -633,11 +658,14 @@ class _EditorPlanNutricionalState
             // se PINTA por fin (la RPC lo devolvía y el
             // editor lo tiraba) — y en un ajuste, el de la
             // solicitud manda sobre el guardado.
-            _ctrlObjetivo.text = objetivo;
-            _objetivoCargado = objetivo;
-            final objSol = widget.objetivoSolicitud?.trim() ?? '';
-            if (objSol.isNotEmpty && objSol != objetivo) {
-              _ctrlObjetivo.text = objSol;
+            // A10-15·k: resolución del objetivo compartida
+            // (G146-02: en un ajuste, la solicitud manda).
+            final objRes = resolverObjetivoCarga(
+                objetivoPlan: objetivo,
+                objetivoSolicitud: widget.objetivoSolicitud);
+            _ctrlObjetivo.text = objRes.campo;
+            _objetivoCargado = objRes.base;
+            if (objRes.desdeSolicitud) {
               _objetivoDesdeSolicitud = true;
             }
             _pintarMacros(macros);
@@ -649,7 +677,7 @@ class _EditorPlanNutricionalState
             _actualizadoEn = actualizadoEn;
           });
       }
-      await _activarBorradorSiListo();
+      await _activarBorradorSiListo(preleido: futuroBorrador);
       if (!mounted) return;
       // 1.46 · G146-05 (S-08): la carga solo termina
       // DESPUÉS de leer el borrador (ver la vía invitado).
@@ -682,7 +710,28 @@ class _EditorPlanNutricionalState
   /// lectura buena del borrador, este método no hace
   /// nada y el editor es el de siempre — jamás un
   /// formulario vacío editable sobre un plan existente.
-  Future<void> _activarBorradorSiListo() async {
+  /// A10-07·k: la lectura estricta del borrador IA como
+  /// futuro que NUNCA lanza: devuelve (borrador, error).
+  /// Sin solicitud o con el editor bloqueado, resuelve a
+  /// (null, null) sin tocar la red.
+  Future<({BorradorPlanIa? borrador, Object? error})>
+      _leerBorradorCapturado() async {
+    final sid = widget.solicitudId;
+    if (sid == null || _bloqueadoConvertido) {
+      return (borrador: null, error: null);
+    }
+    try {
+      final b = await PlanesSolicitudesService()
+          .planIaObtenerEstricto(sid);
+      return (borrador: b, error: null);
+    } catch (e) {
+      return (borrador: null, error: e);
+    }
+  }
+
+  Future<void> _activarBorradorSiListo({
+    Future<({BorradorPlanIa? borrador, Object? error})>? preleido,
+  }) async {
     final sid = widget.solicitudId;
     if (sid == null || _falloCarga || _bloqueadoConvertido) {
       return;
@@ -692,16 +741,14 @@ class _EditorPlanNutricionalState
     // con su reintento — antes el servicio tragaba el
     // error, devolvía null y el editor se abría como si
     // no hubiera borrador, en silencio.
-    final BorradorPlanIa? b;
-    try {
-      b = await PlanesSolicitudesService()
-          .planIaObtenerEstricto(sid);
-    } catch (e) {
+    final lectura = await (preleido ?? _leerBorradorCapturado());
+    if (lectura.error != null) {
       AppLog.error('plan_nutricional', 'plan_ia_obtener_fallo',
-          d: '$e');
+          d: '${lectura.error}');
       if (mounted) setState(() => _falloLecturaBorrador = true);
       return;
     }
+    final b = lectura.borrador;
     if (!mounted) return;
     if (_falloLecturaBorrador) {
       setState(() => _falloLecturaBorrador = false);

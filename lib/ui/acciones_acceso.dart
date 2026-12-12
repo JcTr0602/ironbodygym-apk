@@ -260,6 +260,33 @@ Future<void> accionSimpleAcceso(
       ),
     );
 
+/// A10-09·i: el patrón RPC de acceso en un solo sitio —
+/// invalidar la caché ANTES de la RPC (nº39), señal de
+/// «procesando» pegada a la llamada, timeout de escritura
+/// de 12 s (Bloque 4) y, ante fallo, ocultar la señal y
+/// avisar del error. Devuelve (ok, respuesta): con
+/// ok=false el llamador se detiene sin más efectos; el
+/// resto del flujo de éxito (alTerminar, ocultar la señal
+/// y el aviso propio) queda en cada acción, en su orden.
+Future<({bool ok, dynamic res})> _rpcAcceso(
+  BuildContext ctx,
+  String rpc, {
+  required Map<String, dynamic> params,
+}) async {
+  AccesoAppCache.instance.invalidar();
+  _snackProcesando(ctx);
+  try {
+    final res = await Supabase.instance.client
+        .rpc(rpc, params: params)
+        .timeout(const Duration(seconds: 12));
+    return (ok: true, res: res);
+  } catch (e) {
+    if (ctx.mounted) _ocultarProcesando(ctx);
+    _snackError(ctx, e);
+    return (ok: false, res: null);
+  }
+}
+
 Future<void> _accionSimpleAccesoInterna(
   BuildContext ctx, {
   required int clienteId,
@@ -285,26 +312,16 @@ Future<void> _accionSimpleAccesoInterna(
     // con la confirmación abierta, no ejecutar la RPC.
     if (!ctx.mounted) return;
   }
-  // 1.39 (corr139-g6 nº39 · G6-04 pata a): toda mutación de
-  // acceso invalida la caché ANTES de su RPC (el alTerminar
-  // recarga y no puede aplicar la foto previa a la mutación).
-  AccesoAppCache.instance.invalidar();
-  // 1.39 (nº44): la señal va pegada a la RPC, tras confirmar.
-  _snackProcesando(ctx);
-  try {
-    await Supabase.instance.client
-        .rpc(rpc, params: {'p_cliente_id': clienteId})
-        // 1.24 Bloque 4: toda RPC de escritura con timeout (12 s).
-        .timeout(const Duration(seconds: 12));
-    if (!ctx.mounted) return;
-    await alTerminar();
-    if (!ctx.mounted) return;
-    _ocultarProcesando(ctx);
-    _snackExito(ctx, mensajeOk);
-  } catch (e) {
-    if (ctx.mounted) _ocultarProcesando(ctx);
-    _snackError(ctx, e);
-  }
+  // 1.39 (nº39/nº44): invalidar antes de la RPC y la señal
+  // pegada a la llamada van dentro de _rpcAcceso.
+  final r = await _rpcAcceso(ctx, rpc,
+      params: {'p_cliente_id': clienteId});
+  if (!r.ok) return;
+  if (!ctx.mounted) return;
+  await alTerminar();
+  if (!ctx.mounted) return;
+  _ocultarProcesando(ctx);
+  _snackExito(ctx, mensajeOk);
 }
 
 /// Resetear PIN (también es "reenviar credenciales": PIN nuevo + modal
@@ -405,34 +422,31 @@ Future<void> _resetearPinAccesoInterna(
   // la RPC invalidaría el PIN viejo sin poder mostrar el nuevo.
   if (!ctx.mounted) return;
   // 1.39 (nº39): invalidar antes de la RPC, como en el resto
-  // de mutaciones de acceso.
-  AccesoAppCache.instance.invalidar();
-  _snackProcesando(ctx);
+  // de mutaciones de acceso — dentro de _rpcAcceso.
+  final r = await _rpcAcceso(ctx, 'resetear_pin_cliente',
+      params: {'p_cliente_id': clienteId});
+  if (!r.ok) return;
+  final Map<String, dynamic> data;
+  final String pin;
   try {
-    final res = await Supabase.instance.client
-        .rpc(
-          'resetear_pin_cliente',
-          params: {'p_cliente_id': clienteId},
-        )
-        // 1.24 Bloque 4: timeout de escritura (12 s).
-        .timeout(const Duration(seconds: 12));
-    final data = Map<String, dynamic>.from(res as Map);
-    final pin = '${data['pin_temporal'] ?? ''}';
+    data = Map<String, dynamic>.from(r.res as Map);
+    pin = '${data['pin_temporal'] ?? ''}';
     if (pin.isEmpty) throw 'El servidor no devolvió el PIN';
-    if (!ctx.mounted) return;
-    await alTerminar();
-    if (!ctx.mounted) return;
-    _ocultarProcesando(ctx);
-    mostrarModalPin(
-      ctx,
-      pin,
-      '${data['telefono'] ?? telefono}',
-      '${data['nombre'] ?? nombre}',
-    );
   } catch (e) {
     if (ctx.mounted) _ocultarProcesando(ctx);
     _snackError(ctx, e);
+    return;
   }
+  if (!ctx.mounted) return;
+  await alTerminar();
+  if (!ctx.mounted) return;
+  _ocultarProcesando(ctx);
+  mostrarModalPin(
+    ctx,
+    pin,
+    '${data['telefono'] ?? telefono}',
+    '${data['nombre'] ?? nombre}',
+  );
 }
 
 /// Bloquear el acceso con motivo y duración (diálogo de la ficha).
@@ -471,41 +485,29 @@ Future<void> _bloquearAccesoInterna(
   final dias = datos.dias;
   final motivo =
       datos.motivo.trim().isEmpty ? null : datos.motivo.trim();
-  // 1.39 (nº39): invalidar antes de la RPC.
-  AccesoAppCache.instance.invalidar();
-  _snackProcesando(ctx);
-  try {
-    await Supabase.instance.client
-        .rpc(
-          'bloquear_acceso_cliente',
-          params: {
-            'p_cliente_id': clienteId,
-            // 1.28 (M4-A5/R1M4-B16): la duración es de
-            // CALENDARIO (misma hora, N días después), no
-            // 24 h × N sobre el reloj: cruzando el cambio de
-            // hora, «1 día» duraba 23 o 25 horas reales.
-            'p_hasta': dias < 0
-                ? null
-                : isoHabana(sumarDiasCalendario(ahoraHabana(), dias)),
-            'p_motivo': motivo,
-          },
-        )
-        // 1.24 Bloque 4: timeout de escritura (12 s).
-        .timeout(const Duration(seconds: 12));
-    if (!ctx.mounted) return;
-    await alTerminar();
-    if (!ctx.mounted) return;
-    _ocultarProcesando(ctx);
-    // 1.48 (F2D-31 · 083-11): el éxito nombra a la persona.
-    _snackExito(
-        ctx,
-        nombre == null
-            ? 'Acceso bloqueado.'
-            : 'Acceso de $nombre bloqueado.');
-  } catch (e) {
-    if (ctx.mounted) _ocultarProcesando(ctx);
-    _snackError(ctx, e);
-  }
+  // 1.39 (nº39): invalidar antes de la RPC — _rpcAcceso.
+  final r = await _rpcAcceso(ctx, 'bloquear_acceso_cliente', params: {
+    'p_cliente_id': clienteId,
+    // 1.28 (M4-A5/R1M4-B16): la duración es de CALENDARIO
+    // (misma hora, N días después), no 24 h × N sobre el
+    // reloj: cruzando el cambio de hora, «1 día» duraba 23
+    // o 25 horas reales.
+    'p_hasta': dias < 0
+        ? null
+        : isoHabana(sumarDiasCalendario(ahoraHabana(), dias)),
+    'p_motivo': motivo,
+  });
+  if (!r.ok) return;
+  if (!ctx.mounted) return;
+  await alTerminar();
+  if (!ctx.mounted) return;
+  _ocultarProcesando(ctx);
+  // 1.48 (F2D-31 · 083-11): el éxito nombra a la persona.
+  _snackExito(
+      ctx,
+      nombre == null
+          ? 'Acceso bloqueado.'
+          : 'Acceso de $nombre bloqueado.');
 }
 
 /// Cambiar el teléfono de entrada a la app (no el de la ficha del
@@ -564,33 +566,21 @@ Future<void> _cambiarTelefonoAccesoInterna(
         significado: SignificadoChip.alerta);
     return;
   }
-  // 1.39 (nº39): invalidar antes de la RPC.
-  AccesoAppCache.instance.invalidar();
-  _snackProcesando(ctx);
-  try {
-    await Supabase.instance.client
-        .rpc(
-          'cambiar_telefono_acceso',
-          params: {
-            'p_cliente_id': clienteId,
-            'p_telefono': nuevoTelefono,
-          },
-        )
-        // 1.24 Bloque 4: timeout de escritura (12 s).
-        .timeout(const Duration(seconds: 12));
-    if (!ctx.mounted) return;
-    await alTerminar();
-    if (!ctx.mounted) return;
-    _ocultarProcesando(ctx);
-    _snackExito(
-        ctx,
-        nombre == null
-            ? 'Teléfono actualizado.'
-            : 'Teléfono de acceso de $nombre actualizado.');
-  } catch (e) {
-    if (ctx.mounted) _ocultarProcesando(ctx);
-    _snackError(ctx, e);
-  }
+  // 1.39 (nº39): invalidar antes de la RPC — _rpcAcceso.
+  final r = await _rpcAcceso(ctx, 'cambiar_telefono_acceso', params: {
+    'p_cliente_id': clienteId,
+    'p_telefono': nuevoTelefono,
+  });
+  if (!r.ok) return;
+  if (!ctx.mounted) return;
+  await alTerminar();
+  if (!ctx.mounted) return;
+  _ocultarProcesando(ctx);
+  _snackExito(
+      ctx,
+      nombre == null
+          ? 'Teléfono actualizado.'
+          : 'Teléfono de acceso de $nombre actualizado.');
 }
 
 /// 1.28 (M4-B1): puerta de entrada al menú de acceso desde

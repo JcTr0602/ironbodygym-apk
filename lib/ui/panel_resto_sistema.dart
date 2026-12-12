@@ -21,6 +21,7 @@
 library;
 
 import 'dart:convert';
+import 'auditoria.dart' show clienteIdDePayload, payloadDeOp;
 
 import 'package:flutter/material.dart';
 
@@ -269,24 +270,29 @@ class _ErroresSyncPanelScreenState extends State<ErroresSyncPanelScreen> {
   }
 
   /// F5-22: cliente_id del payload de una op (si lo trae).
-  int? _clienteIdDeOp(Map<String, dynamic> op) {
-    try {
-      final p = jsonDecode('${op['payload'] ?? ''}');
-      if (p is Map) {
-        final v = p['cliente_id'];
-        if (v is num) return v.toInt();
-        if (v is String) return int.tryParse(v);
-      }
-    } catch (_) {}
-    return null;
-  }
+  /// A10-14·n: la extracción vive en el extractor común.
+  int? _clienteIdDeOp(Map<String, dynamic> op) =>
+      clienteIdDePayload(payloadDeOp(op));
 
   /// F5-22: línea de contexto de una op con error — fecha y
   /// antigüedad, cliente afectado y estado en lenguaje llano
   /// (antes la fila era solo tipo + error + «estado: error»
   /// crudo: con dos errores del mismo tipo no había forma de
   /// saber cuál era cuál ni cuánto llevaba atascado).
+  /// A10-06·n: el contexto de cada op se calcula una vez
+  /// por fila cargada (antes cada repintado re-parseaba la
+  /// fecha y re-decodificaba el payload).
+  final _contextoOpCache = Expando<String>('contextoOp');
+
   String _contextoOp(Map<String, dynamic> op) {
+    final cache = _contextoOpCache[op];
+    if (cache != null) return cache;
+    final r = _contextoOpSinCache(op);
+    _contextoOpCache[op] = r;
+    return r;
+  }
+
+  String _contextoOpSinCache(Map<String, dynamic> op) {
     final partes = <String>[];
     final creada = '${op['creada_ts'] ?? ''}';
     final f = DateTime.tryParse(creada);

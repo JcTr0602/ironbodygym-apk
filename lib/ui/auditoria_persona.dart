@@ -219,6 +219,28 @@ class _AuditoriaPersonaScreenState extends State<AuditoriaPersonaScreen> {
   /// misma regla de ampliación por unión que el río — si la
   /// ventana crece, solo se re-lee pagos por la unión; si se
   /// estrecha, no se toca nada.
+  /// A10-17·n: la unión de ventanas (si la pedida cabe en
+  /// la cubierta, null; si no, la unión a leer), en un solo
+  /// sitio: la base y el río comparten la misma regla.
+  ({String desde, String hasta})? _unionVentana(
+      String desdeIso, String hastaIso,
+      String? cubiertoDesde, String? cubiertoHasta) {
+    final cubierto = cubiertoDesde != null &&
+        desdeIso.compareTo(cubiertoDesde) >= 0 &&
+        hastaIso.compareTo(cubiertoHasta!) <= 0;
+    if (cubierto) return null;
+    return (
+      desde: (cubiertoDesde == null ||
+              desdeIso.compareTo(cubiertoDesde) < 0)
+          ? desdeIso
+          : cubiertoDesde,
+      hasta: (cubiertoHasta == null ||
+              hastaIso.compareTo(cubiertoHasta) > 0)
+          ? hastaIso
+          : cubiertoHasta,
+    );
+  }
+
   Future<void> _asegurarBase(String desdeIso, String hastaIso) async {
     final db = LocalDb.instance;
     if (!_baseLista) {
@@ -238,18 +260,11 @@ class _AuditoriaPersonaScreenState extends State<AuditoriaPersonaScreen> {
       _ventasServBase = espejos[4];
       _baseLista = true;
     }
-    final cubierto = _pagosDesdeIso != null &&
-        desdeIso.compareTo(_pagosDesdeIso!) >= 0 &&
-        hastaIso.compareTo(_pagosHastaIso!) <= 0;
-    if (cubierto) return;
-    final nuevoDesde = (_pagosDesdeIso == null ||
-            desdeIso.compareTo(_pagosDesdeIso!) < 0)
-        ? desdeIso
-        : _pagosDesdeIso!;
-    final nuevoHasta = (_pagosHastaIso == null ||
-            hastaIso.compareTo(_pagosHastaIso!) > 0)
-        ? hastaIso
-        : _pagosHastaIso!;
+    final union =
+        _unionVentana(desdeIso, hastaIso, _pagosDesdeIso, _pagosHastaIso);
+    if (union == null) return;
+    final nuevoDesde = union.desde;
+    final nuevoHasta = union.hasta;
     // La ventana de LECTURA se ensancha ±1 día: mirrorPorFecha
     // filtra fino por día de negocio (Habana) y la auditoría
     // por el día crudo del texto (_enPeriodo); con el ensanche,
@@ -267,18 +282,11 @@ class _AuditoriaPersonaScreenState extends State<AuditoriaPersonaScreen> {
   /// Cambiar de persona nunca pasa por aquí con recarga:
   /// la ventana no cambia al cambiar de persona.
   Future<void> _asegurarRio(String desdeIso, String hastaIso) async {
-    final cubierto = _rioDesdeIso != null &&
-        desdeIso.compareTo(_rioDesdeIso!) >= 0 &&
-        hastaIso.compareTo(_rioHastaIso!) <= 0;
-    if (cubierto) return;
-    final nuevoDesde = (_rioDesdeIso == null ||
-            desdeIso.compareTo(_rioDesdeIso!) < 0)
-        ? desdeIso
-        : _rioDesdeIso!;
-    final nuevoHasta = (_rioHastaIso == null ||
-            hastaIso.compareTo(_rioHastaIso!) > 0)
-        ? hastaIso
-        : _rioHastaIso!;
+    final union =
+        _unionVentana(desdeIso, hastaIso, _rioDesdeIso, _rioHastaIso);
+    if (union == null) return;
+    final nuevoDesde = union.desde;
+    final nuevoHasta = union.hasta;
     _rio = await LocalDb.instance
         .opsEntreFechas(nuevoDesde, nuevoHasta);
     _rioDesdeIso = nuevoDesde;
@@ -305,8 +313,12 @@ class _AuditoriaPersonaScreenState extends State<AuditoriaPersonaScreen> {
       final per = _periodo();
       final desdeIso = isoFechaTurno(per.desde);
       final hastaIso = isoFechaTurno(per.hasta);
-      await _asegurarBase(desdeIso, hastaIso);
-      await _asegurarRio(desdeIso, hastaIso);
+      // A10-05·n: base y río son lecturas independientes:
+      // se aseguran en paralelo, no en serie.
+      await Future.wait([
+        _asegurarBase(desdeIso, hastaIso),
+        _asegurarRio(desdeIso, hastaIso),
+      ]);
       final ajustes = _ajustesBase;
       final aperturas = _aperturasBase;
       final cierres = _cierresBase;
@@ -484,40 +496,52 @@ class _AuditoriaPersonaScreenState extends State<AuditoriaPersonaScreen> {
                             'teléfono. Sincroniza y vuelve a intentarlo.'),
                       ),
                     ))
-              : ListView(
-                  padding: const EdgeInsets.all(AppEspacio.md),
-                  children: [
-                    if (_soyDuenio) _selectorPersona(),
-                    _selectorPeriodo(),
-                    const SizedBox(height: AppEspacio.sm),
-                    Text('Período: $_periodoTexto',
-                        style: AppTexto.metadato.copyWith(color: AppColores.textoSecundario(context))),
+              : Builder(builder: (context) {
+                  // A10-09·n: las secciones se construyen
+                  // perezosas (ListView.builder): los bloques
+                  // de turnos/dinero/sensibles ya no se arman
+                  // enteros fuera de pantalla.
+                  final items = <Widget Function()>[
+                    if (_soyDuenio) () => _selectorPersona(),
+                    () => _selectorPeriodo(),
+                    () => const SizedBox(height: AppEspacio.sm),
+                    () => Text('Período: $_periodoTexto',
+                        style: AppTexto.metadato.copyWith(
+                            color: AppColores.textoSecundario(
+                                context))),
                     if (_avisoCobertura != null) ...[
-                      const SizedBox(height: AppEspacio.sm),
-                      Tarjeta(
-                        child: Row(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            const Icon(Icons.info_rounded,
-                                size: 19, color: AppColores.alerta),
-                            const SizedBox(width: 8),
-                            Expanded(
-                                child: Text(_avisoCobertura!,
-                                    style: AppTexto.cuerpo)),
-                          ],
-                        ),
-                      ),
+                      () => const SizedBox(height: AppEspacio.sm),
+                      () => Tarjeta(
+                            child: Row(
+                              crossAxisAlignment:
+                                  CrossAxisAlignment.start,
+                              children: [
+                                const Icon(Icons.info_rounded,
+                                    size: 19,
+                                    color: AppColores.alerta),
+                                const SizedBox(width: 8),
+                                Expanded(
+                                    child: Text(_avisoCobertura!,
+                                        style: AppTexto.cuerpo)),
+                              ],
+                            ),
+                          ),
                     ],
-                    const SizedBox(height: AppEspacio.md),
-                    if (_resumen != null) _tarjetaResumen(),
-                    const SizedBox(height: AppEspacio.md),
-                    _bloqueTurnos(),
-                    const SizedBox(height: AppEspacio.md),
-                    _bloqueDinero(),
-                    const SizedBox(height: AppEspacio.md),
-                    _bloqueSensibles(),
-                  ],
-                ),
+                    () => const SizedBox(height: AppEspacio.md),
+                    if (_resumen != null) () => _tarjetaResumen(),
+                    () => const SizedBox(height: AppEspacio.md),
+                    () => _bloqueTurnos(),
+                    () => const SizedBox(height: AppEspacio.md),
+                    () => _bloqueDinero(),
+                    () => const SizedBox(height: AppEspacio.md),
+                    () => _bloqueSensibles(),
+                  ];
+                  return ListView.builder(
+                    padding: const EdgeInsets.all(AppEspacio.md),
+                    itemCount: items.length,
+                    itemBuilder: (context, i) => items[i](),
+                  );
+                }),
     );
   }
 
@@ -726,6 +750,37 @@ class _AuditoriaPersonaScreenState extends State<AuditoriaPersonaScreen> {
 
   Widget _bloqueDinero() {
     final d = _dinero;
+    // A10-18·n: los pares (etiqueta, monto) NO nulos se
+    // construyen una vez; las filas y el caso vacío salen
+    // de esta lista.
+    final pares = d == null
+        ? const <(String, num)>[]
+        : <(String, num)>[
+            for (final par in <(String, num)>[
+              (
+                'Mensualidades (${d.pagosMes}) — efectivo',
+                d.mensualEfectivo
+              ),
+              ('Mensualidades — transferencia', d.mensualTransferencia),
+              ('Pagos diarios (${d.pagosDiarios})', d.diarioTotal),
+              (
+                'Suplementos (${d.ventasSuplementos})',
+                d.suplementosTotal
+              ),
+              ('Dosis vendidas (${d.ventasDosis})', d.dosisTotal),
+              ('Su comisión por dosis', d.comisionDosis),
+              (
+                'Pendiente a entregar (generado)',
+                d.pendienteGenerado
+              ),
+              ('Entregado y confirmado', d.entregadoConfirmado),
+              (
+                'Arqueos suyos (${d.arqueos}) — diferencia total',
+                d.diferenciaArqueos
+              ),
+            ])
+              if (par.$2 != 0) par,
+          ];
     Widget fila(String etiqueta, String valor) => Padding(
           padding: const EdgeInsets.only(bottom: AppEspacio.xs),
           child: Row(
@@ -750,41 +805,8 @@ class _AuditoriaPersonaScreenState extends State<AuditoriaPersonaScreen> {
             // F2F-10 (106-01): filas en cero FUERA (la misma
             // pantalla ya omitía el arqueo en cero): nueve
             // filas de «0» no informan, ocupan.
-            if (d.mensualEfectivo != 0)
-              fila('Mensualidades (${d.pagosMes}) — efectivo',
-                  fmtMonto(d.mensualEfectivo)),
-            if (d.mensualTransferencia != 0)
-              fila('Mensualidades — transferencia',
-                  fmtMonto(d.mensualTransferencia)),
-            if (d.diarioTotal != 0)
-              fila('Pagos diarios (${d.pagosDiarios})',
-                  fmtMonto(d.diarioTotal)),
-            if (d.suplementosTotal != 0)
-              fila('Suplementos (${d.ventasSuplementos})',
-                  fmtMonto(d.suplementosTotal)),
-            if (d.dosisTotal != 0)
-              fila('Dosis vendidas (${d.ventasDosis})',
-                  fmtMonto(d.dosisTotal)),
-            if (d.comisionDosis != 0)
-              fila('Su comisión por dosis', fmtMonto(d.comisionDosis)),
-            if (d.pendienteGenerado != 0)
-              fila('Pendiente a entregar (generado)',
-                  fmtMonto(d.pendienteGenerado)),
-            if (d.entregadoConfirmado != 0)
-              fila('Entregado y confirmado',
-                  fmtMonto(d.entregadoConfirmado)),
-            if (d.diferenciaArqueos != 0)
-              fila('Arqueos suyos (${d.arqueos}) — diferencia total',
-                  fmtMonto(d.diferenciaArqueos)),
-            if (d.mensualEfectivo == 0 &&
-                d.mensualTransferencia == 0 &&
-                d.diarioTotal == 0 &&
-                d.suplementosTotal == 0 &&
-                d.dosisTotal == 0 &&
-                d.comisionDosis == 0 &&
-                d.pendienteGenerado == 0 &&
-                d.entregadoConfirmado == 0 &&
-                d.diferenciaArqueos == 0)
+            for (final par in pares) fila(par.$1, fmtMonto(par.$2)),
+            if (pares.isEmpty)
               const Text('Sin dinero movido en el período.',
                   style: AppTexto.cuerpo),
           ],

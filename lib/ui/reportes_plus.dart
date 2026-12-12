@@ -180,7 +180,6 @@ class _ReportesPlusScreenState extends State<ReportesPlusScreen> {
   /// segundos al llegar desde la ficha, y la llave de su
   /// tarjeta para desplazarla a la vista.
   String? _destacadoId;
-  Timer? _timerDestacado;
 
   /// F2D-19 (076-17): el aviso «ese reporte ya no está
   /// pendiente» se dice una sola vez por llegada.
@@ -189,7 +188,6 @@ class _ReportesPlusScreenState extends State<ReportesPlusScreen> {
 
   @override
   void dispose() {
-    _timerDestacado?.cancel();
     super.dispose();
   }
 
@@ -336,7 +334,6 @@ class _ReportesPlusScreenState extends State<ReportesPlusScreen> {
     // F2D-19 (076-17): la marca NO caduca sola a los 4 s
     // por un temporizador de color — permanece mientras la
     // tarjeta siga en la bandeja.
-    _timerDestacado?.cancel();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       final ctx = _clavesTarjeta[id]?.currentContext;
       if (ctx != null) {

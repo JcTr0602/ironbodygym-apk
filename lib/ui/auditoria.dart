@@ -60,6 +60,29 @@ String etiquetaEstadoAuditoria(String estado) {
   }
 }
 
+/// A10-14·n: el cliente_id de un payload, en UN solo
+/// extractor para las tres pantallas que lo leen
+/// (auditoría, errores de sync y auditoría silenciosa),
+/// con la política de fallback EXPLÍCITA por llamante:
+/// sin [existeEnEspejo], solo manda `cliente_id` (numérico
+/// o texto); con él, las claves genéricas ('id',
+/// 'cliente') valen solo si el id existe en el espejo
+/// (GF-053: un 'id' de suplemento no abre otra ficha).
+int? clienteIdDePayload(Map<String, dynamic> p,
+    {bool Function(int id)? existeEnEspejo}) {
+  int? de(dynamic v) =>
+      v is num ? v.toInt() : (v is String ? int.tryParse(v) : null);
+  final directo = de(p['cliente_id']);
+  if (directo != null) return directo;
+  if (existeEnEspejo != null) {
+    for (final k in ['id', 'cliente']) {
+      final n = de(p[k]);
+      if (n != null && existeEnEspejo(n)) return n;
+    }
+  }
+  return null;
+}
+
 /// Decodifica el payload (JSON) de una op de la cola local.
 Map<String, dynamic> payloadDeOp(Map<String, dynamic> op) {
   try {
@@ -654,13 +677,28 @@ class _AuditoriaScreenState extends State<AuditoriaScreen> {
   /// (1.36 H-B4 136-1019) verifica en disco (async) las
   /// fotos precargadas que aún no se han comprobado.
   Future<void> _refrescarExistenciaFotos() async {
-    for (final e in _fotos.entries) {
-      final ruta = e.value;
-      if (ruta == null || ruta.isEmpty) continue;
-      if (_fotosExisten.contains(e.key)) continue;
-      try {
-        if (await File(ruta).exists()) _fotosExisten.add(e.key);
-      } catch (_) {}
+    // A10-12·n: las comprobaciones de existencia corren en
+    // paralelo (antes un await por foto, en serie); el
+    // conjunto resultante es el mismo.
+    final pendientes = [
+      for (final e in _fotos.entries)
+        if (e.value != null &&
+            e.value!.isNotEmpty &&
+            !_fotosExisten.contains(e.key))
+          e,
+    ];
+    final existen = await Future.wait([
+      for (final e in pendientes)
+        () async {
+          try {
+            return await File(e.value!).exists() ? e.key : null;
+          } catch (_) {
+            return null;
+          }
+        }(),
+    ]);
+    for (final k in existen) {
+      if (k != null) _fotosExisten.add(k);
     }
   }
 
@@ -694,20 +732,9 @@ class _AuditoriaScreenState extends State<AuditoriaScreen> {
       _payloadPorOp[op] ?? payloadDeOp(op);
 
   int? _clienteId(Map<String, dynamic> p, String tipo) {
-    // 1.36 H-C3 (136-1018, GF-053): el id sale de
-    // `cliente_id`; las claves genéricas ('id', 'cliente')
-    // solo valen si el id EXISTE en el espejo de clientes
-    // (antes cualquier 'id' de un payload — p. ej. el de un
-    // suplemento — abría la ficha de un cliente equivocado).
-    int? de(dynamic v) =>
-        v is num ? v.toInt() : (v is String ? int.tryParse(v) : null);
-    final directo = de(p['cliente_id']);
-    if (directo != null) return directo;
-    for (final k in ['id', 'cliente']) {
-      final n = de(p[k]);
-      if (n != null && _porId.containsKey(n)) return n;
-    }
-    return null;
+    // 1.36 H-C3 (136-1018, GF-053): la política de esta
+    // pantalla en el extractor común (A10-14·n).
+    return clienteIdDePayload(p, existeEnEspejo: _porId.containsKey);
   }
 
   /// v1.3.7: traduce el tipo técnico a lenguaje humano.
@@ -744,14 +771,7 @@ class _AuditoriaScreenState extends State<AuditoriaScreen> {
           final q = ' (${lineasAD.join('; ')})';
           return nombre != null ? 'Editó a $nombre$q' : 'Edición$q';
         }
-        final campos = {
-          'nombre': 'nombre',
-          'telefono': 'teléfono',
-          'carnet': 'carnet',
-          'notas': 'notas',
-          'sexo': 'sexo',
-          'pagado_hasta': 'vencimiento',
-        };
+        final campos = etiquetasCamposEditablesCliente;
         final cambiados = [
           for (final k in p.keys)
             if (campos.containsKey(k)) campos[k]!
@@ -1691,18 +1711,24 @@ class _AuditoriaScreenState extends State<AuditoriaScreen> {
 /// salían también los presentes en la foto con el mismo
 /// valor, que no son un cambio). Cada fila trae la etiqueta
 /// legible y ambos valores ya formateados.
+/// A10-20·n: el mapa campo→etiqueta de la edición de
+/// cliente, en un solo sitio: lo comparten la tabla
+/// «Antes | Después» y el detalle sin foto previa (antes
+/// cada uno definía el suyo y podían divergir).
+const etiquetasCamposEditablesCliente = {
+  'nombre': 'nombre',
+  'telefono': 'teléfono',
+  'carnet': 'carnet',
+  'sexo': 'sexo',
+  'notas': 'notas',
+  'pagado_hasta': 'vencimiento',
+};
+
 List<({String campo, String antes, String despues})> filasAntesDespues(
     Map<String, dynamic> payload) {
   final antes = payload['antes'];
   if (antes is! Map) return const [];
-  const etiquetas = {
-    'nombre': 'nombre',
-    'telefono': 'teléfono',
-    'carnet': 'carnet',
-    'sexo': 'sexo',
-    'notas': 'notas',
-    'pagado_hasta': 'vencimiento',
-  };
+  const etiquetas = etiquetasCamposEditablesCliente;
   String fmt(Object? v) {
     final t = '${v ?? ''}'.trim();
     if (t.isEmpty) return '—';

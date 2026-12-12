@@ -513,6 +513,50 @@ class _PanelPermisosState extends State<PanelPermisos> {
     }
   }
 
+  /// A10-10·i: el aviso de éxito verificado de los toggles
+  /// (permiso y activo comparten texto y gramática).
+  void _avisoToggleVerificado(bool verificado, String textoOk) {
+    if (!mounted) return;
+    mostrarSnack(
+        context,
+        verificado
+            ? textoOk
+            : 'Guardado, pero no se pudo verificar el estado',
+        significado:
+            verificado ? SignificadoChip.exito : SignificadoChip.alerta,
+        duracion: const Duration(seconds: 2));
+  }
+
+  /// A10-10·i: la resolución honesta de un TIMEOUT de
+  /// toggle (M5-A1/R1M5-H3), compartida por permiso y
+  /// activo: releer la fila real antes de anunciar nada;
+  /// si ni releer se puede, revertir y decir que no se
+  /// pudo confirmar.
+  Future<void> _trasTimeoutToggle(
+    EntrenadorPermiso vivo, {
+    required bool Function() aplicado,
+    required void Function() revertir,
+    required String textoOk,
+  }) async {
+    final verificado = await _releerEntrenador(vivo);
+    if (!mounted) return;
+    if (verificado) {
+      final ap = aplicado();
+      mostrarSnack(
+          context,
+          ap ? textoOk : 'El cambio no llegó al servidor.',
+          significado:
+              ap ? SignificadoChip.exito : SignificadoChip.alerta);
+    } else {
+      setState(revertir);
+      mostrarSnack(
+          context,
+          'No se pudo confirmar si el cambio se '
+          'aplicó. Revisa el estado al refrescar.',
+          significado: SignificadoChip.error);
+    }
+  }
+
   /// Optimistic UI (Argón): cambia visual al instante, revierte si falla.
   /// v1.4.4 (Permisos nivel 1): el éxito ya NO es silencioso — cada
   /// cambio confirmado muestra «✓ Permiso actualizado» y se relee la
@@ -544,17 +588,7 @@ class _PanelPermisosState extends State<PanelPermisos> {
             // 1.24 Bloque 4: timeout de escritura (12 s).
             .timeout(const Duration(seconds: 12));
         final verificado = await _releerEntrenador(vivo);
-        if (mounted) {
-          mostrarSnack(
-              context,
-              verificado
-                  ? 'Permiso actualizado'
-                  : 'Guardado, pero no se pudo verificar el estado',
-              significado: verificado
-                  ? SignificadoChip.exito
-                  : SignificadoChip.alerta,
-              duracion: const Duration(seconds: 2));
-        }
+        _avisoToggleVerificado(verificado, 'Permiso actualizado');
       } catch (e) {
         // 1.28 (M5-A1/R1M5-H3): un TIMEOUT no es un «no
         // llegó»: la RPC pudo aplicar el cambio y perder
@@ -566,26 +600,10 @@ class _PanelPermisosState extends State<PanelPermisos> {
         // se pudo confirmar (sin afirmar ni lo uno ni
         // lo otro).
         if (e is TimeoutException) {
-          final verificado = await _releerEntrenador(vivo);
-          if (!mounted) return;
-          if (verificado) {
-            final aplicado = vivo.permisos[key] == valor;
-            mostrarSnack(
-                context,
-                aplicado
-                    ? 'Permiso actualizado'
-                    : 'El cambio no llegó al servidor.',
-                significado: aplicado
-                    ? SignificadoChip.exito
-                    : SignificadoChip.alerta);
-          } else {
-            setState(() => vivo.permisos[key] = anterior);
-            mostrarSnack(
-                context,
-                'No se pudo confirmar si el cambio se '
-                'aplicó. Revisa el estado al refrescar.',
-                significado: SignificadoChip.error);
-          }
+          await _trasTimeoutToggle(vivo,
+              aplicado: () => vivo.permisos[key] == valor,
+              revertir: () => vivo.permisos[key] = anterior,
+              textoOk: 'Permiso actualizado');
           return;
         }
         // Revertir
@@ -639,45 +657,21 @@ class _PanelPermisosState extends State<PanelPermisos> {
         // v1.4.4 (Permisos nivel 1): confirmación visible en AMBOS
         // sentidos + relectura de la fila real.
         final verificado = await _releerEntrenador(vivo);
-        if (mounted) {
-          mostrarSnack(
-              context,
-              verificado
-                  ? (nuevo
-                      ? '${vivo.nombre} reactivado'
-                      : 'Acceso de ${vivo.nombre} suspendido')
-                  : 'Guardado, pero no se pudo verificar el estado',
-              significado: verificado
-                  ? SignificadoChip.exito
-                  : SignificadoChip.alerta,
-              duracion: const Duration(seconds: 2));
-        }
+        _avisoToggleVerificado(
+            verificado,
+            nuevo
+                ? '${vivo.nombre} reactivado'
+                : 'Acceso de ${vivo.nombre} suspendido');
       } catch (e) {
         // 1.28 (M5-A1/R1M5-H3): timeout honesto, como en
         // _togglePermiso: releer antes de anunciar nada.
         if (e is TimeoutException) {
-          final verificado = await _releerEntrenador(vivo);
-          if (!mounted) return;
-          if (verificado) {
-            final aplicado = vivo.activo == nuevo;
-            mostrarSnack(
-                context,
-                aplicado
-                    ? (nuevo
-                        ? '${vivo.nombre} reactivado'
-                        : 'Acceso de ${vivo.nombre} suspendido')
-                    : 'El cambio no llegó al servidor.',
-                significado: aplicado
-                    ? SignificadoChip.exito
-                    : SignificadoChip.alerta);
-          } else {
-            setState(() => vivo.activo = !nuevo);
-            mostrarSnack(
-                context,
-                'No se pudo confirmar si el cambio se '
-                'aplicó. Revisa el estado al refrescar.',
-                significado: SignificadoChip.error);
-          }
+          await _trasTimeoutToggle(vivo,
+              aplicado: () => vivo.activo == nuevo,
+              revertir: () => vivo.activo = !nuevo,
+              textoOk: nuevo
+                  ? '${vivo.nombre} reactivado'
+                  : 'Acceso de ${vivo.nombre} suspendido');
           return;
         }
         if (mounted) {

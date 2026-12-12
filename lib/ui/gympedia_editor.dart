@@ -10,9 +10,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
-import 'package:flutter_image_compress/flutter_image_compress.dart';
 import 'package:flutter_markdown/flutter_markdown.dart';
-import 'package:image_picker/image_picker.dart';
 import 'package:uuid/uuid.dart';
 
 import '../app_log.dart';
@@ -175,27 +173,8 @@ class _GympediaEditorScreenState extends State<GympediaEditorScreen> {
             (fuente['base_revision'] as num?)?.toInt() ?? 0;
         var usarPublicado = false;
         if (pub != null && revPub > baseB && mounted) {
-          usarPublicado = await showDialog<bool>(
-                context: context,
-                builder: (c) => AlertDialog(
-                  title: const Text('Hay una versión más nueva'),
-                  content: Text(
-                      'Este borrador partió de la revisión $baseB '
-                      'y lo publicado ya va por la $revPub.\n\n'
-                      'Puedes cargar lo publicado (el borrador '
-                      'viejo se elimina) o abrir el borrador de '
-                      'todas formas.'),
-                  actions: [
-                    TextButton(
-                        onPressed: () => Navigator.pop(c, false),
-                        child: const Text('Abrir el borrador')),
-                    FilledButton(
-                        onPressed: () => Navigator.pop(c, true),
-                        child: const Text('Cargar lo publicado')),
-                  ],
-                ),
-              ) ??
-              false;
+          usarPublicado = await preguntarCargarPublicadoAlAbrir(
+              context, base: baseB, rev: revPub);
         }
         if (!mounted) return;
         if (usarPublicado && pub != null) {
@@ -510,26 +489,8 @@ class _GympediaEditorScreenState extends State<GympediaEditorScreen> {
     final rev = (actual['revision'] as num?)?.toInt() ?? 0;
     if (rev <= _baseRevision) return true;
     if (!mounted) return false;
-    final recargar = await showDialog<bool>(
-      context: context,
-      builder: (c) => AlertDialog(
-        title: const Text('El artículo cambió'),
-        content: Text(
-            'La versión publicada ya va por la revisión $rev y tu '
-            'borrador partió de la $_baseRevision. Si publicas ahora, '
-            'pisas esa versión más nueva.\n\n'
-            'Puedes recargar el borrador desde lo publicado (pierdes '
-            'tus cambios sin guardar) o cancelar.'),
-        actions: [
-          TextButton(
-              onPressed: () => Navigator.pop(c, false),
-              child: const Text('Cancelar')),
-          FilledButton(
-              onPressed: () => Navigator.pop(c, true),
-              child: const Text('Recargar desde lo publicado')),
-        ],
-      ),
-    );
+    final recargar = await preguntarRecargaAlPublicar(context,
+        titulo: 'El artículo cambió', base: _baseRevision, rev: rev);
     if (recargar == true) {
       // La recarga también reemplaza el borrador PERSISTIDO
       // (panel 2026-10-21): si solo cambiara la memoria, al salir
@@ -545,6 +506,37 @@ class _GympediaEditorScreenState extends State<GympediaEditorScreen> {
     return false;
   }
 
+  /// A10-14·j: fase de validación de _publicar — valida el
+  /// artículo contra el espejo ACTUAL de publicados y, si
+  /// hay errores, los muestra en el diálogo de siempre.
+  /// Devuelve false si no se puede seguir publicando.
+  Future<bool> _validarAntesDePublicar(Map<String, dynamic> a) async {
+    // Relacionados contra el espejo ACTUAL (panel 2026-10-21),
+    // no contra la foto de slugs capturada al navegar.
+    final publicados = await _db.gympediaPublicados();
+    final slugs = {for (final p in publicados) '${p['id']}'};
+    final errores =
+        GympediaValidacion.validar(a, slugsPublicados: slugs);
+    // related_ids no puede apuntar al propio artículo aunque la
+    // validación ya lo marca; los slugs ofrecidos ya lo excluyen.
+    if (errores.isEmpty) return true;
+    if (!mounted) return false;
+    await showDialog<void>(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: const Text('Falta corregir'),
+        content: SingleChildScrollView(
+            child: Text(errores.map((e) => '• $e').join('\n'))),
+        actions: [
+          FilledButton(
+              onPressed: () => Navigator.pop(c),
+              child: const Text('Entendido')),
+        ],
+      ),
+    );
+    return false;
+  }
+
   Future<void> _publicar() async {
     // Ronda 17 M3-H1.
     if (!AuthService().isOwner) return;
@@ -556,31 +548,9 @@ class _GympediaEditorScreenState extends State<GympediaEditorScreen> {
     try {
       if (!await _chequearObsoleto()) return;
       final a = _articuloActual();
-      // Relacionados contra el espejo ACTUAL (panel 2026-10-21),
-      // no contra la foto de slugs capturada al navegar.
-      final publicados = await _db.gympediaPublicados();
-      final slugs = {for (final p in publicados) '${p['id']}'};
-      final errores =
-          GympediaValidacion.validar(a, slugsPublicados: slugs);
-      // related_ids no puede apuntar al propio artículo aunque la
-      // validación ya lo marca; los slugs ofrecidos ya lo excluyen.
-      if (errores.isNotEmpty) {
-        if (!mounted) return;
-        await showDialog<void>(
-          context: context,
-          builder: (c) => AlertDialog(
-            title: const Text('Falta corregir'),
-            content: SingleChildScrollView(
-                child: Text(errores.map((e) => '• $e').join('\n'))),
-            actions: [
-              FilledButton(
-                  onPressed: () => Navigator.pop(c),
-                  child: const Text('Entendido')),
-            ],
-          ),
-        );
-        return;
-      }
+      // A10-14·j: la fase de validación vive en
+      // _validarAntesDePublicar (mismo orden y diálogo).
+      if (!await _validarAntesDePublicar(a)) return;
       // Imagen nueva: se sube AHORA, al publicar (panel): un
       // borrador jamás toca el objeto público. Si la subida falla,
       // no se encola nada y el borrador queda intacto.
@@ -692,13 +662,8 @@ class _GympediaEditorScreenState extends State<GympediaEditorScreen> {
       return false;
     }
     if (codigo == 200 || codigo == 201) return true;
-    if (codigo > 0) {
-      _aviso('La subida de la imagen falló. '
-          'No se publicó nada; revisa la conexión e inténtalo de nuevo.');
-    } else {
-      _aviso('La subida de la imagen falló. No se publicó nada; '
-          'revisa la conexión e inténtalo de nuevo.');
-    }
+    _aviso('La subida de la imagen falló. No se publicó nada; '
+        'revisa la conexión e inténtalo de nuevo.');
     return false;
   }
 
@@ -797,26 +762,17 @@ class _GympediaEditorScreenState extends State<GympediaEditorScreen> {
     // (foto_elegir.dart). El pickImage vivía FUERA del try de
     // la compresión: un fallo del selector (already_active)
     // salía del handler sin aviso.
-    final img = await elegirFotoSegura(
-      context,
-      origen: ImageSource.gallery,
-      maxWidth: 1024,
-      maxHeight: 1024,
-    );
-    if (img == null || !mounted) return;
+    // A10-15·j: elegir + comprimir, compartido con la
+    // Guía (elegirYComprimirFotoContenido).
+    final eleccion = await elegirYComprimirFotoContenido(context);
+    if (eleccion.cancelada || !mounted) return;
+    final bytes = eleccion.bytes;
+    if (bytes == null) {
+      _aviso('No se pudo procesar la imagen.');
+      return;
+    }
     setState(() => _ocupado = true);
     try {
-      final bytes = await FlutterImageCompress.compressWithFile(
-        img.path,
-        minWidth: 1024,
-        minHeight: 1024,
-        quality: 82,
-        format: CompressFormat.webp,
-      );
-      if (bytes == null) {
-        _aviso('No se pudo procesar la imagen.');
-        return;
-      }
       // SOLO se guarda en el teléfono (panel): el objeto público
       // no se toca hasta publicar.
       final rutaVieja = _imagenLocal;

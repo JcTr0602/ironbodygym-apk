@@ -29,6 +29,17 @@ library;
 /// resuelve Home.
 enum DestinoBuzon { reservas, adelantos, rellenos, conciliaciones }
 
+/// A10-10·j: la etiqueta de cada destino en UN solo sitio —
+/// el banner de «sin verificar» y la rejilla leen de aquí
+/// (antes los cuatro literales vivían duplicados en
+/// [ConteoBuzon.textoSinVerificar] y en cada ParteBuzon).
+const Map<DestinoBuzon, String> etiquetasBuzon = {
+  DestinoBuzon.reservas: 'Reservas por responder',
+  DestinoBuzon.adelantos: 'Adelantos por responder',
+  DestinoBuzon.rellenos: 'Solicitudes de relleno de pomos',
+  DestinoBuzon.conciliaciones: 'Transferencias por comprobar',
+};
+
 /// Una parte no-cero del buzón, con su texto listo.
 class ParteBuzon {
   final DestinoBuzon destino;
@@ -139,11 +150,11 @@ class ConteoBuzon {
     // rejilla decía «Reservas de suplementos», y «Pomos»
     // salía sin explicar.
     final partes = <String>[
-      if (reservasSinVerificar) 'Reservas por responder',
-      if (adelantosSinVerificar) 'Adelantos por responder',
-      if (rellenosSinVerificar) 'Solicitudes de relleno de pomos',
+      if (reservasSinVerificar) etiquetasBuzon[DestinoBuzon.reservas]!,
+      if (adelantosSinVerificar) etiquetasBuzon[DestinoBuzon.adelantos]!,
+      if (rellenosSinVerificar) etiquetasBuzon[DestinoBuzon.rellenos]!,
       if (conciliacionesSinVerificar)
-        'Transferencias por comprobar',
+        etiquetasBuzon[DestinoBuzon.conciliaciones]!,
     ];
     return partes.join(' · ');
   }
@@ -167,7 +178,7 @@ class ConteoBuzon {
                 : '$reservas reservas por responder',
             // F2F-13 (107-11): un nombre por pendiente en
             // las tres superficies (rejilla, texto y banner).
-            etiqueta: 'Reservas por responder',
+            etiqueta: etiquetasBuzon[DestinoBuzon.reservas]!,
             severidad: 1,
           ),
         if (adelantos > 0)
@@ -177,7 +188,7 @@ class ConteoBuzon {
             texto: adelantos == 1
                 ? '1 solicitud de adelanto'
                 : '$adelantos solicitudes de adelanto',
-            etiqueta: 'Adelantos por responder',
+            etiqueta: etiquetasBuzon[DestinoBuzon.adelantos]!,
             severidad: 2,
           ),
         if (rellenos > 0)
@@ -189,7 +200,7 @@ class ConteoBuzon {
                 : '$rellenos solicitudes de relleno',
             // F2F-13 (107-11): «Pomos» explicado: son los
             // pomos de dosis de los entrenadores.
-            etiqueta: 'Solicitudes de relleno de pomos',
+            etiqueta: etiquetasBuzon[DestinoBuzon.rellenos]!,
             severidad: 3,
           ),
         // 1.30 (D2, UI130-33): la cuarta parte va AL
@@ -202,7 +213,7 @@ class ConteoBuzon {
             texto: conciliaciones == 1
                 ? '1 transferencia por comprobar'
                 : '$conciliaciones transferencias por comprobar',
-            etiqueta: 'Transferencias por comprobar',
+            etiqueta: etiquetasBuzon[DestinoBuzon.conciliaciones]!,
             severidad: 0,
           ),
       ];

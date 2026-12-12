@@ -296,98 +296,12 @@ class _EditarIncidenciaScreenState extends State<EditarIncidenciaScreen> {
     }
   }
 
-  @override
-  Widget build(BuildContext context) {
-    final editando = widget.existente != null;
-    return Scaffold(
-      appBar: appBarIron(
-        context,
-        editando ? 'Editar incidencia' : 'Nueva incidencia',
-      ),
-      body: Form(
-        key: _formKey,
-        child: ListView(
-          padding: const EdgeInsets.all(AppEspacio.lg),
-          children: [
-            // Tipo
-            SelectorIronForm<String>(
-              valorInicial: _tipoId,
-              etiqueta: 'Tipo',
-              opciones: _tipos
-                  .map((t) => OpcionSelector(
-                        t.id,
-                        // 136-1014: el tipo inactivo se
-                        // MUESTRA como tal.
-                        t.activo ? t.nombre : '${t.nombre} (inactivo)',
-                        icono: t.iconoData,
-                        colorIcono: t.colorData,
-                      ))
-                  .toList(),
-              alCambiar: (v) {
-                if (v == null) return;
-                // v1.3.2 (Argón): autocompletar descripción desde la
-                // plantilla del tipo. Reemplaza si el campo está vacío
-                // o si sigue siendo idéntico a la plantilla del tipo
-                // anterior (cambio de tipo en caliente).
-                final nuevoTipo = _tipos.firstWhere(
-                  (t) => t.id == v,
-                  orElse: () => _tipos.first,
-                );
-                final textoActual = _ctrlDesc.text.trim();
-                final plantillaAnterior = _tipos
-                        .where((t) => t.id == _tipoId)
-                        .map((t) => (t.plantillaDescripcion ?? '').trim())
-                        .firstOrNull ??
-                    '';
-                final plantillaNueva =
-                    (nuevoTipo.plantillaDescripcion ?? '').trim();
-                setState(() {
-                  // v1.3.2 (Argón): reemplaza si está vacío o si sigue
-                  // siendo la plantilla del tipo anterior (incluso si el
-                  // nuevo tipo no tiene plantilla: limpia el texto viejo).
-                  if (textoActual.isEmpty ||
-                      (plantillaAnterior.isNotEmpty &&
-                          textoActual == plantillaAnterior)) {
-                    _ctrlDesc.text = plantillaNueva;
-                  }
-                  _tipoId = v;
-                });
-              },
-            ),
-            const SizedBox(height: 12),
-            // Descripción
-            TextFormField(
-              controller: _ctrlDesc,
-              decoration: const InputDecoration(
-                labelText: 'Descripción *',
-                hintText: 'Ej: Polea de la dorsal floja',
-                border: OutlineInputBorder(),
-              ),
-              validator: (v) =>
-                  (v == null || v.trim().isEmpty) ? 'Requerido' : null,
-            ),
-            const SizedBox(height: 12),
-            // Detalle
-            TextFormField(
-              controller: _ctrlDetalle,
-              maxLines: 3,
-              decoration: const InputDecoration(
-                labelText: 'Detalle',
-                border: OutlineInputBorder(),
-              ),
-            ),
-            const SizedBox(height: 12),
-            // Ubicación
-            TextFormField(
-              controller: _ctrlUbicacion,
-              decoration: const InputDecoration(
-                labelText: 'Ubicación en el gym',
-                hintText: 'Ej: Sala de máquinas, pasillo',
-                prefixIcon: Icon(Icons.place_rounded),
-                border: OutlineInputBorder(),
-              ),
-            ),
-            const SizedBox(height: 12),
+  /// A10-19·n: la sección de responsable del formulario
+  /// (segmentado, aviso de no-leídos, selector de
+  /// entrenador, buscador y sugerencias de cliente), fuera
+  /// del build: mismos handlers y mismo setState.
+  List<Widget> _seccionResponsable() {
+    return [
             // v1.3.3: Responsable de la incidencia
             const Text('Responsable',
                 style: TextStyle(fontWeight: FontWeight.w600)),
@@ -521,7 +435,29 @@ class _EditarIncidenciaScreenState extends State<EditarIncidenciaScreen> {
                 onChanged: _buscarClientes,
               ),
               if (_sugerenciasCliente.isNotEmpty)
-                Container(
+                _sugerenciasClienteWidget(),
+              if (_clienteNombre != null)
+                Padding(
+                  padding: const EdgeInsets.only(top: AppEspacio.xs),
+                  child: Chip(
+                    avatar: const Icon(Icons.person_rounded, size: 16),
+                    label: Text(_clienteNombre!),
+                    onDeleted: () => setState(() {
+                      _clienteId = null;
+                      _clienteNombre = null;
+                      _ctrlBuscarCliente.clear();
+                      _actualizarResponsable();
+                    }),
+                  ),
+                ),
+            ],
+    ];
+  }
+
+  /// A10-19·n: la lista de sugerencias de cliente del
+  /// buscador de responsable.
+  Widget _sugerenciasClienteWidget() {
+    return Container(
                   margin: const EdgeInsets.only(top: AppEspacio.xs),
                   decoration: BoxDecoration(
                     border: Border.all(color: Colors.grey[700]!),
@@ -547,22 +483,102 @@ class _EditarIncidenciaScreenState extends State<EditarIncidenciaScreen> {
                       );
                     }).toList(),
                   ),
-                ),
-              if (_clienteNombre != null)
-                Padding(
-                  padding: const EdgeInsets.only(top: AppEspacio.xs),
-                  child: Chip(
-                    avatar: const Icon(Icons.person_rounded, size: 16),
-                    label: Text(_clienteNombre!),
-                    onDeleted: () => setState(() {
-                      _clienteId = null;
-                      _clienteNombre = null;
-                      _ctrlBuscarCliente.clear();
-                      _actualizarResponsable();
-                    }),
-                  ),
-                ),
-            ],
+                );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final editando = widget.existente != null;
+    return Scaffold(
+      appBar: appBarIron(
+        context,
+        editando ? 'Editar incidencia' : 'Nueva incidencia',
+      ),
+      body: Form(
+        key: _formKey,
+        child: ListView(
+          padding: const EdgeInsets.all(AppEspacio.lg),
+          children: [
+            // Tipo
+            SelectorIronForm<String>(
+              valorInicial: _tipoId,
+              etiqueta: 'Tipo',
+              opciones: _tipos
+                  .map((t) => OpcionSelector(
+                        t.id,
+                        // 136-1014: el tipo inactivo se
+                        // MUESTRA como tal.
+                        t.activo ? t.nombre : '${t.nombre} (inactivo)',
+                        icono: t.iconoData,
+                        colorIcono: t.colorData,
+                      ))
+                  .toList(),
+              alCambiar: (v) {
+                if (v == null) return;
+                // v1.3.2 (Argón): autocompletar descripción desde la
+                // plantilla del tipo. Reemplaza si el campo está vacío
+                // o si sigue siendo idéntico a la plantilla del tipo
+                // anterior (cambio de tipo en caliente).
+                final nuevoTipo = _tipos.firstWhere(
+                  (t) => t.id == v,
+                  orElse: () => _tipos.first,
+                );
+                final textoActual = _ctrlDesc.text.trim();
+                final plantillaAnterior = _tipos
+                        .where((t) => t.id == _tipoId)
+                        .map((t) => (t.plantillaDescripcion ?? '').trim())
+                        .firstOrNull ??
+                    '';
+                final plantillaNueva =
+                    (nuevoTipo.plantillaDescripcion ?? '').trim();
+                setState(() {
+                  // v1.3.2 (Argón): reemplaza si está vacío o si sigue
+                  // siendo la plantilla del tipo anterior (incluso si el
+                  // nuevo tipo no tiene plantilla: limpia el texto viejo).
+                  if (textoActual.isEmpty ||
+                      (plantillaAnterior.isNotEmpty &&
+                          textoActual == plantillaAnterior)) {
+                    _ctrlDesc.text = plantillaNueva;
+                  }
+                  _tipoId = v;
+                });
+              },
+            ),
+            const SizedBox(height: 12),
+            // Descripción
+            TextFormField(
+              controller: _ctrlDesc,
+              decoration: const InputDecoration(
+                labelText: 'Descripción *',
+                hintText: 'Ej: Polea de la dorsal floja',
+                border: OutlineInputBorder(),
+              ),
+              validator: (v) =>
+                  (v == null || v.trim().isEmpty) ? 'Requerido' : null,
+            ),
+            const SizedBox(height: 12),
+            // Detalle
+            TextFormField(
+              controller: _ctrlDetalle,
+              maxLines: 3,
+              decoration: const InputDecoration(
+                labelText: 'Detalle',
+                border: OutlineInputBorder(),
+              ),
+            ),
+            const SizedBox(height: 12),
+            // Ubicación
+            TextFormField(
+              controller: _ctrlUbicacion,
+              decoration: const InputDecoration(
+                labelText: 'Ubicación en el gym',
+                hintText: 'Ej: Sala de máquinas, pasillo',
+                prefixIcon: Icon(Icons.place_rounded),
+                border: OutlineInputBorder(),
+              ),
+            ),
+            const SizedBox(height: 12),
+            ..._seccionResponsable(),
             const SizedBox(height: 12),
             // Prioridad
             const Text('Prioridad',

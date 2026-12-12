@@ -120,6 +120,17 @@ class _EditorFotoDialogState extends State<EditorFotoDialog>
       return;
     }
     if (t == null) {
+      // A10-33·k: la preparación fallida puede dejar la
+      // copia a medias y su .tmp — se limpian AHORA, no
+      // solo al dispose (que es la red, no el camino).
+      _creados.remove(ruta);
+      try {
+        await File(ruta).delete();
+      } catch (_) {}
+      try {
+        await File('$ruta.tmp').delete();
+      } catch (_) {}
+      if (!mounted) return;
       setState(() {
         _preparando = false;
         _preparacionFallo = true;

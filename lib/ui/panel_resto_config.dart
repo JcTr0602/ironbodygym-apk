@@ -191,6 +191,30 @@ class _AjustesGymScreenState extends State<AjustesGymScreen> {
     if (mounted) setState(() => _cargando = false);
   }
 
+  /// A10-12·m: quitar un texto base resuelve la fila por
+  /// IDENTIDAD, no por el índice capturado antes del await
+  /// de confirmación.
+  Future<void> _quitarTextoBase(_FilaTextoBase fila) async {
+    // F2E-19: quitar pide confirmación, como la ✕
+    // gemela de Incidencias.
+    final ok = await DialogoApp.confirmar(
+      context,
+      titulo: '¿Quitar este texto?',
+      mensaje: 'El texto base se '
+          'quitará de la lista al '
+          'guardar los ajustes.',
+      aceptar: 'Quitar',
+      peligro: true,
+      icono: Icons.delete_outline_rounded,
+    );
+    if (ok && mounted) {
+      setState(() {
+        fila.dispose();
+        _filasTextos.remove(fila);
+      });
+    }
+  }
+
   Future<void> _guardar() async {
     // 1.39 G8-08 (nº49): guarda de dueño EN el guardado (el
     // build solo no basta) y negativa si la carga falló: los
@@ -376,72 +400,10 @@ class _AjustesGymScreenState extends State<AjustesGymScreen> {
                 // como TARJETA propia y legible: cabecera con
                 // su nombre (o «Texto sin nombre») y quitar a
                 // la derecha; debajo, nombre y texto a lo ancho.
-                for (var i = 0; i < _filasTextos.length; i++)
-                  Padding(
-                    padding:
-                        const EdgeInsets.only(bottom: AppEspacio.sm),
-                    child: Tarjeta(
-                      padding: const EdgeInsets.all(AppEspacio.md),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Row(
-                            children: [
-                              Expanded(
-                                child: Text(
-                                  _filasTextos[i]
-                                          .claveCtrl
-                                          .text
-                                          .trim()
-                                          .isEmpty
-                                      ? 'Texto sin nombre'
-                                      : 'Texto «${_filasTextos[i].claveCtrl.text.trim()}»',
-                                  style: AppTexto.subtitulo,
-                                ),
-                              ),
-                              IconButton(
-                                icon: const Icon(Icons.close_rounded),
-                                tooltip: 'Quitar este texto',
-                                onPressed: () async {
-                                  // F2E-19: quitar pide
-                                  // confirmación, como la ✕
-                                  // gemela de Incidencias.
-                                  final ok =
-                                      await DialogoApp.confirmar(
-                                    context,
-                                    titulo: '¿Quitar este texto?',
-                                    mensaje: 'El texto base se '
-                                        'quitará de la lista al '
-                                        'guardar los ajustes.',
-                                    aceptar: 'Quitar',
-                                    peligro: true,
-                                    icono: Icons.delete_outline_rounded,
-                                  );
-                                  if (ok && mounted) {
-                                    setState(() {
-                                      _filasTextos[i].dispose();
-                                      _filasTextos.removeAt(i);
-                                    });
-                                  }
-                                },
-                              ),
-                            ],
-                          ),
-                          CampoTexto(
-                            controller: _filasTextos[i].claveCtrl,
-                            etiqueta: 'Nombre',
-                            hint: 'saludo',
-                            onChanged: (_) => setState(() {}),
-                          ),
-                          const SizedBox(height: AppEspacio.sm),
-                          CampoTexto(
-                            controller: _filasTextos[i].textoCtrl,
-                            etiqueta: 'Texto',
-                            onChanged: (_) => setState(() {}),
-                          ),
-                        ],
-                      ),
-                    ),
+                for (final fila in _filasTextos)
+                  _TarjetaTextoBase(
+                    fila: fila,
+                    onQuitar: () => _quitarTextoBase(fila),
                   ),
                 Align(
                   alignment: Alignment.centerLeft,
@@ -542,6 +504,67 @@ class _AjustesGymScreenState extends State<AjustesGymScreen> {
 // ---------------------------------------------------------------------------
 // H2
 // ---------------------------------------------------------------------------
+
+/// A10-12·m: la tarjeta de UN texto base (cabecera con su
+/// nombre, quitar y los dos campos), fuera del build de
+/// Ajustes. La fila viaja por identidad.
+class _TarjetaTextoBase extends StatefulWidget {
+  final _FilaTextoBase fila;
+  final VoidCallback onQuitar;
+  const _TarjetaTextoBase(
+      {required this.fila, required this.onQuitar});
+
+  @override
+  State<_TarjetaTextoBase> createState() => _TarjetaTextoBaseState();
+}
+
+class _TarjetaTextoBaseState extends State<_TarjetaTextoBase> {
+  @override
+  Widget build(BuildContext context) {
+    final fila = widget.fila;
+    final nombre = fila.claveCtrl.text.trim();
+    return Padding(
+      padding: const EdgeInsets.only(bottom: AppEspacio.sm),
+      child: Tarjeta(
+        padding: const EdgeInsets.all(AppEspacio.md),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    nombre.isEmpty
+                        ? 'Texto sin nombre'
+                        : 'Texto «$nombre»',
+                    style: AppTexto.subtitulo,
+                  ),
+                ),
+                IconButton(
+                  icon: const Icon(Icons.close_rounded),
+                  tooltip: 'Quitar este texto',
+                  onPressed: widget.onQuitar,
+                ),
+              ],
+            ),
+            CampoTexto(
+              controller: fila.claveCtrl,
+              etiqueta: 'Nombre',
+              hint: 'saludo',
+              onChanged: (_) => setState(() {}),
+            ),
+            const SizedBox(height: AppEspacio.sm),
+            CampoTexto(
+              controller: fila.textoCtrl,
+              etiqueta: 'Texto',
+              onChanged: (_) => setState(() {}),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
 
 class RegistroMensualScreen extends StatefulWidget {
   const RegistroMensualScreen({super.key});
@@ -801,7 +824,6 @@ class _CopiaSeguridadScreenState extends State<CopiaSeguridadScreen> {
 
   _FaseCopia _fase = _FaseCopia.libre;
   bool get _exportando => _fase != _FaseCopia.libre;
-  bool get _esperandoSync => _fase == _FaseCopia.esperandoSync;
   bool get _verificando => _fase == _FaseCopia.verificando;
 
   /// Módulo 6 (1.19): trazabilidad de copias. Registro local (meta

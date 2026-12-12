@@ -36,16 +36,19 @@ import 'historial_ventas.dart' show nombreVendedorVentaSuplemento;
 String csvDeExportacion(List<String> cabecera, List<List<String>> filas) {
   String esc(String s) {
     var v = s;
+    // A10-06·o: el tryParse solo corre para las celdas que
+    // podrían neutralizarse (las que empiezan por =, +, -
+    // o @); el resto no lo paga.
     // 1.36 H-C3 (136-1037, GF-073): la neutralización es
     // solo para celdas de TEXTO: un número negativo
     // («-50») es un dato, no una fórmula, y salía como
     // texto en la hoja.
-    final esNumero = num.tryParse(v) != null;
-    if (!esNumero &&
+    if (v.isNotEmpty &&
         (v.startsWith('=') ||
             v.startsWith('+') ||
             v.startsWith('-') ||
-            v.startsWith('@'))) {
+            v.startsWith('@')) &&
+        num.tryParse(v) == null) {
       v = "'$v";
     }
     if (v.contains(',') ||
@@ -378,13 +381,66 @@ Future<bool> exportarExcel({
         '${dir.path}/ventas_${n.year}-${n.month.toString().padLeft(2, '0')}_ironbody.csv');
     final f4 = File('${dir.path}/suplementos_ironbody.csv');
 
-    // --- Nómina del mes: MISMA composición que la pantalla de
-    // Nómina (mismos servicios y funciones, mes a mes desde el
-    // primer mes con datos para que la deuda arrastrada cuadre).
-    // Si algo falla aquí, las demás hojas se comparten igual: la
-    // nómina se omite en vez de tumbar todo el export.
-    File? f5;
-    try {
+    final f5 = await _generarCsvNomina(pref, dir, n);
+
+    await f1.writeAsString(csvClientes);
+    await f2.writeAsString(csvPagos);
+    await f3.writeAsString(csvVentas);
+    await f4.writeAsString(csvSuplementos);
+    final archivos = [
+      XFile(f1.path),
+      XFile(f2.path),
+      XFile(f3.path),
+      XFile(f4.path),
+      if (f5 != null) XFile(f5.path),
+    ];
+    // P-GES-30: confirmación previa con el resumen de lo
+    // PREPARADO (los protegidos excluidos van contados).
+    if (confirmar != null) {
+      int filasDe(String csv) =>
+          '\n'.allMatches(csv).length;
+      final resumen = (
+        hojas: archivos.length,
+        filas: filasDe(csvClientes) +
+            filasDe(csvPagos) +
+            filasDe(csvVentas) +
+            filasDe(csvSuplementos),
+        excluidos: protegidos.length,
+        incluyeNomina: f5 != null,
+        texto: resumenExportacion(
+          hojas: archivos.length,
+          filas: filasDe(csvClientes) +
+              filasDe(csvPagos) +
+              filasDe(csvVentas) +
+              filasDe(csvSuplementos),
+          excluidos: protegidos.length,
+          incluyeNomina: f5 != null,
+        ),
+      );
+      if (!await confirmar(resumen)) return false;
+    }
+    // Yunque R5-M3-5: el texto anuncia solo las hojas que
+    // de verdad van en el paquete; si la nómina falló, no
+    // se promete en el mensaje ni se pretende que va.
+    await Share.shareXFiles(archivos,
+        text: 'Iron Body Gym — clientes, pagos y ventas del mes y '
+            'suplementos (catálogo completo)'
+            '${f5 != null ? ' y nómina del mes' : ' (la nómina no se pudo generar)'}');
+    return true;
+  } catch (_) {
+    return false;
+  }
+}
+
+/// A10-11·o: la hoja de nómina del export, en su propia
+/// función (era la mitad de exportarExcel). MISMA
+/// composición que la pantalla de Nómina; si algo falla,
+/// devuelve null y las demás hojas se comparten igual —
+/// la nómina se omite en vez de tumbar todo el export.
+Future<File?> _generarCsvNomina(
+    String pref, Directory dir, DateTime n) async {
+  File? f5;
+  try {
       final tarifa =
           await PerfilService.instance.getPagoEntrenador();
       final ventasServ =
@@ -528,55 +584,8 @@ Future<bool> exportarExcel({
       f5 = File(
           '${dir.path}/nomina_${n.year}-${n.month.toString().padLeft(2, '0')}_ironbody.csv');
       await f5.writeAsString(csvNomina);
-    } catch (_) {
-      f5 = null;
-    }
-
-    await f1.writeAsString(csvClientes);
-    await f2.writeAsString(csvPagos);
-    await f3.writeAsString(csvVentas);
-    await f4.writeAsString(csvSuplementos);
-    final archivos = [
-      XFile(f1.path),
-      XFile(f2.path),
-      XFile(f3.path),
-      XFile(f4.path),
-      if (f5 != null) XFile(f5.path),
-    ];
-    // P-GES-30: confirmación previa con el resumen de lo
-    // PREPARADO (los protegidos excluidos van contados).
-    if (confirmar != null) {
-      int filasDe(String csv) =>
-          '\n'.allMatches(csv).length;
-      final resumen = (
-        hojas: archivos.length,
-        filas: filasDe(csvClientes) +
-            filasDe(csvPagos) +
-            filasDe(csvVentas) +
-            filasDe(csvSuplementos),
-        excluidos: protegidos.length,
-        incluyeNomina: f5 != null,
-        texto: resumenExportacion(
-          hojas: archivos.length,
-          filas: filasDe(csvClientes) +
-              filasDe(csvPagos) +
-              filasDe(csvVentas) +
-              filasDe(csvSuplementos),
-          excluidos: protegidos.length,
-          incluyeNomina: f5 != null,
-        ),
-      );
-      if (!await confirmar(resumen)) return false;
-    }
-    // Yunque R5-M3-5: el texto anuncia solo las hojas que
-    // de verdad van en el paquete; si la nómina falló, no
-    // se promete en el mensaje ni se pretende que va.
-    await Share.shareXFiles(archivos,
-        text: 'Iron Body Gym — clientes, pagos y ventas del mes y '
-            'suplementos (catálogo completo)'
-            '${f5 != null ? ' y nómina del mes' : ' (la nómina no se pudo generar)'}');
-    return true;
   } catch (_) {
-    return false;
+    return null;
   }
+  return f5;
 }

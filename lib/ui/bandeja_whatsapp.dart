@@ -296,17 +296,24 @@ class _BandejaWhatsappScreenState extends State<BandejaWhatsappScreen>
   /// regalo_cumpleanos); la bandeja, en el suyo
   /// (vencido/vence_hoy/por_vencer/recibo/cumple): el
   /// puente es el tipo normalizado de cada lado.
-  bool _enviadoSistema(Map<String, dynamic> a) {
-    final reg = _registro;
-    if (reg == null) return false;
-    final cid = (a['cliente_id'] as num?)?.toInt() ?? 0;
-    if (cid <= 0) return false;
-    final t = switch ('${a['tipo']}') {
+  /// A10-15·i: el tipo de la bandeja en el vocabulario
+  /// del registro del sistema, en un solo sitio (antes el
+  /// switch vivía copiado en _enviadoSistema y _horaSistema).
+  String? _tipoSistemaDe(Map<String, dynamic> a) {
+    return switch ('${a['tipo']}') {
       'vencido' || 'vence_hoy' || 'por_vencer' => 'vencimiento',
       'recibo' => 'recibo',
       'cumple' => 'cumple',
       _ => null,
     };
+  }
+
+  bool _enviadoSistema(Map<String, dynamic> a) {
+    final reg = _registro;
+    if (reg == null) return false;
+    final cid = (a['cliente_id'] as num?)?.toInt() ?? 0;
+    if (cid <= 0) return false;
+    final t = _tipoSistemaDe(a);
     if (t == null) return false;
     return reg.clavesEnviadasSistema.contains('$t:$cid');
   }
@@ -318,12 +325,7 @@ class _BandejaWhatsappScreenState extends State<BandejaWhatsappScreen>
     if (reg == null) return null;
     final cid = (a['cliente_id'] as num?)?.toInt() ?? 0;
     if (cid <= 0) return null;
-    final t = switch ('${a['tipo']}') {
-      'vencido' || 'vence_hoy' || 'por_vencer' => 'vencimiento',
-      'recibo' => 'recibo',
-      'cumple' => 'cumple',
-      _ => null,
-    };
+    final t = _tipoSistemaDe(a);
     if (t == null) return null;
     return reg.horaEnvioSistema(t, cid);
   }
@@ -349,7 +351,13 @@ class _BandejaWhatsappScreenState extends State<BandejaWhatsappScreen>
   /// ÚLTIMO segmento y el tipo es todo lo del medio; y una
   /// clave de hoy con valor true que no parsea NO se borra,
   /// para no perderla en un reintento futuro.
+  /// A10-06·i: la migración legacy corre UNA vez por
+  /// proceso; el flag solo se marca si el bucle termina
+  /// sin excepción (si falla, la próxima carga reintenta).
+  static bool _migracionPrefsHecha = false;
+
   Future<void> _migrarDesdePrefs() async {
+    if (_migracionPrefsHecha) return;
     try {
       final prefs = await SharedPreferences.getInstance();
       for (final k in prefs.getKeys().toList()) {
@@ -378,6 +386,7 @@ class _BandejaWhatsappScreenState extends State<BandejaWhatsappScreen>
         await LocalDb.instance.marcarAvisoWaContactado(cid, tipo, _hoy);
         await prefs.remove(k);
       }
+      _migracionPrefsHecha = true;
     } catch (_) {}
   }
 
@@ -395,13 +404,17 @@ class _BandejaWhatsappScreenState extends State<BandejaWhatsappScreen>
       return;
     }
     try {
+      // A10-05·i: avisos y registro son lecturas
+      // independientes — el registro arranca ANTES de
+      // esperar los avisos y se recoge después.
+      final futuroRegistro = leerRegistroEnviosHoyTriestado();
       final avisos = await avisosWhatsappHoy();
       // 1.45 (variante B): el registro de envíos
       // automáticos se lee en paralelo a la carga local;
       // su fuente nunca lanza (null si no respondió) y
       // su fallo jamás marca _falloCarga: la bandeja
       // manual no depende de él.
-      final lecturaRegistro = await leerRegistroEnviosHoyTriestado();
+      final lecturaRegistro = await futuroRegistro;
       final registro = lecturaRegistro.ok ? lecturaRegistro.registro : null;
       final registroNoLeido = !lecturaRegistro.ok;
       await _migrarDesdePrefs();
@@ -1487,6 +1500,40 @@ class _BandejaWhatsappScreenState extends State<BandejaWhatsappScreen>
     // el aviso SIN dias_atraso tiene el suyo («Sin dato de
     // atraso»): antes el 0 por defecto lo colaba en «1–7
     // días» con una antigüedad inventada.
+    // A10-16·i: la cabecera de sección y los subgrupos se
+    // construyen una vez aquí dentro (antes la cabecera se
+    // escribía dos veces y cada subgrupo repetía la misma
+    // estructura padding + título + tarjetas).
+    Widget Function() cabecera() => () => Padding(
+          padding:
+              const EdgeInsets.only(top: AppEspacio.sm, bottom: AppEspacio.sm),
+          child: Row(
+            children: [
+              Icon(seccion.icono,
+                  color: AppColores.textoSecundario(context), size: 20),
+              const SizedBox(width: 8),
+              Text('${seccion.titulo} (${items.length})${_conteoSeccion(seccion.tipo, items)}',
+                  style: AppTexto.subtitulo),
+            ],
+          ),
+        );
+    List<Widget Function()> subgrupo(
+        String titulo, List<Map<String, dynamic>> grupo,
+        {bool primero = false}) {
+      if (grupo.isEmpty) return const [];
+      return [
+        () => Padding(
+              padding: primero
+                  ? const EdgeInsets.only(bottom: AppEspacio.xs)
+                  : const EdgeInsets.only(
+                      bottom: AppEspacio.xs, top: AppEspacio.xs),
+              child: Text(titulo,
+                  style: const TextStyle(fontWeight: FontWeight.w600)),
+            ),
+        for (final a in grupo) () => _tarjeta(a),
+      ];
+    }
+
     if (seccion.tipo == 'vencido') {
       final recientes = items
           .where((a) => grupoAtrasoVencidoWa(a) == 'recientes')
@@ -1501,68 +1548,16 @@ class _BandejaWhatsappScreenState extends State<BandejaWhatsappScreen>
       final sinDato =
           items.where((a) => grupoAtrasoVencidoWa(a) == 'sin_dato').toList();
       return [
-        () => Padding(
-          padding:
-              const EdgeInsets.only(top: AppEspacio.sm, bottom: AppEspacio.sm),
-          child: Row(
-            children: [
-              Icon(seccion.icono,
-                  color: AppColores.textoSecundario(context), size: 20),
-              const SizedBox(width: 8),
-              Text('${seccion.titulo} (${items.length})${_conteoSeccion(seccion.tipo, items)}',
-                  style: AppTexto.subtitulo),
-            ],
-          ),
-        ),
-        if (recientes.isNotEmpty) ...[
-          () => const Padding(
-            padding: EdgeInsets.only(bottom: AppEspacio.xs),
-            child: Text('Hace 1–7 días',
-                style: TextStyle(fontWeight: FontWeight.w600)),
-          ),
-          for (final a in recientes) () => _tarjeta(a),
-        ],
-        if (viejos.isNotEmpty) ...[
-          () => const Padding(
-            padding: EdgeInsets.only(bottom: AppEspacio.xs, top: AppEspacio.xs),
-            child: Text('Hace 8–30 días',
-                style: TextStyle(fontWeight: FontWeight.w600)),
-          ),
-          for (final a in viejos) () => _tarjeta(a),
-        ],
-        if (graves.isNotEmpty) ...[
-          () => const Padding(
-            padding: EdgeInsets.only(bottom: AppEspacio.xs, top: AppEspacio.xs),
-            child: Text('Hace más de 30 días',
-                style: TextStyle(fontWeight: FontWeight.w600)),
-          ),
-          for (final a in graves) () => _tarjeta(a),
-        ],
-        if (sinDato.isNotEmpty) ...[
-          () => const Padding(
-            padding: EdgeInsets.only(bottom: AppEspacio.xs, top: AppEspacio.xs),
-            child: Text('Sin dato de atraso',
-                style: TextStyle(fontWeight: FontWeight.w600)),
-          ),
-          for (final a in sinDato) () => _tarjeta(a),
-        ],
+        cabecera(),
+        ...subgrupo('Hace 1–7 días', recientes, primero: true),
+        ...subgrupo('Hace 8–30 días', viejos),
+        ...subgrupo('Hace más de 30 días', graves),
+        ...subgrupo('Sin dato de atraso', sinDato),
         () => const SizedBox(height: AppEspacio.sm),
       ];
     }
     return [
-      () => Padding(
-        padding:
-            const EdgeInsets.only(top: AppEspacio.sm, bottom: AppEspacio.sm),
-        child: Row(
-          children: [
-            Icon(seccion.icono,
-                color: AppColores.textoSecundario(context), size: 20),
-            const SizedBox(width: 8),
-            Text('${seccion.titulo} (${items.length})${_conteoSeccion(seccion.tipo, items)}',
-                style: AppTexto.subtitulo),
-          ],
-        ),
-      ),
+      cabecera(),
       for (final a in items) () => _tarjeta(a),
       () => const SizedBox(height: AppEspacio.sm),
     ];

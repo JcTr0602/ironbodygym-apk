@@ -26,9 +26,11 @@
 library;
 
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_image_compress/flutter_image_compress.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -287,6 +289,31 @@ Future<XFile?> _fotoPerdidaAceptada({
 /// interrumpida; null si el usuario cancela (silencio
 /// correcto) o si algo falló (con SnackBar visible en
 /// lenguaje llano y registro en AppLog). Nunca lanza.
+/// A10-15·j: elegir + comprimir la imagen de un editor de
+/// contenido (Guía y GymPedia comparten selector seguro,
+/// tope 1024 y compresión webp 1024/q82): devuelve los
+/// bytes y si la salida fue cancelación (silencio) o
+/// compresión fallida (bytes null con aviso del editor) —
+/// cada editor conserva sus avisos y su guardado local.
+Future<({Uint8List? bytes, bool cancelada})>
+    elegirYComprimirFotoContenido(BuildContext context) async {
+  final img = await elegirFotoSegura(
+    context,
+    origen: ImageSource.gallery,
+    maxWidth: 1024,
+    maxHeight: 1024,
+  );
+  if (img == null) return (bytes: null, cancelada: true);
+  final bytes = await FlutterImageCompress.compressWithFile(
+    img.path,
+    minWidth: 1024,
+    minHeight: 1024,
+    quality: 82,
+    format: CompressFormat.webp,
+  );
+  return (bytes: bytes, cancelada: false);
+}
+
 Future<XFile?> elegirFotoSegura(
   BuildContext context, {
   required ImageSource origen,

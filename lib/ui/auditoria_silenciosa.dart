@@ -12,7 +12,7 @@ import '../turno_service.dart';
 import '../turnos_resolucion.dart'
     show cierreCorrespondeApertura, fechaDiaTurno, tokenFranjaTurno;
 import 'app_bar.dart';
-import 'auditoria.dart' show descripcionOp;
+import 'auditoria.dart' show clienteIdDePayload, descripcionOp;
 import 'auditoria_persona.dart';
 import 'cola.dart' show etiquetaEstadoOp;
 import 'componentes.dart';
@@ -497,6 +497,35 @@ class _AuditoriaSilenciosaScreenState
     } catch (_) {
       return EstadoDetector.fallo;
     }
+    // A10-11·n: los ajustes de caja se leen UNA vez y la
+    // ventana ±24 h se comprueba en memoria por instante
+    // (antes, una consulta por edición, hasta 50). Si la
+    // lectura de ajustes falla, cada caso queda «pendiente
+    // de comprobación», como con el fallo por fila.
+    final ajustesPorAutor = <int, List<int>>{};
+    var ajustesFallo = false;
+    try {
+      final filasAjustes = await db.query('ops_queue',
+          columns: ['telegram_id', 'creada_ts'],
+          where: "tipo = 'ajuste'");
+      for (final a in filasAjustes) {
+        final t = a['telegram_id'];
+        final tidA = t is num ? t.toInt() : null;
+        final f = DateTime.tryParse('${a['creada_ts'] ?? ''}');
+        if (tidA == null || f == null) continue;
+        (ajustesPorAutor[tidA] ??= [])
+            .add(f.millisecondsSinceEpoch ~/ 1000);
+      }
+    } catch (_) {
+      ajustesFallo = true;
+    }
+    bool respaldoEnMemoria(int tid, DateTime instante) {
+      final ep = instante.millisecondsSinceEpoch ~/ 1000;
+      final vent = _Umbrales.ajusteVentanaHoras * 3600;
+      return (ajustesPorAutor[tid] ?? const <int>[])
+          .any((e) => e >= ep - vent && e <= ep + vent);
+    }
+
     for (final op in ops) {
       final ts = '${op['creada_ts'] ?? ''}';
       final tid = op['telegram_id'];
@@ -514,8 +543,12 @@ class _AuditoriaSilenciosaScreenState
           // ajusteRespaldaEnVentana.
           final tidInt = tid is num ? tid.toInt() : null;
           if (tidInt != null) {
-            respaldada = await ajusteRespaldaEnVentana(db, tidInt,
-                DateTime.parse(ts), _Umbrales.ajusteVentanaHoras);
+            if (ajustesFallo) {
+              respaldoNoVerificable = true;
+            } else {
+              respaldada =
+                  respaldoEnMemoria(tidInt, DateTime.parse(ts));
+            }
           } else {
             respaldoNoVerificable = true;
           }
@@ -535,7 +568,7 @@ class _AuditoriaSilenciosaScreenState
         final p = jsonDecode('${op['payload'] ?? ''}');
         if (p is Map) {
           clienteIdEdicion =
-              int.tryParse('${p['cliente_id'] ?? ''}');
+              clienteIdDePayload(Map<String, dynamic>.from(p));
         }
       } catch (_) {}
       _casos.add(_Caso(

@@ -36,8 +36,11 @@ class _AvisosEntrenadorScreenState
   // error, no «No hay avisos» sobre una lectura rota.
   bool _errorCarga = false;
   List<AvisoEntrenador> _avisos = [];
-  // GEN-10: vistos del espejo (solo bajan al dueño).
-  List<VistoAviso> _vistos = [];
+  // GEN-10: vistos del espejo (solo bajan al dueño) —
+  // viven agrupados en _vistosPorAviso desde la 1.49.
+  /// A10-07·i: vistos agrupados por aviso, construidos al
+  /// cargar (antes cada tarjeta filtraba _vistos entero).
+  Map<String, List<VistoAviso>> _vistosPorAviso = {};
   // P-GES-68: estado efectivo de envío por aviso
   // (encolado/enviado/sin confirmar), cruzado al cargar.
   Map<String, EstadoEfectivoAviso> _estados = {};
@@ -84,7 +87,7 @@ class _AvisosEntrenadorScreenState
     if (!mounted) return;
     setState(() {
       _avisos = avisos;
-      _vistos = vistos;
+      _vistosPorAviso = agruparVistosPorAviso(vistos);
       _estados = estados;
       _errorCarga = false;
       _cargando = false;
@@ -145,63 +148,58 @@ class _AvisosEntrenadorScreenState
     }
   }
 
-  Future<void> _desactivar(AvisoEntrenador a) async {
+  /// A10-17·i: desactivar y reactivar son el mismo flujo
+  /// (guarda de dueño, confirmación, servicio, snack y
+  /// recarga); solo cambian los textos y la llamada.
+  Future<void> _cambiarActivoAviso(AvisoEntrenador a,
+      {required bool activo}) async {
     // P2#9: escritura solo-dueño.
     if (!AuthService().isOwner) {
-      _snack('Solo el dueño puede desactivar avisos.');
+      _snack(activo
+          ? 'Solo el dueño puede reactivar avisos.'
+          : 'Solo el dueño puede desactivar avisos.');
       return;
     }
     final ok = await DialogoApp.confirmar(
       context,
-      titulo: 'Desactivar aviso',
-      mensaje:
-          '«${a.titulo}» dejará de aparecer en los teléfonos de los entrenadores. No se borra el registro.',
-      aceptar: 'Desactivar',
+      titulo: activo ? 'Reactivar aviso' : 'Desactivar aviso',
+      mensaje: activo
+          ? '«${a.titulo}» volverá a aparecer en los teléfonos de los entrenadores.'
+          : '«${a.titulo}» dejará de aparecer en los teléfonos de los entrenadores. No se borra el registro.',
+      aceptar: activo ? 'Reactivar' : 'Desactivar',
     );
     if (ok != true || !mounted) return;
     try {
-      await AvisosEntrenadorService.instance.desactivar(a);
-      _snack('Aviso desactivado.');
+      if (activo) {
+        await AvisosEntrenadorService.instance.guardar(AvisoEntrenador(
+          id: a.id,
+          titulo: a.titulo,
+          mensaje: a.mensaje,
+          modo: a.modo,
+          activo: true,
+          vigenteDesde: a.vigenteDesde,
+          vigenteHasta: a.vigenteHasta,
+          destinatarioTelegramId: a.destinatarioTelegramId,
+        ));
+      } else {
+        await AvisosEntrenadorService.instance.desactivar(a);
+      }
+      _snack(activo ? 'Aviso reactivado.' : 'Aviso desactivado.');
       await _cargar();
     } catch (e) {
-      _snack('No se pudo desactivar: ${mensajeErrorAmable(e)}');
+      _snack(
+          'No se pudo ${activo ? 'reactivar' : 'desactivar'}: ${mensajeErrorAmable(e)}');
     }
   }
 
-  // G-A-48: gemelo de _desactivar — reactivar un aviso
-  // inactivo (antes no había vía: editar NO reactiva por
-  // G#30 y la lista solo ofrecía Desactivar).
-  Future<void> _reactivar(AvisoEntrenador a) async {
-    // P2#9: escritura solo-dueño.
-    if (!AuthService().isOwner) {
-      _snack('Solo el dueño puede reactivar avisos.');
-      return;
-    }
-    final ok = await DialogoApp.confirmar(
-      context,
-      titulo: 'Reactivar aviso',
-      mensaje:
-          '«${a.titulo}» volverá a aparecer en los teléfonos de los entrenadores.',
-      aceptar: 'Reactivar',
-    );
-    if (ok != true || !mounted) return;
-    try {
-      await AvisosEntrenadorService.instance.guardar(AvisoEntrenador(
-        id: a.id,
-        titulo: a.titulo,
-        mensaje: a.mensaje,
-        modo: a.modo,
-        activo: true,
-        vigenteDesde: a.vigenteDesde,
-        vigenteHasta: a.vigenteHasta,
-        destinatarioTelegramId: a.destinatarioTelegramId,
-      ));
-      _snack('Aviso reactivado.');
-      await _cargar();
-    } catch (e) {
-      _snack('No se pudo reactivar: ${mensajeErrorAmable(e)}');
-    }
-  }
+  Future<void> _desactivar(AvisoEntrenador a) =>
+      _cambiarActivoAviso(a, activo: false);
+
+  // G-A-48: reactivar un aviso inactivo (antes no había
+  // vía: editar NO reactiva por G#30 y la lista solo
+  // ofrecía Desactivar).
+  Future<void> _reactivar(AvisoEntrenador a) =>
+      _cambiarActivoAviso(a, activo: true);
 
   @override
   Widget build(BuildContext context) {
@@ -306,7 +304,7 @@ class _AvisosEntrenadorScreenState
                   ),
                   (
                     etiqueta: 'Visto por',
-                    valor: textoVistoPor(a, vistosDeAviso(_vistos, a.id)),
+                    valor: textoVistoPor(a, (_vistosPorAviso[a.id] ?? const [])),
                   ),
                 ],
                 acciones: BotonPrimario(
@@ -362,7 +360,7 @@ class _AvisosEntrenadorScreenState
                   const SizedBox(height: 4),
                   Text(
                     'Visto por: '
-                    '${textoVistoPor(a, vistosDeAviso(_vistos, a.id))}',
+                    '${textoVistoPor(a, (_vistosPorAviso[a.id] ?? const []))}',
                     style: AppTexto.secundario,
                   ),
                   // P-GES-68: el estado EFECTIVO de envío

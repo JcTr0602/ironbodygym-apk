@@ -61,6 +61,15 @@ String _conteo(int n, String uno, String varios) =>
 /// número que la franja «POR REVISAR» del módulo lista
 /// al entrar. Las líneas de estado se derivan de esas
 /// mismas listas.
+///
+/// A10-14·m (aclaración, sin tocar la lógica): DOS
+/// excepciones deliberadas a ese invariante — en Control
+/// el badge suma incidencias + el CONTEO de cambios por
+/// subir (la franja lista UN ítem de cola aunque haya 37
+/// cambios), y en Suplementos el badge suma reservas +
+/// stock crítico (la franja solo lista las reservas). No
+/// «corregir» esos badges a la longitud de su franja:
+/// son los conteos decididos.
 List<DatoModuloPanel> modulosPanel({
   required Map<ModuloPanel, List<ItemPorRevisar>> items,
   required double pendCajaTotal,

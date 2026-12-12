@@ -46,6 +46,7 @@ import '../localdb.dart';
 import 'app_bar.dart';
 import 'componentes.dart';
 import 'editor_avisos_clientes.dart';
+import 'editor_contenido.dart';
 import 'skeleton.dart';
 import 'diseno.dart';
 
@@ -105,45 +106,59 @@ const int kMaxSeriesPorEjercicioRutina = 20;
 /// regla — la barra de publicar lo usa para DESPLEGAR ese
 /// ejercicio en el acordeón al tocarla con un error.
 /// PURO; -1 si todo es publicable.
-int indicePrimerEjercicioConError(List<EjercicioGymAdmin> ejercicios) {
+/// A10-12·k: el escaneo de la primera violación de las
+/// reglas de series vive UNA vez (antes lo copiaban
+/// [indicePrimerEjercicioConError] y
+/// [errorValidacionSeriesRutina], cada uno con su bucle).
+/// Devuelve (índice del ejercicio, índice de la serie o
+/// -1 si es el conteo, código de la regla) o null si todo
+/// es publicable. Códigos: 'muchas', 'repsMin', 'repsMax',
+/// 'peso'.
+(int, int, String)? _primeraViolacionSeries(
+    List<EjercicioGymAdmin> ejercicios) {
   for (var i = 0; i < ejercicios.length; i++) {
     final ej = ejercicios[i];
-    if (ej.series.length > kMaxSeriesPorEjercicioRutina) return i;
-    for (final s in ej.series) {
-      if (s.repsMin < 1) return i;
-      if (s.repsMax != null && s.repsMax! < s.repsMin) return i;
-      if (s.pesoKg != null && s.pesoKg! < 0) return i;
+    if (ej.series.length > kMaxSeriesPorEjercicioRutina) {
+      return (i, -1, 'muchas');
+    }
+    for (var j = 0; j < ej.series.length; j++) {
+      final s = ej.series[j];
+      if (s.repsMin < 1) return (i, j, 'repsMin');
+      if (s.repsMax != null && s.repsMax! < s.repsMin) {
+        return (i, j, 'repsMax');
+      }
+      if (s.pesoKg != null && s.pesoKg! < 0) return (i, j, 'peso');
     }
   }
-  return -1;
+  return null;
+}
+
+int indicePrimerEjercicioConError(List<EjercicioGymAdmin> ejercicios) {
+  return _primeraViolacionSeries(ejercicios)?.$1 ?? -1;
 }
 
 String? errorValidacionSeriesRutina(List<EjercicioGymAdmin> ejercicios,
     {required String Function(String fichaId) tituloDe}) {
-  for (final ej in ejercicios) {
-    final titulo = tituloDe(ej.fichaId);
-    if (ej.series.length > kMaxSeriesPorEjercicioRutina) {
+  final v = _primeraViolacionSeries(ejercicios);
+  if (v == null) return null;
+  final ej = ejercicios[v.$1];
+  final titulo = tituloDe(ej.fichaId);
+  switch (v.$3) {
+    case 'muchas':
       return '«$titulo» tiene ${ej.series.length} series: '
           'el máximo es $kMaxSeriesPorEjercicioRutina por ejercicio.';
-    }
-    for (var i = 0; i < ej.series.length; i++) {
-      final s = ej.series[i];
-      if (s.repsMin < 1) {
-        return '«$titulo», serie ${i + 1}: escribe las repeticiones '
-            'mínimas (al menos 1).';
-      }
-      if (s.repsMax != null && s.repsMax! < s.repsMin) {
-        return '«$titulo», serie ${i + 1}: las repeticiones máximas '
-            '(${s.repsMax}) no pueden ser menos que las mínimas '
-            '(${s.repsMin}).';
-      }
-      if (s.pesoKg != null && s.pesoKg! < 0) {
-        return '«$titulo», serie ${i + 1}: el peso no puede ser '
-            'negativo.';
-      }
-    }
+    case 'repsMin':
+      return '«$titulo», serie ${v.$2 + 1}: escribe las repeticiones '
+          'mínimas (al menos 1).';
+    case 'repsMax':
+      final s = ej.series[v.$2];
+      return '«$titulo», serie ${v.$2 + 1}: las repeticiones máximas '
+          '(${s.repsMax}) no pueden ser menos que las mínimas '
+          '(${s.repsMin}).';
+    default:
+      return '«$titulo», serie ${v.$2 + 1}: el peso no puede ser '
+          'negativo.';
   }
-  return null;
 }
 
 /// Un ejercicio de la rutina con sus series prescritas.
@@ -802,6 +817,81 @@ Future<List<FichaCatalogo>> _cargarCatalogo() async {
 /// del espejo local. En producción vale siempre null.
 Future<List<FichaCatalogo>> Function()? cargarCatalogoRutinasParaTest;
 
+/// A10-13·k: el listado real de rutinas (RPC + parseo) en
+/// un solo sitio — lo comparten la pantalla de lista y el
+/// formulario (guardado/retiro verificados).
+Future<List<RutinaGymAdmin>> listarRutinasGymReal() async {
+  final res = await Supabase.instance.client
+      .rpc('admin_listar_rutinas')
+      .timeout(const Duration(seconds: 12));
+  return ((res as List?) ?? const [])
+      .map((e) =>
+          RutinaGymAdmin.fromJson(Map<String, dynamic>.from(e as Map)))
+      .toList();
+}
+
+/// A10-13·k: la miniatura de una ficha del catálogo y su
+/// caja de reserva, compartidas por la tarjeta del editor
+/// y el selector de fichas (cada sitio conserva su tamaño
+/// y su ancho de decodificación).
+class _CajaMiniaturaFicha extends StatelessWidget {
+  const _CajaMiniaturaFicha({required this.tamano, required this.icono});
+
+  final double tamano;
+  final double icono;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: tamano,
+      height: tamano,
+      alignment: Alignment.center,
+      decoration: BoxDecoration(
+        color: AppColores.superficieHundida(context),
+        borderRadius: BorderRadius.circular(AppRadio.sm),
+        border: Border.all(color: AppColores.borde(context)),
+      ),
+      child: Icon(Icons.fitness_center_rounded,
+          size: icono, color: AppColores.textoSecundario(context)),
+    );
+  }
+}
+
+class _MiniaturaFichaCatalogo extends StatelessWidget {
+  const _MiniaturaFichaCatalogo({
+    required this.ficha,
+    required this.tamano,
+    required this.ancho,
+    required this.icono,
+  });
+
+  final FichaCatalogo ficha;
+  final double tamano;
+  final int ancho;
+  final double icono;
+
+  @override
+  Widget build(BuildContext context) {
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(AppRadio.sm),
+      child: Image(
+        image: providerFotoAcotada(
+            NetworkImage(
+                AppConfig.urlImagenGuia(ficha.slug, ficha.imagenRev)),
+            ancho: ancho),
+        width: tamano,
+        height: tamano,
+        fit: BoxFit.cover,
+        errorBuilder: (_, __, ___) =>
+            _CajaMiniaturaFicha(tamano: tamano, icono: icono),
+        loadingBuilder: (_, hijo, progreso) => progreso == null
+            ? hijo
+            : _CajaMiniaturaFicha(tamano: tamano, icono: icono),
+      ),
+    );
+  }
+}
+
 class EditorRutinasGymScreen extends StatefulWidget {
   const EditorRutinasGymScreen({super.key});
 
@@ -829,13 +919,7 @@ class _EditorRutinasGymScreenState extends State<EditorRutinasGymScreen> {
       });
     }
     try {
-      final res = await Supabase.instance.client
-          .rpc('admin_listar_rutinas')
-          .timeout(const Duration(seconds: 12));
-      final lista = ((res as List?) ?? const [])
-          .map((e) =>
-              RutinaGymAdmin.fromJson(Map<String, dynamic>.from(e as Map)))
-          .toList();
+      final lista = await listarRutinasGymReal();
       if (!mounted) return;
       setState(() {
         _rutinas = lista;
@@ -934,16 +1018,13 @@ class _EditorRutinasGymScreenState extends State<EditorRutinasGymScreen> {
                         );
                       },
                     ),
-      bottomNavigationBar: SafeArea(
-        top: false,
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(AppEspacio.lg,
-              AppEspacio.sm, AppEspacio.lg, AppEspacio.md),
-          child: BotonPrimario(
-            texto: 'Nueva rutina',
-            icono: Icons.add_rounded,
-            onPressed: () => _abrirFormulario(),
-          ),
+      // A10-14·k: el pie fijo compartido de los editores
+      // de contenido (misma SafeArea + padding).
+      bottomNavigationBar: PieFijoEditorContenido(
+        child: BotonPrimario(
+          texto: 'Nueva rutina',
+          icono: Icons.add_rounded,
+          onPressed: () => _abrirFormulario(),
         ),
       ),
     );
@@ -1150,6 +1231,9 @@ class _FormularioRutinaScreenState extends State<FormularioRutinaScreen> {
       if (!mounted) return;
       setState(() {
         _catalogo = lista;
+        // A10-06·k: el mapa id→ficha se construye al cargar
+        // el catálogo, no en cada _fichaDe de cada edición.
+        _fichaPorId = {for (final f in lista) f.id: f};
         _cargandoCatalogo = false;
       });
     } catch (_) {
@@ -1161,12 +1245,11 @@ class _FormularioRutinaScreenState extends State<FormularioRutinaScreen> {
     }
   }
 
-  FichaCatalogo? _fichaDe(String id) {
-    for (final f in _catalogo) {
-      if (f.id == id) return f;
-    }
-    return null;
-  }
+  /// A10-06·k: índice del catálogo cargado (ver
+  /// _cargarCatalogoFormulario).
+  Map<String, FichaCatalogo> _fichaPorId = {};
+
+  FichaCatalogo? _fichaDe(String id) => _fichaPorId[id];
 
   String _tituloDe(String id) => _fichaDe(id)?.titulo ?? id;
 
@@ -1396,15 +1479,8 @@ class _FormularioRutinaScreenState extends State<FormularioRutinaScreen> {
         .timeout(const Duration(seconds: 12));
   }
 
-  Future<List<RutinaGymAdmin>> _listarReal() async {
-    final res = await Supabase.instance.client
-        .rpc('admin_listar_rutinas')
-        .timeout(const Duration(seconds: 12));
-    return ((res as List?) ?? const [])
-        .map((e) =>
-            RutinaGymAdmin.fromJson(Map<String, dynamic>.from(e as Map)))
-        .toList();
-  }
+  Future<List<RutinaGymAdmin>> _listarReal() =>
+      listarRutinasGymReal();
 
   Future<void> _retirar() async {
     // Yunque R5-M6-5: guarda de rol en la acción, como
@@ -1661,12 +1737,9 @@ class _FormularioRutinaScreenState extends State<FormularioRutinaScreen> {
                         ),
                       ),
           ),
-          SafeArea(
-            top: false,
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(AppEspacio.lg,
-                  AppEspacio.sm, AppEspacio.lg, AppEspacio.md),
-              child: Column(
+          // A10-14·k: pie fijo compartido (ver lista).
+          PieFijoEditorContenido(
+            child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   OutlinedButton.icon(
@@ -1705,7 +1778,6 @@ class _FormularioRutinaScreenState extends State<FormularioRutinaScreen> {
                   ],
                 ],
               ),
-            ),
           ),
         ],
       ),
@@ -2247,37 +2319,8 @@ class _TarjetaEjercicioEditorState
   }
 
   Widget _miniatura() {
-    final ficha = widget.ficha!;
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(AppRadio.sm),
-      child: Image(
-        image: providerFotoAcotada(
-            NetworkImage(
-                AppConfig.urlImagenGuia(ficha.slug, ficha.imagenRev)),
-            ancho: 240),
-        width: 40,
-        height: 40,
-        fit: BoxFit.cover,
-        errorBuilder: (_, __, ___) => _cajaMiniatura(),
-        loadingBuilder: (_, hijo, progreso) =>
-            progreso == null ? hijo : _cajaMiniatura(),
-      ),
-    );
-  }
-
-  Widget _cajaMiniatura() {
-    return Container(
-      width: 40,
-      height: 40,
-      alignment: Alignment.center,
-      decoration: BoxDecoration(
-        color: AppColores.superficieHundida(context),
-        borderRadius: BorderRadius.circular(AppRadio.sm),
-        border: Border.all(color: AppColores.borde(context)),
-      ),
-      child: Icon(Icons.fitness_center_rounded,
-          size: 18, color: AppColores.textoSecundario(context)),
-    );
+    return _MiniaturaFichaCatalogo(
+        ficha: widget.ficha!, tamano: 40, ancho: 240, icono: 18);
   }
 
   @override
@@ -2695,17 +2738,38 @@ class _SelectorFichasScreenState extends State<SelectorFichasScreen> {
   String _busqueda = '';
   String? _grupo;
 
+  /// A10-05·k: los textos buscables del catálogo,
+  /// normalizados UNA vez al abrir el selector (antes cada
+  /// tecla re-normalizaba título, equipo, sinónimos y
+  /// músculos de todo el catálogo). El separador \u0000
+  /// conserva la coincidencia por campo de
+  /// [fichaCoincideConBusqueda]: la consulta no puede
+  /// cruzar de un campo a otro.
+  late final List<String> _normCatalogo = [
+    for (final f in widget.catalogo)
+      [
+        sinAcentosBusqueda(f.titulo),
+        sinAcentosBusqueda(f.equipoNombre),
+        for (final t in f.sinonimos) sinAcentosBusqueda(t),
+        for (final t in f.musculos) sinAcentosBusqueda(t),
+      ].join('\u0000'),
+  ];
+
   @override
   void initState() {
     super.initState();
     _seleccion = List.of(widget.seleccionInicial);
   }
 
-  List<FichaCatalogo> get _visibles => widget.catalogo
-      .where((f) =>
-          (_grupo == null || f.grupo == _grupo) &&
-          fichaCoincideConBusqueda(f, _busqueda))
-      .toList();
+  List<FichaCatalogo> get _visibles {
+    final q = sinAcentosBusqueda(_busqueda.trim());
+    return [
+      for (var i = 0; i < widget.catalogo.length; i++)
+        if ((_grupo == null || widget.catalogo[i].grupo == _grupo) &&
+            (q.isEmpty || _normCatalogo[i].contains(q)))
+          widget.catalogo[i],
+    ];
+  }
 
   void _alternar(FichaCatalogo f) {
     setState(() {
@@ -2718,36 +2782,11 @@ class _SelectorFichasScreenState extends State<SelectorFichasScreen> {
   }
 
   Widget _miniatura(FichaCatalogo f) {
-    if (!f.tieneImagen) return _cajaMiniatura();
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(AppRadio.sm),
-      child: Image(
-        image: providerFotoAcotada(
-            NetworkImage(AppConfig.urlImagenGuia(f.slug, f.imagenRev)),
-            ancho: 264),
-        width: 44,
-        height: 44,
-        fit: BoxFit.cover,
-        errorBuilder: (_, __, ___) => _cajaMiniatura(),
-        loadingBuilder: (_, hijo, progreso) =>
-            progreso == null ? hijo : _cajaMiniatura(),
-      ),
-    );
-  }
-
-  Widget _cajaMiniatura() {
-    return Container(
-      width: 44,
-      height: 44,
-      alignment: Alignment.center,
-      decoration: BoxDecoration(
-        color: AppColores.superficieHundida(context),
-        borderRadius: BorderRadius.circular(AppRadio.sm),
-        border: Border.all(color: AppColores.borde(context)),
-      ),
-      child: Icon(Icons.fitness_center_rounded,
-          size: 20, color: AppColores.textoSecundario(context)),
-    );
+    if (!f.tieneImagen) {
+      return const _CajaMiniaturaFicha(tamano: 44, icono: 20);
+    }
+    return _MiniaturaFichaCatalogo(
+        ficha: f, tamano: 44, ancho: 264, icono: 20);
   }
 
   @override

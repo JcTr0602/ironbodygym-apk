@@ -53,6 +53,30 @@ List<Map<String, dynamic>> pagosValidosParaRiesgo(
         List<Map<String, dynamic>> pagos) =>
     pagos.where(pagoCuentaParaRiesgo).toList();
 
+/// A10-17·o: la fila de riesgo viaja TIPADA desde
+/// _clientesEnRiesgo (antes un mapa de claves sueltas que
+/// la UI volvía a castear en cada interpolación).
+class FilaRiesgo {
+  final int id;
+  final String wa;
+  final String telefono;
+  final String nombre;
+  final String ultimoPago;
+  final int haceDias;
+  final int nPagos;
+  final double total;
+  const FilaRiesgo({
+    required this.id,
+    required this.wa,
+    required this.telefono,
+    required this.nombre,
+    required this.ultimoPago,
+    required this.haceDias,
+    required this.nPagos,
+    required this.total,
+  });
+}
+
 class RiesgoScreen extends StatefulWidget {
   const RiesgoScreen({super.key});
 
@@ -61,7 +85,7 @@ class RiesgoScreen extends StatefulWidget {
 }
 
 class _RiesgoScreenState extends State<RiesgoScreen> {
-  List<Map<String, dynamic>> _riesgo = [];
+  List<FilaRiesgo> _riesgo = [];
   // (1.36 H-B4 136-889) búsqueda y orden de la lista.
   String _busqueda = '';
   bool _ordenPorDias = false;
@@ -75,18 +99,17 @@ class _RiesgoScreenState extends State<RiesgoScreen> {
     super.dispose();
   }
 
-  List<Map<String, dynamic>> get _visibles {
+  List<FilaRiesgo> get _visibles {
     final q = _busqueda.trim().toLowerCase();
     final base = q.isEmpty
         ? [..._riesgo]
         : _riesgo
             .where((r) =>
-                '${r['nombre']}'.toLowerCase().contains(q) ||
-                '${r['telefono']}'.contains(q))
+                r.nombre.toLowerCase().contains(q) ||
+                r.telefono.contains(q))
             .toList();
     if (_ordenPorDias) {
-      base.sort((a, b) =>
-          (b['hace_dias'] as int).compareTo(a['hace_dias'] as int));
+      base.sort((a, b) => b.haceDias.compareTo(a.haceDias));
     }
     return base;
   }
@@ -137,7 +160,7 @@ class _RiesgoScreenState extends State<RiesgoScreen> {
   }
 
   /// Inactivos con 3+ pagos cuyo último pago fue hace más de 60 días.
-  Future<List<Map<String, dynamic>>> _clientesEnRiesgo() async {
+  Future<List<FilaRiesgo>> _clientesEnRiesgo() async {
     final clientes = await LocalDb.instance.allMirror('clientes');
     final hoy = ahoraHabana();
     // 1.49 (A10-02·o): primero se filtran los candidatos y
@@ -164,7 +187,7 @@ class _RiesgoScreenState extends State<RiesgoScreen> {
     }
     final pagosPorId =
         await LocalDb.instance.pagosPorClientes(idsCandidatos);
-    final res = <Map<String, dynamic>>[];
+    final res = <FilaRiesgo>[];
     for (final c in candidatos) {
       final cid = c['id'] as int;
       // v1.3.4 (ítem 2): columna `cliente_id` indexada en vez de
@@ -191,21 +214,20 @@ class _RiesgoScreenState extends State<RiesgoScreen> {
       if (wa.isEmpty) {
         wa = normalizarTelefonoWaMe('${c['telefono'] ?? ''}');
       }
-      res.add({
-        'id': cid,
-        'wa': wa,
+      res.add(FilaRiesgo(
+        id: cid,
+        wa: wa,
         // (1.36 H-B4 136-889) la búsqueda también es por teléfono.
-        'telefono': '${c['telefono'] ?? ''} ${c['movil'] ?? ''}',
-        'nombre': '${c['nombre'] ?? '—'}',
-        'ultimo_pago': ultimoStr.substring(0, 10),
-        'hace_dias': haceDias,
-        'n_pagos': hp.length,
-        'total': total,
-      });
+        telefono: '${c['telefono'] ?? ''} ${c['movil'] ?? ''}',
+        nombre: '${c['nombre'] ?? '—'}',
+        ultimoPago: ultimoStr.substring(0, 10),
+        haceDias: haceDias,
+        nPagos: hp.length,
+        total: total,
+      ));
     }
     // Los que más pagaron primero (más valiosos de recuperar).
-    res.sort((a, b) =>
-        (b['total'] as double).compareTo(a['total'] as double));
+    res.sort((a, b) => b.total.compareTo(a.total));
     return res;
   }
 
@@ -221,6 +243,10 @@ class _RiesgoScreenState extends State<RiesgoScreen> {
               titulo: 'Solo el dueño',
               subtitulo: 'Solo el dueño ve esta pantalla.'));
     }
+    // A10-01·o: los visibles se calculan UNA vez por build
+    // (antes el getter re-filtraba y re-ordenaba en el
+    // isEmpty, en el itemCount y en cada fila).
+    final visibles = _visibles;
     return Scaffold(
       appBar: appBarIron(
         context,
@@ -318,7 +344,7 @@ class _RiesgoScreenState extends State<RiesgoScreen> {
                           onAccion: () =>
                               Navigator.of(context).maybePop(),
                         )
-                      : _visibles.isEmpty
+                      : visibles.isEmpty
                           ? EstadoVacio(
                               icono: Icons.search_off_rounded,
                               titulo: 'Sin resultados',
@@ -337,9 +363,9 @@ class _RiesgoScreenState extends State<RiesgoScreen> {
                             padding: const EdgeInsets.symmetric(
                                 horizontal: AppEspacio.md,
                                 vertical: AppEspacio.sm),
-                            itemCount: _visibles.length,
+                            itemCount: visibles.length,
                             itemBuilder: (ctx, i) {
-                              final r = _visibles[i];
+                              final r = visibles[i];
                               return Padding(
                                 padding: const EdgeInsets.only(
                                     bottom: AppEspacio.sm),
@@ -360,8 +386,7 @@ class _RiesgoScreenState extends State<RiesgoScreen> {
                                     // wa.me va directo a
                                     // recuperar al cliente.
                                     onTap: () {
-                                      final cid = r['id'] as int?;
-                                      if (cid == null) return;
+                                      final cid = r.id;
                                       Navigator.of(context).push(
                                           RutaIron(
                                               builder: (_) =>
@@ -370,8 +395,7 @@ class _RiesgoScreenState extends State<RiesgoScreen> {
                                                           cid)));
                                     },
                                     trailing:
-                                        (r['wa'] as String? ?? '')
-                                                .isEmpty
+                                        r.wa.isEmpty
                                             ? null
                                             : TextButton.icon(
                                                 // F2G-30: WhatsApp como
@@ -386,14 +410,14 @@ class _RiesgoScreenState extends State<RiesgoScreen> {
                                                     'WhatsApp'),
                                                 onPressed: () async {
                                                   final nombre =
-                                                      '${r['nombre'] ?? ''}'
+                                                      r.nombre
                                                           .split(' ')
                                                           .first;
                                                   final mensaje =
                                                       Uri.encodeComponent(
                                                           'Hola $nombre, te escribimos de Iron Body Gym: hace un tiempo que no entrenas con nosotros y queremos saber cómo estás. ¡Te esperamos!');
                                                   final url = Uri.parse(
-                                                      'https://wa.me/${r['wa']}?text=$mensaje');
+                                                      'https://wa.me/${r.wa}?text=$mensaje');
                                                   final abierto =
                                                       await launchUrl(url,
                                                           mode: LaunchMode
@@ -410,7 +434,7 @@ class _RiesgoScreenState extends State<RiesgoScreen> {
                                                 },
                                               ),
                                     title: Text(
-                                      '${r['nombre']}',
+                                      r.nombre,
                                       style: AppTexto.subtitulo,
                                     ),
                                     subtitle: Column(
@@ -419,21 +443,21 @@ class _RiesgoScreenState extends State<RiesgoScreen> {
                                               .start,
                                       children: [
                                         Text(
-                                            'Último pago: ${fmtFecha(r['ultimo_pago'] as String?)} '
-                                            '(hace ${r['hace_dias']} días)'),
+                                            'Último pago: ${fmtFecha(r.ultimoPago)} '
+                                            '(hace ${r.haceDias} días)'),
                                         // F2G-30: la cifra con su
                                         // token propio, separada del
                                         // conteo de pagos.
                                         Text(
                                             'Total histórico: '
-                                            '${fmtMonto(r['total'])} CUP',
+                                            '${fmtMonto(r.total)} CUP',
                                             style: AppTexto.conTabulares(
                                                 AppTexto.cuerpo.copyWith(
                                                     fontWeight:
                                                         FontWeight.w700))),
                                         Text(
-                                            '${r['n_pagos']} pagos · '
-                                            'último hace ${r['hace_dias']} días',
+                                            '${r.nPagos} pagos · '
+                                            'último hace ${r.haceDias} días',
                                             style: AppTexto.metadato),
                                       ],
                                     ),

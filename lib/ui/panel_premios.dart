@@ -85,7 +85,7 @@ Future<List<ValePendiente>?> valesVisiblesPorAprobar() async {
   try {
     final res = await Supabase.instance.client
         .rpc('admin_premios_vales')
-        .timeout(const Duration(seconds: 12));
+        .timeout(kTimeoutRpcPremios);
     if (res is! Map) return null;
     final json = Map<String, dynamic>.from(res);
     if (json['ok'] == false ||
@@ -181,7 +181,7 @@ class _PremiosPanelScreenState extends State<PremiosPanelScreen> {
   Future<Map<String, dynamic>> _cargarBandejaReal() async {
     final res = await Supabase.instance.client
         .rpc('admin_premios_vales')
-        .timeout(const Duration(seconds: 12));
+        .timeout(kTimeoutRpcPremios);
     if (res is Map) return Map<String, dynamic>.from(res);
     // 1.28 (M5-A2 ★): una respuesta que no es un mapa NO
     // es una bandeja vacía: es un fallo, y se trata como
@@ -308,7 +308,7 @@ class _PremiosPanelScreenState extends State<PremiosPanelScreen> {
     final res = await Supabase.instance.client.rpc(
       'admin_rechazar_vale_premio',
       params: {'p_vale_id': valeId, 'p_nota': nota},
-    ).timeout(const Duration(seconds: 12));
+    ).timeout(kTimeoutRpcPremios);
     if (res is Map) return Map<String, dynamic>.from(res);
     return {};
   }
@@ -348,6 +348,34 @@ class _PremiosPanelScreenState extends State<PremiosPanelScreen> {
     );
   }
 
+  /// A10-11·m: el esqueleto de resolución de un vale —
+  /// guarda síncrona anti doble toque, marca de «resolviendo»
+  /// con su texto y liberación al final — en un solo sitio
+  /// para aprobar y rechazar.
+  Future<void> _resolverVale(ValePendiente v, String accionInicial,
+      Future<void> Function() cuerpo) async {
+    // Argón 1.26 ALTA: la guarda se toma ANTES del
+    // primer await (check-and-set síncrono, patrón
+    // mi_turno). Antes se asignaba tras el diálogo y un
+    // doble toque abría dos diálogos.
+    if (_resolviendo) return;
+    setState(() {
+      _resolviendo = true;
+      _resolviendoId = v.id;
+      _resolviendoAccion = accionInicial;
+    });
+    try {
+      await cuerpo();
+    } finally {
+      if (mounted) {
+        setState(() {
+          _resolviendo = false;
+          _resolviendoId = null;
+        });
+      }
+    }
+  }
+
   Future<void> _aprobar(ValePendiente v) async {
     // Argón 1.26 ALTA: la guarda se toma ANTES del
     // primer await (check-and-set síncrono, patrón
@@ -355,16 +383,11 @@ class _PremiosPanelScreenState extends State<PremiosPanelScreen> {
     // doble toque abría dos diálogos: dos ops con uuid
     // distinto, el espejo sumando dos veces y la
     // segunda op rechazada en el servidor para siempre.
-    if (_resolviendo) return;
-    setState(() {
-      _resolviendo = true;
-      _resolviendoId = v.id;
-      // F2E-33: «Aplicando…» solo cuando la aplicación
-      // empieza de verdad (tras confirmar); mientras el
-      // diálogo espera, la tarjeta dice eso.
-      _resolviendoAccion = 'Esperando tu confirmación…';
-    });
-    try {
+    // F2E-33: «Aplicando…» solo cuando la aplicación
+    // empieza de verdad (tras confirmar); mientras el
+    // diálogo espera, la tarjeta dice eso.
+    await _resolverVale(v, 'Esperando tu confirmación…', () async {
+      try {
       final cli =
           await LocalDb.instance.mirrorPorIds('clientes', [v.clienteId]);
       final hastaActual = cli.isNotEmpty
@@ -464,27 +487,16 @@ class _PremiosPanelScreenState extends State<PremiosPanelScreen> {
         mostrarSnack(context, 'No se pudo aplicar el premio',
             significado: SignificadoChip.error);
       }
-    } finally {
-      if (mounted) {
-        setState(() {
-          _resolviendo = false;
-          _resolviendoId = null;
-        });
-      }
     }
+    });
   }
 
   Future<void> _rechazar(ValePendiente v) async {
     // Argón 1.26 ALTA: misma guarda síncrona que
     // _aprobar — antes del primer await, no tras el
     // diálogo (doble toque = dos diálogos apilados).
-    if (_resolviendo) return;
-    setState(() {
-      _resolviendo = true;
-      _resolviendoId = v.id;
-      _resolviendoAccion = 'Esperando tu nota…';
-    });
-    try {
+    await _resolverVale(v, 'Esperando tu nota…', () async {
+      try {
       final nota = await showDialog<String>(
         context: context,
         builder: (_) => _DialogoRechazoVale(nombre: v.nombre),
@@ -528,14 +540,8 @@ class _PremiosPanelScreenState extends State<PremiosPanelScreen> {
             context, 'Sin conexión: el rechazo no se aplicó',
             significado: SignificadoChip.error);
       }
-    } finally {
-      if (mounted) {
-        setState(() {
-          _resolviendo = false;
-          _resolviendoId = null;
-        });
-      }
     }
+    });
   }
 
   @override
