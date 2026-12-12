@@ -460,8 +460,23 @@ String normalizarTextoPanel(String s) {
   for (final ch in s.toLowerCase().split('')) {
     buf.write(mapa[ch] ?? ch);
   }
-  return buf.toString().replaceAll(RegExp(r'\s+'), ' ').trim();
+  return buf.toString().replaceAll(_reEspaciosPanel, ' ').trim();
 }
+
+/// A10-01·m: los RegExp de normalización/búsqueda se
+/// compilan una vez (antes nacían en cada llamada y, los
+/// de dígitos, en cada cliente de cada tecla).
+final RegExp _reEspaciosPanel = RegExp(r'\s+');
+final RegExp _reNoDigitoPanel = RegExp(r'\D');
+final RegExp _reSoloDigitosPanel = RegExp(r'[\d\s-]');
+
+/// A10-01·m: el texto buscable de cada función del
+/// catálogo, normalizado una vez (el catálogo es
+/// constante; antes se re-normalizaba entero por tecla).
+final Map<String, String> _textoBuscableFuncion = {
+  for (final f in catalogoFuncionesPanel)
+    f.id: normalizarTextoPanel('${f.titulo} ${f.sinonimos.join(' ')}'),
+};
 
 /// PURO: las funciones cuya título+sinónimos contienen
 /// TODOS los tokens de la consulta (busca por palabras
@@ -474,8 +489,9 @@ List<FuncionPanel> buscarFuncionesPanel(String consulta,
   final tokens = q.split(' ');
   return [
     for (final f in catalogo)
-      if (tokens.every((t) => normalizarTextoPanel(
-              '${f.titulo} ${f.sinonimos.join(' ')}')
+      if (tokens.every((t) => (_textoBuscableFuncion[f.id] ??
+              normalizarTextoPanel(
+                  '${f.titulo} ${f.sinonimos.join(' ')}'))
           .contains(t)))
         f,
   ];
@@ -517,12 +533,12 @@ List<Map<String, dynamic>> buscarClientesPanel(
     // unidos: un match a caballo entre los dos números
     // sería un falso positivo, lección de 136-16).
     final telsDigitos = <String>[
-      '${c['telefono'] ?? ''}'.replaceAll(RegExp(r'\D'), ''),
-      '${c['movil'] ?? ''}'.replaceAll(RegExp(r'\D'), ''),
+      '${c['telefono'] ?? ''}'.replaceAll(_reNoDigitoPanel, ''),
+      '${c['movil'] ?? ''}'.replaceAll(_reNoDigitoPanel, ''),
     ];
-    final qDigitos = q.replaceAll(RegExp(r'\D'), '');
+    final qDigitos = q.replaceAll(_reNoDigitoPanel, '');
     final esConsultaTelefono = qDigitos.length >= 4 &&
-        q.replaceAll(RegExp(r'[\d\s-]'), '').isEmpty;
+        q.replaceAll(_reSoloDigitosPanel, '').isEmpty;
     if (esConsultaTelefono) {
       final casa = telsDigitos.any((td) =>
           td.isNotEmpty &&
