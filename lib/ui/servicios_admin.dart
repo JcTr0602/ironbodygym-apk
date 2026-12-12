@@ -39,6 +39,9 @@ class ServiciosAdminScreen extends StatefulWidget {
 
 class _ServiciosAdminScreenState extends State<ServiciosAdminScreen> {
   bool _cargando = true;
+  // 1.50 A8b-04: ya hubo una carga con datos — los refrescos
+  // posteriores NO sustituyen la lista por el esqueleto.
+  bool _huboDatos = false;
   // 1.36 H-B3 (136-727): guarda de reentrada de _cargar.
   bool _enCurso = false;
   // SL-7 (G06-1): el fallo de carga se VE (EstadoError con
@@ -132,12 +135,16 @@ class _ServiciosAdminScreenState extends State<ServiciosAdminScreen> {
     // para la primera carga de initState).
     if (_enCurso) return;
     _enCurso = true;
+    // 1.50 A8b-04: el esqueleto solo en la carga inicial o en
+    // el reintento tras error; un refresco con la lista ya
+    // visible la deja en pantalla (y conserva el scroll).
+    final mostrarEsqueleto = !_huboDatos || _errorCarga;
     if (mounted) {
       setState(() {
-        _cargando = true;
+        if (mostrarEsqueleto) _cargando = true;
         _errorCarga = false;
       });
-    } else {
+    } else if (mostrarEsqueleto) {
       _cargando = true;
     }
     // (Yunque R2-X1) red de seguridad: la bandera baja
@@ -246,6 +253,7 @@ class _ServiciosAdminScreenState extends State<ServiciosAdminScreen> {
           marcarInactivas: true);
       _personas = personas;
       _cargando = false;
+      _huboDatos = true;
       _errorCarga = false;
     });
   }
