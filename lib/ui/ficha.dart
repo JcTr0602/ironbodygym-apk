@@ -1728,6 +1728,12 @@ class _FichaScreenState extends State<FichaScreen> {
         _tarifaDesconocida = tarifaDesconocida;
         _fiadoDesconocido = fiadoDesconocido;
         _congelacionDesconocida = congelacionDesconocida;
+        if (_suplementosError || _fiadoDesconocido || _congelacionDesconocida) {
+          AppLog.info('ficha: secciones desconocidas en la carga',
+              'suplementos=$_suplementosError, '
+              'fiado=$_fiadoDesconocido, '
+              'congelación=$_congelacionDesconocida');
+        }
         // D-13: con _pagos/_suplementos/_serviciosHist ya
         // asignados, se precalculan entradas y resumen.
         // 1.29 (FB-03): cada recarga vuelve a la muestra
@@ -2098,7 +2104,7 @@ class _FichaScreenState extends State<FichaScreen> {
         _entradasCache = _construirEntradas();
       });
     } catch (e) {
-      AppLog.error('ficha historial completo', e);
+      AppLog.error('ficha historial completo', '$e');
       if (mounted && genAlEntrar == _cargaGen) {
         mostrarSnack(context,
             'No se pudo cargar el historial completo. Se sigue con la muestra reciente.',
