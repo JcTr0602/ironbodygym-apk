@@ -233,15 +233,42 @@ String? _uidSeguro(AuthService auth) {
   }
 }
 
+/// 1.50 (A7b-16): predicado ÚNICO de «hay trabajo de sync
+/// pendiente» para los tres disparos de este archivo (la
+/// tarea única al pausar, el push inmediato al volver y el
+/// push horario). Antes el one-off y el push al volver
+/// miraban solo ops+fotos, mientras el horario miraba
+/// además comprobantes, fotos de incidencias y
+/// esperando-confirmación: un comprobante podía esperar
+/// hasta 1 h sin necesidad. Cuando push() corre, su ciclo
+/// ya cubre todas las colas (contrato SYNC-03): unificar
+/// el predicado solo adelanta la subida, no cambia el
+/// resultado final.
+Future<bool> hayTrabajoSyncPendiente(String? uid) async {
+  final conteo = await LocalDb.instance.conteoPendientesSync(uid);
+  if (conteo.porSubir > 0 ||
+      conteo.conError > 0 ||
+      conteo.esperandoConfirmacion > 0) {
+    return true;
+  }
+  if (await FotosColaService.instance.contarPendientesReclamables() >
+      0) {
+    return true;
+  }
+  if (await LocalDb.instance.contarComprobantesPendientes() > 0) {
+    return true;
+  }
+  if (await LocalDb.instance.contarFotosIncidenciasPendientes() >
+      0) {
+    return true;
+  }
+  return false;
+}
+
 Future<void> programarOneOffSyncSiPendientes() async {
   try {
     final uid = _uidSeguro(AuthService());
-    final conteo =
-        await LocalDb.instance.conteoPendientesSync(uid);
-    final ops = conteo.porSubir + conteo.conError;
-    final fotos =
-        await FotosColaService.instance.contarPendientesReclamables();
-    if (ops == 0 && fotos == 0) return;
+    if (!await hayTrabajoSyncPendiente(uid)) return;
     await Workmanager().registerOneOffTask(
       'ironbody-sync-oneoff',
       'subirPendientes',
@@ -656,25 +683,15 @@ class _IronBodyAppState extends State<IronBodyApp>
   Future<void> _pushHorarioSiHayTrabajo() async {
     try {
       final uid = _uidSeguro(_auth);
-      final conteo =
-          await LocalDb.instance.conteoPendientesSync(uid);
       final pierna = await LocalDb.instance
           .getMeta('last_sync_error_pierna');
-      var hayTrabajo = conteo.porSubir > 0 ||
-          conteo.conError > 0 ||
-          conteo.esperandoConfirmacion > 0 ||
-          pierna == 'subida';
-      if (!hayTrabajo) {
-        hayTrabajo = await FotosColaService.instance
-                    .contarPendientesReclamables() >
-                0 ||
-            await LocalDb.instance.contarComprobantesPendientes() >
-                0 ||
-            await LocalDb.instance
-                    .contarFotosIncidenciasPendientes() >
-                0;
+      // 1.50 (A7b-16): el predicado de colas es el único
+      // compartido; la pierna de subida con error sigue
+      // forzando el push horario por su cuenta.
+      if (pierna != 'subida' &&
+          !await hayTrabajoSyncPendiente(uid)) {
+        return;
       }
-      if (!hayTrabajo) return;
     } catch (_) {
       // El chequeo jamás bloquea un push dudoso.
     }
@@ -808,18 +825,15 @@ class _IronBodyAppState extends State<IronBodyApp>
   }
 
   /// Push inmediato al volver a primer plano cuando hay
-  /// trabajo reclamable (ops por subir o fotos reclamables).
+  /// trabajo reclamable (el predicado único de A7b-16:
+  /// ops, fotos, comprobantes, fotos de incidencias y
+  /// esperando-confirmación).
   /// Sin reclamables no toca la red: el pull de 2 min y el
   /// push horario cubren el resto.
   Future<void> _pushSiReclamablesAlVolver() async {
     try {
       final uid = _uidSeguro(_auth);
-      final conteo =
-          await LocalDb.instance.conteoPendientesSync(uid);
-      final ops = conteo.porSubir + conteo.conError;
-      final fotos = await FotosColaService.instance
-          .contarPendientesReclamables();
-      if (ops == 0 && fotos == 0) return;
+      if (!await hayTrabajoSyncPendiente(uid)) return;
       await SyncEngine.instance.push();
     } catch (_) {}
   }

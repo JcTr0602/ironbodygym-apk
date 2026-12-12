@@ -3,10 +3,14 @@
 library;
 
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:ironbody_gym/localdb.dart';
 import 'package:ironbody_gym/main.dart' as app;
 import 'package:ironbody_gym/ui/home.dart';
+import 'package:path/path.dart' as p;
+import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 void main() {
   group('A7a-13 · fuenteAislada (home)', () {
@@ -56,6 +60,39 @@ void main() {
         corrio = true;
       }());
       expect(corrio, isTrue);
+    });
+  });
+
+  group('A7b-16 · hayTrabajoSyncPendiente (predicado único)', () {
+    setUpAll(() async {
+      sqfliteFfiInit();
+      databaseFactory = databaseFactoryFfi;
+    });
+
+    setUp(() async {
+      final dir = await getDatabasesPath();
+      try {
+        await File(p.join(dir, 'ironbody.db')).delete();
+      } catch (_) {}
+      await LocalDb.resetParaTest();
+      await LocalDb.instance.db;
+    });
+
+    test('sin nada en ninguna cola: no hay trabajo', () async {
+      expect(await app.hayTrabajoSyncPendiente(null), isFalse);
+    });
+
+    test(
+        'un comprobante pendiente YA cuenta como trabajo '
+        '(la cola que el one-off y el push al volver no miraban)',
+        () async {
+      final d = await LocalDb.instance.db;
+      await d.insert('comprobantes_pago', {
+        'comprobante_uuid': 'a7b16-1',
+        'estado': 'pendiente',
+        'creado_en': '2026-12-12T00:00:00',
+      });
+      expect(await app.hayTrabajoSyncPendiente(null), isTrue);
     });
   });
 }
