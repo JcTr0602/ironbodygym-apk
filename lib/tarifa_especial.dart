@@ -677,6 +677,58 @@ void validarMontosTarifaEspecial({
   }
 }
 
+/// 1.50 A5a-24: la validación COMPLETA del otorgamiento en
+/// el motor (antes solo vivía en la UI: nombre/motivo
+/// vacíos, ambos montos ausentes, periodo inválido y
+/// fechas invertidas pasaban si el llamador no era el
+/// diálogo). Las reglas son las del chequeo de la pantalla
+/// (`errorValidacionTarifaEspecial`) trasladadas a los
+/// valores ya parseados. PURO, para fijarlo sin BD.
+void validarOtorgamientoTarifaEspecial({
+  required String nombre,
+  double? montoEfectivo,
+  double? montoTransferencia,
+  required String periodo,
+  required String desde,
+  String? hasta,
+  required String motivo,
+}) {
+  validarMontosTarifaEspecial(
+      montoEfectivo: montoEfectivo,
+      montoTransferencia: montoTransferencia);
+  if (nombre.trim().isEmpty) {
+    throw ArgumentError.value(
+        nombre, 'nombre', 'falta el nombre de la tarifa');
+  }
+  if (motivo.trim().isEmpty) {
+    throw ArgumentError.value(
+        motivo, 'motivo', 'falta el motivo de la tarifa');
+  }
+  if (montoEfectivo == null && montoTransferencia == null) {
+    throw ArgumentError(
+        'La tarifa especial necesita al menos un monto.');
+  }
+  const periodos = {'mensual', 'semanal', 'quincenal', 'diario'};
+  if (!periodos.contains(periodo)) {
+    throw ArgumentError.value(
+        periodo, 'periodo', 'periodo de tarifa no válido');
+  }
+  if (DateTime.tryParse(desde.trim()) == null) {
+    throw ArgumentError.value(
+        desde, 'desde', 'fecha de inicio no válida');
+  }
+  if (hasta != null && hasta.trim().isNotEmpty) {
+    if (DateTime.tryParse(hasta.trim()) == null) {
+      throw ArgumentError.value(
+          hasta, 'hasta', 'fecha de fin no válida');
+    }
+    if (hasta.trim().compareTo(desde.trim()) < 0) {
+      throw ArgumentError.value(
+          hasta, 'hasta', 'el fin no puede ser antes del inicio');
+    }
+  }
+}
+
 /// Otorga (o re-otorga) una tarifa a UN cliente, en UNA transacción:
 /// inactiva la fila activa previa del mismo (cliente, periodo) y
 /// crea la nueva. El índice único parcial exige este orden: primero
@@ -758,9 +810,16 @@ Future<void> _otorgarTarifaEnTxn(
   // DIN2-5-26: la frontera valida antes de tocar la BD
   // (vale para el otorgamiento simple y el múltiple, que
   // comparten este núcleo).
-  validarMontosTarifaEspecial(
+  // 1.50 A5a-24: la validación completa (nombre, motivo,
+  // al menos un monto, periodo y fechas), no solo montos.
+  validarOtorgamientoTarifaEspecial(
+      nombre: nombre,
       montoEfectivo: montoEfectivo,
-      montoTransferencia: montoTransferencia);
+      montoTransferencia: montoTransferencia,
+      periodo: periodo,
+      desde: desde,
+      hasta: vigenteHasta,
+      motivo: motivo);
   final previasEspejo = [
     for (final f in fusionadasPrevias)
       if ((f['cliente_id'] as num?)?.toInt() == clienteId &&
