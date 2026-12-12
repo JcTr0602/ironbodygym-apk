@@ -93,6 +93,14 @@ class FotosProgresoCache {
   }
 
   Future<Directory> _dirRaiz() async {
+    // 1.49 S-A3 (A3d-04): la raíz conocida se REUTILIZA (antes
+    // solo alimentaba al LRU y cada acceso volvía a pedir el
+    // directorio de documentos al canal de plataforma).
+    final conocida = _raizConocida;
+    if (dirBasePruebas == null && conocida != null) {
+      if (!conocida.existsSync()) conocida.createSync(recursive: true);
+      return conocida;
+    }
     final base =
         dirBasePruebas ?? await getApplicationDocumentsDirectory();
     final d = Directory('${base.path}/$nombreDir');
