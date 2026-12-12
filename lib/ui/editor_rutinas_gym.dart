@@ -1164,6 +1164,9 @@ class _FormularioRutinaScreenState extends State<FormularioRutinaScreen> {
       if (!mounted) return;
       setState(() {
         _catalogo = lista;
+        // A10-06·k: el mapa id→ficha se construye al cargar
+        // el catálogo, no en cada _fichaDe de cada edición.
+        _fichaPorId = {for (final f in lista) f.id: f};
         _cargandoCatalogo = false;
       });
     } catch (_) {
@@ -1175,12 +1178,11 @@ class _FormularioRutinaScreenState extends State<FormularioRutinaScreen> {
     }
   }
 
-  FichaCatalogo? _fichaDe(String id) {
-    for (final f in _catalogo) {
-      if (f.id == id) return f;
-    }
-    return null;
-  }
+  /// A10-06·k: índice del catálogo cargado (ver
+  /// _cargarCatalogoFormulario).
+  Map<String, FichaCatalogo> _fichaPorId = {};
+
+  FichaCatalogo? _fichaDe(String id) => _fichaPorId[id];
 
   String _tituloDe(String id) => _fichaDe(id)?.titulo ?? id;
 
