@@ -157,8 +157,21 @@ class _LiquidacionesHistorialScreenState
     // o anulado jamás se pinta «Liquidado»).
     final entregado = montoHistorial(h['monto_entregado']);
     final esperado = montoHistorial(h['monto_esperado']);
-    final arrastre = montoHistorial(h['saldo_arrastre']) ?? 0;
-    final moneda = '${h['moneda'] ?? 'CUP'}';
+    final arrastreDato = montoHistorial(h['saldo_arrastre']);
+    final arrastre = arrastreDato ?? 0;
+    // DIN2-2-24 (1.49): la moneda AUSENTE se pinta «sin
+    // dato», como los montos (P-GES-21) — una liquidación
+    // USD legada sin campo moneda se auditaba como CUP.
+    final monedaCruda = '${h['moneda'] ?? ''}'.trim();
+    final moneda = monedaCruda.isEmpty ? 'sin dato' : monedaCruda;
+    // DIN2-2-24: fila que no cuadra — con los tres datos
+    // presentes, esperado − entregado debe ser el
+    // arrastre guardado; si no, la fila se SEÑALA en la
+    // auditoría en vez de parecer cuadrada.
+    final noCuadra = esperado != null &&
+        entregado != null &&
+        arrastreDato != null &&
+        ((esperado - entregado) - arrastreDato).abs() > 0.01;
     final etiquetaEstado =
         etiquetaEstadoLiquidacion('${h['estado'] ?? ''}');
     final parcial = etiquetaEstado == 'Parcial';
@@ -233,6 +246,15 @@ class _LiquidacionesHistorialScreenState
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
             ),
+            // DIN2-2-24: la fila inconsistente se señala.
+            if (noCuadra)
+              Text(
+                '⚠️ Los importes no cuadran: esperado − '
+                'entregado no es el arrastre guardado.',
+                style: AppTexto.metadato.copyWith(
+                    color: AppColores.alertaTexto(context),
+                    fontWeight: FontWeight.w700),
+              ),
             Text(
               '${fmtFecha('${h['creada_en'] ?? ''}')}'
               '${(h['nota'] as String?)?.isNotEmpty == true ? ' · ${h['nota']}' : ''}',
