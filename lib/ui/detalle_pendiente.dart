@@ -35,6 +35,11 @@ class _DetallePendienteScreenState extends State<DetallePendienteScreen> {
   bool _restringido = false;
   // 1.36 H-B2 (136-674): el fallo de carga se declara.
   bool _errorCarga = false;
+  // DIN2-2-17 (1.49): el bloque secundario (libro C1,
+  // exceso, arrastre) falló a mitad: el resumen puede no
+  // reconciliar y la pantalla lo DICE (antes, catch vacío
+  // y un cuadre que no cuadraba sin explicación).
+  bool _secundarioIncompleto = false;
   List<Map<String, dynamic>> _items = [];
   double _adelantos = 0;
   // 1.22 T-01: la cabecera sale de la función CANÓNICA
@@ -113,6 +118,7 @@ class _DetallePendienteScreenState extends State<DetallePendienteScreen> {
     var excesoUsd = 0.0;
     var arrastreCup = 0.0;
     var arrastreUsd = 0.0;
+    _secundarioIncompleto = false;
     try {
       final contribucion =
           await contribucionLibroC1(widget.trainerId);
@@ -136,7 +142,12 @@ class _DetallePendienteScreenState extends State<DetallePendienteScreen> {
       cubiertoUsd = cubUsd > 0 ? cubUsd : 0;
       arrastreCup = await arrastreVivoCup(widget.trainerId);
       arrastreUsd = await arrastreVivoUsd(widget.trainerId);
-    } catch (_) {}
+    } catch (e) {
+      // DIN2-2-17: bitácora + marca visible (ver el aviso
+      // bajo el héroe); el resumen sigue, incompleto.
+      AppLog.error('ui', 'detalle_secundario_fallo', d: '$e');
+      _secundarioIncompleto = true;
+    }
     if (mounted) {
       setState(() {
         _items = items;
@@ -470,7 +481,26 @@ class _DetallePendienteScreenState extends State<DetallePendienteScreen> {
                 ),
               ),
             ),
-          if (!_cargando && _items.isNotEmpty) _resumenCategorias(context),
+          // DIN2-2-17: el bloque secundario falló — el
+          // desglose puede no reconciliar y se dice.
+          if (!_cargando && _secundarioIncompleto)
+            const Padding(
+              padding: EdgeInsets.fromLTRB(AppEspacio.lg,
+                  AppEspacio.sm, AppEspacio.lg, 0),
+              child: Text(
+                'El desglose de recogidas y arrastre no se '
+                'pudo leer completo: el resumen puede no '
+                'reconciliar con el total.',
+                style: AppTexto.secundario,
+                textAlign: TextAlign.center,
+              ),
+            ),
+          // DIN2-2-18 (1.49): el resumen ya no exige
+          // ítems — un entrenador que SOLO debe arrastre
+          // (sin pagos vivos) quedaba sin descomposición.
+          // _resumenCategorias se oculta solo cuando no
+          // hay nada que desglosar (su guarda interna).
+          if (!_cargando) _resumenCategorias(context),
           Expanded(
             // 1.36 H-B2 (136-674/676): esqueleto al cargar,
             // error declarado y cruce entre estados.
