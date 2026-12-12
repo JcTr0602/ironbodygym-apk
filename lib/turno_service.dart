@@ -186,22 +186,42 @@ class TurnoService {
   /// un turno_id, leídos de la cola — la evidencia de qué
   /// turno era un id que ya no está en la tabla.
   Future<(String, String)?> _datosAperturaDeTurno(String turnoId) async {
+    final d = await _db.db;
+    // 1.49 (A9a-04): la coincidencia se resuelve en SQL con
+    // json_extract (la fila más reciente, mismo orden
+    // creada_ts DESC y misma comparación por texto que el
+    // barrido) en vez de decodificar en Dart TODAS las ops
+    // apertura_turno hasta dar con el turno.
     try {
-      final d = await _db.db;
-      final filas = await d.query('ops_queue',
-          columns: ['payload'],
-          where: "tipo = 'apertura_turno'",
-          orderBy: 'creada_ts DESC');
-      for (final f in filas) {
-        try {
-          final p = jsonDecode('${f['payload']}') as Map<String, dynamic>;
-          if ('${p['turno_id']}' == turnoId) {
-            return ('${p['fecha_turno']}', '${p['turno']}');
-          }
-        } catch (_) {}
-      }
-    } catch (_) {}
-    return null;
+      final filas = await d.rawQuery(
+          "SELECT json_extract(payload, '\$.fecha_turno') AS f, "
+          "json_extract(payload, '\$.turno') AS t "
+          "FROM ops_queue WHERE tipo = 'apertura_turno' "
+          "AND CAST(json_extract(payload, '\$.turno_id') AS TEXT) = ? "
+          'ORDER BY creada_ts DESC LIMIT 1',
+          [turnoId]);
+      if (filas.isEmpty) return null;
+      return ('${filas.first['f']}', '${filas.first['t']}');
+    } catch (_) {
+      // Sin JSON1 (no esperado): el barrido con jsonDecode
+      // fila a fila de siempre, mismo resultado.
+      try {
+        final filas = await d.query('ops_queue',
+            columns: ['payload'],
+            where: "tipo = 'apertura_turno'",
+            orderBy: 'creada_ts DESC');
+        for (final f in filas) {
+          try {
+            final p =
+                jsonDecode('${f['payload']}') as Map<String, dynamic>;
+            if ('${p['turno_id']}' == turnoId) {
+              return ('${p['fecha_turno']}', '${p['turno']}');
+            }
+          } catch (_) {}
+        }
+      } catch (_) {}
+      return null;
+    }
   }
 
   /// Último turno de hoy (cualquier estado: abierto, cerrado,
@@ -384,9 +404,18 @@ class TurnoService {
       final abiertos = await db.query('turnos',
           where: 'telegram_id=? AND estado=?',
           whereArgs: [tid, 'abierto_local']);
-      for (final t in abiertos) {
+      // 1.49 (A9a-05): los estados de op de TODOS los turnos
+      // se leen en paralelo ANTES del bucle (lecturas puras);
+      // las acciones (marcar, re-encolar) siguen en orden,
+      // turno a turno, como antes.
+      final estadosApertura = await Future.wait([
+        for (final t in abiertos)
+          _db.estadoOpTurno('apertura_turno', t['turno_id'] as String),
+      ]);
+      for (var i = 0; i < abiertos.length; i++) {
+        final t = abiertos[i];
         final turnoId = t['turno_id'] as String;
-        final estOp = await _db.estadoOpTurno('apertura_turno', turnoId);
+        final estOp = estadosApertura[i];
         if (estOp == 'aplicada') {
           // 1.28 (M3-A1): marca guardada — solo si la fila sigue
           // abierto_local al escribir.
@@ -414,9 +443,14 @@ class TurnoService {
       final cerrados = await db.query('turnos',
           where: 'telegram_id=? AND estado=?',
           whereArgs: [tid, 'cerrado_local']);
-      for (final t in cerrados) {
+      final estadosCierre = await Future.wait([
+        for (final t in cerrados)
+          _db.estadoOpTurno('cierre_turno', t['turno_id'] as String),
+      ]);
+      for (var i = 0; i < cerrados.length; i++) {
+        final t = cerrados[i];
         final turnoId = t['turno_id'] as String;
-        final estOp = await _db.estadoOpTurno('cierre_turno', turnoId);
+        final estOp = estadosCierre[i];
         if (estOp == 'aplicada') {
           await _db.marcarEstadoTurnoSi(turnoId, 'cerrado_sincronizado',
               desde: {'cerrado_local'});
@@ -713,10 +747,16 @@ class TurnoService {
           columns: ['turno_id'],
           where: 'telegram_id=? AND estado=?',
           whereArgs: [tid, 'abierto_local']);
-      for (final t in abiertos) {
+      // 1.49 (A9a-05): estados en paralelo antes del bucle;
+      // las marcas siguen en orden.
+      final estadosApertura = await Future.wait([
+        for (final t in abiertos)
+          _db.estadoOpTurno('apertura_turno', t['turno_id'] as String),
+      ]);
+      for (var i = 0; i < abiertos.length; i++) {
+        final t = abiertos[i];
         final turnoId = t['turno_id'] as String;
-        if (await _db.estadoOpTurno('apertura_turno', turnoId) ==
-            'aplicada') {
+        if (estadosApertura[i] == 'aplicada') {
           // 1.28 (M3-A1): marca guardada por el estado exacto
           // leído: si el turno se movió en medio, no se pisa.
           await _db.marcarEstadoTurnoSi(turnoId, 'abierto_sincronizado',
@@ -727,9 +767,14 @@ class TurnoService {
           columns: ['turno_id'],
           where: 'telegram_id=? AND estado=?',
           whereArgs: [tid, 'cerrado_local']);
-      for (final t in cerrados) {
+      final estadosCierre = await Future.wait([
+        for (final t in cerrados)
+          _db.estadoOpTurno('cierre_turno', t['turno_id'] as String),
+      ]);
+      for (var i = 0; i < cerrados.length; i++) {
+        final t = cerrados[i];
         final turnoId = t['turno_id'] as String;
-        if (await _db.estadoOpTurno('cierre_turno', turnoId) == 'aplicada') {
+        if (estadosCierre[i] == 'aplicada') {
           await _db.marcarEstadoTurnoSi(turnoId, 'cerrado_sincronizado',
               desde: {'cerrado_local'});
         }
