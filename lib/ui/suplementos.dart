@@ -2712,7 +2712,12 @@ class _EditarSuplementoScreenState
       _nombre.text = '${s['nombre'] ?? ''}';
       _desc.text = '${s['descripcion'] ?? ''}';
       _precio.text = '${s['precio_oficial'] ?? ''}';
-      _stock.text = '${s['stock'] ?? 0}';
+      // 1.49 DIN2-4-21 (a): al DUPLICAR (plantilla = otro
+      // suplemento, no edición del mismo) el stock NO se copia:
+      // nacer con el stock del origen creaba inventario fantasma
+      // (stock copiado × precio) si el dueño olvidaba cambiarlo.
+      // Al editar el propio, su stock sí se conserva.
+      _stock.text = _duplicando ? '0' : '${s['stock'] ?? 0}';
       _costo.text = '${s['costo'] ?? ''}';
       _umbral.text = '${s['umbral_stock'] ?? 3}';
       if (s['peso_valor'] != null) _pesoValor.text = _fmtNum(s['peso_valor']);
