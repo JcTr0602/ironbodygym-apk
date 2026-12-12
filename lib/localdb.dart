@@ -14968,6 +14968,80 @@ class LocalDb {
   /// descarte. Para una op que ya transitó a 'rechazada' el
   /// embudo es inocuo: sus efectos ya se resolvieron al
   /// transitar y cada paso es idempotente o con guarda.
+  // A2-14·C: handlers por tipo de resolverEfectosOpMuerta —
+  // cada bloque conserva su condición, su red (try) y su orden
+  // de ejecución dentro del embudo, sin cambios.
+  Future<void> _efectoAnularPago(DatabaseExecutor ex,
+      Map<String, dynamic> payload, String uuid) async {
+    try {
+      final pid = (payload['pago_id'] as num?)?.toInt();
+      if (pid != null && pid > 0) {
+        await _desmarcarPagoAnuladoSiSinViva(ex, pid,
+            excluirOpUuid: uuid);
+      }
+    } catch (_) {}
+  }
+
+  Future<void> _efectoAnularEntrega(
+      DatabaseExecutor ex, Map<String, dynamic> payload) async {
+    try {
+      final entregaUuid = '${payload['entrega_op_uuid'] ?? ''}';
+      if (entregaUuid.isNotEmpty) {
+        await restaurarEntregaEfectivoDesdeEspejo(entregaUuid,
+            txn: ex);
+      }
+    } catch (_) {}
+  }
+
+  Future<void> _efectoEliminarSuplemento(DatabaseExecutor ex) async {
+    try {
+      for (final t in const [
+        'suplementos',
+        'servicio_pomos',
+        'servicio_botes',
+        'servicio_lotes',
+        'reservas',
+      ]) {
+        await setMetaEn(ex, 'forzar_redescarga_$t', '1');
+      }
+    } catch (_) {}
+  }
+
+  Future<void> _efectoComentarioIncidencia(DatabaseExecutor ex,
+      Map<String, dynamic> payload) async {
+    // F1B-11 (F1-14-02): el descarte manual también resuelve la
+    // fila del comentario — las vías del servidor ya lo hacían
+    // (resolverComentarioIncidenciaRechazado); sin esto quedaba
+    // en sync_estado='pending' para siempre.
+    try {
+      final comentarioId = payload['id'] as String?;
+      if (comentarioId != null) {
+        await ex.update('incidencias_comentarios',
+            {'sync_estado': 'error'},
+            where: 'id=?', whereArgs: [comentarioId]);
+      }
+    } catch (_) {}
+  }
+
+  Future<void> _efectoIncidenciaLocal(DatabaseExecutor ex,
+      Map<String, dynamic> payload, String motivo) async {
+    try {
+      final incidenciaId =
+          (payload['id'] ?? payload['incidencia_id']) as String?;
+      if (incidenciaId != null) {
+        await ex.update(
+            'incidencias_local',
+            {
+              'sincronizada': 0,
+              'sync_estado': 'error',
+              'sync_error': motivo,
+            },
+            where: 'id=?',
+            whereArgs: [incidenciaId]);
+      }
+    } catch (_) {}
+  }
+
   Future<void> resolverEfectosOpMuerta(Map<String, dynamic> op, String motivo,
       {DatabaseExecutor? txn}) async {
     final ex = txn ?? await db;
@@ -14986,12 +15060,7 @@ class LocalDb {
       } catch (_) {}
     }
     if (tipo == 'anular_pago' && payload != null) {
-      try {
-        final pid = (payload['pago_id'] as num?)?.toInt();
-        if (pid != null && pid > 0) {
-          await _desmarcarPagoAnuladoSiSinViva(ex, pid, excluirOpUuid: uuid);
-        }
-      } catch (_) {}
+      await _efectoAnularPago(ex, payload, uuid);
     }
     if (tipo == 'liquidar_entrega_efectivo') {
       try {
@@ -15000,12 +15069,7 @@ class LocalDb {
       } catch (_) {}
     }
     if (tipo == 'anular_entrega_efectivo' && payload != null) {
-      try {
-        final entregaUuid = '${payload['entrega_op_uuid'] ?? ''}';
-        if (entregaUuid.isNotEmpty) {
-          await restaurarEntregaEfectivoDesdeEspejo(entregaUuid, txn: ex);
-        }
-      } catch (_) {}
+      await _efectoAnularEntrega(ex, payload);
     }
     if (tipo == 'inscripcion_venta_suplemento') {
       await _limpiarOptimistaEn(ex, 'ventas_suplementos', uuid);
@@ -15018,17 +15082,7 @@ class LocalDb {
       } catch (_) {}
     }
     if (tipo == 'eliminar_suplemento') {
-      try {
-        for (final t in const [
-          'suplementos',
-          'servicio_pomos',
-          'servicio_botes',
-          'servicio_lotes',
-          'reservas',
-        ]) {
-          await setMetaEn(ex, 'forzar_redescarga_$t', '1');
-        }
-      } catch (_) {}
+      await _efectoEliminarSuplemento(ex);
     }
     if (const {
       'editar_cliente',
@@ -15042,35 +15096,10 @@ class LocalDb {
       } catch (_) {}
     }
     if (tipo == 'agregar_comentario_incidencia' && payload != null) {
-      // F1B-11 (F1-14-02): el descarte manual también resuelve la
-      // fila del comentario — las vías del servidor ya lo hacían
-      // (resolverComentarioIncidenciaRechazado); sin esto quedaba
-      // en sync_estado='pending' para siempre.
-      try {
-        final comentarioId = payload['id'] as String?;
-        if (comentarioId != null) {
-          await ex.update('incidencias_comentarios',
-              {'sync_estado': 'error'},
-              where: 'id=?', whereArgs: [comentarioId]);
-        }
-      } catch (_) {}
+      await _efectoComentarioIncidencia(ex, payload);
     }
     if (_tiposIncidenciaLocal.contains(tipo) && payload != null) {
-      try {
-        final incidenciaId =
-            (payload['id'] ?? payload['incidencia_id']) as String?;
-        if (incidenciaId != null) {
-          await ex.update(
-              'incidencias_local',
-              {
-                'sincronizada': 0,
-                'sync_estado': 'error',
-                'sync_error': motivo,
-              },
-              where: 'id=?',
-              whereArgs: [incidenciaId]);
-        }
-      } catch (_) {}
+      await _efectoIncidenciaLocal(ex, payload, motivo);
     }
   }
 
