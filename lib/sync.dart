@@ -3319,6 +3319,25 @@ class SyncEngine {
   /// veredicto (donde hoy deciden sellos y errores); el
   /// cierre real ocurre UNA vez, en el `finally` de
   /// `_conLock`, con el candado aún tomado.
+  /// 1.49 (A1-07·a): el cierre de corrida por sesión muerta,
+  /// en un solo sitio (el patrón persistir error de sesión +
+  /// veredicto con el mensaje canónico estaba copiado en
+  /// run/alcance/push/pull y la rama de excepción del
+  /// alcance). [persistir]: la vía de bandera del alcance ya
+  /// persiste el error por su cuenta y aquí solo veredicta.
+  Future<void> _cerrarCorridaPorSesionMuerta(String estado,
+      {int subidos = 0, int bajados = 0, bool persistir = true}) async {
+    if (persistir) {
+      await _persistirErrorCorrida(
+          codigo: 'sesion_invalida', pierna: 'sesion');
+    }
+    _diarioVeredicto(estado,
+        subidos: subidos,
+        bajados: bajados,
+        motivo: mensajeSesionInvalida,
+        error: mensajeSesionInvalida);
+  }
+
   void _diarioVeredicto(
     String estado, {
     int subidos = 0,
@@ -4275,17 +4294,13 @@ class SyncEngine {
           // error VISIBLE y persistido, jamás éxito vacío.
           // Es el desenlace que la incidencia Duany no tuvo:
           // su teléfono selló «al día» con la sesión muerta.
-          await _persistirErrorCorrida(
-              codigo: 'sesion_invalida', pierna: 'sesion');
           errorCorrida = mensajeSesionInvalida;
-          _diarioVeredicto(
+          await _cerrarCorridaPorSesionMuerta(
               subidos > 0 || bajados > 0
                   ? EstadoCorrida.parcial
                   : EstadoCorrida.fallida,
               subidos: subidos,
-              bajados: bajados,
-              motivo: mensajeSesionInvalida,
-              error: mensajeSesionInvalida);
+              bajados: bajados);
         } else if (espejoVacioBloquea) {
           const msgEspejoVacio =
               'El teléfono quedó sin clientes aunque el servidor '
@@ -4951,10 +4966,8 @@ class SyncEngine {
         // alcance es fallida, y «completa» exige además el
         // cursor confirmado de la bajada.
         if (sesionMuertaScope) {
-          _diarioVeredicto(EstadoCorrida.fallida,
-              bajados: bajadosScope,
-              motivo: mensajeSesionInvalida,
-              error: mensajeSesionInvalida);
+          await _cerrarCorridaPorSesionMuerta(EstadoCorrida.fallida,
+              bajados: bajadosScope, persistir: false);
         } else {
           final alcanceCompleto = alcanceSellableComoExito(
                   fallidasScope: fallidasScope,
@@ -5001,10 +5014,8 @@ class SyncEngine {
         await _persistirErrorCorrida(
             codigo: 'sesion_invalida', pierna: 'sesion');
         _emit(SyncPhase.idle);
-        _diarioVeredicto(EstadoCorrida.fallida,
-            bajados: bajadosScope,
-            motivo: mensajeSesionInvalida,
-            error: mensajeSesionInvalida);
+        await _cerrarCorridaPorSesionMuerta(EstadoCorrida.fallida,
+            bajados: bajadosScope, persistir: false);
       } catch (e) {
         errorEnCiclo = true;
         final errSync = await _describeErrorVisible(e);
@@ -5514,13 +5525,8 @@ class SyncEngine {
         // propia rama de excepción de este push() — antes solo
         // anotaba el diario y, con el registro previo limpio, la
         // UI seguía enseñando «al día» con la sesión muerta.
-        await _persistirErrorCorrida(
-            codigo: 'sesion_invalida', pierna: 'sesion');
-        _diarioVeredicto(EstadoCorrida.parcial,
-            subidos: subidos,
-            bajados: bajados,
-            motivo: mensajeSesionInvalida,
-            error: mensajeSesionInvalida);
+        await _cerrarCorridaPorSesionMuerta(EstadoCorrida.parcial,
+            subidos: subidos, bajados: bajados);
       } else if (_ultimoPushLimpio && pullVerificado) {
         _diarioVeredicto(EstadoCorrida.completa,
             subidos: subidos, bajados: bajados);
@@ -5988,12 +5994,8 @@ class SyncEngine {
       // la pantalla y para el diario.
       if (_sinSesionEnCorrida) {
         sinSesionPull = true;
-        await _persistirErrorCorrida(
-            codigo: 'sesion_invalida', pierna: 'sesion');
-        _diarioVeredicto(EstadoCorrida.fallida,
-            bajados: bajados,
-            motivo: mensajeSesionInvalida,
-            error: mensajeSesionInvalida);
+        await _cerrarCorridaPorSesionMuerta(EstadoCorrida.fallida,
+            bajados: bajados);
       } else {
         // Fase 1 (SYNC-02 + SYNC-05): el veredicto de pull()
         // mira la bajada ENTERA, como run() — la pasada de
