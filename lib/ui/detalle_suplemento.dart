@@ -283,6 +283,22 @@ class _DialogoVentaRapidaState extends State<_DialogoVentaRapida> {
           _clienteId = null;
           _clienteNombre = '';
         }
+        // 1.49 DIN2-4-06 (b): el preseleccionado también se
+        // revalida contra la vista PROTEGIDA (el toque en la
+        // lista sí bloquea protegidos; la preselección no lo
+        // hacía y la venta a un protegido rebotaba en el
+        // servidor tras descontar stock local).
+        if (_clienteId != null) {
+          final preseleccionado = _clientes
+              .where(
+                  (c) => (c['id'] as num?)?.toInt() == _clienteId)
+              .firstOrNull;
+          if (preseleccionado != null &&
+              esVistaProtegida(preseleccionado)) {
+            _clienteId = null;
+            _clienteNombre = '';
+          }
+        }
         _cargandoDatos = false;
         _errorCargaDatos = null;
       });
