@@ -714,26 +714,17 @@ class _GuiaEditorScreenState extends State<GuiaEditorScreen> {
     // (foto_elegir.dart) — try/catch con aviso visible,
     // recuperación con retrieveLostData y guarda
     // anti-doble-toque. Era un pickImage pelado.
-    final img = await elegirFotoSegura(
-      context,
-      origen: ImageSource.gallery,
-      maxWidth: 1024,
-      maxHeight: 1024,
-    );
-    if (img == null || !mounted) return;
+    // A10-15·j: elegir + comprimir, compartido con
+    // GymPedia (elegirYComprimirFotoContenido).
+    final eleccion = await elegirYComprimirFotoContenido(context);
+    if (eleccion.cancelada || !mounted) return;
+    final bytes = eleccion.bytes;
+    if (bytes == null) {
+      _aviso('No se pudo procesar la imagen.');
+      return;
+    }
     setState(() => _ocupado = true);
     try {
-      final bytes = await FlutterImageCompress.compressWithFile(
-        img.path,
-        minWidth: 1024,
-        minHeight: 1024,
-        quality: 82,
-        format: CompressFormat.webp,
-      );
-      if (bytes == null) {
-        _aviso('No se pudo procesar la imagen.');
-        return;
-      }
       final rutaVieja = _imagenLocal;
       final ruta = await _db.guiaGuardarImagenLocal(slug, bytes);
       if (rutaVieja.isNotEmpty && rutaVieja != ruta) {
