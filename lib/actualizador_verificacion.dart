@@ -23,10 +23,21 @@
 // por el puerto [PuertoInfoApk]: en producción lo
 // implementa el puente nativo (R6); en tests, un doble.
 import 'dart:io';
+import 'dart:isolate';
 
 import 'package:crypto/crypto.dart';
 
 import 'actualizacion_app.dart';
+
+/// A4A-02 (1.49): SHA-256 de un archivo grande en un
+/// isolate aparte (función top-level, solo recibe la
+/// ruta): mismo digest y mismos veredictos, sin
+/// procesar ~100 MB en el isolate de la UI.
+Future<String> sha256DeArchivoEnIsolate(String ruta) =>
+    Isolate.run(() async {
+      final digest = await sha256.bind(File(ruta).openRead()).first;
+      return digest.toString();
+    });
 
 /// El paquete de esta app (fijo del diseño §5.2).
 const String kPaqueteAppGestion = 'com.ironbodygym.ironbody_gym';
@@ -108,8 +119,8 @@ class VerificadorActualizacion {
     // legítima tras descargarla entera. (La regla de
     // publicación sigue siendo minúsculas; esto es la
     // red en la comparación, no otra regla.)
-    final digest = await sha256.bind(archivo.openRead()).first;
-    if (digest.toString() != oferta.sha256.toLowerCase()) {
+    final digest = await sha256DeArchivoEnIsolate(archivo.path);
+    if (digest != oferta.sha256.toLowerCase()) {
       return ResultadoVerificacion.fallo(FalloVerificacion.hash,
           'sha256 distinto del manifiesto');
     }

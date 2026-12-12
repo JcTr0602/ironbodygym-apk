@@ -446,8 +446,8 @@ class ActualizadorControlador {
         return false;
       }
       final digest =
-          await sha256.bind(almacen.parcheCompleto.openRead()).first;
-      return digest.toString() == esperado.toLowerCase();
+          await sha256DeArchivoEnIsolate(almacen.parcheCompleto.path);
+      return digest == esperado.toLowerCase();
     } catch (_) {
       return false;
     }
@@ -850,8 +850,8 @@ class ActualizadorControlador {
       if (await archivo.length() != p.desdeTamanoBytes) {
         return MotivoDelta.shaOrigen;
       }
-      final digest = await sha256.bind(archivo.openRead()).first;
-      if (digest.toString() != p.desdeSha256.toLowerCase()) {
+      final digest = await sha256DeArchivoEnIsolate(archivo.path);
+      if (digest != p.desdeSha256.toLowerCase()) {
         return MotivoDelta.shaOrigen;
       }
     } catch (_) {
@@ -936,13 +936,11 @@ class ActualizadorControlador {
     // y la promoción no se repite (borraría el bueno).
     final sobreCompleto = !await almacen.parcheParcial.exists() &&
         await almacen.parcheCompleto.exists();
-    final digest = await sha256
-        .bind((sobreCompleto
-                ? almacen.parcheCompleto
-                : almacen.parcheParcial)
-            .openRead())
-        .first;
-    if (digest.toString() != p.sha256.toLowerCase()) {
+    final digest = await sha256DeArchivoEnIsolate((sobreCompleto
+            ? almacen.parcheCompleto
+            : almacen.parcheParcial)
+        .path);
+    if (digest != p.sha256.toLowerCase()) {
       return _trasDescarteParche(
         almacen: almacen,
         estado: vigente,
@@ -1594,8 +1592,8 @@ class ActualizadorControlador {
       if (await definitivo.length() != oferta.tamanoBytes) {
         return false;
       }
-      final digest = await sha256.bind(definitivo.openRead()).first;
-      return digest.toString() == oferta.sha256.toLowerCase();
+      final digest = await sha256DeArchivoEnIsolate(definitivo.path);
+      return digest == oferta.sha256.toLowerCase();
     } catch (_) {
       return false;
     }
