@@ -1140,6 +1140,12 @@ class _FichaScreenState extends State<FichaScreen> {
   // precalculados en _cargar (antes se reconstruían, ordenaban
   // y recorrían en CADA build de la ficha).
   List<Map<String, dynamic>> _entradasCache = [];
+  // 1.49 (A6a-03): la lista COMPLETA de pagos de la última
+  // carga (la muestra de 10 vive en _pagos): _cargarInterno
+  // ya la pagó entera (último pago y conciliar la recorren)
+  // y _verHistorialCompleto la reutiliza en vez de repetir
+  // el mismo escaneo de 100000.
+  List<Map<String, dynamic>>? _pagosCompletosCache;
   // E3-F (F-A §1.4): el campo _ultimaMedida (1.25 T57) se
   // retira con su tarjeta — la última medida vive en la
   // tarjeta de Medidas, que abre la pestaña «Progreso».
@@ -1447,6 +1453,7 @@ class _FichaScreenState extends State<FichaScreen> {
     final pagosCompletos =
         await pagosDe(widget.clienteId, limit: 100000);
     final pagos = pagosCompletos.take(10).toList();
+    _pagosCompletosCache = pagosCompletos;
     // 1.25 T14: totales de por vida (sin el recorte de 10).
     final totalesVida = await totalesPagosCliente(widget.clienteId);
     // 1.25 T15: último pago real (la lista viene ordenada
@@ -1979,9 +1986,15 @@ class _FichaScreenState extends State<FichaScreen> {
     if (_historialCompleto || _cargandoHistorialCompleto) return;
     _cargandoHistorialCompleto = true;
     try {
-      final pagos = await pagosDe(widget.clienteId, limit: 100000);
-      final suplementos =
-          await _suplementosDe(widget.clienteId, sinLimite: true);
+      // 1.49 (A6a-03): sin re-escanear lo que la carga ya
+      // trajo: pagos completos de la caché de la carga; las
+      // ventas solo se re-piden sin límite si la muestra
+      // venía recortada (20).
+      final pagos = _pagosCompletosCache ??
+          await pagosDe(widget.clienteId, limit: 100000);
+      final suplementos = _suplementos.length >= 20
+          ? await _suplementosDe(widget.clienteId, sinLimite: true)
+          : _suplementos;
       if (!mounted) return;
       setState(() {
         _pagos = pagos;
