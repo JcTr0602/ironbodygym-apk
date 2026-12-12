@@ -3034,7 +3034,6 @@ class _FichaScreenState extends State<FichaScreen> {
     // una op que rebotaría dejando el espejo divergente.
     if (tel != actual && PermisosEntrenador().canEditarFichas) {
       final tel8 = tel.length == 10 ? tel.substring(2) : tel;
-      await LocalDb.instance.updateMirrorTelefono(widget.clienteId, tel8);
       // 1.25 Panel 9: el teléfono anterior viaja en
       // la op (registro antes → después).
       final payloadTel = <String, dynamic>{
@@ -3044,19 +3043,44 @@ class _FichaScreenState extends State<FichaScreen> {
       final antesTel = antesEdicionCliente(
           {'telefono': '${c?['telefono'] ?? ''}'}, payloadTel);
       if (antesTel.isNotEmpty) payloadTel['antes'] = antesTel;
-      await LocalDb.instance.queueOp(
-        opUuid: const Uuid().v4(),
-        tipo: 'editar_cliente',
-        payload: payloadTel,
-      );
+      // 1.50 (A6a-26): espejo + op en UNA transacción y con
+      // captura: si encolar falla, el espejo NO afirma un
+      // teléfono que el servidor nunca recibirá, y el fallo
+      // se anuncia en vez de escapar mudo.
+      try {
+        final dTel = await LocalDb.instance.db;
+        await dTel.transaction((txn) async {
+          await LocalDb.instance
+              .updateMirrorTelefono(widget.clienteId, tel8, txn: txn);
+          await LocalDb.instance.queueOp(
+            opUuid: const Uuid().v4(),
+            tipo: 'editar_cliente',
+            payload: payloadTel,
+            txn: txn,
+          );
+        });
+      } catch (e) {
+        AppLog.error('ficha guardar teléfono regalo', '$e');
+        if (mounted) {
+          mostrarSnack(context,
+              'No se pudo guardar el teléfono. Se abre el chat sin guardarlo.',
+              significado: SignificadoChip.error);
+        }
+      }
       unawaited(SyncEngine.instance.push());
     }
     final url =
         Uri.parse('https://wa.me/$tel?text=${Uri.encodeComponent(mensaje)}');
     // 1.36 H-B1 (136-320): si WhatsApp no abre, no se
     // finge el envío.
-    final ok =
-        await launchUrl(url, mode: LaunchMode.externalApplication);
+    // 1.50 (A6a-26): la excepción de launchUrl vale como false.
+    bool ok;
+    try {
+      ok = await launchUrl(url, mode: LaunchMode.externalApplication);
+    } catch (e) {
+      AppLog.error('ficha abrir WhatsApp regalo', '$e');
+      ok = false;
+    }
     if (!ok) {
       if (mounted) {
         mostrarSnack(context, 'No se pudo abrir WhatsApp.',
