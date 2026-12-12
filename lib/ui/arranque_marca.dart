@@ -90,7 +90,11 @@ class _EnvoltorioArranqueMarcaState
                   }
                 });
               },
-              child: const MarcaArranque(),
+              // 1.49 (A7f-02): la capa de marca va
+              // aislada en su propia capa de repintado
+              // durante el fundido: el fundido no
+              // repinta la pantalla de debajo.
+              child: const RepaintBoundary(child: MarcaArranque()),
             ),
           ),
         ),
@@ -140,6 +144,15 @@ class MarcaArranque extends StatelessWidget {
                   child: Image.asset('assets/logo.jpg',
                       height: 156,
                       width: 156,
+                      // 1.49 (A7f-02): decodificar a la
+                      // medida pintada (156 × densidad),
+                      // no a la resolución intrínseca.
+                      cacheWidth: (156 *
+                              MediaQuery.devicePixelRatioOf(context))
+                          .round(),
+                      cacheHeight: (156 *
+                              MediaQuery.devicePixelRatioOf(context))
+                          .round(),
                       // 1.39 (G14-06): contain, como en el
                       // login — cover recortaba el wordmark
                       // por los lados («RON BODY GYM»).
