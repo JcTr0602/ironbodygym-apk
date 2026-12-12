@@ -98,12 +98,22 @@ class FotoCajaDia {
   /// vez de afirmar el total como exacto.
   final int opsConPrecioVigente;
 
+  /// DIN2-3-19 (1.49): pagos por transferencia del día
+  /// cuya conciliación está RECHAZADA (el dinero no llegó
+  /// al banco) y que aun así cuentan en el total de
+  /// transferencias de la foto — la conciliación es
+  /// CONTROL, no contabilidad (diseño aprobado: la marca
+  /// no mueve dinero; sacarlo de la caja es anular el
+  /// pago). Lo que faltaba era la SEÑAL en la Caja.
+  final int transferenciasRechazadas;
+
   const FotoCajaDia({
     required this.fecha,
     required this.movimientos,
     required this.fallosPorSeccion,
     required this.opsNoValoradas,
     this.opsConPrecioVigente = 0,
+    this.transferenciasRechazadas = 0,
   });
 
   /// Todas las fuentes verificadas: solo entonces los
@@ -573,6 +583,9 @@ Future<({bool ok, FotoCajaDia? data, Object? error})> cargarCajaDia({
   // DIN2-3-02: ops valoradas con tarifa vigente (sin
   // importe congelado en su payload).
   var conPrecioVigente = 0;
+  // DIN2-3-19: transferencias del día marcadas
+  // rechazadas en conciliación (señal, no resta).
+  var rechazadas = 0;
   final db = LocalDb.instance;
 
   var anulados = <int>{};
@@ -610,7 +623,17 @@ Future<({bool ok, FotoCajaDia? data, Object? error})> cargarCajaDia({
         try {
           final m = movimientoPagoEspejoCajaDia(p,
               anuladosEnCola: anulados, casas: casas);
-          if (m != null) deEspejo.add(m);
+          if (m != null) {
+            deEspejo.add(m);
+            // DIN2-3-19: la rechazada cuenta en el total
+            // (control, no contabilidad) pero se CUENTA
+            // aparte para la señal de la pantalla.
+            if (m.metodo == 'transferencia' &&
+                '${p['conciliacion'] ?? ''}'.trim() ==
+                    'rechazada') {
+              rechazadas++;
+            }
+          }
         } catch (_) {
           noValoradas++;
         }
@@ -780,6 +803,7 @@ Future<({bool ok, FotoCajaDia? data, Object? error})> cargarCajaDia({
     fallosPorSeccion: fallos,
     opsNoValoradas: noValoradas,
     opsConPrecioVigente: conPrecioVigente,
+    transferenciasRechazadas: rechazadas,
   );
   return (ok: true, data: foto, error: null);
 }
