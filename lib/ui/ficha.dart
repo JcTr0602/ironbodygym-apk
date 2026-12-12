@@ -7623,7 +7623,11 @@ class _DialogoWhatsAppRegaloState extends State<_DialogoWhatsAppRegalo> {
         ),
         BotonPrimario(
           texto: 'Abrir WhatsApp',
-          onPressed: () async {
+          // 1.50 (A6b-27): la acción va por `accion` — el
+          // botón pone su guarda de vuelo y un doble toque ya
+          // no reentra _abrirWhatsAppRegalo (antes onPressed
+          // pelado: dos toques, dos aperturas y dos pops).
+          accion: () async {
             final ok = await widget.alAbrir(_telCtrl.text);
             if (!ok) {
               if (context.mounted) {
