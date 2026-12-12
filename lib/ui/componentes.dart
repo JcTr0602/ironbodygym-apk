@@ -111,18 +111,34 @@ class BotonPrimario extends StatefulWidget {
   State<BotonPrimario> createState() => _BotonPrimarioState();
 }
 
-class _BotonPrimarioState extends State<BotonPrimario> {
+/// 1.49 (A7d-08): la lógica anti-doble-toque de los
+/// botones con acción asíncrona (enCurso + lanzar con
+/// try/finally) vive UNA vez en este mixin — los tres
+/// botones (Primario/Secundario/Peligro) la copiaban
+/// literalmente, y es la guarda de las acciones de
+/// dinero: un solo sitio la mantiene.
+mixin _LanzadorBotonState<T extends StatefulWidget> on State<T> {
   bool _enCurso = false;
+
+  /// La acción asíncrona del botón concreto.
+  Future<void> Function() get _accionDelBoton;
 
   Future<void> _lanzar() async {
     if (_enCurso) return;
     setState(() => _enCurso = true);
     try {
-      await widget.accion!();
+      await _accionDelBoton();
     } finally {
       if (mounted) setState(() => _enCurso = false);
     }
   }
+}
+
+class _BotonPrimarioState extends State<BotonPrimario>
+    with _LanzadorBotonState<BotonPrimario> {
+  @override
+  Future<void> Function() get _accionDelBoton => widget.accion!;
+
 
   @override
   Widget build(BuildContext context) {
@@ -537,18 +553,11 @@ class BotonSecundario extends StatefulWidget {
   State<BotonSecundario> createState() => _BotonSecundarioState();
 }
 
-class _BotonSecundarioState extends State<BotonSecundario> {
-  bool _enCurso = false;
+class _BotonSecundarioState extends State<BotonSecundario>
+    with _LanzadorBotonState<BotonSecundario> {
+  @override
+  Future<void> Function() get _accionDelBoton => widget.accion!;
 
-  Future<void> _lanzar() async {
-    if (_enCurso) return;
-    setState(() => _enCurso = true);
-    try {
-      await widget.accion!();
-    } finally {
-      if (mounted) setState(() => _enCurso = false);
-    }
-  }
 
   @override
   Widget build(BuildContext context) {
@@ -665,18 +674,11 @@ class BotonPeligro extends StatefulWidget {
   State<BotonPeligro> createState() => _BotonPeligroState();
 }
 
-class _BotonPeligroState extends State<BotonPeligro> {
-  bool _enCurso = false;
+class _BotonPeligroState extends State<BotonPeligro>
+    with _LanzadorBotonState<BotonPeligro> {
+  @override
+  Future<void> Function() get _accionDelBoton => widget.accion!;
 
-  Future<void> _lanzar() async {
-    if (_enCurso) return;
-    setState(() => _enCurso = true);
-    try {
-      await widget.accion!();
-    } finally {
-      if (mounted) setState(() => _enCurso = false);
-    }
-  }
 
   @override
   Widget build(BuildContext context) {
