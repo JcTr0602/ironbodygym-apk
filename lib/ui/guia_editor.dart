@@ -632,7 +632,9 @@ class _GuiaEditorScreenState extends State<GuiaEditorScreen> {
         if (_tieneImagen && _imagenLocal.isNotEmpty)
           Padding(
             padding: const EdgeInsets.only(bottom: AppEspacio.sm),
-            child: Image.file(File(_imagenLocal),
+            child: Image(
+            image: providerFotoAcotada(FileImage(File(_imagenLocal)),
+                ancho: 1080),
             height: 120,
             width: double.infinity,
             fit: BoxFit.cover),
@@ -640,9 +642,12 @@ class _GuiaEditorScreenState extends State<GuiaEditorScreen> {
         else if (_tieneImagen && _publicadoExiste)
           Padding(
             padding: const EdgeInsets.only(bottom: AppEspacio.sm),
-            child: Image.network(
+            child: Image(
               // 1.23 (#9): URL versionada por imagen_rev.
-              AppConfig.urlImagenGuia(_slug.text.trim(), _imagenRev),
+              image: providerFotoAcotada(
+                  NetworkImage(
+                      AppConfig.urlImagenGuia(_slug.text.trim(), _imagenRev)),
+                  ancho: 1080),
               height: 120,
               errorBuilder: (_, __, ___) =>
                   const Text('Sin vista previa de la imagen.'),
@@ -1160,7 +1165,9 @@ class _GuiaEditorScreenState extends State<GuiaEditorScreen> {
             if (_tieneImagen && _imagenLocal.isNotEmpty)
               Padding(
                 padding: const EdgeInsets.only(bottom: AppEspacio.sm),
-                child: Image.file(File(_imagenLocal),
+                child: Image(
+                    image: providerFotoAcotada(
+                        FileImage(File(_imagenLocal)), ancho: 1080),
                     height: 160,
                     width: double.infinity,
                     fit: BoxFit.cover),
@@ -1168,13 +1175,15 @@ class _GuiaEditorScreenState extends State<GuiaEditorScreen> {
             else if (_tieneImagen && _publicadoExiste)
               Padding(
                 padding: const EdgeInsets.only(bottom: AppEspacio.sm),
-                child: Image.network(
+                child: Image(
                   // Argón P2#14 pedía reventar la caché tras
                   // republicar: con el nombre versionado por
                   // imagen_rev (1.23 #9) cada revisión es un
                   // objeto distinto y la caché se invalida sola.
-                  AppConfig.urlImagenGuia(
-                      _slug.text.trim(), _imagenRev),
+                  image: providerFotoAcotada(
+                      NetworkImage(AppConfig.urlImagenGuia(
+                          _slug.text.trim(), _imagenRev)),
+                      ancho: 1080),
                   height: 160,
                   errorBuilder: (_, __, ___) =>
                       const Text('Sin vista previa de la imagen.'),
