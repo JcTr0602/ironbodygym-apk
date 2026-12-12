@@ -11,6 +11,7 @@
 /// teléfono, la op rebota y llega por incidencias.
 library;
 
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -67,10 +68,36 @@ Future<bool> mostrarDialogoConciliar(
   return ok == true;
 }
 
+/// 1.50 A5b-27: guarda de vuelo de la resolución del
+/// comprobante — toques repetidos no lanzan resoluciones
+/// paralelas ni apilan diálogos.
+bool _verComprobanteEnVuelo = false;
+
 /// Ver la foto del comprobante de una transferencia (misma
 /// cadena de resolución que la ficha: archivo local → ruta
 /// guardada → ruta determinista vía FotoCache).
 Future<void> verComprobanteTransferencia(
+    BuildContext context, String uuid) async {
+  // 1.50 A5b-27 (acotada: indicador + guarda, SIN timeout
+  // nuevo): la resolución puede tardar (descarga) y el toque
+  // parecía muerto; ahora hay indicador visible y un segundo
+  // toque no entra.
+  if (_verComprobanteEnVuelo) return;
+  _verComprobanteEnVuelo = true;
+  unawaited(showDialog<void>(
+    context: context,
+    barrierDismissible: false,
+    builder: (_) => const Center(child: CircularProgressIndicator()),
+  ));
+  try {
+    await _verComprobanteResuelto(context, uuid);
+  } finally {
+    _verComprobanteEnVuelo = false;
+    if (context.mounted) Navigator.of(context).pop();
+  }
+}
+
+Future<void> _verComprobanteResuelto(
     BuildContext context, String uuid) async {
   File? local;
   // DIN2-3-25 (1.49): cada ruta se intenta en SU try — un
