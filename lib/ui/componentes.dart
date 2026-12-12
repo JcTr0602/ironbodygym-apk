@@ -2155,9 +2155,15 @@ class _CampoMonedaState extends State<CampoMoneda> {
 /// admite más de 8. El controlador NUNCA guarda el prefijo:
 /// el dato guardado son los 8 dígitos limpios y el +53 es
 /// solo el prefijo visual del campo.
+/// 1.49 (A7d-06): el regex de «no dígito» de los campos
+/// de teléfono de este archivo, compilado UNA vez — la
+/// limpieza y los formateadores lo compilaban en cada
+/// llamada (y el campo se reconstruye por pulsación).
+final _reNoDigito = RegExp(r'[^0-9]');
+
 String limpiarDigitosTelefono(String crudo) {
   final conMas = crudo.trimLeft().startsWith('+');
-  var d = crudo.replaceAll(RegExp(r'[^0-9]'), '');
+  var d = crudo.replaceAll(_reNoDigito, '');
   // 1.39 (G14-02): el prefijo 53 solo se recorta con la
   // longitud INTERNACIONAL exacta (10 = 53 + 8 locales).
   // La forma anterior lo quitaba con cualquier longitud
@@ -2199,9 +2205,9 @@ class FormateadorTelefono extends TextInputFormatter {
     // pegado/reemplazo con selección sigue su curso).
     final viejoLimpio = limpiarDigitosTelefono(oldValue.text);
     final digitosNuevos =
-        newValue.text.replaceAll(RegExp(r'[^0-9]'), '').length;
+        newValue.text.replaceAll(_reNoDigito, '').length;
     final digitosViejos =
-        oldValue.text.replaceAll(RegExp(r'[^0-9]'), '').length;
+        oldValue.text.replaceAll(_reNoDigito, '').length;
     if (viejoLimpio.length == 8 &&
         oldValue.selection.isCollapsed &&
         digitosNuevos > digitosViejos) {
@@ -2263,7 +2269,7 @@ class CampoTelefono extends StatelessWidget {
     return ValueListenableBuilder<TextEditingValue>(
       valueListenable: controller,
       builder: (context, value, _) {
-        final d = value.text.replaceAll(RegExp(r'[^0-9]'), '');
+        final d = value.text.replaceAll(_reNoDigito, '');
         final esInternacional = d.length > 8;
         return TextFormField(
           controller: controller,
