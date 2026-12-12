@@ -149,6 +149,9 @@ class _HojaLiquidarState extends State<HojaLiquidar> {
   // ninguna parte. Llega en carga aparte (_cargarSinAplicar).
   double _sinAplicarCup = 0;
   double _sinAplicarUsd = 0;
+  // 1.50 (A5c-10): la lectura de «recogido sin aplicar»
+  // falló: no se pinta su ausencia como verificada.
+  bool _falloSinAplicar = false;
   String _moneda = 'CUP';
   // F2C-04 (1.48): lo tecleado se conserva por moneda —
   // cambiar de moneda no borra en silencio lo contado.
@@ -236,9 +239,13 @@ class _HojaLiquidarState extends State<HojaLiquidar> {
         setState(() {
           _sinAplicarCup = r.cup;
           _sinAplicarUsd = r.usd;
+          _falloSinAplicar = false;
         });
       }
-    } catch (_) {}
+    } catch (e) {
+      AppLog.error('ui', 'hoja_liquidar_sin_aplicar_fallo', d: '$e');
+      if (mounted) setState(() => _falloSinAplicar = true);
+    }
   }
 
   Future<void> _liquidar() async {
@@ -480,6 +487,17 @@ class _HojaLiquidarState extends State<HojaLiquidar> {
                 // 1.39 (Argón M3B-03): lo ya recogido en
                 // mano que aún no se aplica, en la moneda
                 // elegida — esta hoja no lo enseñaba.
+                if (_falloSinAplicar)
+                  Padding(
+                    padding:
+                        const EdgeInsets.only(top: AppEspacio.xs),
+                    child: Text(
+                      'El recogido sin aplicar no se pudo leer: '
+                      'la cifra puede estar incompleta.',
+                      style: AppTexto.metadato.copyWith(
+                          color: AppColores.alerta),
+                    ),
+                  ),
                 if ((_moneda == 'USD'
                         ? _sinAplicarUsd
                         : _sinAplicarCup) >

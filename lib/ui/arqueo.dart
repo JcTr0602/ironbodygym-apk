@@ -770,6 +770,11 @@ class _DetalleArqueoScreenState extends State<DetalleArqueoScreen>
   // superficies que no lo enseñaba en ninguna parte.
   double _sinAplicarCup = 0;
   double _sinAplicarUsd = 0;
+  // 1.50 (A5c-10): la lectura secundaria de «recogido sin
+  // aplicar» falló en la última carga — no se pinta 0 como
+  // verificado: se avisa de dato incompleto (patrón
+  // falloSecundario de la lista, DIN2-1-09 extendido).
+  bool _falloSinAplicar = false;
   String _moneda = 'CUP';
   List<Map<String, dynamic>> _historial = [];
   // 1.49 (A5c-03): los grupos por día del historial se
@@ -942,9 +947,15 @@ class _DetalleArqueoScreenState extends State<DetalleArqueoScreen>
         setState(() {
           _sinAplicarCup = r.cup;
           _sinAplicarUsd = r.usd;
+          _falloSinAplicar = false;
         });
       }
-    } catch (_) {}
+    } catch (e) {
+      // 1.50 (A5c-10): antes el catch mudo dejaba 0 como si
+      // fuera real y la sección simplemente no nacía.
+      AppLog.error('arqueo', 'detalle_sin_aplicar_fallo', d: '$e');
+      if (mounted) setState(() => _falloSinAplicar = true);
+    }
     unawaited(_refrescarEnCola());
   }
 
@@ -1456,6 +1467,17 @@ class _DetalleArqueoScreenState extends State<DetalleArqueoScreen>
                             // aplica a ningún pago, con su
                             // moneda — en el detalle tampoco
                             // se veía en ninguna parte.
+                            if (_falloSinAplicar) ...[
+                              const SizedBox(height: 4),
+                              Text(
+                                'El recogido sin aplicar no se '
+                                'pudo leer: la cifra puede estar '
+                                'incompleta. Reintenta antes de '
+                                'liquidar.',
+                                style: AppTexto.metadato.copyWith(
+                                    color: AppColores.alerta),
+                              ),
+                            ],
                             if (_sinAplicarCup > 0.01 ||
                                 _sinAplicarUsd > 0.01) ...[
                               const SizedBox(height: 4),

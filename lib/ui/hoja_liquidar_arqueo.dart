@@ -37,6 +37,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import '../app_log.dart';
 import '../auth.dart';
 import '../bloque2_resto.dart';
 import '../caja_reglas.dart';
@@ -289,6 +290,9 @@ class _HojaLiquidarArqueoState extends State<HojaLiquidarArqueo> {
   // aparte vía _cargarSinAplicar: no bloquea la hoja).
   double _sinAplicarCup = 0;
   double _sinAplicarUsd = 0;
+  // 1.50 (A5c-10): la lectura de «recogido sin aplicar»
+  // falló: no se pinta su ausencia como verificada.
+  bool _falloSinAplicar = false;
   String _moneda = 'CUP';
   String _monedaC1 = 'CUP';
   String _contado = '';
@@ -423,9 +427,13 @@ class _HojaLiquidarArqueoState extends State<HojaLiquidarArqueo> {
         setState(() {
           _sinAplicarCup = r.cup;
           _sinAplicarUsd = r.usd;
+          _falloSinAplicar = false;
         });
       }
-    } catch (_) {}
+    } catch (e) {
+      AppLog.error('ui', 'hoja_arqueo_sin_aplicar_fallo', d: '$e');
+      if (mounted) setState(() => _falloSinAplicar = true);
+    }
   }
 
   /// Cambiar de modo conserva lo contado de cada modo en
@@ -885,6 +893,15 @@ class _HojaLiquidarArqueoState extends State<HojaLiquidarArqueo> {
                 // prospectiva («queda como recogida
                 // anticipada…») pero no decía cuánto hay
                 // ahora mismo de este entrenador.
+                if (_falloSinAplicar) ...[
+                  const SizedBox(height: AppEspacio.xs),
+                  Text(
+                    'El recogido sin aplicar no se pudo leer: '
+                    'la cifra puede estar incompleta.',
+                    style: AppTexto.metadato.copyWith(
+                        color: AppColores.alerta),
+                  ),
+                ],
                 if ((monedaVista == 'USD'
                         ? _sinAplicarUsd
                         : _sinAplicarCup) >
