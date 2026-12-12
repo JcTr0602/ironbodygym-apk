@@ -43,6 +43,20 @@ class _GuiaEditorScreenState extends State<GuiaEditorScreen> {
   final _db = LocalDb.instance;
   final _titulo = TextEditingController();
   final _slug = TextEditingController();
+
+  /// A10-06·j: el título de la AppBar vive en su propio
+  /// ValueNotifier — teclear título/slug ya no reconstruye
+  /// el editor entero, solo la barra.
+  final ValueNotifier<String> _tituloBarra = ValueNotifier('Nueva ficha');
+
+  String _textoTituloBarra() => _titulo.text.trim().isNotEmpty
+      ? _titulo.text.trim()
+      : (_slug.text.isEmpty ? 'Nueva ficha' : 'Ficha');
+
+  void _refrescarTituloBarra() {
+    final t = _textoTituloBarra();
+    if (_tituloBarra.value != t) _tituloBarra.value = t;
+  }
   final _sinonimoNuevo = TextEditingController();
   final _muscPrinc = TextEditingController();
   final _muscSec = TextEditingController();
@@ -96,6 +110,8 @@ class _GuiaEditorScreenState extends State<GuiaEditorScreen> {
   @override
   void initState() {
     super.initState();
+    _titulo.addListener(_refrescarTituloBarra);
+    _slug.addListener(_refrescarTituloBarra);
     // Ronda 17 M3-H1: sin dueño no se inicializa el editor
     // (antes initState ya disparaba _cargarEquipos y _cargarDoc).
     if (!AuthService().isOwner) return;
@@ -842,11 +858,10 @@ class _GuiaEditorScreenState extends State<GuiaEditorScreen> {
       padding: const EdgeInsets.only(bottom: AppEspacio.md),
       child: TextField(
         controller: c,
-        // F2C-10 (1.48): el título de la AppBar se
-        // refresca al escribir el título de la ficha.
-        onChanged: identical(c, _titulo)
-            ? (_) => setState(() {})
-            : null,
+        // F2C-10 (1.48): el título de la AppBar se refresca
+        // al escribir el título de la ficha — desde la
+        // 1.49 (A10-06·j) por el listener de _tituloBarra,
+        // sin setState sobre todo el editor.
         maxLines: maxLines,
         keyboardType: tipo,
         decoration: InputDecoration(
@@ -969,13 +984,15 @@ class _GuiaEditorScreenState extends State<GuiaEditorScreen> {
     final slugBloqueado =
         _publicadoExiste || _baseRevision > 0 || _borradorGuardado;
     return Scaffold(
-      appBar: appBarIron(
-        context,
-        // SL-10 G13-8: el título de la ficha que se
-        // corrige, no su slug técnico.
-        _titulo.text.trim().isNotEmpty
-            ? _titulo.text.trim()
-            : (_slug.text.isEmpty ? 'Nueva ficha' : 'Ficha'),
+      // SL-10 G13-8: el título de la ficha que se corrige,
+      // no su slug técnico — ahora tras ValueListenableBuilder
+      // (A10-06·j) para no reconstruir el cuerpo por tecla.
+      appBar: PreferredSize(
+        preferredSize: const Size.fromHeight(kToolbarHeight),
+        child: ValueListenableBuilder<String>(
+          valueListenable: _tituloBarra,
+          builder: (ctx, titulo, _) => appBarIron(ctx, titulo),
+        ),
       ),
       body: ListView(
         padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
@@ -993,7 +1010,8 @@ class _GuiaEditorScreenState extends State<GuiaEditorScreen> {
                     : 'Se genera desde el título: minúsculas y guiones.',
                 border: const OutlineInputBorder(),
               ),
-              onChanged: (_) => setState(() {}),
+              // A10-06·j: sin onChanged — el listener de
+              // _slug alimenta _tituloBarra.
             ),
             const SizedBox(height: 12),
             // G13-08: el fallo de lectura de equipos se dice
@@ -1254,6 +1272,7 @@ class _GuiaEditorScreenState extends State<GuiaEditorScreen> {
 
   @override
   void dispose() {
+    _tituloBarra.dispose();
     _titulo.dispose();
     _slug.dispose();
     _sinonimoNuevo.dispose();
