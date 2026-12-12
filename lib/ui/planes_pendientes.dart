@@ -9,6 +9,7 @@ library;
 
 import 'package:flutter/material.dart';
 
+import '../app_log.dart';
 import '../auth.dart';
 import '../invitados.dart';
 import '../permisos_entrenador.dart';
@@ -74,6 +75,11 @@ class _PlanesPendientesScreenState extends State<PlanesPendientesScreen> {
   bool _cargando = true;
   bool _error = false;
 
+  // 1.50 (A6d-33): la causa real del último fallo de
+  // carga, traducida por mensajeErrorPlanesIa — la
+  // pantalla de error la enseña bajo la pista de conexión.
+  String? _errorCausa;
+
   // 1.50 (A6d-32): acciones por solicitud en curso — la
   // guarda se toma ANTES del primer await y se libera en
   // finally: el doble toque ya no duplica el encargo a la
@@ -100,6 +106,7 @@ class _PlanesPendientesScreenState extends State<PlanesPendientesScreen> {
     setState(() {
       _cargando = true;
       _error = false;
+      _errorCausa = null;
     });
     try {
       final lista = await _svc.pendientes();
@@ -108,11 +115,17 @@ class _PlanesPendientesScreenState extends State<PlanesPendientesScreen> {
         _lista = lista;
         _cargando = false;
       });
-    } catch (_) {
+    } catch (e) {
+      // 1.50 (A6d-33): fuera el catch mudo — la causa se
+      // registra y se ENSEÑA (mensajeErrorPlanesIa, la
+      // traducción que el propio archivo ya usa en las
+      // acciones), sin perder la pista de conexión.
+      AppLog.error('planes', 'cargar_fallo', d: '$e');
       if (!mounted) return;
       setState(() {
         _cargando = false;
         _error = true;
+        _errorCausa = mensajeErrorPlanesIa(e);
       });
     }
   }
@@ -244,6 +257,15 @@ class _PlanesPendientesScreenState extends State<PlanesPendientesScreen> {
                 textAlign: TextAlign.center,
                 style: AppTexto.cuerpo,
               ),
+              // 1.50 (A6d-33): la causa real, si la hay.
+              if (_errorCausa != null) ...[
+                const SizedBox(height: AppEspacio.xs),
+                Text(
+                  _errorCausa!,
+                  textAlign: TextAlign.center,
+                  style: AppTexto.secundario,
+                ),
+              ],
               const SizedBox(height: AppEspacio.md),
               FilledButton(
                 onPressed: _cargar,
