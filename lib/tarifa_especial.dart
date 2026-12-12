@@ -43,6 +43,22 @@ const kSeedTarifaKevin = 'seed_esp_70';
 bool esIdSemillaTarifa(String id) =>
     id == kSeedTarifaYennifer || id == kSeedTarifaKevin;
 
+/// DIN2-5-14 (1.49): ¿es [id] una fila sembrada LEGACY
+/// (`seed_legacy_<cliente_id>`, la siembra Q2 de la columna
+/// vieja `tarifa_especial_transferencia`)? Hasta esta pieza
+/// NO era «semilla» a ojos de la fusión: nacía con el sello
+/// de instalación y, si la revocación bajaba después de
+/// sembrar, la semilla activa ganaba por `actualizada_ts`
+/// en `tarifaActivaPara` y el descuento de una especial ya
+/// revocada se seguía cobrando, cobro a cobro. Es la misma
+/// familia que F1B-01 cerró para `seed_esp_*`.
+bool esIdSemillaLegacyTarifa(String id) => id.startsWith('seed_legacy_');
+
+/// Toda fila sembrada (histórica o legacy): en la fusión
+/// nunca gana por sello a la fila del espejo con su mismo id.
+bool esIdSemillaTarifaAmplia(String id) =>
+    esIdSemillaTarifa(id) || esIdSemillaLegacyTarifa(id);
+
 /// Compara dos marcas `actualizada_ts` por INSTANTE (auditoría
 /// 1.21 B-14): los ISO locales llevan offset Habana y los del
 /// espejo pueden venir en UTC; compararlos como texto invierte
@@ -99,7 +115,7 @@ List<Map<String, dynamic>> fusionarTarifasEspeciales(
     if (id.isEmpty) continue;
     final local = porId[id];
     if (local != null &&
-        !esIdSemillaTarifa(id) &&
+        !esIdSemillaTarifaAmplia(id) &&
         cmpTsTarifa(local['actualizada_ts'], e['actualizada_ts']) > 0) {
       continue;
     }
@@ -139,6 +155,26 @@ List<Map<String, dynamic>> fusionarTarifasEspeciales(
     };
     porId.removeWhere((id, fila) =>
         esIdSemillaTarifa(id) && !idsEspejo.contains(id));
+    // DIN2-5-14: la semilla LEGACY se descarta con un
+    // criterio más fino que la histórica — la fila canónica
+    // `seed_legacy_<id>` nace TAMBIÉN en el servidor y baja
+    // por el espejo con el mismo id, así que un pull de
+    // tarifas de OTROS clientes no debe borrarla (su fila
+    // del servidor puede no haber bajado aún). Solo sale
+    // cuando el espejo ya habló de SU cliente: trae una
+    // fila para ese cliente_id (la misma canónica —que ya
+    // manda en porId—, una revocación o una especial nueva)
+    // y la sembrada local no es esa fila.
+    final clientesEspejo = <int>{
+      for (final e in espejo)
+        if ((e['cliente_id'] as num?) != null)
+          (e['cliente_id'] as num).toInt(),
+    };
+    porId.removeWhere((id, fila) =>
+        esIdSemillaLegacyTarifa(id) &&
+        !idsEspejo.contains(id) &&
+        clientesEspejo
+            .contains((fila['cliente_id'] as num?)?.toInt() ?? -1));
   }
   return porId.values.toList();
 }
