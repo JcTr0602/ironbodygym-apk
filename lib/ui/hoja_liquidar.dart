@@ -21,6 +21,7 @@ import 'package:flutter/material.dart';
 import '../app_log.dart';
 import '../errores_sync.dart';
 import '../localdb.dart';
+import '../caja_reglas.dart';
 import '../negocio.dart';
 import '../tiempo.dart';
 import 'componentes.dart';
@@ -211,13 +212,12 @@ class _HojaLiquidarState extends State<HojaLiquidar> {
   /// simplemente no nace.
   Future<void> _cargarSinAplicar() async {
     try {
-      final cupMap = await recogidoSinAplicarPorEntrenador();
-      final usdMap =
-          await recogidoSinAplicarPorEntrenador(moneda: 'USD');
+      // 1.49 (A5c-05): la lectura compartida del par de mapas.
+      final r = await recogidoSinAplicarDe(widget.telegramId);
       if (mounted) {
         setState(() {
-          _sinAplicarCup = cupMap[widget.telegramId] ?? 0;
-          _sinAplicarUsd = usdMap[widget.telegramId] ?? 0;
+          _sinAplicarCup = r.cup;
+          _sinAplicarUsd = r.usd;
         });
       }
     } catch (_) {}
@@ -226,7 +226,7 @@ class _HojaLiquidarState extends State<HojaLiquidar> {
   Future<void> _liquidar() async {
     if (_liquidando) return;
     final entregado =
-        double.tryParse(_entregadoCtrl.text.replaceAll(',', '.'));
+        parsearMontoTecleado(_entregadoCtrl.text);
     if (entregado == null || !entregado.isFinite || entregado < 0) {
       mostrarSnack(context, 'Escribe un monto válido.',
           significado: SignificadoChip.error);
@@ -315,7 +315,7 @@ class _HojaLiquidarState extends State<HojaLiquidar> {
   String? _errorEntregadoEnLinea() {
     final texto = _entregadoCtrl.text.trim();
     if (texto.isEmpty) return null;
-    final v = double.tryParse(texto.replaceAll(',', '.'));
+    final v = parsearMontoTecleado(texto);
     if (v == null || !v.isFinite || v < 0) {
       return 'Escribe un monto válido.';
     }
@@ -333,7 +333,7 @@ class _HojaLiquidarState extends State<HojaLiquidar> {
     // aviso de parcial (mismo parseo de siempre; ninguna
     // fórmula de dinero cambia).
     final entregadoTecleado =
-        double.tryParse(_entregadoCtrl.text.replaceAll(',', '.')) ??
+        parsearMontoTecleado(_entregadoCtrl.text) ??
             _esperado;
     final parcial = !_cargando && entregadoTecleado < _esperado - 0.01;
     // 1.30 (D3, UI130-15): la hoja compone HojaAccion (asa,

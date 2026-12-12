@@ -315,7 +315,7 @@ class _HojaLiquidarArqueoState extends State<HojaLiquidarArqueo> {
   // «1,5» pegado/tecleado se leía null y bloqueaba).
   double? get _contadoNum => _contado.isEmpty
       ? null
-      : double.tryParse(_contado.replaceAll(',', '.'));
+      : parsearMontoTecleado(_contado);
 
   @override
   void initState() {
@@ -329,8 +329,8 @@ class _HojaLiquidarArqueoState extends State<HojaLiquidarArqueo> {
     super.dispose();
   }
 
-  String _fmt(double v) =>
-      v.toStringAsFixed(v == v.roundToDouble() ? 0 : 2);
+  // 1.49 (A5c-07): el formato compartido de caja_reglas.
+  String _fmt(double v) => fmtMontoTecleado(v);
 
   Future<void> _cargar() async {
     // DIN-A-08 (1.48, origen DIN-8-04): TODA recarga entra
@@ -415,13 +415,9 @@ class _HojaLiquidarArqueoState extends State<HojaLiquidarArqueo> {
       if (fn != null) {
         r = await fn(widget.telegramId);
       } else {
-        final cupMap = await recogidoSinAplicarPorEntrenador();
-        final usdMap =
-            await recogidoSinAplicarPorEntrenador(moneda: 'USD');
-        r = (
-          cup: cupMap[widget.telegramId] ?? 0,
-          usd: usdMap[widget.telegramId] ?? 0,
-        );
+        // 1.49 (A5c-05): la lectura compartida del par de
+        // mapas (la costura de tests de arriba se conserva).
+        r = await recogidoSinAplicarDe(widget.telegramId);
       }
       if (mounted) {
         setState(() {

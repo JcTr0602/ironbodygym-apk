@@ -7,6 +7,21 @@
 library;
 
 /// P-GES-17: veredicto honesto de la sección de Cobros.
+
+/// 1.49 (A5c-07): parseo del monto tecleado en las superficies
+/// de liquidar — la coma decimal se normaliza a punto antes de
+/// parsear, la expresión que arqueo y las dos hojas repetían
+/// en cada sitio. Pura: mismo resultado para cada entrada.
+double? parsearMontoTecleado(String texto) =>
+    double.tryParse(texto.replaceAll(',', '.'));
+
+/// 1.49 (A5c-07): formato del importe sembrado en el campo de
+/// entregado (entero sin decimales; con decimales, dos) — la
+/// expresión que _fmtEntregado/_fmt repetían e inlineaban en
+/// el selector y en _cargar. Pura: misma salida para cada valor.
+String fmtMontoTecleado(double v) =>
+    v.toStringAsFixed(v == v.roundToDouble() ? 0 : 2);
+
 enum VeredictoCobros { cuadrado, pendiente, sinAplicar, sinVerificar }
 
 /// «Todo cuadrado» SOLO cuando es verdad: sin pendientes, sin
