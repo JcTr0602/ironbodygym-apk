@@ -261,7 +261,15 @@ class PermisosEntrenador {
   /// válido dentro de su vigencia): no afirma permisos ni
   /// suspensión — está «sin comprobar».
   bool get fotoPermisosVencida {
-    if (AuthService().isOwner || !_cargado) return false;
+    if (AuthService().isOwner) return false;
+    return _fotoVencidaSinDueno();
+  }
+
+  /// La vigencia de la foto SIN volver a preguntar si es
+  /// el dueño (A10-07·a): quien ya lo comprobó la usa
+  /// directa y no paga dos veces isOwner + ahoraHabana().
+  bool _fotoVencidaSinDueno() {
+    if (!_cargado) return false;
     final r = _ultimoRefrescoOk;
     if (r == null) return true;
     return ahoraHabana().difference(r) > kVigenciaFotoPermisos;
@@ -297,7 +305,7 @@ class PermisosEntrenador {
     // F1F-17: foto vencida = fail-closed (una suspensión o
     // revocación del dueño no puede quedar tapada por una
     // foto vieja con todo en true).
-    if (fotoPermisosVencida) return false;
+    if (_fotoVencidaSinDueno()) return false;
     return _permisos[key] == true;
   }
 
