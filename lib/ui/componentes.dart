@@ -1779,7 +1779,27 @@ class EstadoVacio extends StatelessWidget {
             cacheWidth:
                 (lado * MediaQuery.devicePixelRatioOf(context))
                     .round(),
-            fit: esSpot ? BoxFit.contain : BoxFit.cover),
+            fit: esSpot ? BoxFit.contain : BoxFit.cover,
+            // 1.50 (A7d-18): un asset ausente cae al
+            // medallón de icono de siempre, no a la caja
+            // rota del Image.
+            errorBuilder: (_, __, ___) => sinMarco
+                ? Icon(icono,
+                    size: compacto ? 24 : 30,
+                    color: AppColores.textoSecundario(context))
+                : Container(
+                    width: compacto ? 48.0 : 72.0,
+                    height: compacto ? 48.0 : 72.0,
+                    decoration: BoxDecoration(
+                      color: AppColores.textoSecundario(context)
+                          .withValues(alpha: 0.12),
+                      shape: BoxShape.circle,
+                    ),
+                    child: Icon(icono,
+                        size: compacto ? 24 : 36,
+                        color:
+                            AppColores.textoSecundario(context)),
+                  )),
       );
     } else if (sinMarco) {
       figura = Icon(icono,
@@ -4149,6 +4169,25 @@ class AvatarCliente extends StatelessWidget {
     final cacheHero = heroTag != null
         ? 720
         : (2 * di * MediaQuery.devicePixelRatioOf(context)).round();
+    // 1.50 (A7d-18): el respaldo (iniciales o icono) vive en
+    // una sola pieza: es el interior sin foto Y el destino
+    // del errorBuilder de la foto — si el fichero se borra
+    // entre la resolución y el pintado, el avatar cae a él
+    // en vez de dejar la caja rota.
+    final Widget respaldo = CircleAvatar(
+      radius: di / 2,
+      backgroundColor: AppColores.naranja.withValues(alpha: 0.15),
+      child: iconoFallback != null
+          ? Icon(iconoFallback,
+              size: di / 2, color: AppColores.naranja)
+          : Text(_iniciales,
+              style: _estiloIniciales.copyWith(
+                  // 1.48 (F2S-02): las iniciales son
+                  // TEXTO — rol de texto naranja por
+                  // brillo, no el naranja crudo.
+                  color: AppColores.textoNaranja(context),
+                  fontWeight: FontWeight.bold)),
+    );
     final Widget interior = foto != null
         ? ClipRRect(
             borderRadius: BorderRadius.circular(di / 2),
@@ -4160,23 +4199,10 @@ class AvatarCliente extends StatelessWidget {
                     ancho: cacheHero),
                 width: di,
                 height: di,
-                fit: BoxFit.cover),
+                fit: BoxFit.cover,
+                errorBuilder: (_, __, ___) => respaldo),
           )
-        : CircleAvatar(
-            radius: di / 2,
-            backgroundColor:
-                AppColores.naranja.withValues(alpha: 0.15),
-            child: iconoFallback != null
-                ? Icon(iconoFallback,
-                    size: di / 2, color: AppColores.naranja)
-                : Text(_iniciales,
-                    style: _estiloIniciales.copyWith(
-                        // 1.48 (F2S-02): las iniciales son
-                        // TEXTO — rol de texto naranja por
-                        // brillo, no el naranja crudo.
-                        color: AppColores.textoNaranja(context),
-                        fontWeight: FontWeight.bold)),
-          );
+        : respaldo;
     final Widget conBorde = Container(
       width: d,
       height: d,

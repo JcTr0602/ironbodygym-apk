@@ -9,6 +9,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ironbody_gym/localdb.dart';
 import 'package:ironbody_gym/main.dart' as app;
+import 'package:ironbody_gym/ui/componentes.dart';
 import 'package:ironbody_gym/ui/home.dart';
 import 'package:ironbody_gym/ui/primitivas.dart';
 import 'package:path/path.dart' as p;
@@ -116,6 +117,48 @@ void main() {
       await tester.pump();
       expect(tester.takeException(), isNull);
       expect(find.text('vista-a'), findsOneWidget);
+    });
+  });
+
+  group('A7d-18 · errorBuilder de AvatarCliente y EstadoVacio', () {
+    testWidgets(
+        'AvatarCliente con foto inexistente cae a las iniciales',
+        (tester) async {
+      await tester.pumpWidget(MaterialApp(
+        home: Scaffold(
+          body: AvatarCliente(
+            nombre: 'Gabriel Pérez',
+            foto: File('/ruta/que/no/existe/foto.jpg'),
+          ),
+        ),
+      ));
+      // La carga del fichero es E/S real: corre fuera del
+      // FakeAsync para que el error llegue al errorBuilder.
+      await tester.runAsync(() async {
+        await Future<void>.delayed(const Duration(milliseconds: 200));
+      });
+      await tester.pump();
+      expect(tester.takeException(), isNull);
+      expect(find.text('GP'), findsOneWidget);
+    });
+
+    testWidgets(
+        'EstadoVacio con asset ausente cae al medallón de icono',
+        (tester) async {
+      await tester.pumpWidget(const MaterialApp(
+        home: Scaffold(
+          body: EstadoVacio(
+            icono: Icons.inbox_rounded,
+            titulo: 'Nada por aquí',
+            ilustracion: 'assets/que_no_existe.webp',
+          ),
+        ),
+      ));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(tester.takeException(), isNull);
+      expect(find.byIcon(Icons.inbox_rounded), findsOneWidget);
+      expect(find.text('Nada por aquí'), findsOneWidget);
     });
   });
 }
