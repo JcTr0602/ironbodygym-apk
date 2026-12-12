@@ -11966,15 +11966,23 @@ class LocalDb {
     // renovar; los errores del tick quedan capturados y
     // cuentan como pérdida si aún no se estaba cerrando.
     var cancelado = false;
-    final latido = Timer.periodic(intervalo, (_) async {
+    // 1.50 (A2-26·B): el tick en vuelo se GUARDA y el finally
+    // lo ESPERA — el blindaje antes/después no cubría la
+    // renovación ya dentro de renovarSyncLock al cerrar: su
+    // escritura podía aterrizar tras el finally (sobre una BD
+    // que el llamador ya cerró, p. ej. la copia fría).
+    Future<void>? tickEnVuelo;
+    final latido = Timer.periodic(intervalo, (_) {
       if (cancelado || perdido) return;
-      try {
-        final ok = await renovarSyncLock(owner);
-        if (cancelado) return;
-        if (!ok) perdido = true;
-      } catch (_) {
-        if (!cancelado) perdido = true;
-      }
+      tickEnVuelo = () async {
+        try {
+          final ok = await renovarSyncLock(owner);
+          if (cancelado) return;
+          if (!ok) perdido = true;
+        } catch (_) {
+          if (!cancelado) perdido = true;
+        }
+      }();
     });
     try {
       final r = await fn();
@@ -11986,6 +11994,12 @@ class LocalDb {
     } finally {
       cancelado = true;
       latido.cancel();
+      final enVuelo = tickEnVuelo;
+      if (enVuelo != null) {
+        try {
+          await enVuelo;
+        } catch (_) {}
+      }
     }
   }
 
