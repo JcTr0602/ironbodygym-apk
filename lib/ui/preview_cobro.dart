@@ -881,7 +881,12 @@ Future<ResultadoCobro> _cobrarConPreviewYReciboFlujo({
             ? 'Vencimiento anterior '
                 '(${fmtFecha('${payload['base']}')}) — siguió viniendo'
             : null,
-        conComprobante: payload['_comprobante_ruta'] != null,
+        // 1.50 A5b-29: el preview sigue la regla REAL de
+        // encolado — el comprobante solo se adjunta con
+        // método transferencia; con otro método la ruta no
+        // promete lo que luego se descarta en silencio.
+        conComprobante: payload['_comprobante_ruta'] != null &&
+            '${payload['metodo'] ?? ''}' == 'transferencia',
         escalonTexto: escalonTextoPreview(
             '${payload['_escalon'] ?? ''}',
             nombreTipo: payload['_tipo_nombre'] as String?,
