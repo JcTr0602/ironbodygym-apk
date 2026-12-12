@@ -895,8 +895,17 @@ class DialogoAnularRecogida extends StatelessWidget {
   /// anula — la confirmación la nombra con SU moneda, nunca
   /// con un CUP fijo que mentiría sobre una fila USD.
   final String moneda;
+
+  /// DIN2-2-21 (1.49): el resto de la recogida que aún NO
+  /// se aplicó a pagos (resto_sin_ids del libro). Con
+  /// resto > 0 la recogida está aplicada EN PARTE y el
+  /// diálogo lo desglosa en vez de afirmar sin matices
+  /// que todo vuelve «como si no se hubiera hecho».
+  /// Null = la fila no trae el dato (no se inventa).
+  final double? restoSinAplicar;
   const DialogoAnularRecogida({
     super.key,
+    this.restoSinAplicar,
     required this.nombre,
     required this.monto,
     required this.fecha,
@@ -920,13 +929,34 @@ class DialogoAnularRecogida extends StatelessWidget {
             '${fecha.isNotEmpty ? ' · Fecha: ${fmtFecha(fecha)}' : ''}',
             style: AppTexto.cuerpo,
           ),
+          // DIN2-2-21: desglose original/aplicado/resto
+          // cuando la recogida ya se aplicó en parte.
+          if (restoSinAplicar != null &&
+              restoSinAplicar! > 0.01 &&
+              restoSinAplicar! < monto - 0.01) ...[
+            const SizedBox(height: 8),
+            Text(
+              'De esa recogida, ${fmtMonto(monto - restoSinAplicar!)} '
+              '$moneda ya se aplicaron a pagos y '
+              '${fmtMonto(restoSinAplicar!)} $moneda siguen '
+              'sin aplicar.',
+              style: AppTexto.cuerpo,
+            ),
+          ],
           const SizedBox(height: 8),
-          const Text(
-            'Si la anulas, ese monto vuelve al pendiente '
-            'del entrenador, como si la recogida no se '
-            'hubiera hecho. Si la recogida ya entró en un '
-            'cierre de caja, el servidor no la anula y te '
-            'lo avisa.',
+          Text(
+            restoSinAplicar != null && restoSinAplicar! > 0.01
+                ? 'Si la anulas, el resto sin aplicar vuelve '
+                    'al pendiente del entrenador; la parte ya '
+                    'aplicada solo se revierte si el servidor '
+                    'acepta la anulación. Si la recogida ya '
+                    'entró en un cierre de caja, el servidor '
+                    'no la anula y te lo avisa.'
+                : 'Si la anulas, ese monto vuelve al pendiente '
+                    'del entrenador, como si la recogida no se '
+                    'hubiera hecho. Si la recogida ya entró en un '
+                    'cierre de caja, el servidor no la anula y te '
+                    'lo avisa.',
             style: AppTexto.metadato,
           ),
           const SizedBox(height: 16),
@@ -970,6 +1000,10 @@ Future<bool> mostrarAnularRecogida(
       fecha: '${entrega['fecha_habana'] ?? ''}',
       // 1.38: la confirmación nombra la moneda de la fila.
       moneda: LocalDb.monedaDe(entrega),
+      // DIN2-2-21: el resto sin aplicar de la fila, si la
+      // fila lo trae (las entregas C1 lo guardan).
+      restoSinAplicar:
+          (entrega['resto_sin_ids'] as num?)?.toDouble(),
     ),
   );
   if (ok != true || !context.mounted) return false;
