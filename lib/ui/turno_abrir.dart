@@ -26,24 +26,6 @@ String nombreVisibleSuplente(Map<String, dynamic> m) {
   return '${m['username'] ?? ''}'.trim();
 }
 
-/// 1.36 H-B3 (136-785): normalizador genérico de listas
-/// de nombres (recorta, deduplica por nombre normalizado
-/// y ordena). PURO. OJO (P-GES-59): las SUPLENCIAS ya no
-/// pasan por aquí — su identidad es el telegram_id y las
-/// deduplica [normalizarSuplentesPorTelegram]; fusionar
-/// suplentes por nombre juntaba a dos personas distintas.
-List<String> normalizarListaSuplentes(List<String> crudos) {
-  final vistos = <String>{};
-  final out = <String>[];
-  for (final c in crudos) {
-    final n = c.trim();
-    if (n.isEmpty) continue;
-    if (vistos.add(n.toLowerCase())) out.add(n);
-  }
-  out.sort((a, b) => a.toLowerCase().compareTo(b.toLowerCase()));
-  return out;
-}
-
 /// Un suplente posible (P-GES-59): la identidad es su
 /// telegram_id; el nombre es solo lo que se pinta (y lo que
 /// el modelo de datos guarda como `cubre_a` / excepción).
