@@ -1204,6 +1204,24 @@ class _DialogoFormularioTarifaState
     }
   }
 
+  /// 1.50 (A5e-19): al corregir un campo, SU error se limpia
+  /// en el acto (antes sobrevivía en rojo hasta el siguiente
+  /// Guardar, que sigue revalidando antes de persistir).
+  /// _error solo se limpia si no es el error de carga de la
+  /// previa (ese manda hasta que una previa cargue bien).
+  /// Se llama DENTRO de un setState ya abierto.
+  void _limpiarErrorDe(String campo) {
+    if (_campoError != campo) return;
+    _campoError = null;
+    if (!_errorCargaPrevia) _error = null;
+  }
+
+  void _alCorregirCampo(String campo) {
+    if (_campoError == campo) {
+      setState(() => _limpiarErrorDe(campo));
+    }
+  }
+
   /// 1.49 (A5e-09): los campos del formulario, fuera del
   /// build (que queda como cáscara: título, campos y
   /// acciones). El mismo contenido y orden.
@@ -1237,6 +1255,8 @@ class _DialogoFormularioTarifaState
             CampoTexto(
                 controller: _nombreCtrl,
                 etiqueta: 'Nombre (ej: Kevin 1000)',
+                // A5e-19: corregir limpia el error del campo.
+                onChanged: (_) => _alCorregirCampo('nombre'),
                 errorText: _campoError == 'nombre' ? _error : null),
             const SizedBox(height: 8),
             CampoTexto(
@@ -1244,6 +1264,7 @@ class _DialogoFormularioTarifaState
                 teclado: TextInputType.number,
                 etiqueta:
                     'Monto en efectivo (vacío = sin especial)',
+                onChanged: (_) => _alCorregirCampo('montos'),
                 errorText: _campoError == 'montos' ? _error : null),
             const SizedBox(height: 8),
             CampoTexto(
@@ -1251,6 +1272,7 @@ class _DialogoFormularioTarifaState
                 teclado: TextInputType.number,
                 etiqueta:
                     'Monto por transferencia (vacío = sin especial)',
+                onChanged: (_) => _alCorregirCampo('montos'),
                 errorText: _campoError == 'montos' ? _error : null),
             const SizedBox(height: 8),
             SelectorIronForm<String>(
@@ -1276,7 +1298,12 @@ class _DialogoFormularioTarifaState
               limpiable: false,
               onCambio: (f) => setState(() {
                 _desde = f;
-                _error = null;
+                // A5e-19: también se limpia _campoError, y
+                // _error solo si no es el de carga de previa.
+                _limpiarErrorDe('desde');
+                if (_campoError == null && !_errorCargaPrevia) {
+                  _error = null;
+                }
               }),
             ),
             const SizedBox(height: 8),
@@ -1285,7 +1312,10 @@ class _DialogoFormularioTarifaState
               etiqueta: 'Vigente hasta (sin fecha = sin fin)',
               onCambio: (f) => setState(() {
                 _hasta = f;
-                _error = null;
+                _limpiarErrorDe('hasta');
+                if (_campoError == null && !_errorCargaPrevia) {
+                  _error = null;
+                }
               }),
             ),
             const SizedBox(height: 8),
@@ -1293,6 +1323,7 @@ class _DialogoFormularioTarifaState
                 controller: _motivoCtrl,
                 etiqueta: 'Motivo (obligatorio, interno: '
                     'nunca sale en mensajes)',
+                onChanged: (_) => _alCorregirCampo('motivo'),
                 errorText: _campoError == 'motivo' ? _error : null),
             // SL-9 (G09-1): el error de validación DENTRO del
             // diálogo, junto a los campos, sin cerrar nada.

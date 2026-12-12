@@ -83,4 +83,14 @@ void main() {
     expect(_src, contains("nombreC.isEmpty"));
     expect(_src, contains("nom.isNotEmpty ? nom : 'Cliente sin nombre'"));
   });
+
+  test('A5e-19: corregir un campo limpia su error en el acto', () {
+    expect(_src, contains('void _limpiarErrorDe(String campo)'));
+    expect(_src, contains("if (!_errorCargaPrevia) _error = null;"));
+    expect(_src, contains("_alCorregirCampo('nombre')"));
+    expect(_src, contains("_alCorregirCampo('montos')"));
+    expect(_src, contains("_alCorregirCampo('motivo')"));
+    expect(_src, contains("_limpiarErrorDe('desde');"));
+    expect(_src, contains("_limpiarErrorDe('hasta');"));
+  });
 }
