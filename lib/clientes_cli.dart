@@ -16,6 +16,7 @@
 library;
 
 import 'carga_honesta.dart';
+import 'localdb.dart';
 import 'negocio.dart';
 import 'tiempo.dart';
 
@@ -225,10 +226,17 @@ enum MotivoNoAvisable { casa, enPausa, sinTelefono, esCobrable }
 /// Clasificación ÚNICA cobrable de las listas: fuera Casa
 /// (su mensualidad está exenta; ojo: las VENTAS a Casa sí se
 /// cobran, eso es otra vía), fuera pausados.
+/// 1.50 (A3b-26): pausa con la tolerancia única de la casa
+/// (LocalDb.flagTol: 1/true/'1'/'true') — el `== true`
+/// estricto clasificaba al pausado con marca 1/'true' como
+/// cobrable y avisable.
+bool _pausadoCli(Map<String, dynamic> c) =>
+    LocalDb.flagTol(c['en_pausa']) || LocalDb.flagTol(c['pausado']);
+
 bool esCobrableCli(Map<String, dynamic> c, {required Set<int> idsCasa}) {
   final id = (c['id'] as num?)?.toInt() ?? 0;
   if (id <= 0 || idsCasa.contains(id)) return false;
-  if (c['en_pausa'] == true || c['pausado'] == true) return false;
+  if (_pausadoCli(c)) return false;
   return true;
 }
 
@@ -240,7 +248,7 @@ MotivoNoAvisable motivoNoAvisableCli(
 }) {
   final id = (c['id'] as num?)?.toInt() ?? 0;
   if (idsCasa.contains(id)) return MotivoNoAvisable.casa;
-  if (c['en_pausa'] == true || c['pausado'] == true) {
+  if (_pausadoCli(c)) {
     return MotivoNoAvisable.enPausa;
   }
   if (telefonoEfectivoWa(c).isEmpty) return MotivoNoAvisable.sinTelefono;
