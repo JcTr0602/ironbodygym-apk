@@ -368,7 +368,10 @@ class CabeceraFicha extends StatelessWidget {
     const double d = 80;
     final Widget imagen = foto != null
         ? Image(
-            image: providerFotoAcotada(FileImage(foto!), ancho: 720),
+            // 1.49 (A6b-09): el avatar se pinta a 80 dp:
+            // decodificar a 240 px (3x) basta y sobra
+            // (antes 720, ~9x los píxeles del hueco).
+            image: providerFotoAcotada(FileImage(foto!), ancho: 240),
             width: d,
             height: d,
             fit: BoxFit.cover)
