@@ -342,7 +342,14 @@ class _TarjetaMedidasState extends State<TarjetaMedidas> {
         ),
         const SizedBox(height: 2),
         Text(
-          (m['medidas'] as Map<String, dynamic>).entries.map((e) {
+          // 1.50 (A6c-25): la misma guarda `is Map` que el
+          // propio archivo usa en otros sitios — un medidas
+          // ausente o corrupto ya no tumba la fila en build.
+          (m['medidas'] is Map
+                  ? Map<String, dynamic>.from(m['medidas'] as Map)
+                  : const <String, dynamic>{})
+              .entries
+              .map((e) {
             final spec = kMetricasMedicion[e.key];
             final unidad = spec?.unidad ?? '';
             final v = (e.value as num?)?.toDouble();
