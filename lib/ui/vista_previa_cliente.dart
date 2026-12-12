@@ -12,6 +12,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_markdown/flutter_markdown.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../app_log.dart';
 import '../auth.dart';
 import '../config.dart';
 import '../errores_sync.dart' show mensajeErrorAmable;
@@ -316,7 +317,7 @@ class _VistaPreviaClienteScreenState
   Map<String, dynamic>? _datosMemoVista;
   Map<String, dynamic>? _clienteMemoVista;
   Map<String, dynamic>? _metaMemoVista;
-  final Map<String, List<dynamic>> _listasMemoVista = {};
+  final Map<String, List<Map<String, dynamic>>> _listasMemoVista = {};
 
   void _sincronizarMemosVista() {
     if (!identical(_datosMemoVista, _datos)) {
@@ -337,11 +338,31 @@ class _VistaPreviaClienteScreenState
     return _metaMemoVista ??= mapaSeguro(_datos?['meta']);
   }
 
-  List<dynamic> _lista(String clave) {
+  // 1.50 (A6d-28): la lista nace SANEADA al cargar —
+  // List<Map<String, dynamic>> con mapaSeguro por elemento
+  // y los no-mapa descartados con registro. Antes build
+  // indexaba elementos dynamic crudos fuera del try de
+  // _cargar: un elemento corrupto tumbaba la pestaña al
+  // pintarla, sin pasar por el error de carga.
+  List<Map<String, dynamic>> _lista(String clave) {
     _sincronizarMemosVista();
     return _listasMemoVista.putIfAbsent(clave, () {
       final v = _datos?[clave];
-      return v is List ? List<dynamic>.from(v) : const [];
+      if (v is! List) return const [];
+      final saneada = <Map<String, dynamic>>[];
+      var descartados = 0;
+      for (final e in v) {
+        if (e is Map) {
+          saneada.add(mapaSeguro(e));
+        } else {
+          descartados++;
+        }
+      }
+      if (descartados > 0) {
+        AppLog.error('vista_previa', 'lista_elementos_descartados',
+            d: '$clave: $descartados');
+      }
+      return saneada;
     });
   }
   int? _total(String clave) {
@@ -1111,7 +1132,7 @@ class _VistaPreviaClienteScreenState
   /// 1.25 T63: tarjeta de tendencia con las líneas de
   /// peso y grasa en orden cronológico y la variación
   /// total de la serie visible. Sin color bueno/malo.
-  Widget _tarjetaTendencia(List<dynamic> mediciones) {
+  Widget _tarjetaTendencia(List<Map<String, dynamic>> mediciones) {
     // 1.49 (A6d-06): cada serie de tendencia se calcula
     // UNA vez (antes hasta 4: hayPeso/hayGrasa y otra vez
     // dentro de cada linea).
@@ -1399,10 +1420,12 @@ class _VistaPreviaClienteScreenState
 /// orden CRONOLÓGICO (la vista las trae recientes
 /// primero), solo los numéricos presentes.
 List<double> serieTendenciaVistaPrevia(
-    List<dynamic> mediciones, String clave) {
+    List<Map<String, dynamic>> mediciones, String clave) {
   final valores = <double>[];
   for (final m in mediciones.reversed) {
-    final v = (m as Map)[clave];
+    // 1.50 (A6d-28): la lista ya viene saneada de _lista;
+    // fuera el cast `(m as Map)` en caliente.
+    final v = m[clave];
     if (v is num) valores.add(v.toDouble());
   }
   return valores;
