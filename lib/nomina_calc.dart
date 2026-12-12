@@ -404,9 +404,16 @@ class NominaCalc {
   /// El dato verificado en producción es texto 'YYYY-MM-DD'; si
   /// llegara con hora (ISO), la fecha se toma en hora de Habana.
   /// Devuelve null si no se puede interpretar.
+  // 1.49 (A9b-03): los patrones se compilan UNA vez, no en
+  // cada llamada (la función corre dentro de bucles por fila).
+  static final RegExp _reFechaCompleta =
+      RegExp(r'^(\d{4})-(\d{2})-(\d{2})$');
+  static final RegExp _reFechaPrefijo =
+      RegExp(r'^(\d{4})-(\d{2})-(\d{2})');
+
   static String? _fechaCalendario(dynamic v) {
     if (v is! String || v.isEmpty) return null;
-    final m = RegExp(r'^(\d{4})-(\d{2})-(\d{2})$').firstMatch(v);
+    final m = _reFechaCompleta.firstMatch(v);
     if (m != null) {
       // La fecha debe EXISTIR (ronda 2, Terra): el formato solo
       // no basta — '2026-02-30' pasaría el regex y caería dentro
@@ -425,7 +432,7 @@ class NominaCalc {
     // normaliza fechas imposibles; validar la parte fecha con
     // round-trip ANTES de convertir. Ojo: NO comparar con la fecha
     // convertida, que legítimamente puede diferir un día por offset.
-    final parte = RegExp(r'^(\d{4})-(\d{2})-(\d{2})').firstMatch(v);
+    final parte = _reFechaPrefijo.firstMatch(v);
     if (parte == null) return null;
     final y = int.parse(parte.group(1)!);
     final mo = int.parse(parte.group(2)!);
