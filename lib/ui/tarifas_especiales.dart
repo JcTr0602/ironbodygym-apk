@@ -466,11 +466,22 @@ class _DialogoElegirClientesTarifaState
   // A5e-02: nombres en minúscula, paralelos a _todos.
   List<String> _nombresMin = const [];
   bool _cargando = true;
+  // 1.50 (A5e-11): la lectura inicial del selector falló —
+  // error visible con reintento, fuera el spinner eterno.
+  bool _errorCargaSel = false;
 
   @override
   void initState() {
     super.initState();
-    () async {
+    _cargarClientes();
+  }
+
+  Future<void> _cargarClientes() async {
+    setState(() {
+      _cargando = true;
+      _errorCargaSel = false;
+    });
+    try {
       final todos = await listaClientes('');
       if (!mounted) return;
       setState(() {
@@ -484,7 +495,14 @@ class _DialogoElegirClientesTarifaState
         ];
         _cargando = false;
       });
-    }();
+    } catch (e) {
+      AppLog.error('tarifas', 'selector_clientes_fallo', d: '$e');
+      if (!mounted) return;
+      setState(() {
+        _errorCargaSel = true;
+        _cargando = false;
+      });
+    }
   }
 
   @override
@@ -526,7 +544,14 @@ class _DialogoElegirClientesTarifaState
               // podían marcar y nadie decía por qué).
               child: _cargando
                   ? const EstadoCargando(texto: 'Cargando clientes…')
-                  : visibles.isEmpty
+                  // A5e-11: fallo de lectura = error con
+                  // reintento, no spinner eterno.
+                  : _errorCargaSel
+                      ? EstadoError(
+                          titulo: 'No se pudieron cargar los clientes',
+                          onReintentar: _cargarClientes,
+                        )
+                      : visibles.isEmpty
                       ? const EstadoVacio(
                           icono: Icons.search_off_rounded,
                           titulo: 'Sin resultados para ese nombre.',
