@@ -357,7 +357,11 @@ class _AnilloProgresoActualizacionState
         height: widget.diametro,
         child: AnimatedBuilder(
           animation: _giro,
-          builder: (context, _) {
+          // A4B-03 (1.49): el texto viaja como child
+          // cacheado del AnimatedBuilder: el tick del
+          // giro solo repinta el arco, no recrea el
+          // Center/Column de texto en cada frame.
+          builder: (context, hijo) {
             return CustomPaint(
               painter: _PintorAnillo(
                 fraccion: pct == null ? null : pct / 100.0,
@@ -365,7 +369,10 @@ class _AnilloProgresoActualizacionState
                 color: colorArco,
                 colorFondo: colorArco.withValues(alpha: 0.15),
               ),
-              child: Center(
+              child: hijo,
+            );
+          },
+          child: Center(
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
@@ -407,9 +414,7 @@ class _AnilloProgresoActualizacionState
                     ),
                   ],
                 ),
-              ),
-            );
-          },
+          ),
         ),
       ),
     );
