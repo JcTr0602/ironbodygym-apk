@@ -252,11 +252,17 @@ enum ResultadoPedirExencion { yaActiva, pedida, error }
 /// permiso en el manifiesto, sin el cual el diálogo ni abre).
 Future<ResultadoPedirExencion> solicitarExencionBateria() async {
   try {
-    await LocalDb.instance.setMeta('bateria_exencion_pedida', '1');
+    // 1.50 (A3d-08): el sello «pedida» se escribe SOLO tras
+    // el éxito (ya activa o diálogo pedido). Antes se
+    // escribía ANTES de comprobar/pedir: si algo lanzaba,
+    // la función devolvía `error` pero la meta ya decía
+    // «pedida» y el reintento quedaba cerrado.
     if (await FlutterForegroundTask.isIgnoringBatteryOptimizations) {
+      await LocalDb.instance.setMeta('bateria_exencion_pedida', '1');
       return ResultadoPedirExencion.yaActiva;
     }
     await FlutterForegroundTask.requestIgnoreBatteryOptimization();
+    await LocalDb.instance.setMeta('bateria_exencion_pedida', '1');
     return ResultadoPedirExencion.pedida;
   } catch (_) {
     return ResultadoPedirExencion.error;

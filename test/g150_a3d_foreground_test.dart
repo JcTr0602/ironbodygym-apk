@@ -1,0 +1,45 @@
+/// 1.50 · Oleada 2C — piezas A3d de fotos_foreground.
+/// A3d-08: el sello `bateria_exencion_pedida` solo se
+/// escribe tras el éxito de pedir la exención.
+/// (Contratos de fuente + funciones puras: el archivo
+/// habla con el canal de plataforma del FGS, que no se
+/// ejercita en el arnés; es el patrón de delta_1242_test.)
+library;
+
+import 'dart:io';
+
+import 'package:flutter_test/flutter_test.dart';
+
+String get _src =>
+    File('lib/fotos_foreground.dart').readAsStringSync();
+
+String _cuerpo(String src, String desde, String hasta) =>
+    src.substring(src.indexOf(desde), src.indexOf(hasta));
+
+void main() {
+  test('A3d-08 · el sello va tras comprobar y tras pedir, '
+      'nunca antes', () {
+    final c = _cuerpo(_src, 'solicitarExencionBateria() async',
+        '@pragma');
+    final iSello =
+        c.indexOf("setMeta('bateria_exencion_pedida', '1')");
+    final iComprobar =
+        c.indexOf('isIgnoringBatteryOptimizations');
+    final iPedir = c.indexOf('requestIgnoreBatteryOptimization');
+    expect(iComprobar, greaterThanOrEqualTo(0));
+    expect(iPedir, greaterThan(iComprobar));
+    expect(iSello, greaterThan(iComprobar),
+        reason: 'el sello antes de comprobar es el defecto: '
+            'un fallo dejaba la meta en «pedida»');
+    // Ambos caminos de éxito sellan; el de error no llega
+    // a ningún setMeta (están antes del return de éxito).
+    expect(
+        "setMeta('bateria_exencion_pedida', '1')"
+            .allMatches(c)
+            .length,
+        2,
+        reason: 'yaActiva y pedida sellan; error no');
+    final iError = c.indexOf('ResultadoPedirExencion.error');
+    expect(iSello, lessThan(iError));
+  });
+}
