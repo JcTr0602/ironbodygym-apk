@@ -183,6 +183,14 @@ class _SeccionCongelacionFichaState
     if (mounted) setState(() => _cargandoCongelacion = true);
     try {
       await _cargarInterno();
+    } catch (e) {
+      // 1.50 (A6b-24): antes try/finally SIN catch — una
+      // excepción de _cargarInterno dejaba _errorCarga en
+      // false y la sección pintaba «sin congelación», un
+      // vacío falso. Ahora el fallo marca error (con su
+      // Reintentar ya pintado) y queda en bitácora.
+      AppLog.error('ficha congelación cargar', '$e');
+      if (mounted) setState(() => _errorCarga = true);
     } finally {
       if (mounted) setState(() => _cargandoCongelacion = false);
     }
@@ -286,7 +294,15 @@ class _SeccionCongelacionFichaState
                 ? 'La congelación ya estaba cerrada.'
                 : 'Congelación cerrada.',
             significado: SignificadoChip.exito);
-        await _cargar();
+        // 1.50 (A6b-24): la recarga post-cierre va AISLADA:
+        // dentro del mismo try, un fallo al recargar
+        // convertía un cierre bueno en «No se pudo cerrar».
+        try {
+          await _cargar();
+        } catch (_) {
+          // _cargar ya marca su propio error; el cierre
+          // sigue siendo bueno.
+        }
         // 1.39 (Argón M2-05): el cierre mueve el
         // pagado_hasta EN EL SERVIDOR; sin avisar fuera, la
         // insignia de la ficha seguía pintando el
