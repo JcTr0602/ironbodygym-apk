@@ -659,29 +659,27 @@ class _TabCajaState extends State<_TabCaja> {
     if (tidsExceso.isNotEmpty || tidsExcesoUsd.isNotEmpty) {
       try {
         final canon = await nombresCanonEntrenadores();
+        // 1.49 (A7c-11): la lista de excesos de UNA moneda
+        // sale de un solo constructor — CUP y USD copiaban
+        // el patrón mapa-o-previa con el nombre de
+        // respaldo; la lógica de dinero ya no vive dos
+        // veces por moneda.
+        List<({int telegramId, String nombre, double monto})>
+            excesosDe(Map<int, double> mapa, List<int> tids) => [
+                  for (final t in tids)
+                    (
+                      telegramId: t,
+                      nombre: (canon[t] ?? '').trim().isEmpty
+                          ? 'Entrenador'
+                          : (canon[t] ?? '').trim(),
+                      monto: mapa[t]!,
+                    ),
+                ];
         if (mapaSinAplicar != null) {
-          excesos = [
-            for (final t in tidsExceso)
-              (
-                telegramId: t,
-                nombre: (canon[t] ?? '').trim().isEmpty
-                    ? 'Entrenador'
-                    : (canon[t] ?? '').trim(),
-                monto: mapaSinAplicar[t]!,
-              ),
-          ];
+          excesos = excesosDe(mapaSinAplicar, tidsExceso);
         }
         if (mapaSinAplicarUsd != null) {
-          excesosUsd = [
-            for (final t in tidsExcesoUsd)
-              (
-                telegramId: t,
-                nombre: (canon[t] ?? '').trim().isEmpty
-                    ? 'Entrenador'
-                    : (canon[t] ?? '').trim(),
-                monto: mapaSinAplicarUsd[t]!,
-              ),
-          ];
+          excesosUsd = excesosDe(mapaSinAplicarUsd, tidsExcesoUsd);
         }
       } catch (e) {
         // Los nombres son de la sección «sin aplicar»: su
