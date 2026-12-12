@@ -903,7 +903,7 @@ class _ConfirmacionOperacionScreenState
                                           ? 'vencida'
                                           : (_comprobando
                                               ? 'comprobando'
-                                              : 'nada'))))))),
+                                              : 'nada')))))),
                       child: Column(
                         mainAxisSize: MainAxisSize.min,
                         children: [
