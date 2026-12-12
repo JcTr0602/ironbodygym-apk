@@ -13007,11 +13007,21 @@ class LocalDb {
     );
   }
 
-  Future<List<Map<String, dynamic>>> pendingOps({DatabaseExecutor? txn}) async {
+  Future<List<Map<String, dynamic>>> pendingOps(
+      {DatabaseExecutor? txn, List<String>? tipos}) async {
     // 1.22 PF-6: ejecutor inyectable (ver allMirror).
+    // A10-06·b: filtro opcional de tipos en SQL — los
+    // consumidores puros ya descartaban el resto en Dart.
     final d = txn ?? await db;
+    if (tipos == null || tipos.isEmpty) {
+      return d.query('ops_queue',
+          where: 'estado IN (\'pendiente\', \'error\')',
+          orderBy: 'creada_ts ASC');
+    }
+    final ph = List.filled(tipos.length, '?').join(',');
     return d.query('ops_queue',
-        where: 'estado IN (\'pendiente\', \'error\')',
+        where: 'estado IN (\'pendiente\', \'error\') AND tipo IN ($ph)',
+        whereArgs: tipos,
         orderBy: 'creada_ts ASC');
   }
 

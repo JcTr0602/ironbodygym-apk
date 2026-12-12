@@ -184,7 +184,7 @@ Future<bool> tieneAccesoBandeja() async {
   if (tid == null) return false;
   final db = LocalDb.instance;
   final permisos = await db.allMirror('permisos_bandeja');
-  final ops = await db.pendingOps();
+  final ops = await db.pendingOps(tipos: const [kTipoOpPermisoBandeja]);
   return accesoBandeja(
     esDueno: false,
     tid: tid,
@@ -266,7 +266,8 @@ List<Map<String, dynamic>> solicitudesTrasDescartes(
 Future<List<Map<String, dynamic>>> solicitudesBandeja() async {
   final db = LocalDb.instance;
   final todas = await db.allMirror('gympedia_solicitudes');
-  final ops = await db.pendingOps();
+  final ops = await db.pendingOps(
+      tipos: const [kTipoOpDescartarSolicitud, kTipoOpPublicar]);
   final lista = solicitudesTrasDescartes(todas, ops);
   lista.sort((a, b) =>
       '${b['creada_en'] ?? ''}'.compareTo('${a['creada_en'] ?? ''}'));
@@ -283,7 +284,7 @@ Future<List<Map<String, dynamic>>> solicitudesBandeja() async {
 Future<List<Map<String, dynamic>>> borradoresBandeja() async {
   final db = LocalDb.instance;
   final espejo = await db.allMirror('espejo_gympedia_borradores');
-  final ops = await db.pendingOps();
+  final ops = await db.pendingOps(tipos: const [kTipoOpBorradorUpsert]);
   return fusionarBorradoresBandeja(espejo: espejo, opsPendientes: ops);
 }
 
@@ -331,7 +332,7 @@ Future<List<Map<String, dynamic>>> entrenadoresBandeja() async {
   for (final p in permisos) {
     conPermiso.add('${p['telegram_id'] ?? p['id'] ?? ''}');
   }
-  for (final op in await db.pendingOps()) {
+  for (final op in await db.pendingOps(tipos: const [kTipoOpPermisoBandeja])) {
     if (op['tipo'] != kTipoOpPermisoBandeja) continue;
     Map<String, dynamic> p;
     try {
