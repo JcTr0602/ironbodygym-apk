@@ -76,14 +76,21 @@ class _IncidenciasSyncScreenState extends State<IncidenciasSyncScreen> {
       final r = await incidenciasSyncResueltas();
       // F6-05: resolver los nombres de los clientes citados
       // en los payloads (una pasada, sin N+1 en build).
-      final nombres = <int, String>{};
+      // 1.49 (A1-04·d): los nombres se resuelven en PARALELO
+      // (antes un await por cliente distinto, en serie, y la
+      // pantalla no pintaba hasta acabar el último).
+      final cids = <int>{};
       for (final inc in [...p, ...r]) {
         final cid = _clienteIdDe(inc);
-        if (cid == null || cid <= 0 || nombres.containsKey(cid)) {
-          continue;
-        }
-        final fila = await clientePorId(cid);
-        final n = (fila?['nombre'] as String?)?.trim();
+        if (cid != null && cid > 0) cids.add(cid);
+      }
+      final filas = await Future.wait([
+        for (final cid in cids) clientePorId(cid),
+      ]);
+      final nombres = <int, String>{};
+      var i = 0;
+      for (final cid in cids) {
+        final n = (filas[i++]?['nombre'] as String?)?.trim();
         if (n != null && n.isNotEmpty) nombres[cid] = n;
       }
       if (mounted) {
