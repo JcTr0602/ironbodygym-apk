@@ -889,6 +889,12 @@ class _DetalleArqueoScreenState extends State<DetalleArqueoScreen>
     super.dispose();
   }
 
+  // 1.50 (A5c-14, ADJ-150-09 acotada): token de
+  // generación de _cargar del Detalle — una carga vieja
+  // que aterriza tarde no pisa la foto (ni el conteo
+  // preservado) de la carga vigente.
+  int _genCarga = 0;
+
   double get _esperado => _moneda == 'USD' ? _usd : _cup;
 
   // 1.25 T05: el total canónico (con la cola) de la moneda
@@ -896,6 +902,7 @@ class _DetalleArqueoScreenState extends State<DetalleArqueoScreen>
   double get _totalMoneda => _moneda == 'USD' ? _usdTotal : _cupTotal;
 
   Future<void> _cargar() async {
+    final gen = ++_genCarga;
     setState(() {
       _cargando = true;
       _falloCarga = false;
@@ -922,6 +929,10 @@ class _DetalleArqueoScreenState extends State<DetalleArqueoScreen>
       } catch (_) {
         falloExpedientes = true;
       }
+      // A5c-14: si una carga más nueva ya arrancó, esta
+      // respuesta es vieja: no se aplica ni su foto ni
+      // su siembra del entregado.
+      if (!mounted || gen != _genCarga) return;
       if (mounted) {
         setState(() {
           _cup = pend.cupConfirmado;
@@ -954,11 +965,13 @@ class _DetalleArqueoScreenState extends State<DetalleArqueoScreen>
     } catch (e) {
       // SL-5 G07-1: fallo de lectura ≠ historial vacío.
       AppLog.error('arqueo', 'detalle_carga_fallo', d: '$e');
-      if (mounted) {
+      if (mounted && gen == _genCarga) {
         setState(() {
           _falloCarga = true;
           _cargando = false;
         });
+      } else {
+        return;
       }
     }
     // 1.39 (Argón M3B-03): el «Recogido sin aplicar» de
@@ -967,7 +980,7 @@ class _DetalleArqueoScreenState extends State<DetalleArqueoScreen>
     try {
       // 1.49 (A5c-05): la lectura compartida del par de mapas.
       final r = await recogidoSinAplicarDe(widget.telegramId);
-      if (mounted) {
+      if (mounted && gen == _genCarga) {
         setState(() {
           _sinAplicarCup = r.cup;
           _sinAplicarUsd = r.usd;
@@ -978,7 +991,9 @@ class _DetalleArqueoScreenState extends State<DetalleArqueoScreen>
       // 1.50 (A5c-10): antes el catch mudo dejaba 0 como si
       // fuera real y la sección simplemente no nacía.
       AppLog.error('arqueo', 'detalle_sin_aplicar_fallo', d: '$e');
-      if (mounted) setState(() => _falloSinAplicar = true);
+      if (mounted && gen == _genCarga) {
+        setState(() => _falloSinAplicar = true);
+      }
     }
     unawaited(_refrescarEnCola());
   }
