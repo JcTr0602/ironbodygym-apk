@@ -3182,6 +3182,18 @@ class SyncEngine {
   // viviendo en el Diario (motivo/error de la corrida) y en
   // SyncResultado, que son forenses, no la foto pública.
 
+  /// 1.49 (A1-11·a): las CUATRO claves del error de corrida,
+  /// en su orden de escritura, declaradas UNA vez: persistir
+  /// y limpiar las recorren desde aquí (antes cada sitio
+  /// listaba las cuatro a mano y un olvido futuro habría
+  /// dejado una compañera huérfana con datos de otra corrida).
+  static const List<String> _clavesErrorCorrida = [
+    'last_sync_error',
+    'last_sync_error_pierna',
+    'last_sync_error_tablas',
+    'last_sync_error_ts',
+  ];
+
   /// Persiste el error de la corrida en su forma 1.33.
   /// Fase 1 (SYNC-09): las cuatro metas se escriben en UNA
   /// transacción — secuenciales, un corte a mitad dejaba un
@@ -3193,17 +3205,17 @@ class SyncEngine {
     required String pierna,
     List<String> tablasClaves = const [],
   }) async {
+    final valores = <String, String>{
+      _clavesErrorCorrida[0]: codigo,
+      _clavesErrorCorrida[1]: pierna,
+      _clavesErrorCorrida[2]: tablasClaves.join(','),
+      _clavesErrorCorrida[3]: isoHabana(ahoraHabana()),
+    };
     final d = await _db.db;
     await d.transaction((txn) async {
-      await _db.setMeta('last_sync_error', codigo, executor: txn);
-      await _db.setMeta('last_sync_error_pierna', pierna,
-          executor: txn);
-      await _db.setMeta('last_sync_error_tablas',
-          tablasClaves.join(','),
-          executor: txn);
-      await _db.setMeta('last_sync_error_ts',
-          isoHabana(ahoraHabana()),
-          executor: txn);
+      for (final clave in _clavesErrorCorrida) {
+        await _db.setMeta(clave, valores[clave]!, executor: txn);
+      }
     });
   }
 
@@ -3213,10 +3225,9 @@ class SyncEngine {
   Future<void> _limpiarErrorCorrida() async {
     final d = await _db.db;
     await d.transaction((txn) async {
-      await _db.setMeta('last_sync_error', '', executor: txn);
-      await _db.setMeta('last_sync_error_pierna', '', executor: txn);
-      await _db.setMeta('last_sync_error_tablas', '', executor: txn);
-      await _db.setMeta('last_sync_error_ts', '', executor: txn);
+      for (final clave in _clavesErrorCorrida) {
+        await _db.setMeta(clave, '', executor: txn);
+      }
     });
   }
 
