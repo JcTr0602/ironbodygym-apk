@@ -95,7 +95,15 @@ double excesoRecogidoSinAplicar({
   double adelantos = 0,
 }) {
   final e = contribucionLibro - listadoCup - arrastreCup + adelantos;
-  return e > 0 ? e : 0;
+  if (e <= 0) return 0;
+  // DIN2-2-10 (1.49): TECHO en la contribución — el
+  // «sin aplicar» es parte de lo RECOGIDO, nunca puede
+  // afirmar más dinero en mano que el que el libro dice
+  // que se recogió. Sin techo, adelantos mayores que
+  // listado+arrastre (lista que bajó por anulaciones)
+  // afirmaban en mano más de lo recogido (1.000 recogidos
+  // con 2.000 de adelantos → «2.500 sin aplicar»).
+  return e > contribucionLibro ? contribucionLibro : e;
 }
 
 /// «Recogido sin aplicar» VISIBLE por entrenador
