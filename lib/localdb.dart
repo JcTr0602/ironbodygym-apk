@@ -200,6 +200,16 @@ class CatalogoEspejos {
   }
 }
 
+/// A2-01·A: resultado del barrido del padrón para la sonda FTS
+/// (ids esperados, firmas y datos decodificados): se comparte
+/// entre la sonda de sanidad y la reconstrucción para no barrer
+/// el padrón dos veces en el camino de índice enfermo.
+typedef BarridoFts = ({
+  Set<int> ids,
+  Map<int, String> firmas,
+  Map<int, Map<String, dynamic>> datos,
+});
+
 class LocalDb {
   LocalDb._();
   static final LocalDb instance = LocalDb._();
@@ -464,8 +474,12 @@ class LocalDb {
       return;
     }
     try {
-      if (!await _indiceFtsSano(db)) {
-        await _reconstruirFts(db);
+      // A2-01·A: UN barrido compartido entre la sonda y la
+      // reconstrucción (antes la reconstrucción re-barría el
+      // padrón que la sonda acababa de barrer).
+      final barrido = await _barridoFtsEsperado(db);
+      if (!await _indiceFtsSano(db, barrido)) {
+        await _reconstruirFts(db, barrido);
       }
       _ftsReparado = true; // Índice verificado o reconstruido.
     } catch (_) {
@@ -493,12 +507,7 @@ class LocalDb {
   /// Las decisiones de sanidad son las de siempre: cada
   /// resultado aplica su propio criterio de decodificación,
   /// solo que compartiendo la única lectura de la tabla.
-  static Future<
-      ({
-        Set<int> ids,
-        Map<int, String> firmas,
-        Map<int, Map<String, dynamic>> datos,
-      })> _barridoFtsEsperado(Database db) async {
+  static Future<BarridoFts> _barridoFtsEsperado(Database db) async {
     final ids = <int>{};
     final firmas = <int, String>{};
     final datos = <int, Map<String, dynamic>>{};
@@ -529,7 +538,8 @@ class LocalDb {
   /// y contiene exactamente los IDs de los clientes decodificables?
   /// Un índice vacío, a medias o con filas ajenas/duplicadas NO se
   /// valida como sano aunque las columnas sean correctas.
-  static Future<bool> _indiceFtsSano(Database db) async {
+  static Future<bool> _indiceFtsSano(
+      Database db, BarridoFts barridoPrevio) async {
     try {
       final info = await db.rawQuery('PRAGMA table_info(clientes_fts)');
       final cols = info.map((c) => '${c['name']}').toSet();
@@ -541,8 +551,9 @@ class LocalDb {
           ['"zzzsincoincidencia"']);
       // Correspondencia de IDs: el conteo solo no basta (no detecta
       // filas ajenas o duplicadas).
-      // H17: ids y firmas salen del MISMO barrido del padrón.
-      final barrido = await _barridoFtsEsperado(db);
+      // H17/A2-01·A: ids y firmas salen del barrido compartido
+      // que trae el llamador (el de la apertura).
+      final barrido = barridoPrevio;
       final esperados = barrido.ids;
       final indexados = (await db.rawQuery('SELECT id FROM clientes_fts'))
           .map((r) => r['id'] as int)
@@ -579,7 +590,8 @@ class LocalDb {
   /// Reconstruye el índice FTS desde cero. Si algo falla a la mitad, se
   /// elimina la tabla incompleta y se relanza: un índice a medias nunca
   /// debe poder validarse como sano en el siguiente intento.
-  static Future<void> _reconstruirFts(Database db) async {
+  static Future<void> _reconstruirFts(
+      Database db, BarridoFts barridoPrevio) async {
     try {
       await db.execute('DROP TABLE IF EXISTS clientes_fts');
       await db.execute(
@@ -587,10 +599,10 @@ class LocalDb {
       if (simularFalloReconstruccion) {
         throw StateError('fallo simulado de reconstrucción FTS (test)');
       }
-      // H17: la repoblación y la verificación final comparten
-      // el ÚNICO barrido del padrón (antes: un barrido para
-      // repoblar y otro más para los ids esperados).
-      final barrido = await _barridoFtsEsperado(db);
+      // H17/A2-01·A: la repoblación y la verificación final usan
+      // el barrido compartido de la apertura (antes la sonda
+      // barría y la reconstrucción volvía a barrer).
+      final barrido = barridoPrevio;
       final lote = db.batch();
       for (final entrada in barrido.datos.entries) {
         final data = entrada.value;
