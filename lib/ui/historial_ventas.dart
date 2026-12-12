@@ -860,7 +860,11 @@ class _HistorialVentasScreenState
     final nombreProd =
         '${prod?['nombre'] ?? 'Producto sin nombre'}';
     final precio = (v['precio'] as num?)?.toDouble() ?? 0;
-    final oficial =
+    // 1.49 DIN2-4-23 (c): el chip «precio diferente» compara
+    // contra el oficial ASENTADO en la propia venta, no contra
+    // el oficial ACTUAL del producto — tras una subida de
+    // precio, todas las ventas viejas salían marcadas.
+    final oficial = (v['precio_oficial'] as num?)?.toDouble() ??
         (prod?['precio_oficial'] as num?)?.toDouble();
     final difiere = oficial != null &&
         (precio - oficial).abs() > 0.009;
