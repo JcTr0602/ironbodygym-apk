@@ -528,9 +528,12 @@ Future<String> _registrarEntregaEfectivoImpl({
       ));
     }
   }
+  // A2-06·C: pagos_diarios filtrado por registrado_por en la
+  // lectura (antes: espejo entero y descarte en Dart).
   for (final d in esUsd
       ? const <Map<String, dynamic>>[]
-      : await LocalDb.instance.allMirror('pagos_diarios')) {
+      : await LocalDb.instance.mirrorPorCampoIdNormalizado(
+          'pagos_diarios', 'registrado_por', entrenadorTelegramId)) {
     final id = (d['id'] as num?)?.toInt();
     if (id == null ||
         cubiertosLibro.contains('pagos_diarios:$id') ||
@@ -549,8 +552,12 @@ Future<String> _registrarEntregaEfectivoImpl({
       ));
     }
   }
-  for (final v
-      in await (esUsd ? ventasSuplementosUsd() : ventasSuplementosCup())) {
+  // A2-06·C: ventas filtradas por registrado_por en la lectura
+  // (ventasSuplementosPorFiltro, con su fallback de columnas
+  // NULL y el mismo filtro de fiado sin saldar dentro).
+  for (final v in await (esUsd
+      ? ventasSuplementosUsd(registradoPor: entrenadorTelegramId)
+      : ventasSuplementosCup(registradoPor: entrenadorTelegramId))) {
     final id = (v['id'] as num?)?.toInt();
     if (id == null ||
         cubiertosLibro.contains('ventas_suplementos:$id') ||
