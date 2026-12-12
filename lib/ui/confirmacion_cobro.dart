@@ -30,6 +30,7 @@
 library;
 
 import 'dart:async';
+import 'dart:convert';
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
@@ -280,6 +281,20 @@ EstadoDeshacerConfirmacion estadoDeshacerConfirmacion({
   return EstadoDeshacerConfirmacion.fueraDeCola;
 }
 
+/// DIN2-5-09 (1.49): ¿el importe que el ticket enseña
+/// difiere del que la op GUARDÓ? La confirmación recibía
+/// el monto como texto y como double, ambos del llamador,
+/// y ninguna salida (héroe, texto de deshacer, WhatsApp)
+/// se derivaba del payload de la op: el comprobante del
+/// cliente y el asiento podían contar importes distintos
+/// sin detector. PURO: tolerancia de medio centavo (los
+/// importes del negocio son CUP enteros).
+bool montoConfirmacionDifiereDeOp(double? montoValor, double? montoOp) {
+  if (montoValor == null || montoOp == null) return false;
+  if (!montoValor.isFinite || !montoOp.isFinite) return true;
+  return (montoValor - montoOp).abs() > 0.005;
+}
+
 /// La palabra de cada estado (la que la pantalla enseña).
 String palabraEstadoDeshacer(EstadoDeshacerConfirmacion e) => switch (e) {
       EstadoDeshacerConfirmacion.comprobando =>
@@ -331,7 +346,14 @@ class _ConfirmacionOperacionScreenState
       !_puedeDeshacer &&
       !_yaSubio &&
       !_sinComprobar &&
-      !_vencida;
+      !_vencida &&
+      !_montoDifiere;
+
+  /// DIN2-5-09: el importe del ticket NO coincide con el
+  /// guardado en la op — se dice en la pantalla y el
+  /// Deshacer no se ofrece (deshacer a ciegas sobre un
+  /// importe divergente esconde el descuadre).
+  bool _montoDifiere = false;
 
   @override
   void initState() {
@@ -342,6 +364,17 @@ class _ConfirmacionOperacionScreenState
   Future<void> _verificarDeshacer() async {
     final estado = await _estadoOp();
     if (!mounted || _deshecho) return;
+    // DIN2-5-09: el ticket se coteja contra el importe
+    // GUARDADO en la op; si difieren, queda en bitácora,
+    // se enseña en la pantalla y no se ofrece deshacer.
+    final montoOp = await _montoOpGuardado();
+    if (!mounted || _deshecho) return;
+    if (montoConfirmacionDifiereDeOp(widget.montoValor, montoOp)) {
+      AppLog.error('ui', 'confirmacion_monto_difiere_op',
+          d: 'ticket=${widget.montoValor} op=$montoOp');
+      setState(() => _montoDifiere = true);
+      return;
+    }
     // P-GES-14: la resolución pasa por la máquina de
     // estados única.
     final maquina = estadoDeshacerConfirmacion(
@@ -369,6 +402,30 @@ class _ConfirmacionOperacionScreenState
       });
     } else {
       setState(() => _yaSubio = true);
+    }
+  }
+
+  /// DIN2-5-09: el importe GUARDADO en el payload de la
+  /// op (o null si no se puede leer): el detector contra
+  /// el que se coteja el importe del ticket.
+  Future<double?> _montoOpGuardado() async {
+    final uuid = widget.opUuid;
+    if (uuid == null) return null;
+    try {
+      final db = await LocalDb.instance.db;
+      final rows = await db.query('ops_queue',
+          columns: ['payload'],
+          where: 'op_uuid = ?',
+          whereArgs: [uuid],
+          limit: 1);
+      if (rows.isEmpty) return null;
+      final raw = rows.first['payload'];
+      final p = raw is String
+          ? jsonDecode(raw) as Map<String, dynamic>
+          : Map<String, dynamic>.from(raw as Map);
+      return (p['monto'] as num?)?.toDouble();
+    } catch (_) {
+      return null;
     }
   }
 
@@ -828,7 +885,9 @@ class _ConfirmacionOperacionScreenState
                     duration:
                         AppMovimiento.resuelta(context, AppMovimiento.media),
                     child: KeyedSubtree(
-                      key: ValueKey(_deshecho
+                      key: ValueKey(_montoDifiere
+                          ? 'montodifiere'
+                          : _deshecho
                           ? 'deshecho'
                           : (_puedeDeshacer
                               ? 'deshacer'
@@ -840,11 +899,26 @@ class _ConfirmacionOperacionScreenState
                                           ? 'vencida'
                                           : (_comprobando
                                               ? 'comprobando'
-                                              : 'nada')))))),
+                                              : 'nada'))))))),
                       child: Column(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                                    if (_deshecho) ...[
+                                    if (_montoDifiere) ...[
+                            // DIN2-5-09: la divergencia de
+                            // importe se DICE, no se esconde.
+                            const Padding(
+                              padding: EdgeInsets.symmetric(horizontal: 48),
+                              child: Text(
+                                'El importe de este recibo no '
+                                'coincide con el importe guardado '
+                                'del cobro: no se ofrece deshacer '
+                                'hasta revisarlo.',
+                                textAlign: TextAlign.center,
+                                style: AppTexto.metadato,
+                              ),
+                            ),
+                            const SizedBox(height: AppEspacio.lg),
+                          ] else if (_deshecho) ...[
                             // P-GES-25 (1.48): la reversión hecha se
                             // NOMBRA y se puede RECUPERAR aquí mismo.
                             Padding(

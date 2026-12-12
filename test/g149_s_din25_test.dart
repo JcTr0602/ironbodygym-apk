@@ -6,6 +6,8 @@ library;
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ironbody_gym/cobro_parcial.dart';
+import 'package:ironbody_gym/ui/confirmacion_cobro.dart'
+    show montoConfirmacionDifiereDeOp;
 import 'package:ironbody_gym/tipos_pago.dart';
 import 'package:ironbody_gym/ui/dialogo_pago.dart';
 import 'package:ironbody_gym/precio_cobro.dart';
@@ -170,6 +172,20 @@ void main() {
           '2026-11-30');
       expect(diaHabanaDeSelloTarifa(null), '');
       expect(diaHabanaDeSelloTarifa('no-fecha'), '');
+    });
+  });
+
+  group('DIN2-5-09 · detector de importe divergente', () {
+    test('ticket y op con el mismo importe: sin divergencia',
+        () {
+      expect(montoConfirmacionDifiereDeOp(2000, 2000), isFalse);
+      expect(montoConfirmacionDifiereDeOp(null, 2000), isFalse);
+      expect(montoConfirmacionDifiereDeOp(2000, null), isFalse);
+    });
+    test('ticket 2500 contra op 2000: divergencia', () {
+      expect(montoConfirmacionDifiereDeOp(2500, 2000), isTrue);
+      expect(montoConfirmacionDifiereDeOp(double.nan, 2000),
+          isTrue);
     });
   });
 
