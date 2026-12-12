@@ -14110,6 +14110,24 @@ class SyncEngine {
   /// v1.2.9: subida para la cola persistente (fotos_cola).
   /// Envuelve _subirFotoTus con claves compuestas op_uuid+tipo (Gemini #1)
   /// y política de fallback estricta (Luna #2, Gemini).
+  /// 1.49 (A1-12·c): LA sonda QoS fail-closed, en un solo
+  /// sitio (había tres copias con el mismo log sonda_qos_fallo
+  /// y solo cambiaba la excepción de pausa de cada vía): si la
+  /// sonda dice pausar — o ELLA MISMA falla — se lanza la
+  /// pausa que fabrica [alPausar].
+  Future<void> _exigirSondaQos(Future<bool> Function()? sonda,
+      Object Function() alPausar) async {
+    if (sonda == null) return;
+    var pausar = false;
+    try {
+      pausar = await sonda();
+    } catch (e) {
+      AppLog.error('sync', 'sonda_qos_fallo', d: '$e');
+      pausar = true;
+    }
+    if (pausar) throw alPausar();
+  }
+
   Future<ResultadoSubidaFoto> subirFotoCola({
     required String opUuid,
     required String tipo,
@@ -14297,16 +14315,7 @@ class SyncEngine {
     // sesión creada quedaba huérfana hasta el próximo
     // ciclo. Misma semántica fail-closed de 137-18 que el
     // chequeo por chunk: si la sonda falla, se pausa.
-    if (debePausarPorCobro != null) {
-      bool pausar = false;
-      try {
-        pausar = await debePausarPorCobro();
-      } catch (e) {
-        AppLog.error('sync', 'sonda_qos_fallo', d: '$e');
-        pausar = true;
-      }
-      if (pausar) throw _PausaQos();
-    }
+    await _exigirSondaQos(debePausarPorCobro, () => _PausaQos());
 
     if (location == null) {
       location = await _tusCrear(objectPath, bytes.length);
@@ -14378,16 +14387,7 @@ class SyncEngine {
       // subía con la sonda rota, sin rastro. Pausar no
       // pierde nada — el offset y las claves se conservan
       // y el próximo ciclo reanuda.
-      if (debePausarPorCobro != null) {
-        bool pausar = false;
-        try {
-          pausar = await debePausarPorCobro();
-        } catch (e) {
-          AppLog.error('sync', 'sonda_qos_fallo', d: '$e');
-          pausar = true;
-        }
-        if (pausar) throw _PausaQos();
-      }
+      await _exigirSondaQos(debePausarPorCobro, () => _PausaQos());
       var okChunk = false;
       for (var intento = 0; intento < 3 && !okChunk; intento++) {
         // Fix Gemini: delay entre reintentos (caídas de torre en Cuba).
@@ -14707,16 +14707,8 @@ class SyncEngine {
       // foto — y no dejaba AppLog. Con la guarda: AppLog
       // `sonda_qos_fallo` y pausa (_PausaQosSimple), la
       // misma semántica que en la vía principal.
-      if (debePausarPorCobro != null) {
-        bool pausar = false;
-        try {
-          pausar = await debePausarPorCobro();
-        } catch (e) {
-          AppLog.error('sync', 'sonda_qos_fallo', d: '$e');
-          pausar = true;
-        }
-        if (pausar) throw _PausaQosSimple();
-      }
+      await _exigirSondaQos(
+          debePausarPorCobro, () => _PausaQosSimple());
       try {
         final r = await _postAuth(
             Uri.parse('$_base/storage/v1/object/'
