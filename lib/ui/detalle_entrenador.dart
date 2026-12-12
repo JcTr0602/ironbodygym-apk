@@ -662,8 +662,21 @@ segments: const [
                         // Actividad por día (ideas 6 y 7)
                         if (_diasActivos.isNotEmpty)
                           _seccion(Icons.calendar_today_rounded, 'Actividad por día', [
-                            for (final d in _diasActivos)
-                              Padding(
+                            // 1.49 (A9f-04): las filas por día se
+                            // construyen con constructor perezoso
+                            // (antes, for ansioso dentro de la
+                            // sección). Mismo contenido y orden;
+                            // shrinkWrap y física inerte porque
+                            // la sección vive en el ListView de
+                            // la pantalla.
+                            ListView.builder(
+                              shrinkWrap: true,
+                              physics:
+                                  const NeverScrollableScrollPhysics(),
+                              itemCount: _diasActivos.length,
+                              itemBuilder: (_, i) {
+                                final d = _diasActivos[i];
+                                return Padding(
                                 padding:
                                     const EdgeInsets.only(
                                         bottom: 6),
@@ -714,7 +727,9 @@ segments: const [
                                     ),
                                   ],
                                 ),
-                              ),
+                                );
+                              },
+                            ),
                           ]),
                         // Cobros del período (idea 1)
                         _seccion(Icons.receipt_long_rounded, 'Cobros (${_cobros.length})',
@@ -724,10 +739,25 @@ segments: const [
                                     'Sin cobros en el período.',
                                     style: AppTexto.secundario.copyWith(color: AppColores
                                             .textoSecundario(context))),
-                              for (final c in (_verTodosCobros
-                                  ? _cobros
-                                  : _cobros.take(50)))
-                                ListTile(
+                              // 1.49 (A9f-04): los cobros se
+                              // construyen con constructor
+                              // perezoso (antes, for ansioso:
+                              // al pulsar «Ver todos» se
+                              // construían TODOS los ListTile
+                              // de golpe). Mismo contenido,
+                              // orden y corte de 50.
+                              ListView.builder(
+                                shrinkWrap: true,
+                                physics:
+                                    const NeverScrollableScrollPhysics(),
+                                itemCount: _verTodosCobros
+                                    ? _cobros.length
+                                    : (_cobros.length < 50
+                                        ? _cobros.length
+                                        : 50),
+                                itemBuilder: (_, i) {
+                                  final c = _cobros[i];
+                                  return ListTile(
                                   dense: true,
                                   contentPadding:
                                       EdgeInsets.zero,
@@ -772,7 +802,9 @@ segments: const [
                                                         clienteId:
                                                             cid)));
                                   },
-                                ),
+                                  );
+                                },
+                              ),
                               if (_cobros.length > 50)
                                 Align(
                                   alignment: Alignment.centerLeft,
@@ -797,9 +829,17 @@ segments: const [
                                     'Sin inscripciones en el período.',
                                     style: AppTexto.secundario.copyWith(color: AppColores
                                             .textoSecundario(context))),
-                              for (final ins
-                                  in _inscripciones)
-                                ListTile(
+                              // 1.49 (A9f-04): las inscripciones,
+                              // también con constructor perezoso
+                              // (mismo contenido y orden).
+                              ListView.builder(
+                                shrinkWrap: true,
+                                physics:
+                                    const NeverScrollableScrollPhysics(),
+                                itemCount: _inscripciones.length,
+                                itemBuilder: (_, i) {
+                                  final ins = _inscripciones[i];
+                                  return ListTile(
                                   dense: true,
                                   contentPadding:
                                       EdgeInsets.zero,
@@ -831,7 +871,9 @@ segments: const [
                                                         clienteId:
                                                             cid)));
                                   },
-                                ),
+                                  );
+                                },
+                              ),
                             ]),
                       ],
                     ),
