@@ -445,20 +445,15 @@ class _PilarNegocioState extends State<PilarNegocio> {
           ),
         ),
         Expanded(
-          child: FundidoAlCambiar(
-            indice: tabs.indexWhere((t) => t.id == _tab),
-            child: IndexedStack(
-              index: tabs.indexWhere((t) => t.id == _tab),
-              children: [
-                for (final t in tabs)
-                  if (_visitados.contains(t.id))
-                    KeyedSubtree(
-                        key: ValueKey('pilar-negocio-${t.id}'),
-                        child: _vistaDe(t.id))
-                  else
-                    const SizedBox.shrink(),
-              ],
-            ),
+          // 1.49 (A7c-09): la pila compartida de
+          // primitivas (el indexWhere sobre las pestañas
+          // es el indexOf de sus ids).
+          child: PilaVisitados(
+            ids: [for (final t in tabs) t.id],
+            actual: _tab,
+            visitados: _visitados,
+            prefijoKey: 'pilar-negocio',
+            builder: _vistaDe,
           ),
         ),
       ],

@@ -114,6 +114,49 @@ class FundidoAlCambiar extends StatefulWidget {
 double opacidadCortina(double progreso, {required bool esClaro}) =>
     progreso.clamp(0.0, 1.0).toDouble() * (esClaro ? 0.30 : 0.42);
 
+/// 1.49 (A7c-09): la pila de segmentos visitados de los
+/// tres pilares (Clientes, Negocio, Tienda) en UN sitio:
+/// FundidoAlCambiar + IndexedStack + KeyedSubtree por
+/// segmento, montando solo los visitados y un hueco
+/// vacío por los demás — antes el esqueleto vivía
+/// copiado en los tres pilares, con su indexOf/
+/// indexWhere repetido por build.
+class PilaVisitados extends StatelessWidget {
+  final List<String> ids;
+  final String actual;
+  final Set<String> visitados;
+  final String prefijoKey;
+  final Widget Function(String id) builder;
+
+  const PilaVisitados({
+    super.key,
+    required this.ids,
+    required this.actual,
+    required this.visitados,
+    required this.prefijoKey,
+    required this.builder,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final i = ids.indexOf(actual);
+    return FundidoAlCambiar(
+      indice: i,
+      child: IndexedStack(
+        index: i,
+        children: [
+          for (final id in ids)
+            if (visitados.contains(id))
+              KeyedSubtree(
+                  key: ValueKey('$prefijoKey-$id'), child: builder(id))
+            else
+              const SizedBox.shrink(),
+        ],
+      ),
+    );
+  }
+}
+
 class _FundidoAlCambiarState extends State<FundidoAlCambiar>
     with SingleTickerProviderStateMixin {
   late final AnimationController _ctrl = AnimationController(

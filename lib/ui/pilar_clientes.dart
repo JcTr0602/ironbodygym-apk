@@ -487,19 +487,13 @@ class _PilarClientesState extends State<PilarClientes> {
         Expanded(
           // 1.35 (UI-01): mismo fundido al cambiar de
           // segmento, sin remontar las vistas visitadas.
-          child: FundidoAlCambiar(
-            indice: segmentos.indexOf(_segmento),
-            child: IndexedStack(
-            index: segmentos.indexOf(_segmento),
-            children: [
-              for (final s in segmentos)
-                if (_visitados.contains(s))
-                  KeyedSubtree(
-                      key: ValueKey('pilar-clientes-$s'), child: _vistaDe(s))
-                else
-                  const SizedBox.shrink(),
-            ],
-            ),
+          // 1.49 (A7c-09): la pila compartida de primitivas.
+          child: PilaVisitados(
+            ids: segmentos,
+            actual: _segmento,
+            visitados: _visitados,
+            prefijoKey: 'pilar-clientes',
+            builder: _vistaDe,
           ),
         ),
       ],
