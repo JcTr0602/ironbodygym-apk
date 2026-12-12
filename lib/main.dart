@@ -201,12 +201,22 @@ Future<void> _programarSubidaFondo() async {
 /// sistema la corre en cuanto haya red, sin esperar a la
 /// periódica de 1 h. appendOrReplace (sello de Argón): encolar
 /// otra no duplica ni descarta la anterior a la fuerza.
+/// 1.49 (A7b-06): el uid de la sesión leído sin lanzar
+/// (sin sesión o con el cliente aún no listo devuelve
+/// null): UN solo sitio para el bloque try/catch que
+/// vivía copiado en los cuatro caminos de sync de este
+/// archivo.
+String? _uidSeguro(AuthService auth) {
+  try {
+    return auth.userId;
+  } catch (_) {
+    return null;
+  }
+}
+
 Future<void> programarOneOffSyncSiPendientes() async {
   try {
-    String? uid;
-    try {
-      uid = AuthService().userId;
-    } catch (_) {}
+    final uid = _uidSeguro(AuthService());
     final conteo =
         await LocalDb.instance.conteoPendientesSync(uid);
     final ops = conteo.porSubir + conteo.conError;
@@ -551,10 +561,7 @@ class _IronBodyAppState extends State<IronBodyApp>
     try {
       final res = await SyncEngine.instance.pull();
       if (!res.corrio) return;
-      String? uid;
-      try {
-        uid = _auth.userId;
-      } catch (_) {}
+      final uid = _uidSeguro(_auth);
       if (await LocalDb.instance.hayOpsReclamablesAhora(uid)) {
         SyncEngine.instance.pushEnSegundoPlano();
       }
@@ -578,10 +585,7 @@ class _IronBodyAppState extends State<IronBodyApp>
   /// Ante cualquier duda del chequeo, se empuja igual.
   Future<void> _pushHorarioSiHayTrabajo() async {
     try {
-      String? uid;
-      try {
-        uid = _auth.userId;
-      } catch (_) {}
+      final uid = _uidSeguro(_auth);
       final conteo =
           await LocalDb.instance.conteoPendientesSync(uid);
       final pierna = await LocalDb.instance
@@ -722,10 +726,7 @@ class _IronBodyAppState extends State<IronBodyApp>
   /// push horario cubren el resto.
   Future<void> _pushSiReclamablesAlVolver() async {
     try {
-      String? uid;
-      try {
-        uid = _auth.userId;
-      } catch (_) {}
+      final uid = _uidSeguro(_auth);
       final conteo =
           await LocalDb.instance.conteoPendientesSync(uid);
       final ops = conteo.porSubir + conteo.conError;
