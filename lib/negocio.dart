@@ -31,15 +31,25 @@ import 'turnos_resolucion.dart';
 /// número. S1 (servicios.dart) ya lo usa en vez de su 10 a mano.
 const int kUmbralStockPomosAgua = 10;
 
-String _norm(String s) {
-  var n = s.toLowerCase().trim();
-  const conTilde = 'áéíóúüñ';
-  const sinTilde = 'aeiouun';
-  for (var i = 0; i < conTilde.length; i++) {
-    n = n.replaceAll(conTilde[i], sinTilde[i]);
-  }
-  return n;
-}
+final _reTildesNorm = RegExp('[áéíóúüñ]');
+const _sinTildeNorm = {
+  'á': 'a',
+  'é': 'e',
+  'í': 'i',
+  'ó': 'o',
+  'ú': 'u',
+  'ü': 'u',
+  'ñ': 'n',
+};
+
+/// 1.49 S-A3 (A3a-01): una sola pasada con [replaceAllMapped]
+/// en vez de un `replaceAll` por carácter (7 recorridos y 7
+/// cadenas intermedias por nombre, y esto se invoca por
+/// comparación al ordenar). Mismos operandos y mismo resultado.
+String _norm(String s) => s
+    .toLowerCase()
+    .trim()
+    .replaceAllMapped(_reTildesNorm, (m) => _sinTildeNorm[m[0]]!);
 
 /// Orden alfabético de personas/productos para TODAS las listas
 /// (v1.4.3): comparar el nombre CRUDO con compareTo manda las
