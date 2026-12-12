@@ -115,14 +115,27 @@ class _IncidenciasSyncScreenState extends State<IncidenciasSyncScreen> {
     }
   }
 
-  /// cliente_id citado en el payload de la incidencia.
-  int? _clienteIdDe(Map<String, dynamic> inc) {
+  /// 1.49 (A1-09·d): LA decodificación del payload de una
+  /// incidencia, en un solo sitio (antes _clienteIdDe y
+  /// _resumenPayload decodificaban cada una por su cuenta, y
+  /// el resumen se volvía a decodificar en cada build).
+  Map<String, dynamic>? _payloadDe(Map<String, dynamic> inc) {
+    final raw = inc['payload'];
+    if (raw == null || (raw is String && raw.isEmpty)) return null;
     try {
-      final raw = inc['payload'];
-      if (raw == null) return null;
-      final p = raw is String
+      return raw is String
           ? jsonDecode(raw) as Map<String, dynamic>
           : Map<String, dynamic>.from(raw as Map);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// cliente_id citado en el payload de la incidencia.
+  int? _clienteIdDe(Map<String, dynamic> inc) {
+    final p = _payloadDe(inc);
+    if (p == null) return null;
+    try {
       return (p['cliente_id'] as num?)?.toInt();
     } catch (_) {
       return null;
@@ -155,6 +168,9 @@ class _IncidenciasSyncScreenState extends State<IncidenciasSyncScreen> {
     if (_procesandoIds.contains(idInc)) return;
     setState(() => _procesandoIds.add(idInc));
     bool? ok;
+    // 1.49 (A1-09·d): el resumen se calcula UNA vez para el
+    // diálogo (antes se decodificaba dos veces en el mismo Text).
+    final resumenDialogo = _resumenPayload(inc);
     try {
       ok = await showDialog<bool>(
         context: context,
@@ -171,7 +187,7 @@ class _IncidenciasSyncScreenState extends State<IncidenciasSyncScreen> {
             // IMPORTE (el mismo resumen de la tarjeta) —
             // aprobar a ciegas con solo el tipo de op era
             // decidir dinero sin ver de quién es.
-            '${_resumenPayload(inc).isEmpty ? '' : '\n\n${_resumenPayload(inc)}'}'
+            '${resumenDialogo.isEmpty ? '' : '\n\n$resumenDialogo'}'
             ' ¿Continuar?',
           ),
           actions: [
@@ -259,12 +275,9 @@ class _IncidenciasSyncScreenState extends State<IncidenciasSyncScreen> {
 
   /// Resumen legible del payload para la tarjeta.
   String _resumenPayload(Map<String, dynamic> inc) {
-    final raw = inc['payload'];
-    if (raw == null || (raw is String && raw.isEmpty)) return '';
+    final p = _payloadDe(inc);
+    if (p == null) return '';
     try {
-      final p = raw is String
-          ? jsonDecode(raw) as Map<String, dynamic>
-          : Map<String, dynamic>.from(raw as Map);
       // F6-05: etiquetas en llano, sin claves del payload
       // («cliente_id: 123 · monto: 2000» no dice nada al
       // decidir). El cliente sale por su NOMBRE si el
