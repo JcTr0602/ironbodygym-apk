@@ -761,6 +761,19 @@ class DialogoSelectorRecogida extends StatelessWidget {
   }
 }
 
+
+/// 1.49 (A5c-05): el par de mapas (CUP + USD) de «recogido sin
+/// aplicar» y la extracción de UN entrenador se copiaba en las
+/// dos hojas de liquidar y en el detalle de arqueo. Una sola
+/// lectura compartida: mismos mapas, misma extracción
+/// ([telegramId] con caída a 0), mismo resultado.
+Future<({double cup, double usd})> recogidoSinAplicarDe(
+    int telegramId) async {
+  final cupMap = await recogidoSinAplicarPorEntrenador();
+  final usdMap = await recogidoSinAplicarPorEntrenador(moneda: 'USD');
+  return (cup: cupMap[telegramId] ?? 0, usd: usdMap[telegramId] ?? 0);
+}
+
 /// Carga el roster y abre el selector; devuelve la opción
 /// elegida o null (cancelado, o roster vacío — con su
 /// aviso: sin una primera sync no hay lista de
