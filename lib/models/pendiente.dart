@@ -92,19 +92,40 @@ class PendienteDia {
 
   const PendienteDia({required this.fecha, required this.pagos});
 
-  double totalPorMoneda(String moneda) => pagos
-      .where((p) => p.moneda == moneda)
-      .fold(0.0, (acc, p) => acc + p.monto);
+  // A2-10·C: memos por instancia (Expando: la clase sigue
+  // siendo const). Los totales no dependen del día; la
+  // antigüedad se memoiza POR DÍA de La Habana (al cambiar
+  // el día se recalcula, como mandaba la adjudicación).
+  static final _totalesExpando =
+      Expando<Map<String, double>>('pendienteDiaTotales');
+  static final _antiguedadExpando =
+      Expando<int>('pendienteDiaAntiguedad');
+  static final _antiguedadDiaExpando =
+      Expando<int>('pendienteDiaAntiguedadDia');
+
+  double totalPorMoneda(String moneda) {
+    final memo = _totalesExpando[this] ??= <String, double>{};
+    return memo[moneda] ??= pagos
+        .where((p) => p.moneda == moneda)
+        .fold(0.0, (acc, p) => acc + p.monto);
+  }
 
   int get diasDeAntiguedad {
     // Gemini: usar UTC para evitar problemas con DST.
     // v1.3.4: hora de La Habana, no la del dispositivo.
     final hoy = ahoraHabana();
+    final selloDia = hoy.year * 10000 + hoy.month * 100 + hoy.day;
+    if (_antiguedadDiaExpando[this] == selloDia) {
+      return _antiguedadExpando[this]!;
+    }
     final f =
         DateTime.utc(fecha.year, fecha.month, fecha.day);
     final h =
         DateTime.utc(hoy.year, hoy.month, hoy.day);
-    return h.difference(f).inDays;
+    final d = h.difference(f).inDays;
+    _antiguedadExpando[this] = d;
+    _antiguedadDiaExpando[this] = selloDia;
+    return d;
   }
 
   String get etiquetaFecha {
@@ -169,8 +190,15 @@ class EntrenadorPendiente {
       this.trainerTelegramId = '',
       required this.dias});
 
-  double totalPorMoneda(String moneda) => dias.fold(
-      0.0, (acc, d) => acc + d.totalPorMoneda(moneda));
+  // A2-10·C: total por moneda memoizado por instancia.
+  static final _totalesExpando =
+      Expando<Map<String, double>>('entrenadorPendienteTotales');
+
+  double totalPorMoneda(String moneda) {
+    final memo = _totalesExpando[this] ??= <String, double>{};
+    return memo[moneda] ??= dias.fold(
+        0.0, (acc, d) => acc + d.totalPorMoneda(moneda));
+  }
 
   int get totalPagos =>
       dias.fold(0, (acc, d) => acc + d.pagos.length);
