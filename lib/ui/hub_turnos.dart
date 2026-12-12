@@ -1314,31 +1314,12 @@ class _HubTurnosScreenState extends State<HubTurnosScreen> {
                   // sin recibir toques (contrato M3-B2/C2:
                   // «Comprobar» vive en el hub), pero no
                   // ocupa espacio permanente.
-                  Tarjeta(
-                    padding: EdgeInsets.zero,
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        ListTile(
-                          title: const Text('¿Un cierre no baja?',
-                              style: AppTexto.cuerpo),
-                          trailing: Icon(_ayudaCierreAbierta
-                              ? Icons.expand_less_rounded
-                              : Icons.expand_more_rounded),
-                          onTap: () => setState(() =>
-                              _ayudaCierreAbierta =
-                                  !_ayudaCierreAbierta),
-                        ),
-                        ClipRect(
-                          child: Align(
-                            heightFactor:
-                                _ayudaCierreAbierta ? 1 : 0,
-                            alignment: Alignment.topCenter,
-                            child: Padding(
-                              padding: const EdgeInsets.fromLTRB(
-                                  AppEspacio.lg, 0, AppEspacio.lg,
-                                  AppEspacio.md),
-                              child: Column(
+                  _PlegableHub(
+                    titulo: '¿Un cierre no baja?',
+                    abierto: _ayudaCierreAbierta,
+                    alTocar: () => setState(() =>
+                        _ayudaCierreAbierta = !_ayudaCierreAbierta),
+                    hijo: Column(
                                 crossAxisAlignment:
                                     CrossAxisAlignment.start,
                                 children: [
@@ -1369,11 +1350,6 @@ class _HubTurnosScreenState extends State<HubTurnosScreen> {
                                   ),
                                 ],
                               ),
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
                   ),
                 ],
                 const SizedBox(height: 8),
@@ -1693,29 +1669,12 @@ class _HubTurnosScreenState extends State<HubTurnosScreen> {
                 // ExpansionTile suelto y la pantalla tenía
                 // dos mecanismos de plegado conviviendo.
                 const SizedBox(height: 12),
-                Tarjeta(
-                  padding: EdgeInsets.zero,
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      ListTile(
-                        title: const Text('¿Cómo funciona este hub?',
-                            style: AppTexto.cuerpo),
-                        trailing: Icon(_ayudaHubAbierta
-                            ? Icons.expand_less_rounded
-                            : Icons.expand_more_rounded),
-                        onTap: () => setState(() =>
-                            _ayudaHubAbierta = !_ayudaHubAbierta),
-                      ),
-                      ClipRect(
-                        child: Align(
-                          heightFactor: _ayudaHubAbierta ? 1 : 0,
-                          alignment: Alignment.topCenter,
-                          child: const Padding(
-                            padding: EdgeInsets.fromLTRB(
-                                AppEspacio.lg, 0, AppEspacio.lg,
-                                AppEspacio.md),
-                            child: Text(
+                _PlegableHub(
+                  titulo: '¿Cómo funciona este hub?',
+                  abierto: _ayudaHubAbierta,
+                  alTocar: () => setState(() =>
+                      _ayudaHubAbierta = !_ayudaHubAbierta),
+                  hijo: const Text(
                               // SL-11 (G12-4): sin re-explicar
                               // la precedencia (programado vs
                               // apertura real): esa explicación
@@ -1733,14 +1692,59 @@ class _HubTurnosScreenState extends State<HubTurnosScreen> {
                               '«Plan y ajustes de turnos».',
                               style: AppTexto.cuerpo,
                             ),
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
                 ),
               ],
             ),
+    );
+  }
+}
+
+/// 1.49 (A9d-10): el plegable propio del hub, ÚNICO: las
+/// dos ayudas («¿Un cierre no baja?» y «¿Cómo funciona
+/// este hub?») construían a mano la misma cáscara
+/// (Tarjeta + ListTile + ClipRect/Align con heightFactor).
+/// El contrato se conserva: contenido en el árbol con
+/// alto pintado cero y sin toques cuando está plegado.
+class _PlegableHub extends StatelessWidget {
+  const _PlegableHub({
+    required this.titulo,
+    required this.abierto,
+    required this.alTocar,
+    required this.hijo,
+  });
+
+  final String titulo;
+  final bool abierto;
+  final VoidCallback alTocar;
+  final Widget hijo;
+
+  @override
+  Widget build(BuildContext context) {
+    return Tarjeta(
+      padding: EdgeInsets.zero,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          ListTile(
+            title: Text(titulo, style: AppTexto.cuerpo),
+            trailing: Icon(abierto
+                ? Icons.expand_less_rounded
+                : Icons.expand_more_rounded),
+            onTap: alTocar,
+          ),
+          ClipRect(
+            child: Align(
+              heightFactor: abierto ? 1 : 0,
+              alignment: Alignment.topCenter,
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(
+                    AppEspacio.lg, 0, AppEspacio.lg, AppEspacio.md),
+                child: hijo,
+              ),
+            ),
+          ),
+        ],
+      ),
     );
   }
 }
