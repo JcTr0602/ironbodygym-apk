@@ -61,11 +61,16 @@ class ThemeController {
       }
     }
     mode.value = _aMode(tema ?? 'sistema');
-    fontScale.value =
-        await PerfilService.instance.getTamanoLetra();
+    // 1.49 (A7f-03): tamaño de letra y alto contraste son
+    // lecturas independientes: nacen a la vez y se esperan
+    // juntas, no en serie tras SharedPreferences.
+    final lecturas = await Future.wait<dynamic>([
+      PerfilService.instance.getTamanoLetra(),
+      PerfilService.instance.getAltoContraste(),
+    ]);
+    fontScale.value = lecturas[0] as double;
     // v1.2.5 (3.4): alto contraste.
-    altoContraste.value =
-        await PerfilService.instance.getAltoContraste();
+    altoContraste.value = lecturas[1] as bool;
     // 1.32: Modo Sol persistido (default apagado).
     modoSol.value = p.getBool(_kModoSol) ?? false;
     // 1.35 (UI-20): Reducir movimiento persistido.
