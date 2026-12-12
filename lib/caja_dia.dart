@@ -604,14 +604,26 @@ Future<({bool ok, FotoCajaDia? data, Object? error})> cargarCajaDia({
   // espejo, la foto los netea desde la cola.
   var suplementosAnuladosEnCola = <int>{};
   var serviciosReversadosEnCola = <int>{};
+  // 1.50 A5a-27: cada prelectura en SU try — antes las cuatro
+  // compartían el de `fallos['pagos']` y un fallo auxiliar
+  // (p. ej. los reversos de servicios) vaciaba la fuente
+  // principal de pagos saltándose su bloque del espejo.
   try {
     anulados = await db.pagosAnuladosEnCola();
     casas = await db.idsCuentasCasa();
-    suplementosAnuladosEnCola =
-        await db.ventasSuplementosAnuladasEnCola();
-    serviciosReversadosEnCola = await db.serviciosReversadosEnCola();
   } catch (e) {
     fallos['pagos'] = e;
+  }
+  try {
+    suplementosAnuladosEnCola =
+        await db.ventasSuplementosAnuladasEnCola();
+  } catch (e) {
+    fallos['suplementos'] = e;
+  }
+  try {
+    serviciosReversadosEnCola = await db.serviciosReversadosEnCola();
+  } catch (e) {
+    fallos['servicios'] = e;
   }
 
   // DIN2-3-03 (1.49): la valoración es POR FILA, no solo
@@ -802,7 +814,12 @@ Future<({bool ok, FotoCajaDia? data, Object? error})> cargarCajaDia({
     fallos['cola'] = e;
   }
 
-  if (fallos.length >= 5) {
+  // 1.50 A5a-27: fuera el conteo mágico `>= 5` — `ok:false`
+  // solo si cayeron TODAS las fuentes (el contrato del
+  // cargador: con alguna fuente viva hay foto, con sus
+  // fallos por sección declarados).
+  const fuentes = ['pagos', 'diarios', 'suplementos', 'servicios', 'cola'];
+  if (fuentes.every(fallos.containsKey)) {
     return (ok: false, data: null, error: fallos.values.first);
   }
   final foto = FotoCajaDia(
