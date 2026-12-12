@@ -949,6 +949,7 @@ class _HistorialVentasScreenState
                 // anulación ya en cola el botón sobra.
                 if (AuthService().isOwner &&
                     !anuladaAplicada &&
+                    v['pendiente_sync'] != 1 &&
                     !_anuladasPendientes.contains(idVenta))
                   IconButton(
                     icon: const Icon(Icons.undo_rounded,
@@ -994,6 +995,12 @@ class _HistorialVentasScreenState
                         significado: SignificadoChip.alerta),
                 ],
               ),
+            ],
+            if (v['pendiente_sync'] == 1) ...[
+              const SizedBox(height: 4),
+              const ChipEstado.semantico(
+                  texto: 'Pendiente de sincronizar',
+                  significado: SignificadoChip.alerta),
             ],
             if (_anuladasPendientes.contains(idVenta)) ...[
               const SizedBox(height: 4),
