@@ -175,6 +175,23 @@ class _HojaLiquidarState extends State<HojaLiquidar> {
     try {
       final pend = await pendienteArqueo(widget.telegramId);
       if (!mounted) return;
+      // DIN2-2-06 (1.49): antes de re-sembrar, lo TECLEADO
+      // se vuelca a _tecleadoPorMoneda — la recarga tras un
+      // mismatch de foto fresca sobrescribía el campo con
+      // el nuevo esperado y un deslizar distraído registraba
+      // el total nuevo sin contar (la gemela de arqueo sí
+      // preserva el conteo, DIN-A-08). Lo tecleado se
+      // reconoce por diferir de la semilla anterior; si el
+      // campo aún trae la semilla, manda la foto nueva.
+      final semillaPrevia = _esperado > 0
+          ? _esperado.toStringAsFixed(
+              _esperado == _esperado.roundToDouble() ? 0 : 2)
+          : '';
+      final tecleadoPrevio = _entregadoCtrl.text;
+      if (tecleadoPrevio.isNotEmpty &&
+          tecleadoPrevio != semillaPrevia) {
+        _tecleadoPorMoneda[_moneda] = tecleadoPrevio;
+      }
       setState(() {
         _cup = pend.cup;
         _usd = pend.usd;
@@ -182,10 +199,11 @@ class _HojaLiquidarState extends State<HojaLiquidar> {
           _moneda = 'USD';
         }
         if (_moneda == 'USD' && _usd <= 0) _moneda = 'CUP';
-        _entregadoCtrl.text = _esperado > 0
-            ? _esperado.toStringAsFixed(
-                _esperado == _esperado.roundToDouble() ? 0 : 2)
-            : '';
+        _entregadoCtrl.text = _tecleadoPorMoneda[_moneda] ??
+            (_esperado > 0
+                ? _esperado.toStringAsFixed(
+                    _esperado == _esperado.roundToDouble() ? 0 : 2)
+                : '');
         _errorCarga = false;
         _cargando = false;
       });
