@@ -401,14 +401,23 @@ class _ServiciosScreenState extends State<ServiciosScreen> {
   // silencioso.
   bool _errorCarga = false;
 
+  // 1.50 A8b-16: tokens monotónicos de generación — una
+  // carga vieja que termina la última NO pisa saldos/cuadre
+  // más nuevos (ni el desglose del mismo pomo).
+  int _genCarga = 0;
+  int _genDesglose = 0;
+
   Future<void> _cargar() async {
     // 1.36 H-B3 (136-726): cada recarga invalida la caché
     // del padrón de _elegirCliente.
     _clientesCache = null;
+    final gen = ++_genCarga;
     try {
-      await _cargarInterno();
+      await _cargarInterno(gen);
     } catch (_) {
-      if (mounted) {
+      // 1.50 A8b-16: el fallo de una carga ya superada no
+      // marca error sobre la foto nueva.
+      if (mounted && gen == _genCarga) {
         setState(() {
           _cargando = false;
           _errorCarga = true;
@@ -417,7 +426,7 @@ class _ServiciosScreenState extends State<ServiciosScreen> {
     }
   }
 
-  Future<void> _cargarInterno() async {
+  Future<void> _cargarInterno(int gen) async {
     final auth = AuthService();
     final tid = auth.telegramId;
     final hoy = hoyHabanaIso();
@@ -632,7 +641,9 @@ class _ServiciosScreenState extends State<ServiciosScreen> {
     final cuadreGym = auth.isOwner
         ? await cuadreServiciosDiaGym(hoy)
         : const <String, dynamic>{};
-    if (!mounted) return;
+    // 1.50 A8b-16: si una carga más nueva ya arrancó, esta
+    // foto vieja se descarta entera.
+    if (!mounted || gen != _genCarga) return;
     setState(() {
       _esDueno = auth.isOwner;
       _precios = precios;
@@ -676,6 +687,9 @@ class _ServiciosScreenState extends State<ServiciosScreen> {
   Future<void> _cargarDesglose() async {
     final pid = _pomoSel;
     if (!_esDueno || pid == null) return;
+    // 1.50 A8b-16: token propio — dos desgloses del MISMO
+    // pomo también pueden solaparse y pisarse.
+    final gen = ++_genDesglose;
     final ventas = await LocalDb.instance
         .mirrorPorCampo('servicio_ventas', 'pomo_id', pid);
     final salidas = await LocalDb.instance
@@ -745,7 +759,7 @@ class _ServiciosScreenState extends State<ServiciosScreen> {
       );
       nivel = nivelAutonomiaPomo(autoDias);
     }
-    if (!mounted || _pomoSel != pid) return;
+    if (!mounted || _pomoSel != pid || gen != _genDesglose) return;
     setState(() {
       _desgloseVentas = ventas;
       _desgloseSalidas = salidas;
