@@ -7691,11 +7691,11 @@ Future<List<Map<String, dynamic>>> historialTurno(int? telegramId,
   // Yunque 4 (L7-1): las ventas de SUPLEMENTOS también entran —
   // miTurnoHoy las suma al «Cobrado hoy» y este desglose las
   // omitía (efectivo+transferencia ≠ cobrado hoy en cuanto
-  // había una venta en el día). La venta de suplemento no
-  // lleva selector de método (el servidor la deja en
-  // efectivo): método efectivo y gaveta por registrado_por,
-  // la misma atribución de miTurnoHoy; el fiado sin saldar
-  // queda fuera por el propio helper.
+  // había una venta en el día). Gaveta por registrado_por, la
+  // misma atribución de miTurnoHoy; el fiado sin saldar queda
+  // fuera por el propio helper.
+  // 1.50 (A3b-21): el método es el REAL de la fila
+  // (esVentaSuplementoTransferencia), no 'efectivo' fijo.
   for (final v in await ventasSuplementosCupVivas()) {
     if (LocalDb.normalizarTelegramId(v['registrado_por']) !=
         telegramId) {
@@ -7703,7 +7703,13 @@ Future<List<Map<String, dynamic>>> historialTurno(int? telegramId,
     }
     final diaS = fechaNegocioHabana(v['fecha']);
     if (diaS.isEmpty) continue;
-    suma(diaS, totalVentaCup(v), 'efectivo', 'Venta de suplemento');
+    suma(
+        diaS,
+        totalVentaCup(v),
+        esVentaSuplementoTransferencia(v)
+            ? 'transferencia'
+            : 'efectivo',
+        'Venta de suplemento');
   }
   final lista = porDia.values.toList()
     ..sort((a, b) => '${b['fecha']}'.compareTo('${a['fecha']}'));
@@ -11819,16 +11825,18 @@ Future<Map<String, double>> cobradoHoyPorMetodo(
       }
       final monto = await montoCobradoCupOpConPrecios(op, preciosOpsA3a06);
       if (monto <= 0) continue;
-      // Paridad con los bucles espejo de arriba: la venta de
-      // suplementos en CUP siempre cae en efectivo en esta
-      // función (v1.3.2); inscribir/inscripción+venta leen su
-      // método de 'metodo_pago'; el resto, de 'metodo'.
-      final metodo = tipo == 'venta_suplemento'
-          ? 'efectivo'
-          : (tipo == 'inscribir' ||
-                  tipo == 'inscripcion_venta_suplemento')
-              ? '${payload['metodo_pago'] ?? 'efectivo'}'
-              : '${payload['metodo'] ?? 'efectivo'}';
+      // Paridad con los bucles espejo de arriba: inscribir/
+      // inscripción+venta leen su método de 'metodo_pago'; el
+      // resto, de 'metodo'.
+      // 1.50 (A3b-21): la venta_suplemento en cola TAMBIÉN lee
+      // metodo_pago (el payload lo trae desde P-GES-04): el
+      // 'efectivo' fijo de v1.3.2 clasificaba mal las ventas
+      // por transferencia hasta sincronizar.
+      final metodo = (tipo == 'inscribir' ||
+              tipo == 'inscripcion_venta_suplemento' ||
+              tipo == 'venta_suplemento')
+          ? '${payload['metodo_pago'] ?? 'efectivo'}'
+          : '${payload['metodo'] ?? 'efectivo'}';
       if (metodo == 'transferencia') {
         tr += monto;
       } else {
