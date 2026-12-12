@@ -2947,7 +2947,11 @@ class LocalDb {
       final t = await db.rawQuery(
           "SELECT name FROM sqlite_master WHERE type='table' AND name='pagos'");
       if (t.isEmpty) return;
-    } catch (_) {
+    } catch (e) {
+      // 1.50 (A2-17·A): la sonda inicial ya no anula la política
+      // M4B-14: con relanzarErrores, un fallo no benigno relanza
+      // en vez de sellar la migración sin el paso.
+      if (relanzarErrores && !_esErrorBenignoMigracion(e)) rethrow;
       return;
     }
     // Yunque 1.34 (C1-4): cada índice con su propio try — un
@@ -2978,7 +2982,11 @@ class LocalDb {
             'CREATE INDEX IF NOT EXISTS idx_pagos_entregado_dia '
             'ON pagos(entregado_dia)';
       }
-    } catch (_) {}
+    } catch (e) {
+      // 1.50 (A2-17·A): el PRAGMA tampoco traga el transitorio
+      // cuando la migración pidió relanzar (M4B-14).
+      if (relanzarErrores && !_esErrorBenignoMigracion(e)) rethrow;
+    }
     for (final e in sentencias.entries) {
       try {
         await db.execute(e.value);
@@ -3004,13 +3012,18 @@ class LocalDb {
   /// 1.32 (H-NULL-1): tras el acelerador corre SIEMPRE la pasada de
   /// normalización con [columnasPagos] (el UPDATE SQL cortaba la
   /// fecha sin convertirla a La Habana).
-  static Future<void> _backfillColumnasPagos(Database db) async {
+  static Future<void> _backfillColumnasPagos(Database db,
+      {bool relanzarErrores = false}) async {
     // Sin la tabla no hay nada que rellenar (BD mínima de test).
     try {
       final t = await db.rawQuery(
           "SELECT name FROM sqlite_master WHERE type='table' AND name='pagos'");
       if (t.isEmpty) return;
-    } catch (_) {
+    } catch (e) {
+      // 1.50 (A2-17·A): la sonda inicial ya no anula la política
+      // M4B-14: con relanzarErrores, un fallo no benigno relanza
+      // en vez de sellar la migración sin el paso.
+      if (relanzarErrores && !_esErrorBenignoMigracion(e)) rethrow;
       return;
     }
     var anomalas = 0;
@@ -3119,7 +3132,11 @@ class LocalDb {
       final t = await db.rawQuery(
           "SELECT name FROM sqlite_master WHERE type='table' AND name='pagos'");
       if (t.isEmpty) return;
-    } catch (_) {
+    } catch (e) {
+      // 1.50 (A2-17·A): la sonda inicial ya no anula la política
+      // M4B-14: con relanzarErrores, un fallo no benigno relanza
+      // en vez de sellar la migración sin el paso.
+      if (relanzarErrores && !_esErrorBenignoMigracion(e)) rethrow;
       return;
     }
     try {
