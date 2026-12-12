@@ -3316,8 +3316,12 @@ class _CampoTextoState extends State<CampoTexto> {
 /// decide `carnetFechaInvalida` (negocio.dart), única fuente.
 /// Q5 (cola 1.20): aviso de que el carnet parece un teléfono
 /// (mismo lenguaje visual que [AvisoFechaCarnet]; no bloquea).
-class AvisoCarnetTelefono extends StatelessWidget {
-  const AvisoCarnetTelefono({super.key});
+/// 1.49 (A7d-13): el aviso de carnet (icono de alerta +
+/// texto en alertaTexto) vive una sola vez — las dos
+/// clases públicas solo difieren en el texto.
+class _AvisoCarnet extends StatelessWidget {
+  final String texto;
+  const _AvisoCarnet(this.texto);
 
   @override
   Widget build(BuildContext context) {
@@ -3328,13 +3332,10 @@ class AvisoCarnetTelefono extends StatelessWidget {
         children: [
           Icon(Icons.warning_amber_rounded,
               size: 16, color: AppColores.alertaTexto(context)),
-          SizedBox(width: 8),
+          const SizedBox(width: 8),
           Expanded(
             child: Text(
-              'Esto parece un número de teléfono, no un '
-              'carnet. Revísalo: del carnet solo hacen falta '
-              'los 6 dígitos de la fecha de nacimiento. '
-              'Puedes guardar igual.',
+              texto,
               // 1.36 H-C1 (136-414): el texto de alerta se
               // resuelve por tema (alertaTexto), no con el
               // tono oscuro fijo en ambos.
@@ -3348,31 +3349,27 @@ class AvisoCarnetTelefono extends StatelessWidget {
   }
 }
 
+class AvisoCarnetTelefono extends StatelessWidget {
+  const AvisoCarnetTelefono({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return const _AvisoCarnet(
+        'Esto parece un número de teléfono, no un '
+        'carnet. Revísalo: del carnet solo hacen falta '
+        'los 6 dígitos de la fecha de nacimiento. '
+        'Puedes guardar igual.');
+  }
+}
+
 class AvisoFechaCarnet extends StatelessWidget {
   const AvisoFechaCarnet({super.key});
 
   @override
   Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.only(top: AppEspacio.sm),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Icon(Icons.warning_amber_rounded,
-              size: 16, color: AppColores.alertaTexto(context)),
-          SizedBox(width: 8),
-          Expanded(
-            child: Text(
-              'Esa fecha no existe, revísala: el día y el mes '
-              'pueden estar invertidos. Puedes guardar igual.',
-              // 1.36 H-C1 (136-414): idem AvisoCarnetTelefono.
-              style: AppTexto.metadato.copyWith(
-                  color: AppColores.alertaTexto(context)),
-            ),
-          ),
-        ],
-      ),
-    );
+    return const _AvisoCarnet(
+        'Esa fecha no existe, revísala: el día y el mes '
+        'pueden estar invertidos. Puedes guardar igual.');
   }
 }
 
@@ -3855,9 +3852,22 @@ class PlaceholderSuplemento extends StatelessWidget {
 /// 4.57:1 o más. Geometría 20×20 (múltiplo de 4, retícula V2): con
 /// etiqueta a 12 px el contenido mide 18.4 px y el mínimo 18 lo
 /// dejaba ovalado.
-class ContadorBadge extends StatelessWidget {
+/// 1.49 (A7d-13): la píldora de contador vive una sola
+/// vez — ContadorBadge y ContadorUrgente copiaban la
+/// caja (mínimo 20×20, «99+», etiqueta en negrita) y
+/// solo difieren en los colores y el borde opcional.
+class _ContadorPildora extends StatelessWidget {
   final int numero;
-  const ContadorBadge({super.key, required this.numero});
+  final Color colorFondo;
+  final Color colorTexto;
+  final bool conBorde;
+
+  const _ContadorPildora({
+    required this.numero,
+    required this.colorFondo,
+    required this.colorTexto,
+    this.conBorde = false,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -3869,18 +3879,37 @@ class ContadorBadge extends StatelessWidget {
       constraints: const BoxConstraints(minWidth: 20, minHeight: 20),
       padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
       decoration: BoxDecoration(
-        color: AppColores.naranjaTexto,
+        color: colorFondo,
         borderRadius: BorderRadius.circular(AppRadio.circular),
+        border: conBorde
+            ? Border.all(
+                color: Colors.white.withValues(alpha: 0.55), width: 1)
+            : null,
       ),
       child: Center(
         child: Text(
           texto,
           style: AppTexto.etiqueta.copyWith(
             fontWeight: FontWeight.bold,
-            color: AppColores.contenidoClaro, // 1.36 (136-286): renombrado desde sobreNaranja
+            color: colorTexto,
           ),
         ),
       ),
+    );
+  }
+}
+
+class ContadorBadge extends StatelessWidget {
+  final int numero;
+  const ContadorBadge({super.key, required this.numero});
+
+  @override
+  Widget build(BuildContext context) {
+    return _ContadorPildora(
+      numero: numero,
+      colorFondo: AppColores.naranjaTexto,
+      // 1.36 (136-286): renombrado desde sobreNaranja.
+      colorTexto: AppColores.contenidoClaro,
     );
   }
 }
@@ -3906,29 +3935,11 @@ class ContadorUrgente extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    // 1.48 (F2S-13): sin urgencias, sin insignia.
-    if (numero <= 0) return const SizedBox.shrink();
-    final texto = numero > 99 ? '99+' : '$numero';
-    return Container(
-      constraints: const BoxConstraints(minWidth: 20, minHeight: 20),
-      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-      decoration: BoxDecoration(
-        color: AppColores.errorFondo,
-        borderRadius: BorderRadius.circular(AppRadio.circular),
-        border: conBorde
-            ? Border.all(
-                color: Colors.white.withValues(alpha: 0.55), width: 1)
-            : null,
-      ),
-      child: Center(
-        child: Text(
-          texto,
-          style: AppTexto.etiqueta.copyWith(
-            fontWeight: FontWeight.bold,
-            color: Colors.white,
-          ),
-        ),
-      ),
+    return _ContadorPildora(
+      numero: numero,
+      colorFondo: AppColores.errorFondo,
+      colorTexto: Colors.white,
+      conBorde: conBorde,
     );
   }
 }
