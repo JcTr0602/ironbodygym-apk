@@ -191,6 +191,22 @@ class _SeccionFotosProgresoNubeState
   bool _avisoSesionDado = false;
   List<Map<String, dynamic>> _fotos = const [];
 
+  // 1.50 (A6b-05 · ADJ-150-10 acotada): grupos por mes
+  // MEMOIZADOS — agruparFotosPorMes re-parseaba cada fecha en
+  // cada build; ahora solo se recalcula cuando la lista de
+  // fotos cambia de identidad. (La virtualización de la
+  // galería NO entra en esta pieza.)
+  List<Map<String, dynamic>>? _fotosMemoRef;
+  List<GrupoFotosMes>? _gruposMemo;
+
+  List<GrupoFotosMes> _gruposFotosMemo() {
+    if (!identical(_fotosMemoRef, _fotos)) {
+      _fotosMemoRef = _fotos;
+      _gruposMemo = agruparFotosPorMes(_fotos);
+    }
+    return _gruposMemo!;
+  }
+
   // 1.28 (M4-A13): descargas en vuelo por foto y caché de
   // BYTES con tope (LRU por orden de inserción): antes cada
   // miniatura era la foto ENTERA retenida sin límite
@@ -761,7 +777,7 @@ class _SeccionFotosProgresoNubeState
     // la proporción real de su foto. M4-B6: pulsación
     // larga = selección para moderar por tandas.
     final enSeleccion = _seleccion.isNotEmpty;
-    final grupos = agruparFotosPorMes(_fotos);
+    final grupos = _gruposFotosMemo();
     return Tarjeta(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
