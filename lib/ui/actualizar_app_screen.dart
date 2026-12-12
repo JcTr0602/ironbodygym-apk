@@ -452,8 +452,10 @@ class _ActualizarAppScreenState extends State<ActualizarAppScreen> {
       // error en llano en la pantalla y detalle al pie.
       if (!mounted) return;
       setState(() {
+        // A4B-17: sin atribuir la causa a la conexión —
+        // la excepción puede ser de disco o de puente.
         _errorAccion = 'La descarga no se pudo completar. '
-            'Revisa la conexión y toca el botón de descarga '
+            'Toca el botón de descarga '
             'de esta pantalla («Descargar actualización» o '
             '«Seguir descargando»): sigue desde donde iba.';
         _detalleAccion = e.toString();
@@ -691,8 +693,12 @@ class _ActualizarAppScreenState extends State<ActualizarAppScreen> {
           return 'La actualización ligera no se pudo usar en '
               'este teléfono. Puedes bajar la versión completa.';
         }
-        return 'La descarga se cortó. Revisa la conexión y '
-            'toca «Reintentar»: sigue desde donde iba.';
+        // A4B-17 (1.49): código desconocido o nulo — el
+        // texto no prescribe un remedio de conexión que
+        // puede ser mentira (sin_espacio SÍ está mapeado
+        // arriba, corrección N-14).
+        return 'La descarga se cortó. Toca «Reintentar»: '
+            'sigue desde donde iba.';
     }
   }
 
