@@ -339,6 +339,12 @@ class _DialogoRegistrarRecogidaState
   /// y prellena SUS cifras; nunca se mezclan.
   String _moneda = 'CUP';
 
+  /// DIN2-2-13 (1.49): lo tecleado por moneda — cambiar
+  /// de moneda y volver NO descarta el fajo ya contado
+  /// (la hoja de liquidar lo corrigió en F2C-04; este
+  /// diálogo no lo heredó).
+  final Map<String, String> _tecleadoPorMoneda = {};
+
   double get _pendienteSel =>
       _moneda == 'USD' ? widget.pendienteUsd : widget.pendiente;
   double get _sinAplicarSel =>
@@ -380,12 +386,16 @@ class _DialogoRegistrarRecogidaState
   void _cambiarMoneda(String moneda) {
     if (moneda == _moneda) return;
     setState(() {
+      // DIN2-2-13: lo tecleado en la moneda saliente se
+      // guarda y lo de la entrante se restaura; solo si
+      // nunca se tecleó en ella manda su prellenado (el
+      // pendiente de la otra no contamina el campo).
+      _tecleadoPorMoneda[_moneda] = _montoCtrl.text;
       _moneda = moneda;
-      // El prellenado es de la moneda elegida: el
-      // pendiente de la otra no contamina el campo.
-      _montoCtrl.text = _pendienteSel > 0
-          ? textoPrellenadoRecogida(_pendienteSel)
-          : '';
+      _montoCtrl.text = _tecleadoPorMoneda[moneda] ??
+          (_pendienteSel > 0
+              ? textoPrellenadoRecogida(_pendienteSel)
+              : '');
     });
     widget.onMonedaCambia?.call(moneda);
   }
