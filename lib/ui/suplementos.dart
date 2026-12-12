@@ -6,6 +6,7 @@
 library;
 
 import 'dart:async';
+import 'dart:convert';
 
 import '../etiqueta_producto.dart';
 import 'dart:io';
@@ -3066,11 +3067,50 @@ class _EditarSuplementoScreenState
           payload: payload,
         );
       } else {
-        await LocalDb.instance.queueOp(
-          opUuid: crearOpUuid,
-          tipo: 'crear_suplemento',
-          payload: payload,
-        );
+        // 1.49 DIN2-4-17 (a): si el intento ya encoló una op y el
+        // dueño CORRIGIÓ el formulario al reintentar (la foto
+        // falló y cambió el precio), la op pendiente se
+        // REESCRIBE con el payload nuevo — queueOp conservaría
+        // el primero y el alta nacería con los datos que quiso
+        // corregir. Reintento idéntico = payload igual = la
+        // idempotencia de siempre.
+        var encolada = false;
+        try {
+          final previas = await LocalDb.instance.pendingOpsLectura();
+          for (final op in previas) {
+            if ('${op['op_uuid']}' != crearOpUuid) continue;
+            encolada = true;
+            Map<String, dynamic> anterior = {};
+            try {
+              final dec = jsonDecode('${op['payload']}');
+              if (dec is Map<String, dynamic>) anterior = dec;
+            } catch (_) {}
+            var difiere = anterior.length != payload.length;
+            if (!difiere) {
+              for (final k in payload.keys) {
+                if ('${anterior[k]}' != '${payload[k]}') {
+                  difiere = true;
+                  break;
+                }
+              }
+            }
+            if (difiere) {
+              await LocalDb.instance.reemplazarPayloadOpPendiente(
+                  opUuid: crearOpUuid, payload: payload);
+            }
+            break;
+          }
+        } catch (_) {
+          // Sin lectura de la cola, manda el camino de siempre.
+          encolada = false;
+        }
+        if (!encolada) {
+          await LocalDb.instance.queueOp(
+            opUuid: crearOpUuid,
+            tipo: 'crear_suplemento',
+            payload: payload,
+          );
+        }
       }
       // Fix auditoría Gemini: la foto NUNCA se pierde. Se guarda como
       // pendiente ligada al op_uuid; SyncEngine la sube en el próximo
