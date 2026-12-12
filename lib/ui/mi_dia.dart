@@ -160,6 +160,22 @@ class _MiDiaScreenState extends State<MiDiaScreen> {
     setState(() => _cargando = true);
     final hoy = _hoyCorto();
     final soloTid = _filtroEntrenador;
+    // 1.49 (A7c-02): las lecturas independientes de la
+    // carga NACEN a la vez aquí y se esperan en su punto
+    // de uso — antes esperaban en serie una tras otra en
+    // cada carga (anulados → pagos → vencen → por método
+    // → diarios → sin reporte).
+    final fAnulados = LocalDb.instance.pagosAnuladosEnCola();
+    final fVencen = vencenHoy();
+    final fPorMetodo = cobradoHoyPorMetodo(
+      soloTelegramId: soloTid,
+      excluirProtegidos: !AuthService().isOwner,
+      excluirPrueba: true,
+    );
+    final fDiarios =
+        resumenDiarioPorTurno(hoy, soloTelegramId: soloTid);
+    final fSinReporte =
+        turnosSinReporte(hoy, soloTelegramId: soloTid);
     // 1.49 (A7c-01): los pagos de hoy se leen PRIMERO y
     // los clientes se traen SOLO por sus ids (mirrorPorIds)
     // — antes se decodificaba el espejo entero de clientes
@@ -194,7 +210,7 @@ class _MiDiaScreenState extends State<MiDiaScreen> {
     };
     final cobrados = <Map<String, dynamic>>[];
     // 1.23 (auditoría extra #6): lo anulado no es cobrado del día.
-    final anuladosCola = await LocalDb.instance.pagosAnuladosEnCola();
+    final anuladosCola = await fAnulados;
     for (final p in pagosHoy) {
       if (esPagoAnulado(p, anuladosCola)) continue;
       // ARG136-04 (= 136-104): el cobro de un protegido no
@@ -244,21 +260,17 @@ class _MiDiaScreenState extends State<MiDiaScreen> {
     // P1#3: los protegidos no aparecen en "Por cobrar hoy" para
     // un no-dueño (esVistaProtegida ya es false para el dueño).
     final porCobrar =
-        (await vencenHoy()).where((c) => !esVistaProtegida(c)).toList();
+        (await fVencen).where((c) => !esVistaProtegida(c)).toList();
     // 1.39 (G10-06, nº 86): el titular sale de la vía canónica
     // pero excluyendo lo que las listas de esta pantalla ya
     // excluyen: protegidos para el no-dueño (la lista los
     // oculta y el total los sumaba, filtrando su importe) y
     // cuentas de prueba (fuera de «Por cobrar» vía vencenHoy;
     // el total las sumaba).
-    final porMetodo = await cobradoHoyPorMetodo(
-      soloTelegramId: soloTid,
-      excluirProtegidos: !AuthService().isOwner,
-      excluirPrueba: true,
-    );
+    final porMetodo = await fPorMetodo;
     // v1.3.2: pagos diarios por turno y turnos sin reporte.
-    final diariosPorTurno = await resumenDiarioPorTurno(hoy, soloTelegramId: soloTid);
-    final sinReporte = await turnosSinReporte(hoy, soloTelegramId: soloTid);
+    final diariosPorTurno = await fDiarios;
+    final sinReporte = await fSinReporte;
     if (mounted && gen == _genCarga) {
       setState(() {
         _cobrados = cobrados;
