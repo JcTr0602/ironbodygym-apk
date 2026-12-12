@@ -34,6 +34,7 @@ import '../negocio.dart'
         fmtFecha,
         fmtMonto,
         pagosPendientesDetalle,
+        parseMontoEditable,
         pendienteEntregaUsd;
 import 'componentes.dart';
 import 'diseno.dart';
@@ -370,11 +371,11 @@ class _DialogoRegistrarRecogidaState
     super.dispose();
   }
 
-  /// El monto tecleado, parseado como lo parsea el
-  /// registro (coma o punto decimal). Null si no es un
-  /// número utilizable.
-  double? get _montoTecleado =>
-      double.tryParse(_montoCtrl.text.trim().replaceAll(',', '.')); 
+  /// El monto tecleado, parseado con el parser de la
+  /// casa (DIN2-2-09): «7.500» — así escribe la propia
+  /// app los miles en fmtMonto — vale 7500, no 7,50.
+  /// Null si no es un número utilizable.
+  double? get _montoTecleado => parseMontoEditable(_montoCtrl.text);
 
   void _cambiarMoneda(String moneda) {
     if (moneda == _moneda) return;
@@ -525,8 +526,9 @@ Future<bool> mostrarRegistrarRecogida(
     ),
   );
   if (montoTexto == null || !context.mounted) return false;
-  final monto =
-      double.tryParse(montoTexto.trim().replaceAll(',', '.'));
+  // DIN2-2-09 (1.49): el registro parsea con el parser de
+  // la casa, como el diálogo que produjo el texto.
+  final monto = parseMontoEditable(montoTexto);
   if (monto == null || !monto.isFinite || monto <= 0) {
     mostrarSnack(context, 'Monto inválido',
         significado: SignificadoChip.alerta);

@@ -19,6 +19,7 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 
 import '../app_log.dart';
+import '../caja_reglas.dart';
 import '../errores_sync.dart';
 import '../localdb.dart';
 import '../negocio.dart';
@@ -225,10 +226,25 @@ class _HojaLiquidarState extends State<HojaLiquidar> {
 
   Future<void> _liquidar() async {
     if (_liquidando) return;
-    final entregado =
-        double.tryParse(_entregadoCtrl.text.replaceAll(',', '.'));
+    // DIN2-2-09 (1.49): parser de la casa — «7.500» vale
+    // 7500 (miles con punto, como escribe fmtMonto), no
+    // 7,50: el tryParse crudo dejaba 7.492,50 de
+    // pendiente fantasma reclamable otra vez.
+    final entregado = parseMontoEditable(_entregadoCtrl.text);
     if (entregado == null || !entregado.isFinite || entregado < 0) {
       mostrarSnack(context, 'Escribe un monto válido.',
+          significado: SignificadoChip.error);
+      return;
+    }
+    // DIN2-2-25 (1.49): la regla P-GES-19 también en esta
+    // puerta (la más usada): entregado 0 con pendiente no
+    // convierte todo en arrastre sin que pase un billete.
+    // El motor ya lo rechazaba (DIN2-1-03); la hoja lo
+    // dice ANTES, con el motivo de la casa.
+    final motivoInvalido = motivoEntregadoInvalido(
+        entregado: entregado, esperado: _esperado);
+    if (motivoInvalido != null) {
+      mostrarSnack(context, motivoInvalido,
           significado: SignificadoChip.error);
       return;
     }
@@ -315,9 +331,16 @@ class _HojaLiquidarState extends State<HojaLiquidar> {
   String? _errorEntregadoEnLinea() {
     final texto = _entregadoCtrl.text.trim();
     if (texto.isEmpty) return null;
-    final v = double.tryParse(texto.replaceAll(',', '.'));
+    // DIN2-2-09: el mismo parser de la casa que _liquidar.
+    final v = parseMontoEditable(texto);
     if (v == null || !v.isFinite || v < 0) {
       return 'Escribe un monto válido.';
+    }
+    // DIN2-2-25: el 0 con pendiente se dice en línea,
+    // antes del deslizamiento.
+    if (v == 0 && _esperado > 0) {
+      return 'No se puede entregar 0 con pendiente: '
+          'escribe el importe realmente entregado.';
     }
     if (v - _esperado > 0.01) {
       return 'Supera el pendiente confirmado '
@@ -332,9 +355,13 @@ class _HojaLiquidarState extends State<HojaLiquidar> {
     // vez para el resumen vivo de tres columnas y para el
     // aviso de parcial (mismo parseo de siempre; ninguna
     // fórmula de dinero cambia).
+    // DIN2-2-09: parser de la casa también en el resumen
+    // vivo (el texto inválido ya no cae a «esperado» en
+    // silencio vía un parseo distinto del de _liquidar:
+    // parseMontoEditable devuelve null y SOLO entonces se
+    // usa el esperado como foto neutra del resumen).
     final entregadoTecleado =
-        double.tryParse(_entregadoCtrl.text.replaceAll(',', '.')) ??
-            _esperado;
+        parseMontoEditable(_entregadoCtrl.text) ?? _esperado;
     final parcial = !_cargando && entregadoTecleado < _esperado - 0.01;
     // 1.30 (D3, UI130-15): la hoja compone HojaAccion (asa,
     // cabecera y pie fijo de la casa); la superficie y el
