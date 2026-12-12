@@ -3071,31 +3071,6 @@ class LocalDb {
     }
     var anomalas = 0;
 
-    Future<void> viaDart() async {
-      final rows = await db.rawQuery('SELECT id, data FROM pagos');
-      final batch = db.batch();
-      for (final r in rows) {
-        try {
-          final data = jsonDecode(r['data'] as String) as Map<String, dynamic>;
-          final cols = columnasPagos(data);
-          if (data['fecha'] != null && cols['fecha'] == null) anomalas++;
-          batch.rawUpdate(
-              'UPDATE pagos SET fecha = ?, cliente_id = ?, '
-              'telegram_user_id = ?, metodo = ? WHERE id = ?',
-              [
-                cols['fecha'],
-                cols['cliente_id'],
-                cols['telegram_user_id'],
-                cols['metodo'],
-                r['id'],
-              ]);
-        } catch (_) {
-          anomalas++;
-        }
-      }
-      await batch.commit(noResult: true);
-    }
-
     try {
       await db.execute("UPDATE pagos SET "
           // v1.3.4 (bug A3): substr(...,1,10) guarda solo YYYY-MM-DD;
@@ -3117,8 +3092,11 @@ class LocalDb {
           "metodo = CASE WHEN typeof(json_extract(data, '\$.metodo')) = 'text' "
           "THEN json_extract(data, '\$.metodo') ELSE NULL END");
     } catch (_) {
-      // Sin JSON1 (u otro fallo): fallback en Dart puro.
-      await viaDart();
+      // A2-07·A (matiz): sin JSON1 no hace falta la antigua
+      // vía Dart duplicada: la pasada de normalización de
+      // abajo recomputa las 4 columnas con columnasPagos
+      // sobre TODAS las filas que difieren — es el fallback
+      // único y produce el mismo estado final.
     }
     // 1.32 (H-NULL-1): pasada de normalización SIEMPRE, tras el
     // acelerador. El UPDATE SQL cortaba la fecha cruda
