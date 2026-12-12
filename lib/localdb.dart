@@ -9507,6 +9507,44 @@ class LocalDb {
     );
   }
 
+  /// 1.49 (A1-05·b): filas RESUELTAS (aprobada/descartada) del
+  /// espejo de incidencias SOLO de las ops pedidas. Antes el
+  /// cierre de ops en revisión leía la tabla ENTERA
+  /// (allMirror) en cada barrido — y la tabla no se purga: el
+  /// coste crecía con todo el historial para usar, como
+  /// mucho, las filas de las ops en revisión de esta pasada.
+  /// El filtro va en SQL sobre el JSON; el desenlace por op
+  /// (manda la de mayor sync_seq) lo sigue decidiendo el
+  /// llamador con las mismas reglas.
+  Future<List<Map<String, dynamic>>> incidenciasSyncResueltasDeOps(
+      List<String> opUuids) async {
+    if (opUuids.isEmpty) return const [];
+    final d = await db;
+    final salida = <Map<String, dynamic>>[];
+    for (var i = 0; i < opUuids.length; i += 400) {
+      final lote = opUuids.sublist(
+          i, i + 400 > opUuids.length ? opUuids.length : i + 400);
+      final marcas = List.filled(lote.length, '?').join(',');
+      final rows = await d.rawQuery(
+          'SELECT id, data FROM incidencias_sync '
+          "WHERE json_extract(data, '\$.estado') IN ('aprobada','descartada') "
+          "AND json_extract(data, '\$.op_uuid') IN ($marcas)",
+          lote);
+      for (final r in rows) {
+        try {
+          // Mismo mapa que allMirror: JSON + id de la columna.
+          salida.add({
+            ...jsonDecode(r['data'] as String) as Map<String, dynamic>,
+            'id': r['id'],
+          });
+        } catch (_) {
+          // Fila con JSON dañado: se omite, como en allMirror.
+        }
+      }
+    }
+    return salida;
+  }
+
   // -- auditoría local v1.2.5 ------------------------------------------
   // Append-only con hash encadenado: "evidencia de manipulación", no
   // prueba inviolable. El registro autoritativo lo genera el puente al

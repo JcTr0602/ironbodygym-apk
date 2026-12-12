@@ -7767,7 +7767,10 @@ class SyncEngine {
     }
     List<Map<String, dynamic>> espejo;
     try {
-      espejo = await _db.allMirror('incidencias_sync');
+      // 1.49 (A1-05·b): solo las filas resueltas de ESTAS ops,
+      // no la tabla entera (ver LocalDb.incidenciasSyncResueltasDeOps).
+      espejo = await _db.incidenciasSyncResueltasDeOps(
+          [for (final o in enRevision) '${o['op_uuid'] ?? ''}']);
     } catch (_) {
       return (confirmadas: confirmadas, uuids: uuids, cerradas: cerradas);
     }
