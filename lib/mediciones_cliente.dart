@@ -67,6 +67,9 @@ Future<String> registrarMedicionCliente({
   required Map<String, double> medidas,
   String? fechaHabana, // 'YYYY-MM-DD'; por defecto hoy Habana
 }) async {
+  // 1.50 (A3b-31): sin esta guarda se encolaba la op con
+  // cualquier clienteId (0/negativo), condenada a rebotar.
+  if (clienteId <= 0) throw Exception('Cliente inválido');
   final error = validarMedicion(medidas);
   if (error != null) throw Exception(error);
   final medicionId = const Uuid().v4();

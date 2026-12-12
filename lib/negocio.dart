@@ -11943,6 +11943,12 @@ Future<String> registrarVentaSuplemento({
   if (compradorTipo == 'cliente' && clienteId == null) {
     throw Exception('Falta el cliente comprador');
   }
+  // 1.50 (A3b-31): un clienteId presente debe ser un id real
+  // (> 0) — el 0/negativo pasaba y encolaba una op condenada
+  // a rebotar en el servidor.
+  if (clienteId != null && clienteId <= 0) {
+    throw Exception('Cliente comprador inválido');
+  }
   // v1.3.7 (Fase B §6.2): el fiado exige cliente asociado.
   if (esFiado && (compradorTipo != 'cliente' || clienteId == null)) {
     throw Exception('El fiado requiere un cliente asociado');
