@@ -690,8 +690,13 @@ Future<ResultadoCobro> cobrarConPreviewYRecibo({
 /// Null si no se puede recotizar (sin cliente en el espejo o
 /// error de lectura): en ese caso el flujo sigue con el
 /// precio del diálogo, como antes.
-Future<({double total, String escalon, List<String> avisos})?>
-    _recotizarMonto(Map<String, dynamic> payload) async {
+Future<
+    ({
+      double total,
+      String escalon,
+      List<String> avisos,
+      Map<String, dynamic> cliente
+    })?> _recotizarMonto(Map<String, dynamic> payload) async {
   try {
     final clienteId = (payload['cliente_id'] as num?)?.toInt();
     if (clienteId == null) return null;
@@ -738,6 +743,10 @@ Future<({double total, String escalon, List<String> avisos})?>
       total: precio.monto * meses,
       escalon: precio.escalon,
       avisos: precio.avisos,
+      // 1.50 A5b-05: la fila del espejo que ya se leyó aquí
+      // se devuelve para que la foto del preview no la
+      // relea (eran 3 lecturas del mismo cliente por cobro).
+      cliente: cliente,
     );
   } catch (_) {
     return null;
@@ -770,8 +779,11 @@ Future<ResultadoCobro> _cobrarConPreviewYReciboFlujo({
   // mano): ninguno de los dos es una cotización del motor.
   final periodoRecot = '${payload['periodo'] ?? 'mensual'}';
   final escalonRecot = '${payload['_escalon'] ?? ''}';
+  // 1.50 A5b-05: fila del espejo ya leída por la recotización.
+  Map<String, dynamic>? clienteRecotizado;
   if (periodoRecot != 'personalizado' && escalonRecot != 'oferta') {
     final recotizado = await _recotizarMonto(payload);
+    if (recotizado != null) clienteRecotizado = recotizado.cliente;
     if (!context.mounted) return ResultadoCobro.cancelado;
     if (recotizado != null) {
       final montoViejo = (payload['monto'] as num?)?.toDouble() ?? 0;
@@ -814,15 +826,25 @@ Future<ResultadoCobro> _cobrarConPreviewYReciboFlujo({
   String? fotoLocalPreview;
   final clienteIdPreview = (payload['cliente_id'] as num?)?.toInt();
   if (clienteIdPreview != null) {
-    try {
-      final filasPreview = await LocalDb.instance
-          .mirrorPorIds('clientes', [clienteIdPreview]);
-      if (filasPreview.isNotEmpty) {
-        fotoStoragePreview =
-            filasPreview.first['foto_storage'] as String?;
-        fotoLocalPreview = filasPreview.first['foto_local'] as String?;
-      }
-    } catch (_) {}
+    // 1.50 A5b-05: si la recotización ya leyó la fila de
+    // ESTE cliente, la foto sale de ahí (sin segunda
+    // lectura); solo se lee cuando no hubo recotización.
+    final previa = clienteRecotizado;
+    if (previa != null &&
+        (previa['id'] as num?)?.toInt() == clienteIdPreview) {
+      fotoStoragePreview = previa['foto_storage'] as String?;
+      fotoLocalPreview = previa['foto_local'] as String?;
+    } else {
+      try {
+        final filasPreview = await LocalDb.instance
+            .mirrorPorIds('clientes', [clienteIdPreview]);
+        if (filasPreview.isNotEmpty) {
+          fotoStoragePreview =
+              filasPreview.first['foto_storage'] as String?;
+          fotoLocalPreview = filasPreview.first['foto_local'] as String?;
+        }
+      } catch (_) {}
+    }
     if (!context.mounted) return ResultadoCobro.cancelado;
   }
   final monto = (payload['monto'] as num?) ?? 0;
