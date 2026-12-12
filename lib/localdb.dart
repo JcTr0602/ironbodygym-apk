@@ -10643,11 +10643,16 @@ class LocalDb {
       if (rows.isEmpty) return (ok: true, seq: null);
       // 1.28 (M1-A9): cast tolerante (un sync_seq que llegue
       // como double/String no debe tumbar la lectura).
+      // 1.50 (A2-28·B, ADJ-150-06): la conversión va por tipo,
+      // sin cast — `(v as num?)` lanzaba TypeError con un
+      // String ANTES de llegar al tryParse que el comentario
+      // anunciaba, y el catch lo disfrazaba de ok:false.
+      final vSeq = rows.first['sync_seq'];
       return (
         ok: true,
-        seq: (rows.first['sync_seq'] as num?)?.toInt() ??
-            int.tryParse('${rows.first['sync_seq']}') ??
-            0
+        seq: vSeq is num
+            ? vSeq.toInt()
+            : int.tryParse('${vSeq ?? ''}') ?? 0
       );
     } catch (_) {
       return (ok: false, seq: null);
