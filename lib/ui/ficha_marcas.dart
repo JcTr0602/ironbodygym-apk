@@ -167,27 +167,48 @@ class _MarcasClienteScreenState extends State<MarcasClienteScreen> {
       // del reintento del aviso de error.
       body: RefrescoIron(
         onRefresh: _cargar,
-        child: ListView(
+        // 1.49 (A6b-07): ListView.builder — antes TODAS las
+        // marcas se construían al abrir (children + for);
+        // ahora cada fila nace al entrar en pantalla. El
+        // orden y el contenido son los de siempre: cabecera
+        // (4 piezas), estado (carga/error/vacío) y las filas.
+        child: ListView.builder(
         padding: const EdgeInsets.all(AppEspacio.md),
-        children: [
-          Text(widget.nombreCliente, style: AppTexto.titulo),
-          const SizedBox(height: AppEspacio.xs),
-          const Text(
-            'Las marcas que registra en su app de Clientes. '
-            'Verificar una marca deja registrado quién la '
-            'avaló y cuándo; editarla en la app le retira '
-            'el aval.',
-            style: AppTexto.secundario,
-          ),
-          const SizedBox(height: AppEspacio.md),
+        itemCount: 4 +
+            (_cargando
+                ? 1
+                : (_sinConexion || _errorServidor)
+                    ? 3
+                    : _marcas.isEmpty
+                        ? 1
+                        : _marcas.length),
+        itemBuilder: (context, i) {
+          switch (i) {
+            case 0:
+              return Text(widget.nombreCliente,
+                  style: AppTexto.titulo);
+            case 1:
+              return const SizedBox(height: AppEspacio.xs);
+            case 2:
+              return const Text(
+                'Las marcas que registra en su app de Clientes. '
+                'Verificar una marca deja registrado quién la '
+                'avaló y cuándo; editarla en la app le retira '
+                'el aval.',
+                style: AppTexto.secundario,
+              );
+            case 3:
+              return const SizedBox(height: AppEspacio.md);
+          }
+          final j = i - 4;
           // 1.36 H-B2 (136-535): cruce skeleton→lista con
           // fundido (CruceEstados por estado de la pantalla).
           // 1.48 (F2A-07): UN patrón de carga para
           // Congelación, Marcas y Qué le falta — tarjeta con
           // spinner y texto, no filas falsas de esqueleto
           // (021-01).
-          if (_cargando)
-            const CruceEstados(
+          if (_cargando) {
+            return const CruceEstados(
                 estado: 'cargando',
                 child: Tarjeta(
                   child: Row(
@@ -202,36 +223,42 @@ class _MarcasClienteScreenState extends State<MarcasClienteScreen> {
                       Expanded(child: Text('Marcas: verificando…')),
                     ],
                   ),
-                ))
-          else if (_sinConexion || _errorServidor) ...[
-            AvisoEstado(
-              tipo: TipoAviso.error,
-              texto: _sinConexion
-                  ? 'Sin conexión: las marcas viven en el '
-                      'servidor y no en este teléfono, así que no '
-                      'se pueden consultar ahora.'
-                  : 'No se pudieron consultar las marcas. '
-                      'Inténtalo de nuevo.',
-            ),
-            const SizedBox(height: AppEspacio.sm),
-            Align(
+                ));
+          }
+          if (_sinConexion || _errorServidor) {
+            if (j == 0) {
+              return AvisoEstado(
+                tipo: TipoAviso.error,
+                texto: _sinConexion
+                    ? 'Sin conexión: las marcas viven en el '
+                        'servidor y no en este teléfono, así que no '
+                        'se pueden consultar ahora.'
+                    : 'No se pudieron consultar las marcas. '
+                        'Inténtalo de nuevo.',
+              );
+            }
+            if (j == 1) {
+              return const SizedBox(height: AppEspacio.sm);
+            }
+            return Align(
               alignment: Alignment.centerLeft,
               child: TextButton.icon(
                 onPressed: _cargar,
                 icon: const Icon(Icons.refresh_rounded),
                 label: const Text('Reintentar'),
               ),
-            ),
-          ] else if (_marcas.isEmpty)
-            const EstadoVacio(
+            );
+          }
+          if (_marcas.isEmpty) {
+            return const EstadoVacio(
               icono: Icons.emoji_events_rounded,
               titulo: 'Sin marcas registradas',
               subtitulo: 'Este cliente aún no registra '
                   'marcas personales en su app.',
-            )
-          else
-            for (final m in _marcas) _fila(m),
-        ],
+            );
+          }
+          return _fila(_marcas[j]);
+        },
         ),
       ),
     );
