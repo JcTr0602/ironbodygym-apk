@@ -397,6 +397,43 @@ Future<T> _enSerieLiquidacion<T>(Future<T> Function() trabajo) {
   return anterior.then((_) => trabajo()).whenComplete(turno.complete);
 }
 
+/// DIN2-1-02 (1.49): ¿ya hay en cola una entrega C1
+/// del MISMO entrenador, moneda y monto? Devuelve su
+/// op_uuid. Es la red local de idempotencia del
+/// reintento tras muerte del proceso: la fila del
+/// libro y su op nacen en la misma transacción, así
+/// que una op en cola con la misma identidad ES la
+/// entrega ya registrada, no una segunda recogida.
+/// (La deduplicación en servidor por op_uuid ya se
+/// verificó en la 1.48; la clave intent_uuid de
+/// servidor queda fuera de este árbol.)
+Future<String?> entregaC1EnColaIdentica({
+  required int entrenadorTelegramId,
+  required String moneda,
+  required double montoEntregado,
+}) async {
+  final monedaNorm = moneda.trim().toUpperCase();
+  for (final op in await LocalDb.instance.pendingOpsLectura()) {
+    if ('${op['tipo']}' != kTipoOpLiquidarEntrega) continue;
+    try {
+      final p = jsonDecode(op['payload'] as String) as Map<String, dynamic>;
+      if (LocalDb.normalizarTelegramId(p['entrenador_id']) !=
+          entrenadorTelegramId) {
+        continue;
+      }
+      final m = '${p['moneda'] ?? 'CUP'}'.trim().toUpperCase();
+      if (m != monedaNorm) continue;
+      final monto = (p['monto_entregado'] as num?)?.toDouble();
+      if (monto == null || (monto - montoEntregado).abs() > 0.005) {
+        continue;
+      }
+      final uuid = '${op['op_uuid'] ?? ''}';
+      if (uuid.isNotEmpty) return uuid;
+    } catch (_) {}
+  }
+  return null;
+}
+
 Future<String> registrarEntregaEfectivo({
   required int entrenadorTelegramId,
   required double montoEntregado,
@@ -465,6 +502,16 @@ Future<String> _registrarEntregaEfectivoImpl({
   if (!montoEntregado.isFinite || montoEntregado <= 0) {
     throw Exception('El monto entregado debe ser positivo');
   }
+  // DIN2-1-02: reintento idempotente — si esta misma
+  // entrega ya está en cola (el proceso murió tras
+  // encolar y el dueño la teclea de nuevo), se
+  // devuelve SU uuid en vez de duplicar el crédito.
+  final yaEnCola = await entregaC1EnColaIdentica(
+    entrenadorTelegramId: entrenadorTelegramId,
+    moneda: monedaLibro,
+    montoEntregado: montoEntregado,
+  );
+  if (yaEnCola != null) return yaEnCola;
   // 1.38: cada moneda valida contra SU pendiente (el USD es
   // pendienteEntregaUsd, ya neto de su libro; el CUP, el delta
   // C1 de siempre).
