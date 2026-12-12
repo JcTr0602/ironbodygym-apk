@@ -413,7 +413,34 @@ class _TarifasScreenState extends State<TarifasScreen> {
 /// - Sin [clienteId]: modo multi (desde TarifasScreen). Primero se
 ///   eligen los clientes; al guardar, una fila por cliente.
 /// 136-479: devuelve si hubo cambio (guardar/revocar).
+/// 1.50 (A5e-14): guarda SÍNCRONA de apertura — se pone antes
+/// del primer await (la elección de clientes y la precarga
+/// dejan la pantalla descubierta): un doble toque o tocar dos
+/// tarjetas no apila dos formularios de dinero. La guarda vive
+/// en esta puerta única, por la que pasan todos los llamadores.
+bool _modalTarifaEnCurso = false;
+
 Future<bool> mostrarModalTarifaEspecial(
+  BuildContext context, {
+  int? clienteId,
+  String? clienteNombre,
+  String periodo = 'mensual',
+}) async {
+  if (_modalTarifaEnCurso) return false;
+  _modalTarifaEnCurso = true;
+  try {
+    return await _abrirModalTarifaEspecial(
+      context,
+      clienteId: clienteId,
+      clienteNombre: clienteNombre,
+      periodo: periodo,
+    );
+  } finally {
+    _modalTarifaEnCurso = false;
+  }
+}
+
+Future<bool> _abrirModalTarifaEspecial(
   BuildContext context, {
   int? clienteId,
   String? clienteNombre,

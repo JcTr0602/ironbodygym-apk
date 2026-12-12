@@ -46,4 +46,15 @@ void main() {
     expect(_src,
         isNot(contains('afectados.isNotEmpty && context.mounted')));
   });
+
+  test('A5e-14: guarda síncrona con try/finally en la puerta del '
+      'modal', () {
+    expect(_src, contains('bool _modalTarifaEnCurso = false;'));
+    final i = _src.indexOf('Future<bool> mostrarModalTarifaEspecial(');
+    final trozo = _src.substring(i, i + 900);
+    expect(trozo, contains('if (_modalTarifaEnCurso) return false;'));
+    expect(trozo, contains('_modalTarifaEnCurso = true;'));
+    expect(trozo, contains('_modalTarifaEnCurso = false;'));
+    expect(trozo, contains('await _abrirModalTarifaEspecial('));
+  });
 }
