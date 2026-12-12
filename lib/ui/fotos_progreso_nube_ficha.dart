@@ -600,6 +600,9 @@ class _SeccionFotosProgresoNubeState
   /// Devuelve si el servidor borró la foto.
   Future<bool> _eliminarFotoModeracion(String fotoId) async {
     if (_eliminandoIds.contains(fotoId)) return false;
+    // 1.50 (A6b-30): el cliente se captura a la salida, como
+    // en _descargarConLimite: el de la foto manda al borrar.
+    final clienteSalida = widget.clienteId;
     setState(() => _eliminandoIds.add(fotoId));
     bool ok;
     // 1.39 (Argón M2-12): si ESTA eliminación ya avisó, se
@@ -629,10 +632,14 @@ class _SeccionFotosProgresoNubeState
       _eliminandoIds.remove(fotoId);
       if (mounted) setState(() {});
     }
-    if (!mounted) return ok;
+    // 1.50 (A6b-30): el borrado local corre AUNQUE la sección
+    // ya no esté montada (antes el return por !mounted lo
+    // saltaba y la foto borrada quedaba en disco).
     if (ok) {
-      _borrarFotoLocal(fotoId);
-    } else if (!avisoDadoAqui) {
+      _borrarFotoLocal(fotoId, clienteId: clienteSalida);
+    }
+    if (!mounted) return ok;
+    if (!ok && !avisoDadoAqui) {
       mostrarSnack(
           context, 'El servidor no eliminó la foto. Inténtalo de nuevo.',
           significado: SignificadoChip.error);
@@ -642,12 +649,18 @@ class _SeccionFotosProgresoNubeState
 
   /// Retira la foto de la vista y de todas las cachés
   /// (bytes, proporción, fallos y selección).
-  void _borrarFotoLocal(String fotoId) {
+  void _borrarFotoLocal(String fotoId, {int? clienteId}) {
     // 1.39 (G4): también fuera de la caché en disco — la
     // moderación la borró del servidor y no puede seguir
     // sirviéndose desde el teléfono.
+    // 1.50 (A6b-30): el borrado de disco usa el cliente DE LA
+    // FOTO (capturado a la salida de la moderación), no el
+    // widget.clienteId vivo tras la RPC.
     unawaited(FotosProgresoCache.instance
-        .borrarFoto(widget.clienteId, fotoId));
+        .borrarFoto(clienteId ?? widget.clienteId, fotoId));
+    // 1.50 (A6b-30): el setState solo si la sección vive; el
+    // borrado de disco de arriba corre siempre.
+    if (!mounted) return;
     setState(() {
       _fotos = [
         for (final f in _fotos)
