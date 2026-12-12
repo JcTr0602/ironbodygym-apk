@@ -6391,27 +6391,31 @@ class _FichaScreenState extends State<FichaScreen> {
       // E-1 legitimó (es_fiado: true) y tumbaba la carga del
       // historial de esta misma ficha.
       final esFiado = esFiadoPendienteVenta(s);
+      // 1.49 (A6a-05): total y moneda UNA vez por venta
+      // (antes totalVentaRegistrado y monedaDe se llamaban
+      // dos veces para la misma fila: trailing y monto).
+      final totalVenta = totalVentaRegistrado(s);
+      final monedaVenta = LocalDb.monedaDe(s);
       entradas.add({
         'tipo': 'venta',
         'fecha': '${s['fecha'] ?? ''}',
         'titulo':
             '${s['suplemento_nombre'] ?? s['nombre'] ?? 'Suplemento'} x${s['cantidad'] ?? 1}',
         'subtitulo':
-            '${fmtFecha(s['fecha'] as String?)} · ${LocalDb.monedaDe(s)}${esFiado ? ' · FIADO' : ''}',
+            '${fmtFecha(s['fecha'] as String?)} · $monedaVenta${esFiado ? ' · FIADO' : ''}',
         // Yunque 2.34 (C-2/E-3): el total REGISTRADO manda
         // (totalVentaRegistrado, la regla de C4-3): con el
         // precio unitario solo, una venta de cantidad 2 se
         // veía y sumaba a la mitad en la fila, en los
         // subtotales por mes y en «Comprado en total».
-        'trailing':
-            '${fmtMonto(totalVentaRegistrado(s))} ${LocalDb.monedaDe(s)}',
+        'trailing': '${fmtMonto(totalVenta)} $monedaVenta',
         'icono': Icons.shopping_bag_rounded,
         'color': AppColores.naranja,
         // 1.30 FICHA-05: monto estructurado para las
         // sumas de la cabecera de mes (antes solo vivía
         // como texto en 'trailing').
-        'montoVenta': totalVentaRegistrado(s),
-        'monedaVenta': LocalDb.monedaDe(s),
+        'montoVenta': totalVenta,
+        'monedaVenta': monedaVenta,
       });
     }
     for (final s in _serviciosHist) {
@@ -6466,9 +6470,17 @@ class _FichaScreenState extends State<FichaScreen> {
       return DateTime.tryParse(f) ?? DateTime.tryParse(f.substring(0, 10));
     }
 
+    // 1.49 (A6a-05): cada fecha se parsea UNA vez y el
+    // comparador solo compara DateTime ya resueltos (antes
+    // re-parseaba por cada comparación del sort: O(n log n)
+    // parseos del mismo texto). Mismo criterio de orden:
+    // descendente, sin fecha al final, empates en 0.
+    final fechasEntradas = <Map<String, dynamic>, DateTime?>{
+      for (final e in entradas) e: fechaDe(e),
+    };
     entradas.sort((a, b) {
-      final fa = fechaDe(a);
-      final fb = fechaDe(b);
+      final fa = fechasEntradas[a];
+      final fb = fechasEntradas[b];
       if (fa == null && fb == null) return 0;
       if (fa == null) return 1;
       if (fb == null) return -1;
