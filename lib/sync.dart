@@ -7808,12 +7808,18 @@ class SyncEngine {
     // op que ya había salido sigue contando como "previamente
     // enviada" aunque el reset la devuelva a 'pendiente'.
     var habiaEnviadas = false;
+    // 1.49 (A1-04·b): la lista de 'enviada' se lee UNA vez y
+    // la comparten el cálculo de habiaEnviadas y el de
+    // candidatasReset (entre ambas lecturas no hay ninguna
+    // escritura: solo se fijaba _corteUnaPorUna en null).
+    List<Map<String, dynamic>>? enviadasLeidas;
     try {
       // 1.48 (F1C-18): el conteo también filtra por usuario
       // (las 'enviada' ajenas no son historia de envío de
       // esta sesión).
       final uidEnvio = _auth.userId;
-      habiaEnviadas = (await _db.opsByEstado('enviada')).any((o) =>
+      enviadasLeidas = await _db.opsByEstado('enviada');
+      habiaEnviadas = enviadasLeidas.any((o) =>
           uidEnvio == null ||
           o['user_id'] == null ||
           '${o['user_id']}' == '$uidEnvio');
@@ -7851,7 +7857,7 @@ class SyncEngine {
           .subtract(const Duration(minutes: 2))
           .millisecondsSinceEpoch;
       final uidR = _auth.userId;
-      for (final op in await _db.opsByEstado('enviada')) {
+      for (final op in enviadasLeidas ?? await _db.opsByEstado('enviada')) {
         final duenio = op['user_id'];
         if (uidR != null && duenio != null && '$duenio' != '$uidR') {
           continue;
