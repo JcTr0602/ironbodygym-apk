@@ -189,6 +189,19 @@ Future<void> abrirFuncionLupa(BuildContext context, String id,
     salto();
   }
 
+  // A10-18·o: el resolvedor delega por familias.
+  _destinoLupaNegocio(id, ir, irPilar) ||
+      _destinoLupaClientes(id, ir, irPilar) ||
+      _destinoLupaSistema(id, ir, irPilar);
+  return navegacion;
+}
+
+/// A10-18·o: familia Negocio del resolvedor de la Lupa
+/// (el switch gigante se partió por familias; ningún
+/// destino ni el orden de casos cambian, e `ir`/`irPilar`
+/// siguen siendo los únicos mecanismos de salto).
+bool _destinoLupaNegocio(String id, void Function(Widget) ir,
+    void Function(VoidCallback) irPilar) {
   switch (id) {
     case 'centro_control':
       ir(const CentroControlScreen());
@@ -220,6 +233,19 @@ Future<void> abrirFuncionLupa(BuildContext context, String id,
       ir(const AdelantosListaScreen());
     case 'solicitudes_adelanto':
       ir(const SolicitudesAdelantoScreen());
+    default:
+      return false;
+  }
+  return true;
+}
+
+/// A10-18·o: familia Clientes del resolvedor de la Lupa
+/// (el switch gigante se partió por familias; ningún
+/// destino ni el orden de casos cambian, e `ir`/`irPilar`
+/// siguen siendo los únicos mecanismos de salto).
+bool _destinoLupaClientes(String id, void Function(Widget) ir,
+    void Function(VoidCallback) irPilar) {
+  switch (id) {
     case 'congelaciones':
       ir(const CongelacionesScreen());
     case 'usuarios':
@@ -254,6 +280,19 @@ Future<void> abrirFuncionLupa(BuildContext context, String id,
       ir(const PublicadorScreen(segmentoInicial: 1));
     case 'recordatorios':
       ir(const RecordatoriosScreen());
+    default:
+      return false;
+  }
+  return true;
+}
+
+/// A10-18·o: familia Sistema del resolvedor de la Lupa
+/// (el switch gigante se partió por familias; ningún
+/// destino ni el orden de casos cambian, e `ir`/`irPilar`
+/// siguen siendo los únicos mecanismos de salto).
+bool _destinoLupaSistema(String id, void Function(Widget) ir,
+    void Function(VoidCallback) irPilar) {
+  switch (id) {
     case 'info_publica':
       ir(const InfoPublicaScreen());
     case 'entrenadores_apk':
@@ -364,8 +403,12 @@ Future<void> abrirFuncionLupa(BuildContext context, String id,
     case 'bajada':
       ir(const BajadaCompletaScreen());
   }
-  return navegacion;
+    default:
+      return false;
+  }
+  return true;
 }
+
 
 /// La pantalla de la lupa: campo arriba, recientes con el
 /// campo vacío y resultados (Clientes · Herramientas) al
