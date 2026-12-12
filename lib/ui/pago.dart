@@ -544,17 +544,36 @@ class _PagoScreenState extends State<PagoScreen> {
     if (mounted) {
       setState(() {
         _cobros = cobros;
+        _totalesHoyCache = null; // A5a-05: la foto cambió.
         _cargandoCobros = false;
         _errorCobros = false;
       });
     }
   }
 
-  double get _totalHoy =>
-      _cobros.fold(0.0, (t, c) => t + c.monto);
-  double get _efectivoHoy => _cobros
-      .where((c) => c.metodo == 'efectivo')
-      .fold(0.0, (t, c) => t + c.monto);
+  // 1.49 (A5a-05): los tres totales del día se calculan en UNA
+  // pasada sobre _cobros y se memoizan hasta que la lista cambia
+  // (antes cada getter re-recorría la lista y _transferHoy
+  // reinvocaba a los otros dos: 4 recorridos por build). Los
+  // operandos y resultados son los mismos: total = suma de
+  // montos, efectivo = suma de los de método 'efectivo',
+  // transferencia = total - efectivo.
+  (double, double)? _totalesHoyCache;
+
+  (double, double) get _totalesHoy {
+    final cache = _totalesHoyCache;
+    if (cache != null) return cache;
+    var total = 0.0;
+    var efectivo = 0.0;
+    for (final c in _cobros) {
+      total += c.monto;
+      if (c.metodo == 'efectivo') efectivo += c.monto;
+    }
+    return _totalesHoyCache = (total, efectivo);
+  }
+
+  double get _totalHoy => _totalesHoy.$1;
+  double get _efectivoHoy => _totalesHoy.$2;
   double get _transferHoy => _totalHoy - _efectivoHoy;
 
   /// El último cobro propio del día (el que se puede deshacer).
@@ -591,13 +610,15 @@ class _PagoScreenState extends State<PagoScreen> {
       r = r.where((c) => !esVistaProtegida(c)).toList();
     }
     // Vencidos primero, luego por vencer.
-    r.sort((a, b) {
-      final da = _diasRestantes(a);
-      final db = _diasRestantes(b);
-      return da.compareTo(db);
-    });
+    // 1.49 (A5a-05): _diasRestantes se calcula UNA vez por cliente
+    // y se reutiliza en el comparador y en el filtro (antes se
+    // invocaba en cada comparación del sort y otra vez al filtrar).
+    final diasPorCliente = <Map<String, dynamic>, int>{
+      for (final c in r) c: _diasRestantes(c),
+    };
+    r.sort((a, b) => diasPorCliente[a]!.compareTo(diasPorCliente[b]!));
     if (_soloVencidos) {
-      r = r.where((c) => _diasRestantes(c) < 0).toList();
+      r = r.where((c) => diasPorCliente[c]! < 0).toList();
     }
     if (mounted) {
       setState(() {
