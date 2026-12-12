@@ -45,6 +45,17 @@ class ThemeController {
   }
 
   static Future<void> load() async {
+    // 1.50 (A7f-12): la carga va protegida — un fallo de
+    // lectura de preferencias no tumba el arranque del
+    // tema: lo ya leído se queda y lo demás nace por
+    // defecto (main además espera este futuro con su red
+    // degradable, pero load ya no depende de ella).
+    try {
+      await _loadInterno();
+    } catch (_) {}
+  }
+
+  static Future<void> _loadInterno() async {
     final p = await SharedPreferences.getInstance();
     // Migración del formato anterior ('theme': 'dark'/'light').
     var tema = p.getString('tema');
@@ -68,7 +79,10 @@ class ThemeController {
       PerfilService.instance.getTamanoLetra(),
       PerfilService.instance.getAltoContraste(),
     ]);
-    fontScale.value = lecturas[0] as double;
+    // 1.50 (A7f-12): acotada TAMBIÉN al publicar — la
+    // lectura ya acota en PerfilService, y esta es la
+    // segunda barrera ante cualquier otra vía de entrada.
+    fontScale.value = (lecturas[0] as double).clamp(0.85, 1.3);
     // v1.2.5 (3.4): alto contraste.
     altoContraste.value = lecturas[1] as bool;
     // 1.32: Modo Sol persistido (default apagado).
@@ -81,9 +95,14 @@ class ThemeController {
   /// 1.32: enciende/apaga el Modo Sol y lo persiste. Al apagarlo
   /// manda de nuevo el modo elegido (sistema/claro/oscuro).
   static Future<void> setModoSol(bool v) async {
-    modoSol.value = v;
+    // 1.50 (A7f-12): orden único de los setters —
+    // PERSISTIR y luego PUBLICAR (tema, letra y contraste
+    // ya lo hacían así; Sol y reducir movimiento
+    // publicaban antes de persistir y un fallo a mitad
+    // dejaba la UI diciendo lo que el disco no guardó).
     final p = await SharedPreferences.getInstance();
     await p.setBool(_kModoSol, v);
+    modoSol.value = v;
   }
 
   static Future<void> setTema(String tema) async {
@@ -112,9 +131,10 @@ class ThemeController {
   /// 1.35 (UI-20): activa/desactiva el «Reducir
   /// movimiento» de la app y lo persiste.
   static Future<void> setReducirMovimiento(bool v) async {
-    reducirMovimiento.value = v;
+    // 1.50 (A7f-12): persistir → publicar, como todos.
     final p = await SharedPreferences.getInstance();
     await p.setBool(_kReducirMovimiento, v);
+    reducirMovimiento.value = v;
   }
 
   /// Rota sistema → claro → oscuro → sistema (botón de la cabecera).

@@ -932,8 +932,12 @@ class PerfilService {
       (await _p).setString('buscar_swipe_izq', v);
 
   /// Escala de letra 0.85–1.30 (item 8).
+  // 1.50 (A7f-12): la lectura también acota — la escritura
+  // ya clampaba (0.85–1.3), pero un valor legado/externo
+  // fuera de rango llegaba crudo al Slider de Ajustes y lo
+  // rompía; leer acotado lo hace imposible.
   Future<double> getTamanoLetra() async =>
-      (await _p).getDouble('tamano_letra') ?? 1.0;
+      ((await _p).getDouble('tamano_letra') ?? 1.0).clamp(0.85, 1.3);
   Future<void> setTamanoLetra(double v) async =>
       (await _p).setDouble('tamano_letra', v.clamp(0.85, 1.3));
 

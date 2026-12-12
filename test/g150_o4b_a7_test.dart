@@ -11,7 +11,10 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ironbody_gym/carga_honesta.dart';
 import 'package:ironbody_gym/localdb.dart';
 import 'package:ironbody_gym/main.dart' as app;
+import 'package:ironbody_gym/perfil.dart';
 import 'package:ironbody_gym/sync.dart';
+import 'package:ironbody_gym/theme.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:ironbody_gym/ui/carga_honesta_widgets.dart';
 import 'package:ironbody_gym/ui/componentes.dart';
 import 'package:ironbody_gym/ui/home.dart';
@@ -567,6 +570,22 @@ void main() {
       await tester.pump();
       expect(find.text('sin precio base'), findsOneWidget);
       expect(find.text('Cargando…'), findsNothing);
+    });
+  });
+
+  group('A7f-12 · fontScale acotada al leer', () {
+    test('un valor legado fuera de rango se acota a 1.3', () async {
+      SharedPreferences.setMockInitialValues({'tamano_letra': 2.0});
+      expect(await PerfilService.instance.getTamanoLetra(), 1.3);
+      await ThemeController.load();
+      expect(ThemeController.fontScale.value, 1.3);
+    });
+
+    test('un valor legado bajo se acota a 0.85', () async {
+      SharedPreferences.setMockInitialValues({'tamano_letra': 0.5});
+      expect(await PerfilService.instance.getTamanoLetra(), 0.85);
+      await ThemeController.load();
+      expect(ThemeController.fontScale.value, 0.85);
     });
   });
 }
