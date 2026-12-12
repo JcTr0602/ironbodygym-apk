@@ -12273,10 +12273,36 @@ class LocalDb {
       // ARGON-USD-APP (espejo USD): la fila puede vivir
       // en cualquiera de los dos espejos (la USD, en su
       // gemela) — la restauración busca en ambos.
-      for (final e in await allMirrorEntregas(txn: txn)) {
-        if ('${e['op_uuid'] ?? e['id'] ?? ''}' == entregaOpUuid) {
-          espejo = e;
-          break;
+      // A2-03·B: consulta acotada por id (= op_uuid en estos
+      // espejos) en ambas tablas antes del barrido completo;
+      // el barrido queda como fallback por si el op_uuid del
+      // JSON difiriera del id de la fila.
+      for (final t in const [
+        'espejo_entregas_efectivo',
+        'espejo_entregas_efectivo_usd',
+      ]) {
+        try {
+          final filas = await d.query(t,
+              where: 'id=?', whereArgs: [entregaOpUuid]);
+          for (final r in filas) {
+            final e = _mapaMirror(t, r);
+            if ('${e['op_uuid'] ?? e['id'] ?? ''}' == entregaOpUuid) {
+              espejo = e;
+              break;
+            }
+          }
+        } catch (_) {
+          // Tabla gemela ausente en BDs mínimas: el fallback
+          // de abajo reproduce la lectura histórica.
+        }
+        if (espejo != null) break;
+      }
+      if (espejo == null) {
+        for (final e in await allMirrorEntregas(txn: txn)) {
+          if ('${e['op_uuid'] ?? e['id'] ?? ''}' == entregaOpUuid) {
+            espejo = e;
+            break;
+          }
         }
       }
     } catch (_) {
