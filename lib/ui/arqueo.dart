@@ -1381,7 +1381,13 @@ class _DetalleArqueoScreenState extends State<DetalleArqueoScreen>
             child: Text('Solo el dueño puede ver este arqueo.')),
       );
     }
-    return Scaffold(
+    // 1.50 (A5c-16): durante crearLiquidacion el Detalle
+    // no se cierra — perder el resultado/aviso invita a
+    // repetir la liquidación (patrón DIN-A-07 de la hoja
+    // de arqueo, extendido a esta superficie).
+    return PopScope(
+      canPop: !_liquidando,
+      child: Scaffold(
       appBar: appBarIron( 'Arqueo · ${widget.nombre}'),
       body: Column(
         children: [
@@ -2006,6 +2012,7 @@ class _DetalleArqueoScreenState extends State<DetalleArqueoScreen>
                   ),
           ),
         ],
+      ),
       ),
     );
   }

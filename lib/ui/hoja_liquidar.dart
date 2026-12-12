@@ -395,7 +395,13 @@ class _HojaLiquidarState extends State<HojaLiquidar> {
     // radio los da el bottomSheetTheme. El monto pasa por
     // CampoMoneda y la nota por CampoTexto; el parseo y las
     // validaciones de _liquidar no cambian.
-    return HojaAccion(
+    // 1.50 (A5c-16): durante crearLiquidacion la hoja no
+    // se descarta (patrón DIN-A-07 de la hoja de arqueo):
+    // cerrar ahí perdía el ResultadoLiquidacion con la op
+    // ya en cola e invitaba a repetir la liquidación.
+    return PopScope(
+      canPop: !_liquidando,
+      child: HojaAccion(
       titulo: 'Liquidar con arrastre · ${widget.nombre}',
       icono: Icons.account_balance_wallet_rounded,
       cuerpo: _cargando
@@ -598,6 +604,7 @@ class _HojaLiquidarState extends State<HojaLiquidar> {
               habilitado: !_liquidando,
               onConfirmar: _liquidar,
             ),
+      ),
     );
   }
 }
