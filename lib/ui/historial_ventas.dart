@@ -528,13 +528,29 @@ class _HistorialVentasScreenState
   }
 
   Future<void> _anular(Map<String, dynamic> v) async {
+    // 1.49 DIN2-4-21 (c): la confirmación ya no es genérica —
+    // nombra los efectos colaterales de ESTA venta (fiado,
+    // promo, inscripción) para que el dueño decida sabiendo
+    // qué más debe revisar al anular.
+    final avisos = <String>[
+      'Se anulará esta venta y se restaurará el stock.',
+      if (v['es_fiado'] == 1 || v['es_fiado'] == true)
+        'Era una venta FIADA: la deuda del cliente también '
+            'deja de existir.',
+      if (ventaConPromo(v))
+        'Aplicó la promo de 1 mes gratis: revisa la '
+            'mensualidad del cliente tras anular.',
+      if ((v['via_inscripcion'] as num?)?.toInt() == 1 ||
+          v['via_inscripcion'] == true)
+        'Vino de una inscripción: revisa también el asiento '
+            'de esa inscripción.',
+    ];
     final ok = await DialogoApp.confirmar(
       context,
       titulo: 'Anular venta',
       icono: Icons.undo_rounded,
       peligro: true,
-      mensaje: 'Se anulará esta venta y se restaurará el stock. '
-          '¿Continuar?',
+      mensaje: '${avisos.join(' ')} ¿Continuar?',
       aceptar: 'Anular venta',
     );
     if (!ok) return;
