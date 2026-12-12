@@ -449,9 +449,21 @@ class _VersionesAppsScreenState extends State<VersionesAppsScreen> {
                     : () async {
                   final actual =
                       DateTime.tryParse(m['desde']!.text.trim());
+                  // A4B-22 (1.49): la fecha tecleada
+                  // puede caer fuera del rango del
+                  // selector (2023/2031): se ajusta al
+                  // rango antes de abrirlo o el assert
+                  // del selector rompe la pantalla.
+                  var inicial = actual ?? ahoraHabana();
+                  if (inicial.isBefore(DateTime(2024))) {
+                    inicial = DateTime(2024);
+                  }
+                  if (inicial.isAfter(DateTime(2030, 12, 31))) {
+                    inicial = DateTime(2030, 12, 31);
+                  }
                   final elegida = await showDatePicker(
                     context: context,
-                    initialDate: actual ?? ahoraHabana(),
+                    initialDate: inicial,
                     firstDate: DateTime(2024),
                     lastDate: DateTime(2030),
                   );
