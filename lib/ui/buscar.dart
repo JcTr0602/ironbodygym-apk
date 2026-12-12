@@ -611,7 +611,7 @@ class _BuscarScreenState extends State<BuscarScreen>
         final dias = diasRestantes(c['pagado_hasta'] as String?);
         switch (_filtro) {
           case 'aldia':
-            return dias != null && dias > 7;
+            return dias != null && dias > kVentanaPorVencerDias;
           case 'vencidos':
             return (dias == null || dias < 0) &&
                 !pausados.contains((c['id'] as num?)?.toInt());
@@ -622,7 +622,7 @@ class _BuscarScreenState extends State<BuscarScreen>
             // se contradecía con la ficha y con Listas).
             return dias != null &&
                 dias >= 0 &&
-                dias <= 7 &&
+                dias <= kVentanaPorVencerDias &&
                 !pausados.contains((c['id'] as num?)?.toInt());
           default:
             return true;
@@ -929,7 +929,7 @@ class _BuscarScreenState extends State<BuscarScreen>
           if (esCuentaCasa(c)) return 3;
           final d = diasRestantes(c['pagado_hasta'] as String?);
           if (d == null || d < 0) return 0;
-          if (d <= 7) return 1;
+          if (d <= kVentanaPorVencerDias) return 1;
           return 2;
         }
 
@@ -1808,7 +1808,7 @@ class _BuscarScreenState extends State<BuscarScreen>
                 (telWaFila &&
                     !esCuentaCasa(c) &&
                     !_enPausaFila(c) &&
-                    (diasFila == null || diasFila <= 7)))
+                    (diasFila == null || diasFila <= kVentanaPorVencerDias)))
             ? null
             : () => _menuRapido(c),
         accionWhatsapp: (!_modoSeleccion &&
@@ -1819,7 +1819,7 @@ class _BuscarScreenState extends State<BuscarScreen>
                 !_enPausaFila(c) &&
                 telWaFila &&
                 (diasFila == null ||
-                    diasFila <= 7))
+                    diasFila <= kVentanaPorVencerDias))
             ? () => _abrirWhatsapp(c)
             : null,
         onLongPress: (_modoSeleccion ||
@@ -2135,7 +2135,7 @@ class _BuscarScreenState extends State<BuscarScreen>
           // de cobro lo calcula al abrir, como siempre.
           final d = diasRestantes(c['pagado_hasta'] as String?);
           final casa = esCuentaCasa(c);
-          final urgente = !casa && (d == null || d <= 7);
+          final urgente = !casa && (d == null || d <= kVentanaPorVencerDias);
           // 1.48 (F2A-02): el vencimiento se dice con el
           // MISMO formato de la fila (chipEstadoFila) — un
           // solo formato en toda la app (014-02). La Casa
@@ -2339,7 +2339,7 @@ class _BuscarScreenState extends State<BuscarScreen>
         }
         final d = diasRestantes(c['pagado_hasta'] as String?);
         final urgente =
-            !esCuentaCasa(c) && (d == null || d <= 7);
+            !esCuentaCasa(c) && (d == null || d <= kVentanaPorVencerDias);
         await _abrirWhatsapp(c, conMensaje: urgente);
       case 'llamar':
         // 1.29 (FB-01): se llama al teléfono EFECTIVO (movil
@@ -3917,11 +3917,11 @@ Map<String, int> conteosDeBuscar(List<Map<String, dynamic>> base,
         // como moroso, igual que Listas.
         final enPausa =
             congelados.contains((c['id'] as num?)?.toInt());
-        if (dias != null && dias > 7) {
+        if (dias != null && dias > kVentanaPorVencerDias) {
           conteos['aldia'] = conteos['aldia']! + 1;
         } else if (dias != null &&
             dias >= 0 &&
-            dias <= 7 &&
+            dias <= kVentanaPorVencerDias &&
             !enPausa) {
           // Yunque 1.34 (C5-1): el contador de «por vencer»
           // tampoco suma pausas en curso (como el de vencidos).
