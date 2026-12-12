@@ -128,44 +128,54 @@ class _DetalleIncidenciaScreenState extends State<DetalleIncidenciaScreen> {
     }
     final inc = Incidencia.fromMap(rows.first);
 
-    // 22/25: el espejo trae el nombre real del servidor
-    // (dev["nombre"]); si el autor local no es fiable
-    // ('desconocido' o UUID viejo), el detalle muestra el del
-    // espejo. Solo se consulta cuando hace falta.
+    // A10-08·n: autor del espejo, tipo, comentarios, fotos
+    // e historial son lecturas INDEPENDIENTES: se piden en
+    // paralelo (antes cinco awaits en serie tras la
+    // incidencia). Mismas consultas y mismos órdenes.
+    final id = widget.incidenciaId;
+    final lecturas = await Future.wait([
+      // 22/25: el espejo trae el nombre real del servidor
+      // (dev["nombre"]); si el autor local no es fiable
+      // ('desconocido' o UUID viejo), el detalle muestra el
+      // del espejo. Solo se consulta cuando hace falta.
+      if (autorIncidenciaFiable(inc.creadaPor))
+        Future.value(<Map<String, Object?>>[])
+      else
+        d.query('incidencias_mirror',
+            columns: ['creada_por'],
+            where: 'id = ?',
+            whereArgs: [id]),
+      if (inc.tipoId == null)
+        Future.value(<Map<String, Object?>>[])
+      else
+        d.query('incidencias_tipos',
+            where: 'id = ?', whereArgs: [inc.tipoId]),
+      d.query('incidencias_comentarios',
+          where: 'incidencia_id = ?',
+          whereArgs: [id],
+          orderBy: 'creado_en ASC'),
+      d.query('incidencias_fotos',
+          where: 'incidencia_id = ?',
+          whereArgs: [id],
+          orderBy: 'creado_en ASC'),
+      d.query('incidencias_historial',
+          where: 'incidencia_id = ?',
+          whereArgs: [id],
+          orderBy: 'cambiado_en DESC'),
+    ]);
+    final mr = lecturas[0];
     String? creadaPorEspejo;
-    if (!autorIncidenciaFiable(inc.creadaPor)) {
-      final mr = await d.query('incidencias_mirror',
-          columns: ['creada_por'],
-          where: 'id = ?',
-          whereArgs: [widget.incidenciaId]);
-      if (mr.isNotEmpty) {
-        creadaPorEspejo = mr.first['creada_por'] as String?;
-      }
+    if (mr.isNotEmpty) {
+      creadaPorEspejo = mr.first['creada_por'] as String?;
     }
-
-    // Tipo
     TipoIncidencia? tipo;
-    if (inc.tipoId != null) {
-      final tr = await d
-          .query('incidencias_tipos', where: 'id = ?', whereArgs: [inc.tipoId]);
-      if (tr.isNotEmpty) {
-        tipo = TipoIncidencia.fromMap(tr.first);
-      }
+    final tr = lecturas[1];
+    if (tr.isNotEmpty) {
+      tipo = TipoIncidencia.fromMap(tr.first);
     }
-
-    // Comentarios, fotos, historial
-    final cr = await d.query('incidencias_comentarios',
-        where: 'incidencia_id = ?',
-        whereArgs: [widget.incidenciaId],
-        orderBy: 'creado_en ASC');
-    final fr = await d.query('incidencias_fotos',
-        where: 'incidencia_id = ?',
-        whereArgs: [widget.incidenciaId],
-        orderBy: 'creado_en ASC');
-    final hr = await d.query('incidencias_historial',
-        where: 'incidencia_id = ?',
-        whereArgs: [widget.incidenciaId],
-        orderBy: 'cambiado_en DESC');
+    final cr = lecturas[2];
+    final fr = lecturas[3];
+    final hr = lecturas[4];
 
     // C-12: existencia local y descargas remotas se resuelven
     // AQUÍ (fuera del build), una sola vez por carga.
