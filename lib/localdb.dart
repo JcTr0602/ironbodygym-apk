@@ -7076,6 +7076,23 @@ class LocalDb {
     }
   }
 
+  /// A2-11·C: decodificación TOLERANTE del payload de una op
+  /// (String JSON o Map ya decodificado; null si no se puede).
+  /// Único punto: antes unos sitios toleraban ambas formas y
+  /// otros forzaban `as String`, y la misma op se leía o se
+  /// tumbaba según el camino.
+  static Map<String, dynamic>? payloadMapaDeOp(
+      Map<String, dynamic> op) {
+    final raw = op['payload'];
+    try {
+      if (raw is String) {
+        return jsonDecode(raw) as Map<String, dynamic>;
+      }
+      if (raw is Map) return raw.cast<String, dynamic>();
+    } catch (_) {}
+    return null;
+  }
+
   /// 1.32 (O2F2S, adjudicación F-18): ids de clientes
   /// referenciados por alguna op VIVA (el payload trae
   /// cliente_id) — el criterio de [refrescarMirrorCliente]
@@ -12398,10 +12415,7 @@ class LocalDb {
               estado != 'rechazada' &&
               estado != 'descartada' &&
               estado != 'cancelada') {
-            final raw = op['payload'];
-            final payload = raw is String
-                ? jsonDecode(raw) as Map<String, dynamic>
-                : (raw as Map?)?.cast<String, dynamic>();
+            final payload = payloadMapaDeOp(op);
             if (payload != null) {
               final fechaHora = '${payload['fecha_hora_havana'] ?? ''}';
               await d.insert(
@@ -14527,15 +14541,8 @@ class LocalDb {
   Future<bool> revertirVencimientoOptimistaDeOp(Map<String, dynamic> op,
       {DatabaseExecutor? txn}) async {
     try {
-      final rawPayload = op['payload'];
-      final Map<String, dynamic> p;
-      if (rawPayload is String) {
-        p = jsonDecode(rawPayload) as Map<String, dynamic>;
-      } else if (rawPayload is Map) {
-        p = rawPayload.cast<String, dynamic>();
-      } else {
-        return false;
-      }
+      final p = payloadMapaDeOp(op);
+      if (p == null) return false;
       if (!p.containsKey('pagado_hasta_anterior')) return false;
       // Tolerante num-o-texto (auditoría de cierre 1.24): un
       // cast `as num?` lanzaría si el id llegara como String
@@ -14734,15 +14741,8 @@ class LocalDb {
   Future<String> reconciliarPagadoHastaSinEscrituraDeOp(
       Map<String, dynamic> op, Map<String, dynamic> resultado) async {
     try {
-      final rawPayload = op['payload'];
-      final Map<String, dynamic> p;
-      if (rawPayload is String) {
-        p = jsonDecode(rawPayload) as Map<String, dynamic>;
-      } else if (rawPayload is Map) {
-        p = rawPayload.cast<String, dynamic>();
-      } else {
-        return 'omitido';
-      }
+      final p = payloadMapaDeOp(op);
+      if (p == null) return 'omitido';
       final cid = int.tryParse('${p['cliente_id']}');
       if (cid == null) return 'omitido';
       final miUuid = '${op['op_uuid'] ?? ''}';
@@ -14865,15 +14865,7 @@ class LocalDb {
   Future<void> revertirMetaRegaloCumpleDeOp(Map<String, dynamic> op,
       {DatabaseExecutor? txn}) async {
     final ex = txn ?? await db;
-    Map<String, dynamic>? payload;
-    try {
-      final raw = op['payload'];
-      if (raw is String) {
-        payload = jsonDecode(raw) as Map<String, dynamic>;
-      } else if (raw is Map) {
-        payload = raw.cast<String, dynamic>();
-      }
-    } catch (_) {}
+    final payload = payloadMapaDeOp(op);
     if (payload == null) return;
     final cid = int.tryParse('${payload['cliente_id'] ?? ''}');
     if (cid == null) return;
@@ -14959,15 +14951,7 @@ class LocalDb {
     final ex = txn ?? await db;
     final uuid = '${op['op_uuid'] ?? ''}';
     final tipo = '${op['tipo'] ?? ''}';
-    Map<String, dynamic>? payload;
-    try {
-      final raw = op['payload'];
-      if (raw is String) {
-        payload = jsonDecode(raw) as Map<String, dynamic>;
-      } else if (raw is Map) {
-        payload = raw.cast<String, dynamic>();
-      }
-    } catch (_) {}
+    final payload = payloadMapaDeOp(op);
     if (tipo == 'pago_mensual') {
       await revertirVencimientoOptimistaDeOp(op, txn: ex);
     }

@@ -1475,15 +1475,14 @@ class SolicitudesAdelantoService {
                 tidSesion) {
           continue;
         }
-        try {
-          final pl = jsonDecode(op['payload'] as String)
-              as Map<String, dynamic>;
-          if ((pl['monto'] as num?)?.toInt() == monto.toInt() &&
-              normalizarMotivoAdelanto('${pl['motivo'] ?? ''}') ==
-              normalizarMotivoAdelanto(motivo)) {
-            return;
-          }
-        } catch (_) {}
+        // A2-11·C: payload tolerante compartido (String o Map).
+        final pl = LocalDb.payloadMapaDeOp(op);
+        if (pl != null &&
+            (pl['monto'] as num?)?.toInt() == monto.toInt() &&
+            normalizarMotivoAdelanto('${pl['motivo'] ?? ''}') ==
+                normalizarMotivoAdelanto(motivo)) {
+          return;
+        }
       }
     } catch (_) {}
     await LocalDb.instance.queueOp(
@@ -1957,13 +1956,12 @@ class SolicitudesRellenoService {
                 tidSesion) {
           continue;
         }
-        try {
-          final pl = jsonDecode(op['payload'] as String)
-              as Map<String, dynamic>;
-          if ((pl['suplemento_id'] as num?)?.toInt() == suplementoId) {
-            return;
-          }
-        } catch (_) {}
+        // A2-11·C: payload tolerante compartido (String o Map).
+        final pl = LocalDb.payloadMapaDeOp(op);
+        if (pl != null &&
+            (pl['suplemento_id'] as num?)?.toInt() == suplementoId) {
+          return;
+        }
       }
     } catch (_) {}
     await LocalDb.instance.queueOp(
