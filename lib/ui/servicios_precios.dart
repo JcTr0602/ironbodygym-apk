@@ -204,6 +204,14 @@ class _ServiciosPreciosScreenState
           ? 'dosis_con_agua'
           : 'agua_suelta';
 
+  /// 1.49 (A8c-15): parseo de monto de campo en UN sitio —
+  /// antes la misma expresión (trim + coma→punto + tryParse)
+  /// se copiaba en seis sitios de esta pantalla. Es la base
+  /// para resolver en un solo punto cualquier cambio de
+  /// regla de parseo (c-26).
+  double? _parseMontoCampo(String texto) =>
+      double.tryParse(texto.trim().replaceAll(',', '.'));
+
   String _horaHabana() {
     final h = ahoraHabana();
     return '${h.hour.toString().padLeft(2, '0')}:'
@@ -215,8 +223,7 @@ class _ServiciosPreciosScreenState
   /// caerá en la validación de siempre).
   bool _grupoSucio(String stem) {
     for (final m in const ['efectivo', 'transferencia']) {
-      final v = double.tryParse(
-          _precioCtrl['${stem}_$m']!.text.trim().replaceAll(',', '.'));
+      final v = _parseMontoCampo(_precioCtrl['${stem}_$m']!.text);
       if (v == null || !v.isFinite || v != _basePrecio['${stem}_$m']) {
         return true;
       }
@@ -228,8 +235,7 @@ class _ServiciosPreciosScreenState
   }
 
   bool get _comisionSucia {
-    final v = double.tryParse(
-        _comisionCtrl.text.trim().replaceAll(',', '.'));
+    final v = _parseMontoCampo(_comisionCtrl.text);
     return v == null || !v.isFinite || v != _baseComision;
   }
 
@@ -312,8 +318,7 @@ class _ServiciosPreciosScreenState
     for (final m in const ['efectivo', 'transferencia']) {
       final clave = '${stem}_$m';
       final texto = _precioCtrl[clave]!.text.trim();
-      final valorCrudo =
-          double.tryParse(texto.replaceAll(',', '.'));
+      final valorCrudo = _parseMontoCampo(texto);
       final valor =
           (valorCrudo != null && valorCrudo.isFinite) ? valorCrudo : -1;
       if (texto.isEmpty) {
@@ -352,10 +357,8 @@ class _ServiciosPreciosScreenState
       if (comisionVigente != null) {
         for (final m in const ['efectivo', 'transferencia']) {
           if (_activoMet['${stem}_$m'] != true) continue;
-          final v = double.tryParse(_precioCtrl['${stem}_$m']!
-              .text
-              .trim()
-              .replaceAll(',', '.'));
+          final v =
+              _parseMontoCampo(_precioCtrl['${stem}_$m']!.text);
           if (v != null && v.isFinite && v > 0 && v < comisionVigente) {
             _aviso(
                 'Ese precio queda por debajo de la comisión '
@@ -433,8 +436,7 @@ class _ServiciosPreciosScreenState
     setState(() {
       for (final m in const ['efectivo', 'transferencia']) {
         final clave = '${stem}_$m';
-        final v = double.tryParse(
-            _precioCtrl[clave]!.text.trim().replaceAll(',', '.'));
+        final v = _parseMontoCampo(_precioCtrl[clave]!.text);
         if (v != null && v.isFinite) _basePrecio[clave] = v;
         _baseActivo[clave] = _activoMet[clave]!;
         _erroresCampo.remove(clave);
@@ -450,8 +452,7 @@ class _ServiciosPreciosScreenState
     // Ronda 3-9 #10: solo el dueño (ver _guardarGrupoPrecios).
     if (!AuthService().isOwner) return;
     if (_guardando != null) return;
-    final comisionCruda = double.tryParse(
-        _comisionCtrl.text.trim().replaceAll(',', '.'));
+    final comisionCruda = _parseMontoCampo(_comisionCtrl.text);
     final comision =
         (comisionCruda != null && comisionCruda.isFinite) ? comisionCruda : -1;
     if (comision < 0) {
@@ -607,6 +608,42 @@ class _ServiciosPreciosScreenState
     );
   }
 
+  /// 1.49 (A8c-14): campo de precio de UN método — antes
+  /// _tarjetaGrupoPrecio copiaba el bloque campo+etiqueta
+  /// para efectivo y para transferencia.
+  Widget _campoPrecioMetodo(String stem, String metodo) {
+    final clave = '${stem}_$metodo';
+    final nombre = metodo == 'efectivo' ? 'Efectivo' : 'Transferencia';
+    return CampoMoneda(
+      // F2B-12: el método apagado se ve en su campo.
+      etiqueta: _activoMet[clave]! ? nombre : '$nombre (apagado)',
+      controller: _precioCtrl[clave]!,
+      // P-GES-88 (B-04): el error vive bajo el campo exacto
+      // y se borra al editarlo.
+      errorText: _erroresCampo[clave],
+      onChanged: (_) => setState(() => _erroresCampo.remove(clave)),
+    );
+  }
+
+  /// 1.49 (A8c-14): interruptor de UN método (el par de
+  /// SwitchListTile de la tarjeta, en un sitio).
+  Widget _switchMetodo(String stem, String metodo, String titulo) {
+    final clave = '${stem}_$metodo';
+    return Material(
+      type: MaterialType.transparency,
+      child: SwitchListTile(
+        contentPadding: EdgeInsets.zero,
+        title: Text(titulo),
+        value: _activoMet[clave]!,
+        // P-GES-88 (B-07): bloqueado mientras un grupo se
+        // está guardando.
+        onChanged: _guardando != null
+            ? null
+            : (v) => setState(() => _activoMet[clave] = v),
+      ),
+    );
+  }
+
   Widget _tarjetaGrupoPrecio(String titulo, String stem) {
     return Tarjeta(
       padding: const EdgeInsets.all(AppEspacio.md),
@@ -620,32 +657,10 @@ class _ServiciosPreciosScreenState
           Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Expanded(
-                child: CampoMoneda(
-                  // F2B-12: el método apagado se ve en su campo.
-                  etiqueta: _activoMet['${stem}_efectivo']!
-                      ? 'Efectivo'
-                      : 'Efectivo (apagado)',
-                  controller: _precioCtrl['${stem}_efectivo']!,
-                  // P-GES-88 (B-04): el error vive bajo el
-                  // campo exacto y se borra al editarlo.
-                  errorText: _erroresCampo['${stem}_efectivo'],
-                  onChanged: (_) => setState(
-                      () => _erroresCampo.remove('${stem}_efectivo')),
-                ),
-              ),
+              Expanded(child: _campoPrecioMetodo(stem, 'efectivo')),
               const SizedBox(width: AppEspacio.sm),
               Expanded(
-                child: CampoMoneda(
-                  etiqueta: _activoMet['${stem}_transferencia']!
-                      ? 'Transferencia'
-                      : 'Transferencia (apagado)',
-                  controller: _precioCtrl['${stem}_transferencia']!,
-                  errorText: _erroresCampo['${stem}_transferencia'],
-                  onChanged: (_) => setState(() =>
-                      _erroresCampo.remove('${stem}_transferencia')),
-                ),
-              ),
+                  child: _campoPrecioMetodo(stem, 'transferencia')),
             ],
           ),
           // 1.30 D5 (UI130-17): los interruptores van a lo
@@ -655,32 +670,9 @@ class _ServiciosPreciosScreenState
           // onTap (que no crea Material), la tinta del
           // ListTile caería en un ancestro lejano y Flutter
           // avisa de que el fondo/la tinta serían invisibles.
-          Material(
-            type: MaterialType.transparency,
-            child: SwitchListTile(
-              contentPadding: EdgeInsets.zero,
-              title: const Text('Cobrar en efectivo'),
-              value: _activoMet['${stem}_efectivo']!,
-              // P-GES-88 (B-07): bloqueado mientras un grupo
-              // se está guardando.
-              onChanged: _guardando != null
-                  ? null
-                  : (v) =>
-                      setState(() => _activoMet['${stem}_efectivo'] = v),
-            ),
-          ),
-          Material(
-            type: MaterialType.transparency,
-            child: SwitchListTile(
-              contentPadding: EdgeInsets.zero,
-              title: const Text('Cobrar por transferencia'),
-              value: _activoMet['${stem}_transferencia']!,
-              onChanged: _guardando != null
-                  ? null
-                  : (v) => setState(
-                      () => _activoMet['${stem}_transferencia'] = v),
-            ),
-          ),
+          _switchMetodo(stem, 'efectivo', 'Cobrar en efectivo'),
+          _switchMetodo(
+              stem, 'transferencia', 'Cobrar por transferencia'),
           // F2B-12: ambos métodos apagados = invendible, y se
           // anuncia EN la tarjeta, no al final de la pantalla.
           if (!_activoMet['${stem}_efectivo']! &&

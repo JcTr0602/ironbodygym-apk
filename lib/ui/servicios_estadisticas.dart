@@ -24,6 +24,16 @@ import '../errores_sync.dart';
 /// 1A Rendimiento físico (sin dinero) y 1B Inversión y margen
 /// (a costo; las mermas y la Casa se valorizan a costo, nunca a
 /// precio de venta). Todo se calcula desde los espejos locales.
+/// 1.49 (A8c-11): plantilla `yyyy-mm-dd` en UN sitio — antes
+/// se copiaba en cuatro cierres locales de esta pantalla
+/// (semana cerrada, período anterior, rango por defecto y
+/// selector de fechas), con el año acolchado en tres y sin
+/// acolchar en una.
+String _isoDia(DateTime x) =>
+    '${x.year.toString().padLeft(4, '0')}-'
+    '${x.month.toString().padLeft(2, '0')}-'
+    '${x.day.toString().padLeft(2, '0')}';
+
 class ServiciosEstadisticasScreen extends StatefulWidget {
   const ServiciosEstadisticasScreen({super.key});
 
@@ -489,11 +499,8 @@ class _ServiciosEstadisticasScreenState
         hoyH.subtract(Duration(days: hoyH.weekday - 1));
     final lunesCerrada = lunesEstaSemana.subtract(const Duration(days: 7));
     final domingoCerrada = lunesCerrada.add(const Duration(days: 6));
-    String fDia(DateTime d) =>
-        '${d.year}-${d.month.toString().padLeft(2, '0')}-'
-        '${d.day.toString().padLeft(2, '0')}';
-    final lunesTxt = fDia(lunesCerrada);
-    final domingoTxt = fDia(domingoCerrada);
+    final lunesTxt = _isoDia(lunesCerrada);
+    final domingoTxt = _isoDia(domingoCerrada);
     var semDosis = 0, semPomos = 0;
     var semIng = 0.0, semCom = 0.0;
     for (final v in ventasSinReversos) {
@@ -557,7 +564,12 @@ class _ServiciosEstadisticasScreenState
       final delDirectorio =
           await LocalDb.instance.nombresPorTelegramIds(tidsCorte);
       nombreVendedor.addAll(delDirectorio);
-    } catch (_) {}
+    } catch (e) {
+      // 1.49 (A8c-21): el fallo ya no es mudo — los vendedores
+      // del corte saldrían «Entrenador» genérico sin que nadie
+      // supiera por qué; queda en bitácora.
+      AppLog.error('ui', 'estadisticas_nombres_fallo', d: '$e');
+    }
     final miTidEst = AuthService().telegramId;
     if (miTidEst != null) {
       nombreVendedor.putIfAbsent(miTidEst, () => 'Yo (dueño)');
@@ -587,12 +599,8 @@ class _ServiciosEstadisticasScreenState
     if (_periodo == 'mes') {
       final pd = DateTime.utc(hoyD.year, hoyD.month - 1, 1);
       final ph = DateTime.utc(hoyD.year, hoyD.month, 0);
-      String iso(DateTime x) =>
-          '${x.year.toString().padLeft(4, '0')}-'
-          '${x.month.toString().padLeft(2, '0')}-'
-          '${x.day.toString().padLeft(2, '0')}';
-      antDesde = iso(pd);
-      antHasta = iso(ph);
+      antDesde = _isoDia(pd);
+      antHasta = _isoDia(ph);
       antMesInversion = antDesde.substring(0, 7);
     } else if (_periodo == 'rango' &&
         _desdeRango != null &&
@@ -773,11 +781,7 @@ class _ServiciosEstadisticasScreenState
                           final h = ahoraHabana();
                           final dU = DateTime.utc(
                               h.year, h.month, h.day - 29);
-                          String iso(DateTime x) =>
-                              '${x.year.toString().padLeft(4, '0')}-'
-                              '${x.month.toString().padLeft(2, '0')}-'
-                              '${x.day.toString().padLeft(2, '0')}';
-                          _desdeRango = iso(dU);
+                          _desdeRango = _isoDia(dU);
                           _hastaRango = hoyHabanaIso();
                         }
                         // 136-740: sin _cargando aquí — el
@@ -1266,13 +1270,9 @@ class _ServiciosEstadisticasScreenState
           : null,
     );
     if (r == null || !mounted) return;
-    String iso(DateTime x) =>
-        '${x.year.toString().padLeft(4, '0')}-'
-        '${x.month.toString().padLeft(2, '0')}-'
-        '${x.day.toString().padLeft(2, '0')}';
     setState(() {
-      _desdeRango = iso(r.start);
-      _hastaRango = iso(r.end);
+      _desdeRango = _isoDia(r.start);
+      _hastaRango = _isoDia(r.end);
       _cargando = true;
     });
     _cargar(releer: false);
