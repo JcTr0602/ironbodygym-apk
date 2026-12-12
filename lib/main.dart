@@ -580,6 +580,14 @@ Future<void> _seguirArranque() async {
   runApp(const IronBodyApp());
 }
 
+/// 1.50 (A7b-14): gancho para redisparar el consumo de la
+/// ruta de avisos cuando APARECE una sesión. El consumo
+/// vive en _IronBodyAppState y la aparición la ve
+/// RaizSesion (su stream de auth): sin este puente, una
+/// ruta tocada en arranque en frío sin sesión se quedaba
+/// sin leer hasta el próximo `resumed`.
+void Function()? ganchoConsumirRutaAvisos;
+
 class IronBodyApp extends StatefulWidget {
   const IronBodyApp({super.key});
   @override
@@ -815,6 +823,10 @@ class _IronBodyAppState extends State<IronBodyApp>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    // 1.50 (A7b-14): el consumo de la ruta queda alcanzable
+    // para RaizSesion cuando aparezca la sesión.
+    ganchoConsumirRutaAvisos =
+        () => unawaited(_consumirRutaAvisos());
     // Pull frecuente: ver cambios de otros entrenadores (cada 2 min).
     // Push: subir cambios propios cada hora o manual.
     _iniciarTimers();
@@ -869,6 +881,9 @@ class _IronBodyAppState extends State<IronBodyApp>
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    if (ganchoConsumirRutaAvisos != null) {
+      ganchoConsumirRutaAvisos = null;
+    }
     _detenerTimers();
     _inicioTimer?.cancel();
     super.dispose();
@@ -1046,6 +1061,13 @@ class _RaizSesionState extends State<RaizSesion> {
       // instalación a su nombre.
       if (hay && !_logueado) {
         unawaited(PushRegistroStaff().registrarSesion());
+        // 1.50 (A7b-14): una ruta de aviso tocada sin
+        // sesión (arranque en frío) se consume AHORA que la
+        // sesión existe — _consumirRutaAvisos salía sin
+        // leerla y nadie la redisparaba hasta el próximo
+        // resumed. Leerla ya la consume en el nativo: no
+        // puede resucitar para otra cuenta después.
+        ganchoConsumirRutaAvisos?.call();
       }
       if (hay != _logueado && mounted) {
         setState(() {
