@@ -17,6 +17,7 @@ import 'config.dart';
 import 'fotos.dart';
 import 'fotos_progreso_cache.dart';
 import 'localdb.dart';
+import 'marcadores_error.dart';
 import 'version_app.dart';
 
 /// 1.36 H-C1 (136-463): mensaje del cambio de contraseña
@@ -25,18 +26,13 @@ import 'version_app.dart';
 /// todo en «verifica tu contraseña actual» y un fallo de
 /// red se presentaba como contraseña mala.
 String mensajeErrorCambioClave(Object e) {
-  final s = e.toString();
-  if (s.contains('Invalid login credentials') ||
-      s.contains('invalid_credentials')) {
+  // A10-12·a: detección común por unión de marcadores
+  // (marcadores_error.dart); el TEXTO sigue siendo el de
+  // este contexto (cambio de clave).
+  if (esErrorDeCredenciales(e)) {
     return 'Tu contraseña actual no es correcta.';
   }
-  final esRed = s.contains('SocketException') ||
-      s.contains('TimeoutException') ||
-      s.contains('timed out') ||
-      s.contains('RetryableFetch') ||
-      s.contains('Failed host lookup') ||
-      s.contains('NetworkException');
-  if (esRed) {
+  if (esErrorDeRed(e)) {
     return 'Sin conexión con el servidor. Revisa tu '
         'conexión e inténtalo de nuevo.';
   }

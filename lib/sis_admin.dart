@@ -23,6 +23,8 @@ library;
 
 import 'dart:convert';
 
+import 'marcadores_error.dart';
+
 // ------------------------------------------------------------------
 // Roles del sistema (P-GES-73, P-GES-75, P-GES-80)
 // ------------------------------------------------------------------
@@ -502,18 +504,17 @@ int badgeActividad({required int necesitanRevision, int lineaBase = 0}) {
 /// clase lleva su palabra; lo desconocido se registra en
 /// AppLog por el llamador y se dice en llano, nunca «error».
 String palabraErrorLogin(Object error) {
+  // A10-12·a: detección común por unión de marcadores
+  // (marcadores_error.dart); el TEXTO sigue siendo el del
+  // login. El timeout conserva su frase propia, como antes.
   final s = '$error'.toLowerCase();
   if (s.contains('timeout') || s.contains('timed out')) {
     return 'La conexión tardó demasiado. Revisa la señal e inténtalo otra vez.';
   }
-  if (s.contains('invalid') ||
-      s.contains('credentials') ||
-      s.contains('credenciales')) {
+  if (esErrorDeCredenciales(error)) {
     return 'Usuario o contraseña incorrectos.';
   }
-  if (s.contains('network') ||
-      s.contains('socket') ||
-      s.contains('conexi')) {
+  if (esErrorDeRed(error)) {
     return 'Sin conexión con el servidor. Revisa la señal e inténtalo otra vez.';
   }
   return 'No se pudo entrar. Inténtalo otra vez.';
