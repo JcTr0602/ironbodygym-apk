@@ -372,10 +372,14 @@ class AvisosRecordatorios {
       // claves programadas en ESTE pase están en vigentes.
       for (final k in programadosFoto.keys) {
         if (!vigentes.contains(k)) {
+          // A10-22·b: el setMeta va DENTRO del try por clave,
+          // como en cancelarTodos/fijarHoraAvisos: si el
+          // borrado de la marca lanza, no corta el barrido
+          // dejando alarmas ya canceladas sin limpiar.
           try {
             await _canal.invokeMethod('cancelar', {'id': k});
+            await LocalDb.instance.setMeta(k, '');
           } catch (_) {}
-          await LocalDb.instance.setMeta(k, '');
         }
       }
     } catch (_) {}
