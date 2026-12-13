@@ -647,18 +647,41 @@ class _LupaUniversalScreenState extends State<LupaUniversalScreen> {
           Padding(
             padding: const EdgeInsets.fromLTRB(
                 AppEspacio.lg, AppEspacio.md, AppEspacio.lg, AppEspacio.sm),
-            child: CampoTexto(
-              controller: _ctrl,
-              focusNode: _foco,
-              accionTexto: TextInputAction.search,
-              onSubmitted: (_) => _foco.unfocus(),
+            child: Row(
+              children: [
+                Expanded(
+                  child: CampoTexto(
+                    controller: _ctrl,
+                    focusNode: _foco,
+                    accionTexto: TextInputAction.search,
+                    onSubmitted: (_) => _foco.unfocus(),
               // F2G-19 (125-01): el hint promete solo lo que
               // este rol puede encontrar (herramientas = dueño).
               hint: esDueno
                   ? 'Nombre, teléfono o herramienta…'
                   : 'Nombre o teléfono…',
-              icono: Icons.search_rounded,
-              onChanged: (v) => setState(() => _consulta = v),
+                    icono: Icons.search_rounded,
+                    onChanged: (v) => setState(() => _consulta = v),
+                  ),
+                ),
+                // 1.50 (B4a-09): limpiar la lupa con el
+                // hueco de 48 dp reservado siempre (la
+                // lupa no tenía cómo limpiar sin borrar
+                // a mano carácter a carácter).
+                SizedBox(
+                  width: 48,
+                  child: _consulta.isNotEmpty
+                      ? IconButton(
+                          icon: const Icon(Icons.clear_rounded),
+                          tooltip: 'Limpiar búsqueda',
+                          onPressed: () {
+                            _ctrl.clear();
+                            setState(() => _consulta = '');
+                          },
+                        )
+                      : null,
+                ),
+              ],
             ),
           ),
           Expanded(

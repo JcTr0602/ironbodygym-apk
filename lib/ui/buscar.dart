@@ -168,6 +168,11 @@ class _BuscarScreenState extends State<BuscarScreen>
     return _conteoNombres;
   }
   bool _busco = false;
+  // 1.50 (B4a-09): búsqueda EN CURSO — con resultados
+  // viejos visibles no había señal de que la nueva
+  // búsqueda corre; la pinta una línea de 2 dp bajo el
+  // campo mientras _buscar no cierra.
+  bool _buscando = false;
   // 1.36 H-C2 (136-597): la última búsqueda falló (lectura
   // del espejo): el vacío no debe fingir «sin resultados».
   bool _falloBusqueda = false;
@@ -596,6 +601,7 @@ class _BuscarScreenState extends State<BuscarScreen>
     // tocan su estado (fuera el snack de fallo obsoleto).
     final genPrevia = _gen;
     bool obsoleta() => _gen > genPrevia + 1;
+    if (mounted && !_buscando) setState(() => _buscando = true);
     try {
       await _buscarInterno();
       if (obsoleta()) return;
@@ -610,6 +616,12 @@ class _BuscarScreenState extends State<BuscarScreen>
             significado: SignificadoChip.error);
       } else {
         setState(() => _falloBusqueda = true);
+      }
+    } finally {
+      // 1.50 (B4a-09): solo apaga el indicador la búsqueda
+      // vigente (una posterior ya lo mantiene encendido).
+      if (mounted && !obsoleta() && _buscando) {
+        setState(() => _buscando = false);
       }
     }
   }
@@ -1309,6 +1321,23 @@ class _BuscarScreenState extends State<BuscarScreen>
                     onChanged: (_) => _buscarConDebounce(),
                   ),
                 ),
+                // 1.50 (B4a-09): hueco de 48 dp reservado
+                // SIEMPRE para limpiar la búsqueda (como
+                // Listas, F2G-16): el campo no se estrecha
+                // bajo el dedo al teclear.
+                SizedBox(
+                  width: 48,
+                  child: _q.text.isNotEmpty
+                      ? IconButton(
+                          icon: const Icon(Icons.clear_rounded),
+                          tooltip: 'Limpiar búsqueda',
+                          onPressed: () {
+                            _q.clear();
+                            _buscarConDebounce();
+                          },
+                        )
+                      : null,
+                ),
                 IconButton(
                   tooltip: 'Búsqueda avanzada',
                   visualDensity: VisualDensity.compact,
@@ -1392,6 +1421,14 @@ class _BuscarScreenState extends State<BuscarScreen>
           // los conteos por estado viven en el botón
           // «Filtros» y su hoja (1.38 G14: la fila de
           // chips se plegó).
+          // 1.50 (B4a-09): búsqueda en curso sobre
+          // resultados viejos visibles: línea de 2 dp.
+          if (_buscando)
+            const LinearProgressIndicator(
+              minHeight: 2,
+              color: AppColores.naranja,
+              backgroundColor: Colors.transparent,
+            ),
           FranjaResumenLista(
             // 1.48 (F2A-01): con filtro, búsqueda o rango de
             // edad activos la franja cuenta lo FILTRADO sobre
