@@ -663,7 +663,14 @@ class _SyncBannerState extends State<SyncBanner>
                                 key: ValueKey<String>(subtitulo ?? ''),
                                 style: AppTexto.metadato.copyWith(
                                     color: AppColores.textoSecundario(context)),
-                                maxLines: 1,
+                                // 1.50 (B6a-03): el subtítulo
+                                // de la FILA COMPLETA admite 2
+                                // líneas (la tira de error NO:
+                                // su presupuesto de 48 dp es
+                                // diseño deliberado G10 y el
+                                // error completo vive en
+                                // RepararSyncScreen).
+                                maxLines: 2,
                                 overflow: TextOverflow.ellipsis,
                               ),
                             ),
