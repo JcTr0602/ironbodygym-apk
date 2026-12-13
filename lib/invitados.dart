@@ -22,6 +22,7 @@ import 'dart:convert';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:uuid/uuid.dart';
 
+import 'app_log.dart';
 import 'auth.dart';
 import 'localdb.dart';
 import 'sync.dart';
@@ -1453,12 +1454,25 @@ class AccionLoteInvitados {
     } catch (_) {}
   }
 
-  Future<void> _persistirLote() async {
-    try {
-      await LocalDb.instance.setMeta(
-          _metaLotePendiente,
-          jsonEncode({'huella': _huella, 'op_id': _opId}));
-    } catch (_) {}
+  /// 1.50 A9a-14: persistir la intención es FAIL-CLOSED —
+  /// antes el fallo se tragaba y la RPC salía igual: si el
+  /// proceso moría tras aplicar el servidor, el reintento
+  /// nacía con op_id nuevo y los días se apilaban. Ahora
+  /// se reintenta la persistencia y, si sigue fallando,
+  /// devuelve false y [ejecutar] NO llama a la RPC.
+  Future<bool> _persistirLote() async {
+    for (var intento = 0; intento < 2; intento++) {
+      try {
+        await LocalDb.instance.setMeta(
+            _metaLotePendiente,
+            jsonEncode({'huella': _huella, 'op_id': _opId}));
+        return true;
+      } catch (e) {
+        AppLog.error('invitados', 'persistir_lote_fallo',
+            d: 'intento=$intento $e');
+      }
+    }
+    return false;
   }
 
   Future<void> _limpiarLotePersistido() async {
@@ -1516,7 +1530,17 @@ class AccionLoteInvitados {
       if (huella != _huella) {
         _opId = const Uuid().v4();
         _huella = huella;
-        await _persistirLote();
+        // 1.50 A9a-14: sin intención persistida NO hay RPC
+        // (fail-closed): un fallo de transporte tras la
+        // llamada se distingue de la respuesta del
+        // servidor, pero una intención no guardada no se
+        // puede recuperar de ninguna de las dos maneras.
+        if (!await _persistirLote()) {
+          throw StateError(
+              'No se pudo guardar la intención del lote en '
+              'este teléfono: la acción NO se envió. '
+              'Reintenta.');
+        }
       }
       try {
         final r = await svc.accionLote(

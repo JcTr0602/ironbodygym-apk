@@ -3,6 +3,8 @@
 // de transporte; op_id nuevo tras cualquier respuesta válida).
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ironbody_gym/invitados.dart';
+import 'package:ironbody_gym/localdb.dart';
+import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 Map<String, dynamic> _respLote({bool repetida = false}) => {
       'ok': true,
@@ -142,6 +144,17 @@ void main() {
   });
 
   group('AccionLoteInvitados — ciclo del op_id (G4.3)', () {
+    // 1.50 A9a-14 (corrección declarada): la intención del
+    // lote ahora es fail-closed — sin BD real, persistir
+    // falla y la RPC no sale (antes el grupo corría sin BD
+    // porque el fallo de persistencia se tragaba). Se le
+    // da la BD ffi estándar de la casa.
+    setUpAll(() async {
+      sqfliteFfiInit();
+      databaseFactory = databaseFactoryFfiNoIsolate;
+      await LocalDb.resetParaTest();
+      await LocalDb.instance.db;
+    });
     test('fallo de transporte conserva el op_id; el éxito lo consume',
         () async {
       final opIdsVistos = <String>[];
