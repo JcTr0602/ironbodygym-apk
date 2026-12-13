@@ -90,6 +90,13 @@ class _PremiosClientesTabState extends State<PremiosClientesTab> {
   int? _seleccionadoId;
   String _seleccionadoNombre = '';
   DetallePremiosCliente? _detalle;
+  // 1.50 (A10-19·m): intención de concesión PENDIENTE de
+  // verificación — cuando _concederVerificado no pudo
+  // comprobar el resultado, NO se concede en definitivo:
+  // la intención queda VISIBLE aquí y se resuelve al
+  // verificar (ver _verificarIntencionPendiente).
+  ({int clienteId, String logroId, int dias, String nota})?
+      _intencionPendiente;
   bool _cargandoDetalle = false;
   bool _falloDetalle = false;
   String? _pagadoHasta;
@@ -500,6 +507,83 @@ class _PremiosClientesTabState extends State<PremiosClientesTab> {
     }
   }
 
+  /// A10-19·m: registra la intención pendiente (visible
+  /// en el detalle) cuando la verificación no estuvo
+  /// disponible.
+  void _registrarIntencionPendiente(
+      int clienteId, String logroId, int dias, String nota) {
+    _intencionPendiente = (
+      clienteId: clienteId,
+      logroId: logroId,
+      dias: dias,
+      nota: nota,
+    );
+  }
+
+  /// A10-19·m: verificar la intención pendiente contra
+  /// el detalle fresco: si el vale ya existe, la
+  /// intención se cierra como concedida; si el detalle
+  /// carga y el vale NO existe, se concede ahora por la
+  /// vía verificada; si ni el detalle carga, la
+  /// intención sigue pendiente y visible.
+  Future<void> _verificarIntencionPendiente() async {
+    final intencion = _intencionPendiente;
+    if (intencion == null) return;
+    try {
+      final json = await (widget.cargarDetalle ?? _detalleReal)(
+          intencion.clienteId);
+      if (json['ok'] != true) {
+        if (mounted) {
+          mostrarSnack(context,
+              'Aún no se puede verificar: la concesión '
+              'sigue pendiente.',
+              significado: SignificadoChip.alerta);
+        }
+        return;
+      }
+      final detalle = parseDetallePremiosCliente(json);
+      final yaExiste = detalle.vales.any((v) =>
+          v.logroId == intencion.logroId &&
+          v.premioDias == intencion.dias &&
+          v.estado == 'reclamado');
+      if (yaExiste) {
+        if (mounted) {
+          setState(() => _intencionPendiente = null);
+          mostrarSnack(context,
+              'Verificado: el vale ya estaba creado. '
+              'Concesión cerrada.',
+              significado: SignificadoChip.exito);
+        }
+        return;
+      }
+      // No existe: conceder AHORA por la vía verificada.
+      final res = await _concederVerificado(intencion.clienteId,
+          intencion.logroId, intencion.dias, intencion.nota);
+      if (!mounted) return;
+      if (res['ok'] == true) {
+        setState(() => _intencionPendiente = null);
+        mostrarSnack(context,
+            'Vale concedido al verificar: está en la '
+            'Bandeja.',
+            significado: SignificadoChip.exito);
+        premiosAvisosExternos.value++;
+        await _recargarDetalle();
+      } else if (res['sin_confirmar'] != true) {
+        setState(() => _intencionPendiente = null);
+        mostrarSnack(context,
+            '${res['mensaje'] ?? 'No se pudo conceder.'}',
+            significado: SignificadoChip.error);
+      }
+    } catch (_) {
+      if (mounted) {
+        mostrarSnack(context,
+            'Aún no se puede verificar: la concesión '
+            'sigue pendiente.',
+            significado: SignificadoChip.alerta);
+      }
+    }
+  }
+
   /// Corrección A4-D4 (auditorías 1.28): conceder con
   /// comprobación tras un fallo de transporte. Un
   /// timeout de la RPC puede esconder un vale YA creado
@@ -539,22 +623,33 @@ class _PremiosClientesTabState extends State<PremiosClientesTab> {
         final json =
             await (widget.cargarDetalle ?? _detalleReal)(clienteId);
         if (json['ok'] != true) {
+          // A10-19·m: verificación NO disponible → la
+          // intención queda pendiente y visible, sin
+          // conceder en definitivo.
+          _registrarIntencionPendiente(
+              clienteId, logroId, premioDias, nota);
           return {
             'ok': false,
+            'sin_confirmar': true,
             'mensaje': 'La respuesta del servidor se '
                 'perdió y no se pudo comprobar si el vale '
-                'se creó. Revisa la Bandeja: si ya está, '
-                'no lo concedas otra vez.',
+                'se creó. La concesión queda PENDIENTE de '
+                'verificar en el detalle del cliente: no la '
+                'repitas a mano.',
           };
         }
         detalle = parseDetallePremiosCliente(json);
       } catch (_) {
+        _registrarIntencionPendiente(
+            clienteId, logroId, premioDias, nota);
         return {
           'ok': false,
+          'sin_confirmar': true,
           'mensaje': 'La respuesta del servidor se '
               'perdió y no se pudo comprobar si el vale '
-              'se creó. Revisa la Bandeja: si ya está, '
-              'no lo concedas otra vez.',
+              'se creó. La concesión queda PENDIENTE de '
+              'verificar en el detalle del cliente: no la '
+              'repitas a mano.',
         };
       }
       final nuevo = detalle.vales.any((v) =>
@@ -816,6 +911,34 @@ class _PremiosClientesTabState extends State<PremiosClientesTab> {
     return ListView(
       padding: const EdgeInsets.all(AppEspacio.lg),
       children: [
+        // A10-19·m: la intención pendiente de verificar
+        // se VE aquí, con su salida (verificar ahora).
+        if (_intencionPendiente != null &&
+            _intencionPendiente!.clienteId == _seleccionadoId) ...[
+          Tarjeta(
+            child: Row(
+              children: [
+                Icon(Icons.pending_actions_rounded,
+                    color: AppColores.alerta, size: 20),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    'Concesión pendiente de verificar: '
+                    '${_intencionPendiente!.dias} días '
+                    '(${_intencionPendiente!.logroId}). No se '
+                    'ha concedido en definitivo.',
+                    style: AppTexto.secundario,
+                  ),
+                ),
+                TextButton(
+                  onPressed: _verificarIntencionPendiente,
+                  child: const Text('Verificar ahora'),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: AppEspacio.sm),
+        ],
         Row(
           children: [
             Expanded(
