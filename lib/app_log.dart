@@ -430,6 +430,37 @@ class AppLog {
     return f;
   }
 
+  /// A10-05·a: funde los ítems del lote que comparten firma
+  /// dentro de la ventana de absorción. Sin firma: pasan tal
+  /// cual. Visible para tests.
+  static List<Map<String, dynamic>> agruparLotePorFirma(
+          List<Map<String, dynamic>> lote) =>
+      _agruparLotePorFirma(lote);
+
+  static List<Map<String, dynamic>> _agruparLotePorFirma(
+      List<Map<String, dynamic>> lote) {
+    final salida = <Map<String, dynamic>>[];
+    for (final item in lote) {
+      final firma = item['firma'] as String?;
+      var fundido = false;
+      if (firma != null) {
+        for (final prev in salida) {
+          if (prev['firma'] == firma &&
+              _dentroDeVentana('${prev['ts']}', '${item['ts']}')) {
+            prev['repeticiones'] =
+                ((prev['repeticiones'] as int?) ?? 1) +
+                    ((item['repeticiones'] as int?) ?? 1);
+            prev['ts'] = item['ts'];
+            fundido = true;
+            break;
+          }
+        }
+      }
+      if (!fundido) salida.add(Map<String, dynamic>.from(item));
+    }
+    return salida;
+  }
+
   static Future<void> _flushInterno() async {
     // M2 (Argón): evitar ejecuciones concurrentes.
     if (_flushing) return;
@@ -438,8 +469,16 @@ class AppLog {
       _flushTimer?.cancel();
     _flushTimer = null;
     if (_buffer.isEmpty) return;
-    final lote =
-        List<Map<String, dynamic>>.from(_buffer);
+    // A10-05·a: agrupar el lote POR FIRMA antes de tocar la
+    // BD: las repeticiones de la misma firma dentro de la
+    // ventana se funden en un solo ítem (suma de
+    // repeticiones, ts más reciente, detalle/contexto de la
+    // PRIMERA ocurrencia — misma absorción BT-02 que ya
+    // hacía _encolar), así la transacción hace una consulta
+    // por firma distinta y no una por fila. La poda sigue
+    // siendo por conteo como seguridad (podar()).
+    final lote = _agruparLotePorFirma(
+        List<Map<String, dynamic>>.from(_buffer));
     _buffer.clear();
     try {
       final db = await LocalDb.instance.db;
