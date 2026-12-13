@@ -63,6 +63,17 @@ void main() {
     });
   });
 
+  group('A1-25·d · las acciones del diagnóstico no fallan en '
+      'silencio', () {
+    test('_marcarCorrecto protege el setMeta y _reportarWhatsApp '
+        'protege versión y launchUrl, ambos con AppLog', () {
+      final diag = File('lib/ui/diagnostico_espejo_card.dart')
+          .readAsStringSync();
+      expect(diag, contains("'espejo_marcar_correcto_fallo'"));
+      expect(diag, contains("'diag_reportar_whatsapp_fallo'"));
+    });
+  });
+
   group('A1-24·a · las diferencias de frescura exigen '
       '!isNegative', () {
     test('fotoEstado y _enLineaParaFoto usan el patrón de '

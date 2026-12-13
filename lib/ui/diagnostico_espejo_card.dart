@@ -248,23 +248,35 @@ class _TarjetaDiagnosticoEspejoState
       icono: Icons.chat_outlined,
     );
     if (confirma != true || !mounted) return;
-    final versionInstalada = await VersionApp.leer();
-    final texto = 'Hola, la app Iron Body Gestión muestra los '
-        'clientes en cero:\n\n'
-        '• Versión: $versionInstalada\n'
-        '• Usuario: ${AuthService().username}\n'
-        '• Clientes que había: ${d.clientesPrevios}\n'
-        '• Última sincronización buena: '
-        '${textoUltimaSyncOk(d.ultimaSyncOk)}\n'
-        '• Pendientes por subir: ${d.opsPendientes}\n'
-        '• Fecha: ${isoHabana(ahoraHabana()).substring(0, 16)}\n';
-    final url = Uri.parse(
-        'https://wa.me/5358191577?text=${Uri.encodeComponent(texto)}');
-    final ok =
-        await launchUrl(url, mode: LaunchMode.externalApplication);
-    if (!mounted) return;
-    if (!ok) {
-      mostrarSnack(context, 'No se pudo abrir WhatsApp',
+    // 1.50 (A1-25·d): leer la versión y abrir WhatsApp van
+    // protegidos — un fallo ahí era silencio total justo
+    // en la acción de enviar la evidencia.
+    try {
+      final versionInstalada = await VersionApp.leer();
+      final texto = 'Hola, la app Iron Body Gestión muestra los '
+          'clientes en cero:\n\n'
+          '• Versión: $versionInstalada\n'
+          '• Usuario: ${AuthService().username}\n'
+          '• Clientes que había: ${d.clientesPrevios}\n'
+          '• Última sincronización buena: '
+          '${textoUltimaSyncOk(d.ultimaSyncOk)}\n'
+          '• Pendientes por subir: ${d.opsPendientes}\n'
+          '• Fecha: ${isoHabana(ahoraHabana()).substring(0, 16)}\n';
+      final url = Uri.parse(
+          'https://wa.me/5358191577?text=${Uri.encodeComponent(texto)}');
+      final ok =
+          await launchUrl(url, mode: LaunchMode.externalApplication);
+      if (!mounted) return;
+      if (!ok) {
+        mostrarSnack(context, 'No se pudo abrir WhatsApp',
+            significado: SignificadoChip.error);
+      }
+    } catch (e) {
+      AppLog.error('sync', 'diag_reportar_whatsapp_fallo', d: '$e');
+      if (!mounted) return;
+      mostrarSnack(
+          context,
+          'No se pudo preparar el reporte: ${mensajeErrorAmable(e)}',
           significado: SignificadoChip.error);
     }
   }
@@ -289,7 +301,23 @@ class _TarjetaDiagnosticoEspejoState
       aceptar: 'Es correcto',
     );
     if (ok != true) return;
-    await LocalDb.instance.setMeta('clientes_previos_buenos', '0');
+    // 1.50 (A1-25·d): el setMeta va protegido — si falla,
+    // la alarma NO se apaga en pantalla (el _diag se
+    // limpia solo tras persistir) y el fallo se dice y se
+    // registra, no silencio justo en la acción de apagar
+    // la alarma.
+    try {
+      await LocalDb.instance.setMeta('clientes_previos_buenos', '0');
+    } catch (e) {
+      AppLog.error('sync', 'espejo_marcar_correcto_fallo', d: '$e');
+      if (!mounted) return;
+      mostrarSnack(
+          context,
+          'No se pudo guardar la confirmación: '
+          '${mensajeErrorAmable(e)}',
+          significado: SignificadoChip.error);
+      return;
+    }
     AppLog.info('sync', 'espejo_vacio_marcado_correcto',
         d: 'actor=${auth.userId ?? 'sin_uid'} '
             'previos=${_diag?.clientesPrevios ?? 0}');
