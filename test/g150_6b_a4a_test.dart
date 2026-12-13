@@ -14,6 +14,21 @@ void main() {
   final controlador =
       File('lib/actualizador_controlador.dart').readAsStringSync();
 
+  group('A4A-21 · descartar espera también al run Dart en curso',
+      () {
+    test('tras esperarParadaNativa, descartar espera _runActivo '
+        'con cota y sale sin borrar si no paró', () {
+      final i = controlador.indexOf('Future<void> descartar() async {');
+      final tramo = controlador.substring(i, i + 1900);
+      final iNat = tramo.indexOf('esperarParadaNativa()');
+      final iRun = tramo.indexOf('if (_runActivo != null) {');
+      expect(iRun, greaterThan(iNat));
+      expect(tramo, contains('if (_runActivo != null) return;'));
+      expect(tramo.indexOf('almacen.descartar();'),
+          greaterThan(iRun));
+    });
+  });
+
   group('A4A-20 · pausar/cancelar detienen la escalera de '
       'auto-reintento y su espera es monótona', () {
     test('pausar y cancelarDescarga ponen _detenerEscalera y la '

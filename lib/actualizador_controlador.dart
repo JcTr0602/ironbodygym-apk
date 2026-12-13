@@ -1651,6 +1651,21 @@ class ActualizadorControlador {
     cancelarDescarga();
     await cancelarAplicacion();
     if (!await _hibrido.esperarParadaNativa()) return;
+    // 1.50 (A4A-21): el descarte también ESPERA al run
+    // Dart en curso (con la misma cota de 8 s y la misma
+    // regla fail-closed que la vía nativa): sin esto, una
+    // pasada Dart tardía recreaba la carpeta tras el
+    // borrado (guardarEstado hace asegurar()) y el
+    // descarte dejaba un estado fantasma.
+    if (_runActivo != null) {
+      final relojRun = Stopwatch()..start();
+      while (_runActivo != null &&
+          relojRun.elapsed < const Duration(seconds: 8)) {
+        await Future<void>.delayed(
+            const Duration(milliseconds: 100));
+      }
+      if (_runActivo != null) return;
+    }
     final almacen = await _almacenDe(oferta);
     await almacen.descartar();
   }
