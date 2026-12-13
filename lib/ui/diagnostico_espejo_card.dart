@@ -63,7 +63,16 @@ class _TarjetaDiagnosticoEspejoState
     _evaluar();
   }
 
+  // 1.50 (A1-22·d): generación y bandera de evaluación —
+  // las evaluaciones solapadas (Reintentar durante la
+  // lectura) ya no gana la última en terminar, y el botón
+  // Reintentar se apaga mientras una corre.
+  int _genEvaluar = 0;
+  bool _evaluando = false;
+
   Future<void> _evaluar() async {
+    final gen = ++_genEvaluar;
+    _evaluando = true;
     // Yunque B (cierre de la oleada): la evaluación es un
     // diagnóstico en segundo plano lanzado sin esperar desde
     // initState — si la BD se cierra o se reinicia en mitad
@@ -74,7 +83,7 @@ class _TarjetaDiagnosticoEspejoState
     // tras el reinicio de la BD del siguiente test.
     try {
       final d = await evaluarEspejoVacio();
-      if (!mounted) return;
+      if (!mounted || gen != _genEvaluar) return;
       setState(() {
         _diag = d;
         _cargado = true;
@@ -84,11 +93,13 @@ class _TarjetaDiagnosticoEspejoState
       // (1.36 H-B4 136-909) antes el fallo era invisible:
       // la tarjeta simplemente no salía.
       AppLog.error('sync', 'diag_espejo_evaluar_fallo', d: '$e');
-      if (!mounted) return;
+      if (!mounted || gen != _genEvaluar) return;
       setState(() {
         _cargado = true;
         _falloEvaluar = true;
       });
+    } finally {
+      if (gen == _genEvaluar) _evaluando = false;
     }
   }
 
@@ -332,7 +343,9 @@ class _TarjetaDiagnosticoEspejoState
                 ),
               ),
               TextButton(
-                onPressed: _evaluar,
+                // A1-22·d: apagado mientras una evaluación
+                // corre — no se apilan lecturas del espejo.
+                onPressed: _evaluando ? null : _evaluar,
                 child: const Text('Reintentar'),
               ),
             ],

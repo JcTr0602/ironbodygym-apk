@@ -63,6 +63,18 @@ void main() {
     });
   });
 
+  group('A1-22·d · la evaluación del espejo lleva generación y '
+      'Reintentar se apaga en curso', () {
+    test('_evaluar captura generación y el botón honra '
+        '_evaluando', () {
+      final diag = File('lib/ui/diagnostico_espejo_card.dart')
+          .readAsStringSync();
+      expect(diag, contains('final gen = ++_genEvaluar;'));
+      expect(diag, contains('gen != _genEvaluar'));
+      expect(diag, contains('onPressed: _evaluando ? null : _evaluar,'));
+    });
+  });
+
   group('A1-22·c · el pull de incidencias puebla el espejo '
       'también con vRemota < vLocal', () {
     test('la rama de población del espejo es vRemota <= vLocal', () {
