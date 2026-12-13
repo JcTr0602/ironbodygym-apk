@@ -720,7 +720,13 @@ class BotonCobroRapidoFila extends StatelessWidget {
                 ]
               : null,
         ),
-        child: InkWell(
+        // 1.50 (B5b-18): Material transparente PROPIO sobre
+        // el degradado — sin él la onda del InkWell se
+        // pintaba bajo la decoración opaca del contenedor
+        // y el toque no se veía (el patrón de Tarjeta).
+        child: Material(
+          type: MaterialType.transparency,
+          child: InkWell(
           customBorder: const CircleBorder(),
           onTap: onPressed,
           child: Icon(Icons.payments_rounded,
@@ -730,6 +736,7 @@ class BotonCobroRapidoFila extends StatelessWidget {
                   ? AppColores.sobreMarca
                   : AppColores.deshabilitadoTextoDe(context),
               size: 22),
+          ),
         ),
       ),
     );
