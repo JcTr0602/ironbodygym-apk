@@ -15,6 +15,26 @@ void main() {
   final controlador =
       File('lib/actualizador_controlador.dart').readAsStringSync();
 
+  group('A4A-31 · la escritura se clasifica escritura y fallar() '
+      'no explota si persistir falla', () {
+    final descarga =
+        File('lib/actualizador_descarga.dart').readAsStringSync();
+    test('el bucle del cuerpo tiene on FileSystemException → '
+        'ClaseErrorDescarga.escritura', () {
+      expect(descarga, contains('} on FileSystemException catch (e) {'));
+      expect(descarga,
+          contains('errorFlujo = ClaseErrorDescarga.escritura;'));
+    });
+    test('fallar protege su persistir con try/catch y devuelve el '
+        'resultado con la clase', () {
+      final i = descarga.indexOf('Future<ResultadoDescarga> fallar(');
+      final tramo = descarga.substring(i, i + 1300);
+      expect(tramo, contains('final estadoFallido = est.copyWith('));
+      expect(tramo, contains('est = estadoFallido;'));
+      expect(tramo, contains('error: clase,'));
+    });
+  });
+
   group('A4A-28 · una fase terminal sin su archivo degrada a '
       'ofrecida', () {
     EstadoDescarga base(FaseDescarga fase) => EstadoDescarga(

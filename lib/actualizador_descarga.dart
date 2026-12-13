@@ -575,11 +575,22 @@ class DescargadorActualizacion {
 
     Future<ResultadoDescarga> fallar(
         ClaseErrorDescarga clase, String detalle) async {
-      est = await persistir(est.copyWith(
+      // 1.50 (A4A-31): el persistir del propio fallo va
+      // protegido — si la persistencia es lo que falla
+      // (el mismo disco lleno que causó el error de
+      // escritura), la pasada devolvía una EXCEPCIÓN en
+      // vez del resultado con su clase, y el error
+      // clasificado se perdía justo cuando más importa.
+      final estadoFallido = est.copyWith(
         fase: FaseDescarga.error,
         intentos: est.intentos + 1,
         ultimoError: '${clase.name}:$detalle',
-      ));
+      );
+      try {
+        est = await persistir(estadoFallido);
+      } catch (_) {
+        est = estadoFallido;
+      }
       return ResultadoDescarga(
           descargados: tramo.leerBytes(est),
           error: clase,
@@ -926,6 +937,14 @@ class DescargadorActualizacion {
     } on TimeoutException {
       errorFlujo = ClaseErrorDescarga.timeoutInactividad;
       detalleFlujo = 'sin_bytes';
+    } on FileSystemException catch (e) {
+      // 1.50 (A4A-31): un fallo de ESCRITURA (disco lleno,
+      // permiso) NO es sinConexion — su política de
+      // reintento (esperar red nueva) es inútil contra un
+      // disco lleno; la clase `escritura` ya existía en el
+      // enum sin que este catch la produjera jamás.
+      errorFlujo = ClaseErrorDescarga.escritura;
+      detalleFlujo = e.runtimeType.toString();
     } catch (e) {
       errorFlujo = ClaseErrorDescarga.sinConexion;
       detalleFlujo = e.runtimeType.toString();
