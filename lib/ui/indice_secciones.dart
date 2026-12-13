@@ -330,7 +330,12 @@ String? detalleVentaPlusIndice({
     sinVerificar ? 'Sin verificar' : estadoVivo;
 
 class IndiceSeccionesScreen extends StatefulWidget {
-  const IndiceSeccionesScreen({super.key});
+  /// 1.50 B8a-08: grupo al que bajar al abrir (la fila del
+  /// mapa de la puerta «Todas las secciones» abre el
+  /// índice EN su grupo, no en la cabecera de siempre).
+  final int? grupoInicial;
+
+  const IndiceSeccionesScreen({super.key, this.grupoInicial});
 
   @override
   State<IndiceSeccionesScreen> createState() =>
@@ -344,6 +349,33 @@ class _IndiceSeccionesScreenState
   /// (es la entrada del índice) y todos nacen desplegados
   /// — el pliegue es del lector, no un escondite.
   final Set<int> _plegados = {};
+
+  /// 1.50 B8a-07: el desplazamiento del índice y las
+  /// llaves por grupo de la fila de píldoras (el aporte
+  /// nuevo de la pieza: saltar a un grupo sin bajar a
+  /// mano; el pliegue del grupo 0 no se toca — es
+  /// DES-PR-07, decisión aprobada).
+  final ScrollController _scrollIndice = ScrollController();
+  final Map<int, GlobalKey> _clavesGrupo = {};
+
+  GlobalKey _claveGrupo(int gi) =>
+      _clavesGrupo.putIfAbsent(gi, () => GlobalKey());
+
+  /// Baja hasta el grupo [gi] (desplegándolo si estaba
+  /// plegado): lo usan las píldoras y el grupo inicial.
+  void _irAlGrupo(int gi) {
+    if (_plegados.contains(gi)) {
+      setState(() => _plegados.remove(gi));
+    }
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final ctx = _claveGrupo(gi).currentContext;
+      if (ctx != null) {
+        Scrollable.ensureVisible(ctx,
+            duration: const Duration(milliseconds: 300),
+            alignment: 0.05);
+      }
+    });
+  }
 
   // 1.40 (ADJ-SISG-08): estado vivo de la puerta «Venta
   // y métodos del App Plus», leído de los ajustes al
@@ -361,6 +393,15 @@ class _IndiceSeccionesScreenState
   void initState() {
     super.initState();
     _cargarEstadoVentaPlus();
+    // 1.50 B8a-08: abrir ya bajado en el grupo pedido.
+    final gi = widget.grupoInicial;
+    if (gi != null) _irAlGrupo(gi);
+  }
+
+  @override
+  void dispose() {
+    _scrollIndice.dispose();
+    super.dispose();
   }
 
   @override
@@ -426,18 +467,45 @@ class _IndiceSeccionesScreenState
       // estuvieran fuera de pantalla; ahora cada grupo
       // (cabecera + su tarjeta) se construye al entrar.
       body: ListView.builder(
+        controller: _scrollIndice,
         padding: const EdgeInsets.all(AppEspacio.lg),
         itemCount: grupos.length + 1,
         itemBuilder: (context, indice) {
           if (indice == 0) {
-            return const Text(
-              'Todo lo que puedes consultar del negocio, '
-              'en un solo lugar.',
-              style: AppTexto.secundario,
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  'Todo lo que puedes consultar del negocio, '
+                  'en un solo lugar.',
+                  style: AppTexto.secundario,
+                ),
+                // 1.50 B8a-07: la fila de píldoras de grupos
+                // — saltar a un grupo sin recorrer el índice
+                // entero a mano.
+                const SizedBox(height: AppEspacio.sm),
+                SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: Row(
+                    children: [
+                      for (var gi = 0; gi < grupos.length; gi++) ...[
+                        if (gi > 0) const SizedBox(width: AppEspacio.xs),
+                        ActionChip(
+                          label: Text(grupos[gi].titulo),
+                          onPressed: () => _irAlGrupo(gi),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+                const SizedBox(height: AppEspacio.sm),
+              ],
             );
           }
           final gi = indice - 1;
-          return Column(
+          return KeyedSubtree(
+            key: _claveGrupo(gi),
+            child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
             // La cabecera del grupo: en los grupos 2..n es
@@ -548,6 +616,7 @@ class _IndiceSeccionesScreenState
               ),
             const SizedBox(height: AppEspacio.sm),
             ],
+            ),
           );
         },
       ),
