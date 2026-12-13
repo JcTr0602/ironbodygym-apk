@@ -1119,15 +1119,25 @@ class _GuiaEditorScreenState extends State<GuiaEditorScreen> {
           _seccion('Regresión', [
             _campo(_regresion, 'Regresión (si queda vacía, se avisa)',
                 maxLines: 2),
-            if (_regresion.text.trim().isEmpty)
-              Text(
-                'Aviso: sin regresión, la ficha queda incompleta '
-                'para quien no pueda con la versión completa.',
-                // 1.23 (Delta Argón 6ª): naranja de la casa
-                // adaptativo en vez de Colors.orange.
-                style: AppTexto.metadato
-                    .copyWith(color: AppColores.textoNaranja(context)),
-              ),
+            // A10-27·j (SOL): el aviso depende del texto de
+            // _regresion leído en build, pero _campo no
+            // reconstruye al teclear: el aviso quedaba
+            // congelado (visible con texto, u oculto sin él)
+            // hasta que otra cosa repintara la pantalla. Se
+            // ata al propio controlador, sin rebuild global.
+            ValueListenableBuilder<TextEditingValue>(
+              valueListenable: _regresion,
+              builder: (_, v, __) => v.text.trim().isEmpty
+                  ? Text(
+                      'Aviso: sin regresión, la ficha queda incompleta '
+                      'para quien no pueda con la versión completa.',
+                      // 1.23 (Delta Argón 6ª): naranja de la casa
+                      // adaptativo en vez de Colors.orange.
+                      style: AppTexto.metadato.copyWith(
+                          color: AppColores.textoNaranja(context)),
+                    )
+                  : const SizedBox.shrink(),
+            ),
           ]),
           _seccion('Imagen (1 por ficha)', [
             if (_tieneImagen && _imagenLocal.isNotEmpty)
