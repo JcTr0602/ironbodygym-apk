@@ -3062,6 +3062,22 @@ class _ColaScreenState extends State<ColaScreen> {
   final Set<String> _opsDetalleAbierto = {};
   final Set<String> _opsCancelandoCola = {};
 
+  // A10-17·e (SOL): cadena de descarte — el registro de
+  // descartes de dinero (leer meta -> añadir -> guardar
+  // meta) y el cancelOp corrían sin serializar: dos
+  // cancelaciones de dinero a la vez se pisaban la lista
+  // (una entrada se perdía) y un cancelOp fallido dejaba
+  // el registro escrito sin descarte. La sección crítica
+  // va encadenada: cada descarte espera al anterior.
+  Future<void> _cadenaDescarte = Future<void>.value();
+
+  Future<T> _enSerieDescarte<T>(Future<T> Function() accion) {
+    final resultado = _cadenaDescarte.then((_) => accion());
+    _cadenaDescarte = resultado.then<void>((_) {},
+        onError: (_) {});
+    return resultado;
+  }
+
   Future<void> _cancelar(String uuid, String tipo) async {
     if (uuid.isEmpty || !_opsCancelandoCola.add(uuid)) return;
     try {
@@ -3173,60 +3189,91 @@ class _ColaScreenState extends State<ColaScreen> {
     // escritura dejaba el dinero descartado sin constancia
     // en ninguna parte. Si el registro no se puede
     // escribir, el descarte NO se hace.
-    if (esDinero) {
-      try {
-        num? importeDescarte;
+    // A10-17·e (SOL): registro + cancelOp forman UNA
+    // sección crítica serializada (_enSerieDescarte): dos
+    // descartes de dinero concurrentes ya no se pisan la
+    // lista del meta, y si cancelOp falla tras registrar,
+    // la entrada recién escrita se retira (mejor esfuerzo)
+    // para no dejar un descarte registrado que no ocurrió.
+    final descarte = await _enSerieDescarte<({String fase, bool borrada})>(
+        () async {
+      if (esDinero) {
         try {
-          final db = await LocalDb.instance.db;
-          final filas = await db.query('ops_queue',
-              columns: ['payload'],
-              where: 'op_uuid=?',
-              whereArgs: [uuid],
-              limit: 1);
-          if (filas.isNotEmpty) {
-            final payload =
-                jsonDecode('${filas.first['payload']}') as Map<String, dynamic>;
-            final crudo =
-                payload['monto'] ?? payload['neto'] ?? payload['total'];
-            if (crudo is num) importeDescarte = crudo;
+          num? importeDescarte;
+          try {
+            final db = await LocalDb.instance.db;
+            final filas = await db.query('ops_queue',
+                columns: ['payload'],
+                where: 'op_uuid=?',
+                whereArgs: [uuid],
+                limit: 1);
+            if (filas.isNotEmpty) {
+              final payload = jsonDecode('${filas.first['payload']}')
+                  as Map<String, dynamic>;
+              final crudo =
+                  payload['monto'] ?? payload['neto'] ?? payload['total'];
+              if (crudo is num) importeDescarte = crudo;
+            }
+          } catch (_) {}
+          final lista = descartesDineroDesdeMeta(
+              await LocalDb.instance.getMeta('descartes_dinero_cola'));
+          lista.add({
+            'uuid': uuid,
+            'tipo': tipo,
+            'etiqueta': _tipo(tipo),
+            'importe': importeDescarte,
+            'nota': notaDescarte ?? '',
+            'fecha': isoHabana(ahoraHabana()),
+          });
+          // F2F-17 (109-13): el registro tiene TOPE (50):
+          // sin él crecía sin fin en el meta del teléfono.
+          while (lista.length > 50) {
+            lista.removeAt(0);
           }
-        } catch (_) {}
-        final lista = descartesDineroDesdeMeta(
-            await LocalDb.instance.getMeta('descartes_dinero_cola'));
-        lista.add({
-          'uuid': uuid,
-          'tipo': tipo,
-          'etiqueta': _tipo(tipo),
-          'importe': importeDescarte,
-          'nota': notaDescarte ?? '',
-          'fecha': isoHabana(ahoraHabana()),
-        });
-        // F2F-17 (109-13): el registro tiene TOPE (50): sin
-        // él crecía sin fin en el meta del teléfono.
-        while (lista.length > 50) {
-          lista.removeAt(0);
+          await LocalDb.instance
+              .setMeta('descartes_dinero_cola', descartesDineroAMeta(lista));
+        } catch (e) {
+          AppLog.error('sync', 'descarte_dinero_registro_fallo', d: '$e');
+          return (fase: 'registro', borrada: false);
         }
-        await LocalDb.instance
-            .setMeta('descartes_dinero_cola', descartesDineroAMeta(lista));
-      } catch (e) {
-        AppLog.error('sync', 'descarte_dinero_registro_fallo', d: '$e');
-        if (mounted) {
-          mostrarSnack(
-              context,
-              'No se pudo registrar el descarte: la '
-              'operación no se canceló.',
-              significado: SignificadoChip.error);
-        }
-        return;
       }
+      // A10-14·e (SOL): el borrado también va capturado —
+      // si cancelOp lanza, el descarte NO se da por hecho.
+      try {
+        final b = await LocalDb.instance.cancelOp(uuid);
+        return (fase: 'ok', borrada: b);
+      } catch (e) {
+        AppLog.error('sync', 'cancelar_op_fallo', d: '$e');
+        if (esDinero) {
+          // Retirada de la entrada recién registrada: el
+          // descarte no ocurrió y el registro no debe
+          // decir que sí.
+          try {
+            final lista = descartesDineroDesdeMeta(await LocalDb.instance
+                .getMeta('descartes_dinero_cola'));
+            final i =
+                lista.lastIndexWhere((d) => '${d['uuid']}' == uuid);
+            if (i >= 0) {
+              lista.removeAt(i);
+              await LocalDb.instance.setMeta(
+                  'descartes_dinero_cola', descartesDineroAMeta(lista));
+            }
+          } catch (_) {}
+        }
+        return (fase: 'cancel', borrada: false);
+      }
+    });
+    if (descarte.fase == 'registro') {
+      if (mounted) {
+        mostrarSnack(
+            context,
+            'No se pudo registrar el descarte: la '
+            'operación no se canceló.',
+            significado: SignificadoChip.error);
+      }
+      return;
     }
-    // A10-14·e (SOL): el borrado también va capturado — si
-    // cancelOp lanza, el descarte NO se da por hecho.
-    bool borrada;
-    try {
-      borrada = await LocalDb.instance.cancelOp(uuid);
-    } catch (e) {
-      AppLog.error('sync', 'cancelar_op_fallo', d: '$e');
+    if (descarte.fase == 'cancel') {
       if (mounted) {
         mostrarSnack(
             context,
@@ -3235,6 +3282,7 @@ class _ColaScreenState extends State<ColaScreen> {
       }
       return;
     }
+    final borrada = descarte.borrada;
     // Yunque de cambios 1.31 (M3): el descarte deja rastro en
     // la bitácora (antes el DELETE era silencioso: ni tipo ni
     // uuid quedaban en ningún registro).
