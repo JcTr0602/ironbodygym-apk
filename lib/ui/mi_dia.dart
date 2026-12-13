@@ -66,6 +66,18 @@ String claveTurnoDiarioMiDia(Object? turnoCrudo) {
   return kClaveSinTurnoMiDia;
 }
 
+/// 1.50 A7c-03 (PURO): ¿la carga en curso merece el
+/// EstadoCargando a pantalla completa? SOLO la primera
+/// carga de la pantalla; en recargas posteriores el
+/// contenido se conserva con un aviso discreto de
+/// actualización (la lista queda viva con indicador
+/// superior al refrescar).
+bool estadoCargandoPantallaCompletaMiDia({
+  required bool cargando,
+  required bool primeraCargaHecha,
+}) =>
+    cargando && !primeraCargaHecha;
+
 class MiDiaScreen extends StatefulWidget {
   const MiDiaScreen({super.key});
 
@@ -76,6 +88,13 @@ class MiDiaScreen extends StatefulWidget {
 class _MiDiaScreenState extends State<MiDiaScreen>
     with WidgetsBindingObserver {
   bool _cargando = true;
+
+  /// 1.50 A7c-03: ya hubo una carga buena en esta pantalla
+  /// — desde entonces las recargas conservan el contenido
+  /// (con aviso discreto de actualización) en vez de
+  /// sustituirlo por el EstadoCargando a pantalla completa,
+  /// que perdía scroll y expansiones.
+  bool _primeraCargaHecha = false;
 
   // 1.50 (A7c-22): el día de La Habana con el que nació la
   // foto actual — si la app cruza la medianoche con el
@@ -343,6 +362,7 @@ class _MiDiaScreenState extends State<MiDiaScreen>
         _diariosPorTurno = diariosPorTurno;
         _turnosSinReporte = sinReporte;
         _cargando = false;
+        _primeraCargaHecha = true;
       });
     }
   }
@@ -386,6 +406,7 @@ class _MiDiaScreenState extends State<MiDiaScreen>
         setState(() {
           _falloCarga = true;
           _cargando = false;
+        _primeraCargaHecha = true;
         });
       }
     }
@@ -416,6 +437,7 @@ class _MiDiaScreenState extends State<MiDiaScreen>
         _diasMes = diasMes;
         _totalMes = totalMes;
         _cargando = false;
+        _primeraCargaHecha = true;
         _falloCarga = false;
       });
     }
@@ -447,6 +469,7 @@ class _MiDiaScreenState extends State<MiDiaScreen>
         setState(() {
           _falloCarga = true;
           _cargando = false;
+        _primeraCargaHecha = true;
         });
       }
     }
@@ -519,6 +542,7 @@ class _MiDiaScreenState extends State<MiDiaScreen>
         _totalPorTurnoDet = totales;
         _turnosCerrados = cerrados;
         _cargando = false;
+        _primeraCargaHecha = true;
         _falloCarga = falloCierres;
       });
     }
@@ -597,7 +621,9 @@ class _MiDiaScreenState extends State<MiDiaScreen>
           ),
         ],
       ),
-      body: _cargando
+      body: estadoCargandoPantallaCompletaMiDia(
+              cargando: _cargando,
+              primeraCargaHecha: _primeraCargaHecha)
           ? const EstadoCargando(texto: 'Cargando mi día…')
           : _falloCarga
               ? EstadoError(
@@ -612,6 +638,10 @@ class _MiDiaScreenState extends State<MiDiaScreen>
                 )
               : Column(
               children: [
+                // 1.50 A7c-03: recarga con contenido vivo —
+                // aviso discreto de actualización arriba.
+                if (_cargando)
+                  const LinearProgressIndicator(minHeight: 2),
                 // v1.3.3: selector Hoy / Mes.
                 // DES-PR-09 (aprobada por Jc 2026-11-21):
                 // en el detalle de día (modo 2) el selector
