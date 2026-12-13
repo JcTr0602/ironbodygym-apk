@@ -1194,6 +1194,13 @@ class _ServiciosScreenState extends State<ServiciosScreen> {
         return;
       }
     }
+    // 1.50 A8b-23: el precio cobrado se FIJA aquí, antes de
+    // registrar y de cualquier recarga — el recibo enseña el
+    // precio de LA VENTA, no el que _ajustes tenga después.
+    final precioUnitVenta = precioServicioMetodo(_ajustes, tipo, metodo);
+    // Declarada fuera: el posproceso (hoja de cierre) la usa
+    // tras el punto de no retorno.
+    late final List<String> opUuidsVenta;
     try {
       // 1.28 (M3-A3): una dosis con cantidad > 1 va por la vía
       // MÚLTIPLE (grupo). La simple lanzaba «La dosis se vende
@@ -1225,7 +1232,6 @@ class _ServiciosScreenState extends State<ServiciosScreen> {
               metodo == 'efectivo'
           ? responsableSel
           : null;
-      final List<String> opUuidsVenta;
       if (tipo != 'agua_suelta' && cantidad > 1) {
         opUuidsVenta = await registrarVentaMultipleServicio(
           pomoId: enteroToleranteServicio(pomoVenta!['id']),
@@ -1300,6 +1306,15 @@ class _ServiciosScreenState extends State<ServiciosScreen> {
           responsableEfectivoId: responsableForm,
         );
       }
+    } catch (e) {
+      _aviso(_limpio(e), error: true);
+      return;
+    }
+    // 1.50 A8b-23: punto de no retorno — la venta YA quedó
+    // encolada. Lo que sigue (recarga y hoja de cierre) va en
+    // su propio try: un fallo ahí NUNCA se anuncia como
+    // «venta fallida», que inducía a revender y duplicar.
+    try {
       // 1.35 (UI-02): la venta de servicio guardada se siente.
       Tacto.confirmacion();
       final cobradoEn = ahoraHabana();
@@ -1317,12 +1332,15 @@ class _ServiciosScreenState extends State<ServiciosScreen> {
         clienteNombre: (cliente?['nombre'] as String?),
         paraDuenoCasa: paraDuenoCasa,
         metodo: metodo,
-        precioUnit: precioServicioMetodo(_ajustes, tipo, metodo),
+        // 1.50 A8b-23: el precio fijado al vender, no el
+        // recalculado tras la recarga.
+        precioUnit: precioUnitVenta,
         opUuids: opUuidsVenta,
         cobradoEn: cobradoEn,
       );
     } catch (e) {
-      _aviso(_limpio(e), error: true);
+      AppLog.error('servicios', 'cierre_venta_fallo', d: '$e');
+      _aviso('Venta registrada; no se pudo mostrar el recibo.');
     }
   }
 
