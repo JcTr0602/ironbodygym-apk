@@ -3987,12 +3987,61 @@ class _ColaScreenState extends State<ColaScreen> {
                         overflow: TextOverflow.ellipsis,
                       ),
                     ],
+                    // 1.50 (B4c-08, MATIZADA): las acciones
+                    // van ETIQUETADAS bajo los metadatos —
+                    // fuera los IconButton de 20 px sin
+                    // etiqueta visible al final de la fila.
+                    if (!g.algunaSubiendo) ...[
+                      const SizedBox(height: 4),
+                      Wrap(
+                        spacing: AppEspacio.sm,
+                        children: [
+                          TextButton.icon(
+                            key: ValueKey('foto-grupo-reintentar-${g.opUuid}'),
+                            icon: const Icon(Icons.refresh_rounded, size: 18),
+                            label: Text((soloEsperaLaOriginal ||
+                                    subidaConOriginalEnEspera)
+                                ? 'Subir ahora'
+                                : 'Reintentar'),
+                            onPressed: () => _reintentarFotoGrupo(g),
+                          ),
+                          TextButton.icon(
+                            icon: const Icon(Icons.close_rounded, size: 18),
+                            label: const Text('Descartar'),
+                            onPressed: () => _cancelarFotoGrupo(g),
+                          ),
+                          if (g.variantes.length > 1)
+                            TextButton.icon(
+                              icon: Icon(expandida
+                                  ? Icons.expand_less_rounded
+                                  : Icons.expand_more_rounded,
+                                  size: 18),
+                              label: Text(expandida
+                                  ? 'Ocultar versiones'
+                                  : 'Ver versiones'),
+                              onPressed: () => setState(() {
+                                if (expandida) {
+                                  _fotosGruposExpandidos.remove(g.opUuid);
+                                } else {
+                                  _fotosGruposExpandidos.add(g.opUuid);
+                                }
+                              }),
+                            ),
+                        ],
+                      ),
+                    ],
                   ],
                 ),
               ),
               // 1.24 Bloque 4 (H-01): mientras alguna variante
               // está 'subiendo', el worker la tiene tomada:
               // sin botones de acción, solo el indicador.
+              // 1.50 (B4c-08): al final de la fila solo
+              // queda el indicador de subida en curso; las
+              // acciones etiquetadas viven bajo los
+              // metadatos y el chevron solo existe con más
+              // de una variante (va en esa misma fila de
+              // acciones).
               if (g.algunaSubiendo)
                 const Padding(
                   padding: EdgeInsets.all(12),
@@ -4001,36 +4050,7 @@ class _ColaScreenState extends State<ColaScreen> {
                     height: 20,
                     child: CircularProgressIndicator(strokeWidth: 2),
                   ),
-                )
-              else ...[
-                IconButton(
-                  icon: const Icon(Icons.refresh_rounded, size: 20),
-                  tooltip: (soloEsperaLaOriginal || subidaConOriginalEnEspera)
-                      ? 'Subir ahora'
-                      : 'Reintentar',
-                  onPressed: () => _reintentarFotoGrupo(g),
                 ),
-                IconButton(
-                  icon: const Icon(Icons.close_rounded, size: 20),
-                  tooltip: 'Descartar',
-                  onPressed: () => _cancelarFotoGrupo(g),
-                ),
-              ],
-              IconButton(
-                icon: Icon(
-                    expandida
-                        ? Icons.expand_less_rounded
-                        : Icons.expand_more_rounded,
-                    size: 20),
-                tooltip: expandida ? 'Ocultar versiones' : 'Ver versiones',
-                onPressed: () => setState(() {
-                  if (expandida) {
-                    _fotosGruposExpandidos.remove(g.opUuid);
-                  } else {
-                    _fotosGruposExpandidos.add(g.opUuid);
-                  }
-                }),
-              ),
             ],
           ),
           if (expandida)
