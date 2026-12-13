@@ -3364,12 +3364,17 @@ class _ActividadScreenState extends State<ActividadScreen>
                           color: AppColores.textoSecundario(context))),
                   // F2F-04 (103-02): cargando o sin cobros en
                   // el filtro, esto no es «0 CUP».
+                  // 1.50 (B4d-12): el verde es solo para
+                  // DINERO REAL — «Cargando…» y «Sin cobros»
+                  // van en neutro, no en éxito.
                   Text(
                       totalTxt.isEmpty
                           ? (_cargando ? 'Cargando…' : 'Sin cobros')
                           : totalTxt,
-                      style: AppTexto.cifraFila
-                          .copyWith(color: AppColores.exito)),
+                      style: AppTexto.cifraFila.copyWith(
+                          color: totalTxt.isEmpty
+                              ? AppColores.textoSecundario(context)
+                              : AppColores.exito)),
                 ],
               ),
               const SizedBox(width: 2),
@@ -3610,10 +3615,15 @@ class _ActividadScreenState extends State<ActividadScreen>
         const SizedBox(height: 4),
         Text(
           // F2F-04 (103-02): el Resumen tampoco inventa «0 CUP».
+          // 1.50 (B4d-12): «Sin cobros» en neutro — el verde
+          // es solo para dinero real, también aquí.
           'Total cobrado: '
           '${montoTxtActividad(totalCup, usd).isEmpty ? 'Sin cobros' : montoTxtActividad(totalCup, usd)}',
-          style: AppTexto.subtitulo
-              .copyWith(fontWeight: FontWeight.bold, color: AppColores.exito),
+          style: AppTexto.subtitulo.copyWith(
+              fontWeight: FontWeight.bold,
+              color: montoTxtActividad(totalCup, usd).isEmpty
+                  ? AppColores.textoSecundario(context)
+                  : AppColores.exito),
         ),
         if (comp != null) ...[
           const SizedBox(height: 2),
@@ -4202,11 +4212,11 @@ class _ActividadScreenState extends State<ActividadScreen>
     final norm = sinTildes(texto.toLowerCase());
     final spans = <TextSpan>[];
     var ini = 0;
-    // Color según tema: amarillo tenue (claro), naranja tenue (oscuro).
+    // 1.50 (B4d-12): resaltado MENTA en ambos temas (fuera
+    // el naranja 0,35 en oscuro y el amarillo 0,7 en claro).
     final esOscuro = Theme.of(context).brightness == Brightness.dark;
-    final fondo = esOscuro
-        ? AppColores.naranja.withValues(alpha: 0.35)
-        : AppColores.resaltadoBusqueda.withValues(alpha: 0.7);
+    final fondo = AppColores.esmeralda
+        .withValues(alpha: esOscuro ? 0.35 : 0.30);
     // 1.50 (B4d-02): resaltado MULTI-TOKEN — se enciende la
     // primera aparición de cualquiera de las palabras de la
     // consulta, una tras otra.
