@@ -638,12 +638,25 @@ class _CentroSyncScreenState extends State<CentroSyncScreen> {
                   // (1.36 H-B4 136-896) «Sincronizar ahora»
                   // junto al veredicto, no al final.
                   const SizedBox(height: 12),
-                  BotonPrimario(
-                    texto:
-                        _sincronizando ? 'Sincronizando…' : 'Sincronizar ahora',
-                    icono: Icons.sync_rounded,
-                    onPressed: _sincronizando ? null : _sincronizarAhora,
-                  ),
+                  // 1.50 (B7-10): sin conexión el botón se
+                  // apaga Y dice lo mismo que la tarjeta en
+                  // vivo («Sin conexión»), no solo se apaga.
+                  Builder(builder: (context) {
+                    final enLinea =
+                        SyncEngine.instance.currentStatus.enLinea;
+                    final sinConexion = enLinea == false;
+                    return BotonPrimario(
+                      texto: _sincronizando
+                          ? 'Sincronizando…'
+                          : sinConexion
+                              ? 'Sin conexión'
+                              : 'Sincronizar ahora',
+                      icono: Icons.sync_rounded,
+                      onPressed: (_sincronizando || sinConexion)
+                          ? null
+                          : _sincronizarAhora,
+                    );
+                  }),
                   if (_lecturasFallidas > 0 || _avisos.isNotEmpty) ...[
                     const SizedBox(height: 16),
                     _seccionNecesitaAtencion(),
