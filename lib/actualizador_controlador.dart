@@ -1620,10 +1620,13 @@ class ActualizadorControlador {
     // y una aplicación de parche en curso, no solo la
     // vía nativa — borrar bajo una pasada Dart viva
     // resucitaba la carpeta igual que con el servicio.
+    // 1.50 (A4A-16): cancelarDescarga() YA ordena la
+    // cancelación nativa (y la del motor): la segunda
+    // orden literal de cancelar lo nativo que vivía
+    // aquí era una doble cancelación sobre la misma
+    // pasada.
     cancelarDescarga();
     await cancelarAplicacion();
-    unawaited(
-        ActualizadorNativo.instancia.descargaNativaCancelar());
     if (!await _hibrido.esperarParadaNativa()) return;
     final almacen = await _almacenDe(oferta);
     await almacen.descartar();
