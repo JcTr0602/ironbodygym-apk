@@ -460,7 +460,11 @@ class _SyncTaskHandler extends TaskHandler {
   /// C-6: ticks seguidos en que push() no corrió por falta de
   /// sesión. Al llegar al mismo límite del cortacircuitos, el
   /// servicio se detiene: sin sesión no hay cura esperando.
-  int _ticksSinSesion = 0;
+  /// 1.50 (A3d-11): el tope cubre AHORA cualquier motivo de
+  /// no-corrió (también el candado ajeno persistente): un
+  /// motivo que no se cura esperando no puede dejar el
+  /// servicio despertando cada 5 s para siempre.
+  int _ticksSinCorrer = 0;
 
   @override
   Future<void> onStart(DateTime timestamp, TaskStarter starter) async {
@@ -560,17 +564,16 @@ class _SyncTaskHandler extends TaskHandler {
         // cortacircuitos seguidos sin sesión, se detiene; el
         // próximo arranque en primer plano lo relanza si hay
         // sesión y trabajo.
-        if (res.motivoNoCorrio == SyncMotivoNoCorrio.sinSesion) {
-          _ticksSinSesion++;
-          if (_ticksSinSesion >= _maxTicksSinProgreso) {
-            await _pararServicioFgs(); // A3d-16
-          }
-        } else {
-          _ticksSinSesion = 0;
+        // A3d-11: cualquier motivo cuenta para el tope —
+        // sinSesion (C-6) y también candado ajeno o
+        // mantenimiento persistentes.
+        _ticksSinCorrer++;
+        if (_ticksSinCorrer >= _maxTicksSinProgreso) {
+          await _pararServicioFgs(); // A3d-16
         }
         return;
       }
-      _ticksSinSesion = 0;
+      _ticksSinCorrer = 0;
       // A3d-01: los cuatro conteos posteriores, en paralelo.
       final fReclamablesDespues =
           FotosColaService.instance.contarPendientesReclamables();
