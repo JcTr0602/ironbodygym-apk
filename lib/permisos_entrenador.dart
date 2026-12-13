@@ -135,8 +135,7 @@ class PermisosEntrenador {
     // lectura de prefs ni la RPC.
     final enCurso = _cargaEnCurso;
     if (enCurso != null) return enCurso;
-    final gen = _genCarga;
-    final f = _cargarReal(gen);
+    final f = _cargarReal();
     _cargaEnCurso = f;
     f.whenComplete(() {
       if (identical(_cargaEnCurso, f)) _cargaEnCurso = null;
@@ -144,11 +143,8 @@ class PermisosEntrenador {
     return f;
   }
 
-  Future<bool> _cargarReal(int gen) async {
+  Future<bool> _cargarReal() async {
     final prefs = await SharedPreferences.getInstance();
-    // A10-23·a: si limpiar() ganó la carrera durante la
-    // espera, este vuelo es de la vida anterior: no aplica.
-    if (gen != _genCarga) return false;
 
     // Argón Acceso #1: si cambió el usuario desde la última
     // carga, la foto anterior se descarta ANTES de leer nada.
@@ -157,6 +153,14 @@ class PermisosEntrenador {
       limpiar();
       _ultimoUsername = usuarioActual;
     }
+    // A10-23·a (corrección): la generación del vuelo se
+    // captura AQUÍ, tras la limpieza por cambio de usuario
+    // y ya con prefs en la mano — capturarla en cargar()
+    // dejaba que el limpiar() del evento inicial de
+    // sesión (sin sesión al arrancar) abortara la primera
+    // carga antes de leer la caché. Desde aquí, un
+    // limpiar() con la RPC en vuelo SÍ invalida el vuelo.
+    final gen = _genCarga;
     _cargaIntentada = true;
 
     // Migración única de las claves globales: se DESCARTAN, no
