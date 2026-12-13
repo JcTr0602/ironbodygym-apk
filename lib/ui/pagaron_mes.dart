@@ -433,9 +433,20 @@ class _PagaronMesScreenState extends State<PagaronMesScreen> {
                               titulo: _esMesActual
                                   ? 'Nadie ha pagado este mes'
                                   : 'Nadie pagó ese mes',
+                              // 1.50 (B4b-11): el vacío
+                              // anuncia las salidas que SÍ
+                              // existen — el mes pasado ya
+                              // no queda mudo (subtítulo
+                              // null) y el actual nombra el
+                              // gesto de bajar y el ⟳.
                               subtitulo: _esMesActual
-                                  ? 'Los clientes que paguen aparecerán aquí'
-                                  : null),
+                                  ? 'Los clientes que paguen aparecerán aquí. '
+                                      'Puedes bajar la lista para actualizar '
+                                      'o tocar el botón de actualizar de '
+                                      'arriba.'
+                                  : 'Ese mes no registró pagos en esta '
+                                      'lista. Puedes bajar la lista para '
+                                      'actualizarla.'),
                         ]),
                       )
                     : _visibles.isEmpty
