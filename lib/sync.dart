@@ -8244,8 +8244,20 @@ class SyncEngine {
             r.statusCode == 204 ||
             r.statusCode == 409) {
           // 409 = ya encolada (idempotente)
-          for (final op in lote) {
-            await _db.markOp(op['op_uuid'] as String, 'enviada');
+          // 1.50 (A1-12·b): el marcado 'enviada' va en su
+          // PROPIO try: un fallo LOCAL (disco/BD) tras un
+          // POST ya aceptado NO puede caer en el catch del
+          // lote, que bumpeaba TODO el lote quemando
+          // intentos y revirtiendo ops que el servidor sí
+          // aceptó. Sin marca, la op queda como estaba y el
+          // Paso 1 del próximo ciclo la confirma contra el
+          // servidor (el POST es idempotente por op_uuid).
+          try {
+            for (final op in lote) {
+              await _db.markOp(op['op_uuid'] as String, 'enviada');
+            }
+          } catch (e) {
+            AppLog.error('sync', 'mark_enviada_lote_fallo', d: '$e');
           }
           loteOk = true;
           algunEnvioAceptado = true;
@@ -8729,7 +8741,17 @@ class SyncEngine {
             r.statusCode == 201 ||
             r.statusCode == 204 ||
             r.statusCode == 409) {
-          await _db.markOp(uuid, 'enviada');
+          // 1.50 (A1-12·b): ídem en el una-por-una — el
+          // markOp tras el POST aceptado va protegido: si
+          // el marcado local falla, el catch de fuera NO
+          // bumpea una op que el servidor ya aceptó; la
+          // confirmación del próximo ciclo la resuelve.
+          try {
+            await _db.markOp(uuid, 'enviada');
+          } catch (e) {
+            AppLog.error('sync', 'mark_enviada_fallo',
+                d: '$uuid: $e');
+          }
           aceptadas++;
         } else if (r.statusCode == 429 ||
             r.statusCode == 408 ||

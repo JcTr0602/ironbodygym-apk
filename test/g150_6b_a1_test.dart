@@ -21,6 +21,22 @@ void main() {
     return fuente.substring(i, i + largo);
   }
 
+  group('A1-12·b · un fallo local al marcar enviada no bumpea lo '
+      'que el servidor ya aceptó', () {
+    test('el lote protege su bucle markOp con try propio y log', () {
+      expect(sync, contains("'mark_enviada_lote_fallo'"));
+      final i = sync.indexOf("'mark_enviada_lote_fallo'");
+      final tramo = sync.substring(i - 700, i);
+      expect(tramo, contains('try {'));
+      expect(tramo, contains("markOp(op['op_uuid'] as String, 'enviada')"));
+    });
+    test('el una-por-una protege su markOp con try propio y log', () {
+      expect(sync, contains("'mark_enviada_fallo'"));
+      final c = cuerpo('Future<int> _uploadUnaPorUna(', 10500);
+      expect(c, contains("'mark_enviada_fallo'"));
+    });
+  });
+
   group('A1-11·b · la rama 4xx directa revierte el candado del '
       'regalo de cumpleaños', () {
     test('_uploadUnaPorUna llama revertirMetaRegaloCumpleDeOp en su '
