@@ -125,6 +125,9 @@ class _SeccionActividadAppClientesState
   DateTime? _descargadoEn;
   bool _desdeCache = false;
   bool _sinConexion = false;
+  // 1.50 (A3b-30): filas omitidas por ilegibles en la
+  // última consulta viva — señal visible, no silencio.
+  int _omitidas = 0;
 
   /// 1.36 H-B1 (136-319): el servidor RESPONDIÓ y rechazó
   /// (PostgrestException) no es «sin conexión»: la banda
@@ -266,6 +269,7 @@ class _SeccionActividadAppClientesState
       // mano.
       setState(() {
         _filas = filas;
+        _omitidas = _servicio.ultimasOmitidas;
         _descargadoEn = ahora;
         _desdeCache = false;
         _sinConexion = false;
@@ -459,6 +463,14 @@ class _SeccionActividadAppClientesState
                 acciones: [
                   _botonReintentar(_reintentarConsulta),
                 ],
+              )
+            else if (_omitidas > 0)
+              AvisoEstado(
+                tipo: TipoAviso.aviso,
+                texto: '$_omitidas '
+                    '${_omitidas == 1 ? 'fila llegó' : 'filas llegaron'} '
+                    'ilegibles y se omitieron: esta actividad '
+                    'puede estar incompleta.',
               )
             else if (_consultando && _filas.isEmpty)
               const SkeletonLista(items: 2)

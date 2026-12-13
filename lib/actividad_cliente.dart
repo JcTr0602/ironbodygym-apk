@@ -67,12 +67,25 @@ class ActividadCliente {
     return ActividadCliente(
       fuente: '${f['fuente'] ?? ''}',
       idOrigen: (f['id_origen'] as num?)?.toInt() ?? 0,
-      actor: f['actor'] as String?,
+      // 1.50 (A3b-30): actor tolerante — un actor no textual
+      // ya no revienta la fila entera con un cast.
+      actor: f['actor'] == null ? null : '${f['actor']}',
       accion: '${f['accion'] ?? ''}',
       detalle: det,
       creadoEn:
           parseFecha('${f['creado_en'] ?? ''}') ?? DateTime.utc(1970),
     );
+  }
+
+  /// 1.50 (A3b-30): versión ESTRICTA de [desdeRpc] para la
+  /// respuesta viva de la RPC: devuelve null si la fila es
+  /// ILEGIBLE (su instante no se puede leer), en vez de
+  /// fabricar un `DateTime.utc(1970)` que presentaría una
+  /// auditoría parcial como válida. El llamador cuenta las
+  /// omitidas y la pantalla lo señala.
+  static ActividadCliente? desdeRpcSegura(Map<String, dynamic> f) {
+    if (parseFecha('${f['creado_en'] ?? ''}') == null) return null;
+    return ActividadCliente.desdeRpc(f);
   }
 
   Map<String, dynamic> aJson() => {
@@ -251,7 +264,14 @@ class ActividadClienteService {
   /// La llamada real a la RPC (timeout de 12 s, el de la
   /// casa). Lanza si la red o el servidor fallan: quien
   /// llama decide la honestidad (caché fechada o vacío).
+  /// 1.50 (A3b-30): filas omitidas por ilegibles en la
+  /// ÚLTIMA consulta viva (no-Map o sin instante legible).
+  /// La pantalla lo enseña: una auditoría parcial no se
+  /// presenta como completa.
+  int ultimasOmitidas = 0;
+
   Future<List<ActividadCliente>> _rpcReal(ActividadClienteParams p) async {
+    ultimasOmitidas = 0;
     final params = <String, dynamic>{
       'p_cliente_id': p.clienteId,
       'p_limite': p.limite,
@@ -283,10 +303,17 @@ class ActividadClienteService {
           'admin_actividad_cliente: respuesta no es una lista');
     }
     for (final f in res) {
-      if (f is Map) {
-        filas.add(ActividadCliente.desdeRpc(
-            Map<String, dynamic>.from(f)));
+      if (f is! Map) {
+        ultimasOmitidas++;
+        continue;
       }
+      final a = ActividadCliente.desdeRpcSegura(
+          Map<String, dynamic>.from(f));
+      if (a == null) {
+        ultimasOmitidas++;
+        continue;
+      }
+      filas.add(a);
     }
     return filas;
   }
