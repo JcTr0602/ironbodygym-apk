@@ -8140,6 +8140,27 @@ class SyncEngine {
         const motivoCorrupto = 'El contenido de esta operación '
             'está dañado en el teléfono (no se pudo leer). '
             'Revisión manual.';
+        // 1.50 (A1-10·b): la muerte por payload corrupto en
+        // ESTA vía (la viva: la prevalidación corre antes de
+        // lotear) también limpia los efectos locales ANTES
+        // del marcado terminal, con el patrón DIN-B-03 —
+        // antes solo marcaba y resolvía la incidencia, y el
+        // optimismo/entrega/suplemento de la op quedaba
+        // pintado (la limpieza gemela vive en la rama
+        // «corrupto» del una-por-una, inalcanzable desde el
+        // flujo real porque el lote ya llega saneado). Si la
+        // limpieza falla, la op NO se marca: queda viva y
+        // reintentable, y el fallo va a bitácora.
+        try {
+          await _limpiarSiMuereEnRevision(op);
+        } catch (e) {
+          AppLog.error('sync', 'prevalidacion_limpieza_fallo',
+              d: '${op['op_uuid']}: $e');
+          // No entra en porEnviarSanos (su payload no se
+          // puede lotear) ni se marca: queda 'pendiente' en
+          // la cola y el próximo ciclo reintenta la limpieza.
+          continue;
+        }
         await _db.markOp(op['op_uuid'] as String, 'necesita_revision',
             error: motivoCorrupto);
         // 1.48 (F1C-16): la muerte local por payload corrupto

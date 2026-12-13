@@ -21,6 +21,23 @@ void main() {
     return fuente.substring(i, i + largo);
   }
 
+  group('A1-10·b · la prevalidación limpia los efectos antes de '
+      'marcar la op corrupta', () {
+    test('_limpiarSiMuereEnRevision corre antes del markOp '
+        'necesita_revision de la prevalidación', () {
+      final i = sync.indexOf('final porEnviarSanos');
+      expect(i, isNonNegative);
+      final tramo = sync.substring(i, i + 2600);
+      final iLimpieza = tramo.indexOf('await _limpiarSiMuereEnRevision(op);');
+      final iMark = tramo.indexOf("markOp(op['op_uuid'] as String, "
+          "'necesita_revision'");
+      expect(iLimpieza, isNonNegative);
+      expect(iMark, greaterThan(iLimpieza),
+          reason: 'la limpieza va ANTES del marcado terminal');
+      expect(tramo, contains("'prevalidacion_limpieza_fallo'"));
+    });
+  });
+
   group('A1-05·c · el suplemento no repite el PUT simple ya fallido', () {
     test('subirFotoSuplemento no llama a _subirFotoSimple: el PUT ya '
         'corrió dentro de subirFotoCola', () {
