@@ -41,7 +41,12 @@ class TipoPago {
         // o por SQL) y el cast duro `as num?` lanzaba
         // TypeError en vez de degradar a 0.
         monto: montoAjusteTolerante(j['monto']) ?? 0,
-        dias: montoAjusteTolerante(j['dias'])?.toInt() ?? 30,
+        // 1.50 (A3c-18): días ≤0 caen a 30 como el nulo — un
+        // 0/negativo del blob (editable desde bot/SQL) pasaba
+        // al tipo y corrompía los vencimientos. El monto 0 es
+        // válido (tipo gratuito); el negativo queda en el
+        // tipo y lo RECHAZA el filtro de getTiposPago.
+        dias: _diasTipoPago(j['dias']),
         // F1F-28: los flags se leen con la tolerancia de la
         // casa (el blob se edita desde bot/SQL): un activo
         // 0/'0'/'false' es INACTIVO y un solo_menores
@@ -49,6 +54,13 @@ class TipoPago {
         activo: !flagAjusteFalso(j['activo']),
         soloMenores: flagAjusteVerdadero(j['solo_menores']),
       );
+}
+
+/// 1.50 (A3c-18): días de un tipo de pago leídos del blob:
+/// nulo, ilegible o ≤0 → 30 (el mensual por defecto).
+int _diasTipoPago(dynamic v) {
+  final d = montoAjusteTolerante(v)?.toInt();
+  return (d == null || d <= 0) ? 30 : d;
 }
 
 /// Tipo inicial del diálogo de pago.
@@ -378,7 +390,7 @@ Future<List<TipoPago>> getTiposPago(
   // lista (p. ej. el semanal de 600) en vez de a su tarifa. Se
   // considera «visible» un menores activo, con nombre y monto.
   final hayMenoresVisible = tipos.any((t) =>
-      t.id == 'menores' && t.activo && t.nombre.isNotEmpty && t.monto > 0);
+      t.id == 'menores' && t.activo && t.nombre.isNotEmpty && t.monto >= 0);
   if (paraMenor && !hayMenoresVisible) {
     // El menores no visible sale: el sintético ocupa su lugar.
     tipos.removeWhere((t) => t.id == 'menores');
@@ -409,7 +421,7 @@ Future<List<TipoPago>> getTiposPago(
     // el mismo tipo inválido se avisa una vez; si su monto
     // o nombre cambian, la clave cambia y se vuelve a avisar.
     if (t.id.isNotEmpty &&
-        (t.nombre.isEmpty || t.monto <= 0) &&
+        (t.nombre.isEmpty || t.monto < 0) &&
         _tipoPagoInvalidoAvisados
             .add('${t.id}|${t.monto}|${t.nombre}')) {
       AppLog.aviso('ui', 'tipo_pago_precio_no_valido',
@@ -420,7 +432,9 @@ Future<List<TipoPago>> getTiposPago(
     for (final t in tipos)
       if (t.id.isNotEmpty &&
           t.nombre.isNotEmpty &&
-          t.monto > 0 &&
+          // A3c-18: monto 0 = tipo gratuito (permitido); el
+          // negativo se rechaza aquí.
+          t.monto >= 0 &&
           (!soloActivos || t.activo) &&
           // menores: sin 'mensual' normal (ya tienen 'menores');
           // adultos: sin tipos solo_menores — y F1F-28:

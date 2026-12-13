@@ -1866,8 +1866,10 @@ class _AdminScreenState extends State<AdminScreen> {
       mostrarSnack(context, 'El nombre del tipo no puede estar vacío.', significado: SignificadoChip.alerta);
       return;
     }
-    if (monto == null || !monto.isFinite || monto <= 0) {
-      mostrarSnack(context, 'El monto debe ser un número mayor que cero.', significado: SignificadoChip.alerta);
+    if (monto == null || !monto.isFinite || monto < 0) {
+      // 1.50 (A3c-18): el monto 0 es un tipo gratuito
+      // válido; solo el negativo se rechaza.
+      mostrarSnack(context, 'El monto no puede ser negativo (0 = tipo gratuito).', significado: SignificadoChip.alerta);
       return;
     }
     // A10-24·f: los días reciben la MISMA regla que en
@@ -1938,8 +1940,10 @@ class _AdminScreenState extends State<AdminScreen> {
       mostrarSnack(context, 'El nombre del tipo no puede estar vacío.', significado: SignificadoChip.alerta);
       return;
     }
-    if (monto == null || !monto.isFinite || monto <= 0) {
-      mostrarSnack(context, 'El monto debe ser un número mayor que cero.', significado: SignificadoChip.alerta);
+    if (monto == null || !monto.isFinite || monto < 0) {
+      // 1.50 (A3c-18): el monto 0 es un tipo gratuito
+      // válido; solo el negativo se rechaza.
+      mostrarSnack(context, 'El monto no puede ser negativo (0 = tipo gratuito).', significado: SignificadoChip.alerta);
       return;
     }
     if (dias <= 0) {
