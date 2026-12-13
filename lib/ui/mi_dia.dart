@@ -45,6 +45,27 @@ Set<String> turnosCerradosDelDetalle(
   return cerrados;
 }
 
+/// 1.50 A7c-16 (PURO): la clave de turno de una fila de
+/// diarios del detalle de Mi Día. Solo mañana/tarde/noche
+/// (normalizados: trim, minúsculas, «manana»→«mañana») son
+/// turnos; TODO lo demás —ausente, vacío o un valor
+/// legado/errata— va a la bolsa temporal «sin_turno», que
+/// solo se pinta cuando existen esos importes. Antes todo
+/// lo no-tarde/noche se atribuía a «mañana» en silencio e
+/// inflaba ese turno, mientras turnosCerradosDelDetalle
+/// IGNORA los desconocidos: dos criterios para el mismo
+/// dato.
+const kClaveSinTurnoMiDia = 'sin_turno';
+
+String claveTurnoDiarioMiDia(Object? turnoCrudo) {
+  final t = '${turnoCrudo ?? ''}'
+      .trim()
+      .toLowerCase()
+      .replaceAll('manana', 'mañana');
+  if (t == 'mañana' || t == 'tarde' || t == 'noche') return t;
+  return kClaveSinTurnoMiDia;
+}
+
 class MiDiaScreen extends StatefulWidget {
   const MiDiaScreen({super.key});
 
@@ -450,10 +471,19 @@ class _MiDiaScreenState extends State<MiDiaScreen>
     };
     final totales = <String, double>{'mañana': 0, 'tarde': 0, 'noche': 0};
     for (final d in datos) {
-      final t = '${d['turno'] ?? 'mañana'}'
-          .toLowerCase()
-          .replaceAll('manana', 'mañana');
-      final key = t == 'tarde' ? 'tarde' : t == 'noche' ? 'noche' : 'mañana';
+      // 1.50 A7c-16: bolsa «Sin turno» para lo desconocido
+      // (con registro interno del valor recibido), en vez
+      // de inflar «mañana».
+      final key = claveTurnoDiarioMiDia(d['turno']);
+      if (key == kClaveSinTurnoMiDia) {
+        final crudo = '${d['turno'] ?? ''}'.trim();
+        if (crudo.isNotEmpty) {
+          AppLog.aviso('ui', 'midia_turno_desconocido',
+              d: 'turno="$crudo" total=${d['total']}');
+        }
+        porTurno.putIfAbsent(key, () => []);
+        totales.putIfAbsent(key, () => 0);
+      }
       porTurno[key]!.add(d);
       totales[key] = totales[key]! +
           ((d['total'] as num?)?.toDouble() ?? 0);
@@ -799,7 +829,13 @@ class _MiDiaScreenState extends State<MiDiaScreen>
                 _turnosCerrados.contains(t)))
           t,
     ];
-    const nombres = {'mañana': 'Mañana', 'tarde': 'Tarde', 'noche': 'Noche'};
+    const nombres = {
+      'mañana': 'Mañana',
+      'tarde': 'Tarde',
+      'noche': 'Noche',
+      // 1.50 A7c-16: la bolsa temporal de lo desconocido.
+      kClaveSinTurnoMiDia: 'Sin turno',
+    };
     return RefrescoIron(
       onRefresh: () =>
           _refrescarMiDia(() => _cargarDiaDetalle(_diaDetalle!)),
