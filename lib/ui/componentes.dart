@@ -331,8 +331,10 @@ class TarjetaAccionesCliente extends StatelessWidget {
         width: 38,
         height: 38,
         decoration: BoxDecoration(
-          color: color.withValues(alpha: AppOpacidad.tinteSuave),
-          borderRadius: BorderRadius.circular(AppRadio.sm),
+          // 1.50 (B5b-09): radio y tinte de la receta
+          // única de pastilla (antes sm y tinteSuave).
+          color: color.withValues(alpha: AppOpacidad.tinte),
+          borderRadius: BorderRadius.circular(AppRadio.md),
         ),
         child: Icon(icono, size: 20, color: color),
       ),
@@ -373,19 +375,21 @@ class TarjetaAccionesCliente extends StatelessWidget {
           Row(
             children: [
               Container(
-                width: 30,
-                height: 30,
+                // 1.50 (B5b-09): la pastilla de la cabecera
+                // es la receta única (38, radio md, tinte).
+                width: 38,
+                height: 38,
                 decoration: BoxDecoration(
                   color:
-                      AppColores.naranja.withValues(alpha: AppOpacidad.tinteSuave),
+                      AppColores.naranja.withValues(alpha: AppOpacidad.tinte),
                   borderRadius:
-                      BorderRadius.circular(AppRadio.sm),
+                      BorderRadius.circular(AppRadio.md),
                 ),
                 child: Icon(Icons.bolt_rounded,
                     // 1.50 (B5b-05): el rayo va en el rol
                     // de texto naranja por brillo, como las
                     // filas (era naranja crudo).
-                    size: 18,
+                    size: 20,
                     color: AppColores.textoNaranja(context)),
               ),
               const SizedBox(width: AppEspacio.sm),
@@ -4913,13 +4917,19 @@ class FilaLibro extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           if (icono != null) ...[
-            CircleAvatar(
-              radius: 14,
-              backgroundColor:
-                  (colorIcono ?? AppColores.naranja)
-                      .withValues(alpha: 0.15),
+            // 1.50 (B5b-09): la pastilla de la fila es la
+            // receta única (38, radio md, tinte) — antes
+            // un círculo de 28 al 0,15, la cuarta receta.
+            Container(
+              width: 38,
+              height: 38,
+              decoration: BoxDecoration(
+                color: (colorIcono ?? AppColores.naranja)
+                    .withValues(alpha: AppOpacidad.tinte),
+                borderRadius: BorderRadius.circular(AppRadio.md),
+              ),
               child: Icon(icono,
-                  size: 16,
+                  size: 20,
                   // 1.50 (B5b-05): el icono por defecto va
                   // en el rol de texto naranja por brillo
                   // (el fondo tintado conserva el gráfico).
@@ -5065,12 +5075,14 @@ class TarjetaDecision extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Container(
-              width: 36,
-              height: 36,
+              // 1.50 (B5b-09): pastilla de la receta única
+              // (38, radio md, tinte — antes 36/sm/0,15).
+              width: 38,
+              height: 38,
               decoration: BoxDecoration(
                 color: (colorIcono ?? AppColores.naranja)
-                    .withValues(alpha: 0.15),
-                borderRadius: BorderRadius.circular(AppRadio.sm),
+                    .withValues(alpha: AppOpacidad.tinte),
+                borderRadius: BorderRadius.circular(AppRadio.md),
               ),
               child: Icon(icono,
                   // 1.50 (B5b-05): el icono por defecto, en
@@ -6251,7 +6263,10 @@ class IconoModuloBadge extends StatelessWidget {
       width: 38,
       height: 38,
       decoration: BoxDecoration(
-        color: tinte.withValues(alpha: oscuro ? 0.14 : 0.12),
+        // 1.50 (B5b-09): el tinte de la pastilla es el
+        // peldaño único de la escala en ambos brillos
+        // (antes 0,14 en oscuro y 0,12 en claro).
+        color: tinte.withValues(alpha: AppOpacidad.tinte),
         borderRadius: BorderRadius.circular(AppRadio.md),
         border: oscuro
             ? Border.all(color: tinte.withValues(alpha: 0.22), width: 1)
