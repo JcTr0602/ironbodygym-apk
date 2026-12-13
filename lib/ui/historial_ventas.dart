@@ -484,8 +484,20 @@ class _HistorialVentasScreenState
                 .toList()
             : <Map<String, dynamic>>[])
         : todas;
-    final prods =
-        await LocalDb.instance.allMirror('suplementos');
+    // 1.50 A8e-13: suplementos y clientes se traen SOLO por
+    // los IDs que las ventas visibles referencian (antes se
+    // volcaba el espejo entero de ambas tablas en cada
+    // carga). La búsqueda sigue recorriendo todas las
+    // ventas cargadas y los totales son globales: lo que
+    // cambia es solo el coste de componer los mapas de
+    // nombres/marcas de las filas que existen.
+    final idsProds = <int>{
+      for (final v in ventas)
+        if ((v['suplemento_id'] as num?)?.toInt() != null)
+          (v['suplemento_id'] as num).toInt(),
+    };
+    final prods = await LocalDb.instance
+        .mirrorPorIds('suplementos', idsProds.toList());
     final mapa = <int, Map<String, dynamic>>{};
     for (final p in prods) {
       final id = (p['id'] as num?)?.toInt();
@@ -494,8 +506,13 @@ class _HistorialVentasScreenState
     // Cliente protegido (2026-10-26, A5): solo la marca, para el
     // candado de la fila. El entrenador ya ve estos nombres en
     // listas; no se expone nada nuevo.
-    final todosClientes =
-        await LocalDb.instance.allMirror('clientes');
+    final idsClientes = <int>{
+      for (final v in ventas)
+        if ((v['cliente_id'] as num?)?.toInt() != null)
+          (v['cliente_id'] as num).toInt(),
+    };
+    final todosClientes = await LocalDb.instance
+        .mirrorPorIds('clientes', idsClientes.toList());
     final mapaClientes = <int, Map<String, dynamic>>{};
     for (final c in todosClientes) {
       final id = (c['id'] as num?)?.toInt();
