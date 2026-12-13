@@ -356,13 +356,21 @@ class _MiNominaScreenState extends State<MiNominaScreen> {
       var primero = pref;
       for (final ev in eventos) {
         final mm = '${ev['mes_nomina'] ?? ''}';
-        if (mm.length == 7 && mm.compareTo(primero) < 0) {
+        // F-1 (1.50): solo un mes REAL siembra la cadena —
+        // con «7 caracteres» entraban '2026-00'/'0001-01' y
+        // el bucle de abajo colgaba Mi Nómina o lanzaba
+        // miles de consultas.
+        if (esMesIsoValido(mm) && mm.compareTo(primero) < 0) {
           primero = mm;
         }
       }
       final brutoPorMes = <String, double>{};
       final conteoPorMes = <String, int>{};
       var mesCadena = primero;
+      // F-1: avance garantizado y cota dura — sin avance
+      // o sobre la cota se lanza, y el catch de este
+      // bloque marca el libro PARCIAL (libroFallo).
+      var pasosCadena = 0;
       while (mesCadena.compareTo(pref) <= 0) {
         // 1.39 (Argón M5-02): también por la vía segura —
         // un conteo de la cadena ilegible marca el libro
@@ -376,7 +384,15 @@ class _MiNominaScreenState extends State<MiNominaScreen> {
         }
         conteoPorMes[mesCadena] = n;
         brutoPorMes[mesCadena] = n * tarifa.toDouble();
-        mesCadena = mesSiguiente(mesCadena);
+        // F-1: sin avance o sobre la cota, cortar (el
+        // catch marca el libro parcial).
+        final siguiente = avanceMesCadena(mesCadena);
+        if (siguiente == null ||
+            ++pasosCadena > kMaxMesesCadenaNomina) {
+          throw StateError(
+              'La cadena de meses no avanza en $mesCadena.');
+        }
+        mesCadena = siguiente;
       }
       // Terra lote-4 MEDIO (verificado NO-problema, se documenta):
       // con tid == null, miId es '' y eventos

@@ -472,6 +472,35 @@ String mesSiguiente(String mes) {
       '${f.month.toString().padLeft(2, '0')}';
 }
 
+/// F-1 (1.50): ¿es [mes] un mes 'YYYY-MM' REAL? La misma
+/// validación de mesSiguiente (formato estricto y mes
+/// 01–12), expuesta: las cadenas históricas de nómina
+/// sembraban su primer mes aceptando cualquier texto de
+/// 7 caracteres ('2026-00', '2025-13', '0001-01'), y el
+/// bucle mensual quedaba colgado o lanzaba miles de
+/// consultas. Un mes de evento que no pase esto NO siembra
+/// la cadena.
+bool esMesIsoValido(String mes) {
+  if (!_reMesIso.hasMatch(mes)) return false;
+  final m = int.parse(mes.substring(5, 7));
+  return m >= 1 && m <= 12;
+}
+
+/// F-1 (1.50): el avance GARANTIZADO de una cadena
+/// mensual: el mes siguiente SOLO si es estrictamente
+/// mayor; si mesSiguiente no avanza (mes inválido), null —
+/// el llamador corta y marca el resultado parcial en vez
+/// de girar para siempre sobre el mismo mes.
+String? avanceMesCadena(String mes) {
+  final s = mesSiguiente(mes);
+  return s.compareTo(mes) > 0 ? s : null;
+}
+
+/// F-1 (1.50): cota dura de meses en una cadena histórica
+/// de nómina (50 años): ni el negocio ni una cadena sana
+/// llega ahí; pasarla es dato corrupto, no historia.
+const int kMaxMesesCadenaNomina = 600;
+
 /// Año bisiesto gregoriano. Regla de cumpleaños 29-feb → 1-mar:
 /// en año no bisiesto no hay 29 de febrero y el cumple se
 /// celebra el 1 de marzo.

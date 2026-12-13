@@ -506,12 +506,20 @@ Future<FotoNominaMes> _armarFotoNominaMes(String pref) async {
     var primero = pref;
     for (final ev in eventos) {
       final mm = '${ev['mes_nomina'] ?? ''}';
-      if (mm.length == 7 && mm.compareTo(primero) < 0) {
+      // F-1 (1.50): solo un mes REAL siembra la cadena —
+      // con «7 caracteres» entraban '2026-00'/'0001-01' y
+      // el bucle de abajo colgaba la foto o lanzaba miles
+      // de consultas.
+      if (esMesIsoValido(mm) && mm.compareTo(primero) < 0) {
         primero = mm;
       }
     }
     final brutoPorMes = <String, double>{};
     var mes = primero;
+    // F-1: avance garantizado y cota dura — si la cadena
+    // no avanza o se pasa de la cota, la foto ABORTA
+    // (como el conteo ilegible de F1D-07), no gira.
+    var pasosCadena = 0;
     while (mes.compareTo(pref) <= 0) {
       // (M2-A A8) variante SEGURA del conteo: la otra devuelve
       // 0 ante un error de lectura y el ??= CONGELABA ese 0
@@ -533,7 +541,13 @@ Future<FotoNominaMes> _armarFotoNominaMes(String pref) async {
       }
       final conteoMes = conteoCache[mes]!;
       brutoPorMes[mes] = conteoMes * tarifa.toDouble();
-      mes = mesSiguiente(mes);
+      // F-1: sin avance o sobre la cota, abortar.
+      final siguiente = avanceMesCadena(mes);
+      if (siguiente == null || ++pasosCadena > kMaxMesesCadenaNomina) {
+        throw StateError(
+            'La cadena de meses de adelantos no avanza en $mes.');
+      }
+      mes = siguiente;
     }
     // Autoauditoría 1.22 #1: las comisiones POR MES suman
     // TODOS los tid de la clave (el libro debe cuadrar con
