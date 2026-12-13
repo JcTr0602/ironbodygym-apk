@@ -999,18 +999,29 @@ class _ActividadScreenState extends State<ActividadScreen>
   Future<void> _sincronizar() async {
     if (_subiendoAhora) return;
     setState(() => _subiendoAhora = true);
+    // A10-17·c (SOL): la bandera se suelta en finally —
+    // sin él, un fallo de _cargar() (fuera del catch de la
+    // subida) dejaba _subiendoAhora puesto para siempre y
+    // el botón de sincronizar muerto hasta reentrar.
     try {
-      await SyncEngine.instance.run();
-    } catch (e) {
-      AppLog.error('actividad', 'sincronizar_fallo', d: '$e');
+      try {
+        await SyncEngine.instance.run();
+      } catch (e) {
+        AppLog.error('actividad', 'sincronizar_fallo', d: '$e');
+        if (mounted) {
+          mostrarSnack(
+              context, 'No se pudo sincronizar: ${mensajeErrorAmable(e)}',
+              significado: SignificadoChip.error);
+        }
+      }
+      await _cargar();
+    } finally {
       if (mounted) {
-        mostrarSnack(
-            context, 'No se pudo sincronizar: ${mensajeErrorAmable(e)}',
-            significado: SignificadoChip.error);
+        setState(() => _subiendoAhora = false);
+      } else {
+        _subiendoAhora = false;
       }
     }
-    await _cargar();
-    if (mounted) setState(() => _subiendoAhora = false);
   }
 
   Future<void> _cargarDatos() async {
