@@ -381,6 +381,12 @@ class _BuscarScreenState extends State<BuscarScreen>
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
       unawaited(_refrescarSello());
+      // 1.50 (B4a-08): los recientes también se releen al
+      // volver a la app — la pantalla vive en un
+      // IndexedStack y su foto (nombre/foto del reciente)
+      // quedaba congelada en la del initState aunque la
+      // sync hubiera traído datos nuevos.
+      unawaited(_cargarRecientes());
     }
   }
 
@@ -1110,6 +1116,10 @@ class _BuscarScreenState extends State<BuscarScreen>
     setState(() => _actualizando = true);
     try {
       await _actualizarFlujo();
+      // 1.50 (B4a-08): tras actualizar, los recientes se
+      // releen con los datos nuevos (su foto no se queda
+      // en la del nacimiento de la pantalla).
+      unawaited(_cargarRecientes());
     } finally {
       if (mounted) setState(() => _actualizando = false);
     }
