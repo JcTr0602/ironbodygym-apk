@@ -15,7 +15,8 @@ void main() {
 
   test('la barra compacta lleva teléfono y estado en llano único', () {
     expect(s, contains('String? telefonoTexto,'));
-    expect(s, contains('telefonoTexto: c == null ||'));
+    expect(s, contains('telefonoTexto:'));
+    expect(s, contains("_telefonoEfectivoVisible(\n"));
     expect(
         s,
         contains('final textoEstadoBarra = textoEstadoLlanoFicha('));
