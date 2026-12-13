@@ -3468,7 +3468,23 @@ class _ActividadScreenState extends State<ActividadScreen>
     if (_sinFeed) {
       // ACT-IMPL-5 (§4): sin buscador global, sin filtros,
       // sin periodo ni resumen: solo la barra de pendientes.
-      return _barraPendientesEntrenador();
+      // 1.50 (B4d-13): buscador LOCAL sobre los pendientes
+      // del propio entrenador — filtra SOLO sus filas en
+      // cola (las que esta pantalla ya cargó, sin servidor
+      // y sin tocar el feed global, que sigue sin buscador
+      // para él). El filtro de texto de _filtrados ya
+      // operaba sobre sus ítems; faltaba el campo.
+      return Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          _barraPendientesEntrenador(),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(
+                AppEspacio.lg, 4, AppEspacio.lg, 4),
+            child: _campoBusqueda(),
+          ),
+        ],
+      );
     }
     if (widget.embebida) {
       // F2F-04 (103-03): la embebida enseña los MISMOS chips
