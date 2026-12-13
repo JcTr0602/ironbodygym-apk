@@ -358,6 +358,18 @@ class _SeccionCobrosScreenState extends State<SeccionCobrosScreen> {
       final total = (e['total'] as num?)?.toDouble() ?? 0;
       return s + (total > 0 ? total : 0);
     });
+    // 1.50 (A10-14·g): el botón «Confirmar todo» confirma
+    // EXACTAMENTE lo que anuncia el título — solo los
+    // saldos POSITIVOS pendientes de entregar. Los
+    // negativos NO se netean contra ese total ni entran
+    // en la lista de entregas: se muestran aparte, como
+    // ajustes, más abajo.
+    final pendPositivos = pend
+        .where((e) => ((e['total'] as num?)?.toDouble() ?? 0) > 0)
+        .toList();
+    final pendNegativos = pend
+        .where((e) => ((e['total'] as num?)?.toDouble() ?? 0) < 0)
+        .toList();
     final cobradoHoy =
         (caja['efectivo'] ?? 0) + (caja['transferencia'] ?? 0);
     final neto = cobradoHoy - gastosHoy;
@@ -633,7 +645,7 @@ class _SeccionCobrosScreenState extends State<SeccionCobrosScreen> {
                       ],
                     ),
                   ),
-                for (final t in pend) ...[
+                for (final t in pendPositivos) ...[
                   ListTile(
                     dense: true,
                     title: Text('${t['nombre']}'),
@@ -690,18 +702,41 @@ class _SeccionCobrosScreenState extends State<SeccionCobrosScreen> {
                   ),
                   const SizedBox(height: AppEspacio.sm),
                 ],
-                if (pend.isNotEmpty)
+                if (pendPositivos.isNotEmpty)
                   BotonPrimario(
                     // P-GES-07 (1.48): «Confirmar todo» también
                     // nombra su importe total ANTES de tocarlo
                     // (las tarjetas por entrenador ya llevaban
                     // el suyo desde 136-823; el total no).
+                    // A10-14·g: el importe es totalPend — SOLO
+                    // positivos, el mismo del título; antes
+                    // sumaba también los negativos (neteados)
+                    // y el botón confirmaba otra cifra de la
+                    // que anunciaba la sección.
                     texto: 'Confirmar todo · '
-                        '${fmtMonto(pend.fold<double>(0, (s, t) => s + ((t['total'] as num?)?.toDouble() ?? 0)))} CUP',
+                        '${fmtMonto(totalPend)} CUP',
                     icono: Icons.done_all_rounded,
                     onPressed: () =>
                         _confirmarYActualizar(nombre: 'todos'),
                   ),
+                // A10-14·g: los saldos NEGATIVOS se muestran
+                // APARTE como ajustes — no son entregas, no
+                // llevan botón de confirmar/recoger y no
+                // netean el total de arriba.
+                if (pendNegativos.isNotEmpty) ...[
+                  const Divider(),
+                  Text('Ajustes (saldos negativos)',
+                      style: AppTexto.etiqueta),
+                  const SizedBox(height: 4),
+                  for (final t in pendNegativos)
+                    filaAdmin(
+                        context,
+                        Icons.tune_rounded,
+                        '${t['nombre']}',
+                        'Ajuste: '
+                            '${fmtMonto((t['total'] as num?)?.toDouble() ?? 0)} CUP '
+                            '— se regulariza en el Arqueo, no es una entrega.'),
+                ],
                 // ARGON-138 P3-A1: lo ya recogido en mano y
                 // aún sin aplicar se nombra con su monto
                 // dentro de la misma sección — con la
