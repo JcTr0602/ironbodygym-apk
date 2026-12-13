@@ -2628,18 +2628,12 @@ class VerificacionEspejoScreen extends StatefulWidget {
 
 class _VerificacionEspejoScreenState
     extends State<VerificacionEspejoScreen> {
-  static const _tablas = [
-    'clientes',
-    'pagos',
-    'pagos_diarios',
-    'ventas_suplementos',
-    'servicio_ventas',
-    'reservas',
-    'gympedia_solicitudes',
-    'permisos_bandeja',
-    'espejo_gympedia_borradores',
-    'avisos_entrenadores',
-  ];
+  // 1.50 (A10-20·g): la lista de tablas es UNA SOLA —
+  // SyncEngine.tablasEspejo, la misma que usa
+  // Diagnóstico. La copia fija de 10 nombres que vivía
+  // aquí dejaba la verificación del espejo parcial EN
+  // SILENCIO (el motor sincroniza 20+ tablas).
+  static List<String> get _tablas => SyncEngine.tablasEspejo;
 
   bool _cargando = true;
   bool _verificando = false;
@@ -2916,9 +2910,14 @@ class _VerificacionEspejoScreenState
                         ),
                       const SizedBox(height: 8),
                       const Text(
-                        'Alcance: conteos iguales no certifican '
-                        'integridad. Esta pantalla detecta desfases '
-                        'de cantidad, no de contenido.',
+                        // A10-20·g: el alcance se DECLARA —
+                        // solo cantidades, antes/después.
+                        'Alcance: esta pantalla solo compara '
+                        'CANTIDADES de filas antes y después de '
+                        'forzar la sincronización. Conteos '
+                        'iguales no certifican integridad: '
+                        'detecta desfases de cantidad, no de '
+                        'contenido.',
                         style: AppTexto.secundario,
                       ),
                     ],
