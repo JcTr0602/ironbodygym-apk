@@ -2167,6 +2167,11 @@ class _BuscarScreenState extends State<BuscarScreen>
   /// entrada a la selección múltiple.
   Future<void> _menuRapido(Map<String, dynamic> c) async {
     if (esVistaProtegida(c)) return;
+    // 1.50 (A10-22·d): sin id local NO se navega con un 0
+    // inventado — ficha y acceso quedan no disponibles
+    // con el aviso; crear un cliente es solo la acción
+    // explícita de crear, nunca este menú.
+    final idMenu = idSeguroBuscar(c['id']);
     // 1.29 (FB-01): teléfono efectivo (movil primero).
     final telOk = telefonoEfectivoWa(c).isNotEmpty;
     // SL-X2 (G02-3, familia UI-12): el menú rápido se
@@ -2213,13 +2218,14 @@ class _BuscarScreenState extends State<BuscarScreen>
 
           Widget fila(IconData icono, String titulo, String? sub,
               String accion,
-              {Color? colorIcono, Widget? trailing}) {
+              {Color? colorIcono, Widget? trailing, bool habilitada = true}) {
             return ListTile(
+              enabled: habilitada,
               leading: Icon(icono, color: colorIcono),
               title: Text(titulo),
               subtitle: sub == null ? null : Text(sub),
               trailing: trailing,
-              onTap: () => Navigator.pop(ctx, accion),
+              onTap: habilitada ? () => Navigator.pop(ctx, accion) : null,
             );
           }
 
@@ -2339,8 +2345,13 @@ class _BuscarScreenState extends State<BuscarScreen>
                 fila(
                   Icons.badge_rounded,
                   'Ver ficha y plan',
-                  'Su ficha completa, plan y progreso',
+                  // A10-22·d: sin id, la fila se presenta
+                  // no disponible con su motivo.
+                  idMenu == null
+                      ? 'Falta el registro local de este cliente'
+                      : 'Su ficha completa, plan y progreso',
                   'ficha',
+                  habilitada: idMenu != null,
                   trailing: Text('NUEVA',
                       style: AppTexto.minuscula.copyWith(
                           color: AppColores.naranja,
@@ -2353,8 +2364,14 @@ class _BuscarScreenState extends State<BuscarScreen>
                 // helper compartido decide según el estado
                 // verificado del acceso qué se puede hacer).
                 if (AuthService().isOwner)
-                  fila(Icons.key_rounded, 'Acceso a la app',
-                      'Solo dueño', 'acceso'),
+                  fila(
+                      Icons.key_rounded,
+                      'Acceso a la app',
+                      idMenu == null
+                          ? 'Falta el registro local de este cliente'
+                          : 'Solo dueño',
+                      'acceso',
+                      habilitada: idMenu != null),
               ]),
               const SizedBox(height: AppEspacio.sm),
               ListTile(
@@ -2368,14 +2385,23 @@ class _BuscarScreenState extends State<BuscarScreen>
       ),
     );
     if (accion == null || !mounted) return;
+    // A10-22·d: defensa en la navegación — ficha/acceso
+    // sin id no se abren con un 0: aviso breve y fuera.
+    if ((accion == 'ficha' || accion == 'acceso') && idMenu == null) {
+      mostrarSnack(
+          context,
+          'Falta el registro local de este cliente: no se puede '
+          'abrir su ficha ni su acceso.',
+          significado: SignificadoChip.alerta);
+      return;
+    }
     switch (accion) {
       case 'ficha':
         // 1.45 (variante A): la fila nueva abre la ficha
         // completa (sin el modo edición de 'editar').
-        final cidF = idSeguroBuscar(c['id']) ?? 0;
         await Navigator.of(context).push(RutaIron(
             builder: (_) =>
-                FichaScreen(clienteId: cidF, origenHero: 'buscar')));
+                FichaScreen(clienteId: idMenu!, origenHero: 'buscar')));
         if (mounted) await _buscar();
       case 'cobrar':
       case 'diario':
@@ -2419,21 +2445,20 @@ class _BuscarScreenState extends State<BuscarScreen>
         // compartido, sin salir de Buscar.
         await abrirMenuAccesoDesdeLista(
           context,
-          clienteId: idSeguroBuscar(c['id']) ?? 0,
+          clienteId: idMenu!,
           alTerminar: () async {
             if (mounted) await _buscar();
           },
           alAbrirFicha: () async {
             await Navigator.of(context).push(RutaIron(
                 builder: (_) => FichaScreen(
-                    clienteId: idSeguroBuscar(c['id']) ?? 0,
-                    origenHero: 'buscar')));
+                    clienteId: idMenu, origenHero: 'buscar')));
             if (mounted) await _buscar();
           },
           alDarAcceso: () async {
             await Navigator.of(context).push(RutaIron(
                 builder: (_) => FichaScreen(
-                    clienteId: idSeguroBuscar(c['id']) ?? 0,
+                    clienteId: idMenu,
                     origenHero: 'buscar',
                     irAAccesoAlAbrir: true)));
             if (mounted) await _buscar();
