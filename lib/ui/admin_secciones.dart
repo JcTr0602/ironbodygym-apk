@@ -294,10 +294,14 @@ class _SeccionCobrosScreenState extends State<SeccionCobrosScreen> {
         const <({int telegramId, String nombre, double monto})>[];
     // corr139-dinero nº9 (G10-07): solo saldos positivos, como
     // en la principal tras M1-01 (sección de caja del Panel).
-    final totalPend = pend.fold<double>(
-        0,
-        (s, e) =>
-            s + ((e['total'] as double) > 0 ? (e['total'] as double) : 0));
+    // A10-13·g (SOL): cast SEGURO — `e['total'] as double`
+    // tumbaba el build entero de «Caja de hoy» si el total
+    // venía como entero o null (el mismo campo se trata
+    // como num? más abajo en este archivo).
+    final totalPend = pend.fold<double>(0, (s, e) {
+      final total = (e['total'] as num?)?.toDouble() ?? 0;
+      return s + (total > 0 ? total : 0);
+    });
     final cobradoHoy =
         (caja['efectivo'] ?? 0) + (caja['transferencia'] ?? 0);
     final neto = cobradoHoy - gastosHoy;
@@ -571,7 +575,9 @@ class _SeccionCobrosScreenState extends State<SeccionCobrosScreen> {
                         '${t['n'] == 1 ? 'movimiento' : 'movimientos'} '
                         '— ${fmtMonto(t['total'])} CUP'),
                     onTap: () => _irYActualizar(DetallePendienteScreen(
-                        trainerId: t['id'] as int,
+                        // A10-13·g: cast seguro, como los
+                        // `as int?` de las acciones de la fila.
+                        trainerId: (t['id'] as num?)?.toInt() ?? 0,
                         nombre: '${t['nombre']}')),
                   ),
                   // SL-9 (G09-11): las acciones de efectivo se
