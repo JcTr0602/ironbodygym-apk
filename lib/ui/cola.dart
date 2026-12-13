@@ -3056,7 +3056,22 @@ class _ColaScreenState extends State<ColaScreen> {
     );
   }
 
+  // A10-16·e (SOL): candado por op — doble toque en la
+  // fila o en el detalle abría dos diálogos de detalle de
+  // la MISMA op y podía lanzar dos cancelaciones.
+  final Set<String> _opsDetalleAbierto = {};
+  final Set<String> _opsCancelandoCola = {};
+
   Future<void> _cancelar(String uuid, String tipo) async {
+    if (uuid.isEmpty || !_opsCancelandoCola.add(uuid)) return;
+    try {
+      await _cancelarReal(uuid, tipo);
+    } finally {
+      _opsCancelandoCola.remove(uuid);
+    }
+  }
+
+  Future<void> _cancelarReal(String uuid, String tipo) async {
     // 1.39 (G15-01): una op de DINERO no la cancela un
     // no-dueño, ni siquiera la suya: descartarla es dinero
     // que nunca se aplica y eso lo decide el dueño, con
@@ -3960,6 +3975,21 @@ class _ColaScreenState extends State<ColaScreen> {
   // A10-14·e (SOL): tipada Future<void> (era `void … async`,
   // un futuro sin dueño desde el onTap).
   Future<void> _verDetalle(Map<String, dynamic> op) async {
+    final uuid = '${op['op_uuid']}';
+    if (uuid.isEmpty ||
+        _opsDetalleAbierto.contains(uuid) ||
+        _opsCancelandoCola.contains(uuid)) {
+      return;
+    }
+    _opsDetalleAbierto.add(uuid);
+    try {
+      await _verDetalleReal(op);
+    } finally {
+      _opsDetalleAbierto.remove(uuid);
+    }
+  }
+
+  Future<void> _verDetalleReal(Map<String, dynamic> op) async {
     final tipo = tituloDeOp(op);
     final estado = '${op['estado']}';
     // SL-8 (G08-6): la fecha del detalle en hora de La
