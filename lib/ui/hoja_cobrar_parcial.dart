@@ -128,7 +128,12 @@ class HojaCobrarParcialState extends State<HojaCobrarParcial> {
               child: Text(
               // F2G-11 (121-19): vacío se pinta como hueco por
               // llenar, no como un «0» con estilo de importe real.
-              _ctrl.text.isEmpty ? 'Escribe el importe' : _ctrl.text,
+              // 1.50 B3-21: lo escrito se enseña FORMATEADO
+              // como importe (fmtMonto), no el texto crudo
+              // del pad («2500» → «2 500»).
+              _ctrl.text.isEmpty
+                  ? 'Escribe el importe'
+                  : fmtMonto(_monto ?? 0),
               style: AppTexto.display.copyWith(
                   color: _ctrl.text.isEmpty
                       ? AppColores.textoSecundario(context)
@@ -202,18 +207,22 @@ class HojaCobrarParcialState extends State<HojaCobrarParcial> {
             ),
         ],
       ),
+      // 1.50 B3-21: en el pie manda la acción primaria —
+      // «Cancelar» ya no pesa lo mismo que confirmar (era
+      // otro Expanded equivalente) y Confirmar lleva el
+      // importe que se va a cobrar en su propio rótulo.
       pie: Row(
         children: [
-          Expanded(
-            child: OutlinedButton(
-              onPressed: () => _cerrar(),
-              child: const Text('Cancelar'),
-            ),
+          OutlinedButton(
+            onPressed: () => _cerrar(),
+            child: const Text('Cancelar'),
           ),
           const SizedBox(width: AppEspacio.sm),
           Expanded(
             child: BotonPrimario(
-              texto: 'Confirmar cobro',
+              texto: _valido
+                  ? 'Confirmar · ${fmtMonto(_monto!)} CUP'
+                  : 'Confirmar cobro',
               onPressed: _valido ? () => _cerrar(_monto) : null,
             ),
           ),
