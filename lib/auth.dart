@@ -574,6 +574,29 @@ class AuthService {
         return null;
       });
 
+  /// 1.50 (A10-17·a): espera con cota VISIBLE sin liberar
+  /// el pipeline. Future.timeout NO cancela la operación
+  /// de gotrue subyacente: al vencer, el bucle seguía y
+  /// podía presentar OTRO token mientras el refresco o la
+  /// adopción anteriores seguían vivos — la carrera de
+  /// rotación que este pipeline existe para impedir.
+  /// Aquí, al vencer la cota, se anota y se ESPERA el fin
+  /// real de la operación antes de devolver el control;
+  /// [superoCota] permite al llamador descartar una
+  /// adopción tardía si ya hubo rotación.
+  Future<({T valor, bool superoCota})> _conCotaSinLiberar<T>(
+      Future<T> operacion, Duration cota, String nombre) async {
+    try {
+      final v = await operacion.timeout(cota);
+      return (valor: v, superoCota: false);
+    } on TimeoutException {
+      AppLog.error('auth', 'operacion_supera_cota',
+          d: '$nombre: se espera su fin antes de seguir');
+      final v = await operacion;
+      return (valor: v, superoCota: true);
+    }
+  }
+
   Future<ResultadoRefresco> _asegurarSesion({
     required Duration timeout,
     String? tokenQueFallo,
@@ -634,12 +657,28 @@ class AuthService {
           _adopcionRechazada = false;
           try {
             final rtAntes = ses?.refreshToken;
-            final ok =
-                await releerSesionPersistida().timeout(timeout);
+            // A10-17·a: cota visible sin liberar el
+            // pipeline (ver _conCotaSinLiberar).
+            final adopcion = await _conCotaSinLiberar(
+                releerSesionPersistida(), timeout, 'adopcion_sesion');
+            final ok = adopcion.valor;
             if (!ok && _adopcionRechazada) {
               return ResultadoRefresco.rechazada;
             }
             final rtDespues = session?.refreshToken;
+            if (adopcion.superoCota &&
+                rtDespues != persistida.rt &&
+                rtDespues != rtAntes) {
+              // A10-17·a: la adopción terminó TARDE y
+              // mientras tanto ya hubo rotación (la
+              // sesión trae un token que no es ni el de
+              // memoria ni el persistido que se adoptaba):
+              // la adopción tardía se DESCARTA y la
+              // pasada se reevaluará con la foto nueva.
+              AppLog.error('auth', 'adopcion_tardia_descartada',
+                  d: 'rotación durante la espera');
+              return ResultadoRefresco.transporte;
+            }
             if (ok &&
                 (rtDespues == persistida.rt ||
                     rtDespues != rtAntes)) {
@@ -676,8 +715,12 @@ class AuthService {
             return ResultadoRefresco.transporte;
           }
           try {
-            final res =
-                await _c.auth.refreshSession().timeout(timeout);
+            // A10-17·a: cota visible sin liberar el
+            // pipeline — ningún otro token se presenta
+            // hasta que ESTE refresco termina de verdad.
+            final refresco = await _conCotaSinLiberar(
+                _c.auth.refreshSession(), timeout, 'refresco_sesion');
+            final res = refresco.valor;
             if (res.session == null) {
               // El servidor respondió sin conceder sesión.
               return ResultadoRefresco.rechazada;
