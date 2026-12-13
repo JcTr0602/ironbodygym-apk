@@ -1404,17 +1404,28 @@ class _PagoScreenState extends State<PagoScreen> {
                                     clienteId:
                                         (c['id'] as int?) ??
                                             0))),
-                        trailing: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            BotonPrimario(
-                              texto: 'Pagar',
-                              icono: Icons.payments_rounded,
-                              onPressed: () => _pagar(c),
-                              expandido: false,
-                            ),
-                          ],
-                        ),
+                        // 1.50 B3-05: a una Cuenta a la Casa
+                        // no se le ofrece «Pagar» (el bloqueo
+                        // recién salía dentro del flujo, tras
+                        // tocar): la fila lo dice con su chip
+                        // y no hay botón que tocar.
+                        trailing: esCuentaCasa(c)
+                            ? const ChipEstado.semantico(
+                                texto: 'Casa · no paga',
+                                significado: SignificadoChip.neutral,
+                                icono: Icons.home_rounded,
+                              )
+                            : Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  BotonPrimario(
+                                    texto: 'Pagar',
+                                    icono: Icons.payments_rounded,
+                                    onPressed: () => _pagar(c),
+                                    expandido: false,
+                                  ),
+                                ],
+                              ),
                       );
                     },
                   ),
