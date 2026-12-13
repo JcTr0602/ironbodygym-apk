@@ -224,7 +224,16 @@ class BuscarScreen extends StatefulWidget {
   /// con «vencidos»/«aldia» ya puesto: D-3 absorbido).
   final bool embebida;
   final String? filtroInicial;
-  const BuscarScreen({super.key, this.embebida = false, this.filtroInicial});
+
+  /// 1.50 (B4a-14): consulta con la que nace el Directorio
+  /// (la lupa salta aquí con «Ver todos» trayendo su
+  /// texto), con el patrón de [filtroInicial].
+  final String? consultaInicial;
+  const BuscarScreen(
+      {super.key,
+      this.embebida = false,
+      this.filtroInicial,
+      this.consultaInicial});
   @override
   State<BuscarScreen> createState() => _BuscarScreenState();
 }
@@ -427,6 +436,11 @@ class _BuscarScreenState extends State<BuscarScreen>
           'sincarnet'
         }.contains(f)) {
       _filtro = f;
+    }
+    // 1.50 (B4a-14): la consulta inicial se escribe antes
+    // de la primera búsqueda (que la lee de _q).
+    if ((widget.consultaInicial ?? '').trim().isNotEmpty) {
+      _q.text = widget.consultaInicial!.trim();
     }
     _cargarConfig();
     _buscar(); // lista completa por defecto

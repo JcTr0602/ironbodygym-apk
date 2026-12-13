@@ -142,6 +142,10 @@ List<String> recientesClientesVisiblesLupa(List<String> recientes,
 }
 
 const _kRecientesLupa = 'lupa_recientes_v1';
+
+/// 1.50 (B4a-14): tope de clientes que la lupa pinta; el
+/// resto se ve en el Directorio («Ver todos»).
+const kTopeClientesLupa = 12;
 // 1.35 (UI-06): la fila de recientes enseña hasta 5
 // destinos (antes 3), como el Directorio.
 const _kMaxRecientesLupa = 5;
@@ -463,8 +467,12 @@ class _LupaUniversalScreenState extends State<LupaUniversalScreen> {
       _cacheBase = _clientes;
       _cacheEsDueno = esDueno;
       final buscando = _consulta.trim().isNotEmpty;
-      _cacheClientesRes =
-          buscando ? buscarClientesPanel(_consulta, _clientes) : const [];
+      // 1.50 (B4a-14): sin el tope de 8 del panel — la
+      // lupa cuenta el total, pinta su tope propio (12) y
+      // ofrece «Ver todos en el Directorio».
+      _cacheClientesRes = buscando
+          ? buscarClientesPanel(_consulta, _clientes, limite: 100000)
+          : const [];
       _cacheFuncionesRes = (buscando && esDueno)
           ? buscarFuncionesPanel(_consulta)
           : const <FuncionPanel>[];
@@ -721,10 +729,17 @@ class _LupaUniversalScreenState extends State<LupaUniversalScreen> {
     List<FuncionPanel> funcionesRes, {
     required bool esDueno,
   }) {
+    // 1.50 (B4a-14): rótulos con conteo, tope de 12
+    // clientes y «Ver todos» cuando hay más.
+    final visibles = clientesRes.length > kTopeClientesLupa
+        ? clientesRes.sublist(0, kTopeClientesLupa)
+        : clientesRes;
     final items = <Object>[
-      if (clientesRes.isNotEmpty) 'h:CLIENTES',
-      ...clientesRes,
-      if (funcionesRes.isNotEmpty) 'h:HERRAMIENTAS',
+      if (clientesRes.isNotEmpty) 'h:CLIENTES (${clientesRes.length})',
+      ...visibles,
+      if (clientesRes.length > kTopeClientesLupa) 'vertodos',
+      if (funcionesRes.isNotEmpty)
+        'h:HERRAMIENTAS (${funcionesRes.length})',
       ...funcionesRes,
       if (clientesRes.isEmpty && funcionesRes.isEmpty) 'vacio',
     ];
@@ -734,6 +749,19 @@ class _LupaUniversalScreenState extends State<LupaUniversalScreen> {
       itemBuilder: (context, i) {
         final it = items[i];
         if (it is String) {
+          if (it == 'vertodos') {
+            return ListTile(
+              key: const ValueKey('lupa-ver-todos'),
+              leading: const Icon(Icons.people_rounded),
+              title: const Text('Ver todos en el Directorio'),
+              subtitle:
+                  Text('${clientesRes.length} clientes coinciden'),
+              trailing: const Icon(Icons.chevron_right_rounded),
+              onTap: () => Navigator.of(context).push(RutaIron(
+                  builder: (_) => BuscarScreen(
+                      consultaInicial: _consulta.trim()))),
+            );
+          }
           if (it == 'vacio') {
             // F2G-19 (125-05): el vacío dice la causa
             // real, no culpa siempre a la sync.
@@ -748,6 +776,11 @@ class _LupaUniversalScreenState extends State<LupaUniversalScreen> {
                   : 'Ningún cliente'
                       '${esDueno ? ' ni herramienta' : ''} '
                       'coincide con lo que escribiste.',
+              // 1.50 (B4a-14): con error de carga, el
+              // vacío con búsqueda también OFRECE el
+              // reintento (antes solo lo nombraba).
+              textoAccion: _errorCarga ? 'Reintentar' : null,
+              onAccion: _errorCarga ? _cargar : null,
             );
           }
           // 1.39 (GC-01): variante pagina — esta lista no
@@ -763,6 +796,9 @@ class _LupaUniversalScreenState extends State<LupaUniversalScreen> {
           leading: Icon(f.icono),
           title: Text(f.titulo),
           subtitle: f.detalle == null ? null : Text(f.detalle!),
+          // 1.50 (B4a-14): la herramienta también dice
+          // que se puede tocar (chevron, como el cliente).
+          trailing: const Icon(Icons.chevron_right_rounded),
           onTap: () => _abrirFuncion(f),
         );
       },
