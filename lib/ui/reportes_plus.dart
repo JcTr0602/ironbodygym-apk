@@ -227,31 +227,49 @@ class _ReportesPlusScreenState extends State<ReportesPlusScreen> {
     // una carga vieja que termina tarde NO pisa el
     // resultado de la más reciente.
     final gen = ++_genCarga;
-    List<ReportePlus>? lista;
-    String? error;
-    try {
-      lista = await _svc.pendientes();
-    } catch (_) {
-      error = 'Sin conexión o error del servidor. '
-          'Los reportes se consultan en vivo; inténtalo de nuevo.';
-    }
+    // A10-03·l (OPT): las lecturas independientes se
+    // LANZAN a la vez y se esperan en el orden de siempre:
+    // antes _cargar encadenaba en serie 5 RPC y 2 lecturas
+    // locales antes del único setState de cierre. El cierre
+    // (y el camino de error de las ops) no cambia: solo se
+    // solapa la espera.
+    final fLista = () async {
+      try {
+        return (lista: await _svc.pendientes(), error: null);
+      } catch (_) {
+        return (
+          lista: null,
+          error: 'Sin conexión o error del servidor. '
+              'Los reportes se consultan en vivo; inténtalo de nuevo.'
+        );
+      }
+    }();
     // PLUS-IMPL-5 + P-GES-50: los vencidos recientes de la
     // sección de conciliación, por SU fuente: si falla, la
     // fuente queda en error con su último dato bueno y la
     // banda de apoyos lo nombra con su reintento; la
     // bandeja no depende de ella.
-    await _fVencidos.cargar(() async => vencidosRecientesPlus(
-        await _svc.vencidos(), ahoraHabana()));
+    final fVencidos = _fVencidos.cargar(() async =>
+        vencidosRecientesPlus(await _svc.vencidos(), ahoraHabana()));
+    // (1.36 H-B4 136-1038) la lectura de ops va blindada:
+    // si lanza, hay estado de error y la bandera baja
+    // (antes un throw dejaba la pantalla cargando para
+    // siempre, sin error).
+    final fOps = () async {
+      try {
+        return await LocalDb.instance.pendingOpsLectura();
+      } catch (e) {
+        AppLog.error('ui', 'reportes_plus_ops_fallo', d: '$e');
+        return null;
+      }
+    }();
+    final resLista = await fLista;
+    final lista = resLista.lista;
+    final error = resLista.error;
+    await fVencidos;
     final vencidos = _fVencidos.estado.valor ?? const <ReportePlus>[];
-    // (1.36 H-B4 136-1038) la lectura de ops va DENTRO del
-    // try: si lanza, hay estado de error y la bandera baja
-    // (antes quedaba fuera y un throw dejaba la pantalla
-    // cargando para siempre, sin error).
-    List<Map<String, dynamic>> ops;
-    try {
-      ops = await LocalDb.instance.pendingOpsLectura();
-    } catch (e) {
-      AppLog.error('ui', 'reportes_plus_ops_fallo', d: '$e');
+    final ops = await fOps;
+    if (ops == null) {
       if (!mounted || gen != _genCarga) return;
       setState(() {
         if (lista != null) _reportes = lista;
@@ -277,20 +295,27 @@ class _ReportesPlusScreenState extends State<ReportesPlusScreen> {
     // CargadorFuente: ninguna bloquea la bandeja, el fallo
     // queda en su estado (con el último dato bueno) y la
     // banda de apoyos lo nombra con reintento propio.
-    await _fConvertidos.cargar(() =>
-        (widget.cargarConvertidos ?? _convertidosDesdeServidor)());
+    // A10-03·l: las tres fuentes de apoyo también se
+    // solapan (y dentro de decididos, confirmados y
+    // rechazados salen en paralelo conservando el orden
+    // de concatenación de siempre).
+    await Future.wait([
+      _fConvertidos.cargar(() =>
+          (widget.cargarConvertidos ?? _convertidosDesdeServidor)()),
+      _fPrecioBase.cargar(() =>
+          (widget.cargarPrecioBasePlus ?? _precioBaseDesdeAjustes)()),
+      _fDecididos.cargar(() async {
+        final par = await Future.wait(
+            [_svc.confirmados(), _svc.rechazados()]);
+        return decididosDelDiaPlus(
+            [...par[0], ...par[1]], ahoraHabana());
+      }),
+    ]);
     final convertidos =
         _fConvertidos.estado.valor ?? _convertidos;
-    await _fPrecioBase.cargar(() =>
-        (widget.cargarPrecioBasePlus ?? _precioBaseDesdeAjustes)());
     final precioBase = _fPrecioBase.estado.fase == FaseCarga.datos
         ? _fPrecioBase.estado.valor
         : _precioBasePlus;
-    await _fDecididos.cargar(() async {
-      final conf = await _svc.confirmados();
-      final rech = await _svc.rechazados();
-      return decididosDelDiaPlus([...conf, ...rech], ahoraHabana());
-    });
     final decididosHoy =
         _fDecididos.estado.valor ?? _decididosHoyServidor;
     if (!mounted || gen != _genCarga) return;
