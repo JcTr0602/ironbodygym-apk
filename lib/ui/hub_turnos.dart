@@ -1222,7 +1222,9 @@ class _HubTurnosScreenState extends State<HubTurnosScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: appBarIron(
+        // 1.50 B8a-04: con su ruta de origen (Mostrador).
         'Turnos de hoy',
+        rutaPadre: 'Mostrador',
         acciones: [
           IconButton(
             icon: const Icon(Icons.refresh_rounded),

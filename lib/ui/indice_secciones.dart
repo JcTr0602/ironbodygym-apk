@@ -417,7 +417,9 @@ class _IndiceSeccionesScreenState
     }
     final grupos = gruposResueltosIndice();
     return Scaffold(
-      appBar: appBarIron( 'Todas las secciones'),
+      // 1.50 B8a-04: con su ruta de origen (Mostrador).
+      appBar: appBarIron( 'Todas las secciones',
+          rutaPadre: 'Mostrador'),
       // 1.49 (A7f-01): la lista es builder por GRUPO —
       // antes ListView(children) construía las ~72 filas
       // de todos los grupos en cada build/pliegue aunque

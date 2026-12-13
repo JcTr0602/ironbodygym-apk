@@ -27,6 +27,8 @@
 //   simple: quedan como están (migración progresiva, B10).
 import 'package:flutter/material.dart';
 
+import 'diseno.dart';
+
 /// AppBar plana del sistema: [titulo] como texto simple y, si
 /// hace falta, [acciones] (p. ej. el IconButton de refresco),
 /// [leading] propio o [bottom] (pestañas/buscador).
@@ -45,9 +47,25 @@ AppBar appBarIron(
   Widget? leading,
   PreferredSizeWidget? bottom,
   bool? centrarTitulo,
+  // 1.50 B8a-04: la ruta de origen sobre el título — las
+  // pantallas empujadas pierden la cáscara (CabeceraMarco/
+  // BarraPilares) y el título pelado no dice de dónde se
+  // viene; con [rutaPadre] el título va en dos líneas
+  // (padre en metadato, título debajo). Sin él, la AppBar
+  // es la de siempre, intacta para las ~170 pantallas.
+  String? rutaPadre,
 }) {
   return AppBar(
-    title: Text(titulo),
+    title: rutaPadre == null
+        ? Text(titulo)
+        : Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(rutaPadre, style: AppTexto.metadato),
+              Text(titulo, style: AppTexto.subtitulo),
+            ],
+          ),
     actions: acciones,
     leading: leading,
     bottom: bottom,
