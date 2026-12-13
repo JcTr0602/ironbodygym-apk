@@ -515,7 +515,27 @@ class _EditorPlanNutricionalState
   String get _invitadoId =>
       (widget.destino as PlanDestinoInvitado).invitadoId;
 
+  /// A10-25·k: vuelo real de carga en curso (distinto de
+  /// _cargando, que NACE en true para pintar el spinner
+  /// inicial: guardarse en él bloquearía la primera
+  /// carga).
+  bool _cargaEnVuelo = false;
+
   Future<void> _cargar() async {
+    // A10-25·k: guarda SÍNCRONA de reentrada — una
+    // segunda llamada con la carga en vuelo sale al
+    // instante, sin duplicar la RPC ni la lectura del
+    // borrador.
+    if (_cargaEnVuelo) return;
+    _cargaEnVuelo = true;
+    try {
+      await _cargarReal();
+    } finally {
+      _cargaEnVuelo = false;
+    }
+  }
+
+  Future<void> _cargarReal() async {
     if (_bloqueadoConvertido) {
       setState(() => _cargando = false);
       return;
@@ -843,6 +863,12 @@ class _EditorPlanNutricionalState
   Future<void> _descartarBorrador() async {
     final sid = widget.solicitudId;
     if (sid == null) return;
+    // A10-25·k: guarda síncrona ANTES del diálogo — con
+    // el diálogo abierto, un segundo toque (u otro botón
+    // de guardado) no entra; se libera al cancelar o al
+    // terminar.
+    if (_guardando) return;
+    setState(() => _guardando = true);
     final ok = await DialogoApp.confirmar(
       context,
       titulo: 'Descartar borrador',
@@ -854,7 +880,10 @@ class _EditorPlanNutricionalState
       icono: Icons.delete_outline_rounded,
       peligro: true,
     );
-    if (!ok || !mounted) return;
+    if (!ok || !mounted) {
+      if (mounted) setState(() => _guardando = false);
+      return;
+    }
     try {
       await PlanesSolicitudesService()
           .planIaResolver(sid, 'descartado');
@@ -873,10 +902,15 @@ class _EditorPlanNutricionalState
             '${mensajeErrorPlanesIa(e)}',
             significado: SignificadoChip.error);
       }
+    } finally {
+      if (mounted) setState(() => _guardando = false);
     }
   }
 
   Future<void> _guardar() async {
+    // A10-25·k: guarda síncrona de reentrada a la entrada
+    // misma, antes de cualquier validación.
+    if (_guardando) return;
     // Autoauditoría 1.22 #2 (P-3): revalidar el permiso EN el
     // guardado, no solo en el botón que lo invoca (puedeEditar
     // se calculó al pintar; la sesión pudo cambiar con la
