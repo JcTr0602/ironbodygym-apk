@@ -53,7 +53,8 @@ List<PendienteFicha> pendientesDeFicha({
   int diasSinMedicion = 60,
 }) {
   final r = <PendienteFicha>[];
-  if (tieneFoto == false) r.add(PendienteFicha.sinFoto);
+  // 1.50 (B2b-08): orden por IMPACTO, no por origen técnico:
+  // teléfono (el PIN viaja ahí) → acceso → medición → foto.
   if (!telefonoValido) r.add(PendienteFicha.telefonoInvalido);
   if (tieneAccesoApp == false) r.add(PendienteFicha.sinAccesoApp);
   if (ultimaMedicionEn == null) {
@@ -71,6 +72,7 @@ List<PendienteFicha> pendientesDeFicha({
       r.add(PendienteFicha.sinMedicionReciente);
     }
   }
+  if (tieneFoto == false) r.add(PendienteFicha.sinFoto);
   return r;
 }
 
@@ -192,19 +194,31 @@ class _SeccionQueFaltaFichaState extends State<SeccionQueFaltaFicha> {
       child: Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Wrap(
-          spacing: AppEspacio.sm,
-          runSpacing: AppEspacio.sm,
-          children: [
-            if (verificandoAcceso)
-              const Chip(
-                avatar: SizedBox(
+        // 1.50 (B2b-08): «Verificando acceso…» es una LÍNEA DE
+        // ESTADO, no un pendiente más: sale del Wrap de chips
+        // accionables y va como línea propia sobre ellos.
+        if (verificandoAcceso)
+          Padding(
+            padding: const EdgeInsets.only(bottom: AppEspacio.sm),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const SizedBox(
                   width: 14,
                   height: 14,
                   child: CircularProgressIndicator(strokeWidth: 2),
                 ),
-                label: Text('Verificando acceso…'),
-              ),
+                const SizedBox(width: AppEspacio.sm),
+                Text('Verificando acceso…',
+                    style: AppTexto.secundario.copyWith(
+                        color: AppColores.textoSecundario(context))),
+              ],
+            ),
+          ),
+        Wrap(
+          spacing: AppEspacio.sm,
+          runSpacing: AppEspacio.sm,
+          children: [
             // 1.48 (F2A-07): cada pendiente lleva el color
             // de su clase — no todos comparten el mismo chip
             // neutro (021-16).
