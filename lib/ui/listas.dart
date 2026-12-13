@@ -169,6 +169,19 @@ String textoConteoCruzadoListas({
   return ' Hay ${partes.join(', ')}.';
 }
 
+
+/// 1.50 (B4a-06): destino del vacío de una pestaña — la
+/// PRIMERA pestaña con filas buscando en círculo desde la
+/// siguiente a la actual; -1 si ninguna tiene filas (el
+/// vacío no ofrece un salto a otra pestaña vacía). PURO.
+int pestanaDestinoVacioListas(List<int> conteos, int actual) {
+  for (var paso = 1; paso < conteos.length; paso++) {
+    final i = (actual + paso) % conteos.length;
+    if (conteos[i] > 0) return i;
+  }
+  return -1;
+}
+
 class VistaLista {
   final String nombre;
   final int pestana;
@@ -1387,6 +1400,27 @@ class _ListasScreenState extends State<ListasScreen>
   /// 1.36 (136-259): el fundido de la casa entre el vacío
   /// y la lista de una pestaña al buscar (el corte seco
   /// esqueleto→contenido va en el CruceEstados del cuerpo).
+  /// 1.50 (B4a-06): la acción del vacío de la pestaña
+  /// [pestana]: «Ver «X»» hacia la primera pestaña con
+  /// filas (en círculo); sin destino, no hay acción.
+  String? _textoAccionVacioPara(int pestana) {
+    final d = pestanaDestinoVacioListas(_conteosPestanas, pestana);
+    return d < 0 ? null : 'Ver «${VistaLista.nombresPestana[d]}»';
+  }
+
+  VoidCallback? _accionVacioPara(int pestana) {
+    final d = pestanaDestinoVacioListas(_conteosPestanas, pestana);
+    return d < 0 ? null : () => _tab.animateTo(d);
+  }
+
+  List<int> get _conteosPestanas => [
+        _visHoy.length,
+        _visPorVencer.length,
+        _visMenos30.length + _visSinFecha.length,
+        _visMas30.length,
+        _visAlDia.length,
+      ];
+
   Widget _conCruce(Widget w, bool vacio) =>
       CruceEstados(estado: vacio ? 'vacio' : 'contenido', child: w);
 
@@ -1670,6 +1704,11 @@ class _ListasScreenState extends State<ListasScreen>
                 : TabBarView(
               controller: _tab,
               children: [
+                // 1.50 (B4a-06): destinos de los vacíos —
+                // primera pestaña con filas en círculo.
+                // (Se calculan como variables del build vía
+                // el helper puro pestanaDestinoVacioListas;
+                // cada _lista recibe el suyo ya resuelto.)
                 // 1.36 (136-249): el vacío de «Hoy» se
                 // acota a su pestaña — «Todo al día.» era
                 // una afirmación global falsa con decenas
@@ -1681,6 +1720,8 @@ class _ListasScreenState extends State<ListasScreen>
                         esColaCobro: true,
                         estimado: _estimadoHoy,
                         avisadosPre: _avisHoy,
+                        textoAccionVacio: _textoAccionVacioPara(0),
+                        onAccionVacio: _accionVacioPara(0),
                         ilustracionVacio: 'assets/vacio_reloj.webp'),
                     _visHoy.isEmpty),
                 // 1.25 T116 (F1-25): fuera la celebración
@@ -1694,38 +1735,44 @@ class _ListasScreenState extends State<ListasScreen>
                         'Nada en los próximos 3 días.',
                         esColaCobro: true,
                         estimado: _estimadoPorVencer,
-                        avisadosPre: _avisPorVencer),
+                        avisadosPre: _avisPorVencer,
+                        textoAccionVacio: _textoAccionVacioPara(1),
+                        onAccionVacio: _accionVacioPara(1)),
                     _visPorVencer.isEmpty),
                 _conCruce(
                     _lista(_visMenos30,
                         pestana: 2,
-                        Icons.check_circle_rounded, 'Sin atrasados',
+                        Icons.check_circle_rounded,
+                        'Sin atrasados de menos de un mes',
                         'Nada de menos de un mes.',
                         esColaCobro: true,
                         estimado: _estimadoMenos30,
                         cola: _visSinFecha,
                         avisadosPre: _avisMenos30,
                         tituloCola: 'Sin fecha de vencimiento',
-                        textoAccionVacio: 'Ver «Al día»',
-                        onAccionVacio: () => _tab.animateTo(4)),
+                        textoAccionVacio: _textoAccionVacioPara(2),
+                        onAccionVacio: _accionVacioPara(2)),
                     _visMenos30.isEmpty && _visSinFecha.isEmpty),
                 _conCruce(
                     _lista(_visMas30,
                         pestana: 3,
-                        Icons.check_circle_rounded, 'Sin atrasados',
+                        Icons.check_circle_rounded,
+                        'Sin atrasados de más de un mes',
                         'Nada de más de un mes.',
                         esColaCobro: true,
                         estimado: _estimadoMas30,
                         avisadosPre: _avisMas30,
-                        textoAccionVacio: 'Ver «Al día»',
-                        onAccionVacio: () => _tab.animateTo(4)),
+                        textoAccionVacio: _textoAccionVacioPara(3),
+                        onAccionVacio: _accionVacioPara(3)),
                     _visMas30.isEmpty),
                 _conCruce(
                     _lista(_visAlDia,
                         pestana: 4, // v1.2.1
                         Icons.check_circle_rounded, 'Nadie al día',
                         'Ningún cliente de esta lista está al día.',
-                        avisadosPre: _avisAlDia),
+                        avisadosPre: _avisAlDia,
+                        textoAccionVacio: _textoAccionVacioPara(4),
+                        onAccionVacio: _accionVacioPara(4)),
                     _visAlDia.isEmpty),
               ],
             ),
