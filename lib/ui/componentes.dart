@@ -5084,7 +5084,11 @@ class FilaLibro extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 if (metodo == null)
+                  // 1.50 (B6b-11): el concepto elide a 2
+                  // líneas (el monto jamás elide, F2S-10).
                   Text(concepto,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
                       style: estiloConcepto ?? AppTexto.cuerpo)
                 else
                   Row(
@@ -5093,6 +5097,8 @@ class FilaLibro extends StatelessWidget {
                       const SizedBox(width: 6),
                       Flexible(
                         child: Text(concepto,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
                             style: estiloConcepto ??
                                 AppTexto.cuerpo),
                       ),
