@@ -1308,8 +1308,11 @@ class BadgeEstado extends StatelessWidget {
       // secundario (el gris anterior daba 2,50 en oscuro
       // sobre su propio tinte).
       case EstadoMembresia.sinPagos:
-        fondo = AppColores.bannerGrisA.withValues(alpha: 0.18);
+        // 1.50 (B5b-10): el fondo sale de su propio frente
+        // al peldaño fuerte (antes un gris suelto al 0,18,
+        // fuera de la familia de tintes del badge).
         frente = AppColores.textoSecundario(context);
+        fondo = frente.withValues(alpha: AppOpacidad.tinteFuerte);
         icono = Icons.receipt_long_rounded;
         break;
       // 1.25 T13: membresía congelada — el estado manda
@@ -1327,6 +1330,12 @@ class BadgeEstado extends StatelessWidget {
       decoration: BoxDecoration(
         color: fondo,
         borderRadius: BorderRadius.circular(AppRadio.circular),
+        // 1.50 (B5b-10): el badge lleva el borde de su
+        // tinte, como ChipEstado (antes ninguno de los
+        // dos tratamientos coincidía: mismo vocabulario
+        // de estado, dos recetas).
+        border: Border.all(
+            color: frente.withValues(alpha: AppOpacidad.bordeTinte)),
       ),
       child: fecha == null
           ? Row(
