@@ -215,12 +215,23 @@ class NominaCalc {
   /// Parseo entero tolerante (1.15, n7/N5): num (10.0 → 10) o String
   /// ('10', '10.0'); lo no interpretable es null.
   static int? idTolerante(dynamic v) {
-    if (v is num) return v.toInt();
+    // 1.50 (A9b-11): finito y ENTERO exacto, como manda su
+    // contrato: Infinity/NaN lanzaban en toInt() y '10.9' se
+    // truncaba a 10 en silencio, atribuyendo la fila corrupta
+    // al cliente equivocado.
+    if (v is num) {
+      if (!v.isFinite || v != v.truncate()) return null;
+      return v.toInt();
+    }
     if (v is String) {
       final t = v.trim();
       final i = int.tryParse(t);
       if (i != null) return i;
-      return double.tryParse(t)?.toInt();
+      final d = double.tryParse(t);
+      if (d == null || !d.isFinite || d != d.truncate()) {
+        return null;
+      }
+      return d.toInt();
     }
     return null;
   }
