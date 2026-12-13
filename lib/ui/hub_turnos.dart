@@ -1567,21 +1567,22 @@ class _HubTurnosScreenState extends State<HubTurnosScreen> {
                       padding: const EdgeInsets.only(bottom: AppEspacio.sm),
                       child: Tarjeta(
                         child: InkWell(
-                          // NOTA (P-GES-59): el salto del
-                          // dueño al Arqueo con el entrenador
-                          // PRESELECCIONADO vive en P-GES-20
-                          // (familia F-CAJA): ArqueoScreen aún
-                          // no acepta preselección, así que
-                          // aquí se consume la navegación que
-                          // hay y la preselección entra cuando
-                          // F-CAJA la construya. El entrenador
-                          // sí vuelve con refresco (su fila
-                          // lleva a Mi Turno).
+                          // NOTA (P-GES-59): el entrenador
+                          // vuelve con refresco (su fila lleva
+                          // a Mi Turno). La preselección del
+                          // dueño (P-GES-20) se construyó en
+                          // la 1.50 (B8a-12): ArqueoScreen ya
+                          // la acepta y abre el detalle.
                           onTap: () async {
                             await Navigator.of(context).push(
                               RutaIron(
+                                // 1.50 B8a-12 (P-GES-20): el
+                                // dueño salta con ESTE
+                                // entrenador preseleccionado.
                                 builder: (_) => _soyDueno
-                                    ? const ArqueoScreen()
+                                    ? ArqueoScreen(
+                                        entrenadorPreseleccionado:
+                                            p.tid)
                                     : const MiTurnoScreen(),
                               ),
                             );

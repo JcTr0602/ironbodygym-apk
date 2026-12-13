@@ -101,7 +101,13 @@ List<GrupoHistorialDia> agruparHistorialPorDia(
 }
 
 class ArqueoScreen extends StatefulWidget {
-  const ArqueoScreen({super.key});
+  /// 1.50 B8a-12 (P-GES-20): entrenador PRESELECCIONADO
+  /// (telegram id) — al cargar, su detalle se abre solo:
+  /// la fila de pendiente del Hub de Turnos salta AQUÍ con
+  /// el entrenador ya elegido, no a la lista genérica.
+  final int? entrenadorPreseleccionado;
+
+  const ArqueoScreen({super.key, this.entrenadorPreseleccionado});
 
   @override
   State<ArqueoScreen> createState() => _ArqueoScreenState();
@@ -218,6 +224,9 @@ class _ArqueoScreenState extends State<ArqueoScreen> {
           _sinAplicar = sinAplicar;
           _cargando = false;
         });
+        // 1.50 B8a-12: con la lista ya pintada, la
+        // preselección abre el detalle del entrenador.
+        _consumirPreseleccion();
       }
     } catch (e) {
       // SL-5 G07-1: el fallo de la lectura principal NO es
@@ -236,6 +245,38 @@ class _ArqueoScreenState extends State<ArqueoScreen> {
   // 1.50 (A5c-12): guarda anti-doble-toque de la vía
   // manual de recuperación.
   bool _sincronizando = false;
+
+  /// 1.50 B8a-12: la preselección se consume UNA vez (la
+  /// primera carga que la encuentra); las recargas al
+  /// volver del detalle no la reabren en bucle.
+  bool _preseleccionConsumida = false;
+
+  /// 1.50 B8a-12: si la preselección nombra a un
+  /// entrenador de la lista cargada, abre su detalle.
+  void _consumirPreseleccion() {
+    final tid = widget.entrenadorPreseleccionado;
+    if (tid == null || _preseleccionConsumida) return;
+    for (final e in _entrenadores) {
+      if ((e['telegram_id'] as num?)?.toInt() == tid) {
+        _preseleccionConsumida = true;
+        final nombre = '${e['nombre']}';
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (!mounted) return;
+          Navigator.of(context)
+              .push(
+                RutaIron(
+                  builder: (_) => DetalleArqueoScreen(
+                      telegramId: tid, nombre: nombre),
+                ),
+              )
+              .then((_) {
+            if (mounted) _cargar();
+          });
+        });
+        return;
+      }
+    }
+  }
 
   Future<void> _sincronizar() async {
     if (_sincronizando) return;
