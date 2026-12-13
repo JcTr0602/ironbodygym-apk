@@ -86,6 +86,15 @@ InvitadoError mapearErrorInvitado(Object e) {
     return const InvitadoError('NO_AUTORIZADO',
         'Tu usuario no tiene permiso para esta acción.');
   }
+  // 1.50 (A9a-15): una PostgrestException NO reconocida es
+  // respuesta DEL SERVIDOR, no transporte: con 'SERVIDOR',
+  // esErrorTransporteInvitado devuelve false y el llamador no
+  // reusa el op_id cacheado como si nada hubiera respondido.
+  if (e is PostgrestException) {
+    return const InvitadoError('SERVIDOR',
+        'El servidor respondió con un error no reconocido. '
+        'Inténtalo de nuevo.');
+  }
   return const InvitadoError('RED',
       'Sin conexión o error del servidor. Inténtalo de nuevo.');
 }
