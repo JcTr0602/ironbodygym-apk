@@ -272,7 +272,13 @@ class _ComparativaMensualState
     return conteos;
   }
 
+  // 1.50 (A9f-20): generación de carga — sin ella, dos
+  // cargas solapadas (refresco sobre refresco) publicaban
+  // en orden inverso y la vieja pisaba la nueva.
+  int _genCarga = 0;
+
   Future<void> _cargar() async {
+    final gen = ++_genCarga;
     setState(() {
       _cargando = true;
       _errorCarga = false;
@@ -373,7 +379,8 @@ class _ComparativaMensualState
       final nuevosAntMTD = nuevos[1];
       final nuevosAntTotal = nuevos[2];
 
-      if (mounted) {
+      // 1.50 (A9f-20): solo publica la carga vigente.
+      if (mounted && gen == _genCarga) {
         setState(() {
           _mesActual = meses[hoy.month];
           _mesAnterior = meses[mesAnt.month];
@@ -419,7 +426,9 @@ class _ComparativaMensualState
       // (antes quedaban las del período anterior pintadas) y
       // se pinta EstadoError con reintento, no solo un snack.
       AppLog.error('ui', 'comparativa_mensual_fallo', d: '$e');
-      if (mounted) {
+      // 1.50 (A9f-20): el fallo de una carga superada no
+      // limpia ni marca error sobre la vigente.
+      if (mounted && gen == _genCarga) {
         setState(() {
           _cargando = false;
           _metricas = [];
@@ -464,9 +473,10 @@ class _ComparativaMensualState
         acciones: [
           IconButton(
             // 1.36 H-B3 (136-738): tooltip del refresco.
+            // 1.50 (A9f-20): deshabilitado durante la carga.
             tooltip: 'Actualizar',
             icon: const Icon(Icons.refresh_rounded),
-            onPressed: _cargar,
+            onPressed: _cargando ? null : _cargar,
           ),
         ],
       ),
