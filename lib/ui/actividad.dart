@@ -4339,7 +4339,12 @@ class _ActividadScreenState extends State<ActividadScreen>
                     // garantizado y corte propio: una línea,
                     // ellipsis, sin empujar el detalle.
                     ConstrainedBox(
-                      constraints: const BoxConstraints(maxWidth: 150),
+                      // 1.50 (B4d-10, MATIZADA): fuera el
+                      // tope de 150 dp que truncaba el monto
+                      // BIMONEDA con ellipsis: la columna
+                      // derecha se colapsa a lo que el monto
+                      // necesita (hasta 210 dp, dos líneas).
+                      constraints: const BoxConstraints(maxWidth: 210),
                       // 1.50 (B4d-01): el monto también se
                       // resalta al buscar (antes era Text
                       // plano: buscar la cifra encontraba la
@@ -4354,7 +4359,9 @@ class _ActividadScreenState extends State<ActividadScreen>
                             color: esFiadoItem
                                 ? AppColores.textoSecundario(context)
                                 : AppColores.exito),
-                        1,
+                        // 1.50 (B4d-10): dos líneas para el
+                        // monto bimoneda, sin ellipsis a 150.
+                        2,
                       ),
                     ),
                   // ACT-IMPL-6: fuera el check verde y el
@@ -4367,7 +4374,11 @@ class _ActividadScreenState extends State<ActividadScreen>
                     _indicadorEstadoCola(a),
                   ] else if (pendiente) ...[
                     const SizedBox(height: 4),
-                    _indicadorSync(true),
+                    // 1.50 (B4d-10): el feed usa el MISMO
+                    // indicador con nombre que la vista del
+                    // entrenador (_indicadorEstadoCola), no
+                    // el relojito de 14 px sin texto.
+                    _indicadorEstadoCola(a),
                   ],
                 ],
               ),
