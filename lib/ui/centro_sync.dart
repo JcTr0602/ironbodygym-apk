@@ -1126,6 +1126,52 @@ class _DetalleCorridaSyncScreenState extends State<DetalleCorridaSyncScreen> {
                     ],
                   ),
                 ),
+      // 1.50 (B7-03): el error del Detalle va SEGUNDO, tras
+      // la cabecera — antes cerraba la lista, enterrado tras
+      // tablas y operaciones. (La conservación del desglose
+      // bueno y el single-flight llegaron en A1-14·d.)
+      if (_lecturasFallidas > 0) ...[
+        () => const SizedBox(height: 16),
+                  // 1.40 (ADJ-SISG-04): el fallo parcial del
+                  // detalle deja de ser un texto suelto —
+                  // tarjeta de la casa con borde de error y
+                  // «Reintentar» de 48 dp, como el Centro.
+        () => Tarjeta(
+                    padding: const EdgeInsets.all(AppEspacio.md),
+                    colorBorde: AppColores.error,
+                    // 1.50 (B7-12): columna texto → acción.
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Icon(Icons.error_outline_rounded,
+                                color: AppColores.errorTexto(context)),
+                            const SizedBox(width: 8),
+                            const Expanded(
+                              child: Text(
+                                'No se pudo leer el desglose '
+                                'completo de esta corrida: lo que '
+                                'falta puede existir.',
+                                style: AppTexto.cuerpo,
+                              ),
+                            ),
+                          ],
+                        ),
+                        Align(
+                          alignment: Alignment.centerRight,
+                          child: TextButton(
+                            onPressed: _cargar,
+                            style: TextButton.styleFrom(
+                                minimumSize: const Size(0, 48)),
+                            child: const Text('Reintentar'),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+      ],
       if (_tablas.isNotEmpty) ...[
         () => const SizedBox(height: 16),
         () => const Text('Por tabla', style: AppTexto.subtitulo),
@@ -1193,48 +1239,6 @@ class _DetalleCorridaSyncScreenState extends State<DetalleCorridaSyncScreen> {
                                           : AppColores.alerta),
                             ),
                           ))),
-      ],
-      if (_lecturasFallidas > 0) ...[
-        () => const SizedBox(height: 16),
-                  // 1.40 (ADJ-SISG-04): el fallo parcial del
-                  // detalle deja de ser un texto suelto —
-                  // tarjeta de la casa con borde de error y
-                  // «Reintentar» de 48 dp, como el Centro.
-        () => Tarjeta(
-                    padding: const EdgeInsets.all(AppEspacio.md),
-                    colorBorde: AppColores.error,
-                    // 1.50 (B7-12): columna texto → acción.
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        Row(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Icon(Icons.error_outline_rounded,
-                                color: AppColores.errorTexto(context)),
-                            const SizedBox(width: 8),
-                            const Expanded(
-                              child: Text(
-                                'No se pudo leer el desglose '
-                                'completo de esta corrida: lo que '
-                                'falta puede existir.',
-                                style: AppTexto.cuerpo,
-                              ),
-                            ),
-                          ],
-                        ),
-                        Align(
-                          alignment: Alignment.centerRight,
-                          child: TextButton(
-                            onPressed: _cargar,
-                            style: TextButton.styleFrom(
-                                minimumSize: const Size(0, 48)),
-                            child: const Text('Reintentar'),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
       ],
       if (_tablas.isEmpty && _ops.isEmpty && _lecturasFallidas == 0)
         () => Text(
