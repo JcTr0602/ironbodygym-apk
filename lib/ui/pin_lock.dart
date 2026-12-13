@@ -9,6 +9,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
+import '../app_log.dart';
 import '../auth.dart';
 import '../localdb.dart';
 import '../perfil.dart';
@@ -114,7 +115,15 @@ class _PinLockScreenState extends State<PinLockScreen>
   /// mensaje del daño (guía a «Olvidé mi PIN»), nunca
   /// «PIN incorrecto».
   Future<void> _comprobarPinDanado() async {
-    final danado = await PerfilService.instance.pinGuardadoDanado();
+    // A10-19·h: la lectura va capturada — un fallo de
+    // preferencias no deja una excepción sin dueño al abrir.
+    bool danado;
+    try {
+      danado = await PerfilService.instance.pinGuardadoDanado();
+    } catch (e) {
+      AppLog.error('ui', 'pin_danado_lectura_fallo', d: '$e');
+      return;
+    }
     if (!mounted || !danado) return;
     setState(() {
       _pinDanado = true;
@@ -137,7 +146,20 @@ class _PinLockScreenState extends State<PinLockScreen>
     _temporizador?.cancel();
     _temporizador =
         Timer.periodic(const Duration(seconds: 1), (_) async {
-      final r = await PerfilService.instance.pinBloqueoRestante();
+      // A10-19·h: si la lectura del restante falla, la
+      // cuenta NO se congela: se decrementa el último valor
+      // conocido y se sigue (sin conceder acceso: el bloqueo
+      // solo se levanta al llegar a cero, como en la vía
+      // buena).
+      Duration r;
+      try {
+        r = await PerfilService.instance.pinBloqueoRestante();
+      } catch (e) {
+        AppLog.error('ui', 'pin_bloqueo_lectura_fallo', d: '$e');
+        if (!mounted) return;
+        final estimado = _restante - const Duration(seconds: 1);
+        r = estimado < Duration.zero ? Duration.zero : estimado;
+      }
       if (!mounted) return;
       setState(() => _restante = r);
       if (r <= Duration.zero) {
@@ -150,7 +172,16 @@ class _PinLockScreenState extends State<PinLockScreen>
   /// Muestra la cuenta atrás honesta si hay un bloqueo
   /// por intentos vigente; devuelve si lo había.
   Future<bool> _avisarSiBloqueado() async {
-    final r = await PerfilService.instance.pinBloqueoRestante();
+    // A10-19·h: lectura capturada; en fallo no se afirma
+    // bloqueo ni se concede nada nuevo: se devuelve false
+    // conservando el estado conocido.
+    Duration r;
+    try {
+      r = await PerfilService.instance.pinBloqueoRestante();
+    } catch (e) {
+      AppLog.error('ui', 'pin_bloqueo_lectura_fallo', d: '$e');
+      return false;
+    }
     if (!mounted || r <= Duration.zero) return false;
     setState(() {
       _restante = r;
