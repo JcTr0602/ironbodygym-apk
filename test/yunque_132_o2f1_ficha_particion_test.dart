@@ -35,11 +35,12 @@ void main() {
           1);
     });
 
-    test('la foto personal se queda en Pagos y Notas', () {
+    test('la foto personal va a Progreso (1.50 B2a-13: '
+        'con la galería de fotos)', () {
       expect(
           pestanaDeSeccionFicha(
               const SeccionFotoPersonal(clienteId: 7)),
-          0);
+          1);
     });
 
     test('G-17: la tarjeta «Información personal» (con su '
@@ -63,7 +64,10 @@ void main() {
       const marcas = Tarjeta(
         child: Column(children: [Text('Marcas en la app')]),
       );
-      expect(pestanaDeSeccionFicha(marcas), 1);
+      // 1.50 (B2a-10): Marcas sale de la pestaña 1 a la 2
+      // («App»): la pestaña 1 se queda solo con Medidas y
+      // las fotos.
+      expect(pestanaDeSeccionFicha(marcas), 2);
       expect(
           pestanaDeSeccionFicha(const SeccionAccesoAppFicha(
               clienteId: 7,
