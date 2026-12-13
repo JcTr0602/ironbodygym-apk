@@ -456,6 +456,9 @@ class AppColores {
   /// índice fuera de 0..5 cae al color de «agotado» en
   /// release sin que nadie lo note; en debug revienta aquí.
   static Color chipTexto(int significado, bool oscuro) {
+    // 1.50 A7e-09 (CONSERVAR): índice + assert por ahora;
+    // el enum sería un proyecto de cimiento aparte (mover
+    // el enum a diseno y migrar llamadores con tests).
     assert(significado >= 0 && significado <= 5,
         'chipTexto: significado fuera de rango 0..5: $significado');
     switch (significado) {
@@ -2280,6 +2283,10 @@ class RutaIron<T> extends MaterialPageRoute<T> {
   RutaIron({
     required super.builder,
     super.settings,
+    // 1.50 A7e-03 (CONSERVAR): maintainState=true global —
+    // volver conserva formularios; un false solo sería
+    // selectivo en pantallas pesadas de solo lectura y
+    // tras medir memoria en campo.
     super.maintainState = true,
     super.fullscreenDialog = false,
     super.allowSnapshotting = true,
