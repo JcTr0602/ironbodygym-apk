@@ -653,15 +653,13 @@ class _DashboardScreenState extends State<DashboardScreen> {
     return Container(
       padding: const EdgeInsets.all(AppEspacio.lg),
       decoration: BoxDecoration(
-        gradient: AppColores.gradienteNaranja,
+        // 1.50 (B1b-04): fuera el gradiente naranja y la sombra
+        // de color — la vara de la casa es grafito plano, tarjetas
+        // sin sombra y el color solo para el dato (la cifra sigue
+        // en blanco/naranja de dato sobre el grafito, como en
+        // _bandaBalance()).
+        color: AppColores.grafitoTactico,
         borderRadius: BorderRadius.circular(AppRadio.lg),
-        boxShadow: [
-          BoxShadow(
-            color: AppColores.naranja.withValues(alpha: 0.35),
-            blurRadius: 16,
-            offset: const Offset(0, 6),
-          ),
-        ],
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
