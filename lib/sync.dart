@@ -12319,7 +12319,17 @@ class SyncEngine {
         // consume solo si la purga validó (o la tabla no purga).
         var purgaValidada = true;
         if (tablasPurga.contains(tabla)) {
-          var viable = await _db.countPendingOps() == 0;
+          // 1.50 (A1-02·b): las puertas LOCALES baratas van
+          // ANTES del GET de re-confirmación: sin ops
+          // pendientes y sin filas fallidas de esta tabla.
+          // Antes se pagaba el RTT de sync_estado por tabla
+          // purgable aunque una puerta local ya vetara la
+          // purga. La re-confirmación (la guarda deliberada
+          // de la foto estable) no cambia: solo se alcanza
+          // cuando lo local ya dejó pasar.
+          final filasLocales = await _db.contar(tabla);
+          var viable = await _db.countPendingOps() == 0 &&
+              fallidasTabla == 0;
           if (viable) {
             try {
               final r2 = await _getAuth(Uri.parse(
@@ -12344,13 +12354,8 @@ class SyncEngine {
               viable = false;
             }
           }
-          final filasLocales = await _db.contar(tabla);
-          // Panel Terra #4: si alguna fila de esta tabla no se
-          // pudo preparar, su contraparte local no está en
-          // idsPurga: la pasada no es viable para purga. Solo se
-          // bloquea la purga de esta tabla y este ciclo; el resto
-          // del pull (watermark topado, datos aplicados) sigue.
-          if (fallidasTabla > 0) viable = false;
+          // Panel Terra #4: la puerta de fallidas ya se
+          // aplicó arriba, antes del GET (A1-02·b).
           purgaValidada = purgaPermitida(
                 viable: viable,
                 pasadaCompleta: pasadaCompleta,
