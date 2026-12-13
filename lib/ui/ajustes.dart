@@ -630,7 +630,22 @@ class _AjustesScreenState extends State<AjustesScreen> {
     // entrenador no sabía si la foto se puso o no.
     try {
       final destino = await _perfil.avatarFile();
-      await File(img.path).copy(destino.path);
+      // A10-34·g (SOL): copia ATÓMICA — primero a un
+      // temporal hermano y renombrado encima al final:
+      // la copia directa dejaba el avatar truncado si el
+      // proceso moría a mitad (y ese archivo truncado es
+      // el que la pantalla lee al abrir).
+      final tmpAvatar = File(
+          '${destino.path}.tmp-${ahoraHabana().microsecondsSinceEpoch}');
+      try {
+        await File(img.path).copy(tmpAvatar.path);
+        await tmpAvatar.rename(destino.path);
+      } catch (_) {
+        try {
+          await tmpAvatar.delete();
+        } catch (_) {}
+        rethrow;
+      }
       if (!mounted) return;
       // v1.3.1: invalidar caché de Flutter (misma ruta, imagen nueva).
       await FileImage(destino).evict();
@@ -2286,7 +2301,29 @@ class _AjustesScreenState extends State<AjustesScreen> {
                               child: Image.file(_avatar!,
                                   width: 100,
                                   height: 100,
-                                  fit: BoxFit.cover),
+                                  fit: BoxFit.cover,
+                                  // A10-34·g: un avatar
+                                  // ilegible (truncado,
+                                  // borrado) cae a la
+                                  // inicial, no a un hueco
+                                  // roto en la cabecera.
+                                  errorBuilder:
+                                      (ctxImg, errImg, stackImg) =>
+                                      Container(
+                                        width: 100,
+                                        height: 100,
+                                        color:
+                                            AppColores.naranja
+                                                .withValues(
+                                                    alpha: 0.2),
+                                        alignment: Alignment.center,
+                                        child: Text(_inicial(),
+                                            style: AppTexto
+                                                .display
+                                                .copyWith(
+                                                    color: AppColores
+                                                        .naranja)),
+                                      )),
                             )
                           : CircleAvatar(
                               radius: 50,
