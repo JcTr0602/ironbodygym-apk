@@ -1530,7 +1530,14 @@ class _FormularioRutinaScreenState extends State<FormularioRutinaScreen> {
             significado: SignificadoChip.exito);
         Navigator.pop(context, true);
       case ResultadoRetiroAviso.noRetirado:
-        setState(() => _guardando = false);
+        // A10-29·k (SOL): también se suelta _retirando —
+        // sin esto el botón quedaba en «Retirando…» para
+        // siempre tras un retiro fallido (el _guardar
+        // gemelo sí reseteaba ambas marcas).
+        setState(() {
+          _guardando = false;
+          _retirando = false;
+        });
         mostrarSnack(context,
             'No se pudo retirar la rutina. Revisa la '
             'conexión e inténtalo de nuevo.',
