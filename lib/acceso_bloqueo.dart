@@ -255,10 +255,20 @@ class AccesoBloqueoService {
     _anclaPared = ahoraUtcReal();
     _reloj = Stopwatch()..start();
     final db = LocalDb.instance;
-    unawaited(
-        db.setMeta(_kAnclaServer, nueva.toUtc().toIso8601String()));
-    unawaited(db.setMeta(
-        _kAnclaPared, _anclaPared!.toUtc().toIso8601String()));
+    // A10-25·a: las dos persistencias llevan catch con
+    // bitácora: un fallo de disco en un unawaited sin
+    // catch se convertía en error asíncrono no capturado
+    // (falso crash fatal) en vez de un fallo registrado.
+    unawaited(db
+        .setMeta(_kAnclaServer, nueva.toUtc().toIso8601String())
+        .catchError((Object e) {
+      AppLog.error('candado', 'ancla_persistir_fallo', d: '$e');
+    }));
+    unawaited(db
+        .setMeta(_kAnclaPared, _anclaPared!.toUtc().toIso8601String())
+        .catchError((Object e) {
+      AppLog.error('candado', 'ancla_persistir_fallo', d: '$e');
+    }));
   }
 
   void _refrescarAncla(List<Map<String, dynamic>> filas) {
