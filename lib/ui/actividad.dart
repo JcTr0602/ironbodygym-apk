@@ -1938,7 +1938,13 @@ class _ActividadScreenState extends State<ActividadScreen>
                 .toLowerCase());
         final corpus = [nombreNorm, lineaVisible, subtituloVisible, actor, traducido, montoCorpus]
             .join(' ');
-        if (!corpus.contains(q)) {
+        // 1.50 (B4d-02): búsqueda por TOKENS (fusión
+        // F-TOK): cada palabra de la consulta debe estar en
+        // el corpus, en cualquier orden y campo — antes la
+        // frase completa tenía que caber en UN solo campo.
+        final tokens =
+            q.split(RegExp(r'\s+')).where((t) => t.isNotEmpty);
+        if (!tokens.every((t) => corpus.contains(t))) {
           return false;
         }
       }
@@ -4032,17 +4038,30 @@ class _ActividadScreenState extends State<ActividadScreen>
     final fondo = esOscuro
         ? AppColores.naranja.withValues(alpha: 0.35)
         : AppColores.resaltadoBusqueda.withValues(alpha: 0.7);
+    // 1.50 (B4d-02): resaltado MULTI-TOKEN — se enciende la
+    // primera aparición de cualquiera de las palabras de la
+    // consulta, una tras otra.
+    final tokens =
+        q.split(RegExp(r'\s+')).where((t) => t.isNotEmpty).toList();
     while (true) {
-      final idx = norm.indexOf(q, ini);
+      var idx = -1;
+      var largo = 0;
+      for (final t in tokens) {
+        final i = norm.indexOf(t, ini);
+        if (i >= 0 && (idx < 0 || i < idx)) {
+          idx = i;
+          largo = t.length;
+        }
+      }
       if (idx < 0) break;
       if (idx > ini) {
         spans.add(TextSpan(text: texto.substring(ini, idx)));
       }
       spans.add(TextSpan(
-        text: texto.substring(idx, idx + q.length),
+        text: texto.substring(idx, idx + largo),
         style: TextStyle(backgroundColor: fondo),
       ));
-      ini = idx + q.length;
+      ini = idx + largo;
     }
     if (ini < texto.length) {
       spans.add(TextSpan(text: texto.substring(ini)));
