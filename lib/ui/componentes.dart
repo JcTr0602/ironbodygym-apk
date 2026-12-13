@@ -954,6 +954,12 @@ class IronAppBar extends StatelessWidget implements PreferredSizeWidget {
       leading: leading,
       automaticallyImplyLeading: automaticallyImplyLeading,
       bottom: bottom,
+      // 1.50 (B5b-03): la barra de la casa es plana y sin
+      // tintado de superficie, declarado en la primitiva
+      // (antes lo decidía el tema del llamador).
+      elevation: 0,
+      scrolledUnderElevation: 0,
+      surfaceTintColor: Colors.transparent,
     );
   }
 }
@@ -1492,6 +1498,10 @@ class DialogoApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return AlertDialog(
+      // 1.50 (B5b-03): elevación declarada en la
+      // primitiva (0: el diálogo se separa por su borde
+      // y el velo, no por la sombra del framework).
+      elevation: 0,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(AppRadio.xl),
       ),
