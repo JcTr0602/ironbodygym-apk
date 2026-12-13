@@ -209,9 +209,18 @@ class _EditarIncidenciaScreenState extends State<EditarIncidenciaScreen> {
   // tecleo (la lista final es la misma).
   Timer? _debounceBusquedaCliente;
 
+  /// A10-29·n (SOL): generación de la búsqueda — una
+  /// consulta lenta ya superada por otra más reciente no
+  /// pinta sus resultados viejos al volver.
+  int _genBusquedaCliente = 0;
+
   void _alCambiarBusquedaCliente(String q) {
     _debounceBusquedaCliente?.cancel();
     if (q.trim().length < 2) {
+      // A10-29·n: invalidar la búsqueda en vuelo — su
+      // respuesta no debe repoblar lo que se acaba de
+      // limpiar.
+      _genBusquedaCliente++;
       setState(() => _sugerenciasCliente = []);
       return;
     }
@@ -220,6 +229,7 @@ class _EditarIncidenciaScreenState extends State<EditarIncidenciaScreen> {
   }
 
   Future<void> _buscarClientes(String q) async {
+    final gen = ++_genBusquedaCliente;
     if (q.trim().length < 2) {
       setState(() => _sugerenciasCliente = []);
       return;
@@ -231,7 +241,9 @@ class _EditarIncidenciaScreenState extends State<EditarIncidenciaScreen> {
         .where((c) => !esVistaProtegida(c))
         .take(8)
         .toList();
-    if (mounted) {
+    // A10-29·n: si otra búsqueda más reciente ya salió,
+    // esta respuesta vieja no se pinta.
+    if (mounted && gen == _genBusquedaCliente) {
       setState(() => _sugerenciasCliente = rows);
     }
   }
