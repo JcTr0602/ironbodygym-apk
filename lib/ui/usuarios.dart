@@ -151,6 +151,17 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
     _actuando = true;
     try {
       await flujo();
+    } catch (e) {
+      // A10-17·h (SOL): red de la guarda — un fallo no
+      // capturado por el flujo concreto ya no sube mudo a
+      // los llamadores void: bitácora + aviso. Los flujos
+      // con captura propia (foto) no llegan aquí.
+      AppLog.error('usuarios', 'flujo_usuarios_fallo', d: '$e');
+      if (mounted) {
+        mostrarSnack(context,
+            'No se pudo completar la operación. Inténtalo de nuevo.',
+            significado: SignificadoChip.error);
+      }
     } finally {
       _actuando = false;
     }
@@ -396,8 +407,20 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
     }
     // P-GES-01 (1.48): el encolado pasa por la costura única
     // encolarAdminUsuario (la misma que ejerce el test).
-    await encolarAdminUsuario(
-        accion: accion, username: username, rol: rol, password: password);
+    // A10-17·h (SOL): con captura, como _cambiarFotoFlujo —
+    // sin ella, un fallo al encolar subía sin aviso y la
+    // acción parecía hecha sin estar encolada.
+    try {
+      await encolarAdminUsuario(
+          accion: accion, username: username, rol: rol, password: password);
+    } catch (e) {
+      AppLog.error('usuarios', 'encolar_admin_usuario_fallo', d: '$e');
+      if (!mounted) return;
+      mostrarSnack(context,
+          'No se pudo encolar «$titulo» para $username: ${mensajeErrorAmable(e)}',
+          significado: SignificadoChip.error);
+      return;
+    }
     if (!mounted) return;
     // F2D-40: si va a abrirse el diálogo de credenciales,
     // el snack no se dispara justo antes (quedaba tapado
@@ -602,11 +625,23 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
       mostrarSnack(context, error, significado: SignificadoChip.error);
       return;
     }
-    await LocalDb.instance.queueOp(
-      opUuid: const Uuid().v4(),
-      tipo: 'admin_usuario',
-      payload: {'accion': 'crear', 'username': nombre, 'password': pass},
-    );
+    // A10-17·h (SOL): el encolado de la creación también
+    // va capturado, como el de la foto — sin captura, un
+    // fallo dejaba creer que el usuario quedó creado.
+    try {
+      await LocalDb.instance.queueOp(
+        opUuid: const Uuid().v4(),
+        tipo: 'admin_usuario',
+        payload: {'accion': 'crear', 'username': nombre, 'password': pass},
+      );
+    } catch (e) {
+      AppLog.error('usuarios', 'encolar_crear_usuario_fallo', d: '$e');
+      if (!mounted) return;
+      mostrarSnack(context,
+          'No se pudo encolar la creación de $nombre: ${mensajeErrorAmable(e)}',
+          significado: SignificadoChip.error);
+      return;
+    }
     if (!mounted) return;
     mostrarSnack(context, 'Usuario encolado (se sincronizará)', significado: SignificadoChip.exito);
     SyncEngine.instance.push();
