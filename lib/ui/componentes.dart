@@ -378,9 +378,11 @@ class TarjetaAccionesCliente extends StatelessWidget {
                       BorderRadius.circular(AppRadio.sm),
                 ),
                 child: Icon(Icons.bolt_rounded,
-                    // 1.36 H-B1 (136-426): el rayo va en el
-                    // naranja de marca, como las filas.
-                    size: 18, color: AppColores.naranja),
+                    // 1.50 (B5b-05): el rayo va en el rol
+                    // de texto naranja por brillo, como las
+                    // filas (era naranja crudo).
+                    size: 18,
+                    color: AppColores.textoNaranja(context)),
               ),
               const SizedBox(width: AppEspacio.sm),
               const Text('Acciones', style: AppTexto.titulo),
@@ -1646,7 +1648,9 @@ Future<String?> elegirModoEliminacion(
               sel
                   ? Icons.radio_button_checked_rounded
                   : Icons.radio_button_unchecked_rounded,
-              color: sel ? AppColores.naranja : null,
+              // 1.50 (B5b-05): el radio elegido, en el rol
+              // de texto naranja por brillo.
+              color: sel ? AppColores.textoNaranja(context) : null,
               size: 22,
             ),
             const SizedBox(width: 8),
@@ -2112,8 +2116,11 @@ class EstadoCargando extends StatelessWidget {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          // 1.36 H-B1 (136-424): spinner en color de marca.
-          const CircularProgressIndicator(color: AppColores.naranja),
+          // 1.50 (B5b-05): spinner en el rol de texto
+          // naranja por brillo (era el naranja gráfico
+          // crudo, resto tipográfico de F2S-02).
+          CircularProgressIndicator(
+              color: AppColores.textoNaranja(context)),
           const SizedBox(height: AppEspacio.md),
           Text(texto,
               style: AppTexto.secundario.copyWith(
@@ -2825,8 +2832,10 @@ Future<_EleccionSelector<T>?> _elegirOpcionSelector<T>(
                 elegida
                     ? Icons.radio_button_checked_rounded
                     : Icons.radio_button_unchecked_rounded,
+                // 1.50 (B5b-05): el radio elegido, en el
+                // rol de texto naranja por brillo.
                 color: elegida
-                    ? AppColores.naranja
+                    ? AppColores.textoNaranja(ctxFila)
                     : AppColores.textoSecundario(ctxFila),
               ),
               title: Row(
@@ -4888,7 +4897,11 @@ class FilaLibro extends StatelessWidget {
                       .withValues(alpha: 0.15),
               child: Icon(icono,
                   size: 16,
-                  color: colorIcono ?? AppColores.naranja),
+                  // 1.50 (B5b-05): el icono por defecto va
+                  // en el rol de texto naranja por brillo
+                  // (el fondo tintado conserva el gráfico).
+                  color: colorIcono ??
+                      AppColores.textoNaranja(context)),
             ),
             const SizedBox(width: 8),
           ],
@@ -5037,7 +5050,11 @@ class TarjetaDecision extends StatelessWidget {
                 borderRadius: BorderRadius.circular(AppRadio.sm),
               ),
               child: Icon(icono,
-                  color: colorIcono ?? AppColores.naranja, size: 20),
+                  // 1.50 (B5b-05): el icono por defecto, en
+                  // el rol de texto naranja por brillo.
+                  color: colorIcono ??
+                      AppColores.textoNaranja(context),
+                  size: 20),
             ),
             const SizedBox(width: 8),
             Expanded(
@@ -5067,8 +5084,11 @@ class TarjetaDecision extends StatelessWidget {
             // al chip (el borde y la semántica van fuera).
             if (seleccionada) ...[
               const SizedBox(width: 6),
-              const Icon(Icons.check_circle_rounded,
-                  size: 18, color: AppColores.naranja),
+              // 1.50 (B5b-05): la marca de selección, en el
+              // rol de texto naranja por brillo.
+              Icon(Icons.check_circle_rounded,
+                  size: 18,
+                  color: AppColores.textoNaranja(context)),
             ],
             // 1.48 (F2S-14): sin seleccionar pero
             // seleccionable (pulsación larga), el círculo
@@ -6379,7 +6399,11 @@ class GraficoBarrasDiarias extends StatelessWidget {
                                 child: Text(
                                   '${(datos[i]['total'] as num?)?.toInt() ?? 0}',
                                   style: AppTexto.minuscula.copyWith(
-                                      color: AppColores.naranja,
+                                      // 1.50 (B5b-05): la cifra
+                                      // de hoy es TEXTO — rol
+                                      // de texto naranja.
+                                      color: AppColores
+                                          .textoNaranja(context),
                                       fontWeight: FontWeight.w700),
                                 ),
                               ),
