@@ -17,6 +17,7 @@
 /// (durable ante cierres de la app: «Reanudar inscripción»).
 library;
 
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -1663,10 +1664,10 @@ class InvitadosService {
   /// de la carga inicial y un cuelgue no es un
   /// error, así que ningún catch lo resolvía (la misma clase
   /// de fallo que la ficha offline del 2026-11-02). Las
-  /// ESCRITURAS no llevan timeout a propósito: un corte del
-  /// lado cliente no debe fingir que el servidor no aplicó;
-  /// el lote es idempotente por opId y se reconcilia por su
-  /// resultado.
+  /// ESCRITURAS llevan su propio tope largo (A9a-16, ver
+  /// [duracionTimeoutEscrituraRpc]): un corte del lado
+  /// cliente no finge que el servidor no aplicó; el lote es
+  /// idempotente por opId y se reconcilia por su resultado.
   static const duracionTimeoutLecturaRpc = Duration(seconds: 12);
 
   /// Como [_rpc] pero para lecturas: corta a los
@@ -1677,6 +1678,35 @@ class InvitadosService {
     try {
       return await _rpc(nombre, params)
           .timeout(duracionTimeoutLecturaRpc);
+    } catch (e) {
+      throw mapearErrorInvitado(e);
+    }
+  }
+
+  /// 1.50 A9a-16: tope LARGO de las ESCRITURAS por RPC. Sin
+  /// tope, una conexión colgada dejaba la acción en vuelo
+  /// para siempre; con un tope corto se fingiría un fracaso
+  /// que el servidor pudo no tener. 60 s: al vencer, el
+  /// resultado se declara AMBIGUO (sin respuesta ≠ no
+  /// aplicado), la idempotencia por opId se conserva
+  /// (esErrorTransporteInvitado lo trata como transporte)
+  /// y el reintento reconcilia por el resultado cacheado
+  /// del servidor antes de cualquier efecto nuevo.
+  static const duracionTimeoutEscrituraRpc = Duration(seconds: 60);
+
+  /// Como [_rpc] pero para escrituras: corta a los
+  /// [duracionTimeoutEscrituraRpc] y el corte se mapea
+  /// SOLO como resultado ambiguo.
+  Future<dynamic> _rpcEscritura(String nombre,
+      [Map<String, dynamic>? params]) async {
+    try {
+      return await _rpc(nombre, params)
+          .timeout(duracionTimeoutEscrituraRpc);
+    } on TimeoutException {
+      throw const InvitadoError('RED',
+          'Sin respuesta del servidor: el resultado es '
+          'incierto — la acción puede haberse aplicado. '
+          'Verifica el estado antes de reintentar.');
     } catch (e) {
       throw mapearErrorInvitado(e);
     }
@@ -1768,7 +1798,7 @@ class InvitadosService {
       throw const InvitadoError('DATOS',
           'El lote supera el máximo de 50 invitados.');
     }
-    final res = await _rpc('invitado_accion_lote', {
+    final res = await _rpcEscritura('invitado_accion_lote', {
       // F1E-02: ids deduplicados, como la huella presupone —
       // la RPC viva recorre p_ids SIN deduplicar y un id
       // repetido recibía la acción dos veces en el mismo
@@ -1929,7 +1959,7 @@ class InvitadosService {
   /// desde la conversión. NO es un lote: es una sola llamada.
   Future<({bool ok, int purgados})> purgarVencidos(
       {int diasConvertido = 90}) async {
-    final res = await _rpc(
+    final res = await _rpcEscritura(
         'invitados_purgar_vencidos', {'p_dias_convertido': diasConvertido});
     if (res is Map) {
       final n = res['purgados'] ?? res['eliminados'] ?? res['borrados'];
@@ -1978,7 +2008,7 @@ class InvitadosService {
 
   Future<DatosConversionInvitado> prepararConversion(
       InvitadoDetalle detalle) async {
-    final res = await _rpc(
+    final res = await _rpcEscritura(
         'invitado_preparar_conversion', {'p_invitado_id': detalle.id});
     final m = _mapaRespuestaPreparar(res);
     // (1.36 H-A2 136-709) el conversion_uuid se valida ANTES de
@@ -2057,7 +2087,7 @@ class InvitadosService {
   /// confirmar: si la app muere entre ambos pasos, la
   /// siguiente pasada confirma directo, sin repreparar.
   Future<void> _adoptarUuidDelServidor(ConversionInvitado conv) async {
-    final res = await _rpc('invitado_preparar_conversion',
+    final res = await _rpcEscritura('invitado_preparar_conversion',
         {'p_invitado_id': conv.invitadoId});
     final m = _mapaRespuestaPreparar(res);
     final uuid = '${m['conversion_uuid'] ?? ''}';
@@ -2086,7 +2116,7 @@ class InvitadosService {
       }
     }
     try {
-      await _rpc('invitado_cancelar_conversion',
+      await _rpcEscritura('invitado_cancelar_conversion',
           {'p_conversion_uuid': conversionUuid});
     } on InvitadoError catch (e) {
       // G3: si el servidor dice que la conversión ya no es
@@ -2157,7 +2187,7 @@ class InvitadosService {
 
   Future<void> confirmarConversion(
       String conversionUuid, int clienteId, String? opUuid) async {
-    await _rpc('invitado_confirmar_conversion', {
+    await _rpcEscritura('invitado_confirmar_conversion', {
       'p_conversion_uuid': conversionUuid,
       'p_cliente_id': clienteId,
       'p_op_uuid': opUuid,
@@ -2168,7 +2198,7 @@ class InvitadosService {
   /// del diseño §12.3: la UI exige confirmar nombre + fecha de
   /// creación del invitado antes de llegar aquí).
   Future<void> ajustarClave(String invitadoId, String claveNueva) async {
-    await _rpc('invitado_ajustar_clave', {
+    await _rpcEscritura('invitado_ajustar_clave', {
       'p_invitado_id': invitadoId,
       'p_clave_nueva': claveNueva,
     });
@@ -2205,7 +2235,7 @@ class InvitadosService {
           'Hay una conversión en curso para este invitado: '
           'termínala o cancélala antes de eliminarlo.');
     }
-    await _rpc('invitado_eliminar', {'p_invitado_id': invitadoId});
+    await _rpcEscritura('invitado_eliminar', {'p_invitado_id': invitadoId});
     await store.borrar(invitadoId);
   }
 
@@ -2230,7 +2260,7 @@ class InvitadosService {
   /// Guarda una clave de información pública (valor vacío = la
   /// RPC la borra, y la app de clientes oculta ese botón/dato).
   Future<void> guardarInfoPublica(String clave, String valor) async {
-    await _rpc('info_publica_guardar',
+    await _rpcEscritura('info_publica_guardar',
         {'p_clave': clave, 'p_valor': valor});
   }
 
