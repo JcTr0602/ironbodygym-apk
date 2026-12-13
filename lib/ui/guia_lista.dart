@@ -666,11 +666,30 @@ class _GuiaScreenState extends State<GuiaScreen> {
           // esta llave el servidor no subía imagen_rev al
           // reemplazar una foto existente.
           ..['imagen_cambiada'] = cambioImagen;
-        await _db.queueOp(
-          opUuid: const Uuid().v4(),
-          tipo: 'guia_upsert_publicado',
-          payload: payload,
-        );
+        // A10-18·k: UUID ESTABLE por (slug, base_revision)
+        // fijado en meta ANTES de encolar, y la marca
+        // «en cola» también va ANTES de las escrituras que
+        // pueden fallar tras el encolado: un fallo intermedio
+        // ya no deja la op encolada sin marca (al reintentar,
+        // GY-04 la ve en cola y no duplica la op).
+        final claveOp = 'guia_op_uuid_${slug}_$base';
+        var opUuid = await _db.getMeta(claveOp);
+        if (opUuid == null || opUuid.isEmpty) {
+          opUuid = const Uuid().v4();
+          await _db.setMeta(claveOp, opUuid);
+        }
+        await _db.setMeta('guia_en_cola_$slug', '1');
+        try {
+          await _db.queueOp(
+            opUuid: opUuid,
+            tipo: 'guia_upsert_publicado',
+            payload: payload,
+          );
+        } catch (_) {
+          // El encolado mismo falló: sin op no hay marca.
+          await _db.setMeta('guia_en_cola_$slug', '');
+          rethrow;
+        }
         // El espejo optimista refleja la imagen_rev que el
         // servidor asignará (revPub ya resuelta arriba, antes
         // de la subida versionada).
@@ -685,15 +704,16 @@ class _GuiaScreenState extends State<GuiaScreen> {
           'imagen_local': '',
           'actualizado_ts': isoHabana(ahoraHabana()),
         });
-        if (local.isNotEmpty) await _db.guiaBorrarImagenLocal(local);
         // 1.22 GY-03: NO borrar el .webp del bucket al
         // publicar: la op aún no viajó y si el servidor la
         // rechaza, la ficha publicada quedaría apuntando a
         // una imagen borrada. Con tiene_imagen=false las apps
         // dejan de mostrarla; el objeto huérfano se limpia en
         // el servidor (pendiente anotado), nunca por adelantado.
-        // 1.22 GY-04: marca de «en cola de publicación».
-        await _db.setMeta('guia_en_cola_$slug', '1');
+        // A10-18·k: la imagen LOCAL se borra al final de la
+        // secuencia asentada (op encolada + espejo + borrador
+        // + marca), no antes de confirmarse el encolado.
+        if (local.isNotEmpty) await _db.guiaBorrarImagenLocal(local);
         ok++;
         } catch (e) {
           // Yunque R5-M6-6: un fallo local a mitad del lote
