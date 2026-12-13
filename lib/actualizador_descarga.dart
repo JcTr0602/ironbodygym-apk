@@ -544,6 +544,10 @@ class DescargadorActualizacion {
     required void Function(EstadoDescarga)? alProgreso,
     required void Function(EstadoDescarga) fijarEstado,
     required _Tramo tramo,
+    // 1.50 (A4A-34): queda UNA renovación forzada ante un
+    // 401/403 con la URL creída viva (ver la rama de
+    // respuesta): la reentrada la consume.
+    bool renovacionForzadaDisponible = true,
   }) async {
     var est = estado;
     final total = tramo.objetivo.tamanoBytes;
@@ -626,7 +630,11 @@ class DescargadorActualizacion {
     // renovación devuelve la oferta entera con AMBAS
     // URLs frescas; cada tramo lee la suya.
     var of = oferta;
-    if (!tramo.urlVivaDe(of, _ahora().toUtc())) {
+    // A4A-34: ¿el reloj local creía viva la URL al
+    // arrancar? Si el servidor la rechaza aun así
+    // (401/403), hay UNA renovación forzada por pasada.
+    final urlCreidaViva = tramo.urlVivaDe(of, _ahora().toUtc());
+    if (!urlCreidaViva) {
       final renovada = await renovarUrl(of);
       if (renovada == null ||
           renovada.releaseId != of.releaseId ||
@@ -802,6 +810,33 @@ class DescargadorActualizacion {
           detalle: '416');
     } else if (respuesta.statusCode == 401 || respuesta.statusCode == 403) {
       await _descartarCuerpo(respuesta);
+      // 1.50 (A4A-34): 401/403 con la URL creída viva
+      // según el reloj local (desfase de reloj o caducidad
+      // anticipada del servidor): UNA renovación forzada
+      // y reintento dentro de la misma pasada. Si la
+      // renovada también falla, el error visible es el
+      // de siempre.
+      if (urlCreidaViva && renovacionForzadaDisponible) {
+        final renovada = await renovarUrl(of);
+        if (renovada != null &&
+            renovada.releaseId == of.releaseId &&
+            tramo.urlVivaDe(renovada, _ahora().toUtc()) &&
+            tramo.coincide(est, renovada)) {
+          final enCurso = _clienteEnCurso;
+          _clienteEnCurso = null;
+          enCurso?.close();
+          return _pasada(
+            almacen: almacen,
+            estado: est,
+            oferta: renovada,
+            renovarUrl: renovarUrl,
+            alProgreso: alProgreso,
+            fijarEstado: fijarEstado,
+            tramo: tramo,
+            renovacionForzadaDisponible: false,
+          );
+        }
+      }
       return fallar(ClaseErrorDescarga.urlCaducada,
           'http_${respuesta.statusCode}');
     } else {
