@@ -3124,7 +3124,12 @@ class SyncEngine {
     final ec = traducirErrorSync(e,
         httpStatus: httpStatus, persistenciaConfirmada: true);
     // Sin conexión pero hay internet: el servidor no responde.
-    if (ec.codigo == 'sin_conexion' && await _hayInternet()) {
+    // 1.50 (A1-03·a): la evidencia de línea sale del MEMO
+    // (_enLineaParaFoto, TTL 15 s), no de un lookup DNS
+    // fresco de hasta 5 s por cada error visible — en una
+    // ráfaga de fallos cada descripción pagaba su lookup.
+    if (ec.codigo == 'sin_conexion' &&
+        (await _enLineaParaFoto()) == true) {
       return ErrorSync(
         codigo: 'servidor_no_responde',
         tipo: TipoErrorSync.transitorio,
