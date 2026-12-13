@@ -4018,13 +4018,18 @@ class _ActividadScreenState extends State<ActividadScreen>
     var cup = 0.0;
     var usd = 0.0;
     for (final a in items) {
+      // A10-13·c (SOL): la guarda de fiado va ANTES de la
+      // rama de cola — un fiado aún en cola se sumaba como
+      // cobrado en la cabecera del grupo, contra el propio
+      // comentario de esta función y contra _kpi y
+      // _totalEnRango, que sí lo excluyen primero.
+      if (_esFiado(a)) continue;
       if (a['_en_cola'] == true) {
         cup += (a['_monto_cup'] as num?)?.toDouble() ?? 0;
         usd += (a['_monto_usd'] as num?)?.toDouble() ?? 0;
         continue;
       }
       if (!_esCobroServidor('${a['accion'] ?? ''}')) continue;
-      if (_esFiado(a)) continue;
       final m = _montosDe(a);
       cup += m.$1;
       usd += m.$2;
