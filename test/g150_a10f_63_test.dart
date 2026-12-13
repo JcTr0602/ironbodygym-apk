@@ -195,6 +195,23 @@ void main() {
     });
   });
 
+  group('A10-24·o — MUERTA: el resumen ya usa una sola fuente de filas',
+      () {
+    test('totalFilas se calcula una vez y alimenta filas y texto', () {
+      final fuente = File('lib/ui/exportar_excel.dart').readAsStringSync();
+      expect(fuente.contains('final totalFilas = filasDe(csvClientes)'),
+          isTrue);
+      expect(fuente.contains('filas: totalFilas,'), isTrue);
+      expect(
+          'filasDe(csvClientes) +\n            filasDe(csvPagos)'
+              .allMatches(fuente)
+              .length,
+          0,
+          reason: 'la suma duplicada (campo y texto por separado) '
+              'desapareció con la reescritura de A10-23·o');
+    });
+  });
+
   group('A10-24·m — MUERTA: las marcas locales ya se leen en lote', () {
     test('ocultosPorMarcasLocales es una lectura en lote y _cargar '
         'la invoca una sola vez', () {
