@@ -7789,11 +7789,15 @@ class _DialogoElegirSuplementoState
     return DialogoApp(
       titulo: 'Suplemento a vender',
       iconoTitulo: Icons.medication_rounded,
+      // 1.50 (B2b-18): alto ACOTADO, no fijo — con pocos
+      // suplementos el diálogo ya no reserva 380 dp vacíos.
       contenido: SizedBox(
         width: double.maxFinite,
-        height: 380,
-        child: Column(
-          children: [
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxHeight: 380),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
             TextField(
               controller: _ctrl,
               autofocus: true,
@@ -7808,7 +7812,7 @@ class _DialogoElegirSuplementoState
               onChanged: (_) => setState(() {}),
             ),
             const SizedBox(height: 8),
-            Expanded(
+            Flexible(
               child: filtrados.isEmpty
                   ? Center(
                       // 1.36 H-B1 (136-482): sin catálogo no
@@ -7820,30 +7824,40 @@ class _DialogoElegirSuplementoState
                           textAlign: TextAlign.center),
                     )
                   : ListView.builder(
-                      // 1.49 (A6b-08): sin shrinkWrap — la
-                      // lista ya vive acotada en un Expanded.
+                      // 1.50 (B2b-18): shrinkWrap dentro del
+                      // alto acotado (antes Expanded fijo).
+                      shrinkWrap: true,
                       itemCount: filtrados.length,
                       itemBuilder: (_, i) {
                         final x = filtrados[i];
                         final moneda = LocalDb.monedaDe(x);
+                        // 1.50 (B2b-18): precio NULO = «Sin
+                        // precio», nunca 0 inventado.
                         final precio =
                             (x['precio_oficial'] as num?)
-                                    ?.toDouble() ??
-                                0;
+                                ?.toDouble();
                         final stock =
                             (x['stock'] as num?)?.toInt() ?? 0;
                         return ListTile(
                           title: Text('${x['nombre'] ?? ''}'),
-                          subtitle: Text(
-                              '${fmtMonto(precio)} $moneda · '
-                              'quedan $stock'),
+                          subtitle: Text('quedan $stock'),
+                          // El precio manda a la derecha, en
+                          // negrita, como importe que es.
+                          trailing: Text(
+                            precio == null
+                                ? 'Sin precio'
+                                : '${fmtMonto(precio)} $moneda',
+                            style: AppTexto.cuerpo.copyWith(
+                                fontWeight: FontWeight.bold),
+                          ),
                           onTap: () =>
                               Navigator.pop(context, x),
                         );
                       },
                     ),
             ),
-          ],
+            ],
+          ),
         ),
       ),
       acciones: [
