@@ -47,6 +47,17 @@ import 'panel_resto_sistema.dart' show etiquetaTablaEspejo;
 /// Tarjeta de sección (mismo diseño que la antigua administración).
 /// v1.3.6 (Argón, diseño): el icono del encabezado usa el badge squircle
 /// del sistema (igual que Home) para no dejar dos estilos conviviendo.
+/// A10-18·g: gravedad de un valor de diagnóstico. Los
+/// valores `wm_*` empiezan por la marca de agua
+/// («2026-… · filas=3 · ERROR: …»), así que el error se
+/// busca TRAS el prefijo, no con startsWith: 0 = error,
+/// 1 = sin verificar, 2 = resto.
+int gravedadEstadoDiag(String valor) {
+  if (valor.startsWith('ERROR') || valor.contains('· ERROR')) return 0;
+  if (valor.contains('SIN VERIFICAR')) return 1;
+  return 2;
+}
+
 Widget seccionAdmin(
     BuildContext context, IconData icono, String titulo, List<Widget> hijos) {
   return Padding(
@@ -1537,12 +1548,7 @@ class _SeccionDiagnosticoScreenState extends State<SeccionDiagnosticoScreen> {
   /// fuera el muro plano donde un ERROR se veía como un OK.
   /// Las filas a cero no se pintan.
   List<MapEntry<String, String>> _datosOrdenadosDiag() {
-    int rango(MapEntry<String, String> e) =>
-        e.value.startsWith('ERROR')
-            ? 0
-            : e.value.startsWith('SIN VERIFICAR')
-                ? 1
-                : 2;
+    int rango(MapEntry<String, String> e) => gravedadEstadoDiag(e.value);
     final lista =
         _datos.entries.where((e) => e.value.trim() != '0').toList();
     lista.sort((a, b) => rango(a).compareTo(rango(b)));
@@ -1550,8 +1556,8 @@ class _SeccionDiagnosticoScreenState extends State<SeccionDiagnosticoScreen> {
   }
 
   Widget _filaEstadoDiag(String etiqueta, String valor) {
-    final grave = valor.startsWith('ERROR');
-    final sinVerificar = valor.startsWith('SIN VERIFICAR');
+    final grave = gravedadEstadoDiag(valor) == 0;
+    final sinVerificar = gravedadEstadoDiag(valor) == 1;
     final (IconData icono, Color color) = grave
         ? (Icons.error_rounded, AppColores.error)
         : sinVerificar
