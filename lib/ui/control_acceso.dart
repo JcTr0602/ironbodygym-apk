@@ -1802,9 +1802,11 @@ class _DialogoResultadosMasivosState
                     // en el mensaje).
                     final telWa = normalizarTelefonoWaMe(
                         '${r['telefono'] ?? ''}');
-                    final tel8 = telWa.length >= 8
-                        ? telWa.substring(telWa.length - 8)
-                        : '${r['telefono'] ?? ''}';
+                    // A10-12·h: la MISMA regla de 8 dígitos
+                    // del modal individual (telefono8PinAcceso):
+                    // aquí el respaldo era el teléfono CRUDO.
+                    final tel8 = telefono8PinAcceso(
+                        '${r['telefono'] ?? ''}', telWa);
                     return ListTile(
                       dense: true,
                       title: Text('${r['nombre'] ?? ''}'),

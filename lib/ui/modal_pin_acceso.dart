@@ -24,13 +24,25 @@ import 'componentes.dart';
 /// vale) — el sanitizador propio que vivía aquí era laxo (no
 /// exigía 5/6) y el mensaje imprimía el teléfono CRUDO, con el
 /// prefijo o los separadores que trajera la ficha.
+/// A10-12·h (LIM): los 8 dígitos que el cliente teclea en
+/// la app, con UNA sola regla para el modal individual y
+/// el lote masivo de Control de Acceso (que la llevaban
+/// copiada y DIVERGENTE: ante un teléfono no normalizable,
+/// el modal caía a los dígitos del crudo y el lote al
+/// crudo tal cual, con espacios o prefijo — y ese texto es
+/// la clave `telefono8` del mensaje). Con un móvil válido
+/// el resultado es el de siempre: los últimos 8 del número
+/// normalizado.
+String telefono8PinAcceso(String telefonoCrudo, String telWa) =>
+    telWa.length >= 8
+        ? telWa.substring(telWa.length - 8)
+        : telefonoCrudo.replaceAll(RegExp(r'[^0-9]'), '');
+
 void mostrarModalPin(
     BuildContext context, String pin, String telefono, String nombre) {
   final telWa = normalizarTelefonoWaMe(telefono);
   // Los 8 dígitos limpios que el cliente teclea en la app.
-  final tel8 = telWa.length >= 8
-      ? telWa.substring(telWa.length - 8)
-      : telefono.replaceAll(RegExp(r'[^0-9]'), '');
+  final tel8 = telefono8PinAcceso(telefono, telWa);
   showDialog(
     context: context,
     barrierDismissible: false,
