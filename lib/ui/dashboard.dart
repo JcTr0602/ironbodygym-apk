@@ -1136,6 +1136,12 @@ class _DashboardScreenState extends State<DashboardScreen> {
                       ),
                     ),
                   ],
+                  // 1.50 (B1b-08): el desglose del entrenador
+                  // hereda la lógica del dueño (_desgloses):
+                  // filas en cero fuera, cortes rotulados
+                  // («Por método» / «Por tipo») y la sección
+                  // entera desaparece si su mes es cero.
+                  if (_miMes != 0) ...[
                   const EncabezadoSeccion(
                       titulo: 'Desglose del mes'),
                   Tarjeta(
@@ -1143,43 +1149,67 @@ class _DashboardScreenState extends State<DashboardScreen> {
                       crossAxisAlignment:
                           CrossAxisAlignment.start,
                       children: [
-                        _filaDesglose(
-                            'Efectivo',
-                            _miPorMetodo['efectivo'] ?? 0,
-                            _miMes),
-                        _filaDesglose(
-                            'Transferencia',
-                            _miPorMetodo['transferencia'] ?? 0,
-                            _miMes),
-                        _filaDesglose(
-                            'Suplementos',
-                            _miPorMetodo['suplementos'] ?? 0,
-                            _miMes),
-                        // Ronda 3-9 #7: servicios del entrenador.
-                        _filaDesglose(
-                            'Servicios',
-                            _miPorMetodo['servicios'] ?? 0,
-                            _miMes),
-                        const Divider(height: 16),
-                        _filaDesglose(
-                            'Mensualidades',
-                            _miPorTipo['mensual'] ?? 0,
-                            _miMes),
-                        _filaDesglose(
-                            'Pago diario',
-                            _miPorTipo['diario'] ?? 0,
-                            _miMes),
-                        // D2: el bloque por tipo también suma el mes;
-                        // faltaba Suplementos (panel 2026-10-21).
-                        _filaDesglose(
-                            'Suplementos',
-                            _miPorTipo['suplementos'] ?? 0,
-                            _miMes),
-                        // Ronda 3-9 #7: servicios del entrenador.
-                        _filaDesglose(
-                            'Servicios',
-                            _miPorTipo['servicios'] ?? 0,
-                            _miMes),
+                        if ((_miPorMetodo['efectivo'] ?? 0) != 0 ||
+                            (_miPorMetodo['transferencia'] ?? 0) != 0 ||
+                            (_miPorMetodo['suplementos'] ?? 0) != 0 ||
+                            (_miPorMetodo['servicios'] ?? 0) != 0) ...[
+                          Text('Por método',
+                              style: AppTexto.secundario.copyWith(
+                                  fontWeight: FontWeight.w700)),
+                          if ((_miPorMetodo['efectivo'] ?? 0) != 0)
+                            _filaDesglose(
+                                'Efectivo',
+                                _miPorMetodo['efectivo'] ?? 0,
+                                _miMes),
+                          if ((_miPorMetodo['transferencia'] ?? 0) != 0)
+                            _filaDesglose(
+                                'Transferencia',
+                                _miPorMetodo['transferencia'] ?? 0,
+                                _miMes),
+                          if ((_miPorMetodo['suplementos'] ?? 0) != 0)
+                            _filaDesglose(
+                                'Suplementos',
+                                _miPorMetodo['suplementos'] ?? 0,
+                                _miMes),
+                          // Ronda 3-9 #7: servicios del entrenador.
+                          if ((_miPorMetodo['servicios'] ?? 0) != 0)
+                            _filaDesglose(
+                                'Servicios',
+                                _miPorMetodo['servicios'] ?? 0,
+                                _miMes),
+                        ],
+                        if ((_miPorTipo['mensual'] ?? 0) != 0 ||
+                            (_miPorTipo['diario'] ?? 0) != 0 ||
+                            (_miPorTipo['suplementos'] ?? 0) != 0 ||
+                            (_miPorTipo['servicios'] ?? 0) != 0) ...[
+                          const Divider(height: 16),
+                          Text('Por tipo',
+                              style: AppTexto.secundario.copyWith(
+                                  fontWeight: FontWeight.w700)),
+                          if ((_miPorTipo['mensual'] ?? 0) != 0)
+                            _filaDesglose(
+                                'Mensualidades',
+                                _miPorTipo['mensual'] ?? 0,
+                                _miMes),
+                          if ((_miPorTipo['diario'] ?? 0) != 0)
+                            _filaDesglose(
+                                'Pago diario',
+                                _miPorTipo['diario'] ?? 0,
+                                _miMes),
+                          // D2: el bloque por tipo también suma el mes;
+                          // faltaba Suplementos (panel 2026-10-21).
+                          if ((_miPorTipo['suplementos'] ?? 0) != 0)
+                            _filaDesglose(
+                                'Suplementos',
+                                _miPorTipo['suplementos'] ?? 0,
+                                _miMes),
+                          // Ronda 3-9 #7: servicios del entrenador.
+                          if ((_miPorTipo['servicios'] ?? 0) != 0)
+                            _filaDesglose(
+                                'Servicios',
+                                _miPorTipo['servicios'] ?? 0,
+                                _miMes),
+                        ],
                         // 1.49 (A7b-17 · ALTA): el mismo
                         // acceso SEGURO que la rama del dueño
                         // (136-1030): «mejor» puede faltar o
@@ -1198,6 +1228,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                       ],
                     ),
                   ),
+                  ], // 1.50 (B1b-08): fin de «si _miMes != 0»
                 ],
               ),
             ),
