@@ -148,6 +148,26 @@ String bandaColocacionCobro(String? nuevoHasta) {
   return 'ad';
 }
 
+
+/// 1.50 (B4a-03): conteo cruzado del vacío por búsqueda —
+/// la pestaña vacía dice cuántas coincidencias hay en las
+/// DEMÁS pestañas con la misma búsqueda («hay 3 en «Al
+/// día»»), para no confundir «no está aquí» con «no
+/// existe». PURO.
+String textoConteoCruzadoListas({
+  required int pestanaActual,
+  required List<int> conteosPorPestana,
+}) {
+  final partes = <String>[];
+  for (var i = 0; i < conteosPorPestana.length; i++) {
+    if (i == pestanaActual || conteosPorPestana[i] <= 0) continue;
+    partes.add(
+        '${conteosPorPestana[i]} en «${VistaLista.nombresPestana[i]}»');
+  }
+  if (partes.isEmpty) return '';
+  return ' Hay ${partes.join(', ')}.';
+}
+
 class VistaLista {
   final String nombre;
   final int pestana;
@@ -1991,7 +2011,14 @@ class _ListasScreenState extends State<ListasScreen>
           icono: Icons.search_off_rounded,
           titulo: 'Sin coincidencias',
           subtitulo: 'Ningún cliente de esta lista coincide '
-              'con «$_busqueda».',
+              'con «$_busqueda».'
+              '${textoConteoCruzadoListas(pestanaActual: pestana, conteosPorPestana: [
+                _visHoy.length,
+                _visPorVencer.length,
+                _visMenos30.length + _visSinFecha.length,
+                _visMas30.length,
+                _visAlDia.length,
+              ])}',
           textoAccion: 'Limpiar búsqueda',
           onAccion: () {
             _busquedaCtrl.clear();

@@ -22,6 +22,7 @@ import 'app_bar.dart';
 import 'buscar.dart' show FilaCliente;
 import 'componentes.dart';
 import 'diseno.dart';
+import 'listas.dart' show coincideBusquedaListas;
 
 /// Una función del Panel en el buscador.
 class FuncionPanel {
@@ -551,7 +552,13 @@ List<Map<String, dynamic>> buscarClientesPanel(
       }
       continue;
     }
-    if (tokens.every((t) => texto.contains(t))) {
+    // 1.50 (B4a-03): el núcleo de coincidencia es el
+    // COMÚN de Listas (tokens sin tildes sobre el nombre +
+    // dígitos del teléfono efectivo/carnet); los extras de
+    // esta superficie (texto con movil, puertas de rol y de
+    // eliminado, tope) se conservan como alternativa.
+    if (tokens.every((t) => texto.contains(t)) ||
+        coincideBusquedaListas(c, consulta)) {
       out.add(c);
       if (out.length >= limite) break;
     }
