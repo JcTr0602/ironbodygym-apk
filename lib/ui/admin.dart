@@ -1842,11 +1842,20 @@ class _AdminScreenState extends State<AdminScreen> {
       mostrarSnack(context, 'El monto debe ser un número mayor que cero.', significado: SignificadoChip.alerta);
       return;
     }
+    // A10-24·f: los días reciben la MISMA regla que en
+    // _agregarTipo — inválidos o ≤0 abortan con aviso.
+    // Antes se conservaba t.dias EN SILENCIO y la duración
+    // guardada era otra que la tecleada (los días deciden
+    // cuánto dura lo cobrado).
+    if (dias == null || dias <= 0) {
+      mostrarSnack(context, 'Los días deben ser un número mayor que cero.', significado: SignificadoChip.alerta);
+      return;
+    }
     final nuevo = TipoPago(
         id: t.id,
         nombre: nombre,
         monto: monto,
-        dias: (dias != null && dias > 0) ? dias : t.dias,
+        dias: dias,
         activo: t.activo,
         soloMenores: t.soloMenores);
     // SL-9 (A1): un cambio de PRECIO no se aplica a ciegas: se
