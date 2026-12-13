@@ -14,6 +14,26 @@ void main() {
   final controlador =
       File('lib/actualizador_controlador.dart').readAsStringSync();
 
+  group('A4A-25 · el despertador de cabeceras se arma al nacer '
+      'la pasada', () {
+    final descarga =
+        File('lib/actualizador_descarga.dart').readAsStringSync();
+    test('_pasada arma _despertarCabeceras antes de la '
+        'renovación y la carrera de cabeceras reusa ese '
+        'completer', () {
+      final i = descarga.indexOf('Future<ResultadoDescarga> _pasada({');
+      final tramo = descarga.substring(i, i + 5200);
+      final iArma = tramo.indexOf('_despertarCabeceras = Completer<void>();');
+      final iRenueva = tramo.indexOf('renovarUrl(of)');
+      expect(iArma, isNonNegative);
+      expect(iRenueva, greaterThan(iArma),
+          reason: 'el arma va ANTES de la renovación');
+      expect(descarga,
+          contains('final despertar = _despertarCabeceras ?? '
+              'Completer<void>();'));
+    });
+  });
+
   group('A4A-21 · descartar espera también al run Dart en curso',
       () {
     test('tras esperarParadaNativa, descartar espera _runActivo '

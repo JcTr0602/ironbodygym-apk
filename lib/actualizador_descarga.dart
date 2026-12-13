@@ -548,6 +548,15 @@ class DescargadorActualizacion {
     var est = estado;
     final total = tramo.objetivo.tamanoBytes;
     _etapaActual = 'apertura';
+    // 1.50 (A4A-25): el despertador de cabeceras se arma
+    // AL NACER la pasada, no tras la renovación y la
+    // creación del cliente: pedirPausa/pedirCancelacion/
+    // abortarPasada llaman _aterrizarAhora(), que sin
+    // completer era un no-op — la orden no se perdía (la
+    // flag quedaba puesta y el cuerpo la honra), pero el
+    // DESPERTADOR sí: con la red muda en la preparación,
+    // la pausa esperaba al timeout de inactividad.
+    _despertarCabeceras = Completer<void>();
 
     Future<EstadoDescarga> persistir(EstadoDescarga e) async {
       final previa = _etapaActual;
@@ -671,7 +680,11 @@ class DescargadorActualizacion {
     ));
 
     http.StreamedResponse respuesta;
-    final despertar = Completer<void>();
+    // A4A-25: se REUSA el despertador armado al nacer la
+    // pasada (si una orden llegó durante la preparación,
+    // ya está completado y la carrera de cabeceras lo ve
+    // en el acto).
+    final despertar = _despertarCabeceras ?? Completer<void>();
     _despertarCabeceras = despertar;
     final envio = _clienteActivo.send(peticion);
     try {
