@@ -113,7 +113,11 @@ bool coincideConConsultaListas(
   final digQ = consulta.digQ;
   if (digQ.isNotEmpty) {
     final tel = telefonoEfectivoLocal(c);
-    if (tel != '—' && tel.contains(digQ)) return true;
+    // A10-22·f: el teléfono efectivo también va a dígitos:
+    // guardado con espacios, guiones o prefijo, en crudo no
+    // contenía la consulta ya normalizada y no se encontraba.
+    final telDig = tel.replaceAll(_reNoDigitosListas, '');
+    if (telDig.isNotEmpty && telDig.contains(digQ)) return true;
     // F2G-14 (122-08): la fila ENSEÑA el carnet como
     // desambiguador — teclearlo tiene que encontrar al cliente.
     final carnet = '${c['carnet'] ?? ''}'.replaceAll(_reNoDigitosListas, '');

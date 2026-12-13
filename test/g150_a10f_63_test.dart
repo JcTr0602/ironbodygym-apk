@@ -9,6 +9,7 @@ import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 import 'package:ironbody_gym/localdb.dart';
 import 'package:ironbody_gym/ui/cola.dart';
+import 'package:ironbody_gym/ui/listas.dart';
 
 Future<Database> _dbFotos() async {
   sqfliteFfiInit();
@@ -70,6 +71,32 @@ void main() {
       expect(n, 0);
       final filas = await db.query('fotos_cola');
       expect(filas.single['estado'], 'error');
+    });
+  });
+
+  group('A10-22·f — buscar por teléfono formateado encuentra', () {
+    test('teléfono guardado con espacios y prefijo casa por dígitos', () {
+      final c = <String, dynamic>{
+        'nombre': 'Juan Pérez',
+        'telefono': '+53 5123 4567',
+        'movil': null,
+        'carnet': '95010112345',
+      };
+      expect(coincideBusquedaListas(c, '51234567'), isTrue);
+      expect(coincideBusquedaListas(c, '5123-4567'), isTrue);
+      expect(coincideBusquedaListas(c, '+53 5123 4567'), isTrue);
+      expect(coincideBusquedaListas(c, '59998877'), isFalse);
+    });
+
+    test('el carnet sigue encontrando y el nombre también', () {
+      final c = <String, dynamic>{
+        'nombre': 'Juan Pérez',
+        'telefono': '51234567',
+        'movil': null,
+        'carnet': '95010112345',
+      };
+      expect(coincideBusquedaListas(c, '95010112345'), isTrue);
+      expect(coincideBusquedaListas(c, 'perez juan'), isTrue);
     });
   });
 }
