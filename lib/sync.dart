@@ -4242,7 +4242,16 @@ class SyncEngine {
         // forzar su re-descarga con mensaje propio).
         var ultimoWmCorrida = 0;
         var ultimosLegiblesCorrida = 0;
+        // 1.50 (A1-04·a): avance POR INTENTO registrado
+        // (bitácora + meta durable). La recomendada NO es
+        // abortar por falta de progreso: el bucle conserva
+        // sus 3 intentos con el presupuesto de 4 min y el
+        // cortacircuitos de la corrida; lo que faltaba era
+        // PODER VER cuánto avanzó cada intento para no
+        // diagnosticar a ciegas un bucle que gira.
+        final avanceIntentos = <Map<String, Object?>>[];
         for (var i = 0; i < 3; i++) {
+          final bajadosAntesIntento = bajados;
           // 1.28 (M1-A1): cada intento de pull verifica que el
           // ciclo sigue siendo el dueño del lock.
           _exigirLockVivo();
@@ -4272,6 +4281,11 @@ class SyncEngine {
             errPullSync = descPull;
             AppLog.error(
                 'sync', 'pull_fallo', d: 'intento=$i error=$e');
+            avanceIntentos.add({
+              'intento': i + 1,
+              'bajados': bajados - bajadosAntesIntento,
+              'error': '$e',
+            });
             continue;
           }
           // 1.32 (O2F2S, Pieza 4): sin sesión válida no hay
@@ -4314,16 +4328,35 @@ class SyncEngine {
                 activasC.contains(
                     e.key.replaceFirst('mirror_corruptas_', '')));
           } catch (_) {}
-          if (cicloCompleto(
+          final completoIntento = cicloCompleto(
               serverSeqConfirmado: _serverSeqConfirmadoEnCorrida,
               watermarkMinimo: wm,
               clientesLegibles: legibles > 0,
               incidenciasOk: _incidenciasOkUltimaPasada,
-              espejoSinCorruptas: espejoSinCorruptas)) {
+              espejoSinCorruptas: espejoSinCorruptas);
+          avanceIntentos.add({
+            'intento': i + 1,
+            'bajados': bajados - bajadosAntesIntento,
+            'watermark': wm,
+            'legibles': legibles,
+            'completo': completoIntento,
+          });
+          AppLog.info('sync', 'pull_intento',
+              d: 'intento=${i + 1} '
+                  'bajados=${bajados - bajadosAntesIntento} '
+                  'wm=$wm legibles=$legibles '
+                  'completo=$completoIntento');
+          if (completoIntento) {
             completo = true;
             break;
           }
         }
+        // A1-04·a: el avance por intento queda durable
+        // para el diagnóstico (última corrida).
+        try {
+          await _db.setMeta(
+              'diag_pull_intentos', jsonEncode(avanceIntentos));
+        } catch (_) {}
         // v1.2.9+47: guardar estados separados (Gemini: manejar los 3 casos).
         await _db.setMeta('last_push_error', errPush ?? '');
         await _db.setMeta('last_pull_error', errPull ?? '');
