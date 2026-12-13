@@ -6533,7 +6533,12 @@ class GraficoBarrasDiarias extends StatelessWidget {
                   ? CircularProgressIndicator(
                       color: AppColores.textoNaranja(context))
                   : Text('No se pudo cargar el gráfico',
-                      style: AppTexto.minuscula.copyWith(
+                      // 1.50 (B6b-01): los estados del
+                      // gráfico suben de minuscula a
+                      // metadato (el paso compatible de
+                      // F2S-16; sacar la cifra de la barra
+                      // no está probado en captura).
+                      style: AppTexto.metadato.copyWith(
                           color: AppColores.errorTexto(context))),
             ),
           ),
@@ -6555,7 +6560,8 @@ class GraficoBarrasDiarias extends StatelessWidget {
             height: altura,
             child: Center(
               child: Text('Sin actividad en el período',
-                  style: AppTexto.minuscula.copyWith(
+                  // 1.50 (B6b-01): estado en metadato.
+                  style: AppTexto.metadato.copyWith(
                       color: AppColores.textoSecundario(context))),
             ),
           ),
@@ -6698,7 +6704,8 @@ class GraficoBarrasDiarias extends StatelessWidget {
   /// extremas van protegidas: Flexible + elipsis.
   Widget _pieEje(BuildContext context,
       {required bool conDatos, int maximo = 0}) {
-    final estilo = AppTexto.minuscula
+    // 1.50 (B6b-01): el pie del eje sube a metadato.
+    final estilo = AppTexto.metadato
         .copyWith(color: AppColores.textoSecundario(context));
     return Row(
       mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -6717,6 +6724,9 @@ class GraficoBarrasDiarias extends StatelessWidget {
           child: Text(conDatos ? 'máx $maximo$unidadEje' : '',
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
+              // 1.50 (B6b-01): el slot central del pie
+              // se centra (antes heredaba el inicio).
+              textAlign: TextAlign.center,
               style: estilo),
         ),
         Flexible(
