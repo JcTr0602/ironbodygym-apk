@@ -4991,6 +4991,13 @@ class _FichaScreenState extends State<FichaScreen> {
                                           congelado: pausado,
                                           dias: dias,
                                           colorMarco: colorMarco,
+                                          telefonoTexto: c == null ||
+                                                  _telefonoEfectivoVisible(
+                                                          c) ==
+                                                      '—'
+                                              ? null
+                                              : _telefonoEfectivoVisible(
+                                                  c),
                                         ),
                                       )
                                     : Column(
@@ -5027,15 +5034,33 @@ class _FichaScreenState extends State<FichaScreen> {
                                       : AppMovimiento.media,
                               curve: AppMovimiento.curvaSuave,
                               alignment: Alignment.topCenter,
-                              child: _cabeceraCompacta
-                                  ? const SizedBox.shrink(
-                                      key: ValueKey(
-                                          'ficha-banda-sync-plegada'))
-                                  : _BandaSyncFicha(
+                              // 1.50 (B2a-06): la banda NO se
+                              // pliega con la cabecera cuando la
+                              // sync está EN ERROR — el error no
+                              // puede quedar escondido tras el
+                              // pliegue; el resto de estados
+                              // pliega como siempre.
+                              child: StreamBuilder<SyncStatus>(
+                                stream: SyncEngine
+                                    .instance.statusStream,
+                                initialData:
+                                    SyncEngine.instance.currentStatus,
+                                builder: (ctxBanda, snapBanda) {
+                                  final enError =
+                                      varianteBannerDe(snapBanda.data!) ==
+                                          VarianteBanner.error;
+                                  if (_cabeceraCompacta && !enError) {
+                                    return const SizedBox.shrink(
+                                        key: ValueKey(
+                                            'ficha-banda-sync-plegada'));
+                                  }
+                                  return _BandaSyncFicha(
                                       key: const ValueKey(
                                           'ficha-banda-sync'),
                                       onVerificar: _verificarServidor,
-                                      verificando: _verificando),
+                                      verificando: _verificando);
+                                },
+                              ),
                             ),
                           ),
                           _barraPestanasFicha(),
@@ -5204,6 +5229,10 @@ class _FichaScreenState extends State<FichaScreen> {
     required bool congelado,
     required int? dias,
     required Color colorMarco,
+    // 1.50 (B2a-06): el teléfono también vive en la barra
+    // compacta — al plegar la cabecera no se pierde el
+    // número del cliente.
+    String? telefonoTexto,
   }) {
     // 1.30 (Oleada 10, FICHA-04): la barra ofrece LA
     // acción del momento (función pura
@@ -5232,19 +5261,12 @@ class _FichaScreenState extends State<FichaScreen> {
     // «Sin pagos», «Cuenta a la Casa» — con
     // singular/plural correctos: la forma plegada ya no
     // escribe el mismo estado de otra forma (FC-11/15).
-    final textoEstadoBarra = esCasa
-        ? 'Cuenta a la Casa'
-        : congelado
-            ? 'Congelado'
-            : dias == null
-                ? 'Sin pagos'
-                : dias < 0
-                    ? 'Vencido ${-dias} día${-dias == 1 ? '' : 's'}'
-                    : dias == 0
-                        ? 'Vence hoy'
-                        : dias <= 7
-                            ? 'Vence en $dias día${dias == 1 ? '' : 's'}'
-                            : 'Al día · $dias días';
+    // 1.50 (B2a-06): el estado de la barra compacta sale de
+    // textoEstadoLlanoFicha() — la MISMA frase que la ficha
+    // usa en llano («En congelación», no «Congelado» a
+    // secas): una sola forma de decir el estado.
+    final textoEstadoBarra = textoEstadoLlanoFicha(
+        esCasa: esCasa, pausado: congelado, dias: dias);
     // 1.33: la barra se monta EN FLUJO en el hueco de la
     // cabecera plegada (el AnimatedSize del build la anima
     // al entrar y al salir). Hasta la 1.32 era un overlay
@@ -5313,6 +5335,32 @@ class _FichaScreenState extends State<FichaScreen> {
                             ),
                           ],
                         ),
+                        // 1.50 (B2a-06): el teléfono, en la
+                        // barra compacta bajo el estado.
+                        if (telefonoTexto != null)
+                          Padding(
+                            padding:
+                                const EdgeInsets.only(top: 2),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(Icons.phone_rounded,
+                                    size: 12,
+                                    color: AppColores.textoSecundario(
+                                        context)),
+                                const SizedBox(width: 4),
+                                Flexible(
+                                  child: Text(telefonoTexto,
+                                      style: AppTexto.metadato.copyWith(
+                                          color: AppColores
+                                              .textoSecundario(context)),
+                                      maxLines: 1,
+                                      overflow:
+                                          TextOverflow.ellipsis),
+                                ),
+                              ],
+                            ),
+                          ),
                       ],
                     ),
                   ),
@@ -5408,6 +5456,20 @@ class _FichaScreenState extends State<FichaScreen> {
                       );
                     },
                   ),
+                  // 1.50 (B2a-06): si la foto quedó en error,
+                  // su REINTENTO también vive en la barra
+                  // compacta — al plegar la cabecera, el aviso
+                  // de la foto (y su salida) no desaparecen.
+                  if (_estadoFoto == 'error')
+                    IconButton(
+                      key: const ValueKey('ficha-compacta-foto'),
+                      tooltip: 'Reintentar foto',
+                      icon: const Icon(
+                          Icons.photo_camera_rounded,
+                          size: 20,
+                          color: AppColores.error),
+                      onPressed: _reintentarFoto,
+                    ),
                   // 1.34 (DIS-06): el botón cede espacio
                   // (Flexible + etiqueta recortable) en vez
                   // de desbordar la barra: con la escala de
