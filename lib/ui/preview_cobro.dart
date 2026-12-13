@@ -864,33 +864,21 @@ Future<ResultadoCobro> _cobrarConPreviewYReciboFlujo({
     if (recotizado != null) {
       final montoViejo = (payload['monto'] as num?)?.toDouble() ?? 0;
       if ((recotizado.total - montoViejo).abs() > 0.01) {
-        final acepta = await showDialog<bool>(
-          context: context,
-          builder: (ctx) => AlertDialog(
-            title: const Text('El precio cambió'),
-            content: Text('Mientras decidías, el precio de '
-                '$nombreCliente cambió: era '
-                '${fmtMonto(montoViejo)} CUP y ahora es '
-                '${fmtMonto(recotizado.total)} CUP.\n\n'
-                '¿Cobrar con el precio nuevo?'),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(ctx, false),
-                child: const Text('Cancelar cobro'),
-              ),
-              FilledButton(
-                onPressed: () => Navigator.pop(ctx, true),
-                child: const Text('Cobrar precio nuevo'),
-              ),
-            ],
-          ),
-        );
-        if (acepta != true || !context.mounted) {
-          return ResultadoCobro.cancelado;
-        }
+        // 1.50 B3-15: la recotización ya NO interrumpe con
+        // un modal ANTES de la revisión — el precio nuevo
+        // se aplica y el cambio viaja como AVISO en el
+        // propio preview (payload['_avisos'], que el ticket
+        // ya pinta): el cobrador lo ve con todo el cobro a
+        // la vista y decide ahí, con Cancelar a un toque.
         payload['monto'] = recotizado.total;
         payload['_escalon'] = recotizado.escalon;
-        payload['_avisos'] = recotizado.avisos;
+        payload['_avisos'] = [
+          'El precio cambió mientras decidías: era '
+              '${fmtMonto(montoViejo)} CUP y ahora es '
+              '${fmtMonto(recotizado.total)} CUP. Se cobra '
+              'el precio nuevo.',
+          ...recotizado.avisos,
+        ];
       }
     }
   }
@@ -925,6 +913,19 @@ Future<ResultadoCobro> _cobrarConPreviewYReciboFlujo({
   }
   final monto = (payload['monto'] as num?) ?? 0;
   final vencRaw = '${payload['pagado_hasta'] ?? ''}';
+  // 1.50 B3-15: el aviso de posible duplicado va ANTES de
+  // la revisión (T16) — tras confirmar en el preview, el
+  // cobro ya se sentía cerrado y el aviso llegaba como un
+  // paso atrás; antes, es parte de decidir si este cobro
+  // procede.
+  final sigueCobro = await confirmarSiPareceDuplicado(
+    context,
+    tipo: 'pago_mensual',
+    coincide: (p) => pagoPareceDuplicado(p, payload),
+    descripcion:
+        'otro cobro a $nombreCliente por ${fmtMonto(monto)} CUP',
+  );
+  if (!sigueCobro || !context.mounted) return ResultadoCobro.cancelado;
   final respuestaPreview =
       await Navigator.of(context).push<String>(
     RutaIron(
@@ -991,17 +992,6 @@ Future<ResultadoCobro> _cobrarConPreviewYReciboFlujo({
   if (respuestaPreview != 'confirmar' || !context.mounted) {
     return ResultadoCobro.cancelado;
   }
-
-  // T16 (1.20): aviso si ya hay un cobro igual en la cola
-  // (doble toque o reintento con mala conexión).
-  final sigueCobro = await confirmarSiPareceDuplicado(
-    context,
-    tipo: 'pago_mensual',
-    coincide: (p) => pagoPareceDuplicado(p, payload),
-    descripcion:
-        'otro cobro a $nombreCliente por ${fmtMonto(monto)} CUP',
-  );
-  if (!sigueCobro || !context.mounted) return ResultadoCobro.cancelado;
 
   // Argón P1#4 (contrato con PagoScreen._deshacerUltimo): leer el
   // pagado_hasta anterior del espejo ANTES de encolar, aplicar la
