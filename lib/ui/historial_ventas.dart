@@ -28,6 +28,28 @@ import 'hoja_accion.dart';
 import 'tarjetas_wa.dart';
 import '../app_log.dart';
 
+/// 1.50 A8e-17: normalizador ÚNICO de una venta del
+/// historial — precio/cantidad/total/ids/moneda se leen en
+/// UN sitio. Antes cinco sitios reparseaban la fila a mano
+/// con pequeñas divergencias (la moneda, `via_inscripcion`)
+/// y totales/fila/recibo podían discrepar entre sí.
+({int? id, int? suplementoId, int? clienteId, double precio,
+    int cantidad, double total, String moneda})
+    ventaHistorialNormalizada(Map<String, dynamic> v) {
+  final precio = (v['precio'] as num?)?.toDouble() ?? 0;
+  final cantidad = (v['cantidad'] as num?)?.toInt() ?? 0;
+  return (
+    id: SyncEngine.enteroTolerante(v['id']),
+    suplementoId: SyncEngine.enteroTolerante(v['suplemento_id']),
+    clienteId: SyncEngine.enteroTolerante(v['cliente_id']) ??
+        SyncEngine.enteroTolerante(v['fiado_cliente_id']),
+    precio: precio,
+    cantidad: cantidad,
+    total: (v['total'] as num?)?.toDouble() ?? precio * cantidad,
+    moneda: LocalDb.monedaDe(v),
+  );
+}
+
 /// Totales del historial excluyendo ventas de clientes protegidos
 /// (Argón #9, ALTO). La tarjeta ya oculta fecha y total de la venta
 /// protegida, pero _totales() sumaba todas las filas: con pocas
@@ -48,7 +70,8 @@ import '../app_log.dart';
     // y la venta cuya anulación sigue viva en cola (la
     // pantalla ya calcula el conjunto para el chip; el
     // total decía lo contrario que la fila).
-    final idVenta = (v['id'] as num?)?.toInt();
+    final n = ventaHistorialNormalizada(v);
+    final idVenta = n.id;
     if (idVenta != null && anuladasPendientes.contains(idVenta)) {
       continue;
     }
@@ -62,15 +85,12 @@ import '../app_log.dart';
     if (ventaHistorialProtegida(v, clientesPorId, esDueno: esDueno)) {
       continue;
     }
-    final precio = (v['precio'] as num?)?.toDouble() ?? 0;
-    final cant = (v['cantidad'] as num?)?.toInt() ?? 0;
-    final total =
-        (v['total'] as num?)?.toDouble() ?? precio * cant;
-    // D2-09: moneda normalizada (LocalDb.monedaDe).
-    if (LocalDb.monedaDe(v) == 'USD') {
-      usd += total;
+    // D2-09: moneda normalizada (LocalDb.monedaDe), vía el
+    // normalizador único (A8e-17).
+    if (n.moneda == 'USD') {
+      usd += n.total;
     } else {
-      cup += total;
+      cup += n.total;
     }
   }
   return (cup: cup, usd: usd);
@@ -170,8 +190,7 @@ bool ventaHistorialProtegida(
         ? {'protegido': v['protegido']}
         : {'protegido': v['comprador_protegido']});
   }
-  final cid = (v['cliente_id'] as num?)?.toInt() ??
-      (v['fiado_cliente_id'] as num?)?.toInt();
+  final cid = ventaHistorialNormalizada(v).clienteId;
   if (cid == null) return false;
   final cli = clientesPorId[cid];
   if (cli == null) return true;
@@ -879,11 +898,16 @@ class _HistorialVentasScreenState
   }
 
 
-  Widget _fila(Map<String, dynamic> v) {    final prodId = (v['suplemento_id'] as num?)?.toInt();
+  Widget _fila(Map<String, dynamic> v) {
+    // 1.50 A8e-17: la fila lee la venta por el normalizador
+    // único (y desaparece el ejemplar muerto que se calculaba
+    // sin usarse).
+    final nv = ventaHistorialNormalizada(v);
+    final prodId = nv.suplementoId;
     final prod = prodId != null ? _productos[prodId] : null;
     final nombreProd =
         '${prod?['nombre'] ?? 'Producto sin nombre'}';
-    final precio = (v['precio'] as num?)?.toDouble() ?? 0;
+    final precio = nv.precio;
     // 1.49 DIN2-4-23 (c): el chip «precio diferente» compara
     // contra el oficial ASENTADO en la propia venta, no contra
     // el oficial ACTUAL del producto — tras una subida de
@@ -892,20 +916,15 @@ class _HistorialVentasScreenState
         (prod?['precio_oficial'] as num?)?.toDouble();
     final difiere = oficial != null &&
         (precio - oficial).abs() > 0.009;
-    final cant = (v['cantidad'] as num?)?.toInt() ?? 0;
-    final moneda = '${v['moneda'] ?? 'CUP'}';
+    final cant = nv.cantidad;
+    final moneda = nv.moneda;
     final tasa = (v['usd_tasa'] as num?)?.toDouble();
-    final total =
-        (v['total'] as num?)?.toDouble() ?? precio * cant;
+    final total = nv.total;
     final vendedor = nombreVendedorVentaSuplemento(v);
     final comprador = '${v['comprador_nombre'] ?? 'Cliente'}';
     // Cliente protegido (2026-10-26, A5): candado junto al nombre
     // del comprador. Anular ya es solo dueño (v1.2.1), así que no
     // hay botón que ocultar en la fila.
-    final cidVenta = (v['cliente_id'] as num?)?.toInt() ??
-        (v['fiado_cliente_id'] as num?)?.toInt();
-    final clienteVenta =
-        cidVenta != null ? _clientes[cidVenta] : null;
     // (136-764) el DUEÑO no tiene vista protegida: sin pasar
     // esDueno, su propia fila le ocultaba total, recibo y
     // detalle como a un entrenador.
@@ -1107,13 +1126,14 @@ class _HistorialVentasScreenState
   /// vendedor y fecha. El teléfono sale de la ficha si lo hay;
   /// si no, el dueño lo escribe (patrón de ficha.dart).
   Future<void> _recibo(Map<String, dynamic> v) async {
-    final prodId = (v['suplemento_id'] as num?)?.toInt();
+    // 1.50 A8e-17: también por el normalizador único.
+    final nv = ventaHistorialNormalizada(v);
+    final prodId = nv.suplementoId;
     final prod = prodId != null ? _productos[prodId] : null;
-    final precio = (v['precio'] as num?)?.toDouble() ?? 0;
-    final cant = (v['cantidad'] as num?)?.toInt() ?? 0;
-    final moneda = '${v['moneda'] ?? 'CUP'}';
-    final total =
-        (v['total'] as num?)?.toDouble() ?? precio * cant;
+    final precio = nv.precio;
+    final cant = nv.cantidad;
+    final moneda = nv.moneda;
+    final total = nv.total;
     final metodo = '${v['metodo'] ?? ''}'.trim();
     final texto = textoComprobanteCompra(
       nombreProducto: '${prod?['nombre'] ?? 'Producto $prodId'}',
