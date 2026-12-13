@@ -65,6 +65,10 @@ class _EstadisticasAdopcionScreenState
   String _errorOrigen = '';
   Map<String, dynamic> _d = {};
 
+  /// A10-27·o (SOL): generación de carga — una respuesta
+  /// vieja (datos o error) no pisa a la carga más reciente.
+  int _genCarga = 0;
+
   /// El aviso de permiso (no es un fallo de lectura): B6 lo
   /// clasifica C4 y no ofrece Reintentar.
   bool get _esErrorDePermiso => esErrorPermisoEstadisticas(
@@ -89,6 +93,7 @@ class _EstadisticasAdopcionScreenState
       }
       return;
     }
+    final gen = ++_genCarga;
     setState(() {
       _cargando = true;
       _error = null;
@@ -101,14 +106,14 @@ class _EstadisticasAdopcionScreenState
       final res = await Supabase.instance.client
           .rpc('estadisticas_adopcion')
           .timeout(const Duration(seconds: 12));
-      if (mounted) {
+      if (mounted && gen == _genCarga) {
         setState(() {
           _d = Map<String, dynamic>.from(res as Map);
           _cargando = false;
         });
       }
     } catch (e) {
-      if (mounted) {
+      if (mounted && gen == _genCarga) {
         setState(() {
           // 1.32 (B1-H8): el texto pintado sigue siendo el
           // amable, pero el ORIGEN se conserva para que la
