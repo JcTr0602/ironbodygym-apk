@@ -16,6 +16,7 @@ library;
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../app_log.dart';
 import '../auth.dart';
 import '../cliente_banco.dart';
 import '../cliente_protegido.dart';
@@ -197,10 +198,18 @@ Future<void> abrirFuncionLupa(BuildContext context, String id,
   }
 
   // A10-18·o: el resolvedor delega por familias.
-  _destinoLupaNegocio(id, ir, irPilar) ||
+  final resuelto = _destinoLupaNegocio(id, ir, irPilar) ||
       _destinoLupaClientes(id, ir, irPilar) ||
       _destinoLupaSistema(id, ir, irPilar,
           context: context, cerrarActual: cerrarActual);
+  // A10-34·o (SOL): el CIERRE del resolvedor — un destino
+  // que ninguna familia conoce ya no cae en silencio:
+  // queda registrado con su id (un destino futuro sin
+  // caso se caza en la bitácora, no en campo a ciegas).
+  // Los destinos conocidos no cambian en nada.
+  if (!resuelto) {
+    AppLog.error('lupa', 'destino_desconocido', d: 'id=$id');
+  }
   return navegacion;
 }
 
