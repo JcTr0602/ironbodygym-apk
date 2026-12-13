@@ -414,7 +414,23 @@ class AppLog {
 
   static bool _flushing = false;
 
-  static Future<void> _flush() async {
+  /// A10-20·a: el flush EN CURSO como futuro compartido:
+  /// quien espera (flushAhora) espera ESTE, no vuelve en
+  /// vacío mientras el lote se está persistiendo.
+  static Future<void>? _flushEnCurso;
+
+  static Future<void> _flush() {
+    final enCurso = _flushEnCurso;
+    if (enCurso != null) return enCurso;
+    final f = _flushInterno();
+    _flushEnCurso = f;
+    unawaited(f.whenComplete(() {
+      if (identical(_flushEnCurso, f)) _flushEnCurso = null;
+    }));
+    return f;
+  }
+
+  static Future<void> _flushInterno() async {
     // M2 (Argón): evitar ejecuciones concurrentes.
     if (_flushing) return;
     _flushing = true;
@@ -506,7 +522,15 @@ class AppLog {
   /// F1E-22: vacía el buffer AHORA y espera a que quede
   /// persistido (para quien necesita la garantía antes de
   /// seguir, p. ej. el centinela de arranque).
-  static Future<void> flushAhora() => _flush();
+  /// A10-20·a: si hay un flush en curso, lo espera Y después
+  /// vacía lo que se encoló durante ese flush — antes
+  /// devolvía en vacío y el exportar/centinela perdían los
+  /// logs recientes.
+  static Future<void> flushAhora() async {
+    final enCurso = _flushEnCurso;
+    if (enCurso != null) await enCurso;
+    await _flush();
+  }
 
   /// Genera un ID corto para correlación (Gemini #3).
   static String nuevoOpId(String prefijo) =>
