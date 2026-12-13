@@ -352,9 +352,22 @@ class _AjustesScreenState extends State<AjustesScreen> {
   }
 
   Future<void> _refrescarExencionBateria() async {
-    final estado = await estadoExencionBateria();
-    if (!mounted) return;
-    setState(() => _exencionBateria = estado);
+    // A10-26·g (1.50): try/catch con timeout corto (3 s) —
+    // desde initState, un canal colgado dejaba el spinner
+    // eterno y la tarjeta de aviso suprimida. Ante error o
+    // duda se trata como «no exento» (inactiva): la tarjeta
+    // de aviso SÍ se muestra, que es lo seguro.
+    try {
+      final estado = await estadoExencionBateria()
+          .timeout(const Duration(seconds: 3));
+      if (!mounted) return;
+      setState(() => _exencionBateria = estado);
+    } catch (e) {
+      AppLog.error('ajustes', 'exencion_bateria_fallo', d: '$e');
+      if (!mounted) return;
+      setState(
+          () => _exencionBateria = EstadoExencionBateria.inactiva);
+    }
   }
 
   Future<void> _pedirExencionBateria() async {
