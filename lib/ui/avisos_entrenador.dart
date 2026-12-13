@@ -466,6 +466,9 @@ class _DialogoEditarAvisoState extends State<_DialogoEditarAviso> {
   // kEntrenadoresAviso, el Dropdown reventaría con AssertionError
   // (ningún item con ese valor); se cae a «Todos» en ese caso.
   late int? _destinatario;
+  // A10-23·i: error de validación DENTRO del diálogo —
+  // validar tras cerrar descartaba el texto tecleado.
+  String? _errorValidacion;
 
   @override
   void initState() {
@@ -608,6 +611,14 @@ class _DialogoEditarAvisoState extends State<_DialogoEditarAviso> {
                   ),
               ],
             ),
+            // A10-23·i: el error de validación se lee aquí,
+            // con el diálogo abierto y el texto intacto.
+            if (_errorValidacion != null) ...[
+              const SizedBox(height: AppEspacio.sm),
+              Text(_errorValidacion!,
+                  style: AppTexto.secundario
+                      .copyWith(color: AppColores.error)),
+            ],
           ],
         ),
       ),
@@ -617,14 +628,34 @@ class _DialogoEditarAvisoState extends State<_DialogoEditarAviso> {
           child: const Text('Cancelar'),
         ),
         FilledButton(
-          onPressed: () => Navigator.of(context).pop((
-            titulo: _tituloCtrl.text,
-            mensaje: _mensajeCtrl.text,
-            modo: _modo,
-            desde: _desde,
-            hasta: _hasta,
-            destinatario: _destinatario,
-          )),
+          onPressed: () {
+            // A10-23·i: validar ANTES de cerrar, con el
+            // error visible en el propio diálogo: antes la
+            // validación corría en _editar tras el pop y un
+            // aviso inválido perdía todo lo tecleado.
+            final titulo = _tituloCtrl.text.trim();
+            final mensaje = _mensajeCtrl.text.trim();
+            if (titulo.isEmpty || mensaje.isEmpty) {
+              setState(() => _errorValidacion =
+                  'Título y mensaje son obligatorios.');
+              return;
+            }
+            if (_desde != null &&
+                _hasta != null &&
+                _hasta!.compareTo(_desde!) < 0) {
+              setState(() => _errorValidacion =
+                  'La fecha «hasta» no puede ser anterior a «desde».');
+              return;
+            }
+            Navigator.of(context).pop((
+              titulo: _tituloCtrl.text,
+              mensaje: _mensajeCtrl.text,
+              modo: _modo,
+              desde: _desde,
+              hasta: _hasta,
+              destinatario: _destinatario,
+            ));
+          },
           child: const Text('Guardar'),
         ),
       ],
