@@ -709,7 +709,13 @@ Future<int> reintentarFotoGrupoCola(
       whereArgs: [opUuid]);
   var tocadas = 0;
   for (final f in filas) {
-    final r = await reintentarFotoCola(db, (f['id'] as num).toInt(),
+    // A10-23·e: lectura tolerante del id, como en el resto
+    // del archivo: una fila legada con el id en texto
+    // tumbaba el reintento (y la pantalla) con el cast.
+    final idFila = (f['id'] as num?)?.toInt() ??
+        int.tryParse('${f['id'] ?? ''}');
+    if (idFila == null) continue;
+    final r = await reintentarFotoCola(db, idFila,
         esDueno: esDueno, miTelegramId: miTelegramId);
     tocadas += r.tocadas;
   }
@@ -3741,12 +3747,15 @@ class _ColaScreenState extends State<ColaScreen> {
         break;
       }
     }
-    final intentos = g.variantes.fold<int>(
-        0,
-        (m, v) => (v['intentos'] as num?)?.toInt() != null &&
-                (v['intentos'] as num).toInt() > m
-            ? (v['intentos'] as num).toInt()
-            : m);
+    // A10-23·e: intentos con lectura tolerante (num o
+    // texto): el cast directo tumbaba el build con una
+    // fila legada.
+    final intentos = g.variantes.fold<int>(0, (m, v) {
+      final n = (v['intentos'] as num?)?.toInt() ??
+          int.tryParse('${v['intentos'] ?? ''}') ??
+          0;
+      return n > m ? n : m;
+    });
     final expandida = _fotosGruposExpandidos.contains(g.opUuid);
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: AppEspacio.sm),
@@ -4002,7 +4011,9 @@ class _ColaScreenState extends State<ColaScreen> {
 
   /// Muestra el detalle completo de una operación al tocarla.
   Future<void> _reenviar(Map<String, dynamic> op) async {
-    final uuid = op['op_uuid'] as String;
+    // A10-23·e: sin cast directo — una op legada con el
+    // uuid en otro tipo tumbaba la pantalla de sync.
+    final uuid = '${op['op_uuid'] ?? ''}';
     // Ronda 17 M6-H1: un no-dueño no reenvía ops ajenas.
     if (!_esDueno &&
         !esOpMiaAuditoria(op, miActor: _miActor, miTelegramId: _miTelegramId)) {
@@ -5711,7 +5722,9 @@ class _ColaScreenState extends State<ColaScreen> {
                                             // fila principal.
                                             trailing: TextButton(
                                               onPressed: () => _cancelar(
-                                                  b['op_uuid'] as String,
+                                                  // A10-23·e: sin cast
+                                                  // directo (fila legada).
+                                                  '${b['op_uuid'] ?? ''}',
                                                   '${b['tipo'] ?? ''}'),
                                               child: const Text('Cancelar',
                                                   style: TextStyle(

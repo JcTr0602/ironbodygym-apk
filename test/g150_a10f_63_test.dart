@@ -155,4 +155,23 @@ void main() {
       expect(await f3, isFalse);
     });
   });
+
+  group('A10-23·e — reintento por grupo sin casts frágiles', () {
+    test('reintentarFotoGrupoCola marca las no completadas del grupo',
+        () async {
+      final db = await _dbFotos();
+      await _filaFoto(db, 'foto-g', 'thumb');
+      await _filaFoto(db, 'foto-g', 'display', estado: 'completada');
+      await _filaFoto(db, 'foto-h', 'display');
+      final n = await reintentarFotoGrupoCola(db, 'foto-g',
+          esDueno: true, miTelegramId: null);
+      expect(n, 1, reason: 'solo la variante en error del grupo');
+      final filas = await db.query('fotos_cola',
+          where: "op_uuid = 'foto-g'", orderBy: 'tipo');
+      expect(filas.firstWhere((f) => f['tipo'] == 'thumb')['estado'],
+          'pendiente');
+      expect(filas.firstWhere((f) => f['tipo'] == 'display')['estado'],
+          'completada');
+    });
+  });
 }
