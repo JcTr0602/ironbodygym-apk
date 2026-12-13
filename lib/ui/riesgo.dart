@@ -14,6 +14,7 @@ import '../auth.dart';
 import '../errores_sync.dart';
 import '../cliente_protegido.dart';
 import '../localdb.dart';
+import '../secuencia_recarga.dart';
 import '../negocio.dart';
 import '../tiempo.dart';
 import 'app_bar.dart';
@@ -140,28 +141,40 @@ class _RiesgoScreenState extends State<RiesgoScreen> {
     }
   }
 
+  // A10-29·o (1.50): en Riesgo manda la ÚLTIMA petición
+  // válida — las pasadas anteriores se descartan y
+  // _cargando se mantiene hasta que termina la última.
+  final TokenRecarga _tokenCarga = TokenRecarga();
+
   Future<void> _cargar() async {
+    final token = _tokenCarga.siguiente();
     // (Yunque R2-X1) red de seguridad: la bandera baja
     // SIEMPRE (y el fallo queda en bitácora), también si una lectura local lanza a mitad
     // (spinner eterno: la clase de la ficha 2026-11-02).
     try {
-      await _cargarDatos();
+      await _cargarDatos(token);
     } catch (e) {
       // El error NO se traga: queda en bitácora
       // (la clase nació de fallos mudos).
       AppLog.error('ui', 'carga_fallo', d: '$e');
-      if (mounted) setState(() => _errorCarga = mensajeErrorAmable(e));
+      if (mounted && _tokenCarga.esVigente(token)) {
+        setState(() => _errorCarga = mensajeErrorAmable(e));
+      }
     } finally {
-      if (mounted && _cargando) {
+      // A10-29·o: una pasada obsoleta no baja la bandera de
+      // la última petición en curso.
+      if (mounted && _cargando && _tokenCarga.esVigente(token)) {
         setState(() => _cargando = false);
       }
     }
   }
 
-  Future<void> _cargarDatos() async {
+  Future<void> _cargarDatos(int token) async {
     setState(() => _cargando = true);
     final datos = await _clientesEnRiesgo();
-    if (mounted) {
+    // A10-29·o: el resultado de una pasada que ya no es la
+    // última se descarta entero.
+    if (mounted && _tokenCarga.esVigente(token)) {
       setState(() {
         _riesgo = datos;
         _errorCarga = null;
