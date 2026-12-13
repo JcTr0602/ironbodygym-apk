@@ -2872,6 +2872,18 @@ class _ServiciosScreenState extends State<ServiciosScreen> {
     // doble toque abría dos hojas (el servicio deduplica,
     // pero la pantalla no debe apilar la pregunta).
     setState(() => _pidiendoRelleno = true);
+    // 1.50 A8b-25: la bandera se libera en finally — si la
+    // hoja lanzaba, el botón «Pedir relleno» moría la sesión.
+    try {
+      await _pedirRellenoInterno(pomo);
+    } finally {
+      if (mounted && _pidiendoRelleno) {
+        setState(() => _pidiendoRelleno = false);
+      }
+    }
+  }
+
+  Future<void> _pedirRellenoInterno(Map<String, dynamic> pomo) async {
     final supId = (pomo['suplemento_id'] as num?)?.toInt();
     if (supId == null) {
       setState(() => _pidiendoRelleno = false);
