@@ -9,6 +9,7 @@ library;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../app_log.dart';
 import '../perfil.dart';
 import 'componentes.dart';
 import 'diseno.dart';
@@ -97,7 +98,13 @@ class DialogoConfigurarPinState extends State<DialogoConfigurarPin> {
 
   @override
   Widget build(BuildContext context) {
-    return DialogoApp(
+    // A10-21·h: mientras una verificación/guardado corre
+    // (_procesando), el diálogo no se puede cerrar por
+    // Atrás — antes el PIN podía quedar retirado y el
+    // llamador creía que se había cancelado.
+    return PopScope(
+      canPop: !_procesando,
+      child: DialogoApp(
       titulo: widget.pinDanado
           ? 'Reparar PIN'
           : widget.tienePin
@@ -231,6 +238,16 @@ class DialogoConfigurarPinState extends State<DialogoConfigurarPin> {
                         Navigator.pop(context,
                             (accion: 'quitar', pin1: '', pin2: ''));
                       }
+                    } catch (e) {
+                      // A10-21·h: el fallo se dice EN el
+                      // diálogo (no escapa): el PIN no se da
+                      // por quitado ni el llamador cree que
+                      // se canceló.
+                      AppLog.error('ui', 'quitar_pin_fallo', d: '$e');
+                      if (mounted) {
+                        setState(() => _errorActual =
+                            'No se pudo quitar el PIN. Inténtalo de nuevo.');
+                      }
                     } finally {
                       if (mounted) {
                         setState(() => _procesando = false);
@@ -291,6 +308,14 @@ class DialogoConfigurarPinState extends State<DialogoConfigurarPin> {
                           pin2: _c2.text,
                         ));
                       }
+                    } catch (e) {
+                      // A10-21·h: como en Quitar — el fallo
+                      // se dice en el diálogo, no escapa.
+                      AppLog.error('ui', 'guardar_pin_fallo', d: '$e');
+                      if (mounted) {
+                        setState(() => _errorActual =
+                            'No se pudo comprobar el PIN. Inténtalo de nuevo.');
+                      }
                     } finally {
                       if (mounted) {
                         setState(() => _procesando = false);
@@ -298,6 +323,7 @@ class DialogoConfigurarPinState extends State<DialogoConfigurarPin> {
                     }
                   }),
       ],
+      ),
     );
   }
 }
