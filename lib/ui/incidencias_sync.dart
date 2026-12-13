@@ -305,12 +305,13 @@ class _IncidenciasSyncScreenState extends State<IncidenciasSyncScreen> {
       if (mounted) setState(() => _procesandoIds.remove(idIncD));
       return;
     }
+    final notaOk = nota;
     // 1.39 (G-A-44): descartarIncidenciaSync solo ENCOLA la
     // op; la incidencia sale de Pendientes mientras su
     // decisión siga en cola (negocio.dart).
     await _ejecutarDecision(idIncD,
         accion: () => descartarIncidenciaSync(idIncD,
-            nota: nota.isEmpty ? null : nota),
+            nota: notaOk.isEmpty ? null : notaOk),
         snackOk: 'Descartada. Se aplicará al sincronizar.',
         eventoFallo: 'descartar_fallo',
         avisoFallo: 'No se pudo descartar');
