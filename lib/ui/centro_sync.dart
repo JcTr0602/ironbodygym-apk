@@ -245,7 +245,13 @@ class _CentroSyncScreenState extends State<CentroSyncScreen> {
       _avisos = avisos;
       _tablasRol = tablas;
       _lecturasFallidas = fallidas;
-      _horaFoto = ahoraHabana();
+      // 1.50 (A1-13·d): la hora de la foto solo avanza si
+      // la foto es NUEVA y completa — con lecturas fallidas
+      // las fuentes conservadas son la foto anterior y su
+      // hora es la que debe seguir diciendo el texto (el
+      // dueño no puede fiarse de conteos viejos creyéndolos
+      // de ahora).
+      if (fallidas == 0) _horaFoto = ahoraHabana();
       _cargando = false;
     });
   }

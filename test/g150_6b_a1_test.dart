@@ -61,6 +61,20 @@ void main() {
     });
   });
 
+  group('A1-13·d · la hora de la foto del Centro solo avanza con '
+      'la foto completa', () {
+    test('_horaFoto se asigna bajo la guarda fallidas == 0', () {
+      final centro = File('lib/ui/centro_sync.dart').readAsStringSync();
+      expect(centro,
+          contains('if (fallidas == 0) _horaFoto = ahoraHabana();'));
+      expect(
+          RegExp(r'^\s+_horaFoto = ahoraHabana\(\);', multiLine: true)
+              .hasMatch(centro),
+          isFalse,
+          reason: 'la asignación incondicional debe desaparecer');
+    });
+  });
+
   group('A1-12·d · el Centro protege los getters de auth y el '
       'reseteo de _sincronizando', () {
     final centro = File('lib/ui/centro_sync.dart').readAsStringSync();
