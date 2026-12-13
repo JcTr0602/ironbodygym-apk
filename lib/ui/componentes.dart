@@ -2204,6 +2204,10 @@ InputDecoration _decoracionCampo(
     errorText: errorText,
     helperText: ayuda,
     prefixIcon: icono != null ? Icon(icono) : null,
+    // 1.50 (B5b-15): el icono de prefijo va en el rol
+    // secundario declarado (antes heredaba el frente del
+    // tema sin decirlo).
+    prefixIconColor: AppColores.textoSecundario(context),
     prefixText: prefixText,
     suffixText: suffixText,
     suffixIcon: suffixIcon,
@@ -2237,8 +2241,17 @@ InputDecoration _decoracionCampo(
       borderSide: BorderSide(
           color: Theme.of(context).colorScheme.error, width: 2),
     ),
+    // 1.50 (B5b-15): el campo deshabilitado declara su
+    // borde (antes caía al enabledBorder por omisión).
+    disabledBorder: OutlineInputBorder(
+      borderRadius: BorderRadius.circular(AppRadio.md),
+      borderSide: BorderSide(color: AppColores.borde(context)),
+    ),
     filled: true,
-    fillColor: AppColores.superficie(context),
+    // 1.50 (B5b-15): el kit cierra su raíz con B5a-06 —
+    // el campo se HUNDE (superficieHundida), no comparte
+    // el rol de la tarjeta (antes superficie(context)).
+    fillColor: AppColores.superficieHundida(context),
     contentPadding: const EdgeInsets.symmetric(
         horizontal: AppEspacio.lg, vertical: AppEspacio.md),
   );
@@ -3596,7 +3609,13 @@ class _CampoTextoState extends State<CampoTexto> {
       onFieldSubmitted: widget.onSubmitted,
       maxLines: widget.maxLineas,
       maxLength: widget.maxLength,
-      style: AppTexto.cuerpo,
+      // 1.50 (B5b-15): el texto de solo lectura baja al
+      // rol secundario (F2S-07 ya hundía su relleno; el
+      // texto quedaba en el rol pleno).
+      style: widget.soloLectura
+          ? AppTexto.cuerpo
+              .copyWith(color: AppColores.textoSecundario(context))
+          : AppTexto.cuerpo,
       // 1.36 (136-279): la decoración ÚNICA del kit — antes
       // CampoTexto duplicaba la receta literal a literal.
       // 1.48 (F2S-07, nota DIS-06-07): «no editable» se
