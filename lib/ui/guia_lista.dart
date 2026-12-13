@@ -268,7 +268,9 @@ class _GuiaScreenState extends State<GuiaScreen> {
   Map<Map<String, dynamic>, List<String>> _normBusqueda = {};
 
   Future<void> _sincronizar() async {
-    if (_sincronizando) return;
+    // A10-17·k: la sync también se bloquea durante el
+    // lote (misma razón que el editor).
+    if (_sincronizando || _publicandoLote) return;
     setState(() => _sincronizando = true);
     // 1.22 GY-06: snack honesto — «actualizada» solo si el
     // ciclo corrió; si no, se dice que manda el catálogo local.
@@ -448,6 +450,19 @@ class _GuiaScreenState extends State<GuiaScreen> {
   Future<void> _abrirEditor(
       {Map<String, dynamic>? publicado,
       Map<String, dynamic>? borrador}) async {
+    // 1.50 (A10-17·k): durante _publicarLote el editor NO
+    // se abre — el lote está encolando los borradores y
+    // una edición concurrente podría sobrescribir lo que
+    // el lote acaba de publicar. Aviso breve y vuelta; al
+    // terminar el lote, la edición se reactiva sola.
+    if (_publicandoLote) {
+      if (mounted) {
+        mostrarSnack(context,
+            'Espera a que termine la publicación en lote '
+            'para editar.');
+      }
+      return;
+    }
     await Navigator.of(context).push(RutaIron(
       builder: (_) => GuiaEditorScreen(
         publicado: publicado,
