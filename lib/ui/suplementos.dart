@@ -505,9 +505,12 @@ class _SuplementosScreenState extends State<SuplementosScreen> {
     final buf = StringBuffer('🏋️ *Iron Body Gym — Suplementos*');
     for (final s in visibles) {
       final nombre = '${s['nombre'] ?? 'Suplemento'}';
-      final precio = (s['precio_oficial'] as num?)?.toDouble() ??
-          (s['precio'] as num?)?.toDouble() ??
-          0;
+      // 1.50 A8c-18: el precio sale de precioVisibleSuplemento
+      // (la regla ÚNICA de la tarjeta): con oficial 0 y legacy
+      // > 0, WhatsApp decía «Consultar precio» y la tarjeta
+      // enseñaba el precio.
+      final visible = precioVisibleSuplemento(s);
+      final precio = visible.precio ?? 0;
       final desc = '${s['descripcion'] ?? ''}'.trim();
       buf.writeln('\n');
       buf.writeln('*$nombre*');
@@ -517,7 +520,7 @@ class _SuplementosScreenState extends State<SuplementosScreen> {
       // ser CUP desde el formulario), no «USD» fijo.
       // Ronda 3-9 #8: en USD, equivalente CUP redondeado a
       // decenas (precioOficialEn) cuando hay tasa.
-      final moneda = LocalDb.monedaDe(s);
+      final moneda = visible.moneda;
       final cup = moneda == 'USD'
           ? precioOficialEn('CUP', precio, _tasaUsd)
           : null;
