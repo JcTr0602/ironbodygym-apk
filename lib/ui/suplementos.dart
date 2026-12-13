@@ -109,16 +109,29 @@ class _SuplementosScreenState extends State<SuplementosScreen> {
   bool get _puedeReservas =>
       _esDueno || PermisosEntrenador().canVenderSuplementos;
 
+  // 1.50 A8c-29: generación de la carga de reservas — su
+  // fallo queda AISLADO (bitácora, sin marcar el error del
+  // catálogo sano) y una respuesta vieja no pisa el conteo.
+  int _genReservas = 0;
+
   Future<void> _cargarReservasPendientes() async {
     if (!_puedeReservas) return;
+    final gen = ++_genReservas;
     // 1.49 (A8c-06): las dos lecturas, en paralelo.
-    final lecturas = await Future.wait([
-      LocalDb.instance.allMirror('reservas'),
-      LocalDb.instance.allMirror('clientes'),
-    ]);
+    List<List<Map<String, dynamic>>> lecturas;
+    try {
+      lecturas = await Future.wait([
+        LocalDb.instance.allMirror('reservas'),
+        LocalDb.instance.allMirror('clientes'),
+      ]);
+    } catch (e) {
+      AppLog.error('suplementos', 'reservas_pendientes_fallo',
+          d: '$e');
+      return;
+    }
     final reservas = lecturas[0];
     final clientes = lecturas[1];
-    if (!mounted) return;
+    if (!mounted || gen != _genReservas) return;
     setState(() {
       // Yunque B (YB-SER-06): el contador aplica el filtro de
       // protegidos de la bandeja (contarSolicitadasVisibles):
