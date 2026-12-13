@@ -182,6 +182,31 @@ Future<({bool espejoFallo})> persistirExcepcionesTurnos(
   return (espejoFallo: espejoFallo);
 }
 
+/// 1.50 (A9d-22): el predicado ÚNICO de exclusión de los
+/// selectores de entrenadores (patrón, calendario y
+/// suplencias leían `usuarios_apk` con criterios dispares:
+/// `bloqueado == true` sin `== 1` en dos sitios, `rol` sin
+/// trim en otro): queda fuera quien tenga rol de mando
+/// (owner/dueno/dueño/admin, con trim y minúsculas) o
+/// esté bloqueado en CUALQUIER codificación del espejo
+/// (true, 1, '1', 'true'). PURO.
+bool usuarioApkExcluidoDeTurnos(Map<String, dynamic> m) {
+  final rol = '${m['rol'] ?? ''}'.trim().toLowerCase();
+  if (rol == 'owner' ||
+      rol == 'dueno' ||
+      rol == 'dueño' ||
+      rol == 'admin') {
+    return true;
+  }
+  final b = m['bloqueado'];
+  if (b == true || b == 1) return true;
+  if (b is String) {
+    final t = b.trim().toLowerCase();
+    if (t == 'true' || t == '1') return true;
+  }
+  return false;
+}
+
 class TurnoService {
   TurnoService._();
   static final TurnoService instance = TurnoService._();

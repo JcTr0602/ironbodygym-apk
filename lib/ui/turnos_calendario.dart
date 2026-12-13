@@ -111,19 +111,15 @@ class _CalendarioTurnosScreenState extends State<CalendarioTurnosScreen> {
             // 1.39 (Argón M5-14): el selector de entrenadores
             // no ofrece al dueño/admin ni a cuentas
             // bloqueadas (como nombresOtrosEntrenadores).
-            final rol = '${m['rol'] ?? ''}'.toLowerCase();
-            if (rol == 'owner' ||
-                rol == 'dueno' ||
-                rol == 'dueño' ||
-                rol == 'admin' ||
-                m['bloqueado'] == true ||
-                m['bloqueado'] == 1) {
-              continue;
-            }
-            final nom = (m['nombre'] as String?)?.trim();
-            final base = (nom != null && nom.isNotEmpty)
+            // 1.50 (A9d-22): por el predicado ÚNICO
+            // (usuarioApkExcluidoDeTurnos: rol con trim y
+            // bloqueado en cualquier codificación) y con
+            // lectura de nombre tolerante, sin casts.
+            if (usuarioApkExcluidoDeTurnos(m)) continue;
+            final nom = '${m['nombre'] ?? ''}'.trim();
+            final base = nom.isNotEmpty
                 ? nom
-                : (m['username'] as String? ?? '');
+                : '${m['username'] ?? ''}';
             if (base.trim().isNotEmpty) registrar(base);
           }
         }

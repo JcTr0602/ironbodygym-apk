@@ -20,6 +20,7 @@ import '../app_log.dart';
 import '../auth.dart';
 import '../errores_sync.dart';
 import '../localdb.dart';
+import '../turno_service.dart';
 import '../turnos_resolucion.dart';
 import 'app_bar.dart';
 import 'componentes.dart';
@@ -168,18 +169,14 @@ class _HorarioTurnosScreenState extends State<HorarioTurnosScreen> {
           // suplencias (turno_abrir): fuera dueño/admin y
           // usuarios bloqueados — el patrón no debe poder
           // asignar un turno al dueño ni a un bloqueado.
-          final rol = '${m['rol'] ?? ''}'.trim().toLowerCase();
-          if (rol == 'owner' ||
-              rol == 'dueno' ||
-              rol == 'dueño' ||
-              rol == 'admin') {
-            continue;
-          }
-          if (m['bloqueado'] == true) continue;
-          final nom = (m['nombre'] as String?)?.trim();
-          final base = (nom != null && nom.isNotEmpty)
+          // 1.50 (A9d-22): por el predicado ÚNICO
+          // (usuarioApkExcluidoDeTurnos) y con lectura de
+          // nombre tolerante, sin casts.
+          if (usuarioApkExcluidoDeTurnos(m)) continue;
+          final nom = '${m['nombre'] ?? ''}'.trim();
+          final base = nom.isNotEmpty
               ? nom
-              : (m['username'] as String? ?? '');
+              : '${m['username'] ?? ''}';
           if (base.trim().isNotEmpty) {
             registrar(base);
             asignables++;

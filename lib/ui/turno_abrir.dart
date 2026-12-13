@@ -66,14 +66,9 @@ Future<List<SuplenteTurno>> otrosEntrenadores() async {
         // FIN-26 de Argón (1.20): la suplencia es entre
         // entrenadores — fuera el dueño/admin (rol de la lista)
         // y los usuarios bloqueados en la APK.
-        final rol = '${m['rol'] ?? ''}'.trim().toLowerCase();
-        if (rol == 'owner' ||
-            rol == 'dueno' ||
-            rol == 'dueño' ||
-            rol == 'admin') {
-          continue;
-        }
-        if (m['bloqueado'] == true) continue;
+        // 1.50 (A9d-22): por el predicado ÚNICO
+        // (usuarioApkExcluidoDeTurnos).
+        if (usuarioApkExcluidoDeTurnos(m)) continue;
         if (tid != null && nombre.isNotEmpty && tid != yo) {
           crudos.add((tid: tid, nombre: nombre));
         }
