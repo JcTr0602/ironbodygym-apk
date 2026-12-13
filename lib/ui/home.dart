@@ -3624,6 +3624,8 @@ class _HomeScreenState extends State<HomeScreen>
         // 1.39 (H-04): la foto de la bandeja para que el
         // texto de vacío no afirme una visibilidad falsa.
         porDecidirTiene: _bandejaTiene,
+        // 1.50 (B1a-02): el intercambio condicionado.
+        urgenciaReal: _hayUrgenciaRealMostrador,
       ).secciones();
     }
     return _VistaHoyEntrenador(
@@ -6280,6 +6282,26 @@ class _HomeScreenState extends State<HomeScreen>
       _turnosSinReporteVisibles.isEmpty;
 
   /// 1.39 (Argón M1-08): ¿la Zona 2 pinta algo visible?
+  /// 1.50 (B1a-02): ¿hay urgencia REAL para el intercambio
+  /// de secciones del Mostrador? La misma fórmula del
+  /// titular de «Te espera» (gruposTitularTeEspera) sobre
+  /// el estado vivo, con la misma compuerta de alertas
+  /// que aplica _bloqueAccion.
+  bool get _hayUrgenciaRealMostrador {
+    final muestraAlertas = _bloquesHoy.contains('alertas');
+    final g = gruposTitularTeEspera(
+      bandejaAccion: _bandejaConteoAccion,
+      buzon: (_buzon.verificado && _buzon.hay) ? _buzon.total : 0,
+      planes: muestraAlertas && hayPlanesPendientes(_planesPendientes)
+          ? _planesPendientes!.length
+          : 0,
+      vencenHoy: muestraAlertas ? _vencen : 0,
+      atrasados: muestraAlertas ? _atras : 0,
+      reportesPlus: _atencion.sinVerificar ? 0 : _atencion.reportesPlus,
+    );
+    return g.porDecidir + g.vencenOAtrasados > 0;
+  }
+
   /// E3-G (G-A): espejo de la decisión de _bloqueAccion
   /// (bandeja con contenido, Buzón con algo verificado,
   /// día en cero, filas de atención, fila de WhatsApp o
@@ -6672,6 +6694,12 @@ class _VistaHoyDueno {
   // va montada e invisible y lo honesto es «sigue
   // activa».
   final bool porDecidirTiene;
+  // 1.50 (B1a-02): hay urgencia REAL que atender (la
+  // fórmula del titular de «Te espera» da algo): solo
+  // entonces Acción sube sobre el dinero. En día limpio
+  // es false y el orden de campo (dinero primero) no
+  // se toca.
+  final bool urgenciaReal;
 
   const _VistaHoyDueno({
     required this.bloquesHoy,
@@ -6682,6 +6710,7 @@ class _VistaHoyDueno {
     required this.puertas,
     required this.onPersonalizar,
     required this.porDecidirTiene,
+    this.urgenciaReal = false,
   });
 
   List<Widget> secciones() {
@@ -6697,14 +6726,12 @@ class _VistaHoyDueno {
     // bloques realmente pintados, en su orden de pintura.
     var nCascada = 0;
     int sigCascada() => nCascada++;
-    return [
-      // La banda grafito con las cifras de hoy y el
-      // pie del mes (las antiguas Zona 1 y Zona 3
-      // fundidas) abre la pantalla. El bloque
-      // 'finanzas' de la personalización gobierna la
-      // banda entera, como gobernaba ambas zonas.
-      if (hayDinero)
-        KeyedSubtree(
+    // 1.50 (B1a-02): intercambio CONDICIONADO — con
+    // urgencia real y bloque de acción visible, Acción
+    // abre y el dinero va segundo; en día limpio, el
+    // orden de campo de Jc (dinero primero) queda intacto.
+    final intercambia = urgenciaReal && accionVisible && hayDinero;
+    Widget slotDinero() => KeyedSubtree(
           key: const ValueKey('hoy-finanzas'),
           child: ItemCascada(
             indice: sigCascada(),
@@ -6714,40 +6741,34 @@ class _VistaHoyDueno {
               child: dinero!,
             ),
           ),
-        ),
+        );
+    Widget slotAccion() => KeyedSubtree(
+          key: const ValueKey('hoy-accion'),
+          child: ItemCascada(
+            indice: sigCascada(),
+            child: Padding(
+              // 1.39 (Argón M1-08) + N141-03-04: sin nada
+              // visible, el aire superior es 0.
+              padding: EdgeInsets.fromLTRB(AppEspacio.lg,
+                  accionVisible ? AppEspacio.md : 0,
+                  AppEspacio.lg, 0),
+              child: accion,
+            ),
+          ),
+        );
+    return [
+      // La banda grafito con las cifras de hoy y el
+      // pie del mes (las antiguas Zona 1 y Zona 3
+      // fundidas) abre la pantalla en día limpio. El bloque
+      // 'finanzas' de la personalización gobierna la
+      // banda entera, como gobernaba ambas zonas.
       // E3-G (G-A): el bloque ACCIÓN — lo que exige la
       // mano, con su forma de «pendiente» (superficie
       // clara con filete naranja). La bandeja «Por
-      // Decidir» y el Buzón viven fundidos dentro (dos
-      // zonas rotuladas de la misma tarjeta); los
-      // gobiernan por dentro los bloques 'alertas' y
-      // 'bandeja' y la existencia de contenido; la
-      // bandeja y el Buzón no los gobierna ningún
-      // bloque, como hasta hoy. 1.41: baja a segunda
-      // posición, tras el dinero.
-      KeyedSubtree(
-        key: const ValueKey('hoy-accion'),
-        child: ItemCascada(
-          indice: sigCascada(),
-          child: Padding(
-            // 1.39 (Argón M1-08): sin nada visible en el
-            // bloque, el aire superior es 0 — el slot
-            // existe (la bandeja vive montada dentro)
-            // pero no deja hueco muerto, como sus
-            // vecinos en cero.
-            // N141-03-04: la forma M1-08 manda solo
-            // accionVisible — con dinero y día limpio, el
-            // «|| hayDinero» insertaba 12 dp de aire puro
-            // sobre un bloque sin contenido visible (la
-            // separación con las puertas ya la aporta el
-            // padding propio de hoy-puertas-slot).
-            padding: EdgeInsets.fromLTRB(AppEspacio.lg,
-                accionVisible ? AppEspacio.md : 0,
-                AppEspacio.lg, 0),
-            child: accion,
-          ),
-        ),
-      ),
+      // Decidir» y el Buzón viven fundidos dentro.
+      if (intercambia) slotAccion(),
+      if (hayDinero) slotDinero(),
+      if (!intercambia) slotAccion(),
       // 1.42 (INV-INICIO · §3): la tarjeta «Invitados ·
       // App Plus», tercera — entre la Acción y las
       // Puertas, visible sin bajar en un día normal.
