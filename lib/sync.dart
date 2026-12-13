@@ -8788,6 +8788,18 @@ class SyncEngine {
             if ('${op['tipo']}' == 'pago_mensual') {
               await _revertirVencimientoOptimista(op);
             }
+            // 1.50 (A1-11·b, residuo de F1B-07): el candado
+            // anual del regalo de cumpleaños también se
+            // revierte en ESTA rama 4xx directa — las ramas
+            // de _aplicarEstadoServidor ya lo hacían y esta
+            // quedaba fuera: el regalo rechazado por 4xx
+            // dejaba la meta sellada como si se hubiera
+            // regalado.
+            if ('${op['tipo']}' == 'regalar_mes_cumpleanos') {
+              try {
+                await _db.revertirMetaRegaloCumpleDeOp(op);
+              } catch (_) {}
+            }
             if ('${op['tipo']}' == 'liquidar_entrega_efectivo') {
               await _db.eliminarEntregaEfectivoPorOp(uuid);
             }

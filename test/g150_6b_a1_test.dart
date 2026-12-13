@@ -21,6 +21,18 @@ void main() {
     return fuente.substring(i, i + largo);
   }
 
+  group('A1-11·b · la rama 4xx directa revierte el candado del '
+      'regalo de cumpleaños', () {
+    test('_uploadUnaPorUna llama revertirMetaRegaloCumpleDeOp en su '
+        'rama de rechazo 4xx (tres sitios en el motor)', () {
+      final c = cuerpo('Future<int> _uploadUnaPorUna(', 10500);
+      expect(c, contains('revertirMetaRegaloCumpleDeOp(op)'));
+      expect('revertirMetaRegaloCumpleDeOp(op)'.allMatches(sync).length,
+          greaterThanOrEqualTo(3),
+          reason: 'las dos ramas del servidor + la 4xx directa');
+    });
+  });
+
   group('A1-10·b · la prevalidación limpia los efectos antes de '
       'marcar la op corrupta', () {
     test('_limpiarSiMuereEnRevision corre antes del markOp '
