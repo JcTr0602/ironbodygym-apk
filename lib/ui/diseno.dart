@@ -291,6 +291,11 @@ class AppColores {
   /// Superficie 2 del tema táctico oscuro.
   static const acero = Color(0xFF1E2936);
 
+  /// 1.50 (B5b-17): extremo superior del degradado de
+  /// [FondoProfundidad] — vivía como literal suelto
+  /// (0xFF10161E) que no era ningún token de la casa.
+  static const fondoProfundidadSuperior = Color(0xFF10161E);
+
   // 1.50 (B5b-07): los extremos de la barra INACTIVA del
   // gráfico de barras — vivían como degradado literal
   // grafito constante en ambos temas (en oscuro se

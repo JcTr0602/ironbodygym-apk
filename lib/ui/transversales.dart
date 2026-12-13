@@ -523,7 +523,16 @@ class CabeceraPegajosaSeccion extends StatelessWidget {
   Widget build(BuildContext context) {
     final compacta = compactaAlBajar && anclada;
     return Container(
-      color: AppColores.superficie(context),
+      // 1.50 (B5b-17): la cabecera pegajosa se separa del
+      // contenido con su borde inferior, como BarraContexto
+      // (antes era superficie a secas y se fundía con la
+      // lista al quedar anclada).
+      decoration: BoxDecoration(
+        color: AppColores.superficie(context),
+        border: Border(
+          bottom: BorderSide(color: AppColores.borde(context)),
+        ),
+      ),
       padding: EdgeInsets.symmetric(
         horizontal: AppEspacio.lg,
         vertical: compacta ? AppEspacio.xs : AppEspacio.sm,

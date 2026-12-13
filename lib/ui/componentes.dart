@@ -1001,6 +1001,11 @@ class IronAppBar extends StatelessWidget implements PreferredSizeWidget {
       elevation: 0,
       scrolledUnderElevation: 0,
       surfaceTintColor: Colors.transparent,
+      // 1.50 (B5b-17): el fondo también se DECLARA en la
+      // primitiva — es el fondo de barra del tema de la
+      // casa, leído de su única fuente (appBarTheme), no
+      // un color paralelo que pueda divergir de él.
+      backgroundColor: Theme.of(context).appBarTheme.backgroundColor,
     );
   }
 }
@@ -1221,7 +1226,10 @@ class FondoProfundidad extends StatelessWidget {
             gradient: LinearGradient(
               begin: Alignment.topCenter,
               end: Alignment.bottomCenter,
-              colors: [Color(0xFF10161E), AppColores.pizarra],
+              colors: [
+                AppColores.fondoProfundidadSuperior,
+                AppColores.pizarra
+              ],
               stops: [0, 0.55],
             ),
           ),
