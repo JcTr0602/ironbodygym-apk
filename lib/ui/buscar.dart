@@ -60,6 +60,17 @@ DateTime? _pullEnHabana(String ts) {
 /// se hace con ambos en pared Habana: comparar la pared
 /// contra el instante crudo desfasa 4-5 h según la zona
 /// del teléfono. Sin bajada buena, todo error cuenta.
+/// A10-21·d: lecturas tolerantes de fila en Buscar — el id
+/// vale como num o como texto parseable (la misma
+/// tolerancia que _ejecutarSwipe ya admitía) y los textos
+/// (pagado_hasta, foto_*, estado) valen con su forma
+/// textual si no bajan como String. Puras.
+int? idSeguroBuscar(Object? v) =>
+    v is num ? v.toInt() : int.tryParse('${v ?? ''}');
+
+String? textoSeguroBuscar(Object? v) =>
+    v == null ? null : (v is String ? v : '$v');
+
 bool errorSyncPosteriorABajada(DateTime? errEnPared, DateTime? realInstante) {
   if (errEnPared == null) return false;
   if (realInstante == null) return true;
@@ -252,7 +263,7 @@ class _BuscarScreenState extends State<BuscarScreen>
   }
 
   void _abrirFichaReciente(Map<String, dynamic> c) {
-    final id = (c['id'] as num?)?.toInt();
+    final id = idSeguroBuscar(c['id']);
     if (id == null) return;
     _registrarReciente(id);
     Navigator.of(context)
@@ -626,13 +637,13 @@ class _BuscarScreenState extends State<BuscarScreen>
         // (misma regla que los predicados de Listas): queda
         // fuera de ese filtro; en «todos» y en los demás
         // filtros sigue saliendo por su fecha, como antes.
-        final dias = diasRestantes(c['pagado_hasta'] as String?);
+        final dias = diasRestantes(textoSeguroBuscar(c['pagado_hasta']));
         switch (_filtro) {
           case 'aldia':
             return dias != null && dias > kVentanaPorVencerDias;
           case 'vencidos':
             return (dias == null || dias < 0) &&
-                !pausados.contains((c['id'] as num?)?.toInt());
+                !pausados.contains(idSeguroBuscar(c['id']));
           case 'porvencer':
             // Yunque 1.34 (C5-1): la pausa en curso TAMBIÉN
             // sale de «por vencer» (la rama de vencidos ya la
@@ -641,7 +652,7 @@ class _BuscarScreenState extends State<BuscarScreen>
             return dias != null &&
                 dias >= 0 &&
                 dias <= kVentanaPorVencerDias &&
-                !pausados.contains((c['id'] as num?)?.toInt());
+                !pausados.contains(idSeguroBuscar(c['id']));
           default:
             return true;
         }
@@ -726,7 +737,7 @@ class _BuscarScreenState extends State<BuscarScreen>
       final idBuscado = int.tryParse(q);
       if (idBuscado != null) {
         final i = r.indexWhere(
-            (c) => (c['id'] as num?)?.toInt() == idBuscado);
+            (c) => idSeguroBuscar(c['id']) == idBuscado);
         if (i > 0) {
           r.insert(0, r.removeAt(i));
         } else if (i < 0 && sinFiltros) {
@@ -945,7 +956,7 @@ class _BuscarScreenState extends State<BuscarScreen>
         int grupoDe(Map<String, dynamic> c) {
           if (esVistaProtegida(c)) return 4;
           if (esCuentaCasa(c)) return 3;
-          final d = diasRestantes(c['pagado_hasta'] as String?);
+          final d = diasRestantes(textoSeguroBuscar(c['pagado_hasta']));
           if (d == null || d < 0) return 0;
           if (d <= kVentanaPorVencerDias) return 1;
           return 2;
@@ -970,8 +981,8 @@ class _BuscarScreenState extends State<BuscarScreen>
         r.setAll(0, [for (final d in decorados) d.c]);
       case 'recientes':
         r.sort((a, b) {
-          final ia = (a['id'] as num?)?.toInt() ?? 0;
-          final ib = (b['id'] as num?)?.toInt() ?? 0;
+          final ia = idSeguroBuscar(a['id']) ?? 0;
+          final ib = idSeguroBuscar(b['id']) ?? 0;
           final cmp = ib.compareTo(ia);
           return cmp != 0 ? cmp : compararPorNombre(a, b);
         });
@@ -1562,10 +1573,10 @@ class _BuscarScreenState extends State<BuscarScreen>
                             // fila compacta sin cobro (013-03).
                             compacta: _compacta,
                             diasRestantesPre:
-                                diasRestantes(c['pagado_hasta'] as String?),
+                                diasRestantes(textoSeguroBuscar(c['pagado_hasta'])),
                             accionPrincipal: _accionFilaBuscar(c,
                                 dias: diasRestantes(
-                                    c['pagado_hasta'] as String?),
+                                    textoSeguroBuscar(c['pagado_hasta'])),
                                 protegido: esVistaProtegida(c)),
                             desambiguar: !esVistaProtegida(c),
                             // ARGON-RESTO-A (D4): la fila
@@ -1636,7 +1647,7 @@ class _BuscarScreenState extends State<BuscarScreen>
                 itemBuilder: (context, i) {
                   // 136-603: clave estable por id y fundido
                   // SOLO la primera vez que el id aparece.
-                  final cid = (_res[i]['id'] as num?)?.toInt();
+                  final cid = idSeguroBuscar(_res[i]['id']);
                   var fila = _filaResultado(context, i);
                   // 1.39 (G1-04): rótulo «Coincidencias
                   // aproximadas» sobre la PRIMERA fila marcada
@@ -1696,11 +1707,11 @@ class _BuscarScreenState extends State<BuscarScreen>
   Widget _filaResultado(BuildContext context, int i) {
     final c = _res[i];
     final cidFila =
-        (c['id'] as num?)?.toInt();
+        idSeguroBuscar(c['id']);
     final protegidoFila =
         esVistaProtegida(c);
     final diasFila = diasRestantes(
-        c['pagado_hasta'] as String?);
+        textoSeguroBuscar(c['pagado_hasta']));
     // 1.29 (FB-01): teléfono EFECTIVO
     // (movil primero) — el de `telefono`
     // a pelo dejaba sin WhatsApp al
@@ -2013,7 +2024,7 @@ class _BuscarScreenState extends State<BuscarScreen>
         // de venderle a otro).
         await Navigator.of(context).push(RutaIron(
             builder: (_) => SuplementosScreen(
-                clienteInicialId: (c['id'] as num?)?.toInt(),
+                clienteInicialId: idSeguroBuscar(c['id']),
                 clienteInicialNombre: '${c['nombre'] ?? ''}')));
         if (mounted) await _buscar();
         return;
@@ -2041,7 +2052,7 @@ class _BuscarScreenState extends State<BuscarScreen>
 
   void _alternarSeleccion(Map<String, dynamic> c) {
     if (esVistaProtegida(c)) return;
-    final cid = (c['id'] as num?)?.toInt();
+    final cid = idSeguroBuscar(c['id']);
     if (cid == null) return;
     setState(() {
       if (!_seleccionados.remove(cid)) _seleccionados.add(cid);
@@ -2054,8 +2065,8 @@ class _BuscarScreenState extends State<BuscarScreen>
   /// WhatsApp, _abrirWhatsapp y la cadena de avisos (antes
   /// cada sitio miraba solo una de las dos fuentes).
   bool _enPausaFila(Map<String, dynamic> c) =>
-      _pausados.contains((c['id'] as num?)?.toInt()) ||
-      (c['estado'] as String?) == 'congelado';
+      _pausados.contains(idSeguroBuscar(c['id'])) ||
+      textoSeguroBuscar(c['estado']) == 'congelado';
 
   /// Abre WhatsApp con el aviso que corresponde al estado del
   /// cliente (o el chat pelado si no hace falta aviso).
@@ -2082,7 +2093,7 @@ class _BuscarScreenState extends State<BuscarScreen>
     // pausa aprobada, no vencido). El chat pelado (sin
     // mensaje) no se toca: hablar con él sigue permitido.
     if (conMensaje) {
-      final cid = (c['id'] as num?)?.toInt();
+      final cid = idSeguroBuscar(c['id']);
       // F1E-23: triestado — sin poder verificar la pausa,
       // el aviso de vencimiento NO sale: se dice «sin
       // verificar» en vez de dar por hecho que no hay
@@ -2102,7 +2113,7 @@ class _BuscarScreenState extends State<BuscarScreen>
       // 136-601: también el legado 'congelado', no solo las
       // aprobadas que devuelve el servicio.
       if ((cid != null && congelados.contains(cid)) ||
-          (c['estado'] as String?) == 'congelado') {
+          textoSeguroBuscar(c['estado']) == 'congelado') {
         mostrarSnack(
             context,
             'Este cliente está en congelación aprobada: '
@@ -2166,7 +2177,7 @@ class _BuscarScreenState extends State<BuscarScreen>
           // tarifas y un importe posiblemente falso en el
           // botón de cobrar es peor que ninguno — el flujo
           // de cobro lo calcula al abrir, como siempre.
-          final d = diasRestantes(c['pagado_hasta'] as String?);
+          final d = diasRestantes(textoSeguroBuscar(c['pagado_hasta']));
           final casa = esCuentaCasa(c);
           final urgente = !casa && (d == null || d <= kVentanaPorVencerDias);
           // 1.48 (F2A-02): el vencimiento se dice con el
@@ -2175,7 +2186,7 @@ class _BuscarScreenState extends State<BuscarScreen>
           // conserva su texto propio.
           final chipMenu = chipEstadoFila(
               dias: d,
-              pagadoHasta: c['pagado_hasta'] as String?,
+              pagadoHasta: textoSeguroBuscar(c['pagado_hasta']),
               enPausa: _enPausaFila(c));
           final estado = casa
               ? 'Cuenta a la Casa · no paga mensualidad'
@@ -2348,7 +2359,7 @@ class _BuscarScreenState extends State<BuscarScreen>
       case 'ficha':
         // 1.45 (variante A): la fila nueva abre la ficha
         // completa (sin el modo edición de 'editar').
-        final cidF = (c['id'] as num?)?.toInt() ?? 0;
+        final cidF = idSeguroBuscar(c['id']) ?? 0;
         await Navigator.of(context).push(RutaIron(
             builder: (_) =>
                 FichaScreen(clienteId: cidF, origenHero: 'buscar')));
@@ -2362,13 +2373,13 @@ class _BuscarScreenState extends State<BuscarScreen>
         // 1.48 (F2A-02): la vía manual respeta el mismo
         // corte «ya avisado hoy» que la cadena guiada
         // (014-07): no se le escribe dos veces el mismo día.
-        final cidWa = (c['id'] as num?)?.toInt();
+        final cidWa = idSeguroBuscar(c['id']);
         if (cidWa != null && _avisadosHoyIds.contains(cidWa)) {
           mostrarSnack(context, 'Ya fue avisado hoy.',
               significado: SignificadoChip.alerta);
           break;
         }
-        final d = diasRestantes(c['pagado_hasta'] as String?);
+        final d = diasRestantes(textoSeguroBuscar(c['pagado_hasta']));
         final urgente =
             !esCuentaCasa(c) && (d == null || d <= kVentanaPorVencerDias);
         await _abrirWhatsapp(c, conMensaje: urgente);
@@ -2395,21 +2406,21 @@ class _BuscarScreenState extends State<BuscarScreen>
         // compartido, sin salir de Buscar.
         await abrirMenuAccesoDesdeLista(
           context,
-          clienteId: (c['id'] as num?)?.toInt() ?? 0,
+          clienteId: idSeguroBuscar(c['id']) ?? 0,
           alTerminar: () async {
             if (mounted) await _buscar();
           },
           alAbrirFicha: () async {
             await Navigator.of(context).push(RutaIron(
                 builder: (_) => FichaScreen(
-                    clienteId: (c['id'] as num?)?.toInt() ?? 0,
+                    clienteId: idSeguroBuscar(c['id']) ?? 0,
                     origenHero: 'buscar')));
             if (mounted) await _buscar();
           },
           alDarAcceso: () async {
             await Navigator.of(context).push(RutaIron(
                 builder: (_) => FichaScreen(
-                    clienteId: (c['id'] as num?)?.toInt() ?? 0,
+                    clienteId: idSeguroBuscar(c['id']) ?? 0,
                     origenHero: 'buscar',
                     irAAccesoAlAbrir: true)));
             if (mounted) await _buscar();
@@ -2478,7 +2489,7 @@ class _BuscarScreenState extends State<BuscarScreen>
     var nProtegidos = 0, nCasa = 0, nSinTel = 0, nYaHoy = 0, nPausa = 0;
     final conTel = <Map<String, dynamic>>[];
     for (final c in todosL) {
-      final cid = (c['id'] as num?)?.toInt();
+      final cid = idSeguroBuscar(c['id']);
       if (cid == null || !_seleccionados.contains(cid)) continue;
       if (esVistaProtegida(c)) {
         nProtegidos++;
@@ -2491,7 +2502,7 @@ class _BuscarScreenState extends State<BuscarScreen>
         // el migrado con número en `movil` SÍ entra en la cadena.
         nSinTel++;
       } else if (tocados.contains(
-          '${_tipoAvisoPorDias(diasRestantes(c['pagado_hasta'] as String?))}_$cid')) {
+          '${_tipoAvisoPorDias(diasRestantes(textoSeguroBuscar(c['pagado_hasta'])))}_$cid')) {
         // F1-55: ya avisado hoy (por aquí o por la bandeja):
         // no se le escribe dos veces.
         nYaHoy++;
@@ -2529,7 +2540,7 @@ class _BuscarScreenState extends State<BuscarScreen>
     var avisados = 0;
     while (mounted && i < conTel.length) {
       final c = conTel[i];
-      final d = diasRestantes(c['pagado_hasta'] as String?);
+      final d = diasRestantes(textoSeguroBuscar(c['pagado_hasta']));
       final detalle = d == null
           ? 'Sin fecha de vencimiento'
           : d < 0
@@ -2627,7 +2638,7 @@ class _BuscarScreenState extends State<BuscarScreen>
         // el registro del día — si el flujo se interrumpe,
         // al reabrirlo esos clientes se saltan y su fila
         // enseña «Avisado hoy».
-        final cidOk = (c['id'] as num?)?.toInt();
+        final cidOk = idSeguroBuscar(c['id']);
         if (cidOk != null) {
           await LocalDb.instance.marcarAvisoWaContactado(
               cidOk, _tipoAvisoPorDias(d), hoy);
@@ -3176,7 +3187,7 @@ class _FilaClienteState extends State<_FilaCliente> {
   /// del avatar: la lista deja de enseñar como definitiva
   /// una foto que el servidor aún no confirmó.
   Future<void> _resolverEstadoFoto() async {
-    final uuid = widget.cliente['foto_uuid'] as String?;
+    final uuid = textoSeguroBuscar(widget.cliente['foto_uuid']);
     if (uuid == null || uuid.isEmpty) {
       if (_estadoFoto != null && mounted) {
         setState(() => _estadoFoto = null);
@@ -3232,7 +3243,7 @@ class _FilaClienteState extends State<_FilaCliente> {
   /// con 3G malo moría a mitad y dejaba iniciales toda la
   /// sesión, relanzado en cada reconstrucción.
   Future<void> _resolverFoto() async {
-    final sp = widget.cliente['foto_storage'] as String?;
+    final sp = textoSeguroBuscar(widget.cliente['foto_storage']);
     // D-09 (1.21): si ESTA foto ya está resuelta y mostrada, la
     // re-comprobación de disco por reconstrucción no aporta
     // nada y se salta. Si aún no hay foto, se sigue re-chequeando
@@ -3250,7 +3261,7 @@ class _FilaClienteState extends State<_FilaCliente> {
     // descargada — 1.34 Campo 2 (P-3): resolución de lista,
     // si la original no está pero su hermana ligera sí, se
     // pinta la ligera.
-    final local = widget.cliente['foto_local'] as String?;
+    final local = textoSeguroBuscar(widget.cliente['foto_local']);
     final enDisco = await _fotoDiscoCompartida(local, sp);
     if (!mounted || _resueltoPara != sp) return;
     if (enDisco != null) {
@@ -3265,7 +3276,7 @@ class _FilaClienteState extends State<_FilaCliente> {
   @override
   Widget build(BuildContext context) {
     final c = widget.cliente;
-    final ph = c['pagado_hasta'] as String?;
+    final ph = textoSeguroBuscar(c['pagado_hasta']);
     // P-5: una sola vez por fila — si el directorio ya lo
     // calculó para el deslizamiento, se reutiliza.
     final d = widget.diasRestantesPre ?? diasRestantes(ph);
@@ -3900,8 +3911,8 @@ String? accionPrincipalBuscar({
 /// el filtro `sinfoto` y el contador de [conteosDeBuscar]
 /// para que ambos juzguen igual.
 bool clienteSinFotoBuscar(Map<String, dynamic> c) {
-  final ref = c['foto_storage'] as String?;
-  final local = c['foto_local'] as String?;
+  final ref = textoSeguroBuscar(c['foto_storage']);
+  final local = textoSeguroBuscar(c['foto_local']);
   return (ref == null || ref.isEmpty) &&
       (local == null || local.isEmpty);
 }
@@ -3968,13 +3979,13 @@ Map<String, int> conteosDeBuscar(List<Map<String, dynamic>> base,
       if (esCuentaCasa(c)) {
         conteos['aldia'] = conteos['aldia']! + 1;
       } else {
-        final dias = diasRestantes(c['pagado_hasta'] as String?);
+        final dias = diasRestantes(textoSeguroBuscar(c['pagado_hasta']));
         // Yunque de cambios 1.31 (M1): en pausa aprobada en
         // curso no cuenta como vencido (sigue en «todos» y en
         // «sin foto» si le toca): el directorio no lo clasifica
         // como moroso, igual que Listas.
         final enPausa =
-            congelados.contains((c['id'] as num?)?.toInt());
+            congelados.contains(idSeguroBuscar(c['id']));
         if (dias != null && dias > kVentanaPorVencerDias) {
           conteos['aldia'] = conteos['aldia']! + 1;
         } else if (dias != null &&
