@@ -1766,7 +1766,14 @@ class _DialogoResultadosMasivosState
   @override
   Widget build(BuildContext context) {
     final resultados = widget.resultados;
-    return AlertDialog(
+    // A10-24·h (1.50): el gesto/botón Atrás NO cierra este
+    // diálogo: barrierDismissible ya bloqueaba el toque fuera,
+    // pero el pop del sistema salía sin pasar por la acción
+    // explícita de entrega («Ya los envié»). PopScope con
+    // canPop: false hasta esa acción explícita.
+    return PopScope(
+      canPop: false,
+      child: AlertDialog(
         // 1.39 (nº42): ni el título celebra lo que no pasó.
         title: Text(
             resumenResultadosMasivos(resultados).generados > 0
@@ -1945,6 +1952,7 @@ class _DialogoResultadosMasivosState
             child: const Text('Ya los envié (Cerrar)'),
           ),
         ],
+      ),
     );
   }
 }
