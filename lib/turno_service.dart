@@ -58,8 +58,12 @@ String _normFechaTurno(String s) {
 /// 1.28 (M3-A8): normaliza una franja para la misma
 /// comparación: minúsculas y 'mañana' → 'manana' (la grafía
 /// canónica interna no lleva ñ).
-String _normFranjaTurno(String s) =>
-    s.trim().toLowerCase().replaceAll('ñ', 'n');
+String _normFranjaTurno(String s) {
+  final n = s.trim().toLowerCase().replaceAll('ñ', 'n');
+  // 1.50 (A9a-08): el legado 'ma' es 'manana', como ya resuelve
+  // tokenFranjaTurno en turnos_resolucion.dart.
+  return n == 'ma' ? 'manana' : n;
+}
 
 /// Franja del turno según la hora.
 ///
