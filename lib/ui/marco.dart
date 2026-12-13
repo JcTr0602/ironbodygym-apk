@@ -809,6 +809,15 @@ class DockMostrador extends StatelessWidget {
   /// siempre bajo el pulgar; al subir vuelve entero.
   final bool compacto;
 
+  /// 1.50 B8b-11: la inelegibilidad CONOCIDA se pinta en
+  /// el Dock (candado + «Sin permiso», pastilla apagada)
+  /// en vez de un tile activo que «tarda» mientras el
+  /// handler comprueba el permiso al tocar. Solo con la
+  /// foto de permisos cargada y el permiso denegado; sin
+  /// foto no se bloquea nada (el chequeo al tocar sigue).
+  final bool servicioSinPermiso;
+  final bool inscribirSinPermiso;
+
   const DockMostrador({
     super.key,
     required this.esDueno,
@@ -820,6 +829,8 @@ class DockMostrador extends StatelessWidget {
     this.onGasto,
     this.onRecogida,
     this.compacto = false,
+    this.servicioSinPermiso = false,
+    this.inscribirSinPermiso = false,
   });
 
   @override
@@ -831,6 +842,9 @@ class DockMostrador extends StatelessWidget {
       VoidCallback? onTap, {
       bool esCobrar = false,
       int flex = 1,
+      // 1.50 B8b-11: pastilla bloqueada por permiso
+      // conocido — sin toque y con su candado dicho.
+      bool sinPermiso = false,
     }) {
       return Expanded(
         flex: flex,
@@ -844,7 +858,7 @@ class DockMostrador extends StatelessWidget {
             borderRadius: BorderRadius.circular(AppRadio.md),
             // 1.35 (UI-02): cada acción del Dock responde
             // con un toque ligero.
-            onTap: onTap == null
+            onTap: onTap == null || sinPermiso
                 ? null
                 : () {
                     Tacto.ligero();
@@ -897,6 +911,26 @@ class DockMostrador extends StatelessWidget {
                       ),
                     ),
                   ),
+                  // 1.50 B8b-11: el candado de la pastilla
+                  // sin permiso, bajo su etiqueta.
+                  if (sinPermiso)
+                    FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(Icons.lock_rounded,
+                              size: 11,
+                              color:
+                                  AppColores.textoSecundario(context)),
+                          const SizedBox(width: 2),
+                          Text('Sin permiso',
+                              style: AppTexto.minuscula.copyWith(
+                                  color: AppColores.textoSecundario(
+                                      context))),
+                        ],
+                      ),
+                    ),
                 ],
               ),
             ),
@@ -1013,14 +1047,14 @@ class DockMostrador extends StatelessWidget {
               const SizedBox(width: 2),
             ],
             accion('dock-servicio', IconosCasa.servicio, 'Servicio', onServicio,
-                flex: esDueno ? 100 : 1),
+                flex: esDueno ? 100 : 1, sinPermiso: servicioSinPermiso),
             const SizedBox(width: 2),
             accion('dock-pase', Icons.today_rounded, 'Pase', onPase,
                 flex: esDueno ? 100 : 1),
             const SizedBox(width: 2),
             accion('dock-inscribir', Icons.person_add_rounded, 'Inscribir',
                 onInscribir,
-                flex: esDueno ? 100 : 1),
+                flex: esDueno ? 100 : 1, sinPermiso: inscribirSinPermiso),
             if (esDueno && onSuplemento != null) ...[
               const SizedBox(width: 2),
               accion('dock-suplemento', Icons.medication_rounded, 'Suplemento',

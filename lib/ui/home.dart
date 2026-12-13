@@ -2582,11 +2582,20 @@ class _HomeScreenState extends State<HomeScreen>
     // a cierres posteriores.
   }
 
+  /// 1.50 B8b-11: guarda de reentrada de _ir — un doble
+  /// toque apilaba dos veces la misma ruta (la guarda se
+  /// pone SÍNCRONA, antes del push, y se libera al
+  /// cerrarse la ruta).
+  bool _navegando = false;
+
   void _ir(Widget w) {
+    if (_navegando) return;
+    _navegando = true;
     Navigator.of(context)
         .push(RutaIron(builder: (_) => w))
         // Gemini: forzar refresh al volver (bypass caché 30s).
         .then((_) {
+      _navegando = false;
       if (mounted) _cargar(forceRefresh: true);
     });
   }
@@ -3321,6 +3330,15 @@ class _HomeScreenState extends State<HomeScreen>
           child: DockMostrador(
           compacto: _dockCompacto,
           esDueno: esDueno,
+          // 1.50 B8b-11: sin permiso CONOCIDO (foto cargada
+          // y denegado), el Dock lo pinta; sin foto, el
+          // chequeo al tocar de los handlers sigue mandando.
+          servicioSinPermiso: !esDueno &&
+              PermisosEntrenador().cargado &&
+              !PermisosEntrenador().canVenderSuplementos,
+          inscribirSinPermiso: !esDueno &&
+              PermisosEntrenador().cargado &&
+              !PermisosEntrenador().canInscribirClientes,
           onCobrar: () => _ir(const PagoScreen()),
           onServicio: () async {
             // 1.50 (A7a-20): candado antes del await del
