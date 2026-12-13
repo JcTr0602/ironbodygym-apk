@@ -14,6 +14,9 @@ void main() {
       required String entrenador,
       required double monto,
       required String nota,
+      // 1.50 A9a-23 (corrección declarada): la firma de
+      // alGuardar gana el token del intento.
+      String? tokenIntento,
     }) alGuardar,
     String? entrenadorInicial,
     List<({String valor, String etiqueta})>? destinos,
@@ -45,7 +48,7 @@ void main() {
     String? entCapturado;
     await abrirHoja(
       tester,
-      alGuardar: ({required entrenador, required monto, required nota}) async {
+      alGuardar: ({required entrenador, required monto, required nota, tokenIntento}) async {
         entCapturado = entrenador;
         return true;
       },
@@ -69,7 +72,7 @@ void main() {
     String? entCapturado;
     await abrirHoja(
       tester,
-      alGuardar: ({required entrenador, required monto, required nota}) async {
+      alGuardar: ({required entrenador, required monto, required nota, tokenIntento}) async {
         entCapturado = entrenador;
         return true;
       },
@@ -84,7 +87,7 @@ void main() {
   testWidgets('descuento sin nota no se guarda y lo dice', (tester) async {
     var llamadas = 0;
     await abrirHoja(tester, alGuardar: (
-        {required entrenador, required monto, required nota}) async {
+        {required entrenador, required monto, required nota, tokenIntento}) async {
       llamadas++;
       return true;
     });
@@ -103,7 +106,7 @@ void main() {
   testWidgets('monto ilegible y cero dicen cosas distintas', (tester) async {
     var llamadas = 0;
     await abrirHoja(tester, alGuardar: (
-        {required entrenador, required monto, required nota}) async {
+        {required entrenador, required monto, required nota, tokenIntento}) async {
       llamadas++;
       return true;
     });

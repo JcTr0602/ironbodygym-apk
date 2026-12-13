@@ -169,6 +169,9 @@ void main() {
         required String entrenador,
         required double monto,
         required String nota,
+        // 1.50 A9a-23 (corrección declarada): la firma de
+        // alGuardar gana el token del intento.
+        String? tokenIntento,
       }) alGuardar,
     }) async {
       await tester.pumpWidget(MaterialApp(
@@ -196,7 +199,7 @@ void main() {
       double? montoCapturado;
       String? notaCapturada;
       await abrirHoja(tester, alGuardar: (
-          {required entrenador, required monto, required nota}) async {
+          {required entrenador, required monto, required nota, tokenIntento}) async {
         entCapturado = entrenador;
         montoCapturado = monto;
         notaCapturada = nota;
@@ -220,7 +223,7 @@ void main() {
     testWidgets('la coma decimal vale como punto', (tester) async {
       double? montoCapturado;
       await abrirHoja(tester, alGuardar: (
-          {required entrenador, required monto, required nota}) async {
+          {required entrenador, required monto, required nota, tokenIntento}) async {
         montoCapturado = monto;
         return true;
       });
@@ -234,7 +237,7 @@ void main() {
         (tester) async {
       var llamadas = 0;
       await abrirHoja(tester, alGuardar: (
-          {required entrenador, required monto, required nota}) async {
+          {required entrenador, required monto, required nota, tokenIntento}) async {
         llamadas++;
         return true;
       });

@@ -480,8 +480,8 @@ class _DialogoRegistrarRecogidaState
           // contrato del diálogo no cambia.
           DeslizarConfirmar(
             texto: 'Desliza para registrar',
-            textoConfirmando: 'Registrando…'soloConsentimiento: true,
             textoConfirmando: 'Registrando…',
+            soloConsentimiento: true,
             habilitado: (_montoTecleado ?? 0) > 0 &&
                 (_montoTecleado?.isFinite ?? false),
             onConfirmar: () =>

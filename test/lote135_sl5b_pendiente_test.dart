@@ -163,7 +163,9 @@ void main() {
       await _abrirPendiente(tester, embebida: true);
       expect(find.byType(SyncBanner), findsNothing,
           reason: 'embebida, la sync la dice la cabecera del marco');
-      expect(find.byType(SyncPill), findsNothing);
+      // 1.50 A7e-07 (corrección declarada): SyncPill se
+      // retiró de la casa — la ausencia ya es estructural
+      // (la clase no existe) y no se busca por tipo.
     });
 
     testWidgets('suelta: su banner, una sola voz', (tester) async {
