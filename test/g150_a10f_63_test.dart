@@ -195,6 +195,29 @@ void main() {
     });
   });
 
+  group('A10-24·m — MUERTA: las marcas locales ya se leen en lote', () {
+    test('ocultosPorMarcasLocales es una lectura en lote y _cargar '
+        'la invoca una sola vez', () {
+      final fuente = File('lib/ui/panel_premios.dart').readAsStringSync();
+      // La función reconcilia en lote (M5-B6): una lectura
+      // de metas por prefijo y UNA consulta de estados.
+      final cuerpo = fuente.substring(
+          fuente.indexOf('Future<Set<int>> ocultosPorMarcasLocales'),
+          fuente.indexOf('/// 1.28 (M5-B2)'));
+      expect(cuerpo.contains('metasValoresConPrefijo'), isTrue);
+      expect(cuerpo.contains('estadosOps(opUuids)'), isTrue);
+      // _cargar la pasa una sola vez por carga; la
+      // relectura en cada carga es la reconciliación
+      // M5-A3 (un rechazo del servidor libera el vale),
+      // no un await repetido por vale.
+      final cargar = fuente.substring(
+          fuente.indexOf('Future<void> _cargar() async'),
+          fuente.indexOf('/// Aprobación real'));
+      expect('ocultosPorMarcasLocales(bandeja)'.allMatches(cargar).length,
+          1);
+    });
+  });
+
   group('A10-23·n — MUERTA: el cliente ya se resuelve una vez al cargar',
       () {
     test('clientePorId solo se llama en _cargar, no por operación', () {
