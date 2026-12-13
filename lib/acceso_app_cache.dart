@@ -94,6 +94,17 @@ class AccesoCliente {
   }
 
   factory AccesoCliente.fromJson(Map<String, dynamic> j) {
+    // A10-27·a (SOL): los contadores aceptan num o texto
+    // numérico, como ya hacía cliente_id — con el cast
+    // `(j[...] as num?)` una fila válida con los contadores
+    // en texto lanzaba y intentarDesdeJson la descartaba:
+    // desaparecía del panel del dueño.
+    int contador(dynamic v, int defecto) {
+      if (v is num) return v.toInt();
+      if (v is String) return int.tryParse(v.trim()) ?? defecto;
+      return defecto;
+    }
+
     DateTime? parseFecha(dynamic v) {
       if (v == null) return null;
       // Argón P3#7: hora de La Habana, no la del dispositivo.
@@ -120,7 +131,7 @@ class AccesoCliente {
       nombre: '${j['nombre'] ?? ''}',
       telefono: '${j['telefono'] ?? ''}',
       activo: j['activo'] == true,
-      intentosFallidos: (j['intentos_fallidos'] as num?)?.toInt() ?? 0,
+      intentosFallidos: contador(j['intentos_fallidos'], 0),
       bloqueadoHasta: parseFecha(j['bloqueado_hasta']),
       estaBloqueado: j['esta_bloqueado'] == true,
       ultimoAccesoEn: parseFecha(j['ultimo_acceso_en']),
@@ -152,12 +163,12 @@ class AccesoCliente {
       motivoBloqueo: j['motivo_bloqueo']?.toString(),
       revocado: j['revocado'] == true,
       revocadoEn: parseFecha(j['revocado_en']),
-      totalAccesos: (j['total_accesos'] as num?)?.toInt() ?? 0,
+      totalAccesos: contador(j['total_accesos'], 0),
       ultimoDispositivo: j['ultimo_dispositivo']?.toString(),
       ultimaAppVersion: j['ultima_app_version']?.toString(),
       pinCambiadoEn: parseFecha(j['pin_cambiado_en']),
       ultimoIntentoFallidoEn: parseFecha(j['ultimo_intento_fallido_en']),
-      tokenVersion: (j['token_version'] as num?)?.toInt() ?? 1,
+      tokenVersion: contador(j['token_version'], 1),
       tieneSesion: j['tiene_sesion'] == true,
       creadoPor: j['creado_por']?.toString(),
     );
