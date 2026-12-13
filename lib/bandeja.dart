@@ -310,6 +310,40 @@ Future<Map<String, String>> mapaNombresBandeja() async {
   return nombres;
 }
 
+/// A10-25·b (1.50, PURO): el conjunto con permiso según la
+/// regla EXPLÍCITA revocar-only — la misma de la puerta
+/// ([accesoBandeja]): el espejo otorga; de las ops pendientes
+/// solo 'otorgar' suma y solo 'revocar' quita. Cualquier otra
+/// acción (o una ausente) NO revoca: antes entrenadoresBandeja
+/// trataba todo lo ≠ otorgar como revocación y la pestaña
+/// Permisos podía decir «sin acceso» mientras la puerta daba
+/// acceso. Los productores emiten solo otorgar/revocar.
+Set<String> conjuntoPermisosBandeja({
+  required List<Map<String, dynamic>> permisosEspejo,
+  required List<Map<String, dynamic>> opsPendientes,
+}) {
+  final conPermiso = <String>{
+    for (final p in permisosEspejo) '${p['telegram_id'] ?? p['id'] ?? ''}',
+  };
+  for (final op in opsPendientes) {
+    if (op['tipo'] != kTipoOpPermisoBandeja) continue;
+    Map<String, dynamic> p;
+    try {
+      p = jsonDecode(op['payload'] as String) as Map<String, dynamic>;
+    } catch (_) {
+      continue;
+    }
+    final tid = '${p['telegram_id'] ?? ''}';
+    final accion = '${p['accion'] ?? ''}'.toLowerCase();
+    if (accion == 'otorgar') {
+      conPermiso.add(tid);
+    } else if (accion == 'revocar') {
+      conPermiso.remove(tid);
+    }
+  }
+  return conPermiso;
+}
+
 /// Entrenadores (meta usuarios_apk, sin el dueño) con su estado de
 /// permiso de bandeja (espejo + overlay de ops pendientes).
 Future<List<Map<String, dynamic>>> entrenadoresBandeja() async {
@@ -327,26 +361,14 @@ Future<List<Map<String, dynamic>>> entrenadoresBandeja() async {
         .map((u) => Map<String, dynamic>.from(u as Map))
         .toList();
   }
-  final conPermiso = <String>{};
   final permisos = await db.allMirror('permisos_bandeja');
-  for (final p in permisos) {
-    conPermiso.add('${p['telegram_id'] ?? p['id'] ?? ''}');
-  }
-  for (final op in await db.pendingOps(tipos: const [kTipoOpPermisoBandeja])) {
-    if (op['tipo'] != kTipoOpPermisoBandeja) continue;
-    Map<String, dynamic> p;
-    try {
-      p = jsonDecode(op['payload'] as String) as Map<String, dynamic>;
-    } catch (_) {
-      continue;
-    }
-    final tid = '${p['telegram_id'] ?? ''}';
-    if ('${p['accion'] ?? ''}'.toLowerCase() == 'otorgar') {
-      conPermiso.add(tid);
-    } else {
-      conPermiso.remove(tid);
-    }
-  }
+  // A10-25·b: la regla revocar-only vive en la función pura
+  // compartida (conjuntoPermisosBandeja), idéntica a la puerta.
+  final conPermiso = conjuntoPermisosBandeja(
+    permisosEspejo: permisos,
+    opsPendientes:
+        await db.pendingOps(tipos: const [kTipoOpPermisoBandeja]),
+  );
   final lista = <Map<String, dynamic>>[];
   for (final u in usuarios) {
     final tid = '${u['telegram_id'] ?? ''}';
