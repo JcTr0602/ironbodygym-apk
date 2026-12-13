@@ -21,6 +21,24 @@ void main() {
     return fuente.substring(i, i + largo);
   }
 
+  group('A1-13·b · la sesión muerta no se traga en la verificación '
+      'del Paso 1 ni en el barrido', () {
+    test('ambos catches tienen su on SessionExpired con rethrow '
+        'antes del catch genérico', () {
+      for (final marca in [
+        'WARN verificación batch falló',
+        'WARN confirmación batch falló',
+      ]) {
+        final i = sync.indexOf(marca);
+        expect(i, isNonNegative, reason: marca);
+        final antes = sync.substring(i - 500, i);
+        expect(antes, contains('} on SessionExpired {'),
+            reason: 'falta el on SessionExpired junto a: $marca');
+        expect(antes, contains('rethrow;'));
+      }
+    });
+  });
+
   group('A1-12·b · un fallo local al marcar enviada no bumpea lo '
       'que el servidor ya aceptó', () {
     test('el lote protege su bucle markOp con try propio y log', () {

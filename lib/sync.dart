@@ -7738,6 +7738,11 @@ class SyncEngine {
     try {
       confirmados = await (verificar ?? _resultadosOpsBatch)(
           [for (final o in restantes) o['op_uuid'] as String]);
+    } on SessionExpired {
+      // 1.50 (A1-13·b): ídem en el barrido — la sesión
+      // muerta se relanza, no se traga como «no verificada»
+      // para seguir trabajando contra ella.
+      rethrow;
     } catch (e) {
       verificada = false;
       debugPrint('WARN confirmación batch falló, se reintenta luego: $e');
@@ -8038,6 +8043,13 @@ class SyncEngine {
     try {
       estados = await _resultadosOpsBatch(
           uuidsVerificacionPaso1(ops, candidatasReset));
+    } on SessionExpired {
+      // 1.50 (A1-13·b): la sesión muerta NO es un fallo de
+      // verificación más: tragarla reenviaba todo el lote
+      // contra la sesión muerta. Se relanza, como en el
+      // resto del motor (F1C-06 cubrió otros catches, no
+      // este).
+      rethrow;
     } catch (e) {
       verificacionOk = false;
       debugPrint('WARN verificación batch falló, se reenvía todo: $e');
