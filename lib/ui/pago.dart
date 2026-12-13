@@ -1062,35 +1062,45 @@ class _PagoScreenState extends State<PagoScreen> {
                     crossAxisAlignment:
                         CrossAxisAlignment.start,
                     children: [
-                      Row(children: [
-                        const Icon(Icons.payments_rounded,
-                            size: 14,
-                            color: AppColores.exito),
-                        const SizedBox(width: 4),
-                        Flexible(
-                          child: Text(
-                              '${fmtMonto(_efectivoHoy)} CUP',
-                              style: AppTexto.cuerpo),
-                        ),
-                      ]),
-                      Text('Efectivo',
-                          style: AppTexto.metadato.copyWith(
-                              color: cs.onSurfaceVariant)),
-                      const SizedBox(height: 4),
-                      Row(children: [
-                        const Icon(Icons.smartphone_rounded,
-                            size: 14,
-                            color: AppColores.info),
-                        const SizedBox(width: 4),
-                        Flexible(
-                          child: Text(
-                              '${fmtMonto(_transferHoy)} CUP',
-                              style: AppTexto.cuerpo),
-                        ),
-                      ]),
-                      Text('Transferencia',
-                          style: AppTexto.metadato.copyWith(
-                              color: cs.onSurfaceVariant)),
+                      // 1.50 B3-03: un método en cero NO se
+                      // pinta (el resumen nace con cobros, no
+                      // por método: enseñar «Transferencia
+                      // 0 CUP» junto a cobros reales era una
+                      // fila en cero ocupando la tarjeta).
+                      if (_efectivoHoy > 0) ...[
+                        Row(children: [
+                          const Icon(Icons.payments_rounded,
+                              size: 14,
+                              color: AppColores.exito),
+                          const SizedBox(width: 4),
+                          Flexible(
+                            child: Text(
+                                '${fmtMonto(_efectivoHoy)} CUP',
+                                style: AppTexto.cuerpo),
+                          ),
+                        ]),
+                        Text('Efectivo',
+                            style: AppTexto.metadato.copyWith(
+                                color: cs.onSurfaceVariant)),
+                      ],
+                      if (_efectivoHoy > 0 && _transferHoy > 0)
+                        const SizedBox(height: 4),
+                      if (_transferHoy > 0) ...[
+                        Row(children: [
+                          const Icon(Icons.smartphone_rounded,
+                              size: 14,
+                              color: AppColores.info),
+                          const SizedBox(width: 4),
+                          Flexible(
+                            child: Text(
+                                '${fmtMonto(_transferHoy)} CUP',
+                                style: AppTexto.cuerpo),
+                          ),
+                        ]),
+                        Text('Transferencia',
+                            style: AppTexto.metadato.copyWith(
+                                color: cs.onSurfaceVariant)),
+                      ],
                     ],
                   ),
                 ),
