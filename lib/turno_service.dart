@@ -370,7 +370,9 @@ class TurnoService {
     if (fila == null) return;
     // F1F-30: solo el dueño del turno (sesión) lo muta.
     final tidSesion = _auth.telegramId;
-    if (tidSesion != null &&
+    // 1.50 (A9a-20): sin sesión NO se muta (fail-closed): antes
+    // tid == null saltaba la guarda y tocaba el turno ajeno.
+    if (tidSesion == null ||
         LocalDb.normalizarTelegramId(fila['telegram_id']) != tidSesion) {
       return;
     }
@@ -1111,7 +1113,8 @@ class TurnoService {
     // F1F-30: el turno debe pertenecer al entrenador en
     // sesión (teléfono compartido: un id ajeno en vuelo no
     // se cierra con los totales de otro).
-    if (tid != null &&
+    // 1.50 (A9a-20): sin sesión tampoco se cierra (fail-closed).
+    if (tid == null ||
         LocalDb.normalizarTelegramId(actual['telegram_id']) != tid) {
       return {'ok': false, 'error': 'turno_de_otro_entrenador'};
     }
