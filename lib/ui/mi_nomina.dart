@@ -531,7 +531,12 @@ class _MiNominaScreenState extends State<MiNominaScreen> {
               entrenadorId: miId, telegramId: tid);
           porConfirmar.add({'mes': mesL, 'snapshot': snap});
         } else if (ultimaConfirmada == null &&
-            conf['confirmada_en'] != null) {
+            conf['confirmada_en'] != null &&
+            // 1.50 (A9e-21): solo vale una fecha con su
+            // prefijo ISO completo (el build recorta los
+            // 10 primeros caracteres: un valor corto
+            // lanzaba RangeError en cada reconstrucción).
+            '${conf['confirmada_en']}'.length >= 10) {
           ultimaConfirmada = {
             'mes': mesL,
             'confirmada_en': conf['confirmada_en'],
@@ -1070,7 +1075,11 @@ class _MiNominaScreenState extends State<MiNominaScreen> {
                 child: Text(
                   '✓ Confirmaste tu nómina de '
                   '${_etiquetaMes('${_ultimaConfirmada!['mes']}')} '
-                  'el ${fmtFecha('${_ultimaConfirmada!['confirmada_en']}'.substring(0, 10))}.',
+                  // 1.50 (A9e-21): recorte con guarda de
+                  // longitud (la misma del resto del
+                  // archivo): un valor corto ya no lanza
+                  // RangeError al pintar.
+                  'el ${fmtFecha('${_ultimaConfirmada!['confirmada_en']}'.length >= 10 ? '${_ultimaConfirmada!['confirmada_en']}'.substring(0, 10) : '${_ultimaConfirmada!['confirmada_en']}')}.',
                   style: AppTexto.cuerpo
                       .copyWith(color: AppColores.exito),
                 ),
