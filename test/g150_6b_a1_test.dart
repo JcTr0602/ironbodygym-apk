@@ -63,6 +63,20 @@ void main() {
     });
   });
 
+  group('A1-14·c · el corte del manifiesto se consulta dentro '
+      'del bucle de buckets', () {
+    test('_verificarTablaManifiesto recibe el corte, lo consulta '
+        'por bucket y lo propaga en la recursión de saturación', () {
+      final c = cuerpo(
+          '})> _verificarTablaManifiesto(', 5600);
+      expect(c, contains('CorteManifiesto? corte}) async {'));
+      expect(c, contains('if (corte?.agotado ?? false) {'));
+      expect(c, contains('corte: corte);'));
+      expect(sync,
+          contains('desdeSeq: desdeSeqF21, corte: corte);'));
+    });
+  });
+
   group('A1-25·d · las acciones del diagnóstico no fallan en '
       'silencio', () {
     test('_marcarCorrecto protege el setMeta y _reportarWhatsApp '

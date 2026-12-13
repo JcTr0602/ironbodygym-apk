@@ -13790,7 +13790,7 @@ class SyncEngine {
       // M4A-08 y A1-07·c — vive ahora dentro del try de
       // lecturas de arriba, A1-15·c.)
       final r = await _verificarTablaManifiesto(entry.key, local, nBuckets,
-          desdeSeq: desdeSeqF21);
+          desdeSeq: desdeSeqF21, corte: corte);
       corte.registrarTransporte(r.huboRespuesta);
       if (!r.concluyente) {
         sinVerificar.add(local);
@@ -13878,7 +13878,9 @@ class SyncEngine {
         int maxSseq
       })> _verificarTablaManifiesto(
           String supTabla, String localTabla, int nBuckets,
-          {bool reintentoSaturacion = false, int? desdeSeq}) async {
+          {bool reintentoSaturacion = false,
+          int? desdeSeq,
+          CorteManifiesto? corte}) async {
     var divergente = false;
     // 1.32 (F-21): máximo sseq visto en la comprobación
     // (sello en escala propia de las tablas con secuencia
@@ -13887,6 +13889,21 @@ class SyncEngine {
     var maxSseqVisto = 0;
     var esperadosTotal = 0;
     for (var b = 0; b < nBuckets; b++) {
+      // 1.50 (A1-14·c): el corte se consulta TAMBIÉN dentro
+      // del bucle de buckets — antes solo se miraba entre
+      // tablas y una tabla saturada (recursión a 64 buckets
+      // × 12 s de timeout) podía retener el lock ~13 min
+      // contra lo que el propio CorteManifiesto promete.
+      // Con el corte agotado la tabla queda no concluyente
+      // y la pasada pasa a la siguiente.
+      if (corte?.agotado ?? false) {
+        return (
+          concluyente: false,
+          divergente: divergente,
+          huboRespuesta: true,
+          maxSseq: maxSseqVisto
+        );
+      }
       try {
         final r =
             await _postAuth(Uri.parse('$_base/rest/v1/rpc/sync_manifiesto'),
@@ -13951,7 +13968,9 @@ class SyncEngine {
           if (!reintentoSaturacion) {
             return await _verificarTablaManifiesto(
                 supTabla, localTabla, nBuckets * 8,
-                reintentoSaturacion: true, desdeSeq: desdeSeq);
+                reintentoSaturacion: true,
+                desdeSeq: desdeSeq,
+                corte: corte);
           }
           divergente = true;
           await _db.setMeta('forzar_redescarga_$localTabla', '1');
