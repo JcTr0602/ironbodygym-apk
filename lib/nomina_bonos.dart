@@ -180,6 +180,22 @@ List<Map<String, dynamic>> fusionarBonosNomina({
 }
 
 /// Servicio de bonos manuales: espejo + ops pendientes.
+/// 1.50 A9a-23: token de UN intento de guardado — se crea
+/// al iniciar el intento, sus reintentos lo REUTILIZAN (el
+/// servidor deduplica por ese uuid) y rota tras el éxito,
+/// la cancelación o un formulario nuevo. Nunca se deriva
+/// del contenido: dos guardados idénticos a propósito son
+/// dos intentos con tokens distintos.
+class TokenIntentoGuardado {
+  String? _actual;
+
+  /// El token del intento en curso; nace si no hay uno.
+  String tomar() => _actual ??= const Uuid().v4();
+
+  /// Cierra el intento: el próximo [tomar] genera otro.
+  void rotar() => _actual = null;
+}
+
 class BonosNominaService {
   BonosNominaService._();
   static final BonosNominaService instance = BonosNominaService._();
@@ -299,6 +315,11 @@ class BonosNominaService {
     required String entrenador,
     required double monto,
     String nota = '',
+    // 1.50 A9a-23: uuid del INTENTO de guardado (ver
+    // TokenIntentoGuardado): el reintento del mismo
+    // intento reutiliza el bono_uuid y el servidor
+    // deduplica; sin él se genera uno nuevo, como siempre.
+    String? bonoUuid,
   }) async {
     // F1D-18: validacion en el sumidero.
     if (!RegExp(r'^\d{4}-\d{2}$').hasMatch(mes)) {
@@ -310,7 +331,7 @@ class BonosNominaService {
     if (!monto.isFinite || monto <= 0) {
       throw StateError('El monto del bono debe ser positivo.');
     }
-    final uuid = const Uuid().v4();
+    final uuid = bonoUuid ?? const Uuid().v4();
     await _db.queueOp(
       opUuid: const Uuid().v4(),
       tipo: kTipoOpRegistrarBonoNomina,

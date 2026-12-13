@@ -829,6 +829,8 @@ class _NominaScreenState extends State<NominaScreen> {
     required String entrenador,
     required double monto,
     required String nota,
+    // 1.50 A9a-23: uuid del intento de la hoja.
+    String? tokenIntento,
   }) async {
     // Ronda 17 M4-H1: agregar bonos es solo del dueño
     // (la UI ya oculta el botón; esto cubre pantalla abierta
@@ -887,6 +889,9 @@ class _NominaScreenState extends State<NominaScreen> {
           entrenador: entrenador,
           monto: monto,
           nota: nota,
+          // 1.50 A9a-23: el reintento del intento reusa
+          // el bono_uuid; el servidor deduplica por él.
+          bonoUuid: tokenIntento,
         );
       } catch (e) {
         // 1.36 H-B3 (136-801): el fallo del servicio se VE
@@ -3684,6 +3689,8 @@ class HojaAgregarBono extends StatefulWidget {
     required String entrenador,
     required double monto,
     required String nota,
+    // 1.50 A9a-23: uuid del intento de guardado en curso.
+    String? tokenIntento,
   }) alGuardar;
 
   /// 1.41 (G41): destino preseleccionado al abrir la
@@ -3717,6 +3724,8 @@ class _HojaAgregarBonoState extends State<HojaAgregarBono> {
             (valor: 'gabriel', etiqueta: 'Gabriel'),
           ];
   late String _entrenador = _destinoValido(widget.entrenadorInicial);
+  // 1.50 A9a-23: token del intento de guardado de ESTA hoja.
+  final _tokenIntento = TokenIntentoGuardado();
   bool _guardando = false;
 
   String _destinoValido(String? v) =>
@@ -3784,8 +3793,15 @@ class _HojaAgregarBonoState extends State<HojaAgregarBono> {
     final entrenador = _entrenador;
     setState(() => _guardando = true);
     try {
+      // 1.50 A9a-23: el intento nace aquí; un reintento
+      // tras un fallo ambiguo reutiliza el MISMO token (el
+      // bono no se duplica) y el éxito lo rota.
       final ok = await widget.alGuardar(
-          entrenador: entrenador, monto: monto, nota: nota);
+          entrenador: entrenador,
+          monto: monto,
+          nota: nota,
+          tokenIntento: _tokenIntento.tomar());
+      if (ok) _tokenIntento.rotar();
       if (ok && mounted) Navigator.of(context).pop();
     } catch (e) {
       // P-GES-32 (GES-205 A-04): el guardado que LANZA ya

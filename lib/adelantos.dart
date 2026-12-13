@@ -537,9 +537,12 @@ class AdelantosService {
         enEspejo: enEspejo, estadosOps: estados);
   }
 
-  Future<void> _queueYEmpujar(String tipo, Map<String, dynamic> payload) async {
+  Future<void> _queueYEmpujar(String tipo, Map<String, dynamic> payload,
+      {String? opUuid}) async {
     await _db.queueOp(
-      opUuid: const Uuid().v4(),
+      // 1.50 A9a-23: op_uuid del intento si el llamador lo
+      // trae (reintentos del mismo intento deduplican).
+      opUuid: opUuid ?? const Uuid().v4(),
       tipo: tipo,
       payload: payload,
     );
@@ -560,6 +563,8 @@ class AdelantosService {
     required String metodo,
     required String origen,
     int? descuentaA,
+    // 1.50 A9a-23: uuid del intento de guardado.
+    String? opUuidIntento,
   }) async {
     // 1.27 (resguardo del caso del puente 2026-10-26): si
     // la foto de usuarios llegó sin el id del entrenador,
@@ -591,7 +596,7 @@ class AdelantosService {
     final f = '${fecha.year.toString().padLeft(4, '0')}-'
         '${fecha.month.toString().padLeft(2, '0')}-'
         '${fecha.day.toString().padLeft(2, '0')}';
-    return _queueYEmpujar('registrar_adelanto', {
+    return _queueYEmpujar('registrar_adelanto', opUuid: opUuidIntento, {
       'entrenador': entrenadorId,
       'entrenador_nombre': entrenadorNombre,
       'entrenador_telegram_id': entrenadorTelegramId,
