@@ -404,6 +404,18 @@ class TarjetaDatosTransferir extends StatelessWidget {
     if (!hayDatosTransferencia(bandec, bpa)) {
       return const SizedBox.shrink();
     }
+    // 1.50 B3-12: la tarjeta se VALIDA al pintarse, no
+    // recién al tocar Enviar — los datos inválidos se
+    // dicen en la propia tarjeta y el envío nace apagado
+    // con su motivo en la fila (también si el teléfono
+    // del cliente no es válido: antes solo fallaba tras
+    // tocar). El envío sigue revalidando en _enviarFlujo
+    // (A5b-25) como segunda barrera.
+    final motivos = motivosDatosTransferenciaInvalidos(
+        bandec: bandec, bpa: bpa, movil: movil);
+    final telInvalido =
+        !sinCliente && telefonoClienteWa.trim().length != 10;
+    final envioBloqueado = motivos.isNotEmpty || telInvalido;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -421,9 +433,17 @@ class TarjetaDatosTransferir extends StatelessWidget {
                   const Icon(Icons.credit_card_rounded,
                       size: 18, color: AppColores.textoSobreOscuro),
                   const SizedBox(width: AppEspacio.sm),
-                  Text('Datos para transferir',
-                      style: AppTexto.subtitulo.copyWith(
-                          color: AppColores.textoSobreOscuro)),
+                  // 1.50 B3-12: el título CEDE con elipsis
+                  // antes de desbordar la tarjeta a 384 dp
+                  // con escalas de texto grandes (patrón
+                  // ADJ-SISG-06 de la casa).
+                  Flexible(
+                    child: Text('Datos para transferir',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: AppTexto.subtitulo.copyWith(
+                            color: AppColores.textoSobreOscuro)),
+                  ),
                 ],
               ),
               if (bandec.trim().isNotEmpty)
@@ -447,6 +467,15 @@ class TarjetaDatosTransferir extends StatelessWidget {
                         color: AppColores.textoSobreOscuro,
                         letterSpacing: 1.0)),
               ],
+              // 1.50 B3-12: los motivos de invalidez, en la
+              // tarjeta misma (no tras tocar Enviar).
+              if (motivos.isNotEmpty) ...[
+                const SizedBox(height: AppEspacio.sm),
+                for (final m in motivos)
+                  Text(m,
+                      style: AppTexto.secundario.copyWith(
+                          color: AppColores.alerta)),
+              ],
             ],
           ),
         ),
@@ -463,7 +492,12 @@ class TarjetaDatosTransferir extends StatelessWidget {
                   // (enviar los datos al cliente), no solo
                   // el canal (032).
                   label: const Text('Enviar por WhatsApp'),
-                  onPressed: () => _enviar(context, porWhatsapp: true),
+                  // 1.50 B3-12: con datos inválidos o sin
+                  // teléfono válido del cliente, el envío
+                  // nace APAGADO (su motivo va debajo).
+                  onPressed: envioBloqueado
+                      ? null
+                      : () => _enviar(context, porWhatsapp: true),
                 ),
               ),
               const SizedBox(width: AppEspacio.sm),
@@ -471,11 +505,26 @@ class TarjetaDatosTransferir extends StatelessWidget {
                 child: OutlinedButton.icon(
                   icon: const Icon(Icons.sms_rounded, size: 18),
                   label: const Text('Enviar por SMS'),
-                  onPressed: () => _enviar(context, porWhatsapp: false),
+                  onPressed: envioBloqueado
+                      ? null
+                      : () => _enviar(context, porWhatsapp: false),
                 ),
               ),
             ],
           ),
+          if (envioBloqueado)
+            Padding(
+              padding: const EdgeInsets.only(top: AppEspacio.xs),
+              child: Text(
+                motivos.isNotEmpty
+                    ? 'Corrige los datos en Administración → '
+                        'Datos bancarios para poder enviarlos.'
+                    : 'El cliente no tiene un móvil válido en '
+                        'su ficha: no se le pueden enviar los datos.',
+                style: AppTexto.metadato.copyWith(
+                    color: AppColores.alertaTexto(context)),
+              ),
+            ),
         ],
       ],
     );
