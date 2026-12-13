@@ -2542,7 +2542,37 @@ class InvitadosService {
   /// no hay conversiones en curso: la reconstrucción y el barrido
   /// son locales y NO se llama a la red si ninguna conversión
   /// está `opEncolada` con su op ya aplicada.
+  // 1.50 (A9a-13): single-flight ESTÁTICO (los llamadores
+  // crean instancias nuevas): una pasada en vuelo absorbe los
+  // disparos solapados de sync y primer plano; si hubo disparo
+  // intermedio, al terminar corre UNA re-pasada. Sin esto, una
+  // pasada vieja podía degradar una conversión ya confirmada.
+  static Future<int>? _verificacionEnVuelo;
+  static bool _verificacionRepasada = false;
+
   Future<int> verificarConversiones() async {
+    final enVuelo = _verificacionEnVuelo;
+    if (enVuelo != null) {
+      _verificacionRepasada = true;
+      return enVuelo;
+    }
+    final f = _verificarConversionesPasada();
+    _verificacionEnVuelo = f;
+    try {
+      var total = await f;
+      while (_verificacionRepasada) {
+        _verificacionRepasada = false;
+        total += await _verificarConversionesPasada();
+      }
+      return total;
+    } finally {
+      if (identical(_verificacionEnVuelo, f)) {
+        _verificacionEnVuelo = null;
+      }
+    }
+  }
+
+  Future<int> _verificarConversionesPasada() async {
     final store = ConversionInvitadoStore();
     await reconstruirConversionesDesdeCola();
     var confirmadas = 0;
