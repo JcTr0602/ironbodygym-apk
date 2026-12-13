@@ -476,9 +476,11 @@ class _PestanaProgresoState extends State<PestanaProgreso> {
             ),
           // F2G-26: «Registrar medición» va ARRIBA, antes del
           // Plan y de los gráficos — es la acción de la pestaña.
-          if (_mediciones.isNotEmpty &&
-              (PermisosEntrenador().canRecordMeasurements ||
-                  AuthService().isOwner)) ...[
+          // 1.50 (B2b-12): SIEMPRE visible con permiso, también
+          // sin mediciones — la primera vez ya no depende del
+          // botón del vacío.
+          if (PermisosEntrenador().canRecordMeasurements ||
+              AuthService().isOwner) ...[
             () => SizedBox(
               width: double.infinity,
               child: ElevatedButton.icon(
@@ -490,29 +492,6 @@ class _PestanaProgresoState extends State<PestanaProgreso> {
             ),
             () => const SizedBox(height: 16),
           ],
-          // Botón de plan nutricional
-          () => Card(
-            child: ListTile(
-              leading: const Icon(Icons.restaurant_menu_rounded,
-                  color: AppColores.exito),
-              title: const Text('Plan Nutricional'),
-              subtitle: const Text(
-                  'Ver o editar el plan del cliente'),
-              trailing: const Icon(Icons.chevron_right_rounded),
-              onTap: () {
-                Navigator.push(
-                  context,
-                  RutaIron(
-                    builder: (_) => EditorPlanNutricional(
-                      clienteId: widget.clienteId,
-                      nombreCliente: widget.nombreCliente,
-                    ),
-                  ),
-                );
-              },
-            ),
-          ),
-          () => const SizedBox(height: 16),
 
           // 1.48 (F3B-37): la métrica en dos capas (ver
           // _bloqueMetricas).
@@ -520,17 +499,13 @@ class _PestanaProgresoState extends State<PestanaProgreso> {
 
           // Lista de mediciones
           if (_mediciones.isEmpty)
-            () => EstadoVacio(
+            () => const EstadoVacio(
               icono: Icons.monitor_weight_rounded,
               titulo: 'Sin mediciones registradas',
               subtitulo: 'Registra la primera medición para '
                   'empezar a ver la evolución del peso.',
-              textoAccion: (PermisosEntrenador()
-                          .canRecordMeasurements ||
-                      AuthService().isOwner)
-                  ? 'Registrar medición'
-                  : null,
-              onAccion: () => _mostrarFormulario(context, null),
+              // 1.50 (B2b-12): sin acción propia — el botón
+              // «Registrar medición» ya es permanente arriba.
             )
           else ...[
             for (final m in _mediciones.take(_visiblesProgreso))
@@ -558,6 +533,43 @@ class _PestanaProgresoState extends State<PestanaProgreso> {
               ),
             ],
           ],
+          // 1.50 (B2b-12): el Plan Nutricional cierra la
+          // pestaña (ya no abre antes que las métricas) y
+          // con la Tarjeta de la casa, no Card/ListTile crudo.
+          () => const SizedBox(height: 16),
+          () => Tarjeta(
+            onTap: () {
+              Navigator.push(
+                context,
+                RutaIron(
+                  builder: (_) => EditorPlanNutricional(
+                    clienteId: widget.clienteId,
+                    nombreCliente: widget.nombreCliente,
+                  ),
+                ),
+              );
+            },
+            child: Row(
+              children: [
+                const Icon(Icons.restaurant_menu_rounded,
+                    color: AppColores.exito),
+                const SizedBox(width: AppEspacio.md),
+                const Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text('Plan Nutricional',
+                          style: AppTexto.subtitulo),
+                      Text('Ver o editar el plan del cliente',
+                          style: AppTexto.secundario),
+                    ],
+                  ),
+                ),
+                Icon(Icons.chevron_right_rounded,
+                    color: AppColores.textoSecundario(context)),
+              ],
+            ),
+          ),
     ];
   }
 
