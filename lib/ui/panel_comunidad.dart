@@ -1025,6 +1025,13 @@ class _VerPerfilComunidadScreenState
   List<String> _apagados = const [];
   late bool _oculto;
 
+  /// A10-29·l (SOL): si el perfil es visible en el
+  /// directorio según la respuesta (el flag del propio
+  /// cliente, hermano de ocultoAdmin): la pantalla lo
+  /// ignoraba y pintaba la proyección como «así lo ven
+  /// los clientes» aunque el cliente lo tuviera oculto.
+  bool _visible = true;
+
   @override
   void initState() {
     super.initState();
@@ -1041,6 +1048,7 @@ class _VerPerfilComunidadScreenState
         _proyeccion = v.proyeccion;
         _apagados = v.apagados;
         _oculto = v.ocultoAdmin;
+        _visible = v.visible;
         _fallo = !v.ok;
         _cargando = false;
       });
@@ -1172,6 +1180,27 @@ class _VerPerfilComunidadScreenState
                           'vería si lo muestras.',
                         ),
                       ),
+                    if (!_visible)
+                      Container(
+                        padding:
+                            const EdgeInsets.all(AppEspacio.md),
+                        margin: const EdgeInsets.only(
+                            bottom: AppEspacio.md),
+                        decoration: BoxDecoration(
+                          color: Theme.of(context)
+                              .colorScheme
+                              .errorContainer,
+                          borderRadius: BorderRadius.circular(
+                              AppRadio.md),
+                        ),
+                        child: const Text(
+                          'No visible en el directorio: '
+                          'el cliente no comparte su '
+                          'perfil, así que los clientes '
+                          'NO ven este perfil ni sus '
+                          'bloques.',
+                        ),
+                      ),
                     Text(
                       '${_proyeccion['identidad'] ?? p.nombre}',
                       style: AppTexto.titulo,
@@ -1182,7 +1211,8 @@ class _VerPerfilComunidadScreenState
                       style: const TextStyle(height: 1.4),
                     ),
                     const SizedBox(height: 14),
-                    if (_proyeccion.entries.any((e) => !const {
+                    if (_visible &&
+                        _proyeccion.entries.any((e) => !const {
                           'cliente_id',
                           'color_idx',
                           'identidad',
@@ -1200,15 +1230,16 @@ class _VerPerfilComunidadScreenState
                       const SizedBox(height: 6),
                     ],
                     for (final e in _proyeccion.entries)
-                      if (!const {
-                        'cliente_id',
-                        'color_idx',
-                        'identidad',
-                        'foto',
-                        'es_nuevo',
-                        'reducido',
-                        'ok',
-                      }.contains(e.key))
+                      if (_visible &&
+                          !const {
+                            'cliente_id',
+                            'color_idx',
+                            'identidad',
+                            'foto',
+                            'es_nuevo',
+                            'reducido',
+                            'ok',
+                          }.contains(e.key))
                         ListTile(
                           contentPadding: EdgeInsets.zero,
                           dense: true,
@@ -1219,7 +1250,7 @@ class _VerPerfilComunidadScreenState
                           subtitle:
                               Text(_resumenBloque(e.key, e.value)),
                         ),
-                    if (_apagados.isNotEmpty) ...[
+                    if (_visible && _apagados.isNotEmpty) ...[
                       const SizedBox(height: 10),
                       Text(
                         'APAGADO POR EL CLIENTE: NO SE COMPARTE',
