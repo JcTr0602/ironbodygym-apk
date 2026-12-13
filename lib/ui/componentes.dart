@@ -5956,6 +5956,20 @@ ScaffoldFeatureController<SnackBar, SnackBarClosedReason>?
   // RELLENO, como su peso pide.
   final oscuro =
       Theme.of(messenger.context).brightness == Brightness.dark;
+  // 1.50 (B5b-11): el aviso FLOTANTE habla el lenguaje
+  // del PERSISTENTE — para los significados con fondo
+  // sólido de la casa, la barra lleva ese mismo *Fondo
+  // (declarado aquí, no heredado en silencio del tema)
+  // y el icono en blanco, como AvisoEstado. Neutral y
+  // agotado no tienen equivalente persistente: conservan
+  // el fondo del tema y su vocabulario de iconos.
+  final fondoSolido = switch (significado) {
+    SignificadoChip.exito => AppColores.exitoFondo,
+    SignificadoChip.alerta => AppColores.avisoFondo,
+    SignificadoChip.error => AppColores.errorFondo,
+    SignificadoChip.info => AppColores.infoFondo,
+    _ => null,
+  };
   final (icono, color) = switch (significado) {
     SignificadoChip.exito => (Icons.check_circle_rounded, AppColores.exito),
     SignificadoChip.info => (Icons.info_rounded, AppColores.info),
@@ -6016,9 +6030,10 @@ ScaffoldFeatureController<SnackBar, SnackBarClosedReason>?
   // toque en el cuerpo). El toque abre el detalle y cierra
   // la barra; la acción de la clase (Deshacer, Reintentar…)
   // es un botón aparte y no se roba ni se duplica.
+  final colorIcono = fondoSolido != null ? Colors.white : color;
   final cuerpo = Row(
     children: [
-      Icon(icono, color: color, size: 20),
+      Icon(icono, color: colorIcono, size: 20),
       const SizedBox(width: AppEspacio.sm),
       Expanded(
           child: cuentaAtras
@@ -6030,6 +6045,13 @@ ScaffoldFeatureController<SnackBar, SnackBarClosedReason>?
   final conDetalle = alAbrirDetalle != null || detalle != null;
   final ctrl = messenger.showSnackBar(
     SnackBar(
+      // 1.50 (B5b-11): fondo y forma DECLARADOS en el
+      // ayudante (el fondo sólido del significado cuando
+      // lo hay; la forma, la del tema de la casa) — la
+      // barra ya no sale «del tema» sin más.
+      backgroundColor: fondoSolido,
+      shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(AppRadio.md)),
       // En este SDK, un SnackBar CON acción nace persistente
       // (persist = action != null) y la duración sería nominal:
       // las duraciones por clase de B6 (y la ventana visual de
@@ -6050,7 +6072,7 @@ ScaffoldFeatureController<SnackBar, SnackBarClosedReason>?
                       ctxBarra,
                       texto: detalle!,
                       icono: icono,
-                      colorIcono: color,
+                      colorIcono: colorIcono,
                     );
                   }
                 },
