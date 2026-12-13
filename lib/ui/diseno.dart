@@ -988,11 +988,13 @@ class AppTexto {
   /// con Barlow Condensed la feature es real (verificado
   /// en el archivo: los 10 dígitos a 475/498 ud. exactas
   /// con `tnum` activa).
+  // 1.50 (B6c-03, parte ejecutable): los pesos de los
+  // roles se piden a AppPesos, no como FontWeight sueltos.
   static const display = TextStyle(
     fontFamily: familiaDisplay,
     fontFamilyFallback: [familiaRespaldo],
     fontSize: 32,
-    fontWeight: FontWeight.bold,
+    fontWeight: AppPesos.bold,
     letterSpacing: -0.5,
     // 1.36 (136-312/318): la línea natural medida de
     // Barlow es 1,20; por debajo, la «g» desborda su caja.
@@ -1004,7 +1006,7 @@ class AppTexto {
     fontFamily: familiaDisplay,
     fontFamilyFallback: [familiaRespaldo],
     fontSize: 24,
-    fontWeight: FontWeight.bold,
+    fontWeight: AppPesos.bold,
     letterSpacing: -0.25,
     height: 1.2,
     fontFeatures: [FontFeature.tabularFigures()],
@@ -1017,7 +1019,7 @@ class AppTexto {
     fontFamily: familiaCuerpo,
     fontFamilyFallback: [familiaRespaldo],
     fontSize: 20,
-    fontWeight: FontWeight.bold,
+    fontWeight: AppPesos.bold,
     height: 1.25,
     // 1.36 (136-295/314): era el ÚNICO rol Barlow sin
     // tabulares y es el que pinta los totales en texto
@@ -1030,7 +1032,7 @@ class AppTexto {
     fontFamily: familiaDisplay,
     fontFamilyFallback: [familiaRespaldo],
     fontSize: 22,
-    fontWeight: FontWeight.bold,
+    fontWeight: AppPesos.bold,
     letterSpacing: -0.25,
     height: 1.2,
     fontFeatures: [FontFeature.tabularFigures()],
@@ -1044,7 +1046,7 @@ class AppTexto {
     fontFamily: familiaCuerpo,
     fontFamilyFallback: [familiaRespaldo],
     fontSize: 18,
-    fontWeight: FontWeight.bold,
+    fontWeight: AppPesos.bold,
     height: 1.25,
     // 1.50 (B6c-08): tabulares también en los roles
     // base — solo afectan a los dígitos, no a las letras.
@@ -1055,7 +1057,7 @@ class AppTexto {
     fontFamily: familiaCuerpo,
     fontFamilyFallback: [familiaRespaldo],
     fontSize: 15,
-    fontWeight: FontWeight.w600,
+    fontWeight: AppPesos.semibold,
     height: 1.3,
     // 1.50 (B6c-08): tabulares en el rol base.
     fontFeatures: [FontFeature.tabularFigures()],
@@ -1084,7 +1086,7 @@ class AppTexto {
     fontFamily: familiaCuerpo,
     fontFamilyFallback: [familiaRespaldo],
     fontSize: 12,
-    fontWeight: FontWeight.w600,
+    fontWeight: AppPesos.semibold,
     letterSpacing: 0.3,
     height: 1.2,
   );
@@ -1113,7 +1115,7 @@ class AppTexto {
     fontFamily: familiaCuerpo,
     fontFamilyFallback: [familiaRespaldo],
     fontSize: 14,
-    fontWeight: FontWeight.bold,
+    fontWeight: AppPesos.bold,
     height: 1.4,
     fontFeatures: [FontFeature.tabularFigures()],
   );
@@ -1125,7 +1127,7 @@ class AppTexto {
     fontFamily: familiaCuerpo,
     fontFamilyFallback: [familiaRespaldo],
     fontSize: 15,
-    fontWeight: FontWeight.bold,
+    fontWeight: AppPesos.bold,
     letterSpacing: 0.3,
     height: 1.3,
   );
@@ -1141,7 +1143,7 @@ class AppTexto {
     fontFamily: familiaCuerpo,
     fontFamilyFallback: [familiaRespaldo],
     fontSize: 12,
-    fontWeight: FontWeight.bold,
+    fontWeight: AppPesos.bold,
     letterSpacing: 1.6,
     height: 1.2,
   );
@@ -1154,7 +1156,7 @@ class AppTexto {
     fontFamily: familiaDisplay,
     fontFamilyFallback: [familiaRespaldo],
     fontSize: 24,
-    fontWeight: FontWeight.w600,
+    fontWeight: AppPesos.semibold,
     letterSpacing: -0.25,
     height: 1.2,
     fontFeatures: [FontFeature.tabularFigures()],
@@ -1179,6 +1181,11 @@ class AppPesos {
   static const medio = FontWeight.w500;
   static const semibold = FontWeight.w600;
   static const bold = FontWeight.w700;
+  // 1.50 (B6c-03): el extrabold (w800) que Manrope sí
+  // empaqueta desde B5a-11 queda expuesto en la escala;
+  // la re-nivelación de tamaños de la escalera sigue
+  // siendo decisión de Jc con capturas comparadas.
+  static const extrabold = FontWeight.w800;
 }
 
 /// 1.36 (136-277) declaró aquí una primera tabla
