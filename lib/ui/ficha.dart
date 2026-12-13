@@ -4432,12 +4432,13 @@ class _FichaScreenState extends State<FichaScreen> {
           TextButton(
               onPressed: () => Navigator.pop(ctx, false),
               child: const Text('Cancelar')),
-          ElevatedButton(
-              onPressed: () => Navigator.pop(ctx, true),
-              style: ElevatedButton.styleFrom(
-                backgroundColor: AppColores.naranja,
-              ),
-              child: const Text('Confirmar')),
+          // 1.50 (B2b-17): botón de la casa también al
+          // confirmar la corrección (fuera ElevatedButton
+          // naranja crudo).
+          BotonPrimario(
+              texto: 'Confirmar',
+              expandido: false,
+              onPressed: () => Navigator.pop(ctx, true)),
         ],
       ),
     );
@@ -7540,30 +7541,56 @@ class _DialogoEditarPagoFichaState extends State<_DialogoEditarPagoFicha> {
           const SizedBox(height: 8),
           TextField(
             controller: _motivoCtrl,
+            onChanged: (_) => setState(() {}),
             decoration: const InputDecoration(
                 labelText: 'Motivo (obligatorio)',
                 border: OutlineInputBorder()),
           ),
+          // 1.50 (B2b-17): validación EN LÍNEA — el error se
+          // dice en el diálogo, no con un snack tras cerrarlo.
+          if (!_montoValido && _montoCtrl.text.trim().isNotEmpty) ...[
+            const SizedBox(height: 8),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: Text('El monto no es válido.',
+                  style: AppTexto.metadato.copyWith(
+                      color: AppColores.errorTexto(context))),
+            ),
+          ],
         ],
         ),
       acciones: [
         TextButton(
             onPressed: () => Navigator.pop(context),
             child: const Text('Cancelar')),
-        ElevatedButton(
-            onPressed: () => Navigator.pop(context, {
-                  'monto': _montoCtrl.text,
-                  'fecha': _fechaIso,
-                  'metodo': _metodo,
-                  'motivo': _motivoCtrl.text,
-                }),
-            style: ElevatedButton.styleFrom(
-              backgroundColor: AppColores.naranja,
-            ),
-            child: const Text('Continuar')),
+        // 1.50 (B2b-17): «Continuar» es BotonPrimario de la
+        // casa (fuera el ElevatedButton naranja) y solo se
+        // activa con monto válido, fecha y motivo.
+        BotonPrimario(
+            texto: 'Continuar',
+            expandido: false,
+            onPressed: _valido
+                ? () => Navigator.pop(context, {
+                      'monto': _montoCtrl.text,
+                      'fecha': _fechaIso,
+                      'metodo': _metodo,
+                      'motivo': _motivoCtrl.text,
+                    })
+                : null),
       ],
     );
   }
+
+  /// 1.50 (B2b-17): validez en línea del diálogo de editar
+  /// pago — el mismo parseo que el llamador aplica después
+  /// (parseMontoEditable), fecha elegida y motivo escrito.
+  bool get _montoValido {
+    final m = parseMontoEditable(_montoCtrl.text);
+    return m != null && m > 0;
+  }
+
+  bool get _valido =>
+      _montoValido && _fecha != null && _motivoCtrl.text.trim().isNotEmpty;
 }
 
 /// 1.30 (Oleada 7, clase B): diálogo de WhatsApp del regalo
@@ -7615,9 +7642,14 @@ class _DialogoWhatsAppRegaloState extends State<_DialogoWhatsAppRegalo> {
 
   @override
   Widget build(BuildContext context) {
-    return AlertDialog(
-      title: const Text('📱 Notificar por WhatsApp'),
-      content: SingleChildScrollView(
+    // 1.50 (B2b-17): cáscara DialogoApp de la casa (antes
+    // AlertDialog crudo). SOLO cambia la cáscara visual:
+    // los retornos ('tarjeta'/'copiado'/'whatsapp') y la
+    // lógica de confirmación con guarda NO se tocan.
+    return DialogoApp(
+      titulo: 'Notificar por WhatsApp',
+      iconoTitulo: Icons.chat_rounded,
+      contenido: SingleChildScrollView(
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -7652,7 +7684,7 @@ class _DialogoWhatsAppRegaloState extends State<_DialogoWhatsAppRegalo> {
           ],
         ),
       ),
-      actions: [
+      acciones: [
         TextButton(
           onPressed: () {
             Clipboard.setData(ClipboardData(text: widget.mensaje));
@@ -7731,12 +7763,12 @@ class _DialogoNotasClienteState extends State<_DialogoNotasCliente> {
         TextButton(
             onPressed: () => Navigator.pop(context),
             child: const Text('Cancelar')),
-        ElevatedButton(
-            onPressed: () => Navigator.pop(context, _ctrl.text),
-            style: ElevatedButton.styleFrom(
-              backgroundColor: AppColores.naranja,
-            ),
-            child: const Text('Guardar')),
+        // 1.50 (B2b-17): botón de la casa (fuera el
+        // ElevatedButton naranja crudo).
+        BotonPrimario(
+            texto: 'Guardar',
+            expandido: false,
+            onPressed: () => Navigator.pop(context, _ctrl.text)),
       ],
     );
   }
