@@ -91,8 +91,9 @@ class BarraAccionFija extends StatelessWidget {
                 child: Text(
                   estado!,
                   style: AppTexto.secundario.copyWith(
+                    // 1.50 A7e-16: texto con rol *Texto.
                     color: estadoEsError
-                        ? AppColores.error
+                        ? AppColores.errorTexto(context)
                         : AppColores.textoSecundario(context),
                   ),
                 ),
@@ -268,8 +269,12 @@ class ZonaRiesgo extends StatelessWidget {
                 size: 18, color: AppColores.error),
             const SizedBox(width: AppEspacio.sm),
             Text(rotulo,
-                style: AppTexto.etiqueta
-                    .copyWith(color: AppColores.error)),
+                style: AppTexto.etiqueta.copyWith(
+                    // 1.50 A7e-16: el TEXTO va con el rol
+                    // *Texto (medido sobre el fondo real);
+                    // el icono y el borde conservan el
+                    // error brillante.
+                    color: AppColores.errorTexto(context))),
           ],
         ),
         const SizedBox(height: AppEspacio.sm),
@@ -722,7 +727,11 @@ class ResumenVivoPie extends StatelessWidget {
               child: Text(
                 texto,
                 style: AppTexto.secundario.copyWith(
-                  color: hayError ? AppColores.error : null,
+                  // 1.50 A7e-16: texto con rol *Texto; el
+                  // icono de al lado conserva el brillante.
+                  color: hayError
+                      ? AppColores.errorTexto(context)
+                      : null,
                   fontWeight: hayError ? FontWeight.w600 : null,
                 ),
               ),
