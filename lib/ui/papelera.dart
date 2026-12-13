@@ -497,6 +497,35 @@ class _PapeleraScreenState extends State<PapeleraScreen> {
       avisoFiado: avisoFiado,
     );
     if (modo == null || !mounted) return;
+    // A10-21·o: los ids se congelaron al abrir la
+    // confirmación, pero el borrado REVALIDA cada fila viva
+    // (como _idRecuperable): si un sync reactivó al cliente
+    // mientras los diálogos estaban abiertos, NO se encola
+    // su eliminar_cliente.
+    final idsVivos = <int>[];
+    var saltados = 0;
+    for (final id in ids) {
+      final viva = await clientePorId(id);
+      if (filaVivaSigueEnPapelera(viva)) {
+        idsVivos.add(id);
+      } else {
+        saltados++;
+      }
+    }
+    if (idsVivos.isEmpty) {
+      if (mounted) {
+        mostrarSnack(context,
+            'Ninguno de los seleccionados sigue en la papelera: su ficha cambió mientras tanto. Se actualiza la lista.',
+            significado: SignificadoChip.alerta);
+        _cargar();
+      }
+      return;
+    }
+    if (saltados > 0 && mounted) {
+      mostrarSnack(context,
+          '$saltados cliente(s) ya no están en la papelera y no se eliminarán.',
+          significado: SignificadoChip.alerta);
+    }
     // v1.3.5 (fix 2026-10-16): borrado optimista atómico. Se encola la op
     // y se borra el espejo local en la MISMA transacción: la UI refleja
     // el borrado de inmediato sin esperar el viaje
@@ -518,7 +547,7 @@ class _PapeleraScreenState extends State<PapeleraScreen> {
     // silencio a mitad del borrado.
     try {
     await db.transaction((txn) async {
-      for (final id in ids) {
+      for (final id in idsVivos) {
         await LocalDb.instance.queueOp(
           opUuid: const Uuid().v4(),
           tipo: 'eliminar_cliente',
