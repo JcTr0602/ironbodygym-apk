@@ -2022,6 +2022,11 @@ class AppTema {
         // contexto» y cada superficie salía distinta):
         // el secundario de la casa.
         unselectedLabelColor: secundario,
+        // 1.50 (B6c-04): las pestañas titulan con el rol
+        // de los segmentos (subtitulo, 15) — la navegación
+        // principal no hereda la letra más pequeña (12).
+        labelStyle: AppTexto.subtitulo,
+        unselectedLabelStyle: AppTexto.subtitulo,
       ),
       // Yunque 4 (L8-1): sin expansionTileTheme, el chevron
       // de los ExpansionTile EXPANDIDOS salía cobalto (el
@@ -2480,6 +2485,10 @@ class AppTema {
       ),
       listTileTheme: ListTileThemeData(
         iconColor: secundario,
+        // 1.50 (B6c-04): el acolchado de la fila queda
+        // declarado (era el por defecto del framework).
+        contentPadding:
+            const EdgeInsets.symmetric(horizontal: AppEspacio.lg),
         minVerticalPadding: AppEspacio.sm,
         // 1.50 (B5a-04/B5a-07): la fila seleccionada se
         // pinta con la receta ÚNICA de selección de la
