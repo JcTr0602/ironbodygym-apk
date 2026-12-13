@@ -1752,6 +1752,10 @@ class _InvitadosScreenState extends State<InvitadosScreen> {
   bool _purgando = false;
 
   Future<void> _limpiarCaducados() async {
+    // 1.50 (A9c-28): la purga es irreversible: re-chequeo de rol
+    // DENTRO del manejador, como sus hermanas (:1637, :6004) — el
+    // gating de UI no basta si la sesión cambió con la pantalla viva.
+    if (!AuthService().isOwner) return;
     if (_purgando) return;
     setState(() => _purgando = true);
     try {
@@ -6274,6 +6278,11 @@ class _InfoPublicaScreenState extends State<InfoPublicaScreen> {
   /// lo durable y refresca SOLO el banner (sin recargar la
   /// pantalla): lo que siga pendiente se queda nombrado.
   Future<void> _reintentarPendientesInfo() async {
+    // 1.50 (A9c-28): re-chequeo de rol y de vuelo DENTRO del
+    // manejador, como sus hermanas — republicar info pública es
+    // acción de admin y un segundo toque no debe solaparla.
+    if (_guardando) return;
+    if (!AuthService().isAdmin) return;
     setState(() => _guardando = true);
     try {
       await _svc.republicarInfoPublicaPendiente();
