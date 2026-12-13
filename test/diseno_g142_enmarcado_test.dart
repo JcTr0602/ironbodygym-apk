@@ -126,22 +126,28 @@ void main() {
       expect(forma.side.width, 1);
     });
 
-    test('Sol: conserva su 1,5 dp de grafito (ya visible)', () {
+    test('Sol: lado = bordeTarjeta (1.50 B5a-05 lo unifica)', () {
+      // 1.50 (B5a-05) SUSTITUYE la decisión fijada aquí en
+      // la 1.42: el sobreMarca a 1,5 px era un cuarto
+      // lenguaje de borde; la tarjeta de Sol habla el
+      // mismo marco que el resto (bordeTarjetaClaro, 1).
       final forma =
           AppTema.sol().cardTheme.shape as RoundedRectangleBorder;
-      expect(forma.side.width, 1.5);
-      expect(forma.side.color, AppColores.sobreMarca);
+      expect(forma.side.width, 1);
+      expect(forma.side.color, AppColores.bordeTarjetaClaro);
     });
   });
 
   group('G142 · decisiones fijadas (no regresión silenciosa)', () {
-    testWidgets('AppElevacion.borde en oscuro sigue en luzBarra',
+    testWidgets('AppElevacion.borde habla bordeTarjeta (B5a-05)',
         (tester) async {
-      // Sin consumidores en lib (0 sitios) y fijado por el
-      // test 136-271/272: el cambio de marco no lo toca.
+      // 1.50 (B5a-05) SUSTITUYE lo fijado en la 1.42: el
+      // helper de elevación usa el marco de tarjeta, no
+      // luzBarra (24 % frente al 25 % del marco).
       final ctx = await _bombear(
           tester, AppTema.tacticoOscuro(), const SizedBox());
-      expect(AppElevacion.borde(ctx, 1).top.color, AppColores.luzBarra);
+      expect(AppElevacion.borde(ctx, 1).top.color,
+          AppColores.bordeTarjetaOscuro);
       expect(AppColores.luzBarra, const Color(0x3DFFFFFF));
     });
 

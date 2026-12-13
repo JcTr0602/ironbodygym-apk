@@ -1313,11 +1313,13 @@ class AppElevacion {
   /// documentación).
   static Border borde(BuildContext context, int nivel) {
     if (nivel <= 0) return const Border();
-    final oscuro = Theme.of(context).brightness == Brightness.dark;
-    if (oscuro && !AppColores.esAltoContraste(context)) {
-      return Border.all(color: AppColores.luzBarra);
-    }
-    return Border.all(color: AppColores.borde(context));
+    // 1.50 (B5a-05): el borde de nivel habla el MISMO
+    // lenguaje que la tarjeta — el marco bordeTarjeta
+    // (que ya resuelve el alto contraste a puro). Antes
+    // el oscuro salía en luzBarra (blanco 24 %) y el
+    // claro en el borde genérico de controles: dos
+    // marcos distintos para la misma pieza.
+    return Border.all(color: AppColores.bordeTarjeta(context));
   }
 }
 
@@ -2022,12 +2024,15 @@ class AppTema {
           // blanco 24 %, el mismo marco con otro nombre.
           // El Sol conserva su 1,5 dp de grafito del plano
           // §4.1 (ya visible; no se debilita a A9B4C4).
+          // 1.50 (B5a-05): el Sol también habla bordeTarjeta
+          // (antes sobreMarca a 1,5 px, un cuarto lenguaje
+          // de borde solo para esta rama).
           side: tactico
               ? (oscuro
                   ? const BorderSide(
                       color: AppColores.bordeTarjetaOscuro, width: 1)
                   : const BorderSide(
-                      color: AppColores.sobreMarca, width: 1.5))
+                      color: AppColores.bordeTarjetaClaro, width: 1))
               // 1.48 (F2S-03): la rama no táctica consume
               // el MISMO marco de tarjeta (bordeTarjeta)
               // que el resto del sistema, no el borde
@@ -2049,9 +2054,12 @@ class AppTema {
       bottomSheetTheme: BottomSheetThemeData(
         backgroundColor: superficie,
         modalBackgroundColor: superficie,
-        shape: const RoundedRectangleBorder(
-          borderRadius:
-              BorderRadius.vertical(top: Radius.circular(AppRadio.xl)),
+        // 1.50 (B5a-05): la hoja lleva el borde del tema
+        // como side (antes ningún modal declaraba lado).
+        shape: RoundedRectangleBorder(
+          borderRadius: const BorderRadius.vertical(
+              top: Radius.circular(AppRadio.xl)),
+          side: BorderSide(color: borde),
         ),
         showDragHandle: false,
       ),
@@ -2063,8 +2071,11 @@ class AppTema {
         // Material heredaba el velo y el cuerpo del
         // framework). El radio xl ya era de la casa.
         barrierColor: Colors.black.withValues(alpha: AppOpacidad.velo),
+        // 1.50 (B5a-05): el diálogo declara su lado con el
+        // borde del tema, como la hoja.
         shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(AppRadio.xl)),
+            borderRadius: BorderRadius.circular(AppRadio.xl),
+            side: BorderSide(color: borde)),
         titleTextStyle: AppTexto.titulo.copyWith(color: texto),
         contentTextStyle: AppTexto.cuerpo.copyWith(color: texto),
       ),
