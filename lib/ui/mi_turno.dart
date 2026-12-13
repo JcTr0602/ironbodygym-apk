@@ -255,6 +255,12 @@ class _MiTurnoScreenState extends State<MiTurnoScreen> {
           '${a['op_uuid']}'.trim(),
     };
     final adel = <Map<String, dynamic>>[];
+    // 1.50 (A9d-24): ops de la cola cuyo payload no se pudo
+    // leer: no se suman (no se inventa la cifra), pero se
+    // CUENTAN y se declaran vía _sumaIncompleta — antes el
+    // catch mudo las convertía en ausencia silenciosa
+    // sobre cifras de dinero.
+    var opsIlegibles = 0;
     for (final a in espejoAdelantos) {
       if ((a['en_pendiente'] as num?)?.toInt() != 1) continue;
       final id = (a['id'] as num?)?.toInt();
@@ -292,7 +298,12 @@ class _MiTurnoScreenState extends State<MiTurnoScreen> {
                 tid) {
           adel.add({'fecha': p['fecha'], 'monto': p['monto']});
         }
-      } catch (_) {}
+      } catch (e) {
+        // 1.50 (A9d-24): payload ilegible — se cuenta y se
+        // registra, no desaparece en silencio.
+        opsIlegibles++;
+        AppLog.error('mi_turno', 'op_adelanto_ilegible', d: '$e');
+      }
     }
     final opsDia = <(String, double)>[];
     final pr = await preciosVigentes();
@@ -335,7 +346,12 @@ class _MiTurnoScreenState extends State<MiTurnoScreen> {
         final fecha =
             (payload['fecha'] as String?)?.substring(0, 10) ?? '';
         opsDia.add((fecha, montoEfectivoOp(op, pr)));
-      } catch (_) {}
+      } catch (e) {
+        // 1.50 (A9d-24): payload ilegible — se cuenta y se
+        // registra, no desaparece en silencio.
+        opsIlegibles++;
+        AppLog.error('mi_turno', 'op_dia_ilegible', d: '$e');
+      }
     }
     final pendUsd = await pendienteEntregaUsd(tid);
     double ef = 0, tr = 0;
@@ -369,14 +385,22 @@ class _MiTurnoScreenState extends State<MiTurnoScreen> {
     Map<String, dynamic>? visible;
     try {
       visible = await TurnoService.instance.turnoVisible();
-    } catch (_) {}
+    } catch (e) {
+      // 1.50 (A9d-24): el turno queda DESCONOCIDO (no
+      // «ausente»): el fallo queda en la bitácora.
+      AppLog.error('mi_turno', 'turno_visible_fallo', d: '$e');
+    }
     // 1.28 (M3-B6): el aviso del auto-cierre pendiente de
     // reconocer (si lo hay).
     Map<String, dynamic>? autocierre;
     try {
       autocierre =
           await TurnoService.instance.ultimoAutocierreSinAvisar();
-    } catch (_) {}
+    } catch (e) {
+      // 1.50 (A9d-24): autocierre desconocido, no ausente:
+      // el fallo queda en la bitácora.
+      AppLog.error('mi_turno', 'autocierre_fallo', d: '$e');
+    }
     // 1.28 (M3-B8): la última venta registrada en este
     // teléfono, para «Otra igual».
     Map<String, dynamic>? ultimaVenta;
@@ -398,11 +422,18 @@ class _MiTurnoScreenState extends State<MiTurnoScreen> {
           if (esMia && esDeHoy) ultimaVenta = candidata;
         }
       }
-    } catch (_) {}
+    } catch (e) {
+      // 1.50 (A9d-24): sin «Otra igual» por fallo de
+      // lectura, con el fallo en la bitácora.
+      AppLog.error('mi_turno', 'ultima_venta_fallo', d: '$e');
+    }
     if (mounted) {
       setState(() {
         _cobrado = t.$1;
-        _sumaIncompleta = noCalculadasCaja;
+        // 1.50 (A9d-24): las ops ilegibles de la cola se
+        // suman a las no calculadas: el aviso de total
+        // incompleto las cubre también.
+        _sumaIncompleta = noCalculadasCaja + opsIlegibles;
         _pendiente = t.$2;
         _efectivoHoy = ef;
         _transferHoy = tr;
@@ -681,7 +712,12 @@ class _MiTurnoScreenState extends State<MiTurnoScreen> {
       if ('${visible?['estado'] ?? ''}'.startsWith('cerrado')) {
         return true;
       }
-    } catch (_) {}
+    } catch (e) {
+      // 1.50 (A9d-24): se cae a la meta legada, pero el
+      // fallo del turno canónico queda en la bitácora.
+      AppLog.error('mi_turno', 'turno_cerrado_visible_fallo',
+          d: '$e');
+    }
     return (await LocalDb.instance.getMeta(_claveCierre())) != null;
   }
 
@@ -865,7 +901,12 @@ class _MiTurnoScreenState extends State<MiTurnoScreen> {
       if (tidC != null) {
         cuadreServ = await svc.cuadreServiciosDia(tidC, _hoy());
       }
-    } catch (_) {}
+    } catch (e) {
+      // 1.50 (A9d-24): el cierre sigue sin el desglose de
+      // servicios (no se inventa), pero el fallo ya no es
+      // mudo: bitácora.
+      AppLog.error('mi_turno', 'cuadre_servicios_fallo', d: '$e');
+    }
     if (!mounted) return;
     final accion = await showDialog<String>(
       context: context,
