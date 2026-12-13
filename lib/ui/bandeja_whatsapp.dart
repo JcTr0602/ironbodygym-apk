@@ -391,6 +391,11 @@ class _BandejaWhatsappScreenState extends State<BandejaWhatsappScreen>
   }
 
   Future<void> _cargar() async {
+    // A10-27·i (SOL): _cargar también se invoca desde
+    // futuros que completan tarde (p. ej. el .then tras
+    // compartir): con el State ya desmontado, el setState
+    // de entrada lanzaba. Sin montado no hay carga.
+    if (!mounted) return;
     // Argón #10-4: _hoy se fijaba solo en initState. Si la app
     // quedaba abierta de un día para otro y se refrescaba, los
     // avisos eran del día nuevo pero las marcas de contactado se
