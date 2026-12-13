@@ -10,6 +10,8 @@ library;
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:ironbody_gym/estado_sync.dart';
+import 'package:ironbody_gym/ultimo_sync.dart';
 
 void main() {
   final sync = File('lib/sync.dart').readAsStringSync();
@@ -58,6 +60,31 @@ void main() {
       // La llamada de verificación sigue fuera y después.
       expect(tramo.indexOf('_verificarTablaManifiesto(entry.key'),
           greaterThan(iFallo));
+    });
+  });
+
+  group('A1-21·c · «al día» exige línea leída (regla 10)', () {
+    FotoEstadoSync foto({bool? enLinea}) => (
+          faseError: false,
+          faseEnCurso: false,
+          enLinea: enLinea,
+          pendientes: 0,
+          fueraColaFallos: 0,
+          fueraColaRutinarios: 0,
+          fueraColaSinLeer: false,
+          hayNovedades: false,
+          hayAvisoPersistido: false,
+          huboSyncBuena: true,
+        );
+    test('con línea desconocida (null) el veredicto es '
+        'sinVerificar, no alDia', () {
+      expect(mapearEstadoSync(foto(enLinea: null)).estado,
+          EstadoSyncCanonico.sinVerificar);
+    });
+    test('con línea leída en true el veredicto sigue siendo '
+        'alDia', () {
+      expect(mapearEstadoSync(foto(enLinea: true)).estado,
+          EstadoSyncCanonico.alDia);
     });
   });
 

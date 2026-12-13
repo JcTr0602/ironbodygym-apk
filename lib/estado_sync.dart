@@ -151,7 +151,12 @@ ResultadoEstadoSync mapearEstadoSync(FotoEstadoSync f) {
       esError: true,
     );
   }
-  if (f.hayNovedades == null || !f.huboSyncBuena) {
+  // 1.50 (A1-21·c): la regla 10 escrita arriba manda —
+  // «al día» exige línea LEÍDA: con la línea desconocida
+  // (enLinea == null) la puerta final también cae a
+  // sinVerificar. Antes solo bloqueaba enLinea == false
+  // y el falso verde era alcanzable con línea sin leer.
+  if (f.hayNovedades == null || !f.huboSyncBuena || f.enLinea == null) {
     return (
       estado: EstadoSyncCanonico.sinVerificar,
       palabra: 'Sin verificar',
