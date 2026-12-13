@@ -2173,16 +2173,21 @@ class _DashboardScreenState extends State<DashboardScreen> {
                     ),
                     const SizedBox(height: AppEspacio.sm),
                   ],
-                  // (M2-BC C1) la foto del mes abre el panel.
-                  _tarjetaHeroe(),
-                  const SizedBox(height: AppEspacio.lg),
-                  // H1 (Argón): el bloque de urgencias abre el panel.
-                  // SL-3 (G01-7): sin urgencias, ni encabezado
-                  // ni tarjeta (lo en cero no ocupa).
+                  // 1.50 (B1b-01): las urgencias abren el panel,
+                  // SOBRE el héroe del mes: el veredicto de campo
+                  // «dinero primero» fue sobre el Mostrador, no
+                  // sobre esta pantalla, y en día tranquilo el
+                  // bloque en cero no pinta (SL-3), así que el
+                  // héroe sigue abriendo sin coste.
                   if (_hayUrgencias) ...[
                     const EncabezadoSeccion(titulo: 'Hoy hay que…'),
                     _bloqueHoyHayQue(),
+                    const SizedBox(height: AppEspacio.lg),
                   ],
+                  // (M2-BC C1) la foto del mes sigue al bloque
+                  // de urgencias (B1b-01).
+                  _tarjetaHeroe(),
+                  const SizedBox(height: AppEspacio.lg),
                   const EncabezadoSeccion(titulo: 'Ingresos'),
                   // 1.35 (UX-12): las tres cifras de ingreso
                   // pasan a UNA banda segmentada, con «hoy»
