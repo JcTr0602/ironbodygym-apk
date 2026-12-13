@@ -94,13 +94,24 @@ Uint8List? _jpegAnuncioDentroDePresupuesto(Uint8List original) {
     if (trabajo.width > anchoMaxImagenAnuncio) {
       trabajo = img.copyResize(trabajo, width: anchoMaxImagenAnuncio);
     }
-    for (final calidad in const [85, 70, 55, 40, 30]) {
-      final bytes = img.encodeJpg(trabajo, quality: calidad);
-      if (bytes.length <= bytesMaxImagenAnuncio) {
-        return bytes;
+    // A10-24·l (1.50): un resultado null/no utilizable de una
+    // vía se trata como «fuera de presupuesto», nunca como
+    // válido: se sigue comprimiendo — calidades y, si ni a la
+    // más baja cabe, ANCHO progresivo (720/540/405/300) —
+    // hasta encajar; solo si ni así cabe se devuelve null y
+    // quien llama avisa de que no fue posible.
+    var actual = trabajo;
+    while (true) {
+      for (final calidad in const [85, 70, 55, 40, 30]) {
+        final bytes = img.encodeJpg(actual, quality: calidad);
+        if (bytes.length <= bytesMaxImagenAnuncio) {
+          return bytes;
+        }
       }
+      if (actual.width <= 300) return null;
+      final nuevoAncho = (actual.width * 3) ~/ 4;
+      actual = img.copyResize(actual, width: nuevoAncho < 300 ? 300 : nuevoAncho);
     }
-    return null;
   } catch (_) {
     return null;
   }
