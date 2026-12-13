@@ -1118,6 +1118,11 @@ class AppRadio {
   static const sm = 8.0;
   static const md = 12.0;
   static const lg = 16.0;
+  // 1.50 (B5a-03): el radio de TARJETA de la vara de la
+  // casa (20) no existía en la escala — la tarjeta vivía
+  // en lg (16) y el cardTheme partía la geometría por
+  // tema (md en Sol, lg en oscuro). Token propio.
+  static const tarjeta = 20.0;
   static const xl = 24.0;
   static const circular = 999.0;
 
@@ -1990,8 +1995,10 @@ class AppTema {
         surfaceTintColor: Colors.transparent,
         margin: const EdgeInsets.only(bottom: AppEspacio.sm),
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(
-              (tactico && !oscuro) ? AppRadio.md : AppRadio.lg),
+          // 1.50 (B5a-03): UN radio de tarjeta en ambos
+          // temas de producción (antes md en Sol y lg en
+          // oscuro para la misma tarjeta).
+          borderRadius: BorderRadius.circular(AppRadio.tarjeta),
           // 1.42 (DISENO-C11-ENMARCADO-SYNC): el oscuro
           // táctico pinta el marco VISIBLE de tarjeta
           // (bordeTarjeta, blanco 25 %) — luzBarra era

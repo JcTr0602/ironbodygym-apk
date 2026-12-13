@@ -1033,15 +1033,17 @@ class Tarjeta extends StatelessWidget {
     final lineaLuz = oscuro && !altoContraste
         ? Positioned(
             top: 0,
-            left: AppRadio.lg,
-            right: AppRadio.lg,
+            left: AppRadio.tarjeta,
+            right: AppRadio.tarjeta,
             child: Container(
               height: 1,
               color: Colors.white.withValues(alpha: 0.07),
             ),
           )
         : null;
-    final radio = BorderRadius.circular(AppRadio.lg);
+    // 1.50 (B5a-03): la tarjeta pinta con el radio de
+    // tarjeta de la escala (20), el mismo del cardTheme.
+    final radio = BorderRadius.circular(AppRadio.tarjeta);
     // 1.42 (DISENO-C11-ENMARCADO-SYNC): el borde por defecto
     // de la tarjeta es el marco VISIBLE (bordeTarjeta) —
     // antes el borde sutil no distinguía una sección de
