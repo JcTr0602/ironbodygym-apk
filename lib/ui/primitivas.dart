@@ -1108,7 +1108,10 @@ class _HojaMontoPadState extends State<_HojaMontoPad> {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(widget.titulo, style: AppTexto.subtitulo),
+          // 1.50 (B6a-10): la hoja titula en titulo, como
+          // su hermana confirmarDeslizando (dos hojas de
+          // dinero hermanas, una sola escala de título).
+          Text(widget.titulo, style: AppTexto.titulo),
           const SizedBox(height: AppEspacio.sm),
           Container(
             width: double.infinity,
