@@ -1532,13 +1532,52 @@ Future<List<Map<String, dynamic>>> fotosHuerfanasDeOpsRechazadas() async {
   final d = await LocalDb.instance.db;
   return d.rawQuery(
       'SELECT f.* FROM fotos_cola f JOIN ops_queue o ON o.op_uuid = f.op_uuid '
-      "WHERE o.estado = 'rechazada'");
+      "WHERE o.estado = 'rechazada' AND f.estado = 'error'");
 }
 
-/// Descarta una foto huérfana: borra solo su fila de fotos_cola.
+/// 1.50 (A2-21·C): días que una foto 'pendiente' sin op viva
+/// debe llevar en la cola para ser descartable («vieja»).
+const kDiasFotoPendienteVieja = 7;
+
+/// Corte ISO (Habana) de «vieja» para fotos pendientes.
+String corteFotoPendienteVieja({int dias = kDiasFotoPendienteVieja}) =>
+    isoHabana(ahoraHabana().subtract(Duration(days: dias)));
+
+/// 1.50 (A2-21·C): el conjunto DESCARTABLE completo —
+/// (a) las que están en ERROR con su op rechazada (la regla
+/// G5, ahora con el filtro de estado de la foto que faltaba:
+/// una foto pendiente/en subida de una op rechazada NO se
+/// puede descartar), más (b) las PENDIENTES sin op viva
+/// (su op ya no existe o llegó a terminal) y VIEJAS
+/// (≥ [kDiasFotoPendienteVieja] días en la cola): esas se
+/// acumulaban para siempre sin ser descartables. «Sin op
+/// viva» = sin fila de op en absoluto (la op de una foto
+/// pendiente de una op rechazada sigue existiendo: esa
+/// foto puede estar en subida y NO es descartable).
+Future<List<Map<String, dynamic>>> fotosHuerfanasDescartables() async {
+  final d = await LocalDb.instance.db;
+  return d.rawQuery(
+      'SELECT f.* FROM fotos_cola f WHERE '
+      "(f.estado = 'error' AND EXISTS (SELECT 1 FROM ops_queue o "
+      "WHERE o.op_uuid = f.op_uuid AND o.estado = 'rechazada')) "
+      "OR (f.estado = 'pendiente' AND f.creado_en < ? AND NOT EXISTS "
+      '(SELECT 1 FROM ops_queue o WHERE o.op_uuid = f.op_uuid))',
+      [corteFotoPendienteVieja()]);
+}
+
+/// Descarta una foto huérfana: borra solo su fila de fotos_cola,
+/// y SOLO si sigue siendo descartable (A2-21·C: el DELETE
+/// lleva el mismo predicado que la lista — antes borraba
+/// cualquier fila por id, también una en subida).
 Future<void> descartarFotoHuerfana(int fotoColaId) async {
   final d = await LocalDb.instance.db;
-  await d.delete('fotos_cola', where: 'id = ?', whereArgs: [fotoColaId]);
+  await d.rawDelete(
+      'DELETE FROM fotos_cola WHERE id = ? AND ('
+      "(estado = 'error' AND EXISTS (SELECT 1 FROM ops_queue o "
+      "WHERE o.op_uuid = fotos_cola.op_uuid AND o.estado = 'rechazada')) "
+      "OR (estado = 'pendiente' AND creado_en < ? AND NOT EXISTS "
+      '(SELECT 1 FROM ops_queue o WHERE o.op_uuid = fotos_cola.op_uuid)))',
+      [fotoColaId, corteFotoPendienteVieja()]);
 }
 
 /// Ops de datos con error o rechazadas (lo que muestra F3).

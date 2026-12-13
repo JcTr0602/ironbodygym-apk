@@ -270,7 +270,10 @@ class _ErroresSyncPanelScreenState extends State<ErroresSyncPanelScreen> {
   Future<void> _cargar() async {
     try {
       final ops = await opsConError();
-      final huerfanas = await fotosHuerfanasDeOpsRechazadas();
+      // 1.50 (A2-21·C): el conjunto descartable completo
+      // (error de op rechazada + pendientes sin op viva y
+      // viejas), no solo el de ops rechazadas.
+      final huerfanas = await fotosHuerfanasDescartables();
       // F5-22: resolver los nombres de los clientes afectados
       // (cliente_id del payload) para identificar cada op.
       final nombres = <int, String>{};
