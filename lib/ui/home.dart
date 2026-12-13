@@ -3860,12 +3860,15 @@ class _HomeScreenState extends State<HomeScreen>
     return out;
   }
 
-  /// ¿La señal de salud visible ya es de sync? Entonces la
-  /// frescura textual de la línea de contexto cede (X-2).
+  /// ¿La frescura textual de la línea de contexto cede?
+  /// 1.50 (B1a-06): SOLO ante el aviso de antigüedad
+  /// («sync-aviso») — ese aviso ya habla de la frescura.
+  /// Ante un FALLO de sync la frescura se queda visible:
+  /// es justo cuando más importa saber de cuándo son los
+  /// datos. (Antes cedía también con «sync-fallo», X-2.)
   bool get _saludEsSync {
     final p = _problemasSalud;
-    return p.isNotEmpty &&
-        (p.first.id == 'sync-fallo' || p.first.id == 'sync-aviso');
+    return p.isNotEmpty && p.first.id == 'sync-aviso';
   }
 
   /// El slot único de salud (F3H-01): tarjeta fatal solo
@@ -3888,9 +3891,12 @@ class _HomeScreenState extends State<HomeScreen>
             : primero.id == 'espejo'
                 ? Icons.find_in_page_rounded
                 : Icons.warning_amber_rounded,
-        texto: problemas.length > 1
-            ? '${primero.texto} · +${problemas.length - 1} más'
-            : primero.texto,
+        // 1.50 (B1a-06): los asuntos REALES, nombrados, en
+        // vez del «+N más» que no decía qué más pasaba; la
+        // tira admite 2 líneas (3 en fallo) y la elipsis
+        // corta lo que no quepa, con el detalle a un toque.
+        texto: problemas.map((p) => p.texto).join(' · '),
+        lineas: esFallo ? 3 : 2,
         onTap: _mostrarDetalleSalud,
       ),
     );
@@ -4133,6 +4139,9 @@ class _HomeScreenState extends State<HomeScreen>
     required String texto,
     required VoidCallback onTap,
     VoidCallback? onCerrar,
+    // 1.50 (B1a-06): la tira respira — 2 líneas por defecto
+    // (3 en el fallo de sync, que lo pasa el slot).
+    int lineas = 2,
   }) {
     return Material(
       color: color.withValues(alpha: 0.12),
@@ -4150,7 +4159,10 @@ class _HomeScreenState extends State<HomeScreen>
               Expanded(
                 child: Text(
                   texto,
-                  maxLines: 1,
+                  // 1.50 (B1a-06): antes maxLines 1 con
+                  // elipsis — el asunto se cortaba a media
+                  // frase en el teléfono real.
+                  maxLines: lineas,
                   overflow: TextOverflow.ellipsis,
                   style: AppTexto.secundario,
                 ),
