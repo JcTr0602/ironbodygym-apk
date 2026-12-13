@@ -226,6 +226,17 @@ class _PreviewCobroScreenState extends State<PreviewCobroScreen> {
               padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
               child: Column(
                 children: [
+                  // 1.50 B3-14: fila-resumen FIJA junto a los
+                  // botones — el ticket se desplaza, pero lo
+                  // que se va a confirmar (importe · método ·
+                  // período) se lee sin subir a buscarlo.
+                  Text(
+                    '${widget.montoTexto} · ${widget.metodoTexto} · '
+                    '${widget.periodoTexto}',
+                    style: AppTexto.cifraFila,
+                    textAlign: TextAlign.center,
+                  ),
+                  const SizedBox(height: AppEspacio.sm),
                   // SL-4 · G10-13: la nota que competía con el
                   // total sale de la vista previa (la sync la
                   // dice la cabecera de la app, una sola vez).

@@ -774,13 +774,25 @@ class _PagoScreenState extends State<PagoScreen> {
     // cobro pasa por Preview + Recibo (sin atajos).
     if (await mostrarBloqueoCasa(context, c)) return;
     if (!mounted) return;
-    final payload = await pagoDialogo(context, c);
-    if (payload == null || !mounted) return;
-    final resultadoCobro = await cobrarConPreviewYRecibo(
-      context: context,
-      nombreCliente: '${c['nombre'] ?? ''}',
-      payload: payload,
-    );
+    // 1.50 B3-14: el preview de ESTA pantalla también
+    // ofrece «Cambiar período o método» (permiteCambiar):
+    // corregir aquí ya no obliga a cancelar y repetir el
+    // cobro entero — «cambiar» reabre el Paso 1 y el bucle
+    // vuelve a la revisión, sin anunciar una cancelación
+    // que no ocurrió.
+    ResultadoCobro resultadoCobro;
+    while (true) {
+      final payload = await pagoDialogo(context, c);
+      if (payload == null || !mounted) return;
+      resultadoCobro = await cobrarConPreviewYRecibo(
+        context: context,
+        nombreCliente: '${c['nombre'] ?? ''}',
+        payload: payload,
+        permiteCambiar: true,
+      );
+      if (resultadoCobro != ResultadoCobro.cambiar) break;
+      if (!mounted) return;
+    }
     // v1.0.15: vibración de confirmación (caja rápida) — solo si
     // el cobro quedó guardado de verdad (1.24 Bloque 1: al
     // cancelar en el preview ya no se anuncia «Pago guardado»).
@@ -803,10 +815,9 @@ class _PagoScreenState extends State<PagoScreen> {
       case ResultadoCobro.cancelado:
         mostrarSnack(context, 'Cobro cancelado',
             significado: SignificadoChip.neutral);
-      // 1.30 (Oleada 10, FICHA-03): «cambiar» solo nace
-      // del repetir de la ficha (permiteCambiar); esta
-      // pantalla nunca lo produce — si llegara, es un
-      // cancelado sin guardar, como el de arriba.
+      // 1.50 B3-14: «cambiar» lo consume el bucle de
+      // arriba (reabre el Paso 1); si aun así llegara aquí,
+      // es un cancelado sin guardar, como el de arriba.
       case ResultadoCobro.cambiar:
         mostrarSnack(context, 'Cobro cancelado',
             significado: SignificadoChip.neutral);
