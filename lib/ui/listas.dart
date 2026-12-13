@@ -1624,9 +1624,17 @@ class _ListasScreenState extends State<ListasScreen>
     // el sin-fecha recibe su texto propio de «nunca pagó»
     // en vez del falso «está por vencer».
     final msg = mensajeWaSegunEstado(c);
-    final ok = await launchUrl(
-        Uri.parse('https://wa.me/$movil?text=${Uri.encodeComponent(msg)}'),
-        mode: LaunchMode.externalApplication);
+    // A10-19·f: launchUrl puede LANZAR (sin app que abra el
+    // enlace): la excepción no escapa — es un «no se pudo».
+    bool ok;
+    try {
+      ok = await launchUrl(
+          Uri.parse('https://wa.me/$movil?text=${Uri.encodeComponent(msg)}'),
+          mode: LaunchMode.externalApplication);
+    } catch (e) {
+      AppLog.error('listas', 'abrir_whatsapp_fallo', d: '$e');
+      ok = false;
+    }
     if (!ok && mounted) {
       mostrarSnack(context, 'No se pudo abrir WhatsApp', significado: SignificadoChip.error);
     }
@@ -1726,8 +1734,21 @@ class _ListasScreenState extends State<ListasScreen>
         return;
       }
     }
-    await LocalDb.instance
-        .marcarAvisado(id, pagadoHasta: c['pagado_hasta'] as String?);
+    // A10-19·f: la marca va capturada — si falla, se dice y
+    // la pasada se corta con su resumen; no se sigue como
+    // si el cliente hubiera quedado avisado.
+    try {
+      await LocalDb.instance
+          .marcarAvisado(id, pagadoHasta: c['pagado_hasta'] as String?);
+    } catch (e) {
+      AppLog.error('listas', 'marcar_avisado_fallo', d: '$e');
+      if (!mounted) return;
+      mostrarSnack(context,
+          'No se pudo marcar como avisado a ${c['nombre']}',
+          significado: SignificadoChip.error);
+      if (enPasada) _resumenPasada(cortada: true);
+      return;
+    }
     if (!mounted) return;
     // D-08: el conjunto en memoria refleja la marca al momento
     // (la búsqueda del siguiente no relee la BD por candidato).
@@ -2082,17 +2103,41 @@ class _ListasScreenState extends State<ListasScreen>
                           // vía de vuelta (asimetría con el
                           // cobro y con quitar vista, cerrada).
                           final fechaPrevia = _avisadoEl[id];
-                          await LocalDb.instance
-                              .desmarcarAvisado(id);
+                          // A10-19·f: desmarcar también va
+                          // capturado: un fallo no aborta el
+                          // gesto ni se anuncia como hecho.
+                          try {
+                            await LocalDb.instance
+                                .desmarcarAvisado(id);
+                          } catch (e) {
+                            AppLog.error(
+                                'listas', 'desmarcar_avisado_fallo',
+                                d: '$e');
+                            if (mounted) {
+                              mostrarSnack(context,
+                                  'No se pudo quitar la marca de avisado',
+                                  significado: SignificadoChip.error);
+                            }
+                            return;
+                          }
                           if (mounted) {
                             mostrarSnack(context,
                                 'Marca de avisado quitada para ${c['nombre']}',
                                 significado: SignificadoChip.exito,
                                 accion: 'Deshacer',
                                 alAccion: () async {
-                                  await LocalDb.instance.marcarAvisado(id,
-                                      pagadoHasta:
-                                          c['pagado_hasta'] as String?);
+                                  // A10-19·f: el Deshacer también
+                                  // captura su marca.
+                                  try {
+                                    await LocalDb.instance.marcarAvisado(id,
+                                        pagadoHasta:
+                                            c['pagado_hasta'] as String?);
+                                  } catch (e) {
+                                    AppLog.error('listas',
+                                        'deshacer_avisado_fallo',
+                                        d: '$e');
+                                    return;
+                                  }
                                   if (!mounted) return;
                                   setState(() {
                                     _avisados.add(id);
