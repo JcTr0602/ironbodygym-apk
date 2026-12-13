@@ -4211,21 +4211,19 @@ Future<String> crearLiquidacion({
         where: "tipo = 'liquidar_caja' AND estado IN "
             "('pendiente', 'enviada', 'error')");
     for (final op in enCola) {
-      try {
-        final pl = jsonDecode(op['payload'] as String)
-            as Map<String, dynamic>;
-        if (LocalDb.normalizarTelegramId(
-                pl['entrenador_telegram_id']) ==
-            entrenadorTelegramId &&
-            '${pl['moneda'] ?? 'CUP'}'.trim().toUpperCase() ==
-                moneda.trim().toUpperCase()) {
-          throw Exception(
-              'Ya hay una liquidación de este entrenador en cola de '
-              'sincronización: espera a que sincronice antes de '
-              'liquidar de nuevo.');
-        }
-      } catch (e) {
-        if (e is Exception && '$e'.contains('Ya hay una')) rethrow;
+      // A3a-25: sin try que trague — un payload ilegible
+      // aborta el encolado (fail-closed, dinero).
+      final pl = payloadCandidataAntiDuplicado(
+          op['payload'], 'liquidación de caja');
+      if (LocalDb.normalizarTelegramId(
+              pl['entrenador_telegram_id']) ==
+          entrenadorTelegramId &&
+          '${pl['moneda'] ?? 'CUP'}'.trim().toUpperCase() ==
+              moneda.trim().toUpperCase()) {
+        throw Exception(
+            'Ya hay una liquidación de este entrenador en cola de '
+            'sincronización: espera a que sincronice antes de '
+            'liquidar de nuevo.');
       }
     }
     await db.queueOp(
@@ -4604,6 +4602,24 @@ Future<List<Map<String, dynamic>>> incidenciasSyncResueltas() async {
   return res;
 }
 
+/// 1.50 (A3a-25): decodifica el payload de una op CANDIDATA
+/// en un chequeo anti-duplicado. Fail-closed: si no se
+/// puede leer, NO se sigue como si no hubiera duplicado
+/// (antes el catch tragaba el payload ilegible y el bucle
+/// encolaba el duplicado): se aborta con un error
+/// accionable que nombra la operación pendiente ilegible.
+Map<String, dynamic> payloadCandidataAntiDuplicado(
+    Object? crudo, String contexto) {
+  try {
+    final pl = jsonDecode(crudo as String);
+    if (pl is Map<String, dynamic>) return pl;
+  } catch (_) {}
+  throw Exception(
+      'Hay una operación pendiente ilegible en la cola '
+      '($contexto): no se puede descartar un duplicado. '
+      'Revisa la cola en Salud y vuelve a intentarlo.');
+}
+
 /// Aprueba una incidencia: el servidor aplica la op original a su tabla
 /// destino. Solo dueño.
 /// F1A-17 (1.48): decisión de incidencia atómica — la
@@ -4620,16 +4636,14 @@ Future<void> _encolarDecisionIncidencia(
             "'descartar_incidencia_sync') AND estado IN "
             "('pendiente', 'enviada', 'error')");
     for (final op in enCola) {
-      try {
-        final pl = jsonDecode(op['payload'] as String)
-            as Map<String, dynamic>;
-        if ('${pl['incidencia_id'] ?? ''}' ==
-            '${payload['incidencia_id'] ?? ''}') {
-          throw Exception(
-              'Ya hay una decisión en cola para esta incidencia');
-        }
-      } catch (e) {
-        if (e is Exception && '$e'.contains('Ya hay una')) rethrow;
+      // A3a-25: mismo fail-closed — el payload ilegible de
+      // una candidata aborta, no se traga.
+      final pl = payloadCandidataAntiDuplicado(
+          op['payload'], 'decisión de incidencia');
+      if ('${pl['incidencia_id'] ?? ''}' ==
+          '${payload['incidencia_id'] ?? ''}') {
+        throw Exception(
+            'Ya hay una decisión en cola para esta incidencia');
       }
     }
     await db.queueOp(
