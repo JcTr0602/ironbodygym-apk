@@ -216,8 +216,19 @@ class _BandejaScreenState extends State<BandejaScreen>
   /// (1.36 H-B4 136-973) mutación de bandeja: si el
   /// encolado falla, snack de ERROR y ninguna confirmación
   /// (antes el throw quedaba sin aviso tras el diálogo).
+  // A10-25·i (1.50): guarda SÍNCRONA anti-doble-toque de las
+  // mutaciones — se toma antes del primer await, así un
+  // segundo toque con la op en vuelo se descarta y la op no
+  // se encola dos veces (publicación/archivado idempotentes
+  // desde la UI). El archivado/descartado es LOCAL (op en
+  // cola marcada «pendiente de sincronizar» por el overlay):
+  // sin red no se bloquea, sube al sincronizar.
+  bool _mutando = false;
+
   Future<void> _mutar(
       Future<void> Function() op, String textoOk) async {
+    if (_mutando) return;
+    _mutando = true;
     try {
       await op();
     } catch (e) {
@@ -228,6 +239,8 @@ class _BandejaScreenState extends State<BandejaScreen>
             significado: SignificadoChip.error);
       }
       return;
+    } finally {
+      _mutando = false;
     }
     _snack(textoOk);
     await _cargar();
