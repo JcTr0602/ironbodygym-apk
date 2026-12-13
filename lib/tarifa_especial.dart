@@ -390,7 +390,15 @@ Future<List<Map<String, dynamic>>> tarifasDeCliente(int clienteId,
 /// Si es true, la siembra legacy (Q2) no crea su fila: cualquier
 /// registro manda sobre la columna vieja (ajuste 3: si no,
 /// revocar sería imposible).
-Future<bool> tieneAlgunRegistroTarifa(int clienteId) async {
+/// 1.50 A5a-36: predicado ANTI-SIEMBRA (nombre explícito):
+/// mira la tabla FÍSICA y el ESPEJO por campo, SIN pasar por
+/// la fusión — incluye las filas sembradas, porque su único
+/// trabajo es impedir que la siembra Q2 vuelva a sembrar a
+/// quien ya tiene cualquier registro. NO unificar con el
+/// predicado VISIBLE ([tieneTarifaVisibleFusionada]): son
+/// dos preguntas distintas y mezclarlas resucitaría
+/// semillas o escondería registros solo-en-espejo.
+Future<bool> tieneRegistroTarifaAntiSiembra(int clienteId) async {
   final db = await LocalDb.instance.db;
   final rows = await db.query('tarifa_especial',
       columns: ['id'],
@@ -409,6 +417,23 @@ Future<bool> tieneAlgunRegistroTarifa(int clienteId) async {
   } catch (_) {
     return false;
   }
+}
+
+/// Nombre histórico de [tieneRegistroTarifaAntiSiembra]
+/// (la siembra Q2 y la ficha lo llaman así): delega, sin
+/// criterio propio — 1.50 A5a-36.
+Future<bool> tieneAlgunRegistroTarifa(int clienteId) =>
+    tieneRegistroTarifaAntiSiembra(clienteId);
+
+/// 1.50 A5a-36: predicado VISIBLE (nombre explícito): lo que
+/// la fusión local+espejo+overlay deja ver para el cliente,
+/// con las semillas SUBORDINADAS al espejo. Es la pregunta
+/// «¿tiene tarifa a efectos de cobrar/mostrar?», distinta
+/// de la anti-siembra de arriba.
+Future<bool> tieneTarifaVisibleFusionada(int clienteId) async {
+  final todas = await _todasFusionadas();
+  return todas.any(
+      (f) => (f['cliente_id'] as num?)?.toInt() == clienteId);
 }
 
 /// Q2 (Argón precios, 1.20): siembra local de las tarifas
