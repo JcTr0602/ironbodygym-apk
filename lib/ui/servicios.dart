@@ -3664,7 +3664,15 @@ class _DialogoClienteState extends State<_DialogoCliente> {
       // duplicaba y encogía el área útil.
       contenido: SizedBox(
         width: double.maxFinite,
-        height: 380,
+        // 1.50 A8b-27 (ADJ-150-11, acotada): la altura del
+        // selector se acota a la ventana disponible — los
+        // 380 fijos desbordaban en pantallas bajas/teclado.
+        // El estado (consulta y filtrado) vive en el State:
+        // se conserva durante la sesión del diálogo y no
+        // entre ventas.
+        height: 380.0 > MediaQuery.sizeOf(context).height * 0.62
+            ? MediaQuery.sizeOf(context).height * 0.62
+            : 380.0,
         child: Column(
           children: [
             TextField(
