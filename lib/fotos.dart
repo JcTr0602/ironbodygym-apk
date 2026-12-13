@@ -687,6 +687,21 @@ class FotoCache {
   /// caída, la diferida conservaba el archivo pero ninguna
   /// superficie lo pintaba (todas resuelven por la ruta
   /// vigente) y el vaivén seguía visible.
+  /// A10-27·h (1.50): la fecha de cambio del archivo de una
+  /// foto EN CACHÉ (null si no está cacheada): es la señal
+  /// local de «la foto cambió» que un pull trae al
+  /// reemplazar el archivo. Sin archivo no hay red: la
+  /// caché se conserva tal cual cuando no hay pull nuevo.
+  Future<DateTime?> fechaCambioEnCache(String? storagePath) async {
+    final f = await _enCacheDirecto(storagePath);
+    if (f == null) return null;
+    try {
+      return await f.lastModified();
+    } catch (_) {
+      return null;
+    }
+  }
+
   Future<File?> enCache(String? storagePath) async {
     final directo = await _enCacheDirecto(storagePath);
     if (directo != null ||

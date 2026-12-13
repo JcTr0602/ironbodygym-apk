@@ -543,7 +543,13 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
   /// _AvatarUsuario, no en un futuro creado en el build.
   Widget _avatar(String username, bool bloqueado, bool esAdmin) =>
       _AvatarUsuario(
-          username: username, bloqueado: bloqueado, esAdmin: esAdmin);
+          username: username,
+          bloqueado: bloqueado,
+          esAdmin: esAdmin,
+          // A10-27·h: el sello del último pull — cuando un
+          // pull nuevo aterriza, el avatar re-resuelve su
+          // foto contra la caché.
+          selloPull: _ultimoPull);
 
   /// v1.0.14: foto del entrenador (1.15 P2: ya NO sube directa
   /// a Storage). Se encola la op `admin_usuario` con
@@ -1207,10 +1213,16 @@ class _AvatarUsuario extends StatefulWidget {
   final String username;
   final bool bloqueado;
   final bool esAdmin;
+
+  /// A10-27·h: sello del último pull de la pantalla; un
+  /// sello NUEVO re-resuelve la foto (el pull es quien
+  /// indica que pudo cambiar: versión/fecha del archivo).
+  final DateTime? selloPull;
   const _AvatarUsuario(
       {required this.username,
       required this.bloqueado,
-      required this.esAdmin});
+      required this.esAdmin,
+      this.selloPull});
 
   @override
   State<_AvatarUsuario> createState() => _AvatarUsuarioState();
@@ -1219,8 +1231,25 @@ class _AvatarUsuario extends StatefulWidget {
 class _AvatarUsuarioState extends State<_AvatarUsuario> {
   late Future<File?> _futura;
 
-  Future<File?> _resolver() => FotoCache.instance
-      .enCache('usuarios/${widget.username.toLowerCase()}.jpg');
+  /// A10-27·h: la fecha de cambio conocida del archivo en
+  /// caché; si un pull trae otra, la imagen en memoria de
+  /// Flutter se expulsa y se pinta la nueva.
+  DateTime? _fechaConocida;
+
+  String get _rutaFoto =>
+      'usuarios/${widget.username.toLowerCase()}.jpg';
+
+  Future<File?> _resolver() async {
+    final f = await FotoCache.instance.enCache(_rutaFoto);
+    if (f != null) {
+      final fecha = await FotoCache.instance.fechaCambioEnCache(_rutaFoto);
+      if (_fechaConocida != null && fecha != null && fecha != _fechaConocida) {
+        await FileImage(f).evict();
+      }
+      _fechaConocida = fecha;
+    }
+    return f;
+  }
 
   @override
   void initState() {
@@ -1231,7 +1260,13 @@ class _AvatarUsuarioState extends State<_AvatarUsuario> {
   @override
   void didUpdateWidget(_AvatarUsuario old) {
     super.didUpdateWidget(old);
-    if (old.username != widget.username) _futura = _resolver();
+    // A10-27·h: username nuevo O pull nuevo (sello distinto)
+    // re-resuelven; sin pull nuevo la foto en caché se
+    // conserva sin tocar red.
+    if (old.username != widget.username ||
+        old.selloPull != widget.selloPull) {
+      _futura = _resolver();
+    }
   }
 
   @override
