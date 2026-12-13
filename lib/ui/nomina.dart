@@ -2399,8 +2399,23 @@ class _NominaScreenState extends State<NominaScreen> {
         }
         return;
       }
+      // 1.50 (A9e-14): el conteo fresco para LIQUIDAR va
+      // por asegurarSeguro, como la carga de pantalla: la
+      // vía asegurar() puentea un fallo de lectura a 0 y
+      // la liquidación congelaba una base falsa de 0 al
+      // pagar. Si el conteo no es fiable (null), NO se
+      // liquida: el mismo aviso que con la foto fallida.
       final pagaronF =
-          await NominaPrecalc.instance.asegurar(pref);
+          await NominaPrecalc.instance.asegurarSeguro(pref);
+      if (pagaronF == null) {
+        if (mounted) {
+          mostrarSnack(context,
+              'No se pudo recalcular la nómina '
+              'de ${persona.nombre}: inténtalo de nuevo',
+              significado: SignificadoChip.error);
+        }
+        return;
+      }
       final bonosF =
           await leerBonosMesConMigracion(pref);
       // 1.49 (A9e-07): el ensamblado fresco sale de
