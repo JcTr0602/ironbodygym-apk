@@ -268,7 +268,12 @@ class _PanelPermisosState extends State<PanelPermisos> {
   Future<void> _enSerie(
       String email, Future<void> Function() op) async {
     final anterior = _colas[email] ?? Future<void>.value();
-    final actual = anterior.then((_) => op());
+    // A10-21·i: la continuidad de la cola NO depende del
+    // éxito de la anterior: con onError, una op fallida no
+    // envenena la serie (antes op() ni se ejecutaba y todas
+    // las siguientes heredaban el error).
+    final actual = anterior.then((_) => op(),
+        onError: (Object _) => op());
     _colas[email] = actual;
     try {
       await actual;
