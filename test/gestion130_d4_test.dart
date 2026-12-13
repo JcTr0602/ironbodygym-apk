@@ -60,7 +60,7 @@ void main() {
   });
 
   group('UI130-11 · BarraClientesSegmentos (widget)', () {
-    testWidgets('tres segmentos tocables y leyenda con conteos',
+    testWidgets('tres segmentos tocables (sin leyenda: B1b-06)',
         (tester) async {
       var toques = <String>[];
       await tester.pumpWidget(MaterialApp(
@@ -81,14 +81,14 @@ void main() {
           findsOneWidget);
       expect(find.byKey(const ValueKey('seg-vencidos')),
           findsOneWidget);
-      // La leyenda rotula la PARTICIÓN (96, no el «al día»
-      // amplio del conteo de la tarjeta) y lo dice con SU
-      // nombre: «sin vencer» (E3, C6-02 — la pantalla no
-      // puede decir «al día» con dos cifras distintas).
-      expect(find.text('96 sin vencer'), findsOneWidget);
+      // 1.50 (B1b-06): la leyenda de conteos salió de la barra
+      // (duplicaba la fila de stats de la tarjeta). Los conteos
+      // viven en los stats y en la etiqueta semántica de cada
+      // segmento; aquí se fija que ya NO se pintan como texto.
+      expect(find.text('96 sin vencer'), findsNothing);
       expect(find.text('96 al día'), findsNothing);
-      expect(find.text('19 por vencer'), findsOneWidget);
-      expect(find.text('13 vencidos'), findsOneWidget);
+      expect(find.text('19 por vencer'), findsNothing);
+      expect(find.text('13 vencidos'), findsNothing);
       // Las proporciones mandan: el segmento al día es el
       // más ancho y el de vencidos el más estrecho.
       final anchoAlDia =
@@ -102,10 +102,8 @@ void main() {
       expect(toques, ['vencidos', 'porVencer']);
     });
 
-    // F2F-28 (116-04): la leyenda sigue el criterio de cero de
-    // la tarjeta — el segmento en cero NO se rotula (antes este
-    // test fijaba la leyenda en ceros de UI130-11).
-    testWidgets('con 0 activos, barra neutra y leyenda sin ceros',
+    // Con 0 activos: barra neutra (la leyenda salió en B1b-06).
+    testWidgets('con 0 activos, barra neutra y sin textos de conteo',
         (tester) async {
       await tester.pumpWidget(const MaterialApp(
         home: Scaffold(

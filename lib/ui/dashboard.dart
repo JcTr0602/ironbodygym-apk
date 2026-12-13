@@ -2201,34 +2201,45 @@ class _DashboardScreenState extends State<DashboardScreen> {
                   Tarjeta(
                       child: Column(
                         children: [
-                          Wrap(
-                            alignment: WrapAlignment.spaceAround,
+                          // 1.50 (B1b-06): fila de 4 Expanded —
+                          // el Wrap(spaceAround) podía caer 3+1 a
+                          // 360 dp; la fila reparte el ancho en
+                          // cuatro partes iguales siempre.
+                          Row(
+                            crossAxisAlignment:
+                                CrossAxisAlignment.start,
                             children: [
-                              _statCliente(
-                                  '$_activos', 'activos', null,
-                                  () => _ir(const BuscarScreen())),
-                              _statCliente(
-                                  '$alDia',
-                                  'sin vencer',
-                                  AppColores.exito,
-                                  () => _ir(const BuscarScreen())),
-                              _statCliente(
-                                  '$_porVencer',
-                                  'por vencer',
-                                  AppColores.naranja,
-                                  () => _ir(const ListasScreen(
-                                      inicial: 1)),
-                                  // H3: total 3d con subtítulo «N hoy».
-                                  // F2F-28 (116-11): «0 hoy» no se pinta.
-                                  subtitulo: _vencenHoy > 0
-                                      ? '$_vencenHoy hoy'
-                                      : null),
-                              _statCliente(
-                                  '$_morosos',
-                                  'vencidos',
-                                  AppColores.error,
-                                  () => _ir(ListasScreen(
-                                      inicial: _tabVencidos))),
+                              Expanded(
+                                  child: _statCliente(
+                                      '$_activos', 'activos', null,
+                                      () =>
+                                          _ir(const BuscarScreen()))),
+                              Expanded(
+                                  child: _statCliente(
+                                      '$alDia',
+                                      'sin vencer',
+                                      AppColores.exito,
+                                      () =>
+                                          _ir(const BuscarScreen()))),
+                              Expanded(
+                                  child: _statCliente(
+                                      '$_porVencer',
+                                      'por vencer',
+                                      AppColores.naranja,
+                                      () => _ir(const ListasScreen(
+                                          inicial: 1)),
+                                      // H3: total 3d con subtítulo «N hoy».
+                                      // F2F-28 (116-11): «0 hoy» no se pinta.
+                                      subtitulo: _vencenHoy > 0
+                                          ? '$_vencenHoy hoy'
+                                          : null)),
+                              Expanded(
+                                  child: _statCliente(
+                                      '$_morosos',
+                                      'vencidos',
+                                      AppColores.error,
+                                      () => _ir(ListasScreen(
+                                          inicial: _tabVencidos)))),
                             ],
                           ),
                           const SizedBox(height: AppEspacio.md),
@@ -2458,10 +2469,10 @@ class _DashboardScreenState extends State<DashboardScreen> {
 
 /// (1.30 D4 · UI130-11) Barra apilada de tres segmentos
 /// de la tarjeta de Clientes: sin vencer (verde), por vencer
-/// (naranja) y vencidos (rojo), con su leyenda de conteos
-/// debajo. Cada segmento es tocable a su lista, como ya
-/// lo son los conteos de la tarjeta. Con 0 activos,
-/// barra neutra sin segmentos.
+/// (naranja) y vencidos (rojo). Cada segmento es tocable a
+/// su lista, como ya lo son los conteos de la tarjeta.
+/// 1.50 (B1b-06): sin leyenda de conteos debajo (duplicaba
+/// la fila de stats). Con 0 activos, barra neutra.
 class BarraClientesSegmentos extends StatelessWidget {
   final int activos;
   final int porVencer;
@@ -2508,25 +2519,6 @@ class BarraClientesSegmentos extends StatelessWidget {
     );
   }
 
-  Widget _leyenda(
-      BuildContext context, Color color, String texto) {
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Container(
-          width: 8,
-          height: 8,
-          decoration: BoxDecoration(
-              color: color, shape: BoxShape.circle),
-        ),
-        const SizedBox(width: AppEspacio.xs),
-        Text(texto,
-            style: AppTexto.metadato.copyWith(
-                color: AppColores.textoSecundario(context))),
-      ],
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
     final seg = segmentosBarraClientes(
@@ -2564,25 +2556,10 @@ class BarraClientesSegmentos extends StatelessWidget {
                   ],
                 ),
         ),
-        const SizedBox(height: AppEspacio.xs),
-        // F2F-28 (116-04): la leyenda sigue el mismo criterio
-        // de cero que el resto de la tarjeta — el segmento en
-        // cero no se rotula.
-        Wrap(
-          alignment: WrapAlignment.center,
-          spacing: 12,
-          children: [
-            if (seg.alDia > 0)
-              _leyenda(context, AppColores.exito,
-                  '${seg.alDia} sin vencer'),
-            if (seg.porVencer > 0)
-              _leyenda(context, AppColores.naranja,
-                  '${seg.porVencer} por vencer'),
-            if (seg.vencidos > 0)
-              _leyenda(context, AppColores.error,
-                  '${seg.vencidos} vencidos'),
-          ],
-        ),
+        // 1.50 (B1b-06): la leyenda de conteos salió — repetía
+        // las cifras que la fila de stats de la misma tarjeta
+        // ya pinta encima. El segmento conserva su etiqueta
+        // semántica con el conteo (Semantics en _segmento).
       ],
     );
   }
