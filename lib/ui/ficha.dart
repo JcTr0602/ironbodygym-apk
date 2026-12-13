@@ -4739,10 +4739,15 @@ class _FichaScreenState extends State<FichaScreen> {
                         decoration: BoxDecoration(
                           color: AppColores.alerta
                               .withValues(alpha: 0.12),
+                          // 1.50 (B2a-14): el marco de la Casa
+                          // es su token PROPIO casaMarco (no el
+                          // alerta genérico: la Casa no es un
+                          // aviso) y el radio se unifica con el
+                          // de la barra compacta (lg).
                           borderRadius:
-                              BorderRadius.circular(AppRadio.md),
+                              BorderRadius.circular(AppRadio.lg),
                           border:
-                              Border.all(color: AppColores.alerta),
+                              Border.all(color: AppColores.casaMarco),
                         ),
                         // 1.48 (F2A-04): el sustituto de
                         // «Cobrar» para la Casa se lee como
@@ -5306,7 +5311,9 @@ class _FichaScreenState extends State<FichaScreen> {
     // contenido (innavegable entre cabecera, barra y botón
     // de pago). Ya no flota nada sobre el contenido.
     return Material(
-      elevation: 2,
+      // 1.50 (B2a-14): elevación 0 — la casa es plana, sin
+      // sombras (la barra compacta no flota sobre la lista).
+      elevation: 0,
       color: Theme.of(context).cardColor,
       borderRadius: BorderRadius.circular(AppRadio.lg),
       clipBehavior: Clip.antiAlias,
@@ -5750,12 +5757,17 @@ class _FichaScreenState extends State<FichaScreen> {
                                       horizontal: AppEspacio.md,
                                       vertical: 5),
                               decoration: BoxDecoration(
-                                color: AppColores.naranja
+                                // 1.50 (B2a-14): el cumpleaños es
+                                // CELEBRACIÓN (éxito), no naranja
+                                // de marca ni dorado de logro —
+                                // el oro queda para logro/dato
+                                // (F2S-01: un significado por color).
+                                color: AppColores.exito
                                     .withValues(alpha: 0.12),
                                 borderRadius:
                                     BorderRadius.circular(AppRadio.circular),
                                 border: Border.all(
-                                    color: AppColores.naranja),
+                                    color: AppColores.exito),
                               ),
                               child: Row(
                                 mainAxisSize: MainAxisSize.min,
@@ -5764,10 +5776,11 @@ class _FichaScreenState extends State<FichaScreen> {
                                       style: AppTexto.cuerpo),
                                   SizedBox(width: 8),
                                   Text('¡Cumpleaños hoy!',
-                                      // 1.36 H-B1 (136-346): texto
-                                      // naranja resuelto por brillo.
+                                      // 1.50 (B2a-14): texto en el
+                                      // verde de celebración resuelto
+                                      // por brillo (exitoTexto).
                                       style: AppTexto.etiqueta.copyWith(color: AppColores
-                                              .textoNaranja(context), fontWeight: FontWeight.w700)),
+                                              .exitoTexto(context), fontWeight: FontWeight.w700)),
                                 ],
                               ),
                             ),
