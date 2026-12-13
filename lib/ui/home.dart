@@ -572,7 +572,24 @@ class _HomeScreenState extends State<HomeScreen>
   /// restaurando el del entrante tras el frame (condición 1
   /// de Argón: la posición nunca se reinicia por un rebuild).
   void _seleccionarPilar(int i) {
-    if (i == _pilarActivo) return;
+    // 1.50 B8b-06: el RE-TOQUE del pilar activo ya no es
+    // un toque muerto — era un callejón (ni subía ni
+    // recargaba, y cambiar-y-volver tampoco, porque el
+    // IndexedStack conserva el offset). Re-toque = «ve
+    // arriba» en el Mostrador (el único pilar con
+    // controlador propio) y recarga en los demás pilares.
+    // La SELECCIÓN (cambio de pilar, PopScope, saltos de
+    // MarcoNav) sigue por el camino de siempre.
+    if (i == _pilarActivo) {
+      if (i == 0 && _scrollCtrl.hasClients) {
+        _scrollCtrl.animateTo(0,
+            duration: AppMovimiento.media,
+            curve: Curves.easeOutCubic);
+      } else if (i != 0) {
+        _cargar(forceRefresh: true);
+      }
+      return;
+    }
     setState(() {
       _pilarActivo = i;
       _pilaresVisitados.add(i);
