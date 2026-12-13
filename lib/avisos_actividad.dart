@@ -166,12 +166,26 @@ class AvisosActividad {
     } catch (_) {}
   }
 
+  /// A10-27·b (SOL): normaliza un mapa del estado guardado.
+  /// Un `autores`/`vistos` con el tipo corrupto (texto,
+  /// lista) ya no tumba la lectura entera por el cast
+  /// `as Map?`: se lee como mapa vacío y el resto del
+  /// estado sobrevive. Las claves se fuerzan a texto.
+  static Map<String, dynamic> _mapaSeguro(dynamic v) {
+    if (v is Map) {
+      return <String, dynamic>{
+        for (final e in v.entries) '${e.key}': e.value,
+      };
+    }
+    return <String, dynamic>{};
+  }
+
   Future<Map<String, dynamic>> _leerEstado(int miTid) async {
     try {
       // A10-03·b: formato v2 — cabecera + una fila por autor.
       final cabCruda = await _db.getMeta(_metaCab);
       if (cabCruda != null && cabCruda.isNotEmpty) {
-        final cab = jsonDecode(cabCruda) as Map<String, dynamic>;
+        final cab = _mapaSeguro(jsonDecode(cabCruda));
         if ('${cab['usuario'] ?? ''}' == '$miTid') {
           final autores = <String, dynamic>{};
           final claves = cab['claves'];
@@ -187,8 +201,7 @@ class AvisosActividad {
           return <String, dynamic>{
             'usuario': '$miTid',
             'autores': autores,
-            'vistos': (cab['vistos'] as Map?)?.cast<String, dynamic>() ??
-                <String, dynamic>{},
+            'vistos': _mapaSeguro(cab['vistos']),
           };
         }
         // Otra cuenta: cancelar (F1F-13) y vaciar sus filas.
@@ -203,16 +216,14 @@ class AvisosActividad {
       }
       final crudo = await _db.getMeta(_metaEstado);
       if (crudo != null && crudo.isNotEmpty) {
-        final m = jsonDecode(crudo) as Map<String, dynamic>;
+        final m = _mapaSeguro(jsonDecode(crudo));
         if ('${m['usuario'] ?? ''}' == '$miTid') {
           // A10-03·b: migración v1 → v2 al primer leer: el
           // estado se conserva íntegro, partido por autor.
           final estado = <String, dynamic>{
             'usuario': '$miTid',
-            'autores': (m['autores'] as Map?)?.cast<String, dynamic>() ??
-                <String, dynamic>{},
-            'vistos': (m['vistos'] as Map?)?.cast<String, dynamic>() ??
-                <String, dynamic>{},
+            'autores': _mapaSeguro(m['autores']),
+            'vistos': _mapaSeguro(m['vistos']),
           };
           await _guardarEstado(estado);
           await _db.setMeta(_metaEstado, '');
