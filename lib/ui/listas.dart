@@ -192,6 +192,26 @@ String etiquetaOrdenListas(String orden) => switch (orden) {
       _ => 'Nombre',
     };
 
+
+/// 1.50 (B4a-12): ¿hay OTRO cliente con el mismo nombre
+/// en la lista visible? Solo entonces la fila desambigua
+/// (antes Listas desambiguaba SIEMPRE, enseñando el
+/// teléfono/carnet en cada fila sin homónimo que lo
+/// pidiera). PURO.
+bool hayHomonimoEnLista(
+    List<Map<String, dynamic>> filas, Map<String, dynamic> c) {
+  final n = '${c['nombre'] ?? ''}'.trim().toLowerCase();
+  if (n.isEmpty) return false;
+  var vistos = 0;
+  for (final f in filas) {
+    if ('${f['nombre'] ?? ''}'.trim().toLowerCase() == n) {
+      vistos++;
+      if (vistos > 1) return true;
+    }
+  }
+  return false;
+}
+
 class VistaLista {
   final String nombre;
   final int pestana;
@@ -2288,7 +2308,10 @@ class _ListasScreenState extends State<ListasScreen>
             // como Buscar — la línea «📞 teléfono / Carnet
             // ··xxxx» distingue a dos clientes del mismo
             // nombre sin entrar en la ficha.
-            desambiguar: true,
+            // 1.50 (B4a-12): solo con homónimo REAL en la
+            // lista visible (antes: siempre, con la línea
+            // de contacto en todas las filas).
+            desambiguar: hayHomonimoEnLista(listaCadena, c),
             // 1.36 (136-241): la fila del pausado dice su
             // pausa (chip y anillo), no su vencimiento.
             enPausa: _pausados.contains(id),
@@ -2303,7 +2326,11 @@ class _ListasScreenState extends State<ListasScreen>
             // F2G-16 (122-11): en la cola sin fecha la
             // antigüedad es null por definición: no se reserva
             // el alto de una barra que nunca se pinta.
-            reservarBarra: esColaCobro && !enCola,
+            // 1.50 (B4a-12): la barra de antigüedad solo
+            // existe en las pestañas de atrasados (2 y 3);
+            // en Hoy/Por vencer se reservaban 10 dp por
+            // fila para una barra que nunca se pinta.
+            reservarBarra: esColaCobro && !enCola && pestana >= 2,
             // 1.25 T46: en las pestañas de atrasados, la
             // barra de antigüedad (los sin fecha no la
             // llevan: sin fecha no hay antigüedad).
