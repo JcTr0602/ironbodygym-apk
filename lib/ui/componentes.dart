@@ -263,6 +263,11 @@ class _ContenidoBoton extends StatelessWidget {
         ],
         Flexible(
           child: Text(cargando ? (textoCargando ?? texto) : texto,
+              // 1.50 (B6b-08): el rótulo del botón lleva
+              // su rol PROPIO (subtitulo, el de la familia
+              // de botones de F2S-04), no solo el heredado
+              // del tema de cada variante.
+              style: AppTexto.subtitulo,
               overflow: TextOverflow.ellipsis, maxLines: 1),
         ),
       ],
