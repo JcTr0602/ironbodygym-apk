@@ -141,6 +141,22 @@ List<String> motivosDatosTransferenciaInvalidos({
   return motivos;
 }
 
+/// 1.50 A5b-25: concepto del mensaje según el PERIODO real
+/// del cobro (antes el flujo enviaba siempre el defecto
+/// «mensualidad», también en semanas/quincenas/personalizados).
+String conceptoMensajeTransferencia(String periodo) {
+  switch (periodo.trim().toLowerCase()) {
+    case 'semanal':
+      return 'semana';
+    case 'quincenal':
+      return 'quincena';
+    case 'personalizado':
+      return 'período personalizado';
+    default:
+      return 'mensualidad';
+  }
+}
+
 String mensajeDatosTransferencia({
   required String bandec,
   required String bpa,
@@ -205,6 +221,10 @@ class TarjetaDatosTransferir extends StatelessWidget {
   /// Monto del cobro en curso, ya formateado ('2 500').
   final String montoTxt;
 
+  /// 1.50 A5b-25: concepto real del cobro según su periodo
+  /// (ver [conceptoMensajeTransferencia]).
+  final String concepto;
+
   /// ARGON-RESTO-B (B3): la tarjeta se pinta SIN un
   /// cliente en contexto (la puerta de la principal,
   /// CAMPO-G16): no hay a quién enviarle nada, así que
@@ -223,6 +243,7 @@ class TarjetaDatosTransferir extends StatelessWidget {
     required this.titular,
     required this.telefonoClienteWa,
     required this.montoTxt,
+    this.concepto = 'mensualidad',
     this.sinCliente = false,
   });
 
@@ -271,12 +292,29 @@ class TarjetaDatosTransferir extends StatelessWidget {
           significado: SignificadoChip.alerta);
       return;
     }
+    // 1.50 A5b-25: ANTES de enviar se validan los datos —
+    // una tarjeta sin 16 dígitos o un móvil imposible NO
+    // salen tal cual: se bloquea SOLO este envío, con el
+    // motivo y dónde corregirlo (la validación pura ya
+    // existía —motivosDatosTransferenciaInvalidos— pero
+    // ningún sitio la invocaba).
+    final motivos = motivosDatosTransferenciaInvalidos(
+        bandec: bandec, bpa: bpa, movil: movil);
+    if (motivos.isNotEmpty) {
+      mostrarSnack(
+          context,
+          '${motivos.join(' ')} Corrige los datos en '
+          'Administración → Datos bancarios.',
+          significado: SignificadoChip.error);
+      return;
+    }
     final mensaje = mensajeDatosTransferencia(
       bandec: bandec,
       bpa: bpa,
       movil: movil,
       titular: titular,
       montoTxt: montoTxt,
+      concepto: concepto,
     );
     final uri = porWhatsapp
         ? Uri.parse(

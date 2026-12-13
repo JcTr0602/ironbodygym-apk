@@ -377,6 +377,9 @@ class _PreviewCobroScreenState extends State<PreviewCobroScreen> {
             montoTxt: widget.montoValor != null
                 ? fmtMonto(widget.montoValor!)
                 : '',
+            // 1.50 A5b-25: el concepto real (el período que
+            // la propia confirmación ya enseña en su fila).
+            concepto: widget.periodoTexto.toLowerCase(),
           ),
         ],
       ],

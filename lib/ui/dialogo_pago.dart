@@ -1550,6 +1550,8 @@ class _DialogoPaso1PagoState extends State<_DialogoPaso1Pago> {
                 // Personalizado sin teclear) → sin importe
                 // en el mensaje, nunca «(0 CUP)».
                 montoTxt: s.monto > 0 ? fmtMonto(s.monto) : '',
+                // 1.50 A5b-25: el concepto real del periodo.
+                concepto: conceptoMensajeTransferencia(s.periodo),
               ),
               const SizedBox(height: 8),
               if (comprobanteRuta == null)
