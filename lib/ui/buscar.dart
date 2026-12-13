@@ -1456,10 +1456,14 @@ class _BuscarScreenState extends State<BuscarScreen>
                   tooltip: 'Búsqueda avanzada',
                   visualDensity: VisualDensity.compact,
                   icon: Icon(Icons.tune_rounded,
+                      // 1.50 (B4a-17, MATIZADA): el filtro
+                      // activo se tiñe de info — el naranja
+                      // queda para la acción principal
+                      // (F2S-01: un significado por color).
                       color: (_mostrarAvanzada ||
                               _enNotas ||
                               _rangoEdad != 'todas')
-                          ? AppColores.naranja
+                          ? AppColores.info
                           : null),
                   onPressed: () => setState(
                       () => _mostrarAvanzada = !_mostrarAvanzada),
@@ -1637,12 +1641,14 @@ class _BuscarScreenState extends State<BuscarScreen>
                   tapTargetSize: MaterialTapTargetSize.padded,
                   textStyle: AppTexto.etiqueta
                       .copyWith(fontWeight: FontWeight.w600),
+                  // 1.50 (B4a-17, MATIZADA): filtro activo
+                  // en info, no en naranja (ver tune arriba).
                   foregroundColor:
                       (_filtro != 'todos' || _rangoEdad != 'todas')
-                          ? AppColores.naranja
+                          ? AppColores.info
                           : null,
                   side: (_filtro != 'todos' || _rangoEdad != 'todas')
-                      ? const BorderSide(color: AppColores.naranja)
+                      ? const BorderSide(color: AppColores.info)
                       : null,
                 ),
                 onPressed: _abrirHojaFiltros,
@@ -1758,7 +1764,10 @@ class _BuscarScreenState extends State<BuscarScreen>
             if (_modoSeleccion)
               
                 Container(
-              color: AppColores.naranja.withValues(alpha: 0.12),
+              // 1.50 (B4a-17, MATIZADA): la barra de
+              // selección va en info — el naranja es de la
+              // acción principal, no de la selección.
+              color: AppColores.info.withValues(alpha: 0.12),
               padding: const EdgeInsets.symmetric(
                   horizontal: AppEspacio.md, vertical: AppEspacio.xs),
               child: Row(
@@ -2669,10 +2678,9 @@ class _BuscarScreenState extends State<BuscarScreen>
                       : 'Su ficha completa, plan y progreso',
                   'ficha',
                   habilitada: idMenu != null,
-                  trailing: Text('NUEVA',
-                      style: AppTexto.minuscula.copyWith(
-                          color: AppColores.naranja,
-                          fontWeight: FontWeight.w800)),
+                  // 1.50 (B4a-17): fuera el «NUEVA» fijo —
+                  // una novedad permanente no dice nada y
+                  // gastaba el naranja en decoración.
                 ),
                 fila(Icons.edit_rounded, 'Editar cliente',
                     'Datos, tarifa y foto', 'editar'),
