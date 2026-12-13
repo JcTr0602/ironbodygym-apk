@@ -1690,8 +1690,27 @@ class _ColaScreenState extends State<ColaScreen> {
     } catch (_) {
       _esDueno = false;
     }
-    final ops = await LocalDb.instance.recentOps();
-    final bloqueadas = await LocalDb.instance.opsNecesitanRevision();
+    // 1.50 (A10-13·e): NO inventar ceros. Las tres lecturas
+    // base (recientes, revisión y detalle) iban sin red:
+    // un fallo transitorio abortaba la carga entera y la
+    // pantalla nacía con sus ceros iniciales como verdad.
+    // Ahora cada BLOQUE se actualiza solo cuando su fuente
+    // responde; si falla, se conserva el último estado
+    // bueno de ese bloque, se anota la lectura fallida (la
+    // pantalla lo señaliza «Sin verificar») y «Reintentar»
+    // sigue disponible.
+    var ops = _ops;
+    try {
+      ops = await LocalDb.instance.recentOps();
+    } catch (_) {
+      lecturasFallidas++;
+    }
+    var bloqueadas = _bloqueadas;
+    try {
+      bloqueadas = await LocalDb.instance.opsNecesitanRevision();
+    } catch (_) {
+      lecturasFallidas++;
+    }
     // 1.37 (137-31): las fallidas sin ventana, para «Qué
     // falló»; lectura tolerante como las demás de la
     // pantalla (si falla, la sección no sale y el héroe
@@ -1705,7 +1724,14 @@ class _ColaScreenState extends State<ColaScreen> {
     } catch (_) {
       lecturasFallidas++;
     }
-    final det = await SyncEngine.instance.detalle();
+    // A10-13·e: el detalle también por bloque — si falla,
+    // se conserva el último bueno (_det).
+    var det = _det;
+    try {
+      det = await SyncEngine.instance.detalle();
+    } catch (_) {
+      lecturasFallidas++;
+    }
     // Yunque B (YB-SYNC-01/02): el estado de la BAJADA de
     // este teléfono (tabla atascada sin verificar y tabla
     // más atrasada), tolerante: si la lectura falla, la
