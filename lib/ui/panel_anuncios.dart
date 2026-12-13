@@ -732,11 +732,28 @@ class _PanelAnunciosScreenState extends State<PanelAnunciosScreen> {
       return;
     }
     setState(() => _resolviendoIds.add(a.id));
+    // A10-21·l: foto de la generación y el filtro al
+    // arrancar — si una recarga o un cambio de vista mandó
+    // mientras el guardado volaba, el reflejo optimista NO
+    // se aplica sobre la lista nueva (pisaría el toggle o
+    // resetearía el filtro vigente): se recarga y manda la
+    // foto fresca.
+    final genAlAlternar = _genCarga;
+    final filtroAlAlternar = _filtroServidor;
     try {
       final res =
           await _guardarVerificado(_datosDe(a, activo: !a.activo));
       if (!mounted) return;
       if (res['ok'] == true) {
+        if (genAlAlternar != _genCarga ||
+            filtroAlAlternar != _filtroServidor) {
+          unawaited(_cargar(conservarLista: true));
+          mostrarSnack(
+              context,
+              !a.activo ? 'Anuncio publicado' : 'Anuncio retirado',
+              significado: SignificadoChip.exito);
+          return;
+        }
         setState(() {
           _anuncios = [
             for (final x in _anuncios)
