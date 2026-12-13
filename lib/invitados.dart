@@ -1319,6 +1319,9 @@ ConversionInvitado? conversionAdoptableDesdeDetalle({
   if (detalle.convertido) return null;
   final srv = detalle.conversionPreparada;
   if (srv == null || !srv.lockVigente) return null;
+  // 1.50 (A9a-18): sin uuid no hay conversión adoptable.
+  if (srv.conversionUuid.trim().isEmpty) return null;
+  if (detalle.id.trim().isEmpty) return null;
   final por = (srv.preparadaPor ?? '').trim().toLowerCase();
   if (por.isEmpty) return null;
   final porUsuario = por.contains('@') ? por.split('@').first : por;
@@ -1851,6 +1854,15 @@ class InvitadosService {
     }
     final detalle = InvitadoDetalle.fromJson(
         res.map((k, v) => MapEntry('$k', v)));
+    // 1.50 (A9a-18): un detalle con id vacío o distinto del
+    // pedido NO se devuelve (antes solo se evitaba cachearlo
+    // y eliminar/conversión consumían la ficha fantasma o
+    // ajena): se rechaza como respuesta inesperada y la UI
+    // cae a su caché buena.
+    if (detalle.id.isEmpty || detalle.id != invitadoId) {
+      throw const InvitadoError(
+          'RED', 'Respuesta inesperada del servidor.');
+    }
     // F1E-04: solo se cachea un detalle con id válido y
     // coincidente con el pedido — una respuesta vacía o
     // parcial NO sobrescribe el último detalle bueno (la
