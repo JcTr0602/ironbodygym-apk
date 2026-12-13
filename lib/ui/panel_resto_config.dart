@@ -832,6 +832,17 @@ class _CopiaSeguridadScreenState extends State<CopiaSeguridadScreen> {
   /// queda el registro, no el archivo.
   List<Map<String, dynamic>> _registro = [];
 
+  /// A10-21·m: el resumen de la tarjeta vive en el ESTADO
+  /// (no se deriva en build): se refresca al cargar y tras
+  /// cada operación que toca el registro, para que nunca
+  /// pinte la foto de antes de operar.
+  ({String titulo, String texto}) _resumen =
+      resumenCopiaSeguridad(const []);
+
+  void _refrescarResumen() {
+    _resumen = resumenCopiaSeguridad(_registro);
+  }
+
   /// Copia recién exportada en esta sesión, si sigue en disco:
   /// es la única verificable (abrirla y contar registros).
   File? _ultimaCopia;
@@ -888,6 +899,7 @@ class _CopiaSeguridadScreenState extends State<CopiaSeguridadScreen> {
             _registro = (jsonDecode(raw) as List)
                 .map((e) => Map<String, dynamic>.from(e as Map))
                 .toList();
+            _refrescarResumen();
           });
         }
       } catch (e) {
@@ -973,6 +985,7 @@ class _CopiaSeguridadScreenState extends State<CopiaSeguridadScreen> {
       if (mounted) {
         setState(() {
           _registro = [entrada, ..._registro].take(10).toList();
+          _refrescarResumen();
           _ultimaCopia = destino;
           _ultimaVerificacion = null;
           _entradaVerificando = entrada;
@@ -988,10 +1001,14 @@ class _CopiaSeguridadScreenState extends State<CopiaSeguridadScreen> {
         entrada['verificada'] = true;
         entrada['registros'] = conteos;
         if (mounted) {
-          setState(() => _ultimaVerificacion = conteos);
+          setState(() {
+            _ultimaVerificacion = conteos;
+            _refrescarResumen();
+          });
         }
       } catch (e) {
         entrada['verificacion_error'] = '$e';
+        if (mounted) setState(_refrescarResumen);
         if (mounted) {
           compartir = await DialogoApp.confirmar(
             context,
@@ -1110,6 +1127,7 @@ class _CopiaSeguridadScreenState extends State<CopiaSeguridadScreen> {
             entrada['registros'] = conteos;
             entrada.remove('verificacion_error');
           }
+          _refrescarResumen();
         });
       }
       if (!await _guardarRegistro() && mounted) {
@@ -1151,7 +1169,10 @@ class _CopiaSeguridadScreenState extends State<CopiaSeguridadScreen> {
           // carga inicial no resuelve, no se afirma nada.
           if (!_cargando) ...[
             Builder(builder: (context) {
-              final res = resumenCopiaSeguridad(_registro);
+              // A10-21·m: el resumen sale del ESTADO
+              // (_resumen), refrescado al cargar y tras
+              // operar — no se deriva en build.
+              final res = _resumen;
               return Tarjeta(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
