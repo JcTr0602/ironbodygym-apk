@@ -35,9 +35,26 @@ String estadoConciliacion(Map<String, dynamic> pago) {
       : 'no_aplica';
 }
 
+/// 1.50 A5a-33: normalización SOLO para UI/accionabilidad
+/// (trim + minúsculas). El valor que viaja como CAS al
+/// servidor (`estado_esperado`) sigue siendo el crudo de
+/// [estadoConciliacion], sin tocar.
+String estadoConciliacionNormalizado(String estado) =>
+    estado.trim().toLowerCase();
+
+/// Estados de conciliación conocidos por la app.
+const kEstadosConciliacionConocidos = {
+  'pendiente',
+  'comprobada',
+  'problema',
+  'rechazada',
+  'historico',
+  'no_aplica',
+};
+
 /// Etiqueta corta para chips y listas.
 String etiquetaConciliacion(String estado) {
-  switch (estado) {
+  switch (estadoConciliacionNormalizado(estado)) {
     case 'pendiente':
       return 'Por comprobar';
     case 'comprobada':
@@ -48,16 +65,32 @@ String etiquetaConciliacion(String estado) {
       return 'Rechazada';
     case 'historico':
       return 'Sin conciliar (histórico)';
-    default:
+    case 'no_aplica':
+    case '':
       return 'No aplica';
+    default:
+      // 1.50 A5a-33: un estado no vacío desconocido NO es
+      // «No aplica»: se nombra como desconocido para que la
+      // fila no desaparezca de la bandeja en silencio.
+      return 'Estado desconocido';
   }
 }
 
 /// ¿El estado admite acción del dueño en la bandeja?
 /// (pendientes y con problema son el trabajo vivo; comprobada
 /// y rechazada se ven como resueltas recientes.)
-bool conciliacionAccionable(String estado) =>
-    estado == 'pendiente' || estado == 'problema';
+/// 1.50 A5a-33: todo estado no vacío DESCONOCIDO también es
+/// accionable/visible — antes un estado nuevo o en mayúsculas
+/// del servidor caía fuera del conjunto exacto y la fila se
+/// volvía invisible como «No aplica».
+bool conciliacionAccionable(String estado) {
+  final n = estadoConciliacionNormalizado(estado);
+  if (n == 'pendiente' || n == 'problema') return true;
+  if (n.isEmpty || kEstadosConciliacionConocidos.contains(n)) {
+    return false;
+  }
+  return true;
+}
 
 /// 1.30 (Oleada 10, FICHA-11): la transferencia por
 /// conciliar más reciente de una lista de pagos (la de
