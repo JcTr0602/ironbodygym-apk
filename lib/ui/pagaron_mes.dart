@@ -445,6 +445,11 @@ class _PagaronMesScreenState extends State<PagaronMesScreen> {
                             // solo existía como false) — la
                             // fila es siempre la de datos.
                             return ListTile(
+                              // 1.50 (B4b-08): clave estable
+                              // por cliente — sin ella, el
+                              // reciclaje mezclaba fotos y
+                              // estados entre filas.
+                              key: ValueKey(c['id']),
                               leading: ClienteAvatarThumb(
                                       fotoLocal:
                                           c['foto_local'] as String?,
@@ -568,6 +573,22 @@ class _ClienteAvatarThumbState extends State<ClienteAvatarThumb> {
     // neutro (el ✓ de «pagó» solo sale con la carga
     // resuelta sin foto).
     if (_cargandoFoto) {
+      // 1.50 (B4b-08): durante la carga ya se conoce el
+      // nombre: la inicial manda desde el primer frame,
+      // no la silueta gris de persona (que además salía
+      // distinta de la fila resuelta sin foto).
+      final n = widget.nombre.trim();
+      if (n.isNotEmpty) {
+        return CircleAvatar(
+          backgroundColor: AppColores.exito.withValues(alpha: 0.15),
+          child: Text(
+            n[0].toUpperCase(),
+            style: AppTexto.etiqueta.copyWith(
+                color: AppColores.exitoOscuro,
+                fontWeight: FontWeight.bold),
+          ),
+        );
+      }
       return CircleAvatar(
         backgroundColor: AppColores.superficieHundida(context),
         child: Icon(Icons.person_outline_rounded,
