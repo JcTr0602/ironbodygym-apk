@@ -1517,11 +1517,16 @@ class _TarjetaHistorialFichaState extends State<TarjetaHistorialFicha> {
                           'últimas 20 ventas de suplementos.',
               style: AppTexto.secundario,
             ),
-            Align(
-              alignment: Alignment.centerLeft,
-              child: TextButton.icon(
+            // 1.50 (B2b-06): el pie es un botón ANCHO de
+            // 48 dp y su rótulo dice lo que abre de verdad
+            // (la historia completa: pagos Y ventas, no
+            // solo «pagos anteriores»).
+            SizedBox(
+              width: double.infinity,
+              height: 48,
+              child: OutlinedButton.icon(
                 icon: const Icon(Icons.history_rounded, size: 18),
-                label: const Text('Ver pagos anteriores'),
+                label: const Text('Ver historial completo'),
                 onPressed: widget.onVerAnteriores,
               ),
             ),
