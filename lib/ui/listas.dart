@@ -1209,8 +1209,16 @@ class _ListasScreenState extends State<ListasScreen>
     final cadena = [...rows, ...?cola];
     _pasadaAvisados = 0;
     _pasadaSinTelefono.clear();
-    _pasadaTotal =
-        cadena.where((c) => !_avisados.contains((c['id'] as num?)?.toInt() ?? 0)).length;
+    // A10-21·f: el total de la pasada cuenta SOLO avisables
+    // (la regla de _siguienteAvisable): fuera la Casa y los
+    // pausados, que antes engordaban el «sin avisar» del
+    // resumen sin poder ser avisados jamás.
+    _pasadaTotal = cadena.where((c) {
+      final idC = (c['id'] as num?)?.toInt() ?? 0;
+      return !_avisados.contains(idC) &&
+          !esCuentaCasa(c) &&
+          !_pausados.contains(idC);
+    }).length;
     final i = _siguienteAvisable(cadena, 0);
     if (i < 0) {
       _resumenPasada();
@@ -2080,6 +2088,12 @@ class _ListasScreenState extends State<ListasScreen>
                 : Row(
               mainAxisSize: MainAxisSize.min,
               children: [
+                // A10-21·f: la campana de aviso NO sale para
+                // la Casa ni los pausados en NINGUNA pestaña
+                // (la misma regla que _siguienteAvisable; en
+                // «Al día» el trailing entero ya era null).
+                // El botón de cobro NO se toca.
+                if (!esCuentaCasa(c) && !_pausados.contains(id))
                 // Botón avisar (toggle)
                     IconButton(
                       icon: Icon(
