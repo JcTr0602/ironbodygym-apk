@@ -289,7 +289,15 @@ Future<FotoAtascos> capturarAtascos() async {
     var esAdmin = false;
     try {
       esAdmin = AuthService().isAdmin;
-    } catch (_) {}
+    } catch (e) {
+      // 1.50 (A1-15·d): el rol ilegible también CUENTA
+      // como lectura fallida, como todas las demás
+      // lecturas de la foto — antes este catch era el
+      // único sin fallo(...): con el rol ilegible las
+      // banderas de admin se subcontaban y la foto podía
+      // declararse completa sin serlo.
+      fallo('rol_admin', e);
+    }
     final activas =
         SyncEngine.tablasEspejoActivasParaRol(esAdmin).toSet();
     banderas = (await db.metasConPrefijo('forzar_redescarga_'))

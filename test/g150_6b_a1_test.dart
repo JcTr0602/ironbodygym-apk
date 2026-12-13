@@ -21,6 +21,17 @@ void main() {
     return fuente.substring(i, i + largo);
   }
 
+  group('A1-15·d · el rol ilegible cuenta como lectura fallida en '
+      'la foto de Reparar', () {
+    test('el catch de isAdmin llama fallo(rol_admin)', () {
+      final reparar = File('lib/reparar_sync.dart').readAsStringSync();
+      final i = reparar.indexOf('esAdmin = AuthService().isAdmin;');
+      expect(i, isNonNegative);
+      final tramo = reparar.substring(i, i + 700);
+      expect(tramo, contains("fallo('rol_admin', e);"));
+    });
+  });
+
   group('A1-15·c · un fallo local en una tabla del manifiesto no '
       'aborta la pasada', () {
     test('las lecturas por tabla van en try con la tabla a '
