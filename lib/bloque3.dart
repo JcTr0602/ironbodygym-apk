@@ -1483,36 +1483,62 @@ class SolicitudesAdelantoService {
       throw Exception(
           'No se identifico tu sesion: vuelve a entrar e intentalo de nuevo.');
     }
+    // 1.50 (A2-16·C): comprobar-y-encolar ATÓMICO en una
+    // transacción — entre la comprobación y el encolado ya
+    // no caben dos toques que creen dos adelantos. Si la
+    // LECTURA falla, se sigue encolando (no cambia qué pasa
+    // si la lectura falla): el uuid se genera una vez y el
+    // encolado de respaldo es idempotente por él.
+    final uuidPeticion = const Uuid().v4();
+    var duplicada = false;
     try {
-      for (final op in await LocalDb.instance.pendingOpsLectura()) {
-        if ('${op['tipo']}' != kTipoOpSolicitarAdelanto) continue;
-        final estadoOp = '${op['estado'] ?? ''}';
-        if (estadoOp != 'pendiente' && estadoOp != 'enviada') {
-          continue;
+      final d = await LocalDb.instance.db;
+      await d.transaction((txn) async {
+        for (final op
+            in await LocalDb.instance.pendingOpsLectura(txn: txn)) {
+          if ('${op['tipo']}' != kTipoOpSolicitarAdelanto) continue;
+          final estadoOp = '${op['estado'] ?? ''}';
+          if (estadoOp != 'pendiente' && estadoOp != 'enviada') {
+            continue;
+          }
+          if (tidSesion != null &&
+              LocalDb.normalizarTelegramId(op['telegram_id']) !=
+                  tidSesion) {
+            continue;
+          }
+          // A2-11·C: payload tolerante compartido (String o Map).
+          final pl = LocalDb.payloadMapaDeOp(op);
+          if (pl != null &&
+              (pl['monto'] as num?)?.toInt() == monto.toInt() &&
+              normalizarMotivoAdelanto('${pl['motivo'] ?? ''}') ==
+                  normalizarMotivoAdelanto(motivo)) {
+            duplicada = true;
+            return;
+          }
         }
-        if (tidSesion != null &&
-            LocalDb.normalizarTelegramId(op['telegram_id']) !=
-                tidSesion) {
-          continue;
-        }
-        // A2-11·C: payload tolerante compartido (String o Map).
-        final pl = LocalDb.payloadMapaDeOp(op);
-        if (pl != null &&
-            (pl['monto'] as num?)?.toInt() == monto.toInt() &&
-            normalizarMotivoAdelanto('${pl['motivo'] ?? ''}') ==
-                normalizarMotivoAdelanto(motivo)) {
-          return;
-        }
+        await LocalDb.instance.queueOp(
+          opUuid: uuidPeticion,
+          tipo: kTipoOpSolicitarAdelanto,
+          payload: {
+            'monto': monto.toInt(),
+            'motivo': motivo.trim(),
+          },
+          txn: txn,
+        );
+      });
+    } catch (_) {
+      if (!duplicada) {
+        await LocalDb.instance.queueOp(
+          opUuid: uuidPeticion,
+          tipo: kTipoOpSolicitarAdelanto,
+          payload: {
+            'monto': monto.toInt(),
+            'motivo': motivo.trim(),
+          },
+        );
       }
-    } catch (_) {}
-    await LocalDb.instance.queueOp(
-      opUuid: const Uuid().v4(),
-      tipo: kTipoOpSolicitarAdelanto,
-      payload: {
-        'monto': monto.toInt(),
-        'motivo': motivo.trim(),
-      },
-    );
+    }
+    if (duplicada) return;
     // 1.30 (Oleada 2): el pedido sale ya (patrón H-03 de
     // rellenos): sin empujón esperaba al próximo ciclo del
     // motor y la ventana invitaba a repetirlo. Un fallo del
@@ -1982,31 +2008,55 @@ class SolicitudesRellenoService {
     // pedido vivo de OTRO entrenador en el mismo
     // dispositivo tampoco (la cola es compartida: sin el
     // filtro, un entrenador silenciaba al otro).
+    // 1.50 (A2-16·C): comprobar-y-encolar ATÓMICO, como en
+    // adelantos; si la lectura falla, se sigue encolando.
+    int? tidSesion;
     try {
-      final tidSesion = AuthService().telegramId;
-      for (final op in await LocalDb.instance.pendingOpsLectura()) {
-        if ('${op['tipo']}' != kTipoOpSolicitarRelleno) continue;
-        if ('${op['estado']}' == 'error') continue;
-        if (tidSesion != null &&
-            LocalDb.normalizarTelegramId(op['telegram_id']) !=
-                tidSesion) {
-          continue;
-        }
-        // A2-11·C: payload tolerante compartido (String o Map).
-        final pl = LocalDb.payloadMapaDeOp(op);
-        if (pl != null &&
-            (pl['suplemento_id'] as num?)?.toInt() == suplementoId) {
-          return;
-        }
-      }
+      tidSesion = AuthService().telegramId;
     } catch (_) {}
-    await LocalDb.instance.queueOp(
-      opUuid: const Uuid().v4(),
-      tipo: kTipoOpSolicitarRelleno,
-      payload: {
-        'suplemento_id': suplementoId,
-      },
-    );
+    final uuidPeticion = const Uuid().v4();
+    var duplicada = false;
+    try {
+      final d = await LocalDb.instance.db;
+      await d.transaction((txn) async {
+        for (final op
+            in await LocalDb.instance.pendingOpsLectura(txn: txn)) {
+          if ('${op['tipo']}' != kTipoOpSolicitarRelleno) continue;
+          if ('${op['estado']}' == 'error') continue;
+          if (tidSesion != null &&
+              LocalDb.normalizarTelegramId(op['telegram_id']) !=
+                  tidSesion) {
+            continue;
+          }
+          // A2-11·C: payload tolerante compartido (String o Map).
+          final pl = LocalDb.payloadMapaDeOp(op);
+          if (pl != null &&
+              (pl['suplemento_id'] as num?)?.toInt() == suplementoId) {
+            duplicada = true;
+            return;
+          }
+        }
+        await LocalDb.instance.queueOp(
+          opUuid: uuidPeticion,
+          tipo: kTipoOpSolicitarRelleno,
+          payload: {
+            'suplemento_id': suplementoId,
+          },
+          txn: txn,
+        );
+      });
+    } catch (_) {
+      if (!duplicada) {
+        await LocalDb.instance.queueOp(
+          opUuid: uuidPeticion,
+          tipo: kTipoOpSolicitarRelleno,
+          payload: {
+            'suplemento_id': suplementoId,
+          },
+        );
+      }
+    }
+    if (duplicada) return;
     // 1.29 (ajuste de Argón al código, H-03): la petición
     // sale ya, sin esperar al próximo ciclo del motor — la
     // banda de pomo bajo se consulta en caliente y una
