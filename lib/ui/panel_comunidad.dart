@@ -224,9 +224,14 @@ class _ComunidadPanelScreenState extends State<ComunidadPanelScreen> {
       final perfiles = parsePerfilesComunidad(json);
       final ids = parseIdsReportesPendientes(json);
       setState(() {
-        _perfiles = perfiles ?? const [];
+        // A10-28·l (1.50): ante fallo o forma inesperada se
+        // CONSERVA lo ya cargado (no se vacía la sección) y
+        // el fallo queda como aviso no bloqueante con su
+        // reintento; solo una respuesta confirmada sustituye
+        // los datos.
+        if (perfiles != null) _perfiles = perfiles;
         _totalClientes = raiz?.totalClientes ?? _totalClientes;
-        _idsReportesPendientes = ids ?? const [];
+        if (ids != null) _idsReportesPendientes = ids;
         _cargando = false;
         // 1.28 (M5-A2 ★): un {ok:false} ES un fallo de
         // carga aunque el mapa venga vacío.
@@ -235,7 +240,13 @@ class _ComunidadPanelScreenState extends State<ComunidadPanelScreen> {
             ids == null ||
             raiz == null;
       });
-      if (json['ok'] == true) _marcarReportesVistos();
+      // A10-28·l: los vistos se marcan SOLO con la lista de
+      // pendientes CONFIRMADA (ids parseados): con la forma
+      // rota no se toca la marca (antes un ids null marcaba
+      // maxId 0 y «desveía» lo ya visto).
+      if (json['ok'] == true && ids != null) {
+        _marcarReportesVistos(ids);
+      }
     } catch (_) {
       if (mounted) {
         setState(() {
@@ -252,19 +263,27 @@ class _ComunidadPanelScreenState extends State<ComunidadPanelScreen> {
   /// después. A1-M5-01: la marca es el ID MAYOR
   /// pendiente (no el conteo: las resoluciones movían
   /// el conteo y fabricaban «nuevos» ya vistos).
-  Future<void> _marcarReportesVistos() async {
+  Future<void> _marcarReportesVistos(List<int> idsConfirmados) async {
     try {
       final prefs = await SharedPreferences.getInstance();
       var maxId = 0;
-      for (final id in _idsReportesPendientes) {
+      for (final id in idsConfirmados) {
         if (id > maxId) maxId = id;
       }
-      await prefs.setInt(
+      // A10-28·l: la marca solo se da por hecha si la
+      // escritura confirma (setInt true); si no, queda en
+      // bitácora y la próxima apertura lo reintenta.
+      final ok = await prefs.setInt(
         claveReportesComunidadVistos(
             AuthService().telegramId ?? 0),
         maxId,
       );
-    } catch (_) {}
+      if (!ok) {
+        AppLog.error('comunidad', 'marcar_vistos_no_persistio');
+      }
+    } catch (e) {
+      AppLog.error('comunidad', 'marcar_vistos_fallo', d: '$e');
+    }
   }
 
   Future<void> _cargarReportes() async {
@@ -275,7 +294,9 @@ class _ComunidadPanelScreenState extends State<ComunidadPanelScreen> {
       // F1E-09: parser en null (ok:true malformado) = fallo.
       final reportes = parseReportesComunidad(json);
       setState(() {
-        _reportes = reportes ?? const [];
+        // A10-28·l: con la forma rota se conserva lo ya
+        // cargado; el fallo se avisa con su reintento.
+        if (reportes != null) _reportes = reportes;
         _reportesCargados = true;
         // INTEGRACIÓN 1.48: F1E-09 (ok:true malformado = fallo)
         // + F-SIS-2 (badge vía badgeReportesComunidad).
@@ -299,7 +320,8 @@ class _ComunidadPanelScreenState extends State<ComunidadPanelScreen> {
       // F1E-09: parser en null (ok:true malformado) = fallo.
       final historial = parseHistorialComunidad(json);
       setState(() {
-        _historial = historial ?? const [];
+        // A10-28·l: misma regla — lo ya cargado se conserva.
+        if (historial != null) _historial = historial;
         _historialCargado = true;
         _falloHistorial = json['ok'] != true || historial == null;
       });
