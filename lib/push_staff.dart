@@ -157,7 +157,12 @@ typedef LlamadaRpcPush = Future<Object?> Function(
 
 Future<Object?> _rpcReal(
     String funcion, Map<String, dynamic> params) async {
-  return Supabase.instance.client.rpc(funcion, params: params);
+  // A10-18·b: timeout dentro de la propia llamada — el
+  // contrato «desvincular nunca bloquea el cierre de
+  // sesión» no puede depender de que cada llamador acote.
+  return Supabase.instance.client
+      .rpc(funcion, params: params)
+      .timeout(const Duration(seconds: 12));
 }
 
 /// El registro del token del staff contra el servidor.
