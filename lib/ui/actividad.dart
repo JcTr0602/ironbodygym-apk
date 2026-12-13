@@ -1680,7 +1680,9 @@ class _ActividadScreenState extends State<ActividadScreen>
     // P2#11 (Argón): hora Habana, no UTC crudo. isoHabana lleva el
     // offset explícito, así que actividadNoLeidas (que parsea y pasa
     // a UTC) sigue comparando el mismo instante.
-    await p.setString('actividad_vista_ts', isoHabana(ahoraHabana()));
+    await p.setString(
+        claveActividadVista(AuthService().username),
+        isoHabana(ahoraHabana()));
   }
 
   List<Map<String, dynamic>> get _filtrados {
@@ -4331,6 +4333,15 @@ bool actividadCuentaParaBadge(
 /// reconstruía el ts como UTC: el badge despertaba 5 horas
 /// tarde — lo de minutos después de la visita no contaba
 /// hasta 5 horas después (H6.1). Pura.
+/// A10-19·c: la clave de la marca de lectura de Actividad,
+/// segmentada por CUENTA (como _claveGuardados): en un
+/// teléfono compartido, un entrenador ya no borra los
+/// no-leídos del dueño al abrir su Actividad. La marca
+/// legacy global deja de leerse (privacidad primero, el
+/// mismo criterio que los filtros guardados). Pura.
+String claveActividadVista(String username) =>
+    'actividad_vista_ts_${username.isEmpty ? 'anon' : username}';
+
 bool actividadPosteriorALectura(String ts, String vistaIso) {
   if (vistaIso.isEmpty) return true;
   return instanteComparableActividad(ts)
@@ -4375,7 +4386,12 @@ Future<int> actividadNoLeidas() async {
       }
     }
     final p = await SharedPreferences.getInstance();
-    final vista = p.getString('actividad_vista_ts') ?? '';
+    var quienBadge = 'anon';
+    try {
+      quienBadge = AuthService().username;
+    } catch (_) {}
+    final vista =
+        p.getString(claveActividadVista(quienBadge)) ?? '';
     final raw = await LocalDb.instance.getMeta('sync_estado_actividad');
     if (raw == null || raw.isEmpty) return 0;
     var n = 0;
