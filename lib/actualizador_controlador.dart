@@ -604,13 +604,21 @@ class ActualizadorControlador {
     return ofrecida;
   }
 
-  /// ¿El archivo del parche en reposo existe y mide lo
-  /// que el estado declara? (La huella se comprobó al
-  /// completarse la descarga; aquí basta tamaño +
-  /// presencia para decidir la vuelta a `parcheListo`.)
+  /// ¿El archivo del parche en reposo es EXACTAMENTE el
+  /// que el estado declara (tamaño + SHA-256)?
+  /// 1.50 (A4A-29, política anti-candado): al reanudar se
+  /// comprueba la HUELLA, no solo la presencia — con
+  /// tamaño solo, una copia local corrupta del mismo
+  /// tamaño pasaba por íntegra, la aplicación fallaba y
+  /// el descarte marcaba el SHA BUENO del servidor como
+  /// descartado, cerrando la vía ligera para siempre.
+  /// Con la huella: si no coincide, los llamadores
+  /// descartan la COPIA LOCAL y vuelven a `ofrecida`
+  /// para bajarla de nuevo, sin tocar el SHA.
   Future<bool> _parcheIntegro(
           AlmacenActualizacion almacen, EstadoDescarga estado) =>
-      _archivoIntegro(almacen.parcheCompleto, estado.parcheSizeBytes, null);
+      _archivoIntegro(almacen.parcheCompleto, estado.parcheSizeBytes,
+          estado.parcheSha256);
 
   /// Descarga o reanuda la release de la oferta vigente.
   /// Decide la vía (DELTA §2.2) salvo que la pantalla
