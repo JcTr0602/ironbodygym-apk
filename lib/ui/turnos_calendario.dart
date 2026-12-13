@@ -167,12 +167,22 @@ class _CalendarioTurnosScreenState extends State<CalendarioTurnosScreen> {
     if (mounted) setState(() => _cargando = false);
   }
 
+  // 1.50 (A9d-21): guarda SÍNCRONA de reentrada del
+  // guardado (la de _guardando es de pintado: llega con el
+  // setState, tras el primer await del llamador).
+  bool _guardandoSync = false;
+
   /// [previas]: copia profunda de las excepciones ANTES
   /// de la edición en curso (G-A-33): si el guardado
   /// falla, se restaura para que el calendario no pinte
   /// como guardada una excepción que nunca se guardó.
-  Future<void> _guardar(
+  /// Devuelve true SOLO si quedó guardado (1.50 A9d-21:
+  /// el diálogo se cierra tras guardar bien; con fallo
+  /// queda abierto y lo editado se puede reintentar).
+  Future<bool> _guardar(
       {Map<String, Map<String, String?>>? previas}) async {
+    if (_guardandoSync) return false;
+    _guardandoSync = true;
     setState(() => _guardando = true);
     try {
       final podadas = podarExcepciones(_excepciones);
@@ -192,6 +202,7 @@ class _CalendarioTurnosScreenState extends State<CalendarioTurnosScreen> {
                 : 'Excepciones guardadas',
             significado: SignificadoChip.exito);
       }
+      return true;
     } catch (e) {
       // G-A-33: el guardado falló → la edición NO quedó
       // guardada y el calendario no puede pintarla como
@@ -207,7 +218,9 @@ class _CalendarioTurnosScreenState extends State<CalendarioTurnosScreen> {
             'No se pudieron guardar las excepciones: ${mensajeErrorAmable(e)}',
             significado: SignificadoChip.error);
       }
+      return false;
     } finally {
+      _guardandoSync = false;
       if (mounted) setState(() => _guardando = false);
     }
   }
@@ -342,8 +355,16 @@ class _CalendarioTurnosScreenState extends State<CalendarioTurnosScreen> {
                         // nada se pinta como hecho antes de
                         // encolar, y _guardando bloquea la
                         // pantalla mientras tanto.
-                        await _guardar(previas: previas);
-                        if (ctx.mounted) Navigator.of(ctx).pop();
+                        // 1.50 (A9d-21): el diálogo se cierra
+                        // SOLO si se guardó; con fallo queda
+                        // abierto con lo editado para
+                        // reintentar (antes se cerraba igual
+                        // y la edición se perdía de vista).
+                        final guardadoOk =
+                            await _guardar(previas: previas);
+                        if (guardadoOk && ctx.mounted) {
+                          Navigator.of(ctx).pop();
+                        }
                       },
                 child: const Text('Guardar'),
               ),

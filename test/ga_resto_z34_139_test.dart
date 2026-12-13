@@ -307,6 +307,13 @@ void main() {
     await jornadaDrenar(tester, vueltas: 6);
     await jornadaEsperar(tester,
         find.textContaining('No se pudieron guardar'));
+    // 1.50 (A9d-21): con el guardado fallido el diálogo
+    // queda ABIERTO (lo editado se puede reintentar): se
+    // cierra a mano antes de reabrir el día.
+    expect(find.widgetWithText(FilledButton, 'Guardar'),
+        findsOneWidget);
+    await tester.tap(find.text('Cerrar'));
+    await jornadaDrenar(tester, vueltas: 4);
     // Reabrir el día: la excepción SIGUE ahí (restaurada),
     // así que el botón de borrarla vuelve a ofrecerse.
     await tester.tap(find.widgetWithText(InkWell, '${f.day}'));
