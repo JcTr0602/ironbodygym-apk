@@ -2483,7 +2483,15 @@ class _DialogoEditorAnuncioState extends State<_DialogoEditorAnuncio> {
               // publicará (el subtítulo lo dice), no porque
               // el valor sea otro.
               value: _enviarPush,
-              onChanged: _esEdicion && !_republicar
+              // 1.50 (A10-18·l): el interruptor SOLO marca la
+              // intención — el push sale únicamente con el
+              // guardado explícito («Guardar anuncio», que
+              // es la confirmación) y viaja dentro del
+              // snapshot de ese guardado. Mientras se envía
+              // (_guardando), el interruptor queda BLOQUEADO
+              // para que la intención no cambie a mitad del
+              // envío.
+              onChanged: _guardando || (_esEdicion && !_republicar)
                   ? null
                   : (v) => setState(() => _enviarPush = v),
             ),
