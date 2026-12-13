@@ -1268,119 +1268,11 @@ class _HubTurnosScreenState extends State<HubTurnosScreen> {
                   ),
                   const SizedBox(height: 12),
                 ],
-                // DES-TU-06 (aprobada por Jc 2026-11-21): la
-                // tarjeta «Hoy trabajan» SALE — decía por
-                // tercera vez quién trabaja hoy (ya lo dicen
-                // la línea de tiempo y las tarjetas de
-                // franja, que son las que llevan estado). La
-                // suplencia se sigue diciendo en su tarjeta
-                // de franja.
-                // G-A-34 (1.39): con error de carga, las
-                // franjas NO se pintan como dato («Sin
-                // asignar» sería mentira): la tarjeta de
-                // error con reintento de arriba es la única
-                // verdad de esta zona.
-                if (!_errorCarga) ...[
-                if (_hoy.weekday == 7)
-                  const Tarjeta(
-                    child: Text(
-                      'Domingo: el gym no abre. Abajo sigue el '
-                      'pendiente a entregar.',
-                      style: AppTexto.cuerpo,
-                    ),
-                  )
-                else ...[
-                  _filaFranja('manana', 'Mañana'),
-                  const SizedBox(height: 8),
-                  if (_hoy.weekday != 6) ...[
-                    _filaFranja('tarde', 'Tarde'),
-                    const SizedBox(height: 8),
-                  ],
-                ],
-                ],
-                // F9: suplencias de hoy (quién cubre a quién).
-                // P-GES-59: salen de la cobertura única, no
-                // de una pasada aparte sobre las aperturas.
-                Builder(builder: (_) {
-                  final suplen =
-                      _coberturaHoy?.suplencias ?? const [];
-                  if (suplen.isEmpty) return const SizedBox.shrink();
-                  return Padding(
-                    padding: const EdgeInsets.only(bottom: AppEspacio.sm),
-                    child: Tarjeta(
-                      child: Column(
-                        crossAxisAlignment:
-                            CrossAxisAlignment.start,
-                        children: [
-                          for (final a in suplen)
-                            Text(
-                              '🔁 ${a.nombre} cubre a ${a.cubreA}',
-                              style: AppTexto.cuerpo,
-                            ),
-                        ],
-                      ),
-                    ),
-                  );
-                }),
-                // G-A-34: la semana tampoco se pinta como
-                // dato («0/2») con la carga fallida.
-                if (!_errorCarga) _semanaFilas(),
-                // 1.28 (M3-B2): comprobar los cierres con el
-                // servidor A DEMANDA (el entrenador la pide y
-                // ve el resultado; antes solo corría sola en
-                // segundo plano y su efecto era invisible).
-                if (!_soyDueno) ...[
-                  const SizedBox(height: 8),
-                  // SL-11 (G12-6): la comprobación es
-                  // CONTINGENCIA, no contenido diario: va
-                  // PLEGADA (regla anti-regueros de Jc). El
-                  // título resume su estado y al desplegar
-                  // el «Comprobar» sigue accesible.
-                  // Plegado propio (Align heightFactor 0 +
-                  // ClipRect), no ExpansionTile: el contenido
-                  // queda en el árbol con alto pintado CERO y
-                  // sin recibir toques (contrato M3-B2/C2:
-                  // «Comprobar» vive en el hub), pero no
-                  // ocupa espacio permanente.
-                  _PlegableHub(
-                    titulo: '¿Un cierre no baja?',
-                    abierto: _ayudaCierreAbierta,
-                    alTocar: () => setState(() =>
-                        _ayudaCierreAbierta = !_ayudaCierreAbierta),
-                    hijo: Column(
-                                crossAxisAlignment:
-                                    CrossAxisAlignment.start,
-                                children: [
-                                  const Text(
-                                    'Compruébalo con el servidor. '
-                                    'Si el servidor no responde, '
-                                    'lo de este teléfono no '
-                                    'cambia.',
-                                    style: AppTexto.cuerpo,
-                                  ),
-                                  const SizedBox(height: 8),
-                                  OutlinedButton.icon(
-                                    icon: _comprobando
-                                        ? const SizedBox(
-                                            width: 16,
-                                            height: 16,
-                                            child:
-                                                CircularProgressIndicator(
-                                                    strokeWidth:
-                                                        2),
-                                          )
-                                        : const Icon(Icons
-                                            .cloud_sync_rounded),
-                                    label: const Text('Comprobar'),
-                                    onPressed: _comprobando
-                                        ? null
-                                        : _comprobarCierres,
-                                  ),
-                                ],
-                              ),
-                  ),
-                ],
-                const SizedBox(height: 8),
+                // 1.50 B8a-01: «Mi turno» sube AQUÍ, tras la
+                // línea de tiempo — Abrir/Cerrar turno es la
+                // primera/última acción del entrenador y
+                // vivía bajo suplencias, la semana y la
+                // comprobación de cierres.
                 // Mi turno (entrenador).
                 if (!_soyDueno) ...[
                   const SizedBox(height: 8),
@@ -1531,6 +1423,119 @@ class _HubTurnosScreenState extends State<HubTurnosScreen> {
                     ),
                   ),
                 ],
+                // DES-TU-06 (aprobada por Jc 2026-11-21): la
+                // tarjeta «Hoy trabajan» SALE — decía por
+                // tercera vez quién trabaja hoy (ya lo dicen
+                // la línea de tiempo y las tarjetas de
+                // franja, que son las que llevan estado). La
+                // suplencia se sigue diciendo en su tarjeta
+                // de franja.
+                // G-A-34 (1.39): con error de carga, las
+                // franjas NO se pintan como dato («Sin
+                // asignar» sería mentira): la tarjeta de
+                // error con reintento de arriba es la única
+                // verdad de esta zona.
+                if (!_errorCarga) ...[
+                if (_hoy.weekday == 7)
+                  const Tarjeta(
+                    child: Text(
+                      'Domingo: el gym no abre. Abajo sigue el '
+                      'pendiente a entregar.',
+                      style: AppTexto.cuerpo,
+                    ),
+                  )
+                else ...[
+                  _filaFranja('manana', 'Mañana'),
+                  const SizedBox(height: 8),
+                  if (_hoy.weekday != 6) ...[
+                    _filaFranja('tarde', 'Tarde'),
+                    const SizedBox(height: 8),
+                  ],
+                ],
+                ],
+                // F9: suplencias de hoy (quién cubre a quién).
+                // P-GES-59: salen de la cobertura única, no
+                // de una pasada aparte sobre las aperturas.
+                Builder(builder: (_) {
+                  final suplen =
+                      _coberturaHoy?.suplencias ?? const [];
+                  if (suplen.isEmpty) return const SizedBox.shrink();
+                  return Padding(
+                    padding: const EdgeInsets.only(bottom: AppEspacio.sm),
+                    child: Tarjeta(
+                      child: Column(
+                        crossAxisAlignment:
+                            CrossAxisAlignment.start,
+                        children: [
+                          for (final a in suplen)
+                            Text(
+                              '🔁 ${a.nombre} cubre a ${a.cubreA}',
+                              style: AppTexto.cuerpo,
+                            ),
+                        ],
+                      ),
+                    ),
+                  );
+                }),
+                // G-A-34: la semana tampoco se pinta como
+                // dato («0/2») con la carga fallida.
+                if (!_errorCarga) _semanaFilas(),
+                // 1.28 (M3-B2): comprobar los cierres con el
+                // servidor A DEMANDA (el entrenador la pide y
+                // ve el resultado; antes solo corría sola en
+                // segundo plano y su efecto era invisible).
+                if (!_soyDueno) ...[
+                  const SizedBox(height: 8),
+                  // SL-11 (G12-6): la comprobación es
+                  // CONTINGENCIA, no contenido diario: va
+                  // PLEGADA (regla anti-regueros de Jc). El
+                  // título resume su estado y al desplegar
+                  // el «Comprobar» sigue accesible.
+                  // Plegado propio (Align heightFactor 0 +
+                  // ClipRect), no ExpansionTile: el contenido
+                  // queda en el árbol con alto pintado CERO y
+                  // sin recibir toques (contrato M3-B2/C2:
+                  // «Comprobar» vive en el hub), pero no
+                  // ocupa espacio permanente.
+                  _PlegableHub(
+                    titulo: '¿Un cierre no baja?',
+                    abierto: _ayudaCierreAbierta,
+                    alTocar: () => setState(() =>
+                        _ayudaCierreAbierta = !_ayudaCierreAbierta),
+                    hijo: Column(
+                                crossAxisAlignment:
+                                    CrossAxisAlignment.start,
+                                children: [
+                                  const Text(
+                                    'Compruébalo con el servidor. '
+                                    'Si el servidor no responde, '
+                                    'lo de este teléfono no '
+                                    'cambia.',
+                                    style: AppTexto.cuerpo,
+                                  ),
+                                  const SizedBox(height: 8),
+                                  OutlinedButton.icon(
+                                    icon: _comprobando
+                                        ? const SizedBox(
+                                            width: 16,
+                                            height: 16,
+                                            child:
+                                                CircularProgressIndicator(
+                                                    strokeWidth:
+                                                        2),
+                                          )
+                                        : const Icon(Icons
+                                            .cloud_sync_rounded),
+                                    label: const Text('Comprobar'),
+                                    onPressed: _comprobando
+                                        ? null
+                                        : _comprobarCierres,
+                                  ),
+                                ],
+                              ),
+                  ),
+                ],
+                const SizedBox(height: 8),
                 const SizedBox(height: 12),
                 // DES-TU-05 (1.38, regla 4 de Jc): la sección
                 // «Pendiente a entregar» solo aparece si hay
