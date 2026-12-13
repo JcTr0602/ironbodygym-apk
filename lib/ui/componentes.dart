@@ -339,12 +339,15 @@ class TarjetaAccionesCliente extends StatelessWidget {
       ),
       title: Text(
         texto,
+        // 1.50 (B6b-04): el título lleva su ROL
+        // (subtitulo) — antes heredaba el tema sin decirlo.
         // 1.50 (B5b-06): el título de peligro es TEXTO —
         // rol errorTexto por brillo, no el rojo crudo
         // (que queda para el icono y su tinte).
         style: peligro
-            ? TextStyle(color: AppColores.errorTexto(context))
-            : null,
+            ? AppTexto.subtitulo
+                .copyWith(color: AppColores.errorTexto(context))
+            : AppTexto.subtitulo,
       ),
       trailing: chevron
           ? const Icon(Icons.chevron_right_rounded, size: 20)
