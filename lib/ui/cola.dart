@@ -5020,8 +5020,11 @@ class _ColaScreenState extends State<ColaScreen> {
       titulo = 'Sin verificar';
       subtitulo = _fotosSinVerificar
           ? 'Las fotos no se pudieron verificar en esta carga'
+          // 1.50 (B4c-01): el subtítulo ya no manda a «la
+          // tarjeta de fotos»: esa tarjeta es condicional
+          // (GD-07) y puede no estar en pantalla.
           : 'Alguna lectura de la cola falló en esta carga: '
-              'toca la tarjeta de fotos o desliza para reintentar';
+              'desliza para reintentar';
     } else {
       estadoSync = 'ok';
       colorEstado = AppColores.exito;
@@ -5044,6 +5047,24 @@ class _ColaScreenState extends State<ColaScreen> {
           titulo: 'No se pudo cargar la cola',
           detalle: 'No se pudo leer la cola guardada en este teléfono. Reintenta.',
           onReintentar: _cargar,
+        ),
+      );
+    }
+    // 1.50 (B4c-01): mientras la primera carga no se ha
+    // resuelto, la pantalla enseña el esqueleto — antes
+    // _primeraCargaResuelta se escribía pero nunca se leía
+    // y el primer frame ya proclamaba «Sin operaciones
+    // todavía» sin saber si las había (patrón de
+    // DetalleSyncScreen).
+    if (!_primeraCargaResuelta) {
+      return Scaffold(
+        appBar: appBarIron('Sincronización'),
+        body: const Padding(
+          padding: EdgeInsets.all(AppEspacio.lg),
+          child: SkeletonLista(
+            key: ValueKey('cola-skeleton-inicial'),
+            items: 5,
+          ),
         ),
       );
     }
