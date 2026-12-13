@@ -741,6 +741,20 @@ class _BandejaWhatsappScreenState extends State<BandejaWhatsappScreen>
 
   Future<void> _abrirWhatsapp(Map<String, dynamic> a,
       {bool enLote = false, bool directo = false}) async {
+    // A10-30·i (1.50): con una confirmación de envío
+    // PENDIENTE, el segundo toque se IGNORA hasta confirmar
+    // o cancelar — antes sobrescribía _confirmarAlVolver y
+    // la confirmación del primer envío se perdía (el aviso
+    // equivocado quedaba por marcar).
+    if (_confirmarAlVolver != null) {
+      if (mounted) {
+        mostrarSnack(context,
+            'Hay un envío anterior por confirmar. Confírmalo '
+            'o cancélalo antes de abrir otro.',
+            significado: SignificadoChip.alerta);
+      }
+      return;
+    }
     final waNum = normalizarTelefonoWaMe('${a['telefono'] ?? ''}');
     if (waNum.isEmpty) {
       if (mounted) {
