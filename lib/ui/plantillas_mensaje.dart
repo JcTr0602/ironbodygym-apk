@@ -512,6 +512,10 @@ class _DialogoConfirmarEnvioPlantillaState
   PrecioCobro? _precio;
   String? _errorPrecio;
   bool _calculando = true;
+  // A10-17·j: generación del recálculo de precio — una
+  // respuesta tardía de un periodo/método anterior no
+  // puede pisar el precio vigente.
+  int _genPrecio = 0;
 
   @override
   void initState() {
@@ -520,20 +524,23 @@ class _DialogoConfirmarEnvioPlantillaState
   }
 
   Future<void> _recalcular() async {
+    final gen = ++_genPrecio;
+    final periodo = _periodo;
+    final metodo = _metodo;
     setState(() {
       _calculando = true;
       _errorPrecio = null;
     });
     try {
       final precio = await precioCobroParaCliente(
-          cliente: widget.cliente, periodo: _periodo, metodo: _metodo);
-      if (!mounted) return;
+          cliente: widget.cliente, periodo: periodo, metodo: metodo);
+      if (!mounted || gen != _genPrecio) return;
       setState(() {
         _precio = precio;
         _calculando = false;
       });
     } catch (e) {
-      if (!mounted) return;
+      if (!mounted || gen != _genPrecio) return;
       setState(() {
         _precio = null;
         _errorPrecio = '$e';
