@@ -7,6 +7,7 @@ import 'package:path/path.dart' as p;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
+import 'package:ironbody_gym/anuncios_admin.dart';
 import 'package:ironbody_gym/localdb.dart';
 import 'package:ironbody_gym/permisos_entrenador.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -153,6 +154,33 @@ void main() {
       final f3 = p.cargar();
       expect(identical(f1, f3), isFalse);
       expect(await f3, isFalse);
+    });
+  });
+
+  group('A10-24·b — audiencia desconocida no se etiqueta «Todos»', () {
+    AnuncioAdmin conAudiencia(String a) => AnuncioAdmin(
+          id: 1,
+          titulo: 'T',
+          cuerpoMd: 'C',
+          audiencia: a,
+          clienteIds: const [],
+          descartable: true,
+          desde: null,
+          hasta: null,
+          activo: true,
+          creadoEn: null,
+          actualizadoEn: null,
+        );
+    test('las conocidas conservan su etiqueta', () {
+      expect(conAudiencia('todos').audienciaTexto,
+          'Todos (clientes e invitados)');
+      expect(conAudiencia('clientes').audienciaTexto, 'Solo clientes');
+      expect(conAudiencia('invitados').audienciaTexto, 'Solo invitados');
+    });
+    test('una audiencia no reconocida se dice sin especificar', () {
+      expect(conAudiencia('socios').audienciaTexto,
+          'Audiencia sin especificar');
+      expect(conAudiencia('').audienciaTexto, 'Audiencia sin especificar');
     });
   });
 

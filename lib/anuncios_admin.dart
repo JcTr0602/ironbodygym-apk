@@ -132,7 +132,12 @@ class AnuncioAdmin {
       'clientes' => 'Solo clientes',
       'invitados' => 'Solo invitados',
       'especificos' => 'Solo ${clienteIds.length} clientes',
-      _ => 'Todos (clientes e invitados)',
+      'todos' => 'Todos (clientes e invitados)',
+      // A10-24·b: una audiencia que no se reconoce NO se
+      // etiqueta como alcance total: afirmar «Todos» de
+      // algo desconocido dice lo contrario de lo que se
+      // sabe.
+      _ => 'Audiencia sin especificar',
     };
     // VER-6: el filtro por versión se lee en la misma
     // línea (sin filtro, la línea queda como siempre).
