@@ -299,6 +299,44 @@ typedef ResumenExportacionPreparada = ({
   String texto,
 });
 
+/// A10-22·o: nombre del directorio temporal de UNA
+/// exportación. Único por sello: dos exportaciones
+/// solapadas ya no escriben los mismos archivos de
+/// nombre fijo en la raíz temporal (se pisaban entre sí
+/// y el residuo con datos personales quedaba en una
+/// ruta previsible).
+String nombreDirExportacion(int selloMs) =>
+    'ironbody_export_$selloMs';
+
+/// A10-22·o: barre los directorios de exportaciones
+/// ANTERIORES y crea el de esta. El de la exportación en
+/// curso NO se borra al volver de compartir: la app
+/// receptora puede leer el URI de forma asíncrona y
+/// borrar justo tras Share.shareXFiles rompería el
+/// envío; queda barrido al preparar la SIGUIENTE
+/// exportación, así que el residuo es como mucho una
+/// exportación en un directorio no previsible. Si el
+/// dueño cancela en la confirmación (nada se compartió),
+/// el llamador sí borra el directorio al momento.
+Future<Directory> prepararDirExportacion(
+    Directory tmp, int selloMs) async {
+  final propio =
+      Directory('${tmp.path}/${nombreDirExportacion(selloMs)}');
+  try {
+    await for (final e in tmp.list()) {
+      if (e is Directory &&
+          e.path != propio.path &&
+          e.path.split('/').last.startsWith('ironbody_export_')) {
+        try {
+          await e.delete(recursive: true);
+        } catch (_) {}
+      }
+    }
+  } catch (_) {}
+  await propio.create(recursive: true);
+  return propio;
+}
+
 /// Genera y comparte los CSV del mes (clientes, pagos, ventas,
 /// suplementos y nómina; la nómina se omite si su cálculo falla).
 /// Devuelve true si se compartió, false si hubo error.
@@ -309,6 +347,7 @@ Future<bool> exportarExcel({
   Future<bool> Function(ResumenExportacionPreparada resumen)?
       confirmar,
 }) async {
+  Directory? dirExport;
   try {
     // Cliente protegido (2026-10-26, Protegido 2 H8): exportar es
     // solo del dueño, y ningún protegido viaja en los CSV.
@@ -373,7 +412,9 @@ Future<bool> exportarExcel({
     final csvVentas = csvs.ventas;
     final csvSuplementos = csvs.suplementos;
 
-    final dir = await getTemporaryDirectory();
+    final dir = dirExport = await prepararDirExportacion(
+        await getTemporaryDirectory(),
+        DateTime.now().millisecondsSinceEpoch);
     final f1 = File('${dir.path}/clientes_ironbody.csv');
     final f2 = File(
         '${dir.path}/pagos_${n.year}-${n.month.toString().padLeft(2, '0')}_ironbody.csv');
@@ -417,7 +458,15 @@ Future<bool> exportarExcel({
           incluyeNomina: f5 != null,
         ),
       );
-      if (!await confirmar(resumen)) return false;
+      if (!await confirmar(resumen)) {
+        // A10-22·o: cancelado antes de compartir — nada
+        // salió del teléfono, así que el directorio con
+        // los CSV se borra aquí mismo, sin residuo.
+        try {
+          await dirExport?.delete(recursive: true);
+        } catch (_) {}
+        return false;
+      }
     }
     // Yunque R5-M3-5: el texto anuncia solo las hojas que
     // de verdad van en el paquete; si la nómina falló, no
@@ -428,6 +477,11 @@ Future<bool> exportarExcel({
             '${f5 != null ? ' y nómina del mes' : ' (la nómina no se pudo generar)'}');
     return true;
   } catch (_) {
+    // A10-22·o: si algo falló antes de compartir, el
+    // directorio de esta exportación no queda de residuo.
+    try {
+      await dirExport?.delete(recursive: true);
+    } catch (_) {}
     return false;
   }
 }

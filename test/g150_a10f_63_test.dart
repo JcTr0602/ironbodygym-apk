@@ -9,6 +9,7 @@ import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 import 'package:ironbody_gym/localdb.dart';
 import 'package:ironbody_gym/ui/cola.dart';
+import 'package:ironbody_gym/ui/exportar_excel.dart';
 import 'package:ironbody_gym/ui/listas.dart';
 
 Future<Database> _dbFotos() async {
@@ -97,6 +98,32 @@ void main() {
       };
       expect(coincideBusquedaListas(c, '95010112345'), isTrue);
       expect(coincideBusquedaListas(c, 'perez juan'), isTrue);
+    });
+  });
+
+  group('A10-22·o — directorio de exportación único y barrido', () {
+    test('cada sello da un directorio distinto y el anterior se barre',
+        () async {
+      final tmp =
+          await Directory.systemTemp.createTemp('a10f_o22_');
+      addTearDown(() async {
+        try {
+          await tmp.delete(recursive: true);
+        } catch (_) {}
+      });
+      final d1 = await prepararDirExportacion(tmp, 111);
+      await File('${d1.path}/clientes_ironbody.csv')
+          .writeAsString('datos');
+      final d2 = await prepararDirExportacion(tmp, 222);
+      expect(d1.path, isNot(d2.path));
+      expect(await d2.exists(), isTrue);
+      expect(await d1.exists(), isFalse,
+          reason: 'la exportación anterior se barre al preparar la nueva');
+      // Un directorio ajeno no se toca.
+      final ajeno = Directory('${tmp.path}/otra_cosa');
+      await ajeno.create();
+      await prepararDirExportacion(tmp, 333);
+      expect(await ajeno.exists(), isTrue);
     });
   });
 }
