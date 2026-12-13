@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:uuid/uuid.dart';
 import '../../cliente_protegido.dart';
 import '../../localdb.dart';
+import '../../usuarios_apk.dart';
 import '../../negocio.dart';
 import '../../modelos/incidencia.dart';
 import '../../tiempo.dart';
@@ -110,15 +111,14 @@ class _EditarIncidenciaScreenState extends State<EditarIncidenciaScreen> {
     final lista = <Map<String, String>>[];
     var falloLectura = false;
     try {
-      final raw = await LocalDb.instance.getMeta('usuarios_apk');
-      if (raw != null && raw.isNotEmpty) {
-        for (final u in jsonDecode(raw) as List) {
-          final m = Map<String, dynamic>.from(u as Map);
-          final username = '${m['username'] ?? ''}'.toLowerCase();
-          final nombre = '${m['nombre'] ?? m['username'] ?? ''}'.trim();
-          if (username.isNotEmpty && nombre.isNotEmpty) {
-            lista.add({'username': username, 'nombre': nombre});
-          }
+      // A10-16·n: lectura compartida (leerUsuariosApk);
+      // el filtro de ESTA pantalla (username + nombre no
+      // vacíos) y su respaldo fijo no cambian.
+      for (final m in await leerUsuariosApk()) {
+        final username = '${m['username'] ?? ''}'.toLowerCase();
+        final nombre = '${m['nombre'] ?? m['username'] ?? ''}'.trim();
+        if (username.isNotEmpty && nombre.isNotEmpty) {
+          lista.add({'username': username, 'nombre': nombre});
         }
       }
     } catch (e) {

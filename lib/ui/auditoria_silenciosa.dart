@@ -5,6 +5,7 @@ import 'package:sqflite/sqflite.dart';
 
 import '../auth.dart';
 import '../localdb.dart';
+import '../usuarios_apk.dart';
 import '../sis_admin.dart';
 import '../negocio.dart';
 import '../tiempo.dart';
@@ -264,11 +265,13 @@ class _AuditoriaSilenciosaScreenState
 
   Future<void> _cargarNombres() async {
     try {
-      final raw = await LocalDb.instance.getMeta('usuarios_apk');
-      if (raw == null || raw.isEmpty) return;
+      // A10-16·n: lectura compartida (leerUsuariosApk);
+      // el filtro de ESTA pantalla (telegram_id + nombre
+      // no vacío) y su tolerancia muda no cambian.
+      final filas = await leerUsuariosApk();
+      if (filas.isEmpty) return;
       final mapa = <int, String>{};
-      for (final u in jsonDecode(raw) as List) {
-        final m = Map<String, dynamic>.from(u as Map);
+      for (final m in filas) {
         final tid = (m['telegram_id'] as num?)?.toInt() ??
             int.tryParse('${m['telegram_id'] ?? ''}');
         final nombre = '${m['nombre'] ?? ''}'.trim();

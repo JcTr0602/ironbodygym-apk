@@ -21,6 +21,7 @@ import '../localdb.dart';
 import '../negocio.dart' show fmtFecha, fmtMonto, sumarDiasIso;
 import '../tiempo.dart';
 import '../turnos_resolucion.dart';
+import '../usuarios_apk.dart';
 import 'app_bar.dart';
 import 'auditoria.dart'
     show descripcionOp, esOpMiaAuditoria, tiposOpSensibles;
@@ -121,24 +122,22 @@ class _AuditoriaPersonaScreenState extends State<AuditoriaPersonaScreen> {
   Future<void> _cargarPersonas() async {
     final personas = <PersonaApk>[];
     try {
-      final raw = await LocalDb.instance.getMeta('usuarios_apk');
-      if (raw != null && raw.isNotEmpty) {
-        for (final u in jsonDecode(raw) as List) {
-          final m = Map<String, dynamic>.from(u as Map);
-          final id = '${m['id'] ?? ''}';
-          if (id.isEmpty) continue;
-          final nom = (m['nombre'] as String?)?.trim();
-          personas.add(PersonaApk(
-            id: id,
-            telegramId:
-                (m['telegram_id'] as num?)?.toInt() ??
-                    int.tryParse('${m['telegram_id'] ?? ''}'),
-            nombre: (nom != null && nom.isNotEmpty)
-                ? nom
-                : (m['username'] as String? ?? 'Usuario'),
-            activo: m['activo'] != false,
-          ));
-        }
+      // A10-16·n: lectura compartida (leerUsuariosApk);
+      // el filtro de ESTA pantalla (id no vacío, nombre
+      // con respaldo a username, activo) no cambia.
+      for (final m in await leerUsuariosApk()) {
+        final id = '${m['id'] ?? ''}';
+        if (id.isEmpty) continue;
+        final nom = (m['nombre'] as String?)?.trim();
+        personas.add(PersonaApk(
+          id: id,
+          telegramId: (m['telegram_id'] as num?)?.toInt() ??
+              int.tryParse('${m['telegram_id'] ?? ''}'),
+          nombre: (nom != null && nom.isNotEmpty)
+              ? nom
+              : (m['username'] as String? ?? 'Usuario'),
+          activo: m['activo'] != false,
+        ));
       }
     } catch (e) {
       // Yunque de App 1.31 (C1-4): el fallo de leer la lista
