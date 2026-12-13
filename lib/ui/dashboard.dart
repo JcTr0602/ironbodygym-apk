@@ -61,7 +61,27 @@ import 'detalle_pendiente.dart';
   );
 }
 
-class DashboardScreen extends StatefulWidget {
+/// 1.50 A7b-20 (PURO): ordenación de las filas de «Hoy
+/// hay que…» por severidad, ESTABLE: dentro de la misma
+/// severidad manda el orden de inserción (el `sort` de
+/// Dart no es estable). Se aplica JUSTO antes de pintar,
+/// tras la última inserción, para honrar F2F-26 sobre
+/// TODAS las filas (antes el sort corría a mitad y las
+/// filas añadidas después —vencen hoy, por comprobar,
+/// diferencias, cumpleaños, stock bajo— quedaban fuera
+/// del orden prometido).
+List<(int, T)> ordenarFilasSeveridad<T>(List<(int, T)> filas) {
+  final decoradas = [
+    for (var i = 0; i < filas.length; i++) (filas[i].$1, i, filas[i].$2)
+  ];
+  decoradas.sort((a, b) {
+    final porSeveridad = a.$1.compareTo(b.$1);
+    return porSeveridad != 0 ? porSeveridad : a.$2.compareTo(b.$2);
+  });
+  return [for (final d in decoradas) (d.$1, d.$3)];
+}
+
+  class DashboardScreen extends StatefulWidget {
   const DashboardScreen({super.key});
 
   @override
@@ -1918,7 +1938,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
       _stockBajo.isNotEmpty ||
       _turnosOlvidados.isNotEmpty;
 
-  /// Dashboard 1.19 (H1 + Q1 Argón): bloque «Hoy hay que…» del
+/// Dashboard 1.19 (H1 + Q1 Argón): bloque «Hoy hay que…» del
   /// dueño. El pendiente a entregar va con su multimoneda CUP+USD
   /// y abre DetallePendienteScreen (NO Arqueo genérico); vencen
   /// hoy y cumpleaños hoy abren sus pantallas; el stock bajo, el
@@ -1969,7 +1989,6 @@ class _DashboardScreenState extends State<DashboardScreen> {
             trainerId: t['id'] as int, nombre: '${t['nombre']}')),
       )));
     }
-    filas.sort((a, b) => a.$1.compareTo(b.$1));
     if (_vencenHoy > 0) {
       filas.add((1, _filaUrgencia(
         icono: Icons.event_busy_rounded,
@@ -2021,16 +2040,19 @@ class _DashboardScreenState extends State<DashboardScreen> {
       // urgente hoy.» en una tarjeta entera).
       return const SizedBox.shrink();
     }
+    // 1.50 A7b-20: el sort va AQUÍ, tras la última
+    // inserción y justo antes de pintar.
+    final filasOrdenadas = ordenarFilasSeveridad(filas);
     return Tarjeta(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          for (var i = 0; i < filas.length; i++) ...[
+          for (var i = 0; i < filasOrdenadas.length; i++) ...[
             if (i > 0) const Divider(height: 12),
-            filas[i].$2,
+            filasOrdenadas[i].$2,
           ],
           if (_turnosOlvidados.isNotEmpty) ...[
-            if (filas.isNotEmpty) const Divider(height: 12),
+            if (filasOrdenadas.isNotEmpty) const Divider(height: 12),
             // F2F-26 (115-08): los turnos olvidados van como FILA
             // del bloque (icono y color de alerta), no como Chip
             // muerto entre filas tocables. Siguen sin destino:
