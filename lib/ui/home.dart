@@ -5974,11 +5974,26 @@ class _HomeScreenState extends State<HomeScreen>
     // una fila de «Por Decidir» con el mismo conteo y el
     // mismo destino. El conteo sigue alimentando Por
     // Decidir y la insignia de urgencias de la barra.
-    // 1.42 · PLANES-INICIO: la fila de planes pedidos —
-    // solo con foto verificada y al menos una pendiente
-    // (sin foto no se pinta: no se afirma un cero no
-    // leído, y el pase fallido se nombra en el banner de
-    // atención sin verificar).
+    // 1.50 (B1a-03): los planes pedidos y el cumpleaños
+    // salen de la tira segmentada a sus filas finas propias
+    // (_filasFinasAtencion): la tira queda solo para las
+    // urgencias de clientes. No se reabre la zonificación
+    // F3H-05 del bloque.
+    return filas;
+  }
+
+  /// 1.50 (B1a-03): las filas FINAS de atención — planes
+  /// pedidos y cumpleaños — fuera de la tira segmentada.
+  /// Mismos destinos y mismas condiciones de siempre:
+  /// planes solo con foto verificada y al menos una
+  /// pendiente; cumpleaños solo si hoy hay alguno (se
+  /// nombra, neutro: no cuenta como espera).
+  List<({IconData icono, String texto, int conteo, Color color, VoidCallback ir})>
+      _filasFinasAtencion() {
+    final filas = <({IconData icono, String texto, int conteo, Color color, VoidCallback ir})>[];
+    // 1.42 · PLANES-INICIO: solo con foto verificada y al
+    // menos una pendiente (sin foto no se pinta: no se
+    // afirma un cero no leído).
     if (hayPlanesPendientes(_planesPendientes)) {
       filas.add((icono: Icons.restaurant_menu_rounded,
           texto: 'Planes nutricionales pedidos',
@@ -5986,14 +6001,36 @@ class _HomeScreenState extends State<HomeScreen>
           color: AppColores.exito,
           ir: () => _ir(const PlanesPendientesScreen())));
     }
-    // 1.48 (F3H-05): el cumpleaños cierra la tira como
-    // segmento NEUTRO (se nombra, no cuenta como espera).
     if (_cumpleHoy > 0) {
       filas.add((icono: Icons.cake_rounded,
           texto: 'Cumpleaños', conteo: _cumpleHoy, color: AppColores.info,
           ir: () => _ir(const CumpleanosScreen())));
     }
     return filas;
+  }
+
+  /// 1.50 (B1a-03): una fila fina de atención (icono +
+  /// texto + conteo + chevron), la forma que reciben los
+  /// planes pedidos y el cumpleaños fuera de la tira.
+  Widget _filaFinaAtencion(
+      ({IconData icono, String texto, int conteo, Color color, VoidCallback ir}) f) {
+    return InkWell(
+      onTap: f.ir,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: AppEspacio.sm),
+        child: Row(
+          children: [
+            Icon(f.icono, size: 20, color: f.color),
+            const SizedBox(width: 8),
+            Expanded(child: Text(f.texto, style: AppTexto.cuerpo)),
+            ContadorBadge(numero: f.conteo),
+            const SizedBox(width: 4),
+            Icon(Icons.chevron_right_rounded,
+                size: 20, color: AppColores.textoSecundario(context)),
+          ],
+        ),
+      ),
+    );
   }
 
 
@@ -6137,12 +6174,15 @@ class _HomeScreenState extends State<HomeScreen>
   /// compatibilidad de la pieza.)
   Widget _tiraAlertas({bool esDueno = false}) {
     final filas = _datosFilasAtencion();
+    // 1.50 (B1a-03): las filas finas también viven en esta
+    // tarjeta («Atención hoy» del entrenador).
+    final finas = _filasFinasAtencion();
     final hayWhats = esDueno &&
         _bloquesHoy.contains('bandeja') &&
         _avisosPendientes > 0;
     final hayAvisoTurnos =
         esDueno && _turnosSinReporteVisibles.isNotEmpty;
-    if (filas.isEmpty && !hayWhats && !esDueno) {
+    if (filas.isEmpty && finas.isEmpty && !hayWhats && !esDueno) {
       return const SizedBox.shrink();
     }
     return Padding(
@@ -6151,7 +6191,7 @@ class _HomeScreenState extends State<HomeScreen>
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          if (filas.isNotEmpty || hayWhats)
+          if (filas.isNotEmpty || finas.isNotEmpty || hayWhats)
             Tarjeta(
               padding: EdgeInsets.zero,
               child: Column(
@@ -6168,6 +6208,20 @@ class _HomeScreenState extends State<HomeScreen>
                       padding: const EdgeInsets.symmetric(
                           horizontal: AppEspacio.lg),
                       child: _tiraSegmentadaAlertas(filas),
+                    ),
+                  // 1.50 (B1a-03): filas finas bajo la tira.
+                  if (finas.isNotEmpty)
+                    Padding(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: AppEspacio.lg),
+                      child: Column(
+                        children: [
+                          for (var i = 0; i < finas.length; i++) ...[
+                            if (i > 0) const Divider(height: 1),
+                            _filaFinaAtencion(finas[i]),
+                          ],
+                        ],
+                      ),
                     ),
                   if (hayWhats) ...[
                     if (filas.isNotEmpty) const Divider(height: 1),
@@ -6243,6 +6297,7 @@ class _HomeScreenState extends State<HomeScreen>
     if (_esDiaCeroDueno && _bloquesHoy.isNotEmpty) return true;
     if (!_bloquesHoy.contains('alertas')) return false;
     return _datosFilasAtencion().isNotEmpty ||
+        _filasFinasAtencion().isNotEmpty ||
         (_bloquesHoy.contains('bandeja') && _avisosPendientes > 0);
   }
 
@@ -6312,6 +6367,18 @@ class _HomeScreenState extends State<HomeScreen>
               Color color,
               VoidCallback ir
             })>[];
+    // 1.50 (B1a-03): las filas finas (planes y cumpleaños)
+    // también sostienen el bloque y se pintan bajo la tira.
+    final finas = muestraAlertas
+        ? _filasFinasAtencion()
+        : <
+            ({
+              IconData icono,
+              String texto,
+              int conteo,
+              Color color,
+              VoidCallback ir
+            })>[];
     final hayWhats = muestraAlertas &&
         _bloquesHoy.contains('bandeja') &&
         _avisosPendientes > 0;
@@ -6345,7 +6412,8 @@ class _HomeScreenState extends State<HomeScreen>
       },
     );
     final hayBuzon = _buzon.verificado && _buzon.hay;
-    final hayMano = _bandejaTiene || filas.isNotEmpty || hayWhats;
+    final hayMano =
+        _bandejaTiene || filas.isNotEmpty || finas.isNotEmpty || hayWhats;
     // 1.48 (F3H-05): el aviso de turnos sin reporte vive
     // DENTRO de «Te espera», así que también sostiene el
     // bloque por sí solo.
@@ -6499,6 +6567,16 @@ class _HomeScreenState extends State<HomeScreen>
                           const SizedBox(
                               height: AppEspacio.md),
                           _tiraSegmentadaAlertas(filas),
+                        ],
+                        // --- Filas finas (B1a-03): planes
+                        // pedidos y cumpleaños, fuera de la tira.
+                        if (finas.isNotEmpty) ...[
+                          const SizedBox(
+                              height: AppEspacio.md),
+                          for (var i = 0; i < finas.length; i++) ...[
+                            if (i > 0) const Divider(height: 1),
+                            _filaFinaAtencion(finas[i]),
+                          ],
                         ],
                         // --- WhatsApp cierra: es el canal
                         // con el que se actúa sobre lo que
