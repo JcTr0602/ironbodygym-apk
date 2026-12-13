@@ -156,6 +156,24 @@ void main() {
     });
   });
 
+  group('A10-23·n — MUERTA: el cliente ya se resuelve una vez al cargar',
+      () {
+    test('clientePorId solo se llama en _cargar, no por operación', () {
+      final fuente =
+          File('lib/ui/panel_resto_sistema.dart').readAsStringSync();
+      final llamadas = 'clientePorId('.allMatches(fuente).length;
+      // Una sola llamada real (en _cargar, F5-22) + la del
+      // import show.
+      expect(llamadas, 1,
+          reason: 'la resolución por-op ya no existe: _cargar '
+              'precarga _nombresClientes y _contextoOp solo lee el mapa');
+      expect(fuente.contains('_nombresClientes = nombres'), isTrue);
+      final contexto = fuente.substring(
+          fuente.indexOf('String _contextoOpSinCache'));
+      expect(contexto.contains('clientePorId'), isFalse);
+    });
+  });
+
   group('A10-23·e — reintento por grupo sin casts frágiles', () {
     test('reintentarFotoGrupoCola marca las no completadas del grupo',
         () async {
