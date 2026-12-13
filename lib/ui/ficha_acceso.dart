@@ -387,7 +387,13 @@ class _FichaAccesoScreenState extends State<FichaAccesoScreen> {
             : a['activo'] != true
                 ? 'Inactivo'
                 : 'Activo';
-    return Tarjeta(
+    // 1.50 (B2b-15): el botón de salida vive FUERA de la
+    // tarjeta de datos (u omitido el hueco si desdeFicha lo
+    // hace redundante en otra pieza); la tarjeta es solo datos.
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Tarjeta(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -433,10 +439,13 @@ class _FichaAccesoScreenState extends State<FichaAccesoScreen> {
                   : '${_fmtFecha(a['created_at'])} · por ${a['creado_por']}'),
           if (a['pin_cambiado_en'] != null)
             _dato('PIN cambiado', _fmtFecha(a['pin_cambiado_en'])),
-          _dato('PIN temporal sin cambiar',
-              a['debe_cambiar_pin'] == true ? 'Sí' : 'No'),
-          _dato('Cambio de PIN forzado',
-              a['forzar_cambio_pin'] == true ? 'Sí' : 'No'),
+          // 1.50 (B2b-15): cero filas en cero — los estados
+          // de PIN solo se pintan cuando son AFIRMATIVOS;
+          // un «No» permanente no informa de nada.
+          if (a['debe_cambiar_pin'] == true)
+            _dato('PIN temporal sin cambiar', 'Sí'),
+          if (a['forzar_cambio_pin'] == true)
+            _dato('Cambio de PIN forzado', 'Sí'),
           if (((a['intentos_fallidos'] as num?) ?? 0) > 0)
             _dato('Intentos fallidos',
                 '${a['intentos_fallidos']} · último: ${_fmtFecha(a['ultimo_intento_fallido_en'])}'),
@@ -450,20 +459,24 @@ class _FichaAccesoScreenState extends State<FichaAccesoScreen> {
           // vencimiento de la sesión NO viene (null):
           // se dice «vencimiento desconocido», no
           // «vence —».
-          _dato(
-              'Sesión abierta',
-              a['tiene_sesion'] != true
-                  ? 'No'
-                  : a['sesion_expira_en'] == null
-                      ? 'Sí (vencimiento desconocido)'
-                      : 'Sí · vence '
-                          '${_fmtFecha(a['sesion_expira_en'])}',
-              ultima: true),
+          // 1.50 (B2b-15): la sesión cerrada («No») tampoco
+          // ocupa fila permanente: solo la abierta se pinta.
+          if (a['tiene_sesion'] == true)
+            _dato(
+                'Sesión abierta',
+                a['sesion_expira_en'] == null
+                    ? 'Sí (vencimiento desconocido)'
+                    : 'Sí · vence '
+                        '${_fmtFecha(a['sesion_expira_en'])}',
+                ultima: true),
           // F3-25: fuera «Versión de sesión» (el token_version
           // crudo): jerga sin uso en la ficha — los cierres y
           // reseteos ya se ven en el historial de abajo.
-          const SizedBox(height: AppEspacio.sm),
-          OutlinedButton.icon(
+        ],
+      ),
+        ),
+        const SizedBox(height: AppEspacio.sm),
+        OutlinedButton.icon(
             icon: const Icon(Icons.person_rounded, size: 18),
             // 1.39 (Argón M2-13): el rótulo dice lo que
             // el botón HACE según el origen (ver
@@ -487,8 +500,7 @@ class _FichaAccesoScreenState extends State<FichaAccesoScreen> {
               }
             },
           ),
-        ],
-      ),
+      ],
     );
   }
 
