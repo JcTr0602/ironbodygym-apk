@@ -304,6 +304,18 @@ CargaPlanCliente interpretarObtenerPlanCliente(dynamic res) {
   );
 }
 
+/// A10-27·k (1.50, PURO): la decisión de salida frente a la
+/// IA del plan — se confirma SOLO cuando ya existe texto de
+/// IA generado y aún no guardado/aplicado (o su cierre quedó
+/// pendiente): perderlo sí es una pérdida. Si la IA solo
+/// está EN VUELO (petición sin resultado), la salida es
+/// libre: se abandona la petición y no hay diálogo.
+bool debeConfirmarSalidaPorIa({
+  required bool textoIaGeneradoSinAplicar,
+  required bool cierreIaPendiente,
+}) =>
+    textoIaGeneradoSinAplicar || cierreIaPendiente;
+
 class EditorPlanNutricional extends StatefulWidget {
   final PlanDestino destino;
   final String nombreCliente;
@@ -1263,9 +1275,26 @@ class _EditorPlanNutricionalState
     // guardar pide confirmación (antes se perdían en
     // silencio al volver).
     return PopScope(
-      canPop: !_hayCambios,
+      // A10-27·k: el cierre IA pendiente también retiene la
+      // salida (tras guardar, _hayCambios vuelve a false y el
+      // cierre generado se descartaba en silencio).
+      canPop: !_hayCambios && !_cierreIaPendiente,
       onPopInvokedWithResult: (didPop, _) async {
         if (didPop) return;
+        // A10-27·k: si la IA solo está en vuelo (guardando /
+        // leyendo el borrador) y no hay texto de IA generado
+        // sin aplicar ni cierre pendiente, se sale SIN
+        // diálogo: la petición se abandona, no se pierde
+        // trabajo generado.
+        final textoIaSinAplicar = _modoBorrador && _hayCambios;
+        if ((_guardando || _cargaEnVuelo) &&
+            !debeConfirmarSalidaPorIa(
+              textoIaGeneradoSinAplicar: textoIaSinAplicar,
+              cierreIaPendiente: _cierreIaPendiente,
+            )) {
+          if (context.mounted) Navigator.of(context).pop();
+          return;
+        }
         final salir = await DialogoApp.confirmar(
           context,
           titulo: 'Cambios sin guardar',
