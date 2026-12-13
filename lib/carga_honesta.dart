@@ -251,11 +251,19 @@ class CargadorFuente<T> {
   Future<bool> cargar(
     Future<T> Function() leer, {
     void Function()? alTerminar,
+    // 1.50 A7f-09: timeout OPCIONAL por fuente y generoso.
+    // Sin él, la lectura dura lo que dure (el contrato de
+    // siempre); con él, el vencimiento cae al `catch` como
+    // un error más de la fuente (estado `error` con su
+    // último dato bueno), nunca como un cuelgue mudo.
+    Duration? timeout,
   }) async {
     final gen = guardia.nueva();
     estado = estado.aCargando();
     try {
-      final valor = await leer();
+      final valor = await (timeout == null
+          ? leer()
+          : leer().timeout(timeout));
       if (!guardia.vigente(gen)) return false;
       estado = estado.aDatos(valor, _reloj());
       return true;

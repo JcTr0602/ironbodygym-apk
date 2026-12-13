@@ -77,6 +77,12 @@ Future<Map<String, int?>> convertidosDesdeServidorPaginado(
   return convertidos;
 }
 
+/// 1.50 A7f-09: tope global generoso de las lecturas
+/// paginadas de esta pantalla (60 s por fuente, vía el
+/// timeout opcional de CargadorFuente): una lectura local
+/// colgada ya no deja la fuente «cargando» para siempre.
+const kTimeoutLecturaReportesPlus = Duration(seconds: 60);
+
 class ReportesPlusScreen extends StatefulWidget {
   /// Inyectables en tests: servicio de listado y si el usuario es
   /// el dueño. Null = se resuelven de la sesión real.
@@ -257,7 +263,8 @@ class _ReportesPlusScreenState extends State<ReportesPlusScreen> {
     // banda de apoyos lo nombra con su reintento; la
     // bandeja no depende de ella.
     final fVencidos = _fVencidos.cargar(() async =>
-        vencidosRecientesPlus(await _svc.vencidos(), ahoraHabana()));
+        vencidosRecientesPlus(await _svc.vencidos(), ahoraHabana()),
+        timeout: kTimeoutLecturaReportesPlus);
     // (1.36 H-B4 136-1038) la lectura de ops va blindada:
     // si lanza, hay estado de error y la bandera baja
     // (antes un throw dejaba la pantalla cargando para
@@ -307,16 +314,18 @@ class _ReportesPlusScreenState extends State<ReportesPlusScreen> {
     // rechazados salen en paralelo conservando el orden
     // de concatenación de siempre).
     await Future.wait([
-      _fConvertidos.cargar(() =>
-          (widget.cargarConvertidos ?? _convertidosDesdeServidor)()),
-      _fPrecioBase.cargar(() =>
-          (widget.cargarPrecioBasePlus ?? _precioBaseDesdeAjustes)()),
+      _fConvertidos.cargar(
+          () => (widget.cargarConvertidos ?? _convertidosDesdeServidor)(),
+          timeout: kTimeoutLecturaReportesPlus),
+      _fPrecioBase.cargar(
+          () => (widget.cargarPrecioBasePlus ?? _precioBaseDesdeAjustes)(),
+          timeout: kTimeoutLecturaReportesPlus),
       _fDecididos.cargar(() async {
         final par = await Future.wait(
             [_svc.confirmados(), _svc.rechazados()]);
         return decididosDelDiaPlus(
             [...par[0], ...par[1]], ahoraHabana());
-      }),
+      }, timeout: kTimeoutLecturaReportesPlus),
     ]);
     final convertidos =
         _fConvertidos.estado.valor ?? _convertidos;
@@ -395,14 +404,16 @@ class _ReportesPlusScreenState extends State<ReportesPlusScreen> {
   Future<void> _reintentarApoyo(String fuente) async {
     switch (fuente) {
       case 'convertidos':
-        await _fConvertidos.cargar(() =>
-            (widget.cargarConvertidos ?? _convertidosDesdeServidor)());
+        await _fConvertidos.cargar(
+            () => (widget.cargarConvertidos ?? _convertidosDesdeServidor)(),
+            timeout: kTimeoutLecturaReportesPlus);
         if (mounted && _fConvertidos.estado.valor != null) {
           setState(() => _convertidos = _fConvertidos.estado.valor!);
         }
       case 'precioBase':
-        await _fPrecioBase.cargar(() => (widget.cargarPrecioBasePlus ??
-            _precioBaseDesdeAjustes)());
+        await _fPrecioBase.cargar(
+            () => (widget.cargarPrecioBasePlus ?? _precioBaseDesdeAjustes)(),
+            timeout: kTimeoutLecturaReportesPlus);
         if (mounted && _fPrecioBase.estado.fase == FaseCarga.datos) {
           setState(() => _precioBasePlus = _fPrecioBase.estado.valor);
         }
@@ -412,14 +423,16 @@ class _ReportesPlusScreenState extends State<ReportesPlusScreen> {
           final rech = await _svc.rechazados();
           return decididosDelDiaPlus(
               [...conf, ...rech], ahoraHabana());
-        });
+        }, timeout: kTimeoutLecturaReportesPlus);
         if (mounted && _fDecididos.estado.valor != null) {
           setState(
               () => _decididosHoyServidor = _fDecididos.estado.valor!);
         }
       case 'vencidos':
-        await _fVencidos.cargar(() async => vencidosRecientesPlus(
-            await _svc.vencidos(), ahoraHabana()));
+        await _fVencidos.cargar(
+            () async => vencidosRecientesPlus(
+                await _svc.vencidos(), ahoraHabana()),
+            timeout: kTimeoutLecturaReportesPlus);
         if (mounted && _fVencidos.estado.valor != null) {
           setState(() => _vencidos = _fVencidos.estado.valor!);
         }
