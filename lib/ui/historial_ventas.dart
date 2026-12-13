@@ -271,6 +271,15 @@ class HistorialVentasScreen extends StatefulWidget {
 
 class _HistorialVentasScreenState
     extends State<HistorialVentasScreen> {
+  // 1.50 A8e-25 (ADJ-150-11, PRIVACIDAD): la restricción
+  // «solo mías» se DERIVA DE LA SESIÓN, no del llamador —
+  // un entrenador que entre por una vía sin el parámetro
+  // (Actividad → «Ver ventas» abría la pantalla sin él) ve
+  // SOLO sus ventas; el dueño sigue viendo todo. El
+  // parámetro del llamador solo puede AÑADIR restricción.
+  bool get _soloMiasEfectivo =>
+      widget.soloMias || !AuthService().isOwner;
+
   List<Map<String, dynamic>> _ventas = [];
   Map<int, Map<String, dynamic>> _productos = {};
   // Rediseño 1.20 (D5): ventas con la anulación aún en cola
@@ -465,7 +474,7 @@ class _HistorialVentasScreenState
     // v1.2.1: el entrenador solo ve su propio historial.
     // Fix auditoría Gemini: fallar cerrado — si tid es null, lista vacía.
     final tid = AuthService().telegramId;
-    final ventas = widget.soloMias
+    final ventas = _soloMiasEfectivo
         ? (tid != null
             ? todas
                 // Cabo C5: «Mis ventas» = las que VENDÍ
@@ -514,7 +523,7 @@ class _HistorialVentasScreenState
     if (!mounted || gen != _genCarga) return;
     setState(() {
       _errorCarga = null;
-      _identidadNoResuelta = widget.soloMias && tid == null;
+      _identidadNoResuelta = _soloMiasEfectivo && tid == null;
       _ventas = ventas;
       _productos = mapa;
       _anuladasPendientes = anuladas;
@@ -634,7 +643,7 @@ class _HistorialVentasScreenState
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: appBarIron(
-        widget.soloMias ? 'Mis ventas' : 'Ventas de suplementos',
+        _soloMiasEfectivo ? 'Mis ventas' : 'Ventas de suplementos',
       ),
       body: Column(
         children: [
