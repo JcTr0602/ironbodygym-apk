@@ -1188,10 +1188,12 @@ class _TarjetaHistorialFichaState extends State<TarjetaHistorialFicha> {
                     Text('Historial', style: AppTexto.titulo),
               ),
               // T24 (1.20): estado de cuenta del cliente.
-              IconButton(
-                tooltip: 'Estado de cuenta',
+              // 1.50 (B2b-05): deja de ser un icono sin
+              // rótulo: botón con su nombre, «Estado».
+              TextButton.icon(
                 icon: const Icon(
-                    Icons.receipt_long_rounded, size: 22),
+                    Icons.receipt_long_rounded, size: 20),
+                label: const Text('Estado'),
                 onPressed: () => Navigator.push(
                   context,
                   RutaIron(
@@ -1264,6 +1266,29 @@ class _TarjetaHistorialFichaState extends State<TarjetaHistorialFicha> {
             const SizedBox(height: AppEspacio.xs),
             const Divider(height: 1),
           ],
+          // 1.50 (B2b-05): el acumulado de servicios se
+          // agrupa JUNTO AL TÍTULO, con las líneas de
+          // histórico — antes vivía tras el buscador y la
+          // tarjeta contaba las compras dos veces en dos
+          // sitios distintos de la misma pantalla.
+          if (widget.serviciosHist.isNotEmpty && filtro != 'pagos')
+            Builder(builder: (_) {
+              final r = _resumenServicios();
+              final partes = <String>[
+                if (r.dosis > 0) '${r.dosis} dosis',
+                if (r.pomos > 0) '${r.pomos} pomos de agua',
+                if (r.importe > 0)
+                  '${fmtMonto(r.importe)} CUP en compras',
+              ];
+              if (partes.isEmpty) return const SizedBox.shrink();
+              return Padding(
+                padding: const EdgeInsets.only(top: AppEspacio.xs),
+                child: Text(
+                  'Acumulado: ${partes.join(' · ')}',
+                  style: AppTexto.secundario,
+                ),
+              );
+            }),
           const SizedBox(height: AppEspacio.sm),
           Wrap(
             spacing: 8,
@@ -1278,6 +1303,11 @@ class _TarjetaHistorialFichaState extends State<TarjetaHistorialFicha> {
           // historial — por texto (concepto, método,
           // «transferencia», «por comprobar»…) o por
           // monto. No bloquea nada: es un filtro más.
+          // 1.50 (B2b-05): el buscador solo existe cuando
+          // hay algo que buscar: con 6 entradas o menos se
+          // ven todas de un vistazo y el campo es ruido
+          // permanente. Con búsqueda activa se conserva.
+          if (todas.length > 6 || buscando)
           TextField(
             controller: _busquedaCtrl,
             decoration: InputDecoration(
@@ -1303,26 +1333,6 @@ class _TarjetaHistorialFichaState extends State<TarjetaHistorialFicha> {
             ),
             onChanged: (v) => setState(() => _busqueda = v),
           ),
-          // v1.8.1 (idea de Jc): acumulado de servicios, solo
-          // cuando se ven ventas.
-          if (widget.serviciosHist.isNotEmpty && filtro != 'pagos')
-            Builder(builder: (_) {
-              final r = _resumenServicios();
-              final partes = <String>[
-                if (r.dosis > 0) '${r.dosis} dosis',
-                if (r.pomos > 0) '${r.pomos} pomos de agua',
-                if (r.importe > 0)
-                  '${fmtMonto(r.importe)} CUP en compras',
-              ];
-              if (partes.isEmpty) return const SizedBox.shrink();
-              return Padding(
-                padding: const EdgeInsets.only(top: AppEspacio.sm),
-                child: Text(
-                  'Acumulado: ${partes.join(' · ')}',
-                  style: AppTexto.secundario,
-                ),
-              );
-            }),
           const SizedBox(height: AppEspacio.sm),
           // 1.25 T56: el vacío es de la tarjeta entera (sin
           // fiados fijados y sin ningún mes).
