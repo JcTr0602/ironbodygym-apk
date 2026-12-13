@@ -57,6 +57,22 @@ const String kEstadoIaFallo = 'fallo';
 const String kEstadoIaDescartado = 'descartado';
 const String kEstadoIaAprobado = 'aprobado';
 
+/// 1.50 A6d-30: el GRUPO de la lista al que va una
+/// solicitud según su estado de IA. «Sin borrador todavía»
+/// es SOLO para sin borrador (null) o estado desconocido:
+/// fallo, descartado y aprobado tienen su propio grupo y
+/// no se esconden bajo «sin borrador» (antes caían ahí).
+String grupoPlanPorEstado(String? iaEstado) => switch (iaEstado) {
+      kEstadoIaListo => 'Borrador listo para revisar',
+      kEstadoIaPedido ||
+      kEstadoIaArmando =>
+        'Esperando a la IA',
+      kEstadoIaFallo => 'La IA no pudo armar el borrador',
+      kEstadoIaDescartado => 'Borrador descartado',
+      kEstadoIaAprobado => 'Plan ya aprobado',
+      _ => 'Sin borrador todavía',
+    };
+
 String estadoPlanEnPalabras(String? iaEstado) => switch (iaEstado) {
       null => 'Sin borrador todavía',
       kEstadoIaPedido => 'Esperando a la IA',
@@ -197,30 +213,25 @@ class _PlanesPendientesScreenState extends State<PlanesPendientesScreen> {
         _gruposMemoPlanes != null) {
       return _gruposMemoPlanes!;
     }
+    // 1.50 A6d-30: los grupos salen de grupoPlanPorEstado
+    // (fallo/descartado/aprobado fuera de «Sin borrador»).
+    const ordenGrupos = [
+      'Borrador listo para revisar',
+      'Esperando a la IA',
+      'La IA no pudo armar el borrador',
+      'Borrador descartado',
+      'Plan ya aprobado',
+      'Sin borrador todavía',
+    ];
     final grupos = <(String, List<SolicitudPlanPendiente>)>[
-      (
-        'Borrador listo para revisar',
-        [for (final s in _lista) if (s.iaEstado == kEstadoIaListo) s]
-      ),
-      (
-        'Esperando a la IA',
-        [
-          for (final s in _lista)
-            if (s.iaEstado == kEstadoIaPedido ||
-                s.iaEstado == kEstadoIaArmando)
-              s
-        ]
-      ),
-      (
-        'Sin borrador todavía',
-        [
-          for (final s in _lista)
-            if (s.iaEstado != kEstadoIaListo &&
-                s.iaEstado != kEstadoIaPedido &&
-                s.iaEstado != kEstadoIaArmando)
-              s
-        ]
-      ),
+      for (final titulo in ordenGrupos)
+        (
+          titulo,
+          [
+            for (final s in _lista)
+              if (grupoPlanPorEstado(s.iaEstado) == titulo) s
+          ]
+        ),
     ];
     _listaMemoGruposPlanes = _lista;
     _gruposMemoPlanes = grupos;
@@ -524,7 +535,9 @@ class _PlanesPendientesScreenState extends State<PlanesPendientesScreen> {
           false
         ),
       kEstadoIaAprobado => ('Plan hecho con IA y aprobado', false),
-      _ => ('Borrador de IA: $estado', false),
+      // 1.50 A6d-30: nunca el código crudo — las palabras
+      // de estadoPlanEnPalabras.
+      _ => (estadoPlanEnPalabras(estado), false),
     };
     return [
       const SizedBox(height: AppEspacio.xs),
