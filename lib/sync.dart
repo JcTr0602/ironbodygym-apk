@@ -1263,6 +1263,16 @@ bool esFalloQueDegradaChunk(Object e) =>
 /// FOTO-IMPL-2: acumulador de la medición solo-PATCH que
 /// _subirFotoTusCola rellena y subirFotoCola vuelca en el
 /// [ResultadoSubidaFoto].
+/// 1.50 (A1-17·c): tope anti-goteo del bucle TUS — número
+/// máximo de vueltas del while de chunks para un cuerpo de
+/// [bytesTotal] bytes: 3 vueltas por cada trozo mínimo de
+/// 32 KB más 20 de margen. Holgado para un enlace lento
+/// real (cada vuelta confirma al menos un trozo mínimo
+/// degradado) e imposible de girar para siempre ante un
+/// servidor que confirma avances de goteo.
+int topeVueltasTus(int bytesTotal) =>
+    3 * ((bytesTotal + 32767) ~/ 32768) + 20;
+
 class MedicionPatchTus {
   int bytesConfirmados = 0;
   int ms = 0;
@@ -14719,7 +14729,17 @@ class SyncEngine {
     // 1.48 (F1C-30): vueltas del bucle sin progreso real
     // (Upload-Offset de respuesta == offset enviado).
     var vueltasSinProgreso = 0;
+    // A1-17·c: contador anti-goteo de vueltas del bucle.
+    final topeVueltas = topeVueltasTus(bytes.length);
+    var vueltas = 0;
     while (offset < bytes.length) {
+      vueltas++;
+      if (vueltas > topeVueltas) {
+        AppLog.error('sync', 'tus_tope_vueltas',
+            d: 'vueltas=$vueltas tope=$topeVueltas '
+                'offset=$offset/${bytes.length}');
+        return false;
+      }
       // Argón (sync adaptativa, paso 3): preempción por cobro.
       // Antes de cada chunk de 128 KB, si entró trabajo
       // transaccional (un cobro), pausar: el offset ya quedó
