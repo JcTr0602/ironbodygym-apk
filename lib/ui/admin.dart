@@ -2640,11 +2640,16 @@ class _AdminScreenState extends State<AdminScreen> {
     // 1.25 T35: si entre lo plegado hay bloqueantes (sync),
     // el rótulo del pliegue lo dice y va en rojo: un «+N más»
     // neutro escondía el error que bloquea todo lo demás.
+    // A10-23·f: los ocultos se calculan sobre la lista
+    // REORDENADA que se muestra (bloqueantes primero), no
+    // con skip() sobre el orden original: un bloqueante ya
+    // visible contaba como oculto y disparaba la falsa
+    // alarma del rótulo en rojo.
+    final enVisibles = visibles.toSet();
     final ocultosBloqueantes = _atencionExpandida
         ? 0
         : pendientes
-            .skip(visibles.length)
-            .where((p) => p.gravedad == 0)
+            .where((p) => !enVisibles.contains(p) && p.gravedad == 0)
             .length;
     final oscuro = Theme.of(context).brightness == Brightness.dark;
     return Column(
