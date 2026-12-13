@@ -3991,31 +3991,44 @@ class _ActividadScreenState extends State<ActividadScreen>
                               // ACT-IMPL-5: el vacío del entrenador es
                               // una buena noticia con su nombre.
                               ? (_sinFeed
-                                  ? EstadoVacio(
+                                  // 1.50 (B4d-07): «Todo al día»
+                                  // ya no ofrece «Sincronizar»:
+                                  // sin nada pendiente era una
+                                  // acción muerta.
+                                  ? const EstadoVacio(
                                       icono: Icons.check_circle_outline_rounded,
                                       titulo: 'Todo al día',
                                       subtitulo: 'No tienes registros '
                                           'pendientes de subir.',
-                                      textoAccion: 'Sincronizar',
-                                      onAccion: _sincronizar,
                                     )
-                                  : EstadoVacio(
-                                      icono: Icons.history_rounded,
-                                      titulo: 'Sin actividad reciente',
-                                      // 136-993/1004: la caché ilegible
-                                      // se DICE y el vacío ofrece la
-                                      // acción de sincronizar.
-                                      subtitulo: _cacheIlegible
-                                          ? 'La copia local de la actividad '
-                                              'no se pudo leer. Sincroniza '
-                                              'para reconstruirla.'
-                                          : 'Sincroniza para actualizar.',
-                                      textoAccion: 'Sincronizar',
-                                      // 1.39 (G11-12): el botón SINCRONIZA
-                                      // de verdad (antes solo releía lo
-                                      // local pese a su nombre).
-                                      onAccion: _sincronizar,
-                                    ))
+                                  // 1.50 (B4d-07): la caché
+                                  // ilegible tiene su PROPIA
+                                  // rama — el título ya no dice
+                                  // «Sin actividad» mientras el
+                                  // subtítulo lo contradice.
+                                  : _cacheIlegible
+                                      ? EstadoVacio(
+                                          icono: Icons.warning_amber_rounded,
+                                          titulo:
+                                              'No se pudo leer la actividad guardada',
+                                          subtitulo: 'La copia local de '
+                                              'la actividad no se pudo '
+                                              'leer. Sincroniza para '
+                                              'reconstruirla.',
+                                          textoAccion: 'Sincronizar',
+                                          onAccion: _sincronizar,
+                                        )
+                                      : EstadoVacio(
+                                          icono: Icons.history_rounded,
+                                          titulo: 'Sin actividad reciente',
+                                          subtitulo:
+                                              'Sincroniza para actualizar.',
+                                          textoAccion: 'Sincronizar',
+                                          // 1.39 (G11-12): el botón SINCRONIZA
+                                          // de verdad (antes solo releía lo
+                                          // local pese a su nombre).
+                                          onAccion: _sincronizar,
+                                        ))
                               // 1.50 (B4d-06): el vacío NOMBRA
                               // la causa — si hay búsqueda, la
                               // cita y su acción es borrarla;
