@@ -398,7 +398,16 @@ class _HorarioGymState extends State<HorarioGym> {
   Future<void> _escribirCache(List<DiaHorario> dias) =>
       _escribirCacheHorarioGym(dias);
 
+  // 1.50 (A9d-17): generación de carga — un guardado
+  // COMPLETADO invalida la carga en vuelo: su foto del
+  // servidor es anterior al guardado y no puede pisar ni
+  // la pantalla ni la caché (residuo de P-GES-61: con el
+  // guardado hecho, _hayCambios ya es false y la guarda
+  // de ediciones no frenaba la foto vieja).
+  int _genCarga = 0;
+
   Future<void> _cargar() async {
+    final gen = ++_genCarga;
     setState(() => _cargando = true);
     // P-GES-61: la pantalla carga por el CARGADOR ÚNICO
     // (cargarHorarioGymUnico): la caché pinta en cuanto está
@@ -406,7 +415,7 @@ class _HorarioGymState extends State<HorarioGym> {
     // por separado para juzgar el refresco.
     final r = await cargarHorarioGymUnico(
       alTenerCache: (diasCache) {
-        if (!mounted || _hayCambios) return;
+        if (!mounted || gen != _genCarga || _hayCambios) return;
         setState(() {
           _dias = diasCache;
           _firmaCargada = _firmaActual;
@@ -414,7 +423,9 @@ class _HorarioGymState extends State<HorarioGym> {
         });
       },
     );
-    if (!mounted) return;
+    // 1.50 (A9d-17): si un guardado se completó durante el
+    // vuelo, esta foto ya nació vieja: se descarta entera.
+    if (!mounted || gen != _genCarga) return;
     final delServidor = r.diasServidor;
     if (delServidor != null) {
       final firmaServidor =
@@ -641,6 +652,9 @@ class _HorarioGymState extends State<HorarioGym> {
       return;
     }
     _firmaCargada = _firmaActual;
+    // 1.50 (A9d-17): el guardado completado invalida toda
+    // carga aún en vuelo (su foto es anterior a este dato).
+    _genCarga++;
     // 1.25 T30: el horario recién guardado mueve las
     // franjas de turno al instante en este teléfono.
     aplicarHorarioAFranjas(_dias);
