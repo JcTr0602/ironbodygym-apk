@@ -1039,6 +1039,40 @@ Future<List<String>> detallesDeOp(Map<String, dynamic> op) async {
     // G08-6: por su nombre del espejo (o sin la fila).
     final n = await nombreSuplemento(payload['suplemento_id']);
     if (n != null) detalles.add('Suplemento: $n');
+  } else if (tipo == 'liquidar_caja' ||
+      tipo == 'venta_servicio' ||
+      tipo == 'saldar_fiado_suplemento' ||
+      tipo == 'cobrar_reserva' ||
+      tipo == 'pago_mensualidad') {
+    // A10-21·e: estas ops de DINERO no tenían rama y el
+    // detalle salía VACÍO — se descartaba dinero sin ver
+    // quién ni cuánto. Rama común: quién (cliente o nombre
+    // del payload), cuánto (monto/total/neto) y método.
+    if (tipo == 'venta_servicio' &&
+        (payload['servicio_nombre'] ?? payload['nombre']) != null) {
+      detalles
+          .add('Servicio: ${payload['servicio_nombre'] ?? payload['nombre']}');
+    }
+    final n = await nombreCliente(payload['cliente_id']);
+    if (n != null) {
+      detalles.add('Cliente: $n');
+    } else if (payload['comprador_nombre'] != null) {
+      detalles.add('Comprador: ${payload['comprador_nombre']}');
+    } else if (tipo != 'venta_servicio' && payload['nombre'] != null) {
+      detalles.add('Cliente: ${payload['nombre']}');
+    }
+    final monto =
+        payload['monto'] ?? payload['total'] ?? payload['neto'];
+    if (monto != null) {
+      detalles.add('Monto: ${fmtMonto(monto)} CUP');
+    }
+    if (payload['metodo'] != null) {
+      final m = payload['metodo'] == 'efectivo' ? 'Efectivo' : 'Transferencia';
+      detalles.add('Método: $m');
+    }
+    if (payload['fecha'] != null) {
+      detalles.add('Fecha: ${fmtFecha('${payload['fecha']}')}');
+    }
   }
   return detalles;
 }
