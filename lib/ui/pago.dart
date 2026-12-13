@@ -645,6 +645,28 @@ class _PagoScreenState extends State<PagoScreen> {
     return _totalesHoyCache = (total, efectivo, transfer);
   }
 
+  // 1.50 B3-02: el resumen del día desglosa por ESTADO de
+  // subida — las filas ya decían «por subir/error», pero el
+  // total mezclaba lo sincronizado con lo que aún no subió
+  // y el entrenador entregaba contra una cifra que el
+  // servidor aún no tenía. Solo cobros visibles (los
+  // protegidos no enseñan su estado en esta pantalla).
+  double get _porSubirHoy {
+    var t = 0.0;
+    for (final c in _cobros) {
+      if (c.esLocal && c.estadoOp != 'error') t += c.monto;
+    }
+    return t;
+  }
+
+  double get _conErrorHoy {
+    var t = 0.0;
+    for (final c in _cobros) {
+      if (c.esLocal && c.estadoOp == 'error') t += c.monto;
+    }
+    return t;
+  }
+
   double get _totalHoy =>
       _totalesHoy.$1 + _protegidoEfectivoHoy + _protegidoTransferHoy;
   double get _efectivoHoy => _totalesHoy.$2 + _protegidoEfectivoHoy;
@@ -1074,6 +1096,24 @@ class _PagoScreenState extends State<PagoScreen> {
                 ),
               ],
             ),
+            // 1.50 B3-02: la línea de estado de subida, solo
+            // si hay algo que decir (en cero no aparece).
+            if (_porSubirHoy > 0 || _conErrorHoy > 0) ...[
+              const SizedBox(height: AppEspacio.sm),
+              Text(
+                [
+                  if (_porSubirHoy > 0)
+                    'Por subir: ${fmtMonto(_porSubirHoy)} CUP',
+                  if (_conErrorHoy > 0)
+                    'Con error al subir: ${fmtMonto(_conErrorHoy)} CUP',
+                ].join(' · '),
+                style: AppTexto.metadato.copyWith(
+                    color: _conErrorHoy > 0
+                        ? AppColores.errorTexto(context)
+                        : cs.onSurfaceVariant),
+                textAlign: TextAlign.center,
+              ),
+            ],
           ],
         ),
       ),
