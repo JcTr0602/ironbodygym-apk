@@ -182,6 +182,16 @@ int pestanaDestinoVacioListas(List<int> conteos, int actual) {
   return -1;
 }
 
+
+/// 1.50 (B4a-10): el nombre corto del orden vigente de
+/// Listas — el orden se VE junto a su icono, no vive solo
+/// dentro del menú. PURO.
+String etiquetaOrdenListas(String orden) => switch (orden) {
+      'vencimiento' => 'Vencimiento',
+      'dias' => 'Días restantes',
+      _ => 'Nombre',
+    };
+
 class VistaLista {
   final String nombre;
   final int pestana;
@@ -837,9 +847,18 @@ class _ListasScreenState extends State<ListasScreen>
             ActionChip(
               materialTapTargetSize: MaterialTapTargetSize.padded,
               avatar: const Icon(Icons.bookmark_add_rounded, size: 18),
-              label: const Text('Guardar vista'),
+              // 1.50 (B4a-10): al cupo, el botón ya no
+              // muere en silencio (136-255 lo apagaba sin
+              // decir por qué): la etiqueta dice «6/6» y
+              // el toque explica cómo liberar hueco.
+              label: Text(_vistas.length >= kMaxVistasListas
+                  ? 'Guardar vista · ${_vistas.length}/$kMaxVistasListas'
+                  : 'Guardar vista'),
               onPressed: _vistas.length >= kMaxVistasListas
-                  ? null
+                  ? () => mostrarSnack(context,
+                      'Ya hay $kMaxVistasListas vistas guardadas: '
+                      'quita una (su ✕) para guardar otra.',
+                      significado: SignificadoChip.alerta)
                   : _guardarVistaActual,
             ),
           ],
@@ -1613,7 +1632,17 @@ class _ListasScreenState extends State<ListasScreen>
                 PopupMenuButton<String>(
                   popUpAnimationStyle: estiloAparicionMenuDe(context),
                   tooltip: 'Ordenar la lista',
-                  icon: const Icon(Icons.sort_rounded),
+                  // 1.50 (B4a-10): el orden vigente se lee
+                  // junto al icono, sin abrir el menú.
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Icon(Icons.sort_rounded),
+                      const SizedBox(width: 4),
+                      Text(etiquetaOrdenListas(_orden),
+                          style: AppTexto.secundario),
+                    ],
+                  ),
                   onSelected: (v) => setState(() {
                     // F1-24: la elección manual manda
                     // sobre el defecto por pestaña.

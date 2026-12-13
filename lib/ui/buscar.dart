@@ -133,6 +133,17 @@ String conteoHojaBuscar(bool busco, int n) => busco ? '$n' : '…';
   return (nombre: q, telefono: null);
 }
 
+
+/// 1.50 (B4a-10): el nombre corto del orden vigente de
+/// Buscar — se pinta junto al menú «más» para que el
+/// orden no viva solo dentro del menú. PURO.
+String etiquetaOrdenBuscar(String orden) => switch (orden) {
+      'venceAntes' => 'Vence antes',
+      'vencidosPrimero' => 'Vencidos primero',
+      'recientes' => 'Recientes',
+      _ => 'Nombre',
+    };
+
 class BuscarScreen extends StatefulWidget {
   /// 1.32 «Mostrador Táctico»: embebida = vista «Directorio»
   /// del Pilar 2 (sin su AppBar) y [filtroInicial] = el filtro
@@ -1356,6 +1367,10 @@ class _BuscarScreenState extends State<BuscarScreen>
                 // opciones, con su marca), la vista
                 // compacta/normal y seleccionar varios.
                 // Todo se conserva; cambia dónde vive.
+                // 1.50 (B4a-10): el orden vigente se lee
+                // junto al menú, no solo dentro de él.
+                Text(etiquetaOrdenBuscar(_orden),
+                    style: AppTexto.secundario),
                 PopupMenuButton<String>(
                   popUpAnimationStyle: estiloAparicionMenuDe(context),
                   tooltip: 'Más acciones',
