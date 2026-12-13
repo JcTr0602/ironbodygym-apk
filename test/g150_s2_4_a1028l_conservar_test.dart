@@ -11,7 +11,7 @@ void main() {
     expect(src.contains('if (reportes != null) _reportes = reportes;'), isTrue);
     expect(src.contains('if (historial != null) _historial = historial;'),
         isTrue);
-    expect(src.contains('_marcarReportesVistos(ids);'), isTrue);
+    expect(src.contains('_marcarReportesVistos(_idsReportesPendientes);'), isTrue);
     expect(src.contains('marcar_vistos_no_persistio'), isTrue);
     expect(src.contains('_perfiles = perfiles ?? const [];'), isFalse);
   });

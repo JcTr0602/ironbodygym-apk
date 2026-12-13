@@ -245,7 +245,7 @@ class _ComunidadPanelScreenState extends State<ComunidadPanelScreen> {
       // rota no se toca la marca (antes un ids null marcaba
       // maxId 0 y «desveía» lo ya visto).
       if (json['ok'] == true && ids != null) {
-        _marcarReportesVistos(ids);
+        _marcarReportesVistos(_idsReportesPendientes);
       }
     } catch (_) {
       if (mounted) {
