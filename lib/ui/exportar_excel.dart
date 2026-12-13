@@ -412,6 +412,40 @@ Future<bool> exportarExcel({
     final csvVentas = csvs.ventas;
     final csvSuplementos = csvs.suplementos;
 
+    // A10-23·o: la nómina también nace como TEXTO en
+    // memoria — ningún archivo se escribe todavía.
+    final csvNomina = await _csvNomina(pref);
+    final numHojas = 4 + (csvNomina != null ? 1 : 0);
+
+    // P-GES-30: confirmación previa con el resumen de lo
+    // PREPARADO (los protegidos excluidos van contados).
+    // A10-23·o: la confirmación corre ANTES de escribir
+    // ningún archivo: cancelar no deja residuo temporal
+    // con datos personales y de dinero (antes los CSV ya
+    // estaban escritos en disco al confirmar).
+    if (confirmar != null) {
+      int filasDe(String csv) =>
+          '\n'.allMatches(csv).length;
+      final totalFilas = filasDe(csvClientes) +
+          filasDe(csvPagos) +
+          filasDe(csvVentas) +
+          filasDe(csvSuplementos);
+      final resumen = (
+        hojas: numHojas,
+        filas: totalFilas,
+        excluidos: protegidos.length,
+        incluyeNomina: csvNomina != null,
+        texto: resumenExportacion(
+          hojas: numHojas,
+          filas: totalFilas,
+          excluidos: protegidos.length,
+          incluyeNomina: csvNomina != null,
+        ),
+      );
+      if (!await confirmar(resumen)) return false;
+    }
+
+    // Confirmado (o sin confirmación): AHORA se escribe.
     final dir = dirExport = await prepararDirExportacion(
         await getTemporaryDirectory(),
         DateTime.now().millisecondsSinceEpoch);
@@ -421,13 +455,16 @@ Future<bool> exportarExcel({
     final f3 = File(
         '${dir.path}/ventas_${n.year}-${n.month.toString().padLeft(2, '0')}_ironbody.csv');
     final f4 = File('${dir.path}/suplementos_ironbody.csv');
-
-    final f5 = await _generarCsvNomina(pref, dir, n);
+    final f5 = csvNomina == null
+        ? null
+        : File(
+            '${dir.path}/nomina_${n.year}-${n.month.toString().padLeft(2, '0')}_ironbody.csv');
 
     await f1.writeAsString(csvClientes);
     await f2.writeAsString(csvPagos);
     await f3.writeAsString(csvVentas);
     await f4.writeAsString(csvSuplementos);
+    if (f5 != null) await f5.writeAsString(csvNomina!);
     final archivos = [
       XFile(f1.path),
       XFile(f2.path),
@@ -435,39 +472,6 @@ Future<bool> exportarExcel({
       XFile(f4.path),
       if (f5 != null) XFile(f5.path),
     ];
-    // P-GES-30: confirmación previa con el resumen de lo
-    // PREPARADO (los protegidos excluidos van contados).
-    if (confirmar != null) {
-      int filasDe(String csv) =>
-          '\n'.allMatches(csv).length;
-      final resumen = (
-        hojas: archivos.length,
-        filas: filasDe(csvClientes) +
-            filasDe(csvPagos) +
-            filasDe(csvVentas) +
-            filasDe(csvSuplementos),
-        excluidos: protegidos.length,
-        incluyeNomina: f5 != null,
-        texto: resumenExportacion(
-          hojas: archivos.length,
-          filas: filasDe(csvClientes) +
-              filasDe(csvPagos) +
-              filasDe(csvVentas) +
-              filasDe(csvSuplementos),
-          excluidos: protegidos.length,
-          incluyeNomina: f5 != null,
-        ),
-      );
-      if (!await confirmar(resumen)) {
-        // A10-22·o: cancelado antes de compartir — nada
-        // salió del teléfono, así que el directorio con
-        // los CSV se borra aquí mismo, sin residuo.
-        try {
-          await dirExport?.delete(recursive: true);
-        } catch (_) {}
-        return false;
-      }
-    }
     // Yunque R5-M3-5: el texto anuncia solo las hojas que
     // de verdad van en el paquete; si la nómina falló, no
     // se promete en el mensaje ni se pretende que va.
@@ -491,9 +495,9 @@ Future<bool> exportarExcel({
 /// composición que la pantalla de Nómina; si algo falla,
 /// devuelve null y las demás hojas se comparten igual —
 /// la nómina se omite en vez de tumbar todo el export.
-Future<File?> _generarCsvNomina(
-    String pref, Directory dir, DateTime n) async {
-  File? f5;
+/// A10-23·o: devuelve el TEXTO del CSV, sin escribir
+/// ningún archivo: la escritura espera a la confirmación.
+Future<String?> _csvNomina(String pref) async {
   try {
       final tarifa =
           await PerfilService.instance.getPagoEntrenador();
@@ -629,17 +633,13 @@ Future<File?> _generarCsvNomina(
           }
         }
       }
-      final csvNomina = csvDeExportacion(
+      return csvDeExportacion(
         ['entrenador', 'clientes_base', 'bruto', 'comisiones',
           'bonos', 'devengado', 'adelantos', 'deuda_entrante',
           'neto', 'a_pagar', 'liquidada'],
         filasNomina,
       );
-      f5 = File(
-          '${dir.path}/nomina_${n.year}-${n.month.toString().padLeft(2, '0')}_ironbody.csv');
-      await f5.writeAsString(csvNomina);
   } catch (_) {
     return null;
   }
-  return f5;
 }
