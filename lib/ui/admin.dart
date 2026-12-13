@@ -1657,6 +1657,15 @@ class _AdminScreenState extends State<AdminScreen> {
     _operacionEnCurso = true;
     try {
       await _guardarBancariosImpl();
+    } catch (e) {
+      // A10-20·f: captura + aviso — lo no persistido no se
+      // da por guardado.
+      AppLog.error('admin', 'guardar_bancarios_fallo', d: '$e');
+      if (mounted) {
+        mostrarSnack(context,
+            'No se pudieron guardar los datos bancarios. Inténtalo de nuevo.',
+            significado: SignificadoChip.error);
+      }
     } finally {
       _operacionEnCurso = false;
     }
@@ -1962,6 +1971,14 @@ class _AdminScreenState extends State<AdminScreen> {
     _operacionEnCurso = true;
     try {
       await _guardarTiposImpl();
+    } catch (e) {
+      // A10-20·f: captura + aviso, como en bancarios.
+      AppLog.error('admin', 'guardar_tipos_fallo', d: '$e');
+      if (mounted) {
+        mostrarSnack(context,
+            'No se pudieron guardar los tipos de pago. Inténtalo de nuevo.',
+            significado: SignificadoChip.error);
+      }
     } finally {
       _operacionEnCurso = false;
     }
@@ -2038,7 +2055,19 @@ class _AdminScreenState extends State<AdminScreen> {
           _DialogoPagoEntrenador(inicial: _pagoEntrenador),
     );
     if (sel != null) {
-      await PerfilService.instance.setPagoEntrenador(sel);
+      // A10-20·f: la persistencia va capturada — sin ella,
+      // el «Pago actualizado» no se anuncia.
+      try {
+        await PerfilService.instance.setPagoEntrenador(sel);
+      } catch (e) {
+        AppLog.error('admin', 'pago_entrenador_fallo', d: '$e');
+        if (mounted) {
+          mostrarSnack(context,
+              'No se pudo guardar el pago por cliente. Inténtalo de nuevo.',
+              significado: SignificadoChip.error);
+        }
+        return;
+      }
       // Argón Acceso #9: sin push, el cambio quedaba retenido
       // en la cola hasta el próximo evento de sync.
       // ARG136-08: por la vía que consume el error a propósito.
