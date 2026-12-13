@@ -114,6 +114,10 @@ class _ServiciosHistorialCuerpoState
   }
 
   List<Map<String, dynamic>> _entradas = [];
+  // 1.50 A8c-23: token de generación de la carga — dos
+  // cargas solapadas pueden terminar desordenadas y la
+  // vieja pisaría ventas/marcas frescas con su foto.
+  int _genCarga = 0;
   bool _cargando = true;
   // SL-7 (G06-1): el fallo de carga se VE (EstadoError con
   // Reintentar, el patrón de la pantalla principal); antes el
@@ -159,24 +163,27 @@ class _ServiciosHistorialCuerpoState
   /// 10/25: carga propia. El predicado de rol es el mismo que
   /// «Ventas de hoy» en Servicios (vendedor o pomo propio).
   Future<void> _cargar() async {
+    final gen = ++_genCarga;
     // (Yunque R2-X1) red de seguridad: la bandera baja
     // SIEMPRE (y el fallo queda en bitácora), también si una lectura local lanza a mitad
     // (spinner eterno: la clase de la ficha 2026-11-02).
     try {
-      await _cargarDatos();
+      await _cargarDatos(gen);
     } catch (e) {
       // El error NO se traga: queda en bitácora
       // (la clase nació de fallos mudos).
       AppLog.error('ui', 'carga_fallo', d: '$e');
-      if (mounted) setState(() => _errorCarga = true);
+      if (mounted && gen == _genCarga) {
+        setState(() => _errorCarga = true);
+      }
     } finally {
-      if (mounted && _cargando) {
+      if (mounted && _cargando && gen == _genCarga) {
         setState(() => _cargando = false);
       }
     }
   }
 
-  Future<void> _cargarDatos() async {
+  Future<void> _cargarDatos(int gen) async {
     // 1.49 (A8c-04): las lecturas de la carga son
     // independientes y corren EN PARALELO (antes, cinco
     // espejos esperados en serie).
@@ -251,7 +258,8 @@ class _ServiciosHistorialCuerpoState
       final r = '${e['registradoPor'] ?? ''}';
       if (r.isNotEmpty) respaldo[tid] = r;
     }
-    if (!mounted) return;
+    // 1.50 A8c-23: una carga superada no aplica su foto.
+    if (!mounted || gen != _genCarga) return;
     // 1.49 (A8c-13): poda de _llaves — se creaba un GlobalKey
     // por venta construida y nunca se borraban: el mapa
     // crecía con todo el historial visto en la sesión. Solo
