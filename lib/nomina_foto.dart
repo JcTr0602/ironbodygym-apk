@@ -472,7 +472,11 @@ Future<FotoNominaMes> _armarFotoNominaMes(String pref) async {
           // las siguientes del mapa de adelantos.
           telegramId:
               LocalDb.normalizarTelegramId(m['telegram_id']),
-          nombre: (m['nombre'] as String?) ?? username,
+          // 1.50 (A9b-15): conversión tolerante por fila: un
+          // nombre no-String ya no aborta esta persona ni las
+          // siguientes del mapa (el cast duro caía al catch
+          // único del bucle).
+          nombre: m['nombre']?.toString() ?? username,
         );
       }
     }
