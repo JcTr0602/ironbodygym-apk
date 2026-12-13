@@ -135,6 +135,11 @@ class VistaFuente<T> extends StatelessWidget {
   /// («los cobros», «el espejo»…), si la pantalla lo da.
   final String? nombreFuente;
 
+  /// 1.50 (B7-05): el esqueleto propio de esta fuente para
+  /// la carga sin dato bueno — si la pantalla lo da, manda
+  /// sobre el EstadoCargando genérico (UI-09 por fuente).
+  final Widget? esqueleto;
+
   const VistaFuente({
     super.key,
     required this.estado,
@@ -142,6 +147,7 @@ class VistaFuente<T> extends StatelessWidget {
     this.onReintentar,
     this.textoCargando = 'Cargando…',
     this.nombreFuente,
+    this.esqueleto,
   });
 
   @override
@@ -192,6 +198,8 @@ class VistaFuente<T> extends StatelessWidget {
         onReintentar: onReintentar,
       );
     }
+    // 1.50 (B7-05): con esqueleto propio, la carga lo pinta.
+    if (esqueleto != null) return esqueleto!;
     return EstadoCargando(texto: textoCargando);
   }
 }

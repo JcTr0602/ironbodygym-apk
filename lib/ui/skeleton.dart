@@ -281,6 +281,50 @@ class SkeletonDetalleCorridaSync extends StatelessWidget {
   }
 }
 
+/// 1.50 (B7-05): esqueleto de Salud de la sincronización —
+/// espeja su forma (aviso general + línea de foto + tarjeta
+/// de tablas con filas), en vez del spinner de cuerpo entero
+/// que prohibía la regla UI-09 de esta misma casa.
+class SkeletonSaludSync extends StatelessWidget {
+  const SkeletonSaludSync({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return conPulsoEsqueleto(
+      context,
+      const Padding(
+        padding: EdgeInsets.all(AppEspacio.lg),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            SkeletonTarjeta(),
+            SizedBox(height: AppEspacio.sm),
+            SkeletonLinea(ancho: 240, alto: 12),
+            SizedBox(height: AppEspacio.md),
+            Tarjeta(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  SkeletonLinea(ancho: 180, alto: 16),
+                  SizedBox(height: 12),
+                  SkeletonLinea(ancho: 300),
+                  SizedBox(height: 10),
+                  SkeletonLinea(ancho: 280),
+                  SizedBox(height: 10),
+                  SkeletonLinea(ancho: 260),
+                ],
+              ),
+            ),
+            SizedBox(height: AppEspacio.md),
+            SkeletonTarjeta(),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 /// Skeleton para una tarjeta de lista (título + 2 líneas).
 class SkeletonTarjeta extends StatelessWidget {
   const SkeletonTarjeta({super.key});

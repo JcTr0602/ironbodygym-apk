@@ -28,6 +28,7 @@ import 'componentes.dart';
 import 'diseno.dart';
 import 'plantilla_sistema.dart';
 import 'reparar_sync_screen.dart';
+import 'skeleton.dart';
 
 /// 1.29 (Oleada 6, D-16): el aviso de estado general de
 /// la pantalla, en el lenguaje de estados de la casa
@@ -385,10 +386,13 @@ class _SaludSyncScreenState extends State<SaludSyncScreen> {
     return Scaffold(
       appBar: appBarIron( 'Salud de la sincronización'),
       body: _cargando
-          ? const EstadoCargando(texto: 'Leyendo la salud del sync…')
+          // 1.50 (B7-05): esqueleto con la forma de la pantalla
+          // (UI-09), no el spinner de cuerpo entero; y la
+          // palabra es «sincronización», no «sync».
+          ? const SkeletonSaludSync()
           : (_errorCarga && d == null) || d == null
               ? EstadoError(
-                  titulo: 'No se pudo leer la salud del sync',
+                  titulo: 'No se pudo leer la salud de la sincronización',
                   detalle: 'La lectura local falló. La '
                       'sincronización no se ha tocado: vuelve a '
                       'intentarlo.',
