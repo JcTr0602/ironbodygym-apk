@@ -130,6 +130,18 @@ class _GuiaEditorScreenState extends State<GuiaEditorScreen> {
             jsonDecode('${b['data']}') as Map);
       } catch (_) {
         doc = null;
+        // A10-26·j (1.50): el borrador corrupto se descarta
+        // (el editor abre en blanco), pero se AVISA una vez
+        // en lenguaje llano — antes se tragaba en silencio y
+        // el dueño creía que su borrador «se había perdido».
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (!mounted) return;
+          mostrarSnack(context,
+              'El borrador guardado estaba dañado y no se pudo '
+              'abrir. Se descartó; puedes empezar la ficha de '
+              'nuevo.',
+              significado: SignificadoChip.alerta);
+        });
       }
       _slug.text = '${b['slug']}';
       _borradorGuardado = true;
