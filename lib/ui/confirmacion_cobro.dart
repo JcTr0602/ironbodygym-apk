@@ -779,8 +779,11 @@ class _ConfirmacionOperacionScreenState
         cargando: _deshaciendo,
       ),
       body: SafeArea(
-        child: Center(
-          child: SingleChildScrollView(
+        child: Column(
+          children: [
+            Expanded(
+              child: Center(
+                child: SingleChildScrollView(
             child: Column(
               mainAxisSize: MainAxisSize.min,
               mainAxisAlignment: MainAxisAlignment.center,
@@ -985,7 +988,33 @@ class _ConfirmacionOperacionScreenState
                   ),
                   const SizedBox(height: AppEspacio.lg),
                 ],
-                // 1.36 H-B2 (136-612): el bloque de deshacer
+                // 1.48 (F2A-14): la salida «Entendido» ya no
+                // vive al final del scroll: está en la barra
+                // fija inferior del Scaffold (ver arriba).
+                const SizedBox(height: AppEspacio.xl),
+              ],
+            ),
+          ),
+        ),
+            ),
+            // 1.50 B3-17: la zona de Deshacer, FIJA bajo el
+            // scroll — la ventana de 15 s ya no puede vencer
+            // fuera de pantalla bajo el ticket, las acciones
+            // y el WhatsApp (ver _zonaDeshacer).
+            _zonaDeshacer(context),
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// 1.50 B3-17: la zona de Deshacer del recibo, fuera del
+  /// scroll: es la única vía de deshacer un cobro erróneo
+  /// y su cuenta atrás manda sobre su visibilidad — nace
+  /// visible al abrir el recibo y sigue visible mientras
+  /// la ventana viva, sin depender de cuánto se bajó.
+  Widget _zonaDeshacer(BuildContext context) {
+    return // 1.36 H-B2 (136-612): el bloque de deshacer
                 // entra/sale animado en altura y fundido al
                 // pasar de «puede deshacer» a «ya subió».
                 AnimatedSize(
@@ -1200,17 +1229,7 @@ class _ConfirmacionOperacionScreenState
                       ),
                     ),
                   ),
-                ),
-                // 1.48 (F2A-14): la salida «Entendido» ya no
-                // vive al final del scroll: está en la barra
-                // fija inferior del Scaffold (ver arriba).
-                const SizedBox(height: AppEspacio.xl),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
+                );
   }
 
   Widget _fila(BuildContext context, String etiqueta, String valor) {
