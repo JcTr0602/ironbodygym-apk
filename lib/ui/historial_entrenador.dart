@@ -35,6 +35,9 @@ import '../entrenador_identidad.dart';
   String? prefijoMes,
   Map<String, int> tidPorNombre = const {},
   Map<int, String> nombresCanon = const {},
+  // 1.50 A9f-16: cuentas de prueba — sus pagos salen del
+  // cobrado vía pagoExcluidoDetalle, como en el detalle.
+  Set<int> cuentasPrueba = const {},
 }) {
   final cobrado = <String, double>{};
   final numPagos = <String, int>{};
@@ -60,6 +63,12 @@ import '../entrenador_identidad.dart';
     if (esPagoAnulado(p, anuladosEnCola)) continue;
     final cidCasa = (p['cliente_id'] as num?)?.toInt();
     if (cidCasa != null && cuentasCasa.contains(cidCasa)) continue;
+    // 1.50 A9f-16: cortesías/promos y cuentas de prueba
+    // fuera del cobrado (la misma exclusión del detalle;
+    // cambia los totales de ESTE informe, no la nómina).
+    if (pagoExcluidoDetalle(p, cuentasPrueba: cuentasPrueba)) {
+      continue;
+    }
     suma(p, (p['monto'] as num?)?.toDouble() ?? 0);
   }
   // 1.39 G8-02: los pagos DIARIOS del mes también son
@@ -68,6 +77,10 @@ import '../entrenador_identidad.dart';
   if (prefijoMes != null) {
     for (final d in diarios) {
       if (mesHabanaDe(d['fecha']) != prefijoMes) continue;
+      // 1.50 A9f-16: la misma exclusión en los diarios.
+      if (pagoExcluidoDetalle(d, cuentasPrueba: cuentasPrueba)) {
+        continue;
+      }
       suma(
         {...d, 'telegram_user_id': d['registrado_por']},
         (d['total'] as num?)?.toDouble() ?? 0,
@@ -219,6 +232,9 @@ class _HistorialEntrenadorScreenState
     final fCanon = nombresCanonEntrenadores();
     final fPagos = LocalDb.instance.pagosDelMes(pref);
     final fDiarios = LocalDb.instance.pagosDiariosVentanaMes(pref);
+    // 1.50 A9f-16: ids de cuentas de prueba (238/239/241 y
+    // las que marque esClienteDePrueba) para la exclusión.
+    final fClientes = LocalDb.instance.allMirror('clientes');
     final anuladosCola = await fAnulados;
     final casas = await fCasas;
     final canon = await fCanon;
@@ -227,6 +243,10 @@ class _HistorialEntrenadorScreenState
         e.value.trim().toLowerCase(): e.key,
     };
     // v1.3.4 (ítem 2): columna `fecha` indexada en vez de allMirror.
+    final cuentasPrueba = <int>{
+      for (final c in await fClientes)
+        if (esClienteDePrueba(c)) (c['id'] as num?)?.toInt() ?? -1,
+    }..remove(-1);
     final agg = agregarCobradoPorEntrenador(
       await fPagos,
       anuladosCola,
@@ -235,6 +255,7 @@ class _HistorialEntrenadorScreenState
       prefijoMes: pref,
       tidPorNombre: tidPorNombre,
       nombresCanon: canon,
+      cuentasPrueba: cuentasPrueba,
     );
     final cobrado = agg.cobrado;
     final numPagos = agg.numPagos;
