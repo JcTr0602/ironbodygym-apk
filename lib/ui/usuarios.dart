@@ -173,6 +173,10 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
   final _busquedaCtrl = TextEditingController();
   String _filtro = '';
   bool _pullFallo = false;
+  // A10-26·h (SOL): generación de carga, como el _genCarga
+  // de la pestaña Clientes de Control de Acceso: una carga
+  // superada por otra más reciente ya no pinta ni sigue.
+  int _genCarga = 0;
   // (136-802) fallo de la lectura local: no se pinta como
   // lista vacía sana.
   String? _errorCarga;
@@ -199,6 +203,8 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
   }
 
   Future<void> _cargar() async {
+    final gen = ++_genCarga;
+    if (!mounted) return;
     setState(() => _cargando = true);
     // Yunque de App 1.31 (C4-1 + C2-2): PINTAR LO LOCAL
     // PRIMERO. Antes el pull corría antes de pintar la meta
@@ -209,32 +215,36 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
     // ella, conservando la marca de frescura F3-22.
     var pullFallo = false;
     try {
-      await _leerLocal();
+      await _leerLocal(gen: gen);
     } catch (e) {
       AppLog.error('usuarios', 'lectura_local_fallo', d: '$e');
       // (136-802) la lectura local falló: error con reintento.
-      if (mounted) setState(() => _errorCarga = mensajeErrorAmable(e));
-      _pintar(const [], pullFallo: _pullFallo || pullFallo);
+      if (mounted && gen == _genCarga) {
+        setState(() => _errorCarga = mensajeErrorAmable(e));
+      }
+      _pintar(const [], pullFallo: _pullFallo || pullFallo, gen: gen);
       return;
     }
+    if (!mounted || gen != _genCarga) return;
     try {
       await SyncEngine.instance.pull();
     } catch (_) {
       pullFallo = true;
     }
+    if (!mounted || gen != _genCarga) return;
     try {
-      await _leerLocal(pullFallo: pullFallo);
+      await _leerLocal(pullFallo: pullFallo, gen: gen);
     } catch (e) {
       // El pull puede haber actualizado la meta; si releer
       // falla, se CONSERVA lo ya pintado y queda bitácora.
       AppLog.error('usuarios', 'relectura_fallo', d: '$e');
-      _pintar(_usuarios, pullFallo: pullFallo);
+      _pintar(_usuarios, pullFallo: pullFallo, gen: gen);
     }
   }
 
   /// Lee la lista guardada en la meta y la pinta (con la
   /// marca de frescura del pull que corresponda).
-  Future<void> _leerLocal({bool? pullFallo}) async {
+  Future<void> _leerLocal({bool? pullFallo, required int gen}) async {
     final tsPull = await LocalDb.instance.getMeta('ultimo_pull_ts');
     final ultimoPull = tsPull == null ? null : DateTime.tryParse(tsPull);
     final raw = await LocalDb.instance.getMeta('usuarios_apk');
@@ -257,12 +267,13 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
       AppLog.error('usuarios', 'pendientes_fallo', d: '$e');
     }
     lista.sort((a, b) => '${a['username']}'.compareTo('${b['username']}'));
-    _pintar(lista, pullFallo: pullFallo ?? _pullFallo, ultimoPull: ultimoPull);
+    _pintar(lista,
+        pullFallo: pullFallo ?? _pullFallo, ultimoPull: ultimoPull, gen: gen);
   }
 
   void _pintar(List<Map<String, dynamic>> lista,
-      {required bool pullFallo, DateTime? ultimoPull}) {
-    if (!mounted) return;
+      {required bool pullFallo, DateTime? ultimoPull, required int gen}) {
+    if (!mounted || gen != _genCarga) return;
     setState(() {
       _usuarios = lista;
       _cargando = false;
