@@ -148,9 +148,12 @@ class _EstadisticasAdopcionScreenState
   /// F2E-27: el KPI NO fabrica ceros — una clave ausente
   /// o no numérica se pinta «—» (como ya hace la tasa),
   /// no un 0 que parece un dato medido.
+  /// A10-32·o (SOL): la derivación es UNA en toda la
+  /// pantalla — la misma de numeroToleranteEstadisticas
+  /// (número o texto numérico vale; el resto es «—»).
   String _nTxt(String k) {
-    final v = _d[k];
-    return v is num ? '${v.toInt()}' : '—';
+    final v = numeroToleranteEstadisticas(_d[k]);
+    return v == null ? '—' : '${v.toInt()}';
   }
 
   List<Map<String, dynamic>> _lista(String k) {
@@ -213,6 +216,11 @@ class _EstadisticasAdopcionScreenState
     final tasa = numeroToleranteEstadisticas(_d['tasa_activacion']);
     final variacion =
         numeroToleranteEstadisticas(_d['variacion_nuevos_pct']);
+    // A10-32·o: el promedio semanal seguía con su propio
+    // «?? 0» — fabricaba un «0.0» medido cuando la clave
+    // falta; con el criterio F2E-27 pinta «—».
+    final promedioSemana =
+        numeroToleranteEstadisticas(_d['promedio_accesos_semana']);
     final serie = _lista('serie_activados');
     final horas = _lista('histograma_horas');
     final top = _lista('top_10');
@@ -300,7 +308,9 @@ class _EstadisticasAdopcionScreenState
             Expanded(
               child: _tarjetaNumero(
                 'Ingresos / semana',
-                ((_d['promedio_accesos_semana'] as num?)?.toDouble() ?? 0).toStringAsFixed(1),
+                promedioSemana == null
+                    ? '—'
+                    : promedioSemana.toStringAsFixed(1),
                 pie: '${_nTxt('ingresos_28d')} ingresos en 28 días',
               ),
             ),
