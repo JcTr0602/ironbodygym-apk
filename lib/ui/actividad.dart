@@ -2399,6 +2399,15 @@ class _ActividadScreenState extends State<ActividadScreen>
     _compartiendo = true;
     try {
       await _compartirTarjetaReciboInterno(a, titulo, montoTxt, cup, usd);
+    } catch (e) {
+      // A10-24·c: el fallo al compartir la tarjeta no
+      // quedaba invisible: bitácora y aviso.
+      AppLog.error('ui', 'actividad_compartir_tarjeta_fallo', d: '$e');
+      if (mounted) {
+        mostrarSnack(context,
+            'No se pudo compartir el recibo: ${mensajeErrorAmable(e)}',
+            significado: SignificadoChip.error);
+      }
     } finally {
       _compartiendo = false;
     }
@@ -2514,6 +2523,20 @@ class _ActividadScreenState extends State<ActividadScreen>
   Future<void> _abrirFicha(Map<String, dynamic> a) async {
     final id = _clienteIdDe(a);
     if (id == null) return;
+    try {
+      return await _abrirFichaInterno(a, id);
+    } catch (e) {
+      // A10-24·c: abrir la ficha tampoco falla en silencio.
+      AppLog.error('ui', 'actividad_abrir_ficha_fallo', d: '$e');
+      if (mounted) {
+        mostrarSnack(context,
+            'No se pudo abrir la ficha: ${mensajeErrorAmable(e)}',
+            significado: SignificadoChip.error);
+      }
+    }
+  }
+
+  Future<void> _abrirFichaInterno(Map<String, dynamic> a, int id) async {
     // Verificar que el cliente existe localmente
     final c = await clientePorId(id);
     if (c == null) {
