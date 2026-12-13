@@ -165,7 +165,14 @@ void main() {
       expect(t.cup, 1000);
     });
 
-    test('cliente sin entrada en el mapa: no se excluye', () {
+    // 1.50 A8e-17 (corrección declarada): el criterio único
+    // de protección (ventaHistorialProtegida) es fail-closed
+    // — cliente ausente del mapa SÍ se excluye de los
+    // totales del no-dueño, como en las filas. La versión
+    // anterior de este test fijaba la doctrina vieja de los
+    // totales (mapa vacío = no protegido).
+    test('cliente sin entrada en el mapa: se excluye '
+        '(fail-closed A8e-17)', () {
       final t = totalesHistorialVentas(
         [
           {
@@ -179,7 +186,7 @@ void main() {
         {},
         esDueno: false,
       );
-      expect(t.cup, 700);
+      expect(t.cup, 0);
     });
   });
 
