@@ -5497,20 +5497,29 @@ class _ColaScreenState extends State<ColaScreen> {
                 ),
                 const SizedBox(height: 8),
                 if (_ops.isEmpty)
-                  const EstadoVacio(
+                  // 1.50 (B4c-09): el vacío trae su siguiente
+                  // paso (sincronizar), no solo la promesa de
+                  // que algo aparecerá.
+                  EstadoVacio(
                     ilustracion: 'assets/vacio_cable.webp',
                     icono: Icons.inbox_rounded,
                     titulo: 'Sin operaciones todavía',
                     subtitulo: 'Las operaciones pendientes aparecerán aquí.',
+                    textoAccion: 'Sincronizar ahora',
+                    onAccion: _sincronizando ? null : _sincronizar,
                   )
                 else if (recientes.isEmpty)
                   // 1.38 (DES-BU-03): hay operaciones, pero
                   // todas las recientes ya están nombradas en
-                  // «Qué falló»: la sección lo dice en una
-                  // línea en vez de repetir sus filas.
-                  const Text(
-                    'Las que fallaron están arriba, en «Qué falló».',
-                    style: AppTexto.secundario,
+                  // «Qué falló». 1.50 (B4c-09): con la
+                  // jerarquía del vacío de la casa, no una
+                  // línea plana suelta.
+                  const EstadoVacio(
+                    sinMarco: true,
+                    icono: Icons.fact_check_rounded,
+                    titulo: 'Todo está en «Qué falló»',
+                    subtitulo:
+                        'Las recientes ya están nombradas arriba, con su motivo y su acción.',
                   )
                 else
                   ...recientes.map((op) {
@@ -6270,7 +6279,10 @@ class _DetalleSyncScreenState extends State<DetalleSyncScreen> {
     return 'Rechazada por el servidor';
   }
 
-  Widget _placeholder() {
+  /// 1.50 (B4c-09): el vacío del detalle distingue el TIPO
+  /// de registro y ofrece recargar — antes las cuatro
+  /// pestañas decían lo mismo y no había salida.
+  Widget _placeholder({String tipo = 'registros'}) {
     return Center(
       child: Column(
         mainAxisSize: MainAxisSize.min,
@@ -6279,9 +6291,16 @@ class _DetalleSyncScreenState extends State<DetalleSyncScreen> {
               size: 48, color: AppColores.textoSecundario(context)),
           const SizedBox(height: 12),
           Text(
-            'Sin registros en este ciclo',
+            'Sin $tipo en este ciclo',
             style: AppTexto.subtitulo
                 .copyWith(color: AppColores.textoSecundario(context)),
+          ),
+          const SizedBox(height: 8),
+          TextButton.icon(
+            key: const ValueKey('detalle-sync-vacio-recargar'),
+            icon: const Icon(Icons.refresh_rounded, size: 18),
+            label: const Text('Recargar'),
+            onPressed: _recargar,
           ),
         ],
       ),
@@ -6289,7 +6308,7 @@ class _DetalleSyncScreenState extends State<DetalleSyncScreen> {
   }
 
   Widget _buildSubidos() {
-    if (_ops.isEmpty) return _placeholder();
+    if (_ops.isEmpty) return _placeholder(tipo: 'operaciones subidas');
     // v1.3.5 (Argón ajuste 1): si el último chequeo no envió nada,
     // se muestra el lote anterior con nota informativa.
     final pushTs = _pushTs ?? '';
@@ -6362,7 +6381,7 @@ class _DetalleSyncScreenState extends State<DetalleSyncScreen> {
 
   Widget _buildBajados() {
     final entradas = _detallePull.entries.toList();
-    if (entradas.isEmpty) return _placeholder();
+    if (entradas.isEmpty) return _placeholder(tipo: 'registros bajados');
     // A10-24·e: la cabecera sale de cabeceraLoteBajados
     // (hora de La Habana), no del parseo UTC crudo.
     final cabecera = cabeceraLoteBajados(_detalleTs);
@@ -6414,7 +6433,7 @@ class _DetalleSyncScreenState extends State<DetalleSyncScreen> {
   /// la última corrida con ops, con su desenlace y motivo.
   Widget _buildSubidosDiario() {
     final ops = _opsDiario!;
-    if (ops.isEmpty) return _placeholder();
+    if (ops.isEmpty) return _placeholder(tipo: 'operaciones subidas');
     String estadoChip(String resultado) => switch (resultado) {
           'aplicada' => 'aplicada',
           'rechazada' => 'rechazada',
@@ -6487,7 +6506,7 @@ class _DetalleSyncScreenState extends State<DetalleSyncScreen> {
     final tablas = _tablasDiario!
         .where((t) => t.aplicadas > 0 || t.tumbas > 0 || t.recibidas > 0)
         .toList();
-    if (tablas.isEmpty) return _placeholder();
+    if (tablas.isEmpty) return _placeholder(tipo: 'tablas bajadas');
     // P-6: builder, como las demás pestañas del detalle.
     return ListView.builder(
       padding: const EdgeInsets.all(AppEspacio.lg),
