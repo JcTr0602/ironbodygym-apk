@@ -217,6 +217,11 @@ class _SeccionAccesoAppFichaState extends State<SeccionAccesoAppFicha> {
   bool _sinConexion = false;
   bool _verificando = false;
   bool _generandoPin = false;
+  // 1.50 A6b-26: la última generación/revocación venció
+  // por timeout — su resultado es INCIERTO (puede haberse
+  // aplicado): no se anuncia fracaso ni se reintenta solo;
+  // se verifica el estado y el reintento es manual.
+  bool _sinConfirmar = false;
 
   /// 1.29 (D-B1-09 FIJO): bandera de vuelo de la revocación
   /// (diálogo + RPC). «Regenerar PIN» y «Revocar» no la
@@ -623,6 +628,18 @@ class _SeccionAccesoAppFichaState extends State<SeccionAccesoAppFicha> {
                     : acceso.estado,
                 child: contenido,
               ),
+              // 1.50 A6b-26: estado incierto visible tras
+              // un timeout (la verificación ya recargó el
+              // estado; la marca queda hasta un éxito real).
+              if (_sinConfirmar) ...[
+                const SizedBox(height: AppEspacio.sm),
+                Text(
+                  'Última acción sin confirmar: puede haberse aplicado. '
+                  'El estado de arriba es el verificado; reintentar es manual.',
+                  style: AppTexto.metadato.copyWith(
+                      color: AppColores.alertaTexto(context)),
+                ),
+              ],
               const SizedBox(height: AppEspacio.md),
               // 1.39 (Argón M2-16c): el pie es SOLO del
               // dueño (los tres botones del Wrap lo son):
@@ -815,13 +832,31 @@ class _SeccionAccesoAppFichaState extends State<SeccionAccesoAppFicha> {
         AccesoAppCache.instance.invalidar();
         await AccesoAppCache.instance.cargar();
         if (mounted) {
-          setState(() {});
+          // 1.50 A6b-26: éxito real — fuera incertidumbre.
+          setState(() => _sinConfirmar = false);
           mostrarSnack(context, 'Acceso revocado',
               significado: SignificadoChip.exito);
         }
       } catch (e) {
         if (mounted) {
           AppLog.error('ficha_acceso_app', 'revocar_fallo', d: '$e');
+          // 1.50 A6b-26: timeout = resultado incierto,
+          // como en la generación: verificación de solo
+          // lectura y nada de fracaso anunciado.
+          if (e is TimeoutException) {
+            AccesoAppCache.instance.invalidar();
+            await AccesoAppCache.instance.cargar();
+            if (!mounted) return;
+            setState(() => _sinConfirmar = true);
+            mostrarSnack(context,
+                'Sin confirmar: la revocación tardó '
+                'demasiado y puede haberse aplicado. Se '
+                'verificó el estado: revisa la ficha antes '
+                'de reintentar.',
+                significado: SignificadoChip.alerta,
+                duracion: const Duration(seconds: 8));
+            return;
+          }
           mostrarSnack(context, 'Error al revocar: ${mensajeErrorAmable(e)}',
               significado: SignificadoChip.error);
         }
@@ -877,6 +912,9 @@ class _SeccionAccesoAppFichaState extends State<SeccionAccesoAppFicha> {
       if (mounted) {
         setState(() {
           _sinConexion = false;
+          // 1.50 A6b-26: éxito real — se levanta la
+          // incertidumbre de un intento anterior.
+          _sinConfirmar = false;
           _recienGenerado =
               AccesoAppCache.instance.obtener(widget.clienteId) == null;
         });
@@ -888,6 +926,34 @@ class _SeccionAccesoAppFichaState extends State<SeccionAccesoAppFicha> {
     } catch (e) {
       if (mounted) {
         AppLog.error('ficha_acceso_app', 'generar_pin_fallo', d: '$e');
+        // 1.50 A6b-26: el TIMEOUT no es un fracaso — la
+        // RPC puede haberse aplicado. No se reintenta en
+        // automático ni se anuncia error: se hace UNA
+        // verificación de solo lectura del estado y el
+        // resultado queda «sin confirmar»; reintentar es
+        // una decisión manual y consciente.
+        if (e is TimeoutException) {
+          AccesoAppCache.instance.invalidar();
+          await AccesoAppCache.instance.cargar();
+          if (!mounted) return;
+          final existe =
+              AccesoAppCache.instance.obtener(widget.clienteId) !=
+                  null;
+          setState(() => _sinConfirmar = true);
+          mostrarSnack(context,
+              existe
+                  ? 'Sin confirmar: la generación tardó '
+                      'demasiado, pero el acceso ya consta '
+                      'activo en la verificación. Revisa la '
+                      'ficha antes de regenerar.'
+                  : 'Sin confirmar: la generación tardó '
+                      'demasiado y no consta aplicada en la '
+                      'verificación. Si lo necesitas, '
+                      'reinténtalo tú.',
+              significado: SignificadoChip.alerta,
+              duracion: const Duration(seconds: 8));
+          return;
+        }
         mostrarSnack(context, 'Error al generar PIN: ${mensajeErrorAmable(e)}',
             significado: SignificadoChip.error);
       }
