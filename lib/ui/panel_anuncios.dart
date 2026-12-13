@@ -1405,6 +1405,13 @@ class _DialogoEditorAnuncioState extends State<_DialogoEditorAnuncio> {
   bool _ventanaInvalida = false;
   final Set<int> _elegidos = {};
   List<({int id, String nombre})> _clientes = const [];
+  // A10-01·l (OPT): nombres plegados e ids de la lista,
+  // calculados UNA vez al cargar los clientes — antes
+  // cada build (cada tecla en título/cuerpo/versión/
+  // buscador) replegaba el nombre de TODOS los clientes
+  // y reconstruía el conjunto de ids desde cero.
+  Map<int, String> _nombresPlegados = const {};
+  Set<int> _idsClientes = const {};
   bool _cargandoClientes = false;
   // 1.36 H-C2 (136-970): la carga de la audiencia falló
   // (distinguible de «no hay clientes»).
@@ -1497,6 +1504,12 @@ class _DialogoEditorAnuncioState extends State<_DialogoEditorAnuncio> {
       if (mounted) {
         setState(() {
           _clientes = lista;
+          // A10-01·l: el plegado y el conjunto de ids se
+          // derivan aquí, una sola vez por carga.
+          _nombresPlegados = {
+            for (final c in lista) c.id: plegarTextoBusqueda(c.nombre),
+          };
+          _idsClientes = {for (final c in lista) c.id};
           _cargandoClientes = false;
           _errorClientes = false;
         });
@@ -1819,20 +1832,22 @@ class _DialogoEditorAnuncioState extends State<_DialogoEditorAnuncio> {
     // ANUNCIOS P-16: búsqueda insensible a tildes y
     // mayúsculas (plegarTextoBusqueda en ambos lados).
     final q = plegarTextoBusqueda(_busquedaCtrl.text.trim());
+    // A10-01·l: el filtro usa los nombres YA plegados al
+    // cargar (sin replegar la lista entera por build).
     final clientesVisibles = q.isEmpty
         ? _clientes
         : _clientes
-            .where((c) =>
-                plegarTextoBusqueda(c.nombre).contains(q))
+            .where((c) => (_nombresPlegados[c.id] ?? '').contains(q))
             .toList();
     // ANUNCIOS P-16 (adjudicación AN-10.3): destinatarios
     // fantasma — IDs elegidos que ya no están en la lista
     // de clientes (eliminados o de prueba): se muestran
     // como chips eliminables para que el contador y lo
     // visible coincidan y se puedan desmarcar.
-    final idsEnLista = {for (final c in _clientes) c.id};
+    // A10-01·l: el conjunto de ids también viene
+    // precalculado de la carga, no se reconstruye aquí.
     final fantasmas = (_clientes.isNotEmpty && !_cargandoClientes)
-        ? _elegidos.where((id) => !idsEnLista.contains(id)).toList()
+        ? _elegidos.where((id) => !_idsClientes.contains(id)).toList()
         : const <int>[];
     // P-GES-67: durante el guardado la salida está
     // bloqueada (PopScope: ni atrás ni cancelar) — el
