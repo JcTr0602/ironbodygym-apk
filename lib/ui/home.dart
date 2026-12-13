@@ -6412,8 +6412,13 @@ class _HomeScreenState extends State<HomeScreen>
       },
     );
     final hayBuzon = _buzon.verificado && _buzon.hay;
-    final hayMano =
-        _bandejaTiene || filas.isNotEmpty || finas.isNotEmpty || hayWhats;
+    final hayMano = _bandejaTiene ||
+        filas.isNotEmpty ||
+        finas.isNotEmpty ||
+        hayWhats ||
+        // 1.50 (B1a-04): un reporte Plus esperando sostiene
+        // el bloque: su conteo vive en el titular.
+        (!_atencion.sinVerificar && _atencion.reportesPlus > 0);
     // 1.48 (F3H-05): el aviso de turnos sin reporte vive
     // DENTRO de «Te espera», así que también sostiene el
     // bloque por sí solo.
@@ -6443,6 +6448,10 @@ class _HomeScreenState extends State<HomeScreen>
           : 0,
       vencenHoy: muestraAlertas ? _vencen : 0,
       atrasados: muestraAlertas ? _atras : 0,
+      // 1.50 (B1a-04): reportes Plus a «Te espera» — solo
+      // con lectura verificada (sin verificar no se afirma
+      // un conteo: la señal lo nombra en su banner).
+      reportesPlus: _atencion.sinVerificar ? 0 : _atencion.reportesPlus,
     );
     final textoTitular = [
       if (gruposTitular.porDecidir > 0)
@@ -7017,24 +7026,27 @@ class _VistaHoyEntrenador {
   required int planes,
   required int vencenHoy,
   required int atrasados,
+  // 1.50 (B1a-04): los reportes Plus pendientes entran en
+  // «Te espera» — son una persona esperando la mano del
+  // dueño y antes solo vivían en la insignia de la barra
+  // (urgenciasHome), así que los contadores no cuadraban.
+  int reportesPlus = 0,
 }) {
   return (
-    porDecidir: bandejaAccion + buzon + planes,
+    porDecidir: bandejaAccion + buzon + planes + reportesPlus,
     vencenOAtrasados: vencenHoy + atrasados,
   );
 }
 
-int conteoTitularEspera({
-  required int bandejaAccion,
-  required int buzon,
-  required bool muestraAlertas,
-  required int vencenHoy,
-  required int cumpleHoy,
-}) {
-  return bandejaAccion +
-      buzon +
-      (muestraAlertas ? vencenHoy + cumpleHoy : 0);
-}
+// 1.50 (B1a-04): conteoTitularEspera (la fórmula vieja de
+// la 1.41-6, con el cumpleaños sumando) quedó sin ningún
+// llamador vivo cuando F3H-05 pasó el titular a
+// gruposTitularTeEspera: fuera. Los contadores de urgencia
+// de la portada quedan en dos voces nombradas y una sola
+// fórmula por voz: la insignia de la barra (urgenciasHome,
+// agregado de cáscara) y el titular de «Te espera»
+// (gruposTitularTeEspera), y AMBAS incluyen ya los
+// reportes Plus.
 
 /// 1.41 (pieza 7, PURO): las filas de la zona de
 /// recogidas del panel «El dinero» — cruza el roster
