@@ -54,6 +54,10 @@ class _HubTurnosScreenState extends State<HubTurnosScreen> {
   // un fallo disfrazado de "todo bien".
   bool _errorCarga = false;
   bool _errorPendientes = false;
+  // 1.50 (A9d-23): los cierres sintéticos locales no se
+  // pudieron leer: una franja cerrada en este teléfono
+  // puede pintarse abierta — se DECLARA, no se traga.
+  bool _errorCierres = false;
   // Panel Terra B1 (bloqueante): _hoy nace inicializado. Antes era
   // `late` y solo se asignaba en el setState de éxito de _cargar:
   // si una lectura fallaba antes, el catch apagaba el spinner y el
@@ -145,6 +149,7 @@ class _HubTurnosScreenState extends State<HubTurnosScreen> {
       _cargando = true;
       _errorCarga = false;
       _errorPendientes = false;
+      _errorCierres = false;
     });
     try {
       final hoy = ahoraHabana();
@@ -208,6 +213,7 @@ class _HubTurnosScreenState extends State<HubTurnosScreen> {
       // correspondencia cae a fecha + franja + telegram/nombre,
       // que es exactamente lo que se quiere casar.
       final cierres = [...cierresEspejo];
+      var cierresParcial = false;
       if (!_soyDueno &&
           miVisible != null &&
           '${miVisible['fecha_turno']}' == hoyIso &&
@@ -248,7 +254,15 @@ class _HubTurnosScreenState extends State<HubTurnosScreen> {
               'telegram_id': AuthService().telegramId,
             });
           }
-        } catch (_) {}
+        } catch (e) {
+          // 1.50 (A9d-23): antes este catch se tragaba el
+          // fallo y una franja cerrada en este teléfono
+          // podía pintarse ABIERTA sin señal: queda en la
+          // bitácora y se declara en pantalla.
+          cierresParcial = true;
+          AppLog.error('hub_turnos', 'cierres_sinteticos_fallo',
+              d: '$e');
+        }
       }
       var aperturas = aperturasHoyConViva(
           aperturas: apMirror, cierres: cierres, fechaIso: hoyIso);
@@ -333,12 +347,22 @@ class _HubTurnosScreenState extends State<HubTurnosScreen> {
       } else {
         final tid = AuthService().telegramId;
         if (tid != null) {
-          pendientes.add((
-            nombre: AuthService().displayName,
-            tid: tid,
-            cup: await pendienteEntrega(tid),
-            usd: await pendienteEntregaUsd(tid),
-          ));
+          // 1.50 (A9d-23): la rama entrenador aísla su
+          // pendiente como la del dueño (pendientesParcial):
+          // antes un fallo de pendienteEntrega(Usd) caía al
+          // catch general y tumbaba TODO el hub.
+          try {
+            pendientes.add((
+              nombre: AuthService().displayName,
+              tid: tid,
+              cup: await pendienteEntrega(tid),
+              usd: await pendienteEntregaUsd(tid),
+            ));
+          } catch (e) {
+            pendientesParcial = true;
+            AppLog.error('hub_turnos', 'pendiente_propio_fallo',
+                d: '$e');
+          }
         }
       }
       // 1.28 (M3-A7): aperturas resueltas de CADA día de la
@@ -386,6 +410,7 @@ class _HubTurnosScreenState extends State<HubTurnosScreen> {
         _miTurnoVisible = miVisible;
         _pendientes = pendientes;
         _errorPendientes = pendientesParcial;
+        _errorCierres = cierresParcial;
         _cargando = false;
       });
     } catch (_) {
@@ -1599,6 +1624,17 @@ class _HubTurnosScreenState extends State<HubTurnosScreen> {
                         'pendientes: la lista puede estar '
                         'incompleta. Actualiza con el botón '
                         'de arriba.',
+                        style: AppTexto.cuerpo),
+                  ),
+                  const SizedBox(height: 12),
+                ],
+                if (_errorCierres && !_errorCarga) ...[
+                  const Tarjeta(
+                    child: Text(
+                        '⚠️ No se pudieron leer los cierres '
+                        'guardados en este teléfono: una franja '
+                        'ya cerrada podría verse abierta. '
+                        'Actualiza con el botón de arriba.',
                         style: AppTexto.cuerpo),
                   ),
                   const SizedBox(height: 12),
