@@ -372,6 +372,14 @@ class FotoCache {
   /// v1.2.8: límite de 200MB (~2,500 fotos display WebP).
   static const int maxBytes = 200 * 1024 * 1024;
 
+  /// 1.50 (A3c-21): tope de UNA descarga (20 MB, holgado
+  /// para una foto): la bajada va en STREAMING a un
+  /// temporal y al superarlo se descarta el temporal sin
+  /// cachear — antes `Response.bodyBytes` cargaba el
+  /// cuerpo entero en memoria y un archivo corrupto o
+  /// gigante podía tumbar la app en un teléfono modesto.
+  static const int maxBytesDescarga = 20 * 1024 * 1024;
+
   final _auth = AuthService();
   final _memoria = <String, File>{};
 
@@ -864,14 +872,19 @@ class FotoCache {
       // cabecera Authorization se construye por petición, así
       // que el reintento con el token nuevo reutiliza incluso
       // la conexión caliente.
-      Future<http.Response> pedir(String token) => _cliente.get(
+      // A3c-21: la petición va en streaming (send), no con
+      // el cuerpo entero en memoria.
+      Future<http.StreamedResponse> pedir(String token) {
+        final req = http.Request(
+            'GET',
             Uri.parse('${AppConfig.supabaseUrl}/storage/v1/object/'
-                '${AppConfig.bucketFotos}/$storagePath'),
-            headers: {
-              'apikey': AppConfig.anonKey,
-              if (token.isNotEmpty) 'Authorization': 'Bearer $token',
-            },
-          ).timeout(timeout);
+                '${AppConfig.bucketFotos}/$storagePath'))
+          ..headers['apikey'] = AppConfig.anonKey;
+        if (token.isNotEmpty) {
+          req.headers['Authorization'] = 'Bearer $token';
+        }
+        return _cliente.send(req).timeout(timeout);
+      }
       final tokenInicial = _auth.session?.accessToken ?? '';
       var r = await pedir(tokenInicial);
       // 1.31 (IMP-18): ante un 401 (JWT vencido), refrescar
@@ -888,6 +901,9 @@ class FotoCache {
       // devuelve null y se conserva el 401 original, la
       // degradación de siempre ante un refresco imposible.
       if (r.statusCode == 401) {
+        // A3c-21: el cuerpo del 401 no se consume; se suelta
+        // el stream antes de reintentar.
+        unawaited(r.stream.drain<void>().catchError((_) {}));
         final nuevo = await _auth.tokenTras401(tokenInicial);
         if (nuevo != null && nuevo.isNotEmpty) {
           // Yunque 3.34 (K1-2): el REINTENTO va FUERA de
@@ -907,10 +923,21 @@ class FotoCache {
       if (r.statusCode == 401) {
         _fallo401.add(storagePath);
       }
-      if (r.statusCode != 200 || r.bodyBytes.isEmpty) {
+      if (r.statusCode != 200) {
         // AA2: a la bitácora, no print (queda en diagnóstico).
+        unawaited(r.stream.drain<void>().catchError((_) {}));
         AppLog.error('fotos', 'cache_http',
             d: 'HTTP ${r.statusCode} para $storagePath');
+        return null;
+      }
+      // A3c-21: tope por Content-Length ANTES de gastar un
+      // byte de disco, y tope corrido durante el streaming.
+      final declarado = r.contentLength ?? -1;
+      if (declarado > maxBytesDescarga) {
+        unawaited(r.stream.drain<void>().catchError((_) {}));
+        AppLog.error('fotos', 'foto_demasiado_grande',
+            d: '$storagePath declara $declarado B '
+                '(tope $maxBytesDescarga)');
         return null;
       }
       final d = await _dir();
@@ -920,16 +947,50 @@ class FotoCache {
       // mitad dejaba un archivo truncado que enCache devolvía siempre.
       tmp = File(
           '${f.path}.${DateTime.now().microsecondsSinceEpoch}.tmp');
-      await tmp.writeAsBytes(r.bodyBytes, flush: true);
+      var totalBytes = 0;
+      var excedida = false;
+      final sink = tmp.openWrite();
+      try {
+        await for (final chunk in r.stream) {
+          totalBytes += chunk.length;
+          if (totalBytes > maxBytesDescarga) {
+            excedida = true;
+            break;
+          }
+          sink.add(chunk);
+        }
+        await sink.flush();
+      } finally {
+        await sink.close();
+      }
+      if (excedida) {
+        try {
+          await tmp.delete();
+        } catch (_) {}
+        tmp = null;
+        AppLog.error('fotos', 'foto_demasiado_grande',
+            d: '$storagePath superó $maxBytesDescarga B '
+                'a mitad de descarga');
+        return null;
+      }
+      if (totalBytes == 0) {
+        try {
+          await tmp.delete();
+        } catch (_) {}
+        tmp = null;
+        AppLog.error('fotos', 'cache_http',
+            d: 'HTTP 200 sin cuerpo para $storagePath');
+        return null;
+      }
       // G12-02: la foto cambió mientras bajaba — el temporal
       // se tira y NADA aterriza: ni archivo ni índice.
       if (_generacionDe(storagePath) != generacionSalida) {
         try {
-          await tmp!.delete();
+          await tmp.delete();
         } catch (_) {}
         return null;
       }
-      await tmp!.rename(f.path);
+      await tmp.rename(f.path);
       // F1E-15: la generación se re-comprueba TRAS el
       // rename — una invalidación durante ese await dejaba
       // aterrizar y recordar el contenido viejo.
@@ -944,8 +1005,7 @@ class FotoCache {
       // cruzó el umbral (o el total se desconoce); bajo el
       // umbral, una descarga ya no paga el listado + stat()
       // de todo el directorio.
-      if (_contadorCache.registrarDescarga(
-          r.bodyBytes.length, maxBytes)) {
+      if (_contadorCache.registrarDescarga(totalBytes, maxBytes)) {
         await _aplicarLRU();
       }
       return f;
