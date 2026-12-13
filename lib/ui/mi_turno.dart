@@ -592,43 +592,49 @@ class _MiTurnoScreenState extends State<MiTurnoScreen> {
   Future<void> _repetirVenta() async {
     final u = _ultimaVenta;
     if (u == null || _repitiendo) return;
-    // Yunque B (YB-SER-01): repetir una venta también es
-    // vender — el servidor exige can_vender_suplementos
-    // para venta_servicio y rebotaría la op tras enseñar
-    // «Venta repetida». Guarda dentro del flujo (H-02).
-    if (!await permisoOperativoOkConRefresco(context,
-        () => PermisosEntrenador().canVenderSuplementos,
-        'vender servicios')) {
-      return;
-    }
-    if (!mounted) return;
-    // P-GES-23 (1.48): la repetición se CONFIRMA nombrando
-    // producto e importe (a precios vigentes) ANTES de
-    // guardar — repetir es vender, y el dinero se confirma
-    // como en el resto de la casa (P-GES-07).
-    final ajustes = await LocalDb.instance.getAjustes();
-    if (!mounted) return;
-    final importe = svc.importeRepeticionOtraIgual(u, ajustes);
-    final confirma = await showDialog<bool>(
-      context: context,
-      builder: (c2) => AlertDialog(
-        title: const Text('¿Repetir esta venta?'),
-        content: Text(
-            'Se registrará otra venta igual: '
-            '${_etiquetaUltimaVenta()} · ${fmtMonto(importe)} CUP.'),
-        actions: [
-          TextButton(
-              onPressed: () => Navigator.pop(c2, false),
-              child: const Text('Cancelar')),
-          FilledButton(
-              onPressed: () => Navigator.pop(c2, true),
-              child: const Text('Repetir venta')),
-        ],
-      ),
-    );
-    if (confirma != true || !mounted) return;
+    // 1.50 (A9d-25): la guarda se TOMA al entrar, antes del
+    // primer await — antes se consultaba aquí pero se
+    // activaba recién tras permiso y confirmación: un
+    // doble toque abría dos diálogos y podía registrar la
+    // venta dos veces (doble stock y doble efectivo). Se
+    // libera en el finally de todo el flujo.
     setState(() => _repitiendo = true);
     try {
+      // Yunque B (YB-SER-01): repetir una venta también es
+      // vender — el servidor exige can_vender_suplementos
+      // para venta_servicio y rebotaría la op tras enseñar
+      // «Venta repetida». Guarda dentro del flujo (H-02).
+      if (!await permisoOperativoOkConRefresco(context,
+          () => PermisosEntrenador().canVenderSuplementos,
+          'vender servicios')) {
+        return;
+      }
+      if (!mounted) return;
+      // P-GES-23 (1.48): la repetición se CONFIRMA nombrando
+      // producto e importe (a precios vigentes) ANTES de
+      // guardar — repetir es vender, y el dinero se confirma
+      // como en el resto de la casa (P-GES-07).
+      final ajustes = await LocalDb.instance.getAjustes();
+      if (!mounted) return;
+      final importe = svc.importeRepeticionOtraIgual(u, ajustes);
+      final confirma = await showDialog<bool>(
+        context: context,
+        builder: (c2) => AlertDialog(
+          title: const Text('¿Repetir esta venta?'),
+          content: Text(
+              'Se registrará otra venta igual: '
+              '${_etiquetaUltimaVenta()} · ${fmtMonto(importe)} CUP.'),
+          actions: [
+            TextButton(
+                onPressed: () => Navigator.pop(c2, false),
+                child: const Text('Cancelar')),
+            FilledButton(
+                onPressed: () => Navigator.pop(c2, true),
+                child: const Text('Repetir venta')),
+          ],
+        ),
+      );
+      if (confirma != true || !mounted) return;
       final agua = await svc.stockAguaLocal();
       await svc.repetirUltimaVentaServicio(u,
           topePomosAgua: agua.saldo, actorEsDueno: _auth.isOwner);
