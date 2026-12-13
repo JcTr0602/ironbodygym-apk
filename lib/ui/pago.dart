@@ -1312,8 +1312,6 @@ class _PagoScreenState extends State<PagoScreen> {
           // + lista) ABRE la pantalla; los reportes del día
           // van DEBAJO de la tarea, no sepultándola (030-01).
           if (_cobros.isNotEmpty) _resumenDia(),
-          _ultimosCobros(),
-          const SizedBox(height: 8),
           Expanded(
             child: _res.isEmpty
                 ? EstadoVacio(
@@ -1364,6 +1362,14 @@ class _PagoScreenState extends State<PagoScreen> {
                     },
                   ),
           ),
+          const SizedBox(height: 8),
+          // 1.50 B3-01 (residuo de F2A-16): «Últimos cobros»
+          // va DESPUÉS de la lista de clientes, no antes —
+          // encima de ella, su ExpansionTile desplegado
+          // aplastaba la tarea de cobrar, que es lo que
+          // abre la pantalla. Abajo, al expandirse encoge
+          // la lista pero nunca la sepulta.
+          _ultimosCobros(),
         ],
       ),
     );
