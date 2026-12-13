@@ -1256,8 +1256,8 @@ class _SeccionGastosScreenState extends State<SeccionGastosScreen> {
     // F2D-27 (081-24): buscar no esconde el aviso de la
     // renta — se conserva también con la búsqueda activa.
     if (!_esMesActual) return const [];
-    bool hay(String cat) =>
-        delMes.any((g) => g['categoria'] == cat && g['anulado'] != true);
+    bool hay(String cat) => delMes.any(
+        (g) => g['categoria'] == cat && !esGastoAnulado(g));
     return [
       if (!hay('Renta'))
         (categoria: 'Renta', texto: 'Falta registrar la renta de este mes'),
@@ -1280,11 +1280,19 @@ class _SeccionGastosScreenState extends State<SeccionGastosScreen> {
                 e.g,
           ]
         : delMes;
+    // 1.50 (A3b-27): el totalizador usa el predicado
+    // CANÓNICO esGastoAnulado (1/true/'1') — con el chequeo
+    // crudo `== true`, un anulado guardado como 1 contaba
+    // en el total de esta pantalla y no en gastosDe/
+    // gastosDelMes: la lista no cuadraba con los totales.
+    // El filtro vive AQUÍ, en el consumidor que totaliza;
+    // la lista compartida (gastosTodos) sigue mostrando
+    // los anulados tachados a propósito.
     final totalMes = delMes.fold<double>(
         0,
         (a, g) =>
             a +
-            (g['anulado'] == true
+            (esGastoAnulado(g)
                 ? 0
                 : ((g['monto'] as num?)?.toDouble() ?? 0)));
     // P-GES-18 (1.48): el total se calcula sobre lo MOSTRADO
@@ -1294,7 +1302,7 @@ class _SeccionGastosScreenState extends State<SeccionGastosScreen> {
         0,
         (a, g) =>
             a +
-            (g['anulado'] == true
+            (esGastoAnulado(g)
                 ? 0
                 : ((g['monto'] as num?)?.toDouble() ?? 0)));
     final fijos = _fijosFaltantes(delMes);
