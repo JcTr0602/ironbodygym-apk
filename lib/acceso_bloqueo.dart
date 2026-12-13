@@ -259,14 +259,13 @@ class AccesoBloqueoService {
     // bitácora: un fallo de disco en un unawaited sin
     // catch se convertía en error asíncrono no capturado
     // (falso crash fatal) en vez de un fallo registrado.
-    unawaited(db
-        .setMeta(_kAnclaServer, nueva.toUtc().toIso8601String())
-        .catchError((Object e) {
-      AppLog.error('candado', 'ancla_persistir_fallo', d: '$e');
-    }));
-    unawaited(db
-        .setMeta(_kAnclaPared, _anclaPared!.toUtc().toIso8601String())
-        .catchError((Object e) {
+    // A10-04·a: la pareja se persiste en UNA sola escritura
+    // dentro de esta misma evaluación (sin ventana sin
+    // persistir y sin pareja partida si el proceso muere).
+    unawaited(db.setMetas({
+      _kAnclaServer: nueva.toUtc().toIso8601String(),
+      _kAnclaPared: _anclaPared!.toUtc().toIso8601String(),
+    }).catchError((Object e) {
       AppLog.error('candado', 'ancla_persistir_fallo', d: '$e');
     }));
   }

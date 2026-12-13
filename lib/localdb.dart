@@ -10991,6 +10991,21 @@ class LocalDb {
   Future<void> setMetaEn(DatabaseExecutor ex, String k, String v) =>
       ex.insert('meta', {'k': k, 'v': v},
           conflictAlgorithm: ConflictAlgorithm.replace);
+
+  /// 1.50 (A10-04·a): varias metas en UNA sola escritura
+  /// transaccional. La persistencia sigue siendo por
+  /// evaluación (sin ventana sin persistir), pero la pareja
+  /// queda atómica: un corte a mitad ya no deja una meta
+  /// nueva junto a la otra vieja.
+  Future<void> setMetas(Map<String, String> pares) async {
+    if (pares.isEmpty) return;
+    final d = await db;
+    await d.transaction((txn) async {
+      for (final e in pares.entries) {
+        await setMetaEn(txn, e.key, e.value);
+      }
+    });
+  }
   Future<String?> getMeta(String k, {DatabaseExecutor? txn}) async {
     final d = txn ?? await db;
     final rows = await d.query('meta', where: 'k=?', whereArgs: [k]);
