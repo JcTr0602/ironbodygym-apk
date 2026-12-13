@@ -10,6 +10,7 @@ import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../app_log.dart';
 import '../auth.dart';
 import '../caja_reglas.dart';
 import '../clientes_cli.dart' hide clientePorId; // INTEGRACIÓN 1.48: se usa el clientePorId async de negocio.dart
@@ -2685,6 +2686,19 @@ class _BuscarScreenState extends State<BuscarScreen>
       // ARG136-08: por la vía que consume el error a
       // propósito (el finally no captura el fallo asíncrono).
       SyncEngine.instance.pushEnSegundoPlano();
+    } catch (e) {
+      // A10-17·d (SOL): el try/finally no capturaba — un
+      // fallo del cobro (permiso, diálogo, cobro con
+      // recibo) subía sin nombre a los llamadores void y
+      // el dueño no sabía si cobró o no. Captura con
+      // bitácora + aviso amable; SIN reintento automático
+      // (la guarda _pagoEnCursoBuscar no se toca).
+      AppLog.error('buscar', 'cobrar_desde_buscar_fallo', d: '$e');
+      if (mounted) {
+        mostrarSnack(context,
+            'No se pudo completar el cobro. Revisa el cliente antes de reintentar.',
+            significado: SignificadoChip.error);
+      }
     } finally {
       _pagoEnCursoBuscar = false;
     }
