@@ -186,7 +186,13 @@ class _BandaActualizacionGestionState
       if (mounted && _claveEvaluada == clave) {
         setState(() => _ligeraEvaluada = v);
       }
-    }).catchError((_) {});
+    }).catchError((_) {
+      // 1.50 (A4B-16): un error de evaluación no deja la
+      // clave instalada — se suelta para que la próxima
+      // pasada reevalúe en vez de cachear el fallo como
+      // «sin vía ligera» para siempre.
+      if (_claveEvaluada == clave) _claveEvaluada = null;
+    });
   }
 
   @override

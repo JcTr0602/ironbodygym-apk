@@ -335,12 +335,22 @@ class _ActualizarAppScreenState extends State<ActualizarAppScreen> {
       _ligera = false;
       return;
     }
-    if (_ligeraDeRelease == oferta.releaseId && _ligera != null) return;
-    _ligeraDeRelease = oferta.releaseId;
+    // 1.50 (A4B-16): la clave incluye el SHA del parche
+    // (como la banda) y el resultado solo se aplica si
+    // la oferta sigue siendo ESA al aterrizar; un error
+    // de evaluación NO se cachea como `false` — se
+    // suelta la clave y la siguiente revisión reevalúa
+    // (antes un fallo transitorio de lectura dejaba la
+    // vía ligera apagada para toda la release).
+    final clave = '${oferta.releaseId}:${oferta.parche!.sha256}';
+    if (_ligeraDeRelease == clave && _ligera != null) return;
+    _ligeraDeRelease = clave;
     esLigeraDisponibleAhora(oferta).then((v) {
-      if (mounted) setState(() => _ligera = v);
+      if (mounted && _ligeraDeRelease == clave) {
+        setState(() => _ligera = v);
+      }
     }).catchError((_) {
-      if (mounted) setState(() => _ligera = false);
+      if (_ligeraDeRelease == clave) _ligeraDeRelease = null;
     });
   }
 
