@@ -859,7 +859,8 @@ class ActualizadorControlador {
     final falloNL = _noLegibleTransitorio[oferta.releaseId];
     if (falloNL != null &&
         (falloNL.veces >= _maxNoLegibleTransitorio ||
-            DateTime.now().difference(falloNL.ultimo) <
+            DateTime.now() // ironbody-allow:datetime-now reloj interno de enfriamiento, sin payloads (patrón del actualizador)
+                    .difference(falloNL.ultimo) <
                 _enfriamientoNoLegible)) {
       return (estado: estado, parche: false);
     }
@@ -872,7 +873,7 @@ class ActualizadorControlador {
       // persistir el motivo.
       _noLegibleTransitorio[oferta.releaseId] = (
         veces: (falloNL?.veces ?? 0) + 1,
-        ultimo: DateTime.now(),
+        ultimo: DateTime.now(), // ironbody-allow:datetime-now reloj interno de enfriamiento, sin payloads
       );
       await telemetria.registrar(
         EventoActualizacion.viaElegida,

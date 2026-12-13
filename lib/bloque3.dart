@@ -1498,10 +1498,10 @@ class SolicitudesAdelantoService {
     final uuidPeticion = const Uuid().v4();
     var duplicada = false;
     try {
-      final d = await LocalDb.instance.db;
+      final dbOps = LocalDb.instance;
+      final d = await dbOps.db;
       await d.transaction((txn) async {
-        for (final op
-            in await LocalDb.instance.pendingOpsLectura(txn: txn)) {
+        for (final op in await dbOps.pendingOpsLectura(txn: txn)) {
           if ('${op['tipo']}' != kTipoOpSolicitarAdelanto) continue;
           final estadoOp = '${op['estado'] ?? ''}';
           if (estadoOp != 'pendiente' && estadoOp != 'enviada') {
@@ -1522,7 +1522,7 @@ class SolicitudesAdelantoService {
             return;
           }
         }
-        await LocalDb.instance.queueOp(
+        await dbOps.queueOp(
           opUuid: uuidPeticion,
           tipo: kTipoOpSolicitarAdelanto,
           payload: {
@@ -2039,10 +2039,10 @@ class SolicitudesRellenoService {
     final uuidPeticion = const Uuid().v4();
     var duplicada = false;
     try {
-      final d = await LocalDb.instance.db;
+      final dbOps = LocalDb.instance;
+      final d = await dbOps.db;
       await d.transaction((txn) async {
-        for (final op
-            in await LocalDb.instance.pendingOpsLectura(txn: txn)) {
+        for (final op in await dbOps.pendingOpsLectura(txn: txn)) {
           if ('${op['tipo']}' != kTipoOpSolicitarRelleno) continue;
           if ('${op['estado']}' == 'error') continue;
           if (tidSesion != null &&
@@ -2058,7 +2058,7 @@ class SolicitudesRellenoService {
             return;
           }
         }
-        await LocalDb.instance.queueOp(
+        await dbOps.queueOp(
           opUuid: uuidPeticion,
           tipo: kTipoOpSolicitarRelleno,
           payload: {
