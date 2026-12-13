@@ -312,6 +312,7 @@ class TarjetaAccionesCliente extends StatelessWidget {
   });
 
   Widget _fila({
+    required BuildContext context,
     required IconData icono,
     required Color color,
     required String texto,
@@ -337,8 +338,11 @@ class TarjetaAccionesCliente extends StatelessWidget {
       ),
       title: Text(
         texto,
+        // 1.50 (B5b-06): el título de peligro es TEXTO —
+        // rol errorTexto por brillo, no el rojo crudo
+        // (que queda para el icono y su tinte).
         style: peligro
-            ? const TextStyle(color: AppColores.error)
+            ? TextStyle(color: AppColores.errorTexto(context))
             : null,
       ),
       trailing: chevron
@@ -391,6 +395,7 @@ class TarjetaAccionesCliente extends StatelessWidget {
           const SizedBox(height: AppEspacio.sm),
           if (onCongelar != null)
             _fila(
+              context: context,
               icono: congelado ? Icons.wb_sunny_rounded : Icons.ac_unit_rounded,
               color: AppColores.naranja,
               texto: congelado ? 'Descongelar' : 'Congelar',
@@ -407,10 +412,13 @@ class TarjetaAccionesCliente extends StatelessWidget {
             Text(
               'Zona de peligro',
               style: AppTexto.metadato.copyWith(
-                  color: AppColores.error,
+                  // 1.50 (B5b-06): rótulo en el rol de
+                  // texto de error, no en el crudo.
+                  color: AppColores.errorTexto(context),
                   fontWeight: FontWeight.w700),
             ),
             _fila(
+              context: context,
               icono: Icons.delete_outline_rounded,
               color: AppColores.error,
               texto: 'A papelera',
