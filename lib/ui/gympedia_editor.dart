@@ -389,8 +389,15 @@ class _GympediaEditorScreenState extends State<GympediaEditorScreen> {
     };
   }
 
-  Map<String, dynamic> _borradorActual() {
-    final a = _articuloActual();
+  Map<String, dynamic> _borradorActual() =>
+      _borradorDesdeArticulo(_articuloActual());
+
+  /// A10-24·j: el borrador persistido se construye DESDE
+  /// un artículo dado (la instantánea al publicar), no
+  /// releyendo los controladores vivos: lo que se publica
+  /// y lo que queda guardado como limpio es lo mismo.
+  Map<String, dynamic> _borradorDesdeArticulo(
+      Map<String, dynamic> a) {
     return {
       'slug': a['id'],
       'titulo': a['titulo'],
@@ -608,7 +615,15 @@ class _GympediaEditorScreenState extends State<GympediaEditorScreen> {
       _baseRevision = _baseRevision + 1;
       _imagenCambiada = false;
       _imagenLocal = '';
-      await _db.gympediaGuardarBorrador(_borradorActual());
+      // A10-24·j: el borrador que queda se construye desde
+      // la INSTANTÁNEA publicada, y la huella se calcula
+      // sobre ESE borrador: antes salían de los
+      // controladores vivos y un cambio tecleado durante
+      // la operación quedaba marcado como limpio sin
+      // haberse publicado.
+      final borradorPublicado =
+          _borradorDesdeArticulo(instantanea.articulo);
+      await _db.gympediaGuardarBorrador(borradorPublicado);
       if (rutaSubida.isNotEmpty) {
         await _db.gympediaBorrarImagenLocal(rutaSubida);
       }
@@ -618,7 +633,8 @@ class _GympediaEditorScreenState extends State<GympediaEditorScreen> {
       // A10-23·j: cadena completa — el uuid se suelta y el
       // próximo publicar nace con uno nuevo.
       _opUuidPublicar = null;
-      _huella = _huellaActual();
+      _huella = jsonEncode(Map<String, dynamic>.from(borradorPublicado)
+        ..remove('actualizado_ts'));
       // 1.30 Oleada 6 (§8.2.1-2, cierra GY-03): si el artículo
       // quedó SIN imagen habiéndola tenido publicada, el objeto
       // del bucket se borra en ESTA misma operación — la
@@ -840,7 +856,11 @@ class _GympediaEditorScreenState extends State<GympediaEditorScreen> {
         controller: c,
         maxLines: lineas,
         readOnly: soloLectura,
-        enabled: !soloLectura,
+        // A10-24·j: durante una operación (_ocupado) los
+        // campos se congelan: editar mientras _publicar
+        // vuela dejaba cambios fuera de la instantánea
+        // marcados como limpios.
+        enabled: !soloLectura && !_ocupado,
         style: mono ? AppTexto.codigo : null,
         decoration: InputDecoration(
           labelText: etiqueta,
@@ -863,7 +883,7 @@ class _GympediaEditorScreenState extends State<GympediaEditorScreen> {
             IconButton(
               icon: const Icon(Icons.add_circle_outline_rounded),
               tooltip: 'Añadir $singular',
-              onPressed: cs.length >= 10
+              onPressed: cs.length >= 10 || _ocupado
                   ? null
                   : () => setState(() => cs.add(TextEditingController())),
             ),
@@ -878,6 +898,8 @@ class _GympediaEditorScreenState extends State<GympediaEditorScreen> {
                   child: TextField(
                     controller: cs[i],
                     maxLines: 2,
+                    // A10-24·j: congelada durante _ocupado.
+                    enabled: !_ocupado,
                     decoration: InputDecoration(
                       labelText: '$singular ${i + 1}',
                       border: const OutlineInputBorder(),
@@ -887,7 +909,7 @@ class _GympediaEditorScreenState extends State<GympediaEditorScreen> {
               ),
               IconButton(
                 icon: const Icon(Icons.remove_circle_outline_rounded),
-                onPressed: cs.length <= 1
+                onPressed: cs.length <= 1 || _ocupado
                     ? null
                     : () => setState(() {
                           cs[i].dispose();
@@ -1031,6 +1053,8 @@ class _GympediaEditorScreenState extends State<GympediaEditorScreen> {
                         ],
                         alCambiar: (v) =>
                             setState(() => _categoria = v ?? _categoria),
+                        // A10-24·j: congelado durante _ocupado.
+                        habilitado: !_ocupado,
                       ),
                     ),
                     const SizedBox(width: 12),
@@ -1046,6 +1070,7 @@ class _GympediaEditorScreenState extends State<GympediaEditorScreen> {
                         ],
                         alCambiar: (v) =>
                             setState(() => _sello = v ?? _sello),
+                        habilitado: !_ocupado,
                       ),
                     ),
                   ],
@@ -1065,6 +1090,7 @@ class _GympediaEditorScreenState extends State<GympediaEditorScreen> {
                   ],
                   alCambiar: (v) =>
                       setState(() => _nivel = v ?? _nivel),
+                  habilitado: !_ocupado,
                 ),
                 const SizedBox(height: 12),
                 _campoTexto('Lo esencial (resumen corto)', _esencial,
@@ -1105,7 +1131,7 @@ class _GympediaEditorScreenState extends State<GympediaEditorScreen> {
                               IconButton(
                                 icon:
                                     const Icon(Icons.remove_circle_outline_rounded),
-                                onPressed: _refs.length <= 2
+                                onPressed: _refs.length <= 2 || _ocupado
                                     ? null
                                     : () => setState(() {
                                           _refs[i].dispose();
@@ -1122,8 +1148,9 @@ class _GympediaEditorScreenState extends State<GympediaEditorScreen> {
                   Align(
                     alignment: Alignment.centerLeft,
                     child: TextButton.icon(
-                      onPressed: () =>
-                          setState(() => _refs.add(_RefEdit())),
+                      onPressed: _ocupado
+                          ? null
+                          : () => setState(() => _refs.add(_RefEdit())),
                       icon: const Icon(Icons.add_rounded),
                       label: const Text('Añadir referencia'),
                     ),
@@ -1145,7 +1172,9 @@ class _GympediaEditorScreenState extends State<GympediaEditorScreen> {
                         FilterChip(
                           label: Text(s, style: AppTexto.metadato),
                           selected: _relacionados.contains(s),
-                          onSelected: (sel) => setState(() {
+                          onSelected: _ocupado
+                              ? null
+                              : (sel) => setState(() {
                             if (sel) {
                               if (_relacionados.length < 6) {
                                 _relacionados.add(s);
