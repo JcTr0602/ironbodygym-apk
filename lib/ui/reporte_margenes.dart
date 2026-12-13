@@ -24,7 +24,7 @@ import '../app_log.dart';
 /// de 0 se leía como «todo es margen» (100 %) y se sumaba al total.
 /// Esta es la ÚNICA función de margen de suplementos: la usan el
 /// reporte y el detalle del suplemento.
-({double precioUsd, double? margenUnitario, double? margenPotencial, double? pct}) margenSuplementoUsd({
+({double? precioUsd, double? margenUnitario, double? margenPotencial, double? pct, String? causaSinMargen}) margenSuplementoUsd({
   required Map<String, dynamic> s,
   double? tasaUsd,
 }) {
@@ -38,12 +38,21 @@ import '../app_log.dart';
   } else if (tasaUsd != null && tasaUsd > 1.0) {
     precioUsd = precioOficial / tasaUsd;
   }
+  // 1.50 A8e-30: el precio convertible AUSENTE queda null
+  // (antes un 0 inventado que pintaba «≈ \$0.00 USD») y la
+  // causa de exclusión se NOMBRA por separado — sin precio,
+  // sin tasa o sin costo no son lo mismo y los contadores
+  // de la pantalla los cuentan por su causa.
   if (precioUsd == null || precioUsd <= 0) {
     return (
-      precioUsd: precioUsd ?? 0,
+      precioUsd: null,
       margenUnitario: null,
       margenPotencial: null,
       pct: null,
+      causaSinMargen:
+          (moneda == 'CUP' && (tasaUsd == null || tasaUsd <= 1.0))
+              ? 'sin_tasa'
+              : 'sin_precio',
     );
   }
   // G05-2: sin costo válido no se inventa margen (ni se suma).
@@ -53,6 +62,7 @@ import '../app_log.dart';
       margenUnitario: null,
       margenPotencial: null,
       pct: null,
+      causaSinMargen: 'sin_costo',
     );
   }
   final margen = precioUsd - costo;
@@ -64,6 +74,7 @@ import '../app_log.dart';
     // stock vendible, con suelo 0.
     margenPotencial: margen * (stock < 0 ? 0 : stock),
     pct: margen / precioUsd * 100,
+    causaSinMargen: null,
   );
 }
 
@@ -154,9 +165,10 @@ class _ReporteMargenesScreenState
         'precio': (s['precio_oficial'] as num?)?.toDouble(),
         'precio_usd': m.precioUsd,
         'moneda': moneda,
-        'sin_tasa': m.margenUnitario == null &&
-            moneda == 'CUP' &&
-            (tasa == null || tasa <= 1.0),
+        // A8e-30: la causa viene de la función única, no se
+        // re-deriva aquí mezclando causas.
+        'causa_sin_margen': m.causaSinMargen,
+        'sin_tasa': m.causaSinMargen == 'sin_tasa',
         'stock': (s['stock'] as num?)?.toInt(),
         'margen_unitario': m.margenUnitario,
         'margen_potencial': m.margenPotencial,
@@ -313,13 +325,13 @@ class _ReporteMargenesScreenState
                 // no tienen costo válido (cuentan en
                 // «Productos» pero no en el margen).
                 if (_datos.any((r) =>
-                    r['margen_potencial'] == null &&
-                    r['sin_tasa'] != true))
+                    r['causa_sin_margen'] == 'sin_costo' ||
+                    r['causa_sin_margen'] == 'sin_precio'))
                   Padding(
                     padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
                     child: Text(
-                      '${_datos.where((r) => r['margen_potencial'] == null && r['sin_tasa'] != true).length} '
-                          '${_datos.where((r) => r['margen_potencial'] == null && r['sin_tasa'] != true).length == 1 ? 'producto sin costo válido' : 'productos sin costo válido'}: '
+                      '${_datos.where((r) => r['causa_sin_margen'] == 'sin_costo' || r['causa_sin_margen'] == 'sin_precio').length} '
+                          '${_datos.where((r) => r['causa_sin_margen'] == 'sin_costo' || r['causa_sin_margen'] == 'sin_precio').length == 1 ? 'producto sin costo o precio válido' : 'productos sin costo o precio válido'}: '
                           'fuera del total.',
                       style: AppTexto.metadato.copyWith(
                           color: AppColores.textoSecundario(context)),
