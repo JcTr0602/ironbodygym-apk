@@ -553,17 +553,16 @@ class _HistorialVentasScreenState
       if (intentos < 3 &&
           _posResaltado >= 0 &&
           _scrollCtrl.hasClients) {
-        final destino = _posResaltado * 116.0;
-        final maximo = _scrollCtrl.position.maxScrollExtent;
-        // 1.36 H-B3 (136-765): el salto estimado va ANIMADO
-        // (animateTo), no con jumpTo brusco; el ajuste fino
-        // lo hace ensureVisible con la medición real del
-        // ítem cuando la fila ya existe.
-        _scrollCtrl.animateTo(destino > maximo ? maximo : destino,
-            // UI136-07: por la guarda de «Reducir movimiento».
-            duration:
-                AppMovimiento.resuelta(context, AppMovimiento.larga),
-            curve: AppMovimiento.curva);
+        // 1.50 A8e-31: el salto estimado va UNA sola vez y
+        // con jumpTo — antes cada reintento relanzaba un
+        // animateTo que cancelaba el anterior y la lista
+        // vibraba sin llegar; el ajuste fino lo hace
+        // ensureVisible cuando la fila ya existe.
+        if (intentos == 0) {
+          final destino = _posResaltado * 116.0;
+          final maximo = _scrollCtrl.position.maxScrollExtent;
+          _scrollCtrl.jumpTo(destino > maximo ? maximo : destino);
+        }
         WidgetsBinding.instance.addPostFrameCallback(
             (_) => _irAResaltado(intentos + 1));
       }
