@@ -5308,6 +5308,11 @@ class TarjetaDecision extends StatelessWidget {
         // AUNQUE venga solo (antes la fila entera dependía
         // del contexto principal o de la prioridad y un
         // secundario solitario se perdía).
+        // 1.50 (B6b-06): cuando AMBOS contextos vienen, el
+        // secundario se APILA bajo el principal — en la
+        // misma fila se truncaban mutuamente a 360 dp. El
+        // chip NO se mueve (F2S-14 lo sacó del Flexible a
+        // propósito).
         if (contexto != null ||
             contextoSecundario != null ||
             prioridadTexto != null) ...[
@@ -5334,21 +5339,6 @@ class TarjetaDecision extends StatelessWidget {
                       )),
                 ),
               ],
-              if (contextoSecundario != null) ...[
-                const SizedBox(width: AppEspacio.sm),
-                if (iconoContextoSecundario != null) ...[
-                  Icon(iconoContextoSecundario,
-                      size: 14, color: secundario),
-                  const SizedBox(width: 2),
-                ],
-                Flexible(
-                  child: Text(contextoSecundario!,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: AppTexto.metadato
-                          .copyWith(color: secundario)),
-                ),
-              ],
               const Spacer(),
               if (prioridadTexto != null) ...[
                 Container(
@@ -5364,6 +5354,25 @@ class TarjetaDecision extends StatelessWidget {
               ],
             ],
           ),
+          if (contextoSecundario != null) ...[
+            const SizedBox(height: AppEspacio.xs),
+            Row(
+              children: [
+                if (iconoContextoSecundario != null) ...[
+                  Icon(iconoContextoSecundario,
+                      size: 14, color: secundario),
+                  const SizedBox(width: 2),
+                ],
+                Flexible(
+                  child: Text(contextoSecundario!,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: AppTexto.metadato
+                          .copyWith(color: secundario)),
+                ),
+              ],
+            ),
+          ],
         ],
         if (motivo != null) ...[
           const SizedBox(height: 8),
