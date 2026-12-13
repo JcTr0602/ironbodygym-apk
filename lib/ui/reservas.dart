@@ -1711,7 +1711,9 @@ class _MiniFotoReservaState extends State<_MiniFotoReserva> {
 
   Future<File?> _resolver() async {
     final local = widget.fotoLocal;
-    if (local != null && local.isNotEmpty && File(local).existsSync()) {
+    // 1.50 A8e-02: existencia ASÍNCRONA — el chequeo
+    // síncrono bloqueaba un frame del hilo de UI por foto.
+    if (local != null && local.isNotEmpty && await File(local).exists()) {
       return File(local);
     }
     final storage = widget.fotoStorage;
@@ -1914,7 +1916,9 @@ class _AvatarReservaClienteState extends State<_AvatarReservaCliente> {
 
   Future<File?> _resolver() async {
     final local = widget.fotoLocal;
-    if (local != null && local.isNotEmpty && File(local).existsSync()) {
+    // 1.50 A8e-02: existencia ASÍNCRONA — el chequeo
+    // síncrono bloqueaba un frame del hilo de UI por foto.
+    if (local != null && local.isNotEmpty && await File(local).exists()) {
       return File(local);
     }
     final storage = widget.fotoStorage;
