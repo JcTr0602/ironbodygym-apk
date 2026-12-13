@@ -448,7 +448,7 @@ Future<bool> exportarExcel({
     // Confirmado (o sin confirmación): AHORA se escribe.
     final dir = dirExport = await prepararDirExportacion(
         await getTemporaryDirectory(),
-        DateTime.now().millisecondsSinceEpoch);
+        ahoraHabana().millisecondsSinceEpoch);
     final f1 = File('${dir.path}/clientes_ironbody.csv');
     final f2 = File(
         '${dir.path}/pagos_${n.year}-${n.month.toString().padLeft(2, '0')}_ironbody.csv');
