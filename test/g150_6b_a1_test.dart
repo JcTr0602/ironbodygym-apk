@@ -63,6 +63,17 @@ void main() {
     });
   });
 
+  group('A1-22·a · la sonda del Foreground Service lleva '
+      'timeout', () {
+    test('isRunningService se espera con .timeout acotado', () {
+      expect(
+          sync,
+          contains('await FlutterForegroundTask\n'
+              '            .isRunningService\n'
+              '            .timeout(const Duration(seconds: 5));'));
+    });
+  });
+
   group('A1-21·d · el veredicto de rescate usa el testigo '
       'capturado antes de re-evaluar', () {
     test('_sincronizar captura previosAntes antes de _evaluar() y '

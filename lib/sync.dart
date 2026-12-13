@@ -5773,8 +5773,14 @@ class SyncEngine {
       // fotos, no duplicar el trabajo (carrera entre isolates).
       int fotosSubidas = 0;
       try {
-        final fgCorriendo =
-            await FlutterForegroundTask.isRunningService;
+        // 1.50 (A1-22·a): la sonda del servicio en primer
+        // plano lleva timeout — un canal que nunca responde
+        // colgaba el ciclo indefinidamente CON EL LOCK
+        // TOMADO; ahora cae en el catch de la guarda y el
+        // ciclo sigue su curso.
+        final fgCorriendo = await FlutterForegroundTask
+            .isRunningService
+            .timeout(const Duration(seconds: 5));
         // 1.23 (sello de Argón): si el que corre ES el propio
         // FGS (desdeForeground), la guarda no salta el drenado
         // — saltarlo dejaba al servicio girando sin hacer su
