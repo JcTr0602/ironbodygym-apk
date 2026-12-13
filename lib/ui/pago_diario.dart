@@ -100,25 +100,35 @@ class _PagoDiarioScreenState extends State<PagoDiarioScreen> {
     super.initState();
     // v1.3.1: turno por defecto según la hora del día.
     _turno = ahoraHabana().hour >= 12 ? 'tarde' : 'mañana';
-    LocalDb.instance.getAjustes().then((aj) {
-      if (mounted) {
-        // Yunque 3 (K6-3): lector tolerante A2-D2.
-        // P-GES-29: sin ajuste legible NO hay precio de reserva:
-        // la tarifa queda sin cargar y Registrar deshabilitado.
-        final monto = montoAjusteTolerante(aj['pago_diario']);
-        setState(() {
-          if (pagoDiarioListo(monto)) {
-            _precio = monto!;
-            _tarifaCargada = true;
-            _errorTarifa = null;
-          } else {
-            _errorTarifa =
-                'No se pudo cargar la tarifa del pago diario. '
-                'Reintenta antes de registrar.';
-          }
-        });
-      }
-    }).catchError((Object e) {
+    _cargarTarifaDiario();
+    _cargarHoy();
+  }
+
+  /// 1.50 B3-19: la carga de la tarifa del pago diario,
+  /// extraída del initState — con nombre propio y
+  /// REINTENTABLE: si la lectura fallaba, la pantalla se
+  /// quedaba en un «Cargando tarifa…» eterno (y enseñando
+  /// «0 CUP por turno») sin ninguna salida en la pantalla.
+  Future<void> _cargarTarifaDiario() async {
+    try {
+      final aj = await LocalDb.instance.getAjustes();
+      if (!mounted) return;
+      // Yunque 3 (K6-3): lector tolerante A2-D2.
+      // P-GES-29: sin ajuste legible NO hay precio de reserva:
+      // la tarifa queda sin cargar y Registrar deshabilitado.
+      final monto = montoAjusteTolerante(aj['pago_diario']);
+      setState(() {
+        if (pagoDiarioListo(monto)) {
+          _precio = monto!;
+          _tarifaCargada = true;
+          _errorTarifa = null;
+        } else {
+          _errorTarifa =
+              'No se pudo cargar la tarifa del pago diario. '
+              'Reintenta antes de registrar.';
+        }
+      });
+    } catch (e) {
       // P-GES-29: el fallo de lectura se DICE, no se cobra a 200.
       AppLog.error('pago_diario', 'tarifa_fallo', d: '$e');
       if (mounted) {
@@ -126,8 +136,7 @@ class _PagoDiarioScreenState extends State<PagoDiarioScreen> {
             'No se pudo cargar la tarifa del pago diario. '
             'Reintenta antes de registrar.');
       }
-    });
-    _cargarHoy();
+    }
   }
 
   Future<void> _cargarHoy() async {
@@ -767,11 +776,27 @@ class _PagoDiarioScreenState extends State<PagoDiarioScreen> {
                       const SizedBox(width: AppEspacio.sm),
                       Expanded(
                         child: Text(
-                          'Pago diario · ${fmtMonto(_precio)} CUP '
-                          'por turno',
+                          // 1.50 B3-19: sin tarifa cargada la
+                          // cabecera no enseña «0 CUP por
+                          // turno» como si fuera el precio:
+                          // dice que está cargando o que falló.
+                          _tarifaCargada
+                              ? 'Pago diario · '
+                                  '${fmtMonto(_precio)} CUP por turno'
+                              : _errorTarifa != null
+                                  ? 'Pago diario · sin tarifa cargada'
+                                  : 'Pago diario · cargando tarifa…',
                           style: AppTexto.cuerpo,
                         ),
                       ),
+                      // 1.50 B3-19: el reintento de la tarifa,
+                      // en la propia cabecera que la anuncia.
+                      if (_errorTarifa != null)
+                        IconButton(
+                          icon: const Icon(Icons.refresh_rounded),
+                          tooltip: 'Reintentar la tarifa',
+                          onPressed: _cargarTarifaDiario,
+                        ),
                       const ChipEstado.semantico(
                         texto: 'Efectivo',
                         significado: SignificadoChip.neutral,
