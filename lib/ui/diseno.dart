@@ -892,33 +892,29 @@ class AppTexto {
     );
   }
 
-  /// 1.35 (UI-25): la familia de marca de los roles
-  /// grandes — Barlow Condensed, embebida en dos pesos
-  /// (600/700, declarada en pubspec.yaml). El wordmark
-  /// del login hereda la familia por salir de `display`.
-  /// 1.40 (ADJ-TIPO-02): Condensed queda SOLO en las
-  /// cifras grandes (display, displayPequeno, metrica,
-  /// pinDigitos) y en el nombre del cliente en su ficha.
-  static const familiaDisplay = 'Barlow Condensed';
+  /// 1.50 (B5a-11 ≡ B6c-01): la familia de los roles
+  /// grandes es Manrope, la de la vara de la casa —
+  /// SUSTITUYE a Barlow Condensed (1.35 UI-25 / 1.40
+  /// ADJ-TIPO-02). Manrope es más ancho que Barlow:
+  /// display, metrica y el nombre del cliente en su
+  /// ficha se verifican en la captura del cierre.
+  static const familiaDisplay = 'Manrope';
 
-  /// 1.40 (ADJ-TIPO-02): la familia del CUERPO — Barlow
-  /// completa (400/400i/500/600/700/800, los 6 TTF de
-  /// Clientes, declarada en pubspec.yaml). La llevan los
-  /// roles de cuerpo de abajo y, vía `ThemeData`, todo
-  /// widget Material. Sustituye a la decisión 1.35/1.36
-  /// de dejar el cuerpo en la fuente del sistema,
-  /// DEROGADA por Jc (2026-11-27): cada teléfono pintaba
-  /// un cuerpo distinto y «se ve fatal».
-  static const familiaCuerpo = 'Barlow';
+  /// 1.50 (B5a-11 ≡ B6c-01): la familia del CUERPO es
+  /// Manrope (400/500/600/700/800 empaquetados) —
+  /// sustituye a la Barlow de ADJ-TIPO-02 (1.40). La
+  /// llevan los roles de cuerpo de abajo y, vía
+  /// `ThemeData`, todo widget Material.
+  static const familiaCuerpo = 'Manrope';
 
   /// 1.36 (136-316): RED DE RESCATE declarada de las
   /// familias de la casa: si un glifo no está en el cmap
   /// de Barlow (→, ✓, ★…), el rescate por glifo cae en
   /// esta fuente ELEGIDA, no en la que el OEM decida.
-  /// Frontera de familias: Barlow Condensed = cifras
-  /// grandes y el nombre del cliente en su ficha (dato
-  /// «de marca», 136-303); Barlow = cuerpo; Roboto =
-  /// solo rescate de glifos ausentes en Barlow.
+  /// Frontera de familias (1.50 B5a-11): Manrope =
+  /// cifras grandes, nombre del cliente en su ficha
+  /// (dato «de marca», 136-303) y cuerpo; Roboto =
+  /// solo rescate de glifos ausentes en Manrope.
   static const familiaRespaldo = 'Roboto';
 
   /// 1.36 (136-316): la familia mono del editor de

@@ -100,6 +100,22 @@ flutter:
           weight: 700
         - asset: assets/fonts/Barlow-ExtraBold.ttf
           weight: 800
+    # 1.50 (B5a-11 ≡ B6c-01): Manrope, la familia de la
+    # vara de la casa — display y cuerpo. Barlow se
+    # conserva declarado mientras convivan capturas de
+    # comparación del cierre; su retirada es otra pieza.
+    - family: Manrope
+      fonts:
+        - asset: assets/fonts/Manrope-Regular.ttf
+          weight: 400
+        - asset: assets/fonts/Manrope-Medium.ttf
+          weight: 500
+        - asset: assets/fonts/Manrope-SemiBold.ttf
+          weight: 600
+        - asset: assets/fonts/Manrope-Bold.ttf
+          weight: 700
+        - asset: assets/fonts/Manrope-ExtraBold.ttf
+          weight: 800
     - family: Barlow Condensed
       fonts:
         - asset: assets/fonts/BarlowCondensed-SemiBold.ttf
