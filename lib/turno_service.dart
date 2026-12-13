@@ -1339,9 +1339,12 @@ class TurnoService {
           where: "telegram_id=? AND estado IN "
               "('cerrado_local','cerrado_sincronizado')",
           whereArgs: [tid],
-          orderBy: 'fecha_turno DESC, hora_cierre DESC',
-          limit: 15);
-      final avisado = await _db.getMeta('autocierre_avisado_id');
+          orderBy: 'fecha_turno DESC, hora_cierre DESC');
+      // 1.50 (A9a-24): sin límite de ventana (un cierre no
+      // automático intercalado ya no tapa el automático) y el
+      // acuse va POR ENTRENADOR, no en meta global.
+      final avisado =
+          await _db.getMeta('autocierre_avisado_id_$tid');
       for (final f in filas) {
         Map<String, dynamic> snap;
         try {
@@ -1364,7 +1367,13 @@ class TurnoService {
   /// Turno): el aviso no vuelve a salir.
   Future<void> marcarAutocierreAvisado(String turnoId) async {
     try {
-      await _db.setMeta('autocierre_avisado_id', turnoId);
+      // 1.50 (A9a-24): acuse por entrenador.
+      final tid = _auth.telegramId;
+      await _db.setMeta(
+          tid == null
+              ? 'autocierre_avisado_id'
+              : 'autocierre_avisado_id_$tid',
+          turnoId);
     } catch (_) {}
   }
 }
