@@ -1364,6 +1364,17 @@ class _AccesosClientesTabState extends State<AccesosClientesTab> {
   }
 
   Future<void> _generarPin(_SinAcceso cli) async {
+    // A10-25·h: la bandera anti-doble-toque se activa
+    // ANTES del diálogo de confirmación, no después: con
+    // el diálogo abierto, un segundo toque colaba una
+    // segunda generación y su PIN invalidaba el primero
+    // recién entregado. Se libera al cancelar o al
+    // terminar (el finally del cuerpo).
+    if (_generandoAcceso) return;
+    setState(() {
+      _generandoAcceso = true;
+      _generandoClienteId = cli.clienteId;
+    });
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -1381,15 +1392,26 @@ class _AccesosClientesTabState extends State<AccesosClientesTab> {
         ],
       ),
     );
-    if (ok != true || !mounted) return;
-    // Lote 1 Argón: gate propio + bandera anti-doble-toque (ver campo
-    // _generandoAcceso). Sin esto, dos toques disparaban dos RPC y el
-    // segundo PIN invalidaba el primero.
-    if (!AuthService().isOwner || _generandoAcceso) return;
-    setState(() {
-      _generandoAcceso = true;
-      _generandoClienteId = cli.clienteId;
-    });
+    if (ok != true || !mounted) {
+      if (mounted) {
+        setState(() {
+          _generandoAcceso = false;
+          _generandoClienteId = null;
+        });
+      }
+      return;
+    }
+    // Lote 1 Argón: gate propio (la bandera ya la puso la
+    // guarda de arriba).
+    if (!AuthService().isOwner) {
+      if (mounted) {
+        setState(() {
+          _generandoAcceso = false;
+          _generandoClienteId = null;
+        });
+      }
+      return;
+    }
     // 1.39 (corr139-g6 nº39 · G6-04 pata a): la mutación
     // invalida la caché ANTES de la RPC: el cargar() posterior
     // no puede unirse a un vuelo anterior a la mutación ni
@@ -1538,6 +1560,10 @@ class _AccesosClientesTabState extends State<AccesosClientesTab> {
       }
       return;
     }
+    // A10-25·h: la bandera se activa ANTES del diálogo,
+    // como en _generarPin, y se libera al cancelar.
+    if (_generandoAcceso) return;
+    setState(() => _generandoAcceso = true);
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -1558,11 +1584,16 @@ class _AccesosClientesTabState extends State<AccesosClientesTab> {
         ],
       ),
     );
-    if (ok != true || !mounted) return;
-    // Lote 1 Argón: gate propio + bandera anti-doble-toque (igual que
-    // _generarPin: dos masivas solapadas duplicaban PINs).
-    if (!AuthService().isOwner || _generandoAcceso) return;
-    setState(() => _generandoAcceso = true);
+    if (ok != true || !mounted) {
+      if (mounted) setState(() => _generandoAcceso = false);
+      return;
+    }
+    // Lote 1 Argón: gate propio (la bandera ya la puso la
+    // guarda de arriba).
+    if (!AuthService().isOwner) {
+      if (mounted) setState(() => _generandoAcceso = false);
+      return;
+    }
     // 1.39 (nº39 · G6-04 pata a): invalidar antes de la RPC,
     // como en _generarPin.
     AccesoAppCache.instance.invalidar();
