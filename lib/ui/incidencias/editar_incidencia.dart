@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
@@ -202,6 +203,22 @@ class _EditarIncidenciaScreenState extends State<EditarIncidenciaScreen> {
     }
   }
 
+  // A10-10·n (OPT): debounce de la búsqueda de cliente —
+  // el onChanged lanzaba la consulta al espejo en CADA
+  // tecla; ahora la consulta sale tras una pausa breve de
+  // tecleo (la lista final es la misma).
+  Timer? _debounceBusquedaCliente;
+
+  void _alCambiarBusquedaCliente(String q) {
+    _debounceBusquedaCliente?.cancel();
+    if (q.trim().length < 2) {
+      setState(() => _sugerenciasCliente = []);
+      return;
+    }
+    _debounceBusquedaCliente = Timer(
+        const Duration(milliseconds: 300), () => _buscarClientes(q));
+  }
+
   Future<void> _buscarClientes(String q) async {
     if (q.trim().length < 2) {
       setState(() => _sugerenciasCliente = []);
@@ -239,6 +256,7 @@ class _EditarIncidenciaScreenState extends State<EditarIncidenciaScreen> {
 
   @override
   void dispose() {
+    _debounceBusquedaCliente?.cancel();
     _ctrlDesc.dispose();
     _ctrlDetalle.dispose();
     _ctrlUbicacion.dispose();
@@ -432,7 +450,7 @@ class _EditarIncidenciaScreenState extends State<EditarIncidenciaScreen> {
                   prefixIcon: Icon(Icons.person_search_rounded),
                   border: OutlineInputBorder(),
                 ),
-                onChanged: _buscarClientes,
+                onChanged: _alCambiarBusquedaCliente,
               ),
               if (_sugerenciasCliente.isNotEmpty)
                 _sugerenciasClienteWidget(),
