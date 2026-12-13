@@ -957,6 +957,11 @@ class SelloVeredicto extends StatelessWidget {
         ),
         child: Text(
           texto.toUpperCase(),
+          // 1.50 (B6a-09): el sello es UNA línea con
+          // elipsis — un veredicto largo no puede crecer
+          // el sello ni desbordar su fila rotada.
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
           style: AppTexto.metadato.copyWith(
             color: color,
             // 1.41 (integración): bold (w700) — los pesos
