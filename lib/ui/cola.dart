@@ -1365,11 +1365,6 @@ class _ColaScreenState extends State<ColaScreen> {
   // grupo, fuera del conteo de «necesitan tu revisión».
   List<Map<String, dynamic>> _fallidasDiseno = [];
   SyncDetalle _det = const SyncDetalle();
-  // 1.38 (DES-BU-04): nº de avisos de la vigilancia del
-  // Centro, cargado en segundo plano como la bajada: la
-  // puerta al Centro solo pesa como tarjeta cuando hay
-  // algo que mirar (avisos o un estado que no es «ok»).
-  int _avisosCentro = 0;
   // v1.12.0 (E1/E2): resumen en sencillo + retenidas en ventana
   // de edición (retenerHasta → proximo_reintento futuro).
   int _retenidas = 0;
@@ -2186,16 +2181,18 @@ class _ColaScreenState extends State<ColaScreen> {
       });
     }
     unawaited(_cargarBajada());
-    unawaited(_cargarAvisosCentro());
+    unawaited(_evaluarVigilanciaAlCargar());
   }
 
-  /// 1.38 (DES-BU-04): cuenta los avisos de la vigilancia
-  /// (las reglas M4 del Centro) sin bloquear la pantalla.
-  /// evaluarVigilanciaSync nunca lanza; si la lectura
-  /// degradara, el conteo queda en el valor anterior.
-  Future<void> _cargarAvisosCentro() async {
-    final avisos = await evaluarVigilanciaSync();
-    if (mounted) setState(() => _avisosCentro = avisos.length);
+  /// 1.50 (A10-07·e): la comprobación de la vigilancia se
+  /// hace EXPLÍCITA al cargar la Cola: se llama a
+  /// evaluarVigilanciaSync() por su efecto (las reglas M4
+  /// del Centro se evalúan y sus avisos quedan registrados
+  /// allí), sin guardar un conteo que nadie leía — ese
+  /// conteo se escribió durante años sin que build() lo
+  /// pintara jamás. evaluarVigilanciaSync nunca lanza.
+  Future<void> _evaluarVigilanciaAlCargar() async {
+    await evaluarVigilanciaSync();
   }
 
   /// 1.35 (CAMPO-9): nombres de las entidades de los
