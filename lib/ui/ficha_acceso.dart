@@ -606,17 +606,6 @@ class _FichaAccesoScreenState extends State<FichaAccesoScreen> {
                     alTerminar: _refrescarTodo,
                   )),
         ),
-      OutlinedButton.icon(
-        icon: const Icon(Icons.phone_rounded, size: 18),
-        label: const Text('Cambiar teléfono'),
-        onPressed: _ocupado || revocado
-            ? null
-            : () => _conOcupado(() => cambiarTelefonoAcceso(
-                context,
-                clienteId: widget.clienteId,
-                telefonoActual: '${a['telefono'] ?? ''}',
-                alTerminar: _refrescarTodo)),
-      ),
       if (revocado)
         FilledButton.icon(
           icon: const Icon(Icons.restore_rounded, size: 18),
@@ -636,11 +625,36 @@ class _FichaAccesoScreenState extends State<FichaAccesoScreen> {
                   )),
         ),
     ];
+    // 1.50 (B2b-16): «Cambiar teléfono» se PROMOCIONA al
+    // Wrap principal (es dato de identidad, no ocasional):
+    // fuera del pliegue «Más acciones» y sin pintarse
+    // deshabilitado cuando el acceso está revocado.
+    final Widget? botonTelefono = revocado
+        ? null
+        : OutlinedButton.icon(
+            icon: const Icon(Icons.phone_rounded, size: 18),
+            label: const Text('Cambiar teléfono'),
+            onPressed: _ocupado
+                ? null
+                : () => _conOcupado(() => cambiarTelefonoAcceso(
+                    context,
+                    clienteId: widget.clienteId,
+                    telefonoActual: '${a['telefono'] ?? ''}',
+                    alTerminar: _refrescarTodo)),
+          );
     return Tarjeta(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           const Text('Acciones', style: AppTexto.subtitulo),
+          // 1.50 (B2b-16): el progreso de _ocupado va BAJO el
+          // título de la sección que trabaja, no al pie de
+          // toda la tarjeta tras la zona delicada.
+          if (_ocupado)
+            const Padding(
+              padding: EdgeInsets.only(top: AppEspacio.sm),
+              child: LinearProgressIndicator(),
+            ),
           const SizedBox(height: AppEspacio.sm),
           Wrap(
             spacing: 8,
@@ -648,6 +662,7 @@ class _FichaAccesoScreenState extends State<FichaAccesoScreen> {
             children: [
               principal,
               if (botonBloqueo != null) botonBloqueo,
+              if (botonTelefono != null) botonTelefono,
             ],
           ),
           if (ocasionales.isNotEmpty)
@@ -705,11 +720,6 @@ class _FichaAccesoScreenState extends State<FichaAccesoScreen> {
               ),
             ),
           ],
-          if (_ocupado)
-            const Padding(
-              padding: EdgeInsets.only(top: AppEspacio.md),
-              child: LinearProgressIndicator(),
-            ),
         ],
       ),
     );
