@@ -4029,7 +4029,12 @@ class _ActividadScreenState extends State<ActividadScreen>
       List<Map<String, dynamic>> items, DateTime ini, DateTime fin) {
     var total = 0.0;
     for (final a in items) {
-      final ts = '${a['ts'] ?? ''}';
+      // A10-21·c: el rango se juzga por el día del HECHO
+      // (captura_ts ?? ts), como _filtrados y la agrupación
+      // por día — no por el ts de SUBIDA: un cobro offline
+      // de ayer subido hoy descuadraba la comparativa.
+      final cap = '${a['captura_ts'] ?? ''}'.trim();
+      final ts = cap.isNotEmpty ? cap : '${a['ts'] ?? ''}';
       if (!tsEnRangoHabana(ts, ini, fin)) continue;
       double cup = 0, usd = 0;
       // F2F-04 (103-01): fiado fuera del total en ambas ramas.
