@@ -1474,29 +1474,49 @@ class _ActividadScreenState extends State<ActividadScreen>
     // (El precómputo de montos del feed vive arriba, antes
     // de la fusión: la deduplicación de ACT-IMPL-3 lo usa.)
     // v1.4.1 (Pieza 7): serie diaria para el mini gráfico.
+    // A10-26·c (1.50): ausencia CONFIRMADA (meta vacía) o
+    // corrupción CONFIRMADA (no decodifica) ⇒ la serie se
+    // LIMPIA y la pantalla muestra su estado vacío/sin meta;
+    // la serie anterior solo se conserva ante un fallo
+    // TRANSITORIO de lectura (la lectura misma lanzó).
+    String? rawSerie;
+    var lecturaSerieOk = true;
     try {
-      final rawSerie =
+      rawSerie =
           await LocalDb.instance.getMeta('sync_estado_actividad_serie');
-      if (rawSerie != null && rawSerie.isNotEmpty) {
-        serieCarga = [
-          for (final e in jsonDecode(rawSerie) as List)
-            Map<String, dynamic>.from(e as Map)
-        ];
+    } catch (_) {
+      lecturaSerieOk = false;
+    }
+    if (lecturaSerieOk) {
+      if (rawSerie == null || rawSerie.isEmpty) {
+        serieCarga = [];
+      } else {
+        try {
+          serieCarga = [
+            for (final e in jsonDecode(rawSerie) as List)
+              Map<String, dynamic>.from(e as Map)
+          ];
+        } on FormatException catch (e) {
+          AppLog.error('actividad', 'serie_corrupta_limpiada', d: '$e');
+          serieCarga = [];
+        } catch (_) {
+          serieCarga = [];
+        }
+      }
+      if (rawSerie != null && rawSerie.isNotEmpty && serieCarga.isNotEmpty) {
         // Frescura (panel T4): la serie del puente SIEMPRE
         // termina en hoy (Habana). Si la guardada termina antes
         // de ayer, está vencida: no se presenta como actual.
-        if (serieCarga.isNotEmpty) {
-          final hoy = hoyHabanaIso();
-          // ACT-IMPL-9 (H2.4, de paso): ayer por aritmética
-          // de calendario (sumarDiasIso), no restando 24 h a
-          // un instante: contra el cambio de hora, «ayer»
-          // podía salir con la fecha equivocada.
-          final ayer = sumarDiasIso(hoy, -1);
-          final ultima = '${serieCarga.last['fecha'] ?? ''}';
-          if (ultima != hoy && ultima != ayer) serieCarga = [];
-        }
+        final hoy = hoyHabanaIso();
+        // ACT-IMPL-9 (H2.4, de paso): ayer por aritmética
+        // de calendario (sumarDiasIso), no restando 24 h a
+        // un instante: contra el cambio de hora, «ayer»
+        // podía salir con la fecha equivocada.
+        final ayer = sumarDiasIso(hoy, -1);
+        final ultima = '${serieCarga.last['fecha'] ?? ''}';
+        if (ultima != hoy && ultima != ayer) serieCarga = [];
       }
-    } catch (_) {}
+    }
     await _cargarGuardados();
     // F2F-04 (102-11): la tasa se resuelve ANTES de bajar
     // _cargando: la pantalla no se presenta «lista» con los
