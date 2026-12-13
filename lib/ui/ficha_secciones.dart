@@ -429,8 +429,11 @@ class CabeceraFicha extends StatelessWidget {
     // grafito pensada para vivir sobre la foto.
     final oscuro = Theme.of(context).brightness == Brightness.dark;
     final boton = Material(
+      // 1.50 (B2b-09): en oscuro el botón de foto también es
+      // grafitoTactico (con su borde): con fondo superficie
+      // se leía como hueco de la tarjeta, no como acción.
       color: oscuro
-          ? AppColores.superficie(context)
+          ? AppColores.grafitoTactico
           : AppColores.grafitoTactico.withValues(alpha: 0.62),
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(AppRadio.circular),
@@ -513,6 +516,26 @@ class CabeceraFicha extends StatelessWidget {
         valor: telefonoTexto!,
         derecha: true);
     if (onTelefonoTap == null) return ancla;
+    // 1.50 (B2b-09): el ancla tocable se DISTINGUE de la
+    // estática con el icono de su acción, salido del mismo
+    // telefonoEsWa ya calculado (sin gramática nueva):
+    // chat si abre WhatsApp, llamada si marca el número.
+    final conIcono = Row(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        ancla,
+        const SizedBox(width: AppEspacio.xs),
+        Padding(
+          padding: const EdgeInsets.only(top: 2),
+          child: Icon(
+            telefonoEsWa ? Icons.chat_rounded : Icons.call_rounded,
+            size: 16,
+            color: AppColores.textoSecundario(context),
+          ),
+        ),
+      ],
+    );
     return Semantics(
       button: true,
       label: telefonoEsWa ? 'Abrir WhatsApp' : 'Llamar por teléfono',
@@ -529,7 +552,7 @@ class CabeceraFicha extends StatelessWidget {
             // táctil de 48 se conserva.
             alignment: Alignment.topRight,
             widthFactor: 1,
-            child: ancla,
+            child: conIcono,
           ),
         ),
       ),
