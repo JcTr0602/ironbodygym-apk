@@ -58,6 +58,14 @@ List<T> ordenarEsencialesPrimero<T>(
 /// hoy, una divergencia mañana.
 bool flagEsencialGuia(Object? v) => v == true || v == 1;
 
+/// A10-24·k (1.50, PURO): un borrador cuyo documento no se
+/// pudo decodificar está DAÑADO — se marca con esta clave al
+/// decodificar, para mostrarlo como dañado/no disponible y
+/// no disfrazado de «ficha sin título».
+const kDocBorradorDanado = '__danado';
+bool docBorradorDanado(Map<String, dynamic> doc) =>
+    doc[kDocBorradorDanado] == true;
+
 int esencialesTrasPublicar({
   required List<Map<String, dynamic>> publicadas,
   required List<Map<String, dynamic>> candidatosDoc,
@@ -451,7 +459,10 @@ class _GuiaScreenState extends State<GuiaScreen> {
       m['id'] = '${b['slug']}';
       return m;
     } catch (_) {
-      return {'id': '${b['slug']}', 'titulo': ''};
+      // A10-24·k: corrupto ≠ sin título: se marca dañado y el
+      // original se CONSERVA hasta que el usuario decida
+      // (descartarlo o empezar uno nuevo, de forma explícita).
+      return {'id': '${b['slug']}', 'titulo': '', kDocBorradorDanado: true};
     }
   }
 
@@ -483,8 +494,47 @@ class _GuiaScreenState extends State<GuiaScreen> {
   /// SL-10 G13-4: el nombre VISIBLE de un borrador en
   /// los listados del lote — su título, nunca el slug.
   String _nombreBorrador(Map<String, dynamic> b) {
-    final t = '${_docBorrador(b)['titulo'] ?? ''}'.trim();
+    final doc = _docBorrador(b);
+    if (docBorradorDanado(doc)) return 'Borrador dañado';
+    final t = '${doc['titulo'] ?? ''}'.trim();
     return t.isEmpty ? 'Ficha sin título' : t;
+  }
+
+  /// A10-24·k: el borrador dañado NO se abre en el editor ni
+  /// se borra solo: se explica y el usuario elige descartarlo
+  /// o empezar uno nuevo; el original queda hasta entonces.
+  Future<void> _mostrarBorradorDanado(Map<String, dynamic> b) async {
+    final accion = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Borrador dañado'),
+        content: const Text(
+            'Este borrador no se pudo leer y no está disponible. '
+            'Se conserva tal cual hasta que decidas: puedes '
+            'descartarlo o empezar un borrador nuevo.'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop('conservar'),
+            child: const Text('Conservar'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop('nuevo'),
+            child: const Text('Empezar uno nuevo'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(ctx).pop('descartar'),
+            child: const Text('Descartar'),
+          ),
+        ],
+      ),
+    );
+    if (!mounted) return;
+    if (accion == 'descartar') {
+      await _db.guiaEliminarBorrador('${b['slug']}');
+      await _cargar();
+    } else if (accion == 'nuevo') {
+      await _abrirEditor();
+    }
   }
 
   /// A10-11·k (LIM): la evaluación de UN borrador para el
@@ -1010,14 +1060,18 @@ class _GuiaScreenState extends State<GuiaScreen> {
               padding: const EdgeInsets.only(bottom: AppEspacio.sm),
               child: Tarjeta(
                 padding: EdgeInsets.zero,
-                onTap: () => _abrirEditor(borrador: b),
+                onTap: () => docBorradorDanado(_docBorrador(b))
+                    ? _mostrarBorradorDanado(b)
+                    : _abrirEditor(borrador: b),
                 child: ListTile(
                 leading: Icon(Icons.edit_note_rounded,
                     color: AppColores.textoSecundario(context)),
                 title: Text(
-                    '${_docBorrador(b)['titulo']}'.isEmpty
-                        ? '(sin título)'
-                        : '${_docBorrador(b)['titulo']}',
+                    docBorradorDanado(_docBorrador(b))
+                        ? 'Borrador dañado — no disponible'
+                        : '${_docBorrador(b)['titulo']}'.isEmpty
+                            ? '(sin título)'
+                            : '${_docBorrador(b)['titulo']}',
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis),
                 subtitle: Text(
