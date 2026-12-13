@@ -1792,17 +1792,28 @@ class _ColaScreenState extends State<ColaScreen> {
     // v1.12.0 (E1/E2): totales reales (la lista visible tiene
     // límite) + retenidas + la más antigua, para el resumen en
     // sencillo y el botón «Subir ahora».
-    var retenidas = 0;
+    // A10-02·e (OPT): los conteos GLOBALES solo se piden
+    // para el dueño. Al no-dueño se le sobrescribían después
+    // con las consultas «De» (por autor) — pedirlos era
+    // trabajo tirado y, peor, si las «De» fallaban, las
+    // retenidas y la antigüedad se quedaban con los valores
+    // GLOBALES (de otros) en su pantalla. Sin dueño, el
+    // punto de partida es lo de la carga anterior y solo
+    // lo rellenan sus consultas por autor.
+    var retenidas = _esDueno ? 0 : _retenidas;
     var totalPendientes = 0;
     var desglosePendientes = <String, int>{};
-    String? masAntiguaIso;
-    try {
-      retenidas = await LocalDb.instance.countOpsRetenidas();
-      totalPendientes = await LocalDb.instance.countPendingOps();
-      desglosePendientes = await LocalDb.instance.conteoPendientesPorTipo();
-      masAntiguaIso = await LocalDb.instance.isoOpPendienteMasAntigua();
-    } catch (_) {
-      lecturasFallidas++;
+    String? masAntiguaIso = _esDueno ? null : _masAntiguaIso;
+    if (_esDueno) {
+      try {
+        retenidas = await LocalDb.instance.countOpsRetenidas();
+        totalPendientes = await LocalDb.instance.countPendingOps();
+        desglosePendientes =
+            await LocalDb.instance.conteoPendientesPorTipo();
+        masAntiguaIso = await LocalDb.instance.isoOpPendienteMasAntigua();
+      } catch (_) {
+        lecturasFallidas++;
+      }
     }
     // 1.29 (Oleada 6, FA-06): en la vista del DUEÑO, el
     // desglose por autor de las pendientes GLOBALES (la
