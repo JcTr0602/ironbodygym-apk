@@ -151,6 +151,37 @@ List<Medicion> fusionarMedicionesRpcConPendientes(
 // (fmtMedidaUnDecimal), compartida con medidas_cliente.
 String _fmt1(double v) => fmtMedidaUnDecimal(v);
 
+
+/// 1.50 (B2b-14) PURO: titular de una medición por la
+/// PRIMERA métrica presente, con su unidad — una fila
+/// sin peso ya no se titula «Sin peso registrado» si
+/// trae cintura o grasa. Sin ninguna métrica, lo dice.
+String tituloMedicionProgreso(Medicion m) {
+  final presentes = <(double, String, String)>[
+    if (m.pesoKg != null) (m.pesoKg!, 'kg', 'Peso'),
+    if (m.cinturaCm != null) (m.cinturaCm!, 'cm', 'Cintura'),
+    if (m.brazoCm != null) (m.brazoCm!, 'cm', 'Brazo'),
+    if (m.musloCm != null) (m.musloCm!, 'cm', 'Muslo'),
+    if (m.pechoCm != null) (m.pechoCm!, 'cm', 'Pecho'),
+    if (m.caderaCm != null) (m.caderaCm!, 'cm', 'Cadera'),
+    if (m.grasaPct != null) (m.grasaPct!, '%', 'Grasa corporal'),
+  ];
+  if (presentes.isEmpty) return 'Medición sin medidas';
+  final (v, u, n) = presentes.first;
+  return m.pesoKg != null ? '${_fmt1(v)} $u' : '$n ${_fmt1(v)} $u';
+}
+
+/// 1.50 (B2b-14) PURO: ¿trae alguna métrica? Sin ninguna,
+/// la fila del historial no es tocable (no hay detalle).
+bool medicionTieneMetricas(Medicion m) =>
+    m.pesoKg != null ||
+    m.cinturaCm != null ||
+    m.brazoCm != null ||
+    m.musloCm != null ||
+    m.pechoCm != null ||
+    m.caderaCm != null ||
+    m.grasaPct != null;
+
 class PestanaProgreso extends StatefulWidget {
   final String clienteId;
   final String nombreCliente;
@@ -712,9 +743,9 @@ class _PestanaProgresoState extends State<PestanaProgreso> {
       margin: const EdgeInsets.only(bottom: AppEspacio.sm),
       child: ListTile(
         title: Text(
-          m.pesoKg == null
-              ? 'Sin peso registrado'
-              : '${_fmt1(m.pesoKg!)} kg',
+          // 1.50 (B2b-14): titular por la primera métrica
+          // presente, con unidad.
+          tituloMedicionProgreso(m),
           style: AppTexto.titulo,
         ),
         subtitle: Column(
@@ -733,16 +764,29 @@ class _PestanaProgresoState extends State<PestanaProgreso> {
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis,
               ),
-            // v1.4.0: solo medidas visibles (sin % grasa/pecho/cadera).
-            if (m.cinturaCm != null || m.brazoCm != null || m.musloCm != null)
+            // 1.50 (B2b-14): TODAS las métricas presentes,
+            // con su unidad (grasa, pecho y cadera también:
+            // existían en el modelo y nunca se pintaban).
+            if (m.cinturaCm != null ||
+                m.brazoCm != null ||
+                m.musloCm != null ||
+                m.pechoCm != null ||
+                m.caderaCm != null ||
+                m.grasaPct != null)
               Text(
                 [
                   if (m.cinturaCm != null)
-                    'Cintura ${_fmt1(m.cinturaCm!)}',
+                    'Cintura ${_fmt1(m.cinturaCm!)} cm',
                   if (m.brazoCm != null)
-                    'Brazo ${_fmt1(m.brazoCm!)}',
+                    'Brazo ${_fmt1(m.brazoCm!)} cm',
                   if (m.musloCm != null)
-                    'Muslo ${_fmt1(m.musloCm!)}',
+                    'Muslo ${_fmt1(m.musloCm!)} cm',
+                  if (m.pechoCm != null)
+                    'Pecho ${_fmt1(m.pechoCm!)} cm',
+                  if (m.caderaCm != null)
+                    'Cadera ${_fmt1(m.caderaCm!)} cm',
+                  if (m.grasaPct != null)
+                    'Grasa ${_fmt1(m.grasaPct!)} %',
                 ].join(' · '),
                 style: AppTexto.metadato,
               ),
@@ -770,7 +814,9 @@ class _PestanaProgresoState extends State<PestanaProgreso> {
                 ],
               )
             : null,
-        onTap: () => _verDetalle(m),
+        // 1.50 (B2b-14): sin ninguna métrica no hay detalle
+        // que ver: la fila no es tocable.
+        onTap: medicionTieneMetricas(m) ? () => _verDetalle(m) : null,
       ),
     );
   }
@@ -780,9 +826,7 @@ class _PestanaProgresoState extends State<PestanaProgreso> {
     showDialog(
       context: context,
       builder: (ctx) => DialogoApp(
-        titulo: m.pesoKg == null
-            ? 'Medición sin peso'
-            : '${_fmt1(m.pesoKg!)} kg',
+        titulo: tituloMedicionProgreso(m),
         contenido: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -790,7 +834,10 @@ class _PestanaProgresoState extends State<PestanaProgreso> {
             Text(
                 'Fecha: ${fmtFechaHabana(m.createdAt)}'),
             Text('Registrado por: ${m.registradoPor}'),
-            // v1.4.0: el detalle solo muestra las medidas visibles.
+            // 1.50 (B2b-14): el detalle es COMPLETO — toda
+            // métrica no nula, no solo las 4 del formulario.
+            if (m.pesoKg != null)
+              Text('Peso: ${_fmt1(m.pesoKg!)} kg'),
             if (m.cinturaCm != null)
               Text(
                   'Cintura: ${_fmt1(m.cinturaCm!)} cm'),
@@ -800,6 +847,14 @@ class _PestanaProgresoState extends State<PestanaProgreso> {
             if (m.musloCm != null)
               Text(
                   'Muslo: ${_fmt1(m.musloCm!)} cm'),
+            if (m.pechoCm != null)
+              Text('Pecho: ${_fmt1(m.pechoCm!)} cm'),
+            if (m.caderaCm != null)
+              Text(
+                  'Cadera: ${_fmt1(m.caderaCm!)} cm'),
+            if (m.grasaPct != null)
+              Text(
+                  'Grasa corporal: ${_fmt1(m.grasaPct!)} %'),
             if (m.notas != null && m.notas!.isNotEmpty)
               Text('Notas: ${m.notas}'),
           ],
