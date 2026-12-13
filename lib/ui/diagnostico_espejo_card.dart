@@ -120,6 +120,12 @@ class _TarjetaDiagnosticoEspejoState
     }
     if (!mounted) return;
     setState(() => _sincronizando = false);
+    // 1.50 (A1-21·d): el testigo de clientes que HABÍA se
+    // captura ANTES de re-evaluar — _evaluar() puede dejar
+    // _diag en null y el veredicto de rescate se calculaba
+    // con previos=0 en vez del testigo original que
+    // P-GES-84 manda usar.
+    final previosAntes = _diag?.clientesPrevios ?? 0;
     await _evaluar();
     if (!mounted) return;
     // G08-3: el aviso de recuperación solo se dice tras
@@ -153,7 +159,9 @@ class _TarjetaDiagnosticoEspejoState
     // P-GES-84: el rescate se juzga contra los clientes que
     // HABÍA (clientesPrevios): completo/parcial/vacío y, si
     // el conteo falló, indeterminado — y queda en la tarjeta.
-    final previos = _diag?.clientesPrevios ?? 0;
+    // (El testigo es previosAntes, capturado antes de
+    // re-evaluar — A1-21·d.)
+    final previos = previosAntes;
     setState(() {
       _palabraRescate = palabraRescate(
         resultadoRescateEspejo(

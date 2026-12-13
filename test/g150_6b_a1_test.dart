@@ -63,6 +63,22 @@ void main() {
     });
   });
 
+  group('A1-21·d · el veredicto de rescate usa el testigo '
+      'capturado antes de re-evaluar', () {
+    test('_sincronizar captura previosAntes antes de _evaluar() y '
+        'lo usa en palabraRescate', () {
+      final diag = File('lib/ui/diagnostico_espejo_card.dart')
+          .readAsStringSync();
+      final i = diag.indexOf('Future<void> _sincronizar() async {');
+      final tramo = diag.substring(i, i + 4200);
+      final iCap = tramo.indexOf('final previosAntes =');
+      final iEv = tramo.indexOf('await _evaluar();');
+      expect(iCap, isNonNegative);
+      expect(iEv, greaterThan(iCap));
+      expect(tramo, contains('final previos = previosAntes;'));
+    });
+  });
+
   group('A1-21·c · «al día» exige línea leída (regla 10)', () {
     FotoEstadoSync foto({bool? enLinea}) => (
           faseError: false,
