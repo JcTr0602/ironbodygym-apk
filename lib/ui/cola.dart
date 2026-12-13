@@ -1252,6 +1252,17 @@ String horaCortaHabana(DateTime? d) {
       '${h.hour.toString().padLeft(2, '0')}:${h.minute.toString().padLeft(2, '0')}';
 }
 
+/// A10-24·e: cabecera del lote en Bajados, en hora de La
+/// Habana como el resto de la pantalla: antes formateaba
+/// el parseo UTC crudo y la hora salía desplazada 4–5 h.
+String cabeceraLoteBajados(String? isoTs) {
+  final d = parseFecha(isoTs);
+  if (d == null) return 'Lote sin fecha registrada';
+  final h = d.isUtc ? aHabana(d) : d;
+  String p(int n) => n.toString().padLeft(2, '0');
+  return 'Lote de ${p(h.hour)}:${p(h.minute)} del ${p(h.day)}/${p(h.month)}';
+}
+
 Widget chipEstadoOp(String estado) {
   Color color;
   IconData icono;
@@ -6156,11 +6167,9 @@ class _DetalleSyncScreenState extends State<DetalleSyncScreen> {
   Widget _buildBajados() {
     final entradas = _detallePull.entries.toList();
     if (entradas.isEmpty) return _placeholder();
-    final d = parseFecha(_detalleTs);
-    String p(int n) => n.toString().padLeft(2, '0');
-    final cabecera = d == null
-        ? 'Lote sin fecha registrada'
-        : 'Lote de ${p(d.hour)}:${p(d.minute)} del ${p(d.day)}/${p(d.month)}';
+    // A10-24·e: la cabecera sale de cabeceraLoteBajados
+    // (hora de La Habana), no del parseo UTC crudo.
+    final cabecera = cabeceraLoteBajados(_detalleTs);
     final pullTs = _pullTs ?? '';
     final detTs = _detalleTs ?? '';
     final mostrarBanner =

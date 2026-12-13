@@ -157,6 +157,17 @@ void main() {
     });
   });
 
+  group('A10-24·e — cabecera del lote de Bajados en hora Habana', () {
+    test('un sello UTC se imprime convertido, no crudo', () {
+      // 16:35 UTC = 11:35 en La Habana (UTC-5 en diciembre).
+      expect(cabeceraLoteBajados('2026-12-13T16:35:00Z'),
+          'Lote de 11:35 del 13/12');
+      expect(cabeceraLoteBajados(null), 'Lote sin fecha registrada');
+      expect(cabeceraLoteBajados('no-es-fecha'),
+          'Lote sin fecha registrada');
+    });
+  });
+
   group('A10-24·b — audiencia desconocida no se etiqueta «Todos»', () {
     AnuncioAdmin conAudiencia(String a) => AnuncioAdmin(
           id: 1,
