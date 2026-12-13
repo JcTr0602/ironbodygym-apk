@@ -172,6 +172,9 @@ class _VentaSuplementoInscripcionScreenState
   @override
   void initState() {
     super.initState();
+    // 1.50 A8d-18: si la lectura de ajustes falla, el error
+    // se registra y se AVISA — antes la mensualidad quedaba
+    // null en silencio y se confirmaba un total sin ella.
     LocalDb.instance.getAjustes().then((aj) {
       if (mounted) {
         setState(() {
@@ -186,6 +189,15 @@ class _VentaSuplementoInscripcionScreenState
           _mensualTransferencia =
               montoAjusteTolerante(aj['transferencia']);
         });
+      }
+    }, onError: (Object e) {
+      AppLog.error('venta_suplemento_inscripcion', 'ajustes_fallo',
+          d: '$e');
+      if (mounted) {
+        mostrarSnack(context,
+            'No se pudo leer la mensualidad vigente: el total '
+            'de esta pantalla puede estar incompleto',
+            significado: SignificadoChip.error);
       }
     });
   }
