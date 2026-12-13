@@ -4651,7 +4651,11 @@ class _ColaScreenState extends State<ColaScreen> {
           child: ListTile(
             leading: const Icon(Icons.receipt_long_rounded,
                 size: 26, color: AppColores.error),
-            title: const Text('Comprobante de transferencia'),
+            // 1.50 (B4c-07): la fecha en el título — dos
+            // comprobantes fallidos ya no son gemelos
+            // indistinguibles ante el descarte.
+            title: Text('Comprobante de transferencia · '
+                '${horaCortaHabana(DateTime.tryParse('${c['creado_en'] ?? ''}'))}'),
             subtitle: Text(
               recuperable
                   ? 'Se pidió ${tiempoRelativo('${c['creado_en'] ?? ''}')} '
@@ -4739,7 +4743,10 @@ class _ColaScreenState extends State<ColaScreen> {
           child: ListTile(
             leading: const Icon(Icons.report_problem_rounded,
                 size: 26, color: AppColores.error),
-            title: const Text('Foto de incidencia'),
+            // 1.50 (B4c-07): la fecha en el título, como
+            // en el comprobante gemelo.
+            title: Text('Foto de incidencia · '
+                '${horaCortaHabana(DateTime.tryParse('${f['creado_en'] ?? ''}'))}'),
             subtitle: Text(
               recuperable
                   ? 'Se pidió $cuando y no se pudo subir. '
