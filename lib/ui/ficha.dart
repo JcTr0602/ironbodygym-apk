@@ -5542,6 +5542,16 @@ class _FichaScreenState extends State<FichaScreen> {
     required String nombre,
     required bool protegido,
   }) {
+    // 1.50 (B2a-11): el resumen del Panel del dueño se
+    // compone del estado REAL del cliente.
+    final marcasPanel = <String>[
+      if (esCasa) 'Casa activa',
+      if (protegido) 'Cliente protegido',
+      if (_regaloAnio != null) 'Regalo del año dado',
+    ];
+    final resumenPanelDueno = marcasPanel.isEmpty
+        ? 'Regalos · Casa · Permisos'
+        : marcasPanel.join(' · ');
     return [
                       // 1.36 H-C1 (136-467): la cabecera ya
                       // NO lleva FadeEntrada propio — entra
@@ -6500,16 +6510,49 @@ class _FichaScreenState extends State<FichaScreen> {
                               'ficha-plegable-dueno'),
                           icono: Icons.admin_panel_settings_rounded,
                           titulo: 'Panel del dueño',
-                          resumen: 'Regalos · Casa · Permisos',
+                          // 1.50 (B2a-11): resumen DINÁMICO
+                          // (ver resumenPanelDueno arriba).
+                          resumen: resumenPanelDueno,
                           pestana: 2,
                           hijo: Column(
                             crossAxisAlignment:
                                 CrossAxisAlignment.start,
                             mainAxisSize: MainAxisSize.min,
                             children: [
+                              // 1.50 (B2a-11): lo sensible va
+                              // SEPARADO visualmente y el estado
+                              // de protección se lee como fila
+                              // propia al abrir el panel.
+                              const Divider(height: 1),
+                              const SizedBox(
+                                  height: AppEspacio.sm),
+                              Row(
+                                children: [
+                                  Icon(
+                                      protegido
+                                          ? Icons.shield_rounded
+                                          : Icons
+                                              .shield_outlined,
+                                      size: 20,
+                                      color: AppColores
+                                          .textoSecundario(
+                                              context)),
+                                  const SizedBox(
+                                      width: AppEspacio.md),
+                                  Expanded(
+                                    child: Text(
+                                        protegido
+                                            ? 'Cliente protegido'
+                                            : 'Sin protección especial',
+                                        style:
+                                            AppTexto.cuerpo),
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(
+                                  height: AppEspacio.sm),
                               if (!esCasa)
                                 ListTile(
-                                  dense: true,
                                   contentPadding: EdgeInsets.zero,
                                   leading: Icon(
                                       _regaloAnio != null
@@ -6543,7 +6586,6 @@ class _FichaScreenState extends State<FichaScreen> {
                               if (!esCasa &&
                                   !LocalDb.esEliminadoDe(c))
                                 ListTile(
-                                  dense: true,
                                   contentPadding: EdgeInsets.zero,
                                   leading: Icon(
                                       Icons.card_giftcard_rounded,
@@ -6558,7 +6600,6 @@ class _FichaScreenState extends State<FichaScreen> {
                                   onTap: _regalarMesCortesia,
                                 ),
                               ListTile(
-                                dense: true,
                                 contentPadding: EdgeInsets.zero,
                                 leading: const Icon(
                                     Icons.home_rounded,
@@ -6577,7 +6618,6 @@ class _FichaScreenState extends State<FichaScreen> {
                               // revalida y el servidor solo acepta
                               // la op del dueño.
                               ListTile(
-                                dense: true,
                                 contentPadding: EdgeInsets.zero,
                                 leading: Icon(
                                     Icons.lock_rounded,
@@ -6595,7 +6635,6 @@ class _FichaScreenState extends State<FichaScreen> {
                                     _cambiarProtegido(!protegido),
                               ),
                               ListTile(
-                                dense: true,
                                 contentPadding: EdgeInsets.zero,
                                 leading: Icon(
                                     Icons.local_offer_rounded,
@@ -6622,7 +6661,6 @@ class _FichaScreenState extends State<FichaScreen> {
                                 },
                               ),
                               ListTile(
-                                dense: true,
                                 contentPadding: EdgeInsets.zero,
                                 leading: Icon(
                                     Icons.security_rounded,
@@ -6637,7 +6675,6 @@ class _FichaScreenState extends State<FichaScreen> {
                                 onTap: _editarSensible,
                               ),
                               ListTile(
-                                dense: true,
                                 contentPadding: EdgeInsets.zero,
                                 leading: Icon(
                                     Icons.help_outline_rounded,
