@@ -235,7 +235,10 @@ class CabeceraMarco extends StatelessWidget {
     return PopupMenuButton<String>(
       popUpAnimationStyle: estiloAparicionMenuDe(context),
       key: const ValueKey('marco-perfil'),
-      tooltip: 'Mi perfil',
+      // 1.50 B8a-11: el tooltip dice lo que el menú
+      // contiene (perfil Y sistema: Actualizaciones, Modo
+      // Sol, Cerrar sesión) — «Mi perfil» prometía menos.
+      tooltip: 'Perfil y sistema',
       onSelected: onAccionPerfil,
       // 1.35 (M-6): el menú abre diciendo quién eres —
       // el rol vive aquí, no en un chip suelto de la
