@@ -3964,7 +3964,12 @@ class _ActividadScreenState extends State<ActividadScreen>
             // mantiene 'contenido' (antes volvía al spinner y
             // se perdía el scroll).
             child: CruceEstados(
-              estado: _cargando && _items.isEmpty
+              // 1.50 (B4d-08): sincronizando sin ítems, el
+              // estado es «en curso» (esqueleto), no el error
+              // viejo; y el reintento del error SINCRONIZA
+              // (_sincronizar), como el vacío y el tirón —
+              // antes solo releía lo local.
+              estado: (_cargando || _subiendoAhora) && _items.isEmpty
                   ? 'cargando'
                   // G08-2: el error es un estado propio,
                   // no el vacío.
@@ -3973,7 +3978,7 @@ class _ActividadScreenState extends State<ActividadScreen>
                       : filtrados.isEmpty
                           ? 'vacio'
                           : 'contenido',
-              child: _cargando && _items.isEmpty
+              child: (_cargando || _subiendoAhora) && _items.isEmpty
                   ? const Padding(
                       padding: EdgeInsets.all(AppEspacio.lg),
                       child: SkeletonLista(items: 5),
@@ -3982,7 +3987,7 @@ class _ActividadScreenState extends State<ActividadScreen>
                       ? EstadoError(
                           titulo: 'No se pudo cargar la actividad',
                           detalle: _errorCarga,
-                          onReintentar: _cargar,
+                          onReintentar: _sincronizar,
                         )
                       : filtrados.isEmpty
                           // v1.3.5 (Fase 1, F1): distinguir "sin datos" de
