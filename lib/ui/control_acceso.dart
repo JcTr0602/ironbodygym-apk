@@ -344,7 +344,47 @@ class _AccesosClientesTabState extends State<AccesosClientesTab> {
     if (cache.cargado) {
       setState(() => _cargando = false);
     }
-    final ok = await cache.cargar();
+    // A10-06·h (OPT): la carga de red de la caché, la RPC
+    // de sin-acceso y las cuentas de la casa son
+    // INDEPENDIENTES: se lanzan a la vez y se esperan en el
+    // orden de siempre (antes iban en serie: caché 10 s +
+    // RPC 12 s + espejo local, sumando latencias). El
+    // estado/error final es el mismo; solo cambia el
+    // tiempo hasta disponer de cada dato.
+    final fCache = cache.cargar();
+    final fSinAcceso = () async {
+      try {
+        // Autoauditoría 1.22 #2: lectura con timeout (12 s).
+        final res = await Supabase.instance.client
+            .rpc('clientes_sin_acceso')
+            .timeout(const Duration(seconds: 12));
+        return (
+          lista: ((res as List?) ?? []).map((e) {
+            final m = Map<String, dynamic>.from(e as Map);
+            return _SinAcceso(
+              int.tryParse('${m['cliente_id'] ?? ''}') ?? 0,
+              '${m['nombre'] ?? ''}',
+              '${m['telefono'] ?? ''}',
+            );
+          }).where((c) => c.clienteId > 0).toList(),
+          fallo: false,
+        );
+      } catch (_) {
+        // Sin conexión: la lista queda como estaba y se marca
+        // el fallo para NO mostrar "todos tienen acceso" como
+        // si fuera un hecho.
+        return (lista: null, fallo: true);
+      }
+    }();
+    final fCasa = () async {
+      try {
+        return await LocalDb.instance.idsCuentasCasa();
+      } catch (_) {
+        // Sin espejo local disponible: nadie se marca (fail-safe).
+        return null;
+      }
+    }();
+    final ok = await fCache;
     // 1.36 H-C2 (136-881): una carga superada no sigue
     // escribiendo estado tras sus awaits.
     if (!mounted || gen != _genCarga) return;
@@ -355,30 +395,9 @@ class _AccesosClientesTabState extends State<AccesosClientesTab> {
     // se escribían aunque la carga ya estuviera superada, y
     // la siguiente pintura usaba los datos de la recarga
     // vieja (la guarda solo protegía el setState final).
-    List<_SinAcceso>? nuevosSinAcceso;
-    var falloSinAcceso = false;
-    try {
-      // Autoauditoría 1.22 #2: lectura con timeout (12 s). La
-      // caché de accesos ya trae el suyo (10 s), pero esta RPC
-      // no: _cargando esperaba su resultado y una conexión
-      // colgada dejaba la pantalla girando pese a tener la
-      // lista principal ya bajada.
-      final res = await Supabase.instance.client
-          .rpc('clientes_sin_acceso')
-          .timeout(const Duration(seconds: 12));
-      nuevosSinAcceso = ((res as List?) ?? []).map((e) {
-        final m = Map<String, dynamic>.from(e as Map);
-        return _SinAcceso(
-          int.tryParse('${m['cliente_id'] ?? ''}') ?? 0,
-          '${m['nombre'] ?? ''}',
-          '${m['telefono'] ?? ''}',
-        );
-      }).where((c) => c.clienteId > 0).toList();
-    } catch (_) {
-      // Sin conexión: la lista queda como estaba y se marca el fallo
-      // para NO mostrar "todos tienen acceso" como si fuera un hecho.
-      falloSinAcceso = true;
-    }
+    final resSin = await fSinAcceso;
+    final nuevosSinAcceso = resSin.lista;
+    final falloSinAcceso = resSin.fallo;
     if (!mounted || gen != _genCarga) return;
     if (nuevosSinAcceso != null) {
       _sinAcceso = nuevosSinAcceso;
@@ -386,12 +405,7 @@ class _AccesosClientesTabState extends State<AccesosClientesTab> {
     } else if (falloSinAcceso) {
       _sinAccesoFallo = true;
     }
-    Set<int>? nuevosCasaIds;
-    try {
-      nuevosCasaIds = await LocalDb.instance.idsCuentasCasa();
-    } catch (_) {
-      // Sin espejo local disponible: nadie se marca (fail-safe).
-    }
+    final nuevosCasaIds = await fCasa;
     if (!mounted || gen != _genCarga) return;
     if (nuevosCasaIds != null) _casaIds = nuevosCasaIds;
     // 136-881: el setState final también exige ser la
