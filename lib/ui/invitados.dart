@@ -1363,10 +1363,25 @@ class _InvitadosScreenState extends State<InvitadosScreen> {
       if (candidato && !inv.tieneSolicitudPendiente) {
         // La ÚNICA «Convertir en cliente» de la tarjeta:
         // convierte en un toque, siempre lo mismo.
+        // 1.50 (A9c-33): el vuelo se VE — mientras una
+        // conversión corre, el botón se deshabilita y el de
+        // la fila en curso muestra la rueda: un toque
+        // ignorado en silencio era indistinguible de un
+        // cuelgue.
+        final convirtiendoEsta = _convirtiendoId == inv.id;
         return FilledButton(
-          onPressed: () => _convertirDesdeLista(inv),
-          child: Text('Convertir en cliente',
-            maxLines: 1, softWrap: false, overflow: TextOverflow.ellipsis),
+          onPressed:
+              _convirtiendoId == null ? () => _convertirDesdeLista(inv) : null,
+          child: convirtiendoEsta
+              ? const SizedBox(
+                  width: 16,
+                  height: 16,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                )
+              : Text('Convertir en cliente',
+                  maxLines: 1,
+                  softWrap: false,
+                  overflow: TextOverflow.ellipsis),
         );
       }
       // Con solicitud pendiente, la acción abre la ficha
