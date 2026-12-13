@@ -1,3 +1,4 @@
+import 'dart:async';
 import '../app_log.dart';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -127,9 +128,9 @@ class _ComunidadPanelScreenState extends State<ComunidadPanelScreen> {
     // Sin sesión de dueño ni siquiera se disparan las
     // RPC de administración (ver la guarda en build).
     if (AuthService().isOwner) {
-      _cargar();
-      _cargarReportes();
-      _cargarHistorial();
+      // A10-27·l (1.50): las tres secciones cargan EN
+      // PARALELO con error independiente por sección.
+      unawaited(_cargarTodo());
     }
   }
 
@@ -193,13 +194,19 @@ class _ComunidadPanelScreenState extends State<ComunidadPanelScreen> {
   /// viva al servidor, así que el gesto re-consulta
   /// (perfiles, reportes e historial) sin pasar por la
   /// regla de frescura de los espejos.
-  Future<void> _refrescarPanel() async {
-    // A10-05·l (OPT): las tres cargas son independientes
-    // (initState ya las dispara en paralelo): el refresco
-    // las lanza a la vez en vez de esperarlas en serie
-    // (hasta 36 s ante timeouts encadenados). Cada una
-    // conserva su propio cierre y su propio error.
+  /// A10-27·l (1.50): la carga de las TRES secciones en
+  /// paralelo — cada una aplica su resultado en cuanto
+  /// llega (reportes en cuanto estén, historial cuando
+  /// llegue) y cada una conserva su propio estado de
+  /// error: el fallo de una no tumba ni espera a las demás.
+  Future<void> _cargarTodo() async {
     await Future.wait([_cargar(), _cargarReportes(), _cargarHistorial()]);
+  }
+
+  Future<void> _refrescarPanel() async {
+    // A10-05·l (OPT) + A10-27·l: el refresco usa la misma
+    // carga paralela por secciones independientes.
+    await _cargarTodo();
   }
 
   Future<void> _cargar() async {
