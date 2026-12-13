@@ -72,8 +72,10 @@ void main() {
   group('parsePerfilesComunidad', () {
     test('ok falso: lista vacía; ok:true malformado: null '
         '(F1E-09)', () {
-      expect(parsePerfilesComunidad(const {'ok': false}), isEmpty);
-      expect(parsePerfilesComunidad(const {}), isEmpty);
+      // A10-19·b: ok no true = null (triestado completo),
+      // no una lista vacía indistinguible del vacío real.
+      expect(parsePerfilesComunidad(const {'ok': false}), isNull);
+      expect(parsePerfilesComunidad(const {}), isNull);
       // F1E-09: ok:true sin la lista = «no se pudo saber».
       expect(
           parsePerfilesComunidad(const {'ok': true, 'perfiles': 42}),
@@ -172,9 +174,8 @@ void main() {
       });
       expect(raiz!.totalClientes, 179);
       expect(raiz.reportesPendientes, 3);
-      final degradada = parseRaizComunidad(const {'ok': false});
-      expect(degradada!.totalClientes, 0);
-      expect(degradada.reportesPendientes, 0);
+      // A10-19·b: ok no true = null, no un doble cero.
+      expect(parseRaizComunidad(const {'ok': false}), isNull);
       // F1E-09: ok:true sin ningún contador = malformada.
       expect(parseRaizComunidad(const {'ok': true}), isNull);
     });
@@ -317,12 +318,13 @@ void main() {
         reportesNuevosDesdeRespuesta(const {'ok': true}, 0),
         isNull,
       );
+      // A10-19·b: ok no true = null, no lista vacía.
       expect(
         parseIdsReportesPendientes(const {
           'ok': false,
           'reportes_pendientes_ids': [5],
         }),
-        isEmpty,
+        isNull,
       );
       // La clave de la marca lleva la semántica nueva.
       expect(claveReportesComunidadVistos(735772141),

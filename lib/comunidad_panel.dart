@@ -181,14 +181,15 @@ List<PerfilComunidadAdmin> filtrarPerfilesComunidad(
 }
 
 /// Interpreta {ok, perfiles:[...]} de
-/// admin_comunidad_perfiles. Si ok no es true, devuelve
-/// lista vacía (el llamador pinta el fallo por su cuenta).
-/// F1E-09 (triestado): con ok:true pero la lista ausente o
-/// malformada devuelve null — «no se pudo saber» — en vez
-/// de un cero indistinguible del vacío real.
+/// admin_comunidad_perfiles.
+/// A10-19·b (triestado completo): ok no true TAMBIÉN es
+/// null — «no se pudo saber» — igual que ok:true con la
+/// lista ausente o malformada (F1E-09). El vacío real solo
+/// lo dice un ok:true con lista vacía; los llamadores ya
+/// pintaban el ok:false como fallo de carga por su cuenta.
 List<PerfilComunidadAdmin>? parsePerfilesComunidad(
     Map<String, dynamic> json) {
-  if (json['ok'] != true) return const [];
+  if (json['ok'] != true) return null;
   final lista = json['perfiles'];
   if (lista is! List) return null;
   final out = <PerfilComunidadAdmin>[];
@@ -237,9 +238,9 @@ List<PerfilComunidadAdmin>? parsePerfilesComunidad(
     parseRaizComunidad(Map<String, dynamic> json) {
   int entero(dynamic v) =>
       v is num ? v.toInt() : int.tryParse('${v ?? ''}') ?? 0;
-  if (json['ok'] != true) {
-    return (totalClientes: 0, reportesPendientes: 0);
-  }
+  // A10-19·b: ok no true = null («no se pudo saber»), no
+  // un doble cero inventado.
+  if (json['ok'] != true) return null;
   // F1E-09: con ok:true y AMBOS contadores ausentes la
   // respuesta está malformada: null («no se pudo saber»),
   // no un doble cero inventado.
@@ -271,7 +272,8 @@ int reportesNuevosComunidad(List<int> idsPendientes, int maxIdVisto) {
 /// F1E-09: con ok:true y la clave ausente/malformada
 /// devuelve null («no se pudo saber»), no cero ids.
 List<int>? parseIdsReportesPendientes(Map<String, dynamic> json) {
-  if (json['ok'] != true) return const [];
+  // A10-19·b: ok no true = null, como el resto del triestado.
+  if (json['ok'] != true) return null;
   final lista = json['reportes_pendientes_ids'];
   if (lista is! List) return null;
   final out = <int>[];
@@ -416,7 +418,8 @@ Map<String, dynamic> _mapaComunidad(dynamic v) =>
 
 List<ReporteComunidadAdmin>? parseReportesComunidad(
     Map<String, dynamic> json) {
-  if (json['ok'] != true) return const [];
+  // A10-19·b: ok no true = null, como el resto del triestado.
+  if (json['ok'] != true) return null;
   final lista = json['reportes'];
   if (lista is! List) return null;
   final out = <ReporteComunidadAdmin>[];
@@ -494,7 +497,8 @@ class EventoModeracionComunidad {
 /// devuelve null («no se pudo saber»), no lista vacía.
 List<EventoModeracionComunidad>? parseHistorialComunidad(
     Map<String, dynamic> json) {
-  if (json['ok'] != true) return const [];
+  // A10-19·b: ok no true = null, como el resto del triestado.
+  if (json['ok'] != true) return null;
   final lista = json['eventos'];
   if (lista is! List) return null;
   final out = <EventoModeracionComunidad>[];

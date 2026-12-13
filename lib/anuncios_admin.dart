@@ -741,6 +741,9 @@ bool _mismaVentana(String? fila, String? enviadoIso) {
 /// positivo no puede editarse ni borrarse, fuera.
 List<AnuncioAdmin> parseAnunciosAdmin(Object? json) {
   if (json is! Map) return const [];
+  // A10-19·b: un ok explícito no true manda — la lista que
+  // acompañe a un fallo no se parsea como si fuera buena.
+  if (json.containsKey('ok') && json['ok'] != true) return const [];
   final crudos = json['anuncios'];
   if (crudos is! List) return const [];
   final out = <AnuncioAdmin>[];
