@@ -34,11 +34,23 @@ class FotoResueltaSuplemento extends StatefulWidget {
 class _FotoResueltaSuplementoState
     extends State<FotoResueltaSuplemento> {
   late Future<File?> _futura;
+  // 1.50 A8c-33: el archivo del último intento — si quedó en
+  // null (fallo de red al bajarla), un mapa NUEVO del mismo
+  // suplemento reintenta la resolución al recargar el
+  // catálogo; si la foto cargó bien, no se reintenta.
+  File? _archivo;
+
+  void _lanzar() {
+    _futura = resolverFotoSuplemento(widget.sup).then((f) {
+      _archivo = f;
+      return f;
+    });
+  }
 
   @override
   void initState() {
     super.initState();
-    _futura = resolverFotoSuplemento(widget.sup);
+    _lanzar();
   }
 
   @override
@@ -46,8 +58,11 @@ class _FotoResueltaSuplementoState
     super.didUpdateWidget(oldWidget);
     if (oldWidget.sup['id'] != widget.sup['id'] ||
         oldWidget.sup['foto_local'] != widget.sup['foto_local'] ||
-        oldWidget.sup['foto_storage'] != widget.sup['foto_storage']) {
-      _futura = resolverFotoSuplemento(widget.sup);
+        oldWidget.sup['foto_storage'] != widget.sup['foto_storage'] ||
+        // 1.50 A8c-33: reintento tras fallo previo cuando
+        // llega un mapa nuevo (recarga del catálogo).
+        (_archivo == null && !identical(oldWidget.sup, widget.sup))) {
+      _lanzar();
     }
   }
 
