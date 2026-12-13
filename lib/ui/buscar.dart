@@ -335,7 +335,16 @@ class _BuscarScreenState extends State<BuscarScreen>
   /// reciente entre la sync completa buena y la bajada
   /// limpia), la última bajada parcial y si la corrida
   /// vigente murió por presupuesto.
+  // A10-09·d (OPT): generación del sello — se lanza desde
+  // varios sitios (initState, didUpdateWidget, resumed,
+  // tras buscar…) sin dedupe: dos refrescos solapados
+  // podían terminar en orden inverso y el VIEJO pisaba la
+  // foto más reciente. Cada llamada captura su generación
+  // y solo aplica si sigue siendo la última.
+  int _genSello = 0;
+
   Future<void> _refrescarSello() async {
+    final gen = ++_genSello;
     try {
       final real = await SyncEngine.instance.ultimaBajadaReal();
       final parcialTs =
@@ -343,7 +352,7 @@ class _BuscarScreenState extends State<BuscarScreen>
       final errCodigo =
           await LocalDb.instance.getMeta('last_sync_error');
       final errTs = await LocalDb.instance.getMeta('last_sync_error_ts');
-      if (!mounted) return;
+      if (!mounted || gen != _genSello) return;
       final parcial =
           parcialTs == null ? null : _pullEnHabana(parcialTs);
       final errEn = errTs == null ? null : _pullEnHabana(errTs);
