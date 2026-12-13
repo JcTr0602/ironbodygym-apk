@@ -478,6 +478,17 @@ class _SeccionCobrosScreenState extends State<SeccionCobrosScreen> {
                         'sin valorar (payload ilegible).',
                         style: AppTexto.metadato.copyWith(color: AppColores.error),
                       ),
+                    // 1.50 A5a-28: método sin dato/sin
+                    // clasificar — no suma en los totales y
+                    // la caja no cuadra hasta regularizarse.
+                    if (foto.movimientosSinClasificar > 0)
+                      Text(
+                        '${foto.movimientosSinClasificar} movimiento(s) '
+                        'sin dato/sin clasificar (método ausente o '
+                        'desconocido): no cuentan en los totales y la '
+                        'caja no cuadra hasta regularizarlos.',
+                        style: AppTexto.metadato.copyWith(color: AppColores.error),
+                      ),
                     // DIN2-3-19 (1.49): transferencias
                     // rechazadas dentro de la foto — el
                     // total las incluye (la marca es

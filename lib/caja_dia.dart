@@ -48,7 +48,7 @@ class MovimientoCajaDia {
   /// inscripción comparten opUuid, no subtipo).
   final String subtipo;
   final String opUuid;
-  final String metodo; // 'efectivo' | 'transferencia'
+  final String metodo; // 'efectivo' | 'transferencia' | 'sin_clasificar' (1.50 A5a-28)
   final String moneda; // 'CUP' | 'USD'
   final double monto;
   final String fecha; // día de negocio Habana (yyyy-mm-dd)
@@ -128,6 +128,13 @@ class FotoCajaDia {
   bool get tieneMovimientosSinUuid =>
       movimientos.any((m) => m.opUuid.isEmpty);
 
+  /// 1.50 A5a-28: movimientos cuyo método no se pudo
+  /// clasificar (ausente o desconocido): no suman en los
+  /// totales y la caja no se afirma cuadrada hasta
+  /// regularizarlos.
+  int get movimientosSinClasificar =>
+      movimientosSinClasificarCajaDia(movimientos).length;
+
   List<String> get seccionesEnFallo => fallosPorSeccion.keys.toList();
 
   /// Totales CONTADOS de la foto entera (alcance gym).
@@ -154,6 +161,10 @@ class FotoCajaDia {
     // capitalización— es USD; el resto, CUP), no con la
     // comparación exacta que mandaba un 'usd' a CUP... y
     // un 'USD ' con espacio también.
+    // 1.50 A5a-28: lo sin clasificar NO suma ni como
+    // efectivo ni como transferencia (ver
+    // [movimientosSinClasificarCajaDia]).
+    if (m.metodo == 'sin_clasificar') continue;
     if (LocalDb.monedaDe({'moneda': m.moneda}) == 'USD') {
       if (m.metodo == 'transferencia') {
         trUsd += m.monto;
@@ -208,16 +219,31 @@ List<MovimientoCajaDia> fusionarMovimientosCajaDia({
   ];
 }
 
-/// DIN2-3-05 (1.49): el método se resuelve con la regla
-/// CANÓNICA de la casa (la de [esPagoDiarioEfectivo] en el
-/// espejo): ausente o 'efectivo' → efectivo; CUALQUIER
-/// otro texto → transferencia. La versión anterior solo
-/// reconocía 'transferencia' y un valor desconocido
-/// ('tarjeta') caía a EFECTIVO en la cola mientras el
-/// espejo lo leía transferencia: la misma fila cambiaba
-/// de cubo al sincronizar.
-String _metodoDe(Map<String, dynamic> f) =>
-    esPagoDiarioEfectivo(f) ? 'efectivo' : 'transferencia';
+/// DIN2-3-05 (1.49) dejó la regla única; 1.50 A5a-28 la
+/// endurece: ausente/desconocido ya NO se clasifica como
+/// efectivo ni como transferencia (ver [metodoCajaDiaDe]).
+/// 1.50 A5a-28: clasificador de método de la caja del día.
+/// Solo el texto EXPLÍCITO clasifica: 'efectivo' →
+/// efectivo, 'transferencia' → transferencia; ausente o
+/// desconocido → 'sin_clasificar' (nunca suma como efectivo
+/// ni se pinta cuadrado; se enseña «sin dato/sin
+/// clasificar» hasta regularizarse). Sustituye la caída
+/// anterior (todo lo no-transferencia era efectivo en el
+/// espejo y transferencia en otros caminos: la misma venta
+/// valía distinto antes y después de sincronizar).
+String metodoCajaDiaDe(Map<String, dynamic> f) {
+  final m = '${f['metodo'] ?? ''}'.trim().toLowerCase();
+  if (m == 'efectivo') return 'efectivo';
+  if (m == 'transferencia') return 'transferencia';
+  return 'sin_clasificar';
+}
+
+/// Movimientos sin clasificar de una foto (1.50 A5a-28).
+List<MovimientoCajaDia> movimientosSinClasificarCajaDia(
+        List<MovimientoCajaDia> movimientos) =>
+    movimientos.where((m) => m.metodo == 'sin_clasificar').toList();
+
+String _metodoDe(Map<String, dynamic> f) => metodoCajaDiaDe(f);
 
 /// DIN2-3-02 (1.49) PURO: ¿esta op de la cola se valora
 /// con la tarifa VIGENTE por no traer su importe
@@ -284,7 +310,7 @@ MovimientoCajaDia movimientoDiarioEspejoCajaDia(Map<String, dynamic> d) {
     tipo: TipoMovimientoCajaDia.pagoDiario,
     subtipo: 'diario',
     opUuid: '${d['op_uuid'] ?? ''}',
-    metodo: esPagoDiarioEfectivo(d) ? 'efectivo' : 'transferencia',
+    metodo: metodoCajaDiaDe(d),
     moneda: 'CUP',
     monto: (d['total'] as num?)?.toDouble() ?? 0,
     fecha: fechaNegocioHabana(d['fecha']),
