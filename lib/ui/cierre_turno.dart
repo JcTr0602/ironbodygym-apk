@@ -310,6 +310,9 @@ class _TarjetaCierreTurnoScreenState
         throw StateError('tarjeta no lista');
       }
       final boundary = objeto;
+      // 1.50 A9d-06 (CONSERVAR): pixelRatio 3.0 — la
+      // imagen del cierre es comprobante contable y la
+      // nitidez manda sobre el peso.
       final imagen = await boundary.toImage(pixelRatio: 3.0);
       // 1.49 (A9d-15): la imagen nativa se libera al salir
       // (antes toImage() sin dispose: fuga por compartir).
