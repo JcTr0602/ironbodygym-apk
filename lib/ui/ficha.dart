@@ -5016,13 +5016,13 @@ class _FichaScreenState extends State<FichaScreen> {
                                           congelado: pausado,
                                           dias: dias,
                                           colorMarco: colorMarco,
-                                          telefonoTexto: c == null ||
-                                                  _telefonoEfectivoVisible(
+                                          telefonoTexto:
+                                              _telefonoEfectivoVisible(
                                                           c) ==
                                                       '—'
-                                              ? null
-                                              : _telefonoEfectivoVisible(
-                                                  c),
+                                                  ? null
+                                                  : _telefonoEfectivoVisible(
+                                                      c),
                                         ),
                                       )
                                     : Column(
