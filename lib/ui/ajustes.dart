@@ -519,8 +519,13 @@ class _AjustesScreenState extends State<AjustesScreen> {
       SyncEngine.instance.push();
       // El estado y el campo conservan el ENTERO guardado
       // (setPagoEntrenador ya guardó toInt()).
+      // A10-24·g: la foto «cargada» también se actualiza
+      // SOLO tras el éxito: sin esto, el indicador de
+      // «Cambios sin guardar» quedaba encendido tras
+      // guardar bien (comparaba contra la tarifa vieja).
       setState(() {
         _tarifaNominaCtrl.text = '${tarifa.toInt()}';
+        _tarifaNominaCargada = '${tarifa.toInt()}';
       });
       mostrarSnack(context, 'Tarifa actualizada',
           significado: SignificadoChip.exito);
