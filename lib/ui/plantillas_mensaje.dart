@@ -308,6 +308,26 @@ class _PlantillasScreenState extends State<PlantillasScreen> {
           significado: SignificadoChip.alerta);
       return;
     }
+    // 1.50 (A10-18·j): TODO el envío va envuelto — un
+    // fallo a mitad (lista de clientes, diálogos, apertura)
+    // ya no escapa en silencio: UN único aviso breve y
+    // bitácora SIN el contenido del mensaje ni datos del
+    // cliente (solo el tipo de fallo), y SIN reenvío
+    // automático.
+    try {
+      await _enviarAClienteInterno(p);
+    } catch (e) {
+      AppLog.error('plantillas', 'enviar_cliente_fallo',
+          d: '${e.runtimeType}');
+      if (mounted) {
+        mostrarSnack(context,
+            'No se pudo completar el envío. Inténtalo de nuevo.',
+            significado: SignificadoChip.error);
+      }
+    }
+  }
+
+  Future<void> _enviarAClienteInterno(Map<String, dynamic> p) async {
     final todos = await listaClientes('');
     final cliente = await showDialog<Map<String, dynamic>>(
       context: context,
@@ -360,6 +380,10 @@ class _PlantillasScreenState extends State<PlantillasScreen> {
       abrio = false;
     }
     if (!abrio) {
+      // A10-18·j: también queda en bitácora (sin contenido
+      // del mensaje), con el mismo único aviso breve.
+      AppLog.error('plantillas', 'enviar_cliente_fallo',
+          d: 'whatsapp_no_abrio');
       if (!mounted) return;
       mostrarSnack(context, 'No se pudo abrir WhatsApp.', significado: SignificadoChip.error);
     }
