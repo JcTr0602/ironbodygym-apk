@@ -1,6 +1,9 @@
 // F3B-04 (1.48): el historial de la ficha — «Cobrado en
-// [mes]» como héroe del mes en curso y los fiados en su
-// subgrupo final con subtotal, sin fecha inventada.
+// [mes]» como héroe del mes en curso y los fiados con
+// subtotal, sin fecha inventada.
+// 1.50 (B2a-07): la POSICIÓN de los fiados cambió por
+// adjudicación del Bloque B: abren el historial como
+// línea de estado, ya no lo cierran.
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ironbody_gym/tiempo.dart';
@@ -49,7 +52,7 @@ void main() {
         grupoMesEnCursoFicha(grupos, DateTime(2026, 10, 1)), isNull);
   });
 
-  testWidgets('héroe del mes y fiados al final con subtotal',
+  testWidgets('héroe del mes y fiados abriendo con subtotal',
       (tester) async {
     final ahora = ahoraHabana();
     final mesActual =
@@ -88,13 +91,13 @@ void main() {
         findsOneWidget);
     expect(find.text('2.500 CUP'), findsWidgets);
 
-    // El subgrupo de fiados existe y va DESPUÉS de la
-    // cabecera del mes en curso (cierra la línea).
+    // 1.50 (B2a-07): la línea de fiados ABRE el historial:
+    // va ANTES de la cabecera del mes en curso.
     final cabMes = tester.getTopLeft(
         find.text('${_meses[ahora.month]} ${ahora.year}'));
     final cabFiados =
         tester.getTopLeft(find.text('Fiados por pagar'));
-    expect(cabFiados.dy, greaterThan(cabMes.dy));
+    expect(cabFiados.dy, lessThan(cabMes.dy));
     expect(find.text('Suplemento fiado por pagar'), findsOneWidget);
   });
 
