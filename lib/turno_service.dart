@@ -333,21 +333,30 @@ class TurnoService {
       // F1F-31: sobre un turno CERRADO no se re-encola
       // ninguna apertura (el servidor podía reabrirlo).
       if (cubreA != null) {
-        try {
-          final fila =
-              await _db.ultimoTurno(fechaTurno, turno, tid);
-          if (!'${fila?['estado'] ?? ''}'.startsWith('abierto')) {
-            return canonico;
-          }
-          await SyncEngine.instance.registrarAperturaTurno(
-            turnoId: canonico,
-            fechaTurno: fechaTurno,
-            turno: turno,
-            horaApertura:
-                '${fila?['hora_apertura'] ?? isoHabana(ahora)}',
-            cubreA: cubreA,
-          );
-        } catch (_) {}
+        final fila =
+            await _db.ultimoTurno(fechaTurno, turno, tid);
+        if ('${fila?['estado'] ?? ''}'.startsWith('abierto')) {
+          // 1.50 (A9a-21, ADJ-150-11 acotada): marca local y
+          // re-encolado en UNA transacción (patrón de
+          // actualizarCubreA); si falla, el error sube: no hay
+          // éxito falso tragado por un catch vacío. La apertura
+          // local ya existía y no se bloquea: solo falla la
+          // marca de suplente.
+          final d = await _db.db;
+          await d.transaction((txn) async {
+            await txn.update('turnos', {'cubre_a': cubreA},
+                where: 'turno_id = ?', whereArgs: [canonico]);
+            await SyncEngine.instance.registrarAperturaTurno(
+              turnoId: canonico,
+              fechaTurno: fechaTurno,
+              turno: turno,
+              horaApertura:
+                  '${fila?['hora_apertura'] ?? isoHabana(ahora)}',
+              cubreA: cubreA,
+              txn: txn,
+            );
+          });
+        }
       }
       return canonico;
     }
