@@ -168,8 +168,8 @@ void main() {
           desde: null,
           hasta: null,
           activo: true,
-          creadoEn: null,
-          actualizadoEn: null,
+          creadoEn: '2026-01-01T00:00:00Z',
+          actualizadoEn: '2026-01-01T00:00:00Z',
         );
     test('las conocidas conservan su etiqueta', () {
       expect(conAudiencia('todos').audienciaTexto,
