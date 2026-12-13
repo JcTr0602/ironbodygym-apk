@@ -45,6 +45,17 @@ bool esErrorPermisoEstadisticas({String? mostrado, String? origen}) =>
         mostrado.startsWith(kPrefijoPermisoEstadisticas)) ||
     (origen != null && origen.contains('administrador'));
 
+/// A10-28·o (SOL): derivación numérica tolerante de los
+/// valores de la RPC — num o texto numérico dan el número;
+/// cualquier otra cosa da null (la pantalla pinta «—»,
+/// como manda F2E-27) en vez de reventar con el cast
+/// `as num?` dentro del build.
+double? numeroToleranteEstadisticas(dynamic v) {
+  if (v is num) return v.toDouble();
+  if (v is String) return double.tryParse(v.trim());
+  return null;
+}
+
 class EstadisticasAdopcionScreen extends StatefulWidget {
   const EstadisticasAdopcionScreen({super.key});
 
@@ -145,8 +156,12 @@ class _EstadisticasAdopcionScreenState
   List<Map<String, dynamic>> _lista(String k) {
     final v = _d[k];
     if (v is! List) return [];
+    // A10-28·o: un elemento que no sea mapa se salta —
+    // antes el `e as Map` reventaba el build entero por
+    // una fila mal formada de la serie.
     return [
-      for (final e in v) Map<String, dynamic>.from(e as Map)
+      for (final e in v)
+        if (e is Map) Map<String, dynamic>.from(e)
     ];
   }
 
@@ -195,8 +210,9 @@ class _EstadisticasAdopcionScreenState
   }
 
   Widget _contenido() {
-    final tasa = (_d['tasa_activacion'] as num?)?.toDouble();
-    final variacion = (_d['variacion_nuevos_pct'] as num?)?.toDouble();
+    final tasa = numeroToleranteEstadisticas(_d['tasa_activacion']);
+    final variacion =
+        numeroToleranteEstadisticas(_d['variacion_nuevos_pct']);
     final serie = _lista('serie_activados');
     final horas = _lista('histograma_horas');
     final top = _lista('top_10');
