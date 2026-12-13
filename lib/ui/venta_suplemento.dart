@@ -168,6 +168,12 @@ class _VentaSuplementoScreenState
   bool _confirmando = false;
   // v1.3.7 (Fase B §6.2): venta a fiado (solo con cliente).
   bool _esFiado = false;
+  // 1.50 A8d-17: el fiado EFECTIVO — el MISMO predicado que
+  // usa _confirmarFlujo. La sección de método se pintaba con
+  // el flag crudo: fiado activado + comprador externo dejaba
+  // la venta atrapada (sin selector de método, pero el
+  // confirmar lo exigía).
+  bool get _esFiadoAhora => _esFiado && _tipoComprador == 'cliente';
   // P-GES-04 (1.48): método de pago de la venta, SIN
   // preselección: obligatorio en ventas pagadas (el fiado
   // va sin método). Viaja como metodo_pago en la op.
@@ -1263,7 +1269,8 @@ class _VentaSuplementoScreenState
           // P-GES-04: método de pago obligatorio en ventas
           // pagadas (efectivo O transferencia, nunca mixto);
           // el fiado no lleva método y el selector se oculta.
-          if (!_esFiado) ...[
+          // 1.50 A8d-17: con el fiado EFECTIVO, no el crudo.
+          if (!_esFiadoAhora) ...[
             const EncabezadoSeccion(titulo: 'Método de pago'),
             Row(
               children: [
@@ -1530,7 +1537,13 @@ class _VentaSuplementoScreenState
             }
           });
         } else if (v != null) {
-          setState(() => _tipoComprador = v);
+          // 1.50 A8d-17: al pasar a comprador externo el
+          // fiado se apaga — no queda latente para reaparecer
+          // al volver a «cliente» ni para atrapar la venta.
+          setState(() {
+            _tipoComprador = v;
+            _esFiado = false;
+          });
         }
       },
       child: Column(
