@@ -2127,29 +2127,60 @@ double? parseMonedaMiles(String texto) {
   if (RegExp(r'^\d{1,3}(\.\d{3})+$').hasMatch(t)) {
     return double.tryParse(t.replaceAll('.', ''));
   }
+  // 1.50 (A7d-16): forma MIXTA — miles con punto y decimal
+  // con coma o punto («3.000,50», «3.000.50» tras la
+  // normalización del formateador): los grupos de tres son
+  // miles y el grupo final de 1–2 dígitos es el decimal.
+  if (RegExp(r'^\d{1,3}(\.\d{3})+[.,]\d{1,2}$').hasMatch(t)) {
+    final sep = t.lastIndexOf(',') > t.lastIndexOf('.')
+        ? t.lastIndexOf(',')
+        : t.lastIndexOf('.');
+    final entero = t.substring(0, sep).replaceAll('.', '');
+    return double.tryParse('$entero.${t.substring(sep + 1)}');
+  }
   return parseMoneda(t);
 }
 
-/// Formateador de moneda: solo dígitos con UN separador
-/// decimal ('.' o ',') y hasta 2 decimales. No agrupa
-/// miles: el texto del controlador sigue siendo parseable
-/// por los parseos vigentes de cada pantalla (la validación
-/// de negocio NO cambia; esto es solo formato de tecleo).
+/// Formateador de moneda: dígitos con separador decimal
+/// ('.' o ',') y hasta 2 decimales, y — 1.50 (A7d-16) —
+/// el patrón de MILES completo que la casa escribe y
+/// muestra («3.000», «1.234.567», y el mixto «3.000,50»):
+/// antes el tercer dígito tras el punto se rechazaba y
+/// «3.000» se quedaba en «3.00» (factor 1000 al leerlo
+/// como precio). El valor lo decide [parseMonedaMiles];
+/// aquí solo se decide qué tecleo es admisible: grupos de
+/// miles de exactamente 3 dígitos y decimales siempre ≤2.
 class FormateadorMoneda extends TextInputFormatter {
   const FormateadorMoneda();
+
+  /// ¿Es [texto] un tecleo de moneda admisible (completo o
+  /// en curso)? Puro y visible para test.
+  static bool esTecleoValido(String texto) {
+    if (!RegExp(r'^[0-9.,]+$').hasMatch(texto)) return false;
+    // Mixto: miles completos + decimal (coma o punto) de
+    // 0–2 dígitos, en curso o cerrado («3.000,», «3.000,5»).
+    if (RegExp(r'^\d{1,3}(\.\d{3})+[.,]\d{0,2}$').hasMatch(texto)) {
+      return true;
+    }
+    // Miles en curso o decimal con punto: primer grupo de
+    // 1–3 dígitos, grupos intermedios de 3 y grupo final de
+    // 1–3 («3.000», «1.234.56» en curso, «3.5»).
+    if (RegExp(r'^\d{1,3}(\.\d{3})*\.\d{1,3}$').hasMatch(texto)) {
+      return true;
+    }
+    // Decimal simple: parte entera libre y ≤2 decimales
+    // («3000.75», «3,50», «.» en curso).
+    if (RegExp(r'^\d*[.,]\d{0,2}$').hasMatch(texto)) return true;
+    // Solo dígitos (entero en curso, cualquier longitud).
+    return !texto.contains(RegExp(r'[.,]'));
+  }
 
   @override
   TextEditingValue formatEditUpdate(
       TextEditingValue oldValue, TextEditingValue newValue) {
     final texto = newValue.text;
     if (texto.isEmpty) return newValue;
-    if (!RegExp(r'^[0-9.,]+$').hasMatch(texto)) return oldValue;
-    final sep = texto.indexOf(RegExp(r'[.,]'));
-    if (sep >= 0) {
-      final resto = texto.substring(sep + 1);
-      if (resto.contains(RegExp(r'[.,]'))) return oldValue;
-      if (resto.length > 2) return oldValue;
-    }
+    if (!esTecleoValido(texto)) return oldValue;
     // P-GES-91: la COMA se normaliza a punto EN el
     // controlador — el texto que el campo guarda y enseña
     // es siempre el canónico con punto (antes la coma

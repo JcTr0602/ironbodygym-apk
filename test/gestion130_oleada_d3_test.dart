@@ -32,7 +32,10 @@ void main() {
     TextEditingValue v(String t) => TextEditingValue(text: t);
 
     test('un solo separador y hasta 2 decimales', () {
-      expect(f.formatEditUpdate(v('12'), v('12.345')).text, '12');
+      // 1.50 (A7d-16, corrección de contrato): «12.345» ya
+      // NO se rechaza — es el patrón de miles completo
+      // (grupos de 3) que parseMonedaMiles lee como 12345.
+      expect(f.formatEditUpdate(v('12'), v('12.345')).text, '12.345');
       expect(f.formatEditUpdate(v('12'), v('12,3')).text, '12,3');
       expect(f.formatEditUpdate(v('1.2'), v('1.2.3')).text, '1.2');
       expect(f.formatEditUpdate(v(''), v('abc')).text, '');
