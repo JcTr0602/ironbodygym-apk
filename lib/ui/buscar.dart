@@ -217,6 +217,19 @@ String? extractoNotaBuscar(String notas, String consulta,
   return '${desde > 0 ? '…' : ''}$trozo${hasta < notas.length ? '…' : ''}';
 }
 
+
+/// 1.50 (B4a-16): ¿hay que re-buscar tras un cobro desde
+/// Buscar? Solo si el cobro se guardó Y hay filtros
+/// activos (la fila puede salir de la lente). Sin
+/// filtros, la fila se parchea en memoria con su sello
+/// «Cobrado» (patrón de Listas); si se deshizo o se
+/// canceló, nada cambió que la lista no sepa. PURO.
+bool debeRebuscarTrasCobroBuscar({
+  required bool guardado,
+  required bool sinFiltros,
+}) =>
+    guardado && !sinFiltros;
+
 class BuscarScreen extends StatefulWidget {
   /// 1.32 «Mostrador Táctico»: embebida = vista «Directorio»
   /// del Pilar 2 (sin su AppBar) y [filtroInicial] = el filtro
@@ -335,6 +348,9 @@ class _BuscarScreenState extends State<BuscarScreen>
   // registrado hoy (el registro del día de la bandeja):
   // la fila lo enseña y el flujo en lote los salta.
   Set<int> _avisadosHoyIds = {};
+  // 1.50 (B4a-16): cobrados en esta visita desde Buscar
+  // (sello «Cobrado» de la fila, sin re-buscar).
+  final Set<int> _cobradosSesionBuscar = {};
   // 1.35 (UI-06): últimos clientes abiertos desde el
   // Directorio (solo local, sin sync): con el campo vacío
   // se enseñan como fila «Recientes» sobre la lista.
@@ -2053,12 +2069,14 @@ class _BuscarScreenState extends State<BuscarScreen>
         // 1.25 T116 (F1-55): rastro
         // visible de quién ya fue
         // avisado hoy.
-        avisoChip: !protegidoFila &&
-                cidFila != null &&
-                _avisadosHoyIds
-                    .contains(cidFila)
-            ? 'Avisado hoy'
-            : null,
+        avisoChip: cidFila != null &&
+                _cobradosSesionBuscar.contains(cidFila)
+            ? 'Cobrado'
+            : !protegidoFila &&
+                    cidFila != null &&
+                    _avisadosHoyIds.contains(cidFila)
+                ? 'Avisado hoy'
+                : null,
         // 1.50 (B4a-13): resaltado de la consulta y
         // extracto de la nota que casó.
         consultaResaltar: _q.text.trim().isEmpty
@@ -3064,7 +3082,36 @@ class _BuscarScreenState extends State<BuscarScreen>
         mostrarSnack(context, 'Cobro deshecho',
             significado: SignificadoChip.exito);
       }
-      _buscar();
+      // 1.50 (B4a-16): ya no se re-busca siempre al
+      // volver — si se deshizo, nada cambió; si se
+      // guardó y NO hay filtros, la fila se parchea en
+      // memoria (nuevo pagado_hasta del payload) y lleva
+      // el sello «Cobrado», como en Listas. Solo con
+      // filtros activos (la fila puede salir de la
+      // lente) se re-busca.
+      final sinFiltros = _filtro == 'todos' &&
+          _rangoEdad == 'todas' &&
+          !_enNotas;
+      if (debeRebuscarTrasCobroBuscar(
+          guardado: r == ResultadoCobro.guardado,
+          sinFiltros: sinFiltros)) {
+        _buscar();
+      } else if (r == ResultadoCobro.guardado) {
+        final idCob = idSeguroBuscar(c['id']);
+        if (idCob != null && mounted) {
+          setState(() {
+            _cobradosSesionBuscar.add(idCob);
+            final i = _res.indexWhere(
+                (x) => idSeguroBuscar(x['id']) == idCob);
+            if (i >= 0 && payload['pagado_hasta'] != null) {
+              _res[i] = {
+                ..._res[i],
+                'pagado_hasta': payload['pagado_hasta'],
+              };
+            }
+          });
+        }
+      }
       // ARG136-08: por la vía que consume el error a
       // propósito (el finally no captura el fallo asíncrono).
       SyncEngine.instance.pushEnSegundoPlano();
