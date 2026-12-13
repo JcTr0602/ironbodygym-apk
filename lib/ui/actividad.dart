@@ -1585,11 +1585,22 @@ class _ActividadScreenState extends State<ActividadScreen>
     } catch (_) {}
   }
 
-  Future<void> _persistirGuardados() async {
+  /// A10-25·c (1.50): devuelve si la escritura CONFIRMÓ —
+  /// setString devuelve false cuando no pudo escribir y antes
+  /// ese false se ignoraba y el éxito se anunciaba igual.
+  Future<bool> _persistirGuardados() async {
     try {
       final p = await SharedPreferences.getInstance();
-      await p.setString(_claveGuardados, jsonEncode(_guardados));
-    } catch (_) {}
+      final ok =
+          await p.setString(_claveGuardados, jsonEncode(_guardados));
+      if (!ok) {
+        AppLog.error('actividad', 'guardados_no_persistidos');
+      }
+      return ok;
+    } catch (e) {
+      AppLog.error('actividad', 'guardados_persistir_fallo', d: '$e');
+      return false;
+    }
   }
 
   /// ACT-IMPL-13: el snapshot se construye DESDE los filtros
@@ -1710,22 +1721,42 @@ class _ActividadScreenState extends State<ActividadScreen>
       _guardados.removeWhere((g) => g['nombre'] == nombre);
       _guardados.add(_snapshotFiltros(nombre, f));
     });
-    await _persistirGuardados();
+    // A10-25·c: el éxito se anuncia SOLO tras escribir bien;
+    // si no, error discreto no bloqueante (el guardado queda
+    // en memoria y el próximo persistido lo reintenta).
+    final persistido = await _persistirGuardados();
     if (mounted) {
-      mostrarSnack(context, 'Filtros «$nombre» guardados',
-          significado: SignificadoChip.exito);
+      if (persistido) {
+        mostrarSnack(context, 'Filtros «$nombre» guardados',
+            significado: SignificadoChip.exito);
+      } else {
+        mostrarSnack(context,
+            'Los filtros se aplicaron, pero no se pudieron '
+            'guardar en este teléfono. Se reintentará al guardar '
+            'otro filtro.',
+            significado: SignificadoChip.alerta);
+      }
     }
     return nombre;
   }
 
   Future<void> _marcarLeidas() async {
-    final p = await SharedPreferences.getInstance();
-    // P2#11 (Argón): hora Habana, no UTC crudo. isoHabana lleva el
-    // offset explícito, así que actividadNoLeidas (que parsea y pasa
-    // a UTC) sigue comparando el mismo instante.
-    await p.setString(
-        claveActividadVista(AuthService().username),
-        isoHabana(ahoraHabana()));
+    // A10-25·c: la marca de «leídas» también es confirmación
+    // honesta — si la escritura no confirma, queda en
+    // bitácora y la marca no se da por hecha (la próxima
+    // apertura lo reintenta, sin bloquear nada).
+    try {
+      final p = await SharedPreferences.getInstance();
+      // P2#11 (Argón): hora Habana, no UTC crudo. isoHabana lleva el
+      // offset explícito, así que actividadNoLeidas (que parsea y pasa
+      // a UTC) sigue comparando el mismo instante.
+      final ok = await p.setString(
+          claveActividadVista(AuthService().username),
+          isoHabana(ahoraHabana()));
+      if (!ok) AppLog.error('actividad', 'marcar_leidas_no_persistio');
+    } catch (e) {
+      AppLog.error('actividad', 'marcar_leidas_fallo', d: '$e');
+    }
   }
 
   List<Map<String, dynamic>> get _filtrados {
