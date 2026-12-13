@@ -247,6 +247,10 @@ class _LoginScreenState extends State<LoginScreen>
       // sincroniza al entrar
       SyncEngine.instance.run();
     } catch (e) {
+      // A10-20·h: la raíz puede haber desmontado la pantalla
+      // durante el await — el setState del catch va con
+      // guarda mounted.
+      if (!mounted) return;
       setState(() {
         _cargando = false;
         // Yunque R5-M5-2: credenciales ≠ red. Sin esto, un
