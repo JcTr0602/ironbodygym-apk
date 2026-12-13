@@ -251,23 +251,19 @@ class _BandejaScreenState extends State<BandejaScreen>
   }
 
   Future<void> _descartar(Map<String, dynamic> s) async {
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (c) => AlertDialog(
-        title: const Text('Descartar solicitud'),
-        content: Text('«${s['tema'] ?? ''}» quedará marcada como '
-            'descartada y ya no aparecerá en pendientes.'),
-        actions: [
-          TextButton(
-              onPressed: () => Navigator.pop(c, false),
-              child: const Text('Cancelar')),
-          FilledButton(
-              onPressed: () => Navigator.pop(c, true),
-              child: const Text('Descartar')),
-        ],
-      ),
+    // A10-13·i (LIM): la confirmación usa la primitiva de
+    // la casa (DialogoApp.confirmar) en vez de un
+    // AlertDialog hecho a mano; el desenlace es el mismo.
+    final ok = await DialogoApp.confirmar(
+      context,
+      titulo: 'Descartar solicitud',
+      mensaje: '«${s['tema'] ?? ''}» quedará marcada como '
+          'descartada y ya no aparecerá en pendientes.',
+      aceptar: 'Descartar',
+      icono: Icons.delete_sweep_rounded,
+      peligro: true,
     );
-    if (ok != true) return;
+    if (!ok) return;
     await _mutar(() => descartarSolicitudBandeja('${s['id']}'),
         'Se descartará al sincronizar.');
   }
@@ -412,23 +408,17 @@ class _BandejaScreenState extends State<BandejaScreen>
   }
 
   Future<void> _eliminarBorrador(Map<String, dynamic> b) async {
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (c) => AlertDialog(
-        title: const Text('Eliminar borrador'),
-        content: Text('«${b['titulo'] ?? ''}» se marcará como '
-            'eliminado en todos los teléfonos.'),
-        actions: [
-          TextButton(
-              onPressed: () => Navigator.pop(c, false),
-              child: const Text('Cancelar')),
-          FilledButton(
-              onPressed: () => Navigator.pop(c, true),
-              child: const Text('Eliminar')),
-        ],
-      ),
+    // A10-13·i (LIM): misma primitiva que _descartar.
+    final ok = await DialogoApp.confirmar(
+      context,
+      titulo: 'Eliminar borrador',
+      mensaje: '«${b['titulo'] ?? ''}» se marcará como '
+          'eliminado en todos los teléfonos.',
+      aceptar: 'Eliminar',
+      icono: Icons.delete_outline_rounded,
+      peligro: true,
     );
-    if (ok != true) return;
+    if (!ok) return;
     await _mutar(() => eliminarBorradorBandeja('${b['id']}'),
         'Se eliminará al sincronizar.');
   }
