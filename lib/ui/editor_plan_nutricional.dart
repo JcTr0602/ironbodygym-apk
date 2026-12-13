@@ -792,6 +792,14 @@ class _EditorPlanNutricionalState
     }
     final b = lectura.borrador;
     if (!mounted) return;
+    // A10-26·k (1.50): los macros TECLEADOS a mano se
+    // preservan en el (re)intento del borrador IA — la misma
+    // regla que ya protegía el texto. Si el borrador trae
+    // macros y el usuario ya editó los suyos, la propuesta
+    // de la IA NO se aplica (se descarta) y se avisa.
+    final macrosEditadosAMano = _macrosTecleados() != _macrosCargados;
+    final propuestaIaDescartada =
+        b != null && b.listoParaRevisar && b.traeMacros && macrosEditadosAMano;
     if (_falloLecturaBorrador) {
       setState(() => _falloLecturaBorrador = false);
     }
@@ -825,7 +833,7 @@ class _EditorPlanNutricionalState
       // lo que se ve ES la propuesta que el Guardar
       // aprobará — nunca los del plan anterior a
       // escondidas (el Exhibit A de Angélica).
-      if (listo.traeMacros) {
+      if (listo.traeMacros && !macrosEditadosAMano) {
         _pintarMacros(MacrosPlan(
           kcal: listo.kcal,
           proteinaG: listo.proteinaG,
@@ -841,6 +849,15 @@ class _EditorPlanNutricionalState
         if (obj.isNotEmpty) _ctrlObjetivo.text = obj;
       }
     });
+    // A10-26·k: aviso SOLO cuando un valor se descartó (la
+    // propuesta de macros de la IA, por preservar los
+    // tecleados a mano).
+    if (propuestaIaDescartada && mounted) {
+      mostrarSnack(context,
+          'Tus macros editados a mano se conservaron; los del '
+          'borrador de IA no se aplicaron.',
+          significado: SignificadoChip.alerta);
+    }
   }
 
   /// 1.46 · G146-05: reintento de SOLO la lectura del
