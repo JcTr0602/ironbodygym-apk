@@ -21,6 +21,19 @@ void main() {
     return fuente.substring(i, i + largo);
   }
 
+  group('A1-05·c · el suplemento no repite el PUT simple ya fallido', () {
+    test('subirFotoSuplemento no llama a _subirFotoSimple: el PUT ya '
+        'corrió dentro de subirFotoCola', () {
+      final c = cuerpo('Future<String?> subirFotoSuplemento(', 2600);
+      expect(c, contains('EstadoSubida.permitirFallback'));
+      expect(c.contains('_subirFotoSimple('), isFalse,
+          reason: 'el PUT simple no se repite fuera de subirFotoCola');
+      // Y dentro de subirFotoCola el PUT corre una sola vez.
+      final cola = cuerpo('Future<ResultadoSubidaFoto> subirFotoCola(', 5200);
+      expect('_subirFotoSimple('.allMatches(cola).length, 1);
+    });
+  });
+
   group('A1-03·c · la foto de Salud lee las metas por lote', () {
     final salud = File('lib/salud_sync.dart').readAsStringSync();
     test('cargarSaludSync usa UNA getMetas por tabla con las 8 claves '

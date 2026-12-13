@@ -14175,19 +14175,14 @@ class SyncEngine {
     // violaría la pausa y reintentaría un fallo definitivo.
     // Ante reintentable tampoco: el reintento lo gestiona la cola
     // (TUS reanuda en el offset guardado), no un PUT monolítico.
+    // 1.50 (A1-05·c): ante permitirFallback YA NO se repite el
+    // PUT simple: subirFotoCola lo intentó DENTRO (su rama
+    // tus==null corre _subirFotoSimple con sus 2 intentos) y
+    // solo devuelve permitirFallback cuando ese PUT falló —
+    // repetirlo aquí eran 4 intentos PUT en el camino de fallo
+    // donde bastan 2, con el mismo resultado visible (null).
     if (res.estado != EstadoSubida.permitirFallback) return null;
-    try {
-      final ok = await _subirFotoSimple(path, comprimida,
-          debePausarPorCobro: () async =>
-              await _db.countPendingOpsBloqueantesFoto() > 0);
-      return ok ? path : null;
-    } on _PausaQosSimple {
-      // Yunque R3-M3-3: pausa en el PUT de respaldo: null
-      // como ante un fallo, pero sin haber intentado el PUT
-      // (la guarda cortó antes); el llamador reintentará en
-      // el próximo ciclo con la foto intacta.
-      return null;
-    }
+    return null;
   }
 
   /// v1.2.9: subida para la cola persistente (fotos_cola).
