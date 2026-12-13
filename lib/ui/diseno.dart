@@ -360,7 +360,21 @@ class AppColores {
   static const superficieElevadaClaro = Colors.white;
   static const superficieHundidaClaro = Color(0xFFF0F0F0);
   static const superficieElevadaOscuro = Color(0xFF2A2A2A);
-  static const superficieHundidaOscuro = Color(0xFF121212);
+  // 1.50 (B5a-01): la hundida neutra era #121212 — IGUAL al
+  // fondo neutro (no se hundía) y MÁS CLARA que la pizarra
+  // táctica. Ahora se hunde bajo su fondo, como su nombre.
+  static const superficieHundidaOscuro = Color(0xFF0A0A0A);
+
+  // 1.50 (B5a-01): la escalera TÁCTICA de elevada/hundida —
+  // los helpers devolvían la escalera neutra ignorando la
+  // rama táctica y convivían DOS escaleras oscuras. La
+  // elevada táctica es el acero (superficie 2 del plano) y
+  // la hundida cae BAJO la pizarra; en Modo Sol, la elevada
+  // es el blanco de la tarjeta y la hundida el gris técnico.
+  static const superficieElevadaTacticaOscuro = acero;
+  static const superficieHundidaTacticaOscuro = Color(0xFF070B10);
+  static const superficieElevadaTacticaClaro = Colors.white;
+  static const superficieHundidaTacticaClaro = grisTecnico;
 
   /// 1.35 (UX-09): la detección de alto contraste, pública
   /// para los componentes que se eximen de los efectos de
@@ -378,10 +392,24 @@ class AppColores {
         : esquema.outline == Colors.black;
   }
 
+  /// 1.50 (B5a-01): ¿el tema instalado es el táctico? Se
+  /// reconoce por su fondo (pizarra en oscuro, papel frío
+  /// en claro): es el mismo fondo que el scaffold honra y
+  /// que [fondo] ya delega en el tema.
+  static bool _esTactico(BuildContext context) {
+    final fondo = Theme.of(context).scaffoldBackgroundColor;
+    return fondo == pizarra || fondo == papelFrio;
+  }
+
   /// Superficie elevada según el brillo actual (plana en alto contraste).
   static Color superficieElevada(BuildContext context) {
     if (_altoContraste(context)) {
       return Theme.of(context).colorScheme.surface;
+    }
+    if (_esTactico(context)) {
+      return Theme.of(context).brightness == Brightness.dark
+          ? superficieElevadaTacticaOscuro
+          : superficieElevadaTacticaClaro;
     }
     return Theme.of(context).brightness == Brightness.dark
         ? superficieElevadaOscuro
@@ -392,6 +420,11 @@ class AppColores {
   static Color superficieHundida(BuildContext context) {
     if (_altoContraste(context)) {
       return Theme.of(context).colorScheme.surface;
+    }
+    if (_esTactico(context)) {
+      return Theme.of(context).brightness == Brightness.dark
+          ? superficieHundidaTacticaOscuro
+          : superficieHundidaTacticaClaro;
     }
     return Theme.of(context).brightness == Brightness.dark
         ? superficieHundidaOscuro
@@ -1550,9 +1583,17 @@ ColorScheme esquemaIron(
     onErrorContainer: Colors.white,
     surface: superficie,
     onSurface: oscuro ? AppColores.textoOscuro : AppColores.textoClaro,
-    surfaceDim: oscuro ? AppColores.fondoOscuro : AppColores.fondoClaro,
-    surfaceBright:
-        oscuro ? AppColores.superficieElevadaOscuro : Colors.white,
+    // 1.50 (B5a-01): dim/bright siguen a la MISMA escalera
+    // que los helpers — en táctico, dim es el fondo táctico
+    // (pizarra/papel frío) y bright la elevada táctica.
+    surfaceDim: tactico
+        ? (oscuro ? AppColores.pizarra : AppColores.papelFrio)
+        : (oscuro ? AppColores.fondoOscuro : AppColores.fondoClaro),
+    surfaceBright: tactico
+        ? (oscuro
+            ? AppColores.superficieElevadaTacticaOscuro
+            : AppColores.superficieElevadaTacticaClaro)
+        : (oscuro ? AppColores.superficieElevadaOscuro : Colors.white),
     surfaceContainerLowest: superficie,
     surfaceContainerLow: contLow,
     surfaceContainer: cont,
