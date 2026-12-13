@@ -34,6 +34,14 @@ class PermisosEntrenador {
   static String get _kPrefsRefresco =>
       'cache_permisos_refresco_epoch@${AuthService().username}';
 
+  // A10-24·a (1.50): ancla ÚNICA de migración de la foto legada
+  // sin sello. Se escribe una sola vez (la primera vez que se
+  // ve la foto legada) y NUNCA se renueva en cargas siguientes:
+  // el plazo de gracia corre desde esa ancla, no desde «ahora»
+  // de cada carga.
+  static String get _kPrefsMigracion =>
+      'cache_permisos_migracion_epoch@${AuthService().username}';
+
   /// Vigencia de la foto cacheada sin refresco válido:
   /// pasada, los permisos granulares caen a fail-closed.
   static const kVigenciaFotoPermisos = Duration(hours: 72);
@@ -76,6 +84,12 @@ class PermisosEntrenador {
   /// Último refresco de permisos confirmado por la red
   /// (null si en esta sesión la RPC nunca respondió).
   DateTime? get ultimoRefrescoOk => _ultimoRefrescoOk;
+
+  // A10-24·a: la foto en uso es legada y vive de su único plazo
+  // de migración (sin refresco real todavía): la UI puede
+  // avisarlo con claridad en vez de fingir una foto fresca.
+  bool _fotoLegadaEnMigracion = false;
+  bool get fotoLegadaEnMigracion => _fotoLegadaEnMigracion;
 
   StreamSubscription<dynamic>? _subSesion;
   PermisosEntrenador._internal() {
@@ -120,6 +134,7 @@ class PermisosEntrenador {
     _cargaIntentada = false;
     _ultimoUsername = '';
     _ultimoRefrescoOk = null;
+    _fotoLegadaEnMigracion = false;
   }
 
   /// Carga los permisos desde Supabase (llamar en login/sync).
@@ -193,18 +208,26 @@ class PermisosEntrenador {
           _cargado = true;
         } catch (_) {}
       }
-      // F1F-17: el sello persistido manda; una foto legada
-      // sin sello se ADOPTA una sola vez (se le pone sello
-      // ahora y desde ahí sí caduca a las 72 h sin refresco).
+      // F1F-17 + A10-24·a (1.50): el sello REAL persistido
+      // manda. Una foto legada SIN sello no se sella «ahora» en
+      // cada carga (eso renovaba la ventana sin fin): recibe un
+      // ÚNICO plazo de migración anclado en _kPrefsMigracion,
+      // escrito una sola vez; pasado ese plazo (la vigencia
+      // normal) sin un refresco real, la foto pasa a vencida.
       if (_cargado && _ultimoRefrescoOk == null) {
         final epoch = prefs.getInt(_kPrefsRefresco);
         if (epoch != null && epoch > 0) {
           _ultimoRefrescoOk =
               DateTime.fromMillisecondsSinceEpoch(epoch * 1000);
         } else {
-          _ultimoRefrescoOk = ahoraHabana();
-          await prefs.setInt(_kPrefsRefresco,
-              _ultimoRefrescoOk!.millisecondsSinceEpoch ~/ 1000);
+          var ancla = prefs.getInt(_kPrefsMigracion);
+          if (ancla == null || ancla <= 0) {
+            ancla = ahoraHabana().millisecondsSinceEpoch ~/ 1000;
+            await prefs.setInt(_kPrefsMigracion, ancla);
+          }
+          _fotoLegadaEnMigracion = true;
+          _ultimoRefrescoOk =
+              DateTime.fromMillisecondsSinceEpoch(ancla * 1000);
         }
       }
     }
@@ -281,6 +304,7 @@ class PermisosEntrenador {
         }
       }
       _cargado = true;
+      _fotoLegadaEnMigracion = false;
       _ultimoRefrescoOk = ahoraHabana();
       // 1.28 (M5-A1): las claves de prefs se capturan UNA
       // vez (son getters que reevalúan el usuario en cada
