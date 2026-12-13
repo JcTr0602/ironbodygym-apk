@@ -159,7 +159,6 @@ class _BotonPrimarioState extends State<BotonPrimario>
     final onPressed = widget.accion != null
         ? (cargando ? null : _lanzar)
         : widget.onPressed;
-    final activo = onPressed != null && !cargando;
     // 1.50 (B5b-04): CARGANDO no es deshabilitado — el
     // botón con acción conserva el degradado y la sombra
     // mientras carga (el gris del tema es solo para el
@@ -1660,7 +1659,22 @@ Future<String?> elegirModoEliminacion(
       button: true,
       child: InkWell(
       onTap: () => setState(() => modo = valor),
-      child: Padding(
+      // 1.50 (B5b-12): la opción elegida se distingue por
+      // la fila entera (fondo de selección + borde), como
+      // en TarjetaDecision — en este diálogo irreversible
+      // la señal era solo un radio de 22 px, la más débil.
+      child: Container(
+        decoration: sel
+            ? BoxDecoration(
+                color: AppColores.naranja
+                    .withValues(alpha: AppOpacidad.seleccion),
+                borderRadius: BorderRadius.circular(AppRadio.md),
+                border: Border.all(
+                    color: AppColores.naranja
+                        .withValues(alpha: AppOpacidad.bordeTinte)),
+              )
+            : null,
+        child: Padding(
         padding: const EdgeInsets.symmetric(vertical: AppEspacio.sm),
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -1680,8 +1694,11 @@ Future<String?> elegirModoEliminacion(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(tituloOp,
-                      style: const TextStyle(
-                          fontWeight: FontWeight.w600)),
+                      // 1.50 (B5b-12): la elegida titula en
+                      // w700, como en el selector.
+                      style: TextStyle(
+                          fontWeight:
+                              sel ? FontWeight.w700 : FontWeight.w600)),
                   Text(descripcion,
                       style: AppTexto.secundario),
                 ],
@@ -1689,6 +1706,7 @@ Future<String?> elegirModoEliminacion(
             ),
           ],
         ),
+      ),
       ),
       ),
     );
@@ -2847,7 +2865,28 @@ Future<_EleccionSelector<T>?> _elegirOpcionSelector<T>(
         for (final op in opciones)
           Builder(builder: (ctxFila) {
             final elegida = op.valor == valorActual;
-            return ListTile(
+            // 1.50 (B5b-12): la fila ELEGIDA se distingue
+            // por la fila entera — fondo del tinte de
+            // selección y borde, como TarjetaDecision —
+            // no solo por el radio de 22 px.
+            return Container(
+              decoration: elegida
+                  ? BoxDecoration(
+                      color: AppColores.naranja.withValues(
+                          alpha: AppOpacidad.seleccion),
+                      borderRadius:
+                          BorderRadius.circular(AppRadio.md),
+                      border: Border.all(
+                          color: AppColores.naranja.withValues(
+                              alpha: AppOpacidad.bordeTinte)),
+                    )
+                  : null,
+              // Material propio transparente: la tinta
+              // del ListTile no puede caer tras la caja
+              // decorada de la fila elegida.
+              child: Material(
+                type: MaterialType.transparency,
+                child: ListTile(
               contentPadding: EdgeInsets.zero,
               leading: Icon(
                 elegida
@@ -2876,6 +2915,8 @@ Future<_EleccionSelector<T>?> _elegirOpcionSelector<T>(
               ),
               onTap: () => Navigator.of(ctxFila)
                   .pop(_EleccionSelector<T>(op.valor)),
+              ),
+              ),
             );
           }),
       ],
