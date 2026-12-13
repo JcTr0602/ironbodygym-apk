@@ -33,6 +33,38 @@ import 'diseno.dart';
 /// la sync, tarde): es la misma regla de caducidad que
 /// `evaluarBloqueoLocal` aplica en el teléfono pausado.
 /// Sin caducidad legible, la fila cuenta vigente. Pura.
+/// A10-18·h: ids de candado con una op `acceso_bloqueo_set`
+/// TODAVÍA en la cola (pendiente/error). [alta] true recoge
+/// las altas (activo != 0) y false las bajas (activo == 0).
+/// El reflejo local del panel se reconcilia contra esto
+/// además del espejo: una op rechazada o cancelada en la
+/// Cola ya no deja un candado fantasma «llegando» ni sigue
+/// ocultando un candado que sigue activo. Pura.
+Set<String> idsCandadoEnVuelo(List<Map<String, dynamic>> ops,
+    {required bool alta}) {
+  final ids = <String>{};
+  for (final op in ops) {
+    if ('${op['tipo'] ?? ''}' != 'acceso_bloqueo_set') continue;
+    try {
+      final crudo = op['payload'];
+      final p = crudo is String
+          ? jsonDecode(crudo)
+          : crudo is Map
+              ? crudo
+              : null;
+      if (p is! Map) continue;
+      final esAlta = p['activo'] != 0 && p['activo'] != false;
+      if (esAlta == alta) {
+        final id = '${p['id'] ?? ''}';
+        if (id.isNotEmpty) ids.add(id);
+      }
+    } catch (_) {
+      // Payload ilegible: no aporta evidencia; se ignora.
+    }
+  }
+  return ids;
+}
+
 bool candadoFilaVigente(
     Map<String, dynamic> f, DateTime ahoraServidor) {
   final expira = DateTime.tryParse('${f['expira_ts'] ?? ''}');
@@ -205,10 +237,29 @@ class _PanelCandadoScreenState extends State<PanelCandadoScreen> {
       // 1.36 H-C1 (136-454): poda del reflejo local — lo
       // que el espejo ya trae deja de ser «pendiente», y
       // una baja ya confirmada deja de ocultarse.
+      // A10-18·h: la poda también se reconcilia contra las
+      // ops VIVAS de la cola: si la op de alta ya no está
+      // (rechazada/cancelada) y el espejo no la trae, el
+      // reflejo «llegando» se cae; si la op de baja ya no
+      // está y el espejo sigue trayendo la fila, deja de
+      // ocultarse (el candado sigue activo de verdad).
       final idsEspejo = {for (final f in activos) '${f['id']}'};
-      _aplicadosPendientes
-          .removeWhere((f) => idsEspejo.contains('${f['id']}'));
-      _retiradosPendientes.removeWhere((id) => !idsEspejo.contains(id));
+      Set<String>? enVueloAlta;
+      Set<String>? enVueloBaja;
+      try {
+        final ops = await _db
+            .pendingOps(tipos: const ['acceso_bloqueo_set']);
+        enVueloAlta = idsCandadoEnVuelo(ops, alta: true);
+        enVueloBaja = idsCandadoEnVuelo(ops, alta: false);
+      } catch (_) {
+        // Sin lectura de cola: solo la poda clásica.
+      }
+      _aplicadosPendientes.removeWhere((f) =>
+          idsEspejo.contains('${f['id']}') ||
+          (enVueloAlta != null && !enVueloAlta.contains('${f['id']}')));
+      _retiradosPendientes.removeWhere((id) =>
+          !idsEspejo.contains(id) ||
+          (enVueloBaja != null && !enVueloBaja.contains(id)));
       final visibles = activos
           .where((f) => !_retiradosPendientes.contains('${f['id']}'))
           .toList();
