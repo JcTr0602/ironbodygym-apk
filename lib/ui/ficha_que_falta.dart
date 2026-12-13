@@ -180,7 +180,21 @@ class _SeccionQueFaltaFichaState extends State<SeccionQueFaltaFicha> {
         AuthService().isOwner &&
         _verificandoAccesoLocal;
     if (pendientes.isEmpty && !verificandoAcceso) {
-      return const SizedBox.shrink();
+      // 1.50 (B2a-12): sin pendientes VERIFICADOS, la sección
+      // no desaparece en silencio: deja la LÍNEA SOBRIA del
+      // patrón F2H-16 («Mostrador al día») — una línea, no
+      // una tarjeta: lo en cero no ocupa tarjeta. Solo se
+      // afirma cuando el acceso está verificado o no aplica
+      // a quien mira (sin verificar, silencio como siempre).
+      final accesoVerificado =
+          !widget.puedeGestionarAcceso || _tieneAccesoApp != null;
+      if (!accesoVerificado) return const SizedBox.shrink();
+      return Padding(
+        padding: const EdgeInsets.only(bottom: AppEspacio.md),
+        child: Text('Sin pendientes: ficha al día',
+            style: AppTexto.metadato.copyWith(
+                color: AppColores.textoSecundario(context))),
+      );
     }
     // E3-F (F-A · REDISENO_FICHA_TARJETAS §1.4): «Qué le
     // falta» se degrada a lo que es — una FILA DE PASTILLAS

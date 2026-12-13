@@ -5105,12 +5105,43 @@ class _FichaScreenState extends State<FichaScreen> {
                                           padding:
                                               const EdgeInsets.all(
                                                   AppEspacio.lg),
-                                          itemCount:
-                                              porPestana[t]!.length,
+                                          // 1.50 (B2a-12): una
+                                          // pestaña VISITADA y
+                                          // vacía no es un hueco
+                                          // blanco: dice que no
+                                          // hay nada y ofrece la
+                                          // salida a la pestaña 0.
+                                          itemCount: porPestana[t]!
+                                                  .isEmpty
+                                              ? 1
+                                              : porPestana[t]!.length,
                                           itemBuilder: (ctx, i) =>
-                                              itemFicha(
-                                                  porPestana[t]![i],
-                                                  i),
+                                              porPestana[t]!.isEmpty
+                                                  ? Column(
+                                                      crossAxisAlignment:
+                                                          CrossAxisAlignment
+                                                              .start,
+                                                      children: [
+                                                        Text(
+                                                          'Nada por aquí todavía.',
+                                                          style: AppTexto
+                                                              .secundario
+                                                              .copyWith(
+                                                                  color: AppColores
+                                                                      .textoSecundario(ctx)),
+                                                        ),
+                                                        TextButton(
+                                                          onPressed: () =>
+                                                              _alCambiarPestanaFicha(
+                                                                  0),
+                                                          child: const Text(
+                                                              'Ir a «El cliente»'),
+                                                        ),
+                                                      ],
+                                                    )
+                                                  : itemFicha(
+                                                      porPestana[t]![i],
+                                                      i),
                                         ),
                                       ),
                                   ],
