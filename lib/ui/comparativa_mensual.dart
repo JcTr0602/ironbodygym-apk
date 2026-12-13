@@ -19,6 +19,27 @@ class ComparativaMensual extends StatefulWidget {
       _ComparativaMensualState();
 }
 
+/// F-2 (1.50): EL predicado de exclusión de la comparativa
+/// — UNO para la suma de «Mensualidades» y para el conteo
+/// de «Clientes que pagaron»: cortesía, Casa (fila o
+/// cuenta), anulado (espejo o anulación en cola) y cuenta
+/// de PRUEBA quedan fuera de AMBAS métricas. Antes la
+/// suma no excluía la prueba y un pago de prueba inflaba
+/// «Mensualidades» sin contar como cliente. PURO.
+bool pagoFueraDeComparativa(Map<String, dynamic> p, Set<int> casas,
+    Set<int> anuladosCola, Set<int> prueba) {
+  if ((p['metodo'] as String?) == 'cortesia') return true;
+  if (p['casa'] == 1 || p['casa'] == true) return true;
+  final cidCrudo = p['cliente_id'];
+  final cidInt = cidCrudo is num
+      ? cidCrudo.toInt()
+      : (cidCrudo is String ? int.tryParse(cidCrudo) : null);
+  if (cidInt != null && casas.contains(cidInt)) return true;
+  if (cidInt != null && prueba.contains(cidInt)) return true;
+  if (esPagoAnulado(p, anuladosCola)) return true;
+  return false;
+}
+
 class _Metrica {
   final String titulo;
   final double actual;
@@ -106,25 +127,21 @@ class _ComparativaMensualState
   /// una cifra de «Mensualidades» que ninguna otra
   /// superficie de la app muestra. P2#4: las cortesías no
   /// son ingreso.
-  bool _pagoFueraDeSuma(Map<String, dynamic> p,
-      Set<int> casas, Set<int> anuladosCola) {
-    if ((p['metodo'] as String?) == 'cortesia') return true;
-    if (p['casa'] == 1 || p['casa'] == true) return true;
-    final cid = p['cliente_id'];
-    final cidInt = cid is num
-        ? cid.toInt()
-        : (cid is String ? int.tryParse(cid) : null);
-    if (cidInt != null && casas.contains(cidInt)) return true;
-    if (esPagoAnulado(p, anuladosCola)) return true;
-    return false;
-  }
+  /// F-2 (1.50): el predicado es UNO — este delega en
+  /// _pagoFueraDeActivos, que también excluye las cuentas
+  /// de PRUEBA: la suma no las excluía y un pago de prueba
+  /// inflaba «Mensualidades» mientras «Clientes que
+  /// pagaron» no lo contaba.
+  bool _pagoFueraDeSuma(Map<String, dynamic> p, Set<int> casas,
+          Set<int> anuladosCola, Set<int> prueba) =>
+      _pagoFueraDeActivos(p, casas, anuladosCola, prueba);
 
   Future<double> _sumarPagos(String desde, String hasta,
-      Set<int> casas, Set<int> anuladosCola) async {
+      Set<int> casas, Set<int> anuladosCola, Set<int> prueba) async {
     double total = 0;
     for (final p in await LocalDb.instance
         .mirrorPorFecha('pagos', 'fecha', desde, hasta)) {
-      if (_pagoFueraDeSuma(p, casas, anuladosCola)) continue;
+      if (_pagoFueraDeSuma(p, casas, anuladosCola, prueba)) continue;
       total +=
           (p['monto'] as num?)?.toDouble() ?? 0;
     }
@@ -143,12 +160,13 @@ class _ComparativaMensualState
       String hastaMTD,
       String hastaTotal,
       Set<int> casas,
-      Set<int> anuladosCola) async {
+      Set<int> anuladosCola,
+      Set<int> prueba) async {
     double mtd = 0;
     double total = 0;
     for (final p in await LocalDb.instance
         .mirrorPorFecha('pagos', 'fecha', desde, hastaTotal)) {
-      if (_pagoFueraDeSuma(p, casas, anuladosCola)) continue;
+      if (_pagoFueraDeSuma(p, casas, anuladosCola, prueba)) continue;
       final monto = (p['monto'] as num?)?.toDouble() ?? 0;
       total += monto;
       final dia = fechaNegocioHabana(p['fecha']);
@@ -192,19 +210,11 @@ class _ComparativaMensualState
   /// cuenta) y anulados (espejo o anulación en cola) no hacen
   /// «activo» a nadie. 1.39 (G10-08, nº 87): un pago de cuenta
   /// de prueba tampoco.
+  /// F-2 (1.50): delega en el predicado ÚNICO de la pantalla
+  /// (pagoFueraDeComparativa), el mismo de la suma.
   bool _pagoFueraDeActivos(Map<String, dynamic> p, Set<int> casas,
-      Set<int> anuladosCola, Set<int> prueba) {
-    if ((p['metodo'] as String?) == 'cortesia') return true;
-    if (p['casa'] == 1 || p['casa'] == true) return true;
-    final cidCrudo = p['cliente_id'];
-    final cidInt = cidCrudo is num
-        ? cidCrudo.toInt()
-        : (cidCrudo is String ? int.tryParse(cidCrudo) : null);
-    if (cidInt != null && casas.contains(cidInt)) return true;
-    if (cidInt != null && prueba.contains(cidInt)) return true;
-    if (esPagoAnulado(p, anuladosCola)) return true;
-    return false;
-  }
+          Set<int> anuladosCola, Set<int> prueba) =>
+      pagoFueraDeComparativa(p, casas, anuladosCola, prueba);
 
   Future<int> _contarActivos(String desde, String hasta,
       Set<int> casas, Set<int> anuladosCola, Set<int> prueba) async {
@@ -342,10 +352,15 @@ class _ComparativaMensualState
       // anterior se lee UNA vez por métrica en su rango
       // completo y el corte MTD sale de la misma pasada.
       final exc = await _exclusiones();
-      final mensualActual = await _sumarPagos(
-          desdeActual, hastaActual, exc.casas, exc.anuladosCola);
-      final mensualAnt = await _sumarPagosAnterior(desdeAnt,
-          hastaAntMTD, hastaAntTotal, exc.casas, exc.anuladosCola);
+      final mensualActual = await _sumarPagos(desdeActual,
+          hastaActual, exc.casas, exc.anuladosCola, exc.prueba);
+      final mensualAnt = await _sumarPagosAnterior(
+          desdeAnt,
+          hastaAntMTD,
+          hastaAntTotal,
+          exc.casas,
+          exc.anuladosCola,
+          exc.prueba);
       final mensualAntMTD = mensualAnt.mtd;
       final mensualAntTotal = mensualAnt.total;
 
