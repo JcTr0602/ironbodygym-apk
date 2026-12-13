@@ -174,7 +174,15 @@ List<({String titulo, List<FuncionPanel> funciones})>
 class PuertaTodasSecciones extends StatelessWidget {
   final VoidCallback onTap;
 
-  const PuertaTodasSecciones({super.key, required this.onTap});
+  /// 1.50 B8a-08: toque por fila del mapa — cada grupo del
+  /// mapa PARECÍA una entrada individual y no lo era (la
+  /// tarjeta entera abría el índice en su cabecera). Si
+  /// viene, cada fila abre el índice EN su grupo; sin él,
+  /// la puerta se comporta como siempre.
+  final ValueChanged<int>? onGrupoTap;
+
+  const PuertaTodasSecciones(
+      {super.key, required this.onTap, this.onGrupoTap});
 
   @override
   Widget build(BuildContext context) {
@@ -227,22 +235,29 @@ class PuertaTodasSecciones extends StatelessWidget {
           // título con los resueltos: renombrar un grupo
           // en un solo sitio dejaba su conteo a 0 en
           // silencio.
-          for (final g in resueltos)
-            Padding(
-              padding: const EdgeInsets.symmetric(vertical: 2),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Text(g.titulo,
-                        style: AppTexto.secundario,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis),
-                  ),
-                  Text('${g.funciones.length}',
-                      style: AppTexto.secundario.copyWith(
-                        fontWeight: FontWeight.w700,
-                      )),
-                ],
+          for (var gi = 0; gi < resueltos.length; gi++)
+            InkWell(
+              // 1.50 B8a-08: la fila del grupo abre el
+              // índice en SU grupo (si el llamador lo da).
+              onTap: onGrupoTap == null
+                  ? null
+                  : () => onGrupoTap!(gi),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 2),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(resueltos[gi].titulo,
+                          style: AppTexto.secundario,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis),
+                    ),
+                    Text('${resueltos[gi].funciones.length}',
+                        style: AppTexto.secundario.copyWith(
+                          fontWeight: FontWeight.w700,
+                        )),
+                  ],
+                ),
               ),
             ),
           const SizedBox(height: AppEspacio.xs),
