@@ -124,3 +124,42 @@ class TarjetaAvisoPersistente extends StatelessWidget {
     );
   }
 }
+
+/// 1.50 (B4a-05): franja persistente de «pausas sin
+/// verificar» — cuando la lectura de congelaciones falla,
+/// el conjunto de pausados queda vacío SIN ser verdad: la
+/// superficie no puede limitarse a un snack que se borra;
+/// la franja vive mientras el estado viva y su acción es
+/// reintentar la carga. Compacta: una línea + botón.
+class FranjaPausasSinVerificar extends StatelessWidget {
+  final VoidCallback onReintentar;
+  const FranjaPausasSinVerificar({super.key, required this.onReintentar});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      key: const ValueKey('franja-pausas-sin-verificar'),
+      width: double.infinity,
+      color: AppColores.alerta.withValues(alpha: 0.12),
+      padding: const EdgeInsets.symmetric(
+          horizontal: AppEspacio.lg, vertical: AppEspacio.xs),
+      child: Row(
+        children: [
+          const Icon(Icons.pause_circle_outline_rounded,
+              size: 18, color: AppColores.alerta),
+          const SizedBox(width: AppEspacio.sm),
+          const Expanded(
+            child: Text(
+                'Pausas por congelación sin verificar: '
+                'un cliente en pausa podría parecer vencido.',
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis),
+          ),
+          TextButton(
+              onPressed: onReintentar,
+              child: const Text('Reintentar')),
+        ],
+      ),
+    );
+  }
+}

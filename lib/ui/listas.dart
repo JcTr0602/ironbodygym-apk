@@ -25,6 +25,7 @@ import 'actividad.dart';
 import 'app_bar.dart';
 import 'buscar.dart';
 import 'skeleton.dart';
+import 'aviso_persistente.dart';
 import 'componentes.dart';
 import 'permisos_ui.dart';
 import 'dialogo_pago.dart';
@@ -531,6 +532,9 @@ class _ListasScreenState extends State<ListasScreen>
   // por diseño (espejo de congelaciones solo-dueño): la
   // señal queda cableada y pinta donde el dato existe.
   Set<int> _pausados = {};
+  // 1.50 (B4a-05): la última carga no pudo verificar las
+  // pausas: franja persistente con reintento.
+  bool _pausasSinVerificar = false;
 
   /// 1.28 (M4-A2/R3M4-H5): estimado SÍNCRONO de una lista
   /// con las tarifas ya resueltas EN LOTE — antes cada
@@ -1000,6 +1004,7 @@ class _ListasScreenState extends State<ListasScreen>
     if (!mounted || gen != _cargaGen) return;
     setState(() {
       _pausados = pausados;
+      _pausasSinVerificar = !pausadosR.ok;
       _hoy = [...sinProtegidos(h), ...colocados['hoy']!];
       _menos30 = [...sinProtegidos(m30), ...colocados['m30']!];
       _sinFecha = [...sinProtegidos(sinFecha), ...colocados['sf']!];
@@ -1512,6 +1517,10 @@ class _ListasScreenState extends State<ListasScreen>
           // queda FUERA de la pila plegable: es de CAMPO-13,
           // no de esta pila.
           if (!widget.embebida) const SyncBanner(compact: true),
+          // 1.50 (B4a-05): franja persistente de pausas
+          // sin verificar, con reintento de la carga.
+          if (_pausasSinVerificar)
+            FranjaPausasSinVerificar(onReintentar: _cargar),
           // 1.35 (CAMPO-3): la pila propia de la pantalla
           // (sub-pestañas si va embebida + buscador con su
           // menú de orden + fila de vistas) se recoge al

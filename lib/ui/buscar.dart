@@ -33,6 +33,7 @@ import 'diagnostico_espejo_card.dart';
 import 'componentes.dart';
 import 'permisos_ui.dart';
 import 'skeleton.dart';
+import 'aviso_persistente.dart';
 import 'dialogo_pago.dart';
 import 'hoja_accion.dart';
 import 'pago_diario.dart';
@@ -224,6 +225,10 @@ class _BuscarScreenState extends State<BuscarScreen>
   // Yunque de cambios 1.31 (M1): pausados en curso de la
   // última búsqueda (para el chip/anillo de la fila).
   Set<int> _pausados = {};
+  // 1.50 (B4a-05): la última búsqueda no pudo verificar
+  // las pausas (triestado F1E-23 sin salida persistente):
+  // la franja vive hasta que una búsqueda las verifique.
+  bool _pausasSinVerificar = false;
   // 1.36 H-B2 (136-603): ids que YA se animaron al entrar:
   // una fila nueva anima una vez; las conocidas no repiten
   // el fundido en cada búsqueda.
@@ -868,6 +873,7 @@ class _BuscarScreenState extends State<BuscarScreen>
         _conteos = conteos;
         _avisadosHoyIds = idsHoy;
         _pausados = pausados;
+        _pausasSinVerificar = !pausadosR.ok;
       });
     }
   }
@@ -1391,6 +1397,11 @@ class _BuscarScreenState extends State<BuscarScreen>
             // DES-BU-01: con lista vieja manda el cartel.
             secundario: listaVieja ? null : _frescura,
           ),
+          // 1.50 (B4a-05): franja persistente de pausas
+          // sin verificar, con reintento de la búsqueda.
+          if (_pausasSinVerificar)
+            FranjaPausasSinVerificar(
+                onReintentar: () => unawaited(_buscar())),
             
               Padding(
             // 1.38 (G14): los filtros de estado van
