@@ -616,6 +616,50 @@ class SkeletonFilasListas extends StatelessWidget {
   }
 }
 
+/// 1.50 (B4b-01): esqueleto de «Pagaron este mes» con la
+/// forma de SUS filas (avatar de 40, nombre y línea de
+/// fecha, sin botones de acción: la fila real solo lleva
+/// chevron para el dueño), con el patrón de
+/// [SkeletonFilasListas]. Antes la pantalla cargaba con
+/// la SkeletonLista genérica de tarjetas.
+class SkeletonPagaronMes extends StatelessWidget {
+  final int items;
+  const SkeletonPagaronMes({super.key, this.items = 6});
+
+  @override
+  Widget build(BuildContext context) {
+    Widget fila() => const Padding(
+          padding: EdgeInsets.symmetric(
+              horizontal: AppEspacio.lg, vertical: AppEspacio.sm),
+          child: Row(
+            children: [
+              BloqueEsqueleto(ancho: 40, alto: 40, circular: true),
+              SizedBox(width: AppEspacio.md),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    SkeletonLinea(ancho: 150, alto: 16),
+                    SizedBox(height: 8),
+                    SkeletonLinea(ancho: 120, alto: 13),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        );
+    final contenido = ListView.separated(
+      itemCount: items,
+      separatorBuilder: (_, __) => Divider(
+          height: 1,
+          indent: 68,
+          color: AppColores.borde(context)),
+      itemBuilder: (_, __) => fila(),
+    );
+    return conPulsoEsqueleto(context, contenido);
+  }
+}
+
 /// 1.28 (M3-C6): esqueleto de la pantalla de Servicios —
 /// espejo estructural de su contenido (tarjeta del pomo con
 /// su medidor, botones de venta, cuadre y primeras filas de

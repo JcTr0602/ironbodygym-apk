@@ -321,10 +321,7 @@ class _PagaronMesScreenState extends State<PagaronMesScreen> {
           ],
           Expanded(
             child: _cargando
-                ? const Padding(
-                    padding: EdgeInsets.all(AppEspacio.lg),
-                    child: SkeletonLista(),
-                  )
+                ? const SkeletonPagaronMes()
                 : _errorCarga && _filas.isEmpty
                     ? EstadoError(
                         titulo: 'No se pudo cargar la lista',
