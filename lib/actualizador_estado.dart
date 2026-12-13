@@ -471,10 +471,31 @@ class AlmacenActualizacion {
       // del controlador, anclado en la huella.
       bytes = await definitivo.length();
     }
-    if (bytes == estado.downloadedBytes) return estado;
-    final corregido = estado.copyWith(downloadedBytes: bytes);
-    await guardarEstado(corregido);
-    return corregido;
+    var salida = estado;
+    if (bytes != estado.downloadedBytes) {
+      salida = estado.copyWith(downloadedBytes: bytes);
+      await guardarEstado(salida);
+    }
+    // 1.50 (A4A-28): una fase TERMINAL sin su archivo es
+    // un fantasma — `lista` (o `verificando` sin parcial
+    // ni definitivo) ofrecía «Instalar» sobre un archivo
+    // ido. Se degrada a `ofrecida` sin bytes: la oferta
+    // se vuelve a descargar desde cero. `verificando`
+    // CON parcial no se toca: su verificación sigue.
+    if ((salida.fase == FaseDescarga.lista ||
+            salida.fase == FaseDescarga.verificando) &&
+        !await definitivo.exists() &&
+        (salida.fase == FaseDescarga.lista ||
+            !await parcial.exists())) {
+      final degradado = salida.copyWith(
+        fase: FaseDescarga.ofrecida,
+        downloadedBytes: 0,
+        limpiarError: true,
+      );
+      await guardarEstado(degradado);
+      return degradado;
+    }
+    return salida;
   }
 
   /// Promueve el parcial verificado a definitivo. Solo
@@ -521,10 +542,26 @@ class AlmacenActualizacion {
       // `refrescar()` del controlador.
       bytes = await parcheCompleto.length();
     }
-    if (bytes == estado.parcheDownloadedBytes) return estado;
-    final corregido = estado.copyWith(parcheDownloadedBytes: bytes);
-    await guardarEstado(corregido);
-    return corregido;
+    var salida = estado;
+    if (bytes != estado.parcheDownloadedBytes) {
+      salida = estado.copyWith(parcheDownloadedBytes: bytes);
+      await guardarEstado(salida);
+    }
+    // 1.50 (A4A-28): ídem tramo parche — `parcheListo`
+    // sin parcheCompleto (y sin parcial que lo
+    // reconstruya) degrada a `ofrecida`.
+    if (salida.fase == FaseDescarga.parcheListo &&
+        !await parcheCompleto.exists() &&
+        !await parcheParcial.exists()) {
+      final degradado = salida.copyWith(
+        fase: FaseDescarga.ofrecida,
+        parcheDownloadedBytes: 0,
+        limpiarError: true,
+      );
+      await guardarEstado(degradado);
+      return degradado;
+    }
+    return salida;
   }
 
   /// DELTA (corrección N-04): borra SOLO el tramo parche

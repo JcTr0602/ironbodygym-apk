@@ -9,10 +9,49 @@ library;
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:ironbody_gym/actualizador_estado.dart';
 
 void main() {
   final controlador =
       File('lib/actualizador_controlador.dart').readAsStringSync();
+
+  group('A4A-28 · una fase terminal sin su archivo degrada a '
+      'ofrecida', () {
+    EstadoDescarga base(FaseDescarga fase) => EstadoDescarga(
+          releaseId: 'r28',
+          versionCode: 200,
+          sizeBytes: 1000,
+          downloadedBytes: 1000,
+          sha256: 'a' * 64,
+          fase: fase,
+        );
+    test('reconciliar: lista sin definitivo → ofrecida sin '
+        'bytes; verificando con parcial NO se degrada', () async {
+      final dir = await Directory.systemTemp.createTemp('a4a28_');
+      addTearDown(() => dir.delete(recursive: true));
+      final almacen = AlmacenActualizacion(dir);
+      final degradado = await almacen.reconciliar(base(FaseDescarga.lista));
+      expect(degradado.fase, FaseDescarga.ofrecida);
+      expect(degradado.downloadedBytes, 0);
+      // verificando con parcial presente: sigue su curso.
+      await almacen.parcial.writeAsBytes(List.filled(400, 1));
+      final enCurso = await almacen.reconciliar(
+          base(FaseDescarga.verificando)
+              .copyWith(downloadedBytes: 400));
+      expect(enCurso.fase, FaseDescarga.verificando);
+    });
+    test('reconciliarParche: parcheListo sin archivos → '
+        'ofrecida', () async {
+      final dir = await Directory.systemTemp.createTemp('a4a28p_');
+      addTearDown(() => dir.delete(recursive: true));
+      final almacen = AlmacenActualizacion(dir);
+      final degradado = await almacen.reconciliarParche(
+          base(FaseDescarga.parcheListo)
+              .copyWith(parcheDownloadedBytes: 300));
+      expect(degradado.fase, FaseDescarga.ofrecida);
+      expect(degradado.parcheDownloadedBytes, 0);
+    });
+  });
 
   group('A4A-27 · la reanudación en «verificando» rescata el '
       'definitivo promovido', () {
