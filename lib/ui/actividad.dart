@@ -2100,6 +2100,58 @@ class _ActividadScreenState extends State<ActividadScreen>
 
   /// v1.3.7 (Fase 2, B2): ¿el item pasa el filtro por monto?
   /// Usa la función top-level [pasaFiltroMonto] (testeable).
+  /// 1.50 (B4d-05): predicado de monto PARAMETRIZADO — la
+  /// hoja de filtros cuenta en vivo con SUS valores, no con
+  /// los ya aplicados de la pantalla.
+  bool _pasaFiltroMontoCon(
+      Map<String, dynamic> a, String monto, double? min, double? max) {
+    if (monto == 'todo') return true;
+    if (_esFiado(a)) return false;
+    return pasaFiltroMonto(_montoCupTotal(a), monto, min, max);
+  }
+
+  /// 1.50 (B4d-05): cuántas acciones de la carga pasan unos
+  /// filtros dados (categoría, actor, fecha y monto) — la
+  /// previsualización en vivo de la hoja de filtros.
+  int _contarConFiltros(_FiltrosActividad f) {
+    final ahoraF = ahoraHabana();
+    final hoyStr = _isoDia(ahoraF);
+    final ayerStr = sumarDiasIso(hoyStr, -1);
+    final limite7 = sumarDiasIso(hoyStr, -6);
+    final prefMes =
+        '${ahoraF.year}-${ahoraF.month.toString().padLeft(2, '0')}';
+    var n = 0;
+    for (final a in _items) {
+      if (f.tipo != 'todo' && _categoriaDe('${a['accion'] ?? ''}') != f.tipo) {
+        continue;
+      }
+      if (f.actor != 'todos' &&
+          '${a['actor'] ?? ''}'.trim() != f.actor.trim()) {
+        continue;
+      }
+      if (f.fecha != 'todo') {
+        final dia = diaHechoActividad(a);
+        final pasa = switch (f.fecha) {
+          'hoy' => dia == hoyStr,
+          'ayer' => dia == ayerStr,
+          '7dias' => dia.compareTo(limite7) >= 0,
+          'mes' => dia.startsWith(prefMes),
+          'rango' => (f.rangoIni == null ||
+                  dia.compareTo(_isoDia(f.rangoIni!)) >= 0) &&
+              (f.rangoFin == null ||
+                  dia.compareTo(_isoDia(f.rangoFin!)) <= 0),
+          _ => true,
+        };
+        if (!pasa) continue;
+      }
+      if (!_pasaFiltroMontoCon(a, f.monto, f.montoMin, f.montoMax)) {
+        continue;
+      }
+      n++;
+    }
+    return n;
+  }
+
   bool _pasaFiltroMonto(Map<String, dynamic> a) {
     if (_filtroMonto == 'todo') return true;
     // ACT-IMPL-2 (H5.4 ii): el filtro de monto es de COBROS:
@@ -3102,6 +3154,8 @@ class _ActividadScreenState extends State<ActividadScreen>
         },
         alGuardarActuales: _guardarFiltroActual,
         tasaDisponible: _tasaUsd > 1.0,
+        // 1.50 (B4d-05): conteo en vivo de la hoja.
+        contarCon: _contarConFiltros,
       ),
     );
     if (r == null || !mounted) return;
@@ -4783,6 +4837,8 @@ class _HojaFiltrosActividad extends StatefulWidget {
     // 1.36 H-C3 (136-999, GF-032): ¿hay tasa USD para
     // comparar montos en el filtro?
     this.tasaDisponible = true,
+    // 1.50 (B4d-05): contador en vivo (predicado del padre).
+    this.contarCon,
   });
 
   final String tipo;
@@ -4804,6 +4860,7 @@ class _HojaFiltrosActividad extends StatefulWidget {
   /// guardar sin aplicar guarda lo editado.
   final Future<String?> Function(_FiltrosActividad) alGuardarActuales;
   final bool tasaDisponible;
+  final int Function(_FiltrosActividad)? contarCon;
 
   @override
   State<_HojaFiltrosActividad> createState() => _HojaFiltrosActividadState();
@@ -5209,6 +5266,35 @@ class _HojaFiltrosActividadState extends State<_HojaFiltrosActividad> {
                 ),
               ),
             ),
+            // 1.50 (B4d-05): previsualización en vivo —
+            // «N acciones» con los filtros TAL COMO ESTÁN
+            // en la hoja, sobre la barra Limpiar/Aplicar.
+            if (widget.contarCon != null)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: Text(
+                    key: const ValueKey('hoja-filtros-conteo'),
+                    '${widget.contarCon!((
+                      tipo: fTipo,
+                      fecha: fFecha,
+                      actor: fActor,
+                      agrupar: fAgrupar,
+                      rangoIni: rIni,
+                      rangoFin: rFin,
+                      monto: fMonto,
+                      montoMin: fMonto == 'rango'
+                          ? parseMontoFiltro(minCtrl.text)
+                          : mMin,
+                      montoMax: fMonto == 'rango'
+                          ? parseMontoFiltro(maxCtrl.text)
+                          : mMax,
+                    ))} acciones con estos filtros',
+                    style: AppTexto.secundario,
+                  ),
+                ),
+              ),
             Padding(
               padding: EdgeInsets.fromLTRB(16, 8, 16,
                   16 + MediaQuery.viewInsetsOf(context).bottom),
