@@ -1839,6 +1839,13 @@ class AppTema {
       sliderTheme: SliderThemeData(
         activeTrackColor: AppColores.naranja,
         thumbColor: AppColores.naranja,
+        // 1.50 (B5a-04): el deslizador deshabilitado también
+        // tiene receta — el par deshabilitado de la casa,
+        // no el gris por defecto del framework.
+        disabledActiveTrackColor: deshabilitadoTexto,
+        disabledInactiveTrackColor:
+            deshabilitadoTexto.withValues(alpha: 0.35),
+        disabledThumbColor: deshabilitadoTexto,
         overlayColor:
             AppColores.naranja.withValues(alpha: AppOpacidad.tinte),
         inactiveTrackColor: secundario.withValues(alpha: 0.35),
@@ -1863,6 +1870,11 @@ class AppTema {
         indicatorColor: AppColores.naranja,
         labelColor:
             oscuro ? AppColores.naranja : AppColores.naranjaTexto,
+        // 1.50 (B5a-04): la etiqueta NO seleccionada se
+        // fija aquí (antes «la resuelve el SDK por
+        // contexto» y cada superficie salía distinta):
+        // el secundario de la casa.
+        unselectedLabelColor: secundario,
       ),
       // Yunque 4 (L8-1): sin expansionTileTheme, el chevron
       // de los ExpansionTile EXPANDIDOS salía cobalto (el
@@ -1873,6 +1885,11 @@ class AppTema {
       expansionTileTheme: ExpansionTileThemeData(
         iconColor: AppColores.naranja,
         collapsedIconColor: secundario,
+        // 1.50 (B5a-04): fondos fijados — expandido y
+        // colapsado viven sobre la superficie del tema,
+        // no sobre el fondo que el framework adivine.
+        backgroundColor: superficie,
+        collapsedBackgroundColor: superficie,
       ),
       // Yunque 2.34 (F-3): cursor, selección y manijas de los
       // campos de texto en la marca (salían cobalto por el
@@ -2158,6 +2175,11 @@ class AppTema {
         errorMaxLines: 3,
       ),
       chipTheme: ChipThemeData(
+        // 1.50 (B5a-04): fondo y deshabilitado del chip
+        // fijados (la superficie y el par deshabilitado
+        // de la casa).
+        backgroundColor: superficie,
+        disabledColor: deshabilitadoFondo,
         selectedColor:
             AppColores.naranja.withValues(alpha: AppOpacidad.seleccion),
         side: BorderSide(color: borde),
@@ -2257,6 +2279,17 @@ class AppTema {
       listTileTheme: ListTileThemeData(
         iconColor: secundario,
         minVerticalPadding: AppEspacio.sm,
+        // 1.50 (B5a-04/B5a-07): la fila seleccionada se
+        // pinta con la receta ÚNICA de selección de la
+        // casa (tinte de marca al peldaño «selección»),
+        // no con el primaryContainer cobalto del esquema;
+        // y los textos de la fila llevan sus roles.
+        selectedTileColor:
+            AppColores.naranja.withValues(alpha: AppOpacidad.seleccion),
+        selectedColor: texto,
+        titleTextStyle: AppTexto.cuerpo.copyWith(color: texto),
+        subtitleTextStyle:
+            AppTexto.secundario.copyWith(color: secundario),
       ),
       // 1.48 (F3S-03): el FAB cierra su tema — forma de la
       // escala de radios (lg, la de tarjeta) y elevación
@@ -2278,20 +2311,41 @@ class AppTema {
               backgroundColor: oscuro
                   ? AppColores.grafitoTactico
                   : AppColores.papelFrio,
-              indicatorColor: AppColores.naranja.withValues(
-                  alpha: oscuro
-                      ? AppOpacidad.bordeTinte
-                      : AppOpacidad.tinteFuerte),
+              // 1.50 (B5a-07): el indicador usa el peldaño
+              // ÚNICO de selección en ambos brillos (antes
+              // 35 % en oscuro y 24 % en claro).
+              indicatorColor: AppColores.naranja
+                  .withValues(alpha: AppOpacidad.seleccion),
+              // 1.50 (B5a-04): icono y etiqueta por estado
+              // fijados (antes los resolvía el framework).
+              iconTheme: WidgetStateProperty.resolveWith((estados) =>
+                  IconThemeData(
+                      color: estados.contains(WidgetState.selected)
+                          ? texto
+                          : secundario)),
+              labelTextStyle: WidgetStateProperty.resolveWith(
+                  (estados) => AppTexto.etiqueta.copyWith(
+                      color: estados.contains(WidgetState.selected)
+                          ? texto
+                          : secundario)),
             )
           // 1.48 (F2S-04): la rama no táctica ya no es una
           // constante vacía — mismo indicador de marca si
           // un NavigationBar aparece fuera del táctico.
           : NavigationBarThemeData(
               backgroundColor: superficie,
-              indicatorColor: AppColores.naranja.withValues(
-                  alpha: oscuro
-                      ? AppOpacidad.bordeTinte
-                      : AppOpacidad.tinteFuerte),
+              indicatorColor: AppColores.naranja
+                  .withValues(alpha: AppOpacidad.seleccion),
+              iconTheme: WidgetStateProperty.resolveWith((estados) =>
+                  IconThemeData(
+                      color: estados.contains(WidgetState.selected)
+                          ? texto
+                          : secundario)),
+              labelTextStyle: WidgetStateProperty.resolveWith(
+                  (estados) => AppTexto.etiqueta.copyWith(
+                      color: estados.contains(WidgetState.selected)
+                          ? texto
+                          : secundario)),
             ),
       // 1.36 (136-280): TextTheme COMPLETO (15 ranuras de
       // Material, todas desde AppTexto) y bodyMedium vuelve
