@@ -774,6 +774,11 @@ Set<int> _reversosEspejadosDe(List<Map<String, dynamic>> ventas) {
 /// tres lecturas que recorren la cola (conteo del sello,
 /// ventas de hoy y cuadre) comparten esta cadena; la nómina
 /// usa su propia regla y NO pasa por aquí.
+/// 1.50 A8a-16: los tres llamadores (conteo, ventas de hoy
+/// y cuadre) piden ya sinFechaEsHoy: false — la op sin
+/// ninguna fecha NO se imputa a «hoy» (contaba hoy cada día
+/// en el cuadre); queda fuera de los totales diarios y la
+/// cuenta el aviso de ops no contadas de A8a-15.
 String _fechaOpEnCola(
   Map<String, dynamic> op,
   Map<String, dynamic> p, {
@@ -1337,11 +1342,10 @@ Future<List<Map<String, dynamic>>> opsPendientesServicios() =>
     if (esPayloadOpIlegible(op)) continue;
     // 1.36 H-B3 (136-730): una op SIN fecha en el payload ya
     // no cuenta en cualquier período: su fecha es la de la
-    // fila de la cola (creada_ts). Sin creada_ts tampoco,
-    // manda la regla histórica del cuadre: es de HOY (cuenta
-    // solo en el período que contiene hoy, no en cualquiera).
+    // fila de la cola (creada_ts). 1.50 A8a-16: sin
+    // creada_ts tampoco cuenta — ya no se imputa a «hoy».
     // La cadena vive en _fechaOpEnCola (A8a-09).
-    final fechaP = _fechaOpEnCola(op, p);
+    final fechaP = _fechaOpEnCola(op, p, sinFechaEsHoy: false);
     if (desde != null && fechaP.compareTo(desde) < 0) continue;
     if (hasta != null && fechaP.compareTo(hasta) > 0) continue;
     total++;
@@ -1390,7 +1394,7 @@ List<Map<String, dynamic>> ventasHoyDesdeCola({
     // (antes '' se trataba como «hoy» y la venta contaba
     // en el día equivocado cada día que siguiera en cola).
     // La cadena vive en _fechaOpEnCola (A8a-09).
-    final fechaP = _fechaOpEnCola(op, p);
+    final fechaP = _fechaOpEnCola(op, p, sinFechaEsHoy: false);
     if (fechaP != fechaIso) continue;
     final autor =
         LocalDb.normalizarTelegramId(op['telegram_id']) ?? tidSesion;
@@ -2138,10 +2142,10 @@ Future<Map<String, dynamic>> _cuadreServiciosDia(
     // total (no inventa «1 unidad a 0» ni fecha de hoy).
     if (esPayloadOpIlegible(op)) continue;
     // F1F-21: misma regla que ventasHoyDesdeCola — fecha
-    // ausente o '' se resuelve desde creada_ts; solo si
-    // tampoco hay creada_ts manda «hoy». La cadena vive en
-    // _fechaOpEnCola (A8a-09).
-    final fechaP = _fechaOpEnCola(op, p);
+    // ausente o '' se resuelve desde creada_ts; 1.50
+    // A8a-16: sin creada_ts ya no manda «hoy». La cadena
+    // vive en _fechaOpEnCola (A8a-09).
+    final fechaP = _fechaOpEnCola(op, p, sinFechaEsHoy: false);
     if (fechaP != fechaIso) {
       continue;
     }

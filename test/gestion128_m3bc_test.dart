@@ -605,9 +605,12 @@ void main() {
         op('venta_servicio', <String, dynamic>{}, uuid: 'u4'),
       ];
       final deHoy = contarOpsServiciosEnCola(ops, desde: hoy, hasta: hoy);
-      expect(deHoy.total, 3,
-          reason: 'la de ayer no; la sin fecha cuenta como de hoy');
-      expect(deHoy.ventas, 2);
+      // 1.50 A8a-16 (corrección declarada): la op sin
+      // fecha ya NO se imputa a hoy — queda fuera de los
+      // totales diarios (antes este pin fijaba lo contrario).
+      expect(deHoy.total, 2,
+          reason: 'la de ayer no; la sin fecha tampoco es de hoy');
+      expect(deHoy.ventas, 1);
       final todo = contarOpsServiciosEnCola(ops);
       expect(todo.total, 4);
       expect(todo.ventas, 3);
