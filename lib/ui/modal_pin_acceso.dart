@@ -149,9 +149,20 @@ class _ModalPinState extends State<_ModalPin> {
         TextButton.icon(
           icon: const Icon(Icons.copy_rounded, size: 18),
           label: const Text('Copiar PIN'),
-          onPressed: () {
-            Clipboard.setData(ClipboardData(text: pin));
-            mostrarSnack(ctx, 'PIN copiado');
+          onPressed: () async {
+            // A10-22·h: se ESPERA la copia antes de anunciarla:
+            // anunciar «copiado» sin esperar dejaba una
+            // confirmación falsa si el portapapeles fallaba.
+            try {
+              await Clipboard.setData(ClipboardData(text: pin));
+            } catch (_) {
+              if (ctx.mounted) {
+                mostrarSnack(ctx, 'No se pudo copiar el PIN.',
+                    significado: SignificadoChip.error);
+              }
+              return;
+            }
+            if (ctx.mounted) mostrarSnack(ctx, 'PIN copiado');
           },
         ),
         // Botón WhatsApp siempre visible (Argón): si el teléfono es
@@ -171,8 +182,14 @@ class _ModalPinState extends State<_ModalPin> {
             // 1.36 H-B1 (136-320): el bool de launchUrl se
             // comprueba — si WhatsApp no abre, se dice y
             // se ofrece la alternativa (Copiar PIN).
-            final ok = await launchUrl(url,
-                mode: LaunchMode.externalApplication);
+            // A10-22·h: una EXCEPCIÓN de launchUrl vale lo
+            // mismo que el bool en falso; sin el catch
+            // escapaba sin aviso.
+            var ok = false;
+            try {
+              ok = await launchUrl(url,
+                  mode: LaunchMode.externalApplication);
+            } catch (_) {}
             if (!ok && ctx.mounted) {
               mostrarSnack(ctx,
                   'No se pudo abrir WhatsApp. Usa Copiar PIN.',

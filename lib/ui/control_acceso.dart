@@ -1840,10 +1840,25 @@ class _DialogoResultadosMasivosState
                             icon: const Icon(Icons.copy_rounded,
                                 size: 20),
                             tooltip: 'Copiar PIN',
-                            onPressed: () {
-                              Clipboard.setData(ClipboardData(
-                                  text: '${r['pin_temporal']}'));
-                              mostrarSnack(ctx, 'PIN copiado');
+                            onPressed: () async {
+                              // A10-22·h: esperar la copia antes
+                              // de anunciar «PIN copiado» (como
+                              // en el modal individual).
+                              try {
+                                await Clipboard.setData(ClipboardData(
+                                    text: '${r['pin_temporal']}'));
+                              } catch (_) {
+                                if (ctx.mounted) {
+                                  mostrarSnack(ctx,
+                                      'No se pudo copiar el PIN.',
+                                      significado:
+                                          SignificadoChip.error);
+                                }
+                                return;
+                              }
+                              if (ctx.mounted) {
+                                mostrarSnack(ctx, 'PIN copiado');
+                              }
                             },
                           ),
                           IconButton(
@@ -1862,11 +1877,16 @@ class _DialogoResultadosMasivosState
                                 // individual: si WhatsApp no
                                 // abre, se dice y se ofrece la
                                 // alternativa (Copiar PIN).
-                                final ok = await launchUrl(
-                                  Uri.parse(
-                                      'https://wa.me/$telWa?text=${Uri.encodeComponent(mensaje)}'),
-                                  mode: LaunchMode.externalApplication,
-                                );
+                                // A10-22·h: una excepción de
+                                // launchUrl vale como bool falso.
+                                var ok = false;
+                                try {
+                                  ok = await launchUrl(
+                                    Uri.parse(
+                                        'https://wa.me/$telWa?text=${Uri.encodeComponent(mensaje)}'),
+                                    mode: LaunchMode.externalApplication,
+                                  );
+                                } catch (_) {}
                                 if (!ok && ctx.mounted) {
                                   mostrarSnack(ctx,
                                       'No se pudo abrir WhatsApp. '

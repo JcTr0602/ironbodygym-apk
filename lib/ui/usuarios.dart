@@ -459,8 +459,21 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
             texto: 'Copiar',
             icono: Icons.copy_rounded,
             expandido: false,
-            onPressed: () {
-              Clipboard.setData(ClipboardData(text: texto));
+            onPressed: () async {
+              // A10-22·h: esperar la copia antes de cerrar y
+              // anunciar «Copiado»: sin esperar, un fallo del
+              // portapapeles dejaba una confirmación falsa y
+              // las credenciales no iban en ningún sitio.
+              try {
+                await Clipboard.setData(ClipboardData(text: texto));
+              } catch (_) {
+                if (ctx.mounted) {
+                  mostrarSnack(context, 'No se pudo copiar.',
+                      significado: SignificadoChip.error);
+                }
+                return;
+              }
+              if (!ctx.mounted) return;
               Navigator.pop(ctx);
               mostrarSnack(context, 'Copiado, pégalo en WhatsApp');
             },
