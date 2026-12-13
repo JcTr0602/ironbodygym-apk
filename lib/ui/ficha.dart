@@ -6032,8 +6032,10 @@ class _FichaScreenState extends State<FichaScreen> {
                             // guion — se suprimen como las
                             // vecinas sin dato (017-03).
                             if (_ultimoPagoReal != null) ...[
-                              FilaInfoFicha(icono: Icons.payments_rounded, etiqueta: 'Último pago', valor: fmtFecha(_ultimoPagoReal!['fecha']
-                                          as String?)),
+                              // 1.50 (B2a-08): «Último pago» dice
+                              // fecha, MONTO y método — la fecha
+                              // sola no bastaba en mostrador.
+                              FilaInfoFicha(icono: Icons.payments_rounded, etiqueta: 'Último pago', valor: '${fmtFecha(_ultimoPagoReal!['fecha'] as String?)} · ${fmtMonto(_ultimoPagoReal!['monto'])} CUP · ${etiquetaMetodoPagoFicha(_ultimoPagoReal!['metodo'])}'),
                               FilaInfoFicha(icono: Icons.repeat_rounded, etiqueta: 'Tipo', valor: etiquetaPeriodo(_ultimoPagoReal!)),
                             ],
                             // v1.10.0 (Bloque 2, D6): la entidad
@@ -6074,7 +6076,16 @@ class _FichaScreenState extends State<FichaScreen> {
                             // fila con guion (017-03).
                             if ('${c['carnet'] ?? ''}'.trim().isNotEmpty)
                               FilaInfoFicha(icono: Icons.badge_rounded, etiqueta: 'Carnet', valor: '${c['carnet']}'),
+                            // 1.50 (B2a-08): Edad y Cumpleaños
+                            // se FUSIONAN en una fila cuando
+                            // ambos existen (son el mismo dato
+                            // de la persona, del mismo carnet).
                             if (edadDeCarnet(
+                                        '${c['carnet'] ?? ''}') !=
+                                    null &&
+                                _textoCumple(c) != null)
+                              FilaInfoFicha(icono: Icons.cake_rounded, etiqueta: 'Edad', valor: '${edadDeCarnet('${c['carnet']}')} años · Cumpleaños ${_textoCumple(c)}')
+                            else if (edadDeCarnet(
                                     '${c['carnet'] ?? ''}') !=
                                 null)
                               FilaInfoFicha(icono: Icons.cake_rounded, etiqueta: 'Edad', valor: '${edadDeCarnet('${c['carnet']}')} años'),
@@ -6083,78 +6094,111 @@ class _FichaScreenState extends State<FichaScreen> {
                             // (antes solo salía la edad; la
                             // fecha solo se infería el día
                             // exacto por el banner).
-                            if (_textoCumple(c) != null)
+                            if (edadDeCarnet(
+                                        '${c['carnet'] ?? ''}') ==
+                                    null &&
+                                _textoCumple(c) != null)
                               FilaInfoFicha(icono: Icons.celebration_rounded, etiqueta: 'Cumpleaños', valor: _textoCumple(c)!),
                             // 1.48 (F2A-04): sexo sin dato no
                             // pinta su fila con guion (017-03).
                             if ('${c['sexo'] ?? ''}'.trim().isNotEmpty)
                               FilaInfoFicha(icono: Icons.person_rounded, etiqueta: 'Sexo', valor: etiquetaSexoFicha(c['sexo'])),
-                            FilaInfoFicha(
-                                icono: Icons.person_add_rounded,
-                                etiqueta: 'Inscrito por',
-                                esUltima:
-                                    (c['notas'] as String?)
-                                            ?.isNotEmpty !=
-                                        true,
-                                valor: _textoInscritoPor(c[
-                                        'registrado_por_nombre']
-                                    as String?)),
-                            // (d) Notas: solo si hay nota
-                            // (E3-F/F-A: sin nota, la fila no
-                            // existe). El toque sigue
-                            // editando la nota como siempre.
-                            if ((c['notas'] as String?)
-                                    ?.isNotEmpty ==
-                                true)
-                              InkWell(
-                                onTap: _editarNotas,
-                                borderRadius:
-                                    BorderRadius.circular(
-                                        AppRadio.sm),
-                                // 1.48 (F2A-04): la fila de
-                                // notas garantiza el suelo
-                                // táctil de 48 dp y se lee
-                                // editable (017-09, 017-10).
-                                child: ConstrainedBox(
-                                  constraints: const BoxConstraints(
-                                      minHeight: 48),
-                                  child: Padding(
-                                  padding:
-                                      const EdgeInsets.symmetric(
-                                          vertical:
-                                              AppEspacio.sm),
-                                  child: Row(
-                                    children: [
-                                      Icon(
-                                          Icons.note_rounded,
-                                          color: AppColores.textoSecundario(context),
-                                          size: 20),
-                                      const SizedBox(
-                                          width:
-                                              AppEspacio.md),
-                                      const Expanded(
-                                          child: Text(
-                                              'Notas',
-                                              style: AppTexto
-                                                  .cuerpo)),
-                                      Expanded(
-                                        flex: 2,
-                                        child: Text(
-                                          '${c['notas']}',
-                                          style: AppTexto.cuerpo
-                                              .copyWith(
-                                                  fontWeight:
-                                                      FontWeight
-                                                          .w600),
-                                          textAlign:
-                                              TextAlign.right,
+                            // 1.50 (B2a-08): «Inscrito por» en
+                            // «—» no se pinta (cero filas en
+                            // cero): sin autor conocido, la fila
+                            // no existe.
+                            if (_textoInscritoPor(c[
+                                    'registrado_por_nombre']
+                                as String?) !=
+                                '—')
+                              FilaInfoFicha(
+                                  icono: Icons.person_add_rounded,
+                                  etiqueta: 'Inscrito por',
+                                  esUltima:
+                                      (c['notas'] as String?)
+                                              ?.isNotEmpty !=
+                                          true,
+                                  valor: _textoInscritoPor(c[
+                                          'registrado_por_nombre']
+                                      as String?)),
+                            // (d) Notas — 1.50 (B2a-09): la fila
+                            // EXISTE siempre y es accionable:
+                            // sin nota, «Añadir nota» (antes
+                            // _editarNotas era inalcanzable para
+                            // la primera nota); con nota, el
+                            // texto va a ANCHO COMPLETO a la
+                            // izquierda, con su icono de edición.
+                            InkWell(
+                              onTap: _editarNotas,
+                              borderRadius:
+                                  BorderRadius.circular(AppRadio.sm),
+                              child: ConstrainedBox(
+                                constraints: const BoxConstraints(
+                                    minHeight: 48),
+                                child: Padding(
+                                  padding: const EdgeInsets.symmetric(
+                                      vertical: AppEspacio.sm),
+                                  child: (c['notas'] as String?)
+                                              ?.isNotEmpty ==
+                                          true
+                                      ? Column(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.start,
+                                          children: [
+                                            Row(
+                                              children: [
+                                                Icon(Icons.note_rounded,
+                                                    color: AppColores
+                                                        .textoSecundario(
+                                                            context),
+                                                    size: 20),
+                                                const SizedBox(
+                                                    width: AppEspacio.md),
+                                                const Expanded(
+                                                    child: Text('Notas',
+                                                        style: AppTexto
+                                                            .cuerpo)),
+                                                Icon(Icons.edit_rounded,
+                                                    size: 18,
+                                                    color: AppColores
+                                                        .textoSecundario(
+                                                            context)),
+                                              ],
+                                            ),
+                                            const SizedBox(
+                                                height: AppEspacio.xs),
+                                            Padding(
+                                              padding: const EdgeInsets
+                                                  .only(left: 36),
+                                              child: Text(
+                                                '${c['notas']}',
+                                                textAlign: TextAlign.left,
+                                                style: AppTexto.cuerpo
+                                                    .copyWith(
+                                                        fontWeight:
+                                                            FontWeight.w600),
+                                              ),
+                                            ),
+                                          ],
+                                        )
+                                      : Row(
+                                          children: [
+                                            Icon(Icons.add_rounded,
+                                                color: AppColores
+                                                    .textoSecundario(
+                                                        context),
+                                                size: 20),
+                                            const SizedBox(
+                                                width: AppEspacio.md),
+                                            const Expanded(
+                                                child: Text('Añadir nota',
+                                                    style:
+                                                        AppTexto.cuerpo)),
+                                          ],
                                         ),
-                                      ),
-                                    ],
-                                  ),
-                                ),
                                 ),
                               ),
+                            ),
                           ],
                         ),
                       ),
