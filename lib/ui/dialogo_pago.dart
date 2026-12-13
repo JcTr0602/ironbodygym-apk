@@ -1047,6 +1047,36 @@ class _DialogoPaso1PagoState extends State<_DialogoPaso1Pago> {
         : etiquetaPeriodoDirecto(t.nombre, m, monto);
   }
 
+  /// 1.50 B3-11: el error visible del campo Días del
+  /// personalizado (null = sin error que enseñar: vacío aún
+  /// no es error, lo cubre el motivo de Continuar).
+  String? _errorDiasPersonalizado() {
+    final t = diasCtrl.text.trim();
+    if (t.isEmpty) return null;
+    final d = int.tryParse(t);
+    if (d == null || d < 1 || d > 3650) {
+      return 'Escribe entre 1 y 3650 días';
+    }
+    return null;
+  }
+
+  /// 1.50 B3-11: por qué Continuar está apagado, en llano
+  /// (null = nada que explicar: el paso es válido o la
+  /// pregunta de vencido manda, que ya se ve en su aviso).
+  String? _motivoNoContinuar(PeriodoSel s) {
+    if (_preguntaPendiente) return null;
+    if (s.periodo != 'personalizado' || valido(s)) return null;
+    final partes = <String>[
+      if (diasCtrl.text.trim().isEmpty)
+        'escribe los días'
+      else if (_errorDiasPersonalizado() != null)
+        'corrige los días',
+      if (s.monto <= 0) 'escribe un monto mayor que 0',
+    ];
+    if (partes.isEmpty) return null;
+    return 'Para continuar: ${partes.join(' y ')}.';
+  }
+
   // 1.15 (m8): el personalizado delega en la función pura
   // (1 <= días <= 3650, monto positivo y finito).
   bool valido(PeriodoSel s) {
@@ -1466,9 +1496,13 @@ class _DialogoPaso1PagoState extends State<_DialogoPaso1Pago> {
                 inputFormatters: [
                   FilteringTextInputFormatter.digitsOnly
                 ],
-                decoration: const InputDecoration(
+                // 1.50 B3-11: el error va EN el campo — antes
+                // los días inválidos solo apagaban Continuar
+                // sin decir por qué en ningún sitio.
+                decoration: InputDecoration(
                     labelText: 'Días',
-                    border: OutlineInputBorder()),
+                    border: const OutlineInputBorder(),
+                    errorText: _errorDiasPersonalizado()),
                 onChanged: (_) => setState(() {}),
               ),
               const SizedBox(height: 8),
@@ -1534,7 +1568,13 @@ class _DialogoPaso1PagoState extends State<_DialogoPaso1Pago> {
                   // manda — el monto va en rango de título,
                   // no al mismo peso que el vencimiento
                   // (029).
-                  Text('Monto: ${fmtMonto(s.monto)} CUP',
+                  // 1.50 B3-11: sin monto tecleado, el
+                  // Resumen no afirma «Monto: 0 CUP» como
+                  // si fuera la cifra del cobro.
+                  Text(
+                      s.monto > 0
+                          ? 'Monto: ${fmtMonto(s.monto)} CUP'
+                          : 'Monto: falta el importe',
                       style: AppTexto.displayPequeno),
                   Text('Nuevo vencimiento: ${fmtFecha(nuevo)}',
                       style: AppTexto.cifraFila),
@@ -1569,6 +1609,16 @@ class _DialogoPaso1PagoState extends State<_DialogoPaso1Pago> {
                     // casa adaptativo en vez de Colors.orange.
                     style: AppTexto.secundario
                         .copyWith(color: AppColores.textoNaranja(context))),
+              ),
+            // 1.50 B3-11: el motivo de Continuar apagado,
+            // dicho en el paso (un botón muerto sin motivo
+            // se leía como un fallo de la app).
+            if (_motivoNoContinuar(s) != null)
+              Padding(
+                padding: const EdgeInsets.only(top: AppEspacio.sm),
+                child: Text(_motivoNoContinuar(s)!,
+                    style: AppTexto.secundario.copyWith(
+                        color: AppColores.alertaTexto(context))),
               ),
             const SizedBox(height: 8),
             // F1 (1.20): comprobante opcional de la
