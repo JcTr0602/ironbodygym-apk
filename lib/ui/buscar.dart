@@ -170,6 +170,53 @@ List<({String lente, String etiqueta})> lentesActivasBuscar({
   ];
 }
 
+
+/// 1.50 (B4a-13): segmentos del nombre con la parte que
+/// casa con la consulta marcada — el resaltado se pinta
+/// en menta sobre la fila. Casa por tokens sin tildes;
+/// sin coincidencia, un solo segmento sin resaltar. PURO.
+List<({String texto, bool resaltar})> segmentosResaltadosNombre(
+    String nombre, String consulta) {
+  final q = sinTildes(consulta.trim()).toLowerCase();
+  if (q.isEmpty || nombre.isEmpty) {
+    return [(texto: nombre, resaltar: false)];
+  }
+  final nombreN = sinTildes(nombre).toLowerCase();
+  for (final token in q.split(RegExp(r'\s+'))) {
+    if (token.isEmpty) continue;
+    final i = nombreN.indexOf(token);
+    if (i < 0) continue;
+    return [
+      if (i > 0) (texto: nombre.substring(0, i), resaltar: false),
+      (
+        texto: nombre.substring(i, i + token.length),
+        resaltar: true
+      ),
+      if (i + token.length < nombre.length)
+        (texto: nombre.substring(i + token.length), resaltar: false),
+    ];
+  }
+  return [(texto: nombre, resaltar: false)];
+}
+
+/// 1.50 (B4a-13): extracto de la nota alrededor de la
+/// coincidencia (la fusión de notas traía la fila sin
+/// enseñar QUÉ casó). Null si la consulta no está en la
+/// nota. PURO.
+String? extractoNotaBuscar(String notas, String consulta,
+    {int ventana = 30}) {
+  final q = sinTildes(consulta.trim()).toLowerCase();
+  if (q.isEmpty || notas.isEmpty) return null;
+  final n = sinTildes(notas).toLowerCase();
+  final i = n.indexOf(q);
+  if (i < 0) return null;
+  final desde = (i - ventana) < 0 ? 0 : i - ventana;
+  final hasta =
+      (i + q.length + ventana) > notas.length ? notas.length : i + q.length + ventana;
+  final trozo = notas.substring(desde, hasta).replaceAll(RegExp(r'\s+'), ' ').trim();
+  return '${desde > 0 ? '…' : ''}$trozo${hasta < notas.length ? '…' : ''}';
+}
+
 class BuscarScreen extends StatefulWidget {
   /// 1.32 «Mostrador Táctico»: embebida = vista «Directorio»
   /// del Pilar 2 (sin su AppBar) y [filtroInicial] = el filtro
@@ -1998,6 +2045,15 @@ class _BuscarScreenState extends State<BuscarScreen>
                     .contains(cidFila)
             ? 'Avisado hoy'
             : null,
+        // 1.50 (B4a-13): resaltado de la consulta y
+        // extracto de la nota que casó.
+        consultaResaltar: _q.text.trim().isEmpty
+            ? null
+            : _q.text.trim(),
+        extractoNota: _enNotas
+            ? extractoNotaBuscar(
+                '${c['notas'] ?? ''}', _q.text.trim())
+            : null,
         // 1.25 T11: homónimos en los
         // resultados o búsqueda por
         // teléfono → la fila enseña su
@@ -3259,6 +3315,14 @@ class FilaCliente extends StatelessWidget {
   /// (null = se puede). Ver `motivoNoCobrableFila`.
   final String? motivoNoCobro;
 
+  /// 1.50 (B4a-13): la consulta que trajo la fila — su
+  /// coincidencia se resalta en menta en el nombre.
+  final String? consultaResaltar;
+
+  /// 1.50 (B4a-13): extracto de la nota que casó (vía de
+  /// notas), para enseñar qué trajo a la fila.
+  final String? extractoNota;
+
   const FilaCliente(
       {super.key,
       required this.cliente,
@@ -3281,6 +3345,8 @@ class FilaCliente extends StatelessWidget {
       this.importeEtiqueta,
       this.umbralPorVencer = 7,
       this.motivoNoCobro,
+      this.consultaResaltar,
+      this.extractoNota,
       this.reservarBarra = false});
 
   @override
@@ -3306,6 +3372,8 @@ class FilaCliente extends StatelessWidget {
       importeEtiqueta: importeEtiqueta,
       umbralPorVencer: umbralPorVencer,
       motivoNoCobro: motivoNoCobro,
+      consultaResaltar: consultaResaltar,
+      extractoNota: extractoNota,
       reservarBarra: reservarBarra);
 }
 
@@ -3334,6 +3402,8 @@ class _FilaCliente extends StatefulWidget {
   final String? importeEtiqueta;
   final int umbralPorVencer;
   final bool reservarBarra;
+  final String? consultaResaltar;
+  final String? extractoNota;
 
   /// P-GES-25 (1.48): por qué esta fila NO se puede cobrar
   /// (de `motivoNoCobrableFila`), en palabras bajo el chip
@@ -3362,6 +3432,8 @@ class _FilaCliente extends StatefulWidget {
       this.importeEtiqueta,
       this.umbralPorVencer = 7,
       this.motivoNoCobro,
+      this.consultaResaltar,
+      this.extractoNota,
       this.reservarBarra = false});
 
   @override
@@ -3787,9 +3859,25 @@ class _FilaClienteState extends State<_FilaCliente> {
                   Row(
                     children: [
                       Flexible(
-                        child: Text(nombre,
-                            style: AppTexto.subtitulo,
-                            overflow: TextOverflow.ellipsis),
+                        // 1.50 (B4a-13): la coincidencia
+                        // con la consulta se resalta en
+                        // menta dentro del nombre.
+                        child: Text.rich(
+                          TextSpan(children: [
+                            for (final seg in segmentosResaltadosNombre(
+                                nombre,
+                                widget.consultaResaltar ?? ''))
+                              TextSpan(
+                                  text: seg.texto,
+                                  style: seg.resaltar
+                                      ? const TextStyle(
+                                          color: AppColores.exito,
+                                          fontWeight: FontWeight.w800)
+                                      : null),
+                          ]),
+                          style: AppTexto.subtitulo,
+                          overflow: TextOverflow.ellipsis,
+                        ),
                       ),
                       if (tieneNotas) ...[
                         const SizedBox(width: 6),
@@ -3824,11 +3912,45 @@ class _FilaClienteState extends State<_FilaCliente> {
                         Flexible(
                             fit: FlexFit.loose, child: elChipAvisado),
                       ],
+                      // 1.50 (B4a-13): la marca de
+                      // aproximada vive en CADA fila, no
+                      // solo en el rótulo del grupo.
+                      if (c['aproximado'] == true) ...[
+                        const SizedBox(width: AppEspacio.sm),
+                        Flexible(
+                          fit: FlexFit.loose,
+                          child: Container(
+                            key: const ValueKey('fila-aproximada'),
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: AppEspacio.sm,
+                                vertical: AppEspacio.xs),
+                            decoration: BoxDecoration(
+                              color: AppColores.exito
+                                  .withValues(alpha: 0.15),
+                              borderRadius: BorderRadius.circular(
+                                  AppRadio.circular),
+                            ),
+                            child: const Text('Aproximada',
+                                style: AppTexto.metadato),
+                          ),
+                        ),
+                      ],
                     ],
                   ),
                   if (lineaContacto != null) ...[
                     const SizedBox(height: 2),
                     Text(lineaContacto,
+                        style: AppTexto.secundario.copyWith(
+                            color: AppColores.textoSecundario(
+                                context))),
+                  ],
+                  // 1.50 (B4a-13): el extracto de la nota
+                  // que casó, bajo el contacto.
+                  if (widget.extractoNota != null) ...[
+                    const SizedBox(height: 2),
+                    Text('Nota: ${widget.extractoNota}',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
                         style: AppTexto.secundario.copyWith(
                             color: AppColores.textoSecundario(
                                 context))),
