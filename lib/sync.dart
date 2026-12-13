@@ -1177,6 +1177,26 @@ class _PausaQos implements Exception {}
 class _PausaQosSimple implements Exception {}
 
 /// v1.2.9: resultado estructurado (corrección Gemini #3).
+/// 1.50 A5a-26: token de cancelación LIGERO de una subida de
+/// foto en curso. El timeout de Dart NO cancela el trabajo
+/// subyacente: sin token, la subida huérfana seguía
+/// consumiendo red tras expirar el plazo del llamador. El
+/// llamador cancela el token al vencer su plazo y el bucle
+/// TUS / la vía simple lo comprueban entre chunks/intentos:
+/// la subida se detiene, las claves TUS y el offset se
+/// CONSERVAN (reanuda el próximo ciclo) y el resultado sale
+/// como reintentable, no como subida.
+class TokenCancelacionSubidaFoto {
+  bool _cancelado = false;
+  void cancelar() => _cancelado = true;
+  bool get cancelado => _cancelado;
+}
+
+/// Cancelación pedida vía [TokenCancelacionSubidaFoto].
+class _SubidaFotoCancelada implements Exception {
+  const _SubidaFotoCancelada();
+}
+
 class ResultadoSubidaFoto {
   final EstadoSubida estado;
   final String? storagePath;
@@ -14523,11 +14543,19 @@ class SyncEngine {
     // Argón (sync adaptativa, paso 3): si devuelve true antes de
     // un chunk, la subida se pausa (ver _PausaQos).
     Future<bool> Function()? debePausarPorCobro,
+    // 1.50 A5a-26: cancelación real de la subida subyacente.
+    TokenCancelacionSubidaFoto? tokenCancelacion,
   }) async {
     if (bytes.isEmpty) {
       return const ResultadoSubidaFoto(
         estado: EstadoSubida.permanente,
         error: 'archivo vacío',
+      );
+    }
+    if (tokenCancelacion?.cancelado ?? false) {
+      return const ResultadoSubidaFoto(
+        estado: EstadoSubida.reintentable,
+        error: 'subida cancelada antes de empezar',
       );
     }
     // FOTO-IMPL-2: la medición solo-PATCH de esta subida; se
@@ -14550,6 +14578,7 @@ class SyncEngine {
         bytes: bytes,
         debePausarPorCobro: debePausarPorCobro,
         medicion: medicion,
+        tokenCancelacion: tokenCancelacion,
       );
       registrarMedicion();
       if (tus == true) {
@@ -14569,7 +14598,8 @@ class SyncEngine {
         bool ok;
         try {
           ok = await _subirFotoSimple(objectPath, bytes,
-              debePausarPorCobro: debePausarPorCobro);
+              debePausarPorCobro: debePausarPorCobro,
+              tokenCancelacion: tokenCancelacion);
         } on _PausaQosSimple {
           // Yunque R3-M3-3: pausa en el PUT de respaldo =
           // pausadaPorQos (el llamador no cuenta intento),
@@ -14641,6 +14671,15 @@ class SyncEngine {
         estado: EstadoSubida.sesionExpirada,
         error: 'sesión expirada',
       );
+    } on _SubidaFotoCancelada {
+      // 1.50 A5a-26: cancelación pedida por el llamador (su
+      // plazo venció): la subida se detuvo entre chunks, las
+      // claves TUS y el offset se conservan para reanudar y
+      // el desenlace es reintentable, nunca «subida».
+      return const ResultadoSubidaFoto(
+        estado: EstadoSubida.reintentable,
+        error: 'subida cancelada por plazo vencido',
+      );
     } catch (e) {
       return ResultadoSubidaFoto(
         estado: EstadoSubida.reintentable,
@@ -14666,6 +14705,8 @@ class SyncEngine {
     Future<bool> Function()? debePausarPorCobro,
     // FOTO-IMPL-2: acumulador de la medición solo-PATCH.
     MedicionPatchTus? medicion,
+    // 1.50 A5a-26.
+    TokenCancelacionSubidaFoto? tokenCancelacion,
   }) async {
     // Luna #11: atar las claves al objectPath.
     // 1.32 (O2F2S, adjudicación F-27): la clave guarda
@@ -14758,6 +14799,11 @@ class SyncEngine {
     final topeVueltas = topeVueltasTus(bytes.length);
     var vueltas = 0;
     while (offset < bytes.length) {
+      // 1.50 A5a-26: cancelación entre chunks — el offset ya
+      // quedó guardado tras el chunk anterior.
+      if (tokenCancelacion?.cancelado ?? false) {
+        throw const _SubidaFotoCancelada();
+      }
       vueltas++;
       if (vueltas > topeVueltas) {
         AppLog.error('sync', 'tus_tope_vueltas',
@@ -15087,12 +15133,16 @@ class SyncEngine {
   /// de red; en el fallback de subirFotoCola reclasificaba
   /// la pausa como permitirFallback reintentable).
   Future<bool> _subirFotoSimple(String path, Uint8List bytes,
-      {Future<bool> Function()? debePausarPorCobro}) async {
+      {Future<bool> Function()? debePausarPorCobro,
+      // 1.50 A5a-26.
+      TokenCancelacionSubidaFoto? tokenCancelacion}) async {
     // v1.2.4 (Hark): antes no se enviaba el cuerpo y quedaban fotos de 0 bytes.
     if (bytes.isEmpty) return false;
     // Fix Gemini: MIME correcto según extensión del path.
     final mime = path.endsWith('.webp') ? 'image/webp' : 'image/jpeg';
     for (var intento = 0; intento < 2; intento++) {
+      // 1.50 A5a-26: cancelada antes de gastar otro intento.
+      if (tokenCancelacion?.cancelado ?? false) return false;
       // 1.37 (A-02): la misma guarda fail-closed de 137-18
       // que envuelve la sonda en el bucle TUS. Sin ella, un
       // fallo de la propia sonda subía por el catch genérico

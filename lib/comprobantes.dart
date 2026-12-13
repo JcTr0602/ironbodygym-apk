@@ -26,7 +26,8 @@ import 'package:uuid/uuid.dart';
 
 import 'app_log.dart';
 import 'localdb.dart';
-import 'sync.dart' show SyncEngine, EstadoSubida, CorteManifiesto;
+import 'sync.dart'
+    show SyncEngine, EstadoSubida, CorteManifiesto, TokenCancelacionSubidaFoto;
 import 'tiempo.dart';
 
 /// 1.24.2 (auditoría sync M5-A3): backoff entre reintentos de
@@ -883,6 +884,12 @@ class ComprobantesService {
           // P-GES-11 (1.48, A-13/B-04): timeout por subida —
           // una subida colgada no retiene el lease para
           // siempre; el lease y el CAS acotan el resto.
+          // 1.50 A5a-26: el timeout de 5 min se mantiene,
+          // pero ahora CANCELA la subida subyacente vía
+          // token (antes el timeout de Dart la dejaba
+          // huérfana consumiendo red; el lease+CAS se
+          // conservan como red final).
+          final tokenSubida = TokenCancelacionSubidaFoto();
           final res = await SyncEngine.instance
               .subirFotoCola(
                 opUuid: uuid,
@@ -893,8 +900,13 @@ class ComprobantesService {
                 claveTusOffset: 'tus_offset_${uuid}_comp',
                 debePausarPorCobro: () async =>
                     await LocalDb.instance.countPendingOpsNoFoto() > 0,
+                tokenCancelacion: tokenSubida,
               )
-              .timeout(const Duration(minutes: 5));
+              .timeout(const Duration(minutes: 5), onTimeout: () {
+            tokenSubida.cancelar();
+            throw TimeoutException(
+                'subida de comprobante sin terminar en 5 min');
+          });
           // Auditoría Definitiva (C-3): si el lease caducó
           // DURANTE esta subida y otro worker ya tomó el
           // relevo, el resultado NO se sella (el dueño nuevo
