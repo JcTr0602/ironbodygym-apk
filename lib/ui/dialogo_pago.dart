@@ -1506,6 +1506,70 @@ class _DialogoPaso1PagoState extends State<_DialogoPaso1Pago> {
                 },
               ),
             ],
+            // 1.50 B3-10: el Resumen va ANTES de los datos
+            // para transferir y de la foto del comprobante
+            // (era el pie enterrado tras ellos): primero se
+            // confirma cuánto y hasta cuándo, luego lo demás.
+            const SizedBox(height: 12),
+            // 1.25 T117 (F1-88): el pie es el «Resumen» (el
+            // encabezado «Período:» ya vive sobre el
+            // desplegable; repetirlo aquí duplicaba la
+            // etiqueta sin añadir nada).
+            const Text('Resumen', style: AppTexto.subtitulo),
+            Text(_etiquetaPeriodo(s)),
+            // 1.36 (136-301/314): el monto del resumen iba
+            // con un TextStyle desnudo que resolvía a 13,
+            // bajo el cuerpo: ahora es cifraFila.
+            // 1.36 H-B2 (136-611): el monto y el vencimiento
+            // del resumen cruzan al cambiar método/meses/
+            // período, no saltan de golpe.
+            AnimatedSwitcher(
+              duration:
+                  AppMovimiento.resuelta(context, AppMovimiento.corta),
+              child: Column(
+                key: ValueKey('${s.monto}|$nuevo'),
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  // 1.48 (F2A-15): en el Resumen el dinero
+                  // manda — el monto va en rango de título,
+                  // no al mismo peso que el vencimiento
+                  // (029).
+                  Text('Monto: ${fmtMonto(s.monto)} CUP',
+                      style: AppTexto.displayPequeno),
+                  Text('Nuevo vencimiento: ${fmtFecha(nuevo)}',
+                      style: AppTexto.cifraFila),
+                ],
+              ),
+            ),
+            // v1.10.0 (Bloque 2, D6): chip + avisos del escalón
+            // que decidió el precio (no bloquean, informan).
+            // 1.25 T117 (F1-84): el chip sale para TODO escalón
+            // no estándar — antes solo la tarifa especial lo
+            // tenía y el «por qué cuesta eso» de menores y de
+            // la oferta se perdía (el Preview sí lo mostraba).
+            if (s.escalon != 'estandar')
+              Padding(
+                padding: const EdgeInsets.only(top: AppEspacio.xs),
+                child: Chip(
+                  label: Text(s.escalon == 'especial'
+                      ? 'Tarifa especial'
+                      : s.escalon == 'menores'
+                          ? 'Tarifa de menores'
+                          : s.escalon == 'oferta'
+                              ? 'Oferta'
+                              : s.escalon),
+                  visualDensity: VisualDensity.compact,
+                ),
+              ),
+            for (final a in s.avisos)
+              Padding(
+                padding: const EdgeInsets.only(top: 2),
+                child: Text(a,
+                    // 1.23 (Delta Argón 6ª): naranja de la
+                    // casa adaptativo en vez de Colors.orange.
+                    style: AppTexto.secundario
+                        .copyWith(color: AppColores.textoNaranja(context))),
+              ),
             const SizedBox(height: 8),
             // F1 (1.20): comprobante opcional de la
             // transferencia (foto de la captura del banco).
@@ -1667,66 +1731,6 @@ class _DialogoPaso1PagoState extends State<_DialogoPaso1Pago> {
                   ],
                 ),
             ],
-            const SizedBox(height: 12),
-            // 1.25 T117 (F1-88): el pie es el «Resumen» (el
-            // encabezado «Período:» ya vive sobre el
-            // desplegable; repetirlo aquí duplicaba la
-            // etiqueta sin añadir nada).
-            const Text('Resumen', style: AppTexto.subtitulo),
-            Text(_etiquetaPeriodo(s)),
-            // 1.36 (136-301/314): el monto del resumen iba
-            // con un TextStyle desnudo que resolvía a 13,
-            // bajo el cuerpo: ahora es cifraFila.
-            // 1.36 H-B2 (136-611): el monto y el vencimiento
-            // del resumen cruzan al cambiar método/meses/
-            // período, no saltan de golpe.
-            AnimatedSwitcher(
-              duration:
-                  AppMovimiento.resuelta(context, AppMovimiento.corta),
-              child: Column(
-                key: ValueKey('${s.monto}|$nuevo'),
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  // 1.48 (F2A-15): en el Resumen el dinero
-                  // manda — el monto va en rango de título,
-                  // no al mismo peso que el vencimiento
-                  // (029).
-                  Text('Monto: ${fmtMonto(s.monto)} CUP',
-                      style: AppTexto.titulo),
-                  Text('Nuevo vencimiento: ${fmtFecha(nuevo)}',
-                      style: AppTexto.cifraFila),
-                ],
-              ),
-            ),
-            // v1.10.0 (Bloque 2, D6): chip + avisos del escalón
-            // que decidió el precio (no bloquean, informan).
-            // 1.25 T117 (F1-84): el chip sale para TODO escalón
-            // no estándar — antes solo la tarifa especial lo
-            // tenía y el «por qué cuesta eso» de menores y de
-            // la oferta se perdía (el Preview sí lo mostraba).
-            if (s.escalon != 'estandar')
-              Padding(
-                padding: const EdgeInsets.only(top: AppEspacio.xs),
-                child: Chip(
-                  label: Text(s.escalon == 'especial'
-                      ? 'Tarifa especial'
-                      : s.escalon == 'menores'
-                          ? 'Tarifa de menores'
-                          : s.escalon == 'oferta'
-                              ? 'Oferta'
-                              : s.escalon),
-                  visualDensity: VisualDensity.compact,
-                ),
-              ),
-            for (final a in s.avisos)
-              Padding(
-                padding: const EdgeInsets.only(top: 2),
-                child: Text(a,
-                    // 1.23 (Delta Argón 6ª): naranja de la
-                    // casa adaptativo en vez de Colors.orange.
-                    style: AppTexto.secundario
-                        .copyWith(color: AppColores.textoNaranja(context))),
-              ),
           ],
       ),
       acciones: [
