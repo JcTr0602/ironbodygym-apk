@@ -707,7 +707,11 @@ class AuthService {
 
   String get displayName {
     final meta = session?.user.userMetadata;
-    final nombre = meta?['nombre'] as String?;
+    // A10-26·a: lectura segura — un metadato con el tipo
+    // inesperado (número, mapa) ya no revienta el getter
+    // con un cast: simplemente no cuenta como nombre.
+    final nombreCrudo = meta?['nombre'];
+    final nombre = nombreCrudo is String ? nombreCrudo : null;
     if (nombre != null && nombre.isNotEmpty) return nombre;
     final email = session?.user.email ?? '';
     final desdeEmail = emailToUsername(email);

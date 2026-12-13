@@ -174,13 +174,18 @@ class PerfilService {
           .maybeSingle()
           .timeout(const Duration(seconds: 12));
       if (res != null) {
-        if (faltaMovil && res['movil'] != null) {
-          await p.setString(_keyPara('perfil_movil', usernameCapturado),
-              res['movil'] as String);
+        // A10-26·a: solo se escribe si el valor ES un
+        // String — un tipo inesperado del servidor ya no
+        // revienta el cast ni sobrescribe lo local.
+        final movilSrv = res['movil'];
+        if (faltaMovil && movilSrv is String) {
+          await p.setString(
+              _keyPara('perfil_movil', usernameCapturado), movilSrv);
         }
-        if (faltaCarnet && res['carnet'] != null) {
-          await p.setString(_keyPara('perfil_carnet', usernameCapturado),
-              res['carnet'] as String);
+        final carnetSrv = res['carnet'];
+        if (faltaCarnet && carnetSrv is String) {
+          await p.setString(
+              _keyPara('perfil_carnet', usernameCapturado), carnetSrv);
         }
       }
     } catch (_) {
