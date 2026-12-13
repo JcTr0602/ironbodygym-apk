@@ -405,6 +405,12 @@ class _AjustesScreenState extends State<AjustesScreen> {
     // los del usuario: se marca el fallo y se avisa.
     try {
       await _cargarDatos();
+      // A10-23·g: un reintento BUENO apaga la marca de
+      // fallo: antes solo se ponía a true y la tarjeta roja
+      // quedaba falsa toda la sesión.
+      if (mounted && _cargaPerfilFallo) {
+        setState(() => _cargaPerfilFallo = false);
+      }
     } catch (e) {
       // El error NO se traga: queda en bitácora.
       AppLog.error('ui', 'carga_fallo', d: '$e');
