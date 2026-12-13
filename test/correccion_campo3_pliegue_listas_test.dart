@@ -107,7 +107,7 @@ void main() {
 
   testWidgets('CAMPO-3 · la pila de Vencimientos se '
       'recoge al bajar y vuelve al subir', (tester) async {
-    tester.view.physicalSize = const Size(360, 800);
+    tester.view.physicalSize = const Size(384, 800);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);
     final hoy = DateTime.parse(hoyHabanaIso());
@@ -180,20 +180,28 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 350));
     await _drenar(tester, vueltas: 4, ms: 50);
-    expect(find.byType(TabBar), findsNothing,
-        reason: 'CAMPO-3: al bajar, las sub-pestañas se '
-            'recogen');
+    // 1.50 (B4a-02, MATIZADA): al bajar ya NO se recogen
+    // las pestañas ni el buscador (navegación y entrada
+    // quedan fijas); se pliega SOLO la fila de vistas y en
+    // su sitio queda la línea resumen F2G-14.
+    expect(find.byType(TabBar), findsOneWidget,
+        reason: 'B4a-02: las sub-pestañas NO se recogen');
     expect(find.text('Guardar vista'), findsNothing,
-        reason: 'CAMPO-3: la fila de vistas se recoge');
-    expect(find.text('Buscar cliente, teléfono o carnet…'), findsNothing,
-        reason: 'CAMPO-3: el buscador se recoge');
+        reason: 'B4a-02: la fila de vistas sí se pliega');
+    expect(find.text('Buscar cliente, teléfono o carnet…'),
+        findsOneWidget,
+        reason: 'B4a-02: el buscador NO se recoge');
+    expect(find.textContaining('orden:'),
+        findsOneWidget,
+        reason: 'B4a-02: la línea resumen F2G-14 ocupa el '
+            'sitio de la fila de vistas plegada');
     expect(botonAvisar, findsNothing,
         reason: 'CAMPO-3: el botón de avisar se recoge '
             'con la pila');
     final yDespues = tester.getTopLeft(find.byType(ListView)).dy;
-    expect(yAntes - yDespues, greaterThan(100),
-        reason: 'la lista gana el alto de la pila '
-            '(su borde superior sube más de 100 dp)');
+    expect(yAntes - yDespues, greaterThan(20),
+        reason: 'la lista gana el alto de lo plegado '
+            '(fila de vistas + botón de avisar)');
 
     // Subir de vuelta: todo reaparece y queda alcanzable.
     await tester.drag(find.byType(ListView).first,

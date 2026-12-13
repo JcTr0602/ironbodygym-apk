@@ -1498,15 +1498,13 @@ class _ListasScreenState extends State<ListasScreen>
           // bajar y vuelve al subir, con el AnimatedSize
           // del patrón de Suplementos. Ningún bloque se
           // elimina: todo vuelve a estar a un gesto.
-          AnimatedSize(
-            duration: AppMovimiento.media,
-            curve: AppMovimiento.curvaSuave,
-            alignment: Alignment.topCenter,
-            child: _pilaVisible
-                ? Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      if (widget.embebida) _barraPestanasConPista(),
+          // 1.50 (B4a-02, MATIZADA): pestañas y buscador
+          // salen del pliegue — son navegación y entrada, no
+          // se esconden al bajar; el pliegue (AnimatedSize)
+          // recoge SOLO la fila de vistas guardadas. La
+          // línea resumen F2G-14 se conserva: ocupa el sitio
+          // de la fila de vistas cuando la pila se pliega.
+          if (widget.embebida) _barraPestanasConPista(),
                       // 16/25: buscador (nombre o teléfono, en las 5 pestañas).
                       Padding(
             padding:
@@ -1593,12 +1591,12 @@ class _ListasScreenState extends State<ListasScreen>
               ],
             ),
                       ),
-                      _filaVistas(),
-                    ],
-                  )
-                // F2G-14 (122-01/07): plegada, la pila deja una
-                // línea resumen persistente — pestaña, búsqueda
-                // y ORDEN vigente se siguen viendo.
+          AnimatedSize(
+            duration: AppMovimiento.media,
+            curve: AppMovimiento.curvaSuave,
+            alignment: Alignment.topCenter,
+            child: _pilaVisible
+                ? _filaVistas()
                 : Padding(
                     padding:
                         const EdgeInsets.fromLTRB(16, 4, 16, 0),
