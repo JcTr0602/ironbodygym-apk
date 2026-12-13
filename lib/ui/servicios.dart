@@ -288,6 +288,10 @@ class _ServiciosScreenState extends State<ServiciosScreen> {
 
   bool _cargando = true;
   bool _actualizando = false;
+  // 1.50 A8a-15: ops de la cola con payload ilegible en la
+  // última carga — quedan fuera de todos los totales y se
+  // avisan en la pantalla, no se inventan.
+  int _opsIlegibles = 0;
   bool _esDueno = false;
   ({double sinAgua, double conAgua, double agua, double comision})?
       _precios;
@@ -565,6 +569,8 @@ class _ServiciosScreenState extends State<ServiciosScreen> {
     // lista con su marca «en cola» (hasta hoy una venta
     // offline no tenía fila: ni se veía ni se podía revisar).
     final opsCola = await opsPendientesServicios();
+    // 1.50 A8a-15: conteo de ilegibles para el aviso.
+    final opsIlegibles = contarOpsIlegiblesServicios(opsCola);
     final uuidsEspejo = <String>{
       for (final v in ventasHoyEspejo)
         if ('${v['op_uuid'] ?? ''}'.trim().isNotEmpty)
@@ -649,6 +655,7 @@ class _ServiciosScreenState extends State<ServiciosScreen> {
     // foto vieja se descarta entera.
     if (!mounted || gen != _genCarga) return;
     setState(() {
+      _opsIlegibles = opsIlegibles;
       _esDueno = auth.isOwner;
       _precios = precios;
       _ajustes = ajustes;
@@ -2233,6 +2240,21 @@ class _ServiciosScreenState extends State<ServiciosScreen> {
                 )
               : Column(
                   children: [
+                    // 1.50 A8a-15: aviso de ops no contadas.
+                    if (_opsIlegibles > 0)
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(
+                            AppEspacio.lg, AppEspacio.md,
+                            AppEspacio.lg, 0),
+                        child: Text(
+                          'Ops no contadas: $_opsIlegibles con '
+                          'datos ilegibles o sin fecha — no '
+                          'entran en saldos, cuadre ni ventas '
+                          'de hoy hasta que se regularicen.',
+                          style: AppTexto.metadato
+                              .copyWith(color: AppColores.error),
+                        ),
+                      ),
                     Padding(
                       padding: const EdgeInsets.fromLTRB(
                           AppEspacio.lg,

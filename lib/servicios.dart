@@ -695,6 +695,7 @@ Map<String, dynamic> _payloadDeOp(Map<String, dynamic> op) {
         name: 'servicios.payloadDeOp',
         error: 'op_uuid=${op['op_uuid']} tipo=${op['tipo']}',
       );
+      _payloadOpIlegible[op] = true;
       p = <String, dynamic>{};
     }
   } catch (e) {
@@ -703,11 +704,38 @@ Map<String, dynamic> _payloadDeOp(Map<String, dynamic> op) {
       name: 'servicios.payloadDeOp',
       error: 'op_uuid=${op['op_uuid']} tipo=${op['tipo']}: $e',
     );
+    _payloadOpIlegible[op] = true;
     p = <String, dynamic>{};
   }
   _cachePayloadOp[op] = p;
   return p;
 }
+
+/// 1.50 A8a-15: marca de payload ILEGIBLE por identidad de
+/// fila (la pone [_payloadDeOp] cuando el JSON no decodifica
+/// o no es un mapa: su `{}` de cortesía es indistinguible
+/// de un payload vacío legítimo sin esta marca).
+final _payloadOpIlegible = Expando<bool>('payloadOpIlegible');
+
+/// 1.50 A8a-15: ¿el payload de esta op es ilegible? (Fuerza
+/// la decodificación si aún no pasó por [_payloadDeOp].)
+bool esPayloadOpIlegible(Map<String, dynamic> op) {
+  _payloadDeOp(op);
+  return _payloadOpIlegible[op] ?? false;
+}
+
+/// 1.50 A8a-15: el payload de la op o NULL si es ilegible —
+/// la vía para los cálculos de dinero/stock: lo ilegible se
+/// EXCLUYE de todos los totales (saldo, cuadre, ventas de
+/// hoy y nómina), nunca se inventa «1 unidad a 0».
+Map<String, dynamic>? payloadDeOpONull(Map<String, dynamic> op) =>
+    esPayloadOpIlegible(op) ? null : _payloadDeOp(op);
+
+/// 1.50 A8a-15: cuántas ops de la lista son ilegibles —
+/// alimenta el aviso visible «ops no contadas:
+/// ilegibles/sin fecha» de las pantallas de Servicios.
+int contarOpsIlegiblesServicios(List<Map<String, dynamic>> ops) =>
+    ops.where(esPayloadOpIlegible).length;
 
 /// 1.49 (A8a-08): construcción ÚNICA del conjunto de op_uuid ya
 /// espejados (ventas + salidas) que usan las tres derivaciones
@@ -795,6 +823,9 @@ int saldoLoteDesde({
     // 1.50 A8a-18: una op sin UUID nunca cuenta como espejada.
     if (uuid.isNotEmpty && uuidsEspejo.contains(uuid)) continue;
     final p = _payloadDeOp(op);
+    // 1.50 A8a-15: la op ilegible queda FUERA de este
+    // total (no inventa «1 unidad a 0» ni fecha de hoy).
+    if (esPayloadOpIlegible(op)) continue;
     switch ('${op['tipo']}') {
       case 'venta_servicio':
         if ((p['lote_id'] as num?)?.toInt() == loteId) {
@@ -874,6 +905,9 @@ int saldoLoteDesde({
     // 1.50 A8a-18: una op sin UUID nunca cuenta como espejada.
     if (uuid.isNotEmpty && uuidsEspejo.contains(uuid)) continue;
     final p = _payloadDeOp(op);
+    // 1.50 A8a-15: la op ilegible queda FUERA de este
+    // total (no inventa «1 unidad a 0» ni fecha de hoy).
+    if (esPayloadOpIlegible(op)) continue;
     switch ('${op['tipo']}') {
       case 'venta_servicio':
         if ((p['pomo_id'] as num?)?.toInt() == pomoId) {
@@ -1012,6 +1046,9 @@ int saldoPomoDesde({
     // 1.50 A8a-18: una op sin UUID nunca cuenta como espejada.
     if (uuid.isNotEmpty && uuidsEspejo.contains(uuid)) continue;
     final p = _payloadDeOp(op);
+    // 1.50 A8a-15: la op ilegible queda FUERA de este
+    // total (no inventa «1 unidad a 0» ni fecha de hoy).
+    if (esPayloadOpIlegible(op)) continue;
     switch ('${op['tipo']}') {
       case 'reponer_agua':
         entrada((p['cantidad'] as num?)?.toInt() ?? 0,
@@ -1295,6 +1332,9 @@ Future<List<Map<String, dynamic>>> opsPendientesServicios() =>
   var ventas = 0;
   for (final op in ops) {
     final p = _payloadDeOp(op);
+    // 1.50 A8a-15: la op ilegible queda FUERA de este
+    // total (no inventa «1 unidad a 0» ni fecha de hoy).
+    if (esPayloadOpIlegible(op)) continue;
     // 1.36 H-B3 (136-730): una op SIN fecha en el payload ya
     // no cuenta en cualquier período: su fecha es la de la
     // fila de la cola (creada_ts). Sin creada_ts tampoco,
@@ -1343,6 +1383,9 @@ List<Map<String, dynamic>> ventasHoyDesdeCola({
     final uuid = '${op['op_uuid'] ?? ''}';
     if (uuid.isNotEmpty && uuidsEspejo.contains(uuid)) continue;
     final p = _payloadDeOp(op);
+    // 1.50 A8a-15: la op ilegible queda FUERA de este
+    // total (no inventa «1 unidad a 0» ni fecha de hoy).
+    if (esPayloadOpIlegible(op)) continue;
     // F1F-21: fecha ausente o '' cae a creada_ts de la op
     // (antes '' se trataba como «hoy» y la venta contaba
     // en el día equivocado cada día que siguiera en cola).
@@ -1485,6 +1528,9 @@ List<Map<String, dynamic>> filasNominaDesdeCola({
     final uuid = '${op['op_uuid'] ?? ''}';
     if (uuid.isNotEmpty && uuidsEspejo.contains(uuid)) continue;
     final p = _payloadDeOp(op);
+    // 1.50 A8a-15: la op ilegible queda FUERA de este
+    // total (no inventa «1 unidad a 0» ni fecha de hoy).
+    if (esPayloadOpIlegible(op)) continue;
     final autor = (op['telegram_id'] as num?)?.toInt() ?? tidSesion;
     final vendedor = (p['vendedor_id'] as num?)?.toInt() ?? autor;
     out.add({
@@ -1549,6 +1595,9 @@ int ventasEnColaDeEntrenador({
     final uuid = '${op['op_uuid'] ?? ''}';
     if (uuid.isNotEmpty && uuidsEspejo.contains(uuid)) continue;
     final p = _payloadDeOp(op);
+    // 1.50 A8a-15: la op ilegible queda FUERA de este
+    // total (no inventa «1 unidad a 0» ni fecha de hoy).
+    if (esPayloadOpIlegible(op)) continue;
     final autor = (op['telegram_id'] as num?)?.toInt() ?? tidSesion;
     final gana = LocalDb.normalizarTelegramId(p['comision_entrenador_id']) ??
         (p['vendedor_id'] as num?)?.toInt() ??
@@ -2085,6 +2134,9 @@ Future<Map<String, dynamic>> _cuadreServiciosDia(
       continue;
     }
     final p = _payloadDeOp(op);
+    // 1.50 A8a-15: la op ilegible queda FUERA de este
+    // total (no inventa «1 unidad a 0» ni fecha de hoy).
+    if (esPayloadOpIlegible(op)) continue;
     // F1F-21: misma regla que ventasHoyDesdeCola — fecha
     // ausente o '' se resuelve desde creada_ts; solo si
     // tampoco hay creada_ts manda «hoy». La cadena vive en
@@ -2145,6 +2197,9 @@ Future<Map<String, dynamic>> _cuadreServiciosDia(
       continue;
     }
     final p = _payloadDeOp(op);
+    // 1.50 A8a-15: la op ilegible queda FUERA de este
+    // total (no inventa «1 unidad a 0» ni fecha de hoy).
+    if (esPayloadOpIlegible(op)) continue;
     final ventaId = (p['venta_id'] as num?)?.toInt();
     if (ventaId == null || reversosEspejados.contains(ventaId)) {
       continue;
