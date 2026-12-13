@@ -6053,18 +6053,21 @@ class _HomeScreenState extends State<HomeScreen>
               })>
           filas) {
     Widget filaDe(List<int> idx) {
+      // 1.50 (B1a-07): los índices negativos ya NO pintan
+      // celda fantasma (un Expanded vacío con su divisor,
+      // que dejaba un hueco con filetes en la segunda fila):
+      // la celda ausente simplemente no existe y los
+      // segmentos reales se reparten la fila.
+      final reales = [for (final i in idx) if (i >= 0) i];
       return SizedBox(
         height: 92,
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            for (var k = 0; k < idx.length; k++) ...[
+            for (var k = 0; k < reales.length; k++) ...[
               if (k > 0)
                 Container(width: 1, color: AppColores.borde(context)),
-              Expanded(
-                  child: idx[k] < 0
-                      ? const SizedBox.shrink()
-                      : _segmentoAlerta(filas[idx[k]])),
+              Expanded(child: _segmentoAlerta(filas[reales[k]])),
             ],
           ],
         ),
@@ -6077,7 +6080,7 @@ class _HomeScreenState extends State<HomeScreen>
         children: [
           filaDe(const [0, 1, 2]),
           const Divider(height: 1),
-          filaDe(const [3, 4, -1]),
+          filaDe(const [3, 4]),
         ],
       );
     }
