@@ -809,7 +809,11 @@ class AuthService {
       if ('$actual' == v) return;
       final reportada = await LocalDb.instance.getMeta('app_version_reportada');
       if (reportada == v) return;
-      await _c.auth.updateUser(UserAttributes(data: {'app_version': v}));
+      // A10-19·a: timeout de 12 s, como el resto de
+      // lecturas/escrituras de sesión de la casa.
+      await _c.auth
+          .updateUser(UserAttributes(data: {'app_version': v}))
+          .timeout(const Duration(seconds: 12));
       await LocalDb.instance.setMeta('app_version_reportada', v);
     } catch (_) {}
   }

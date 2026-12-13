@@ -95,12 +95,18 @@ class PerfilService {
       final p = await _p;
       final movil = p.getString(_keyPara('perfil_movil', username));
       final carnet = p.getString(_keyPara('perfil_carnet', username));
-      await Supabase.instance.client.from('sync_usuarios_perfil').upsert({
-        'username': username,
-        'movil': movil,
-        'carnet': carnet,
-        // NOTA: updated_at lo pone el trigger en Supabase, no el teléfono
-      }, onConflict: 'username');
+      // A10-19·a: timeout de 12 s (la norma de la casa, como
+      // la descarga): un cuelgue no puede bloquear para
+      // siempre la cadena serializada de subidas de perfil.
+      await Supabase.instance.client
+          .from('sync_usuarios_perfil')
+          .upsert({
+            'username': username,
+            'movil': movil,
+            'carnet': carnet,
+            // NOTA: updated_at lo pone el trigger en Supabase, no el teléfono
+          }, onConflict: 'username')
+          .timeout(const Duration(seconds: 12));
       // F1F-18: la bandera solo se limpia si lo subido sigue
       // siendo la foto MÁS RECIENTE; si otro guardado llegó
       // durante el vuelo, queda sucia y su propia subida
