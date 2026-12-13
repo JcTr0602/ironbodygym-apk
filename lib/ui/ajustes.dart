@@ -1102,12 +1102,27 @@ class _AjustesScreenState extends State<AjustesScreen> {
     // pierde, el respaldo NO se comparte.
     final ownerExport = candado;
     var candadoPerdido = false;
+    // A10-31·g (SOL): el latido va SERIALIZADO por una
+    // cadena y con bandera de cierre, como ya hace la
+    // importación en este mismo archivo — antes los
+    // latidos se solapaban y el finally liberaba el
+    // candado sin esperar al latido en vuelo, que podía
+    // renovar (resucitar) un candado ya liberado.
+    var cerrandoCandado = false;
+    Future<void> cadenaLatidoCandado = Future<void>.value();
+    void renovarCandado() {
+      cadenaLatidoCandado = cadenaLatidoCandado
+          .catchError((Object _) {})
+          .then((_) async {
+        if (!cerrandoCandado &&
+            !await LocalDb.instance.renovarSyncLock(ownerExport)) {
+          candadoPerdido = true;
+        }
+      });
+    }
+
     final latidoCandado = Timer.periodic(
-        const Duration(seconds: 60), (_) async {
-      if (!await LocalDb.instance.renovarSyncLock(ownerExport)) {
-        candadoPerdido = true;
-      }
-    });
+        const Duration(seconds: 60), (_) => renovarCandado());
     // 1.23 AT-15: fecha de La Habana, no la del reloj crudo
     // del dispositivo (un teléfono fuera de zona fechaba el
     // respaldo con otro día).
@@ -1159,7 +1174,15 @@ class _AjustesScreenState extends State<AjustesScreen> {
       _msgError('No se pudo exportar: ${mensajeErrorAmable(e)}');
       return;
     } finally {
+      // A10-31·g: con la bandera puesta el latido en vuelo
+      // ya no renueva, y la cadena se espera ANTES de
+      // liberar: ningún latido queda escribiendo tras la
+      // liberación del candado.
+      cerrandoCandado = true;
       latidoCandado.cancel();
+      try {
+        await cadenaLatidoCandado;
+      } catch (_) {}
       try {
         await LocalDb.instance.liberarSyncLock(candado);
       } catch (_) {}
