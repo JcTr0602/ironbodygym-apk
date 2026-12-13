@@ -959,6 +959,12 @@ class SyncResultado {
   /// el aviso de pendientes, jamás dar la subida por hecha.
   final bool conteoIndeterminado;
 
+  /// 1.50 (A1-25·a): ops pendientes contadas DENTRO del
+  /// candado al arrancar el pull — la cifra que el mensaje
+  /// de la bajada completa debe citar (la de fuera del
+  /// candado puede no ser la que la purga H-03 vio).
+  final int pendientesAlEntrar;
+
   /// Auditoría Definitiva (B-6): el ciclo EMPEZÓ pero perdió
   /// el lock interno a mitad (otro ciclo tomó el relevo) y se
   /// detuvo en silencio a propósito (1.28 M1-A1: no limpiar
@@ -984,6 +990,7 @@ class SyncResultado {
     this.trabajoFueraCola = 0,
     this.conteoIndeterminado = false,
     this.cortadoPorLock = false,
+    this.pendientesAlEntrar = 0,
   });
 
   /// La corrida no llegó a ejecutarse: NUNCA es un éxito.
@@ -1001,6 +1008,7 @@ class SyncResultado {
         deOtroUsuario = 0,
         trabajoFueraCola = 0,
         conteoIndeterminado = false,
+        pendientesAlEntrar = 0,
         cortadoPorLock = false;
 
   /// «Al día» SOLO si el ciclo corrió, no falló, la cola quedó
@@ -6037,7 +6045,12 @@ class SyncEngine {
     String? errorPull;
     // Auditoría Definitiva (B-6): marca de corte por lock.
     var cortadoPorLock = false;
+    // A1-25·a: conteo de ops DENTRO del candado.
+    var pendientesDentroLock = 0;
     final noCorrio = await _conLock(() async {
+      try {
+        pendientesDentroLock = await _db.countPendingOps();
+      } catch (_) {}
       // v1.0.12: cierre remoto de sesión (el dueño lo forzó)
       await _verificarCierreForzado();
       // 1.50 (A1-17·a): si el cierre forzado ejecutó la purga/
@@ -6215,6 +6228,7 @@ class SyncEngine {
       conteoIndeterminado:
           conteo.indeterminado || fueraColaPull.indeterminado,
       cortadoPorLock: cortadoPorLock,
+      pendientesAlEntrar: pendientesDentroLock,
     );
   }
 
@@ -6316,6 +6330,14 @@ class SyncEngine {
     // propio (es forense: queda exenta de la poda por
     // cantidad como última bajada completa).
     final res = await pull(tipoCorrida: TipoCorrida.bajadaCompleta);
+    // 1.50 (A1-25·a): el resultado cita la cifra contada
+    // DENTRO del candado (la que vio la purga), no la de
+    // antes de entrar — entre ambas la cola pudo drenarse
+    // y el mensaje mentía sobre la purga diferida. El
+    // contrato de conteo (countPendingOps) no cambia; si
+    // el pull no corrió, vale la cifra previa.
+    final pendientesParaMensaje =
+        res.corrio ? res.pendientesAlEntrar : pendientesAntes;
     // Misma vista que el bucle de descarga: solo cuentan las
     // banderas con valor no vacío (metasConPrefijo filtra '').
     final conBandera =
@@ -6326,7 +6348,7 @@ class SyncEngine {
     ];
     return BajadaCompletaResultado(
       bajados: res.bajados,
-      pendientesAntes: pendientesAntes,
+      pendientesAntes: pendientesParaMensaje,
       corrio: res.corrio,
       tablasPendientes: restantes,
     );
