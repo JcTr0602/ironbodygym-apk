@@ -427,11 +427,20 @@ class _EditorFotoDialogState extends State<EditorFotoDialog>
                       child: CircularProgressIndicator());
                 }
                 if (_preparacionFallo) {
+                  // A10-09·k (OPT): decodificación acotada
+                  // al tamaño útil del marco por DPR — la
+                  // foto original entera no hace falta en
+                  // memoria para pintarla en el marco.
+                  final dprF = MediaQuery.devicePixelRatioOf(ctx);
                   return Image.file(
                     widget.foto,
                     fit: BoxFit.cover,
                     width: double.infinity,
                     height: double.infinity,
+                    cacheWidth:
+                        (constraints.maxWidth * dprF).round(),
+                    cacheHeight:
+                        (constraints.maxHeight * dprF).round(),
                   );
                 }
                 // 1.39 (campo 2026-11-23): la frontera del
@@ -475,6 +484,17 @@ class _EditorFotoDialogState extends State<EditorFotoDialog>
                     child: Image.file(
                       _trabajo!.archivo,
                       fit: BoxFit.cover,
+                      // A10-09·k (OPT): la decodificación se
+                      // acota al tamaño útil del visor por
+                      // DPR (antes se decodificaba la foto
+                      // completa, p. ej. 4000×3000, para un
+                      // marco de unos cientos de dp).
+                      cacheWidth: (vp.width *
+                              MediaQuery.devicePixelRatioOf(ctx))
+                          .round(),
+                      cacheHeight: (vp.height *
+                              MediaQuery.devicePixelRatioOf(ctx))
+                          .round(),
                     ),
                   ),
                 );
