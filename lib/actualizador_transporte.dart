@@ -101,9 +101,16 @@ class UltimaConexionTransporte {
 
   /// Una etapa de la apertura murió: [etapa] es
   /// `lookup`, `tcp_error` o `tls_error`.
-  void registrarErrorApertura(String etapa, Object error) {
+  /// 1.50 (A4A-36): el HOST del fallo viaja con el error
+  /// cuando el llamador lo conoce — registrar() y
+  /// registrarLookup() ya lo fijaban en sus desenlaces;
+  /// el error quedaba sin host si la foto anterior era
+  /// de otra conexión.
+  void registrarErrorApertura(String etapa, Object error,
+      {String? host}) {
     etapaApertura = etapa;
     errorApertura = error.runtimeType.toString();
+    if (host != null && host.isNotEmpty) this.host = host;
     instante = DateTime.now().toUtc();
   }
 
@@ -161,6 +168,11 @@ class FabricaClienteActualizador {
   /// el proxy antes (asíncrono) y lo hornea en el
   /// findProxy (síncrono) del HttpClient nuevo.
   Future<http.Client> crearParaUrl(String url) async {
+    // 1.50 (A4A-36): cada pasada nace con la foto de la
+    // última conexión LIMPIA — el flujoVacio de una
+    // pasada no puede heredar el lookup/error de la
+    // anterior y culpar a la conexión equivocada.
+    ultimaConexion.limpiar();
     final proxy = await sondaProxy(url);
     final httpClient = HttpClient()
       ..connectionTimeout = timeoutApertura
@@ -192,8 +204,8 @@ class FabricaClienteActualizador {
       // registra la fábrica aquí debajo).
       alLookup: (direcciones) =>
           ultimaConexion.registrarLookup(direcciones, uri.host),
-      alErrorApertura: (etapa, error) =>
-          ultimaConexion.registrarErrorApertura(etapa, error),
+      alErrorApertura: (etapa, error) => ultimaConexion
+          .registrarErrorApertura(etapa, error, host: uri.host),
     );
     final futuro = carrera.correr().then((plano) async {
       if (uri.scheme == 'https') {
@@ -237,7 +249,8 @@ class FabricaClienteActualizador {
         } catch (e) {
           abandonado = true;
           // F4: el TLS también deja su desenlace.
-          ultimaConexion.registrarErrorApertura('tls_error', e);
+          ultimaConexion.registrarErrorApertura('tls_error', e,
+              host: uri.host);
           rethrow;
         }
       }

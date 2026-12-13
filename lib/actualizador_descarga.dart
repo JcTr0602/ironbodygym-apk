@@ -1024,7 +1024,16 @@ class DescargadorActualizacion {
           'ip=${ultimaConexion?.familia ?? '-'};'
           // F4: la etapa de apertura de la fábrica
           // (lookup/tcp/tls) viaja en el mismo detalle.
-          'et=${ultimaConexion?.etapaApertura ?? '-'}';
+          'et=${ultimaConexion?.etapaApertura ?? '-'};'
+          // 1.50 (A4A-36): y el resto de la foto de
+          // apertura — cuántas direcciones dio el lookup,
+          // de qué familias, el error de apertura y el
+          // host — que ya existían en el holder y no
+          // llegaban a la telemetría.
+          'lk=${ultimaConexion?.direccionesLookup ?? '-'};'
+          'fm=${ultimaConexion?.familiasLookup ?? '-'};'
+          'ea=${ultimaConexion?.errorApertura ?? '-'};'
+          'ho=${ultimaConexion?.host ?? '-'}';
       return fallar(ClaseErrorDescarga.flujoVacio, detalle);
     }
     if (errorFlujo != null) {

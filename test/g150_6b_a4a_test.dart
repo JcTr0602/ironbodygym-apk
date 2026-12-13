@@ -15,6 +15,36 @@ void main() {
   final controlador =
       File('lib/actualizador_controlador.dart').readAsStringSync();
 
+  group('A4A-36 · la foto de apertura nace limpia por pasada y '
+      'el flujoVacio la lleva entera', () {
+    final transporte =
+        File('lib/actualizador_transporte.dart').readAsStringSync();
+    final descarga =
+        File('lib/actualizador_descarga.dart').readAsStringSync();
+    test('crearParaUrl limpia la foto; registrarErrorApertura '
+        'acepta y fija el host; los dos sitios lo pasan', () {
+      final i = transporte.indexOf('Future<http.Client> crearParaUrl(');
+      expect(transporte.substring(i, i + 500),
+          contains('ultimaConexion.limpiar();'));
+      expect(transporte, contains('{String? host})'));
+      expect(
+          'registrarErrorApertura(etapa, error, host: uri.host)'
+              .allMatches(transporte)
+              .length,
+          1);
+      expect(
+          transporte,
+          contains("registrarErrorApertura('tls_error', e,\n"
+              '              host: uri.host);'));
+    });
+    test('el detalle flujoVacio suma lk/fm/ea/ho de la foto', () {
+      expect(descarga, contains("'lk=\${ultimaConexion?.direccionesLookup"));
+      expect(descarga, contains("'fm=\${ultimaConexion?.familiasLookup"));
+      expect(descarga, contains("'ea=\${ultimaConexion?.errorApertura"));
+      expect(descarga, contains("'ho=\${ultimaConexion?.host"));
+    });
+  });
+
   group('A4A-35 · EstadoDescarga.fromJson valida los rangos de '
       'bytes', () {
     Map<String, dynamic> jsonBase() => {
