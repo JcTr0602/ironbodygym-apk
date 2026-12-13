@@ -1648,11 +1648,30 @@ class _AjustesScreenState extends State<AjustesScreen> {
         await LocalDb.instance.db;
       } catch (_) {
         await LocalDb.instance.close();
+        // A10-29·g (SOL): la restauración usa el MISMO
+        // camino atómico que la importación (temporal en el
+        // mismo directorio + rename), no el copy directo
+        // sobre el destino que YB-TRA-02 prohibió — un copy
+        // cortado dejaba el destino truncado. Y el mensaje
+        // de «se restauró» solo se dice si la copia existía
+        // y la restauración terminó: antes era incondicional.
+        var restaurada = false;
         if (await rollback.exists()) {
-          await rollback.copy(destino);
+          for (final suf in ['-wal', '-shm']) {
+            final f = File('$destino$suf');
+            if (await f.exists()) await f.delete();
+          }
+          final tmpRestaurar = File('$destino.restaurando');
+          if (await tmpRestaurar.exists()) await tmpRestaurar.delete();
+          await rollback.copy(tmpRestaurar.path);
+          await tmpRestaurar.rename(destino);
           await LocalDb.instance.db;
+          restaurada = true;
         }
-        throw 'el respaldo no se pudo abrir; se restauró la base anterior';
+        throw restaurada
+            ? 'el respaldo no se pudo abrir; se restauró la base anterior'
+            : 'el respaldo no se pudo abrir y no había copia '
+                'de recuperación que restaurar';
       }
       // Yunque B (YB-TRA-10): la base importada trae el
       // espejo del candado TAL COMO estaba al hacerse la
