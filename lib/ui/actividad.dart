@@ -3156,9 +3156,12 @@ class _ActividadScreenState extends State<ActividadScreen>
       case 'rango':
         return 'Rango';
       default:
-        // F2F-07 (103-20): «500» a secas no dice qué es:
-        // son las últimas 500 acciones.
-        return 'Últ. 500';
+        // 1.50 (B4d-04): en la fila embebida de 60 dp el
+        // periodo corto va a secas («500»): el ámbito lo
+        // dice el aviso de alcance bajo el buscador
+        // (B4d-03). Sustituye al «Últ. 500» de F2F-07 en
+        // esta variante corta.
+        return '500';
     }
   }
 
@@ -3194,16 +3197,22 @@ class _ActividadScreenState extends State<ActividadScreen>
             ? 'Buscar en las últimas 500 acciones…'
             : 'Buscar por cliente, suplemento…',
         prefixIcon: const Icon(Icons.search_rounded),
-        suffixIcon: _busqueda.isNotEmpty
-            ? IconButton(
-                icon: const Icon(Icons.clear_rounded),
-                onPressed: () {
-                  _busquedaDebounce?.cancel();
-                  _busquedaCtrl.clear();
-                  setState(() => _busqueda = '');
-                },
-              )
-            : null,
+        // 1.50 (B4d-04): la × depende del CONTROLADOR, no
+        // de _busqueda (que llega tras el debounce de
+        // 180 ms): aparece en la primera tecla.
+        suffixIcon: ValueListenableBuilder<TextEditingValue>(
+          valueListenable: _busquedaCtrl,
+          builder: (context, valor, _) => valor.text.isNotEmpty
+              ? IconButton(
+                  icon: const Icon(Icons.clear_rounded),
+                  onPressed: () {
+                    _busquedaDebounce?.cancel();
+                    _busquedaCtrl.clear();
+                    setState(() => _busqueda = '');
+                  },
+                )
+              : const SizedBox.shrink(),
+        ),
         border: OutlineInputBorder(
           borderRadius: BorderRadius.circular(AppRadio.md),
         ),
@@ -3292,9 +3301,24 @@ class _ActividadScreenState extends State<ActividadScreen>
   /// ACT-IMPL-1: botón del periodo con el nombre de la
   /// ventana; un toque abre la hoja de Periodo.
   Widget _botonPeriodo({bool corto = false}) {
+    // 1.50 (B4d-04): la variante corta va SIN icono (la fila
+    // embebida de 60 dp no da para icono + texto + filtros).
+    if (corto) {
+      return OutlinedButton(
+        style: OutlinedButton.styleFrom(
+          padding: const EdgeInsets.symmetric(
+              horizontal: AppEspacio.md, vertical: AppEspacio.sm),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(AppRadio.lg),
+          ),
+        ),
+        onPressed: _abrirHojaPeriodo,
+        child: Text(_etiquetaVentanaCorta, style: AppTexto.metadato),
+      );
+    }
     return OutlinedButton.icon(
       icon: const Icon(Icons.expand_more_rounded, size: 18),
-      label: Text(corto ? _etiquetaVentanaCorta : _etiquetaVentana,
+      label: Text(_etiquetaVentana,
           style: AppTexto.metadato),
       style: OutlinedButton.styleFrom(
         padding: const EdgeInsets.symmetric(
