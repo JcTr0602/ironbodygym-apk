@@ -84,6 +84,12 @@ Future<bool> ventaRapidaSuplemento(
   if (!context.mounted) return false;
   final res = await showDialog<bool>(
     context: context,
+    // 1.50 A8d-20: la barrera no cierra el diálogo — cerrar
+    // a mitad de un guardado se leía como «no vendí» y
+    // provocaba reventa. Cancelar sigue vivo antes de
+    // confirmar (y el PopScope del diálogo bloquea Atrás
+    // mientras _guardando).
+    barrierDismissible: false,
     // 1.23 AT-15: la tasa que los llamadores ya pasaban se
     // perdía aquí y la venta rápida en USD viajaba sin ella
     // (el servidor la exige para valorar la venta).
@@ -506,7 +512,10 @@ class _DialogoVentaRapidaState extends State<_DialogoVentaRapida> {
 
   @override
   Widget build(BuildContext context) {
-    return DialogoApp(
+    // 1.50 A8d-20: mientras se registra, Atrás no cierra.
+    return PopScope(
+      canPop: !_guardando,
+      child: DialogoApp(
       titulo: 'Vender ${widget.sup['nombre'] ?? 'suplemento'}',
       iconoTitulo: Icons.flash_on_rounded,
       contenido: Column(
@@ -703,6 +712,7 @@ class _DialogoVentaRapidaState extends State<_DialogoVentaRapida> {
           onPressed: _puedeConfirmar ? _confirmar : null,
         ),
       ],
+    ),
     );
   }
 
