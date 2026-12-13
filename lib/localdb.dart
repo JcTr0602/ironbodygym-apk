@@ -210,6 +210,17 @@ typedef BarridoFts = ({
   Map<int, Map<String, dynamic>> datos,
 });
 
+/// 1.50 (A2-19·C): una reversión de un efecto de DINERO de
+/// una op muerta falló. La cancelación de la op se aborta
+/// (no se confirma como revertido lo que no se revirtió).
+class ReversionDineroFallida implements Exception {
+  final String tipo;
+  final Object causa;
+  const ReversionDineroFallida(this.tipo, this.causa);
+  @override
+  String toString() => 'ReversionDineroFallida($tipo): $causa';
+}
+
 class LocalDb {
   LocalDb._();
   static final LocalDb instance = LocalDb._();
@@ -15213,7 +15224,7 @@ class LocalDb {
   /// memoria; el resto de desenlaces devuelve false. Nunca
   /// lanza: cualquier fallo deja el espejo como está.
   Future<bool> revertirVencimientoOptimistaDeOp(Map<String, dynamic> op,
-      {DatabaseExecutor? txn}) async {
+      {DatabaseExecutor? txn, bool propagarFalloDinero = false}) async {
     try {
       final p = payloadMapaDeOp(op);
       if (p == null) return false;
@@ -15274,7 +15285,11 @@ class LocalDb {
       // limpieza es condicional al uuid exacto (regla §0.2-6).
       await limpiarProcedenciaPagoEn(ex, cid, miUuid);
       return false;
-    } catch (_) {
+    } catch (e) {
+      // 1.50 (A2-19·C): en la vía de cancelación de una op
+      // de dinero, el fallo de la reversión PROPAGA (la op
+      // no se cancela); en las demás vías se conserva la red.
+      if (propagarFalloDinero) rethrow;
       return false;
     }
   }
@@ -15648,25 +15663,34 @@ class LocalDb {
   // cada bloque conserva su condición, su red (try) y su orden
   // de ejecución dentro del embudo, sin cambios.
   Future<void> _efectoAnularPago(DatabaseExecutor ex,
-      Map<String, dynamic> payload, String uuid) async {
+      Map<String, dynamic> payload, String uuid,
+      {bool propagar = false}) async {
     try {
       final pid = (payload['pago_id'] as num?)?.toInt();
       if (pid != null && pid > 0) {
         await _desmarcarPagoAnuladoSiSinViva(ex, pid,
             excluirOpUuid: uuid);
       }
-    } catch (_) {}
+    } catch (e) {
+      // A2-19·C: reversión de dinero — el fallo no se traga.
+      if (propagar) throw ReversionDineroFallida('anular_pago', e);
+    }
   }
 
   Future<void> _efectoAnularEntrega(
-      DatabaseExecutor ex, Map<String, dynamic> payload) async {
+      DatabaseExecutor ex, Map<String, dynamic> payload,
+      {bool propagar = false}) async {
     try {
       final entregaUuid = '${payload['entrega_op_uuid'] ?? ''}';
       if (entregaUuid.isNotEmpty) {
         await restaurarEntregaEfectivoDesdeEspejo(entregaUuid,
             txn: ex);
       }
-    } catch (_) {}
+    } catch (e) {
+      if (propagar) {
+        throw ReversionDineroFallida('anular_entrega_efectivo', e);
+      }
+    }
   }
 
   Future<void> _efectoEliminarSuplemento(DatabaseExecutor ex) async {
@@ -15724,8 +15748,21 @@ class LocalDb {
     final uuid = '${op['op_uuid'] ?? ''}';
     final tipo = '${op['tipo'] ?? ''}';
     final payload = payloadMapaDeOp(op);
+    // 1.50 (A2-19·C): los efectos de DINERO no se tragan:
+    // si su reversión falla, resolver PROPAGA
+    // (ReversionDineroFallida) y quien cancela la op
+    // (cancelOp) aborta sin borrarla, con registro
+    // persistente y reintento — antes ~10 bloques con
+    // catch (_) {} confirmaban como revertido un efecto
+    // que nunca se revirtió y la op desaparecía sin rastro.
+    final esDinero = _tiposReversionDinero.contains(tipo);
     if (tipo == 'pago_mensual') {
-      await revertirVencimientoOptimistaDeOp(op, txn: ex);
+      try {
+        await revertirVencimientoOptimistaDeOp(op,
+            txn: ex, propagarFalloDinero: true);
+      } catch (e) {
+        throw ReversionDineroFallida(tipo, e);
+      }
     }
     if (tipo == 'regalar_mes_cumpleanos') {
       // F1B-07: la muerte del regalo revierte también su candado
@@ -15736,16 +15773,18 @@ class LocalDb {
       } catch (_) {}
     }
     if (tipo == 'anular_pago' && payload != null) {
-      await _efectoAnularPago(ex, payload, uuid);
+      await _efectoAnularPago(ex, payload, uuid, propagar: esDinero);
     }
     if (tipo == 'liquidar_entrega_efectivo') {
       try {
         await ex
             .delete('entregas_efectivo', where: 'op_uuid=?', whereArgs: [uuid]);
-      } catch (_) {}
+      } catch (e) {
+        if (esDinero) throw ReversionDineroFallida(tipo, e);
+      }
     }
     if (tipo == 'anular_entrega_efectivo' && payload != null) {
-      await _efectoAnularEntrega(ex, payload);
+      await _efectoAnularEntrega(ex, payload, propagar: esDinero);
     }
     if (tipo == 'inscripcion_venta_suplemento') {
       await _limpiarOptimistaEn(ex, 'ventas_suplementos', uuid);
@@ -15755,7 +15794,9 @@ class LocalDb {
     if (tipo == 'reponer_lote' && payload != null) {
       try {
         await revertirOptimismoReponerLote(payload, opUuid: uuid, txn: ex);
-      } catch (_) {}
+      } catch (e) {
+        if (esDinero) throw ReversionDineroFallida(tipo, e);
+      }
     }
     if (tipo == 'eliminar_suplemento') {
       await _efectoEliminarSuplemento(ex);
@@ -15789,8 +15830,44 @@ class LocalDb {
   /// Antes era un DELETE desnudo y cada efecto quedaba pegado
   /// para siempre (vencimiento falso, pago anulado en falso,
   /// entrega descontando, fila optimista fantasma...).
+  /// Tipos cuya reversión es de DINERO (A2-19·C): su fallo
+  /// aborta la cancelación de la op.
+  static const _tiposReversionDinero = {
+    'pago_mensual',
+    'anular_pago',
+    'liquidar_entrega_efectivo',
+    'anular_entrega_efectivo',
+    'reponer_lote',
+  };
+
   Future<bool> cancelOp(String opUuid) async {
     final d = await db;
+    try {
+      return await _cancelOpEnTransaccion(d, opUuid);
+    } on ReversionDineroFallida catch (e) {
+      // A2-19·C: la op NO se cancela (la transacción ya
+      // revirtió): queda escalada a revisión del dueño, con
+      // registro persistente del fallo, y se reintentará
+      // cuando el dueño la descarte de nuevo o la revise.
+      try {
+        await setMeta(
+            'error_reversion_op_muerta',
+            jsonEncode({
+              'en': isoHabana(ahoraHabana()),
+              'op_uuid': opUuid,
+              'tipo': e.tipo,
+              'detalle': '${e.causa}',
+            }));
+        await d.update('ops_queue', {'estado': 'necesita_revision'},
+            where: 'op_uuid=?', whereArgs: [opUuid]);
+      } catch (_) {}
+      debugPrint('LocalDb A2-19·C: cancelación abortada por '
+          'fallo de reversión de dinero: $e');
+      return false;
+    }
+  }
+
+  Future<bool> _cancelOpEnTransaccion(Database d, String opUuid) async {
     return d.transaction((txn) async {
       final rows = await txn.query('ops_queue',
           where: 'op_uuid=?', whereArgs: [opUuid], limit: 1);
