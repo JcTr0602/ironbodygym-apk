@@ -3859,7 +3859,23 @@ class SyncEngine {
   /// El cierre DELIBERADO conserva su purga (signOut).
   /// La firma pública no cambia: los llamadores siguen sin
   /// esperar nada.
+  /// 1.50 (A1-16·a): coalescencia de la salida por sesión
+  /// vencida — la doble detección (p. ej. _doPush relanza y
+  /// run() captura) disparaba la cadena DOS veces: doble
+  /// aviso y doble limpieza para un solo vencimiento.
+  bool _sesionVencidaEnCurso = false;
+
   Future<void> _sesionVencidaEncadenada() async {
+    if (_sesionVencidaEnCurso) return;
+    _sesionVencidaEnCurso = true;
+    try {
+      await _encadenarSalidaSesionVencida();
+    } finally {
+      _sesionVencidaEnCurso = false;
+    }
+  }
+
+  Future<void> _encadenarSalidaSesionVencida() async {
     try {
       await _auth.retirarSesionLocal();
     } catch (_) {
@@ -3879,7 +3895,15 @@ class SyncEngine {
     try {
       await _db.vaciarRefrescosSinEscrituraPendientes();
     } catch (_) {}
-    onSessionExpired?.call();
+    // 1.50 (A1-16·a): el callback de la UI va protegido
+    // como todos los demás pasos de la cadena — si lanza,
+    // no puede tumbar la salida ni dejar la cadena a
+    // medias con una excepción sin atrapar.
+    try {
+      onSessionExpired?.call();
+    } catch (e) {
+      AppLog.error('sync', 'sesion_vencida_callback_fallo', d: '$e');
+    }
   }
 
   /// v1.4.0: emite progreso de forma segura: un fallo en el callback

@@ -61,6 +61,19 @@ void main() {
     });
   });
 
+  group('A1-16·a · la salida por sesión vencida se coalesce y el '
+      'callback va protegido', () {
+    test('hay guarda _sesionVencidaEnCurso y el callback '
+        'onSessionExpired va en try/catch con AppLog', () {
+      expect(sync, contains('bool _sesionVencidaEnCurso = false;'));
+      expect(sync, contains('if (_sesionVencidaEnCurso) return;'));
+      final i = sync.indexOf('onSessionExpired?.call();');
+      final antes = sync.substring(i - 300, i);
+      expect(antes, contains('try {'));
+      expect(sync, contains("'sesion_vencida_callback_fallo'"));
+    });
+  });
+
   group('A1-13·d · la hora de la foto del Centro solo avanza con '
       'la foto completa', () {
     test('_horaFoto se asigna bajo la guarda fallidas == 0', () {
