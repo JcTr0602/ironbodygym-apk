@@ -268,24 +268,23 @@ class _CentroSyncScreenState extends State<CentroSyncScreen> {
         const Text('Necesita atención', style: AppTexto.subtitulo),
         const SizedBox(height: 8),
         if (_lecturasFallidas > 0)
+          // 1.50 (A1-08·d): la advertencia completa vive
+          // UNA sola vez, arriba (antes de los botones);
+          // aquí queda solo su acción — el único
+          // «Reintentar» de lecturas parciales de la
+          // pantalla (antes la tarjeta se repetía entera
+          // en las dos secciones, con dos botones).
           Tarjeta(
             padding: const EdgeInsets.all(AppEspacio.md),
-            colorBorde: AppColores.error,
             child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Icon(Icons.error_outline_rounded,
                     color: AppColores.errorTexto(context)),
                 const SizedBox(width: 8),
-                Expanded(
+                const Expanded(
                   child: Text(
-                    'Fuente: el diario de sincronización de '
-                    'este teléfono no se pudo leer completo '
-                    '($_lecturasFallidas '
-                    '${_lecturasFallidas == 1 ? 'lectura falló' : 'lecturas fallaron'}). '
-                    'Se conserva la última foto buena'
-                    '${_horaFoto == null ? '' : ' de las '
-                        '${p2(_horaFoto!.hour)}:${p2(_horaFoto!.minute)}'}.',
+                    'Lecturas parciales en el diario de '
+                    'sincronización (detalle arriba).',
                     style: AppTexto.cuerpo,
                   ),
                 ),
@@ -344,14 +343,12 @@ class _CentroSyncScreenState extends State<CentroSyncScreen> {
             child: Text(
               'No se pudo leer el diario completo: lo que '
               'falta puede existir. Las cifras de abajo '
-              'son parciales.',
+              'son parciales.'
+              '${_horaFoto == null ? '' : ' Se conserva la '
+                  'última foto buena de las '
+                  '${p2(_horaFoto!.hour)}:${p2(_horaFoto!.minute)}.'}',
               style: AppTexto.cuerpo,
             ),
-          ),
-          TextButton(
-            onPressed: _cargar,
-            style: TextButton.styleFrom(minimumSize: const Size(0, 48)),
-            child: const Text('Reintentar'),
           ),
         ],
       ),
