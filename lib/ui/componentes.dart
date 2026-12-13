@@ -160,6 +160,12 @@ class _BotonPrimarioState extends State<BotonPrimario>
         ? (cargando ? null : _lanzar)
         : widget.onPressed;
     final activo = onPressed != null && !cargando;
+    // 1.50 (B5b-04): CARGANDO no es deshabilitado — el
+    // botón con acción conserva el degradado y la sombra
+    // mientras carga (el gris del tema es solo para el
+    // botón SIN acción). Antes cargando caía al gris y el
+    // botón «se apagaba» a mitad de su propia acción.
+    final conMarca = widget.accion != null || widget.onPressed != null;
     final radio = BorderRadius.circular(AppRadio.md);
     // Gradiente naranja + sombra cuando está activo; gris del tema
     // (sin gradiente) cuando está deshabilitado o cargando.
@@ -169,8 +175,8 @@ class _BotonPrimarioState extends State<BotonPrimario>
     final boton = DecoratedBox(
       decoration: BoxDecoration(
         borderRadius: radio,
-        gradient: activo ? AppColores.gradienteNaranja : null,
-        boxShadow: activo
+        gradient: conMarca ? AppColores.gradienteNaranja : null,
+        boxShadow: conMarca
             ? [
                 BoxShadow(
                   color: AppColores.naranja.withValues(alpha: 0.35),
@@ -183,7 +189,7 @@ class _BotonPrimarioState extends State<BotonPrimario>
       child: ElevatedButton(
         onPressed: cargando ? null : onPressed,
         style: ElevatedButton.styleFrom(
-          backgroundColor: activo ? Colors.transparent : null,
+          backgroundColor: conMarca ? Colors.transparent : null,
           // 1.48 (F2S-09): el frente sobre la marca se
           // fija en la primitiva (sobreMarca, D-01) — no
           // se hereda del tema.
@@ -199,7 +205,10 @@ class _BotonPrimarioState extends State<BotonPrimario>
             texto: texto,
             icono: icono,
             cargando: cargando,
-            textoCargando: widget.textoCargando),
+            textoCargando: widget.textoCargando,
+            // 1.50 (B5b-04): sobre el degradado, el spinner
+            // va en el frente de la marca.
+            colorCarga: AppColores.sobreMarca),
       ),
     );
     if (!expandido) return boton;
@@ -212,6 +221,13 @@ class _ContenidoBoton extends StatelessWidget {
   final IconData? icono;
   final bool cargando;
 
+  /// 1.50 (B5b-04): el color del spinner de carga — el
+  /// del FRENTE de su botón (sobreMarca en el primario,
+  /// texto en el secundario, error en el de peligro);
+  /// antes era siempre el naranja gráfico, también
+  /// dentro de botones que no son naranjas.
+  final Color? colorCarga;
+
   /// 1.48 (F2S-09): el rótulo DURANTE la carga. Si el
   /// llamador no lo da, la carga CONSERVA el verbo del
   /// botón — antes todo botón cargando decía
@@ -222,7 +238,8 @@ class _ContenidoBoton extends StatelessWidget {
       {required this.texto,
       this.icono,
       this.cargando = false,
-      this.textoCargando});
+      this.textoCargando,
+      this.colorCarga});
 
   @override
   Widget build(BuildContext context) {
@@ -231,13 +248,15 @@ class _ContenidoBoton extends StatelessWidget {
       mainAxisAlignment: MainAxisAlignment.center,
       children: [
         if (cargando) ...[
-          const SizedBox(
+          SizedBox(
               width: 18,
               height: 18,
-              // 1.36 H-B1 (136-424): el spinner del botón va
-              // en el color de marca, no el primary del tema.
+              // 1.50 (B5b-04): el spinner va en el color
+              // del frente de SU botón (colorCarga); sin
+              // él, el naranja de marca de la casa.
               child: CircularProgressIndicator(
-                  strokeWidth: 2.2, color: AppColores.naranja)),
+                  strokeWidth: 2.2,
+                  color: colorCarga ?? AppColores.naranja)),
           const SizedBox(width: AppEspacio.sm),
         ] else if (icono != null) ...[
           Icon(icono, size: 20),
@@ -634,7 +653,10 @@ class _BotonSecundarioState extends State<BotonSecundario>
           texto: widget.texto,
           icono: widget.icono,
           cargando: cargando,
-          textoCargando: widget.textoCargando),
+          textoCargando: widget.textoCargando,
+          // 1.50 (B5b-04): el spinner, en el frente del
+          // secundario (su texto), no en naranja.
+          colorCarga: AppColores.texto(context)),
     );
     if (!widget.expandido) return boton;
     return SizedBox(width: double.infinity, child: boton);
@@ -668,7 +690,10 @@ class BotonCobroRapidoFila extends StatelessWidget {
         height: 48,
         decoration: BoxDecoration(
           gradient: activo ? AppColores.gradienteNaranja : null,
-          color: activo ? null : AppColores.superficieHundida(context),
+          // 1.50 (B5b-04): deshabilitado, el par de la
+          // casa (antes superficieHundida, una tercera
+          // receta de «no activo»).
+          color: activo ? null : AppColores.deshabilitadoFondoDe(context),
           shape: BoxShape.circle,
           // 1.29 D-18: valor exacto de la sombra del botón
           // primario, escrito en el sitio.
@@ -690,7 +715,7 @@ class BotonCobroRapidoFila extends StatelessWidget {
               // sobreMarca (6,32:1); el blanco daba 2,75:1.
               color: activo
                   ? AppColores.sobreMarca
-                  : AppColores.textoSecundario(context),
+                  : AppColores.deshabilitadoTextoDe(context),
               size: 22),
         ),
       ),
@@ -763,7 +788,10 @@ class _BotonPeligroState extends State<BotonPeligro>
           texto: widget.texto,
           icono: widget.icono,
           cargando: cargando,
-          textoCargando: widget.textoCargando),
+          textoCargando: widget.textoCargando,
+          // 1.50 (B5b-04): el spinner, en el frente del
+          // botón de peligro (su error), no en naranja.
+          colorCarga: AppColores.error),
     );
     if (!widget.expandido) return boton;
     return SizedBox(width: double.infinity, child: boton);
@@ -5308,28 +5336,13 @@ class FilaAccionesVenta extends StatelessWidget {
                     Brightness.light
                 ? AppColores.sobreMarca
                 : Colors.white;
-    // Deshabilitado, el degradado se DESATURA (alpha
-    // bajo): a pleno color parecía activo (136-723).
-    // 1.48 (F2S-09): la atenuación vale para CUALQUIER
-    // degradado — el lineal se reconstruye por colores y
-    // el no lineal se atenúa con Opacity al pintar.
-    final degradadoVisible = a.degradado == null
-        ? null
-        : a.habilitado
-            ? a.degradado
-            : a.degradado is LinearGradient
-                ? LinearGradient(
-                    colors: [
-                      for (final col
-                          in (a.degradado as LinearGradient).colors)
-                        col.withValues(alpha: 0.35),
-                    ],
-                    begin: (a.degradado as LinearGradient).begin,
-                    end: (a.degradado as LinearGradient).end,
-                  )
-                : a.degradado;
-    final atenuarOpacidad =
-        !a.habilitado && a.degradado != null && a.degradado is! LinearGradient;
+    // 1.50 (B5b-04): deshabilitado, la receta es la de
+    // TODA la familia — el par deshabilitadoFondo/Texto
+    // en plano. Fuera las dos atenuaciones anteriores
+    // (reconstruir el lineal con alfa 0,35 y Opacity
+    // para el no lineal): tres recetas de «no activo»
+    // para el mismo gesto.
+    final degradadoVisible = a.habilitado ? a.degradado : null;
     final estiloBoton = FilledButton.styleFrom(
       backgroundColor: a.degradado != null
           ? Colors.transparent
@@ -5338,11 +5351,12 @@ class FilaAccionesVenta extends StatelessWidget {
                   .colorScheme
                   .surfaceContainerHighest
               : a.color,
-      disabledBackgroundColor:
-          a.degradado != null ? Colors.transparent : null,
+      disabledBackgroundColor: a.degradado != null
+          ? Colors.transparent
+          : null,
       foregroundColor: colorTextoBoton,
       disabledForegroundColor:
-          colorTextoBoton.withValues(alpha: 0.6),
+          AppColores.deshabilitadoTextoDe(context),
       side: a.neutro
           ? BorderSide(color: AppColores.borde(context))
           : null,
@@ -5385,7 +5399,7 @@ class FilaAccionesVenta extends StatelessWidget {
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (degradadoVisible != null)
+        if (a.degradado != null)
           ClipRRect(
             // Corrección ronda 3 (Neon, gestion-tipo-sis):
             // el radio de píldora de la casa es el token
@@ -5393,13 +5407,17 @@ class FilaAccionesVenta extends StatelessWidget {
             // recorte se deformaba en cuanto el botón
             // superaba 60 dp de alto (etiqueta + subtexto).
             borderRadius: BorderRadius.circular(AppRadio.circular),
-            child: Opacity(
-              opacity: atenuarOpacidad ? 0.35 : 1,
-              child: Container(
-                decoration:
-                    BoxDecoration(gradient: degradadoVisible),
-                child: boton,
+            // 1.50 (B5b-04): habilitada, el degradado;
+            // deshabilitada, el fondo del par en plano
+            // (sin Opacity ni atenuaciones propias).
+            child: Container(
+              decoration: BoxDecoration(
+                gradient: degradadoVisible,
+                color: a.habilitado
+                    ? null
+                    : AppColores.deshabilitadoFondoDe(context),
               ),
+              child: boton,
             ),
           )
         else

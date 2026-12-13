@@ -481,6 +481,13 @@ class AppColores {
   static const deshabilitadoTextoClaro = Color(0xFF757575);
   static const deshabilitadoTextoOscuro = Color(0xFF9E9E9E);
 
+  /// 1.50 (B5b-04): el fondo deshabilitado resuelto por
+  /// brillo — la otra mitad del par, con su resolver.
+  static Color deshabilitadoFondoDe(BuildContext context) =>
+      Theme.of(context).brightness == Brightness.dark
+          ? deshabilitadoFondoOscuro
+          : deshabilitadoFondoClaro;
+
   /// 1.50 (B5b-01): el texto deshabilitado resuelto por
   /// brillo — el par de arriba no tenía resolver y cada
   /// primitiva que lo necesitaba lo heredaba del tema.
