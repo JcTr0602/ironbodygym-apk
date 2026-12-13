@@ -5549,7 +5549,16 @@ class _FichaScreenState extends State<FichaScreen> {
                           padding: const EdgeInsets.only(
                               bottom: AppEspacio.sm),
                           child: Center(
-                            child: Container(
+                            // 1.50 (B2a-05): el banner de
+                            // cumpleaños es TOCABLE — lleva al
+                            // mismo _regalarMes() del Panel del
+                            // dueño (que ya distingue regalo
+                            // aplicado → WhatsApp).
+                            child: InkWell(
+                              onTap: _regalarMes,
+                              borderRadius: BorderRadius.circular(
+                                  AppRadio.circular),
+                              child: Container(
                               padding:
                                   const EdgeInsets.symmetric(
                                       horizontal: AppEspacio.md,
@@ -5575,6 +5584,7 @@ class _FichaScreenState extends State<FichaScreen> {
                                               .textoNaranja(context), fontWeight: FontWeight.w700)),
                                 ],
                               ),
+                            ),
                             ),
                           ),
                         ),
