@@ -279,6 +279,18 @@ ReservaVista _vistaReserva(
 /// historial (terminales) reciente primero, tope 30.
 /// Argón P3#4: si no es dueño, se filtran las reservas de clientes
 /// protegidos (la bandeja no debe revelar ni su existencia).
+/// 1.50 A8e-22: doctrina fail-closed de la casa (la misma
+/// de ventaHistorialProtegida y de Servicios): para el
+/// NO-dueño, un cliente AUSENTE del espejo cuenta como
+/// protegido — antes el mapa vacío caía a «no protegido» y
+/// la reserva de un protegido se veía en la bandeja.
+bool _protegidaParaNoDueno(Map<String, dynamic>? cli,
+    {required bool esDueno}) {
+  if (esDueno) return false;
+  if (cli == null) return true;
+  return esVistaProtegida(cli, esDueno: esDueno);
+}
+
 BandejaReservas construirBandeja(
   List<Map<String, dynamic>> reservas,
   List<Map<String, dynamic>> clientes,
@@ -292,8 +304,8 @@ BandejaReservas construirBandeja(
       ? reservas
       : [
           for (final r in reservas)
-            if (!esVistaProtegida(
-                clientePorId[_entero(r['cliente_id'])] ?? {},
+            if (!_protegidaParaNoDueno(
+                clientePorId[_entero(r['cliente_id'])],
                 esDueno: esDueno))
               r,
         ];
@@ -374,8 +386,8 @@ int contarSolicitadasVisibles(
       if (expira != null && expira.isBefore(ahora)) return false;
     }
     if (esDueno) return true;
-    return !esVistaProtegida(
-        clientePorId[_entero(r['cliente_id'])] ?? {},
+    return !_protegidaParaNoDueno(
+        clientePorId[_entero(r['cliente_id'])],
         esDueno: esDueno);
   }).length;
 }
@@ -595,8 +607,8 @@ ReservaVista? reservaVivaDeCliente({
   final clientePorId = {
     for (final c in clientes) _entero(c['id']): c,
   };
-  if (!esDueno &&
-      esVistaProtegida(clientePorId[clienteId] ?? {}, esDueno: esDueno)) {
+  if (_protegidaParaNoDueno(clientePorId[clienteId],
+      esDueno: esDueno)) {
     return null;
   }
   final suplPorId = {
@@ -888,10 +900,11 @@ class _ReservasScreenState extends State<ReservasScreen> {
       // recién hecha. Sin bajada → rama 'local', con la hora
       // de la última bajada de verdad intacta.
       if (!lanzo && r != null && r.corrio && !r.error) {
+        final fueParcial = r.parcial;
         setState(() {
           _ultimaSync = ahoraHabana();
           // P-GES-56: la frescura nombra el desenlace.
-          _bajadaTipo = r.parcial ? 'parcial' : 'completa';
+          _bajadaTipo = fueParcial ? 'parcial' : 'completa';
         });
       } else {
         // P-GES-56: sin bajada, la frescura lo dice — la
