@@ -21,6 +21,12 @@ import 'imagen_anuncio.dart';
 import 'markdown_anuncios.dart';
 import 'publicador_cache.dart';
 
+/// 1.50 (A10-14·l): timeout del cálculo de alcance —
+/// largo y configurable (20–30 s): la estimación no es
+/// crítica, pero tampoco puede colgar el editor para
+/// siempre.
+const Duration kTimeoutAlcanceAnuncio = Duration(seconds: 25);
+
 /// Corrección A2-D3 (auditorías 1.28): parseo tolerante
 /// de la ventana de un anuncio. El modelo ya entra
 /// saneado por parseAnunciosAdmin, pero un AnuncioAdmin
@@ -371,12 +377,18 @@ class _PanelAnunciosScreenState extends State<PanelAnunciosScreen> {
   /// rompe nada.
   Future<AlcanceAnuncio?> _estimarAlcanceReal(DatosAnuncio d) async {
     try {
-      // SIN .timeout a propósito: una estimación colgada
-      // simplemente no se muestra (la guarda de
-      // generación del editor descarta lo viejo) y un
-      // Timer de timeout quedaba pendiente en los tests
-      // de zona fake-async que abren el editor sin la
-      // costura del estimador (gestion128/correccion_a4).
+      // 1.50 (A10-14·l): timeout LARGO y configurable
+      // (kTimeoutAlcanceAnuncio, 25 s). Antes no había
+      // ninguno a propósito (un Timer de timeout quedaba
+      // pendiente en tests fake-async sin la costura del
+      // estimador) y el resquicio real era peor: si la RPC
+      // nunca volvía, _calculandoAlcance quedaba en true
+      // para siempre en producción. El timeout vive SOLO
+      // en este estimador real — los tests con estimador
+      // inyectado no lo crean — y al vencer NO se traga
+      // como «sin alcance»: sube como TimeoutException
+      // para que el editor conserve el alcance previo y
+      // ofrezca reintentar (ver _actualizarAlcance).
       final res = await Supabase.instance.client.rpc(
         'admin_anuncio_alcance',
         params: {
@@ -387,8 +399,10 @@ class _PanelAnunciosScreenState extends State<PanelAnunciosScreen> {
               ? null
               : d.audienciaVersion,
         },
-      );
+      ).timeout(kTimeoutAlcanceAnuncio);
       return parseAlcanceAnuncio(res);
+    } on TimeoutException {
+      rethrow;
     } catch (_) {
       return null;
     }
@@ -1492,6 +1506,9 @@ class _DialogoEditorAnuncioState extends State<_DialogoEditorAnuncio> {
   // ANUNCIOS P-04: el alcance estimado vigente (null =
   // sin dato que mostrar) y su guarda de generación.
   AlcanceAnuncio? _alcance;
+  // A10-14·l: el último cálculo VENCIÓ (timeout): el
+  // alcance previo se conserva y se ofrece reintentar.
+  bool _alcanceSinActualizar = false;
   // F2E-23: mientras recalcula, el número anterior se
   // marca obsoleto en vez de lucir vigente.
   bool _calculandoAlcance = false;
@@ -1686,6 +1703,17 @@ class _DialogoEditorAnuncioState extends State<_DialogoEditorAnuncio> {
       if (mounted && gen == _genAlcance) {
         setState(() {
           _alcance = alcance;
+          _alcanceSinActualizar = false;
+          _calculandoAlcance = false;
+        });
+      }
+    } on TimeoutException {
+      // A10-14·l: al vencer el timeout se CONSERVA el
+      // alcance previo (nunca se pone a cero ni se borra)
+      // y se ofrece un reintento discreto.
+      if (mounted && gen == _genAlcance) {
+        setState(() {
+          _alcanceSinActualizar = true;
           _calculandoAlcance = false;
         });
       }
@@ -2225,6 +2253,27 @@ class _DialogoEditorAnuncioState extends State<_DialogoEditorAnuncio> {
               const Text(
                 'Calculando el alcance…',
                 style: AppTexto.secundario,
+              ),
+            ],
+            // A10-14·l: reintento discreto tras el timeout,
+            // con el alcance previo conservado debajo.
+            if (_alcanceSinActualizar && !_calculandoAlcance) ...[
+              const SizedBox(height: 4),
+              Row(
+                children: [
+                  const Expanded(
+                    child: Text(
+                      'No se pudo actualizar el alcance '
+                      '(se conserva el anterior).',
+                      style: AppTexto.secundario,
+                    ),
+                  ),
+                  TextButton(
+                    onPressed: () =>
+                        unawaited(_actualizarAlcance()),
+                    child: const Text('Reintentar'),
+                  ),
+                ],
               ),
             ],
             if (_alcance != null && !_calculandoAlcance) ...[
