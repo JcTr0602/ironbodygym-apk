@@ -575,7 +575,30 @@ class _NominaScreenState extends State<NominaScreen> {
   /// Entradas: el botón «Compartir su foto» de su tarjeta
   /// en esta pantalla y los «Solo <nombre>» de la vista
   /// conjunta. Sin [solo], la conjunta de siempre.
+  // 1.50 (A9e-19): guarda de preparación de la foto de
+  // cierre — sin ella, un doble toque apilaba dos diálogos
+  // y un fallo a mitad de la preparación escapaba sin red.
+  bool _preparandoFotoCierre = false;
+
   Future<void> _mostrarFotoCierre({String? solo}) async {
+    if (_preparandoFotoCierre) return;
+    _preparandoFotoCierre = true;
+    try {
+      await _mostrarFotoCierreInterno(solo: solo);
+    } catch (e) {
+      AppLog.error('nomina', 'foto_cierre_fallo', d: '$e');
+      if (mounted) {
+        mostrarSnack(context,
+            'No se pudo preparar la foto del cierre: '
+            'inténtalo de nuevo.',
+            significado: SignificadoChip.error);
+      }
+    } finally {
+      _preparandoFotoCierre = false;
+    }
+  }
+
+  Future<void> _mostrarFotoCierreInterno({String? solo}) async {
     final base = _clientesPagados * _tarifa;
     final porEnt = <String, FilaCierreNomina>{};
     // Yunque R5-M8-1/M8-6 + UI136-13: el mes de la foto es
