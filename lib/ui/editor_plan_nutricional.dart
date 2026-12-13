@@ -417,6 +417,28 @@ class _EditorPlanNutricionalState
       return null;
     }
   }
+
+  /// A10-28·k (SOL): el aviso del PRIMER macro inválido,
+  /// con su campo nombrado (parsearMacro ya lo trae en su
+  /// FormatException) — o null si los cuatro tecleados son
+  /// válidos. Lo usan el guardado y la vista previa: antes
+  /// el guardado daba un error genérico con los 4 campos y
+  /// la previa enseñaba los macros CARGADOS como actuales.
+  String? _errorMacroTecleado() {
+    for (final (ctrl, campo) in [
+      (_ctrlKcal, 'kcal'),
+      (_ctrlProteina, 'proteína'),
+      (_ctrlCarbos, 'carbohidratos'),
+      (_ctrlGrasas, 'grasas'),
+    ]) {
+      try {
+        parsearMacro(ctrl.text, campo);
+      } on FormatException catch (e) {
+        return e.message;
+      }
+    }
+    return null;
+  }
   bool _cargando = true;
   bool _guardando = false;
   // 1.45 · IA-PLAN-145: el modo borrador (solo si
@@ -948,10 +970,13 @@ class _EditorPlanNutricionalState
     // PLAN-MACROS: un campo con texto que no sea un entero
     // válido detiene el guardado con el aviso en llano
     // (campo vacío = sin dato, válido).
+    // A10-28·k: el aviso NOMBRA el campo inválido, no la
+    // lista genérica de los cuatro.
     final macros = _macrosTecleados();
     if (macros == null) {
       mostrarSnack(context,
-          'Revisa los macros: kcal, proteína, carbohidratos y grasas deben ser números enteros (o dejarse vacíos).',
+          '${_errorMacroTecleado() ?? 'Revisa los macros'} '
+          '(o déjalo vacío).',
           significado: SignificadoChip.alerta);
       return;
     }
@@ -1250,6 +1275,19 @@ class _EditorPlanNutricionalState
               icon: const Icon(Icons.visibility_rounded),
               tooltip: 'Vista del cliente',
               onPressed: () async {
+                // A10-28·k (SOL): con un macro inválido la
+                // previa NO se abre enseñando los macros
+                // cargados como si fueran los tecleados: se
+                // nombra el campo y se queda en el editor.
+                final errorMacro = _errorMacroTecleado();
+                if (errorMacro != null) {
+                  if (mounted) {
+                    mostrarSnack(context,
+                        '$errorMacro (o déjalo vacío).',
+                        significado: SignificadoChip.alerta);
+                  }
+                  return;
+                }
                 // P-GES-70: la vista previa caza los huecos
                 // (objetivo vacío, macros que faltan por
                 // nombre) ANTES de enseñarla como si fuera
