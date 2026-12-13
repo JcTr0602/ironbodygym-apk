@@ -1963,7 +1963,13 @@ class _SeccionDiagnosticoScreenState extends State<SeccionDiagnosticoScreen> {
             : m < 1440
                 ? 'hace ${m ~/ 60} h'
                 : 'hace ${m ~/ 1440} d';
-    return '${iso!.substring(0, 16).replaceFirst('T', ' ')} ($hace)';
+    // A10-22·g: guarda de longitud como en las otras dos
+    // funciones de fecha del archivo: «2026-01-01» parsea y
+    // mide 10 — el substring(0, 16) incondicional lanzaba
+    // RangeError y tumbaba todo el Diagnóstico.
+    final corto =
+        iso!.length > 16 ? iso.substring(0, 16) : iso;
+    return '${corto.replaceFirst('T', ' ')} ($hace)';
   }
 
   Future<void> _copiar() async {
