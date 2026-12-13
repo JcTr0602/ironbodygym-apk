@@ -878,6 +878,14 @@ segments: const [
                                         as int?;
                                     if (cid == null ||
                                         cid == 0) {
+                                      // 1.50 (A9f-25): el mismo
+                                      // aviso que «Cobros»
+                                      // (F2G-02) — nada de
+                                      // salida muda al tocar.
+                                      ScaffoldMessenger.of(context)
+                                          .showSnackBar(const SnackBar(
+                                              content: Text(
+                                                  'Esta inscripción no tiene ficha de cliente que abrir.')));
                                       return;
                                     }
                                     Navigator.of(context)
