@@ -852,6 +852,11 @@ class _ActividadScreenState extends State<ActividadScreen>
   // pintaba como «no hay». Con _errorCarga la pantalla
   // distingue error de vacío (EstadoError + Reintentar).
   String? _errorCarga;
+  // A10-14·c: la última carga leyó la cola de ops solo en
+  // parte (alguna op falló al fusionarse o el bloque
+  // entero falló): el feed se muestra, pero se avisa de
+  // que pueden faltar cobros pendientes.
+  bool _colaParcial = false;
   // Mejora Actividad 6: true si el feed del servidor llegó al tope.
   bool _feedRecortado = false;
   // v1.3.3: 6 filtros de categoría (diseño Argón).
@@ -963,6 +968,16 @@ class _ActividadScreenState extends State<ActividadScreen>
           // G08-2: el error se VE — error ≠ vacío.
           _errorCarga = exito ? null : mensajeErrorAmable(fallo!);
         });
+        // A10-14·c: la lectura parcial de la cola se AVISA
+        // sin abortar el feed (antes los cobros pendientes
+        // que no se pudieron fusionar eran invisibles).
+        if (exito && _colaParcial) {
+          mostrarSnack(
+              context,
+              'Algunos cobros pendientes no se pudieron leer '
+              'en este teléfono; la lista puede estar incompleta.',
+              significado: SignificadoChip.alerta);
+        }
       }
     }
   }
@@ -1074,6 +1089,7 @@ class _ActividadScreenState extends State<ActividadScreen>
     // deduplicación contra el feed va por op_uuid y, sin él,
     // por la llave aproximada — nunca se descartan filas DEL
     // FEED, solo copias en cola.
+    _colaParcial = false;
     try {
       final db = await LocalDb.instance.db;
       final opsPend = await db.query('ops_queue',
@@ -1119,118 +1135,137 @@ class _ActividadScreenState extends State<ActividadScreen>
       } catch (_) {
         preciosCola = null;
       }
+      var opsColaFallidas = 0;
       for (final op in opsPend) {
-        final tipo = '${op['tipo'] ?? ''}';
-        final estado = '${op['estado'] ?? ''}';
-        Map<String, dynamic> payload = {};
+        // A10-14·c (SOL): cada op se fusiona AISLADA —
+        // un fallo en una no aborta el bucle ni pierde
+        // las restantes (antes el catch exterior mudo
+        // descartaba todas las posteriores).
         try {
-          payload = jsonDecode(op['payload'] as String) as Map<String, dynamic>;
-        } catch (_) {}
-        final uuidOp = '${op['op_uuid'] ?? ''}';
-        final creadaTs = '${op['creada_ts'] ?? ''}';
-        final cidOp = _clienteIdDePayload(payload);
-        final esVisible = estado != 'rechazada';
-        var cup = 0.0;
-        var usd = 0.0;
-        // La llave solo necesita los montos cuando no hay
-        // cliente_id; el resto de ops visibles los calcula
-        // después, ya descartadas las copias del feed.
-        if (cidOp == null) {
-          cup = preciosCola != null
-              ? await montoCobradoCupOpConPrecios(op, preciosCola)
-              : await montoCobradoCupOp(op);
-          usd = montoCobradoUsdOp(op);
-        }
-        final clave = claveEmparejarActividad(
-          categoria: _categoriaDe(tipo),
-          clienteId: cidOp,
-          diaHecho: fechaNegocioHabana(creadaTs),
-          montoCup: cup,
-          montoUsd: usd,
-        );
-        // P-GES-15: primero la llave fina con consumo uno
-        // a uno (solo 'enviada', como la aproximada de
-        // siempre): una fila del feed consume UNA copia.
-        if (estado == 'enviada') {
-          final claveFina = claveEmparejarActividad(
+          final tipo = '${op['tipo'] ?? ''}';
+          final estado = '${op['estado'] ?? ''}';
+          Map<String, dynamic> payload = {};
+          try {
+            payload = jsonDecode(op['payload'] as String) as Map<String, dynamic>;
+          } catch (_) {}
+          final uuidOp = '${op['op_uuid'] ?? ''}';
+          final creadaTs = '${op['creada_ts'] ?? ''}';
+          final cidOp = _clienteIdDePayload(payload);
+          final esVisible = estado != 'rechazada';
+          var cup = 0.0;
+          var usd = 0.0;
+          // La llave solo necesita los montos cuando no hay
+          // cliente_id; el resto de ops visibles los calcula
+          // después, ya descartadas las copias del feed.
+          if (cidOp == null) {
+            cup = preciosCola != null
+                ? await montoCobradoCupOpConPrecios(op, preciosCola)
+                : await montoCobradoCupOp(op);
+            usd = montoCobradoUsdOp(op);
+          }
+          final clave = claveEmparejarActividad(
             categoria: _categoriaDe(tipo),
             clienteId: cidOp,
             diaHecho: fechaNegocioHabana(creadaTs),
             montoCup: cup,
             montoUsd: usd,
-            subtipo: tipo,
           );
-          if (consumirClaveFeed(restantesPorClave, claveFina)) {
+          // P-GES-15: primero la llave fina con consumo uno
+          // a uno (solo 'enviada', como la aproximada de
+          // siempre): una fila del feed consume UNA copia.
+          if (estado == 'enviada') {
+            final claveFina = claveEmparejarActividad(
+              categoria: _categoriaDe(tipo),
+              clienteId: cidOp,
+              diaHecho: fechaNegocioHabana(creadaTs),
+              montoCup: cup,
+              montoUsd: usd,
+              subtipo: tipo,
+            );
+            if (consumirClaveFeed(restantesPorClave, claveFina)) {
+              continue;
+            }
+          }
+          // ACT-IMPL-3 (E5/E7): la copia en cola de una op que
+          // el feed YA publicó (su respuesta se perdió) se
+          // descarta entera — ni fila duplicada que sume dos
+          // veces, ni llave de pendiente.
+          if (opEnColaDescartadaPorFeed(
+              estado: estado,
+              opUuid: uuidOp,
+              clave: clave,
+              uuidsEnFeed: uuidsEnFeed,
+              clavesEnFeed: clavesEnFeed)) {
             continue;
           }
-        }
-        // ACT-IMPL-3 (E5/E7): la copia en cola de una op que
-        // el feed YA publicó (su respuesta se perdió) se
-        // descarta entera — ni fila duplicada que sume dos
-        // veces, ni llave de pendiente.
-        if (opEnColaDescartadaPorFeed(
-            estado: estado,
-            opUuid: uuidOp,
-            clave: clave,
-            uuidsEnFeed: uuidsEnFeed,
-            clavesEnFeed: clavesEnFeed)) {
-          continue;
-        }
-        _pendientesSync.add(clave);
-        if (!esVisible) continue;
-        if (cidOp != null) {
-          cup = preciosCola != null
-              ? await montoCobradoCupOpConPrecios(op, preciosCola)
-              : await montoCobradoCupOp(op);
-          usd = montoCobradoUsdOp(op);
-        }
-        final firmaTexto = actorFirmaDeOp(op);
-        final tidOp = actorIdColumnaDeOp(op) ?? actorIdNumericoDeOp(op);
-        // 1.39 (Hydrogen H1-06): si el id es el de la
-        // sesión abierta, el actor soy yo aunque el
-        // directorio aún no tenga mi nombre.
-        final actor = actorVisibleDeOpEnCola(
-          firmaTexto: firmaTexto,
-          tidOp: tidOp,
-          nombresPorTid: nombresPorTid,
-          miTelegramId: AuthService().telegramId,
-          miNombre: AuthService().displayName,
-        );
-        // ACT-IMPL-16 (H3.4): la inscripción en cola titula
-        // con el nombre que YA viaja en su payload, no con un
-        // genérico «Inscripción» hasta que sincronice.
-        String? nombreOp;
-        if (tipo == 'inscribir') {
-          final n = '${payload['nombre'] ?? ''}'.trim();
-          if (n.isNotEmpty) nombreOp = n;
-        } else if (tipo == 'inscripcion_venta_suplemento') {
-          final c = payload['cliente'];
-          if (c is Map) {
-            final n = '${c['nombre'] ?? ''}'.trim();
-            if (n.isNotEmpty) nombreOp = n;
+          _pendientesSync.add(clave);
+          if (!esVisible) continue;
+          if (cidOp != null) {
+            cup = preciosCola != null
+                ? await montoCobradoCupOpConPrecios(op, preciosCola)
+                : await montoCobradoCupOp(op);
+            usd = montoCobradoUsdOp(op);
           }
+          final firmaTexto = actorFirmaDeOp(op);
+          final tidOp = actorIdColumnaDeOp(op) ?? actorIdNumericoDeOp(op);
+          // 1.39 (Hydrogen H1-06): si el id es el de la
+          // sesión abierta, el actor soy yo aunque el
+          // directorio aún no tenga mi nombre.
+          final actor = actorVisibleDeOpEnCola(
+            firmaTexto: firmaTexto,
+            tidOp: tidOp,
+            nombresPorTid: nombresPorTid,
+            miTelegramId: AuthService().telegramId,
+            miNombre: AuthService().displayName,
+          );
+          // ACT-IMPL-16 (H3.4): la inscripción en cola titula
+          // con el nombre que YA viaja en su payload, no con un
+          // genérico «Inscripción» hasta que sincronice.
+          String? nombreOp;
+          if (tipo == 'inscribir') {
+            final n = '${payload['nombre'] ?? ''}'.trim();
+            if (n.isNotEmpty) nombreOp = n;
+          } else if (tipo == 'inscripcion_venta_suplemento') {
+            final c = payload['cliente'];
+            if (c is Map) {
+              final n = '${c['nombre'] ?? ''}'.trim();
+              if (n.isNotEmpty) nombreOp = n;
+            }
+          }
+          lista.add({
+            'ts': creadaTs,
+            'actor': actor,
+            'rol': '',
+            'accion': tipo,
+            'detalle': _detalleOpLocal(tipo, payload, cup, usd),
+            'cliente_id': cidOp,
+            '_en_cola': true,
+            '_estado_op': estado,
+            '_actor_firma': firmaTexto,
+            '_actor_tid': tidOp,
+            '_monto_cup': cup,
+            '_monto_usd': usd,
+            if (nombreOp != null) '_nombre_op': nombreOp,
+          });
+        } catch (e) {
+          opsColaFallidas++;
+          AppLog.error('actividad', 'op_cola_fallo',
+              d: '${op['op_uuid'] ?? ''} ${op['tipo'] ?? ''}: $e');
         }
-        lista.add({
-          'ts': creadaTs,
-          'actor': actor,
-          'rol': '',
-          'accion': tipo,
-          'detalle': _detalleOpLocal(tipo, payload, cup, usd),
-          'cliente_id': cidOp,
-          '_en_cola': true,
-          '_estado_op': estado,
-          '_actor_firma': firmaTexto,
-          '_actor_tid': tidOp,
-          '_monto_cup': cup,
-          '_monto_usd': usd,
-          if (nombreOp != null) '_nombre_op': nombreOp,
-        });
       }
       // ACT-IMPL-10: la fusión se ordena por INSTANTE
       // comparable (pared habanera), no por texto.
       lista.sort((a, b) => instanteComparableActividad('${b['ts'] ?? ''}')
           .compareTo(instanteComparableActividad('${a['ts'] ?? ''}')));
-    } catch (_) {}
+      // A10-14·c: lectura parcial de la cola — se marca
+      // para avisarla (el feed sigue con lo que sí leyó).
+      if (opsColaFallidas > 0) _colaParcial = true;
+    } catch (e) {
+      // A10-14·c: el bloque de la cola ya no muere en
+      // silencio: bitácora y marca de lectura parcial.
+      AppLog.error('actividad', 'cola_ops_fallo', d: '$e');
+      _colaParcial = true;
+    }
     // P2#2 (Argón): recorte de visibilidad para no-dueños, ANTES
     // de resolver nombres. Fail-closed: sin dueño confirmado, se
     // recorta (igual que AuditoriaScreen). Solo acciones propias.
