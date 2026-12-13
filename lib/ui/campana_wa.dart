@@ -268,13 +268,35 @@ class _CampanaWaScreenState extends State<CampanaWaScreen> {
       if (gancho != null) {
         await gancho();
       } else {
-        await AccesoAppCache.instance.cargar();
+        // A10-31·i (1.50): la carga lleva TIEMPO LÍMITE — una
+        // carga colgada dejaba _cargandoAccesos en true para
+        // siempre y el reintento bloqueado; con el corte, el
+        // fallo se pinta y «Reintentar ahora» vuelve a poder
+        // correr.
+        await AccesoAppCache.instance
+            .cargar()
+            .timeout(const Duration(seconds: 15));
       }
       _enviadosHoySet = await _enviadosHoy();
     } catch (_) {
       if (mounted) setState(() => _falloAccesos = true);
+    } finally {
+      if (mounted) setState(() => _cargandoAccesos = false);
     }
-    if (mounted) setState(() => _cargandoAccesos = false);
+  }
+
+  /// A10-31·i (1.50): la comprobación de accesos EXIGIDA
+  /// antes de enviar — con tiempo límite; si la carga se
+  /// cuelga o falla, NO se envía con la caché sin comprobar.
+  /// Devuelve true solo con la caché verificada.
+  Future<bool> _asegurarAccesosVerificados() async {
+    if (AccesoAppCache.instance.cargado) return true;
+    try {
+      await AccesoAppCache.instance
+          .cargar()
+          .timeout(const Duration(seconds: 15));
+    } catch (_) {}
+    return AccesoAppCache.instance.cargado;
   }
 
   /// P-GES-65: la palabra del estado de la lista de
@@ -613,11 +635,23 @@ class _CampanaWaScreenState extends State<CampanaWaScreen> {
       return;
     }
     setState(() => _errorAudiencia = null);
-    // Titular de decisión nº 16 (iniciar la campaña con la
-    // lista de accesos SIN verificar): SIN DECIDIR — se
-    // conserva el comportamiento vigente (la tanda solo se
-    // bloquea si la audiencia sale vacía sin verificar, ver
-    // más abajo); no se toca aquí.
+    // A10-31·i (1.50; decide el titular nº 16 que quedó sin
+    // decidir): la campaña NO se envía con la caché de
+    // accesos sin comprobar — antes de construir la
+    // audiencia se exige la verificación (con su tiempo
+    // límite); si no se puede verificar, no se inicia y el
+    // error ofrece el reintento. La audiencia «sin_acceso»
+    // no sale de esta caché (va por el espejo) y no se le
+    // exige.
+    if (_audiencia != 'sin_acceso' &&
+        !await _asegurarAccesosVerificados()) {
+      if (!mounted) return;
+      setState(() => _errorAudiencia =
+          'La lista de accesos no se pudo verificar. Revisa '
+          'la conexión y reinténtalo: la campaña no se envía '
+          'sin comprobarla.');
+      return;
+    }
     List<Map<String, dynamic>> lista;
     try {
       lista = await _construirAudiencia();
