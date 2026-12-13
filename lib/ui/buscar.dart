@@ -491,12 +491,20 @@ class _BuscarScreenState extends State<BuscarScreen>
   /// mudo: con lista presente avisa en sencillo y sin lista
   /// levanta el estado de error con reintento.
   Future<void> _buscar() async {
+    // A10-20·d: la generación vigente al entrar — _buscarInterno
+    // suma UNA (la suya); si al salir hay más, una búsqueda
+    // POSTERIOR ya manda y ni el éxito ni el catch de esta
+    // tocan su estado (fuera el snack de fallo obsoleto).
+    final genPrevia = _gen;
+    bool obsoleta() => _gen > genPrevia + 1;
     try {
       await _buscarInterno();
+      if (obsoleta()) return;
       if (mounted && _falloBusqueda) {
         setState(() => _falloBusqueda = false);
       }
     } catch (e) {
+      if (obsoleta()) return;
       if (!mounted) return;
       if (_res.isNotEmpty) {
         mostrarSnack(context, mensajeErrorAmable(e),
