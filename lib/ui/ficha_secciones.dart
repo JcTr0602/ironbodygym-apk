@@ -1537,6 +1537,24 @@ class _TarjetaHistorialFichaState extends State<TarjetaHistorialFicha> {
   }
 }
 
+/// 1.50 (B2b-07) PURO: color del importe de una fila del
+/// historial según su tipo. Fiado = deuda (error);
+/// cortesía o importe en cero = secundario (no es dinero
+/// que entró); pago y venta = texto primario. El naranja
+/// deja de significar «todo importe».
+Color colorImporteTimelineFicha(
+    BuildContext context, Map<String, dynamic> e) {
+  if (e['tipo'] == 'fiado') return AppColores.error;
+  final pago = e['pago'] as Map<String, dynamic>?;
+  final esCortesia = pago != null && '${pago['metodo'] ?? ''}' == 'cortesia';
+  final monto = (pago?['monto'] as num?)?.toDouble() ??
+      (e['montoVenta'] as num?)?.toDouble();
+  if (esCortesia || monto == 0) {
+    return AppColores.textoSecundario(context);
+  }
+  return AppColores.texto(context);
+}
+
 class FilaTimelineFicha extends StatelessWidget {
   final Map<String, dynamic> e;
   final bool esUltima;
@@ -1645,10 +1663,15 @@ class FilaTimelineFicha extends StatelessWidget {
                       Flexible(
                         child: FittedBox(
                           fit: BoxFit.scaleDown,
+                          // 1.50 (B2b-07): el importe se tiñe
+                          // por TIPO, no todo naranja: fiado a
+                          // error, cortesía/cero a secundario,
+                          // pago y venta a texto primario.
                           child: Text('${e['trailing'] ?? ''}',
                               style: AppTexto.cuerpo.copyWith(
                                   fontWeight: FontWeight.bold,
-                                  color: AppColores.naranja)),
+                                  color: colorImporteTimelineFicha(
+                                      context, e))),
                         ),
                       ),
                       if (puedeRecibo)
