@@ -1139,6 +1139,12 @@ Future<ResultadoCobro> _cobrarConPreviewYReciboFlujo({
         // veía así en su justificante.
         nuevoVencimiento:
             vencRaw.length >= 10 ? fmtFecha(vencRaw) : vencRaw,
+        // 1.50 B3-16: el recibo también dice método,
+        // período y fecha del pago (los mismos textos del
+        // preview, sin una segunda derivación).
+        metodoTexto: metodoTextoPreview(payload),
+        periodoTexto: periodoTextoPreview(payload),
+        fechaTexto: fmtFecha('${payload['fecha'] ?? ''}'),
         opUuid: opUuid,
         // Bloque 4 (T6): el monto del recibo cuenta hasta su
         // valor con MontoAnimado.

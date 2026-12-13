@@ -1295,6 +1295,17 @@ class ConfirmacionCobroScreen extends StatelessWidget {
   /// recibo por WhatsApp), la misma vía de la venta.
   final AccionExtraConfirmacion? accionExtra;
 
+  /// 1.50 B3-16: método, período y fecha del cobro, como
+  /// filas del recibo — el recibo solo traía Cliente,
+  /// Nuevo vencimiento y Precio según, y el documento que
+  /// se le enseña al cliente no decía ni cómo pagó ni por
+  /// qué período. Los textos ya los calcula el preview
+  /// (metodoTextoPreview/periodoTextoPreview); aquí solo
+  /// se pintan si vienen.
+  final String? metodoTexto;
+  final String? periodoTexto;
+  final String? fechaTexto;
+
   /// 1.31 (Yunque A, Pieza 3): pie del recibo (el texto del
   /// recibo): firma el ticket y acompaña a la tarjeta.
   /// 1.38 (CAMPO-G18): ya no activa el botón de la foto del
@@ -1314,6 +1325,9 @@ class ConfirmacionCobroScreen extends StatelessWidget {
     this.montoValor,
     this.montoFormato,
     this.escalonTexto,
+    this.metodoTexto,
+    this.periodoTexto,
+    this.fechaTexto,
     this.accionExtra,
     this.comprobantePie,
     this.tarjetaWa,
@@ -1329,6 +1343,13 @@ class ConfirmacionCobroScreen extends StatelessWidget {
       montoFormato: montoFormato,
       detalles: [
         (etiqueta: 'Cliente', valor: nombreCliente),
+        // 1.50 B3-16: método, período y fecha en el recibo.
+        if (metodoTexto != null)
+          (etiqueta: 'Método', valor: metodoTexto!),
+        if (periodoTexto != null)
+          (etiqueta: 'Período', valor: periodoTexto!),
+        if (fechaTexto != null)
+          (etiqueta: 'Fecha del pago', valor: fechaTexto!),
         (etiqueta: 'Nuevo vencimiento', valor: nuevoVencimiento),
         // 1.25 T66: el sello del precio también en el
         // recibo, como fila del ticket.
