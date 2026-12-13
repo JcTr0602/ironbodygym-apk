@@ -23,29 +23,81 @@ class BandaErrorSobreDatos extends StatelessWidget {
   /// del contrato.
   final String mensaje;
 
+  /// 1.50 (B7-04): el nombre de la fuente que falló («los
+  /// cobros», «el espejo»…) — la banda NOMBRA qué falló, no
+  /// solo que algo falló. Sin nombre, el texto de siempre.
+  final String? nombreFuente;
+
   final VoidCallback? onReintentar;
 
   const BandaErrorSobreDatos({
     super.key,
     required this.horaError,
     this.mensaje = 'No se pudo actualizar',
+    this.nombreFuente,
     this.onReintentar,
   });
 
   @override
   Widget build(BuildContext context) {
     final hora = horaError == null ? '' : ' · ${fechaAbsoluta(horaError)}';
+    final texto = nombreFuente == null
+        ? '$mensaje$hora'
+        : 'No se pudo actualizar $nombreFuente$hora';
     return Padding(
       padding: const EdgeInsets.only(bottom: AppEspacio.sm),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Expanded(child: ErrorInline('$mensaje$hora')),
+          Expanded(child: ErrorInline(texto)),
           if (onReintentar != null)
             TextButton(
               onPressed: onReintentar,
               child: const Text('Reintentar'),
             ),
+        ],
+      ),
+    );
+  }
+}
+
+/// 1.50 (B7-04): banda fina de RECARGA sobre datos — mientras
+/// una fuente recarga conservando su último dato bueno, la
+/// pantalla lo dice («Actualizando… · datos de las …») en vez
+/// de quedarse muda sobre cifras que pueden estar viejas.
+class BandaRecargaSobreDatos extends StatelessWidget {
+  /// Hora del dato bueno que se sigue pintando.
+  final DateTime? horaDatoBueno;
+
+  /// Nombre de la fuente que recarga, si la pantalla lo da.
+  final String? nombreFuente;
+
+  const BandaRecargaSobreDatos({
+    super.key,
+    required this.horaDatoBueno,
+    this.nombreFuente,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final que = nombreFuente == null ? '' : ' $nombreFuente';
+    final hora = horaDatoBueno == null
+        ? ''
+        : ' · datos de las ${fechaAbsoluta(horaDatoBueno)}';
+    return Padding(
+      padding: const EdgeInsets.only(bottom: AppEspacio.sm),
+      child: Row(
+        children: [
+          const SizedBox(
+            width: 14,
+            height: 14,
+            child: CircularProgressIndicator(strokeWidth: 2),
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text('Actualizando$que…$hora',
+                style: AppTexto.secundario),
+          ),
         ],
       ),
     );
@@ -73,12 +125,17 @@ class VistaFuente<T> extends StatelessWidget {
   final VoidCallback? onReintentar;
   final String textoCargando;
 
+  /// 1.50 (B7-04): el nombre de esta fuente para las bandas
+  /// («los cobros», «el espejo»…), si la pantalla lo da.
+  final String? nombreFuente;
+
   const VistaFuente({
     super.key,
     required this.estado,
     required this.conDatos,
     this.onReintentar,
     this.textoCargando = 'Cargando…',
+    this.nombreFuente,
   });
 
   @override
@@ -89,18 +146,37 @@ class VistaFuente<T> extends StatelessWidget {
     // conDatos, no se queda en «Cargando…» perpetuo.
     if (estado.tieneDato) {
       final valor = estado.valor as T;
-      if (!estado.conError) return conDatos(valor);
-      return Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          BandaErrorSobreDatos(
-            horaError: estado.horaError,
-            onReintentar: onReintentar,
-          ),
-          conDatos(valor),
-        ],
-      );
+      if (estado.conError) {
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            BandaErrorSobreDatos(
+              horaError: estado.horaError,
+              nombreFuente: nombreFuente,
+              onReintentar: onReintentar,
+            ),
+            conDatos(valor),
+          ],
+        );
+      }
+      // 1.50 (B7-04): recarga SOBRE datos — antes esta rama
+      // devolvía conDatos sin decir nada: la banda fina
+      // anuncia la recarga y la hora del dato bueno.
+      if (estado.estaCargando) {
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            BandaRecargaSobreDatos(
+              horaDatoBueno: estado.horaDatoBueno,
+              nombreFuente: nombreFuente,
+            ),
+            conDatos(valor),
+          ],
+        );
+      }
+      return conDatos(valor);
     }
     if (estado.conError) {
       return EstadoError(
