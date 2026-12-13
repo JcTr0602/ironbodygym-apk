@@ -366,7 +366,14 @@ class _CentroSyncScreenState extends State<CentroSyncScreen> {
               'No se pudo leer el diario completo: lo que '
               'falta puede existir. Las cifras de abajo '
               'son parciales.'
-              '${_horaFoto == null ? '' : ' Se conserva la '
+              // 1.50 (B7-01): si la PRIMERA lectura falló no
+              // hay foto buena que conservar y se dice tal
+              // cual — antes la hora pintada era la del
+              // fracaso (frescura falsa); desde A1-13·d la
+              // hora solo avanza con foto completa, y aquí
+              // el nulo se nombra en vez de callarse.
+              '${_horaFoto == null ? ' Todavía no hay una foto '
+                  'buena: la primera lectura falló.' : ' Se conserva la '
                   'última foto buena de las '
                   '${p2(_horaFoto!.hour)}:${p2(_horaFoto!.minute)}.'}',
               style: AppTexto.cuerpo,
