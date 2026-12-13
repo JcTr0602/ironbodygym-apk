@@ -202,6 +202,85 @@ class SkeletonLinea extends StatelessWidget {
   }
 }
 
+/// 1.50 (B7-07): esqueleto del Centro de sincronización —
+/// espeja su forma real (tarjeta «en vivo» alta + barra del
+/// botón primario + tarjetas de sección), no una lista
+/// genérica de 5. Como sección dentro de un grupo, hereda
+/// el pulso (conPulsoEsqueleto).
+class SkeletonCentroSync extends StatelessWidget {
+  const SkeletonCentroSync({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return conPulsoEsqueleto(
+      context,
+      const Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          // La tarjeta en vivo (veredicto + detalle).
+          Tarjeta(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                SkeletonLinea(ancho: 220, alto: 20),
+                SizedBox(height: 10),
+                SkeletonLinea(ancho: 280),
+                SizedBox(height: 8),
+                SkeletonLinea(ancho: 180),
+              ],
+            ),
+          ),
+          SizedBox(height: 12),
+          // La barra del botón «Sincronizar ahora».
+          BloqueEsqueleto(ancho: double.infinity, alto: 48),
+          SizedBox(height: 16),
+          SkeletonTarjeta(),
+          SizedBox(height: 8),
+          SkeletonTarjeta(),
+        ],
+      ),
+    );
+  }
+}
+
+/// 1.50 (B7-07): esqueleto del Detalle de una corrida —
+/// una tarjeta grande de cabecera y las filas del desglose.
+class SkeletonDetalleCorridaSync extends StatelessWidget {
+  const SkeletonDetalleCorridaSync({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return conPulsoEsqueleto(
+      context,
+      const Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Tarjeta(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                SkeletonLinea(ancho: 200, alto: 18),
+                SizedBox(height: 10),
+                SkeletonLinea(ancho: 260),
+                SizedBox(height: 8),
+                SkeletonLinea(ancho: 300),
+                SizedBox(height: 8),
+                SkeletonLinea(ancho: 240),
+              ],
+            ),
+          ),
+          SizedBox(height: 16),
+          SkeletonTarjeta(),
+          SizedBox(height: 8),
+          SkeletonTarjeta(),
+        ],
+      ),
+    );
+  }
+}
+
 /// Skeleton para una tarjeta de lista (título + 2 líneas).
 class SkeletonTarjeta extends StatelessWidget {
   const SkeletonTarjeta({super.key});

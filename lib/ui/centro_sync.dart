@@ -620,7 +620,7 @@ class _CentroSyncScreenState extends State<CentroSyncScreen> {
       body: _cargando
           ? const Padding(
               padding: EdgeInsets.all(AppEspacio.lg),
-              child: SkeletonLista(items: 5))
+              child: SkeletonCentroSync())
           : RefrescoIron(
               onRefresh: _cargar,
               child: ListView(
@@ -1282,7 +1282,7 @@ class _DetalleCorridaSyncScreenState extends State<DetalleCorridaSyncScreen> {
       body: _cargando
           ? const Padding(
               padding: EdgeInsets.all(AppEspacio.lg),
-              child: SkeletonLista(items: 5))
+              child: SkeletonDetalleCorridaSync())
           : ListView.builder(
               padding: const EdgeInsets.all(AppEspacio.lg),
               itemCount: constructores.length,
