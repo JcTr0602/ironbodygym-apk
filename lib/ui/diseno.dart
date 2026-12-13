@@ -1725,6 +1725,20 @@ class AppTema {
     final forma = RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(AppRadio.md));
     const minimo = Size(64, 48);
+    // 1.50 (B5a-06): la superficie del CAMPO no es la de
+    // la tarjeta — campo y tarjeta compartían la variable
+    // `superficie` y solo los separaba el borde. El campo
+    // se hunde: la hundida de SU escalera (táctica o
+    // neutra); en alto contraste, plano con la superficie.
+    final superficieCampo = altoContraste
+        ? superficie
+        : tactico
+            ? (oscuro
+                ? AppColores.superficieHundidaTacticaOscuro
+                : AppColores.superficieHundidaTacticaClaro)
+            : (oscuro
+                ? AppColores.superficieHundidaOscuro
+                : AppColores.superficieHundidaClaro);
 
     return ThemeData(
       useMaterial3: true,
@@ -2156,7 +2170,8 @@ class AppTema {
       ),
       inputDecorationTheme: InputDecorationTheme(
         filled: true,
-        fillColor: superficie,
+        // 1.50 (B5a-06): relleno hundido propio del campo.
+        fillColor: superficieCampo,
         labelStyle: TextStyle(color: secundario),
         // 1.36 H-B1 (136-346): etiqueta flotante = texto, por brillo.
         floatingLabelStyle: TextStyle(
