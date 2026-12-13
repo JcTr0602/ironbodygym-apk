@@ -7,6 +7,22 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  group('A2-07·C · filasIngresoPeriodo acota el período en la '
+      'propia función', () {
+    test('ambas fuentes filtran la fila convertida con enPeriodo '
+        'sobre [desde..hasta]', () {
+      final bloque2 = File('lib/bloque2_resto.dart').readAsStringSync();
+      final i = bloque2.indexOf('Future<List<FilaIngreso>> '
+          'filasIngresoPeriodo(');
+      expect(i, isNonNegative);
+      final tramo = bloque2.substring(i, i + 2600);
+      expect(tramo, contains('bool enPeriodo(FilaIngreso f)'));
+      expect('enPeriodo(f)'.allMatches(tramo).length, 2,
+          reason: 'el filtro se aplica en pagos y en las otras '
+              'tres fuentes');
+    });
+  });
+
   group('A3a-17 · MUERTA: la guarda D-02 ya vive en '
       'pendienteEntregaUsd', () {
     final negocio = File('lib/negocio.dart').readAsStringSync();

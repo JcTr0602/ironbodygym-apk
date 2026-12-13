@@ -1085,6 +1085,18 @@ Future<List<FilaIngreso>> filasIngresoPeriodo(
   final anuladosCola =
       await LocalDb.instance.pagosAnuladosEnCola();
   final casaIds = await LocalDb.instance.idsCuentasCasa();
+  // 1.50 (A2-07·C): la propia función acota el período —
+  // antes `pagos` solo traía cota INFERIOR (precorte −1
+  // día) y las filas posteriores a `hasta` se convertían
+  // y devolvían, fiando el rango exacto a que el llamador
+  // filtrara después (resumenIngresos lo hace, pero la
+  // función no lo garantizaba). Ahora toda fila convertida
+  // fuera de [desde..hasta] se descarta aquí, en las
+  // cuatro fuentes; el filtro fino de resumenIngresos
+  // queda como segunda red, sin cambio de cifras.
+  bool enPeriodo(FilaIngreso f) =>
+      f.fechaHabana.compareTo(desde) >= 0 &&
+      f.fechaHabana.compareTo(hasta) <= 0;
   for (final p
       in await LocalDb.instance.pagosPorFiltro(fechaDesde: desdePrecorte)) {
     // ARG136-02: el overlay de anulaciones en cola SOLO
@@ -1093,7 +1105,7 @@ Future<List<FilaIngreso>> filasIngresoPeriodo(
     // número.
     if (esPagoAnulado(p, anuladosCola)) continue;
     final f = filaIngresoDesdeEspejo('pagos', p, casaIds: casaIds);
-    if (f != null) filas.add(f);
+    if (f != null && enPeriodo(f)) filas.add(f);
   }
   for (final fuente in const [
     'pagos_diarios',
@@ -1103,7 +1115,7 @@ Future<List<FilaIngreso>> filasIngresoPeriodo(
     for (final r in await LocalDb.instance
         .mirrorPorFecha(fuente, 'fecha', desde, hasta)) {
       final f = filaIngresoDesdeEspejo(fuente, r);
-      if (f != null) filas.add(f);
+      if (f != null && enPeriodo(f)) filas.add(f);
     }
   }
   return filas;
