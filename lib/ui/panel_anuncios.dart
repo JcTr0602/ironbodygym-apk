@@ -347,7 +347,14 @@ class _PanelAnunciosScreenState extends State<PanelAnunciosScreen> {
         params: payloadGuardarAnuncio(d),
       ).timeout(const Duration(seconds: 12));
       if (res is Map) return Map<String, dynamic>.from(res);
-      return {};
+      // A10-15·l (SOL): una respuesta que no es un mapa es
+      // un FALLO, no un éxito vacío — devolver {} dejaba a
+      // _guardarVerificado fuera de su comprobación
+      // post-fallo y la fila local quedaba sin respaldo en
+      // el servidor creyéndose guardada (la misma regla
+      // que _cargarRealConFiltro ya aplica al listar).
+      throw StateError(
+          'admin_anuncio_guardar: respuesta no es un mapa');
     } on PostgrestException catch (e) {
       if (d.usaCamposNuevos && e.code == 'PGRST202') {
         return {'ok': false, 'error': 'SERVIDOR_SIN_SOPORTE'};
@@ -393,7 +400,10 @@ class _PanelAnunciosScreenState extends State<PanelAnunciosScreen> {
       params: {'p_id': id},
     ).timeout(const Duration(seconds: 12));
     if (res is Map) return Map<String, dynamic>.from(res);
-    return {};
+    // A10-15·l: no-Map también es fallo al borrar (el
+    // llamador ya lo captura y avisa «no se aplicó»).
+    throw StateError(
+        'admin_anuncio_borrar: respuesta no es un mapa');
   }
 
   /// ANUNCIOS J-03: los suplementos con stock del espejo
