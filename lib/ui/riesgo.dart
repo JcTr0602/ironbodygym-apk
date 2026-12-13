@@ -9,6 +9,7 @@ library;
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../anuncios_admin.dart' show plegarTextoBusqueda;
 import '../auth.dart';
 import '../errores_sync.dart';
 import '../cliente_protegido.dart';
@@ -35,6 +36,19 @@ import '../app_log.dart';
 /// reordena); solo el orden por días reordena en memoria.
 String etiquetaOrdenRiesgo(bool porDias) =>
     porDias ? 'Por días' : 'Por total';
+
+/// A10-31·o (SOL): ¿la fila coincide con la búsqueda?
+/// Ambos lados se PLIEGAN (minúsculas y sin tildes, el
+/// plegado de la casa): con toLowerCase a secas, buscar
+/// «jose» no encontraba a «José» ni «JOSE» a «José» —
+/// falsos negativos del padrón. El teléfono se compara
+/// tal cual (dígitos). PURO.
+bool filaRiesgoCoincide(FilaRiesgo r, String consulta) {
+  final q = plegarTextoBusqueda(consulta.trim());
+  if (q.isEmpty) return true;
+  return plegarTextoBusqueda(r.nombre).contains(q) ||
+      r.telefono.contains(consulta.trim());
+}
 
 /// 1.39 (G11-11): ¿este pago CUENTA para el riesgo? Los
 /// ANULADOS no: un inactivo cuyos pagos fueron anulados no
@@ -100,13 +114,10 @@ class _RiesgoScreenState extends State<RiesgoScreen> {
   }
 
   List<FilaRiesgo> get _visibles {
-    final q = _busqueda.trim().toLowerCase();
-    final base = q.isEmpty
+    final base = _busqueda.trim().isEmpty
         ? [..._riesgo]
         : _riesgo
-            .where((r) =>
-                r.nombre.toLowerCase().contains(q) ||
-                r.telefono.contains(q))
+            .where((r) => filaRiesgoCoincide(r, _busqueda))
             .toList();
     if (_ordenPorDias) {
       base.sort((a, b) => b.haceDias.compareTo(a.haceDias));
