@@ -307,8 +307,20 @@ class _SeccionCobrosScreenState extends State<SeccionCobrosScreen> {
   }
 
   Future<void> _irYActualizar(Widget w) async {
-    await widget.onIr(w);
-    if (mounted) setState(() {});
+    // A10-17·g (SOL): la navegación corre con el MISMO
+    // candado que las acciones de dinero de la sección —
+    // sin él, un toque en «Arqueo»/«Nómina» mientras una
+    // recogida corría abría la pantalla sobre la operación
+    // en curso. La bandera se libera al cerrar la pantalla.
+    if (_operandoCobros) return;
+    setState(() => _operandoCobros = true);
+    try {
+      await widget.onIr(w);
+      if (mounted) setState(() {});
+    } finally {
+      _operandoCobros = false;
+      if (mounted) setState(() {});
+    }
   }
 
   @override
@@ -1130,78 +1142,91 @@ class _SeccionGastosScreenState extends State<SeccionGastosScreen> {
   /// tiene id del servidor: la hoja lo dice, sin acciones
   /// falsas.
   Future<void> _abrirGasto(Map<String, dynamic> g) async {
-    final id = (g['id'] as num?)?.toInt() ?? 0;
-    final anulado = g['anulado'] == true;
-    final esDueno = AuthService().isOwner;
-    await showHojaIron<void>(
-      context,
-      titulo: '${g['concepto'] ?? 'Gasto'}',
-      icono: Icons.receipt_long_rounded,
-      cuerpo: Builder(
-        builder: (ctxHoja) => Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            // F2D-27 (081-28): el monto manda en la hoja —
-            // su propia línea con la cifra de la casa; fecha,
-            // categoría y método debajo.
-            Text(
-              '${fmtMonto(g['monto'])} CUP',
-              style: AppTexto.cifraFila,
-            ),
-            Text(
-              '${fmtFecha(g['fecha'] as String?)} · '
-              '${g['categoria'] ?? 'Otros'} · '
-              '${g['metodo'] == 'transferencia' ? 'Transferencia' : 'Efectivo'}',
-              style: AppTexto.secundario,
-            ),
-            if ((g['nota'] as String?)?.isNotEmpty ?? false)
-              Text('«${g['nota']}»', style: AppTexto.secundario),
-            if (anulado)
+    // A10-17·g (SOL): la hoja del gasto corre con el
+    // candado _operando de la sección, como el alta de
+    // gasto — sin él, abrir la hoja (editar/anular) no
+    // competía con las acciones en curso. La bandera se
+    // libera al cerrar la hoja.
+    if (_operando) return;
+    _operando = true;
+    if (mounted) setState(() {});
+    try {
+      final id = (g['id'] as num?)?.toInt() ?? 0;
+      final anulado = g['anulado'] == true;
+      final esDueno = AuthService().isOwner;
+      await showHojaIron<void>(
+        context,
+        titulo: '${g['concepto'] ?? 'Gasto'}',
+        icono: Icons.receipt_long_rounded,
+        cuerpo: Builder(
+          builder: (ctxHoja) => Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              // F2D-27 (081-28): el monto manda en la hoja —
+              // su propia línea con la cifra de la casa; fecha,
+              // categoría y método debajo.
               Text(
-                'Anulado${(g['anulado_motivo'] as String?)?.isNotEmpty ?? false ? ': ${g['anulado_motivo']}' : ''}',
-                style: AppTexto.secundario
-                    .copyWith(color: AppColores.error),
+                '${fmtMonto(g['monto'])} CUP',
+                style: AppTexto.cifraFila,
               ),
-            if (id <= 0)
-              const Text(
-                'Aún no se ha sincronizado: cuando suba, '
-                'podrás editarlo o anularlo.',
+              Text(
+                '${fmtFecha(g['fecha'] as String?)} · '
+                '${g['categoria'] ?? 'Otros'} · '
+                '${g['metodo'] == 'transferencia' ? 'Transferencia' : 'Efectivo'}',
                 style: AppTexto.secundario,
               ),
-            // F2D-27 (081-28): sin acciones no queda el
-            // hueco muerto final de la hoja.
-            if (id > 0 && !anulado)
-              const SizedBox(height: AppEspacio.md),
-            if (id > 0 && !anulado) ...[
-              BotonSecundario(
-                texto: 'Editar gasto',
-                icono: Icons.edit_rounded,
-                onPressed: () async {
-                  Navigator.of(ctxHoja).pop();
-                  if (await editarGastoFlow(context, g)) {
-                    await _trasEditar();
-                  }
-                },
-              ),
-              if (esDueno) ...[
-                const SizedBox(height: AppEspacio.sm),
+              if ((g['nota'] as String?)?.isNotEmpty ?? false)
+                Text('«${g['nota']}»', style: AppTexto.secundario),
+              if (anulado)
+                Text(
+                  'Anulado${(g['anulado_motivo'] as String?)?.isNotEmpty ?? false ? ': ${g['anulado_motivo']}' : ''}',
+                  style: AppTexto.secundario
+                      .copyWith(color: AppColores.error),
+                ),
+              if (id <= 0)
+                const Text(
+                  'Aún no se ha sincronizado: cuando suba, '
+                  'podrás editarlo o anularlo.',
+                  style: AppTexto.secundario,
+                ),
+              // F2D-27 (081-28): sin acciones no queda el
+              // hueco muerto final de la hoja.
+              if (id > 0 && !anulado)
+                const SizedBox(height: AppEspacio.md),
+              if (id > 0 && !anulado) ...[
                 BotonSecundario(
-                  texto: 'Anular gasto',
-                  icono: Icons.block_rounded,
+                  texto: 'Editar gasto',
+                  icono: Icons.edit_rounded,
                   onPressed: () async {
                     Navigator.of(ctxHoja).pop();
-                    if (await anularGastoFlow(context, g)) {
+                    if (await editarGastoFlow(context, g)) {
                       await _trasEditar();
                     }
                   },
                 ),
+                if (esDueno) ...[
+                  const SizedBox(height: AppEspacio.sm),
+                  BotonSecundario(
+                    texto: 'Anular gasto',
+                    icono: Icons.block_rounded,
+                    onPressed: () async {
+                      Navigator.of(ctxHoja).pop();
+                      if (await anularGastoFlow(context, g)) {
+                        await _trasEditar();
+                      }
+                    },
+                  ),
+                ],
               ],
             ],
-          ],
+          ),
         ),
-      ),
-    );
+      );
+    } finally {
+      _operando = false;
+      if (mounted) setState(() {});
+    }
   }
 
   /// 1.44 (G-05): los fijos del mes en curso que aún no
