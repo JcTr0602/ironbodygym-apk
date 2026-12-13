@@ -2176,36 +2176,14 @@ class _ListasScreenState extends State<ListasScreen>
         ],
       );
     }
-    // 1.36 (136-260): una recarga fallida CON datos en
-    // pantalla se declara sobre la lista — antes _falloCarga
-    // solo se consultaba en el vacío y los datos viejos
-    // quedaban pintados sin marca (en la vía embebida ni
-    // hay SyncBanner que lo diga).
-    if (_falloCarga) {
-      cuerpo = Column(
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 10, 16, 2),
-            child: Row(
-              children: [
-                Icon(Icons.cloud_off_rounded,
-                    size: 16, color: AppColores.errorTexto(context)),
-                const SizedBox(width: 6),
-                Expanded(
-                  child: Text(
-                      'No se pudo recargar: se muestran los datos anteriores.',
-                      style: AppTexto.secundario.copyWith(
-                          fontWeight: FontWeight.w700)),
-                ),
-                TextButton(
-                    onPressed: _cargar, child: const Text('Reintentar')),
-              ],
-            ),
-          ),
-          Expanded(child: cuerpo),
-        ],
-      );
-    }
+    // A10-07·f (LIM): fuera el banner fijo de recarga
+    // fallida que vivía aquí — DUPLICABA el aviso que
+    // _lista ya pinta dentro de cada pestaña (la fila
+    // «Datos desactualizados…» con su Reintentar cuando
+    // hay filas, y el EstadoVacio «No se pudo cargar esta
+    // lista» con su Reintentar cuando no las hay): con una
+    // recarga fallida se veían DOS avisos equivalentes con
+    // DOS «Reintentar». Queda uno solo, el de la lista.
     // 1.28 (M4-B5): en las pestañas de cobro, la pasada
     // guiada de avisos se ofrece arriba mientras quede
     // alguien sin avisar EN LO VISIBLE: un toque arranca
