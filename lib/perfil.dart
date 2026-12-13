@@ -43,8 +43,15 @@ class PerfilService {
     // v1.2.2: guardar por usuario, no por teléfono (Hark #4).
     // Si otro entrenador inicia sesión en el mismo móvil, no ve los datos del anterior.
     final username = _cleanUsername(AuthService().username);
-    return username.isEmpty ? base : '${base}_$username';
+    return _keyPara(base, username);
   }
+
+  /// A10-18·a: clave con el usuario CAPTURADO al inicio de
+  /// una operación con awaits — si la cuenta cambia en el
+  /// teléfono compartido durante el vuelo, la operación
+  /// sigue hablando de la cuenta que la arrancó.
+  String _keyPara(String base, String username) =>
+      username.isEmpty ? base : '${base}_$username';
 
   Future<String?> getMovil() async =>
       (await _p).getString(_key('perfil_movil'));
@@ -76,16 +83,18 @@ class PerfilService {
   }
 
   Future<bool> _syncPerfilToSupabaseInterno() async {
+    // A10-18·a: el usuario se captura ANTES del primer
+    // await; todas las claves de esta subida son las suyas.
+    final username = _cleanUsername(AuthService().username);
     final p0 = await _p;
     // v1.2.4 (Hark): marca pendiente; se borra solo si la subida funciona.
     // SyncEngine.run() reintenta con [sincronizarSiPendiente].
-    await p0.setBool(_key('perfil_sucio'), true);
+    await p0.setBool(_keyPara('perfil_sucio', username), true);
     try {
-      final username = _cleanUsername(AuthService().username);
       if (username.isEmpty) return false;
       final p = await _p;
-      final movil = p.getString(_key('perfil_movil'));
-      final carnet = p.getString(_key('perfil_carnet'));
+      final movil = p.getString(_keyPara('perfil_movil', username));
+      final carnet = p.getString(_keyPara('perfil_carnet', username));
       await Supabase.instance.client.from('sync_usuarios_perfil').upsert({
         'username': username,
         'movil': movil,
@@ -97,9 +106,9 @@ class PerfilService {
       // durante el vuelo, queda sucia y su propia subida
       // (serializada tras esta) la asentará.
       final p2 = await _p;
-      if (p2.getString(_key('perfil_movil')) == movil &&
-          p2.getString(_key('perfil_carnet')) == carnet) {
-        await p.setBool(_key('perfil_sucio'), false);
+      if (p2.getString(_keyPara('perfil_movil', username)) == movil &&
+          p2.getString(_keyPara('perfil_carnet', username)) == carnet) {
+        await p.setBool(_keyPara('perfil_sucio', username), false);
       }
       return true;
     } catch (e) {
@@ -128,15 +137,21 @@ class PerfilService {
   /// v1.2.2: descarga el perfil desde Supabase si lo local está vacío.
   /// Llamar al iniciar sesión.
   Future<void> descargarPerfilSiVacio() async {
+    // A10-18·a: usuario capturado antes de los awaits; las
+    // escrituras de la descarga caen en SU cuenta aunque la
+    // sesión cambie durante la lectura de red.
+    final usernameCapturado = _cleanUsername(AuthService().username);
     try {
       final p = await _p;
-      final movilLocal = p.getString(_key('perfil_movil'));
-      final carnetLocal = p.getString(_key('perfil_carnet'));
+      final movilLocal =
+          p.getString(_keyPara('perfil_movil', usernameCapturado));
+      final carnetLocal =
+          p.getString(_keyPara('perfil_carnet', usernameCapturado));
       // v1.2.4: se rellena campo por campo; nunca se pisa un dato local.
       final faltaMovil = movilLocal == null || movilLocal.isEmpty;
       final faltaCarnet = carnetLocal == null || carnetLocal.isEmpty;
       if (!faltaMovil && !faltaCarnet) return;
-      final username = _cleanUsername(AuthService().username);
+      final username = usernameCapturado;
       if (username.isEmpty) return;
       final emailPrefix = username;
       // Autoauditoría 1.22 #2: con timeout (12 s desde la
@@ -154,10 +169,12 @@ class PerfilService {
           .timeout(const Duration(seconds: 12));
       if (res != null) {
         if (faltaMovil && res['movil'] != null) {
-          await p.setString(_key('perfil_movil'), res['movil'] as String);
+          await p.setString(_keyPara('perfil_movil', usernameCapturado),
+              res['movil'] as String);
         }
         if (faltaCarnet && res['carnet'] != null) {
-          await p.setString(_key('perfil_carnet'), res['carnet'] as String);
+          await p.setString(_keyPara('perfil_carnet', usernameCapturado),
+              res['carnet'] as String);
         }
       }
     } catch (_) {
