@@ -393,7 +393,20 @@ class _BuscarScreenState extends State<BuscarScreen>
             errCodigo.isNotEmpty &&
             errorSyncPosteriorABajada(errEn, real);
       });
-    } catch (_) {}
+    } catch (_) {
+      // A10-24·d: el catch vacío conservaba la foto vieja
+      // como VERIFICADA — frescura falsa que invita a
+      // inscribir duplicados. Si la lectura falla, el
+      // sello pasa a «sin verificar» (el estado existente:
+      // _ultimoPull en null), no se queda el verificado
+      // anterior.
+      if (mounted && gen == _genSello) {
+        setState(() {
+          _ultimoPull = null;
+          _syncFalloVigente = true;
+        });
+      }
+    }
   }
 
   /// Bloque 1: config local de deslizables + última bajada
