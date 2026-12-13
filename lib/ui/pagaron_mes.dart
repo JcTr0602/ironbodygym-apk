@@ -392,6 +392,30 @@ class _PagaronMesScreenState extends State<PagaronMesScreen> {
               ),
             ),
           ],
+          // 1.50 (B4b-10): línea persistente de conteo
+          // junto al buscador — «X visibles de Y» se ve
+          // siempre (con hueco reservado también sin
+          // buscador: cargando o lista vacía), no solo en
+          // el título. Y = filas de esta pantalla; el
+          // canónico del título puede ser mayor (ocultos).
+          if (!_cargando)
+            Padding(
+              key: const ValueKey('pagaron-linea-visibles'),
+              padding: const EdgeInsets.fromLTRB(
+                  AppEspacio.lg, AppEspacio.sm, AppEspacio.lg, 0),
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: Text(
+                    _q.trim().isEmpty
+                        ? '${_filas.length} en la lista'
+                        : '${_visibles.length} visibles de ${_filas.length}',
+                    style: AppTexto.metadato),
+              ),
+            )
+          else
+            const SizedBox(
+                key: ValueKey('pagaron-linea-visibles-hueco'),
+                height: 24),
           Expanded(
             child: _cargando
                 ? const SkeletonPagaronMes()
