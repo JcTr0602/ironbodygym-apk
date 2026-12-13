@@ -1418,9 +1418,13 @@ class _DialogoPaso1PagoState extends State<_DialogoPaso1Pago> {
             // mensualidad estándar); se dice junto al
             // desplegable en vez de que el precio «cambie
             // solo» al tocar el chip de método.
+            // 1.50 B3-08: el método se elige ARRIBA (F2A-15
+            // lo subió sobre Período) — la línea que aún
+            // decía «elegido abajo» quedó caducada y
+            // contradecía la pantalla que se está viendo.
             const Text(
               'El precio de cada opción depende del método '
-              'de pago elegido abajo.',
+              'de pago elegido arriba.',
               style: AppTexto.secundario,
             ),
             // Selector de meses para mensual/menores
