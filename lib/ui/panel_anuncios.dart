@@ -494,7 +494,11 @@ class _PanelAnunciosScreenState extends State<PanelAnunciosScreen> {
       if (hecho == true && mounted) {
         mostrarSnack(context, 'Anuncio guardado',
             significado: SignificadoChip.exito);
-        await _cargar();
+        // A10-22·l: recarga conservando la lista visible
+        // (crear/editar/borrar usan conservarLista, como el
+        // resto de la pantalla; sin ella la lista se perdía
+        // tras el spinner y un fallo la dejaba en error).
+        await _cargar(conservarLista: true);
       }
     } finally {
       _editando = false;
@@ -710,7 +714,7 @@ class _PanelAnunciosScreenState extends State<PanelAnunciosScreen> {
       if (hecho == true && mounted) {
         mostrarSnack(context, 'Anuncio guardado',
             significado: SignificadoChip.exito);
-        await _cargar();
+        await _cargar(conservarLista: true);
       }
     } finally {
       _editando = false;
@@ -851,7 +855,7 @@ class _PanelAnunciosScreenState extends State<PanelAnunciosScreen> {
                 borrarImagenAnuncioReal)(a.imagenPath!));
           }
         }
-        await _cargar();
+        await _cargar(conservarLista: true);
       } else {
         _avisar(mensajeErrorAnuncio(res['error']?.toString()));
       }
