@@ -404,8 +404,17 @@ class _PagaronMesScreenState extends State<PagaronMesScreen> {
                           )
                         : RefrescoIron(
                         onRefresh: _actualizar,
-                        child: ListView.builder(
+                        // 1.50 (B4b-07): lista SEPARADA —
+                        // divisor de la casa a 68 dp entre
+                        // filas (antes las filas se pegaban
+                        // sin ritmo) y la fecha en
+                        // secundario, no en metadato.
+                        child: ListView.separated(
                           controller: _scrollCtrl,
+                          separatorBuilder: (_, __) => Divider(
+                              height: 1,
+                              indent: 68,
+                              color: AppColores.borde(context)),
                           // H-04: si hay protegidos ocultos, la
                           // última fila es la nota que reconcilia
                           // el título (canónico) con las filas
@@ -451,7 +460,7 @@ class _PagaronMesScreenState extends State<PagaronMesScreen> {
                                   Text(
                                     'Pagado hasta: '
                                             '${fmtFecha(c['pagado_hasta'] as String?)}',
-                                    style: AppTexto.metadato,
+                                    style: AppTexto.secundario,
                                   ),
                                   // F2-17: aviso de vencimiento
                                   // cercano — la lista ya trae
