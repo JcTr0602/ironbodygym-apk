@@ -977,6 +977,12 @@ class TurnoService {
           } catch (_) {}
         }
         try {
+          // 1.50 A9a-03 (CONSERVAR): el disparo inmediato
+          // de run(forzar:true) en la rama de cierre ya
+          // aplicado con correctiva se MANTIENE — no se
+          // fusiona al final del bucle (las correctivas no
+          // esperan; la rama es rara y el beneficio de
+          // fusionar es mínimo para lo que se retrasa).
           await SyncEngine.instance.run(forzar: true);
         } catch (_) {}
       }
