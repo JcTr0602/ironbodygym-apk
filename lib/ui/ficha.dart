@@ -4682,16 +4682,31 @@ class _FichaScreenState extends State<FichaScreen> {
     // por pestaña ni por lista.
     var entradaGlobalFicha = 0;
     Widget itemFicha(
-        ({String clave, Object version, Widget widget}) it, int indice) {
+        ({String clave, Object version, Widget widget}) it, int indice,
+        {bool uniforme = false}) {
+      final seccion =
+          _cacheSecciones.obtener(it.clave, it.version, () => it.widget);
       return RepaintBoundary(
         key: ValueKey('ficha_${it.clave}'),
         child: EntradaSeccionFicha(
           claveSeccion: it.clave,
           indice: _cascadaInicialFicha ? 0 : entradaGlobalFicha++,
           yaAnimadas: _seccionesAnimadas,
-          child:
-              _cacheSecciones.obtener(
-                  it.clave, it.version, () => it.widget),
+          // 1.50 (B2a-15): en las PESTAÑAS el ritmo vertical
+          // es UNIFORME y lo pone itemFicha (padding inferior
+          // md por sección): los SizedBox intercalados de
+          // _seccionesCrudas dejan de ser secciones y se
+          // resuelven a cero. La CABECERA no pasa por aquí
+          // con uniforme: su separador explícito bajo
+          // _FinCabeceraFicha es semántico y se conserva.
+          child: !uniforme
+              ? seccion
+              : it.widget is SizedBox
+                  ? const SizedBox.shrink()
+                  : Padding(
+                      padding:
+                          const EdgeInsets.only(bottom: AppEspacio.md),
+                      child: seccion),
         ),
       );
     }
@@ -5141,7 +5156,8 @@ class _FichaScreenState extends State<FichaScreen> {
                                                     )
                                                   : itemFicha(
                                                       porPestana[t]![i],
-                                                      i),
+                                                      i,
+                                                      uniforme: true),
                                         ),
                                       ),
                                   ],
