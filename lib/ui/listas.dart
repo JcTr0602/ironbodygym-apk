@@ -212,6 +212,27 @@ bool hayHomonimoEnLista(
   return false;
 }
 
+
+/// 1.50 (B4a-15): cuántos de [filas] son AVISABLES en la
+/// pasada — la misma regla de _siguienteAvisable: fuera
+/// los ya avisados, la Casa, los pausados y los sin
+/// teléfono. El botón de la pasada, su total y el
+/// progreso cuentan SOLO avisables (antes el denominador
+/// contaba como «sin avisar» a quien la pasada salta por
+/// diseño). PURO.
+int conteoAvisablesPasada(List<Map<String, dynamic>> filas,
+    {required Set<int> avisados, required Set<int> pausados}) {
+  var n = 0;
+  for (final c in filas) {
+    final id = (c['id'] as num?)?.toInt() ?? 0;
+    if (avisados.contains(id) || pausados.contains(id)) continue;
+    if (esCuentaCasa(c)) continue;
+    if (telefonoEfectivoWa(c).isEmpty) continue;
+    n++;
+  }
+  return n;
+}
+
 class VistaLista {
   final String nombre;
   final int pestana;
@@ -1422,12 +1443,11 @@ class _ListasScreenState extends State<ListasScreen>
     // (la regla de _siguienteAvisable): fuera la Casa y los
     // pausados, que antes engordaban el «sin avisar» del
     // resumen sin poder ser avisados jamás.
-    _pasadaTotal = cadena.where((c) {
-      final idC = (c['id'] as num?)?.toInt() ?? 0;
-      return !_avisados.contains(idC) &&
-          !esCuentaCasa(c) &&
-          !_pausados.contains(idC);
-    }).length;
+    // 1.50 (B4a-15): el total sale del conteo ÚNICO de
+    // avisables (también fuera los sin teléfono, que
+    // A10-21·f aún contaba y el resumen restaba a mano).
+    _pasadaTotal = conteoAvisablesPasada(cadena,
+        avisados: _avisados, pausados: _pausados);
     final i = _siguienteAvisable(cadena, 0);
     if (i < 0) {
       _resumenPasada();
@@ -2486,26 +2506,48 @@ class _ListasScreenState extends State<ListasScreen>
     );
     // 1.25 T50: con la sesión de avisos empezada, el
     // progreso va fijo sobre la lista.
+    // 1.50 (B4a-15): avisables que quedan en ESTA lista
+    // (precalculados con la regla única de la pasada).
+    final avisablesRestantes = conteoAvisablesPasada(
+        [...rows, ...?cola],
+        avisados: _avisados, pausados: _pausados);
     Widget cuerpo = lista;
     // F2G-15 (123-01): el progreso de avisos se dice UNA vez
     // (la barra, con su lectura en semántica) y DESAPARECE al
     // completar — nada de «X de X» permanente al 100 %.
-    if (avisadosLista > 0 && avisadosLista < totalLista) {
+    // 1.50 (B4a-15): el progreso se mide sobre los
+    // AVISABLES (avisados + por avisar), no sobre el total
+    // de la lista, y se DICE en texto junto a la barra
+    // (antes la barra de 5 dp iba sin texto visible).
+    final totalAvisable = avisadosLista + avisablesRestantes;
+    if (avisadosLista > 0 && avisablesRestantes > 0) {
       cuerpo = Column(
         children: [
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 10, 16, 6),
-            child: Semantics(
-              label: '$avisadosLista de $totalLista avisados',
-              child: ClipRRect(
-                borderRadius: BorderRadius.circular(AppRadio.sm),
-                child: LinearProgressIndicator(
-                  value: totalLista > 0 ? avisadosLista / totalLista : 0,
-                  minHeight: 5,
-                  backgroundColor: AppColores.borde(context),
-                  color: AppColores.exito,
+            child: Row(
+              children: [
+                Expanded(
+                  child: Semantics(
+                    label: '$avisadosLista de $totalAvisable avisados',
+                    child: ClipRRect(
+                      borderRadius:
+                          BorderRadius.circular(AppRadio.sm),
+                      child: LinearProgressIndicator(
+                        value: totalAvisable > 0
+                            ? avisadosLista / totalAvisable
+                            : 0,
+                        minHeight: 5,
+                        backgroundColor: AppColores.borde(context),
+                        color: AppColores.exito,
+                      ),
+                    ),
+                  ),
                 ),
-              ),
+                const SizedBox(width: AppEspacio.sm),
+                Text('$avisadosLista de $totalAvisable avisados',
+                    style: AppTexto.metadato),
+              ],
             ),
           ),
           Expanded(child: lista),
@@ -2524,7 +2566,10 @@ class _ListasScreenState extends State<ListasScreen>
     // guiada de avisos se ofrece arriba mientras quede
     // alguien sin avisar EN LO VISIBLE: un toque arranca
     // la cadena (que sigue siendo toque a toque).
-    final sinAvisar = totalLista - avisadosLista;
+    // 1.50 (B4a-15): el botón cuenta avisables, no
+    // «total − avisados» (que incluía Casa, pausados y
+    // sin teléfono, inavisables por diseño).
+    final sinAvisar = avisablesRestantes;
     if (esColaCobro && sinAvisar > 0) {
       cuerpo = Column(
         children: [
