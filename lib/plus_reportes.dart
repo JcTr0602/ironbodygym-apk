@@ -595,6 +595,21 @@ List<ReportePlus> vencidosRecientesPlus(
 
 /// Lee la lista cruda de la RPC y la convierte en reportes
 /// (función pura sobre la respuesta: testeable sin red).
+/// A10-28·a (1.50, PURO): ¿la respuesta de la RPC de
+/// reportes tiene la forma esperada (lista directa, o mapa
+/// con 'reportes'/'pendientes' como lista)? El parser es
+/// TOLERANTE por contrato (forma rara = lista vacía), pero
+/// en dinero de invitados un vacío-con-éxito puede esconder
+/// reportes: la paginación valida la forma con esta función
+/// y convierte la inesperada en ERROR visible con reintento.
+bool formaReportesPlusValida(dynamic res) {
+  if (res is List) return true;
+  if (res is Map) {
+    return res['reportes'] is List || res['pendientes'] is List;
+  }
+  return false;
+}
+
 List<ReportePlus> parsearReportesPlus(dynamic res) {
   final lista = res is Map ? (res['reportes'] ?? res['pendientes']) : res;
   // Lote 1.35 (SL-1 · BG-01): el contrato de esta función es
@@ -677,6 +692,14 @@ class PlusReportesService {
         'p_desde': desde,
       };
       final res = await _rpcLectura(kRpcListarReportesPlus, params);
+      // A10-28·a: forma inesperada = error (el llamador lo
+      // muestra con reintento), nunca una página vacía con
+      // éxito que escondería reportes de dinero.
+      if (!formaReportesPlusValida(res)) {
+        throw StateError(
+            '$kRpcListarReportesPlus: forma inesperada en la '
+            'respuesta de reportes Plus');
+      }
       final pagina = parsearReportesPlus(res);
       // F1F-19: el fin de página se decide por la página
       // CRUDA del servidor, no por la parseada — una fila
