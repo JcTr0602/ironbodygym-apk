@@ -1145,11 +1145,18 @@ class _HubTurnosScreenState extends State<HubTurnosScreen> {
       try {
         // La escritura ÚNICA de excepciones (A9d-08): la
         // misma que el calendario.
-        await persistirExcepcionesTurnos(copia);
+        // 1.50 (A9d-19): con la op encolada y solo el
+        // espejo local fallido, la suplencia SÍ quedó
+        // registrada (viajará al servidor): se avisa del
+        // espejo pendiente, no «no se pudo registrar».
+        final rp = await persistirExcepcionesTurnos(copia);
         unawaited(SyncEngine.instance.run());
-        _snack(r.suplente == null
-            ? 'Franja sin nadie ese día.'
-            : 'Suplencia registrada: ${r.suplente!.nombre} ese día.');
+        _snack(rp.espejoFallo
+            ? 'Suplencia registrada; la copia de este '
+                'teléfono se actualizará al sincronizar.'
+            : r.suplente == null
+                ? 'Franja sin nadie ese día.'
+                : 'Suplencia registrada: ${r.suplente!.nombre} ese día.');
         await _cargar();
       } catch (e) {
         _snack('No se pudo registrar la suplencia.');

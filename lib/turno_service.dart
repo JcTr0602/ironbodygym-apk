@@ -148,7 +148,15 @@ String textoFaseSyncCierre(String fase) {
 /// calendario de excepciones; cada llamador poda antes
 /// con SU criterio y conserva su aviso y su post-paso
 /// (el hub dispara la sync; el calendario, no).
-Future<void> persistirExcepcionesTurnos(
+/// 1.50 (A9d-19): en DOS FASES, como horario_turnos
+/// (P-GES-60) — FASE 1 encola la op: si falla, no se
+/// guardó NADA y la excepción sube al llamador. FASE 2
+/// vuelca el espejo local en su propio try: si falla, la
+/// op YA viajará al servidor, así que NO es un fracaso
+/// del guardado — se devuelve `espejoFallo: true` para
+/// que el llamador lo avise sin revertir ni decir «no se
+/// guardó».
+Future<({bool espejoFallo})> persistirExcepcionesTurnos(
     Map<String, Map<String, String?>> excepciones) async {
   final mapa = <String, dynamic>{
     for (final e in excepciones.entries)
@@ -161,9 +169,17 @@ Future<void> persistirExcepcionesTurnos(
     tipo: 'ajuste',
     payload: {'clave': 'horario_excepciones', 'valor': mapa},
   );
-  final aj = await LocalDb.instance.getAjustes();
-  aj['horario_excepciones'] = mapa;
-  await LocalDb.instance.setAjustes(aj);
+  var espejoFallo = false;
+  try {
+    final aj = await LocalDb.instance.getAjustes();
+    aj['horario_excepciones'] = mapa;
+    await LocalDb.instance.setAjustes(aj);
+  } catch (e) {
+    espejoFallo = true;
+    AppLog.error('turno_service', 'excepciones_espejo_fallo',
+        d: '$e');
+  }
+  return (espejoFallo: espejoFallo);
 }
 
 class TurnoService {

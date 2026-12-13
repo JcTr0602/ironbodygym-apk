@@ -177,10 +177,20 @@ class _CalendarioTurnosScreenState extends State<CalendarioTurnosScreen> {
     try {
       final podadas = podarExcepciones(_excepciones);
       // La escritura ÚNICA de excepciones (A9d-08).
-      await persistirExcepcionesTurnos(podadas);
+      // 1.50 (A9d-19): si la op ya se encoló y solo falló
+      // el espejo local, NO se revierte ni se dice «no se
+      // guardó»: quedó guardado y viajará; la copia local
+      // se pondrá al día al sincronizar.
+      final r = await persistirExcepcionesTurnos(podadas);
       _excepciones = podadas;
       if (mounted) {
-        mostrarSnack(context, 'Excepciones guardadas', significado: SignificadoChip.exito);
+        mostrarSnack(
+            context,
+            r.espejoFallo
+                ? 'Excepciones guardadas; la copia de este '
+                    'teléfono se actualizará al sincronizar'
+                : 'Excepciones guardadas',
+            significado: SignificadoChip.exito);
       }
     } catch (e) {
       // G-A-33: el guardado falló → la edición NO quedó
