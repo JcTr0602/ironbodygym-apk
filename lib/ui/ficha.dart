@@ -4353,8 +4353,14 @@ class _FichaScreenState extends State<FichaScreen> {
       // 1.32 (O2F2, Pieza 4): la anulación se confirma
       // DESLIZANDO en su hoja (antes un botón «Sí, anular»
       // al alcance de un toque accidental).
-      final motivoTexto =
-          await _DialogoAnularPagoFicha.mostrar(context);
+      final motivoTexto = await _DialogoAnularPagoFicha.mostrar(
+        context,
+        // 1.50 (B2b-02): el resumen sale del pago REAL que
+        // se está corrigiendo (importe, fecha y método).
+        resumenPago: '${fmtMonto(p['monto'])} CUP · '
+            '${fmtFecha(p['fecha'] as String?)} · '
+            '${etiquetaMetodoPagoFicha('${p['metodo'] ?? ''}')}',
+      );
       if (motivoTexto == null || !mounted) return;
       final motivo = motivoTexto.trim();
       if (motivo.isEmpty) {
@@ -7305,14 +7311,21 @@ class _DialogoMotivoCuentaCasaState extends State<_DialogoMotivoCuentaCasa> {
 /// deslizador solo se habilita con el motivo escrito; el
 /// llamador conserva su guarda de motivo vacío.
 class _DialogoAnularPagoFicha extends StatefulWidget {
-  const _DialogoAnularPagoFicha();
+  // 1.50 (B2b-02, la CRÍTICA del bloque): la hoja de anular
+  // IDENTIFICA el pago — resumen inmutable (importe, fecha
+  // y método) que el llamador compone desde el pago real.
+  const _DialogoAnularPagoFicha({required this.resumenPago});
 
-  static Future<String?> mostrar(BuildContext context) {
+  final String resumenPago;
+
+  static Future<String?> mostrar(BuildContext context,
+      {required String resumenPago}) {
     return showModalBottomSheet<String>(
       context: context,
       isScrollControlled: true,
       showDragHandle: true,
-      builder: (ctx) => const _DialogoAnularPagoFicha(),
+      builder: (ctx) =>
+          _DialogoAnularPagoFicha(resumenPago: resumenPago),
     );
   }
 
@@ -7361,6 +7374,22 @@ class _DialogoAnularPagoFichaState extends State<_DialogoAnularPagoFicha> {
           const Text('¿Seguro? El pago quedará anulado en el sistema. '
               'Esta acción se sincronizará.'),
           const SizedBox(height: 12),
+          // 1.50 (B2b-02): el resumen INMUTABLE del pago,
+          // sobre el campo del motivo: qué se anula se lee
+          // antes de escribir por qué.
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.all(AppEspacio.md),
+            decoration: BoxDecoration(
+              color: AppColores.superficie(context),
+              borderRadius: BorderRadius.circular(AppRadio.md),
+              border: Border.all(color: AppColores.borde(context)),
+            ),
+            child: Text(widget.resumenPago,
+                style: AppTexto.cuerpo
+                    .copyWith(fontWeight: FontWeight.w700)),
+          ),
+          const SizedBox(height: 12),
           TextField(
             controller: _motivoCtrl,
             onChanged: (_) => setState(() {}),
@@ -7382,7 +7411,9 @@ class _DialogoAnularPagoFichaState extends State<_DialogoAnularPagoFicha> {
             alignment: Alignment.centerRight,
             child: TextButton(
                 onPressed: () => Navigator.pop(context),
-                child: const Text('No')),
+                // 1.50 (B2b-02): «Cancelar», como en el resto
+                // de diálogos de la casa (fuera el «No»).
+                child: const Text('Cancelar')),
           ),
         ],
       ),
