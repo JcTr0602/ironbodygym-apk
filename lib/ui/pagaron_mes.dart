@@ -56,6 +56,16 @@ class _PagaronMesScreenState extends State<PagaronMesScreen> {
   final _qCtrl = TextEditingController();
   String _q = '';
 
+  /// 1.50 (B4b-05): controlador de la lista — al buscar o
+  /// limpiar, la lista vuelve arriba (antes te quedabas
+  /// desplazado en mitad de una lista ya filtrada).
+  final _scrollCtrl = ScrollController();
+
+  void _alCambiarBusqueda(String v) {
+    setState(() => _q = v);
+    if (_scrollCtrl.hasClients) _scrollCtrl.jumpTo(0);
+  }
+
   /// El mes mostrado: el pedido o el en curso.
   String get _pref => widget.pref ?? NominaCalc.prefMesActual();
 
@@ -70,6 +80,7 @@ class _PagaronMesScreenState extends State<PagaronMesScreen> {
   @override
   void dispose() {
     _qCtrl.dispose();
+    _scrollCtrl.dispose();
     super.dispose();
   }
 
@@ -326,7 +337,7 @@ class _PagaronMesScreenState extends State<PagaronMesScreen> {
                 height: 52,
                 child: TextField(
                   controller: _qCtrl,
-                  onChanged: (v) => setState(() => _q = v),
+                  onChanged: _alCambiarBusqueda,
                   decoration: InputDecoration(
                     hintText: 'Buscar cliente…',
                     prefixIcon: const Icon(Icons.search_rounded),
@@ -385,6 +396,7 @@ class _PagaronMesScreenState extends State<PagaronMesScreen> {
                         : RefrescoIron(
                         onRefresh: _actualizar,
                         child: ListView.builder(
+                          controller: _scrollCtrl,
                           // H-04: si hay protegidos ocultos, la
                           // última fila es la nota que reconcilia
                           // el título (canónico) con las filas
