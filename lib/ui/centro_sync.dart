@@ -276,22 +276,34 @@ class _CentroSyncScreenState extends State<CentroSyncScreen> {
           // en las dos secciones, con dos botones).
           Tarjeta(
             padding: const EdgeInsets.all(AppEspacio.md),
-            child: Row(
+            // 1.50 (B7-12): columna texto → acción (el Row
+            // estrangulaba el texto contra el botón a 360 dp).
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Icon(Icons.error_outline_rounded,
-                    color: AppColores.errorTexto(context)),
-                const SizedBox(width: 8),
-                const Expanded(
-                  child: Text(
-                    'Lecturas parciales en el diario de '
-                    'sincronización (detalle arriba).',
-                    style: AppTexto.cuerpo,
-                  ),
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Icon(Icons.error_outline_rounded,
+                        color: AppColores.errorTexto(context)),
+                    const SizedBox(width: 8),
+                    const Expanded(
+                      child: Text(
+                        'Lecturas parciales en el diario de '
+                        'sincronización (detalle arriba).',
+                        style: AppTexto.cuerpo,
+                      ),
+                    ),
+                  ],
                 ),
-                TextButton(
-                  onPressed: _cargar,
-                  style: TextButton.styleFrom(minimumSize: const Size(0, 48)),
-                  child: const Text('Reintentar'),
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: TextButton(
+                    onPressed: _cargar,
+                    style:
+                        TextButton.styleFrom(minimumSize: const Size(0, 48)),
+                    child: const Text('Reintentar'),
+                  ),
                 ),
               ],
             ),
@@ -299,22 +311,32 @@ class _CentroSyncScreenState extends State<CentroSyncScreen> {
         if (primero != null)
           Tarjeta(
             padding: const EdgeInsets.all(AppEspacio.md),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
+            // 1.50 (B7-12): columna texto → acción.
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                const Icon(Icons.warning_amber_rounded,
-                    color: AppColores.alerta),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    '${primero.titulo}: ${primero.detalle}',
-                    style: AppTexto.cuerpo,
-                  ),
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Icon(Icons.warning_amber_rounded,
+                        color: AppColores.alerta),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        '${primero.titulo}: ${primero.detalle}',
+                        style: AppTexto.cuerpo,
+                      ),
+                    ),
+                  ],
                 ),
-                TextButton(
-                  onPressed: () => _abrirDestinoAviso(primero),
-                  style: TextButton.styleFrom(minimumSize: const Size(0, 48)),
-                  child: Text(_esDueno ? 'Revisar' : 'Ver mi cola'),
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: TextButton(
+                    onPressed: () => _abrirDestinoAviso(primero),
+                    style:
+                        TextButton.styleFrom(minimumSize: const Size(0, 48)),
+                    child: Text(_esDueno ? 'Revisar' : 'Ver mi cola'),
+                  ),
                 ),
               ],
             ),
@@ -1167,25 +1189,34 @@ class _DetalleCorridaSyncScreenState extends State<DetalleCorridaSyncScreen> {
         () => Tarjeta(
                     padding: const EdgeInsets.all(AppEspacio.md),
                     colorBorde: AppColores.error,
-                    child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
+                    // 1.50 (B7-12): columna texto → acción.
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        Icon(Icons.error_outline_rounded,
-                            color: AppColores.errorTexto(context)),
-                        const SizedBox(width: 8),
-                        const Expanded(
-                          child: Text(
-                            'No se pudo leer el desglose '
-                            'completo de esta corrida: lo que '
-                            'falta puede existir.',
-                            style: AppTexto.cuerpo,
-                          ),
+                        Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Icon(Icons.error_outline_rounded,
+                                color: AppColores.errorTexto(context)),
+                            const SizedBox(width: 8),
+                            const Expanded(
+                              child: Text(
+                                'No se pudo leer el desglose '
+                                'completo de esta corrida: lo que '
+                                'falta puede existir.',
+                                style: AppTexto.cuerpo,
+                              ),
+                            ),
+                          ],
                         ),
-                        TextButton(
-                          onPressed: _cargar,
-                          style: TextButton.styleFrom(
-                              minimumSize: const Size(0, 48)),
-                          child: const Text('Reintentar'),
+                        Align(
+                          alignment: Alignment.centerRight,
+                          child: TextButton(
+                            onPressed: _cargar,
+                            style: TextButton.styleFrom(
+                                minimumSize: const Size(0, 48)),
+                            child: const Text('Reintentar'),
+                          ),
                         ),
                       ],
                     ),

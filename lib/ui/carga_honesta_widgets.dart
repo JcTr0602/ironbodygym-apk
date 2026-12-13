@@ -44,16 +44,22 @@ class BandaErrorSobreDatos extends StatelessWidget {
     final texto = nombreFuente == null
         ? '$mensaje$hora'
         : 'No se pudo actualizar $nombreFuente$hora';
+    // 1.50 (B7-12): patrón de la casa en COLUMNA (texto →
+    // acción debajo, como TarjetaAvisoPersistente): en Row
+    // el botón estrangulaba el texto a 360 dp.
     return Padding(
       padding: const EdgeInsets.only(bottom: AppEspacio.sm),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Expanded(child: ErrorInline(texto)),
+          ErrorInline(texto),
           if (onReintentar != null)
-            TextButton(
-              onPressed: onReintentar,
-              child: const Text('Reintentar'),
+            Align(
+              alignment: Alignment.centerRight,
+              child: TextButton(
+                onPressed: onReintentar,
+                child: const Text('Reintentar'),
+              ),
             ),
         ],
       ),
