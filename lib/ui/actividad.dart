@@ -4789,7 +4789,25 @@ class _HojaFiltrosActividadState extends State<_HojaFiltrosActividad> {
                     setState(() {
                       _guardadosLocales.removeWhere(
                           (x) => x['nombre'] == nombreGuardado);
-                      _guardadosLocales.add({'nombre': nombreGuardado});
+                      // A10-23·c: el chip local lleva el
+                      // SNAPSHOT COMPLETO (la misma forma
+                      // que _snapshotFiltros), no solo el
+                      // nombre: con {'nombre': …} a secas,
+                      // tocar el chip recién guardado
+                      // aplicaba «todo» en vez de los
+                      // criterios que se acababan de guardar.
+                      _guardadosLocales.add({
+                        'nombre': nombreGuardado,
+                        'filtro': fTipo,
+                        'filtroActor': fActor,
+                        'filtroFecha': fFecha,
+                        'rangoIni': rIni?.toIso8601String(),
+                        'rangoFin': rFin?.toIso8601String(),
+                        'agruparPor': fAgrupar,
+                        'filtroMonto': sMonto,
+                        'montoMin': sMin,
+                        'montoMax': sMax,
+                      });
                     });
                   }
                 },
