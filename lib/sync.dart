@@ -15061,6 +15061,20 @@ class SyncEngine {
     return rows.length;
   }
 
+  /// 1.50 (A1-23·c): guardar el error por tabla SIN que
+  /// un segundo fallo enmascare la causa: si el propio
+  /// setMeta del catch lanza (BD llena), su excepción
+  /// sustituía a la original antes del rethrow y el
+  /// diagnóstico perdía el motivo real. El guardado es
+  /// best-effort; la causa la lleva el rethrow.
+  Future<void> _guardarErrorTablaSeguro(String clave, Object e) async {
+    try {
+      final errTxt = '$e';
+      await _db.setMeta(clave,
+          errTxt.length > 200 ? errTxt.substring(0, 200) : errTxt);
+    } catch (_) {}
+  }
+
   Future<int> _pullTiposIncidencia({CorteManifiesto? corte}) async {
     var wm =
         await _db.getWatermarkTabla('incidencias_tipos');
@@ -15187,9 +15201,7 @@ class SyncEngine {
       AppLog.error(
           'sync', 'pull_tipos_fallo', d: '$e');
       // v1.3.1 (Argón pull r2): guardar error por tabla para el diagnóstico.
-      final errTxt = '$e';
-      await _db.setMeta('wm_err_incidencias_tipos',
-          errTxt.length > 200 ? errTxt.substring(0, 200) : errTxt);
+      await _guardarErrorTablaSeguro('wm_err_incidencias_tipos', e);
       // Argón B2: rethrow para que pull() detecte el fallo.
       rethrow;
     }
@@ -15702,9 +15714,7 @@ class SyncEngine {
       AppLog.error(
           'sync', 'pull_inc_fallo', d: '$e');
       // v1.3.1 (Argón pull r2): guardar error por tabla para el diagnóstico.
-      final errTxt = '$e';
-      await _db.setMeta('wm_err_incidencias',
-          errTxt.length > 200 ? errTxt.substring(0, 200) : errTxt);
+      await _guardarErrorTablaSeguro('wm_err_incidencias', e);
       // Argón B2: rethrow para que pull() detecte el fallo.
       rethrow;
     } finally {
@@ -15976,9 +15986,7 @@ class SyncEngine {
           'sync', 'pull_inc_com_fallo',
           d: '$e');
       // v1.3.1 (Argón pull r2): guardar error por tabla para el diagnóstico.
-      final errTxt = '$e';
-      await _db.setMeta('wm_err_incidencias_comentarios',
-          errTxt.length > 200 ? errTxt.substring(0, 200) : errTxt);
+      await _guardarErrorTablaSeguro('wm_err_incidencias_comentarios', e);
       rethrow;
     } finally {
       // H11: cierre de retenciones garantizado (ver
@@ -16137,9 +16145,7 @@ class SyncEngine {
       return total;
     } catch (e) {
       AppLog.error('sync', 'pull_inc_fotos_fallo', d: '$e');
-      final errTxt = '$e';
-      await _db.setMeta('wm_err_incidencias_fotos',
-          errTxt.length > 200 ? errTxt.substring(0, 200) : errTxt);
+      await _guardarErrorTablaSeguro('wm_err_incidencias_fotos', e);
       rethrow;
     } finally {
       // H11: cierre de retenciones garantizado (ver
@@ -16284,9 +16290,7 @@ class SyncEngine {
           d: '$e');
       // v1.3.1 (Argón pull r2): guardar error por tabla para
       // el diagnóstico, como las demás sub-bajadas.
-      final errTxt = '$e';
-      await _db.setMeta('wm_err_incidencias_historial',
-          errTxt.length > 200 ? errTxt.substring(0, 200) : errTxt);
+      await _guardarErrorTablaSeguro('wm_err_incidencias_historial', e);
       rethrow;
     } finally {
       // H11: cierre de retenciones garantizado (ver

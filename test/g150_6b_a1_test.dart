@@ -63,6 +63,24 @@ void main() {
     });
   });
 
+  group('A1-23·c · el guardado del error por tabla no enmascara '
+      'la causa original', () {
+    test('los cinco pulls de incidencias guardan su wm_err_ vía '
+        '_guardarErrorTablaSeguro', () {
+      expect(sync, contains('Future<void> _guardarErrorTablaSeguro('));
+      for (final clave in [
+        'wm_err_incidencias_tipos',
+        'wm_err_incidencias',
+        'wm_err_incidencias_comentarios',
+        'wm_err_incidencias_fotos',
+        'wm_err_incidencias_historial',
+      ]) {
+        expect(sync, contains("_guardarErrorTablaSeguro('$clave', e);"),
+            reason: clave);
+      }
+    });
+  });
+
   group('A1-22·d · la evaluación del espejo lleva generación y '
       'Reintentar se apaga en curso', () {
     test('_evaluar captura generación y el botón honra '
