@@ -1370,6 +1370,21 @@ class _EditorPlanNutricionalState
                 )
               : Column(
               children: [
+                // A10-31·k (SOL): las bandas y los campos
+                // fijos (borrador, avisos, objetivo, macros)
+                // viven en una zona deslizable de altura
+                // flexible: en pantallas de poca altura la
+                // columna desbordaba y la pantalla se rompía.
+                // En tamaño normal se ven igual, en el mismo
+                // orden, y el campo del plan se queda con el
+                // espacio restante como hasta ahora.
+                Flexible(
+                  fit: FlexFit.loose,
+                  child: SingleChildScrollView(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
                 // 1.45 · IA-PLAN-145: la banda del modo
                 // borrador — qué es este texto, el
                 // interruptor del aviso y el descarte.
@@ -1660,6 +1675,10 @@ class _EditorPlanNutricionalState
                         ],
                       ),
                     ],
+                  ),
+                ),
+                      ],
+                    ),
                   ),
                 ),
                 const SizedBox(height: 8),
