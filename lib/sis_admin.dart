@@ -627,6 +627,15 @@ String? validarPayloadRecogida({
 /// Consecuencia calculada de la recogida sobre el pendiente,
 /// para el CampoMoneda del flujo: cubre / queda anticipada /
 /// queda pendiente.
+/// A10-32·a (SOL): un monto como se LEE en un texto —
+/// redondeado a centavos SOLO para pintarlo (30.0 → «30»,
+/// 0.30000000000000004 → «0.3»); el valor calculado y el
+/// guardado no se tocan.
+String _montoTextoRecogida(double v) {
+  final r = (v * 100).round() / 100;
+  return r == r.roundToDouble() ? '${r.round()}' : '$r';
+}
+
 String consecuenciaRecogida({
   required double pendiente,
   required double recogido,
@@ -634,12 +643,13 @@ String consecuenciaRecogida({
   if (recogido >= pendiente && pendiente > 0) {
     final sobra = recogido - pendiente;
     return sobra > 0
-        ? 'Cubre el pendiente y quedan $sobra anticipados'
+        ? 'Cubre el pendiente y quedan '
+            '${_montoTextoRecogida(sobra)} anticipados'
         : 'Cubre el pendiente';
   }
   if (pendiente <= 0 && recogido > 0) {
     return 'Queda anticipada: no había pendiente';
   }
   final falta = pendiente - recogido;
-  return 'Queda pendiente $falta por entregar';
+  return 'Queda pendiente ${_montoTextoRecogida(falta)} por entregar';
 }
