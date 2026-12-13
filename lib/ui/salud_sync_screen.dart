@@ -421,11 +421,29 @@ class _SaludSyncScreenState extends State<SaludSyncScreen> {
                               '${d.cargadoEn == null ? '' : ' de las '
                                   '${d.cargadoEn!.hour.toString().padLeft(2, '0')}:'
                                   '${d.cargadoEn!.minute.toString().padLeft(2, '0')}'}'
-                              '. Tira para reintentar.',
+                              '.',
+                          // 1.50 (B7-08): acción VISIBLE de
+                          // 48 dp en el propio aviso, como en
+                          // sus hermanas — antes solo decía
+                          // «Tira para reintentar» sin botón.
+                          acciones: [
+                            TextButton(
+                              onPressed: () {
+                                setState(() => _cargando = true);
+                                _cargar();
+                              },
+                              style: TextButton.styleFrom(
+                                  minimumSize: const Size(0, 48)),
+                              child: const Text('Reintentar'),
+                            ),
+                          ],
                         ),
                         const SizedBox(height: AppEspacio.md),
                       ],
-                      if (d.cargadoEn != null) ...[
+                      // 1.50 (B7-08): con error de recarga, la
+                      // línea «Foto de las …» no se repite bajo
+                      // el aviso: la banda ya trae esa hora.
+                      if (d.cargadoEn != null && !_errorCarga) ...[
                         Text(
                           'Foto de las '
                           '${d.cargadoEn!.hour.toString().padLeft(2, '0')}:'
