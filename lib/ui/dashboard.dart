@@ -637,20 +637,22 @@ class _DashboardScreenState extends State<DashboardScreen> {
   }
 
   /// (M2-BC C1) Tarjeta héroe del Dashboard: la foto del
-  /// mes de un vistazo en la tarjeta con el gradiente de la
-  /// marca — ingresos del mes, utilidad (con la etiqueta
-  /// honesta de [filaUtilidadBalance]) y pendiente a
-  /// entregar — con las cifras animadas de la casa.
+  /// Mes de un vistazo en la tarjeta grafito (B1b-04) —
+  /// ingresos del mes y pendiente a entregar (B1b-03: la
+  /// utilidad vive solo en la banda de balance) — con las
+  /// cifras animadas de la casa. Tocarla abre el detalle
+  /// de ingresos del mes (el destino que tenía el segmento
+  /// «Este mes» de la banda, retirado en B1b-03).
   Widget _tarjetaHeroe() {
-    final utilidad = filaUtilidadBalance(
-        ingresos: _mes, gastos: _gastosMes, nominaProy: _nominaProy);
     var pendCup = 0.0;
     var pendUsd = 0.0;
     for (final t in _pend) {
       pendCup += (t['total'] as double?) ?? 0;
       pendUsd += (t['total_usd'] as double?) ?? 0;
     }
-    return Container(
+    return GestureDetector(
+      onTap: () => _detalleIngresos('mes'),
+      child: Container(
       padding: const EdgeInsets.all(AppEspacio.lg),
       decoration: BoxDecoration(
         // 1.50 (B1b-04): fuera el gradiente naranja y la sombra
@@ -701,9 +703,11 @@ class _DashboardScreenState extends State<DashboardScreen> {
           Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Expanded(
-                  child: _heroeCifra(utilidad.etiqueta, utilidad.valor,
-                      'CUP')),
+              // 1.50 (B1b-03): una casa por cifra — la utilidad
+              // NO se repite aquí: su casa es la banda de
+              // balance (_bandaBalance, justo en este scroll).
+              // El héroe conserva ingresos del mes y el
+              // pendiente a entregar.
               // F2F-26 (115-06): sin pendiente no hay cifra en
               // cero permanente en el héroe.
               if (pendCup > 0 || pendUsd > 0)
@@ -754,6 +758,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
             }),
           ],
         ],
+      ),
       ),
     );
   }
@@ -1261,9 +1266,9 @@ class _DashboardScreenState extends State<DashboardScreen> {
             _segmentoIngreso('7 días', _semana,
                 Icons.date_range_rounded,
                 () => _detalleIngresos('semana')),
-            _segmentoIngreso('Este mes', _mes,
-                Icons.calendar_month_rounded,
-                () => _detalleIngresos('mes')),
+            // 1.50 (B1b-03): el segmento «Este mes» repetía la
+            // cifra del héroe; fuera. El detalle del mes se abre
+            // tocando el héroe.
           ],
         ),
       ),
@@ -1350,10 +1355,6 @@ class _DashboardScreenState extends State<DashboardScreen> {
   /// neta real). El título de sección vive en el build
   /// (EncabezadoSeccion, H6); aquí ya no se repite.
   Widget _desgloses() {
-    // 1.25 T06: la utilidad y su etiqueta salen de la
-    // función única (con nómina, «real» la descuenta).
-    final utilidad = filaUtilidadBalance(
-        ingresos: _mes, gastos: _gastosMes, nominaProy: _nominaProy);
     // 1.36 H-C3 (136-1030, GF-066): acceso nulo-seguro con
     // toDouble (un monto entero en el mapa tumbaba el
     // desglose con el cast implícito).
@@ -1410,7 +1411,11 @@ class _DashboardScreenState extends State<DashboardScreen> {
                 style:
                     AppTexto.cuerpo.copyWith(fontWeight: FontWeight.bold)),
             const SizedBox(height: AppEspacio.xs),
-            _filaDetalle('Ingresos brutos', _mes),
+            // 1.50 (B1b-03): «Ingresos brutos» (= _mes) no se
+            // repite aquí: su casa es el héroe. La utilidad
+            // tampoco: su casa es _bandaBalance(), la banda que
+            // abre este mismo bloque. Aquí quedan gastos y
+            // nómina, que no viven en ningún otro sitio.
             _filaDetalle('Gastos', _gastosMes),
             if (_nominaProy != null) ...[
               _filaDetalle('Nómina proyectada', _nominaProy!),
@@ -1419,12 +1424,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
                 style: AppTexto.metadato.copyWith(color: AppColores.textoSecundario(context)),
               ),
             ],
-            // 1.25 T06: la utilidad REAL ya descuenta la
-            // nómina proyectada cuando está calculada (la
-            // fila «estimada tras nómina» sobra); sin ella,
-            // la etiqueta avisa: «Utilidad antes de nómina».
-            _filaDetalle(utilidad.etiqueta, utilidad.valor,
-                negrita: true),
+            // 1.50 (B1b-03): la fila de utilidad salió de aquí
+            // (su única casa es _bandaBalance, arriba).
             // Q3 (Argón): la proyección es «Ritmo de cierre
             // estimado» y NO se muestra los días 1–2 del mes: con
             // 1 día de ingreso, actual/1*díasMes proyecta 30× el
