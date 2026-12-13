@@ -2571,7 +2571,12 @@ class _ColaScreenState extends State<ColaScreen> {
                   fontWeight: FontWeight.w800,
                   fontFeatures: const [FontFeature.tabularFigures()],
                 )),
+            // 1.50 (B4c-04, MATIZADA): las etiquetas del
+            // panel van a UNA línea (el nombre corto
+            // «Pendientes» sustituye al de dos líneas).
             Text(nombre,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
                 textAlign: TextAlign.center,
                 style: AppTexto.minuscula.copyWith(
                     color: AppColores.textoSecundario(context))),
@@ -2586,7 +2591,7 @@ class _ColaScreenState extends State<ColaScreen> {
         children: [
           grupo(Icons.warning_amber_rounded, 'Con error', conError,
               AppColores.error),
-          grupo(Icons.schedule_rounded, 'Esperando conexión', esperando,
+          grupo(Icons.schedule_rounded, 'Pendientes', esperando,
               AppColores.alerta),
           grupo(Icons.rate_review_rounded, 'En revisión', enRevision,
               AppColores.alerta),
