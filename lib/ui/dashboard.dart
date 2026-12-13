@@ -187,6 +187,11 @@ class _DashboardScreenState extends State<DashboardScreen> {
   List<String> _cumpleHoyNombres = [];
   List<String> _vencenHoyNombres = [];
   bool _salaCargada = false;
+
+  /// 1.50 (B1b-07): hay sala que contar solo si alguna de las
+  /// dos listas trae nombres; en vacío ni encabezado ni tarjeta.
+  bool get _haySala =>
+      _cumpleHoyNombres.isNotEmpty || _vencenHoyNombres.isNotEmpty;
   // 1.39 (G10-05, nº 84): ¿alguna carga del entrenador ha
   // completado SIN fallos de lectura? Hasta que una lo haga,
   // un fallo en «seguro» marca _falloCarga: los valores que se
@@ -950,8 +955,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
             const SizedBox(height: AppEspacio.sm),
             // H5 (Argón): «Hoy en sala» va POR ENCIMA del candado
             // de cifras: no son cifras, y hoy el return temprano
-            // lo ocultaba todo.
-            if (_salaCargada) ...[
+            // lo ocultaba todo. 1.50 (B1b-07): solo si hay sala.
+            if (_salaCargada && _haySala) ...[
               const EncabezadoSeccion(titulo: 'Hoy en sala'),
               _bloqueHoyEnSala(),
               const SizedBox(height: AppEspacio.sm),
@@ -1028,13 +1033,9 @@ class _DashboardScreenState extends State<DashboardScreen> {
                     ),
                     const SizedBox(height: AppEspacio.sm),
                   ],
-                  // H5 (Argón): «Hoy en sala» también abre la vista
-                  // sin candado, antes de las cifras.
-                  if (_salaCargada) ...[
-                    const EncabezadoSeccion(titulo: 'Hoy en sala'),
-                    _bloqueHoyEnSala(),
-                    const SizedBox(height: AppEspacio.lg),
-                  ],
+                  // 1.50 (B1b-07): «Hoy en sala» ya no abre la
+                  // vista del entrenador: baja tras «Mi pendiente
+                  // a entregar» (ver más abajo).
                   const EncabezadoSeccion(titulo: 'Mis cobros'),
                   Row(
                     children: [
@@ -1088,6 +1089,14 @@ class _DashboardScreenState extends State<DashboardScreen> {
                       ],
                     ),
                   ),
+                  // 1.50 (B1b-07): «Hoy en sala» tras «Mi
+                  // pendiente»: primero sus cobros y su pendiente,
+                  // después la sala. Solo si hay sala que contar.
+                  if (_salaCargada && _haySala) ...[
+                    const EncabezadoSeccion(titulo: 'Hoy en sala'),
+                    _bloqueHoyEnSala(),
+                    const SizedBox(height: AppEspacio.lg),
+                  ],
                   // T5 (1.20): sus diferencias de caja, si
                   // tiene: transparencia (el expediente no
                   // descuenta nada automáticamente).
@@ -2076,28 +2085,37 @@ class _DashboardScreenState extends State<DashboardScreen> {
   /// Se muestran 3 nombres como mucho y el resto como «y N más».
   Widget _bloqueHoyEnSala() {
     String nombres(List<String> l) {
-      if (l.isEmpty) return 'Nadie';
       if (l.length <= 3) return l.join(' · ');
       return '${l.take(3).join(' · ')} y ${l.length - 3} más';
     }
 
+    // 1.50 (B1b-07): tarjeta de ceros fuera — sin cumpleaños ni
+    // vencimientos no se pinta nada (antes salían dos filas
+    // «Nadie»); con una sola categoría, una sola fila.
+    if (_cumpleHoyNombres.isEmpty && _vencenHoyNombres.isEmpty) {
+      return const SizedBox.shrink();
+    }
     return Tarjeta(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          _filaUrgencia(
-            icono: Icons.cake_rounded,
-            color: AppColores.exito,
-            texto: 'Cumpleaños hoy',
-            detalle: nombres(_cumpleHoyNombres),
-          ),
-          const Divider(height: 12),
-          _filaUrgencia(
-            icono: Icons.event_busy_rounded,
-            color: AppColores.alerta,
-            texto: 'Vencen hoy',
-            detalle: nombres(_vencenHoyNombres),
-          ),
+          if (_cumpleHoyNombres.isNotEmpty)
+            _filaUrgencia(
+              icono: Icons.cake_rounded,
+              color: AppColores.exito,
+              texto: 'Cumpleaños hoy',
+              detalle: nombres(_cumpleHoyNombres),
+            ),
+          if (_cumpleHoyNombres.isNotEmpty &&
+              _vencenHoyNombres.isNotEmpty)
+            const Divider(height: 12),
+          if (_vencenHoyNombres.isNotEmpty)
+            _filaUrgencia(
+              icono: Icons.event_busy_rounded,
+              color: AppColores.alerta,
+              texto: 'Vencen hoy',
+              detalle: nombres(_vencenHoyNombres),
+            ),
         ],
       ),
     );
