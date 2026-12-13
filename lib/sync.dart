@@ -7895,7 +7895,21 @@ class SyncEngine {
           error: motivo,
         );
       }
-      if (await _aplicarEstadoServidor(op, rec)) {
+      // 1.50 (A1-14·b + A1-16·c): aislamiento por op y
+      // `cerradas` SOLO si la aplicación corrió — antes el
+      // uuid entraba en cerradas incondicionalmente tras la
+      // llamada y, si esta lanzaba, el barrido entero caía
+      // y la op quedaba además excluida de la consulta al
+      // servidor sin haberse cerrado.
+      bool aplicadaOp;
+      try {
+        aplicadaOp = await _aplicarEstadoServidor(op, rec);
+      } catch (e) {
+        AppLog.error('sync', 'cierre_espejo_aplicar_fallo',
+            d: '$uuid: $e');
+        continue;
+      }
+      if (aplicadaOp) {
         confirmadas++;
         uuids.add(uuid);
       } else if (esTerminalParaDetalle(rec)) {
@@ -8126,7 +8140,19 @@ class SyncEngine {
         porEnviar.add(op);
         continue;
       }
-      if (await _aplicarEstadoServidor(op, rec)) {
+      // 1.50 (A1-14·b + A1-16·c): aislamiento POR OP — una
+      // op venenosa al aplicar su estado no aborta la
+      // confirmación de las demás del Paso 1: el fallo va a
+      // bitácora y el bucle sigue.
+      bool aplicadaOp;
+      try {
+        aplicadaOp = await _aplicarEstadoServidor(op, rec);
+      } catch (e) {
+        AppLog.error('sync', 'paso1_aplicar_estado_fallo',
+            d: '$uuid: $e');
+        continue;
+      }
+      if (aplicadaOp) {
         aplicadas++;
         uuids.add(uuid);
       } else if (esTerminalParaDetalle(rec)) {
@@ -14187,17 +14213,29 @@ class SyncEngine {
     try {
       final enviadas = await _db.opsByEstado('enviada');
       if (enviadas.isEmpty) return;
-      final confirmados = await _resultadosOpsBatch(
-          [for (final o in enviadas) o['op_uuid'] as String]);
+      // 1.50 (A1-14·b + A1-16·c): uuid TOLERANTE (una fila
+      // con op_uuid de tipo inesperado ya no tumba la
+      // pasada entera vía cast) y aislamiento por op al
+      // aplicar: una op venenosa no aborta la confirmación
+      // de las demás en esta vía.
+      final confirmados = await _resultadosOpsBatch([
+        for (final o in enviadas)
+          if ('${o['op_uuid'] ?? ''}'.isNotEmpty) '${o['op_uuid']}'
+      ]);
       for (final op in enviadas) {
-        final rec = confirmados[op['op_uuid'] as String];
+        final rec = confirmados['${op['op_uuid'] ?? ''}'];
         // SA-01: la op pausada también pasa (ver barridoConfirmacion).
         if (rec == null ||
             (rec.estado == 'pendiente' &&
                 !esAccesoPausado(rec.resultado))) {
           continue;
         }
-        await _aplicarEstadoServidor(op, rec);
+        try {
+          await _aplicarEstadoServidor(op, rec);
+        } catch (e) {
+          AppLog.error('sync', 'sync_op_status_op_fallo',
+              d: '${op['op_uuid']}: $e');
+        }
       }
     } catch (e) {
       // No bloquea la sincronización si falla — pero Yunque B

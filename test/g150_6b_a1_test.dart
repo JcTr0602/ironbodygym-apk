@@ -21,6 +21,25 @@ void main() {
     return fuente.substring(i, i + largo);
   }
 
+  group('A1-14·b + A1-16·c · aislamiento por op al aplicar estados', () {
+    test('el Paso 1 envuelve _aplicarEstadoServidor en try por op', () {
+      expect(sync, contains("'paso1_aplicar_estado_fallo'"));
+    });
+    test('el cierre desde espejo solo marca cerradas si la '
+        'aplicación corrió', () {
+      expect(sync, contains("'cierre_espejo_aplicar_fallo'"));
+      final i = sync.indexOf("'cierre_espejo_aplicar_fallo'");
+      final tramo = sync.substring(i, i + 700);
+      expect(tramo, contains('cerradas.add(uuid);'));
+    });
+    test('_syncOpStatus: uuid tolerante sin cast y try por op', () {
+      final c = cuerpo('Future<void> _syncOpStatus() async {', 1600);
+      expect(c.contains("o['op_uuid'] as String"), isFalse,
+          reason: 'el cast duro debe desaparecer de _syncOpStatus');
+      expect(c, contains("'sync_op_status_op_fallo'"));
+    });
+  });
+
   group('A1-13·b · la sesión muerta no se traga en la verificación '
       'del Paso 1 ni en el barrido', () {
     test('ambos catches tienen su on SessionExpired con rethrow '
