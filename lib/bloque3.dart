@@ -1450,6 +1450,12 @@ class SolicitudesAdelantoService {
   static final SolicitudesAdelantoService instance =
       SolicitudesAdelantoService._();
 
+  /// 1.50 (A2-23·C): la última llamada a [mias] no pudo
+  /// leer las ops locales vivas: la lista devuelta es solo
+  /// el espejo y NO afirma que no haya pendientes locales.
+  /// La pantalla lo avisa con reintento (sin error total).
+  bool pendientesLocalesNoLeidos = false;
+
   /// Pedir un adelanto (entrenador). NUNCA escribe en `adelantos`:
   /// la solicitud vive en su espejo hasta que el dueño la resuelva.
   /// Payload del contrato (59f2ffd): {monto: int > 0, motivo} —
@@ -1575,6 +1581,7 @@ class SolicitudesAdelantoService {
   }
 
   Future<List<SolicitudAdelanto>> mias() async {
+    pendientesLocalesNoLeidos = false;
     final tid = AuthService().telegramId;
     if (tid == null) return [];
     final miasEspejo = await _espejoDe(tid);
@@ -1587,7 +1594,18 @@ class SolicitudesAdelantoService {
       // A2-08·C: filtradas por autor en SQL (el filtro Dart de
       // abajo se conserva como red).
       ops = await LocalDb.instance.pendingOpsLectura(telegramId: tid);
-    } catch (_) {}
+    } catch (e) {
+      // A2-23·C: antes catch mudo y la lista salía como si
+      // no hubiera ops vivas (ausencia falsa). Ahora se
+      // marca la bandera que la pantalla avisa y queda
+      // señal persistente; el espejo se sigue mostrando.
+      pendientesLocalesNoLeidos = true;
+      debugPrint('[adelantos] pendientes locales no leídos: $e');
+      unawaited(LocalDb.instance
+          .setMeta('diag_pendientes_no_leidos_adelanto',
+              isoHabana(ahoraHabana()))
+          .catchError((_) {}));
+    }
     // 1.39 (Argón M6-02): también las ops que el servidor
     // RECHAZÓ — atribuidas a la sesión, como las vivas —:
     // un pedido rechazado no puede desaparecer en silencio.
@@ -1983,6 +2001,10 @@ class SolicitudesRellenoService {
   static final SolicitudesRellenoService instance =
       SolicitudesRellenoService._();
 
+  /// 1.50 (A2-23·C): como en adelantos — la última [mias]
+  /// no pudo leer las ops locales vivas.
+  bool pendientesLocalesNoLeidos = false;
+
   /// Pedir relleno del pomo propio (entrenador). NUNCA mueve
   /// dosis: solo encola la solicitud. Payload del contrato:
   /// {suplemento_id} — desde la 1.39 (G-D-01) la app ya NO
@@ -2089,6 +2111,7 @@ class SolicitudesRellenoService {
   }
 
   Future<List<SolicitudRelleno>> mias() async {
+    pendientesLocalesNoLeidos = false;
     final tid = AuthService().telegramId;
     if (tid == null) return [];
     final miasEspejo = await _espejoDe(tid);
@@ -2098,7 +2121,16 @@ class SolicitudesRellenoService {
       // pendingOps() la petición en vuelo ni siquiera
       // llegaba al filtro y desaparecía de «mías».
       ops = await LocalDb.instance.pendingOpsLectura(telegramId: tid);
-    } catch (_) {}
+    } catch (e) {
+      // A2-23·C: como en adelantos — bandera + señal
+      // persistente, y el espejo se sigue mostrando.
+      pendientesLocalesNoLeidos = true;
+      debugPrint('[rellenos] pendientes locales no leídos: $e');
+      unawaited(LocalDb.instance
+          .setMeta('diag_pendientes_no_leidos_relleno',
+              isoHabana(ahoraHabana()))
+          .catchError((_) {}));
+    }
     return solicitudesRellenoConPendientes(
       espejo: miasEspejo,
       opsPendientes: [

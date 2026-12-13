@@ -105,6 +105,9 @@ class _MiNominaScreenState extends State<MiNominaScreen> {
   // carga (gemela de _libroFallo) — la sección lo dice en
   // vez de afirmar «Ninguna solicitud pendiente».
   bool _solicitudesFallo = false;
+  // 1.50 (A2-23·C): el espejo se leyó pero las ops locales
+  // vivas no: aviso visible con reintento, sin error total.
+  bool _solicitudesPendientesNoLeidos = false;
   List<Map<String, dynamic>> _eventos = [];
   List<SolicitudAdelanto> _solicitudes = [];
   List<Map<String, dynamic>> _ventas = [];
@@ -443,8 +446,12 @@ class _MiNominaScreenState extends State<MiNominaScreen> {
     }
     List<SolicitudAdelanto> solicitudes = [];
     var solicitudesFallo = false;
+    var solicitudesPendientesNoLeidos = false;
     try {
       solicitudes = await SolicitudesAdelantoService.instance.mias();
+      // A2-23·C: la bandera del servicio tras mias().
+      solicitudesPendientesNoLeidos = SolicitudesAdelantoService
+          .instance.pendientesLocalesNoLeidos;
     } catch (e) {
       // 1.39 G-A-30: antes catch mudo — la lista quedaba
       // en [] y la UI afirmaba «Ninguna solicitud
@@ -614,6 +621,7 @@ class _MiNominaScreenState extends State<MiNominaScreen> {
       _libro = libro;
       _libroFallo = libroFallo;
       _solicitudesFallo = solicitudesFallo;
+      _solicitudesPendientesNoLeidos = solicitudesPendientesNoLeidos;
       _eventos = eventos;
       _solicitudes = solicitudes;
       _ventas = ventas;
@@ -1508,6 +1516,23 @@ class _MiNominaScreenState extends State<MiNominaScreen> {
                   ],
                   const Text('Solicitudes pendientes (no descuentan)',
                       style: AppTexto.secundario),
+                  // 1.50 (A2-23·C): espejo sí, ops locales
+                  // no — se avisa con reintento sin pintar
+                  // ausencia falsa ni error total.
+                  if (_solicitudesPendientesNoLeidos &&
+                      !_solicitudesFallo) ...[
+                    Row(children: [
+                      const Expanded(
+                          child: Text(
+                              'Pendientes locales no leídos: lo '
+                              'que aún no ha subido puede no '
+                              'verse aquí.',
+                              style: AppTexto.secundario)),
+                      TextButton(
+                          onPressed: () => _cargar(),
+                          child: const Text('Reintentar')),
+                    ]),
+                  ],
                   // 1.39 G-A-30: con la lectura fallida se
                   // dice eso, no «ninguna pendiente».
                   if (_solicitudesFallo)
