@@ -1758,7 +1758,7 @@ class _DetalleArqueoScreenState extends State<DetalleArqueoScreen>
                               .fold<double>(
                                   0,
                                   (a, h) =>
-                                      a + diferenciaDeLiquidacion(h));
+                                      a + (diferenciaDeLiquidacion(h) ?? 0));
                           // 1.39 (Argón M3B-07): las
                           // diferencias USD también se suman
                           // (antes el resumen las ignoraba) y
@@ -1771,7 +1771,7 @@ class _DetalleArqueoScreenState extends State<DetalleArqueoScreen>
                               .fold<double>(
                                   0,
                                   (a, h) =>
-                                      a + diferenciaDeLiquidacion(h));
+                                      a + (diferenciaDeLiquidacion(h) ?? 0));
                           final hayDiferencias =
                               diferenciasCup > 0.01 ||
                                   diferenciasUsd > 0.01;
@@ -1957,8 +1957,18 @@ class _DetalleArqueoScreenState extends State<DetalleArqueoScreen>
                                       height: AppEspacio.sm),
                                   chipExpedienteDiferencia(
                                       _expedientes['${h['id']}']!),
-                                ] else if (diferenciaDeLiquidacion(
-                                        h) >
+                                ] else if (diferenciaDeLiquidacion(h) ==
+                                    null) ...[
+                                  // 1.50 A5a-29: liquidación
+                                  // incompleta: «Sin dato» y SIN
+                                  // «Abrir expediente» sobre una
+                                  // cifra que no existe.
+                                  const SizedBox(
+                                      height: AppEspacio.sm),
+                                  Text('Sin dato: liquidación incompleta',
+                                      style: AppTexto.metadato),
+                                ] else if ((diferenciaDeLiquidacion(h) ??
+                                        0) >
                                     0.01)
                                   Align(
                                     alignment: Alignment.centerRight,

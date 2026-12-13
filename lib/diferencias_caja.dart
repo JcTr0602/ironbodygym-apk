@@ -81,9 +81,17 @@ String etiquetaResolucionDiferencia(String? resolucion) {
 /// que sigue pendiente y se recoge en la siguiente; contarlo
 /// como diferencia pintaba como pérdida lo que solo era
 /// arrastre.
-double diferenciaDeLiquidacion(Map<String, dynamic> liq) {
-  final esp = (liq['monto_esperado'] as num?)?.toDouble() ?? 0;
-  final ent = (liq['monto_entregado'] as num?)?.toDouble() ?? 0;
+double? diferenciaDeLiquidacion(Map<String, dynamic> liq) {
+  // 1.50 A5a-29: null HONESTO cuando falta el esperado o el
+  // entregado — antes el ausente valía 0 y una liquidación
+  // incompleta pintaba diferencia 0 («cuadrada») y hasta
+  // ofrecía expediente sobre una cifra inventada. Como
+  // `montoHistorial`/`faltaLiquidacion` de caja_reglas.
+  final espN = liq['monto_esperado'];
+  final entN = liq['monto_entregado'];
+  if (espN is! num || entN is! num) return null;
+  final esp = espN.toDouble();
+  final ent = entN.toDouble();
   final arr = (liq['saldo_arrastre'] as num?)?.toDouble() ?? 0;
   // F1D-19: comparar redondeado a 2 decimales (centimos).
   final d = ((esp - ent - arr) * 100).roundToDouble() / 100;
@@ -224,7 +232,10 @@ class DiferenciasCajaService {
               'explicacion': p['explicacion'],
               'pendiente_sync': 1,
               if (liq != null) ...{
-                'monto': diferenciaDeLiquidacion(liq),
+                // 1.50 A5a-29: sin diferencia calculable no se
+                // inventa el monto del expediente provisional.
+                if (diferenciaDeLiquidacion(liq) != null)
+                  'monto': diferenciaDeLiquidacion(liq),
                 'moneda': LocalDb.monedaDe(liq),
                 'entrenador_telegram_id':
                     liq['entrenador_telegram_id'],
