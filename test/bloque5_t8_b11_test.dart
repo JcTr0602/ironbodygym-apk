@@ -231,10 +231,13 @@ void main() {
       expect(home.contains('Icons.close_rounded'), isTrue);
     });
 
-    test('widgets.dart: SyncBanner compacto y SyncPill a 48',
-        () {
+    test('widgets.dart: SyncBanner compacto a 48 (SyncPill '
+        'retirada en 1.50 A7e-07)', () {
       final w = _fuente('lib/ui/widgets.dart');
-      expect('1.23 B11'.allMatches(w).length, 2);
+      // 1.50 A7e-07: SyncPill se retiró — su marcador B11
+      // y su garantía de 48 salen con ella; queda solo la
+      // del SyncBanner.
+      expect('1.23 B11'.allMatches(w).length, 1);
       // 1.38 (integración): G10 suma el tercer elemento
       // con la garantía — la tira compacta de error del
       // SyncBanner mide 48 de alto, como la píldora; el
@@ -246,26 +249,17 @@ void main() {
       // texto; la garantía de 48 se conserva (la altura
       // real a escala normal la fija el grupo de abajo)
       // y el pin sigue a la forma compuesta.
-      expect('height: 48'.allMatches(w).length, 2);
+      expect('height: 48'.allMatches(w).length, 1);
       expect('minHeight: 48'.allMatches(w).length, 1);
-      expect('widthFactor: 1'.allMatches(w).length, 2);
+      expect('widthFactor: 1'.allMatches(w).length, 1);
     });
   });
 
   group('B11 alturas reales', () {
     setUpAll(_bdVacia);
 
-    testWidgets('SyncPill: el área tocable mide 48 de alto',
-        (t) async {
-      await t.pumpWidget(MaterialApp(
-        home: Scaffold(
-          body: Center(child: SyncPill(onTap: () {})),
-        ),
-      ));
-      await t.pump();
-      final tam = t.getSize(find.byType(InkWell));
-      expect(tam.height, 48);
-    });
+    // 1.50 A7e-07: el test de altura de SyncPill sale con
+    // la pieza retirada (0 usos vivos en producción).
 
     testWidgets('SyncBanner compacto: el área tocable mide '
         '48 de alto', (t) async {

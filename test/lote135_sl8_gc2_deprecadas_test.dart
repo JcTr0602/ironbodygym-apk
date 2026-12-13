@@ -121,14 +121,10 @@ void main() {
           reason: 'el texto de la marca es el de la regla de Jc');
     });
 
-    test('SyncPill lleva @Deprecated con el texto de la regla', () {
-      final anotacion = _anotacionPegada(src, 'SyncPill');
-      expect(anotacion, isNotEmpty,
-          reason: 'la anotación @Deprecated(...) debe cerrar '
-              'justo antes de la clase SyncPill');
-      expect(anotacion,
-          contains('la sync se dice una sola vez, con el icono de cabecera'),
-          reason: 'el texto de la marca es el de la regla de Jc');
+    test('SyncPill ya no existe (retirada en 1.50 A7e-07)', () {
+      expect(src, isNot(contains('class SyncPill extends')),
+          reason: 'SyncPill se retiró como limpieza menor: '
+              '0 usos vivos en producción');
     });
 
     test('IconoSyncCabecera NO está marcada (es la voz que queda)', () {
