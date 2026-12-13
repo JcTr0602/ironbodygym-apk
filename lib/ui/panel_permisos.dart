@@ -258,6 +258,12 @@ class _PanelPermisosState extends State<PanelPermisos> {
   /// solo cabecera + ACTIVO y una fila «Permisos · N de 14»;
   /// los interruptores salen solo al tocar esa fila.
   final Set<String> _expandidos = {};
+  // 1.50 (A10-22·i): toggles de permiso con guardado EN
+  // CURSO (clave 'email|permiso'). El movimiento optimista
+  // SOLO existe acompañado de este estado pendiente
+  // visible: el permiso es efectivo cuando el servidor
+  // confirma, no cuando el dedo se mueve.
+  final Set<String> _togglesPendientes = {};
 
   /// v1.4.4 (panel de código): serializa las operaciones por
   /// entrenador. Sin esto, dos toques rápidos sobre el mismo
@@ -596,7 +602,17 @@ class _PanelPermisosState extends State<PanelPermisos> {
       // esperaba su turno en la cola.
       final vivo = _instanciaViva(ent);
       final anterior = vivo.permisos[key] ?? false;
-      if (mounted) setState(() => vivo.permisos[key] = valor);
+      // A10-22·i: el movimiento optimista nace CON su
+      // estado pendiente (spinner en la fila, interruptor
+      // de esa clave inerte hasta resolver) y el orden de
+      // guardado sigue siendo el secuencial de _enSerie.
+      final clavePend = '${vivo.email}|$key';
+      if (mounted) {
+        setState(() {
+          _togglesPendientes.add(clavePend);
+          vivo.permisos[key] = valor;
+        });
+      }
       try {
         await Supabase.instance.client
             .rpc(
@@ -633,6 +649,17 @@ class _PanelPermisosState extends State<PanelPermisos> {
           setState(() => vivo.permisos[key] = anterior);
           mostrarSnack(context, 'Sin conexión. Cambio revertido.',
               significado: SignificadoChip.error);
+        }
+      } finally {
+        // A10-22·i: el estado pendiente se suelta SIEMPRE
+        // al resolver (confirmado, revertido o sin
+        // confirmar): sin finally, un camino de error lo
+        // dejaba puesto y la fila quedaba «guardando»
+        // para siempre.
+        if (mounted) {
+          setState(() => _togglesPendientes.remove(clavePend));
+        } else {
+          _togglesPendientes.remove(clavePend);
         }
       }
     });
@@ -991,11 +1018,20 @@ class _PanelPermisosState extends State<PanelPermisos> {
                     SwitchListTile(
                       title: Text(p.$2,
                           style: AppTexto.cuerpo),
-                      subtitle: Text(p.$3,
+                      // A10-22·i: el pendiente se LEE en la
+                      // fila («Guardando…»): el movimiento
+                      // optimista no se disfraza de hecho.
+                      subtitle: Text(
+                          _togglesPendientes
+                                  .contains('${ent.email}|${p.$1}')
+                              ? 'Guardando… se aplica al confirmar'
+                              : p.$3,
                           style: AppTexto.metadato),
                       value: ent.permisos[p.$1] ?? false,
-                      onChanged: (v) =>
-                          _togglePermiso(ent, p.$1, v),
+                      onChanged: _togglesPendientes
+                              .contains('${ent.email}|${p.$1}')
+                          ? null
+                          : (v) => _togglePermiso(ent, p.$1, v),
                       dense: true,
                     )
                   else
