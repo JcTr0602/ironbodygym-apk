@@ -996,6 +996,12 @@ class _ActividadScreenState extends State<ActividadScreen>
   // muerto y se podía tocar otra vez.
   bool _subiendoAhora = false;
 
+  // A10-18·c: marca de apertura del detalle — se pone al
+  // primer toque, antes de los awaits previos a la hoja, y
+  // se suelta al cerrarla; y candado de compartición.
+  bool _abriendoDetalle = false;
+  bool _compartiendo = false;
+
   Future<void> _sincronizar() async {
     if (_subiendoAhora) return;
     setState(() => _subiendoAhora = true);
@@ -2061,6 +2067,10 @@ class _ActividadScreenState extends State<ActividadScreen>
   /// v1.3.5 (Fase 1, E1+E2): modal de detalle al tocar la tarjeta.
   /// Aloja el botón "Recibo WhatsApp" (wa.me) y el acceso a la ficha.
   Future<void> _abrirDetalle(Map<String, dynamic> a) async {
+    // A10-18·c: un segundo toque mientras la hoja se está
+    // preparando (awaits previos) no abre otra hoja.
+    if (_abriendoDetalle) return;
+    _abriendoDetalle = true;
     final accion = '${a['accion'] ?? ''}';
     var cliId = _clienteIdDe(a);
     // 1.18 (Jc 2026-10-29, fix Actividad B): sin cliente_id, el
@@ -2176,7 +2186,10 @@ class _ActividadScreenState extends State<ActividadScreen>
     final telefono = cliId != null ? (_telefonos[cliId] ?? '') : '';
     final waNum = normalizarTelefonoWaMe(telefono);
     final fechaLarga = _fechaHoraLarga('${a['ts'] ?? ''}');
-    if (!mounted) return;
+    if (!mounted) {
+      _abriendoDetalle = false;
+      return;
+    }
     await showModalBottomSheet(
       context: context,
       isScrollControlled: true,
@@ -2338,6 +2351,7 @@ class _ActividadScreenState extends State<ActividadScreen>
         ),
       ),
     );
+    _abriendoDetalle = false;
   }
 
   /// El texto del recibo de un cobro (1.23, Delta Argón
@@ -2378,6 +2392,18 @@ class _ActividadScreenState extends State<ActividadScreen>
   /// es el de la moneda del cobro, una sola.
   Future<void> _compartirTarjetaRecibo(Map<String, dynamic> a, String titulo,
       String montoTxt, double cup, double usd) async {
+    // A10-18·c: una compartición en curso no se duplica.
+    if (_compartiendo) return;
+    _compartiendo = true;
+    try {
+      await _compartirTarjetaReciboInterno(a, titulo, montoTxt, cup, usd);
+    } finally {
+      _compartiendo = false;
+    }
+  }
+
+  Future<void> _compartirTarjetaReciboInterno(Map<String, dynamic> a,
+      String titulo, String montoTxt, double cup, double usd) async {
     final idRecibo = _clienteIdDe(a);
     if (idRecibo == null) return;
     // P2#2: la misma defensa que el recibo de texto.
@@ -2431,6 +2457,18 @@ class _ActividadScreenState extends State<ActividadScreen>
   /// v1.3.5 (Fase 1, E2): comparte el recibo por wa.me con el formato
   /// existente del proyecto (normalizarTelefonoWaMe + launchUrl).
   Future<void> _compartirRecibo(Map<String, dynamic> a, String titulo,
+      String montoTxt, String waNum) async {
+    // A10-18·c: una compartición en curso no se duplica.
+    if (_compartiendo) return;
+    _compartiendo = true;
+    try {
+      await _compartirReciboInterno(a, titulo, montoTxt, waNum);
+    } finally {
+      _compartiendo = false;
+    }
+  }
+
+  Future<void> _compartirReciboInterno(Map<String, dynamic> a, String titulo,
       String montoTxt, String waNum) async {
     // P2#2 (Argón, defensa en profundidad): aunque el botón ya no
     // se ofrece para un protegido, el recibo tampoco se comparte
