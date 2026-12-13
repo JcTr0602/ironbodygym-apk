@@ -6375,15 +6375,22 @@ class SyncEngine {
   /// D-A1 no puede resolver el nombre canónico del propio
   /// entrenador y sus gastos sincronizados quedan ocultos
   /// (fail-closed) en su propio teléfono.
-  Future<void> _limpiarMetasActividadNoAdmin() async {
-    await _db.borrarMeta('sync_estado_actividad');
-    await _db.borrarMeta('sync_estado_actividad_serie');
+  Future<void> _limpiarMetasActividadNoAdmin(
+      {DatabaseExecutor? txn}) async {
+    // 1.50 (A1-19·a): con ejecutor, los borrados corren
+    // DENTRO de la transacción del llamador (borrarMeta no
+    // admite ejecutor: se borra por la propia transacción).
+    Future<void> borrar(String k) => txn != null
+        ? txn.delete('meta', where: 'k=?', whereArgs: [k]).then((_) {})
+        : _db.borrarMeta(k);
+    await borrar('sync_estado_actividad');
+    await borrar('sync_estado_actividad_serie');
     // 1.39 (G1, adjudicación N1 nº 6): el sello también se
     // borra — si quedara, un admin posterior heredaría una
     // compuerta cerrada sobre un feed que ya no está.
-    await _db.borrarMeta('sync_estado_actividad_seq');
+    await borrar('sync_estado_actividad_seq');
     // ACT-IMPL-12: la marca de avance del sello muere con él.
-    await _db.borrarMeta('sync_estado_actividad_seq_ts');
+    await borrar('sync_estado_actividad_seq_ts');
   }
 
   /// 1.29 (Oleada 4): aplica la fila de sync_estado (ajustes,
@@ -6401,29 +6408,42 @@ class SyncEngine {
   /// al no-admin se le limpian las metas de actividad que una
   /// sesión anterior hubiera dejado, pero NUNCA el directorio.
   Future<void> aplicarEstadoServidor(Map<String, dynamic> fila) async {
-    if (fila['ajustes'] is Map) {
-      final entrantes =
-          Map<String, dynamic>.from(fila['ajustes'] as Map);
-      // 1.37 (137-14, CAMPO-G1): fusión defensiva — las
-      // claves bancarias/titular no se borran por un pull
-      // vacío (ver fusionarAjustesIntocables).
-      final locales = await _db.getAjustes();
-      await _db.setAjustes(fusionarAjustesIntocables(entrantes, locales));
-    }
-    // v1.0.12: lista de usuarios APK (directorio). 1.29: para
-    // TODO rol, tal como llega (ver el doc de arriba).
-    if (fila['usuarios'] is List) {
-      await _db.setMeta('usuarios_apk', jsonEncode(fila['usuarios']));
-    }
-    if (_esAdminSeguro) {
-      // v1.0.15: feed de actividad reciente (solo dueño).
-      if (fila['actividad'] is List) {
-        await _db.setMeta(
-            'sync_estado_actividad', jsonEncode(fila['actividad']));
+    // 1.50 (A1-19·a): TODA la aplicación corre en UNA
+    // transacción — antes ajustes, directorio y actividad
+    // se escribían en awaits sueltos y un corte a mitad
+    // dejaba una foto mezclada (ajustes nuevos con
+    // directorio viejo). El patrón executor ya existía en
+    // la casa (setMeta/setAjustes/getAjustes lo admiten).
+    final d = await _db.db;
+    await d.transaction((txn) async {
+      if (fila['ajustes'] is Map) {
+        final entrantes =
+            Map<String, dynamic>.from(fila['ajustes'] as Map);
+        // 1.37 (137-14, CAMPO-G1): fusión defensiva — las
+        // claves bancarias/titular no se borran por un pull
+        // vacío (ver fusionarAjustesIntocables).
+        final locales = await _db.getAjustes(txn: txn);
+        await _db.setAjustes(
+            fusionarAjustesIntocables(entrantes, locales),
+            executor: txn);
       }
-    } else {
-      await _limpiarMetasActividadNoAdmin();
-    }
+      // v1.0.12: lista de usuarios APK (directorio). 1.29: para
+      // TODO rol, tal como llega (ver el doc de arriba).
+      if (fila['usuarios'] is List) {
+        await _db.setMeta('usuarios_apk', jsonEncode(fila['usuarios']),
+            executor: txn);
+      }
+      if (_esAdminSeguro) {
+        // v1.0.15: feed de actividad reciente (solo dueño).
+        if (fila['actividad'] is List) {
+          await _db.setMeta(
+              'sync_estado_actividad', jsonEncode(fila['actividad']),
+              executor: txn);
+        }
+      } else {
+        await _limpiarMetasActividadNoAdmin(txn: txn);
+      }
+    });
   }
 
   /// 1.39 (G2, adjudicación N1): lectura SEPARADA y tolerante

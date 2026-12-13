@@ -61,6 +61,19 @@ void main() {
     });
   });
 
+  group('A1-19·a · aplicarEstadoServidor es transaccional', () {
+    test('la aplicación corre en d.transaction con executor en '
+        'todas las escrituras', () {
+      final c = cuerpo(
+          'Future<void> aplicarEstadoServidor(Map<String, dynamic> fila) async {',
+          2100);
+      expect(c, contains('await d.transaction((txn) async {'));
+      expect(c, contains('getAjustes(txn: txn)'));
+      expect(c, contains('executor: txn'));
+      expect(c, contains('_limpiarMetasActividadNoAdmin(txn: txn)'));
+    });
+  });
+
   group('A1-18·d · el diálogo de descarte de Incidencias va '
       'protegido', () {
     test('showDialog de _descartar va en try/catch con AppLog y la '
