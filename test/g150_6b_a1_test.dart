@@ -88,6 +88,28 @@ void main() {
     });
   });
 
+  group('A1-24·d · un registro de sync corrupto no es «sin '
+      'registro»', () {
+    test('texto no vacío no parseable clasifica sinVerificar', () {
+      expect(
+          clasificarSyncTelefono(
+            ultimoSyncAt: 'no-es-una-fecha',
+            ahoraServidorUtc: DateTime.utc(2026, 12, 13),
+            enTurno: true,
+          ),
+          EstadoSyncTelefono.sinVerificar);
+    });
+    test('ausente sigue siendo sinRegistro', () {
+      expect(
+          clasificarSyncTelefono(
+            ultimoSyncAt: null,
+            ahoraServidorUtc: DateTime.utc(2026, 12, 13),
+            enTurno: true,
+          ),
+          EstadoSyncTelefono.sinRegistro);
+    });
+  });
+
   group('A1-19·d · el resumen de la incidencia lee cada campo '
       'tolerante', () {
     test('_resumenPayload no usa casts duros sobre nombre ni '

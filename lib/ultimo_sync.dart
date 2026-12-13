@@ -175,7 +175,11 @@ EstadoSyncTelefono clasificarSyncTelefono({
     return EstadoSyncTelefono.sinRegistro;
   }
   final u = DateTime.tryParse(ultimoSyncAt)?.toUtc();
-  if (u == null) return EstadoSyncTelefono.sinRegistro;
+  // 1.50 (A1-24·d): texto presente pero NO parseable es un
+  // dato CORRUPTO, no ausente: clasifica sinVerificar (en
+  // Salud ya no se pinta «Nunca sincronizó» sobre un dato
+  // dañado como si no existiera).
+  if (u == null) return EstadoSyncTelefono.sinVerificar;
   if (ahoraServidorUtc == null) return EstadoSyncTelefono.sinVerificar;
   var edad = ahoraServidorUtc.toUtc().difference(u);
   if (edad.isNegative) edad = Duration.zero;
