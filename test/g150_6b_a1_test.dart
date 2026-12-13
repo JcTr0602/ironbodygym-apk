@@ -61,6 +61,28 @@ void main() {
     });
   });
 
+  group('A1-12·d · el Centro protege los getters de auth y el '
+      'reseteo de _sincronizando', () {
+    final centro = File('lib/ui/centro_sync.dart').readAsStringSync();
+    test('isAdmin se lee dentro de try en _cargarInterno', () {
+      final c = cuerpo('Future<void> _cargarInterno() async {', 500,
+          en: centro);
+      expect(c, contains('try {'));
+      expect(c, contains('esAdmin = AuthService().isAdmin;'));
+    });
+    test('_sincronizarAhora resetea _sincronizando en finally '
+        'tras _cargar()', () {
+      final i = centro.indexOf('void _sincronizarAhora()');
+      final tramo = centro.substring(i, i + 1400);
+      final iCargar = tramo.indexOf('await _cargar();');
+      final iFinally = tramo.indexOf('} finally {', iCargar - 200);
+      expect(iCargar, isNonNegative);
+      expect(iFinally, isNonNegative);
+      expect(tramo.substring(iFinally, iFinally + 200),
+          contains('_sincronizando = false'));
+    });
+  });
+
   group('A1-14·d · el detalle de corrida tiene single-flight, '
       'generación y conserva el desglose ante fallo', () {
     final centro = File('lib/ui/centro_sync.dart').readAsStringSync();

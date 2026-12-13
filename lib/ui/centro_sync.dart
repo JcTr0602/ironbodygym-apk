@@ -162,7 +162,16 @@ class _CentroSyncScreenState extends State<CentroSyncScreen> {
 
   Future<void> _cargarInterno() async {
     final generacion = ++_generacionCarga;
-    final esAdmin = AuthService().isAdmin;
+    // 1.50 (A1-12·d): isAdmin va protegido como isOwner —
+    // un getter de auth que lanza (arranque sin Supabase,
+    // tests aislados: el caso que _esAdminSeguro documenta
+    // en el motor) no puede tumbar la carga entera.
+    var esAdmin = false;
+    try {
+      esAdmin = AuthService().isAdmin;
+    } catch (_) {
+      esAdmin = false;
+    }
     try {
       _esDueno = AuthService().isOwner;
     } catch (_) {
@@ -363,8 +372,16 @@ class _CentroSyncScreenState extends State<CentroSyncScreen> {
         res = null;
       }
       if (!mounted) return;
-      await _cargar();
-      if (mounted) setState(() => _sincronizando = false);
+      // 1.50 (A1-12·d): la recarga va en try/finally — si
+      // _cargar() lanzara, el reseteo de _sincronizando
+      // corre igual (antes quedaba puesto y el botón
+      // «Sincronizar ahora» moría hasta reentrar).
+      try {
+        await _cargar();
+      } catch (_) {
+      } finally {
+        if (mounted) setState(() => _sincronizando = false);
+      }
       if (mounted) await _mostrarResumenSync(res);
     }());
   }
