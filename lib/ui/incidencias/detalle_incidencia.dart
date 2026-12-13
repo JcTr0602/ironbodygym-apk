@@ -1007,7 +1007,9 @@ class _DetalleIncidenciaScreenState extends State<DetalleIncidenciaScreen> {
       final res = await mostrarDialogoResolver(context, _inc!);
       if (res == null || !mounted) return false;
 
-      final nota = res['nota'] as String;
+      // A10-30·n: sin cast duro — una nota ausente en la
+      // respuesta del diálogo no revienta la resolución.
+      final nota = '${res['nota'] ?? ''}';
       final fotoPath = res['foto'] as String?;
 
       // Auditoría Definitiva (B-14): la foto de resolución

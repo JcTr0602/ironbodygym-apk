@@ -495,7 +495,12 @@ class _EditarIncidenciaScreenState extends State<EditarIncidenciaScreen> {
                   ),
                   child: Column(
                     children: _sugerenciasCliente.map((c) {
-                      final sel = _clienteId == (c['id'] as int);
+                      // A10-30·n: sin cast duro en build —
+                      // el id del espejo puede venir como
+                      // num o texto y reventaba la lista.
+                      final sel = _clienteId ==
+                          ((c['id'] as num?)?.toInt() ??
+                              int.tryParse('${c['id'] ?? ''}'));
                       return ListTile(
                         dense: true,
                         title: Text('${c['nombre']}'),

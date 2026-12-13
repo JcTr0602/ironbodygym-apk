@@ -217,7 +217,21 @@ class _ErroresSyncPanelScreenState extends State<ErroresSyncPanelScreen> {
       // A10-22·n: tras el diálogo, la pantalla puede estar
       // desmontada; no se sigue sin comprobar mounted.
       if (!mounted) return;
-      await descartarFotoHuerfana((f['id'] as num).toInt());
+      // A10-30·n (SOL, matizada a los casts localizados):
+      // parseo seguro del id — una fila a medias (id en
+      // texto o ausente) ya no revienta con el cast duro
+      // `(f['id'] as num)`: se salta con aviso.
+      final fotoId = (f['id'] as num?)?.toInt() ??
+          int.tryParse('${f['id'] ?? ''}');
+      if (fotoId == null) {
+        if (mounted) {
+          mostrarSnack(context,
+              'No se pudo descartar: la fila no trae un id válido.',
+              significado: SignificadoChip.error);
+        }
+        return;
+      }
+      await descartarFotoHuerfana(fotoId);
       await registrarAccionMantenimiento(
           'descartar_foto_huerfana', {'foto_cola_id': f['id']});
       await _cargar();
