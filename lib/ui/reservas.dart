@@ -203,6 +203,22 @@ class BandejaReservas {
 
 int _entero(dynamic v) => v is num ? v.toInt() : int.tryParse('$v') ?? 0;
 
+/// 1.50 A8e-34 (PURO): cuánto falta para el PRÓXIMO
+/// vencimiento futuro de la bandeja — el temporizador de
+/// la pantalla se programa a ese instante (sin chequeo
+/// continuo) y al llegar se re-juzga con la hora nueva.
+/// null si no hay ningún vencimiento futuro.
+Duration? hastaProximoVencimientoReservas(
+    Iterable<DateTime?> vencimientos, DateTime ahora) {
+  Duration? mejor;
+  for (final v in vencimientos) {
+    if (v == null || !v.isAfter(ahora)) continue;
+    final d = v.difference(ahora);
+    if (mejor == null || d < mejor) mejor = d;
+  }
+  return mejor;
+}
+
 /// VIT-NEON-ADJ: texto útil o null — una cadena VACÍA no
 /// vale como nombre (con `??` colaba y la tarjeta salía
 /// con el título en blanco).
@@ -768,6 +784,9 @@ class _ReservasScreenState extends State<ReservasScreen> {
       List<ReservaVista> reservadas, List<ReservaVista> historial})?
       _memoListas;
   Set<int> _conOpPendiente = {};
+  // 1.50 A8e-34: temporizador al próximo vencimiento —
+  // vive solo mientras la pantalla está visible.
+  Timer? _timerVencimiento;
 
   /// Reservas con una op encolándose AHORA (panel Gestión
   /// 2026-10-21): el bloqueo es inmediato y local, antes de
@@ -816,6 +835,36 @@ class _ReservasScreenState extends State<ReservasScreen> {
   void initState() {
     super.initState();
     if (_puedeAcceder) _cargar();
+  }
+
+  @override
+  void dispose() {
+    // 1.50 A8e-34: el aviso de vencimiento se cancela al
+    // salir de la pantalla.
+    _timerVencimiento?.cancel();
+    super.dispose();
+  }
+
+  /// 1.50 A8e-34: (re)programa el aviso para el próximo
+  /// vencimiento de la bandeja cargada. Al llegar, se
+  /// re-juzga el corte de vencidas con la hora nueva y se
+  /// vuelve a programar para el siguiente. La acción
+  /// sigue revalidándose al tocar, como siempre.
+  void _programarAvisoVencimiento() {
+    _timerVencimiento?.cancel();
+    _timerVencimiento = null;
+    final b = _bandeja;
+    if (b == null || !mounted) return;
+    final d = hastaProximoVencimientoReservas(
+      [...b.solicitadas, ...b.reservadas].map((v) => v.vence),
+      ahoraHabana(),
+    );
+    if (d == null) return;
+    _timerVencimiento = Timer(d, () {
+      if (!mounted) return;
+      setState(() {});
+      _programarAvisoVencimiento();
+    });
   }
 
   Future<void> _cargar() async {
@@ -868,6 +917,9 @@ class _ReservasScreenState extends State<ReservasScreen> {
       _errorCarga = null;
       _cargando = false;
     });
+    // 1.50 A8e-34: cada carga reprograma el aviso al
+    // próximo vencimiento de la bandeja nueva.
+    _programarAvisoVencimiento();
   }
 
   Future<void> _refrescar({bool silencioso = false}) async {
