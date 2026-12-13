@@ -297,6 +297,10 @@ class _NominaScreenState extends State<NominaScreen> {
           'este teléfono.',
           significado: SignificadoChip.alerta);
     }
+    // 1.50 A9e-13: el mounted se guarda ANTES de releer —
+    // si la pantalla murió durante el refresco, no se
+    // carga sobre un estado desmontado.
+    if (!mounted) return;
     await _cargar();
   }
 

@@ -505,9 +505,40 @@ class RefrescoIron extends StatelessWidget {
 /// relee lo local); más vieja (o nunca) → se baja el
 /// alcance primero y se devuelve su resultado detallado
 /// para que la pantalla anuncie el desenlace veraz.
-Future<ResultadoScopeDetallado?> refrescoScopeIron(String scope) async {
+/// 1.50 A9e-13: plazo holgado del refresco de alcance y
+/// vuelos en curso por alcance — la capa común, no solo
+/// Nómina: dos gestos simultáneos sobre el mismo alcance
+/// comparten UN vuelo y ninguno espera para siempre.
+const kPlazoRefrescoScopeIron = Duration(seconds: 90);
+final _refrescosScopeEnVuelo =
+    <String, Future<ResultadoScopeDetallado?>>{};
+
+Future<ResultadoScopeDetallado?> refrescoScopeIron(String scope) {
+  // Vuelo único por alcance: el segundo llamador espera
+  // el MISMO futuro en vez de lanzar otra bajada.
+  final enVuelo = _refrescosScopeEnVuelo[scope];
+  if (enVuelo != null) return enVuelo;
+  final f = _refrescoScopeIronInterno(scope);
+  _refrescosScopeEnVuelo[scope] = f;
+  f.whenComplete(() => _refrescosScopeEnVuelo.remove(scope));
+  return f;
+}
+
+Future<ResultadoScopeDetallado?> _refrescoScopeIronInterno(
+    String scope) async {
   if (await SyncEngine.instance.datosFrescos()) return null;
-  return SyncEngine.instance.sincronizarScopeDetallado(scope);
+  try {
+    return await SyncEngine.instance
+        .sincronizarScopeDetallado(scope)
+        .timeout(kPlazoRefrescoScopeIron);
+  } on TimeoutException {
+    // 1.50 A9e-13: al vencer el plazo NO se finge bajada:
+    // se devuelve null (sin bajada en esta pasada) y cada
+    // pantalla relee lo local y avisa con su desenlace
+    // «local»; la bajada puede seguir en el motor.
+    AppLog.error('sync', 'refresco_scope_timeout', d: scope);
+    return null;
+  }
 }
 
 /// 1.34 Campo 2 (P-7): el gesto de una pantalla SIN
