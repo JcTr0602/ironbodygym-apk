@@ -416,13 +416,41 @@ class _PagaronMesScreenState extends State<PagaronMesScreen> {
             const SizedBox(
                 key: ValueKey('pagaron-linea-visibles-hueco'),
                 height: 24),
+          // 1.50 (B4b-12): si una recarga falla con filas ya
+          // en pantalla, el error NO se traga: franja
+          // persistente sobre la lista (la base vieja no se
+          // lee como fresca) y el reintento pasa por
+          // _actualizar (sincroniza y relee), no por _cargar.
+          if (!_cargando && _errorCarga && _filas.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(
+                  AppEspacio.lg, AppEspacio.sm, AppEspacio.lg, 0),
+              child: AvisoEstado(
+                key: const ValueKey('pagaron-franja-error'),
+                tipo: TipoAviso.error,
+                texto: 'No se pudo actualizar la lista',
+                detalle:
+                    'Estás viendo los datos anteriores, no los de ahora.',
+                acciones: [
+                  TextButton(
+                    onPressed: _actualizando ? null : _actualizar,
+                    style:
+                        TextButton.styleFrom(foregroundColor: Colors.white),
+                    child: const Text('Reintentar'),
+                  ),
+                ],
+              ),
+            ),
           Expanded(
             child: _cargando
                 ? const SkeletonPagaronMes()
                 : _errorCarga && _filas.isEmpty
                     ? EstadoError(
                         titulo: 'No se pudo cargar la lista',
-                        onReintentar: _cargar,
+                        // 1.50 (B4b-12): el reintento del
+                        // error vacío también sincroniza
+                        // (_actualizar), no solo relee local.
+                        onReintentar: _actualizar,
                       )
                     : _filas.isEmpty
                     ? RefrescoIron(
