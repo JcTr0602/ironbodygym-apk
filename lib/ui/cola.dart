@@ -2403,13 +2403,21 @@ class _ColaScreenState extends State<ColaScreen> {
       // dice como error (nunca como éxito).
       resultado = null;
     } finally {
-      await _cargar();
+      // A10-15·e (SOL): la bandera se suelta ANTES de la
+      // recarga — el finally esperaba a _cargar() entera
+      // con _sincronizando aún puesto, reteniendo el botón
+      // y la guarda durante toda la relectura. El resultado
+      // final es el mismo: sync, bandera libre y recarga.
       if (mounted) {
         setState(() {
           _sincronizando = false;
           _progresoSync = null;
         });
+      } else {
+        _sincronizando = false;
+        _progresoSync = null;
       }
+      await _cargar();
     }
     // Resumen post-sync (solo en sincronización manual desde aquí)
     if (mounted) _mostrarResumen(resultado);
