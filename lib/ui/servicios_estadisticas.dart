@@ -98,19 +98,23 @@ class _ServiciosEstadisticasScreenState
     _cargar();
   }
 
-  bool _enPeriodo(String? fecha) {
-    if (_periodo == 'todo') return true;
+  bool _enPeriodo(String? fecha) =>
+      _enPeriodoCon(fecha, _periodo, _desdeRango, _hastaRango);
+
+  // 1.50 A8c-20: la misma regla con los parámetros YA
+  // capturados — el cálculo de una carga no lee el período
+  // mutable a mitad de camino si el usuario lo cambia.
+  bool _enPeriodoCon(
+      String? fecha, String periodo, String? desde, String? hasta) {
+    if (periodo == 'todo') return true;
     if (fecha == null || fecha.length < 7) return false;
     // 1.28 (M3-B3): el rango a medida compara el DÍA (con
     // fecha válida: una imposible no entra en ningún rango).
-    if (_periodo == 'rango' &&
-        _desdeRango != null &&
-        _hastaRango != null) {
+    if (periodo == 'rango' && desde != null && hasta != null) {
       if (fecha.length < 10) return false;
       final dia = fecha.substring(0, 10);
       if (!esFechaIsoValida(dia)) return false;
-      return dia.compareTo(_desdeRango!) >= 0 &&
-          dia.compareTo(_hastaRango!) <= 0;
+      return dia.compareTo(desde) >= 0 && dia.compareTo(hasta) <= 0;
     }
     return fecha.substring(0, 7) == hoyHabanaIso().substring(0, 7);
   }
@@ -173,6 +177,10 @@ class _ServiciosEstadisticasScreenState
   }
 
   Future<void> _cargarDatos({bool releer = true, int gen = 0}) async {
+    // 1.50 A8c-20: parámetros de la foto capturados al inicio.
+    final periodoCap = _periodo;
+    final desdeCap = _desdeRango;
+    final hastaCap = _hastaRango;
     if (releer || _eVentas == null) {
       // 1.39 (G-F-03): los 7 espejos se leen EN PARALELO (antes
       // en serie). No se acotan por ventana a propósito: la
@@ -188,6 +196,11 @@ class _ServiciosEstadisticasScreenState
         LocalDb.instance.allMirror('suplementos'),
         LocalDb.instance.allMirror('servicio_pomos'),
       ]);
+      // 1.50 A8c-20: si esta carga ya fue superada, su foto
+      // NO pisa la caché de espejos (P-GES-55 protegía el
+      // setState, no la caché: las cifras revertían en
+      // silencio al recalcular sobre la foto vieja).
+      if (gen != 0 && gen != _genCarga) return;
       _eVentas = espejos[0];
       _eSalidas = espejos[1];
       _eBotes = espejos[2];
@@ -282,7 +295,7 @@ class _ServiciosEstadisticasScreenState
       return boteDeLote[(r['lote_id'] as num?)?.toInt()];
     }
 
-    bool enP(Map<String, dynamic> r) => _enPeriodo(r['fecha'] as String?);
+    bool enP(Map<String, dynamic> r) => _enPeriodoCon(r['fecha'] as String?, periodoCap, desdeCap, hastaCap);
     // Argón #9 (ALTO parcial): estadísticas sin reversos ni ventas
     // reversadas (ver ventasServicioSinReversos). El reverso lleva
     // cantidad negativa y la misma ventana netea sola, pero el
@@ -373,7 +386,7 @@ class _ServiciosEstadisticasScreenState
       boteDePomo: boteDePomo,
       suplementoDePomo: suplementoDePomo,
       mesInversion:
-          _periodo == 'mes' ? hoyHabanaIso().substring(0, 7) : null,
+          periodoCap == 'mes' ? hoyHabanaIso().substring(0, 7) : null,
       movsAgua: movsAgua,
     );
     final ingBote = agg1B.ingBote;
@@ -402,11 +415,11 @@ class _ServiciosEstadisticasScreenState
     // contra otra ventana. El cálculo va en UTC para que
     // un cambio de hora no robe ni regale un día.
     var diasRango = 0;
-    if (_periodo == 'rango' &&
-        _desdeRango != null &&
-        _hastaRango != null) {
-      final dp = _desdeRango!.split('-');
-      final hp = _hastaRango!.split('-');
+    if (periodoCap == 'rango' &&
+        desdeCap != null &&
+        hastaCap != null) {
+      final dp = desdeCap!.split('-');
+      final hp = hastaCap!.split('-');
       if (dp.length == 3 && hp.length == 3) {
         final dy = int.tryParse(dp[0]);
         final dm = int.tryParse(dp[1]);
@@ -427,7 +440,7 @@ class _ServiciosEstadisticasScreenState
         }
       }
     }
-    final dias = _periodo == 'mes'
+    final dias = periodoCap == 'mes'
         ? ahoraHabana().day
         : diasRango > 0
             ? diasRango
@@ -596,16 +609,16 @@ class _ServiciosEstadisticasScreenState
     String? antDesde;
     String? antHasta;
     String? antMesInversion;
-    if (_periodo == 'mes') {
+    if (periodoCap == 'mes') {
       final pd = DateTime.utc(hoyD.year, hoyD.month - 1, 1);
       final ph = DateTime.utc(hoyD.year, hoyD.month, 0);
       antDesde = _isoDia(pd);
       antHasta = _isoDia(ph);
       antMesInversion = antDesde.substring(0, 7);
-    } else if (_periodo == 'rango' &&
-        _desdeRango != null &&
-        _hastaRango != null) {
-      final r = rangoPeriodoAnterior(_desdeRango!, _hastaRango!);
+    } else if (periodoCap == 'rango' &&
+        desdeCap != null &&
+        hastaCap != null) {
+      final r = rangoPeriodoAnterior(desdeCap!, hastaCap!);
       antDesde = r?.desde;
       antHasta = r?.hasta;
     }
