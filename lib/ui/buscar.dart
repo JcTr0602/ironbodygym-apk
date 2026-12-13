@@ -95,6 +95,25 @@ List<Map<String, dynamic>> aproximadosAlFinal(
   return [...exactos, ...aproximados];
 }
 
+
+/// 1.50 (B4a-01): la franja y la hoja de filtros NO afirman
+/// un cero antes de la primera búsqueda: sin buscar, los
+/// conteos aún no existen y se dice «cargando», no «0».
+String textoFranjaBuscar({
+  required bool busco,
+  required int total,
+  required int filtrados,
+  required bool hayFiltro,
+}) {
+  if (!busco) return 'Cargando clientes…';
+  if (hayFiltro) return '$filtrados de $total clientes';
+  return '$total clientes';
+}
+
+/// 1.50 (B4a-01): el conteo de una opción de la hoja de
+/// filtros antes de buscar es «…», nunca «0».
+String conteoHojaBuscar(bool busco, int n) => busco ? '$n' : '…';
+
 class BuscarScreen extends StatefulWidget {
   /// 1.32 «Mostrador Táctico»: embebida = vista «Directorio»
   /// del Pilar 2 (sin su AppBar) y [filtroInicial] = el filtro
@@ -1324,11 +1343,13 @@ class _BuscarScreenState extends State<BuscarScreen>
             // edad activos la franja cuenta lo FILTRADO sobre
             // el total, no el total a pelo sobre una lista
             // filtrada (013-02).
-            principal: (_filtro != 'todos' ||
+            principal: textoFranjaBuscar(
+                busco: _busco,
+                total: _conteos['todos'] ?? 0,
+                filtrados: _res.length,
+                hayFiltro: _filtro != 'todos' ||
                     _rangoEdad != 'todas' ||
-                    _q.text.trim().isNotEmpty)
-                ? '${_res.length} de ${_conteos['todos'] ?? 0} clientes'
-                : '${_conteos['todos'] ?? 0} clientes',
+                    _q.text.trim().isNotEmpty),
             // DES-BU-01: con lista vieja manda el cartel.
             secundario: listaVieja ? null : _frescura,
           ),
@@ -2835,22 +2856,22 @@ class _BuscarScreenState extends State<BuscarScreen>
       get _opcionesFiltroEstado => [
             (
               valor: 'todos',
-              etiqueta: 'Todos (${_conteos['todos'] ?? 0})',
+              etiqueta: 'Todos (${conteoHojaBuscar(_busco, _conteos['todos'] ?? 0)})',
               punto: null,
             ),
             (
               valor: 'aldia',
-              etiqueta: 'Al día (${_conteos['aldia'] ?? 0})',
+              etiqueta: 'Al día (${conteoHojaBuscar(_busco, _conteos['aldia'] ?? 0)})',
               punto: AppColores.exito,
             ),
             (
               valor: 'porvencer',
-              etiqueta: 'Por vencer (${_conteos['porvencer'] ?? 0})',
+              etiqueta: 'Por vencer (${conteoHojaBuscar(_busco, _conteos['porvencer'] ?? 0)})',
               punto: AppColores.alerta,
             ),
             (
               valor: 'vencidos',
-              etiqueta: 'Vencidos (${_conteos['vencidos'] ?? 0})',
+              etiqueta: 'Vencidos (${conteoHojaBuscar(_busco, _conteos['vencidos'] ?? 0)})',
               punto: AppColores.error,
             ),
           ];
@@ -2859,17 +2880,17 @@ class _BuscarScreenState extends State<BuscarScreen>
       get _opcionesFiltroFicha => [
             (
               valor: 'sinfoto',
-              etiqueta: 'Sin foto (${_conteos['sinfoto'] ?? 0})',
+              etiqueta: 'Sin foto (${conteoHojaBuscar(_busco, _conteos['sinfoto'] ?? 0)})',
               punto: null,
             ),
             (
               valor: 'sinmovil',
-              etiqueta: 'Sin móvil (${_conteos['sinmovil'] ?? 0})',
+              etiqueta: 'Sin móvil (${conteoHojaBuscar(_busco, _conteos['sinmovil'] ?? 0)})',
               punto: null,
             ),
             (
               valor: 'sincarnet',
-              etiqueta: 'Sin carnet (${_conteos['sincarnet'] ?? 0})',
+              etiqueta: 'Sin carnet (${conteoHojaBuscar(_busco, _conteos['sincarnet'] ?? 0)})',
               punto: null,
             ),
           ];
