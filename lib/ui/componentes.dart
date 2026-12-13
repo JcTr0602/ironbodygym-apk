@@ -1365,7 +1365,7 @@ class BadgeEstado extends StatelessWidget {
               mainAxisSize: MainAxisSize.min,
               children: [
                 Icon(icono, size: 16, color: frente),
-                const SizedBox(width: 4),
+                const SizedBox(width: AppEspacio.xs),
                 // Jornada 1 de la 1.34: un texto largo del badge
                 // («VENCIDO … DÍAS» en filas estrechas con
                 // trailing ancho, p. ej. la Papelera) desbordaba
@@ -1417,7 +1417,7 @@ class BadgeEstado extends StatelessWidget {
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     Icon(icono, size: 16, color: frente),
-                    const SizedBox(width: 4),
+                    const SizedBox(width: AppEspacio.xs),
                     Text(texto, style: estilo),
                     Text(' $fecha', style: estilo),
                   ],
@@ -1439,7 +1439,7 @@ class BadgeEstado extends StatelessWidget {
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         Icon(icono, size: 16, color: frente),
-                        const SizedBox(width: 4),
+                        const SizedBox(width: AppEspacio.xs),
                         Text(texto, style: estilo),
                       ],
                     ),
@@ -1454,7 +1454,7 @@ class BadgeEstado extends StatelessWidget {
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   Icon(icono, size: 16, color: frente),
-                  const SizedBox(width: 4),
+                  const SizedBox(width: AppEspacio.xs),
                   Flexible(
                     child: Text('$texto $fecha',
                         overflow: TextOverflow.ellipsis, style: estilo),
@@ -1717,7 +1717,7 @@ Future<String?> elegirModoEliminacion(
               color: sel ? AppColores.textoNaranja(context) : null,
               size: 22,
             ),
-            const SizedBox(width: 8),
+            const SizedBox(width: AppEspacio.sm),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -1764,7 +1764,7 @@ Future<String?> elegirModoEliminacion(
             // opciones — colgaba sangrado entre las dos
             // opciones como si perteneciera a la primera.
             if (avisoFiado != null) ...[
-              const SizedBox(height: 12),
+              const SizedBox(height: AppEspacio.md),
               Text(
                 avisoFiado,
                 // 1.36 H-B1 (136-425): rol de error por brillo.
@@ -1773,7 +1773,7 @@ Future<String?> elegirModoEliminacion(
                     fontWeight: FontWeight.w600),
               ),
             ],
-            const SizedBox(height: 12),
+            const SizedBox(height: AppEspacio.md),
             opcion(
                 'conservar',
                 'Eliminar conservando estadísticas',
@@ -3707,7 +3707,7 @@ class _AvisoCarnet extends StatelessWidget {
         children: [
           Icon(Icons.warning_amber_rounded,
               size: 16, color: AppColores.alertaTexto(context)),
-          const SizedBox(width: 8),
+          const SizedBox(width: AppEspacio.sm),
           Expanded(
             child: Text(
               texto,
@@ -4049,7 +4049,7 @@ class ChipEstado extends StatelessWidget {
         children: [
           if (icono != null) ...[
             Icon(icono, size: 16, color: c),
-            const SizedBox(width: 4),
+            const SizedBox(width: AppEspacio.xs),
           ],
           Flexible(
             child: Text(texto,
@@ -5254,7 +5254,7 @@ class TarjetaDecision extends StatelessWidget {
                       AppColores.textoNaranja(context),
                   size: 20),
             ),
-            const SizedBox(width: 8),
+            const SizedBox(width: AppEspacio.sm),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -5273,7 +5273,7 @@ class TarjetaDecision extends StatelessWidget {
                 ],
               ),
             ),
-            const SizedBox(width: 8),
+            const SizedBox(width: AppEspacio.sm),
             // 1.48 (F2S-14): el chip va FUERA de Flexible
             // — el estado no compite con el título; quien
             // cede es el título (su Expanded con elipsis).
@@ -5313,7 +5313,7 @@ class TarjetaDecision extends StatelessWidget {
                 if (iconoContexto != null) ...[
                   Icon(iconoContexto,
                       size: 14, color: colorContexto ?? secundario),
-                  const SizedBox(width: 4),
+                  const SizedBox(width: AppEspacio.xs),
                 ],
                 // 1.36 H-C1 (136-411): el contexto también
                 // va en Flexible con ellipsis.
@@ -5330,7 +5330,7 @@ class TarjetaDecision extends StatelessWidget {
                 ),
               ],
               if (contextoSecundario != null) ...[
-                const SizedBox(width: 8),
+                const SizedBox(width: AppEspacio.sm),
                 if (iconoContextoSecundario != null) ...[
                   Icon(iconoContextoSecundario,
                       size: 14, color: secundario),
@@ -5354,7 +5354,7 @@ class TarjetaDecision extends StatelessWidget {
                     shape: BoxShape.circle,
                   ),
                 ),
-                const SizedBox(width: 4),
+                const SizedBox(width: AppEspacio.xs),
                 Text(prioridadTexto!, style: AppTexto.metadato),
               ],
             ],
@@ -6532,7 +6532,7 @@ class GraficoBarrasDiarias extends StatelessWidget {
                           color: AppColores.errorTexto(context))),
             ),
           ),
-          const SizedBox(height: 4),
+          const SizedBox(height: AppEspacio.xs),
           _pieEje(context, conDatos: false),
         ],
       );
@@ -6554,7 +6554,7 @@ class GraficoBarrasDiarias extends StatelessWidget {
                       color: AppColores.textoSecundario(context))),
             ),
           ),
-          const SizedBox(height: 4),
+          const SizedBox(height: AppEspacio.xs),
           _pieEje(context, conDatos: false),
         ],
       );
@@ -6680,7 +6680,7 @@ class GraficoBarrasDiarias extends StatelessWidget {
             ),
           ),
         ),
-        const SizedBox(height: 4),
+        const SizedBox(height: AppEspacio.xs),
         _pieEje(context, conDatos: true, maximo: maximo),
       ],
     );
