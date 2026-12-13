@@ -125,6 +125,9 @@ class _DashboardScreenState extends State<DashboardScreen> {
     double diario,
     double suplementos,
     double servicios,
+    // 1.50 (A3b-22): el cajón de métodos desconocidos
+    // viaja en el resumen del día.
+    double sinMetodoValido,
     double total,
     int movimientos,
   })? _detalleSel;
