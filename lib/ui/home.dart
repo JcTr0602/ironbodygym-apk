@@ -3724,18 +3724,34 @@ class _HomeScreenState extends State<HomeScreen>
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   Expanded(
-                      child: slots[f] ?? const SizedBox.shrink()),
+                      child: slots[f] ?? _celdaNeutraRejilla()),
                   const SizedBox(width: AppEspacio.sm),
                   Expanded(
                       child: f + 1 < slots.length
-                          ? slots[f + 1] ?? const SizedBox.shrink()
-                          : const SizedBox.shrink()),
+                          ? slots[f + 1] ?? _celdaNeutraRejilla()
+                          : _celdaNeutraRejilla()),
                 ],
               ),
             ),
           ],
         ],
       ),
+    );
+  }
+
+  /// 1.50 (B1a-08): el relleno NEUTRO de la rejilla — la
+  /// posición fija (F3H-06) se conserva y la celda impar NO
+  /// se expande a ancho completo (F2H-06), pero el hueco ya
+  /// no es un vacío muerto: una celda de la retícula, en la
+  /// superficie atenuada de la casa, sin contenido ni toque.
+  Widget _celdaNeutraRejilla() {
+    return DecoratedBox(
+      key: const ValueKey('hoy-puertas-neutra'),
+      decoration: BoxDecoration(
+        color: AppColores.borde(context).withValues(alpha: 0.35),
+        borderRadius: BorderRadius.circular(AppRadio.md),
+      ),
+      child: const SizedBox.expand(),
     );
   }
 
