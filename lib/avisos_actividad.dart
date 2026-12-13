@@ -606,8 +606,14 @@ class AvisosActividad {
           ));
         }
       } else {
-        for (final v in visibles.take(2)) {
-          if (!tocados.contains(v.clave)) continue;
+        // 1.50 (A10-23·b): el filtro por TOCADOS va ANTES
+        // del take(2), alineado con la rama de ≤3 — antes
+        // el take(2) por total se comía las dos ranuras
+        // con autores NO tocados y el autor tocado caía
+        // al resumen genérico (o no se pintaba).
+        final tocadosV =
+            visibles.where((v) => tocados.contains(v.clave)).toList();
+        for (final v in tocadosV.take(2)) {
           aPintar.add((
             id: idNotifAvisosActividad(v.clave),
             titulo: v.titulo,
@@ -615,8 +621,8 @@ class AvisosActividad {
             clave: v.clave,
           ));
         }
-        final resto = visibles.skip(2).toList();
-        if (resto.any((v) => tocados.contains(v.clave))) {
+        final resto = tocadosV.skip(2).toList();
+        if (resto.isNotEmpty) {
           aPintar.add((
             id: idNotifAvisosResumen,
             clave: null,
