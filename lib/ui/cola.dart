@@ -5467,32 +5467,16 @@ class _ColaScreenState extends State<ColaScreen> {
                       child: Container(
                         decoration: BoxDecoration(
                           color: AppColores.superficie(context),
-                          borderRadius: BorderRadius.circular(AppRadio.lg),
+                          // 1.50 (B4c-05): SIN sombra (regla
+                          // de la casa) y borde NEUTRO radio
+                          // 20 — el estado lo dice el chip y
+                          // la primera línea del subtítulo, no
+                          // un borde de color por estado.
+                          borderRadius: BorderRadius.circular(20),
                           border: Border.all(
-                            color: esError
-                                ? AppColores.error.withValues(alpha: 0.5)
-                                : esPendiente
-                                    ? AppColores.naranja.withValues(alpha: 0.5)
-                                    : AppColores.exito.withValues(alpha: 0.4),
+                            color: AppColores.borde(context),
                             width: 1,
                           ),
-                          // 1.29 D-18: valor exacto de la sombra de
-                          // tarjeta de la clase deprecada, en el sitio.
-                          boxShadow: [
-                            BoxShadow(
-                              color: (Theme.of(context).brightness ==
-                                          Brightness.dark
-                                      ? Colors.black
-                                      : Colors.grey)
-                                  .withValues(
-                                      alpha: Theme.of(context).brightness ==
-                                              Brightness.dark
-                                          ? 0.4
-                                          : 0.12),
-                              blurRadius: 8,
-                              offset: const Offset(0, 2),
-                            ),
-                          ],
                         ),
                         // 1.29 (Oleada 6): Material propio y
                         // transparente — el ListTile quedaba bajo
@@ -5519,8 +5503,10 @@ class _ColaScreenState extends State<ColaScreen> {
                                     style: AppTexto.metadato
                                         .copyWith(fontWeight: FontWeight.w600),
                                   ),
+                                // 1.50 (B4c-05): el subtítulo
+                                // ABRE con estado + edad.
                                 Text(
-                                  textoEdad,
+                                  '${etiquetaEstadoOp(estado)} · $textoEdad',
                                   style: AppTexto.metadato,
                                 ),
                                 // 1.28 (M1-C5): la fila dice el MOTIVO en
@@ -5608,10 +5594,16 @@ class _ColaScreenState extends State<ColaScreen> {
                                   ),
                               ],
                             ),
+                            // 1.50 (B4c-05): el chip de estado
+                            // NO desaparece cuando la fila es
+                            // cancelable: va delante de los
+                            // iconos de acción.
                             trailing: cancelable
                                 ? Row(
                                     mainAxisSize: MainAxisSize.min,
                                     children: [
+                                      _estadoChip(estado),
+                                      const SizedBox(width: AppEspacio.xs),
                                       if (puedeReintentar)
                                         IconButton(
                                           tooltip: 'Reintentar',
