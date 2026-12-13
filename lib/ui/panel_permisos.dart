@@ -337,6 +337,22 @@ class _PanelPermisosState extends State<PanelPermisos> {
     }
   }
 
+  /// A10-34·i (SOL): guarda la foto local de la lista
+  /// VIGENTE. La llama el refresco completo y también la
+  /// relectura verificada de un toggle: un cambio de
+  /// permiso CONFIRMADO ya no espera al próximo refresco
+  /// para llegar a la foto — sin esto, al reabrir el
+  /// panel sin conexión, un permiso revocado se pintaba
+  /// aún concedido (y uno concedido, denegado) con la
+  /// foto vieja. Solo se guarda la verdad releída del
+  /// servidor, nunca el estado optimista sin verificar.
+  Future<void> _guardarFotoLocal() async {
+    try {
+      await LocalDb.instance.setMeta(kMetaCachePermisos,
+          codificarCachePermisos(_entrenadores, ahoraHabana()));
+    } catch (_) {}
+  }
+
   Future<void> _cargar() async {
     // Autoauditoría 1.22 #2 (P-1): la guarda de dueño también
     // en el MÉTODO, no solo en build (defensa en profundidad:
@@ -402,10 +418,7 @@ class _PanelPermisosState extends State<PanelPermisos> {
       // La foto local se renueva con cada lista buena
       // (si el guardado falla, queda la anterior: la
       // pantalla ya pintó la verdad del servidor).
-      try {
-        await LocalDb.instance.setMeta(kMetaCachePermisos,
-            codificarCachePermisos(lista, ahoraHabana()));
-      } catch (_) {}
+      await _guardarFotoLocal();
       unawaited(_cargarDatosVivos());
     } catch (e) {
       if (!mounted || gen != _generacion) return;
@@ -512,6 +525,10 @@ class _PanelPermisosState extends State<PanelPermisos> {
               perms is Map ? perms[k.$1] == true : false;
         }
       });
+      // A10-34·i: la verdad releída también renueva la
+      // foto local (el cambio confirmado no espera al
+      // próximo refresco completo).
+      await _guardarFotoLocal();
       return true;
     } catch (_) {
       return false;
