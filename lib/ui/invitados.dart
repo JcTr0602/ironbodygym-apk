@@ -3984,6 +3984,14 @@ class _InvitadoDetalleScreenState extends State<InvitadoDetalleScreen> {
   String? _eliminadoEn;
   bool _offlineCache = false;
   DateTime? _cacheAt;
+  // 1.50 A9c-25: el último refresco de la ficha falló y se
+  // mantiene lo pintado (caché o la carga anterior): aviso
+  // discreto «sin actualizar» sin bloquear la pantalla.
+  bool _sinActualizar = false;
+  // 1.50 A9c-25: existencia LOCAL de la ficha del cliente
+  // convertido (null = aún no comprobada): «Ver ficha»
+  // solo se habilita con la ficha en este teléfono.
+  bool? _fichaLocalExiste;
   // 1.23 (W7): visitas locales del invitado (ventana 30 días)
   // y el umbral de candidato vigente.
   int _visitas30 = 0;
@@ -4144,6 +4152,9 @@ class _InvitadoDetalleScreenState extends State<InvitadoDetalleScreen> {
           );
           estadoConvertido = res.estado;
           eliminadoEn = res.eliminadoEn;
+          // 1.50 A9c-25: la ficha existe localmente si su
+          // fila está en el espejo de este teléfono.
+          _fichaLocalExiste = fila != null;
         }
       } catch (e) {
         AppLog.error('invitados', 'espejo_detalle_fallo', d: '$e');
@@ -4157,6 +4168,7 @@ class _InvitadoDetalleScreenState extends State<InvitadoDetalleScreen> {
         _offlineCache = false;
         _cacheAt = null;
         _cargando = false;
+        _sinActualizar = false;
       });
       // 1.23 (W7): conteo local de visitas (no bloquea la
       // ficha: se pinta cuando llega).
@@ -4167,11 +4179,19 @@ class _InvitadoDetalleScreenState extends State<InvitadoDetalleScreen> {
       // solo lectura, el fallo al refrescar no tumba la
       // ficha: se queda la copia (el fallback de abajo
       // pintaría esa misma caché, tras el timeout).
-      if (pintoCache) return;
+      if (pintoCache) {
+        // 1.50 A9c-25: la caché se mantiene pintada y el
+        // fallo del refresco se dice en discreto.
+        setState(() => _sinActualizar = true);
+        return;
+      }
       // F2D-12: refresco fallido con la ficha pintada — el
       // error va SOBRE los datos (aviso), no en su lugar.
       if (_d != null) {
-        setState(() => _cargando = false);
+        setState(() {
+          _cargando = false;
+          _sinActualizar = true;
+        });
         _snack('No se pudo actualizar la ficha: se mantiene '
             'la última cargada.');
         return;
@@ -4596,6 +4616,15 @@ class _InvitadoDetalleScreenState extends State<InvitadoDetalleScreen> {
           // superficie que dice la conexión; el SyncBanner
           // no se apila sobre ella.
           if (!_offlineCache) const SyncBanner(compact: true),
+          // 1.50 A9c-25: aviso discreto de ficha sin
+          // actualizar (se mantiene lo último cargado).
+          if (_sinActualizar && _d != null)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(
+                  AppEspacio.lg, AppEspacio.xs, AppEspacio.lg, 0),
+              child: Text('Sin actualizar: se muestra lo último cargado.',
+                  style: AppTexto.metadato),
+            ),
           // v1.12.0 (G3): entrada suave transversal.
           Expanded(child: FadeEntrada(child: _cuerpo())),
         ],
@@ -5046,6 +5075,9 @@ class _InvitadoDetalleScreenState extends State<InvitadoDetalleScreen> {
             // teléfono (eliminado → sin enlace roto; sincronizando
             // o en curso → la ficha aún no está aquí).
             if (d.clienteId != null &&
+                // 1.50 A9c-25: sin la ficha en el espejo
+                // local no se ofrece el salto (enlace roto).
+                _fichaLocalExiste != false &&
                 _estadoConvertido != EstadoConvertido.eliminado &&
                 _estadoConvertido !=
                     EstadoConvertido.sincronizandoFicha &&
