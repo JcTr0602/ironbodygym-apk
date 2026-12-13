@@ -6005,11 +6005,6 @@ class _FichaScreenState extends State<FichaScreen> {
                       // por conciliar conserva su aviso
                       // ARRIBA del bloque: es dinero en el
                       // aire y manda.
-                      Tarjeta(
-                        child: Column(
-                          crossAxisAlignment:
-                              CrossAxisAlignment.start,
-                          children: [
                             // 1.30 (Oleada 10, FICHA-11): la
                             // última transferencia por
                             // conciliar se anuncia ARRIBA en
@@ -6071,10 +6066,29 @@ class _FichaScreenState extends State<FichaScreen> {
                               const SizedBox(
                                   height: AppEspacio.sm),
                             ],
-                            const Text('Información del cliente',
-                                style: AppTexto.titulo),
-                            const SizedBox(
-                                height: AppEspacio.sm),
+                      const SizedBox(height: AppEspacio.md),
+                      // 1.50 (B2a-01): el aviso de
+                      // conciliación SALE de la tarjeta (va
+                      // justo encima, como bloque propio) y
+                      // la Información pasa a PLEGABLE
+                      // cerrada por defecto: la ficha abre en
+                      // lo accionable; el detalle queda a un
+                      // toque con su estado en el resumen.
+                      _TarjetaPlegableFicha(
+                        key: const PageStorageKey<String>(
+                            'ficha-plegable-info'),
+                        icono: Icons.person_rounded,
+                        titulo: 'Información del cliente',
+                        resumen: textoEstadoLlanoFicha(
+                            esCasa: esCasa,
+                            pausado: pausado,
+                            dias: dias),
+                        pestana: 0,
+                        hijo: Column(
+                          crossAxisAlignment:
+                              CrossAxisAlignment.start,
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
                             // 1.41 (G41-FICHA): el antiguo
                             // apartado (a) — la fila «Estado»
                             // en llano, la fila «Pagado hasta»
@@ -6191,6 +6205,9 @@ class _FichaScreenState extends State<FichaScreen> {
                                   valor: _textoInscritoPor(c[
                                           'registrado_por_nombre']
                                       as String?)),
+                          ],
+                        ),
+                      ),
                             // (d) Notas — 1.50 (B2a-09): la fila
                             // EXISTE siempre y es accionable:
                             // sin nota, «Añadir nota» (antes
@@ -6269,9 +6286,7 @@ class _FichaScreenState extends State<FichaScreen> {
                                 ),
                               ),
                             ),
-                          ],
-                        ),
-                      ),
+                      const SizedBox(height: AppEspacio.md),
                       // 1.50 (B2a-04): el «Vender» al pie de
                       // Información y el «Avisar» suelto de aquí
                       // MURIERON: ambos viven en la fila de
