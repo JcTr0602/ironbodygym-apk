@@ -87,6 +87,41 @@ String huellaCasoAnomalia(String tipo, String idFuente) =>
 /// eran indistinguibles.
 enum EstadoDetector { ok, fallo, parcial }
 
+/// A10-28·n (1.50, PURO): el veredicto del detector «sin
+/// sync» sin ambigüedad de nulos — SIN sello confirmado
+/// (last_pull_ok ausente/vacío/ilegible) la cuenta NO se da
+/// por sincronizada: el estado es PARCIAL. Un sello solo
+/// parcial (ultimo_pull_parcial_ts) tampoco confirma: se
+/// avisa como caso. Solo un last_pull_ok confirmado y
+/// reciente da ok; y vencido el umbral, caso «sin sync».
+({EstadoDetector estado, bool casoSinSync, bool casoParcial})
+    veredictoSinSync({
+  required String? ultimoOk,
+  required String? ultimoParcial,
+  required DateTime ahora,
+  required int umbralDias,
+}) {
+  final dtOk = (ultimoOk == null || ultimoOk.isEmpty)
+      ? null
+      : DateTime.tryParse(ultimoOk);
+  if (dtOk == null) {
+    final dtParcial = (ultimoParcial == null || ultimoParcial.isEmpty)
+        ? null
+        : DateTime.tryParse(ultimoParcial);
+    return (
+      estado: EstadoDetector.parcial,
+      casoSinSync: false,
+      casoParcial: dtParcial != null,
+    );
+  }
+  final dias = ahora.difference(dtOk).inDays;
+  return (
+    estado: EstadoDetector.ok,
+    casoSinSync: dias > umbralDias,
+    casoParcial: false,
+  );
+}
+
 /// 1.39 (G11-03): alcance REAL de la revisión, rotulado en la
 /// pantalla: los turnos cortos se cruzan con los espejos de
 /// apertura/cierre de TODOS los teléfonos; las ediciones de
@@ -638,15 +673,38 @@ class _AuditoriaSilenciosaScreenState
   /// sin sincronizar.
   Future<EstadoDetector> _detectarSinSync() async {
     try {
+      // A10-28·n: se leen AMBOS sellos y juzga la función
+      // pura — sin sello confirmado no hay «sincronizado»
+      // (antes null/vacío/ilegible devolvía ok: un teléfono
+      // que nunca confirmó una bajada completa parecía al
+      // día). El aviso es el estado PARCIAL de la pantalla
+      // (no bloqueante, con su reintento al recargar) y se
+      // conserva lo ya cargado.
       final ultimo =
           await LocalDb.instance.getMeta('last_pull_ok');
-      if (ultimo == null || ultimo.isEmpty) {
-        return EstadoDetector.ok;
+      final parcial =
+          await LocalDb.instance.getMeta('ultimo_pull_parcial_ts');
+      final v = veredictoSinSync(
+        ultimoOk: ultimo,
+        ultimoParcial: parcial,
+        ahora: ahoraHabana(),
+        umbralDias: _Umbrales.sinSyncDias,
+      );
+      if (v.casoParcial) {
+        _casos.add(_Caso(
+          'sin_sync',
+          'La última sincronización quedó parcial',
+          'Bajaron cambios, pero la sincronización completa '
+              'aún no se ha confirmado en este teléfono.',
+          (parcial ?? '').length >= 10
+              ? parcial!.substring(0, 10)
+              : '',
+          idFuente: 'parcial:$parcial',
+        ));
       }
-      final dt = DateTime.tryParse(ultimo);
-      if (dt == null) return EstadoDetector.ok;
-      final dias = ahoraHabana().difference(dt).inDays;
-      if (dias > _Umbrales.sinSyncDias) {
+      if (v.casoSinSync) {
+        final dt = DateTime.tryParse(ultimo!);
+        final dias = ahoraHabana().difference(dt!).inDays;
         _casos.add(_Caso(
           'sin_sync',
           'Sin sincronizar hace $dias días',
@@ -659,7 +717,7 @@ class _AuditoriaSilenciosaScreenState
           idFuente: ultimo,
         ));
       }
-      return EstadoDetector.ok;
+      return v.estado;
     } catch (_) {
       return EstadoDetector.fallo;
     }
