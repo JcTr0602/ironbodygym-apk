@@ -970,7 +970,11 @@ class _CopiaSeguridadScreenState extends State<CopiaSeguridadScreen> {
       final destino = await exportarCopiaFria(onEsperandoSync: () {
         if (mounted) setState(() => _fase = _FaseCopia.esperandoSync);
       });
-      if (mounted) setState(() => _fase = _FaseCopia.verificando);
+      // A10-23·m: si la pantalla se desmontó durante la
+      // exportación (larga), el flujo no sigue: sin esta
+      // guarda acababa compartiendo con la pantalla muerta.
+      if (!mounted) return;
+      setState(() => _fase = _FaseCopia.verificando);
       final tamano = await destino.length();
       await registrarAccionMantenimiento(
           'f5_exportar_copia', {'pendientes_al_exportar': _pendientes});
@@ -1022,6 +1026,10 @@ class _CopiaSeguridadScreenState extends State<CopiaSeguridadScreen> {
           );
         }
       }
+      // A10-23·m: tampoco se comparte si la pantalla murió
+      // durante la verificación o el diálogo de «sin
+      // verificar».
+      if (!mounted) return;
       // P-GES-89 (A-06): el registro anota el RESULTADO de
       // compartir (compartida / hoja cancelada / no
       // compartida) — antes la entrada nacía sin destino y
