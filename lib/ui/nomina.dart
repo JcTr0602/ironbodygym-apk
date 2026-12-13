@@ -2626,6 +2626,20 @@ class _NominaScreenState extends State<NominaScreen> {
         }
         return;
       }
+      // 1.50 A9b-14: la foto con las comisiones SIN
+      // calcular no es válida para pagar: se bloquea la
+      // liquidación hasta recalcular (la base se puede
+      // preparar, pagar no).
+      if (!fotoF.comisionesCalculadas) {
+        if (mounted) {
+          mostrarSnack(context,
+              'Comisiones no calculadas: la foto de este '
+              'mes no trae las comisiones de servicios. '
+              'Recarga la nómina antes de pagar.',
+              significado: SignificadoChip.error);
+        }
+        return;
+      }
       await AdelantosService.instance.liquidarNomina(
         mes: pref,
         entrenadorId: personaF.id,

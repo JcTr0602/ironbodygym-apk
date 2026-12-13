@@ -25,6 +25,7 @@ import 'dart:convert';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'adelantos.dart';
+import 'app_log.dart';
 import 'auth.dart';
 import 'localdb.dart';
 import 'nomina_bonos.dart';
@@ -39,6 +40,10 @@ import 'tiempo.dart';
 /// entrenador con [NominaCalc.totalVivo].
 typedef FotoNominaMes = ({
   int tarifa,
+  // 1.50 A9b-14: false si el CÁLCULO de comisiones cayó
+  // en su red de seguridad — la foto sirve para preparar
+  // la base pero NO es válida para pagar hasta recalcular.
+  bool comisionesCalculadas,
   Map<String, ({int dosis, double total})> comisionDosis,
   Map<String, ({String id, int? telegramId, String nombre})> personas,
   Map<String, List<Map<String, dynamic>>> eventosPorEnt,
@@ -74,6 +79,10 @@ double? netoTotalDueno(
   required int clientesPagados,
   required List<Map<String, dynamic>> bonos,
 }) {
+  // 1.50 A9b-14: sin comisiones calculadas no hay neto
+  // válido para pagar: el panel pinta «--», no un número
+  // al que le faltan las comisiones.
+  if (!foto.comisionesCalculadas) return null;
   for (final ent in entrenadoresNominaFijos) {
     final persona = foto.personas[ent];
     if (persona == null ||
@@ -359,6 +368,8 @@ Future<FotoNominaMes> _armarFotoNominaMes(String pref) async {
   // servicios; función pura de NominaCalc). La clave sale del
   // nombre registrado del vendedor.
   final comisionDosis = <String, ({int dosis, double total})>{};
+  // 1.50 A9b-14: marca de validez de las comisiones.
+  var comisionesCalculadas = true;
   // Autoauditoría 1.22 #1: clave → TODOS sus telegram_id
   // (para las comisiones POR MES del libro, ver
   // comisionesPorMesDesdeVentasMulti).
@@ -436,10 +447,16 @@ Future<FotoNominaMes> _armarFotoNominaMes(String pref) async {
       }
       if (tid == miTid) comisionDosis['mi'] = r;
     }
-  } catch (_) {
+  } catch (e) {
     // El CÁLCULO sobre la lista ya leída no rompe la foto
-    // (la lectura en sí se señala arriba, M5-02): sin
-    // comisiones calculadas, la nómina clásica sigue.
+    // (la lectura en sí se señala arriba, M5-02): la base
+    // se prepara igual, pero 1.50 A9b-14: la foto queda
+    // marcada «comisiones no calculadas» y NO vale para
+    // pagar hasta recalcular — antes el fallo se tragaba
+    // y la foto se fingía completa con comisiones a cero.
+    comisionesCalculadas = false;
+    AppLog.error('nomina', 'foto_comisiones_calculo_fallo',
+        d: '$e');
   }
   // v1.8.0: adelantos — libro corrido hasta el mes en curso.
   // El bruto de cada mes sale de la MISMA definición de
@@ -596,6 +613,7 @@ Future<FotoNominaMes> _armarFotoNominaMes(String pref) async {
 
   return (
     tarifa: tarifa,
+    comisionesCalculadas: comisionesCalculadas,
     comisionDosis: comisionDosis,
     personas: personasAdelantos,
     eventosPorEnt: eventosPorEnt,

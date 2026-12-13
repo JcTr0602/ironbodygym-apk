@@ -19,6 +19,7 @@ void main() {
   }) =>
       (
         tarifa: 150,
+        comisionesCalculadas: true,
         comisionDosis: comision,
         personas: personas,
         eventosPorEnt: const {},
