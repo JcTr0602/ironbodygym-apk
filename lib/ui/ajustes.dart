@@ -1932,30 +1932,39 @@ class _AjustesScreenState extends State<AjustesScreen> {
     return '${(bytes / (1024 * 1024 * 1024)).toStringAsFixed(1)} GB';
   }
 
-  Future<int> _tamanoDir(Directory d) async {
+  /// A10-32·g (1.50): el tamaño de un directorio con su
+  /// completitud — si el listado o algún length() falla a
+  /// mitad, lo sumado es PARCIAL y se dice, no se presenta
+  /// como total exacto (antes el catch devolvía 0 y un fallo
+  /// parcial se pintaba como «Total»).
+  Future<({int bytes, bool completo})> _tamanoDir(Directory d) async {
     // A10-05·g: los length() van en paralelo por lotes —
     // antes se esperaba archivo a archivo.
+    var completo = true;
+    var total = 0;
     try {
       final archivos = <File>[];
       await for (final e in d.list(recursive: true)) {
         if (e is File) archivos.add(e);
       }
-      var total = 0;
       for (var i = 0; i < archivos.length; i += 32) {
         final lote = archivos.sublist(
             i, i + 32 > archivos.length ? archivos.length : i + 32);
         final tamanos = await Future.wait([
           for (final f in lote)
-            f.length().then((v) => v, onError: (_) => 0),
+            f.length().then((v) => v, onError: (_) {
+                  completo = false;
+                  return 0;
+                }),
         ]);
         for (final v in tamanos) {
           total += v;
         }
       }
-      return total;
     } catch (_) {
-      return 0;
+      completo = false;
     }
+    return (bytes: total, completo: completo);
   }
 
   /// Espacio usado por la BD y las fotos (item 18).
@@ -1970,8 +1979,11 @@ class _AjustesScreenState extends State<AjustesScreen> {
         // v1.3.1: incluir cola de subida (fotos/ con 3 variantes por foto).
         _tamanoDir(Directory('${docs.path}/fotos')),
       ]);
-      final fotosBytes = tamanos[0];
-      final colaBytes = tamanos[1];
+      final fotosBytes = tamanos[0].bytes;
+      final colaBytes = tamanos[1].bytes;
+      // A10-32·g: si alguna medición quedó incompleta, el
+      // total se presenta como PARCIAL, nunca como exacto.
+      final completo = tamanos[0].completo && tamanos[1].completo;
       final total = dbBytes + fotosBytes + colaBytes;
       if (!mounted) return;
       // F2E-12: el resumen de la fila es una frase
@@ -1979,7 +1991,9 @@ class _AjustesScreenState extends State<AjustesScreen> {
       // de un texto ajeno; y el detalle omite los
       // componentes en cero y explica la cola en llano.
       setState(() {
-        _espacioTexto = 'Total: ${_fmtTamano(total)}';
+        _espacioTexto = completo
+            ? 'Total: ${_fmtTamano(total)}'
+            : 'Total parcial: ${_fmtTamano(total)} (cálculo incompleto)';
       });
       await showDialog(
         context: context,
@@ -1998,7 +2012,11 @@ class _AjustesScreenState extends State<AjustesScreen> {
                 Text('Fotos aún por subir: '
                     '${_fmtTamano(colaBytes)}'),
               const SizedBox(height: AppEspacio.sm),
-              Text('Total: ${_fmtTamano(total)}',
+              Text(
+                  completo
+                      ? 'Total: ${_fmtTamano(total)}'
+                      : 'Total parcial: ${_fmtTamano(total)} '
+                          '(cálculo incompleto)',
                   style: AppTexto.cuerpo.copyWith(
                       fontWeight: FontWeight.w700)),
             ],
@@ -3016,7 +3034,12 @@ class _AjustesScreenState extends State<AjustesScreen> {
                         'Toca para ver el detalle',
                     // F2E-11: «Espacio usado» también queda
                     // cubierto por el bloqueo de Datos.
-                    onTap: _datosOcupado ? null : _verEspacio,
+                    // A10-32·g: «Ver espacio» pasa por
+                    // _conOperacionDatos como el resto de
+                    // operaciones de Datos (ocupado + spinner).
+                    onTap: _datosOcupado
+                        ? null
+                        : () => _conOperacionDatos('espacio', _verEspacio),
                   ),
                   if (_auth.isOwner)
                     _opcion(
