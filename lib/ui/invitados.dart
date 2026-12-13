@@ -4039,35 +4039,43 @@ class _InvitadoDetalleScreenState extends State<InvitadoDetalleScreen> {
       // registro local es la única constancia que queda).
       EstadoConvertido? estadoConvertido;
       String? eliminadoEn;
-      if (d.convertido && d.clienteId != null) {
-        // 1.49 (A9c-02): la fila del cliente convertido se
-        // lee POR ID (antes el espejo entero para una fila).
-        final filasId = await LocalDb.instance
-            .mirrorPorIds('clientes', [d.clienteId!]);
-        Map<String, dynamic>? fila;
-        for (final c in filasId) {
-          if ('${c['id']}' == '${d.clienteId}') {
-            fila = c;
-            break;
+      // 1.50 (A9c-16): el bloque del espejo de clientes y el
+      // sellado va en su PROPIO try: si SQLite falla ahí, la ficha
+      // fresca ya recibida se pinta igual (sin estado de convertido)
+      // en vez de perderse por el catch principal.
+      try {
+        if (d.convertido && d.clienteId != null) {
+          // 1.49 (A9c-02): la fila del cliente convertido se
+          // lee POR ID (antes el espejo entero para una fila).
+          final filasId = await LocalDb.instance
+              .mirrorPorIds('clientes', [d.clienteId!]);
+          Map<String, dynamic>? fila;
+          for (final c in filasId) {
+            if ('${c['id']}' == '${d.clienteId}') {
+              fila = c;
+              break;
+            }
           }
+          if (fila != null && '${fila['estado'] ?? ''}' == 'eliminado') {
+            await LocalDb.instance
+                .registrarClienteEliminadoVisto(d.clienteId!);
+          }
+          final fechas =
+              await LocalDb.instance.fechasClientesEliminados();
+          final fecha = fechas[d.clienteId];
+          final res = resolverEstadoConvertido(
+            conversionEnCurso: local != null &&
+                (local.estado == EstadoConversion.preparada ||
+                    local.estado == EstadoConversion.opEncolada),
+            filaCliente: fila,
+            enRegistroEliminados: fecha != null,
+            fechaRegistroEliminados: fecha,
+          );
+          estadoConvertido = res.estado;
+          eliminadoEn = res.eliminadoEn;
         }
-        if (fila != null && '${fila['estado'] ?? ''}' == 'eliminado') {
-          await LocalDb.instance
-              .registrarClienteEliminadoVisto(d.clienteId!);
-        }
-        final fechas =
-            await LocalDb.instance.fechasClientesEliminados();
-        final fecha = fechas[d.clienteId];
-        final res = resolverEstadoConvertido(
-          conversionEnCurso: local != null &&
-              (local.estado == EstadoConversion.preparada ||
-                  local.estado == EstadoConversion.opEncolada),
-          filaCliente: fila,
-          enRegistroEliminados: fecha != null,
-          fechaRegistroEliminados: fecha,
-        );
-        estadoConvertido = res.estado;
-        eliminadoEn = res.eliminadoEn;
+      } catch (e) {
+        AppLog.error('invitados', 'espejo_detalle_fallo', d: '$e');
       }
       if (!mounted || gen != _cargaGen) return;
       setState(() {
