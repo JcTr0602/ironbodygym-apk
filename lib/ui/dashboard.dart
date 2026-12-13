@@ -1037,16 +1037,21 @@ class _DashboardScreenState extends State<DashboardScreen> {
                   // vista del entrenador: baja tras «Mi pendiente
                   // a entregar» (ver más abajo).
                   const EncabezadoSeccion(titulo: 'Mis cobros'),
-                  Row(
-                    children: [
-                      _tarjetaSimple('Hoy', _miHoy, Icons.today_rounded),
-                      const SizedBox(width: AppEspacio.sm),
-                      _tarjetaSimple(
-                          '7 días', _miSemana, Icons.date_range_rounded),
-                      const SizedBox(width: AppEspacio.sm),
-                      _tarjetaSimple('Este mes', _miMes,
-                          Icons.calendar_month_rounded),
-                    ],
+                  // 1.50 (B1b-09): una sola Tarjeta de 3 segmentos
+                  // (como la banda de ingresos del dueño), no tres
+                  // tarjetas altas cada una con su cifra en naranja.
+                  Tarjeta(
+                    padding: EdgeInsets.zero,
+                    child: Row(
+                      children: [
+                        _segmentoSimple(
+                            'Hoy', _miHoy, Icons.today_rounded),
+                        _segmentoSimple('7 días', _miSemana,
+                            Icons.date_range_rounded),
+                        _segmentoSimple('Este mes', _miMes,
+                            Icons.calendar_month_rounded),
+                      ],
+                    ),
                   ),
                   const EncabezadoSeccion(
                       titulo: 'Mi pendiente a entregar'),
@@ -1262,10 +1267,11 @@ class _DashboardScreenState extends State<DashboardScreen> {
     );
   }
 
-  /// Tarjeta simple de monto para la vista del entrenador.
-  Widget _tarjetaSimple(String titulo, double valor, IconData icono) {
+  /// 1.50 (B1b-09): segmento de la banda única de «Mis cobros»
+  /// del entrenador (sustituye a las tres tarjetas simples).
+  Widget _segmentoSimple(String titulo, double valor, IconData icono) {
     return Expanded(
-      child: Tarjeta(
+      child: Padding(
         padding: const EdgeInsets.symmetric(
             vertical: AppEspacio.lg, horizontal: AppEspacio.sm),
         child: _columnaMonto(titulo, valor, icono,
