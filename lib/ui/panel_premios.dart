@@ -81,7 +81,38 @@ Future<int?> contarValesPorAprobar() async {
 /// REVISAR» del módulo Clientes — el distintivo es la
 /// longitud de esta lista, no un entero paralelo.
 /// null = no se pudo saber (misma regla que el conteo).
-Future<List<ValePendiente>?> valesVisiblesPorAprobar() async {
+/// 1.50 (A10-06·m): single-flight + memo por versión de
+/// lista. La actualización ante el aviso externo sigue
+/// siendo INMEDIATA (el aviso cambia la versión y la memo
+/// deja de valer), pero las cargas CONCURRENTES de bandeja
+/// y conteo del hub comparten un único vuelo, y las
+/// llamadas repetidas sin cambio de versión reusan la
+/// última lista válida. Sin TTL ni debounce.
+Future<List<ValePendiente>?>? _valesVuelo;
+List<ValePendiente>? _valesMemo;
+int _valesMemoVersion = -1;
+
+int _versionListaVales() =>
+    premiosAvisosExternos.value * 1000003 + premiosConteoAvisos.value;
+
+Future<List<ValePendiente>?> valesVisiblesPorAprobar() {
+  final version = _versionListaVales();
+  final memo = _valesMemo;
+  if (memo != null && _valesMemoVersion == version) {
+    return Future.value(memo);
+  }
+  final vuelo = _valesVuelo;
+  if (vuelo != null) return vuelo;
+  final f = _valesVisiblesPorAprobarReal(version);
+  _valesVuelo = f;
+  unawaited(f.whenComplete(() {
+    if (identical(_valesVuelo, f)) _valesVuelo = null;
+  }));
+  return f;
+}
+
+Future<List<ValePendiente>?> _valesVisiblesPorAprobarReal(
+    int version) async {
   try {
     final res = await Supabase.instance.client
         .rpc('admin_premios_vales')
@@ -95,7 +126,15 @@ Future<List<ValePendiente>?> valesVisiblesPorAprobar() async {
     }
     final bandeja = parseBandejaPremios(json);
     final ocultos = await ocultosPorMarcasLocales(bandeja);
-    return valesVisibles(bandeja.vales, ocultos);
+    final visibles = valesVisibles(bandeja.vales, ocultos);
+    // Memo solo si la versión no cambió durante el vuelo:
+    // un aviso llegado a mitad manda y la foto vieja no se
+    // cachea.
+    if (_versionListaVales() == version) {
+      _valesMemo = visibles;
+      _valesMemoVersion = version;
+    }
+    return visibles;
   } catch (_) {
     return null;
   }
