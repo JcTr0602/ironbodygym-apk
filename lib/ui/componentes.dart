@@ -3771,7 +3771,7 @@ class FranjaResumenLista extends StatelessWidget {
   Widget build(BuildContext context) {
     return Padding(
       padding: const EdgeInsets.fromLTRB(AppEspacio.lg,
-          AppEspacio.sm, AppEspacio.lg, AppEspacio.xs),
+          AppEspacio.sm, AppEspacio.lg, AppEspacio.sm),
       child: Row(
         children: [
           Expanded(
@@ -3783,7 +3783,10 @@ class FranjaResumenLista extends StatelessWidget {
                 style: AppTexto.etiqueta
                     .copyWith(fontWeight: FontWeight.w700)),
           ),
-          if (secundario != null)
+          // 1.50 (B6b-05): aire declarado entre el
+          // principal y el secundario (antes pegados).
+          if (secundario != null) ...[
+            const SizedBox(width: AppEspacio.sm),
             Flexible(
               child: Text(secundario!,
                   maxLines: 1,
@@ -3792,6 +3795,7 @@ class FranjaResumenLista extends StatelessWidget {
                   style: AppTexto.metadato.copyWith(
                       color: AppColores.textoSecundario(context))),
             ),
+          ],
         ],
       ),
     );
@@ -3932,7 +3936,10 @@ class EncabezadoSeccion extends StatelessWidget {
             ),
           ),
         ),
-        if (derecha != null)
+        // 1.50 (B6b-05): el mismo aire declarado entre
+        // título y derecha que en la franja de resumen.
+        if (derecha != null) ...[
+          const SizedBox(width: AppEspacio.sm),
           // 1.48 (F2S-12): el metadato de la derecha cede
           // con elipsis — antes empujaba el título fuera
           // de la fila.
@@ -3944,6 +3951,7 @@ class EncabezadoSeccion extends StatelessWidget {
                 style: AppTexto.metadato.copyWith(
                     color: AppColores.textoSecundario(context))),
           ),
+        ],
       ],
     );
   }
