@@ -2797,7 +2797,9 @@ String? validarValorInfoPublica(String clave, String valor) {
     // F1E-08: el enlace del grupo exige el código de
     // invitación tras el dominio: 'https://chat.whatsapp.com/'
     // desnudo pasaba y se publicaba un enlace sin grupo.
-    if (host == 'chat.whatsapp.com' &&
+    // 1.50 (A9a-26): el borde wa.me de F1E-08: el enlace
+    // desnudo 'https://wa.me' (sin segmento) tampoco vale.
+    if ((host == 'chat.whatsapp.com' || host == 'wa.me') &&
         uri.pathSegments
             .where((s) => s.trim().isNotEmpty)
             .isEmpty) {
