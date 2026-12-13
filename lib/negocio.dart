@@ -8333,6 +8333,7 @@ Future<Map<String, double>> ingresosPorMetodoEntrenador(
     return {
       'efectivo': 0,
       'transferencia': 0,
+      'sin_metodo_valido': 0,
       'suplementos': 0,
       'servicios': 0
     };
@@ -8344,18 +8345,19 @@ Future<Map<String, double>> ingresosPorMetodoEntrenador(
   final casas = await LocalDb.instance.idsCuentasCasa();
   // 1.23 (2ª auditoría): overlay de anulados, como el global.
   final anuladosCola = await LocalDb.instance.pagosAnuladosEnCola();
-  double efectivo = 0, transferencia = 0, suplementos = 0, servicios = 0;
+  double suplementos = 0, servicios = 0;
+  // A3b-22: desglose por método por el cajón canónico.
+  final cajA = CajonesMetodoPago();
+  double efectivo = 0, transferencia = 0;
   for (final p
       in await LocalDb.instance.pagosMesPorEntrenador(telegramId, pref)) {
     if (_esPagoCasa(p, casas)) continue;
     if (esPagoAnulado(p, anuladosCola)) continue;
     final m = (p['monto'] as num?)?.toDouble() ?? 0;
-    if ('${p['metodo']}' == 'transferencia') {
-      transferencia += m;
-    } else {
-      efectivo += m;
-    }
+    cajA.sumar(p['metodo'], m);
   }
+  efectivo = cajA.efectivo;
+  transferencia = cajA.transferencia;
   for (final d in await LocalDb.instance.allMirror('pagos_diarios')) {
     if (LocalDb.normalizarTelegramId(d['registrado_por']) != telegramId) continue;
     if (fechaNegocioHabana(d['fecha']).startsWith(pref)) {
@@ -8387,6 +8389,8 @@ Future<Map<String, double>> ingresosPorMetodoEntrenador(
   return {
     'efectivo': efectivo,
     'transferencia': transferencia,
+    // A3b-22: cajón separado, visible y reconciliable.
+    'sin_metodo_valido': cajA.sinMetodoValido,
     'suplementos': suplementos,
     'servicios': servicios
   };
@@ -9506,11 +9510,14 @@ Future<
       double diario,
       double suplementos,
       double servicios,
+      double sinMetodoValido,
       double total,
       int movimientos,
     })> resumenIngresosDia(String fechaIso) async {
-  double efectivo = 0, transferencia = 0, diario = 0;
+  double diario = 0;
   double suplementos = 0, servicios = 0;
+  // A3b-22: cajón canónico por método de los pagos.
+  final cajB = CajonesMetodoPago();
   int n = 0;
   // 1.23 (2ª auditoría): un pago anulado no suma ni cuenta
   // como movimiento del día (misma regla que AT-12 aplicó a
@@ -9526,11 +9533,7 @@ Future<
     if (esPagoAnulado(p, anuladosCola)) continue;
     if (_esPagoCasa(p, casas)) continue;
     final m = (p['monto'] as num?)?.toDouble() ?? 0;
-    if ('${p['metodo']}' == 'transferencia') {
-      transferencia += m;
-    } else {
-      efectivo += m;
-    }
+    cajB.sumar(p['metodo'], m);
     // 1.23 AT-12 (auditoría total de Argón): cortesía (regalo
     // de cumpleaños) y promo (mes gratis por compra) NO son
     // cobros — monto 0 — y no cuentan como «movimientos» del
@@ -9575,12 +9578,21 @@ Future<
     n++;
   }
   return (
-    efectivo: efectivo,
-    transferencia: transferencia,
+    efectivo: cajB.efectivo,
+    transferencia: cajB.transferencia,
+    // A3b-22: cajón separado — no suma a efectivo; SÍ
+    // forma parte del total del día (es dinero cobrado
+    // cuyo método no se conoce, reconciliable aparte).
+    sinMetodoValido: cajB.sinMetodoValido,
     diario: diario,
     suplementos: suplementos,
     servicios: servicios,
-    total: efectivo + transferencia + diario + suplementos + servicios,
+    total: cajB.efectivo +
+        cajB.transferencia +
+        cajB.sinMetodoValido +
+        diario +
+        suplementos +
+        servicios,
     movimientos: n,
   );
 }
@@ -10080,7 +10092,10 @@ Future<Map<String, double>> ingresosPorMetodo() async {
   final n = ahoraHabana();
   final pref = '${n.year.toString().padLeft(4, '0')}-'
       '${n.month.toString().padLeft(2, '0')}';
-  double efectivo = 0, transferencia = 0, suplementos = 0, servicios = 0;
+  double suplementos = 0, servicios = 0;
+  // A3b-22: cajón canónico por método.
+  final cajC = CajonesMetodoPago();
+  double efectivo = 0, transferencia = 0;
   // Ronda 3-9 #2: Casa nunca suma en ingresos.
   final casas = await LocalDb.instance.idsCuentasCasa();
   // Cierre 1.23 (B-1): overlay de anulados (ver ingresosMes).
@@ -10089,12 +10104,10 @@ Future<Map<String, double>> ingresosPorMetodo() async {
     if (_esPagoCasa(p, casas)) continue;
     if (esPagoAnulado(p, anuladosCola)) continue;
     final m = (p['monto'] as num?)?.toDouble() ?? 0;
-    if ('${p['metodo']}' == 'transferencia') {
-      transferencia += m;
-    } else {
-      efectivo += m;
-    }
+    cajC.sumar(p['metodo'], m);
   }
+  efectivo = cajC.efectivo;
+  transferencia = cajC.transferencia;
   for (final d in await LocalDb.instance.allMirror('pagos_diarios')) {
     if (fechaNegocioHabana(d['fecha']).startsWith(pref)) {
       // (M2-A A5) un diario por transferencia NO es efectivo:
@@ -10120,6 +10133,8 @@ Future<Map<String, double>> ingresosPorMetodo() async {
   return {
     'efectivo': efectivo,
     'transferencia': transferencia,
+    // A3b-22: cajón separado.
+    'sin_metodo_valido': cajC.sinMetodoValido,
     'suplementos': suplementos,
     'servicios': servicios
   };
@@ -10708,6 +10723,22 @@ Future<FotoIngresos> fotoIngresosDashboard() async {
   }
 
   double efMetodo = 0, trMetodo = 0, supMes = 0, servMes = 0;
+  // 1.50 (A3b-22): cajón de métodos desconocidos de la foto
+  // y clasificador único para sus ramas espejo/cola.
+  double sinMetodoMetodo = 0;
+  void sumarMetodoFoto(Object? crudo, double monto) {
+    switch (clasificarMetodoPago(crudo)) {
+      case ClaseMetodoPago.efectivo:
+        efMetodo += monto;
+      case ClaseMetodoPago.transferencia:
+        trMetodo += monto;
+      case ClaseMetodoPago.sinMetodoValido:
+        sinMetodoMetodo += monto;
+        auditarMetodoPagoDesconocido(crudo);
+      case ClaseMetodoPago.sinCobro:
+        break;
+    }
+  }
   double mensualMes = 0, diarioMes = 0;
   for (final p in await LocalDb.instance
       .mirrorPorFecha('pagos', 'fecha', desdeIso, hastaIso)) {
@@ -10722,11 +10753,7 @@ Future<FotoIngresos> fotoIngresosDashboard() async {
     sumaDia(dia, monto);
     if (dia.startsWith(pref)) {
       mensualMes += monto;
-      if ('${p['metodo']}' == 'transferencia') {
-        trMetodo += monto;
-      } else {
-        efMetodo += monto;
-      }
+      sumarMetodoFoto(p['metodo'], monto);
     }
   }
   for (final d in await LocalDb.instance
@@ -10873,12 +10900,7 @@ Future<FotoIngresos> fotoIngresosDashboard() async {
           servMes += monto;
         } else if (tipo == 'pago_diario' || tipo == 'diario') {
           diarioMes += monto;
-          if ('${payload['metodo'] ?? 'efectivo'}' ==
-              'transferencia') {
-            trMetodo += monto;
-          } else {
-            efMetodo += monto;
-          }
+          sumarMetodoFoto(payload['metodo'] ?? 'efectivo', monto);
         } else if (tipo == 'inscripcion_venta_suplemento') {
           // La op mezcla mensualidad y venta: la parte de la
           // venta se valora como en montoCobradoCupOp (cantidad
@@ -10898,12 +10920,7 @@ Future<FotoIngresos> fotoIngresosDashboard() async {
           supMes += ventaParte;
           final mensParte = monto - ventaParte;
           mensualMes += mensParte;
-          if ('${payload['metodo_pago'] ?? 'efectivo'}' ==
-              'transferencia') {
-            trMetodo += mensParte;
-          } else {
-            efMetodo += mensParte;
-          }
+          sumarMetodoFoto(payload['metodo_pago'] ?? 'efectivo', mensParte);
         } else {
           // pago_mensual / pago / mensual / inscribir: los
           // demás tipos valoran 0 en montoCobradoCupOp y ya
@@ -10912,11 +10929,7 @@ Future<FotoIngresos> fotoIngresosDashboard() async {
           final metodo = tipo == 'inscribir'
               ? '${payload['metodo_pago'] ?? 'efectivo'}'
               : '${payload['metodo'] ?? 'efectivo'}';
-          if (metodo == 'transferencia') {
-            trMetodo += monto;
-          } else {
-            efMetodo += monto;
-          }
+          sumarMetodoFoto(metodo, monto);
         }
       } catch (_) {
         // Contada, no tragada (patrón YB-TRA-08).
@@ -10979,6 +10992,8 @@ Future<FotoIngresos> fotoIngresosDashboard() async {
     porMetodo: {
       'efectivo': efMetodo,
       'transferencia': trMetodo,
+      // A3b-22: cajón separado, visible y reconciliable.
+      'sin_metodo_valido': sinMetodoMetodo,
       'suplementos': supMes,
       'servicios': servMes,
     },
@@ -11095,6 +11110,47 @@ ClaseMetodoPago clasificarMetodoPago(Object? crudo) {
   if (m.contains('transfer')) return ClaseMetodoPago.transferencia;
   if (m == 'cortesia' || m == 'promo') return ClaseMetodoPago.sinCobro;
   return ClaseMetodoPago.sinMetodoValido;
+}
+
+/// 1.50 (A3b-22): métodos crudos ya avisados en bitácora
+/// (una vez por valor y sesión): el origen de un método
+/// desconocido se AUDITA, no se inventa como efectivo.
+final Set<String> _metodosPagoDesconocidosAvisados = <String>{};
+
+void auditarMetodoPagoDesconocido(Object? crudo) {
+  final m = '${crudo ?? ''}'.trim();
+  if (_metodosPagoDesconocidosAvisados.add(m)) {
+    AppLog.aviso('negocio', 'metodo_pago_desconocido',
+        d: 'metodo="$m": va al cajón sin_metodo_valido, '
+            'no a efectivo');
+  }
+}
+
+/// 1.50 (A3b-22): cajones de un desglose por método. Lo
+/// desconocido va a su cajón PROPIO ([sinMetodoValido]),
+/// visible y reconciliable, SIN sumarse a efectivo; la
+/// cortesía/promo no es cobro y no suma (como el motor
+/// P-GES-04). Antes los desgloses legacy hacían
+/// `== 'transferencia'` y todo lo demás caía en efectivo:
+/// un método desconocido inventaba efectivo en mano.
+class CajonesMetodoPago {
+  double efectivo = 0;
+  double transferencia = 0;
+  double sinMetodoValido = 0;
+
+  void sumar(Object? metodoCrudo, double monto) {
+    switch (clasificarMetodoPago(metodoCrudo)) {
+      case ClaseMetodoPago.efectivo:
+        efectivo += monto;
+      case ClaseMetodoPago.transferencia:
+        transferencia += monto;
+      case ClaseMetodoPago.sinMetodoValido:
+        sinMetodoValido += monto;
+        auditarMetodoPagoDesconocido(metodoCrudo);
+      case ClaseMetodoPago.sinCobro:
+        break;
+    }
+  }
 }
 
 /// P-GES-04: resumen de pagos por método sobre filas ya
@@ -11664,13 +11720,22 @@ Future<double> gastosDelMes(String pref) async {
   return t;
 }
 
-/// Cobrado hoy por método (cierre de caja): {efectivo, transferencia}.
+/// Cobrado hoy por método (cierre de caja): {efectivo,
+/// transferencia, sin_metodo_valido} (A3b-22).
 Future<Map<String, double>> cobradoHoyPorMetodo(
     {int? soloTelegramId,
     bool excluirProtegidos = false,
     bool excluirPrueba = false}) async {
   final hoy = _hoyIso();
   double ef = 0, tr = 0;
+  // A3b-22: cajón de métodos desconocidos de esta foto.
+  final cajE = CajonesMetodoPago();
+  void sumarMetodoE(Object? crudo, double monto) {
+    final antesEf = cajE.efectivo, antesTr = cajE.transferencia;
+    cajE.sumar(crudo, monto);
+    ef += cajE.efectivo - antesEf;
+    tr += cajE.transferencia - antesTr;
+  }
   // B-03: uuids ya espejados, para el cruce con la cola de abajo.
   final uuidsEspejo = <String>{};
   void notaUuid(Map<String, dynamic> fila) {
@@ -11713,11 +11778,7 @@ Future<Map<String, double>> cobradoHoyPorMetodo(
       continue;
     }
     final m = (p['monto'] as num?)?.toDouble() ?? 0;
-    if ('${p['metodo']}' == 'transferencia') {
-      tr += m;
-    } else {
-      ef += m;
-    }
+    sumarMetodoE(p['metodo'], m);
   }
   // v1.3.6 (Argón): filtro SQL + verificación de normalización.
   // 1.50 (A3a-21): sin precorte SQL crudo (doctrina F1A-22):
@@ -11813,11 +11874,7 @@ Future<Map<String, double>> cobradoHoyPorMetodo(
     }
     final monto = ((v['precio_unitario'] as num?)?.toDouble() ?? 0) *
         ((v['cantidad'] as num?)?.toDouble() ?? 0);
-    if ('${v['metodo']}' == 'transferencia') {
-      tr += monto;
-    } else {
-      ef += monto;
-    }
+    sumarMetodoE(v['metodo'], monto);
   }
   // 1.23 (Delta Argón 5ª#6): cruce con la cola — hasta ahora el
   // cierre de caja solo veía el espejo, y un cobro offline no
@@ -11892,18 +11949,19 @@ Future<Map<String, double>> cobradoHoyPorMetodo(
               tipo == 'venta_suplemento')
           ? '${payload['metodo_pago'] ?? 'efectivo'}'
           : '${payload['metodo'] ?? 'efectivo'}';
-      if (metodo == 'transferencia') {
-        tr += monto;
-      } else {
-        ef += monto;
-      }
+      sumarMetodoE(metodo, monto);
     } catch (_) {
       // Yunque B (YB-TRA-08): contada, no tragada.
       noCalculadasMetodo++;
     }
   }
   _registrarNoCalculadasCaja(noCalculadasMetodo, 'cobradoHoyPorMetodo');
-  return {'efectivo': ef, 'transferencia': tr};
+  return {
+    'efectivo': ef,
+    'transferencia': tr,
+    // A3b-22: cajón separado, visible y reconciliable.
+    'sin_metodo_valido': cajE.sinMetodoValido,
+  };
 }
 
 /// Comparación de precios en centavos enteros (candado (a) de auditoría,
