@@ -120,37 +120,49 @@ Future<void> verificarConversionesEnFondoCompartido({
 /// 1.49 (A9c-08): la persistencia del resultado de un
 /// lote, ÚNICA: lista y detalle copiaban el bloque entero
 /// (serializar el resultado y guardarlo con
-/// guardarResultadoLote ANTES de pintarlo, v1.12.0 E4,
-/// tragando el fallo de escritura como hasta ahora).
-Future<void> persistirResultadoLoteCompartido({
+/// guardarResultadoLote ANTES de pintarlo, v1.12.0 E4).
+/// 1.50 A9c-30: ya NO traga el fallo de escritura —
+/// reintenta una vez, lo registra y devuelve si la copia
+/// local quedó guardada; el resumen se muestra igual y,
+/// si la copia no se guardó, el llamador lo avisa (no se
+/// afirma una durabilidad que no hubo).
+Future<bool> persistirResultadoLoteCompartido({
   required String loteId,
   required String accion,
   required ResultadoLote res,
 }) async {
-  try {
-    await LocalDb.instance.guardarResultadoLote(
-      loteId: loteId,
-      accion: accion,
-      resultadoJson: jsonEncode({
-        'accion': res.accion,
-        'aplicados': res.aplicados,
-        'omitidos': res.omitidos,
-        'fallidos': res.fallidos,
-        'repetida': res.repetida,
-        'items': [
-          for (final it in res.items)
-            {
-              'id': it.id,
-              'ok': it.ok,
-              'codigo': it.codigo,
-              'motivo': it.motivo,
-              'plus_hasta': it.plusHasta?.toIso8601String(),
-              'caduca_en': it.caducaEn?.toIso8601String(),
-            },
-        ],
-      }),
-    );
-  } catch (_) {}
+  final resultadoJson = jsonEncode({
+    'accion': res.accion,
+    'aplicados': res.aplicados,
+    'omitidos': res.omitidos,
+    'fallidos': res.fallidos,
+    'repetida': res.repetida,
+    'items': [
+      for (final it in res.items)
+        {
+          'id': it.id,
+          'ok': it.ok,
+          'codigo': it.codigo,
+          'motivo': it.motivo,
+          'plus_hasta': it.plusHasta?.toIso8601String(),
+          'caduca_en': it.caducaEn?.toIso8601String(),
+        },
+    ],
+  });
+  for (var intento = 0; intento < 2; intento++) {
+    try {
+      await LocalDb.instance.guardarResultadoLote(
+        loteId: loteId,
+        accion: accion,
+        resultadoJson: resultadoJson,
+      );
+      return true;
+    } catch (e) {
+      AppLog.error('invitados', 'resumen_lote_persistir_fallo',
+          d: 'intento=$intento $e');
+    }
+  }
+  return false;
 }
 
 /// 1.49 (A9c-12): la fila etiqueta/valor de las fichas,
@@ -1738,7 +1750,8 @@ class _InvitadosScreenState extends State<InvitadosScreen> {
     }
     // v1.12.0 (E4): el resumen se persiste en SQLite ANTES de
     // pintarlo, para que sobreviva a muerte del proceso.
-    await persistirResultadoLoteCompartido(
+    final resumenPersistido =
+        await persistirResultadoLoteCompartido(
       loteId: _loteInvitados.opIdActual,
       accion: accion,
       res: res,
@@ -1761,6 +1774,15 @@ class _InvitadosScreenState extends State<InvitadosScreen> {
       builder: (_) =>
           _DialogoResultadoLote(res: res!, nombres: nombres),
     );
+    // 1.50 A9c-30: el resumen se mostró igual; si la copia
+    // local no se guardó, se dice — no se afirma una
+    // durabilidad que no hubo.
+    if (!resumenPersistido && mounted) {
+      mostrarSnack(context,
+          'El lote se aplicó, pero no se pudo guardar la '
+          'copia local del resumen en este teléfono.',
+          significado: SignificadoChip.alerta);
+    }
     // 1.50 (A9c-22): la recarga inmediata conserva los fallidos.
     if (mounted) _cargar(conservarSeleccion: true);
   }
@@ -5921,7 +5943,8 @@ class _InvitadoDetalleScreenState extends State<InvitadoDetalleScreen> {
       if (!mounted) return;
       // v1.12.0 (E4): el resumen se persiste en SQLite ANTES de
       // pintarlo, para que sobreviva a muerte del proceso.
-      await persistirResultadoLoteCompartido(
+      final resumenPersistido =
+          await persistirResultadoLoteCompartido(
         loteId: _loteInvitados.opIdActual,
         accion: accion,
         res: res,
@@ -5931,6 +5954,13 @@ class _InvitadoDetalleScreenState extends State<InvitadoDetalleScreen> {
         builder: (_) => _DialogoResultadoLote(
             res: res, nombres: {d.id: d.nombre}),
       );
+      // 1.50 A9c-30: mismo aviso que en la lista.
+      if (!resumenPersistido && mounted) {
+        mostrarSnack(context,
+            'La acción se aplicó, pero no se pudo guardar '
+            'la copia local del resumen en este teléfono.',
+            significado: SignificadoChip.alerta);
+      }
       if (mounted) _cargar();
     } catch (e) {
       if (!mounted) return;
