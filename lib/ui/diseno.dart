@@ -1220,6 +1220,16 @@ class AppEspacio {
   static const lg = 16.0;
   static const xl = 24.0;
   static const xxl = 32.0;
+
+  // 1.50 (B6c-09): tokens SEMÁNTICOS sobre la escalera
+  // genérica, con los valores que ya viven (sin cambio
+  // de densidad): el margen horizontal 0 de la tarjeta
+  // es deliberado (la página aporta su acolchado) y la
+  // separación entre tarjetas sigue en sm — subirla a
+  // 12 es decisión de Jc en captura, no de esta pieza.
+  static const separacionTarjetas = sm;
+  static const margenPagina = lg;
+  static const aireSeccion = xl;
 }
 
 /// Radios de borde.
