@@ -10,7 +10,7 @@
 // (login y cambio de clave no dicen lo mismo).
 // app_log.esErrorAsyncNoFatal sigue aparte a propósito:
 // su regla es más estricta (exige el endpoint de token)
-/// porque decide si un error async es crash o no.
+// porque decide si un error async es crash o no.
 
 /// Marcadores de fallo de red (en minúsculas; la
 /// comparación es sin distinción de mayúsculas).
