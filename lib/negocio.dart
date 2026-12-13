@@ -9058,7 +9058,15 @@ Future<Map<String, List<int>>> confirmarEntregaPorIds({
         final Map<String, dynamic> data;
         try {
           data = Map<String, dynamic>.from(jsonDecode(texto));
-        } catch (_) {
+        } catch (e) {
+          // 1.50 (A3b-19): la fila de adelanto CORRUPTA se
+          // salta y su pago queda pendiente — pero AVISANDO
+          // de su identificador (AppLog.error): antes un
+          // jsonDecode sin red en este bucle reventaba la
+          // transacción entera y no se confirmaba NINGUNA
+          // categoría; el resto se confirma sin ella.
+          AppLog.error('negocio', 'adelanto_corrupto_omitido',
+              d: 'adelanto id=$id: $e');
           return false;
         }
         if (!flagToleranteF1D(data['en_pendiente'])) return false;
@@ -9087,7 +9095,17 @@ Future<Map<String, List<int>>> confirmarEntregaPorIds({
     for (final id in adelantoIdsVal) {
       final texto = filasAdel[id];
       if (texto == null) continue;
-      final data = Map<String, dynamic>.from(jsonDecode(texto));
+      // A3b-19: decodificación con red también aquí — una
+      // fila ilegible se salta con aviso, nunca revienta la
+      // confirmación de las demás categorías.
+      final Map<String, dynamic> data;
+      try {
+        data = Map<String, dynamic>.from(jsonDecode(texto));
+      } catch (e) {
+        AppLog.error('negocio', 'adelanto_corrupto_omitido',
+            d: 'adelanto id=$id (cierre): $e');
+        continue;
+      }
       data['en_pendiente'] = 0;
       (marcados['adelantos'] ??= []).add(id);
       await txn.update(
