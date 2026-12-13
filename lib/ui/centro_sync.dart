@@ -1500,6 +1500,31 @@ class _TarjetaEnVivoSyncState extends State<_TarjetaEnVivoSync> {
           FutureBuilder<CorridaSync?>(
             future: _futuraCorrida,
             builder: (context, s2) {
+              // 1.50 (B7-11): esperando, error y «sin corrida»
+              // ya no pintan lo mismo (nada): la espera se
+              // dice en fino y el error de lectura se nombra —
+              // el silencio solo queda para «no hay corrida»,
+              // que es un hecho, no un fallo.
+              if (s2.connectionState == ConnectionState.waiting) {
+                return Padding(
+                  padding: const EdgeInsets.only(top: 6),
+                  child: Text(
+                    'Leyendo la corrida en curso…',
+                    style: AppTexto.minuscula.copyWith(
+                        color: AppColores.textoSecundario(context)),
+                  ),
+                );
+              }
+              if (s2.hasError) {
+                return Padding(
+                  padding: const EdgeInsets.only(top: 6),
+                  child: Text(
+                    'No se pudo leer la corrida en curso.',
+                    style: AppTexto.minuscula.copyWith(
+                        color: AppColores.errorTexto(context)),
+                  ),
+                );
+              }
               final c = s2.data;
               if (c == null) return const SizedBox.shrink();
               final donde = c.tablaActual == null
