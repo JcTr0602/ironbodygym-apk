@@ -21,6 +21,24 @@ void main() {
     return fuente.substring(i, i + largo);
   }
 
+  group('A1-15·c · un fallo local en una tabla del manifiesto no '
+      'aborta la pasada', () {
+    test('las lecturas por tabla van en try con la tabla a '
+        'sinVerificar y continue', () {
+      final i = sync.indexOf('Future<int> verificarManifiesto(');
+      expect(i, isNonNegative);
+      final tramo = sync.substring(i, i + 9500);
+      expect(tramo, contains("'manifiesto_lectura_tabla_fallo'"));
+      final iFallo = tramo.indexOf("'manifiesto_lectura_tabla_fallo'");
+      final tras = tramo.substring(iFallo, iFallo + 400);
+      expect(tras, contains('sinVerificar.add(local);'));
+      expect(tras, contains('continue;'));
+      // La llamada de verificación sigue fuera y después.
+      expect(tramo.indexOf('_verificarTablaManifiesto(entry.key'),
+          greaterThan(iFallo));
+    });
+  });
+
   group('A1-14·d · el detalle de corrida tiene single-flight, '
       'generación y conserva el desglose ante fallo', () {
     final centro = File('lib/ui/centro_sync.dart').readAsStringSync();

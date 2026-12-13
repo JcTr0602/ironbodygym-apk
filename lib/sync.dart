@@ -13689,41 +13689,45 @@ class SyncEngine {
         } catch (_) {}
         continue;
       }
-      final seqPreviaTxt = await _db.getMeta('manifiesto_seq_$local');
-      final seqPrevia =
-          seqPreviaTxt == null ? null : int.tryParse(seqPreviaTxt);
-      final debida = await _db.getMeta('manifiesto_debida_$local') == '1';
-      final modo = decidirModoChequeoManifiesto(
-          forzarCompleto: forzarCompleta,
-          haySeqPrevia: seqPrevia != null,
-          completaVencida: completaVencida,
-          completaDebida: debida);
-      // 1.32 (O2F2S, adjudicación F-21 pieza i): en las
-      // tablas de secuencia propia, una seqPrevia heredada
-      // en escala GLOBAL (mayor que el watermark propio)
-      // no sirve de corte para la rápida: la pasada va
-      // completa y el sello se reescribe en su escala.
-      var desdeSeqF21 =
-          modo == ModoChequeoManifiesto.rapido ? seqPrevia : null;
-      // 1.39 (Argón M4A-08): el watermark del pull de
-      // incidencias vive bajo 'incidencias' aunque su
-      // espejo se llame 'incidencias_mirror': la guarda
-      // compara la seqPrevia contra ESE watermark (la
-      // misma escala propia), no contra un watermark
-      // 'incidencias_mirror' que nadie escribe (siempre 0:
-      // la rápida se habría degradado a completa siempre).
-      // 1.49 (A1-07·c): el watermark propio solo se lee si
-      // puede USARSE (hay corte rápido y la tabla es de
-      // secuencia propia); antes se leía para TODAS las
-      // tablas de la pasada, incluidas las ajenas y las de
-      // pasada completa, y se desechaba.
-      if (desdeSeqF21 != null &&
-          tablasConSecuenciaPropia.contains(local)) {
-        final wmPropiaF21 = local == 'incidencias_mirror'
-            ? await _db.getWatermarkTabla('incidencias')
-            : await _db.getWatermarkTabla(local);
-        if (desdeSeqF21 > wmPropiaF21) desdeSeqF21 = null;
+      // 1.50 (A1-15·c): las lecturas locales por tabla van
+      // en try: un fallo de BD en UNA tabla la deja «sin
+      // verificar» y la pasada SIGUE con las demás — antes
+      // el fallo abortaba la pasada entera y ninguna tabla
+      // más se verificaba en ese ciclo.
+      int? seqPrevia;
+      late ModoChequeoManifiesto modo;
+      int? desdeSeqF21;
+      try {
+        final seqPreviaTxt = await _db.getMeta('manifiesto_seq_$local');
+        seqPrevia =
+            seqPreviaTxt == null ? null : int.tryParse(seqPreviaTxt);
+        final debida = await _db.getMeta('manifiesto_debida_$local') == '1';
+        modo = decidirModoChequeoManifiesto(
+            forzarCompleto: forzarCompleta,
+            haySeqPrevia: seqPrevia != null,
+            completaVencida: completaVencida,
+            completaDebida: debida);
+        desdeSeqF21 =
+            modo == ModoChequeoManifiesto.rapido ? seqPrevia : null;
+        if (desdeSeqF21 != null &&
+            tablasConSecuenciaPropia.contains(local)) {
+          final wmPropiaF21 = local == 'incidencias_mirror'
+              ? await _db.getWatermarkTabla('incidencias')
+              : await _db.getWatermarkTabla(local);
+          if (desdeSeqF21 > wmPropiaF21) desdeSeqF21 = null;
+        }
+      } catch (e) {
+        AppLog.error('sync', 'manifiesto_lectura_tabla_fallo',
+            d: '$local: $e');
+        sinVerificar.add(local);
+        try {
+          await _db.setMeta('manifiesto_tabla_$local', 'sin_verificar');
+        } catch (_) {}
+        continue;
       }
+      // (La derivación de desdeSeqF21 — F-21 pieza i,
+      // M4A-08 y A1-07·c — vive ahora dentro del try de
+      // lecturas de arriba, A1-15·c.)
       final r = await _verificarTablaManifiesto(entry.key, local, nBuckets,
           desdeSeq: desdeSeqF21);
       corte.registrarTransporte(r.huboRespuesta);
