@@ -4503,13 +4503,17 @@ class AvatarCliente extends StatelessWidget {
       child: iconoFallback != null
           ? Icon(iconoFallback,
               size: di / 2, color: AppColores.naranja)
-          : Text(_iniciales,
-              style: _estiloIniciales.copyWith(
+          : FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Text(_iniciales,
+                  maxLines: 1,
+                  style: _estiloIniciales.copyWith(
                   // 1.48 (F2S-02): las iniciales son
                   // TEXTO — rol de texto naranja por
                   // brillo, no el naranja crudo.
                   color: AppColores.textoNaranja(context),
                   fontWeight: FontWeight.bold)),
+            ),
     );
     final Widget interior = foto != null
         ? ClipRRect(
