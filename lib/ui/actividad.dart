@@ -893,19 +893,24 @@ class _ActividadScreenState extends State<ActividadScreen>
   // v1.4.1 (Pieza 7, B3): filtros guardados (ámbito: este
   // dispositivo; se validan al restaurar).
   List<Map<String, dynamic>> _guardados = [];
-  // Caché: cliente_id -> nombre y foto_storage
-  final Map<int, String> _nombres = {};
-  final Map<int, String?> _fotos = {};
+  // Caché: cliente_id -> nombre y foto_storage.
+  // A10-16·c: ya no son final — cada carga de _cargarDatos
+  // arma sus mapas en local y los vuelca de una vez.
+  Map<int, String> _nombres = {};
+  Map<int, String?> _fotos = {};
   // P2#2 (Argón): ids de clientes protegidos vistos en esta carga
   // (solo tiene contenido para un no-dueño; para el dueño
   // esVistaProtegida es false y queda vacío). Se usa en el detalle
   // para no ofrecer ficha ni recibo de un protegido.
-  final Set<int> _protegidosIds = {};
+  Set<int> _protegidosIds = {};
   // v1.3.5 (Fase 1, C4): teléfonos para el recibo por WhatsApp.
-  final Map<int, String> _telefonos = {};
+  Map<int, String> _telefonos = {};
   // v1.3.5 (Fase 1, C4): claves de ops no confirmadas para el indicador
   // de sync O(1) en el itemBuilder. Se construye UNA vez por carga.
-  final Set<String> _pendientesSync = {};
+  Set<String> _pendientesSync = {};
+  // A10-16·c: generación de cargas de datos (la última
+  // en arrancar es la única que vuelca su foto).
+  int _genCargaDatos = 0;
 
   @override
   bool get wantKeepAlive => true;
@@ -1009,6 +1014,22 @@ class _ActividadScreenState extends State<ActividadScreen>
   }
 
   Future<void> _cargarDatos() async {
+    // A10-16·c (SOL): generación + mapas LOCALES de carga.
+    // Dos cargas solapadas mutaban los mismos mapas de
+    // instancia entre awaits (_pendientesSync,
+    // _protegidosIds, _nombres, _fotos, _telefonos,
+    // _tasaUsd) y la foto vieja podía dejar totales y
+    // protegidos corruptos. Ahora cada carga arma sus
+    // mapas en local y solo la ÚLTIMA en arrancar los
+    // vuelca al estado, de una vez, al final.
+    final gen = ++_genCargaDatos;
+    final pendientesCarga = <String>{};
+    final protegidosCarga = <int>{};
+    final nombresCarga = <int, String>{};
+    final fotosCarga = <int, String?>{};
+    final telefonosCarga = <int, String>{};
+    var serieCarga = _serie;
+    var tasaCarga = _tasaUsd;
     setState(() => _cargando = true);
     // 1.24.1 (Argón G-04b): asegurar los permisos ANTES de
     // filtrar — Home los carga en asíncrono y entrar rápido a
@@ -1033,7 +1054,6 @@ class _ActividadScreenState extends State<ActividadScreen>
         AppLog.error('actividad', 'cache_actividad_ilegible', d: '$e');
       }
     }
-    _cacheIlegible = cacheIlegible;
     // Mejora Actividad 6: el servidor ya manda hasta 500 (antes 50).
     // Si vienen 500, el feed puede estar cortado: se avisa en la UI.
     final nMeta = lista.length;
@@ -1126,7 +1146,6 @@ class _ActividadScreenState extends State<ActividadScreen>
       // HECHO, monto si no hay cliente) y una op cuyo uuid ya
       // publicó el feed NO deja llave: su fila del feed ya no
       // se marca «pendiente» (E6).
-      _pendientesSync.clear();
       // ACT-IMPL-18: los precios se leen UNA vez para toda
       // la cola (antes, montoCobradoCupOp los releía por op).
       Map<String, double>? preciosCola;
@@ -1198,7 +1217,7 @@ class _ActividadScreenState extends State<ActividadScreen>
               clavesEnFeed: clavesEnFeed)) {
             continue;
           }
-          _pendientesSync.add(clave);
+          pendientesCarga.add(clave);
           if (!esVisible) continue;
           if (cidOp != null) {
             cup = preciosCola != null
@@ -1331,7 +1350,6 @@ class _ActividadScreenState extends State<ActividadScreen>
     // P2#2 (Argón): un protegido nunca entra en la lista de un
     // no-dueño, ni su nombre ni su foto ni su teléfono se precargan.
     // Para el dueño esVistaProtegida es false y no se quita nada.
-    _protegidosIds.clear();
     for (final f in porId.values) {
       if (esVistaProtegida(f, esDueno: esDueno)) {
         final rid = f['id'];
@@ -1343,13 +1361,13 @@ class _ActividadScreenState extends State<ActividadScreen>
         } else if (rid is String) {
           ridInt = int.tryParse(rid);
         }
-        if (ridInt != null) _protegidosIds.add(ridInt);
+        if (ridInt != null) protegidosCarga.add(ridInt);
       }
     }
     if (!esDueno) {
       lista.removeWhere((a) {
         final id = _clienteIdDe(a);
-        return id != null && _protegidosIds.contains(id);
+        return id != null && protegidosCarga.contains(id);
       });
       // ARG136-05: el filtro por id no alcanza a las
       // entradas SIN cliente_id rescatable (ni patrón
@@ -1376,23 +1394,20 @@ class _ActividadScreenState extends State<ActividadScreen>
       }
     }
     // v1.2.1: resolver nombres y fotos de clientes para cada item.
-    _nombres.clear();
-    _fotos.clear();
-    _telefonos.clear();
     for (final a in lista) {
       final id = _clienteIdDe(a);
-      if (id != null && !_nombres.containsKey(id)) {
+      if (id != null && !nombresCarga.containsKey(id)) {
         final c = porId[id];
         if (c != null) {
-          _nombres[id] = '${c['nombre'] ?? 'Cliente $id'}';
-          _fotos[id] = c['foto_storage'] as String?;
+          nombresCarga[id] = '${c['nombre'] ?? 'Cliente $id'}';
+          fotosCarga[id] = c['foto_storage'] as String?;
           // 5ta pasada (A1, mismo arreglo que el camino por
           // nombre): priorizar movil sobre telefono.
           final tel = telefonoPreferido(c);
-          if (tel.isNotEmpty) _telefonos[id] = tel;
+          if (tel.isNotEmpty) telefonosCarga[id] = tel;
         } else {
-          _nombres[id] = 'Cliente $id';
-          _fotos[id] = null;
+          nombresCarga[id] = 'Cliente $id';
+          fotosCarga[id] = null;
         }
       }
     }
@@ -1403,22 +1418,22 @@ class _ActividadScreenState extends State<ActividadScreen>
       final rawSerie =
           await LocalDb.instance.getMeta('sync_estado_actividad_serie');
       if (rawSerie != null && rawSerie.isNotEmpty) {
-        _serie = [
+        serieCarga = [
           for (final e in jsonDecode(rawSerie) as List)
             Map<String, dynamic>.from(e as Map)
         ];
         // Frescura (panel T4): la serie del puente SIEMPRE
         // termina en hoy (Habana). Si la guardada termina antes
         // de ayer, está vencida: no se presenta como actual.
-        if (_serie.isNotEmpty) {
+        if (serieCarga.isNotEmpty) {
           final hoy = hoyHabanaIso();
           // ACT-IMPL-9 (H2.4, de paso): ayer por aritmética
           // de calendario (sumarDiasIso), no restando 24 h a
           // un instante: contra el cambio de hora, «ayer»
           // podía salir con la fecha equivocada.
           final ayer = sumarDiasIso(hoy, -1);
-          final ultima = '${_serie.last['fecha'] ?? ''}';
-          if (ultima != hoy && ultima != ayer) _serie = [];
+          final ultima = '${serieCarga.last['fecha'] ?? ''}';
+          if (ultima != hoy && ultima != ayer) serieCarga = [];
         }
       }
     } catch (_) {}
@@ -1433,15 +1448,26 @@ class _ActividadScreenState extends State<ActividadScreen>
       // con la tasa en texto el cast duro dejaba _tasaUsd en
       // null en silencio y el filtro por monto quedaba ciego.
       final t = montoAjusteTolerante(aj['tasa_usd']) ?? 0;
-      if (t > 0) _tasaUsd = t;
+      if (t > 0) tasaCarga = t;
     } catch (_) {}
-    if (mounted) {
-      setState(() {
-        _items = lista;
-        _cargando = false;
-        _feedRecortado = nMeta >= 500;
-      });
-    }
+    // A10-16·c: solo la carga vigente vuelca sus mapas y
+    // su lista; una foto vieja se descarta entera (sus
+    // efectos —marcar leídas, «visto» de avisos— tampoco
+    // corren).
+    if (!mounted || gen != _genCargaDatos) return;
+    setState(() {
+      _pendientesSync = pendientesCarga;
+      _protegidosIds = protegidosCarga;
+      _nombres = nombresCarga;
+      _fotos = fotosCarga;
+      _telefonos = telefonosCarga;
+      _serie = serieCarga;
+      _tasaUsd = tasaCarga;
+      _cacheIlegible = cacheIlegible;
+      _items = lista;
+      _cargando = false;
+      _feedRecortado = nMeta >= 500;
+    });
     // Marcar como leídas al abrir.
     // ACT-IMPL-4 (H6.2): con la caché ilegible la marca NO
     // avanza: marcar sobre una lista que no se pudo leer
