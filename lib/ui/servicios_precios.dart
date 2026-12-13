@@ -554,68 +554,30 @@ class _ServiciosPreciosScreenState
   /// espejo local (claves sueltas Y la estructura resuelta
   /// que leen los formularios) y el push.
   Future<void> _aplicarCambiosAjustes(Map<String, num> cambios) async {
-    // P-GES-88 (A-07/B-08): aplicación por LOTE con reversión.
-    // Primero se toma la foto de los valores vigentes; se
-    // encolan todas las claves y, si una falla a mitad, las ya
-    // encoladas se REVIERTEN con ops compensatorias (el valor
-    // anterior) y el espejo local vuelve a la foto — nunca
-    // queda medio lote aplicado en silencio.
+    // 1.50 A8c-25: el lote es ATÓMICO de verdad — todas las
+    // ops 'ajuste' y la actualización optimista del espejo
+    // local corren en UNA transacción SQLite: o entra todo
+    // o no entra nada. Antes se encolaba clave a clave con
+    // compensación por ops inversas (que no podía compensar
+    // una clave sin valor anterior) y el espejo se actualizaba
+    // FUERA del try: un fallo a mitad dejaba medio lote de
+    // precios/comisión sincronizando en silencio.
     final fotoPrevia = await LocalDb.instance.getAjustes();
-    final encoladas = <String>[];
-    try {
-      for (final e in cambios.entries) {
-        await LocalDb.instance.queueOp(
-          opUuid: const Uuid().v4(),
-          tipo: 'ajuste',
-          payload: {'clave': e.key, 'valor': e.value},
-        );
-        encoladas.add(e.key);
-      }
-    } catch (e) {
-      for (final clave in encoladas) {
-        final anterior = fotoPrevia[clave];
-        // 1.49 DIN2-4-15 (c): la compensación ya no exige que el
-        // valor anterior sea `num` (un activo guardado como bool
-        // se compensa como 1/0) y sus fallos ya no se tragan en
-        // silencio: quedan en bitácora.
-        final valorAnterior = anterior is num
-            ? anterior
-            : anterior is bool
-                ? (anterior ? 1 : 0)
-                : num.tryParse('${anterior ?? ''}');
-        if (valorAnterior != null) {
-          try {
-            await LocalDb.instance.queueOp(
-              opUuid: const Uuid().v4(),
-              tipo: 'ajuste',
-              payload: {'clave': clave, 'valor': valorAnterior},
-            );
-          } catch (e) {
-            AppLog.error('servicios_precios', 'compensacion_fallo',
-                d: '$clave: $e');
-          }
-        } else {
-          AppLog.error('servicios_precios', 'compensacion_sin_valor',
-              d: '$clave: anterior=$anterior');
-        }
-      }
-      rethrow;
-    }
-    // Actualización optimista del espejo local de ajustes (patrón
-    // de AdminScreen): claves sueltas Y la estructura resuelta que
-    // leen los formularios, para que el cambio se vea sin esperar
-    // al próximo pull.
-    final aj = await LocalDb.instance.getAjustes();
+    final aj = Map<String, dynamic>.from(fotoPrevia);
     for (final e in cambios.entries) {
       aj[e.key] = e.value;
     }
-    final pub = aj['servicio_precios_metodo'];
-    if (pub is Map) {
+    final pubCrudo = aj['servicio_precios_metodo'];
+    if (pubCrudo is Map) {
+      final pub = Map<String, dynamic>.from(pubCrudo);
+      aj['servicio_precios_metodo'] = pub;
       for (final e in cambios.entries) {
         final partes = e.key.split('_');
         if (partes.length == 4 && partes[0] == 'servicio') {
-          final prod = pub[partes[2]];
-          if (prod is Map) {
+          final prodCrudo = pub[partes[2]];
+          if (prodCrudo is Map) {
+            final prod = Map<String, dynamic>.from(prodCrudo);
+            pub[partes[2]] = prod;
             prod[partes[1] == 'precio'
                 ? partes[3]
                 : 'activo_${partes[3]}'] = e.value;
@@ -623,7 +585,18 @@ class _ServiciosPreciosScreenState
         }
       }
     }
-    await LocalDb.instance.setAjustes(aj);
+    final d = await LocalDb.instance.db;
+    await d.transaction((txn) async {
+      for (final e in cambios.entries) {
+        await LocalDb.instance.queueOp(
+          opUuid: const Uuid().v4(),
+          tipo: 'ajuste',
+          payload: {'clave': e.key, 'valor': e.value},
+          txn: txn,
+        );
+      }
+      await LocalDb.instance.setAjustes(aj, executor: txn);
+    });
     SyncEngine.instance.push();
   }
 
