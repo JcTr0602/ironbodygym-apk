@@ -414,7 +414,17 @@ Future<FotoNominaMes> _armarFotoNominaMes(String pref) async {
       // #6 (Argón nómina): llave única (igual que el libro).
       // N-3 (1.22): ACUMULAR, no sobrescribir (dos tid
       // históricos pueden caer en la misma clave).
-      final clave = NominaCalc.claveEntrenador(nombrePorTid[tid]);
+      // 1.50 (A9b-16): la cubeta sale de tidsPorClave (la
+      // atribución por telegram_id de F1D-21), no de la
+      // etiqueta de ventas; la etiqueta queda de respaldo.
+      String? clave;
+      for (final e in tidsPorClave.entries) {
+        if (e.value.contains(tid)) {
+          clave = e.key;
+          break;
+        }
+      }
+      clave ??= NominaCalc.claveEntrenador(nombrePorTid[tid]);
       if (clave != null) {
         final prev = comisionDosis[clave];
         comisionDosis[clave] = prev == null

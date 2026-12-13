@@ -777,15 +777,24 @@ class NominaCalc {
       List<Map<String, dynamic>> ventasServ,
       List<Map<String, dynamic>> usuariosApk) {
     final nombres = <int, String>{};
+    // 1.50 (A9b-16): un primer nombre VACÍO no bloquea un
+    // nombre válido posterior de las propias ventas (antes
+    // putIfAbsent lo fijaba y solo lo rescataba usuarios_apk).
+    void registrarNombre(int tid, String nombre) {
+      final previo = nombres[tid];
+      if (previo == null || (previo.isEmpty && nombre.isNotEmpty)) {
+        nombres[tid] = nombre;
+      }
+    }
+
     for (final v in ventasServ) {
       final tid = LocalDb.normalizarTelegramId(v['registrado_por']);
       if (tid != null) {
-        nombres.putIfAbsent(
-            tid, () => '${v['registrado_por_nombre'] ?? ''}');
+        registrarNombre(tid, '${v['registrado_por_nombre'] ?? ''}');
       }
       final earn =
           LocalDb.normalizarTelegramId(v['comision_entrenador_id']);
-      if (earn != null) nombres.putIfAbsent(earn, () => '');
+      if (earn != null) registrarNombre(earn, '');
     }
     for (final u in usuariosApk) {
       final tid = LocalDb.normalizarTelegramId(u['telegram_id']);
