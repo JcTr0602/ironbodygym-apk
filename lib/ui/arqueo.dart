@@ -2274,6 +2274,7 @@ class _DialogoConfirmarLiquidacionState
               texto: 'Desliza para liquidar',
               textoConfirmando: 'Liquidando…',
               habilitado: true,
+              soloConsentimiento: true,
               onConfirmar: () => Navigator.of(context).pop((
                 abrirExp: _abrirExp,
                 explicacion: _expCtrl.text,

@@ -480,6 +480,7 @@ class _DialogoRegistrarRecogidaState
           // contrato del diálogo no cambia.
           DeslizarConfirmar(
             texto: 'Desliza para registrar',
+            textoConfirmando: 'Registrando…'soloConsentimiento: true,
             textoConfirmando: 'Registrando…',
             habilitado: (_montoTecleado ?? 0) > 0 &&
                 (_montoTecleado?.isFinite ?? false),
@@ -1048,6 +1049,7 @@ class DialogoAnularRecogida extends StatelessWidget {
             texto: 'Desliza para anular',
             textoConfirmando: 'Anulando…',
             habilitado: true,
+            soloConsentimiento: true,
             onConfirmar: () => Navigator.pop(context, true),
           ),
         ],

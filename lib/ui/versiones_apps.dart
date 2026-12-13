@@ -996,6 +996,7 @@ class _SeccionReleasesActualizadorState
               texto: 'Desliza para revocar',
               textoConfirmando: 'Revocando…',
               habilitado: true,
+              soloConsentimiento: true,
               onConfirmar: () => Navigator.pop(ctx, true),
             ),
           ],

@@ -196,6 +196,11 @@ class _HojaLiquidarState extends State<HojaLiquidar> {
   // hoja_liquidar_arqueo.dart).
   bool _errorCarga = false;
   bool _liquidando = false;
+  // 1.50 A7e-14: éxito CONTROLADO del deslizador — el ✓
+  // solo llega cuando la liquidación existe (justo antes
+  // de salir); cualquier aborto lo pone en false y el
+  // carril se rearma.
+  bool? _exitoLiquidar;
   double _cup = 0;
   double _usd = 0;
   // 1.39 (Argón M3B-03): «Recogido sin aplicar» de este
@@ -343,7 +348,10 @@ class _HojaLiquidarState extends State<HojaLiquidar> {
           significado: SignificadoChip.error);
       return;
     }
-    setState(() => _liquidando = true);
+    setState(() {
+      _liquidando = true;
+      _exitoLiquidar = null;
+    });
     try {
       // Reverificación (patrón Arqueo, D2-04): la foto de la
       // hoja puede estar vieja si entró un sync con la hoja
@@ -358,6 +366,8 @@ class _HojaLiquidarState extends State<HojaLiquidar> {
             '$_moneda y ahora es ${fmtMonto(esperadoFresco)} '
             '$_moneda. Revisa la cifra y confirma de nuevo.',
             significado: SignificadoChip.alerta);
+        // 1.50 A7e-14: aborto — el carril se rearma.
+        if (mounted) setState(() => _exitoLiquidar = false);
         await _cargar();
         return;
       }
@@ -387,6 +397,9 @@ class _HojaLiquidarState extends State<HojaLiquidar> {
             : nota,
       );
       if (!mounted) return;
+      // 1.50 A7e-14: la liquidación YA existe: éxito
+      // controlado antes de salir.
+      setState(() => _exitoLiquidar = true);
       Navigator.of(context).pop((
         liqId: liqId,
         moneda: _moneda,
@@ -397,6 +410,8 @@ class _HojaLiquidarState extends State<HojaLiquidar> {
       ));
     } catch (e) {
       if (mounted) {
+        // 1.50 A7e-14: sin éxito — el carril se rearma.
+        setState(() => _exitoLiquidar = false);
         mostrarSnack(context,
             mensajeErrorAmable(e),
             significado: SignificadoChip.error);
@@ -665,6 +680,8 @@ class _HojaLiquidarState extends State<HojaLiquidar> {
           : DeslizarConfirmar(
               texto: 'Desliza para liquidar →',
               habilitado: !_liquidando,
+              // 1.50 A7e-14: éxito controlado.
+              exito: _exitoLiquidar,
               onConfirmar: _liquidar,
             ),
       ),

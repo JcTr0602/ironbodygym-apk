@@ -272,6 +272,9 @@ class _HojaLiquidarArqueoState extends State<HojaLiquidarArqueo> {
     );
   }
   bool _liquidando = false;
+  // 1.50 A7e-14: éxito CONTROLADO del deslizador, como
+  // en la hoja de liquidar simple.
+  bool? _exitoLiquidar;
   // X4-01 (Y4): la pregunta del expediente de la puerta
   // vieja (arqueo.dart) vive también aquí: el parcial es
   // arrastre normal y el expediente SOLO nace si el dueño
@@ -554,7 +557,13 @@ class _HojaLiquidarArqueoState extends State<HojaLiquidarArqueo> {
           icono: Icons.warning_amber_rounded,
         );
         if (!okAnticipada) {
-          if (mounted) setState(() => _liquidando = false);
+          if (mounted) {
+            setState(() {
+              _liquidando = false;
+              // 1.50 A7e-14: aborto — carril rearmado.
+              _exitoLiquidar = false;
+            });
+          }
           return;
         }
         if (!mounted) return;
@@ -575,6 +584,8 @@ class _HojaLiquidarArqueoState extends State<HojaLiquidarArqueo> {
       // para cuando exista intent_uuid de servidor.
       final uuid = await _registrarEntrega(entregado);
       if (!mounted) return;
+      // 1.50 A7e-14: la entrega ya existe — éxito controlado.
+      setState(() => _exitoLiquidar = true);
       Navigator.of(context).pop<ResultadoHojaArqueo>((
         modo: ModoHojaArqueo.entregaC1,
         liquidacion: null,
@@ -587,7 +598,11 @@ class _HojaLiquidarArqueoState extends State<HojaLiquidarArqueo> {
       ));
     } catch (e) {
       if (!mounted) return;
-      setState(() => _liquidando = false);
+      setState(() {
+        _liquidando = false;
+        // 1.50 A7e-14: sin éxito — carril rearmado.
+        _exitoLiquidar = false;
+      });
       mostrarSnack(context, mensajeErrorAmable(e),
           significado: SignificadoChip.error);
     }
@@ -683,6 +698,9 @@ class _HojaLiquidarArqueoState extends State<HojaLiquidarArqueo> {
             d: '$e');
       }
       if (!mounted) return;
+      // 1.50 A7e-14: la liquidación ya existe — éxito
+      // controlado antes de salir.
+      setState(() => _exitoLiquidar = true);
       Navigator.of(context).pop<ResultadoHojaArqueo>((
         modo: ModoHojaArqueo.cierre,
         liquidacion: (
@@ -699,6 +717,8 @@ class _HojaLiquidarArqueoState extends State<HojaLiquidarArqueo> {
       ));
     } catch (e) {
       if (mounted) {
+        // 1.50 A7e-14: sin éxito — carril rearmado.
+        setState(() => _exitoLiquidar = false);
         mostrarSnack(context,
             '$e'.contains('en cola de sincronización')
                 ? '$e'.replaceFirst('Exception: ', '')
@@ -1056,6 +1076,8 @@ class _HojaLiquidarArqueoState extends State<HojaLiquidarArqueo> {
                   ? 'Desliza para registrar la entrega →'
                   : 'Desliza para liquidar →',
               habilitado: valido && !_liquidando,
+              // 1.50 A7e-14: éxito controlado.
+              exito: _exitoLiquidar,
               onConfirmar: () =>
                   esC1 ? _registrarEntregaC1() : _liquidar(),
             ),

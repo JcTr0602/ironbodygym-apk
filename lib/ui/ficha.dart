@@ -7373,6 +7373,7 @@ class _DialogoAnularPagoFichaState extends State<_DialogoAnularPagoFicha> {
             texto: 'Desliza para anular',
             textoConfirmando: 'Anulando…',
             habilitado: _motivoCtrl.text.trim().isNotEmpty,
+            soloConsentimiento: true,
             onConfirmar: () =>
                 Navigator.pop(context, _motivoCtrl.text),
           ),

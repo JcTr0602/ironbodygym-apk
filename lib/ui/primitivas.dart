@@ -374,6 +374,13 @@ class DeslizarConfirmar extends StatefulWidget {
   /// en estado «confirmando», sin afirmar éxito.
   final bool? exito;
 
+  /// 1.50 A7e-14: el deslizamiento es SOLO el
+  /// consentimiento del gesto (la hoja se cierra con un
+  /// valor y la operación ocurre fuera): nunca se pinta
+  /// el ✓ ni suena la háptica de éxito, porque aquí no
+  /// hay ninguna operación que haya tenido éxito.
+  final bool soloConsentimiento;
+
   const DeslizarConfirmar({
     super.key,
     required this.texto,
@@ -381,6 +388,7 @@ class DeslizarConfirmar extends StatefulWidget {
     required this.onConfirmar,
     this.textoConfirmando = 'Un momento…',
     this.exito,
+    this.soloConsentimiento = false,
   });
 
   @override
@@ -520,7 +528,9 @@ class _DeslizarConfirmarState extends State<DeslizarConfirmar>
       _confirmando = true;
     });
     widget.onConfirmar();
-    if (widget.exito == null && mounted) {
+    // 1.50 A7e-14: en modo soloConsentimiento el gesto no
+    // afirma ningún éxito (no hay operación en esta hoja).
+    if (widget.exito == null && !widget.soloConsentimiento && mounted) {
       setState(() => _exitoMostrado = true);
       Tacto.exito();
     }
@@ -1345,6 +1355,10 @@ Future<bool> confirmarDeslizando(
             texto: textoDeslizar,
             textoConfirmando: textoConfirmando,
             habilitado: true,
+            // 1.50 A7e-14: el true de esta hoja es SOLO el
+            // consentimiento del gesto — la operación la
+            // ejecuta (y la confirma) quien llamó.
+            soloConsentimiento: true,
             onConfirmar: () => salir(true),
           ),
           const SizedBox(height: AppEspacio.sm),
