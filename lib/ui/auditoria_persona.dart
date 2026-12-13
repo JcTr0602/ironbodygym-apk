@@ -9,6 +9,7 @@
 // Es una vista CONSULTIVA: no recalcula nómina, adelantos ni
 // dosis; si un número difiere de la corrida de nómina, manda
 // la nómina y la diferencia se investiga.
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
@@ -304,9 +305,17 @@ class _AuditoriaPersonaScreenState extends State<AuditoriaPersonaScreen> {
     await _cargar();
   }
 
+  // A10-26·n (1.50): token + identidad de la persona de la
+  // carga — un resultado que ya no corresponde a la persona
+  // actual se DESCARTA y se recarga para ella, sin resetear
+  // scroll ni pestañas (solo se repintan los datos).
+  int _tokenCargaPersona = 0;
+
   Future<void> _cargar() async {
     final persona = _persona;
     if (persona == null) return;
+    final token = ++_tokenCargaPersona;
+    final idPersona = persona.id;
     setState(() => _cargando = true);
     try {
       final per = _periodo();
@@ -387,6 +396,14 @@ class _AuditoriaPersonaScreenState extends State<AuditoriaPersonaScreen> {
             (minFecha == null || f.compareTo(minFecha) < 0)) {
           minFecha = f.substring(0, 10);
         }
+      }
+      // A10-26·n: si la persona cambió durante la carga, este
+      // resultado es de OTRA persona: se descarta entero y se
+      // recarga para la actual (sin tocar scroll/pestañas).
+      if (mounted &&
+          (token != _tokenCargaPersona || _persona?.id != idPersona)) {
+        unawaited(_cargar());
+        return;
       }
       if (mounted) {
         setState(() {
