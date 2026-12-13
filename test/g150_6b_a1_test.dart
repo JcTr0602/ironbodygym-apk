@@ -61,6 +61,16 @@ void main() {
     });
   });
 
+  group('A1-17·d · Incidencias: _sincronizar con guarda y _cargar '
+      'con single-flight y generación', () {
+    final inc = File('lib/ui/incidencias_sync.dart').readAsStringSync();
+    test('la guarda _sincronizandoInc y el single-flight existen', () {
+      expect(inc, contains('if (_sincronizandoInc) return;'));
+      expect(inc, contains('_cargaEnVueloInc ??='));
+      expect(inc, contains('generacion == _generacionCargaInc'));
+    });
+  });
+
   group('A1-16·a · la salida por sesión vencida se coalesce y el '
       'callback va protegido', () {
     test('hay guarda _sesionVencidaEnCurso y el callback '

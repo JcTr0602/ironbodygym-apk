@@ -66,7 +66,23 @@ class _IncidenciasSyncScreenState extends State<IncidenciasSyncScreen> {
     if (AuthService().isOwner) _cargar();
   }
 
-  Future<void> _cargar() async {
+  // 1.50 (A1-17·d): single-flight y generación de la
+  // carga, y guarda síncrona de _sincronizar — antes las
+  // cargas se solapaban (doble toque, pull-to-refresh,
+  // recarga tras decidir) y ganaba la última en TERMINAR,
+  // no la última en empezar.
+  Future<void>? _cargaEnVueloInc;
+  int _generacionCargaInc = 0;
+  bool _sincronizandoInc = false;
+
+  Future<void> _cargar() {
+    return _cargaEnVueloInc ??= _cargarInterno().whenComplete(() {
+      _cargaEnVueloInc = null;
+    });
+  }
+
+  Future<void> _cargarInterno() async {
+    final generacion = ++_generacionCargaInc;
     // 1.39 (G11-07): _cargar es alcanzable tras esperas
     // (_sincronizar → await → _cargar): sin esta guarda, salir
     // de la pantalla durante la espera lanzaba setState tras
@@ -95,7 +111,7 @@ class _IncidenciasSyncScreenState extends State<IncidenciasSyncScreen> {
         final n = (filas[i++]?['nombre'] as String?)?.trim();
         if (n != null && n.isNotEmpty) nombres[cid] = n;
       }
-      if (mounted) {
+      if (mounted && generacion == _generacionCargaInc) {
         setState(() {
           _pendientes = p;
           _resueltas = r;
@@ -145,6 +161,11 @@ class _IncidenciasSyncScreenState extends State<IncidenciasSyncScreen> {
   }
 
   Future<void> _sincronizar() async {
+    // 1.50 (A1-17·d): guarda síncrona anti-solape — un
+    // segundo toque o pull-to-refresh mientras corre no
+    // lanza otro alcance en paralelo.
+    if (_sincronizandoInc) return;
+    _sincronizandoInc = true;
     // 1.34 Campo 2 (P-7): regla de Jc — fresco (≤10 min)
     // solo relee lo local; viejo baja el alcance primero.
     // 1.36 H-C2 (136-906): si la sincronización FALLA se
@@ -158,6 +179,8 @@ class _IncidenciasSyncScreenState extends State<IncidenciasSyncScreen> {
     } catch (e) {
       AppLog.error('incidencias_sync', 'sincronizar_fallo', d: '$e');
       _aviso('No se pudo sincronizar: ${mensajeErrorAmable(e)}');
+    } finally {
+      _sincronizandoInc = false;
     }
   }
 
