@@ -54,8 +54,15 @@ Future<Map<String, int?>> convertidosDesdeServidorPaginado(
   final vistos = <String>{};
   var desde = 0;
   while (true) {
-    final pagina =
-        await svc.listar(filtro: 'todos', limite: limite, desde: desde);
+    // A10-04·l (OPT): el filtro va al SERVIDOR
+    // (`filtro: 'convertidos'`, el mismo que ya usa
+    // tarjeta_invitados_plus): antes se paginaban TODOS
+    // los invitados (hasta 50×500 filas) para quedarse
+    // solo con los convertidos en el teléfono. La guarda
+    // `i.convertido` de abajo se conserva por si una fila
+    // viniera marcada de otra forma.
+    final pagina = await svc.listar(
+        filtro: 'convertidos', limite: limite, desde: desde);
     var nuevos = 0;
     for (final i in pagina) {
       if (!vistos.add(i.id)) continue;
