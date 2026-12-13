@@ -183,6 +183,16 @@ class _ErroresSyncPanelScreenState extends State<ErroresSyncPanelScreen> {
     try {
       await SyncEngine.instance.push();
       await _cargar();
+    } catch (e) {
+      // A10-22·n: antes era try/finally sin catch — un fallo
+      // de push() escapaba sin bitácora, sin aviso y sin
+      // recargar la lista. Se registra y se avisa.
+      AppLog.error('ui', 'reintentar_op_fallo', d: '$e');
+      if (mounted) {
+        mostrarSnack(context,
+            'No se pudo reintentar: ${mensajeErrorAmable(e)}',
+            significado: SignificadoChip.error);
+      }
     } finally {
       if (mounted) setState(() => _enCurso.remove(clave));
     }
@@ -204,10 +214,22 @@ class _ErroresSyncPanelScreenState extends State<ErroresSyncPanelScreen> {
           etiquetaAccion: 'Descartar')) {
         return;
       }
+      // A10-22·n: tras el diálogo, la pantalla puede estar
+      // desmontada; no se sigue sin comprobar mounted.
+      if (!mounted) return;
       await descartarFotoHuerfana((f['id'] as num).toInt());
       await registrarAccionMantenimiento(
           'descartar_foto_huerfana', {'foto_cola_id': f['id']});
       await _cargar();
+    } catch (e) {
+      // A10-22·n: mismo hueco que en _reintentarOp — el
+      // fallo escapaba sin bitácora ni aviso.
+      AppLog.error('ui', 'descartar_huerfana_fallo', d: '$e');
+      if (mounted) {
+        mostrarSnack(context,
+            'No se pudo descartar: ${mensajeErrorAmable(e)}',
+            significado: SignificadoChip.error);
+      }
     } finally {
       if (mounted) setState(() => _enCurso.remove(clave));
     }
