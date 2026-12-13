@@ -73,6 +73,15 @@ const metaHuellaUltimoResultado = 'huella_ultimo_resultado';
 /// Salud de sync (el fallo se registra, no se disfraza).
 const metaHuellaUltimoError = 'huella_ultimo_error';
 
+/// Metas: hora y resultado del último INTENTO de emisión
+/// (1.50, A1-20·c) — el freno se mide desde el intento,
+/// no solo desde la confirmación: con el servidor caído,
+/// cada pasada automática reintentaba la emisión entera
+/// porque lo confirmado quedaba viejo para siempre.
+const metaHuellaUltimoIntentoEpoch = 'huella_ultimo_intento_epoch';
+const metaHuellaUltimoIntentoResultado =
+    'huella_ultimo_intento_resultado';
+
 /// Freno de emisión M5-R2 (función pura, testeable sin BD ni
 /// red). [tipo]/[origen] son los literales de `sync_corridas`
 /// (TipoCorrida/OrigenCorrida del diario).
@@ -85,6 +94,9 @@ bool frenoEmisionHuella({
   required String? ultimoResultadoConfirmado,
   required int? ultimoConfirmadoEpoch,
   required int ahoraEpoch,
+  // A1-20·c: el último intento (confirmado o no).
+  String? ultimoIntentoResultado,
+  int? ultimoIntentoEpoch,
 }) {
   // (a) corrida con intención o con peso propio.
   if (origen == 'manual' ||
@@ -94,12 +106,19 @@ bool frenoEmisionHuella({
   }
   // (b) movió datos.
   if (subidos > 0 || bajados > 0) return true;
-  // (c) cambió el desenlace respecto a lo último confirmado
-  // (incluye «nunca se confirmó nada»: null ≠ resultado).
-  if (resultado != ultimoResultadoConfirmado) return true;
-  // (d) latido de presencia: ≥ 30 min sin confirmar.
-  if (ultimoConfirmadoEpoch == null) return true;
-  return ahoraEpoch - ultimoConfirmadoEpoch >= 30 * 60;
+  // (c) cambió el desenlace respecto a lo último conocido
+  // — confirmado o, si lo hay, el del último intento
+  // (incluye «nunca se supo nada»: null ≠ resultado).
+  final resultadoConocido =
+      ultimoIntentoResultado ?? ultimoResultadoConfirmado;
+  if (resultado != resultadoConocido) return true;
+  // (d) latido de presencia: ≥ 30 min desde el último
+  // INTENTO (A1-20·c: también si falló — frenar la pasada
+  // automática sin datos ni cambio durante 30 min desde
+  // que se intentó, no desde que una vez se confirmó).
+  final referencia = ultimoIntentoEpoch ?? ultimoConfirmadoEpoch;
+  if (referencia == null) return true;
+  return ahoraEpoch - referencia >= 30 * 60;
 }
 
 /// La fila de la huella, tal cual viaja en el cuerpo del upsert
@@ -267,6 +286,17 @@ class HuellaSync {
                   await _db.getMeta(metaHuellaUltimoOkEpoch) ??
                   '')
           : null;
+      final intentoEpoch = frenoEsMio
+          ? int.tryParse(
+              await _db.getMeta('${metaHuellaUltimoIntentoEpoch}_$userId') ??
+                  await _db.getMeta(metaHuellaUltimoIntentoEpoch) ??
+                  '')
+          : null;
+      final intentoResultado = frenoEsMio
+          ? await _db.getMeta(
+                  '${metaHuellaUltimoIntentoResultado}_$userId') ??
+              await _db.getMeta(metaHuellaUltimoIntentoResultado)
+          : null;
       final procede = frenoEmisionHuella(
         tipo: tipo,
         origen: origen,
@@ -276,6 +306,8 @@ class HuellaSync {
         ultimoResultadoConfirmado: ultimoResultado,
         ultimoConfirmadoEpoch: ultimoOk,
         ahoraEpoch: ahoraEpoch,
+        ultimoIntentoResultado: intentoResultado,
+        ultimoIntentoEpoch: intentoEpoch,
       );
       Map<String, dynamic>? aEnviar;
       if (procede) {
@@ -330,6 +362,19 @@ class HuellaSync {
         headersUpsert,
         jsonEncode(aEnviar),
       ).timeout(timeoutEmision);
+      // A1-20·c: el intento queda registrado con su hora y
+      // el resultado que llevaba, confirme o no.
+      try {
+        await _db.setMeta(
+            metaHuellaUltimoIntentoEpoch, '$ahoraEpoch');
+        await _db.setMeta(metaHuellaUltimoIntentoResultado,
+            '${aEnviar['resultado']}');
+        await _db.setMeta(
+            '${metaHuellaUltimoIntentoEpoch}_$userId', '$ahoraEpoch');
+        await _db.setMeta(
+            '${metaHuellaUltimoIntentoResultado}_$userId',
+            '${aEnviar['resultado']}');
+      } catch (_) {}
       if (codigo >= 200 && codigo < 300) {
         // F1F-15: guarda de identidad — solo se borra el
         // pendiente que ESTA emisión envió y solo se sella
