@@ -413,7 +413,8 @@ void main() {
       expect(persistido?.motivoNoLigera, MotivoDelta.splits);
     });
 
-    test('sin puente delta: completa + motivo no_legible', () async {
+    test('sin puente delta: completa, no_legible SIN persistir',
+        () async {
       final c = ActualizadorControlador(
         fuente: fuente,
         puente: puente,
@@ -428,7 +429,11 @@ void main() {
       final e = await c.descargarOReanudar();
       expect(e?.via, ViaDescarga.completa);
       final persistido = await almacen().leerEstado();
-      expect(persistido?.motivoNoLigera, MotivoDelta.noLegible);
+      // 1.50 (A4A-30): no_legible es TRANSITORIO — la
+      // pasada cae a la completa pero el motivo NO se
+      // persiste (antes cerraba la vía ligera de la
+      // release entera por un tropiezo de lectura).
+      expect(persistido?.motivoNoLigera, isNull);
     });
 
     test('desde ≠ instalado: completa sin motivo de dispositivo',
