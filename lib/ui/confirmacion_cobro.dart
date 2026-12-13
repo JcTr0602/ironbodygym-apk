@@ -281,6 +281,50 @@ EstadoDeshacerConfirmacion estadoDeshacerConfirmacion({
   return EstadoDeshacerConfirmacion.fueraDeCola;
 }
 
+/// 1.50 A5b-17: segundos que quedan de ventana de Deshacer,
+/// derivados del `retener_hasta` REAL de la op (su
+/// `proximo_reintento` al encolar: encolado + 15 s), no del
+/// momento en que esta pantalla terminó de leer la BD —
+/// antes la cuenta nacía tarde y regalaba ventana ya
+/// vencida en el servidor de la cola. Sin sello legible se
+/// usa la ventana nominal. Nunca negativo.
+int segundosRestantesDeshacer(
+  DateTime? retenerHasta,
+  DateTime ahora, {
+  int ventanaSegundos = 15,
+}) {
+  if (retenerHasta == null) return ventanaSegundos;
+  final ms = retenerHasta.difference(ahora).inMilliseconds;
+  if (ms <= 0) return 0;
+  return (ms / 1000).ceil();
+}
+
+/// 1.50 A5b-17: la clave de la zona de Deshacer del
+/// AnimatedSwitcher, con LA MISMA prioridad con la que el
+/// hijo elige su rama (antes la clave juzgaba `_yaSubio`
+/// antes que `_vencida` y el hijo al revés: la animación
+/// podía cambiar a un estado distinto del pintado). Única
+/// fuente visual: la máquina y esta clave mandan; los
+/// booleanos solo alimentan esta derivación.
+String claveZonaDeshacer({
+  required bool montoDifiere,
+  required bool deshecho,
+  required bool puedeDeshacer,
+  required bool vencida,
+  required bool sinComprobar,
+  required bool comprobando,
+  required bool yaSubio,
+}) {
+  if (montoDifiere) return 'montodifiere';
+  if (deshecho) return 'deshecho';
+  if (puedeDeshacer) return 'deshacer';
+  if (vencida) return 'vencida';
+  if (sinComprobar) return 'sincomprobar';
+  if (comprobando) return 'comprobando';
+  if (yaSubio) return 'subio';
+  return 'nada';
+}
+
 /// DIN2-5-09 (1.49): ¿el importe que el ticket enseña
 /// difiere del que la op GUARDÓ? La confirmación recibía
 /// el monto como texto y como double, ambos del llamador,
@@ -389,16 +433,25 @@ class _ConfirmacionOperacionScreenState
       setState(() => _montoDifiere = true);
       return;
     }
+    // 1.50 A5b-17: la ventana se juzga contra el
+    // retener_hasta real de la op, y el contador nace de él.
+    final retenerHasta = await _retenerHastaOp();
+    if (!mounted || _deshecho) return;
+    final restantes = segundosRestantesDeshacer(
+        retenerHasta, DateTime.now(),
+        ventanaSegundos: _ventanaSegundos);
     // P-GES-14: la resolución pasa por la máquina de
     // estados única.
     final maquina = estadoDeshacerConfirmacion(
-        verificado: true, estadoOp: estado, ventanaViva: true);
+        verificado: true, estadoOp: estado, ventanaViva: restantes > 0);
     if (maquina == EstadoDeshacerConfirmacion.sinComprobar) {
       // La lectura falló: ni «ya subió» ni deshacer.
       setState(() => _sinComprobar = true);
       return;
     }
     if (maquina == EstadoDeshacerConfirmacion.puede) {
+      // 1.50 A5b-17: el contador nace del retener_hasta.
+      _segundos = restantes;
       setState(() => _puedeDeshacer = true);
       _timer = Timer.periodic(const Duration(seconds: 1), (_) {
         if (!mounted) return;
@@ -416,6 +469,8 @@ class _ConfirmacionOperacionScreenState
           _segundos--;
         }
       });
+    } else if (maquina == EstadoDeshacerConfirmacion.vencida) {
+      setState(() => _vencida = true);
     } else {
       setState(() => _yaSubio = true);
     }
@@ -440,6 +495,26 @@ class _ConfirmacionOperacionScreenState
           ? jsonDecode(raw) as Map<String, dynamic>
           : Map<String, dynamic>.from(raw as Map);
       return (p['monto'] as num?)?.toDouble();
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// 1.50 A5b-17: el `retener_hasta` de la op (guardado en
+  /// `proximo_reintento` al encolar retenida). Null si la
+  /// fila no está o el sello no se puede leer/parsear.
+  Future<DateTime?> _retenerHastaOp() async {
+    final uuid = widget.opUuid;
+    if (uuid == null) return null;
+    try {
+      final db = await LocalDb.instance.db;
+      final rows = await db.query('ops_queue',
+          columns: ['proximo_reintento'],
+          where: 'op_uuid = ?',
+          whereArgs: [uuid],
+          limit: 1);
+      if (rows.isEmpty) return null;
+      return DateTime.tryParse('${rows.first['proximo_reintento'] ?? ''}');
     } catch (_) {
       return null;
     }
@@ -920,21 +995,18 @@ class _ConfirmacionOperacionScreenState
                     duration:
                         AppMovimiento.resuelta(context, AppMovimiento.media),
                     child: KeyedSubtree(
-                      key: ValueKey(_montoDifiere
-                          ? 'montodifiere'
-                          : _deshecho
-                          ? 'deshecho'
-                          : (_puedeDeshacer
-                              ? 'deshacer'
-                              : (_yaSubio
-                                  ? 'subio'
-                                  : (_sinComprobar
-                                      ? 'sincomprobar'
-                                      : (_vencida
-                                          ? 'vencida'
-                                          : (_comprobando
-                                              ? 'comprobando'
-                                              : 'nada')))))),
+                      // 1.50 A5b-17: la clave sale de la
+                      // ÚNICA derivación, con la prioridad
+                      // del hijo (ver claveZonaDeshacer).
+                      key: ValueKey(claveZonaDeshacer(
+                        montoDifiere: _montoDifiere,
+                        deshecho: _deshecho,
+                        puedeDeshacer: _puedeDeshacer,
+                        vencida: _vencida,
+                        sinComprobar: _sinComprobar,
+                        comprobando: _comprobando,
+                        yaSubio: _yaSubio,
+                      )),
                       child: Column(
                         mainAxisSize: MainAxisSize.min,
                         children: [
