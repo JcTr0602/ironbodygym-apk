@@ -272,6 +272,33 @@ String lineaDetalleActividad(String det, String titulo) {
   return s;
 }
 
+/// 1.50 (B4d-11): helper ÚNICO de la inicial del avatar de
+/// Actividad — la misma letra en la fila sin foto y en los
+/// estados de espera/error de la foto (antes la espera era
+/// un círculo vacío y el error, el icono de categoría).
+String inicialAvatarActividad(String nombre) {
+  final n = nombre.trim();
+  return n.isEmpty ? '' : n[0].toUpperCase();
+}
+
+Widget avatarInicialActividad(String nombre, Color color) {
+  return Container(
+    width: 40,
+    height: 40,
+    decoration: BoxDecoration(
+      color: color.withValues(alpha: 0.14),
+      shape: BoxShape.circle,
+    ),
+    child: Center(
+      child: Text(
+        inicialAvatarActividad(nombre),
+        style: AppTexto.etiqueta
+            .copyWith(color: color, fontWeight: FontWeight.bold),
+      ),
+    ),
+  );
+}
+
 /// Comprador de una venta de suplemento, sacado del detalle del
 /// servidor ("... · stock 19 · Cliente externo (vía APK)"): el
 /// segmento tras el stock. Null si el detalle no trae comprador
@@ -2773,15 +2800,19 @@ class _ActividadScreenState extends State<ActividadScreen>
 
   /// Color semántico por tipo de acción.
   Color _colorAccion(BuildContext context, String accion) {
-    if (accion.contains('inscri')) return AppColores.exito;
-    if (accion.contains('pago')) return AppColores.naranja;
-    // v1.3.3: colores por categoría (diseño Argón).
-    if (accion.contains('suplemento') || accion.contains('categoria')) {
-      return AppColores.info;
+    // 1.50 (B4d-11): superficie NEUTRA para las categorías
+    // de dinero/movimiento (pago, suplemento, servicio,
+    // inscripción, entrega): el avatar ya no tiñe cada tipo
+    // de un color distinto (naranja/info/verde) — el color
+    // queda para lo que significa algo (error, regalo).
+    if (accion.contains('inscri') ||
+        accion.contains('pago') ||
+        accion.contains('suplemento') ||
+        accion.contains('categoria') ||
+        accion.contains('servicio') ||
+        accion.contains('entrega')) {
+      return AppColores.textoSecundario(context);
     }
-    // 1.36 H-C3 (136-1003, GF-037): color propio de servicios.
-    if (accion.contains('servicio')) return AppColores.info;
-    if (accion.contains('entrega')) return AppColores.exito;
     if (accion.contains('regalo_cumpleanos') ||
         accion.contains('regalar_mes')) {
       return AppColores.alerta;
@@ -2886,28 +2917,18 @@ class _ActividadScreenState extends State<ActividadScreen>
       // de cada fila (antes cada rebuild reiniciaba el
       // FutureBuilder: parpadeo y re-trabajo por fila).
       return _AvatarActividadFoto(
-          fotoPath: fotoPath, color: color, icono: icono);
+          fotoPath: fotoPath,
+          color: color,
+          icono: icono,
+          nombre: nombreCliente);
     }
     // UI136-10: sin foto pero con cliente, el respaldo es
     // SU inicial (la regla del dueño: foto, y la letra solo
     // de respaldo); sin cliente queda el icono de categoría.
+    // 1.50 (B4d-11): por el helper único de inicial.
     final nombre = (nombreCliente ?? '').trim();
     if (nombre.isNotEmpty) {
-      return Container(
-        width: 40,
-        height: 40,
-        decoration: BoxDecoration(
-          color: color.withValues(alpha: 0.14),
-          shape: BoxShape.circle,
-        ),
-        child: Center(
-          child: Text(
-            nombre[0].toUpperCase(),
-            style: AppTexto.etiqueta
-                .copyWith(color: color, fontWeight: FontWeight.bold),
-          ),
-        ),
-      );
+      return avatarInicialActividad(nombre, color);
     }
     return _iconoAvatar(color, icono);
   }
@@ -5460,8 +5481,14 @@ class _AvatarActividadFoto extends StatefulWidget {
   final String fotoPath;
   final Color color;
   final IconData icono;
+  // 1.50 (B4d-11): el nombre llega también aquí — la
+  // inicial es el respaldo en espera y en error.
+  final String? nombre;
   const _AvatarActividadFoto(
-      {required this.fotoPath, required this.color, required this.icono});
+      {required this.fotoPath,
+      required this.color,
+      required this.icono,
+      this.nombre});
 
   @override
   State<_AvatarActividadFoto> createState() => _AvatarActividadFotoState();
@@ -5493,7 +5520,15 @@ class _AvatarActividadFotoState extends State<_AvatarActividadFoto> {
         // el futuro no resuelve sale un círculo neutro, no el
         // icono final (antes los tres estados —cargando,
         // fallo y sin foto— pintaban el mismo avatar).
+        // 1.50 (B4d-11): con nombre, la inicial manda en
+        // espera y en error (helper único); el círculo
+        // vacío y el icono de categoría quedan solo para
+        // filas sin cliente.
+        final nombreF = (widget.nombre ?? '').trim();
         if (snap.connectionState == ConnectionState.waiting) {
+          if (nombreF.isNotEmpty) {
+            return avatarInicialActividad(nombreF, widget.color);
+          }
           return Container(
             width: 40,
             height: 40,
@@ -5512,9 +5547,13 @@ class _AvatarActividadFotoState extends State<_AvatarActividadFoto> {
                 height: 40,
                 fit: BoxFit.cover,
                 cacheWidth: 120,
-                errorBuilder: (_, __, ___) =>
-                    _iconoAvatarActividad(widget.color, widget.icono)),
+                errorBuilder: (_, __, ___) => nombreF.isNotEmpty
+                    ? avatarInicialActividad(nombreF, widget.color)
+                    : _iconoAvatarActividad(widget.color, widget.icono)),
           );
+        }
+        if (nombreF.isNotEmpty) {
+          return avatarInicialActividad(nombreF, widget.color);
         }
         return _iconoAvatarActividad(widget.color, widget.icono);
       },
