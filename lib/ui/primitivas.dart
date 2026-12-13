@@ -1144,12 +1144,17 @@ class _HojaMontoPadState extends State<_HojaMontoPad> {
               ),
             ),
           ),
-          if (widget.sufijo != null)
+          if (widget.sufijo != null) ...[
+            // 1.50 (B6a-06): aire vertical entre el
+            // contenedor del importe y su sufijo (antes
+            // pegado, sin SizedBox).
+            const SizedBox(height: AppEspacio.xs),
             Align(
               alignment: Alignment.centerRight,
               child: Text(widget.sufijo!,
                   style: AppTexto.metadato),
             ),
+          ],
           if (widget.rapidos != null && widget.rapidos!.isNotEmpty) ...[
             const SizedBox(height: AppEspacio.sm),
             Wrap(
@@ -1165,7 +1170,11 @@ class _HojaMontoPadState extends State<_HojaMontoPad> {
                     // sus 48 dp, no hereda el del tema.
                     materialTapTargetSize:
                         MaterialTapTargetSize.padded,
-                    label: Text(r.etiqueta),
+                    // 1.50 (B6a-06): los rápidos llevan
+                    // estilo propio, con tabulares.
+                    label: Text(r.etiqueta,
+                        style: AppTexto.conTabulares(
+                            AppTexto.etiqueta)),
                     // 1.48 (F2S-07): el rápido elegido se
                     // MARCA como seleccionado (antes no
                     // quedaba rastro tras pulsarlo).
