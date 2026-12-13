@@ -6538,10 +6538,18 @@ class _DetalleSyncScreenState extends State<DetalleSyncScreen> {
         .where((t) => t.aplicadas > 0 || t.tumbas > 0 || t.recibidas > 0)
         .toList();
     if (tablas.isEmpty) return _placeholder(tipo: 'tablas bajadas');
+    // 1.50 (B4c-11): las tablas recibidas SIN cambio ya no
+    // ocupan una tarjeta entera cada una simulando trabajo:
+    // se resumen en UNA línea al final («N tablas recibidas
+    // sin cambios»); las tarjetas son solo para las que
+    // trajeron novedad.
+    final conCambio =
+        tablas.where((t) => t.aplicadas > 0 || t.tumbas > 0).toList();
+    final sinCambio = tablas.length - conCambio.length;
     // P-6: builder, como las demás pestañas del detalle.
     return ListView.builder(
       padding: const EdgeInsets.all(AppEspacio.lg),
-      itemCount: 1 + tablas.length,
+      itemCount: 1 + conCambio.length + (sinCambio > 0 ? 1 : 0),
       itemBuilder: (ctx, i) {
         if (i == 0) {
           if ((_corridaDiarioTxt ?? '').isEmpty) {
@@ -6552,7 +6560,19 @@ class _DetalleSyncScreenState extends State<DetalleSyncScreen> {
             child: Text(_corridaDiarioTxt!, style: AppTexto.subtitulo),
           );
         }
-        final t = tablas[i - 1];
+        if (i == conCambio.length + 1) {
+          return Padding(
+            key: const ValueKey('bajados-resumen-sin-cambio'),
+            padding: const EdgeInsets.only(top: AppEspacio.sm),
+            child: Text(
+              sinCambio == 1
+                  ? '1 tabla recibida sin cambios'
+                  : '$sinCambio tablas recibidas sin cambios',
+              style: AppTexto.secundario,
+            ),
+          );
+        }
+        final t = conCambio[i - 1];
         return Card(
           // 1.50 (B4c-10): forma única de la casa en las
           // tarjetas del detalle (elevation 0 + radio 20).
