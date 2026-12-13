@@ -15,6 +15,46 @@ void main() {
   final controlador =
       File('lib/actualizador_controlador.dart').readAsStringSync();
 
+  group('A4A-35 · EstadoDescarga.fromJson valida los rangos de '
+      'bytes', () {
+    Map<String, dynamic> jsonBase() => {
+          'release_id': 'r35',
+          'version_code': 200,
+          'size_bytes': 1000,
+          'downloaded_bytes': 400,
+          'sha256': 'b' * 64,
+          'estado': 'descargando',
+        };
+    test('un JSON sano parsea; size 0, downloaded negativo o '
+        'mayor que size devuelven null', () {
+      expect(EstadoDescarga.fromJson(jsonBase()), isNotNull);
+      expect(
+          EstadoDescarga.fromJson(jsonBase()..['size_bytes'] = 0),
+          isNull);
+      expect(
+          EstadoDescarga.fromJson(jsonBase()..['size_bytes'] = -5),
+          isNull);
+      expect(
+          EstadoDescarga.fromJson(
+              jsonBase()..['downloaded_bytes'] = -1),
+          isNull);
+      expect(
+          EstadoDescarga.fromJson(
+              jsonBase()..['downloaded_bytes'] = 1001),
+          isNull);
+      expect(
+          EstadoDescarga.fromJson(jsonBase()
+            ..['parche_size_bytes'] = 100
+            ..['parche_downloaded_bytes'] = 101),
+          isNull);
+      // downloaded == size es válido (recién completada).
+      expect(
+          EstadoDescarga.fromJson(
+              jsonBase()..['downloaded_bytes'] = 1000),
+          isNotNull);
+    });
+  });
+
   group('A4A-32 · la híbrida mide sus cotas con Stopwatch', () {
     final hibrida =
         File('lib/actualizador_descarga_hibrida.dart').readAsStringSync();

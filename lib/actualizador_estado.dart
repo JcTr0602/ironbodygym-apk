@@ -326,11 +326,27 @@ class EstadoDescarga {
     final versionCode = entero('version_code');
     final size = entero('size_bytes');
     final downloaded = entero('downloaded_bytes');
+    // 1.50 (A4A-35): validación de RANGOS — un JSON con
+    // size_bytes 0 o negativo, o downloaded_bytes fuera
+    // de [0, size], parseaba como estado válido y la
+    // pasada lo daba por completo (`leerBytes >= total`)
+    // con cero bytes reales: «completa» sin descargar
+    // nada. Fuera de rango = estado ilegible (null), como
+    // cualquier otro campo inválido. El tramo parche se
+    // valida con la misma regla cuando declara tamaño.
+    final parcheSizePre = entero('parche_size_bytes') ?? 0;
+    final parcheDownPre = entero('parche_downloaded_bytes') ?? 0;
     if (releaseId.isEmpty ||
         sha.isEmpty ||
         versionCode == null ||
         size == null ||
-        downloaded == null) {
+        downloaded == null ||
+        size <= 0 ||
+        downloaded < 0 ||
+        downloaded > size ||
+        parcheSizePre < 0 ||
+        parcheDownPre < 0 ||
+        (parcheSizePre > 0 && parcheDownPre > parcheSizePre)) {
       return null;
     }
     final faseTxt = j['estado']?.toString() ?? '';
