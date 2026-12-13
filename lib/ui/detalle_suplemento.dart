@@ -2188,6 +2188,10 @@ Future<void> _eliminarSuplemento(
   // 1.36 H-B3 (136-753): los conteos previos corren tras un
   // diálogo de carga — antes el menú parecía muerto mientras
   // se contaban ventas, ops vivas y la cascada.
+  // 1.50 A8d-16: el Navigator se captura ANTES del diálogo
+  // de carga — cerrarlo no depende de resolverlo a ciegas
+  // tras los conteos.
+  final navCarga = Navigator.of(context, rootNavigator: true);
   showDialog<void>(
     context: context,
     barrierDismissible: false,
@@ -2234,9 +2238,17 @@ Future<void> _eliminarSuplemento(
         cuentas = await cuentasCascadaSuplemento(id);
       }
     }
+  } catch (e) {
+    // 1.50 A8d-16: un fallo de conteo en una operación
+    // DESTRUCTIVA no muere en silencio: queda en bitácora
+    // y se anuncia como bloqueo (no se elimina nada).
+    AppLog.error('detalle_suplemento', 'eliminar_conteos_fallo',
+        d: '$e');
+    bloqueo = 'No se pudo comprobar el suplemento: no se '
+        'eliminó nada. Inténtalo de nuevo.';
   } finally {
     if (context.mounted) {
-      Navigator.of(context, rootNavigator: true).pop();
+      navCarga.pop();
     }
   }
   if (!context.mounted) return;
