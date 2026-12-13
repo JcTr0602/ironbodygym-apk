@@ -86,6 +86,13 @@ class _GuiaEquiposScreenState extends State<GuiaEquiposScreen> {
   /// (antes un throw aquí moría sin aviso en los
   /// try/finally sin catch de crear/renombrar/mover).
   Future<bool> _guardarEquipo(Map<String, dynamic> e) async {
+    // A10-21·k: el rol se REVALIDA al guardar (la pantalla
+    // pudo abrirse siendo dueño y el rol cambiar después):
+    // sin ser dueño, no se escribe nada.
+    if (!AuthService().isOwner) {
+      AppLog.error('ui', 'guia_equipo_guardar_sin_rol');
+      return false;
+    }
     try {
       // P-GES-69: op + espejo en UNA transacción (intención).
       await _db.guiaGuardarEquipoTransaccional(
