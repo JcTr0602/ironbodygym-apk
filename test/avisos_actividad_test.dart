@@ -44,9 +44,25 @@ Map<String, dynamic> _pago({
     };
 
 Future<Map<String, dynamic>> _estado() async {
-  final crudo =
-      await LocalDb.instance.getMeta('avisos_act_estado_v1');
-  return jsonDecode(crudo!) as Map<String, dynamic>;
+  // A10-03·b: el estado v2 vive partido (cabecera + una
+  // fila meta por autor); el ayudante lo recompone en la
+  // misma forma que leía del JSON único v1.
+  final cabCruda =
+      await LocalDb.instance.getMeta('avisos_act_v2_cab');
+  final cab = jsonDecode(cabCruda!) as Map<String, dynamic>;
+  final autores = <String, dynamic>{};
+  for (final c in (cab['claves'] as List? ?? const [])) {
+    final crudoAutor = await LocalDb.instance
+        .getMeta('avisos_act_v2_autor_$c');
+    if (crudoAutor != null && crudoAutor.isNotEmpty) {
+      autores['$c'] = jsonDecode(crudoAutor);
+    }
+  }
+  return {
+    'usuario': cab['usuario'],
+    'autores': autores,
+    'vistos': cab['vistos'] ?? <String, dynamic>{},
+  };
 }
 
 void main() {

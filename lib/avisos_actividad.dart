@@ -98,15 +98,31 @@ String componerCuerpoAviso({
   return cuerpo;
 }
 
-/// El acumulador + emisor. Todo el estado vive en UNA meta
-/// (`avisos_act_estado_v1`) ligada a la sesión que lo creó:
-/// si cambia la cuenta del aparato, el estado se descarta en
-/// silencio (la atribución sigue la sesión del aparato, E-5g).
+/// El acumulador + emisor. El estado vive ligado a la
+/// sesión que lo creó: si cambia la cuenta del aparato, el
+/// estado se descarta en silencio (la atribución sigue la
+/// sesión del aparato, E-5g).
+///
+/// A10-03·b (OPT): el estado YA NO es un único JSON en una
+/// meta (`avisos_act_estado_v1`) que se reescribía ENTERO
+/// por cada página comiteada — con la lista `pagos` de cada
+/// autor sin cota, cada página pagaba el coste de todos.
+/// Ahora cada autor tiene su PROPIA fila en la tabla meta
+/// (`avisos_act_v2_autor_<clave>`) y la cabecera
+/// (`avisos_act_v2_cab`: usuario, «vistos» e índice de
+/// claves) es pequeña y acotada: guardar solo reescribe la
+/// cabecera y los autores TOCADOS. El estado v1 se migra
+/// al primer leer (se conserva tal cual) y la meta vieja
+/// se vacía. (La tabla destino es la meta KV existente:
+/// crear una tabla SQL nueva exigiría migración de
+/// esquema de LocalDb, fuera del alcance de esta pieza.)
 class AvisosActividad {
   AvisosActividad._();
   static final AvisosActividad instance = AvisosActividad._();
 
   static const _metaEstado = 'avisos_act_estado_v1';
+  static const _metaCab = 'avisos_act_v2_cab';
+  static String _metaAutor(String clave) => 'avisos_act_v2_autor_$clave';
   static const _metaSemilla = 'avisos_act_semilla_';
   static const _canal = MethodChannel('ironbody/recordatorios');
 
@@ -133,32 +149,82 @@ class AvisosActividad {
 
   // ── Estado ────────────────────────────────────────────────
 
+  /// F1F-13: cancela las notificaciones de los autores de
+  /// un estado que resultó ser de OTRA cuenta en este
+  /// mismo teléfono (si no, quedan en la bandeja del
+  /// sistema tras el cambio de cuenta).
+  Future<void> _cancelarNotifsDeClaves(Iterable<String> claves) async {
+    for (final clave in claves) {
+      try {
+        await _canal.invokeMethod('cancelar', {
+          'id': idNotifAvisosActividad(clave),
+        });
+      } catch (_) {}
+    }
+    try {
+      await _canal.invokeMethod('cancelar', {'id': idNotifAvisosResumen});
+    } catch (_) {}
+  }
+
   Future<Map<String, dynamic>> _leerEstado(int miTid) async {
     try {
+      // A10-03·b: formato v2 — cabecera + una fila por autor.
+      final cabCruda = await _db.getMeta(_metaCab);
+      if (cabCruda != null && cabCruda.isNotEmpty) {
+        final cab = jsonDecode(cabCruda) as Map<String, dynamic>;
+        if ('${cab['usuario'] ?? ''}' == '$miTid') {
+          final autores = <String, dynamic>{};
+          final claves = cab['claves'];
+          if (claves is List) {
+            for (final c in claves) {
+              final crudoAutor = await _db.getMeta(_metaAutor('$c'));
+              if (crudoAutor != null && crudoAutor.isNotEmpty) {
+                final cubo = jsonDecode(crudoAutor);
+                if (cubo is Map<String, dynamic>) autores['$c'] = cubo;
+              }
+            }
+          }
+          return <String, dynamic>{
+            'usuario': '$miTid',
+            'autores': autores,
+            'vistos': (cab['vistos'] as Map?)?.cast<String, dynamic>() ??
+                <String, dynamic>{},
+          };
+        }
+        // Otra cuenta: cancelar (F1F-13) y vaciar sus filas.
+        final claves = cab['claves'];
+        if (claves is List) {
+          await _cancelarNotifsDeClaves(claves.map((c) => '$c'));
+          for (final c in claves) {
+            await _db.setMeta(_metaAutor('$c'), '');
+          }
+        }
+        await _db.setMeta(_metaCab, '');
+      }
       final crudo = await _db.getMeta(_metaEstado);
       if (crudo != null && crudo.isNotEmpty) {
         final m = jsonDecode(crudo) as Map<String, dynamic>;
-        if ('${m['usuario'] ?? ''}' == '$miTid') return m;
-        // F1F-13: el estado guardado es de OTRA cuenta en
-        // este mismo teléfono: sus notificaciones por
-        // autor (y el resumen) se cancelan ANTES de
-        // descartar el mapa — si no, quedan en la bandeja
-        // del sistema tras el cambio de cuenta.
+        if ('${m['usuario'] ?? ''}' == '$miTid') {
+          // A10-03·b: migración v1 → v2 al primer leer: el
+          // estado se conserva íntegro, partido por autor.
+          final estado = <String, dynamic>{
+            'usuario': '$miTid',
+            'autores': (m['autores'] as Map?)?.cast<String, dynamic>() ??
+                <String, dynamic>{},
+            'vistos': (m['vistos'] as Map?)?.cast<String, dynamic>() ??
+                <String, dynamic>{},
+          };
+          await _guardarEstado(estado);
+          await _db.setMeta(_metaEstado, '');
+          return estado;
+        }
+        // F1F-13: el estado guardado es de OTRA cuenta.
         final autoresPrevios = m['autores'];
         if (autoresPrevios is Map) {
-          for (final clave in autoresPrevios.keys) {
-            try {
-              await _canal.invokeMethod('cancelar', {
-                'id':
-                    idNotifAvisosActividad('$clave'),
-              });
-            } catch (_) {}
-          }
-          try {
-            await _canal.invokeMethod(
-                'cancelar', {'id': idNotifAvisosResumen});
-          } catch (_) {}
+          await _cancelarNotifsDeClaves(
+              autoresPrevios.keys.map((c) => '$c'));
         }
+        await _db.setMeta(_metaEstado, '');
       }
     } catch (_) {}
     return <String, dynamic>{
@@ -168,9 +234,30 @@ class AvisosActividad {
     };
   }
 
-  Future<void> _guardarEstado(Map<String, dynamic> estado) async {
+  /// A10-03·b: guarda el estado v2. La cabecera (acotada)
+  /// se reescribe siempre; de los autores solo se tocan
+  /// los de [soloAutores] (o todos si es null): un autor
+  /// presente se reescribe y uno ausente se vacía (borrado
+  /// por «visto»). Antes cada guardado reescribía el JSON
+  /// entero con todas las listas de pagos.
+  Future<void> _guardarEstado(Map<String, dynamic> estado,
+      {Set<String>? soloAutores}) async {
     try {
-      await _db.setMeta(_metaEstado, jsonEncode(estado));
+      final autores = estado['autores'] as Map<String, dynamic>;
+      final aTocar = soloAutores ?? autores.keys.toSet();
+      for (final clave in aTocar) {
+        final cubo = autores[clave];
+        await _db.setMeta(
+            _metaAutor(clave), cubo == null ? '' : jsonEncode(cubo));
+      }
+      await _db.setMeta(
+        _metaCab,
+        jsonEncode({
+          'usuario': estado['usuario'],
+          'vistos': estado['vistos'],
+          'claves': autores.keys.toList(),
+        }),
+      );
     } catch (e) {
       AppLog.error('avisos', 'estado_guardar_fallo', d: '$e');
     }
@@ -260,7 +347,8 @@ class AvisosActividad {
           tocados.add(clave);
         }
       }
-      await _guardarEstado(estado);
+      // A10-03·b: solo se reescriben los autores tocados.
+      await _guardarEstado(estado, soloAutores: tocados);
     } catch (e) {
       AppLog.error('avisos', 'registrar_fallo', d: '$tabla: $e');
     }
@@ -372,7 +460,9 @@ class AvisosActividad {
         cubo['ant'] = e.value.resto <= 0.001 ? 'completa' : 'parcial';
         tocados.add(clave);
       }
-      if (tocados.isNotEmpty) await _guardarEstado(estado);
+      if (tocados.isNotEmpty) {
+        await _guardarEstado(estado, soloAutores: tocados);
+      }
     } catch (e) {
       AppLog.error('avisos', 'delta_anticipadas_fallo', d: '$e');
     }
@@ -606,7 +696,9 @@ class AvisosActividad {
               .invokeMethod('cancelar', {'id': idNotifAvisosResumen});
         } catch (_) {}
       }
-      await _guardarEstado(estado);
+      // A10-03·b: los autores limpiados se vacían en su
+      // fila; el resto no se reescribe.
+      await _guardarEstado(estado, soloAutores: claves.toSet());
     } catch (e) {
       AppLog.error('avisos', 'marcar_visto_fallo', d: '$e');
     }
