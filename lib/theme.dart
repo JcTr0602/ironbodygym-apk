@@ -7,8 +7,12 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'perfil.dart';
 
 class ThemeController {
+  // 1.50 (B5b-16): sin preferencia guardada la app nace
+  // en OSCURO — la casa es oscuro-primero; antes nacía
+  // en «sistema» y un teléfono en claro abría la app en
+  // claro contra su identidad.
   static final ValueNotifier<ThemeMode> mode =
-      ValueNotifier(ThemeMode.system);
+      ValueNotifier(ThemeMode.dark);
   static final ValueNotifier<double> fontScale =
       ValueNotifier(1.0);
   // v1.2.5 (3.4): alto contraste (WCAG AA).
@@ -71,7 +75,9 @@ class ThemeController {
         await p.remove('theme');
       }
     }
-    mode.value = _aMode(tema ?? 'sistema');
+    // 1.50 (B5b-16): sin preferencia, el defecto es
+    // «oscuro», no «sistema».
+    mode.value = _aMode(tema ?? 'oscuro');
     // 1.49 (A7f-03): tamaño de letra y alto contraste son
     // lecturas independientes: nacen a la vez y se esperan
     // juntas, no en serie tras SharedPreferences.

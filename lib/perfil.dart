@@ -990,8 +990,12 @@ class PerfilService {
       (await _p).setBool('vibracion_haptica', v);
 
   /// Tema: 'sistema' | 'claro' | 'oscuro' (item 7).
+  /// 1.50 (B5b-16): sin preferencia guardada el defecto
+  /// que Ajustes muestra es «oscuro», el mismo con el
+  /// que la app arranca (antes decía «sistema» mientras
+  /// el controlador podía decir otra cosa).
   Future<String> getTema() async =>
-      (await _p).getString('tema') ?? 'sistema';
+      (await _p).getString('tema') ?? 'oscuro';
   Future<void> setTema(String v) async =>
       (await _p).setString('tema', v);
 
