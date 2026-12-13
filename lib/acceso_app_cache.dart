@@ -361,6 +361,17 @@ class AccesoAppCache {
   /// solo-dueño del usuario anterior.
   Future<void> _persistir(dynamic resCrudo, int gen) async {
     if (gen != _genDatos) return;
+    // A10-22·a: la persistencia se ENCADENA con el borrado
+    // persistido de limpiar(): sin esto, un _persistir
+    // viejo que aterrizaba DESPUÉS del borrado volvía a
+    // escribir la foto de la sesión anterior (y el borrado
+    // podía caer sobre una foto nueva). Se espera el
+    // borrado en curso y se revalida la generación.
+    final borrado = _borradoPersistido;
+    if (borrado != null) {
+      await borrado;
+      if (gen != _genDatos) return;
+    }
     try {
       await LocalDb.instance.setMeta(
         _kMeta,
