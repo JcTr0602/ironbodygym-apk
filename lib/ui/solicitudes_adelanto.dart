@@ -143,6 +143,14 @@ class _SolicitudesAdelantoScreenState
       builder: (ctx) => _DialogoAprobarAdelanto(solicitud: s),
     );
     if (eleccion == null || !mounted) return;
+    // 1.50 (A9f-22): la sesión pudo cambiar con el diálogo
+    // abierto (la propia pantalla contempla ese caso): el
+    // rol se re-comprueba ANTES de escribir, no solo al
+    // entrar.
+    if (!AuthService().isOwner) {
+      _snack('Solo el dueño puede aprobar adelantos.');
+      return;
+    }
     final metodo = eleccion.metodo;
     final destino = eleccion.destino;
 
@@ -199,6 +207,12 @@ class _SolicitudesAdelantoScreenState
       builder: (ctx) => _DialogoRechazarAdelanto(solicitud: s),
     );
     if (motivo == null || motivo.isEmpty || !mounted) return;
+    // 1.50 (A9f-22): re-chequeo de rol tras el diálogo,
+    // igual que en _aprobar.
+    if (!AuthService().isOwner) {
+      _snack('Solo el dueño puede rechazar adelantos.');
+      return;
+    }
     setState(() => _solicitudActuandoId = s.id);
     try {
       await SolicitudesAdelantoService.instance
