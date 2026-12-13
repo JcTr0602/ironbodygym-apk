@@ -2465,7 +2465,15 @@ class LocalDb {
   /// poblado de columnas, el backfill v36 y las pantallas.
   static bool cuentaCasaDe(Map<String, dynamic> data) {
     final v = data['cuenta_casa'];
-    return v == 1 || v == true || v == '1';
+    // 1.50 (A2-21·A): unificado con flagTol — el 'true'
+    // textual NORMALIZADO (trim + minúsculas) también es
+    // Casa; antes un 'true'/' TRUE ' del blob se leía como
+    // NO casa y divergía de los demás lectores de flags.
+    if (v is String) {
+      final t = v.trim().toLowerCase();
+      return t == '1' || t == 'true';
+    }
+    return v == 1 || v == true;
   }
 
   /// v1.8.0: ¿la fila del espejo es la CÁSCARA de una baja
@@ -2563,14 +2571,19 @@ class LocalDb {
     // tampoco es un num.
     final orden = normalizarTelegramId(data['orden']) ?? 0;
     final activoRaw = data['activo'];
+    // 1.50 (A2-21·A): el texto se NORMALIZA (trim +
+    // minúsculas) antes de comparar 'true'/'false' — antes
+    // 'False'/'FALSE' caían al tryParse y nacían activo=1.
+    final activoTxt =
+        activoRaw is String ? activoRaw.trim().toLowerCase() : null;
     final activo = activoRaw is bool
         ? (activoRaw ? 1 : 0)
-        : activoRaw is String
-            ? (activoRaw.trim() == 'true'
+        : activoTxt != null
+            ? (activoTxt == 'true'
                 ? 1
-                : activoRaw.trim() == 'false'
+                : activoTxt == 'false'
                     ? 0
-                    : int.tryParse(activoRaw.trim()) ?? 1)
+                    : int.tryParse(activoTxt) ?? 1)
             : normalizarTelegramId(activoRaw) ?? 1;
     return {
       'equipoNombre': '${data['equipoNombre'] ?? ''}',
