@@ -5891,62 +5891,14 @@ class _ColaScreenState extends State<ColaScreen> {
                                           style: AppTexto.secundario,
                                         ),
                                         const SizedBox(height: 8),
+                                        // 1.50 (B4c-12): el respaldo
+                                        // se renderiza con la MISMA
+                                        // fila de «Qué falló»
+                                        // (_filaFallidaOp: contexto,
+                                        // motivo y «Revisar»), no con
+                                        // un ListTile propio pobre.
                                         for (final b in _bloqueadas)
-                                          ListTile(
-                                            dense: true,
-                                            contentPadding: EdgeInsets.zero,
-                                            leading: const Icon(
-                                                Icons.block_rounded,
-                                                size: 20),
-                                            // 1.39 (GD-09): el título de la
-                                            // bloqueada es el de su op
-                                            // (tituloDeOp, con su payload), no
-                                            // el tipo crudo («pago_mensual»).
-                                            title: Text(tituloDeOp(b),
-                                                style: AppTexto.cuerpo),
-                                            // 1.28 (M1-C5): antes el subtítulo era el
-                                            // código y el error CRUDOS; ahora motivo y
-                                            // acción en lenguaje llano (explicacionOp),
-                                            // para distinguir de un vistazo «cliente
-                                            // borrado» de «sin conexión».
-                                            subtitle:
-                                                Builder(builder: (context) {
-                                              final e = explicacionOp(
-                                                  estado:
-                                                      '${b['estado'] ?? 'rechazada'}',
-                                                  error: '${b['error'] ?? ''}',
-                                                  codigoError:
-                                                      '${b['codigo_error'] ?? ''}',
-                                                  hayInternet: _hayInternet,
-                                                  esDueno: _esDueno);
-                                              return Text(
-                                                  e.accion.isEmpty
-                                                      ? e.motivo
-                                                      : '${e.motivo} ${e.accion}',
-                                                  style: AppTexto.secundario,
-                                                  maxLines: 3,
-                                                  overflow:
-                                                      TextOverflow.ellipsis);
-                                            }),
-                                            // 1.39 (Argón HB01R-01): la bloqueada
-                                            // está en revisión del dueño — su
-                                            // «Reintentar» era el mismo re-empuje
-                                            // inútil de la fila de «Qué falló» (y
-                                            // el primer paso del ciclo tras un
-                                            // descarte definitivo). Su acción es
-                                            // descartarla en local, como en su
-                                            // fila principal.
-                                            trailing: TextButton(
-                                              onPressed: () => _cancelar(
-                                                  // A10-23·e: sin cast
-                                                  // directo (fila legada).
-                                                  '${b['op_uuid'] ?? ''}',
-                                                  '${b['tipo'] ?? ''}'),
-                                              child: const Text('Cancelar',
-                                                  style: TextStyle(
-                                                      color: AppColores.error)),
-                                            ),
-                                          ),
+                                          _filaFallidaOp(context, b),
                                       ],
                                     ),
                                   ),
