@@ -63,6 +63,11 @@ class _ComparativaMensualState
   List<_Metrica> get _plegadas => _metricas
       .where((m) => m.actual == 0 && m.anteriorTotal == 0)
       .toList();
+  // 1.50 (A9f-21): el día de corte se FIJA al iniciar la
+  // carga (antes la cabecera lo recalculaba en cada build
+  // y el período solo se asignaba en el éxito: la primera
+  // pantalla de error pintaba huecos y «0»).
+  int _diaCorte = 0;
   String _mesActual = '';
   String _mesAnterior = '';
   // 1.36 H-B3 (136-734): error de carga con reintento.
@@ -279,9 +284,26 @@ class _ComparativaMensualState
 
   Future<void> _cargar() async {
     final gen = ++_genCarga;
+    // 1.50 (A9f-21): el período INTENTADO (mes/año de
+    // ambos lados y día de corte) se fija al INICIAR la
+    // carga, no solo al tener éxito: la pantalla de error
+    // nace rotulada con su período real.
+    final hoyIni = ahoraHabana();
+    final mesAntIni = hoyIni.month == 1
+        ? DateTime(hoyIni.year - 1, 12, 1)
+        : DateTime(hoyIni.year, hoyIni.month - 1, 1);
+    const mesesIni = [
+      '', 'ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul',
+      'ago', 'sep', 'oct', 'nov', 'dic'
+    ];
     setState(() {
       _cargando = true;
       _errorCarga = false;
+      _mesActual = mesesIni[hoyIni.month];
+      _mesAnterior = mesesIni[mesAntIni.month];
+      _anioActual = hoyIni.year;
+      _anioAnterior = mesAntIni.year;
+      _diaCorte = hoyIni.day;
     });
     try {
       final hoy = ahoraHabana();
@@ -312,21 +334,9 @@ class _ComparativaMensualState
       final hastaAntMTD = _iso(finMTD);
       final hastaAntTotal = _iso(finMesAntTotal);
 
-      const meses = [
-        '',
-        'ene',
-        'feb',
-        'mar',
-        'abr',
-        'may',
-        'jun',
-        'jul',
-        'ago',
-        'sep',
-        'oct',
-        'nov',
-        'dic'
-      ];
+      // 1.50 (A9f-21): la tabla de meses vive ahora al
+      // inicio de _cargar (mesesIni), donde se fija el
+      // período intentado.
 
       // 1.49 (A9f-01): exclusiones leídas una vez; el mes
       // anterior se lee UNA vez por métrica en su rango
@@ -382,10 +392,8 @@ class _ComparativaMensualState
       // 1.50 (A9f-20): solo publica la carga vigente.
       if (mounted && gen == _genCarga) {
         setState(() {
-          _mesActual = meses[hoy.month];
-          _mesAnterior = meses[mesAnt.month];
-          _anioActual = hoy.year;
-          _anioAnterior = mesAnt.year;
+          // 1.50 (A9f-21): el período ya quedó fijado al
+          // iniciar la carga; aquí solo viajan las métricas.
           _metricas = [
             _Metrica(
               titulo: 'Mensualidades',
@@ -450,7 +458,9 @@ class _ComparativaMensualState
         // F2F-22 (113-09): también con el error, como en
         // Entrenadores — no desaparece al fallar.
         '$_mesActual $_anioActual (al día '
-        '${ahoraHabana().day} · corte MTD) vs '
+        // 1.50 (A9f-21): el día fijado al cargar, no el
+        // reloj recalculado en cada build.
+        '$_diaCorte · corte MTD) vs '
         '$_mesAnterior $_anioAnterior',
         style: AppTexto.cuerpo.copyWith(
             color: AppColores.textoSecundario(context)),
