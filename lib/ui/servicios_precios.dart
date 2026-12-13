@@ -161,8 +161,42 @@ class _ServiciosPreciosScreenState
   /// P-GES-88 (A-01): el refresco manual es la ÚNICA vía que
   /// recarga todo; con cambios sin guardar en cualquier grupo
   /// lo dice y pide confirmación antes de descartarlos.
+  /// 1.50 A8c-27: ¿hay cambios sin guardar en algún grupo
+  /// o en la comisión? Es el MISMO criterio que usa
+  /// [_actualizar] para pedir confirmación al refrescar.
+  bool get _hayCambiosSinGuardar =>
+      _stemsPrecio.any(_grupoSucio) || _comisionSucia;
+
+  /// 1.50 A8c-27: salida con cambios sin guardar — diálogo
+  /// descartar / seguir editando; sin cambios, la salida
+  /// es inmediata (PopScope deja pasar).
+  Future<void> _confirmarSalida() async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => DialogoApp(
+        titulo: '¿Descartar los cambios sin guardar?',
+        iconoTitulo: Icons.arrow_back_rounded,
+        contenido: const Text(
+            'Hay precios o la comisión con cambios sin guardar. '
+            'Si sales ahora, lo tecleado se pierde.'),
+        acciones: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('Seguir editando'),
+          ),
+          BotonPrimario(
+            texto: 'Descartar',
+            expandido: false,
+            onPressed: () => Navigator.of(ctx).pop(true),
+          ),
+        ],
+      ),
+    );
+    if (ok == true && mounted) Navigator.of(context).pop();
+  }
+
   Future<void> _actualizar() async {
-    final haySucios = _stemsPrecio.any(_grupoSucio) || _comisionSucia;
+    final haySucios = _hayCambiosSinGuardar;
     if (haySucios) {
       final ok = await showDialog<bool>(
         context: context,
@@ -817,7 +851,17 @@ class _ServiciosPreciosScreenState
             child: Text('Solo el dueño fija los precios.')),
       );
     }
-    return Scaffold(
+    // 1.50 A8c-27: PopScope SOLO interpone el diálogo
+    // cuando hay cambios sin guardar; sin cambios, salir
+    // es inmediato.
+    return PopScope(
+      // P-GES-88: mientras un grupo se guarda, la salida
+      // sigue bloqueada en silencio, como el resto de la UI.
+      canPop: !_hayCambiosSinGuardar && _guardando == null,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop && _guardando == null) _confirmarSalida();
+      },
+      child: Scaffold(
       appBar: appBarIron(
         'Precios y comisión',
         acciones: [
@@ -846,6 +890,7 @@ class _ServiciosPreciosScreenState
                   padding: const EdgeInsets.all(AppEspacio.lg),
                   children: [_seccionPrecios()],
                 ),
+      ),
     );
   }
 }
