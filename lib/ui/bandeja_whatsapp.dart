@@ -241,7 +241,11 @@ class _BandejaWhatsappScreenState extends State<BandejaWhatsappScreen>
     final a = _confirmarAlVolver;
     if (a == null || !mounted) return;
     _confirmarAlVolver = null;
-    unawaited(_limpiarConfirmacionPendiente());
+    // A10-29·i (SOL): lo persistido NO se limpia al MOSTRAR
+    // la pregunta — la promesa P-GES-62 es que si el proceso
+    // muere con la pregunta en pantalla, se repone desde
+    // prefs al reabrir. La limpieza va tras la RESPUESTA
+    // (en alAccion): sin respuesta, la pregunta sobrevive.
     final enLote = _confirmarEnLote;
     // Pasada 2 de Argón (1.20): si el SnackBar de confirmación
     // de un aviso anterior seguía en pantalla, su botón podía
@@ -258,6 +262,9 @@ class _BandejaWhatsappScreenState extends State<BandejaWhatsappScreen>
       duracion: const Duration(seconds: 30),
       accion: 'Sí, enviado',
       alAccion: () async {
+        // A10-29·i: respondida la pregunta, ya sí se
+        // limpia lo persistido (la respuesta manda).
+        unawaited(_limpiarConfirmacionPendiente());
         await _setAtendido(a, true);
         if (!mounted) return;
         if (enLote) {
