@@ -195,16 +195,29 @@ class _SeccionCobrosScreenState extends State<SeccionCobrosScreen> {
   Future<void> _cargarMovimientos() async {
     final gen = _guardiaCaja.nueva();
     if (mounted) setState(() => _cargandoCaja = true);
-    final r = await cargarCajaDia();
-    if (!mounted || !_guardiaCaja.vigente(gen)) return;
-    setState(() {
-      _cargandoCaja = false;
-      // Triestado: ok=false (ninguna fuente legible) NO
-      // sustituye la foto buena — se conserva y la sección
-      // lo dice; con ok=true la foto nueva manda, con sus
-      // fallos por sección nombrados en la propia sección.
-      if (r.ok) _fotoCaja = r.data;
-    });
+    try {
+      final r = await cargarCajaDia();
+      if (!mounted || !_guardiaCaja.vigente(gen)) return;
+      setState(() {
+        _cargandoCaja = false;
+        // Triestado: ok=false (ninguna fuente legible) NO
+        // sustituye la foto buena — se conserva y la sección
+        // lo dice; con ok=true la foto nueva manda, con sus
+        // fallos por sección nombrados en la propia sección.
+        if (r.ok) _fotoCaja = r.data;
+      });
+    } catch (e) {
+      // A10-12·g (SOL): sin esta captura, un fallo FUERA de
+      // las capturas por sección de cargarCajaDia (p. ej.
+      // en la fusión de movimientos) dejaba _cargandoCaja
+      // en true para siempre: «Caja de hoy» giraba sin fin
+      // y el «Reintentar» (que exige !_cargandoCaja) nunca
+      // salía — la pantalla quedaba inutilizable hasta
+      // reentrar. La foto buena se conserva.
+      AppLog.error('admin', 'cargar_movimientos_fallo', d: '$e');
+      if (!mounted || !_guardiaCaja.vigente(gen)) return;
+      setState(() => _cargandoCaja = false);
+    }
   }
 
   Future<void> _confirmarYActualizar(
