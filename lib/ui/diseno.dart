@@ -1683,13 +1683,20 @@ class AppTema {
   /// esquemaIron, por brillo) y se aplica en cada uso.
   static ButtonStyle estiloBotonTonal(BuildContext context) {
     final esquema = Theme.of(context).colorScheme;
+    final oscuro = Theme.of(context).brightness == Brightness.dark;
     return FilledButton.styleFrom(
       backgroundColor: esquema.secondaryContainer,
       foregroundColor: esquema.onSecondaryContainer,
-      disabledBackgroundColor:
-          esquema.onSurface.withValues(alpha: 0.12),
-      disabledForegroundColor:
-          esquema.onSurface.withValues(alpha: 0.38),
+      // 1.50 (B5a-08): el deshabilitado del tonal es el
+      // MISMO par de la casa que el del resto de botones
+      // (antes alfas onSurface 0,12/0,38, un segundo par
+      // que no coincidía con deshabilitadoFondo/Texto).
+      disabledBackgroundColor: oscuro
+          ? AppColores.deshabilitadoFondoOscuro
+          : AppColores.deshabilitadoFondoClaro,
+      disabledForegroundColor: oscuro
+          ? AppColores.deshabilitadoTextoOscuro
+          : AppColores.deshabilitadoTextoClaro,
       minimumSize: const Size(64, 48),
       shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(AppRadio.md)),
@@ -1836,6 +1843,11 @@ class AppTema {
       // comparten a propósito).
       checkboxTheme: CheckboxThemeData(
         fillColor: WidgetStateProperty.resolveWith((estados) {
+          // 1.50 (B5a-08): rama deshabilitada — el par de
+          // la casa, no el gris por defecto del framework.
+          if (estados.contains(WidgetState.disabled)) {
+            return deshabilitadoTexto;
+          }
           if (estados.contains(WidgetState.selected)) {
             return AppColores.naranja;
           }
@@ -1846,6 +1858,11 @@ class AppTema {
       ),
       radioTheme: RadioThemeData(
         fillColor: WidgetStateProperty.resolveWith((estados) {
+          // 1.50 (B5a-08): rama deshabilitada, como la
+          // casilla — el par deshabilitado de la casa.
+          if (estados.contains(WidgetState.disabled)) {
+            return deshabilitadoTexto;
+          }
           if (estados.contains(WidgetState.selected)) {
             return AppColores.naranja;
           }
@@ -2195,9 +2212,17 @@ class AppTema {
                     ? AppColores.naranja
                     : AppColores.naranjaTexto,
                 width: 2)),
+        // 1.50 (B5a-08): el borde de error pesa 2 px como
+        // el de foco (antes 1 px: la señal de error era la
+        // MÁS fina de las señales del campo).
         errorBorder: OutlineInputBorder(
             borderRadius: BorderRadius.circular(AppRadio.md),
-            borderSide: const BorderSide(color: AppColores.error)),
+            borderSide:
+                const BorderSide(color: AppColores.error, width: 2)),
+        focusedErrorBorder: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(AppRadio.md),
+            borderSide:
+                const BorderSide(color: AppColores.error, width: 2)),
         errorMaxLines: 3,
       ),
       chipTheme: ChipThemeData(

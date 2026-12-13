@@ -2118,8 +2118,10 @@ InputDecoration _decoracionCampo(
     // error con grosor 2, como el foco normal.
     errorBorder: OutlineInputBorder(
       borderRadius: BorderRadius.circular(AppRadio.md),
+      // 1.50 (B5a-08): 2 px, como el error enfocado y el
+      // foco normal (antes 1 px solo en esta vía).
       borderSide: BorderSide(
-          color: Theme.of(context).colorScheme.error),
+          color: Theme.of(context).colorScheme.error, width: 2),
     ),
     focusedErrorBorder: OutlineInputBorder(
       borderRadius: BorderRadius.circular(AppRadio.md),
