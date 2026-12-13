@@ -4833,8 +4833,12 @@ class _HomeScreenState extends State<HomeScreen>
             ),
             Text(cifra,
                 style: AppTexto.tituloPagina.copyWith(
-                    fontSize: 21,
-                    fontWeight: FontWeight.w800,
+                    // 1.50 (B1a-05): la banda tiene UNA sola
+                    // cifra protagonista (el 36 de «Cobrado
+                    // hoy»); las celdas del mes bajan a 17/w700
+                    // para no competir con ella.
+                    fontSize: 17,
+                    fontWeight: FontWeight.w700,
                     color: AppColores.naranja)),
             Text(detalle,
                 style: AppTexto.metadato
@@ -5135,7 +5139,14 @@ class _HomeScreenState extends State<HomeScreen>
                         ? '${fmtMonto(_porRecoger)} CUP'
                         : '${fmtMonto(_pendienteUsd)} USD',
                     style: AppTexto.subtitulo.copyWith(
-                        fontWeight: FontWeight.w700,
+                        // 1.50 (B1a-05): «Por recoger» SUBE de
+                        // tamaño/peso (22/w800) — es dinero en
+                        // mano de otros, la segunda cifra de la
+                        // banda. Su color ámbar no se toca, y
+                        // el naranja de «Cobrado hoy» tampoco:
+                        // el ajuste es de jerarquía, no de paleta.
+                        fontSize: 22,
+                        fontWeight: FontWeight.w800,
                         color: AppColores.ambarTactico),
                   ),
                   // Subtítulo CORTO (H-03): el largo
@@ -5211,8 +5222,11 @@ class _HomeScreenState extends State<HomeScreen>
             const SizedBox(width: AppEspacio.md),
             Text(cifra,
                 style: AppTexto.tituloPagina.copyWith(
-                    fontSize: 21,
-                    fontWeight: FontWeight.w800,
+                    // 1.50 (B1a-05): misma rebaja que las
+                    // celdas del mes — una sola cifra de 36
+                    // por banda.
+                    fontSize: 17,
+                    fontWeight: FontWeight.w700,
                     color: AppColores.naranja)),
             const SizedBox(width: AppEspacio.xs),
             const Icon(Icons.chevron_right_rounded,
