@@ -260,6 +260,10 @@ class _AjustesScreenState extends State<AjustesScreen> {
   // contados al abrir: la opción de exportar lo dice
   // antes del toque, no recién en el diálogo.
   int _archivosSinSubir = 0;
+  // A10-19·g: el conteo fallido no es un cero verificado:
+  // con el fallo marcado, el subtítulo lo dice en vez de
+  // pintar el neutro que acompaña al cero real.
+  bool _sinSubirFallo = false;
 
   // F3B-27: el resync de fotos con seguimiento — tras
   // reencolar, el estado vive en una tarjeta persistente
@@ -271,10 +275,17 @@ class _AjustesScreenState extends State<AjustesScreen> {
   Future<void> _refrescarSinSubir() async {
     try {
       final (f, c) = await _sinSubirRespaldo();
-      if (mounted) setState(() => _archivosSinSubir = f + c);
-    } catch (_) {
-      // Sin conteo no se afirma nada: la opción queda
-      // con su subtítulo neutro.
+      if (mounted) {
+        setState(() {
+          _archivosSinSubir = f + c;
+          _sinSubirFallo = false;
+        });
+      }
+    } catch (e) {
+      // A10-19·g: el fallo se MARCA (y se registra): el 0
+      // que queda en pantalla no es un cero verificado.
+      AppLog.error('ajustes', 'sin_subir_conteo_fallo', d: '$e');
+      if (mounted) setState(() => _sinSubirFallo = true);
     }
   }
 
@@ -2711,11 +2722,14 @@ class _AjustesScreenState extends State<AjustesScreen> {
                       titulo: 'Exportar respaldo',
                       // 136-836: el subtítulo refleja los
                       // archivos pendientes REALES.
-                      subtitulo: _archivosSinSubir > 0
-                          ? 'Hay $_archivosSinSubir '
-                              '${_archivosSinSubir == 1 ? 'archivo' : 'archivos'} '
-                              'sin subir que el respaldo no incluye'
-                          : 'Guarda la base de datos para compartirla',
+                      subtitulo: _sinSubirFallo
+                          ? 'No se pudo comprobar cuántos archivos '
+                              'quedan sin subir'
+                          : _archivosSinSubir > 0
+                              ? 'Hay $_archivosSinSubir '
+                                  '${_archivosSinSubir == 1 ? 'archivo' : 'archivos'} '
+                                  'sin subir que el respaldo no incluye'
+                              : 'Guarda la base de datos para compartirla',
                       // 1.36 H-B3 (136-844): progreso y
                       // bloqueo mientras una operación larga
                       // de Datos corre.

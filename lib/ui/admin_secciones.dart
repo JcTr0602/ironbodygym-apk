@@ -1528,6 +1528,9 @@ class _SeccionDiagnosticoScreenState extends State<SeccionDiagnosticoScreen> {
   // SELLADOS como «sin verificar» (no se pintan como la
   // foto vigente).
   bool _datosSinVerificar = false;
+  // A10-19·g: la lectura de sync por teléfono falló — la
+  // sección vacía no es «ningún usuario sincronizó».
+  bool _falloSyncTelefono = false;
 
   @override
   void initState() {
@@ -1856,6 +1859,7 @@ class _SeccionDiagnosticoScreenState extends State<SeccionDiagnosticoScreen> {
       List<Map<String, dynamic>> ultimoSync = [];
       var enTurnoHoy = <int>{};
       DateTime? ahoraServidor;
+      var falloSyncTelefono = false;
       try {
         ultimoSync = await ultimoSyncPorTelefono();
         // W5: en turno hoy (para la clase «atrasado») y la hora
@@ -1866,8 +1870,11 @@ class _SeccionDiagnosticoScreenState extends State<SeccionDiagnosticoScreen> {
         enTurnoHoy = await LocalDb.instance.telegramIdsConTurnoAbierto(
             '${h.year}-${dos(h.month)}-${dos(h.day)}');
         ahoraServidor = await ahoraServidorUltimoSync();
-      } catch (_) {
+      } catch (e) {
+        // A10-19·g: el fallo se distingue del vacío real.
+        AppLog.error('ui', 'diag_sync_telefono_fallo', d: '$e');
         ultimoSync = [];
+        falloSyncTelefono = true;
       }
       final conFila = <int>{
         for (final f in ultimoSync)
@@ -1926,6 +1933,7 @@ class _SeccionDiagnosticoScreenState extends State<SeccionDiagnosticoScreen> {
         _eventosCarga = eventosCarga;
         _cargando = false;
         _datosSinVerificar = false;
+        _falloSyncTelefono = falloSyncTelefono;
       });
     } catch (e) {
       if (!mounted) return;
@@ -2116,9 +2124,14 @@ class _SeccionDiagnosticoScreenState extends State<SeccionDiagnosticoScreen> {
                       ),
                       const SizedBox(height: 8),
                       if (_ultimoSync.isEmpty)
-                        const Text(
-                          'Sin registro de sync todavía: ningún '
-                          'usuario sincronizó con éxito aún.',
+                        Text(
+                          // A10-19·g: fallo de lectura ≠ vacío
+                          // verificado.
+                          _falloSyncTelefono
+                              ? 'No se pudo leer el registro de '
+                                  'sync de los teléfonos.'
+                              : 'Sin registro de sync todavía: ningún '
+                                  'usuario sincronizó con éxito aún.',
                           style: AppTexto.secundario,
                         )
                       else ...[
