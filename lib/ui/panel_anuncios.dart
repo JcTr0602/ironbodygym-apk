@@ -793,14 +793,46 @@ class _PanelAnunciosScreenState extends State<PanelAnunciosScreen> {
         // anuncio de la lista lo sigue referenciando, el
         // objeto NO se borra: el superviviente quedaría
         // con su imagen_path colgando y sin foto.
-        if (a.imagenPath != null &&
-            !imagenAnuncioCompartida(
-                _anuncios
+        // A10-20·l + ADJ-150-11 (ACOTADA): la comprobación
+        // consulta el CONJUNTO COMPLETO, no solo la vista
+        // activa: la vista vigente + las vistas cacheadas +
+        // (en la vía real) la otra vista cargada del
+        // servidor. Si la otra vista no se puede consultar,
+        // la imagen NO se borra (queda huérfana, que es el
+        // desenlace seguro, antes que dejar sin foto a un
+        // duplicado superviviente).
+        if (a.imagenPath != null) {
+          final rutasConjunto = <String?>[
+            for (final x in _anuncios)
+              if (x.id != a.id) x.imagenPath,
+            for (final vista in _cacheVistas.values)
+              for (final x in vista)
+                if (x.id != a.id) x.imagenPath,
+          ];
+          var conjuntoCompleto = true;
+          if (widget.cargarAnuncios == null &&
+              widget.cargarAnunciosConFiltro == null) {
+            try {
+              final otroFiltro =
+                  _filtroServidor == 'activos' ? 'historico' : 'activos';
+              final jsonOtro =
+                  await _cargarRealConFiltro(otroFiltro);
+              if (jsonOtro['ok'] == true) {
+                rutasConjunto.addAll(parseAnunciosAdmin(jsonOtro)
                     .where((x) => x.id != a.id)
-                    .map((x) => x.imagenPath),
-                a.imagenPath!)) {
-          unawaited((widget.borrarImagenAnuncio ??
-              borrarImagenAnuncioReal)(a.imagenPath!));
+                    .map((x) => x.imagenPath));
+              } else {
+                conjuntoCompleto = false;
+              }
+            } catch (_) {
+              conjuntoCompleto = false;
+            }
+          }
+          if (conjuntoCompleto &&
+              !imagenAnuncioCompartida(rutasConjunto, a.imagenPath!)) {
+            unawaited((widget.borrarImagenAnuncio ??
+                borrarImagenAnuncioReal)(a.imagenPath!));
+          }
         }
         await _cargar();
       } else {
