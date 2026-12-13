@@ -551,6 +551,11 @@ class _LupaUniversalScreenState extends State<LupaUniversalScreen> {
       'Recientes borrados',
       accion: 'Deshacer',
       alAccion: () async {
+        // A10-25·o: el aviso puede sobrevivir a la
+        // pantalla (Deshacer tocado tras salir de la
+        // lupa): sin esta guarda, el setState caía sobre
+        // un State desmontado.
+        if (!mounted) return;
         setState(() => _recientes = anteriores);
         try {
           final prefs = await SharedPreferences.getInstance();
