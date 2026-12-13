@@ -1890,28 +1890,55 @@ class _ActividadScreenState extends State<ActividadScreen>
       // v1.2.1: buscador por nombre de cliente o texto del detalle
       if (q.isNotEmpty) {
         final id = _clienteIdDe(a);
-        final nombreNorm = id != null
+        // 1.50 (B4d-01): el corpus de búsqueda es el texto
+        // VISIBLE de la fila y solo ese — antes se buscaba
+        // en el detalle crudo (con montos/tasa que
+        // lineaDetalleActividad borra de la fila) y en el
+        // nombre centinela «Cliente N» que la fila no
+        // enseña: buscar «2000» o «Cliente 123» devolvía
+        // filas sin coincidencia visible.
+        final nombreReal = id != null ? nombreRealActividad(_nombres[id]) : null;
+        final nombreNorm = nombreReal != null
             ? nombreCache.putIfAbsent(
-                id,
-                () => sinTildes(_nombres[id] ?? '').toLowerCase())
+                id, () => sinTildes(nombreReal).toLowerCase())
             : '';
-        final detalle = sinTildes('${a['detalle'] ?? ''}').toLowerCase();
+        final accionTxt = '${a['accion'] ?? ''}';
+        final tituloVisible =
+            nombreReal ?? (a['_nombre_op'] as String?) ?? _tituloAccion(accionTxt);
+        final lineaVisible = sinTildes(
+                lineaDetalleActividad('${a['detalle'] ?? ''}', tituloVisible))
+            .toLowerCase();
+        final subtituloVisible =
+            sinTildes(_subtituloNuevo(a, tituloVisible)).toLowerCase();
         final actor = sinTildes('${a['actor'] ?? ''}').toLowerCase();
+        // El monto SÍ es visible (badge de la derecha): se
+        // busca en su forma pintada y en su cifra.
+        double cupM = 0, usdM = 0;
+        if (a['_en_cola'] == true) {
+          cupM = (a['_monto_cup'] as num?)?.toDouble() ?? 0;
+          usdM = (a['_monto_usd'] as num?)?.toDouble() ?? 0;
+        } else if (_esCobroServidor(accionTxt)) {
+          final m = _montosDe(a);
+          cupM = m.$1;
+          usdM = m.$2;
+        }
+        final montoCorpus = cupM > 0 || usdM > 0
+            ? '${fmtMonto(cupM)} ${fmtMonto(usdM)} '
+                '${cupM.toStringAsFixed(0)} ${usdM.toStringAsFixed(0)}'
+            : '';
         // F2F-03 (102-05): también el texto TRADUCIDO que la
         // fila enseña (título de la acción y categoría), no
         // solo el detalle crudo: buscar «entregas» u «otra»
         // encuentra lo que la pantalla nombra así.
-        final accionTxt = '${a['accion'] ?? ''}';
         final traducido = tradCache.putIfAbsent(
             accionTxt,
             () => sinTildes(
                     '${_tituloAccion(accionTxt)} '
                     '${_etiquetaFiltro(_categoriaDe(accionTxt))}')
                 .toLowerCase());
-        if (!nombreNorm.contains(q) &&
-            !detalle.contains(q) &&
-            !actor.contains(q) &&
-            !traducido.contains(q)) {
+        final corpus = [nombreNorm, lineaVisible, subtituloVisible, actor, traducido, montoCorpus]
+            .join(' ');
+        if (!corpus.contains(q)) {
           return false;
         }
       }
@@ -4141,19 +4168,21 @@ class _ActividadScreenState extends State<ActividadScreen>
                     // ellipsis, sin empujar el detalle.
                     ConstrainedBox(
                       constraints: const BoxConstraints(maxWidth: 150),
-                      child: Text(
+                      // 1.50 (B4d-01): el monto también se
+                      // resalta al buscar (antes era Text
+                      // plano: buscar la cifra encontraba la
+                      // fila pero nada se encendía en ella).
+                      child: _textoResaltado(
                         montoTxt,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        textAlign: TextAlign.end,
                         // ACT-IMPL-6: el importe es protagonista
                         // (cifraFila: tabular y negrita).
                         // ACT-IMPL-2: el fiado no va en verde de
                         // cobrado.
-                        style: AppTexto.cifraFila.copyWith(
+                        AppTexto.cifraFila.copyWith(
                             color: esFiadoItem
                                 ? AppColores.textoSecundario(context)
                                 : AppColores.exito),
+                        1,
                       ),
                     ),
                   // ACT-IMPL-6: fuera el check verde y el
