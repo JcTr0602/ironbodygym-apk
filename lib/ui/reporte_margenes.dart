@@ -250,6 +250,36 @@ class _ReporteMargenesScreenState
                 )
           : Column(
               children: [
+                // 1.50 A8e-29: si un «Recalcular» falló con
+                // datos previos en pantalla, el fallo se VE
+                // sobre el reporte viejo — antes el error solo
+                // se pintaba sin datos y el reporte anterior
+                // pasaba por el nuevo.
+                if (_errorCarga != null)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(AppEspacio.lg,
+                        AppEspacio.lg, AppEspacio.lg, 0),
+                    child: Tarjeta(
+                      color: AppColores.alerta.withValues(alpha: 0.12),
+                      child: Row(
+                        children: [
+                          Icon(Icons.warning_amber_rounded,
+                              size: 18,
+                              color: AppColores.alertaTexto(context)),
+                          const SizedBox(width: AppEspacio.sm),
+                          Expanded(
+                            child: Text(
+                              'No se pudo recalcular: se muestran '
+                              'los datos anteriores. $_errorCarga',
+                              style: AppTexto.secundario.copyWith(
+                                  color:
+                                      AppColores.alertaTexto(context)),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
                 // F2E-36: el KPI usa la Tarjeta de la casa,
                 // como sus pantallas hermanas.
                 Padding(
