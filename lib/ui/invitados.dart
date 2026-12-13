@@ -2576,6 +2576,24 @@ class _InvitadosScreenState extends State<InvitadosScreen> {
           },
         );
       }
+      // 1.50 A9c-24: con datos NO fiables (quedan páginas
+      // por bajar o los conteos del servidor nunca
+      // llegaron) el vacío NO es definitivo: se declara
+      // «Sin verificar» con reintento, sin tumbar la
+      // pantalla — antes se afirmaba «Todavía no hay
+      // invitados» sobre una carga incompleta.
+      if (_hayMasInvitados || _conteos == null) {
+        return EstadoVacio(
+          ilustracion: 'assets/vacio_recepcion.webp',
+          icono: Icons.cloud_off_rounded,
+          titulo: 'Sin verificar',
+          subtitulo: 'La lista de invitados aún no se pudo '
+              'confirmar completa en este teléfono: puede '
+              'haber invitados que todavía no bajaron.',
+          textoAccion: 'Reintentar',
+          onAccion: _cargar,
+        );
+      }
       return EstadoVacio(
         ilustracion: 'assets/vacio_recepcion.webp',
         icono: Icons.people_outline_rounded,
