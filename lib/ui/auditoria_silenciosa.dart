@@ -6,6 +6,7 @@ import 'package:sqflite/sqflite.dart';
 import '../auth.dart';
 import '../localdb.dart';
 import '../usuarios_apk.dart';
+import '../secuencia_recarga.dart';
 import '../sis_admin.dart';
 import '../negocio.dart';
 import '../tiempo.dart';
@@ -287,7 +288,11 @@ class _AuditoriaSilenciosaScreenState
     _cargar();
   }
 
+  // A10-25·n (1.50): token de secuencia de esta pantalla.
+  final TokenRecarga _tokenCarga = TokenRecarga();
+
   Future<void> _cargar() async {
+    final token = _tokenCarga.siguiente();
     setState(() {
       _cargando = true;
       _casos.clear();
@@ -317,6 +322,9 @@ class _AuditoriaSilenciosaScreenState
       estados.putIfAbsent('ediciones', () => EstadoDetector.fallo);
       estados.putIfAbsent('sync', () => EstadoDetector.fallo);
     }
+    // A10-25·n: una pasada obsoleta no aplica sus estados ni
+    // baja la bandera de la recarga vigente.
+    if (!_tokenCarga.esVigente(token)) return;
     _estados = estados;
     // FB-17: lo ya revisado no vuelve a salir (la marca es
     // por hecho fuente: un hecho nuevo sí reaparece).

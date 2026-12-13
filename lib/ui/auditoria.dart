@@ -28,6 +28,7 @@ import 'componentes.dart';
 import 'skeleton.dart';
 import 'widgets.dart';
 import '../app_log.dart';
+import '../secuencia_recarga.dart';
 
 /// v1.6.0 (pedido de Jc): filtro de la Auditoría. La pantalla ABRE
 /// en [otrosYAlertas]: lo de OTROS actores más las operaciones
@@ -485,7 +486,12 @@ class _AuditoriaScreenState extends State<AuditoriaScreen> {
   /// quedaba con «Sin operaciones» o datos viejos mudos).
   String? _falloCarga;
 
+  // A10-25·n (1.50): token de secuencia de esta pantalla —
+  // solo la última recarga pinta su desenlace.
+  final TokenRecarga _tokenCarga = TokenRecarga();
+
   Future<void> _cargar() async {
+    final token = _tokenCarga.siguiente();
     // (Yunque R2-X1) red de seguridad: la bandera baja
     // SIEMPRE (y el fallo queda en bitácora), también si una lectura local lanza a mitad
     // (spinner eterno: la clase de la ficha 2026-11-02).
@@ -505,7 +511,9 @@ class _AuditoriaScreenState extends State<AuditoriaScreen> {
       AppLog.error('ui', 'carga_fallo', d: '$e');
       fallo = e;
     } finally {
-      if (mounted) {
+      // A10-25·n: si una recarga más nueva ya arrancó, este
+      // desenlace NO se pinta (ni su éxito ni su fallo).
+      if (mounted && _tokenCarga.esVigente(token)) {
         setState(() {
           _cargando = false;
           _falloCarga = exito ? null : mensajeErrorAmable(fallo!);

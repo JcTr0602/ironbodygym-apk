@@ -15,6 +15,7 @@ import 'editar_incidencia.dart';
 import '../../auth.dart';
 import '../../app_log.dart';
 import '../../errores_sync.dart';
+import '../../secuencia_recarga.dart';
 
 /// Lista de incidencias con filtros, buscador y SLA visual.
 /// v1.3.0
@@ -57,12 +58,19 @@ class _ListaIncidenciasScreenState extends State<ListaIncidenciasScreen> {
     _cargar();
   }
 
+  // A10-25·n (1.50): token de secuencia de esta pantalla.
+  final TokenRecarga _tokenCarga = TokenRecarga();
+
   Future<void> _cargar() async {
+    final token = _tokenCarga.siguiente();
     // (Yunque R2-X1) red de seguridad: la bandera baja
     // SIEMPRE (y el fallo queda en bitácora), también si una consulta local lanza a mitad
     // (spinner eterno: la clase de la ficha 2026-11-02).
     try {
-      await _cargarDatos();
+      await _cargarDatos(token);
+      // A10-25·n: el desenlace de una pasada obsoleta no se
+      // pinta (ni limpia ni pone el error).
+      if (!_tokenCarga.esVigente(token)) return;
       if (mounted && _errorCarga != null) {
         setState(() => _errorCarga = null);
       }
@@ -72,17 +80,17 @@ class _ListaIncidenciasScreenState extends State<ListaIncidenciasScreen> {
       AppLog.error('ui', 'carga_fallo', d: '$e');
       // B-15: y además se VE, con Reintentar — no como lista
       // vacía.
-      if (mounted) {
+      if (mounted && _tokenCarga.esVigente(token)) {
         setState(() => _errorCarga = mensajeErrorAmable(e));
       }
     } finally {
-      if (mounted && _cargando) {
+      if (mounted && _cargando && _tokenCarga.esVigente(token)) {
         setState(() => _cargando = false);
       }
     }
   }
 
-  Future<void> _cargarDatos() async {
+  Future<void> _cargarDatos(int token) async {
     final db = LocalDb.instance;
     final d = await db.db;
 
@@ -147,7 +155,8 @@ class _ListaIncidenciasScreenState extends State<ListaIncidenciasScreen> {
           .compareTo(a['creada_en'] as String? ?? '');
     });
 
-    if (mounted) {
+    // A10-25·n: solo la última recarga vuelca su lista.
+    if (mounted && _tokenCarga.esVigente(token)) {
       setState(() {
         _tipos = tiposRows.map((m) => TipoIncidencia.fromMap(m)).toList();
         _tiposMapCache = null;
