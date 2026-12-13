@@ -2457,18 +2457,38 @@ class InvitadosService {
   static const _metaRegistroInfoPublica =
       'info_publica_registro_v1';
 
+  /// 1.50 A9a-17: el registro migra a clave POR ENTRADA
+  /// (`info_publica_registro_v2_<clave>` → valor): el blob
+  /// único v1 obligaba a leer-reescribir el mapa entero por
+  /// cada publicada y dos escrituras cercanas se pisaban.
+  /// La LECTURA es dual (por-clave manda; el legado v1
+  /// aporta lo que aún no migró) y la ESCRITURA nueva va
+  /// solo por clave.
+  static const _prefijoRegistroInfoPublicaV2 =
+      'info_publica_registro_v2_';
+
   Future<Map<String, String>> _registroInfoPublica() async {
+    final porClave = <String, String>{};
+    try {
+      final crudas = await LocalDb.instance
+          .metasCrudasConPrefijo(_prefijoRegistroInfoPublicaV2);
+      for (final e in crudas.entries) {
+        porClave[e.key.substring(_prefijoRegistroInfoPublicaV2.length)] =
+            e.value;
+      }
+    } catch (_) {}
     try {
       final raw = await LocalDb.instance
           .getMeta(_metaRegistroInfoPublica);
-      if (raw == null || raw.isEmpty) return {};
+      if (raw == null || raw.isEmpty) return porClave;
       final j = jsonDecode(raw);
-      if (j is! Map) return {};
+      if (j is! Map) return porClave;
       return {
         for (final e in j.entries) '${e.key}': '${e.value}',
+        ...porClave,
       };
     } catch (_) {
-      return {};
+      return porClave;
     }
   }
 
@@ -2477,9 +2497,9 @@ class InvitadosService {
     try {
       final reg = await _registroInfoPublica();
       if (reg[clave] == valor) return;
-      reg[clave] = valor;
+      // 1.50 A9a-17: escritura nueva SOLO por clave.
       await LocalDb.instance.setMeta(
-          _metaRegistroInfoPublica, jsonEncode(reg));
+          '$_prefijoRegistroInfoPublicaV2$clave', valor);
     } catch (_) {}
   }
 
