@@ -3164,11 +3164,35 @@ class _ActividadScreenState extends State<ActividadScreen>
 
   /// El campo de búsqueda (el de siempre, extraído para
   /// componer las cabeceras de ACT-IMPL-1/5/15).
+  /// 1.50 (B4d-03): hueco FIJO del aviso de alcance bajo el
+  /// buscador — la línea existe siempre (con su alto) para
+  /// que la cabecera no salte al empezar a buscar, y la
+  /// embebida la enseña igual que la completa.
+  Widget _avisoAlcanceBusqueda() {
+    return SizedBox(
+      key: const ValueKey('actividad-aviso-alcance'),
+      height: 18,
+      child: _busqueda.isNotEmpty
+          ? Text(
+              _feedRecortado
+                  ? 'en las últimas 500 acciones'
+                  : 'en toda la actividad cargada',
+              style: AppTexto.metadato.copyWith(
+                  color: AppColores.textoSecundario(context)),
+            )
+          : null,
+    );
+  }
+
   Widget _campoBusqueda() {
     return TextField(
       controller: _busquedaCtrl,
       decoration: InputDecoration(
-        hintText: 'Buscar por cliente, suplemento…',
+        // 1.50 (B4d-03): hint DINÁMICO — con el feed
+        // recortado, el propio campo dice su ámbito.
+        hintText: _feedRecortado
+            ? 'Buscar en las últimas 500 acciones…'
+            : 'Buscar por cliente, suplemento…',
         prefixIcon: const Icon(Icons.search_rounded),
         suffixIcon: _busqueda.isNotEmpty
             ? IconButton(
@@ -3636,6 +3660,16 @@ class _ActividadScreenState extends State<ActividadScreen>
               ),
             ),
           ),
+          // 1.50 (B4d-03): la embebida también enseña el
+          // aviso de alcance, en su hueco fijo.
+          Padding(
+            padding: const EdgeInsets.fromLTRB(
+                AppEspacio.lg, 0, AppEspacio.lg, 0),
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: _avisoAlcanceBusqueda(),
+            ),
+          ),
           if (chipsEmb.isNotEmpty)
             Padding(
               padding: const EdgeInsets.fromLTRB(
@@ -3672,19 +3706,9 @@ class _ActividadScreenState extends State<ActividadScreen>
                     _campoBusqueda(),
                     // M3 (recortada): con texto en el buscador,
                     // su ámbito se dice — con la verdad de
-                    // ESTA carga: si el feed no llegó al tope,
-                    // la búsqueda cubre todo lo cargado.
-                    if (_busqueda.isNotEmpty)
-                      Padding(
-                        padding: const EdgeInsets.only(top: 2),
-                        child: Text(
-                          _feedRecortado
-                              ? 'en las últimas 500 acciones'
-                              : 'en toda la actividad cargada',
-                          style: AppTexto.metadato.copyWith(
-                              color: AppColores.textoSecundario(context)),
-                        ),
-                      ),
+                    // ESTA carga. 1.50 (B4d-03): en hueco fijo
+                    // (la cabecera ya no salta al teclear).
+                    _avisoAlcanceBusqueda(),
                   ],
                 ),
               ),
