@@ -2193,35 +2193,10 @@ class _DashboardScreenState extends State<DashboardScreen> {
                   // encendida; cada segmento conserva su
                   // destino (el detalle del período).
                   _bandaIngresos(),
-                  // Gráfico con selector de período (v1.0.15: 7 o 30 días)
-                  Row(
-                    children: [
-                      const Expanded(
-                          child: EncabezadoSeccion(
-                              titulo: 'Ingresos por día')),
-                      SegmentedButton<String>(
-                        segments: const [
-                          ButtonSegment(
-                              value: '7', label: Text('7 días')),
-                          ButtonSegment(
-                              value: '30', label: Text('30 días')),
-                        ],
-                        selected: {_periodoGrafico},
-                        onSelectionChanged: (s) => setState(() {
-                          _periodoGrafico = s.first;
-                          // (M2-BC C2) la burbuja es del
-                          // período anterior: se cierra.
-                          _diaSel = null;
-                          _detalleSel = null;
-                        }),
-                        style: SegmentedButton.styleFrom(
-                          visualDensity: VisualDensity.compact,
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: AppEspacio.sm),
-                  _graficoDias(),
+                  // 1.50 (B1b-05): el gráfico de ingresos por día
+                  // ya no precede a lo accionable (Clientes y
+                  // Balance): baja tras _desgloses() como cierre
+                  // analítico del panel.
                   const EncabezadoSeccion(titulo: 'Clientes'),
                   Tarjeta(
                       child: Column(
@@ -2315,6 +2290,38 @@ class _DashboardScreenState extends State<DashboardScreen> {
                   _bandaBalance(),
                   const SizedBox(height: AppEspacio.md),
                   _desgloses(),
+                  const SizedBox(height: AppEspacio.lg),
+                  // 1.50 (B1b-05): cierre analítico — el gráfico
+                  // con su selector de período (v1.0.15: 7 o 30
+                  // días), tras el desglose.
+                  Row(
+                    children: [
+                      const Expanded(
+                          child: EncabezadoSeccion(
+                              titulo: 'Ingresos por día')),
+                      SegmentedButton<String>(
+                        segments: const [
+                          ButtonSegment(
+                              value: '7', label: Text('7 días')),
+                          ButtonSegment(
+                              value: '30', label: Text('30 días')),
+                        ],
+                        selected: {_periodoGrafico},
+                        onSelectionChanged: (s) => setState(() {
+                          _periodoGrafico = s.first;
+                          // (M2-BC C2) la burbuja es del
+                          // período anterior: se cierra.
+                          _diaSel = null;
+                          _detalleSel = null;
+                        }),
+                        style: SegmentedButton.styleFrom(
+                          visualDensity: VisualDensity.compact,
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: AppEspacio.sm),
+                  _graficoDias(),
                   const SizedBox(height: AppEspacio.lg),
                   // Fila Plus/Casa (propuesta punto 9, solo conteos).
                   // Sin Plus (sin red o sobre el tope) solo Casa.
