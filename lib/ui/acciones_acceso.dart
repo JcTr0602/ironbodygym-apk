@@ -104,15 +104,31 @@ Future<void> _conGuardaAcceso(
 final Map<BuildContext, BuildContext> _procesandoPorAnfitrion =
     <BuildContext, BuildContext>{};
 
+/// A10-19·i: cierres pedidos ANTES de que el builder del
+/// diálogo registrara su contexto (un cierre anterior al
+/// primer frame no encontraba la entrada y el diálogo
+/// «Procesando…» quedaba bloqueando la pantalla).
+final Set<BuildContext> _procesandoCierrePendiente =
+    <BuildContext>{};
+
 void _snackProcesando(BuildContext ctx) {
   if (!ctx.mounted || _procesandoPorAnfitrion.containsKey(ctx)) {
     return;
   }
+  _procesandoCierrePendiente.remove(ctx);
   unawaited(showDialog<void>(
     context: ctx,
     barrierDismissible: false,
     builder: (dctx) {
       _procesandoPorAnfitrion[ctx] = dctx;
+      // A10-19·i: si el cierre ya se pidió, el diálogo se
+      // retira en cuanto exista su primer frame.
+      if (_procesandoCierrePendiente.remove(ctx)) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          _procesandoPorAnfitrion.remove(ctx);
+          if (dctx.mounted) Navigator.of(dctx).pop();
+        });
+      }
       return PopScope(
         canPop: false,
         child: AlertDialog(
@@ -136,6 +152,11 @@ void _ocultarProcesando(BuildContext ctx) {
   final dctx = _procesandoPorAnfitrion.remove(ctx);
   if (dctx != null && dctx.mounted) {
     Navigator.of(dctx).pop();
+  } else if (dctx == null) {
+    // A10-19·i: aún no hay contexto de diálogo (el builder
+    // no corrió): el cierre queda pendiente y el builder
+    // lo aplica al registrarse.
+    _procesandoCierrePendiente.add(ctx);
   }
 }
 
@@ -317,10 +338,14 @@ Future<void> _accionSimpleAccesoInterna(
   final r = await _rpcAcceso(ctx, rpc,
       params: {'p_cliente_id': clienteId});
   if (!r.ok) return;
+  // A10-19·i: la señal se oculta SIEMPRE tras la RPC buena
+  // (aunque alTerminar lance o el anfitrión se desmonte).
+  try {
+    if (ctx.mounted) await alTerminar();
+  } finally {
+    _ocultarProcesando(ctx);
+  }
   if (!ctx.mounted) return;
-  await alTerminar();
-  if (!ctx.mounted) return;
-  _ocultarProcesando(ctx);
   _snackExito(ctx, mensajeOk);
 }
 
@@ -437,10 +462,13 @@ Future<void> _resetearPinAccesoInterna(
     _snackError(ctx, e);
     return;
   }
+  // A10-19·i: misma red que _accionSimpleAccesoInterna.
+  try {
+    if (ctx.mounted) await alTerminar();
+  } finally {
+    _ocultarProcesando(ctx);
+  }
   if (!ctx.mounted) return;
-  await alTerminar();
-  if (!ctx.mounted) return;
-  _ocultarProcesando(ctx);
   mostrarModalPin(
     ctx,
     pin,
