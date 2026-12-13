@@ -61,6 +61,19 @@ void main() {
     });
   });
 
+  group('A1-18·c · _tusOffset descarta la sesión muerta por '
+      '400/405', () {
+    test('400/405 devuelven -1 (no existe) antes del -2 genérico', () {
+      final c = cuerpo('Future<int> _tusOffset(String location) async {',
+          900);
+      final i400 = c.indexOf('r.statusCode == 400');
+      final iMenos2 = c.indexOf('return -2');
+      expect(i400, isNonNegative);
+      expect(i400, lessThan(iMenos2));
+      expect(c, contains('return -1;'));
+    });
+  });
+
   group('A1-17·d · Incidencias: _sincronizar con guarda y _cargar '
       'con single-flight y generación', () {
     final inc = File('lib/ui/incidencias_sync.dart').readAsStringSync();

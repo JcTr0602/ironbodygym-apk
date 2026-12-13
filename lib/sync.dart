@@ -14886,6 +14886,14 @@ class SyncEngine {
     try {
       final r = await _headAuth(Uri.parse(location));
       if (r.statusCode == 404 || r.statusCode == 410) return -1;
+      // 1.50 (A1-18·c): 400/405 son DETERMINISTAS — la
+      // sesión TUS está muerta (método no admitido o
+      // petición inválida para esa sesión): se devuelve
+      // -1 («no existe») para que el llamador la descarte
+      // y cree una nueva / caiga al fallback, en vez del
+      // -2 reintentable que la medía para siempre sin
+      // descartarla jamás.
+      if (r.statusCode == 400 || r.statusCode == 405) return -1;
       if (r.statusCode != 200) return -2;
       return int.tryParse(r.headers['upload-offset'] ?? '') ?? -2;
     } on SessionExpired {
