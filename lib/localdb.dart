@@ -4857,7 +4857,86 @@ class LocalDb {
       await d.update(tabla, {'sync_seq': syncSeq},
           where: 'id=?', whereArgs: [id]);
     }
+    // 1.50 (A2-18·A): el camino «sin cambio» también
+    // RECALCULA las columnas derivadas: con el JSON
+    // idéntico las derivadas serían idénticas por
+    // construcción, pero una fila YA desfasada (anomalía
+    // H-NULL-3 o un extractor que cambió) se quedaba
+    // desfasada para siempre porque el dato nunca cambia.
+    // Se cuentan y registran las filas reparadas.
+    await _recalcularDerivadasSiDesfasadas(d, tabla, id, nuevoJson);
     return true;
+  }
+
+  /// 1.50 (A2-18·A): filas cuyas columnas derivadas se
+  /// recalcularon en el camino «sin cambio» (contador de
+  /// observador: cuántas filas cambian de visibilidad).
+  static int derivadasRecalculadasSinCambio = 0;
+
+  /// Columnas derivadas de una tabla de espejo desde su
+  /// JSON: el mismo conjunto que pueblan los caminos de
+  /// escritura de upsertMirror/upsertMirrorTexto.
+  static Map<String, Object?>? columnasDerivadasEspejo(
+      String tabla, Map<String, dynamic> data, Object id) {
+    switch (tabla) {
+      case 'pagos':
+        return columnasPagos(data);
+      case 'servicio_ventas':
+        return columnasServicioVentas(data);
+      case 'ventas_suplementos':
+        return columnasVentasSuplementos(data);
+      case 'pagos_diarios':
+        return {'metodo': metodoPagoDiarioDe(data)};
+      case 'reservas':
+        return columnasMoneda(data);
+      case 'clientes':
+        return columnasClientes(data);
+      case 'suplementos':
+        return {'moneda': monedaDe(data)};
+      case 'gympedia_articulos':
+        return columnasGympedia({...data, 'id': data['id'] ?? id});
+      case 'guia_equipos':
+        return columnasGuiaEquipos({...data, 'equipoId': id});
+    }
+    return null;
+  }
+
+  static bool _valorColumnaIgual(Object? a, Object? b) {
+    if (a is num && b is num) return a.toDouble() == b.toDouble();
+    return a == b;
+  }
+
+  /// Recalcula las columnas derivadas de la fila si difieren
+  /// de las que su propio JSON manda. Nunca lanza: es una
+  /// reparación oportunista dentro de la guarda.
+  Future<void> _recalcularDerivadasSiDesfasadas(DatabaseExecutor d,
+      String tabla, Object id, String nuevoJson) async {
+    try {
+      final data = jsonDecode(nuevoJson);
+      if (data is! Map<String, dynamic>) return;
+      final cols = columnasDerivadasEspejo(tabla, data, id);
+      if (cols == null || cols.isEmpty) return;
+      final rows = await d.query(tabla,
+          columns: cols.keys.toList(), where: 'id=?', whereArgs: [id], limit: 1);
+      if (rows.isEmpty) return;
+      final actuales = rows.first;
+      final cambios = <String, Object?>{
+        for (final e in cols.entries)
+          if (!_valorColumnaIgual(actuales[e.key], e.value))
+            e.key: e.value,
+      };
+      if (cambios.isEmpty) return;
+      await d.update(tabla, cambios, where: 'id=?', whereArgs: [id]);
+      derivadasRecalculadasSinCambio++;
+      // Registro nominal (patrón de esta clase: localdb no
+      // importa app_log por ciclo) + el contador de arriba.
+      debugPrint('LocalDb A2-18·A: derivadas recalculadas en '
+          '$tabla/$id: ${cambios.keys.join(',')} '
+          '(total $derivadasRecalculadasSinCambio)');
+    } catch (_) {
+      // Tabla sin esas columnas (BD mínima de test) o JSON
+      // ilegible: la guarda ya resolvió; no se propaga.
+    }
   }
 
   Future<bool> upsertMirror(
