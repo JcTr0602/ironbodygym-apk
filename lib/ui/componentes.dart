@@ -6990,7 +6990,11 @@ class _DialogoIrAMesState extends State<_DialogoIrAMes> {
                     : () => setState(() => _ano--),
                 icon: const Icon(Icons.chevron_left_rounded),
               ),
-              Text('$_ano', style: AppTexto.titulo),
+              // 1.50 (B6b-10): el año es un rótulo DENTRO
+              // del diálogo, no su título — baja a
+              // subtitulo (el título «Ir a un mes» ya va
+              // en titulo vía DialogoApp).
+              Text('$_ano', style: AppTexto.subtitulo),
               IconButton(
                 tooltip: 'Año siguiente',
                 onPressed: _ano >= anoMax
@@ -7006,6 +7010,12 @@ class _DialogoIrAMesState extends State<_DialogoIrAMes> {
             children: [
               for (var m = 1; m <= 12; m++)
                 ChoiceChip(
+                  // 1.50 (B6b-10): área táctil acolchada
+                  // (padded, 48 dp) como en la hoja de
+                  // monto hermana (F2S-06) — un SizedBox
+                  // dentro del chip no la garantiza.
+                  materialTapTargetSize:
+                      MaterialTapTargetSize.padded,
                   label: Text(_meses[m - 1]),
                   // 1.50 (B5b-14): los chips de meses
                   // declaran sus colores (antes salían con
