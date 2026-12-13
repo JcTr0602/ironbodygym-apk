@@ -254,6 +254,33 @@ class DatosAnuncio {
     this.enviarPush = false,
   });
 
+  /// 1.50 (A10-16·l): copia con otro imagenPath — la
+  /// instantánea inmutable del guardado se completa con
+  /// la ruta de la foto recién subida sin re-leer el
+  /// formulario.
+  DatosAnuncio conImagenPath(String? path) => DatosAnuncio(
+        id: id,
+        titulo: titulo,
+        cuerpoMd: cuerpoMd,
+        audiencia: audiencia,
+        clienteIds: List<int>.of(clienteIds),
+        descartable: descartable,
+        desdeHabana: desdeHabana,
+        hastaHabana: hastaHabana,
+        activo: activo,
+        audienciaVersionModo: audienciaVersionModo,
+        audienciaVersion: audienciaVersion,
+        fijado: fijado,
+        categoria: categoria,
+        ctaTipo: ctaTipo,
+        ctaTexto: ctaTexto,
+        ctaDestino: ctaDestino,
+        ctaMensaje: ctaMensaje,
+        imagenPath: path,
+        republicar: republicar,
+        enviarPush: enviarPush,
+      );
+
   /// ¿Usa alguna opción que exige el SQL nuevo? Decide
   /// si _guardarReal adjunta los parámetros extendidos.
   bool get usaCamposNuevos =>

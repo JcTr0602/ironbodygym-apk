@@ -1876,17 +1876,32 @@ class _DialogoEditorAnuncioState extends State<_DialogoEditorAnuncio> {
       _guardando = true;
       _error = null;
     });
+    // 1.50 (A10-16·l): SNAPSHOT INMUTABLE al pulsar
+    // guardar. Desde aquí, el guardado trabaja SOLO con
+    // esta instantánea (y con la foto pendiente capturada
+    // en variables locales): lo que el usuario edite en
+    // el formulario durante la subida de la imagen o la
+    // llamada NO entra en este guardado. La cancelación
+    // explícita antes del commit (volver/cancelar con
+    // _guardando aún en false) aborta sin tocar nada; una
+    // vez empezado el commit, el PopScope bloquea la
+    // salida y se completa UNA sola vez, avisando del
+    // resultado (éxito = pop true; fallo = error visible).
+    var snapshot = _datosDelFormulario();
+    final imagenPendienteSnapshot = _imagenPendiente;
+    final imagenPendienteExtSnapshot = _imagenPendienteExt;
     try {
       // ANUNCIOS J-07: la foto pendiente se sube ANTES de
       // guardar; si la subida no es posible (bucket aún
       // no creado — «espera contrato SQL» — o sin red),
       // se dice y NO se guarda el anuncio sin su foto en
       // silencio.
-      if (_imagenPendiente != null) {
+      if (imagenPendienteSnapshot != null) {
         final subir = widget.subirImagen;
         final path = subir == null
             ? null
-            : await subir(_imagenPendiente!, _imagenPendienteExt);
+            : await subir(
+                imagenPendienteSnapshot, imagenPendienteExtSnapshot);
         if (!mounted) return;
         if (path == null) {
           setState(() {
@@ -1900,8 +1915,9 @@ class _DialogoEditorAnuncioState extends State<_DialogoEditorAnuncio> {
         }
         _imagenPath = path;
         _imagenPendiente = null;
+        snapshot = snapshot.conImagenPath(path);
       }
-      final res = await widget.guardar(_datosDelFormulario());
+      final res = await widget.guardar(snapshot);
       if (!mounted) return;
       if (res['ok'] == true) {
         Navigator.pop(context, true);
