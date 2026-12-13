@@ -2160,7 +2160,10 @@ class ErrorInline extends StatelessWidget {
         Expanded(
           child: Text(
             mensaje,
-            style: AppTexto.metadato.copyWith(
+            // 1.50 (B6b-02): un error que decide un
+            // guardado no va en letra de nota al pie
+            // (metadato, 12): sube a secundario (13).
+            style: AppTexto.secundario.copyWith(
                 color: AppColores.errorTexto(context),
                 fontWeight: FontWeight.w600),
           ),
@@ -3694,7 +3697,9 @@ class _AvisoCarnet extends StatelessWidget {
               // 1.36 H-C1 (136-414): el texto de alerta se
               // resuelve por tema (alertaTexto), no con el
               // tono oscuro fijo en ambos.
-              style: AppTexto.metadato.copyWith(
+              // 1.50 (B6b-02): el aviso de carnet decide
+              // un guardado: sube de metadato a secundario.
+              style: AppTexto.secundario.copyWith(
                   color: AppColores.alertaTexto(context)),
             ),
           ),
