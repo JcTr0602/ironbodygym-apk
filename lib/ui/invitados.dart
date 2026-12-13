@@ -574,10 +574,15 @@ class _InvitadosScreenState extends State<InvitadosScreen> {
       // _actualizarConteoReportes); la insignia aparece sola.
       if (!mounted || gen != _cargaGen) return;
       // G1: la caché guarda SOLO el par {resumen, lista «Todos»}.
+      // 1.50 (A9c-15): el filtro de ESTA carga se congela antes
+      // del await y la generación se re-chequea tras él: una
+      // carga vieja no pinta su éxito sobre el filtro nuevo.
+      final filtroDeEstaCarga = _filtro;
       if (_filtro == 'todos') {
         await _svc.guardarCacheInvitados(
             resumen: conteos, listaTodos: lista);
       }
+      if (!mounted || gen != _cargaGen) return;
       _ultimaPaginaCompleta = lista.length >= 50;
       setState(() {
         _lista = lista;
@@ -592,7 +597,7 @@ class _InvitadosScreenState extends State<InvitadosScreen> {
         _fechasEliminados = fechas;
         _cargando = false;
         _actualizando = false;
-        _filtroPintado = _filtro;
+        _filtroPintado = filtroDeEstaCarga;
       });
       _cargarVisitasLista(lista);
       // 1.36 H-B3 (136-711): filas omitidas por sucias ya no
