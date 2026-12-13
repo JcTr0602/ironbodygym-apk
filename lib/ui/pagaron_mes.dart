@@ -293,28 +293,54 @@ class _PagaronMesScreenState extends State<PagaronMesScreen> {
           // base de nómina que esta lista forma (antes la
           // cifra vivía solo en el título y la base de
           // 150 CUP por cliente no se decía en la pantalla).
+          // 1.50 (B4b-03): el hueco del buscador se reserva
+          // TAMBIÉN cargando (antes la lista saltaba al
+          // aparecer el campo): mientras carga, su silueta
+          // de 52 dp ocupa el sitio; el campo real nace con
+          // radio 20 y 52 dp, la forma de la casa.
+          if (_cargando)
+            const Padding(
+              padding: EdgeInsets.fromLTRB(
+                  AppEspacio.lg, AppEspacio.md, AppEspacio.lg, 0),
+              child: SizedBox(
+                key: ValueKey('pagaron-buscador-hueco'),
+                height: 52,
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    borderRadius:
+                        BorderRadius.all(Radius.circular(20)),
+                    color: Colors.transparent,
+                  ),
+                ),
+              ),
+            ),
           if (!_cargando && _filas.isNotEmpty) ...[
             Padding(
               padding: const EdgeInsets.fromLTRB(
                   AppEspacio.lg, AppEspacio.md, AppEspacio.lg, 0),
-              child: TextField(
-                controller: _qCtrl,
-                onChanged: (v) => setState(() => _q = v),
-                decoration: InputDecoration(
-                  hintText: 'Buscar cliente…',
-                  prefixIcon: const Icon(Icons.search_rounded),
-                  suffixIcon: _q.isEmpty
-                      ? null
-                      : IconButton(
-                          icon: const Icon(Icons.close_rounded),
-                          tooltip: 'Limpiar búsqueda',
-                          onPressed: () {
-                            _qCtrl.clear();
-                            setState(() => _q = '');
-                          },
-                        ),
-                  border: const OutlineInputBorder(),
-                  isDense: true,
+              child: SizedBox(
+                height: 52,
+                child: TextField(
+                  controller: _qCtrl,
+                  onChanged: (v) => setState(() => _q = v),
+                  decoration: InputDecoration(
+                    hintText: 'Buscar cliente…',
+                    prefixIcon: const Icon(Icons.search_rounded),
+                    suffixIcon: _q.isEmpty
+                        ? null
+                        : IconButton(
+                            icon: const Icon(Icons.close_rounded),
+                            tooltip: 'Limpiar búsqueda',
+                            onPressed: () {
+                              _qCtrl.clear();
+                              setState(() => _q = '');
+                            },
+                          ),
+                    border: const OutlineInputBorder(
+                        borderRadius:
+                            BorderRadius.all(Radius.circular(20))),
+                    isDense: true,
+                  ),
                 ),
               ),
             ),
