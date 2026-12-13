@@ -52,7 +52,7 @@ void main() {
         grupoMesEnCursoFicha(grupos, DateTime(2026, 10, 1)), isNull);
   });
 
-  testWidgets('héroe del mes y fiados abriendo con subtotal',
+  testWidgets('sin héroe duplicado y fiados abriendo con subtotal',
       (tester) async {
     final ahora = ahoraHabana();
     final mesActual =
@@ -84,12 +84,12 @@ void main() {
     );
     await tester.pump();
 
-    // El héroe del mes en curso, con su cifra.
-    expect(
-        find.text(
-            'Cobrado en ${_meses[ahora.month]} ${ahora.year}'),
-        findsOneWidget);
-    expect(find.text('2.500 CUP'), findsWidgets);
+    // 1.50 (B2b-03): el héroe «Cobrado en [mes]» murió —
+    // duplicaba la cabecera del grupo del mes en curso.
+    expect(find.textContaining('Cobrado en'), findsNothing);
+    // La cifra vive en la cabecera del grupo del mes
+    // («1 pago · 2.500 CUP»), no en un héroe aparte.
+    expect(find.textContaining('2.500 CUP'), findsWidgets);
 
     // 1.50 (B2a-07): la línea de fiados ABRE el historial:
     // va ANTES de la cabecera del mes en curso.

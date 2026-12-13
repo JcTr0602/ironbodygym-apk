@@ -1168,10 +1168,6 @@ class _TarjetaHistorialFichaState extends State<TarjetaHistorialFicha> {
       _mesesAbiertos = {grupos.first.clave};
     }
     final visibles = fiados;
-    // F3B-04 (1.48): el héroe del mes en curso. Con
-    // búsqueda activa no hay héroe (la lista va en plano).
-    final grupoMes =
-        buscando ? null : grupoMesEnCursoFicha(grupos, ahoraHabana());
     Widget chipFiltro(String valor, String texto) {
       final activo = filtro == valor;
       return ChoiceChip(
@@ -1206,53 +1202,11 @@ class _TarjetaHistorialFichaState extends State<TarjetaHistorialFicha> {
               ),
             ],
           ),
-          // F3B-04 (1.48): el mes manda — la tarjeta abre
-          // con «Cobrado en [mes]» como héroe sobre grafito
-          // (la cifra exacta de la casa; la capa compacta
-          // «20,1 mil» llega con el MoneyHero de F3B-01,
-          // diferida en E-F3B-TRANS). Sin cobros este mes
-          // no hay héroe: nada de tarjetas en cero.
-          if (grupoMes != null && grupoMes.sumaPagos > 0) ...[
-            const SizedBox(height: AppEspacio.sm),
-            Container(
-              width: double.infinity,
-              padding: const EdgeInsets.all(AppEspacio.md),
-              decoration: BoxDecoration(
-                color: AppColores.grafitoTactico,
-                borderRadius: BorderRadius.circular(AppRadio.md),
-              ),
-              child: Column(
-                children: [
-                  Text(
-                    'Cobrado en ${grupoMes.titulo}',
-                    textAlign: TextAlign.center,
-                    style: AppTexto.secundario.copyWith(
-                        color: AppColores.textoSobreOscuroSuave),
-                  ),
-                  const SizedBox(height: 2),
-                  Text(
-                    '${fmtMonto(grupoMes.sumaPagos)} CUP',
-                    textAlign: TextAlign.center,
-                    style: AppTexto.metrica.copyWith(
-                        color: AppColores.textoSobreOscuro),
-                  ),
-                  Text(
-                    textoResumenMesFicha(
-                      nPagos: grupoMes.nPagos,
-                      sumaPagos: grupoMes.sumaPagos,
-                      nVentas: grupoMes.nVentas,
-                      sumaVentasCup: grupoMes.sumaVentasCup,
-                      sumaVentasUsd: grupoMes.sumaVentasUsd,
-                      nMovimientos: grupoMes.entradas.length,
-                    ),
-                    textAlign: TextAlign.center,
-                    style: AppTexto.metadato.copyWith(
-                        color: AppColores.textoSobreOscuroSuave),
-                  ),
-                ],
-              ),
-            ),
-          ],
+          // 1.50 (B2b-03): el héroe grafito «Cobrado en
+          // [mes]» de F3B-04 MUERE: repetía la cifra que la
+          // cabecera del grupo del mes en curso ya dice con
+          // textoResumenMesFicha. La cifra vive UNA sola vez,
+          // en la cabecera del mes.
           // 1.41 (G41-FICHA): los agregados de por vida,
           // discretos bajo el título y con el alcance
           // declarado en la propia línea (la antigua
