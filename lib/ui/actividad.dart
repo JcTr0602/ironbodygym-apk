@@ -4271,10 +4271,15 @@ class _ActividadScreenState extends State<ActividadScreen>
     // por fila (antes: dos llamadas por fila y dos más al
     // abrir el detalle).
     final lineaDet = lineaDetalleActividad('${a['detalle'] ?? ''}', titulo);
+    // 1.50 (B4d-09, MATIZADA): la fila vive en una Tarjeta
+    // (superficie de la casa) — antes era un InkWell suelto
+    // sobre el fondo, sin superficie.
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-      child: InkWell(
-        borderRadius: BorderRadius.circular(AppRadio.md),
+      child: Tarjeta(
+        padding: EdgeInsets.zero,
+        child: InkWell(
+        borderRadius: BorderRadius.circular(20),
         onTap: () => _abrirDetalle(a),
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 10),
@@ -4369,6 +4374,7 @@ class _ActividadScreenState extends State<ActividadScreen>
             ],
           ),
         ),
+      ),
       ),
     );
   }
@@ -4590,10 +4596,12 @@ class _EncabezadoFechaSticky extends SliverPersistentHeaderDelegate {
       // a las filas sin decir dónde empezaba.
       decoration: BoxDecoration(
         color: Theme.of(context).scaffoldBackgroundColor,
+        // 1.50 (B4d-09): sin sombra al solapar — la
+        // separación la hace el borde inferior, como en el
+        // resto de cabeceras de la casa.
         border: overlapsContent
             ? Border(bottom: BorderSide(color: AppColores.borde(context)))
             : null,
-        boxShadow: overlapsContent ? AppElevacion.sombra(context, 1) : null,
       ),
       padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
       alignment: Alignment.centerLeft,
