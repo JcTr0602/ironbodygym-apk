@@ -179,6 +179,20 @@ List<Map<String, dynamic>> descartesDineroDesdeMeta(String? raw) {
 String descartesDineroAMeta(List<Map<String, dynamic>> lista) =>
     jsonEncode(lista);
 
+/// A10-19·e (pura): ¿el crudo del registro de descartes es
+/// ILEGIBLE (hay contenido pero no decodifica a una lista)?
+/// Distinto de vacío/ausente: lo ilegible es EVIDENCIA de
+/// dinero descartado que no se puede perder — antes de
+/// sobrescribir el meta se guarda una copia del crudo.
+bool esDescartesDineroIlegible(String? raw) {
+  if (raw == null || raw.isEmpty) return false;
+  try {
+    return jsonDecode(raw) is! List;
+  } catch (_) {
+    return true;
+  }
+}
+
 /// 1.39 (G15-04, pura): ¿la carga de la Cola quedó «sin
 /// verificar»? Basta UNA subconsulta de lectura fallida
 /// (o el fallo del filtro de protegidos) para que los
@@ -3215,8 +3229,23 @@ class _ColaScreenState extends State<ColaScreen> {
               if (crudo is num) importeDescarte = crudo;
             }
           } catch (_) {}
-          final lista = descartesDineroDesdeMeta(
-              await LocalDb.instance.getMeta('descartes_dinero_cola'));
+          final crudoDescartes =
+              await LocalDb.instance.getMeta('descartes_dinero_cola');
+          // A10-19·e: si el crudo es ilegible, su copia se
+          // preserva ANTES de que esta cancelación lo
+          // sobrescriba con el JSON nuevo (la evidencia del
+          // descarte anterior no se pierde).
+          if (esDescartesDineroIlegible(crudoDescartes)) {
+            final previa = await LocalDb.instance
+                .getMeta('descartes_dinero_cola_corrupto');
+            if (previa == null || previa.isEmpty) {
+              await LocalDb.instance.setMeta(
+                  'descartes_dinero_cola_corrupto', crudoDescartes!);
+            }
+            AppLog.error('sync', 'descarte_dinero_crudo_ilegible',
+                d: 'copia preservada en meta');
+          }
+          final lista = descartesDineroDesdeMeta(crudoDescartes);
           lista.add({
             'uuid': uuid,
             'tipo': tipo,
