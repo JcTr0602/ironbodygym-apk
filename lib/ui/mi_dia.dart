@@ -1005,6 +1005,11 @@ class _MiDiaScreenState extends State<MiDiaScreen>
     color: AppColores.naranja,
     padding: const EdgeInsets.all(AppEspacio.lg),
     child: Column(
+      // 1.50 (B1b-10): el héroe se alinea a la IZQUIERDA (antes
+      // la Column centraba todo y el microtexto blanco al 85 %
+      // flotaba en el centro). El color naranja NO se toca:
+      // es la superficie de Mi Día, distinta al Panel (B1b-04).
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text('Cobrado hoy',
             style: AppTexto.secundario.copyWith(
@@ -1032,17 +1037,6 @@ class _MiDiaScreenState extends State<MiDiaScreen>
             style: AppTexto.minuscula.copyWith(
                 color: Colors.white.withValues(
                     alpha: 0.85))),
-        // F2G-21 (126-04): si el total canónico y
-        // la lista visible no coinciden (cobros
-        // en cola aún sin reflejar), la diferencia
-        // se NOMBRA en el héroe, no se esconde.
-        if ((_totalHoy - sumaLista).abs() > 0.009)
-          Text(
-              'Incluye ${fmtMonto(_totalHoy - sumaLista)} CUP '
-              'de cobros aún sin reflejar en la lista de abajo.',
-              style: AppTexto.minuscula.copyWith(
-                  color: Colors.white,
-                  fontWeight: FontWeight.w700)),
         // 1.25 T31: el hoy cuenta TODOS los
         // cobros (no solo los diarios): se
         // dice aquí, espejo de la etiqueta del
@@ -1053,21 +1047,49 @@ class _MiDiaScreenState extends State<MiDiaScreen>
             style: AppTexto.minuscula.copyWith(
                 color: Colors.white.withValues(
                     alpha: 0.85))),
-        // Yunque B (YB-TRA-08): desglose
-        // incompleto, avisado en la misma
-        // tarjeta que presenta las cifras.
-        if (_sumaIncompleta > 0)
-          Text(
-              '⚠ $_sumaIncompleta operación(es) '
-              'no se pudieron sumar: el desglose '
-              'puede estar incompleto',
-              style: AppTexto.minuscula.copyWith(
-                  color: Colors.white)),
+        // 1.50 (B1b-10): el descuadre (F2G-21) y la suma
+        // incompleta (YB-TRA-08) salen del héroe a su tarjeta
+        // de aviso propia (_seccionAvisoHeroeHoy): el héroe
+        // presenta cifras; los avisos van en su sitio.
       ],
     ),
   ),
   const SizedBox(height: 16),
   ];
+
+  /// 1.50 (B1b-10): tarjeta de aviso propia, tras el héroe,
+  /// con el descuadre total/lista y la suma incompleta.
+  List<Widget> _seccionAvisoHeroeHoy(double sumaLista) => [
+        if ((_totalHoy - sumaLista).abs() > 0.009 ||
+            _sumaIncompleta > 0)
+          Padding(
+            padding: const EdgeInsets.only(bottom: AppEspacio.md),
+            child: Tarjeta(
+              color: AppColores.alerta,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  // F2G-21 (126-04): la diferencia se NOMBRA.
+                  if ((_totalHoy - sumaLista).abs() > 0.009)
+                    Text(
+                        'Incluye ${fmtMonto(_totalHoy - sumaLista)} CUP '
+                        'de cobros aún sin reflejar en la lista de abajo.',
+                        style: AppTexto.secundario.copyWith(
+                            color: Colors.white,
+                            fontWeight: FontWeight.w700)),
+                  // Yunque B (YB-TRA-08): desglose incompleto.
+                  if (_sumaIncompleta > 0)
+                    Text(
+                        '⚠ $_sumaIncompleta operación(es) '
+                        'no se pudieron sumar: el desglose '
+                        'puede estar incompleto',
+                        style: AppTexto.secundario
+                            .copyWith(color: Colors.white)),
+                ],
+              ),
+            ),
+          ),
+      ];
 
   List<Widget> _seccionAvisoTurnosHoy() =>
       [
@@ -1278,6 +1300,7 @@ class _MiDiaScreenState extends State<MiDiaScreen>
       padding: const EdgeInsets.all(AppEspacio.lg),
       children: [
       ..._seccionHeroeHoy(sumaLista),
+      ..._seccionAvisoHeroeHoy(sumaLista),
       ..._seccionAvisoTurnosHoy(),
       ..._seccionPorCobrarHoy(),
       ..._seccionTurnosHoy(),
