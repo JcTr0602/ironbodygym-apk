@@ -287,6 +287,14 @@ class _AdminScreenState extends State<AdminScreen> {
   // (consulta local al espejo, en el pase principal).
   final _swrReportes = BandejaSwr<ReportePlus>();
   int _reportesPlusGen = 0;
+  // A10-14·f (SOL): generación de las cargas PRINCIPALES
+  // del Panel (_cargarReal, _cargarContadores y
+  // _cargarConfiguracion) — los pases secundarios ya
+  // llevaban la suya y las principales no: dos cargas
+  // solapadas aplicaban su setState en orden de LLEGADA y
+  // la vieja pisaba el estado más nuevo. La última en
+  // ARRANCAR es la única que aplica.
+  int _genCargasPanel = 0;
   int _cuentasCasa = 0;
   final PlusReportesService _plusSvc = PlusReportesService();
 
@@ -448,6 +456,7 @@ class _AdminScreenState extends State<AdminScreen> {
   }
 
   Future<void> _cargarReal() async {
+    final gen = ++_genCargasPanel;
     final ing = await _seguro(ingresosMes, _ingresos);
     // 1.23 (Delta Argón 4ª#3): derivaciones en memoria en vez
     // de re-escanear espejos enteros por cifra:
@@ -647,7 +656,10 @@ class _AdminScreenState extends State<AdminScreen> {
     // los datos locales ya estaban listos. Se pinta primero y la
     // fila se rellena cuando la RPC resuelve (_cargarSolicitudes
     // Invitados); si la RPC falla, la fila no aparece, como antes.
-    if (mounted) {
+    // A10-14·f: una carga principal más nueva ya arrancó —
+    // esta foto es vieja y no se aplica ni dispara pases.
+    if (!mounted || gen != _genCargasPanel) return;
+    {
       setState(() {
         _ingresos = ing;
         _pend = pend;
@@ -800,6 +812,7 @@ class _AdminScreenState extends State<AdminScreen> {
   /// muta alimenta un agregado omitido.
   Future<void> _cargarContadores() async {
     if (!AuthService().isOwner) return;
+    final gen = ++_genCargasPanel;
     // 1.28 (M5-A5/R3M5-H01): misma pauta aislada que
     // _cargar: cada contador cae solo, no en cadena.
     final pend = await _seguro(pendientePorEntrenador, _pend);
@@ -854,7 +867,9 @@ class _AdminScreenState extends State<AdminScreen> {
             fotoRS.solicitadas.isNotEmpty);
     final casa = await _seguro(
         LocalDb.instance.conteoCuentasCasa, _cuentasCasa);
-    if (!mounted) return;
+    // A10-14·f: descartada si una carga principal más
+    // nueva ya arrancó.
+    if (!mounted || gen != _genCargasPanel) return;
     setState(() {
       _pend = pend;
       _syncDet = det;
@@ -1379,6 +1394,7 @@ class _AdminScreenState extends State<AdminScreen> {
   /// ~19 lecturas de la carga completa era puro coste.
   Future<void> _cargarConfiguracion() async {
     if (!AuthService().isOwner) return;
+    final gen = ++_genCargasPanel;
     final aj = await LocalDb.instance.getAjustes();
     // 1.39 G8-06 (consolidado nº51): la LISTA de claves sin
     // fijar se recalcula aquí también — antes solo el
@@ -1388,7 +1404,9 @@ class _AdminScreenState extends State<AdminScreen> {
     final clavesSinFijar = clavesPrecioSinFijar(aj);
     final tipos = await getTiposPago(soloActivos: false);
     final pagoEnt = await PerfilService.instance.getPagoEntrenador();
-    if (!mounted) return;
+    // A10-14·f: descartada si una carga principal más
+    // nueva ya arrancó.
+    if (!mounted || gen != _genCargasPanel) return;
     setState(() {
       _aplicarConfig(aj, tipos, pagoEnt);
       _clavesSinFijar = clavesSinFijar;
