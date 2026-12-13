@@ -4782,28 +4782,44 @@ class _FichaScreenState extends State<FichaScreen> {
                                 sinAcceso: false,
                               ) ==
                               'conciliar')
-                            Row(
+                            // 1.50 (B2a-03): con transferencia
+                            // por conciliar Y vencido, «Renovar»
+                            // se perdía (solo existía en la otra
+                            // rama). Ahora: «Cobrar» SOLO en la
+                            // primera fila y una SEGUNDA fila con
+                            // Conciliar (+Renovar si vencido),
+                            // ambos secundarios.
+                            Column(
+                              mainAxisSize: MainAxisSize.min,
                               children: [
-                                Expanded(
-                                  child: BotonPrimario(
-                                      texto: 'Cobrar',
-                                      icono: Icons.payments_rounded,
-                                      onPressed: _pagar),
-                                ),
-                                const SizedBox(width: AppEspacio.sm),
-                                IntrinsicWidth(
-                                  child: ConstrainedBox(
-                                    constraints:
-                                        const BoxConstraints(
-                                            minWidth: 136),
-                                    child: BotonSecundario(
-                                        texto: 'Conciliar',
-                                        icono:
-                                            Icons.fact_check_rounded,
-                                        onPressed: () =>
-                                            _conciliarDesdeHistorial(
-                                                _ultimaTransferenciaPorConciliar!)),
-                                  ),
+                                BotonPrimario(
+                                    texto: 'Cobrar',
+                                    icono: Icons.payments_rounded,
+                                    onPressed: _pagar),
+                                const SizedBox(height: AppEspacio.sm),
+                                Row(
+                                  children: [
+                                    Expanded(
+                                      child: BotonSecundario(
+                                          texto: 'Conciliar',
+                                          icono:
+                                              Icons.fact_check_rounded,
+                                          onPressed: () =>
+                                              _conciliarDesdeHistorial(
+                                                  _ultimaTransferenciaPorConciliar!)),
+                                    ),
+                                    if (vencido) ...[
+                                      const SizedBox(
+                                          width: AppEspacio.sm),
+                                      Expanded(
+                                        child: BotonSecundario(
+                                            texto: 'Renovar',
+                                            icono:
+                                                Icons.refresh_rounded,
+                                            onPressed: _renovar),
+                                      ),
+                                    ],
+                                  ],
                                 ),
                               ],
                             )
