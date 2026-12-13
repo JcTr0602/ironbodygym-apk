@@ -3523,9 +3523,27 @@ class _ColaScreenState extends State<ColaScreen> {
                 // es del dueño; la tarjeta ni se pinta para
                 // los demás, y el botón se protege igual.
                 if (!_esDueno) return;
+                // 1.50 (A10-18·e): la tarjeta se vacía SOLO
+                // tras escritura con éxito. Antes el catch
+                // era vacío y el setState vaciaba la lista
+                // igual: la constancia del descarte de
+                // dinero desaparecía de pantalla aunque en
+                // disco seguía (y al recargar reaparecía).
+                // Con fallo: error visible y la tarjeta se
+                // queda — el mismo botón es el reintento.
                 try {
                   await LocalDb.instance.setMeta('descartes_dinero_cola', '[]');
-                } catch (_) {}
+                } catch (e) {
+                  AppLog.error('cola', 'descartes_reconocer_fallo',
+                      d: '$e');
+                  if (mounted) {
+                    mostrarSnack(context,
+                        'No se pudo marcar como entendido. '
+                        'Inténtalo de nuevo.',
+                        significado: SignificadoChip.error);
+                  }
+                  return;
+                }
                 if (mounted) {
                   setState(() => _descartesDinero = []);
                 }
