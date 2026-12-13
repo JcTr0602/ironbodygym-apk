@@ -298,6 +298,39 @@ class ActualizadorControlador {
   /// refresco devuelve el estado TAL CUAL está
   /// persistido — reconciliar recortaría el parcial
   /// bajo los pies de la pasada viva.
+  /// 1.50 (A4A-04): marcador MÍNIMO e independiente del
+  /// evento `ofrecida` de telemetría, por release. El
+  /// estado deOferta NO se persiste (la oferta no crea
+  /// estado de descarga por adelantado), así que sin
+  /// marcador cada sondeo sin estado registraba el
+  /// evento otra vez. Se limpia al instalar, revocar o
+  /// descartar la release.
+  static String _claveOfrecidaTelemetria(String releaseId) =>
+      'telemetria_ofrecida_$releaseId';
+
+  Future<bool> _ofrecidaYaRegistrada(String releaseId) async {
+    try {
+      final p = await SharedPreferences.getInstance();
+      return p.getBool(_claveOfrecidaTelemetria(releaseId)) ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<void> _marcarOfrecidaRegistrada(String releaseId) async {
+    try {
+      final p = await SharedPreferences.getInstance();
+      await p.setBool(_claveOfrecidaTelemetria(releaseId), true);
+    } catch (_) {}
+  }
+
+  Future<void> _limpiarOfrecidaRegistrada(String releaseId) async {
+    try {
+      final p = await SharedPreferences.getInstance();
+      await p.remove(_claveOfrecidaTelemetria(releaseId));
+    } catch (_) {}
+  }
+
   Future<EstadoDescarga?> refrescar() async {
     final oferta = await fuente.ofertaVigente();
     if (oferta == null) {
@@ -336,12 +369,14 @@ class ActualizadorControlador {
       }
       // N-07: lo instalado ya alcanza la oferta — no se
       // conserva NINGUNA carpeta en disco.
+      await _limpiarOfrecidaRegistrada(oferta.releaseId);
       final raiz = await _raiz();
       await ActualizacionesRaiz.descartarTodas(raiz);
       return null;
     }
     if (oferta.estadoRelease == EstadoReleaseRemoto.revocada ||
         oferta.estadoRelease == EstadoReleaseRemoto.borrador) {
+      await _limpiarOfrecidaRegistrada(oferta.releaseId);
       if (estado != null) {
         final revocado = estado.copyWith(fase: FaseDescarga.revocada);
         await almacen.guardarEstado(revocado);
@@ -356,13 +391,19 @@ class ActualizadorControlador {
     final raiz = await _raiz();
     await ActualizacionesRaiz.descartarOtras(raiz, oferta.releaseId);
     if (estado == null) {
-      await telemetria.registrar(
-        EventoActualizacion.ofrecida,
-        releaseId: oferta.releaseId,
-        versionOrigen: instalado,
-        versionDestino: oferta.versionCode,
-        bytes: oferta.tamanoBytes,
-      );
+      // A4A-04: el evento `ofrecida` se registra UNA vez
+      // por release (marcador independiente); el estado
+      // deOferta se devuelve SIN persistir.
+      if (!await _ofrecidaYaRegistrada(oferta.releaseId)) {
+        await telemetria.registrar(
+          EventoActualizacion.ofrecida,
+          releaseId: oferta.releaseId,
+          versionOrigen: instalado,
+          versionDestino: oferta.versionCode,
+          bytes: oferta.tamanoBytes,
+        );
+        await _marcarOfrecidaRegistrada(oferta.releaseId);
+      }
       return EstadoDescarga.deOferta(oferta);
     }
     // DELTA (N-04): el tramo parche se reconcilia con su
@@ -1711,6 +1752,7 @@ class ActualizadorControlador {
     }
     final almacen = await _almacenDe(oferta);
     await almacen.descartar();
+    await _limpiarOfrecidaRegistrada(oferta.releaseId);
   }
 }
 
