@@ -2805,11 +2805,14 @@ class _ServiciosScreenState extends State<ServiciosScreen> {
           // acción ciega permanente de arriba. El predicado
           // es bandaPocasDosisVisible (bloque3, blindado por
           // test).
+          // 1.50 A8b-21: saldo sin confirmar NO afirma
+          // «sobra» (antes ?? 999 escondía la banda): sin
+          // saldo legible la banda no se pinta ni se niega.
           if (pomo != null &&
+              (pomo['saldo_local'] as num?)?.toInt() != null &&
               bandaPocasDosisVisible(
                   esDueno: _esDueno,
-                  saldo:
-                      (pomo['saldo_local'] as num?)?.toInt() ?? 999))
+                  saldo: (pomo['saldo_local'] as num).toInt()))
             Padding(
               padding: const EdgeInsets.only(top: AppEspacio.sm),
               child: Container(
@@ -3189,7 +3192,11 @@ class _ServiciosScreenState extends State<ServiciosScreen> {
     final aguaSuelta = (c['agua_suelta'] as num?)?.toInt() ?? 0;
     final casaN = (c['casa'] as num?)?.toInt() ?? 0;
     final dosis = dosisSin + dosisCon;
-    final comision = (c['comision'] as double?) ?? 0;
+    // 1.50 A8b-21: la comisión se lee ESTRICTA (antes un
+    // cast `as double?` reventaba con un int y un ausente
+    // se afirmaba como 0): sin confirmar se dice, no se
+    // supone.
+    final comision = montoEstrictoServicio(c['comision']);
     // F3B-10: las partes visibles del conteo, una sola vez.
     final partes = partesVisiblesCuadre(
         dosis: dosis, agua: aguaSuelta, casa: casaN);
@@ -3204,7 +3211,19 @@ class _ServiciosScreenState extends State<ServiciosScreen> {
                 child: Text('Cuadre de hoy',
                     style: AppTexto.titulo),
               ),
-              if (comision != 0)
+              if (comision == null)
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                      horizontal: 10, vertical: 6),
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(20),
+                    color: AppColores.alerta.withValues(alpha: 0.15),
+                  ),
+                  child: Text('Comisión sin confirmar',
+                      style: AppTexto.metadato.copyWith(
+                          color: AppColores.alertaTexto(context))),
+                )
+              else if (comision != 0)
                 Container(
                   padding: const EdgeInsets.symmetric(
                       horizontal: 10, vertical: 6),
@@ -3215,8 +3234,8 @@ class _ServiciosScreenState extends State<ServiciosScreen> {
                   ),
                   child: Text(
                     esGym
-                        ? 'Comisiones: ${fmtMonto(comision)} CUP'
-                        : 'Tu comisión: ${fmtMonto(comision)} CUP',
+                        ? 'Comisiones: ${fmtMonto(comision!)} CUP'
+                        : 'Tu comisión: ${fmtMonto(comision!)} CUP',
                     style: AppTexto.subtitulo.copyWith(
                         color: AppColores.exitoTexto(context),
                         fontWeight: FontWeight.bold,

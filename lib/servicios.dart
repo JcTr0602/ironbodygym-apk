@@ -349,6 +349,17 @@ int? enteroToleranteONullServicio(dynamic v) {
   return null;
 }
 
+/// 1.50 A8b-21 (PURO): monto ESTRICTO — num pasa, texto
+/// numérico recuperable se parsea, y todo lo demás es
+/// null (sin confirmar): en precio, comisión y saldo no se
+/// supone ninguna cifra. El llamador bloquea solo la
+/// operación afectada con su motivo visible.
+double? montoEstrictoServicio(dynamic v) {
+  if (v is num) return v.toDouble();
+  if (v is String) return double.tryParse(v.trim().replaceAll(',', '.'));
+  return null;
+}
+
 double montoToleranteServicio(dynamic v, [double defecto = 0]) =>
     NominaCalc.montoTolerante(v) ?? defecto;
 
