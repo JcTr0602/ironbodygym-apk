@@ -3,6 +3,7 @@
 // jsonb de admin_comunidad_perfiles. Tolerante como el
 // resto de paneles: una fila rara se salta, nunca
 // tumba la pantalla.
+import 'anuncios_admin.dart';
 
 /// Un perfil de cliente en la Comunidad, tal como lo
 /// ve la administración.
@@ -149,19 +150,11 @@ class PerfilComunidadAdmin {
 /// buscar «jose» no encontraba un «José» descompuesto
 /// porque la marca sobrevivía a la comparación.
 String _sinAcentos(String s) {
-  const mapa = {
-    'á': 'a', 'é': 'e', 'í': 'i', 'ó': 'o', 'ú': 'u',
-    'ü': 'u', 'ñ': 'n',
-  };
-  final b = StringBuffer();
-  for (final r in s.toLowerCase().runes) {
-    // Marcas combinantes (U+0300–U+036F): se descartan;
-    // la letra base queda y pasa por el mapa igual.
-    if (r >= 0x0300 && r <= 0x036F) continue;
-    final ch = String.fromCharCode(r);
-    b.write(mapa[ch] ?? ch);
-  }
-  return b.toString();
+  // 1.50 (A10-12·b): la regla de ESTA función (descartar
+  // combinantes U+0300–U+036F) es hoy la canónica de la
+  // app y vive en plegarTextoBusqueda; aquí solo se
+  // delega para no mantener dos copias de la misma regla.
+  return plegarTextoBusqueda(s);
 }
 
 /// 1.28 (M5-B4): el buscador de la lista de Comunidad —

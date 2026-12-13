@@ -22,6 +22,8 @@
 /// del check; la clasificación solo LEE la marca.
 library;
 
+import 'anuncios_admin.dart';
+
 /// Tipos que la bandeja sabe seccionar. Todo tipo fuera de
 /// este conjunto cae en la sección «Otros avisos»: nada
 /// contado en la franja puede quedar sin tarjeta.
@@ -150,21 +152,12 @@ String grupoAtrasoVencidoWa(Map<String, dynamic> aviso) {
 /// Texto sin acentos ni mayúsculas para buscar: la
 /// búsqueda de la bandeja compara nombre y criterio por
 /// esta vía («José» encuentra con «jose»).
-String sinAcentosBusquedaWa(String texto) {
-  const mapa = {
-    'á': 'a', 'à': 'a', 'ä': 'a', 'â': 'a',
-    'é': 'e', 'è': 'e', 'ë': 'e', 'ê': 'e',
-    'í': 'i', 'ì': 'i', 'ï': 'i', 'î': 'i',
-    'ó': 'o', 'ò': 'o', 'ö': 'o', 'ô': 'o',
-    'ú': 'u', 'ù': 'u', 'ü': 'u', 'û': 'u',
-    'ñ': 'n', 'ç': 'c',
-  };
-  final buf = StringBuffer();
-  for (final ch in texto.toLowerCase().split('')) {
-    buf.write(mapa[ch] ?? ch);
-  }
-  return buf.toString();
-}
+// 1.50 (A10-12·b): delega en la canónica de la app
+// (plegarTextoBusqueda, regla de Comunidad: descarta
+// combinantes U+0300–U+036F; el mapa conserva la ç→c
+// que esta copia ya traía).
+String sinAcentosBusquedaWa(String texto) =>
+    plegarTextoBusqueda(texto);
 
 /// ¿El nombre del aviso coincide con la búsqueda? (ambos
 /// lados sin acentos).

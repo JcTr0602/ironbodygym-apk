@@ -1,5 +1,7 @@
 import 'dart:convert';
 
+import 'anuncios_admin.dart';
+
 /// v1.4.4 (v33): validación local de artículos GymPedia, espejo de
 /// `_validar_articulo_gympedia` del servidor (los mismos topes, en
 /// BYTES UTF-8, no en caracteres). El servidor sigue siendo la
@@ -37,16 +39,10 @@ class GympediaValidacion {
   /// acentos (mapeo 1:1, el mismo criterio que el
   /// sinTildes de Actividad) para comparar la búsqueda.
   static String _normalizarBusqueda(String s) {
-    const con = 'áéíóúüñÁÉÍÓÚÜÑ';
-    const sin = 'aeiouunAEIOUUN';
-    final lower = s.toLowerCase();
-    final buf = StringBuffer();
-    for (var i = 0; i < lower.length; i++) {
-      final c = lower[i];
-      final idx = con.indexOf(c);
-      buf.write(idx >= 0 ? sin[idx] : c);
-    }
-    return buf.toString();
+    // 1.50 (A10-12·b): normalización = la canónica de la
+    // app (plegarTextoBusqueda, con descarte de
+    // combinantes U+0300–U+036F).
+    return plegarTextoBusqueda(s);
   }
 
   static bool coincideBusqueda(

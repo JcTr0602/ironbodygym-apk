@@ -1,5 +1,7 @@
 import 'dart:convert';
 
+import 'anuncios_admin.dart';
+
 /// Biblioteca / Guía (v47): validación local de fichas, espejo de
 /// `_validar_ficha_guia` del servidor (los mismos topes, en BYTES
 /// UTF-8, no en caracteres; diseño Fase 1 §2.2, total 16.384
@@ -41,16 +43,11 @@ class GuiaValidacion {
   /// «press banca» y «PRESS BANCA» no se reconocían
   /// entre sí ni contra el título.
   static String _normalizarComparacion(String s) {
-    const con = 'áéíóúüñÁÉÍÓÚÜÑ';
-    const sin = 'aeiouunAEIOUUN';
-    final lower = s.trim().toLowerCase();
-    final buf = StringBuffer();
-    for (var i = 0; i < lower.length; i++) {
-      final c = lower[i];
-      final idx = con.indexOf(c);
-      buf.write(idx >= 0 ? sin[idx] : c);
-    }
-    return buf.toString();
+    // 1.50 (A10-12·b): normalización = la canónica de la
+    // app (plegarTextoBusqueda, con descarte de
+    // combinantes); se conserva el trim que esta vía
+    // siempre aplicó.
+    return plegarTextoBusqueda(s.trim());
   }
 
   /// Nombre de equipo: espejo de la validación del servidor
