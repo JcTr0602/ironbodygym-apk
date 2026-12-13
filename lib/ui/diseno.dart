@@ -2329,10 +2329,21 @@ class AppTema {
         filled: true,
         // 1.50 (B5a-06): relleno hundido propio del campo.
         fillColor: superficieCampo,
-        labelStyle: TextStyle(color: secundario),
+        // 1.50 (B6c-12): la etiqueta del campo declara su
+        // ROL (cuerpo), no solo el color — sin tamaño caía
+        // a los slots pequeños del textTheme.
+        labelStyle: AppTexto.cuerpo.copyWith(color: secundario),
         // 1.36 H-B1 (136-346): etiqueta flotante = texto, por brillo.
-        floatingLabelStyle: TextStyle(
+        // 1.50 (B6c-12): con su rol (subtitulo), no solo color.
+        floatingLabelStyle: AppTexto.subtitulo.copyWith(
             color: oscuro ? AppColores.naranja : AppColores.naranjaTexto),
+        // 1.50 (B6c-12): ayuda, error y contador con rol
+        // propio (metadato, 12) — el error de un campo no
+        // puede caer a 11 px.
+        helperStyle: AppTexto.metadato.copyWith(color: secundario),
+        errorStyle:
+            AppTexto.metadato.copyWith(color: AppColores.error),
+        counterStyle: AppTexto.metadato.copyWith(color: secundario),
         contentPadding: const EdgeInsets.symmetric(
             horizontal: AppEspacio.md, vertical: AppEspacio.md),
         border: OutlineInputBorder(
