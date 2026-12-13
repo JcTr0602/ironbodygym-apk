@@ -400,7 +400,13 @@ Future<Map<String, dynamic>?> pagoDialogo(
   var especialSinVerificar = false;
   if (clienteId > 0) {
     try {
-      filasEspecial = await tarifasDeCliente(clienteId);
+      // 1.50 A5a-23: SOLO desde el cobro, la fusión va en
+      // modo estricto: si el espejo o el overlay no se
+      // pudieron verificar, tarifasDeCliente LANZA y el
+      // catch de abajo bloquea el cobro con aviso (antes
+      // _todasFusionadas tragaba el fallo y la especial
+      // invisible se cobraba como estándar en silencio).
+      filasEspecial = await tarifasDeCliente(clienteId, estricto: true);
     } catch (e) {
       // Yunque B (YB-DIN-03): antes este catch era MUDO y el
       // diálogo seguía con la lista vacía: calcularPrecioCobro

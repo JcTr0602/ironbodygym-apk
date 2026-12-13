@@ -332,7 +332,8 @@ List<Map<String, dynamic>> aplicarOpsPendientesTarifas(
 /// Tabla local + espejo fusionados, con el overlay de ops
 /// pendientes encima (1.14, Fix 4). Si el espejo aún no existe
 /// (BD de test mínima), se lee solo lo local.
-Future<List<Map<String, dynamic>>> _todasFusionadas() async {
+Future<List<Map<String, dynamic>>> _todasFusionadas(
+    {bool estricto = false}) async {
   final db = await LocalDb.instance.db;
   final locales = await db.query('tarifa_especial');
   List<Map<String, dynamic>> espejo = const [];
@@ -342,6 +343,11 @@ Future<List<Map<String, dynamic>>> _todasFusionadas() async {
     // DIN2-5-16: espejo ilegible también deja rastro (la
     // foto sale solo con lo local, como antes).
     AppLog.error('tarifas', 'espejo_ilegible', d: '$e');
+    // 1.50 A5a-23: en modo ESTRICTO la fusión no verificada
+    // no se devuelve como si lo estuviera: el cobro
+    // (pagoDialogo) bloquea con aviso en vez de cobrar la
+    // tarifa estándar a quien tiene especial (caso Kevin).
+    if (estricto) rethrow;
   }
   final fusionadas = fusionarTarifasEspeciales(
       locales.map((r) => Map<String, dynamic>.from(r)).toList(), espejo);
@@ -355,6 +361,7 @@ Future<List<Map<String, dynamic>>> _todasFusionadas() async {
     // enteraba. La fusión sin overlay se sigue devolviendo
     // (mismo comportamiento), pero queda en bitácora.
     AppLog.error('tarifas', 'overlay_ops_ilegible', d: '$e');
+    if (estricto) rethrow;
     return fusionadas;
   }
 }
@@ -363,8 +370,9 @@ Future<List<Map<String, dynamic>>> _todasFusionadas() async {
 /// actualización descendente). Incluye inactivas: CUALQUIER
 /// registro, activo o no, cuenta como «tiene tarifa» (ajuste 3;
 /// la siembra legacy de Q2 usa la misma guarda).
-Future<List<Map<String, dynamic>>> tarifasDeCliente(int clienteId) async {
-  final todas = await _todasFusionadas();
+Future<List<Map<String, dynamic>>> tarifasDeCliente(int clienteId,
+    {bool estricto = false}) async {
+  final todas = await _todasFusionadas(estricto: estricto);
   final filas = [
     for (final f in todas)
       if ((f['cliente_id'] as num?)?.toInt() == clienteId) f,

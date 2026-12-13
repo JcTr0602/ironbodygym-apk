@@ -634,11 +634,20 @@ Future<({bool ok, FotoCajaDia? data, Object? error})> cargarCajaDia({
   // compartían el de `fallos['pagos']` y un fallo auxiliar
   // (p. ej. los reversos de servicios) vaciaba la fuente
   // principal de pagos saltándose su bloque del espejo.
+  // 1.50 A5a-23: cada FILTRO en su try — si uno falla, el
+  // espejo de pagos se enseña igual omitiendo SOLO ese
+  // filtro, con el fallo nombrado en la foto (aviso visible
+  // de foto incompleta); antes el fallo de un filtro
+  // vaciaba la sección entera de pagos.
   try {
     anulados = await db.pagosAnuladosEnCola();
+  } catch (e) {
+    fallos['filtro_anulados'] = e;
+  }
+  try {
     casas = await db.idsCuentasCasa();
   } catch (e) {
-    fallos['pagos'] = e;
+    fallos['filtro_casas'] = e;
   }
   try {
     suplementosAnuladosEnCola =
