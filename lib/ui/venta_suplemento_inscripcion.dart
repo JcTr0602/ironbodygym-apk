@@ -543,7 +543,12 @@ class _VentaSuplementoInscripcionScreenState
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
+    // 1.50 A8d-21: como la venta completa — mientras la op
+    // compuesta se encola, Atrás no sale (salir y reintentar
+    // duplicaba cliente/venta).
+    return PopScope(
+      canPop: !_guardando,
+      child: Scaffold(
       appBar: appBarIron( 'Nuevo cliente y venta de suplemento'),
       // F3B-13: en revisión, el cuerpo es el recibo en la
       // misma pantalla; el formulario vuelve con «Volver
@@ -833,6 +838,7 @@ class _VentaSuplementoInscripcionScreenState
           }),
         ),
       ),
+    ),
     );
   }
 
