@@ -14,6 +14,24 @@ void main() {
   final controlador =
       File('lib/actualizador_controlador.dart').readAsStringSync();
 
+  group('A4A-27 · la reanudación en «verificando» rescata el '
+      'definitivo promovido', () {
+    test('_descargarCompleta consulta _rescatarDefinitivoPromovido '
+        'con fase verificando antes de descargar', () {
+      expect(controlador,
+          contains('Future<EstadoDescarga?> '
+              '_rescatarDefinitivoPromovido('));
+      final i = controlador.indexOf(
+          'Future<EstadoDescarga?> _descargarCompleta(');
+      final tramo = controlador.substring(i, i + 1100);
+      expect(
+          tramo,
+          contains('if (estado.fase == FaseDescarga.verificando) {'));
+      expect(tramo,
+          contains('await _rescatarDefinitivoPromovido('));
+    });
+  });
+
   group('A4A-25 · el despertador de cabeceras se arma al nacer '
       'la pasada', () {
     final descarga =

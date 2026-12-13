@@ -1329,12 +1329,55 @@ class ActualizadorControlador {
   /// La pasada de la vía completa, exactamente el flujo
   /// de siempre: puerta de espacio, motor por rangos,
   /// verificación completa y promoción.
+  /// 1.50 (A4A-27): rescate del definitivo YA promovido:
+  /// la muerte entre promoverADefinitivo y persistir
+  /// `lista` deja la fase en `verificando` con el parcial
+  /// ido y el definitivo entero en disco. El rescate
+  /// re-verifica EL DEFINITIVO con la §5.6 completa (la
+  /// huella de la oferta es el ancla) y, si casa, aterriza
+  /// en `lista` sin re-descargar. Es el mismo rescate que
+  /// refrescar() aplica (F-27); la reanudación directa no
+  /// lo ejecutaba y acababa verificando un parcial
+  /// inexistente.
+  Future<EstadoDescarga?> _rescatarDefinitivoPromovido(
+    AlmacenActualizacion almacen,
+    EstadoDescarga estado,
+    OfertaActualizacion oferta,
+  ) async {
+    if (!await almacen.definitivo.exists()) return null;
+    try {
+      final verificador = VerificadorActualizacion(puerto: puente);
+      final veredicto = await verificador.verificar(
+        archivo: almacen.definitivo,
+        oferta: oferta,
+        versionCodeInstalado: await versionCodeInstalado(),
+      );
+      if (!veredicto.ok) return null;
+      final lista = estado.copyWith(
+        fase: FaseDescarga.lista,
+        downloadedBytes: oferta.tamanoBytes,
+        limpiarError: true,
+      );
+      await almacen.guardarEstado(lista);
+      return lista;
+    } catch (_) {
+      return null;
+    }
+  }
+
   Future<EstadoDescarga?> _descargarCompleta(
     AlmacenActualizacion almacen,
     EstadoDescarga estadoInicial,
     OfertaActualizacion oferta,
   ) async {
     var estado = await almacen.reconciliar(estadoInicial);
+    // A4A-27: con la fase en `verificando` y el definitivo
+    // promovido, el rescate manda antes de gastar un byte.
+    if (estado.fase == FaseDescarga.verificando) {
+      final rescatado =
+          await _rescatarDefinitivoPromovido(almacen, estado, oferta);
+      if (rescatado != null) return rescatado;
+    }
 
     // Puerta de espacio ANTES de pedir un solo byte.
     final restantes = estado.sizeBytes - estado.downloadedBytes;
