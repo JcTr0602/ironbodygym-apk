@@ -2235,6 +2235,20 @@ InputDecoration _decoracionCampo(
     prefixText: prefixText,
     suffixText: suffixText,
     suffixIcon: suffixIcon,
+    // 1.50 (B6b-07): el kit declara los estilos de sus
+    // textos (antes quedaban al tema, contra B6c-12 en
+    // la capa del tema): etiqueta en cuerpo, pista y
+    // sufijo en secundario, ayuda y error en metadato.
+    labelStyle:
+        AppTexto.cuerpo.copyWith(color: AppColores.textoSecundario(context)),
+    hintStyle: AppTexto.secundario
+        .copyWith(color: AppColores.textoSecundario(context)),
+    helperStyle: AppTexto.metadato
+        .copyWith(color: AppColores.textoSecundario(context)),
+    errorStyle:
+        AppTexto.metadato.copyWith(color: AppColores.errorTexto(context)),
+    suffixStyle: AppTexto.secundario
+        .copyWith(color: AppColores.textoSecundario(context)),
     border: OutlineInputBorder(
       borderRadius: BorderRadius.circular(AppRadio.md),
     ),
