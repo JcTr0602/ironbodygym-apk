@@ -362,7 +362,15 @@ class _ReportesPlusScreenState extends State<ReportesPlusScreen> {
       }
       return;
     }
+    // A10-09·l (OPT): el desplazamiento solo ocurre al
+    // CAMBIAR la selección destacada — _aplicarDestacado
+    // corre al final de CADA _cargar y antes cada recarga
+    // volvía a arrastrar la vista al destacado (saltos y
+    // layouts repetidos) aunque el dueño ya hubiera
+    // navegado a otra parte de la bandeja.
+    final cambioSeleccion = _destacadoId != id;
     setState(() => _destacadoId = id);
+    if (!cambioSeleccion) return;
     // F2D-19 (076-17): la marca NO caduca sola a los 4 s
     // por un temporizador de color — permanece mientras la
     // tarjeta siga en la bandeja.
