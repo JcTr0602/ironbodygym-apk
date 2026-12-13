@@ -957,6 +957,14 @@ class AppTexto {
   /// ADJ-TIPO-02). Manrope es más ancho que Barlow:
   /// display, metrica y el nombre del cliente en su
   /// ficha se verifican en la captura del cierre.
+  /// 1.50 (B6c-06): los extremos de tracking de la
+  /// escalera quedan DECLARADOS como tokens (display
+  /// apretado, cifra apretada, panel abierto) — los
+  /// valores no cambian; un ajuste futuro se hace aquí.
+  static const trackingDisplay = -0.5;
+  static const trackingCifra = -0.25;
+  static const trackingPanel = 1.6;
+
   static const familiaDisplay = 'Manrope';
 
   /// 1.50 (B5a-11 ≡ B6c-01): la familia del CUERPO es
@@ -995,7 +1003,7 @@ class AppTexto {
     fontFamilyFallback: [familiaRespaldo],
     fontSize: 32,
     fontWeight: AppPesos.bold,
-    letterSpacing: -0.5,
+    letterSpacing: trackingDisplay,
     // 1.36 (136-312/318): la línea natural medida de
     // Barlow es 1,20; por debajo, la «g» desborda su caja.
     height: 1.2,
@@ -1007,7 +1015,7 @@ class AppTexto {
     fontFamilyFallback: [familiaRespaldo],
     fontSize: 24,
     fontWeight: AppPesos.bold,
-    letterSpacing: -0.25,
+    letterSpacing: trackingCifra,
     height: 1.2,
     fontFeatures: [FontFeature.tabularFigures()],
   );
@@ -1033,7 +1041,7 @@ class AppTexto {
     fontFamilyFallback: [familiaRespaldo],
     fontSize: 22,
     fontWeight: AppPesos.bold,
-    letterSpacing: -0.25,
+    letterSpacing: trackingCifra,
     height: 1.2,
     fontFeatures: [FontFeature.tabularFigures()],
   );
@@ -1144,7 +1152,7 @@ class AppTexto {
     fontFamilyFallback: [familiaRespaldo],
     fontSize: 12,
     fontWeight: AppPesos.bold,
-    letterSpacing: 1.6,
+    letterSpacing: trackingPanel,
     height: 1.2,
   );
 
@@ -1157,7 +1165,7 @@ class AppTexto {
     fontFamilyFallback: [familiaRespaldo],
     fontSize: 24,
     fontWeight: AppPesos.semibold,
-    letterSpacing: -0.25,
+    letterSpacing: trackingCifra,
     height: 1.2,
     fontFeatures: [FontFeature.tabularFigures()],
   );
