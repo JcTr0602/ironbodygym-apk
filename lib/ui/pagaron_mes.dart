@@ -25,6 +25,7 @@ import 'app_bar.dart';
 import 'componentes.dart';
 import 'diseno.dart';
 import 'ficha.dart';
+import 'listas.dart' show coincideBusquedaListas;
 import 'skeleton.dart';
 import '../app_log.dart';
 
@@ -87,11 +88,14 @@ class _PagaronMesScreenState extends State<PagaronMesScreen> {
       return _visiblesMemo!;
     }
     final q = _q.trim().toLowerCase();
+    // 1.50 (B4b-04): la búsqueda casa como en el resto de
+    // la app (F-TOK): tokens sin tildes en cualquier orden
+    // vía el núcleo común de Listas — antes era subcadena
+    // literal de la frase completa y «perez juan» o «jose»
+    // no encontraban a «Juan Pérez» ni a «José».
     final res = q.isEmpty
         ? _filas
-        : _filas
-            .where((c) => '${c['nombre']}'.toLowerCase().contains(q))
-            .toList();
+        : _filas.where((c) => coincideBusquedaListas(c, _q)).toList();
     _filasMemoVisibles = _filas;
     _qMemoVisibles = _q;
     _visiblesMemo = res;
