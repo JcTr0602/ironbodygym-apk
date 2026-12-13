@@ -390,7 +390,16 @@ class _PagaronMesScreenState extends State<PagaronMesScreen> {
                                   icono: Icons.search_off_rounded,
                                   titulo: 'Sin resultados',
                                   subtitulo:
-                                      'Nadie de la lista coincide con «${_q.trim()}»'),
+                                      'Nadie de la lista coincide con «${_q.trim()}»',
+                                  // 1.50 (B4b-06): el vacío
+                                  // trae su propia salida —
+                                  // limpiar la búsqueda sin
+                                  // subir al campo.
+                                  textoAccion: 'Limpiar búsqueda',
+                                  onAccion: () {
+                                    _qCtrl.clear();
+                                    _alCambiarBusqueda('');
+                                  }),
                             ]),
                           )
                         : RefrescoIron(
