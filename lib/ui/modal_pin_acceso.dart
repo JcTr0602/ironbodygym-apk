@@ -75,6 +75,24 @@ class _ModalPin extends StatefulWidget {
 
 class _ModalPinState extends State<_ModalPin> {
   bool _cierrePermitido = false;
+  // A10-23·h: guarda SÍNCRONA del cierre — el botón hace
+  // dos operaciones async antes del pop y un doble toque
+  // colaba dos cierres (doble pop).
+  bool _cerrando = false;
+
+  /// A10-23·h: limpia el PIN del portapapeles si aún
+  /// contiene ESTE PIN (si el usuario copió otra cosa
+  /// después, eso no se toca). La usan el botón de cierre
+  /// y el dispose: salir por otra vía (repliegue de la
+  /// pila, desmontaje) no dejaba el PIN pegable atrás.
+  Future<void> _limpiarPinDelPortapapeles() async {
+    try {
+      final datos = await Clipboard.getData('text/plain');
+      if (datos?.text == widget.pin) {
+        await Clipboard.setData(const ClipboardData(text: ''));
+      }
+    } catch (_) {}
+  }
 
   @override
   void initState() {
@@ -96,6 +114,9 @@ class _ModalPinState extends State<_ModalPin> {
     // árbol): la ventana vuelve a ser normal y nunca queda
     // protegida para el resto de la app.
     unawaited(PerfilService.ventanaSegura(false));
+    // A10-23·h: la limpieza del PIN del portapapeles
+    // también corre aquí, no solo en el botón de cierre.
+    unawaited(_limpiarPinDelPortapapeles());
     super.dispose();
   }
 
@@ -204,18 +225,15 @@ class _ModalPinState extends State<_ModalPin> {
           texto: 'Ya lo envié (Cerrar)',
           expandido: false,
           onPressed: () async {
+            // A10-23·h: guarda síncrona contra el doble
+            // toque (doble pop); la limpieza del PIN es la
+            // compartida con dispose.
+            if (_cerrando) return;
+            _cerrando = true;
             // Yunque R5-M2-6: el PIN copiado no queda en el
             // portapapeles del sistema tras cerrar el modal
-            // (pegable en cualquier app). Solo se limpia si
-            // aún contiene ESTE PIN: si el usuario copió otra
-            // cosa después, eso no se toca.
-            try {
-              final datos = await Clipboard.getData('text/plain');
-              if (datos?.text == pin) {
-                await Clipboard.setData(
-                    const ClipboardData(text: ''));
-              }
-            } catch (_) {}
+            // (pegable en cualquier app).
+            await _limpiarPinDelPortapapeles();
             if (ctx.mounted) {
               // 136-443: el botón autoriza el cierre y el
               // PopScope lo deja pasar en el siguiente frame.
