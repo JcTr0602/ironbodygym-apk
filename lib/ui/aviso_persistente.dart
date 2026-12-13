@@ -104,14 +104,21 @@ class TarjetaAvisoPersistente extends StatelessWidget {
           ),
           const SizedBox(height: AppEspacio.xs),
           Text(texto, style: AppTexto.secundario),
-          const SizedBox(height: AppEspacio.sm),
-          Align(
-            alignment: Alignment.centerRight,
-            child: FilledButton(
-              onPressed: onAccion,
-              child: Text(textoAccion),
+          // 1.50 (B7-15): sin acción no hay botón — antes se
+          // pintaba un FilledButton deshabilitado sin
+          // explicación, contra la política de la tarjeta
+          // (UNA acción que es el siguiente paso: si no hay
+          // paso, no hay botón fantasma).
+          if (onAccion != null) ...[
+            const SizedBox(height: AppEspacio.sm),
+            Align(
+              alignment: Alignment.centerRight,
+              child: FilledButton(
+                onPressed: onAccion,
+                child: Text(textoAccion),
+              ),
             ),
-          ),
+          ],
         ],
       ),
     );
