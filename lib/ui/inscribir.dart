@@ -78,7 +78,19 @@ class InscribirScreen extends StatefulWidget {
   /// del selector y, si se acepta, Inscribir nace con ella
   /// puesta (la misma ranura que llena _tomarFoto).
   final File? fotoInicial;
-  const InscribirScreen({super.key, this.conversion, this.fotoInicial});
+
+  /// 1.50 (B4a-04): pre-llenado desde el vacío de Buscar —
+  /// lo tecleado que no encontró a nadie nace escrito en el
+  /// formulario (nombre o teléfono según su forma), con el
+  /// patrón de `clienteInicialId` de Suplementos.
+  final String? nombreInicial;
+  final String? telefonoInicial;
+  const InscribirScreen(
+      {super.key,
+      this.conversion,
+      this.fotoInicial,
+      this.nombreInicial,
+      this.telefonoInicial});
   @override
   State<InscribirScreen> createState() => _InscribirScreenState();
 }
@@ -277,6 +289,16 @@ class _InscribirScreenState extends State<InscribirScreen> {
     // AMBOS campos: también se recalcula al teclear el
     // teléfono.
     _telefono.addListener(_actualizarEsMenor);
+    // 1.50 (B4a-04): pre-llenado desde Buscar (sin
+    // conversión: la conversión manda si viniera).
+    if (widget.conversion == null) {
+      if ((widget.nombreInicial ?? '').trim().isNotEmpty) {
+        _nombre.text = widget.nombreInicial!.trim();
+      }
+      if ((widget.telefonoInicial ?? '').trim().isNotEmpty) {
+        _telefono.text = widget.telefonoInicial!.trim();
+      }
+    }
     // v1.5.0 (Bloque G): pre-llenado de la conversión de invitado.
     final conv = widget.conversion;
     if (conv != null) {

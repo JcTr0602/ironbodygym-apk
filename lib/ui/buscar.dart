@@ -114,6 +114,24 @@ String textoFranjaBuscar({
 /// filtros antes de buscar es «…», nunca «0».
 String conteoHojaBuscar(bool busco, int n) => busco ? '$n' : '…';
 
+
+/// 1.50 (B4a-04): destino del pre-llenado de Inscribir
+/// desde el vacío de Buscar: una consulta de solo dígitos
+/// (≥7, con espacios/guiones) es un teléfono; el resto, un
+/// nombre. PURO.
+({String? nombre, String? telefono}) prellenadoInscribirBuscar(
+    String consulta) {
+  final q = consulta.trim();
+  if (q.isEmpty) return (nombre: null, telefono: null);
+  final digitos = q.replaceAll(RegExp(r'\D'), '');
+  final soloDigitos =
+      q.replaceAll(RegExp(r'[\d\s+-]'), '').isEmpty;
+  if (soloDigitos && digitos.length >= 7) {
+    return (nombre: null, telefono: digitos);
+  }
+  return (nombre: q, telefono: null);
+}
+
 class BuscarScreen extends StatefulWidget {
   /// 1.32 «Mostrador Táctico»: embebida = vista «Directorio»
   /// del Pilar 2 (sin su AppBar) y [filtroInicial] = el filtro
@@ -887,10 +905,11 @@ class _BuscarScreenState extends State<BuscarScreen>
     // 136-598: «sin verificar» se evalúa ANTES que la rama de
     // filtros (con filtros activos y espejo sin verificar, el
     // vacío culpaba al filtro de un espejo que no bajó).
-    if (_busco &&
-        totalEspejo == 0 &&
-        _q.text.trim().isEmpty &&
-        _sinVerificar) {
+    // 1.50 (B4a-04): «sin verificar» ya no exige la
+    // consulta vacía — con texto tecleado y el espejo sin
+    // verificar, el vacío caía en «Sin resultados» e
+    // invitaba a inscribir a quien puede existir ya.
+    if (_busco && totalEspejo == 0 && _sinVerificar) {
       // SL-X2 (G02-2): sin verificar NO se invita a
       // inscribir (duplicaría clientes que sí existen en
       // el servidor): se dice la verdad y la salida es
@@ -924,16 +943,28 @@ class _BuscarScreenState extends State<BuscarScreen>
       );
     }
     if (conFiltros) {
+      // 1.50 (B4a-04): con búsqueda tecleada, esta rama ya
+      // no la tapa: el subtítulo la nombra y la acción
+      // limpia TAMBIÉN la consulta y el modo notas (antes
+      // «Quitar filtros» dejaba la búsqueda puesta y el
+      // vacío parecía no responder).
+      final conTexto = _q.text.trim().isNotEmpty;
       return EstadoVacio(
         icono: Icons.filter_alt_off_rounded,
         titulo: 'Nadie cumple este filtro',
-        subtitulo:
-            'Ningún cliente coincide con los filtros elegidos.',
-        textoAccion: 'Quitar filtros',
+        subtitulo: conTexto
+            ? 'Ningún cliente coincide con «${_q.text.trim()}» '
+                'y los filtros elegidos.'
+            : 'Ningún cliente coincide con los filtros elegidos.',
+        textoAccion: conTexto ? 'Quitar filtros y búsqueda' : 'Quitar filtros',
         onAccion: () {
           setState(() {
             _filtro = 'todos';
             _rangoEdad = 'todas';
+            if (conTexto) {
+              _q.clear();
+              _enNotas = false;
+            }
           });
           _buscar();
         },
@@ -952,10 +983,17 @@ class _BuscarScreenState extends State<BuscarScreen>
           : null,
       textoAccion: _busco ? 'Inscribir a esta persona' : null,
       onAccion: _busco
-          ? () => Navigator.of(context)
-              .push(RutaIron(
-                  builder: (_) => const InscribirScreen()))
-              .then((_) => _buscar())
+          ? () {
+              // 1.50 (B4a-04): Inscribir nace con lo
+              // tecleado (nombre o teléfono según su forma).
+              final pre = prellenadoInscribirBuscar(_q.text);
+              Navigator.of(context)
+                  .push(RutaIron(
+                      builder: (_) => InscribirScreen(
+                          nombreInicial: pre.nombre,
+                          telefonoInicial: pre.telefono)))
+                  .then((_) => _buscar());
+            }
           : null,
     );
   }
