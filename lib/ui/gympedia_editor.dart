@@ -557,7 +557,7 @@ class _GympediaEditorScreenState extends State<GympediaEditorScreen> {
     var opEncolada = false;
     try {
       if (!await _chequearObsoleto()) return;
-      final a = _articuloActual();
+      var a = _articuloActual();
       // A10-14·j: la fase de validación vive en
       // _validarAntesDePublicar (mismo orden y diálogo).
       if (!await _validarAntesDePublicar(a)) return;
@@ -574,7 +574,35 @@ class _GympediaEditorScreenState extends State<GympediaEditorScreen> {
       final teniaImagenPublicada = previo != null &&
           (previo['tiene_imagen'] == true || previo['tiene_imagen'] == 1);
       if (_imagenCambiada && _tieneImagen && _imagenLocal.isNotEmpty) {
-        if (!await _subirImagen(slug)) return;
+        if (!await _subirImagen(slug)) {
+          // A10-28·j (1.50): con imagen DECIDIDA cuya subida
+          // falla NO se publica en silencio: se avisa, el
+          // borrador se conserva, y publicar SIN imagen es
+          // solo una elección expresa del dueño aquí.
+          if (!mounted) return;
+          final sinImagen = await showDialog<bool>(
+            context: context,
+            builder: (c) => AlertDialog(
+              title: const Text('La imagen no se pudo subir'),
+              content: const Text(
+                  'El artículo no se ha publicado y tu borrador '
+                  'se conserva. Puedes intentarlo de nuevo o '
+                  'publicar el artículo sin la imagen.'),
+              actions: [
+                TextButton(
+                    onPressed: () => Navigator.pop(c, false),
+                    child: const Text('No publicar')),
+                FilledButton(
+                    onPressed: () => Navigator.pop(c, true),
+                    child: const Text('Publicar sin imagen')),
+              ],
+            ),
+          );
+          if (sinImagen != true) return;
+          _tieneImagen = false;
+          _imagenCambiada = false;
+          a = _articuloActual();
+        }
       }
       // CAS (panel): la op declara la revisión sobre la que se
       // editó; el servidor rechaza si otro dispositivo publicó
