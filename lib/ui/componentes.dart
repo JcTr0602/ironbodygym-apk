@@ -5137,8 +5137,14 @@ class TarjetaDecision extends StatelessWidget {
             : null,
         child: Tarjeta(
           padding: const EdgeInsets.all(AppEspacio.md),
+          // 1.50 (B5a-07): la selección de la tarjeta de
+          // decisión habla la receta ÚNICA de seleccionado
+          // (tinte de marca al peldaño «selección»), no el
+          // primaryContainer del esquema — cobalto en el
+          // tema táctico, fuera de marca.
           color: seleccionada
-              ? Theme.of(context).colorScheme.primaryContainer
+              ? AppColores.naranja
+                  .withValues(alpha: AppOpacidad.seleccion)
               : null,
           onTap: onTap,
           child: contenido,
