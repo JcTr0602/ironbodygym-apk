@@ -108,11 +108,19 @@ class DescargadorHibrido {
 
   bool _nativaEnCurso = false;
 
+  /// 1.50 (A4A-22): la parada en curso la ordenó el
+  /// VIGILANTE (pasada zombi), no el usuario — el
+  /// desenlace que el servicio reporte después
+  /// (pausada/cancelada) se lee como aborto zombi
+  /// (error `zombi_*`), jamás como pausa de usuario.
+  bool _abortoPorVigilante = false;
+
   /// Aborta la pasada en curso, sea de la vía que sea
   /// (el vigilante del controlador llama aquí).
   void abortarPasada() {
     motor.abortarPasada();
     if (_nativaEnCurso) {
+      _abortoPorVigilante = true;
       unawaited(puente.cancelar());
     }
   }
@@ -383,7 +391,56 @@ class DescargadorHibrido {
             await _persistir(almacen, fin);
             return ResultadoDescarga(
                 descargados: total, completa: true);
+          case 'cancelada':
+            // 1.50 (A4A-22): la cancelación tiene su
+            // propio desenlace — antes caía en el
+            // `default` y DELEGABA al motor, que podía
+            // reanudar lo que el usuario acababa de
+            // cancelar. Si la parada la ordenó el
+            // vigilante, el desenlace es el error zombi.
+            if (_abortoPorVigilante) {
+              final enDiscoC = await almacen.leerEstado() ?? vigente;
+              final finC = enDiscoC.copyWith(
+                fase: FaseDescarga.error,
+                intentos: enDiscoC.intentos + 1,
+                ultimoError: 'timeoutInactividad:zombi_nativa',
+                limpiarMotivoPausa: true,
+              );
+              await _persistir(almacen, finC);
+              return ResultadoDescarga(
+                descargados: bytesDe(enDiscoC),
+                error: ClaseErrorDescarga.timeoutInactividad,
+                detalle: 'zombi_nativa',
+              );
+            }
+            final enDiscoU = await almacen.leerEstado() ?? vigente;
+            final finU = enDiscoU.copyWith(
+              fase: FaseDescarga.ofrecida,
+              limpiarMotivoPausa: true,
+              limpiarError: true,
+            );
+            await _persistir(almacen, finU);
+            return ResultadoDescarga(
+                descargados: bytesDe(finU), cancelada: true);
           case 'pausada':
+            // A4A-22: si la parada la ordenó el vigilante,
+            // esta «pausa» no es del usuario: es el aborto
+            // zombi y su desenlace es el error zombi.
+            if (_abortoPorVigilante) {
+              final enDiscoZ = await almacen.leerEstado() ?? vigente;
+              final finZ = enDiscoZ.copyWith(
+                fase: FaseDescarga.error,
+                intentos: enDiscoZ.intentos + 1,
+                ultimoError: 'timeoutInactividad:zombi_nativa',
+                limpiarMotivoPausa: true,
+              );
+              await _persistir(almacen, finZ);
+              return ResultadoDescarga(
+                descargados: bytesDe(enDiscoZ),
+                error: ClaseErrorDescarga.timeoutInactividad,
+                detalle: 'zombi_nativa',
+              );
+            }
             final motivoTxt = info['motivoPausa']?.toString();
             final motivo = motivoTxt == 'corte'
                 ? MotivoPausaDescarga.corte
@@ -451,6 +508,7 @@ class DescargadorHibrido {
       }
     } finally {
       _nativaEnCurso = false;
+      _abortoPorVigilante = false;
     }
   }
 
