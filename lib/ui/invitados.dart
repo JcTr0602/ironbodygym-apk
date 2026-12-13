@@ -5344,6 +5344,11 @@ class _InvitadoDetalleScreenState extends State<InvitadoDetalleScreen> {
     setState(() {
       _visitas30 = n;
       _yaVisitoHoy = true;
+      // 1.50 (A9c-32): el registro con éxito trae el conteo
+      // REAL: la tarjeta sale del estado de error/carga en
+      // el acto, no al recargar la ficha.
+      _visitasCargadas = true;
+      _visitasError = false;
     });
     // 1.24 Bloque 5 (B-12): por el helper de la casa, no una
     // barra cruda que flotaba sobre la pantalla siguiente.
