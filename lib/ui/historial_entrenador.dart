@@ -366,7 +366,12 @@ class _HistorialEntrenadorScreenState
             ),
           ),
           // F2G-06 (120-07): el «Resumen» SUMA el mes.
-          if (_datos.isNotEmpty)
+          // 1.50 (A9f-15): el resumen solo se pinta con el
+          // mes YA cargado y sin fallo — durante la carga
+          // del mes nuevo (o tras su fallo) _datos aún es
+          // el mes anterior y sus totales quedaban bajo el
+          // título del nuevo como si fueran suyos.
+          if (_datos.isNotEmpty && !_cargando && !_falloCarga)
             Padding(
               padding: const EdgeInsets.fromLTRB(
                   AppEspacio.md, 0, AppEspacio.md, AppEspacio.sm),
