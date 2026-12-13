@@ -30,6 +30,7 @@ library;
 
 import 'package:flutter/material.dart';
 
+import '../app_log.dart';
 import '../auth.dart';
 import '../bloque2_resto.dart' show textoEstadoVentaPlus;
 import '../localdb.dart';
@@ -318,6 +319,16 @@ class PuertaTodasSeccionesFina extends StatelessWidget {
 /// hecho. (La estructura de grupos plegados en una
 /// tarjeta por grupo es DES-PR-06/07; el contrato
 /// cerrarActual: false se conserva en cada fila.)
+/// 1.50 A7f-14 (PURO): el detalle de la puerta «Venta
+/// Plus» del índice — con la lectura fallida manda el
+/// tercer estado «Sin verificar»; sin fallo, el estado
+/// vivo (null mientras carga: la fila no pinta detalle).
+String? detalleVentaPlusIndice({
+  required String? estadoVivo,
+  required bool sinVerificar,
+}) =>
+    sinVerificar ? 'Sin verificar' : estadoVivo;
+
 class IndiceSeccionesScreen extends StatefulWidget {
   const IndiceSeccionesScreen({super.key});
 
@@ -336,8 +347,15 @@ class _IndiceSeccionesScreenState
 
   // 1.40 (ADJ-SISG-08): estado vivo de la puerta «Venta
   // y métodos del App Plus», leído de los ajustes al
-  // abrir (null = aún sin leer: vale el detalle fijo).
+  // abrir (null = aún sin leer: la fila no pinta detalle).
   String? _estadoVentaPlus;
+
+  /// 1.50 A7f-14: tercer estado VISIBLE de la puerta del
+  /// Plus — la lectura del estado vivo FALLÓ: la fila dice
+  /// «Sin verificar» en vez de quedarse muda como si aún
+  /// cargara (el catch anterior tragaba el fallo y el null
+  /// era indistinguible de «cargando»).
+  bool _ventaPlusSinVerificar = false;
 
   @override
   void initState() {
@@ -345,13 +363,28 @@ class _IndiceSeccionesScreenState
     _cargarEstadoVentaPlus();
   }
 
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // 1.50 A7f-14: al reabrir/refrescar el índice se
+    // reintenta la lectura que falló.
+    if (_ventaPlusSinVerificar) _cargarEstadoVentaPlus();
+  }
+
   Future<void> _cargarEstadoVentaPlus() async {
     try {
       final aj = await LocalDb.instance.getAjustes();
       if (!mounted) return;
-      setState(() => _estadoVentaPlus = textoEstadoVentaPlus(aj));
-    } catch (_) {
-      // Sin estado: la fila conserva su detalle fijo.
+      setState(() {
+        _estadoVentaPlus = textoEstadoVentaPlus(aj);
+        _ventaPlusSinVerificar = false;
+      });
+    } catch (e) {
+      // 1.50 A7f-14: el fallo se NOMBRA (bitácora + tercer
+      // estado visible «Sin verificar»), no se traga.
+      AppLog.error('ui', 'indice_estado_venta_plus_fallo', d: '$e');
+      if (!mounted) return;
+      setState(() => _ventaPlusSinVerificar = true);
     }
   }
 
@@ -362,7 +395,9 @@ class _IndiceSeccionesScreenState
       // la fila no pinta el detalle fijo como si fuera el
       // estado — no pinta detalle hasta tener el vivo.
       f.id == 'venta_plus'
-          ? _estadoVentaPlus
+          ? detalleVentaPlusIndice(
+              estadoVivo: _estadoVentaPlus,
+              sinVerificar: _ventaPlusSinVerificar)
           : f.detalle;
 
   @override
