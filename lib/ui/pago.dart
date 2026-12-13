@@ -1368,8 +1368,15 @@ class _PagoScreenState extends State<PagoScreen> {
                     icono: Icons.search_off_rounded,
                     // 1.36 H-B2 (136-609): el vacío nombra el
                     // filtro activo y ofrece desactivarlo.
+                    // 1.50 B3-04: «con ese nombre» solo si
+                    // HAY nombre — _busco se pone en _buscar()
+                    // aunque el texto esté vacío, y con «Solo
+                    // vencidos» sin texto el título afirmaba
+                    // una búsqueda que nadie hizo.
                     titulo: _soloVencidos && _busco
-                        ? 'Nadie vencido con ese nombre'
+                        ? (_q.text.trim().isNotEmpty
+                            ? 'Nadie vencido con ese nombre'
+                            : 'Nadie vencido')
                         : _busco
                             ? 'Sin resultados'
                             : 'Busca un cliente',
