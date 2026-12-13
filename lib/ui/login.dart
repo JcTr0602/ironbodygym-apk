@@ -83,6 +83,13 @@ class _LoginScreenState extends State<LoginScreen>
       end: Offset.zero,
     ).animate(CurvedAnimation(parent: _anim, curve: Curves.easeOut));
     _anim.forward();
+    // A10-29·h (SOL): los listeners de limpieza del error
+    // se registran FUERA de la cadena de preferencias —
+    // antes vivían dentro del .then, sin catchError: si la
+    // lectura fallaba, el error quedaba sin capturar y la
+    // limpieza al teclear nunca se enganchaba.
+    _user.addListener(_limpiarErrorAlTeclear);
+    _pass.addListener(_limpiarErrorAlTeclear);
     // Recupera el último usuario
     SharedPreferences.getInstance().then((p) {
       // 1.36 H-B1 (136-432): si la pantalla ya murió, no se
@@ -90,13 +97,16 @@ class _LoginScreenState extends State<LoginScreen>
       if (!mounted) return;
       final u = p.getString('ultimo_usuario');
       if (u != null && u.isNotEmpty) {
+        // 1.36 H-B1 (136-437): el relleno automático no
+        // debe borrar el aviso de sesión — se desengancha
+        // la limpieza solo durante la asignación.
+        _user.removeListener(_limpiarErrorAlTeclear);
         _user.text = u;
+        _user.addListener(_limpiarErrorAlTeclear);
       }
-      // 1.36 H-B1 (136-437): enganchar la limpieza del
-      // error DESPUÉS de la recuperación, para que el
-      // relleno automático no borre el aviso de sesión.
-      _user.addListener(_limpiarErrorAlTeclear);
-      _pass.addListener(_limpiarErrorAlTeclear);
+    }).catchError((_) {
+      // Sin recuperación posible: el login sigue con los
+      // campos vacíos y la limpieza ya enganchada.
     });
     // Resalta el campo activo
     _userFocus.addListener(() => setState(() {}));
