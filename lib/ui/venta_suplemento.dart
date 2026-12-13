@@ -29,7 +29,6 @@ import '../fotos.dart';
 import '../localdb.dart';
 import '../negocio.dart';
 import '../auth.dart';
-import '../permisos.dart';
 import '../permisos_entrenador.dart';
 import 'permisos_ui.dart';
 import '../tiempo.dart';
@@ -141,7 +140,6 @@ class _VentaSuplementoScreenState
   // v1.3.4 (B3/C-Auditoría, candado b): motivo del precio distinto al
   // oficial. Obligatorio (mín. 5 caracteres) si quien vende NO es el dueño.
   final _notaPrecio = TextEditingController();
-  final _permisos = Permisos();
   // DIN2-4-01 (1.49): la tasa OFICIAL (ajustes del dueño)
   // cargada al abrir — para quien no es dueño es LA tasa
   // de la venta, la tecleada no manda (ver _tasaUsd).
@@ -270,7 +268,7 @@ class _VentaSuplementoScreenState
     // _precioDifiere daba falso y la venta salía sin nota
     // ni rastro, con el dueño esperando el doble de lo
     // entregado. El entrenador la ve, no la toca.
-    if (!_permisos.esDueno) {
+    if (!AuthService().isOwner) {
       mostrarSnack(context,
           'La tasa la fija el dueño en Ajustes: se usa la '
           'oficial para esta venta.',
@@ -348,7 +346,7 @@ class _VentaSuplementoScreenState
     // ajustes, nunca el texto del campo (que ya no puede
     // editar, pero ningún camino futuro debe poder colar
     // otra tasa a la conversión ni a la op `usd_tasa`).
-    if (!_permisos.esDueno && _tasaOficial != null) {
+    if (!AuthService().isOwner && _tasaOficial != null) {
       return _tasaOficial;
     }
     final v = double.tryParse(_tasa.text.trim().replaceAll(',', '.'));
@@ -722,7 +720,7 @@ class _VentaSuplementoScreenState
     // (mín. 5 caracteres). Sin nota no se puede confirmar.
     final difiere = _precioDifiere;
     final notaPrecio = _notaPrecio.text.trim();
-    if (difiere && !_permisos.esDueno && notaPrecio.length < 5) {
+    if (difiere && !AuthService().isOwner && notaPrecio.length < 5) {
       await DialogoApp.confirmar(context,
           titulo: 'Falta la nota de precio',
           mensaje: 'Vas a vender a un precio distinto al oficial. '
@@ -1086,7 +1084,7 @@ class _VentaSuplementoScreenState
     // el candado de nota_precio. Misma validación que _guardar().
     final difiere = _precioDifiere;
     final notaPrecio = _notaPrecio.text.trim();
-    if (difiere && !_permisos.esDueno && notaPrecio.length < 5) {
+    if (difiere && !AuthService().isOwner && notaPrecio.length < 5) {
       await DialogoApp.confirmar(context,
           titulo: 'Falta la nota de precio',
           mensaje: 'Vas a vender a un precio distinto al oficial. '
@@ -1208,7 +1206,7 @@ class _VentaSuplementoScreenState
             const EncabezadoSeccion(titulo: 'Motivo del precio distinto'),
             CampoTexto(
               controller: _notaPrecio,
-              etiqueta: _permisos.esDueno
+              etiqueta: AuthService().isOwner
                   ? 'Motivo (opcional para el dueño)'
                   : 'Motivo (obligatorio, mín. 5 caracteres)',
               hint: 'Ej: Autorizado por Jc por compra de 2 botes',
@@ -1230,7 +1228,7 @@ class _VentaSuplementoScreenState
           CampoMontoPad(
             // DIN2-4-01: para el entrenador la etiqueta dice
             // la verdad — es la tasa oficial, no editable.
-            etiqueta: _permisos.esDueno
+            etiqueta: AuthService().isOwner
                 ? 'Tasa (CUP por 1 USD) — obligatoria'
                 : 'Tasa oficial (CUP por 1 USD)',
             valor: _tasa.text,

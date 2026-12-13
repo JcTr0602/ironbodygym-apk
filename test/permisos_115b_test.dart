@@ -158,13 +158,14 @@ void main() {
 
   group('P7 legacy y clave', () {
     test('permisos_deprecada_sigue_importable_y_usable', () {
-      // Compatibilidad de importadores (detalle_suplemento,
-      // venta_suplemento): la clase existe y sus getters siguen
-      // respondiendo; la deprecación es solo una marca.
+      // A10-30·a (1.50): las pantallas migraron esDueno a
+      // AuthService.isOwner y los getters muertos
+      // (esEntrenador/cobrar/inscribir, fail-open sin
+      // llamadores) se borraron de la clase legacy; la clase
+      // sigue importable y su esDueno respondiendo.
       // ignore: deprecated_member_use
       final perm = Permisos();
-      expect(perm.cobrar, isTrue);
-      expect(perm.inscribir, isTrue);
+      expect(perm.esDueno, isA<bool>());
     });
 
     test('can_ver_ranking_servicios_fail_closed_sin_clave', () async {

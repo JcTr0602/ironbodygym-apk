@@ -21,7 +21,6 @@ import '../cliente_protegido.dart';
 import '../fotos.dart';
 import '../localdb.dart';
 import '../negocio.dart';
-import '../permisos.dart';
 import '../tipos_pago.dart';
 import '../permisos_entrenador.dart';
 import 'permisos_ui.dart';
@@ -163,7 +162,6 @@ class _DialogoVentaRapidaState extends State<_DialogoVentaRapida> {
   // va sin método.
   String? _metodoPago;
   final _busqueda = TextEditingController();
-  final _permisos = Permisos();
 
   int? _clienteId;
   String _clienteNombre = '';
@@ -244,7 +242,7 @@ class _DialogoVentaRapidaState extends State<_DialogoVentaRapida> {
     if (!fiadoEfectivo && _metodoPago == null) return false;
     // Candado b: precio distinto + no dueño → nota_precio obligatoria.
     if (_precioDifiere &&
-        !_permisos.esDueno &&
+        !AuthService().isOwner &&
         _notaPrecio.text.trim().length < 5) {
       return false;
     }
@@ -541,14 +539,14 @@ class _DialogoVentaRapidaState extends State<_DialogoVentaRapida> {
               const SizedBox(height: AppEspacio.sm),
               CampoTexto(
                 controller: _notaPrecio,
-                etiqueta: _permisos.esDueno
+                etiqueta: AuthService().isOwner
                     ? 'Motivo del precio distinto (opcional para el dueño)'
                     : 'Motivo del precio distinto (obligatorio)',
                 hint: 'Ej: Autorizado por Jc',
                 icono: Icons.edit_note_rounded,
                 // F2B-02: el motivo que apaga Confirmar se dice
                 // JUNTO al campo, con su contador en vivo.
-                errorText: (!_permisos.esDueno &&
+                errorText: (!AuthService().isOwner &&
                         _notaPrecio.text.trim().length < 5)
                     ? 'Faltan ${5 - _notaPrecio.text.trim().length} '
                         'caracteres para poder confirmar'
