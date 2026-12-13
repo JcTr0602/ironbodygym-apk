@@ -196,6 +196,11 @@ String _fnvTextoFoto(String s) {
 /// servicios, adelantos, bonos) + el tamaño de la cola de
 /// lectura + la meta de usuarios. Si un insumo se mueve
 /// DURANTE el ensamblado, la huella cambia.
+/// 1.50 (A9b-13): la huella de insumos, pública para que los
+/// ensambladores que componen SOBRE la foto (totalNetoNominaMes)
+/// puedan verificar que nada cambió entre sus lecturas.
+Future<String> huellaInsumosFoto() => _huellaInsumosFoto();
+
 Future<String> _huellaInsumosFoto() async {
   final selloLectura = ++_lecturasHuellaFoto;
   final partes = <String>[];

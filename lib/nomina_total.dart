@@ -67,14 +67,25 @@ double totalNetoNomina({
 /// inventado (misma regla que ya tenía el Panel).
 Future<double?> totalNetoNominaMes(String pref) async {
   try {
-    final foto = await fotoNominaMes(pref);
-    final pagaronSeguro =
-        await NominaPrecalc.instance.asegurarSeguro(pref);
-    // F1D-08: conteo no fiable -> null (Home conserva el bueno).
-    if (pagaronSeguro == null) return null;
-    final pagaron = pagaronSeguro;
-    final bonos = await leerBonosMesConMigracion(pref);
-    return netoTotalDueno(foto, clientesPagados: pagaron, bonos: bonos);
+    // 1.50 (A9b-13): la terna (foto + conteo + bonos) se lee
+    // bajo la MISMA guardia de huella de la foto: si un sync
+    // mueve los insumos entre lecturas, el total sería una
+    // mezcla de dos instantes que nunca existió -> null (la
+    // llamadora conserva el valor anterior), con un reintento.
+    for (var intento = 0; intento < 2; intento++) {
+      final antes = await huellaInsumosFoto();
+      final foto = await fotoNominaMes(pref);
+      final pagaronSeguro =
+          await NominaPrecalc.instance.asegurarSeguro(pref);
+      // F1D-08: conteo no fiable -> null (Home conserva el bueno).
+      if (pagaronSeguro == null) return null;
+      final pagaron = pagaronSeguro;
+      final bonos = await leerBonosMesConMigracion(pref);
+      final despues = await huellaInsumosFoto();
+      if (antes != despues) continue;
+      return netoTotalDueno(foto, clientesPagados: pagaron, bonos: bonos);
+    }
+    return null;
   } catch (_) {
     return null;
   }
