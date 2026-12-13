@@ -68,6 +68,12 @@ class _DetalleIncidenciaScreenState extends State<DetalleIncidenciaScreen> {
   bool _recargando = false;
   bool get _ocupado => _mutando || _recargando;
 
+  /// A10-24·n: generación de carga — una respuesta vieja
+  /// que aterriza tras una recarga más nueva no pisa la
+  /// foto vigente (su _inc.version alimenta el OCC de las
+  /// mutaciones: aplicar la vieja provocaba rechazos).
+  int _genCarga = 0;
+
   @override
   void initState() {
     super.initState();
@@ -81,6 +87,7 @@ class _DetalleIncidenciaScreenState extends State<DetalleIncidenciaScreen> {
   }
 
   Future<void> _cargar() async {
+    final gen = ++_genCarga;
     // P-GES-16: toda recarga (no la primera, que ya pinta
     // el spinner) marca _recargando hasta terminar.
     if (_inc != null && mounted) {
@@ -90,8 +97,8 @@ class _DetalleIncidenciaScreenState extends State<DetalleIncidenciaScreen> {
     // SIEMPRE (y el fallo queda en bitácora), también si una lectura local lanza a mitad
     // (spinner eterno: la clase de la ficha 2026-11-02).
     try {
-      await _cargarDatos();
-      if (mounted && _errorCarga != null) {
+      await _cargarDatos(gen);
+      if (mounted && gen == _genCarga && _errorCarga != null) {
         setState(() => _errorCarga = null);
       }
     } catch (e) {
@@ -100,20 +107,25 @@ class _DetalleIncidenciaScreenState extends State<DetalleIncidenciaScreen> {
       AppLog.error('ui', 'carga_fallo', d: '$e');
       // B-15: y se VE como error con Reintentar, no como
       // «No encontrada».
-      if (mounted) {
+      if (mounted && gen == _genCarga) {
         setState(() => _errorCarga = mensajeErrorAmable(e));
       }
     } finally {
-      if (mounted && _cargando) {
-        setState(() => _cargando = false);
-      }
-      if (mounted && _recargando) {
-        setState(() => _recargando = false);
+      // A10-24·n: solo la carga VIGENTE baja las banderas;
+      // una vieja que termina tarde no libera _recargando
+      // de la que sigue en vuelo.
+      if (mounted && gen == _genCarga) {
+        if (_cargando) {
+          setState(() => _cargando = false);
+        }
+        if (_recargando) {
+          setState(() => _recargando = false);
+        }
       }
     }
   }
 
-  Future<void> _cargarDatos() async {
+  Future<void> _cargarDatos(int gen) async {
     final d = await LocalDb.instance.db;
     // Incidencia (local primero)
     var rows = await d.query('incidencias_local',
@@ -123,7 +135,9 @@ class _DetalleIncidenciaScreenState extends State<DetalleIncidenciaScreen> {
             where: 'id = ?', whereArgs: [widget.incidenciaId])
         : rows;
     if (rows.isEmpty) {
-      if (mounted) setState(() => _cargando = false);
+      if (mounted && gen == _genCarga) {
+        setState(() => _cargando = false);
+      }
       return;
     }
     final inc = Incidencia.fromMap(rows.first);
@@ -189,7 +203,8 @@ class _DetalleIncidenciaScreenState extends State<DetalleIncidenciaScreen> {
       }
     }
 
-    if (mounted) {
+    // A10-24·n: una carga superada no aplica su foto.
+    if (mounted && gen == _genCarga) {
       setState(() {
         _inc = inc;
         _tipo = tipo;
@@ -800,7 +815,10 @@ class _DetalleIncidenciaScreenState extends State<DetalleIncidenciaScreen> {
 
   Future<void> _enviarComentario() async {
     final texto = _ctrlComentario.text.trim();
-    if (texto.isEmpty || _mutando) return;
+    // A10-24·n: la guarda es _ocupado (también recarga en
+    // curso), no solo _mutando: comentar sobre una foto en
+    // recarga actuaba contra datos viejos.
+    if (texto.isEmpty || _ocupado) return;
     setState(() => _mutando = true);
     // Yunque de App 1.31 (familia B-15, rama escritura): un
     // fallo de la mutación se DICE (bitácora + snack); el
@@ -854,7 +872,9 @@ class _DetalleIncidenciaScreenState extends State<DetalleIncidenciaScreen> {
       esInsert: true,
     );
     _ctrlComentario.clear();
-    _cargar();
+    // A10-24·n: se ESPERA la recarga — sin await, el
+    // llamador liberaba _mutando con la foto aún vieja.
+    await _cargar();
   }
 
   Future<void> _cambiarEstado(String nuevo) async {
@@ -1037,7 +1057,7 @@ class _DetalleIncidenciaScreenState extends State<DetalleIncidenciaScreen> {
         fotoId: fotoIdResolucion,
         fotoRuta: fotoRutaGestionada,
       );
-      _cargar();
+      await _cargar();
       return true;
     }
 
@@ -1047,7 +1067,7 @@ class _DetalleIncidenciaScreenState extends State<DetalleIncidenciaScreen> {
       ahora: ahora,
       nuevoEstado: nuevo,
     );
-    _cargar();
+    await _cargar();
     return true;
   }
 }
