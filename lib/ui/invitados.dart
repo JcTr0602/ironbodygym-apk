@@ -4217,7 +4217,14 @@ class _InvitadoDetalleScreenState extends State<InvitadoDetalleScreen> {
   Future<void> _copiarTelefono() async {
     final tel = _d?.telefono ?? '';
     if (tel.isEmpty) return;
-    await Clipboard.setData(ClipboardData(text: tel));
+    try {
+      await Clipboard.setData(ClipboardData(text: tel));
+    } catch (e) {
+      // 1.50 (A9c-18): captura genérica con registro.
+      AppLog.error('invitados', 'copiar_telefono_fallo', d: '$e');
+      _snack('No se pudo copiar el teléfono.');
+      return;
+    }
     _snack('Teléfono copiado');
   }
 
@@ -4294,6 +4301,10 @@ class _InvitadoDetalleScreenState extends State<InvitadoDetalleScreen> {
       await _cargar();
     } on InvitadoError catch (e) {
       _snack(e.mensaje);
+    } catch (e) {
+      // 1.50 (A9c-18): captura genérica con registro.
+      AppLog.error('invitados', 'conversion_fallo', d: '$e');
+      _snack('No se pudo preparar la conversión.');
     } finally {
       if (mounted) setState(() => _actuando = false);
     }
@@ -4396,6 +4407,11 @@ class _InvitadoDetalleScreenState extends State<InvitadoDetalleScreen> {
       await _cargar();
     } on InvitadoError catch (e) {
       _snack(e.mensaje);
+    } catch (e) {
+      // 1.50 (A9c-18): captura genérica con registro.
+      AppLog.error('invitados', 'cancelar_conversion_fallo',
+          d: '$e');
+      _snack('No se pudo cancelar la conversión.');
     } finally {
       if (mounted) setState(() => _actuando = false);
     }
@@ -5259,6 +5275,14 @@ class _InvitadoDetalleScreenState extends State<InvitadoDetalleScreen> {
         invitadoId: d.id,
         nombre: d.nombre,
       );
+    } catch (e) {
+      // 1.50 (A9c-18): el fallo se registra y se avisa, no escapa.
+      AppLog.error('invitados', 'registrar_visita_fallo', d: '$e');
+      if (mounted) {
+        mostrarSnack(context, 'No se pudo registrar la visita.',
+            significado: SignificadoChip.error);
+      }
+      return;
     } finally {
       _registrandoVisita = false;
     }
@@ -5929,6 +5953,10 @@ class _InvitadoDetalleScreenState extends State<InvitadoDetalleScreen> {
       await _cargar();
     } on InvitadoError catch (e) {
       _snack(e.mensaje);
+    } catch (e) {
+      // 1.50 (A9c-18): captura genérica con registro.
+      AppLog.error('invitados', 'ajustar_clave_fallo', d: '$e');
+      _snack('No se pudo ajustar la clave.');
     } finally {
       if (mounted) setState(() => _actuando = false);
     }
@@ -5975,6 +6003,12 @@ class _InvitadoDetalleScreenState extends State<InvitadoDetalleScreen> {
       Navigator.of(context).pop();
     } on InvitadoError catch (e) {
       _snack(e.mensaje);
+    } catch (e) {
+      // 1.50 (A9c-18): una excepción genérica ya no deja
+      // _actuando pegado ni la ficha bloqueada.
+      AppLog.error('invitados', 'eliminar_fallo', d: '$e');
+      _snack('No se pudo eliminar el invitado.');
+    } finally {
       if (mounted) setState(() => _actuando = false);
     }
   }
