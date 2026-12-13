@@ -99,9 +99,17 @@ Future<List<String>> nombresOtrosEntrenadores() async {
 }
 
 /// Selector «¿a quién cubres hoy?». Devuelve (cancelado,
-/// nombre): nombre null = turno propio, sin cubrir a nadie.
-Future<(bool, String?)> elegirCubreA(
-    BuildContext context, List<String> nombres) async {
+/// elegido): elegido null = turno propio, sin cubrir a
+/// nadie.
+/// 1.50 (A9d-26): el selector trabaja con el REGISTRO
+/// (nombre, telegram_id) de [otrosEntrenadores], no con la
+/// lista de nombres aplanada: dos entrenadores tocayos son
+/// dos opciones distinguibles por identidad hasta el
+/// servicio. Al servicio viaja el nombre del registro
+/// elegido (compatibilidad: la marca `cubre_a` guardada y
+/// sincronizada sigue siendo el nombre, como hasta hoy).
+Future<(bool, SuplenteTurno?)> elegirCubreA(
+    BuildContext context, List<SuplenteTurno> otros) async {
   final elegido = await showDialog<int>(
     context: context,
     builder: (ctx) => SimpleDialog(
@@ -120,10 +128,10 @@ Future<(bool, String?)> elegirCubreA(
                   onPressed: () => Navigator.pop(ctx, -1),
                   child: const Text('A nadie — es mi turno'),
                 ),
-                for (var i = 0; i < nombres.length; i++)
+                for (var i = 0; i < otros.length; i++)
                   SimpleDialogOption(
                     onPressed: () => Navigator.pop(ctx, i),
-                    child: Text('Cubro a ${nombres[i]}'),
+                    child: Text('Cubro a ${otros[i].nombre}'),
                   ),
               ],
             ),
@@ -134,7 +142,7 @@ Future<(bool, String?)> elegirCubreA(
   );
   if (elegido == null) return (true, null);
   if (elegido < 0) return (false, null);
-  return (false, nombres[elegido]);
+  return (false, otros[elegido]);
 }
 
 /// Abre el turno preguntando antes por la suplencia (si
@@ -143,17 +151,19 @@ Future<(bool, String?)> elegirCubreA(
 /// excepción sube al llamador (Home/hub la muestran amable)
 /// y el turno NO se abre: nunca un «normal» fingido.
 Future<bool> abrirTurnoConSuplente(BuildContext context) async {
-  final nombres = await nombresOtrosEntrenadores();
+  // 1.50 (A9d-26): registros (nombre, tid), no nombres
+  // aplanados — la elección es por identidad.
+  final otros = await otrosEntrenadores();
   // 1.36 H-C2 (136-786): el contexto se comprueba tras
   // CADA await, no solo tras el primero.
   if (!context.mounted) return false;
-  if (nombres.isEmpty) {
+  if (otros.isEmpty) {
     await TurnoService.instance.abrirTurno();
     return true;
   }
-  final (cancelado, cubreA) = await elegirCubreA(context, nombres);
+  final (cancelado, elegido) = await elegirCubreA(context, otros);
   if (cancelado || !context.mounted) return false;
-  await TurnoService.instance.abrirTurno(cubreA: cubreA);
+  await TurnoService.instance.abrirTurno(cubreA: elegido?.nombre);
   return true;
 }
 
@@ -161,9 +171,11 @@ Future<bool> abrirTurnoConSuplente(BuildContext context) async {
 Future<void> marcarCubreA(BuildContext context) async {
   // SL-11 (G12-5): misma regla al remarcar — si la lectura
   // falla se avisa y no se toca la marca, en silencio no.
-  final List<String> nombres;
+  // 1.50 (A9d-26): registros (nombre, tid), no nombres
+  // aplanados — la elección es por identidad.
+  final List<SuplenteTurno> otros;
   try {
-    nombres = await nombresOtrosEntrenadores();
+    otros = await otrosEntrenadores();
   } catch (e) {
     if (context.mounted) {
       mostrarSnack(context,
@@ -175,14 +187,15 @@ Future<void> marcarCubreA(BuildContext context) async {
   // 1.39 (Argón M5-11): tras este await también hay guarda
   // de contexto (la había solo tras el diálogo).
   if (!context.mounted) return;
-  if (nombres.isEmpty) {
+  if (otros.isEmpty) {
     if (context.mounted) {
       mostrarSnack(
           context, 'No hay otros entrenadores configurados.');
     }
     return;
   }
-  final (cancelado, cubreA) = await elegirCubreA(context, nombres);
+  final (cancelado, elegido) = await elegirCubreA(context, otros);
+  final cubreA = elegido?.nombre;
   // 136-786: tras el diálogo, el contexto sigue vivo o
   // no se actúa.
   if (cancelado || !context.mounted) return;
