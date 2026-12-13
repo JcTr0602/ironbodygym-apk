@@ -62,13 +62,16 @@ void main() {
     await tester.pump();
     await _drenar(tester);
 
-    await tester.tap(find.text('Registrar medida'));
+    // 1.50 (B2b-10/B2b-11): hay dos «Registrar medida» (la
+    // cabecera y la acción del vacío) y el diálogo es el
+    // unificado, que confirma con «Guardar».
+    await tester.tap(find.text('Registrar medida').first);
     await _drenar(tester);
     // El primer campo del diálogo es el peso.
     final campoPeso = find.byType(TextField).first;
     await tester.enterText(campoPeso, '95');
     await tester.pump();
-    await tester.tap(find.widgetWithText(FilledButton, 'Registrar'));
+    await tester.tap(find.text('Guardar'));
     await _drenar(tester);
 
     expect(find.text('Medida registrada.'), findsOneWidget);

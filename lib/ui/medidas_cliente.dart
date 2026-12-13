@@ -18,22 +18,14 @@ import '../mediciones_cliente.dart';
 import '../negocio.dart' show fmtFecha;
 import '../permisos_entrenador.dart';
 import 'componentes.dart';
+import 'dialogo_medicion.dart';
 import 'diseno.dart';
 import 'grafico_metrica.dart';
 
 /// Nombre legible de cada métrica para chips y gráficos.
-const Map<String, String> kNombreMetrica = {
-  'peso_kg': 'Peso',
-  'cintura_cm': 'Cintura',
-  'brazo_cm': 'Brazo',
-  'pecho_cm': 'Pecho',
-  'muslo_cm': 'Muslo',
-  'cadera_cm': 'Cadera',
-  'grasa_pct': 'Grasa corporal',
-};
-
-String nombreMetrica(String clave) =>
-    kNombreMetrica[clave] ?? clave.replaceAll('_', ' ');
+// 1.50 (B2b-11): kNombreMetrica/nombreMetrica viven ahora
+// en mediciones_cliente.dart (capa de datos), compartidos
+// con el diálogo unificado de medición.
 
 /// Valor con un decimal y coma, como pinta la ficha.
 /// 1.49 (A6c-16): la definición vive en grafico_metrica
@@ -85,55 +77,10 @@ class _TarjetaMedidasState extends State<TarjetaMedidas> {
   // 1.28 (M4-A12): registro en curso — dos toques abrían
   // dos diálogos y registraban la fila dos veces.
   bool _registrando = false;
-  // 1.28 (M4-B3): la tarjeta enseña la evolución (última
-  // medición + gráfico); el historial entero solo con
-  // «Ver todo».
-  bool _verTodo = false;
-  // 1.36 FICHA (136-210): «Ver todo» pinta el historial
-  // por tramos de 40 (antes, todas las mediciones en un
-  // solo Column de golpe) y la serie/los deltas se
-  // memoizan por identidad de la lista de medidas.
-  int _topeVerTodo = 40;
-  List<Map<String, dynamic>>? _medidasMemoSerie;
-  String? _metricaMemoSerie;
-  List<({DateTime fecha, double valor})>? _serieMemo;
+  // Los deltas de la última medición se memoizan por
+  // identidad de la lista (136-210).
   List<Map<String, dynamic>>? _medidasMemoDeltas;
   Map<String, double?>? _deltasMemo;
-
-  List<({DateTime fecha, double valor})> _serieVigente() {
-    if (identical(_medidas, _medidasMemoSerie) &&
-        _metricaVigente == _metricaMemoSerie &&
-        _serieMemo != null) {
-      return _serieMemo!;
-    }
-    // P-GES-42: serie ÚNICA de la casa (construirSerieMetrica):
-    // parseo tolerante, desempate estable y descartes con motivo.
-    final s = construirSerieMetrica(
-      [
-        for (final m in _medidas)
-          <String, dynamic>{
-            'fecha': m['fecha_medicion'] ?? m['fecha'],
-            // La fila guarda las métricas en su mapa `medidas`;
-            // un valor ≤ 0 no es medición (filtro histórico de
-            // serieMedicion) y entra como descarte con motivo.
-            _metricaVigente: (m['medidas'] is Map &&
-                    ((m['medidas'] as Map)[_metricaVigente] as num?)
-                            ?.toDouble() !=
-                        null &&
-                    ((m['medidas'] as Map)[_metricaVigente] as num)!
-                            .toDouble() >
-                        0)
-                ? (m['medidas'] as Map)[_metricaVigente]
-                : null,
-          },
-      ],
-      _metricaVigente,
-    ).puntos.map((p) => (fecha: p.fecha, valor: p.valor)).toList();
-    _medidasMemoSerie = _medidas;
-    _metricaMemoSerie = _metricaVigente;
-    _serieMemo = s;
-    return s;
-  }
 
   Map<String, double?> _deltasVigentes() {
     if (identical(_medidas, _medidasMemoDeltas) &&
@@ -145,8 +92,6 @@ class _TarjetaMedidasState extends State<TarjetaMedidas> {
     _deltasMemo = d;
     return d;
   }
-  String? _metricaGrafico;
-
   @override
   void initState() {
     super.initState();
@@ -238,9 +183,18 @@ class _TarjetaMedidasState extends State<TarjetaMedidas> {
     // ya dispuestos («used after being disposed») y con un
     // alto absurdo. Ahora el diálogo los dispone en su
     // propio dispose, cuando ya no queda ningún campo.
-    final res = await showDialog<_ResultadoMedidaDialogo>(
+    // 1.50 (B2b-11): el diálogo es el UNIFICADO de la casa
+    // (dialogo_medicion.dart), el mismo que usa Progreso:
+    // las 7 métricas, sin notas y sin peso exigido.
+    final res = await showDialog<ResultadoDialogoMedicion>(
       context: context,
-      builder: (ctx) => const _DialogoRegistrarMedida(),
+      builder: (ctx) => DialogoMedicionUnificado(
+        titulo: 'Registrar medida',
+        campos: kMetricasMedicion.keys.toList(),
+        ayuda: 'Escribe al menos una medida. Las filas no se '
+            'editan: si te equivocas, registra otra fila '
+            'corregida.',
+      ),
     );
     if (res == null || !mounted) return;
     final medidas = res.medidas;
@@ -281,85 +235,6 @@ class _TarjetaMedidasState extends State<TarjetaMedidas> {
         mostrarSnack(context, mensajeErrorAmable(e), significado: SignificadoChip.error);
       }
     }
-  }
-
-  // 1.49 (A6c-01): memo de _metricasConDatos por identidad
-  // de la lista de mediciones (antes se reescaneaban TODAS
-  // las mediciones en cada lectura del getter, y el build
-  // lo lee varias veces).
-  List<Map<String, dynamic>>? _medidasMemoMetricas;
-  List<String>? _metricasConDatosMemo;
-
-  /// Métricas con al menos un punto, en el orden canónico
-  /// de la lista cerrada (las que la tarjeta puede graficar).
-  List<String> get _metricasConDatos {
-    if (identical(_medidasMemoMetricas, _medidas) &&
-        _metricasConDatosMemo != null) {
-      return _metricasConDatosMemo!;
-    }
-    final presentes = <String>{};
-    for (final m in _medidas) {
-      final medidas = m['medidas'];
-      if (medidas is Map) {
-        for (final k in medidas.keys) {
-          presentes.add('$k');
-        }
-      }
-    }
-    final resultado = [
-      for (final k in kMetricasMedicion.keys)
-        if (presentes.contains(k)) k,
-    ];
-    _medidasMemoMetricas = _medidas;
-    _metricasConDatosMemo = resultado;
-    return resultado;
-  }
-
-  String get _metricaVigente {
-    final conDatos = _metricasConDatos;
-    final elegida = _metricaGrafico;
-    if (elegida != null && conDatos.contains(elegida)) return elegida;
-    if (conDatos.contains('peso_kg')) return 'peso_kg';
-    return conDatos.isEmpty ? 'peso_kg' : conDatos.first;
-  }
-
-  Widget _filaHistorial(Map<String, dynamic> m) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        const Divider(height: 16),
-        Row(
-          children: [
-            Expanded(
-              child: Text(fmtFecha(m['fecha_medicion'] as String?),
-                  style: AppTexto.cuerpo
-                      .copyWith(fontWeight: FontWeight.w600)),
-            ),
-            if (m['espejado'] != true)
-              const Text('por sincronizar',
-                  style: AppTexto.secundario),
-          ],
-        ),
-        const SizedBox(height: 2),
-        Text(
-          // 1.50 (A6c-25): la misma guarda `is Map` que el
-          // propio archivo usa en otros sitios — un medidas
-          // ausente o corrupto ya no tumba la fila en build.
-          (m['medidas'] is Map
-                  ? Map<String, dynamic>.from(m['medidas'] as Map)
-                  : const <String, dynamic>{})
-              .entries
-              .map((e) {
-            final spec = kMetricasMedicion[e.key];
-            final unidad = spec?.unidad ?? '';
-            final v = (e.value as num?)?.toDouble();
-            return '${nombreMetrica(e.key)}: '
-                '${v == null ? '${e.value}' : _fmtMedida(v)} $unidad';
-          }).join(' · '),
-          style: AppTexto.cuerpo,
-        ),
-      ],
-    );
   }
 
   @override
@@ -433,84 +308,13 @@ class _TarjetaMedidasState extends State<TarjetaMedidas> {
             // la variación de cada métrica contra la
             // anterior que la trae.
             const SizedBox(height: AppEspacio.sm),
+            // 1.50 (B2b-11): la tarjeta queda en RESUMEN +
+            // PUERTA — el gráfico de las 7 métricas y el
+            // historial completo viven en Progreso, que ya
+            // los absorbió enteros (series de pecho, cadera
+            // y grasa incluidas). Aquí: última medición con
+            // sus deltas y la puerta del pie.
             _ultimaDestacada(),
-            // Mini-gráfico de la métrica elegida.
-            if (_metricasConDatos.isNotEmpty) ...[
-              const SizedBox(height: AppEspacio.md),
-              Wrap(
-                spacing: AppEspacio.sm,
-                runSpacing: AppEspacio.xs,
-                children: [
-                  for (final k in _metricasConDatos)
-                    ChoiceChip(
-                      label: Text(nombreMetrica(k)),
-                      selected: _metricaVigente == k,
-                      onSelected: (_) =>
-                          setState(() => _metricaGrafico = k),
-                    ),
-                ],
-              ),
-              // 1.36 H-B2 (136-557): el cambio de métrica
-              // cruza con fundido en vez de sustituir en seco.
-              AnimatedSwitcher(
-                duration:
-                    AppMovimiento.resuelta(context, AppMovimiento.corta),
-                child: GraficoMetricaGestion(
-                  key: ValueKey(_metricaVigente),
-                  titulo:
-                      'Evolución de ${nombreMetrica(_metricaVigente).toLowerCase()}',
-                  unidad: kMetricasMedicion[_metricaVigente]?.unidad ??
-                      '',
-                  puntos: [
-                    for (final p in _serieVigente())
-                      PuntoSerie(p.fecha, p.valor),
-                  ],
-                ),
-              ),
-            ],
-            // Historial completo, solo a petición.
-            // 136-210: por tramos de 40, no de golpe.
-            // 1.36 H-B2 (136-557): el despliegue se anima en
-            // altura (AnimatedSize) en vez de aparecer de golpe.
-            AnimatedSize(
-              duration:
-                  AppMovimiento.resuelta(context, AppMovimiento.corta),
-              alignment: Alignment.topCenter,
-              child: _verTodo
-                  ? Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        for (final m in _medidas.take(_topeVerTodo))
-                          _filaHistorial(m),
-                        if (_medidas.length > _topeVerTodo)
-                          Align(
-                            alignment: Alignment.centerLeft,
-                            child: TextButton(
-                              onPressed: () =>
-                                  setState(() => _topeVerTodo += 40),
-                              child: Text(
-                                  'Ver más mediciones (${_medidas.length - _topeVerTodo} restantes)'),
-                            ),
-                          ),
-                      ],
-                    )
-                  : const SizedBox.shrink(),
-            ),
-            Align(
-              alignment: Alignment.centerLeft,
-              child: TextButton.icon(
-                onPressed: () =>
-                    setState(() => _verTodo = !_verTodo),
-                icon: Icon(
-                    _verTodo
-                        ? Icons.expand_less_rounded
-                        : Icons.expand_more_rounded,
-                    size: 18),
-                label: Text(_verTodo
-                    ? 'Ver menos'
-                    : 'Ver todo (${_medidas.length} mediciones)'),
-              ),
-            ),
             // E3-F (F-A §1.4): el pie de la tarjeta es la
             // puerta a Progreso — una fila-puerta al pie,
             // no otra tarjeta con el último dato repetido.
@@ -625,150 +429,3 @@ class _TarjetaMedidasState extends State<TarjetaMedidas> {
   }
 }
 
-/// Resultado del diálogo de registro de medida: las medidas
-/// que parsearon y los NOMBRES de los campos que no (1.29,
-/// D-B1-08: el aviso los nombra, no los descarta en silencio).
-class _ResultadoMedidaDialogo {
-  final Map<String, double> medidas;
-  final List<String> descartadas;
-  const _ResultadoMedidaDialogo(this.medidas, this.descartadas);
-}
-
-/// 1.29 (D-B1-08): el diálogo de «Registrar medida» como
-/// StatefulWidget DUEÑO de sus controladores (regla de la
-/// casa para diálogos con TextEditingController). Los
-/// dispone en su propio dispose — cuando la ruta ya se
-/// desmontó entera — en vez de al resolver showDialog,
-/// que dejaba los campos reconstruyéndose contra
-/// controladores muertos durante la animación de salida.
-class _DialogoRegistrarMedida extends StatefulWidget {
-  const _DialogoRegistrarMedida();
-
-  @override
-  State<_DialogoRegistrarMedida> createState() =>
-      _DialogoRegistrarMedidaState();
-}
-
-class _DialogoRegistrarMedidaState
-    extends State<_DialogoRegistrarMedida> {
-  final _ctrls = <String, TextEditingController>{
-    for (final k in kMetricasMedicion.keys) k: TextEditingController(),
-  };
-  // Yunque R4-M6-3: error de rango DENTRO del diálogo (ver
-  // _registrar).
-  String? _errorRango;
-  // 1.36 H-B2 (136-556): error en línea cuando no hay ninguna
-  // medida válida: el diálogo NO se cierra.
-  String? _errorVacio;
-
-  @override
-  void dispose() {
-    for (final c in _ctrls.values) {
-      c.dispose();
-    }
-    super.dispose();
-  }
-
-  void _registrar() {
-    final medidas = <String, double>{};
-    // Los campos con texto que NO parsea se NOMBRAN en el
-    // resultado (D-B1-08): un «8O» con O de letra en el peso
-    // no desaparece sin dejar rastro.
-    final descartadas = <String>[];
-    for (final e in _ctrls.entries) {
-      final txt = e.value.text.trim().replaceAll(',', '.');
-      if (txt.isEmpty) continue;
-      final v = double.tryParse(txt);
-      if (v != null) {
-        medidas[e.key] = v;
-      } else {
-        descartadas.add(nombreMetrica(e.key));
-      }
-    }
-    // 1.36 H-B2 (136-556): sin ninguna medida válida el
-    // diálogo se queda abierto con el error en línea (antes
-    // se cerraba y el aviso llegaba tarde, fuera de contexto).
-    if (medidas.isEmpty) {
-      setState(() => _errorVacio = descartadas.isEmpty
-          ? 'Escribe al menos una medida.'
-          : 'Revisa ${descartadas.join(', ')}: el valor no es un número.');
-      return;
-    }
-    // Yunque R4-M6-3: el rango se valida AQUÍ, con el
-    // diálogo abierto y lo tecleado intacto. Antes el
-    // diálogo se cerraba primero y validarMedicion
-    // rechazaba DESPUÉS: un peso de 500 kg perdía las 7
-    // medidas escritas. Los rangos salen de la misma
-    // lista cerrada que valida el registro.
-    for (final e in medidas.entries) {
-      final spec = kMetricasMedicion[e.key];
-      if (spec != null &&
-          (e.value < spec.min || e.value > spec.max)) {
-        setState(() => _errorRango =
-            '${nombreMetrica(e.key)} está fuera de rango '
-            '(${spec.min}–${spec.max} ${spec.unidad}). '
-            'Corrige el valor; lo demás queda como está.');
-        return;
-      }
-    }
-    Navigator.pop(
-        context, _ResultadoMedidaDialogo(medidas, descartadas));
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return DialogoApp(
-      titulo: 'Registrar medida',
-      iconoTitulo: Icons.straighten_rounded,
-      // 1.36 H-B2 (136-555): contenido desplazable (con el
-      // teclado abierto las 7 métricas no caben) y etiquetas
-      // por nombreMetrica, como los chips de la tarjeta.
-      contenido: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Text(
-              'Escribe al menos una medida. Las filas no se editan: '
-              'si te equivocas, registra otra fila corregida.',
-              style: AppTexto.secundario,
-            ),
-            const SizedBox(height: 8),
-            for (final e in kMetricasMedicion.entries)
-              TextField(
-                controller: _ctrls[e.key],
-                keyboardType: const TextInputType.numberWithOptions(
-                    decimal: true),
-                onChanged: (_) {
-                  if (_errorRango != null || _errorVacio != null) {
-                    setState(() {
-                      _errorRango = null;
-                      _errorVacio = null;
-                    });
-                  }
-                },
-                decoration: InputDecoration(
-                    labelText:
-                        '${nombreMetrica(e.key)} (${e.value.unidad})'),
-              ),
-            if (_errorRango != null || _errorVacio != null) ...[
-              const SizedBox(height: 8),
-              Text(
-                _errorRango ?? _errorVacio!,
-                style: AppTexto.metadato.copyWith(
-                    color: AppColores.errorTexto(context)),
-              ),
-            ],
-          ],
-        ),
-      acciones: [
-        TextButton(
-          onPressed: () => Navigator.pop(context),
-          child: const Text('Cancelar'),
-        ),
-        FilledButton(
-          onPressed: _registrar,
-          child: const Text('Registrar'),
-        ),
-      ],
-    );
-  }
-}

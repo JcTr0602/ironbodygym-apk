@@ -39,6 +39,23 @@ const Map<String, ({double min, double max, String unidad})>
   'cadera_cm': (min: 10, max: 300, unidad: 'cm'),
 };
 
+/// Nombre llano de cada métrica (1.50, B2b-11: vive aquí,
+/// en la capa de datos, para que el diálogo unificado de
+/// medición y la tarjeta de Medidas lo compartan sin
+/// importarse entre pantallas).
+const Map<String, String> kNombreMetrica = {
+  'peso_kg': 'Peso',
+  'cintura_cm': 'Cintura',
+  'brazo_cm': 'Brazo',
+  'pecho_cm': 'Pecho',
+  'muslo_cm': 'Muslo',
+  'cadera_cm': 'Cadera',
+  'grasa_pct': 'Grasa corporal',
+};
+
+String nombreMetrica(String clave) =>
+    kNombreMetrica[clave] ?? clave.replaceAll('_', ' ');
+
 /// Valida un mapa de medidas. null = válido; si no, el motivo en
 /// palabras claras. PURO.
 String? validarMedicion(Map<String, double> medidas) {

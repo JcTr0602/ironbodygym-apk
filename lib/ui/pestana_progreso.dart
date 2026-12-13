@@ -14,6 +14,7 @@ import 'editor_plan_nutricional.dart';
 import 'grafico_peso.dart';
 import 'grafico_metrica.dart';
 import 'componentes.dart';
+import 'dialogo_medicion.dart';
 import 'diseno.dart';
 
 /// 1.28 (M4-A12): número tolerante para el modelo — un
@@ -143,10 +144,6 @@ List<Medicion> fusionarMedicionesRpcConPendientes(
   ]..sort((a, b) => b.createdAt.compareTo(a.createdAt));
   return fusion;
 }
-
-/// Parsea números aceptando coma decimal (teclados en español).
-double? _parseNum(String text) =>
-    double.tryParse(text.trim().replaceAll(',', '.'));
 
 /// 1.36 H-B2 (136-566): formato decimal de la casa en esta
 /// pestaña: un decimal con COMA (como la tarjeta de Medidas).
@@ -569,6 +566,29 @@ class _PestanaProgresoState extends State<PestanaProgreso> {
         unidad: 'cm',
         serie: serieMetricaOpcional(_mediciones, (m) => m.musloCm),
       ),
+      // 1.50 (B2b-11): Progreso ABSORBE el gráfico entero
+      // de la ficha: pecho, cadera y grasa también tienen
+      // serie aquí — era la condición para recortar la
+      // tarjeta de Medidas a resumen+puerta sin perder
+      // ninguna evolución.
+      (
+        id: 'pecho',
+        nombre: 'Pecho',
+        unidad: 'cm',
+        serie: serieMetricaOpcional(_mediciones, (m) => m.pechoCm),
+      ),
+      (
+        id: 'cadera',
+        nombre: 'Cadera',
+        unidad: 'cm',
+        serie: serieMetricaOpcional(_mediciones, (m) => m.caderaCm),
+      ),
+      (
+        id: 'grasa',
+        nombre: 'Grasa corporal',
+        unidad: '%',
+        serie: serieMetricaOpcional(_mediciones, (m) => m.grasaPct),
+      ),
     ];
     _medicionesMemoSeries = _mediciones;
     _seriesMemoProgreso = series;
@@ -808,34 +828,37 @@ class _PestanaProgresoState extends State<PestanaProgreso> {
     // el «used after being disposed» que Jc cazó en campo
     // en «Registrar medida» (el FIX 2 anterior solo evitaba
     // perder los valores, no el uso tras el dispose).
-    final valores = await showDialog<
-        ({
-          String peso,
-          String cintura,
-          String brazo,
-          String muslo,
-          String notas
-        })>(
+    // 1.50 (B2b-11): el diálogo es el UNIFICADO de la casa
+    // (dialogo_medicion.dart), el mismo que usa la tarjeta
+    // de Medidas de la ficha: 4 campos de siempre, notas y
+    // peso exigido, con los valores del existente precargados.
+    final valores = await showDialog<ResultadoDialogoMedicion>(
       context: context,
-      builder: (_) => _DialogoMedicion(existente: existente),
+      builder: (_) => DialogoMedicionUnificado(
+        titulo: existente == null ? 'Nueva medición' : 'Editar medición',
+        campos: const ['peso_kg', 'cintura_cm', 'brazo_cm', 'muslo_cm'],
+        iniciales: {
+          if (existente?.pesoKg != null) 'peso_kg': existente!.pesoKg!,
+          if (existente?.cinturaCm != null)
+            'cintura_cm': existente!.cinturaCm!,
+          if (existente?.brazoCm != null) 'brazo_cm': existente!.brazoCm!,
+          if (existente?.musloCm != null) 'muslo_cm': existente!.musloCm!,
+        },
+        exigePeso: true,
+        conNotas: true,
+        notasIniciales: existente?.notas ?? '',
+      ),
     );
     if (valores == null || !mounted) return;
-    final pesoStr = valores.peso;
-    final cinturaStr = valores.cintura;
-    final brazoStr = valores.brazo;
-    final musloStr = valores.muslo;
     final notasStr = valores.notas;
 
-    // 1.49 (A6c-15): cada campo se parsea UNA vez (antes
-    // _parseNum se repetia en el mapa de validacion y otra
-    // vez al armar los parametros de la RPC). El dialogo
-    // ya valido peso y rangos dentro (136-567), asi que la
-    // guarda de peso de aqui queda como red defensiva del
-    // flujo, no como validacion principal.
-    final peso = _parseNum(pesoStr);
-    final cintura = _parseNum(cinturaStr);
-    final brazo = _parseNum(brazoStr);
-    final muslo = _parseNum(musloStr);
+    // El diálogo unificado ya parseó y validó peso y rangos
+    // dentro (B2b-11): el flujo recibe doubles. La guarda de
+    // peso queda como red defensiva, no como validación.
+    final peso = valores.medidas['peso_kg'];
+    final cintura = valores.medidas['cintura_cm'];
+    final brazo = valores.medidas['brazo_cm'];
+    final muslo = valores.medidas['muslo_cm'];
     if (peso == null) {
       if (mounted) {
         mostrarSnack(context, 'El peso es requerido', significado: SignificadoChip.alerta);
@@ -1059,169 +1082,3 @@ class _PestanaProgresoState extends State<PestanaProgreso> {
 /// casa. Devuelve los textos tecleados por Navigator.pop;
 /// cancelar devuelve null. El parseo, los rangos y la RPC
 /// siguen en la pestaña, como siempre.
-class _DialogoMedicion extends StatefulWidget {
-  const _DialogoMedicion({required this.existente});
-
-  final Medicion? existente;
-
-  @override
-  State<_DialogoMedicion> createState() => _DialogoMedicionState();
-}
-
-class _DialogoMedicionState extends State<_DialogoMedicion> {
-  late final TextEditingController _pesoCtrl;
-  late final TextEditingController _cinturaCtrl;
-  late final TextEditingController _brazoCtrl;
-  late final TextEditingController _musloCtrl;
-  late final TextEditingController _notasCtrl;
-
-  @override
-  void initState() {
-    super.initState();
-    final e = widget.existente;
-    _pesoCtrl =
-        TextEditingController(text: e?.pesoKg?.toString() ?? '');
-    _cinturaCtrl =
-        TextEditingController(text: e?.cinturaCm?.toString() ?? '');
-    _brazoCtrl =
-        TextEditingController(text: e?.brazoCm?.toString() ?? '');
-    _musloCtrl =
-        TextEditingController(text: e?.musloCm?.toString() ?? '');
-    _notasCtrl = TextEditingController(text: e?.notas ?? '');
-  }
-
-  @override
-  void dispose() {
-    _pesoCtrl.dispose();
-    _cinturaCtrl.dispose();
-    _brazoCtrl.dispose();
-    _musloCtrl.dispose();
-    _notasCtrl.dispose();
-    super.dispose();
-  }
-
-  // 1.36 H-B2 (136-567): la validación vive DENTRO del
-  // diálogo y conserva lo tecleado (antes el diálogo se
-  // cerraba y el error llegaba por snack, perdiendo el
-  // formulario).
-  String? _errorDialogo;
-
-  void _guardar() {
-    final peso = _parseNum(_pesoCtrl.text);
-    if (peso == null) {
-      setState(() => _errorDialogo =
-          'El peso es requerido y debe ser un número.');
-      return;
-    }
-    final medidasForm = <String, double>{
-      'peso_kg': peso,
-      if (_parseNum(_cinturaCtrl.text) != null)
-        'cintura_cm': _parseNum(_cinturaCtrl.text)!,
-      if (_parseNum(_brazoCtrl.text) != null)
-        'brazo_cm': _parseNum(_brazoCtrl.text)!,
-      if (_parseNum(_musloCtrl.text) != null)
-        'muslo_cm': _parseNum(_musloCtrl.text)!,
-    };
-    final errorRango = validarMedicion(medidasForm);
-    if (errorRango != null) {
-      setState(() => _errorDialogo = errorRango);
-      return;
-    }
-    Navigator.pop(
-        context,
-        (
-          peso: _pesoCtrl.text,
-          cintura: _cinturaCtrl.text,
-          brazo: _brazoCtrl.text,
-          muslo: _musloCtrl.text,
-          notas: _notasCtrl.text,
-        ));
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    // F6-08: DialogoApp compartido.
-    return DialogoApp(
-      titulo:
-          widget.existente == null ? 'Nueva medición' : 'Editar medición',
-      contenido: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            TextField(
-              controller: _pesoCtrl,
-              autofocus: true,
-              textInputAction: TextInputAction.next,
-              keyboardType:
-                  const TextInputType.numberWithOptions(decimal: true),
-              decoration: const InputDecoration(
-                labelText: 'Peso (kg) *',
-              ),
-            ),
-            const SizedBox(height: 8),
-            TextField(
-              controller: _cinturaCtrl,
-              
-              textInputAction: TextInputAction.next,
-              keyboardType:
-                  const TextInputType.numberWithOptions(decimal: true),
-              decoration: const InputDecoration(
-                labelText: 'Cintura (cm)',
-              ),
-            ),
-            const SizedBox(height: 8),
-            TextField(
-              controller: _brazoCtrl,
-              
-              textInputAction: TextInputAction.next,
-              keyboardType:
-                  const TextInputType.numberWithOptions(decimal: true),
-              decoration: const InputDecoration(
-                labelText: 'Brazo (cm)',
-              ),
-            ),
-            const SizedBox(height: 8),
-            TextField(
-              controller: _musloCtrl,
-              
-              textInputAction: TextInputAction.next,
-              keyboardType:
-                  const TextInputType.numberWithOptions(decimal: true),
-              decoration: const InputDecoration(
-                labelText: 'Muslo (cm)',
-              ),
-            ),
-            const SizedBox(height: 8),
-            TextField(
-              controller: _notasCtrl,
-              textInputAction: TextInputAction.done,
-              onSubmitted: (_) => _guardar(),
-              maxLines: 2,
-              decoration: const InputDecoration(
-                labelText: 'Notas',
-              ),
-            ),
-            if (_errorDialogo != null) ...[
-              const SizedBox(height: 8),
-              Align(
-                alignment: Alignment.centerLeft,
-                child: Text(_errorDialogo!,
-                    style: AppTexto.metadato.copyWith(
-                        color: AppColores.errorTexto(context))),
-              ),
-            ],
-          ],
-        ),
-      acciones: [
-        TextButton(
-          onPressed: () => Navigator.pop(context),
-          child: const Text('Cancelar'),
-        ),
-        BotonPrimario(
-          texto: 'Guardar',
-          onPressed: _guardar,
-          expandido: false,
-        ),
-      ],
-    );
-  }
-}
