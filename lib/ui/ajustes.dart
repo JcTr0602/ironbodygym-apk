@@ -674,6 +674,21 @@ class _AjustesScreenState extends State<AjustesScreen> {
     }
   }
 
+  /// A10-25·g (1.50): ante un fallo de escritura de PIN o de
+  /// ajustes NO se hace rollback ciego ni se anuncia éxito:
+  /// se recarga la configuración REAL desde disco, se muestra
+  /// ese estado y se avisa. El estado de seguridad (PIN /
+  /// bloqueo) nunca queda ambiguo tras un fallo parcial.
+  Future<void> _trasFalloEscrituraAjustes(Object e, String donde) async {
+    AppLog.error('ajustes', 'escritura_fallo_$donde', d: '$e');
+    await _cargar();
+    if (!mounted) return;
+    mostrarSnack(context,
+        'No se pudo guardar ese cambio. Se muestra la '
+        'configuración real guardada en este teléfono.',
+        significado: SignificadoChip.error);
+  }
+
   Future<void> _editarTexto({
     required String titulo,
     required String? valorActual,
@@ -704,7 +719,14 @@ class _AjustesScreenState extends State<AjustesScreen> {
     // Lote 2 Argón: vacío se normaliza a null (antes guardaba "" y el
     // subtítulo quedaba en blanco en vez de 'Igual que la cuenta';
     // setNombreVisible(null) borra la preferencia).
-    await guardar(texto.isEmpty ? null : texto);
+    // A10-25·g: la escritura va envuelta — ante error se
+    // recarga la configuración real, sin éxito fingido.
+    try {
+      await guardar(texto.isEmpty ? null : texto);
+    } catch (e) {
+      await _trasFalloEscrituraAjustes(e, 'editar_texto');
+      return;
+    }
     _cargar();
   }
 
@@ -731,7 +753,13 @@ class _AjustesScreenState extends State<AjustesScreen> {
     );
     if (entrada == null || !mounted) return;
     final v = entrada.trim();
-    await guardar(v);
+    // A10-25·g: escritura envuelta, como _editarTexto.
+    try {
+      await guardar(v);
+    } catch (e) {
+      await _trasFalloEscrituraAjustes(e, 'editar_campo');
+      return;
+    }
     _cargar();
   }
 
@@ -968,10 +996,19 @@ class _AjustesScreenState extends State<AjustesScreen> {
     );
     if (res == null || !mounted) return;
     if (res.accion == 'quitar') {
-      // PIN eliminado: actualizar estado y desactivar el bloqueo.
-      await _perfil.setBloqueoMinutos(0);
-      // v1.3.1: limpiar ciclos de bloqueo acumulados.
-      await _perfil.reiniciarBloqueoPin();
+      // A10-25·g: cadena envuelta y setState protegido con
+      // mounted (esta rama no lo comprobaba): ante error se
+      // recarga la configuración real desde disco.
+      try {
+        // PIN eliminado: actualizar estado y desactivar el bloqueo.
+        await _perfil.setBloqueoMinutos(0);
+        // v1.3.1: limpiar ciclos de bloqueo acumulados.
+        await _perfil.reiniciarBloqueoPin();
+      } catch (e) {
+        await _trasFalloEscrituraAjustes(e, 'quitar_pin');
+        return;
+      }
+      if (!mounted) return;
       setState(() {
         _tienePin = false;
         _pinDanado = false;
@@ -994,10 +1031,17 @@ class _AjustesScreenState extends State<AjustesScreen> {
       _msg('Los PIN no coinciden');
       return;
     }
-    final hash = await _perfil.hashPinNuevo(p1);
-    await _perfil.setPinHash(hash);
-    // v1.3.1: limpiar ciclos de bloqueo acumulados.
-    await _perfil.reiniciarBloqueoPin();
+    // A10-25·g: la cadena de guardado del PIN va envuelta;
+    // un fallo a mitad no anuncia «PIN configurado».
+    try {
+      final hash = await _perfil.hashPinNuevo(p1);
+      await _perfil.setPinHash(hash);
+      // v1.3.1: limpiar ciclos de bloqueo acumulados.
+      await _perfil.reiniciarBloqueoPin();
+    } catch (e) {
+      await _trasFalloEscrituraAjustes(e, 'guardar_pin');
+      return;
+    }
     if (mounted) {
       setState(() {
         _tienePin = true;
@@ -2035,18 +2079,25 @@ class _AjustesScreenState extends State<AjustesScreen> {
       icono: Icons.restart_alt_rounded,
     );
     if (ok != true) return;
-    await _perfil.resetAjustes();
-    await ThemeController.setTema('sistema');
-    await ThemeController.setFontScale(1.0);
-    // v1.3.1: resetear alto contraste.
-    await ThemeController.setAltoContraste(false);
+    // A10-25·g: la cadena de restablecer va envuelta — un
+    // fallo parcial recarga y muestra la configuración real.
+    try {
+      await _perfil.resetAjustes();
+      await ThemeController.setTema('sistema');
+      await ThemeController.setFontScale(1.0);
+      // v1.3.1: resetear alto contraste.
+      await ThemeController.setAltoContraste(false);
     // Yunque 3 (K7-3): el Modo Sol también vuelve a su
     // defecto (apagado), por su vía propia — resetAjustes
     // borra la clave, pero el notificador manda en sesión.
     await ThemeController.setModoSol(false);
     // ARG136-10: Reducir movimiento igual — clave borrada
     // en resetAjustes y notificador resincronizado aquí.
-    await ThemeController.setReducirMovimiento(false);
+      await ThemeController.setReducirMovimiento(false);
+    } catch (e) {
+      await _trasFalloEscrituraAjustes(e, 'restablecer');
+      return;
+    }
     _cargar();
     _msg('Ajustes restablecidos');
   }
