@@ -411,6 +411,10 @@ class _AdminScreenState extends State<AdminScreen> {
   // INVENTADO por un fallo se pintaba como cero real, se
   // marcaba fresco y se guardaba en la caché del panel.
   int _fallosLecturaCarga = 0;
+  // A10-27·f (SOL): guarda anti-doble-toque de las
+  // exportaciones del Panel (CSV, Excel y bitácora comparten
+  // la bandera: una en curso bloquea a las demás).
+  bool _exportando = false;
 
   Future<T> _seguro<T>(Future<T> Function() lectura, T respaldo) async {
     try {
@@ -1505,6 +1509,17 @@ class _AdminScreenState extends State<AdminScreen> {
     // Ronda 17 M2-H1: exportar el Excel completo exige la
     // misma guarda de dueño que _exportar().
     if (!AuthService().isOwner) return;
+    // A10-27·f: guarda anti-doble-toque (reset en finally).
+    if (_exportando) return;
+    _exportando = true;
+    try {
+      await _exportarExcelReal();
+    } finally {
+      _exportando = false;
+    }
+  }
+
+  Future<void> _exportarExcelReal() async {
     // P-GES-30 (1.48): preparar → confirmar (hojas, totales y
     // «sin nómina» nombrado) → compartir.
     final ok = await exportarExcel(confirmar: (resumen) async {
@@ -1546,6 +1561,9 @@ class _AdminScreenState extends State<AdminScreen> {
 
   Future<void> _exportarBitacora() async {
     if (!AuthService().isOwner) return;
+    // A10-27·f: guarda anti-doble-toque (reset en finally).
+    if (_exportando) return;
+    _exportando = true;
     try {
       final (path, _) = await AppLog.exportar();
       await Share.shareXFiles([XFile(path)],
@@ -1555,6 +1573,8 @@ class _AdminScreenState extends State<AdminScreen> {
         mostrarSnack(context, 'No se pudo exportar la bitácora',
             significado: SignificadoChip.error);
       }
+    } finally {
+      _exportando = false;
     }
   }
 
@@ -2381,6 +2401,9 @@ class _AdminScreenState extends State<AdminScreen> {
       }
       return;
     }
+    // A10-27·f: guarda anti-doble-toque (reset en finally).
+    if (_exportando) return;
+    _exportando = true;
     // Yunque R5-M3-4: el fallo se AVISA (antes la promesa
     // quedaba sin gestionar y el dueño no sabía si exportó).
     try {
@@ -2394,6 +2417,8 @@ class _AdminScreenState extends State<AdminScreen> {
             'No se pudo exportar: ${mensajeErrorAmable(e)}',
             significado: SignificadoChip.error);
       }
+    } finally {
+      _exportando = false;
     }
   }
 
@@ -2450,9 +2475,13 @@ class _AdminScreenState extends State<AdminScreen> {
       ],
     );
     final dir = await getTemporaryDirectory();
-    final f1 = File('${dir.path}/clientes_ironbody.csv');
+    // A10-27·f: nombre temporal ÚNICO por exportación —
+    // los nombres fijos hacían que dos exportaciones
+    // simultáneas se pisaran el mismo fichero.
+    final unico = n.microsecondsSinceEpoch;
+    final f1 = File('${dir.path}/clientes_ironbody_$unico.csv');
     final f2 = File(
-        '${dir.path}/pagos_${n.year}-${n.month.toString().padLeft(2, '0')}_ironbody.csv');
+        '${dir.path}/pagos_${n.year}-${n.month.toString().padLeft(2, '0')}_ironbody_$unico.csv');
     await f1.writeAsString(csvClientes);
     await f2.writeAsString(csvPagos);
     await Share.shareXFiles([XFile(f1.path), XFile(f2.path)],
