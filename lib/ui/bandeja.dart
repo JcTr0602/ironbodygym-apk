@@ -312,6 +312,9 @@ class _BandejaScreenState extends State<BandejaScreen>
     required String tituloInicial,
     String? textoInicial,
     required String etiquetaTexto,
+    // A10-24·i: validación DENTRO del diálogo (devuelve el
+    // error a mostrar o null si el título vale).
+    String? Function(String titulo)? validadorTitulo,
   }) {
     return showDialog<({String titulo, String texto})>(
       context: context,
@@ -320,8 +323,33 @@ class _BandejaScreenState extends State<BandejaScreen>
         tituloInicial: tituloInicial,
         textoInicial: textoInicial ?? '',
         etiquetaTexto: etiquetaTexto,
+        validadorTitulo: validadorTitulo,
       ),
     );
+  }
+
+  /// A10-24·i: las validaciones del título de un borrador
+  /// NUEVO, como texto de error para el propio diálogo:
+  /// vacío, sin letras ni números (slug vacío) o choque de
+  /// slug con un borrador existente. Antes corrían tras
+  /// cerrar y el texto tecleado se perdía.
+  String? _errorTituloBorradorNuevo(String titulo) {
+    if (titulo.isEmpty) return 'El borrador necesita un título.';
+    final slug = slugBandeja(titulo);
+    if (slug.isEmpty) {
+      return 'El título debe tener alguna letra o número.';
+    }
+    for (final b in _borradores) {
+      if ('${b['id']}' == slug) {
+        return '${b['autor_telegram_id']}' == '$_miTid'
+            ? 'Ya tienes un borrador con ese título: edítalo '
+                'desde la lista o cambia este título.'
+            : 'Ya hay un borrador con ese título, de '
+                '${_nombreAutor(b['autor_telegram_id'])}. '
+                'Cambia el título para no duplicarlo.';
+      }
+    }
+    return null;
   }
 
   /// Entrenador con permiso: borrador compartido en texto (el dueño
@@ -336,6 +364,7 @@ class _BandejaScreenState extends State<BandejaScreen>
       tituloDialogo: 'Borrador compartido',
       tituloInicial: '${s['tema'] ?? ''}',
       etiquetaTexto: 'Texto (opcional)',
+      validadorTitulo: _errorTituloBorradorNuevo,
     );
     if (r == null) return;
     final titulo = r.titulo;
@@ -390,6 +419,11 @@ class _BandejaScreenState extends State<BandejaScreen>
       tituloInicial: '${b['titulo'] ?? ''}',
       textoInicial: '${b['texto'] ?? ''}',
       etiquetaTexto: 'Texto',
+      // A10-24·i: al editar, el slug no cambia (manda el
+      // id guardado); solo el título vacío se valida
+      // dentro, para no perder el texto al fallar.
+      validadorTitulo: (titulo) =>
+          titulo.isEmpty ? 'El borrador necesita un título.' : null,
     );
     if (r == null) return;
     final titulo = r.titulo;
@@ -777,12 +811,18 @@ class _DialogoBorradorBandeja extends StatefulWidget {
     required this.tituloInicial,
     this.textoInicial = '',
     required this.etiquetaTexto,
+    this.validadorTitulo,
   });
 
   final String tituloDialogo;
   final String tituloInicial;
   final String textoInicial;
   final String etiquetaTexto;
+
+  /// A10-24·i: validación del título ANTES de cerrar
+  /// (null = válido). Sin ella, el error salía tras el
+  /// pop y el texto del borrador se perdía.
+  final String? Function(String titulo)? validadorTitulo;
 
   @override
   State<_DialogoBorradorBandeja> createState() =>
@@ -792,6 +832,7 @@ class _DialogoBorradorBandeja extends StatefulWidget {
 class _DialogoBorradorBandejaState extends State<_DialogoBorradorBandeja> {
   late final TextEditingController _tituloCtrl;
   late final TextEditingController _textoCtrl;
+  String? _errorValidacion;
 
   @override
   void initState() {
@@ -823,6 +864,14 @@ class _DialogoBorradorBandejaState extends State<_DialogoBorradorBandeja> {
                 controller: _textoCtrl,
                 maxLines: 5,
                 decoration: InputDecoration(labelText: widget.etiquetaTexto)),
+            // A10-24·i: el error se lee aquí, con el
+            // diálogo abierto y el texto intacto.
+            if (_errorValidacion != null) ...[
+              const SizedBox(height: 8),
+              Text(_errorValidacion!,
+                  style: AppTexto.secundario
+                      .copyWith(color: AppColores.error)),
+            ],
           ],
         ),
       ),
@@ -831,10 +880,18 @@ class _DialogoBorradorBandejaState extends State<_DialogoBorradorBandeja> {
             onPressed: () => Navigator.pop(context),
             child: const Text('Cancelar')),
         FilledButton(
-            onPressed: () => Navigator.pop(context, (
-                  titulo: _tituloCtrl.text.trim(),
-                  texto: _textoCtrl.text.trim(),
-                )),
+            onPressed: () {
+              final titulo = _tituloCtrl.text.trim();
+              final error = widget.validadorTitulo?.call(titulo);
+              if (error != null) {
+                setState(() => _errorValidacion = error);
+                return;
+              }
+              Navigator.pop(context, (
+                titulo: titulo,
+                texto: _textoCtrl.text.trim(),
+              ));
+            },
             child: const Text('Guardar')),
       ],
     );
