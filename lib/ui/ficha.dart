@@ -823,7 +823,9 @@ int pestanaDeSeccionFicha(Widget w) {
   if (w is SeccionCongelacionFicha) return 2;
   if (w is TarjetaAccionesCliente) return 2;
   if (w is SeccionQueFaltaFicha) return 0;
-  if (w is SeccionFotoPersonal) return 0;
+  // 1.50 (B2a-13): la foto personal vive en la pestaña 1,
+  // tras las Fotos de Progreso (fotos por tarea).
+  if (w is SeccionFotoPersonal) return 1;
   if (w is TarjetaHistorialFicha) return 0;
   // 1.41 (G41-FICHA): la rama de Resumen360Ficha se
   // retira con la clase (la banda muere; sus agregados
@@ -831,10 +833,13 @@ int pestanaDeSeccionFicha(Widget w) {
   // 1.49 (A6a-14): Marcas ya se resuelve por TIPO; la
   // búsqueda por rótulo queda solo como red para una
   // Tarjeta genérica construida fuera de _seccionesCrudas.
-  if (w is SeccionMarcasAppFicha) return 1;
+  // 1.50 (B2a-10): «Marcas en la app» va a la pestaña 2
+  // (App y gestión) — es gestión de la cuenta del cliente
+  // en su app, no progreso corporal.
+  if (w is SeccionMarcasAppFicha) return 2;
   if (w is Tarjeta) {
     if (_subarbolDice(w.child, 'Panel del dueño')) return 2;
-    if (_subarbolDice(w.child, 'Marcas en la app')) return 1;
+    if (_subarbolDice(w.child, 'Marcas en la app')) return 2;
     return 0;
   }
   // E3-F (F-A): la regla del Padding «Última medida:» se
@@ -5138,7 +5143,8 @@ class _FichaScreenState extends State<FichaScreen> {
   /// Notas · Progreso y Marcas · App Clientes). Sin alturas
   /// fijas: la etiqueta puede crecer a 2 líneas al 200 %.
   Widget _barraPestanasFicha() {
-    Widget pestana(int i, String texto, String clave) {
+    Widget pestana(int i, String texto, String clave,
+        {bool aviso = false}) {
       final activa = _pestanaFicha == i;
       return Expanded(
         // 1.36 H-B1 (136-469): la pestaña se anuncia como
@@ -5182,18 +5188,40 @@ class _FichaScreenState extends State<FichaScreen> {
                 ),
               ),
             ),
-            child: Text(
-              texto,
-              maxLines: 2,
-              textAlign: TextAlign.center,
-              overflow: TextOverflow.ellipsis,
-              style: AppTexto.etiqueta.copyWith(
-                fontWeight:
-                    activa ? FontWeight.w700 : FontWeight.w500,
-                color: activa
-                    ? AppColores.textoNaranja(context)
-                    : AppColores.textoSecundario(context),
-              ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Flexible(
+                  child: Text(
+                    texto,
+                    maxLines: 2,
+                    textAlign: TextAlign.center,
+                    overflow: TextOverflow.ellipsis,
+                    style: AppTexto.etiqueta.copyWith(
+                      fontWeight:
+                          activa ? FontWeight.w700 : FontWeight.w500,
+                      color: activa
+                          ? AppColores.textoNaranja(context)
+                          : AppColores.textoSecundario(context),
+                    ),
+                  ),
+                ),
+                // 1.50 (B2a-10): punto de aviso por pestaña —
+                // lo que espera dentro se anuncia en su
+                // puerta, sin abrirla.
+                if (aviso) ...[
+                  const SizedBox(width: 5),
+                  Container(
+                    width: 8,
+                    height: 8,
+                    decoration: const BoxDecoration(
+                      color: AppColores.error,
+                      shape: BoxShape.circle,
+                    ),
+                  ),
+                ],
+              ],
             ),
           ),
           ),
@@ -5206,8 +5234,11 @@ class _FichaScreenState extends State<FichaScreen> {
           AppEspacio.lg, AppEspacio.sm, AppEspacio.lg, 0),
       child: Row(
         children: [
-          pestana(0, 'El cliente', 'ficha-tab-pagos'),
-          pestana(1, 'Progreso', 'ficha-tab-progreso'),
+          pestana(0, 'El cliente', 'ficha-tab-pagos',
+              aviso: _incidencias.isNotEmpty ||
+                  _ultimaTransferenciaPorConciliar != null),
+          pestana(1, 'Progreso', 'ficha-tab-progreso',
+              aviso: _estadoFoto == 'error'),
           pestana(2, 'App y gestión', 'ficha-tab-app'),
         ],
       ),
@@ -6216,21 +6247,6 @@ class _FichaScreenState extends State<FichaScreen> {
                       // falta» — 1.38, G13: ver su bloque.)
                       const SizedBox(
                           height: AppEspacio.md),
-                      // 1.25 T117 (F1-45): la foto personal del
-                      // cliente también vive en la ficha principal,
-                      // bajo Información personal (antes solo en la
-                      // ficha de acceso, donde casi nadie la veía).
-                      // Solo dueño, igual que allí: con otro rol el
-                      // widget ni se construye ni se llama su RPC.
-                      if (AuthService().isOwner)
-                        SeccionFotoPersonal(
-                          clienteId: widget.clienteId,
-                          // 1.25 T58: el par de fotos con la
-                          // de gestión y su visor.
-                          fotoGestion: _foto,
-                          onVerFotoGestion:
-                              _foto != null ? _verFotoGrande : null,
-                        ),
                       // 1.32 (Oleada 2 F1, desviación 2 de
                       // Argón): la galería de Fotos de
                       // Progreso (G-23) ya no viaja aquí: es
@@ -6285,6 +6301,25 @@ class _FichaScreenState extends State<FichaScreen> {
                       if (AuthService().isOwner)
                         SeccionFotosProgresoNube(
                             clienteId: widget.clienteId),
+                      // 1.50 (B2a-13): la foto personal se
+                      // mueve tras las Fotos de Progreso, en
+                      // su misma pestaña: las fotos se
+                      // ordenan por TAREA, no por origen.
+                      // 1.25 T117 (F1-45): la foto personal del
+                      // cliente también vive en la ficha principal
+                      // (antes solo en la ficha de acceso, donde
+                      // casi nadie la veía).
+                      // Solo dueño, igual que allí: con otro rol el
+                      // widget ni se construye ni se llama su RPC.
+                      if (AuthService().isOwner)
+                        SeccionFotoPersonal(
+                          clienteId: widget.clienteId,
+                          // 1.25 T58: el par de fotos con la
+                          // de gestión y su visor.
+                          fotoGestion: _foto,
+                          onVerFotoGestion:
+                              _foto != null ? _verFotoGrande : null,
+                        ),
                       // v1.2.5 (#10): incidencias relacionadas con el cliente.
                       // 1.39 (Argón M2-07): tarjeta con estado
                       // PROPIO — la expansión vivía en el State
