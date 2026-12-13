@@ -1146,7 +1146,12 @@ class _InvitadosScreenState extends State<InvitadosScreen> {
         _umbralLista = umbral;
         _visitasListaCargadas = true;
       });
-    } catch (_) {}
+    } catch (e) {
+      // 1.50 (A9c-29 · ADJ-150-11 acotada): el fallback se
+      // conserva (sin insignias), pero el fallo local ya no
+      // se traga en silencio: queda en el registro.
+      AppLog.error('invitados', 'visitas_lista_fallo', d: '$e');
+    }
   }
 
   /// 1.39 (Argón M6-03): carga las conversiones locales
@@ -1164,7 +1169,11 @@ class _InvitadosScreenState extends State<InvitadosScreen> {
       setState(() {
         _locales = {for (final c in todas) c.invitadoId: c};
       });
-    } catch (_) {}
+    } catch (e) {
+      // 1.50 (A9c-29 · ADJ-150-11 acotada): fallback conservado
+      // (sin insignias locales), fallo registrado.
+      AppLog.error('invitados', 'locales_cache_fallo', d: '$e');
+    }
   }
 
   /// 1.39 (Argón M6-08): el total del filtro activo según
@@ -4196,7 +4205,12 @@ class _InvitadoDetalleScreenState extends State<InvitadoDetalleScreen> {
     ConversionInvitado? local;
     try {
       local = await ConversionInvitadoStore().leer(widget.invitadoId);
-    } catch (_) {}
+    } catch (e) {
+      // 1.50 (A9c-29 · ADJ-150-11 acotada): fallback conservado
+      // (sin conversión local visible), fallo registrado.
+      AppLog.error('invitados', 'local_detalle_cache_fallo',
+          d: '$e');
+    }
     if (!mounted || gen != _cargaGen) return;
     if (local != null) setState(() => _local = local);
     _cargarVisitas(d);
@@ -6149,7 +6163,11 @@ class _InfoPublicaScreenState extends State<InfoPublicaScreen> {
       try {
         pendientesDurables =
             await LocalDb.instance.infoPublicaPendientes();
-      } catch (_) {
+      } catch (e) {
+        // 1.50 (A9c-29 · ADJ-150-11 acotada): fallback conservado
+        // (banner sin pendientes), fallo registrado.
+        AppLog.error('invitados', 'pendientes_info_carga_fallo',
+            d: '$e');
         pendientesDurables = {};
       }
       if (!mounted) return;
