@@ -1194,10 +1194,25 @@ class _MiTurnoScreenState extends State<MiTurnoScreen> {
                       );
                       if (confirmaObjetivo != true) return;
                     }
+                    // 1.50 (A9d-27): el forzado se RECAPTURA
+                    // al confirmar, como hace la vía normal
+                    // (ejecutarCierreTurno deriva el suyo de
+                    // su preparación fresca): los pendientes
+                    // medidos antes de los diálogos podían ir
+                    // viejos — una op sincronizada durante el
+                    // diálogo convertía un cierre limpio en
+                    // «forzado» sin serlo ya.
+                    final pendientesFrescas = await LocalDb
+                        .instance
+                        .pendientesParaEnvio(_auth.userId,
+                            forzar: true, soloPropias: true);
+                    final bloqueadasFrescas = await LocalDb
+                        .instance
+                        .opsNecesitanRevision(userId: _auth.userId);
                     final r = await ejecutarCierreTurnoPorId(
                       '${objetivo['turno_id']}',
-                      forzado: pendientes.isNotEmpty ||
-                          bloqueadas.isNotEmpty,
+                      forzado: pendientesFrescas.isNotEmpty ||
+                          bloqueadasFrescas.isNotEmpty,
                     );
                     if (!r.ok) {
                       if (ctx.mounted) Navigator.of(ctx).pop();

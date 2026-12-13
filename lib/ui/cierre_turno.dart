@@ -175,11 +175,25 @@ Future<bool> cerrarTurnoConDialogo(BuildContext context) async {
     icono: Icons.lock_rounded,
   );
   if (!ok) return false;
+  // 1.50 (A9d-27): el forzado se RECAPTURA al confirmar:
+  // el `limpio` de la preparación se midió ANTES del
+  // deslizable y el turno pudo ensuciarse (o limpiarse)
+  // durante el diálogo — confirmar con la foto envejecida
+  // cerraba como forzado un turno ya limpio, o al revés.
+  // Si la re-preparación ya no ve turno abierto, no hay
+  // nada que confirmar con la foto vieja.
+  final prepFresca = await TurnoService.instance.prepararCierre();
+  if (prepFresca['ok'] != true) {
+    if (context.mounted) {
+      mostrarSnack(context, 'No hay turno abierto para cerrar.');
+    }
+    return false;
+  }
   // Autoauditoría 1.25 ronda 2: éxito solo si el
   // servicio confirma el cierre.
   final conf = await TurnoService.instance.confirmarCierre(
-    turnoId: '${prep['turnoId']}',
-    forzado: !limpio,
+    turnoId: '${prepFresca['turnoId']}',
+    forzado: prepFresca['limpio'] != true,
   );
   if (conf['ok'] != true) {
     if (context.mounted) {
