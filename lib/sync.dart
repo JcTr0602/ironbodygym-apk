@@ -9388,7 +9388,20 @@ class SyncEngine {
     }
     if (ids.isEmpty) return;
     _refrescoSinEscrituraPendientes.addAll(ids);
+    // 1.50 (A1-16·b): presupuesto TOTAL del drenado — cada
+    // cliente puede quemar hasta 20 s de RPC y el conjunto
+    // no tenía techo: con muchos anotados, un drenado
+    // comía el ciclo entero. Al agotarse, el resto queda
+    // anotado (durable + RAM) para el próximo ciclo.
+    final relojDrenado = Stopwatch()..start();
+    const presupuestoDrenado = Duration(seconds: 60);
     for (final cid in ids) {
+      if (relojDrenado.elapsed > presupuestoDrenado) {
+        AppLog.aviso('sync', 'refresco_sin_escritura_presupuesto',
+            d: 'drenado cortado por presupuesto; el resto '
+                'queda anotado para el próximo ciclo');
+        return;
+      }
       // 1.39 (Argón M4A-02): si el ciclo perdió el lock a
       // mitad del drenado, el bucle se corta aquí en
       // silencio — el relevo drena en su propio ciclo y
@@ -9398,6 +9411,11 @@ class SyncEngine {
       // cierre en esa captura.
       if (_lockPerdido) return;
       var resuelto = false;
+      // A1-16·b: el refresco no se consumó porque queda
+      // una op LOCAL no terminal de ese cliente — el
+      // estado del servidor aún no puede juzgarse y este
+      // ciclo NO cuenta como intento para la caducidad.
+      var bloqueadoPorOpLocal = false;
       try {
         final r = await _postAuth(
           Uri.parse('$_base/rest/v1/rpc/obtener_estado_cliente'),
@@ -9422,6 +9440,7 @@ class SyncEngine {
               // rastro.
               final refrescado = await _db.refrescarMirrorCliente(
                   cid, dataJson, enteroTolerante(data['sync_seq']) ?? 0);
+              if (!refrescado) bloqueadoPorOpLocal = true;
               if (refrescado) {
                 resuelto = true;
                 try {
@@ -9451,6 +9470,12 @@ class SyncEngine {
           await _db.quitarRefrescoSinEscrituraPendiente(cid);
           await _db.setMeta('refresco_intentos_$cid', '');
         } catch (_) {}
+      } else if (bloqueadoPorOpLocal) {
+        // A1-16·b: sin conteo de intento ni caducidad —
+        // la op local viva manda; cuando llegue a terminal,
+        // el próximo drenado juzga el estado de verdad.
+        AppLog.info('sync', 'refresco_sin_escritura_bloqueado_op',
+            d: 'cliente=$cid: op local no terminal en vuelo');
       } else {
         // 1.48 (F1C-21): caducidad LARGA de la anotación, sin
         // tocar la regla H-03 de no retirar ante la primera
