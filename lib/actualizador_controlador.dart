@@ -176,6 +176,18 @@ class ActualizadorControlador {
   /// en cada reanudación/reintento es trabajo idéntico.
   final Set<String> _origenesValidados = <String>{};
 
+  /// 1.50 (A4A-30): fallos TRANSITORIOS `no_legible` por
+  /// release (conteo y hora, solo en memoria): no se
+  /// persisten como motivoNoLigera — un tropiezo al leer
+  /// el APK propio no puede cerrar la vía ligera de la
+  /// release entera. Se reevalúa en la siguiente pasada
+  /// con enfriamiento; los motivos estructurales
+  /// (sha_origen, splits) sí se persisten como siempre.
+  final Map<String, ({int veces, DateTime ultimo})> _noLegibleTransitorio =
+      {};
+  static const _enfriamientoNoLegible = Duration(minutes: 5);
+  static const _maxNoLegibleTransitorio = 3;
+
   /// N-02: la operación en curso de ESTE proceso (una
   /// descarga o una aplicación), identificada por un
   /// runId creciente. Mientras exista, ninguna
@@ -840,9 +852,36 @@ class ActualizadorControlador {
       return (estado: estado, parche: false);
     }
 
+    // A4A-30: enfriamiento del no_legible transitorio —
+    // dentro de la ventana no se reevalúa ni se persiste
+    // nada: esta pasada va por la completa y la ligera
+    // se reintenta cuando el enfriamiento venza.
+    final falloNL = _noLegibleTransitorio[oferta.releaseId];
+    if (falloNL != null &&
+        (falloNL.veces >= _maxNoLegibleTransitorio ||
+            DateTime.now().difference(falloNL.ultimo) <
+                _enfriamientoNoLegible)) {
+      return (estado: estado, parche: false);
+    }
     // Pre-validación (§2.2.4): los bytes del APK propio
     // ANTES de pedir un byte al servidor.
     final motivo = await _prevalidarOrigen(p);
+    if (motivo == MotivoDelta.noLegible) {
+      // A4A-30: transitorio — se anota en memoria con
+      // su hora y se cae a la completa ESTA pasada, sin
+      // persistir el motivo.
+      _noLegibleTransitorio[oferta.releaseId] = (
+        veces: (falloNL?.veces ?? 0) + 1,
+        ultimo: DateTime.now(),
+      );
+      await telemetria.registrar(
+        EventoActualizacion.viaElegida,
+        releaseId: oferta.releaseId,
+        via: 'completa',
+        motivoDescarteParche: motivo,
+      );
+      return (estado: estado, parche: false);
+    }
     if (motivo != null) {
       final marcado = estado.copyWith(motivoNoLigera: motivo);
       await almacen.guardarEstado(marcado);
@@ -1118,7 +1157,20 @@ class ActualizadorControlador {
     }
 
     final ruta = await delta.rutaApkInstalada();
-    if (ruta == null || ruta.haySplits) {
+    if (ruta == null) {
+      // 1.50 (A4A-30): origen momentáneamente ilegible al
+      // aplicar — transitorio: el parche NO se descarta
+      // por SHA (ese candado es para fallos propios de la
+      // vía); vuelve a parcheListo con el error anotado
+      // y la aplicación se reintenta en otra pasada.
+      final deNuevo = estado.copyWith(
+        fase: FaseDescarga.parcheListo,
+        ultimoError: MotivoDelta.noLegible,
+      );
+      await almacen.guardarEstado(deNuevo);
+      return deNuevo;
+    }
+    if (ruta.haySplits) {
       return _trasDescarteParche(
         almacen: almacen,
         estado: estado,
