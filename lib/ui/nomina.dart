@@ -154,6 +154,10 @@ class _NominaScreenState extends State<NominaScreen> {
   // que lleva a SolicitudesAdelantoScreen sin salir de
   // Nómina (FR-16).
   int _solicitudesPendientes = 0;
+  // 1.50 (A9e-18): la lectura de solicitudes falló en esta
+  // carga — el conteo 0 no se pinta como «ninguna»: se
+  // declara, como ya hace Mi Nómina (G-A-30).
+  bool _solicitudesFallo = false;
   // 1.41 (G41): progreso del cierre del mes que abre la
   // puerta compacta del final (verificados/total); null si
   // la evaluación falló — la puerta nace sin badge, no con
@@ -471,6 +475,7 @@ class _NominaScreenState extends State<NominaScreen> {
       // de las dos lecturas deja su pieza sin nacer — nunca
       // un número inventado.
       var solicitudesPendientes = 0;
+      var solicitudesFallo = false;
       if (AuthService().isOwner) {
         try {
           final filas = await LocalDb.instance
@@ -478,7 +483,15 @@ class _NominaScreenState extends State<NominaScreen> {
           solicitudesPendientes = filas
               .where((f) => SolicitudAdelanto.fromMirror(f).pendiente)
               .length;
-        } catch (_) {}
+        } catch (e) {
+          // 1.50 (A9e-18): antes el catch mudo dejaba el
+          // conteo en 0 y el dueño no se enteraba de los
+          // adelantos por resolver: fallo registrado y
+          // declarado en pantalla (patrón de Mi Nómina).
+          solicitudesFallo = true;
+          AppLog.error('nomina', 'solicitudes_lectura_fallo',
+              d: '$e');
+        }
       }
       // 1.41 (G41): la cobertura del mes cargado para la
       // línea secundaria de la banda («Con el mes pagado»),
@@ -536,6 +549,7 @@ class _NominaScreenState extends State<NominaScreen> {
         _bonos = bonos;
         _tarifa = foto.tarifa.toDouble();
         _solicitudesPendientes = solicitudesPendientes;
+        _solicitudesFallo = solicitudesFallo;
         _prefCierre = prefCierre;
         _cierreProgreso = cierreProgreso;
         _actualizadoEtiqueta = _etiquetaActualizado(desdeCache
@@ -1954,6 +1968,18 @@ class _NominaScreenState extends State<NominaScreen> {
                 // Nómina, como banner condicional.
                 if (esDueno && _solicitudesPendientes > 0) ...[
                   _bannerSolicitudes(context),
+                  const SizedBox(height: 16),
+                ],
+                // 1.50 (A9e-18): con la lectura fallida se
+                // dice eso, no «ninguna pendiente» en
+                // silencio (el banner no nace y el motivo
+                // queda visible).
+                if (esDueno && _solicitudesFallo) ...[
+                  const Text(
+                      'No se pudieron leer las solicitudes de '
+                      'adelanto: puede haber pendientes por '
+                      'revisar.',
+                      style: AppTexto.secundario),
                   const SizedBox(height: 16),
                 ],
                 // F3B-15: la lista se trabaja como una
