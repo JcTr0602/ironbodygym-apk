@@ -66,7 +66,7 @@ void main() {
 
   testWidgets('F3B-30: la tarjeta de decisión expande el motivo en sitio',
       (t) async {
-    await t.pumpWidget(envolver(const TarjetaDecision(
+    await t.pumpWidget(envolver(const TarjetaDecisionCola(
       datoPrincipal: 'Adelanto de 5.000 CUP',
       estadoTexto: 'Por revisar',
       motivo: 'Motivo secreto del adelanto',

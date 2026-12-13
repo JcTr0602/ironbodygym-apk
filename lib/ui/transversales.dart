@@ -355,6 +355,9 @@ Future<bool> mostrarConfirmacionConsecuencia(
 
 // ---------------------------------------------------------------------------
 // F3B-30 · Tarjeta de decisión común para las colas de aprobación
+// 1.50 (B5b-02): la clase se llama TarjetaDecisionCola —
+// convivía con la TarjetaDecision de componentes.dart
+// (incidencias) con el MISMO nombre y otra anatomía.
 // ---------------------------------------------------------------------------
 
 /// Tarjeta de decisión común de las colas de aprobación
@@ -366,7 +369,7 @@ Future<bool> mostrarConfirmacionConsecuencia(
 /// sitio (primaria a la derecha, secundaria a la izquierda).
 /// El [motivo] se expande DENTRO de la tarjeta, sin salir de
 /// la cola. Consumidores previstos: E-F3B-ADMIN y E-F3B-SIS.
-class TarjetaDecision extends StatefulWidget {
+class TarjetaDecisionCola extends StatefulWidget {
   /// El dato que decide: objeto, motivo o caso.
   final String datoPrincipal;
 
@@ -391,7 +394,7 @@ class TarjetaDecision extends StatefulWidget {
 
   final VoidCallback? onTap;
 
-  const TarjetaDecision({
+  const TarjetaDecisionCola({
     super.key,
     required this.datoPrincipal,
     this.contexto,
@@ -406,10 +409,10 @@ class TarjetaDecision extends StatefulWidget {
   });
 
   @override
-  State<TarjetaDecision> createState() => _TarjetaDecisionState();
+  State<TarjetaDecisionCola> createState() => _TarjetaDecisionColaState();
 }
 
-class _TarjetaDecisionState extends State<TarjetaDecision> {
+class _TarjetaDecisionColaState extends State<TarjetaDecisionCola> {
   bool _motivoAbierto = false;
 
   @override
