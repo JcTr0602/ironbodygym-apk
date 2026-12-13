@@ -51,6 +51,10 @@ class VistaPlanCliente extends StatelessWidget {
     final texto = contenido.trim();
     return Scaffold(
       appBar: appBarIron( 'Vista del cliente'),
+      // 1.50 A6d-07 (CONSERVAR): SingleChildScrollView +
+      // MarkdownBody(shrinkWrap) con cabecera desplazable —
+      // diseño vigente mientras no haya planes reales lo
+      // bastante largos para notar el coste.
       body: SingleChildScrollView(
         padding: const EdgeInsets.all(AppEspacio.lg),
         child: Column(
