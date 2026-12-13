@@ -1409,14 +1409,30 @@ class _AjustesScreenState extends State<AjustesScreen> {
     // Gemini-2: FileType.any en vez de custom (en Android 13/14 los .db
     // aparecen deshabilitados con FileType.custom).
     String? ruta;
+    var sinRuta = false;
     try {
       final res = await FilePicker.platform.pickFiles(
         type: FileType.any,
         dialogTitle: 'Elige el archivo de respaldo (.db)',
       );
-      ruta = res?.files.single.path;
+      // A10-27·g (SOL): cancelar el selector (res == null)
+      // sigue siendo silencioso; elegir un archivo cuyo
+      // proveedor no entrega ruta (nube) NO es cancelar:
+      // se avisa, porque antes ambos caían en el mismo
+      // retorno mudo y parecía que la app no hacía nada.
+      if (res == null) return;
+      ruta = res.files.single.path;
+      sinRuta = ruta == null;
     } catch (e) {
       if (mounted) _msgError('No se pudo abrir el selector: ${mensajeErrorAmable(e)}');
+      return;
+    }
+    if (sinRuta) {
+      if (mounted) {
+        _msgError('Ese archivo no se pudo leer desde su proveedor. '
+            'Descárgalo primero al almacenamiento del teléfono '
+            'y elígelo desde ahí.');
+      }
       return;
     }
     if (ruta == null || !mounted) return;
