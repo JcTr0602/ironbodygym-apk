@@ -450,6 +450,12 @@ class _PremiosClientesTabState extends State<PremiosClientesTab> {
     }
   }
 
+  // 1.50 (A10-17·m): contador propio de recargas —
+  // «gana la ÚLTIMA petición»: dos recargas concurrentes
+  // del mismo cliente ya no compiten en igualdad de
+  // generación (la foto vieja podía aterrizar después).
+  int _genRecargaDetalle = 0;
+
   Future<void> _recargarDetalle() async {
     final id = _seleccionadoId;
     if (id == null) return;
@@ -458,10 +464,13 @@ class _PremiosClientesTabState extends State<PremiosClientesTab> {
     // con la apertura que la trajo) y descarta su foto
     // si el dueño ya abrió otro cliente.
     final gen = _genDetalle;
+    final genRecarga = ++_genRecargaDetalle;
+    bool vigente() =>
+        _detalleVigente(gen, id) && genRecarga == _genRecargaDetalle;
     try {
       final json =
           await (widget.cargarDetalle ?? _detalleReal)(id);
-      if (!_detalleVigente(gen, id)) return;
+      if (!vigente()) return;
       if (json['ok'] != true) return;
       final detalle = parseDetallePremiosCliente(json);
       // 1.28 (M5-A3/C-R1M5-H2): la recarga refresca
@@ -470,7 +479,7 @@ class _PremiosClientesTabState extends State<PremiosClientesTab> {
       // dejaba de ofrecer «Anular vale» sin salir del
       // detalle, y un pagado_hasta nuevo se usa fresco.
       final apoyos = await _apoyosDe(id, detalle);
-      if (!_detalleVigente(gen, id)) return;
+      if (!vigente()) return;
       setState(() {
         _detalle = detalle;
         _pagadoHasta = apoyos.hasta;
@@ -482,7 +491,7 @@ class _PremiosClientesTabState extends State<PremiosClientesTab> {
       // viejo (antes el catch era mudo).
       AppLog.error('premios_clientes', 'recargar_detalle_fallo',
           d: '$e');
-      if (_detalleVigente(gen, id)) {
+      if (vigente()) {
         mostrarSnack(context,
             'No se pudo actualizar el detalle: se muestra '
             'la última foto cargada.',
