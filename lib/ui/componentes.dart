@@ -4492,12 +4492,23 @@ class AvatarClienteConFoto extends StatefulWidget {
   final String? fotoLocal;
   final TamanoAvatar tamano;
 
+  /// 1.50 (B5b-08): el estado de confirmación de la foto
+  /// y el borde del avatar — el envoltorio los PROPAGA a
+  /// [AvatarCliente] (antes los tragaba y el microindicador
+  /// de foto en curso/error nunca podía salir por esta vía).
+  final String? estadoFoto;
+  final Color? colorBorde;
+  final double grosorBorde;
+
   const AvatarClienteConFoto({
     super.key,
     required this.nombre,
     required this.fotoStorage,
     this.fotoLocal,
     this.tamano = TamanoAvatar.m,
+    this.estadoFoto,
+    this.colorBorde,
+    this.grosorBorde = 1,
   });
 
   @override
@@ -4606,6 +4617,10 @@ class _AvatarClienteConFotoState extends State<AvatarClienteConFoto> {
       nombre: widget.nombre,
       foto: _foto,
       tamano: widget.tamano,
+      // 1.50 (B5b-08): propagación del estado y el borde.
+      estadoFoto: widget.estadoFoto,
+      colorBorde: widget.colorBorde,
+      grosorBorde: widget.grosorBorde,
     );
   }
 }

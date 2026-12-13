@@ -834,12 +834,27 @@ class _AvatarPersonaState extends State<AvatarPersona> {
             height:
                 (_diametro * MediaQuery.devicePixelRatioOf(context))
                     .round());
+    // 1.50 (B5b-08): la receta del avatar se UNIFICA con
+    // la de AvatarCliente — aro con el borde del tema y
+    // respaldo de iniciales en el rol naranja sobre su
+    // tinte (antes: sin aro, fondo grafito constante e
+    // iniciales blancas, una segunda receta para la
+    // misma persona). Las escalas (40/56) no cambian.
     final avatar = Semantics(
       label: widget.nombre,
       image: true,
-      child: CircleAvatar(
-        radius: _diametro / 2,
-        backgroundColor: AppColores.grafitoTactico,
+      child: Container(
+        width: _diametro,
+        height: _diametro,
+        padding: const EdgeInsets.all(1),
+        decoration: BoxDecoration(
+          shape: BoxShape.circle,
+          border: Border.all(color: AppColores.borde(context)),
+        ),
+        child: CircleAvatar(
+        radius: (_diametro - 2) / 2,
+        backgroundColor:
+            AppColores.naranja.withValues(alpha: 0.15),
         backgroundImage: fotoAcotada,
         // 1.50 (A7e-20): el fallo de la foto cae a las
         // iniciales (la marca la pone el callback y el
@@ -853,7 +868,10 @@ class _AvatarPersonaState extends State<AvatarPersona> {
             ? Text(
                 inicialesPersona(widget.nombre),
                 style: AppTexto.subtitulo.copyWith(
-                  color: AppColores.textoSobreOscuro,
+                  // 1.50 (B5b-08): iniciales en el rol de
+                  // texto naranja, como AvatarCliente.
+                  color: AppColores.textoNaranja(context),
+                  fontWeight: FontWeight.bold,
                   fontSize:
                       widget.tamano == TamanoAvatarPersona.ficha
                           ? 20
@@ -861,6 +879,7 @@ class _AvatarPersonaState extends State<AvatarPersona> {
                 ),
               )
             : null,
+        ),
       ),
     );
     if (widget.estadoIcono == null && widget.estadoTexto == null) {
