@@ -3760,6 +3760,13 @@ enum SignificadoChip { exito, info, alerta, error, neutral, agotado }
 Color colorSignificadoChip(SignificadoChip s, bool oscuro) =>
     AppColores.chipTexto(s.index, oscuro);
 
+/// 1.50 (B5a-09): el color de RELLENO del chip para un
+/// significado — el adaptador por la enum de
+/// [AppColores.chipRelleno]. Texto/borde salen de
+/// [colorSignificadoChip]; el fondo, de aquí.
+Color colorRellenoSignificadoChip(SignificadoChip s, bool oscuro) =>
+    AppColores.chipRelleno(s.index, oscuro);
+
 /// Chip de estado (V6, Argón 1.20): acepta color directo o significado.
 /// Como constructor nombrado real (const), devuelve [ChipEstado] de
 /// verdad: se puede tipar `List<ChipEstado>`, usar en `const` y buscar
@@ -3802,11 +3809,17 @@ class ChipEstado extends StatelessWidget {
   Widget build(BuildContext context) {
     final oscuro = Theme.of(context).brightness == Brightness.dark;
     final c = color ?? colorSignificadoChip(significado!, oscuro);
+    // 1.50 (B5a-09): el FONDO sale del papel de relleno
+    // (familia gráfica), no del color de texto con alfa;
+    // con color libre del llamador, el fondo sigue a ese
+    // color, como siempre.
+    final relleno = color ??
+        colorRellenoSignificadoChip(significado!, oscuro);
     return Container(
       padding: const EdgeInsets.symmetric(
           horizontal: AppEspacio.sm, vertical: AppEspacio.xs),
       decoration: BoxDecoration(
-        color: c.withValues(alpha: AppOpacidad.tinte),
+        color: relleno.withValues(alpha: AppOpacidad.tinte),
         // 1.30 D1 (UI130-09): geometría del vocabulario de
         // chips — circular (AppRadio.chip), no lg: a la
         // altura real del chip, 16 y circular se parecían

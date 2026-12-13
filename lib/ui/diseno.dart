@@ -510,6 +510,31 @@ class AppColores {
     }
   }
 
+  /// 1.50 (B5a-09): el RELLENO del chip para un significado
+  /// (mismo índice que [chipTexto]) — la familia de
+  /// relleno/gráfico (esmeralda, ámbar táctico, coral,
+  /// azul de relleno), DISTINTA de la de texto: los tokens
+  /// tácticos son relleno y gráfico, no texto; el texto
+  /// del chip sale de [chipTexto] y su fondo, de aquí.
+  static Color chipRelleno(int significado, bool oscuro) {
+    assert(significado >= 0 && significado <= 5,
+        'chipRelleno: significado fuera de rango 0..5: $significado');
+    switch (significado) {
+      case 0:
+        return oscuro ? esmeralda : exito;
+      case 1:
+        return oscuro ? chipInfoOscuro : info;
+      case 2:
+        return oscuro ? ambarTactico : alerta;
+      case 3:
+        return oscuro ? coral : error;
+      case 4:
+        return oscuro ? bannerGrisA : chipNeutralClaro;
+      default:
+        return oscuro ? chipAgotadoOscuro : chipAgotadoClaro;
+    }
+  }
+
   /// Naranja para texto (Argón 1.20, corrección matemática):
   /// #B45309 pasa AA sobre blanco (5.18:1) Y sobre grises claros
   /// (#F0F0F0: 4.64:1), donde el #C25E00 original se quedaba corto
