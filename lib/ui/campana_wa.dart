@@ -20,7 +20,9 @@ import 'package:url_launcher/url_launcher.dart';
 import 'package:uuid/uuid.dart';
 
 import '../acceso_app_cache.dart';
+import '../app_log.dart';
 import '../auth.dart';
+import '../errores_sync.dart' show mensajeErrorAmable;
 import '../localdb.dart';
 import '../negocio.dart';
 import '../tiempo.dart';
@@ -771,19 +773,35 @@ class _CampanaWaScreenState extends State<CampanaWaScreen> {
 
   // ---------------- plantillas (solo dueño) ----------------
 
-  Future<void> _guardarPlantillas(
+  Future<bool> _guardarPlantillas(
       List<Map<String, dynamic>> nuevas) async {
     // Lote 3 (MENOR): la guarda no puede vivir solo en el botón
     // (oculto para no-dueños); el método también la exige.
-    if (!AuthService().isOwner) return;
-    await LocalDb.instance.queueOp(
-      opUuid: const Uuid().v4(),
-      tipo: 'ajuste',
-      payload: {'clave': 'plantillas_wa', 'valor': nuevas},
-    );
-    final aj = await LocalDb.instance.getAjustes();
-    aj['plantillas_wa'] = nuevas;
-    await LocalDb.instance.setAjustes(aj);
+    if (!AuthService().isOwner) return false;
+    // A10-32·i (SOL): las DOS escrituras (la op encolada y
+    // los ajustes locales) se esperan y un fallo a medias
+    // NO se presenta como éxito: ni el estado en pantalla
+    // cambia ni sale el «guardadas» — se avisa del fallo
+    // para reintentar.
+    try {
+      await LocalDb.instance.queueOp(
+        opUuid: const Uuid().v4(),
+        tipo: 'ajuste',
+        payload: {'clave': 'plantillas_wa', 'valor': nuevas},
+      );
+      final aj = await LocalDb.instance.getAjustes();
+      aj['plantillas_wa'] = nuevas;
+      await LocalDb.instance.setAjustes(aj);
+    } catch (e) {
+      AppLog.error('campana_wa', 'guardar_plantillas_fallo', d: '$e');
+      if (mounted) {
+        mostrarSnack(context,
+            'No se pudieron guardar las plantillas: '
+            '${mensajeErrorAmable(e)}',
+            significado: SignificadoChip.error);
+      }
+      return false;
+    }
     if (mounted) {
       setState(() {
         _plantillas = nuevas;
@@ -795,6 +813,7 @@ class _CampanaWaScreenState extends State<CampanaWaScreen> {
       // SL-10 G04-6: sin el sufijo «(se sincronizarán)».
       mostrarSnack(context, 'Plantillas guardadas', significado: SignificadoChip.exito);
     }
+    return true;
   }
 
   Future<void> _editarPlantilla({Map<String, dynamic>? existente}) async {
