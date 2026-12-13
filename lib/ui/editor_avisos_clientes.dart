@@ -401,7 +401,21 @@ class _EditorAvisosClientesScreenState
   /// al spinner y un fallo NO se declara error — la
   /// copia se queda con su sello «Sin conexión». En
   /// cualquier otro caso, el comportamiento histórico.
-  Future<void> _cargar({bool desdeArranque = false}) async {
+  // 1.50 (A10-19·j): generación de cargas y marca de
+  // ediciones locales. Una respuesta de servidor solo
+  // gana si su generación sigue vigente; si hubo
+  // EDICIÓN/persistencia local posterior al arranque de
+  // la carga, gana lo local y la respuesta se descarta.
+  // El refresco EXPLÍCITO del servidor (Reintentar) sí
+  // puede ganar a una edición posterior, pero avisa del
+  // conflicto en vez de pisar en silencio.
+  int _genCargaAvisos = 0;
+  int _edicionesLocalesAvisos = 0;
+
+  Future<void> _cargar(
+      {bool desdeArranque = false, bool explicita = false}) async {
+    final gen = ++_genCargaAvisos;
+    final edicionesAlArrancar = _edicionesLocalesAvisos;
     final conCopia = desdeArranque && _horaCopia != null;
     if (conCopia) {
       if (mounted) setState(() => _revalidando = true);
@@ -415,6 +429,28 @@ class _EditorAvisosClientesScreenState
       final lista =
           await (widget.listarAvisosRpc ?? _listarReal)();
       if (!mounted) return;
+      final huboEdicionPosterior =
+          _edicionesLocalesAvisos > edicionesAlArrancar;
+      if (gen != _genCargaAvisos && !explicita) {
+        // Generación superada: gana la vigente (o la
+        // edición local posterior); esta foto no se
+        // aplica ni se persiste como copia.
+        if (huboEdicionPosterior) {
+          AppLog.info('avisos', 'carga_descartada_edicion_local');
+        }
+        return;
+      }
+      if (explicita && huboEdicionPosterior) {
+        // El refresco explícito gana, AVISANDO del
+        // conflicto con la edición local posterior.
+        if (mounted) {
+          mostrarSnack(context,
+              'Se aplicó el refresco del servidor, pero '
+              'hubo una edición local posterior: revisa la '
+              'lista antes de seguir.',
+              significado: SignificadoChip.alerta);
+        }
+      }
       unawaited(_persistirCopia(lista));
       setState(() {
         _avisos = lista;
@@ -425,6 +461,9 @@ class _EditorAvisosClientesScreenState
       });
     } catch (_) {
       if (!mounted) return;
+      // A10-19·j: el fallo de una carga superada tampoco
+      // pinta (ni error ni sello) sobre la vigente.
+      if (gen != _genCargaAvisos && !explicita) return;
       setState(() {
         _cargando = false;
         _revalidando = false;
@@ -453,7 +492,13 @@ class _EditorAvisosClientesScreenState
         ),
       ),
     );
-    if (cambiado == true && mounted) await _cargar();
+    if (cambiado == true && mounted) {
+      // A10-19·j: edición local persistida — sube la marca
+      // que protege a esta lista frente a cargas en vuelo
+      // arrancadas antes de la edición.
+      _edicionesLocalesAvisos++;
+      await _cargar();
+    }
   }
 
   @override
@@ -477,7 +522,9 @@ class _EditorAvisosClientesScreenState
                   titulo: 'No se pudieron cargar los avisos',
                   detalle: 'Los avisos viven en el servidor: '
                       'revisa la conexión e inténtalo de nuevo.',
-                  onReintentar: _cargar,
+                  // A10-19·j: Reintentar es el refresco
+                  // EXPLÍCITO del servidor.
+                  onReintentar: () => _cargar(explicita: true),
                 )
               : _avisos.isEmpty
                   ? const EstadoVacio(
