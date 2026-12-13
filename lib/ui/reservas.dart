@@ -1114,10 +1114,27 @@ class _ReservasScreenState extends State<ReservasScreen> {
   /// Antes era _refrescar() a secas, que con los datos
   /// «frescos» (≤10 min) devuelve null sin tocar la red:
   /// el reintento podía no subir nada.
+  // 1.50 A8e-32: marca de reintento en curso (doble toque
+  // no duplica el push) y fallo VISIBLE con registro —
+  // antes el catch era mudo y sin guarda.
+  bool _reintentandoSync = false;
+
   Future<void> _reintentarSync() async {
+    if (_reintentandoSync) return;
+    _reintentandoSync = true;
     try {
       await SyncEngine.instance.push();
-    } catch (_) {}
+    } catch (e) {
+      AppLog.error('reservas', 'reintento_sync_fallo',
+          d: '$e');
+      if (mounted) {
+        mostrarSnack(context,
+            'No se pudo reintentar la sincronización.',
+            significado: SignificadoChip.alerta);
+      }
+    } finally {
+      _reintentandoSync = false;
+    }
     if (mounted) await _cargar();
   }
 
