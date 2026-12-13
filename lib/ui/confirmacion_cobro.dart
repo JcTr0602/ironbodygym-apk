@@ -340,6 +340,23 @@ bool montoConfirmacionDifiereDeOp(double? montoValor, double? montoOp) {
   return (montoValor - montoOp).abs() > 0.005;
 }
 
+/// 1.50 B3-18 (PURO): la afirmación positiva de guardado
+/// local del recibo — el recibo decía el estado del
+/// DESHACER pero nunca afirmaba que el cobro quedó
+/// guardado en este teléfono. Según las banderas vivas:
+/// ya subió → se dice; no se pudo comprobar → se dice;
+/// en cola retenida → «se subirá solo».
+String textoGuardadoLocalConfirmacion({
+  required bool yaSubio,
+  required bool sinComprobar,
+}) =>
+    yaSubio
+        ? 'Guardado en este teléfono y ya subido.'
+        : sinComprobar
+            ? 'Guardado en este teléfono; su subida no se '
+                'pudo comprobar.'
+            : 'Guardado en este teléfono · se subirá solo.';
+
 /// La palabra de cada estado (la que la pantalla enseña).
 String palabraEstadoDeshacer(EstadoDeshacerConfirmacion e) => switch (e) {
       EstadoDeshacerConfirmacion.comprobando =>
@@ -997,6 +1014,24 @@ class _ConfirmacionOperacionScreenState
           ),
         ),
             ),
+            // 1.50 B3-18: la afirmación de guardado local,
+            // fija con la zona de Deshacer (solo en
+            // confirmaciones con op: las que encolaron).
+            if (widget.opUuid != null)
+              Padding(
+                padding: const EdgeInsets.only(
+                    top: AppEspacio.sm,
+                    left: AppEspacio.xxl,
+                    right: AppEspacio.xxl),
+                child: Text(
+                  textoGuardadoLocalConfirmacion(
+                      yaSubio: _yaSubio,
+                      sinComprobar: _sinComprobar),
+                  textAlign: TextAlign.center,
+                  style: AppTexto.metadato.copyWith(
+                      color: AppColores.exito),
+                ),
+              ),
             // 1.50 B3-17: la zona de Deshacer, FIJA bajo el
             // scroll — la ventana de 15 s ya no puede vencer
             // fuera de pantalla bajo el ticket, las acciones
