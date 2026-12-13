@@ -121,6 +121,14 @@ class _PagaronMesScreenState extends State<PagaronMesScreen> {
   /// protegidos hay contando filas.
   int _totalCanonico = 0;
 
+  /// 1.50 (B4b-09, MATIZADA): filas que el título cuenta
+  /// y la lista no muestra (protegidos para el no-dueño y,
+  /// para el entrenador, también los sin datos): la nota
+  /// de reconciliación sale de este conteo, no de restar
+  /// longitudes (los marcadores del dueño SÍ se muestran
+  /// y no deben descuadrarla).
+  int _ocultosNota = 0;
+
   @override
   void initState() {
     super.initState();
@@ -227,11 +235,35 @@ class _PagaronMesScreenState extends State<PagaronMesScreen> {
             // inalcanzable (código muerto demostrable).
           }
     ];
+    // 1.50 (B4b-09, MATIZADA): los ids sin fila en el
+    // espejo (pago registrado, datos aún sin descargar)
+    // se omitían en silencio para todos. Matiz de
+    // privacidad: el DUEÑO ve una fila marcadora por cada
+    // uno (sabe que el pago cuenta y qué falta); el
+    // entrenador los sigue omitiendo (y la nota de
+    // reconciliación los sigue contando como ocultos).
+    final esDuenoCarga = AuthService().isOwner;
+    final reales = lista.length;
+    if (esDuenoCarga) {
+      for (final id in idsVisibles) {
+        if (porId[id] == null) {
+          lista.add({
+            'id': id,
+            'nombre': '',
+            'pagado_hasta': null,
+            'foto_local': null,
+            'foto_storage': null,
+            'sin_datos': true,
+          });
+        }
+      }
+    }
     lista.sort(compararPorNombre);
     if (mounted) {
       setState(() {
         _filas = lista;
         _totalCanonico = ids.length;
+        _ocultosNota = ids.length - reales;
         _cargando = false;
         _errorCarga = false;
       });
@@ -423,14 +455,19 @@ class _PagaronMesScreenState extends State<PagaronMesScreen> {
                               // F2G-23 (126-12): la nota que
                               // reconcilia título y filas NO
                               // desaparece al buscar.
-                              (_totalCanonico > _filas.length ? 1 : 0),
+                              // 1.50 (B4b-09): el conteo de
+                              // ocultos viene de la carga
+                              // (_ocultosNota), no de restar
+                              // longitudes de _filas (que ya
+                              // incluye los marcadores).
+                              (_ocultosNota > 0 ? 1 : 0),
                           itemBuilder: (ctx, i) {
                             if (i == _visibles.length) {
                               return Padding(
                                 padding: const EdgeInsets.all(
                                     AppEspacio.lg),
                                 child: Text(
-                                  '+ ${_totalCanonico - _filas.length} '
+                                  '+ $_ocultosNota '
                                   'que no se muestran aquí (privacidad '
                                   'reservada o datos aún sin descargar) '
                                   'y sí cuentan en tu base de nómina.',
@@ -440,10 +477,27 @@ class _PagaronMesScreenState extends State<PagaronMesScreen> {
                               );
                             }
                             final c = _visibles[i];
-                            // 1.49 (A6c-24): sin la rama
-                            // sinDatos (inalcanzable: la clave
-                            // solo existía como false) — la
-                            // fila es siempre la de datos.
+                            // 1.50 (B4b-09): la fila
+                            // marcadora del dueño para un
+                            // pago sin datos descargados —
+                            // la rama sin_datos vuelve, pero
+                            // ALCANZABLE: la carga la crea
+                            // solo para el dueño.
+                            if (c['sin_datos'] == true) {
+                              return ListTile(
+                                key: ValueKey('sin-datos-${c['id']}'),
+                                leading: const CircleAvatar(
+                                  child: Icon(
+                                      Icons.cloud_off_rounded),
+                                ),
+                                title: const Text(
+                                    'Pago registrado · datos aún '
+                                    'sin descargar'),
+                                subtitle: Text(
+                                    'Cliente #${c['id']} · cuenta '
+                                    'en tu base de nómina'),
+                              );
+                            }
                             return ListTile(
                               // 1.50 (B4b-08): clave estable
                               // por cliente — sin ella, el
