@@ -882,12 +882,16 @@ class _ReservasScreenState extends State<ReservasScreen> {
       }
       await _cargar();
       if (!mounted) return;
-      if (!lanzo && (r == null || (r.corrio && !r.error))) {
+      // 1.50 A8e-21: r == null significa que NO bajó nada
+      // (datos frescos ≤10 min) — antes ese caso fijaba la
+      // hora de ahora y «completa», fingiendo una bajada
+      // recién hecha. Sin bajada → rama 'local', con la hora
+      // de la última bajada de verdad intacta.
+      if (!lanzo && r != null && r.corrio && !r.error) {
         setState(() {
           _ultimaSync = ahoraHabana();
           // P-GES-56: la frescura nombra el desenlace.
-          _bajadaTipo =
-              (r != null && r.parcial) ? 'parcial' : 'completa';
+          _bajadaTipo = r.parcial ? 'parcial' : 'completa';
         });
       } else {
         // P-GES-56: sin bajada, la frescura lo dice — la
