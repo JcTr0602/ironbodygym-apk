@@ -1046,6 +1046,9 @@ class AppTexto {
     fontSize: 18,
     fontWeight: FontWeight.bold,
     height: 1.25,
+    // 1.50 (B6c-08): tabulares también en los roles
+    // base — solo afectan a los dígitos, no a las letras.
+    fontFeatures: [FontFeature.tabularFigures()],
   );
 
   static const subtitulo = TextStyle(
@@ -1054,6 +1057,8 @@ class AppTexto {
     fontSize: 15,
     fontWeight: FontWeight.w600,
     height: 1.3,
+    // 1.50 (B6c-08): tabulares en el rol base.
+    fontFeatures: [FontFeature.tabularFigures()],
   );
 
   /// Cuerpo normal.
@@ -1062,6 +1067,8 @@ class AppTexto {
     fontFamilyFallback: [familiaRespaldo],
     fontSize: 14,
     height: 1.5,
+    // 1.50 (B6c-08): tabulares en el rol base.
+    fontFeatures: [FontFeature.tabularFigures()],
   );
 
   /// Texto secundario / hints.
