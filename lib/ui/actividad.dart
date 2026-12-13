@@ -931,19 +931,34 @@ class _ActividadScreenState extends State<ActividadScreen>
     // resuelve contra el directorio (sin bloquear la carga).
     if (widget.conFiltroRuta) {
       _rutaFiltroActivo = true;
-      final tid = widget.autorTidFiltro;
-      if (tid != null) {
-        unawaited(() async {
-          try {
-            final canon = await nombresCanonEntrenadores();
-            if (mounted) {
-              setState(() => _rutaAutorNombre = canon[tid]);
-            }
-          } catch (_) {}
-        }());
+      if (widget.autorTidFiltro != null) {
+        unawaited(_resolverRutaAutor());
       }
     }
     _cargar();
+  }
+
+  // 1.50 (A10-22·c): resolución del autor de la ruta con
+  // resultado EXPLÍCITO — antes iba en un unawaited con
+  // catch vacío y la notificación podía abrir Actividad
+  // vacía sin explicación. Si no se resuelve, la pantalla
+  // lo avisa y el usuario elige ver todo.
+  bool _rutaSinResolver = false;
+
+  Future<void> _resolverRutaAutor() async {
+    final tid = widget.autorTidFiltro;
+    if (tid == null) return;
+    try {
+      final canon = await nombresCanonEntrenadores();
+      if (!mounted) return;
+      setState(() {
+        _rutaAutorNombre = canon[tid];
+        _rutaSinResolver = canon[tid] == null;
+      });
+    } catch (e) {
+      AppLog.error('actividad', 'ruta_autor_fallo', d: '$e');
+      if (mounted) setState(() => _rutaSinResolver = true);
+    }
   }
 
   Future<void> _cargar() async {
@@ -3690,6 +3705,35 @@ class _ActividadScreenState extends State<ActividadScreen>
                   TextButton(
                     onPressed: () => setState(() => _rutaFiltroActivo = false),
                     child: const Text('Quitar filtro'),
+                  ),
+                ],
+              ),
+            ),
+          // A10-22·c: filtro de ruta SIN RESOLVER — aviso
+          // explícito sobre la lista y elección del
+          // usuario (ver todo o reintentar), nunca un
+          // vacío silencioso.
+          if (_rutaFiltroActivo && _rutaSinResolver)
+            Padding(
+              padding:
+                  const EdgeInsets.fromLTRB(AppEspacio.lg, 0, AppEspacio.lg, 8),
+              child: AvisoEstado(
+                tipo: TipoAviso.aviso,
+                texto: 'No se pudo resolver el autor de este aviso',
+                detalle: 'El filtro por autor puede estar '
+                    'dejando la lista vacía. Puedes ver toda '
+                    'la actividad o reintentar la resolución.',
+                acciones: [
+                  TextButton(
+                    onPressed: () => setState(() {
+                      _rutaFiltroActivo = false;
+                      _rutaSinResolver = false;
+                    }),
+                    child: const Text('Ver todo'),
+                  ),
+                  TextButton(
+                    onPressed: () => unawaited(_resolverRutaAutor()),
+                    child: const Text('Reintentar'),
                   ),
                 ],
               ),
