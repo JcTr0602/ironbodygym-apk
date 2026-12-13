@@ -563,7 +563,14 @@ bool estadoSyncSinErrorParaHoja(SyncStatus s) =>
 /// de 48 dp de G10 incluida). Fuera de curso, delega en
 /// SyncBanner tal cual.
 class _BandaSyncFicha extends StatelessWidget {
-  const _BandaSyncFicha({super.key});
+  // 1.50 (B2a-04): «Verificar con servidor» vive AQUÍ, con
+  // su etiqueta — sale del AppBar, donde era un icono sin
+  // texto que nadie sabía qué hacía.
+  const _BandaSyncFicha(
+      {super.key, this.onVerificar, this.verificando = false});
+
+  final VoidCallback? onVerificar;
+  final bool verificando;
 
   @override
   Widget build(BuildContext context) {
@@ -575,7 +582,31 @@ class _BandaSyncFicha extends StatelessWidget {
         final enCurso = s.phase == SyncPhase.uploading ||
             s.phase == SyncPhase.downloading ||
             s.phase == SyncPhase.photos;
-        if (!enCurso) return const SyncBanner();
+        if (!enCurso) {
+          return Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const SyncBanner(),
+              if (onVerificar != null)
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: TextButton.icon(
+                    onPressed: verificando ? null : onVerificar,
+                    icon: verificando
+                        ? const SizedBox(
+                            width: 16,
+                            height: 16,
+                            child: CircularProgressIndicator(
+                                strokeWidth: 2))
+                        : const Icon(Icons.cloud_sync_rounded,
+                            size: 18),
+                    label: const Text('Verificar con servidor'),
+                  ),
+                ),
+            ],
+          );
+        }
         return Semantics(
           label: 'Sincronizando',
           child: Padding(
@@ -4669,22 +4700,13 @@ class _FichaScreenState extends State<FichaScreen> {
             // de la cabecera, junto a «Verificar con
             // servidor» — ya no es una fila de botones
             // en espacio permanente de la ficha.
+            // 1.50 (B2a-04): Editar es el ÚNICO icono del
+            // AppBar; «Verificar con servidor» bajó a la
+            // banda de sync con su etiqueta.
             IconButton(
                 tooltip: 'Editar',
                 icon: const Icon(Icons.edit_rounded),
                 onPressed: _editar),
-            IconButton(
-                tooltip: 'Verificar con servidor',
-                icon: _verificando
-                    ? const SizedBox(
-                        width: 20,
-                        height: 20,
-                        child: CircularProgressIndicator(
-                            strokeWidth: 2,
-                            color: Colors.white))
-                    : const Icon(Icons.cloud_sync_rounded),
-                onPressed:
-                    _verificando ? null : _verificarServidor),
           ],
         ],
       ),
@@ -5009,9 +5031,11 @@ class _FichaScreenState extends State<FichaScreen> {
                                   ? const SizedBox.shrink(
                                       key: ValueKey(
                                           'ficha-banda-sync-plegada'))
-                                  : const _BandaSyncFicha(
-                                      key: ValueKey(
-                                          'ficha-banda-sync')),
+                                  : _BandaSyncFicha(
+                                      key: const ValueKey(
+                                          'ficha-banda-sync'),
+                                      onVerificar: _verificarServidor,
+                                      verificando: _verificando),
                             ),
                           ),
                           _barraPestanasFicha(),
@@ -5550,6 +5574,49 @@ class _FichaScreenState extends State<FichaScreen> {
                       // cabecera fija — ver
                       // _FinCabeceraFicha.
                       const _FinCabeceraFicha(),
+                      // 1.50 (B2a-04): la fila de ACCIONES
+                      // DIARIAS abre el contenido: Vender y
+                      // Avisar (o Añadir teléfono si no hay
+                      // número) arriba, juntos — Vender deja
+                      // de ser un botón aislado tras
+                      // Información y Avisar deja de ser un
+                      // TextButton perdido al final.
+                      Row(
+                        children: [
+                          Expanded(
+                            child: BotonSecundario(
+                              texto: 'Vender',
+                              icono: Icons.bolt_rounded,
+                              onPressed: _venderDesdeFicha,
+                            ),
+                          ),
+                          const SizedBox(width: AppEspacio.sm),
+                          Expanded(
+                            child: _telefonoEfectivoWa(c).isNotEmpty
+                                ? BotonSecundario(
+                                    texto: 'Avisar por WhatsApp',
+                                    icono: Icons.chat_rounded,
+                                    // Vencido o por vencer: el
+                                    // aviso con el mensaje de la
+                                    // bandeja de siempre; en
+                                    // otro caso, abrir el chat.
+                                    onPressed: (!esCasa &&
+                                            !pausado &&
+                                            (vencido ||
+                                                (dias != null &&
+                                                    dias <= 3)))
+                                        ? _avisarVencimientoWhatsApp
+                                        : _abrirWhatsAppTelefono,
+                                  )
+                                : BotonSecundario(
+                                    texto: 'Añadir teléfono',
+                                    icono: Icons.phone_rounded,
+                                    onPressed: _editar,
+                                  ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: AppEspacio.md),
                       // 1.36 FICHA (136-204): cumpleaños
                       // y reserva viva viven en la LISTA de
                       // la pestaña 0 (abren su contenido), no
@@ -5998,65 +6065,11 @@ class _FichaScreenState extends State<FichaScreen> {
                           ],
                         ),
                       ),
-                      const SizedBox(
-                          height: AppEspacio.md),
-                      // E3-F (F-A §1.4): Vender baja aquí,
-                      // al pie del bloque de información —
-                      // botón secundario compacto (1.30,
-                      // FICHA-01: abre la venta con este
-                      // cliente ya elegido).
-                      BotonSecundario(
-                        texto: 'Vender',
-                        icono: Icons.bolt_rounded,
-                        onPressed: _venderDesdeFicha,
-                      ),
-                      const SizedBox(height: AppEspacio.md),
-                      // 1.39 (CAMPO 15:07) → E3-F (F-A): la
-                      // acción del momento (avisar) vive tras
-                      // el bloque de información, al abrir la
-                      // pestaña «El cliente» — no dentro de
-                      // ninguna tarjeta. «Renovar» NO vive
-                      // aquí: solo en la barra fija inferior.
-                      // E3-F (F-A §1.4): la acción del
-                      // momento es SOLO «Avisar por
-                      // WhatsApp» — la «Renovación rápida»
-                      // sale de la pestaña: era el segundo
-                      // «Renovar» de la misma pantalla
-                      // (duplicidad §1.3.3); el único
-                      // Renovar es el secundario de la
-                      // barra fija, junto a «Cobrar».
-                      if ((!esCasa && !pausado && (vencido || (dias != null && dias <= 3)) && _telefonoEfectivoWa(c).isNotEmpty)) ...[
-                            // 1.30 FICHA-02 (FIJO de Jc): vencido
-                            // o por vencer (la ventana de la
-                            // casa: 3 días, la de porVencer y la
-                            // bandeja), la tarjeta ofrece avisar
-                            // por WhatsApp con EL mensaje de la
-                            // bandeja sin salir de la ficha.
-                            // Solo si hay teléfono efectivo (el
-                            // 44 % de la cartera no tiene: sin
-                            // número el botón no aparece). La
-                            // Casa no vence y el congelado no
-                            // corre vencimiento: fuera.
-                            // 1.48 (F2A-04): la condición de
-                            // «Avisar» se escribe UNA vez (la
-                            // del spread exterior); la copia
-                            // literal interior desaparece
-                            // (017-17).
-                              Padding(
-                                padding: const EdgeInsets.only(
-                                    top: AppEspacio.sm),
-                                child: TextButton.icon(
-                                  onPressed:
-                                      _avisarVencimientoWhatsApp,
-                                  icon: const Icon(
-                                      Icons.chat_rounded,
-                                      size: 18),
-                                  label: const Text(
-                                      'Avisar por WhatsApp'),
-                                ),
-                              ),
-                        const SizedBox(height: AppEspacio.md),
-                      ],
+                      // 1.50 (B2a-04): el «Vender» al pie de
+                      // Información y el «Avisar» suelto de aquí
+                      // MURIERON: ambos viven en la fila de
+                      // acciones diarias que abre el contenido
+                      // (tras _FinCabeceraFicha).
                       // 1.36 FICHA (136-193): tras Membresía suben
                       // los PENDIENTES («Qué le falta»).
                       // 1.38 (G13): el HISTORIAL va tras los
