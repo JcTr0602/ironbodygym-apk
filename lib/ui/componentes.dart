@@ -616,6 +616,16 @@ class _BotonSecundarioState extends State<BotonSecundario>
     final boton = OutlinedButton(
       onPressed: cargando ? null : onPressed,
       style: OutlinedButton.styleFrom(
+        // 1.50 (B5b-01): la primitiva fija su frente, su
+        // borde y su deshabilitado — antes solo vivían en
+        // el outlinedButtonTheme y el botón desnudo (sin
+        // ese tema) salía con la receta del framework.
+        foregroundColor: AppColores.texto(context),
+        disabledForegroundColor:
+            AppColores.deshabilitadoTextoDe(context),
+        side: BorderSide(color: AppColores.borde(context), width: 1.5),
+        shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(AppRadio.md)),
         padding: const EdgeInsets.symmetric(
             vertical: AppEspacio.md, horizontal: AppEspacio.xl),
         minimumSize: const Size(64, 48),
@@ -738,7 +748,13 @@ class _BotonPeligroState extends State<BotonPeligro>
       onPressed: cargando ? null : onPressed,
       style: OutlinedButton.styleFrom(
         foregroundColor: AppColores.error,
+        // 1.50 (B5b-01): deshabilitados y forma propios —
+        // el de peligro era el único hermano sin ellos.
+        disabledForegroundColor:
+            AppColores.deshabilitadoTextoDe(context),
         side: const BorderSide(color: AppColores.error, width: 1.5),
+        shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(AppRadio.md)),
         padding: const EdgeInsets.symmetric(
             vertical: AppEspacio.md, horizontal: AppEspacio.xl),
         minimumSize: const Size(64, 48),
@@ -6235,7 +6251,11 @@ class GraficoBarrasDiarias extends StatelessWidget {
             height: altura,
             child: Center(
               child: cargando
-                  ? const CircularProgressIndicator()
+                  // 1.50 (B5b-01): el spinner declara su
+                  // color (el de marca por brillo), no lo
+                  // hereda en silencio del tema de progreso.
+                  ? CircularProgressIndicator(
+                      color: AppColores.textoNaranja(context))
                   : Text('No se pudo cargar el gráfico',
                       style: AppTexto.minuscula.copyWith(
                           color: AppColores.errorTexto(context))),

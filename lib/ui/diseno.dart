@@ -480,6 +480,14 @@ class AppColores {
   static const deshabilitadoFondoOscuro = Color(0xFF2C2C2C);
   static const deshabilitadoTextoClaro = Color(0xFF757575);
   static const deshabilitadoTextoOscuro = Color(0xFF9E9E9E);
+
+  /// 1.50 (B5b-01): el texto deshabilitado resuelto por
+  /// brillo — el par de arriba no tenía resolver y cada
+  /// primitiva que lo necesitaba lo heredaba del tema.
+  static Color deshabilitadoTextoDe(BuildContext context) =>
+      Theme.of(context).brightness == Brightness.dark
+          ? deshabilitadoTextoOscuro
+          : deshabilitadoTextoClaro;
   /// Interruptor apagado: pista y pulgar por brillo.
   static const interruptorPistaClaro = Color(0xFFC9C9C9);
   static const interruptorPistaOscuro = Color(0xFF555555);
