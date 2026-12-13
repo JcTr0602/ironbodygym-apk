@@ -252,14 +252,14 @@ class _SuplementosScreenState extends State<SuplementosScreen> {
               return false;
             }
             if (_esDueno) return true;
-            final activo = (s['activo'] as int?) == 1;
+            final activo = idToleranteSuplemento(s['activo']) == 1;
             final stock = (s['stock'] as num?)?.toInt() ?? 0;
             return activo && stock > 0;
           })
           .toList();
       _categorias = cats
           .where((c) =>
-              (c['activa'] as int?) != 0 || _esDueno)
+              idToleranteSuplemento(c['activa']) != 0 || _esDueno)
           .toList()
         ..sort(compararPorNombre);
       // Yunque 3 (K6-3): lectores tolerantes A2-D2 (promo y
@@ -339,8 +339,8 @@ class _SuplementosScreenState extends State<SuplementosScreen> {
       _catNombreFuente = _categorias;
       _catNombrePorId = <int, String>{
         for (final c in _categorias)
-          if ((c['id'] as int?) != null)
-            (c['id'] as int): '${c['nombre'] ?? 'Sin categoría'}',
+          if (idToleranteSuplemento(c['id']) != null)
+            idToleranteSuplemento(c['id'])!: '${c['nombre'] ?? 'Sin categoría'}',
       };
     }
     return _catNombrePorId![id] ?? 'Sin categoría';
@@ -362,7 +362,7 @@ class _SuplementosScreenState extends State<SuplementosScreen> {
     if (_filtroCategoria != null) {
       res = res
           .where((s) =>
-              (s['categoria_id'] as int?) == _filtroCategoria)
+              idToleranteSuplemento(s['categoria_id']) == _filtroCategoria)
           .toList();
     }
     if (_busqueda.isNotEmpty) {
@@ -392,7 +392,7 @@ class _SuplementosScreenState extends State<SuplementosScreen> {
         // nombre, luego id como desempate final
         final cmpNombre = compararPorNombre(a, b);
         if (cmpNombre != 0) return cmpNombre;
-        return (a['id'] as int? ?? 0).compareTo(b['id'] as int? ?? 0);
+        return (idToleranteSuplemento(a['id']) ?? 0).compareTo(idToleranteSuplemento(b['id']) ?? 0);
       });
     } else {
       // 1.36 H-B3 (136-771): el orden determinista también
@@ -487,8 +487,8 @@ class _SuplementosScreenState extends State<SuplementosScreen> {
       return true;
     }).toList();
     visibles.sort((a, b) {
-      final cmpCat = _nombreCategoria(a['categoria_id'] as int?)
-          .compareTo(_nombreCategoria(b['categoria_id'] as int?));
+      final cmpCat = _nombreCategoria(idToleranteSuplemento(a['categoria_id']))
+          .compareTo(_nombreCategoria(idToleranteSuplemento(b['categoria_id'])));
       if (cmpCat != 0) return cmpCat;
       return '${a['nombre'] ?? ''}'.compareTo('${b['nombre'] ?? ''}');
     });
@@ -544,7 +544,7 @@ class _SuplementosScreenState extends State<SuplementosScreen> {
         builder: (_) => DetalleSuplementoScreen(
           suplemento: s,
           categoriaNombre:
-              _nombreCategoria(s['categoria_id'] as int?),
+              _nombreCategoria(idToleranteSuplemento(s['categoria_id'])),
           tasaUsd: _tasaUsd,
         ),
       ),
@@ -911,14 +911,14 @@ class _SuplementosScreenState extends State<SuplementosScreen> {
                     label: Text('${c['nombre']}',
                         style: AppTexto.etiqueta.copyWith(
                             color: _filtroCategoria ==
-                                    (c['id'] as int?)
+                                    idToleranteSuplemento(c['id'])
                                 ? AppColores.texto(context)
                                 : AppColores.textoSecundario(context))),
                     selected: _filtroCategoria ==
-                        (c['id'] as int?),
+                        idToleranteSuplemento(c['id']),
                     onSelected: (_) => setState(() =>
                         _filtroCategoria =
-                            c['id'] as int?),
+                            idToleranteSuplemento(c['id'])),
                   ),
                   const SizedBox(width: 8),
                 ],
@@ -1492,7 +1492,8 @@ class _SuplementosScreenState extends State<SuplementosScreen> {
                               onTap: () => _irDetalle(items[i]),
                               tasaUsd: _tasaUsd,
                               categoriaNombre: _nombreCategoria(
-                                  items[i]['categoria_id'] as int?),
+                                  idToleranteSuplemento(
+                                      items[i]['categoria_id'])),
                             ),
                           ),
                         ),
@@ -1552,10 +1553,9 @@ class _SuplementosScreenState extends State<SuplementosScreen> {
                                   onTap: () =>
                                       _irDetalle(items[i]),
                                   tasaUsd: _tasaUsd,
-                                  categoriaNombre:
-                                      _nombreCategoria(items[i]
-                                              ['categoria_id']
-                                          as int?),
+                                  categoriaNombre: _nombreCategoria(
+                                      idToleranteSuplemento(
+                                          items[i]['categoria_id'])),
                                 )),
                           ),
                         ),
@@ -1610,7 +1610,7 @@ class _SuplementosScreenState extends State<SuplementosScreen> {
                     onTap: () => _irDetalle(s),
                     tasaUsd: _tasaUsd,
                     categoriaNombre:
-                        _nombreCategoria(s['categoria_id'] as int?),
+                        _nombreCategoria(idToleranteSuplemento(s['categoria_id'])),
                     // F4-12: la cifra que sostiene el «más
                     // vendido» (histórico no anulado).
                     pie: (_topTotales[(s['id'] as num?)?.toInt()] ?? 0) > 0
@@ -1746,6 +1746,15 @@ double altoCeldaCatalogo(double anchoVista, TextScaler escala) {
       ? oficial
       : (legacy != null && legacy > 0 ? legacy : null);
   return (precio: p, moneda: LocalDb.monedaDe(s));
+}
+
+/// 1.50 A8c-28: lector tolerante ÚNICO de ids y flags del
+/// catálogo (activo/activa/id/categoria_id): un bool, un
+/// texto o un double del espejo ya no tumba la carga con un
+/// TypeError. El entero normal 0/1 se lee idéntico.
+int? idToleranteSuplemento(dynamic v) {
+  if (v is bool) return v ? 1 : 0;
+  return SyncEngine.enteroTolerante(v);
 }
 
 /// El precio visible como texto plano: «Consultar precio»
@@ -2705,7 +2714,7 @@ class _EditarSuplementoScreenState
       // 1.49 DIN2-4-18 (a): cast tolerante como el de la tarjeta
       // — si `activo` llega como bool, el editor no revienta.
       _activo = s['activo'] == 1 || s['activo'] == true;
-      _categoriaId = s['categoria_id'] as int?;
+      _categoriaId = idToleranteSuplemento(s['categoria_id']);
       // v1.4.6: moneda actual del suplemento (fallback 'CUP').
       _moneda = LocalDb.monedaDe(s);
       _monedaIni = _moneda;
@@ -2749,16 +2758,16 @@ class _EditarSuplementoScreenState
     setState(() {
       _cargandoCategorias = false;
       _categorias = cats
-          .where((c) => (c['activa'] as int?) != 0)
+          .where((c) => idToleranteSuplemento(c['activa']) != 0)
           .toList()
         ..sort(compararPorNombre);
       // Fix auditoría Gemini: si el suplemento en edición tiene asignada
       // una categoría inactiva, incluirla en el dropdown (marcada) para
       // que DropdownButtonFormField no crashee por valor sin item.
       if (_categoriaId != null &&
-          !_categorias.any((c) => (c['id'] as int?) == _categoriaId)) {
+          !_categorias.any((c) => idToleranteSuplemento(c['id']) == _categoriaId)) {
         final inactivas = cats
-            .where((c) => (c['id'] as int?) == _categoriaId)
+            .where((c) => idToleranteSuplemento(c['id']) == _categoriaId)
             .toList();
         if (inactivas.isNotEmpty) _categorias.add(inactivas.first);
       }
@@ -3359,8 +3368,8 @@ class _EditarSuplementoScreenState
                       ),
                       for (final c in _categorias)
                         OpcionSelector<int?>(
-                          c['id'] as int?,
-                          '${c['nombre']}${(c['activa'] as int?) == 0 ? ' (inactiva)' : ''}',
+                          idToleranteSuplemento(c['id']),
+                          '${c['nombre']}${idToleranteSuplemento(c['activa']) == 0 ? ' (inactiva)' : ''}',
                         ),
                     ],
                     alCambiar: (v) =>
