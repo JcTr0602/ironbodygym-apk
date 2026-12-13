@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
@@ -1372,8 +1373,11 @@ class _ServiciosScreenState extends State<ServiciosScreen> {
       // de 8 s es la holgura adjudicada por Argón B6 para
       // que el toque alcance a procesarse, y sin el dato el
       // usuario no sabía cuánto le quedaba.
-      'Venta registrada · Deshacer en '
-      '${segundosRestantesDeshacer(cobradoEn, ahoraHabana())} s',
+      // 1.50 A8b-26: texto ESTABLE — antes componía los
+      // segundos restantes una sola vez y la barra seguía
+      // diciendo «en 15 s» con la ventana ya vencida. La
+      // ventana de negocio (15 s) la sigue guardando la BD.
+      'Venta registrada · Puedes deshacer en los próximos 15 s',
       significado: SignificadoChip.exito,
       duracion: kDuracionVisualDeshacer,
       accion: 'Deshacer',
@@ -1472,12 +1476,9 @@ class _ServiciosScreenState extends State<ServiciosScreen> {
               ),
               const SizedBox(height: AppEspacio.md),
               if (esDosis) ...[
-                Text(
-                  'Puedes deshacer en '
-                  '${segundosRestantesDeshacer(cobradoEn, ahoraHabana())} s',
-                  style: AppTexto.secundario,
-                  textAlign: TextAlign.center,
-                ),
+                // 1.50 A8b-26: la cuenta baja EN VIVO (antes
+                // se componía una vez y quedaba congelada).
+                _TextoDeshacerVivo(cobradoEn: cobradoEn),
                 const SizedBox(height: AppEspacio.sm),
                 OutlinedButton(
                   onPressed: () async {
@@ -3547,6 +3548,49 @@ String subtituloClienteVenta(Map<String, dynamic> c) {
   if (carnet.isEmpty) return '';
   final edad = edadDeCarnet(carnet);
   return edad == null ? 'Carnet $carnet' : 'Carnet $carnet · $edad años';
+}
+
+/// 1.50 A8b-26: cuenta atrás VIVA de la ventana de Deshacer
+/// en la hoja de cierre — se recompone cada segundo con la
+/// misma función de negocio (la guarda de BD de 15 s no se
+/// toca; esto solo hace veraz el texto).
+class _TextoDeshacerVivo extends StatefulWidget {
+  final DateTime cobradoEn;
+  const _TextoDeshacerVivo({required this.cobradoEn});
+
+  @override
+  State<_TextoDeshacerVivo> createState() => _TextoDeshacerVivoState();
+}
+
+class _TextoDeshacerVivoState extends State<_TextoDeshacerVivo> {
+  Timer? _reloj;
+
+  @override
+  void initState() {
+    super.initState();
+    _reloj = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (mounted) setState(() {});
+    });
+  }
+
+  @override
+  void dispose() {
+    _reloj?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final restantes =
+        segundosRestantesDeshacer(widget.cobradoEn, ahoraHabana());
+    return Text(
+      restantes > 0
+          ? 'Puedes deshacer en $restantes s'
+          : 'La ventana para deshacer ya venció',
+      style: AppTexto.secundario,
+      textAlign: TextAlign.center,
+    );
+  }
 }
 
 /// Selector de cliente (lista completa del espejo + buscador).
