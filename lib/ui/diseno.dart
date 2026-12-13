@@ -202,16 +202,33 @@ class AppColores {
   }
 
   /// Color de texto principal según el brillo actual.
-  static Color texto(BuildContext context) =>
-      Theme.of(context).brightness == Brightness.dark
-          ? textoOscuro
-          : textoClaro;
+  /// 1.50 (B5a-10): en alto contraste manda el puro del
+  /// tema (antes texto() solo miraba el brillo y la
+  /// promesa HC la cumplían solo fondo/superficie/borde).
+  static Color texto(BuildContext context) {
+    if (_altoContraste(context)) {
+      return Theme.of(context).brightness == Brightness.dark
+          ? Colors.white
+          : Colors.black;
+    }
+    return Theme.of(context).brightness == Brightness.dark
+        ? textoOscuro
+        : textoClaro;
+  }
 
   /// Color de texto secundario según el brillo actual.
-  static Color textoSecundario(BuildContext context) =>
-      Theme.of(context).brightness == Brightness.dark
-          ? textoSecundarioOscuro
-          : textoSecundarioClaro;
+  /// 1.50 (B5a-10): en alto contraste, el puro — el
+  /// secundario no baja de contraste en HC.
+  static Color textoSecundario(BuildContext context) {
+    if (_altoContraste(context)) {
+      return Theme.of(context).brightness == Brightness.dark
+          ? Colors.white
+          : Colors.black;
+    }
+    return Theme.of(context).brightness == Brightness.dark
+        ? textoSecundarioOscuro
+        : textoSecundarioClaro;
+  }
 
   /// Gradiente naranja (botones primarios, headers).
   /// 1.36 (136-287): el gradiente de marca nace y muere en
@@ -2046,18 +2063,34 @@ class AppTema {
         }),
       ),
       appBarTheme: AppBarTheme(
-        backgroundColor: tactico
-            ? (oscuro ? AppColores.grafitoTactico : AppColores.papelFrio)
-            : (oscuro ? AppColores.carbonProfundo : AppColores.carbon),
-        foregroundColor:
-            (tactico && !oscuro) ? AppColores.sobreMarca : Colors.white,
+        // 1.50 (B5a-10): rama de alto contraste — fondo y
+        // frente puros, como el resto de la promesa HC.
+        backgroundColor: altoContraste
+            ? (oscuro ? Colors.black : Colors.white)
+            : tactico
+                ? (oscuro
+                    ? AppColores.grafitoTactico
+                    : AppColores.papelFrio)
+                : (oscuro
+                    ? AppColores.carbonProfundo
+                    : AppColores.carbon),
+        foregroundColor: altoContraste
+            ? (oscuro ? Colors.white : Colors.black)
+            : (tactico && !oscuro)
+                ? AppColores.sobreMarca
+                : Colors.white,
         elevation: 2,
         scrolledUnderElevation: 3,
         shadowColor: Colors.black.withValues(alpha: 0.35),
         centerTitle: false,
         // 1.36 (136-305/313): la AppBar titula con el rol
         // de PÁGINA (20), no con el de tarjeta (18).
-        titleTextStyle: AppTexto.tituloPagina.copyWith(color: (tactico && !oscuro) ? AppColores.sobreMarca : Colors.white),
+        titleTextStyle: AppTexto.tituloPagina.copyWith(
+            color: altoContraste
+                ? (oscuro ? Colors.white : Colors.black)
+                : (tactico && !oscuro)
+                    ? AppColores.sobreMarca
+                    : Colors.white),
       ),
       cardTheme: CardThemeData(
         color: superficie,
@@ -2137,9 +2170,19 @@ class AppTema {
       ),
       snackBarTheme: SnackBarThemeData(
         behavior: SnackBarBehavior.floating,
-        backgroundColor: oscuro ? AppColores.snackFondoOscuro : AppColores.carbon,
-        contentTextStyle: AppTexto.cuerpo.copyWith(color: Colors.white),
-        actionTextColor: AppColores.naranja,
+        // 1.50 (B5a-10): rama de alto contraste — la barra
+        // es la superficie inversa pura y su texto y su
+        // acción, el puro contrario.
+        backgroundColor: altoContraste
+            ? (oscuro ? Colors.white : Colors.black)
+            : (oscuro ? AppColores.snackFondoOscuro : AppColores.carbon),
+        contentTextStyle: AppTexto.cuerpo.copyWith(
+            color: altoContraste
+                ? (oscuro ? Colors.black : Colors.white)
+                : Colors.white),
+        actionTextColor: altoContraste
+            ? (oscuro ? Colors.black : Colors.white)
+            : AppColores.naranja,
         shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(AppRadio.md)),
       ),
