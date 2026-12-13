@@ -2810,10 +2810,25 @@ class _ColaScreenState extends State<ColaScreen> {
     // (columna telegram_id); sin identidad numérica de sesión
     // no se libera ninguna (fail-closed) — el push normal
     // sigue su curso con lo ya elegible.
-    if (_esDueno) {
-      await LocalDb.instance.liberarOpsRetenidas();
-    } else if (_miTelegramId != null) {
-      await LocalDb.instance.liberarOpsRetenidas(soloTelegramId: _miTelegramId);
+    // A10-14·e (SOL): la liberación va capturada — un fallo
+    // dejaba el handler sin dueño y la UI no se enteraba.
+    try {
+      if (_esDueno) {
+        await LocalDb.instance.liberarOpsRetenidas();
+      } else if (_miTelegramId != null) {
+        await LocalDb.instance
+            .liberarOpsRetenidas(soloTelegramId: _miTelegramId);
+      }
+    } catch (e) {
+      AppLog.error('sync', 'liberar_retenidas_fallo', d: '$e');
+      if (mounted) {
+        mostrarSnack(
+            context,
+            'No se pudieron liberar las operaciones retenidas. '
+            'Inténtalo de nuevo.',
+            significado: SignificadoChip.error);
+      }
+      return;
     }
     await _cargar();
     if (mounted) _sincronizar();
@@ -3182,7 +3197,21 @@ class _ColaScreenState extends State<ColaScreen> {
         return;
       }
     }
-    final borrada = await LocalDb.instance.cancelOp(uuid);
+    // A10-14·e (SOL): el borrado también va capturado — si
+    // cancelOp lanza, el descarte NO se da por hecho.
+    bool borrada;
+    try {
+      borrada = await LocalDb.instance.cancelOp(uuid);
+    } catch (e) {
+      AppLog.error('sync', 'cancelar_op_fallo', d: '$e');
+      if (mounted) {
+        mostrarSnack(
+            context,
+            'No se pudo cancelar la operación. Inténtalo de nuevo.',
+            significado: SignificadoChip.error);
+      }
+      return;
+    }
     // Yunque de cambios 1.31 (M3): el descarte deja rastro en
     // la bitácora (antes el DELETE era silencioso: ni tipo ni
     // uuid quedaban en ningún registro).
@@ -3890,6 +3919,16 @@ class _ColaScreenState extends State<ColaScreen> {
             significado: SignificadoChip.info);
         _cargar();
       }
+    } catch (e) {
+      // A10-14·e (SOL): el reenvío fallido se dice — antes
+      // el try/finally sin catch dejaba el error sin dueño.
+      AppLog.error('sync', 'reenviar_op_fallo', d: '$e');
+      if (mounted) {
+        mostrarSnack(
+            context,
+            'No se pudo reenviar la operación. Inténtalo de nuevo.',
+            significado: SignificadoChip.error);
+      }
     } finally {
       _opsReintentando.remove(uuid);
     }
@@ -3910,7 +3949,9 @@ class _ColaScreenState extends State<ColaScreen> {
     if (mounted) _cargar();
   }
 
-  void _verDetalle(Map<String, dynamic> op) async {
+  // A10-14·e (SOL): tipada Future<void> (era `void … async`,
+  // un futuro sin dueño desde el onTap).
+  Future<void> _verDetalle(Map<String, dynamic> op) async {
     final tipo = tituloDeOp(op);
     final estado = '${op['estado']}';
     // SL-8 (G08-6): la fecha del detalle en hora de La
@@ -3958,7 +3999,10 @@ class _ColaScreenState extends State<ColaScreen> {
       try {
         yaReconocida = (await LocalDb.instance.opsRechazadasReconocidas())
             .contains('${op['op_uuid']}');
-      } catch (_) {}
+      } catch (e) {
+        // A10-14·e: el fallo se anota (antes catch mudo).
+        AppLog.error('cola', 'detalle_reconocidas_fallo', d: '$e');
+      }
     }
     final puedeReconocer =
         estado == 'rechazada' && motivoServidor != null && !yaReconocida;
@@ -4095,8 +4139,22 @@ class _ColaScreenState extends State<ColaScreen> {
   /// borra ni cambia de estado: solo deja de contar como
   /// trabajo pendiente de decisión.
   Future<void> _reconocerRechazada(Map<String, dynamic> op) async {
-    final ok =
-        await LocalDb.instance.marcarOpRechazadaReconocida('${op['op_uuid']}');
+    // A10-14·e (SOL): la marca va capturada — si falla, se
+    // dice y no se da por reconocida.
+    bool ok;
+    try {
+      ok = await LocalDb.instance
+          .marcarOpRechazadaReconocida('${op['op_uuid']}');
+    } catch (e) {
+      AppLog.error('sync', 'reconocer_rechazada_fallo', d: '$e');
+      if (mounted) {
+        mostrarSnack(
+            context,
+            'No se pudo reconocer el rechazo. Inténtalo de nuevo.',
+            significado: SignificadoChip.error);
+      }
+      return;
+    }
     if (!mounted) return;
     mostrarSnack(
       context,
