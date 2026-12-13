@@ -1209,12 +1209,17 @@ class _InvitadosScreenState extends State<InvitadosScreen> {
         mostrarSnack(context, 'No se pudieron cargar más invitados.',
             significado: SignificadoChip.error);
       }
-    } finally {
+      // 1.50 (A9c-21): tras un FALLO no se reprograma la
+      // auto-búsqueda (antes el finally disparaba hasta 10
+      // RPC fallidas y 10 snacks por término); el botón
+      // manual «Seguir buscando» sigue disponible.
       if (mounted) setState(() => _cargandoMas = false);
-      // La auto-carga de la búsqueda sigue sola mientras
-      // puedan bajar más páginas (con su tope).
-      _quizasAutoCargarParaBusqueda();
+      return;
     }
+    if (mounted) setState(() => _cargandoMas = false);
+    // La auto-carga de la búsqueda sigue sola mientras
+    // puedan bajar más páginas (con su tope): solo tras éxito.
+    _quizasAutoCargarParaBusqueda();
   }
 
   /// 1.44 (V3 §3.1): mientras haya texto de búsqueda y
