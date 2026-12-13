@@ -1022,7 +1022,15 @@ void _verFotoGrande(BuildContext context, File f,
           child: InteractiveViewer(
             child: Hero(
               tag: tagHero,
-              child: Image.file(f, fit: BoxFit.contain),
+              // 1.50 A8d-07: decodificación acotada también
+              // en el visor (la portada ya la usaba): una
+              // foto de cámara completa no se decodifica a
+              // tamaño real; el techo es generoso y solo
+              // afecta al zoom extremo.
+              child: Image(
+                image: providerFotoAcotada(FileImage(f), ancho: 2048),
+                fit: BoxFit.contain,
+              ),
             ),
           ),
         ),
