@@ -111,8 +111,17 @@ class _ComparativaEntrenadoresScreenState
     // (Yunque R2-X1) red de seguridad: la bandera baja
     // SIEMPRE (y el fallo queda en bitácora), también si una lectura local lanza a mitad
     // (spinner eterno: la clase de la ficha 2026-11-02).
+    // 1.50 (A9f-14): el catch/finally TAMBIÉN miran la
+    // generación — el éxito de _cargarDatos ya lo hacía:
+    // un fallo tardío del mes viejo limpiaba _filas y
+    // encendía _errorCarga sobre el mes nuevo ya cargado.
+    // _cargarDatos se invoca SIN await primero: su
+    // incremento de generación es síncrono, así que la
+    // generación de esta carga se lee ya fijada.
+    final futura = _cargarDatos();
+    final gen = _genCarga;
     try {
-      await _cargarDatos();
+      await futura;
     } catch (e) {
       // El error NO se traga: queda en bitácora
       // (la clase nació de fallos mudos).
@@ -120,14 +129,14 @@ class _ComparativaEntrenadoresScreenState
       // 1.36 H-B3 (136-734): la recarga fallida LIMPIA las
       // filas (no quedan las del período anterior bajo el
       // mes nuevo) y pinta EstadoError con reintento.
-      if (mounted) {
+      if (mounted && gen == _genCarga) {
         setState(() {
           _filas = [];
           _errorCarga = true;
         });
       }
     } finally {
-      if (mounted && _cargando) {
+      if (mounted && gen == _genCarga && _cargando) {
         setState(() => _cargando = false);
       }
     }
