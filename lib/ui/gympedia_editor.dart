@@ -545,6 +545,9 @@ class _GympediaEditorScreenState extends State<GympediaEditorScreen> {
       _slug.text = _slugDesdeTitulo(_titulo.text);
     }
     setState(() => _ocupado = true);
+    // A10-23·j: ¿la op de ESTE intento llegó a encolarse?
+    // Decide el texto honesto del catch.
+    var opEncolada = false;
     try {
       if (!await _chequearObsoleto()) return;
       final a = _articuloActual();
@@ -583,7 +586,12 @@ class _GympediaEditorScreenState extends State<GympediaEditorScreen> {
         tipo: 'gympedia_upsert_publicado',
         payload: payload,
       );
-      _opUuidPublicar = null;
+      // A10-23·j: el uuid NO se suelta aquí: si un paso
+      // local posterior falla, el reintento manual reusa
+      // ESTE uuid y queueOp (idempotente por uuid) no crea
+      // una segunda op condenada por CAS. Se suelta solo
+      // al completar la cadena entera.
+      opEncolada = true;
       // Espejo optimista: el pull lo confirmará con la revision del
       // servidor; imagen_rev lo asigna SOLO el servidor.
       final optimista = Map<String, dynamic>.from(a)
@@ -607,6 +615,9 @@ class _GympediaEditorScreenState extends State<GympediaEditorScreen> {
       // 1.22 GY-04: marca «en cola de publicación» + huella
       // al día (salir tras publicar no pregunta por cambios).
       await _db.setMeta('gympedia_en_cola_$slug', '1');
+      // A10-23·j: cadena completa — el uuid se suelta y el
+      // próximo publicar nace con uno nuevo.
+      _opUuidPublicar = null;
       _huella = _huellaActual();
       // 1.30 Oleada 6 (§8.2.1-2, cierra GY-03): si el artículo
       // quedó SIN imagen habiéndola tenido publicada, el objeto
@@ -638,7 +649,14 @@ class _GympediaEditorScreenState extends State<GympediaEditorScreen> {
       // encolar una segunda op condenada por CAS. El fallo va
       // a bitácora y el aviso nombra la causa.
       AppLog.error('ui', 'gympedia_publicar_fallo', d: '$e');
-      _aviso('No se pudo publicar: ${mensajeErrorAmable(e)}');
+      // A10-23·j: si la op YA encoló, «No se pudo publicar»
+      // es falso y empuja a un reintento duplicado: se dice
+      // la verdad (quedó en cola; el fallo fue local).
+      _aviso(opEncolada
+          ? 'La publicación quedó en cola, pero un paso local '
+              'falló: ${mensajeErrorAmable(e)}. No vuelvas a '
+              'publicar: se enviará al sincronizar.'
+          : 'No se pudo publicar: ${mensajeErrorAmable(e)}');
     } finally {
       if (mounted) setState(() => _ocupado = false);
     }
