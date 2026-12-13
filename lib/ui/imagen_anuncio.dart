@@ -21,7 +21,15 @@ import 'package:flutter_image_compress/flutter_image_compress.dart';
 import 'package:image/image.dart' as img;
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../app_log.dart';
 import '../config.dart' show AppConfig;
+
+/// A10-23·l (ADJ-150-11, acotada): timeout HOLGADO de las
+/// operaciones de Storage de la imagen de anuncio: sin
+/// él, una red colgada congelaba para siempre el editor
+/// (PopScope sin salida) y el fallo se tragaba a null
+/// sin bitácora.
+const timeoutImagenAnuncio = Duration(seconds: 60);
 
 /// Bucket de las imágenes de anuncios (contrato SQL
 /// final: sql/08_BUCKET_IMAGENES.md).
@@ -161,16 +169,22 @@ Future<String?> subirImagenAnuncioReal(
         'anuncio-${DateTime.now().microsecondsSinceEpoch}.$ext';
     final storage =
         Supabase.instance.client.storage.from(bucketImagenesAnuncios);
-    await storage.uploadBinary(
-      nombre,
-      bytes,
-      fileOptions: FileOptions(
-        contentType: ext == 'webp' ? 'image/webp' : 'image/jpeg',
-        upsert: true,
-      ),
-    );
+    await storage
+        .uploadBinary(
+          nombre,
+          bytes,
+          fileOptions: FileOptions(
+            contentType: ext == 'webp' ? 'image/webp' : 'image/jpeg',
+            upsert: true,
+          ),
+        )
+        .timeout(timeoutImagenAnuncio);
     return nombre;
-  } catch (_) {
+  } catch (e) {
+    // A10-23·l: el null se mantiene (el editor lo trata
+    // como fallo reintentable con mensaje), pero ya no es
+    // silencioso: queda en bitácora.
+    AppLog.error('anuncios', 'subir_imagen_fallo', d: '$e');
     return null;
   }
 }
@@ -212,6 +226,11 @@ Future<void> borrarImagenAnuncioReal(String pathOUrl) async {
     if (ruta.isEmpty || ruta.contains('://')) return;
     await Supabase.instance.client.storage
         .from(bucketImagenesAnuncios)
-        .remove([Uri.decodeComponent(ruta)]);
-  } catch (_) {}
+        .remove([Uri.decodeComponent(ruta)])
+        .timeout(timeoutImagenAnuncio);
+  } catch (e) {
+    // A10-23·l: el borrado sigue sin bloquear (el anuncio
+    // ya se borró), pero el fallo ya no es silencioso.
+    AppLog.error('anuncios', 'borrar_imagen_fallo', d: '$e');
+  }
 }
