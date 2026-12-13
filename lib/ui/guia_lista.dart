@@ -12,6 +12,7 @@ import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 import 'package:uuid/uuid.dart';
 
+import '../anuncios_admin.dart';
 import '../auth.dart';
 import '../config.dart';
 import '../guia_validacion.dart';
@@ -384,27 +385,9 @@ class _GuiaScreenState extends State<GuiaScreen> {
     return _nombrePorEquipoId[equipoId] ?? equipoId;
   }
 
-  static String _sinAcentos(String s) {
-    const mapa = {
-      'á': 'a',
-      'é': 'e',
-      'í': 'i',
-      'ó': 'o',
-      'ú': 'u',
-      'ü': 'u',
-      'ñ': 'n',
-      'Á': 'A',
-      'É': 'E',
-      'Í': 'I',
-      'Ó': 'O',
-      'Ú': 'U',
-      'Ü': 'U',
-      'Ñ': 'N',
-    };
-    var out = s;
-    mapa.forEach((k, v) => out = out.replaceAll(k, v));
-    return out.toLowerCase();
-  }
+  // 1.50 (A10-10·k): plegado de búsqueda = el canónico
+  // de la app (plegarTextoBusqueda).
+  static String _sinAcentos(String s) => plegarTextoBusqueda(s);
 
   // (1.36 H-B4 136-949) filtro por GRUPO (equipo activo u
   // «Otros» = equipos inactivos/desconocidos), separado del

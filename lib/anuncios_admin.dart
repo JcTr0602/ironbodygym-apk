@@ -587,6 +587,13 @@ List<String> avisosContenidoAnuncio(String cuerpo) {
 /// sensibilidad a tildes ni mayúsculas («José» se
 /// encuentra escribiendo «jose»). Cubre las vocales
 /// acentuadas, la ü y la ñ del padrón.
+/// 1.50 (A10-12·b): ESTA es la función CANÓNICA de
+/// plegado de búsqueda/comparación de la app — la regla
+/// de Comunidad: también descarta las marcas combinantes
+/// U+0300–U+036F, así un «José» DESCOMPUESTO (letra +
+/// U+0301, como llega de algunos teclados) encuentra lo
+/// mismo que el compuesto. Los demás sitios delegan
+/// aquí; no crear otra copia.
 String plegarTextoBusqueda(String s) {
   const mapa = {
     'á': 'a', 'à': 'a', 'ä': 'a', 'â': 'a',
@@ -594,10 +601,12 @@ String plegarTextoBusqueda(String s) {
     'í': 'i', 'ì': 'i', 'ï': 'i', 'î': 'i',
     'ó': 'o', 'ò': 'o', 'ö': 'o', 'ô': 'o',
     'ú': 'u', 'ù': 'u', 'ü': 'u', 'û': 'u',
-    'ñ': 'n',
+    'ñ': 'n', 'ç': 'c',
   };
   final b = StringBuffer();
-  for (final ch in s.toLowerCase().split('')) {
+  for (final r in s.toLowerCase().runes) {
+    if (r >= 0x0300 && r <= 0x036F) continue;
+    final ch = String.fromCharCode(r);
     b.write(mapa[ch] ?? ch);
   }
   return b.toString();

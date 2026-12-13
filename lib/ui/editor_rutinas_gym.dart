@@ -38,6 +38,7 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../anuncios_admin.dart';
 import '../auth.dart';
 import '../config.dart';
 import '../errores_sync.dart';
@@ -583,21 +584,12 @@ String textoDuracionSeg(int segundos) {
 
 /// Quita acentos y diéresis para buscar sin pelear con la
 /// ortografía («jalon» encuentra «Jalón»).
-String sinAcentosBusqueda(String s) {
-  const mapa = {
-    'á': 'a', 'à': 'a', 'ä': 'a', 'â': 'a',
-    'é': 'e', 'è': 'e', 'ë': 'e', 'ê': 'e',
-    'í': 'i', 'ì': 'i', 'ï': 'i', 'î': 'i',
-    'ó': 'o', 'ò': 'o', 'ö': 'o', 'ô': 'o',
-    'ú': 'u', 'ù': 'u', 'ü': 'u', 'û': 'u',
-    'ñ': 'n',
-  };
-  final b = StringBuffer();
-  for (final c in s.toLowerCase().split('')) {
-    b.write(mapa[c] ?? c);
-  }
-  return b.toString();
-}
+/// 1.50 (A10-10·k): delega en el plegado CANÓNICO de
+/// búsqueda (plegarTextoBusqueda) — un solo plegado para
+/// buscar en toda la app. La GENERACIÓN de slugs NO se
+/// unifica: queda congelada (guia_equipos._slugDesdeNombre)
+/// porque cambiarla rompería referencias ya creadas.
+String sinAcentosBusqueda(String s) => plegarTextoBusqueda(s);
 
 /// ¿La ficha responde a la consulta? Busca en el título,
 /// el equipo, los sinónimos y los músculos (sin acentos,
