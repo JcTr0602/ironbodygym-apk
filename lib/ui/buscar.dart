@@ -2051,7 +2051,23 @@ class _BuscarScreenState extends State<BuscarScreen>
 
   /// Abre WhatsApp con el aviso que corresponde al estado del
   /// cliente (o el chat pelado si no hace falta aviso).
+  // A10-19·d: guardas de reentrada de WhatsApp y de la
+  // pasada de avisos a seleccionados.
+  bool _waEnCurso = false;
+  bool _avisandoSeleccionados = false;
+
   Future<void> _abrirWhatsapp(Map<String, dynamic> c,
+      {bool conMensaje = true}) async {
+    if (_waEnCurso) return;
+    _waEnCurso = true;
+    try {
+      await _abrirWhatsappInterno(c, conMensaje: conMensaje);
+    } finally {
+      _waEnCurso = false;
+    }
+  }
+
+  Future<void> _abrirWhatsappInterno(Map<String, dynamic> c,
       {bool conMensaje = true}) async {
     // Congelación 0.5 · Yunque B (YB-FLU-02): con mensaje de
     // vencimiento, el cliente en pausa NO se avisa (está en
@@ -2405,6 +2421,16 @@ class _BuscarScreenState extends State<BuscarScreen>
       d == 0 ? 'vence_hoy' : (d != null && d > 0) ? 'por_vencer' : 'vencido';
 
   Future<void> _avisarSeleccionados() async {
+    if (_avisandoSeleccionados) return;
+    _avisandoSeleccionados = true;
+    try {
+      await _avisarSeleccionadosInterno();
+    } finally {
+      _avisandoSeleccionados = false;
+    }
+  }
+
+  Future<void> _avisarSeleccionadosInterno() async {
     // 1.25 T116 (F1-54): la base es la SELECCIÓN, no la
     // lista filtrada visible — un seleccionado que dejó de
     // pasar el filtro actual desaparecía del flujo en
