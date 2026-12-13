@@ -129,13 +129,16 @@ class DescargadorHibrido {
   Future<bool> esperarParadaNativa({
     Duration cota = const Duration(seconds: 8),
   }) async {
-    final limite = DateTime.now().add(cota);
+    // 1.50 (A4A-32): la cota se mide con Stopwatch, no
+    // con reloj de pared (patrón F1F-07 del controlador):
+    // un salto de reloj no acorta ni estira la espera.
+    final reloj = Stopwatch()..start();
     while (true) {
       final info = await puente.estado();
       if (info == null) return true;
       final resultado = info['resultado']?.toString() ?? 'inactiva';
       if (resultado != 'en_curso') return true;
-      if (DateTime.now().isAfter(limite)) return false;
+      if (reloj.elapsed > cota) return false;
       await Future<void>.delayed(intervaloSondeo);
     }
   }
@@ -319,7 +322,11 @@ class DescargadorHibrido {
     _nativaEnCurso = true;
     try {
       var ultimoBytes = bytesDe(vigente);
-      var ultimoAvance = DateTime.now();
+      // A4A-32: el corte sin progreso se mide con un
+      // Stopwatch que se reinicia en cada avance de
+      // bytes — la diferencia de reloj de pared quedaba
+      // a merced de un salto de reloj (NTP/manual).
+      final relojAvance = Stopwatch()..start();
       while (true) {
         await Future<void>.delayed(intervaloSondeo);
         final info = await puente.estado();
@@ -345,12 +352,11 @@ class DescargadorHibrido {
         final bytes = bytesInfo is num ? bytesInfo.toInt() : ultimoBytes;
         if (bytes != ultimoBytes) {
           ultimoBytes = bytes;
-          ultimoAvance = DateTime.now();
+          relojAvance.reset();
         }
         switch (resultado) {
           case 'en_curso':
-            if (DateTime.now().difference(ultimoAvance) >
-                corteSinProgreso) {
+            if (relojAvance.elapsed > corteSinProgreso) {
               // Servicio mudo: se cancela, se espera la
               // parada real (G147-04) y delega; si la
               // cota vence, error recuperable sin pisar

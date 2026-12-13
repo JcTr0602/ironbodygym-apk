@@ -15,6 +15,20 @@ void main() {
   final controlador =
       File('lib/actualizador_controlador.dart').readAsStringSync();
 
+  group('A4A-32 · la híbrida mide sus cotas con Stopwatch', () {
+    final hibrida =
+        File('lib/actualizador_descarga_hibrida.dart').readAsStringSync();
+    test('esperarParadaNativa y el corte sin progreso ya no usan '
+        'DateTime.now()', () {
+      expect(hibrida, contains('final reloj = Stopwatch()..start();'));
+      expect(hibrida, contains('final relojAvance = Stopwatch()..start();'));
+      expect(hibrida, contains('relojAvance.reset();'));
+      expect(hibrida, contains('if (relojAvance.elapsed > corteSinProgreso) {'));
+      expect(hibrida.contains('ultimoAvance'), isFalse);
+      expect(hibrida.contains('DateTime.now().add(cota)'), isFalse);
+    });
+  });
+
   group('A4A-31 · la escritura se clasifica escritura y fallar() '
       'no explota si persistir falla', () {
     final descarga =
