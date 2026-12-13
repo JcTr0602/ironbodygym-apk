@@ -1927,7 +1927,7 @@ class _ActividadScreenState extends State<ActividadScreen>
         final nombreReal = id != null ? nombreRealActividad(_nombres[id]) : null;
         final nombreNorm = nombreReal != null
             ? nombreCache.putIfAbsent(
-                id, () => sinTildes(nombreReal).toLowerCase())
+                id!, () => sinTildes(nombreReal).toLowerCase())
             : '';
         final accionTxt = '${a['accion'] ?? ''}';
         final tituloVisible =
