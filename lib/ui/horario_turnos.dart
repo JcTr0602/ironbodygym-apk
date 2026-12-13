@@ -83,10 +83,18 @@ class _HorarioTurnosScreenState extends State<HorarioTurnosScreen> {
   /// día ISO (1-6) -> franja -> entrenador asignado (null = sin asignar).
   /// El día 6 (sábado) NO tiene clave 'tarde': ni se carga ni se
   /// serializa, como exige el contrato (corrección del panel S4).
-  final Map<int, Map<String, String?>> _sel = {
-    for (var d = 1; d <= 5; d++) d: {'manana': null, 'tarde': null},
-    6: {'manana': null},
-  };
+  // 1.50 (A9d-20): el esqueleto canónico se construye FRESCO
+  // en cada carga (antes _sel era un mapa único que _cargar
+  // poblaba sin resetear: una clave ausente en la recarga —
+  // p. ej. tras pulsar Reintentar en el mismo State —
+  // conservaba el entrenador anterior como asignación
+  // fantasma y _inicial la bendecía para el guardado).
+  static Map<int, Map<String, String?>> _selVacia() => {
+        for (var d = 1; d <= 5; d++) d: {'manana': null, 'tarde': null},
+        6: {'manana': null},
+      };
+
+  Map<int, Map<String, String?>> _sel = _selVacia();
 
   @override
   void initState() {
@@ -179,16 +187,21 @@ class _HorarioTurnosScreenState extends State<HorarioTurnosScreen> {
         }
       }
     } catch (_) {}
+    // 1.50 (A9d-20): la población parte del esqueleto
+    // fresco: lo que la fuente ya no trae queda en null,
+    // no en el valor de la carga anterior.
+    final nueva = _selVacia();
     for (final (d, franja, nombre) in crudas) {
       // 1.36 H-B3 (136-780): validar día 1..6 y franja
       // permitida ANTES de registrar — una asignación con
       // día 7 o franja «noche» colaba su nombre en el canon
       // y aparecía como entrenador asignable.
-      if (!_sel.containsKey(d) || !_sel[d]!.containsKey(franja)) {
+      if (!nueva.containsKey(d) || !nueva[d]!.containsKey(franja)) {
         continue;
       }
-      _sel[d]![franja] = registrar(nombre);
+      nueva[d]![franja] = registrar(nombre);
     }
+    _sel = nueva;
 
     if (mounted) {
       setState(() {
