@@ -264,7 +264,12 @@ class _SeccionCobrosScreenState extends State<SeccionCobrosScreen> {
     if (_operandoCobros) return;
     setState(() => _operandoCobros = true);
     try {
-      await widget.onRegistrarRecogidaGeneral!();
+      // A10-15·g (SOL): sin desreferencia forzada — el
+      // callback es nullable y un null aquí tumbaba la
+      // pantalla; sin callback no hay recogida que hacer.
+      final registrarGeneral = widget.onRegistrarRecogidaGeneral;
+      if (registrarGeneral == null) return;
+      await registrarGeneral();
       if (mounted) setState(() {});
       unawaited(_cargarMovimientos());
     } finally {
