@@ -22,6 +22,7 @@ library;
 import 'app_log.dart';
 import 'auth.dart';
 import 'diagnostico_espejo.dart';
+import 'errores_sync.dart';
 import 'localdb.dart';
 import 'sync.dart';
 
@@ -427,12 +428,15 @@ Future<
   // «no corrió»: el error de la excepción viaja en
   // syncError (antes quedaba null y ambas cosas se
   // pintaban igual).
-  String? errorLanzado;
+  // 1.50 (A1-26·d): se conserva el OBJETO de la excepción
+  // (no su '$e'): el traductor clasifica por tipo, y con
+  // la cadena ya aplanada perdería esa señal.
+  Object? errorLanzado;
   try {
     resSync = await SyncEngine.instance.run(forzar: true);
   } catch (e) {
     AppLog.error('sync', 'reparar_sync_fallo', d: '$e');
-    errorLanzado = '$e';
+    errorLanzado = e;
   }
   final despues = await capturarAtascos();
   // Yunque R4-M3-6: la bitácora dice también QUIÉN disparó
@@ -457,6 +461,14 @@ Future<
     despues: despues,
     divergentesManifiesto: divergentes,
     syncCorrio: resSync?.corrio ?? false,
-    syncError: errorLanzado ?? resSync?.error,
+    // 1.50 (A1-26·d): el error lanzado por run() se
+    // traduce con el traductor de la casa ANTES de viajar
+    // como syncError — la pantalla lo interpolaba verbatim
+    // y el dueño leía la excepción técnica cruda en plena
+    // incidencia (los demás catches de esa pantalla sí
+    // pasan por mensajeErrorAmable).
+    syncError: errorLanzado != null
+        ? mensajeErrorAmable(errorLanzado)
+        : resSync?.error,
   );
 }

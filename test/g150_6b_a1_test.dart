@@ -21,6 +21,17 @@ void main() {
     return fuente.substring(i, i + largo);
   }
 
+  group('A1-26·d · el error lanzado de Reparar viaja traducido, '
+      'no crudo', () {
+    test('ejecutarReparacion pasa errorLanzado por '
+        'mensajeErrorAmable al construir syncError', () {
+      final reparar = File('lib/reparar_sync.dart').readAsStringSync();
+      expect(reparar, contains('mensajeErrorAmable(errorLanzado)'));
+      expect(reparar.contains("syncError: errorLanzado ??"), isFalse,
+          reason: 'el syncError crudo ya no viaja verbatim');
+    });
+  });
+
   group('A1-15·d · el rol ilegible cuenta como lectura fallida en '
       'la foto de Reparar', () {
     test('el catch de isAdmin llama fallo(rol_admin)', () {
