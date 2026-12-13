@@ -508,7 +508,11 @@ class _VentaSuplementoScreenState
     final filas =
         await LocalDb.instance.mirrorPorIds('suplementos', [sid]);
     if (filas.isEmpty) {
-      return (widget.suplemento['stock'] as num?)?.toInt() ?? 0;
+      // 1.50 A8d-24: sin fila en el espejo NO hay stock
+      // vigente — devolver el de la foto enseñaba un stock
+      // fantasma en una venta que el registrador rechaza
+      // con «Suplemento no encontrado».
+      return 0;
     }
     return (filas.first['stock'] as num?)?.toInt() ?? 0;
   }
