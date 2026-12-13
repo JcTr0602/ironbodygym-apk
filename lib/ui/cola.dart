@@ -1529,6 +1529,9 @@ class _ColaScreenState extends State<ColaScreen> {
   // miniaturas en un solo frame. «Ver las restantes» la
   // abre entera, a petición.
   bool _fotosMostrarTodas = false;
+  // 1.50 (B4c-03): misma ventana para las filas de ops de
+  // «Qué falló» (12 + «Ver las restantes»).
+  bool _fallidasMostrarTodas = false;
   // H-12 (1.20): fotos de incidencias en 'error' (tabla propia),
   // con su marca de recuperable calculada por LocalDb.
   List<Map<String, dynamic>> _fotosIncError = [];
@@ -5342,7 +5345,27 @@ class _ColaScreenState extends State<ColaScreen> {
                     ),
                   ],
                   const SizedBox(height: 8),
-                  for (final op in _fallidas) _filaFallidaOp(context, op),
+                  // 1.50 (B4c-03): como las fotos (tope de
+                  // 12 + botón): la sección no construye
+                  // cientos de filas de golpe; el resto se
+                  // despliega con el botón ANCHO de la casa.
+                  for (final op in (_fallidasMostrarTodas
+                      ? _fallidas
+                      : _fallidas.take(12)))
+                    _filaFallidaOp(context, op),
+                  if (!_fallidasMostrarTodas && _fallidas.length > 12) ...[
+                    const SizedBox(height: AppEspacio.sm),
+                    SizedBox(
+                      width: double.infinity,
+                      child: TextButton(
+                        key: const ValueKey('cola-fallidas-ver-todas'),
+                        onPressed: () =>
+                            setState(() => _fallidasMostrarTodas = true),
+                        child: Text(
+                            'Ver las ${_fallidas.length - 12} restantes'),
+                      ),
+                    ),
+                  ],
                   // P-GES-14: los descartes por diseño van en
                   // su propio grupo, nombrados como lo que son
                   // (no son fallos de subida).
@@ -5380,8 +5403,11 @@ class _ColaScreenState extends State<ColaScreen> {
                   ],
                   const SizedBox(height: 16),
                 ],
-                const Text(
-                  'Operaciones recientes',
+                // 1.50 (B4c-03): el encabezado lleva su
+                // conteo (la ventana es de 30 y sin número
+                // no se sabía si se veía todo o una parte).
+                Text(
+                  'Operaciones recientes · ${recientes.length}',
                   style: AppTexto.titulo,
                 ),
                 const SizedBox(height: 8),
