@@ -634,7 +634,10 @@ class _CentroSyncScreenState extends State<CentroSyncScreen> {
                     const SizedBox(height: 16),
                     _seccionNecesitaAtencion(),
                   ],
-                  if (_avisos.isNotEmpty) ...[
+                  // 1.50 (B7-02): la sección «Avisos» solo si
+                  // queda algo tras el primero (que ya vive en
+                  // «Necesita atención»).
+                  if (_avisos.length > 1) ...[
                     const SizedBox(height: 16),
                     _seccionAvisos(),
                   ],
@@ -670,7 +673,11 @@ class _CentroSyncScreenState extends State<CentroSyncScreen> {
       children: [
         const Text('Avisos', style: AppTexto.subtitulo),
         const SizedBox(height: 8),
-        ..._avisos.map((a) {
+        // 1.50 (B7-02): un fallo = una tarjeta — el primer
+        // aviso ya se pinta en «Necesita atención» (arriba,
+        // antes del botón, F2E-13); aquí van los demás, no
+        // el primero otra vez con otra redacción.
+        ..._avisos.skip(1).map((a) {
           final color = switch (a.severidad) {
             SeveridadAvisoSync.alta => AppColores.error,
             SeveridadAvisoSync.media => AppColores.alerta,
