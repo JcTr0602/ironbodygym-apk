@@ -466,6 +466,9 @@ class _ListasScreenState extends State<ListasScreen>
   // primera foto del espejo aterriza, la pantalla enseña el
   // esqueleto y NO afirma «Todo al día» con pestañas en (0).
   bool _cargando = true;
+  // A10-17·f: recarga en curso con la lista anterior
+  // visible (indicador fino sobre las pestañas).
+  bool _recargando = false;
   // 1.28 (M4-A2): generación de carga — una carga vieja que
   // termina tarde no pinta su foto sobre una más nueva.
   int _cargaGen = 0;
@@ -816,6 +819,14 @@ class _ListasScreenState extends State<ListasScreen>
     // 1.28 (M4-A2): cada carga nace con su generación; si
     // otra carga la supera, la vieja no pinta ni marca fallo.
     final gen = ++_cargaGen;
+    // 1.50 (A10-17·f): en las RECARGAS la última lista
+    // válida se queda VISIBLE (no vuelve el esqueleto) y
+    // solo se marca el indicador de carga; el resultado
+    // se aplica únicamente si esta generación sigue
+    // vigente al terminar.
+    if (mounted && !_cargando && !_recargando) {
+      setState(() => _recargando = true);
+    }
     try {
       await _cargarInterno(gen);
       if (_falloCarga && mounted && gen == _cargaGen) {
@@ -827,6 +838,10 @@ class _ListasScreenState extends State<ListasScreen>
           _falloCarga = true;
           _cargando = false;
         });
+      }
+    } finally {
+      if (mounted && gen == _cargaGen && _recargando) {
+        setState(() => _recargando = false);
       }
     }
   }
@@ -892,7 +907,11 @@ class _ListasScreenState extends State<ListasScreen>
     final pausadosR = await CongelacionesService.instance
         .idsCongeladosEnCurso(ahoraHabana());
     final pausados = pausadosR.datos;
-    if (!pausadosR.ok && mounted) {
+    if (!pausadosR.ok && mounted && gen == _cargaGen) {
+      // A10-17·f: el snack de pausas solo lo muestra la
+      // generación VIGENTE y con la pantalla montada —
+      // una carga superada no avisa de un estado que ya
+      // no pinta.
       mostrarSnack(
           context,
           'Las pausas por congelación quedaron sin '
@@ -1598,6 +1617,14 @@ class _ListasScreenState extends State<ListasScreen>
                     ),
                   ),
           ),
+          // A10-17·f: indicador de recarga — la lista
+          // anterior sigue visible debajo.
+          if (_recargando)
+            const LinearProgressIndicator(
+              minHeight: 2,
+              color: AppColores.naranja,
+              backgroundColor: Colors.transparent,
+            ),
           Expanded(
             // 1.28 (M4-A2/R1M4-M2): mientras la primera foto
             // carga, esqueleto honesto en vez de las pestañas
