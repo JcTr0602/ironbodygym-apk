@@ -464,7 +464,9 @@ class _InvitadosScreenState extends State<InvitadosScreen> {
     }
   }
 
-  Future<void> _cargar({bool verificar = true}) async {
+  Future<void> _cargar(
+      {bool verificar = true,
+      bool conservarSeleccion = false}) async {
     final gen = ++_cargaGen;
     setState(() {
       _cargando = true;
@@ -502,7 +504,7 @@ class _InvitadosScreenState extends State<InvitadosScreen> {
           _conteos = cache.resumen;
           _offline = true;
           _cacheAt = cache.cachedAt;
-          _vaciarSeleccion();
+          if (!conservarSeleccion) _vaciarSeleccion();
           _cargando = false;
           _error = null;
           // F2D-02 (073-03): la copia se presenta como lo
@@ -589,7 +591,17 @@ class _InvitadosScreenState extends State<InvitadosScreen> {
         _conteos = conteos;
         _offline = false;
         _cacheAt = null;
-        _vaciarSeleccion();
+        // 1.50 (A9c-22): la recarga post-lote CONSERVA la
+        // selección (los fallidos que el diálogo prometió
+        // dejar seleccionados para reintentar), intersectada
+        // con la lista nueva; el resto de recargas vacía.
+        if (conservarSeleccion) {
+          final idsNuevos = {for (final i in lista) i.id};
+          _seleccion.retainWhere(idsNuevos.contains);
+          _seleccionActiva = _seleccion.isNotEmpty;
+        } else {
+          _vaciarSeleccion();
+        }
         _locales = {for (final c in locales) c.invitadoId: c};
         _clientesPorId = {
           for (final c in clientes) '${c['id']}': c,
@@ -668,7 +680,7 @@ class _InvitadosScreenState extends State<InvitadosScreen> {
             _filtro = 'todos';
             _filtroPintado = 'todos';
             _actualizando = false;
-            _vaciarSeleccion();
+            if (!conservarSeleccion) _vaciarSeleccion();
             _cargando = false;
             _error = null;
           });
@@ -1725,7 +1737,8 @@ class _InvitadosScreenState extends State<InvitadosScreen> {
       builder: (_) =>
           _DialogoResultadoLote(res: res!, nombres: nombres),
     );
-    if (mounted) _cargar();
+    // 1.50 (A9c-22): la recarga inmediata conserva los fallidos.
+    if (mounted) _cargar(conservarSeleccion: true);
   }
 
   /// v1.12.0 (F1): limpiar caducados en un toque. NO es un lote:
