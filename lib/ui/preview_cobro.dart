@@ -17,6 +17,7 @@
 library;
 
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -60,6 +61,14 @@ class PreviewCobroScreen extends StatefulWidget {
   final String fechaTexto;
   final String? baseTexto;
   final bool conComprobante;
+
+  /// 1.50 B3-13: la ruta LOCAL de la foto del comprobante
+  /// (la misma que el flujo convertirá en comprobante_uuid
+  /// al confirmar): la revisión la enseña en miniatura de
+  /// 56 dp — hasta aquí el flujo solo pasaba el bool
+  /// [conComprobante] y la foto que se está aprobando no
+  /// se podía ver en la pantalla que la aprueba.
+  final String? comprobanteRuta;
   final String? escalonTexto;
   final List<String> avisos;
 
@@ -105,6 +114,7 @@ class PreviewCobroScreen extends StatefulWidget {
     required this.fechaTexto,
     this.baseTexto,
     this.conComprobante = false,
+    this.comprobanteRuta,
     this.escalonTexto,
     this.avisos = const [],
     this.montoValor,
@@ -195,7 +205,10 @@ class _PreviewCobroScreenState extends State<PreviewCobroScreen> {
                     // no se certifica «Adjunto ✓» antes
                     // de tiempo; la fila dice lo que
                     // pasará al confirmar (032).
-                    if (widget.conComprobante)
+                    if (widget.conComprobante &&
+                        widget.comprobanteRuta != null)
+                      _filaComprobante(context)
+                    else if (widget.conComprobante)
                       _fila(context, 'Comprobante',
                           'Se adjunta al confirmar'),
                     _fila(context, 'Período', widget.periodoTexto),
@@ -260,6 +273,44 @@ class _PreviewCobroScreenState extends State<PreviewCobroScreen> {
             ),
           ],
         ),
+      ),
+    );
+  }
+
+  /// 1.50 B3-13: la fila del comprobante en la revisión,
+  /// con la foto en miniatura de 56 dp (la del Paso 1 es
+  /// de 40: en la pantalla que APRUEBA el cobro la foto
+  /// se tiene que poder mirar). Si el archivo no se puede
+  /// leer, la fila cae al texto de siempre.
+  Widget _filaComprobante(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: AppEspacio.sm),
+      child: Row(
+        children: [
+          Text('Comprobante', style: AppTexto.secundario),
+          const Spacer(),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(6),
+            child: Image.file(
+              File(widget.comprobanteRuta!),
+              width: 56,
+              height: 56,
+              fit: BoxFit.cover,
+              cacheWidth: (112 *
+                      MediaQuery.devicePixelRatioOf(context))
+                  .round(),
+              errorBuilder: (context, error, stackTrace) =>
+                  const Icon(Icons.image_rounded, size: 56),
+            ),
+          ),
+          const SizedBox(width: AppEspacio.sm),
+          Flexible(
+            child: Text('Se adjunta al confirmar',
+                textAlign: TextAlign.end,
+                style: AppTexto.cuerpo
+                    .copyWith(fontWeight: FontWeight.w600)),
+          ),
+        ],
       ),
     );
   }
@@ -890,6 +941,9 @@ Future<ResultadoCobro> _cobrarConPreviewYReciboFlujo({
         // promete lo que luego se descarta en silencio.
         conComprobante: payload['_comprobante_ruta'] != null &&
             '${payload['metodo'] ?? ''}' == 'transferencia',
+        // 1.50 B3-13: la ruta viaja al preview para pintar
+        // la miniatura (hasta aquí solo viajaba el bool).
+        comprobanteRuta: payload['_comprobante_ruta'] as String?,
         escalonTexto: escalonTextoPreview(
             '${payload['_escalon'] ?? ''}',
             nombreTipo: payload['_tipo_nombre'] as String?,
