@@ -160,7 +160,10 @@ class _PremiosClientesTabState extends State<PremiosClientesTab> {
       params: {'p_cliente_id': clienteId},
     ).timeout(kTimeoutRpcPremios);
     if (res is Map) return Map<String, dynamic>.from(res);
-    return {};
+    // A10-15·m (SOL): no-Map es FALLO, no un detalle vacío
+    // (el llamador lo captura como fallo de carga).
+    throw StateError(
+        'admin_premios_cliente: respuesta no es un mapa');
   }
 
   Future<List<EntradaCatalogoPremio>> _catalogoReal() async {
@@ -182,7 +185,12 @@ class _PremiosClientesTabState extends State<PremiosClientesTab> {
       },
     ).timeout(kTimeoutRpcPremios);
     if (res is Map) return Map<String, dynamic>.from(res);
-    return {};
+    // A10-15·m (SOL): no-Map es FALLO — devolver {} hacía
+    // creer a _concederVerificado que la concesión salió
+    // y su comprobación post-fallo nunca corría (premio
+    // solo en local y posible vale duplicado al reintentar).
+    throw StateError(
+        'admin_crear_vale_manual: respuesta no es un mapa');
   }
 
   Future<Map<String, dynamic>> _reiniciarReal(
@@ -192,7 +200,10 @@ class _PremiosClientesTabState extends State<PremiosClientesTab> {
       params: {'p_cliente_id': clienteId, 'p_nota': nota},
     ).timeout(kTimeoutRpcPremios);
     if (res is Map) return Map<String, dynamic>.from(res);
-    return {};
+    // A10-15·m: no-Map también es fallo al reiniciar (el
+    // diálogo lo captura y lo muestra como error).
+    throw StateError(
+        'admin_reiniciar_ciclo_premio: respuesta no es un mapa');
   }
 
   Future<void> _cargarClientes() async {
