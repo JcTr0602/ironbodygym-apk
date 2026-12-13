@@ -3850,7 +3850,18 @@ class _ColaScreenState extends State<ColaScreen> {
     final expandida = _fotosGruposExpandidos.contains(g.opUuid);
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: AppEspacio.sm),
-      child: Column(
+      // 1.50 (B4c-06): contenedor común de la sección — la
+      // fila de foto va en la misma tarjeta (superficie,
+      // borde neutro, radio 20) que las demás filas de
+      // «Qué falló», no suelta sobre el fondo.
+      child: Container(
+        decoration: BoxDecoration(
+          color: AppColores.superficie(context),
+          borderRadius: BorderRadius.circular(20),
+          border: Border.all(color: AppColores.borde(context)),
+        ),
+        padding: const EdgeInsets.all(AppEspacio.md),
+        child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
@@ -4033,6 +4044,7 @@ class _ColaScreenState extends State<ColaScreen> {
               ),
             ),
         ],
+        ),
       ),
     );
   }
@@ -5333,8 +5345,10 @@ class _ColaScreenState extends State<ColaScreen> {
                 // hay descartes por diseño (su total de fallos
                 // es 0 y el aviso de arriba no los cuenta).
                 if (_totalFallidos > 0 || _fallidasDiseno.isNotEmpty) ...[
-                  const Text(
-                    'Qué falló',
+                  // 1.50 (B4c-06): el título lleva el
+                  // conteo total de la sección.
+                  Text(
+                    'Qué falló · ${_totalFallidos + _fallidasDiseno.length}',
                     style: AppTexto.titulo,
                   ),
                   if (_totalFallidos > 0) ...[
@@ -5385,12 +5399,51 @@ class _ColaScreenState extends State<ColaScreen> {
                     for (final op in _fallidasDiseno)
                       _filaFallidaOp(context, op),
                   ],
+                  // 1.50 (B4c-06): cada cubeta lleva su
+                  // subcabecera con su conteo (antes solo
+                  // «Descartadas por diseño» la tenía).
+                  if (_fotosGrupos.any((g) => g.estadoConjunto == 'error')) ...[
+                    const SizedBox(height: AppEspacio.sm),
+                    Text(
+                      'Fotos · ${_fotosGrupos.where((g) => g.estadoConjunto == 'error').length}',
+                      style: AppTexto.secundario
+                          .copyWith(fontWeight: FontWeight.w700),
+                    ),
+                    const SizedBox(height: AppEspacio.sm),
+                  ],
                   for (final g in _fotosGrupos)
                     if (g.estadoConjunto == 'error') _filaFotoGrupo(context, g),
+                  if (_compError.isNotEmpty) ...[
+                    const SizedBox(height: AppEspacio.sm),
+                    Text(
+                      'Comprobantes · ${_compError.length}',
+                      style: AppTexto.secundario
+                          .copyWith(fontWeight: FontWeight.w700),
+                    ),
+                    const SizedBox(height: AppEspacio.sm),
+                  ],
                   for (final c in _compError)
                     _filaComprobanteFallido(context, c),
+                  if (_fotosIncError.isNotEmpty) ...[
+                    const SizedBox(height: AppEspacio.sm),
+                    Text(
+                      'Fotos de incidencias · ${_fotosIncError.length}',
+                      style: AppTexto.secundario
+                          .copyWith(fontWeight: FontWeight.w700),
+                    ),
+                    const SizedBox(height: AppEspacio.sm),
+                  ],
                   for (final f in _fotosIncError)
                     _filaFotoIncidenciaFallida(context, f),
+                  if (_incLocalesError.isNotEmpty) ...[
+                    const SizedBox(height: AppEspacio.sm),
+                    Text(
+                      'Incidencias · ${_incLocalesError.length}',
+                      style: AppTexto.secundario
+                          .copyWith(fontWeight: FontWeight.w700),
+                    ),
+                    const SizedBox(height: AppEspacio.sm),
+                  ],
                   for (final inc in _incLocalesError)
                     _filaIncidenciaLocalFallida(context, inc),
                   // 1.38 (DES-BU-03): la frase del bloque de
