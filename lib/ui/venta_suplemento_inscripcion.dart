@@ -223,6 +223,17 @@ class _VentaSuplementoInscripcionScreenState
     setState(() => _guardando = true);
     try {
       await _confirmarAhora();
+    } catch (e) {
+      // 1.50 A8d-19: un fallo de BD en las lecturas del
+      // confirmar (duplicados, stock) se registra y se
+      // avisa — antes era un toque mudo.
+      AppLog.error('venta_suplemento_inscripcion', 'confirmar_fallo',
+          d: '$e');
+      if (mounted) {
+        mostrarSnack(context,
+            'No se pudo completar la operación: ${mensajeErrorAmable(e)}',
+            significado: SignificadoChip.error);
+      }
     } finally {
       if (mounted) setState(() => _guardando = false);
     }

@@ -457,6 +457,16 @@ class _VentaSuplementoScreenState
     final List<Map<String, dynamic>> clientes;
     try {
       clientes = await LocalDb.instance.allMirror('clientes');
+    } catch (e) {
+      // 1.50 A8d-19: fallo de BD visible, no toque mudo (el
+      // finally sigue liberando el spinner).
+      AppLog.error('venta_suplemento', 'elegir_cliente_fallo',
+          d: '$e');
+      if (mounted) {
+        mostrarSnack(context, 'No se pudo leer la lista de clientes',
+            significado: SignificadoChip.error);
+      }
+      return;
     } finally {
       if (mounted) setState(() => _eligiendoCliente = false);
     }
