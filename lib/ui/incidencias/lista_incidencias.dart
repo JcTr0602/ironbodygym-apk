@@ -45,6 +45,12 @@ class _ListaIncidenciasScreenState extends State<ListaIncidenciasScreen> {
   final Set<String> _seleccionadas = {};
   bool get _modoSeleccion => _seleccionadas.isNotEmpty;
 
+  /// A10-31·n (SOL): un lote en curso — la barra queda
+  /// deshabilitada y una segunda _accionLote no entra
+  /// hasta que la aplicación y la recarga del anterior
+  /// terminen (el finally es quien libera, al final).
+  bool _aplicandoLote = false;
+
   @override
   void initState() {
     super.initState();
@@ -344,17 +350,23 @@ class _ListaIncidenciasScreenState extends State<ListaIncidenciasScreen> {
                         onPressed: () => setState(() => _seleccionadas.clear()),
                       ),
                       TextButton(
-                        onPressed: () => _accionLote('en_proceso'),
+                        onPressed: _aplicandoLote
+                            ? null
+                            : () => _accionLote('en_proceso'),
                         child: const Text('En proceso'),
                       ),
                       TextButton(
-                        onPressed: () => _accionLote('bloqueada'),
+                        onPressed: _aplicandoLote
+                            ? null
+                            : () => _accionLote('bloqueada'),
                         child: const Text('Bloquear'),
                       ),
                       // v1.3.2 (Argón #13): resolver en lote solo el dueño.
                       if (AuthService().isOwner)
                         TextButton(
-                          onPressed: () => _accionLote('resuelta'),
+                          onPressed: _aplicandoLote
+                              ? null
+                              : () => _accionLote('resuelta'),
                           child: const Text('Resolver'),
                         ),
                     ],
@@ -599,6 +611,8 @@ class _ListaIncidenciasScreenState extends State<ListaIncidenciasScreen> {
   /// El lote se aplica en local al instante (offline-first); el worker
   /// sincroniza en segundo plano.
   Future<void> _accionLote(String destino) async {
+    // A10-31·n: sin reentrada mientras un lote se aplica.
+    if (_aplicandoLote) return;
     final ids = _seleccionadas.toList();
     if (ids.isEmpty) return;
     // P-GES-16 (1.48, B10-P7): el lote se PARTE por
@@ -661,6 +675,13 @@ class _ListaIncidenciasScreenState extends State<ListaIncidenciasScreen> {
       if (nota == null || !mounted) return;
     }
 
+    // A10-31·n (SOL): desde aquí el lote está EN CURSO —
+    // la marca se pone antes de aplicar y SOLO la suelta
+    // el finally, cuando la aplicación, la recarga y el
+    // resultado ya terminaron: ni la barra ni una segunda
+    // invocación pueden reentrar ni duplicar el lote.
+    if (mounted) setState(() => _aplicandoLote = true);
+    try {
     // Yunque de App 1.31 (familia B-15, rama escritura): si
     // el lote falla, se DICE (bitácora + snack) y la
     // selección queda puesta para reintentar.
@@ -720,5 +741,11 @@ class _ListaIncidenciasScreenState extends State<ListaIncidenciasScreen> {
         significado: noAplicadas.isEmpty
             ? SignificadoChip.exito
             : SignificadoChip.alerta);
+    } finally {
+      // A10-31·n: la liberación es lo ÚLTIMO — también en
+      // las salidas tempranas (fallo del lote, desmontaje).
+      _aplicandoLote = false;
+      if (mounted) setState(() {});
+    }
   }
 }
