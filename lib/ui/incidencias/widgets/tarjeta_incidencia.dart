@@ -30,7 +30,10 @@ class TarjetaIncidencia extends StatelessWidget {
   });
 
   Color _colorPrioridad(BuildContext context) {
-    switch (incidencia.prioridad) {
+    // A10-33·o: sobre el valor NORMALIZADO (trim + caso),
+    // el mismo criterio que la etiqueta: «ALTA» o « alta »
+    // pintan el rojo de siempre, no el gris por defecto.
+    switch (prioridadIncidenciaNormalizada(incidencia.prioridad)) {
       case 'alta':
         return AppColores.error;
       case 'media':
@@ -129,6 +132,14 @@ class TarjetaIncidencia extends StatelessWidget {
   }
 }
 
+/// A10-33·o (SOL): LA normalización de la prioridad en
+/// esta tarjeta — recorte y minúsculas, como el trim que
+/// ya se aplicaba al responsable: el color y la etiqueta
+/// juzgan el mismo valor normalizado, así «ALTA»,
+/// « alta » y «alta» son la misma prioridad en todo.
+String prioridadIncidenciaNormalizada(String p) =>
+    p.trim().toLowerCase();
+
 /// Fix #24 (Sol): etiqueta segura para prioridad.
 /// Evita RangeError con strings vacíos.
 String _etiquetaPrioridad(String p) {
@@ -137,8 +148,9 @@ String _etiquetaPrioridad(String p) {
     'media': 'Media',
     'baja': 'Baja',
   };
-  final v = mapa[p.toLowerCase()];
+  final v = mapa[prioridadIncidenciaNormalizada(p)];
   if (v != null) return v;
-  if (p.isEmpty) return 'Sin prioridad';
-  return p[0].toUpperCase() + p.substring(1);
+  final t = p.trim();
+  if (t.isEmpty) return 'Sin prioridad';
+  return t[0].toUpperCase() + t.substring(1);
 }
