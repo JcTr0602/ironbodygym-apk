@@ -48,6 +48,14 @@ class _SolicitudesAdelantoScreenState
   String? _solicitudActuandoId;
   bool get _actuando => _solicitudActuandoId != null;
   List<SolicitudAdelanto> _lista = [];
+  // 1.50 (A9f-19): ids ya decididos EN ESTA PANTALLA. La
+  // fila se desactiva por el overlay que trae la recarga;
+  // si la recarga silenciosa tras decidir FALLA, la lista
+  // pintada es la de antes de encolar y la fila volvía a
+  // ser accionable: una segunda decisión sobre la misma
+  // solicitud. Con este recuerdo local, la fila decidida
+  // no se reactiva aunque la recarga no llegue.
+  final Set<String> _idsDecididasLocal = {};
 
   // P-GES-87 (A-07): secuencia de cargas — una respuesta vieja
   // (pull-to-refresh o recarga tras decidir) nunca sobrescribe
@@ -148,6 +156,10 @@ class _SolicitudesAdelantoScreenState
           aprobar: true,
           destino: destino,
           metodo: metodo);
+      // 1.50 (A9f-19): decisión encolada — la fila queda
+      // marcada como decidida en esta pantalla pase lo que
+      // pase con la recarga silenciosa.
+      _idsDecididasLocal.add(s.id);
       // 1.39 (G-A-27): resolver() solo ENCOLA la op (el
       // espejo no se toca; la fila lo enseña como overlay
       // «Decisión en cola»): el snack dice el estado real,
@@ -191,6 +203,8 @@ class _SolicitudesAdelantoScreenState
     try {
       await SolicitudesAdelantoService.instance
           .resolver(solicitud: s, aprobar: false, motivo: motivo);
+      // 1.50 (A9f-19): idem al aprobar — decidida en local.
+      _idsDecididasLocal.add(s.id);
       // 1.39 (G-A-27): solo encolada — «(se sincronizará)».
       _snack('Solicitud de '
           '${s.entrenadorNombre ?? s.entrenador ?? 'Entrenador'} '
@@ -351,7 +365,14 @@ class _SolicitudesAdelantoScreenState
             // cola (encolada o en error) la fila no se puede
             // volver a decidir; si el servidor la RECHAZÓ, la
             // fila vuelve a ser accionable y el motivo se ve.
-            final overlay = s.estadoOpResolucion;
+            // 1.50 (A9f-19): el recuerdo local de decididas
+            // suple el overlay cuando la recarga silenciosa
+            // no llegó (la fila pintada es anterior a la
+            // decisión ya encolada).
+            final overlay = s.estadoOpResolucion ??
+                (_idsDecididasLocal.contains(s.id)
+                    ? 'encolada'
+                    : null);
             final accionable = decidible &&
                 overlay != 'encolada' &&
                 overlay != 'error';
