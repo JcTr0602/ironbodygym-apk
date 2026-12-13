@@ -21,6 +21,21 @@ void main() {
     return fuente.substring(i, i + largo);
   }
 
+  group('A1-14·d · el detalle de corrida tiene single-flight, '
+      'generación y conserva el desglose ante fallo', () {
+    final centro = File('lib/ui/centro_sync.dart').readAsStringSync();
+    test('la carga del detalle usa _cargaEnVueloDetalle y '
+        '_generacionDetalle, y siembra desde el estado visible', () {
+      final i = centro.indexOf('class _DetalleCorridaSyncScreenState');
+      expect(i, isNonNegative);
+      final tramo = centro.substring(i, i + 3200);
+      expect(tramo, contains('_cargaEnVueloDetalle ??='));
+      expect(tramo, contains('generacion != _generacionDetalle'));
+      expect(tramo, contains('var tablas = _tablas;'));
+      expect(tramo, contains('var ops = _ops;'));
+    });
+  });
+
   group('A1-14·b + A1-16·c · aislamiento por op al aplicar estados', () {
     test('el Paso 1 envuelve _aplicarEstadoServidor en try por op', () {
       expect(sync, contains("'paso1_aplicar_estado_fallo'"));

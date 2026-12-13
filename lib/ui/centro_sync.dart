@@ -964,13 +964,13 @@ class _DetalleCorridaSyncScreenState extends State<DetalleCorridaSyncScreen> {
   // con alguna, el vacío no se atribuye a la corrida.
   int _lecturasFallidas = 0;
 
-  // 1.49 (A1-07·d): esta pantalla NO declara ya los campos
-  // de la garantía P-GES-13 (_cargaEnVuelo/_generacionCarga/
-  // _horaFoto): los declaraba con el comentario de la
-  // pantalla principal pero su _cargar() no los usaba —
-  // una garantía fantasma que parecía cubrir el detalle y
-  // no cubría nada. La carga del detalle es la de abajo,
-  // sin single-flight, y se dice tal cual.
+  // 1.50 (A1-14·d): la garantía P-GES-13 llega POR FIN al
+  // detalle (la 1.49 retiró los campos fantasma que la
+  // fingían): single-flight y generación de verdad, y una
+  // lectura fallida CONSERVA el desglose visible de su
+  // fuente en vez de borrarlo a listas vacías.
+  Future<void>? _cargaEnVueloDetalle;
+  int _generacionDetalle = 0;
 
   @override
   void initState() {
@@ -978,9 +978,16 @@ class _DetalleCorridaSyncScreenState extends State<DetalleCorridaSyncScreen> {
     _cargar();
   }
 
-  Future<void> _cargar() async {
-    var tablas = <CorridaTablaSync>[];
-    var ops = <CorridaOpSync>[];
+  Future<void> _cargar() {
+    return _cargaEnVueloDetalle ??= _cargarDetalle().whenComplete(() {
+      _cargaEnVueloDetalle = null;
+    });
+  }
+
+  Future<void> _cargarDetalle() async {
+    final generacion = ++_generacionDetalle;
+    var tablas = _tablas;
+    var ops = _ops;
     var fallidas = 0;
     try {
       tablas = await DiarioSync.instance.tablasDe(widget.corrida.id);
@@ -992,7 +999,7 @@ class _DetalleCorridaSyncScreenState extends State<DetalleCorridaSyncScreen> {
     } catch (_) {
       fallidas++;
     }
-    if (!mounted) return;
+    if (!mounted || generacion != _generacionDetalle) return;
     setState(() {
       _tablas = tablas;
       _ops = ops;
