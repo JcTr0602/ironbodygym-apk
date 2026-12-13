@@ -77,6 +77,9 @@ class AvatarEntrenador extends StatefulWidget {
 class _AvatarEntrenadorState extends State<AvatarEntrenador> {
   File? _foto;
   int _gen = 0;
+  // 1.50 (A9f-23): la foto asignada falló al decodificar —
+  // solo ENTONCES se pinta la inicial sobre el círculo.
+  bool _fotoFallo = false;
 
   @override
   void initState() {
@@ -89,6 +92,7 @@ class _AvatarEntrenadorState extends State<AvatarEntrenador> {
     super.didUpdateWidget(old);
     if (old.nombre != widget.nombre) {
       _foto = null;
+      _fotoFallo = false;
       _resolver();
     }
   }
@@ -107,7 +111,10 @@ class _AvatarEntrenadorState extends State<AvatarEntrenador> {
       final f = await FotoCache.instance
           .enCache('usuarios/${user.toLowerCase()}.jpg');
       if (f == null || !mounted || gen != _gen) return;
-      setState(() => _foto = f);
+      setState(() {
+        _foto = f;
+        _fotoFallo = false;
+      });
     } catch (e) {
       AppLog.error('avatar_entrenador', 'resolver_fallo', d: '$e');
     }
@@ -170,15 +177,26 @@ class _AvatarEntrenadorState extends State<AvatarEntrenador> {
                 // child — si la imagen falla al decodificar,
                 // el círculo enseña la inicial en vez de
                 // quedar plano y vacío.
-                onBackgroundImageError: (_, __) {},
-                child: Text(
-                  inicial,
-                  style: TextStyle(
-                    color: color,
-                    fontWeight: FontWeight.bold,
-                    fontSize: tamano * 0.42,
-                  ),
-                ),
+                // 1.50 (A9f-23): pero SOLO ante ese fallo —
+                // antes la inicial se pintaba SIEMPRE encima
+                // de la foto, también cuando decodificaba
+                // bien. El error marca el estado y el child
+                // aparece; sin error, child nulo.
+                onBackgroundImageError: (_, __) {
+                  if (mounted && !_fotoFallo) {
+                    setState(() => _fotoFallo = true);
+                  }
+                },
+                child: _fotoFallo
+                    ? Text(
+                        inicial,
+                        style: TextStyle(
+                          color: color,
+                          fontWeight: FontWeight.bold,
+                          fontSize: tamano * 0.42,
+                        ),
+                      )
+                    : null,
               ),
             ),
           );
