@@ -115,6 +115,9 @@ class _MiNominaScreenState extends State<MiNominaScreen> {
   double? _horasSinSubir;
   String _syncTexto = '';
   bool _pidiendo = false;
+  // 1.50 (A9e-22): «Subir ahora» en vuelo — el botón se
+  // deshabilita y lo dice mientras la sync forzada corre.
+  bool _subiendo = false;
   // T22 (1.20): liquidaciones mías pendientes de confirmar
   // (cada una: mes + foto con desglose si ya bajó) y la
   // última confirmación hecha, para el acuse visible.
@@ -1122,34 +1125,51 @@ class _MiNominaScreenState extends State<MiNominaScreen> {
                     Align(
                       alignment: Alignment.centerRight,
                       child: TextButton(
-                        onPressed: () async {
-                          // P-GES-33 (GES-195 A-14): «Subir
-                          // ahora» con guarda y catch — un
-                          // fallo del motor ya no queda como
-                          // un error mudo sin explicación.
-                          try {
-                            await SyncEngine.instance
-                                .run(forzar: true);
-                          } catch (e) {
-                            AppLog.error('mi_nomina',
-                                'subir_ahora_fallo',
-                                d: '$e');
-                            if (!mounted) return;
-                            mostrarSnack(context,
-                                'No se pudo lanzar la '
-                                'sincronización: '
-                                '${mensajeErrorAmable(e)}',
-                                significado:
-                                    SignificadoChip.error);
-                            return;
-                          }
-                          if (!mounted) return;
-                          mostrarSnack(context,
-                              'Sincronización lanzada: la cola sube lo pendiente.',
-                              significado: SignificadoChip.info);
-                          await _cargar();
-                        },
-                        child: const Text('Subir ahora'),
+                        // 1.50 (A9e-22): durante la subida el
+                        // botón se deshabilita y lo dice — un
+                        // toque por segundo ya no encadena
+                        // syncs forzadas en paralelo.
+                        onPressed: _subiendo
+                            ? null
+                            : () async {
+                                setState(() => _subiendo = true);
+                                try {
+                                  // P-GES-33 (GES-195 A-14):
+                                  // «Subir ahora» con guarda y
+                                  // catch — un fallo del motor
+                                  // ya no queda como un error
+                                  // mudo sin explicación.
+                                  try {
+                                    await SyncEngine.instance
+                                        .run(forzar: true);
+                                  } catch (e) {
+                                    AppLog.error('mi_nomina',
+                                        'subir_ahora_fallo',
+                                        d: '$e');
+                                    if (!mounted) return;
+                                    mostrarSnack(context,
+                                        'No se pudo lanzar la '
+                                        'sincronización: '
+                                        '${mensajeErrorAmable(e)}',
+                                        significado:
+                                            SignificadoChip.error);
+                                    return;
+                                  }
+                                  if (!mounted) return;
+                                  mostrarSnack(context,
+                                      'Sincronización lanzada: la cola sube lo pendiente.',
+                                      significado:
+                                          SignificadoChip.info);
+                                  await _cargar();
+                                } finally {
+                                  if (mounted) {
+                                    setState(
+                                        () => _subiendo = false);
+                                  }
+                                }
+                              },
+                        child: Text(
+                            _subiendo ? 'Subiendo…' : 'Subir ahora'),
                       ),
                     ),
                   ],
