@@ -144,6 +144,9 @@ class _MiNominaScreenState extends State<MiNominaScreen> {
   // P-GES-33: cuántas filas de «Mis ventas» se enseñan
   // (la lista crece de 50 en 50 a demanda, no se corta en
   // silencio en las primeras 50).
+  // 1.50 A9e-05 (CONSERVAR): NO se migra a slivers por
+  // ahora — esta paginación de 50 en 50 y las ~2 tarjetas
+  // de Nómina ya acotan el coste de las listas ansiosas.
   int _ventasVisibles = 50;
   Map<int, String> _nombresProductos = {};
 
