@@ -1276,8 +1276,9 @@ class TurnoService {
     await _syncConTope(const Duration(seconds: 3));
     // El PK pudo reconciliarse al canónico durante el run (Argón P1):
     // re-leer por clave natural antes del paso 4.
-    final relectura =
-        tid == null ? null : await _db.ultimoTurno(fechaTurno, turno, tid);
+    // A9a-20 dejó tid promovido a no-null por la guarda
+    // fail-closed de arriba: la relectura va directa.
+    final relectura = await _db.ultimoTurno(fechaTurno, turno, tid);
     final idFinal = '${relectura?['turno_id'] ?? idEfectivo}';
     // 4) Confirmación con evidencia positiva (auditoría #5): solo
     // 'aplicada' confirma; la ausencia en cola no basta.
