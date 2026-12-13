@@ -438,7 +438,7 @@ class _ConfirmacionOperacionScreenState
     final retenerHasta = await _retenerHastaOp();
     if (!mounted || _deshecho) return;
     final restantes = segundosRestantesDeshacer(
-        retenerHasta, DateTime.now(),
+        retenerHasta, ahoraHabana(),
         ventanaSegundos: _ventanaSegundos);
     // P-GES-14: la resolución pasa por la máquina de
     // estados única.
