@@ -100,9 +100,19 @@ class PermisosEntrenador {
     _subSesion = null;
   }
 
+  // A10-23·a: single-flight y generación de carga, el
+  // mismo contrato que AccesoAppCache.cargar: dos cargar()
+  // solapados comparten UN vuelo y el resultado de un
+  // vuelo de la vida anterior (tras limpiar()) no se
+  // aplica.
+  Future<bool>? _cargaEnCurso;
+  int _genCarga = 0;
+
   /// Limpia la foto en memoria (la caché persistida es por
   /// usuario y se conserva para SU próximo ingreso offline).
   void limpiar() {
+    _genCarga++;
+    _cargaEnCurso = null;
     _permisos = {};
     _activo = false;
     _habilitado = false;
@@ -119,8 +129,26 @@ class PermisosEntrenador {
   /// false si se quedó la foto de la caché (sin red o con
   /// la conexión colgada): quien deniega una acción usa
   /// ese dato para avisar con honestidad (1.25 Bloque 2).
-  Future<bool> cargar() async {
+  Future<bool> cargar() {
+    // A10-23·a: single-flight — un segundo cargar() con el
+    // vuelo en curso devuelve ESE futuro, sin duplicar la
+    // lectura de prefs ni la RPC.
+    final enCurso = _cargaEnCurso;
+    if (enCurso != null) return enCurso;
+    final gen = _genCarga;
+    final f = _cargarReal(gen);
+    _cargaEnCurso = f;
+    f.whenComplete(() {
+      if (identical(_cargaEnCurso, f)) _cargaEnCurso = null;
+    });
+    return f;
+  }
+
+  Future<bool> _cargarReal(int gen) async {
     final prefs = await SharedPreferences.getInstance();
+    // A10-23·a: si limpiar() ganó la carrera durante la
+    // espera, este vuelo es de la vida anterior: no aplica.
+    if (gen != _genCarga) return false;
 
     // Argón Acceso #1: si cambió el usuario desde la última
     // carga, la foto anterior se descarta ANTES de leer nada.
@@ -200,6 +228,11 @@ class PermisosEntrenador {
       // anterior hasta el siguiente refresco. La sesión
       // nueva hará su propia carga.
       if (AuthService().username != usuarioActual) {
+        return false;
+      }
+      // A10-23·a: y si la generación cambió (limpiar() con
+      // la RPC en vuelo), tampoco se aplica ni se persiste.
+      if (gen != _genCarga) {
         return false;
       }
       // 1.28 (M5-A1 ★/R3M5-H03): la respuesta se valida

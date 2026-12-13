@@ -8,6 +8,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 import 'package:ironbody_gym/localdb.dart';
+import 'package:ironbody_gym/permisos_entrenador.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:ironbody_gym/ui/cola.dart';
 import 'package:ironbody_gym/ui/exportar_excel.dart';
 import 'package:ironbody_gym/ui/listas.dart';
@@ -124,6 +126,33 @@ void main() {
       await ajeno.create();
       await prepararDirExportacion(tmp, 333);
       expect(await ajeno.exists(), isTrue);
+    });
+  });
+
+  group('A10-23·a — cargar() de permisos es single-flight', () {
+    test('dos cargar() solapados comparten el mismo vuelo', () async {
+      // Supabase inicializado contra un puerto muerto: la
+      // RPC falla por red y cargar() cae a la caché (false),
+      // que es lo que el vuelo compartido debe devolver.
+      try {
+        await Supabase.initialize(
+            url: 'http://127.0.0.1:9', anonKey: 'test-anon');
+      } catch (_) {}
+      SharedPreferences.setMockInitialValues({});
+      final p = PermisosEntrenador();
+      p.limpiar();
+      final f1 = p.cargar();
+      final f2 = p.cargar();
+      expect(identical(f1, f2), isTrue,
+          reason: 'el segundo cargar() devuelve el vuelo en curso');
+      // Sin Supabase en el test, la RPC falla y manda la
+      // caché: false en ambos, sin excepción.
+      expect(await f1, isFalse);
+      expect(await f2, isFalse);
+      // Terminado el vuelo, un nuevo cargar() abre otro.
+      final f3 = p.cargar();
+      expect(identical(f1, f3), isFalse);
+      expect(await f3, isFalse);
     });
   });
 }
