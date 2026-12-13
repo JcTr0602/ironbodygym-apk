@@ -592,9 +592,18 @@ class _PagaronMesScreenState extends State<PagaronMesScreen> {
                                         c['pagado_hasta'] as String?),
                                 ],
                               ),
+                              // 1.50 (B4b-13, MATIZADA): la
+                              // solo-lectura del entrenador se
+                              // SEÑALA (ojo + tooltip), sin
+                              // tocar el comportamiento.
                               trailing: !esDueno
-                                  ? null
-                                  : const Icon(Icons.chevron_right_rounded),
+                                  ? const Tooltip(
+                                      message: 'Solo lectura',
+                                      child: Icon(
+                                          Icons.visibility_outlined),
+                                    )
+                                  : const Icon(
+                                      Icons.chevron_right_rounded),
                               onTap: !esDueno
                                   ? null
                                   : () => Navigator.of(context)
