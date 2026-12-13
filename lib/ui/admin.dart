@@ -405,10 +405,18 @@ class _AdminScreenState extends State<AdminScreen> {
   /// red de seguridad: un solo fallo dejaba el Panel en
   /// «cargando» para siempre (el _cargando=false vivía
   /// solo en el setState final, al que nunca se llegaba).
+  // A10-15·f (SOL): lecturas fallidas de la carga en curso
+  // — _seguro devuelve el respaldo (el valor anterior, en
+  // la primera carga un 0/vacío) y sin esta cuenta un cero
+  // INVENTADO por un fallo se pintaba como cero real, se
+  // marcaba fresco y se guardaba en la caché del panel.
+  int _fallosLecturaCarga = 0;
+
   Future<T> _seguro<T>(Future<T> Function() lectura, T respaldo) async {
     try {
       return await lectura();
     } catch (_) {
+      _fallosLecturaCarga++;
       return respaldo;
     }
   }
@@ -457,6 +465,7 @@ class _AdminScreenState extends State<AdminScreen> {
 
   Future<void> _cargarReal() async {
     final gen = ++_genCargasPanel;
+    _fallosLecturaCarga = 0;
     final ing = await _seguro(ingresosMes, _ingresos);
     // 1.23 (Delta Argón 4ª#3): derivaciones en memoria en vez
     // de re-escanear espejos enteros por cifra:
@@ -701,14 +710,18 @@ class _AdminScreenState extends State<AdminScreen> {
         _cargando = false;
         // 1.28 (M5-B1): lo pintado ya es fresco: la foto
         // guardada deja de mandar.
-        _cargaFrescaLista = true;
+        // A10-15·f: SOLO si ninguna lectura falló — con
+        // fallos, lo pintado mezcla respaldos (ceros
+        // inventados en la primera carga) y NO es fresco
+        // ni se guarda en caché.
+        _cargaFrescaLista = _fallosLecturaCarga == 0;
       });
     }
     unawaited(_cargarReportesPlus());
     // 1.28 (M5-B1/B2): la foto fresca se guarda para la
     // próxima apertura y los vales se cuentan en segundo
     // plano (su RPC no retrasa el pintado).
-    unawaited(_guardarCachePanel());
+    if (_cargaFrescaLista) unawaited(_guardarCachePanel());
     unawaited(_cargarValesPremios());
     unawaited(_cargarConteoPapelera());
     unawaited(_cargarReportesComunidad());
@@ -813,6 +826,7 @@ class _AdminScreenState extends State<AdminScreen> {
   Future<void> _cargarContadores() async {
     if (!AuthService().isOwner) return;
     final gen = ++_genCargasPanel;
+    _fallosLecturaCarga = 0;
     // 1.28 (M5-A5/R3M5-H01): misma pauta aislada que
     // _cargar: cada contador cae solo, no en cadena.
     final pend = await _seguro(pendientePorEntrenador, _pend);
@@ -892,7 +906,9 @@ class _AdminScreenState extends State<AdminScreen> {
     // 1.28 (M5-B1/B2): la foto se refresca con los
     // contadores nuevos y los vales se cuentan (el hub
     // de Premios pudo resolver alguno por el camino).
-    unawaited(_guardarCachePanel());
+    // A10-15·f: con lecturas fallidas la foto no se guarda
+    // como fresca (llevaría respaldos por dato real).
+    if (_fallosLecturaCarga == 0) unawaited(_guardarCachePanel());
     unawaited(_cargarValesPremios());
     unawaited(_cargarConteoPapelera());
     unawaited(_cargarReportesComunidad());
