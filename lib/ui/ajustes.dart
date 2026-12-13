@@ -1633,7 +1633,16 @@ class _AjustesScreenState extends State<AjustesScreen> {
         await chkDb.close();
       }
       await tmpDestino.rename(destino);
-      await tmpFile.delete();
+      // A10-28·g (SOL): tras el rename la base importada YA
+      // es la viva. Borrar el temporal es limpieza: si
+      // falla, no puede saltar al catch externo y anunciar
+      // «No se pudo importar» — inducía a reimportar sobre
+      // datos ya buenos, pisando cobros posteriores.
+      try {
+        await tmpFile.delete();
+      } catch (e) {
+        AppLog.error('ajustes', 'importar_borrar_temporal_fallo', d: '$e');
+      }
       // 5. Reabrir: si la nueva base no abre, restaurar la anterior.
       try {
         await LocalDb.instance.db;
@@ -1689,7 +1698,16 @@ class _AjustesScreenState extends State<AjustesScreen> {
         try {
           await cadenaLatido;
         } finally {
-          await LocalDb.instance.finMantenimiento();
+          // A10-28·g (SOL): finMantenimiento también es
+          // limpieza posterior al intercambio: su fallo no
+          // convierte una importación ya aplicada en un
+          // «No se pudo importar».
+          try {
+            await LocalDb.instance.finMantenimiento();
+          } catch (e) {
+            AppLog.error('ajustes', 'importar_fin_mantenimiento_fallo',
+                d: '$e');
+          }
         }
       }
       if (!mounted) return;
