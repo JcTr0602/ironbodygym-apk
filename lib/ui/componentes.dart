@@ -3426,7 +3426,18 @@ class FormularioIron extends StatelessWidget {
             ),
           ),
         ),
-        SafeArea(
+        // 1.50 (B5b-13): el pie del formulario es el MISMO
+        // pie que BarraAccionFija — superficie del tema y
+        // borde superior (antes un SafeArea desnudo, sin
+        // superficie ni borde: dos pies compitiendo).
+        Container(
+          decoration: BoxDecoration(
+            color: AppColores.superficie(context),
+            border: Border(
+              top: BorderSide(color: AppColores.borde(context)),
+            ),
+          ),
+          child: SafeArea(
           top: false,
           child: Padding(
             padding: const EdgeInsets.fromLTRB(AppEspacio.lg,
@@ -3482,6 +3493,7 @@ class FormularioIron extends StatelessWidget {
                 ),
               ],
             ),
+          ),
           ),
         ),
       ],
