@@ -224,6 +224,94 @@ const kMaxVistasListas = 6;
 /// que sobrevive a la visita (ver _cobradosPersistidos).
 const kCobradosListasKey = 'listas_cobrados_v1';
 
+/// 1.50 (A10-16·f): memoria de UN cliente cobrado, como
+/// CADENA DE OPERACIONES independientes e idempotentes
+/// — no como una pareja {antes, nuevo} que el segundo
+/// cobro sin sync sobrescribía (perdiendo el `antes`
+/// original y resucitando al cliente en su pestaña vieja
+/// al podar). Reglas:
+///  - [antes] es el pagado_hasta ORIGINAL y NUNCA se
+///    sobrescribe: los cobros siguientes se AÑADEN como
+///    operaciones con identidad propia.
+///  - Registrar dos veces la misma operación (mismo id)
+///    es un no-op (idempotencia).
+///  - La poda es POR IDENTIDAD de operación: cuando el
+///    espejo refleja el `nuevo` de una operación, esa y
+///    las anteriores salen; las posteriores se quedan.
+///  - El formato persistido es v2 ({antes, ops:[…]}) y
+///    la lectura acepta también el v1 ({antes, nuevo}),
+///    que migra a una única operación «legado».
+class CobroPersistidoListas {
+  final String? antes;
+  final List<({String id, String? nuevo})> ops;
+
+  const CobroPersistidoListas({required this.antes, required this.ops});
+
+  /// El vencimiento vigente según la última operación.
+  String? get nuevo => ops.isEmpty ? antes : ops.last.nuevo;
+
+  factory CobroPersistidoListas.desdeJson(Map<dynamic, dynamic> v) {
+    final antes = v['antes'] as String?;
+    final crudas = v['ops'];
+    if (crudas is List) {
+      return CobroPersistidoListas(
+        antes: antes,
+        ops: [
+          for (final o in crudas)
+            if (o is Map)
+              (
+                id: '${o['id'] ?? ''}',
+                nuevo: o['nuevo'] as String?,
+              ),
+        ],
+      );
+    }
+    // Formato v1: {antes, nuevo} → una operación legado.
+    final nuevoV1 = v['nuevo'] as String?;
+    return CobroPersistidoListas(
+      antes: antes,
+      ops: nuevoV1 == null && antes == null
+          ? const []
+          : [(id: 'legado', nuevo: nuevoV1)],
+    );
+  }
+
+  Map<String, dynamic> aJson() => {
+        'antes': antes,
+        'nuevo': nuevo,
+        'ops': [
+          for (final o in ops) {'id': o.id, 'nuevo': o.nuevo},
+        ],
+      };
+
+  /// Añade un cobro como operación independiente. Si el
+  /// id ya está, no cambia nada (idempotente). El
+  /// [antes] original jamás se toca.
+  CobroPersistidoListas registrarCobro(
+      {required String opId, required String? nuevoHasta}) {
+    if (ops.any((o) => o.id == opId)) return this;
+    return CobroPersistidoListas(
+      antes: antes,
+      ops: [...ops, (id: opId, nuevo: nuevoHasta)],
+    );
+  }
+
+  /// Poda por identidad contra el pagado_hasta que trae
+  /// el espejo. Devuelve null si la entrada ya no debe
+  /// existir (todo reflejado, o el espejo va por delante
+  /// de lo conocido: la colocación persistida ya no es
+  /// fiable), y la entrada recortada en caso contrario.
+  CobroPersistidoListas? podarConEspejo(String? pagadoHastaEspejo) {
+    if (pagadoHastaEspejo == antes) return this;
+    final idx =
+        ops.lastIndexWhere((o) => o.nuevo == pagadoHastaEspejo);
+    if (idx < 0) return null;
+    final restantes = ops.sublist(idx + 1);
+    if (restantes.isEmpty) return null;
+    return CobroPersistidoListas(antes: antes, ops: restantes);
+  }
+}
+
 class ListasScreen extends StatefulWidget {
   /// Pestaña inicial: 0=Hoy, 1=Por vencer, 2=Atrasados <30d, 3=Atrasados +30d,
   /// 4=Al día (v1.2.1).
@@ -406,7 +494,7 @@ class _ListasScreenState extends State<ListasScreen>
   // la marca «avisado» y esta memoria viven SOLO en este
   // teléfono — no viajan al resto del equipo; quien avise o
   // cobre desde otro aparato no deja rastro aquí.
-  final Map<int, ({String? antes, String? nuevo})> _cobradosPersistidos = {};
+  final Map<int, CobroPersistidoListas> _cobradosPersistidos = {};
   // El nuevo pagado_hasta del cobro en curso (del payload
   // del diálogo, la misma cifra del Preview), para colocar
   // al cliente en su pestaña al completar la salida.
@@ -834,8 +922,14 @@ class _ListasScreenState extends State<ListasScreen>
           break;
         }
       }
-      if (fila == null ||
-          (fila['pagado_hasta'] as String?) != e.value.antes) {
+      // A10-16·f: poda POR IDENTIDAD de operación contra
+      // el pagado_hasta del espejo (ver podarConEspejo):
+      // null = la entrada muere; recortada = salen solo
+      // las operaciones ya reflejadas.
+      final trasPoda = fila == null
+          ? null
+          : e.value.podarConEspejo(fila['pagado_hasta'] as String?);
+      if (trasPoda == null) {
         // 1.39 (G1-03, nº72 del consolidado): la poda también
         // saca al cliente de _cobradosSesion — el espejo ya
         // refleja el cobro y, sin esto, sinProtegidos lo
@@ -846,14 +940,18 @@ class _ListasScreenState extends State<ListasScreen>
         podados = true;
         continue;
       }
+      if (trasPoda.ops.length != e.value.ops.length) {
+        _cobradosPersistidos[e.key] = trasPoda;
+        podados = true;
+      }
       _cobradosSesion.add(e.key);
-      if (esVistaProtegida(fila)) continue;
+      if (esVistaProtegida(fila!)) continue;
       final copia = Map<String, dynamic>.of(fila)
-        ..['pagado_hasta'] = e.value.nuevo;
+        ..['pagado_hasta'] = trasPoda.nuevo;
       // 1.39 (G1-03): la clasificación es la de las bandas de
       // la pantalla, no «todo lo demás a Al día» (ver
       // bandaColocacionCobro).
-      colocados[bandaColocacionCobro(e.value.nuevo)]!.add(copia);
+      colocados[bandaColocacionCobro(trasPoda.nuevo)]!.add(copia);
     }
     // 1.39 (G1-03): ni mutar-persistir antes de la guarda de
     // generación — una carga superada no persiste su poda
@@ -899,10 +997,8 @@ class _ListasScreenState extends State<ListasScreen>
         final id = int.tryParse(e.key);
         final v = e.value;
         if (id == null || v is! Map) continue;
-        _cobradosPersistidos[id] = (
-          antes: v['antes'] as String?,
-          nuevo: v['nuevo'] as String?,
-        );
+        // A10-16·f: lectura v2 y MIGRACIÓN del v1.
+        _cobradosPersistidos[id] = CobroPersistidoListas.desdeJson(v);
       }
     } catch (e) {
       AppLog.error('listas', 'cobrados_persistidos_lectura_fallo', d: '$e');
@@ -912,7 +1008,7 @@ class _ListasScreenState extends State<ListasScreen>
   Future<void> _persistirCobrados() async {
     final crudo = jsonEncode({
       for (final e in _cobradosPersistidos.entries)
-        '${e.key}': {'antes': e.value.antes, 'nuevo': e.value.nuevo},
+        '${e.key}': e.value.aJson(),
     });
     try {
       final prefs = await SharedPreferences.getInstance();
@@ -1023,10 +1119,23 @@ class _ListasScreenState extends State<ListasScreen>
       final id = (c['id'] as num?)?.toInt() ?? 0;
       if (id > 0) {
         _nuevoHastaCobro[id] = payload['pagado_hasta'] as String?;
-        _cobradosPersistidos[id] = (
-          antes: c['pagado_hasta'] as String?,
-          nuevo: payload['pagado_hasta'] as String?,
-        );
+        // A10-16·f: cada cobro es una OPERACIÓN nueva con
+        // identidad propia que se AÑADE a la cadena del
+        // cliente; el `antes` ORIGINAL nunca se sobrescribe
+        // (antes el segundo cobro sin sync lo pisaba con el
+        // nuevo del primero y la poda resucitaba al cliente
+        // en su pestaña vieja).
+        final previa = _cobradosPersistidos[id];
+        final opId =
+            'cobro-${ahoraHabana().toIso8601String()}-$id';
+        _cobradosPersistidos[id] = (previa ??
+                CobroPersistidoListas(
+                  antes: c['pagado_hasta'] as String?,
+                  ops: const [],
+                ))
+            .registrarCobro(
+                opId: opId,
+                nuevoHasta: payload['pagado_hasta'] as String?);
         // P-GES-38: se persiste ANTES de animar la salida del
         // cobro (antes la persistencia llegaba al completar la
         // animación y un cierre entre medias la perdía).
