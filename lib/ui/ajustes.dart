@@ -1574,7 +1574,19 @@ class _AjustesScreenState extends State<AjustesScreen> {
       // isolate). (c) Se espera a que el ciclo en curso, si
       // lo hay, suelte el candado, y el candado adquirido se
       // SOSTIENE hasta reabrir la base nueva.
-      await LocalDb.instance.iniciarMantenimiento();
+      // 1.50 (A2-25·B): fail-closed SOLO aquí — si la
+      // barrera no se pudo activar, la importación no
+      // sigue: sin barrera, la sync podría escribir sobre
+      // la base que se está reemplazando. Se avisa y se
+      // puede reintentar; el resto de la app sigue usable.
+      if (!await LocalDb.instance.iniciarMantenimientoEstricto()) {
+        AppLog.error('ajustes', 'importar_barrera_fallo',
+            d: 'iniciarMantenimientoEstricto devolvió false');
+        _msg('No se pudo activar la barrera de seguridad '
+            'de la importación. Espera unos segundos y '
+            'vuelve a importar.');
+        return;
+      }
       // Latido de la barrera (delta 2 del panel): la marca
       // caduca a los 15 min para no bloquear tras una muerte
       // del proceso, pero una importación VIVA la renueva

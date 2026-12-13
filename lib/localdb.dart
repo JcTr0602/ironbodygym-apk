@@ -11318,6 +11318,25 @@ class LocalDb {
     } catch (_) {}
   }
 
+  /// 1.50 (A2-25·B): la barrera de IMPORTACIÓN es
+  /// fail-CLOSED: si la marca no se pudo escribir, la
+  /// importación NO sigue (sync y FGS podrían escribir
+  /// sobre la base que se está reemplazando). Devuelve si
+  /// la barrera quedó puesta y registra el fallo; el resto
+  /// de lectores (mantenimientoActivo) sigue fail-open
+  /// para mantener la app usable.
+  Future<bool> iniciarMantenimientoEstricto() async {
+    try {
+      final f = await _archivoMantenimiento();
+      await f.writeAsString(ahoraUtcReal().toIso8601String());
+      return true;
+    } catch (e) {
+      debugPrint('LocalDb A2-25·B: no se pudo activar la '
+          'barrera de mantenimiento: $e');
+      return false;
+    }
+  }
+
   Future<void> finMantenimiento() async {
     try {
       final f = await _archivoMantenimiento();
