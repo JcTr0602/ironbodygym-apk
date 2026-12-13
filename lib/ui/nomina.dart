@@ -2518,6 +2518,56 @@ class _NominaScreenState extends State<NominaScreen> {
         );
         if (ok2 != true) return;
       }
+      // 1.50 (A9e-15): RE-CHEQUEO fail-closed justo antes
+      // de encolar, como el del inicio — entre el
+      // prechequeo, el deslizador y el posible diálogo
+      // «La cifra cambió» pudo entrar por sync la
+      // liquidación de esta misma nómina: sin esta segunda
+      // mirada, la escritura la pisaba con una segunda
+      // liquidación. La foto fresca y el estado vivo deben
+      // decir AMBOS «no liquidada».
+      if (fotoF.liquidadas[ent] == true) {
+        if (mounted) {
+          mostrarSnack(context,
+              'La nómina de ${persona.nombre} ya está '
+              'liquidada: no se liquida dos veces.',
+              significado: SignificadoChip.alerta);
+          _cargar();
+        }
+        return;
+      }
+      final EstadoLiquidacionNomina estadoJustoAntes;
+      try {
+        estadoJustoAntes = await AdelantosService.instance
+            .estadoLiquidacionNomina(pref, personaF.id);
+      } catch (e) {
+        AppLog.error('nomina', 'liquidar_rechequeo_fallo',
+            d: '$e');
+        if (mounted) {
+          mostrarSnack(context,
+              'No se pudo comprobar si la nómina de '
+              '${persona.nombre} ya está liquidada: no se '
+              'liquida hasta comprobarlo.',
+              significado: SignificadoChip.error);
+        }
+        return;
+      }
+      if (estadoJustoAntes != EstadoLiquidacionNomina.noLiquidada) {
+        if (mounted) {
+          mostrarSnack(context,
+              estadoJustoAntes ==
+                      EstadoLiquidacionNomina.pendienteSync
+                  ? 'La nómina de ${persona.nombre} ya está '
+                      'marcada como pagada en este teléfono '
+                      '(se sincronizará): no se liquida dos '
+                      'veces.'
+                  : 'La nómina de ${persona.nombre} ya está '
+                      'liquidada: no se liquida dos veces.',
+              significado: SignificadoChip.alerta);
+          _cargar();
+        }
+        return;
+      }
       await AdelantosService.instance.liquidarNomina(
         mes: pref,
         entrenadorId: personaF.id,
