@@ -1123,7 +1123,13 @@ class _DetalleSuplementoScreenState
     // 1.49 DIN2-4-12 (b): la foto también se rehace si cambió el
     // PRECIO o la MONEDA (antes solo id/stock/foto: un widget
     // reciclado con precio nuevo vendía con el viejo).
-    if (oldWidget.suplemento['id'] != widget.suplemento['id'] ||
+    // 1.50 A8d-22: un mapa NUEVO (la fila bajó por sync con
+    // nombre/costo/descripción/activo corregidos) rehace la
+    // foto entera — la lista de campos sueltos dejaba fuera
+    // esos campos y la ficha abierta vendía con valores
+    // viejos.
+    if (!identical(oldWidget.suplemento, widget.suplemento) ||
+        oldWidget.suplemento['id'] != widget.suplemento['id'] ||
         oldWidget.suplemento['stock'] != widget.suplemento['stock'] ||
         oldWidget.suplemento['precio_oficial'] !=
             widget.suplemento['precio_oficial'] ||
