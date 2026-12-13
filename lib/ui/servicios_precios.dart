@@ -586,16 +586,16 @@ class _ServiciosPreciosScreenState
       }
     }
     final d = await LocalDb.instance.db;
-    await d.transaction((txn) async {
+    await d.transaction((txn) async { // ironbody-allow:localdb-en-tx A8c-25: queueOp(txn:) y setAjustes(executor:) corren SOBRE este ejecutor, sin abrir otra conexión
       for (final e in cambios.entries) {
-        await LocalDb.instance.queueOp(
+        await LocalDb.instance.queueOp( // ironbody-allow:localdb-en-tx corre sobre el txn de la transacción abierta arriba (A8c-25)
           opUuid: const Uuid().v4(),
           tipo: 'ajuste',
           payload: {'clave': e.key, 'valor': e.value},
           txn: txn,
         );
       }
-      await LocalDb.instance.setAjustes(aj, executor: txn);
+      await LocalDb.instance.setAjustes(aj, executor: txn); // ironbody-allow:localdb-en-tx corre sobre el txn de la transacción abierta arriba (A8c-25)
     });
     SyncEngine.instance.push();
   }
