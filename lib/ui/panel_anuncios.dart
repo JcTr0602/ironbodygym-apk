@@ -1713,6 +1713,10 @@ class _DialogoEditorAnuncioState extends State<_DialogoEditorAnuncio> {
   }
 
   Future<void> _enviar() async {
+    // A10-17·l: _guardando también es barrera a la entrada
+    // (no solo deshabilita el botón): un segundo envío del
+    // mismo anuncio no arranca.
+    if (_guardando) return;
     final cuerpo = _cuerpoCtrl.text;
     String? error;
     if (_ventanaInvalida) {
