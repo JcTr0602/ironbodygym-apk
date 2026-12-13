@@ -63,6 +63,17 @@ void main() {
     });
   });
 
+  group('A1-24·a · las diferencias de frescura exigen '
+      '!isNegative', () {
+    test('fotoEstado y _enLineaParaFoto usan el patrón de '
+        'syncEsFresca', () {
+      expect(sync, contains('final difFoto ='));
+      expect(sync, contains('!difFoto.isNegative'));
+      expect(sync, contains('final difMemo ='));
+      expect(sync, contains('!difMemo.isNegative'));
+    });
+  });
+
   group('A1-23·d · «Comprobar ahora» de Salud tiene guarda '
       'síncrona', () {
     test('_comprobarAhora entra con if (_comprobando) return antes '

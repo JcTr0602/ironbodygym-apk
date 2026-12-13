@@ -2968,8 +2968,15 @@ class SyncEngine {
     final enCurso = _fotoEnCurso;
     if (enCurso != null) return enCurso;
     final ult = _current.calculadoEn;
-    if (ult != null &&
-        ahoraHabana().difference(ult) < const Duration(seconds: 3)) {
+    // 1.50 (A1-24·a): diferencia NEGATIVA (reloj que salta
+    // atrás) no es «foto fresca»: el patrón !isNegative de
+    // syncEsFresca, aquí también — sin él, un salto de
+    // reloj servía la foto vieja como si acabara de
+    // calcularse.
+    final difFoto = ult == null ? null : ahoraHabana().difference(ult);
+    if (difFoto != null &&
+        !difFoto.isNegative &&
+        difFoto < const Duration(seconds: 3)) {
       return Future<SyncStatus>.value(_current);
     }
     late final Future<SyncStatus> f;
@@ -3068,9 +3075,13 @@ class SyncEngine {
   Future<bool?> _enLineaParaFoto() async {
     final memo = _enLineaUltimaPeticion;
     final en = _enLineaUltimaPeticionEn;
+    // 1.50 (A1-24·a): ídem — una diferencia negativa no
+    // valida el memo (patrón !isNegative de syncEsFresca).
+    final difMemo = en == null ? null : ahoraUtcReal().difference(en);
     if (memo != null &&
-        en != null &&
-        ahoraUtcReal().difference(en) < _ttlMemoEnLinea) {
+        difMemo != null &&
+        !difMemo.isNegative &&
+        difMemo < _ttlMemoEnLinea) {
       return memo;
     }
     final r = await _hayInternet();
