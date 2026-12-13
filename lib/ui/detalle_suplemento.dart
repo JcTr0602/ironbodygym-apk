@@ -1053,6 +1053,14 @@ Map<String, dynamic> snapshotSuplemento(Map<String, dynamic> crudo) {
       s[k] = num.tryParse(v.replaceAll(',', '.')) ?? v;
     }
   }
+  // 1.50 A8d-15: `activo` también se normaliza aquí (como
+  // stock/precios): un flag bool/texto/double del espejo
+  // tumbaba la ficha en el build, que lo lee con cast duro.
+  if (crudo.containsKey('activo')) {
+    final a = crudo['activo'];
+    s['activo'] =
+        a is bool ? (a ? 1 : 0) : SyncEngine.enteroTolerante(a);
+  }
   return s;
 }
 
