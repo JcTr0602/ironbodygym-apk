@@ -3393,9 +3393,13 @@ class _HomeScreenState extends State<HomeScreen>
   /// cae en la pantalla de siempre.
   void _accionPerfilMarco(String accion) {
     switch (accion) {
+      // 1.50 B8b-09: cada intención aterriza en SU sección
+      // de Ajustes (perfil → Perfil; respaldo → Datos),
+      // no las dos en la cabecera de la lista.
       case 'perfil':
+        _ir(const AjustesScreen(seccionInicial: 'perfil'));
       case 'respaldo':
-        _ir(const AjustesScreen());
+        _ir(const AjustesScreen(seccionInicial: 'respaldo'));
       case 'auditoria':
         _ir(const AuditoriaScreen());
       case 'diagnostico':
@@ -4015,8 +4019,14 @@ class _HomeScreenState extends State<HomeScreen>
                     titulo: 'La sincronización falló',
                     detalle: p.texto,
                     accion: 'Reintentar la sincronización',
+                    // 1.50 B8b-09: «Reintentar» REINTENTA
+                    // (como su fila hermana «Sincronizar
+                    // ahora») — antes solo navegaba a la
+                    // cola y el rótulo prometía lo que no
+                    // hacía.
                     alAccion: () {
                       Navigator.pop(ctx);
+                      unawaited(SyncEngine.instance.run(forzar: true));
                       _ir(const ColaScreen());
                     },
                   ),

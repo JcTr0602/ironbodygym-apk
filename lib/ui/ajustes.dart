@@ -153,13 +153,54 @@ bool seccionVisibleAjustes(String seccion, String consulta,
 }
 
 class AjustesScreen extends StatefulWidget {
-  const AjustesScreen({super.key});
+  /// 1.50 B8b-09: sección a la que bajar al abrir ('perfil'
+  /// | 'respaldo') — las acciones del menú de la cabecera
+  /// («Mi perfil y ajustes» y «Respaldo») aterrizaban en
+  /// el mismo Ajustes sin foco y había que buscar la
+  /// sección a mano en una lista larguísima.
+  final String? seccionInicial;
+
+  const AjustesScreen({super.key, this.seccionInicial});
   @override
   State<AjustesScreen> createState() => _AjustesScreenState();
 }
 
 class _AjustesScreenState extends State<AjustesScreen> {
   final _auth = AuthService();
+
+  // 1.50 B8b-09: foco de sección inicial (ver AjustesScreen).
+  final ScrollController _scrollAjustes = ScrollController();
+  final GlobalKey _claveSeccionPerfil = GlobalKey();
+  final GlobalKey _claveSeccionRespaldo = GlobalKey();
+
+  /// Baja hasta la sección inicial pedida: la lista es
+  /// perezosa, así que se avanza por tramos hasta que la
+  /// sección existe y entonces se la trae a la vista.
+  Future<void> _enfocarSeccionInicial() async {
+    final destino = widget.seccionInicial;
+    if (destino == null) return;
+    final clave = destino == 'respaldo'
+        ? _claveSeccionRespaldo
+        : _claveSeccionPerfil;
+    for (var intento = 0; intento < 16 && mounted; intento++) {
+      final ctx = clave.currentContext;
+      if (ctx != null) {
+        await Scrollable.ensureVisible(ctx,
+            duration: const Duration(milliseconds: 300),
+            alignment: 0.05);
+        return;
+      }
+      if (!_scrollAjustes.hasClients) {
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+        continue;
+      }
+      final pos = _scrollAjustes.position;
+      if (pos.pixels >= pos.maxScrollExtent) return;
+      _scrollAjustes.jumpTo(
+          (pos.pixels + 500).clamp(0.0, pos.maxScrollExtent));
+      await WidgetsBinding.instance.endOfFrame;
+    }
+  }
   final _perfil = PerfilService.instance;
   // 1.23: estado nativo de la exención de batería (null =
   // aún comprobando). Se refresca al abrir Ajustes y al volver
@@ -295,6 +336,10 @@ class _AjustesScreenState extends State<AjustesScreen> {
   @override
   void initState() {
     super.initState();
+    // 1.50 B8b-09: el foco de sección, tras el primer frame.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _enfocarSeccionInicial();
+    });
     _cargar();
     _refrescarExencionBateria();
     _refrescarSinSubir();
@@ -349,6 +394,7 @@ class _AjustesScreenState extends State<AjustesScreen> {
 
   @override
   void dispose() {
+    _scrollAjustes.dispose();
     _busquedaAjustesCtrl.dispose();
     _tarifaNominaCtrl.dispose();
     super.dispose();
@@ -2231,12 +2277,13 @@ class _AjustesScreenState extends State<AjustesScreen> {
   // suelto y las filas caían directas en la lista). La
   // visibilidad por búsqueda sigue mandando (1.25 T113):
   // sin coincidencia en la sección, el grupo no nace.
-  Widget _grupo(String titulo, List<Widget> hijos) {
+  Widget _grupo(String titulo, List<Widget> hijos, {Key? clave}) {
     if (!seccionVisibleAjustes(titulo, _busquedaAjustes,
         esDueno: _auth.isOwner)) {
       return const SizedBox.shrink();
     }
     return Padding(
+      key: clave,
       padding: const EdgeInsets.only(bottom: AppEspacio.md),
       child: Tarjeta(
         // El ritmo vertical de apertura lo pone
@@ -2427,6 +2474,7 @@ class _AjustesScreenState extends State<AjustesScreen> {
           ),
           Expanded(
             child: ListView(
+              controller: _scrollAjustes,
               padding: const EdgeInsets.all(AppEspacio.lg),
               children: [
                 // (Yunque R2-X1) si la carga del perfil
@@ -2601,7 +2649,7 @@ class _AjustesScreenState extends State<AjustesScreen> {
                       guardar: _perfil.setCarnet,
                     ),
                   ),
-                ]),
+                ], clave: _claveSeccionPerfil),
 
                 // ----- APARIENCIA -----
                 _grupo('Apariencia', [
@@ -3133,7 +3181,7 @@ class _AjustesScreenState extends State<AjustesScreen> {
                               'resync_suplementos',
                               () => _resincronizarFotos('suplementos')),
                     ),
-                ]),
+                ], clave: _claveSeccionRespaldo),
                 // ----- NÓMINA (solo dueño) -----
                 // 1.41 (G41, A1): la tarifa por cliente se
                 // edita AQUÍ (App y Reglas), no dentro de la
