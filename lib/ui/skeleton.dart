@@ -80,8 +80,14 @@ class _GrupoEsqueletoState extends State<GrupoEsqueleto>
   }
 
   @override
-  Widget build(BuildContext context) =>
-      PulsoEsqueleto(pulso: _pulso, child: widget.child);
+  Widget build(BuildContext context) => PulsoEsqueleto(
+      pulso: _pulso,
+      // 1.50 (B7-13): el grupo raíz se ANUNCIA como carga
+      // («Cargando…») — hasta hoy ningún esqueleto llevaba
+      // etiqueta semántica y el lector de pantalla no decía
+      // nada durante la carga. El pulso NO se ensancha: su
+      // suelo 0,35–0,45 es la corrección medida de F2G-32.
+      child: Semantics(label: 'Cargando…', child: widget.child));
 }
 
 /// 1.45 (F-11): un bloque del esqueleto pintado con el
@@ -258,8 +264,13 @@ class SkeletonLista extends StatelessWidget {
       }
       // 136-369: la lista es UN grupo — un solo pulso
       // para todas sus tarjetas y líneas.
-      return GrupoEsqueleto(
-        child: Column(
+      // 1.50 (B7-14): vía conPulsoEsqueleto (P-GES-92) —
+      // si la lista se monta como sección dentro de un
+      // grupo ya existente, hereda su pulso en vez de
+      // montar un segundo controlador desacompasado.
+      return conPulsoEsqueleto(
+        context,
+        Column(
           mainAxisSize: MainAxisSize.min,
           children: [
             for (var i = 0; i < n; i++) ...[
@@ -476,7 +487,9 @@ class SkeletonFilasListas extends StatelessWidget {
     );
     // Un solo grupo (un solo controlador) para las 13
     // filas: el esqueleto respira una sola vez.
-    return GrupoEsqueleto(child: contenido);
+    // 1.50 (B7-14): vía conPulsoEsqueleto (P-GES-92), como
+    // sus hermanas — dentro de un grupo existente hereda.
+    return conPulsoEsqueleto(context, contenido);
   }
 }
 
@@ -691,8 +704,10 @@ class SkeletonPanel extends StatelessWidget {
     // hasta la 1.44 cada SkeletonTarjeta montaba su
     // propio controlador y cada línea suelta el suyo
     // (~36 controladores latiendo a la vez).
-    return GrupoEsqueleto(
-        child: ListView(
+    // 1.50 (B7-14): vía conPulsoEsqueleto (P-GES-92).
+    return conPulsoEsqueleto(
+        context,
+        ListView(
       padding: const EdgeInsets.all(AppEspacio.lg),
       children: [
         // Cabecera: avatar + nombre + chip.
