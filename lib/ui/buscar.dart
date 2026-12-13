@@ -471,14 +471,41 @@ class _BuscarScreenState extends State<BuscarScreen>
     if (!mounted) return;
     if ((visto ?? '').isEmpty &&
         (_swipeDer != 'ninguna' || _swipeIzq != 'ninguna')) {
-      await LocalDb.instance.setMeta('aviso_swipe_visto', '1');
-      if (!mounted) return;
+      // A10-25·d (1.50): el aviso se marca visto DESPUÉS de
+      // mostrarlo, no antes — antes el setMeta iba primero y
+      // un fallo (o morir la pantalla entre medias) dejaba el
+      // aviso marcado sin haberse visto nunca. Si la
+      // escritura falla, no queda marcado: se reintenta en la
+      // próxima carga, sin bloquear.
       setState(() => _mostrarAvisoSwipe = true);
+      try {
+        await LocalDb.instance.setMeta('aviso_swipe_visto', '1');
+      } catch (e) {
+        AppLog.error('buscar', 'aviso_swipe_marcar_fallo', d: '$e');
+      }
     }
     // 1.35 (SP-00): la foto de frescura, con el criterio
     // único del motor (antes esta pantalla leía la meta
     // cruda una sola vez al nacer).
     await _refrescarSello();
+  }
+
+  /// A10-25·d (1.50): persistir una preferencia de Buscar con
+  /// confirmación honesta — si la escritura falla, se revierte
+  /// el cambio en pantalla y se avisa discreto, en vez de
+  /// descartar el futuro de setMeta y darlo por guardado.
+  Future<void> _guardarMetaBuscar(
+      String clave, String valor, VoidCallback revertir) async {
+    try {
+      await LocalDb.instance.setMeta(clave, valor);
+    } catch (e) {
+      AppLog.error('buscar', 'guardar_meta_fallo', d: '$e');
+      if (!mounted) return;
+      setState(revertir);
+      mostrarSnack(context,
+          'No se pudo guardar esa preferencia en este teléfono.',
+          significado: SignificadoChip.alerta);
+    }
   }
 
   int _gen = 0;
@@ -1234,13 +1261,18 @@ class _BuscarScreenState extends State<BuscarScreen>
                   onSelected: (sel) {
                     if (sel.startsWith('orden:')) {
                       final v = sel.substring(6);
+                      final previo = _orden;
                       setState(() => _orden = v);
-                      LocalDb.instance.setMeta('buscar_orden', v);
+                      // A10-25·d: setMeta esperado y confirmado
+                      // (helper de la pieza), no futuro tirado.
+                      unawaited(_guardarMetaBuscar('buscar_orden', v,
+                          () => _orden = previo));
                       _buscar();
                     } else if (sel == 'vista') {
+                      final previo = _compacta;
                       setState(() => _compacta = !_compacta);
-                      LocalDb.instance.setMeta(
-                        'buscar_compacta', _compacta ? '1' : '0');
+                      unawaited(_guardarMetaBuscar('buscar_compacta',
+                          _compacta ? '1' : '0', () => _compacta = previo));
                     } else if (sel == 'seleccionar') {
                       setState(() => _modoSeleccion = true);
                     }
