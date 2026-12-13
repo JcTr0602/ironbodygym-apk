@@ -1263,6 +1263,53 @@ class _TarjetaHistorialFichaState extends State<TarjetaHistorialFicha> {
             for (final linea in widget.lineasHistorico)
               Text(linea, style: AppTexto.secundario),
           ],
+          // 1.50 (B2a-07, fusiona B2b-04): el fiado SALE de
+          // la cronología y ABRE el historial como línea de
+          // estado: deuda primero, con su total por moneda
+          // (el trailing de la entrada agregada que compone
+          // la ficha desde _fiadoPendiente), y sus filas
+          // debajo. Ya no cierra tras todos los meses, donde
+          // se descubría al final del scroll.
+          if (!buscando && visibles.isNotEmpty) ...[
+            const SizedBox(height: AppEspacio.sm),
+            Row(
+              children: [
+                Icon(Icons.receipt_long_rounded,
+                    size: 18, color: AppColores.error),
+                const SizedBox(width: AppEspacio.xs),
+                const Expanded(
+                  child: Text('Fiados por pagar',
+                      style: AppTexto.subtitulo),
+                ),
+                Text(
+                  visibles
+                      .map((e) => '${e['trailing'] ?? ''}')
+                      .where((t) => t.isNotEmpty)
+                      .join(' + '),
+                  style: AppTexto.cuerpo.copyWith(
+                      fontWeight: FontWeight.bold,
+                      color: AppColores.error),
+                ),
+              ],
+            ),
+            const SizedBox(height: AppEspacio.xs),
+            ListView.builder(
+              shrinkWrap: true,
+              physics: const NeverScrollableScrollPhysics(),
+              itemCount: visibles.length,
+              itemBuilder: (_, i) => FilaTimelineFicha(
+                  e: visibles[i],
+                  esUltima: i == visibles.length - 1,
+                  esAdmin: widget.esAdmin,
+                  esOwner: widget.esOwner,
+                  onReenviarRecibo: widget.onReenviarRecibo,
+                  onVerComprobante: widget.onVerComprobante,
+                  onCorregirPago: widget.onCorregirPago,
+                  onConciliar: widget.onConciliar),
+            ),
+            const SizedBox(height: AppEspacio.xs),
+            const Divider(height: 1),
+          ],
           const SizedBox(height: AppEspacio.sm),
           Wrap(
             spacing: 8,
@@ -1466,11 +1513,10 @@ class _TarjetaHistorialFichaState extends State<TarjetaHistorialFicha> {
                       itemCount: grupos[g].entradas.length,
                       itemBuilder: (_, i) => FilaTimelineFicha(
                           e: grupos[g].entradas[i],
-                          // F3B-04: si hay fiados, la
-                          // línea no termina en el mes:
-                          // sigue hasta el subgrupo.
-                          esUltima: visibles.isEmpty &&
-                              g == grupos.length - 1 &&
+                          // 1.50 (B2a-07): los fiados ya van
+                          // ARRIBA: la línea de tiempo sí
+                          // termina en el último mes.
+                          esUltima: g == grupos.length - 1 &&
                               i == grupos[g].entradas.length - 1,
                           esAdmin: widget.esAdmin,
                           esOwner: widget.esOwner,
@@ -1482,53 +1528,9 @@ class _TarjetaHistorialFichaState extends State<TarjetaHistorialFicha> {
                   : const SizedBox(width: double.infinity),
             ),
           ],
-          // F3B-04 (1.48): el subgrupo de fiados cierra la
-          // línea de tiempo: cabecera propia con su
-          // SUBTOTAL (la deuda agregada que trae la propia
-          // entrada) y la fila debajo — un fiado no se
-          // disfraza de un cobro más de ningún mes y no
-          // lleva fecha inventada. Se pinta con cualquier
-          // filtro (T117) pero nunca en la búsqueda plana,
-          // donde el fiado ya sale como coincidencia.
-          if (!buscando && visibles.isNotEmpty) ...[
-            const SizedBox(height: AppEspacio.md),
-            const Divider(height: 1),
-            const SizedBox(height: AppEspacio.sm),
-            Row(
-              children: [
-                const Expanded(
-                  child: Text('Fiados por pagar',
-                      style: AppTexto.subtitulo),
-                ),
-                Text(
-                  visibles
-                      .map((e) => '${e['trailing'] ?? ''}')
-                      .where((t) => t.isNotEmpty)
-                      .join(' + '),
-                  style: AppTexto.cuerpo.copyWith(
-                      fontWeight: FontWeight.bold,
-                      color: AppColores.error),
-                ),
-              ],
-            ),
-            const SizedBox(height: AppEspacio.xs),
-            // 1.49 (A6b-01): los fiados, también con
-            // constructor perezoso (mismo contenido y orden).
-            ListView.builder(
-              shrinkWrap: true,
-              physics: const NeverScrollableScrollPhysics(),
-              itemCount: visibles.length,
-              itemBuilder: (_, i) => FilaTimelineFicha(
-                  e: visibles[i],
-                  esUltima: i == visibles.length - 1,
-                  esAdmin: widget.esAdmin,
-                  esOwner: widget.esOwner,
-                  onReenviarRecibo: widget.onReenviarRecibo,
-                  onVerComprobante: widget.onVerComprobante,
-                  onCorregirPago: widget.onCorregirPago,
-                  onConciliar: widget.onConciliar),
-            ),
-          ],
+          // 1.50 (B2a-07): el antiguo subgrupo de fiados que
+          // cerraba la línea de tiempo tras el último mes
+          // murió: la deuda abre la tarjeta (bloque de arriba).
           // 1.29 (FB-03): el pie de la muestra — la tarjeta
           // declara que enseña una muestra y ofrece la
           // historia completa sin salir de la ficha.
