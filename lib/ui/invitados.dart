@@ -3882,8 +3882,11 @@ String? idReportePendienteDestacado({
   ];
   if (delInvitado.isEmpty) return null;
   if (delInvitado.length == 1) return delInvitado.single.id;
-  var mejor = delInvitado.first;
-  var mejorPuntos = -1;
+  // 1.50 (A9c-26): nadie puntúa -> NO hay destacado (antes
+  // mejorPuntos=-1 devolvía el primero con 0 puntos: un
+  // reporte de pago arbitrario destacado).
+  ReportePlus? mejor;
+  var mejorPuntos = 0;
   for (final r in delInvitado) {
     var puntos = 0;
     if (montoCup != null && r.monto == montoCup) puntos += 2;
@@ -3896,7 +3899,7 @@ String? idReportePendienteDestacado({
       mejor = r;
     }
   }
-  return mejor.id;
+  return mejor?.id;
 }
 
 /// G142 · X6: fin de la ventana residual de Plan y Progreso
