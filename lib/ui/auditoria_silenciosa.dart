@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:sqflite/sqflite.dart';
 
+import '../app_log.dart';
 import '../auth.dart';
 import '../localdb.dart';
 import '../usuarios_apk.dart';
@@ -335,11 +336,27 @@ class _AuditoriaSilenciosaScreenState
   /// FB-17: marca un caso como revisado y lo retira de la
   /// lista. La marca persiste en meta (sin migración).
   Future<void> _marcarRevisado(_Caso c) async {
+    // A10-27·n (1.50): si la persistencia de la marca falla,
+    // se REVIERTE (la marca y la retirada de la lista) y se
+    // avisa breve y reintentable — en una auditoría, creer
+    // revisado lo que no quedó guardado es el daño.
+    final anteriores = _revisadas;
     _revisadas = {..._revisadas, c.huella};
     try {
       await LocalDb.instance.setMeta(
           'anomalias_revisadas', jsonEncode(_revisadas.toList()));
-    } catch (_) {}
+    } catch (e) {
+      AppLog.error('auditoria_silenciosa', 'marcar_revisado_fallo',
+          d: '$e');
+      _revisadas = anteriores;
+      if (mounted) {
+        mostrarSnack(context,
+            'No se pudo guardar la marca de revisado. '
+            'Inténtalo de nuevo.',
+            significado: SignificadoChip.error);
+      }
+      return;
+    }
     if (mounted) {
       setState(() => _casos.removeWhere((x) => x.huella == c.huella));
       // F2F-10 (106-03): marcar revisado BORRA el caso de
@@ -356,11 +373,24 @@ class _AuditoriaSilenciosaScreenState
   /// F2F-10 (106-03): revierte la marca de revisado y el
   /// caso vuelve a la lista.
   Future<void> _desmarcarRevisado(_Caso c) async {
+    // A10-27·n: la desmarca sigue la misma regla — si la
+    // escritura falla, se revierte y se avisa.
+    final anteriores = _revisadas;
     _revisadas = {..._revisadas}..remove(c.huella);
     try {
       await LocalDb.instance.setMeta(
           'anomalias_revisadas', jsonEncode(_revisadas.toList()));
-    } catch (_) {}
+    } catch (e) {
+      AppLog.error('auditoria_silenciosa', 'desmarcar_revisado_fallo',
+          d: '$e');
+      _revisadas = anteriores;
+      if (mounted) {
+        mostrarSnack(context,
+            'No se pudo guardar la desmarca. Inténtalo de nuevo.',
+            significado: SignificadoChip.error);
+      }
+      return;
+    }
     if (mounted) {
       setState(() {
         if (!_casos.any((x) => x.huella == c.huella)) _casos.add(c);
