@@ -1358,11 +1358,16 @@ class _AdminScreenState extends State<AdminScreen> {
   /// cadena (antes void): al volver recarga y DESPUÉS
   /// avisa con la señal de retorno, para que la franja
   /// del módulo abierto se re-lea sobre la foto fresca.
-  Future<void> _ir(Widget w) {
-    return Navigator.of(context)
-        .push(RutaIron(builder: (_) => w))
-        .then((_) => _cargar())
-        .then((_) => _notificarRetorno());
+  Future<void> _ir(Widget w) async {
+    await Navigator.of(context).push(RutaIron(builder: (_) => w));
+    // A10-25·f: como _irConfig — la notificación de
+    // retorno va en finally: con la cadena .then anterior,
+    // un fallo de _cargar dejaba la señal sin emitir.
+    try {
+      await _cargar();
+    } finally {
+      _notificarRetorno();
+    }
   }
 
   /// Incrementa la señal de retorno (H-06) si el Panel
@@ -1376,11 +1381,14 @@ class _AdminScreenState extends State<AdminScreen> {
   /// mutaciones de dinero/inscripciones/configuración) y al
   /// volver recarga SOLO los contadores. Ver el contrato en
   /// _cargarContadores: ante la duda, usa _ir.
-  Future<void> _irLigera(Widget w) {
-    return Navigator.of(context)
-        .push(RutaIron(builder: (_) => w))
-        .then((_) => _cargarContadores())
-        .then((_) => _notificarRetorno());
+  Future<void> _irLigera(Widget w) async {
+    await Navigator.of(context).push(RutaIron(builder: (_) => w));
+    // A10-25·f: misma forma que _ir — finally notifica.
+    try {
+      await _cargarContadores();
+    } finally {
+      _notificarRetorno();
+    }
   }
 
   /// Aplica la foto de configuración a los campos y
