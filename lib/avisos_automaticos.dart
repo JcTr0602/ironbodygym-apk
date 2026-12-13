@@ -140,11 +140,19 @@ RegistroEnviosHoy? parsearRegistroEnviosHoy(Object? respuesta) {
   if (respuesta is! Map) return null;
   final m = Map<String, dynamic>.from(respuesta);
   if (m['ok'] != true) return null;
+  // A10-20·b: parseo TOLERANTE por valor — un solo campo
+  // con un tipo distinto (un id como texto, un conteo como
+  // texto) ya no aborta TODO el registro del día (perderlo
+  // inducía reenviar avisos WhatsApp ya enviados).
+  int? enteroTolerante(Object? v) =>
+      v is num ? v.toInt() : int.tryParse('${v ?? ''}');
+  String? textoTolerante(Object? v) =>
+      v == null ? null : (v is String ? v : '$v');
   final resumen = <String, int>{};
   final r = m['resumen'];
   if (r is Map) {
     for (final e in r.entries) {
-      resumen['${e.key}'] = (e.value as num?)?.toInt() ?? 0;
+      resumen['${e.key}'] = enteroTolerante(e.value) ?? 0;
     }
   }
   final envios = <EnvioAutomatico>[];
@@ -157,11 +165,11 @@ RegistroEnviosHoy? parsearRegistroEnviosHoy(Object? respuesta) {
         tipo: '${fila['tipo'] ?? ''}',
         estado: '${fila['estado'] ?? ''}',
         nombre: '${fila['nombre'] ?? 'Sin nombre'}',
-        clienteId: (fila['cliente_id'] as num?)?.toInt(),
-        invitadoId: (fila['invitado_id'] as num?)?.toInt(),
-        telefono: fila['telefono'] as String?,
-        motivo: fila['motivo'] as String?,
-        emisor: fila['emisor'] as String?,
+        clienteId: enteroTolerante(fila['cliente_id']),
+        invitadoId: enteroTolerante(fila['invitado_id']),
+        telefono: textoTolerante(fila['telefono']),
+        motivo: textoTolerante(fila['motivo']),
+        emisor: textoTolerante(fila['emisor']),
         fechaEnvio: DateTime.tryParse('${fila['fecha_envio'] ?? ''}'),
       ));
     }
