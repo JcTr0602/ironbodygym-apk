@@ -1493,6 +1493,29 @@ class _AjustesScreenState extends State<AjustesScreen> {
   /// advertencia fuerte con los conteos exige confirmar con
   /// «Importar igualmente» (ver importar_respaldo.dart).
   /// Importación segura por etapas: el archivo se valida ANTES de tocar
+
+  /// A10-30·g (1.50): los dos sellos tras importar — la marca
+  /// de candado no fiable y la limpieza de sellos de sync del
+  /// teléfono origen. Devuelve false si ALGÚN paso falló (con
+  /// su error en bitácora): la base NO se da por sincronizada
+  /// y quien llama lo muestra y ofrece reintentar.
+  Future<bool> _aplicarCandadoYLimpiezaSellos() async {
+    var ok = true;
+    try {
+      await LocalDb.instance.setMeta(kMetaCandadoTrasImportar, '1');
+      unawaited(AccesoBloqueoService.instance.reevaluar());
+    } catch (e) {
+      ok = false;
+      AppLog.error('ajustes', 'importar_candado_fallo', d: '$e');
+    }
+    try {
+      await LocalDb.instance.limpiarSellosSyncEnMeta();
+    } catch (e) {
+      ok = false;
+      AppLog.error('ajustes', 'importar_limpieza_sellos_fallo', d: '$e');
+    }
+    return ok;
+  }
   /// la base actual, y se guarda una copia de recuperación por si falla.
   Future<void> _importarRespaldo() async {
     if (!puedeImportarRespaldo(haySesionStaff: _auth.userId != null)) {
@@ -1567,6 +1590,10 @@ class _AjustesScreenState extends State<AjustesScreen> {
       if (ok != true || !mounted) return;
     }
     _msg('Validando respaldo…');
+    // A10-30·g: desenlace del candado + limpieza de sellos
+    // tras importar (ámbito de toda la función: el éxito lo
+    // comprueba al final).
+    var candadoSellosOk = true;
     try {
       final tmp = await getTemporaryDirectory();
       final tmpPath = '${tmp.path}/respaldo-a-validar.db';
@@ -1788,11 +1815,10 @@ class _AjustesScreenState extends State<AjustesScreen> {
       // acceso_bloqueos (la marca la levanta el motor de
       // sync); mientras tanto la raíz lo avisa. El PIN no se
       // afecta: vive fuera de la BD.
-      try {
-        await LocalDb.instance
-            .setMeta(kMetaCandadoTrasImportar, '1');
-        unawaited(AccesoBloqueoService.instance.reevaluar());
-      } catch (_) {}
+      // A10-30·g: el candado y la limpieza de sellos van por
+      // la vía compartida que REGISTRA el fallo; el desenlace
+      // se comprueba antes de dar la importación por buena.
+      candadoSellosOk = await _aplicarCandadoYLimpiezaSellos();
       // 1.32 (O2F2S, F-24 ampliación iv): la base importada
       // trae en su meta los SELLOS de sync del teléfono que
       // hizo el respaldo (last_sync_ok, server_seq y la
@@ -1802,9 +1828,6 @@ class _AjustesScreenState extends State<AjustesScreen> {
       // incidencia Duany por la puerta de la importación.
       // Puerta única: la misma limpieza que usa la purga
       // de datos sensibles.
-      try {
-        await LocalDb.instance.limpiarSellosSyncEnMeta();
-      } catch (_) {}
         } finally {
           // El candado vivía en la base VIEJA (ya reemplazada):
           // liberarlo escribe sobre la base reabierta y limpia
@@ -1842,6 +1865,33 @@ class _AjustesScreenState extends State<AjustesScreen> {
       // ven ya son los importados) antes de ofrecer el
       // reinicio de la app.
       _cargar();
+      // A10-30·g: si el candado o la limpieza de sellos
+      // fallaron, la base NO se da por sincronizada: se dice,
+      // y se ofrece reintentar el paso antes del «importado».
+      if (!candadoSellosOk) {
+        final reintentar = await DialogoApp.confirmar(
+          context,
+          titulo: 'Un paso de la importación falló',
+          mensaje: 'La base se importó, pero no se pudo '
+              'completar el paso de seguridad (marcar el '
+              'candado y limpiar los sellos del teléfono de '
+              'origen). Sin ese paso la app podría mostrarse '
+              '«al día» sin estarlo. Puedes reintentarlo ahora.',
+          aceptar: 'Reintentar',
+          cancelar: 'Ahora no',
+          icono: Icons.sync_problem_rounded,
+        );
+        if (reintentar == true) {
+          candadoSellosOk = await _aplicarCandadoYLimpiezaSellos();
+        }
+        if (!candadoSellosOk) {
+          _msgError('La importación quedó incompleta: el paso '
+              'de seguridad no se pudo completar. Vuelve a '
+              'importar o sincroniza antes de fiarte del estado.');
+          return;
+        }
+        if (!mounted) return;
+      }
       await showDialog(
         context: context,
         barrierDismissible: false,
