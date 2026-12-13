@@ -1328,6 +1328,7 @@ class _ActividadScreenState extends State<ActividadScreen>
       if (id != null) idsDistintos.add(id);
     }
     Map<int, Map<String, dynamic>> porId = {};
+    var espejoPorIdsFallo = false;
     try {
       final filas = await LocalDb.instance
           .mirrorPorIds('clientes', idsDistintos.toList());
@@ -1347,6 +1348,10 @@ class _ActividadScreenState extends State<ActividadScreen>
       // Espejo no disponible: se sigue con marcadores
       // 'Cliente $id', sin nombres ni teléfonos reales.
       porId = {};
+      // A10-15·c: el fallo del espejo se ANOTA — abajo, el
+      // cierre parcial seguro para no-dueños depende de
+      // saber que la resolución de clientes falló.
+      espejoPorIdsFallo = true;
     }
     // 1.24 Bloque 3 (H-7 de la auditoría de permisos):
     // can_ver_todos_pagos por fin manda en su superficie. Con
@@ -1364,6 +1369,21 @@ class _ActividadScreenState extends State<ActividadScreen>
           miActor: miActor,
           miTelegramId: miTelegramId));
     }
+    // 1.50 (A10-15·c): CIERRE PARCIAL SEGURO para
+    // no-dueños cuando mirrorPorIds falló: todo ítem
+    // atribuible a un cliente NO RESUELTO se oculta (su
+    // detalle puede nombrar a un protegido y sin espejo
+    // no hay forma de comprobarlo). Quedan solo los
+    // ítems sin cliente o con cliente resuelto, que aún
+    // pasan por el filtro por nombre de abajo; si ese
+    // filtro también falla, se oculta el feed entero.
+    if (!esDueno && espejoPorIdsFallo) {
+      lista.removeWhere((a) {
+        final id = _clienteIdDe(a);
+        return id != null && !porId.containsKey(id);
+      });
+    }
+    var nombresProtegidosFallo = false;
     // P2#2 (Argón): un protegido nunca entra en la lista de un
     // no-dueño, ni su nombre ni su foto ni su teléfono se precargan.
     // Para el dueño esVistaProtegida es false y no se quita nada.
@@ -1408,6 +1428,14 @@ class _ActividadScreenState extends State<ActividadScreen>
         // que el filtro por id no cubra ya: se sigue con
         // la lista filtrada por id (fail-closed en lo que
         // sí se conoce).
+        nombresProtegidosFallo = true;
+      }
+      // A10-15·c: doble fallo de espejo (por ids Y por
+      // nombre) en un no-dueño = no se puede garantizar
+      // que ningún detalle nombre a un protegido: se
+      // oculta el feed completo en esta carga.
+      if (espejoPorIdsFallo && nombresProtegidosFallo) {
+        lista.clear();
       }
     }
     // v1.2.1: resolver nombres y fotos de clientes para cada item.
