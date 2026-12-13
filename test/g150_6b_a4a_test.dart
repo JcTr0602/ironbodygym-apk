@@ -14,6 +14,30 @@ void main() {
   final controlador =
       File('lib/actualizador_controlador.dart').readAsStringSync();
 
+  group('A4A-20 · pausar/cancelar detienen la escalera de '
+      'auto-reintento y su espera es monótona', () {
+    test('pausar y cancelarDescarga ponen _detenerEscalera y la '
+        'escalera la honra con Stopwatch', () {
+      expect(controlador, contains('bool _detenerEscalera = false;'));
+      expect(
+          'if (_runActivo != run || _detenerEscalera) {'
+              .allMatches(controlador)
+              .length,
+          1);
+      final iPausar = controlador.indexOf('void pausar() {');
+      expect(controlador.substring(iPausar, iPausar + 300),
+          contains('_detenerEscalera = true;'));
+      final iCanc = controlador.indexOf('void cancelarDescarga() {');
+      expect(controlador.substring(iCanc, iCanc + 300),
+          contains('_detenerEscalera = true;'));
+      final iEsc = controlador.indexOf('const escalera = [');
+      final tramo = controlador.substring(iEsc, iEsc + 2400);
+      expect(tramo, contains('Stopwatch()..start()'));
+      expect(tramo.contains('DateTime.now().add(espera)'), isFalse,
+          reason: 'la espera ya no usa reloj de pared');
+    });
+  });
+
   group('A4A-16 · descartar no cancela la vía nativa dos veces',
       () {
     test('en descartar() la cancelación nativa llega solo vía '

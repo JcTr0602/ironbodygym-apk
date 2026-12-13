@@ -184,6 +184,18 @@ class ActualizadorControlador {
   int _runContador = 0;
   int? _runActivo;
 
+  /// 1.50 (A4A-20): orden de PAUSA/CANCELACIÓN recibida
+  /// mientras la escalera de auto-reintento espera entre
+  /// pasadas. pausar()/cancelarDescarga() solo ponían las
+  /// flags del motor/nativo — sin pasada en curso, nadie
+  /// cambiaba el estado persistido que la escalera sondea
+  /// (motivoPausa != corte) y la escalera reanudaba contra
+  /// la orden del usuario. Esta bandera es la vía directa:
+  /// la pone cualquier pausa/cancelación y la escalera la
+  /// honra en su sondeo; nace limpia en cada
+  /// descargarOReanudar.
+  bool _detenerEscalera = false;
+
   bool get operacionActiva => _runActivo != null;
 
   /// El progreso (0–100) de la aplicación del parche en
@@ -575,6 +587,7 @@ class ActualizadorControlador {
     if (operacionActiva) return estadoPersistido();
     final run = ++_runContador;
     _runActivo = run;
+    _detenerEscalera = false;
     try {
       var estado = await _descargarOReanudar(
           wifiOnly: wifiOnly, forzarCompleta: forzarCompleta);
@@ -599,11 +612,16 @@ class ActualizadorControlador {
           break;
         }
         var seguir = true;
-        final limite = DateTime.now().add(espera);
-        while (DateTime.now().isBefore(limite)) {
+        // A4A-20: la espera se mide con Stopwatch, no con
+        // reloj de pared (un salto de reloj alargaba o
+        // cortaba la escalera), y honra _detenerEscalera:
+        // la pausa/cancelación del usuario durante la
+        // espera detiene la reanudación automática.
+        final relojEspera = Stopwatch()..start();
+        while (relojEspera.elapsed < espera) {
           await Future<void>.delayed(
               const Duration(milliseconds: 250));
-          if (_runActivo != run) {
+          if (_runActivo != run || _detenerEscalera) {
             seguir = false;
             break;
           }
@@ -1447,6 +1465,9 @@ class ActualizadorControlador {
   /// el servicio seguiría bajando con el motor en pausa);
   /// sin pasada nativa, la llamada es un no-op.
   void pausar() {
+    // A4A-20: la orden también detiene la escalera de
+    // auto-reintento que pudiera estar esperando.
+    _detenerEscalera = true;
     _descargador?.pedirPausa();
     unawaited(ActualizadorNativo.instancia.descargaNativaPausar());
   }
@@ -1456,6 +1477,8 @@ class ActualizadorControlador {
   /// parche. El motor corta entre bloques y el estado
   /// vuelve a `ofrecida` con el parcial a salvo.
   void cancelarDescarga() {
+    // A4A-20: ídem — la cancelación detiene la escalera.
+    _detenerEscalera = true;
     _descargador?.pedirCancelacion();
     unawaited(ActualizadorNativo.instancia.descargaNativaCancelar());
   }
