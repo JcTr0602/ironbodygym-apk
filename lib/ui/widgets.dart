@@ -1139,7 +1139,15 @@ class BandaSyncCabecera extends StatelessWidget {
                           child: Text(
                             r.palabra,
                             maxLines: 2,
-                            style: AppTexto.minuscula.copyWith(
+                            // 1.50 (B6a-01): la palabra
+                            // PERMANENTE del estado sube del
+                            // escalón menor (minuscula, 11) a
+                            // etiqueta (12) — es texto
+                            // operativo, no microtexto. El
+                            // contador del Badge se queda en
+                            // minuscula tabular: es microtexto
+                            // numérico sobre el glifo.
+                            style: AppTexto.etiqueta.copyWith(
                                 color: colorTexto, fontWeight: FontWeight.w700),
                           ),
                         ),
