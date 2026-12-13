@@ -351,6 +351,14 @@ class AppColores {
   /// Cuenta a la Casa (Modo Sol).
   static const doradoRealOscuro = Color(0xFFB45309);
 
+  /// 1.50 (B5a-12): el dorado real de la Casa resuelto
+  /// por brillo — era la única pareja de constantes sin
+  /// su resolver *De().
+  static Color doradoRealDe(BuildContext context) =>
+      Theme.of(context).brightness == Brightness.dark
+          ? doradoReal
+          : doradoRealOscuro;
+
   /// Cobalto de acción según el brillo actual.
   static Color cobaltoDe(BuildContext context) =>
       Theme.of(context).brightness == Brightness.dark
@@ -844,6 +852,22 @@ class AppColores {
   static const avisoPanelFondoClaro = Color(0xFFFFF6E5);
   static const avisoPanelFondoOscuro = Color(0xFF1B150B);
   static const avisoPanelBordeOscuro = Color(0xFF6B4A12);
+  // 1.50 (B5a-12): el par CLARO del borde del panel —
+  // era el único token de la familia sin par y sin
+  // helper (el llamador improvisaba un alerta con alfa).
+  static const avisoPanelBordeClaro = Color(0xFFC98A1B);
+
+  /// Fondo del panel «por revisar» según el brillo.
+  static Color avisoPanelFondoDe(BuildContext context) =>
+      Theme.of(context).brightness == Brightness.dark
+          ? avisoPanelFondoOscuro
+          : avisoPanelFondoClaro;
+
+  /// Borde del panel «por revisar» según el brillo.
+  static Color avisoPanelBordeDe(BuildContext context) =>
+      Theme.of(context).brightness == Brightness.dark
+          ? avisoPanelBordeOscuro
+          : avisoPanelBordeClaro;
 
   /// Texto oscuro sobre el botón naranja (primario) de las
   /// acciones rápidas del Panel.
@@ -1852,7 +1876,10 @@ class AppTema {
                 : AppColores.interruptorPulgarDeshabClaro;
           }
           if (estados.contains(WidgetState.selected)) {
-            return Colors.white;
+            // 1.50 (B5a-12): sobre la marca va sobreMarca,
+            // como la marca del checkbox y de los pickers
+            // (antes blanco, contra la norma de la casa).
+            return AppColores.sobreMarca;
           }
           return oscuro
               ? AppColores.interruptorPulgarOscuro

@@ -2737,13 +2737,13 @@ class _AdminScreenState extends State<AdminScreen> {
         else
           Container(
             decoration: BoxDecoration(
-              color:
-                  oscuro ? AppColores.avisoPanelFondoOscuro : AppColores.avisoPanelFondoClaro,
+              // 1.50 (B5a-12): fondo y borde del panel por
+              // sus helpers *De (el borde claro improvisaba
+              // un alerta con alfa: no tenía par).
+              color: AppColores.avisoPanelFondoDe(context),
               borderRadius: BorderRadius.circular(AppRadio.lg),
               border: Border.all(
-                  color: oscuro
-                      ? AppColores.avisoPanelBordeOscuro
-                      : AppColores.alerta.withValues(alpha: 0.45)),
+                  color: AppColores.avisoPanelBordeDe(context)),
             ),
             child: Column(
               children: [
