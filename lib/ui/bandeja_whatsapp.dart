@@ -567,6 +567,22 @@ class _BandejaWhatsappScreenState extends State<BandejaWhatsappScreen>
     return lista;
   }
 
+  /// 1.50 (A10-11·i): predicado CANÓNICO del lote = el del
+  /// envío real (_siguienteLote). Contador y pasada guiada
+  /// pasan por ESTE MISMO predicado: lo que se cuenta y lo
+  /// que se recorre es exactamente lo que se va a enviar.
+  bool _esPendienteLote(Map<String, dynamic> a) {
+    if (_tocados.contains(_clave(a))) return false;
+    // 1.45 (variante B): lo que el sistema ya envió
+    // solo no se reenvía en el lote manual.
+    if (_enviadoSistema(a)) return false;
+    return normalizarTelefonoWaMe('${a['telefono'] ?? ''}')
+        .isNotEmpty;
+  }
+
+  List<Map<String, dynamic>> _pendientesDeLote() =>
+      _avisosFiltrados.where(_esPendienteLote).toList();
+
   /// Próximo aviso del lote: sin contactar y CON teléfono, en el
   /// orden de la bandeja (Vencidos > Vencen hoy > Por vencer >
   /// Recibos > Cumpleaños).
@@ -578,14 +594,7 @@ class _BandejaWhatsappScreenState extends State<BandejaWhatsappScreen>
       'recibo',
       'cumple'
     ];
-    final pendientes = _avisosFiltrados.where((a) {
-      if (_tocados.contains(_clave(a))) return false;
-      // 1.45 (variante B): lo que el sistema ya envió
-      // solo no se reenvía en el lote manual.
-      if (_enviadoSistema(a)) return false;
-      return normalizarTelefonoWaMe('${a['telefono'] ?? ''}')
-          .isNotEmpty;
-    }).toList();
+    final pendientes = _pendientesDeLote();
     pendientes.sort((a, b) {
       final ia = orden.indexOf('${a['tipo']}');
       final ib = orden.indexOf('${b['tipo']}');
@@ -594,17 +603,7 @@ class _BandejaWhatsappScreenState extends State<BandejaWhatsappScreen>
     return pendientes.isEmpty ? null : pendientes.first;
   }
 
-  int _pendientesLote() {
-    var n = 0;
-    for (final a in _avisosFiltrados) {
-      if (_tocados.contains(_clave(a))) continue;
-      if (_enviadoSistema(a)) continue;
-      if (normalizarTelefonoWaMe('${a['telefono'] ?? ''}')
-          .isEmpty) continue;
-      n++;
-    }
-    return n;
-  }
+  int _pendientesLote() => _pendientesDeLote().length;
 
   /// 1.25 Panel 13: el resultado POR PARTES del lote —
   /// quién quedó contactado, quién no se pudo (sin
@@ -688,14 +687,9 @@ class _BandejaWhatsappScreenState extends State<BandejaWhatsappScreen>
   /// bandeja). Al volver, la bandeja se recarga: las
   /// marcas hechas en la pasada ya viven en SQLite.
   Future<void> _abrirPasadaGuiada() async {
-    final pendientes = ordenarAvisosPasada(_avisosFiltrados
-        .where((a) {
-          if (_tocados.contains(_clave(a))) return false;
-          if (_enviadoSistema(a)) return false;
-          return normalizarTelefonoWaMe('${a['telefono'] ?? ''}')
-              .isNotEmpty;
-        })
-        .toList());
+    // A10-11·i: la pasada guiada usa el predicado canónico
+    // del envío real, vía _pendientesDeLote().
+    final pendientes = ordenarAvisosPasada(_pendientesDeLote());
     if (pendientes.isEmpty) {
       if (mounted) {
         mostrarSnack(context,
