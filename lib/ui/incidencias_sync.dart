@@ -331,8 +331,19 @@ class _IncidenciasSyncScreenState extends State<IncidenciasSyncScreen> {
       // decidir). El cliente sale por su NOMBRE si el
       // payload lo trae o se resolvió al cargar.
       final partes = <String>[];
-      final nombrePayload = (p['nombre'] as String?)?.trim();
-      final cid = (p['cliente_id'] as num?)?.toInt();
+      // 1.50 (A1-19·d): lecturas TOLERANTES por campo —
+      // antes dos casts duros (nombre as String?,
+      // cliente_id as num?) dentro de un solo try hacían
+      // que UN campo sucio tumbara el resumen entero y el
+      // dueño decidiera dinero sin ver cliente ni importe.
+      // Ahora cada campo se lee a su manera y el resto del
+      // resumen sobrevive.
+      final nombrePayload =
+          p['nombre'] is String ? (p['nombre'] as String).trim() : null;
+      final cidCrudo = p['cliente_id'];
+      final cid = cidCrudo is num
+          ? cidCrudo.toInt()
+          : int.tryParse('${cidCrudo ?? ''}');
       final nombre = (nombrePayload != null && nombrePayload.isNotEmpty)
           ? nombrePayload
           : (cid != null ? _nombresClientes[cid] : null);

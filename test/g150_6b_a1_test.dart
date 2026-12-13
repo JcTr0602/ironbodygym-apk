@@ -61,6 +61,20 @@ void main() {
     });
   });
 
+  group('A1-19·d · el resumen de la incidencia lee cada campo '
+      'tolerante', () {
+    test('_resumenPayload no usa casts duros sobre nombre ni '
+        'cliente_id', () {
+      final inc = File('lib/ui/incidencias_sync.dart').readAsStringSync();
+      final i = inc.indexOf('String _resumenPayload(');
+      final tramo = inc.substring(i, i + 2400);
+      expect(tramo.contains("(p['nombre'] as String?)"), isFalse);
+      expect(tramo.contains("(p['cliente_id'] as num?)"), isFalse);
+      expect(tramo, contains("p['nombre'] is String"));
+      expect(tramo, contains('int.tryParse'));
+    });
+  });
+
   group('A1-19·a · aplicarEstadoServidor es transaccional', () {
     test('la aplicación corre en d.transaction con executor en '
         'todas las escrituras', () {
