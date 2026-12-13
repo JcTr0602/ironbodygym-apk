@@ -268,6 +268,11 @@ class _SaludSyncScreenState extends State<SaludSyncScreen> {
       textoFechaSaludSync(dt, sinLeer: sinLeer);
 
   Future<void> _comprobarAhora() async {
+    // 1.50 (A1-23·d): guarda SÍNCRONA previa — un doble
+    // toque antes del rebuild ya no duplica manifiesto +
+    // run(forzar:true); el single-flight del manifiesto
+    // solo mitigaba una parte.
+    if (_comprobando) return;
     setState(() => _comprobando = true);
     var divergentes = -1;
     try {

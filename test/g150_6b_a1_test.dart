@@ -63,6 +63,20 @@ void main() {
     });
   });
 
+  group('A1-23·d · «Comprobar ahora» de Salud tiene guarda '
+      'síncrona', () {
+    test('_comprobarAhora entra con if (_comprobando) return antes '
+        'del setState', () {
+      final salud =
+          File('lib/ui/salud_sync_screen.dart').readAsStringSync();
+      final i = salud.indexOf('Future<void> _comprobarAhora() async {');
+      final tramo = salud.substring(i, i + 400);
+      expect(tramo, contains('if (_comprobando) return;'));
+      expect(tramo.indexOf('if (_comprobando) return;'),
+          lessThan(tramo.indexOf('setState')));
+    });
+  });
+
   group('A1-23·c · el guardado del error por tabla no enmascara '
       'la causa original', () {
     test('los cinco pulls de incidencias guardan su wm_err_ vía '
