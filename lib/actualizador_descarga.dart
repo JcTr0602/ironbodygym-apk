@@ -679,7 +679,16 @@ class DescargadorActualizacion {
     _etapaActual = 'cabeceras';
 
     final offset = tramo.leerBytes(est);
-    final peticion = http.Request('GET', Uri.parse(tramo.urlDe(of)!));
+    // 1.50 (A4A-26): la URL del tramo se parsea con red —
+    // una URL ausente o malformada es un desenlace de
+    // error de la pasada (sin_url), no una excepción sin
+    // desenlace que tumba la descarga entera.
+    final urlTexto = tramo.urlDe(of);
+    final urlPasada = urlTexto == null ? null : Uri.tryParse(urlTexto);
+    if (urlPasada == null) {
+      return fallar(ClaseErrorDescarga.renovacionFallida, 'sin_url');
+    }
+    final peticion = http.Request('GET', urlPasada);
     if (offset > 0) {
       peticion.headers['Range'] = 'bytes=$offset-';
     }

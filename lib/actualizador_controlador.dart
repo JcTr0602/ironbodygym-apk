@@ -1555,11 +1555,21 @@ class ActualizadorControlador {
     tras = tras.copyWith(fase: FaseDescarga.verificando);
     await almacen.guardarEstado(tras);
     final verificador = VerificadorActualizacion(puerto: puente);
-    final veredicto = await verificador.verificar(
-      archivo: almacen.parcial,
-      oferta: oferta,
-      versionCodeInstalado: await versionCodeInstalado(),
-    );
+    // 1.50 (A4A-26): la verificación no puede dejar la
+    // pasada sin desenlace — cualquier excepción suya
+    // (lectura del archivo incluida) se convierte en un
+    // estado de error persistido con su telemetría.
+    ResultadoVerificacion veredicto;
+    try {
+      veredicto = await verificador.verificar(
+        archivo: almacen.parcial,
+        oferta: oferta,
+        versionCodeInstalado: await versionCodeInstalado(),
+      );
+    } catch (e) {
+      veredicto = ResultadoVerificacion.fallo(
+          FalloVerificacion.ilegible, 'excepcion_verificacion: $e');
+    }
     if (!veredicto.ok) {
       // Un APK que no verifica se borra: jamás queda un
       // archivo instalable que no pasó la prueba.

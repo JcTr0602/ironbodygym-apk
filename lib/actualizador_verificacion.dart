@@ -105,7 +105,18 @@ class VerificadorActualizacion {
     required int versionCodeInstalado,
   }) async {
     // 1 · Tamaño exacto.
-    final tamanoReal = await archivo.length();
+    // 1.50 (A4A-26): un fallo de LECTURA al verificar
+    // (el archivo desapareció o el disco falló entre la
+    // descarga y la comprobación) tiene desenlace de
+    // error — `ilegible` con su detalle — en vez de
+    // lanzar y dejar la pasada sin veredicto.
+    final int tamanoReal;
+    try {
+      tamanoReal = await archivo.length();
+    } catch (e) {
+      return ResultadoVerificacion.fallo(
+          FalloVerificacion.ilegible, 'lectura_tamano: $e');
+    }
     if (tamanoReal != oferta.tamanoBytes) {
       return ResultadoVerificacion.fallo(
           FalloVerificacion.tamano, '$tamanoReal!=${oferta.tamanoBytes}');
@@ -119,7 +130,14 @@ class VerificadorActualizacion {
     // legítima tras descargarla entera. (La regla de
     // publicación sigue siendo minúsculas; esto es la
     // red en la comparación, no otra regla.)
-    final digest = await sha256DeArchivoEnIsolate(archivo.path);
+    final String digest;
+    try {
+      digest = await sha256DeArchivoEnIsolate(archivo.path);
+    } catch (e) {
+      // A4A-26: ídem en la huella — error, no excepción.
+      return ResultadoVerificacion.fallo(
+          FalloVerificacion.ilegible, 'lectura_hash: $e');
+    }
     if (digest != oferta.sha256.toLowerCase()) {
       return ResultadoVerificacion.fallo(FalloVerificacion.hash,
           'sha256 distinto del manifiesto');
