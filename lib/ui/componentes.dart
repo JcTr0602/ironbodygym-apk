@@ -1552,8 +1552,13 @@ class DialogoApp extends StatelessWidget {
       // primitiva (0: el diálogo se separa por su borde
       // y el velo, no por la sombra del framework).
       elevation: 0,
+      // 1.50 (B5b-14): fondo y borde declarados en la
+      // primitiva (antes solo vivían en dialogTheme y la
+      // primitiva no declaraba ninguno de los dos).
+      backgroundColor: AppColores.superficie(context),
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(AppRadio.xl),
+        side: BorderSide(color: AppColores.borde(context)),
       ),
       title: Row(
         children: [
@@ -1718,6 +1723,10 @@ Future<String?> elegirModoEliminacion(
       builder: (ctx, setState) => DialogoApp(
         titulo: titulo,
         iconoTitulo: Icons.warning_amber_rounded,
+        // 1.50 (B5b-14): el diálogo es IRREVERSIBLE y su
+        // icono de aviso iba en gris (sin colorIconoTitulo):
+        // lleva el color de error de su significado.
+        colorIconoTitulo: AppColores.error,
         contenido: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -6901,6 +6910,13 @@ class _DialogoIrAMesState extends State<_DialogoIrAMes> {
               for (var m = 1; m <= 12; m++)
                 ChoiceChip(
                   label: Text(_meses[m - 1]),
+                  // 1.50 (B5b-14): los chips de meses
+                  // declaran sus colores (antes salían con
+                  // los del framework, sin tematizar).
+                  backgroundColor: AppColores.superficie(context),
+                  selectedColor: AppColores.naranja
+                      .withValues(alpha: AppOpacidad.seleccion),
+                  checkmarkColor: AppColores.textoNaranja(context),
                   selected: _prefDe(_ano, m) == widget.prefInicial,
                   onSelected:
                       _prefDe(_ano, m).compareTo(widget.prefMaximo) > 0
