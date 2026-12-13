@@ -129,6 +129,8 @@ class _GuiaEquiposScreenState extends State<GuiaEquiposScreen> {
   }
 
   Future<void> _crear() async {
+    // A10-20·k: guarda de reentrada al entrar.
+    if (_ocupado) return;
     final texto = await showDialog<String>(
       context: context,
       builder: (c) => const _DialogoNombreEquipo(
@@ -172,6 +174,8 @@ class _GuiaEquiposScreenState extends State<GuiaEquiposScreen> {
   }
 
   Future<void> _renombrar(Map<String, dynamic> e) async {
+    // A10-20·k: guarda de reentrada al entrar.
+    if (_ocupado) return;
     final texto = await showDialog<String>(
       context: context,
       builder: (c) => _DialogoNombreEquipo(
@@ -236,10 +240,23 @@ class _GuiaEquiposScreenState extends State<GuiaEquiposScreen> {
   }
 
   Future<void> _desactivar(Map<String, dynamic> e) async {
+    // A10-20·k: guarda de reentrada al entrar.
+    if (_ocupado) return;
     final id = '${e['equipoId']}';
-    final publicadas = (await _db.guiaPublicadas())
-        .where((p) => '${p['equipoId']}' == id)
-        .toList();
+    // A10-20·k: la fase inicial también tiene red — un fallo
+    // leyendo las publicadas se avisa, no escapa.
+    List<Map<String, dynamic>> publicadas;
+    try {
+      publicadas = (await _db.guiaPublicadas())
+          .where((p) => '${p['equipoId']}' == id)
+          .toList();
+    } catch (err) {
+      AppLog.error('ui', 'guia_equipos_desactivar_fallo', d: '$err');
+      if (mounted) {
+        _aviso('No se pudo comprobar el equipo. Inténtalo de nuevo.');
+      }
+      return;
+    }
     if (!mounted) return;
     if (publicadas.isNotEmpty) {
       await showDialog<void>(
@@ -293,6 +310,8 @@ class _GuiaEquiposScreenState extends State<GuiaEquiposScreen> {
   }
 
   Future<void> _reactivar(Map<String, dynamic> e) async {
+    // A10-20·k: guarda de reentrada al entrar.
+    if (_ocupado) return;
     setState(() => _ocupado = true);
     try {
       final ok = await _aplicarEquipo({...e, 'activo': true});
@@ -385,6 +404,9 @@ class _GuiaEquiposScreenState extends State<GuiaEquiposScreen> {
                             icon: const Icon(Icons.arrow_downward_rounded),
                           ),
                           PopupMenuButton<String>(
+                            // A10-20·k: sin menú durante un
+                            // guardado en curso.
+                            enabled: !_ocupado,
                             popUpAnimationStyle: estiloAparicionMenuDe(context),
                             onSelected: (v) {
                               if (v == 'renombrar') {
