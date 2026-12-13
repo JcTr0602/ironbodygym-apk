@@ -170,6 +170,19 @@ class _PremiosClientesTabState extends State<PremiosClientesTab> {
     final res = await Supabase.instance.client
         .rpc('admin_premios_catalogo')
         .timeout(kTimeoutRpcPremios);
+    // 1.50 (A10-16·m): FAIL-CLOSED para conceder — esta
+    // es la vía que alimenta el diálogo de concesión y
+    // parseCatalogoPremios es tolerante (no-Map o sin
+    // items → lista vacía, pensado para PINTAR el
+    // catálogo). Para CONCEDER, una respuesta no válida
+    // es un FALLO con error y reintento, nunca un
+    // catálogo vacío sobre el que conceder con fallback.
+    if (res is! Map ||
+        res['ok'] == false ||
+        res['items'] is! List) {
+      throw StateError(
+          'admin_premios_catalogo: respuesta no válida para conceder');
+    }
     return parseCatalogoPremios(res);
   }
 
@@ -561,12 +574,24 @@ class _PremiosClientesTabState extends State<PremiosClientesTab> {
         catalogo = await (widget.cargarCatalogo ?? _catalogoReal)();
       } catch (_) {
         if (mounted) {
-          mostrarSnack(context, 'Sin conexión con el servidor.',
+          mostrarSnack(context,
+              'No se pudo cargar el catálogo de premios. '
+              'Revisa la conexión y reinténtalo.',
               significado: SignificadoChip.error);
         }
         return;
       }
       if (!mounted) return;
+      // A10-16·m: catálogo VACÍO tampoco concede — sin
+      // fallback económico: error y reintento, sin abrir
+      // el diálogo sobre un catálogo que no se validó.
+      if (catalogo.isEmpty) {
+        mostrarSnack(context,
+            'El catálogo de premios llegó vacío: no se '
+            'puede conceder sin validarlo. Reinténtalo.',
+            significado: SignificadoChip.error);
+        return;
+      }
       final hecho = await showDialog<bool>(
         context: context,
         builder: (_) => _DialogoConcederVale(
