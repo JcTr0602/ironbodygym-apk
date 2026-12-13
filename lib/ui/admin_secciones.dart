@@ -1531,6 +1531,9 @@ class _SeccionDiagnosticoScreenState extends State<SeccionDiagnosticoScreen> {
   // A10-19·g: la lectura de sync por teléfono falló — la
   // sección vacía no es «ningún usuario sincronizó».
   bool _falloSyncTelefono = false;
+  // A10-21·g: guardia de generación de la carga, como en
+  // Cobros — una carga vieja no pisa la foto nueva.
+  final _guardiaDiag = GuardiaGeneracion();
 
   @override
   void initState() {
@@ -1720,6 +1723,7 @@ class _SeccionDiagnosticoScreenState extends State<SeccionDiagnosticoScreen> {
   }
 
   Future<void> _cargar() async {
+    final gen = _guardiaDiag.nueva();
     setState(() => _cargando = true);
     try {
       final db = LocalDb.instance;
@@ -1923,6 +1927,7 @@ class _SeccionDiagnosticoScreenState extends State<SeccionDiagnosticoScreen> {
             tablas: tablasErr,
             horaIso: await db.getMeta('last_sync_error_ts'));
       }
+      if (!mounted || !_guardiaDiag.vigente(gen)) return;
       setState(() {
         _datos = datos;
         _ultimoError = ultimoErrorDiag;
@@ -1936,7 +1941,7 @@ class _SeccionDiagnosticoScreenState extends State<SeccionDiagnosticoScreen> {
         _falloSyncTelefono = falloSyncTelefono;
       });
     } catch (e) {
-      if (!mounted) return;
+      if (!mounted || !_guardiaDiag.vigente(gen)) return;
       setState(() {
         _ultimoError = 'No se pudo leer el diagnóstico: ${mensajeErrorAmable(e)}';
         _cargando = false;
@@ -2578,6 +2583,9 @@ class _VerificacionEspejoScreenState
 
   bool _cargando = true;
   bool _verificando = false;
+  // A10-21·g: guardia de generación de la carga, como en
+  // Cobros.
+  final _guardiaVerif = GuardiaGeneracion();
   // G1: si la lectura inicial falla, no pintar la tabla vacía
   // (parece «todo en cero»): error honesto con Reintentar.
   bool _fallo = false;
@@ -2620,6 +2628,7 @@ class _VerificacionEspejoScreenState
       : (d.isUtc ? aHabana(d) : d).toIso8601String();
 
   Future<void> _cargar() async {
+    final gen = _guardiaVerif.nueva();
     setState(() {
       _cargando = true;
       _fallo = false;
@@ -2634,7 +2643,7 @@ class _VerificacionEspejoScreenState
       final conteos = await _contar();
       final det = await SyncEngine.instance.detalle();
       final pend = await LocalDb.instance.countPendingOps();
-      if (!mounted) return;
+      if (!mounted || !_guardiaVerif.vigente(gen)) return;
       setState(() {
         _conteos = conteos;
         _ultimaPull = _isoEnHabana(det.ultimaPull);
@@ -2643,7 +2652,7 @@ class _VerificacionEspejoScreenState
         _cargando = false;
       });
     } catch (_) {
-      if (mounted) {
+      if (mounted && _guardiaVerif.vigente(gen)) {
         setState(() {
           _fallo = true;
           _cargando = false;
@@ -3276,6 +3285,9 @@ class InvitadosFrecuentesScreen extends StatefulWidget {
 class _InvitadosFrecuentesScreenState
     extends State<InvitadosFrecuentesScreen> {
   bool _cargando = true;
+  // A10-21·g: guardia de generación de la carga, como en
+  // Cobros.
+  final _guardiaInvitados = GuardiaGeneracion();
   List<Map<String, dynamic>> _candidatos = [];
   int _umbral = umbralVisitasDefecto;
   // (136-776) guarda del ajuste de umbral.
@@ -3298,13 +3310,14 @@ class _InvitadosFrecuentesScreenState
       if (mounted) setState(() => _cargando = false);
       return;
     }
+    final gen = _guardiaInvitados.nueva();
     setState(() => _cargando = true);
     // (136-802) triestado: el fallo no se pinta como «sin
     // candidatos» sano.
     try {
       final umbral = await umbralVisitasInvitado();
       final lista = await candidatosInvitados();
-      if (!mounted) return;
+      if (!mounted || !_guardiaInvitados.vigente(gen)) return;
       setState(() {
         _umbral = umbral;
         _candidatos = lista;
@@ -3313,7 +3326,7 @@ class _InvitadosFrecuentesScreenState
       });
     } catch (e) {
       AppLog.error('ui', 'carga_fallo', d: '$e');
-      if (mounted) {
+      if (mounted && _guardiaInvitados.vigente(gen)) {
         setState(() {
           _errorCarga = mensajeErrorAmable(e);
           _cargando = false;
@@ -3330,7 +3343,9 @@ class _InvitadosFrecuentesScreenState
     try {
       await fijarUmbralVisitasInvitado(_umbral + delta);
       if (!mounted) return;
-      _cargar();
+      // A10-21·g: el candado se libera DESPUÉS de recargar,
+      // no antes (la recarga va esperada dentro del candado).
+      await _cargar();
     } finally {
       _operandoUmbral = false;
     }
