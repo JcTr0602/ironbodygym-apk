@@ -107,7 +107,13 @@ class _EditarIncidenciaScreenState extends State<EditarIncidenciaScreen> {
   /// la incidencia cambiaba de responsable sin decirlo.
   bool _entrenadorAusente = false;
 
+  /// A10-34·n (SOL): generación de la carga de
+  /// entrenadores — una recarga superada no pinta sobre
+  /// las selecciones que el usuario hizo mientras tanto.
+  int _genCargaEntrenadores = 0;
+
   Future<void> _cargarEntrenadores() async {
+    final gen = ++_genCargaEntrenadores;
     final lista = <Map<String, String>>[];
     var falloLectura = false;
     try {
@@ -136,10 +142,25 @@ class _EditarIncidenciaScreenState extends State<EditarIncidenciaScreen> {
         {'username': 'gabriel', 'nombre': 'Gabriel'},
       ]);
     }
-    if (!mounted) return;
+    // A10-34·n: solo pinta la carga vigente.
+    if (!mounted || gen != _genCargaEntrenadores) return;
     setState(() {
       _entrenadoresNoLeidos = falloLectura;
       _entrenadores = lista;
+      // A10-34·n: si el usuario eligió «entrenador»
+      // MIENTRAS la lista cargaba, su selección quedó en
+      // null (aún no había lista) pero el desplegable
+      // pinta el primero: el mapeo id→username se
+      // completa con ese mismo primero, para que lo
+      // pintado y lo que se guardaría sean el mismo
+      // responsable (antes la pantalla mostraba uno y el
+      // guardado salía sin responsable).
+      if (_tipoResponsable == 'entrenador' &&
+          _entrenadorUsername == null &&
+          lista.isNotEmpty) {
+        _entrenadorUsername = lista.first['username'];
+        _actualizarResponsable();
+      }
       // Validar el responsable restaurado contra la lista
       // viva. P-GES-16: SIN sustitución silenciosa — el
       // ausente se nombra y bloquea (ver _entrenadorAusente).
