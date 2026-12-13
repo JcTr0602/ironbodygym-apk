@@ -824,7 +824,14 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
                           '${u['dispositivo'] ?? ''}';
                       // v1.3.3: versión de la app instalada por el usuario.
                       final appVersion = '${u['app_version'] ?? ''}';
-                      final rol = '${u['rol'] ?? 'entrenador'}';
+                      // A10-28·h (SOL): el rol ausente se
+                      // presenta como ausente — el
+                      // `?? 'entrenador'` anterior inventaba
+                      // un nivel de permiso y anulaba la
+                      // etiqueta «Sin clasificar» de
+                      // etiquetaRolUsuario. esAdmin no
+                      // cambia (ausente ≠ admin, como antes).
+                      final rol = '${u['rol'] ?? ''}';
                       final esAdmin = rol == 'admin';
                       // F3-22: el dueño se detecta por IDENTIDAD
                       // (el uid de la fila contra el uid de la
