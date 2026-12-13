@@ -86,6 +86,13 @@ class _GuiaEditorScreenState extends State<GuiaEditorScreen> {
   String _imagenLocal = '';
   int _imagenRev = 0;
   int _baseRevision = 0;
+
+  /// A10-25·j: UUID de la op de publicación en curso: se
+  /// crea en el primer intento y se REUSA en los
+  /// reintentos (queueOp es idempotente por UUID: un
+  /// reintento con UUID nuevo duplicaba la op); se suelta
+  /// solo al completar la cadena con éxito.
+  String? _opUuidPublicar;
   bool _publicadoExiste = false;
   // G13-08 (1.39): ya existe un borrador guardado con el
   // slug actual (abierto desde un borrador o guardado en
@@ -516,19 +523,24 @@ class _GuiaEditorScreenState extends State<GuiaEditorScreen> {
         // huérfano y la imagen viva no cambia.
         if (!await _subirImagen(slug, _imagenRev + 1)) return;
       }
-      final payload = Map<String, dynamic>.from(_fichaActual())
+      // A10-25·j: payload y espejo optimista salen de la
+      // INSTANTÁNEA CONFIRMADA `a` (la de la vista previa),
+      // no de releer _fichaActual() tras los diálogos y la
+      // subida de imagen: una relectura podía publicar un
+      // contenido distinto del confirmado.
+      final payload = Map<String, dynamic>.from(a)
         ..['base_revision'] = _baseRevision
         // Argón Guía HIGH 1 (1.19): sin esta llave el servidor
         // leía imagen_cambiada=false y no subía imagen_rev al
         // reemplazar una foto existente (tiene_imagen true→true).
         ..['imagen_cambiada'] = _imagenCambiada;
       await _db.queueOp(
-        opUuid: const Uuid().v4(),
+        opUuid: _opUuidPublicar ??= const Uuid().v4(),
         tipo: 'guia_upsert_publicado',
         payload: payload,
       );
       encolada = true;
-      final optimista = Map<String, dynamic>.from(_fichaActual())
+      final optimista = Map<String, dynamic>.from(a)
         ..['revision'] = _baseRevision + 1
         // Si la imagen cambió, el servidor subirá imagen_rev en 1
         // (mismo true→true con cambio, o cambio de tiene_imagen):
@@ -551,6 +563,8 @@ class _GuiaEditorScreenState extends State<GuiaEditorScreen> {
       // false las apps dejan de mostrarla.
       // 1.22 GY-04: marca «en cola de publicación».
       await _db.setMeta('guia_en_cola_$slug', '1');
+      // A10-25·j: cadena completa — el UUID se suelta.
+      _opUuidPublicar = null;
       _aviso('Publicado. Se enviará al servidor al sincronizar.');
       if (mounted) Navigator.of(context).pop(true);
     } catch (e) {
