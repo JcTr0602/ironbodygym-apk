@@ -281,28 +281,33 @@ Future<int> reintentarTodasFotosCola(
   // de tocarla (fotos = op_uuid distintos entre las filas
   // que el UPDATE va a marcar), no de la memoria de la
   // pantalla, que puede estar vieja.
-  final filas = await db.query('fotos_cola',
-      columns: ['op_uuid'], where: where, whereArgs: whereArgs);
-  final fotos = <String>{
-    for (final f in filas) '${f['op_uuid'] ?? ''}',
-  }..remove('');
-  await db.update(
-    'fotos_cola',
-    {
-      'estado': 'pendiente',
-      'intentos': 0,
-      'ultimo_error': null,
-      'proximo_intento_en': null,
-      'worker_id': null,
-      'lease_hasta': null,
-      // 1.39 (G15-11): como el reintento individual — el
-      // masivo también salta la espera QoS de 'original'.
-      'forzar_qos': 1,
-    },
-    where: where,
-    whereArgs: whereArgs,
-  );
-  return fotos.length;
+  // A10-22·e: conteo y UPDATE dentro de UNA transacción:
+  // sin ella, una fila que cambiara de estado entre ambas
+  // operaciones haría mentir el conteo del aviso.
+  return db.transaction((txn) async {
+    final filas = await txn.query('fotos_cola',
+        columns: ['op_uuid'], where: where, whereArgs: whereArgs);
+    final fotos = <String>{
+      for (final f in filas) '${f['op_uuid'] ?? ''}',
+    }..remove('');
+    await txn.update(
+      'fotos_cola',
+      {
+        'estado': 'pendiente',
+        'intentos': 0,
+        'ultimo_error': null,
+        'proximo_intento_en': null,
+        'worker_id': null,
+        'lease_hasta': null,
+        // 1.39 (G15-11): como el reintento individual — el
+        // masivo también salta la espera QoS de 'original'.
+        'forzar_qos': 1,
+      },
+      where: where,
+      whereArgs: whereArgs,
+    );
+    return fotos.length;
+  });
 }
 
 /// 1.35 (CAMPO-9): UNA foto de la cola = el grupo de sus
