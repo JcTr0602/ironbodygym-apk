@@ -34,6 +34,8 @@ import 'listas.dart';
 import 'suplementos.dart';
 import 'widgets.dart';
 import 'detalle_pendiente.dart';
+import 'invitados.dart';
+import 'comparativa_entrenadores.dart';
 
 /// La fila de utilidad del balance (1.25 T06).
 ///
@@ -2391,14 +2393,20 @@ class _DashboardScreenState extends State<DashboardScreen> {
                   const SizedBox(height: AppEspacio.lg),
                   // Fila Plus/Casa (propuesta punto 9, solo conteos).
                   // Sin Plus (sin red o sobre el tope) solo Casa.
-                  if (_casaActivas > 0 || _plusVigentes != null) ...[
+                  // 1.50 (B1b-12): la sección entra solo con
+                  // algún conteo > 0 (antes entraba con Plus en
+                  // cero, tarjeta de solo texto sin destino) y la
+                  // tarjeta abre Invitados, donde viven Plus y
+                  // Casa.
+                  if (_casaActivas > 0 || (_plusVigentes ?? 0) > 0) ...[
                     // F2F-28 (116-07): la fila Plus/Casa va bajo su
                     // encabezado, no huérfana tras Balance.
                     const EncabezadoSeccion(titulo: 'Plus y Casa'),
                     Tarjeta(
+                      onTap: () => _ir(const InvitadosScreen()),
                       child: Text(
                         [
-                          if (_plusVigentes != null)
+                          if ((_plusVigentes ?? 0) > 0)
                             // 116-07: con su sustantivo.
                             'Plus vigentes: $_plusVigentes usuarios',
                           if (_casaActivas > 0)
@@ -2416,14 +2424,17 @@ class _DashboardScreenState extends State<DashboardScreen> {
                   // su barra proporcional — con los mismos
                   // datos de siempre (los dos primeros del
                   // ranking del mes).
-                  if (_ranking.isNotEmpty) ...[
-                    // F2F-28 (116-06): el Ranking sale también con
-                    // 1 entrenador y dice su corte («2 de N»).
+                  // 1.50 (B1b-12): el Ranking solo con ≥2
+                  // entrenadores (con uno, la barra al 1.0 no
+                  // compara nada) y su tarjeta abre la comparativa.
+                  if (_ranking.length >= 2) ...[
                     EncabezadoSeccion(
                         titulo: _ranking.length > 2
                             ? 'Ranking del mes (2 de ${_ranking.length})'
                             : 'Ranking del mes'),
                     Tarjeta(
+                      onTap: () =>
+                          _ir(const ComparativaEntrenadoresScreen()),
                       padding: const EdgeInsets.all(AppEspacio.md),
                       child: Builder(builder: (context) {
                         final dos = _ranking.take(2).toList();
