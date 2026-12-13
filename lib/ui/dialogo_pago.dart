@@ -1427,9 +1427,17 @@ class _DialogoPaso1PagoState extends State<_DialogoPaso1Pago> {
               'de pago elegido arriba.',
               style: AppTexto.secundario,
             ),
-            // Selector de meses para mensual/menores
-            if (tipoSel.id == 'mensual' ||
-                tipoSel.id == 'menores') ...[
+            // Selector de meses para mensual/menores.
+            // 1.50 B3-09: con la entrada directa de Período
+            // («Mensualidad · 2 meses») el selector «Meses:»
+            // NO se pinta — eran dos controles activos para
+            // la misma variable con sincronización en un
+            // solo sentido; la entrada directa ya dice los
+            // meses y su precio. Al elegir el tipo base en
+            // el desplegable, el selector vuelve.
+            if ((tipoSel.id == 'mensual' ||
+                    tipoSel.id == 'menores') &&
+                !_periodoDirecto) ...[
               const SizedBox(height: 8),
               const Text('Meses:'),
               SelectorIron<int>(
