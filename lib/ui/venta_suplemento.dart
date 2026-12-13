@@ -35,6 +35,7 @@ import 'permisos_ui.dart';
 import '../tiempo.dart';
 import '../tipos_pago.dart';
 import '../cliente_banco.dart';
+import '../cliente_protegido.dart';
 
 import 'app_bar.dart';
 import 'componentes.dart';
@@ -384,9 +385,17 @@ class _VentaSuplementoScreenState
       LocalDb.instance
           .mirrorPorIds('clientes', [_clienteId!]).then((clientes) {
         if (!mounted || _clienteId == null) return;
-        final sigue = clientes.any((c) =>
-            (c['id'] as num?)?.toInt() == _clienteId &&
-            (c['estado'] as String?) == 'activo');
+        final filaSel = clientes
+            .where((c) => (c['id'] as num?)?.toInt() == _clienteId)
+            .firstOrNull;
+        final sigue = filaSel != null &&
+            (filaSel['estado'] as String?) == 'activo' &&
+            // 1.50 A8d-25: la preselección también se valida
+            // contra la vista PROTEGIDA (como ya hace el
+            // diálogo de detalle): vender a un protegido
+            // rebotaba en el servidor con el stock local ya
+            // descontado.
+            !esVistaProtegida(filaSel);
         if (!sigue) {
           setState(() {
             _clienteId = null;
