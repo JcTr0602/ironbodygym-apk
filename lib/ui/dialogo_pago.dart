@@ -533,64 +533,14 @@ Future<Map<String, dynamic>?> pagoDialogo(
   // son del State de _DialogoPaso1Pago, que los dispone.
   // (Sustituye a la nota v1.3.1 de «los recoge el GC».)
 
-  // v1.3.2 (Argón): si el cliente está vencido, preguntar ANTES del paso 1
-  // si siguió viniendo. La respuesta define la base del período nuevo:
-  // - Sí → se cuenta desde el vencimiento anterior (base = pagado_hasta).
-  // - No → comportamiento actual (desde la fecha del pago).
+  // 1.50 B3-07: la pregunta de cliente vencido («¿siguió
+  // viniendo?») ya NO es un modal no descartable ANTES del
+  // Paso 1: vive DENTRO del Paso 1 como elección en línea
+  // (ver _DialogoPaso1Pago._preguntaVencido), con las
+  // fechas de cada opción calculadas con el período
+  // elegido en el momento. La base la devuelve el paso en
+  // su resultado, como antes.
   String? basePago; // null = desde fechaPago (comportamiento actual)
-  {
-    // 1.15 (C2): vencimiento normalizado a día Habana, nunca el
-    // substring crudo de un timestamp con hora.
-    final pagadoHasta = normalizarFechaCobro(cliente['pagado_hasta']);
-    final fpIso = isoFechaHabana(fechaPago);
-    final vencido =
-        pagadoHasta != null && pagadoHasta.compareTo(fpIso) < 0;
-    if (vencido && context.mounted) {
-      final diasVencido = diasVencidosCobro(pagadoHasta, fpIso) ?? 0;
-      // Preview con el período por defecto (mensual 30 días) para mostrar
-      // la consecuencia de cada opción. El preview exacto se recalcula
-      // en el paso 1 con el período elegido.
-      // 1.25 T22: el texto lo DICE (antes prometía esas
-      // fechas como si fueran las del cobro, y con Semana o
-      // Quincena el vencimiento real era otro: la discusión
-      // era con el cliente delante).
-      final hastaSi = previewHastaDias(pagadoHasta, 30,
-          fechaPago: fpIso, base: pagadoHasta);
-      final hastaNo =
-          previewHastaDias(pagadoHasta, 30, fechaPago: fpIso);
-      final r = await showDialog<bool>(
-        context: context,
-        barrierDismissible: false,
-        builder: (ctx) => AlertDialog(
-          title: const Text('Cliente vencido'),
-          content: Text(
-            'Venció el ${fmtFecha(pagadoHasta)} '
-            '(hace $diasVencido día${diasVencido == 1 ? '' : 's'}).\n'
-            '¿Siguió viniendo después del vencimiento?\n\n'
-            'Sí → nuevo vencimiento: ${fmtFecha(hastaSi)}\n'
-            'No → nuevo vencimiento: ${fmtFecha(hastaNo)}\n\n'
-            '(Fechas con el período Mensual. Si eliges Semana '
-            'o Quincena, el vencimiento será otro: lo verás '
-            'antes de confirmar.)',
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx, false),
-              child: const Text('No, dejó de venir'),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.pop(ctx, true),
-              child: const Text('Sí, siguió viniendo'),
-            ),
-          ],
-        ),
-      );
-      if (r == null || !context.mounted) return null;
-      if (r) basePago = pagadoHasta;
-    }
-  }
-
-
 
   // 1.24 (Jc 2026-11-04): para menores, el tipo inicial es
   // SIEMPRE 'menores' (su tarifa). Deroga el «Default MIN» del
@@ -967,6 +917,12 @@ class _DialogoPaso1PagoState extends State<_DialogoPaso1Pago> {
   late DateTime fechaPago;
   late String? basePago;
 
+  // 1.50 B3-07: la respuesta a «¿siguió viniendo?» vive
+  // EN el Paso 1 (null = aún sin responder): la pregunta
+  // dejó de ser un modal no descartable antes del paso y
+  // al cambiar la fecha (ver _preguntaVencido).
+  bool? _siguioViniendo;
+
   @override
   void initState() {
     super.initState();
@@ -984,6 +940,7 @@ class _DialogoPaso1PagoState extends State<_DialogoPaso1Pago> {
     metodo = widget.metodoInicialSel;
     fechaPago = widget.fechaPagoInicial;
     basePago = widget.basePagoInicial;
+    _siguioViniendo = basePago == null ? null : true;
   }
 
   @override
@@ -1112,6 +1069,70 @@ class _DialogoPaso1PagoState extends State<_DialogoPaso1Pago> {
     return e.toString();
   }
 
+  /// 1.50 B3-07: ¿el cliente está vencido a la fecha de
+  /// pago elegida en el paso?
+  bool get _vencidoAhora {
+    final ph = normalizarFechaCobro(cliente['pagado_hasta']);
+    return ph != null &&
+        ph.compareTo(isoFechaHabana(fechaPago)) < 0;
+  }
+
+  /// La pregunta espera respuesta: Continuar no nace hasta
+  /// responderla (como el modal de antes, pero en línea).
+  bool get _preguntaPendiente =>
+      _vencidoAhora && _siguioViniendo == null;
+
+  /// 1.50 B3-07: la pregunta de cliente vencido EN LÍNEA —
+  /// las dos opciones con su vencimiento calculado con el
+  /// período elegido AHORA (T22), sin modal.
+  Widget _preguntaVencido(PeriodoSel s) {
+    final ph = normalizarFechaCobro(cliente['pagado_hasta'])!;
+    final fpIso = isoFechaHabana(fechaPago);
+    final diasV = diasVencidosCobro(ph, fpIso) ?? 0;
+    final diasSel = _diasDe(s);
+    final hastaSi = previewHastaDias(ph, diasSel,
+        fechaPago: fpIso, base: ph);
+    final hastaNo = previewHastaDias(ph, diasSel,
+        fechaPago: fpIso);
+    return Padding(
+      padding: const EdgeInsets.only(
+          top: AppEspacio.sm, bottom: AppEspacio.xs),
+      child: AvisoEstado(
+        tipo: TipoAviso.aviso,
+        icono: Icons.event_busy_rounded,
+        texto: 'Venció el ${fmtFecha(ph)} '
+            '(hace $diasV día${diasV == 1 ? '' : 's'}). '
+            '¿Siguió viniendo después del vencimiento?\n'
+            'Sí → nuevo vencimiento: ${fmtFecha(hastaSi)}\n'
+            'No → nuevo vencimiento: ${fmtFecha(hastaNo)}',
+        acciones: [
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+            ChoiceChip(
+              label: const Text('Sí, siguió'),
+              selected: _siguioViniendo == true,
+              onSelected: (_) => setState(() {
+                _siguioViniendo = true;
+                basePago = ph;
+              }),
+            ),
+            const SizedBox(width: 8),
+              ChoiceChip(
+                label: const Text('No, dejó de venir'),
+                selected: _siguioViniendo == false,
+                onSelected: (_) => setState(() {
+                  _siguioViniendo = false;
+                  basePago = null;
+                }),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     // 1.49 (A5a-20 · CRÍTICA): el motor lanza
@@ -1222,6 +1243,10 @@ class _DialogoPaso1PagoState extends State<_DialogoPaso1Pago> {
               }
               return const SizedBox.shrink();
             }),
+            // 1.50 B3-07: la pregunta de vencido, en línea
+            // sobre el selector de fecha (su respuesta define
+            // la base que el Resumen ya aplica).
+            if (_vencidoAhora) _preguntaVencido(s),
             const SizedBox(height: 8),
             // Selector de fecha del pago (v1.1)
             InkWell(
@@ -1235,81 +1260,20 @@ class _DialogoPaso1PagoState extends State<_DialogoPaso1Pago> {
                   helpText: 'Fecha del pago',
                 );
                 if (picked == null) return;
-                // 1.15 (C3): al cambiar la fecha, la decisión
-                // anterior se invalida y se recalcula todo con
-                // la fecha elegida. Si ya no está vencida, la
-                // base queda null; si sigue vencida, se vuelve
-                // a preguntar ANTES de aceptar. Sin respuesta,
-                // se conserva la fecha y la decisión anteriores.
-                final fechaAnterior = fechaPago;
-                final baseAnterior = basePago;
-                final pickedIso = isoFechaHabana(picked);
-                final phNorm =
-                    normalizarFechaCobro(cliente['pagado_hasta']);
-                final rec = recalcularBaseAlCambiarFecha(
-                    pagadoHasta: phNorm, fechaPagoIso: pickedIso);
-                if (!rec.necesitaPregunta) {
-                  if (mounted) {
-                    setState(() {
-                      fechaPago = picked;
-                      basePago = null;
-                    });
-                  }
-                  return;
-                }
-                final diasV =
-                    diasVencidosCobro(phNorm, pickedIso) ?? 0;
-                // 1.25 T22: las fechas se calculan con el
-                // período ELEGIDO en el diálogo (antes 30
-                // fijos: con Semana prometía un mes que el
-                // cobro no cumplía).
-                final diasSel = tipoSel.id == 'personalizado'
-                    ? (int.tryParse(diasCtrl.text.trim()) ?? 30)
-                    : tipoSel.dias;
-                final hastaSi = previewHastaDias(phNorm, diasSel,
-                    fechaPago: pickedIso, base: phNorm);
-                final hastaNo = previewHastaDias(phNorm, diasSel,
-                    fechaPago: pickedIso);
-                if (!context.mounted) return;
-                final r = await showDialog<bool>(
-                  context: context,
-                  barrierDismissible: false,
-                  builder: (ctx2) => AlertDialog(
-                    title: const Text('Cliente vencido'),
-                    content: Text(
-                      'Venció el ${fmtFecha(phNorm)} '
-                      '(hace $diasV día${diasV == 1 ? '' : 's'}).\n'
-                      '¿Siguió viniendo después del vencimiento?\n\n'
-                      'Sí → nuevo vencimiento: ${fmtFecha(hastaSi)}\n'
-                      'No → nuevo vencimiento: ${fmtFecha(hastaNo)}\n\n'
-                      '(Con el período elegido ahora; si lo '
-                      'cambias, la fecha cambia y la verás '
-                      'antes de confirmar.)',
-                    ),
-                    actions: [
-                      TextButton(
-                        onPressed: () => Navigator.pop(ctx2, false),
-                        child: const Text('No, dejó de venir'),
-                      ),
-                      FilledButton(
-                        onPressed: () => Navigator.pop(ctx2, true),
-                        child: const Text('Sí, siguió viniendo'),
-                      ),
-                    ],
-                  ),
-                );
-                if (!mounted) return;
-                if (r == null) {
+                // 1.50 B3-07: al cambiar la fecha, la decisión
+                // anterior se invalida y la pregunta de
+                // vencido vuelve a nacer EN LÍNEA en el paso
+                // (sin el segundo modal no descartable que
+                // interrumpía antes de ver precio y período):
+                // si con la fecha nueva ya no está vencido, la
+                // pregunta ni aparece y la base queda null.
+                if (mounted) {
                   setState(() {
-                    fechaPago = fechaAnterior;
-                    basePago = baseAnterior;
+                    fechaPago = picked;
+                    basePago = null;
+                    _siguioViniendo = null;
                   });
-                  return;
                 }
-                setState(() {
-                  fechaPago = picked;
-                  basePago = r ? phNorm : null;
-                });
               },
               child: Container(
                 padding: const EdgeInsets.symmetric(
@@ -1759,7 +1723,8 @@ class _DialogoPaso1PagoState extends State<_DialogoPaso1Pago> {
             child: const Text('Cancelar')),
         ElevatedButton(
             onPressed:
-                valido(s) ? () => Navigator.pop(context, (
+                (valido(s) && !_preguntaPendiente)
+                    ? () => Navigator.pop(context, (
               sel: s,
               metodo: metodo,
               comprobanteRuta: comprobanteRuta,
