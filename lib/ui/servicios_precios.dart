@@ -308,8 +308,27 @@ class _ServiciosPreciosScreenState
     if (!AuthService().isOwner) return;
     // P-GES-88 (B-07): un solo grupo guardándose a la vez.
     if (_guardando != null) return;
+    // 1.50 A8c-24: la marca se pone AL ENTRAR (antes quedaba
+    // tras getAjustes/validación/confirmación: un doble toque
+    // o una edición durante el guardado encolaba un precio y
+    // la pantalla enseñaba otro como guardado) y baja en
+    // finally, pase lo que pase dentro.
+    setState(() => _guardando = stem);
+    try {
+      await _guardarGrupoPreciosInterno(stem);
+    } finally {
+      if (mounted) setState(() => _guardando = null);
+    }
+  }
+
+  Future<void> _guardarGrupoPreciosInterno(String stem) async {
     final ajustes = await LocalDb.instance.getAjustes();
     final cambios = <String, num>{};
+    // 1.50 A8c-24: foto validada del grupo — el posguardado
+    // actualiza la base desde ESTA foto, no releyendo el
+    // texto que el controlador tenga en ese momento.
+    final snapshotPrecios = <String, double>{};
+    final snapshotActivos = <String, bool>{};
     final tipo = _tipoDeStem(stem);
     // P-GES-88 (B-04): validación POR CAMPO — el error queda
     // bajo el campo exacto y se borra al editarlo, no en un
@@ -331,6 +350,8 @@ class _ServiciosPreciosScreenState
         errores[clave] = 'Las dosis deben costar más de 0.';
       }
       if (errores.containsKey(clave)) continue;
+      snapshotPrecios[clave] = valor.toDouble();
+      snapshotActivos[clave] = _activoMet[clave]!;
       if (valor != precioServicioMetodo(ajustes, tipo, m)) {
         cambios['servicio_precio_${stem}_$m'] = valor;
       }
@@ -410,13 +431,12 @@ class _ServiciosPreciosScreenState
             '${(_baseActivo[clave] ?? true) ? 'Sí' : 'No'} → ${nuevoActivo == 1 ? 'Sí' : 'No'}');
       }
     }
-    // 1.49 DIN2-4-16 (c): _guardando se marca ANTES del diálogo
-    // de confirmación, no después — con la marca tardía, dos
-    // toques abrían dos diálogos seguidos y encolaban el mismo
-    // diff dos veces.
-    setState(() => _guardando = stem);
+    // La marca _guardando ya la puso la entrada (1.50
+    // A8c-24; antes 1.49 DIN2-4-16 (c) la ponía aquí, antes
+    // del diálogo — con la marca tardía, dos toques abrían
+    // dos diálogos seguidos y encolaban el mismo diff dos
+    // veces).
     if (!await _confirmarCambios('¿Guardar estos precios?', lineas)) {
-      if (mounted) setState(() => _guardando = null);
       return;
     }
     if (!mounted) return;
@@ -430,8 +450,6 @@ class _ServiciosPreciosScreenState
           d: '$e');
       _aviso('No se pudieron guardar los precios', error: true);
       return;
-    } finally {
-      if (mounted) setState(() => _guardando = null);
     }
     if (!mounted) return;
     // P-GES-88 (A-01): NADA de recargar la pantalla — la foto
@@ -441,9 +459,13 @@ class _ServiciosPreciosScreenState
     setState(() {
       for (final m in const ['efectivo', 'transferencia']) {
         final clave = '${stem}_$m';
-        final v = _parseMontoCampo(_precioCtrl[clave]!.text);
-        if (v != null && v.isFinite) _basePrecio[clave] = v;
-        _baseActivo[clave] = _activoMet[clave]!;
+        // 1.50 A8c-24: la base nueva es la foto VALIDADA y
+        // encolada, no el texto actual del controlador (que
+        // pudo cambiar durante el guardado).
+        final v = snapshotPrecios[clave];
+        if (v != null) _basePrecio[clave] = v;
+        final a = snapshotActivos[clave];
+        if (a != null) _baseActivo[clave] = a;
         _erroresCampo.remove(clave);
       }
       _guardadoEn[stem] = _horaHabana();
