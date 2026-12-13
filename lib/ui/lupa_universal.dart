@@ -177,14 +177,21 @@ Future<void> abrirFuncionLupa(BuildContext context, String id,
     }
     if (!dueno) return Future<void>.value();
   }
+  // A10-26·o (SOL): el resolvedor puede recibir un contexto
+  // ya muerto (el llamador navegó tras un await): sin
+  // contexto válido no se navega — destino y orden de los
+  // destinos válidos no cambian.
+  if (!context.mounted) return Future<void>.value();
   var navegacion = Future<void>.value();
   void ir(Widget pantalla) {
+    if (!context.mounted) return;
     if (cerrarActual) Navigator.of(context).pop();
     navegacion =
         Navigator.of(context).push(RutaIron(builder: (_) => pantalla));
   }
 
   void irPilar(VoidCallback salto) {
+    if (!context.mounted) return;
     Navigator.of(context).pop();
     salto();
   }
@@ -577,6 +584,8 @@ class _LupaUniversalScreenState extends State<LupaUniversalScreen> {
   }
 
   void _abrirCliente(int clienteId) {
+    // A10-26·o (SOL): no navegar con el State ya desmontado.
+    if (!mounted) return;
     _registrarReciente('cliente:$clienteId');
     Navigator.of(context).pop();
     Navigator.of(context).push(
