@@ -133,7 +133,14 @@ class _HubTurnosScreenState extends State<HubTurnosScreen> {
     super.dispose();
   }
 
+  // 1.50 (A9d-18): generación de carga — el hub se recarga
+  // desde el temporizador, el refresco y la vuelta de cada
+  // acción: sin contador, una carga vieja podía asentarse
+  // tras la nueva y pintar dinero/turno superados.
+  int _genCarga = 0;
+
   Future<void> _cargar() async {
+    final gen = ++_genCarga;
     setState(() {
       _cargando = true;
       _errorCarga = false;
@@ -364,7 +371,8 @@ class _HubTurnosScreenState extends State<HubTurnosScreen> {
         ],
         cierres: cierres,
       );
-      if (!mounted) return;
+      // 1.50 (A9d-18): solo publica la carga vigente.
+      if (!mounted || gen != _genCarga) return;
       setState(() {
         _hoy = hoy;
         _franjaActual = franjaDeInstante(hoy);
@@ -381,7 +389,9 @@ class _HubTurnosScreenState extends State<HubTurnosScreen> {
         _cargando = false;
       });
     } catch (_) {
-      if (mounted) {
+      // 1.50 (A9d-18): el fallo de una carga superada no
+      // enciende el error sobre la carga nueva.
+      if (mounted && gen == _genCarga) {
         setState(() {
           _cargando = false;
           _errorCarga = true;
