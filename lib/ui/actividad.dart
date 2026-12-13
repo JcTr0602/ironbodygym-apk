@@ -3189,7 +3189,8 @@ class _ActividadScreenState extends State<ActividadScreen>
     if (ini == null || !mounted) return;
     final fin = await showDatePicker(
       context: context,
-      initialDate: _rangoFin ?? ahoraHabana(),
+      // A10-20·c: inicial clampada a firstDate (= ini).
+      initialDate: fechaInicialPickerFin(ini, _rangoFin, ahoraHabana()),
       firstDate: ini,
       lastDate: ahoraHabana(),
       helpText: 'Fecha final',
@@ -4341,6 +4342,17 @@ bool actividadCuentaParaBadge(
 /// mismo criterio que los filtros guardados). Pura.
 String claveActividadVista(String username) =>
     'actividad_vista_ts_${username.isEmpty ? 'anon' : username}';
+
+/// A10-20·c (pura): fecha inicial del segundo selector de
+/// rango — nunca por debajo de la fecha inicial elegida
+/// (firstDate): si el fin guardado de un rango anterior
+/// quedó antes, se clampa a la inicial (el assert del
+/// picker tumbaba la hoja).
+DateTime fechaInicialPickerFin(
+    DateTime ini, DateTime? finGuardado, DateTime hoy) {
+  final candidata = finGuardado ?? hoy;
+  return candidata.isBefore(ini) ? ini : candidata;
+}
 
 bool actividadPosteriorALectura(String ts, String vistaIso) {
   if (vistaIso.isEmpty) return true;
