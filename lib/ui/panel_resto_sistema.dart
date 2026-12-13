@@ -62,6 +62,16 @@ Widget _soloDueno(String titulo) => Scaffold(
 /// antes: el botón solo se habilitaba con exactamente 0.
 bool puedeRedescargarEspejo(int pendientes) => pendientes == 0;
 
+/// 1.50 (A10-21·n): la puerta SEGURA de la re-descarga —
+/// además del 0 verificado, exige que la ÚLTIMA carga no
+/// haya fallado. El resquicio de F2E-34: una recarga que
+/// fallaba DESPUÉS de un 0 ya verificado dejaba el 0 viejo
+/// en pie y el botón solo miraba el número, así que se
+/// podía re-descargar con la cola sin comprobar.
+bool puedeRedescargarEspejoSeguro(
+        {required int pendientes, required bool errorCarga}) =>
+    !errorCarga && puedeRedescargarEspejo(pendientes);
+
 /// F3B-28: el veredicto de Errores en UNA frase (nivel 1
 /// de la plantilla de sistema): cuántas operaciones y
 /// cuántas fotos huérfanas esperan decisión. Con cero,
@@ -760,7 +770,11 @@ class _MantenimientoScreenState extends State<MantenimientoScreen> {
                               : 'Comprobando la cola antes de permitir la re-descarga…'
                           : _pendientes > 0
                               ? 'Bloqueada: hay $_pendientes ops pendientes de subir. Vacía la cola primero: re-descargar ahora pisaría los cobros sin subir.'
-                              : 'Sin cola pendiente: se puede re-descargar.',
+                              : _errorCarga
+                                  // A10-21·n: 0 viejo + carga
+                                  // en error ≠ «se puede».
+                                  ? 'La última comprobación falló: la re-descarga queda bloqueada hasta reintentar.'
+                                  : 'Sin cola pendiente: se puede re-descargar.',
                       style: AppTexto.secundario),
                 ),
                 SelectorIron<String>(
@@ -774,15 +788,68 @@ class _MantenimientoScreenState extends State<MantenimientoScreen> {
                   // el selector se presenta bloqueado (sin
                   // onChanged no acepta cambios), no activo
                   // bajo un subtítulo que dice lo contrario.
-                  alCambiar: puedeRedescargarEspejo(_pendientes)
+                  alCambiar: puedeRedescargarEspejoSeguro(
+                          pendientes: _pendientes,
+                          errorCarga: _errorCarga)
                       ? (v) => setState(() => _tabla = v ?? 'clientes')
                       : null,
                 ),
+                // A10-21·n: con la carga en error, el
+                // Reintentar va DESTACADO y la única salida
+                // alternativa es la forzada, separada y con
+                // su propia confirmación explícita.
+                if (_errorCarga) ...[
+                  Align(
+                    alignment: Alignment.centerRight,
+                    child: FilledButton(
+                      onPressed: _enCurso ? null : _cargar,
+                      child: const Text('Reintentar'),
+                    ),
+                  ),
+                  Align(
+                    alignment: Alignment.centerRight,
+                    child: TextButton(
+                      onPressed: _enCurso
+                          ? null
+                          : () => _accion(() async {
+                                if (!await _confirmar(context,
+                                    'Re-descargar SIN comprobar la cola',
+                                    'La última comprobación de la '
+                                    'cola FALLÓ: no se sabe si hay '
+                                    'operaciones pendientes de '
+                                    'subir y re-descargar podría '
+                                    'pisarlas. Esta es una salida '
+                                    'forzada: confirma solo si '
+                                    'aceptas ese riesgo.',
+                                    peligro: true,
+                                    etiquetaAccion:
+                                        'Re-descargar de todos modos')) {
+                                  return;
+                                }
+                                await LocalDb.instance.setMeta(
+                                    'forzar_redescarga_$_tabla', '1');
+                                await SyncEngine.instance.pull();
+                                await registrarAccionMantenimiento(
+                                    'f5_redescargar_espejo_forzada',
+                                    {'tabla': _tabla});
+                                await _cargar();
+                                if (mounted) {
+                                  irSnack(
+                                      '${_etiquetaTablaF5(_tabla)}: tabla re-descargada (forzada)');
+                                }
+                              }),
+                      child: const Text(
+                          'Re-descargar de todos modos (forzado)'),
+                    ),
+                  ),
+                ],
                 Align(
                   alignment: Alignment.centerRight,
                   child: TextButton(
                     onPressed: (!_enCurso &&
-                            puedeRedescargarEspejo(_pendientes))
+                            puedeRedescargarEspejoSeguro(
+                                pendientes: _pendientes,
+                                errorCarga: _errorCarga))
                         ? () => _accion(() async {
                               if (!await _confirmar(context,
                                   'Re-descargar ${_etiquetaTablaF5(_tabla)}',
