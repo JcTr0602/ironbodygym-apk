@@ -976,8 +976,9 @@ class _CopiaSeguridadScreenState extends State<CopiaSeguridadScreen> {
       if (!mounted) return;
       setState(() => _fase = _FaseCopia.verificando);
       final tamano = await destino.length();
-      await registrarAccionMantenimiento(
-          'f5_exportar_copia', {'pendientes_al_exportar': _pendientes});
+      // 1.50 (A10-22·m): el registro de la operación va
+      // AL FINAL, con su RESULTADO (ver abajo) — registrar
+      // aquí solo movía el registro sin decir cómo acabó.
       // Módulo 6 (1.19): registrar la copia para trazabilidad.
       final entrada = <String, dynamic>{
         'fecha': isoHabana(ahoraHabana()),
@@ -1058,7 +1059,24 @@ class _CopiaSeguridadScreenState extends State<CopiaSeguridadScreen> {
             'La copia se creó, pero su registro no se pudo guardar en este teléfono.',
             significado: SignificadoChip.alerta);
       }
+      // A10-22·m: la acción de mantenimiento se registra
+      // CON su resultado final (compartida, hoja
+      // cancelada o no compartida; y si quedó verificada).
+      await registrarAccionMantenimiento('f5_exportar_copia', {
+        'pendientes_al_exportar': _pendientes,
+        'resultado': '${entrada['compartir_resultado'] ?? 'ok'}',
+        'verificada': entrada['verificada'] == true,
+      });
     } catch (e) {
+      // A10-22·m: el FALLO también se registra como
+      // resultado de la operación (best-effort: registrar
+      // nunca debe tapar el error original).
+      try {
+        await registrarAccionMantenimiento('f5_exportar_copia', {
+          'pendientes_al_exportar': _pendientes,
+          'resultado': 'fallo',
+        });
+      } catch (_) {}
       if (mounted) {
         mostrarSnack(context, 'No se pudo exportar: ${mensajeErrorAmable(e)}', significado: SignificadoChip.error);
       }
@@ -1124,8 +1142,9 @@ class _CopiaSeguridadScreenState extends State<CopiaSeguridadScreen> {
     });
     try {
       final conteos = await _conteosDeCopia(copia);
-      await registrarAccionMantenimiento(
-          'f5_verificar_copia', {'registros': conteos});
+      // A10-22·m: con su resultado.
+      await registrarAccionMantenimiento('f5_verificar_copia',
+          {'registros': conteos, 'resultado': 'ok'});
       if (mounted) {
         setState(() {
           _ultimaVerificacion = conteos;
@@ -1144,6 +1163,12 @@ class _CopiaSeguridadScreenState extends State<CopiaSeguridadScreen> {
             significado: SignificadoChip.alerta);
       }
     } catch (e) {
+      // A10-22·m: la verificación fallida también queda
+      // registrada como resultado de la operación.
+      try {
+        await registrarAccionMantenimiento(
+            'f5_verificar_copia', {'resultado': 'fallo'});
+      } catch (_) {}
       final entrada = _entradaVerificando;
       if (entrada != null) {
         entrada['verificada'] = false;
