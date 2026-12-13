@@ -15405,6 +15405,12 @@ class LocalDb {
   /// reconciliar, o el espejo ya se movió por otra vía).
   /// Nunca lanza: cualquier fallo deja el espejo como está.
   ///
+  /// 1.50 (A2-18·C): quinto desenlace 'error_bd' — un fallo
+  /// de BD/disco a mitad NO es 'omitido': la transacción
+  /// revierte entera, el fallo queda registrado persistente
+  /// en la meta `error_reconciliacion_pagado_hasta` y el
+  /// llamador anota el reintento del próximo ciclo.
+  ///
   /// 1.39 (Argón H-03, pata 2): la clave presente con valor
   /// null NO es 'sin_dato': es el autoritativo «sin
   /// vencimiento» (el cliente Casa sin pagos previos, cuyo
@@ -15414,7 +15420,47 @@ class LocalDb {
   /// depende de que el refresco puntual llegue.
   Future<String> reconciliarPagadoHastaSinEscrituraDeOp(
       Map<String, dynamic> op, Map<String, dynamic> resultado) async {
+    final d = await db;
     try {
+      // 1.50 (A2-18·C): TODO-O-NADA en una transacción —
+      // antes las escrituras (espejo, procedencia, meta del
+      // regalo) iban en awaits separados bajo un try que
+      // desenlazaba TODO en 'omitido': un fallo de BD a
+      // mitad dejaba el espejo pisado sin limpiar la
+      // procedencia (o al revés) y el desenlace mentía
+      // «nada que reconciliar».
+      return await d.transaction(
+          (txn) => _reconciliarPagadoHastaEn(txn, op, resultado));
+    } on DatabaseException catch (e) {
+      // Fallo de BD/disco: NO es el «no aplica» benigno.
+      // Se registra PERSISTENTE (meta durable que Salud
+      // puede mostrar) y se devuelve 'error_bd' para que el
+      // llamador anote el reintento del próximo ciclo; la
+      // transacción ya revirtió: nada quedó a medias.
+      try {
+        await setMeta(
+            'error_reconciliacion_pagado_hasta',
+            jsonEncode({
+              'en': isoHabana(ahoraHabana()),
+              'op_uuid': '${op['op_uuid'] ?? ''}',
+              'detalle': '$e',
+            }));
+      } catch (_) {}
+      debugPrint('LocalDb A2-18·C: reconciliación abortada '
+          'por fallo de BD: $e');
+      return 'error_bd';
+    } catch (_) {
+      return 'omitido';
+    }
+  }
+
+  /// Cuerpo transaccional de
+  /// [reconciliarPagadoHastaSinEscrituraDeOp] (A2-18·C):
+  /// los desenlaces benignos ('omitido', 'sin_dato',
+  /// 'ajeno', 'reconciliado') se devuelven; un fallo de BD
+  /// PROPAGA para que la transacción revierta entera.
+  Future<String> _reconciliarPagadoHastaEn(DatabaseExecutor txn,
+      Map<String, dynamic> op, Map<String, dynamic> resultado) async {
       final p = payloadMapaDeOp(op);
       if (p == null) return 'omitido';
       final cid = int.tryParse('${p['cliente_id']}');
@@ -15433,7 +15479,7 @@ class LocalDb {
         final anio = fecha.length >= 4 ? fecha.substring(0, 4) : '';
         if (anio.isNotEmpty) {
           claveMetaRegalo = 'regalo_cumple_${cid}_$anio';
-          final crudo = await getMeta(claveMetaRegalo);
+          final crudo = await getMeta(claveMetaRegalo, txn: txn);
           if (crudo != null && crudo.isNotEmpty) {
             try {
               final m = jsonDecode(crudo);
@@ -15445,23 +15491,15 @@ class LocalDb {
           }
         }
       }
-      final filas = await mirrorPorIds('clientes', [cid]);
+      final filas = await mirrorPorIds('clientes', [cid], txn: txn);
       if (filas.isEmpty) return 'omitido';
       final procedencia = '${filas.first['ultimo_pago_op_uuid'] ?? ''}';
       if (procedencia.isNotEmpty &&
           miUuid.isNotEmpty &&
           procedencia != miUuid) {
-        final ex = await db;
-        await setMetaEn(ex, 'forzar_redescarga_clientes', '1');
+        await setMetaEn(txn, 'forzar_redescarga_clientes', '1');
         return 'ajeno';
       }
-      // 1.39 (Argón H-03, pata 2): distinguir «el resultado
-      // no dice nada del vencimiento» (clave ausente o vacía
-      // → 'sin_dato', lo resuelve el refresco puntual) de
-      // «el servidor dice autoritativamente que NO hay
-      // vencimiento» (clave presente con null → el destino
-      // de la reconciliación es null y el optimista se
-      // revierte aquí mismo, sin depender de la red).
       if (!resultado.containsKey('pagado_hasta')) return 'sin_dato';
       final valorAutoritativo = resultado['pagado_hasta'];
       final String? autoritativo;
@@ -15478,35 +15516,24 @@ class LocalDb {
           : ('$actualCrudo'.length >= 10
               ? '$actualCrudo'.substring(0, 10)
               : '$actualCrudo');
-      // Guarda de valor/identidad: solo se pisa la pintura de
-      // ESTA op. Si el espejo ya muestra otra cosa (un pull u
-      // otra op posterior ya pintaron), no es asunto de esta.
       final esMiPintura = (optimista != null && actual == optimista) ||
           (procedencia.isNotEmpty && procedencia == miUuid);
       if (!esMiPintura) return 'omitido';
-      final ex = await db;
       if (actual != autoritativo) {
-        final rows = await ex.query('clientes',
+        final rows = await txn.query('clientes',
             where: 'id=?', whereArgs: [cid], limit: 1);
         if (rows.isEmpty) return 'omitido';
-        // Misma red que la reversión: JSON dañado → se omite
-        // (el próximo pull reescribe la fila entera).
         final data = _decodificarDataGuardada(rows.first['data']);
         if (data == null) return 'omitido';
         data['pagado_hasta'] = autoritativo;
-        await ex.update(
+        await txn.update(
             'clientes', {'data': jsonEncode(data), ...columnasClientes(data)},
             where: 'id=?', whereArgs: [cid]);
       }
-      // H5: el sello que nombra a esta op no debe sobrevivir a
-      // un cierre sin escritura — la op no escribió nada y el
-      // sello quedaría nombrando a una op muerta.
-      await limpiarProcedenciaPagoEn(ex, cid, miUuid);
-      // Coherencia de la meta anual del regalo: el «nuevo»
-      // optimista se sustituye por el autoritativo.
+      await limpiarProcedenciaPagoEn(txn, cid, miUuid);
       if (claveMetaRegalo != null && optimista != null) {
         try {
-          final crudo = await getMeta(claveMetaRegalo);
+          final crudo = await getMeta(claveMetaRegalo, txn: txn);
           if (crudo != null && crudo.isNotEmpty) {
             final m = jsonDecode(crudo);
             if (m is Map) {
@@ -15516,16 +15543,13 @@ class LocalDb {
                   : nuevoMeta;
               if (nuevoMeta10 == optimista) {
                 m['nuevo'] = autoritativo;
-                await setMeta(claveMetaRegalo, jsonEncode(m));
+                await setMetaEn(txn, claveMetaRegalo, jsonEncode(m));
               }
             }
           }
         } catch (_) {}
       }
       return 'reconciliado';
-    } catch (_) {
-      return 'omitido';
-    }
   }
 
   /// F1B-07: reversión de la meta del regalo de cumpleaños al

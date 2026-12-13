@@ -9249,6 +9249,10 @@ class SyncEngine {
       // único remedio que queda para no dejar fantasma.
       if (desenlace == 'sin_dato' ||
           desenlace == 'omitido' ||
+          // 1.50 (A2-18·C): un fallo de BD tampoco deja
+          // fantasma: se anota el refresco (reintento del
+          // próximo ciclo), como el omitido.
+          desenlace == 'error_bd' ||
           res['casa_sin_cargo'] == true) {
         try {
           final p = jsonDecode(op['payload'] as String);
