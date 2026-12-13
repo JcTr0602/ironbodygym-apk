@@ -461,13 +461,24 @@ class AvisosActividad {
     if (antes.isEmpty || despues.isEmpty) return tocados;
     try {
       final estado = await _leerEstado(miTid);
+      // A10-28·b (SOL): el cubo NO se siembra con nombre '':
+      // al cerrar, un nombre vacío cae a «Sistema» y el uso
+      // de dinero anticipado quedaba atribuido al sistema
+      // siendo de un entrenador. Se siembra con el nombre
+      // del directorio canónico (el mismo que usa el
+      // cierre); si el directorio no lo conoce, queda ''
+      // y manda el respaldo de siempre.
+      Map<int, String> canon = const {};
+      try {
+        canon = await nombresCanonEntrenadores();
+      } catch (_) {}
       for (final e in despues.entries) {
         final previo = antes[e.key];
         if (previo == null) continue; // entrega nueva: no es uso
         if (e.value.resto >= previo.resto - 0.001) continue;
         if (e.value.tid == miTid) continue;
         final clave = claveAutorDeTid(e.value.tid);
-        final cubo = _cubo(estado, clave, '');
+        final cubo = _cubo(estado, clave, (canon[e.value.tid] ?? '').trim());
         cubo['ant'] = e.value.resto <= 0.001 ? 'completa' : 'parcial';
         tocados.add(clave);
       }
