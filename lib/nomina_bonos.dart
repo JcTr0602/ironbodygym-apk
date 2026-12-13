@@ -406,12 +406,18 @@ class BonosNominaService {
       final ya = await txn.query('meta',
           columns: ['v'], where: 'k = ?', whereArgs: [sello]);
       if (ya.isNotEmpty && '${ya.first['v']}' == '1') return;
+      // 1.50 A9b-17: salvamento fila a fila — una fila que
+      // rompe al encolar no revierte la transacción entera
+      // (se perdían también las buenas); se registra y se
+      // sigue, y el sello se escribe tras el intento.
+      var filasFallidas = 0;
       for (final b in bonosViejos) {
         // #5 (Argón nómina): monto tolerante (un String valía 0 y
         // el bono se descartaba como "sin monto").
         final monto = NominaCalc.montoTolerante(b['monto']) ?? 0;
         if (monto == 0) continue;
-        await _db.queueOp(
+        try {
+          await _db.queueOp(
           opUuid: const Uuid().v4(),
           tipo: kTipoOpRegistrarBonoNomina,
           payload: {
@@ -422,7 +428,7 @@ class BonosNominaService {
             'nota': '${b['nota'] ?? ''}',
             'creado_en': '${b['creado_en'] ?? ''}',
           },
-          txn: txn,
+            txn: txn,
           );
         } catch (e) {
           filasFallidas++;

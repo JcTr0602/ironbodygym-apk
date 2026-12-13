@@ -2,6 +2,19 @@
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+// Import real: el archivo debe COMPILAR, no solo contener
+// las marcas (la primera versión de este test no lo
+// importaba y un error de sintaxis pasó inadvertido).
+import 'package:ironbody_gym/nomina_bonos.dart' as bonos;
+import 'package:ironbody_gym/nomina_foto.dart' as foto;
+
+void _uso() {
+  // Referencias para que el import no sea «no usado».
+  // ignore: unnecessary_statements
+  bonos.BonosNominaService;
+  // ignore: unnecessary_statements
+  foto.leerBonosMesConMigracion;
+}
 
 void main() {
   test('la lectura legada convierte fila a fila y registra descartes', () {
