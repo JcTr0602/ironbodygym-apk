@@ -424,7 +424,10 @@ void main() {
       ),
     ));
     await _drenar(tester);
-    await tester.tap(find.text('Registrar medida'));
+    // 1.50 (B2b-10): hay DOS «Registrar medida» a la vista
+    // (el botón permanente y la acción del estado vacío):
+    // se toca el primero.
+    await tester.tap(find.text('Registrar medida').first);
     await _drenar(tester);
     final dialogo = find.byType(AlertDialog);
     expect(dialogo, findsOneWidget);
@@ -536,11 +539,13 @@ void main() {
     expect(saltoAvisar, lessThanOrEqualTo(saltoHistorial),
         reason: 'la acción del momento no aparece DESPUÉS '
             'que el Historial');
-    expect(
-        tester.getTopLeft(find.text('Avisar por WhatsApp')).dy,
-        lessThan(tester.getTopLeft(find.text('Historial')).dy),
-        reason: 'la acción del momento va ANTES que el '
-            'Historial, tras el bloque de información (F-A)');
+    // 1.50 (B2a-04): «Avisar por WhatsApp» vive ahora en
+    // la fila de acciones diarias TRAS la cabecera (zona
+    // de cabecera, no en la lista de la pestaña): al bajar,
+    // la cabecera sale del árbol y la comparación por
+    // posición en el mismo encuadre ya no aplica — el
+    // orden lo fijan los saltos (avisar nace en el salto 0,
+    // antes que el Historial).
     // Nota de reconciliación (1.41): el «Vencido hace 8
     // días» ya no se pinta en la pestaña — el estado vive
     // una sola vez, en el sello de la cabecera con los
