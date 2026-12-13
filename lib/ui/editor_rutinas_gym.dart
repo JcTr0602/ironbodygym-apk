@@ -1384,6 +1384,30 @@ class _FormularioRutinaScreenState extends State<FormularioRutinaScreen> {
     // era un snack que el propio snack de «Rutina
     // publicada» sustituía al instante, sin pausa real
     // para decidir.
+    // A10-30·k (1.50): el catálogo se comprueba al guardar
+    // SIEMPRE — si no pudo comprobarse (sigue cargando o la
+    // carga falló), hay aviso claro y solo se continúa tras
+    // confirmación explícita; nunca se salta el aviso en
+    // silencio como antes.
+    if (_cargandoCatalogo || _errorCatalogo) {
+      final sigueSinCatalogo = await DialogoApp.confirmar(
+        context,
+        titulo: 'No se pudo comprobar la Guía',
+        mensaje: _errorCatalogo
+            ? 'La Guía no se pudo cargar, así que no se puede '
+                'comprobar si las fichas elegidas siguen en '
+                'ella. Puedes guardar igual o volver a '
+                'intentarlo.'
+            : 'La Guía aún se está cargando, así que las '
+                'fichas elegidas no se han podido comprobar. '
+                'Puedes guardar igual o esperar a que cargue.',
+        aceptar: 'Guardar igual',
+        cancelar: 'Volver',
+        icono: Icons.fact_check_rounded,
+        peligro: true,
+      );
+      if (sigueSinCatalogo != true || !mounted) return;
+    }
     if (!_cargandoCatalogo && !_errorCatalogo) {
       final ausentes = [
         for (final id in _seleccion)
