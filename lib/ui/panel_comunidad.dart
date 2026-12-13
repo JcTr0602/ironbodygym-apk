@@ -194,9 +194,12 @@ class _ComunidadPanelScreenState extends State<ComunidadPanelScreen> {
   /// (perfiles, reportes e historial) sin pasar por la
   /// regla de frescura de los espejos.
   Future<void> _refrescarPanel() async {
-    await _cargar();
-    await _cargarReportes();
-    await _cargarHistorial();
+    // A10-05·l (OPT): las tres cargas son independientes
+    // (initState ya las dispara en paralelo): el refresco
+    // las lanza a la vez en vez de esperarlas en serie
+    // (hasta 36 s ante timeouts encadenados). Cada una
+    // conserva su propio cierre y su propio error.
+    await Future.wait([_cargar(), _cargarReportes(), _cargarHistorial()]);
   }
 
   Future<void> _cargar() async {
