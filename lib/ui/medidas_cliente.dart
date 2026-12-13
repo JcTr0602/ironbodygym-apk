@@ -384,11 +384,25 @@ class _TarjetaMedidasState extends State<TarjetaMedidas> {
           if (_cargando)
             // 1.36 H-B2 (136-558): la carga se anuncia a
             // accesibilidad con su nombre.
+            // 1.50 (B2b-10): también se VE — spinner con su
+            // texto al lado, no un indicador huérfano.
             Padding(
               padding: const EdgeInsets.symmetric(vertical: AppEspacio.sm),
               child: Semantics(
                 label: 'Cargando medidas',
-                child: const CircularProgressIndicator(strokeWidth: 2),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const SizedBox(
+                      width: 20,
+                      height: 20,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    ),
+                    const SizedBox(width: AppEspacio.sm),
+                    Text('Cargando medidas…',
+                        style: AppTexto.secundario),
+                  ],
+                ),
               ),
             )
           else if (_errorCarga && _medidas.isEmpty)
@@ -400,13 +414,20 @@ class _TarjetaMedidasState extends State<TarjetaMedidas> {
               },
             )
           else if (_medidas.isEmpty)
-            // Alcance FIJADO en B7 (bloque4_b7_estados):
-            // esta tarjeta es una SECCIÓN de la ficha, no
-            // una pantalla — su vacío queda como texto de
-            // sección, sin migrar a EstadoVacio. (M4-C4 lo
-            // respeta; ver el informe de la oleada.)
-            const Text('Sin medidas registradas todavía.',
-                style: AppTexto.secundario)
+            // 1.50 (B2b-10): el vacío pasa a EstadoVacio de
+            // SECCIÓN (sinMarco: true — sigue siendo una
+            // tarjeta dentro de la ficha, no una pantalla) y
+            // su acción «Registrar medida» solo existe si
+            // _puedeRegistrar, como el botón de la cabecera.
+            EstadoVacio(
+              icono: Icons.monitor_weight_rounded,
+              titulo: 'Sin medidas registradas todavía',
+              subtitulo: 'La primera medición abre el '
+                  'historial de progreso de este cliente.',
+              sinMarco: true,
+              textoAccion: _puedeRegistrar ? 'Registrar medida' : null,
+              onAccion: _puedeRegistrar ? _registrar : null,
+            )
           else ...[
             // 1.28 (M4-B3): última medición DESTACADA, con
             // la variación de cada métrica contra la
@@ -582,9 +603,11 @@ class _TarjetaMedidasState extends State<TarjetaMedidas> {
 
   Widget _chipMedida(String clave, double valor, double? delta) {
     final unidad = kMetricasMedicion[clave]?.unidad ?? '';
+    // 1.50 (B2b-10): el delta lleva su UNIDAD, como el
+    // valor — «▲ 1,5» sin unidad no dice 1,5 de qué.
     final textoDelta = delta == null || delta == 0
         ? null
-        : '${delta > 0 ? '▲' : '▼'} ${_fmtMedida(delta.abs())}';
+        : '${delta > 0 ? '▲' : '▼'} ${_fmtMedida(delta.abs())} $unidad';
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
