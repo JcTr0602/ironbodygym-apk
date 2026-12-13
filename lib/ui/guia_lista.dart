@@ -50,16 +50,23 @@ List<T> ordenarEsencialesPrimero<T>(
   ];
 }
 
+/// 1.50 (A10-22·k): LA fuente única del flag esencial de
+/// la Guía — el flag PERSISTIDO (true o 1), leído por la
+/// misma función al mostrar y al publicar en lote. Antes
+/// vivía dos veces (local en esencialesTrasPublicar y
+/// copia _esEsencial en la pantalla): dos copias idénticas
+/// hoy, una divergencia mañana.
+bool flagEsencialGuia(Object? v) => v == true || v == 1;
+
 int esencialesTrasPublicar({
   required List<Map<String, dynamic>> publicadas,
   required List<Map<String, dynamic>> candidatosDoc,
 }) {
-  bool esEsencial(Object? v) => v == true || v == 1;
   final porSlug = <String, bool>{
-    for (final p in publicadas) '${p['id']}': esEsencial(p['esencial']),
+    for (final p in publicadas) '${p['id']}': flagEsencialGuia(p['esencial']),
   };
   for (final doc in candidatosDoc) {
-    porSlug['${doc['id']}'] = esEsencial(doc['esencial']);
+    porSlug['${doc['id']}'] = flagEsencialGuia(doc['esencial']);
   }
   return porSlug.values.where((e) => e).length;
 }
@@ -332,7 +339,7 @@ class _GuiaScreenState extends State<GuiaScreen> {
     // regla que el conteo y el filtro (`1` y `true`): una
     // ficha esencial con flag numérico ya no pierde su
     // marca en la fila.
-    final colorPunto = _esEsencial(p['esencial'])
+    final colorPunto = flagEsencialGuia(p['esencial'])
         ? AppColores.naranja
         : AppColores.textoSecundario(context);
     if (!tieneImagen) {
@@ -398,9 +405,10 @@ class _GuiaScreenState extends State<GuiaScreen> {
   // palabra «otros» en el título).
   String? _grupoFiltro;
 
-  /// Bandera del espejo normalizada (true o 1), la misma
-  /// regla que esencialesTrasPublicar.
-  bool _esEsencial(Object? v) => v == true || v == 1;
+  // 1.50 (A10-22·k): la copia local _esEsencial se BORRA —
+  // la fuente ÚNICA del flag esencial es el flag
+  // persistido leído por `flagEsencialGuia` (arriba), la
+  // misma al mostrar y al publicar en lote.
 
   String _grupoDe(Map<String, dynamic> ficha) {
     final eq = '${ficha['equipoId'] ?? ''}';
@@ -592,7 +600,7 @@ class _GuiaScreenState extends State<GuiaScreen> {
               for (final b in candidatos)
                 Text(
                     '• ${_docBorrador(b)['titulo']} '
-                    '${_esEsencial(b['esencial']) ? '(Esencial)' : ''}'),
+                    '${flagEsencialGuia(b['esencial']) ? '(Esencial)' : ''}'),
               if (motivos.isNotEmpty) ...[
                 const SizedBox(height: 12),
                 Text(
@@ -621,7 +629,7 @@ class _GuiaScreenState extends State<GuiaScreen> {
       // ordenarEsencialesPrimero).
       for (final b in ordenarEsencialesPrimero(
           List.of(_borradores),
-          (b) => _esEsencial(_docBorrador(b)['esencial']))) {
+          (b) => flagEsencialGuia(_docBorrador(b)['esencial']))) {
         try {
         // A10-11·k: la misma evaluación del pre-paso
         // (_evaluarParaLote) — cubre GY-04 (en cola no se
@@ -813,9 +821,9 @@ class _GuiaScreenState extends State<GuiaScreen> {
     }
     // (1.36 H-B4 136-950) esenciales con la bandera
     // normalizada (true o 1), como el resto de la pantalla.
-    final esenciales = _publicadas.where((p) => _esEsencial(p['esencial'])).length;
+    final esenciales = _publicadas.where((p) => flagEsencialGuia(p['esencial'])).length;
     final publicadasFiltradas = _publicadas.where((p) {
-      if (_soloEsenciales && !_esEsencial(p['esencial'])) return false;
+      if (_soloEsenciales && !flagEsencialGuia(p['esencial'])) return false;
       if (_grupoFiltro != null && _grupoDe(p) != _grupoFiltro) {
         return false;
       }
@@ -823,7 +831,7 @@ class _GuiaScreenState extends State<GuiaScreen> {
     }).toList();
     final borradoresFiltrados = _borradores.where((b) {
       final doc = _docBorrador(b);
-      if (_soloEsenciales && !_esEsencial(doc['esencial'])) return false;
+      if (_soloEsenciales && !flagEsencialGuia(doc['esencial'])) return false;
       if (_grupoFiltro != null && _grupoDe(doc) != _grupoFiltro) {
         return false;
       }
