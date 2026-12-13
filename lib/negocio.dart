@@ -32,6 +32,11 @@ import 'turnos_resolucion.dart';
 const int kUmbralStockPomosAgua = 10;
 
 final _reTildesNorm = RegExp('[áéíóúüñ]');
+
+/// 1.50 (A3a-02): el regex de «no dígito» compilado UNA
+/// vez — se creaba por fila/campo en búsqueda, carnet y
+/// duplicados (decenas de compilaciones por barrido).
+final _reNoDigito = RegExp(r'[^0-9]');
 const _sinTildeNorm = {
   'á': 'a',
   'é': 'e',
@@ -270,7 +275,7 @@ Future<List<Map<String, dynamic>>> buscarClientes(String q) async {
   // en el respaldo LIKE): con la puerta en 4, un tramo
   // de 3 dígitos nunca llegaba a la vía de teléfono y la
   // decisión 136-16 quedaba cortada a mitad de camino.
-  final digitos = q.replaceAll(RegExp(r'[^0-9]'), '');
+  final digitos = q.replaceAll(_reNoDigito, '');
   final esSoloDigitos = RegExp(r'^\d{3,}$').hasMatch(q.trim());
   final tienePrefijoMovil =
       (digitos.startsWith('5') || digitos.startsWith('6')) &&
@@ -306,7 +311,7 @@ Future<List<Map<String, dynamic>>> buscarClientes(String q) async {
   if (digitos.length >= 6) {
     final porCarnet = (await _activos())
         .where((c) =>
-            '${c['carnet'] ?? ''}'.replaceAll(RegExp(r'[^0-9]'), '') ==
+            '${c['carnet'] ?? ''}'.replaceAll(_reNoDigito, '') ==
                 digitos &&
             !esVistaProtegida(c))
         .toList();
@@ -703,7 +708,7 @@ Future<Map<String, dynamic>?> clientePorId(int id) async {
 /// espejo (la normalización de la casa: solo dígitos, sobre el
 /// valor completo). PURO.
 String carnetDigitosDe(Map<String, dynamic> c) =>
-    '${c['carnet'] ?? ''}'.replaceAll(RegExp(r'[^0-9]'), '');
+    '${c['carnet'] ?? ''}'.replaceAll(_reNoDigito, '');
 
 /// 1.39 (G7-03, nº 45): ¿la fila VIVA releída del espejo sigue
 /// siendo recuperable desde la Papelera? Solo si existe y su
@@ -730,7 +735,7 @@ bool filaVivaSigueEnPapelera(Map<String, dynamic>? viva) {
 /// carnet. La redacción original solo contaba 'activo'.
 bool otroActivoConMismoCarnet(
     List<Map<String, dynamic>> clientes, int id, String? carnet) {
-  final dc = (carnet ?? '').replaceAll(RegExp(r'[^0-9]'), '');
+  final dc = (carnet ?? '').replaceAll(_reNoDigito, '');
   if (dc.isEmpty) return false;
   for (final c in clientes) {
     if ((c['id'] as num?)?.toInt() == id) continue;
@@ -753,7 +758,7 @@ bool otroActivoConMismoCarnet(
 /// significado («solo estado activo») manda en todo el
 /// padrón.
 Future<bool> hayOtroActivoConCarnet(int id, String? carnet) async {
-  if ((carnet ?? '').replaceAll(RegExp(r'[^0-9]'), '').isEmpty) {
+  if ((carnet ?? '').replaceAll(_reNoDigito, '').isEmpty) {
     return false;
   }
   final vigentes = <Map<String, dynamic>>[
@@ -1175,7 +1180,7 @@ bool esVersionMayor(String remota, String actual) {
       .split('-')
       .first
       .split('.')
-      .map((p) => int.tryParse(p.replaceAll(RegExp(r'[^0-9]'), '')) ?? 0)
+      .map((p) => int.tryParse(p.replaceAll(_reNoDigito, '')) ?? 0)
       .toList();
   final r = partes(remota);
   final a = partes(actual);
@@ -4706,7 +4711,7 @@ String textoEstado(String? pagadoHasta) {
 Future<List<Map<String, dynamic>>> listaClientes([String q = '']) async {
   final nq = _norm(q);
   final digitos =
-      q.replaceAll(RegExp(r'[^0-9]'), ''); // para carnet/teléfono
+      q.replaceAll(_reNoDigito, ''); // para carnet/teléfono
   final rows = await _activos();
   List<Map<String, dynamic>> res;
   if (nq.isEmpty && digitos.isEmpty) {
@@ -4725,7 +4730,7 @@ Future<List<Map<String, dynamic>>> listaClientes([String q = '']) async {
       if (esVistaProtegida(c)) return false;
       if (digitos.isNotEmpty) {
         for (final k in ['telefono', 'movil', 'carnet']) {
-          final v = '${c[k] ?? ''}'.replaceAll(RegExp(r'[^0-9]'), '');
+          final v = '${c[k] ?? ''}'.replaceAll(_reNoDigito, '');
           if (v.contains(digitos)) return true;
         }
       }
@@ -4957,7 +4962,7 @@ bool esClienteDePrueba(Map<String, dynamic> c) {
   final id = (c['id'] as num?)?.toInt();
   if (id != null && kIdsClientesPrueba.contains(id)) return true;
   for (final k in const ['telefono', 'movil']) {
-    var d = '${c[k] ?? ''}'.replaceAll(RegExp(r'[^0-9]'), '');
+    var d = '${c[k] ?? ''}'.replaceAll(_reNoDigito, '');
     if (d.length == 10 && d.startsWith('53')) d = d.substring(2);
     if (d.length == 8 &&
         (d.startsWith('500000') || d.startsWith('510000'))) {
@@ -6221,7 +6226,7 @@ Map<String, dynamic> antesEdicionCliente(
 /// que empieza por 9 (nacidos en los 90) cumplía la forma
 /// «internacional» y salía como número wa.me del cliente migrado.
 bool esFormaCarnetCubano(String digitos) {
-  final d = digitos.replaceAll(RegExp(r'[^0-9]'), '');
+  final d = digitos.replaceAll(_reNoDigito, '');
   if (d.length != 11) return false;
   final yy = int.tryParse(d.substring(0, 2));
   final mm = int.tryParse(d.substring(2, 4));
@@ -6237,7 +6242,7 @@ bool esFormaCarnetCubano(String digitos) {
 }
 
 bool esTelefonoInternacional(String v) {
-  final d = v.replaceAll(RegExp(r'[^0-9]'), '');
+  final d = v.replaceAll(_reNoDigito, '');
   if (d.length < 9 || d.length > 15) return false;
   if (d.startsWith('0') || d.startsWith('53')) return false;
   // F1A-12: un carnet cubano nunca es un teléfono internacional.
@@ -6246,7 +6251,7 @@ bool esTelefonoInternacional(String v) {
 }
 
 bool validarTelefono(String v) {
-  final d = v.replaceAll(RegExp(r'[^0-9]'), '');
+  final d = v.replaceAll(_reNoDigito, '');
   if (d.length == 8 && (d.startsWith('5') || d.startsWith('6'))) {
     return true;
   }
@@ -6264,7 +6269,7 @@ bool validarTelefono(String v) {
 /// 1.44 (fase 1): un internacional guardado (código de
 /// país + número) ya ES su forma wa.me: va tal cual.
 String normalizarTelefonoWaMe(String tel) {
-  final t = tel.replaceAll(RegExp(r'[^0-9]'), '');
+  final t = tel.replaceAll(_reNoDigito, '');
   if (t.length == 8 && (t.startsWith('5') || t.startsWith('6'))) {
     return '53$t';
   }
@@ -6317,7 +6322,7 @@ String telefonoEfectivoLocal(Map<String, dynamic> c) {
 /// el servidor ya acepta (8–15 dígitos) y la que wa.me
 /// necesita; recortarlo a 8 destruiría el número.
 String? sanitizarTelefono(String crudo) {
-  var d = crudo.replaceAll(RegExp(r'[^0-9]'), '');
+  var d = crudo.replaceAll(_reNoDigito, '');
   if (d.length == 10 && d.startsWith('53')) d = d.substring(2);
   return validarTelefono(d) ? d : null;
 }
@@ -6345,7 +6350,7 @@ String? sanitizarTelefono(String crudo) {
 /// 2026-10-22). El CI del invitado conserva su puerta
 /// propia ([validarCarnetInvitado11]), que no es esta.
 bool validarCarnet(String v) {
-  return v.replaceAll(RegExp(r'[^0-9]'), '').isNotEmpty;
+  return v.replaceAll(_reNoDigito, '').isNotEmpty;
 }
 
 /// Edad calculada desde el carnet (los 6 primeros dígitos = AAMMDD).
@@ -6366,7 +6371,7 @@ int? edadDeCarnet(String? carnet) {
 
 /// Fecha de nacimiento desde el carnet (6 primeros dígitos = AAMMDD).
 DateTime? fechaNacDeCarnet(String? carnet) {
-  final d = (carnet ?? '').replaceAll(RegExp(r'[^0-9]'), '');
+  final d = (carnet ?? '').replaceAll(_reNoDigito, '');
   if (d.length < 6) return null;
   final hoy = ahoraHabana();
   var anio = int.tryParse(d.substring(0, 2)) ?? 0;
@@ -6392,7 +6397,7 @@ DateTime? fechaNacDeCarnet(String? carnet) {
 /// dígitos no hay fecha que juzgar → no avisa (no se exige ninguna
 /// longitud: ni 11 ni 6 rígidos; el formulario no cambia).
 bool carnetFechaInvalida(String? carnet) {
-  final d = (carnet ?? '').replaceAll(RegExp(r'[^0-9]'), '');
+  final d = (carnet ?? '').replaceAll(_reNoDigito, '');
   if (d.length < 6) return false;
   return fechaNacDeCarnet(carnet) == null;
 }
@@ -6405,9 +6410,9 @@ bool carnetFechaInvalida(String? carnet) {
 /// por eso solo se juzga la igualdad y el patrón exacto de
 /// 8 dígitos, no subcadenas).
 bool carnetPareceTelefono(String? carnet, {String? telefono}) {
-  final d = (carnet ?? '').replaceAll(RegExp(r'[^0-9]'), '');
+  final d = (carnet ?? '').replaceAll(_reNoDigito, '');
   if (d.isEmpty) return false;
-  final t = (telefono ?? '').replaceAll(RegExp(r'[^0-9]'), '');
+  final t = (telefono ?? '').replaceAll(_reNoDigito, '');
   if (t.isNotEmpty && d == t) return true;
   // FIN-29 de Argón (1.20): los móviles cubanos válidos
   // empiezan en 5 o en 6 (validarTelefono acepta ambos).
@@ -6596,19 +6601,19 @@ Future<List<Map<String, dynamic>>> posiblesDuplicados(
         ]
       : await _activos();
   final nn = _norm(nombre);
-  final dc = (carnet ?? '').replaceAll(RegExp(r'[^0-9]'), '');
-  final dt = (telefono ?? '').replaceAll(RegExp(r'[^0-9]'), '');
+  final dc = (carnet ?? '').replaceAll(_reNoDigito, '');
+  final dt = (telefono ?? '').replaceAll(_reNoDigito, '');
   final res = <Map<String, dynamic>>[];
   for (final c in rows) {
     final cn = (c['nombre_norm'] as String?) ?? _norm('${c['nombre']}');
     var motivo = '';
     final rc =
-        '${c['carnet'] ?? ''}'.replaceAll(RegExp(r'[^0-9]'), '');
+        '${c['carnet'] ?? ''}'.replaceAll(_reNoDigito, '');
     if (dc.isNotEmpty && rc == dc) {
       motivo = 'mismo carnet';
     } else if (dt.isNotEmpty &&
-        ('${c['telefono'] ?? ''}'.replaceAll(RegExp(r'[^0-9]'), '') == dt ||
-            '${c['movil'] ?? ''}'.replaceAll(RegExp(r'[^0-9]'), '') == dt)) {
+        ('${c['telefono'] ?? ''}'.replaceAll(_reNoDigito, '') == dt ||
+            '${c['movil'] ?? ''}'.replaceAll(_reNoDigito, '') == dt)) {
       motivo = 'mismo teléfono';
     } else if (dc.length >= 6 &&
         rc.length >= 6 &&
@@ -6702,10 +6707,10 @@ String? motivoBloqueoEdicion(Map<String, dynamic> fila, int clienteId,
   // anulaba la comparación.
   if (telDigitos.isNotEmpty &&
       (('${fila['telefono'] ?? ''}')
-                  .replaceAll(RegExp(r'[^0-9]'), '') ==
+                  .replaceAll(_reNoDigito, '') ==
               telDigitos ||
           ('${fila['movil'] ?? ''}')
-                  .replaceAll(RegExp(r'[^0-9]'), '') ==
+                  .replaceAll(_reNoDigito, '') ==
               telDigitos)) {
     return 'teléfono';
   }
@@ -6720,7 +6725,7 @@ String? motivoBloqueoEdicion(Map<String, dynamic> fila, int clienteId,
   // formato (ver carnetBloqueaInscripcion).
   if (carnetDigitos.isNotEmpty &&
       ('${fila['carnet'] ?? ''}')
-              .replaceAll(RegExp(r'[^0-9]'), '') ==
+              .replaceAll(_reNoDigito, '') ==
           carnetDigitos) {
     return 'carnet';
   }
