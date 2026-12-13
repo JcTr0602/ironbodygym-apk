@@ -423,12 +423,24 @@ class _PestanaProgresoState extends State<PestanaProgreso> {
           if (_avisoSinConexion || _avisoFalloRefresco)
             () => Padding(
               padding: const EdgeInsets.only(bottom: AppEspacio.md),
-              child: Text(
-                _avisoSinConexion
+              // 1.50 (B2b-13): el aviso sin conexión es un
+              // AvisoEstado de la casa — con su icono y su
+              // «Reintentar» → _cargar — no un Text suelto
+              // en secundario sin salida.
+              child: AvisoEstado(
+                tipo: TipoAviso.aviso,
+                icono: Icons.cloud_off_rounded,
+                texto: _avisoSinConexion
                     ? 'Sin conexión: datos guardados en este teléfono'
                     : 'No se pudo actualizar: datos guardados en '
                         'este teléfono',
-                style: AppTexto.secundario,
+                acciones: [
+                  TextButton.icon(
+                    onPressed: _cargar,
+                    icon: const Icon(Icons.refresh_rounded, size: 18),
+                    label: const Text('Reintentar'),
+                  ),
+                ],
               ),
             ),
           // F2G-26: «Registrar medición» va ARRIBA, antes del
