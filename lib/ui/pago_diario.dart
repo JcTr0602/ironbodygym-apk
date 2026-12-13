@@ -315,9 +315,18 @@ class _PagoDiarioScreenState extends State<PagoDiarioScreen> {
       if (ok != true) return null;
     }
     final uuid = const Uuid().v4();
+    // 1.50 B3-20: la op nace RETENIDA 15 s (la misma
+    // retención del cobro de mensualidad, no una copia
+    // literal de su mecanismo: queueOp con retenerHastaIso
+    // + el empuje programado al vencer) — el push inmediato
+    // de _trasGuardar ganaba la carrera al «Deshacer» del
+    // snack (4 s) si la red respondía rápido, y el pago
+    // diario salía antes de poder deshacerlo.
     await LocalDb.instance.queueOp(
       opUuid: uuid,
       tipo: 'pago_diario',
+      retenerHastaIso:
+          isoHabana(ahoraHabana().add(const Duration(seconds: 15))),
       payload: {
         // v1.4.0 (Argón §8): fecha de negocio en hora de La Habana,
         // nunca DateTime.now() crudo en payloads.
@@ -337,6 +346,10 @@ class _PagoDiarioScreenState extends State<PagoDiarioScreen> {
         if (nota != null && nota.isNotEmpty) 'nota': nota,
       },
     );
+    // Al vencer la retención, el empuje programado la
+    // recoge aunque nadie vuelva a tocar la pantalla.
+    SyncEngine.instance.arrancarSegundoPlanoSiToca();
+    unawaited(SyncEngine.instance.programarEmpujeAlVencerRetencion());
     return uuid;
   }
 
