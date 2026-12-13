@@ -489,6 +489,21 @@ class _SuplementosScreenState extends State<SuplementosScreen> {
   /// (no eliminados). Precio <= 0 → "Consultar precio", jamás $0.00.
   /// Orden determinista: categoría, luego nombre.
   Future<void> _compartirCatalogo() async {
+    // 1.50 A8c-31: red de error — un fallo al leer el espejo
+    // o al compartir ya no muere en silencio.
+    try {
+      await _compartirCatalogoInterno();
+    } catch (e) {
+      AppLog.error('suplementos', 'compartir_catalogo_fallo',
+          d: '$e');
+      if (mounted) {
+        mostrarSnack(context, 'No se pudo compartir el catálogo',
+            significado: SignificadoChip.error);
+      }
+    }
+  }
+
+  Future<void> _compartirCatalogoInterno() async {
     final items = await LocalDb.instance.allMirror('suplementos');
     final visibles = items.where((s) {
       final stock = (s['stock'] as num?)?.toInt() ?? 0;
@@ -1182,7 +1197,8 @@ class _SuplementosScreenState extends State<SuplementosScreen> {
   /// la misma cadena de rutas; ahora ambos llaman aquí.
   Future<void> _ejecutarDestinoSuplementos(String v) async {
     if (v == 'compartir') {
-      _compartirCatalogo();
+      // 1.50 A8c-31: esperado — el fallo no queda flotando.
+      await _compartirCatalogo();
     } else if (v == 'fiados') {
       await Navigator.push(
         context,
