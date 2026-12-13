@@ -5626,34 +5626,45 @@ class _InvitadoDetalleScreenState extends State<InvitadoDetalleScreen> {
   /// trae); si la resolución falla, la bandeja abre igual,
   /// sin destacado. Al volver, la ficha se recarga (la
   /// decisión pudo cambiar el Plus y el historial).
+  // 1.50 (A9c-31): marca de vuelo de la apertura de la
+  // bandeja — sin ella, un doble toque durante la RPC
+  // apilaba DOS bandejas de decisión de pagos Plus.
+  bool _abriendoReporte = false;
+
   Future<void> _abrirReportePendiente(EventoLineaInvitado e) async {
-    String? id;
+    if (_abriendoReporte) return;
+    _abriendoReporte = true;
     try {
-      final pendientes = await PlusReportesService().pendientes();
-      id = idReportePendienteDestacado(
-        invitadoId: widget.invitadoId,
-        pendientes: pendientes,
-        montoCup: e.montoCup,
-        fecha: e.fecha,
-      );
-    } catch (e) {
-      // P-GES-48: fallo con registro (la bandeja abre igual,
-      // sin destacado: degradado limpio, pero no mudo).
-      AppLog.error('invitados', 'destacado_reporte_fallo', d: '$e');
-      id = null;
+      String? id;
+      try {
+        final pendientes = await PlusReportesService().pendientes();
+        id = idReportePendienteDestacado(
+          invitadoId: widget.invitadoId,
+          pendientes: pendientes,
+          montoCup: e.montoCup,
+          fecha: e.fecha,
+        );
+      } catch (e) {
+        // P-GES-48: fallo con registro (la bandeja abre igual,
+        // sin destacado: degradado limpio, pero no mudo).
+        AppLog.error('invitados', 'destacado_reporte_fallo', d: '$e');
+        id = null;
+      }
+      if (!mounted) return;
+      // F2D-14 (075-19): si el reporte no se pudo destacar,
+      // se AVISA — antes la bandeja abría genérica en
+      // silencio y el toque prometía un destino destacado.
+      if (id == null) {
+        _snack('No se pudo destacar ese reporte en la bandeja: '
+            'búscalo en la lista.');
+      }
+      await Navigator.of(context).push(RutaIron(
+        builder: (_) => ReportesPlusScreen(reporteDestacadoId: id),
+      ));
+      if (mounted) await _cargar();
+    } finally {
+      _abriendoReporte = false;
     }
-    if (!mounted) return;
-    // F2D-14 (075-19): si el reporte no se pudo destacar,
-    // se AVISA — antes la bandeja abría genérica en
-    // silencio y el toque prometía un destino destacado.
-    if (id == null) {
-      _snack('No se pudo destacar ese reporte en la bandeja: '
-          'búscalo en la lista.');
-    }
-    await Navigator.of(context).push(RutaIron(
-      builder: (_) => ReportesPlusScreen(reporteDestacadoId: id),
-    ));
-    if (mounted) await _cargar();
   }
 
   /// G142 · D19·EF5·HD10: UNA línea de tiempo con los
