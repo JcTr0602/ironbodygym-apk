@@ -109,6 +109,11 @@ class _DetalleEntrenadorScreenState extends State<DetalleEntrenadorScreen> {
   // visible de «Cobros» (pagos + diarios, cada uno con su importe).
   double _totalPagos = 0;
   double _totalDiariosMonto = 0;
+  // 1.50 A9b-22: bolsa agregada ambiguo/legacy — filas
+  // sin ID con un nombre compartido por dos entrenadores:
+  // no se atribuyen a nadie en lo personal y se avisan.
+  int _ambiguosN = 0;
+  double _ambiguosMonto = 0;
   double _promedioDia = 0;
   String _mejorDia = '';
   double _mejorDiaMonto = 0;
@@ -199,6 +204,8 @@ class _DetalleEntrenadorScreenState extends State<DetalleEntrenadorScreen> {
     _totalAnterior = 0;
     _totalPagos = 0;
     _totalDiariosMonto = 0;
+    _ambiguosN = 0;
+    _ambiguosMonto = 0;
     _promedioDia = 0;
     _mejorDia = '';
     _mejorDiaMonto = 0;
@@ -284,6 +291,10 @@ class _DetalleEntrenadorScreenState extends State<DetalleEntrenadorScreen> {
         if (esClienteDePrueba(c)) (c['id'] as num?)?.toInt() ?? -1,
     }..remove(-1);
     final cubiertosDetalle = await fCubiertos;
+    // 1.50 A9b-22: nombres compartidos del canon (para
+    // no atribuir por nombre lo que es de dos).
+    final ambiguosDetalle = nombresAmbiguosEntrenadores(
+        await nombresCanonEntrenadores());
     final cobradorEsDueno =
         miTid != null && AuthService.esDelDueno(miTid);
     final nombrePorId = <int, String>{};
@@ -319,8 +330,21 @@ class _DetalleEntrenadorScreenState extends State<DetalleEntrenadorScreen> {
       final monto = (p['monto'] as num?)?.toDouble() ?? 0;
       // T86: por ID cuando la fila lo trae (el nombre
       // queda para las filas viejas sin telegram_user_id).
-      final mio = filaEsDelEntrenador(p,
-          telegramId: miTid, nombre: widget.nombre);
+      // 1.50 A9b-22: clasificación con ambigüedad — la
+      // fila sin ID de un nombre compartido va a la bolsa
+      // agregada, no a las cifras personales de nadie.
+      final atribPago = clasificarFilaEntrenador(p,
+          telegramId: miTid,
+          nombre: widget.nombre,
+          nombresAmbiguos: ambiguosDetalle);
+      if (atribPago == AtribucionFilaEntrenador.ambigua) {
+        if (enRango(fecha) || enAnterior(fecha)) {
+          _ambiguosN++;
+          _ambiguosMonto += monto;
+        }
+        continue;
+      }
+      final mio = atribPago == AtribucionFilaEntrenador.propia;
       if (enAnterior(fecha) && mio) _totalAnterior += monto;
       if (!mio || !enRango(fecha)) continue;
       _total += monto;
@@ -362,11 +386,21 @@ class _DetalleEntrenadorScreenState extends State<DetalleEntrenadorScreen> {
       // telegram_id); por nombre, un tocayo mezclaba
       // sus diarios en este total. El nombre queda de
       // respaldo para filas sin ID, vía la misma pura.
-      final mio = filaEsDelEntrenador(
+      // 1.50 A9b-22: misma clasificación en diarios.
+      final atribDiario = clasificarFilaEntrenador(
         {...d, 'telegram_user_id': d['registrado_por']},
         telegramId: miTid,
         nombre: widget.nombre,
+        nombresAmbiguos: ambiguosDetalle,
       );
+      if (atribDiario == AtribucionFilaEntrenador.ambigua) {
+        if (enRango(fecha) || enAnterior(fecha)) {
+          _ambiguosN++;
+          _ambiguosMonto += total;
+        }
+        continue;
+      }
+      final mio = atribDiario == AtribucionFilaEntrenador.propia;
       if (!mio) continue;
       if (enAnterior(fecha)) _totalAnterior += total;
       if (!enRango(fecha)) continue;
@@ -414,11 +448,15 @@ class _DetalleEntrenadorScreenState extends State<DetalleEntrenadorScreen> {
       // (1.36 H-B4 136-870) atribución por telegram id
       // cuando registrado_por lo trae (normalizado), con
       // el nombre como respaldo — la misma pura de pagos.
-      if (!filaEsDelEntrenador(
-        {...c, 'telegram_user_id': c['registrado_por']},
-        telegramId: miTid,
-        nombre: widget.nombre,
-      )) {
+      // 1.50 A9b-22: la inscripción ambigua tampoco se
+      // atribuye en lo personal.
+      if (clasificarFilaEntrenador(
+            {...c, 'telegram_user_id': c['registrado_por']},
+            telegramId: miTid,
+            nombre: widget.nombre,
+            nombresAmbiguos: ambiguosDetalle,
+          ) !=
+          AtribucionFilaEntrenador.propia) {
         continue;
       }
       final id = (c['id'] as num?)?.toInt() ?? 0;
@@ -586,6 +624,23 @@ segments: const [
                           ],
                         ),
                         const SizedBox(height: 12),
+                        // 1.50 A9b-22: aviso de la bolsa
+                        // ambiguo/legacy (las estadísticas
+                        // personales legadas bajan: esas
+                        // filas ya no se atribuyen a nadie).
+                        if (_ambiguosN > 0) ...[
+                          Text(
+                            '$_ambiguosN cobros antiguos sin '
+                            'identificador llevan un nombre '
+                            'compartido por dos entrenadores: '
+                            'no se atribuyen a nadie y quedan '
+                            'fuera de estas cifras '
+                            '(${fmtMonto(_ambiguosMonto)} CUP).',
+                            style: AppTexto.metadato.copyWith(
+                                color: AppColores.alertaTexto(context)),
+                          ),
+                          const SizedBox(height: 12),
+                        ],
                         // Estado de entrega (idea 3)
                         // DES-NE-10: sin cobros en el período la
                         // sección no se pinta (sus dos filas en

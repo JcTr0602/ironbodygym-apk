@@ -35,6 +35,53 @@ String claveIdentidadEntrenador(
   return 'nom:${nombreEntrenadorDeFila(fila).trim().toLowerCase()}';
 }
 
+/// 1.50 A9b-22 (PURO): los nombres visibles compartidos
+/// por DOS o más entrenadores del canon — atribuir una
+/// fila sin ID por uno de esos nombres es adivinar.
+Set<String> nombresAmbiguosEntrenadores(
+    Map<int, String> canonPorTid) {
+  final vistos = <String>{};
+  final ambiguos = <String>{};
+  for (final nombre in canonPorTid.values) {
+    final clave = nombre.trim().toLowerCase();
+    if (clave.isEmpty) continue;
+    if (!vistos.add(clave)) ambiguos.add(clave);
+  }
+  return ambiguos;
+}
+
+/// 1.50 A9b-22: atribución de una fila a un entrenador.
+enum AtribucionFilaEntrenador { propia, ajena, ambigua }
+
+/// 1.50 A9b-22 (PURO): clasifica la fila — por ID manda
+/// el ID; sin ID, el nombre solo atribuye si NO es
+/// ambiguo (compartido): la ambigua no es de nadie en lo
+/// personal y va a la bolsa agregada ambiguo/legacy.
+AtribucionFilaEntrenador clasificarFilaEntrenador(
+  Map<String, dynamic> fila, {
+  required int? telegramId,
+  required String nombre,
+  required Set<String> nombresAmbiguos,
+}) {
+  if (telegramId != null) {
+    final t =
+        LocalDb.normalizarTelegramId(fila['telegram_user_id']);
+    if (t != null) {
+      return t == telegramId
+          ? AtribucionFilaEntrenador.propia
+          : AtribucionFilaEntrenador.ajena;
+    }
+  }
+  final clave =
+      nombreEntrenadorDeFila(fila).trim().toLowerCase();
+  if (clave != nombre.trim().toLowerCase()) {
+    return AtribucionFilaEntrenador.ajena;
+  }
+  return nombresAmbiguos.contains(clave)
+      ? AtribucionFilaEntrenador.ambigua
+      : AtribucionFilaEntrenador.propia;
+}
+
 /// ¿La fila es de ESTE entrenador? Por ID cuando la
 /// fila trae telegram_user_id y conocemos el suyo; por
 /// nombre en caso contrario (filas viejas sin ID).
@@ -169,18 +216,12 @@ Future<Map<String, int>> tidPorNombreEntrenador() async {
   // telegram_user_id se acreditaban al superviviente).
   // Sin entrada, claveIdentidadEntrenador cae a la clave
   // 'nom:' y la fila no se atribuye a ningún tid.
-  final vistos = <String, int>{};
-  final ambiguos = <String>{};
-  for (final e in canon.entries) {
-    final clave = e.value.trim().toLowerCase();
-    if (vistos.containsKey(clave)) {
-      ambiguos.add(clave);
-    } else {
-      vistos[clave] = e.key;
-    }
-  }
-  vistos.removeWhere((k, _) => ambiguos.contains(k));
-  return vistos;
+  final ambiguos = nombresAmbiguosEntrenadores(canon);
+  return {
+    for (final e in canon.entries)
+      if (!ambiguos.contains(e.value.trim().toLowerCase()))
+        e.value.trim().toLowerCase(): e.key,
+  };
 }
 
 /// El telegram_id de un entrenador por su nombre
