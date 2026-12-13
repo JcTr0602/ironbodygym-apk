@@ -42,7 +42,11 @@ void main() {
           ],
           alAbrirWhatsApp: (a) async =>
               abiertos.add('${a['nombre']}'),
-          alYaAvise: (a) async => registrados.add('${a['nombre']}'),
+          // A10-28·i: alYaAvise ahora devuelve si persistió.
+          alYaAvise: (a) async {
+            registrados.add('${a['nombre']}');
+            return true;
+          },
           alCobrar: (_) => cobros++,
         ),
       ),

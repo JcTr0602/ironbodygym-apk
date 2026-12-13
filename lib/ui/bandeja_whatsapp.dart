@@ -899,10 +899,13 @@ class _BandejaWhatsappScreenState extends State<BandejaWhatsappScreen>
   /// Titular de decisión nº 14 (que el check «Atendido» sea
   /// instantáneo sin confirmación al volver): SIN DECIDIR —
   /// se conserva el comportamiento vigente; no se toca aquí.
-  Future<void> _setAtendido(Map<String, dynamic> a, bool valor) async {
+  /// A10-28·i (SOL): devuelve si la marca PERSISTIÓ —
+  /// antes el fallo de BD se tragaba (void) y la pasada
+  /// guiada contaba el aviso como hecho.
+  Future<bool> _setAtendido(Map<String, dynamic> a, bool valor) async {
     final cid = (a['cliente_id'] as num?)?.toInt() ?? 0;
     final tipo = '${a['tipo']}';
-    if (cid <= 0) return;
+    if (cid <= 0) return false;
     // 1.44 (GES-08): pintado OPTIMISTA del check al toque —
     // antes el check esperaba a que la BD respondiera y el
     // toque parecía muerto. Si la escritura falla, el
@@ -935,7 +938,7 @@ class _BandejaWhatsappScreenState extends State<BandejaWhatsappScreen>
         mostrarSnack(context, 'No se pudo guardar la marca de atendido.',
             significado: SignificadoChip.error);
       }
-      return;
+      return false;
     }
     // 1.25 T42: espejo inverso de la marca compartida — un
     // «cumple» atendido aquí marca Felicitado en la pantalla
@@ -952,6 +955,7 @@ class _BandejaWhatsappScreenState extends State<BandejaWhatsappScreen>
       } catch (_) {}
     }
     // (El pintado del check ya se hizo al entrar — GES-08.)
+    return true;
   }
 
   /// v1.3.8 (1B): agregar el teléfono sin salir de la
@@ -1845,8 +1849,10 @@ class PasadaGuiadaScreen extends StatefulWidget {
   /// nada: el registro es «Ya avisé»).
   final Future<void> Function(Map<String, dynamic>) alAbrirWhatsApp;
 
-  /// Registra el aviso como avisado/atendido.
-  final Future<void> Function(Map<String, dynamic>) alYaAvise;
+  /// Registra el aviso como avisado/atendido. Devuelve
+  /// si el registro PERSISTIÓ (A10-28·i): la pasada solo
+  /// cuenta y avanza cuando es verdad.
+  final Future<bool> Function(Map<String, dynamic>) alYaAvise;
 
   /// Acción discreta de cobro: abre el cobro completo del
   /// cliente (su ficha). Null = la acción no se pinta.
@@ -1875,21 +1881,31 @@ class _PasadaGuiadaScreenState extends State<PasadaGuiadaScreen> {
   Future<void> _yaAvise() async {
     if (_registrando || _terminada) return;
     setState(() => _registrando = true);
+    // A10-28·i (SOL): contar y avanzar SOLO si el registro
+    // persistió — antes el finally avanzaba siempre y un
+    // fallo de BD dejaba el aviso «avisado» sin estarlo.
+    var persistio = false;
     try {
-      await widget.alYaAvise(_actual);
+      persistio = await widget.alYaAvise(_actual);
+    } catch (_) {
+      persistio = false;
     } finally {
       if (mounted) {
         setState(() {
           _registrando = false;
-          _avisados++;
-          _indice++;
+          if (persistio) {
+            _avisados++;
+            _indice++;
+          }
         });
       }
     }
   }
 
   void _saltar() {
-    if (_terminada) return;
+    // A10-28·i (SOL): mientras un registro está en vuelo
+    // no se salta (el botón también se deshabilita).
+    if (_registrando || _terminada) return;
     setState(() => _indice++);
   }
 
@@ -2043,7 +2059,7 @@ class _PasadaGuiadaScreenState extends State<PasadaGuiadaScreen> {
               else
                 const SizedBox.shrink(),
               TextButton(
-                onPressed: _saltar,
+                onPressed: _registrando ? null : _saltar,
                 child: const Text('Saltar este aviso'),
               ),
             ],
