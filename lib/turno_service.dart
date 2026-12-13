@@ -920,16 +920,19 @@ class TurnoService {
             // correctiva conste 'aplicada'. Antes se conservaba
             // 'cerrado_sincronizado' y el turno podía figurar
             // sincronizado sin estarlo si la correctiva fallaba.
+            // 1.50 (A9a-22, ADJ-150-11 acotada): el estado sale
+            // de la fila RELEÍDA (fresca), no de la inicial (t).
             final estadoTras =
-                '${t['estado']}' == 'cerrado_sincronizado'
+                '${fresca['estado']}' == 'cerrado_sincronizado'
                     ? 'cerrado_local'
-                    : '${t['estado']}';
+                    : '${fresca['estado']}';
             // 1.28 (M3-A1): marca guardada — solo si la fila del
             // canónico sigue en el estado que se leyó al
             // empezar el paso (la promoción pudo moverla en
             // medio).
             await _db.marcarEstadoTurnoSi(canonico, estadoTras,
-                desde: {'${t['estado']}'}, cierreOpUuid: nuevoUuid);
+                desde: {'${fresca['estado']}'},
+                cierreOpUuid: nuevoUuid);
           } catch (_) {}
         }
         try {
