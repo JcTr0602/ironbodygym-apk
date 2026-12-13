@@ -219,7 +219,22 @@ class _HorarioTurnosScreenState extends State<HorarioTurnosScreen> {
     }
   }
 
+  // 1.50 (A9d-28): guarda SÍNCRONA de reentrada del
+  // guardado (la de _guardando es de pintado y llega con
+  // el setState): un segundo toque no duplica la op.
+  bool _guardandoSync = false;
+
   Future<void> _guardar() async {
+    if (_guardandoSync) return;
+    _guardandoSync = true;
+    try {
+      await _guardarInterno();
+    } finally {
+      _guardandoSync = false;
+    }
+  }
+
+  Future<void> _guardarInterno() async {
     // 1.36 H-B3 (136-780): con la lectura del patrón
     // fallida, guardar pisaría el patrón real con el de
     // por defecto — bloqueado hasta recargar bien.
@@ -331,10 +346,13 @@ class _HorarioTurnosScreenState extends State<HorarioTurnosScreen> {
     }
     // F3-11: salir con cambios sin guardar pide confirmación
     // (antes se perdían en silencio).
+    // 1.50 (A9d-28): con un guardado EN CURSO no se sale:
+    // canPop lo frena y el diálogo de «sin guardar» ni se
+    // ofrece (la foto ya viaja al servidor).
     return PopScope(
-      canPop: !_hayCambios,
+      canPop: !_guardando && !_hayCambios,
       onPopInvokedWithResult: (didPop, _) async {
-        if (didPop) return;
+        if (didPop || _guardando) return;
         final salir = await DialogoApp.confirmar(
           context,
           titulo: 'Cambios sin guardar',

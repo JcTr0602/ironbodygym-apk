@@ -575,7 +575,22 @@ class _HorarioGymState extends State<HorarioGym> {
     });
   }
 
+  // 1.50 (A9d-28): guarda SÍNCRONA de reentrada del
+  // guardado (la de _guardando es de pintado y llega con
+  // el setState): un segundo toque no duplica la RPC.
+  bool _guardandoSync = false;
+
   Future<void> _guardar() async {
+    if (_guardandoSync) return;
+    _guardandoSync = true;
+    try {
+      await _guardarInterno();
+    } finally {
+      _guardandoSync = false;
+    }
+  }
+
+  Future<void> _guardarInterno() async {
     if (!AuthService().isOwner) return;
     // 1.39 G8-07 (consolidado nº48): con la lista vacía o
     // incompleta (carga fallida sin caché) NO se envía nada:
@@ -839,10 +854,13 @@ class _HorarioGymState extends State<HorarioGym> {
     // 1.25 T89: salir con cambios sin guardar pide
     // confirmación (mismo patrón que el editor del
     // patrón semanal, F3-11).
+    // 1.50 (A9d-28): con un guardado EN CURSO no se sale:
+    // canPop lo frena y el diálogo de «sin guardar» ni se
+    // ofrece (la foto ya viaja al servidor).
     return PopScope(
-      canPop: !_hayCambios,
+      canPop: !_guardando && !_hayCambios,
       onPopInvokedWithResult: (didPop, _) async {
-        if (didPop) return;
+        if (didPop || _guardando) return;
         final salir = await DialogoApp.confirmar(
           context,
           titulo: 'Cambios sin guardar',
