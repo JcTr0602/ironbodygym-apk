@@ -4262,6 +4262,21 @@ class _InvitadoDetalleScreenState extends State<InvitadoDetalleScreen> {
             'Este invitado está caducado: extiende su vida antes de convertirlo.');
         return;
       }
+      // 1.50 (A9c-23): re-leer el store EN EL PUNTO DE USO,
+      // como ya hace la lista: si vive una conversión
+      // preparada/encolada, no se prepara otra encima (se
+      // pisaba la viva y su UUID durable).
+      final previa =
+          await ConversionInvitadoStore().leer(widget.invitadoId);
+      if (!mounted) return;
+      if (previa != null &&
+          (previa.estado == EstadoConversion.preparada ||
+              previa.estado == EstadoConversion.opEncolada)) {
+        setState(() => _local = previa);
+        _snack('Ya hay una conversión preparada en este '
+            'teléfono: reanúdala desde la ficha.');
+        return;
+      }
       final ok = await DialogoApp.confirmar(
         context,
         titulo: 'Convertir sin conexión',
