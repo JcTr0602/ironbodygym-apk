@@ -972,7 +972,12 @@ class _ReservasScreenState extends State<ReservasScreen> {
       'cobrar_reserva': {'reservada'},
     };
     final requeridos = estadosRequeridos[tipo];
-    if (requeridos != null) {
+    // 1.50 A8e-20: las lecturas de revalidación van DENTRO
+    // de un try — un fallo de BD ahí moría en silencio sin
+    // encolar nada ni avisar (riesgo de dinero: confirmar o
+    // cobrar sin rastro).
+    try {
+      if (requeridos != null) {
       // 1.49 (A8e-07): la revalidación lee SOLO la fila y
       // las ops de reserva — antes cargaba el espejo
       // entero de reservas y TODAS las ops pendientes por
@@ -1030,6 +1035,14 @@ class _ReservasScreenState extends State<ReservasScreen> {
         }
         return;
       }
+      }
+    } catch (e) {
+      AppLog.error('reservas', 'revalidar_fallo', d: '$e');
+      if (mounted) {
+        mostrarSnack(context, 'No se pudo comprobar la reserva. '
+                'No se guardó nada; inténtalo de nuevo.', significado: SignificadoChip.error);
+      }
+      return;
     }
     // Lote 3 (panel Luna P2): revalidar el bloqueo DESPUÉS de los
     // awaits. Dos llamados simultáneos pasaban juntos el chequeo
@@ -1220,7 +1233,19 @@ class _ReservasScreenState extends State<ReservasScreen> {
     // Lote 2 Argón: respetar los métodos aceptados del gimnasio
     // (antes ofrecía efectivo/transferencia fijos aunque el ajuste
     // H1 dijera otra cosa; mismo helper que pagoDialogo).
-    final aj = await LocalDb.instance.getAjustes();
+    // 1.50 A8e-20: la lectura de ajustes del cobro también
+    // va protegida — su fallo era un toque mudo.
+    Map<String, dynamic> aj;
+    try {
+      aj = await LocalDb.instance.getAjustes();
+    } catch (e) {
+      AppLog.error('reservas', 'cobrar_ajustes_fallo', d: '$e');
+      if (mounted) {
+        mostrarSnack(context, 'No se pudieron leer los ajustes. '
+                'No se cobró nada; inténtalo de nuevo.', significado: SignificadoChip.error);
+      }
+      return;
+    }
     if (!mounted) return;
     final metodos = metodosAceptadosEfectivos(aj['metodos_aceptados']);
     // 1.36 H-B1 (136-322): sin NINGÚN método aceptado no
