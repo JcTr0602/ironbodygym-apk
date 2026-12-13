@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../app_log.dart';
 import '../estadisticas_servicios.dart';
 import '../localdb.dart';
 import '../negocio.dart' show fmtMonto, fmtFecha;
@@ -281,8 +282,20 @@ Future<bool> revertirVentaServicioUI(
     final pomo = pomos
         .where((l) => (l['id'] as num?)?.toInt() == pomoId)
         .toList();
-    if (pomo.isNotEmpty &&
-        (pomo.first['activo'] as num?)?.toInt() != 1) {
+    // 1.50 A8b-24: fila AUSENTE en el espejo — el reverso
+    // se bloquea hasta sincronizar y reintentar (antes la
+    // ausencia se leía como «sin guardarraíl» y el reverso
+    // se encolaba igual, a ciegas).
+    if (pomo.isEmpty) {
+      AppLog.error('servicios', 'reverso_sin_pomo_espejo',
+          d: 'pomo_id=$pomoId venta=${v['id']}');
+      aviso(
+          'El pomo de esta venta aún no bajó a este teléfono: '
+          'sincroniza y vuelve a intentarlo.',
+          error: true);
+      return false;
+    }
+    if ((pomo.first['activo'] as num?)?.toInt() != 1) {
       aviso('El pomo de esta venta ya fue desactivado por el dueño',
           error: true);
       return false;
@@ -294,8 +307,18 @@ Future<bool> revertirVentaServicioUI(
       final lote = lotes
           .where((l) => (l['id'] as num?)?.toInt() == loteId)
           .toList();
-      if (lote.isNotEmpty &&
-          '${lote.first['estado'] ?? ''}' != 'activo') {
+      // 1.50 A8b-24: fila ausente en el espejo — bloquear
+      // el reverso hasta sincronizar, como con el pomo.
+      if (lote.isEmpty) {
+        AppLog.error('servicios', 'reverso_sin_lote_espejo',
+            d: 'lote_id=$loteId venta=${v['id']}');
+        aviso(
+            'El lote de esta venta aún no bajó a este '
+            'teléfono: sincroniza y vuelve a intentarlo.',
+            error: true);
+        return false;
+      }
+      if ('${lote.first['estado'] ?? ''}' != 'activo') {
         aviso('El lote de esta venta ya fue cerrado por el dueño',
             error: true);
         return false;
