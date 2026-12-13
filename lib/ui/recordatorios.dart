@@ -229,17 +229,28 @@ class _RecordatoriosScreenState extends State<RecordatoriosScreen>
     return c['creado_por'] == _yo;
   }
 
+  // 1.50 (A10-22·j): disparos en curso por recordatorio —
+  // guardia anti-doble-toque que se suelta SIEMPRE en
+  // finally (un fallo a mitad no deja el botón muerto).
+  final Set<String> _disparosEnCurso = {};
+
   Future<void> _disparar(RecordatorioDebido d) async {
-    final ok = await RecordatoriosService.instance.disparar(d);
-    if (ok) {
-      // 23/25: ya se atendió hoy: cancelar su aviso programado.
-      unawaited(AvisosRecordatorios.cancelarAviso(d));
+    final clave = '${d.recordatorioId}|${d.targetKey}|${d.fechaHabana}';
+    if (!_disparosEnCurso.add(clave)) return;
+    try {
+      final ok = await RecordatoriosService.instance.disparar(d);
+      if (ok) {
+        // 23/25: ya se atendió hoy: cancelar su aviso programado.
+        unawaited(AvisosRecordatorios.cancelarAviso(d));
+      }
+      if (!mounted) return;
+      mostrarSnack(context, ok
+              ? 'Recordatorio marcado como disparado hoy'
+              : 'Ya estaba disparado hoy');
+      await _cargar();
+    } finally {
+      _disparosEnCurso.remove(clave);
     }
-    if (!mounted) return;
-    mostrarSnack(context, ok
-            ? 'Recordatorio marcado como disparado hoy'
-            : 'Ya estaba disparado hoy');
-    await _cargar();
   }
 
   /// 1.29 (Oleada 4, FB-10): avisar por WhatsApp desde la
@@ -284,11 +295,27 @@ class _RecordatoriosScreenState extends State<RecordatoriosScreen>
       helpText: 'Hora de los avisos automáticos',
     );
     if (elegida == null || !mounted) return;
-    await AvisosRecordatorios.fijarHoraAvisos(elegida.hour);
+    // A10-22·j: la hora se GUARDA y se pinta aunque la
+    // programación de notificaciones falle — un aviso
+    // claro y único lo cuenta, sin bloquear el guardado.
+    var programadas = true;
+    try {
+      await AvisosRecordatorios.fijarHoraAvisos(elegida.hour);
+    } catch (e) {
+      programadas = false;
+      AppLog.error('recordatorios', 'fijar_hora_fallo', d: '$e');
+    }
     if (!mounted) return;
     setState(() => _horaAvisos = elegida.hour);
     mostrarSnack(
-        context, 'Avisos automáticos a las $_horaAvisosTxt');
+        context,
+        programadas
+            ? 'Avisos automáticos a las $_horaAvisosTxt'
+            : 'Hora guardada (${_horaAvisosTxt}), pero las '
+                'notificaciones no se pudieron programar. '
+                'Revísalas en Ajustes del sistema.',
+        significado:
+            programadas ? SignificadoChip.info : SignificadoChip.alerta);
   }
 
   /// Tarjeta de un debido de hoy. 1.29 (Oleada 4, FB-10):
