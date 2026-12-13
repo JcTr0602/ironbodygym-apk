@@ -283,13 +283,24 @@ class _IncidenciasSyncScreenState extends State<IncidenciasSyncScreen> {
     // defecto D-B1-08; la captura previa del texto de la
     // 1.25 T41 solo evitaba perder la nota, no el uso tras
     // el dispose).
-    final nota = await showDialog<String>(
-      context: context,
-      builder: (_) => _DialogoDescartarIncidencia(
-          descripcion: descripcionOp('${inc['tipo'] ?? ''}'),
-          // P-GES-16: cliente e importe también al descartar.
-          resumen: _resumenPayload(inc)),
-    );
+    // 1.50 (A1-18·d): el diálogo va en try/catch como el
+    // de _aprobar — si lanzara, el id quedaba en
+    // _procesandoIds para siempre y la tarjeta se quedaba
+    // en «Procesando…» hasta reentrar a la pantalla.
+    String? nota;
+    try {
+      nota = await showDialog<String>(
+        context: context,
+        builder: (_) => _DialogoDescartarIncidencia(
+            descripcion: descripcionOp('${inc['tipo'] ?? ''}'),
+            // P-GES-16: cliente e importe también al descartar.
+            resumen: _resumenPayload(inc)),
+      );
+    } catch (e) {
+      AppLog.error('incidencias_sync', 'descartar_dialogo_fallo',
+          d: '$e');
+      nota = null;
+    }
     if (nota == null || !mounted) {
       if (mounted) setState(() => _procesandoIds.remove(idIncD));
       return;

@@ -61,6 +61,19 @@ void main() {
     });
   });
 
+  group('A1-18·d · el diálogo de descarte de Incidencias va '
+      'protegido', () {
+    test('showDialog de _descartar va en try/catch con AppLog y la '
+        'salida normal retira el id', () {
+      final inc = File('lib/ui/incidencias_sync.dart').readAsStringSync();
+      expect(inc, contains("'descartar_dialogo_fallo'"));
+      final i = inc.indexOf('Future<void> _descartar(');
+      final tramo = inc.substring(i, i + 2600);
+      expect(tramo, contains('try {'));
+      expect(tramo, contains('_procesandoIds.remove(idIncD)'));
+    });
+  });
+
   group('A1-18·c · _tusOffset descarta la sesión muerta por '
       '400/405', () {
     test('400/405 devuelven -1 (no existe) antes del -2 genérico', () {
