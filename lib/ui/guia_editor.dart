@@ -816,6 +816,12 @@ class _GuiaEditorScreenState extends State<GuiaEditorScreen> {
     );
     if (confirmar != true) return;
     setState(() => _ocupado = true);
+    // A10-29·j (1.50): «retirada/encolada» solo tras queueOp
+    // correcto; si el fallo es POSTERIOR al encolado, la
+    // retirada SÍ viajará y se dice así (no un falso «no se
+    // pudo»); si queueOp falló, el elemento se mantiene con
+    // error y reintento.
+    var encolada = false;
     try {
       await _db.queueOp(
         opUuid: const Uuid().v4(),
@@ -825,13 +831,20 @@ class _GuiaEditorScreenState extends State<GuiaEditorScreen> {
           'base_revision': _baseRevision,
         },
       );
+      encolada = true;
       await _db.guiaEliminarPublicada(_slug.text.trim());
       _aviso('Retirada. Se enviará al servidor al sincronizar.');
       if (mounted) Navigator.of(context).pop(true);
     } catch (e) {
       // Yunque R5-M6-6: mismo silencio que en publicar.
       AppLog.error('ui', 'guia_retirar_fallo', d: '$e');
-      _aviso('No se pudo retirar. Inténtalo de nuevo.');
+      if (encolada) {
+        _aviso('La retirada quedó encolada y se enviará al '
+            'sincronizar.');
+        if (mounted) Navigator.of(context).pop(true);
+      } else {
+        _aviso('No se pudo retirar. Inténtalo de nuevo.');
+      }
     } finally {
       if (mounted) setState(() => _ocupado = false);
     }

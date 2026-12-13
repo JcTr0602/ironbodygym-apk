@@ -753,6 +753,12 @@ class _GympediaEditorScreenState extends State<GympediaEditorScreen> {
     // cadena de retirar (encolar + espejo + borrador) fallaba
     // en silencio ante una excepción local; ahora va a
     // bitácora y el aviso nombra la causa.
+    // A10-29·j (1.50): mismo contrato que en guia_editor —
+    // «retirada/encolada» solo tras queueOp correcto; un
+    // fallo posterior al encolado no se anuncia como «no se
+    // pudo» (la retirada viajará); si queueOp falló, el
+    // artículo se mantiene con error y reintento.
+    var encolada = false;
     try {
       await _db.queueOp(
         opUuid: const Uuid().v4(),
@@ -760,6 +766,7 @@ class _GympediaEditorScreenState extends State<GympediaEditorScreen> {
         // CAS: no retirar una revisión más nueva que la vista aquí.
         payload: {'id': slug, 'base_revision': _baseRevision},
       );
+      encolada = true;
       await _db.deleteMirrorTexto('gympedia_articulos', slug);
       await _db.gympediaEliminarBorrador(slug);
       // Panel Pieza 7: retirar también apaga la marca de
@@ -769,7 +776,12 @@ class _GympediaEditorScreenState extends State<GympediaEditorScreen> {
       if (mounted) Navigator.of(context).pop(true);
     } catch (e) {
       AppLog.error('ui', 'gympedia_retirar_fallo', d: '$e');
-      _aviso('No se pudo retirar: ${mensajeErrorAmable(e)}');
+      if (encolada) {
+        _aviso(kTextoEncoladaRetirar);
+        if (mounted) Navigator.of(context).pop(true);
+      } else {
+        _aviso('No se pudo retirar: ${mensajeErrorAmable(e)}');
+      }
     } finally {
       if (mounted) setState(() => _ocupado = false);
     }
