@@ -2204,6 +2204,10 @@ class _NominaScreenState extends State<NominaScreen> {
     // comprobar el estado) cae en el catch con aviso, no en
     // un error mudo sin recarga.
     var nombreLiq = ent;
+    // 1.50 (A9e-16): marca de fase para el catch — si la
+    // liquidación ya se encoló, un fallo posterior NO es
+    // «no se pudo liquidar».
+    var liquidacionEncolada = false;
     try {
       final persona = _personasAdelantos[ent];
       if (persona == null) {
@@ -2581,6 +2585,13 @@ class _NominaScreenState extends State<NominaScreen> {
         adelantos: adelantosF,
         deudaEntrante: deudaF,
       );
+      // 1.50 (A9e-16): desde aquí la liquidación YA está
+      // encolada — la fase posterior (leer el estado,
+      // armar el resumen, mostrarlo) queda SEPARADA de la
+      // escritura: si falla, el catch exterior ya no dice
+      // «No se pudo liquidar» sobre una liquidación hecha
+      // (ese anuncio falso empujaba a pagar dos veces).
+      liquidacionEncolada = true;
       // 1.39 (G-A-26): liquidarNomina solo
       // ENCOLA la op (el push va en segundo
       // plano, sin await): el respaldo real de
@@ -2588,11 +2599,21 @@ class _NominaScreenState extends State<NominaScreen> {
       // cola», y el diálogo de abajo se rotula
       // con ese estado, no como hecho del
       // servidor.
-      final estadoLiq = await AdelantosService
-          .instance
-          .estadoLiquidacionNomina(pref, personaF.id);
-      final liqPendienteSync = estadoLiq ==
-          EstadoLiquidacionNomina.pendienteSync;
+      // 1.50 (A9e-16): la lectura del estado va en su
+      // propio try: si falla, el diálogo se rotula como
+      // pendiente de sincronizar (lo único seguro: la op
+      // está en cola y no consta aplicada).
+      var liqPendienteSync = true;
+      try {
+        final estadoLiq = await AdelantosService
+            .instance
+            .estadoLiquidacionNomina(pref, personaF.id);
+        liqPendienteSync = estadoLiq ==
+            EstadoLiquidacionNomina.pendienteSync;
+      } catch (e) {
+        AppLog.error('nomina', 'liquidar_estado_post_fallo',
+            d: '$e');
+      }
       if (mounted) {
         // 1.28 (M3-B1): el resumen LISTO PARA
         // ENVIAR, armado con las cifras FRESCAS
@@ -2678,12 +2699,28 @@ class _NominaScreenState extends State<NominaScreen> {
       // leer los bonos, encolar la liquidación o comprobar
       // su estado lanzaban tras el deslizador sin snack ni
       // recarga y el dueño no sabía si pagó o no.
-      AppLog.error('nomina', 'liquidar_fallo', d: '$e');
-      if (mounted) {
-        mostrarSnack(context,
-            'No se pudo liquidar la nómina de $nombreLiq: '
-            '${mensajeErrorAmable(e)}',
-            significado: SignificadoChip.error);
+      // 1.50 (A9e-16): si la op YA se encoló, el aviso dice
+      // la verdad de la fase — quedó liquidada y lo que
+      // falló fue el resumen posterior; jamás «no se pudo
+      // liquidar» sobre una liquidación hecha.
+      if (liquidacionEncolada) {
+        AppLog.error('nomina', 'liquidar_post_fallo', d: '$e');
+        if (mounted) {
+          mostrarSnack(context,
+              'La nómina de $nombreLiq quedó liquidada '
+              '(se sincronizará), pero no se pudo mostrar '
+              'el resumen: ${mensajeErrorAmable(e)}',
+              significado: SignificadoChip.alerta);
+          _cargar();
+        }
+      } else {
+        AppLog.error('nomina', 'liquidar_fallo', d: '$e');
+        if (mounted) {
+          mostrarSnack(context,
+              'No se pudo liquidar la nómina de $nombreLiq: '
+              '${mensajeErrorAmable(e)}',
+              significado: SignificadoChip.error);
+        }
       }
     } finally {
       _operando = false;
