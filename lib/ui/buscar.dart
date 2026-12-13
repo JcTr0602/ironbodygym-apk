@@ -3186,7 +3186,7 @@ class _FilaClienteState extends State<_FilaCliente> {
   /// proyectar). El resultado alimenta el microindicador
   /// del avatar: la lista deja de enseñar como definitiva
   /// una foto que el servidor aún no confirmó.
-  Future<void> _resolverEstadoFoto() async {
+  Future<void> _resolverEstadoFoto({bool forzar = false}) async {
     final uuid = textoSeguroBuscar(widget.cliente['foto_uuid']);
     if (uuid == null || uuid.isEmpty) {
       if (_estadoFoto != null && mounted) {
@@ -3195,7 +3195,11 @@ class _FilaClienteState extends State<_FilaCliente> {
       _estadoResueltoPara = uuid;
       return;
     }
-    if (uuid == _estadoResueltoPara) return;
+    // A10-23·d: con forzar, el mismo uuid se re-resuelve:
+    // un pull puede cambiar foto_storage (la foto ya subió)
+    // sin tocar foto_uuid, y el estado de confirmación de
+    // la cola ya no es el que se resolvió al montar.
+    if (uuid == _estadoResueltoPara && !forzar) return;
     _estadoResueltoPara = uuid;
     String? estado;
     try {
@@ -3226,6 +3230,10 @@ class _FilaClienteState extends State<_FilaCliente> {
     if (old.cliente['foto_storage'] != widget.cliente['foto_storage'] ||
         old.cliente['foto_local'] != widget.cliente['foto_local']) {
       _resolverFoto();
+      // A10-23·d: el cambio de foto_storage tras un pull
+      // también re-resuelve el ESTADO (mismo uuid): el
+      // indicador no se queda con la confirmación vieja.
+      _resolverEstadoFoto(forzar: true);
     }
     if (old.cliente['foto_uuid'] != widget.cliente['foto_uuid']) {
       _resolverEstadoFoto();
