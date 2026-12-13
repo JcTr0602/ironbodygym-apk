@@ -144,6 +144,32 @@ String etiquetaOrdenBuscar(String orden) => switch (orden) {
       _ => 'Nombre',
     };
 
+
+/// 1.50 (B4a-11): las lentes activas del Directorio como
+/// datos — la fila de chips activos (con × por lente) se
+/// pinta SOLO si hay alguna: sin filtros no ocupa espacio
+/// permanente (regla de chips de Jc). PURO.
+List<({String lente, String etiqueta})> lentesActivasBuscar({
+  required String filtro,
+  required String etiquetaFiltro,
+  required String rangoEdad,
+  required bool enNotas,
+}) {
+  final edadTxt = switch (rangoEdad) {
+    'menores' => '<18 · Menores',
+    '18-25' => 'Edad 18–25',
+    '26-35' => 'Edad 26–35',
+    '36-50' => 'Edad 36–50',
+    '50+' => 'Edad 50+',
+    _ => '',
+  };
+  return [
+    if (filtro != 'todos') (lente: 'filtro', etiqueta: etiquetaFiltro),
+    if (rangoEdad != 'todas') (lente: 'edad', etiqueta: edadTxt),
+    if (enNotas) (lente: 'notas', etiqueta: 'En notas'),
+  ];
+}
+
 class BuscarScreen extends StatefulWidget {
   /// 1.32 «Mostrador Táctico»: embebida = vista «Directorio»
   /// del Pilar 2 (sin su AppBar) y [filtroInicial] = el filtro
@@ -1464,6 +1490,45 @@ class _BuscarScreenState extends State<BuscarScreen>
           if (_pausasSinVerificar)
             FranjaPausasSinVerificar(
                 onReintentar: () => unawaited(_buscar())),
+          // 1.50 (B4a-11): fila de lentes activas con ×
+          // por lente — solo existe con filtros activos:
+          // el «Filtros» se teñía por una edad que no se
+          // nombraba en ningún sitio visible.
+          if (lentesActivasBuscar(
+                  filtro: _filtro,
+                  etiquetaFiltro: _etiquetaFiltro(_filtro),
+                  rangoEdad: _rangoEdad,
+                  enNotas: _enNotas)
+              .isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(AppEspacio.lg,
+                  0, AppEspacio.lg, AppEspacio.xs),
+              child: Wrap(
+                spacing: 6,
+                runSpacing: 4,
+                children: [
+                  for (final l in lentesActivasBuscar(
+                      filtro: _filtro,
+                      etiquetaFiltro: _etiquetaFiltro(_filtro),
+                      rangoEdad: _rangoEdad,
+                      enNotas: _enNotas))
+                    InputChip(
+                      key: ValueKey('lente-activa-${l.lente}'),
+                      label: Text(l.etiqueta,
+                          style: AppTexto.metadato),
+                      onDeleted: () {
+                        _limpiarSeleccionPorFiltro();
+                        setState(() {
+                          if (l.lente == 'filtro') _filtro = 'todos';
+                          if (l.lente == 'edad') _rangoEdad = 'todas';
+                          if (l.lente == 'notas') _enNotas = false;
+                        });
+                        _buscar();
+                      },
+                    ),
+                ],
+              ),
+            ),
             
               Padding(
             // 1.38 (G14): los filtros de estado van
