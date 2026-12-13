@@ -6352,6 +6352,14 @@ class _DetalleSyncScreenState extends State<DetalleSyncScreen> {
         // F2F-18 (110-18): sin detalles se dice en llano, nunca el UUID.
         detalles.isEmpty ? 'Operación sin detalle' : detalles.join(' · ');
     return Card(
+      // 1.50 (B4c-10): la tarjeta del detalle va con la
+      // forma de la casa (elevation 0 + radio 20), como el
+      // resto de tarjetas de la app.
+      elevation: 0,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(20),
+        side: BorderSide(color: AppColores.borde(context)),
+      ),
       margin: const EdgeInsets.only(bottom: AppEspacio.sm),
       child: ListTile(
         title: Text(tituloDeOp(op)),
@@ -6411,6 +6419,13 @@ class _DetalleSyncScreenState extends State<DetalleSyncScreen> {
         }
         final e = entradas[i - 2];
         return Card(
+          // 1.50 (B4c-10): forma única de la casa en las
+          // tarjetas del detalle (elevation 0 + radio 20).
+          elevation: 0,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(20),
+            side: BorderSide(color: AppColores.borde(ctx)),
+          ),
           margin: const EdgeInsets.only(bottom: AppEspacio.sm),
           child: ListTile(
             leading: const Icon(Icons.download_rounded, color: AppColores.info),
@@ -6419,9 +6434,18 @@ class _DetalleSyncScreenState extends State<DetalleSyncScreen> {
             title: Text(kEtiquetasTablaSync[e.key] ??
                 SyncEngine.nombreAmigableTabla(e.key)),
             // F2F-19 (111-05): la cifra lleva su etiqueta («recibidas»).
-            trailing: Text(
-              '${e.value} ${e.value == 1 ? 'recibida' : 'recibidas'}',
-              style: AppTexto.subtitulo.copyWith(color: AppColores.info),
+            // 1.50 (B4c-10): columna de cifra FIJA y
+            // tabular, igual en las dos gramáticas de fila.
+            trailing: SizedBox(
+              width: 120,
+              child: Text(
+                '${e.value} ${e.value == 1 ? 'recibida' : 'recibidas'}',
+                textAlign: TextAlign.right,
+                style: AppTexto.subtitulo.copyWith(
+                  color: AppColores.info,
+                  fontFeatures: const [FontFeature.tabularFigures()],
+                ),
+              ),
             ),
           ),
         );
@@ -6458,6 +6482,13 @@ class _DetalleSyncScreenState extends State<DetalleSyncScreen> {
         }
         final op = ops[i - 1];
         return Card(
+          // 1.50 (B4c-10): forma única de la casa en las
+          // tarjetas del detalle (elevation 0 + radio 20).
+          elevation: 0,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(20),
+            side: BorderSide(color: AppColores.borde(ctx)),
+          ),
           margin: const EdgeInsets.only(bottom: AppEspacio.sm),
           child: ListTile(
             // F2F-19 (111-15): icono de dirección (subida), como el
@@ -6523,6 +6554,13 @@ class _DetalleSyncScreenState extends State<DetalleSyncScreen> {
         }
         final t = tablas[i - 1];
         return Card(
+          // 1.50 (B4c-10): forma única de la casa en las
+          // tarjetas del detalle (elevation 0 + radio 20).
+          elevation: 0,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(20),
+            side: BorderSide(color: AppColores.borde(ctx)),
+          ),
           margin: const EdgeInsets.only(bottom: AppEspacio.sm),
           child: ListTile(
             leading: const Icon(Icons.download_rounded, color: AppColores.info),
@@ -6548,10 +6586,19 @@ class _DetalleSyncScreenState extends State<DetalleSyncScreen> {
                     'Recibido sin cambio',
                     style: AppTexto.minuscula.copyWith(color: AppColores.info),
                   )
-                : Text(
-                    // F2F-19 (111-05): la cifra se lee sola: «N aplicadas».
-                    '${t.aplicadas} ${t.aplicadas == 1 ? 'aplicada' : 'aplicadas'}',
-                    style: AppTexto.subtitulo.copyWith(color: AppColores.info),
+                : SizedBox(
+                    // 1.50 (B4c-10): misma columna fija
+                    // tabular que en _buildBajados.
+                    width: 120,
+                    child: Text(
+                      // F2F-19 (111-05): la cifra se lee sola: «N aplicadas».
+                      '${t.aplicadas} ${t.aplicadas == 1 ? 'aplicada' : 'aplicadas'}',
+                      textAlign: TextAlign.right,
+                      style: AppTexto.subtitulo.copyWith(
+                        color: AppColores.info,
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                      ),
+                    ),
                   ),
           ),
         );
