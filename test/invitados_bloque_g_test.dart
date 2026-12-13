@@ -1080,6 +1080,17 @@ void main() {
       await ConversionInvitadoStore()
           .guardar(conv(EstadoConversion.cancelada));
       final rpc = _RpcFalsa();
+      // 1.50 (A9a-18): el detalle debe traer el id pedido —
+      // la respuesta por defecto {'ok': true} ya no vale como
+      // detalle (id vacío = respuesta malformada).
+      rpc.respuestas['invitado_detalle'] = {
+        'invitado': {
+          'id': 'inv-1',
+          'nombre': 'Ana',
+          'telefono': '58191577',
+          'estado': 'activo',
+        },
+      };
       final svc = InvitadosService(rpc: rpc.call);
       await svc.eliminar('inv-1');
       expect(rpc.conteo('invitado_eliminar'), 1);
