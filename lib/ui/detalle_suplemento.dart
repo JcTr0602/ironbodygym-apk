@@ -2164,32 +2164,46 @@ Future<int> opsVivasQueReferencianSuplemento(
           (r['estado'] == 'solicitada' || r['estado'] == 'reservada'))
         if ((r['id'] as num?)?.toInt() case final rid?) rid,
   ];
-  final condiciones = <String>[
+  // 1.50 A8d-23: los conteos corren por TROZOS de ids (500
+  // por consulta) y se suman — una sola cláusula IN con
+  // cientos de pomos/reservas superaba el límite de 999
+  // variables de SQLite y el conteo lanzaba.
+  Future<int> contar(String condicion, List<Object?> args) async {
+    final filas = await d.rawQuery(
+      "SELECT COUNT(*) as n FROM ops_queue WHERE estado NOT IN "
+      "('aplicada', 'rechazada') AND ($condicion)",
+      args,
+    );
+    return (filas.first['n'] as int?) ?? 0;
+  }
+
+  var total = await contar(
     "(tipo IN ('venta_suplemento', 'inscripcion_venta_suplemento', "
-        "'abrir_bote_servicio', 'reponer_pomo') AND "
-        "(json_extract(payload, '\$.suplemento_id') = ? OR "
-        "json_extract(payload, '\$.venta.suplemento_id') = ?))",
-  ];
-  final args = <Object?>[suplementoId, suplementoId];
-  if (pomoIds.isNotEmpty) {
-    condiciones.add("(tipo IN ('venta_servicio', 'salida_servicio', "
-        "'revertir_venta_servicio') AND json_extract(payload, "
-        "'\$.pomo_id') IN (${pomoIds.map((_) => '?').join(',')}))");
-    args.addAll(pomoIds);
-  }
-  if (reservaIds.isNotEmpty) {
-    condiciones.add("(tipo IN ('confirmar_reserva', "
-        "'rechazar_reserva', 'cancelar_reserva', 'cobrar_reserva') "
-        "AND json_extract(payload, '\$.reserva_id') IN "
-        "(${reservaIds.map((_) => '?').join(',')}))");
-    args.addAll(reservaIds);
-  }
-  final filas = await d.rawQuery(
-    "SELECT COUNT(*) as n FROM ops_queue WHERE estado NOT IN "
-    "('aplicada', 'rechazada') AND (${condiciones.join(' OR ')})",
-    args,
+    "'abrir_bote_servicio', 'reponer_pomo') AND "
+    "(json_extract(payload, '\$.suplemento_id') = ? OR "
+    "json_extract(payload, '\$.venta.suplemento_id') = ?))",
+    [suplementoId, suplementoId],
   );
-  return (filas.first['n'] as int?) ?? 0;
+  for (var i = 0; i < pomoIds.length; i += 500) {
+    final trozo = pomoIds.skip(i).take(500).toList();
+    total += await contar(
+      "(tipo IN ('venta_servicio', 'salida_servicio', "
+      "'revertir_venta_servicio') AND json_extract(payload, "
+      "'\$.pomo_id') IN (${trozo.map((_) => '?').join(',')}))",
+      trozo,
+    );
+  }
+  for (var i = 0; i < reservaIds.length; i += 500) {
+    final trozo = reservaIds.skip(i).take(500).toList();
+    total += await contar(
+      "(tipo IN ('confirmar_reserva', 'rechazar_reserva', "
+      "'cancelar_reserva', 'cobrar_reserva') AND "
+      "json_extract(payload, '\$.reserva_id') IN "
+      "(${trozo.map((_) => '?').join(',')}))",
+      trozo,
+    );
+  }
+  return total;
 }
 
 Future<void> _eliminarSuplemento(
