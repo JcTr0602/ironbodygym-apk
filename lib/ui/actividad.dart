@@ -2965,6 +2965,14 @@ class _ActividadScreenState extends State<ActividadScreen>
   }
 
   /// v1.3.5 (Fase 1, F1): resetea todos los filtros.
+  /// 1.50 (B4d-06): borrar SOLO la búsqueda (la acción
+  /// contextual del vacío cuando la causa es la búsqueda).
+  void _borrarBusqueda() {
+    _busquedaDebounce?.cancel();
+    _busquedaCtrl.clear();
+    setState(() => _busqueda = '');
+  }
+
   void _limpiarFiltros() {
     // 1.36 H-C3 (136-992, GF-024): cancelar la búsqueda en
     // vuelo ANTES de limpiar (reaplicaba el texto viejo).
@@ -2980,7 +2988,8 @@ class _ActividadScreenState extends State<ActividadScreen>
       // F2F-03 (103-19): limpiar suelta TAMBIÉN el filtro de
       // ruta (antes quedaba activo e invisible tras limpiar).
       _rutaFiltroActivo = false;
-      _agruparPor = 'dia';
+      // 1.50 (B4d-06): limpiar NO toca _agruparPor — la
+      // agrupación es una preferencia de vista, no un filtro.
       // v1.3.7 (Fase 2, B2).
       _filtroMonto = 'todo';
       _montoMin = null;
@@ -4007,13 +4016,32 @@ class _ActividadScreenState extends State<ActividadScreen>
                                       // local pese a su nombre).
                                       onAccion: _sincronizar,
                                     ))
+                              // 1.50 (B4d-06): el vacío NOMBRA
+                              // la causa — si hay búsqueda, la
+                              // cita y su acción es borrarla;
+                              // si no, nombra el periodo y la
+                              // acción es limpiar los filtros.
                               : EstadoVacio(
                                   icono: Icons.search_off_rounded,
-                                  titulo: 'Sin resultados con estos filtros',
-                                  subtitulo:
-                                      'Prueba con otros filtros o límpialos.',
-                                  textoAccion: 'Limpiar filtros',
-                                  onAccion: _limpiarFiltros,
+                                  titulo: _busqueda.trim().isNotEmpty
+                                      ? 'Sin resultados para '
+                                          '«${_busqueda.trim()}»'
+                                      : 'Sin resultados con estos filtros',
+                                  subtitulo: _busqueda.trim().isNotEmpty
+                                      ? 'Nada coincide en '
+                                          '${_etiquetaVentana.toLowerCase()}. '
+                                          'Borra la búsqueda o limpia '
+                                          'los filtros.'
+                                      : 'Nada coincide en '
+                                          '${_etiquetaVentana.toLowerCase()}. '
+                                          'Prueba con otros filtros o '
+                                          'límpialos.',
+                                  textoAccion: _busqueda.trim().isNotEmpty
+                                      ? 'Borrar búsqueda'
+                                      : 'Limpiar filtros',
+                                  onAccion: _busqueda.trim().isNotEmpty
+                                      ? _borrarBusqueda
+                                      : _limpiarFiltros,
                                 ))
                           : RefrescoIron(
                               // ACT-IMPL-7 (E4): el tirón también
