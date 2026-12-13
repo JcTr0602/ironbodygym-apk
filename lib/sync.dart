@@ -15595,7 +15595,7 @@ class SyncEngine {
                   conflictAlgorithm:
                       ConflictAlgorithm.replace);
             }
-          } else if (vRemota == vLocal && local.isNotEmpty) {
+          } else if (vRemota <= vLocal && local.isNotEmpty) {
             // 1.39 (Argón M4A-08): misma versión en local y
             // en el servidor, pero el ESPEJO puede no tener
             // la fila — una incidencia creada en local con
@@ -15604,6 +15604,16 @@ class SyncEngine {
             // vRemota > vLocal. Se puebla el espejo con el
             // dato del servidor; el local NO se toca (su
             // versión ya es la vigente).
+            // 1.50 (A1-22·c): la rama cubre también
+            // vRemota < vLocal con local NO pendiente (el
+            // pendiente se retuvo arriba): no había rama y
+            // el espejo quedaba sin poblar — el manifiesto
+            // veía la fila ausente/vieja, forzaba
+            // re-descarga y la re-descarga volvía a no
+            // poblarla: bucle de divergencia. Poblar el
+            // espejo con el dato del SERVIDOR (su versión
+            // manda en el espejo) rompe el bucle sin tocar
+            // el local.
             await txn.insert(
                 'incidencias_mirror',
                 {

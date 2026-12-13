@@ -63,6 +63,16 @@ void main() {
     });
   });
 
+  group('A1-22·c · el pull de incidencias puebla el espejo '
+      'también con vRemota < vLocal', () {
+    test('la rama de población del espejo es vRemota <= vLocal', () {
+      expect(sync,
+          contains('} else if (vRemota <= vLocal && local.isNotEmpty) {'));
+      expect(sync.contains('vRemota == vLocal && local.isNotEmpty'),
+          isFalse);
+    });
+  });
+
   group('A1-22·a · la sonda del Foreground Service lleva '
       'timeout', () {
     test('isRunningService se espera con .timeout acotado', () {
