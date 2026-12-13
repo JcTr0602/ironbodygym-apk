@@ -554,23 +554,38 @@ Future<SaludSyncDatos> cargarSaludSync() async {
       sinLeer = true;
     }
     try {
-      corruptas =
-          int.tryParse(await db.getMeta('mirror_corruptas_$t') ?? '') ?? 0;
+      // 1.50 (A1-03·c): las OCHO metas de la tabla se leen
+      // en UNA consulta (getMetas, IN por lote) en vez de
+      // ocho getMeta en serie por tabla — con ~44 tablas
+      // la foto pagaba cientos de lecturas antes de pintar.
+      // La semántica no cambia: clave ausente = null, como
+      // el getMeta de siempre, y un fallo de la lectura
+      // sigue marcando sinLeer vía el catch de fuera.
+      final metas = await db.getMetas([
+        'mirror_corruptas_$t',
+        'wm_err_$t',
+        'wm_sinverificar_$t',
+        'wm_${t}_ausente',
+        'wm_${t}_sin_permiso',
+        'wm_${t}_ausente_ciclos',
+        'wm_${t}_sin_permiso_ciclos',
+        'manifiesto_tabla_$t',
+      ]);
+      corruptas = int.tryParse(metas['mirror_corruptas_$t'] ?? '') ?? 0;
       wm = await db.getWatermarkTabla(t);
-      errorBajada = await db.getMeta('wm_err_$t') ?? '';
+      errorBajada = metas['wm_err_$t'] ?? '';
       hayError = errorBajada.isNotEmpty;
       // Yunque B (YB-SYNC-02): el atasco persistido por el
       // pull (distinto del «sin verificar» del manifiesto).
-      atascada = (await db.getMeta('wm_sinverificar_$t') ?? '').isNotEmpty;
-      ausente = await db.getMeta('wm_${t}_ausente') == '1';
-      sinPermiso = await db.getMeta('wm_${t}_sin_permiso') == '1';
+      atascada = (metas['wm_sinverificar_$t'] ?? '').isNotEmpty;
+      ausente = metas['wm_${t}_ausente'] == '1';
+      sinPermiso = metas['wm_${t}_sin_permiso'] == '1';
       // 1.32 (F-8): la persistencia de la caída (contador
       // de pasadas que mantiene el motor en _download).
       final ciclosAus =
-          int.tryParse(await db.getMeta('wm_${t}_ausente_ciclos') ?? '') ?? 0;
+          int.tryParse(metas['wm_${t}_ausente_ciclos'] ?? '') ?? 0;
       final ciclosSin =
-          int.tryParse(await db.getMeta('wm_${t}_sin_permiso_ciclos') ?? '') ??
-              0;
+          int.tryParse(metas['wm_${t}_sin_permiso_ciclos'] ?? '') ?? 0;
       caidaPersistente = esCaidaPersistente(
         ausente: ausente,
         sinPermiso: sinPermiso,
@@ -579,7 +594,7 @@ Future<SaludSyncDatos> cargarSaludSync() async {
         filas: filas,
         watermark: wm,
       );
-      final man = await db.getMeta('manifiesto_tabla_$t');
+      final man = metas['manifiesto_tabla_$t'];
       divergente = man == 'divergente';
       sinVerificar = man == 'sin_verificar';
     } catch (_) {

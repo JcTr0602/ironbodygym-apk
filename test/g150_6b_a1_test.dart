@@ -21,6 +21,31 @@ void main() {
     return fuente.substring(i, i + largo);
   }
 
+  group('A1-03·c · la foto de Salud lee las metas por lote', () {
+    final salud = File('lib/salud_sync.dart').readAsStringSync();
+    test('cargarSaludSync usa UNA getMetas por tabla con las 8 claves '
+        'y ningún getMeta suelto de esas claves en el bucle', () {
+      final i = salud.indexOf('Future<SaludSyncDatos> cargarSaludSync()');
+      expect(i, isNonNegative);
+      final fin = salud.indexOf('SyncEngine.clavesBorrados', i);
+      expect(fin, greaterThan(i));
+      final tramo = salud.substring(i, fin);
+      expect(tramo, contains('await db.getMetas(['));
+      for (final clave in [
+        'mirror_corruptas_\$t',
+        'wm_err_\$t',
+        'wm_sinverificar_\$t',
+        'wm_\${t}_ausente',
+        'wm_\${t}_sin_permiso',
+        'manifiesto_tabla_\$t',
+      ]) {
+        expect(tramo, contains(clave), reason: 'falta la clave $clave');
+        expect(tramo.contains("getMeta('$clave')"), isFalse,
+            reason: 'queda un getMeta suelto de $clave');
+      }
+    });
+  });
+
   group('A1-02·b · la purga paga el GET solo si lo local deja pasar', () {
     test('fallidasTabla y countPendingOps se evalúan antes del GET '
         'de re-confirmación de server_seq', () {
