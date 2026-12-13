@@ -480,13 +480,29 @@ class _HistorialEntrenadorScreenState
                                   // la CLAVE de la agregación
                                   // (tid:…), nunca re-resuelto por
                                   // nombre (dos tocayos, un detalle).
-                                  final clave = '${d['clave'] ?? ''}';
-                                  final tid = clave.startsWith('tid:')
-                                      ? int.tryParse(
-                                          clave.substring(4))
-                                      : await telegramIdDeEntrenador(
-                                          '${d['nombre']}');
-                                  _abriendoDetalle = false;
+                                  // 1.50 (A9f-18): la guarda se
+                                  // libera en finally — si la
+                                  // resolución del id lanzaba, la
+                                  // guarda quedaba en true y la
+                                  // navegación moría hasta
+                                  // recrear la pantalla.
+                                  int? tid;
+                                  try {
+                                    final clave =
+                                        '${d['clave'] ?? ''}';
+                                    tid = clave.startsWith('tid:')
+                                        ? int.tryParse(
+                                            clave.substring(4))
+                                        : await telegramIdDeEntrenador(
+                                            '${d['nombre']}');
+                                  } catch (e) {
+                                    AppLog.error('ui',
+                                        'historial_abrir_detalle_fallo',
+                                        d: '$e');
+                                    return;
+                                  } finally {
+                                    _abriendoDetalle = false;
+                                  }
                                   if (!context.mounted) return;
                                   Navigator.of(context).push(
                                     RutaIron(
