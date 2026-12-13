@@ -904,9 +904,6 @@ class _HubTurnosScreenState extends State<HubTurnosScreen> {
   Widget _ranuraFranja(DateTime dia, CoberturaFranjaTurno f) {
     final nombre = f.mostrado;
     final sinAsignar = nombre == null || nombre.isEmpty;
-    final suplenciables = franjasSuplenciables(dia, ahoraHabana());
-    final abreSuplencia =
-        _soyDueno && suplenciables.contains(f.franja);
     return Material(
       color: sinAsignar
           ? AppColores.superficieHundida(context)
@@ -914,10 +911,12 @@ class _HubTurnosScreenState extends State<HubTurnosScreen> {
       borderRadius: BorderRadius.circular(AppRadio.md),
       child: InkWell(
         borderRadius: BorderRadius.circular(AppRadio.md),
-        onTap: abreSuplencia
-            ? () => _marcarSuplencia(dia, suplenciables,
-                franjaInicial: f.franja)
-            : () => _abrirDetalleDia(dia),
+        // 1.50 B8a-10: destino ÚNICO — la misma ranura ya
+        // no abre dos pantallas distintas según quién la
+        // toque (suplencia para el dueño, detalle para el
+        // resto): siempre abre la hoja del día, que ya
+        // trae su propio botón de suplencia para el dueño.
+        onTap: () => _abrirDetalleDia(dia),
         child: Container(
           constraints: const BoxConstraints(minHeight: 56),
           padding: const EdgeInsets.symmetric(
