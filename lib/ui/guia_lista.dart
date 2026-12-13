@@ -481,6 +481,43 @@ class _GuiaScreenState extends State<GuiaScreen> {
     return t.isEmpty ? 'Ficha sin título' : t;
   }
 
+  /// A10-11·k (LIM): la evaluación de UN borrador para el
+  /// lote (en cola de publicación / obsoleto / validación)
+  /// vive UNA sola vez: el pre-paso y el bucle de encolado
+  /// de [_publicarLote] la llevaban copiada. Devuelve el
+  /// motivo de exclusión (null = candidato) y el documento
+  /// ya decodificado; [varianteObsoleto] conserva la
+  /// redacción propia de cada bucle («obsoleto» en el
+  /// pre-paso, «borrador obsoleto» al encolar).
+  ({String? motivo, Map<String, dynamic> doc}) _evaluarParaLote(
+      Map<String, dynamic> b,
+      {required bool varianteObsoleto}) {
+    // 1.22 GY-04: ya publicado desde este teléfono (op en
+    // cola): no se vuelve a encolar.
+    if (_enCola.contains('${b['slug']}')) {
+      return (
+        motivo:
+            '${_nombreBorrador(b)}: ya está en cola de publicación.',
+        doc: _docBorrador(b),
+      );
+    }
+    if (_obsoleto(b)) {
+      return (
+        motivo: '${_nombreBorrador(b)}: '
+            '${varianteObsoleto ? 'borrador obsoleto' : 'obsoleto'} '
+            '(hay una versión publicada más reciente).',
+        doc: _docBorrador(b),
+      );
+    }
+    final doc = _docBorrador(b);
+    final errores =
+        GuiaValidacion.validar(doc, equiposVigentes: _equiposVigentes);
+    if (errores.isNotEmpty) {
+      return (motivo: '${_nombreBorrador(b)}: ${errores.first}', doc: doc);
+    }
+    return (motivo: null, doc: doc);
+  }
+
   Future<void> _publicarLote() async {
     // 1.22 GY-02: publicar en lote es solo del dueño.
     if (!AuthService().isOwner) return;
@@ -491,27 +528,12 @@ class _GuiaScreenState extends State<GuiaScreen> {
     // rechazaba las ops y el espejo optimista ya las daba por
     // publicadas. Sin esenciales tras el lote, se aborta antes
     // de encolar nada.
-    bool esEsencial(Object? v) => v == true || v == 1;
     final candidatos = <Map<String, dynamic>>[];
     final motivos = <String>[];
     for (final b in _borradores) {
-      // 1.22 GY-04: ya publicado desde este teléfono (op en
-      // cola): no se vuelve a encolar.
-      if (_enCola.contains('${b['slug']}')) {
-        motivos.add(
-            '${_nombreBorrador(b)}: ya está en cola de publicación.');
-        continue;
-      }
-      if (_obsoleto(b)) {
-        motivos.add(
-            '${_nombreBorrador(b)}: obsoleto (hay una versión publicada más reciente).');
-        continue;
-      }
-      final doc = _docBorrador(b);
-      final errores = GuiaValidacion.validar(doc,
-          equiposVigentes: _equiposVigentes);
-      if (errores.isNotEmpty) {
-        motivos.add('${_nombreBorrador(b)}: ${errores.first}');
+      final ev = _evaluarParaLote(b, varianteObsoleto: false);
+      if (ev.motivo != null) {
+        motivos.add(ev.motivo!);
         continue;
       }
       candidatos.add(b);
@@ -572,7 +594,7 @@ class _GuiaScreenState extends State<GuiaScreen> {
               for (final b in candidatos)
                 Text(
                     '• ${_docBorrador(b)['titulo']} '
-                    '${esEsencial(b['esencial']) ? '(Esencial)' : ''}'),
+                    '${_esEsencial(b['esencial']) ? '(Esencial)' : ''}'),
               if (motivos.isNotEmpty) ...[
                 const SizedBox(height: 12),
                 Text(
@@ -603,27 +625,17 @@ class _GuiaScreenState extends State<GuiaScreen> {
           List.of(_borradores),
           (b) => _esEsencial(_docBorrador(b)['esencial']))) {
         try {
-        // 1.22 GY-04: en cola de publicación no se re-encola.
-        if (_enCola.contains('${b['slug']}')) {
-          fallos.add(
-              '${_nombreBorrador(b)}: ya está en cola de publicación.');
+        // A10-11·k: la misma evaluación del pre-paso
+        // (_evaluarParaLote) — cubre GY-04 (en cola no se
+        // re-encola) y P2#13 (un obsoleto no se encola ni
+        // pierde su imagen local; queda en fallos).
+        final ev = _evaluarParaLote(b, varianteObsoleto: true);
+        if (ev.motivo != null) {
+          fallos.add(ev.motivo!);
           continue;
         }
-        // Argón P2#13: un borrador obsoleto no se encola ni pierde
-        // su imagen local; queda en fallos para revisarlo.
-        if (_obsoleto(b)) {
-          fallos.add(
-              '${_nombreBorrador(b)}: borrador obsoleto (hay una versión publicada más reciente).');
-          continue;
-        }
-        final doc = _docBorrador(b);
+        final doc = ev.doc;
         final slug = '${doc['id']}';
-        final errores = GuiaValidacion.validar(doc,
-            equiposVigentes: _equiposVigentes);
-        if (errores.isNotEmpty) {
-          fallos.add('${_nombreBorrador(b)}: ${errores.first}');
-          continue;
-        }
         final tieneImagen = b['tiene_imagen'] == 1 || b['tiene_imagen'] == true;
         final cambioImagen =
             b['imagen_cambiada'] == 1 || b['imagen_cambiada'] == true;
