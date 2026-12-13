@@ -1224,6 +1224,8 @@ class _InvitadosScreenState extends State<InvitadosScreen> {
   /// «entre los primeros 50». El botón «Seguir buscando»
   /// de los estados intermedios cubre el resto.
   void _quizasAutoCargarParaBusqueda() {
+    // 1.50 (A9c-17): no agendar timers desde una pantalla muerta.
+    if (!mounted) return;
     _timerAutoBusqueda?.cancel();
     if (_busqueda.trim().isEmpty ||
         !_hayMasInvitados ||
@@ -1700,6 +1702,8 @@ class _InvitadosScreenState extends State<InvitadosScreen> {
       accion: accion,
       res: res,
     );
+    // 1.50 (A9c-17): re-chequeo tras el await, antes del setState.
+    if (!mounted) return;
     // Los fallidos quedan seleccionados para reintento (con op_id
     // NUEVO, G4.3: la respuesta ya consumió la intención).
     final fallidos = {
@@ -4285,6 +4289,8 @@ class _InvitadoDetalleScreenState extends State<InvitadoDetalleScreen> {
       await Navigator.of(context).push(RutaIron(
         builder: (_) => InscribirScreen(conversion: datos),
       ));
+      // 1.50 (A9c-17): al volver del formulario, la ficha pudo morir.
+      if (!mounted) return;
       await _cargar();
     } on InvitadoError catch (e) {
       _snack(e.mensaje);
