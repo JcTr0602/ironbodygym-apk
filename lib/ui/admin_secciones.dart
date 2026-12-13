@@ -231,6 +231,16 @@ class _SeccionCobrosScreenState extends State<SeccionCobrosScreen> {
           trainerId: trainerId, nombre: nombre);
       if (mounted) setState(() {});
       unawaited(_cargarMovimientos());
+    } catch (e) {
+      // A10-16·g + ADJ-150-11 (ACOTADA): el fallo se captura
+      // y se AVISA — la operación NO se da por hecha (no hay
+      // refresco de cierre) y el error no sube sin nombre.
+      AppLog.error('admin', 'confirmar_entrega_fallo', d: '$e');
+      if (mounted) {
+        mostrarSnack(context,
+            'No se pudo completar la operación. Revisa la caja antes de reintentar.',
+            significado: SignificadoChip.error);
+      }
     } finally {
       _operandoCobros = false;
       if (mounted) setState(() {});
@@ -248,6 +258,15 @@ class _SeccionCobrosScreenState extends State<SeccionCobrosScreen> {
           trainerId: trainerId, nombre: nombre, pendiente: pendiente);
       if (mounted) setState(() {});
       unawaited(_cargarMovimientos());
+    } catch (e) {
+      // A10-16·g + ADJ-150-11: captura + aviso; la recogida
+      // no se da por hecha.
+      AppLog.error('admin', 'registrar_recogida_fallo', d: '$e');
+      if (mounted) {
+        mostrarSnack(context,
+            'No se pudo completar la operación. Revisa la caja antes de reintentar.',
+            significado: SignificadoChip.error);
+      }
     } finally {
       _operandoCobros = false;
       if (mounted) setState(() {});
@@ -272,6 +291,15 @@ class _SeccionCobrosScreenState extends State<SeccionCobrosScreen> {
       await registrarGeneral();
       if (mounted) setState(() {});
       unawaited(_cargarMovimientos());
+    } catch (e) {
+      // A10-16·g + ADJ-150-11: captura + aviso; la recogida
+      // general no se da por hecha.
+      AppLog.error('admin', 'registrar_recogida_general_fallo', d: '$e');
+      if (mounted) {
+        mostrarSnack(context,
+            'No se pudo completar la operación. Revisa la caja antes de reintentar.',
+            significado: SignificadoChip.error);
+      }
     } finally {
       _operandoCobros = false;
       if (mounted) setState(() {});
@@ -1076,6 +1104,15 @@ class _SeccionGastosScreenState extends State<SeccionGastosScreen> {
     try {
       await widget.onAgregarGasto(categoriaInicial: categoriaInicial);
       if (mounted) setState(() {});
+    } catch (e) {
+      // A10-16·g + ADJ-150-11: captura + aviso; el gasto no
+      // se da por registrado.
+      AppLog.error('admin', 'agregar_gasto_fallo', d: '$e');
+      if (mounted) {
+        mostrarSnack(context,
+            'No se pudo completar la operación. Revisa los gastos antes de reintentar.',
+            significado: SignificadoChip.error);
+      }
     } finally {
       _operando = false;
       if (mounted) setState(() {});

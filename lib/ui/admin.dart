@@ -2058,6 +2058,17 @@ class _AdminScreenState extends State<AdminScreen> {
     _operacionEnCurso = true;
     try {
       await _confirmarEntregaImpl(trainerId: trainerId, nombre: nombre);
+    } catch (e) {
+      // A10-16·g + ADJ-150-11 (ACOTADA): captura + aviso en
+      // el callback — un fallo del flujo (p. ej. al leer los
+      // pagos antes del diálogo) ya no sube sin nombre ni
+      // deja creer que la entrega se confirmó.
+      AppLog.error('admin', 'confirmar_entrega_callback_fallo', d: '$e');
+      if (mounted) {
+        mostrarSnack(context,
+            'No se pudo completar la entrega. Revisa la caja antes de reintentar.',
+            significado: SignificadoChip.error);
+      }
     } finally {
       _operacionEnCurso = false;
     }
@@ -2211,6 +2222,15 @@ class _AdminScreenState extends State<AdminScreen> {
     try {
       await _registrarRecogidaImpl(
           trainerId: trainerId, nombre: nombre, pendiente: pendiente);
+    } catch (e) {
+      // A10-16·g + ADJ-150-11: captura + aviso en el
+      // callback; la recogida no se da por registrada.
+      AppLog.error('admin', 'registrar_recogida_callback_fallo', d: '$e');
+      if (mounted) {
+        mostrarSnack(context,
+            'No se pudo registrar la recogida. Revisa la caja antes de reintentar.',
+            significado: SignificadoChip.error);
+      }
     } finally {
       _recogidaEnCurso = false;
     }
