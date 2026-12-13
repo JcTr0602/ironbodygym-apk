@@ -14069,14 +14069,14 @@ class LocalDb {
   /// residual de R2#7): borra la op SIN revertir sus
   /// efectos optimistas en el espejo — a diferencia de
   /// [cancelOp], que pasa por [resolverEfectosOpMuerta] en
-  /// la misma transacción. Queda viva SOLO porque sus dos
-  /// llamadores actuales compensan a mano y solo crean ops
-  /// `pago_mensual` («Deshacer último pago» de pago.dart y
-  /// `_deshacer` de confirmacion_cobro.dart: restauran el
-  /// espejo con updateMirrorPagadoHasta tras borrar).
-  /// Un llamador NUEVO con otro tipo de op NO debe usarla:
-  /// que use cancelOp. El contrato lo vigila
-  /// test/oleada2_fase2_adjudicacion_c_test.dart (F-17).
+  /// la misma transacción.
+  /// 1.50 (A2-27·B): sus dos llamadores históricos
+  /// («Deshacer último pago» de pago.dart y `_deshacer` de
+  /// confirmacion_cobro.dart) YA migraron a cancelOp: la
+  /// reversión nace atómica y la foto/restauración manual
+  /// quedan como respaldo. Esta primitiva queda SIN
+  /// llamadores de UI: un llamador NUEVO NO debe usarla;
+  /// que use cancelOp.
   Future<int> deleteOp(String opUuid) async {
     final d = await db;
     return d.delete('ops_queue',

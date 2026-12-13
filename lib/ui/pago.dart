@@ -800,8 +800,9 @@ class _PagoScreenState extends State<PagoScreen> {
 
   /// Deshace el último cobro propio del día.
   ///
-  /// - Op local pendiente/error: nunca llegó al servidor → se elimina
-  ///   de la cola (deleteOp solo borra esos estados, es seguro).
+  /// - Op local pendiente/error: nunca llegó al servidor → se
+  ///   cancela de la cola con cancelOp (A2-27·B: la reversión
+  ///   del espejo nace atómica en la misma transacción).
   /// - Pago en espejo: se encola 'anular_pago' (op ya soportada por
   ///   el servidor).
   /// - Op 'enviada' (en camino): no se toca, se avisa que espere.
@@ -888,19 +889,20 @@ class _PagoScreenState extends State<PagoScreen> {
 
     if (u.esLocal && u.opUuid != null) {
       if (u.estadoOp == 'pendiente' || u.estadoOp == 'error') {
-        // Nunca se envió: borrar la op es seguro.
-        // SA-03: comprobar el borrado antes de anunciarlo.
-        // Autoauditoría 1.22 #2 (D2-06): el ORDEN importa —
-        // primero se borra la op y SOLO si se borró se restaura
-        // el espejo. Antes se restauraba el pagado_hasta primero
-        // y, si deleteOp devolvía 0 (la op ya había subido entre
-        // la carga y el toque), el espejo quedaba revertido con
-        // el pago vivo en el servidor: el cliente aparecía
-        // vencido en este teléfono estando pagado.
-        final borradas =
-            await LocalDb.instance.deleteOp(u.opUuid!);
+        // Nunca se envió: cancelar la op es seguro.
+        // 1.50 (A2-27·B): cancelOp, no deleteOp — la
+        // reversión del vencimiento optimista la hace el
+        // embudo resolverEfectosOpMuerta DENTRO de la misma
+        // transacción que el borrado (atómica); la
+        // restauración manual de abajo queda como RESPALDO
+        // (idempotente: fija el mismo valor anterior), no
+        // como mecanismo. SA-03: comprobar el borrado antes
+        // de anunciarlo (si la op ya subió, cancelOp no la
+        // toca y no se anuncia deshecho).
+        final cancelada =
+            await LocalDb.instance.cancelOp(u.opUuid!);
         if (!mounted) return;
-        if (borradas == 0) {
+        if (!cancelada) {
           mostrarSnack(context, 'Ese pago se está sincronizando, intenta en unos segundos', significado: SignificadoChip.alerta);
           return;
         }

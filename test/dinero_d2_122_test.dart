@@ -183,15 +183,20 @@ void main() {
           isTrue);
       expect(src.contains('ya no está en este teléfono'), isTrue);
     });
-    test('D2-06 pago: deleteOp ANTES de restaurar el espejo', () {
+    test('D2-06 pago: cancelOp ANTES de restaurar el espejo', () {
+      // 1.50 (A2-27·B, corrección): el deshacer migró de
+      // deleteOp a cancelOp (reversión atómica por el
+      // embudo); la restauración manual queda de respaldo
+      // DESPUÉS de la cancelación confirmada.
       final src = _leer('lib/ui/pago.dart');
       final cuerpo =
           src.substring(src.indexOf('Future<void> _deshacerUltimo'));
-      final iDel = cuerpo.indexOf('deleteOp(u.opUuid');
+      final iDel = cuerpo.indexOf('cancelOp(u.opUuid');
       final iRes = cuerpo.indexOf('updateMirrorPagadoHasta');
       expect(iDel, greaterThanOrEqualTo(0));
       expect(iRes, greaterThan(iDel),
-          reason: 'si el borrado devuelve 0, el espejo no se toca');
+          reason: 'si la cancelación no ocurre, el espejo '
+              'no se toca');
     });
     test('D2-07 suplementos: stock y costo estrictos', () {
       final src = _leer('lib/ui/suplementos.dart');

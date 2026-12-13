@@ -631,7 +631,12 @@ class _ConfirmacionOperacionScreenState
     }
     // SA-03: si el borrado no tocó la fila, un push forzado la
     // subió entre la comprobación y aquí: no se anuncia deshecho.
-    final borradas = await LocalDb.instance.deleteOp(uuid);
+    // 1.50 (A2-27·B): cancelOp en vez de deleteOp — la
+    // reversión nace atómica (embudo de efectos en la misma
+    // transacción); la foto de arriba queda como RESPALDO de
+    // recuperación, no como mecanismo de reversión.
+    final canceladaBool = await LocalDb.instance.cancelOp(uuid);
+    final borradas = canceladaBool ? 1 : 0;
     _timer?.cancel();
     if (borradas == 0) {
       // DIN2-5-14: la op SÍ subió — la foto recién guardada

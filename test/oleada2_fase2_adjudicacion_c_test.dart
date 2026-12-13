@@ -183,8 +183,11 @@ void main() {
   });
 
   group('F-17: deleteOp fijada por contrato', () {
-    test('los únicos llamadores en lib/ son los dos '
-        'diálogos que compensan pago_mensual a mano', () {
+    // 1.50 (A2-27·B, corrección de contrato): los dos
+    // diálogos migraron a cancelOp — deleteOp ya no tiene
+    // llamadores fuera de su propia definición.
+    test('deleteOp ya no tiene llamadores en lib/ fuera de '
+        'localdb (A2-27·B: todos a cancelOp)', () {
       final llamadores = <String>{};
       for (final e
           in Directory('lib').listSync(recursive: true)) {
@@ -200,12 +203,10 @@ void main() {
           llamadores,
           {
             'lib/localdb.dart',
-            'lib/ui/pago.dart',
-            'lib/ui/confirmacion_cobro.dart',
           },
           reason: 'deleteOp es primitiva peligrosa: cualquier '
-              'llamador nuevo debe pasar por el embudo de '
-              'efectos o compensar como estos dos');
+              'llamador nuevo debe pasar por cancelOp y su '
+              'embudo de efectos (A2-27·B)');
     });
   });
 
