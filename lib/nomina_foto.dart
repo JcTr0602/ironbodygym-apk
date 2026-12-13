@@ -140,12 +140,30 @@ Future<List<Map<String, dynamic>>> leerBonosMesConMigracion(
   List<Map<String, dynamic>> bonos = [];
   final jsonStr = prefs.getString(claveLista);
   if (jsonStr != null && jsonStr.isNotEmpty) {
+    // 1.50 A9b-17: salvamento FILA A FILA del JSON legado —
+    // antes una sola entrada sucia tumbaba la lista entera
+    // (el cast en bloque caía al catch y los bonos legibles
+    // se perdían con ella). Lo irrecuperable se descarta
+    // con registro; lo legible migra.
     try {
-      final lista = jsonDecode(jsonStr) as List;
-      bonos = lista
-          .map((e) => Map<String, dynamic>.from(e as Map))
-          .toList();
-    } catch (_) {}
+      final lista = jsonDecode(jsonStr);
+      if (lista is List) {
+        var descartadas = 0;
+        for (final e in lista) {
+          try {
+            bonos.add(Map<String, dynamic>.from(e as Map));
+          } catch (_) {
+            descartadas++;
+          }
+        }
+        if (descartadas > 0) {
+          AppLog.error('nomina', 'bonos_legado_filas_descartadas',
+              d: '$descartadas de ${lista.length}');
+        }
+      }
+    } catch (e) {
+      AppLog.error('nomina', 'bonos_legado_json_ilegible', d: '$e');
+    }
   } else {
     // Migración: bono simple viejo → entrada en la lista.
     final bonoViejo = prefs.getDouble(claveSimple);

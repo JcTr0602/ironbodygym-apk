@@ -48,6 +48,7 @@ import 'dart:convert';
 
 import 'package:uuid/uuid.dart';
 
+import 'app_log.dart';
 import 'localdb.dart';
 import 'nomina_calc.dart';
 import 'tiempo.dart';
@@ -422,7 +423,16 @@ class BonosNominaService {
             'creado_en': '${b['creado_en'] ?? ''}',
           },
           txn: txn,
-        );
+          );
+        } catch (e) {
+          filasFallidas++;
+          AppLog.error('nomina', 'migracion_bono_fila_fallo',
+              d: '$e');
+        }
+      }
+      if (filasFallidas > 0) {
+        AppLog.error('nomina', 'migracion_bonos_filas_descartadas',
+            d: '$filasFallidas de ${bonosViejos.length}');
       }
       await txn.rawUpdate(
           "INSERT OR REPLACE INTO meta(k,v) VALUES(?,?)", [sello, '1']);
