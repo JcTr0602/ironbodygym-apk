@@ -2099,7 +2099,29 @@ class _AjustesScreenState extends State<AjustesScreen> {
         _msg('No hay fotos de este tipo guardadas en este '
             'teléfono.');
       }
-      if (n > 0) SyncEngine.instance.run();
+      if (n > 0) {
+        // A10-35·g (1.50): run() se ESPERA con try/catch/
+        // finally y guarda mounted — antes iba sin await ni
+        // catch: un fallo quedaba sin registrar y la tarjeta
+        // de seguimiento nunca se cerraba en la sesión. La
+        // tarjeta se cierra en finally; el error se registra
+        // y se muestra breve.
+        try {
+          await SyncEngine.instance.run();
+        } catch (e) {
+          AppLog.error('ajustes', 'resync_fotos_run_fallo', d: '$e');
+          if (mounted) {
+            _msgError('La resincronización de fotos falló. '
+                'Quedó registrado; inténtalo de nuevo.');
+          }
+        } finally {
+          if (mounted) {
+            setState(() => _resyncEnSeguimiento = null);
+          } else {
+            _resyncEnSeguimiento = null;
+          }
+        }
+      }
     } catch (e) {
       if (!mounted) return;
       _msgError('No se pudo resincronizar: ${mensajeErrorAmable(e)}');
