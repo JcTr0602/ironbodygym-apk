@@ -32,6 +32,12 @@ class _BandejaScreenState extends State<BandejaScreen>
     with SingleTickerProviderStateMixin {
   final _db = LocalDb.instance;
   bool _cargando = true;
+  // A10-26·i (1.50): refresco con datos ya visibles — la lista
+  // se mantiene (y su scroll) con un indicador pequeño, sin
+  // volver al spinner completo.
+  bool _refrescando = false;
+  bool _hayDatos() =>
+      _solicitudes.isNotEmpty || _borradores.isNotEmpty || _entrenadores.isNotEmpty;
   bool _acceso = false;
   bool _errorCarga = false;
   bool _esDueno = false;
@@ -91,7 +97,13 @@ class _BandejaScreenState extends State<BandejaScreen>
     // setState inicial lanzaba tras dispose.
     if (!mounted) return;
     setState(() {
-      _cargando = true;
+      // A10-26·i: spinner completo SOLO en la primera carga
+      // sin datos; con lista visible, refresco discreto.
+      if (_hayDatos()) {
+        _refrescando = true;
+      } else {
+        _cargando = true;
+      }
       _errorCarga = false;
     });
     // Panel Terra (alta): la puerta VA ANTES de las lecturas — un
@@ -107,6 +119,7 @@ class _BandejaScreenState extends State<BandejaScreen>
           _acceso = true;
           _errorCarga = true;
           _cargando = false;
+          _refrescando = false;
           // (1.36 H-B4 136-971) sin foto buena no quedan
           // listas viejas ni conteos en el título.
           _solicitudes = [];
@@ -124,6 +137,7 @@ class _BandejaScreenState extends State<BandejaScreen>
         _borradores = [];
         _entrenadores = [];
         _cargando = false;
+          _refrescando = false;
       });
       return;
     }
@@ -187,6 +201,7 @@ class _BandejaScreenState extends State<BandejaScreen>
         _clientes = clientes;
         _nombresTid = nombresTid;
         _cargando = false;
+          _refrescando = false;
       });
     } catch (_) {
       // Panel Terra (media): error ≠ lista vacía. Un fallo de
@@ -198,6 +213,7 @@ class _BandejaScreenState extends State<BandejaScreen>
           _acceso = true;
           _errorCarga = true;
           _cargando = false;
+          _refrescando = false;
           _solicitudes = [];
           _borradores = [];
           _entrenadores = [];
@@ -779,6 +795,17 @@ class _BandejaScreenState extends State<BandejaScreen>
       appBar: appBarIron(
         'Bandeja GymPedia${pendientes > 0 ? ' ($pendientes)' : ''}',
         acciones: [
+          // A10-26·i: indicador pequeño de refresco con la
+          // lista visible (el scroll no se pierde).
+          if (_refrescando)
+            const Padding(
+              padding: EdgeInsets.all(14),
+              child: SizedBox(
+                width: 18,
+                height: 18,
+                child: CircularProgressIndicator(strokeWidth: 2),
+              ),
+            ),
           IconButton(
             icon: const Icon(Icons.refresh_rounded),
             onPressed: _actualizarBandeja,
