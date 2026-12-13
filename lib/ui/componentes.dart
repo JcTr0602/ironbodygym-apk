@@ -405,7 +405,10 @@ class TarjetaAccionesCliente extends StatelessWidget {
               onTap: onCongelar!,
             ),
           if (onCongelar != null && onPapelera != null)
-            const Divider(height: 1),
+            // 1.50 (B5b-19): el divisor lleva el color de
+            // borde sutil de la casa (antes el gris por
+            // defecto del tema, ajeno a la paleta).
+            Divider(height: 1, color: AppColores.bordeSutil(context)),
           // F3B-08 (1.48): «A papelera» baja a su zona
           // propia, SEPARADA y ROTULADA al final de la
           // tarjeta, con su explicación — nunca compacta
@@ -429,7 +432,10 @@ class TarjetaAccionesCliente extends StatelessWidget {
               peligro: true,
             ),
             const Padding(
-              padding: EdgeInsets.only(left: 46),
+              // 1.50 (B5b-19): la explicación se alinea con
+              // el TÍTULO de las filas (pastilla 38 + hueco
+              // 16 del ListTile = 54), no a 46 en el vacío.
+              padding: EdgeInsets.only(left: 54),
               child: Text(
                 'El cliente sale de las listas; se puede '
                 'recuperar desde la Papelera del Panel.',
@@ -5063,7 +5069,19 @@ class FilaLibro extends StatelessWidget {
                     ],
                   ),
                 if (detalle != null)
-                  Text(detalle!, style: AppTexto.secundario),
+                  // 1.50 (B5b-19): el detalle se alinea con
+                  // el CONCEPTO — con método, el concepto
+                  // empieza tras el punto (10) y su hueco
+                  // (6); sin método, a la izquierda de la
+                  // columna, como siempre. Y respira del
+                  // concepto con el hueco mínimo (cara
+                  // B6b-11 del mismo solape).
+                  Padding(
+                    padding: EdgeInsets.only(
+                        left: metodo != null ? 16 : 0,
+                        top: AppEspacio.xs),
+                    child: Text(detalle!, style: AppTexto.secundario),
+                  ),
               ],
             ),
           ),
