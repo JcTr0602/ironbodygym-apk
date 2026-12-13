@@ -841,6 +841,29 @@ String? etiquetaOpAjena(Map<String, dynamic> op,
 /// Detalles legibles del payload según el tipo de operación (v1.0.11).
 /// v1.3.4: extraído de `_ColaScreenState._detallesOp` a función top-level
 /// para reutilizarlo en [DetalleSyncScreen].
+/// 1.50 (A10-20·e, pura): el detalle FAIL-CLOSED de una
+/// op cuando la búsqueda del cliente falla — solo tipo
+/// de operación, estado y fecha (de la FILA de la op, no
+/// del payload) y el aviso del error. Ningún campo del
+/// payload: sin comprobar el cliente, no se sabe si es
+/// protegido.
+List<String> detallesOpSinPayload(Map<String, dynamic> op) {
+  final out = <String>[
+    'Tipo: ${op['tipo'] ?? 'operación'}',
+    'No se pudo comprobar el cliente de esta operación: '
+        'el detalle queda oculto.',
+  ];
+  final estado = '${op['estado'] ?? ''}';
+  if (estado.isNotEmpty && estado != 'null') {
+    out.add('Estado: $estado');
+  }
+  final fecha = '${op['creado_en'] ?? op['ts'] ?? ''}';
+  if (fecha.isNotEmpty && fecha != 'null') {
+    out.add('Fecha: ${fmtFecha(fecha)}');
+  }
+  return out;
+}
+
 Future<List<String>> detallesDeOp(Map<String, dynamic> op) async {
   final detalles = <String>[];
   Map<String, dynamic> payload = {};
@@ -861,7 +884,15 @@ Future<List<String>> detallesDeOp(Map<String, dynamic> op) async {
     try {
       final c = await clientePorId(int.tryParse('$cidRaw') ?? 0);
       if (c != null && esVistaProtegida(c)) return ['Cliente protegido'];
-    } catch (_) {}
+    } catch (e) {
+      // 1.50 (A10-20·e): FAIL-CLOSED como el resto de la
+      // pantalla — si la búsqueda del cliente FALLA, no
+      // se sabe si es protegido y NO se pinta ningún
+      // campo del payload: solo tipo de operación,
+      // estado, fecha y el error de búsqueda.
+      AppLog.error('cola', 'detalles_op_busqueda_fallo', d: '$e');
+      return detallesOpSinPayload(op);
+    }
   }
 
   // Nombre del cliente si hay cliente_id
