@@ -221,6 +221,9 @@ class _AjustesScreenState extends State<AjustesScreen> {
   bool _guardandoTarifaNomina = false;
   // F2E-09: la tarifa avisa de cambios sin guardar.
   String _tarifaNominaCargada = '';
+  // A10-31·a: la tarifa quedó guardada aquí pero su
+  // distribución sigue pendiente (visible en la sección).
+  bool _tarifaPendienteDistribuir = false;
   // 1.36 H-B3 (136-844): operación larga de Datos/
   // Diagnóstico en curso (clave de la fila): bloquea el
   // resto y pinta el progreso en su fila.
@@ -416,6 +419,15 @@ class _AjustesScreenState extends State<AjustesScreen> {
     // (Yunque R2-X1) si una lectura del perfil lanza a
     // mitad, NO se finge que los valores por defecto son
     // los del usuario: se marca el fallo y se avisa.
+    // A10-31·a: al abrir Ajustes se reintenta la
+    // distribución pendiente de la tarifa y se refresca su
+    // visibilidad (la sync también la reintenta al entrar
+    // la op en cola y empujarla el motor).
+    unawaited(_perfil.reintentarDistribucionTarifa().then((sinPendiente) {
+      if (mounted) {
+        setState(() => _tarifaPendienteDistribuir = !sinPendiente);
+      }
+    }));
     try {
       await _cargarDatos();
       // A10-23·g: un reintento BUENO apaga la marca de
@@ -525,8 +537,18 @@ class _AjustesScreenState extends State<AjustesScreen> {
       return;
     }
     try {
-      await _perfil.setPagoEntrenador(tarifa.toInt());
+      // A10-31·a: el desenlace distingue guardada aquí de
+      // distribuida — si la op no entró en cola, el aviso lo
+      // dice («guardada aquí, pendiente de distribuir») y el
+      // pendiente queda visible en la sección hasta que entre.
+      final resTarifa = await _perfil.setPagoEntrenador(tarifa.toInt());
       if (!mounted) return;
+      if (!resTarifa.guardadaLocal) {
+        mostrarSnack(context,
+            'La tarifa no se pudo guardar en este teléfono.',
+            significado: SignificadoChip.error);
+        return;
+      }
       // Argón Acceso #9: que el cambio viaje ya, no en el
       // próximo evento de sync.
       SyncEngine.instance.push();
@@ -539,9 +561,17 @@ class _AjustesScreenState extends State<AjustesScreen> {
       setState(() {
         _tarifaNominaCtrl.text = '${tarifa.toInt()}';
         _tarifaNominaCargada = '${tarifa.toInt()}';
+        _tarifaPendienteDistribuir = !resTarifa.distribucionEncolada;
       });
-      mostrarSnack(context, 'Tarifa actualizada',
-          significado: SignificadoChip.exito);
+      if (resTarifa.distribucionEncolada) {
+        mostrarSnack(context, 'Tarifa actualizada',
+            significado: SignificadoChip.exito);
+      } else {
+        mostrarSnack(context,
+            'Tarifa guardada aquí, pendiente de distribuir. '
+            'Se reintentará al sincronizar.',
+            significado: SignificadoChip.alerta);
+      }
     } catch (e) {
       AppLog.error('ajustes', 'guardar_tarifa_fallo', d: '$e');
       if (mounted) {
@@ -3161,6 +3191,18 @@ class _AjustesScreenState extends State<AjustesScreen> {
                               ),
                             ),
                         ]),
+                        // A10-31·a: el pendiente de
+                        // distribución se VE hasta que entre.
+                        if (_tarifaPendienteDistribuir)
+                          Padding(
+                            padding:
+                                const EdgeInsets.only(top: AppEspacio.sm),
+                            child: Text(
+                              'Guardada aquí, pendiente de distribuir',
+                              style: AppTexto.metadato.copyWith(
+                                  color: AppColores.alertaOscuro),
+                            ),
+                          ),
                       ],
                     ),
                     const SizedBox(height: AppEspacio.sm),

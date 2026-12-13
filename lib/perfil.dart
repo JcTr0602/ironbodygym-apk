@@ -888,32 +888,86 @@ class PerfilService {
   Future<bool> tarifaNominaConfirmada() async =>
       (await getPagoEntrenador()) > 0;
 
-  Future<void> setPagoEntrenador(int monto) async {
+  /// A10-31·a (1.50): claves del pendiente de distribución
+  /// de la tarifa — si la op de distribución no entra en
+  /// cola, la tarifa queda guardada SOLO aquí y el pendiente
+  /// se muestra y se reintenta hasta que entre.
+  static const kTarifaPendienteDistribuir =
+      'pago_entrenador_pendiente_distribuir';
+  static const kTarifaPendienteMonto = 'pago_entrenador_pendiente_monto';
+
+  /// ¿Quedó una tarifa guardada aquí sin distribuir?
+  Future<bool> tarifaPendienteDeDistribuir() async =>
+      (await _p).getBool(kTarifaPendienteDistribuir) ?? false;
+
+  Future<bool> _encolarDistribucionTarifa(int monto) async {
+    await LocalDb.instance.queueOp(
+      opUuid: const Uuid().v4(),
+      tipo: 'actualizar_config_gym', // == kTipoOpActualizarConfigGym
+      payload: {
+        'config': {'pago_entrenador_por_cliente': '$monto'},
+        'fecha_hora_havana': isoHabana(ahoraHabana()),
+        'autor_dueno_id': AuthService().telegramId,
+      },
+    );
+    final p = await _p;
+    await p.setBool(kTarifaPendienteDistribuir, false);
+    return true;
+  }
+
+  /// A10-31·a: reintenta la distribución pendiente (al
+  /// arrancar la pantalla de ajustes / al sincronizar).
+  /// Devuelve true si ya no queda pendiente.
+  Future<bool> reintentarDistribucionTarifa() async {
+    final p = await _p;
+    if (!(p.getBool(kTarifaPendienteDistribuir) ?? false)) return true;
+    final monto = p.getInt(kTarifaPendienteMonto);
+    if (monto == null) {
+      await p.setBool(kTarifaPendienteDistribuir, false);
+      return true;
+    }
+    try {
+      return await _encolarDistribucionTarifa(monto);
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// Guarda la tarifa y devuelve el desenlace HONESTO:
+  /// guardadaLocal (tabla+prefs de este teléfono) y
+  /// distribucionEncolada (la op que la reparte entró en
+  /// cola). Antes ambos catch se tragaban y la tarifa se
+  /// anunciaba «guardada» aunque nunca entrara en cola.
+  Future<({bool guardadaLocal, bool distribucionEncolada})>
+      setPagoEntrenador(int monto) async {
     // Guardar en ambos: tabla (para sync) y prefs (caché).
+    var guardadaLocal = true;
     try {
       await LocalDb.instance.setConfigNegocio(
         'pago_entrenador_por_cliente',
         '$monto',
         'dueno',
       );
-    } catch (_) {}
+    } catch (_) {
+      guardadaLocal = false;
+    }
     await (await _p).setInt('pago_entrenador', monto);
     await (await _p).setBool('pago_entrenador_confirmado', true);
     // 1.15 (Panel A4): que VIAJE al servidor para que los
     // entrenadores lo reciban por ajustes (antes solo quedaba local
     // y seguían con 150). El servidor lo acepta en _CONFIG_PRECIOS
     // y lo publica en sync_estado.ajustes.
+    var encolada = false;
     try {
-      await LocalDb.instance.queueOp(
-        opUuid: const Uuid().v4(),
-        tipo: 'actualizar_config_gym', // == kTipoOpActualizarConfigGym
-        payload: {
-          'config': {'pago_entrenador_por_cliente': '$monto'},
-          'fecha_hora_havana': isoHabana(ahoraHabana()),
-          'autor_dueno_id': AuthService().telegramId,
-        },
-      );
-    } catch (_) {}
+      encolada = await _encolarDistribucionTarifa(monto);
+    } catch (_) {
+      // A10-31·a: queda marcada PENDIENTE de distribuir (con
+      // su monto) para reintentarla y mostrarla.
+      final p = await _p;
+      await p.setBool(kTarifaPendienteDistribuir, true);
+      await p.setInt(kTarifaPendienteMonto, monto);
+    }
+    return (guardadaLocal: guardadaLocal, distribucionEncolada: encolada);
   }
 
   /// Avisar cuando una sincronización falla (item 11).
