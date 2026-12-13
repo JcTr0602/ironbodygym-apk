@@ -104,13 +104,27 @@ class _MarcasClienteScreenState extends State<MarcasClienteScreen> {
       context: context,
       builder: (ctx) => DialogoApp(
         titulo: 'Verificar marca',
-        contenido: Text(textoConfirmacionMarca(
-          ejercicio: (m.ejercicioNombre ?? '').trim().isEmpty
-              ? 'Ejercicio'
-              : m.ejercicioNombre!,
-          pesoKg: m.peso,
-          fecha: fmtFecha(m.fecha),
-        )),
+        contenido: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(textoConfirmacionMarca(
+              ejercicio: (m.ejercicioNombre ?? '').trim().isEmpty
+                  ? 'Ejercicio'
+                  : m.ejercicioNombre!,
+              pesoKg: m.peso,
+              fecha: fmtFecha(m.fecha),
+            )),
+            const SizedBox(height: AppEspacio.sm),
+            // 1.50 (B2b-19): la consecuencia se dice al
+            // confirmar, no en un párrafo fijo de la lista.
+            const Text(
+              'Deja registrado quién la avaló y cuándo; '
+              'editarla en la app le retira el aval.',
+              style: AppTexto.secundario,
+            ),
+          ],
+        ),
         acciones: [
           TextButton(
               onPressed: () => Navigator.of(ctx).pop(false),
@@ -190,11 +204,11 @@ class _MarcasClienteScreenState extends State<MarcasClienteScreen> {
             case 1:
               return const SizedBox(height: AppEspacio.xs);
             case 2:
+              // 1.50 (B2b-19): una sola línea de contexto; la
+              // consecuencia de verificar vive en el diálogo
+              // de confirmación, donde se decide.
               return const Text(
-                'Las marcas que registra en su app de Clientes. '
-                'Verificar una marca deja registrado quién la '
-                'avaló y cuándo; editarla en la app le retira '
-                'el aval.',
+                'Las marcas que registra en su app de Clientes.',
                 style: AppTexto.secundario,
               );
             case 3:
@@ -212,7 +226,7 @@ class _MarcasClienteScreenState extends State<MarcasClienteScreen> {
                 estado: 'cargando',
                 child: Tarjeta(
                   child: FilaVerificandoFicha(
-                      texto: 'Marcas: verificando…'),
+                      texto: 'Cargando marcas…'),
                 ));
           }
           if (_sinConexion || _errorServidor) {
@@ -311,7 +325,13 @@ class _MarcasClienteScreenState extends State<MarcasClienteScreen> {
                 // (021-10).
                 if (!m.verificada &&
                     (m.ejercicioNombre ?? '').trim().isNotEmpty)
-                  TextButton.icon(
+                  // 1.50 (B2b-19): «Verificar» es la acción de la
+                  // fila: FilledButton compacto, no un TextButton
+                  // perdido junto al chip.
+                  FilledButton.icon(
+                    style: FilledButton.styleFrom(
+                      visualDensity: VisualDensity.compact,
+                    ),
                     onPressed:
                         verificando ? null : () => _verificar(m),
                     // 136-535: el intercambio icono/spinner
