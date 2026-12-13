@@ -291,6 +291,21 @@ class AppColores {
   /// Superficie 2 del tema táctico oscuro.
   static const acero = Color(0xFF1E2936);
 
+  // 1.50 (B5b-07): los extremos de la barra INACTIVA del
+  // gráfico de barras — vivían como degradado literal
+  // grafito constante en ambos temas (en oscuro se
+  // fundía con el fondo; en claro era un grafito ajeno
+  // al papel). Pareja por brillo, como todo token.
+  static const barraInactivaExtremoOscuro = Color(0xFF3A4552);
+  static const barraInactivaClaro = Color(0xFFD3D9DE);
+  static const barraInactivaExtremoClaro = Color(0xFFAEB9C4);
+
+  /// Extremos de la barra inactiva según el brillo.
+  static List<Color> barraInactivaDe(BuildContext context) =>
+      Theme.of(context).brightness == Brightness.dark
+          ? const [grafitoTactico, barraInactivaExtremoOscuro]
+          : const [barraInactivaClaro, barraInactivaExtremoClaro];
+
   /// Superficie 2 del Modo Sol.
   static const grisTecnico = Color(0xFFE8ECEF);
 

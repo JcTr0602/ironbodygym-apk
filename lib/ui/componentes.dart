@@ -6437,15 +6437,18 @@ class GraficoBarrasDiarias extends StatelessWidget {
                                   gradient: LinearGradient(
                                     begin: Alignment.bottomCenter,
                                     end: Alignment.topCenter,
+                                    // 1.50 (B5b-07): la barra
+                                    // inactiva sale de tokens
+                                    // por brillo (antes un
+                                    // literal grafito constante
+                                    // en ambos temas).
                                     colors: hayHoy && i == indiceHoy
                                         ? const [
                                             AppColores.naranjaOscuro,
                                             AppColores.naranja,
                                           ]
-                                        : const [
-                                            AppColores.grafitoTactico,
-                                            Color(0xFF3A4552),
-                                          ],
+                                        : AppColores.barraInactivaDe(
+                                            context),
                                   ),
                                   borderRadius:
                                       const BorderRadius.vertical(
