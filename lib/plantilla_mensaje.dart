@@ -46,7 +46,14 @@ class PlantillaRender {
   /// literales, sin sustituir).
   final List<String> bloqueadas;
 
-  const PlantillaRender(this.texto, this.bloqueadas);
+  /// A10-21·b: variables PERMITIDAS cuyo dato no venía en
+  /// el mapa (quedaron literales): también bloquean el
+  /// envío — el placeholder roto no va al WhatsApp del
+  /// cliente.
+  final List<String> sinDato;
+
+  const PlantillaRender(this.texto, this.bloqueadas,
+      [this.sinDato = const []]);
 }
 
 /// Render puro y testeable. [datos] puede traer claves prohibidas:
@@ -62,10 +69,18 @@ class PlantillaRender {
 PlantillaRender renderPlantilla(
     String cuerpo, Map<String, String> datos) {
   final bloqueadas = <String>[];
+  final sinDato = <String>[];
   String sustituir(Match m) {
     final v = (m.group(1) ?? m.group(2))!;
     if (kVariablesPlantilla.contains(v)) {
-      return datos[v] ?? m.group(0)!;
+      final dato = datos[v];
+      if (dato == null) {
+        // A10-21·b: permitida pero SIN dato: queda literal
+        // y se reporta para bloquear el envío.
+        if (!sinDato.contains(v)) sinDato.add(v);
+        return m.group(0)!;
+      }
+      return dato;
     }
     if (!bloqueadas.contains(v)) bloqueadas.add(v);
     return m.group(0)!;
@@ -77,7 +92,7 @@ PlantillaRender renderPlantilla(
   // re-escaneaba y podía sustituirse o corromperse en
   // la segunda; en una pasada lo insertado no se toca.
   final texto = cuerpo.replaceAllMapped(_reVariablePlantilla, sustituir);
-  return PlantillaRender(texto, bloqueadas);
+  return PlantillaRender(texto, bloqueadas, sinDato);
 }
 
 /// Aviso de frescura (puro: [ahora] se inyecta para testear).
@@ -165,6 +180,15 @@ List<String> bloqueosEnvioPlantilla({
   if (render.bloqueadas.isNotEmpty) {
     bloqueos.add('La plantilla usa variables no permitidas '
         '(${render.bloqueadas.map((b) => '{{$b}}').join(', ')}): '
+        'saldrían tal cual, con las llaves, en el mensaje.');
+  }
+  // A10-21·b: permitidas sin dato (salvo folio_recibo, que
+  // tiene su propio bloqueo justo debajo).
+  final sinDato = render.sinDato.where((v) => v != 'folio_recibo');
+  if (sinDato.isNotEmpty) {
+    bloqueos.add('La plantilla usa variables sin dato en '
+        'este envío '
+        '(${sinDato.map((b) => '{{$b}}').join(', ')}): '
         'saldrían tal cual, con las llaves, en el mensaje.');
   }
   final usaFolio = _reFolioRecibo.hasMatch(cuerpo);
