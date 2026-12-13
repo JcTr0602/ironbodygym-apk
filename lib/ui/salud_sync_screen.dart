@@ -658,7 +658,26 @@ class _SaludSyncScreenState extends State<SaludSyncScreen> {
                                   t.estado == EstadoSyncTelefono.sinRegistro,
                             ),
                         ]),
-                      if (d.tablas.isNotEmpty)
+                      // 1.50 (B7-09): sin tablas la sección NO
+                      // desaparece (se leía como «todo bien»):
+                      // se pinta distinguiendo vacío de «sin
+                      // verificar» con los campos que ya trae
+                      // la foto (manifiestoSinLeer/sinVerificar).
+                      if (d.tablas.isEmpty)
+                        seccionAdmin(context, Icons.table_chart_rounded,
+                          'Tablas', [
+                        if (d.manifiestoSinLeer || d.sinVerificar.isNotEmpty)
+                          filaAdmin(context, null, 'Estado de las tablas',
+                              'sin verificar',
+                              negrita: true)
+                        else
+                          const Text(
+                            'Sin tablas que enseñar: el manifiesto '
+                            'vino vacío.',
+                            style: AppTexto.secundario,
+                          ),
+                      ])
+                      else
                         seccionAdmin(context, Icons.table_chart_rounded,
                           'Tablas (${d.tablas.length})', [
                         // (1.36 H-B4 136-898) plegadas por estado:

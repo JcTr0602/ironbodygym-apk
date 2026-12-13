@@ -813,25 +813,18 @@ class _CentroSyncScreenState extends State<CentroSyncScreen> {
         const Text('Historial de sincronizaciones', style: AppTexto.subtitulo),
         const SizedBox(height: 8),
         if (_corridas.isEmpty)
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                // L4-1: con lecturas fallidas el vacío no se
-                // afirma: puede haber corridas y no leerse.
-                _lecturasFallidas > 0
-                    ? 'No se pudo leer el historial del diario.'
-                    : 'Todavía no hay corridas registradas en el diario.',
-                style: AppTexto.cuerpo
-                    .copyWith(color: AppColores.textoSecundario(context)),
-              ),
-              // (1.36 H-B4 136-896) el vacío trae su acción.
-              TextButton.icon(
-                onPressed: _cargar,
-                icon: const Icon(Icons.refresh_rounded, size: 18),
-                label: const Text('Revisar de nuevo'),
-              ),
-            ],
+          // 1.50 (B7-09): el vacío del historial habla el
+          // lenguaje único de la casa (EstadoVacio de sección),
+          // no un Text suelto con su TextButton — y sigue sin
+          // afirmar el vacío cuando la lectura falló (L4-1).
+          EstadoVacio(
+            sinMarco: true,
+            icono: Icons.sync_rounded,
+            titulo: _lecturasFallidas > 0
+                ? 'No se pudo leer el historial del diario.'
+                : 'Todavía no hay corridas registradas en el diario.',
+            textoAccion: 'Revisar de nuevo',
+            onAccion: _cargar,
           )
         else
           ..._corridas.map((c) {
@@ -1270,12 +1263,14 @@ class _DetalleCorridaSyncScreenState extends State<DetalleCorridaSyncScreen> {
                           ))),
       ],
       if (_tablas.isEmpty && _ops.isEmpty && _lecturasFallidas == 0)
-        () => Text(
-                    'Esta corrida no dejó desglose (chequeo sin '
-                    'movimientos).',
-                    style: AppTexto.cuerpo
-                        .copyWith(color: AppColores.textoSecundario(context)),
-                  ),
+        // 1.50 (B7-09): el vacío del Detalle, en el lenguaje
+        // único (EstadoVacio de sección), no un Text suelto.
+        () => const EstadoVacio(
+              sinMarco: true,
+              icono: Icons.sync_rounded,
+              titulo: 'Esta corrida no dejó desglose '
+                  '(chequeo sin movimientos).',
+            ),
     ];
     return Scaffold(
       appBar: appBarIron( 'Detalle de la corrida'),
