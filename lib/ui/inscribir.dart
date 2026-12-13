@@ -1032,6 +1032,10 @@ class _InscribirScreenState extends State<InscribirScreen> {
       }
       return;
     }
+    // 1.50 A6d-03 (CONSERVAR): la RELECTURA FINAL de
+    // _precios() justo antes de confirmar se MANTIENE
+    // siempre — es la defensa de precio fresco; como mucho
+    // se comparten las lecturas iniciales, nunca esta.
     final precios = await _precios();
     final monto = _montoPeriodo(precios);
     final dias = _diasPeriodo();
