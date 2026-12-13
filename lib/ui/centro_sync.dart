@@ -118,6 +118,10 @@ class _CentroSyncScreenState extends State<CentroSyncScreen> {
   // Yunque 4 (L4-1): lecturas de _cargar que fallaron;
   // >0 obliga a declarar la foto parcial (ver _cargar).
   int _lecturasFallidas = 0;
+  // 1.50 (B7-06): los NOMBRES de las fuentes que fallaron
+  // — el diagnóstico no se queda en un contador: el fallo
+  // de sync se nombra por fuente (la vara de Jc).
+  List<String> _fuentesFallidas = [];
   Map<String, int?>? _publicados;
   List<String> _tablasRol = [];
 
@@ -187,6 +191,8 @@ class _CentroSyncScreenState extends State<CentroSyncScreen> {
     // pantalla lo declara en vez de afirmar «no hay
     // corridas» o «0 en el teléfono» sobre un fallo de BD.
     var fallidas = 0;
+    // 1.50 (B7-06): cada catch nombra su fuente.
+    var fuentesFallidas = <String>[];
     // P-GES-13: por fuente — si la lectura falla, se
     // conserva el último dato bueno de ESA fuente.
     // 1.49 (A1-02·d): las cuatro fuentes son independientes:
@@ -198,6 +204,7 @@ class _CentroSyncScreenState extends State<CentroSyncScreen> {
         return await DiarioSync.instance.historial(limite: 30);
       } catch (_) {
         fallidas++;
+        fuentesFallidas.add('el historial de corridas');
         return _corridas;
       }
     }
@@ -207,6 +214,7 @@ class _CentroSyncScreenState extends State<CentroSyncScreen> {
         return await DiarioSync.instance.conteosLocales(tablas);
       } catch (_) {
         fallidas++;
+        fuentesFallidas.add('los conteos del teléfono');
         return _locales;
       }
     }
@@ -216,6 +224,7 @@ class _CentroSyncScreenState extends State<CentroSyncScreen> {
         return await DiarioSync.instance.conteosPublicados();
       } catch (_) {
         fallidas++;
+        fuentesFallidas.add('los totales del servidor');
         return _publicados;
       }
     }
@@ -225,6 +234,7 @@ class _CentroSyncScreenState extends State<CentroSyncScreen> {
         return await evaluarVigilanciaSync();
       } catch (_) {
         fallidas++;
+        fuentesFallidas.add('los avisos');
         return _avisos;
       }
     }
@@ -245,6 +255,7 @@ class _CentroSyncScreenState extends State<CentroSyncScreen> {
       _avisos = avisos;
       _tablasRol = tablas;
       _lecturasFallidas = fallidas;
+      _fuentesFallidas = fuentesFallidas;
       // 1.50 (A1-13·d): la hora de la foto solo avanza si
       // la foto es NUEVA y completa — con lecturas fallidas
       // las fuentes conservadas son la foto anterior y su
@@ -366,6 +377,9 @@ class _CentroSyncScreenState extends State<CentroSyncScreen> {
               'No se pudo leer el diario completo: lo que '
               'falta puede existir. Las cifras de abajo '
               'son parciales.'
+              // 1.50 (B7-06): la fuente fallida se NOMBRA.
+              '${_fuentesFallidas.isEmpty ? '' : ' Falló: '
+                  '${_fuentesFallidas.join(', ')}.'}'
               // 1.50 (B7-01): si la PRIMERA lectura falló no
               // hay foto buena que conservar y se dice tal
               // cual — antes la hora pintada era la del
@@ -1019,6 +1033,9 @@ class _DetalleCorridaSyncScreenState extends State<DetalleCorridaSyncScreen> {
   // Yunque 4 (L4-1): lecturas fallidas de este detalle;
   // con alguna, el vacío no se atribuye a la corrida.
   int _lecturasFallidas = 0;
+  // 1.50 (B7-06): qué fuente del detalle falló, nombrada.
+  bool _falloTablas = false;
+  bool _falloOps = false;
 
   // 1.50 (A1-14·d): la garantía P-GES-13 llega POR FIN al
   // detalle (la 1.49 retiró los campos fantasma que la
@@ -1045,21 +1062,27 @@ class _DetalleCorridaSyncScreenState extends State<DetalleCorridaSyncScreen> {
     var tablas = _tablas;
     var ops = _ops;
     var fallidas = 0;
+    var falloTablas = false;
+    var falloOps = false;
     try {
       tablas = await DiarioSync.instance.tablasDe(widget.corrida.id);
     } catch (_) {
       fallidas++;
+      falloTablas = true;
     }
     try {
       ops = await DiarioSync.instance.opsDe(widget.corrida.id);
     } catch (_) {
       fallidas++;
+      falloOps = true;
     }
     if (!mounted || generacion != _generacionDetalle) return;
     setState(() {
       _tablas = tablas;
       _ops = ops;
       _lecturasFallidas = fallidas;
+      _falloTablas = falloTablas;
+      _falloOps = falloOps;
       _cargando = false;
     });
   }
@@ -1149,11 +1172,17 @@ class _DetalleCorridaSyncScreenState extends State<DetalleCorridaSyncScreen> {
                             Icon(Icons.error_outline_rounded,
                                 color: AppColores.errorTexto(context)),
                             const SizedBox(width: 8),
-                            const Expanded(
+                            Expanded(
                               child: Text(
                                 'No se pudo leer el desglose '
                                 'completo de esta corrida: lo que '
-                                'falta puede existir.',
+                                'falta puede existir.'
+                                // 1.50 (B7-06): la fuente, nombrada.
+                                '${_falloTablas || _falloOps ? ' Falló: '
+                                    '${[
+                                      if (_falloTablas) 'el desglose por tabla',
+                                      if (_falloOps) 'las operaciones subidas',
+                                    ].join(' y ')}.' : ''}',
                                 style: AppTexto.cuerpo,
                               ),
                             ),
