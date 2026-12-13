@@ -904,7 +904,22 @@ class _ServiciosEstadisticasScreenState
 
   /// v1.13.0 (B6): hoja calculadora EFÍMERA en memoria (2
   /// deslizadores sobre el costo del bote actual). No escribe BD.
+  // 1.50 A8c-22: banderas de en-curso — doble toque no abre
+  // dos hojas ni comparte dos veces.
+  bool _simuladorEnCurso = false;
+  bool _exportandoCsv = false;
+
   Future<void> _abrirSimulador() async {
+    if (_simuladorEnCurso) return;
+    _simuladorEnCurso = true;
+    try {
+      await _abrirSimuladorInterno();
+    } finally {
+      _simuladorEnCurso = false;
+    }
+  }
+
+  Future<void> _abrirSimuladorInterno() async {
     // 12/25: reutiliza las listas que _cargar ya trajo (el botón
     // solo existe tras la carga: el cuerpo muestra spinner antes).
     // Antes releía botes, suplementos y movimientos de agua en
@@ -1045,6 +1060,9 @@ class _ServiciosEstadisticasScreenState
 
   /// v1.13.0 (J2/J3): exportar las estadísticas a CSV y compartir.
   Future<void> _exportarCsv() async {
+    // 1.50 A8c-22: guarda de reentrada con finally.
+    if (_exportandoCsv) return;
+    _exportandoCsv = true;
     try {
       final porBote =
           (_a['porBote'] as Map<int, Map<String, dynamic>>?) ?? const {};
@@ -1104,6 +1122,8 @@ class _ServiciosEstadisticasScreenState
       if (mounted) {
         mostrarSnack(context, 'No se pudo exportar: ${mensajeErrorAmable(e)}', significado: SignificadoChip.error);
       }
+    } finally {
+      _exportandoCsv = false;
     }
   }
 
