@@ -368,14 +368,39 @@ class _CampanaWaScreenState extends State<CampanaWaScreen> {
   /// «pendiente» y lo persiste; la tanda vuelve a él.
   Future<void> _deshacerUltimoResuelto() async {
     if (_resolviendo) return;
+    // A10-33·i (1.50): el deshacer exige la confirmación de
+    // la persistencia local ANTES de mostrarse deshecho —
+    // antes _persistir() se esperaba sin mirar su bool y la
+    // UI pintaba «deshecho» aunque el avance no quedara en
+    // disco (al reabrir, el ítem volvía resuelto). Si la
+    // escritura local falla, se revierte y se avisa; la
+    // subida al servidor no aplica aquí (la tanda es local
+    // y su cola sigue su curso).
+    Map<String, dynamic>? item;
+    String? anterior;
     for (var i = _items.length - 1; i >= 0; i--) {
       final e = '${_items[i]['estado'] ?? ''}';
       if (e == 'enviado' || e == 'saltado') {
+        item = _items[i];
+        anterior = e;
         _items[i]['estado'] = 'pendiente';
         break;
       }
     }
-    await _persistir();
+    if (item == null) return;
+    final ok = await _persistir();
+    if (!ok) {
+      item['estado'] = anterior;
+      _refrescarPrevia();
+      if (mounted) {
+        setState(() {});
+        mostrarSnack(context,
+            'No se pudo guardar el deshacer en el dispositivo: '
+            'el avance sigue como estaba.',
+            significado: SignificadoChip.error);
+      }
+      return;
+    }
     _refrescarPrevia();
     if (mounted) setState(() {});
   }
