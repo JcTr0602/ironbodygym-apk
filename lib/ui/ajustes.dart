@@ -186,7 +186,7 @@ class _AjustesScreenState extends State<AjustesScreen> {
       final ctx = clave.currentContext;
       if (ctx != null) {
         await Scrollable.ensureVisible(ctx,
-            duration: const Duration(milliseconds: 300),
+            duration: AppMovimiento.larga,
             alignment: 0.05);
         return;
       }

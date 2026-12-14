@@ -386,7 +386,7 @@ class _IndiceSeccionesScreenState
       final ctx = _claveGrupo(gi).currentContext;
       if (ctx != null) {
         Scrollable.ensureVisible(ctx,
-            duration: const Duration(milliseconds: 300),
+            duration: AppMovimiento.larga,
             alignment: 0.05);
       }
     });

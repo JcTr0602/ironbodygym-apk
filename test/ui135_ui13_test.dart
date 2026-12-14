@@ -138,6 +138,10 @@ void main() {
     // 1.47: el censo sube a 8 con el superviviente
     // documentado de la pieza común §6 (el giro del
     // anillo, 1400 ms, en el mapa de arriba).
+    // 1.50 (P150-C): el censo baja a 7 — los dos
+    // ensureVisible de 300 ms sin token (indice_secciones
+    // B8a-07 y ajustes B8b-09) se tokenizaron a
+    // AppMovimiento.larga, que vale esos mismos 300 ms.
     var total = 0;
     for (final e in Directory('lib/ui').listSync()) {
       if (e is File && e.path.endsWith('.dart')) {
@@ -146,6 +150,6 @@ void main() {
             .length;
       }
     }
-    expect(total, 8);
+    expect(total, 7);
   });
 }
