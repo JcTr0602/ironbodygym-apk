@@ -83,10 +83,28 @@ void main() {
             reason: 'invalidar() va ANTES de la RPC $rpc');
       }
       final acciones = src('lib/ui/acciones_acceso.dart');
-      expect('AccesoAppCache.instance.invalidar();'
-          .allMatches(acciones)
-          .length, greaterThanOrEqualTo(4),
-          reason: 'las 4 acciones de acciones_acceso invalidan');
+      // A10-09·i: el patrón se unificó — invalidar() vive
+      // UNA vez, dentro del helper _rpcAcceso, ANTES de su
+      // llamada Supabase, y las acciones de acceso enrutan
+      // sus mutaciones por ese helper. Se fija el
+      // mecanismo vigente con el mismo nivel: la
+      // invalidación precede a la RPC dentro del helper y
+      // al menos 4 acciones pasan por él.
+      final iHelper = acciones.indexOf('Future<({bool ok, dynamic res})> _rpcAcceso(');
+      expect(iHelper, greaterThan(0));
+      final cuerpoHelper =
+          acciones.substring(iHelper, iHelper + 900);
+      expect(cuerpoHelper,
+          contains('AccesoAppCache.instance.invalidar();'));
+      expect(
+          cuerpoHelper.indexOf('AccesoAppCache.instance.invalidar();'),
+          lessThan(cuerpoHelper.indexOf('.rpc(')),
+          reason: 'dentro de _rpcAcceso, invalidar() va '
+              'ANTES de la RPC');
+      expect('_rpcAcceso(ctx,'.allMatches(acciones).length,
+          greaterThanOrEqualTo(4),
+          reason: 'las acciones de acciones_acceso '
+              'invalidan vía _rpcAcceso');
     });
 
     test('la persistencia captura la generación', () {
