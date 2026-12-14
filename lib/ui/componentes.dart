@@ -2035,7 +2035,10 @@ class EstadoVacio extends StatelessWidget {
         if (textoAccion != null &&
             onAccion != null) ...[
           SizedBox(height: compacto ? AppEspacio.md : AppEspacio.lg),
-          BotonSecundario(
+          // 1.50 (B9a-09): la acción de un estado vacío es
+          // su ÚNICA salida — va en el botón primario de
+          // la casa, no en el secundario.
+          BotonPrimario(
               texto: textoAccion!, onPressed: onAccion),
         ],
       ],
@@ -2135,7 +2138,11 @@ class EstadoError extends StatelessWidget {
             ],
             if (etiqueta != null) ...[
               SizedBox(height: compacto ? AppEspacio.md : AppEspacio.lg),
-              BotonSecundario(
+              // 1.50 (B9a-09): la única salida del error
+              // (Reintentar/Verificar) es el botón primario
+              // — en secundario se leía como una opción más
+              // y el estado quedaba sin salida clara.
+              BotonPrimario(
                   texto: etiqueta,
                   icono: iconoAccion,
                   onPressed: onReintentar),
