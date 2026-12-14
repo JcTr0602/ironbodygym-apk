@@ -5288,11 +5288,18 @@ class _HomeScreenState extends State<HomeScreen>
                       alignment: Alignment.centerLeft,
                       child: TextButton(
                         onPressed: alReintentar,
+                        // 1.50 (B10c-02): «Reintentar» era
+                        // el blanco más pequeño de la banda
+                        // (shrinkWrap: el alto del texto) y
+                        // en el estado sin-leer es el ÚNICO
+                        // gesto útil de la fila: lleva el
+                        // suelo de 48 de la casa.
                         style: TextButton.styleFrom(
-                          padding: EdgeInsets.zero,
-                          minimumSize: Size.zero,
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: AppEspacio.sm),
+                          minimumSize: const Size(48, 48),
                           tapTargetSize:
-                              MaterialTapTargetSize.shrinkWrap,
+                              MaterialTapTargetSize.padded,
                         ),
                         child: const Text('Reintentar'),
                       ),
@@ -5309,9 +5316,15 @@ class _HomeScreenState extends State<HomeScreen>
                     fontSize: 17,
                     fontWeight: FontWeight.w700,
                     color: AppColores.naranja)),
-            const SizedBox(width: AppEspacio.xs),
-            const Icon(Icons.chevron_right_rounded,
-                size: 20, color: AppColores.fantasmaBarra),
+            // 1.50 (B10c-02): el chevron solo se pinta si
+            // la fila NAVEGA — en el estado sin-leer
+            // (alTocar null) prometía un destino que no
+            // existe.
+            if (alTocar != null) ...[
+              const SizedBox(width: AppEspacio.xs),
+              const Icon(Icons.chevron_right_rounded,
+                  size: 20, color: AppColores.fantasmaBarra),
+            ],
           ],
         ),
       ),
