@@ -49,6 +49,11 @@ class _CapaCandadoState extends State<CapaCandado> {
   /// el texto ya no es una foto calculada al montar.
   Timer? _refresco;
 
+  /// 1.50 (B10b-10): el controlador del scroll de la
+  /// tarjeta — lo comparte con su Scrollbar, que es la
+  /// señal de «hay más abajo» que la capa no tenía.
+  final _scrollTarjeta = ScrollController();
+
   @override
   void initState() {
     super.initState();
@@ -63,6 +68,7 @@ class _CapaCandadoState extends State<CapaCandado> {
   @override
   void dispose() {
     _refresco?.cancel();
+    _scrollTarjeta.dispose();
     super.dispose();
   }
 
@@ -104,7 +110,16 @@ class _CapaCandadoState extends State<CapaCandado> {
         ),
         SafeArea(
           child: Center(
-            child: SingleChildScrollView(
+            // 1.50 (B10b-10): la tarjeta anuncia su scroll
+            // con su barra (visible solo cuando hay más
+            // contenido del que cabe): F2F-15 liberó el
+            // contenido atrapado, pero nada decía que
+            // quedaba más abajo.
+            child: Scrollbar(
+              controller: _scrollTarjeta,
+              thumbVisibility: true,
+              child: SingleChildScrollView(
+              controller: _scrollTarjeta,
               child: Padding(
               padding: const EdgeInsets.all(AppEspacio.xl),
               child: Container(
@@ -232,6 +247,7 @@ class _CapaCandadoState extends State<CapaCandado> {
                   ],
                 ),
               ),
+            ),
             ),
           ),
         ),
