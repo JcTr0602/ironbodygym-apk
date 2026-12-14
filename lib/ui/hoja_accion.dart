@@ -129,6 +129,22 @@ class HojaAccion extends StatelessWidget {
                 ],
               ),
             ),
+          // 1.50 (B9b-12): sin pie, la línea de estado/error
+          // TAMBIÉN vive — antes ResumenVivoPie solo se
+          // pintaba dentro del bloque del pie y una hoja
+          // simple con errorPie y sin pie perdía su error
+          // en silencio (regla de estados visibles).
+          if (pie == null &&
+              (estadoPie != null || errorPie != null))
+            Padding(
+              padding: const EdgeInsets.fromLTRB(
+                  AppEspacio.lg,
+                  AppEspacio.sm,
+                  AppEspacio.lg,
+                  AppEspacio.md),
+              child: ResumenVivoPie(
+                  frase: estadoPie, error: errorPie),
+            ),
         ],
       ),
       ),
