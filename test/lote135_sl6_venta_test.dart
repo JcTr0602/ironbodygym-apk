@@ -55,7 +55,10 @@ void main() {
       }),
     ));
     await jornadaDrenar(tester, vueltas: 6);
-    await jornadaEsperar(tester, find.text('Confirmar venta'));
+    // F2B-02: el primer toque de la barra es «Revisar
+    // venta» (abre la previa); «Confirmar venta» es el
+    // botón del diálogo de previa.
+    await jornadaEsperar(tester, find.text('Revisar venta'));
     // Comprador externo genérico (sin cliente que elegir).
     final externo = find.text('Cliente externo');
     for (var i = 0; i < 8 && externo.evaluate().isEmpty; i++) {
@@ -78,7 +81,7 @@ void main() {
     await tester.tap(find.ancestor(
         of: externo, matching: find.byType(RadioListTile<String>)));
     await jornadaDrenar(tester, vueltas: 3);
-    await tester.tap(find.text('Confirmar venta').first);
+    await tester.tap(find.text('Revisar venta').first);
     await jornadaDrenar(tester, vueltas: 6);
     await jornadaEsperar(
         tester, find.textContaining('Revisa el comprobante'));
