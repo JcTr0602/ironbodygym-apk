@@ -3727,6 +3727,14 @@ class _CampoTextoState extends State<CampoTexto> {
                       ? Icons.visibility_rounded
                       : Icons.visibility_off_rounded),
                   tooltip: _oculto ? 'Mostrar' : 'Ocultar',
+                  // 1.50 (B10a-08): el ojo declara su suelo
+                  // de 48 EN el widget (el tooltip ya
+                  // existía); su blanco ya no depende del
+                  // tap target implícito del framework —
+                  // es el campo al que migra el PIN de
+                  // Ajustes, donde un toque errado cuesta.
+                  constraints: const BoxConstraints(
+                      minWidth: 48, minHeight: 48),
                   onPressed: () => setState(() => _oculto = !_oculto),
                 )
               : null).copyWith(
