@@ -33,6 +33,7 @@ void main() {
         reason: 'la altura se acota a la ventana (A8b-27)');
     expect(t.contains('380.0'), isTrue,
         reason: 'la altura de referencia se conserva');
+  });
 
   test('UI136-11 · vender servicio y rellenar pomo ruedan', () {
     // E1-G3: ambos diálogos son hoy DialogoApp y el
