@@ -164,61 +164,80 @@ class _ModalPinState extends State<_ModalPin> {
             'Envía o copia este PIN ahora; por seguridad no se volverá a mostrar al cerrar.',
             style: AppTexto.secundario,
           ),
+          const SizedBox(height: AppEspacio.md),
+          // 1.50 (B10b-07): Copiar y WhatsApp salen de la
+          // fila de acciones — vivían como dos TextButton
+          // pequeños pegados al «Cerrar» que LIMPIA el
+          // portapapeles al salir: un toque errado entre
+          // vecinos costaba el PIN. Ahora son botones de
+          // la casa en su propia fila del contenido, con
+          // su suelo de 48 y su aire, y la fila de
+          // acciones queda solo para cerrar.
+          Row(
+            children: [
+              Expanded(
+                child: BotonSecundario(
+                  texto: 'Copiar PIN',
+                  icono: Icons.copy_rounded,
+                  accion: () async {
+                    // A10-22·h: se ESPERA la copia antes de anunciarla:
+                    // anunciar «copiado» sin esperar dejaba una
+                    // confirmación falsa si el portapapeles fallaba.
+                    try {
+                      await Clipboard.setData(ClipboardData(text: pin));
+                    } catch (_) {
+                      if (ctx.mounted) {
+                        mostrarSnack(ctx, 'No se pudo copiar el PIN.',
+                            significado: SignificadoChip.error);
+                      }
+                      return;
+                    }
+                    if (ctx.mounted) mostrarSnack(ctx, 'PIN copiado');
+                  },
+                ),
+              ),
+              const SizedBox(width: AppEspacio.sm),
+              Expanded(
+                // Botón WhatsApp siempre visible (Argón):
+                // si el teléfono es inválido, muestra
+                // alerta en vez de ocultar el botón.
+                child: BotonSecundario(
+                  texto: 'WhatsApp',
+                  icono: Icons.chat_rounded,
+                  accion: () async {
+                    if (telWa.isEmpty) {
+                      mostrarSnack(ctx, 'Teléfono inválido para WhatsApp ("$telefono"). Usa Copiar PIN.', significado: SignificadoChip.alerta);
+                      return;
+                    }
+                    final mensaje = mensajePinAcceso(
+                        nombre: nombre, telefono8: tel8, pin: pin);
+                    final url = Uri.parse(
+                        'https://wa.me/$telWa?text=${Uri.encodeComponent(mensaje)}');
+                    // 1.36 H-B1 (136-320): el bool de launchUrl se
+                    // comprueba — si WhatsApp no abre, se dice y
+                    // se ofrece la alternativa (Copiar PIN).
+                    // A10-22·h: una EXCEPCIÓN de launchUrl vale lo
+                    // mismo que el bool en falso; sin el catch
+                    // escapaba sin aviso.
+                    var ok = false;
+                    try {
+                      ok = await launchUrl(url,
+                          mode: LaunchMode.externalApplication);
+                    } catch (_) {}
+                    if (!ok && ctx.mounted) {
+                      mostrarSnack(ctx,
+                          'No se pudo abrir WhatsApp. Usa Copiar PIN.',
+                          significado: SignificadoChip.alerta);
+                    }
+                    // El modal NO se cierra (regla de Argón).
+                  },
+                ),
+              ),
+            ],
+          ),
         ],
       ),
       acciones: [
-        TextButton.icon(
-          icon: const Icon(Icons.copy_rounded, size: 18),
-          label: const Text('Copiar PIN'),
-          onPressed: () async {
-            // A10-22·h: se ESPERA la copia antes de anunciarla:
-            // anunciar «copiado» sin esperar dejaba una
-            // confirmación falsa si el portapapeles fallaba.
-            try {
-              await Clipboard.setData(ClipboardData(text: pin));
-            } catch (_) {
-              if (ctx.mounted) {
-                mostrarSnack(ctx, 'No se pudo copiar el PIN.',
-                    significado: SignificadoChip.error);
-              }
-              return;
-            }
-            if (ctx.mounted) mostrarSnack(ctx, 'PIN copiado');
-          },
-        ),
-        // Botón WhatsApp siempre visible (Argón): si el teléfono es
-        // inválido, muestra alerta en vez de ocultar el botón.
-        TextButton.icon(
-          icon: const Icon(Icons.chat_rounded, size: 18),
-          label: const Text('WhatsApp'),
-          onPressed: () async {
-            if (telWa.isEmpty) {
-              mostrarSnack(ctx, 'Teléfono inválido para WhatsApp ("$telefono"). Usa Copiar PIN.', significado: SignificadoChip.alerta);
-              return;
-            }
-            final mensaje = mensajePinAcceso(
-                nombre: nombre, telefono8: tel8, pin: pin);
-            final url = Uri.parse(
-                'https://wa.me/$telWa?text=${Uri.encodeComponent(mensaje)}');
-            // 1.36 H-B1 (136-320): el bool de launchUrl se
-            // comprueba — si WhatsApp no abre, se dice y
-            // se ofrece la alternativa (Copiar PIN).
-            // A10-22·h: una EXCEPCIÓN de launchUrl vale lo
-            // mismo que el bool en falso; sin el catch
-            // escapaba sin aviso.
-            var ok = false;
-            try {
-              ok = await launchUrl(url,
-                  mode: LaunchMode.externalApplication);
-            } catch (_) {}
-            if (!ok && ctx.mounted) {
-              mostrarSnack(ctx,
-                  'No se pudo abrir WhatsApp. Usa Copiar PIN.',
-                  significado: SignificadoChip.alerta);
-            }
-            // El modal NO se cierra (regla de Argón).
-          },
-        ),
         // F2D-35 (085-15): la acción primaria del flujo va
         // con la primitiva de la casa, no un FilledButton.
         BotonPrimario(
