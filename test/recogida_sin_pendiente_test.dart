@@ -287,7 +287,12 @@ void main() {
   group('A · HojaLiquidarArqueo', () {
     Future<void> abrirHoja(WidgetTester tester, _Falsas f,
         List<ResultadoHojaArqueo?> caja) async {
-      tester.view.physicalSize = const Size(420, 800);
+      // 1.50: la hoja creció (modos + pad + deslizador) y a
+      // 420×800 el pad y el pulgar quedan bajo el borde —
+      // los toques caían fuera y el registro nunca se
+      // disparaba. Superficie alta de teléfono real para
+      // que todo el flujo quepa sin scroll de la hoja.
+      tester.view.physicalSize = const Size(420, 1100);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.reset);
       await tester.pumpWidget(MaterialApp(
@@ -327,6 +332,9 @@ void main() {
     }
 
     Future<void> deslizar(WidgetTester tester) async {
+      await tester.ensureVisible(
+          find.byKey(const ValueKey('deslizar-pulgar')));
+      await tester.pump();
       await tester.drag(find.byKey(const ValueKey('deslizar-pulgar')),
           const Offset(500, 0));
       await tester.pump();
@@ -347,6 +355,13 @@ void main() {
           findsOneWidget);
       await teclear(tester, '5000');
       await deslizar(tester);
+      // DIN2-1-06 (1.49): el exceso sobre el pendiente
+      // fresco (5000 sobre 0) pide la confirmación
+      // específica de recogida anticipada ANTES de
+      // registrar — la hoja sigue abierta tras el diálogo.
+      await tester.pumpAndSettle();
+      expect(find.text('Recogida anticipada'), findsOneWidget);
+      await tester.tap(find.text('Sí, es anticipada'));
       await tester.pumpAndSettle();
       expect(find.byType(HojaLiquidarArqueo), findsNothing,
           reason: 'la hoja se cierra al registrar la entrega');
@@ -382,6 +397,12 @@ void main() {
       expect(find.textContaining('queda como recogido sin aplicar'),
           findsOneWidget);
       await deslizar(tester);
+      // DIN2-1-06 (1.49): 1500 sobre un pendiente de 1000
+      // pide la confirmación de anticipada; confirmada,
+      // el registro sigue (ya no aborta como antes).
+      await tester.pumpAndSettle();
+      expect(find.text('Recogida anticipada'), findsOneWidget);
+      await tester.tap(find.text('Sí, es anticipada'));
       await tester.pumpAndSettle();
       expect(find.byType(HojaLiquidarArqueo), findsNothing,
           reason: 'registrar por encima del pendiente ya no aborta');
