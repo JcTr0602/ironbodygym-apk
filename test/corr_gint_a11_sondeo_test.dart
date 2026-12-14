@@ -28,29 +28,34 @@ void main() {
 
     final sonda = cuerpoDe('Future<void> _sondeoFotoDiferido()', 800);
     final iStatus = sonda.indexOf('await _syncOpStatus();');
-    final iPull = sonda.indexOf('await _pullSiProtegidoPendiente();');
-    final iRefresco =
-        sonda.indexOf('await _refrescarClientesSinEscrituraPendientes();');
+    // 1.49 (A1-10·a): la pareja protegido→refresco se
+    // unificó en _drenarProtegidoYRefresco (antes copiada
+    // en 6 sitios): la sonda la consume tras aplicar los
+    // estados, dentro del mismo candado — y el helper
+    // conserva el orden pull protegido → refresco.
+    final iDrenar = sonda.indexOf('await _drenarProtegidoYRefresco();');
     expect(iStatus, isNonNegative);
-    expect(iPull, greaterThan(iStatus),
-        reason: 'el pull protegido se consume tras aplicar '
-            'los estados, dentro del mismo candado');
-    expect(iRefresco, greaterThan(iStatus),
-        reason: 'el refresco sin-escritura también');
+    expect(iDrenar, greaterThan(iStatus),
+        reason: 'el drenado (pull protegido + refresco) se '
+            'consume tras aplicar los estados, dentro del '
+            'mismo candado');
+    final drenar = cuerpoDe('Future<void> _drenarProtegidoYRefresco(', 500);
+    expect(
+        drenar.indexOf('await _pullSiProtegidoPendiente();'),
+        lessThan(drenar
+            .indexOf('await _refrescarClientesSinEscrituraPendientes();')),
+        reason: 'el helper drena en el orden de siempre: '
+            'pull protegido y después refresco');
 
     // El espejo de referencia (A-02) sigue intacto.
     // INT-G41-FINAL (contrato desplazado por G41 A4): el
     // barrido ahora devuelve su saldo (Future<bool>) para
     // que la cadena de rearmes decida si sigue; el espejo
-    // A-02 no cambia: tras barrer consume el pull protegido
-    // y el refresco sin-escritura dentro del mismo candado.
+    // A-02 no cambia: tras barrer consume el mismo
+    // drenado unificado dentro del mismo candado.
     final barrido =
         cuerpoDe('Future<bool> _barridoDiferidoConfirmacion()', 500);
-    expect(barrido.contains('await _pullSiProtegidoPendiente();'),
-        isTrue);
-    expect(
-        barrido.contains(
-            'await _refrescarClientesSinEscrituraPendientes();'),
+    expect(barrido.contains('await _drenarProtegidoYRefresco();'),
         isTrue);
   });
 }
