@@ -1346,10 +1346,17 @@ class _DialogoPaso1PagoState extends State<_DialogoPaso1Pago> {
             ),
             const SizedBox(height: 8),
             const Text('Método:'), // 1.48 (F2A-15): el método que determina el precio se elige ANTES de enseñar precios — el selector sube sobre el de Período (029).
-            Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                if (aceptaEfectivo)
+            // 1.50 (B9b-03): con UN solo método aceptado no
+            // hay elección que pintar — un chip solitario
+            // «elegido» finge una opción que no existe; el
+            // método único se dice como dato fijo. (La
+            // referencia falsa «elegido abajo» ya la cerró
+            // B3-08; el SelectorIron del gasto es decisión
+            // cerrada F2G-02 y no se toca.)
+            if (aceptaEfectivo && aceptaTransfer)
+              Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
                   ChoiceChip(
                       label: const Text('Efectivo'),
                       avatar: const Icon(Icons.payments_rounded,
@@ -1357,9 +1364,7 @@ class _DialogoPaso1PagoState extends State<_DialogoPaso1Pago> {
                       selected: metodo == 'efectivo',
                       onSelected: (_) =>
                           setState(() => metodo = 'efectivo')),
-                if (aceptaEfectivo && aceptaTransfer)
                   const SizedBox(width: 8),
-                if (aceptaTransfer)
                   ChoiceChip(
                       label: const Text('Transferencia'),
                       avatar: const Icon(
@@ -1368,8 +1373,18 @@ class _DialogoPaso1PagoState extends State<_DialogoPaso1Pago> {
                       selected: metodo == 'transferencia',
                       onSelected: (_) => setState(
                           () => metodo = 'transferencia')),
-              ],
-            ),
+                ],
+              )
+            else
+              Padding(
+                padding:
+                    const EdgeInsets.symmetric(vertical: AppEspacio.sm),
+                child: Text(
+                    metodo == 'efectivo'
+                        ? 'Efectivo (único método aceptado)'
+                        : 'Transferencia (único método aceptado)',
+                    style: AppTexto.subtitulo),
+              ),
             const Text('Período:'),
             SelectorIron<String>(
               // Pieza 3 (1.48): si los meses vinieron de la
