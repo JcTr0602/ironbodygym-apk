@@ -18,7 +18,11 @@ import 'package:flutter_test/flutter_test.dart';
 void main() {
   test('L3-1 · la vista previa de venta del detalle va en '
       'SingleChildScrollView', () {
-    final src = File('lib/ui/detalle_suplemento.dart').readAsStringSync();
+    // La previa se unificó en componentes.dart
+    // (confirmarVentaConVistaPrevia, A8d-11): el diálogo
+    // «Confirma la venta» vive ahí para la venta rápida,
+    // la completa y la del detalle.
+    final src = File('lib/ui/componentes.dart').readAsStringSync();
     final i = src.indexOf("titulo: 'Confirma la venta'");
     expect(i, greaterThan(0));
     final ventana = src.substring(i, i + 700);
