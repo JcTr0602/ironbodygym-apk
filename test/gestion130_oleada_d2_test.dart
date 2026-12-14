@@ -72,8 +72,15 @@ void main() {
         NivelBanner.filaNeutra
       ),
       (
-        // «Al día» exige novedades leídas en false.
-        SyncStatus(hayNovedades: false, lastOk: DateTime(2026, 11, 8)),
+        // «Al día» exige novedades leídas en false — y,
+        // desde el mapeo canónico P-GES-12, también la
+        // línea LEÍDA (enLinea no nulo): sin línea leída
+        // el mismo foto cae en sinVerificar, jamás un
+        // verde falso.
+        SyncStatus(
+            enLinea: true,
+            hayNovedades: false,
+            lastOk: DateTime(2026, 11, 8)),
         VarianteBanner.alDia,
         NivelBanner.ninguno
       ),
@@ -244,7 +251,10 @@ void main() {
       expect(marco.contains("value: 'ayuda'"), isTrue);
       expect(marco.contains("'Ayuda'"), isTrue);
       expect(marco.contains("value: 'tema'"), isTrue);
-      expect(marco.contains("'Tema claro/oscuro'"), isTrue);
+      // 1.48 (F2S-19): el control de luz se llama como
+      // el interruptor de la cabecera — «Modo Sol» (el
+      // valor de acción 'tema' no cambia).
+      expect(marco.contains("'Modo Sol'"), isTrue);
       // El despacho vive en Home (_accionPerfilMarco).
       final menu = home.substring(
           home.indexOf('void _accionPerfilMarco'),
@@ -319,7 +329,7 @@ void main() {
       // sobre lo que la vista puede recibir, no sobre
       // los comentarios de otras clases del archivo.
       final ini = home.indexOf('class _VistaHoyEntrenador');
-      final fin = home.indexOf('List<Widget> secciones()', ini);
+      final fin = home.indexOf('List<Widget> secciones(', ini);
       final vista = home.substring(ini, fin).toLowerCase();
       expect(vista.contains('pomo'), isFalse,
           reason: 'blindaje: el entrenador no ve el conteo '
@@ -328,17 +338,22 @@ void main() {
       expect(vista.contains('dosis'), isFalse);
     });
 
-    test('el orden del entrenador: alertas antes que finanzas',
-        () {
+    test('el orden del entrenador: su turno/dinero abre y '
+        '«Atención hoy» va segunda (F3H-09)', () {
       final ini = home.indexOf('class _VistaHoyEntrenador');
       // La clase cierra el archivo (el ancla vieja, la
       // clase del dial, se jubiló con él en la 1.32).
       final vista = home.substring(ini);
+      // 1.49 (F3H-09, reversión X-3 autorizada por Jc):
+      // la banda «Mi turno hoy» (slot hoy-finanzas) es
+      // el PRIMER bloque del entrenador y «Atención hoy»
+      // baja al segundo — el orden viejo (alertas
+      // primero) quedó derogado por esa decisión.
       expect(
-          vista.indexOf("ValueKey('hoy-alertas')") <
-              vista.indexOf("ValueKey('hoy-finanzas')"),
+          vista.indexOf("ValueKey('hoy-finanzas')") <
+              vista.indexOf("ValueKey('hoy-alertas')"),
           isTrue,
-          reason: 'primero sus vencimientos de hoy');
+          reason: 'primero su turno y su dinero (F3H-09)');
     });
 
     test('el orden del dueño: el dinero abre, «Te '
@@ -570,7 +585,11 @@ void main() {
       final pantalla =
           File('lib/ui/avisos_entrenador.dart').readAsStringSync();
       expect(pantalla.contains('textoVistoPor('), isTrue);
-      expect(pantalla.contains('vistosDeAviso(_vistos, a.id)'),
+      // 1.49: los vistos se agrupan por aviso AL CARGAR
+      // (_vistosPorAviso) y cada tarjeta lee su grupo —
+      // ya no se filtra la lista entera por tarjeta.
+      expect(pantalla.contains('_vistosPorAviso[a.id]'), isTrue);
+      expect(pantalla.contains('agruparVistosPorAviso(vistos)'),
           isTrue);
     });
   });
