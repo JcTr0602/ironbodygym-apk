@@ -83,19 +83,23 @@ void main() {
     await jornadaDrenar(tester, vueltas: 3);
     await tester.tap(find.text('Revisar venta').first);
     await jornadaDrenar(tester, vueltas: 6);
-    await jornadaEsperar(
-        tester, find.textContaining('Revisa el comprobante'));
-    await tester.tap(find.text('Confirmar venta').last);
-    await jornadaDrenar(tester, vueltas: 8);
-    await jornadaEsperar(tester, find.text('No se registró la venta'));
+    // 1.50 (A8d-24, deliberada): sin fila en el espejo NO
+    // hay stock vigente (0) — la venta se intercepta
+    // ANTES de registrar con el aviso amable de stock,
+    // en vez de llegar al registrador y rebotar con
+    // «Suplemento no encontrado». El espíritu de G05-1
+    // se conserva: el fallo de este suplemento fantasma
+    // se le dice al usuario en lenguaje de negocio y
+    // jamás como excepción cruda.
+    await jornadaEsperar(tester, find.text('Stock insuficiente'));
     final aviso = tester
         .widgetList<Text>(find.descendant(
             of: find.byType(Dialog),
             matching: find.byType(Text)))
         .map((t) => t.data ?? '')
         .join(' ');
-    expect(aviso, contains('Suplemento no encontrado'),
-        reason: 'el mensaje amable de negocio sí llega');
+    expect(aviso, contains('Solo quedan 0 en stock.'),
+        reason: 'el aviso amable de negocio sí llega');
     expect(aviso, isNot(contains('Exception')),
         reason: 'G05-1: la excepción cruda no va a pantalla');
     expect(aviso, isNot(contains('(Exception')),
