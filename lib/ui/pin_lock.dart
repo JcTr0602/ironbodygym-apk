@@ -427,6 +427,13 @@ class _PinLockScreenState extends State<PinLockScreen>
           // siempre sin desplazar, también en pantallas
           // cortas (la columna con el teclado sigue en su
           // scroll dentro del Expanded).
+          // 1.50 (B10b-03): el TECLADO también sale del
+          // scroll — queda fijo entre la cabecera y el pie;
+          // lo que scrollea en el Expanded es solo la
+          // cabecera (candado, título, puntos y error). En
+          // pantalla corta o con letra grande ya no hay que
+          // arrastrar sobre las propias teclas para alcanzar
+          // la fila del 0 y borrar.
           child: Column(
             children: [
               Expanded(
@@ -566,6 +573,12 @@ class _PinLockScreenState extends State<PinLockScreen>
                           color: AppColores.errorTexto(context))),
                 ),
               ],
+            ],
+                ),
+              ),
+            ),
+          ),
+              ),
               const SizedBox(height: 24),
               // 1.48 (F2D-39 · 086-25/086-26): el teclado NO
               // se sustituye al verificar: queda en su sitio
@@ -602,12 +615,6 @@ class _PinLockScreenState extends State<PinLockScreen>
                       ),
                     ),
                 ],
-              ),
-            ],
-                ),
-              ),
-            ),
-          ),
               ),
               // Recuperación: si olvidó el PIN, cerrar sesión.
               // Para volver a entrar necesita su contraseña de la cuenta.
