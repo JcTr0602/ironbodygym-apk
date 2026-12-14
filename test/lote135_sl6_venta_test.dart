@@ -81,25 +81,26 @@ void main() {
     await tester.tap(find.ancestor(
         of: externo, matching: find.byType(RadioListTile<String>)));
     await jornadaDrenar(tester, vueltas: 3);
-    await tester.tap(find.text('Revisar venta').first);
-    await jornadaDrenar(tester, vueltas: 6);
     // 1.50 (A8d-24, deliberada): sin fila en el espejo NO
-    // hay stock vigente (0) — la venta se intercepta
-    // ANTES de registrar con el aviso amable de stock,
-    // en vez de llegar al registrador y rebotar con
-    // «Suplemento no encontrado». El espíritu de G05-1
-    // se conserva: el fallo de este suplemento fantasma
-    // se le dice al usuario en lenguaje de negocio y
-    // jamás como excepción cruda.
-    await jornadaEsperar(tester, find.text('Stock insuficiente'));
+    // hay stock vigente (0) — la pantalla misma lo dice
+    // («Sin stock: no se puede vender.») y el botón de
+    // revisar nace DESHABILITADO: la venta del suplemento
+    // fantasma se intercepta en la propia pantalla, en
+    // lenguaje de negocio, en vez de llegar al
+    // registrador y rebotar con «Suplemento no
+    // encontrado» o una excepción cruda. El espíritu de
+    // G05-1 se conserva: el fallo se comunica amable y
+    // la venta no se registra.
+    await jornadaEsperar(
+        tester, find.text('Sin stock: no se puede vender.'));
+    final revisar = tester.widget<BotonPrimario>(
+        find.widgetWithText(BotonPrimario, 'Revisar venta'));
+    expect(revisar.onPressed, isNull,
+        reason: 'sin stock vigente no hay venta que revisar');
     final aviso = tester
-        .widgetList<Text>(find.descendant(
-            of: find.byType(Dialog),
-            matching: find.byType(Text)))
+        .widgetList<Text>(find.byType(Text))
         .map((t) => t.data ?? '')
         .join(' ');
-    expect(aviso, contains('Solo quedan 0 en stock.'),
-        reason: 'el aviso amable de negocio sí llega');
     expect(aviso, isNot(contains('Exception')),
         reason: 'G05-1: la excepción cruda no va a pantalla');
     expect(aviso, isNot(contains('(Exception')),
