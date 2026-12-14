@@ -322,10 +322,22 @@ class _LoginScreenState extends State<LoginScreen>
             opacity: _fade,
             child: SlideTransition(
               position: _slide,
-              child: SingleChildScrollView(
+              // 1.50 (B10b-01): la columna conoce la altura
+              // del viewport (minHeight + IntrinsicHeight,
+              // el patrón del PIN): el hueco flexible sobre
+              // «Entrar» empuja la zona de acción al fondo
+              // en pantallas altas, y en las cortas el
+              // scroll sigue mandando — el logo recogido
+              // de F2D-36 no se toca.
+              child: LayoutBuilder(
+                builder: (ctx, caja) => SingleChildScrollView(
                 padding: const EdgeInsets.symmetric(
                     horizontal: AppEspacio.xl),
-                child: Column(
+                child: ConstrainedBox(
+                  constraints:
+                      BoxConstraints(minHeight: caja.maxHeight),
+                  child: IntrinsicHeight(
+                    child: Column(
                   children: [
                     const SizedBox(height: AppEspacio.xxl),
                     // Logo
@@ -490,6 +502,11 @@ class _LoginScreenState extends State<LoginScreen>
                         ),
                       ),
                     ],
+                    // 1.50 (B10b-01): el hueco flexible —
+                    // con sitio, «Entrar» y el pie viven al
+                    // fondo; sin sitio, vale cero y manda
+                    // el scroll.
+                    const Spacer(),
                     const SizedBox(height: AppEspacio.xl),
                     // Botón entrar
                     _cargando
@@ -530,7 +547,10 @@ class _LoginScreenState extends State<LoginScreen>
                       ),
                     ),
                     const SizedBox(height: AppEspacio.lg),
-                  ],
+                    ],
+                    ),
+                  ),
+                ),
                 ),
               ),
             ),
