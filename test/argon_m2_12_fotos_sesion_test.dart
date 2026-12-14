@@ -247,14 +247,15 @@ void main() {
     addTearDown(() => HttpOverrides.global = null);
   }
 
-  Future<void> montar(WidgetTester tester) async {
+  Future<void> montar(WidgetTester tester,
+      {int clienteId = 5, String fotoId = 'f1'}) async {
     await tester.pumpWidget(MaterialApp(
       home: Scaffold(
         body: SingleChildScrollView(
           child: SeccionFotosProgresoNube(
-            clienteId: 5,
-            cargarFotos: () async => const [
-              {'id': 'f1', 'fecha': '2026-10-03'},
+            clienteId: clienteId,
+            cargarFotos: () async => [
+              {'id': fotoId, 'fecha': '2026-10-03'},
             ],
             // descargarFoto y eliminarFoto SIN inyectar:
             // la vía real contra el HttpClient falso.
@@ -312,7 +313,12 @@ void main() {
       }
       return (estado: 404, bytes: const <int>[], tipo: null);
     });
-    await montar(tester);
+    // Cliente/foto DISTINTOS de los de M2-12a: la caché
+    // de disco de fotos (1.50) sobrevive entre tests del
+    // mismo proceso y, con la misma clave, la miniatura
+    // saldría de caché sin tocar la red — el 401 nunca
+    // ocurriría y el aviso de sesión no nacería.
+    await montar(tester, clienteId: 6, fotoId: 'f2');
 
     // La miniatura falló por sesión: su aviso salió (con
     // SU texto, el de las fotos).
