@@ -308,7 +308,9 @@ void main() {
         'del Dock', () {
       final dock =
           marco.substring(marco.indexOf('class DockMostrador'));
-      expect(dock.contains('Icons.science_rounded'), isTrue);
+      // El icono del «Servicio» es hoy el de la casa
+      // (IconosCasa.servicio), no el science suelto.
+      expect(dock.contains('IconosCasa.servicio'), isTrue);
       expect(dock.contains("'dock-servicio'"), isTrue);
     });
   });
