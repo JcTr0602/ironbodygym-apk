@@ -5492,6 +5492,13 @@ class TarjetaDecision extends StatelessWidget {
       hint: onLongPress != null
           ? 'Mantén pulsado para seleccionar'
           : null,
+      // 1.50 (B10a-11): la pulsación larga también se
+      // OFRECE como acción semántica — el blanco físico
+      // ya era la tarjeta entera (el GestureDetector la
+      // envuelve; el círculo de 18 es el signo, no el
+      // blanco), pero quien navega sin gesto no podía
+      // dispararla: ahora la acción existe.
+      onLongPress: onLongPress,
       child: Container(
         decoration: seleccionada
             ? BoxDecoration(
