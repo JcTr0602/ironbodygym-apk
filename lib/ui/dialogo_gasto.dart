@@ -305,6 +305,58 @@ class _DialogoAnularGastoState extends State<_DialogoAnularGasto> {
   }
 }
 
+/// 1.50 (B9b-10): la pregunta de la lectura ambigua del
+/// gasto («1.500»: ¿1,5 o 1500?), extraída de _guardar
+/// para que viva y se pruebe sola. Devuelve la lectura
+/// elegida o null si se cancela.
+Future<double?> preguntarLecturaAmbiguaGasto(
+  BuildContext context, {
+  required String crudo,
+  required double comoDecimal,
+  required double comoMiles,
+}) {
+  return showDialog<double>(
+        context: context,
+        // 1.36 H-B2 (136-688): el diálogo de ambigüedad
+        // con el DialogoApp de la casa, no un AlertDialog
+        // crudo.
+        builder: (ctx) => DialogoApp(
+          titulo: '¿Cuánto es?',
+          iconoTitulo: Icons.help_outline_rounded,
+          // 1.50 (B9b-10): las dos lecturas van con el
+          // formato de la casa (fmtMonto: miles con '.' y
+          // decimales con ',') — con toStringAsFixed las
+          // dos se escribían casi igual y la elección que
+          // decide el importe se leía al revés.
+          contenido: Text('Escribiste «$crudo». Eso puede ser '
+              '${fmtMonto(comoDecimal)} CUP o '
+              '${fmtMonto(comoMiles)} CUP. '
+              'Elige el monto correcto:'),
+          acciones: [
+            // 1.50 (B9b-10): salir sin elegir se VE —
+            // «Cancelar» explícito (antes solo existía
+            // tocando fuera, invisible).
+            BotonSecundario(
+              texto: 'Cancelar',
+              expandido: false,
+              onPressed: () => Navigator.pop(ctx),
+            ),
+            // 1.36 H-B2 (136-686): las dos lecturas con el
+            // MISMO peso visual (antes una era botón de
+            // texto y la otra, el botón principal).
+            FilledButton(
+              onPressed: () => Navigator.pop(ctx, comoDecimal),
+              child: Text('${fmtMonto(comoDecimal)} CUP'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(ctx, comoMiles),
+              child: Text('${fmtMonto(comoMiles)} CUP'),
+            ),
+          ],
+        ),
+      );
+}
+
 /// Diálogo de captura del gasto. StatefulWidget propio
 /// con dispose de controladores en State.dispose()
 /// (regla de la casa para diálogos con
@@ -458,33 +510,11 @@ class _DialogoAgregarGastoState extends State<DialogoAgregarGasto> {
       final comoMiles =
           double.parse(crudo.replaceAll(RegExp(r'[.,]'), ''));
       final comoDecimal = monto;
-      final elegido = await showDialog<double>(
-        context: context,
-        // 1.36 H-B2 (136-688): el diálogo de ambigüedad
-        // con el DialogoApp de la casa, no un AlertDialog
-        // crudo.
-        builder: (ctx) => DialogoApp(
-          titulo: '¿Cuánto es?',
-          iconoTitulo: Icons.help_outline_rounded,
-          contenido: Text('Escribiste «$crudo». Eso puede ser '
-              '${comoDecimal.toStringAsFixed(2)} CUP o '
-              '${comoMiles.toStringAsFixed(0)} CUP. '
-              'Elige el monto correcto:'),
-          acciones: [
-            // 1.36 H-B2 (136-686): las dos lecturas con el
-            // MISMO peso visual (antes una era botón de
-            // texto y la otra, el botón principal).
-            FilledButton(
-              onPressed: () => Navigator.pop(ctx, comoDecimal),
-              child: Text('${comoDecimal.toStringAsFixed(2)} CUP'),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.pop(ctx, comoMiles),
-              child: Text(
-                  '${comoMiles.toStringAsFixed(0)} CUP'),
-            ),
-          ],
-        ),
+      final elegido = await preguntarLecturaAmbiguaGasto(
+        context,
+        crudo: crudo,
+        comoDecimal: comoDecimal,
+        comoMiles: comoMiles,
       );
       if (elegido == null || !mounted) {
         setState(() => _guardando = false);
