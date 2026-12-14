@@ -6930,6 +6930,12 @@ class SelectorMes extends StatelessWidget {
       children: [
         IconButton(
           tooltip: 'Mes anterior',
+          // 1.50 (B10a-09): el chevron declara su suelo
+          // de 48 EN el widget — su frontera con el
+          // rótulo central (que ya lo declara desde
+          // F2S-06) deja de ser invisible.
+          constraints:
+              const BoxConstraints(minWidth: 48, minHeight: 48),
           onPressed: () => onCambio(_mover(-1)),
           icon: const Icon(Icons.chevron_left_rounded),
         ),
@@ -6975,6 +6981,9 @@ class SelectorMes extends StatelessWidget {
         ),
         IconButton(
           tooltip: 'Mes siguiente',
+          // 1.50 (B10a-09): idem el anterior.
+          constraints:
+              const BoxConstraints(minWidth: 48, minHeight: 48),
           onPressed: pref.compareTo(prefMaximo) >= 0
               ? null
               : () => onCambio(_mover(1)),
