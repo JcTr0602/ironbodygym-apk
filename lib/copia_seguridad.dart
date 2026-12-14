@@ -209,11 +209,29 @@ Future<void> _copiarVerificado(File origen, File destino) async {
     } finally {
       await chkDb.close();
     }
+    // 1.50 (P150-C D-B3-06): la apertura WAL del temporal
+    // deja sidecars `-wal`/`-shm` con su nombre; al renombrar
+    // solo se mueve el `.db` y los sidecars quedaban
+    // huérfanos en la carpeta de copias tras cada
+    // exportación. Se retiran ANTES de publicar: la copia
+    // verificada ya pasó el integrity_check y el temporal
+    // está cerrado.
+    await _borrarSidecars(tmp);
     await tmp.rename(destino.path);
   } catch (e) {
     try {
       if (await tmp.exists()) await tmp.delete();
+      await _borrarSidecars(tmp);
     } catch (_) {}
     rethrow;
+  }
+}
+
+/// 1.50 (P150-C D-B3-06): retira los sidecars WAL (`-wal` y
+/// `-shm`) de un archivo de BD si existen; no-op si no hay.
+Future<void> _borrarSidecars(File f) async {
+  for (final suf in ['-wal', '-shm']) {
+    final s = File('${f.path}$suf');
+    if (await s.exists()) await s.delete();
   }
 }
