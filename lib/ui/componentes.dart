@@ -19,6 +19,7 @@ import '../tiempo.dart';
 
 import 'diseno.dart';
 import 'hoja_accion.dart';
+import 'primitivas.dart';
 
 // ---------------------------------------------------------------------------
 // Scroll global (1.23 T8 — física de gama alta)
@@ -2694,6 +2695,11 @@ class CampoCantidad extends StatelessWidget {
     if (nuevo < minimo) nuevo = minimo;
     final max = maximo;
     if (max != null && nuevo > max) nuevo = max;
+    // 1.50 (B10a-07): el stepper confirma con el tacto
+    // SOLO si la cantidad se movió — la misma regla del
+    // pad (F2S-05): en las cotas el botón ya nace
+    // deshabilitado, y un toque sin cambio no suena.
+    if (nuevo != actual) Tacto.ligero();
     controller.text = '$nuevo';
     onChanged?.call('$nuevo');
   }
