@@ -34,9 +34,18 @@ void main() {
       final i = f.indexOf('Future<void> $fn');
       expect(i, greaterThan(0), reason: fn);
       final j = f.indexOf('DialogoApp.confirmar', i);
-      expect(f.substring(i, j), contains('!AuthService().isOwner'),
+      // La guarda se extrajo al helper único
+      // _guardiaDuenoRecuperacion (la invocación va antes
+      // del diálogo; el helper conserva el chequeo).
+      expect(f.substring(i, j),
+          contains('if (!_guardiaDuenoRecuperacion()) return;'),
           reason: 'la guarda de $fn va antes del diálogo y la op');
     }
+    final iGuardia = f.indexOf('bool _guardiaDuenoRecuperacion()');
+    expect(iGuardia, greaterThan(0));
+    expect(f.substring(iGuardia, iGuardia + 300),
+        contains('!AuthService().isOwner'),
+        reason: 'el helper único conserva el chequeo de rol');
     expect(f, contains('trailing: esDueno'));
     // El comentario de cabecera ya no promete que el
     // entrenador puede recuperar.
