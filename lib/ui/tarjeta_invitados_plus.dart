@@ -664,21 +664,32 @@ class TarjetaInvitadosPlus extends StatelessWidget {
                     maxLines: 1,
                     // F2D-20 (077-05): cifra de foto o sin
                     // verificar → atenuada en la celda.
+                    // 1.50 (B9b-16): la URGENCIA también se
+                    // dice en la cifra (rol de texto de
+                    // alerta), no solo en el fondo al 0,12 —
+                    // una celda que vence no se distinguía
+                    // de un vistazo.
                     style: AppTexto.conTabulares(
                       AppTexto.displayPequeno.copyWith(
                         fontWeight: FontWeight.w700,
                         color: _cifrasAtenuadas
                             ? AppColores.textoSecundario(context)
-                            : null,
+                            : celda.urgente
+                                ? AppColores.alertaTexto(context)
+                                : null,
                       ),
                     ),
                   ),
                 ),
                 const SizedBox(height: 2),
                 Text(
-                  _cifrasAtenuadas
-                      ? '${celda.etiqueta} · sin verificar'
-                      : celda.etiqueta,
+                  // 1.50 (B9b-15): la etiqueta va LIMPIA —
+                  // el «sin verificar» se dice UNA vez en la
+                  // franja única con su Reintentar
+                  // (_lineaSinVerificar, F2D-20); el sufijo
+                  // por celda lo repetía en cada cifra. La
+                  // atenuación de la cifra se queda.
+                  celda.etiqueta,
                   style: AppTexto.secundario,
                   maxLines: 2,
                 ),
