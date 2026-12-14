@@ -579,6 +579,11 @@ Future<Map<String, dynamic>?> pagoDialogo(
   // repetir el cobro se retiró con el resto de la rama.)
   final paso1 = await showDialog<_ResultadoPaso1Pago>(
       context: context,
+      // 1.50 (B9b-09): el Paso 1 es un formulario de
+      // captura — no se cierra tocando fuera (se perdían
+      // los días/monto tecleados sin decir nada); se sale
+      // por Cancelar, como el resto de capturas de la casa.
+      barrierDismissible: false,
       builder: (ctx) => _DialogoPaso1Pago(
         cliente: cliente,
         menor: menor,
@@ -1695,6 +1700,17 @@ class _DialogoPaso1PagoState extends State<_DialogoPaso1Pago> {
                       builder: (c2) => DialogoApp(
                         titulo: 'Foto del comprobante',
                         iconoTitulo: Icons.photo_camera_rounded,
+                        // 1.50 (B9b-09): la salida se VE —
+                        // «Cancelar» explícito, no solo el
+                        // toque fuera invisible.
+                        acciones: [
+                          BotonSecundario(
+                            texto: 'Cancelar',
+                            expandido: false,
+                            onPressed: () =>
+                                Navigator.pop(c2),
+                          ),
+                        ],
                         contenido: Column(
                           mainAxisSize: MainAxisSize.min,
                           children: [

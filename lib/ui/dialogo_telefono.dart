@@ -129,6 +129,10 @@ Future<String?> dialogoAgregarTelefono(
   if (clienteId <= 0) return null;
   final crudo = await showDialog<String>(
     context: context,
+    // 1.50 (B9b-09): formulario de captura — no se cierra
+    // tocando fuera perdiendo lo tecleado; se sale por
+    // Cancelar.
+    barrierDismissible: false,
     builder: (_) => const _DialogoTelefono(),
   );
   if (crudo == null || !context.mounted) return null;

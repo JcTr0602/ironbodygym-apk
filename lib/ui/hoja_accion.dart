@@ -148,6 +148,11 @@ Future<T?> showHojaIron<T>(
   Widget? pie,
   String? estadoPie,
   String? errorPie,
+  // 1.50 (B9b-09): el cierre a medida de HojaAccion
+  // (onCerrar) también se expone aquí — la vía simple no
+  // podía interceptar la X y el llamador perdía la
+  // guarda de descarte.
+  VoidCallback? onCerrar,
 }) {
   return showModalBottomSheet<T>(
     context: context,
@@ -161,6 +166,7 @@ Future<T?> showHojaIron<T>(
       pie: pie,
       estadoPie: estadoPie,
       errorPie: errorPie,
+      onCerrar: onCerrar,
     ),
   );
 }
