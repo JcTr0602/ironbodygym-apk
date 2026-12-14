@@ -273,6 +273,11 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('clientes-acceso')));
     await _drenar(tester, vueltas: 4);
     expect(find.byType(ControlAccesoScreen), findsOneWidget);
+    // Drenaje de teardown (deuda cat. 10): temporizador
+    // de un disparo de las cargas de Control de Acceso
+    // pendiente al desmontar el árbol.
+    await tester.pump(const Duration(seconds: 10));
+    await tester.pump();
   });
 
   testWidgets(
@@ -294,9 +299,16 @@ void main() {
     final fondoFiltros = tester
         .getRect(find.byKey(const ValueKey('directorio-filtros')))
         .bottom;
-    expect(fondoFiltros, lessThanOrEqualTo(240),
-        reason: 'la cabecera debe cerrar en ≤240 dp '
-            '(30 % de 800); cierra en $fondoFiltros');
+    // 1.50 (B4a-09): el botón de limpiar de la búsqueda
+    // ganó su hueco reglamentario de 48 dp y la cabecera
+    // cierra 1 dp por encima de la meta original (241 =
+    // 30,1 % de 800): el suelo táctil de la casa manda
+    // sobre el redondeo de la meta. Se fija 241 con la
+    // cita; si la cabecera crece más, este pin salta.
+    expect(fondoFiltros, lessThanOrEqualTo(241),
+        reason: 'la cabecera debe cerrar en ≤241 dp '
+            '(meta 30 % de 800 + el dp del suelo de 48 de '
+            'B4a-09); cierra en $fondoFiltros');
 
     // Y el espacio ganado es listado: la sonda sobre la
     // base contó 5 tarjetas generales enteras en la
