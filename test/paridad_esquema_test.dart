@@ -27,10 +27,13 @@
 ///
 /// X2-01 (Yunque exhaustivo 1.37): el segundo test de este
 /// archivo cierra el tramo que faltaba — revierte la limpia a
-/// v62 con [revertirBDaV62] (deltas de esquema v64–v78; v63,
+/// v62 con [revertirBDaV62] (deltas de esquema v64–v79; v63,
 /// v67 y v74 son solo datos) y compara el esquema ENTERO tras
-/// la cadena 62→78 en una sola pasada, con el mismo mecanismo
-/// de reversión/comparación del test original.
+/// la cadena 62→actual en una sola pasada, con el mismo
+/// mecanismo de reversión/comparación del test original.
+/// 1.50 (ARG-7): la cadena se extiende al delta v79
+/// (subido_en, P-GES-11 de la 1.48) — la reversión lo suelta
+/// y su precondición lo exige, como los deltas v76–v78.
 ///
 /// Tolerancia FTS5: `clientes_fts` puede faltar si el módulo no cargó;
 /// ausencia simétrica OK, asimétrica FAIL.
@@ -105,7 +108,7 @@ void main() {
   });
 
   test('paridad onCreate(actual) vs onUpgrade(62→actual): '
-      'cadena v63–v78 en una sola comparación (X2-01)', () async {
+      'cadena v63–v79 en una sola comparación (X2-01)', () async {
     sqfliteFfiInit();
     databaseFactory = databaseFactoryFfi;
     SharedPreferences.setMockInitialValues({});
@@ -117,10 +120,10 @@ void main() {
     } catch (_) {}
     await LocalDb.resetParaTest();
 
-    // BD-A: instalación limpia actual (v78).
+    // BD-A: instalación limpia actual (v79).
     final dbA = await LocalDb.instance.db;
     expect(await dbA.getVersion(), LocalDb.versionActual);
-    expect(LocalDb.versionActual, 78);
+    expect(LocalDb.versionActual, 79);
     final mapaA = await esquemaComoMapa(dbA);
     await LocalDb.resetParaTest();
 
@@ -190,9 +193,20 @@ void main() {
         isNot(contains('entregado_dia')),
         reason: 'la reversión debe eliminar la columna '
             'entregado_dia de pagos (v78)');
+    // 1.50 (ARG-7): la misma precondición para el delta
+    // v79 — sin ella, perder el DROP COLUMN de subido_en en
+    // revertirBDaV62 dejaría el test verde sin ejercitar el
+    // paso de onUpgrade que la añade (P-GES-11, 1.48).
+    final colsCompRev2 = await crudo
+        .rawQuery('PRAGMA table_info(comprobantes_pago)');
+    expect(
+        colsCompRev2.map((c) => '${c['name']}'),
+        isNot(contains('subido_en')),
+        reason: 'la reversión debe eliminar la columna '
+            'subido_en de comprobantes_pago (v79)');
     await crudo.close();
 
-    // Reabrir con LocalDb dispara el onUpgrade 62→78 real.
+    // Reabrir con LocalDb dispara el onUpgrade 62→actual real.
     final dbB = await LocalDb.instance.db;
     expect(await dbB.getVersion(), LocalDb.versionActual);
     final mapaB = await esquemaComoMapa(dbB);
@@ -200,7 +214,7 @@ void main() {
     final diffs = diffEsquemas(mapaA, mapaB);
     expect(diffs, isEmpty,
         reason: 'paridad de esquema rota en la cadena '
-            'v63–v78:\n${diffs.join('\n')}');
+            'v63–v79:\n${diffs.join('\n')}');
 
     await dbB.close();
   });

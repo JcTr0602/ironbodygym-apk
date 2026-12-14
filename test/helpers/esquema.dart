@@ -236,6 +236,9 @@ Future<void> revertirBDaV24(Database db) async {
 ///   cuatro para que la cadena los recree).
 /// - v77: tabla espejo_entregas_efectivo_usd (+ su índice
 ///   _seq), vía _crearTablaEspejoEntregasUsd.
+/// - v79 (1.48, P-GES-11): columna comprobantes_pago.
+///   subido_en (el paso corre incondicional al abrir
+///   onUpgrade, idempotente por _addColumnIfMissing).
 Future<void> revertirBDaV62(Database db) async {
   // v64 + v71: columnas de comprobantes_pago.
   await db.execute(
@@ -287,5 +290,11 @@ Future<void> revertirBDaV62(Database db) async {
   await db.execute(
       'DROP INDEX IF EXISTS idx_espejo_entregas_efectivo_usd_seq');
   await db.execute('DROP TABLE IF EXISTS espejo_entregas_efectivo_usd');
+  // v79 (1.48, P-GES-11): columna subido_en de
+  // comprobantes_pago; sin soltarla, el paso de onUpgrade
+  // (incondicional, _addColumnIfMissing) era un no-op sobre
+  // la BD revertida y la cadena nunca lo ejercitaba.
+  await db.execute(
+      'ALTER TABLE comprobantes_pago DROP COLUMN subido_en');
   await db.execute('PRAGMA user_version = 62');
 }
