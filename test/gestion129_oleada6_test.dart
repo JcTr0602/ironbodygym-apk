@@ -439,6 +439,15 @@ void main() {
       await tester.pumpWidget(
           const MaterialApp(home: ColaScreen()));
       await _pumps(tester);
+      // La tarjeta en sencillo (con el desglose FA-06)
+      // vive tras el pliegue «Resumen y detalle»
+      // (A10-03·e: cerrado no se construye): se abre
+      // antes de buscar la cifra.
+      final cabResumen = find.text('Resumen y detalle');
+      await tester.ensureVisible(cabResumen);
+      await tester.pump();
+      await tester.tap(cabResumen);
+      await _pumps(tester);
       expect(
           find.text('3 pendientes · 1 tuyas · 2 de otros'),
           findsOneWidget,
@@ -584,6 +593,29 @@ void main() {
       await tester.pumpWidget(
           const MaterialApp(home: AuditoriaScreen()));
       await _pumps(tester, 20);
+      // La pantalla nace con el alcance «Otros y alertas»
+      // (los pagos rutinarios no son visibles) y el
+      // contador F2F-08 cuenta lo VISIBLE: la semilla de
+      // este caso es el río entero, así que el alcance se
+      // pone en «Todo» ANTES de leer el contador (la hoja
+      // de filtros de C-48 · G-01, la misma vía que el
+      // tramo de búsqueda usaba más abajo).
+      await tester.tap(find.text('Filtrar · Otros y alertas'));
+      await _pumps(tester, 10);
+      final filaTodoIni = find.descendant(
+          of: find.byType(BottomSheet),
+          matching:
+              find.widgetWithText(RadioListTile<FiltroAuditoria>, 'Todo'));
+      await tester.ensureVisible(filaTodoIni);
+      await _pumps(tester, 4);
+      await tester.tap(filaTodoIni);
+      await _pumps(tester, 4);
+      await tester.scrollUntilVisible(find.text('Aplicar'), 100,
+          scrollable: find.descendant(
+              of: find.byType(BottomSheet),
+              matching: find.byType(Scrollable)));
+      await tester.tap(find.text('Aplicar'));
+      await _pumps(tester, 6);
       expect(find.textContaining('Viendo 100 de 250 de hoy'),
           findsOneWidget,
           reason: 'el contador dice lo cargado DE lo que '
@@ -607,25 +639,8 @@ void main() {
       expect(find.textContaining('Viendo 250 de 250 de hoy'),
           findsOneWidget);
 
-      // La op de la mañana, buscable dentro de lo cargado.
-      // 1.34 (C-48 · G-01): el alcance «Todo» se elige en la
-      // hoja de filtros (los chips se plegaron en el botón).
-      await tester.tap(find.text('Filtrar · Otros y alertas'));
-      await _pumps(tester, 10);
-      final filaTodo = find.descendant(
-          of: find.byType(BottomSheet),
-          matching:
-              find.widgetWithText(RadioListTile<FiltroAuditoria>, 'Todo'));
-      await tester.ensureVisible(filaTodo);
-      await _pumps(tester, 4);
-      await tester.tap(filaTodo);
-      await _pumps(tester, 4);
-      await tester.scrollUntilVisible(find.text('Aplicar'), 100,
-          scrollable: find.descendant(
-              of: find.byType(BottomSheet),
-              matching: find.byType(Scrollable)));
-      await tester.tap(find.text('Aplicar'));
-      await _pumps(tester, 6);
+      // La op de la mañana, buscable dentro de lo cargado
+      // (el alcance «Todo» ya quedó elegido arriba).
       await tester.enterText(
           find.byType(TextField), 'Madrugador');
       await _pumps(tester, 6);
@@ -799,7 +814,10 @@ void main() {
       expect(find.textContaining('Turno de 10 min'),
           findsOneWidget);
 
-      await tester.tap(find.byTooltip('Ya revisado'));
+      // La acción «Ya revisado» es hoy un chip con
+      // rótulo (auditoria_silenciosa.dart), no el botón
+      // de icono con tooltip de la 1.29.
+      await tester.tap(find.text('Ya revisado'));
       await _pumps(tester, 10);
       expect(find.textContaining('Turno de 10 min'),
           findsNothing);
@@ -1251,8 +1269,16 @@ void main() {
       await _sesionDueno(tester);
       await tester.pumpWidget(MaterialApp(
         home: ComunidadPanelScreen(
+          // F1E-09 (triestado): la respuesta de
+          // admin_comunidad_perfiles trae la raíz con
+          // total_clientes y reportes_pendientes_ids;
+          // sin ellos el panel la lee «no se pudo saber»
+          // y pinta fallo de carga, no la lista.
           cargarPerfiles: () async => {
             'ok': true,
+            'total_clientes': 1,
+            'reportes_pendientes': 0,
+            'reportes_pendientes_ids': <int>[],
             'perfiles': [
               {
                 'cliente_id': 5,
