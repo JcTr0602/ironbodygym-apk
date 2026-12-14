@@ -272,7 +272,18 @@ void main() {
       // son filas-puerta en Tarjeta a ancho completo (su
       // área de toque es la fila entera, mayor que el
       // padded de 48 que el pin pedía al chip).
-      expect(cuerpoEnlaces.contains('Tarjeta('), isTrue);
+      // A7c-10: la fila-puerta se unificó en el
+      // constructor compartido filaDestinoPilar (la
+      // Tarjeta vive en él); _filaEnlaces delega.
+      expect(cuerpoEnlaces.contains('filaDestinoPilar(context,'),
+          isTrue);
+      final iFila = pilar.indexOf('Widget filaDestinoPilar(');
+      expect(iFila, greaterThanOrEqualTo(0));
+      expect(
+          pilar.substring(iFila, iFila + 700).contains('Tarjeta('),
+          isTrue,
+          reason: 'la fila-puerta compartida sigue siendo '
+              'una Tarjeta a ancho completo');
       expect(cuerpoEnlaces.contains('ActionChip('), isFalse);
     });
 
