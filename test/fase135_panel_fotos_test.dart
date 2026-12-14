@@ -118,6 +118,18 @@ Future<void> _arrastrarHasta(WidgetTester tester, Finder buscado) async {
   }
 }
 
+/// Abrir el pliegue «Resumen y detalle» de la Cola: la
+/// tarjeta en sencillo (SP-04/GD-07) vive dentro y con
+/// el pliegue cerrado ni se construye (A10-03·e).
+Future<void> _abrirResumen(WidgetTester tester) async {
+  final cab = find.text('Resumen y detalle');
+  await _arrastrarHasta(tester, cab);
+  await tester.ensureVisible(cab);
+  await tester.pump();
+  await tester.tap(cab);
+  await _pumps(tester);
+}
+
 Future<void> _insertarFoto(
   Database db, {
   required String uuid,
@@ -314,6 +326,10 @@ void main() {
       await _sesionDueno(tester);
       await tester.pumpWidget(const MaterialApp(home: ColaScreen()));
       await _pumps(tester);
+      // La tarjeta en sencillo vive tras el pliegue
+      // «Resumen y detalle» (A10-03·e: cerrado no se
+      // construye): se abre antes de buscar sus líneas.
+      await _abrirResumen(tester);
       // SP-04: el resumen no declara vacío total.
       // (Fusión 1.39: la frase viva dice «1 foto por
       // subir» — plural real de H-B4 en la base —; la
@@ -372,6 +388,7 @@ void main() {
       expect(find.textContaining('con error'), findsNothing,
           reason: 'la pastilla ya no mezcla las fotos en '
               'error: viven en «Qué falló» (GD-07)');
+      await _abrirResumen(tester);
       expect(find.textContaining('1 foto falló'), findsOneWidget,
           reason: 'el fallo se nombra una sola vez: en la '
               'línea que manda a «Qué falló»');
