@@ -36,6 +36,7 @@
 library;
 
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ironbody_gym/localdb.dart';
@@ -43,6 +44,7 @@ import 'package:ironbody_gym/negocio.dart';
 import 'package:ironbody_gym/nomina_calc.dart';
 import 'package:ironbody_gym/tiempo.dart';
 import 'package:ironbody_gym/ui/cierre_sesion.dart';
+import 'package:path/path.dart' as p;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -78,6 +80,19 @@ void main() {
   });
 
   setUp(() async {
+    // resetParaTest solo borra el archivo en modo
+    // paralelo (IRONBODY_TEST_DB=1): fuera de él la BD
+    // de disco sobrevive entre tests y entre archivos —
+    // un comprobante del #3 dejaba el aviso de M1 en el
+    // texto enumerado y una op 'pA' ajena entraba en el
+    // conjunto de A2. Se borra el archivo a mano, la
+    // pauta de _bdVacia de la casa.
+    final dir = await getDatabasesPath();
+    for (final sufijo in ['', '-wal', '-shm']) {
+      try {
+        await File(p.join(dir, 'ironbody.db$sufijo')).delete();
+      } catch (_) {}
+    }
     await LocalDb.resetParaTest();
     await LocalDb.instance.db;
   });
@@ -233,7 +248,15 @@ void main() {
         'estado': 'subido',
         'creado_en': '2026-11-04T08:00:00.000-04:00',
       });
-      // Incidencia privada local + su foto sin subir.
+      // Incidencia privada PURGABLE + su foto sin subir.
+      // 1.50 (A2-23·B): el conteo comparte el PREDICADO de
+      // la purga — solo cuenta lo que la purga de verdad
+      // borra: la privada ya sincronizada y sin ops vivas
+      // (la no sincronizada o con ops vivas está PROTEGIDA
+      // por F-23 y la purga la conserva; contarla sería un
+      // aviso falso). La semilla vieja (privada sin
+      // sincronizar + ops vivas) describía la ley anterior
+      // a A2-23·B y hoy cuenta 0 por diseño.
       await db.insert('incidencias_local', {
         'id': 'inc-priv-1',
         'tipo': 'otro',
@@ -241,6 +264,7 @@ void main() {
         'creada_por': 'dueno',
         'creada_en': '2026-11-04T08:00:00.000-04:00',
         'visibilidad': 'privada',
+        'sync_estado': 'synced',
       });
       await db.insert('incidencias_fotos', {
         'id': 'foto-1',
@@ -249,18 +273,19 @@ void main() {
         'sync_estado': 'pending',
         'creado_en': '2026-11-04T08:00:00.000-04:00',
       });
-      // Ops vivas de incidencias privadas: crear (por payload) y
-      // cambiar_estado (por referencia). Una op APLICADA de una
-      // compartida no debe contar.
+      // Ops TERMINALES no aplicadas de la purgable: crear
+      // (por payload) y cambiar_estado (por referencia) —
+      // son las que la purga borra sin haber subido. Una
+      // op VIVA de una compartida no debe contar.
       await _opCruda(
           uuid: 'i1',
           tipo: 'crear_incidencia',
-          estado: 'pendiente',
-          payload: {'visibilidad': 'privada'});
+          estado: 'rechazada',
+          payload: {'id': 'inc-priv-1', 'visibilidad': 'privada'});
       await _opCruda(
           uuid: 'i2',
           tipo: 'cambiar_estado_incidencia',
-          estado: 'error',
+          estado: 'archivada',
           payload: {'incidencia_id': 'inc-priv-1'});
       await _opCruda(
           uuid: 'i3',
@@ -270,7 +295,7 @@ void main() {
 
       final c = await LocalDb.instance.conteoSinSubirQuePurgaria();
       expect(c.comprobantes, 1);
-      // crear privada + cambiar_estado de la privada + su foto.
+      // crear terminal + cambiar_estado terminal + su foto.
       expect(c.incidencias, 3);
     });
 
@@ -436,6 +461,11 @@ void main() {
         'creada_por': 'dueno',
         'creada_en': '2026-11-04T08:00:00.000-04:00',
         'visibilidad': 'privada',
+        // 1.50 (A2-23·B): purgable = privada YA sincronizada
+        // y sin ops vivas — la purga borra sus fotos no
+        // confirmadas; la privada sin sincronizar está
+        // protegida (F-23) y ni se borra ni se cuenta.
+        'sync_estado': 'synced',
       });
       for (final (id, estado) in [
         ('f-pen', 'pending'),
