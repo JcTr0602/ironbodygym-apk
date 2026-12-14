@@ -113,6 +113,40 @@ bool debePublicarFalloCarga({
 }) =>
     genEstaCarga == genVigente;
 
+/// 1.50 (P150-C, patrón A9f-03): futuro lanzado en paralelo
+/// cuyo error NUNCA queda «sin manejar»: lleva un catchError
+/// que lo retiene, y al esperarlo en su punto de uso se
+/// relanza igual que si se hubiera esperado directo. Sin
+/// esto, si la carga sale antes por otra lectura que también
+/// cae (BD rota: caen DOS lectores de la misma tabla), el
+/// futuro hermano nunca se espera y su error queda asíncrono
+/// no envuelto — la pantalla pinta el EstadoError, pero el
+/// error suelto queda suelto en la zona. El comportamiento
+/// de la carga no cambia: el mismo error llega al mismo
+/// catch de _cargar, en el mismo orden.
+class _FuturoEsperable<T> {
+  _FuturoEsperable(Future<T> f) {
+    _retenido = f.then<Object?>((v) => v, onError: (Object e, StackTrace st) {
+      _error = e;
+      _traza = st;
+      return null;
+    });
+  }
+
+  late final Future<Object?> _retenido;
+  Object? _error;
+  StackTrace? _traza;
+
+  Future<T> esperar() async {
+    final v = await _retenido;
+    final e = _error;
+    if (e != null) Error.throwWithStackTrace(e, _traza ?? StackTrace.current);
+    return v as T;
+  }
+}
+
+_FuturoEsperable<T> _esperable<T>(Future<T> f) => _FuturoEsperable<T>(f);
+
 class HistorialEntrenadorScreen extends StatefulWidget {
   const HistorialEntrenadorScreen({super.key});
   @override
@@ -227,31 +261,33 @@ class _HistorialEntrenadorScreenState
     // VENTANA del mes (columna fecha ±1 día) en vez del
     // espejo entero: el filtro fino por mes Habana del
     // agregador descarta lo de fuera, como con allMirror.
-    final fAnulados = LocalDb.instance.pagosAnuladosEnCola();
-    final fCasas = LocalDb.instance.idsCuentasCasa();
-    final fCanon = nombresCanonEntrenadores();
-    final fPagos = LocalDb.instance.pagosDelMes(pref);
-    final fDiarios = LocalDb.instance.pagosDiariosVentanaMes(pref);
+    final fAnulados =
+        _esperable(LocalDb.instance.pagosAnuladosEnCola());
+    final fCasas = _esperable(LocalDb.instance.idsCuentasCasa());
+    final fCanon = _esperable(nombresCanonEntrenadores());
+    final fPagos = _esperable(LocalDb.instance.pagosDelMes(pref));
+    final fDiarios =
+        _esperable(LocalDb.instance.pagosDiariosVentanaMes(pref));
     // 1.50 A9f-16: ids de cuentas de prueba (238/239/241 y
     // las que marque esClienteDePrueba) para la exclusión.
-    final fClientes = LocalDb.instance.allMirror('clientes');
-    final anuladosCola = await fAnulados;
-    final casas = await fCasas;
-    final canon = await fCanon;
+    final fClientes = _esperable(LocalDb.instance.allMirror('clientes'));
+    final anuladosCola = await fAnulados.esperar();
+    final casas = await fCasas.esperar();
+    final canon = await fCanon.esperar();
     final tidPorNombre = <String, int>{
       for (final e in canon.entries)
         e.value.trim().toLowerCase(): e.key,
     };
     // v1.3.4 (ítem 2): columna `fecha` indexada en vez de allMirror.
     final cuentasPrueba = <int>{
-      for (final c in await fClientes)
+      for (final c in await fClientes.esperar())
         if (esClienteDePrueba(c)) (c['id'] as num?)?.toInt() ?? -1,
     }..remove(-1);
     final agg = agregarCobradoPorEntrenador(
-      await fPagos,
+      await fPagos.esperar(),
       anuladosCola,
       casas,
-      diarios: await fDiarios,
+      diarios: await fDiarios.esperar(),
       prefijoMes: pref,
       tidPorNombre: tidPorNombre,
       nombresCanon: canon,
