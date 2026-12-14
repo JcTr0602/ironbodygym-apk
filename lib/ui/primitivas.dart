@@ -297,7 +297,10 @@ class PadNumerico extends StatelessWidget {
                 // comentario sumaba el padding EXTERIOR de
                 // la celda (3 por lado), que no es zona de
                 // toque de la tecla.
-                height: 48,
+                // 1.50 (B10a-01): el útil sube a 56 — el pad
+                // es la superficie de cobro del mostrador y
+                // se pulsa con prisa, a menudo sin mirar.
+                height: 56,
                 child: Center(
                   child: Semantics(
                     button: true,
@@ -343,7 +346,15 @@ class PadNumerico extends StatelessWidget {
         Row(children: [tecla('1'), tecla('2'), tecla('3')]),
         Row(children: [tecla('4'), tecla('5'), tecla('6')]),
         Row(children: [tecla('7'), tecla('8'), tecla('9')]),
-        Row(children: [tecla('C'), tecla('0'), tecla('.'), tecla('⌫')]),
+        // 1.50 (B10a-01): sin decimales, la tecla del punto
+        // NO se pinta apagada ocupando un cuarto de la fila:
+        // su hueco lo hereda «⌫» ANCHA (el parámetro `ancha`
+        // existía sin ningún llamador) — borrar es la tecla
+        // que más se pulsa al componer un importe entero.
+        if (decimales)
+          Row(children: [tecla('C'), tecla('0'), tecla('.'), tecla('⌫')])
+        else
+          Row(children: [tecla('C'), tecla('0'), tecla('⌫', ancha: true)]),
       ],
     );
   }
