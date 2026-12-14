@@ -55,8 +55,15 @@ void main() {
     });
     test('costo de agua y de bote se validan antes de encolar', () {
       final s = _src('lib/ui/servicios_admin.dart');
-      expect(s, contains('El costo del agua no es válido'));
-      expect(s, contains('El costo del bote no es válido'));
+      // A8b-15 (1.49): la validación vive DENTRO de cada
+      // diálogo, que solo devuelve valores parseados y
+      // válidos — los literales viejos («El costo del agua
+      // no es válido») salieron con los errores limpios
+      // compartidos; se fijan los textos vigentes de cada
+      // diálogo y el mecanismo A8b-15.
+      expect(s, contains('vive ahora DENTRO del diálogo (A8b-15)'));
+      expect(s, contains('Escribe el costo por pomo (mayor que 0).'));
+      expect(s, contains('Costo no válido: déjalo vacío o mayor que 0.'));
     });
   });
 
@@ -70,9 +77,19 @@ void main() {
       final s = _src('lib/ui/comparativa_mensual.dart');
       final i = s.indexOf('Future<int> _contarActivos(');
       final t = s.substring(i, i + 1400);
-      expect(t, contains('idsCuentasCasa()'));
-      expect(t, contains('esPagoAnulado(p, anuladosCola)'));
-      expect(t, contains("'cortesia'"));
+      // F-2 (1.50): _contarActivos ya no aplica las
+      // exclusiones en línea — delega en el predicado
+      // ÚNICO pagoFueraDeComparativa vía _pagoFueraDeActivos,
+      // el mismo de la suma. Se fija la delegación y que
+      // el predicado único conserva las exclusiones
+      // canónicas (Casa por conjunto, anulados, cortesía).
+      expect(t, contains('_pagoFueraDeActivos(p, casas, anuladosCola, prueba)'));
+      final j = s.indexOf('bool pagoFueraDeComparativa(');
+      expect(j, greaterThanOrEqualTo(0));
+      final u = s.substring(j, j + 900);
+      expect(u, contains('casas.contains(cidInt)'));
+      expect(u, contains('esPagoAnulado(p, anuladosCola)'));
+      expect(u, contains("'cortesia'"));
     });
   });
 
