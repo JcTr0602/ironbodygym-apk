@@ -62,10 +62,23 @@ class ResumenDineroTresColumnas extends StatelessWidget {
               maxLines: 1,
               overflow: TextOverflow.ellipsis),
           const SizedBox(height: 2),
-          Text(valor,
-              style: AppTexto.cuerpo.copyWith(
-                  fontWeight:
-                      manda ? FontWeight.w700 : FontWeight.w600)),
+          // 1.50 (B9b-13): la cifra va con tabulares, a
+          // una línea y escalando si no cabe (FittedBox) —
+          // como la fila del recibo de esta misma hoja;
+          // antes la columna ni alineaba dígitos ni
+          // acotaba el texto.
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: Alignment.centerLeft,
+            child: Text(valor,
+                maxLines: 1,
+                style: AppTexto.cuerpo.copyWith(
+                    fontWeight:
+                        manda ? FontWeight.w700 : FontWeight.w600,
+                    fontFeatures: const [
+                      FontFeature.tabularFigures()
+                    ])),
+          ),
         ],
       ),
     );
@@ -73,7 +86,13 @@ class ResumenDineroTresColumnas extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final completo = !entregadoSinDato && queda <= 0.01;
+    // 1.50 (B9b-13): «Completo» es SOLO sin resto y sin
+    // sobrante — antes queda <= 0,01 también pintaba
+    // «Completo» con un queda NEGATIVO (sobró dinero) y
+    // el sobrante se disimulaba; ahora el sobrante se
+    // pinta como su cifra, con su signo.
+    final completo =
+        !entregadoSinDato && queda >= -0.01 && queda <= 0.01;
     return Semantics(
       label: entregadoSinDato
           ? '$etiquetaEsperado: ${fmtMonto(esperado)} $moneda. '
@@ -95,7 +114,11 @@ class ResumenDineroTresColumnas extends StatelessWidget {
                   : completo
                       ? 'Completo'
                       : '${fmtMonto(queda)} $moneda',
-              manda: !completo && !entregadoSinDato,
+              // 1.50 (B9b-13): la columna del queda MANDA
+              // también cuando dice «Completo» — es el
+              // mensaje de la hoja; antes el completo iba
+              // con MENOS peso que un resto cualquiera.
+              manda: !entregadoSinDato,
             ),
           ],
         ),
