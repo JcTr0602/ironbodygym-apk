@@ -6329,7 +6329,20 @@ ScaffoldFeatureController<SnackBar, SnackBarClosedReason>?
                     );
                   }
                 },
-                child: cuerpo,
+                // 1.50 (B10a-12): el cuerpo tocable del
+                // aviso garantiza 48 dp de alto (una línea
+                // medía ≈24: el texto pelado) y se anuncia
+                // como botón — es la puerta al detalle
+                // (regla de Jc, F3S-01) y era el blanco
+                // más bajo de la barra.
+                child: Semantics(
+                  button: true,
+                  child: ConstrainedBox(
+                    constraints:
+                        const BoxConstraints(minHeight: 48),
+                    child: cuerpo,
+                  ),
+                ),
               ),
             )
           : cuerpo,
