@@ -2482,9 +2482,15 @@ class _HomeScreenState extends State<HomeScreen>
       child: InkWell(
         borderRadius: BorderRadius.circular(AppRadio.md),
         onTap: () => _abrirBuzon(parte.destino),
-        child: Padding(
-          padding: const EdgeInsets.all(AppEspacio.sm),
-          child: Row(
+        // 1.50 (B10c-03): la celda garantiza 48 dp — a
+        // una línea medía ≈44,8, bajo el suelo de la
+        // casa que sus hermanas de banda sí declaran
+        // (_avisoTurnosSinReporte, _franjaRecogidas).
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 48),
+          child: Padding(
+            padding: const EdgeInsets.all(AppEspacio.sm),
+            child: Row(
             children: [
               Text('${parte.conteo}',
                   style: AppTexto.displayPequeno.copyWith(
@@ -2497,7 +2503,8 @@ class _HomeScreenState extends State<HomeScreen>
               ),
               Icon(_iconoBuzon(parte.destino),
                   size: 18, color: AppColores.naranja),
-            ],
+              ],
+            ),
           ),
         ),
       ),
