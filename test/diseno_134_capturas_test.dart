@@ -127,6 +127,24 @@ Future<void> _cargarRobotoReal() async {
     loader.addFont(Future.value(ByteData.view(bytes.buffer)));
   }
   await loader.load();
+  // La familia REAL de la casa (Manrope: familiaCuerpo y
+  // familiaDisplay en diseno.dart) viaja en los estilos
+  // AppTexto directos, fuera del tema renombrado a
+  // Roboto: sin cargarla, ese texto cae a la fuente de
+  // reserva del host (glifos anchos) y las filas
+  // desbordan en falso (188 px en historial_servicios).
+  final manrope = FontLoader('Manrope');
+  for (final f in [
+    'Manrope-Regular.ttf',
+    'Manrope-Medium.ttf',
+    'Manrope-SemiBold.ttf',
+    'Manrope-Bold.ttf',
+    'Manrope-ExtraBold.ttf',
+  ]) {
+    final bytes = await File('assets/fonts/$f').readAsBytes();
+    manrope.addFont(Future.value(ByteData.view(bytes.buffer)));
+  }
+  await manrope.load();
   // La fuente de iconos Material tampoco viaja al host de
   // test: sin cargarla, los iconos se pintan como huecos y
   // la captura no sirve para juzgar el diseño.
