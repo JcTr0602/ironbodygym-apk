@@ -713,7 +713,15 @@ class BotonCobroRapidoFila extends StatelessWidget {
     final activo = onPressed != null;
     return Tooltip(
       message: activo ? 'Cobrar' : 'Cobro no disponible',
-      child: Container(
+      // 1.50 (B10a-13): el círculo se anuncia como BOTÓN
+      // con su estado — el Tooltip daba la etiqueta, pero
+      // el nodo no declaraba ni el rol ni si está
+      // habilitado. El tamaño no se toca: 48×48 ES el
+      // objetivo de la casa desde 1.25 (136-243).
+      child: Semantics(
+        button: true,
+        enabled: activo,
+        child: Container(
         width: 48,
         height: 48,
         decoration: BoxDecoration(
@@ -752,6 +760,7 @@ class BotonCobroRapidoFila extends StatelessWidget {
                   : AppColores.deshabilitadoTextoDe(context),
               size: 22),
           ),
+        ),
         ),
       ),
     );
