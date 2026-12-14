@@ -37,6 +37,7 @@ import 'package:ironbody_gym/ui/gastos.dart';
 import 'package:ironbody_gym/ui/panel_premios.dart';
 import 'package:ironbody_gym/ui/primitivas.dart';
 import 'package:ironbody_gym/ui/panel_premios_clientes.dart';
+import 'package:path/path.dart' as p;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -108,6 +109,19 @@ Future<HttpServer> _servidorFake() async {
 Future<void> _prepararDb(WidgetTester tester) async {
   await tester.runAsync(() async {
     SharedPreferences.setMockInitialValues({});
+    // resetParaTest solo borra el archivo en modo
+    // paralelo (IRONBODY_TEST_DB=1): fuera de él la BD
+    // de disco sobrevive entre tests y entre archivos —
+    // la marca «premio_vale_anulado_3» del test anterior
+    // (y hasta un gasto de gastos_127) seguía viva y el
+    // «sin la marca» nacía ya marcado. Se borra el
+    // archivo a mano, la pauta de _bdVacia de la casa.
+    final dir = await getDatabasesPath();
+    for (final sufijo in ['', '-wal', '-shm']) {
+      try {
+        await File(p.join(dir, 'ironbody.db$sufijo')).delete();
+      } catch (_) {}
+    }
     await LocalDb.resetParaTest();
     await LocalDb.instance.db;
   });
