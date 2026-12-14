@@ -2893,16 +2893,26 @@ class _CampoFechaState extends State<CampoFecha> {
         suffixIcon: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
+            // 1.50 (B10a-06): los dos iconos del campo
+            // declaran su suelo de 48 y su aire (sm) EN el
+            // widget — la adyacencia de dos glifos de 24
+            // ya no depende del tap target implícito del
+            // framework para leerse como dos blancos.
             IconButton(
               icon: const Icon(Icons.close_rounded),
               tooltip: 'Limpiar fecha',
+              constraints:
+                  const BoxConstraints(minWidth: 48, minHeight: 48),
               onPressed: (widget.limpiable && widget.valor != null)
                   ? () => widget.onCambio(null)
                   : null,
             ),
+            const SizedBox(width: AppEspacio.sm),
             IconButton(
               icon: const Icon(Icons.calendar_month_rounded),
               tooltip: 'Elegir fecha',
+              constraints:
+                  const BoxConstraints(minWidth: 48, minHeight: 48),
               onPressed: _elegir,
             ),
           ],
