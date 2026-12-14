@@ -61,9 +61,13 @@ void main() {
     test('el Panel aplica la config con el lector tolerante',
         () {
       final s = fuente('lib/ui/admin.dart');
-      expect(s.contains('montoAjusteTolerante(aj[clave])'),
+      // La aplicación/diff de montos itera las entradas
+      // del mapa de cambios: el lector tolerante se
+      // aplica sobre actuales[e.key], sin cast duro.
+      expect(s.contains('montoAjusteTolerante(actuales[e.key])'),
           isTrue);
       expect(s.contains('aj[clave] as num?'), isFalse);
+      expect(s.contains('(actuales[e.key] as num?)'), isFalse);
     });
 
     test('el diff legacy de precios de servicio compara con '
