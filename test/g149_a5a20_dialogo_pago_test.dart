@@ -89,5 +89,13 @@ void main() {
     expect(find.text('Continuar'), findsNothing,
         reason: 'bloqueado: no hay vía de cobro en este estado');
     expect(find.text('Cerrar'), findsOneWidget);
+    // Drenaje de teardown (deuda cat. 10): las cargas en
+    // paralelo del diálogo arman temporizadores de un
+    // disparo que en producción disparan y mueren; el
+    // arnés debe avanzarlos antes de desmontar el árbol
+    // o el invariante «A Timer is still pending» tapa el
+    // verde del cuerpo (que ya pasó).
+    await tester.pump(const Duration(seconds: 10));
+    await tester.pump();
   });
 }
