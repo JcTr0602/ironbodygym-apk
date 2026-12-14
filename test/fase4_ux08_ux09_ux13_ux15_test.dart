@@ -28,6 +28,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:ironbody_gym/tiempo.dart';
 import 'package:ironbody_gym/ui/cierre_turno.dart';
 import 'package:ironbody_gym/ui/componentes.dart';
 import 'package:ironbody_gym/ui/diseno.dart';
@@ -39,14 +40,21 @@ void main() {
   group('UX-08 · gráficos', () {
     testWidgets('la barra de hoy va encendida con su '
         'cifra encima', (tester) async {
+      // 1.48 (F2S-16): «hoy» se comprueba contra la
+      // fecha REAL (ahoraHabana) — la serie se siembra
+      // relativa a hoy, no con fechas fijas que caducan.
+      final hoy = ahoraHabana();
+      String f(DateTime d) => '${d.year}-'
+          '${d.month.toString().padLeft(2, '0')}-'
+          '${d.day.toString().padLeft(2, '0')}';
       await tester.pumpWidget(MaterialApp(
         theme: AppTema.tacticoOscuro(),
         home: Scaffold(
           body: GraficoBarrasDiarias(
-            datos: const [
-              {'fecha': '2026-11-14', 'total': 5},
-              {'fecha': '2026-11-15', 'total': 9},
-              {'fecha': '2026-11-16', 'total': 30},
+            datos: [
+              {'fecha': f(hoy.subtract(const Duration(days: 2))), 'total': 5},
+              {'fecha': f(hoy.subtract(const Duration(days: 1))), 'total': 9},
+              {'fecha': f(hoy), 'total': 30},
             ],
           ),
         ),
@@ -67,8 +75,8 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
-    testWidgets('el gráfico de métrica pinta con y sin '
-        'objetivo sin excepción', (tester) async {
+    testWidgets('el gráfico de métrica pinta sin '
+        'excepción (el objetivo salió en A6d-18)', (tester) async {
       final puntos = [
         PuntoSerie(DateTime(2026, 10, 1), 90),
         PuntoSerie(DateTime(2026, 11, 1), 85),
@@ -81,7 +89,6 @@ void main() {
             titulo: 'Evolución de peso',
             unidad: 'kg',
             puntos: puntos,
-            objetivo: 80,
           ),
         ),
       ));
@@ -102,14 +109,19 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
-    test('la fuente: degradado grafito y banda del '
-        'objetivo', () {
+    test('la fuente: degradado grafito y el objetivo '
+        'retirado (A6d-18)', () {
       final comp = _fuente('lib/ui/componentes.dart');
-      expect(comp.contains('AppColores.grafitoTactico'), isTrue);
+      // El token grafitoTactico vive en diseno.dart
+      // (AppColores); componentes conserva el hayHoy.
+      expect(_fuente('lib/ui/diseno.dart')
+          .contains('grafitoTactico'), isTrue);
       expect(comp.contains('hayHoy'), isTrue);
       final met = _fuente('lib/ui/grafico_metrica.dart');
-      expect(met.contains('final double? objetivo'), isTrue);
-      expect(met.contains('objetivo '), isTrue);
+      // A6d-18: el campo objetivo salió del widget y del
+      // painter por código inalcanzable (sin llamadores).
+      expect(met.contains('final double? objetivo'), isFalse);
+      expect(met.contains('objetivo: 80'), isFalse);
     });
   });
 
