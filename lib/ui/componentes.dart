@@ -7080,6 +7080,12 @@ class _DialogoIrAMesState extends State<_DialogoIrAMes> {
             children: [
               IconButton(
                 tooltip: 'Año anterior',
+                // 1.50 (B10a-10): el chevron de año declara
+                // su suelo de 48, como su hermano del
+                // SelectorMes (B10a-09); los chips de mes
+                // ya declaran su padded desde B6b-10.
+                constraints: const BoxConstraints(
+                    minWidth: 48, minHeight: 48),
                 // 1.50 (A7d-23): suelo del año — por debajo
                 // de 1000 el prefijo deja de ser AAAA-MM.
                 onPressed: _ano <= 1000
@@ -7094,6 +7100,9 @@ class _DialogoIrAMesState extends State<_DialogoIrAMes> {
               Text('$_ano', style: AppTexto.subtitulo),
               IconButton(
                 tooltip: 'Año siguiente',
+                // 1.50 (B10a-10): idem el anterior.
+                constraints: const BoxConstraints(
+                    minWidth: 48, minHeight: 48),
                 onPressed: _ano >= anoMax
                     ? null
                     : () => setState(() => _ano++),
