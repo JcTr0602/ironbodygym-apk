@@ -5608,6 +5608,13 @@ class FilaAccionesVenta extends StatelessWidget {
       // Suelo táctil de la casa: 48 dp de alto mínimo,
       // sin densidad compacta (ADJ-SISG-05).
       minimumSize: const Size(0, 48),
+      // 1.50 (B9a-07): la forma se DECLARA en el widget,
+      // como ya hacen sus tres hermanos (Primario,
+      // Secundario y Peligro fijan md en su primitiva —
+      // Peligro desde B5b-01); este FilledButton era el
+      // último que la heredaba en silencio del tema.
+      shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(AppRadio.md)),
       padding: const EdgeInsets.symmetric(
           horizontal: AppEspacio.sm, vertical: 10),
     );
