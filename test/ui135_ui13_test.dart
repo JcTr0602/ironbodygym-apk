@@ -32,8 +32,14 @@ void main() {
     // con el ternario de movimiento reducido).
     expect(leer('lib/ui/ficha.dart'),
         contains('AppMovimiento.larga'));
+    // La media de la ficha ya no va tras un `duration:`
+    // literal: vive resuelta (ternario de movimiento
+    // reducido / AppMovimiento.resuelta). Se busca el
+    // token y la vía resuelta, como en marco.dart.
     expect(leer('lib/ui/ficha.dart'),
-        contains('duration: AppMovimiento.media'));
+        contains('AppMovimiento.media'));
+    expect(leer('lib/ui/ficha.dart'),
+        contains('AppMovimiento.resuelta('));
     expect(leer('lib/ui/listas.dart'),
         contains('duration: AppMovimiento.larga'));
     expect(leer('lib/ui/login.dart'),
@@ -77,7 +83,7 @@ void main() {
     const supervivientes = {
       'lib/ui/confirmacion_cobro.dart': 'milliseconds: 950',
       'lib/ui/panel_modulos.dart': 'milliseconds: 1350',
-      'lib/ui/suplementos.dart': 'milliseconds: 900',
+
       'lib/ui/widgets.dart': 'seconds: 2',
       // E1-G3: un superviviente más, con su comentario
       // UI-13 en el sitio — el retorno de la cabecera de
@@ -104,6 +110,14 @@ void main() {
       expect(src, contains(lit), reason: f);
       expect(src, contains('UI-13'), reason: f);
     });
+    // suplementos salió del mapa: su «900» ya no es una
+    // duración literal sino el cómputo del tick numérico
+    // del pulso (Timer.periodic de 50 ms y triángulo
+    // t < 900 ? t/900), documentado en su comentario.
+    final sup = leer('lib/ui/suplementos.dart');
+    expect(sup, contains('Timer.periodic'));
+    expect(sup, contains('t < 900 ? t / 900'));
+    expect(sup, isNot(contains('milliseconds: 900')));
     expect(
         'duration: const Duration(seconds: 2)'
             .allMatches(leer('lib/ui/widgets.dart'))
