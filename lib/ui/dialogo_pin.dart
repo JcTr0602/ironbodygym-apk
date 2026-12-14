@@ -201,64 +201,72 @@ class DialogoConfigurarPinState extends State<DialogoConfigurarPin> {
               }
             },
           ),
+          // 1.50 (B10b-08): «Quitar PIN» ya NO comparte
+          // la fila de acciones con Cancelar y Guardar:
+          // la acción destructiva vive en su propia zona,
+          // a lo ancho al pie del formulario y separada
+          // por el aire lg — el cortafuegos de la segunda
+          // confirmación (F2D-35) no se toca.
+          if (widget.tienePin) ...[
+            const SizedBox(height: AppEspacio.lg),
+            // 1.48 (F2D-35 · 085-04): «Quitar PIN» ya no se
+            // ejecuta al instante tras verificar: pide su
+            // confirmación como destructiva (DialogoApp con
+            // peligro) y pesa como tal (BotonPeligro de la
+            // casa, no un TextButton rojo suelto).
+            BotonPeligro(
+              texto: 'Quitar PIN',
+              icono: null,
+              expandido: true,
+              cargando: _procesando,
+              textoCargando: 'Comprobando…',
+              onPressed: _procesando
+                  ? null
+                  : () async {
+                      setState(() => _procesando = true);
+                      try {
+                        if (!await _verificarActualSiAplica()) {
+                          return;
+                        }
+                        if (!mounted) return;
+                        final confirmado = await DialogoApp.confirmar(
+                          context,
+                          titulo: 'Quitar PIN',
+                          mensaje: 'Se quitará el PIN de este '
+                              'teléfono: la app dejará de pedirlo '
+                              'al volver. Podrás crear otro cuando '
+                              'quieras en Ajustes.',
+                          aceptar: 'Quitar PIN',
+                          peligro: true,
+                          icono: Icons.lock_open_rounded,
+                        );
+                        if (!confirmado) return;
+                        await widget.quitarPinActual();
+                        if (mounted) {
+                          Navigator.pop(context,
+                              (accion: 'quitar', pin1: '', pin2: ''));
+                        }
+                      } catch (e) {
+                        // A10-21·h: el fallo se dice EN el
+                        // diálogo (no escapa): el PIN no se da
+                        // por quitado ni el llamador cree que
+                        // se canceló.
+                        AppLog.error('ui', 'quitar_pin_fallo', d: '$e');
+                        if (mounted) {
+                          setState(() => _errorActual =
+                              'No se pudo quitar el PIN. Inténtalo de nuevo.');
+                        }
+                      } finally {
+                        if (mounted) {
+                          setState(() => _procesando = false);
+                        }
+                      }
+                    },
+            ),
+          ],
         ],
       ),
       acciones: [
-        if (widget.tienePin)
-          // 1.48 (F2D-35 · 085-04): «Quitar PIN» ya no se
-          // ejecuta al instante tras verificar: pide su
-          // confirmación como destructiva (DialogoApp con
-          // peligro) y pesa como tal (BotonPeligro de la
-          // casa, no un TextButton rojo suelto).
-          BotonPeligro(
-            texto: 'Quitar PIN',
-            icono: null,
-            expandido: false,
-            cargando: _procesando,
-            textoCargando: 'Comprobando…',
-            onPressed: _procesando
-                ? null
-                : () async {
-                    setState(() => _procesando = true);
-                    try {
-                      if (!await _verificarActualSiAplica()) {
-                        return;
-                      }
-                      if (!mounted) return;
-                      final confirmado = await DialogoApp.confirmar(
-                        context,
-                        titulo: 'Quitar PIN',
-                        mensaje: 'Se quitará el PIN de este '
-                            'teléfono: la app dejará de pedirlo '
-                            'al volver. Podrás crear otro cuando '
-                            'quieras en Ajustes.',
-                        aceptar: 'Quitar PIN',
-                        peligro: true,
-                        icono: Icons.lock_open_rounded,
-                      );
-                      if (!confirmado) return;
-                      await widget.quitarPinActual();
-                      if (mounted) {
-                        Navigator.pop(context,
-                            (accion: 'quitar', pin1: '', pin2: ''));
-                      }
-                    } catch (e) {
-                      // A10-21·h: el fallo se dice EN el
-                      // diálogo (no escapa): el PIN no se da
-                      // por quitado ni el llamador cree que
-                      // se canceló.
-                      AppLog.error('ui', 'quitar_pin_fallo', d: '$e');
-                      if (mounted) {
-                        setState(() => _errorActual =
-                            'No se pudo quitar el PIN. Inténtalo de nuevo.');
-                      }
-                    } finally {
-                      if (mounted) {
-                        setState(() => _procesando = false);
-                      }
-                    }
-                  },
-          ),
         TextButton(
             // G-A-04 (1.39): Cancelar también se deshabilita
             // mientras Guardar/Quitar procesan — antes el
