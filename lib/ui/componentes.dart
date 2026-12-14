@@ -1802,7 +1802,14 @@ Future<String?> elegirModoEliminacion(
             onPressed: () => Navigator.pop(ctx, null),
           ),
           BotonPeligro(
-            texto: 'Continuar',
+            // 1.50 (B9a-01): la consecuencia va EN el botón
+            // (F3B-24) — «Continuar» no decía qué se iba a
+            // eliminar; el rótulo sigue al modo elegido y
+            // cambia con él (las acciones se reconstruyen
+            // con el StatefulBuilder).
+            texto: modo == 'todo'
+                ? 'Eliminar todo'
+                : 'Eliminar conservando',
             icono: null,
             expandido: false,
             onPressed: () => Navigator.pop(ctx, modo),
