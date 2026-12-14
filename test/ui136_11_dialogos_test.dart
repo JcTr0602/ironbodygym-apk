@@ -78,4 +78,5 @@ void main() {
     expect(s.contains('_fotosMostrarTodas'), isTrue);
     expect(s.contains('Ver las restantes'), isTrue,
         reason: 'la ventana se abre entera solo a petición');
+  });
 }
