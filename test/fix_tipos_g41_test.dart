@@ -155,6 +155,11 @@ void main() {
     expect(find.text('Guardar tipos de pago'), findsOneWidget,
         reason: 'la sección abierta es la de tipos de '
             'pago, con su guardado');
+    // Drenaje de teardown (deuda cat. 10): un
+    // temporizador de un disparo de las cargas del Panel
+    // quedaba pendiente al desmontar y tapaba el verde.
+    await tester.pump(const Duration(seconds: 10));
+    await tester.pump();
   });
 
   testWidgets('seccionInicial «bancarios»: tras la carga '
