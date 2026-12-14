@@ -424,6 +424,17 @@ class _LoginScreenState extends State<LoginScreen>
                       enableSuggestions: false,
                       textInputAction: TextInputAction.done,
                       suffix: IconButton(
+                        // 1.50 (B10b-02): el ojo del login
+                        // lleva tooltip y suelo de 48
+                        // declarados — era un IconButton
+                        // pelado trasplantado como sufijo,
+                        // sin nombre para el lector ni suelo
+                        // escrito en el widget.
+                        tooltip: _verPass
+                            ? 'Ocultar contraseña'
+                            : 'Mostrar contraseña',
+                        constraints: const BoxConstraints(
+                            minWidth: 48, minHeight: 48),
                         icon: Icon(
                             _verPass
                                 ? Icons.visibility_off_rounded
@@ -596,6 +607,11 @@ class _LoginScreenState extends State<LoginScreen>
           prefixIcon: Icon(icono,
               color: AppColores.textoSobreOscuroMedio),
           suffixIcon: suffix,
+          // 1.50 (B10b-02): el hueco del sufijo declara
+          // su suelo — el ojo no queda estrangulado por
+          // el hueco por defecto del campo.
+          suffixIconConstraints:
+              const BoxConstraints(minWidth: 48, minHeight: 48),
           filled: true,
           // 1.35 (UX-06): cristal grafito — el relleno
           // se vuelve translúcido sobre el velo y el
