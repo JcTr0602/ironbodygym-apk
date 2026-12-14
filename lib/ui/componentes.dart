@@ -1055,10 +1055,18 @@ class FilaVerificandoFicha extends StatelessWidget {
     final t = Text(texto, style: estilo);
     return Row(
       children: [
-        const SizedBox(
+        SizedBox(
           width: 16,
           height: 16,
-          child: CircularProgressIndicator(strokeWidth: 2),
+          // 1.50 (B9a-11): el spinner declara el color de
+          // la casa (el rol de texto naranja por brillo,
+          // como EstadoCargando y GraficoBarrasDiarias) —
+          // era el último que heredaba el primary cobalto
+          // del esquema, fuera de marca (la propia doc de
+          // RefrescoIron lo prohíbe en este archivo).
+          child: CircularProgressIndicator(
+              strokeWidth: 2,
+              color: AppColores.textoNaranja(context)),
         ),
         SizedBox(width: separacion),
         if (expandido) Expanded(child: t) else t,
