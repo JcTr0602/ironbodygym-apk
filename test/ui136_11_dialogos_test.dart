@@ -20,13 +20,19 @@ String _tramo(String s, String marca, int chars) {
 void main() {
   test('UI136-11 · el selector de cliente no compensa viewInsets', () {
     final s = _src('lib/ui/servicios.dart');
-    final t = _tramo(s, "titulo: 'Cliente del gym'", 500);
+    final t = _tramo(s, "titulo: 'Cliente del gym'", 1400);
     expect(t.contains('viewInsetsOf'), isFalse,
         reason: 'DialogoApp (AlertDialog) ya acolcha sobre '
             'el teclado; la compensación propia duplicaba');
-    expect(t.contains('height: 380'), isTrue,
-        reason: 'la caja de resultados conserva su altura');
-  });
+    // 1.50 (A8b-27, ADJ-150-11): la caja conserva su
+    // altura de referencia (380) pero ACOTADA a la
+    // ventana disponible (62 %): los 380 fijos
+    // desbordaban en pantallas bajas/teclado.
+    expect(t.contains('MediaQuery.sizeOf(context).height * 0.62'),
+        isTrue,
+        reason: 'la altura se acota a la ventana (A8b-27)');
+    expect(t.contains('380.0'), isTrue,
+        reason: 'la altura de referencia se conserva');
 
   test('UI136-11 · vender servicio y rellenar pomo ruedan', () {
     // E1-G3: ambos diálogos son hoy DialogoApp y el
@@ -59,9 +65,16 @@ void main() {
 
   test('UI136-11 · fotos con error: la lista rueda acotada', () {
     final s = _src('lib/ui/cola.dart');
-    final t = _tramo(s, 'Future<void> _verFallosFotos(', 1900);
-    expect(t.contains('ConstrainedBox'), isTrue);
-    expect(t.contains('maxHeight: 400'), isTrue);
-    expect(t.contains('SingleChildScrollView'), isTrue);
-  });
+    // El diálogo _verFallosFotos ya no existe: el detalle
+    // de fotos en error vive en el panel «Qué falló» de
+    // la propia pantalla (CAMPO-9), y su acotación es la
+    // VENTANA de filas (12 + «Ver las restantes»): la
+    // expansión no decodifica más que la ventana en un
+    // frame. Se fija ese mecanismo vigente.
+    expect(s.contains('_verFallosFotos'), isFalse,
+        reason: 'el diálogo viejo salió; el detalle es '
+            'el panel en pantalla');
+    expect(s.contains('_fotosMostrarTodas'), isTrue);
+    expect(s.contains('Ver las restantes'), isTrue,
+        reason: 'la ventana se abre entera solo a petición');
 }
