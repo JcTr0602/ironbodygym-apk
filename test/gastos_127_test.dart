@@ -15,11 +15,13 @@
 library;
 
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ironbody_gym/localdb.dart';
+import 'package:path/path.dart' as p;
 import 'package:ironbody_gym/permisos_entrenador.dart';
 import 'package:ironbody_gym/tiempo.dart';
 import 'package:ironbody_gym/ui/gastos.dart';
@@ -44,6 +46,19 @@ Future<void> _preparar(WidgetTester tester) async {
     sqfliteFfiInit();
     databaseFactory = databaseFactoryFfiNoIsolate;
     SharedPreferences.setMockInitialValues({});
+    // resetParaTest solo borra el archivo en modo
+    // paralelo (IRONBODY_TEST_DB=1): fuera de él, la BD
+    // de disco SOBREVIVE entre corridas y un gasto
+    // creado por una corrida anterior dejaba la lista
+    // no-vacía — el primer «Sin gastos en este mes»
+    // nunca aparecía. Se borra el archivo a mano, la
+    // pauta de _bdVacia de la casa.
+    final dir = await getDatabasesPath();
+    for (final sufijo in ['', '-wal', '-shm']) {
+      try {
+        await File(p.join(dir, 'ironbody.db$sufijo')).delete();
+      } catch (_) {}
+    }
     await LocalDb.resetParaTest();
     await _sembrarPermisos();
     await LocalDb.instance.db;
@@ -54,7 +69,11 @@ Future<void> _esperarTexto(WidgetTester tester, String texto) async {
   for (var i = 0; i < 12; i++) {
     await tester.runAsync(
         () => Future<void>.delayed(const Duration(milliseconds: 200)));
-    await tester.pump();
+    // El pump AVANZA el reloj falso: la pantalla cruza
+    // sus estados por AnimatedSwitcher (F2G-07) y con
+    // pump() a secas la transición nunca termina y el
+    // contenido nuevo no llega a existir para el finder.
+    await tester.pump(const Duration(milliseconds: 300));
     if (find.textContaining(texto).evaluate().isNotEmpty) return;
   }
   fail('no apareció «$texto»');
