@@ -1264,6 +1264,21 @@ class _HojaMontoPadState extends State<_HojaMontoPad> {
               Expanded(
                 child: OutlinedButton(
                   onPressed: () => _salir(),
+                  // 1.50 (B10a-03): los botones de la hoja
+                  // llevaban la receta pelada del tema; la
+                  // de la casa (la de BotonSecundario,
+                  // B5b-01) se escribe aquí — borde 1,5,
+                  // radio md y suelo 64×48 — porque la
+                  // primitiva no puede importar
+                  // componentes.dart sin ciclo.
+                  style: OutlinedButton.styleFrom(
+                    side: BorderSide(
+                        color: AppColores.borde(context), width: 1.5),
+                    shape: RoundedRectangleBorder(
+                        borderRadius:
+                            BorderRadius.circular(AppRadio.md)),
+                    minimumSize: const Size(64, 48),
+                  ),
                   child: const Text('Cancelar'),
                 ),
               ),
@@ -1276,6 +1291,12 @@ class _HojaMontoPadState extends State<_HojaMontoPad> {
                   // como un importe válido.
                   onPressed:
                       _valor.isEmpty ? null : () => _salir(_valor),
+                  style: FilledButton.styleFrom(
+                    shape: RoundedRectangleBorder(
+                        borderRadius:
+                            BorderRadius.circular(AppRadio.md)),
+                    minimumSize: const Size(64, 48),
+                  ),
                   child: const Text('Aceptar'),
                 ),
               ),
@@ -1442,10 +1463,22 @@ Future<bool> confirmarDeslizando(
             onConfirmar: () => salir(true),
           ),
           const SizedBox(height: AppEspacio.sm),
-          Align(
-            alignment: Alignment.centerRight,
+          // 1.50 (B10a-03): «Cancelar» ya no es un botón
+          // estrecho arrinconado a la derecha con la receta
+          // pelada del tema: va a lo ancho, con la receta
+          // de la casa (borde 1,5, radio md, suelo 64×48),
+          // como su hermana la hoja de monto.
+          SizedBox(
+            width: double.infinity,
             child: OutlinedButton(
               onPressed: () => salir(false),
+              style: OutlinedButton.styleFrom(
+                side: BorderSide(
+                    color: AppColores.borde(ctx), width: 1.5),
+                shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(AppRadio.md)),
+                minimumSize: const Size(64, 48),
+              ),
               child: const Text('Cancelar'),
             ),
           ),
