@@ -715,6 +715,14 @@ class _DeslizarConfirmarState extends State<DeslizarConfirmar>
             Offset(_progreso.clamp(0.0, 1.0) * recorrido, 0),
         child: GestureDetector(
           key: const ValueKey('deslizar-pulgar'),
+          // 1.50 (B10a-02): el agarre ya no exige acertar
+          // el círculo exacto de 56 — la zona de gesto se
+          // ensancha 24 dp a la derecha del pulgar (opaca,
+          // para que el hueco transparente también agarre)
+          // y el círculo queda alineado a la izquierda de
+          // esa zona: se pinta donde siempre, se agarra
+          // con margen.
+          behavior: HitTestBehavior.opaque,
           onHorizontalDragStart:
               widget.habilitado && !_confirmando && !_exitoMostrado
                   ? (d) {
@@ -797,8 +805,13 @@ class _DeslizarConfirmarState extends State<DeslizarConfirmar>
               widget.habilitado && !_confirmando && !_exitoMostrado
                   ? () => _animarA(0, rebote: true)
                   : null,
-          child: Container(
+          child: SizedBox(
+            width: alto + 24,
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: Container(
             width: alto,
+            height: alto,
             decoration: BoxDecoration(
               // 1.48 (F2S-07): deshabilitado, el
               // pulgar también se atenúa — antes
@@ -828,6 +841,8 @@ class _DeslizarConfirmarState extends State<DeslizarConfirmar>
                         Icons.chevron_right_rounded,
                         color: AppColores.sobreMarca,
                         size: 30),
+              ),
+            ),
           ),
         ),
       ),
@@ -868,6 +883,13 @@ class _DeslizarConfirmarState extends State<DeslizarConfirmar>
       key: _claveMedida,
       height: alto,
       child: Semantics(
+          // 1.50 (B10a-02): el carril se ANUNCIA como lo
+          // que es — un botón con estado habilitado — no
+          // solo una acción personalizada suelta: quien
+          // navega por semántica oye «Confirmar» como
+          // botón y sabe si está apagado.
+          button: true,
+          enabled: widget.habilitado,
           customSemanticsActions: <CustomSemanticsAction, VoidCallback>{
             const CustomSemanticsAction(label: 'Confirmar'): () {
               if (widget.habilitado && !_confirmando && !_exitoMostrado) _confirmar();
