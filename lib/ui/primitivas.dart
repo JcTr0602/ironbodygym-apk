@@ -1272,6 +1272,10 @@ class CampoMontoPad extends StatelessWidget {
         decoration: InputDecoration(
           labelText: etiqueta,
           suffixText: sufijo,
+          // 1.50 (B6a-05): el sufijo lleva estilo propio
+          // (secundario), no el heredado del tema.
+          suffixStyle: AppTexto.secundario
+              .copyWith(color: AppColores.textoSecundario(context)),
           prefixIcon: icono != null ? Icon(icono) : null,
           suffixIcon: const Icon(Icons.dialpad_rounded, size: 20),
           border: OutlineInputBorder(
@@ -1292,6 +1296,10 @@ class CampoMontoPad extends StatelessWidget {
           valor.isEmpty
               ? 'Toca para escribir el importe'
               : agruparImportePad(valor),
+          // 1.50 (B6a-05): la frase del campo va a UNA
+          // línea con elipsis (antes sin maxLines).
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
           // 1.36 H-B1 (136-361): con valor, el importe se
           // pinta con la cifra de la casa (metrica tabular);
           // el marcador vacío sigue en cuerpo secundario.
