@@ -84,5 +84,10 @@ void main() {
     expect(hueco, closeTo(8, 1.5),
         reason: 'la fecha no toca el lápiz: hueco de '
             '$hueco dp (antes 0)');
+    // Drenaje de teardown (deuda cat. 10): temporizador
+    // de un disparo de las cargas del diálogo pendiente
+    // al desmontar el árbol.
+    await tester.pump(const Duration(seconds: 10));
+    await tester.pump();
   });
 }
