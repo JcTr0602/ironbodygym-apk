@@ -577,6 +577,7 @@ Future<Map<String, dynamic>?> pagoDialogo(
   // devuelve la selección y las elecciones del paso.
   // (1.37, 137-25: el atajo «directo a la vista previa» de
   // repetir el cobro se retiró con el resto de la rama.)
+  if (!context.mounted) return null;
   final paso1 = await showDialog<_ResultadoPaso1Pago>(
       context: context,
       // 1.50 (B9b-09): el Paso 1 es un formulario de
@@ -1187,6 +1188,49 @@ class _DialogoPaso1PagoState extends State<_DialogoPaso1Pago> {
     );
   }
 
+
+  /// 1.50 (B9b-11): la vista ampliada del comprobante —
+  /// la abren la miniatura y la fila entera del adjunto
+  /// (antes solo la miniatura de 40×40, sin decir que se
+  /// podía ampliar).
+  void _ampliarComprobante(BuildContext context) {
+    showDialog<void>(
+                        context: context,
+                        builder: (ctx) => Dialog(
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Flexible(
+                                // 1.49 (A5a-11): la vista ampliada
+                                // acota la decodificación al ancho
+                                // físico de la pantalla (como la
+                                // miniatura ya hacía): antes decodificaba
+                                // la foto a resolución completa en
+                                // pleno cobro. La imagen mostrada es
+                                // la misma (BoxFit.contain sobre el
+                                // mismo archivo).
+                                child: Image.file(
+                                    File(comprobanteRuta!),
+                                    fit: BoxFit.contain,
+                                    cacheWidth: (MediaQuery.sizeOf(context)
+                                                .width *
+                                            MediaQuery.devicePixelRatioOf(
+                                                context))
+                                        .round()),
+                              ),
+                              Align(
+                                alignment: Alignment.centerRight,
+                                child: TextButton(
+                                  onPressed: () => Navigator.pop(ctx),
+                                  child: const Text('Cerrar'),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      );
+  }
+
   @override
   Widget build(BuildContext context) {
     // 1.49 (A5a-20 · CRÍTICA): el motor lanza
@@ -1685,6 +1729,12 @@ class _DialogoPaso1PagoState extends State<_DialogoPaso1Pago> {
               const SizedBox(height: 8),
               if (comprobanteRuta == null)
                 OutlinedButton.icon(
+                  // 1.50 (B9b-11): el botón de adjuntar va
+                  // a lo ancho, como las acciones del paso —
+                  // no a su ancho intrínseco en una esquina.
+                  style: OutlinedButton.styleFrom(
+                      minimumSize:
+                          const Size(double.infinity, 48)),
                   icon: const Icon(Icons.add_a_photo_rounded,
                       size: 18),
                   label: const Text(
@@ -1763,41 +1813,7 @@ class _DialogoPaso1PagoState extends State<_DialogoPaso1Pago> {
                     // — una miniatura de 40×40 no certifica
                     // nada (029).
                     GestureDetector(
-                      onTap: () => showDialog<void>(
-                        context: context,
-                        builder: (ctx) => Dialog(
-                          child: Column(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Flexible(
-                                // 1.49 (A5a-11): la vista ampliada
-                                // acota la decodificación al ancho
-                                // físico de la pantalla (como la
-                                // miniatura ya hacía): antes decodificaba
-                                // la foto a resolución completa en
-                                // pleno cobro. La imagen mostrada es
-                                // la misma (BoxFit.contain sobre el
-                                // mismo archivo).
-                                child: Image.file(
-                                    File(comprobanteRuta!),
-                                    fit: BoxFit.contain,
-                                    cacheWidth: (MediaQuery.sizeOf(context)
-                                                .width *
-                                            MediaQuery.devicePixelRatioOf(
-                                                context))
-                                        .round()),
-                              ),
-                              Align(
-                                alignment: Alignment.centerRight,
-                                child: TextButton(
-                                  onPressed: () => Navigator.pop(ctx),
-                                  child: const Text('Cerrar'),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
+                      onTap: () => _ampliarComprobante(context),
                       child: ClipRRect(
                       borderRadius: BorderRadius.circular(6),
                       child: Image.file(
@@ -1819,8 +1835,21 @@ class _DialogoPaso1PagoState extends State<_DialogoPaso1Pago> {
                     ),
                     ),
                     const SizedBox(width: 8),
-                    const Expanded(
-                        child: Text('Comprobante adjunto')),
+                    // 1.50 (B9b-11): la fila entera (texto
+                    // incluido) amplía, y el zoom se ANUNCIA
+                    // con su icono — no solo la miniatura.
+                    Expanded(
+                      child: InkWell(
+                        onTap: () => _ampliarComprobante(context),
+                        child: const Row(
+                          children: [
+                            Text('Comprobante adjunto'),
+                            SizedBox(width: AppEspacio.xs),
+                            Icon(Icons.zoom_in_rounded, size: 18),
+                          ],
+                        ),
+                      ),
+                    ),
                     IconButton(
                       icon: const Icon(
                           Icons.delete_outline_rounded),
