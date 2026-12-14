@@ -1818,10 +1818,18 @@ class _DialogoPaso1PagoState extends State<_DialogoPaso1Pago> {
           ],
       ),
       acciones: [
-        TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('Cancelar')),
-        ElevatedButton(
+        // 1.50 (B9b-08): las acciones del paso son los
+        // BOTONES DE LA CASA, como en DialogoApp.confirmar
+        // — fuera el TextButton/ElevatedButton con receta
+        // propia (era el diálogo de dinero con la receta
+        // distinta de los cuatro).
+        BotonSecundario(
+            texto: 'Cancelar',
+            expandido: false,
+            onPressed: () => Navigator.pop(context)),
+        BotonPrimario(
+            texto: 'Continuar',
+            expandido: false,
             onPressed:
                 (valido(s) && !_preguntaPendiente)
                     ? () => Navigator.pop(context, (
@@ -1830,14 +1838,7 @@ class _DialogoPaso1PagoState extends State<_DialogoPaso1Pago> {
               comprobanteRuta: comprobanteRuta,
               basePago: basePago,
               fechaPago: fechaPago,
-            )) : null,
-            style: ElevatedButton.styleFrom(
-              backgroundColor: AppColores.naranja,
-              // 1.36 H-B2 (136-611): token de contraste sobre
-              // la marca, no blanco crudo.
-              foregroundColor: AppColores.sobreMarca,
-            ),
-            child: const Text('Continuar')),
+            )) : null),
       ],
     );
   }

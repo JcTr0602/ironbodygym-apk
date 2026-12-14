@@ -12,6 +12,7 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 
+import 'componentes.dart';
 import 'diseno.dart';
 
 /// Formatea un teléfono de 8 dígitos como "5 816 1619" para presentación.
@@ -349,22 +350,18 @@ class DialogoConfirmarInscripcion extends StatelessWidget {
         ),
       ),
       actions: [
-        TextButton(
+        // 1.50 (B9b-08): las acciones son los botones de
+        // la casa, como en el resto de diálogos — fuera el
+        // ElevatedButton manual con su receta repetida.
+        BotonSecundario(
+          texto: 'Cancelar',
+          expandido: false,
           onPressed: () => Navigator.pop(context, false),
-          child: const Text('Cancelar'),
         ),
-        ElevatedButton(
+        BotonPrimario(
+          texto: 'Confirmar',
+          expandido: false,
           onPressed: () => Navigator.pop(context, true),
-          style: ElevatedButton.styleFrom(
-            backgroundColor: AppColores.naranja,
-            // Sobre la marca manda el token (el blanco da
-            // 2,75:1 sobre el naranja; sobreMarca 6,32:1).
-            foregroundColor: AppColores.sobreMarca,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(AppRadio.md),
-            ),
-          ),
-          child: const Text('Confirmar'),
         ),
       ],
       actionsPadding: const EdgeInsets.fromLTRB(

@@ -280,10 +280,14 @@ class _DialogoAnularGastoState extends State<_DialogoAnularGasto> {
         ],
       ),
       acciones: [
-        TextButton(
+        // 1.50 (B9b-08): la salida se llama «Cancelar»
+        // como en todos los diálogos de la casa (este era
+        // el único «Volver») y va en el botón secundario.
+        BotonSecundario(
+            texto: 'Cancelar',
+            expandido: false,
             onPressed:
-                _anulando ? null : () => Navigator.pop(context),
-            child: const Text('Volver')),
+                _anulando ? null : () => Navigator.pop(context)),
         // P-GES-18 (1.48): anular va con BotonPeligro de la
         // casa (el diálogo ya nombra concepto e importe).
         BotonPeligro(
@@ -633,37 +637,23 @@ class _DialogoAgregarGastoState extends State<DialogoAgregarGasto> {
         // el guardado en vuelo, un Cancelar cerraba el
         // diálogo y el pop del guardado caía sobre la
         // pantalla de abajo.
-        TextButton(
+        // 1.50 (B9b-08): las acciones son los botones de
+        // la casa, como en el resto de diálogos (fuera el
+        // TextButton/ElevatedButton con receta propia).
+        BotonSecundario(
+            texto: 'Cancelar',
+            expandido: false,
             onPressed: _guardando
                 ? null
-                : () => Navigator.pop(context),
-            child: const Text('Cancelar')),
-        ElevatedButton(
+                : () => Navigator.pop(context)),
+        // 136-685: en curso se ve — el BotonPrimario de la
+        // casa ya trae su spinner y su rótulo de carga.
+        BotonPrimario(
+          texto: 'Guardar',
+          textoCargando: 'Guardando…',
+          cargando: _guardando,
+          expandido: false,
           onPressed: _guardando ? null : _guardar,
-          style: ElevatedButton.styleFrom(
-            backgroundColor: AppColores.naranja,
-            // 136-685: token de contraste sobre la marca.
-            foregroundColor: AppColores.sobreMarca,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(AppRadio.md),
-            ),
-          ),
-          // 136-685: en curso se ve (spinner + rótulo).
-          child: _guardando
-              ? const Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    SizedBox(
-                        width: 16,
-                        height: 16,
-                        child: CircularProgressIndicator(
-                            strokeWidth: 2,
-                            color: AppColores.sobreMarca)),
-                    SizedBox(width: AppEspacio.sm),
-                    Text('Guardando…'),
-                  ],
-                )
-              : const Text('Guardar'),
         ),
       ],
     );
