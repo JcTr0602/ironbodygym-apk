@@ -526,14 +526,42 @@ class _DialogoAgregarGastoState extends State<DialogoAgregarGasto> {
         children: [
           // 1.44 (G-03): la fecha se toca y se cambia; por
           // defecto, hoy; nunca una fecha futura.
-          ListTile(
-            dense: true,
-            contentPadding: EdgeInsets.zero,
-            leading: const Icon(Icons.calendar_month_rounded),
-            title: Text(fmtFechaHabana(_fecha)),
-            subtitle: const Text('Fecha del gasto'),
-            trailing: const Icon(Icons.chevron_right_rounded),
+          // 1.50 (B9b-04): la fecha lleva la piel ÚNICA del
+          // campo de fecha de los diálogos de dinero — la
+          // caja con borde, calendario y lápiz del Paso 1
+          // del cobro — no un ListTile con chevron: la
+          // misma acción diaria no tiene dos pieles.
+          InkWell(
             onTap: _elegirFecha,
+            child: Container(
+              padding: const EdgeInsets.symmetric(
+                  horizontal: AppEspacio.md, vertical: 10),
+              decoration: BoxDecoration(
+                border:
+                    Border.all(color: AppColores.borde(context)),
+                borderRadius:
+                    BorderRadius.circular(AppRadio.sm),
+              ),
+              child: Row(
+                children: [
+                  const Icon(Icons.calendar_today_rounded,
+                      size: 18),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      'Fecha: ${fmtFechaHabana(_fecha)}',
+                      style: AppTexto.subtitulo,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Icon(Icons.edit_rounded,
+                      size: 16,
+                      color: AppColores.textoSecundario(context)),
+                ],
+              ),
+            ),
           ),
           CampoTexto(
               controller: _conceptoCtrl,
