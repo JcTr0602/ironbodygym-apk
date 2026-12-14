@@ -311,9 +311,21 @@ void main() {
       await _pumpReal(tester, vueltas: 4);
       textoCopiado = null;
       await tester.tap(find.text('Cuadre a WhatsApp').first);
-      await _pumpReal(tester, vueltas: 6);
+      // DIN2-2-11 (1.49): al tocar, el cuadre RE-DERIVA la
+      // foto (listado, arrastres, adelantos, libro C1) con
+      // lecturas reales de BD antes de componer y copiar:
+      // el portapapeles llega tras esa cadena asíncrona,
+      // no tras un número fijo de vueltas — se espera a
+      // que llegue, con tope.
+      for (var i = 0; i < 40 && textoCopiado == null; i++) {
+        await _pumpReal(tester, vueltas: 4);
+      }
       expect(textoCopiado, isNotNull,
           reason: 'el cuadre llegó al portapapeles');
+      // DIN2-2-11: el texto lleva la hora de su foto.
+      expect(textoCopiado, contains('(Foto de '),
+          reason: 'el cuadre declara la hora de la foto '
+              're-derivada al tocar');
     }
 
     testWidgets('recogida USD parcial (40 de 100): el '
