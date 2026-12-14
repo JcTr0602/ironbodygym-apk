@@ -22,7 +22,8 @@
 ///   orden ✓» que lleva a la lista, sin rejilla de ceros.
 /// - D1: orden por urgencia (reportes → lo que vence → el
 ///   volumen al final). D2: la cifra de reportes lleva el
-///   dinero: «3 reportes · 3 000 CUP por confirmar».
+///   dinero: «3 000 CUP por confirmar · 3 reportes»
+///   (importe primero desde B9b-14).
 /// - D11·HD9: las seis celdas son tocables, se nota (icono
 ///   + chevron en la cabecera, superficie propia por celda)
 ///   y miden ≥ 48 de alto. HD10: la cifra va con FittedBox
@@ -308,14 +309,18 @@ List<SegmentoPlegadoInvitados> segmentosPlegadosInvitados(
 }
 
 /// D2 (PURO): la frase del dinero de los reportes —
-/// «3 reportes · 3 000 CUP por confirmar», con el conteo
+/// «3 000 CUP por confirmar · 3 reportes», con el conteo
 /// EXACTO de la lista paginada (B-06: fuera el «100+» de
 /// la época de una página, incoherente con el monto).
+/// 1.50 (B9b-14): el IMPORTE va PRIMERO — es el dato
+/// protagonista (dinero por confirmar) y la fila se pinta
+/// a 2 líneas con elipsis: con el importe al final, la
+/// elipsis se comía justo el dinero.
 String textoReportesPorConfirmar(FotoInvitadosInicio foto) {
   final n = foto.reportesTxt;
   final sustantivo = foto.reportes == 1 ? 'reporte' : 'reportes';
-  return '$n $sustantivo · ${fmtMonto(foto.montoReportes)} CUP '
-      'por confirmar';
+  return '${fmtMonto(foto.montoReportes)} CUP por confirmar · '
+      '$n $sustantivo';
 }
 
 /// Pieza-2 (Gestión 1.48, pieza original 2 de LISTA.md):

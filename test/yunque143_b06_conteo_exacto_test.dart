@@ -29,7 +29,7 @@ ReportePlus _reporte(String id, double monto) => ReportePlus(
 
 void main() {
   group('B-06 · conteo exacto coherente con el monto', () {
-    test('150 pendientes: «150 reportes · 150.000 CUP»', () {
+    test('150 pendientes: «150.000 CUP · 150 reportes»', () {
       final foto = FotoInvitadosInicio(
         pendientes: [for (var i = 0; i < 150; i++) _reporte('$i', 1000)],
       );
@@ -38,7 +38,7 @@ void main() {
           reason: 'sin tope «100+»: pendientes() ya pagina '
               'hasta agotar y la lista es el universo completo');
       expect(textoReportesPorConfirmar(foto),
-          '150 reportes · 150.000 CUP por confirmar',
+          '150.000 CUP por confirmar · 150 reportes',
           reason: 'conteo y monto hablan del mismo universo');
     });
 
@@ -48,7 +48,7 @@ void main() {
       );
       expect(foto.reportesTxt, '100');
       expect(textoReportesPorConfirmar(foto),
-          '100 reportes · 100.000 CUP por confirmar');
+          '100.000 CUP por confirmar · 100 reportes');
     });
 
     test('pocos pendientes: la frase no cambia', () {
@@ -56,7 +56,7 @@ void main() {
         pendientes: [_reporte('1', 1000), _reporte('2', 2000)],
       );
       expect(textoReportesPorConfirmar(foto),
-          '2 reportes · 3.000 CUP por confirmar');
+          '3.000 CUP por confirmar · 2 reportes');
     });
   });
 }

@@ -115,11 +115,11 @@ void main() {
 
     test('D2: la frase de reportes lleva el dinero en juego', () {
       expect(textoReportesPorConfirmar(_foto()),
-          '2 reportes · 3.000 CUP por confirmar');
+          '3.000 CUP por confirmar · 2 reportes');
       expect(
           textoReportesPorConfirmar(
               _foto(pendientes: [_reporte('1', 1000)])),
-          '1 reporte · 1.000 CUP por confirmar');
+          '1.000 CUP por confirmar · 1 reporte');
     });
 
     test('B-06 (1.43): el conteo es el exacto de la lista '
@@ -129,7 +129,7 @@ void main() {
       final foto = _foto(pendientes: cien);
       expect(foto.reportesTxt, '100');
       expect(textoReportesPorConfirmar(foto),
-          '100 reportes · 100.000 CUP por confirmar');
+          '100.000 CUP por confirmar · 100 reportes');
     });
 
     test('F21/HD1: segmentos solo si hay; vencidos solo recientes (7 días)',
@@ -335,7 +335,7 @@ void main() {
               find.byKey(const ValueKey('invitados-inicio-celda-todos')))
           .dy;
       expect(yReportes, lessThan(yCelda));
-      expect(find.text('2 reportes · 3.000 CUP por confirmar'),
+      expect(find.text('3.000 CUP por confirmar · 2 reportes'),
           findsOneWidget);
       await tester
           .tap(find.byKey(const ValueKey('invitados-inicio-reportes')));
@@ -423,7 +423,7 @@ void main() {
         ),
       )));
       expect(find.text('Invitados: sin verificar'), findsOneWidget);
-      expect(find.text('1 reporte · 1.000 CUP por confirmar'),
+      expect(find.text('1.000 CUP por confirmar · 1 reporte'),
           findsOneWidget,
           reason: 'la fuente viva pinta su cifra y su dinero');
       expect(find.text('Reportes por confirmar: sin verificar'),
