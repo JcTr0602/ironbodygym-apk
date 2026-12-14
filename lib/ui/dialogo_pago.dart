@@ -287,6 +287,26 @@ Future<bool> confirmarCobroEnCongelacion(
   } catch (_) {
     pausaVerificada = false;
   }
+  // 1.50 (B9b-06): si el espejo falló Y el cliente consta
+  // congelado por el legado, los dos hechos se preguntan
+  // en UNA sola confirmación — antes el cobrador pasaba
+  // dos «Cobrar de todos modos» seguidos por el mismo
+  // cobro.
+  final enCongelacion = clienteEnCongelacionParaCobro(cliente,
+      idsPausaNueva: idsPausaNueva);
+  if (!pausaVerificada && enCongelacion) {
+    if (!context.mounted) return false;
+    return DialogoApp.confirmar(context,
+        titulo: 'Cliente en congelación, sin verificar',
+        mensaje: 'No se pudo comprobar la congelación en '
+            'el espejo local (fallo de lectura) y, por el '
+            'registro guardado, este cliente consta en '
+            'congelación. Si le cobras, su vigencia se '
+            'relanza desde este pago y los días de pausa '
+            'restantes no se le devolverán.',
+        aceptar: 'Cobrar de todos modos',
+        cancelar: 'Cancelar');
+  }
   if (!pausaVerificada) {
     if (!context.mounted) return false;
     final sigue = await DialogoApp.confirmar(context,
@@ -301,8 +321,7 @@ Future<bool> confirmarCobroEnCongelacion(
         cancelar: 'Cancelar');
     if (!sigue) return false;
   }
-  if (!clienteEnCongelacionParaCobro(cliente,
-      idsPausaNueva: idsPausaNueva)) {
+  if (!enCongelacion) {
     return true;
   }
   if (!context.mounted) return false;
