@@ -420,11 +420,23 @@ class _AuditoriaScreenState extends State<AuditoriaScreen> {
   // se acredita como propia.
   int? _miTelegramId;
   /// 1.49 (A10-02·n): payload decodificado y datos
-  /// derivados por op (clave: la propia fila, por
-  /// identidad), calculados al anexar cada bloque.
-  final Map<Map<String, dynamic>, Map<String, dynamic>> _payloadPorOp =
-      {};
-  final Map<Map<String, dynamic>, _OpDerivada> _derivadas = {};
+  /// derivados por op, calculados al anexar cada bloque.
+  /// 1.50 (P150-C FB-16): la clave es el op_uuid de la op
+  /// (ver _claveOp), NO la fila: sqflite_common crea una
+  /// instancia QueryRow NUEVA en cada acceso a la lista de
+  /// filas, así que la fila como clave jamás se reencontraba
+  /// y _cargarBloque explotaba para el dueño con cualquier
+  /// op visible (Null check operator en la 2ª vuelta).
+  final Map<String, Map<String, dynamic>> _payloadPorOp = {};
+  final Map<String, _OpDerivada> _derivadas = {};
+
+  /// Clave estable de una op en _payloadPorOp/_derivadas:
+  /// su op_uuid (PK de ops_queue); sin uuid (fila ajena al
+  /// río), el rowid físico que trae opsAuditoriaBloque.
+  static String _claveOp(Map<String, dynamic> op) {
+    final uuid = '${op['op_uuid'] ?? ''}';
+    return uuid.isNotEmpty ? uuid : 'rowid:${op['_rowid']}';
+  }
   // cliente_id -> nombre (caché)
   final Map<int, String> _nombres = {};
   // cliente_id -> foto_path local (caché)
@@ -630,7 +642,7 @@ class _AuditoriaScreenState extends State<AuditoriaScreen> {
     // vez, aquí; la precarga y el detalle lo consumen de
     // la caché (_payload), no del JSON crudo.
     for (final op in visibles) {
-      _payloadPorOp[op] = payloadDeOp(op);
+      _payloadPorOp[_claveOp(op)] = payloadDeOp(op);
     }
     _precargarNombres(visibles);
     await _refrescarExistenciaFotos();
@@ -638,8 +650,8 @@ class _AuditoriaScreenState extends State<AuditoriaScreen> {
     // (el detalle depende de nombres y protegidos ya
     // resueltos, igual que cuando se calculaba en build).
     for (final op in visibles) {
-      final p = _payloadPorOp[op]!;
-      _derivadas[op] = _OpDerivada(
+      final p = _payloadPorOp[_claveOp(op)]!;
+      _derivadas[_claveOp(op)] = _OpDerivada(
         payload: p,
         usuario: actorDeOp(op, miTelegramId: _miTelegramId),
         detalle: _detalle(op),
@@ -737,7 +749,7 @@ class _AuditoriaScreenState extends State<AuditoriaScreen> {
   Map<String, dynamic> _payload(Map<String, dynamic> op) =>
       // A10-02·n: la decodificación única hecha al anexar
       // el bloque; fuera de ese camino, la de siempre.
-      _payloadPorOp[op] ?? payloadDeOp(op);
+      _payloadPorOp[_claveOp(op)] ?? payloadDeOp(op);
 
   int? _clienteId(Map<String, dynamic> p, String tipo) {
     // 1.36 H-C3 (136-1018, GF-053): la política de esta
@@ -752,7 +764,7 @@ class _AuditoriaScreenState extends State<AuditoriaScreen> {
   /// Describe la operación en lenguaje humano, con la persona afectada.
   String _detalle(Map<String, dynamic> op) {
     // A10-02·n: el detalle derivado al anexar el bloque.
-    final derivada = _derivadas[op];
+    final derivada = _derivadas[_claveOp(op)];
     if (derivada != null) return derivada.detalle;
     final tipo = '${op['tipo']}';
     final p = _payload(op);
@@ -892,12 +904,12 @@ class _AuditoriaScreenState extends State<AuditoriaScreen> {
 
   String _usuario(Map<String, dynamic> op) =>
       // A10-02·n: el actor derivado al anexar el bloque.
-      _derivadas[op]?.usuario ??
+      _derivadas[_claveOp(op)]?.usuario ??
       actorDeOp(op, miTelegramId: _miTelegramId);
 
   /// Día ISO (yyyy-MM-dd) de la operación.
   String _diaOp(Map<String, dynamic> op) =>
-      _derivadas[op]?.dia ?? _diaOpCrudo(op);
+      _derivadas[_claveOp(op)]?.dia ?? _diaOpCrudo(op);
 
   String _diaOpCrudo(Map<String, dynamic> op) {
     final s = '${op['creada_ts'] ?? ''}';
@@ -1028,7 +1040,7 @@ class _AuditoriaScreenState extends State<AuditoriaScreen> {
         // derivada (op fuera del río cargado por bloques)
         // se evalúa la función pura de siempre.
         .where((o) {
-          final d = _derivadas[o];
+          final d = _derivadas[_claveOp(o)];
           if (d == null) {
             return opVisibleEnAuditoria(o, _filtro,
                 miActor: _miActor, miTelegramId: _miTelegramId);
@@ -1378,7 +1390,7 @@ class _AuditoriaScreenState extends State<AuditoriaScreen> {
       List<Map<String, dynamic>> ops) {
     var alertas = 0;
     for (final op in ops) {
-      final d = _derivadas[op];
+      final d = _derivadas[_claveOp(op)];
       if (d != null ? d.alerta : esOpAlerta(op)) alertas++;
     }
     return (operaciones: ops.length, alertas: alertas);
@@ -1484,7 +1496,7 @@ class _AuditoriaScreenState extends State<AuditoriaScreen> {
     final usuario = _usuario(op);
     final p = _payload(op);
     // A10-02·n: el cliente derivado al anexar el bloque.
-    final cid = _derivadas[op]?.clienteId ?? _clienteId(p, tipo);
+    final cid = _derivadas[_claveOp(op)]?.clienteId ?? _clienteId(p, tipo);
     final fotoPath = cid != null ? _fotos[cid] : null;
     // (1.36 H-B4 136-1019) existencia precargada en carga.
     final tieneFoto = cid != null && _fotosExisten.contains(cid);
