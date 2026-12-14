@@ -33,17 +33,29 @@ void main() {
             '(ListTile + ClipRect/Align, contrato M3-B2/C2)');
     expect(s.contains('_ayudaHubAbierta'), isTrue,
         reason: '«¿Cómo funciona este hub?» usa el mismo patrón');
-    expect('ClipRect('.allMatches(s).length, greaterThanOrEqualTo(2));
+    // El plegado se unificó en UN widget compartido de
+    // la pantalla (Tarjeta + ListTile + ClipRect/Align
+    // con heightFactor): ya no hay dos ClipRect sueltos
+    // sino un solo mecanismo, que es justo lo que este
+    // contrato protege.
+    expect('ClipRect('.allMatches(s).length, greaterThanOrEqualTo(1));
+    expect(s.contains('heightFactor: abierto ? 1 : 0'), isTrue,
+        reason: 'el mecanismo único pliega por heightFactor');
   });
 
   test('UI136-15 · la sticky de Actividad se separa al solapar', () {
     final s = _src('lib/ui/actividad.dart');
     final i = s.indexOf('class _EncabezadoFechaSticky');
     expect(i, greaterThanOrEqualTo(0));
-    final tramo = s.substring(i, i + 1900);
-    expect(tramo.contains('overlapsContent ?'), isTrue,
+    final tramo = s.substring(i, i + 2600);
+    // B4d-09 (1.50): la separación al solapar la hace
+    // SOLO el borde inferior (sin sombra, como el resto
+    // de cabeceras de la casa) y el ternario va partido
+    // en dos líneas. Se fija el mecanismo vigente.
+    expect(tramo.contains('overlapsContent'), isTrue,
+        reason: 'la cabecera sigue mirando overlapsContent');
+    expect(tramo.contains('Border(bottom: BorderSide'), isTrue,
         reason: 'con contenido debajo, la cabecera gana '
-            'borde/sombra de separación');
-    expect(tramo.contains('BorderSide'), isTrue);
+            'el borde inferior de separación');
   });
 }
