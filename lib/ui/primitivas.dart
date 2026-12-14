@@ -307,13 +307,27 @@ class PadNumerico extends StatelessWidget {
                     enabled: !apagada,
                     label: etiquetaSem,
                     excludeSemantics: etiquetaSem != null,
-                    child: Text(t,
-                        style: AppTexto.conTabulares(AppTexto.subtitulo)
-                            .copyWith(
-                                color: apagada
-                                    ? AppColores.textoSecundario(context)
-                                        .withValues(alpha: 0.35)
-                                    : null)),
+                    // 1.50 (B6a-07): jerarquía del pad —
+                    // los dígitos van en subtitulo tabular
+                    // y «⌫» deja de ser un glifo de texto:
+                    // es el icono de borrar de Material,
+                    // como en cualquier teclado.
+                    child: t == '⌫'
+                        ? Icon(Icons.backspace_outlined,
+                            size: 20,
+                            color: apagada
+                                ? AppColores.textoSecundario(context)
+                                    .withValues(alpha: 0.35)
+                                : null)
+                        : Text(t,
+                            style: AppTexto.conTabulares(
+                                    AppTexto.subtitulo)
+                                .copyWith(
+                                    color: apagada
+                                        ? AppColores.textoSecundario(
+                                                context)
+                                            .withValues(alpha: 0.35)
+                                        : null)),
                   ),
                 ),
               ),
