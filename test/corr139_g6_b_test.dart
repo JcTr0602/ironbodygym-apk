@@ -116,8 +116,10 @@ void main() {
       final s = File('lib/ui/control_acceso.dart').readAsStringSync();
       // Los campos solo se asignan tras la guarda posterior
       // a cada await (locales nuevosSinAcceso/nuevosCasaIds).
-      expect(s, contains('List<_SinAcceso>? nuevosSinAcceso;'));
-      expect(s, contains('Set<int>? nuevosCasaIds;'));
+      // Triestado: el local nace del record de la lectura
+      // (resSin.lista) y el de Casa del await guardado.
+      expect(s, contains('final nuevosSinAcceso = resSin.lista;'));
+      expect(s, contains('final nuevosCasaIds = await fCasa;'));
       expect(s, isNot(contains('_sinAcceso = ((res as List?) ?? [])')),
           reason: 'la asignación directa tras el await de la '
               'RPC (la fuga de la recarga vieja) ya no existe');
@@ -145,10 +147,20 @@ void main() {
           s.indexOf('Future<void> _conGuardaAcceso'),
           s.indexOf('/// 1.39 (nº44): señal de procesamiento'));
       expect(guarda, isNot(contains("_snack(ctx, 'Procesando…');")));
-      expect('_snackProcesando(ctx);'.allMatches(s).length,
+      // A10-09·i: la señal vive UNA vez dentro de
+      // _rpcAcceso, pegada a su RPC, y las acciones
+      // enrutan por ese helper: Procesando sigue pegado
+      // a cada RPC, vía el patrón único.
+      final iHelper =
+          s.indexOf('Future<({bool ok, dynamic res})> _rpcAcceso(');
+      expect(iHelper, greaterThan(0));
+      expect(
+          s.substring(iHelper, iHelper + 900),
+          contains('_snackProcesando(ctx);'));
+      expect('_rpcAcceso(ctx,'.allMatches(s).length,
           greaterThanOrEqualTo(4),
           reason: 'las 4 acciones dicen Procesando tras '
-              'confirmar, pegado a su RPC');
+              'confirmar, pegado a su RPC vía _rpcAcceso');
     });
   });
 }
