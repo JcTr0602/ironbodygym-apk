@@ -4206,7 +4206,6 @@ class _HomeScreenState extends State<HomeScreen>
     required IconData icono,
     required String texto,
     required VoidCallback onTap,
-    VoidCallback? onCerrar,
     // 1.50 (B1a-06): la tira respira — 2 líneas por defecto
     // (3 en el fallo de sync, que lo pasa el slot).
     int lineas = 2,
@@ -4217,33 +4216,35 @@ class _HomeScreenState extends State<HomeScreen>
       child: InkWell(
         onTap: onTap,
         borderRadius: BorderRadius.circular(AppRadio.sm),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(
-              horizontal: AppEspacio.md, vertical: AppEspacio.sm),
-          child: Row(
-            children: [
-              Icon(icono, size: 18, color: color),
-              const SizedBox(width: AppEspacio.sm),
-              Expanded(
-                child: Text(
-                  texto,
-                  // 1.50 (B1a-06): antes maxLines 1 con
-                  // elipsis — el asunto se cortaba a media
-                  // frase en el teléfono real.
-                  maxLines: lineas,
-                  overflow: TextOverflow.ellipsis,
-                  style: AppTexto.secundario,
+        // 1.50 (B10c-01): la tira garantiza 48 dp de alto
+        // — con una línea medía ≈34 y es la ÚNICA puerta
+        // al detalle de salud (regla de Jc: el aviso se
+        // toca y abre su explicación). Y fuera el
+        // parámetro onCerrar: era un parámetro MUERTO
+        // (su único llamador, _slotSalud, nunca lo pasó;
+        // su botón anidado de 32×32 jamás se pintó).
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 48),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(
+                horizontal: AppEspacio.md, vertical: AppEspacio.sm),
+            child: Row(
+              children: [
+                Icon(icono, size: 18, color: color),
+                const SizedBox(width: AppEspacio.sm),
+                Expanded(
+                  child: Text(
+                    texto,
+                    // 1.50 (B1a-06): antes maxLines 1 con
+                    // elipsis — el asunto se cortaba a media
+                    // frase en el teléfono real.
+                    maxLines: lineas,
+                    overflow: TextOverflow.ellipsis,
+                    style: AppTexto.secundario,
+                  ),
                 ),
-              ),
-              if (onCerrar != null)
-                IconButton(
-                  icon: const Icon(Icons.close_rounded, size: 18),
-                  padding: EdgeInsets.zero,
-                  constraints: const BoxConstraints(
-                      minWidth: 32, minHeight: 32),
-                  onPressed: onCerrar,
-                ),
-            ],
+              ],
+            ),
           ),
         ),
       ),
