@@ -161,7 +161,10 @@ class DialogoConfigurarPinState extends State<DialogoConfigurarPin> {
               },
             ),
           if (widget.tienePin && !widget.pinDanado)
-            const SizedBox(height: 8),
+            // 1.50 (B10b-09): los campos del PIN respiran
+            // con el aire de formulario de la casa (md),
+            // no con 8 dp pegados.
+            const SizedBox(height: AppEspacio.md),
           CampoTexto(
             controller: _c1,
             etiqueta: 'PIN (4 dígitos)',
@@ -179,7 +182,8 @@ class DialogoConfigurarPinState extends State<DialogoConfigurarPin> {
               }
             },
           ),
-          const SizedBox(height: 8),
+          // 1.50 (B10b-09): idem — aire md entre campos.
+          const SizedBox(height: AppEspacio.md),
           CampoTexto(
             controller: _c2,
             etiqueta: 'Repite el PIN',
