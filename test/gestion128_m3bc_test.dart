@@ -30,6 +30,7 @@ import 'package:ironbody_gym/ui/cierre_nomina_imagen.dart';
 import 'package:ironbody_gym/ui/hub_turnos.dart';
 import 'package:ironbody_gym/ui/mi_turno.dart';
 import 'package:ironbody_gym/ui/skeleton.dart';
+import 'package:path/path.dart' as p;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -643,6 +644,17 @@ void main() {
   group('M3-BC B8 otra igual', () {
     setUp(() async {
       await _esperarSyncInactivo();
+      // resetParaTest solo borra el archivo en modo
+      // paralelo (IRONBODY_TEST_DB=1): fuera de él la BD
+      // de disco sobrevive entre tests y el pomo id=10
+      // del caso «simple» chocaba UNIQUE en el «múltiple».
+      // Se borra el archivo a mano, la pauta de la casa.
+      final dir = await getDatabasesPath();
+      for (final sufijo in ['', '-wal', '-shm']) {
+        try {
+          await File(p.join(dir, 'ironbody.db$sufijo')).delete();
+        } catch (_) {}
+      }
       await LocalDb.resetParaTest();
       await LocalDb.instance.db;
     });
