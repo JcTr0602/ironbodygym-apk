@@ -35,6 +35,27 @@ const String lineaOficialTarjetaImagen =
 const String numeroContactoTarjetaImagen = '58191577';
 const String wordmarkTarjetaImagen = 'IRON BODY GYM';
 
+/// 1.50 (B9b-19): la receta del wordmark vive UNA vez —
+/// cabecera y pie la comparten y solo cambia el tamaño
+/// de cada sitio (13 la cabecera-banda, 12 la firma del
+/// pie: jerarquía, no dos estilos escritos a mano que
+/// puedan divergir). (La premisa del radio era falsa:
+/// las tarjetas EN IMAGEN no usan AppRadio.tarjeta —
+/// la de cierre de nómina cierra a 16 —; la banda va a
+/// 15, pegada a su tarjeta.)
+TextStyle estiloWordmarkTarjetaImagen(
+  Color color, {
+  required double tamano,
+  required double tracking,
+}) {
+  return TextStyle(
+    color: color,
+    fontSize: tamano,
+    fontWeight: FontWeight.w700,
+    letterSpacing: tracking,
+  );
+}
+
 /// El tramo inicial de la línea de contacto (sin el
 /// número, que viaja en su propio tramo con peso).
 const String prefijoContactoTarjetaImagen =
@@ -69,16 +90,12 @@ class CabeceraTarjetaIron extends StatelessWidget {
       // fuera la miniatura del rayo (arte_marca_rayo.jpg)
       // — no es el logo del gym y junto al wordmark no
       // decía nada. El wordmark en texto queda solo.
-      child: const Row(
+      child: Row(
         children: [
           Text(
             wordmarkTarjetaImagen,
-            style: TextStyle(
-              color: Colors.white,
-              fontSize: 13,
-              fontWeight: FontWeight.w700,
-              letterSpacing: 1.4,
-            ),
+            style: estiloWordmarkTarjetaImagen(Colors.white,
+                tamano: 13, tracking: 1.4),
           ),
         ],
       ),
@@ -125,12 +142,8 @@ class PieTarjetaImagen extends StatelessWidget {
           Text(
             wordmarkTarjetaImagen,
             textAlign: TextAlign.center,
-            style: TextStyle(
-              color: colorPrincipal,
-              fontSize: 12,
-              fontWeight: FontWeight.w700,
-              letterSpacing: 1.2,
-            ),
+            style: estiloWordmarkTarjetaImagen(colorPrincipal,
+                tamano: 12, tracking: 1.2),
           ),
           const SizedBox(height: 3),
         ],
