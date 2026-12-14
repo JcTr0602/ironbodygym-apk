@@ -5418,9 +5418,18 @@ class _HomeScreenState extends State<HomeScreen>
                     // 1.23 B11: la X medía 24×24 (icono 16 +
                     // padding xs); el área tocable sube a
                     // 48×48 con el mismo icono.
+                    // 1.50 (B10c-04): el SIGNO crece a 20 —
+                    // el área ya era 48×48 (padding lg +
+                    // icono), pero un glifo de 16 dentro de
+                    // un blanco de 48 se leía como adorno,
+                    // no como el descarte que es; su InkWell
+                    // propio (con su Semantics y su tooltip)
+                    // sigue ganando al InkWell exterior que
+                    // navega: dos intenciones, dos blancos
+                    // separados.
                     padding: EdgeInsets.all(AppEspacio.lg),
                     child: Icon(Icons.close_rounded,
-                        size: 16,
+                        size: 20,
                         color: AppColores.alertaOscuro),
                   ),
                     ),
