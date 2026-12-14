@@ -64,8 +64,8 @@ void main() {
       final cache = CacheSeccionesFicha();
       final a = SizedBox(key: const ValueKey('a'));
       final b = SizedBox(key: const ValueKey('b'));
-      expect(identical(cache.obtener('pagos', 3, a), a), isTrue);
-      expect(identical(cache.obtener('pagos', 3, b), a), isTrue,
+      expect(identical(cache.obtener('pagos', 3, () => a), a), isTrue);
+      expect(identical(cache.obtener('pagos', 3, () => b), a), isTrue,
           reason: 'con la versión intacta el framework recibe '
               'la instancia cacheada y ni visita la sección');
     });
@@ -77,10 +77,10 @@ void main() {
       final p2 = SizedBox(key: const ValueKey('p2'));
       final n1 = SizedBox(key: const ValueKey('n1'));
       final n2 = SizedBox(key: const ValueKey('n2'));
-      cache.obtener('pagos', 1, p1);
-      cache.obtener('notas', 1, n1);
-      expect(identical(cache.obtener('pagos', 2, p2), p2), isTrue);
-      expect(identical(cache.obtener('notas', 1, n2), n1), isTrue,
+      cache.obtener('pagos', 1, () => p1);
+      cache.obtener('notas', 1, () => n1);
+      expect(identical(cache.obtener('pagos', 2, () => p2), p2), isTrue);
+      expect(identical(cache.obtener('notas', 1, () => n2), n1), isTrue,
           reason: 'la otra sección conserva su instancia');
     });
 
@@ -88,9 +88,9 @@ void main() {
       final cache = CacheSeccionesFicha();
       final a = SizedBox(key: const ValueKey('a'));
       final b = SizedBox(key: const ValueKey('b'));
-      cache.obtener('fotos', 1, a);
+      cache.obtener('fotos', 1, () => a);
       cache.limpiar();
-      expect(identical(cache.obtener('fotos', 1, b), b), isTrue);
+      expect(identical(cache.obtener('fotos', 1, () => b), b), isTrue);
     });
   });
 
