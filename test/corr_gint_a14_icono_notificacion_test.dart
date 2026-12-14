@@ -49,9 +49,14 @@ void main() {
   test('servicios.dart desecha el TextPainter tras medir',
       () {
     final dart = File('lib/ui/servicios.dart').readAsStringSync();
-    final i = dart.indexOf('final anchoRotulo = pintor.width');
+    // La medición se reestructuró: el ancho del pintor se
+    // vuelca a anchoNatural y el pintor se desecha justo
+    // después; anchoRotulo se deriva del natural ya sin
+    // pintor vivo. Se fija ese orden.
+    final i = dart.indexOf('anchoNatural = pintor.width');
     expect(i, isNonNegative);
     expect(dart.substring(i, i + 400).contains('pintor.dispose();'),
         isTrue);
+    expect(dart.indexOf('final anchoRotulo ='), greaterThan(i));
   });
 }
