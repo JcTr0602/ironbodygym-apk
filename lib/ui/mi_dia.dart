@@ -78,6 +78,42 @@ bool estadoCargandoPantallaCompletaMiDia({
 }) =>
     cargando && !primeraCargaHecha;
 
+/// 1.50 (P150-C, patrón A9f-03 — análogo al de
+/// historial_entrenador): futuro lanzado en paralelo cuyo
+/// error NUNCA queda «sin manejar»: lleva un catchError que
+/// lo retiene, y al esperarlo en su punto de uso se relanza
+/// igual que si se hubiera esperado directo. Sin esto, si
+/// la carga sale antes por otra lectura que también cae
+/// (BD rota: caen DOS lectores de `clientes` — `vencenHoy`
+/// en paralelo y `mirrorPorIds` en serie), el futuro
+/// hermano nunca se espera y su error queda asíncrono no
+/// envuelto — la pantalla pinta el EstadoError, pero el
+/// error suelto queda suelto en la zona. El comportamiento
+/// de la carga no cambia: el mismo error llega al mismo
+/// catch de _cargar, en el mismo orden.
+class _FuturoEsperable<T> {
+  _FuturoEsperable(Future<T> f) {
+    _retenido = f.then<Object?>((v) => v, onError: (Object e, StackTrace st) {
+      _error = e;
+      _traza = st;
+      return null;
+    });
+  }
+
+  late final Future<Object?> _retenido;
+  Object? _error;
+  StackTrace? _traza;
+
+  Future<T> esperar() async {
+    final v = await _retenido;
+    final e = _error;
+    if (e != null) Error.throwWithStackTrace(e, _traza ?? StackTrace.current);
+    return v as T;
+  }
+}
+
+_FuturoEsperable<T> _esperable<T>(Future<T> f) => _FuturoEsperable<T>(f);
+
 class MiDiaScreen extends StatefulWidget {
   const MiDiaScreen({super.key});
 
@@ -234,17 +270,18 @@ class _MiDiaScreenState extends State<MiDiaScreen>
     // de uso — antes esperaban en serie una tras otra en
     // cada carga (anulados → pagos → vencen → por método
     // → diarios → sin reporte).
-    final fAnulados = LocalDb.instance.pagosAnuladosEnCola();
-    final fVencen = vencenHoy();
-    final fPorMetodo = cobradoHoyPorMetodo(
+    final fAnulados =
+        _esperable(LocalDb.instance.pagosAnuladosEnCola());
+    final fVencen = _esperable(vencenHoy());
+    final fPorMetodo = _esperable(cobradoHoyPorMetodo(
       soloTelegramId: soloTid,
       excluirProtegidos: !AuthService().isOwner,
       excluirPrueba: true,
-    );
+    ));
     final fDiarios =
-        resumenDiarioPorTurno(hoy, soloTelegramId: soloTid);
+        _esperable(resumenDiarioPorTurno(hoy, soloTelegramId: soloTid));
     final fSinReporte =
-        turnosSinReporte(hoy, soloTelegramId: soloTid);
+        _esperable(turnosSinReporte(hoy, soloTelegramId: soloTid));
     // 1.49 (A7c-01): los pagos de hoy se leen PRIMERO y
     // los clientes se traen SOLO por sus ids (mirrorPorIds)
     // — antes se decodificaba el espejo entero de clientes
@@ -284,7 +321,7 @@ class _MiDiaScreenState extends State<MiDiaScreen>
     };
     final cobrados = <Map<String, dynamic>>[];
     // 1.23 (auditoría extra #6): lo anulado no es cobrado del día.
-    final anuladosCola = await fAnulados;
+    final anuladosCola = await fAnulados.esperar();
     for (final p in pagosHoy) {
       if (esPagoAnulado(p, anuladosCola)) continue;
       // ARG136-04 (= 136-104): el cobro de un protegido no
@@ -334,17 +371,17 @@ class _MiDiaScreenState extends State<MiDiaScreen>
     // P1#3: los protegidos no aparecen en "Por cobrar hoy" para
     // un no-dueño (esVistaProtegida ya es false para el dueño).
     final porCobrar =
-        (await fVencen).where((c) => !esVistaProtegida(c)).toList();
+        (await fVencen.esperar()).where((c) => !esVistaProtegida(c)).toList();
     // 1.39 (G10-06, nº 86): el titular sale de la vía canónica
     // pero excluyendo lo que las listas de esta pantalla ya
     // excluyen: protegidos para el no-dueño (la lista los
     // oculta y el total los sumaba, filtrando su importe) y
     // cuentas de prueba (fuera de «Por cobrar» vía vencenHoy;
     // el total las sumaba).
-    final porMetodo = await fPorMetodo;
+    final porMetodo = await fPorMetodo.esperar();
     // v1.3.2: pagos diarios por turno y turnos sin reporte.
-    final diariosPorTurno = await fDiarios;
-    final sinReporte = await fSinReporte;
+    final diariosPorTurno = await fDiarios.esperar();
+    final sinReporte = await fSinReporte.esperar();
     if (mounted && gen == _genCarga) {
       setState(() {
         _cobrados = cobrados;
