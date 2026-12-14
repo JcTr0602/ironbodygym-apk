@@ -29,7 +29,10 @@ void main() {
     final s = File('lib/ui/panel_resto_caja.dart').readAsStringSync();
     final i = s.indexOf('class _AdelantosListaScreenState');
     expect(i, greaterThanOrEqualTo(0));
-    final tramo = s.substring(i, i + 6500);
+    // La clase creció (la lista ganó tarjetas y avisos):
+    // la ventana sube a 12000 para seguir cubriendo la
+    // fila del monto, con las mismas aserciones.
+    final tramo = s.substring(i, i + 12000);
     expect(
         tramo.contains(
             "fmtMonto((f['monto'] as num?)?.toDouble() ?? 0)"),
