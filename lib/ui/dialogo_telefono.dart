@@ -72,9 +72,17 @@ class _DialogoTelefonoState extends State<_DialogoTelefono> {
 
   @override
   Widget build(BuildContext context) {
-    return AlertDialog(
-      title: const Text('Agregar teléfono'),
-      content: TextField(
+    // 1.50 (B9b-07): el diálogo vive en la cáscara de la
+    // casa (DialogoApp), como el pago y el gasto — era el
+    // último formulario de captura con AlertDialog crudo.
+    // (La confirmación de inscripción conserva su cáscara
+    // de recibo centrada, diseño documentado 136-713, y
+    // el visor de foto ampliada es un visor, no un
+    // formulario.)
+    return DialogoApp(
+      titulo: 'Agregar teléfono',
+      iconoTitulo: Icons.phone_rounded,
+      contenido: TextField(
         controller: _ctrl,
         autofocus: true,
         keyboardType: TextInputType.phone,
@@ -96,10 +104,11 @@ class _DialogoTelefonoState extends State<_DialogoTelefono> {
           if (_error != null) setState(() => _error = null);
         },
       ),
-      actions: [
-        TextButton(
+      acciones: [
+        BotonSecundario(
+          texto: 'Cancelar',
           onPressed: () => Navigator.pop(context),
-          child: const Text('Cancelar'),
+          expandido: false,
         ),
         BotonPrimario(
           texto: 'Guardar',
