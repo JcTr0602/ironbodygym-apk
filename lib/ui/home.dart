@@ -2623,31 +2623,54 @@ class _HomeScreenState extends State<HomeScreen>
       return;
     }
     if (!mounted || avisos.isEmpty) return;
+    // 1.50 (B10c-08): los avisos se presentan en UN solo
+    // diálogo — antes era un DialogoApp «Entendido» POR
+    // AVISO, en bucle: con tres avisos vigentes, el
+    // arranque encadenaba tres ventanas seguidas (el
+    // residuo vivo de F2H-02, el techo de un diálogo).
+    // La semántica de «visto» por aviso NO cambia: los
+    // de una_vez se marcan ANTES de mostrar (si la app
+    // muere con el diálogo abierto, no repiten) y los
+    // descartables DESPUÉS de cerrarlo, como hasta hoy.
     for (final aviso in avisos) {
-      if (!mounted) return;
       if (aviso.modo == 'una_vez') {
         try {
           await AvisosEntrenadorService.instance.marcarVisto(aviso);
         } catch (_) {}
       }
-      // 1.39 (Argón M1-08): tras el await de marcarVisto el
-      // State pudo desmontarse: sin esta re-comprobación el
-      // showDialog caía sobre un context muerto.
-      if (!mounted) return;
-      await showDialog<void>(
-        context: context,
-        // 1.37 (HOME-D13): sobre DialogoApp.
-        builder: (ctx) => DialogoApp(
-          titulo: aviso.titulo,
-          contenido: Text(aviso.mensaje),
-          acciones: [
-            FilledButton(
-              onPressed: () => Navigator.of(ctx).pop(),
-              child: const Text('Entendido'),
-            ),
-          ],
-        ),
-      );
+    }
+    // 1.39 (Argón M1-08): tras el await de marcarVisto el
+    // State pudo desmontarse: sin esta re-comprobación el
+    // showDialog caía sobre un context muerto.
+    if (!mounted) return;
+    await showDialog<void>(
+      context: context,
+      // 1.37 (HOME-D13): sobre DialogoApp.
+      builder: (ctx) => DialogoApp(
+        titulo: avisos.length == 1 ? avisos.single.titulo : 'Avisos',
+        contenido: avisos.length == 1
+            ? Text(avisos.single.mensaje)
+            : Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  for (var i = 0; i < avisos.length; i++) ...[
+                    if (i > 0) const SizedBox(height: AppEspacio.lg),
+                    Text(avisos[i].titulo, style: AppTexto.subtitulo),
+                    const SizedBox(height: AppEspacio.xs),
+                    Text(avisos[i].mensaje, style: AppTexto.cuerpo),
+                  ],
+                ],
+              ),
+        acciones: [
+          FilledButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: const Text('Entendido'),
+          ),
+        ],
+      ),
+    );
+    for (final aviso in avisos) {
       if (aviso.modo == 'descartable') {
         try {
           await AvisosEntrenadorService.instance
