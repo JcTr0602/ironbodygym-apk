@@ -37,6 +37,19 @@ Set<String> _codigosLiterales(String ruta) {
       .toSet();
 }
 
+/// El clasificador ya no emite literales `codigo: '…'`:
+/// sus códigos viven como CLAVES del registro
+/// (`'codigo': (tipo: …, mensaje: …)` en
+/// registroErroresSync). El barrido recoge esa forma
+/// de declaración vigente.
+Set<String> _codigosDelRegistro(String ruta) {
+  final src = File(ruta).readAsStringSync();
+  return RegExp(r"^  '([a-z_]+)': \($", multiLine: true)
+      .allMatches(src)
+      .map((m) => m.group(1)!)
+      .toSet();
+}
+
 bool _tieneFrase(String codigo) {
   if (codigoErrorSyncConFraseCompleta(codigo)) return true;
   final texto = textoErrorCorridaPersistido(codigo: codigo, pierna: 'ciclo');
@@ -47,7 +60,7 @@ void main() {
   test('SP-02: todo código persistible está registrado y tiene frase',
       () {
     final delMotor = _codigosLiterales('lib/sync.dart');
-    final delClasificador = _codigosLiterales('lib/errores_sync.dart');
+    final delClasificador = _codigosDelRegistro('lib/errores_sync.dart');
     // Sanidad del propio contrato: el inventario no es vacío
     // y contiene los desenlaces conocidos del motor.
     expect(delMotor, containsAll(<String>{
