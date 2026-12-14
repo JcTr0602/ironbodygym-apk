@@ -184,20 +184,25 @@ void main() {
     databaseFactory = databaseFactoryFfi;
     SharedPreferences.setMockInitialValues({});
     await Supabase.initialize(url: 'http://127.0.0.1:9', anonKey: 'dummy');
-    // La Barlow real (y su fallback Roboto): medir con el
-    // glifo de reserva fabrica desbordes fantasma.
-    final loaderBarlow = FontLoader('Barlow');
+    // La fuente REAL de la casa (y su fallback Roboto):
+    // medir con el glifo de reserva fabrica desbordes
+    // fantasma. La familia de cuerpo/display es hoy
+    // Manrope (diseno.dart): el arnés cargaba Barlow, la
+    // familia antigua, y las etiquetas caían a Roboto —
+    // «Suplemento» medía 122 dp de natural en vez de
+    // sus ~67 reales y la escala salía hundida a 0,41.
+    final loaderManrope = FontLoader('Manrope');
     for (final f in [
-      'Barlow-Regular.ttf',
-      'Barlow-Medium.ttf',
-      'Barlow-SemiBold.ttf',
-      'Barlow-Bold.ttf',
-      'Barlow-ExtraBold.ttf',
+      'Manrope-Regular.ttf',
+      'Manrope-Medium.ttf',
+      'Manrope-SemiBold.ttf',
+      'Manrope-Bold.ttf',
+      'Manrope-ExtraBold.ttf',
     ]) {
       final bytes = await File('assets/fonts/$f').readAsBytes();
-      loaderBarlow.addFont(Future.value(ByteData.view(bytes.buffer)));
+      loaderManrope.addFont(Future.value(ByteData.view(bytes.buffer)));
     }
-    await loaderBarlow.load();
+    await loaderManrope.load();
     final loaderRoboto = FontLoader('Roboto');
     final dirFuentes = _dirMaterialFonts();
     for (final f in [
