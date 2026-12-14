@@ -65,9 +65,18 @@ void main() {
     expect(iFn, greaterThan(0),
         reason: 'la definición de _generarPinSinAcceso '
             'debe existir');
-    final fn = src.substring(iFn, iFn + 2600);
-    final iBandera = fn.indexOf('_generandoPin = true');
-    final iDialogo = fn.indexOf('showDialog');
+    // 1.49 (A6b-10): el protocolo bandera→diálogo se
+    // unificó en _confirmarYGenerarPin (una sola vez para
+    // las tres puertas); _generarPinSinAcceso delega en
+    // él. Se fija la delegación y, en el helper único,
+    // que la bandera se levanta ANTES del diálogo.
+    final fn = src.substring(iFn, iFn + 1200);
+    expect(fn, contains('_confirmarYGenerarPin('));
+    final iHelper = src.indexOf('Future<void> _confirmarYGenerarPin');
+    expect(iHelper, greaterThan(0));
+    final helper = src.substring(iHelper, iHelper + 2600);
+    final iBandera = helper.indexOf('_generandoPin = true');
+    final iDialogo = helper.indexOf('showDialog');
     expect(iBandera, greaterThan(0));
     expect(iDialogo, greaterThan(iBandera),
         reason: 'la bandera se levanta ANTES del diálogo '
