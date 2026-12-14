@@ -199,6 +199,10 @@ class _PinLockScreenState extends State<PinLockScreen>
         _pin.length >= 4) {
       return;
     }
+    // 1.50 (B10b-05): cada dígito aceptado se CONFIRMA
+    // con el tacto — antes el único tacto de la pantalla
+    // era el de error al fallar el PIN completo.
+    Tacto.ligero();
     setState(() {
       _pin += d;
       // 1.48 (F2D-39 · 086-27): el error se limpia al
@@ -285,6 +289,9 @@ class _PinLockScreenState extends State<PinLockScreen>
         _bloqueado) {
       return;
     }
+    // 1.50 (B10b-05): borrar también confirma con el
+    // tacto, como el dígito que deshace.
+    Tacto.ligero();
     setState(() {
       _pin = _pin.substring(0, _pin.length - 1);
       if (!_pinDanado) _error = null;
@@ -652,10 +659,17 @@ class _PinLockScreenState extends State<PinLockScreen>
                       button: true,
                       label: 'Borrar',
                       child: Icon(icono, size: 24))
-                  : Text(d,
-                      // 1.36 (136-315): el 600 de Barlow con
-                      // uso declarado — rol pinDigitos.
-                      style: AppTexto.pinDigitos),
+                  // 1.50 (B10b-05): el dígito también se
+                  // anuncia como botón con su cifra — antes
+                  // era un Text pelado y solo borrar llevaba
+                  // semántica de botón.
+                  : Semantics(
+                      button: true,
+                      label: d,
+                      child: Text(d,
+                          // 1.36 (136-315): el 600 de Barlow
+                          // con uso declarado — rol pinDigitos.
+                          style: AppTexto.pinDigitos)),
             ),
           ),
         ),
