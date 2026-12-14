@@ -266,11 +266,22 @@ void main() {
 
     test('ventas y catálogo de suplementos', () {
       final vs = _fuente('lib/ui/venta_suplemento.dart');
-      expect('!precio.isFinite'.allMatches(vs).length, 2,
-          reason: 'las dos rutas de venta validan el precio');
+      // 1.49 (A8d-10): las dos rutas de venta comparten
+      // UN validador (stock/precio/tasa): la finitud del
+      // precio vive una sola vez en _validarStockPrecioTasa
+      // y AMBOS flujos lo llaman. Se fija eso.
+      expect('!precio.isFinite'.allMatches(vs).length, 1,
+          reason: 'la finitud del precio vive en el '
+              'validador único compartido');
+      expect('_validarStockPrecioTasa();'.allMatches(vs).length,
+          greaterThanOrEqualTo(2),
+          reason: 'las dos rutas de venta validan el precio '
+              'vía el validador compartido');
       final iTasa = vs.indexOf('get _tasaUsd');
+      // DIN2-4-01 alargó el comentario de la fuente del
+      // valor: la ventana sube a 900, misma aserción.
       expect(
-          vs.substring(iTasa, (iTasa + 400).clamp(0, vs.length)),
+          vs.substring(iTasa, (iTasa + 900).clamp(0, vs.length)),
           contains('isFinite'),
           reason: 'la tasa se normaliza a null si no es finita');
       final ds = _fuente('lib/ui/detalle_suplemento.dart');
@@ -309,7 +320,12 @@ void main() {
       final sp = _fuente('lib/ui/servicios_precios.dart');
       expect(sp, contains('valorCrudo'));
       expect(sp, contains('comisionCruda'));
-      expect(sa, contains('costoCrudo'));
+      // El costo de botes/agua se parsea hoy DENTRO de
+      // sus diálogos (A8b-15) con la variable `costo` y su
+      // finitud en línea: el nombre costoCrudo salió con
+      // aquella mudanza; la guarda N-2 sigue al chequeo.
+      expect(sa, contains('!costo.isFinite'),
+          reason: 'finitud N-2 del costo en sus diálogos');
       final te = _fuente('lib/ui/tarifas_especiales.dart');
       final iPm = te.indexOf('double? _parseMonto');
       // Fusión 1.39 (misma costura que arriba): _parseMonto
@@ -377,7 +393,12 @@ void main() {
             reason: 'obtener_horarios #${halladas} sin timeout');
         desde = i + 1;
       }
-      expect(halladas, 2);
+      // La lectura se unificó en la función canónica:
+      // queda UNA llamada a la RPC (la pantalla la
+      // consume), con su timeout — antes había dos
+      // copias (canónica y _cargar) y el pin exigía el
+      // timeout en ambas.
+      expect(halladas, 1);
       _exigeTimeout(
           _fuente('lib/ui/campana_wa.dart'), "'clientes_sin_acceso'");
       final pp = _fuente('lib/ui/panel_permisos.dart');
