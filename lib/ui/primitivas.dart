@@ -648,8 +648,14 @@ class _DeslizarConfirmarState extends State<DeslizarConfirmar>
             ? 1
             : (1 - _progreso * 0.6).clamp(0.4, 1.0),
         child: Padding(
-          padding: const EdgeInsets.symmetric(
-              horizontal: AppEspacio.md),
+          // 1.50 (B6a-04): el rótulo RESERVA la zona del
+          // pulgar (56 + sm) — antes se centraba sobre
+          // TODO el carril y el pulgar lo pisaba al
+          // arrancar. El suelo de opacidad 0,4 de F2S-05
+          // no se toca: no era un descuido.
+          padding: const EdgeInsets.only(
+              left: _altoCarril + AppEspacio.sm,
+              right: AppEspacio.md),
           // 1.48 (F2S-05): sin FittedBox scaleDown
           // — el rótulo no se encoge con la fuente
           // grande; si no cabe, elide al final.
@@ -660,7 +666,9 @@ class _DeslizarConfirmarState extends State<DeslizarConfirmar>
             maxLines: 1,
             softWrap: false,
             overflow: TextOverflow.ellipsis,
-            style: AppTexto.etiqueta.copyWith(
+            // 1.50 (B6a-04): el rótulo sube un escalón
+            // (etiqueta → subtitulo).
+            style: AppTexto.subtitulo.copyWith(
               fontWeight: FontWeight.w700,
               color: widget.habilitado
                   ? null
