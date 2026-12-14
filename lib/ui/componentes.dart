@@ -5439,8 +5439,14 @@ class TarjetaDecision extends StatelessWidget {
             ? BoxDecoration(
                 border: Border.all(
                     color: AppColores.naranja, width: 1.6),
+                // 1.50 (B9a-02): el anillo de selección abraza
+                // a la Tarjeta — su radio es el de TARJETA
+                // (20), no md: con md las esquinas del anillo
+                // y de la tarjeta no coincidían (doble radio).
+                // El fondo ya es el tinte de marca (B5a-07),
+                // no el primaryContainer del esquema.
                 borderRadius:
-                    BorderRadius.circular(AppRadio.md),
+                    BorderRadius.circular(AppRadio.tarjeta),
               )
             : null,
         child: Tarjeta(
