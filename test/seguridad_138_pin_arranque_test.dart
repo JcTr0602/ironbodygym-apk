@@ -54,23 +54,34 @@ void main() {
           fuente.indexOf('Future<void> _dialogosDeArranque()');
       expect(inicio, greaterThan(-1));
       final cuerpo = fuente.substring(inicio, inicio + 2400);
+      // La secuencia conserva el orden H-04, pero cada
+      // paso (salvo el candado que abre) se espera vía el
+      // envoltorio _pasoArranque('nombre', paso) que
+      // nombra y guarda cada paso: se fijan esas llamadas.
       const pasos = [
         '_arranqueBloqueo()',
-        '_verificarPermisos()',
-        '_verificarCierresAuto()',
-        '_presentarCuracionPendiente()',
-        '_mostrarAvisosDueno()',
-        '_ofrecerFotoRecuperada()',
+        "_pasoArranque('permisos', _verificarPermisos)",
+        "_pasoArranque('cierres_auto', _verificarCierresAuto)",
+        "_pasoArranque('curacion', _presentarCuracionPendiente)",
+        "_pasoArranque('avisos_dueno', _mostrarAvisosDueno)",
+        "_pasoArranque('foto_recuperada', _ofrecerFotoRecuperada)",
         'mostrarNovedadesSiHay(context)',
       ];
       var anterior = -1;
       for (final paso in pasos) {
-        final pos = cuerpo.indexOf('await $paso');
+        final pos = cuerpo.indexOf(paso);
         expect(pos, greaterThan(anterior),
-            reason: '«$paso» va esperado y en su sitio de '
-                'la secuencia');
+            reason: '«$paso» va en su sitio de la secuencia');
         anterior = pos;
       }
+      // Y cada paso va ESPERADO: el candado con su await
+      // directo y los demás dentro de su await
+      // _pasoArranque (≥6 llamadas esperadas).
+      expect(cuerpo.contains('await _arranqueBloqueo()'), isTrue);
+      expect('await _pasoArranque('.allMatches(cuerpo).length,
+          greaterThanOrEqualTo(6),
+          reason: 'los seis pasos restantes se esperan '
+              'vía _pasoArranque');
       expect(cuerpo.contains('_mostrandoDialogoSuspendido'),
           isTrue,
           reason: 'con el diálogo de suspensión en '
