@@ -50,8 +50,10 @@ import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 import 'helpers/esquema.dart';
 
-const _dirFixture =
-    '/home/hatch/workspace/cola-123/gestion/135_actualizacion/fixture';
+// El fixture vive EN el repo (test/fixtures/135_actualizacion):
+// la ruta absoluta de la VM que esto era antes hacía el
+// test irrepetible fuera de esta máquina.
+const _dirFixture = 'test/fixtures/135_actualizacion';
 const _dbActualizada = 'test_act135_actualizada.db';
 const _dbLimpia = 'test_act135_limpia.db';
 
@@ -125,7 +127,9 @@ void main() {
     await _borrar(_dbLimpia);
     await LocalDb.resetParaTest(borrarArchivo: false);
     final d = await LocalDb.instance.db;
-    expect(await d.getVersion(), 78);
+    // La versión vigente la declara LocalDb.versionActual:
+    // el literal fijo (78) quedó atrás al nacer la v79.
+    expect(await d.getVersion(), LocalDb.versionActual);
     final conteo = await d
         .rawQuery('SELECT COUNT(*) AS n FROM clientes');
     expect((conteo.first['n'] as num).toInt(), 0);
@@ -153,11 +157,10 @@ void main() {
     final d = await db.db;
 
     // ---- FORMATO ----
-    expect(await d.getVersion(), 78,
+    expect(await d.getVersion(), LocalDb.versionActual,
         reason: 'el disco de la 1.34 (v75) sube al candidato '
-            'vigente (v76: columna moneda en entregas_efectivo; '
-            'v77: la gemela espejo_entregas_efectivo_usd) '
-            'sin perder filas');
+            'vigente (LocalDb.versionActual; la cadena de '
+            'migraciones v76→actual) sin perder filas');
     // Paridad de esquema contra una instalación limpia 1.35.
     LocalDb.nombreArchivoDbForzado = _dbLimpia;
     await _borrar(_dbLimpia);
