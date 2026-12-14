@@ -2933,6 +2933,16 @@ Future<_EleccionSelector<T>?> _elegirOpcionSelector<T>(
   required List<OpcionSelector<T>> opciones,
 }) {
   Widget filas() {
+    // 1.50 (B9a-08): sin opciones, la hoja no abre vacía
+    // con solo el título y la X — dice que no hay nada
+    // que elegir (regla de estados visibles de la casa).
+    if (opciones.isEmpty) {
+      return const Padding(
+        padding: EdgeInsets.symmetric(vertical: AppEspacio.md),
+        child: Text('Sin opciones disponibles',
+            style: AppTexto.secundario),
+      );
+    }
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
