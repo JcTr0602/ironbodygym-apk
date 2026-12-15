@@ -114,7 +114,11 @@ void main() {
       expect(comp, contains('altoContraste ||'));
       expect(comp, contains('color: AppColores.naranja'));
       expect(comp, contains('splashColor: AppColores.naranja'));
-      expect(comp, contains('size: 18, color: AppColores.naranja),'));
+      // 1.50 (B9a-11/B5b-05, corr-cierre): el spinner declara
+      // el texto naranja por brillo, no el naranja crudo; el
+      // contrato sigue a la forma deliberada vigente.
+      expect(comp,
+          contains('size: 18, color: AppColores.textoNaranja(context)),'));
     });
     test('136-425 · errorTexto en los tres sitios', () {
       expect('errorTexto(context)'.allMatches(comp).length,

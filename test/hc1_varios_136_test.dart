@@ -52,7 +52,10 @@ void main() {
     // Sin flujo declarado (legado): no hay contra qué validar.
     expect(await fotoRecuperadaEsDeEsteFlujo(null, null), isTrue);
     await limpiarContextoFoto();
-    // Sin contexto guardado: se acepta.
-    expect(await fotoRecuperadaEsDeEsteFlujo('ficha', '42'), isTrue);
+    // 1.50 (A6b-33, corr-cierre): con flujo DECLARADO y
+    // contexto AUSENTE ya no se acepta — fail-closed, como
+    // fija g150_o4a_a6b33_foto_failclosed_test; la expectativa
+    // 1.36 («se acepta») quedó superada por esa pieza.
+    expect(await fotoRecuperadaEsDeEsteFlujo('ficha', '42'), isFalse);
   });
 }
