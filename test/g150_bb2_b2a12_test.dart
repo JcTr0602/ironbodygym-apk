@@ -13,10 +13,10 @@ void main() {
     expect(s, contains('final accesoVerificado ='));
   });
 
-  test('pestaña vacía con mensaje y salida a «El cliente»', () {
+  test('pestaña vacía con mensaje y salida a «Cliente y pagos»', () {
     final s = File('lib/ui/ficha.dart').readAsStringSync();
     expect(s, contains("Text(\n                                                          'Nada por aquí todavía.'"));
-    expect(s, contains("'Ir a «El cliente»'"));
+    expect(s, contains("'Ir a «Cliente y pagos»'"));
     expect(s, contains('_alCambiarPestanaFicha(\n                                                                  0)'));
   });
 }

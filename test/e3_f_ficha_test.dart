@@ -288,9 +288,13 @@ void main() {
       await montarFicha(tester, 501, _sembrarClienteVencido);
 
       // Pestañas honestas; los nombres viejos no existen.
-      expect(find.text('El cliente'), findsOneWidget);
-      expect(find.text('Progreso'), findsOneWidget);
+      expect(find.text('Cliente y pagos'), findsOneWidget);
+      expect(find.text('Medidas y fotos'), findsOneWidget);
       expect(find.text('App y gestión'), findsOneWidget);
+      // 1.51 (B2a-10): los nombres viejos de las pestañas
+      // 0 y 1 ya no existen en la ficha.
+      expect(find.text('El cliente'), findsNothing);
+      expect(find.text('Progreso'), findsNothing);
       expect(find.text('Pagos y Notas'), findsNothing);
       expect(find.text('Progreso y Marcas'), findsNothing);
       expect(find.text('App Clientes'), findsNothing);

@@ -326,11 +326,15 @@ class CacheSeccionesFicha {
 /// 2 «App y gestión» — y lo administrativo (Congelación,
 /// Acciones, Panel del dueño) vive en la 2, junto al Acceso
 /// App; la pestaña 0 abre con el bloque de información.
+/// 1.51 (B2a-10, palabra de Jc 2026-12-15): la 0 pasa a
+/// «Cliente y pagos» y la 1 a «Medidas y fotos» (la 2 se
+/// queda «App y gestión»); solo cambian los nombres — el
+/// reparto de secciones es el de ca7d2707.
 /// Las tarjetas con clase propia se reconocen por tipo;
 /// las genéricas, por su rótulo (la composición de
 /// _seccionesCrudas es fija y los rótulos son estables).
 /// La foto personal va como sección suelta tras el bloque
-/// de información y viaja con él a «El cliente»; la
+/// de información y viaja con él a «Cliente y pagos»; la
 /// galería de Fotos de Progreso (G-23) es sección propia
 /// tras las medidas y va a Progreso (Oleada 2, Fase 1 —
 /// desviación 2 de Argón).
@@ -1248,7 +1252,8 @@ class _FichaScreenState extends State<FichaScreen> {
   List<Map<String, dynamic>>? _pagosCompletosCache;
   // E3-F (F-A §1.4): el campo _ultimaMedida (1.25 T57) se
   // retira con su tarjeta — la última medida vive en la
-  // tarjeta de Medidas, que abre la pestaña «Progreso».
+  // tarjeta de Medidas, que abre la pestaña «Medidas y
+  // fotos» (1.51, B2a-10).
 
   // 1.49 (A6a-09): metodoTop SALE del registro — se
   // calculaba en cada carga y ningún código lo leía desde
@@ -5150,7 +5155,7 @@ class _FichaScreenState extends State<FichaScreen> {
                                                               _alCambiarPestanaFicha(
                                                                   0),
                                                           child: const Text(
-                                                              'Ir a «El cliente»'),
+                                                              'Ir a «Cliente y pagos»'),
                                                         ),
                                                       ],
                                                     )
@@ -5286,10 +5291,10 @@ class _FichaScreenState extends State<FichaScreen> {
           AppEspacio.lg, AppEspacio.sm, AppEspacio.lg, 0),
       child: Row(
         children: [
-          pestana(0, 'El cliente', 'ficha-tab-pagos',
+          pestana(0, 'Cliente y pagos', 'ficha-tab-pagos',
               aviso: _incidencias.isNotEmpty ||
                   _ultimaTransferenciaPorConciliar != null),
-          pestana(1, 'Progreso', 'ficha-tab-progreso',
+          pestana(1, 'Medidas y fotos', 'ficha-tab-progreso',
               aviso: _estadoFoto == 'error'),
           pestana(2, 'App y gestión', 'ficha-tab-app'),
         ],
@@ -5920,7 +5925,7 @@ class _FichaScreenState extends State<FichaScreen> {
                       // su AVISO sube aquí, como fila ámbar
                       // bajo la cabecera — es riesgo vivo, no
                       // fondo de pestaña. El detalle sigue en
-                      // su tarjeta de «El cliente», tras el
+                      // su tarjeta de «Cliente y pagos», tras el
                       // Historial; la fila desplaza hasta él.
                       if (_incidencias.isNotEmpty)
                         Padding(
