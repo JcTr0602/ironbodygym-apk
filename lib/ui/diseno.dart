@@ -1574,6 +1574,54 @@ AnimationStyle estiloAparicionMenuDe(BuildContext context) =>
 double escalaTextoEfectiva(double escalaApp, double escalaSistema) =>
     (escalaApp * escalaSistema).clamp(0.85, 1.45).toDouble();
 
+/// 1.51 (B6c-02): suelo de escala POR ROL OPERATIVO, sin
+/// tocar el suelo global de arriba (0,85, Yunque 2.34: la
+/// letra pequeña que el usuario elige se queda). La regla
+/// de la casa (cabecera de AppTexto) dice «ningún texto
+/// operativo importante por debajo de 12 px; 11 px solo
+/// para microtexto no operativo» — pero la escala lineal
+/// dejaba el rol etiqueta (12) en 10,2 px a factor 0,85.
+/// Este escalador aplica el factor de siempre y, SOLO en
+/// los tamaños de rol operativo (base ≥ 12, la escalera
+/// contractual de AppTexto), impide rendir por debajo de
+/// 12 px efectivos; el microtexto (base < 12: minuscula
+/// 11) conserva intacta la escala elegida. A factor ≥ 1
+/// no cambia nada. Es el escalador que la raíz (main.dart)
+/// instala sobre escalaTextoEfectiva.
+class EscalaTextoOperativa extends TextScaler {
+  /// El factor conjunto app × sistema ya acotado por
+  /// escalaTextoEfectiva (0,85–1,45).
+  final double factor;
+
+  const EscalaTextoOperativa(this.factor);
+
+  /// El suelo del rol operativo, en px efectivos: el de
+  /// la regla de AppTexto citada arriba.
+  static const double sueloOperativo = 12;
+
+  @override
+  double scale(double fontSize) {
+    final v = fontSize * factor;
+    if (fontSize >= sueloOperativo && v < sueloOperativo) {
+      return sueloOperativo;
+    }
+    return v;
+  }
+
+  @Deprecated(
+      'Use of textScaleFactor was deprecated in preparation for the '
+      'upcoming nonlinear text scaling support.')
+  @override
+  double get textScaleFactor => factor;
+
+  @override
+  bool operator ==(Object other) =>
+      other is EscalaTextoOperativa && other.factor == factor;
+
+  @override
+  int get hashCode => factor.hashCode;
+}
+
 /// Yunque 3 (K3-4): lo que el deslizador «Tamaño de letra»
 /// de Ajustes ANUNCIA debe ser la escala EFECTIVA, no la de
 /// la app a secas: con el sistema a 1,30, los pasos de app

@@ -932,7 +932,13 @@ class _IronBodyAppState extends State<IronBodyApp>
               final sistema = mq.textScaler.scale(1.0);
               final app = MediaQuery(
                 data: mq.copyWith(
-                  textScaler: TextScaler.linear(
+                  // 1.51 (B6c-02): el factor conjunto de
+                  // siempre, servido por el escalador con
+                  // suelo por rol operativo (el texto
+                  // operativo nunca rinde bajo 12 px; el
+                  // microtexto conserva la escala elegida
+                  // y el suelo global 0,85 no se toca).
+                  textScaler: EscalaTextoOperativa(
                       escalaTextoEfectiva(escala, sistema)),
                   // 1.35 (UI-20): el ajuste de la app se
                   // suma al del sistema; las primitivas
