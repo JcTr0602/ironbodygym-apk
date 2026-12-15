@@ -1,3 +1,4 @@
+import 'dart:io';
 // JORNADA 1 · S15 — Bandeja de WhatsApp de Hoy.
 //
 // Superficie TEST (el salto real a WhatsApp es del banco):
@@ -69,6 +70,24 @@ void main() {
   setUpAll(() async {
     await jornadaSetUpAll();
     await jornadaCargarRoboto();
+    // 1.50 (corr-cierre): la familia viva de los estilos
+    // AppTexto es Manrope desde B5a-11; sin cargarla, el
+    // texto cae a la fuente de reserva del host (glifos
+    // anchos) y las filas desbordan en falso — el mismo
+    // arreglo que P150-C aplicó a diseno_134_capturas y
+    // este cierre a lote135_sl7 (G06-8c).
+    final loaderManrope = FontLoader('Manrope');
+    for (final f in [
+      'Manrope-Regular.ttf',
+      'Manrope-Medium.ttf',
+      'Manrope-SemiBold.ttf',
+      'Manrope-Bold.ttf',
+      'Manrope-ExtraBold.ttf',
+    ]) {
+      final bytes = await File('assets/fonts/$f').readAsBytes();
+      loaderManrope.addFont(Future.value(ByteData.view(bytes.buffer)));
+    }
+    await loaderManrope.load();
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(
             const MethodChannel('plugins.flutter.io/url_launcher'),

@@ -136,6 +136,24 @@ Future<void> _cargarRobotoReal() async {
           .addFont(Future.value(ByteData.view(bytes.buffer)));
     }
     await loaderBarlow.load();
+    // 1.50 (corr-cierre): la familia viva de los estilos
+    // AppTexto es Manrope desde B5a-11; sin cargarla, el
+    // texto cae a la fuente de reserva del host (glifos
+    // anchos) y las filas desbordan en falso — el mismo
+    // arreglo que P150-C aplicó a diseno_134_capturas y
+    // este cierre a lote135_sl7 (G06-8c).
+    final loaderManrope = FontLoader('Manrope');
+    for (final f in [
+      'Manrope-Regular.ttf',
+      'Manrope-Medium.ttf',
+      'Manrope-SemiBold.ttf',
+      'Manrope-Bold.ttf',
+      'Manrope-ExtraBold.ttf',
+    ]) {
+      final bytes = await File('assets/fonts/$f').readAsBytes();
+      loaderManrope.addFont(Future.value(ByteData.view(bytes.buffer)));
+    }
+    await loaderManrope.load();
   // La fuente de iconos Material tampoco viaja al host de
   // test: sin cargarla, los iconos se pintan como huecos y
   // la captura no sirve para juzgar el diseño.
