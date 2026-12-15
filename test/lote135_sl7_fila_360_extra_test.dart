@@ -4,8 +4,10 @@
 library;
 
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ironbody_gym/localdb.dart';
 import 'package:ironbody_gym/tiempo.dart';
@@ -36,6 +38,23 @@ void main() {
   setUpAll(() async {
     await jornadaSetUpAll();
     await jornadaCargarRoboto();
+    // 1.50 (corr-cierre): la familia viva de los estilos
+    // AppTexto es Manrope desde B5a-11; sin cargarla, el
+    // texto de las filas cae a la fuente de reserva del host
+    // (glifos anchos) y desborda en falso — el mismo arreglo
+    // que P150-C aplicó a diseno_134_capturas_test.
+    final manrope = FontLoader('Manrope');
+    for (final f in [
+      'Manrope-Regular.ttf',
+      'Manrope-Medium.ttf',
+      'Manrope-SemiBold.ttf',
+      'Manrope-Bold.ttf',
+      'Manrope-ExtraBold.ttf',
+    ]) {
+      final bytes = await File('assets/fonts/$f').readAsBytes();
+      manrope.addFont(Future.value(ByteData.view(bytes.buffer)));
+    }
+    await manrope.load();
   });
 
   testWidgets('G06-8b · fila en cola a 360 dp sin overflow',
