@@ -142,6 +142,25 @@ bool originalInmediataPermitida({
       opsPendientesNoFoto == 0;
 }
 
+/// SYNC-OPT-09 (1.51): ¿esta variante es PESADA? La pesadez
+/// se deriva de la BANDERA o del TAMAÑO, nunca del nombre
+/// de la variante: el respaldo crudo nace como 'display'
+/// (la única que vincula) pero pesa como una 'original'
+/// grande — con la marca [esRespaldoCrudo] puesta al nacer,
+/// o con un tamaño sobre el umbral de la vía inmediata
+/// ([kTamanoMaxOriginalInmediato]) para las filas viejas
+/// sin marca cuyo tamaño se recalcula al leer. La marca
+/// cambia ritmo y prioridad (puerta QoS de pesada, chunk y
+/// sonda de cobro), NUNCA hace la foto descartable ni la
+/// desvincula.
+bool fotoEsPesada({
+  required int esRespaldoCrudo,
+  required int? tamanoBytes,
+}) {
+  return esRespaldoCrudo == 1 ||
+      (tamanoBytes != null && tamanoBytes > kTamanoMaxOriginalInmediato);
+}
+
 /// F1E-20: antigüedad de escape de la puerta QoS para las
 /// 'original' legadas diferidas: 7 días.
 const kAntiguedadEscapeOriginalDias = 7;

@@ -53,8 +53,8 @@ bool esTemporalFoto(String ruta) {
 /// comprimir, el catch de encolarFoto lo tragaba con un debugPrint
 /// y solo sobrevivía la copia JPG de la original (variantes=1 el
 /// 100 % de las veces, sin un solo WebP en Storage jamás).
-Future<Map<String, String>> _generarVariantes(
-    String rutaOriginal, String base) async {
+Future<({Map<String, String> variantes, Set<String> crudas})>
+    _generarVariantes(String rutaOriginal, String base) async {
   // Caza Fotos L1 (Argón): si la compresión lanza a mitad, las
   // variantes ya renombradas y los temporales de esta base quedan
   // huérfanos en disco (ninguna fila los referencia y el barrido
@@ -122,9 +122,12 @@ Future<XFile?> _comprimirVariante({
   }
 }
 
-Future<Map<String, String>> _generarVariantesInterno(
-    String rutaOriginal, String base) async {
+Future<({Map<String, String> variantes, Set<String> crudas})>
+    _generarVariantesInterno(String rutaOriginal, String base) async {
   final variantes = <String, String>{};
+  // SYNC-OPT-09: tipos cuya variante es la COPIA CRUDA de
+  // la fuente (ambos compresores fallaron): nacen marcadas.
+  final crudas = <String>{};
 
   // FOTO-IMPL-1 (adjudicación del frente Fotos, §1(a) y §1(e)): UNA
   // sola variante — la display. La thumb no la pedía ningún lector
@@ -171,10 +174,11 @@ Future<Map<String, String>> _generarVariantesInterno(
       await File(rutaOriginal).copy(copiaTmp);
       await File(copiaTmp).rename(copiaFinal);
       variantes['display'] = copiaFinal;
+      crudas.add('display');
     }
   }
 
-  return variantes;
+  return (variantes: variantes, crudas: crudas);
 }
 
 /// Argón (sync adaptativa, paso 3): la subida TUS se pausó por un
@@ -324,9 +328,14 @@ class FotosColaService {
     final base = '${fotosDir.path}/${const Uuid().v4()}';
 
     Map<String, String> variantes;
+    // SYNC-OPT-09: variantes que son copia cruda de la
+    // fuente (para persistir es_respaldo_crudo al insertar).
+    var crudas = <String>{};
     try {
       // Corrección Gemini ronda 2: llamada directa, sin compute().
-      variantes = await _generarVariantes(rutaOriginal, base);
+      final generadas = await _generarVariantes(rutaOriginal, base);
+      variantes = generadas.variantes;
+      crudas = generadas.crudas;
     } catch (e, st) {
       // v1.2.9+40 (Gemini): NO tragar la causa raíz, loguearla.
       debugPrint('ERROR _generarVariantes falló: $e\n$st');
@@ -361,6 +370,8 @@ class FotosColaService {
       if (rutaRespaldo == null) {
         final copia = await File(rutaOriginal).copy('$base-display.jpg');
         rutaRespaldo = copia.path;
+        // SYNC-OPT-09: este respaldo SÍ es la copia cruda.
+        crudas = {'display'};
       }
       variantes = {'display': rutaRespaldo};
     }
@@ -543,6 +554,10 @@ class FotosColaService {
           'suplemento_id': suplementoId,
           'ruta_local': entry.value,
           'tamano_bytes': tamano,
+          // SYNC-OPT-09: la copia cruda de respaldo nace
+          // marcada con su tamaño real (medido arriba):
+          // subirá como pesada, nunca como display ligera.
+          'es_respaldo_crudo': crudas.contains(entry.key) ? 1 : 0,
           // 1.29 (Oleada 6, D-A3 · migración v68): sello de
           // autor — el telegram_id de la sesión que encola,
           // el mismo que queueOp pone en las ops. Sin sesión
@@ -1068,8 +1083,39 @@ class FotosColaService {
       // inmediata, su guarda «sin ops» se re-evalúa AL
       // RECLAMAR (más abajo, tras la sonda de red), no con
       // la foto del inicio de la iteración.
+      // SYNC-OPT-09 (1.51): pesadez de ESTA fila, derivada
+      // de la bandera/tamaño (fotoEsPesada), no del nombre:
+      // el respaldo crudo es 'display' pero entra por la
+      // MISMA puerta QoS de pesada que la 'original'. Para
+      // filas viejas sin marca ni tamaño (tamano_bytes
+      // NULL), el tamaño se recalcula AHORA (al leer/antes
+      // de subir) y se PERSISTE: la columna manda desde
+      // este ciclo. La marca nunca hace la foto descartable
+      // ni la desvincula: solo cambia ritmo y prioridad.
+      var tamanoFila = (f['tamano_bytes'] as num?)?.toInt();
+      if (tamanoFila == null) {
+        final rutaFila = f['ruta_local'] as String?;
+        if (rutaFila != null && rutaFila.isNotEmpty) {
+          try {
+            tamanoFila = await File(rutaFila).length();
+            await db.update(
+              'fotos_cola',
+              {'tamano_bytes': tamanoFila},
+              where: 'id = ?',
+              whereArgs: [f['id']],
+            );
+            f['tamano_bytes'] = tamanoFila;
+          } catch (_) {
+            tamanoFila = null; // ilegible: sin marca ni tamaño, no es pesada
+          }
+        }
+      }
+      final pesadaFila = fotoEsPesada(
+        esRespaldoCrudo: (f['es_respaldo_crudo'] as num?)?.toInt() ?? 0,
+        tamanoBytes: tamanoFila,
+      );
       var viaInmediata = false;
-      if (f['tipo'] == 'original' &&
+      if ((f['tipo'] == 'original' || pesadaFila) &&
           !puedeOriginal &&
           (f['forzar_qos'] as int? ?? 0) != 1) {
         // Fase 1 (FOTOS-02): la vía inmediata mide el trabajo
@@ -1107,7 +1153,7 @@ class FotosColaService {
               tamano > 0) {
             final offsetTus = int.tryParse(
                     await LocalDb.instance.getMeta(
-                            'tus_offset_${opUuidFila}_original') ??
+                            'tus_offset_${opUuidFila}_${f['tipo']}') ??
                         '') ??
                 0;
             if (offsetTus > 0) {
@@ -2088,7 +2134,17 @@ class FotosColaService {
             await LocalDb.instance.debePausarFotoPorBloqueantes(
                 eximidas: eximidasEscape),
       );
-      if (tipo == 'display' && res.estado != EstadoSubida.pausadaPorQos) {
+      // SYNC-OPT-09: una display PESADA (respaldo crudo) no
+      // alimenta la medición de velocidad de 'display': su
+      // chunk es el de la clase pesada y su ritmo no debe
+      // abrir la puerta QoS como si fuera una display ligera.
+      final pesadaSubida = fotoEsPesada(
+        esRespaldoCrudo: (f['es_respaldo_crudo'] as num?)?.toInt() ?? 0,
+        tamanoBytes: (f['tamano_bytes'] as num?)?.toInt() ?? bytes.length,
+      );
+      if (tipo == 'display' &&
+          !pesadaSubida &&
+          res.estado != EstadoSubida.pausadaPorQos) {
         // Una pausa no es una muestra de velocidad (ni rápida ni
         // lenta): no toca la medición.
         await _guardarDisplayRapido(res.estado == EstadoSubida.subida &&
@@ -3064,7 +3120,11 @@ class FotosColaService {
         "AND intentos < 5 "
         "AND (proximo_intento_en IS NULL OR "
             "COALESCE(CAST(strftime('%s', proximo_intento_en) AS INTEGER), 0) <= ?)"
-        "${puedeOriginal ? '' : " AND (tipo != 'original' OR forzar_qos = 1)"}",
+        // SYNC-OPT-09: con la puerta cerrada tampoco cuentan
+        // las 'display' PESADAS (bandera de respaldo crudo o
+        // tamaño sobre el umbral): se evalúan en Dart abajo,
+        // con la misma decisión que toma procesarCola.
+        "${puedeOriginal ? '' : " AND ((tipo != 'original' AND NOT (tipo = 'display' AND (COALESCE(es_respaldo_crudo, 0) = 1 OR COALESCE(tamano_bytes, 0) > $kTamanoMaxOriginalInmediato))) OR forzar_qos = 1)"}",
         [ahoraEpoch]);
     var n = r.first['n'] as int? ?? 0;
     if (!puedeOriginal) {
@@ -3085,10 +3145,16 @@ class FotosColaService {
       // con File.length() (SOLO en ese caso: con columna,
       // la columna manda y no se paga I/O de disco).
       final cand = await db.rawQuery(
-          "SELECT op_uuid, tamano_bytes, storage_path, ruta_local, "
+          "SELECT op_uuid, tipo, tamano_bytes, storage_path, ruta_local, "
           "creado_en FROM fotos_cola "
           "WHERE estado = 'pendiente' AND intentos < 5 "
-          "AND tipo = 'original' AND COALESCE(forzar_qos, 0) != 1 "
+          // SYNC-OPT-09: candidatas = 'original' de siempre +
+          // 'display' pesadas (bandera o tamaño sobre el
+          // umbral), las que la SQL principal excluyó.
+          "AND (tipo = 'original' OR (tipo = 'display' AND "
+          "(COALESCE(es_respaldo_crudo, 0) = 1 OR "
+          "COALESCE(tamano_bytes, 0) > $kTamanoMaxOriginalInmediato))) "
+          "AND COALESCE(forzar_qos, 0) != 1 "
           "AND (proximo_intento_en IS NULL OR "
           "COALESCE(CAST(strftime('%s', proximo_intento_en) AS INTEGER), 0) <= ?)",
           [ahoraEpoch]);
@@ -3099,7 +3165,7 @@ class FotosColaService {
         for (final f in cand)
           if ((f['storage_path'] as String?)?.isNotEmpty != true &&
               (f['op_uuid'] as String?)?.isNotEmpty == true)
-            'tus_offset_${f['op_uuid']}_original',
+            'tus_offset_${f['op_uuid']}_${f['tipo']}',
       ]);
       for (final f in cand) {
         final sp = f['storage_path'] as String?;
@@ -3136,7 +3202,8 @@ class FotosColaService {
         final opUuid = f['op_uuid'] as String?;
         if (opUuid != null && opUuid.isNotEmpty && tamano > 0) {
           final offset =
-              int.tryParse(offsetsTus['tus_offset_${opUuid}_original'] ?? '') ??
+              int.tryParse(
+                      offsetsTus['tus_offset_${opUuid}_${f['tipo']}'] ?? '') ??
                   0;
           if (offset > 0) {
             restantes = tamano - offset;

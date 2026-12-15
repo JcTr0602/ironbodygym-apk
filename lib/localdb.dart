@@ -290,7 +290,7 @@ class LocalDb {
   /// repartida (v26 creó tres; el de metodo llegó por
   /// _crearTablasBloque3 en v43/v70) y ningún paso la aseguraba
   /// entera a una BD que hubiera perdido un índice.
-  static const int versionActual = 79;
+  static const int versionActual = 80;
 
   /// v37: marcas de información pública pendiente de republicar,
   /// UNA FILA POR CLAVE (compartido entre onCreate y la migración
@@ -1958,6 +1958,17 @@ class LocalDb {
                 'ON incidencias_tipos_mirror(sync_seq)');
           }
         }
+        if (oldV < 80) {
+          // 1.51 (SYNC-OPT-09): es_respaldo_crudo en
+          // fotos_cola — la marca con la que nace la copia
+          // cruda de respaldo para subir como pesada. MISMA
+          // definición que el DDL de onCreate
+          // (_sqlCrearFotosCola): paridad de esquema. Las
+          // filas viejas quedan en 0 (sin marca): su pesadez
+          // se deriva del tamaño recalculado al leer.
+          await _addColumnIfMissing(db, 'fotos_cola',
+              'es_respaldo_crudo', 'INTEGER NOT NULL DEFAULT 0');
+        }
       },
     );
     // v1.2.5+28: repara el índice FTS si la migración lo omitió y el
@@ -3281,6 +3292,10 @@ class LocalDb {
         'ruta_local TEXT NOT NULL, '
         'storage_path TEXT, '
         'tamano_bytes INTEGER, '
+        // SYNC-OPT-09 (1.51, migración v80): marca del
+        // respaldo crudo (la copia sin comprimir que nace
+        // cuando WebP y JPEG fallan): sube como pesada.
+        'es_respaldo_crudo INTEGER NOT NULL DEFAULT 0, '
         "estado TEXT NOT NULL DEFAULT 'pendiente' CHECK(estado IN ('pendiente', 'subiendo', 'completada', 'error')), "
         'intentos INTEGER NOT NULL DEFAULT 0, '
         'ultimo_error TEXT, '
@@ -3553,6 +3568,12 @@ class LocalDb {
     // sale del MISMO _addColumnIfMissing para que
     // onCreate y onUpgrade produzcan el mismo esquema).
     await _addColumnIfMissing(db, 'fotos_cola', 'telegram_id', 'INTEGER');
+    // 1.51 (v80, SYNC-OPT-09): marca de respaldo crudo —
+    // paridad con la migración v80 (el DDL compartido ya la
+    // trae; esta llamada cubre el camino de crear la tabla
+    // por la vía legada sin pasar por el DDL).
+    await _addColumnIfMissing(db, 'fotos_cola', 'es_respaldo_crudo',
+        'INTEGER NOT NULL DEFAULT 0');
     // v17 (2026-10-13): bitácora local para diagnóstico forense.
     await db.execute('CREATE TABLE IF NOT EXISTS app_log ('
         'id INTEGER PRIMARY KEY AUTOINCREMENT, '
