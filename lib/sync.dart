@@ -2413,6 +2413,65 @@ class SyncEngine {
   /// servidor.
   bool _servidorSinTablasSeq = false;
 
+  /// 1.51 (SYNC-OPT-11): el mapa `tablas_seq` DE ESTA corrida
+  /// (operación externa en curso). [_mapaLeidoEnCorrida]
+  /// distingue «nadie lo leyó aún» de «leído y resultó nulo»:
+  /// sin esa distinción, un mapa nulo se re-leería en cada
+  /// decisión de la misma operación. Se resetea al inicio de
+  /// cada operación externa (_doPull, sincronizarScope,
+  /// _doPullConfirmacion) y lo puebla quien primero lo lea
+  /// (_download vía [_mapaDeLaCorrida], la lectura fusionada
+  /// de la confirmación, o la propia compuerta).
+  ({Map<String, int> mapa, int? adminSeqMax})? _mapaTablasSeqCorrida;
+  bool _mapaLeidoEnCorrida = false;
+
+  void _resetMapaCorrida() {
+    _mapaTablasSeqCorrida = null;
+    _mapaLeidoEnCorrida = false;
+  }
+
+  /// 1.51 (SYNC-OPT-11): el mapa de la corrida — si nadie lo
+  /// leyó en esta operación, se lee UNA vez (1 GET contra los
+  /// 4 que ahorra la compuerta). SessionExpired propaga (la
+  /// lee [_leerMapaTablasSeq], A1-18·a): no se disfraza de
+  /// «sin mapa».
+  Future<({Map<String, int> mapa, int? adminSeqMax})?>
+      _mapaDeLaCorrida() async {
+    if (_mapaLeidoEnCorrida) return _mapaTablasSeqCorrida;
+    final lectura = await _leerMapaTablasSeq();
+    _mapaTablasSeqCorrida = lectura;
+    _mapaLeidoEnCorrida = true;
+    return lectura;
+  }
+
+  /// 1.51 (SYNC-OPT-11): la decisión ÚNICA de bajar las
+  /// incidencias, extraída de la compuerta de la confirmación
+  /// ligera. Semántica OR: si ALGUNA de las 4 claves se movió
+  /// (su seq del mapa supera el watermark local), bajan las 4
+  /// en el orden FK de siempre. La granularidad por sub-tabla
+  /// queda RECHAZADA: sin prueba de que una sub-bajada nunca
+  /// deje huérfanos locales, sería una optimización nueva
+  /// disfrazada de extensión. Guardas: mapa null o clave
+  /// AUSENTE → bajan las 4 (el comportamiento sin compuerta
+  /// de hoy es el respaldo: ante la duda, bajar).
+  Future<bool> _debenBajarIncidencias(Map<String, int>? mapa) async {
+    if (mapa == null) return true;
+    const pares = [
+      ('sync_incidencias_tipos', 'incidencias_tipos'),
+      ('sync_incidencias', 'incidencias'),
+      ('sync_incidencias_comentarios', 'incidencias_comentarios'),
+      ('sync_incidencias_fotos', 'incidencias_fotos'),
+    ];
+    for (final (claveSup, tablaLocal) in pares) {
+      final enMapa = mapa[claveSup];
+      if (enMapa == null) return true;
+      if (enMapa > await _db.getWatermarkTabla(tablaLocal)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
   /// 1.32 (O2F2S, Pieza 4): la bajada de esta corrida abortó
   /// en la guarda de JWT (sesión presente pero no vigente, o
   /// ausente). Es un estado DISTINGUIBLE del «no había
@@ -4963,6 +5022,9 @@ class SyncEngine {
   /// ni siquiera corrió porque ya había uno en curso.
   Future<ResultadoScopeDetallado> sincronizarScopeDetallado(
       String scope) async {
+    // 1.51 (SYNC-OPT-11): operación externa — el mapa de la
+    // corrida nace limpio.
+    _resetMapaCorrida();
     // H-08: el alcance también se intersecta con el rol.
     final tablas = SyncScope.resolver(scope, esAdmin: _esAdminSeguro);
     if (tablas.isEmpty) {
@@ -5024,10 +5086,26 @@ class SyncEngine {
           // corren con el MISMO corte que la bajada (antes solo
           // _download lo recibía y las cuatro sub-bajadas
           // paginaban sin presupuesto).
-          n += await _pullTiposIncidencia(corte: corteScope);
-          n += await _pullIncidencias(corte: corteScope);
-          n += await _pullIncidenciasComentarios(corte: corteScope);
-          n += await _pullIncidenciasFotos(corte: corteScope);
+          // 1.51 (SYNC-OPT-11): compuerta del mapa, como en el
+          // pull completo — orden corte→mapa (con el corte
+          // agotado ni el GET del mapa se paga) y el mapa es el
+          // de la corrida (si nadie lo leyó en esta operación,
+          // se lee una vez). SessionExpired al leerlo propaga
+          // a la rama de sesión del alcance, sin sub-bajadas
+          // y sin avance de watermarks.
+          if (!corteScope.agotado) {
+            final lecturaCorrida = await _mapaDeLaCorrida();
+            if (await _debenBajarIncidencias(lecturaCorrida?.mapa)) {
+              n += await _pullTiposIncidencia(corte: corteScope);
+              n += await _pullIncidencias(corte: corteScope);
+              n += await _pullIncidenciasComentarios(
+                  corte: corteScope);
+              n += await _pullIncidenciasFotos(corte: corteScope);
+            } else {
+              AppLog.info('sync', 'incidencias_scope_saltadas_mapa',
+                  d: 'alcance=$scope: el mapa no trae novedad');
+            }
+          }
           // Argón 1.21 (pregunta 1): NO se llama a
           // _pullIncidenciasHistorial(): la tabla
           // sync_incidencias_historial no existe en Supabase y
@@ -7014,6 +7092,9 @@ class SyncEngine {
   /// viaje pasa — entonces la cazan los barridos diferidos
   /// con rearmes (A4) o el pull de siempre.
   Future<int> _doPullConfirmacion({CorteManifiesto? corte}) async {
+    // 1.51 (SYNC-OPT-11): operación externa — el mapa de la
+    // corrida nace limpio y la lectura fusionada lo puebla.
+    _resetMapaCorrida();
     if (!await _jwtVigente()) {
       // Mismo juicio que _download: transporte ≠ sesión
       // muerta (F-5); sesión muerta = marca y cero.
@@ -7030,6 +7111,10 @@ class SyncEngine {
     // mapa en un viaje). El mapa de la compuerta sale de ESTA
     // fila; ya no hay segundo GET a sync_estado.
     final lectura = await _leerEstadoYMapaConfirmacion();
+    // 1.51 (SYNC-OPT-11): la lectura fusionada puebla el mapa
+    // de la corrida (leído, aunque resulte nulo).
+    _mapaTablasSeqCorrida = lectura.mapa;
+    _mapaLeidoEnCorrida = true;
     final fila = lectura.fila;
     if (fila != null) {
       await aplicarEstadoServidor(fila);
@@ -7084,12 +7169,12 @@ class SyncEngine {
       return _doPull(silencioso: true, corte: corte);
     }
     var bajados = 0;
-    if (await marcada('sync_incidencias_tipos', 'incidencias_tipos') ||
-        await marcada('sync_incidencias', 'incidencias') ||
-        await marcada(
-            'sync_incidencias_comentarios', 'incidencias_comentarios') ||
-        await marcada('sync_incidencias_fotos', 'incidencias_fotos')) {
-      if (corte != null && corte.agotado) return 0;
+    // 1.51 (SYNC-OPT-11): la decisión es la del helper único
+    // (semántica OR; clave ausente en mapa presente → bajan,
+    // el respaldo seguro). Orden del pliego: el corte agotado
+    // se juzga PRIMERO — si ya salta, ni la decisión se paga.
+    if (corte != null && corte.agotado) return 0;
+    if (await _debenBajarIncidencias(mapa)) {
       bajados += await _pullTiposIncidencia(corte: corte);
       bajados += await _pullIncidencias(corte: corte);
       bajados += await _pullIncidenciasComentarios(corte: corte);
@@ -7156,6 +7241,10 @@ class SyncEngine {
 
   Future<int> _doPull(
       {bool silencioso = false, CorteManifiesto? corte}) async {
+    // 1.51 (SYNC-OPT-11): operación externa — el mapa de la
+    // corrida nace limpio; _download lo puebla y la compuerta
+    // de incidencias lo reutiliza.
+    _resetMapaCorrida();
     // v1.2.9+47 (AppLog): instrumentación del pull.
     AppLog.info('sync', 'pull_ini');
     // H-08 (1.23): preparación del espejo por rol ANTES de bajar.
@@ -7264,11 +7353,29 @@ class SyncEngine {
       }
       try {
         if (incidenciasOk) {
+        // 1.51 (SYNC-OPT-11): compuerta del mapa — el orden es
+        // corte→mapa (el corte agotado ya saltó arriba, sin
+        // leer el mapa) y el mapa es el de la corrida (lo
+        // pobló _download: sin segundo GET). Sin novedades no
+        // bajan; mapa null o clave ausente → bajan las 4 (el
+        // comportamiento de hoy es el respaldo). SessionExpired
+        // al leer el mapa propaga por el `on SessionExpired`
+        // de abajo, sin avance de watermarks.
+        final lecturaCorrida = await _mapaDeLaCorrida();
+        final bajanIncidencias =
+            await _debenBajarIncidencias(lecturaCorrida?.mapa);
+        if (!bajanIncidencias) {
+          AppLog.info('sync', 'incidencias_saltadas_mapa',
+              d: 'el mapa de la corrida no trae novedad en '
+                  'ninguna de las 4 claves');
+        }
+        if (bajanIncidencias) {
         await _pullTiposIncidencia(corte: corte);
         await _pullIncidencias(corte: corte);
         // Argón A2: pull de tablas hijas de incidencias.
         await _pullIncidenciasComentarios(corte: corte);
         await _pullIncidenciasFotos(corte: corte);
+        }
         // Argón 1.21 (pregunta 1): sin _pullIncidenciasHistorial
         // (tabla inexistente en Supabase, 404 perpetuo).
         await _db.setMeta('last_pull_incidencias_ok',
@@ -8859,6 +8966,13 @@ class SyncEngine {
   @visibleForTesting
   Future<int> doPullConfirmacionParaTest({CorteManifiesto? corte}) =>
       _doPullConfirmacion(corte: corte);
+
+  /// Costura de test (1.51, SYNC-OPT-11): ejerce el pull
+  /// completo contando GET por endpoint en el transporte.
+  @visibleForTesting
+  Future<int> doPullParaTest(
+          {bool silencioso = true, CorteManifiesto? corte}) =>
+      _doPull(silencioso: silencioso, corte: corte);
 
   /// Costura de test (1.51, SYNC-OPT-03): olvida la memoria
   /// «servidor sin tablas_seq» entre casos.
@@ -11895,7 +12009,10 @@ class SyncEngine {
     Map<String, int>? mapaTablasSeq;
     var desconfiarG2 = false;
     if (serverSeq != null) {
-      final lecturaMapa = await _leerMapaTablasSeq();
+      // 1.51 (SYNC-OPT-11): el mapa sale de la corrida (si la
+      // compuerta o la confirmación ya lo leyeron en esta
+      // operación, no se paga un segundo GET).
+      final lecturaMapa = await _mapaDeLaCorrida();
       if (lecturaMapa != null) {
         mapaTablasSeq = lecturaMapa.mapa;
         desconfiarG2 = desconfiarDelMapaTablas(
