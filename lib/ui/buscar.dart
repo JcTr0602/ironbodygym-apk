@@ -3392,6 +3392,16 @@ class FilaCliente extends StatelessWidget {
   /// notas), para enseñar qué trajo a la fila.
   final String? extractoNota;
 
+  /// 1.51 (Pieza B de campo): el [trailing] explícito baja a
+  /// una SEGUNDA línea bajo el nombre, subordinado, en vez de
+  /// competir con él en la misma fila. Lo pide la Papelera:
+  /// a 360 dp, checkbox + avatar + «Recuperar»/«Renovar» en
+  /// la misma fila dejaban al nombre ~8 dp («Al…») y el badge
+  /// de estado salía como una píldora vacía. Sin este flag
+  /// (defecto), la fila es la de siempre en todas las demás
+  /// superficies.
+  final bool accionesAbajo;
+
   const FilaCliente(
       {super.key,
       required this.cliente,
@@ -3416,6 +3426,7 @@ class FilaCliente extends StatelessWidget {
       this.motivoNoCobro,
       this.consultaResaltar,
       this.extractoNota,
+      this.accionesAbajo = false,
       this.reservarBarra = false});
 
   @override
@@ -3443,6 +3454,7 @@ class FilaCliente extends StatelessWidget {
       motivoNoCobro: motivoNoCobro,
       consultaResaltar: consultaResaltar,
       extractoNota: extractoNota,
+      accionesAbajo: accionesAbajo,
       reservarBarra: reservarBarra);
 }
 
@@ -3474,6 +3486,9 @@ class _FilaCliente extends StatefulWidget {
   final String? consultaResaltar;
   final String? extractoNota;
 
+  /// 1.51 (Pieza B): ver [FilaCliente.accionesAbajo].
+  final bool accionesAbajo;
+
   /// P-GES-25 (1.48): por qué esta fila NO se puede cobrar
   /// (de `motivoNoCobrableFila`), en palabras bajo el chip
   /// de estado. Null = se puede cobrar (la fila lleva su
@@ -3503,6 +3518,7 @@ class _FilaCliente extends StatefulWidget {
       this.motivoNoCobro,
       this.consultaResaltar,
       this.extractoNota,
+      this.accionesAbajo = false,
       this.reservarBarra = false});
 
   @override
@@ -3902,6 +3918,11 @@ class _FilaClienteState extends State<_FilaCliente> {
               ],
             ),
           );
+    // 1.51 (Pieza B): con accionesAbajo y trailing explícito,
+    // el trailing sale de la fila principal y baja a una
+    // segunda línea bajo el nombre (ver FilaCliente).
+    final accionesAbajoActivas =
+        widget.accionesAbajo && widget.trailing != null;
     final filaPrincipal = InkWell(
       onTap: widget.onTap,
       onLongPress: widget.onLongPress,
@@ -3909,8 +3930,12 @@ class _FilaClienteState extends State<_FilaCliente> {
         padding: EdgeInsets.symmetric(
             horizontal: AppEspacio.lg,
             vertical: widget.compacta ? AppEspacio.xs : AppEspacio.sm),
-        child: Row(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
+            Row(
+              children: [
             // v1.1 papelera: el leading (checkbox) convive con la foto,
             // no la reemplaza.
             if (widget.leading != null) ...[
@@ -4102,6 +4127,7 @@ class _FilaClienteState extends State<_FilaCliente> {
             // chat acompaña igual que acompañaba a la
             // pastilla. Sin ninguna pieza, el chevron de
             // siempre.
+            if (!accionesAbajoActivas)
             widget.trailing ??
                 Row(
                   mainAxisSize: MainAxisSize.min,
@@ -4161,6 +4187,25 @@ class _FilaClienteState extends State<_FilaCliente> {
                               AppColores.textoSecundario(context)),
                   ],
                 ),
+              ],
+            ),
+            // 1.51 (Pieza B): la segunda línea de acciones,
+            // alineada con la columna del nombre (tras el
+            // leading y el avatar): el nombre manda en la
+            // primera línea y las acciones quedan
+            // subordinadas, sin botones comiéndose la fila.
+            if (accionesAbajoActivas) ...[
+              const SizedBox(height: AppEspacio.sm),
+              Padding(
+                padding: EdgeInsets.only(
+                    left: (widget.leading != null
+                            ? 48 + AppEspacio.sm
+                            : 0) +
+                        (widget.compacta ? 44 : 56) +
+                        AppEspacio.md),
+                child: widget.trailing!,
+              ),
+            ],
           ],
         ),
       ),

@@ -685,6 +685,35 @@ class _PapeleraScreenState extends State<PapeleraScreen> {
               textAlign: TextAlign.center,
             ),
           ),
+          // 1.51 (Pieza B): pista discreta de descubribilidad
+          // del borrado definitivo — sin selección, «Eliminar»
+          // no existe en pantalla y no había forma de saber
+          // que nace al marcar una casilla (campo de Jc,
+          // 2026-12-15 14:23). Una línea bajo la cabecera,
+          // solo para el dueño y solo sin selección: ningún
+          // botón permanente compite con Recuperar/Renovar.
+          if (esDueno && _seleccionados.isEmpty && _res.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Icon(Icons.check_box_outline_blank_rounded,
+                      size: 14,
+                      color: AppColores.textoSecundario(context)),
+                  const SizedBox(width: 6),
+                  Flexible(
+                    child: Text(
+                      'Para eliminar para siempre, marca la casilla de un cliente: ahí aparece «Eliminar».',
+                      style: AppTexto.minuscula.copyWith(
+                          color:
+                              AppColores.textoSecundario(context)),
+                      textAlign: TextAlign.center,
+                    ),
+                  ),
+                ],
+              ),
+            ),
           // 1.36 H-B3 (136-850): para quien no es dueño se
           // DICE que las acciones son del dueño (antes la
           // pantalla solo las escondía, sin explicación).
@@ -748,47 +777,66 @@ class _PapeleraScreenState extends State<PapeleraScreen> {
               padding: const EdgeInsets.symmetric(
                   horizontal: AppEspacio.lg,
                   vertical: AppEspacio.sm),
-              child: Row(
+              // 1.51 (Pieza B de campo, diagnóstico confirmado
+              // con las capturas de Jc de las 14:16/14:33): la
+              // barra era un Row con la columna de textos SIN
+              // Expanded + Spacer + dos botones — a 360/384 dp
+              // la pista larga desbordaba el Row y
+              // «Seleccionar todo» y «Eliminar» quedaban
+              // FUERA de pantalla a la derecha: el botón
+              // existía pero era inalcanzable. Ahora la barra
+              // es una columna: contador + «Seleccionar todo»
+              // en la primera línea (el contador en Expanded),
+              // la pista en su propia línea a ancho completo y
+              // «Eliminar» en su línea, siempre visible.
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
+                  Row(
                     children: [
-                      Text('${_seleccionados.length} seleccionados',
-                          style: AppTexto.subtitulo),
-                      // F2G-24 (127-04): el modo se anuncia —
-                      // el toque ahora selecciona, no abre ficha.
-                      Text(
-                        'Modo selección: tocar una fila la selecciona. «Limpiar» sale del modo.',
-                        style: AppTexto.minuscula.copyWith(
-                            color:
-                                AppColores.textoSecundario(context)),
+                      Expanded(
+                        child: Text(
+                            '${_seleccionados.length} seleccionados',
+                            style: AppTexto.subtitulo),
                       ),
+                      // 1.36 H-B3 (136-850): «Seleccionar todo»
+                      // lo filtrado, dentro de la banda del modo
+                      // selección (la salida ya existe: «Limpiar»
+                      // en el appBar).
+                      if (esDueno)
+                        TextButton(
+                          onPressed: () => setState(() =>
+                              _seleccionados.addAll(listaFiltrada
+                                  .map((c) => (c['id'] as int?) ?? 0)
+                                  .where((id) => id > 0))),
+                          child: const Text('Seleccionar todo'),
+                        ),
                     ],
                   ),
-                  const Spacer(),
-                  // 1.36 H-B3 (136-850): «Seleccionar todo»
-                  // lo filtrado, dentro de la banda del modo
-                  // selección (la salida ya existe: «Limpiar»
-                  // en el appBar).
-                  if (esDueno)
-                    TextButton(
-                      onPressed: () => setState(() =>
-                          _seleccionados.addAll(listaFiltrada
-                              .map((c) => (c['id'] as int?) ?? 0)
-                              .where((id) => id > 0))),
-                      child: const Text('Seleccionar todo'),
+                  // F2G-24 (127-04): el modo se anuncia —
+                  // el toque ahora selecciona, no abre ficha.
+                  Text(
+                    'Modo selección: tocar una fila la selecciona. «Limpiar» sale del modo.',
+                    style: AppTexto.minuscula.copyWith(
+                        color:
+                            AppColores.textoSecundario(context)),
+                  ),
+                  if (esDueno) ...[
+                    const SizedBox(height: AppEspacio.sm),
+                    Align(
+                      alignment: Alignment.centerRight,
+                      child: ElevatedButton.icon(
+                        icon: const Icon(Icons.delete_forever_rounded,
+                            size: 18),
+                        label: const Text('Eliminar'),
+                        style: ElevatedButton.styleFrom(
+                            backgroundColor:
+                                AppColores.error,
+                            foregroundColor: Colors.white),
+                        onPressed: _eliminarDefinitivo,
+                      ),
                     ),
-                  if (esDueno)
-                    ElevatedButton.icon(
-                      icon: const Icon(Icons.delete_forever_rounded,
-                          size: 18),
-                      label: const Text('Eliminar'),
-                      style: ElevatedButton.styleFrom(
-                          backgroundColor:
-                              AppColores.error,
-                          foregroundColor: Colors.white),
-                      onPressed: _eliminarDefinitivo,
-                    ),
+                  ],
                 ],
               ),
             ),
@@ -874,6 +922,13 @@ class _PapeleraScreenState extends State<PapeleraScreen> {
                             _seleccionados.contains(id);
                         return FilaCliente(
                           cliente: c,
+                          // 1.51 (Pieza B de campo): las
+                          // acciones de la fila bajan a una
+                          // segunda línea bajo el nombre —
+                          // en la misma fila aplastaban el
+                          // nombre a ~8 dp a 360/384 dp y el
+                          // badge salía como píldora vacía.
+                          accionesAbajo: true,
                           onTap: () {
                             // F2G-24 (127-08): «Trabajando…»
                             // deshabilita la fila ENTERA.
