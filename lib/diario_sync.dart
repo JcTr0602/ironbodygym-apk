@@ -757,6 +757,34 @@ class DiarioSync {
     return h.isEmpty ? null : h.first;
   }
 
+  /// 1.51 (HÉROE): epoch (segundos) del cierre COMPLETO más
+  /// reciente que el diario conoce, o null si no hay
+  /// ninguno. Cuenta DOS fuentes: la corrida completa
+  /// GUARDADA con el fin más nuevo, y los chequeos
+  /// automáticos completos 0/0 que cerrarCorrida BORRÓ sin
+  /// plaza — su único rastro es el sello
+  /// `ultimo_chequeo_vacio_ts` que ese mismo cierre dejó en
+  /// meta. Sin la segunda fuente, una automática fallida
+  /// quedaría como «última corrida» perpetua aunque decenas
+  /// de chequeos posteriores hubieran cerrado completos
+  /// (el héroe la seguía pintando contra la banda en
+  /// verde: banco de la 1.50, observación 1).
+  Future<int?> ultimoCierreCompletoEpoch() async {
+    final d = await _db.db;
+    final filas = await d.rawQuery(
+        'SELECT MAX(fin_epoch) AS fin FROM sync_corridas '
+        'WHERE estado = ?',
+        [EstadoCorrida.completa]);
+    int? mejor =
+        filas.isEmpty ? null : (filas.first['fin'] as num?)?.toInt();
+    final selloTxt = await _db.getMeta('ultimo_chequeo_vacio_ts');
+    final sello = selloTxt == null ? null : int.tryParse(selloTxt);
+    if (sello != null && (mejor == null || sello > mejor)) {
+      mejor = sello;
+    }
+    return mejor;
+  }
+
   /// La última corrida que procesó ops de push (para el
   /// detalle de Subidos: M3 pasa a leer del diario).
   Future<CorridaSync?> ultimaCorridaConOps() async {

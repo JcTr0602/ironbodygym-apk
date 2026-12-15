@@ -4012,8 +4012,28 @@ class SyncEngine {
             ultima.estado != EstadoCorrida.completa) {
           final ultimoOk = ultimoOkLeido = await _ultimaOk();
           final finEpoch = ultima.finEpoch ?? ultima.inicioEpoch;
-          if (ultimoOk == null ||
-              finEpoch * 1000 > ultimoOk.millisecondsSinceEpoch) {
+          // 1.51 (HÉROE, banco 1.50 obs. 1): el error del
+          // Diario solo manda si NINGUNA corrida posterior
+          // cerró completa. La comparación vieja era solo
+          // contra el sello, y las automáticas completas
+          // 0/0 se borran del Diario (corridaSinPlaza): la
+          // fallida quedaba como «última» perpetua y ni la
+          // corrida manual completa ni la racha de chequeos
+          // vacíos la enterraban — héroe rojo contra la
+          // banda verde. El cierre completo posterior (de
+          // cualquier origen, guardado o chequeo vacío)
+          // demuestra recuperación y entierra el error PARA
+          // EL HÉROE; el rastro forense queda en el Diario,
+          // que es su sitio. SYNC-04 no se toca: sin cierre
+          // completo posterior, el fallo post-sello se
+          // sigue pintando.
+          final cierreCompleto =
+              await DiarioSync.instance.ultimoCierreCompletoEpoch();
+          final enterradoPorCompleta =
+              cierreCompleto != null && cierreCompleto > finEpoch;
+          if (!enterradoPorCompleta &&
+              (ultimoOk == null ||
+                  finEpoch * 1000 > ultimoOk.millisecondsSinceEpoch)) {
             // Fase 1 (SYNC-04): el errorDetalle del Diario
             // es FORENSE — las corridas que mueren sin
             // veredicto guardan ahí la excepción cruda, y
@@ -4823,6 +4843,21 @@ class SyncEngine {
               codigo: 'bajada_incompleta',
               pierna: 'bajada',
               tablasClaves: await _clavesTablasBajadaEnRojo());
+          // 1.51 (HÉROE, complemento de la adjudicación del
+          // banco 1.50): a ESTA rama solo se llega con la
+          // subida limpia y SIN excepciones de bajada — el
+          // transporte quedó probado de punta a punta y el
+          // residuo es de aplicación (filas sin verificar),
+          // no de conexión. El sello SÍ avanza (sin sello ≠
+          // sin conexión: «Última sincronización» ya no se
+          // queda pintando el día anterior tras un «Todo
+          // estaba al día»), pero el error persistido NO se
+          // limpia: el héroe sigue nombrando la tabla
+          // atascada. Las demás ramas sin sello conservan
+          // su diseño deliberado (corte P-9, incidencias
+          // YB-SYNC-03, subida sucia A-2, espejo vacío y
+          // tabla caída F-8 no pasan por aquí).
+          await _marcarOk();
           errorCorrida = msgIncompleto;
           _diarioVeredicto(EstadoCorrida.parcial,
               subidos: subidos,
