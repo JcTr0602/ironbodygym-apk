@@ -848,14 +848,13 @@ class _AjustesScreenState extends State<AjustesScreen> {
   // ---------- Apariencia ----------
 
   String _temaEtiqueta(String t) {
-    switch (t) {
-      case 'claro':
-        return 'Claro';
-      case 'oscuro':
-        return 'Oscuro';
-      default:
-        return 'Según el sistema';
-    }
+    // 1.51 (B5b-16, resto): la etiqueta sigue al estado
+    // REAL — con el Modo Sol encendido dice «Sol» (lo
+    // visible), no el tema guardado (la función pura
+    // vive en theme.dart: etiquetaTemaAjustes).
+    return etiquetaTemaAjustes(
+        temaGuardado: t,
+        modoSolActivo: ThemeController.modoSol.value);
   }
 
   /// Selector de tema con vista previa (items 7 y 9).
