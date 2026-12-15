@@ -1359,7 +1359,8 @@ class LoteAdaptativo {
 /// 100 (el piso histórico seguro); una página rápida (≥ 8 KB en
 /// < 3 s, incluyendo TTFB) sube al siguiente nivel (100 → 250 →
 /// 500); cualquier fallo (timeout, error de socket, 429, 5xx)
-/// vuelve a 100. Una página lenta o pequeña NO baja ni sube: se
+/// baja un escalón (500 → 250 → 100; SYNC-OPT-04, 1.51). Una
+/// página lenta o pequeña NO baja ni sube: se
 /// queda. La medición usa r.body.length (caracteres tras
 /// descomprimir gzip, no bytes exactos en el cable): es un proxy
 /// consistente para decidir, no una medición de red exacta.
@@ -1372,8 +1373,9 @@ class EscaleraPaginas {
   // en la red real del campo (3G cubano) una página sana
   // aterriza a menudo entre 1,5 y 3 s, y con el techo viejo
   // la escalera no subía NUNCA — cada pull entero caminaba
-  // a 100 filas por página. La caída ante fallo sigue
-  // siendo al piso (100) a la primera.
+  // a 100 filas por página. La caída ante fallo era al
+  // piso (100) a la primera; desde la 1.51 (SYNC-OPT-04)
+  // baja un escalón (ver fallo()).
   static const int maxMsRapida = 3000;
 
   int _limite = inicial;
@@ -1390,9 +1392,20 @@ class EscaleraPaginas {
     }
   }
 
-  /// Timeout, error de socket, 429 o 5xx: volver al piso.
+  /// Timeout, error de socket, 429 o 5xx: bajar UN escalón
+  /// (500 → 250 → 100 → 100).
+  ///
+  /// 1.51 (SYNC-OPT-04): la caída al piso a la primera (B-07)
+  /// obligaba a recorrer de nuevo 100 → 250 → 500 tras un
+  /// 429 suelto en una tabla grande; la degradación gradual
+  /// conserva la histéresis de subida (dos éxitos calificados
+  /// para volver al máximo) sin castigar el fallo único.
   void fallo() {
-    _limite = inicial;
+    if (_limite > intermedio) {
+      _limite = intermedio;
+    } else if (_limite > inicial) {
+      _limite = inicial;
+    }
   }
 }
 
