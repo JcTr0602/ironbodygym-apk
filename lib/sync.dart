@@ -1359,7 +1359,8 @@ class LoteAdaptativo {
 /// 100 (el piso histórico seguro); una página rápida (≥ 8 KB en
 /// < 3 s, incluyendo TTFB) sube al siguiente nivel (100 → 250 →
 /// 500); cualquier fallo (timeout, error de socket, 429, 5xx)
-/// vuelve a 100. Una página lenta o pequeña NO baja ni sube: se
+/// baja un escalón (500 → 250 → 100; SYNC-OPT-04, 1.51). Una
+/// página lenta o pequeña NO baja ni sube: se
 /// queda. La medición usa r.body.length (caracteres tras
 /// descomprimir gzip, no bytes exactos en el cable): es un proxy
 /// consistente para decidir, no una medición de red exacta.
@@ -1372,8 +1373,9 @@ class EscaleraPaginas {
   // en la red real del campo (3G cubano) una página sana
   // aterriza a menudo entre 1,5 y 3 s, y con el techo viejo
   // la escalera no subía NUNCA — cada pull entero caminaba
-  // a 100 filas por página. La caída ante fallo sigue
-  // siendo al piso (100) a la primera.
+  // a 100 filas por página. La caída ante fallo era al
+  // piso (100) a la primera; desde la 1.51 (SYNC-OPT-04)
+  // baja un escalón (ver fallo()).
   static const int maxMsRapida = 3000;
 
   int _limite = inicial;
@@ -1390,9 +1392,20 @@ class EscaleraPaginas {
     }
   }
 
-  /// Timeout, error de socket, 429 o 5xx: volver al piso.
+  /// Timeout, error de socket, 429 o 5xx: bajar UN escalón
+  /// (500 → 250 → 100 → 100).
+  ///
+  /// 1.51 (SYNC-OPT-04): la caída al piso a la primera (B-07)
+  /// obligaba a recorrer de nuevo 100 → 250 → 500 tras un
+  /// 429 suelto en una tabla grande; la degradación gradual
+  /// conserva la histéresis de subida (dos éxitos calificados
+  /// para volver al máximo) sin castigar el fallo único.
   void fallo() {
-    _limite = inicial;
+    if (_limite > intermedio) {
+      _limite = intermedio;
+    } else if (_limite > inicial) {
+      _limite = inicial;
+    }
   }
 }
 
@@ -1577,12 +1590,21 @@ ResultadoOpServidor normalizarFilaResultado(Map<String, dynamic> fila) {
 /// recupera el instante real y la hora repetida del fall-back
 /// (1-nov, 01:00–02:00 dos veces) no resbala el corte como sí
 /// hacía la comparación lexicográfica en SQL. Sin sello
-/// (filas previas a v21) → se resetea; sello ilegible → NO se
-/// toca (el barrido la confirmará contra el servidor).
+/// (filas previas a v21) → es candidata.
+///
+/// 1.51 (SYNC-OPT-01 reducida): sello ILEGIBLE → también es
+/// candidata. Hasta la 1.50 devolvía false y la op no la
+/// rescataba NADIE (ni el destrabe F-10 ni el SQL de
+/// _forzarAtascadas, cuyo strftime del texto ilegible da
+/// NULL y la comparación sale falsa): limbo eterno. Ser
+/// candidata NO es degradarse: la degradación sigue gateada
+/// por la verificación del Paso 1 (solo se degrada la que el
+/// servidor NO conoce); una edad desconocida equivale a la
+/// de las filas sin sello, que ya eran candidatas.
 bool enviadaDebeResetear(String? enviadaTs, int corteEpochMs) {
   if (enviadaTs == null) return true;
   final inst = DateTime.tryParse(enviadaTs);
-  if (inst == null) return false;
+  if (inst == null) return true;
   return inst.millisecondsSinceEpoch < corteEpochMs;
 }
 
@@ -4004,8 +4026,16 @@ class SyncEngine {
       final filtroF =
           uidF == null ? '' : ' AND (user_id = ? OR user_id IS NULL)';
       final argsF = <Object?>[corteEpoch, if (uidF != null) uidF];
+      // 1.51 (SYNC-OPT-01 reducida): el término IS NULL del
+      // CAST caza el sello ILEGIBLE (strftime de un texto no
+      // parseable da NULL y `NULL < ?` salía falso: la vía
+      // manual tampoco rescataba esas ops, paridad con
+      // enviadaDebeResetear). El término no degrada a ciegas:
+      // la candidata pasa por la misma verificación de
+      // siempre antes de degradarse.
       const filtroTiempo =
           "estado = 'enviada' AND (enviada_ts IS NULL OR "
+          "CAST(strftime('%s', enviada_ts) AS INTEGER) IS NULL OR "
           "CAST(strftime('%s', enviada_ts) AS INTEGER) < ?)";
       final filasPrevias = await db.query('ops_queue',
           columns: ['op_uuid'],
@@ -8204,21 +8234,15 @@ class SyncEngine {
     // RTT: su desenlace aquí sería siempre «se envía».
     final porEnviar = <Map<String, dynamic>>[];
     Map<String, ResultadoOpServidor> estados = {};
-    var verificacionOk = true;
-    try {
-      estados = await _resultadosOpsBatch(
-          uuidsVerificacionPaso1(ops, candidatasReset));
-    } on SessionExpired {
-      // 1.50 (A1-13·b): la sesión muerta NO es un fallo de
-      // verificación más: tragarla reenviaba todo el lote
-      // contra la sesión muerta. Se relanza, como en el
-      // resto del motor (F1C-06 cubrió otros catches, no
-      // este).
-      rethrow;
-    } catch (e) {
-      verificacionOk = false;
-      debugPrint('WARN verificación batch falló, se reenvía todo: $e');
-    }
+    // 1.51 (SYNC-OPT-05): la verificación del Paso 1 vive en
+    // _verificarPaso1 (UN reintento inmediato ante fallo
+    // no-sesión; ver su doc). SessionExpired se relanza desde
+    // ahí (A1-13·b intacto).
+    final paso1 = await _verificarPaso1(
+        uuidsVerificacionPaso1(ops, candidatasReset),
+        corte: corte);
+    estados = paso1.estados;
+    final verificacionOk = paso1.ok;
     // (3) F-10: el destrabe, SOLO con la confirmación en la
     // mano. Las candidatas que el bucle de aplicación debe
     // procesar (degradadas y aplicadas/terminales) se
@@ -9084,6 +9108,83 @@ class SyncEngine {
     }
     return aceptadas;
   }
+
+  /// 1.51 (SYNC-OPT-05): la verificación del Paso 1 de
+  /// [_uploadOps] con UN reintento inmediato.
+  ///
+  /// Hasta la 1.50, un fallo no-sesión de [_resultadosOpsBatch]
+  /// marcaba la verificación como fallida y el lote entero se
+  /// re-POSTeaba (~10 KB por lote de 50) por un tropiezo
+  /// transitorio de una consulta pequeña. Ahora: exactamente
+  /// UN reintento, inmediato (0 ms: el primer intento ya pagó
+  /// su timeout; una pausa comería presupuesto de la corrida
+  /// sin añadir información) y con techo duro de 1.
+  ///
+  /// Guardas:
+  /// - [SessionExpired] se relanza en cualquier intento, sin
+  ///   reintento ni re-POST (A1-13·b): la sesión muerta no es
+  ///   un fallo de verificación más.
+  /// - Conjunto vacío: ni verificación ni reintento (las ops
+  ///   nunca enviadas no pagan este viaje, Fluidez E-1).
+  /// - Corte de la corrida agotado tras el primer fallo: no
+  ///   hay reintento; el llamador conserva el comportamiento
+  ///   seguro (sin evidencia no se degrada ninguna candidata)
+  ///   y el re-POST de pendientes queda bajo la guarda de
+  ///   corte que el propio bucle de lotes ya aplica.
+  /// - Si fallan los dos intentos: ok=false y el llamador
+  ///   hace lo de siempre (reenviar; el POST es idempotente
+  ///   por op_uuid).
+  ///
+  /// [_resultadosOpsBatch] NO cambia: su caída interna
+  /// RPC→GET cuenta como UN paso lógico (si el GET de
+  /// respaldo responde, la verificación es buena al primer
+  /// paso y no hay reintento).
+  Future<({bool ok, Map<String, ResultadoOpServidor> estados})>
+      _verificarPaso1(
+    List<String> uuids, {
+    CorteManifiesto? corte,
+    Future<Map<String, ResultadoOpServidor>> Function(List<String>)?
+        verificar,
+  }) async {
+    if (uuids.isEmpty) {
+      return (ok: true, estados: const <String, ResultadoOpServidor>{});
+    }
+    final fn = verificar ?? _resultadosOpsBatch;
+    try {
+      return (ok: true, estados: await fn(uuids));
+    } on SessionExpired {
+      rethrow;
+    } catch (e) {
+      if (corte != null && corte.agotado) {
+        debugPrint('WARN verificación batch falló y el corte de '
+            'la corrida está agotado: sin reintento (OPT-05): $e');
+        return (ok: false, estados: const <String, ResultadoOpServidor>{});
+      }
+      try {
+        return (ok: true, estados: await fn(uuids));
+      } on SessionExpired {
+        rethrow;
+      } catch (e2) {
+        debugPrint('WARN verificación batch falló en 2 intentos, '
+            'se reenvía todo: $e2');
+        return (ok: false, estados: const <String, ResultadoOpServidor>{});
+      }
+    }
+  }
+
+  /// Costura de test de [_verificarPaso1] (mismo patrón que
+  /// [barridoConfirmacion]): el caso del corte agotado no es
+  /// guionizable desde el transporte porque el corte de
+  /// push()/run() nace fresco en cada corrida.
+  Future<({bool ok, Map<String, ResultadoOpServidor> estados})>
+      verificarPaso1ParaTest(
+    List<String> uuids, {
+    CorteManifiesto? corte,
+    required Future<Map<String, ResultadoOpServidor>> Function(
+            List<String>)
+        verificar,
+  }) =>
+          _verificarPaso1(uuids, corte: corte, verificar: verificar);
 
   /// v1.3.4 Ítem 1 (Argón): captura en lote del estado + resultado del
   /// servidor, SIN N+1.

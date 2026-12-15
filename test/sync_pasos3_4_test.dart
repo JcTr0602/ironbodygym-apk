@@ -3,7 +3,8 @@
 /// Cubre lo que sí se puede probar en unidad:
 /// - [EscaleraPaginas]: arranca en 100, sube con páginas rápidas
 ///   (≥ 8 KB en < 1,5 s) 100 → 250 → 500, no sube con páginas
-///   lentas o pequeñas, y vuelve a 100 ante un fallo.
+///   lentas o pequeñas, y baja un escalón ante un fallo
+///   (500 → 250 → 100; SYNC-OPT-04 de la 1.51).
 /// - [EstadoSubida.pausadaPorQos] existe (el switch de _subirUna
 ///   debe cubrirlo: si falta, no compila).
 /// - [FotosColaService.pausarFilaPorQos]: devuelve la fila a
@@ -87,11 +88,18 @@ void main() {
     expect(c.limite, 100);
   });
 
-  test('fallo vuelve a 100', () {
+  // 1.51 (SYNC-OPT-04): la expectativa original («fallo
+  // vuelve a 100») fijaba la mitad de la decisión B-07 que
+  // la pieza revierte: fallo() ahora baja UN escalón. La
+  // tabla completa de 13 pasos vive en
+  // sync_opt04_escalera_gradual_test.dart.
+  test('fallo baja un escalón (y al segundo llega a 100)', () {
     final e = EscaleraPaginas();
     e.exito(9000, 1000);
     e.exito(9000, 1000);
     expect(e.limite, 500);
+    e.fallo();
+    expect(e.limite, 250);
     e.fallo();
     expect(e.limite, 100);
   });
