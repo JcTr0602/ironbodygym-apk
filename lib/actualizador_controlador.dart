@@ -1076,12 +1076,27 @@ class ActualizadorControlador {
     // (leer el `.part` ausente lanzaba y cada reintento
     // repetía la excepción, sin salida a la completa),
     // y la promoción no se repite (borraría el bueno).
-    final sobreCompleto = !await almacen.parcheParcial.exists() &&
-        await almacen.parcheCompleto.exists();
-    final digest = await sha256DeArchivoEnIsolate((sobreCompleto
-            ? almacen.parcheCompleto
-            : almacen.parcheParcial)
-        .path);
+    // 1.51 · PORTE ACT (pieza 3, M3B-D2-09 adaptada): la
+    // huella y la promoción van blindadas ante E/S — un
+    // error de lectura transitorio (el archivo se está
+    // asentando, la eMMC falla un instante) NO es un
+    // parche malo: la pasada sale con el estado
+    // persistido y la siguiente re-hashea; solo un SHA
+    // confirmado distinto va a descarte determinista.
+    // Sin el blindaje, la excepción subía sin desenlace
+    // y la fase quedaba colgada.
+    final bool sobreCompleto;
+    final String digest;
+    try {
+      sobreCompleto = !await almacen.parcheParcial.exists() &&
+          await almacen.parcheCompleto.exists();
+      digest = await sha256DeArchivoEnIsolate((sobreCompleto
+              ? almacen.parcheCompleto
+              : almacen.parcheParcial)
+          .path);
+    } catch (_) {
+      return await almacen.leerEstado() ?? vigente;
+    }
     if (digest != p.sha256.toLowerCase()) {
       return _trasDescarteParche(
         almacen: almacen,
@@ -1090,7 +1105,11 @@ class ActualizadorControlador {
         motivo: MotivoDelta.shaParche,
       );
     }
-    if (!sobreCompleto) await almacen.promoverParcheACompleto();
+    try {
+      if (!sobreCompleto) await almacen.promoverParcheACompleto();
+    } catch (_) {
+      return await almacen.leerEstado() ?? vigente;
+    }
     final listo = vigente.copyWith(
       fase: FaseDescarga.parcheListo,
       parcheDownloadedBytes: p.tamanoBytes,
