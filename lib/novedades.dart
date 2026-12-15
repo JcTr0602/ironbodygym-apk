@@ -16,6 +16,23 @@ class Novedad {
 }
 
 const novedades = [
+  Novedad('1.50.0', [
+    'La pantalla de Auditoría vuelve a cargar para el dueño: con cualquier operación visible se rompía y no enseñaba nada',
+    'La ficha del cliente se ordena: «Información» nace plegada con su resumen de estado, las notas se pueden añadir también cuando aún no hay ninguna y cada cosa vive en su pestaña',
+    'La banda de sincronización de la ficha ya no se pliega cuando está en error: su estado se dice en llano y a la vista',
+    'El recibo del cobro dice método, período y fecha del pago, y su zona de Deshacer queda fija a la vista durante toda su ventana',
+    'El pago diario ya no enseña 0 CUP: su tarifa se carga de verdad y, si falla, se puede reintentar',
+    'Buscar y Listas ya no afirman «0 clientes» antes de cargar, y cuando una búsqueda no encuentra nada dicen cuántos hay con otros filtros',
+    '«Pagaron este mes» enseña cuántos se ven de cuántos hay, y su vacío sin resultados trae el botón de limpiar la búsqueda',
+    'Actividad busca por palabras sueltas y resalta la coincidencia también en el importe',
+    'El Centro de sincronización carga con esqueletos de su propia forma, y sin conexión su botón se rotula «Sin conexión» en vez de prometer lo que no puede',
+    'Los avisos del dueño llegan en un solo diálogo al arrancar, no uno tras otro',
+    'El diálogo del PIN se ordena: el teclado queda fijo, Copiar y WhatsApp van en su propia fila y «Quitar PIN» va a lo ancho al pie',
+    'Todo lo tocable garantiza su tamaño de toque: chevrones, ojos de campo, celdas y botones de reintentar miden lo que la casa manda',
+    'La frase de reportes por confirmar abre con el importe: el dinero ya no se lo come la elipsis',
+    'Sin preferencia guardada, la app nace en oscuro, y la letra es Manrope en títulos y cuerpo con las cifras alineadas en columna',
+    'Las copias de seguridad salen limpias: ya no quedan archivos temporales huérfanos en la carpeta de copias tras exportar',
+  ]),
   Novedad('1.49.0', [
     'Vuelve el botón de cambios recientes a la cabecera: en la 1.48 desaparecía en las pantallas estrechas y ya está siempre a un toque',
     'Cobrar es a prueba de errores: si la tarifa especial de un cliente no es válida, el cobro se bloquea y dice el motivo en llano, en vez de romperse y dejar al cliente incobrable',
