@@ -8217,21 +8217,15 @@ class SyncEngine {
     // RTT: su desenlace aquí sería siempre «se envía».
     final porEnviar = <Map<String, dynamic>>[];
     Map<String, ResultadoOpServidor> estados = {};
-    var verificacionOk = true;
-    try {
-      estados = await _resultadosOpsBatch(
-          uuidsVerificacionPaso1(ops, candidatasReset));
-    } on SessionExpired {
-      // 1.50 (A1-13·b): la sesión muerta NO es un fallo de
-      // verificación más: tragarla reenviaba todo el lote
-      // contra la sesión muerta. Se relanza, como en el
-      // resto del motor (F1C-06 cubrió otros catches, no
-      // este).
-      rethrow;
-    } catch (e) {
-      verificacionOk = false;
-      debugPrint('WARN verificación batch falló, se reenvía todo: $e');
-    }
+    // 1.51 (SYNC-OPT-05): la verificación del Paso 1 vive en
+    // _verificarPaso1 (UN reintento inmediato ante fallo
+    // no-sesión; ver su doc). SessionExpired se relanza desde
+    // ahí (A1-13·b intacto).
+    final paso1 = await _verificarPaso1(
+        uuidsVerificacionPaso1(ops, candidatasReset),
+        corte: corte);
+    estados = paso1.estados;
+    final verificacionOk = paso1.ok;
     // (3) F-10: el destrabe, SOLO con la confirmación en la
     // mano. Las candidatas que el bucle de aplicación debe
     // procesar (degradadas y aplicadas/terminales) se
@@ -9097,6 +9091,83 @@ class SyncEngine {
     }
     return aceptadas;
   }
+
+  /// 1.51 (SYNC-OPT-05): la verificación del Paso 1 de
+  /// [_uploadOps] con UN reintento inmediato.
+  ///
+  /// Hasta la 1.50, un fallo no-sesión de [_resultadosOpsBatch]
+  /// marcaba la verificación como fallida y el lote entero se
+  /// re-POSTeaba (~10 KB por lote de 50) por un tropiezo
+  /// transitorio de una consulta pequeña. Ahora: exactamente
+  /// UN reintento, inmediato (0 ms: el primer intento ya pagó
+  /// su timeout; una pausa comería presupuesto de la corrida
+  /// sin añadir información) y con techo duro de 1.
+  ///
+  /// Guardas:
+  /// - [SessionExpired] se relanza en cualquier intento, sin
+  ///   reintento ni re-POST (A1-13·b): la sesión muerta no es
+  ///   un fallo de verificación más.
+  /// - Conjunto vacío: ni verificación ni reintento (las ops
+  ///   nunca enviadas no pagan este viaje, Fluidez E-1).
+  /// - Corte de la corrida agotado tras el primer fallo: no
+  ///   hay reintento; el llamador conserva el comportamiento
+  ///   seguro (sin evidencia no se degrada ninguna candidata)
+  ///   y el re-POST de pendientes queda bajo la guarda de
+  ///   corte que el propio bucle de lotes ya aplica.
+  /// - Si fallan los dos intentos: ok=false y el llamador
+  ///   hace lo de siempre (reenviar; el POST es idempotente
+  ///   por op_uuid).
+  ///
+  /// [_resultadosOpsBatch] NO cambia: su caída interna
+  /// RPC→GET cuenta como UN paso lógico (si el GET de
+  /// respaldo responde, la verificación es buena al primer
+  /// paso y no hay reintento).
+  Future<({bool ok, Map<String, ResultadoOpServidor> estados})>
+      _verificarPaso1(
+    List<String> uuids, {
+    CorteManifiesto? corte,
+    Future<Map<String, ResultadoOpServidor>> Function(List<String>)?
+        verificar,
+  }) async {
+    if (uuids.isEmpty) {
+      return (ok: true, estados: const <String, ResultadoOpServidor>{});
+    }
+    final fn = verificar ?? _resultadosOpsBatch;
+    try {
+      return (ok: true, estados: await fn(uuids));
+    } on SessionExpired {
+      rethrow;
+    } catch (e) {
+      if (corte != null && corte.agotado) {
+        debugPrint('WARN verificación batch falló y el corte de '
+            'la corrida está agotado: sin reintento (OPT-05): $e');
+        return (ok: false, estados: const <String, ResultadoOpServidor>{});
+      }
+      try {
+        return (ok: true, estados: await fn(uuids));
+      } on SessionExpired {
+        rethrow;
+      } catch (e2) {
+        debugPrint('WARN verificación batch falló en 2 intentos, '
+            'se reenvía todo: $e2');
+        return (ok: false, estados: const <String, ResultadoOpServidor>{});
+      }
+    }
+  }
+
+  /// Costura de test de [_verificarPaso1] (mismo patrón que
+  /// [barridoConfirmacion]): el caso del corte agotado no es
+  /// guionizable desde el transporte porque el corte de
+  /// push()/run() nace fresco en cada corrida.
+  Future<({bool ok, Map<String, ResultadoOpServidor> estados})>
+      verificarPaso1ParaTest(
+    List<String> uuids, {
+    CorteManifiesto? corte,
+    required Future<Map<String, ResultadoOpServidor>> Function(
+            List<String>)
+        verificar,
+  }) =>
+          _verificarPaso1(uuids, corte: corte, verificar: verificar);
 
   /// v1.3.4 Ítem 1 (Argón): captura en lote del estado + resultado del
   /// servidor, SIN N+1.
