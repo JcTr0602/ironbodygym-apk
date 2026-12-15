@@ -844,6 +844,10 @@ class FotosColaService {
     // backoff) y su turno sigue siendo la puerta QoS en un ciclo
     // posterior, como hasta ahora.
     final originalesDiferidasEsteCiclo = <int>{};
+    // SYNC-OPT-12: snapshot de escape de la puerta, por
+    // iteración (la puerta lo refresca en cada vuelta).
+    var escapeParcialFotos = false;
+    var eximidasEscapeFotos = <String>{};
     // (el try se abrió antes de los barridos — F1E-17)
       while (true) {
         // 1.32 (O2F2S, adjudicación F-25): punto de control
@@ -911,14 +915,31 @@ class FotosColaService {
       // auto-saboteaba la regla (la propia foto reiniciaba la holgura
       // y bloqueaba la cola para siempre). Tampoco reinician
       // _opsVaciaDesde: no son trabajo transaccional del usuario.
-      final opsPendientes =
-          await LocalDb.instance.countPendingOpsBloqueantesFoto();
+      // SYNC-OPT-12 (1.51): la puerta pasa a DOS resultados.
+      // Cerrada ordinaria (bloqueantes activas o retención
+      // vigente): break, como siempre. ESCAPE PARCIAL (todas
+      // las bloqueantes eximidas por edad >7 días y sin
+      // retención vigente): el ciclo sigue, pero la selección
+      // solo alcanza fotos de ≥7 días (el mismo umbral del
+      // escape de la 'original', una sola definición) y la
+      // sonda por chunk recibe el snapshot de eximidas.
+      final puerta =
+          await LocalDb.instance.estadoPuertaBloqueantesFoto();
+      final opsPendientes = puerta.activas;
       if (opsPendientes > 0) {
         await _guardarOpsVaciaDesde(null); // vuelve a haber trabajo: la holgura se reinicia
         AppLog.aviso('fotos', 'pausa_qos',
             d: 'ops_queue con $opsPendientes pendientes (sin foto): '
                 'fotos en pausa');
         break;
+      }
+      escapeParcialFotos = puerta.escapeParcial;
+      eximidasEscapeFotos = puerta.eximidas;
+      if (escapeParcialFotos) {
+        AppLog.aviso('fotos', 'escape_bloqueantes_viejas',
+            d: '${eximidasEscapeFotos.length} bloqueantes eximidas '
+                'por edad (>7 días, sin retención): solo avanzan '
+                'las fotos de ≥7 días');
       }
       // ops_queue (sin foto) vacía: arrancar o mantener el reloj de
       // holgura (instante real desde 1.39, G12-01).
@@ -987,11 +1008,20 @@ class FotosColaService {
       // el ahoraEpoch de la liberación de leases de arriba.)
       final ahoraCorteEpoch =
           ahoraUtcReal().millisecondsSinceEpoch ~/ 1000;
+      // SYNC-OPT-12: en ESCAPE PARCIAL la selección solo
+      // alcanza fotos de ≥7 días (creado_en al o antes del
+      // corte; comparación por epoch, como todo el archivo).
+      final escapeCorteEpoch = ahoraUtcReal()
+              .subtract(
+                  const Duration(days: kAntiguedadEscapeOriginalDias))
+              .millisecondsSinceEpoch ~/
+          1000;
       final fotos = await db.query(
         'fotos_cola',
         where: "estado = 'pendiente' AND intentos < 5 "
             "AND (proximo_intento_en IS NULL OR "
             "COALESCE(CAST(strftime('%s', proximo_intento_en) AS INTEGER), 0) <= ?)"
+            "${escapeParcialFotos ? " AND COALESCE(CAST(strftime('%s', creado_en) AS INTEGER), 0) <= ?" : ''}"
             // 1.33 (rapidez de fotos): la 'original' ya NO se
             // excluye en SQL. La selección la puede traer (el
             // ORDER BY la deja última, tras thumb y display) y la
@@ -1005,7 +1035,10 @@ class FotosColaService {
             // cola en red lenta; la vía inmediata no lo revive
             // porque exige ops vacía al reclamar (ver fotos_qos).
             "${originalesDiferidasEsteCiclo.isEmpty ? '' : ' AND id NOT IN (${originalesDiferidasEsteCiclo.join(',')})'}",
-        whereArgs: [ahoraCorteEpoch],
+        whereArgs: [
+          ahoraCorteEpoch,
+          if (escapeParcialFotos) escapeCorteEpoch,
+        ],
         orderBy: "CASE tipo WHEN 'thumb' THEN 0 "
             "WHEN 'display' THEN 1 ELSE 2 END, creado_en ASC",
         limit: 1,
@@ -1368,13 +1401,17 @@ class FotosColaService {
       // Regla de Hierro manda sobre la rapidez).
       if (viaInmediata) {
         // FOTO-IMPL-3: la misma puerta de fotos (sin 'enviada').
-        final opsAhora =
-            await LocalDb.instance.countPendingOpsBloqueantesFoto();
-        if (opsAhora > 0) {
+        // SYNC-OPT-12: con el snapshot de escape de esta
+        // iteración — una bloqueante eximida no difiere la
+        // foto; una nueva o una retención nueva, sí.
+        final pausaAhora = await LocalDb.instance
+            .debePausarFotoPorBloqueantes(eximidas: eximidasEscapeFotos);
+        if (pausaAhora) {
           originalesDiferidasEsteCiclo.add(id);
           AppLog.aviso('fotos', 'original_diferida_qos',
-              d: 'id=$id: entraron $opsAhora ops entre la '
-                  'selección y el reclamo; diferida este ciclo');
+              d: 'id=$id: entró una bloqueante nueva (o una '
+                  'retención) entre la selección y el reclamo; '
+                  'diferida este ciclo');
           continue;
         }
       }
@@ -1407,7 +1444,8 @@ class FotosColaService {
       // transacción de vinculación solo promueve variables final.
       String? storagePathTmp;
       try {
-        storagePathTmp = await _subirUna(f, workerId);
+        storagePathTmp = await _subirUna(f, workerId,
+            eximidasEscape: eximidasEscapeFotos);
       } on _PausaQosCola {
         break;
       } on _SesionExpiradaCola {
@@ -1829,7 +1867,8 @@ class FotosColaService {
     );
   }
 
-  Future<String?> _subirUna(Map<String, dynamic> f, String workerId) async {
+  Future<String?> _subirUna(Map<String, dynamic> f, String workerId,
+      {Set<String> eximidasEscape = const {}}) async {
     final id = f['id'] as int;
     final opUuid = f['op_uuid'] as String;
     final tipo = f['tipo'] as String; // original | thumb | display
@@ -2039,9 +2078,15 @@ class FotosColaService {
         // de §1(d): si una 'enviada' se degrada a 'pendiente'
         // a mitad de subida, esta sonda frena la foto en el
         // siguiente chunk.
+        // SYNC-OPT-12: la sonda comparte la semántica de la
+        // puerta con el snapshot de escape de la foto que
+        // entró: las eximidas no la vuelven a parar a mitad
+        // de subida; solo pausan bloqueantes NUEVAS o una
+        // retención nueva.
         debePausarPorCobro: () async =>
             leasePerdido ||
-            await LocalDb.instance.countPendingOpsBloqueantesFoto() > 0,
+            await LocalDb.instance.debePausarFotoPorBloqueantes(
+                eximidas: eximidasEscape),
       );
       if (tipo == 'display' && res.estado != EstadoSubida.pausadaPorQos) {
         // Una pausa no es una muestra de velocidad (ni rápida ni

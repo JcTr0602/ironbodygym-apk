@@ -18,6 +18,7 @@ import 'package:sqflite/sqflite.dart';
 import 'package:uuid/uuid.dart';
 
 import 'errores_sync.dart';
+import 'fotos_qos.dart';
 import 'tiempo.dart';
 import 'turnos_resolucion.dart';
 
@@ -15070,6 +15071,115 @@ class LocalDb {
   /// la puerta de fotos, no las suyas.
   Future<int> countPendingOpsBloqueantesFoto() =>
       _countPendingOpsNoFoto(incluirEnviadas: false);
+
+  /// SYNC-OPT-12 (1.51): filas candidatas a bloquear la puerta
+  /// de fotos (mismo universo que [countPendingOpsBloqueantesFoto]:
+  /// 'pendiente'/'error', sin ops de foto, solo propias o sin
+  /// autor), con las columnas que la clasificación por edad y
+  /// retención necesita.
+  Future<List<Map<String, dynamic>>> _filasBloqueantesFoto() async {
+    final d = await db;
+    String? uidActivo;
+    try {
+      uidActivo = AuthService().userId;
+    } catch (_) {}
+    final filtroPropia =
+        uidActivo != null ? ' AND (user_id IS NULL OR user_id = ?)' : '';
+    final argsPropia = uidActivo != null ? [uidActivo] : const [];
+    return d.rawQuery(
+        "SELECT op_uuid, estado, intentos, creada_ts, proximo_reintento "
+        "FROM ops_queue WHERE estado IN ('pendiente', 'error') "
+        "AND tipo NOT IN ('foto', 'foto_suplemento')$filtroPropia",
+        argsPropia);
+  }
+
+  /// SYNC-OPT-12: clasificación de UNA bloqueante de fotos.
+  /// - [retenida]: 'pendiente' con `proximo_reintento` en el
+  ///   futuro = retención por Deshacer vigente (el cobro vive
+  ///   en su ventana y puede deshacerse: veto absoluto).
+  /// - Una 'error' exenta de puerta (dormida en backoff o
+  ///   envenenada, [opEnErrorExentaDePuerta]) NO bloquea.
+  /// - [eximida]: no retenida con edad > 7 días — el MISMO
+  ///   umbral del escape de la 'original'
+  ///   ([kAntiguedadEscapeOriginalDias], una sola definición
+  ///   de «7 días»): su edad se mide por instante real.
+  ({bool bloquea, bool eximida, bool retenida}) _clasificaBloqueanteFoto(
+      Map<String, dynamic> f, DateTime ahora) {
+    final estado = '${f['estado']}';
+    if (estado == 'error' &&
+        opEnErrorExentaDePuerta(
+          intentos: (f['intentos'] as num?)?.toInt() ?? 0,
+          creadaTs: f['creada_ts'] as String?,
+          proximoReintento: f['proximo_reintento'] as String?,
+          ahora: ahora,
+        )) {
+      return (bloquea: false, eximida: false, retenida: false);
+    }
+    final prox = f['proximo_reintento'] == null
+        ? null
+        : DateTime.tryParse('${f['proximo_reintento']}');
+    if (estado == 'pendiente' && prox != null && prox.isAfter(ahora)) {
+      return (bloquea: true, eximida: false, retenida: true);
+    }
+    final creada =
+        f['creada_ts'] == null ? null : DateTime.tryParse('${f['creada_ts']}');
+    if (creada != null &&
+        ahora.difference(creada) >
+            const Duration(days: kAntiguedadEscapeOriginalDias)) {
+      return (bloquea: false, eximida: true, retenida: false);
+    }
+    return (bloquea: true, eximida: false, retenida: false);
+  }
+
+  /// SYNC-OPT-12: estado de la puerta de fotos en DOS
+  /// resultados — cerrada ordinaria ([activas] > 0, o
+  /// retención vigente) o ESCAPE PARCIAL ([escapeParcial]:
+  /// TODAS las bloqueantes están eximidas por edad y no hay
+  /// retención vigente; solo avanzan las fotos de ≥7 días).
+  /// La exención es POR OP: una muerta de 30 días no abre
+  /// paso a un cobro fresco de 1 h (ese cuenta en [activas]).
+  Future<
+      ({
+        int activas,
+        bool escapeParcial,
+        bool hayRetencion,
+        Set<String> eximidas
+      })> estadoPuertaBloqueantesFoto({DateTime? ahora}) async {
+    final ahoraReal = ahora ?? ahoraUtcReal();
+    var activas = 0;
+    var hayRetencion = false;
+    final eximidas = <String>{};
+    for (final f in await _filasBloqueantesFoto()) {
+      final c = _clasificaBloqueanteFoto(f, ahoraReal);
+      if (c.retenida) hayRetencion = true;
+      if (c.eximida) eximidas.add('${f['op_uuid']}');
+      if (c.bloquea) activas++;
+    }
+    return (
+      activas: activas,
+      escapeParcial: activas == 0 && !hayRetencion && eximidas.isNotEmpty,
+      hayRetencion: hayRetencion,
+      eximidas: eximidas,
+    );
+  }
+
+  /// SYNC-OPT-12: sonda por chunk de la subida de fotos con
+  /// el snapshot de escape de la foto que entró ([eximidas]):
+  /// las ops eximidas al abrir la puerta NO vuelven a parar
+  /// la foto a mitad de subida; solo pausan las bloqueantes
+  /// NUEVAS (uuid fuera del snapshot) o una retención NUEVA
+  /// (una eximida que ahora vive su ventana de Deshacer).
+  Future<bool> debePausarFotoPorBloqueantes(
+      {Set<String> eximidas = const {}, DateTime? ahora}) async {
+    final ahoraReal = ahora ?? ahoraUtcReal();
+    for (final f in await _filasBloqueantesFoto()) {
+      final c = _clasificaBloqueanteFoto(f, ahoraReal);
+      if (!c.bloquea) continue;
+      if (c.retenida) return true;
+      if (!eximidas.contains('${f['op_uuid']}')) return true;
+    }
+    return false;
+  }
 
   Future<int> _countPendingOpsNoFoto({required bool incluirEnviadas}) async {
     final d = await db;
