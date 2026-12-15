@@ -128,7 +128,14 @@ String etiquetaUltimoSync(Map<String, dynamic>? fila, DateTime ahora) {
   // solo porque su parseo fallaba): el resultado es el mismo.
   final crudo = fila['ultimo_sync_at'];
   final hace = crudo == null ? null : haceX('$crudo', ahora);
-  if (hace == null) return 'Sin registro de sync';
+  if (hace == null) {
+    // 1.51 (A1-24·d, decisión del paquete de cierre de la
+    // 1.50): un registro PRESENTE pero no parseable no es
+    // «sin registro»: es un registro no válido, y la etiqueta
+    // lo dice tal cual — no se finge la ausencia del dato.
+    if (crudo != null && '$crudo'.isNotEmpty) return 'Registro no válido';
+    return 'Sin registro de sync';
+  }
   return 'Última sync: $hace';
 }
 
@@ -149,7 +156,20 @@ String etiquetaUltimoSync(Map<String, dynamic>? fila, DateTime ahora) {
 ///   capturada para medir su antigüedad (1.28, M1-A11/F8): no
 ///   se afirma ni «al día» ni «atrasado» — el reloj del
 ///   dispositivo jamás sustituye a la referencia del servidor.
-enum EstadoSyncTelefono { alDia, atrasado, inactivo, sinRegistro, sinVerificar }
+/// - registroInvalido: hay registro pero su texto NO parsea
+///   como fecha (1.51, A1-24·d — decisión del paquete de
+///   cierre de la 1.50: estado PROPIO, no mapeado a uno
+///   existente): el dato existe y está dañado; no es «nunca
+///   sincronizó» (sinRegistro) ni «no se pudo medir»
+///   (sinVerificar).
+enum EstadoSyncTelefono {
+  alDia,
+  atrasado,
+  inactivo,
+  sinRegistro,
+  sinVerificar,
+  registroInvalido
+}
 
 /// En turno, media jornada sin una sola operación aplicada ya
 /// es señal de problema (la sync efectiva solo se mueve con
@@ -175,7 +195,12 @@ EstadoSyncTelefono clasificarSyncTelefono({
     return EstadoSyncTelefono.sinRegistro;
   }
   final u = DateTime.tryParse(ultimoSyncAt)?.toUtc();
-  if (u == null) return EstadoSyncTelefono.sinRegistro;
+  // 1.51 (A1-24·d): texto presente pero NO parseable es un
+  // dato CORRUPTO, no ausente: clasifica registroInvalido,
+  // su estado propio — en Salud ya no se pinta «Nunca
+  // sincronizó» sobre un dato dañado como si no existiera,
+  // ni se disfraza de «sin verificar».
+  if (u == null) return EstadoSyncTelefono.registroInvalido;
   if (ahoraServidorUtc == null) return EstadoSyncTelefono.sinVerificar;
   var edad = ahoraServidorUtc.toUtc().difference(u);
   if (edad.isNegative) edad = Duration.zero;

@@ -365,6 +365,11 @@ class _SaludSyncScreenState extends State<SaludSyncScreen> {
         return 'Nunca sincronizó';
       case EstadoSyncTelefono.sinVerificar:
         return 'Sin verificar';
+      case EstadoSyncTelefono.registroInvalido:
+        // 1.51 (A1-24·d): pintado PROPIO del registro
+        // presente pero corrupto — ni «Nunca sincronizó»
+        // ni «Sin verificar».
+        return 'Registro no válido';
     }
   }
 
@@ -680,7 +685,9 @@ class _SaludSyncScreenState extends State<SaludSyncScreen> {
                               _textoTelefono(t.estado),
                               negrita: t.estado ==
                                       EstadoSyncTelefono.atrasado ||
-                                  t.estado == EstadoSyncTelefono.sinRegistro,
+                                  t.estado == EstadoSyncTelefono.sinRegistro ||
+                                  t.estado ==
+                                      EstadoSyncTelefono.registroInvalido,
                             ),
                         ]),
                       // 1.50 (B7-09): sin tablas la sección NO

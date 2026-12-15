@@ -99,6 +99,83 @@ void main() {
     });
   });
 
+  group('A1-24·d (1.51) · un registro de sync corrupto tiene '
+      'estado PROPIO «Registro no válido»', () {
+    test('texto no vacío no parseable clasifica registroInvalido, '
+        'distinto de sinRegistro y de sinVerificar', () {
+      final e = clasificarSyncTelefono(
+        ultimoSyncAt: 'no-es-una-fecha',
+        ahoraServidorUtc: DateTime.utc(2026, 12, 13),
+        enTurno: true,
+      );
+      expect(e, EstadoSyncTelefono.registroInvalido);
+      expect(e, isNot(EstadoSyncTelefono.sinRegistro));
+      expect(e, isNot(EstadoSyncTelefono.sinVerificar));
+    });
+    test('corrupto clasifica registroInvalido también sin hora '
+        'del servidor (el daño del dato manda sobre la medición)',
+        () {
+      expect(
+          clasificarSyncTelefono(
+            ultimoSyncAt: '###',
+            ahoraServidorUtc: null,
+            enTurno: false,
+          ),
+          EstadoSyncTelefono.registroInvalido);
+    });
+    test('ausente sigue siendo sinRegistro', () {
+      expect(
+          clasificarSyncTelefono(
+            ultimoSyncAt: null,
+            ahoraServidorUtc: DateTime.utc(2026, 12, 13),
+            enTurno: true,
+          ),
+          EstadoSyncTelefono.sinRegistro);
+      expect(
+          clasificarSyncTelefono(
+            ultimoSyncAt: '',
+            ahoraServidorUtc: DateTime.utc(2026, 12, 13),
+            enTurno: true,
+          ),
+          EstadoSyncTelefono.sinRegistro);
+    });
+    test('válido sigue su estado normal (al día / sin verificar)',
+        () {
+      expect(
+          clasificarSyncTelefono(
+            ultimoSyncAt: '2026-12-13T10:00:00Z',
+            ahoraServidorUtc: DateTime.utc(2026, 12, 13, 11),
+            enTurno: true,
+          ),
+          EstadoSyncTelefono.alDia);
+      expect(
+          clasificarSyncTelefono(
+            ultimoSyncAt: '2026-12-13T10:00:00Z',
+            ahoraServidorUtc: null,
+            enTurno: true,
+          ),
+          EstadoSyncTelefono.sinVerificar);
+    });
+    test('la etiqueta de fila distingue corrupto de ausente', () {
+      final ahora = DateTime(2026, 12, 13, 12);
+      expect(
+          etiquetaUltimoSync(
+              {'ultimo_sync_at': 'no-es-una-fecha'}, ahora),
+          'Registro no válido');
+      expect(etiquetaUltimoSync({'ultimo_sync_at': null}, ahora),
+          'Sin registro de sync');
+    });
+    test('Salud pinta el estado nuevo con su texto propio', () {
+      final salud =
+          File('lib/ui/salud_sync_screen.dart').readAsStringSync();
+      final i = salud.indexOf('String _textoTelefono(');
+      expect(i, isNonNegative);
+      final tramo = salud.substring(i, i + 700);
+      expect(tramo, contains('EstadoSyncTelefono.registroInvalido'));
+      expect(tramo, contains("return 'Registro no válido';"));
+    });
+  });
+
   group('A1-23·d · «Comprobar ahora» de Salud tiene guarda '
       'síncrona', () {
     test('_comprobarAhora entra con if (_comprobando) return antes '
