@@ -1222,7 +1222,8 @@ class _HubTurnosScreenState extends State<HubTurnosScreen> {
     return Scaffold(
       appBar: appBarIron(
         // 1.50 B8a-04: con su ruta de origen (Mostrador).
-        'Turnos de hoy',
+        // 1.51 (B8b-08): «Todos los turnos», como su puerta.
+        'Todos los turnos',
         rutaPadre: 'Mostrador',
         acciones: [
           IconButton(

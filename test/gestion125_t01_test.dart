@@ -63,7 +63,7 @@ void main() {
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);
     await tester.pumpWidget(const MaterialApp(home: HubTurnosScreen()));
-    expect(await _esperarTexto(tester, 'Turnos de hoy'), isTrue,
+    expect(await _esperarTexto(tester, 'Todos los turnos'), isTrue,
         reason: 'la pantalla asentó con la carga sana');
     // DES-TU-05 (1.38, regla 4 de Jc): sin pendiente real, ni
     // el rótulo ni la tarjeta «Nada pendiente.» ocupan sitio;

@@ -3736,13 +3736,16 @@ class _HomeScreenState extends State<HomeScreen>
   /// y 'home-datos-transferir' se conservan en sus
   /// celdas.
   /// 1.48 (F3H-06 · F2H-06): la rejilla pasa a POSICIONES
-  /// FIJAS declaradas — Turnos de hoy · Panel del negocio ·
+  /// FIJAS declaradas — Todos los turnos · Panel del negocio ·
   /// Todas las secciones · Datos para transferir — que no
   /// dependen de que existan datos bancarios: la puerta
   /// ausente deja su HUECO (la retícula no se recompone) y
   /// la celda impar conserva su medio ancho. «Turnos de
   /// hoy» cambia su icono a lista para no compartir signo
-  /// con «Mi turno hoy» (schedule).
+  /// con «Mi turno hoy» (schedule). 1.51 (B8b-08, palabra
+  /// de Jc 2026-12-15): la puerta se renombra «Todos los
+  /// turnos» — el nombre viejo colisionaba con «Mi turno
+  /// hoy» y el Hub al que abre se titula igual.
   Widget _rejillaPuertas({required bool esDueno}) {
     final hayDatos = hayDatosTransferencia(
         _datosTransferencia['bandec'] ?? '',
@@ -3751,7 +3754,7 @@ class _HomeScreenState extends State<HomeScreen>
       _puertaRejilla(
         key: const ValueKey('hoy-turnos'),
         icono: Icons.format_list_bulleted_rounded,
-        etiqueta: 'Turnos de hoy',
+        etiqueta: 'Todos los turnos',
         onTap: () => _ir(const HubTurnosScreen()),
       ),
       if (esDueno)
