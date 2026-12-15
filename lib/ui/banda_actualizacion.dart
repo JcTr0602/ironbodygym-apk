@@ -173,15 +173,35 @@ class _BandaActualizacionGestionState
 
   void _quizasEvaluar() {
     final oferta = widget.oferta;
+    // 1.51 · PORTE ACT (pieza 2 de GymCuba 0.6.3, A-04
+    // adaptada): la clave de la oferta ACTUAL manda — si
+    // cambió (otra release, otro parche, o la oferta ya
+    // no trae parche), la evaluación anterior queda
+    // ANULADA antes de pintar: una `ligera` rancia
+    // anunciaba la disponibilidad ligera de la oferta
+    // anterior aplicada a la nueva durante el primer
+    // pintado. Con la anulación, la forma sin resolver
+    // pinta la forma completa hasta que la evaluación
+    // de ESTA oferta aterrice.
+    final claveActual = (oferta != null && oferta.parche != null)
+        ? '${oferta.releaseId}:${oferta.parche!.sha256}'
+        : null;
+    final cambioClave = claveActual != _claveEvaluada;
+    if (cambioClave) {
+      _claveEvaluada = claveActual;
+      _ligeraEvaluada = null;
+    }
     if (widget.ligeraDisponible != null ||
         oferta == null ||
         oferta.parche == null ||
         widget.alTocarActualizar == null) {
       return;
     }
-    final clave = '${oferta.releaseId}:${oferta.parche!.sha256}';
-    if (_claveEvaluada == clave) return;
-    _claveEvaluada = clave;
+    final clave = claveActual!;
+    // Misma clave ya evaluada o en vuelo: no se relanza
+    // (la suelta de la clave del catchError de abajo
+    // vuelve a pasar por aquí como cambio de clave).
+    if (!cambioClave) return;
     esLigeraDisponibleAhora(oferta).then((v) {
       if (mounted && _claveEvaluada == clave) {
         setState(() => _ligeraEvaluada = v);
