@@ -2054,7 +2054,13 @@ class SyncEngine {
     try {
       Supabase.instance.client.auth.onAuthStateChange
           .listen((d) {
-        if (d.session == null) cancelarBarridosDiferidos();
+        if (d.session == null) {
+          cancelarBarridosDiferidos();
+          // 1.51 (SYNC-OPT-03): la memoria «servidor sin
+          // columna tablas_seq» muere con la sesión — un login
+          // nuevo no hereda el juicio sobre otro servidor.
+          _servidorSinTablasSeq = false;
+        }
       });
     } catch (_) {}
   }
@@ -2397,6 +2403,15 @@ class SyncEngine {
   /// (0 en una instalación limpia) contra el watermark (0) y
   /// sellaba «al día» un teléfono vacío con la sesión muerta.
   int? _serverSeqConfirmadoEnCorrida;
+
+  /// 1.51 (SYNC-OPT-03): memoria en RAM de «este servidor no
+  /// tiene la columna tablas_seq» — tras el primer 400 que la
+  /// nombra, la confirmación ligera va directa al select ligero
+  /// y no paga el GET condenado en cada confirmación. Se
+  /// olvida al perderse la sesión (el listener de auth del
+  /// constructor): un login nuevo puede ser contra otro
+  /// servidor.
+  bool _servidorSinTablasSeq = false;
 
   /// 1.32 (O2F2S, Pieza 4): la bajada de esta corrida abortó
   /// en la guarda de JWT (sesión presente pero no vigente, o
@@ -6626,6 +6641,29 @@ class SyncEngine {
   /// el servidor no lo expone (400: la columna no existe) o
   /// la fila no lo trae (el puente aún no lo publica): sin
   /// mapa, TODO se comporta como hoy.
+  /// 1.51 (SYNC-OPT-03): parser del mapa `tablas_seq` crudo,
+  /// extraído y COMPARTIDO entre [_leerMapaTablasSeq] (que no
+  /// cambia de contrato: otros llamantes lo usan) y la lectura
+  /// fusionada [_leerEstadoYMapaConfirmacion]. null si el
+  /// crudo no es un mapa (la columna no vino o el puente aún
+  /// no la publica).
+  static ({Map<String, int> mapa, int? adminSeqMax})?
+      _parsearMapaTablasSeq(Object? crudo) {
+    if (crudo is! Map) return null;
+    final mapa = <String, int>{};
+    int? adminSeqMax;
+    for (final e in crudo.entries) {
+      final v = enteroTolerante(e.value);
+      if (v == null) continue;
+      if (e.key == '__admin_seq_max') {
+        adminSeqMax = v;
+      } else {
+        mapa['${e.key}'] = v;
+      }
+    }
+    return (mapa: mapa, adminSeqMax: adminSeqMax);
+  }
+
   Future<({Map<String, int> mapa, int? adminSeqMax})?>
       _leerMapaTablasSeq() async {
     try {
@@ -6634,20 +6672,7 @@ class SyncEngine {
       if (r.statusCode != 200) return null;
       final rows = jsonDecode(r.body) as List;
       if (rows.isEmpty) return null;
-      final crudo = rows.first['tablas_seq'];
-      if (crudo is! Map) return null;
-      final mapa = <String, int>{};
-      int? adminSeqMax;
-      for (final e in crudo.entries) {
-        final v = enteroTolerante(e.value);
-        if (v == null) continue;
-        if (e.key == '__admin_seq_max') {
-          adminSeqMax = v;
-        } else {
-          mapa['${e.key}'] = v;
-        }
-      }
-      return (mapa: mapa, adminSeqMax: adminSeqMax);
+      return _parsearMapaTablasSeq(rows.first['tablas_seq']);
     } on SessionExpired {
       // 1.50 (A1-18·a): la sesión expirada NO es «sin mapa»:
       // tragarla devolvía null y la confirmación podía salir
@@ -7001,15 +7026,14 @@ class SyncEngine {
       return 0;
     }
     int? seqConfirmado;
-    final r = await _getAuth(Uri.parse('$_base/rest/v1/sync_estado'
-        '?id=eq.1&select=server_seq,ajustes,usuarios'));
-    if (r.statusCode == 200) {
-      final rows = jsonDecode(r.body) as List;
-      if (rows.isNotEmpty) {
-        final fila = Map<String, dynamic>.from(rows.first as Map);
-        await aplicarEstadoServidor(fila);
-        seqConfirmado = enteroTolerante(fila['server_seq']);
-      }
+    // 1.51 (SYNC-OPT-03): lectura ÚNICA fusionada (estado +
+    // mapa en un viaje). El mapa de la compuerta sale de ESTA
+    // fila; ya no hay segundo GET a sync_estado.
+    final lectura = await _leerEstadoYMapaConfirmacion();
+    final fila = lectura.fila;
+    if (fila != null) {
+      await aplicarEstadoServidor(fila);
+      seqConfirmado = enteroTolerante(fila['server_seq']);
     }
     _serverSeqConfirmadoEnCorrida =
         (seqConfirmado != null && seqConfirmado > 0)
@@ -7041,8 +7065,10 @@ class SyncEngine {
     // cierre, sin daño; si no escalan, las ops ya quedaron
     // confirmadas en este mismo viaje.
     await _syncOpStatus();
-    // Compuerta de borrados e incidencias.
-    final lecturaMapa = await _leerMapaTablasSeq();
+    // Compuerta de borrados e incidencias, con el mapa de la
+    // lectura fusionada (SYNC-OPT-03). Sin mapa (servidor
+    // viejo o fila sin la columna) no se marca nada, como hoy.
+    final lecturaMapa = lectura.mapa;
     if (lecturaMapa == null) return 0;
     final mapa = lecturaMapa.mapa;
     Future<bool> marcada(String claveSup, String tablaLocal) async {
@@ -7070,6 +7096,62 @@ class SyncEngine {
       bajados += await _pullIncidenciasFotos(corte: corte);
     }
     return bajados;
+  }
+
+  /// 1.51 (SYNC-OPT-03): lectura ÚNICA de la confirmación
+  /// ligera — estado (server_seq, ajustes, usuarios) y mapa
+  /// `tablas_seq` en UN viaje a sync_estado. La fusión ingenua
+  /// rompería la tolerancia al servidor viejo (un 400 por la
+  /// columna ausente tumbaría también el estado), así que:
+  /// - 400 Y el error NOMBRA `tablas_seq` → respaldo al select
+  ///   ligero de siempre, con mapa=null, y se memoriza en RAM
+  ///   «este servidor no tiene la columna» (reset al perderse
+  ///   la sesión) para no pagar el GET fallido en cada
+  ///   confirmación. Coste en servidor viejo: los mismos 2 GET
+  ///   de hoy, sin regresión.
+  /// - 400 sin nombrarla → fallo real: NO hay respaldo ciego
+  ///   (fila=null, como un estado no confirmado de hoy).
+  /// - SessionExpired propaga sin respaldo (A1-18·a intacto).
+  /// Devuelve la fila cruda (o null) y el mapa parseado con el
+  /// parser compartido [_parsearMapaTablasSeq] (o null).
+  Future<
+      ({
+        Map<String, dynamic>? fila,
+        ({Map<String, int> mapa, int? adminSeqMax})? mapa
+      })> _leerEstadoYMapaConfirmacion() async {
+    if (_servidorSinTablasSeq) {
+      final r = await _getAuth(Uri.parse('$_base/rest/v1/sync_estado'
+          '?id=eq.1&select=server_seq,ajustes,usuarios'));
+      if (r.statusCode != 200) return (fila: null, mapa: null);
+      final rows = jsonDecode(r.body) as List;
+      if (rows.isEmpty) return (fila: null, mapa: null);
+      return (
+        fila: Map<String, dynamic>.from(rows.first as Map),
+        mapa: null
+      );
+    }
+    final r = await _getAuth(Uri.parse('$_base/rest/v1/sync_estado'
+        '?id=eq.1&select=server_seq,ajustes,usuarios,tablas_seq'));
+    if (r.statusCode == 400 && r.body.contains('tablas_seq')) {
+      _servidorSinTablasSeq = true;
+      AppLog.aviso('sync', 'confirmacion_sin_tablas_seq',
+          d: 'el servidor no expone tablas_seq: respaldo al '
+              'select ligero y memoria en RAM');
+      final rl = await _getAuth(Uri.parse('$_base/rest/v1/sync_estado'
+          '?id=eq.1&select=server_seq,ajustes,usuarios'));
+      if (rl.statusCode != 200) return (fila: null, mapa: null);
+      final rowsL = jsonDecode(rl.body) as List;
+      if (rowsL.isEmpty) return (fila: null, mapa: null);
+      return (
+        fila: Map<String, dynamic>.from(rowsL.first as Map),
+        mapa: null
+      );
+    }
+    if (r.statusCode != 200) return (fila: null, mapa: null);
+    final rows = jsonDecode(r.body) as List;
+    if (rows.isEmpty) return (fila: null, mapa: null);
+    final fila = Map<String, dynamic>.from(rows.first as Map);
+    return (fila: fila, mapa: _parsearMapaTablasSeq(fila['tablas_seq']));
   }
 
   Future<int> _doPull(
@@ -8771,6 +8853,19 @@ class SyncEngine {
   @visibleForTesting
   Future<void> consumirPullProtegidoParaTest() =>
       _pullSiProtegidoPendiente();
+
+  /// Costura de test (1.51, SYNC-OPT-03): ejerce la
+  /// confirmación ligera contando peticiones en el transporte.
+  @visibleForTesting
+  Future<int> doPullConfirmacionParaTest({CorteManifiesto? corte}) =>
+      _doPullConfirmacion(corte: corte);
+
+  /// Costura de test (1.51, SYNC-OPT-03): olvida la memoria
+  /// «servidor sin tablas_seq» entre casos.
+  @visibleForTesting
+  void olvidarServidorSinTablasSeqParaTest() {
+    _servidorSinTablasSeq = false;
+  }
 
   /// Costura de test (H2): ejerce
   /// [_resolverIncidenciaSiOpMuereLocal] contra la BD.
