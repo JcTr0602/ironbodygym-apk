@@ -4230,6 +4230,120 @@ class _FichaScreenState extends State<FichaScreen> {
     SyncEngine.instance.push();
   }
 
+  Future<void> _eliminarDefinitivo() =>
+      _conGuardaFicha(_eliminarDefinitivoFlujo);
+
+  /// 1.51 (Pieza A de campo, orden expresa de Jc 2026-12-15):
+  /// eliminar definitivamente DESDE la ficha, con la
+  /// maquinaria viva de la Papelera, paso a paso: la misma
+  /// doble confirmación («Eliminar definitivamente» →
+  /// «Eliminar para siempre», luego «¿Seguro?» → «Sí,
+  /// eliminar»), el mismo aviso de fiado, el mismo selector
+  /// de modo compartido (elegirModoEliminacion) y la misma
+  /// transacción al encolar: op eliminar_cliente con
+  /// payloadOpEliminarCliente y, según el modo, borrado del
+  /// espejo ('todo') o marcado como cáscara 'eliminado'
+  /// ('conservar'). Al terminar, la ficha se cierra, como
+  /// cuando el cliente se va a la papelera.
+  Future<void> _eliminarDefinitivoFlujo() async {
+    // Solo dueño: el Panel ni se construye con otro rol y
+    // esta es la segunda puerta, como en la Papelera.
+    if (!AuthService().isOwner) return;
+    final c = _c;
+    if (c == null) return;
+    final nombre = '${c['nombre'] ?? ''}';
+    // Primera confirmación (textos de la Papelera).
+    final ok = await DialogoApp.confirmar(
+      context,
+      titulo: 'Eliminar definitivamente',
+      mensaje: '¿Borrar PARA SIEMPRE? $nombre\n\n'
+          'Esta acción no se puede deshacer. Solo el dueño puede hacerlo.',
+      aceptar: 'Eliminar para siempre',
+      icono: Icons.delete_forever_rounded,
+      peligro: true,
+    );
+    if (ok != true || !mounted) return;
+    // Segunda confirmación (textos de la Papelera).
+    final ok2 = await DialogoApp.confirmar(
+      context,
+      titulo: '¿Seguro?',
+      mensaje:
+          'Última oportunidad. Los datos se borrarán permanentemente.',
+      aceptar: 'Sí, eliminar',
+      icono: Icons.warning_amber_rounded,
+      peligro: true,
+    );
+    if (ok2 != true || !mounted) return;
+    // Aviso de fiado: la misma lectura y la misma letra que
+    // en la Papelera (al conservar, la deuda se da por
+    // incobrable); si la lectura FALLA, el aviso de deuda no
+    // comprobada viaja al diálogo de modo, no se sigue como
+    // «sin deuda».
+    String? avisoFiado;
+    try {
+      final f = await LocalDb.instance
+          .fiadoPendienteDeCliente(widget.clienteId);
+      final cup = f['CUP'] ?? 0;
+      final usd = f['USD'] ?? 0;
+      final partes = <String>[
+        if (cup > 0) '${fmtMonto(cup)} CUP',
+        if (usd > 0) '${fmtMonto(usd)} USD',
+      ];
+      if (partes.isNotEmpty) {
+        avisoFiado = '⚠️ Hay fiados pendientes por '
+            '${partes.join(' y ')}: al eliminar conservando, las '
+            'deudas se darán por incobrables.';
+      }
+    } catch (e) {
+      AppLog.error('ui', 'ficha_fiados_fallo', d: '$e');
+      avisoFiado = '⚠️ No se pudo comprobar si este cliente '
+          'tiene fiados pendientes: la lectura de deudas falló. '
+          'Si eliminas conservando, una deuda no vista se daría '
+          'por incobrable sin avisar.';
+    }
+    if (!mounted) return;
+    final modo = await elegirModoEliminacion(
+      context,
+      titulo: '¿Cómo eliminar?',
+      avisoFiado: avisoFiado,
+    );
+    if (modo == null || !mounted) return;
+    // Borrado optimista atómico, como en la Papelera: la op
+    // y el reflejo en el espejo van en la MISMA transacción.
+    final loc = LocalDb.instance;
+    final db = await loc.db;
+    try {
+      await db.transaction((txn) async {
+        await loc.queueOp(
+          opUuid: const Uuid().v4(),
+          tipo: 'eliminar_cliente',
+          payload:
+              payloadOpEliminarCliente(clienteId: widget.clienteId, modo: modo),
+          txn: txn,
+        );
+        if (modo == 'todo') {
+          await loc.deleteMirror('clientes', widget.clienteId, txn: txn);
+        }
+        if (modo == 'conservar') {
+          await loc.updateMirrorEstado(widget.clienteId, 'eliminado',
+              txn: txn);
+        }
+      });
+    } catch (e) {
+      AppLog.error('ui', 'ficha_eliminar_fallo', d: '$e');
+      if (mounted) {
+        mostrarSnack(context, 'No se pudo eliminar: ${mensajeErrorAmable(e)}', significado: SignificadoChip.error);
+      }
+      return;
+    }
+    if (!mounted) return;
+    mostrarSnack(context, modo == 'conservar'
+            ? 'Eliminado conservando estadísticas'
+            : 'Eliminado definitivamente', significado: SignificadoChip.exito);
+    Navigator.of(context).pop();
+    SyncEngine.instance.push();
+  }
+
   /// Congelar/descongelar membresía (v1.0.9).
   /// El cliente congelado no aparece en vencidos.
   /// Yunque 1.34 (C5-4): vía LEGADA — solo dueño (la tarjeta
@@ -6626,6 +6740,37 @@ class _FichaScreenState extends State<FichaScreen> {
                               ),
                               const SizedBox(
                                   height: AppEspacio.sm),
+                              // 1.51 (Pieza A de campo, orden
+                              // expresa de Jc 2026-12-15): el
+                              // borrado físico VUELVE a la ficha
+                              // como entrada del Panel del dueño
+                              // — revierte a sabiendas el diseño
+                              // de la v1.10 («solo en la
+                              // Papelera»). Va PRIMERA del panel:
+                              // es la acción de mayor peso del
+                              // dueño y abrirla aquí no desplaza
+                              // la geometría de reposo de las
+                              // filas hermanas (todas quedan
+                              // bajo ella). El flujo es EL de la
+                              // Papelera, sin caminos nuevos:
+                              // doble confirmación, selector de
+                              // modo compartido y la misma op
+                              // eliminar_cliente (ver
+                              // _eliminarDefinitivoFlujo).
+                              ListTile(
+                                contentPadding: EdgeInsets.zero,
+                                leading: const Icon(
+                                    Icons.delete_forever_rounded,
+                                    color: AppColores.error,
+                                    size: 20),
+                                title: const Text(
+                                    'Eliminar definitivamente',
+                                    style: AppTexto.cuerpo),
+                                subtitle: const Text(
+                                    'Borra al cliente para siempre (con o sin estadísticas)',
+                                    style: AppTexto.secundario),
+                                onTap: _eliminarDefinitivo,
+                              ),
                               if (!esCasa)
                                 ListTile(
                                   contentPadding: EdgeInsets.zero,
@@ -6764,12 +6909,6 @@ class _FichaScreenState extends State<FichaScreen> {
                                 onTap: () =>
                                     mostrarPermisosExplicados(context),
                               ),
-                              // v1.10.0 (Bloque 2, Argón ajuste 4):
-                              // el borrado físico SALE de la ficha.
-                              // Archivar = enviar a papelera (ya
-                              // existe en TarjetaAccionesCliente).
-                              // El borrado físico deliberado vive
-                              // solo en la Papelera del Panel.
                             ],
                           ),
                         ),
