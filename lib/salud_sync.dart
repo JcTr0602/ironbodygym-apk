@@ -243,6 +243,15 @@ class SaludSyncDatos {
   /// Habana). Null en fotos construidas a mano (tests).
   final DateTime? cargadoEn;
 
+  /// 1.51 (SYNC-OPT-01 reducida): las 'enviada' atrapadas
+  /// que afloran (ver [enviadasAtascadasEnSalud]): solo
+  /// lectura, con uuid y edad, para inspección del puente.
+  /// Vacía = ninguna (o la cola no se pudo leer: la foto
+  /// no distingue, como el resto de conteos de la cola —
+  /// el estado general ya compone «sin verificar» con los
+  /// conteos null).
+  final List<EnviadaAtascadaSalud> enviadasAtascadas;
+
   const SaludSyncDatos({
     required this.tablas,
     required this.chequeoEn,
@@ -263,6 +272,7 @@ class SaludSyncDatos {
     this.telefonosSinLeer = false,
     this.modoDiarioSinLeer = false,
     this.cargadoEn,
+    this.enviadasAtascadas = const [],
   });
 }
 
@@ -488,6 +498,52 @@ String _notaTabla({
     case SemaforoTabla.verde:
       return 'Al día · $filas ${filas == 1 ? 'fila' : 'filas'}';
   }
+}
+
+/// 1.51 (SYNC-OPT-01 reducida): una op atrapada en
+/// 'enviada' que la Salud aflora: su uuid y su edad
+/// (null = el sello es ilegible o no existe: la edad no
+/// se puede saber, y la anomalía es en sí el dato).
+typedef EnviadaAtascadaSalud = ({String uuid, Duration? edad});
+
+/// Umbral del afloramiento: una 'enviada' sana se resuelve
+/// en segundos/minutos (el destrabe F-10 actúa a los 2 min);
+/// una que sigue 'enviada' pasadas 24 h ha sobrevivido a
+/// decenas de ciclos de verificación sin degradarse — en
+/// la práctica, el servidor la mantiene «pendiente» (en
+/// vuelo perpetuo en el puente) o su sello es ilegible.
+/// Degradarla a la fuerza la haría CANCELABLE con el cobro
+/// posiblemente vivo en el puente: la pieza es solo
+/// AFLORAMIENTO de lectura (uuid + edad, para inspección
+/// del operador sobre el puente), sin reenvío ni
+/// cancelación automáticos.
+const Duration umbralEnviadaAtascadaSalud = Duration(hours: 24);
+
+/// Pura: de las filas de ops_queue, las 'enviada' que
+/// afloran en Salud (ver [umbralEnviadaAtascadaSalud]).
+/// Una 'enviada' recién marcada siempre trae sello legible
+/// (markOp lo escribe al marcar), así que un sello NULL o
+/// ilegible es legado o corrupción: aflora con edad null.
+List<EnviadaAtascadaSalud> enviadasAtascadasEnSalud(
+  List<Map<String, dynamic>> ops, {
+  required DateTime ahora,
+  Duration umbral = umbralEnviadaAtascadaSalud,
+}) {
+  final out = <EnviadaAtascadaSalud>[];
+  for (final op in ops) {
+    if (op['estado'] != 'enviada') continue;
+    final ts = op['enviada_ts'];
+    final inst = ts is String ? DateTime.tryParse(ts) : null;
+    if (inst == null) {
+      out.add((uuid: '${op['op_uuid']}', edad: null));
+      continue;
+    }
+    final edad = ahora.difference(inst);
+    if (edad > umbral) {
+      out.add((uuid: '${op['op_uuid']}', edad: edad));
+    }
+  }
+  return out;
 }
 
 /// Carga la salud completa. Nunca lanza por una tabla: la
@@ -779,6 +835,22 @@ Future<SaludSyncDatos> cargarSaludSync() async {
     pendientes = await db.countPendingOps();
     fallidas = await db.countOpsFallidas();
   } catch (_) {}
+  // 1.51 (SYNC-OPT-01 reducida): el afloramiento de las
+  // 'enviada' atrapadas lee la cola en crudo (uuid + sello);
+  // si la lectura falla, la lista queda vacía y el estado
+  // general ya declara la cola sin verificar por los
+  // conteos de arriba.
+  var enviadasAtascadas = const <EnviadaAtascadaSalud>[];
+  try {
+    final filasEnviadas = await (await db.db).query('ops_queue',
+        columns: ['op_uuid', 'estado', 'enviada_ts'],
+        where: "estado = 'enviada'");
+    // La edad se mide por INSTANTE (ahoraUtcReal contra el
+    // instante que DateTime.tryParse recupera del sello con
+    // offset), no por hora de pared.
+    enviadasAtascadas = enviadasAtascadasEnSalud(filasEnviadas,
+        ahora: ahoraUtcReal());
+  } catch (_) {}
   // 1.36 (136-142): el trabajo fuera de la cola entra en la
   // foto de Salud; si su conteo falla queda null («sin
   // verificar»), no un cero fingido.
@@ -812,5 +884,6 @@ Future<SaludSyncDatos> cargarSaludSync() async {
     telefonosSinLeer: telefonosSinLeer,
     modoDiarioSinLeer: modoDiarioSinLeer,
     cargadoEn: ahoraHabana(),
+    enviadasAtascadas: enviadasAtascadas,
   );
 }

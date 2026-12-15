@@ -1590,12 +1590,21 @@ ResultadoOpServidor normalizarFilaResultado(Map<String, dynamic> fila) {
 /// recupera el instante real y la hora repetida del fall-back
 /// (1-nov, 01:00–02:00 dos veces) no resbala el corte como sí
 /// hacía la comparación lexicográfica en SQL. Sin sello
-/// (filas previas a v21) → se resetea; sello ilegible → NO se
-/// toca (el barrido la confirmará contra el servidor).
+/// (filas previas a v21) → es candidata.
+///
+/// 1.51 (SYNC-OPT-01 reducida): sello ILEGIBLE → también es
+/// candidata. Hasta la 1.50 devolvía false y la op no la
+/// rescataba NADIE (ni el destrabe F-10 ni el SQL de
+/// _forzarAtascadas, cuyo strftime del texto ilegible da
+/// NULL y la comparación sale falsa): limbo eterno. Ser
+/// candidata NO es degradarse: la degradación sigue gateada
+/// por la verificación del Paso 1 (solo se degrada la que el
+/// servidor NO conoce); una edad desconocida equivale a la
+/// de las filas sin sello, que ya eran candidatas.
 bool enviadaDebeResetear(String? enviadaTs, int corteEpochMs) {
   if (enviadaTs == null) return true;
   final inst = DateTime.tryParse(enviadaTs);
-  if (inst == null) return false;
+  if (inst == null) return true;
   return inst.millisecondsSinceEpoch < corteEpochMs;
 }
 
@@ -4017,8 +4026,16 @@ class SyncEngine {
       final filtroF =
           uidF == null ? '' : ' AND (user_id = ? OR user_id IS NULL)';
       final argsF = <Object?>[corteEpoch, if (uidF != null) uidF];
+      // 1.51 (SYNC-OPT-01 reducida): el término IS NULL del
+      // CAST caza el sello ILEGIBLE (strftime de un texto no
+      // parseable da NULL y `NULL < ?` salía falso: la vía
+      // manual tampoco rescataba esas ops, paridad con
+      // enviadaDebeResetear). El término no degrada a ciegas:
+      // la candidata pasa por la misma verificación de
+      // siempre antes de degradarse.
       const filtroTiempo =
           "estado = 'enviada' AND (enviada_ts IS NULL OR "
+          "CAST(strftime('%s', enviada_ts) AS INTEGER) IS NULL OR "
           "CAST(strftime('%s', enviada_ts) AS INTEGER) < ?)";
       final filasPrevias = await db.query('ops_queue',
           columns: ['op_uuid'],

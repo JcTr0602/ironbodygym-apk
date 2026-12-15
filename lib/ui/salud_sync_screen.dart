@@ -462,6 +462,31 @@ class _SaludSyncScreenState extends State<SaludSyncScreen> {
                         return AvisoEstado(
                             tipo: aviso.tipo, texto: aviso.texto);
                       }),
+                      // 1.51 (SYNC-OPT-01 reducida): afloramiento
+                      // de las 'enviada' atrapadas (>24 h sin
+                      // que ningún ciclo las degrade: el
+                      // servidor las mantiene «pendiente»).
+                      // Solo lectura: se listan con uuid y
+                      // edad para inspección del puente; la
+                      // app no las reenvía ni las cancela.
+                      if (d.enviadasAtascadas.isNotEmpty) ...[
+                        const SizedBox(height: AppEspacio.md),
+                        AvisoEstado(
+                          tipo: TipoAviso.aviso,
+                          texto: 'Hay '
+                              '${d.enviadasAtascadas.length} '
+                              '${d.enviadasAtascadas.length == 1 ? 'operación enviada' : 'operaciones enviadas'} '
+                              'que el servidor lleva más de un '
+                              'día sin confirmar. No se reenvían '
+                              'ni se cancelan solas: el servidor '
+                              'aún las está procesando. Si el '
+                              'atasco sigue, pasa estos códigos '
+                              'a soporte:\n'
+                              '${d.enviadasAtascadas.map((e) => '· ${e.uuid}'
+                                  '${e.edad == null ? ' (sin fecha de envío legible)' : ' — hace ${e.edad!.inDays > 0 ? '${e.edad!.inDays} d' : '${e.edad!.inHours} h'}'}'
+                              ).join('\n')}',
+                        ),
+                      ],
                       // F3B-28 (nivel 2): «tu siguiente
                       // acción» — cero o UNA primaria según
                       // el mismo estado del veredicto. Al
