@@ -330,7 +330,7 @@ void main() {
       'CAMPO 15:05 · la pestaña «Progreso y Marcas» también '
       'se desplaza con el gesto', (tester) async {
     await montarFicha(tester);
-    await tester.tap(find.text('Progreso')); // E3-F (F-A): la pestaña 1 se llama «Progreso»
+    await tester.tap(find.text('Medidas y fotos')); // 1.51 (B2a-10): la pestaña 1 se llama «Medidas y fotos»
     await _drenar(tester);
     debugPrint('SCROLL-INICIO t1: ${_fotoScroll(tester)}');
     await _arrastrarSubir(tester, find.byType(ListView).first);

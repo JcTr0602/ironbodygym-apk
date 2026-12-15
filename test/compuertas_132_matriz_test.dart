@@ -832,11 +832,12 @@ void main() {
       for (final pestana in [
         // E3-F (F-A §1.4): pestañas honestas — la 0 ya
         // no es «Pagos y Notas» (la información del
-        // cliente abre la pestaña), la 1 es «Progreso»
+        // cliente abre la pestaña); 1.51 (B2a-10): la 0
+        // es «Cliente y pagos», la 1 «Medidas y fotos»
         // y la 2 «App y gestión».
-        'Progreso',
+        'Medidas y fotos',
         'App y gestión',
-        'El cliente',
+        'Cliente y pagos',
       ]) {
         await tester.tap(find.text(pestana));
         await _drenar(tester, vueltas: 4, ms: 80);

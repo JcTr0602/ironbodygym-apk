@@ -167,3 +167,25 @@ class ThemeController {
     await setTema(sig);
   }
 }
+
+/// 1.51 (B5b-16, resto): la etiqueta del tema que Ajustes
+/// enseña dice lo que se VE, no solo lo guardado — con el
+/// Modo Sol encendido lo visible es el claro de Papel
+/// Frío aunque el tema guardado sea otro, y la fila lo
+/// nombra «Sol». Sin Sol, la etiqueta es la del tema
+/// guardado de siempre. PURA (la divergencia de ejecución
+/// ya la corrigió A7f-13; esto es solo la etiqueta).
+String etiquetaTemaAjustes({
+  required String temaGuardado,
+  required bool modoSolActivo,
+}) {
+  if (modoSolActivo) return 'Sol';
+  switch (temaGuardado) {
+    case 'claro':
+      return 'Claro';
+    case 'oscuro':
+      return 'Oscuro';
+    default:
+      return 'Según el sistema';
+  }
+}
