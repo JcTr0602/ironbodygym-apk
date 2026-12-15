@@ -9586,6 +9586,14 @@ class SyncEngine {
   /// ciclo, con la op ya terminal.
   final Set<int> _refrescoSinEscrituraPendientes = <int>{};
 
+  /// 1.51 (SYNC-OPT-06): memoria en RAM de «este servidor no
+  /// expone obtener_estado_clientes» — tras el primer 404
+  /// PGRST202, el drenado va directo a la vía individual
+  /// transitoria sin reintentar la batch en cada ciclo. Vive
+  /// lo que la vida del proceso (un despliegue de servidor se
+  /// recoge al reiniciar la app).
+  bool _rpcBatchClientesAusente = false;
+
   /// Costura de test: clientes con refresco puntual pendiente
   /// (mismo patrón que [pullProtegidoPendienteParaTest]).
   Set<int> get refrescoSinEscrituraPendientesParaTest =>
@@ -9595,6 +9603,15 @@ class SyncEngine {
   /// drenado real corre al final de cada ciclo de sync).
   Future<void> drenarRefrescosSinEscrituraParaTest() =>
       _refrescarClientesSinEscrituraPendientes();
+
+  /// Costura de test (1.51, SYNC-OPT-06): limpia el conjunto
+  /// de RAM y la memoria de batch ausente entre casos (el
+  /// singleton del motor sobrevive a la suite).
+  @visibleForTesting
+  void limpiarRefrescosSinEscrituraParaTest() {
+    _refrescoSinEscrituraPendientes.clear();
+    _rpcBatchClientesAusente = false;
+  }
 
   /// Reconciliación de un cierre 'aplicada' sin escritura:
   /// vía principal determinista desde el resultado (cero
@@ -9702,6 +9719,12 @@ class SyncEngine {
   /// contra el servidor. Cada cliente va con su propia red:
   /// un fallo deja el espejo como está.
   ///
+  /// 1.51 (SYNC-OPT-06, parte app): la obtención es por la RPC
+  /// batch `obtener_estado_clientes` en lotes de 50 (la
+  /// singular queda como vía transitoria SOLO si el servidor
+  /// no expone la batch); la aplicación sigue por id y en
+  /// orden, con estas mismas reglas.
+  ///
   /// 1.39 (Argón H-03, pata 1): el conjunto de trabajo es la
   /// UNIÓN del durable (meta) y el de RAM, así que el primer
   /// drenado tras un arranque reanuda lo que una vida
@@ -9741,7 +9764,18 @@ class SyncEngine {
     // anotado (durable + RAM) para el próximo ciclo.
     final relojDrenado = Stopwatch()..start();
     const presupuestoDrenado = Duration(seconds: 60);
-    for (final cid in ids) {
+    // 1.51 (SYNC-OPT-06, parte app): la OBTENCIÓN va por la
+    // RPC batch `obtener_estado_clientes` en lotes de 50; la
+    // APLICACIÓN sigue por id y en orden, con las mismas
+    // reglas de siempre (ver _aplicarRefrescoCliente y
+    // _cerrarIntentoRefresco). La RPC de servidor la despliega
+    // otro carril: contra un servidor sin ella (404 PGRST202),
+    // esta vida degrada a la vía individual transitoria dentro
+    // del mismo presupuesto.
+    final lista = ids.toList();
+    var viaIndividual = _rpcBatchClientesAusente;
+    var i = 0;
+    while (i < lista.length) {
       if (relojDrenado.elapsed > presupuestoDrenado) {
         AppLog.aviso('sync', 'refresco_sin_escritura_presupuesto',
             d: 'drenado cortado por presupuesto; el resto '
@@ -9756,12 +9790,70 @@ class SyncEngine {
       // no todos los llamadores del drenado envuelven su
       // cierre en esa captura.
       if (_lockPerdido) return;
-      var resuelto = false;
-      // A1-16·b: el refresco no se consumó porque queda
-      // una op LOCAL no terminal de ese cliente — el
-      // estado del servidor aún no puede juzgarse y este
-      // ciclo NO cuenta como intento para la caducidad.
-      var bloqueadoPorOpLocal = false;
+      if (!viaIndividual) {
+        final lote = lista.skip(i).take(50).toList();
+        Map<String, dynamic>? mapaLote;
+        try {
+          final r = await _postAuth(
+            Uri.parse(
+                '$_base/rest/v1/rpc/obtener_estado_clientes'),
+            headers: {'Content-Type': 'application/json'},
+            body: jsonEncode({'p_ids': lote}),
+            timeout: const Duration(seconds: 20),
+          );
+          if (r.statusCode == 200) {
+            final dec = jsonDecode(r.body);
+            if (dec is Map) {
+              mapaLote = Map<String, dynamic>.from(dec);
+            }
+          } else if (_esRpcInexistente(r)) {
+            // App nueva contra servidor viejo: SOLO este
+            // desenlace abre la vía individual transitoria
+            // (y se memoriza en RAM para esta vida).
+            _rpcBatchClientesAusente = true;
+            viaIndividual = true;
+            AppLog.aviso('sync', 'refresco_batch_ausente',
+                d: 'el servidor no expone '
+                    'obtener_estado_clientes: vía individual '
+                    'transitoria en este drenado');
+            continue;
+          }
+        } on SessionExpired {
+          // Sesión muerta contra el lote: no se aplicó nada
+          // de él — ni se aplica ni se retira lo no procesado.
+          _sinSesionEnCorrida = true;
+          _sesionVencida();
+          AppLog.error('sync',
+              'refresco_sin_escritura_sesion_expirada',
+              d: 'drenado cortado: la sesión venció en un lote');
+          return;
+        } catch (_) {}
+        if (mapaLote == null) {
+          // Fallo de lote (timeout/red/5xx): NO caer a la vía
+          // individual — reproduciría la serie que la batch
+          // existe para evitar. Todos quedan anotados y el
+          // drenado se detiene.
+          AppLog.aviso('sync', 'refresco_batch_fallo',
+              d: 'lote de ${lote.length} caído; el drenado se '
+                  'detiene y todos quedan anotados');
+          return;
+        }
+        for (final cid in lote) {
+          if (_lockPerdido) return;
+          final ap =
+              await _aplicarRefrescoCliente(cid, mapaLote['$cid']);
+          await _cerrarIntentoRefresco(cid,
+              resuelto: ap.resuelto, bloqueado: ap.bloqueado);
+        }
+        i += lote.length;
+        continue;
+      }
+      // Vía individual transitoria (solo con la batch ausente
+      // en el servidor): la obtención de siempre, cliente a
+      // cliente, dentro del mismo presupuesto.
+      final cid = lista[i];
+      Object? resIndividual;
+      var respondio = false;
       try {
         final r = await _postAuth(
           Uri.parse('$_base/rest/v1/rpc/obtener_estado_cliente'),
@@ -9770,83 +9862,108 @@ class SyncEngine {
           timeout: const Duration(seconds: 20),
         );
         if (r.statusCode == 200) {
-          final res = jsonDecode(r.body);
-          // La RPC devuelve null sin lanzar cuando el cliente
-          // no existe en el servidor: nada que refrescar (y,
-          // por la regla de arriba, tampoco se retira).
-          if (res != null) {
-            final data =
-                res is Map ? Map<String, dynamic>.from(res) : null;
-            if (data != null) {
-              final dataJson = jsonEncode(data['data'] ?? data);
-              // 1.39 (Argón M4A-02): lectura tolerante del
-              // seq — el cast duro `(as num?)` reventaba si
-              // el seq llegaba como texto y el catch genérico
-              // dejaba al cliente anotado para siempre, sin
-              // rastro.
-              final refrescado = await _db.refrescarMirrorCliente(
-                  cid, dataJson, enteroTolerante(data['sync_seq']) ?? 0);
-              if (!refrescado) bloqueadoPorOpLocal = true;
-              if (refrescado) {
-                resuelto = true;
-                try {
-                  await _db.actualizarFtsCliente(cid, dataJson, null);
-                } catch (_) {}
-              }
-            }
-          }
+          respondio = true;
+          resIndividual = jsonDecode(r.body);
         }
       } on SessionExpired {
         // 1.39 (Argón M4A-02): la sesión venció a mitad del
-        // drenado — NO se traga como un fallo más: se marca
-        // la corrida, se procesa el vencimiento (retira la
-        // sesión, avisa a la UI y vacía las anotaciones) y
-        // el bucle se corta. Seguir disparando contra la
-        // sesión muerta solo quemaba un viaje por cliente
-        // y dejaba el atasco invisible.
+        // drenado — se marca la corrida, se procesa el
+        // vencimiento y el bucle se corta: lo no procesado ni
+        // se aplica ni sale del conjunto.
         _sinSesionEnCorrida = true;
         _sesionVencida();
         AppLog.error('sync', 'refresco_sin_escritura_sesion_expirada',
             d: 'drenado cortado: la sesión venció a mitad');
         return;
       } catch (_) {}
-      if (resuelto) {
-        _refrescoSinEscrituraPendientes.remove(cid);
-        try {
+      final ap = respondio
+          ? await _aplicarRefrescoCliente(cid, resIndividual)
+          : (resuelto: false, bloqueado: false);
+      await _cerrarIntentoRefresco(cid,
+          resuelto: ap.resuelto, bloqueado: ap.bloqueado);
+      i++;
+    }
+  }
+
+  /// 1.51 (SYNC-OPT-06): ¿la respuesta de PostgREST dice «esta
+  /// función no existe»? (404 con código PGRST202 o el nombre
+  /// de la función en el mensaje). Es el ÚNICO desenlace que
+  /// abre la vía individual transitoria del drenado.
+  bool _esRpcInexistente(http.Response r) {
+    if (r.statusCode != 404) return false;
+    return r.body.contains('PGRST202') ||
+        r.body.contains('obtener_estado_clientes') ||
+        r.body.toLowerCase().contains('does not exist');
+  }
+
+  /// 1.51 (SYNC-OPT-06): aplica UNA entrada de estado (de la
+  /// RPC singular o de la batch: misma forma) al espejo de
+  /// [cid]. Devuelve si el refresco se consumó y si lo bloqueó
+  /// una op local no terminal. La RPC devuelve null sin lanzar
+  /// cuando el cliente no existe en el servidor: nada que
+  /// refrescar (y tampoco se retira la anotación).
+  Future<({bool resuelto, bool bloqueado})> _aplicarRefrescoCliente(
+      int cid, Object? res) async {
+    if (res == null) return (resuelto: false, bloqueado: false);
+    final data = res is Map ? Map<String, dynamic>.from(res) : null;
+    if (data == null) return (resuelto: false, bloqueado: false);
+    final dataJson = jsonEncode(data['data'] ?? data);
+    // 1.39 (Argón M4A-02): lectura tolerante del seq — el cast
+    // duro `(as num?)` reventaba si el seq llegaba como texto y
+    // el catch genérico dejaba al cliente anotado para
+    // siempre, sin rastro.
+    final refrescado = await _db.refrescarMirrorCliente(
+        cid, dataJson, enteroTolerante(data['sync_seq']) ?? 0);
+    if (!refrescado) return (resuelto: false, bloqueado: true);
+    try {
+      await _db.actualizarFtsCliente(cid, dataJson, null);
+    } catch (_) {}
+    return (resuelto: true, bloqueado: false);
+  }
+
+  /// 1.51 (SYNC-OPT-06): el cierre de UN intento de refresco,
+  /// compartido por la vía batch y la individual: consumado →
+  /// sale del conjunto (RAM + durable) y se limpia su contador;
+  /// bloqueado por op local → sin conteo ni caducidad
+  /// (A1-16·b); resto → caducidad larga F1C-21 (30 intentos).
+  Future<void> _cerrarIntentoRefresco(int cid,
+      {required bool resuelto, required bool bloqueado}) async {
+    if (resuelto) {
+      _refrescoSinEscrituraPendientes.remove(cid);
+      try {
+        await _db.quitarRefrescoSinEscrituraPendiente(cid);
+        await _db.setMeta('refresco_intentos_$cid', '');
+      } catch (_) {}
+    } else if (bloqueado) {
+      // A1-16·b: sin conteo de intento ni caducidad — la op
+      // local viva manda; cuando llegue a terminal, el
+      // próximo drenado juzga el estado de verdad.
+      AppLog.info('sync', 'refresco_sin_escritura_bloqueado_op',
+          d: 'cliente=$cid: op local no terminal en vuelo');
+    } else {
+      // 1.48 (F1C-21): caducidad LARGA de la anotación, sin
+      // tocar la regla H-03 de no retirar ante la primera
+      // señal — un cliente imposible (la RPC devuelve null
+      // para siempre) quemaba un POST de hasta 20 s en CADA
+      // ciclo, para siempre. Tras 30 drenados sin consumar,
+      // la anotación se retira con rastro; el remedio manual
+      // (re-descarga) sigue existiendo.
+      try {
+        final intentos = (int.tryParse(
+                    await _db.getMeta('refresco_intentos_$cid') ??
+                        '') ??
+                0) +
+            1;
+        if (intentos >= 30) {
+          _refrescoSinEscrituraPendientes.remove(cid);
           await _db.quitarRefrescoSinEscrituraPendiente(cid);
           await _db.setMeta('refresco_intentos_$cid', '');
-        } catch (_) {}
-      } else if (bloqueadoPorOpLocal) {
-        // A1-16·b: sin conteo de intento ni caducidad —
-        // la op local viva manda; cuando llegue a terminal,
-        // el próximo drenado juzga el estado de verdad.
-        AppLog.info('sync', 'refresco_sin_escritura_bloqueado_op',
-            d: 'cliente=$cid: op local no terminal en vuelo');
-      } else {
-        // 1.48 (F1C-21): caducidad LARGA de la anotación, sin
-        // tocar la regla H-03 de no retirar ante la primera
-        // señal — un cliente imposible (la RPC devuelve null
-        // para siempre) quemaba un POST de hasta 20 s en CADA
-        // ciclo, para siempre. Tras 30 drenados sin consumar,
-        // la anotación se retira con rastro; el remedio manual
-        // (re-descarga) sigue existiendo.
-        try {
-          final intentos = (int.tryParse(
-                      await _db.getMeta('refresco_intentos_$cid') ??
-                          '') ??
-                  0) +
-              1;
-          if (intentos >= 30) {
-            _refrescoSinEscrituraPendientes.remove(cid);
-            await _db.quitarRefrescoSinEscrituraPendiente(cid);
-            await _db.setMeta('refresco_intentos_$cid', '');
-            AppLog.aviso('sync', 'refresco_sin_escritura_caducado',
-                d: 'cliente=$cid intentos=$intentos');
-          } else {
-            await _db.setMeta('refresco_intentos_$cid', '$intentos');
-          }
-        } catch (_) {}
-      }
+          AppLog.aviso('sync', 'refresco_sin_escritura_caducado',
+              d: 'cliente=$cid intentos=$intentos');
+        } else {
+          await _db.setMeta('refresco_intentos_$cid', '$intentos');
+        }
+      } catch (_) {}
     }
   }
 
