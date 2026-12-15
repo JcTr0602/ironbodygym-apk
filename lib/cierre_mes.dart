@@ -289,6 +289,7 @@ Future<EstadoCierreMes> evaluarCierreMes(String pref) async {
     final pendientes = await db.countPendingOps();
     var atrasados = 0;
     var sinRegistroEnTurno = 0;
+    var registroInvalidoEnTurno = 0;
     var telefonosVerificables = true;
     try {
       final evaluados = await evaluarTelefonosSync();
@@ -301,6 +302,14 @@ Future<EstadoCierreMes> evaluarCierreMes(String pref) async {
         if (t.estado == EstadoSyncTelefono.atrasado) atrasados++;
         if (t.enTurno && t.estado == EstadoSyncTelefono.sinRegistro) {
           sinRegistroEnTurno++;
+        }
+        // 1.51 (A1-24·d): un registro presente pero corrupto
+        // tampoco deja COMPROBAR la sync de ese teléfono en
+        // turno: fail-closed, como el sin registro — el cierre
+        // no se firma sobre un dato dañado.
+        if (t.enTurno &&
+            t.estado == EstadoSyncTelefono.registroInvalido) {
+          registroInvalidoEnTurno++;
         }
       }
     } catch (e) {
@@ -329,12 +338,20 @@ Future<EstadoCierreMes> evaluarCierreMes(String pref) async {
                           'EN TURNO sin ninguna sincronización '
                           'registrada: no se puede cerrar sin '
                           'saber si su trabajo llegó.'
-                      : 'Nada pendiente de subir y ningún '
+                      : registroInvalidoEnTurno > 0
+                          ? 'Hay $registroInvalidoEnTurno '
+                              '${registroInvalidoEnTurno == 1 ? 'teléfono' : 'teléfonos'} '
+                              'EN TURNO con el registro de '
+                              'sincronización no válido: no se '
+                              'puede cerrar sin saber si su '
+                              'trabajo llegó.'
+                          : 'Nada pendiente de subir y ningún '
                           'teléfono en turno atrasado.',
       verificado: pendientes == 0 &&
           telefonosVerificables &&
           atrasados == 0 &&
-          sinRegistroEnTurno == 0,
+          sinRegistroEnTurno == 0 &&
+          registroInvalidoEnTurno == 0,
       esManual: false,
       // 1.36 H-B3 (136-815): la checklist completa y el
       // estado «no verificable» cuando la lectura falló.
@@ -350,6 +367,10 @@ Future<EstadoCierreMes> evaluarCierreMes(String pref) async {
           '$sinRegistroEnTurno '
               '${sinRegistroEnTurno == 1 ? 'teléfono' : 'teléfonos'} en '
               'turno sin registro de sync',
+        if (registroInvalidoEnTurno > 0)
+          '$registroInvalidoEnTurno '
+              '${registroInvalidoEnTurno == 1 ? 'teléfono' : 'teléfonos'} en '
+              'turno con registro de sync no válido',
       ],
       noVerificable: !telefonosVerificables,
       destinoId: 'sync',

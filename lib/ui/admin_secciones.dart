@@ -1717,6 +1717,10 @@ class _SeccionDiagnosticoScreenState extends State<SeccionDiagnosticoScreen> {
       return switch (e) {
         EstadoSyncTelefono.atrasado => 0,
         EstadoSyncTelefono.sinRegistro => 1,
+        // 1.51 (A1-24·d): el registro corrupto entra en la
+        // lista de atención con el rango de los «sin registro
+        // válido» — no queda invisible ni disfrazado.
+        EstadoSyncTelefono.registroInvalido => 1,
         EstadoSyncTelefono.inactivo => 2,
         EstadoSyncTelefono.sinVerificar => 3,
         EstadoSyncTelefono.alDia => 4,
@@ -1753,6 +1757,14 @@ class _SeccionDiagnosticoScreenState extends State<SeccionDiagnosticoScreen> {
           AppColores.alerta,
           Icons.schedule_rounded,
           ' · inactivo'
+        ),
+      // 1.51 (A1-24·d): pintado propio del registro corrupto
+      // (la etiqueta ya dice «Registro no válido»: aquí solo
+      // el color y el icono de atención, sin sufijo duplicado).
+      EstadoSyncTelefono.registroInvalido => (
+          AppColores.alerta,
+          Icons.error_outline_rounded,
+          ''
         ),
       _ => (null, null, ''),
     };
