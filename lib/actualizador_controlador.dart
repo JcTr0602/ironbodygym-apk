@@ -834,8 +834,24 @@ class ActualizadorControlador {
       return (estado: estado, parche: false);
     }
     // Un motivo de dispositivo ya registrado para esta
-    // release no se reintenta en cada pasada.
-    if (estado.motivoNoLigera != null) {
+    // release no se reintenta en cada pasada — salvo los
+    // que CADUCAN:
+    // 1.51 · PORTE ACT (pieza 3, M3B-D2-08 adaptada):
+    // `sha_origen` caduca como los transitorios — el
+    // origen SÍ puede cambiar sin cambiar el
+    // versionCode: reinstalar el APK correcto por
+    // USB/Bluetooth sobre una build distinta es la
+    // reparación de campo habitual, y con el motivo
+    // eterno la vía ligera moría para toda la release
+    // aunque el teléfono ya tuviera el origen bueno.
+    // `no_legible` (legado persistido antes de A4A-30) y
+    // `sin_espacio` se re-evalúan igual, como en la
+    // fuente. El coste es re-hashear el origen (~1 s) en
+    // las pasadas mientras el motivo viva.
+    if (estado.motivoNoLigera != null &&
+        estado.motivoNoLigera != MotivoDelta.noLegible &&
+        estado.motivoNoLigera != MotivoDelta.sinEspacio &&
+        estado.motivoNoLigera != MotivoDelta.shaOrigen) {
       return (estado: estado, parche: false);
     }
     if (!parcheDentroDeUmbral(p, oferta.tamanoBytes)) {
@@ -919,6 +935,13 @@ class ActualizadorControlador {
       parcheSha256: p.sha256,
       parcheSizeBytes: p.tamanoBytes,
       parcheEtag: p.etag,
+      // 1.51 · PORTE ACT (M3B-D2-08): adoptar tras una
+      // pre-validación buena LIMPIA el motivo viejo —
+      // sin esto, un `sha_origen` ya curado seguía
+      // vetando la promesa ligera en las superficies
+      // (esLigeraDisponible) aunque el controlador ya
+      // estuviera bajando el parche.
+      limpiarMotivoNoLigera: estado.motivoNoLigera != null,
     );
     if (estado.parcheSha256 != p.sha256) {
       adoptado = adoptado.copyWith(parcheDownloadedBytes: 0);
