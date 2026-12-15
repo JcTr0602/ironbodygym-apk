@@ -2076,7 +2076,13 @@ class SyncEngine {
     try {
       Supabase.instance.client.auth.onAuthStateChange
           .listen((d) {
-        if (d.session == null) cancelarBarridosDiferidos();
+        if (d.session == null) {
+          cancelarBarridosDiferidos();
+          // 1.51 (SYNC-OPT-03): la memoria «servidor sin
+          // columna tablas_seq» muere con la sesión — un login
+          // nuevo no hereda el juicio sobre otro servidor.
+          _servidorSinTablasSeq = false;
+        }
       });
     } catch (_) {}
   }
@@ -2163,6 +2169,69 @@ class SyncEngine {
   // sincronizarScope) con un pull silencioso extra, para pisar el
   // estado optimista local sin esperar al ciclo de 2 minutos.
   bool _pullProtegidoPendiente = false;
+
+  /// 1.51 (SYNC-OPT-02): clave de meta de la bandera DURABLE del
+  /// pull protegido. Hasta la 1.50 la bandera era solo RAM: si el
+  /// proceso moría entre el armado y el consumo de fin de ciclo,
+  /// el remedio se perdía para siempre (el propio catch F1C-20 lo
+  /// decía). La meta guarda '1' mientras el remedio siga
+  /// pendiente; ausente/vacía = sin pendiente.
+  static const _kMetaPullProtegidoPendiente =
+      'pull_protegido_pendiente';
+
+  /// 1.51 (SYNC-OPT-02): la rehidratación desde la meta corre
+  /// UNA vez por vida del proceso (sin bucle en caliente): la
+  /// bandera durable solo puede NACER de un armado, y todo
+  /// armado pasa por [_armarPullProtegidoPendiente], que ya
+  /// escribe la meta al momento.
+  bool _pullProtegidoRehidratado = false;
+
+  /// 1.51 (SYNC-OPT-02): setter ÚNICO de la bandera de pull
+  /// protegido. Escribe la meta durable PRIMERO y la RAM
+  /// después; si la escritura en meta falla, queda la RAM
+  /// (comportamiento de hasta la 1.50) + log, sin abortar el
+  /// flujo que armó el remedio.
+  Future<void> _armarPullProtegidoPendiente(String origen) async {
+    try {
+      await _db.setMeta(_kMetaPullProtegidoPendiente, '1');
+    } catch (e) {
+      AppLog.error('sync', 'pull_protegido_armar_fallo',
+          d: '$origen: $e');
+    }
+    _pullProtegidoPendiente = true;
+  }
+
+  /// 1.51 (SYNC-OPT-02): rehidratación monotónica al arranque —
+  /// solo PONE la bandera (desde la meta durable), nunca la
+  /// quita ni invoca el pull. Triestado de lectura: si leer la
+  /// meta FALLA, eso no es «sin pendiente» — no se limpia nada
+  /// a ciegas y la bandera de RAM queda como está.
+  Future<void> _rehidratarPullProtegidoPendiente() async {
+    if (_pullProtegidoRehidratado) return;
+    _pullProtegidoRehidratado = true;
+    final String? v;
+    try {
+      v = await _db.getMeta(_kMetaPullProtegidoPendiente);
+    } catch (e) {
+      AppLog.error('sync', 'pull_protegido_rehidratar_fallo',
+          d: '$e');
+      return;
+    }
+    if (v == '1') _pullProtegidoPendiente = true;
+  }
+
+  /// 1.51 (SYNC-OPT-02): limpieza de meta+RAM SOLO tras el
+  /// éxito del pull protegido (ver [_pullSiProtegidoPendiente]).
+  /// Si la limpieza de la meta falla, la siguiente vida
+  /// re-ejecuta el pull una vez: es idempotente.
+  Future<void> _limpiarPullProtegidoPendiente() async {
+    _pullProtegidoPendiente = false;
+    try {
+      await _db.setMeta(_kMetaPullProtegidoPendiente, '');
+    } catch (e) {
+      AppLog.error('sync', 'pull_protegido_limpiar_fallo', d: '$e');
+    }
+  }
 
   /// 1.23 AT-04: mutaciones sobre un cliente EXISTENTE (su fila
   /// del espejo tiene id > 0): su reflejo optimista NO se deshace
@@ -2356,6 +2425,74 @@ class SyncEngine {
   /// (0 en una instalación limpia) contra el watermark (0) y
   /// sellaba «al día» un teléfono vacío con la sesión muerta.
   int? _serverSeqConfirmadoEnCorrida;
+
+  /// 1.51 (SYNC-OPT-03): memoria en RAM de «este servidor no
+  /// tiene la columna tablas_seq» — tras el primer 400 que la
+  /// nombra, la confirmación ligera va directa al select ligero
+  /// y no paga el GET condenado en cada confirmación. Se
+  /// olvida al perderse la sesión (el listener de auth del
+  /// constructor): un login nuevo puede ser contra otro
+  /// servidor.
+  bool _servidorSinTablasSeq = false;
+
+  /// 1.51 (SYNC-OPT-11): el mapa `tablas_seq` DE ESTA corrida
+  /// (operación externa en curso). [_mapaLeidoEnCorrida]
+  /// distingue «nadie lo leyó aún» de «leído y resultó nulo»:
+  /// sin esa distinción, un mapa nulo se re-leería en cada
+  /// decisión de la misma operación. Se resetea al inicio de
+  /// cada operación externa (_doPull, sincronizarScope,
+  /// _doPullConfirmacion) y lo puebla quien primero lo lea
+  /// (_download vía [_mapaDeLaCorrida], la lectura fusionada
+  /// de la confirmación, o la propia compuerta).
+  ({Map<String, int> mapa, int? adminSeqMax})? _mapaTablasSeqCorrida;
+  bool _mapaLeidoEnCorrida = false;
+
+  void _resetMapaCorrida() {
+    _mapaTablasSeqCorrida = null;
+    _mapaLeidoEnCorrida = false;
+  }
+
+  /// 1.51 (SYNC-OPT-11): el mapa de la corrida — si nadie lo
+  /// leyó en esta operación, se lee UNA vez (1 GET contra los
+  /// 4 que ahorra la compuerta). SessionExpired propaga (la
+  /// lee [_leerMapaTablasSeq], A1-18·a): no se disfraza de
+  /// «sin mapa».
+  Future<({Map<String, int> mapa, int? adminSeqMax})?>
+      _mapaDeLaCorrida() async {
+    if (_mapaLeidoEnCorrida) return _mapaTablasSeqCorrida;
+    final lectura = await _leerMapaTablasSeq();
+    _mapaTablasSeqCorrida = lectura;
+    _mapaLeidoEnCorrida = true;
+    return lectura;
+  }
+
+  /// 1.51 (SYNC-OPT-11): la decisión ÚNICA de bajar las
+  /// incidencias, extraída de la compuerta de la confirmación
+  /// ligera. Semántica OR: si ALGUNA de las 4 claves se movió
+  /// (su seq del mapa supera el watermark local), bajan las 4
+  /// en el orden FK de siempre. La granularidad por sub-tabla
+  /// queda RECHAZADA: sin prueba de que una sub-bajada nunca
+  /// deje huérfanos locales, sería una optimización nueva
+  /// disfrazada de extensión. Guardas: mapa null o clave
+  /// AUSENTE → bajan las 4 (el comportamiento sin compuerta
+  /// de hoy es el respaldo: ante la duda, bajar).
+  Future<bool> _debenBajarIncidencias(Map<String, int>? mapa) async {
+    if (mapa == null) return true;
+    const pares = [
+      ('sync_incidencias_tipos', 'incidencias_tipos'),
+      ('sync_incidencias', 'incidencias'),
+      ('sync_incidencias_comentarios', 'incidencias_comentarios'),
+      ('sync_incidencias_fotos', 'incidencias_fotos'),
+    ];
+    for (final (claveSup, tablaLocal) in pares) {
+      final enMapa = mapa[claveSup];
+      if (enMapa == null) return true;
+      if (enMapa > await _db.getWatermarkTabla(tablaLocal)) {
+        return true;
+      }
+    }
+    return false;
+  }
 
   /// 1.32 (O2F2S, Pieza 4): la bajada de esta corrida abortó
   /// en la guarda de JWT (sesión presente pero no vigente, o
@@ -4915,6 +5052,9 @@ class SyncEngine {
   /// ni siquiera corrió porque ya había uno en curso.
   Future<ResultadoScopeDetallado> sincronizarScopeDetallado(
       String scope) async {
+    // 1.51 (SYNC-OPT-11): operación externa — el mapa de la
+    // corrida nace limpio.
+    _resetMapaCorrida();
     // H-08: el alcance también se intersecta con el rol.
     final tablas = SyncScope.resolver(scope, esAdmin: _esAdminSeguro);
     if (tablas.isEmpty) {
@@ -4976,10 +5116,26 @@ class SyncEngine {
           // corren con el MISMO corte que la bajada (antes solo
           // _download lo recibía y las cuatro sub-bajadas
           // paginaban sin presupuesto).
-          n += await _pullTiposIncidencia(corte: corteScope);
-          n += await _pullIncidencias(corte: corteScope);
-          n += await _pullIncidenciasComentarios(corte: corteScope);
-          n += await _pullIncidenciasFotos(corte: corteScope);
+          // 1.51 (SYNC-OPT-11): compuerta del mapa, como en el
+          // pull completo — orden corte→mapa (con el corte
+          // agotado ni el GET del mapa se paga) y el mapa es el
+          // de la corrida (si nadie lo leyó en esta operación,
+          // se lee una vez). SessionExpired al leerlo propaga
+          // a la rama de sesión del alcance, sin sub-bajadas
+          // y sin avance de watermarks.
+          if (!corteScope.agotado) {
+            final lecturaCorrida = await _mapaDeLaCorrida();
+            if (await _debenBajarIncidencias(lecturaCorrida?.mapa)) {
+              n += await _pullTiposIncidencia(corte: corteScope);
+              n += await _pullIncidencias(corte: corteScope);
+              n += await _pullIncidenciasComentarios(
+                  corte: corteScope);
+              n += await _pullIncidenciasFotos(corte: corteScope);
+            } else {
+              AppLog.info('sync', 'incidencias_scope_saltadas_mapa',
+                  d: 'alcance=$scope: el mapa no trae novedad');
+            }
+          }
           // Argón 1.21 (pregunta 1): NO se llama a
           // _pullIncidenciasHistorial(): la tabla
           // sync_incidencias_historial no existe en Supabase y
@@ -6593,6 +6749,29 @@ class SyncEngine {
   /// el servidor no lo expone (400: la columna no existe) o
   /// la fila no lo trae (el puente aún no lo publica): sin
   /// mapa, TODO se comporta como hoy.
+  /// 1.51 (SYNC-OPT-03): parser del mapa `tablas_seq` crudo,
+  /// extraído y COMPARTIDO entre [_leerMapaTablasSeq] (que no
+  /// cambia de contrato: otros llamantes lo usan) y la lectura
+  /// fusionada [_leerEstadoYMapaConfirmacion]. null si el
+  /// crudo no es un mapa (la columna no vino o el puente aún
+  /// no la publica).
+  static ({Map<String, int> mapa, int? adminSeqMax})?
+      _parsearMapaTablasSeq(Object? crudo) {
+    if (crudo is! Map) return null;
+    final mapa = <String, int>{};
+    int? adminSeqMax;
+    for (final e in crudo.entries) {
+      final v = enteroTolerante(e.value);
+      if (v == null) continue;
+      if (e.key == '__admin_seq_max') {
+        adminSeqMax = v;
+      } else {
+        mapa['${e.key}'] = v;
+      }
+    }
+    return (mapa: mapa, adminSeqMax: adminSeqMax);
+  }
+
   Future<({Map<String, int> mapa, int? adminSeqMax})?>
       _leerMapaTablasSeq() async {
     try {
@@ -6601,20 +6780,7 @@ class SyncEngine {
       if (r.statusCode != 200) return null;
       final rows = jsonDecode(r.body) as List;
       if (rows.isEmpty) return null;
-      final crudo = rows.first['tablas_seq'];
-      if (crudo is! Map) return null;
-      final mapa = <String, int>{};
-      int? adminSeqMax;
-      for (final e in crudo.entries) {
-        final v = enteroTolerante(e.value);
-        if (v == null) continue;
-        if (e.key == '__admin_seq_max') {
-          adminSeqMax = v;
-        } else {
-          mapa['${e.key}'] = v;
-        }
-      }
-      return (mapa: mapa, adminSeqMax: adminSeqMax);
+      return _parsearMapaTablasSeq(rows.first['tablas_seq']);
     } on SessionExpired {
       // 1.50 (A1-18·a): la sesión expirada NO es «sin mapa»:
       // tragarla devolvía null y la confirmación podía salir
@@ -6956,6 +7122,9 @@ class SyncEngine {
   /// viaje pasa — entonces la cazan los barridos diferidos
   /// con rearmes (A4) o el pull de siempre.
   Future<int> _doPullConfirmacion({CorteManifiesto? corte}) async {
+    // 1.51 (SYNC-OPT-11): operación externa — el mapa de la
+    // corrida nace limpio y la lectura fusionada lo puebla.
+    _resetMapaCorrida();
     if (!await _jwtVigente()) {
       // Mismo juicio que _download: transporte ≠ sesión
       // muerta (F-5); sesión muerta = marca y cero.
@@ -6968,15 +7137,18 @@ class SyncEngine {
       return 0;
     }
     int? seqConfirmado;
-    final r = await _getAuth(Uri.parse('$_base/rest/v1/sync_estado'
-        '?id=eq.1&select=server_seq,ajustes,usuarios'));
-    if (r.statusCode == 200) {
-      final rows = jsonDecode(r.body) as List;
-      if (rows.isNotEmpty) {
-        final fila = Map<String, dynamic>.from(rows.first as Map);
-        await aplicarEstadoServidor(fila);
-        seqConfirmado = enteroTolerante(fila['server_seq']);
-      }
+    // 1.51 (SYNC-OPT-03): lectura ÚNICA fusionada (estado +
+    // mapa en un viaje). El mapa de la compuerta sale de ESTA
+    // fila; ya no hay segundo GET a sync_estado.
+    final lectura = await _leerEstadoYMapaConfirmacion();
+    // 1.51 (SYNC-OPT-11): la lectura fusionada puebla el mapa
+    // de la corrida (leído, aunque resulte nulo).
+    _mapaTablasSeqCorrida = lectura.mapa;
+    _mapaLeidoEnCorrida = true;
+    final fila = lectura.fila;
+    if (fila != null) {
+      await aplicarEstadoServidor(fila);
+      seqConfirmado = enteroTolerante(fila['server_seq']);
     }
     _serverSeqConfirmadoEnCorrida =
         (seqConfirmado != null && seqConfirmado > 0)
@@ -7008,8 +7180,10 @@ class SyncEngine {
     // cierre, sin daño; si no escalan, las ops ya quedaron
     // confirmadas en este mismo viaje.
     await _syncOpStatus();
-    // Compuerta de borrados e incidencias.
-    final lecturaMapa = await _leerMapaTablasSeq();
+    // Compuerta de borrados e incidencias, con el mapa de la
+    // lectura fusionada (SYNC-OPT-03). Sin mapa (servidor
+    // viejo o fila sin la columna) no se marca nada, como hoy.
+    final lecturaMapa = lectura.mapa;
     if (lecturaMapa == null) return 0;
     final mapa = lecturaMapa.mapa;
     Future<bool> marcada(String claveSup, String tablaLocal) async {
@@ -7025,12 +7199,12 @@ class SyncEngine {
       return _doPull(silencioso: true, corte: corte);
     }
     var bajados = 0;
-    if (await marcada('sync_incidencias_tipos', 'incidencias_tipos') ||
-        await marcada('sync_incidencias', 'incidencias') ||
-        await marcada(
-            'sync_incidencias_comentarios', 'incidencias_comentarios') ||
-        await marcada('sync_incidencias_fotos', 'incidencias_fotos')) {
-      if (corte != null && corte.agotado) return 0;
+    // 1.51 (SYNC-OPT-11): la decisión es la del helper único
+    // (semántica OR; clave ausente en mapa presente → bajan,
+    // el respaldo seguro). Orden del pliego: el corte agotado
+    // se juzga PRIMERO — si ya salta, ni la decisión se paga.
+    if (corte != null && corte.agotado) return 0;
+    if (await _debenBajarIncidencias(mapa)) {
       bajados += await _pullTiposIncidencia(corte: corte);
       bajados += await _pullIncidencias(corte: corte);
       bajados += await _pullIncidenciasComentarios(corte: corte);
@@ -7039,8 +7213,68 @@ class SyncEngine {
     return bajados;
   }
 
+  /// 1.51 (SYNC-OPT-03): lectura ÚNICA de la confirmación
+  /// ligera — estado (server_seq, ajustes, usuarios) y mapa
+  /// `tablas_seq` en UN viaje a sync_estado. La fusión ingenua
+  /// rompería la tolerancia al servidor viejo (un 400 por la
+  /// columna ausente tumbaría también el estado), así que:
+  /// - 400 Y el error NOMBRA `tablas_seq` → respaldo al select
+  ///   ligero de siempre, con mapa=null, y se memoriza en RAM
+  ///   «este servidor no tiene la columna» (reset al perderse
+  ///   la sesión) para no pagar el GET fallido en cada
+  ///   confirmación. Coste en servidor viejo: los mismos 2 GET
+  ///   de hoy, sin regresión.
+  /// - 400 sin nombrarla → fallo real: NO hay respaldo ciego
+  ///   (fila=null, como un estado no confirmado de hoy).
+  /// - SessionExpired propaga sin respaldo (A1-18·a intacto).
+  /// Devuelve la fila cruda (o null) y el mapa parseado con el
+  /// parser compartido [_parsearMapaTablasSeq] (o null).
+  Future<
+      ({
+        Map<String, dynamic>? fila,
+        ({Map<String, int> mapa, int? adminSeqMax})? mapa
+      })> _leerEstadoYMapaConfirmacion() async {
+    if (_servidorSinTablasSeq) {
+      final r = await _getAuth(Uri.parse('$_base/rest/v1/sync_estado'
+          '?id=eq.1&select=server_seq,ajustes,usuarios'));
+      if (r.statusCode != 200) return (fila: null, mapa: null);
+      final rows = jsonDecode(r.body) as List;
+      if (rows.isEmpty) return (fila: null, mapa: null);
+      return (
+        fila: Map<String, dynamic>.from(rows.first as Map),
+        mapa: null
+      );
+    }
+    final r = await _getAuth(Uri.parse('$_base/rest/v1/sync_estado'
+        '?id=eq.1&select=server_seq,ajustes,usuarios,tablas_seq'));
+    if (r.statusCode == 400 && r.body.contains('tablas_seq')) {
+      _servidorSinTablasSeq = true;
+      AppLog.aviso('sync', 'confirmacion_sin_tablas_seq',
+          d: 'el servidor no expone tablas_seq: respaldo al '
+              'select ligero y memoria en RAM');
+      final rl = await _getAuth(Uri.parse('$_base/rest/v1/sync_estado'
+          '?id=eq.1&select=server_seq,ajustes,usuarios'));
+      if (rl.statusCode != 200) return (fila: null, mapa: null);
+      final rowsL = jsonDecode(rl.body) as List;
+      if (rowsL.isEmpty) return (fila: null, mapa: null);
+      return (
+        fila: Map<String, dynamic>.from(rowsL.first as Map),
+        mapa: null
+      );
+    }
+    if (r.statusCode != 200) return (fila: null, mapa: null);
+    final rows = jsonDecode(r.body) as List;
+    if (rows.isEmpty) return (fila: null, mapa: null);
+    final fila = Map<String, dynamic>.from(rows.first as Map);
+    return (fila: fila, mapa: _parsearMapaTablasSeq(fila['tablas_seq']));
+  }
+
   Future<int> _doPull(
       {bool silencioso = false, CorteManifiesto? corte}) async {
+    // 1.51 (SYNC-OPT-11): operación externa — el mapa de la
+    // corrida nace limpio; _download lo puebla y la compuerta
+    // de incidencias lo reutiliza.
+    _resetMapaCorrida();
     // v1.2.9+47 (AppLog): instrumentación del pull.
     AppLog.info('sync', 'pull_ini');
     // H-08 (1.23): preparación del espejo por rol ANTES de bajar.
@@ -7149,11 +7383,29 @@ class SyncEngine {
       }
       try {
         if (incidenciasOk) {
+        // 1.51 (SYNC-OPT-11): compuerta del mapa — el orden es
+        // corte→mapa (el corte agotado ya saltó arriba, sin
+        // leer el mapa) y el mapa es el de la corrida (lo
+        // pobló _download: sin segundo GET). Sin novedades no
+        // bajan; mapa null o clave ausente → bajan las 4 (el
+        // comportamiento de hoy es el respaldo). SessionExpired
+        // al leer el mapa propaga por el `on SessionExpired`
+        // de abajo, sin avance de watermarks.
+        final lecturaCorrida = await _mapaDeLaCorrida();
+        final bajanIncidencias =
+            await _debenBajarIncidencias(lecturaCorrida?.mapa);
+        if (!bajanIncidencias) {
+          AppLog.info('sync', 'incidencias_saltadas_mapa',
+              d: 'el mapa de la corrida no trae novedad en '
+                  'ninguna de las 4 claves');
+        }
+        if (bajanIncidencias) {
         await _pullTiposIncidencia(corte: corte);
         await _pullIncidencias(corte: corte);
         // Argón A2: pull de tablas hijas de incidencias.
         await _pullIncidenciasComentarios(corte: corte);
         await _pullIncidenciasFotos(corte: corte);
+        }
         // Argón 1.21 (pregunta 1): sin _pullIncidenciasHistorial
         // (tabla inexistente en Supabase, 404 perpetuo).
         await _db.setMeta('last_pull_incidencias_ok',
@@ -8706,9 +8958,51 @@ class SyncEngine {
 
   /// Costura de test (1.32, H-MUERTE-3): limpia la bandera entre
   /// casos (el singleton del motor sobrevive a la suite).
+  /// 1.51 (SYNC-OPT-02): también reinicia la rehidratación —
+  /// combinada con la meta intacta, simula la MUERTE del
+  /// proceso (una vida nueva sobre la misma BD).
   @visibleForTesting
   void limpiarPullProtegidoParaTest() {
     _pullProtegidoPendiente = false;
+    _pullProtegidoRehidratado = false;
+  }
+
+  /// Costura de test (1.51, SYNC-OPT-02): arma el remedio por
+  /// el setter único de producción.
+  @visibleForTesting
+  Future<void> armarPullProtegidoParaTest(String origen) =>
+      _armarPullProtegidoPendiente(origen);
+
+  /// Costura de test (1.51, SYNC-OPT-02): rehidrata la bandera
+  /// desde la meta durable, como el primer consumo de una vida.
+  @visibleForTesting
+  Future<void> rehidratarPullProtegidoParaTest() =>
+      _rehidratarPullProtegidoPendiente();
+
+  /// Costura de test (1.51, SYNC-OPT-02): consume el remedio
+  /// como el fin de ciclo real.
+  @visibleForTesting
+  Future<void> consumirPullProtegidoParaTest() =>
+      _pullSiProtegidoPendiente();
+
+  /// Costura de test (1.51, SYNC-OPT-03): ejerce la
+  /// confirmación ligera contando peticiones en el transporte.
+  @visibleForTesting
+  Future<int> doPullConfirmacionParaTest({CorteManifiesto? corte}) =>
+      _doPullConfirmacion(corte: corte);
+
+  /// Costura de test (1.51, SYNC-OPT-11): ejerce el pull
+  /// completo contando GET por endpoint en el transporte.
+  @visibleForTesting
+  Future<int> doPullParaTest(
+          {bool silencioso = true, CorteManifiesto? corte}) =>
+      _doPull(silencioso: silencioso, corte: corte);
+
+  /// Costura de test (1.51, SYNC-OPT-03): olvida la memoria
+  /// «servidor sin tablas_seq» entre casos.
+  @visibleForTesting
+  void olvidarServidorSinTablasSeqParaTest() {
+    _servidorSinTablasSeq = false;
   }
 
   /// Costura de test (H2): ejerce
@@ -8856,7 +9150,7 @@ class SyncEngine {
     // que jamás llegó al servidor) quedaba pintado hasta
     // que la fila cambiara en el servidor por otro motivo.
     if (_tiposMutacionClienteExistente.contains('${op['tipo']}')) {
-      _pullProtegidoPendiente = true;
+      await _armarPullProtegidoPendiente('limpiar_si_muere_revision');
     }
     // 1.39 (Argón M4A-03): para el subconjunto sin otro
     // remedio, la muerte en revisión pide además la
@@ -9068,7 +9362,8 @@ class SyncEngine {
             // además la re-descarga forzada de clientes.
             if (_tiposMutacionClienteExistente
                 .contains('${op['tipo']}')) {
-              _pullProtegidoPendiente = true;
+              await _armarPullProtegidoPendiente(
+                  'upload_unaporuna_rechazo');
             }
             if (_tiposMutacionClienteRedescargaForzada
                 .contains('${op['tipo']}')) {
@@ -9313,20 +9608,50 @@ class SyncEngine {
   }
 
   Future<void> _pullSiProtegidoPendiente() async {
+    // 1.51 (SYNC-OPT-02): rehidratación al arranque — si una
+    // vida anterior armó el remedio y murió antes de consumir,
+    // la meta durable lo trae de vuelta en este primer consumo
+    // de la vida (una sola vez por vida; no invoca nada por sí
+    // misma, solo pone la bandera).
+    await _rehidratarPullProtegidoPendiente();
     if (!_pullProtegidoPendiente) return;
     _pullProtegidoPendiente = false;
     try {
       await _doPull(silencioso: true);
+      if (_sinSesionEnCorrida ||
+          (_serverSeqConfirmadoEnCorrida ?? 0) <= 0) {
+        // _doPull no siempre relanza la sesión muerta: la
+        // bajada la marca en la corrida y vuelve con 0. Y un
+        // pull sin server_seq confirmado (la lectura de
+        // sync_estado cayó por red) tampoco es éxito del
+        // remedio — es el estándar M4A-01 de la casa: sin
+        // confirmación no se sella nada. No se limpia ni la
+        // meta ni la RAM: el próximo ciclo lo reintenta.
+        _pullProtegidoPendiente = true;
+        AppLog.aviso('sync', 'pull_protegido_sin_confirmar',
+            d: 'sinSesion=$_sinSesionEnCorrida '
+                'seq=${_serverSeqConfirmadoEnCorrida}');
+        return;
+      }
+      // 1.51 (SYNC-OPT-02): SOLO el éxito del pull protegido
+      // limpia meta+RAM. Muerte a mitad → la meta sigue en '1'
+      // y la siguiente vida lo re-ejecuta una vez (idempotente).
+      await _limpiarPullProtegidoPendiente();
     } on SessionExpired {
       // La sesión ya la procesó el propio _doPull
-      // (_sesionVencida + rethrow): no se re-arma la bandera
-      // contra una sesión muerta.
+      // (_sesionVencida + rethrow). 1.51 (SYNC-OPT-02): la
+      // sesión muerta NO limpia ni cuenta como remedio — la
+      // meta durable queda intacta y la bandera se re-arma en
+      // RAM para que el remedio sobreviva a la reautenticación
+      // dentro de esta misma vida.
+      _pullProtegidoPendiente = true;
     } catch (e) {
       // 1.48 (F1C-20): la bandera se consumía ANTES de ejecutar
       // y el catch lo silenciaba todo: si el pull caía por red,
       // el remedio del rechazo protegido no se reintentaba
-      // jamás (la bandera es solo de RAM, sin meta durable).
-      // Se re-arma y queda rastro; el próximo ciclo lo retoma.
+      // jamás. Se re-arma y queda rastro; el próximo ciclo lo
+      // retoma. 1.51 (SYNC-OPT-02): la meta durable tampoco se
+      // toca — el fallo no es éxito.
       _pullProtegidoPendiente = true;
       AppLog.error('sync', 'pull_protegido_fallo', d: '$e');
     }
@@ -9362,6 +9687,14 @@ class SyncEngine {
   /// ciclo, con la op ya terminal.
   final Set<int> _refrescoSinEscrituraPendientes = <int>{};
 
+  /// 1.51 (SYNC-OPT-06): memoria en RAM de «este servidor no
+  /// expone obtener_estado_clientes» — tras el primer 404
+  /// PGRST202, el drenado va directo a la vía individual
+  /// transitoria sin reintentar la batch en cada ciclo. Vive
+  /// lo que la vida del proceso (un despliegue de servidor se
+  /// recoge al reiniciar la app).
+  bool _rpcBatchClientesAusente = false;
+
   /// Costura de test: clientes con refresco puntual pendiente
   /// (mismo patrón que [pullProtegidoPendienteParaTest]).
   Set<int> get refrescoSinEscrituraPendientesParaTest =>
@@ -9371,6 +9704,15 @@ class SyncEngine {
   /// drenado real corre al final de cada ciclo de sync).
   Future<void> drenarRefrescosSinEscrituraParaTest() =>
       _refrescarClientesSinEscrituraPendientes();
+
+  /// Costura de test (1.51, SYNC-OPT-06): limpia el conjunto
+  /// de RAM y la memoria de batch ausente entre casos (el
+  /// singleton del motor sobrevive a la suite).
+  @visibleForTesting
+  void limpiarRefrescosSinEscrituraParaTest() {
+    _refrescoSinEscrituraPendientes.clear();
+    _rpcBatchClientesAusente = false;
+  }
 
   /// Reconciliación de un cierre 'aplicada' sin escritura:
   /// vía principal determinista desde el resultado (cero
@@ -9430,7 +9772,8 @@ class SyncEngine {
       // _revertirVencimientoOptimista, que sí la enciende al
       // detectar esta misma procedencia ajena.
       if (desenlace == 'ajeno') {
-        _pullProtegidoPendiente = true;
+        await _armarPullProtegidoPendiente(
+            'reconciliar_cierre_ajeno');
       }
       // 1.38 Yunque A-1 (cinturón): 'omitido' con marca
       // sin-escritura también anota el refresco puntual —
@@ -9477,6 +9820,12 @@ class SyncEngine {
   /// contra el servidor. Cada cliente va con su propia red:
   /// un fallo deja el espejo como está.
   ///
+  /// 1.51 (SYNC-OPT-06, parte app): la obtención es por la RPC
+  /// batch `obtener_estado_clientes` en lotes de 50 (la
+  /// singular queda como vía transitoria SOLO si el servidor
+  /// no expone la batch); la aplicación sigue por id y en
+  /// orden, con estas mismas reglas.
+  ///
   /// 1.39 (Argón H-03, pata 1): el conjunto de trabajo es la
   /// UNIÓN del durable (meta) y el de RAM, así que el primer
   /// drenado tras un arranque reanuda lo que una vida
@@ -9516,7 +9865,18 @@ class SyncEngine {
     // anotado (durable + RAM) para el próximo ciclo.
     final relojDrenado = Stopwatch()..start();
     const presupuestoDrenado = Duration(seconds: 60);
-    for (final cid in ids) {
+    // 1.51 (SYNC-OPT-06, parte app): la OBTENCIÓN va por la
+    // RPC batch `obtener_estado_clientes` en lotes de 50; la
+    // APLICACIÓN sigue por id y en orden, con las mismas
+    // reglas de siempre (ver _aplicarRefrescoCliente y
+    // _cerrarIntentoRefresco). La RPC de servidor la despliega
+    // otro carril: contra un servidor sin ella (404 PGRST202),
+    // esta vida degrada a la vía individual transitoria dentro
+    // del mismo presupuesto.
+    final lista = ids.toList();
+    var viaIndividual = _rpcBatchClientesAusente;
+    var i = 0;
+    while (i < lista.length) {
       if (relojDrenado.elapsed > presupuestoDrenado) {
         AppLog.aviso('sync', 'refresco_sin_escritura_presupuesto',
             d: 'drenado cortado por presupuesto; el resto '
@@ -9531,12 +9891,70 @@ class SyncEngine {
       // no todos los llamadores del drenado envuelven su
       // cierre en esa captura.
       if (_lockPerdido) return;
-      var resuelto = false;
-      // A1-16·b: el refresco no se consumó porque queda
-      // una op LOCAL no terminal de ese cliente — el
-      // estado del servidor aún no puede juzgarse y este
-      // ciclo NO cuenta como intento para la caducidad.
-      var bloqueadoPorOpLocal = false;
+      if (!viaIndividual) {
+        final lote = lista.skip(i).take(50).toList();
+        Map<String, dynamic>? mapaLote;
+        try {
+          final r = await _postAuth(
+            Uri.parse(
+                '$_base/rest/v1/rpc/obtener_estado_clientes'),
+            headers: {'Content-Type': 'application/json'},
+            body: jsonEncode({'p_ids': lote}),
+            timeout: const Duration(seconds: 20),
+          );
+          if (r.statusCode == 200) {
+            final dec = jsonDecode(r.body);
+            if (dec is Map) {
+              mapaLote = Map<String, dynamic>.from(dec);
+            }
+          } else if (_esRpcInexistente(r)) {
+            // App nueva contra servidor viejo: SOLO este
+            // desenlace abre la vía individual transitoria
+            // (y se memoriza en RAM para esta vida).
+            _rpcBatchClientesAusente = true;
+            viaIndividual = true;
+            AppLog.aviso('sync', 'refresco_batch_ausente',
+                d: 'el servidor no expone '
+                    'obtener_estado_clientes: vía individual '
+                    'transitoria en este drenado');
+            continue;
+          }
+        } on SessionExpired {
+          // Sesión muerta contra el lote: no se aplicó nada
+          // de él — ni se aplica ni se retira lo no procesado.
+          _sinSesionEnCorrida = true;
+          _sesionVencida();
+          AppLog.error('sync',
+              'refresco_sin_escritura_sesion_expirada',
+              d: 'drenado cortado: la sesión venció en un lote');
+          return;
+        } catch (_) {}
+        if (mapaLote == null) {
+          // Fallo de lote (timeout/red/5xx): NO caer a la vía
+          // individual — reproduciría la serie que la batch
+          // existe para evitar. Todos quedan anotados y el
+          // drenado se detiene.
+          AppLog.aviso('sync', 'refresco_batch_fallo',
+              d: 'lote de ${lote.length} caído; el drenado se '
+                  'detiene y todos quedan anotados');
+          return;
+        }
+        for (final cid in lote) {
+          if (_lockPerdido) return;
+          final ap =
+              await _aplicarRefrescoCliente(cid, mapaLote['$cid']);
+          await _cerrarIntentoRefresco(cid,
+              resuelto: ap.resuelto, bloqueado: ap.bloqueado);
+        }
+        i += lote.length;
+        continue;
+      }
+      // Vía individual transitoria (solo con la batch ausente
+      // en el servidor): la obtención de siempre, cliente a
+      // cliente, dentro del mismo presupuesto.
+      final cid = lista[i];
+      Object? resIndividual;
+      var respondio = false;
       try {
         final r = await _postAuth(
           Uri.parse('$_base/rest/v1/rpc/obtener_estado_cliente'),
@@ -9545,83 +9963,108 @@ class SyncEngine {
           timeout: const Duration(seconds: 20),
         );
         if (r.statusCode == 200) {
-          final res = jsonDecode(r.body);
-          // La RPC devuelve null sin lanzar cuando el cliente
-          // no existe en el servidor: nada que refrescar (y,
-          // por la regla de arriba, tampoco se retira).
-          if (res != null) {
-            final data =
-                res is Map ? Map<String, dynamic>.from(res) : null;
-            if (data != null) {
-              final dataJson = jsonEncode(data['data'] ?? data);
-              // 1.39 (Argón M4A-02): lectura tolerante del
-              // seq — el cast duro `(as num?)` reventaba si
-              // el seq llegaba como texto y el catch genérico
-              // dejaba al cliente anotado para siempre, sin
-              // rastro.
-              final refrescado = await _db.refrescarMirrorCliente(
-                  cid, dataJson, enteroTolerante(data['sync_seq']) ?? 0);
-              if (!refrescado) bloqueadoPorOpLocal = true;
-              if (refrescado) {
-                resuelto = true;
-                try {
-                  await _db.actualizarFtsCliente(cid, dataJson, null);
-                } catch (_) {}
-              }
-            }
-          }
+          respondio = true;
+          resIndividual = jsonDecode(r.body);
         }
       } on SessionExpired {
         // 1.39 (Argón M4A-02): la sesión venció a mitad del
-        // drenado — NO se traga como un fallo más: se marca
-        // la corrida, se procesa el vencimiento (retira la
-        // sesión, avisa a la UI y vacía las anotaciones) y
-        // el bucle se corta. Seguir disparando contra la
-        // sesión muerta solo quemaba un viaje por cliente
-        // y dejaba el atasco invisible.
+        // drenado — se marca la corrida, se procesa el
+        // vencimiento y el bucle se corta: lo no procesado ni
+        // se aplica ni sale del conjunto.
         _sinSesionEnCorrida = true;
         _sesionVencida();
         AppLog.error('sync', 'refresco_sin_escritura_sesion_expirada',
             d: 'drenado cortado: la sesión venció a mitad');
         return;
       } catch (_) {}
-      if (resuelto) {
-        _refrescoSinEscrituraPendientes.remove(cid);
-        try {
+      final ap = respondio
+          ? await _aplicarRefrescoCliente(cid, resIndividual)
+          : (resuelto: false, bloqueado: false);
+      await _cerrarIntentoRefresco(cid,
+          resuelto: ap.resuelto, bloqueado: ap.bloqueado);
+      i++;
+    }
+  }
+
+  /// 1.51 (SYNC-OPT-06): ¿la respuesta de PostgREST dice «esta
+  /// función no existe»? (404 con código PGRST202 o el nombre
+  /// de la función en el mensaje). Es el ÚNICO desenlace que
+  /// abre la vía individual transitoria del drenado.
+  bool _esRpcInexistente(http.Response r) {
+    if (r.statusCode != 404) return false;
+    return r.body.contains('PGRST202') ||
+        r.body.contains('obtener_estado_clientes') ||
+        r.body.toLowerCase().contains('does not exist');
+  }
+
+  /// 1.51 (SYNC-OPT-06): aplica UNA entrada de estado (de la
+  /// RPC singular o de la batch: misma forma) al espejo de
+  /// [cid]. Devuelve si el refresco se consumó y si lo bloqueó
+  /// una op local no terminal. La RPC devuelve null sin lanzar
+  /// cuando el cliente no existe en el servidor: nada que
+  /// refrescar (y tampoco se retira la anotación).
+  Future<({bool resuelto, bool bloqueado})> _aplicarRefrescoCliente(
+      int cid, Object? res) async {
+    if (res == null) return (resuelto: false, bloqueado: false);
+    final data = res is Map ? Map<String, dynamic>.from(res) : null;
+    if (data == null) return (resuelto: false, bloqueado: false);
+    final dataJson = jsonEncode(data['data'] ?? data);
+    // 1.39 (Argón M4A-02): lectura tolerante del seq — el cast
+    // duro `(as num?)` reventaba si el seq llegaba como texto y
+    // el catch genérico dejaba al cliente anotado para
+    // siempre, sin rastro.
+    final refrescado = await _db.refrescarMirrorCliente(
+        cid, dataJson, enteroTolerante(data['sync_seq']) ?? 0);
+    if (!refrescado) return (resuelto: false, bloqueado: true);
+    try {
+      await _db.actualizarFtsCliente(cid, dataJson, null);
+    } catch (_) {}
+    return (resuelto: true, bloqueado: false);
+  }
+
+  /// 1.51 (SYNC-OPT-06): el cierre de UN intento de refresco,
+  /// compartido por la vía batch y la individual: consumado →
+  /// sale del conjunto (RAM + durable) y se limpia su contador;
+  /// bloqueado por op local → sin conteo ni caducidad
+  /// (A1-16·b); resto → caducidad larga F1C-21 (30 intentos).
+  Future<void> _cerrarIntentoRefresco(int cid,
+      {required bool resuelto, required bool bloqueado}) async {
+    if (resuelto) {
+      _refrescoSinEscrituraPendientes.remove(cid);
+      try {
+        await _db.quitarRefrescoSinEscrituraPendiente(cid);
+        await _db.setMeta('refresco_intentos_$cid', '');
+      } catch (_) {}
+    } else if (bloqueado) {
+      // A1-16·b: sin conteo de intento ni caducidad — la op
+      // local viva manda; cuando llegue a terminal, el
+      // próximo drenado juzga el estado de verdad.
+      AppLog.info('sync', 'refresco_sin_escritura_bloqueado_op',
+          d: 'cliente=$cid: op local no terminal en vuelo');
+    } else {
+      // 1.48 (F1C-21): caducidad LARGA de la anotación, sin
+      // tocar la regla H-03 de no retirar ante la primera
+      // señal — un cliente imposible (la RPC devuelve null
+      // para siempre) quemaba un POST de hasta 20 s en CADA
+      // ciclo, para siempre. Tras 30 drenados sin consumar,
+      // la anotación se retira con rastro; el remedio manual
+      // (re-descarga) sigue existiendo.
+      try {
+        final intentos = (int.tryParse(
+                    await _db.getMeta('refresco_intentos_$cid') ??
+                        '') ??
+                0) +
+            1;
+        if (intentos >= 30) {
+          _refrescoSinEscrituraPendientes.remove(cid);
           await _db.quitarRefrescoSinEscrituraPendiente(cid);
           await _db.setMeta('refresco_intentos_$cid', '');
-        } catch (_) {}
-      } else if (bloqueadoPorOpLocal) {
-        // A1-16·b: sin conteo de intento ni caducidad —
-        // la op local viva manda; cuando llegue a terminal,
-        // el próximo drenado juzga el estado de verdad.
-        AppLog.info('sync', 'refresco_sin_escritura_bloqueado_op',
-            d: 'cliente=$cid: op local no terminal en vuelo');
-      } else {
-        // 1.48 (F1C-21): caducidad LARGA de la anotación, sin
-        // tocar la regla H-03 de no retirar ante la primera
-        // señal — un cliente imposible (la RPC devuelve null
-        // para siempre) quemaba un POST de hasta 20 s en CADA
-        // ciclo, para siempre. Tras 30 drenados sin consumar,
-        // la anotación se retira con rastro; el remedio manual
-        // (re-descarga) sigue existiendo.
-        try {
-          final intentos = (int.tryParse(
-                      await _db.getMeta('refresco_intentos_$cid') ??
-                          '') ??
-                  0) +
-              1;
-          if (intentos >= 30) {
-            _refrescoSinEscrituraPendientes.remove(cid);
-            await _db.quitarRefrescoSinEscrituraPendiente(cid);
-            await _db.setMeta('refresco_intentos_$cid', '');
-            AppLog.aviso('sync', 'refresco_sin_escritura_caducado',
-                d: 'cliente=$cid intentos=$intentos');
-          } else {
-            await _db.setMeta('refresco_intentos_$cid', '$intentos');
-          }
-        } catch (_) {}
-      }
+          AppLog.aviso('sync', 'refresco_sin_escritura_caducado',
+              d: 'cliente=$cid intentos=$intentos');
+        } else {
+          await _db.setMeta('refresco_intentos_$cid', '$intentos');
+        }
+      } catch (_) {}
     }
   }
 
@@ -9817,7 +10260,7 @@ class SyncEngine {
       final motivo = motivoRechazo(rec.resultado, rec.error) ?? '';
       if (motivo.contains('CLIENTE_PROTEGIDO') ||
           (rec.error ?? '').contains('CLIENTE_PROTEGIDO')) {
-        _pullProtegidoPendiente = true;
+        await _armarPullProtegidoPendiente('cliente_protegido');
       }
       // 1.23 AT-04 (auditoría total de Argón): el rechazo de
       // una MUTACIÓN sobre un cliente EXISTENTE (fila id > 0)
@@ -9828,7 +10271,8 @@ class SyncEngine {
       // tipos, el mismo pull silencioso de fin de ciclo pisa el
       // espejo con la verdad del servidor.
       if (_tiposMutacionClienteExistente.contains('${op['tipo']}')) {
-        _pullProtegidoPendiente = true;
+        await _armarPullProtegidoPendiente(
+            'aplicar_estado_mutacion');
       }
       // 1.39 (Argón M4A-03): el subconjunto sin otro remedio
       // pide además la re-descarga forzada de clientes.
@@ -9991,7 +10435,8 @@ class SyncEngine {
   Future<void> _revertirVencimientoOptimista(
       Map<String, dynamic> op) async {
     if (await _db.revertirVencimientoOptimistaDeOp(op)) {
-      _pullProtegidoPendiente = true;
+      await _armarPullProtegidoPendiente(
+          'revertir_vencimiento_ajeno');
     }
   }
 
@@ -10033,7 +10478,7 @@ class SyncEngine {
         await _db.setMeta('forzar_redescarga_$t', '1', executor: txn);
       }
     });
-    _pullProtegidoPendiente = true;
+    await _armarPullProtegidoPendiente('restauracion_suplemento');
   }
 
   /// 1.39 (Argón M4A-03): marca la restauración del espejo
@@ -10048,7 +10493,7 @@ class SyncEngine {
   /// sobrevive si ese pull cae a mitad.
   Future<void> _marcarRestauracionClientes() async {
     await _db.setMeta('forzar_redescarga_clientes', '1');
-    _pullProtegidoPendiente = true;
+    await _armarPullProtegidoPendiente('restauracion_clientes');
   }
 
   /// Marca una op como rechazada por el SERVIDOR (el puente la procesó
@@ -10142,7 +10587,7 @@ class SyncEngine {
         await _db.setMeta(
             'forzar_redescarga_espejo_entregas_efectivo_usd', '1');
       } catch (_) {}
-      _pullProtegidoPendiente = true;
+      await _armarPullProtegidoPendiente('restauracion_entregas');
     }
   }
 
@@ -11782,7 +12227,10 @@ class SyncEngine {
     Map<String, int>? mapaTablasSeq;
     var desconfiarG2 = false;
     if (serverSeq != null) {
-      final lecturaMapa = await _leerMapaTablasSeq();
+      // 1.51 (SYNC-OPT-11): el mapa sale de la corrida (si la
+      // compuerta o la confirmación ya lo leyeron en esta
+      // operación, no se paga un segundo GET).
+      final lecturaMapa = await _mapaDeLaCorrida();
       if (lecturaMapa != null) {
         mapaTablasSeq = lecturaMapa.mapa;
         desconfiarG2 = desconfiarDelMapaTablas(

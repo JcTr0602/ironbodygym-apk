@@ -139,6 +139,19 @@ Future<HttpServer> _servidorFake() async {
                   'sync_seq': rpcSeqTexto ? '900' : 900,
                 }));
         }
+      } else if (req.method == 'POST' &&
+          path.endsWith('/rpc/obtener_estado_clientes')) {
+        // 1.51 (SYNC-OPT-06): este servidor falso es un
+        // servidor VIEJO — no expone la RPC batch y responde
+        // como PostgREST de verdad (404 PGRST202), para que el
+        // drenado degrade a la vía individual transitoria.
+        res.statusCode = 404;
+        res.headers.contentType = ContentType.json;
+        res.write(jsonEncode({
+          'code': 'PGRST202',
+          'message': 'Could not find the function public.'
+              'obtener_estado_clientes(p_ids) in the schema cache',
+        }));
       } else if (req.method == 'POST') {
         res.statusCode = 201;
         res.write('[]');
