@@ -923,6 +923,23 @@ class ActualizadorControlador {
     if (estado.parcheSha256 != p.sha256) {
       adoptado = adoptado.copyWith(parcheDownloadedBytes: 0);
     }
+    // 1.51 · PORTE ACT (etapa 2 cura 1, adaptada): un
+    // parche NUEVO (otro SHA) nace sin historial de
+    // fallos del aplicador — el contador es del parche
+    // concreto. La comparación no es solo contra el SHA
+    // del tramo: el descarte limpia el tramo
+    // (parcheSha256 queda null) y la re-adopción del
+    // MISMO parche vería «SHA distinto» y resetearía el
+    // contador, con lo que el candado jamás llegaba; el
+    // contador se reinicia solo si el parche ofrecido
+    // tampoco es el que la pareja viene contando.
+    if (estado.parcheSha256 != p.sha256 &&
+        estado.fallosAplicadorSha256 != p.sha256) {
+      adoptado = adoptado.copyWith(
+        fallosAplicador: 0,
+        limpiarFallosAplicadorSha256: true,
+      );
+    }
     await almacen.guardarEstado(adoptado);
     await telemetria.registrar(
       EventoActualizacion.viaElegida,
@@ -1405,8 +1422,38 @@ class ActualizadorControlador {
           via: ViaDescarga.completa,
           fase: FaseDescarga.ofrecida,
         );
-    if (p != null) {
+    // 1.51 · PORTE ACT (etapa 1 pieza 3, M3B-D2-02/D2-03 +
+    // etapa 2 cura 1, adaptadas): el candado por SHA solo
+    // lo ponen los motivos DETERMINISTAS (la huella del
+    // parche no casa, o el reconstruido no verifica: con
+    // los mismos bytes el resultado sería el mismo). Un
+    // descarte TRANSITORIO (el puente no leyó el APK un
+    // instante, el aplicador no arrancó o su canal se
+    // congestionó) quemaba el parche para toda la release
+    // y condenaba a la descarga completa por un tropiezo
+    // que a la siguiente pasada ya no existe. Ahora el
+    // transitorio CUENTA contra su parche (la pareja
+    // contador+SHA del estado): a la primera, la vía
+    // queda libre para reintentarse; al segundo fallo
+    // limpio seguido contra el mismo parche, el candado
+    // se pone igual que en un determinista.
+    final determinista = motivo == MotivoDelta.shaParche ||
+        motivo == MotivoDelta.verificacionReconstruido;
+    if (p != null && determinista) {
       tras = tras.copyWith(parcheDescartadoSha256: p.sha256);
+    }
+    if (p != null && !determinista) {
+      final fallos = (estado.fallosAplicadorSha256 == p.sha256
+              ? estado.fallosAplicador
+              : 0) +
+          1;
+      tras = tras.copyWith(
+        fallosAplicador: fallos,
+        fallosAplicadorSha256: p.sha256,
+      );
+      if (fallos >= 2) {
+        tras = tras.copyWith(parcheDescartadoSha256: p.sha256);
+      }
     }
     await almacen.guardarEstado(tras);
     await telemetria.registrar(
