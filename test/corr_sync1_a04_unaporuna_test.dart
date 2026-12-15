@@ -392,7 +392,10 @@ void main() {
       final iMotivo = cuerpo.indexOf("'El servidor la rechazó (HTTP");
       expect(iMotivo, isNonNegative);
       final rama = cuerpo.substring(iMotivo, iMotivo + 4200);
-      final iBandera = rama.indexOf('_pullProtegidoPendiente = true');
+      // 1.51 (SYNC-OPT-02): el armado migró al setter único
+      // durable `_armarPullProtegidoPendiente` — la expectativa
+      // sigue a la forma vigente, como en cierres anteriores.
+      final iBandera = rama.indexOf('_armarPullProtegidoPendiente(');
       final iRedescarga = rama.indexOf('_marcarRestauracionClientes()');
       final iMarcado = rama.indexOf("markOp(uuid, 'rechazada'");
       expect(iBandera, isNonNegative,
