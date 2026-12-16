@@ -27,6 +27,14 @@
 /// volver a subir. Sin la corrección, la bajada trae
 /// el error de alto infinito y las secciones quedan
 /// sin layout: el test cae en rojo.
+///
+/// 1.51 (punto n.º 40, reabierto por Jc en campo):
+/// el contrato del compacto cambió — ya no deja solo
+/// «Cobrar»: con la pantalla desplazada TODAS las
+/// acciones del Dock siguen presentes a un toque. El
+/// tramo de la bajada de este test lo afirma ahora
+/// así; la protección FIX-BANCO (sin blanco, sin
+/// errores, suelo de 48) queda intacta.
 library;
 
 import 'dart:convert';
@@ -194,9 +202,19 @@ void main() {
         reason: 'al compactarse el Dock ningún layout '
             'puede reventar (alto infinito / sin '
             'tamaño): $erroresBajada');
-    expect(find.text('Servicio'), findsNothing,
-        reason: 'el Dock SÍ se compactó a solo-Cobrar '
-            '(el gesto de F3H-07 ocurrió)');
+    Finder enElDock(String texto) => find.descendant(
+        of: find.byType(DockMostrador), matching: find.text(texto));
+    expect(enElDock('Servicio'), findsOneWidget,
+        reason: '1.51 (n.º 40): el Dock SÍ se compactó '
+            '(el gesto ocurrió) pero ya no deja solo '
+            '«Cobrar»: «Servicio» sigue a un toque con '
+            'la pantalla desplazada');
+    expect(enElDock('Inscribir'), findsOneWidget,
+        reason: '1.51 (n.º 40): «Inscribir» también '
+            'sigue presente en el Dock compacto');
+    expect(enElDock('Recogida'), findsOneWidget,
+        reason: '1.51 (n.º 40): «Recogida» del dueño '
+            'también sigue presente en el Dock compacto');
     expect((tester.renderObject(accion) as RenderBox).hasSize, isTrue,
         reason: 'tras bajar, el cuerpo sigue tendido: '
             'sin tamaño no hay pintura (el blanco del '

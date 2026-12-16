@@ -495,10 +495,19 @@ class _HomeScreenState extends State<HomeScreen>
       // 1.48 (F3H-07 · F2H-07): UN SOLO gesto de plegado —
       // el mismo cálculo de scroll (umbrales 140/60)
       // gobierna el plegado del nombre de cabecera y el
-      // compactado del Dock a solo-Cobrar; mueren los dos
-      // mecanismos con umbrales y deltas distintos. El
-      // icono de sync queda fuera del plegado, como
-      // siempre.
+      // compactado del Dock; mueren los dos mecanismos
+      // con umbrales y deltas distintos. El icono de
+      // sync queda fuera del plegado, como siempre.
+      // 1.51 (punto n.º 40, reabierto por Jc): el gesto
+      // y sus umbrales NO cambian — lo que cambia es el
+      // compacto mismo, que ya no deja solo «Cobrar»:
+      // el Dock compacto conserva TODAS sus acciones a
+      // un toque (ver DockMostrador en marco.dart). El
+      // gesto compartido se conserva a propósito: el
+      // daño de campo era la eliminación de acciones,
+      // no el umbral, y con el repertorio completo el
+      // plegado simultáneo de la cabecera ya no esconde
+      // ninguna función.
       if (p > 140 && !_cabeceraPlegada) {
         setState(() {
           _cabeceraPlegada = true;
@@ -563,9 +572,13 @@ class _HomeScreenState extends State<HomeScreen>
   final ScrollController _scrollCtrl = ScrollController();
 
   /// 1.48 (F3H-07): el Dock ya no se recoge a nada: se
-  /// COMPACTA a la fila «Cobrar». Lo gobierna el gesto
-  /// único de _alDesplazar (los mismos umbrales 140/60
-  /// que pliegan el nombre de la cabecera).
+  /// COMPACTA al bajar. Lo gobierna el gesto único de
+  /// _alDesplazar (los mismos umbrales 140/60 que
+  /// pliegan el nombre de la cabecera).
+  /// 1.51 (punto n.º 40, reabierto por Jc): compacto ya
+  /// no significa «solo Cobrar» — el Dock compacto
+  /// conserva todas sus acciones a un toque (la forma
+  /// vive en DockMostrador, marco.dart).
   bool _dockCompacto = false;
 
   /// Cambia de nivel guardando el offset del saliente y

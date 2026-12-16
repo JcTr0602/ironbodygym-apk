@@ -804,9 +804,16 @@ class DockMostrador extends StatelessWidget {
   final VoidCallback? onRecogida;
 
   /// 1.48 (F3H-07): el Dock COMPACTO — al bajar, el Dock
-  /// no desaparece: se compacta a la sola fila «Cobrar»
-  /// (mismo protagonista de marca, ≥48 dp, mismo destino)
-  /// siempre bajo el pulgar; al subir vuelve entero.
+  /// no desaparece: se compacta siempre bajo el pulgar;
+  /// al subir vuelve entero.
+  /// 1.51 (punto n.º 40 del paquete de 41, REABIERTO por
+  /// Jc en campo el 2026-12-15): el compacto de F3H-07
+  /// dejaba SOLO «Cobrar» y el resto de acciones diarias
+  /// exigía volver arriba — «poco funcional» (Jc). El
+  /// compacto ya no recorta el repertorio: reduce el
+  /// alto y TODAS las acciones quedan a un toque
+  /// también con la pantalla desplazada (forma S01-01
+  /// del pase S01 del programa 20×20).
   final bool compacto;
 
   /// 1.50 B8b-11: la inelegibilidad CONOCIDA se pinta en
@@ -940,38 +947,96 @@ class DockMostrador extends StatelessWidget {
     }
 
     if (compacto) {
+      // 1.51 (punto n.º 40, REABIERTO por Jc en campo el
+      // 2026-12-15): el compacto de F3H-07 dejaba SOLO
+      // «Cobrar» al desplazar y el resto de acciones
+      // diarias exigía volver arriba de 60 px — «poco
+      // funcional» (Jc). La cura (forma S01-01 del pase
+      // S01 del programa 20×20, salidas b01a/b06ba): el
+      // compacto reduce el ALTO, nunca el repertorio —
+      // TODAS las acciones quedan a un toque también
+      // desplazado. Las 4 comunes van en una fila
+      // (Cobrar · Servicio · Pase · Inscribir) y las 3
+      // propias del dueño en una segunda (Recogida ·
+      // Suplemento · Gasto), con las mismas llaves,
+      // iconos, destinos y candados de permiso (B8b-11)
+      // del Dock desplegado. Celdas Expanded parejas y
+      // huecos de sm: a 360 dp la fila de 4 deja 78 dp
+      // por acción y la de 3 ≈107 (a 384: 84 y ≈115),
+      // muy por encima del suelo táctil de 48.
+      // Las pastillas son las de siempre, con su alto
+      // intrínseco (~54 dp ≥ 48): la regla 136-284
+      // prohíbe alturas FIJAS sobre contenedores con
+      // texto (a escala de texto 1,45 reventarían), así
+      // que el suelo de 48 se cumple como MÍNIMO por
+      // fila (ConstrainedBox), no como alto fijo — la
+      // fila crece con su pastilla más alta (p. ej. la
+      // de «Sin permiso») en vez de recortarla.
+      // FIX-BANCO 1.48 intacto: NUNCA stretch aquí. El
+      // Dock vive dentro de un AnimatedSize (el gesto
+      // de compactado en el Mostrador) y al animar,
+      // AnimatedSize MIDE al hijo con alto SIN LÍMITE
+      // (h = ∞) para conocer su tamaño natural: con
+      // stretch, una fila pasaba ese alto infinito TAL
+      // CUAL al Material de su pastilla
+      // (RenderPhysicalShape) y el layout entero del
+      // pilar reventaba («BoxConstraints forces an
+      // infinite height») — la Principal quedaba en
+      // blanco al primer scroll que cruzaba el umbral
+      // (banco Android real, 2026-12-11). Con center y
+      // alturas intrínsecas o mínimas, cada pastilla
+      // conserva su alto tanto al medir sin límite
+      // como ya asentada.
+      Widget filaCompacta(List<Widget> acciones) {
+        return ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 48),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: [
+              for (var i = 0; i < acciones.length; i++) ...[
+                if (i > 0) const SizedBox(width: AppEspacio.sm),
+                acciones[i],
+              ],
+            ],
+          ),
+        );
+      }
+
+      final comunes = <Widget>[
+        accion('dock-cobrar', Icons.payments_rounded, 'Cobrar', onCobrar,
+            esCobrar: true),
+        accion('dock-servicio', IconosCasa.servicio, 'Servicio', onServicio,
+            sinPermiso: servicioSinPermiso),
+        accion('dock-pase', Icons.today_rounded, 'Pase', onPase),
+        accion('dock-inscribir', Icons.person_add_rounded, 'Inscribir',
+            onInscribir,
+            sinPermiso: inscribirSinPermiso),
+      ];
+      final propiasDueno = <Widget>[
+        if (esDueno && onRecogida != null)
+          accion('dock-recogida', Icons.handshake_rounded, 'Recogida',
+              onRecogida),
+        if (esDueno && onSuplemento != null)
+          accion('dock-suplemento', Icons.medication_rounded, 'Suplemento',
+              onSuplemento),
+        if (esDueno && onGasto != null)
+          accion('dock-gasto', Icons.money_off_rounded, 'Gasto', onGasto),
+      ];
       return Material(
         color: Theme.of(context).colorScheme.surface,
         elevation: 2,
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(
-              AppEspacio.sm, AppEspacio.sm, AppEspacio.sm, AppEspacio.sm),
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(minHeight: 48),
-            child: Row(
-              // FIX-BANCO 1.48: NUNCA stretch aquí. El Dock
-              // vive dentro de un AnimatedSize (el gesto de
-              // compactado de F3H-07 en el Mostrador) y al
-              // animar, AnimatedSize MIDE al hijo con alto
-              // SIN LÍMITE (h = ∞) para conocer su tamaño
-              // natural: con stretch, la fila pasaba ese
-              // alto infinito TAL CUAL al Material de
-              // «Cobrar» (RenderPhysicalShape) y el layout
-              // entero del pilar reventaba («BoxConstraints
-              // forces an infinite height») — la Principal
-              // quedaba en blanco al primer scroll que
-              // cruzaba el umbral de compactado y no se
-              // recuperaba (banco Android real, 2026-12-11).
-              // Con center, la pastilla conserva su alto
-              // intrínseco (~57 dp, ≥ el suelo de 48) tanto
-              // al medir sin límite como ya asentada.
-              crossAxisAlignment: CrossAxisAlignment.center,
-              children: [
-                accion(
-                    'dock-cobrar', Icons.payments_rounded, 'Cobrar', onCobrar,
-                    esCobrar: true),
+          padding: const EdgeInsets.fromLTRB(AppEspacio.md, AppEspacio.sm,
+              AppEspacio.md, AppEspacio.sm),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              filaCompacta(comunes),
+              if (propiasDueno.isNotEmpty) ...[
+                const SizedBox(height: AppEspacio.sm),
+                filaCompacta(propiasDueno),
               ],
-            ),
+            ],
           ),
         ),
       );
