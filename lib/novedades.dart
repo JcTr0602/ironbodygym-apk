@@ -16,6 +16,29 @@ class Novedad {
 }
 
 const novedades = [
+  Novedad('1.51.0', [
+    'La sincronización confirma en un solo viaje: ponerse al día tarda menos y gasta menos datos',
+    'Si la conexión falla, los reintentos esperan cada vez un poco más en vez de insistir sin parar',
+    'Comprobar la sincronización ya no vuelve a enviar lo que ya subió',
+    'Lo que una sincronización ya descargó no se pierde aunque la app se cierre a mitad de bajada',
+    'Un registro que no se puede leer ya no se traga en silencio: sale en Salud de sincronización con su propio estado, «Registro no válido»',
+    'Ver las incidencias ya no dispara peticiones de más al servidor',
+    'El estado de muchos clientes se consulta en una sola petición, no uno a uno',
+    'Una foto atascada ya no frena la cola de sincronización: tiene salida y lo demás sigue su curso',
+    'Las copias de seguridad guardan la foto original marcada como tal, sin confundirla con la foto buena',
+    'El error viejo del Diario ya no se queda pegado en la Salud tras una sincronización completa: se enseña el estado real',
+    'Las actualizaciones dicen la verdad en cada desenlace, y la huella del parche va blindada: se instala exactamente lo que se publicó',
+    'Si el enlace de descarga de una actualización caduca, la app lo renueva sola en vez de quedarse colgada',
+    'Al bajar en la pantalla principal, la barra de acciones ya no se reduce a «Cobrar»: Cobrar, Servicio, Pase e Inscribir quedan en una fila y Recogida, Suplemento y Gasto en otra, todo a un toque',
+    'El dueño puede eliminar definitivamente a un cliente desde el Panel de su ficha, con la misma doble confirmación de la Papelera',
+    'La Papelera se ve entera en el teléfono: el nombre del cliente ya no se exprime y el botón de eliminar queda siempre a la vista al seleccionar',
+    'Las pestañas de la ficha se llaman «Cliente y pagos» y «Medidas y fotos»',
+    'La lista de turnos se llama «Todos los turnos»',
+    'Con el Modo Sol encendido, su etiqueta en Ajustes dice «Sol»',
+    'Ningún texto de trabajo se ve diminuto: la letra de las acciones guarda un tamaño mínimo según el rol',
+    'El comprobante de un cobro queda enlazado al pago exacto que lo creó',
+    'Nada se borra mientras tenga sincronización pendiente',
+  ]),
   Novedad('1.50.0', [
     'La pantalla de Auditoría vuelve a cargar para el dueño: con cualquier operación visible se rompía y no enseñaba nada',
     'La ficha del cliente se ordena: «Información» nace plegada con su resumen de estado, las notas se pueden añadir también cuando aún no hay ninguna y cada cosa vive en su pestaña',
