@@ -1403,6 +1403,20 @@ class ActualizadorControlador {
         error: veredicto.fallo?.name,
         via: 'parche',
       );
+      // 1.51 · PORTE ACT (pieza 8, V-08 adaptada): un
+      // fallo ILEGIBLE al verificar el reconstruido es
+      // transitorio — la fase vuelve a parcheListo con
+      // el error a la vista, SIN descartar el parche ni
+      // quemar su SHA; el descarte determinista queda
+      // para los fallos que sí hablan del contenido.
+      if (veredicto.fallo == FalloVerificacion.ilegible) {
+        final listo = verificando.copyWith(
+          fase: FaseDescarga.parcheListo,
+          ultimoError: 'verificacion_ilegible',
+        );
+        await almacen.guardarEstado(listo);
+        return listo;
+      }
       return _trasDescarteParche(
         almacen: almacen,
         estado: verificando,
@@ -1661,6 +1675,28 @@ class ActualizadorControlador {
           FalloVerificacion.ilegible, 'excepcion_verificacion: $e');
     }
     if (!veredicto.ok) {
+      // 1.51 · PORTE ACT (pieza 8 / etapa 2 cura 3,
+      // familia V-08 adaptada): un fallo ILEGIBLE es
+      // transitorio (el archivo o el puente no se dejaron
+      // leer un instante) — el candidato NO se borra y no
+      // hay cargo: la pasada degrada a pausada con el
+      // error a la vista y la siguiente re-verifica sobre
+      // los mismos bytes. Solo los deterministas (hash,
+      // tamaño, paquete, versión, certificado) borran.
+      if (veredicto.fallo == FalloVerificacion.ilegible) {
+        final pausada = tras.copyWith(
+          fase: FaseDescarga.pausada,
+          ultimoError: 'verificacion_ilegible',
+          limpiarMotivoPausa: true,
+        );
+        await almacen.guardarEstado(pausada);
+        await telemetria.registrar(
+          EventoActualizacion.verificacionFallida,
+          releaseId: oferta.releaseId,
+          error: veredicto.fallo?.name,
+        );
+        return pausada;
+      }
       // Un APK que no verifica se borra: jamás queda un
       // archivo instalable que no pasó la prueba.
       try {
