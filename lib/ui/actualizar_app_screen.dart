@@ -344,6 +344,14 @@ class _ActualizarAppScreenState extends State<ActualizarAppScreen> {
     // vía ligera apagada para toda la release).
     final clave = '${oferta.releaseId}:${oferta.parche!.sha256}';
     if (_ligeraDeRelease == clave && _ligera != null) return;
+    // 1.51 · PORTE ACT (pieza 6, LV-01 adaptada): al
+    // cambiar la clave, la evaluación anterior se ANULA
+    // (queda sin resolver, null) — la pantalla no pinta
+    // la ligera de la oferta anterior aplicada a la
+    // nueva mientras la de esta aterriza. El resultado
+    // en vuelo solo aterriza si su clave sigue vigente
+    // (eso ya lo hacía A4B-16).
+    if (_ligeraDeRelease != clave) _ligera = null;
     _ligeraDeRelease = clave;
     esLigeraDisponibleAhora(oferta).then((v) {
       if (mounted && _ligeraDeRelease == clave) {
@@ -699,8 +707,12 @@ class _ActualizarAppScreenState extends State<ActualizarAppScreen> {
         // texto no prescribe un remedio de conexión que
         // puede ser mentira (sin_espacio SÍ está mapeado
         // arriba, corrección N-14).
-        return 'La descarga se cortó. Toca «Reintentar»: '
-            'sigue desde donde iba.';
+        // 1.51 · PORTE ACT (pieza 6, PA-07 adaptada):
+        // fuera también «sigue desde donde iba» del
+        // error genérico — con un código desconocido no
+        // se sabe si la reanudación conserva lo bajado.
+        return 'La descarga se cortó. Toca «Reintentar» '
+            'para intentarlo de nuevo.';
     }
   }
 
