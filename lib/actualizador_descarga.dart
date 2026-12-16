@@ -577,6 +577,21 @@ class DescargadorActualizacion {
       return e;
     }
 
+    // 1.51 · PORTE ACT (pieza 9, M1A-D2-04 adaptada): la
+    // renovación blindada — si el renovador LANZA (un
+    // socket o un timeout en su propia llamada), el
+    // desenlace es el de «sin renovación» de cada sitio
+    // (renovacionFallida / urlCaducada), no una excepción
+    // sin desenlace que tumba la pasada.
+    Future<OfertaActualizacion?> renovarSeguro(
+        OfertaActualizacion o) async {
+      try {
+        return await renovarUrl(o);
+      } catch (_) {
+        return null;
+      }
+    }
+
     Future<ResultadoDescarga> fallar(
         ClaseErrorDescarga clase, String detalle) async {
       // 1.50 (A4A-31): el persistir del propio fallo va
@@ -635,7 +650,7 @@ class DescargadorActualizacion {
     // (401/403), hay UNA renovación forzada por pasada.
     final urlCreidaViva = tramo.urlVivaDe(of, _ahora().toUtc());
     if (!urlCreidaViva) {
-      final renovada = await renovarUrl(of);
+      final renovada = await renovarSeguro(of);
       if (renovada == null ||
           renovada.releaseId != of.releaseId ||
           !tramo.urlVivaDe(renovada, _ahora().toUtc())) {
@@ -817,7 +832,9 @@ class DescargadorActualizacion {
           descargados: 0,
           error: ClaseErrorDescarga.rangoInvalido,
           detalle: '416');
-    } else if (respuesta.statusCode == 401 || respuesta.statusCode == 403) {
+    } else if (respuesta.statusCode == 401 ||
+        respuesta.statusCode == 403 ||
+        respuesta.statusCode == 404) {
       await _descartarCuerpo(respuesta);
       // 1.50 (A4A-34): 401/403 con la URL creída viva
       // según el reloj local (desfase de reloj o caducidad
@@ -825,8 +842,13 @@ class DescargadorActualizacion {
       // y reintento dentro de la misma pasada. Si la
       // renovada también falla, el error visible es el
       // de siempre.
+      // 1.51 · PORTE ACT (pieza 9 adaptada): el 404 de una
+      // URL firmada es la misma familia (la firma murió o
+      // el objeto se movió de ruta): entra en la misma
+      // renovación forzada en vez de caer al error http
+      // genérico sin reintento.
       if (urlCreidaViva && renovacionForzadaDisponible) {
-        final renovada = await renovarUrl(of);
+        final renovada = await renovarSeguro(of);
         if (renovada != null &&
             renovada.releaseId == of.releaseId &&
             tramo.urlVivaDe(renovada, _ahora().toUtc()) &&

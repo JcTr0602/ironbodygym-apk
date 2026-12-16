@@ -144,12 +144,27 @@ class VerificadorActualizacion {
     }
 
     // 3–5 · Identidad del APK por el puente nativo.
-    final info = await puerto.infoApk(archivo.path);
+    // 1.51 · PORTE ACT (pieza 8, V-06 adaptada): un puerto
+    // que LANZA degrada a null, como el puente real ya
+    // hace por dentro — el desenlace es el tipado
+    // `ilegible`, no una excepción que escapa y deja al
+    // llamante sin veredicto.
+    InfoApk? info;
+    try {
+      info = await puerto.infoApk(archivo.path);
+    } catch (_) {
+      info = null;
+    }
     if (info == null) {
       return const ResultadoVerificacion.fallo(
           FalloVerificacion.ilegible, 'infoApk null');
     }
-    final instalada = await puerto.infoInstalada();
+    InfoApk? instalada;
+    try {
+      instalada = await puerto.infoInstalada();
+    } catch (_) {
+      instalada = null;
+    }
 
     final paqueteEsperado =
         oferta.paquete ?? instalada?.paquete ?? kPaqueteAppGestion;
@@ -191,6 +206,17 @@ class VerificadorActualizacion {
           'no coincide con el de la app instalada');
     }
     if (certManifiesto == null && certInstalada == null) {
+      // 1.51 · PORTE ACT (nota N-4 del paso 0, verificada
+      // en Gestión): si la INSTALADA no se pudo leer
+      // (instalada == null) y el manifiesto omite el
+      // certificado, el desenlace honesto es el
+      // transitorio `ilegible`, no el determinista
+      // `certificado` — el tropiezo del puente no es una
+      // firma equivocada y no debe quemar el archivo.
+      if (instalada == null) {
+        return const ResultadoVerificacion.fallo(
+            FalloVerificacion.ilegible, 'instalada no legible');
+      }
       // Sin ninguna ancla de certificado no se instala:
       // fallar cerrado es la única lectura segura (§5.6).
       return const ResultadoVerificacion.fallo(

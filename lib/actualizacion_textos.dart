@@ -148,9 +148,14 @@ String cuerpoVentanaActualizacion(
 }) {
   final parche = oferta.parche;
   if (!ligera || parche == null) {
-    return 'Ya puedes bajarla desde la propia app: se descarga '
-        'sola, se comprueba y el instalador te pide '
-        'confirmación al final. No pierdes nada de lo guardado.';
+    // 1.51 · PORTE ACT (pieza 1 de GymCuba 0.6.3, A-01/A-02
+    // adaptada): el texto describe el toque real (el botón
+    // de esta ventana) y lo que la app hace después; fuera
+    // «se descarga sola» (nada se baja sin toque) y fuera
+    // la promesa absoluta «no pierdes nada».
+    return 'Toca «Actualizar ahora» y la app la descarga '
+        'y la comprueba; al final, el instalador te pide '
+        'confirmación.';
   }
   final objetivo = oferta.version ?? veredicto.ultima ?? 'nueva';
   final tLigera = textoTamanoActualizacion(parche.tamanoBytes);

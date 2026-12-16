@@ -97,6 +97,26 @@ class EstadoDescarga {
   /// (corrección N-06). Los estados viejos parsean 0.
   final int intentosAplicacion;
 
+  /// 1.51 · PORTE ACT (etapa 2 cura 1 de GymCuba 0.6.3,
+  /// adaptada): fallos LIMPIOS del aplicador o de
+  /// legibilidad (transitorios: el servicio no arrancó,
+  /// el canal no contestó, la ruta del APK salió null un
+  /// instante) contra el parche cuyo SHA es
+  /// [fallosAplicadorSha256]. El descarte por un motivo
+  /// transitorio NO quema el SHA a la primera — eso
+  /// convertía un tropiezo del puente en una descarga
+  /// completa de ~130 MB —: quema al segundo fallo
+  /// limpio seguido contra el MISMO parche. La pareja
+  /// contador+SHA viaja junta: sobrevive a
+  /// [sinTramoParche] (etapa 3 pieza 3) y solo la
+  /// re-adopción de un parche DISTINTO la reinicia.
+  /// Los estados viejos parsean 0 / null.
+  final int fallosAplicador;
+
+  /// El SHA-256 del parche al que pertenece
+  /// [fallosAplicador] (ver su doc).
+  final String? fallosAplicadorSha256;
+
   /// Motivo de dispositivo por el que la vía ligera ya se
   /// rechazó en este teléfono para esta release
   /// (`sha_origen` | `splits` | `no_legible`): lo consulta
@@ -144,6 +164,8 @@ class EstadoDescarga {
     this.parcheEtag,
     this.parcheDescartadoSha256,
     this.intentosAplicacion = 0,
+    this.fallosAplicador = 0,
+    this.fallosAplicadorSha256,
     this.motivoNoLigera,
     this.motivoPausa,
     this.notas,
@@ -183,6 +205,9 @@ class EstadoDescarga {
     String? parcheDescartadoSha256,
     bool limpiarDescarteParche = false,
     int? intentosAplicacion,
+    int? fallosAplicador,
+    String? fallosAplicadorSha256,
+    bool limpiarFallosAplicadorSha256 = false,
     String? motivoNoLigera,
     bool limpiarMotivoNoLigera = false,
     String? motivoPausa,
@@ -218,6 +243,13 @@ class EstadoDescarga {
           ? null
           : (parcheDescartadoSha256 ?? this.parcheDescartadoSha256),
       intentosAplicacion: intentosAplicacion ?? this.intentosAplicacion,
+      // La pareja contador+SHA NO se toca en
+      // limpiarTramoParche: viaja junta y sobrevive a la
+      // limpieza del tramo (porte etapa 3 pieza 3).
+      fallosAplicador: fallosAplicador ?? this.fallosAplicador,
+      fallosAplicadorSha256: limpiarFallosAplicadorSha256
+          ? null
+          : (fallosAplicadorSha256 ?? this.fallosAplicadorSha256),
       motivoNoLigera: limpiarMotivoNoLigera
           ? null
           : (motivoNoLigera ?? this.motivoNoLigera),
@@ -298,6 +330,11 @@ class EstadoDescarga {
         'parche_etag': parcheEtag,
         'parche_descartado_sha256': parcheDescartadoSha256,
         'intentos_aplicacion': intentosAplicacion,
+        // 1.51 · PORTE ACT: la pareja de fallos del
+        // aplicador (los estados viejos no la traen y
+        // parsean 0 / null, sin migración).
+        'fallos_aplicador': fallosAplicador,
+        'fallos_aplicador_sha256': fallosAplicadorSha256,
         'motivo_no_ligera': motivoNoLigera,
         // 0.3.3 · M1.3: la causa de la pausa (los estados
         // viejos no la traen y parsean null).
@@ -378,6 +415,8 @@ class EstadoDescarga {
       parcheEtag: j['parche_etag']?.toString(),
       parcheDescartadoSha256: j['parche_descartado_sha256']?.toString(),
       intentosAplicacion: entero('intentos_aplicacion') ?? 0,
+      fallosAplicador: entero('fallos_aplicador') ?? 0,
+      fallosAplicadorSha256: j['fallos_aplicador_sha256']?.toString(),
       motivoNoLigera: j['motivo_no_ligera']?.toString(),
       motivoPausa: j['motivo_pausa']?.toString(),
       notas: j['notas']?.toString(),

@@ -834,8 +834,24 @@ class ActualizadorControlador {
       return (estado: estado, parche: false);
     }
     // Un motivo de dispositivo ya registrado para esta
-    // release no se reintenta en cada pasada.
-    if (estado.motivoNoLigera != null) {
+    // release no se reintenta en cada pasada — salvo los
+    // que CADUCAN:
+    // 1.51 · PORTE ACT (pieza 3, M3B-D2-08 adaptada):
+    // `sha_origen` caduca como los transitorios — el
+    // origen SÍ puede cambiar sin cambiar el
+    // versionCode: reinstalar el APK correcto por
+    // USB/Bluetooth sobre una build distinta es la
+    // reparación de campo habitual, y con el motivo
+    // eterno la vía ligera moría para toda la release
+    // aunque el teléfono ya tuviera el origen bueno.
+    // `no_legible` (legado persistido antes de A4A-30) y
+    // `sin_espacio` se re-evalúan igual, como en la
+    // fuente. El coste es re-hashear el origen (~1 s) en
+    // las pasadas mientras el motivo viva.
+    if (estado.motivoNoLigera != null &&
+        estado.motivoNoLigera != MotivoDelta.noLegible &&
+        estado.motivoNoLigera != MotivoDelta.sinEspacio &&
+        estado.motivoNoLigera != MotivoDelta.shaOrigen) {
       return (estado: estado, parche: false);
     }
     if (!parcheDentroDeUmbral(p, oferta.tamanoBytes)) {
@@ -919,9 +935,33 @@ class ActualizadorControlador {
       parcheSha256: p.sha256,
       parcheSizeBytes: p.tamanoBytes,
       parcheEtag: p.etag,
+      // 1.51 · PORTE ACT (M3B-D2-08): adoptar tras una
+      // pre-validación buena LIMPIA el motivo viejo —
+      // sin esto, un `sha_origen` ya curado seguía
+      // vetando la promesa ligera en las superficies
+      // (esLigeraDisponible) aunque el controlador ya
+      // estuviera bajando el parche.
+      limpiarMotivoNoLigera: estado.motivoNoLigera != null,
     );
     if (estado.parcheSha256 != p.sha256) {
       adoptado = adoptado.copyWith(parcheDownloadedBytes: 0);
+    }
+    // 1.51 · PORTE ACT (etapa 2 cura 1, adaptada): un
+    // parche NUEVO (otro SHA) nace sin historial de
+    // fallos del aplicador — el contador es del parche
+    // concreto. La comparación no es solo contra el SHA
+    // del tramo: el descarte limpia el tramo
+    // (parcheSha256 queda null) y la re-adopción del
+    // MISMO parche vería «SHA distinto» y resetearía el
+    // contador, con lo que el candado jamás llegaba; el
+    // contador se reinicia solo si el parche ofrecido
+    // tampoco es el que la pareja viene contando.
+    if (estado.parcheSha256 != p.sha256 &&
+        estado.fallosAplicadorSha256 != p.sha256) {
+      adoptado = adoptado.copyWith(
+        fallosAplicador: 0,
+        limpiarFallosAplicadorSha256: true,
+      );
     }
     await almacen.guardarEstado(adoptado);
     await telemetria.registrar(
@@ -1036,12 +1076,27 @@ class ActualizadorControlador {
     // (leer el `.part` ausente lanzaba y cada reintento
     // repetía la excepción, sin salida a la completa),
     // y la promoción no se repite (borraría el bueno).
-    final sobreCompleto = !await almacen.parcheParcial.exists() &&
-        await almacen.parcheCompleto.exists();
-    final digest = await sha256DeArchivoEnIsolate((sobreCompleto
-            ? almacen.parcheCompleto
-            : almacen.parcheParcial)
-        .path);
+    // 1.51 · PORTE ACT (pieza 3, M3B-D2-09 adaptada): la
+    // huella y la promoción van blindadas ante E/S — un
+    // error de lectura transitorio (el archivo se está
+    // asentando, la eMMC falla un instante) NO es un
+    // parche malo: la pasada sale con el estado
+    // persistido y la siguiente re-hashea; solo un SHA
+    // confirmado distinto va a descarte determinista.
+    // Sin el blindaje, la excepción subía sin desenlace
+    // y la fase quedaba colgada.
+    final bool sobreCompleto;
+    final String digest;
+    try {
+      sobreCompleto = !await almacen.parcheParcial.exists() &&
+          await almacen.parcheCompleto.exists();
+      digest = await sha256DeArchivoEnIsolate((sobreCompleto
+              ? almacen.parcheCompleto
+              : almacen.parcheParcial)
+          .path);
+    } catch (_) {
+      return await almacen.leerEstado() ?? vigente;
+    }
     if (digest != p.sha256.toLowerCase()) {
       return _trasDescarteParche(
         almacen: almacen,
@@ -1050,7 +1105,11 @@ class ActualizadorControlador {
         motivo: MotivoDelta.shaParche,
       );
     }
-    if (!sobreCompleto) await almacen.promoverParcheACompleto();
+    try {
+      if (!sobreCompleto) await almacen.promoverParcheACompleto();
+    } catch (_) {
+      return await almacen.leerEstado() ?? vigente;
+    }
     final listo = vigente.copyWith(
       fase: FaseDescarga.parcheListo,
       parcheDownloadedBytes: p.tamanoBytes,
@@ -1344,6 +1403,20 @@ class ActualizadorControlador {
         error: veredicto.fallo?.name,
         via: 'parche',
       );
+      // 1.51 · PORTE ACT (pieza 8, V-08 adaptada): un
+      // fallo ILEGIBLE al verificar el reconstruido es
+      // transitorio — la fase vuelve a parcheListo con
+      // el error a la vista, SIN descartar el parche ni
+      // quemar su SHA; el descarte determinista queda
+      // para los fallos que sí hablan del contenido.
+      if (veredicto.fallo == FalloVerificacion.ilegible) {
+        final listo = verificando.copyWith(
+          fase: FaseDescarga.parcheListo,
+          ultimoError: 'verificacion_ilegible',
+        );
+        await almacen.guardarEstado(listo);
+        return listo;
+      }
       return _trasDescarteParche(
         almacen: almacen,
         estado: verificando,
@@ -1405,8 +1478,38 @@ class ActualizadorControlador {
           via: ViaDescarga.completa,
           fase: FaseDescarga.ofrecida,
         );
-    if (p != null) {
+    // 1.51 · PORTE ACT (etapa 1 pieza 3, M3B-D2-02/D2-03 +
+    // etapa 2 cura 1, adaptadas): el candado por SHA solo
+    // lo ponen los motivos DETERMINISTAS (la huella del
+    // parche no casa, o el reconstruido no verifica: con
+    // los mismos bytes el resultado sería el mismo). Un
+    // descarte TRANSITORIO (el puente no leyó el APK un
+    // instante, el aplicador no arrancó o su canal se
+    // congestionó) quemaba el parche para toda la release
+    // y condenaba a la descarga completa por un tropiezo
+    // que a la siguiente pasada ya no existe. Ahora el
+    // transitorio CUENTA contra su parche (la pareja
+    // contador+SHA del estado): a la primera, la vía
+    // queda libre para reintentarse; al segundo fallo
+    // limpio seguido contra el mismo parche, el candado
+    // se pone igual que en un determinista.
+    final determinista = motivo == MotivoDelta.shaParche ||
+        motivo == MotivoDelta.verificacionReconstruido;
+    if (p != null && determinista) {
       tras = tras.copyWith(parcheDescartadoSha256: p.sha256);
+    }
+    if (p != null && !determinista) {
+      final fallos = (estado.fallosAplicadorSha256 == p.sha256
+              ? estado.fallosAplicador
+              : 0) +
+          1;
+      tras = tras.copyWith(
+        fallosAplicador: fallos,
+        fallosAplicadorSha256: p.sha256,
+      );
+      if (fallos >= 2) {
+        tras = tras.copyWith(parcheDescartadoSha256: p.sha256);
+      }
     }
     await almacen.guardarEstado(tras);
     await telemetria.registrar(
@@ -1572,6 +1675,28 @@ class ActualizadorControlador {
           FalloVerificacion.ilegible, 'excepcion_verificacion: $e');
     }
     if (!veredicto.ok) {
+      // 1.51 · PORTE ACT (pieza 8 / etapa 2 cura 3,
+      // familia V-08 adaptada): un fallo ILEGIBLE es
+      // transitorio (el archivo o el puente no se dejaron
+      // leer un instante) — el candidato NO se borra y no
+      // hay cargo: la pasada degrada a pausada con el
+      // error a la vista y la siguiente re-verifica sobre
+      // los mismos bytes. Solo los deterministas (hash,
+      // tamaño, paquete, versión, certificado) borran.
+      if (veredicto.fallo == FalloVerificacion.ilegible) {
+        final pausada = tras.copyWith(
+          fase: FaseDescarga.pausada,
+          ultimoError: 'verificacion_ilegible',
+          limpiarMotivoPausa: true,
+        );
+        await almacen.guardarEstado(pausada);
+        await telemetria.registrar(
+          EventoActualizacion.verificacionFallida,
+          releaseId: oferta.releaseId,
+          error: veredicto.fallo?.name,
+        );
+        return pausada;
+      }
       // Un APK que no verifica se borra: jamás queda un
       // archivo instalable que no pasó la prueba.
       try {
