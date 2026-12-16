@@ -647,12 +647,21 @@ class _ActualizarAppScreenState extends State<ActualizarAppScreen> {
       case 'sinEspacio':
         return 'No hay espacio suficiente en el teléfono. '
             'Libera algo de espacio y vuelve a intentarlo.';
+      case 'verificacion_ilegible':
+        // 1.51 · PORTE ACT (etapa 2 cura 4 + etapa 3
+        // pieza 4, adaptadas): el ilegible tiene texto
+        // propio y honesto — no se pudo LEER/comprobar
+        // esta vez; no es que el archivo no coincida.
+        // Fuera del texto de corrupción de abajo.
+        return 'No se pudo comprobar el archivo esta vez '
+            '(un fallo de lectura). Lo que ya bajó sigue '
+            'en el teléfono: toca «Reintentar» y se '
+            'comprueba de nuevo, sin bajarlo otra vez.';
       case 'verificacion_hash':
       case 'verificacion_tamano':
       case 'verificacion_paquete':
       case 'verificacion_version':
       case 'verificacion_certificado':
-      case 'verificacion_ilegible':
       case 'verificacion_sha':
       case 'sha':
         return 'El archivo que llegó no coincide con lo que se '
@@ -1284,6 +1293,22 @@ class _ActualizarAppScreenState extends State<ActualizarAppScreen> {
                     color: AppColores.textoSecundario(context)),
               ),
             ),
+          // 1.51 · PORTE ACT (etapa 3 pieza 4, adaptada):
+          // la pausa por ilegible dice su causa — el
+          // controlador la emite en `pausada` y la tarjeta
+          // no debe dejarla en la pausa genérica.
+          if (estado?.ultimoError == 'verificacion_ilegible')
+            Padding(
+              padding: const EdgeInsets.only(bottom: AppEspacio.sm),
+              child: Text(
+                'No se pudo comprobar lo bajado esta vez '
+                '(un fallo de lectura). Sigue entero en el '
+                'teléfono: al seguir, se comprueba de nuevo '
+                'sin bajarlo otra vez.',
+                style: AppTexto.cuerpo.copyWith(
+                    color: AppColores.textoSecundario(context)),
+              ),
+            ),
           SwitchListTile(
             contentPadding: EdgeInsets.zero,
             title: const Text('Descargar solo con Wi-Fi'),
@@ -1420,6 +1445,22 @@ class _ActualizarAppScreenState extends State<ActualizarAppScreen> {
         ]);
       case FaseDescarga.parcheListo:
         hijos.addAll([
+          // 1.51 · PORTE ACT (etapa 3 pieza 4, adaptada):
+          // si se llegó aquí desde un ilegible del
+          // reconstruido, la causa se dice antes que la
+          // invitación a preparar.
+          if (estado?.ultimoError == 'verificacion_ilegible')
+            Padding(
+              padding: const EdgeInsets.only(bottom: AppEspacio.sm),
+              child: Text(
+                'La comprobación anterior no se pudo leer '
+                'hasta el final (un fallo de lectura). El '
+                'parche sigue entero: al preparar, se '
+                'comprueba de nuevo.',
+                style: AppTexto.cuerpo.copyWith(
+                    color: AppColores.textoSecundario(context)),
+              ),
+            ),
           Text(
             'La actualización ligera ya está en el teléfono. '
             'Ahora se prepara la versión nueva aquí dentro: '
