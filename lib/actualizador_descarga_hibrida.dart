@@ -145,7 +145,22 @@ class DescargadorHibrido {
       final info = await puente.estado();
       if (info == null) return true;
       final resultado = info['resultado']?.toString() ?? 'inactiva';
-      if (resultado != 'en_curso') return true;
+      // 1.51 · PORTE ACT (pieza 10, HB-07 adaptada): la
+      // parada solo la confirman los resultados
+      // TERMINALES del vocabulario del servicio o el
+      // null de «sin sesión». Antes CUALQUIER texto
+      // distinto de `en_curso` — uno desconocido, un
+      // mapa sin la clave — confirmaba la parada y el
+      // llamante delegaba/descartaba sobre un parcial
+      // que el servicio podía seguir escribiendo. Lo
+      // desconocido se sondea hasta la cota.
+      if (resultado == 'pausada' ||
+          resultado == 'completa' ||
+          resultado == 'error' ||
+          resultado == 'inactiva' ||
+          resultado == 'cancelada') {
+        return true;
+      }
       if (reloj.elapsed > cota) return false;
       await Future<void>.delayed(intervaloSondeo);
     }
@@ -335,6 +350,24 @@ class DescargadorHibrido {
       // bytes — la diferencia de reloj de pared quedaba
       // a merced de un salto de reloj (NTP/manual).
       final relojAvance = Stopwatch()..start();
+      // 1.51 · PORTE ACT (pieza 10, HB-06 + etapa 2
+      // cura 2, adaptadas): el avance que renueva el
+      // reloj es superar el MÁXIMO de bytes visto en la
+      // pasada, no cualquier cambio — una regresión
+      // (el servicio reinicia su rango: 8 MB → 0 → 8 MB)
+      // renovaba el reloj como si hubiera progreso neto
+      // y el corte sin progreso no llegaba nunca. Con
+      // una excepción de UN solo uso: el reinicio de
+      // rango sano (el servicio, ante un 200 con
+      // offset, borra el parcial y re-baja desde 0) —
+      // su crecimiento monótono desde el suelo nuevo
+      // renueva el reloj una pasada; la segunda
+      // regresión agota el crédito y el bucle de
+      // reinicios vuelve a morir por sin progreso.
+      var maximoBytes = ultimoBytes;
+      var sueloReinicio = -1;
+      var maximoReinicio = 0;
+      var reinicioUsado = false;
       while (true) {
         await Future<void>.delayed(intervaloSondeo);
         final info = await puente.estado();
@@ -358,10 +391,34 @@ class DescargadorHibrido {
         final resultado = info['resultado']?.toString() ?? 'inactiva';
         final bytesInfo = info['bytes'];
         final bytes = bytesInfo is num ? bytesInfo.toInt() : ultimoBytes;
-        if (bytes != ultimoBytes) {
-          ultimoBytes = bytes;
+        // PORTE ACT HB-06: avance = superar el máximo
+        // (con el crédito de un reinicio, ver la siembra).
+        if (bytes > maximoBytes) {
+          maximoBytes = bytes;
+          // Superar el máximo global cierra el reinicio
+          // en curso (el crédito queda gastado igual).
+          sueloReinicio = -1;
+          relojAvance.reset();
+        } else if (bytes < ultimoBytes) {
+          // REGRESIÓN: el servicio reinició su rango.
+          if (sueloReinicio < 0 && !reinicioUsado) {
+            sueloReinicio = bytes;
+            maximoReinicio = bytes;
+            reinicioUsado = true;
+            relojAvance.reset();
+          } else {
+            // Segunda regresión (o regresión dentro del
+            // reinicio): el crédito se agota y vuelve a
+            // mandar el máximo global.
+            sueloReinicio = -1;
+          }
+        } else if (sueloReinicio >= 0 && bytes > maximoReinicio) {
+          // Crecimiento monótono dentro del reinicio
+          // acreditado: progreso del servicio.
+          maximoReinicio = bytes;
           relojAvance.reset();
         }
+        ultimoBytes = bytes;
         switch (resultado) {
           case 'en_curso':
             if (relojAvance.elapsed > corteSinProgreso) {
@@ -503,7 +560,27 @@ class DescargadorHibrido {
             // reintenta) — delegación.
             return null;
           default:
-            return null;
+            // 1.51 · PORTE ACT (HB-07, la otra pata): un
+            // resultado DESCONOCIDO no es un desenlace —
+            // antes delegaba al motor al instante, que
+            // corría sobre los archivos de un servicio
+            // que podía seguir vivo y escribiendo. Lo
+            // desconocido se sondea como `en_curso`,
+            // bajo el mismo corte sin progreso: si el
+            // servicio no avanza ni se aclara, la pasada
+            // cancela, espera la parada real y delega.
+            if (relojAvance.elapsed > corteSinProgreso) {
+              await puente.cancelar();
+              if (!await esperarParadaNativa()) {
+                return ResultadoDescarga(
+                  descargados: ultimoBytes,
+                  error: ClaseErrorDescarga.timeoutInactividad,
+                  detalle: 'nativa_sin_parada',
+                );
+              }
+              return null;
+            }
+            continue;
         }
       }
     } finally {
