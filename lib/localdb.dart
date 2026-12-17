@@ -14209,6 +14209,18 @@ class LocalDb {
     return rows.isEmpty ? null : rows.first['estado'] as String?;
   }
 
+  /// Cura offline de acceso (post-1.51): el motivo de rechazo
+  /// que el servidor dejó en la op (columna error), para
+  /// enseñarlo en llano cuando una acción encolada cae en la
+  /// cola de incidencias. null si la op no existe o no tiene
+  /// motivo registrado.
+  Future<String?> errorOp(String opUuid) async {
+    final d = await db;
+    final rows = await d.query('ops_queue',
+        columns: ['error'], where: 'op_uuid=?', whereArgs: [opUuid]);
+    return rows.isEmpty ? null : rows.first['error'] as String?;
+  }
+
   /// 1.48 (DIN-B-03): intentos acumulados de una op de la cola
   /// (null si no existe). Lo usa el push para PREDECIR si el
   /// próximo bumpOp la dejará en 'necesita_revision' con las

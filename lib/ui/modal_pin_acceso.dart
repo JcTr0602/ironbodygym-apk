@@ -39,14 +39,21 @@ String telefono8PinAcceso(String telefonoCrudo, String telWa) =>
         : telefonoCrudo.replaceAll(RegExp(r'[^0-9]'), '');
 
 void mostrarModalPin(
-    BuildContext context, String pin, String telefono, String nombre) {
+    BuildContext context, String pin, String telefono, String nombre,
+    {String? notaPendiente}) {
   final telWa = normalizarTelefonoWaMe(telefono);
   // Los 8 dígitos limpios que el cliente teclea en la app.
   final tel8 = telefono8PinAcceso(telefono, telWa);
   showDialog(
     context: context,
     barrierDismissible: false,
-    builder: (ctx) => _ModalPin(pin: pin, telWa: telWa, tel8: tel8, telefono: telefono, nombre: nombre),
+    builder: (ctx) => _ModalPin(
+        pin: pin,
+        telWa: telWa,
+        tel8: tel8,
+        telefono: telefono,
+        nombre: nombre,
+        notaPendiente: notaPendiente),
   );
 }
 
@@ -61,12 +68,18 @@ class _ModalPin extends StatefulWidget {
   final String telefono;
   final String nombre;
 
+  /// Cura offline de acceso: nota visible cuando el PIN se
+  /// fijó en local y su activación en el servidor quedó
+  /// pendiente (sin conexión). null = PIN ya confirmado.
+  final String? notaPendiente;
+
   const _ModalPin({
     required this.pin,
     required this.telWa,
     required this.tel8,
     required this.telefono,
     required this.nombre,
+    this.notaPendiente,
   });
 
   @override
@@ -164,6 +177,14 @@ class _ModalPinState extends State<_ModalPin> {
             'Envía o copia este PIN ahora; por seguridad no se volverá a mostrar al cerrar.',
             style: AppTexto.secundario,
           ),
+          if (widget.notaPendiente != null) ...[
+            const SizedBox(height: AppEspacio.sm),
+            Text(
+              widget.notaPendiente!,
+              style: AppTexto.secundario
+                  .copyWith(color: AppColores.errorTexto(context)),
+            ),
+          ],
           const SizedBox(height: AppEspacio.md),
           // 1.50 (B10b-07): Copiar y WhatsApp salen de la
           // fila de acciones — vivían como dos TextButton

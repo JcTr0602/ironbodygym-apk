@@ -86,25 +86,43 @@ void main() {
       // A10-09·i: el patrón se unificó — invalidar() vive
       // UNA vez, dentro del helper _rpcAcceso, ANTES de su
       // llamada Supabase, y las acciones de acceso enrutan
-      // sus mutaciones por ese helper. Se fija el
-      // mecanismo vigente con el mismo nivel: la
-      // invalidación precede a la RPC dentro del helper y
-      // al menos 4 acciones pasan por él.
-      final iHelper = acciones.indexOf('Future<({bool ok, dynamic res})> _rpcAcceso(');
-      expect(iHelper, greaterThan(0));
-      final cuerpoHelper =
-          acciones.substring(iHelper, iHelper + 900);
-      expect(cuerpoHelper,
-          contains('AccesoAppCache.instance.invalidar();'));
-      expect(
-          cuerpoHelper.indexOf('AccesoAppCache.instance.invalidar();'),
-          lessThan(cuerpoHelper.indexOf('.rpc(')),
-          reason: 'dentro de _rpcAcceso, invalidar() va '
-              'ANTES de la RPC');
-      expect('_rpcAcceso(ctx,'.allMatches(acciones).length,
-          greaterThanOrEqualTo(4),
-          reason: 'las acciones de acciones_acceso '
-              'invalidan vía _rpcAcceso');
+      // sus mutaciones por ese helper.
+      // Cura offline de acceso (post-1.51): el mecanismo
+      // CAMBIA por diseño — ya no hay RPC directa que
+      // preceder: las ocho acciones se ENCOLAN vía
+      // AccesoOfflineService y la invariante nº39 (la
+      // generación del caché sube con la mutación, antes de
+      // cualquier confirmación de red, para que una foto
+      // vieja en vuelo no pise el estado nuevo) se cumple
+      // DENTRO de ejecutar(): encola (queueOp) y refleja
+      // (aplicarCambioLocal/invalidar, que suben la
+      // generación) ANTES de empujar (_empujar). Se fija el
+      // mecanismo vigente con el mismo nivel.
+      final iHelper = acciones.indexOf(
+          'Future<ResultadoAccesoOffline> _ejecutarAcceso(');
+      expect(iHelper, greaterThan(0),
+          reason: 'el helper de la cura existe');
+      expect('_ejecutarAcceso('.allMatches(acciones).length,
+          greaterThanOrEqualTo(5),
+          reason: 'la definición + al menos 4 acciones de '
+              'acciones_acceso enrutan por _ejecutarAcceso');
+      final servicio = src('lib/acceso_offline.dart');
+      final iEjecutar = servicio.indexOf(
+          'Future<ResultadoAccesoOffline> ejecutar(');
+      expect(iEjecutar, greaterThan(0));
+      final cuerpoEjecutar =
+          servicio.substring(iEjecutar, iEjecutar + 2600);
+      final iQueue = cuerpoEjecutar.indexOf('queueOp(');
+      final iReflejo =
+          cuerpoEjecutar.indexOf('aplicarCambioLocal(');
+      final iEmpujar = cuerpoEjecutar.indexOf('_empujar()');
+      expect(iQueue, greaterThan(0));
+      expect(iReflejo, greaterThan(iQueue),
+          reason: 'tras encolar, el reflejo local sube la '
+              'generación del caché');
+      expect(iEmpujar, greaterThan(iReflejo),
+          reason: 'el empuje de red va DESPUÉS de encolar y '
+              'reflejar: la mutación nunca espera a la red');
     });
 
     test('la persistencia captura la generación', () {
