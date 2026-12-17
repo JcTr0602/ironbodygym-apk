@@ -16,6 +16,16 @@ class Novedad {
 }
 
 const novedades = [
+  Novedad('1.52.0', [
+    'La comprobación de firma de las actualizaciones lee el certificado del propio archivo por varias vías: un paquete bueno ya no se rechaza por un fallo de lectura, y los parches vuelven a poder instalarse desde la app',
+    'Si una actualización no se puede verificar, el aviso guarda el motivo exacto, no solo el nombre del fallo: el próximo problema de esta clase se diagnostica desde el propio teléfono',
+    'Las acciones de acceso de un cliente ya funcionan sin conexión: bloquear, desbloquear, revocar, reactivar, forzar el cambio de PIN, cerrar su sesión, cambiar su teléfono y resetear su PIN quedan guardadas en el teléfono y se aplican solas al volver la conexión',
+    'El cambio de acceso se ve al momento en la lista y en la ficha, marcado como «Pendiente de aplicar» hasta que el servidor lo confirma',
+    'Al resetear el PIN sin conexión, el cliente se lleva su PIN nuevo en el acto, y ese mismo PIN es el que queda activo cuando la acción sube: nunca se genera otro distinto',
+    'Si el servidor no acepta una acción de acceso pendiente, sale en la cola de incidencias con su motivo en llano y el cambio local se deshace solo',
+    'Recuperar el acceso de un cliente del Plus en persona ya no depende de que haya conexión en el gym',
+    'La foto de permisos de un entrenador dura un mes en vez de tres días: trabajar sin conexión ya no se corta por un margen corto, y pasado el mes sin refrescar sigue mandando la comprobación',
+  ]),
   Novedad('1.51.0', [
     'La sincronización confirma en un solo viaje: ponerse al día tarda menos y gasta menos datos',
     'Si la conexión falla, los reintentos esperan cada vez un poco más en vez de insistir sin parar',
