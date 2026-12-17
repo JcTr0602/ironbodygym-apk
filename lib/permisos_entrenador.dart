@@ -44,7 +44,13 @@ class PermisosEntrenador {
 
   /// Vigencia de la foto cacheada sin refresco válido:
   /// pasada, los permisos granulares caen a fail-closed.
-  static const kVigenciaFotoPermisos = Duration(hours: 72);
+  /// Decisión de Jc (2026-12-16): 1 mes (30 días), no 72 h.
+  /// El margen de 72 h dejaba a un entrenador sin cobrar, sin
+  /// inscribir y sin cerrar su turno tras 3 días sin un
+  /// refresco bueno (censo offline total de la 1.51); con
+  /// 30 días la ventana cubre el régimen real del gym sin
+  /// tocar el fail-closed de pasado el plazo.
+  static const kVigenciaFotoPermisos = Duration(days: 30);
   // Claves viejas (globales, pre-1.21): al cargar se BORRAN sin
   // copiarlas a nadie (Panel final 1.21, Terra por Zen,
   // BLOQUEANTE): la foto global no lleva identidad y copiarla
