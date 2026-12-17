@@ -81,6 +81,23 @@ abstract final class MarcaCaida {
   static const datos = 'ligera_fallo_datos';
 }
 
+/// CURA · incidente del parche 113 (2026-12-16/17): el
+/// error de telemetría de una verificación fallida lleva
+/// el DETALLE del veredicto, no solo el nombre del
+/// fallo. Con el nombre solo, el incidente no se pudo
+/// adjudicar desde el registro de eventos — las ramas de
+/// `certificado` se veían idénticas («sin certificado
+/// legible» y «no coincide con el manifiesto» registraban
+/// lo mismo) — y hubo que reproducirlo paso a paso en el
+/// banco para acotar la causa. Con el detalle, el próximo
+/// fallo de esta clase se adjudica desde el propio
+/// registro del teléfono.
+String errorTelemetriaVerificacion(ResultadoVerificacion veredicto) {
+  final nombre = veredicto.fallo?.name ?? 'desconocido';
+  final detalle = veredicto.detalle;
+  return detalle == null ? nombre : '$nombre: $detalle';
+}
+
 class ActualizadorControlador {
   ActualizadorControlador({
     required this.fuente,
@@ -1400,7 +1417,7 @@ class ActualizadorControlador {
       await telemetria.registrar(
         EventoActualizacion.verificacionFallida,
         releaseId: oferta.releaseId,
-        error: veredicto.fallo?.name,
+        error: errorTelemetriaVerificacion(veredicto),
         via: 'parche',
       );
       // 1.51 · PORTE ACT (pieza 8, V-08 adaptada): un
@@ -1693,7 +1710,7 @@ class ActualizadorControlador {
         await telemetria.registrar(
           EventoActualizacion.verificacionFallida,
           releaseId: oferta.releaseId,
-          error: veredicto.fallo?.name,
+          error: errorTelemetriaVerificacion(veredicto),
         );
         return pausada;
       }
@@ -1713,7 +1730,7 @@ class ActualizadorControlador {
       await telemetria.registrar(
         EventoActualizacion.verificacionFallida,
         releaseId: oferta.releaseId,
-        error: veredicto.fallo?.name,
+        error: errorTelemetriaVerificacion(veredicto),
       );
       return fallida;
     }
