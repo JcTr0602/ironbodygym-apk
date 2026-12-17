@@ -188,11 +188,14 @@ class ActualizadorNativo(private val activity: Activity) {
             activity.packageManager.getPackageArchiveInfo(ruta, banderasFirma())
         } catch (e: Exception) {
             null
-        }
-        return mapaDe(info)
+        } ?: return null
+        return mapaDe(info, certificadoDeArchivo(ruta, info))
     }
 
-    private fun mapaDe(info: PackageInfo?): Map<String, Any?>? {
+    private fun mapaDe(
+        info: PackageInfo?,
+        certificado: String? = info?.let { certificadoSha256(it) },
+    ): Map<String, Any?>? {
         if (info == null) return null
         val versionCode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             info.longVersionCode
@@ -203,7 +206,7 @@ class ActualizadorNativo(private val activity: Activity) {
         return mapOf(
             "paquete" to info.packageName,
             "versionCode" to versionCode,
-            "certificadoSha256" to certificadoSha256(info)
+            "certificadoSha256" to certificado
         )
     }
 
@@ -219,9 +222,65 @@ class ActualizadorNativo(private val activity: Activity) {
                 info.signatures
             }
         val firma = firmas?.firstOrNull() ?: return null
+        return sha256DeFirma(firma)
+    }
+
+    private fun sha256DeFirma(firma: Signature): String {
         val digest = MessageDigest.getInstance("SHA-256")
             .digest(firma.toByteArray())
         return digest.joinToString("") { "%02x".format(it) }
+    }
+
+    // CURA · incidente del parche 113 (2026-12-16/17): en
+    // campo, `getPackageArchiveInfo` devolvió el paquete y
+    // la versión del APK 113 pero NINGÚN firmante legible
+    // por la vía de arriba (`signingInfo.apkContentsSigners`
+    // vacío), y el verificador rechazó por `certificado`
+    // un APK válido que el propio instalador de Android
+    // aceptaba. La lectura del certificado de un ARCHIVO
+    // ya no depende de un único camino del sistema: se
+    // intenta en capas y manda la primera que lee — todas
+    // leen el certificado DEL PROPIO ARCHIVO, así que la
+    // exigencia no baja: un APK firmado con otra llave
+    // sigue dando SU huella y el verificador lo rechaza
+    // igual que antes.
+    //
+    // Capa 1 · la de siempre (firmantes actuales).
+    // Capa 2 · el historial de firmantes del mismo
+    //   `signingInfo`: con rotación de llave el firmante
+    //   vigente es el ÚLTIMO del historial; sin rotación
+    //   (nuestro caso: una sola llave) el historial, si
+    //   viene, trae ese mismo certificado.
+    // Capa 3 · segunda lectura del sistema con la bandera
+    //   deprecada GET_SIGNATURES, que el sistema rellena
+    //   por otro camino del parseo.
+    // Capa 4 · el bloque de firma se lee directamente del
+    //   archivo (CertificadoBloqueFirma): sin pasar por el
+    //   PackageManager. Lee los mismos bytes cuyo SHA-256
+    //   completo el verificador ya contrastó contra el
+    //   manifiesto, así que el certificado extraído es el
+    //   de la release, no una opinión del sistema.
+    private fun certificadoDeArchivo(ruta: String, info: PackageInfo): String? {
+        certificadoSha256(info)?.let { return it }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            val historia = try {
+                info.signingInfo?.signingCertificateHistory
+            } catch (e: Exception) {
+                null
+            }
+            historia?.lastOrNull()?.let { return sha256DeFirma(it) }
+        }
+        try {
+            @Suppress("DEPRECATION")
+            val info2 = activity.packageManager.getPackageArchiveInfo(
+                ruta, PackageManager.GET_SIGNATURES)
+            @Suppress("DEPRECATION")
+            val firmas2 = info2?.signatures
+            firmas2?.firstOrNull()?.let { return sha256DeFirma(it) }
+        } catch (e: Exception) {
+            // Sin segunda lectura: queda la capa del archivo.
+        }
+        return CertificadoBloqueFirma.sha256PrimerFirmante(File(ruta))
     }
 
     // Espacio libre real del volumen donde vive la ruta
