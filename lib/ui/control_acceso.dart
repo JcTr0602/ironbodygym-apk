@@ -1105,6 +1105,14 @@ class _AccesosClientesTabState extends State<AccesosClientesTab> {
                   texto: chipTexto,
                   significado: chipSignificado,
                 ),
+                // Cura offline de acceso: el estado que se
+                // ve incluye una decisión aún en cola — el
+                // chip lo dice, no se disfraza de confirmado.
+                if (a.pendienteSync)
+                  const ChipEstado.semantico(
+                    texto: 'Pendiente de aplicar',
+                    significado: SignificadoChip.alerta,
+                  ),
                 if (a.pinPendiente)
                   ChipEstado.semantico(
                     texto: 'PIN sin cambiar',
@@ -1211,7 +1219,7 @@ class _AccesosClientesTabState extends State<AccesosClientesTab> {
       () => accionSimpleAcceso(
         context,
         clienteId: a.clienteId,
-        rpc: 'desbloquear_acceso_cliente',
+        tipo: 'acceso_desbloquear',
         mensajeOk: '${a.nombre} desbloqueado.',
         alTerminar: _cargar,
         // Argón menos auditados MENOR: el candado desbloqueaba sin

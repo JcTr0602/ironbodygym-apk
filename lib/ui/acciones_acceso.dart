@@ -3,7 +3,8 @@
 // COMPARTIDAS entre la ficha del acceso (ficha_acceso.dart) y el menú
 // ⋮ de la lista de Control de Acceso (control_acceso.dart). Antes las
 // acciones solo vivían en la ficha; ahora ambas vías ejecutan el
-// mismo código (misma confirmación, misma RPC, mismo modal del PIN).
+// mismo código (misma confirmación, misma op encolada — cura
+// offline de acceso —, mismo modal del PIN).
 //
 // Regla de Argón (hallazgo 2.1): quien llama pasa SIEMPRE el
 // BuildContext de su pantalla anfitriona, nunca el de la hoja modal
@@ -17,6 +18,7 @@ import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../acceso_app_cache.dart';
+import '../acceso_offline.dart';
 import '../auth.dart';
 import '../negocio.dart' show validarTelefono, sanitizarTelefono;
 import '../tiempo.dart';
@@ -248,13 +250,15 @@ Future<bool> confirmarAccionAcceso(
   );
 }
 
-/// RPC simple de acceso con confirmación opcional, recarga del anfitrión
-/// (`alTerminar`) y aviso de éxito. Equivale al `_accionSimple` de la
-/// ficha.
+/// Acción simple de acceso con confirmación opcional, recarga del
+/// anfitrión (`alTerminar`) y aviso de éxito. Equivale al
+/// `_accionSimple` de la ficha. [tipo] es el TIPO DE OP de la
+/// cola (cura offline de acceso), no una RPC: la acción se
+/// encola y el servidor aplica la RPC de siempre al subir.
 Future<void> accionSimpleAcceso(
   BuildContext ctx, {
   required int clienteId,
-  required String rpc,
+  required String tipo,
   required String mensajeOk,
   required Future<void> Function() alTerminar,
   bool confirmarAntes = false,
@@ -271,7 +275,7 @@ Future<void> accionSimpleAcceso(
       () => _accionSimpleAccesoInterna(
         ctx,
         clienteId: clienteId,
-        rpc: rpc,
+        tipo: tipo,
         mensajeOk: mensajeOk,
         alTerminar: alTerminar,
         confirmarAntes: confirmarAntes,
@@ -281,37 +285,79 @@ Future<void> accionSimpleAcceso(
       ),
     );
 
-/// A10-09·i: el patrón RPC de acceso en un solo sitio —
-/// invalidar la caché ANTES de la RPC (nº39), señal de
-/// «procesando» pegada a la llamada, timeout de escritura
-/// de 12 s (Bloque 4) y, ante fallo, ocultar la señal y
-/// avisar del error. Devuelve (ok, respuesta): con
-/// ok=false el llamador se detiene sin más efectos; el
-/// resto del flujo de éxito (alTerminar, ocultar la señal
-/// y el aviso propio) queda en cada acción, en su orden.
-Future<({bool ok, dynamic res})> _rpcAcceso(
+/// Cura offline de acceso (post-1.51): el patrón de ejecución
+/// de las acciones de acceso en un solo sitio — sustituye a la
+/// antigua RPC directa (`_rpcAcceso`, que moría sin red sin
+/// dejar rastro). La acción se ENCOLA como op con su reflejo
+/// local inmediato (AccesoOfflineService), la señal de
+/// «procesando» cubre la espera de confirmación (tope 12 s, el
+/// histórico de la RPC) y el desenlace se dice en llano:
+/// aplicada, pendiente de aplicar (sin red: subirá sola) o
+/// rechazada por el servidor con su motivo (el aviso de error
+/// sale aquí; el llamador solo se detiene).
+Future<ResultadoAccesoOffline> _ejecutarAcceso(
   BuildContext ctx,
-  String rpc, {
-  required Map<String, dynamic> params,
-}) async {
-  AccesoAppCache.instance.invalidar();
+  Future<ResultadoAccesoOffline> Function() accion,
+) async {
   _snackProcesando(ctx);
   try {
-    final res = await Supabase.instance.client
-        .rpc(rpc, params: params)
-        .timeout(const Duration(seconds: 12));
-    return (ok: true, res: res);
+    final r = await accion();
+    if (r.rechazada) {
+      if (ctx.mounted) _ocultarProcesando(ctx);
+      _snackError(ctx, r.error!);
+    }
+    return r;
   } catch (e) {
     if (ctx.mounted) _ocultarProcesando(ctx);
     _snackError(ctx, e);
-    return (ok: false, res: null);
+    return ResultadoAccesoOffline.rechazada(mensajeErrorAcceso(e));
+  }
+}
+
+/// El aviso de desenlace de una acción de acceso: éxito pleno
+/// si el servidor confirmó; si quedó en cola, el mismo éxito
+/// con la nota honesta de que se aplicará al volver la
+/// conexión (la decisión YA se ve hecha en la app).
+void _snackResultado(
+    BuildContext ctx, ResultadoAccesoOffline r, String mensajeOk) {
+  if (r.pendiente) {
+    _snack(
+        ctx,
+        '$mensajeOk Quedó guardado en este teléfono y se '
+        'aplicará al volver la conexión.',
+        significado: SignificadoChip.alerta);
+  } else {
+    _snackExito(ctx, mensajeOk);
+  }
+}
+
+/// Despacho tipo de op -> servicio de la cura (las acciones
+/// simples comparten este mapa; bloquear, cambiar teléfono y
+/// resetear PIN tienen su flujo propio con diálogo).
+Future<ResultadoAccesoOffline> _llamarServicioAcceso(
+    String tipo, int clienteId) {
+  final s = AccesoOfflineService.instance;
+  switch (tipo) {
+    case 'acceso_desbloquear':
+      return s.desbloquear(clienteId);
+    case 'acceso_revocar':
+      return s.revocar(clienteId);
+    case 'acceso_reactivar':
+      return s.reactivar(clienteId);
+    case 'acceso_forzar_cambio_pin':
+      return s.forzarCambioPin(clienteId);
+    case 'acceso_cerrar_sesion':
+      return s.cerrarSesion(clienteId);
+    default:
+      return Future.value(ResultadoAccesoOffline.rechazada(
+          'Acción de acceso no soportada.'));
   }
 }
 
 Future<void> _accionSimpleAccesoInterna(
   BuildContext ctx, {
   required int clienteId,
-  required String rpc,
+  required String tipo,
   required String mensajeOk,
   required Future<void> Function() alTerminar,
   bool confirmarAntes = false,
@@ -330,15 +376,13 @@ Future<void> _accionSimpleAccesoInterna(
       return;
     }
     // Guarda de ciclo de vida (panel R2): si el anfitrión se desmontó
-    // con la confirmación abierta, no ejecutar la RPC.
+    // con la confirmación abierta, no ejecutar la acción.
     if (!ctx.mounted) return;
   }
-  // 1.39 (nº39/nº44): invalidar antes de la RPC y la señal
-  // pegada a la llamada van dentro de _rpcAcceso.
-  final r = await _rpcAcceso(ctx, rpc,
-      params: {'p_cliente_id': clienteId});
-  if (!r.ok) return;
-  // A10-19·i: la señal se oculta SIEMPRE tras la RPC buena
+  final r = await _ejecutarAcceso(
+      ctx, () => _llamarServicioAcceso(tipo, clienteId));
+  if (r.rechazada) return;
+  // A10-19·i: la señal se oculta SIEMPRE tras la acción
   // (aunque alTerminar lance o el anfitrión se desmonte).
   try {
     if (ctx.mounted) await alTerminar();
@@ -346,7 +390,7 @@ Future<void> _accionSimpleAccesoInterna(
     _ocultarProcesando(ctx);
   }
   if (!ctx.mounted) return;
-  _snackExito(ctx, mensajeOk);
+  _snackResultado(ctx, r, mensajeOk);
 }
 
 /// Resetear PIN (también es "reenviar credenciales": PIN nuevo + modal
@@ -444,24 +488,17 @@ Future<void> _resetearPinAccesoInterna(
     if (!ok) return;
   }
   // Guarda de ciclo de vida (panel R2): con el anfitrión desmontado,
-  // la RPC invalidaría el PIN viejo sin poder mostrar el nuevo.
+  // la acción invalidaría el PIN viejo sin poder mostrar el nuevo.
   if (!ctx.mounted) return;
-  // 1.39 (nº39): invalidar antes de la RPC, como en el resto
-  // de mutaciones de acceso — dentro de _rpcAcceso.
-  final r = await _rpcAcceso(ctx, 'resetear_pin_cliente',
-      params: {'p_cliente_id': clienteId});
-  if (!r.ok) return;
-  final Map<String, dynamic> data;
-  final String pin;
-  try {
-    data = Map<String, dynamic>.from(r.res as Map);
-    pin = '${data['pin_temporal'] ?? ''}';
-    if (pin.isEmpty) throw 'El servidor no devolvió el PIN';
-  } catch (e) {
-    if (ctx.mounted) _ocultarProcesando(ctx);
-    _snackError(ctx, e);
-    return;
-  }
+  // Cura offline de acceso: el PIN se genera EN EL TELÉFONO
+  // (mismo algoritmo que la RPC viva), se encola dentro de la
+  // op y se enseña al momento — el cliente está en persona y
+  // no puede esperar a que vuelva la red. El servidor fijará
+  // ESTE PIN al subir la op (resetear_pin_cliente_fijado).
+  final r = await _ejecutarAcceso(
+      ctx, () => AccesoOfflineService.instance.resetearPin(clienteId));
+  if (r.rechazada) return;
+  final pin = r.pinTemporal ?? '';
   // A10-19·i: misma red que _accionSimpleAccesoInterna.
   try {
     if (ctx.mounted) await alTerminar();
@@ -472,8 +509,13 @@ Future<void> _resetearPinAccesoInterna(
   mostrarModalPin(
     ctx,
     pin,
-    '${data['telefono'] ?? telefono}',
-    '${data['nombre'] ?? nombre}',
+    telefono,
+    nombre,
+    notaPendiente: r.pendiente
+        ? 'Sin conexión: el PIN ya es el de este cliente en este '
+            'teléfono y quedará activo en su app en cuanto vuelva '
+            'la conexión. Entrégaselo ahora.'
+        : null,
   );
 }
 
@@ -513,26 +555,28 @@ Future<void> _bloquearAccesoInterna(
   final dias = datos.dias;
   final motivo =
       datos.motivo.trim().isEmpty ? null : datos.motivo.trim();
-  // 1.39 (nº39): invalidar antes de la RPC — _rpcAcceso.
-  final r = await _rpcAcceso(ctx, 'bloquear_acceso_cliente', params: {
-    'p_cliente_id': clienteId,
-    // 1.28 (M4-A5/R1M4-B16): la duración es de CALENDARIO
-    // (misma hora, N días después), no 24 h × N sobre el
-    // reloj: cruzando el cambio de hora, «1 día» duraba 23
-    // o 25 horas reales.
-    'p_hasta': dias < 0
-        ? null
-        : isoHabana(sumarDiasCalendario(ahoraHabana(), dias)),
-    'p_motivo': motivo,
-  });
-  if (!r.ok) return;
+  // 1.28 (M4-A5/R1M4-B16): la duración es de CALENDARIO
+  // (misma hora, N días después), no 24 h × N sobre el
+  // reloj: cruzando el cambio de hora, «1 día» duraba 23
+  // o 25 horas reales.
+  final hastaIso = dias < 0
+      ? null
+      : isoHabana(sumarDiasCalendario(ahoraHabana(), dias));
+  // Cura offline de acceso: se encola como op (antes era RPC
+  // directa y sin red la acción moría sin dejar rastro).
+  final r = await _ejecutarAcceso(
+      ctx,
+      () => AccesoOfflineService.instance
+          .bloquear(clienteId, hastaIso: hastaIso, motivo: motivo));
+  if (r.rechazada) return;
   if (!ctx.mounted) return;
   await alTerminar();
   if (!ctx.mounted) return;
   _ocultarProcesando(ctx);
   // 1.48 (F2D-31 · 083-11): el éxito nombra a la persona.
-  _snackExito(
+  _snackResultado(
       ctx,
+      r,
       nombre == null
           ? 'Acceso bloqueado.'
           : 'Acceso de $nombre bloqueado.');
@@ -594,18 +638,20 @@ Future<void> _cambiarTelefonoAccesoInterna(
         significado: SignificadoChip.alerta);
     return;
   }
-  // 1.39 (nº39): invalidar antes de la RPC — _rpcAcceso.
-  final r = await _rpcAcceso(ctx, 'cambiar_telefono_acceso', params: {
-    'p_cliente_id': clienteId,
-    'p_telefono': nuevoTelefono,
-  });
-  if (!r.ok) return;
+  // Cura offline de acceso: se encola como op (antes era RPC
+  // directa y sin red la acción moría sin dejar rastro).
+  final r = await _ejecutarAcceso(
+      ctx,
+      () => AccesoOfflineService.instance
+          .cambiarTelefono(clienteId, nuevoTelefono));
+  if (r.rechazada) return;
   if (!ctx.mounted) return;
   await alTerminar();
   if (!ctx.mounted) return;
   _ocultarProcesando(ctx);
-  _snackExito(
+  _snackResultado(
       ctx,
+      r,
       nombre == null
           ? 'Teléfono actualizado.'
           : 'Teléfono de acceso de $nombre actualizado.');
@@ -636,23 +682,16 @@ Future<void> abrirMenuAccesoDesdeLista(
   }
   // 1.39 (nº44 · G6-06): la decisión se toma con la VERDAD
   // PERSISTIDA primero: si lo que hay es la foto guardada
-  // sin verificar en esta sesión, NO se decide nada con
-  // ella — ni ofrecer el menú ni crear acceso. Antes la
-  // guarda solo miraba a los clientes que SÍ estaban en la
-  // foto: si el cliente no aparecía, se caía a «dar acceso»
+  // sin verificar en esta sesión, no se CREA acceso con
+  // ella: si el cliente no aparecía, se caía a «dar acceso»
   // como si su ausencia estuviera verificada, y se podía
   // crear un acceso duplicado sobre datos viejos.
-  if (AccesoAppCache.instance.esPersistido) {
-    // 1.48 (F2D-31 · 083-06): sin conexión, la salida no es
-    // un aviso muerto: el snack OFRECE abrir la ficha a un
-    // toque, con su significado de alerta.
-    _snack(ctx,
-        'Sin conexión: el acceso guardado no está verificado.',
-        significado: SignificadoChip.alerta,
-        accion: 'Abrir ficha',
-        alAccion: () => unawaited(alAbrirFicha()));
-    return;
-  }
+  // Cura offline de acceso (post-1.51): la guarda se acota a
+  // CREAR — las acciones sobre un acceso que SÍ está en la
+  // foto ya no necesitan red (se encolan como ops y el
+  // servidor juzga al subir), así que el menú se abre también
+  // desde la foto persistida. La ausencia sigue sin decidirse
+  // desde datos sin verificar.
   final a = AccesoAppCache.instance.obtener(clienteId);
   if (a != null) {
     await mostrarMenuAccionesAcceso(
@@ -661,6 +700,15 @@ Future<void> abrirMenuAccesoDesdeLista(
       alTerminar: alTerminar,
       alAbrirFicha: alAbrirFicha,
     );
+  } else if (AccesoAppCache.instance.esPersistido) {
+    // 1.48 (F2D-31 · 083-06): sin conexión, la salida no es
+    // un aviso muerto: el snack OFRECE abrir la ficha a un
+    // toque, con su significado de alerta.
+    _snack(ctx,
+        'Sin conexión: el acceso guardado no está verificado.',
+        significado: SignificadoChip.alerta,
+        accion: 'Abrir ficha',
+        alAccion: () => unawaited(alAbrirFicha()));
   } else if (AccesoAppCache.instance.cargado) {
     await alDarAcceso();
   } else {
@@ -783,7 +831,7 @@ Future<void> mostrarMenuAccionesAcceso(
               () => accionSimpleAcceso(
                 ctx,
                 clienteId: a.clienteId,
-                rpc: 'desbloquear_acceso_cliente',
+                tipo: 'acceso_desbloquear',
                 mensajeOk: '${a.nombre} desbloqueado.',
                 // 1.25 T88: desbloquear pide la MISMA
                 // confirmacion en las tres puertas (lista,
@@ -802,7 +850,7 @@ Future<void> mostrarMenuAccionesAcceso(
               () => accionSimpleAcceso(
                 ctx,
                 clienteId: a.clienteId,
-                rpc: 'forzar_cambio_pin_cliente',
+                tipo: 'acceso_forzar_cambio_pin',
                 // 1.48 (F2D-31 · 083-03/083-11): forzar el
                 // cambio pesa como peligro (invalida el PIN
                 // vigente al entrar) y todo nombra a la
@@ -824,7 +872,7 @@ Future<void> mostrarMenuAccionesAcceso(
               () => accionSimpleAcceso(
                 ctx,
                 clienteId: a.clienteId,
-                rpc: 'cerrar_sesion_cliente',
+                tipo: 'acceso_cerrar_sesion',
                 mensajeOk:
                     'Sesión de ${a.nombre} cerrada. Deberá entrar de nuevo.',
                 confirmarAntes: true,
@@ -854,7 +902,7 @@ Future<void> mostrarMenuAccionesAcceso(
               () => accionSimpleAcceso(
                 ctx,
                 clienteId: a.clienteId,
-                rpc: 'revocar_acceso_cliente',
+                tipo: 'acceso_revocar',
                 mensajeOk: 'Acceso de ${a.nombre} revocado.',
                 confirmarAntes: true,
                 titulo: 'Revocar acceso',
@@ -874,7 +922,7 @@ Future<void> mostrarMenuAccionesAcceso(
               () => accionSimpleAcceso(
                 ctx,
                 clienteId: a.clienteId,
-                rpc: 'reactivar_acceso_cliente',
+                tipo: 'acceso_reactivar',
                 mensajeOk: 'Acceso de ${a.nombre} reactivado.',
                 // 1.28 (M4-A5/R1M4-M14): reactivar también
                 // confirma — era la única acción del menú

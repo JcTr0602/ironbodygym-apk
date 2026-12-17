@@ -232,6 +232,27 @@ const Map<String, TipoOperacionInfo> kTiposOperacion = {
       'Permiso de bandeja', Icons.mark_email_read_rounded),
   'acceso_bloqueo_set': TipoOperacionInfo(
       'Candado de acceso', Icons.lock_rounded),
+  // Cura offline de acceso (post-1.51): las ocho acciones de
+  // acceso a la app de Clientes como ops encolables. El handler
+  // del servidor y la ampliación del CHECK de sync_ops (106->114)
+  // viajan en el MISMO paquete de despliegue que esta versión:
+  // no publicar la app sin desplegar antes el SQL y el servidor.
+  'acceso_bloquear': TipoOperacionInfo(
+      'Acceso a la app bloqueado', Icons.lock_rounded),
+  'acceso_desbloquear': TipoOperacionInfo(
+      'Acceso a la app desbloqueado', Icons.lock_open_rounded),
+  'acceso_revocar': TipoOperacionInfo(
+      'Acceso a la app revocado', Icons.block_rounded),
+  'acceso_reactivar': TipoOperacionInfo(
+      'Acceso a la app reactivado', Icons.check_circle_rounded),
+  'acceso_forzar_cambio_pin': TipoOperacionInfo(
+      'Cambio de PIN forzado', Icons.pin_rounded),
+  'acceso_cerrar_sesion': TipoOperacionInfo(
+      'Sesión del cliente cerrada', Icons.logout_rounded),
+  'acceso_cambiar_telefono': TipoOperacionInfo(
+      'Teléfono de acceso cambiado', Icons.phone_android_rounded),
+  'acceso_resetear_pin': TipoOperacionInfo(
+      'PIN de acceso restablecido', Icons.pin_rounded),
   'ajustar_stock_suplemento': TipoOperacionInfo(
       'Ajuste de stock de suplemento', Icons.inventory_2_rounded),
   'anular_pago_diario': TipoOperacionInfo(

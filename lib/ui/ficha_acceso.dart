@@ -127,6 +127,9 @@ class _FichaAccesoScreenState extends State<FichaAccesoScreen> {
         'revocado_en': a.revocadoEn?.toIso8601String(),
         'tiene_sesion': a.tieneSesion,
         'sesion_expira_en': null,
+        // Cura offline de acceso: la marca de «pendiente de
+        // aplicar» viaja del caché a la ficha.
+        'pendiente_sync': a.pendienteSync,
       };
 
   @override
@@ -196,7 +199,19 @@ class _FichaAccesoScreenState extends State<FichaAccesoScreen> {
       }
     } catch (e) {
       if (mounted && gen == _cargaGen) {
-        setState(() => _cargando = false);
+        // Cura offline de acceso: sin red, la ficha se
+        // refresca desde el caché — que ya trae encima las
+        // ops de acceso aún en cola (reflejo local): la
+        // decisión del dueño se ve hecha también aquí.
+        final cacheadoAhora =
+            AccesoAppCache.instance.obtener(widget.clienteId);
+        setState(() {
+          _cargando = false;
+          if (cacheadoAhora != null) {
+            _acceso = _mapaDesdeCache(cacheadoAhora);
+            _desdeCache = true;
+          }
+        });
         // 1.50 (A6b-22): el fallo se registra SIEMPRE y el
         // aviso nombra la causa real — antes la rama de caché
         // atribuía todo a «sin conexión» sin log, y un refresco
@@ -455,6 +470,13 @@ class _FichaAccesoScreenState extends State<FichaAccesoScreen> {
             _dato('Bloqueado hasta', _fmtFecha(a['bloqueado_hasta'])),
           if (a['revocado_en'] != null)
             _dato('Revocado el', _fmtFecha(a['revocado_en'])),
+          // Cura offline de acceso: si la foto trae una
+          // decisión del dueño aún en cola, la ficha lo dice
+          // — el estado que se ve es el decidido, y su
+          // aplicación en el servidor está pendiente.
+          if (a['pendiente_sync'] == true)
+            _dato('Cambios pendientes de aplicar',
+                'Se aplicarán al volver la conexión'),
           // 1.36 H-B1 (136-518): desde el caché el
           // vencimiento de la sesión NO viene (null):
           // se dice «vencimiento desconocido», no
@@ -550,7 +572,7 @@ class _FichaAccesoScreenState extends State<FichaAccesoScreen> {
                     : () => _conOcupado(() => accionSimpleAcceso(
                           context,
                           clienteId: widget.clienteId,
-                          rpc: 'desbloquear_acceso_cliente',
+                          tipo: 'acceso_desbloquear',
                           mensajeOk: 'Acceso desbloqueado.',
                           // 1.25 T88: la misma
                           // confirmacion que en la
@@ -577,7 +599,7 @@ class _FichaAccesoScreenState extends State<FichaAccesoScreen> {
               : () => _conOcupado(() => accionSimpleAcceso(
                     context,
                     clienteId: widget.clienteId,
-                    rpc: 'forzar_cambio_pin_cliente',
+                    tipo: 'acceso_forzar_cambio_pin',
                     mensajeOk:
                         'En su próximo ingreso deberá cambiar el PIN.',
                     confirmarAntes: true,
@@ -596,7 +618,7 @@ class _FichaAccesoScreenState extends State<FichaAccesoScreen> {
               : () => _conOcupado(() => accionSimpleAcceso(
                     context,
                     clienteId: widget.clienteId,
-                    rpc: 'cerrar_sesion_cliente',
+                    tipo: 'acceso_cerrar_sesion',
                     mensajeOk:
                         'Sesión cerrada. Deberá entrar de nuevo.',
                     confirmarAntes: true,
@@ -615,7 +637,7 @@ class _FichaAccesoScreenState extends State<FichaAccesoScreen> {
               : () => _conOcupado(() => accionSimpleAcceso(
                     context,
                     clienteId: widget.clienteId,
-                    rpc: 'reactivar_acceso_cliente',
+                    tipo: 'acceso_reactivar',
                     mensajeOk: 'Acceso reactivado.',
                     confirmarAntes: true,
                     titulo: 'Reactivar acceso',
@@ -708,7 +730,7 @@ class _FichaAccesoScreenState extends State<FichaAccesoScreen> {
                     : () => _conOcupado(() => accionSimpleAcceso(
                           context,
                           clienteId: widget.clienteId,
-                          rpc: 'revocar_acceso_cliente',
+                          tipo: 'acceso_revocar',
                           mensajeOk: 'Acceso revocado.',
                           confirmarAntes: true,
                           titulo: 'Revocar acceso',

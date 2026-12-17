@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:math';
 
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -47,6 +48,14 @@ class AccesoCliente {
   final bool tieneSesion;
   final String? creadoPor;
 
+  /// Cura offline de acceso (post-1.51): true si el estado que
+  /// se ve incluye una decisión del dueño aún EN COLA (la op de
+  /// acceso no ha subido o el servidor no la ha confirmado).
+  /// Solo lo fija el reflejo local de la cura (accesoTrasOp /
+  /// el overlay de ops pendientes); la foto del servidor llega
+  /// siempre con false.
+  final bool pendienteSync;
+
   AccesoCliente({
     required this.clienteId,
     required this.nombre,
@@ -72,7 +81,98 @@ class AccesoCliente {
     this.tokenVersion = 1,
     this.tieneSesion = false,
     this.creadoPor,
+    this.pendienteSync = false,
   });
+
+  static const Object _sinCambio = Object();
+
+  /// Copia con cambios puntuales. Los campos anulables con
+  /// centinela (bloqueadoHasta, motivoBloqueo, revocadoEn)
+  /// distinguen «no tocar» de «poner a null».
+  AccesoCliente copiaCon({
+    String? telefono,
+    bool? activo,
+    int? intentosFallidos,
+    bool? estaBloqueado,
+    bool? debeCambiarPin,
+    bool? forzarCambioPin,
+    bool? bloqueadoManual,
+    bool? bloqueoManualVigente,
+    bool? revocado,
+    bool? tieneSesion,
+    int? tokenVersion,
+    bool? pendienteSync,
+    Object? bloqueadoHasta = _sinCambio,
+    Object? motivoBloqueo = _sinCambio,
+    Object? revocadoEn = _sinCambio,
+  }) {
+    return AccesoCliente(
+      clienteId: clienteId,
+      nombre: nombre,
+      telefono: telefono ?? this.telefono,
+      activo: activo ?? this.activo,
+      intentosFallidos: intentosFallidos ?? this.intentosFallidos,
+      bloqueadoHasta: identical(bloqueadoHasta, _sinCambio)
+          ? this.bloqueadoHasta
+          : bloqueadoHasta as DateTime?,
+      estaBloqueado: estaBloqueado ?? this.estaBloqueado,
+      ultimoAccesoEn: ultimoAccesoEn,
+      createdAt: createdAt,
+      debeCambiarPin: debeCambiarPin ?? this.debeCambiarPin,
+      forzarCambioPin: forzarCambioPin ?? this.forzarCambioPin,
+      bloqueadoManual: bloqueadoManual ?? this.bloqueadoManual,
+      bloqueoManualVigente:
+          bloqueoManualVigente ?? this.bloqueoManualVigente,
+      motivoBloqueo: identical(motivoBloqueo, _sinCambio)
+          ? this.motivoBloqueo
+          : motivoBloqueo as String?,
+      revocado: revocado ?? this.revocado,
+      revocadoEn: identical(revocadoEn, _sinCambio)
+          ? this.revocadoEn
+          : revocadoEn as DateTime?,
+      totalAccesos: totalAccesos,
+      ultimoDispositivo: ultimoDispositivo,
+      ultimaAppVersion: ultimaAppVersion,
+      pinCambiadoEn: pinCambiadoEn,
+      ultimoIntentoFallidoEn: ultimoIntentoFallidoEn,
+      tokenVersion: tokenVersion ?? this.tokenVersion,
+      tieneSesion: tieneSesion ?? this.tieneSesion,
+      creadoPor: creadoPor,
+      pendienteSync: pendienteSync ?? this.pendienteSync,
+    );
+  }
+
+  /// Serialización con las MISMAS claves que lee [fromJson]:
+  /// la foto persistida del caché se reescribe con el reflejo
+  /// local de la cura sin perder campos.
+  Map<String, dynamic> toJson() => {
+        'cliente_id': clienteId,
+        'nombre': nombre,
+        'telefono': telefono,
+        'activo': activo,
+        'intentos_fallidos': intentosFallidos,
+        'bloqueado_hasta': bloqueadoHasta?.toUtc().toIso8601String(),
+        'esta_bloqueado': estaBloqueado,
+        'ultimo_acceso_en': ultimoAccesoEn?.toUtc().toIso8601String(),
+        'created_at': createdAt?.toUtc().toIso8601String(),
+        'debe_cambiar_pin': debeCambiarPin,
+        'forzar_cambio_pin': forzarCambioPin,
+        'bloqueado': bloqueadoManual,
+        'bloqueo_manual_vigente': bloqueoManualVigente,
+        'motivo_bloqueo': motivoBloqueo,
+        'revocado': revocado,
+        'revocado_en': revocadoEn?.toUtc().toIso8601String(),
+        'total_accesos': totalAccesos,
+        'ultimo_dispositivo': ultimoDispositivo,
+        'ultima_app_version': ultimaAppVersion,
+        'pin_cambiado_en': pinCambiadoEn?.toUtc().toIso8601String(),
+        'ultimo_intento_fallido_en':
+            ultimoIntentoFallidoEn?.toUtc().toIso8601String(),
+        'token_version': tokenVersion,
+        'tiene_sesion': tieneSesion,
+        'creado_por': creadoPor,
+        'pendiente_sync': pendienteSync,
+      };
 
   /// 1.28 (M4-A6/R1M4-B8): parseo TOLERANTE por fila. Antes
   /// `(j['cliente_id'] as num)` lanzaba si el id venía como
@@ -171,6 +271,7 @@ class AccesoCliente {
       tokenVersion: contador(j['token_version'], 1),
       tieneSesion: j['tiene_sesion'] == true,
       creadoPor: j['creado_por']?.toString(),
+      pendienteSync: j['pendiente_sync'] == true,
     );
   }
 
@@ -188,6 +289,116 @@ class AccesoCliente {
   }
 
   bool get pinPendiente => debeCambiarPin || forzarCambioPin;
+}
+
+/// Cura offline de acceso (post-1.51): genera el PIN temporal
+/// con el algoritmo EXACTO de la RPC viva
+/// `resetear_pin_cliente`: 3 bytes seguros, rechazo si
+/// n >= 16200000 (sin sesgo módulo) y nunca 123456. Vive aquí,
+/// junto al resto de piezas puras de la cura, para poder
+/// testearlo sin arrastrar el motor de sync.
+String generarPinTemporalAcceso() {
+  final rng = Random.secure();
+  while (true) {
+    final n = (rng.nextInt(256) << 16) |
+        (rng.nextInt(256) << 8) |
+        rng.nextInt(256);
+    if (n >= 16200000) continue;
+    final pin = 100000 + (n % 900000);
+    if (pin == 123456) continue;
+    return pin.toString();
+  }
+}
+
+/// Cura offline de acceso (post-1.51): los ocho tipos de op de
+/// las acciones de acceso. Viven aquí porque el reflejo local
+/// (este archivo) y el servicio que encola
+/// (acceso_offline.dart) comparten la lista.
+const List<String> kTiposOpsAcceso = [
+  'acceso_bloquear',
+  'acceso_desbloquear',
+  'acceso_revocar',
+  'acceso_reactivar',
+  'acceso_forzar_cambio_pin',
+  'acceso_cerrar_sesion',
+  'acceso_cambiar_telefono',
+  'acceso_resetear_pin',
+];
+
+/// El reflejo local de una op de acceso sobre la foto conocida:
+/// lo que la app del gym ve como HECHO en el mismo instante en
+/// que la op se encola. Replica el efecto de la RPC viva que el
+/// servidor aplicará al subir (la autoridad final es suya: si
+/// rechaza, la foto se invalida y se recarga de la verdad).
+/// Función pura: testeable sin red ni base de datos.
+AccesoCliente accesoTrasOp(
+    AccesoCliente a, String tipo, Map<String, dynamic> p) {
+  switch (tipo) {
+    case 'acceso_bloquear':
+      final hastaTxt = p['hasta']?.toString();
+      final hasta =
+          (hastaTxt == null || hastaTxt.isEmpty) ? null : DateTime.tryParse(hastaTxt);
+      return a.copiaCon(
+        bloqueadoManual: true,
+        bloqueoManualVigente: true,
+        estaBloqueado: true,
+        bloqueadoHasta: hasta,
+        motivoBloqueo: p['motivo']?.toString(),
+        pendienteSync: true,
+      );
+    case 'acceso_desbloquear':
+      return a.copiaCon(
+        bloqueadoManual: false,
+        bloqueoManualVigente: false,
+        estaBloqueado: false,
+        bloqueadoHasta: null,
+        motivoBloqueo: null,
+        pendienteSync: true,
+      );
+    case 'acceso_revocar':
+      return a.copiaCon(
+        revocado: true,
+        revocadoEn: ahoraHabana(),
+        tieneSesion: false,
+        pendienteSync: true,
+      );
+    case 'acceso_reactivar':
+      return a.copiaCon(
+        revocado: false,
+        revocadoEn: null,
+        activo: true,
+        pendienteSync: true,
+      );
+    case 'acceso_forzar_cambio_pin':
+      return a.copiaCon(forzarCambioPin: true, pendienteSync: true);
+    case 'acceso_cerrar_sesion':
+      return a.copiaCon(tieneSesion: false, pendienteSync: true);
+    case 'acceso_cambiar_telefono':
+      final tel = p['telefono']?.toString();
+      return tel == null || tel.isEmpty
+          ? a
+          : a.copiaCon(telefono: tel, pendienteSync: true);
+    case 'acceso_resetear_pin':
+      // Como la RPC viva: PIN temporal por cambiar, intentos a
+      // cero, sesión muerta, token_version+1; y el bloqueo
+      // manual SOLO se limpia si ya estaba vencido.
+      final limpiaBloqueo = a.bloqueadoManual && !a.bloqueoManualVigente;
+      return a.copiaCon(
+        debeCambiarPin: true,
+        forzarCambioPin: false,
+        intentosFallidos: 0,
+        tieneSesion: false,
+        tokenVersion: a.tokenVersion + 1,
+        bloqueadoManual: limpiaBloqueo ? false : null,
+        bloqueoManualVigente: limpiaBloqueo ? false : null,
+        estaBloqueado: limpiaBloqueo ? false : null,
+        bloqueadoHasta: limpiaBloqueo ? null : AccesoCliente._sinCambio,
+        motivoBloqueo: limpiaBloqueo ? null : AccesoCliente._sinCambio,
+        pendienteSync: true,
+      );
+    default:
+      return a;
+  }
 }
 
 class AccesoAppCache {
@@ -347,7 +558,14 @@ class AccesoAppCache {
       // llamador recibe false (el llamador post-mutación ya
       // lanzó su propio vuelo con la generación nueva).
       if (gen != _genDatos) return false;
-      _porCliente = {for (final a in lista) a.clienteId: a};
+      // Cura offline de acceso: sobre la foto FRESCA del
+      // servidor se reaplican las ops de acceso aún en cola —
+      // la decisión del dueño no «retrocede» visualmente
+      // mientras su op no haya subido y confirmado.
+      final conPendientes =
+          await _conPendientes({for (final a in lista) a.clienteId: a});
+      if (gen != _genDatos) return false;
+      _porCliente = conPendientes;
       _verificadoEn = ahoraHabana();
       _esPersistido = false;
       _ultimoErrorCarga = null;
@@ -431,11 +649,54 @@ class AccesoAppCache {
         } catch (_) {}
       }
       if (genInicioF1D != _genDatos) return;
-      _porCliente = mapa;
+      // Cura offline de acceso: la foto persistida también se
+      // pinta con las ops de acceso aún en cola encima.
+      final conPendientes = await _conPendientes(mapa);
+      if (genInicioF1D != _genDatos) return;
+      _porCliente = conPendientes;
       final v = j['verificado_en'];
       _verificadoEn = v is String ? DateTime.tryParse(v) : null;
       _esPersistido = true;
     } catch (_) {}
+  }
+
+  /// Cura offline de acceso: reaplica sobre [base] las ops de
+  /// acceso que siguen 'pendiente' en ops_queue, en su orden
+  /// de creación. Nunca lanza: sin cola o con error de lectura,
+  /// devuelve la base tal cual.
+  Future<Map<int, AccesoCliente>> _conPendientes(
+      Map<int, AccesoCliente> base) async {
+    try {
+      final ops =
+          await LocalDb.instance.pendingOps(tipos: kTiposOpsAcceso);
+      if (ops.isEmpty) return base;
+      final salida = Map<int, AccesoCliente>.from(base);
+      for (final op in ops) {
+        // pendingOps devuelve la fila cruda: el payload viaja
+        // como TEXTO JSON en la columna, no decodificado.
+        var crudoPayload = op['payload'];
+        if (crudoPayload is String) {
+          try {
+            crudoPayload = jsonDecode(crudoPayload);
+          } catch (_) {
+            continue;
+          }
+        }
+        final p = crudoPayload;
+        if (p is! Map) continue;
+        final crudoId = p['cliente_id'];
+        final cid = crudoId is num
+            ? crudoId.toInt()
+            : int.tryParse('${crudoId ?? ''}');
+        final actual = cid == null ? null : salida[cid];
+        if (cid == null || actual == null) continue;
+        salida[cid] = accesoTrasOp(actual, '${op['tipo']}',
+            Map<String, dynamic>.from(p));
+      }
+      return salida;
+    } catch (_) {
+      return base;
+    }
   }
 
   /// Yunque R3-M6-3: restaura la foto PERSISTIDA sin red,
@@ -472,6 +733,33 @@ class AccesoAppCache {
   /// anterior a la mutación ni aplica su resultado.
   void invalidar() {
     _genDatos++;
+  }
+
+  /// Cura offline de acceso: aplica YA en la foto (memoria y
+  /// persistida) el reflejo local de una decisión del dueño
+  /// que acaba de encolarse. La foto persistida conserva el
+  /// sello `verificado_en` del servidor: lo que cambia es el
+  /// contenido de la fila tocada, marcado pendienteSync.
+  void aplicarCambioLocal(AccesoCliente nuevo) {
+    _genDatos++;
+    final m = _porCliente ??= <int, AccesoCliente>{};
+    m[nuevo.clienteId] = nuevo;
+    unawaited(_persistirFotoLocal());
+  }
+
+  Future<void> _persistirFotoLocal() async {
+    final m = _porCliente;
+    if (m == null) return;
+    try {
+      await LocalDb.instance.setMeta(
+        _kMeta,
+        jsonEncode({
+          'verificado_en':
+              _verificadoEn == null ? null : isoHabana(_verificadoEn!),
+          'filas': [for (final a in m.values) a.toJson()],
+        }),
+      );
+    } catch (_) {}
   }
 
   /// Corrección A3-X1: el borrado de la foto persistida
