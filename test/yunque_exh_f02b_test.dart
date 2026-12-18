@@ -185,7 +185,10 @@ void main() {
     test('contrato de fuente: la llamada de reactivar lleva '
         'confirmarAntes con su título', () {
       final s = _src('lib/ui/ficha_acceso.dart');
-      final i = s.indexOf("'reactivar_acceso_cliente'");
+      // 1.52: la llamada usa el tipo de op del sistema de
+      // tipos ('acceso_reactivar'); el ancla vieja
+      // 'reactivar_acceso_cliente' ya no existe en la fuente.
+      final i = s.indexOf("tipo: 'acceso_reactivar'");
       expect(i, greaterThan(0));
       final llamada = s.substring(i, s.indexOf('alTerminar', i));
       expect(llamada.contains('confirmarAntes: true'), isTrue);

@@ -131,36 +131,47 @@ void main() {
       'pegado a la RPC', () {
     test('contrato de fuente de acciones_acceso', () {
       final s = File('lib/ui/acciones_acceso.dart').readAsStringSync();
-      // La guarda decide por esPersistido ANTES de obtener()
-      // al cliente de la foto.
-      final iPersistido =
-          s.indexOf('if (AccesoAppCache.instance.esPersistido)');
+      // 1.52 (cura offline de acceso): el orden se invirtió
+      // A PROPÓSITO — la foto persistida decide primero
+      // (obtener() abre el menú sin red y las acciones se
+      // encolan como ops); esPersistido acota la rama del
+      // acceso que NO está en la foto. El contrato nuevo es
+      // ese orden, no el de la guarda vieja.
       final iObtener = s.indexOf(
-          'final a = AccesoAppCache.instance.obtener(clienteId);',
-          iPersistido);
-      expect(iPersistido, greaterThan(0));
-      expect(iObtener, greaterThan(iPersistido),
-          reason: 'esPersistido manda antes de mirar la foto');
+          'final a = AccesoAppCache.instance.obtener(clienteId);');
+      expect(iObtener, greaterThan(0));
+      expect(s.indexOf('mostrarMenuAccionesAcceso', iObtener),
+          greaterThan(iObtener),
+          reason: 'la foto abre el menú de acciones');
+      final iPersistido = s.indexOf(
+          'else if (AccesoAppCache.instance.esPersistido)',
+          iObtener);
+      expect(iPersistido, greaterThan(iObtener),
+          reason: 'esPersistido acota la rama sin foto');
       // El «Procesando…» ya no nace en la guarda compartida:
       // vive en _snackProcesando, llamado pegado a las RPC.
       final guarda = s.substring(
           s.indexOf('Future<void> _conGuardaAcceso'),
           s.indexOf('/// 1.39 (nº44): señal de procesamiento'));
       expect(guarda, isNot(contains("_snack(ctx, 'Procesando…');")));
-      // A10-09·i: la señal vive UNA vez dentro de
-      // _rpcAcceso, pegada a su RPC, y las acciones
-      // enrutan por ese helper: Procesando sigue pegado
-      // a cada RPC, vía el patrón único.
+      // A10-09·i: la señal vive UNA vez dentro del helper
+      // único de ejecución, pegada a la operación, y las
+      // acciones enrutan por ese helper.
+      // 1.52 (cura offline): el helper ya no es _rpcAcceso
+      // (RPC directa que moría sin red) sino _ejecutarAcceso
+      // (encola la op y aplica el reflejo local); el contrato
+      // — Procesando en el patrón único — es el mismo.
       final iHelper =
-          s.indexOf('Future<({bool ok, dynamic res})> _rpcAcceso(');
+          s.indexOf('Future<ResultadoAccesoOffline> _ejecutarAcceso(');
       expect(iHelper, greaterThan(0));
       expect(
           s.substring(iHelper, iHelper + 900),
           contains('_snackProcesando(ctx);'));
-      expect('_rpcAcceso(ctx,'.allMatches(s).length,
+      expect('await _ejecutarAcceso('.allMatches(s).length,
           greaterThanOrEqualTo(4),
           reason: 'las 4 acciones dicen Procesando tras '
-              'confirmar, pegado a su RPC vía _rpcAcceso');
+              'confirmar, pegado a su operación vía '
+              '_ejecutarAcceso');
     });
   });
 }

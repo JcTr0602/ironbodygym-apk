@@ -270,7 +270,12 @@ void main() {
     expect(
         eventos.any((e) =>
             e['tipo'] == EventoActualizacion.verificacionFallida &&
-            e['error'] == 'hash'),
+            // 1.52 (cura de telemetría): el error registrado
+            // lleva el detalle del veredicto tras el nombre
+            // ('hash: <detalle>'); el contrato es que el evento
+            // nombra el fallo 'hash', con o sin detalle.
+            (e['error'] == 'hash' ||
+                e['error'].toString().startsWith('hash: '))),
         isTrue);
   });
 

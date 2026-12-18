@@ -62,7 +62,12 @@ void main() {
     });
     test('la fila deja el chip en el subtítulo, no en el trailing',
         () {
-      final t = _tramo(s, 'Widget _filaAcceso(', 2600);
+      // 1.52: la cura offline añadió el chip «Pendiente de
+      // aplicar» en el mismo subtítulo y 'trailing:' quedó a
+      // ~2929 caracteres; la ventana se amplía a 3400 sin
+      // cambiar lo que se afirma (chip entre subtitle y
+      // trailing).
+      final t = _tramo(s, 'Widget _filaAcceso(', 3400);
       final iSub = t.indexOf('subtitle:');
       final iChip = t.indexOf('ChipEstado.semantico');
       final iTrail = t.indexOf('trailing:');
