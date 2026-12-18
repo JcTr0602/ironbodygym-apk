@@ -173,6 +173,164 @@ class _CuentasCobrarScreenState
 
   @override
   Widget build(BuildContext context) {
+    // FLUIDEZ a3 (auditoría 1.52): los ítems de la lista,
+    // aplanados como constructores perezosos — antes el
+    // ListView(children:) construía TODAS las tarjetas de
+    // vencidos de golpe; con ListView.builder cada tarjeta
+    // nace solo cuando entra en pantalla. Orden y widgets:
+    // los mismos de siempre.
+    final items = <Widget Function()>[
+      if (!widget.incrustada) ...[
+        () => const SyncBanner(alcance: 'pagos'),
+        () => const SizedBox(height: AppEspacio.sm),
+      ],
+      // Hero: tarjeta carbón con el total
+      // (texto claro legible en ambos temas).
+      // 1.25 T74: incrustada no lo pinta — el
+      // total combinado es el héroe de la
+      // pantalla única.
+      // F2F-25 (114-20): sin vencidos NO hay héroe en
+      // cero duplicando el EstadoVacio de abajo.
+      if (!widget.incrustada && _cuentas.isNotEmpty)
+      () => Tarjeta(
+        color: AppColores.carbon,
+        child: Column(
+          children: [
+            Text(
+              'Dinero dormido en vencidos',
+              style: AppTexto.secundario.copyWith(
+                  color: Colors.white70),
+            ),
+            Text(
+              '${fmtMonto(_total)} CUP',
+              style: AppTexto.display.copyWith(
+                  color: AppColores.naranja),
+            ),
+            Text(
+              '${_cuentas.length} clientes vencidos',
+              style: AppTexto.minuscula.copyWith(
+                  color: Colors.white70),
+            ),
+            // 1.25 T28: la regla, dicha: cada
+            // monto es UNA mensualidad (la tarifa
+            // del cliente), no su deuda acumulada
+            // — uno de hace 60 días no «debe» el
+            // doble en esta pantalla.
+            Text(
+              'Una mensualidad por cliente '
+              '(su tarifa), no la deuda acumulada',
+              textAlign: TextAlign.center,
+              // F2F-25 (114-20): la aclaración clave va
+              // legible (secundario sobre carbón), no en
+              // la minúscula más débil.
+              style: AppTexto.secundario.copyWith(
+                  color: AppColores.textoSobreOscuro),
+            ),
+            // P-GES-04 (B11-P42): el total también
+            // lleva su método: es la suma de las
+            // tarifas de referencia en efectivo.
+            Text(
+              'Total en referencia de efectivo',
+              textAlign: TextAlign.center,
+              style: AppTexto.minuscula.copyWith(
+                  color: Colors.white70),
+            ),
+          ],
+        ),
+      ),
+      // F2F-25 (114-24): sin héroe no queda su hueco.
+      if (!widget.incrustada && _cuentas.isNotEmpty)
+        () => const SizedBox(height: AppEspacio.md),
+      if (_cuentas.isEmpty)
+        () => const EstadoVacio(
+          icono: Icons.check_circle_rounded,
+          titulo: 'Sin vencidos por cobrar',
+          subtitulo:
+              'Todos los clientes activos están al día.',
+        )
+      else
+        // 1.25 T28: agrupado por antigüedad con
+        // subtotal por grupo (antes una sola
+        // lista por monto: el de 5 días y el de
+        // 60 se veían iguales).
+        for (final grupo in _gruposAntiguedad()) ...[
+          () => Padding(
+            padding: const EdgeInsets.only(
+                top: AppEspacio.sm,
+                bottom: AppEspacio.xs),
+            child: Row(
+              mainAxisAlignment:
+                  MainAxisAlignment.spaceBetween,
+              children: [
+                // F2F-25 (114-21): la cabecera del grupo
+                // cuenta sus clientes.
+                Text('${grupo.$1} (${grupo.$2.length})',
+                    style: AppTexto.subtitulo),
+                Text(
+                  '${fmtMonto(grupo.$3)} CUP',
+                  style:
+                      AppTexto.secundario.copyWith(
+                          fontWeight:
+                              FontWeight.bold),
+                ),
+              ],
+            ),
+          ),
+          for (final c in grupo.$2)
+          () => Padding(
+            padding: const EdgeInsets.only(
+                bottom: AppEspacio.sm),
+            child: Tarjeta(
+              padding: EdgeInsets.zero,
+              // 1.29 (D-13): la fila es LA fila única
+              // de la casa (FilaCliente), como en
+              // Buscar y Listas — foto, nombre,
+              // insignia con palabra, barra de
+              // antigüedad y el importe tabular con
+              // su palabra. Antes esta pantalla
+              // componía la suya con ListTile y un
+              // avatar propio con los días dentro.
+              child: FilaCliente(
+                cliente: {
+                  'id': c['cliente_id'],
+                  'nombre': c['nombre'],
+                  'pagado_hasta':
+                      (c['pagado_hasta'] as String)
+                              .isEmpty
+                          ? null
+                          : c['pagado_hasta'],
+                  'foto_storage': c['foto_storage'],
+                },
+                diasAtraso: (c['dias'] as int) > 0
+                    ? c['dias'] as int
+                    : null,
+                importeTexto:
+                    '${fmtMonto(c['monto'])} CUP',
+                // P-GES-04 (B11-P42): el importe es
+                // la tarifa de referencia EN EFECTIVO
+                // y la fila lo DICE — antes se
+                // proyectaba todo a la tarifa de
+                // efectivo (4.000) en silencio y un
+                // cliente de transferencia (5.000)
+                // se mezclaba sin que se viera.
+                importeEtiqueta:
+                    'tarifa mensual · ref. efectivo',
+                // P2#5: tocar abre la ficha (desde
+                // donde se cobra).
+                onTap: () {
+                  final cid = c['cliente_id'] as int?;
+                  if (cid == null || cid == 0) return;
+                  Navigator.of(context).push(
+                      RutaIron(
+                          builder: (_) => FichaScreen(
+                              clienteId: cid)));
+                },
+              ),
+            ),
+          ),
+        ],
+    ];
+
     // 1.36 H-C3 (136-1035, GF-071): esqueleto de la casa
     // también en las cuentas de mensualidades vencidas.
     final cuerpo = _cargando
@@ -191,161 +349,12 @@ class _CuentasCobrarScreenState
                 )
               : RefrescoIron(
               onRefresh: _cargar,
-              child: ListView(
+              child: ListView.builder(
                 controller: widget.controladorLista,
                 padding:
                     const EdgeInsets.all(AppEspacio.lg),
-                children: [
-                  if (!widget.incrustada) ...[
-                    const SyncBanner(alcance: 'pagos'),
-                    const SizedBox(height: AppEspacio.sm),
-                  ],
-                  // Hero: tarjeta carbón con el total
-                  // (texto claro legible en ambos temas).
-                  // 1.25 T74: incrustada no lo pinta — el
-                  // total combinado es el héroe de la
-                  // pantalla única.
-                  // F2F-25 (114-20): sin vencidos NO hay héroe en
-                  // cero duplicando el EstadoVacio de abajo.
-                  if (!widget.incrustada && _cuentas.isNotEmpty)
-                  Tarjeta(
-                    color: AppColores.carbon,
-                    child: Column(
-                      children: [
-                        Text(
-                          'Dinero dormido en vencidos',
-                          style: AppTexto.secundario.copyWith(
-                              color: Colors.white70),
-                        ),
-                        Text(
-                          '${fmtMonto(_total)} CUP',
-                          style: AppTexto.display.copyWith(
-                              color: AppColores.naranja),
-                        ),
-                        Text(
-                          '${_cuentas.length} clientes vencidos',
-                          style: AppTexto.minuscula.copyWith(
-                              color: Colors.white70),
-                        ),
-                        // 1.25 T28: la regla, dicha: cada
-                        // monto es UNA mensualidad (la tarifa
-                        // del cliente), no su deuda acumulada
-                        // — uno de hace 60 días no «debe» el
-                        // doble en esta pantalla.
-                        Text(
-                          'Una mensualidad por cliente '
-                          '(su tarifa), no la deuda acumulada',
-                          textAlign: TextAlign.center,
-                          // F2F-25 (114-20): la aclaración clave va
-                          // legible (secundario sobre carbón), no en
-                          // la minúscula más débil.
-                          style: AppTexto.secundario.copyWith(
-                              color: AppColores.textoSobreOscuro),
-                        ),
-                        // P-GES-04 (B11-P42): el total también
-                        // lleva su método: es la suma de las
-                        // tarifas de referencia en efectivo.
-                        Text(
-                          'Total en referencia de efectivo',
-                          textAlign: TextAlign.center,
-                          style: AppTexto.minuscula.copyWith(
-                              color: Colors.white70),
-                        ),
-                      ],
-                    ),
-                  ),
-                  // F2F-25 (114-24): sin héroe no queda su hueco.
-                  if (!widget.incrustada && _cuentas.isNotEmpty)
-                    const SizedBox(height: AppEspacio.md),
-                  if (_cuentas.isEmpty)
-                    const EstadoVacio(
-                      icono: Icons.check_circle_rounded,
-                      titulo: 'Sin vencidos por cobrar',
-                      subtitulo:
-                          'Todos los clientes activos están al día.',
-                    )
-                  else
-                    // 1.25 T28: agrupado por antigüedad con
-                    // subtotal por grupo (antes una sola
-                    // lista por monto: el de 5 días y el de
-                    // 60 se veían iguales).
-                    for (final grupo in _gruposAntiguedad()) ...[
-                      Padding(
-                        padding: const EdgeInsets.only(
-                            top: AppEspacio.sm,
-                            bottom: AppEspacio.xs),
-                        child: Row(
-                          mainAxisAlignment:
-                              MainAxisAlignment.spaceBetween,
-                          children: [
-                            // F2F-25 (114-21): la cabecera del grupo
-                            // cuenta sus clientes.
-                            Text('${grupo.$1} (${grupo.$2.length})',
-                                style: AppTexto.subtitulo),
-                            Text(
-                              '${fmtMonto(grupo.$3)} CUP',
-                              style:
-                                  AppTexto.secundario.copyWith(
-                                      fontWeight:
-                                          FontWeight.bold),
-                            ),
-                          ],
-                        ),
-                      ),
-                      for (final c in grupo.$2)
-                      Padding(
-                        padding: const EdgeInsets.only(
-                            bottom: AppEspacio.sm),
-                        child: Tarjeta(
-                          padding: EdgeInsets.zero,
-                          // 1.29 (D-13): la fila es LA fila única
-                          // de la casa (FilaCliente), como en
-                          // Buscar y Listas — foto, nombre,
-                          // insignia con palabra, barra de
-                          // antigüedad y el importe tabular con
-                          // su palabra. Antes esta pantalla
-                          // componía la suya con ListTile y un
-                          // avatar propio con los días dentro.
-                          child: FilaCliente(
-                            cliente: {
-                              'id': c['cliente_id'],
-                              'nombre': c['nombre'],
-                              'pagado_hasta':
-                                  (c['pagado_hasta'] as String)
-                                          .isEmpty
-                                      ? null
-                                      : c['pagado_hasta'],
-                              'foto_storage': c['foto_storage'],
-                            },
-                            diasAtraso: (c['dias'] as int) > 0
-                                ? c['dias'] as int
-                                : null,
-                            importeTexto:
-                                '${fmtMonto(c['monto'])} CUP',
-                            // P-GES-04 (B11-P42): el importe es
-                            // la tarifa de referencia EN EFECTIVO
-                            // y la fila lo DICE — antes se
-                            // proyectaba todo a la tarifa de
-                            // efectivo (4.000) en silencio y un
-                            // cliente de transferencia (5.000)
-                            // se mezclaba sin que se viera.
-                            importeEtiqueta:
-                                'tarifa mensual · ref. efectivo',
-                            // P2#5: tocar abre la ficha (desde
-                            // donde se cobra).
-                            onTap: () {
-                              final cid = c['cliente_id'] as int?;
-                              if (cid == null || cid == 0) return;
-                              Navigator.of(context).push(
-                                  RutaIron(
-                                      builder: (_) => FichaScreen(
-                                          clienteId: cid)));
-                            },
-                          ),
-                        ),
-                      ),
-                    ],
-                ],
+                itemCount: items.length,
+                itemBuilder: (contexto, i) => items[i](),
               ),
             );
     // 1.25 T74: incrustada, el cuerpo va pelado dentro de
