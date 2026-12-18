@@ -2545,6 +2545,15 @@ class _AjustesScreenState extends State<AjustesScreen> {
                                   width: 100,
                                   height: 100,
                                   fit: BoxFit.cover,
+                                  // FLUIDEZ a2 (auditoría 1.52):
+                                  // decodificación acotada por UN
+                                  // eje a ~2× el hueco de 100 dp
+                                  // (doctrina de providerFotoAcotada
+                                  // en componentes.dart).
+                                  cacheWidth: (200 *
+                                          MediaQuery.devicePixelRatioOf(
+                                              context))
+                                      .round(),
                                   // A10-34·g: un avatar
                                   // ilegible (truncado,
                                   // borrado) cae a la

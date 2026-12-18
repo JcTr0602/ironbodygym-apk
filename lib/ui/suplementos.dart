@@ -3278,7 +3278,16 @@ class _EditarSuplementoScreenState
                               borderRadius: BorderRadius.circular(
                                   AppRadio.lg),
                               child: Image.file(File(_fotoNuevaPath!),
-                                  fit: BoxFit.cover),
+                                  fit: BoxFit.cover,
+                                  // FLUIDEZ a2 (auditoría 1.52):
+                                  // miniatura de 96 dp con la
+                                  // decodificación acotada por UN
+                                  // eje a ~2× el hueco (doctrina de
+                                  // providerFotoAcotada).
+                                  cacheWidth: (192 *
+                                          MediaQuery.devicePixelRatioOf(
+                                              context))
+                                      .round()),
                             )
                           : (_editando && widget.suplemento != null)
                               ? ClipRRect(

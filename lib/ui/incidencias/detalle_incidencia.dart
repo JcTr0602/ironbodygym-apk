@@ -647,7 +647,13 @@ class _DetalleIncidenciaScreenState extends State<DetalleIncidenciaScreen> {
       context: context,
       builder: (ctx) => Dialog(
         child: InteractiveViewer(
-          child: Image.file(archivo!),
+          // FLUIDEZ a2 (auditoría 1.52): el visor nunca pinta
+          // más ancho que la pantalla física — acotado a ese
+          // ancho, como el visor de la ficha (1.49 A6a-07).
+          child: Image.file(archivo!,
+              cacheWidth: (MediaQuery.sizeOf(ctx).width *
+                      MediaQuery.devicePixelRatioOf(ctx))
+                  .round()),
         ),
       ),
     );
