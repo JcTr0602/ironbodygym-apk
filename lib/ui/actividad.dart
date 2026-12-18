@@ -2364,10 +2364,11 @@ class _ActividadScreenState extends State<ActividadScreen>
     if (cliId != null && _esCobroServidor(accion) && montoTxt.isNotEmpty) {
       try {
         final cliPrev = await clientePorId(cliId);
-        final pagosPrev = [
-          for (final p in await LocalDb.instance.allMirror('pagos'))
-            if ((p['cliente_id'] as num?)?.toInt() == cliId) p,
-        ];
+        // FLUIDEZ a1 (auditoría 1.52): antes se leía el espejo
+        // ENTERO de pagos y se filtraba en Dart; ahora va por la
+        // lectura indexada por cliente_id (columna v26).
+        final pagosPrev = await LocalDb.instance
+            .mirrorFiltrado('pagos', {'cliente_id': cliId});
         final hastaPrev = pagadoHastaDeAquelCobro(
           pagosCliente: pagosPrev,
           fechaCobroIso: '${a['ts'] ?? ''}',
@@ -2627,10 +2628,10 @@ class _ActividadScreenState extends State<ActividadScreen>
     if (_protegidosIds.contains(idRecibo)) return;
     final cli = await clientePorId(idRecibo);
     final metodo = _metodoDe(a);
-    final pagosCli = [
-      for (final p in await LocalDb.instance.allMirror('pagos'))
-        if ((p['cliente_id'] as num?)?.toInt() == idRecibo) p,
-    ];
+    // FLUIDEZ a1 (auditoría 1.52): lectura indexada por
+    // cliente_id en vez del espejo entero filtrado en Dart.
+    final pagosCli = await LocalDb.instance
+        .mirrorFiltrado('pagos', {'cliente_id': idRecibo});
     final hasta = pagadoHastaDeAquelCobro(
       pagosCliente: pagosCli,
       fechaCobroIso: '${a['ts'] ?? ''}',
