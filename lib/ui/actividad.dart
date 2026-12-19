@@ -1318,7 +1318,9 @@ class _ActividadScreenState extends State<ActividadScreen>
       // las llaves salen de claveEmparejarActividad (día del
       // HECHO, monto si no hay cliente) y una op cuyo uuid ya
       // publicó el feed NO deja llave: su fila del feed ya no
-      // se marca «pendiente» (E6).
+      // se marca «pendiente» (E6). AUD-ACT-152 A-03: desde
+      // la 1.52 las llaves que se añaden son las FINAS del
+      // prepase y las rechazadas no añaden ninguna.
       // ACT-IMPL-18: los precios se leen UNA vez para toda
       // la cola (antes, montoCobradoCupOp los releía por op).
       Map<String, double>? preciosCola;
@@ -1432,7 +1434,18 @@ class _ActividadScreenState extends State<ActividadScreen>
         // se descarta entera — ni fila duplicada que sume
         // dos veces, ni llave de pendiente.
         if (p.descartada) continue;
-        pendientesCarga.add(p.clave);
+        // AUD-ACT-152 A-03: la llave de pendiente es la
+        // FINA (con montos y subtipo, valorados en el
+        // prepase de A-01) y las RECHAZADAS no dejan
+        // llave. Con la gruesa de antes, cualquier otro
+        // movimiento del mismo cliente/día/categoría
+        // —otro cobro, una edición, una anulación, una
+        // rechazada— marcaba «Pendiente de subir» sobre
+        // una fila ya publicada: un cobro confirmado se
+        // presentaba como no subido.
+        if (p.estado != 'rechazada') {
+          pendientesCarga.add(p.claveFina);
+        }
         if (p.estado == 'rechazada') continue;
         try {
           final op = p.op;
@@ -3030,6 +3043,11 @@ class _ActividadScreenState extends State<ActividadScreen>
   /// en _pendientesSync. ACT-IMPL-3: sale de la MISMA función
   /// que arma las llaves de la cola (claveEmparejarActividad),
   /// con el día del HECHO (captura_ts) en vez del de subida.
+  /// AUD-ACT-152 A-03: es la llave FINA (con montos y con el
+  /// subtipo = la acción del feed), la misma que las ops
+  /// dejan en _pendientesSync desde la cura: la gruesa
+  /// marcaba filas publicadas por cualquier movimiento
+  /// homónimo del día.
   String _claveSyncItem(Map<String, dynamic> a) {
     final m = _montosDe(a);
     return claveEmparejarActividad(
@@ -3038,6 +3056,7 @@ class _ActividadScreenState extends State<ActividadScreen>
       diaHecho: diaHechoActividad(a),
       montoCup: m.$1,
       montoUsd: m.$2,
+      subtipo: '${a['accion'] ?? ''}',
     );
   }
 
