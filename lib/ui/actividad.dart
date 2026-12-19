@@ -710,6 +710,11 @@ List<MapEntry<String, List<Map<String, dynamic>>>> agruparActividadPorDia(
   return orden.map((t) => MapEntry(t, grupos[t]!)).toList();
 }
 
+/// AUD-ACT-152 R-02: el patrón de zona de un ts se compila
+/// UNA vez (antes: un RegExp nuevo por invocación, y esta
+/// función es el comparador del sort de la fusión).
+final _reZonaTs = RegExp(r'(Z|[+-]\d{2}:?\d{2})$');
+
 /// ACT-IMPL-10 (H1.2/H1.6): instante comparable de un ts de
 /// la fusión, como DateTime UTC cuyos campos son la hora de
 /// PARED habanera del ts. Un ts sin zona ya es pared habanera
@@ -725,7 +730,7 @@ DateTime instanteComparableActividad(String ts) {
   final s = ts.trim();
   final p = DateTime.tryParse(s);
   if (p == null) return DateTime.utc(1970);
-  final conZona = RegExp(r'(Z|[+-]\d{2}:?\d{2})$').hasMatch(s);
+  final conZona = _reZonaTs.hasMatch(s);
   final h = conZona ? aHabana(p) : p;
   return DateTime.utc(h.year, h.month, h.day, h.hour, h.minute, h.second,
       h.millisecond, h.microsecond);
@@ -741,6 +746,11 @@ String? nombreRealActividad(String? nombre) {
   return n;
 }
 
+/// AUD-ACT-152 R-02: la palabra «fiado» con límite se
+/// compila UNA vez (antes: un RegExp nuevo por invocación,
+/// y esta función corre por fila y por total).
+final _reFiadoPalabra = RegExp(r'\bfiado\b', caseSensitive: false);
+
 /// ACT-IMPL-2: ¿el ítem es una venta en estado «fiado»?
 /// El campo estructurado del feed (es_fiado) MANDA en los
 /// dos sentidos cuando viene: 1 = fiado; 0 = NO fiado
@@ -755,7 +765,7 @@ bool esFiadoActividad(Map<String, dynamic> a) {
     return estructurado == 1 || estructurado == true;
   }
   final det = '${a['detalle'] ?? ''}';
-  return RegExp(r'\bfiado\b', caseSensitive: false).hasMatch(det) &&
+  return _reFiadoPalabra.hasMatch(det) &&
       !det.toLowerCase().contains('pagado');
 }
 
@@ -1124,7 +1134,16 @@ class _ActividadScreenState extends State<ActividadScreen>
     // servidor), MANDA él; el parseo del detalle queda de
     // respaldo para filas de puentes viejos.
     for (final a in lista) {
-      final m = montosFeedActividad(a, _montoServidor('${a['detalle'] ?? ''}'));
+      // AUD-ACT-152 R-02: el respaldo (el regex de importes
+      // sobre el detalle) SOLO corre cuando el feed NO trae
+      // el dinero estructurado. Antes corría SIEMPRE —Dart
+      // evalúa el argumento antes de la llamada— y su
+      // resultado se descartaba cuando el estructurado
+      // mandaba: ≤500 parseos tirados por carga.
+      final m = (a['monto_cup'] is num || a['monto_usd'] is num)
+          ? montosFeedActividad(a, (0.0, 0.0))
+          : montosFeedActividad(
+              a, _montoServidor('${a['detalle'] ?? ''}'));
       a['_monto_cup'] = m.$1;
       a['_monto_usd'] = m.$2;
     }
@@ -2104,6 +2123,12 @@ class _ActividadScreenState extends State<ActividadScreen>
   /// entregas ni ajustes de precios). Delega en [esCobroServidor].
   bool _esCobroServidor(String accion) => esCobroServidor(accion);
 
+  /// AUD-ACT-152 R-02: el patrón de importes del detalle se
+  /// compila UNA vez (antes: un RegExp nuevo por llamada de
+  /// _montoServidor, y corre por respaldo de cada fila).
+  static final _reImporteServidor =
+      RegExp(r'(\d+(?:\.\d+)?)\s*(CUP|USD)');
+
   /// 1.23 (Delta Argón 3ª-O2): montos (cup, usd) de un ítem
   /// desde el PRECÓMPUTO de _cargar; el parseo del detalle
   /// queda solo como respaldo para ítems sin precargar.
@@ -2199,8 +2224,7 @@ class _ActividadScreenState extends State<ActividadScreen>
   (double, double) _montoServidor(String detalle) {
     var cup = 0.0;
     var usd = 0.0;
-    for (final m
-        in RegExp(r'(\d+(?:\.\d+)?)\s*(CUP|USD)').allMatches(detalle)) {
+    for (final m in _reImporteServidor.allMatches(detalle)) {
       // P-GES-81: parser único — «1.500 CUP» son 1500, no 1.5.
       final v = parsearImporteActividad(m.group(1)) ?? 0;
       if (m.group(2) == 'USD') {
