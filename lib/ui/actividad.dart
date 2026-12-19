@@ -772,15 +772,25 @@ final _reFiadoPalabra = RegExp(r'\bfiado\b', caseSensitive: false);
 /// …») es dinero cobrado y el respaldo por texto lo
 /// clasificaba fiado y lo excluía del total (N2). Sin campo
 /// (puente viejo), el respaldo por texto: la palabra
-/// «fiado» con límite de palabra y sin «pagado». Pura.
+/// «fiado» con límite de palabra y sin «pagado».
+/// AUD-ACT-152 A-02: el respaldo excluye también el verbo
+/// de saldar («saldar»/«saldado») — el detalle local de
+/// saldar_fiado_suplemento cae al default («saldar fiado
+/// suplemento») y el del servidor dice «fiado saldado: …»:
+/// en ambos el saldo en cola se pintaba y contaba como
+/// fiado hasta que subía. («saldo» a secas no excluye: un
+/// fiado vivo puede nombrarlo.) Pura.
 bool esFiadoActividad(Map<String, dynamic> a) {
   final estructurado = a['es_fiado'];
   if (estructurado != null) {
     return estructurado == 1 || estructurado == true;
   }
   final det = '${a['detalle'] ?? ''}';
+  final bajo = det.toLowerCase();
   return _reFiadoPalabra.hasMatch(det) &&
-      !det.toLowerCase().contains('pagado');
+      !bajo.contains('pagado') &&
+      !bajo.contains('saldar') &&
+      !bajo.contains('saldado');
 }
 
 /// ACT-IMPL-2: montos (cup, usd) de un ítem del feed
@@ -1365,6 +1375,23 @@ class _ActividadScreenState extends State<ActividadScreen>
               if (n.isNotEmpty) nombreOp = n;
             }
           }
+          // AUD-ACT-152 A-02: la fila de cola estampa su
+          // es_fiado ESTRUCTURADO, como el servidor hace en
+          // el feed: 1 para la venta_suplemento fiada según
+          // su payload (la misma bandera que lee la
+          // valoración) y 0 para saldar_fiado_suplemento
+          // (un saldo ES un cobro; sin estampado, su detalle
+          // por defecto lo clasificaba fiado por texto y el
+          // KPI/subtotales lo excluían hasta que subía).
+          int? esFiadoCola;
+          if (tipo == 'venta_suplemento') {
+            esFiadoCola =
+                (payload['es_fiado'] == 1 || payload['es_fiado'] == true)
+                    ? 1
+                    : 0;
+          } else if (tipo == 'saldar_fiado_suplemento') {
+            esFiadoCola = 0;
+          }
           lista.add({
             'ts': creadaTs,
             'actor': actor,
@@ -1378,6 +1405,7 @@ class _ActividadScreenState extends State<ActividadScreen>
             '_actor_tid': tidOp,
             '_monto_cup': cup,
             '_monto_usd': usd,
+            if (esFiadoCola != null) 'es_fiado': esFiadoCola,
             if (nombreOp != null) '_nombre_op': nombreOp,
           });
         } catch (e) {
