@@ -1392,6 +1392,25 @@ class _ActividadScreenState extends State<ActividadScreen>
           } else if (tipo == 'saldar_fiado_suplemento') {
             esFiadoCola = 0;
           }
+          // AUD-ACT-152 A-08: el importe de la venta FIADA
+          // en cola viaja como dato INFORMATIVO aparte
+          // (_monto_fiado_*): la valoración lo deja a 0 a
+          // propósito (no es cobro) y la fila salía muda
+          // —sin insignia y sin marca— hasta que el servidor
+          // la publicaba con su campo. Se calcula del
+          // payload (precio × cantidad, en su moneda), con
+          // la misma aritmética de la valoración.
+          var fiadoCup = 0.0;
+          var fiadoUsd = 0.0;
+          if (tipo == 'venta_suplemento' && esFiadoCola == 1) {
+            final cantF = (payload['cantidad'] as num?)?.toDouble() ?? 0;
+            final precioF = (payload['precio'] as num?)?.toDouble() ?? 0;
+            if (LocalDb.monedaDe(payload) == 'USD') {
+              fiadoUsd = cantF * precioF;
+            } else {
+              fiadoCup = cantF * precioF;
+            }
+          }
           lista.add({
             'ts': creadaTs,
             'actor': actor,
@@ -1406,6 +1425,8 @@ class _ActividadScreenState extends State<ActividadScreen>
             '_monto_cup': cup,
             '_monto_usd': usd,
             if (esFiadoCola != null) 'es_fiado': esFiadoCola,
+            if (fiadoCup > 0) '_monto_fiado_cup': fiadoCup,
+            if (fiadoUsd > 0) '_monto_fiado_usd': fiadoUsd,
             if (nombreOp != null) '_nombre_op': nombreOp,
           });
         } catch (e) {
@@ -4355,6 +4376,15 @@ class _ActividadScreenState extends State<ActividadScreen>
     if (a['_en_cola'] == true) {
       badgeCup = (a['_monto_cup'] as num?)?.toDouble() ?? 0;
       badgeUsd = (a['_monto_usd'] as num?)?.toDouble() ?? 0;
+      // AUD-ACT-152 A-08: la venta fiada en cola trae su
+      // importe como dato informativo (_monto_fiado_*): la
+      // insignia lo pinta con su marca «· fiado» (abajo,
+      // esFiadoItem), SIN tocar _monto_* — el KPI y los
+      // subtotales no lo suman: no es cobro.
+      if (badgeCup <= 0 && badgeUsd <= 0 && _esFiado(a)) {
+        badgeCup = (a['_monto_fiado_cup'] as num?)?.toDouble() ?? 0;
+        badgeUsd = (a['_monto_fiado_usd'] as num?)?.toDouble() ?? 0;
+      }
     } else if (_esCobroServidor(accion)) {
       final m = _montosDe(a);
       badgeCup = m.$1;
