@@ -784,6 +784,28 @@ bool esFiadoActividad(Map<String, dynamic> a) {
   return respaldo;
 }
 
+/// AUD-ACT-152 A-07: método de pago nombrado en un detalle
+/// del servidor («… (mensual, transferencia)»). Recorre
+/// TODOS los grupos entre paréntesis y se queda con el que
+/// nombra un método: la versión de un solo firstMatch se
+/// quedaba en el primer grupo —un alias «(RC)» o un
+/// «(tasa 1)» previos— y el método salía '': la fila parecía
+/// de efectivo y la validación de la tarjeta de recibo
+/// recibía metodo: '' y podía dejar de ofrecerla. «USD» es
+/// una MONEDA, no un método (1.36 H-B4): sin grupo con
+/// método, ''. Pura.
+final _reParentesis = RegExp(r'\(([^)]*)\)');
+
+String metodoDeActividad(String detalle) {
+  final det = detalle.toLowerCase();
+  for (final m in _reParentesis.allMatches(det)) {
+    final dentro = m.group(1)!;
+    if (dentro.contains('efectivo')) return 'Efectivo';
+    if (dentro.contains('transferencia')) return 'Transferencia';
+  }
+  return '';
+}
+
 /// ACT-IMPL-3: día del HECHO de un ítem del feed: el de su
 /// `captura_ts` (cuándo se hizo en el teléfono) y solo si no
 /// hay captura, el de su `ts` (las acciones nacidas en el
@@ -2871,20 +2893,11 @@ class _ActividadScreenState extends State<ActividadScreen>
 
   /// v1.3.5 (Fase 1, C2): extrae el método de pago del detalle
   /// ("... (mensual, efectivo, vía APK)"). Best-effort: si no se
-  /// encuentra, se omite del subtítulo.
-  String _metodoDe(Map<String, dynamic> a) {
-    final det = '${a['detalle'] ?? ''}'.toLowerCase();
-    final m = RegExp(r'\(([^)]*)\)').firstMatch(det);
-    if (m != null) {
-      final dentro = m.group(1)!;
-      if (dentro.contains('efectivo')) return 'Efectivo';
-      if (dentro.contains('transferencia')) return 'Transferencia';
-    }
-    // (1.36 H-B4 136-996) «USD» es una MONEDA, no un
-    // método: sin método explícito la línea se omite
-    // (antes el recibo decía «Método: USD»).
-    return '';
-  }
+  /// encuentra, se omite del subtítulo. Delega en la función
+  /// pura [metodoDeActividad] (AUD-ACT-152 A-07: allMatches,
+  /// no solo el primer paréntesis).
+  String _metodoDe(Map<String, dynamic> a) =>
+      metodoDeActividad('${a['detalle'] ?? ''}');
 
   /// v1.3.5 (Fase 1, C3): hora para el subtítulo. 1.32:
   /// la composición vive en la función pura
