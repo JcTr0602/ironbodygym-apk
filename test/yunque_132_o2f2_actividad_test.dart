@@ -125,9 +125,15 @@ void main() {
         {'ts': '2026-11-11T13:00:00.000Z', 'detalle': 'y'},
       ], ahora);
       expect(g.length, 2);
-      expect(g[0].key, 'Ayer');
-      expect(g[0].value.single['detalle'], 'z');
-      expect(g[1].key, 'Hoy');
+      // AUD-ACT-152 A-05: los grupos salen por día ISO
+      // descendente («Hoy» antes que «Ayer»); la versión
+      // anterior de este test fijaba el orden de primera
+      // aparición —«Ayer» primero— que la cura A-05
+      // elimina. La asignación de día no cambia: la 'z'
+      // sigue cayendo en «Ayer», no en el UTC.
+      expect(g[0].key, 'Hoy');
+      expect(g[1].key, 'Ayer');
+      expect(g[1].value.single['detalle'], 'z');
     });
 
     test('ts de la cola local (isoHabana con offset) en su día', () {
