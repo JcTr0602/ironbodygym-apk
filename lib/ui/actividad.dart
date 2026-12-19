@@ -684,7 +684,6 @@ String isoDiaActividad(DateTime d) =>
 List<MapEntry<String, List<Map<String, dynamic>>>> agruparActividadPorDia(
     List<Map<String, dynamic>> items, DateTime ahora) {
   final grupos = <String, List<Map<String, dynamic>>>{};
-  final orden = <String>[];
   final hoyStr = isoDiaActividad(ahora);
   final ayerStr = isoDiaActividad(sumarDiasCalendario(ahora, -1));
   for (final a in items) {
@@ -696,18 +695,33 @@ List<MapEntry<String, List<Map<String, dynamic>>>> agruparActividadPorDia(
       final ts = '${a['ts'] ?? ''}';
       dia = ts.length >= 10 ? ts.substring(0, 10) : '?';
     }
-    final titulo = dia == hoyStr
-        ? 'Hoy'
-        : dia == ayerStr
-            ? 'Ayer'
-            : fmtFecha(dia);
-    if (!grupos.containsKey(titulo)) {
-      grupos[titulo] = [];
-      orden.add(titulo);
-    }
-    grupos[titulo]!.add(a);
+    grupos.putIfAbsent(dia, () => []).add(a);
   }
-  return orden.map((t) => MapEntry(t, grupos[t]!)).toList();
+  // AUD-ACT-152 A-05: los GRUPOS se ordenan por día ISO
+  // descendente TRAS agrupar (y se agrupa por día ISO, no
+  // por título). La lista llega ordenada por instante de
+  // SUBIDA y el orden de primera aparición creaba el grupo
+  // «Ayer» antes que «Hoy» cuando un cobro offline de ayer
+  // subía más tarde que uno de hoy. El orden DENTRO del
+  // grupo no se toca (orden real de aplicación). El día
+  // ilegible ('?') cierra la lista.
+  final dias = grupos.keys.toList()
+    ..sort((a, b) {
+      if (a == b) return 0;
+      if (a == '?') return 1;
+      if (b == '?') return -1;
+      return b.compareTo(a);
+    });
+  return [
+    for (final dia in dias)
+      MapEntry(
+          dia == hoyStr
+              ? 'Hoy'
+              : dia == ayerStr
+                  ? 'Ayer'
+                  : fmtFecha(dia),
+          grupos[dia]!),
+  ];
 }
 
 /// AUD-ACT-152 R-02: el patrón de zona de un ts se compila
