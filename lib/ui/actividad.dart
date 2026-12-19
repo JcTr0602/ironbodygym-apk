@@ -847,21 +847,27 @@ String diaHechoActividad(Map<String, dynamic> a) {
 /// porque el feed YA la publicó? Dos vías: la exacta — su
 /// op_uuid aparece entre los publicados — y la aproximada,
 /// solo para ops 'enviada' sin uuid en el feed (puente
-/// viejo): su llave aproximada ya está entre las del feed.
+/// viejo): su llave aproximada consume una fila del feed.
 /// Nunca se descartan filas DEL FEED (una op puede dejar
-/// más de una fila legítima): solo copias en cola. Pura.
+/// más de una fila legítima): solo copias en cola.
+/// AUD-ACT-152 A-01: la vía aproximada CONSUME uno a uno
+/// del contador [restantesClaves] (lo muta), como la fina
+/// de P-GES-15: con el CONJUNTO de antes, una sola fila
+/// publicada descartaba TODAS las copias con su llave y
+/// un segundo cobro idéntico del mismo día desaparecía
+/// hasta el siguiente pull. Pura salvo el consumo.
 bool opEnColaDescartadaPorFeed({
   required String estado,
   required String opUuid,
   required String clave,
   required Set<String> uuidsEnFeed,
-  required Set<String> clavesEnFeed,
+  required Map<String, int> restantesClaves,
 }) {
   if (opUuid.isNotEmpty && uuidsEnFeed.contains(opUuid)) {
     return true;
   }
-  if (estado == 'enviada' && clavesEnFeed.contains(clave)) {
-    return true;
+  if (estado == 'enviada') {
+    return consumirClaveFeed(restantesClaves, clave);
   }
   return false;
 }
@@ -912,6 +918,44 @@ bool consumirClaveFeed(Map<String, int> restantes, String clave) {
   if (n <= 0) return false;
   restantes[clave] = n - 1;
   return true;
+}
+
+/// AUD-ACT-152 A-01: registro del PRE-PASE de la fusión de
+/// _cargarDatos: la op ya decodificada y VALORADA, con sus
+/// dos llaves (gruesa y fina) construidas con los montos
+/// reales, y su veredicto de descarte, que fijan las dos
+/// pasadas de consumo (fina y gruesa, ambas 1-a-1) antes
+/// de construir filas. Sin el prepase, la llave fina de
+/// las ops CON cliente se construía con los montos a 0
+/// (la valoración llegaba después, ya descartadas las
+/// copias) y nunca consumía.
+class _OpFusion152 {
+  _OpFusion152({
+    required this.op,
+    required this.tipo,
+    required this.estado,
+    required this.payload,
+    required this.uuidOp,
+    required this.creadaTs,
+    required this.cidOp,
+    required this.cup,
+    required this.usd,
+    required this.clave,
+    required this.claveFina,
+  });
+
+  final Map<String, dynamic> op;
+  final String tipo;
+  final String estado;
+  final Map<String, dynamic> payload;
+  final String uuidOp;
+  final String creadaTs;
+  final int? cidOp;
+  final double cup;
+  final double usd;
+  final String clave;
+  final String claveFina;
+  bool descartada = false;
 }
 
 class _ActividadScreenState extends State<ActividadScreen>
@@ -1201,16 +1245,21 @@ class _ActividadScreenState extends State<ActividadScreen>
       for (final a in lista)
         if ('${a['op_uuid'] ?? ''}'.isNotEmpty) '${a['op_uuid']}',
     };
-    final clavesEnFeed = <String>{
-      for (final a in lista)
-        claveEmparejarActividad(
-          categoria: _categoriaDe('${a['accion'] ?? ''}'),
-          clienteId: _clienteIdDe(a),
-          diaHecho: diaHechoActividad(a),
-          montoCup: (a['_monto_cup'] as num?)?.toDouble() ?? 0,
-          montoUsd: (a['_monto_usd'] as num?)?.toDouble() ?? 0,
-        ),
-    };
+    // AUD-ACT-152 A-01: las llaves GRUESAS del feed se
+    // CUENTAN (restantesGruesa), no se guardan en un
+    // conjunto: el respaldo sin uuid consume UNO A UNO
+    // también por esta vía (ver opEnColaDescartadaPorFeed).
+    final restantesGruesa = <String, int>{};
+    for (final a in lista) {
+      final k = claveEmparejarActividad(
+        categoria: _categoriaDe('${a['accion'] ?? ''}'),
+        clienteId: _clienteIdDe(a),
+        diaHecho: diaHechoActividad(a),
+        montoCup: (a['_monto_cup'] as num?)?.toDouble() ?? 0,
+        montoUsd: (a['_monto_usd'] as num?)?.toDouble() ?? 0,
+      );
+      restantesGruesa[k] = (restantesGruesa[k] ?? 0) + 1;
+    }
     // P-GES-15: las llaves FINAS (con subtipo) se consumen
     // uno a uno: restantesPorClave cuenta cuántas filas
     // del feed quedan por emparejar con cada llave.
@@ -1278,77 +1327,122 @@ class _ActividadScreenState extends State<ActividadScreen>
       } catch (_) {
         preciosCola = null;
       }
+      // AUD-ACT-152 A-01: PRE-PASE de la fusión — cada op
+      // se decodifica y se VALORA (montos) ANTES de
+      // construir sus llaves, y el descarte se decide en
+      // DOS pasadas sobre todas las ops (primero la fina,
+      // después la gruesa; ambas consumen UNO A UNO).
+      // Antes la llave fina de las ops CON cliente se
+      // construía con los montos a 0 (la valoración llegaba
+      // después, ya descartadas las copias) y nunca
+      // consumía; el descarte caía al conjunto grueso, que
+      // descartaba TODAS las copias con la llave: un
+      // segundo cobro del mismo cliente, día y categoría
+      // desaparecía de la lista y del «Total cobrado»
+      // hasta el siguiente pull.
+      final prep = <_OpFusion152>[];
       var opsColaFallidas = 0;
       for (final op in opsPend) {
-        // A10-14·c (SOL): cada op se fusiona AISLADA —
-        // un fallo en una no aborta el bucle ni pierde
-        // las restantes (antes el catch exterior mudo
+        // A10-14·c (SOL): cada op se prepara AISLADA — un
+        // fallo en una no aborta el prepase ni pierde las
+        // restantes (antes el catch exterior mudo
         // descartaba todas las posteriores).
         try {
           final tipo = '${op['tipo'] ?? ''}';
           final estado = '${op['estado'] ?? ''}';
           Map<String, dynamic> payload = {};
           try {
-            payload = jsonDecode(op['payload'] as String) as Map<String, dynamic>;
+            payload =
+                jsonDecode(op['payload'] as String) as Map<String, dynamic>;
           } catch (_) {}
-          final uuidOp = '${op['op_uuid'] ?? ''}';
-          final creadaTs = '${op['creada_ts'] ?? ''}';
           final cidOp = _clienteIdDePayload(payload);
-          final esVisible = estado != 'rechazada';
-          var cup = 0.0;
-          var usd = 0.0;
-          // La llave solo necesita los montos cuando no hay
-          // cliente_id; el resto de ops visibles los calcula
-          // después, ya descartadas las copias del feed.
-          if (cidOp == null) {
-            cup = preciosCola != null
-                ? await montoCobradoCupOpConPrecios(op, preciosCola)
-                : await montoCobradoCupOp(op);
-            usd = montoCobradoUsdOp(op);
-          }
-          final clave = claveEmparejarActividad(
-            categoria: _categoriaDe(tipo),
-            clienteId: cidOp,
-            diaHecho: fechaNegocioHabana(creadaTs),
-            montoCup: cup,
-            montoUsd: usd,
-          );
-          // P-GES-15: primero la llave fina con consumo uno
-          // a uno (solo 'enviada', como la aproximada de
-          // siempre): una fila del feed consume UNA copia.
-          if (estado == 'enviada') {
-            final claveFina = claveEmparejarActividad(
+          final cup = preciosCola != null
+              ? await montoCobradoCupOpConPrecios(op, preciosCola)
+              : await montoCobradoCupOp(op);
+          final usd = montoCobradoUsdOp(op);
+          final diaOp = fechaNegocioHabana('${op['creada_ts'] ?? ''}');
+          prep.add(_OpFusion152(
+            op: op,
+            tipo: tipo,
+            estado: estado,
+            payload: payload,
+            uuidOp: '${op['op_uuid'] ?? ''}',
+            creadaTs: '${op['creada_ts'] ?? ''}',
+            cidOp: cidOp,
+            cup: cup,
+            usd: usd,
+            clave: claveEmparejarActividad(
               categoria: _categoriaDe(tipo),
               clienteId: cidOp,
-              diaHecho: fechaNegocioHabana(creadaTs),
+              diaHecho: diaOp,
+              montoCup: cup,
+              montoUsd: usd,
+            ),
+            claveFina: claveEmparejarActividad(
+              categoria: _categoriaDe(tipo),
+              clienteId: cidOp,
+              diaHecho: diaOp,
               montoCup: cup,
               montoUsd: usd,
               subtipo: tipo,
-            );
-            if (consumirClaveFeed(restantesPorClave, claveFina)) {
-              continue;
-            }
-          }
-          // ACT-IMPL-3 (E5/E7): la copia en cola de una op que
-          // el feed YA publicó (su respuesta se perdió) se
-          // descarta entera — ni fila duplicada que sume dos
-          // veces, ni llave de pendiente.
-          if (opEnColaDescartadaPorFeed(
-              estado: estado,
-              opUuid: uuidOp,
-              clave: clave,
-              uuidsEnFeed: uuidsEnFeed,
-              clavesEnFeed: clavesEnFeed)) {
-            continue;
-          }
-          pendientesCarga.add(clave);
-          if (!esVisible) continue;
-          if (cidOp != null) {
-            cup = preciosCola != null
-                ? await montoCobradoCupOpConPrecios(op, preciosCola)
-                : await montoCobradoCupOp(op);
-            usd = montoCobradoUsdOp(op);
-          }
+            ),
+          ));
+        } catch (e) {
+          opsColaFallidas++;
+          AppLog.error('actividad', 'op_cola_fallo',
+              d: '${op['op_uuid'] ?? ''} ${op['tipo'] ?? ''}: $e');
+        }
+      }
+      // Pasada 1: la exacta por uuid (cualquier estado) y
+      // la fina 1-a-1 (solo 'enviada'). La fila consumida
+      // en fino es la misma que la gruesa contaba: se
+      // descuenta también de restantesGruesa, para que
+      // ninguna otra copia la vuelva a consumir por la
+      // vía gruesa.
+      for (final p in prep) {
+        if (p.uuidOp.isNotEmpty && uuidsEnFeed.contains(p.uuidOp)) {
+          p.descartada = true;
+          continue;
+        }
+        if (p.estado == 'enviada' &&
+            consumirClaveFeed(restantesPorClave, p.claveFina)) {
+          p.descartada = true;
+          final g = restantesGruesa[p.clave] ?? 0;
+          if (g > 0) restantesGruesa[p.clave] = g - 1;
+        }
+      }
+      // Pasada 2: la gruesa 1-a-1 (solo 'enviada'), para
+      // las copias cuya llave fina no casó (puente viejo
+      // con el subtipo o los montos distintos a los de la
+      // fila del feed).
+      for (final p in prep) {
+        if (p.descartada) continue;
+        if (opEnColaDescartadaPorFeed(
+            estado: p.estado,
+            opUuid: p.uuidOp,
+            clave: p.clave,
+            uuidsEnFeed: uuidsEnFeed,
+            restantesClaves: restantesGruesa)) {
+          p.descartada = true;
+        }
+      }
+      for (final p in prep) {
+        // ACT-IMPL-3 (E5/E7): la copia en cola de una op
+        // que el feed YA publicó (su respuesta se perdió)
+        // se descarta entera — ni fila duplicada que sume
+        // dos veces, ni llave de pendiente.
+        if (p.descartada) continue;
+        pendientesCarga.add(p.clave);
+        if (p.estado == 'rechazada') continue;
+        try {
+          final op = p.op;
+          final tipo = p.tipo;
+          final estado = p.estado;
+          final payload = p.payload;
+          final creadaTs = p.creadaTs;
+          final cidOp = p.cidOp;
+          final cup = p.cup;
+          final usd = p.usd;
           final firmaTexto = actorFirmaDeOp(op);
           final tidOp = actorIdColumnaDeOp(op) ?? actorIdNumericoDeOp(op);
           // 1.39 (Hydrogen H1-06): si el id es el de la
@@ -1432,7 +1526,7 @@ class _ActividadScreenState extends State<ActividadScreen>
         } catch (e) {
           opsColaFallidas++;
           AppLog.error('actividad', 'op_cola_fallo',
-              d: '${op['op_uuid'] ?? ''} ${op['tipo'] ?? ''}: $e');
+              d: '${p.op['op_uuid'] ?? ''} ${p.tipo}: $e');
         }
       }
       // ACT-IMPL-10: la fusión se ordena por INSTANTE

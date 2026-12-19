@@ -19,7 +19,11 @@ import 'package:ironbody_gym/ui/actividad.dart';
 void main() {
   group('ACT-IMPL-3 · opEnColaDescartadaPorFeed', () {
     const uuids = {'uuid-1', 'uuid-2'};
-    const claves = {'suplementos||2026-11-23|300.00|0.00'};
+    // AUD-ACT-152 A-01: la vía aproximada ya no mira un
+    // CONJUNTO de llaves: CONSUME uno a uno del contador de
+    // restantes (cada test arma el suyo: el consumo muta).
+    Map<String, int> restantes() =>
+        {'suplementos||2026-11-23|300.00|0.00': 1};
 
     test('uuid publicado en el feed: se descarta en '
         'cualquier estado', () {
@@ -36,7 +40,7 @@ void main() {
                 opUuid: 'uuid-1',
                 clave: 'otra|1|2026-11-23',
                 uuidsEnFeed: uuids,
-                clavesEnFeed: claves),
+                restantesClaves: restantes()),
             isTrue,
             reason: estado);
       }
@@ -49,7 +53,7 @@ void main() {
               opUuid: 'uuid-9',
               clave: 'mensualidades|5|2026-11-23',
               uuidsEnFeed: uuids,
-              clavesEnFeed: claves),
+              restantesClaves: restantes()),
           isFalse);
     });
 
@@ -61,8 +65,33 @@ void main() {
               opUuid: 'uuid-9',
               clave: 'suplementos||2026-11-23|300.00|0.00',
               uuidsEnFeed: uuids,
-              clavesEnFeed: claves),
+              restantesClaves: restantes()),
           isTrue);
+    });
+
+    test('A-01: la aproximada consume UNO A UNO — dos '
+        'copias idénticas y una sola fila en el feed: solo '
+        'se descarta una', () {
+      final r = restantes();
+      expect(
+          opEnColaDescartadaPorFeed(
+              estado: 'enviada',
+              opUuid: 'uuid-9',
+              clave: 'suplementos||2026-11-23|300.00|0.00',
+              uuidsEnFeed: uuids,
+              restantesClaves: r),
+          isTrue);
+      // La segunda copia (el segundo cobro, aún no
+      // publicado) NO se descarta: la fila ya se consumió.
+      // Con el conjunto de antes, desaparecía hasta el pull.
+      expect(
+          opEnColaDescartadaPorFeed(
+              estado: 'enviada',
+              opUuid: 'uuid-10',
+              clave: 'suplementos||2026-11-23|300.00|0.00',
+              uuidsEnFeed: uuids,
+              restantesClaves: r),
+          isFalse);
     });
 
     test('pendiente con la llave en el feed: NO se descarta '
@@ -73,7 +102,7 @@ void main() {
               opUuid: 'uuid-9',
               clave: 'suplementos||2026-11-23|300.00|0.00',
               uuidsEnFeed: uuids,
-              clavesEnFeed: claves),
+              restantesClaves: restantes()),
           isFalse);
     });
 
@@ -84,7 +113,7 @@ void main() {
               opUuid: '',
               clave: 'x',
               uuidsEnFeed: uuids,
-              clavesEnFeed: claves),
+              restantesClaves: restantes()),
           isFalse);
     });
   });
