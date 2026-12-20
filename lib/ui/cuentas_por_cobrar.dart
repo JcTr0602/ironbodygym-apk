@@ -435,14 +435,10 @@ class _CuentasPorCobrarScreenState
               Text('Cliente: $nombreCli'),
               Text('Total a cobrar: ${fmtMonto(total)} $moneda',
                   style: AppTexto.subtitulo),
-              const SizedBox(height: AppEspacio.sm),
-              const Text(
-                  'Se registrará como cobro normal y se saldará la deuda.'),
-              const SizedBox(height: AppEspacio.sm),
-              // P-GES-45: la consecuencia del método va
-              // escrita en el diálogo (CAMPO-15 en efectivo).
-              Text(consecuenciaMetodoCobro(metodo)),
               const SizedBox(height: 12),
+              // 20×20 T2 · S06-105: el selector del método
+              // va ANTES de su consecuencia (la frase se
+              // leía antes del control que la cambia).
               SegmentedButton<String>(
                 segments: const [
                   ButtonSegment(
@@ -455,6 +451,13 @@ class _CuentasPorCobrarScreenState
                 onSelectionChanged: (s) =>
                     setD(() => metodo = s.first),
               ),
+              const SizedBox(height: AppEspacio.sm),
+              const Text(
+                  'Se registrará como cobro normal y se saldará la deuda.'),
+              const SizedBox(height: AppEspacio.sm),
+              // P-GES-45: la consecuencia del método va
+              // escrita en el diálogo (CAMPO-15 en efectivo).
+              Text(consecuenciaMetodoCobro(metodo)),
             ],
           ),
           acciones: [
@@ -689,14 +692,18 @@ class _CuentasPorCobrarScreenState
             contentPadding: EdgeInsets.zero,
             leading: IconoModuloBadge.naranja(
                 Icons.person_outline_rounded),
-            // F2F-29 (117-08): sin cantidad no hay «× 0».
-            title: Text(cant > 0 ? '$nombreProd × $cant' : nombreProd,
+            // 20×20 T2 · S06-110: el protagonista de la
+            // fila es el CLIENTE (quien debe), no el
+            // producto: el producto baja al subtítulo.
+            title: Text(nombreCli,
                 style: AppTexto.cuerpo
                     .copyWith(fontWeight: FontWeight.w600)),
             subtitle: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(nombreCli, style: AppTexto.secundario),
+                // F2F-29 (117-08): sin cantidad no hay «× 0».
+                Text(cant > 0 ? '$nombreProd × $cant' : nombreProd,
+                    style: AppTexto.secundario),
                 // F2F-29 (117-08): sin fecha no hay línea de fecha.
                 if (fecha.trim().isNotEmpty)
                   Text(fmtFecha(fecha), style: AppTexto.secundario),
