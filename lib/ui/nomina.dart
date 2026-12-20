@@ -1668,11 +1668,15 @@ class _NominaScreenState extends State<NominaScreen> {
               ],
             ),
             const SizedBox(height: AppEspacio.sm),
-            FilaLibro(
-              concepto: 'Base',
-              detalle: verCifras ? detalleBase : null,
-              monto: '${fmtMonto(baseF)} CUP',
-            ),
+            // 20×20 T2 · S08-15: la fila Base en cero no se
+            // pinta, como ya hacían Bonos, Comisión,
+            // Adelantos y Deuda con sus guardas.
+            if (baseF != 0)
+              FilaLibro(
+                concepto: 'Base',
+                detalle: verCifras ? detalleBase : null,
+                monto: '${fmtMonto(baseF)} CUP',
+              ),
             if (bonoF != 0)
               FilaLibro(
                 concepto: 'Bonos',
