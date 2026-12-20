@@ -208,7 +208,12 @@ class _PorCobrarScreenState extends State<PorCobrarScreen>
         children: botones,
       ),
       if (restos.isNotEmpty) Text(restos.join(' · '), style: estilo),
-      if (lineaUsd != null && !fiadosSoloUsd) lineaUsd,
+      // 20×20 T2 · S06-117: la línea USD solo se suprime
+      // si el importe ya va EN el botón de Fiados (tocable
+      // y solo-USD); si Fiados no es botón (CUP aún sin
+      // leer), suprimirla dejaba el USD verificado
+      // invisible.
+      if (lineaUsd != null && !(fiadosSoloUsd && toc.fiados)) lineaUsd,
     ];
   }
 
