@@ -243,7 +243,6 @@ class _PagaronMesScreenState extends State<PagaronMesScreen> {
     // entrenador los sigue omitiendo (y la nota de
     // reconciliación los sigue contando como ocultos).
     final esDuenoCarga = AuthService().isOwner;
-    final reales = lista.length;
     if (esDuenoCarga) {
       for (final id in idsVisibles) {
         if (porId[id] == null) {
@@ -263,7 +262,13 @@ class _PagaronMesScreenState extends State<PagaronMesScreen> {
       setState(() {
         _filas = lista;
         _totalCanonico = ids.length;
-        _ocultosNota = ids.length - reales;
+        // 20×20 T2 · S05-104: los ocultos se cuentan
+        // sobre la lista FINAL: `reales` se capturaba
+        // ANTES de añadir los marcadores sin_datos del
+        // dueño y la nota los contaba como «no se
+        // muestran aquí» cuando el dueño SÍ los ve como
+        // fila marcadora — la nota no reconciliaba.
+        _ocultosNota = ids.length - lista.length;
         _cargando = false;
         _errorCarga = false;
       });
