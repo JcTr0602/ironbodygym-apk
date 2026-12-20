@@ -262,6 +262,36 @@ class _PagosPorMetodoState
                       padding: EdgeInsets.only(bottom: AppEspacio.sm),
                       child: LinearProgressIndicator(),
                     ),
+                  // 20×20 T2 · S05-116: el TOTAL abre la
+                  // sección (antes quedaba enterrado tras
+                  // las barras): la cifra protagonista
+                  // primero, el desglose debajo.
+                  // S05-115: con el total CUP en cero (y USD
+                  // con importe abajo), la tarjeta «Total 0
+                  // CUP» no se pinta: manda la del USD.
+                  if (total > 0) ...[
+                    // 1.48 (F2A-17): el mismo total de dinero
+                    // tiene el mismo rango (metrica) en el
+                    // registro, el reporte diario y aquí —
+                    // antes aquí salía en tituloPagina (031).
+                    Tarjeta(
+                      child: Row(
+                        mainAxisAlignment:
+                            MainAxisAlignment.spaceBetween,
+                        children: [
+                          const Text(
+                            'Total',
+                            style: AppTexto.titulo,
+                          ),
+                          Text(
+                            '${fmtMonto(total)} CUP',
+                            style: AppTexto.metrica.copyWith(color: AppColores.naranja, fontWeight: FontWeight.w700),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 24),
+                  ],
                   // 136-630: MISMA regla de ocultación para
                   // todos los métodos: la barra en cero no se
                   // pinta (antes solo Mixto y Transf. USD se
@@ -298,38 +328,30 @@ class _PagosPorMetodoState
                       operaciones: _nSinMetodoValido,
                     ),
                   ],
-                  // 20×20 T2 · S05-115: con el total CUP en
-                  // cero (y USD con importe abajo), el hueco
-                  // y la tarjeta «Total 0 CUP» no se pintan:
-                  // la cifra que manda es la del USD.
-                  if (total > 0) ...[
+                  if (_efectivoUsd + _transferenciaUsd > 0) ...[
                     const SizedBox(height: 24),
-                    // 1.48 (F2A-17): el mismo total de dinero
-                    // tiene el mismo rango (metrica) en el
-                    // registro, el reporte diario y aquí —
-                    // antes aquí salía en tituloPagina (031).
+                    Text(
+                      'USD (solo suplementos)',
+                      style: AppTexto.titulo.copyWith(fontWeight: FontWeight.w600),
+                    ),
+                    const SizedBox(height: 12),
+                    // S05-116: también en USD el total abre
+                    // su desglose.
                     Tarjeta(
                       child: Row(
                         mainAxisAlignment:
                             MainAxisAlignment.spaceBetween,
                         children: [
                           const Text(
-                            'Total',
+                            'Total USD',
                             style: AppTexto.titulo,
                           ),
                           Text(
-                            '${fmtMonto(total)} CUP',
+                            '${fmtMonto(_efectivoUsd + _transferenciaUsd)} USD',
                             style: AppTexto.metrica.copyWith(color: AppColores.naranja, fontWeight: FontWeight.w700),
                           ),
                         ],
                       ),
-                    ),
-                  ],
-                  if (_efectivoUsd + _transferenciaUsd > 0) ...[
-                    const SizedBox(height: 24),
-                    Text(
-                      'USD (solo suplementos)',
-                      style: AppTexto.titulo.copyWith(fontWeight: FontWeight.w600),
                     ),
                     const SizedBox(height: 12),
                     if (_efectivoUsd > 0)
@@ -352,23 +374,6 @@ class _PagosPorMetodoState
                         Icons.credit_card_rounded,
                         moneda: 'USD',
                       ),
-                    const SizedBox(height: 12),
-                    Tarjeta(
-                      child: Row(
-                        mainAxisAlignment:
-                            MainAxisAlignment.spaceBetween,
-                        children: [
-                          const Text(
-                            'Total USD',
-                            style: AppTexto.titulo,
-                          ),
-                          Text(
-                            '${fmtMonto(_efectivoUsd + _transferenciaUsd)} USD',
-                            style: AppTexto.metrica.copyWith(color: AppColores.naranja, fontWeight: FontWeight.w700),
-                          ),
-                        ],
-                      ),
-                    ),
                   ],
                 ],
               ),
