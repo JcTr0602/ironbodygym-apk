@@ -1820,6 +1820,13 @@ class _MiTurnoScreenState extends State<MiTurnoScreen> {
                       const SizedBox(height: 12),
                     ],
                     // v1.0.16: mi tendencia (idea 4)
+                    // 20×20 T2 · S10 m028-02: con hoy, ayer
+                    // y las dos ventanas de 7 días en cero,
+                    // la tarjeta no se monta.
+                    if (_cobrado > 0 ||
+                        _cobradoAyer > 0 ||
+                        _semanaAnt > 0 ||
+                        _cobradoSemana() > 0)
                     Tarjeta(
                       child: Column(
                           crossAxisAlignment:
