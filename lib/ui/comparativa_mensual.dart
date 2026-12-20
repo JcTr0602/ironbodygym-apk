@@ -469,14 +469,20 @@ class _ComparativaMensualState
       padding: const EdgeInsets.all(AppEspacio.lg),
       child: Text(
         // 1.36 H-B3 (136-738): la cabecera dice
-        // AÑO y que el corte es MTD (mes hasta hoy).
+        // AÑO y el corte de la comparación.
         // F2F-22 (113-09): también con el error, como en
         // Entrenadores — no desaparece al fallar.
-        '$_mesActual $_anioActual (al día '
+        // 20×20 (S07-21, grupo «reportes-claros», decisión
+        // recogida del formulario de Jc del 2026-12-16):
+        // fuera la jerga «MTD» — la cabecera dice en llano
+        // la base de las cifras: cada mes se cuenta hasta
+        // el mismo día.
+        '$_mesActual $_anioActual (hasta el día '
         // 1.50 (A9f-21): el día fijado al cargar, no el
         // reloj recalculado en cada build.
-        '$_diaCorte · corte MTD) vs '
-        '$_mesAnterior $_anioAnterior',
+        '$_diaCorte) vs '
+        '$_mesAnterior $_anioAnterior (hasta el día '
+        '$_diaCorte)',
         style: AppTexto.cuerpo.copyWith(
             color: AppColores.textoSecundario(context)),
       ),
