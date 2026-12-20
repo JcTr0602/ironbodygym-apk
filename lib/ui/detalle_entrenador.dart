@@ -648,18 +648,25 @@ segments: const [
                         // condicionaba al total).
                         if (_total > 0)
                         _seccion(Icons.outbox_rounded, 'Estado de entrega', [
-                          Text(
-                              'Entregado: ${fmtMonto(_entregado)} CUP',
-                              style: const TextStyle(
-                                  color: AppColores.exito,
-                                  fontWeight:
-                                      FontWeight.w500)),
-                          Text(
-                              'Pendiente: ${fmtMonto(_pendiente)} CUP',
-                              style: const TextStyle(
-                                  color: AppColores.alerta,
-                                  fontWeight:
-                                      FontWeight.w500)),
+                          // 20×20 T2 · S08-82: cada línea en
+                          // cero no se pinta (si todo fue por
+                          // transferencia, Entregado y
+                          // Pendiente eran dos ceros y la
+                          // cifra real iba en la tercera).
+                          if (_entregado > 0)
+                            Text(
+                                'Entregado: ${fmtMonto(_entregado)} CUP',
+                                style: const TextStyle(
+                                    color: AppColores.exito,
+                                    fontWeight:
+                                        FontWeight.w500)),
+                          if (_pendiente > 0)
+                            Text(
+                                'Pendiente: ${fmtMonto(_pendiente)} CUP',
+                                style: const TextStyle(
+                                    color: AppColores.alerta,
+                                    fontWeight:
+                                        FontWeight.w500)),
                           // P-GES-04: la transferencia se nombra
                           // aparte — fue directo al banco, no es
                           // efectivo entregado ni por entregar.
