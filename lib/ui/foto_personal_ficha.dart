@@ -6,8 +6,9 @@
 /// que de todos modos es fail-closed con es_admin en el servidor.
 ///
 /// Triestado explícito (Argón):
-/// - con foto: imagen (tocable, abre el visor) + «Retirar foto»
-///   (con confirmación previa).
+/// - con foto: imagen (tocable, abre el visor); «Retirar foto»
+///   vive dentro del visor (20×20 S03-188), con su
+///   confirmación previa.
 /// - sin foto: no ocupa espacio (SizedBox.shrink).
 /// - cargando: línea compacta «verificando» (1.25 T117 F1-45:
 ///   ya no se confunde con el estado sin foto).
@@ -338,6 +339,31 @@ class _SeccionFotoPersonalState extends State<SeccionFotoPersonal> {
                 onPressed: () => Navigator.of(ctx).pop(),
               ),
             ),
+            // 20×20 T2 · S03-188: «Retirar foto» vive
+            // AQUÍ, dentro del visor (abajo a la
+            // izquierda): es una acción ocasional y
+            // destructiva y ocupaba un botón permanente
+            // junto a la imagen. Su confirmación previa
+            // se conserva (la pide _retirar al volver).
+            Positioned(
+              bottom: AppEspacio.xs,
+              left: AppEspacio.xs,
+              child: TextButton.icon(
+                icon: const Icon(Icons.delete_outline_rounded,
+                    size: 18),
+                label: const Text('Retirar foto'),
+                style: TextButton.styleFrom(
+                    foregroundColor: AppColores.error,
+                    backgroundColor:
+                        AppColores.superficie(ctx).withValues(alpha: 0.85)),
+                onPressed: _retirando
+                    ? null
+                    : () {
+                        Navigator.of(ctx).pop();
+                        _retirar();
+                      },
+              ),
+            ),
           ],
         ),
       ),
@@ -519,24 +545,9 @@ class _SeccionFotoPersonalState extends State<SeccionFotoPersonal> {
                 Text('Actualizada: ${fmtFecha(_actualizadaEn)}',
                     style: AppTexto.secundario),
               ],
-              const SizedBox(height: AppEspacio.sm),
-              Align(
-                alignment: Alignment.centerRight,
-                child: OutlinedButton.icon(
-                  onPressed: _retirando ? null : _retirar,
-                  // 136-540: mientras retira, el botón lo dice.
-                  icon: _retirando
-                      ? const SizedBox(
-                          width: 16,
-                          height: 16,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        )
-                      : const Icon(Icons.delete_outline_rounded, size: 18),
-                  label: Text(_retirando ? 'Retirando…' : 'Retirar foto'),
-                  style: OutlinedButton.styleFrom(
-                      foregroundColor: AppColores.error),
-                ),
-              ),
+              // S03-188: el botón permanente «Retirar
+              // foto» salió de junto a la imagen: vive en
+              // el visor (ver _verGrande).
             ],
           ),
         );
