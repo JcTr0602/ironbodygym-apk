@@ -811,6 +811,9 @@ class _MiTurnoScreenState extends State<MiTurnoScreen> {
 
   /// Fila de tendencia con flecha ↑/↓/= (v1.0.16).
   Widget _filaTendencia(String etiqueta, double antes, double ahora) {
+    // 20×20 T2 · S10 m023-02: con antes y ahora en cero la
+    // fila no se pinta (dibujaba «= 0 CUP»).
+    if (antes <= 0 && ahora <= 0) return const SizedBox.shrink();
     final textoSuave = AppColores.textoSecundario(context);
     String flecha;
     Color color;
