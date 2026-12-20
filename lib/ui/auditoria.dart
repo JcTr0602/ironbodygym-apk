@@ -801,7 +801,11 @@ class _AuditoriaScreenState extends State<AuditoriaScreen> {
       case 'pago_mensual':
       case 'pago_diario':
         final monto = p['monto'];
-        final metodo = p['metodo'] ?? 'efectivo';
+        // 20×20 T2 · S13-41: sin método no se inventa
+        // «efectivo» (y vacío no pinta «()»): la frase
+        // dice «sin método».
+        final metodoCrudo = '${p['metodo'] ?? ''}'.trim();
+        final metodo = metodoCrudo.isEmpty ? 'sin método' : metodoCrudo;
         final etiqueta =
             tipo == 'pago_mensual' ? 'mensualidad' : 'pago diario';
         // 1.36 H-C3 (136-1022, GF-057): monto formateado
