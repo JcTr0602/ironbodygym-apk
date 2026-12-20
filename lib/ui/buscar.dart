@@ -2595,8 +2595,17 @@ class _BuscarScreenState extends State<BuscarScreen>
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(estado, style: AppTexto.secundario),
-              const SizedBox(height: AppEspacio.md),
+              // 20×20 T2 · S02-36: con Casa o pausa, el
+              // bloque héroe de abajo ES el estado («Cuenta
+              // a la Casa · no se le cobra…» / «En
+              // congelación · el cobro está en pausa»): la
+              // línea de estado de arriba lo repetía. Solo
+              // se pinta cuando el héroe es el botón de
+              // cobrar.
+              if (!casa && !_enPausaFila(c)) ...[
+                Text(estado, style: AppTexto.secundario),
+                const SizedBox(height: AppEspacio.md),
+              ],
               // 1.48 (F2A-02, ALTA): el héroe de cobro SOLO
               // existe si el cliente es cobrable — la Cuenta
               // a la Casa no paga mensualidad y la pausa
