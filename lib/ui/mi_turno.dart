@@ -1631,11 +1631,18 @@ class _MiTurnoScreenState extends State<MiTurnoScreen> {
                           // hoy» ya lo desglosa arriba; esta
                           // tarjeta conserva solo el total a
                           // entregar y su puerta al detalle.
-                          Text(
-                            'Total a entregar a Jc: ${fmtMonto(_pendiente)} CUP',
-                            style: AppTexto.subtitulo.copyWith(
-                                color: AppColores.naranja),
-                          ),
+                          // 20×20 T2 · S10 m027-01: la
+                          // línea CUP en cero no se pinta si
+                          // hay USD que entregar (el bloque
+                          // USD ya lo dice, con su guarda);
+                          // con ambos en cero se queda: es
+                          // la respuesta de la tarjeta.
+                          if (_pendiente > 0 || _pendienteUsd <= 0)
+                            Text(
+                              'Total a entregar a Jc: ${fmtMonto(_pendiente)} CUP',
+                              style: AppTexto.subtitulo.copyWith(
+                                  color: AppColores.naranja),
+                            ),
                           if (_pendienteUsd > 0) ...[
                             const SizedBox(height: 4),
                             Text(
