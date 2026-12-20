@@ -345,8 +345,21 @@ class _HistorialEntrenadorScreenState
         'pendiente': pendMap[clave] ?? 0.0,
       };
     }).toList();
-    datos.sort((a, b) =>
-        ((b['cobrado'] as double)).compareTo(a['cobrado'] as double));
+    // 20×20 T2 · S08-97: en el mes ACTUAL manda el
+    // pendiente (lo que hay que recoger hoy), con el
+    // cobrado de desempate: ordenar solo por cobrado
+    // enterraba a un entrenador con mucho pendiente.
+    // En meses pasados manda el cobrado de siempre (el
+    // pendiente es de hoy, no de la foto).
+    datos.sort((a, b) {
+      if (_esMesActual) {
+        final porPend = ((b['pendiente'] as double))
+            .compareTo(a['pendiente'] as double);
+        if (porPend != 0) return porPend;
+      }
+      return ((b['cobrado'] as double))
+          .compareTo(a['cobrado'] as double);
+    });
 
     // Hy4 G#36: si el mes cambió mientras esta carga
     // leía, su resultado ya no es el de la pantalla.
