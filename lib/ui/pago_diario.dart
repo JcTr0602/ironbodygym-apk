@@ -1217,7 +1217,11 @@ class _PagoDiarioScreenState extends State<PagoDiarioScreen> {
               // Desglose por turno. SL-4 · G10-8 (regla de
               // Jc: lo que está en cero no se pinta): la
               // tarjeta de un turno sin cobros no aparece.
-              if (cantMan > 0 || cantTar > 0) ...[
+              // 20×20 T2 · S05-33: con UN solo turno, su
+              // tarjeta repetía el monto y el conteo de la
+              // tarjeta Total de arriba: el desglose solo
+              // nace cuando hay dos turnos que comparar.
+              if (cantMan > 0 && cantTar > 0) ...[
                 Row(
                   children: [
                     if (cantMan > 0)
