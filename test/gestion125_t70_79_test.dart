@@ -19,6 +19,23 @@ void main() {
     expect(mejorDiaReporte(const [0, 0]), -1);
   });
 
+  test('S07-08 (20×20): el día bajo el dedo en el gráfico '
+      'diario (toque y arrastre)', () {
+    // 310 de ancho, 31 días: columnas de 10.
+    expect(diaEnGraficoDiarios(0, 310, 31), 1);
+    expect(diaEnGraficoDiarios(9.9, 310, 31), 1);
+    expect(diaEnGraficoDiarios(10, 310, 31), 2);
+    expect(diaEnGraficoDiarios(155, 310, 31), 16);
+    expect(diaEnGraficoDiarios(309.9, 310, 31), 31);
+    // El arrastre puede salirse: se acota a los extremos.
+    expect(diaEnGraficoDiarios(400, 310, 31), 31);
+    expect(diaEnGraficoDiarios(-5, 310, 31), 1);
+    // Mes corto y degenerados.
+    expect(diaEnGraficoDiarios(279, 280, 28), 28);
+    expect(diaEnGraficoDiarios(50, 0, 30), 1);
+    expect(diaEnGraficoDiarios(50, 300, 0), 1);
+  });
+
   test('T77: número de tarjeta agrupado de 4 en 4', () {
     expect(numeroTarjetaAgrupado('9224129972035419'),
         '9224 1299 7203 5419');

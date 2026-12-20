@@ -144,21 +144,38 @@ class _ReporteMensualDiariosScreenState
             ],
           ),
           const SizedBox(height: AppEspacio.md),
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.end,
-            children: [
-              for (var i = 0; i < serie.length; i++)
-                Expanded(
-                  child: GestureDetector(
-                    // SL-5B G07-9: el objetivo de toque de
-                    // cada barra es la zona completa de
-                    // 64 dp (≥44 dp de la casa), no la
-                    // barra visual — con 31 columnas a
-                    // 360 dp la barra sola medía ~8 dp.
-                    behavior: HitTestBehavior.opaque,
-                    onTap: () =>
-                        setState(() => _diaSel = i + 1),
-                    child: Padding(
+          // 20×20 (S07-08, grupo «reportes-claros», decisión
+          // recogida del formulario de Jc del 2026-12-16):
+          // la selección se sigue también ARRASTRANDO el
+          // dedo sobre el gráfico, no solo tocando barra a
+          // barra. Un solo detector sobre la fila entera:
+          // el toque y el arrastre horizontal calculan el
+          // día desde la posición (diaEnGraficoDiarios).
+          // SL-5B G07-9 se conserva: la zona sensible de
+          // cada día sigue siendo su columna completa de
+          // 64 dp de alto, no la barra visual.
+          LayoutBuilder(
+            builder: (ctxFila, consFila) => GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTapUp: (d) => setState(() => _diaSel =
+                  diaEnGraficoDiarios(d.localPosition.dx,
+                      consFila.maxWidth, serie.length)),
+              onHorizontalDragStart: (d) => setState(() =>
+                  _diaSel = diaEnGraficoDiarios(
+                      d.localPosition.dx,
+                      consFila.maxWidth,
+                      serie.length)),
+              onHorizontalDragUpdate: (d) => setState(() =>
+                  _diaSel = diaEnGraficoDiarios(
+                      d.localPosition.dx,
+                      consFila.maxWidth,
+                      serie.length)),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [
+                  for (var i = 0; i < serie.length; i++)
+                    Expanded(
+                      child: Padding(
                       padding: const EdgeInsets.symmetric(
                           horizontal: 1),
                       child: SizedBox(
@@ -205,8 +222,9 @@ class _ReporteMensualDiariosScreenState
                       ),
                     ),
                   ),
-                ),
-            ],
+                ],
+              ),
+            ),
           ),
           const SizedBox(height: AppEspacio.sm),
           Text(
@@ -655,6 +673,21 @@ List<double> serieDiasReporte(Map<String, dynamic> porDia,
     for (var d = 1; d <= diasEnMes; d++)
       (porDia[clave(d)] as num?)?.toDouble() ?? 0,
   ];
+}
+
+/// 20×20 (S07-08): el día (1-based) que corresponde a
+/// una posición horizontal [dx] dentro del gráfico de
+/// barras diarias de ancho [ancho] con [dias] columnas
+/// de igual ancho: la columna que cae bajo el dedo, con
+/// la posición acotada a la primera/última columna (el
+/// arrastre puede salirse por los bordes). Puro, para
+/// test; lo usan el toque y el arrastre del gráfico.
+int diaEnGraficoDiarios(double dx, double ancho, int dias) {
+  if (dias <= 0 || ancho <= 0) return 1;
+  var i = (dx / (ancho / dias)).floor();
+  if (i < 0) i = 0;
+  if (i > dias - 1) i = dias - 1;
+  return i + 1;
 }
 
 /// 1.25 T72: índice (0-based) del día con mayor total;
