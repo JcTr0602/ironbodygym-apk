@@ -1025,6 +1025,21 @@ class _AdminScreenState extends State<AdminScreen> {
         'serie7Panel': _serie7Panel,
         'syncError': _syncDet.error,
         'valesPorAprobar': _valesPorAprobar,
+        // 20×20 T2 · S13-03: la foto también guarda el
+        // recogido sin aplicar de cada moneda y las
+        // conciliaciones por comprobar: al reabrir, la
+        // foto inicial de caja quedaba INCOMPLETA (esas
+        // tres cifras solo llegaban segundos después,
+        // con la carga fresca).
+        'sinAplicar': [
+          for (final s in _sinAplicar)
+            {'t': s.telegramId, 'n': s.nombre, 'm': s.monto},
+        ],
+        'sinAplicarUsd': [
+          for (final s in _sinAplicarUsd)
+            {'t': s.telegramId, 'n': s.nombre, 'm': s.monto},
+        ],
+        'conciliacionesPorComprobar': _conciliacionesPorComprobar,
       };
 
   /// Guarda la foto de cifras y los badges vistos, por
@@ -1164,6 +1179,35 @@ class _AdminScreenState extends State<AdminScreen> {
     if (c['valesPorAprobar'] != null) {
       _valesPorAprobar = cifraEntera(c, 'valesPorAprobar');
       _valesCargados = true;
+    }
+    // 20×20 T2 · S13-03: la foto restaura también el
+    // recogido sin aplicar de cada moneda y las
+    // conciliaciones por comprobar (las cachés viejas
+    // no las traen: conservan el valor en curso y las
+    // cifras llegan con la carga fresca, como antes).
+    if (c['sinAplicar'] is List) {
+      _sinAplicar = [
+        for (final v in cifraLista(c, 'sinAplicar'))
+          (
+            telegramId: (v['t'] as num?)?.toInt() ?? 0,
+            nombre: '${v['n'] ?? ''}',
+            monto: (v['m'] as num?)?.toDouble() ?? 0,
+          ),
+      ];
+    }
+    if (c['sinAplicarUsd'] is List) {
+      _sinAplicarUsd = [
+        for (final v in cifraLista(c, 'sinAplicarUsd'))
+          (
+            telegramId: (v['t'] as num?)?.toInt() ?? 0,
+            nombre: '${v['n'] ?? ''}',
+            monto: (v['m'] as num?)?.toDouble() ?? 0,
+          ),
+      ];
+    }
+    if (c['conciliacionesPorComprobar'] != null) {
+      _conciliacionesPorComprobar =
+          cifraEntera(c, 'conciliacionesPorComprobar');
     }
   }
 
