@@ -807,6 +807,36 @@ class _BuscarScreenState extends State<BuscarScreen>
     // ANTES de todo filtro. Los filtros reasignan `r` a
     // listas nuevas, así que la referencia queda intacta.
     final baseConteos = r;
+    // 20×20 T2 · S02-11: el predicado de banda de edad,
+    // compartido por el filtro de la lista y por la base
+    // de conteos: los conteos corrían sobre la base SIN
+    // la banda y no describían lo que la lista enseña
+    // con la edad puesta.
+    bool cumpleBandaEdad(Map<String, dynamic> c) {
+      // Cliente protegido (2026-10-26, Protegido 2 H2): la edad
+      // sale del carnet, que es dato protegido.
+      if (esVistaProtegida(c)) return false;
+      final edad = edadDeCarnet('${c['carnet'] ?? ''}');
+      if (edad == null) return false;
+      switch (_rangoEdad) {
+        // 1.25 T116 (F1-53): los menores existen como
+        // categoría (tarifa propia) y no se podían aislar:
+        // los rangos empezaban en 18.
+        case 'menores':
+          return edad < 18;
+        case '18-25':
+          return edad >= 18 && edad <= 25;
+        case '26-35':
+          return edad >= 26 && edad <= 35;
+        case '36-50':
+          return edad >= 36 && edad <= 50;
+        case '50+':
+          // P-GES-37: «50+» INCLUYE los 50 (antes era > 50).
+          return edadEnBanda(edad, '50+');
+        default:
+          return true;
+      }
+    }
     // Yunque de cambios 1.31 (M1): el conjunto de pausados en
     // curso (espejo solo-dueño; en el teléfono del entrenador
     // sale vacío y nada cambia) para que el filtro «vencidos»
@@ -873,32 +903,10 @@ class _BuscarScreenState extends State<BuscarScreen>
       }).toList();
     }
     // v1.0.15: filtro por rango de edad (edad desde el carnet).
+    // S02-11: el predicado es cumpleBandaEdad (arriba),
+    // compartido con la base de conteos.
     if (_rangoEdad != 'todas') {
-      r = r.where((c) {
-        // Cliente protegido (2026-10-26, Protegido 2 H2): la edad
-        // sale del carnet, que es dato protegido.
-        if (esVistaProtegida(c)) return false;
-        final edad = edadDeCarnet('${c['carnet'] ?? ''}');
-        if (edad == null) return false;
-        switch (_rangoEdad) {
-          // 1.25 T116 (F1-53): los menores existen como
-          // categoría (tarifa propia) y no se podían aislar:
-          // los rangos empezaban en 18.
-          case 'menores':
-            return edad < 18;
-          case '18-25':
-            return edad >= 18 && edad <= 25;
-          case '26-35':
-            return edad >= 26 && edad <= 35;
-          case '36-50':
-            return edad >= 36 && edad <= 50;
-          case '50+':
-            // P-GES-37: «50+» INCLUYE los 50 (antes era > 50).
-            return edadEnBanda(edad, '50+');
-          default:
-            return true;
-        }
-      }).toList();
+      r = r.where(cumpleBandaEdad).toList();
     }
     // v1.1 fix: solo clientes sin foto asignada. Antes verificaba
     // el caché local, así que clientes CON foto pero sin descargar
@@ -986,8 +994,17 @@ class _BuscarScreenState extends State<BuscarScreen>
     // hay alguno activo; sin filtros, la lista final (con
     // el rescate ya aplicado) ES la base y se cuenta ella,
     // conservando la corrección de la 1.28.
+    // S02-11: con banda de edad activa, la base de los
+    // conteos lleva la banda aplicada (el filtro de
+    // ESTADO no: los conteos por estado describen la
+    // búsqueda dentro de la banda, como FB-02 promete
+    // para el estado).
     final conteos = conteosDeBuscar(
-        sinFiltros ? r : baseConteos,
+        sinFiltros
+            ? r
+            : _rangoEdad == 'todas'
+                ? baseConteos
+                : baseConteos.where(cumpleBandaEdad).toList(),
         congelados: pausados);
     // 1.25 T116 (F1-55): ids ya avisados hoy según el
     // registro del día (SQLite de la bandeja).
