@@ -1625,16 +1625,34 @@ class _DashboardScreenState extends State<DashboardScreen> {
                   .copyWith(fontWeight: FontWeight.w600),
             ),
             const SizedBox(height: 2),
-            Text(
-              // F2F-27 (115-16): cada importe con su moneda, como
-              // en la hoja del mismo día.
-              'Efectivo ${fmtMonto(d.efectivo)} CUP · '
-              'Transferencia ${fmtMonto(d.transferencia)} CUP · '
-              'Diario ${fmtMonto(d.diario)} CUP'
-              '${d.suplementos > 0 ? ' · Suplementos ${fmtMonto(d.suplementos)} CUP' : ''}'
-              '${d.servicios > 0 ? ' · Servicios ${fmtMonto(d.servicios)} CUP' : ''}',
-              style: AppTexto.secundario,
-            ),
+            // 20×20 T2 · S01-86: la línea-resumen del día
+            // solo enumera lo que NO es cero (Efectivo,
+            // Transferencia y Diario salían siempre,
+            // también en 0, como si sumaran en un solo
+            // corte): los cortes separados viven en el
+            // «Detalle completo» de debajo.
+            if (d.efectivo != 0 ||
+                d.transferencia != 0 ||
+                d.diario != 0 ||
+                d.suplementos > 0 ||
+                d.servicios > 0)
+              Text(
+                // F2F-27 (115-16): cada importe con su moneda, como
+                // en la hoja del mismo día.
+                [
+                  if (d.efectivo != 0)
+                    'Efectivo ${fmtMonto(d.efectivo)} CUP',
+                  if (d.transferencia != 0)
+                    'Transferencia ${fmtMonto(d.transferencia)} CUP',
+                  if (d.diario != 0)
+                    'Diario ${fmtMonto(d.diario)} CUP',
+                  if (d.suplementos > 0)
+                    'Suplementos ${fmtMonto(d.suplementos)} CUP',
+                  if (d.servicios > 0)
+                    'Servicios ${fmtMonto(d.servicios)} CUP',
+                ].join(' · '),
+                style: AppTexto.secundario,
+              ),
             Align(
               alignment: Alignment.centerRight,
               child: TextButton(
