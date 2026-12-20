@@ -303,8 +303,17 @@ class _ReporteMargenesScreenState
                     children: [
                       _kpi('Productos',
                           '${_datos.length}'),
+                      // 20×20 T2 · S07-45: si NINGÚN
+                      // producto tiene margen potencial
+                      // calculable, el total no es 0: es
+                      // «sin dato» (el pliegue sumaba los
+                      // nulos como 0 y el KPI afirmaba
+                      // «$0.00»).
                       _kpi('Margen en stock',
-                          '\$${totalMargenInventario.toStringAsFixed(2)} USD'),
+                          _datos.any((r) =>
+                                  r['margen_potencial'] != null)
+                              ? '\$${totalMargenInventario.toStringAsFixed(2)} USD'
+                              : '—'),
                     ],
                   ),
                   ),
