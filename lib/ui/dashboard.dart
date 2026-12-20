@@ -1186,10 +1186,11 @@ class _DashboardScreenState extends State<DashboardScreen> {
                       crossAxisAlignment:
                           CrossAxisAlignment.start,
                       children: [
+                        // S01-77: «Por método» solo con
+                        // métodos; Suplementos/Servicios
+                        // viven en «Por tipo» (abajo).
                         if ((_miPorMetodo['efectivo'] ?? 0) != 0 ||
-                            (_miPorMetodo['transferencia'] ?? 0) != 0 ||
-                            (_miPorMetodo['suplementos'] ?? 0) != 0 ||
-                            (_miPorMetodo['servicios'] ?? 0) != 0) ...[
+                            (_miPorMetodo['transferencia'] ?? 0) != 0) ...[
                           Text('Por método',
                               style: AppTexto.secundario.copyWith(
                                   fontWeight: FontWeight.w700)),
@@ -1202,17 +1203,6 @@ class _DashboardScreenState extends State<DashboardScreen> {
                             _filaDesglose(
                                 'Transferencia',
                                 _miPorMetodo['transferencia'] ?? 0,
-                                _miMes),
-                          if ((_miPorMetodo['suplementos'] ?? 0) != 0)
-                            _filaDesglose(
-                                'Suplementos',
-                                _miPorMetodo['suplementos'] ?? 0,
-                                _miMes),
-                          // Ronda 3-9 #7: servicios del entrenador.
-                          if ((_miPorMetodo['servicios'] ?? 0) != 0)
-                            _filaDesglose(
-                                'Servicios',
-                                _miPorMetodo['servicios'] ?? 0,
                                 _miMes),
                         ],
                         if ((_miPorTipo['mensual'] ?? 0) != 0 ||
@@ -1440,8 +1430,6 @@ class _DashboardScreenState extends State<DashboardScreen> {
         (m[k] as num?)?.toDouble() ?? 0;
     final ef = de(_porMetodo, 'efectivo');
     final tr = de(_porMetodo, 'transferencia');
-    final supM = de(_porMetodo, 'suplementos');
-    final servM = de(_porMetodo, 'servicios');
     final men = de(_porTipo, 'mensual');
     final dia = de(_porTipo, 'diario');
     final supT = de(_porTipo, 'suplementos');
@@ -1460,16 +1448,20 @@ class _DashboardScreenState extends State<DashboardScreen> {
             // vecinos). Y las filas en CERO no se pintan
             // (regla de filas en cero): un bloque entero en
             // cero desaparece con su rótulo.
-            if (ef != 0 || tr != 0 || supM != 0 || servM != 0) ...[
+            // 20×20 T2 · S01-77: «Por método» solo trae
+            // métodos (Efectivo/Transferencia): Suplementos
+            // y Servicios son TIPOS y su única casa es «Por
+            // tipo» — salían con la MISMA cifra en los dos
+            // cortes (supMes/servMes alimentan ambos mapas)
+            // y se prestaban a doble suma.
+            if (ef != 0 || tr != 0) ...[
               Text('Por método',
                   style: AppTexto.secundario
                       .copyWith(fontWeight: FontWeight.w700)),
               if (ef != 0) _filaDesglose('Efectivo', ef, total),
               if (tr != 0) _filaDesglose('Transferencia', tr, total),
-              if (supM != 0) _filaDesglose('Suplementos', supM, total),
-              if (servM != 0) _filaDesglose('Servicios', servM, total),
             ],
-            if ((ef != 0 || tr != 0 || supM != 0 || servM != 0) &&
+            if ((ef != 0 || tr != 0) &&
                 (men != 0 || dia != 0 || supT != 0 || servT != 0))
               const Divider(height: 16),
             if (men != 0 || dia != 0 || supT != 0 || servT != 0) ...[
