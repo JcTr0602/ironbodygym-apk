@@ -871,10 +871,15 @@ class _DashboardScreenState extends State<DashboardScreen> {
           // 1.29 (Oleada 2, D-11): las filas de método
           // llevan su punto categórico junto a la palabra
           // (efectivo dorado, transferencia azul).
-          _filaDetalle('Efectivo', efectivo,
-              punto: AppColores.metodoEfectivo),
-          _filaDetalle('Transferencia', transferencia,
-              punto: AppColores.metodoTransferencia),
+          // 20×20 T2 · S01-65: las filas de método en cero
+          // no se pintan (como ya hacían Diario/Suplementos/
+          // Servicios); el Total se queda siempre.
+          if (efectivo > 0)
+            _filaDetalle('Efectivo', efectivo,
+                punto: AppColores.metodoEfectivo),
+          if (transferencia > 0)
+            _filaDetalle('Transferencia', transferencia,
+                punto: AppColores.metodoTransferencia),
           if (diario > 0) _filaDetalle('Pago diario', diario),
           if (suplementos > 0)
             _filaDetalle('Suplementos', suplementos),
