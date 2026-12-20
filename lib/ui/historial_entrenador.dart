@@ -428,33 +428,68 @@ class _HistorialEntrenadorScreenState
           // del mes nuevo (o tras su fallo) _datos aún es
           // el mes anterior y sus totales quedaban bajo el
           // título del nuevo como si fueran suyos.
-          if (_datos.isNotEmpty && !_cargando && !_falloCarga)
+          // 20×20 T2 · S08-95: el resumen también nace
+          // si SOLO hay importes sin identificar (antes la
+          // tarjeta desaparecía y ese dinero no aparecía
+          // en ningún total) y lleva su línea «Sin
+          // identificar»: los totales de arriba pliegan
+          // solo _datos y sin la línea no reconciliaban.
+          if ((_datos.isNotEmpty ||
+                  _sinIdentificarMonto > 0 ||
+                  _sinIdentificarPagos > 0 ||
+                  _sinIdentificarInsc > 0) &&
+              !_cargando &&
+              !_falloCarga)
             Padding(
               padding: const EdgeInsets.fromLTRB(
                   AppEspacio.md, 0, AppEspacio.md, AppEspacio.sm),
               child: Tarjeta(
                 padding: const EdgeInsets.all(AppEspacio.md),
-                child: Row(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    Expanded(
-                        child: _metrica(
-                            'Cobrado',
-                            '${fmtMonto(_datos.fold<double>(0, (a, d) => a + (d['cobrado'] as double)))} CUP',
-                            destacada: true)),
-                    Expanded(
-                        child: _metrica('Pagos',
-                            '${_datos.fold<int>(0, (a, d) => a + (d['pagos'] as int))}')),
-                    Expanded(
-                        child: _metrica('Inscritos',
-                            '${_datos.fold<int>(0, (a, d) => a + (d['inscripciones'] as int))}')),
-                    if (_esMesActual &&
-                        _datos.fold<double>(
-                                0, (a, d) => a + (d['pendiente'] as double)) >
-                            0)
-                      Expanded(
-                          child: _metrica(
-                              'Pendiente',
-                              '${fmtMonto(_datos.fold<double>(0, (a, d) => a + (d['pendiente'] as double)))} CUP')),
+                    if (_datos.isNotEmpty)
+                      Row(
+                        children: [
+                          Expanded(
+                              child: _metrica(
+                                  'Cobrado',
+                                  '${fmtMonto(_datos.fold<double>(0, (a, d) => a + (d['cobrado'] as double)))} CUP',
+                                  destacada: true)),
+                          Expanded(
+                              child: _metrica('Pagos',
+                                  '${_datos.fold<int>(0, (a, d) => a + (d['pagos'] as int))}')),
+                          Expanded(
+                              child: _metrica('Inscritos',
+                                  '${_datos.fold<int>(0, (a, d) => a + (d['inscripciones'] as int))}')),
+                          if (_esMesActual &&
+                              _datos.fold<double>(
+                                      0,
+                                      (a, d) =>
+                                          a +
+                                          (d['pendiente'] as double)) >
+                                  0)
+                            Expanded(
+                                child: _metrica(
+                                    'Pendiente',
+                                    '${fmtMonto(_datos.fold<double>(0, (a, d) => a + (d['pendiente'] as double)))} CUP')),
+                        ],
+                      ),
+                    if (_sinIdentificarMonto > 0 ||
+                        _sinIdentificarPagos > 0 ||
+                        _sinIdentificarInsc > 0) ...[
+                      if (_datos.isNotEmpty)
+                        const SizedBox(height: AppEspacio.sm),
+                      Text(
+                        'Sin identificar: '
+                        '${fmtMonto(_sinIdentificarMonto)} CUP'
+                        '${_sinIdentificarPagos > 0 ? ' · $_sinIdentificarPagos cobros' : ''}'
+                        '${_sinIdentificarInsc > 0 ? ' · $_sinIdentificarInsc inscripciones' : ''}'
+                        ' (no incluidos en los totales de arriba)',
+                        style: AppTexto.secundario,
+                        textAlign: TextAlign.center,
+                      ),
+                    ],
                   ],
                 ),
               ),
