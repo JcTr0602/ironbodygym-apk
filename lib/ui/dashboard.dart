@@ -719,12 +719,20 @@ class _DashboardScreenState extends State<DashboardScreen> {
               // cero permanente en el héroe.
               if (pendCup > 0 || pendUsd > 0)
                 Expanded(
-                    child: _heroeCifra(
-                        'Pendiente a entregar',
-                        pendCup,
-                        pendUsd > 0
-                            ? 'CUP + ${fmtMonto(pendUsd)} USD'
-                            : 'CUP')),
+                    // 20×20 T2 · S01-67: la moneda CON
+                    // importe manda como protagonista — con
+                    // CUP en cero y USD pendiente, el héroe
+                    // pintaba «0» grande y relegaba el USD
+                    // al sufijo; ahora el USD lleva la cifra.
+                    child: pendCup > 0
+                        ? _heroeCifra(
+                            'Pendiente a entregar',
+                            pendCup,
+                            pendUsd > 0
+                                ? 'CUP + ${fmtMonto(pendUsd)} USD'
+                                : 'CUP')
+                        : _heroeCifra(
+                            'Pendiente a entregar', pendUsd, 'USD')),
             ],
           ),
           // 1.35 (UX-12): la comparativa contra el mes
