@@ -8504,9 +8504,16 @@ Future<Map<String, Map<String, dynamic>>> mejorPeorDiaEntrenador(
     }
   }
   if (porDia.isEmpty) return {};
-  var mejor = porDia.entries.first;
-  var peor = porDia.entries.first;
-  for (final e in porDia.entries) {
+  // 20×20 T2 · M07-08: un día que netea a CERO (ventas
+  // y reversos que se cancelan) no es «mejor» ni «peor»
+  // día de nada: se excluye de la elección; si todos
+  // netean a cero, no hay mejor/peor que reportar.
+  final diasConMovimiento =
+      porDia.entries.where((e) => e.value != 0).toList();
+  if (diasConMovimiento.isEmpty) return {};
+  var mejor = diasConMovimiento.first;
+  var peor = diasConMovimiento.first;
+  for (final e in diasConMovimiento) {
     if (e.value > mejor.value) mejor = e;
     if (e.value < peor.value) peor = e;
   }
@@ -10237,9 +10244,15 @@ Future<Map<String, Map<String, dynamic>>> mejorPeorDia() async {
     }
   }
   if (porDia.isEmpty) return {};
-  var mejor = porDia.entries.first;
-  var peor = porDia.entries.first;
-  for (final e in porDia.entries) {
+  // 20×20 T2 · M07-08: como en su gemela por entrenador:
+  // un día que netea a CERO no es «mejor» ni «peor» día
+  // de nada; si todos netean a cero, no hay mejor/peor.
+  final diasConMovimiento =
+      porDia.entries.where((e) => e.value != 0).toList();
+  if (diasConMovimiento.isEmpty) return {};
+  var mejor = diasConMovimiento.first;
+  var peor = diasConMovimiento.first;
+  for (final e in diasConMovimiento) {
     if (e.value > mejor.value) mejor = e;
     if (e.value < peor.value) peor = e;
   }
@@ -10461,7 +10474,12 @@ Future<List<Map<String, dynamic>>> rankingEntrenadores() async {
           (porEntrenador[ent] ?? 0) + _montoServicioVenta(v);
     }
   }
+  // 20×20 T2 · M07-09: el ranking no devuelve filas en
+  // CERO (un entrenador cuyas ventas netean a 0 no
+  // rankea); los negativos se conservan (decisión de
+  // Jc: son reversos reales).
   final res = porEntrenador.entries
+      .where((e) => e.value != 0)
       .map((e) => {
             'entrenador': e.key,
             'nombre': e.key,
