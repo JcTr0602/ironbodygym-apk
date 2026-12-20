@@ -300,12 +300,23 @@ class _SolicitudesAdelantoScreenState
     // 1.39 (Argón M6-02): «por decidir» cuenta solo lo
     // ACCIONABLE: una fila con la decisión ya encolada (o en
     // error de subida) no espera decisión, espera sync.
-    final pendientes = _lista
-        .where((s) =>
-            s.pendiente &&
-            s.estadoOpResolucion != 'encolada' &&
-            s.estadoOpResolucion != 'error')
-        .toList();
+    // 20×20 T2 · S08-104: la cabecera usa el MISMO
+    // predicado «accionable» que las filas (decidible:
+    // pendiente con nombre y monto; overlay con el
+    // recuerdo local de decididas): contaba con solo el
+    // overlay del servidor e incluía filas sin
+    // nombre/monto y recién decididas si la recarga
+    // silenciosa había fallado — cabecera y filas no
+    // reconciliaban.
+    final pendientes = _lista.where((s) {
+      final nombreCrudo =
+          (s.entrenadorNombre ?? s.entrenador)?.trim() ?? '';
+      final decidible =
+          s.pendiente && nombreCrudo.isNotEmpty && s.monto > 0;
+      final overlay = s.estadoOpResolucion ??
+          (_idsDecididasLocal.contains(s.id) ? 'encolada' : null);
+      return decidible && overlay != 'encolada' && overlay != 'error';
+    }).toList();
     final totalPendiente =
         pendientes.fold<double>(0, (a, s) => a + s.monto);
     return FadeEntrada(
