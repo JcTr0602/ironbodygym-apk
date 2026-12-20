@@ -69,7 +69,8 @@ import 'negocio.dart'
         esVentaSuplementoTransferencia,
         esFiadoPendienteVenta,
         totalVentaCup,
-        totalVentaUsd;
+        totalVentaUsd,
+        fmtMontoConMoneda;
 import 'invitados.dart' as invitados_svc;
 import 'sis_admin.dart';
 import 'sync.dart' show SyncEngine;
@@ -552,8 +553,12 @@ Future<String> _registrarEntregaEfectivoImpl({
   final anticipada =
       permitirAnticipada && montoEntregado - pendiente > 0.01;
   if (!anticipada && montoEntregado - pendiente > 0.01) {
-    throw Exception(
-        'Lo entregado ($montoEntregado) supera el pendiente ($pendiente)');
+    // 20×20 T2 · M01-17: los importes del rechazo van
+    // formateados y con su moneda (salían como doubles
+    // crudos, «2000.0», sin unidad).
+    throw Exception('Lo entregado '
+        '(${fmtMontoConMoneda(montoEntregado, monedaLibro)}) supera '
+        'el pendiente (${fmtMontoConMoneda(pendiente, monedaLibro)})');
   }
   // 1.15-turnos (#2, libro con marca): las filas confirmadas que
   // cubre esta entrega, en orden FIFO (las más viejas primero),
