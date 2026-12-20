@@ -133,7 +133,7 @@ class _DialogoResolverDiferenciaState
                 ),
                 Text(
                   'Faltan ${fmtMonto(expediente['monto'])} '
-                  '${expediente['moneda'] ?? 'CUP'} · '
+                  '${monedaExpediente(expediente)} · '
                   '${fmtFecha('${expediente['fecha'] ?? ''}')}',
                   style: AppTexto.secundario,
                 ),
@@ -421,7 +421,7 @@ class _DiferenciasCajaScreenState
                 style: AppTexto.cuerpo),
             Text(
                 'Faltan ${fmtMonto(e['monto'])} '
-                '${e['moneda'] ?? 'CUP'} · liquidación del '
+                '${monedaExpediente(e)} · liquidación del '
                 '${fmtFecha('${e['fecha'] ?? ''}')}',
                 style: AppTexto.cuerpo),
             Text(resuelta ? 'Estado: resuelta' : 'Estado: abierta',
@@ -471,7 +471,7 @@ class _DiferenciasCajaScreenState
             const SizedBox(height: AppEspacio.xs),
             Text(
               'Faltan ${fmtMonto(e['monto'])} '
-              '${e['moneda'] ?? 'CUP'} · liquidación del '
+              '${monedaExpediente(e)} · liquidación del '
               '${fmtFecha('${e['fecha'] ?? ''}')}',
               style: AppTexto.secundario,
             ),
@@ -672,7 +672,7 @@ class ListaDiferenciasResumen extends StatelessWidget {
             // anuncia entera (monto, fecha y estado).
             child: Semantics(
               label: 'Faltan ${fmtMonto(e['monto'])} '
-                  '${e['moneda'] ?? 'CUP'} · '
+                  '${monedaExpediente(e)} · '
                   '${fmtFecha('${e['fecha'] ?? ''}')} · '
                   '${'${e['estado']}' == 'resuelta' ? 'resuelto' : 'abierto'}',
               child: Row(
@@ -681,7 +681,7 @@ class ListaDiferenciasResumen extends StatelessWidget {
                   child: Text(
                     'Faltan '
                     '${fmtMonto(e['monto'])} '
-                    '${e['moneda'] ?? 'CUP'} · '
+                    '${monedaExpediente(e)} · '
                     '${fmtFecha('${e['fecha'] ?? ''}')}',
                     style: AppTexto.secundario,
                   ),
