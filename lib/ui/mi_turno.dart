@@ -2018,26 +2018,45 @@ class _MiTurnoScreenState extends State<MiTurnoScreen> {
                               trailing: Text(
                                   '${fmtMonto(h['cobrado'])} CUP',
                                   style: AppTexto.cuerpo.copyWith(fontWeight: FontWeight.bold)),
+                              // 20×20 T2 · S10 m029b-02: el
+                              // subtítulo solo compone las
+                              // partes con importe.
                               subtitle: Text(
-                                  'Efectivo: ${fmtMonto(h['efectivo'])} · '
-                                  'Transf.: ${fmtMonto(h['transferencia'])}',
+                                  '${((h['efectivo'] as num?)?.toDouble() ?? 0) > 0 ? 'Efectivo: ${fmtMonto(h['efectivo'])}' : ''}'
+                                  '${((h['efectivo'] as num?)?.toDouble() ?? 0) > 0 && ((h['transferencia'] as num?)?.toDouble() ?? 0) > 0 ? ' · ' : ''}'
+                                  '${((h['transferencia'] as num?)?.toDouble() ?? 0) > 0 ? 'Transf.: ${fmtMonto(h['transferencia'])}' : ''}',
                                   style: AppTexto.metadato),
                               children: [
+                                // 20×20 T2 · S10 m029b-03:
+                                // la operación sin etiqueta o
+                                // con monto cero no ocupa una
+                                // fila muda; un monto no
+                                // legible se queda (no se
+                                // esconde lo que no se puede
+                                // juzgar).
                                 for (final op in (h['ops']
                                         as List<
                                             Map<String,
                                                 String>>))
-                                  ListTile(
-                                    dense: true,
-                                    title: Text(
-                                        op['etiqueta'] ?? '',
-                                        style:
-                                            AppTexto.secundario),
-                                    trailing: Text(
-                                        '${op['monto']} CUP',
-                                        style:
-                                            AppTexto.secundario),
-                                  ),
+                                  if ((op['etiqueta'] ?? '')
+                                          .trim()
+                                          .isNotEmpty &&
+                                      (double.tryParse(
+                                                  op['monto'] ??
+                                                      '') ??
+                                              1) !=
+                                          0)
+                                    ListTile(
+                                      dense: true,
+                                      title: Text(
+                                          op['etiqueta'] ?? '',
+                                          style:
+                                              AppTexto.secundario),
+                                      trailing: Text(
+                                          '${op['monto']} CUP',
+                                          style:
+                                              AppTexto.secundario),
+                                    ),
                               ],
                             ),
                         ],
