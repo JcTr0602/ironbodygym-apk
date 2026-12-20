@@ -185,14 +185,24 @@ class DialogoConfirmarInscripcion extends StatelessWidget {
   }
 
   Widget _filaMetodo() {
-    final esTransf = metodoPago == 'transferencia';
+    // 20×20 T2 · S04-41: la comparación se normaliza
+    // como la etiqueta (trim + minúsculas): «Transferencia»
+    // enseñaba el nombre bien y el icono de EFECTIVO, y un
+    // método desconocido también caía al billete,
+    // afirmando un método que no consta. Desconocido →
+    // icono de duda.
+    final metodoNorm = metodoPago.trim().toLowerCase();
+    final esTransf = metodoNorm == 'transferencia';
+    final esEfectivo = metodoNorm == 'efectivo';
     return Row(
       mainAxisAlignment: MainAxisAlignment.center,
       children: [
         Icon(
             esTransf
                 ? Icons.smartphone_rounded
-                : Icons.payments_rounded,
+                : esEfectivo
+                    ? Icons.payments_rounded
+                    : Icons.help_outline_rounded,
             size: 18,
             color: AppColores.naranja),
         const SizedBox(width: AppEspacio.xs),
