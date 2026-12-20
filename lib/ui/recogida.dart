@@ -691,13 +691,19 @@ class DialogoSelectorRecogida extends StatelessWidget {
   List<({int telegramId, String nombre, double pendiente})>
       get _ordenadas {
     final lista = [...opciones]..sort((a, b) {
+        // 20×20 T2 · S06-100: el rango usa el criterio
+        // ÚNICO de «tiene algo» en CUALQUIER moneda —
+        // pendiente (CUP o USD) primero, luego recogido
+        // sin aplicar (CUP o USD): el sinAplicar USD no
+        // contaba y un entrenador solo-USD caía al fondo.
         int rango(
                 ({int telegramId, String nombre, double pendiente})
                     o) =>
-            o.pendiente > 0.01
+            (o.pendiente > 0.01 ||
+                    (pendienteUsdPorTid[o.telegramId] ?? 0) > 0.01)
                 ? 0
                 : ((sinAplicarPorTid[o.telegramId] ?? 0) > 0.01 ||
-                        (pendienteUsdPorTid[o.telegramId] ?? 0) >
+                        (sinAplicarUsdPorTid[o.telegramId] ?? 0) >
                             0.01)
                     ? 1
                     : 2;
@@ -722,11 +728,19 @@ class DialogoSelectorRecogida extends StatelessWidget {
     // F3B-18 (1.48): conteo de cabecera del roster —
     // pendientes desplegados primero (fila completa) y
     // ya recogidos en una línea compacta.
-    final conPendiente =
-        opciones.where((o) => o.pendiente > 0.01).length;
+    // S06-100: el conteo usa el mismo criterio único —
+    // «con pendiente» incluye el pendiente USD (un
+    // solo-USD no entraba en NINGUNA de las dos cubetas)
+    // y «con recogido» exige sin pendiente en ambas.
+    final conPendiente = opciones
+        .where((o) =>
+            o.pendiente > 0.01 ||
+            (pendienteUsdPorTid[o.telegramId] ?? 0) > 0.01)
+        .length;
     final conRecogido = opciones
         .where((o) =>
             o.pendiente <= 0.01 &&
+            (pendienteUsdPorTid[o.telegramId] ?? 0) <= 0.01 &&
             ((sinAplicarPorTid[o.telegramId] ?? 0) > 0.01 ||
                 (sinAplicarUsdPorTid[o.telegramId] ?? 0) > 0.01))
         .length;
@@ -767,7 +781,10 @@ class DialogoSelectorRecogida extends StatelessWidget {
               // F3B-18 (1.48): quien ya recogió (o no debe
               // nada) va en UNA línea compacta; el de
               // pendiente conserva la fila completa.
-              dense: o.pendiente <= 0.01,
+              // S06-100: el pendiente USD también da fila
+              // completa (dense solo miraba el CUP).
+              dense: o.pendiente <= 0.01 &&
+                  (pendienteUsdPorTid[o.telegramId] ?? 0) <= 0.01,
               contentPadding: EdgeInsets.zero,
               leading: CircleAvatar(
                 backgroundColor:
