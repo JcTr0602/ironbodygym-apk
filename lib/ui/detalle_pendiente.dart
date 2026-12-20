@@ -197,12 +197,18 @@ class _DetallePendienteScreenState extends State<DetallePendienteScreen> {
     // pantalla entera; un monto ilegible suma 0 en su fila,
     // no tumba el resumen. (Integración: la tolerancia vive
     // en el cálculo al cargar de A5d-05, no en el build.)
-    double montoDe(Map<String, dynamic> e) =>
-        ((e['tipo'] == 'pago' ? e['monto'] : e['total']) as num?)
-            ?.toDouble() ??
-        double.tryParse(
-            '${e['tipo'] == 'pago' ? e['monto'] : e['total'] ?? ''}') ??
-        0;
+    double montoDe(Map<String, dynamic> e) {
+      // 20×20 T2 · S01-241: el cast `as num?` lanzaba con
+      // un monto legado en TEXTO antes de llegar al
+      // tryParse tolerante — la tolerancia de DIN2-2-23
+      // era inalcanzable para justo el caso que nombra.
+      // Ahora: num → su valor; texto → tryParse; el resto
+      // → 0 en su fila, como documenta la nota de arriba.
+      final v = e['tipo'] == 'pago' ? e['monto'] : e['total'];
+      return v is num
+          ? v.toDouble()
+          : double.tryParse('${v ?? ''}') ?? 0;
+    }
     double suma(bool Function(Map<String, dynamic>) f) => items
         .where(f)
         .fold(
