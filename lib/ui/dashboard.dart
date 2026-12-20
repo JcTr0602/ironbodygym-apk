@@ -476,7 +476,16 @@ class _DashboardScreenState extends State<DashboardScreen> {
       // proyectada, diferencias, Plus) quedaban viejas en
       // silencio como si estuvieran verificadas.
       if (mounted && v == _versionCarga && nov == null) {
-        setState(() => _falloCarga = true);
+        setState(() {
+          _falloCarga = true;
+          // 20×20 T2 · S01-62: la nómina proyectada vieja
+          // tampoco se conserva cuando el grupo entero
+          // falló (la misma regla A11 del fallo dentro
+          // del grupo): si no, el balance seguía diciendo
+          // «Utilidad neta real» descontando una nómina
+          // no verificada en esta carga.
+          _nominaProy = null;
+        });
       }
     } catch (e) {
       // Un fallo de lectura no debe dejar el spinner eterno ni
