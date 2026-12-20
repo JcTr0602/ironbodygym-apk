@@ -694,9 +694,15 @@ class _ArqueoScreenState extends State<ArqueoScreen> {
                                 onTap: () async {
                                   await Navigator.of(context).push(
                                     RutaIron(
+                                      // 20×20 T2 · S06-08:
+                                      // la tarjeta solo-USD
+                                      // abre el detalle en
+                                      // USD, no en CUP.
                                       builder: (_) => DetalleArqueoScreen(
                                         telegramId: e['telegram_id'] as int,
                                         nombre: nombre,
+                                        monedaInicial:
+                                            cup > 0 ? 'CUP' : 'USD',
                                       ),
                                     ),
                                   );
@@ -808,8 +814,16 @@ class DetalleArqueoScreen extends StatefulWidget {
   final int telegramId;
   final String nombre;
 
+  // 20×20 T2 · S06-08: moneda con la que abre el detalle.
+  // La tarjeta solo-USD de la lista lo abre en USD; sin
+  // esto el detalle nacía siempre en CUP y la cifra que
+  // el dueño tocó no era la que veía.
+  final String monedaInicial;
+
   const DetalleArqueoScreen(
-      {required this.telegramId, required this.nombre});
+      {required this.telegramId,
+      required this.nombre,
+      this.monedaInicial = 'CUP'});
 
   @override
   State<DetalleArqueoScreen> createState() => _DetalleArqueoScreenState();
@@ -888,6 +902,10 @@ class _DetalleArqueoScreenState extends State<DetalleArqueoScreen>
   @override
   void initState() {
     super.initState();
+    // 20×20 T2 · S06-08: la moneda inicial la dice quien
+    // abre (la guarda de siempre la corrige tras cargar
+    // si esa moneda queda sin pendiente).
+    _moneda = widget.monedaInicial;
     WidgetsBinding.instance.addObserver(this);
     // B-02: el sello «EN COLA» era una foto (solo se
     // recalculaba en _cargar o al cambiar de moneda): si la
