@@ -702,12 +702,15 @@ class _CuentasPorCobrarScreenState
                 // (ver la nota del trailing): sale de la
                 // columna trailing para que el botón de
                 // 40 dp quepa sin desbordar la ranura.
-                Text(
-                    // F2F-29 (117-03): fmtMonto, no toStringAsFixed.
-                    '${fmtMonto(totalVentaRegistrado(v))} $moneda',
-                    style: AppTexto.cuerpo.copyWith(
-                        fontWeight: FontWeight.bold,
-                        color: AppColores.naranja)),
+                // 20×20 T2 · S06-114: con total 0 la línea
+                // del monto no se pinta.
+                if (totalVentaRegistrado(v) > 0)
+                  Text(
+                      // F2F-29 (117-03): fmtMonto, no toStringAsFixed.
+                      '${fmtMonto(totalVentaRegistrado(v))} $moneda',
+                      style: AppTexto.cuerpo.copyWith(
+                          fontWeight: FontWeight.bold,
+                          color: AppColores.naranja)),
                 // F2-18: antigüedad del fiado con semáforo —
                 // la fecha ya estaba y no se usaba.
                 _chipAntiguedadFiado(fecha),
