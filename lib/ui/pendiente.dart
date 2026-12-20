@@ -1486,6 +1486,13 @@ class _PendienteScreenState extends State<PendienteScreen> {
           // declara si queda CUALQUIER dato en pantalla — también
           // diarios/servicios/suplementos/USD, no solo la lista
           // del dueño y los mensuales del entrenador.
+          // 20×20 T2 · S01-264: «hay dato en pantalla»
+          // incluye el TOTAL CUP autoritativo que pinta
+          // el héroe — banner y EstadoError compartían la
+          // lista de A5d-23 sin él: con solo el total CUP
+          // vivo, el banner no declaraba la foto rancia y
+          // el error completo sustituía la lista bajo un
+          // héroe que seguía afirmando su cifra.
           if (_falloCarga &&
               !_cargando &&
               (_entrenadores.isNotEmpty ||
@@ -1493,7 +1500,10 @@ class _PendienteScreenState extends State<PendienteScreen> {
                   _diarios.isNotEmpty ||
                   _servicios.isNotEmpty ||
                   _suplementos.isNotEmpty ||
-                  _totalUsd > 0))
+                  _totalUsd > 0 ||
+                  (_totalAutoritativoCup ??
+                          (_esDueno ? _totalDueno : _totalEntrenador)) >
+                      0))
             Padding(
               padding: const EdgeInsets.fromLTRB(AppEspacio.lg,
                   AppEspacio.sm, AppEspacio.lg, 0),
@@ -1540,7 +1550,15 @@ class _PendienteScreenState extends State<PendienteScreen> {
                           _diarios.isEmpty &&
                           _servicios.isEmpty &&
                           _suplementos.isEmpty &&
-                          _totalUsd <= 0
+                          _totalUsd <= 0 &&
+                          // S01-264: tampoco hay error
+                          // completo si el héroe CUP sigue
+                          // vivo sobre la lista.
+                          (_totalAutoritativoCup ??
+                                  (_esDueno
+                                      ? _totalDueno
+                                      : _totalEntrenador)) <=
+                              0
                       ? EstadoError(
                           titulo: 'No se pudo cargar el pendiente',
                           onReintentar: _cargar,
