@@ -940,13 +940,20 @@ class _IngresosPeriodoScreenState extends State<IngresosPeriodoScreen> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text(
-                            'Efectivo: ${fmtMonto(r.efectivo)} CUP',
-                            style: AppTexto.cuerpo),
-                        Text(
-                            'Transferencia: '
-                            '${fmtMonto(r.transferencia)} CUP',
-                            style: AppTexto.cuerpo),
+                        // 20×20 T2 · S06-83: las líneas de
+                        // método en cero no se pintan en la
+                        // tarjeta principal (el desglose por
+                        // concepto ya lo hacía, UI136-09); el
+                        // Total se queda siempre.
+                        if (r.efectivo > 0)
+                          Text(
+                              'Efectivo: ${fmtMonto(r.efectivo)} CUP',
+                              style: AppTexto.cuerpo),
+                        if (r.transferencia > 0)
+                          Text(
+                              'Transferencia: '
+                              '${fmtMonto(r.transferencia)} CUP',
+                              style: AppTexto.cuerpo),
                         // 1.29 (Oleada 2, D-19): el total del
                         // período cuenta hasta su cifra al
                         // cambiar de rango (MontoAnimado), con
