@@ -175,9 +175,15 @@ class _ReporteMargenesScreenState
         'pct': m.pct,
       });
     }
+    // 20×20 T2 · S07-42: el orden es por margen
+    // POTENCIAL (unitario × stock), no por unitario:
+    // ordenar por unitario escondía al producto con más
+    // dinero dormido en stock bajo uno de unitario alto
+    // y stock mínimo. Los sin margen calculable siguen
+    // al final.
     datos.sort((a, b) {
-      final ma = a['margen_unitario'] as double?;
-      final mb = b['margen_unitario'] as double?;
+      final ma = a['margen_potencial'] as double?;
+      final mb = b['margen_potencial'] as double?;
       if (ma == null && mb == null) return 0;
       if (ma == null) return 1;
       if (mb == null) return -1;
