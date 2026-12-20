@@ -331,11 +331,19 @@ class _HubTurnosScreenState extends State<HubTurnosScreen> {
               if (tid == null || nombre.isEmpty || tid == yo) {
                 continue;
               }
+              // 20×20 T2 · B02-05: CUP y USD se esperan
+              // EN PARALELO (Future.wait), no en serie:
+              // mismo importe, la mitad de espera por
+              // persona.
+              final par = await Future.wait([
+                pendienteEntrega(tid),
+                pendienteEntregaUsd(tid),
+              ]);
               pendientes.add((
                 nombre: nombre,
                 tid: tid,
-                cup: await pendienteEntrega(tid),
-                usd: await pendienteEntregaUsd(tid),
+                cup: par[0],
+                usd: par[1],
               ));
             }
           }
@@ -352,11 +360,16 @@ class _HubTurnosScreenState extends State<HubTurnosScreen> {
           // antes un fallo de pendienteEntrega(Usd) caía al
           // catch general y tumbaba TODO el hub.
           try {
+            // B02-05: también aquí, en paralelo.
+            final par = await Future.wait([
+              pendienteEntrega(tid),
+              pendienteEntregaUsd(tid),
+            ]);
             pendientes.add((
               nombre: AuthService().displayName,
               tid: tid,
-              cup: await pendienteEntrega(tid),
-              usd: await pendienteEntregaUsd(tid),
+              cup: par[0],
+              usd: par[1],
             ));
           } catch (e) {
             pendientesParcial = true;
