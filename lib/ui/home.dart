@@ -3121,8 +3121,22 @@ class _HomeScreenState extends State<HomeScreen>
     _datosTransferirEnCurso = true;
     try {
       // B6: lectura fresca al abrir, no la de la carga.
-      await _leerDatosTransferencia();
+      // 20×20 T2 · S01-07: si la lectura fresca FALLA
+      // (null), la tarjeta no se abre: enseñaría los
+      // datos bancarios de la carga anterior — viejos o
+      // vacíos — como si fueran los vigentes. Se avisa y
+      // no se abre nada.
+      final leidos = await _leerDatosTransferencia();
       if (!mounted) return;
+      if (leidos == null) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+                'No se pudieron leer los datos bancarios. Revisa de nuevo en un momento.'),
+          ),
+        );
+        return;
+      }
       showDialog<void>(
       context: context,
       builder: (ctx) => DialogoApp(
