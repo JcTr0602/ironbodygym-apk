@@ -7291,7 +7291,15 @@ List<int> tidsSinAplicarFueraDeRoster({
   final roster = enRoster.toSet();
   final out = <int>[];
   for (final t in {...sinAplicarCup.keys, ...sinAplicarUsd.keys}) {
-    if (!roster.contains(t)) out.add(t);
+    if (roster.contains(t)) continue;
+    // 20×20 T2 · S01-55: el huérfano sin importe vivo en
+    // ninguna moneda (≤0,01, el mismo umbral que usa
+    // filasRecogidasPanel) no nace como fila: sería una
+    // fila de dinero en cero.
+    if ((sinAplicarCup[t] ?? 0) > 0.01 ||
+        (sinAplicarUsd[t] ?? 0) > 0.01) {
+      out.add(t);
+    }
   }
   return out;
 }
