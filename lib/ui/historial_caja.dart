@@ -547,8 +547,13 @@ class _HistorialCajaScreenState extends State<HistorialCajaScreen> {
                               Text(
                                 '${it['cierres']} '
                                 'cierre${it['cierres'] == 1 ? '' : 's'} · '
-                                '${fmtMonto((it['cobrado'] as num).toDouble())} CUP'
-                                '${usdDia > 0 ? ' · ${fmtMonto(usdDia)} USD' : ''}',
+                                // 20×20 T2 · S06-58: la parte
+                                // CUP en cero no se pinta si el
+                                // día trae USD (el USD ya iba
+                                // guardado); con ambos en cero
+                                // se queda el «0 CUP».
+                                '${(it['cobrado'] as num).toDouble() > 0 || usdDia <= 0 ? '${fmtMonto((it['cobrado'] as num).toDouble())} CUP' : ''}'
+                                '${usdDia > 0 ? '${(it['cobrado'] as num).toDouble() > 0 ? ' · ' : ''}${fmtMonto(usdDia)} USD' : ''}',
                                 // 136-654: totales con cifras
                                 // tabulares, como el resto.
                                 style: AppTexto.conTabulares(
@@ -592,6 +597,15 @@ class _HistorialCajaScreenState extends State<HistorialCajaScreen> {
                                 ],
                               ),
                               const SizedBox(height: 4),
+                              // 20×20 T2 · S06-58: la línea
+                              // «Cobrado … CUP» en cero no se
+                              // pinta si el cierre trae USD (la
+                              // línea USD de abajo ya lo dice);
+                              // con ambos en cero se queda.
+                              if (((c['cobrado'] as num?)?.toDouble() ??
+                                      0) >
+                                  0 ||
+                              usd <= 0)
                               Text(
                                 'Cobrado: ${fmtMonto((c['cobrado'] as num?)?.toDouble() ?? 0)} CUP',
                                 style: AppTexto.cuerpo.copyWith(
