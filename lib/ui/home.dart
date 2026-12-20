@@ -4543,9 +4543,14 @@ class _HomeScreenState extends State<HomeScreen>
                 // completo sin-leer y la base no se pinta
                 // (F2H-10).
                 if (_pagaronMesSinLeer)
+                  // 20×20 T2 · S01-10: sin leer, la cifra
+                  // protagonista es «—» (la gramática de la
+                  // casa: «Cobrado hoy» sin leer hace igual),
+                  // no el conteo viejo o en cero, que se
+                  // leía como conteo real.
                   _datoBanda(
                     'Pagaron el mes',
-                    '$_pagaronMes',
+                    '—',
                     AppColores.naranja,
                     detalle: 'No se pudo leer el conteo del mes',
                     alReintentar: () => _cargar(forceRefresh: true),
@@ -5055,7 +5060,12 @@ class _HomeScreenState extends State<HomeScreen>
                       : _activosMes > 0
                           ? '${pct ?? 0} % de $_activosMes activos'
                           : 'sin activos cargados',
-                  cifra: '$_pagaronMes',
+                  // 20×20 T2 · S01-10: con el conteo sin
+                  // leer, la cifra es «—», no el número
+                  // anterior (la fila solo colapsa si ALGUNA
+                  // métrica falló: si la que falló es el
+                  // neto, el conteo leído sí se pinta).
+                  cifra: _pagaronMesSinLeer ? '—' : '$_pagaronMes',
                   alTocar: null,
                   alReintentar: _pagaronMesSinLeer
                       ? () => _cargar(forceRefresh: true)
