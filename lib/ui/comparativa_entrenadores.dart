@@ -563,10 +563,15 @@ class _ComparativaEntrenadoresScreenState
           _filaMetrica('Inscripciones', cols,
               (f) => '${f['inscripciones']}',
               claveCero: 'inscripciones'),
-          const Divider(height: 1),
-          _filaMetrica('Total movido', cols,
-              (f) => '${fmtMonto(f['total_cup'])} CUP',
-              clave: 'total_cup', destacada: true),
+          // 20×20 T2 · S07-34: «Total movido» y su Divider
+          // no se pintan si todos los totales son 0.
+          if (cols.any(
+              (f) => ((f['total_cup'] as num?) ?? 0) != 0)) ...[
+            const Divider(height: 1),
+            _filaMetrica('Total movido', cols,
+                (f) => '${fmtMonto(f['total_cup'])} CUP',
+                clave: 'total_cup', destacada: true),
+          ],
           ],
         ],
       ),
