@@ -1081,7 +1081,15 @@ class _DashboardScreenState extends State<DashboardScreen> {
                             nombre: _auth.displayName)),
                     child: Column(
                       children: [
-                        _filaMonto('CUP', _miPendCup, 'CUP'),
+                        // 20×20 T2 · S01-74: la fila CUP
+                        // solo se pinta con importe, como la
+                        // USD — en cero (y peor, con la
+                        // lectura caída) afirmaba un «0 CUP»
+                        // sobre el texto de «sin verificar»
+                        // de abajo, que ya cubre el caso
+                        // ambos-en-cero.
+                        if (_miPendCup > 0)
+                          _filaMonto('CUP', _miPendCup, 'CUP'),
                         if (_miPendUsd > 0) ...[
                           const Divider(height: 16),
                           _filaMonto(
