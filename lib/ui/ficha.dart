@@ -7462,14 +7462,26 @@ class _FichaScreenState extends State<FichaScreen> {
       builder: (ctx) => DialogoApp(
         titulo: 'Comprobante de la transferencia',
         iconoTitulo: Icons.image_rounded,
-        contenido: Image.file(archivo,
-            // 1.49 (A6a-07): acotado al ancho físico de la
-            // pantalla, que es lo máximo que el diálogo pinta.
-            cacheWidth: (MediaQuery.sizeOf(context).width *
-                    MediaQuery.devicePixelRatioOf(context))
-                .round(),
-            errorBuilder: (context, error, stackTrace) => const Text(
-                'No se pudo mostrar la imagen del comprobante.')),
+        // 20×20 T2 · S03-85: el comprobante va ACOTADO
+        // en alto y con zoom (InteractiveViewer): a pelo,
+        // la letra de una transferencia quedaba ilegible
+        // al alto natural del diálogo. Solo visualización:
+        // el registro no se toca.
+        contenido: ConstrainedBox(
+          constraints: BoxConstraints(
+              maxHeight: MediaQuery.sizeOf(context).height * 0.6),
+          child: InteractiveViewer(
+            child: Image.file(archivo,
+                // 1.49 (A6a-07): acotado al ancho físico de la
+                // pantalla, que es lo máximo que el diálogo pinta.
+                cacheWidth: (MediaQuery.sizeOf(context).width *
+                        MediaQuery.devicePixelRatioOf(context))
+                    .round(),
+                errorBuilder: (context, error, stackTrace) =>
+                    const Text(
+                        'No se pudo mostrar la imagen del comprobante.')),
+          ),
+        ),
         acciones: [
           TextButton(
             onPressed: () => Navigator.pop(ctx),
