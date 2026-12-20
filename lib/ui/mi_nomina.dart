@@ -49,7 +49,14 @@ class MiNominaScreen extends StatefulWidget {
   /// 1.32 «Mostrador Táctico»: embebida = pestaña «Mi Nómina»
   /// del Pilar 4 (sin su AppBar).
   final bool embebida;
-  const MiNominaScreen({super.key, this.embebida = false});
+
+  /// 20×20 T2 · m041a-01: señal externa de refresco (el
+  /// pilar la incrementa al VOLVER a la pestaña): la
+  /// pestaña ya visitada recarga en vez de enseñar los
+  /// importes de su primera visita — el refresco al
+  /// volver solo estaba cableado para Caja.
+  final ValueNotifier<int>? refresco;
+  const MiNominaScreen({super.key, this.embebida = false, this.refresco});
   @override
   State<MiNominaScreen> createState() => _MiNominaScreenState();
 }
@@ -154,6 +161,22 @@ class _MiNominaScreenState extends State<MiNominaScreen> {
   void initState() {
     super.initState();
     _cargar();
+    // 20×20 T2 · m041a-01: recargar al oír la señal de
+    // refresco del pilar (volver a la pestaña).
+    widget.refresco?.addListener(_alRefrescoExterno);
+  }
+
+  @override
+  void didUpdateWidget(covariant MiNominaScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.refresco != widget.refresco) {
+      oldWidget.refresco?.removeListener(_alRefrescoExterno);
+      widget.refresco?.addListener(_alRefrescoExterno);
+    }
+  }
+
+  void _alRefrescoExterno() {
+    if (mounted) _cargar();
   }
 
   /// P-GES-33 (GES-195 A-05/A-06/B-07): la identidad se
@@ -2303,6 +2326,7 @@ class _DialogoPedirAdelantoState extends State<_DialogoPedirAdelanto> {
 
   @override
   void dispose() {
+    widget.refresco?.removeListener(_alRefrescoExterno);
     _montoCtrl.dispose();
     _motivoCtrl.dispose();
     super.dispose();

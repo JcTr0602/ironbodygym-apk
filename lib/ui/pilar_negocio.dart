@@ -157,6 +157,13 @@ class _PilarNegocioState extends State<PilarNegocio> {
   /// la foto vieja).
   final ValueNotifier<int> _refrescoCaja = ValueNotifier(0);
 
+  /// 20×20 T2 · m041a-01: las gemelas de Nómina y Mi
+  /// Nómina — el refresco al volver solo estaba cableado
+  /// para Caja y una Nómina ya visitada enseñaba los
+  /// importes de su primera visita.
+  final ValueNotifier<int> _refrescoNomina = ValueNotifier(0);
+  final ValueNotifier<int> _refrescoMiNomina = ValueNotifier(0);
+
   // P-GES-80: las pestañas salen de la fuente única por rol
   // (pestanasNegocioPorRol en sis_admin.dart); la pestaña
   // activa siempre es una de ellas, nunca pantalla en blanco.
@@ -209,6 +216,8 @@ class _PilarNegocioState extends State<PilarNegocio> {
   void dispose() {
     MarcoNav.destinoNegocio.removeListener(_aplicarDestino);
     _refrescoCaja.dispose();
+    _refrescoNomina.dispose();
+    _refrescoMiNomina.dispose();
     super.dispose();
   }
 
@@ -226,6 +235,10 @@ class _PilarNegocioState extends State<PilarNegocio> {
       _visitados.add(destino);
     });
     if (destino == 'caja') _refrescoCaja.value++;
+    // 20×20 T2 · m041a-01: Nómina y Mi Nómina también
+    // recargan al llegar por destino, como Caja.
+    if (destino == 'nomina') _refrescoNomina.value++;
+    if (destino == 'minomina') _refrescoMiNomina.value++;
   }
 
   void _ir(Widget pantalla) {
@@ -247,7 +260,7 @@ class _PilarNegocioState extends State<PilarNegocio> {
         // sigue en Administración y en la Lupa, y el Panel
         // del negocio en Home y en Administración (el
         // código de ambas pantallas no se toca).
-        return const NominaScreen(embebida: true);
+        return NominaScreen(embebida: true, refresco: _refrescoNomina);
       case 'equipo':
         return _listaDestinos([
           ('Turnos del equipo', 'Programación y cierres de turno',
@@ -327,7 +340,7 @@ class _PilarNegocioState extends State<PilarNegocio> {
                   titulo: 'Novedades', conHistorial: true)),
         ]);
       case 'minomina':
-        return const MiNominaScreen(embebida: true);
+        return MiNominaScreen(embebida: true, refresco: _refrescoMiNomina);
       case 'misturnos':
         return _listaDestinos([
           ('Mi turno', 'Abrir, cerrar y ver mi turno de hoy',
@@ -464,6 +477,12 @@ class _PilarNegocioState extends State<PilarNegocio> {
                 // 1.36 H-C1 (136-340): volver a Caja recarga
                 // sus pendientes.
                 if (s.first == 'caja') _refrescoCaja.value++;
+                // 20×20 T2 · m041a-01: y volver a Nómina o
+                // Mi Nómina recarga las suyas.
+                if (s.first == 'nomina') _refrescoNomina.value++;
+                if (s.first == 'minomina') {
+                  _refrescoMiNomina.value++;
+                }
               },
             ),
           ),

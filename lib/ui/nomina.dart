@@ -98,7 +98,15 @@ class NominaScreen extends StatefulWidget {
   /// liquidar» y su Paso 2 aterrizan aquí EN el mes del
   /// cierre). Null = el mes en curso, como siempre.
   final String? mesInicial;
-  const NominaScreen({super.key, this.embebida = false, this.mesInicial});
+
+  /// 20×20 T2 · m041a-01: señal externa de refresco (el
+  /// pilar la incrementa al VOLVER a la pestaña): la
+  /// pestaña ya visitada recarga en vez de enseñar los
+  /// importes de su primera visita — el refresco al
+  /// volver solo estaba cableado para Caja.
+  final ValueNotifier<int>? refresco;
+  const NominaScreen(
+      {super.key, this.embebida = false, this.mesInicial, this.refresco});
 
   @override
   State<NominaScreen> createState() => _NominaScreenState();
@@ -264,10 +272,27 @@ class _NominaScreenState extends State<NominaScreen> {
     // mes en curso de siempre.
     _prefSel = widget.mesInicial ?? '';
     _cargar();
+    // 20×20 T2 · m041a-01: recargar al oír la señal de
+    // refresco del pilar (volver a la pestaña).
+    widget.refresco?.addListener(_alRefrescoExterno);
+  }
+
+  @override
+  void didUpdateWidget(covariant NominaScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.refresco != widget.refresco) {
+      oldWidget.refresco?.removeListener(_alRefrescoExterno);
+      widget.refresco?.addListener(_alRefrescoExterno);
+    }
+  }
+
+  void _alRefrescoExterno() {
+    if (mounted) _cargar();
   }
 
   @override
   void dispose() {
+    widget.refresco?.removeListener(_alRefrescoExterno);
     super.dispose();
   }
 
