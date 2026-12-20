@@ -945,8 +945,16 @@ Future<List<String>> detallesDeOp(Map<String, dynamic> op) async {
       detalles.add('Monto: ${fmtMonto(payload['monto'])} CUP');
     }
     if (payload['metodo'] != null) {
-      final m = payload['metodo'] == 'efectivo' ? 'Efectivo' : 'Transferencia';
-      detalles.add('Método: $m');
+      // 20×20 T2 · S14-04: solo efectivo/transferencia
+      // se nombran; un método desconocido o legado no se
+      // presenta como «Transferencia»: su fila omite el
+      // medio.
+      final metodoNorm =
+          '${payload['metodo']}'.trim().toLowerCase();
+      if (metodoNorm == 'efectivo' || metodoNorm == 'transferencia') {
+        detalles.add(
+            'Método: ${metodoNorm == 'efectivo' ? 'Efectivo' : 'Transferencia'}');
+      }
     }
     if (payload['fecha'] != null) {
       // G08-6: fecha legible de la casa, no el ISO crudo.
@@ -1109,8 +1117,16 @@ Future<List<String>> detallesDeOp(Map<String, dynamic> op) async {
       detalles.add('Monto: ${fmtMonto(monto)} CUP');
     }
     if (payload['metodo'] != null) {
-      final m = payload['metodo'] == 'efectivo' ? 'Efectivo' : 'Transferencia';
-      detalles.add('Método: $m');
+      // 20×20 T2 · S14-04: solo efectivo/transferencia
+      // se nombran; un método desconocido o legado no se
+      // presenta como «Transferencia»: su fila omite el
+      // medio.
+      final metodoNorm =
+          '${payload['metodo']}'.trim().toLowerCase();
+      if (metodoNorm == 'efectivo' || metodoNorm == 'transferencia') {
+        detalles.add(
+            'Método: ${metodoNorm == 'efectivo' ? 'Efectivo' : 'Transferencia'}');
+      }
     }
     if (payload['fecha'] != null) {
       detalles.add('Fecha: ${fmtFecha('${payload['fecha']}')}');
