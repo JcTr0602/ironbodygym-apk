@@ -195,9 +195,12 @@ List<PendienteAtencionDato> pendientesAtencion(FotoAtencion f) {
     // la fila (no solo el monto del primer reporte).
     final totalReportes =
         f.reportes.datos.fold<double>(0, (s, x) => s + x.monto);
-    var detalle = '${r.nombre} · ${fmtMonto(r.monto)} CUP · '
-        'ref. ${r.referencia} · Total en juego: '
-        '${fmtMonto(totalReportes)} CUP';
+    // 20×20 T2 · S01-218: el «Total en juego» abre el
+    // detalle (es la cifra decisiva de la bandeja), no
+    // cierra la cadena tras nombre, monto y referencia.
+    var detalle = 'Total en juego: '
+        '${fmtMonto(totalReportes)} CUP · ${r.nombre} · '
+        '${fmtMonto(r.monto)} CUP · ref. ${r.referencia}';
     if (f.reportes.notaSinRed.isNotEmpty) {
       detalle += ' · ${f.reportes.notaSinRed}';
     }
