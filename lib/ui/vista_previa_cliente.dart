@@ -1410,7 +1410,13 @@ class _VistaPreviaClienteScreenState
     if (t.isEmpty) return const SizedBox.shrink();
     // 1.36 H-B1 (136-485): la NEGACIÓN manda — «no
     // disponible» contiene «dispon» y salía VERDE.
+    // 20×20 T2 · S03-226: la negación no cubría
+    // «indisponible» ni «sin disponibilidad»: ambas
+    // contienen «dispon» y caían en VERDE, afirmando al
+    // cliente una disponibilidad que el texto niega.
     final negado = t.contains('no dispon') ||
+        t.contains('indispon') ||
+        t.contains('sin dispon') ||
         t.contains('sin stock') ||
         t.contains('no hay');
     final color = (negado || t.contains('agot'))
