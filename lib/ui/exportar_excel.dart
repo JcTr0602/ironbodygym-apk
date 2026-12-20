@@ -424,12 +424,40 @@ Future<bool> exportarExcel({
     // con datos personales y de dinero (antes los CSV ya
     // estaban escritos en disco al confirmar).
     if (confirmar != null) {
-      int filasDe(String csv) =>
-          '\n'.allMatches(csv).length;
+      // 20×20 T2 · S07-38: filas de DATOS de un CSV de
+      // exportación: registros lógicos menos la cabecera.
+      // Contar '\n' crudos contaba la cabecera como fila
+      // y cada salto DENTRO de una celda entrecomillada
+      // como otra; y la suma omitía la nómina, que sí se
+      // exporta (numHojas ya la contaba): el resumen que
+      // el dueño confirma no reconciliaba con el archivo.
+      int filasDe(String csv) {
+        var registros = 0;
+        var enComillas = false;
+        for (var i = 0; i < csv.length; i++) {
+          final ch = csv[i];
+          if (enComillas) {
+            if (ch == '"') {
+              if (i + 1 < csv.length && csv[i + 1] == '"') {
+                i++; // comilla escapada: sigue dentro
+              } else {
+                enComillas = false;
+              }
+            }
+          } else if (ch == '"') {
+            enComillas = true;
+          } else if (ch == '\n') {
+            registros++;
+          }
+        }
+        return registros > 0 ? registros - 1 : 0;
+      }
+
       final totalFilas = filasDe(csvClientes) +
           filasDe(csvPagos) +
           filasDe(csvVentas) +
-          filasDe(csvSuplementos);
+          filasDe(csvSuplementos) +
+          (csvNomina == null ? 0 : filasDe(csvNomina));
       final resumen = (
         hojas: numHojas,
         filas: totalFilas,
