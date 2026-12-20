@@ -340,15 +340,23 @@ class _MiDiaScreenState extends State<MiDiaScreen>
       // del 2026-11-23.
       if (cli != null && esCuentaCasa(cli)) continue;
       if (cli != null && esClienteDePrueba(cli)) continue;
-      final monto = (p['monto'] as num?)?.toDouble() ?? 0;
+      // 20×20 T2 · S01-110: el monto ausente viaja
+      // como null (sin dato), no como 0 inventado: la
+      // fila lo pinta «—» y la suma de la lista lo salta.
+      final monto = (p['monto'] as num?)?.toDouble();
       cobrados.add({
         // G-A-03 (1.39): el id viaja en el mapa para que la
         // fila de «Cobros realizados hoy» pueda abrir la ficha.
         'cliente_id': (p['cliente_id'] as num?)?.toInt(),
         'nombre': nombres[(p['cliente_id'] as num?)?.toInt()] ?? '—',
         'monto': monto,
-        'metodo': '${p['metodo'] ?? 'efectivo'}',
-        'periodo': '${p['periodo'] ?? 'mensual'}',
+        // 20×20 T2 · S01-109: método y período viajan
+        // crudos (pueden faltar): inventar «efectivo» /
+        // «mensual» presentaba como hecho lo que no
+        // consta; la fila los nombra «sin método» /
+        // «sin período» cuando faltan.
+        'metodo': p['metodo']?.toString(),
+        'periodo': p['periodo']?.toString(),
         'foto_storage': fotos[(p['cliente_id'] as num?)?.toInt()],
         // v1.3.2: quién cobró (viene del servidor en data).
         'registrado_por': '${p['registrado_por'] ?? '—'}',
@@ -363,7 +371,8 @@ class _MiDiaScreenState extends State<MiDiaScreen>
     cobrados.sort((a, b) {
       final c = '${b['creado_en']}'.compareTo('${a['creado_en']}');
       if (c != 0) return c;
-      return (b['monto'] as double).compareTo(a['monto'] as double);
+      return ((b['monto'] as double?) ?? 0)
+          .compareTo((a['monto'] as double?) ?? 0);
     });
     // 1.49 (A7c-08): el agrupado por entrenador que aquí
     // se construía completo quedó sin ningún lector al
@@ -1306,10 +1315,14 @@ class _MiDiaScreenState extends State<MiDiaScreen>
               fotoStorage:
                   c['foto_storage'] as String?,
               fallback: Icon(
-                (c['metodo'] as String) ==
-                        'transferencia'
+                // 20×20 T2 · S01-109: sin método no hay
+                // icono de billete que lo afirme: icono
+                // de duda.
+                c['metodo'] == 'transferencia'
                     ? Icons.smartphone_rounded
-                    : Icons.payments_rounded,
+                    : c['metodo'] == 'efectivo'
+                        ? Icons.payments_rounded
+                        : Icons.help_outline_rounded,
                 size: 22,
                 color: AppColores.textoSecundario(context),
               ),
@@ -1321,11 +1334,17 @@ class _MiDiaScreenState extends State<MiDiaScreen>
                 // método solo se veía en el icono
                 // cuando la fila no tenía foto, y
                 // la hora no se veía nunca).
-                '${etiquetaPeriodo(c)} · '
-                '${c['metodo'] == 'transferencia' ? 'Transferencia' : 'Efectivo'}'
+                // 20×20 T2 · S01-109: lo que falta se
+                // dice («sin período» / «sin método»).
+                '${(c['periodo'] as String?)?.isNotEmpty == true ? etiquetaPeriodo(c) : 'Sin período'} · '
+                '${c['metodo'] == 'transferencia' ? 'Transferencia' : c['metodo'] == 'efectivo' ? 'Efectivo' : 'Sin método'}'
                 '${_horaCobro(c)}'),
             trailing: Text(
-              '${fmtMonto(c['monto'])} CUP',
+              // 20×20 T2 · S01-110: sin monto, «—» (no
+              // «0 CUP» inventado).
+              c['monto'] == null
+                  ? '—'
+                  : '${fmtMonto(c['monto'])} CUP',
               style: const TextStyle(
                   fontWeight: FontWeight.bold,
                   color: AppColores.naranja),
@@ -1342,7 +1361,7 @@ class _MiDiaScreenState extends State<MiDiaScreen>
     // dos veces (en su condición y en su texto) en cada
     // reconstrucción.
     final sumaLista = _cobrados.fold<double>(
-        0, (a, c) => a + (c['monto'] as double));
+        0, (a, c) => a + ((c['monto'] as double?) ?? 0));
     return ListView(
       padding: const EdgeInsets.all(AppEspacio.lg),
       children: [
