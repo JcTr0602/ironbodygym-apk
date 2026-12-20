@@ -2042,8 +2042,12 @@ class _DashboardScreenState extends State<DashboardScreen> {
           texto: dias > 0
               ? '${t['nombre']} lleva $dias días sin entregar'
               : 'Pendiente acumulado: ${t['nombre']}',
-          detalle: '${fmtMonto(cup)} CUP'
-              '${usd > 0 ? ' · ${fmtMonto(usd)} USD' : ''}'
+          // 20×20 T2 · S01-97: la parte CUP en cero no
+          // se imprime (se leía «0 CUP · X USD»); el
+          // detalle compone solo las monedas con importe.
+          detalle: '${cup > 0 ? '${fmtMonto(cup)} CUP' : ''}'
+              '${cup > 0 && usd > 0 ? ' · ' : ''}'
+              '${usd > 0 ? '${fmtMonto(usd)} USD' : ''}'
               ' · $n movimientos · toca para liquidar',
           onTap: () => _ir(DetalleArqueoScreen(
               telegramId: t['id'] as int, nombre: '${t['nombre']}')),
