@@ -314,7 +314,13 @@ class _ComparativaEntrenadoresScreenState
   }
 
   Widget _ranking() {
-    final ordenadas = _filasOrdenadas();
+    // 20×20 T2 · S07-29: el ranking excluye los totales
+    // en CERO (barra vacía y «0 CUP» bajo un líder
+    // positivo): un ranking es de quien movió algo; los
+    // negativos se conservan (reversos reales).
+    final ordenadas = _filasOrdenadas()
+        .where((f) => ((f['total_cup'] as num?) ?? 0) != 0)
+        .toList();
     final lider =
         ordenadas.isEmpty ? 0 : ((ordenadas.first['total_cup'] as num?) ?? 0);
     if (lider <= 0) return const SizedBox.shrink();
