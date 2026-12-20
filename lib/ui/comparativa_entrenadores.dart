@@ -539,26 +539,30 @@ class _ComparativaEntrenadoresScreenState
           ),
           const Divider(height: 1),
           _filaMetrica('Cobros', cols,
-              (f) => '${f['cobros_n']} pagos'),
+              (f) => '${f['cobros_n']} pagos',
+              claveCero: 'cobros_n'),
           _filaMetrica('Cobrado', cols,
               (f) => '${fmtMonto(f['cobros_monto'])} CUP',
-              clave: 'cobros_monto'),
+              clave: 'cobros_monto', claveCero: 'cobros_monto'),
           _filaMetrica('Ventas', cols,
-              (f) => '${f['ventas_n']} ventas'),
+              (f) => '${f['ventas_n']} ventas',
+              claveCero: 'ventas_n'),
           _filaMetrica('Vendido (CUP)', cols,
               (f) => '${fmtMonto(f['ventas_cup'])} CUP',
-              clave: 'ventas_cup'),
+              clave: 'ventas_cup', claveCero: 'ventas_cup'),
           if (hayUsd)
             _filaMetrica('Vendido (USD)', cols,
                 (f) => '${fmtMonto(f['ventas_usd'])} USD',
                 clave: 'ventas_usd'),
           _filaMetrica('Dosis y servicios', cols,
-              (f) => '${f['dosis_n']}'),
+              (f) => '${f['dosis_n']}',
+              claveCero: 'dosis_n'),
           _filaMetrica('En dosis', cols,
               (f) => '${fmtMonto(f['dosis_monto'])} CUP',
-              clave: 'dosis_monto'),
+              clave: 'dosis_monto', claveCero: 'dosis_monto'),
           _filaMetrica('Inscripciones', cols,
-              (f) => '${f['inscripciones']}'),
+              (f) => '${f['inscripciones']}',
+              claveCero: 'inscripciones'),
           const Divider(height: 1),
           _filaMetrica('Total movido', cols,
               (f) => '${fmtMonto(f['total_cup'])} CUP',
@@ -578,7 +582,14 @@ class _ComparativaEntrenadoresScreenState
     String Function(Map<String, dynamic>) texto, {
     String? clave,
     bool destacada = false,
+    // 20×20 T2 · S07-28: clave cuyo valor en TODAS las
+    // columnas es 0 → la fila de métrica no se pinta.
+    String? claveCero,
   }) {
+    if (claveCero != null &&
+        cols.every((f) => ((f[claveCero] as num?) ?? 0) == 0)) {
+      return const SizedBox.shrink();
+    }
     num? mayor;
     if (clave != null) {
       for (final f in cols) {
