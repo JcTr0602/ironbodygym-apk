@@ -399,7 +399,12 @@ class _ReporteMargenesScreenState
                           '${moneda == 'CUP' && precioUsd != null ? ' (≈ \$${precioUsd.toStringAsFixed(2)} USD)' : ''}'
                           '${sinTasa ? ' · sin tasa USD' : ''} '
                           '${stock == null ? '(sin stock)' : '($stock disp.)'}'
-                          '${margenPot != null ? '\nMargen en stock: \$${margenPot.toStringAsFixed(2)} USD' : ''}',
+                          // 20×20 T2 · S07-41: con stock 0 el
+                          // potencial es 0 y la línea
+                          // «Margen en stock: $0.00» no se
+                          // pinta (un potencial negativo sí:
+                          // es pérdida real con stock).
+                          '${margenPot != null && margenPot != 0 ? '\nMargen en stock: \$${margenPot.toStringAsFixed(2)} USD' : ''}',
                           style: AppTexto.metadato.copyWith(
                               color: AppColores.textoSecundario(ctx)),
                         ),
