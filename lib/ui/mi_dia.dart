@@ -1107,10 +1107,20 @@ class _MiDiaScreenState extends State<MiDiaScreen>
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   // F2G-21 (126-04): la diferencia se NOMBRA.
+                  // 20×20 T2 · S01-129: el texto es
+                  // consciente del signo — «Incluye X de
+                  // cobros aún sin reflejar» solo vale con
+                  // la diferencia a favor del total; al
+                  // revés, la lista suma por encima y se
+                  // dice así.
                   if ((_totalHoy - sumaLista).abs() > 0.009)
                     Text(
-                        'Incluye ${fmtMonto(_totalHoy - sumaLista)} CUP '
-                        'de cobros aún sin reflejar en la lista de abajo.',
+                        _totalHoy - sumaLista > 0
+                            ? 'Incluye ${fmtMonto(_totalHoy - sumaLista)} CUP '
+                                'de cobros aún sin reflejar en la lista de abajo.'
+                            : 'La lista de abajo suma '
+                                '${fmtMonto(sumaLista - _totalHoy)} CUP '
+                                'por encima del total cobrado.',
                         style: AppTexto.secundario.copyWith(
                             color: Colors.white,
                             fontWeight: FontWeight.w700)),
