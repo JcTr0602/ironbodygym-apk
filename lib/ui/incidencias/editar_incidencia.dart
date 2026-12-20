@@ -102,9 +102,15 @@ class _EditarIncidenciaScreenState extends State<EditarIncidenciaScreen> {
 
   /// P-GES-16 (1.48): el entrenador asignado NO está en la
   /// lista viva (salió del equipo o la meta está vieja):
-  /// se NOMBRA y se BLOQUEA el guardado — antes se
-  /// sustituía en silencio por el primero de la lista y
-  /// la incidencia cambiaba de responsable sin decirlo.
+  /// se NOMBRA en pantalla — antes se sustituía en
+  /// silencio por el primero de la lista y la incidencia
+  /// cambiaba de responsable sin decirlo.
+  /// 20×20 (S11-22, grupo «asignacion-ausente», decisión
+  /// recogida del formulario de Jc del 2026-12-16): ya NO
+  /// bloquea el guardado — la incidencia se guarda
+  /// CONSERVANDO la asignación al responsable ausente
+  /// (asignadoAAlGuardar la preserva tal cual); elegir
+  /// otro responsable en el desplegable la actualiza.
   bool _entrenadorAusente = false;
 
   /// A10-34·n (SOL): generación de la carga de
@@ -163,7 +169,8 @@ class _EditarIncidenciaScreenState extends State<EditarIncidenciaScreen> {
       }
       // Validar el responsable restaurado contra la lista
       // viva. P-GES-16: SIN sustitución silenciosa — el
-      // ausente se nombra y bloquea (ver _entrenadorAusente).
+      // ausente se nombra en pantalla (ver
+      // _entrenadorAusente; 20×20 S11-22: no bloquea).
       _entrenadorAusente = _tipoResponsable == 'entrenador' &&
           _entrenadorUsername != null &&
           !lista.any((e) => e['username'] == _entrenadorUsername);
@@ -435,17 +442,21 @@ class _EditarIncidenciaScreenState extends State<EditarIncidenciaScreen> {
               // P-GES-16: con el asignado ausente, el
               // desplegable lo muestra A ÉL (con su nombre)
               // en vez de saltar al primero de la lista.
+              // 20×20 (S11-22): el aviso INFORMA sin
+              // bloquear — guardar conserva la asignación.
               if (_entrenadorAusente)
                 Padding(
                   padding: const EdgeInsets.only(bottom: 8),
                   child: Text(
                       'El entrenador asignado '
                       '(${_nombreEntrenador(_entrenadorUsername)}) '
-                      'ya no está en la lista del equipo. Elige '
-                      'otro responsable o quita la asignación: '
-                      'no se guardará con un sustituto.',
+                      'ya no está en la lista del equipo. Si '
+                      'guardas sin tocar el responsable, la '
+                      'incidencia conserva esta asignación; '
+                      'elige otro responsable solo si quieres '
+                      'cambiarla.',
                       style: AppTexto.secundario
-                          .copyWith(color: AppColores.error)),
+                          .copyWith(color: AppColores.alerta)),
                 ),
               SelectorIronForm<String>(
                 valorInicial: _entrenadores
@@ -704,17 +715,11 @@ class _EditarIncidenciaScreenState extends State<EditarIncidenciaScreen> {
   }
 
   Future<void> _guardar() async {
-    // P-GES-16: guardado BLOQUEADO con el asignado ausente
-    // sin resolver — ni sustituto silencioso ni guardado
-    // con el nombre capitalizado de un username huérfano.
-    if (_entrenadorAusente) {
-      mostrarSnack(
-          context,
-          'El entrenador asignado ya no está en el equipo: '
-          'elige otro responsable antes de guardar',
-          significado: SignificadoChip.error);
-      return;
-    }
+    // 20×20 (S11-22): con el asignado ausente TAMBIÉN se
+    // guarda — queda sin efecto el bloqueo de P-GES-16.
+    // Sin sustituto silencioso: si el responsable no se
+    // tocó, asignadoAAlGuardar conserva la asignación
+    // original tal cual quedó guardada.
     if (!_formKey.currentState!.validate()) return;
     setState(() => _guardando = true);
     try {
