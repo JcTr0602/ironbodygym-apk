@@ -453,22 +453,31 @@ class _DialogoRegistrarRecogidaState
               style: AppTexto.cuerpo,
             ),
           ],
-          const SizedBox(height: 8),
-          const Text(
-            // ARGON-138 P3-M2: el texto viejo decía que el
-            // pendiente «quedará en negativo», contra el
-            // diseño aprobado (piso 0 + «Recogido sin
-            // aplicar», nunca negativo) y contra la hoja de
-            // arqueo y «Pendiente a recoger». La frase es la
-            // de la hoja: el exceso es anticipada y se
-            // descuenta solo al sincronizar.
-            'Si el monto supera el pendiente visible, el exceso '
-            'queda como recogida anticipada («Recogido sin '
-            'aplicar») y se descuenta solo cuando el entrenador '
-            'sincronice sus pagos. El pendiente nunca queda en '
-            'negativo.',
-            style: AppTexto.metadato,
-          ),
+          // 20×20 T2 · S06-96: el párrafo fijo de la
+          // anticipada solo sale ANTES de teclear: con
+          // monto, la consecuencia en vivo de arriba dice
+          // lo mismo para ESTE monto y el párrafo dejaba
+          // de aportar — dos textos permanentes contando
+          // lo mismo.
+          if (!((_montoTecleado ?? 0) > 0 &&
+              (_montoTecleado?.isFinite ?? false))) ...[
+            const SizedBox(height: 8),
+            const Text(
+              // ARGON-138 P3-M2: el texto viejo decía que el
+              // pendiente «quedará en negativo», contra el
+              // diseño aprobado (piso 0 + «Recogido sin
+              // aplicar», nunca negativo) y contra la hoja de
+              // arqueo y «Pendiente a recoger». La frase es la
+              // de la hoja: el exceso es anticipada y se
+              // descuenta solo al sincronizar.
+              'Si el monto supera el pendiente visible, el exceso '
+              'queda como recogida anticipada («Recogido sin '
+              'aplicar») y se descuenta solo cuando el entrenador '
+              'sincronice sus pagos. El pendiente nunca queda en '
+              'negativo.',
+              style: AppTexto.metadato,
+            ),
+          ],
           const SizedBox(height: 16),
           // 1.41 (pieza 9c): registrar una recogida es un
           // acto de dinero raro y con consecuencias — se
