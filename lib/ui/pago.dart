@@ -1117,6 +1117,22 @@ class _PagoScreenState extends State<PagoScreen> {
                 ),
               ],
             ),
+            // 20×20 T2 · S05-01: si hay cobros protegidos
+            // contados en el total, el resumen lo DICE
+            // (sin importe: la fila es oculta a propósito):
+            // el desglose por estado solo suma los visibles
+            // y sin esta nota el total no reconcilia con lo
+            // que la pantalla enseña.
+            if (_protegidoEfectivoHoy > 0 ||
+                _protegidoTransferHoy > 0) ...[
+              const SizedBox(height: AppEspacio.sm),
+              Text(
+                'El total incluye cobros que no se detallan en esta lista.',
+                style: AppTexto.metadato
+                    .copyWith(color: cs.onSurfaceVariant),
+                textAlign: TextAlign.center,
+              ),
+            ],
             // 1.50 B3-02: la línea de estado de subida, solo
             // si hay algo que decir (en cero no aparece).
             if (_porSubirHoy > 0 || _conErrorHoy > 0) ...[
