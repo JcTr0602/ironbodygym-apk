@@ -1453,21 +1453,26 @@ class _NominaScreenState extends State<NominaScreen> {
               ],
             ),
           ),
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.end,
-            children: [
-              Text('Pendiente de pagar',
-                  style: AppTexto.secundario),
-              Text(
-                '${fmtMonto(resumen.pendiente)} CUP',
-                style: AppTexto.titulo.copyWith(
-                    fontWeight: FontWeight.bold,
-                    fontFeatures: const [
-                      FontFeature.tabularFigures()
-                    ]),
-              ),
-            ],
-          ),
+          // 20×20 T2 · S08-07: con pendiente cero el bloque
+          // de la cifra no se pinta — la izquierda ya dice
+          // «Sin pendientes de pago.» y el «0 CUP» grande se
+          // contradecía con ese texto.
+          if (resumen.pendiente > 0)
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                Text('Pendiente de pagar',
+                    style: AppTexto.secundario),
+                Text(
+                  '${fmtMonto(resumen.pendiente)} CUP',
+                  style: AppTexto.titulo.copyWith(
+                      fontWeight: FontWeight.bold,
+                      fontFeatures: const [
+                        FontFeature.tabularFigures()
+                      ]),
+                ),
+              ],
+            ),
         ],
       ),
     );
