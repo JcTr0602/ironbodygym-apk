@@ -5,8 +5,10 @@
 ///
 /// Puros: el chip compone dato-primero (el «hace N días»
 /// abre y sobrevive a la ellipsis), el umbral de la barra
-/// es el de la pestaña +30d (roja desde 31) y el umbral
-/// «por vencer» de Listas es 3 días.
+/// es el de la pestaña +30d (roja desde 31) y — desde el
+/// 20×20 (S02-122) — el umbral «por vencer» de Listas es
+/// el de la casa: 7 días (la excepción de 3 quedó sin
+/// efecto por la decisión de Jc del 2026-12-16).
 /// Pantalla (420×800): la cabecera de «Atrasados -30d»
 /// cuenta el conjunto entero (con fecha + sin fecha) y
 /// declara la convención del estimado; sin «(0)» en los
@@ -298,6 +300,23 @@ void main() {
           reason: 'el pausado no desaparece del padrón');
       expect(find.textContaining('EN CONGELACIÓN'), findsOneWidget,
           reason: 'la fila pasa enPausa: dice pausa, no vencido');
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets(
+        '20×20 S02-122: a 5 días, Listas lo pone en «Por '
+        'vencer» con su chip (ventana de la casa: 7)',
+        (tester) async {
+      final hoy = ahoraHabana();
+      await cli(tester, 1, 'Vence En Cinco', hoy.add(const Duration(days: 5)),
+          telefono: '58190005');
+      await abrir(tester, 1);
+      expect(find.text('Vence En Cinco'), findsOneWidget,
+          reason: 'S02-122: con la ventana de 7 días el de '
+              '+5 vive en la pestaña «Por vencer», no en «Al día»');
+      expect(find.textContaining('En 5 días · vence'), findsOneWidget,
+          reason: 'S02-122: el chip de la fila usa la misma '
+              'ventana de la casa, no la excepción de 3');
       expect(tester.takeException(), isNull);
     });
   });

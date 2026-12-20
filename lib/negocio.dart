@@ -486,7 +486,9 @@ Future<List<Map<String, dynamic>>> clientesAlDia(
 }
 
 /// «Al día» de la PESTAÑA de listas (1.25 T03): los al día
-/// que NO vencen hoy ni en los próximos 3 días. Antes la
+/// que NO vencen hoy ni dentro de la ventana «por vencer»
+/// de la casa (7 días; 20×20 S02-122 — antes esta partición
+/// excluía solo 3 días, la excepción de Listas). Antes la
 /// pestaña pintaba el predicado de acceso entero y el
 /// mismo cliente salía a la vez en «Hoy», en «Por vencer»
 /// y en «Al día», con los conteos sumando de más. Cada
@@ -517,7 +519,9 @@ Future<List<Map<String, dynamic>>> clientesAlDiaPestana(
         activosPre: rows, congeladosPre: congelados))
       if (c['id'] != null) (c['id'] as num).toInt(),
     for (final c in await porVencer(
-        dias: 3, activosPre: rows, congeladosPre: congelados))
+        dias: kVentanaPorVencerDias,
+        activosPre: rows,
+        congeladosPre: congelados))
       if (c['id'] != null) (c['id'] as num).toInt(),
   };
   // 1.39 (G1-02, nº73 del consolidado): las cuentas de prueba

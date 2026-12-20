@@ -965,7 +965,11 @@ class _ListasScreenState extends State<ListasScreen>
         .toList()
       ..sort(compararPorNombre);
     final p30 = await atrasados(masDe30: true, activosPre: activos);
-    final pv = await porVencer(dias: 3, activosPre: activos);
+    // 20×20 (S02-122): la pestaña «Por vencer» se puebla
+    // con la ventana de la casa (7 días), no con la
+    // excepción de 3 que Listas arrastraba desde 1.25.
+    final pv =
+        await porVencer(dias: kVentanaPorVencerDias, activosPre: activos);
     // 1.25 T03: la pestaña usa la variante SIN los de hoy
     // ni los por vencer (clientesAlDia a secas es el
     // predicado de acceso y los incluye: duplicaba).
@@ -2335,11 +2339,14 @@ class _ListasScreenState extends State<ListasScreen>
             // 1.36 (136-241): la fila del pausado dice su
             // pausa (chip y anillo), no su vencimiento.
             enPausa: _pausados.contains(id),
-            // 1.36 (136-248): en esta pantalla la ventana
-            // «por vencer» es de 3 días — anillo y chip se
-            // alinean con la pestaña, no con los 7 de otras
-            // superficies.
-            umbralPorVencer: 3,
+            // 20×20 (S02-122, grupo «ventana-por-vencer»,
+            // decisión recogida del formulario de Jc del
+            // 2026-12-16): la ventana «por vencer» es la de
+            // la casa — 7 días en TODA la app, también en
+            // Listas. Queda sin efecto la excepción de 3 días
+            // de 136-248: anillo y chip usan la constante
+            // única, como el resto de superficies.
+            umbralPorVencer: kVentanaPorVencerDias,
             // 1.36 (136-244): en las pestañas de atrasados
             // toda fila reserva el alto de la barra, la
             // lleve o no (alto único por pestaña).

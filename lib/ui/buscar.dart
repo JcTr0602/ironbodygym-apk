@@ -4298,13 +4298,13 @@ double fraccionBarraAtraso(int dias) =>
 /// la fecha va detrás: a 1 línea con ellipsis, lo que se
 /// corta es la cola (la fecha), nunca el dato de trabajo.
 /// 1.36 (136-248): [umbralPorVencer] es la ventana que
-/// pinta el estado porVencer — Listas pasa la de su
-/// pestaña (3 días) para que anillo y chip no contradigan
-/// al rótulo en la pestaña «Al día»; el defecto conserva
-/// los 7 días de las demás superficies.
+/// pinta el estado porVencer.
 /// 1.48 (F2A-02): UNA ventana de «por vencer» para toda la
 /// app: 7 días. Ninguna superficie define la suya (014-10).
-const int kVentanaPorVencerDias = 7;
+/// 20×20 (S02-122): la constante vive en tiempo.dart
+/// (`kVentanaPorVencerDias`) y Listas la usa como todas —
+/// su excepción de 3 días quedó sin efecto por la decisión
+/// recogida del formulario de Jc del 2026-12-16.
 
 /// Teléfono local agrupado 4+4 (A10-16·d): el formato que
 /// enseñan el menú rápido y la hoja de avisos en cadena.

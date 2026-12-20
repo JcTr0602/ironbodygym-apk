@@ -501,6 +501,17 @@ String? avanceMesCadena(String mes) {
 /// llega ahí; pasarla es dato corrupto, no historia.
 const int kMaxMesesCadenaNomina = 600;
 
+/// Ventana «por vencer» de la casa: 7 días para TODA la app
+/// (F2A-02, 1.48: ninguna superficie define la suya).
+/// 20×20 (S02-122, grupo «ventana-por-vencer», decisión
+/// recogida del formulario de Jc del 2026-12-16): también
+/// en Listas — queda sin efecto la excepción de 3 días que
+/// Listas arrastraba desde 136-248 (su pestaña, su partición
+/// «al día» y el chip de la fila usan esta constante).
+/// Vive aquí, junto a la aritmética de fechas, para que la
+/// compartan el negocio (negocio.dart) y la UI sin duplicarla.
+const int kVentanaPorVencerDias = 7;
+
 /// Año bisiesto gregoriano. Regla de cumpleaños 29-feb → 1-mar:
 /// en año no bisiesto no hay 29 de febrero y el cumple se
 /// celebra el 1 de marzo.
