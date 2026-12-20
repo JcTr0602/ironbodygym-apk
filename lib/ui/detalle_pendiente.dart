@@ -701,7 +701,7 @@ class _DetallePendienteScreenState extends State<DetallePendienteScreen> {
                                     style: const TextStyle(
                                         fontWeight:
                                             FontWeight.bold)),
-                                onTap: () {
+                                onTap: () async {
                                   final cid =
                                       (it['cliente_id'] as num?)
                                           ?.toInt();
@@ -709,12 +709,21 @@ class _DetallePendienteScreenState extends State<DetallePendienteScreen> {
                                       cid == 0) {
                                     return;
                                   }
-                                  Navigator.of(context)
+                                  // 20×20 T2 · S01-249: la
+                                  // ficha se ESPERA y al
+                                  // volver se recarga el
+                                  // detalle: un cobro o un
+                                  // período tocado en la
+                                  // ficha no deja aquí los
+                                  // montos anteriores.
+                                  await Navigator.of(context)
                                       .push(RutaIron(
                                           builder: (_) =>
                                               FichaScreen(
                                                   clienteId:
                                                       cid)));
+                                  if (!mounted) return;
+                                  await _cargar();
                                 },
                               ),
                             ),
