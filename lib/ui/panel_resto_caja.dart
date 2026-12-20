@@ -701,7 +701,9 @@ class _AdelantosListaScreenState extends State<AdelantosListaScreen> {
                     contentPadding: EdgeInsets.zero,
                     title: Text(
                         '${f['entrenador_nombre'] ?? f['entrenador'] ?? '—'} · '
-                        '${fmtMonto((f['monto'] as num?)?.toDouble() ?? 0)} CUP',
+                        // 20×20 T2 · S06-84: sin monto no
+                        // se pinta «0 CUP»: se pinta «—».
+                        '${(f['monto'] as num?) == null ? '—' : '${fmtMonto((f['monto'] as num).toDouble())} CUP'}',
                         style: AppTexto.cuerpo),
                     subtitle: Text(
                         '${fmtFecha('${f['fecha'] ?? ''}')} · mes nómina: '
