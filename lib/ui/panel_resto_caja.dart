@@ -1082,6 +1082,10 @@ class _PreciosMetodoScreenState extends State<PreciosMetodoScreen> {
   bool _ventaPlusTransferencia = true;
   bool _ventaPlusCripto = false;
   String? _guardandoVentaPlus;
+  // 20×20 T2 · S06-94: la introducción de reglas de la
+  // pantalla va plegada tras «Cómo funciona» (la ayuda
+  // no es protagonista: los campos mandan).
+  bool _verIntroPrecios = false;
 
   @override
   void dispose() {
@@ -1379,17 +1383,43 @@ class _PreciosMetodoScreenState extends State<PreciosMetodoScreen> {
           : ListView(
               padding: const EdgeInsets.all(AppEspacio.lg),
               children: [
-                const Text(
-                  // (1.36 H-B4 136-858) consecuencia, no jerga.
-                  'Estos precios se aplican a todos los cobros, en '
-                  'todos los teléfonos. Cada precio se guarda al '
-                  'salir de su campo (mira el ✓). Las tarifas '
-                  'especiales de un cliente no se editan aquí: '
-                  'tienen su pantalla en Tarifas. Lo que cambies '
-                  'rige para los cobros nuevos; los ya hechos '
-                  'conservan su monto.',
-                  style: AppTexto.secundario,
+                // S06-94: la introducción (seis líneas
+                // permanentes de reglas) va plegada tras
+                // «Cómo funciona», a un toque — el patrón
+                // de la casa para la ayuda.
+                InkWell(
+                  onTap: () => setState(
+                      () => _verIntroPrecios = !_verIntroPrecios),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text('Cómo funciona',
+                          style: AppTexto.secundario.copyWith(
+                              color: AppColores.naranja,
+                              fontWeight: FontWeight.w600)),
+                      Icon(
+                          _verIntroPrecios
+                              ? Icons.expand_less_rounded
+                              : Icons.expand_more_rounded,
+                          size: 18,
+                          color: AppColores.naranja),
+                    ],
+                  ),
                 ),
+                if (_verIntroPrecios) ...[
+                  const SizedBox(height: 4),
+                  const Text(
+                    // (1.36 H-B4 136-858) consecuencia, no jerga.
+                    'Estos precios se aplican a todos los cobros, en '
+                    'todos los teléfonos. Cada precio se guarda al '
+                    'salir de su campo (mira el ✓). Las tarifas '
+                    'especiales de un cliente no se editan aquí: '
+                    'tienen su pantalla en Tarifas. Lo que cambies '
+                    'rige para los cobros nuevos; los ya hechos '
+                    'conservan su monto.',
+                    style: AppTexto.secundario,
+                  ),
+                ],
                 const SizedBox(height: 12),
                 for (final k in kClavesPreciosC6)
                   Padding(
