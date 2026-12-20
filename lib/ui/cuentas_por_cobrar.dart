@@ -602,12 +602,14 @@ class _CuentasPorCobrarScreenState
     final dias = DateTime.utc(hoy.year, hoy.month, hoy.day)
         .difference(DateTime.utc(f.year, f.month, f.day))
         .inDays;
-    if (dias <= 0) return const SizedBox.shrink();
+    // 20×20 T2 · S06-109: el chip solo nace cuando la
+    // antigüedad URGE (15 días, su propio semáforo):
+    // desde el día 1 ocupaba una línea permanente por
+    // fila repitiendo lo que la fecha ya dice.
+    if (dias < 15) return const SizedBox.shrink();
     final color = dias >= 30
         ? AppColores.error
-        : dias >= 15
-            ? AppColores.alertaOscuro
-            : AppColores.textoSecundario(context);
+        : AppColores.alertaOscuro;
     return Padding(
       padding: const EdgeInsets.only(top: 3),
       child: Container(
