@@ -324,41 +324,36 @@ class _ReporteMargenesScreenState
                   ),
                   ),
                 ),
-                // P-GES-58: la tasa aplicada se muestra.
-                if (_tasaAplicada != null &&
-                    _datos.any((r) => r['moneda'] == 'CUP'))
+                // 20×20 T2 · S07-44: tasa y exclusiones en
+                // UNA sola línea bajo el KPI (antes hasta
+                // tres textos permanentes apilados). La
+                // información es la misma: la tasa
+                // (P-GES-58) y TODOS los excluidos del
+                // total con su causa (F2E-36).
+                if ((_tasaAplicada != null &&
+                        _datos.any((r) => r['moneda'] == 'CUP')) ||
+                    _datos.any((r) =>
+                        r['causa_sin_margen'] == 'sin_costo' ||
+                        r['causa_sin_margen'] == 'sin_precio' ||
+                        r['sin_tasa'] == true))
                   Padding(
                     padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
                     child: Text(
-                      'Tasa aplicada: ${fmtMonto(_tasaAplicada!)} CUP por 1 USD.',
-                      style: AppTexto.metadato.copyWith(
-                          color: AppColores.textoSecundario(context)),
-                    ),
-                  ),
-                // F2E-36: la nota de exclusión cubre a TODOS
-                // los excluidos del total, también los que
-                // no tienen costo válido (cuentan en
-                // «Productos» pero no en el margen).
-                if (_datos.any((r) =>
-                    r['causa_sin_margen'] == 'sin_costo' ||
-                    r['causa_sin_margen'] == 'sin_precio'))
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-                    child: Text(
-                      '${_datos.where((r) => r['causa_sin_margen'] == 'sin_costo' || r['causa_sin_margen'] == 'sin_precio').length} '
-                          '${_datos.where((r) => r['causa_sin_margen'] == 'sin_costo' || r['causa_sin_margen'] == 'sin_precio').length == 1 ? 'producto sin costo o precio válido' : 'productos sin costo o precio válido'}: '
-                          'fuera del total.',
-                      style: AppTexto.metadato.copyWith(
-                          color: AppColores.textoSecundario(context)),
-                    ),
-                  ),
-                if (_datos.any((r) => r['sin_tasa'] == true))
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-                    child: Text(
-                      '${_datos.where((r) => r['sin_tasa'] == true).length} '
-                          '${_datos.where((r) => r['sin_tasa'] == true).length == 1 ? 'producto' : 'productos'} '
-                          'en CUP sin tasa USD: fuera del total.',
+                      [
+                        if (_tasaAplicada != null &&
+                            _datos.any((r) => r['moneda'] == 'CUP'))
+                          'Tasa aplicada: ${fmtMonto(_tasaAplicada!)} CUP por 1 USD',
+                        if (_datos.any((r) =>
+                            r['causa_sin_margen'] == 'sin_costo' ||
+                            r['causa_sin_margen'] == 'sin_precio'))
+                          '${_datos.where((r) => r['causa_sin_margen'] == 'sin_costo' || r['causa_sin_margen'] == 'sin_precio').length} '
+                              '${_datos.where((r) => r['causa_sin_margen'] == 'sin_costo' || r['causa_sin_margen'] == 'sin_precio').length == 1 ? 'producto sin costo o precio válido' : 'productos sin costo o precio válido'}: '
+                              'fuera del total',
+                        if (_datos.any((r) => r['sin_tasa'] == true))
+                          '${_datos.where((r) => r['sin_tasa'] == true).length} '
+                              '${_datos.where((r) => r['sin_tasa'] == true).length == 1 ? 'producto' : 'productos'} '
+                              'en CUP sin tasa USD: fuera del total',
+                      ].join(' · '),
                       style: AppTexto.metadato.copyWith(
                           color: AppColores.textoSecundario(context)),
                     ),
