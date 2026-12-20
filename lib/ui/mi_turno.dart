@@ -1799,21 +1799,26 @@ class _MiTurnoScreenState extends State<MiTurnoScreen> {
                         ),
                     ],
                     const SizedBox(height: 12),
-                    Tarjeta(
-                      padding: EdgeInsets.zero,
-                      child: ListTile(
-                        leading: const Icon(Icons.inventory_2_rounded,
-                            size: 28, color: AppColores.info),
-                        title: const Text(
-                            'Última entrega confirmada'),
-                        subtitle: Text(_ultimaEntrega ==
-                                null
-                            ? 'Aún no hay entregas confirmadas'
-                            : '${fmtFecha(_ultimaEntrega!['fecha'] as String?)}'
-                                ' — ${fmtMonto(_ultimaEntrega!['monto'])} CUP'),
+                    // 20×20 T2 · S10 m028-01: sin entregas
+                    // confirmadas la tarjeta no se monta
+                    // (era una tarjeta permanente en cero
+                    // con el subtítulo «Aún no hay…»).
+                    if (_ultimaEntrega != null) ...[
+                      Tarjeta(
+                        padding: EdgeInsets.zero,
+                        child: ListTile(
+                          leading: const Icon(
+                              Icons.inventory_2_rounded,
+                              size: 28, color: AppColores.info),
+                          title: const Text(
+                              'Última entrega confirmada'),
+                          subtitle: Text(
+                              '${fmtFecha(_ultimaEntrega!['fecha'] as String?)}'
+                              ' — ${fmtMonto(_ultimaEntrega!['monto'])} CUP'),
+                        ),
                       ),
-                    ),
-                    const SizedBox(height: 12),
+                      const SizedBox(height: 12),
+                    ],
                     // v1.0.16: mi tendencia (idea 4)
                     Tarjeta(
                       child: Column(
