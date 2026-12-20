@@ -644,13 +644,23 @@ class _ServiciosScreenState extends State<ServiciosScreen> {
         };
       }
     }
-    final cuadre = tid == null
-        ? const <String, dynamic>{}
-        : await cuadreServiciosDia(tid, hoy);
-    // 9/25: el dueño ve también el cuadre del gym entero.
-    final cuadreGym = auth.isOwner
-        ? await cuadreServiciosDiaGym(hoy)
-        : const <String, dynamic>{};
+    // 20×20 T2 · m056a-01: cuadre propio y cuadre del
+    // gym se esperan EN PARALELO (Future.wait), no en
+    // serie: son lecturas independientes y la carga no
+    // apaga _cargando hasta tener ambas.
+    final cuadres = await Future.wait([
+      tid == null
+          ? Future<Map<String, dynamic>>.value(
+              const <String, dynamic>{})
+          : cuadreServiciosDia(tid, hoy),
+      // 9/25: el dueño ve también el cuadre del gym entero.
+      auth.isOwner
+          ? cuadreServiciosDiaGym(hoy)
+          : Future<Map<String, dynamic>>.value(
+              const <String, dynamic>{}),
+    ]);
+    final cuadre = cuadres[0];
+    final cuadreGym = cuadres[1];
     // 1.50 A8b-16: si una carga más nueva ya arrancó, esta
     // foto vieja se descarta entera.
     if (!mounted || gen != _genCarga) return;
