@@ -1791,9 +1791,14 @@ class FilaTimelineFicha extends StatelessWidget {
   var usado = hoyDia.difference(ini).inDays;
   if (usado < 0) usado = 0;
   if (usado > total) usado = total;
+  // 20×20 T2 · S03-116: diasRest lleva la misma cota
+  // superior que usado — con hoy ANTERIOR al inicio (un
+  // período que aún no empieza) superaba totalDias y la
+  // línea decía «Quedan más días que el período».
+  final rest = fin.difference(hoyDia).inDays;
   return (
     frac: total == 0 ? 1.0 : usado / total,
-    diasRest: fin.difference(hoyDia).inDays,
+    diasRest: rest > total ? total : rest,
     totalDias: total,
   );
 }
