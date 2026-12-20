@@ -668,32 +668,50 @@ class _AdelantosListaScreenState extends State<AdelantosListaScreen> {
                   );
                 }
                 if (i == d + 3) return const SizedBox(height: 8);
-                if (visibles.isEmpty) {
-                  // 1.25 T107: vacío con el estándar
-                  // EstadoVacio (icono + explicación).
-                  return const EstadoVacio(
-                    icono: Icons.forward_rounded,
-                    titulo: 'Sin adelantos en este filtro',
-                    subtitulo:
-                        'Cuando un entrenador reciba un adelanto '
-                        'de su nómina, saldrá aquí.',
-                  );
-                }
                 if (i == visibles.length + 4 + d) {
+                  // 20×20 T2 · S06-85 + S06-86: el CTA va
+                  // ANTES de la rama de vacío (si no, en
+                  // vacío era inalcanzable: el EstadoVacio
+                  // se comía también el último índice) y
+                  // el push a Nómina se ESPERA: al volver
+                  // se recarga la lista, para que un
+                  // adelanto recién registrado no deje la
+                  // foto vieja que induzca a registrarlo
+                  // otra vez.
                   return Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      const SizedBox(height: 16),
+                      if (visibles.isEmpty) ...[
+                        // 1.25 T107: vacío con el estándar
+                        // EstadoVacio (icono + explicación).
+                        const EstadoVacio(
+                          icono: Icons.forward_rounded,
+                          titulo: 'Sin adelantos en este filtro',
+                          subtitulo:
+                              'Cuando un entrenador reciba un adelanto '
+                              'de su nómina, saldrá aquí.',
+                        ),
+                        const SizedBox(height: 16),
+                      ] else
+                        const SizedBox(height: 16),
                       TextButton(
-                        onPressed: () => Navigator.push(
-                            context,
-                            RutaIron(
-                                builder: (_) => const NominaScreen())),
+                        onPressed: () async {
+                          await Navigator.push(
+                              context,
+                              RutaIron(
+                                  builder: (_) =>
+                                      const NominaScreen()));
+                          if (!mounted) return;
+                          await _cargar();
+                        },
                         child: const Text(
                             'Registrar un adelanto nuevo (pantalla de Nómina)'),
                       ),
                     ],
                   );
+                }
+                if (visibles.isEmpty) {
+                  return const SizedBox.shrink();
                 }
                 final f = visibles[i - 4 - d];
                 return Tarjeta(
