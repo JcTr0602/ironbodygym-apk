@@ -344,16 +344,29 @@ class ActividadClienteService {
       }
       final filasCrudas = dec['filas'];
       if (filasCrudas is! List) return null;
+      // 20×20 T2 · M12 F-04: la caché se lee con la
+      // MISMA exigencia que la vía viva (desdeRpcSegura):
+      // una fila no-Map o con fecha ilegible ya no se
+      // descarta en silencio ni se le fabrica 1970 — la
+      // foto es corrupta y vale como AUSENTE (la política
+      // que este método ya declara arriba), nunca como
+      // una foto parcial presentada por válida. Y el
+      // «descargadoEn» ilegible tampoco cae a 1970.
+      final filas = <ActividadCliente>[];
+      for (final f in filasCrudas) {
+        if (f is! Map) return null;
+        final m = Map<String, dynamic>.from(f);
+        if (parseFecha('${m['creado_en'] ?? ''}') == null) {
+          return null;
+        }
+        filas.add(ActividadCliente.desdeCache(m));
+      }
+      final descargadoEn = parseFecha('${dec['descargado_en'] ?? ''}');
+      if (descargadoEn == null) return null;
       return CacheActividadCliente(
         clienteId: clienteId,
-        filas: [
-          for (final f in filasCrudas)
-            if (f is Map)
-              ActividadCliente.desdeCache(
-                  Map<String, dynamic>.from(f)),
-        ],
-        descargadoEn: parseFecha('${dec['descargado_en'] ?? ''}') ??
-            DateTime.utc(1970),
+        filas: filas,
+        descargadoEn: descargadoEn,
       );
     } catch (_) {
       return null;
