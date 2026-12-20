@@ -1739,12 +1739,24 @@ class FilaTimelineFicha extends StatelessWidget {
                       pagoFila != null &&
                       '${pagoFila['metodo'] ?? ''}' ==
                           'transferencia') ...[
-                    const SizedBox(height: AppEspacio.xs),
-                    ChipEstado.semantico(
-                      texto: etiquetaConciliacion(estadoConcil),
-                      significado:
-                          significadoConciliacion(estadoConcil),
-                    ),
+                    // 20×20 T2 · S03-114: el estado
+                    // RUTINARIO «Comprobada» no ocupa su
+                    // línea permanente en cada
+                    // transferencia: el chip solo nace con
+                    // algo que mirar (por comprobar, con
+                    // problema, rechazada, histórico o
+                    // desconocido). La nota de problema/
+                    // rechazada va por su propia guarda.
+                    if (estadoConciliacionNormalizado(
+                            estadoConcil) !=
+                        'comprobada') ...[
+                      const SizedBox(height: AppEspacio.xs),
+                      ChipEstado.semantico(
+                        texto: etiquetaConciliacion(estadoConcil),
+                        significado:
+                            significadoConciliacion(estadoConcil),
+                      ),
+                    ],
                     if ((estadoConcil == 'problema' ||
                             estadoConcil == 'rechazada') &&
                         notaConcil.isNotEmpty)
