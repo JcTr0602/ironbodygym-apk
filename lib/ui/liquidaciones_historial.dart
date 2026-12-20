@@ -231,7 +231,7 @@ class _LiquidacionesHistorialScreenState
             const SizedBox(height: 4),
             Text(
               'Esperado: ${esperado == null ? 'sin dato' : '${fmtMonto(esperado)} $moneda'}'
-              '${falta != null ? ' · Falta: ${fmtMonto(falta)} $moneda' : ''}'
+              '${falta != null && falta > 0 ? ' · Falta: ${fmtMonto(falta)} $moneda' : ''}'
               '${arrastre > 0 ? ' · Arrastre: ${fmtMonto(arrastre)} $moneda' : ''}',
               // UI136-06: cifras tabulares (tnum).
               style: AppTexto.conTabulares(AppTexto.metadato
