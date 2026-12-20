@@ -932,13 +932,18 @@ class _MiTurnoScreenState extends State<MiTurnoScreen> {
             Text('Cobrado hoy: ${fmtMonto(_cobrado)} CUP',
                 // 1.36 (136-296/314): importe tabular.
                 style: AppTexto.conTabulares(AppTexto.cuerpo)),
-            Text('   Efectivo: ${fmtMonto(_efectivoHoy)} CUP',
-                // 1.36 (136-296/314): importe tabular.
-                style: AppTexto.conTabulares(AppTexto.cuerpo)),
-            Text('   Transferencia: ${fmtMonto(_transferHoy)} CUP',
-                // 1.36 (136-296/314): importe tabular.
-                style: AppTexto.conTabulares(AppTexto.cuerpo)),
-            Text('   Operaciones: $nOps'),
+            // 20×20 T2 · S10 m023-01: las líneas del
+            // resumen en cero no se pintan (el «Cobrado
+            // hoy» total se queda siempre).
+            if (_efectivoHoy > 0)
+              Text('   Efectivo: ${fmtMonto(_efectivoHoy)} CUP',
+                  // 1.36 (136-296/314): importe tabular.
+                  style: AppTexto.conTabulares(AppTexto.cuerpo)),
+            if (_transferHoy > 0)
+              Text('   Transferencia: ${fmtMonto(_transferHoy)} CUP',
+                  // 1.36 (136-296/314): importe tabular.
+                  style: AppTexto.conTabulares(AppTexto.cuerpo)),
+            if (nOps > 0) Text('   Operaciones: $nOps'),
             // 1.28 (M3-B7): los servicios del turno, con su
             // efectivo ya dentro del pendiente de abajo.
             if (cuadreServ != null &&
