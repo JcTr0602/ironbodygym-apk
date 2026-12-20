@@ -2271,10 +2271,17 @@ class _ActividadScreenState extends State<ActividadScreen>
           'transferencia': 'transferencia',
           'tarjeta': 'tarjeta',
         };
-        final perRaw = '${payload['periodo'] ?? 'mensual'}';
-        final metRaw = '${payload['metodo'] ?? 'efectivo'}';
-        final per = periodos[perRaw] ?? perRaw.replaceAll('_', ' ');
-        final met = metodos[metRaw] ?? metRaw.replaceAll('_', ' ');
+        // 20×20 T2 · S01-160: período/método ausentes no
+        // se inventan («mensual»/«efectivo»): el título
+        // dice «sin período» / «sin método».
+        final perRaw = '${payload['periodo'] ?? ''}';
+        final metRaw = '${payload['metodo'] ?? ''}';
+        final per = perRaw.isEmpty
+            ? 'sin período'
+            : periodos[perRaw] ?? perRaw.replaceAll('_', ' ');
+        final met = metRaw.isEmpty
+            ? 'sin método'
+            : metodos[metRaw] ?? metRaw.replaceAll('_', ' ');
         return 'Pago mensual ($per, $met)${montoTxt.isNotEmpty ? ' — $montoTxt' : ''}';
       case 'pago_diario':
       case 'diario':
