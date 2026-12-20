@@ -900,7 +900,9 @@ class _MiNominaScreenState extends State<MiNominaScreen> {
                   'podrás confirmar la recepción.',
                   style: AppTexto.cuerpo)
             else ...[
-              if (base != null)
+              // 20×20 T2 · S08-45: la Base en cero no se
+              // pinta, como las líneas hermanas (>0).
+              if (base != null && base != 0)
                 Text('Base: ${fmtMonto(base)} CUP',
                     style: AppTexto.conTabulares(AppTexto.cuerpo)),
               if (bonos != null && bonos > 0)
@@ -1249,7 +1251,13 @@ class _MiNominaScreenState extends State<MiNominaScreen> {
                   // 1.36 H-B3 (136-803): la vista previa
                   // lleva el sufijo CUP en sus importes,
                   // como el resto de la pantalla.
-                  _linea('Base', '${fmtMonto(_base)} CUP'),
+                  // 20×20 T2 · S08-49: la Base en cero no
+                  // se pinta, como las líneas hermanas de
+                  // abajo (DES-NE-01); el plegable «Cómo se
+                  // calcula tu base» se queda: también
+                  // explica un base 0.
+                  if (_base != 0)
+                    _linea('Base', '${fmtMonto(_base)} CUP'),
                   // 1.41 (G41, A4): «Cómo se calcula tu
                   // base» va PLEGADA tras la fila de la base,
                   // dentro de esta misma tarjeta (su tarjeta
