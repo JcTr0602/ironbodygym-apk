@@ -1525,12 +1525,20 @@ class _MiTurnoScreenState extends State<MiTurnoScreen> {
                             style: AppTexto.displayPequeno.copyWith(
                                 color:
                                     AppColores.naranja)),
-                        const SizedBox(height: 4),
-                        Text(
-                          'Efectivo: ${fmtMonto(_efectivoHoy)} · '
-                          'Transferencia: ${fmtMonto(_transferHoy)}',
-                          style: AppTexto.secundario,
-                        ),
+                        // 20×20 T2 · S10 m026-02: el
+                        // desglose solo pinta las partes
+                        // con importe; con ambas en cero la
+                        // línea no nace (el total de arriba
+                        // ya dice 0).
+                        if (_efectivoHoy > 0 || _transferHoy > 0) ...[
+                          const SizedBox(height: 4),
+                          Text(
+                            '${_efectivoHoy > 0 ? 'Efectivo: ${fmtMonto(_efectivoHoy)}' : ''}'
+                            '${_efectivoHoy > 0 && _transferHoy > 0 ? ' · ' : ''}'
+                            '${_transferHoy > 0 ? 'Transferencia: ${fmtMonto(_transferHoy)}' : ''}',
+                            style: AppTexto.secundario,
+                          ),
+                        ],
                         // Yunque B (YB-TRA-08): suma incompleta
                         // visible junto a la cifra que afecta.
                         // 1.36 H-B3 (136-774): icono del
