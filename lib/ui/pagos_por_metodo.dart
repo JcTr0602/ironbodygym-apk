@@ -298,27 +298,33 @@ class _PagosPorMetodoState
                       operaciones: _nSinMetodoValido,
                     ),
                   ],
-                  const SizedBox(height: 24),
-                  // 1.48 (F2A-17): el mismo total de dinero
-                  // tiene el mismo rango (metrica) en el
-                  // registro, el reporte diario y aquí —
-                  // antes aquí salía en tituloPagina (031).
-                  Tarjeta(
-                    child: Row(
-                      mainAxisAlignment:
-                          MainAxisAlignment.spaceBetween,
-                      children: [
-                        const Text(
-                          'Total',
-                          style: AppTexto.titulo,
-                        ),
-                        Text(
-                          '${fmtMonto(total)} CUP',
-                          style: AppTexto.metrica.copyWith(color: AppColores.naranja, fontWeight: FontWeight.w700),
-                        ),
-                      ],
+                  // 20×20 T2 · S05-115: con el total CUP en
+                  // cero (y USD con importe abajo), el hueco
+                  // y la tarjeta «Total 0 CUP» no se pintan:
+                  // la cifra que manda es la del USD.
+                  if (total > 0) ...[
+                    const SizedBox(height: 24),
+                    // 1.48 (F2A-17): el mismo total de dinero
+                    // tiene el mismo rango (metrica) en el
+                    // registro, el reporte diario y aquí —
+                    // antes aquí salía en tituloPagina (031).
+                    Tarjeta(
+                      child: Row(
+                        mainAxisAlignment:
+                            MainAxisAlignment.spaceBetween,
+                        children: [
+                          const Text(
+                            'Total',
+                            style: AppTexto.titulo,
+                          ),
+                          Text(
+                            '${fmtMonto(total)} CUP',
+                            style: AppTexto.metrica.copyWith(color: AppColores.naranja, fontWeight: FontWeight.w700),
+                          ),
+                        ],
+                      ),
                     ),
-                  ),
+                  ],
                   if (_efectivoUsd + _transferenciaUsd > 0) ...[
                     const SizedBox(height: 24),
                     Text(
