@@ -1890,9 +1890,13 @@ class _DashboardScreenState extends State<DashboardScreen> {
       cuerpo: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          _filaDetalle('Efectivo', efectivo),
-          _filaDetalle('Transferencia', transferencia),
-          _filaDetalle('Pago diario', diario),
+          // 20×20 T2 · S01-92: mismo criterio que S01-65 en
+          // el detalle del día — ninguna fila de origen en
+          // cero se pinta; el Total se queda siempre.
+          if (efectivo > 0) _filaDetalle('Efectivo', efectivo),
+          if (transferencia > 0)
+            _filaDetalle('Transferencia', transferencia),
+          if (diario > 0) _filaDetalle('Pago diario', diario),
           if (suplementos > 0)
             _filaDetalle('Suplementos', suplementos),
           if (servicios > 0) _filaDetalle('Servicios', servicios),
