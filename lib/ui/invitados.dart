@@ -2031,18 +2031,31 @@ class _InvitadosScreenState extends State<InvitadosScreen> {
                 // su ancho intrínseco siempre).
                 Flexible(
                   child: TextButton(
-                    onPressed: () => setState(() {
-                      // 136-700: el tope de 50 cuenta la
-                      // selección PREVIA (antes: 30 previos +
-                      // 50 cargados = 80).
-                      final hueco = 50 - _seleccion.length;
-                      if (hueco > 0) {
-                        _seleccion.addAll([
-                          for (final i in _listaVisible.take(hueco))
-                            i.id,
-                        ]);
-                      }
-                    }),
+                    // 20×20 T2 · S04-66: «Elegir visibles»
+                    // filtra primero los NO elegidos: el
+                    // take(hueco) contaba ya elegidos y el
+                    // botón parecía activo sin añadir nada
+                    // (o añadía menos del hueco real). Y
+                    // sin nada nuevo que elegir, el botón
+                    // se apaga.
+                    onPressed: _listaVisible.any(
+                            (i) => !_seleccion.contains(i.id))
+                        ? () => setState(() {
+                              // 136-700: el tope de 50 cuenta la
+                              // selección PREVIA (antes: 30 previos +
+                              // 50 cargados = 80).
+                              final hueco = 50 - _seleccion.length;
+                              if (hueco > 0) {
+                                _seleccion.addAll([
+                                  for (final i in _listaVisible
+                                      .where((i) =>
+                                          !_seleccion.contains(i.id))
+                                      .take(hueco))
+                                    i.id,
+                                ]);
+                              }
+                            })
+                        : null,
                     child: const Text(
                       // 1.44 (V3 §5.2): «Elegir visibles» —
                       // elige los que se VEN (con el filtro y
