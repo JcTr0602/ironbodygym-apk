@@ -3399,9 +3399,33 @@ class _ActividadScreenState extends State<ActividadScreen>
         guardados: _guardados,
         alAplicarGuardado: _aplicarGuardado,
         alBorrarGuardado: (g) async {
-          setState(
-              () => _guardados.removeWhere((x) => x['nombre'] == g['nombre']));
-          await _persistirGuardados();
+          // 20×20 T3 · S01-166: la baja sale de la UI al
+          // instante, pero si persistir FALLA el guardado
+          // se RESTAURA y se avisa — antes desaparecía de
+          // pantalla sin estar borrado (sin rollback).
+          final idx = _guardados
+              .indexWhere((x) => x['nombre'] == g['nombre']);
+          final quitado = idx >= 0 ? _guardados[idx] : null;
+          setState(() =>
+              _guardados.removeWhere((x) => x['nombre'] == g['nombre']));
+          try {
+            await _persistirGuardados();
+          } catch (e) {
+            AppLog.error('ui', 'actividad_borrar_guardado_fallo',
+                d: '$e');
+            if (!mounted) return;
+            setState(() {
+              if (quitado != null &&
+                  !_guardados
+                      .any((x) => x['nombre'] == g['nombre'])) {
+                _guardados.insert(
+                    idx.clamp(0, _guardados.length), quitado);
+              }
+            });
+            mostrarSnack(context,
+                'No se pudo borrar el filtro guardado: se restauró.',
+                significado: SignificadoChip.error);
+          }
         },
         alGuardarActuales: _guardarFiltroActual,
         tasaDisponible: _tasaUsd > 1.0,
