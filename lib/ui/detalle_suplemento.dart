@@ -1710,51 +1710,67 @@ Future<bool> _ajustarStock(BuildContext context,
   // (_DialogoAjustarStock); antes se disponían nada más
   // resolver el showDialog, con la animación de salida aún
   // reconstruyendo los campos (defecto D-B1-08).
-  final r = await showDialog<
-      ({String stockTexto, String nota, String motivo})>(
-    context: context,
-    builder: (_) => _DialogoAjustarStock(stockActual: stockActual),
-  );
-  if (r == null) return false;
-  final nuevo = int.tryParse(r.stockTexto.trim());
-  final notaTexto = r.nota;
-  final motivo = r.motivo;
-  if (nuevo == null || nuevo < 0) {
-    if (context.mounted) {
-      mostrarSnack(context, 'Escribe un stock válido (0 o más).',
-          significado: SignificadoChip.alerta);
-    }
-    return false;
-  }
-  if (nuevo == stockActual) {
-    if (context.mounted) {
-      mostrarSnack(context, 'El stock no cambió.');
-    }
-    return false;
-  }
-  try {
-    await ajustarStockSuplemento(
-      suplementoId: (suplemento['id'] as num?)!.toInt(),
-      nuevoStock: nuevo,
-      motivo: motivo,
-      nota: notaTexto,
-      // DIN2-4-13 (b): el conteo confirmado es el esperado; si
-      // el stock se movió entretanto, el servicio rebota.
-      stockEsperado: stockActual,
+  // 20×20 T3 · m028b-02: si el SERVICIO rebota (p. ej. el
+  // stock se movió entretanto, DIN2-4-13), el diálogo
+  // REABRE con lo tecleado — antes el await corría tras
+  // cerrar y el fallo perdía stock, nota y motivo.
+  var stockIni = '$stockActual';
+  var notaIni = '';
+  var motivoIni = 'error_conteo';
+  while (true) {
+    final r = await showDialog<
+        ({String stockTexto, String nota, String motivo})>(
+      context: context,
+      builder: (_) => _DialogoAjustarStock(
+        stockActual: stockActual,
+        stockTextoIni: stockIni,
+        notaIni: notaIni,
+        motivoIni: motivoIni,
+      ),
     );
-    if (context.mounted) {
-      mostrarSnack(
-          context, 'Stock ajustado: $stockActual → $nuevo',
-          significado: SignificadoChip.exito);
+    if (r == null) return false;
+    final nuevo = int.tryParse(r.stockTexto.trim());
+    final notaTexto = r.nota;
+    final motivo = r.motivo;
+    if (nuevo == null || nuevo < 0) {
+      if (context.mounted) {
+        mostrarSnack(context, 'Escribe un stock válido (0 o más).',
+            significado: SignificadoChip.alerta);
+      }
+      return false;
     }
-    return true;
-  } catch (e) {
-    if (context.mounted) {
+    if (nuevo == stockActual) {
+      if (context.mounted) {
+        mostrarSnack(context, 'El stock no cambió.');
+      }
+      return false;
+    }
+    try {
+      await ajustarStockSuplemento(
+        suplementoId: (suplemento['id'] as num?)!.toInt(),
+        nuevoStock: nuevo,
+        motivo: motivo,
+        nota: notaTexto,
+        // DIN2-4-13 (b): el conteo confirmado es el esperado; si
+        // el stock se movió entretanto, el servicio rebota.
+        stockEsperado: stockActual,
+      );
+      if (context.mounted) {
+        mostrarSnack(
+            context, 'Stock ajustado: $stockActual → $nuevo',
+            significado: SignificadoChip.exito);
+      }
+      return true;
+    } catch (e) {
+      if (!context.mounted) return false;
       AppLog.error('detalle_suplemento', 'ajustar_fallo', d: '$e');
       mostrarSnack(context, 'No se pudo ajustar: ${mensajeErrorAmable(e)}',
           significado: SignificadoChip.error);
+      // Reabrir con lo tecleado para corregir y reintentar.
+      stockIni = r.stockTexto;
+      notaIni = r.nota;
+      motivoIni = r.motivo;
     }
-    return false;
   }
 }
 
@@ -1765,9 +1781,19 @@ Future<bool> _ajustarStock(BuildContext context,
 /// parseo, las validaciones y el ajuste siguen en
 /// _ajustarStock, como siempre.
 class _DialogoAjustarStock extends StatefulWidget {
-  const _DialogoAjustarStock({required this.stockActual});
+  const _DialogoAjustarStock({
+    required this.stockActual,
+    this.stockTextoIni,
+    this.notaIni = '',
+    this.motivoIni = 'error_conteo',
+  });
 
   final int stockActual;
+  // 20×20 T3 · m028b-02: valores tecleados a conservar
+  // cuando el diálogo reabre tras un rebote del servicio.
+  final String? stockTextoIni;
+  final String notaIni;
+  final String motivoIni;
 
   @override
   State<_DialogoAjustarStock> createState() =>
@@ -1776,15 +1802,18 @@ class _DialogoAjustarStock extends StatefulWidget {
 
 class _DialogoAjustarStockState extends State<_DialogoAjustarStock> {
   late final TextEditingController _ctrl;
-  final _notaCtrl = TextEditingController();
+  late final TextEditingController _notaCtrl;
   // F2B-05: el motivo NO nace en «merma»: un ajuste por conteo
   // no debe quedar registrado como merma por defecto.
-  String _motivo = 'error_conteo';
+  late String _motivo;
 
   @override
   void initState() {
     super.initState();
-    _ctrl = TextEditingController(text: '${widget.stockActual}');
+    _ctrl = TextEditingController(
+        text: widget.stockTextoIni ?? '${widget.stockActual}');
+    _notaCtrl = TextEditingController(text: widget.notaIni);
+    _motivo = widget.motivoIni;
     // 1.36 H-B3 (136-753): la validación es EN LÍNEA — el
     // diálogo repinta con cada tecla y el error vive bajo el
     // campo (antes validaba el llamador tras cerrar, con un
