@@ -896,6 +896,109 @@ String segmentoPagadoHastaActividad(String iso, int anioEnCurso) {
   return f.year != anioEnCurso ? '$base ${f.year}' : base;
 }
 
+/// ACT-153 P-01: el método de un ítem para la fila y los
+/// desgloses: el estampado de la fusión si la op lo afirmó
+/// en su payload (`_metodo_op`); si no, el parseado del
+/// detalle. '' cuando el dato no nombra ninguno — en un
+/// cobro, quien pinta decide el defecto VISIBLE: Efectivo.
+/// Pura (la comparte el desglose por método de P-07).
+String metodoItemActividad(Map<String, dynamic> a) {
+  final estampado = '${a['_metodo_op'] ?? ''}';
+  if (estampado.isNotEmpty) return estampado;
+  return metodoDeActividad('${a['detalle'] ?? ''}');
+}
+
+/// ACT-153 P-07: el desglose por método de un conjunto de
+/// ítems — UNA sola función alimenta la cabecera de grupo
+/// y el Resumen (P-08). Buckets Efectivo / Transferencia /
+/// Fiado, cada uno en CUP y USD sin convertir. Reglas:
+/// - la op con problema no suma (P-09) y la anulada
+///   tampoco (P-05): sus guardas viven aquí desde el
+///   nacimiento del cálculo;
+/// - el FIADO suma en su bucket por su importe
+///   informativo (en cola, `_monto_fiado_*`; en el feed,
+///   su monto) — no es cobrado, es dinero que salió fiado;
+/// - el resto suma solo si es cobro (servidor) o cola
+///   valorada: es el MISMO universo que el subtotal del
+///   grupo, para que el desglose concilie con él. La op
+///   de saldo de fiado en cola suma en su método (defecto
+///   Efectivo: es cobro real); la fila publicada de saldo
+///   no es «cobro» para esCobroServidor y queda fuera de
+///   ambos, como hoy;
+/// - «Tarjeta» se pliega en Transferencia a efectos del
+///   desglose: la conciliación es efectivo-en-mano contra
+///   no-efectivo, y el dinero tiene que cuadrar con el
+///   subtotal — la fila sí nombra «Tarjeta» (P-01).
+/// Pura.
+({
+  (double, double) efectivo,
+  (double, double) transferencia,
+  (double, double) fiado
+}) desgloseMetodoActividad(List<Map<String, dynamic>> items) {
+  var ef = (0.0, 0.0), tr = (0.0, 0.0), fi = (0.0, 0.0);
+  (double, double) suma((double, double) a, (double, double) b) =>
+      (a.$1 + b.$1, a.$2 + b.$2);
+  (double, double) montos(Map<String, dynamic> a) {
+    final cup = (a['_monto_cup'] as num?)?.toDouble();
+    if (cup != null) {
+      return (cup, (a['_monto_usd'] as num?)?.toDouble() ?? 0);
+    }
+    return montosRespaldoActividad('${a['detalle'] ?? ''}');
+  }
+
+  for (final a in items) {
+    if (conProblemaDeSubidaActividad(a)) continue;
+    if (a['_anulada'] == true) continue;
+    if (esFiadoActividad(a)) {
+      // En cola, el importe informativo del fiado viaja
+      // aparte (`_monto_fiado_*`, A-08): la valoración lo
+      // deja a 0 a propósito. En el feed, su monto es el
+      // del dato.
+      final fiCup = (a['_monto_fiado_cup'] as num?)?.toDouble() ?? 0;
+      final fiUsd = (a['_monto_fiado_usd'] as num?)?.toDouble() ?? 0;
+      final m = (a['_en_cola'] == true && (fiCup > 0 || fiUsd > 0))
+          ? (fiCup, fiUsd)
+          : montos(a);
+      fi = suma(fi, m);
+      continue;
+    }
+    final enCola = a['_en_cola'] == true;
+    if (!enCola && !esCobroServidor('${a['accion'] ?? ''}')) continue;
+    final m = montos(a);
+    if (m.$1 <= 0 && m.$2 <= 0) continue;
+    final metodo = metodoItemActividad(a);
+    if (metodo == 'Transferencia' || metodo == 'Tarjeta') {
+      tr = suma(tr, m);
+    } else {
+      ef = suma(ef, m);
+    }
+  }
+  return (efectivo: ef, transferencia: tr, fiado: fi);
+}
+
+/// ACT-153 P-07: los segmentos de texto del desglose, en
+/// el orden fijo Efectivo · Transferencia · Fiado y una
+/// entrada por moneda con valor (regla de cero estricta:
+/// el segmento en cero no aparece; sin dinero, la lista
+/// va vacía y la línea 2 no existe). Efectivo y
+/// Transferencia llevan «+»; Fiado no (no es cobrado).
+/// Puros, listos para la cabecera (Wrap) y el Resumen.
+List<String> segmentosDesgloseActividad(
+    List<Map<String, dynamic>> items) {
+  final d = desgloseMetodoActividad(items);
+  final segs = <String>[];
+  void agregar(String nombre, (double, double) v, bool conMas) {
+    final signo = conMas ? '+' : '';
+    if (v.$1 > 0) segs.add('$nombre $signo${fmtMonto(v.$1)} CUP');
+    if (v.$2 > 0) segs.add('$nombre $signo${fmtMonto(v.$2)} USD');
+  }
+
+  agregar('Efectivo', d.efectivo, true);
+  agregar('Transferencia', d.transferencia, true);
+  agregar('Fiado', d.fiado, false);
+  return segs;
+}
+
 /// ACT-153 P-09: ¿la fila es una op en cola CON PROBLEMA
 /// (error al subir / a revisar / rechazada)? Esas ops NO
 /// suman en ningún total: hasta la 1.52 la valoración de la
@@ -3503,15 +3606,8 @@ class _ActividadScreenState extends State<ActividadScreen>
       metodoDeActividad('${a['detalle'] ?? ''}');
 
   /// ACT-153 P-01: el método de un ítem para la fila y los
-  /// desgloses: el estampado de la fusión si la op lo afirmó
-  /// en su payload (`_metodo_op`); si no, el parseado del
-  /// detalle. '' cuando el dato no nombra ninguno — en un
-  /// cobro, quien pinta decide el defecto VISIBLE: Efectivo.
-  String _metodoItem(Map<String, dynamic> a) {
-    final estampado = '${a['_metodo_op'] ?? ''}';
-    if (estampado.isNotEmpty) return estampado;
-    return _metodoDe(a);
-  }
+  /// desgloses. Delega en la pura [metodoItemActividad].
+  String _metodoItem(Map<String, dynamic> a) => metodoItemActividad(a);
 
   /// v1.3.5 (Fase 1, C3): hora para el subtítulo. 1.32:
   /// la composición vive en la función pura
@@ -4864,7 +4960,22 @@ class _ActividadScreenState extends State<ActividadScreen>
                                         subtotal: _sinFeed
                                             ? ''
                                             : _subtotalGrupo(grupo.value),
-                                        altura: alturaCabeceraGrupo,
+                                        // ACT-153 P-07: el
+                                        // desglose por método del
+                                        // grupo y su altura por
+                                        // la fórmula ampliada
+                                        // ((40 + 16×líneas) ×
+                                        // escala, sin tope que
+                                        // recorte dinero).
+                                        segmentos: _sinFeed
+                                            ? const []
+                                            : segmentosDesgloseActividad(
+                                                grupo.value),
+                                        altura: _sinFeed
+                                            ? alturaCabeceraGrupo
+                                            : _alturaCabeceraConDesglose(
+                                                grupo.value,
+                                                alturaCabeceraGrupo),
                                       ),
                                     ),
                                     SliverList(
@@ -5401,6 +5512,62 @@ class _ActividadScreenState extends State<ActividadScreen>
     }
   }
 
+  /// ACT-153 P-07: la altura de la cabecera de un grupo
+  /// con su desglose por método: sin desglose, la fórmula
+  /// de hoy ([base]); con desglose, la altura se MIDE —
+  /// padding (16) + línea 1 + separación (4) + las líneas
+  /// del desglose, cada texto medido con TextPainter a la
+  /// escala real y las líneas del Wrap contadas por
+  /// segmentos completos sobre el ancho real. Es la
+  /// fórmula del diseño ((40 + 16×líneas) × escala) con
+  /// las alturas reales de los estilos en vez de las
+  /// nominales: ningún tope recorta dinero.
+  double _alturaCabeceraConDesglose(
+      List<Map<String, dynamic>> items, double base) {
+    final segmentos = segmentosDesgloseActividad(items);
+    if (segmentos.isEmpty) return base;
+    final scaler = MediaQuery.textScalerOf(context);
+    double altoDe(TextStyle estilo) {
+      final tp = TextPainter(
+        text: TextSpan(text: 'Ag', style: estilo),
+        textScaler: scaler,
+        textDirection: TextDirection.ltr,
+      )..layout();
+      final h = tp.height;
+      tp.dispose();
+      return h;
+    }
+
+    final ancho = MediaQuery.sizeOf(context).width - 32;
+    var lineas = 1;
+    var usado = 0.0;
+    for (final s in segmentos) {
+      final tp = TextPainter(
+        text: TextSpan(text: s, style: AppTexto.metadato),
+        textScaler: scaler,
+        textDirection: TextDirection.ltr,
+      )..layout();
+      final w = tp.width;
+      tp.dispose();
+      if (usado > 0 && usado + 8 + w > ancho) {
+        lineas++;
+        usado = w;
+      } else {
+        usado = usado == 0 ? w : usado + 8 + w;
+      }
+    }
+    final h = 16 +
+        altoDe(AppTexto.subtitulo) +
+        4 +
+        lineas * altoDe(AppTexto.metadato) +
+        (lineas - 1) * 2 +
+        // Margen de redondeo de la medición (1 px medido
+        // en banco de tests: la fila base con baseline se
+        // come un píxel que TextPainter no declara).
+        2;
+    return h < 40 ? 40 : h;
+  }
+
   /// ACT-IMPL-6: subtotal cobrado de un grupo, ya formateado
   /// (mismas reglas que el KPI: solo cobros reales, sin
   /// fiados; la cola vale por sus montos del payload).
@@ -5482,6 +5649,11 @@ class _EncabezadoFechaSticky extends SliverPersistentHeaderDelegate {
   /// cobró nada (la cabecera enseña solo el conteo).
   final String subtotal;
 
+  /// ACT-153 P-07: los segmentos del desglose por método
+  /// (línea 2 de la cabecera, alineada a la derecha en un
+  /// Wrap de segmentos completos). Vacía = sin línea 2.
+  final List<String> segmentos;
+
   /// ACT-IMPL-6: altura de la cabecera según la escala de
   /// texto del sistema: deja de ser un 40 fijo que recortaba
   /// el rótulo con la letra grande (1,45).
@@ -5491,6 +5663,7 @@ class _EncabezadoFechaSticky extends SliverPersistentHeaderDelegate {
       {required this.titulo,
       this.total = 0,
       this.subtotal = '',
+      this.segmentos = const [],
       this.altura = 40});
 
   @override
@@ -5518,36 +5691,66 @@ class _EncabezadoFechaSticky extends SliverPersistentHeaderDelegate {
       ),
       padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
       alignment: Alignment.centerLeft,
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.baseline,
-        textBaseline: TextBaseline.alphabetic,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Expanded(
-            child: Text(
-              titulo,
-              style: AppTexto.subtitulo
-                  .copyWith(color: AppColores.textoSecundario(context)),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-            ),
-          ),
-          if (total > 0)
-            // F2F-07 (103-15): el subtotal va con peso de
-            // DINERO (negrita), no perdido en el metadato.
-            Text.rich(
-              TextSpan(
-                style: AppTexto.metadato,
-                children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.baseline,
+            textBaseline: TextBaseline.alphabetic,
+            children: [
+              Expanded(
+                child: Text(
+                  titulo,
+                  style: AppTexto.subtitulo.copyWith(
+                      color: AppColores.textoSecundario(context)),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+              if (total > 0)
+                // F2F-07 (103-15): el subtotal va con peso de
+                // DINERO (negrita), no perdido en el metadato.
+                Text.rich(
                   TextSpan(
-                      text: total == 1 ? '1 mov' : '$total mov'),
-                  if (subtotal.isNotEmpty)
-                    TextSpan(
-                      text: ' · $subtotal',
-                      style: const TextStyle(fontWeight: FontWeight.w700),
-                    ),
+                    style: AppTexto.metadato,
+                    children: [
+                      TextSpan(
+                          text: total == 1 ? '1 mov' : '$total mov'),
+                      if (subtotal.isNotEmpty)
+                        TextSpan(
+                          text: ' · $subtotal',
+                          style:
+                              const TextStyle(fontWeight: FontWeight.w700),
+                        ),
+                    ],
+                  ),
+                ),
+            ],
+          ),
+          // ACT-153 P-07: línea 2 — el desglose por método
+          // en un Wrap de segmentos COMPLETOS alineado a la
+          // derecha: un segmento salta entero a la siguiente
+          // línea si no cabe; nunca se parte una cifra ni
+          // se elipsa una palabra.
+          if (segmentos.isNotEmpty) ...[
+            const SizedBox(height: 4),
+            Align(
+              alignment: Alignment.centerRight,
+              child: Wrap(
+                spacing: 8,
+                runSpacing: 2,
+                alignment: WrapAlignment.end,
+                children: [
+                  for (final s in segmentos)
+                    Text(s,
+                        style: AppTexto.metadato.copyWith(
+                            color:
+                                AppColores.textoSecundario(context))),
                 ],
               ),
             ),
+          ],
         ],
       ),
     );
@@ -5558,6 +5761,7 @@ class _EncabezadoFechaSticky extends SliverPersistentHeaderDelegate {
       oldDelegate.titulo != titulo ||
       oldDelegate.total != total ||
       oldDelegate.subtotal != subtotal ||
+      oldDelegate.segmentos.join('|') != segmentos.join('|') ||
       oldDelegate.altura != altura;
 }
 
