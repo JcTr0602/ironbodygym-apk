@@ -544,17 +544,28 @@ bool fotoIncidenciaVisibleParaActor(Map<String, dynamic> fila,
 }
 
 /// 1.37 (ASYNC-06): ¿este comprobante en error es visible
-/// para el actor? La fila de comprobantes_pago NO guarda
-/// sello de autor alguno (ni telegram_id ni nombre): no
-/// hay predicado de autor expresable sobre ella. La regla
-/// honesta es la de las fotos sin sello de
-/// fotoVisibleParaActor: lo no acreditable es del dueño —
-/// el no-dueño no lo ve ni lo cuenta (antes veía en su
-/// héroe y en su sección los comprobantes fallidos de
-/// OTROS, que no puede resolver). PURO.
+/// para el actor? La fila de comprobantes_pago nació SIN
+/// sello de autor alguno: no había predicado de autor
+/// expresable sobre ella y la regla honesta era la de las
+/// fotos sin sello — lo no acreditable es del dueño y el
+/// no-dueño no lo veía ni lo contaba. Su coste: el
+/// entrenador tampoco veía SUS comprobantes fallidos.
+/// 1.53 (enjambre de sync, D5-4 pieza 2): la fila ya trae
+/// sello (creado_por, migración v81: lo estampa encolar
+/// con el nombre de sesión de quien lo adjuntó) y el
+/// predicado pasa a ser el de las fotos de incidencia: el
+/// dueño ve todos; el no-dueño, solo los de SU sello
+/// (nombre de sesión exacto). Sin sello (filas anteriores
+/// a la 1.53 o encoladas sin sesión) o sin nombre de
+/// sesión no se acredita ninguna (fail-closed, como
+/// fotoIncidenciaVisibleParaActor). PURO.
 bool comprobanteVisibleParaActor(Map<String, dynamic> fila,
-    {required bool esDueno}) {
-  return esDueno;
+    {required bool esDueno, required String? miActor}) {
+  if (esDueno) return true;
+  final sello = '${fila['creado_por'] ?? ''}'.trim();
+  final yo = (miActor ?? '').trim();
+  if (sello.isEmpty || yo.isEmpty) return false;
+  return sello == yo;
 }
 
 /// 1.37 (CAMPO-G4): la ÚNICA línea de estado que queda al
@@ -1841,7 +1852,8 @@ class _ColaScreenState extends State<ColaScreen> {
     // son las que alimentan héroe, sección y tarjetas.
     if (!_esDueno) {
       compError = compError
-          .where((c) => comprobanteVisibleParaActor(c, esDueno: false))
+          .where((c) => comprobanteVisibleParaActor(c,
+              esDueno: false, miActor: _miActor))
           .toList();
       fotosIncError = fotosIncError
           .where((f) => fotoIncidenciaVisibleParaActor(f,
