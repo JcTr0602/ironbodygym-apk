@@ -1897,8 +1897,30 @@ class _DialogoPaso1PagoState extends State<_DialogoPaso1Pago> {
                       icon: const Icon(
                           Icons.delete_outline_rounded),
                       tooltip: 'Quitar comprobante',
-                      onPressed: () =>
-                          setState(() => comprobanteRuta = null),
+                      onPressed: () {
+                        // 20×20 T3 · S05-69: quitar el
+                        // comprobante en pleno cobro sale
+                        // con Deshacer en el aviso — antes
+                        // la papelera lo quitaba al
+                        // instante, sin separación ni
+                        // vuelta atrás (el fichero no se
+                        // borra: solo se suelta la ruta).
+                        final quitada = comprobanteRuta;
+                        setState(() => comprobanteRuta = null);
+                        if (quitada != null) {
+                          mostrarSnackControladoEnMessenger(
+                            ScaffoldMessenger.of(context),
+                            'Comprobante quitado',
+                            accion: 'Deshacer',
+                            alAccion: () {
+                              if (mounted) {
+                                setState(
+                                    () => comprobanteRuta = quitada);
+                              }
+                            },
+                          );
+                        }
+                      },
                     ),
                   ],
                 ),
