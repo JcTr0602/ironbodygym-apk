@@ -816,7 +816,12 @@ class _HojaLiquidarArqueoState extends State<HojaLiquidarArqueo> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                if (!esC1 && _usd > 0)
+                // 20×20 T2 · S06-45: como en la hoja de
+                // liquidar (S06-33), el selector de Cierre
+                // solo nace si ambas monedas tienen
+                // pendiente; el de C1 NO se toca (H-07: la
+                // anticipada USD nace de pendiente cero).
+                if (!esC1 && _cup > 0 && _usd > 0)
                   Padding(
                     padding:
                         const EdgeInsets.only(bottom: AppEspacio.sm),
