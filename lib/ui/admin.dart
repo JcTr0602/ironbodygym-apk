@@ -129,6 +129,38 @@ List<String> lineasDiffMontos(
 /// SL-9 (A1): diferencia de UN tipo de pago editado, campo a
 /// campo («Monto: 2000 → 2500 CUP»). Cadena vacía si el tipo
 /// quedó igual.
+/// 20×20 T4 · S13-09: validación ÚNICA de los datos
+/// crudos del diálogo de tipo de pago (nombre, monto y
+/// días como texto). La usa el propio diálogo ANTES de
+/// cerrar — el error se pinta dentro y lo tecleado se
+/// conserva — y es la misma regla que los llamadores
+/// re-comprueban como red. Devuelve el mensaje del campo
+/// que falla (los textos de F2D-22/A3c-18/A10-24·f) o
+/// null si todo vale.
+String? validarDatosTipoPago(
+    String nombre, String montoTxt, String diasTxt) {
+  if (nombre.trim().isEmpty) {
+    return 'El nombre del tipo no puede estar vacío.';
+  }
+  final monto = double.tryParse(montoTxt.trim().replaceAll(',', '.'));
+  if (monto == null || !monto.isFinite || monto < 0) {
+    return 'El monto no puede ser negativo (0 = tipo gratuito).';
+  }
+  final dias = int.tryParse(diasTxt.trim());
+  if (dias == null || dias <= 0) {
+    return 'Los días deben ser un número mayor que cero.';
+  }
+  return null;
+}
+
+/// 20×20 T4 · S13-09: el id que un nombre de tipo produce
+/// (la regla de _agregarTipo, extraída para que el diálogo
+/// pueda comprobar la colisión SIN cerrar).
+String idTipoPagoDesdeNombre(String nombre) => nombre
+    .toLowerCase()
+    .replaceAll(RegExp(r'[^a-z0-9]+'), '_')
+    .replaceAll(RegExp(r'^_+|_+$'), '');
+
 String textoDiffTipoPago(TipoPago antes, TipoPago despues) {
   final lineas = <String>[
     if (antes.nombre != despues.nombre)
@@ -1988,19 +2020,25 @@ class _AdminScreenState extends State<AdminScreen> {
   Future<void> _agregarTipo() async {
     final datos = await showDialog<_DatosTipoPago>(
       context: context,
-      builder: (ctx) => const _DialogoTipoPago(
+      builder: (ctx) => _DialogoTipoPago(
         titulo: 'Nuevo tipo de pago',
         icono: Icons.add_rounded,
         botonOk: 'Agregar',
         etiquetaNombre: 'Nombre (ej: Trimestre)',
         diasIni: '30',
+        // 20×20 T4 · S13-09: la colisión se valida dentro.
+        idsExistentes: {for (final t in _tipos) t.id},
       ),
     );
     if (datos == null || !mounted) return;
     final nombre = datos.nombre.trim();
     final monto = double.tryParse(
         datos.monto.trim().replaceAll(',', '.'));
-    final dias = int.tryParse(datos.dias.trim()) ?? 30;
+    // 20×20 T4 · S13-08: los días inválidos ABORTAN con
+    // aviso, como en _editarTipo — el `?? 30` convertía
+    // un tecleo inválido en 30 días EN SILENCIO (la
+    // duración de lo cobrado nacía inventada).
+    final dias = int.tryParse(datos.dias.trim());
     if (nombre.isEmpty) {
       mostrarSnack(context, 'El nombre del tipo no puede estar vacío.', significado: SignificadoChip.alerta);
       return;
@@ -2011,18 +2049,29 @@ class _AdminScreenState extends State<AdminScreen> {
       mostrarSnack(context, 'El monto no puede ser negativo (0 = tipo gratuito).', significado: SignificadoChip.alerta);
       return;
     }
-    if (dias <= 0) {
+    if (dias == null || dias <= 0) {
       mostrarSnack(context, 'Los días deben ser un número mayor que cero.', significado: SignificadoChip.alerta);
       return;
     }
-    final id = nombre
-        .toLowerCase()
-        .replaceAll(RegExp(r'[^a-z0-9]+'), '_')
-        .replaceAll(RegExp(r'^_+|_+$'), '');
+    final id = idTipoPagoDesdeNombre(nombre);
     if (id.isEmpty || _tipos.any((x) => x.id == id)) {
       mostrarSnack(context, 'Ya existe un tipo con ese nombre', significado: SignificadoChip.alerta);
       return;
     }
+    // 20×20 T4 · S13-10: crear confirma con el resumen
+    // (importe y días) ANTES de guardar, como editar
+    // confirma con su diff (SL-9) — antes el alta se
+    // guardaba al instante sin enseñar qué nacía.
+    final okAlta = await DialogoApp.confirmar(
+      context,
+      titulo: 'Confirmar nuevo tipo',
+      mensaje: '«$nombre»\n'
+          'Monto: ${fmtMonto(monto)} CUP · Días que cubre: $dias\n\n'
+          'Se aplicará en la próxima sincronización.',
+      aceptar: 'Agregar',
+      icono: Icons.add_rounded,
+    );
+    if (okAlta != true || !mounted) return;
     // 1.39 G8-05: guarda de dueño y éxito solo confirmado.
     if (!AuthService().isOwner) return;
     final anteriores = _tipos;
@@ -4235,6 +4284,10 @@ class _DialogoTipoPago extends StatefulWidget {
   final String nombreIni;
   final String montoIni;
   final String diasIni;
+  // 20×20 T4 · S13-09: ids ya existentes (solo el alta):
+  // la colisión de nombre se comprueba DENTRO del
+  // diálogo, sin perder lo tecleado.
+  final Set<String> idsExistentes;
   const _DialogoTipoPago({
     required this.titulo,
     required this.icono,
@@ -4243,6 +4296,7 @@ class _DialogoTipoPago extends StatefulWidget {
     this.nombreIni = '',
     this.montoIni = '',
     this.diasIni = '',
+    this.idsExistentes = const {},
   });
 
   @override
@@ -4253,6 +4307,8 @@ class _DialogoTipoPagoState extends State<_DialogoTipoPago> {
   late final TextEditingController _nombreCtrl;
   late final TextEditingController _montoCtrl;
   late final TextEditingController _diasCtrl;
+  // 20×20 T4 · S13-09: el error vive dentro del diálogo.
+  String? _error;
 
   @override
   void initState() {
@@ -4292,6 +4348,12 @@ class _DialogoTipoPagoState extends State<_DialogoTipoPago> {
               controller: _diasCtrl,
               etiqueta: 'Días que cubre',
               teclado: TextInputType.number),
+          if (_error != null) ...[
+            const SizedBox(height: 8),
+            Text(_error!,
+                style: AppTexto.cuerpo
+                    .copyWith(color: AppColores.error)),
+          ],
         ],
       ),
       acciones: [
@@ -4299,11 +4361,33 @@ class _DialogoTipoPagoState extends State<_DialogoTipoPago> {
             onPressed: () => Navigator.pop(context),
             child: const Text('Cancelar')),
         ElevatedButton(
-            onPressed: () => Navigator.pop(context, (
-                  nombre: _nombreCtrl.text,
-                  monto: _montoCtrl.text,
-                  dias: _diasCtrl.text,
-                )),
+            onPressed: () {
+              // 20×20 T4 · S13-09: validar ANTES de cerrar
+              // (la regla única validarDatosTipoPago) —
+              // antes el diálogo devolvía lo crudo y el
+              // llamador avisaba por snack con el diálogo
+              // ya cerrado: un error obligaba a reescribir
+              // nombre, monto y días.
+              final error = validarDatosTipoPago(
+                  _nombreCtrl.text, _montoCtrl.text, _diasCtrl.text);
+              if (error != null) {
+                setState(() => _error = error);
+                return;
+              }
+              if (widget.idsExistentes.isNotEmpty) {
+                final id = idTipoPagoDesdeNombre(_nombreCtrl.text.trim());
+                if (id.isEmpty || widget.idsExistentes.contains(id)) {
+                  setState(() =>
+                      _error = 'Ya existe un tipo con ese nombre');
+                  return;
+                }
+              }
+              Navigator.pop(context, (
+                nombre: _nombreCtrl.text,
+                monto: _montoCtrl.text,
+                dias: _diasCtrl.text,
+              ));
+            },
             style: ElevatedButton.styleFrom(
               backgroundColor: AppColores.naranja,
               foregroundColor: Colors.white,
