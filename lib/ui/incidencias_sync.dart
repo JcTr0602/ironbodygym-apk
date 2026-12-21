@@ -81,6 +81,22 @@ class _IncidenciasSyncScreenState extends State<IncidenciasSyncScreen> {
     });
   }
 
+  /// 20×20 T5 · S11-85: la recarga tras DECIDIR no se
+  /// une a una carga en vuelo ANTERIOR a la decisión
+  /// (pintaría el estado de antes de decidir): espera a
+  /// que esa termine y carga de nuevo.
+  Future<void> _cargarTrasDecision() async {
+    final enVuelo = _cargaEnVueloInc;
+    if (enVuelo != null) {
+      try {
+        await enVuelo;
+      } catch (_) {
+        // La carga vieja falló: la fresca lo reintenta.
+      }
+    }
+    await _cargar();
+  }
+
   Future<void> _cargarInterno() async {
     final generacion = ++_generacionCargaInc;
     // 1.39 (G11-07): _cargar es alcanzable tras esperas
@@ -197,18 +213,34 @@ class _IncidenciasSyncScreenState extends State<IncidenciasSyncScreen> {
     required String eventoFallo,
     required String avisoFallo,
   }) async {
+    var aplicada = false;
+    var recargaFallo = false;
     try {
       await accion();
+      aplicada = true;
       if (mounted) {
         mostrarSnack(context, snackOk,
             significado: SignificadoChip.exito);
-        await _cargar();
+        await _cargarTrasDecision();
       }
     } catch (e) {
       AppLog.error('incidencias_sync', eventoFallo, d: '$e');
-      _aviso('$avisoFallo: ${mensajeErrorAmable(e)}');
+      if (aplicada) {
+        // 20×20 T5 · S11-84: la decisión SÍ se aplicó
+        // pero la recarga falló: el candado NO se
+        // libera (re-decidir sería decidir dos veces
+        // la misma op) y el aviso dice exactamente eso.
+        recargaFallo = true;
+        _aviso('La decisión se aplicó, pero no se pudo '
+            'recargar la lista: sal y vuelve a entrar '
+            'antes de seguir decidiendo.');
+      } else {
+        _aviso('$avisoFallo: ${mensajeErrorAmable(e)}');
+      }
     } finally {
-      if (mounted) setState(() => _procesandoIds.remove(idInc));
+      if (mounted && !recargaFallo) {
+        setState(() => _procesandoIds.remove(idInc));
+      }
     }
   }
 
@@ -240,18 +272,23 @@ class _IncidenciasSyncScreenState extends State<IncidenciasSyncScreen> {
             // IMPORTE (el mismo resumen de la tarjeta) —
             // aprobar a ciegas con solo el tipo de op era
             // decidir dinero sin ver de quién es.
-            '${resumenDialogo.isEmpty ? '' : '\n\n$resumenDialogo'}'
-            ' ¿Continuar?',
+            '${resumenDialogo.isEmpty ? '\n\nNo se pudo leer el detalle de esta operación (cliente e importe): no se puede aprobar a ciegas.' : '\n\n$resumenDialogo'}'
+            '${resumenDialogo.isEmpty ? '' : ' ¿Continuar?'}',
           ),
           actions: [
             TextButton(
               onPressed: () => Navigator.of(ctx).pop(false),
               child: const Text('Cancelar'),
             ),
-            FilledButton(
-              onPressed: () => Navigator.of(ctx).pop(true),
-              child: const Text('Aprobar'),
-            ),
+            // 20×20 T5 · S11-86: sin resumen legible no
+            // hay botón de aprobar — decidir dinero sin
+            // ver de quién es queda cerrado, no solo
+            // avisado.
+            if (resumenDialogo.isNotEmpty)
+              FilledButton(
+                onPressed: () => Navigator.of(ctx).pop(true),
+                child: const Text('Aprobar'),
+              ),
           ],
         ),
       );
