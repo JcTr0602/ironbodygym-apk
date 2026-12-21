@@ -5779,8 +5779,15 @@ class _FichaScreenState extends State<FichaScreen> {
                                         null
                                     ? null
                                     : '${_ultimoPagoReal!['fecha'] ?? ''}',
+                                // 20×20 T2 · S03-59: el anillo
+                                // lee el «pagado hasta» de la
+                                // MISMA fuente local que la
+                                // línea de texto (el `c` de la
+                                // cabecera), no de `_c` por
+                                // su cuenta: una sola fuente,
+                                // sin contradicción posible.
                                 pagadoHastaRaw:
-                                    '${_c?['pagado_hasta'] ?? ''}',
+                                    '${c['pagado_hasta'] ?? ''}',
                               )?.frac,
                         periodoPausado: pausado,
                         // 1.35 (UX-04): la tira de datos
