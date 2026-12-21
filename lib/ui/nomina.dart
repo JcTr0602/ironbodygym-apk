@@ -1291,11 +1291,16 @@ class _NominaScreenState extends State<NominaScreen> {
     var textoBase = 'Base: $_clientesPagados '
         '${_clientesPagados == 1 ? 'pagado' : 'pagados'} × '
         '${fmtMonto(_tarifa)} CUP = ${fmtMonto(base)} CUP';
+    // 20×20 T2 · S08-08: la cifra que la línea de base
+    // pinta de verdad (la de la foto si el mes está
+    // liquidado): la puerta solo nace si es mayor que cero.
+    var basePintada = base;
     if (todasLiquidadas) {
       for (final ent in _clavesEntrenadoresNomina()) {
         final imp = _desgloseEntrenador(ent, base).foto;
         if (imp?.base == null) continue;
         final baseFoto = imp!.base!;
+        basePintada = baseFoto;
         final tarifaFoto = imp.tarifa;
         if (tarifaFoto != null && tarifaFoto > 0) {
           final conteoFoto = (baseFoto / tarifaFoto).round();
@@ -1344,8 +1349,12 @@ class _NominaScreenState extends State<NominaScreen> {
                   color: AppColores.textoSobreOscuroSuave),
             ),
           ],
-          const SizedBox(height: AppEspacio.sm),
-          InkWell(
+          // 20×20 T2 · S08-08: con la base en cero la
+          // línea no nace y la puerta no lleva a una
+          // lista vacía.
+          if (basePintada > 0) ...[
+            const SizedBox(height: AppEspacio.sm),
+            InkWell(
             onTap: () async {
               await Navigator.of(context).push(
                 // 1.41 (integración): por RutaIron, la ruta
@@ -1371,7 +1380,8 @@ class _NominaScreenState extends State<NominaScreen> {
                     color: AppColores.textoSobreOscuroSuave),
               ],
             ),
-          ),
+            ),
+          ],
           // 1.41 (G41): la cobertura junto a la base, en
           // secundario y en el mismo bloque, para que no se
           // confundan: la base cuenta pagos FECHADOS en el
@@ -1380,7 +1390,9 @@ class _NominaScreenState extends State<NominaScreen> {
           // Casa). Solo información — no alimenta ningún
           // cálculo de dinero. Si la lectura falló
           // (_conMesPagado null), la línea no nace.
-          if (_conMesPagado != null) ...[
+          // 20×20 T2 · S08-08: con el conteo en cero la
+          // línea tampoco nace.
+          if (_conMesPagado != null && _conMesPagado! > 0) ...[
             const SizedBox(height: AppEspacio.xs),
             Text(
               'Con el mes pagado: $_conMesPagado',
