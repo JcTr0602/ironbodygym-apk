@@ -6077,12 +6077,21 @@ class _FichaScreenState extends State<FichaScreen> {
                                   Text('🎂',
                                       style: AppTexto.cuerpo),
                                   SizedBox(width: 8),
-                                  Text('¡Cumpleaños hoy!',
+                                  // 20×20 T4 · S03-64: el banner
+                                  // EJECUTA regalar el mes y no
+                                  // lo decía: ahora el rótulo
+                                  // lleva su verbo y el chevron
+                                  // su señal de acción.
+                                  Text('¡Cumpleaños hoy! · Regalar mes',
                                       // 1.50 (B2a-14): texto en el
                                       // verde de celebración resuelto
                                       // por brillo (exitoTexto).
                                       style: AppTexto.etiqueta.copyWith(color: AppColores
                                               .exitoTexto(context), fontWeight: FontWeight.w700)),
+                                  SizedBox(width: 4),
+                                  Icon(Icons.chevron_right_rounded,
+                                      size: 16,
+                                      color: AppColores.exitoTexto(context)),
                                 ],
                               ),
                             ),

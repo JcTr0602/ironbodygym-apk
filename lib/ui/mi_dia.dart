@@ -14,9 +14,14 @@ import '../tiempo.dart';
 import '../auth.dart';
 import 'app_bar.dart';
 import 'componentes.dart';
+import 'dialogo_pago.dart';
 import 'diseno.dart';
 import 'ficha.dart';
+import 'permisos_ui.dart';
+import 'preview_cobro.dart';
 import '../app_log.dart';
+import '../permisos_entrenador.dart';
+import '../sync.dart';
 
 /// 1.36 H-C2 (136-636, pura): turnos cerrados del detalle
 /// de Mi Día desde las filas de `turnos_cierre` de [fechaIso].
@@ -259,6 +264,45 @@ class _MiDiaScreenState extends State<MiDiaScreen>
       context,
       RutaIron(builder: (_) => FichaScreen(clienteId: id)),
     ).then((_) => _cargar());
+  }
+
+  /// 20×20 T4 · S01-127: guarda del cobro desde «Por
+  /// cobrar hoy» — el flujo es el canónico de la casa
+  /// (permiso operativo, bloqueo de Casa, diálogo de pago
+  /// y preview con recibo, como en Listas y la ficha).
+  bool _cobrandoPorCobrar = false;
+
+  Future<void> _cobrarPorCobrar(Map<String, dynamic> c) async {
+    if (_cobrandoPorCobrar) return;
+    _cobrandoPorCobrar = true;
+    try {
+      if (!await permisoOperativoOkConRefresco(context,
+          () => PermisosEntrenador().canCobrarPagos, 'cobrar pagos')) {
+        return;
+      }
+      if (!mounted) return;
+      if (await mostrarBloqueoCasa(context, c)) return;
+      if (!mounted) return;
+      final payload = await pagoDialogo(context, c);
+      if (payload == null || !mounted) return;
+      final resultado = await cobrarConPreviewYRecibo(
+        context: context,
+        nombreCliente: '${c['nombre'] ?? ''}',
+        payload: payload,
+      );
+      if (!mounted) return;
+      if (resultado == ResultadoCobro.deshecho) {
+        mostrarSnack(context, 'Cobro deshecho',
+            significado: SignificadoChip.exito);
+      }
+      if (resultado == ResultadoCobro.guardado ||
+          resultado == ResultadoCobro.deshecho) {
+        _cargar();
+        SyncEngine.instance.push();
+      }
+    } finally {
+      _cobrandoPorCobrar = false;
+    }
   }
 
   Future<void> _cargarDatos(int gen) async {
@@ -1219,10 +1263,22 @@ class _MiDiaScreenState extends State<MiDiaScreen>
                 'Vence hoy · ${fmtFecha(c['pagado_hasta'] as String?)}'),
             // F2G-22 (126-10): la lista accionable
             // dice su acción: «Cobrar».
-            trailing: const Text('Cobrar',
-                style: TextStyle(
-                    color: AppColores.naranja,
-                    fontWeight: FontWeight.w700)),
+            // 20×20 T4 · S01-127: y la HACE — el rótulo
+            // era un Text inerte y el toque de la fila
+            // abría la ficha: la acción con consecuencia
+            // lleva su verbo en un botón de verdad que
+            // abre el cobro; la fila sigue abriendo la
+            // ficha (G-A-03), que es otro destino y ya
+            // no se disfraza de cobro.
+            trailing: TextButton(
+              onPressed: (c['id'] as num?)?.toInt() == null
+                  ? null
+                  : () => _cobrarPorCobrar(c),
+              child: const Text('Cobrar',
+                  style: TextStyle(
+                      color: AppColores.naranja,
+                      fontWeight: FontWeight.w700)),
+            ),
           ),
         ),
       ),
