@@ -415,6 +415,13 @@ class _ServiciosPreciosScreenState
           final v =
               _parseMontoCampo(_precioCtrl['${stem}_$m']!.text);
           if (v != null && v.isFinite && v > 0 && v < comisionVigente) {
+            // 20×20 T3 · m089-01: el bloqueo también MARCA
+            // el campo culpable (antes solo el Snack): el
+            // precio queda señalado hasta que se corrija.
+            setState(() => _erroresCampo['${stem}_$m'] =
+                'Por debajo de la comisión vigente '
+                '(${comisionVigente.toStringAsFixed(0)} CUP): '
+                'baja primero la comisión');
             _aviso(
                 'Ese precio queda por debajo de la comisión '
                 'vigente (${comisionVigente.toStringAsFixed(0)} '
@@ -532,6 +539,14 @@ class _ServiciosPreciosScreenState
     // tarjetas de dosis.
     final menorDosis = _menorPrecioDosisGuardado();
     if (menorDosis != null && comision > menorDosis) {
+      // 20×20 T3 · h7-02: el exceso queda como error
+      // PERSISTENTE del campo de comisión (antes solo un
+      // aviso transitorio): se ve hasta corregirlo y el
+      // onChanged del campo lo limpia al teclear.
+      setState(() => _erroresCampo['comision'] =
+          'Supera el menor precio de dosis guardado '
+          '(${menorDosis.toStringAsFixed(0)} CUP): ninguna '
+          'venta de entrenador podría cobrarla.');
       _aviso(
           'La comisión supera el menor precio de dosis '
           'guardado (${menorDosis.toStringAsFixed(0)} CUP): '
