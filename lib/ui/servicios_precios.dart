@@ -308,10 +308,17 @@ class _ServiciosPreciosScreenState
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
+            // 20×20 T3 · m088-03: las líneas de PRECIO
+            // (las que mueven dinero, con su → y su CUP)
+            // pesan más que las de activación — antes todo
+            // el diff iba con el mismo peso visual.
             for (final l in lineas)
               Padding(
                 padding: const EdgeInsets.only(bottom: AppEspacio.xs),
-                child: Text(l, style: AppTexto.cuerpo),
+                child: Text(l,
+                    style: l.contains('CUP')
+                        ? AppTexto.subtitulo
+                        : AppTexto.cuerpo),
               ),
           ],
         ),
