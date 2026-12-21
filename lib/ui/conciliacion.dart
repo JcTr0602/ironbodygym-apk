@@ -976,6 +976,12 @@ class _DialogoConciliarState extends State<_DialogoConciliar> {
                 const SizedBox(height: AppEspacio.lg),
                 CampoTexto(
                   controller: _notaCtrl,
+                  // 20×20 T3 · S06-146: con el diálogo
+                  // bloqueado (ya comprobada o marca en
+                  // cola) la nota NO se edita: escribir en un
+                  // campo cuyo guardado está bloqueado hacía
+                  // creer que la nota se guardaría.
+                  soloLectura: _bloqueado,
                   etiqueta: notaObligatoria
                       ? 'Nota (obligatoria)'
                       : 'Nota (opcional)',
