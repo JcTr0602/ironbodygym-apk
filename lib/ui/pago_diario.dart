@@ -53,6 +53,11 @@ class _PagoDiarioScreenState extends State<PagoDiarioScreen> {
   /// check que entra en la tarjeta de acción).
   bool _recienRegistrado = false;
   bool _guardando = false;
+
+  /// 20×20 T2 · S05-24: la nota del pago diario es
+  /// ocasional — su campo va plegado tras «Añadir nota»
+  /// en vez de ocupar un campo permanente del registro.
+  bool _notaAbierta = false;
   // 1.24 Bloque 5 (ítem 6 del panel): controlador de la barra
   // Deshacer viva — muere con su pantalla, como en Servicios.
   ScaffoldFeatureController<SnackBar, SnackBarClosedReason>?
@@ -886,12 +891,25 @@ class _PagoDiarioScreenState extends State<PagoDiarioScreen> {
                           ),
                         ],
                       ),
-                      CampoTexto(
-                        controller: _notaCtrl,
-                        etiqueta: 'Nota (opcional)',
-                        hint: 'Ej: grupo de 3',
-                        icono: Icons.note_rounded,
-                      ),
+                      // S05-24: plegada hasta que se pide.
+                      if (_notaAbierta)
+                        CampoTexto(
+                          controller: _notaCtrl,
+                          etiqueta: 'Nota (opcional)',
+                          hint: 'Ej: grupo de 3',
+                          icono: Icons.note_rounded,
+                        )
+                      else
+                        Align(
+                          alignment: Alignment.centerLeft,
+                          child: TextButton.icon(
+                            icon: const Icon(Icons.note_add_rounded,
+                                size: 18),
+                            label: const Text('Añadir nota'),
+                            onPressed: () =>
+                                setState(() => _notaAbierta = true),
+                          ),
+                        ),
                       const SizedBox(height: AppEspacio.md),
                       // 1.25 T23: UN solo botón principal,
                       // con la cantidad y el total DENTRO
