@@ -462,19 +462,33 @@ class _HistorialEntrenadorScreenState
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     if (_datos.isNotEmpty)
+                      // 20×20 T2 · S08-94: «Cobrado» es la
+                      // cifra protagonista (flex 2) y las
+                      // columnas en cero no nacen (Pagos /
+                      // Inscritos a 0 ocupaban su tercio y
+                      // dejaban el importe en ~74–98 dp);
+                      // «Pendiente» ya nacía gateada.
                       Row(
                         children: [
                           Expanded(
+                              flex: 2,
                               child: _metrica(
                                   'Cobrado',
                                   '${fmtMonto(_datos.fold<double>(0, (a, d) => a + (d['cobrado'] as double)))} CUP',
                                   destacada: true)),
-                          Expanded(
-                              child: _metrica('Pagos',
-                                  '${_datos.fold<int>(0, (a, d) => a + (d['pagos'] as int))}')),
-                          Expanded(
-                              child: _metrica('Inscritos',
-                                  '${_datos.fold<int>(0, (a, d) => a + (d['inscripciones'] as int))}')),
+                          if (_datos.fold<int>(
+                                  0, (a, d) => a + (d['pagos'] as int)) >
+                              0)
+                            Expanded(
+                                child: _metrica('Pagos',
+                                    '${_datos.fold<int>(0, (a, d) => a + (d['pagos'] as int))}')),
+                          if (_datos.fold<int>(0,
+                                  (a, d) =>
+                                      a + (d['inscripciones'] as int)) >
+                              0)
+                            Expanded(
+                                child: _metrica('Inscritos',
+                                    '${_datos.fold<int>(0, (a, d) => a + (d['inscripciones'] as int))}')),
                           if (_esMesActual &&
                               _datos.fold<double>(
                                       0,
