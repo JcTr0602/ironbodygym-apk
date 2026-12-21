@@ -999,6 +999,21 @@ List<String> segmentosDesgloseActividad(
   return segs;
 }
 
+/// ACT-153 P-08: el texto de cobertura del Resumen:
+/// «12 dic» (con el año solo si difiere del en curso)
+/// para «Datos locales desde …». '' si el día no se
+/// puede leer. Pura.
+String segmentoDesdeActividad(String diaIso, int anioEnCurso) {
+  final f = DateTime.tryParse(diaIso);
+  if (f == null) return '';
+  const meses = [
+    'ene', 'feb', 'mar', 'abr', 'may', 'jun',
+    'jul', 'ago', 'sep', 'oct', 'nov', 'dic',
+  ];
+  final base = '${f.day} ${meses[f.month - 1]}';
+  return f.year != anioEnCurso ? '$base ${f.year}' : base;
+}
+
 /// ACT-153 P-09: ¿la fila es una op en cola CON PROBLEMA
 /// (error al subir / a revisar / rechazada)? Esas ops NO
 /// suman en ningún total: hasta la 1.52 la valoración de la
@@ -1243,6 +1258,13 @@ class _ActividadScreenState extends State<ActividadScreen>
   bool _colaParcial = false;
   // Mejora Actividad 6: true si el feed del servidor llegó al tope.
   bool _feedRecortado = false;
+
+  /// ACT-153 A-06: el día del hecho MÁS VIEJO del feed del
+  /// servidor en la carga vigente ('YYYY-MM-DD'; '' si no
+  /// hay feed). Es la frontera real del historial rápido:
+  /// la comparativa del Resumen la usa para no comparar
+  /// contra un periodo anterior solo PARCIALMENTE cubierto.
+  String _diaMasViejoFeed = '';
   // v1.3.3: 6 filtros de categoría (diseño Argón).
   String _filtro = 'todo'; // todo | mensualidades | inscripciones | diarios |
   // suplementos | servicios | entregas
@@ -1502,6 +1524,19 @@ class _ActividadScreenState extends State<ActividadScreen>
       for (final a in lista)
         if ('${a['op_uuid'] ?? ''}'.isNotEmpty) '${a['op_uuid']}',
     };
+    // ACT-153 A-06: el día más viejo DEL FEED (solo
+    // servidor: la cola no alarga el historial) — la
+    // frontera con la que la comparativa juzga su
+    // cobertura. Se calcula aquí, cuando `lista` aún es
+    // solo el feed.
+    var diaViejoFeedCarga = '';
+    for (final a in lista) {
+      final d = diaHechoActividad(a);
+      if (d.isEmpty) continue;
+      if (diaViejoFeedCarga.isEmpty || d.compareTo(diaViejoFeedCarga) < 0) {
+        diaViejoFeedCarga = d;
+      }
+    }
     // AUD-ACT-152 A-01: las llaves GRUESAS del feed se
     // CUENTAN (restantesGruesa), no se guardan en un
     // conjunto: el respaldo sin uuid consume UNO A UNO
@@ -2296,6 +2331,7 @@ class _ActividadScreenState extends State<ActividadScreen>
       _items = lista;
       _cargando = false;
       _feedRecortado = nMeta >= 500;
+      _diaMasViejoFeed = diaViejoFeedCarga;
     });
     // Marcar como leídas al abrir.
     // ACT-IMPL-4 (H6.2): con la caché ilegible la marca NO
@@ -4297,10 +4333,51 @@ class _ActividadScreenState extends State<ActividadScreen>
         child: SizedBox(
           height: MediaQuery.sizeOf(ctx).height * 0.85,
           child: SingleChildScrollView(
-            padding: const EdgeInsets.fromLTRB(20, 12, 20, 20),
+            // ACT-153 P-08: el padding de la hoja es 16.
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 20),
             child: _contenidoResumen(filtrados),
           ),
         ),
+      ),
+    );
+  }
+
+  /// ACT-153 P-08: una fila de desglose del Resumen —
+  /// etiqueta a la izquierda y cifra a la derecha (la
+  /// moneda principal en cifraFila; la segunda, debajo en
+  /// secundario 13, sin convertir). [cifraSecundaria]
+  /// pinta la cifra principal también en secundario (el
+  /// fiado: no es dinero cobrado).
+  Widget _filaDesgloseResumen(String nombre, double cup, double usd,
+      {required bool conMas, bool cifraSecundaria = false}) {
+    final signo = conMas ? '+' : '';
+    final colorCifra =
+        cifraSecundaria ? AppColores.textoSecundario(context) : null;
+    final principal = cup > 0
+        ? '$signo${fmtMonto(cup)} CUP'
+        : '$signo${fmtMonto(usd)} USD';
+    final secundaria = (cup > 0 && usd > 0)
+        ? '$signo${fmtMonto(usd)} USD'
+        : '';
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Expanded(child: Text(nombre, style: AppTexto.cuerpo)),
+          Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [
+              Text(principal,
+                  style: AppTexto.cifraFila.copyWith(color: colorCifra)),
+              if (secundaria.isNotEmpty)
+                Text(secundaria,
+                    style: AppTexto.secundario.copyWith(
+                        color: AppColores.textoSecundario(context))),
+            ],
+          ),
+        ],
       ),
     );
   }
@@ -4312,41 +4389,74 @@ class _ActividadScreenState extends State<ActividadScreen>
     final usd = kpi.$4;
     final totalCup = porCat.values.fold(0.0, (s, v) => s + v);
     final pendientes = filtrados.where((a) => a['_en_cola'] == true).length;
-    final desglose = <String>[];
+    // ACT-153 P-08: «con problema» con la noción de P-09
+    // (error + a revisar + rechazadas en cola).
+    final conProblema =
+        filtrados.where(conProblemaDeSubidaActividad).length;
+    // Por categoría (las líneas de hoy: solo > 0, mismo
+    // orden, Inscripciones plegada en Mensualidades).
+    final cats = <(String, double, double)>[];
     void lineaCat(String clave, String nombre) {
       // 20×20 T2 · S01-189: la categoría puede no venir
       // en el mapa (sin movimiento): vale cero.
       final c = porCat[clave] ?? 0;
       final u = porCatUsd[clave] ?? 0;
-      if (c > 0 || u > 0) {
-        desglose.add('$nombre ${montoTxtActividad(c, u)}');
-      }
+      if (c > 0 || u > 0) cats.add((nombre, c, u));
     }
 
     lineaCat('mensualidades', 'Mensualidades');
     lineaCat('diarios', 'Diarios');
     lineaCat('suplementos', 'Suplementos');
     lineaCat('servicios', 'Servicios');
-    // Comparativa con guarda honesta (M10 en su forma
-    // adjudicada): si el periodo anterior cae fuera del
-    // historial disponible, nota en vez de porcentaje.
+    // ACT-153 P-08: Por método — la MISMA función del
+    // desglose de la cabecera (P-07), en el orden fijo
+    // Efectivo · Transferencia · Fiado; la fila en cero
+    // no aparece.
+    final dm = desgloseMetodoActividad(filtrados);
+    final metodos = <(String, double, double, bool)>[
+      ('Efectivo', dm.efectivo.$1, dm.efectivo.$2, true),
+      ('Transferencia', dm.transferencia.$1, dm.transferencia.$2, true),
+      ('Fiado', dm.fiado.$1, dm.fiado.$2, false),
+    ].where((m) => m.$2 > 0 || m.$3 > 0).toList();
+    // Comparativa con guarda de cobertura. ACT-153 A-06:
+    // la guarda vieja solo saltaba si el periodo anterior
+    // quedaba ENTERO fuera; si el historial cubre el
+    // periodo actual y solo PARTE del anterior, salía un
+    // porcentaje inventado. Ahora la frontera es el día
+    // más viejo DEL FEED: si el inicio del periodo
+    // anterior es anterior a ese dato, la cobertura es
+    // parcial y se dice, sin porcentaje.
     Widget? comp;
     final ant = _rangoAnterior();
     if (ant != null) {
       final previo = _totalEnRango(_items, ant.$1, ant.$2);
+      final iniAnt = DateTime(ant.$1.year, ant.$1.month, ant.$1.day);
+      final viejo = DateTime.tryParse(_diaMasViejoFeed);
       var fuera = false;
-      if (previo <= 0 && _items.isNotEmpty) {
+      var parcial = false;
+      if (viejo != null) {
+        parcial = viejo.isAfter(iniAnt);
+        fuera = viejo.isAfter(DateTime(ant.$2.year, ant.$2.month,
+            ant.$2.day, 23, 59, 59));
+      } else if (previo <= 0 && _items.isNotEmpty) {
+        // Sin frontera de feed conocida, la guarda
+        // histórica (el ítem más viejo contra el fin del
+        // periodo anterior).
         final masViejo =
             instanteComparableActividad('${_items.last['ts'] ?? ''}');
         final finAnt = DateTime.utc(ant.$2.year, ant.$2.month, ant.$2.day,
             ant.$2.hour, ant.$2.minute, ant.$2.second);
         fuera = masViejo.isAfter(finAnt);
       }
-      if (fuera) {
+      if (fuera || parcial) {
         comp = Text(
-          'El periodo anterior cae fuera del historial '
-          'rápido: no hay datos para comparar.',
-          style: AppTexto.etiqueta
+          fuera
+              ? 'El periodo anterior cae fuera del historial '
+                  'rápido: no hay datos para comparar.'
+              : 'El periodo anterior solo está cubierto en '
+                  'parte por el historial rápido: no hay '
+                  'datos completos para comparar.',
+          style: AppTexto.secundario
               .copyWith(color: AppColores.textoSecundario(context)),
         );
       } else if (previo <= 0) {
@@ -4363,17 +4473,21 @@ class _ActividadScreenState extends State<ActividadScreen>
             _rutaFiltroActivo;
         final r = textoComparativa(
             actualCup, previo, hayFiltros ? '${ant.$3} (global)' : ant.$3);
+        // ACT-153 P-08: la comparativa es una línea
+        // discreta en secundario — bajar NO es un error
+        // (el texto y su flecha no cambian: textoComparativa
+        // es compartida y no se toca, matiz M-7).
         comp = Text(r.$1,
-            style: AppTexto.etiqueta.copyWith(
-                color: r.$2 == null
-                    ? AppColores.textoSecundario(context)
-                    : r.$2!
-                        ? AppColores.exito
-                        : AppColores.error));
+            style: AppTexto.secundario
+                .copyWith(color: AppColores.textoSecundario(context)));
       }
     }
     final haySerie = _serie.length >= 7 &&
         _serie.any((d) => ((d['total'] as num?)?.toInt() ?? 0) > 0);
+    final estiloSecundario13 = AppTexto.secundario
+        .copyWith(color: AppColores.textoSecundario(context));
+    final desdeTxt = segmentoDesdeActividad(
+        _diaMasViejoFeed, ahoraHabana().year);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
@@ -4396,55 +4510,87 @@ class _ActividadScreenState extends State<ActividadScreen>
             'Resumen · $_etiquetaVentana'
             '${(_filtro != 'todo' || _filtroActor != 'todos' || _filtroMonto != 'todo' || _busqueda.trim().isNotEmpty || _rutaFiltroActivo) ? ' · con los filtros actuales' : ''}',
             style: AppTexto.titulo),
-        const SizedBox(height: 8),
-        Text(
-          pendientes > 0
-              ? '${kpi.$1} acciones · + $pendientes pendientes '
-                  'de subir'
-              : '${kpi.$1} acciones',
-          style: AppTexto.secundario
-              .copyWith(color: AppColores.textoSecundario(context)),
+        // ACT-153 P-08: la COBERTURA va PRIMERO (la nota
+        // vieja al final del bloque desaparece: no se
+        // duplica). Solo si el feed está recortado.
+        if (_feedRecortado && _items.isNotEmpty && desdeTxt.isNotEmpty) ...[
+          const SizedBox(height: 8),
+          Text('Datos locales desde el $desdeTxt',
+              style: estiloSecundario13),
+        ],
+        const SizedBox(height: AppEspacio.xl),
+        // Conteo: los segmentos en cero se omiten; «con
+        // problema» va en semibold error cuando es > 0.
+        Text.rich(
+          TextSpan(
+            style: estiloSecundario13,
+            children: [
+              TextSpan(text: '${kpi.$1} acciones'),
+              if (pendientes > 0)
+                TextSpan(text: ' · $pendientes pendientes de subir'),
+              if (conProblema > 0)
+                TextSpan(
+                  text: ' · $conProblema con problema',
+                  style: const TextStyle(
+                      color: AppColores.error,
+                      fontWeight: FontWeight.w600),
+                ),
+            ],
+          ),
         ),
-        const SizedBox(height: 4),
-        Text(
-          // F2F-04 (103-02): el Resumen tampoco inventa «0 CUP».
-          // 1.50 (B4d-12): «Sin cobros» en neutro — el verde
-          // es solo para dinero real, también aquí.
-          'Total cobrado: '
-          '${montoTxtActividad(totalCup, usd).isEmpty ? 'Sin cobros' : montoTxtActividad(totalCup, usd)}',
-          style: AppTexto.subtitulo.copyWith(
-              fontWeight: FontWeight.bold,
-              color: montoTxtActividad(totalCup, usd).isEmpty
-                  ? AppColores.textoSecundario(context)
-                  : AppColores.exito),
-        ),
+        const SizedBox(height: AppEspacio.xl),
+        // El Total cobrado, PROTAGONISTA: rótulo discreto
+        // y la cifra en metrica 22 en verde; la segunda
+        // moneda debajo en cifraFila 14. «Sin cobros» en
+        // neutro, como hoy (F2F-04: nada de «0 CUP»).
+        Text('Total cobrado', style: estiloSecundario13),
+        const SizedBox(height: 2),
+        if (totalCup <= 0 && usd <= 0)
+          Text('Sin cobros',
+              style: AppTexto.metrica.copyWith(
+                  color: AppColores.textoSecundario(context)))
+        else ...[
+          Text(
+              totalCup > 0
+                  ? '+${fmtMonto(totalCup)} CUP'
+                  : '+${fmtMonto(usd)} USD',
+              style: AppTexto.metrica.copyWith(color: AppColores.exito)),
+          if (totalCup > 0 && usd > 0)
+            Text('+${fmtMonto(usd)} USD',
+                style: AppTexto.cifraFila
+                    .copyWith(color: AppColores.exito)),
+        ],
         if (comp != null) ...[
-          const SizedBox(height: 2),
+          const SizedBox(height: 8),
           comp,
         ],
-        if (desglose.isNotEmpty) ...[
+        // Por método ANTES que Por categoría (P-08).
+        if (metodos.isNotEmpty) ...[
+          const SizedBox(height: AppEspacio.xl),
+          Text('Por método',
+              style: AppTexto.subtitulo
+                  .copyWith(fontWeight: FontWeight.w600)),
           const SizedBox(height: 8),
-          for (final linea in desglose)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 2),
-              child: Text(linea, style: AppTexto.cuerpo),
-            ),
+          for (final m in metodos)
+            _filaDesgloseResumen(m.$1, m.$2, m.$3,
+                conMas: m.$4, cifraSecundaria: !m.$4),
         ],
-        if (_feedRecortado && _items.isNotEmpty) ...[
+        if (cats.isNotEmpty) ...[
+          const SizedBox(height: AppEspacio.xl),
+          Text('Por categoría',
+              style: AppTexto.subtitulo
+                  .copyWith(fontWeight: FontWeight.w600)),
           const SizedBox(height: 8),
-          Text(
-            'Calculado sobre las últimas 500 acciones '
-            '(desde ${fmtFecha(fechaNegocioHabana('${_items.last['ts'] ?? ''}'))}).',
-            style: AppTexto.etiqueta
-                .copyWith(color: AppColores.textoSecundario(context)),
-          ),
+          for (final c in cats)
+            _filaDesgloseResumen(c.$1, c.$2, c.$3, conMas: false),
         ],
+        // El Ritmo, al final y subordinado, como hoy.
         if (haySerie) ...[
           const Divider(height: 24),
           Text(
             'Ritmo del gym · últimos 30 días · todas las '
             'acciones del servidor, sin filtros',
-            style: AppTexto.metadato.copyWith(fontWeight: FontWeight.w600),
+            style: estiloSecundario13,
           ),
           const SizedBox(height: 8),
           GraficoBarrasDiarias(datos: _serie, altura: 56),
