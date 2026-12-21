@@ -793,6 +793,27 @@ bool esFiadoActividad(Map<String, dynamic> a) {
       !bajo.contains('saldado');
 }
 
+/// ACT-153 P-02: el vestido de un importe en la fila — el
+/// principio de lectura monetaria del diseño (§2.1). La
+/// jerarquía no miente: el verde con «+» es SOLO dinero
+/// publicado y cobrado; la cola se pinta en texto principal
+/// sin «+» (aún no ha subido); el fiado, en secundario; el
+/// gasto, con «−»; la anulada, tachada; y lo sin cobro con
+/// importe en el dato (la anulación, el reverso), en
+/// secundario sin «+». Lo que no mueve dinero no pinta
+/// importe: ni un «0» ni un «—». Pura.
+enum VestidoImporte { cobrado, enCola, fiado, gasto, anulada, sinCobro }
+
+VestidoImporte vestidoImporteActividad(Map<String, dynamic> a) {
+  if (a['_anulada'] == true) return VestidoImporte.anulada;
+  if (esFiadoActividad(a)) return VestidoImporte.fiado;
+  final accion = '${a['accion'] ?? ''}'.toLowerCase();
+  if (accion.contains('gasto')) return VestidoImporte.gasto;
+  if (a['_en_cola'] == true) return VestidoImporte.enCola;
+  if (esCobroServidor(accion)) return VestidoImporte.cobrado;
+  return VestidoImporte.sinCobro;
+}
+
 /// ACT-153 P-09: ¿la fila es una op en cola CON PROBLEMA
 /// (error al subir / a revisar / rechazada)? Esas ops NO
 /// suman en ningún total: hasta la 1.52 la valoración de la
@@ -4608,6 +4629,12 @@ class _ActividadScreenState extends State<ActividadScreen>
     final subtitulo = _subtituloNuevo(a, titulo);
     final fotoPath = cliId != null ? _fotos[cliId] : null;
     // Monto único (C2): solo a la derecha.
+    // ACT-153 P-02: el importe se compone para TODO ítem
+    // que trae dinero en el dato (como ya recompone el
+    // detalle), no solo para los cobros: la anulación
+    // enseña lo que deshace y el gasto lo que salió. El
+    // VESTIDO (signo, color, tachado) lo decide
+    // vestidoImporteActividad: el principio monetario.
     double badgeCup = 0, badgeUsd = 0;
     if (a['_en_cola'] == true) {
       badgeCup = (a['_monto_cup'] as num?)?.toDouble() ?? 0;
@@ -4621,7 +4648,7 @@ class _ActividadScreenState extends State<ActividadScreen>
         badgeCup = (a['_monto_fiado_cup'] as num?)?.toDouble() ?? 0;
         badgeUsd = (a['_monto_fiado_usd'] as num?)?.toDouble() ?? 0;
       }
-    } else if (_esCobroServidor(accion)) {
+    } else {
       final m = _montosDe(a);
       badgeCup = m.$1;
       badgeUsd = m.$2;
@@ -4633,15 +4660,22 @@ class _ActividadScreenState extends State<ActividadScreen>
     // F2F-07: el fiado LOCAL se pinta fiado igual que el del
     // servidor (antes la condición lo eximía y salía cobrado).
     final esFiadoItem = _esFiado(a);
-    // (1.36 H-B4 136-995) con las dos monedas, la tarjeta
-    // muestra las dos.
-    final montoTxt = esFiadoItem
-        ? '${montoTxtActividad(badgeCup, badgeUsd)} · fiado'
-        : (badgeCup > 0 && badgeUsd > 0)
-            ? '+${fmtMonto(badgeCup)} CUP + ${fmtMonto(badgeUsd)} USD'
-            : badgeUsd > 0
-                ? '+${fmtMonto(badgeUsd)} USD'
-                : '+${fmtMonto(badgeCup)} CUP';
+    final vestido = vestidoImporteActividad(a);
+    // ACT-153 P-02: una línea por moneda, CUP primero, y
+    // nunca se parte una cifra (antes las dos monedas iban
+    // en un solo texto que se cortaba a 2 líneas).
+    final signoMonto = switch (vestido) {
+      VestidoImporte.cobrado => '+',
+      VestidoImporte.gasto => '−',
+      _ => '',
+    };
+    final lineasMonto = <String>[
+      if (badgeCup > 0) '$signoMonto${fmtMonto(badgeCup)} CUP',
+      if (badgeUsd > 0) '$signoMonto${fmtMonto(badgeUsd)} USD',
+    ];
+    if (esFiadoItem && lineasMonto.isNotEmpty) {
+      lineasMonto[0] = '${lineasMonto[0]} · fiado';
+    }
     // v1.3.5 (Fase 1, C4): lookup O(1).
     final pendiente = _pendienteSync(a);
     // ACT-IMPL-18: la línea de detalle se calcula UNA vez
@@ -4722,23 +4756,37 @@ class _ActividadScreenState extends State<ActividadScreen>
                       // derecha se colapsa a lo que el monto
                       // necesita (hasta 210 dp, dos líneas).
                       constraints: const BoxConstraints(maxWidth: 210),
-                      // 1.50 (B4d-01): el monto también se
-                      // resalta al buscar (antes era Text
-                      // plano: buscar la cifra encontraba la
-                      // fila pero nada se encendía en ella).
-                      child: _textoResaltado(
-                        montoTxt,
-                        // ACT-IMPL-6: el importe es protagonista
-                        // (cifraFila: tabular y negrita).
-                        // ACT-IMPL-2: el fiado no va en verde de
-                        // cobrado.
-                        AppTexto.cifraFila.copyWith(
-                            color: esFiadoItem
-                                ? AppColores.textoSecundario(context)
-                                : AppColores.exito),
-                        // 1.50 (B4d-10): dos líneas para el
-                        // monto bimoneda, sin ellipsis a 150.
-                        2,
+                      // ACT-153 P-02: una línea por moneda
+                      // (CUP primero), cada una con el
+                      // vestido del principio monetario: el
+                      // verde con «+» es solo lo publicado y
+                      // cobrado; la cola va en principal sin
+                      // «+»; la anulada, tachada.
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.end,
+                        children: [
+                          for (final linea in lineasMonto)
+                            _textoResaltado(
+                              linea,
+                              AppTexto.cifraFila.copyWith(
+                                color: switch (vestido) {
+                                  VestidoImporte.cobrado =>
+                                    AppColores.exito,
+                                  VestidoImporte.fiado ||
+                                  VestidoImporte.anulada ||
+                                  VestidoImporte.sinCobro =>
+                                    AppColores.textoSecundario(context),
+                                  _ => null,
+                                },
+                                decoration:
+                                    vestido == VestidoImporte.anulada
+                                        ? TextDecoration.lineThrough
+                                        : null,
+                              ),
+                              1,
+                            ),
+                        ],
                       ),
                     ),
                   // ACT-IMPL-6: fuera el check verde y el
