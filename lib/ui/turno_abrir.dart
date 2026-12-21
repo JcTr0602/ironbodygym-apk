@@ -12,6 +12,7 @@ import '../app_log.dart';
 import '../auth.dart';
 import '../errores_sync.dart';
 import '../localdb.dart';
+import '../tiempo.dart';
 import '../turno_service.dart';
 import 'componentes.dart';
 
@@ -50,10 +51,64 @@ List<SuplenteTurno> normalizarSuplentesPorTelegram(
   return out;
 }
 
+/// 20×20 T4 · S10 m014a-01 (decisión de Jc, divergente
+/// de la recomendada): la última lista de suplentes leída
+/// BIEN en este proceso — la caché con la que la apertura
+/// puede salir si la lectura fresca falla, marcando el
+/// turno como no verificado. Sin caché (proceso recién
+/// abierto y primera lectura fallida) no hay con qué
+/// abrir: manda el bloqueo de SL-11.
+List<SuplenteTurno>? _suplentesCacheProceso;
+bool _suplentesDesdeCache = false;
+
+/// ¿La última lista entregada por [otrosEntrenadores]
+/// vino de la caché del proceso (la lectura fresca
+/// falló)? Lo lee la apertura para marcar el turno.
+bool get suplentesDesdeCache => _suplentesDesdeCache;
+
+/// La marca LOCAL de un turno abierto sin verificar la
+/// suplencia (meta, no sincroniza: es constancia de este
+/// teléfono, como la marca de nacimiento offline de una
+/// conversión).
+Future<void> marcarTurnoNoVerificado(String turnoId) =>
+    LocalDb.instance.setMeta(
+        'turno_no_verificado:$turnoId', isoHabana(ahoraHabana()));
+
+/// ¿Este turno se abrió con la suplencia sin verificar?
+Future<bool> turnoMarcadoNoVerificado(String turnoId) async {
+  final v =
+      await LocalDb.instance.getMeta('turno_no_verificado:$turnoId');
+  return v != null && v.isNotEmpty;
+}
+
 /// Los demás entrenadores (meta usuarios_apk), sin el
 /// propio, identificados por telegram_id (P-GES-59).
 /// Vacío si no hay nadie más configurado.
-Future<List<SuplenteTurno>> otrosEntrenadores() async {
+/// Con [permitirCache] (solo la apertura, por la
+/// decisión de Jc en S10 m014a-01), una lectura fallida
+/// devuelve la última lista buena del proceso en vez de
+/// lanzar, y [suplentesDesdeCache] lo declara.
+Future<List<SuplenteTurno>> otrosEntrenadores(
+    {bool permitirCache = false}) async {
+  try {
+    final lista = await _otrosEntrenadoresFresco();
+    _suplentesCacheProceso = lista;
+    _suplentesDesdeCache = false;
+    return lista;
+  } catch (e) {
+    final cache = _suplentesCacheProceso;
+    if (permitirCache && cache != null) {
+      _suplentesDesdeCache = true;
+      AppLog.aviso(
+          'turno_abrir', 'otros_entrenadores_desde_cache',
+          d: '$e');
+      return cache;
+    }
+    rethrow;
+  }
+}
+
+Future<List<SuplenteTurno>> _otrosEntrenadoresFresco() async {
   final yo = AuthService().telegramId;
   final crudos = <SuplenteTurno>[];
   try {
@@ -150,20 +205,46 @@ Future<(bool, SuplenteTurno?)> elegirCubreA(
 /// SL-11 (G12-5): si la lectura de entrenadores FALLA, la
 /// excepción sube al llamador (Home/hub la muestran amable)
 /// y el turno NO se abre: nunca un «normal» fingido.
+/// 20×20 T4 · S10 m014a-01 (decisión de Jc, divergente):
+/// con la última lista buena del proceso SÍ se abre — el
+/// que abre lo confirma sabiendo que la lista no se pudo
+/// comprobar, y el turno queda MARCADO como no verificado
+/// (marca local en meta; el hub la enseña en «Mi turno»).
+/// Sin lista en caché, manda SL-11 como siempre.
 Future<bool> abrirTurnoConSuplente(BuildContext context) async {
   // 1.50 (A9d-26): registros (nombre, tid), no nombres
   // aplanados — la elección es por identidad.
-  final otros = await otrosEntrenadores();
+  final otros = await otrosEntrenadores(permitirCache: true);
   // 1.36 H-C2 (136-786): el contexto se comprueba tras
   // CADA await, no solo tras el primero.
   if (!context.mounted) return false;
-  if (otros.isEmpty) {
-    await TurnoService.instance.abrirTurno();
-    return true;
+  final desdeCache = suplentesDesdeCache;
+  if (desdeCache) {
+    final okDegradado = await DialogoApp.confirmar(
+      context,
+      titulo: 'Abrir sin comprobar la suplencia',
+      mensaje: 'No se pudo comprobar la lista de '
+          'entrenadores. El turno se puede abrir con la '
+          'última lista conocida de este teléfono y '
+          'quedará marcado como NO verificado.',
+      aceptar: 'Abrir así',
+      cancelar: 'Ahora no',
+      icono: Icons.warning_amber_rounded,
+    );
+    if (okDegradado != true || !context.mounted) return false;
   }
-  final (cancelado, elegido) = await elegirCubreA(context, otros);
-  if (cancelado || !context.mounted) return false;
-  await TurnoService.instance.abrirTurno(cubreA: elegido?.nombre);
+  final String turnoId;
+  if (otros.isEmpty) {
+    turnoId = await TurnoService.instance.abrirTurno();
+  } else {
+    final (cancelado, elegido) = await elegirCubreA(context, otros);
+    if (cancelado || !context.mounted) return false;
+    turnoId = await TurnoService.instance
+        .abrirTurno(cubreA: elegido?.nombre);
+  }
+  if (desdeCache) {
+    await marcarTurnoNoVerificado(turnoId);
+  }
   return true;
 }
 

@@ -97,6 +97,10 @@ class _HubTurnosScreenState extends State<HubTurnosScreen> {
   // en curso; un segundo toque no apila diálogos ni ops.
   bool _guardandoSuplencia = false;
   Map<String, dynamic>? _miTurnoVisible;
+  // 20×20 T4 · S10 m014a-01: mi turno se abrió con la
+  // suplencia sin verificar (marca local de la apertura
+  // degradada) — la tarjeta «Mi turno» lo enseña.
+  bool _miTurnoNoVerificado = false;
   // Pendientes: (nombre, telegramId, cup, usd).
   List<({String nombre, int tid, double cup, double usd})> _pendientes =
       [];
@@ -408,6 +412,12 @@ class _HubTurnosScreenState extends State<HubTurnosScreen> {
         ],
         cierres: cierres,
       );
+      // 20×20 T4 · S10 m014a-01: la marca de no
+      // verificado de mi turno (meta local por turno_id).
+      final miNoVerificado = miVisible == null
+          ? false
+          : await turnoMarcadoNoVerificado(
+              '${miVisible['turno_id'] ?? ''}');
       // 1.50 (A9d-18): solo publica la carga vigente.
       if (!mounted || gen != _genCarga) return;
       setState(() {
@@ -421,6 +431,7 @@ class _HubTurnosScreenState extends State<HubTurnosScreen> {
         _coberturaHoy = coberturaHoy;
         _aperturasPorDia = aperturasPorDia;
         _miTurnoVisible = miVisible;
+        _miTurnoNoVerificado = miNoVerificado;
         _pendientes = pendientes;
         _errorPendientes = pendientesParcial;
         _errorCierres = cierresParcial;
@@ -1350,6 +1361,20 @@ class _HubTurnosScreenState extends State<HubTurnosScreen> {
                                     Text(
                                       'Cubres a $cubre.',
                                       style: AppTexto.secundario,
+                                    ),
+                                  // 20×20 T4 · S10 m014a-01:
+                                  // la marca de la apertura
+                                  // degradada, a la vista.
+                                  if (_miTurnoNoVerificado)
+                                    Text(
+                                      'Suplencia sin verificar: '
+                                      'el turno se abrió con la '
+                                      'lista de entrenadores '
+                                      'guardada.',
+                                      style: AppTexto.cuerpo.copyWith(
+                                          color:
+                                              AppColores.alertaTexto(
+                                                  context)),
                                     ),
                                   TextButton(
                                     onPressed: () async {
