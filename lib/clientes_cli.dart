@@ -666,11 +666,20 @@ bool congelacionTerminoAyer(DateTime? fin, {DateTime? ahora}) {
 
 /// Método normalizado en UN sitio para todo el flujo de
 /// inscripción con venta.
+///
+/// 20×20 T5 · M12 H-01: fail-closed — un método desconocido
+/// (incluido «mixto», prohibido por la regla de la casa:
+/// efectivo O transferencia, nunca mixto) NO se devuelve
+/// crudo como si fuera válido: devuelve '' (sin método) y
+/// el flujo lo trata como no elegido. Antes cualquier texto
+/// pasaba tal cual y las superficies que leen «no-efectivo
+/// = transferencia» lo pintaban como transferencia mientras
+/// la op lo guardaba crudo.
 String metodoNormalizadoVenta(String? metodo) {
   final m = (metodo ?? '').trim().toLowerCase();
   if (m.startsWith('transf')) return 'transferencia';
   if (m.startsWith('efect')) return 'efectivo';
-  return m;
+  return '';
 }
 
 /// Estados PROPIOS resueltos al abrir el flujo: permisos,

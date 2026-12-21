@@ -4658,7 +4658,11 @@ class _FichaScreenState extends State<FichaScreen> {
         fechaInicial: fechaCrudaP.length >= 10
             ? fechaCrudaP.substring(0, 10)
             : fechaCrudaP,
-        metodoInicial: '${p['metodo'] ?? 'efectivo'}',
+        // 20×20 T5 · S03-42: el método inicial es el del pago,
+        // TAL CUAL ('' si no tiene): precargar «efectivo»
+        // reclasificaba una transferencia o un pago sin
+        // método en silencio al corregir cualquier otro dato.
+        metodoInicial: '${p['metodo'] ?? ''}',
       ),
     );
     if (datos == null || !mounted) return;
@@ -4690,6 +4694,12 @@ class _FichaScreenState extends State<FichaScreen> {
     final cambiaFecha = fecha != fechaAntes;
     final cambiaMetodo =
         '${datos['metodo']}' != '${p['metodo'] ?? ''}';
+    // 20×20 T5 · S03-42: el «De» de la confirmación dice la
+    // verdad del dato — sin método se lee «Sin método», no
+    // el «Otro» genérico de la etiqueta de la ficha.
+    final metodoAntesTxt = (p['metodo'] == null || '${p['metodo']}'.isEmpty)
+        ? 'Sin método'
+        : etiquetaMetodoPagoFicha(p['metodo']);
     final confirma = await showDialog<bool>(
       context: context,
       builder: (ctx) => DialogoApp(
@@ -4699,7 +4709,7 @@ class _FichaScreenState extends State<FichaScreen> {
             // 20×20 T3 · S03-44: antes → después visible,
             // cada dato en su línea y el que cambia,
             // marcado — fuera el texto plano corrido.
-            'De: ${fmtMonto(p['monto'])} CUP — ${fmtFecha(p['fecha'] as String?)} — ${etiquetaMetodoPagoFicha(p['metodo'])}\n'
+            'De: ${fmtMonto(p['monto'])} CUP — ${fmtFecha(p['fecha'] as String?)} — $metodoAntesTxt\n'
             'A: ${fmtMonto(monto)} CUP${cambiaMonto ? ' (cambia)' : ''} — ${fmtFecha(fecha)}${cambiaFecha ? ' (cambia)' : ''} — ${etiquetaMetodoPagoFicha(datos['metodo'])}${cambiaMetodo ? ' (cambia)' : ''}\n'
             'Motivo: $motivo'),
         acciones: [
@@ -8145,6 +8155,17 @@ class _DialogoEditarPagoFichaState extends State<_DialogoEditarPagoFicha> {
               ),
             ],
           ),
+          // 20×20 T5 · S03-42: sin método guardado, el diálogo
+          // lo DICE y ningún chip finge la elección.
+          if (_metodo.isEmpty) ...[
+            const SizedBox(height: 4),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: Text('Este pago no tiene método guardado: elige uno para continuar.',
+                  style: AppTexto.metadato.copyWith(
+                      color: AppColores.errorTexto(context))),
+            ),
+          ],
           const SizedBox(height: 8),
           TextField(
             controller: _motivoCtrl,
@@ -8191,13 +8212,19 @@ class _DialogoEditarPagoFichaState extends State<_DialogoEditarPagoFicha> {
   /// 1.50 (B2b-17): validez en línea del diálogo de editar
   /// pago — el mismo parseo que el llamador aplica después
   /// (parseMontoEditable), fecha elegida y motivo escrito.
+  /// 20×20 T5 · S03-42: y método ELEGIDO — si el pago no
+  /// traía método, ningún chip nace marcado y Continuar
+  /// exige elegirlo expresamente (no se inventa «efectivo»).
   bool get _montoValido {
     final m = parseMontoEditable(_montoCtrl.text);
     return m != null && m > 0;
   }
 
   bool get _valido =>
-      _montoValido && _fecha != null && _motivoCtrl.text.trim().isNotEmpty;
+      _montoValido &&
+      _fecha != null &&
+      _motivoCtrl.text.trim().isNotEmpty &&
+      _metodo.isNotEmpty;
 }
 
 /// 1.30 (Oleada 7, clase B): diálogo de WhatsApp del regalo

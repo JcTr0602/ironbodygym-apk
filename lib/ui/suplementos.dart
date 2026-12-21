@@ -3045,6 +3045,31 @@ class _EditarSuplementoScreenState
             cancelar: 'Cancelar');
         if (!sigue || !mounted) return;
       }
+      // 20×20 T5 · S09 m016-01: vaciar el costo al EDITAR es
+      // un gesto expreso que NO se pierde en silencio. La
+      // semántica del servidor es «clave ausente = conservar»
+      // (la misma de G-A-38 con categoria_id): si la op
+      // omitiera la clave, el costo anterior sobreviviría
+      // contra el gesto. Se confirma en voz alta con el
+      // importe que se quita y la clave viaja con null
+      // explícito («quitar el costo»).
+      var costoLimpiado = false;
+      if (_editando &&
+          AuthService().isOwner &&
+          _iniCosto.trim().isNotEmpty &&
+          costoTxt.isEmpty) {
+        final sigue = await DialogoApp.confirmar(context,
+            titulo: 'Quitar el costo',
+            mensaje:
+                'Dejaste el costo vacío: al guardar, este '
+                'suplemento quedará SIN costo (tenía '
+                '${_iniCosto.trim()}). Si solo querías corregir '
+                'otro dato, cancela y vuelve a escribir el costo.',
+            aceptar: 'Quitar y guardar',
+            cancelar: 'Cancelar');
+        if (!sigue || !mounted) return;
+        costoLimpiado = true;
+      }
       // F2B-11: «guardando» solo desde aquí — ya validado y
       // confirmada la moneda; antes el botón decía «guardando»
       // mientras el dueño aún decidía en el diálogo de moneda.
@@ -3077,7 +3102,11 @@ class _EditarSuplementoScreenState
         if (_editando) 'suplemento_id': widget.suplemento!['id'],
         // v1.3.7: costo solo lo envía el dueño (el campo UI ya lo
         // restringe); umbral siempre.
-        if (AuthService().isOwner && costo != null && costo >= 0)
+        // 20×20 T5 · m016-01: con la limpieza confirmada, la
+        // clave viaja con null explícito (quitar el costo);
+        // sin gesto de vaciado y sin costo, no viaja (conservar).
+        if (AuthService().isOwner &&
+            ((costo != null && costo >= 0) || costoLimpiado))
           'costo': costo,
         'umbral_stock': umbral,
         // v1.4.3: presentación del envase. Al CREAR se manda

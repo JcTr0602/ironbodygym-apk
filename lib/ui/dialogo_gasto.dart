@@ -412,9 +412,24 @@ class _DialogoAgregarGastoState extends State<DialogoAgregarGasto> {
       final f = DateTime.tryParse('${ini['fecha'] ?? ''}');
       if (f != null) _fecha = DateTime(f.year, f.month, f.day);
       final cat = '${ini['categoria'] ?? ''}';
-      if (kCategoriasGasto.contains(cat)) _categoria = cat;
-      if (ini['metodo'] == 'transferencia') {
+      // 20×20 T5 · S06-127: la categoría guardada se conserva
+      // TAL CUAL aunque ya no esté en la lista cerrada — el
+      // selector la enseña como valor fuera de lista
+      // (P-GES-91), visible, y guardar la mantiene; antes una
+      // categoría fuera de lista se convertía en silencio en
+      // «Otros» al guardar la edición.
+      if (cat.isNotEmpty) _categoria = cat;
+      // 20×20 T5 · S06-127: ídem el método — solo las dos
+      // formas de la casa se fuerzan; cualquier otro valor
+      // guardado se conserva y se enseña fuera de lista, no
+      // se reclasifica a «efectivo» en silencio.
+      final metGuardado = '${ini['metodo'] ?? ''}';
+      if (metGuardado == 'transferencia') {
         _metodo = 'transferencia';
+      } else if (metGuardado == 'efectivo') {
+        _metodo = 'efectivo';
+      } else if (metGuardado.isNotEmpty) {
+        _metodo = metGuardado;
       }
       _notaCtrl.text = '${ini['nota'] ?? ''}';
     } else if (widget.categoriaInicial != null &&
@@ -644,8 +659,11 @@ class _DialogoAgregarGastoState extends State<DialogoAgregarGasto> {
             opciones: [
               for (final c in kCategoriasGasto) OpcionSelector(c, c),
             ],
-            alCambiar: (v) =>
-                setState(() => _categoria = v ?? 'Otros'),
+            alCambiar: (v) {
+              // 20×20 T5 · S06-131: sin sustitución silenciosa
+              // ante un null — se conserva el valor actual.
+              if (v != null) setState(() => _categoria = v);
+            },
           ),
           const SizedBox(height: 8),
           // F2G-02 (118-18): Método con el MISMO patrón de
@@ -658,8 +676,11 @@ class _DialogoAgregarGastoState extends State<DialogoAgregarGasto> {
               OpcionSelector('efectivo', 'Efectivo'),
               OpcionSelector('transferencia', 'Transferencia'),
             ],
-            alCambiar: (v) =>
-                setState(() => _metodo = v ?? 'efectivo'),
+            alCambiar: (v) {
+              // 20×20 T5 · S06-131: ídem categoría — un null
+              // no reclasifica el método a «efectivo».
+              if (v != null) setState(() => _metodo = v);
+            },
           ),
           const SizedBox(height: 8),
           CampoTexto(
