@@ -2147,8 +2147,14 @@ class _ActividadScreenState extends State<ActividadScreen>
       // con el conjunto armado de TODO el espejo (no solo
       // de los clientes del feed), como AuditoriaScreen.
       try {
+        // ACT-153 R-01: el conjunto sale del precorte SQL
+        // de LocalDb (solo filas con la marca presente y
+        // no-«no»), no del espejo entero decodificado; el
+        // predicado exacto esVistaProtegida decide sobre
+        // ese superconjunto, con el mismo resultado.
         final nombresProtegidos = <String>{
-          for (final c in await LocalDb.instance.allMirror('clientes'))
+          for (final c
+              in await LocalDb.instance.clientesConMarcaProtegido())
             if (esVistaProtegida(c, esDueno: esDueno))
               '${c['nombre'] ?? ''}'.trim().toLowerCase(),
         }..remove('');
@@ -2888,9 +2894,20 @@ class _ActividadScreenState extends State<ActividadScreen>
     // corregido después ("Maria Rodriguez" → "María Rodríguez").
     final norm =
         sinTildes(nombre).toLowerCase().trim().replaceAll(RegExp(r'\s+'), ' ');
+    // ACT-153 R-01: los candidatos salen del índice FTS de
+    // nombres (prefijo por token, tope 50) en vez del
+    // barrido del espejo entero; el predicado exacto de
+    // abajo decide, como antes. Si los candidatos llegan
+    // al tope del índice, el cliente buscado podría estar
+    // fuera de la ventana: se cae al barrido completo de
+    // siempre.
+    final idsFts = await LocalDb.instance.buscarClientesFtsIds(nombre);
+    final candidatos = (idsFts.isNotEmpty && idsFts.length < 50)
+        ? await LocalDb.instance.mirrorPorIds('clientes', idsFts)
+        : await LocalDb.instance.allMirror('clientes');
     Map<String, dynamic>? unico;
     var n = 0;
-    for (final c in await LocalDb.instance.allMirror('clientes')) {
+    for (final c in candidatos) {
       final nom = sinTildes('${c['nombre'] ?? ''}')
           .toLowerCase()
           .trim()

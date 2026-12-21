@@ -9409,6 +9409,40 @@ class LocalDb {
     }
   }
 
+  /// ACT-153 R-01: los clientes del espejo con la marca
+  /// `protegido` PRESENTE y no en una forma conocida de
+  /// «no» — precorte SQL por json_extract del conjunto que
+  /// Actividad armaba decodificando el espejo ENTERO en
+  /// cada carga de un no-dueño. El precorte es un
+  /// SUPERCONJUNTO de los protegidos (deja pasar, p. ej.,
+  /// 'FALSE' en mayúsculas): la decisión exacta la sigue
+  /// tomando el llamador con clienteEstaProtegido
+  /// (fail-closed) sobre estas filas. Si JSON1 no
+  /// responde (o una fila trae el JSON dañado y
+  /// json_extract lanza sobre ella), cae a [allMirror]:
+  /// para el llamador el resultado es el mismo, solo más
+  /// caro — el patrón de [mirrorFiltrado].
+  Future<List<Map<String, dynamic>>> clientesConMarcaProtegido() async {
+    final d = await db;
+    try {
+      final rows = await d.rawQuery(
+          "SELECT id, data FROM clientes "
+          "WHERE json_extract(data, '\$.protegido') IS NOT NULL "
+          "AND json_extract(data, '\$.protegido') "
+          "NOT IN (0, '0', 'false')");
+      final res = <Map<String, dynamic>>[];
+      for (final r in rows) {
+        try {
+          final m = jsonDecode(r['data'] as String) as Map<String, dynamic>;
+          res.add({...m, 'id': r['id']});
+        } catch (_) {}
+      }
+      return res;
+    } catch (_) {
+      return allMirror('clientes');
+    }
+  }
+
   /// 1.49 (A7a-02): cuenta las filas de un espejo cuyo campo
   /// del JSON vale [valor] SIN decodificar el espejo entero
   /// (la principal solo necesita el número para sus chips).
