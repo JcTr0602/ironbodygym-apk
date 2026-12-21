@@ -331,14 +331,20 @@ class _FichaAccesoScreenState extends State<FichaAccesoScreen> {
                       const SizedBox(height: AppEspacio.md),
                     ],
                     _seccionDatos(),
+                    const SizedBox(height: AppEspacio.lg),
+                    // 20×20 T4 · S03-121: las ACCIONES van
+                    // segundas, tras los datos y ANTES de la
+                    // foto personal — quedaban terceras y
+                    // fuera del primer pantallazo a 360 dp:
+                    // la acción de restaurar el acceso es lo
+                    // primero que se busca en esta ficha.
+                    _seccionAcciones(),
                     // Ítem 12: foto personal del cliente — SOLO el
                     // dueño: con otro rol el widget ni se construye.
                     if (AuthService().isOwner) ...[
                       const SizedBox(height: AppEspacio.lg),
                       SeccionFotoPersonal(clienteId: widget.clienteId),
                     ],
-                    const SizedBox(height: AppEspacio.lg),
-                    _seccionAcciones(),
                     const SizedBox(height: AppEspacio.lg),
                     _seccionHistorial(),
                     const SizedBox(height: AppEspacio.lg),
@@ -539,18 +545,57 @@ class _FichaAccesoScreenState extends State<FichaAccesoScreen> {
     // la misma RPC con distinto título de
     // confirmación; la confirmación unificada vive
     // en resetearPinAcceso (esReenvio: null).
-    final principal = FilledButton.icon(
-      icon: const Icon(Icons.pin_rounded, size: 18),
-      label: const Text('Restablecer acceso'),
-      onPressed: _ocupado || revocado
-          ? null
-          : () => _conOcupado(() => resetearPinAcceso(context,
-                clienteId: widget.clienteId,
-                nombre: '${a['nombre'] ?? 'el cliente'}',
-                telefono: '${a['telefono'] ?? ''}',
-                esReenvio: null,
-                alTerminar: _refrescarTodo)),
-    );
+    void accionRestablecer() {
+      _conOcupado(() => resetearPinAcceso(
+            context,
+            clienteId: widget.clienteId,
+            nombre: '${a['nombre'] ?? 'el cliente'}',
+            telefono: '${a['telefono'] ?? ''}',
+            esReenvio: null,
+            alTerminar: _refrescarTodo,
+          ));
+    }
+    // 20×20 T4 · S03-134/S03-136: UNA sola acción primaria
+    // por estado, y es la que restaura en ese estado:
+    // · revocado → «Reactivar acceso» (antes el principal
+    //   era «Restablecer acceso» DESHABILITADO y reactivar
+    //   quedaba plegado entre las ocasionales: la ficha
+    //   enseñaba como salida un botón muerto y escondía
+    //   el vivo).
+    // · bloqueado → «Desbloquear» (vive en botonBloqueo
+    //   como FilledButton) y «Restablecer acceso» baja a
+    //   OutlinedButton: dos primarios a la vez se leían
+    //   como dos salidas equivalentes y no lo son.
+    // · resto → «Restablecer acceso», como hasta ahora.
+    final principal = revocado
+        ? FilledButton.icon(
+            icon: const Icon(Icons.restore_rounded, size: 18),
+            label: const Text('Reactivar acceso'),
+            onPressed: _ocupado
+                ? null
+                : () => _conOcupado(() => accionSimpleAcceso(
+                      context,
+                      clienteId: widget.clienteId,
+                      tipo: 'acceso_reactivar',
+                      mensajeOk: 'Acceso reactivado.',
+                      confirmarAntes: true,
+                      titulo: 'Reactivar acceso',
+                      texto:
+                          'El cliente volverá a poder entrar a la app con su cuenta.',
+                      alTerminar: _refrescarTodo,
+                    )),
+          )
+        : bloqueado
+            ? OutlinedButton.icon(
+                icon: const Icon(Icons.pin_rounded, size: 18),
+                label: const Text('Restablecer acceso'),
+                onPressed: _ocupado ? null : accionRestablecer,
+              )
+            : FilledButton.icon(
+                icon: const Icon(Icons.pin_rounded, size: 18),
+                label: const Text('Restablecer acceso'),
+                onPressed: _ocupado ? null : accionRestablecer,
+              );
     // El bloqueo/desbloqueo responde al estado VIGENTE:
     // es la acción contextual, queda junto a la principal.
     final Widget? botonBloqueo = !revocado && !bloqueado
@@ -586,9 +631,11 @@ class _FichaAccesoScreenState extends State<FichaAccesoScreen> {
               )
             : null;
     // SL-2 G03-2: las acciones OCASIONALES (forzar PIN,
-    // cerrar sesión, cambiar teléfono, revocar/reactivar)
-    // ya no ocupan espacio permanente de golpe: van
-    // PLEGADAS tras un solo control que las resume.
+    // cerrar sesión, revocar) ya no ocupan espacio
+    // permanente de golpe: van PLEGADAS tras un solo
+    // control que las resume. (20×20 T4 · S03-134:
+    // reactivar salió del pliegue — es la acción
+    // principal cuando el acceso está revocado.)
     final ocasionales = <Widget>[
       if (!revocado)
         OutlinedButton.icon(
@@ -628,42 +675,25 @@ class _FichaAccesoScreenState extends State<FichaAccesoScreen> {
                     alTerminar: _refrescarTodo,
                   )),
         ),
-      if (revocado)
-        FilledButton.icon(
-          icon: const Icon(Icons.restore_rounded, size: 18),
-          label: const Text('Reactivar acceso'),
-          onPressed: _ocupado
-              ? null
-              : () => _conOcupado(() => accionSimpleAcceso(
-                    context,
-                    clienteId: widget.clienteId,
-                    tipo: 'acceso_reactivar',
-                    mensajeOk: 'Acceso reactivado.',
-                    confirmarAntes: true,
-                    titulo: 'Reactivar acceso',
-                    texto:
-                        'El cliente volverá a poder entrar a la app con su cuenta.',
-                    alTerminar: _refrescarTodo,
-                  )),
-        ),
     ];
     // 1.50 (B2b-16): «Cambiar teléfono» se PROMOCIONA al
     // Wrap principal (es dato de identidad, no ocasional):
-    // fuera del pliegue «Más acciones» y sin pintarse
-    // deshabilitado cuando el acceso está revocado.
-    final Widget? botonTelefono = revocado
-        ? null
-        : OutlinedButton.icon(
-            icon: const Icon(Icons.phone_rounded, size: 18),
-            label: const Text('Cambiar teléfono'),
-            onPressed: _ocupado
-                ? null
-                : () => _conOcupado(() => cambiarTelefonoAcceso(
-                    context,
-                    clienteId: widget.clienteId,
-                    telefonoActual: '${a['telefono'] ?? ''}',
-                    alTerminar: _refrescarTodo)),
-          );
+    // fuera del pliegue «Más acciones».
+    // 20×20 T4 · S03-135: también con el acceso REVOCADO —
+    // antes desaparecía justo entonces y obligaba a
+    // reactivar con el número anterior (quizá ya perdido)
+    // para poder cambiar el teléfono después.
+    final Widget? botonTelefono = OutlinedButton.icon(
+      icon: const Icon(Icons.phone_rounded, size: 18),
+      label: const Text('Cambiar teléfono'),
+      onPressed: _ocupado
+          ? null
+          : () => _conOcupado(() => cambiarTelefonoAcceso(
+              context,
+              clienteId: widget.clienteId,
+              telefonoActual: '${a['telefono'] ?? ''}',
+              alTerminar: _refrescarTodo)),
+    );
     return Tarjeta(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
