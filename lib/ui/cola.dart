@@ -3729,6 +3729,18 @@ class _ColaScreenState extends State<ColaScreen> {
     final total = _fotosPendientes + _fotosSubiendo;
     final gruposVisibles =
         _fotosGrupos.where((g) => g.estadoConjunto != 'error').toList();
+    // 1.54 (P-05): con 1–3 fotos vivas las filas se pintan
+    // DIRECTAS, sin pliegue: el entrenador confirma sus
+    // fotos sin tocar nada (H-03). Con 4 o más, se pintan
+    // las 2 primeras y una fila «Ver todas las fotos (K)»
+    // despliega el resto. El pliegue cerrado de siempre
+    // solo sobrevive como estado inicial de esa lista
+    // larga.
+    final kVisibles = gruposVisibles.length;
+    final pocasFotos = kVisibles >= 1 && kVisibles <= 3;
+    final muchasFotos = kVisibles >= 4;
+    final mostrarFilas =
+        kVisibles > 0 && (pocasFotos || _fotosExpandido);
     // 1.37 (D-03): el estado sin verificar no es verde ni
     // ámbar: neutro, como lo pinta salud_sync para lo no
     // leído.
@@ -3743,9 +3755,13 @@ class _ColaScreenState extends State<ColaScreen> {
             // 1.37 (D-03): con el filtro caído, tocar la
             // tarjeta REINTENTA la carga (la superficie ya
             // existía; no se inventa UI nueva).
+            // 1.54 (P-05): la cabecera solo pliega/despliega
+            // cuando hay lista larga (≥4); con 1–3 las
+            // filas ya están a la vista y no hay nada que
+            // plegar.
             onTap: _fotosSinVerificar
                 ? () => _cargar()
-                : (total > 0
+                : (muchasFotos
                     ? () => setState(() => _fotosExpandido = !_fotosExpandido)
                     : null),
             borderRadius: BorderRadius.circular(AppRadio.sm),
@@ -3778,17 +3794,27 @@ class _ColaScreenState extends State<ColaScreen> {
                     // la casa para lo no leído), nunca un
                     // «Al día» fingido sobre fotos que no se
                     // pudieron comprobar.
+                    // 1.54 (P-05): la pastilla omite
+                    // cualquier contador en cero (regla de
+                    // la casa: filas en cero no aparecen):
+                    // fuera el «0 subiendo» de H-03.
                     _fotosSinVerificar
                         ? 'Sin verificar'
                         : (total == 0
                             ? 'Al día'
-                            : '$_fotosPendientes pendientes · '
-                                '$_fotosSubiendo subiendo'),
+                            : (_fotosPendientes > 0 && _fotosSubiendo > 0
+                                ? '$_fotosPendientes pendientes · '
+                                    '$_fotosSubiendo subiendo'
+                                : (_fotosPendientes > 0
+                                    ? '$_fotosPendientes por subir'
+                                    : '$_fotosSubiendo subiendo'))),
                     style: AppTexto.metadato
                         .copyWith(color: color, fontWeight: FontWeight.w600),
                   ),
                 ),
-                if (total > 0)
+                // 1.54 (P-05): el chevron solo existe
+                // cuando hay algo que plegar (lista larga).
+                if (muchasFotos)
                   Icon(
                     _fotosExpandido
                         ? Icons.expand_less_rounded
@@ -3798,7 +3824,36 @@ class _ColaScreenState extends State<ColaScreen> {
               ],
             ),
           ),
-          if (_fotosExpandido && gruposVisibles.isNotEmpty) ...[
+          // 1.54 (P-05): lista larga sin desplegar — las
+          // 2 primeras filas y la puerta a verlas todas.
+          if (muchasFotos && !_fotosExpandido) ...[
+            const SizedBox(height: 8),
+            const Divider(height: 1),
+            for (final g in gruposVisibles.take(2))
+              _filaFotoGrupo(context, g),
+            InkWell(
+              onTap: () => setState(() => _fotosExpandido = true),
+              borderRadius: BorderRadius.circular(AppRadio.sm),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 8),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        'Ver todas las fotos ($kVisibles)',
+                        style: AppTexto.secundario.copyWith(
+                            color: AppColores.textoSecundario(context),
+                            fontWeight: FontWeight.w600),
+                      ),
+                    ),
+                    Icon(Icons.expand_more_rounded,
+                        color: AppColores.textoSecundario(context)),
+                  ],
+                ),
+              ),
+            ),
+          ],
+          if (mostrarFilas) ...[
             const SizedBox(height: 8),
             const Divider(height: 1),
             // 1.35 (CAMPO-9): una fila por FOTO (grupo de
@@ -3806,6 +3861,8 @@ class _ColaScreenState extends State<ColaScreen> {
             // 1.39 (GD-07): solo los grupos que NO están
             // en error (gruposVisibles): los de error se
             // listan en «Qué falló».
+            // 1.54 (P-05): con 1–3 fotos esta zona nace
+            // pintada; con ≥4 solo tras desplegar.
             for (final g in (_fotosMostrarTodas
                 ? gruposVisibles
                 : gruposVisibles.take(12).toList()))
