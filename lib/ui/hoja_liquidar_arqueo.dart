@@ -890,24 +890,38 @@ class _HojaLiquidarArqueoState extends State<HojaLiquidarArqueo> {
                     style: AppTexto.cuerpo
                         .copyWith(fontWeight: FontWeight.w600),
                   ),
-                  Text(
-                    _esperado > 0
-                        ? 'Registra el efectivo que te entregó '
-                            'en mano contra el libro de entregas. '
-                            'Si supera el pendiente, el exceso '
-                            'queda como recogida anticipada '
-                            '(«Recogido sin aplicar») y se '
-                            'descuenta solo cuando el entrenador '
-                            'sincronice sus pagos. NO crea la '
-                            'liquidación de cierre.'
-                        : 'Este entrenador no debe nada ahora '
-                            'mismo. Igual puedes registrar lo '
-                            'que te entregó en mano: queda como '
-                            'recogida anticipada («Recogido sin '
-                            'aplicar») y se descuenta solo '
-                            'cuando sincronice sus pagos.',
-                    style: AppTexto.metadato.copyWith(
-                        color: AppColores.textoSecundario(context)),
+                  // 20×20 T2 · S06-46: la explicación larga
+                  // de cada modo va PLEGADA tras «Cómo
+                  // funciona» — contiene las reglas del
+                  // exceso/recogida (consulta ocasional), no
+                  // texto permanente empujando el conteo.
+                  ExpansionTile(
+                    tilePadding: EdgeInsets.zero,
+                    childrenPadding: EdgeInsets.zero,
+                    title: const Text('Cómo funciona',
+                        style: AppTexto.secundario),
+                    children: [
+                      Text(
+                        _esperado > 0
+                            ? 'Registra el efectivo que te entregó '
+                                'en mano contra el libro de entregas. '
+                                'Si supera el pendiente, el exceso '
+                                'queda como recogida anticipada '
+                                '(«Recogido sin aplicar») y se '
+                                'descuenta solo cuando el entrenador '
+                                'sincronice sus pagos. NO crea la '
+                                'liquidación de cierre.'
+                            : 'Este entrenador no debe nada ahora '
+                                'mismo. Igual puedes registrar lo '
+                                'que te entregó en mano: queda como '
+                                'recogida anticipada («Recogido sin '
+                                'aplicar») y se descuenta solo '
+                                'cuando sincronice sus pagos.',
+                        style: AppTexto.metadato.copyWith(
+                            color:
+                                AppColores.textoSecundario(context)),
+                      ),
+                    ],
                   ),
                 ] else ...[
                   Text(
@@ -916,12 +930,21 @@ class _HojaLiquidarArqueoState extends State<HojaLiquidarArqueo> {
                     style: AppTexto.cuerpo
                         .copyWith(fontWeight: FontWeight.w600),
                   ),
-                  Text(
-                    'Calculado solo sobre datos confirmados por el '
-                    'servidor, con adelantos y arrastres ya neteados '
-                    '(la misma cifra del Arqueo).',
-                    style: AppTexto.metadato.copyWith(
-                        color: AppColores.textoSecundario(context)),
+                  ExpansionTile(
+                    tilePadding: EdgeInsets.zero,
+                    childrenPadding: EdgeInsets.zero,
+                    title: const Text('Cómo funciona',
+                        style: AppTexto.secundario),
+                    children: [
+                      Text(
+                        'Calculado solo sobre datos confirmados por el '
+                        'servidor, con adelantos y arrastres ya neteados '
+                        '(la misma cifra del Arqueo).',
+                        style: AppTexto.metadato.copyWith(
+                            color:
+                                AppColores.textoSecundario(context)),
+                      ),
+                    ],
                   ),
                 ],
                 // 1.39 (Argón M3B-03): la cifra ACTUAL de
@@ -1026,10 +1049,15 @@ class _HojaLiquidarArqueoState extends State<HojaLiquidarArqueo> {
                     title: const Text(
                         'Abrir expediente por esta diferencia',
                         style: AppTexto.cuerpo),
-                    subtitle: const Text(
-                        'Solo si NO es el arrastre normal: queda '
-                        'registrada con causa y resolución.',
-                        style: AppTexto.metadato),
+                    // 20×20 T2 · S06-48: la glosa de dos
+                    // líneas solo se despliega al marcarlo,
+                    // como en el Detalle de Arqueo (S06-30).
+                    subtitle: _abrirExp
+                        ? const Text(
+                            'Solo si NO es el arrastre normal: queda '
+                            'registrada con causa y resolución.',
+                            style: AppTexto.metadato)
+                        : null,
                   ),
                   if (_abrirExp)
                     TextField(
