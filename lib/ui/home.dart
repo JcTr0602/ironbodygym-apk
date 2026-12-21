@@ -5964,12 +5964,31 @@ class _HomeScreenState extends State<HomeScreen>
         if (!mounted) return;
         final estado = '${res['estado'] ?? ''}';
         final conInc = res['tiene_incidencias'] == 1;
-        mostrarSnack(context, estado == 'cerrado_sincronizado'
-                ? (conInc
-                    ? 'Turno cerrado ✓ con incidencias ⚠️'
-                    : 'Turno cerrado ✓')
-                : 'Turno cerrado ⏳ (pendiente de sincronizar)'
-                    '${conInc ? ' con incidencias ⚠️' : ''}', significado: SignificadoChip.exito);
+        // 20×20 T3 · S01-35: solo un estado de cierre
+        // REAL se anuncia como cerrado — antes todo lo
+        // que no era cerrado_sincronizado (incluido el
+        // estado vacío) salía como «cerrado pendiente»,
+        // afirmando un cierre que no consta.
+        if (estado == 'cerrado_sincronizado') {
+          mostrarSnack(context,
+              conInc
+                  ? 'Turno cerrado ✓ con incidencias ⚠️'
+                  : 'Turno cerrado ✓',
+              significado: SignificadoChip.exito);
+        } else if (estado == 'cerrado_local') {
+          mostrarSnack(context,
+              'Turno cerrado ⏳ (pendiente de sincronizar)'
+              '${conInc ? ' con incidencias ⚠️' : ''}',
+              significado: SignificadoChip.exito);
+        } else {
+          AppLog.error('home', 'cerrar_turno_estado_raro',
+              d: estado);
+          mostrarSnack(context,
+              'El cierre no se pudo confirmar '
+              '(${estado.isEmpty ? 'sin estado' : estado}): '
+              'revisa el turno antes de darlo por cerrado.',
+              significado: SignificadoChip.alerta);
+        }
         await _cargar(forceRefresh: true);
         return; // fin del flujo
       }
