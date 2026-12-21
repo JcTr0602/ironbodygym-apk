@@ -414,16 +414,31 @@ class _ComparativaEntrenadoresScreenState
           // 1.36 H-B3 (136-738): y se pueden ELEGIR con los
           // chips (antes el resto de perfiles no tenía forma
           // de verse).
-          if (_filas.length > 3) ...[
-            Padding(
-              padding: const EdgeInsets.only(bottom: AppEspacio.sm),
-              child: Text(
-                'Elige hasta 3 perfiles de ${_filas.length} '
-                'con actividad (sin elegir: los 3 con más).',
-                style: AppTexto.metadato,
+          if (_filas.length > 3)
+            // 20×20 T2 · S07-27: el selector de perfiles va
+            // PLEGADO — el Wrap de chips permanente empujaba
+            // la tabla, que es la protagonista; el título del
+            // pliegue dice quién está en la tabla ahora y los
+            // chips viven dentro, con su misma lógica.
+            ExpansionTile(
+              tilePadding: EdgeInsets.zero,
+              childrenPadding: EdgeInsets.zero,
+              title: Text(
+                'Perfiles en la tabla: '
+                '${cols.isEmpty ? 'ninguno' : cols.map((f) => '${f['nombre']}').join(', ')}',
+                style: AppTexto.secundario,
               ),
-            ),
-            Wrap(
+              children: [
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: Text(
+                    'Elige hasta 3 perfiles de ${_filas.length} '
+                    'con actividad (sin elegir: los 3 con más).',
+                    style: AppTexto.metadato,
+                  ),
+                ),
+                const SizedBox(height: AppEspacio.xs),
+                Wrap(
               spacing: AppEspacio.xs,
               runSpacing: AppEspacio.xs,
               children: [
@@ -465,17 +480,19 @@ class _ComparativaEntrenadoresScreenState
                   ),
               ],
             ),
-            const SizedBox(height: AppEspacio.sm),
-          ],
+                const SizedBox(height: AppEspacio.sm),
+              ],
+            ),
           // G-A-29: selección tocada y vacía = tabla vacía
-          // con su texto (los chips de arriba siguen vivos
+          // con su texto (los chips del pliegue siguen vivos
           // para volver a elegir).
           if (cols.isEmpty)
             const Padding(
               padding: EdgeInsets.symmetric(vertical: AppEspacio.md),
               child: Text(
-                'Sin perfiles elegidos: toca un nombre arriba '
-                'para ver su comparativa.',
+                'Sin perfiles elegidos: despliega «Perfiles '
+                'en la tabla» y toca un nombre para ver su '
+                'comparativa.',
                 style: AppTexto.cuerpo,
               ),
             )
