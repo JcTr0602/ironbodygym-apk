@@ -1140,8 +1140,10 @@ Future<List<String>> detallesDeOp(Map<String, dynamic> op) async {
 /// mismos detalles que la pantalla ya resuelve
 /// ([detallesDeOp], con su guarda de protegido: de un
 /// cliente protegido no sale ni el nombre ni el monto).
-/// Sin importe resoluble no hay contexto: la op no es
-/// de dinero o no trae monto. La consumen la fila
+/// Sin importe resoluble no hay contexto de DINERO —
+/// salvo la entrega confirmada (S14-05), que no trae
+/// monto pero sí entrenador e ítems, y también se
+/// enseña. La consumen la fila
 /// fallida, las recientes y el diálogo de cancelar —
 /// decidir sobre dinero sin ver de quién ni cuánto era
 /// el error que la adjudicación caza.
@@ -1149,6 +1151,7 @@ Future<String?> contextoDineroDeOp(Map<String, dynamic> op) async {
   final d = await detallesDeOp(op);
   String? persona;
   String? importe;
+  String? items;
   for (final linea in d) {
     if (linea.startsWith('Cliente: ')) {
       persona ??= linea.substring('Cliente: '.length);
@@ -1166,10 +1169,22 @@ Future<String?> contextoDineroDeOp(Map<String, dynamic> op) async {
       importe ??= linea.substring('Total cobrado: '.length);
     } else if (linea.startsWith('Total: ')) {
       importe ??= linea.substring('Total: '.length);
+    } else if (linea.startsWith('Ítems: ')) {
+      items ??= linea.substring('Ítems: '.length);
     }
   }
-  if (importe == null) return null;
-  return [if (persona != null) persona, importe].join(' · ');
+  if (importe != null) {
+    return [if (persona != null) persona, importe].join(' · ');
+  }
+  // 20×20 T3 · S14-05: sin importe resoluble pero CON
+  // persona (la entrega confirmada no trae monto en su
+  // payload: trae entrenador e ítems) el contexto existe
+  // igual — cancelar/descartar una entrega enseñará de
+  // quién era y qué llevaba, no nada.
+  if (persona != null) {
+    return [persona, if (items != null) items].join(' · ');
+  }
+  return null;
 }
 
 /// Chip de estado para operaciones (v1.0.9.1).
@@ -2200,9 +2215,13 @@ class _ColaScreenState extends State<ColaScreen> {
       ...fallidasVisibles,
     ]) {
       final crudo = '${op['payload'] ?? ''}';
+      // 20×20 T3 · S14-05: la entrega confirmada no trae
+      // monto/neto/total en su payload — sin esta vía,
+      // su contexto (entrenador e ítems) nunca se pedía.
       if (!crudo.contains('"monto"') &&
           !crudo.contains('"neto"') &&
-          !crudo.contains('"total"')) {
+          !crudo.contains('"total"') &&
+          '${op['tipo']}' != 'confirmar_entrega') {
         continue;
       }
       try {
