@@ -8,6 +8,7 @@
 // actualiza el espejo de forma optimista. Antes de publicar se
 // muestra la vista previa en modo sala (M4) con «Confirmar y
 // publicar». Retirar encola guia_retirar.
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -124,12 +125,14 @@ class _GuiaEditorScreenState extends State<GuiaEditorScreen> {
     final p = widget.publicado;
     final b = widget.borrador;
     Map<String, dynamic>? doc;
+    var borradorCorrupto = false;
     if (b != null) {
       try {
         doc = Map<String, dynamic>.from(
             jsonDecode('${b['data']}') as Map);
       } catch (_) {
         doc = null;
+        borradorCorrupto = true;
         // A10-26·j (1.50): el borrador corrupto se descarta
         // (el editor abre en blanco), pero se AVISA una vez
         // en lenguaje llano — antes se tragaba en silencio y
@@ -150,6 +153,31 @@ class _GuiaEditorScreenState extends State<GuiaEditorScreen> {
       _imagenCambiada =
           b['imagen_cambiada'] == 1 || b['imagen_cambiada'] == true;
       _imagenLocal = '${b['imagen_local'] ?? ''}';
+      if (borradorCorrupto) {
+        // 20×20 T3 · GG-01: «Se descartó» ahora es verdad
+        // — la fila del borrador dañado se BORRA (y su
+        // imagen local si la tenía): antes el aviso lo
+        // decía pero el borrador seguía guardado y
+        // reaparecía al reabrir. El slug queda tecleado
+        // para que la ficha nueva nazca con el mismo.
+        _borradorGuardado = false;
+        _tieneImagen = false;
+        _imagenCambiada = false;
+        final slugCorrupto = '${b['slug']}';
+        final imagenCorrupta = _imagenLocal;
+        _imagenLocal = '';
+        unawaited(() async {
+          try {
+            await _db.guiaEliminarBorrador(slugCorrupto);
+            if (imagenCorrupta.isNotEmpty) {
+              await _db.guiaBorrarImagenLocal(imagenCorrupta);
+            }
+          } catch (e) {
+            AppLog.error('ui', 'guia_borrador_corrupto_fallo',
+                d: '$e');
+          }
+        }());
+      }
       if (p != null) {
         _imagenRev = (p['imagen_rev'] as num?)?.toInt() ?? 0;
         _publicadoExiste = true;
@@ -783,11 +811,15 @@ class _GuiaEditorScreenState extends State<GuiaEditorScreen> {
       peligro: true,
     );
     if (confirmar != true || !mounted) return;
-    if (_imagenLocal.isNotEmpty) {
-      await _db.guiaBorrarImagenLocal(_imagenLocal);
-    }
+    // 20×20 T3 · G-01: el fichero local NO se borra al
+    // quitar — solo se marca la ficha sin imagen
+    // (_tieneImagen=false: ningún consumidor enseña ni
+    // sube la foto sin esa marca) y la ruta queda en
+    // _imagenLocal, persistida en el borrador. El
+    // borrado del fichero ocurre SOLO al publicar (la
+    // vía de rutaSubida de _publicar): si nunca se
+    // publica, la foto local no se perdió.
     setState(() {
-      _imagenLocal = '';
       _tieneImagen = false;
       _imagenCambiada = true;
     });
