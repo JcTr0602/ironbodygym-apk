@@ -981,10 +981,14 @@ class _ReportesPlusScreenState extends State<ReportesPlusScreen> {
                     // que haría pasar lo encolado por hecho.
                     if (_totalConfirmadoHoy > 0)
                       Text(
+                        // 20×20 T5 · S07-61: cada fragmento
+                        // solo con su cifra — si hoy solo
+                        // hay en camino, ya no sale un
+                        // «0 CUP en el servidor» falso.
                         'Confirmado hoy: '
-                        '${fmtMonto(_totalesHoy.servidor)} CUP en el '
-                        'servidor'
-                        '${_totalesHoy.enCamino > 0 ? ' · ${fmtMonto(_totalesHoy.enCamino)} CUP en camino' : ''}',
+                        '${_totalesHoy.servidor > 0 ? '${fmtMonto(_totalesHoy.servidor)} CUP en el servidor' : ''}'
+                        '${_totalesHoy.servidor > 0 && _totalesHoy.enCamino > 0 ? ' · ' : ''}'
+                        '${_totalesHoy.enCamino > 0 ? '${fmtMonto(_totalesHoy.enCamino)} CUP en camino' : ''}',
                         style: AppTexto.secundario,
                       ),
                     if (_rechazadosHoyVista > 0)
@@ -1210,6 +1214,16 @@ class _ReportesPlusScreenState extends State<ReportesPlusScreen> {
               Text('Importe no legible en el reporte',
                   style: AppTexto.displayPequeno
                       .copyWith(color: AppColores.alerta))
+            else if (hd4)
+              // 20×20 T5 · S07-64: en HD4 el héroe es el
+              // importe que se va a COBRAR (el vigente,
+              // por el que confirma el botón), no el
+              // reportado — el reportado queda en el
+              // aviso de abajo con ambos precios.
+              Text(
+                  '${fmtMonto(_precioVigentePaquete(r))} CUP',
+                  style: AppTexto.displayPequeno
+                      .copyWith(color: AppColores.naranja))
             else
               Text('${fmtMonto(r.monto)} CUP',
                   style: AppTexto.displayPequeno
@@ -1518,7 +1532,13 @@ class _ReportesPlusScreenState extends State<ReportesPlusScreen> {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   BotonSecundario(
-                    texto: 'Confirmar residual',
+                    // 20×20 T5 · S07-70: el botón del
+                    // convertido también nombra su
+                    // importe (la rama normal lo hace con
+                    // la regla HD4): «Confirmar residual
+                    // por X CUP».
+                    texto: 'Confirmar residual por '
+                        '${fmtMonto(hd4 ? _precioVigentePaquete(r) : r.monto)} CUP',
                     icono: Icons.check_rounded,
                     onPressed: () => _confirmar(r),
                   ),
@@ -1732,13 +1752,16 @@ class _DialogoConfirmarPlusState extends State<_DialogoConfirmarPlus> {
           // RESUMEN (lo que se decide) y DECISIÓN (el monto).
           const Text('Resumen', style: AppTexto.subtitulo),
           const SizedBox(height: AppEspacio.xs),
+          // 20×20 T5 · S07-72: la consecuencia del párrafo
+          // principal es la que aplica de verdad — para
+          // un convertido (residual) NO promete días
+          // sumados: acredita el Plus residual, como
+          // dice su aviso (antes ambos textos se
+          // contradecían en el mismo diálogo).
           Text('${widget.nombre} reportó ${fmtMonto(widget.monto)} CUP '
               'por transferencia (referencia ${widget.referencia}).'
               '\n\nPaquete: $_rotuloPaquete.'
-              '\n\nAl confirmar, el invitado recibe $_dias días '
-              'de App Plus, sumados al final de su Plus actual '
-              'si aún lo tiene vigente, desde que el servidor '
-              'procese la confirmación.'),
+              '${widget.esResidual ? '\n\nAl confirmar, el pago acredita su Plus residual (Plan y Progreso): no es una compra nueva ni suma días.' : '\n\nAl confirmar, el invitado recibe $_dias días de App Plus, sumados al final de su Plus actual si aún lo tiene vigente, desde que el servidor procese la confirmación.'}'),
           // PLUS-IMPL-5: la resultante exacta, con la
           // fecha a la vista al decidir.
           if (widget.impacto != null) ...[
@@ -1746,19 +1769,6 @@ class _DialogoConfirmarPlusState extends State<_DialogoConfirmarPlus> {
             Text(widget.impacto!,
                 style: AppTexto.secundario
                     .copyWith(fontWeight: FontWeight.w600)),
-          ],
-          // 1.42 (HD5/X2): un convertido no compra de nuevo:
-          // el diálogo nombra el residual que se acredita.
-          if (widget.esResidual) ...[
-            const SizedBox(height: AppEspacio.sm),
-            Text(
-              'Este invitado ya es cliente: al confirmar, el '
-              'pago acredita su Plus residual (Plan y '
-              'Progreso), no una compra nueva.',
-              style: AppTexto.secundario.copyWith(
-                  color: AppColores.info,
-                  fontWeight: FontWeight.w600),
-            ),
           ],
           // 1.42 (HD4 acotado): reportado vs vigente, a la
           // vista antes de teclear nada.

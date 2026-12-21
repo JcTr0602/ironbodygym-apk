@@ -1234,6 +1234,17 @@ const kClavesVentaPlus = [
 String textoEstadoVentaPlus(Map<String, dynamic> ajustes) {
   final v = ventaPlusDesdeAjustes(ajustes);
   if (!v.activa) return 'Venta apagada';
+  // 20×20 T5 · M01-14 (MATIZADO): «Activa» exige
+  // también un precio fijado — con el precio sin
+  // fijar la puerta no puede vender aunque los
+  // interruptores estén encendidos.
+  final precioCrudo = ajustes['precio_app_plus'];
+  final precio = precioCrudo is num
+      ? precioCrudo.toDouble()
+      : double.tryParse('${precioCrudo ?? ''}');
+  if (precio == null || !precio.isFinite || precio <= 0) {
+    return 'Activa · Precio sin fijar';
+  }
   final metodos = [
     if (v.transferencia) 'Transferencia',
     if (v.cripto) 'Cripto',

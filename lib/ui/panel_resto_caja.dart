@@ -1603,7 +1603,12 @@ class _PreciosMetodoScreenState extends State<PreciosMetodoScreen> {
                   subtitle: const Text(
                       'El método de pago vigente del App Plus',
                       style: AppTexto.secundario),
-                  onChanged: _guardandoVentaPlus == null
+                  // 20×20 T5 · S06-92: con la venta
+                  // general apagada los métodos no se
+                  // tocan (encenderlos no encendía nada
+                  // y parecía que sí).
+                  onChanged: (_guardandoVentaPlus == null &&
+                          _ventaPlusActiva)
                       ? (v) =>
                           _toggleVentaPlus('plus_venta_transferencia', v)
                       : null,
@@ -1622,7 +1627,8 @@ class _PreciosMetodoScreenState extends State<PreciosMetodoScreen> {
                       'su app y el Plus se activa solo al '
                       'confirmarse el pago',
                       style: AppTexto.secundario),
-                  onChanged: _guardandoVentaPlus == null
+                  onChanged: (_guardandoVentaPlus == null &&
+                          _ventaPlusActiva)
                       ? (v) => _toggleVentaPlus(
                           'plus_venta_cripto', v)
                       : null,
