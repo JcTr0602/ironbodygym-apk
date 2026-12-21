@@ -4143,6 +4143,36 @@ class _ActividadScreenState extends State<ActividadScreen>
     );
   }
 
+  /// ACT-153 P-12: el vacío es POR EL CHIP RÁPIDO cuando
+  /// la base (periodo + búsqueda + hoja) SÍ tiene filas y
+  /// el chip las deja en cero: el vacío nombra al chip y
+  /// su acción lo retira.
+  bool _vacioPorChip(List<Map<String, dynamic>> base) =>
+      _chipRapido != null && base.isNotEmpty;
+
+  String get _textoVacioChip => switch (_chipRapido) {
+        'fiados' => 'No hay fiados en este periodo.',
+        'transferencias' =>
+          'No hay transferencias con estos filtros.',
+        'problema' =>
+          'No quedan operaciones con problema de subida.',
+        _ => '',
+      };
+
+  /// ACT-153 P-12: la acción del vacío por chip — retira
+  /// el chip y los criterios de la hoja, CONSERVANDO
+  /// periodo y búsqueda (diseño §9).
+  void _retirarChipYLimpiar() {
+    setState(() {
+      _chipRapido = null;
+      _filtro = 'todo';
+      _filtroActor = 'todos';
+      _filtroMonto = 'todo';
+      _montoMin = null;
+      _montoMax = null;
+    });
+  }
+
   /// ACT-153 P-10: tocar un chip rápido lo activa, tocar
   /// otro lo sustituye y tocar el activo lo retira
   /// (selección única). Al activarse, la fila se desplaza
@@ -5259,7 +5289,10 @@ class _ActividadScreenState extends State<ActividadScreen>
               child: (_cargando || _subiendoAhora) && _items.isEmpty
                   ? const Padding(
                       padding: EdgeInsets.all(AppEspacio.lg),
-                      child: SkeletonLista(items: 5),
+                      // ACT-153 P-12: esqueleto con la
+                      // anatomía de la fila nueva (local a
+                      // esta pantalla), no el genérico.
+                      child: _EsqueletoActividad(),
                     )
                   : _errorCarga != null && _items.isEmpty
                       ? EstadoError(
@@ -5317,27 +5350,40 @@ class _ActividadScreenState extends State<ActividadScreen>
                               // cita y su acción es borrarla;
                               // si no, nombra el periodo y la
                               // acción es limpiar los filtros.
+                              // ACT-153 P-12: si la causa es el
+                              // chip rápido (la base tiene
+                              // filas y el chip las deja en
+                              // cero), el vacío lo nombra y su
+                              // acción retira el chip.
                               : EstadoVacio(
                                   icono: Icons.search_off_rounded,
-                                  titulo: _busqueda.trim().isNotEmpty
-                                      ? 'Sin resultados para '
-                                          '«${_busqueda.trim()}»'
-                                      : 'Sin resultados con estos filtros',
-                                  subtitulo: _busqueda.trim().isNotEmpty
-                                      ? 'Nada coincide en '
-                                          '${_etiquetaVentana.toLowerCase()}. '
-                                          'Borra la búsqueda o limpia '
-                                          'los filtros.'
-                                      : 'Nada coincide en '
-                                          '${_etiquetaVentana.toLowerCase()}. '
-                                          'Prueba con otros filtros o '
-                                          'límpialos.',
-                                  textoAccion: _busqueda.trim().isNotEmpty
-                                      ? 'Borrar búsqueda'
-                                      : 'Limpiar filtros',
-                                  onAccion: _busqueda.trim().isNotEmpty
-                                      ? _borrarBusqueda
-                                      : _limpiarFiltros,
+                                  titulo: _vacioPorChip(base)
+                                      ? 'Nada con estos filtros'
+                                      : _busqueda.trim().isNotEmpty
+                                          ? 'Sin resultados para '
+                                              '«${_busqueda.trim()}»'
+                                          : 'Sin resultados con estos filtros',
+                                  subtitulo: _vacioPorChip(base)
+                                      ? _textoVacioChip
+                                      : _busqueda.trim().isNotEmpty
+                                          ? 'Nada coincide en '
+                                              '${_etiquetaVentana.toLowerCase()}. '
+                                              'Borra la búsqueda o limpia '
+                                              'los filtros.'
+                                          : 'Nada coincide en '
+                                              '${_etiquetaVentana.toLowerCase()}. '
+                                              'Prueba con otros filtros o '
+                                              'límpialos.',
+                                  textoAccion: _vacioPorChip(base)
+                                      ? 'Borrar filtros'
+                                      : _busqueda.trim().isNotEmpty
+                                          ? 'Borrar búsqueda'
+                                          : 'Limpiar filtros',
+                                  onAccion: _vacioPorChip(base)
+                                      ? _retirarChipYLimpiar
+                                      : _busqueda.trim().isNotEmpty
+                                          ? _borrarBusqueda
+                                          : _limpiarFiltros,
                                 ))
                           : RefrescoIron(
                               // ACT-IMPL-7 (E4): el tirón también
@@ -6300,6 +6346,67 @@ class _FilaAccionActividadState extends State<_FilaAccionActividad>
             ),
           ),
       ],
+    );
+  }
+}
+
+/// ACT-153 P-12: el esqueleto de carga de Actividad con
+/// la anatomía de la fila nueva — avatar 40, tres barras
+/// centrales (título, subtítulo, detalle) y dos a la
+/// derecha (importe y método), cinco tarjetas. Es LOCAL
+/// a esta pantalla: SkeletonLista/SkeletonTarjeta son
+/// compartidos por ~18 pantallas y no se tocan. Sin
+/// textos falsos ni totales inventados.
+class _EsqueletoActividad extends StatelessWidget {
+  const _EsqueletoActividad();
+
+  @override
+  Widget build(BuildContext context) {
+    return conPulsoEsqueleto(
+      context,
+      Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          for (var i = 0; i < 5; i++)
+            const Padding(
+              padding: EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+              child: Tarjeta(
+                padding: EdgeInsets.symmetric(horizontal: 8, vertical: 10),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.center,
+                  children: [
+                    BloqueEsqueleto(ancho: 40, alto: 40, circular: true),
+                    SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          SkeletonLinea(ancho: 130, alto: 14),
+                          SizedBox(height: 6),
+                          SkeletonLinea(ancho: 190, alto: 11),
+                          SizedBox(height: 6),
+                          SkeletonLinea(ancho: 100, alto: 11),
+                        ],
+                      ),
+                    ),
+                    SizedBox(width: 8),
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.end,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        SkeletonLinea(ancho: 74, alto: 14),
+                        SizedBox(height: 6),
+                        SkeletonLinea(ancho: 52, alto: 11),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ),
+        ],
+      ),
     );
   }
 }
