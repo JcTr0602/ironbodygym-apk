@@ -1415,6 +1415,14 @@ class _ColaScreenState extends State<ColaScreen> {
   }
 
   List<Map<String, dynamic>> _ops = [];
+  // Cura vista sync (incidente 2026-12-21): las ops NO
+  // terminales SIN truncar (LocalDb.opsPorSubir), la
+  // fuente de la sección «Por subir». _ops sigue siendo
+  // la ventana de recientes (con las vivas fusionadas:
+  // ver _cargarInterno); esta lista conserva además las
+  // de OTRO actor, que la vista agrupa rotuladas en vez
+  // de ocultarlas por la autoría fail-closed.
+  List<Map<String, dynamic>> _porSubir = [];
   // v1.2.5 (D15): ops bloqueadas que necesitan revisión manual.
   List<Map<String, dynamic>> _bloqueadas = [];
   // 1.37 (137-31, CAMPO-G3): las ops fallidas SIN ventana
@@ -1769,6 +1777,30 @@ class _ColaScreenState extends State<ColaScreen> {
       ops = await LocalDb.instance.recentOps();
     } catch (_) {
       lecturasFallidas++;
+    }
+    // Cura vista sync (incidente 2026-12-21, defecto
+    // (a)): las ops NO terminales se leen SIN truncar
+    // (opsPorSubir) y se FUSIONAN en la ventana: la lista
+    // de recientes ya no puede expulsar una op viva por
+    // 30 terminales más recientes — la ventana solo
+    // recorta sobre las terminales. La lista sin filtrar
+    // por autor queda en _porSubir: la sección «Por
+    // subir» la parte en mías / de otro actor al pintar.
+    var porSubir = _porSubir;
+    try {
+      porSubir = await LocalDb.instance.opsPorSubir();
+    } catch (_) {
+      lecturasFallidas++;
+    }
+    if (porSubir.isNotEmpty) {
+      final enVentana = {for (final o in ops) '${o['op_uuid']}'};
+      final vivasFuera = porSubir
+          .where((o) => !enVentana.contains('${o['op_uuid']}'))
+          .toList();
+      if (vivasFuera.isNotEmpty) {
+        ops = [...ops, ...vivasFuera]..sort((a, b) =>
+            '${b['creada_ts']}'.compareTo('${a['creada_ts']}'));
+      }
     }
     var bloqueadas = _bloqueadas;
     try {
@@ -2232,6 +2264,7 @@ class _ColaScreenState extends State<ColaScreen> {
     if (mounted) {
       setState(() {
         _ops = opsVisibles;
+        _porSubir = porSubir;
         _bloqueadas = bloqueadasVisibles;
         // P-GES-14: la partición por diseño sale de la
         // misma lista visible: _fallidas conserva solo
@@ -4924,6 +4957,215 @@ class _ColaScreenState extends State<ColaScreen> {
     );
   }
 
+  /// Fila de UNA op en las listas de la Cola: la
+  /// anatomía de las recientes (título, estado + edad,
+  /// motivo si falló, etiqueta de autor, acciones),
+  /// compartida por «Operaciones recientes» y por la
+  /// sección «Por subir» de la cura 2026-12-21. Con
+  /// [ajena] (op de otro actor en este teléfono, el
+  /// grupo rotulado de «Por subir») la fila es SOLO
+  /// informativa: sin contexto de dinero, sin acciones
+  /// y sin detalle — acredita que la op existe y
+  /// espera; no la pone en manos de otra sesión.
+  Widget _filaOpReciente(BuildContext context, Map<String, dynamic> op,
+      {bool ajena = false}) {
+    final estado = '${op['estado']}';
+    final esPendiente = estado == 'pendiente';
+    final esError = estado == 'error';
+    // v1.3.1 (E6): rechazada y necesita_revision también
+    // son reintentables/cancelables.
+    final esBloqueada =
+        estado == 'rechazada' || estado == 'necesita_revision';
+    final cancelable =
+        !ajena && (esPendiente || esError || esBloqueada);
+    // 1.39 (Argón HB01R-01): «Reintentar» ya no se
+    // ofrece en revisión (la decide el dueño en el
+    // servidor; re-empujar no cambia el desenlace)
+    // ni en una rechazada por descarte DEFINITIVO
+    // del dueño (el servidor rebota el mismo
+    // op_uuid siempre). En ambos casos la fila
+    // conserva «Cancelar» y el detalle.
+    final puedeReintentar = esError ||
+        (estado == 'rechazada' &&
+            !esDescarteDefinitivoDueno('${op['error'] ?? ''}'));
+    // v1.0.14: tiempo relativo para saber hace cuánto espera
+    // G41 (C2): para 'enviada' manda el sello de
+    // envío — textoEdadOpCola dice los dos tiempos.
+    final textoEdad = textoEdadOpCola(
+      estado: estado,
+      creadaTs: '${op['creada_ts'] ?? ''}',
+      enviadaTs: op['enviada_ts'] == null
+          ? null
+          : '${op['enviada_ts']}',
+    );
+    return Padding(
+      padding: const EdgeInsets.only(bottom: AppEspacio.sm),
+      child: Container(
+        decoration: BoxDecoration(
+          color: AppColores.superficie(context),
+          // 1.50 (B4c-05): SIN sombra (regla
+          // de la casa) y borde NEUTRO radio
+          // 20 — el estado lo dice el chip y
+          // la primera línea del subtítulo, no
+          // un borde de color por estado.
+          borderRadius: BorderRadius.circular(20),
+          border: Border.all(
+            color: AppColores.borde(context),
+            width: 1,
+          ),
+        ),
+        // 1.29 (Oleada 6): Material propio y
+        // transparente — el ListTile quedaba bajo
+        // el DecoratedBox del Container sin un
+        // Material intermedio: su tinta no se
+        // pintaba y el chequeo del framework lo
+        // marca como error.
+        child: Material(
+          type: MaterialType.transparency,
+          child: ListTile(
+            leading: Icon(_iconoEstado(estado),
+                size: 26, color: _colorEstado(estado)),
+            title: Text(_titulosOp['${op['op_uuid']}'] ??
+                tituloDeOp(op)),
+            subtitle: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                // 1.39 (GD-06): la línea de
+                // contexto de las recientes de
+                // dinero (cliente · monto).
+                if (!ajena && _contextosOp['${op['op_uuid']}'] != null)
+                  Text(
+                    _contextosOp['${op['op_uuid']}']!,
+                    style: AppTexto.metadato
+                        .copyWith(fontWeight: FontWeight.w600),
+                  ),
+                // 1.50 (B4c-05): el subtítulo
+                // ABRE con estado + edad.
+                Text(
+                  '${etiquetaEstadoOp(estado)} · $textoEdad',
+                  style: AppTexto.metadato,
+                ),
+                // 1.28 (M1-C5): la fila dice el MOTIVO en
+                // lenguaje llano (explicacionOp), igual que
+                // el bloque de bloqueadas y el detalle —
+                // antes las filas rechazada/revisión no
+                // enseñaban motivo alguno y las de error
+                // solo el mensaje sin la acción.
+                if ((esError || esBloqueada) &&
+                    op['error'] != null &&
+                    '${op['error']}'.isNotEmpty)
+                  Builder(
+                    builder: (context) {
+                      final expl = explicacionOp(
+                          estado: estado,
+                          error: '${op['error']}',
+                          codigoError:
+                              '${op['codigo_error'] ?? ''}',
+                          hayInternet: _hayInternet,
+                          esDueno: _esDueno);
+                      return Padding(
+                        padding: const EdgeInsets.only(
+                            top: AppEspacio.xs),
+                        child: Text(
+                          expl.motivo,
+                          style: AppTexto.metadato.copyWith(
+                              color: AppColores.error),
+                        ),
+                      );
+                    },
+                  ),
+                // 1.29 (Oleada 6, FA-06): en la vista
+                // del dueño, la op pendiente de OTRA
+                // cuenta se etiqueta con su autor:
+                // no sube con su sesión, sube cuando
+                // él entre.
+                if (esPendiente && _esDueno)
+                  Builder(builder: (context) {
+                    final et = etiquetaOpAjena(op,
+                        miActor: _miActor,
+                        miTelegramId: _miTelegramId,
+                        nombresPorTelegram:
+                            _nombresPorTelegram);
+                    if (et == null) {
+                      return const SizedBox.shrink();
+                    }
+                    return Padding(
+                      padding: const EdgeInsets.only(
+                          top: AppEspacio.xs),
+                      child: Text(
+                        et,
+                        style: AppTexto.secundario.copyWith(
+                            fontWeight: FontWeight.w600),
+                      ),
+                    );
+                  }),
+                if (esPendiente)
+                  Padding(
+                    padding: const EdgeInsets.only(
+                        top: AppEspacio.xs),
+                    child: Text(
+                      // G41 (C3): una retenida por
+                      // vencer no espera conexión —
+                      // espera su ventana de Deshacer
+                      // y sale sola. N141-04-03: la
+                      // pausa del candado no es esa
+                      // ventana, ni en su último
+                      // minuto.
+                      opRetenidaPorVencer(
+                              estado,
+                              op['proximo_reintento'] == null
+                                  ? null
+                                  : '${op['proximo_reintento']}',
+                              pausadaPorCandado: opPausadaPorCandado(
+                                  op['resultado_servidor'] ==
+                                          null
+                                      ? null
+                                      : '${op['resultado_servidor']}'))
+                          ? 'Sale en unos segundos'
+                          : 'Se subirá cuando haya conexión',
+                      style: AppTexto.secundario.copyWith(
+                          color: AppColores.textoSecundario(
+                              context)),
+                    ),
+                  ),
+              ],
+            ),
+            // 1.50 (B4c-05): el chip de estado
+            // NO desaparece cuando la fila es
+            // cancelable: va delante de los
+            // iconos de acción.
+            trailing: cancelable
+                ? Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      _estadoChip(estado),
+                      const SizedBox(width: AppEspacio.xs),
+                      if (puedeReintentar)
+                        IconButton(
+                          tooltip: 'Reintentar',
+                          icon: const Icon(
+                              Icons.refresh_rounded,
+                              color: AppColores.info),
+                          onPressed: () => _reenviar(op),
+                        ),
+                      IconButton(
+                        tooltip: 'Cancelar',
+                        icon: const Icon(Icons.cancel_rounded,
+                            color: AppColores.error),
+                        onPressed: () => _cancelar(
+                            '${op['op_uuid']}',
+                            '${op['tipo']}'),
+                      ),
+                    ],
+                  )
+                : _estadoChip(estado),
+            onTap: ajena ? null : () => _verDetalle(op),
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     // Ronda 17 M6-H3 + Yunque 3 (K7-1): el encabezado usa los
@@ -4959,8 +5201,42 @@ class _ColaScreenState extends State<ColaScreen> {
     final uuidsFallidas = {
       for (final o in _fallidas) '${o['op_uuid']}',
     };
+    // Cura vista sync (incidente 2026-12-21): la sección
+    // «Por subir» sale de la lectura SIN truncar
+    // (_porSubir), no de la ventana de 30. Sus ops no se
+    // repiten en recientes (una sola fila por op, como
+    // con las fallidas): recientes queda como historial.
+    // Las ya nombradas en «Qué falló» tampoco se repiten
+    // aquí (su sitio es esa sección, con motivo y acción).
+    final porSubirSeccion = _porSubir
+        .where((op) => !uuidsFallidas.contains('${op['op_uuid']}'))
+        .toList();
+    // Defecto (a): la partición por autor. Lo que la
+    // autoría fail-closed ocultaba al no-dueño (ops de
+    // otro actor o sin firma) se AGRUPA rotulado al
+    // final de la sección, no desaparece. Para el dueño,
+    // «ajena» es la op firmada por otra cuenta (la regla
+    // de etiquetaOpAjena: sin firma = de la casa).
+    final porSubirMias = <Map<String, dynamic>>[];
+    final porSubirAjenas = <Map<String, dynamic>>[];
+    for (final op in porSubirSeccion) {
+      final esMia = _esDueno
+          ? !esOpDeOtro(op,
+              miActor: _miActor, miTelegramId: _miTelegramId)
+          : esOpMiaAuditoria(op,
+              miActor: _miActor, miTelegramId: _miTelegramId);
+      (esMia ? porSubirMias : porSubirAjenas).add(op);
+    }
+    final uuidsPorSubir = {
+      for (final o in porSubirSeccion) '${o['op_uuid']}',
+    };
+    final hayFotosPorSubir =
+        _fotosPendientes + _fotosSubiendo > 0 || _fotosSinVerificar;
+    final totalPorSubir =
+        porSubirSeccion.length + _fotosPendientes + _fotosSubiendo;
     final recientes = _ops
         .where((op) => !uuidsFallidas.contains('${op['op_uuid']}'))
+        .where((op) => !uuidsPorSubir.contains('${op['op_uuid']}'))
         .toList();
     final bloqueadasYaNombradas = _bloqueadas.isNotEmpty &&
         _bloqueadas.every((b) => uuidsFallidas.contains('${b['op_uuid']}'));
@@ -5394,6 +5670,47 @@ class _ColaScreenState extends State<ColaScreen> {
             Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
+                // Cura vista sync (incidente 2026-12-21,
+                // defecto (b)): «Por subir» FIJA tras el
+                // héroe — lo pendiente tiene por fin un
+                // lugar propio y visible, alimentado de la
+                // BD sin truncar (_porSubir): todas las ops
+                // no terminales, con las fotos pendientes
+                // INTEGRADAS al final de la sección (la
+                // tarjeta de fotos deja de vivir tras todo
+                // el historial). Las de otro actor van en
+                // su grupo rotulado (defecto (a)), con filas
+                // solo informativas. «Operaciones recientes»
+                // queda debajo como historial puro.
+                if (porSubirSeccion.isNotEmpty || hayFotosPorSubir) ...[
+                  Text(
+                    totalPorSubir > 0
+                        ? 'Por subir · $totalPorSubir'
+                        : 'Por subir',
+                    style: AppTexto.titulo,
+                  ),
+                  const SizedBox(height: 8),
+                  for (final op in porSubirMias)
+                    _filaOpReciente(context, op),
+                  if (porSubirAjenas.isNotEmpty) ...[
+                    if (porSubirMias.isNotEmpty)
+                      const SizedBox(height: AppEspacio.sm),
+                    Text(
+                      'De otro actor en este teléfono · '
+                      '${porSubirAjenas.length}',
+                      style: AppTexto.secundario
+                          .copyWith(fontWeight: FontWeight.w700),
+                    ),
+                    const SizedBox(height: AppEspacio.sm),
+                    for (final op in porSubirAjenas)
+                      _filaOpReciente(context, op, ajena: true),
+                  ],
+                  if (hayFotosPorSubir) ...[
+                    const SizedBox(height: AppEspacio.sm),
+                    _tarjetaFotos(context),
+                  ],
+                  const SizedBox(height: 16),
+                ],
                 // 1.37 (137-31, CAMPO-G3): los fallidos PRIMERO
                 // y nombrados. El héroe suma CUATRO cubetas y
                 // hasta hoy solo las ops tenían filas — y solo
@@ -5545,233 +5862,33 @@ class _ColaScreenState extends State<ColaScreen> {
                   )
                 else if (recientes.isEmpty)
                   // 1.38 (DES-BU-03): hay operaciones, pero
-                  // todas las recientes ya están nombradas en
-                  // «Qué falló». 1.50 (B4c-09): con la
-                  // jerarquía del vacío de la casa, no una
-                  // línea plana suelta.
-                  const EstadoVacio(
+                  // todas las recientes ya están nombradas
+                  // arriba. 1.50 (B4c-09): con la jerarquía
+                  // del vacío de la casa, no una línea plana
+                  // suelta. Cura 2026-12-21: el título nombra
+                  // la sección que las absorbió — «Qué
+                  // falló» si hay fallidas; si no, «Por
+                  // subir» (las vivas ya no viven aquí).
+                  EstadoVacio(
                     sinMarco: true,
                     icono: Icons.fact_check_rounded,
-                    titulo: 'Todo está en «Qué falló»',
+                    titulo: _fallidas.isNotEmpty
+                        ? 'Todo está en «Qué falló»'
+                        : 'Todo está en «Por subir»',
                     subtitulo:
                         'Las recientes ya están nombradas arriba, con su motivo y su acción.',
                   )
                 else
-                  ...recientes.map((op) {
-                    final estado = '${op['estado']}';
-                    final esPendiente = estado == 'pendiente';
-                    final esError = estado == 'error';
-                    // v1.3.1 (E6): rechazada y necesita_revision también
-                    // son reintentables/cancelables.
-                    final esBloqueada =
-                        estado == 'rechazada' || estado == 'necesita_revision';
-                    final cancelable = esPendiente || esError || esBloqueada;
-                    // 1.39 (Argón HB01R-01): «Reintentar» ya no se
-                    // ofrece en revisión (la decide el dueño en el
-                    // servidor; re-empujar no cambia el desenlace)
-                    // ni en una rechazada por descarte DEFINITIVO
-                    // del dueño (el servidor rebota el mismo
-                    // op_uuid siempre). En ambos casos la fila
-                    // conserva «Cancelar» y el detalle.
-                    final puedeReintentar = esError ||
-                        (estado == 'rechazada' &&
-                            !esDescarteDefinitivoDueno('${op['error'] ?? ''}'));
-                    // v1.0.14: tiempo relativo para saber hace cuánto espera
-                    // G41 (C2): para 'enviada' manda el sello de
-                    // envío — textoEdadOpCola dice los dos tiempos.
-                    final textoEdad = textoEdadOpCola(
-                      estado: estado,
-                      creadaTs: '${op['creada_ts'] ?? ''}',
-                      enviadaTs: op['enviada_ts'] == null
-                          ? null
-                          : '${op['enviada_ts']}',
-                    );
-                    return Padding(
-                      padding: const EdgeInsets.only(bottom: AppEspacio.sm),
-                      child: Container(
-                        decoration: BoxDecoration(
-                          color: AppColores.superficie(context),
-                          // 1.50 (B4c-05): SIN sombra (regla
-                          // de la casa) y borde NEUTRO radio
-                          // 20 — el estado lo dice el chip y
-                          // la primera línea del subtítulo, no
-                          // un borde de color por estado.
-                          borderRadius: BorderRadius.circular(20),
-                          border: Border.all(
-                            color: AppColores.borde(context),
-                            width: 1,
-                          ),
-                        ),
-                        // 1.29 (Oleada 6): Material propio y
-                        // transparente — el ListTile quedaba bajo
-                        // el DecoratedBox del Container sin un
-                        // Material intermedio: su tinta no se
-                        // pintaba y el chequeo del framework lo
-                        // marca como error.
-                        child: Material(
-                          type: MaterialType.transparency,
-                          child: ListTile(
-                            leading: Icon(_iconoEstado(estado),
-                                size: 26, color: _colorEstado(estado)),
-                            title: Text(_titulosOp['${op['op_uuid']}'] ??
-                                tituloDeOp(op)),
-                            subtitle: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                // 1.39 (GD-06): la línea de
-                                // contexto de las recientes de
-                                // dinero (cliente · monto).
-                                if (_contextosOp['${op['op_uuid']}'] != null)
-                                  Text(
-                                    _contextosOp['${op['op_uuid']}']!,
-                                    style: AppTexto.metadato
-                                        .copyWith(fontWeight: FontWeight.w600),
-                                  ),
-                                // 1.50 (B4c-05): el subtítulo
-                                // ABRE con estado + edad.
-                                Text(
-                                  '${etiquetaEstadoOp(estado)} · $textoEdad',
-                                  style: AppTexto.metadato,
-                                ),
-                                // 1.28 (M1-C5): la fila dice el MOTIVO en
-                                // lenguaje llano (explicacionOp), igual que
-                                // el bloque de bloqueadas y el detalle —
-                                // antes las filas rechazada/revisión no
-                                // enseñaban motivo alguno y las de error
-                                // solo el mensaje sin la acción.
-                                if ((esError || esBloqueada) &&
-                                    op['error'] != null &&
-                                    '${op['error']}'.isNotEmpty)
-                                  Builder(
-                                    builder: (context) {
-                                      final expl = explicacionOp(
-                                          estado: estado,
-                                          error: '${op['error']}',
-                                          codigoError:
-                                              '${op['codigo_error'] ?? ''}',
-                                          hayInternet: _hayInternet,
-                                          esDueno: _esDueno);
-                                      return Padding(
-                                        padding: const EdgeInsets.only(
-                                            top: AppEspacio.xs),
-                                        child: Text(
-                                          expl.motivo,
-                                          style: AppTexto.metadato.copyWith(
-                                              color: AppColores.error),
-                                        ),
-                                      );
-                                    },
-                                  ),
-                                // 1.29 (Oleada 6, FA-06): en la vista
-                                // del dueño, la op pendiente de OTRA
-                                // cuenta se etiqueta con su autor:
-                                // no sube con su sesión, sube cuando
-                                // él entre.
-                                if (esPendiente && _esDueno)
-                                  Builder(builder: (context) {
-                                    final et = etiquetaOpAjena(op,
-                                        miActor: _miActor,
-                                        miTelegramId: _miTelegramId,
-                                        nombresPorTelegram:
-                                            _nombresPorTelegram);
-                                    if (et == null) {
-                                      return const SizedBox.shrink();
-                                    }
-                                    return Padding(
-                                      padding: const EdgeInsets.only(
-                                          top: AppEspacio.xs),
-                                      child: Text(
-                                        et,
-                                        style: AppTexto.secundario.copyWith(
-                                            fontWeight: FontWeight.w600),
-                                      ),
-                                    );
-                                  }),
-                                if (esPendiente)
-                                  Padding(
-                                    padding: const EdgeInsets.only(
-                                        top: AppEspacio.xs),
-                                    child: Text(
-                                      // G41 (C3): una retenida por
-                                      // vencer no espera conexión —
-                                      // espera su ventana de Deshacer
-                                      // y sale sola. N141-04-03: la
-                                      // pausa del candado no es esa
-                                      // ventana, ni en su último
-                                      // minuto.
-                                      opRetenidaPorVencer(
-                                              estado,
-                                              op['proximo_reintento'] == null
-                                                  ? null
-                                                  : '${op['proximo_reintento']}',
-                                              pausadaPorCandado: opPausadaPorCandado(
-                                                  op['resultado_servidor'] ==
-                                                          null
-                                                      ? null
-                                                      : '${op['resultado_servidor']}'))
-                                          ? 'Sale en unos segundos'
-                                          : 'Se subirá cuando haya conexión',
-                                      style: AppTexto.secundario.copyWith(
-                                          color: AppColores.textoSecundario(
-                                              context)),
-                                    ),
-                                  ),
-                              ],
-                            ),
-                            // 1.50 (B4c-05): el chip de estado
-                            // NO desaparece cuando la fila es
-                            // cancelable: va delante de los
-                            // iconos de acción.
-                            trailing: cancelable
-                                ? Row(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      _estadoChip(estado),
-                                      const SizedBox(width: AppEspacio.xs),
-                                      if (puedeReintentar)
-                                        IconButton(
-                                          tooltip: 'Reintentar',
-                                          icon: const Icon(
-                                              Icons.refresh_rounded,
-                                              color: AppColores.info),
-                                          onPressed: () => _reenviar(op),
-                                        ),
-                                      IconButton(
-                                        tooltip: 'Cancelar',
-                                        icon: const Icon(Icons.cancel_rounded,
-                                            color: AppColores.error),
-                                        onPressed: () => _cancelar(
-                                            '${op['op_uuid']}',
-                                            '${op['tipo']}'),
-                                      ),
-                                    ],
-                                  )
-                                : _estadoChip(estado),
-                            onTap: () => _verDetalle(op),
-                          ),
-                        ),
-                      ),
-                    );
-                  }),
+                  ...recientes.map(
+                      (op) => _filaOpReciente(context, op)),
                 const SizedBox(height: 16),
-                // Cierre del lote 1.35: la cola de FOTOS va junto
-                // a la lista y ANTES del pliegue — es una cola de
-                // trabajo (contrato SP-04…SP-09 del panel 1.35),
-                // no un bloque auxiliar: dentro del pliegue sus
-                // filas quedaban tras dos pliegues, inalcanzables.
-                // v1.2.9+46 (Gemini): visibilidad de la cola de fotos.
-                // 1.39 (GD-07): la tarjeta solo sale si hay
-                // fotos por subir o su estado no se pudo
-                // verificar — con todo en orden era una tarjeta
-                // muerta permanente («Fotos · Al día» sin toque),
-                // contra la regla de ceros de la casa. Y fuera
-                // la tarjeta de fotos de incidencias en error:
-                // duplicaba «Qué falló».
-                if (_fotosPendientes + _fotosSubiendo > 0 ||
-                    _fotosSinVerificar) ...[
-                  _tarjetaFotos(context),
-                  const SizedBox(height: 16),
-                ],
+                // Cura vista sync (2026-12-21): la tarjeta
+                // de FOTOS ya no vive aquí, tras todo el
+                // historial — subió a la sección «Por
+                // subir», integrada tras el héroe (defecto
+                // (b) del incidente). Su condición de salida
+                // (GD-07: solo con fotos por subir o sin
+                // verificar) la guarda aquella sección.
                 // SL-8 (G08-4, VIS aprobada por Jc): la LISTA de
                 // la cola manda — estadísticas, resumen en
                 // sencillo, bajada, banda de error, bloqueadas y

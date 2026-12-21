@@ -15304,6 +15304,23 @@ class LocalDb {
     return d.query('ops_queue', orderBy: 'creada_ts DESC', limit: limit);
   }
 
+  /// Cura vista sync (incidente 2026-12-21): TODAS las ops
+  /// NO terminales de la cola, SIN la ventana de 30 de
+  /// [recentOps]. El conjunto es el de [countPendingOps]
+  /// (pendiente + enviada + error) — la misma fuente de
+  /// los conteos del héroe — leído entero: la sección
+  /// «Por subir» de la Cola se alimenta de aquí, y una op
+  /// viva empujada fuera de la ventana por 30 terminales
+  /// más recientes volvía a ser invisible en su propio
+  /// teléfono (defecto (a) del incidente). Orden de
+  /// trabajo: la más antigua primero, como [opsFallidas].
+  Future<List<Map<String, dynamic>>> opsPorSubir() async {
+    final d = await db;
+    return d.query('ops_queue',
+        where: "estado IN ('pendiente', 'enviada', 'error')",
+        orderBy: 'creada_ts ASC');
+  }
+
   /// 1.37 (137-31, CAMPO-G3): TODAS las ops que el héroe de
   /// la cola cuenta como fallidas, SIN la ventana de 30 de
   /// [recentOps]: estados 'error' y 'necesita_revision' y
