@@ -1111,6 +1111,25 @@ class _ServiciosScreenState extends State<ServiciosScreen> {
     final pomoTitularTid = tipo == 'agua_suelta'
         ? _miTid
         : ((_pomoActual!['titular_tid'] as int?) ?? _miTid);
+    // 20×20 T3 · m058-01: las validaciones que dependen de
+    // vendedorSel (S-1: dueño «a nombre de: Yo» parado en
+    // pomo ajeno sin pomo propio; 136-720: tope contra el
+    // saldo del pomo propio) se juzgan DENTRO del diálogo:
+    // el llamador calcula aquí el pomo propio y su saldo y
+    // el diálogo los recibe; descubrirlas tras cerrar
+    // perdía el formulario entero.
+    Map<String, dynamic>? pomoPropioDelDueno;
+    int? saldoPomoPropio;
+    if (_esDueno &&
+        tipo != 'agua_suelta' &&
+        _pomoActual != null &&
+        pomoTitularTid != _miTid) {
+      pomoPropioDelDueno = _pomoPrincipalPropio(_pomoActual!);
+      if (pomoPropioDelDueno != null) {
+        saldoPomoPropio = await saldoPomoLocal(
+            enteroToleranteServicio(pomoPropioDelDueno['id']));
+      }
+    }
     // 1.30 (Oleada 7, clase B): el diálogo de venta es un
     // StatefulWidget dueño de comisionCtrl y de su estado
     // (antes el controlador se creaba aquí y nunca se
@@ -1136,6 +1155,12 @@ class _ServiciosScreenState extends State<ServiciosScreen> {
             : (_precios?.comision ?? 50).toStringAsFixed(2),
         alElegirCliente: _elegirCliente,
         clienteInicial: widget.clientePreseleccionado,
+        // 20×20 T3 · m058-01: ver el cálculo previo al diálogo.
+        duenoSinPomoPropio: _esDueno &&
+            tipo != 'agua_suelta' &&
+            pomoTitularTid != _miTid &&
+            pomoPropioDelDueno == null,
+        saldoPomoPropio: saldoPomoPropio,
       ),
     );
     if (datosVenta == null) return;
@@ -3958,6 +3983,15 @@ class _DialogoVentaServicio extends StatefulWidget {
   // diálogo NACE elegido (desde la ficha); null = se
   // elige dentro, como siempre.
   final Map<String, dynamic>? clienteInicial;
+  // 20×20 T3 · m058-01: el dueño vende parado en el pomo
+  // de un entrenador y NO tiene pomo propio del mismo
+  // suplemento — vender «a nombre de: Yo» es imposible
+  // (S-1) y el diálogo lo dice dentro, no tras cerrar.
+  final bool duenoSinPomoPropio;
+  // 20×20 T3 · m058-01: saldo del pomo propio del dueño
+  // (cuando vender «a nombre de: Yo» sí es posible): la
+  // cantidad topa contra ESE saldo dentro del diálogo.
+  final int? saldoPomoPropio;
   const _DialogoVentaServicio({
     required this.tipo,
     required this.topeCantidad,
@@ -3971,6 +4005,8 @@ class _DialogoVentaServicio extends StatefulWidget {
     required this.comisionInicial,
     required this.alElegirCliente,
     this.clienteInicial,
+    this.duenoSinPomoPropio = false,
+    this.saldoPomoPropio,
   });
 
   @override
@@ -4036,6 +4072,33 @@ class _DialogoVentaServicioState extends State<_DialogoVentaServicio> {
   Widget _filaRecibo(String concepto, String valor,
           {bool heroe = false}) =>
       filaReciboVenta(concepto, valor, heroe: heroe);
+
+  /// 20×20 T3 · m058-01: vender «a nombre de: Yo» sin
+  /// pomo propio del suplemento es imposible (S-1) — el
+  /// diálogo lo juzga aquí dentro, con el aviso junto al
+  /// selector, en vez de tras cerrar perdiendo el
+  /// formulario.
+  bool get _vendeYoSinPomo =>
+      widget.duenoSinPomoPropio && vendedorSel == _miTid;
+
+  /// 20×20 T3 · m058-01: tope de cantidad EFECTIVO —
+  /// vendiendo «a nombre de: Yo», la venta sale del pomo
+  /// propio: su saldo topa dentro del diálogo (136-720 ya
+  /// no se descubre tras cerrar).
+  int get _topeDosisEfectivo {
+    var t = topeCantidad;
+    final s = widget.saldoPomoPropio;
+    if (vendedorSel == _miTid && s != null && s < t) t = s;
+    return t;
+  }
+
+  /// 20×20 T3 · m058-01: vender «a nombre de: Yo» con el
+  /// pomo propio vacío también es imposible, y se dice
+  /// dentro igual que el caso sin pomo.
+  bool get _vendeYoSinSaldo =>
+      vendedorSel == _miTid &&
+      widget.saldoPomoPropio != null &&
+      widget.saldoPomoPropio! < 1;
 
   /// F3B-09: validación de la comisión tecleada (la misma
   /// de siempre, 1.23 S-3): true si el formulario puede
@@ -4321,9 +4384,9 @@ class _DialogoVentaServicioState extends State<_DialogoVentaServicio> {
                         (tipo == 'agua_suelta'
                             ? _aguaSaldo
                             : tipo == 'dosis_con_agua' &&
-                                    _aguaSaldo < topeCantidad
+                                    _aguaSaldo < _topeDosisEfectivo
                                 ? _aguaSaldo
-                                : topeCantidad)
+                                : _topeDosisEfectivo)
                     ? () => setState(() => cantidad++)
                     : null,
                 icon: const Icon(Icons.add_circle_outline_rounded),
@@ -4416,9 +4479,43 @@ class _DialogoVentaServicioState extends State<_DialogoVentaServicio> {
                   alCambiar: (v) => setState(() {
                     vendedorSel = v ?? vendedorSel;
                     responsableSel = vendedorSel;
+                    // 20×20 T3 · m058-01: al pasar a «Yo»,
+                    // la cantidad se recorta al saldo del
+                    // pomo propio si lo excedía.
+                    if (_topeDosisEfectivo >= 1 &&
+                        cantidad > _topeDosisEfectivo) {
+                      cantidad = _topeDosisEfectivo;
+                    }
                   }),
                 ),
               ),
+              // 20×20 T3 · m058-01: el bloqueo de vender
+              // «a nombre de: Yo» sin pomo propio (o con el
+              // pomo propio vacío) se dice AQUÍ, junto al
+              // selector — no tras cerrar el diálogo.
+              if (_vendeYoSinPomo)
+                Padding(
+                  padding: const EdgeInsets.only(top: AppEspacio.xs),
+                  child: Text(
+                    'Vendes a tu nombre pero no tienes un '
+                    'pomo propio de este suplemento: abre '
+                    'uno en Administración o vende a nombre '
+                    'del titular del pomo.',
+                    style: AppTexto.secundario
+                        .copyWith(color: AppColores.error),
+                  ),
+                ),
+              if (_vendeYoSinSaldo)
+                Padding(
+                  padding: const EdgeInsets.only(top: AppEspacio.xs),
+                  child: Text(
+                    'Tu pomo principal de este suplemento '
+                    'no tiene dosis: vende a nombre del '
+                    'titular del pomo o rellena el tuyo.',
+                    style: AppTexto.secundario
+                        .copyWith(color: AppColores.error),
+                  ),
+                ),
               // 1.39 (Argón M3A-01): para el agua suelta el
               // campo de comisión ni se ofrece — su comisión
               // es 0 por regla (A5), no un dato editable.
@@ -4476,7 +4573,12 @@ class _DialogoVentaServicioState extends State<_DialogoVentaServicio> {
           child: const Text('Cancelar'),
         ),
         FilledButton(
-          onPressed: (esCasa || metodosActivos.isNotEmpty)
+          // 20×20 T3 · m058-01: sin pomo propio (o vacío)
+          // no se pasa a revisión vendiendo «a nombre de:
+          // Yo» — el motivo está escrito junto al selector.
+          onPressed: (esCasa || metodosActivos.isNotEmpty) &&
+                  !_vendeYoSinPomo &&
+                  !_vendeYoSinSaldo
               ? () {
                   // 1.23 S-3: la comisión tecleada se
                   // valida ANTES de pasar a la revisión:
