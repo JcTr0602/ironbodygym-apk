@@ -1451,10 +1451,13 @@ class _ServiciosScreenState extends State<ServiciosScreen> {
 
   /// F3B-09 (1.48): hoja de cierre de la venta rápida — la
   /// misma anatomía de recibo de la revisión del diálogo
-  /// (filaReciboVenta), con «Listo» como acción primaria y,
-  /// para la dosis, el Deshacer dentro de su ventana de
-  /// 15 s. El agua suelta no tiene Deshacer (sube de
-  /// inmediato, como siempre).
+  /// (filaReciboVenta), con «Listo» como acción primaria y
+  /// el Deshacer dentro de su ventana de 15 s.
+  /// 20×20 T3 · m060a-04: la ventana de Deshacer cubre
+  /// TAMBIÉN el agua suelta — su op vive en la misma cola
+  /// con la misma ventana de negocio (deshacerVentaServicio
+  /// no distingue tipos); antes la hoja la dejaba fuera y
+  /// un error con el agua solo tenía la Reversión.
   Future<void> _hojaCierreVenta({
     required String tipo,
     required int cantidad,
@@ -1467,7 +1470,6 @@ class _ServiciosScreenState extends State<ServiciosScreen> {
   }) async {
     if (!mounted) return;
     final messenger = ScaffoldMessenger.of(context);
-    final esDosis = tipo != 'agua_suelta';
     await showModalBottomSheet<void>(
       context: context,
       showDragHandle: true,
@@ -1517,21 +1519,22 @@ class _ServiciosScreenState extends State<ServiciosScreen> {
                 heroe: true,
               ),
               const SizedBox(height: AppEspacio.md),
-              if (esDosis) ...[
-                // 1.50 A8b-26: la cuenta baja EN VIVO (antes
-                // se componía una vez y quedaba congelada).
-                _TextoDeshacerVivo(cobradoEn: cobradoEn),
-                const SizedBox(height: AppEspacio.sm),
-                OutlinedButton(
-                  onPressed: () async {
-                    Navigator.of(ctx).pop();
-                    await _deshacerVentaRegistrada(
-                        opUuids, cobradoEn, messenger);
-                  },
-                  child: const Text('Deshacer'),
-                ),
-                const SizedBox(height: AppEspacio.sm),
-              ],
+              // 20×20 T3 · m060a-04: el Deshacer vive en
+              // la hoja para TODO tipo de venta (también
+              // el agua suelta), en su ventana de 15 s.
+              // 1.50 A8b-26: la cuenta baja EN VIVO (antes
+              // se componía una vez y quedaba congelada).
+              _TextoDeshacerVivo(cobradoEn: cobradoEn),
+              const SizedBox(height: AppEspacio.sm),
+              OutlinedButton(
+                onPressed: () async {
+                  Navigator.of(ctx).pop();
+                  await _deshacerVentaRegistrada(
+                      opUuids, cobradoEn, messenger);
+                },
+                child: const Text('Deshacer'),
+              ),
+              const SizedBox(height: AppEspacio.sm),
               FilledButton(
                 onPressed: () => Navigator.of(ctx).pop(),
                 child: const Text('Listo'),
