@@ -911,7 +911,25 @@ Future<ResultadoCobro> _cobrarConPreviewYReciboFlujo({
     }
     if (!context.mounted) return ResultadoCobro.cancelado;
   }
-  final monto = (payload['monto'] as num?) ?? 0;
+  // 20×20 T2 · S05-85: un payload SIN importe (la clave
+  // ausente o no numérica) no sigue al preview como un
+  // «0 CUP» afirmado: ni el ticket ni el aviso de
+  // duplicado pueden enseñar un cero que nadie calculó.
+  // Un 0 PRESENTE y numérico (lo tecleado a mano en un
+  // personalizado) no se toca: es un dato, no una
+  // ausencia. La recotización de arriba ya dejó el
+  // importe del motor en el payload cuando aplica.
+  final montoCrudo = payload['monto'];
+  if (montoCrudo is! num) {
+    if (context.mounted) {
+      mostrarSnack(context,
+          'No se pudo determinar el importe de este cobro: '
+          'no se abre la revisión. Vuelve a intentarlo.',
+          significado: SignificadoChip.error);
+    }
+    return ResultadoCobro.cancelado;
+  }
+  final monto = montoCrudo;
   final vencRaw = '${payload['pagado_hasta'] ?? ''}';
   // 1.50 B3-15: el aviso de posible duplicado va ANTES de
   // la revisión (T16) — tras confirmar en el preview, el
