@@ -1674,21 +1674,21 @@ class FilaTimelineFicha extends StatelessWidget {
                                       context, e))),
                         ),
                       ),
-                      if (puedeRecibo)
-                        IconButton(
-                          tooltip: 'Reenviar recibo',
-                          icon: const Icon(
-                              Icons.share_rounded, size: 20),
-                          onPressed: () =>
-                              onReenviarRecibo(pagoFila),
-                        ),
+                      // 20×20 T2 · S03-109: «Reenviar
+                      // recibo» ya no vive como botón
+                      // permanente de 48 dp en cada fila:
+                      // va en el menú «⋮» de aquí abajo (es
+                      // un envío al cliente: su sitio es la
+                      // acción deliberada del menú, no un
+                      // botón siempre a un toque).
                       // 1.25 T16: las acciones SECUNDARIAS de
                       // la fila viven en un menú «⋮» (antes
                       // hasta 4 botones en la misma línea
                       // aplastaban el título con letra grande).
                       if (menuComprobante ||
                           menuCorregir ||
-                          menuConciliar)
+                          menuConciliar ||
+                          puedeRecibo)
                         PopupMenuButton<String>(
                           popUpAnimationStyle: estiloAparicionMenuDe(context),
                           tooltip: 'Más acciones',
@@ -1696,6 +1696,10 @@ class FilaTimelineFicha extends StatelessWidget {
                               Icons.more_vert_rounded, size: 20),
                           onSelected: (accion) {
                             switch (accion) {
+                              case 'recibo':
+                                // S03-109: la misma vía que
+                                // tenía el botón permanente.
+                                onReenviarRecibo(pagoFila);
                               case 'comprobante':
                                 onVerComprobante(uuidComprobante);
                               case 'corregir':
@@ -1707,6 +1711,11 @@ class FilaTimelineFicha extends StatelessWidget {
                             }
                           },
                           itemBuilder: (ctx) => [
+                            if (puedeRecibo)
+                              const PopupMenuItem(
+                                value: 'recibo',
+                                child: Text('Reenviar recibo'),
+                              ),
                             if (menuComprobante)
                               const PopupMenuItem(
                                 value: 'comprobante',
