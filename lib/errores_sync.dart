@@ -393,11 +393,21 @@ ErrorSync traducirErrorSync(Object error,
       persistenciaConfirmada == base.datosGuardadosLocalmente) {
     return base;
   }
+  // 20×20 T3 · M02-02: al imponer «no guardado», los
+  // TEXTOS también dejan de prometerlo — antes solo
+  // cambiaba la bandera y el accionTexto seguía
+  // diciendo «Tus datos están guardados en el
+  // teléfono» para un flujo sin escritura local.
+  final accionTexto = (persistenciaConfirmada == false &&
+          base.accionTexto.contains('Tus datos están guardados'))
+      ? 'No se pudo completar y no quedó guardado: '
+          'vuelve a intentarlo.'
+      : base.accionTexto;
   return ErrorSync(
     codigo: base.codigo,
     tipo: base.tipo,
     mensaje: base.mensaje,
-    accionTexto: base.accionTexto,
+    accionTexto: accionTexto,
     accionBoton: base.accionBoton,
     datosGuardadosLocalmente: persistenciaConfirmada,
     detalleTecnicoOculto: base.detalleTecnicoOculto,
