@@ -532,6 +532,20 @@ class _GuiaScreenState extends State<GuiaScreen> {
     if (accion == 'descartar') {
       await _db.guiaEliminarBorrador('${b['slug']}');
       await _cargar();
+      if (!mounted) return;
+      // 20×20 T3 · GL-05: descartar el borrador dañado
+      // sale con Deshacer en el aviso — antes se borraba
+      // definitivamente al momento, sin vuelta atrás.
+      mostrarSnackControladoEnMessenger(
+        ScaffoldMessenger.of(context),
+        'Borrador dañado descartado',
+        accion: 'Deshacer',
+        alAccion: () async {
+          await _db.guiaGuardarBorrador(
+              Map<String, dynamic>.from(b));
+          if (mounted) await _cargar();
+        },
+      );
     } else if (accion == 'nuevo') {
       await _abrirEditor();
     }
