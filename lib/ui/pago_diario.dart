@@ -47,6 +47,9 @@ class PagoDiarioScreen extends StatefulWidget {
 
 class _PagoDiarioScreenState extends State<PagoDiarioScreen> {
   String _turno = 'mañana';
+  // 20×20 T3 · S05-16: turnos cuyo aviso de duplicado
+  // ya salió (y se confirmó) en esta sesión.
+  final Set<String> _duplicadoAvisado = {};
   int _cantidad = 1;
 
   /// 1.25 T68: marca visual breve tras registrar (el
@@ -105,8 +108,36 @@ class _PagoDiarioScreenState extends State<PagoDiarioScreen> {
     super.initState();
     // v1.3.1: turno por defecto según la hora del día.
     _turno = ahoraHabana().hour >= 12 ? 'tarde' : 'mañana';
+    // 20×20 T3 · S05-20: la elección de turno de HOY se
+    // recuerda — al reentrar, manda lo último elegido
+    // hoy sobre la derivación por hora (la derivación
+    // queda para el día nuevo o sin elección previa).
+    _restaurarTurnoRecordado();
     _cargarTarifaDiario();
     _cargarHoy();
+  }
+
+  Future<void> _restaurarTurnoRecordado() async {
+    try {
+      final fecha =
+          await LocalDb.instance.getMeta('pago_diario_turno_fecha');
+      if (fecha != hoyHabanaIso()) return;
+      final t =
+          await LocalDb.instance.getMeta('pago_diario_turno');
+      if (!mounted) return;
+      if (t == 'mañana' || t == 'tarde') {
+        setState(() => _turno = t!);
+      }
+    } catch (_) {}
+  }
+
+  Future<void> _recordarTurno(String t) async {
+    try {
+      await LocalDb.instance
+          .setMeta('pago_diario_turno', t);
+      await LocalDb.instance
+          .setMeta('pago_diario_turno_fecha', hoyHabanaIso());
+    } catch (_) {}
   }
 
   /// 1.50 B3-19: la carga de la tarifa del pago diario,
@@ -294,7 +325,12 @@ class _PagoDiarioScreenState extends State<PagoDiarioScreen> {
       final autor = LocalDb.normalizarTelegramId(r['registrado_por']);
       return autor == null || autor == yo;
     });
-    if (ya && mounted) {
+    // 20×20 T3 · S05-16: el aviso de duplicado sale UNA
+    // vez por turno en la sesión — tras confirmar
+    // «Registrar otro», los siguientes registros del
+    // mismo turno ya no reabren el modal (la decisión
+    // del grupo: un solo aviso).
+    if (ya && mounted && !_duplicadoAvisado.contains(_turno)) {
       final ok = await showDialog<bool>(
         context: context,
         builder: (ctx) => DialogoApp(
@@ -318,6 +354,7 @@ class _PagoDiarioScreenState extends State<PagoDiarioScreen> {
         ),
       );
       if (ok != true) return null;
+      _duplicadoAvisado.add(_turno);
     }
     final uuid = const Uuid().v4();
     // 1.50 B3-20: la op nace RETENIDA 15 s (la misma
@@ -823,10 +860,14 @@ class _PagoDiarioScreenState extends State<PagoDiarioScreen> {
                       ),
                       // 1.50 B3-19: el reintento de la tarifa,
                       // en la propia cabecera que la anuncia.
+                      // 20×20 T3 · S05-22: con RÓTULO, no un
+                      // icono suelto — la salida del error
+                      // de tarifa se lee, no se adivina.
                       if (_errorTarifa != null)
-                        IconButton(
-                          icon: const Icon(Icons.refresh_rounded),
-                          tooltip: 'Reintentar la tarifa',
+                        TextButton.icon(
+                          icon: const Icon(Icons.refresh_rounded,
+                              size: 18),
+                          label: const Text('Reintentar'),
                           onPressed: _cargarTarifaDiario,
                         ),
                       const ChipEstado.semantico(
@@ -864,8 +905,11 @@ class _PagoDiarioScreenState extends State<PagoDiarioScreen> {
                               label: Text('Tarde')),
                         ],
                         selected: {_turno},
-                        onSelectionChanged: (sel) =>
-                            setState(() => _turno = sel.first),
+                        onSelectionChanged: (sel) {
+                          setState(() => _turno = sel.first);
+                          // S05-20: la elección se recuerda.
+                          _recordarTurno(sel.first);
+                        },
                         showSelectedIcon: false,
                       ),
                       const SizedBox(height: AppEspacio.md),
@@ -938,9 +982,15 @@ class _PagoDiarioScreenState extends State<PagoDiarioScreen> {
                                       context))),
                         ),
                       BotonPrimario(
+                        // 20×20 T3 · S05-22: con la tarifa en
+                        // ERROR el rótulo lo dice («Sin
+                        // tarifa») — «Cargando tarifa…» es
+                        // solo para la carga en curso.
                         texto: _tarifaCargada
                             ? 'Registrar $_cantidad · ${fmtMonto(_precio * _cantidad)} CUP'
-                            : 'Cargando tarifa…',
+                            : _errorTarifa != null
+                                ? 'Sin tarifa cargada'
+                                : 'Cargando tarifa…',
                         icono: Icons.flash_on_rounded,
                         // P-GES-29: deshabilitado hasta que la
                         // tarifa vigente esté cargada.
@@ -961,7 +1011,11 @@ class _PagoDiarioScreenState extends State<PagoDiarioScreen> {
                             // hecho («Registrar 1 día»); «Cobro
                             // parcial» queda solo para saldar
                             // parte de un fiado.
-                            child: const Text('Registrar 1 día'),
+                            // 20×20 T3 · S05-26: «Registrar
+                            // SOLO 1 día» — el «solo» lo
+                            // separa del registro completo
+                            // del botón principal.
+                            child: const Text('Registrar solo 1 día'),
                           ),
                         ),
                       // 1.25 T68: el check de confirmación
