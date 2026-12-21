@@ -112,8 +112,18 @@ class _DetalleEntrenadorScreenState extends State<DetalleEntrenadorScreen> {
   // 1.50 A9b-22: bolsa agregada ambiguo/legacy — filas
   // sin ID con un nombre compartido por dos entrenadores:
   // no se atribuyen a nadie en lo personal y se avisan.
-  int _ambiguosN = 0;
-  double _ambiguosMonto = 0;
+  // 20×20 T3 · S08-75: la bolsa de ambiguos va SEPARADA
+  // por período (actual y anterior en contadores
+  // distintos) — antes un mismo contador sumaba ambos
+  // y el aviso mezclaba dos meses en una cifra.
+  int _ambiguosNActual = 0;
+  double _ambiguosMontoActual = 0;
+  int _ambiguosNAnterior = 0;
+  double _ambiguosMontoAnterior = 0;
+  // 20×20 T3 · S08-76: las inscripciones ambiguas
+  // también se cuentan (antes se descartaban en
+  // silencio; pagos y diarios sí generaban aviso).
+  int _ambiguosInscripciones = 0;
   double _promedioDia = 0;
   String _mejorDia = '';
   double _mejorDiaMonto = 0;
@@ -204,8 +214,11 @@ class _DetalleEntrenadorScreenState extends State<DetalleEntrenadorScreen> {
     _totalAnterior = 0;
     _totalPagos = 0;
     _totalDiariosMonto = 0;
-    _ambiguosN = 0;
-    _ambiguosMonto = 0;
+    _ambiguosNActual = 0;
+    _ambiguosMontoActual = 0;
+    _ambiguosNAnterior = 0;
+    _ambiguosMontoAnterior = 0;
+    _ambiguosInscripciones = 0;
     _promedioDia = 0;
     _mejorDia = '';
     _mejorDiaMonto = 0;
@@ -338,9 +351,13 @@ class _DetalleEntrenadorScreenState extends State<DetalleEntrenadorScreen> {
           nombre: widget.nombre,
           nombresAmbiguos: ambiguosDetalle);
       if (atribPago == AtribucionFilaEntrenador.ambigua) {
-        if (enRango(fecha) || enAnterior(fecha)) {
-          _ambiguosN++;
-          _ambiguosMonto += monto;
+        // 20×20 T3 · S08-75: cada período a su bolsa.
+        if (enRango(fecha)) {
+          _ambiguosNActual++;
+          _ambiguosMontoActual += monto;
+        } else if (enAnterior(fecha)) {
+          _ambiguosNAnterior++;
+          _ambiguosMontoAnterior += monto;
         }
         continue;
       }
@@ -394,9 +411,13 @@ class _DetalleEntrenadorScreenState extends State<DetalleEntrenadorScreen> {
         nombresAmbiguos: ambiguosDetalle,
       );
       if (atribDiario == AtribucionFilaEntrenador.ambigua) {
-        if (enRango(fecha) || enAnterior(fecha)) {
-          _ambiguosN++;
-          _ambiguosMonto += total;
+        // 20×20 T3 · S08-75: cada período a su bolsa.
+        if (enRango(fecha)) {
+          _ambiguosNActual++;
+          _ambiguosMontoActual += total;
+        } else if (enAnterior(fecha)) {
+          _ambiguosNAnterior++;
+          _ambiguosMontoAnterior += total;
         }
         continue;
       }
@@ -450,13 +471,19 @@ class _DetalleEntrenadorScreenState extends State<DetalleEntrenadorScreen> {
       // el nombre como respaldo — la misma pura de pagos.
       // 1.50 A9b-22: la inscripción ambigua tampoco se
       // atribuye en lo personal.
-      if (clasificarFilaEntrenador(
-            {...c, 'telegram_user_id': c['registrado_por']},
-            telegramId: miTid,
-            nombre: widget.nombre,
-            nombresAmbiguos: ambiguosDetalle,
-          ) !=
-          AtribucionFilaEntrenador.propia) {
+      // 20×20 T3 · S08-76: pero se CUENTA — el descarte
+      // ya no es silencioso; el aviso de abajo la nombra.
+      final atribInsc = clasificarFilaEntrenador(
+        {...c, 'telegram_user_id': c['registrado_por']},
+        telegramId: miTid,
+        nombre: widget.nombre,
+        nombresAmbiguos: ambiguosDetalle,
+      );
+      if (atribInsc == AtribucionFilaEntrenador.ambigua) {
+        _ambiguosInscripciones++;
+        continue;
+      }
+      if (atribInsc != AtribucionFilaEntrenador.propia) {
         continue;
       }
       final id = (c['id'] as num?)?.toInt() ?? 0;
@@ -628,14 +655,33 @@ segments: const [
                         // ambiguo/legacy (las estadísticas
                         // personales legadas bajan: esas
                         // filas ya no se atribuyen a nadie).
-                        if (_ambiguosN > 0) ...[
+                        // 20×20 T3 · S08-75 + S08-76: el
+                        // aviso separa el período actual del
+                        // anterior y nombra también las
+                        // inscripciones ambiguas.
+                        if (_ambiguosNActual > 0 ||
+                            _ambiguosNAnterior > 0 ||
+                            _ambiguosInscripciones > 0) ...[
                           Text(
-                            '$_ambiguosN cobros antiguos sin '
-                            'identificador llevan un nombre '
-                            'compartido por dos entrenadores: '
-                            'no se atribuyen a nadie y quedan '
-                            'fuera de estas cifras '
-                            '(${fmtMonto(_ambiguosMonto)} CUP).',
+                            [
+                              if (_ambiguosNActual > 0)
+                                '$_ambiguosNActual cobros antiguos sin '
+                                    'identificador de este período '
+                                    'llevan un nombre compartido por '
+                                    'dos entrenadores: no se '
+                                    'atribuyen a nadie y quedan '
+                                    'fuera de estas cifras '
+                                    '(${fmtMonto(_ambiguosMontoActual)} CUP)',
+                              if (_ambiguosNAnterior > 0)
+                                '$_ambiguosNAnterior del período '
+                                    'anterior '
+                                    '(${fmtMonto(_ambiguosMontoAnterior)} CUP)',
+                              if (_ambiguosInscripciones > 0)
+                                '$_ambiguosInscripciones '
+                                    'inscripciones ambiguas '
+                                    'tampoco se atribuyen',
+                            ].join(' · ') +
+                                '.',
                             style: AppTexto.metadato.copyWith(
                                 color: AppColores.alertaTexto(context)),
                           ),
