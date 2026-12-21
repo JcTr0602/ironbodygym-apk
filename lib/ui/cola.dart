@@ -1457,11 +1457,6 @@ class _ColaScreenState extends State<ColaScreen> {
   // truncada a 30: una op en error/rechazada/enviada empujada
   // fuera de la ventana ya no desaparece del encabezado.
   int _heroEnLimbo = 0;
-  // 1.15: desglose por tipo de LO PENDIENTE (mismo conjunto que
-  // _totalPendientes), contado en la BD. Antes se agrupaba la
-  // lista reciente (30 ops de cualquier estado) y el desglose
-  // sumaba 30 con solo 1 op en vuelo.
-  Map<String, int> _desglosePendientes = {};
   String? _masAntiguaIso;
   // D-03 (1.21): guardia de reentrada de _cargar (el listener de
   // estado + pull-to-refresh + botones podían solapar cargas).
@@ -1505,7 +1500,6 @@ class _ColaScreenState extends State<ColaScreen> {
   // v1.2.9+46: contadores de la cola de fotos.
   int _fotosPendientes = 0;
   int _fotosSubiendo = 0;
-  int _fotosError = 0;
   // 1.37 (D-03): la consulta de protegidos del no-dueño
   // FALLÓ en la última carga (fail-closed de 137-17): las
   // fotos quedaron ocultas y los contadores a cero, pero
@@ -1528,11 +1522,7 @@ class _ColaScreenState extends State<ColaScreen> {
   // de cabecera sigue siendo el total global) y el
   // directorio telegram_id → nombre para etiquetar las
   // ops ajenas sin inventar nombres.
-  int _pendientesMias = 0;
-  int _pendientesDeOtros = 0;
-  // 1.35 (SP-11): ops del conjunto sin firma de autor
-  // (legadas): tercera clase del desglose, no se atribuyen.
-  int _pendientesSinAutor = 0;
+
   Map<int, String> _nombresPorTelegram = {};
   // v1.2.9+46: detalle de fotos pendientes/error para gestión.
   // 1.35 (CAMPO-9): el detalle son GRUPOS (una fila por foto);
@@ -1820,7 +1810,7 @@ class _ColaScreenState extends State<ColaScreen> {
     // llega cuando la lectura ligera termina. Esperarlo aquí
     // retrasaba toda la pantalla (y rompía su arnés).
     // v1.2.9+46: contadores y detalle de fotos.
-    int fPend = 0, fSub = 0, fErr = 0;
+    int fPend = 0, fSub = 0;
     List<Map<String, dynamic>> fDet = [];
     // H-12 (1.20): fotos de incidencias en error (otra tabla).
     var fotosIncError = <Map<String, dynamic>>[];
@@ -1956,7 +1946,6 @@ class _ColaScreenState extends State<ColaScreen> {
       final conteosF = conteosFotosPorFoto(filasFotos);
       fPend = conteosF.pendientes;
       fSub = conteosF.subiendo;
-      fErr = conteosF.error;
       fDet = filasFotos;
     }
     // v1.12.0 (E1/E2): totales reales (la lista visible tiene
@@ -1972,45 +1961,24 @@ class _ColaScreenState extends State<ColaScreen> {
     // lo rellenan sus consultas por autor.
     var retenidas = _esDueno ? 0 : _retenidas;
     var totalPendientes = 0;
-    var desglosePendientes = <String, int>{};
     String? masAntiguaIso = _esDueno ? null : _masAntiguaIso;
     if (_esDueno) {
       try {
         retenidas = await LocalDb.instance.countOpsRetenidas();
         totalPendientes = await LocalDb.instance.countPendingOps();
-        desglosePendientes =
-            await LocalDb.instance.conteoPendientesPorTipo();
         masAntiguaIso = await LocalDb.instance.isoOpPendienteMasAntigua();
       } catch (_) {
         lecturasFallidas++;
       }
     }
     // 1.29 (Oleada 6, FA-06): en la vista del DUEÑO, el
-    // desglose por autor de las pendientes GLOBALES (la
-    // cifra de cabecera NO cambia: sigue siendo el total
-    // global de countPendingOps, el mismo de Salud del
-    // sync) y el directorio de nombres para las etiquetas
-    // de las filas. Se lee el conjunto completo de
-    // pendientes (columnas ligeras), no la lista reciente
-    // de 30: el desglose tiene que sumar el total.
-    var pendientesMias = 0;
-    var pendientesDeOtros = 0;
-    var pendientesSinAutor = 0;
+    // directorio de nombres para las etiquetas de las
+    // filas. (El desglose por autor de las pendientes
+    // globales se retiró en la 1.54: su único lector era
+    // el panel de contadores que P-02 eliminó.)
     var nombresPorTelegram = <int, String>{};
     if (_esDueno) {
       try {
-        final db = await LocalDb.instance.db;
-        // 1.35 (SP-03): el desglose se lee sobre el MISMO
-        // conjunto que el total (countPendingOps: pendiente
-        // + enviada + error), no solo 'pendiente'.
-        final pendientes = await db.query('ops_queue',
-            columns: ['op_uuid', 'tipo', 'payload', 'telegram_id'],
-            where: "estado IN ('pendiente', 'enviada', 'error')");
-        final desg = desglosePendientesPorAutor(pendientes,
-            miActor: _miActor, miTelegramId: _miTelegramId);
-        pendientesMias = desg.mias;
-        pendientesDeOtros = desg.deOtros;
-        pendientesSinAutor = desg.sinAutor;
         final rawDir = await LocalDb.instance.getMeta('usuarios_apk');
         if (rawDir != null && rawDir.isNotEmpty) {
           final dec = jsonDecode(rawDir);
@@ -2115,23 +2083,16 @@ class _ColaScreenState extends State<ColaScreen> {
       final conteosF = conteosFotosPorFoto(porAutor);
       fPend = conteosF.pendientes;
       fSub = conteosF.subiendo;
-      fErr = conteosF.error;
     }
     // Ronda 17 M6-H1+H3: a un no-dueño, el banner cuenta
     // solo lo suyo (el total de BD es global).
     var totalPendientesFinal = totalPendientes;
-    var desgloseFinal = desglosePendientes;
     if (!_esDueno) {
       // Respaldo (ventana): solo queda si la lectura de BD de
       // abajo lanza; el valor bueno es el de la BD sin truncar.
       final pendientesPropias =
           opsVisibles.where((o) => o['estado'] == 'pendiente');
       totalPendientesFinal = pendientesPropias.length;
-      desgloseFinal = <String, int>{};
-      for (final o in pendientesPropias) {
-        final t = '${o['tipo']}';
-        desgloseFinal[t] = (desgloseFinal[t] ?? 0) + 1;
-      }
       // Yunque 3 (K7-2): el total y el desglose del entrenador
       // salen de la BD con su filtro de autor (el mismo
       // esOpMia de la lista visible), no de la ventana de 30:
@@ -2143,7 +2104,6 @@ class _ColaScreenState extends State<ColaScreen> {
               miActor: _miActor, miTelegramId: _miTelegramId),
         );
         totalPendientesFinal = propias.total;
-        desgloseFinal = propias.porTipo;
       } catch (_) {
         lecturasFallidas++;
       }
@@ -2258,7 +2218,6 @@ class _ColaScreenState extends State<ColaScreen> {
         _det = det;
         _fotosPendientes = fPend;
         _fotosSubiendo = fSub;
-        _fotosError = fErr;
         _fotosSinVerificar = filtroProtegidosFallo;
         _descartesDinero = descartesDinero;
         _lecturaSinVerificar = colaLecturaSinVerificar(
@@ -2282,11 +2241,7 @@ class _ColaScreenState extends State<ColaScreen> {
         _retenidas = retenidas;
         _heroEnLimbo = heroEnLimbo;
         _totalPendientes = totalPendientesFinal;
-        _desglosePendientes = desgloseFinal;
         _masAntiguaIso = masAntiguaIso;
-        _pendientesMias = pendientesMias;
-        _pendientesDeOtros = pendientesDeOtros;
-        _pendientesSinAutor = pendientesSinAutor;
         _nombresPorTelegram = nombresPorTelegram;
       });
     }
@@ -5299,7 +5254,6 @@ class _ColaScreenState extends State<ColaScreen> {
     // v1.0.14: tres estados claros en vez de binario ok/error
     // v1.1: icono Material en vez de emoji
     // v1.2.9+46: cinco estados (error, limbo, error reciente, pendiente, ok)
-    final String estadoSync;
     // 1.30 (Oleada D2, UI130-07): el héroe ya no es un
     // gradiente semántico: color del estado (franja e
     // icono), su fondo *Fondo y la cifra protagonista
@@ -5311,7 +5265,6 @@ class _ColaScreenState extends State<ColaScreen> {
     final String titulo;
     final String subtitulo;
     if (totalError > 0) {
-      estadoSync = 'error';
       colorEstado = AppColores.error;
       fondoEstado = AppColores.errorFondo;
       cifraHeroe = totalError;
@@ -5327,7 +5280,6 @@ class _ColaScreenState extends State<ColaScreen> {
               ? '1 elemento falló y necesita tu revisión'
               : '$totalError elementos fallaron y necesitan tu revisión';
     } else if (enLimbo > 0) {
-      estadoSync = 'limbo';
       colorEstado = AppColores.alerta;
       fondoEstado = AppColores.avisoFondo;
       cifraHeroe = enLimbo;
@@ -5347,7 +5299,6 @@ class _ColaScreenState extends State<ColaScreen> {
       // héroe lo dice en ámbar y en llano («Sincronización
       // parcial» + la frase del desenlace), no cabecea
       // «Falló la última sincronización» en rojo.
-      estadoSync = 'parcial';
       colorEstado = AppColores.alerta;
       fondoEstado = AppColores.avisoFondo;
       cifraHeroe = null;
@@ -5355,7 +5306,6 @@ class _ColaScreenState extends State<ColaScreen> {
       titulo = 'Sincronización parcial';
       subtitulo = _textoErrorVisible!;
     } else if (errorReciente != null && errorReciente.isNotEmpty) {
-      estadoSync = 'error';
       colorEstado = AppColores.error;
       fondoEstado = AppColores.errorFondo;
       cifraHeroe = null;
@@ -5375,7 +5325,6 @@ class _ColaScreenState extends State<ColaScreen> {
       // mentiroso: está guardado aquí y sube solo al
       // volver la señal. La composición (registros y/o
       // fotos) se dice con sus números.
-      estadoSync = 'sin_conexion';
       colorEstado = AppColores.alerta;
       fondoEstado = AppColores.avisoFondo;
       cifraHeroe = totalPendiente;
@@ -5404,7 +5353,6 @@ class _ColaScreenState extends State<ColaScreen> {
       // del 2026-12-21: las inscripciones de Duany ya
       // estaban en el servidor y solo faltaban las
       // fotos).
-      estadoSync = 'pendiente';
       colorEstado = AppColores.alerta;
       fondoEstado = AppColores.avisoFondo;
       cifraHeroe = _fotosPendientes + _fotosSubiendo;
@@ -5415,7 +5363,6 @@ class _ColaScreenState extends State<ColaScreen> {
       subtitulo = 'Tus cobros y registros ya subieron'
           '${_det.ultimaSyncOk != null ? ' · Última sincronización: ${_hora(_det.ultimaSyncOk)}' : ''}';
     } else if (totalPendiente > 0) {
-      estadoSync = 'pendiente';
       colorEstado = AppColores.alerta;
       fondoEstado = AppColores.avisoFondo;
       cifraHeroe = totalPendiente;
@@ -5431,7 +5378,6 @@ class _ColaScreenState extends State<ColaScreen> {
       // corrida — sin error y sin pendientes, como el de la
       // incidencia Duany — no pinta verde por defecto:
       // pinta «sin confirmar», que es la verdad.
-      estadoSync = 'sin_confirmar';
       colorEstado = AppColores.alerta;
       fondoEstado = AppColores.avisoFondo;
       cifraHeroe = null;
@@ -5446,7 +5392,6 @@ class _ColaScreenState extends State<ColaScreen> {
       // día» en verde a la vez. Ámbar, sin cifra: no es un
       // fallo de subida, es una verificación que no se
       // pudo hacer en esta carga.
-      estadoSync = 'sin_verificar';
       colorEstado = AppColores.alerta;
       fondoEstado = AppColores.avisoFondo;
       cifraHeroe = null;
@@ -5464,7 +5409,6 @@ class _ColaScreenState extends State<ColaScreen> {
       // verde «Sincronizado» sería mentira: el teléfono
       // no sabe cómo está el servidor (H-17). Ámbar
       // honesto con la última hora confirmada.
-      estadoSync = 'sin_conexion';
       colorEstado = AppColores.alerta;
       fondoEstado = AppColores.avisoFondo;
       cifraHeroe = null;
@@ -5473,7 +5417,6 @@ class _ColaScreenState extends State<ColaScreen> {
       subtitulo = 'Todo lo de este teléfono ya subió · '
           'Última sincronización: ${_hora(_det.ultimaSyncOk)}';
     } else {
-      estadoSync = 'ok';
       colorEstado = AppColores.exito;
       fondoEstado = AppColores.exitoFondo;
       cifraHeroe = null;
