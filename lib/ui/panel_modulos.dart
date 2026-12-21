@@ -82,7 +82,11 @@ List<DatoModuloPanel> modulosPanel({
   // del Panel aún no completó su primera carga), las
   // líneas de «al día» se pintan «Sin verificar»: un vacío
   // no verificado no finge que no hay nada.
-  bool datosVerificados = true,
+  // 20×20 T3 · S01-211: el default es FALSE — con `true`,
+  // quien omita el parámetro afirmaba «al día» sin
+  // verificar nada. El llamador real (admin) lo pasa
+  // siempre explícito (`!_cargando`).
+  bool datosVerificados = false,
 }) {
   int n(ModuloPanel m) => items[m]?.length ?? 0;
   int nDestino(ModuloPanel m, DestinoPorRevisar d) =>
