@@ -360,9 +360,20 @@ class _TarifasScreenState extends State<TarifasScreen> {
                             // F2G-33: el especial se lee JUNTO
                             // al estándar de su periodo, en la
                             // misma fila monetaria.
-                            '${(e['periodo'] ?? 'mensual') == 'mensual' ? '\nEstándar: ${_montoTexto(_precios['mensual'])} efectivo · ${_montoTexto(_precios['transfer'])} transferencia' : ''}'
+                            // 20×20 T5 · S05-120/S05-121:
+                            // el estándar sin configurar se
+                            // dice «Sin configurar» (no
+                            // «sin especial», que es del
+                            // especial) y la comparación
+                            // sale para TODO periodo, no
+                            // solo el mensual.
+                            '${(e['periodo'] ?? 'mensual') == 'mensual' ? '\nEstándar: ${_montoTextoConfig(_precios['mensual'])} efectivo · ${_montoTextoConfig(_precios['transfer'])} transferencia' : '\nEstándar: ${_montoTextoConfig(_precios['${e['periodo'] ?? 'mensual'}'])} (rige para ambos métodos)'}'
                             '${(e['vigente_hasta'] as String?) != null ? '\nHasta: ${fmtFecha(e['vigente_hasta'])}' : ''}'),
-                        isThreeLine: true,
+                        // 20×20 T5 · S05-119: sin
+                        // isThreeLine fijo: la altura la
+                        // manda el subtítulo real (2 a 4
+                        // líneas según periodo y vigencia),
+                        // no una reserva de tres líneas.
                         onTap: AuthService().isOwner
                             ? () async {
                                 // 1.39 (G2-03): el formulario abre
@@ -428,6 +439,13 @@ class _TarifasScreenState extends State<TarifasScreen> {
           ],
         ),
       );
+
+  // 20×20 T5 · S05-120: el texto del ESTÁNDAR sin
+  // configurar («Sin configurar», convención de
+  // _filaPrecio) — distinto del «sin especial» del
+  // propio especial, que sí es _montoTexto.
+  String _montoTextoConfig(double? m) =>
+      m == null ? 'Sin configurar' : '${fmtMonto(m)} CUP';
 
   String _montoTexto(double? m) =>
       m == null ? 'sin especial' : '${fmtMonto(m)} CUP';
@@ -568,11 +586,18 @@ class _DialogoElegirClientesTarifaState
   @override
   Widget build(BuildContext context) {
     final q = _filtro.text.trim().toLowerCase();
+    // 20×20 T5 · S05-126: un cliente YA ELEGIDO no
+    // desaparece al filtrar por otro nombre (quedaba
+    // marcado pero invisible, y el conteo solo vivía en
+    // el botón «Continuar»): los elegidos siempre se
+    // pintan y el conteo va junto al filtro.
     final visibles = q.isEmpty
         ? _todos
         : [
             for (var i = 0; i < _todos.length; i++)
-              if (_nombresMin[i].contains(q)) _todos[i],
+              if (_nombresMin[i].contains(q) ||
+                  _elegidos.contains((_todos[i]['id'] as num?)?.toInt()))
+                _todos[i],
           ];
     return DialogoApp(
       titulo: 'Elegir clientes',
@@ -588,6 +613,18 @@ class _DialogoElegirClientesTarifaState
                   hintText: 'Filtrar por nombre',
                   border: OutlineInputBorder()),
               onChanged: (_) => setState(() {}),
+            ),
+            const SizedBox(height: 8),
+            // 20×20 T5 · S05-126: el conteo de elegidos,
+            // visible sin llegar al botón.
+            Align(
+              alignment: Alignment.centerLeft,
+              child: Text(
+                  _elegidos.isEmpty
+                      ? 'Ningún cliente elegido todavía'
+                      : 'Elegidos: ${_elegidos.length} '
+                          '(siguen visibles aunque filtres)',
+                  style: AppTexto.secundario),
             ),
             const SizedBox(height: 8),
             Expanded(
@@ -778,15 +815,32 @@ Future<bool> _formularioTarifa(
     // quita sobre la persona equivocada es el error que se
     // evita. Solo textos: no se guarda ningún dato nuevo.
     final nombresMulti = <int, String>{};
-    for (final c in await LocalDb.instance
-        .mirrorPorIds('clientes', clienteIds)) {
-      final id = (c['id'] as num?)?.toInt();
-      if (id == null) continue;
-      final nom = '${c['nombre'] ?? ''}'.trim();
-      if (nom.isNotEmpty) nombresMulti[id] = nom;
+    // 20×20 T5 · S05-127: esta lectura va capturada como
+    // las precargas (A5e-12): si falla, avisar y abortar
+    // el guardado — sin nombres no se puede confirmar una
+    // quita sobre personas concretas.
+    try {
+      for (final c in await LocalDb.instance
+          .mirrorPorIds('clientes', clienteIds)) {
+        final id = (c['id'] as num?)?.toInt();
+        if (id == null) continue;
+        final nom = '${c['nombre'] ?? ''}'.trim();
+        if (nom.isNotEmpty) nombresMulti[id] = nom;
+      }
+    } catch (e) {
+      AppLog.error('tarifas', 'nombres_multi_fallo', d: '$e');
+      if (!context.mounted) return false;
+      mostrarSnack(context,
+          'No se pudieron cargar los nombres de los '
+          'clientes: ${mensajeErrorAmable(e)}',
+          significado: SignificadoChip.error);
+      return false;
     }
+    // 20×20 T5 · S05-128: el sin-nombre se distingue por
+    // su id — dos «Cliente sin nombre» a secas en la
+    // confirmación de quita eran indistinguibles.
     String nombreDe(int cid) =>
-        nombresMulti[cid] ?? 'Cliente sin nombre';
+        nombresMulti[cid] ?? 'Cliente sin nombre (id $cid)';
     for (final cid in clienteIds) {
       final prev = previas[cid];
       if (prev == null) continue;
@@ -804,11 +858,20 @@ Future<bool> _formularioTarifa(
     // NUNCA se salta para caer directo a otorgarTarifaEspecialMulti.
     if (!context.mounted) return false;
     if (afectados.isNotEmpty) {
+      // 20×20 T5 · S05-129: la lista va ORDENADA por
+      // nombre (no en orden de selección) y con scroll:
+      // en un multi grande el texto plano desbordaba el
+      // diálogo sin poder leerse entero.
+      final afectadosOrd = [...afectados]..sort();
       final conf = await showDialog<bool>(
         context: context,
         builder: (ctx) => AlertDialog(
           title: const Text('¿Quitar esas especiales?'),
-          content: Text(afectados.join('\n')),
+          content: ConstrainedBox(
+            constraints: const BoxConstraints(maxHeight: 320),
+            child: SingleChildScrollView(
+                child: Text(afectadosOrd.join('\n'))),
+          ),
           actions: [
             TextButton(
                 onPressed: () => Navigator.pop(ctx, false),
@@ -1249,10 +1312,14 @@ class _DialogoFormularioTarifaState
               const SizedBox(height: 8),
             ],
             if (_esMulti)
-              const Text(
-                'Se creará UNA fila por cliente. Lo que dejes vacío '
-                'quedará sin especial para ese método en todos los '
-                'clientes elegidos.',
+              // 20×20 T5 · S05-134: el alcance va con su
+              // cifra — «todos los elegidos» sin número no
+              // dice a cuántos afecta el guardado.
+              Text(
+                'Se creará UNA fila por cliente: '
+                '${widget.clienteIds.length} clientes afectados. '
+                'Lo que dejes vacío quedará sin especial para '
+                'ese método en todos ellos.',
                 style: AppTexto.secundario,
               ),
             if (!_esMulti && widget.clienteNombre != null)
@@ -1269,6 +1336,31 @@ class _DialogoFormularioTarifaState
                 onChanged: (_) => _alCorregirCampo('nombre'),
                 errorText: _campoError == 'nombre' ? _error : null),
             const SizedBox(height: 8),
+            SelectorIronForm<String>(
+              valorInicial: _periodo,
+              etiqueta: 'Periodo',
+              opciones: const [
+                OpcionSelector('mensual', 'Mensual'),
+                OpcionSelector('semanal', 'Semanal'),
+                OpcionSelector('quincenal', 'Quincenal'),
+              ],
+              alCambiar: (v) async {
+                if (v == null) return;
+                setState(() => _periodo = v);
+                // 20×20 T5 · S05-135: cambiar el periodo
+                // recarga la previa DE ESE periodo y los
+                // montos se sustituyen por los suyos: va
+                // dicho bajo el selector, no es sorpresa.
+                await _cargarPrevia();
+              },
+            ),
+            Padding(
+              padding: const EdgeInsets.only(top: 4),
+              child: Text(
+                  'Al cambiar el periodo se cargan los montos '
+                  'de ese periodo y sustituyen a los de arriba.',
+                  style: AppTexto.secundario),
+            ),
             CampoTexto(
                 controller: _efectivoCtrl,
                 teclado: TextInputType.number,
@@ -1285,20 +1377,6 @@ class _DialogoFormularioTarifaState
                 onChanged: (_) => _alCorregirCampo('montos'),
                 errorText: _campoError == 'montos' ? _error : null),
             const SizedBox(height: 8),
-            SelectorIronForm<String>(
-              valorInicial: _periodo,
-              etiqueta: 'Periodo',
-              opciones: const [
-                OpcionSelector('mensual', 'Mensual'),
-                OpcionSelector('semanal', 'Semanal'),
-                OpcionSelector('quincenal', 'Quincenal'),
-              ],
-              alCambiar: (v) async {
-                if (v == null) return;
-                setState(() => _periodo = v);
-                await _cargarPrevia();
-              },
-            ),
             const SizedBox(height: 8),
             // SL-9 (G09-2): selector de fecha de la casa; el
             // formato ISO viaja por dentro, nunca se teclea.

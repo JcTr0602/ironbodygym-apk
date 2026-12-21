@@ -78,10 +78,17 @@ void main() {
   test('A5e-17: nombres reales con fallback «Cliente sin nombre»',
       () {
     expect(_src, isNot(contains("'Cliente \$cid:")));
-    expect(_src, contains("?? 'Cliente sin nombre'"));
-    expect(_src, contains("nombresMulti[cid] ?? 'Cliente sin nombre'"));
+    // 20×20 T5 · S05-128: el fallback distingue por id
+    // («Cliente sin nombre (id N)») — dos sin-nombre a
+    // secas eran indistinguibles en la confirmación.
+    expect(_src, contains("?? 'Cliente sin nombre (id \$cid)'"));
+    expect(_src,
+        contains("nombresMulti[cid] ?? 'Cliente sin nombre (id \$cid)'"));
     expect(_src, contains("nombreC.isEmpty"));
-    expect(_src, contains("nom.isNotEmpty ? nom : 'Cliente sin nombre'"));
+    // 20×20 T3 · S05-122 (ya en la base de este grupo: la
+    // expectativa vieja quedó desfasada): sin nombre manda
+    // el teléfono y solo sin ambos, «Cliente sin nombre».
+    expect(_src, contains("'Cliente sin nombre · tel. \$tel'"));
   });
 
   test('A5e-19: corregir un campo limpia su error en el acto', () {

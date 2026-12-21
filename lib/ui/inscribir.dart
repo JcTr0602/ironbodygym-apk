@@ -50,17 +50,13 @@ bool tipoCustomListoParaGuardar({
 }) =>
     haySeleccion && dias > 0 && monto > 0;
 
-/// 1.49 (A6d-15): el mapa de precios de REFERENCIA de la
-/// inscripcion (solo pintura mientras cargan los vigentes;
-/// el cobro real pasa por _precios, sin literales), UNA
-/// sola definicion — antes escrito dos veces en los dos
-/// FutureBuilder de la pantalla.
-const Map<String, double> kPreciosReferenciaInscripcion = {
-  'mensual': 2000.0,
-  'semanal': 600.0,
-  'quincenal': 1200.0,
-  'transfer': 2500.0,
-};
+/// 20×20 T5 · S04-01: NO hay mapa de precios de referencia:
+/// ningún precio se pinta si no es el vigente cargado por
+/// _precios (el antiguo mapa 2000/600/1200/2500 quedó
+/// desfasado de los ajustes vivos — 4000/5000 — y se
+/// pintaba como cifra durante la carga). Mientras los
+/// vigentes no llegan, las etiquetas dicen «cargando…» y
+/// con error «no disponible»; el cobro pasa por _precios.
 
 /// 1.49 (A6d-15): el filtro de no-digitos del carnet, una
 /// sola instancia (antes RegExp nuevo por llamada).
@@ -557,9 +553,23 @@ class _InscribirScreenState extends State<InscribirScreen> {
     setState(() => _foto = editada);
   }
 
+  /// 20×20 T5 · S04-05: precio del mapa o PrecioNoDisponible
+  /// — fuera los null-asserts que podían reventar el build y
+  /// fuera todo 0 por defecto en silencio: si falta la clave,
+  /// el guardado ya bloquea por la misma vía (_precios).
+  double _precioMapa(Map<String, double> precios, String clave) {
+    final v = precios[clave];
+    if (v == null || !v.isFinite || v <= 0) {
+      throw PrecioNoDisponible(clave);
+    }
+    return v;
+  }
+
   double _montoPeriodo(Map<String, double> precios) {
-    if (_periodo == 'semanal') return precios['semanal']!;
-    if (_periodo == 'quincenal') return precios['quincenal']!;
+    if (_periodo == 'semanal') return _precioMapa(precios, 'semanal');
+    if (_periodo == 'quincenal') {
+      return _precioMapa(precios, 'quincenal');
+    }
     // v1.3.9: tipo de pago personalizado (ej. "Oferta 50%")
     if (_periodo.startsWith('tipo:')) {
       return _tipoCustomSel?.monto ?? 0;
@@ -582,8 +592,8 @@ class _InscribirScreenState extends State<InscribirScreen> {
     final precioMensual = _esMenor
         ? _precioMenorVal
         : (_metodoPago == 'transferencia'
-            ? precios['transfer']!
-            : precios['mensual']!);
+            ? _precioMapa(precios, 'transfer')
+            : _precioMapa(precios, 'mensual'));
     return precioMensual * _meses;
   }
 
@@ -653,7 +663,55 @@ class _InscribirScreenState extends State<InscribirScreen> {
                 textAlign: TextAlign.center),
           );
         }
-        final pr = snap.data ?? kPreciosReferenciaInscripcion;
+        // 20×20 T5 · S04-01/S04-25: sin datos aún no se
+        // pinta NINGUNA cifra (antes salía el mapa de
+        // referencia como si fuera el importe vigente).
+        if (snap.data == null) {
+          return Container(
+            width: double.infinity,
+            padding: const EdgeInsets.symmetric(
+                horizontal: AppEspacio.md, vertical: AppEspacio.sm),
+            decoration: BoxDecoration(
+              color: AppColores.superficieHundida(context),
+              borderRadius: BorderRadius.circular(AppRadio.md),
+            ),
+            child: Text('Cargando precios vigentes…',
+                style: AppTexto.secundario,
+                textAlign: TextAlign.center),
+          );
+        }
+        final pr = snap.data!;
+        // 20×20 T5 · S04-03: con la tarifa de menor aún sin
+        // cargar (su valor de arranque NO es el vigente), el
+        // resumen no pinta cifra de la mensualidad de menor:
+        // dice cargando o el fallo, como el chip y el
+        // selector (S04-10); el guardado ya bloquea sin ella.
+        if (_esMenor &&
+            !_precioMenorCargado &&
+            (_periodo == 'mensual' ||
+                _periodo.startsWith('mensual:'))) {
+          return Container(
+            width: double.infinity,
+            padding: const EdgeInsets.symmetric(
+                horizontal: AppEspacio.md, vertical: AppEspacio.sm),
+            decoration: BoxDecoration(
+              color: _precioMenorFallo
+                  ? AppColores.alertaSuperficie(context)
+                  : AppColores.superficieHundida(context),
+              borderRadius: BorderRadius.circular(AppRadio.md),
+            ),
+            child: Text(
+                _precioMenorFallo
+                    ? 'Tarifa de menor no disponible: no se '
+                        'puede inscribir todavía'
+                    : 'Cargando tarifa de menor…',
+                style: AppTexto.secundario.copyWith(
+                    color: _precioMenorFallo
+                        ? AppColores.errorTexto(context)
+                        : null),
+                textAlign: TextAlign.center),
+          );
+        }
         final dias = _diasPeriodo();
         // 1.35 (CAMPO-8): el vencimiento corre desde la
         // fecha de inicio efectiva (hoy salvo excepción
@@ -1875,6 +1933,34 @@ class _InscribirScreenState extends State<InscribirScreen> {
                       ),
                       const SizedBox(
                           height: AppEspacio.md),
+                      // 20×20 T5 · S04-32: el método va ANTES del período
+                      // (la tarifa mensual depende de él: elegir
+                      // período con la tarifa del otro método
+                      // inducía a error). v1.3.9 (Bug 2):
+                      // selector de método de pago del período
+                      // inicial. Patrón visual de dialogo_pago.dart.
+                      const SizedBox(height: AppEspacio.md),
+                      const Text('Método de pago:',
+                          style: AppTexto.cuerpo),
+                      const SizedBox(height: AppEspacio.sm),
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          ChoiceChip(
+                              label: const Text('Efectivo'),
+                              avatar: const Icon(Icons.payments_rounded, size: 18),
+                              selected: _metodoPago == 'efectivo',
+                              onSelected: (_) => setState(
+                                  () => _metodoPago = 'efectivo')),
+                          const SizedBox(width: 8),
+                          ChoiceChip(
+                              label: const Text('Transferencia'),
+                              avatar: const Icon(Icons.smartphone_rounded, size: 18),
+                              selected: _metodoPago == 'transferencia',
+                              onSelected: (_) => setState(
+                                  () => _metodoPago = 'transferencia')),
+                        ],
+                      ),
                       const Text('Período inicial:',
                           style: AppTexto.cuerpo),
                       const SizedBox(
@@ -1883,15 +1969,20 @@ class _InscribirScreenState extends State<InscribirScreen> {
                           Map<String, double>>(
                         future: _preciosFut,
                         builder: (ctx, snap) {
-                          // A6d-15: el mapa de respaldo es el
-                          // compartido (trae 'transfer', como
-                          // pedia Argón #7A-2).
-                          final pr = snap.data ??
-                              kPreciosReferenciaInscripcion;
+                          // 20×20 T5 · S04-01/S04-25: sin
+                          // mapa vigente NO hay cifra en las
+                          // etiquetas: «cargando…» o «no
+                          // disponible», nunca un precio de
+                          // referencia presentado como real.
+                          final pr = snap.data;
+                          String etiquetaPrecio(String clave) =>
+                              pr == null
+                                  ? (snap.hasError
+                                      ? 'precio no disponible'
+                                      : 'cargando precio…')
+                                  : '${fmtMonto(pr[clave])} CUP';
                           // 1.36 H-B2 (136-694): si los
-                          // precios no cargaron, se DICE (las
-                          // etiquetas salen de los de
-                          // referencia, no de los vigentes).
+                          // precios no cargaron, se DICE.
                           if (snap.hasError) {
                             AppLog.error('inscribir',
                                 'precios_fallo',
@@ -1912,8 +2003,8 @@ class _InscribirScreenState extends State<InscribirScreen> {
                                         child: Text(
                                           'No se pudieron cargar '
                                           'los precios actuales: '
-                                          'las etiquetas muestran '
-                                          'los de referencia.',
+                                          'sin precio vigente no se '
+                                          'puede inscribir.',
                                           style: AppTexto.metadato
                                               .copyWith(
                                                   color: AppColores
@@ -1967,10 +2058,10 @@ class _InscribirScreenState extends State<InscribirScreen> {
                                 opciones: [
                                   OpcionSelector(
                                       'semanal',
-                                      'Semana (${fmtMonto(pr['semanal'])} CUP)'),
+                                      'Semana (${etiquetaPrecio('semanal')})'),
                                   OpcionSelector(
                                       'quincenal',
-                                      'Quincena (${fmtMonto(pr['quincenal'])} CUP)'),
+                                      'Quincena (${etiquetaPrecio('quincenal')})'),
                                   for (final m
                                       in [1, 2, 3])
                                     OpcionSelector(
@@ -1987,7 +2078,9 @@ class _InscribirScreenState extends State<InscribirScreen> {
                                             : _esMenor
                                             ? '$m mes${m == 1 ? '' : 'es'} (${fmtMonto(_precioMenorVal * m)} CUP) — Menor de edad'
                                             // v1.3.9 (Bug 2): mostrar tarifa según método de pago elegido.
-                                            : '$m mes${m == 1 ? '' : 'es'} (${fmtMonto((_metodoPago == 'transferencia' ? pr['transfer']! : pr['mensual']!) * m)} CUP)'),
+                                            : pr == null
+                                                ? '$m mes${m == 1 ? '' : 'es'} (${etiquetaPrecio(_metodoPago == 'transferencia' ? 'transfer' : 'mensual')})'
+                                                : '$m mes${m == 1 ? '' : 'es'} (${fmtMonto((_metodoPago == 'transferencia' ? pr['transfer']! : pr['mensual']!) * m)} CUP)'),
                                   // v1.3.9: tipos personalizados (ej. "Oferta 50%")
                                   for (final t
                                       in _tiposCustom)
@@ -2118,30 +2211,6 @@ class _InscribirScreenState extends State<InscribirScreen> {
                             ],
                           );
                         },
-                      ),
-                      // v1.3.9 (Bug 2): selector de método de pago del período
-                      // inicial. Patrón visual de dialogo_pago.dart.
-                      const SizedBox(height: AppEspacio.md),
-                      const Text('Método de pago:',
-                          style: AppTexto.cuerpo),
-                      const SizedBox(height: AppEspacio.sm),
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          ChoiceChip(
-                              label: const Text('Efectivo'),
-                              avatar: const Icon(Icons.payments_rounded, size: 18),
-                              selected: _metodoPago == 'efectivo',
-                              onSelected: (_) => setState(
-                                  () => _metodoPago = 'efectivo')),
-                          const SizedBox(width: 8),
-                          ChoiceChip(
-                              label: const Text('Transferencia'),
-                              avatar: const Icon(Icons.smartphone_rounded, size: 18),
-                              selected: _metodoPago == 'transferencia',
-                              onSelected: (_) => setState(
-                                  () => _metodoPago = 'transferencia')),
-                        ],
                       ),
                       // 1.35 (CAMPO-8): selector «Comenzó el».
                       // Por defecto HOY (el pago se asienta

@@ -170,6 +170,10 @@ class _VentaSuplementoInscripcionScreenState
   // false y la mensualidad en null, y la revisión podía
   // abrirse sobre esos valores de arranque.
   bool _ajustesCargados = false;
+  // 20×20 T5 · S04-124: la lectura de ajustes FALLÓ (distinto
+  // de «aún cargando»): «Revisar» no se habilita con un total
+  // al que le falta la mensualidad; el botón pasa a reintentar.
+  bool _ajustesFallo = false;
   // F2B-13 (046-01 ALTA): la mensualidad inicial SÍ se cobra al
   // inscribir: su importe se lee de los ajustes y se pinta en
   // la pantalla y en la confirmación (antes no aparecía en
@@ -211,9 +215,18 @@ class _VentaSuplementoInscripcionScreenState
     // obligaba a volver atrás perdiendo lo tecleado.
     WidgetsBinding.instance
         .addPostFrameCallback((_) => _validarVentaAlAbrir());
-    // 1.50 A8d-18: si la lectura de ajustes falla, el error
-    // se registra y se AVISA — antes la mensualidad quedaba
-    // null en silencio y se confirmaba un total sin ella.
+    _cargarAjustes();
+  }
+
+  /// Lee los ajustes de la pantalla (promo y mensualidades).
+  /// 1.50 A8d-18: si la lectura falla, el error se registra y
+  /// se AVISA — antes la mensualidad quedaba null en silencio
+  /// y se confirmaba un total sin ella.
+  /// 20×20 T5 · S04-124: con fallo la carga NO se da por
+  /// asentada (la decisión S04-120 queda derogada por la de
+  /// este grupo): sin la mensualidad vigente no se confirma
+  /// un total incompleto; el botón queda en reintento.
+  void _cargarAjustes() {
     LocalDb.instance.getAjustes().then((aj) {
       if (mounted) {
         setState(() {
@@ -228,20 +241,17 @@ class _VentaSuplementoInscripcionScreenState
           _mensualTransferencia =
               montoAjusteTolerante(aj['transferencia']);
           _ajustesCargados = true;
+          _ajustesFallo = false;
         });
       }
     }, onError: (Object e) {
       AppLog.error('venta_suplemento_inscripcion', 'ajustes_fallo',
           d: '$e');
-      // S04-120: con error la lectura también se asienta
-      // (la pantalla ya avisa y el servidor calcula el
-      // precio): bloquear para siempre sería peor que el
-      // aviso que ya existe.
-      if (mounted) setState(() => _ajustesCargados = true);
       if (mounted) {
+        setState(() => _ajustesFallo = true);
         mostrarSnack(context,
-            'No se pudo leer la mensualidad vigente: el total '
-            'de esta pantalla puede estar incompleto',
+            'No se pudo leer la mensualidad vigente: sin ella '
+            'no se puede revisar ni confirmar esta venta',
             significado: SignificadoChip.error);
       }
     });
@@ -945,10 +955,14 @@ class _VentaSuplementoInscripcionScreenState
                 BotonPrimario(
                   texto: _guardando
                       ? 'Revisando…'
-                      // S04-120: sin los ajustes leídos, el
-                      // botón lo dice y no abre la revisión.
-                      : !_ajustesCargados
-                          ? 'Leyendo la mensualidad…'
+                      // S04-124: con la lectura fallida, el
+                      // botón lo dice y reintenta la lectura.
+                      : _ajustesFallo
+                          ? 'Sin mensualidad vigente: reintentar'
+                          // S04-120: sin los ajustes leídos, el
+                          // botón lo dice y no abre la revisión.
+                          : !_ajustesCargados
+                              ? 'Leyendo la mensualidad…'
                           // F3B-13 (1.48): el primario del
                           // formulario ya no confirma: abre el
                           // paso «Revisar» en la misma pantalla.
@@ -964,10 +978,13 @@ class _VentaSuplementoInscripcionScreenState
                   // Argón P1#2-parte: deshabilitado sin stock o si la
                   // cantidad supera el stock del snapshot (el pre-chequeo
                   // en _confirmar relee el stock vivo antes de confirmar).
-                  onPressed:
-                      (_guardando || motivoStock != null || !_ajustesCargados)
-                          ? null
-                          : _confirmar,
+                  onPressed: (_guardando || motivoStock != null)
+                      ? null
+                      : _ajustesFallo
+                          ? _cargarAjustes
+                          : !_ajustesCargados
+                              ? null
+                              : _confirmar,
                 ),
               ],
             );

@@ -369,7 +369,9 @@ Future<Map<String, dynamic>?> pagoDialogo(
   // ofrecen ambos para no bloquear un cobro.
   final metodos = metodosAceptadosEfectivos(aj['metodos_aceptados']);
   final aceptaEfectivo = metodos.efectivo;
-  final aceptaTransfer = metodos.transferencia;
+  // 20×20 T5 · S05-42: si falta la tarifa de transferencia,
+  // el método se retira de ESTE cobro (no se aborta todo).
+  var aceptaTransfer = metodos.transferencia;
   // 1.37 (137-15, CAMPO-G1): los datos para transferir que
   // el Paso 1 enseña dentro del cobro por transferencia
   // (tarjeta de solo lectura para staff y dueño; editar
@@ -407,7 +409,10 @@ Future<Map<String, dynamic>?> pagoDialogo(
   // Tipo inicial: 'mensual' (o 'menores' si es menor)
   // v1.3.1 (Argón): filtrar tipos arriba del todo para que tipoSel,
   // DropdownButton y orElse trabajen sobre el mismo conjunto.
-  final tiposDisp = menor
+  // 20×20 T5 · S05-42: tiposDisp deja de ser final — si a
+  // UN tipo le falta su precio, ese tipo sale de la oferta
+  // (abajo), no se aborta el cobro entero.
+  var tiposDisp = menor
       ? tipos.where((t) => t.id != 'mensual').toList()
       : tipos;
   // v1.10.0 (Bloque 2, D6): contexto de precio ÚNICO. Se carga una
@@ -511,9 +516,16 @@ Future<Map<String, dynamic>?> pagoDialogo(
       'quincenal': montoTipo('quincenal')!,
   };
   // P-GES-02: si falta la tarifa que un tipo OFRECIDO
-  // necesita, la vía se bloquea y lo dice — nunca se cobra
-  // con un precio inventado. (El motor además exige cada
+  // necesita, ese tipo NO se ofrece — nunca se cobra con
+  // un precio inventado. (El motor además exige cada
   // clave con PrecioNoDisponible como segunda barrera.)
+  // 20×20 T5 · S05-42: antes la falta de UN precio (o el
+  // de transferencia) abortaba TODO el cobro; ahora se
+  // degrada con nombre: el tipo sin precio sale de la
+  // oferta, la transferencia sin tarifa se retira como
+  // método, y solo se aborta si no queda NADA cobrable
+  // (o si falta la tarifa del propio cliente: la de
+  // menores para un menor).
   {
     final clavePorTipo = <String, String>{
       'mensual': 'mensual',
@@ -521,36 +533,54 @@ Future<Map<String, dynamic>?> pagoDialogo(
       'semanal': 'semanal',
       'quincenal': 'quincenal',
     };
-    String? falta;
+    final retirados = <String>[];
+    final conPrecio = <TipoPago>[];
     for (final t in tiposDisp) {
       final clave = clavePorTipo[t.id];
-      if (clave != null && !preciosMapa.containsKey(clave)) {
-        falta = clave;
-        break;
+      if (clave == null || preciosMapa.containsKey(clave)) {
+        conPrecio.add(t);
+      } else {
+        retirados.add(t.id);
       }
     }
-    if (falta == null &&
-        aceptaTransfer &&
+    tiposDisp = conPrecio;
+    if (aceptaTransfer &&
         tiposDisp.any((t) => t.id == 'mensual' || t.id == 'menores') &&
         !preciosMapa.containsKey('transfer')) {
-      falta = 'transfer';
+      aceptaTransfer = false;
+      retirados.add('transferencia');
     }
-    if (falta != null) {
+    final faltaPropia = menor && !preciosMapa.containsKey('menores');
+    if (retirados.isNotEmpty) {
+      AppLog.error('pago', 'tipos_sin_precio_retirados',
+          d: retirados.join(','));
+    }
+    if (tiposDisp.isEmpty ||
+        faltaPropia ||
+        (!aceptaEfectivo && !aceptaTransfer)) {
       if (context.mounted) {
-        // 20×20 T3 · S05-45: bloqueo en diálogo
-        // persistente con su recuperación.
         await DialogoApp.confirmar(
           context,
           titulo: 'No se puede cobrar',
-          mensaje: 'Falta la tarifa «$falta» en los '
-              'ajustes: no se puede cobrar sin un precio '
-              'vigente. Configúrala en Administración.',
+          mensaje: faltaPropia
+              ? 'Falta la tarifa de menores en los ajustes: '
+                  'no se puede cobrar a un menor sin su precio '
+                  'vigente. Configúrala en Administración.'
+              : 'Ningún tipo ofrecido tiene precio vigente: '
+                  'no se puede cobrar sin un precio vigente. '
+                  'Configúralos en Administración.',
           aceptar: 'Entendido',
           cancelar: '',
           icono: Icons.block_rounded,
         );
       }
       return null;
+    }
+    if (retirados.isNotEmpty && context.mounted) {
+      mostrarSnack(context,
+          'Sin precio vigente: no se ofrece '
+          '${retirados.join(', ')} en este cobro.',
+          significado: SignificadoChip.alerta);
     }
   }
 
@@ -1063,7 +1093,11 @@ class _DialogoPaso1PagoState extends State<_DialogoPaso1Pago> {
   /// («precio no disponible») en vez de explotar en el
   /// build del selector.
   double? montoEtiqueta(TipoPago t) {
-    final clave = '${t.id}|$metodo|${hoyHabanaIso()}';
+    // 20×20 T5 · S05-55: la clave y el cálculo van a la
+    // fecha del PAGO elegida (como actual(), DIN2-5-20):
+    // con la fecha retrocedida, la etiqueta calculada a
+    // «hoy» podía no coincidir con lo cobrado.
+    final clave = '${t.id}|$metodo|${isoFechaHabana(fechaPago)}';
     if (_memoMontoEtiqueta.containsKey(clave)) {
       return _memoMontoEtiqueta[clave];
     }
@@ -1082,7 +1116,7 @@ class _DialogoPaso1PagoState extends State<_DialogoPaso1Pago> {
                 esMenor: menor,
                 precios: preciosMapa,
                 especial: especialPara('mensual'),
-                hoyHabana: hoyHabanaIso())
+                hoyHabana: isoFechaHabana(fechaPago))
             .monto;
       }
       if (t.id == 'semanal' || t.id == 'quincenal') {
@@ -1093,7 +1127,7 @@ class _DialogoPaso1PagoState extends State<_DialogoPaso1Pago> {
                 esMenor: menor,
                 precios: preciosMapa,
                 especial: especialPara(t.id),
-                hoyHabana: hoyHabanaIso())
+                hoyHabana: isoFechaHabana(fechaPago))
             .monto;
       }
     } on PrecioNoDisponible {
@@ -1390,8 +1424,23 @@ class _DialogoPaso1PagoState extends State<_DialogoPaso1Pago> {
                 child: AvisoEstado(
                   tipo: TipoAviso.info,
                   icono: Icons.child_care_rounded,
-                  texto: 'Menor de 18: precio especial '
-                      '${fmtMonto(tipos.firstWhere((t) => t.id == 'menores', orElse: () => tipos.first).monto)} CUP/mes.',
+                  // 20×20 T5 · S05-56: el importe es el
+                  // CALCULADO para el método y la fecha
+                  // elegidos (montoEtiqueta), no el monto
+                  // crudo del tipo — y sin tipo 'menores'
+                  // no se anuncia la cifra de OTRO tipo:
+                  // el aviso sale sin importe.
+                  texto: () {
+                    TipoPago? tm;
+                    for (final t in tipos) {
+                      if (t.id == 'menores') tm = t;
+                    }
+                    final calc = tm == null ? null : montoEtiqueta(tm);
+                    return calc == null
+                        ? 'Menor de 18: rige la tarifa de menores.'
+                        : 'Menor de 18: precio especial '
+                            '${fmtMonto(calc)} CUP/mes.';
+                  }(),
                 ),
               ),
             // v1.0.14: aviso claro si paga por adelantado

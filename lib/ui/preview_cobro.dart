@@ -798,10 +798,17 @@ Future<
     })?> _recotizarMonto(Map<String, dynamic> payload) async {
   try {
     final clienteId = (payload['cliente_id'] as num?)?.toInt();
-    if (clienteId == null) return null;
+    if (clienteId == null) {
+      AppLog.error('preview_cobro', 'recotizacion_sin_cliente_id');
+      return null;
+    }
     final filas =
         await LocalDb.instance.mirrorPorIds('clientes', [clienteId]);
-    if (filas.isEmpty) return null;
+    if (filas.isEmpty) {
+      AppLog.error('preview_cobro', 'recotizacion_cliente_ausente',
+          d: 'cliente $clienteId');
+      return null;
+    }
     final cliente = filas.first;
     final menor = esMenor(cliente['carnet'] as String?);
     final tipos = await getTiposPago(paraMenor: menor);
@@ -847,7 +854,14 @@ Future<
       // relea (eran 3 lecturas del mismo cliente por cobro).
       cliente: cliente,
     );
-  } catch (_) {
+  } catch (e) {
+    // 20×20 T5 · S05-88: el fallo de recotización ya no es
+    // mudo: queda en bitácora con su causa. El flujo sigue
+    // con el precio YA CONFIRMADO en el diálogo (decisión
+    // asentada: recotizar es un cinturón, no una barrera —
+    // bloquear el cobro por no poder recotizar dejaría sin
+    // cobrar con un precio válido confirmado).
+    AppLog.error('preview_cobro', 'recotizacion_fallo', d: '$e');
     return null;
   }
 }
@@ -895,7 +909,13 @@ Future<ResultadoCobro> _cobrarConPreviewYReciboFlujo({
         // la vista y decide ahí, con Cancelar a un toque.
         payload['monto'] = recotizado.total;
         payload['_escalon'] = recotizado.escalon;
+        // 20×20 T5 · S05-87: los avisos que el productor
+        // del payload ya traía se CONSERVAN delante: la
+        // recotización añade los suyos, no los pisa.
+        final avisosPrevios = payload['_avisos'];
         payload['_avisos'] = [
+          if (avisosPrevios is List)
+            for (final a in avisosPrevios) '$a',
           'El precio cambió mientras decidías: era '
               '${fmtMonto(montoViejo)} CUP y ahora es '
               '${fmtMonto(recotizado.total)} CUP. Se cobra '
