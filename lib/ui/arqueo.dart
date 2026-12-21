@@ -886,6 +886,13 @@ class _DetalleArqueoScreenState extends State<DetalleArqueoScreen>
   /// con el uuid): el diálogo de deshacer nombra ESTA,
   /// no la moneda que el selector tenga ahora.
   String? _monedaEnCola;
+
+  /// 20×20 T2 · S06-12: hay una liquidación USD en cola
+  /// en este teléfono (sonda de cada carga). Mantiene
+  /// vivo el selector y frena el autoflip aunque el
+  /// pendiente confirmado USD sea 0: su panel solo se
+  /// alcanza en su moneda.
+  bool _hayColaUsd = false;
   final _entregadoCtrl = TextEditingController();
   final _notaCtrl = TextEditingController();
   // 1.50 (A5c-23, ADJ-150-09): lo tecleado se guarda POR
@@ -994,6 +1001,21 @@ class _DetalleArqueoScreenState extends State<DetalleArqueoScreen>
       } catch (_) {
         falloExpedientes = true;
       }
+      // 20×20 T2 · S06-12: ¿hay una liquidación USD EN
+      // COLA aunque el pendiente confirmado USD sea 0?
+      // Sin esta sonda, el autoflip USD→CUP y el selector
+      // gateado por _usd > 0 dejaban ese panel inalcanzable:
+      // la op seguía en el teléfono sin pantalla que la
+      // enseñara ni la deshiciera.
+      var hayColaUsd = _hayColaUsd;
+      try {
+        hayColaUsd =
+            await uuidLiquidacionEnCola(widget.telegramId, 'USD') !=
+                null;
+      } catch (_) {
+        // Sin sonda, manda la foto anterior (como los
+        // expedientes arriba).
+      }
       // A5c-14: si una carga más nueva ya arrancó, esta
       // respuesta es vieja: no se aplica ni su foto ni
       // su siembra del entregado.
@@ -1002,6 +1024,7 @@ class _DetalleArqueoScreenState extends State<DetalleArqueoScreen>
         setState(() {
           _cup = pend.cupConfirmado;
           _usd = pend.usdConfirmado;
+          _hayColaUsd = hayColaUsd;
           _cupTotal = pend.cupTotal;
           _usdTotal = pend.usdTotal;
           _historial = hist;
@@ -1015,7 +1038,11 @@ class _DetalleArqueoScreenState extends State<DetalleArqueoScreen>
           if (_moneda == 'CUP' && _cup <= 0 && _usd > 0) {
             _moneda = 'USD';
           }
-          if (_moneda == 'USD' && _usd <= 0) _moneda = 'CUP';
+          // S06-12: con una liquidación USD en cola, NO se
+          // abandona el USD — su panel vive en esa moneda.
+          if (_moneda == 'USD' && _usd <= 0 && !_hayColaUsd) {
+            _moneda = 'CUP';
+          }
           if (_preservarConteo) {
             // DIN2-1-08: lo tecleado manda en la recarga
             // por reanudación; solo se siembra en carga
@@ -1487,8 +1514,9 @@ class _DetalleArqueoScreenState extends State<DetalleArqueoScreen>
                 : ListView(
                     padding: const EdgeInsets.all(AppEspacio.lg),
                     children: [
-                      // Selector de moneda (solo si hay USD).
-                      if (_usd > 0)
+                      // Selector de moneda (si hay USD o
+                      // una liquidación USD en cola: S06-12).
+                      if (_usd > 0 || _hayColaUsd)
                         Padding(
                           padding:
                               const EdgeInsets.only(bottom: AppEspacio.sm),
