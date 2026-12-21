@@ -6226,6 +6226,10 @@ class _InfoPublicaScreenState extends State<InfoPublicaScreen> {
   // reintento durable): se enseñan en la pantalla, no solo en
   // un aviso pasajero.
   Map<String, String> _pendientesInfo = {};
+  // 20×20 T3 · S04-101: la lectura durable de pendientes
+  // FALLÓ en esta carga — el {} resultante no es «sin
+  // pendientes»: la pantalla lo anuncia con reintento.
+  bool _pendientesInfoSinComprobar = false;
   // v1.6.0 (Jc): el horario ya NO se edita en esta pantalla: la
   // fuente única es el horario del sistema («Horario del Gym»).
   // Aquí se muestra en solo lectura y al guardar se republica como
@@ -6301,15 +6305,19 @@ class _InfoPublicaScreenState extends State<InfoPublicaScreen> {
       // cargan también al entrar: el banner no puede depender
       // solo del último _guardar de esta misma visita.
       Map<String, String> pendientesDurables = {};
+      var pendientesSinComprobar = false;
       try {
         pendientesDurables =
             await LocalDb.instance.infoPublicaPendientes();
       } catch (e) {
         // 1.50 (A9c-29 · ADJ-150-11 acotada): fallback conservado
         // (banner sin pendientes), fallo registrado.
+        // 20×20 T3 · S04-101: y MARCADO — el {} de un fallo
+        // no puede leerse como «todo publicado».
         AppLog.error('invitados', 'pendientes_info_carga_fallo',
             d: '$e');
         pendientesDurables = {};
+        pendientesSinComprobar = true;
       }
       // 20×20 T3 · S04-102: si una carga más nueva ya
       // arrancó, esta NO aplica nada (ni originales ni
@@ -6328,6 +6336,7 @@ class _InfoPublicaScreenState extends State<InfoPublicaScreen> {
         }
         _horarioSistema = horario;
         _pendientesInfo = pendientesDurables;
+        _pendientesInfoSinComprobar = pendientesSinComprobar;
         _cargando = false;
       });
       _cargandoInfoPublica = false;
@@ -6669,6 +6678,35 @@ class _InfoPublicaScreenState extends State<InfoPublicaScreen> {
         // A-20: el pendiente de publicación se VE aquí hasta
         // que se aplique (la sync lo reintenta sola); no es un
         // aviso que pasa y se olvida.
+        // 20×20 T3 · S04-101: si la lectura durable falló,
+        // la pantalla lo dice con reintento — la ausencia
+        // del banner de abajo NO afirma «todo publicado».
+        if (_pendientesInfoSinComprobar) ...[
+          const SizedBox(height: AppEspacio.md),
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.all(AppEspacio.md),
+            decoration: BoxDecoration(
+              color: AppColores.alerta.withValues(alpha: 0.12),
+              borderRadius: BorderRadius.circular(AppRadio.md),
+            ),
+            child: Row(
+              children: [
+                const Expanded(
+                  child: Text(
+                    '⏳ Las claves pendientes de publicar no '
+                    'se pudieron comprobar en esta carga.',
+                    style: AppTexto.cuerpo,
+                  ),
+                ),
+                TextButton(
+                  onPressed: _cargando ? null : _cargar,
+                  child: const Text('Reintentar'),
+                ),
+              ],
+            ),
+          ),
+        ],
         if (_pendientesInfo.isNotEmpty) ...[
           const SizedBox(height: AppEspacio.md),
           Container(
@@ -6769,12 +6807,28 @@ class _InfoPublicaScreenState extends State<InfoPublicaScreen> {
             ],
           ),
           const SizedBox(height: AppEspacio.sm),
-          Text(
-            texto.isEmpty
-                ? 'No se pudo cargar el horario del sistema.'
-                : texto,
-            style: AppTexto.cuerpo,
-          ),
+          // 20×20 T3 · S04-110: el fallo de carga del
+          // horario se distingue VISUALMENTE de un horario
+          // válido (icono y color de alerta) — antes era
+          // un texto más entre los datos, camuflado.
+          if (texto.isEmpty)
+            Row(
+              children: [
+                Icon(Icons.cloud_off_rounded,
+                    size: 18,
+                    color: AppColores.alertaTexto(context)),
+                const SizedBox(width: AppEspacio.sm),
+                Expanded(
+                  child: Text(
+                    'No se pudo cargar el horario del sistema.',
+                    style: AppTexto.cuerpo.copyWith(
+                        color: AppColores.alertaTexto(context)),
+                  ),
+                ),
+              ],
+            )
+          else
+            Text(texto, style: AppTexto.cuerpo),
           const SizedBox(height: AppEspacio.xs),
           const Text(
             'Este es el horario del sistema; se edita en su '
