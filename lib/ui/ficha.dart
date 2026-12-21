@@ -1140,6 +1140,10 @@ class _FichaScreenState extends State<FichaScreen> {
   // triestado (como _medicionesFicha) en vez de afirmar
   // 0 ventas / sin deuda / sin pausa.
   bool _suplementosError = false;
+  // 20×20 T3 · S03-14: la reserva viva no se pudo
+  // COMPROBAR en esta carga (su lectura falló) — no es
+  // lo mismo que «no hay reserva».
+  bool _reservaDesconocida = false;
   bool _tarifaDesconocida = false;
   bool _fiadoDesconocido = false;
   bool _congelacionDesconocida = false;
@@ -1754,6 +1758,7 @@ class _FichaScreenState extends State<FichaScreen> {
     // de un cliente protegido no se revela a un
     // no-dueño ni en su propia ficha.
     ReservaVista? reservaViva;
+    var reservaDesconocida = false;
     if (c != null) {
       try {
         // 1.49 (A6a-01): precorte por cliente — antes se
@@ -1780,7 +1785,13 @@ class _FichaScreenState extends State<FichaScreen> {
           ahora: ahoraUtcReal(),
           esDueno: AuthService().isOwner,
         );
-      } catch (_) {}
+      } catch (e) {
+        // 20×20 T3 · S03-14: el fallo se registra y se
+        // marca — antes el catch era mudo y el fallo se
+        // pintaba como «no hay reserva».
+        AppLog.error('ficha', 'reserva_viva_fallo', d: '$e');
+        reservaDesconocida = true;
+      }
     }
     // v1.3.9 (F1): el caché de accesos también se carga en
     // _enriquecerDesdeServidor (era el segundo await de red
@@ -1803,6 +1814,7 @@ class _FichaScreenState extends State<FichaScreen> {
         _datosVersion++;
         _c = c;
         _reservaViva = reservaViva;
+        _reservaDesconocida = reservaDesconocida;
         _enPausaCongelacion = enPausaCongelacion;
         _pagos = pagos;
         _ultimoPagoReal = ultimoReal;
@@ -2202,11 +2214,17 @@ class _FichaScreenState extends State<FichaScreen> {
       final suplementos = (suplementosTri != null && !suplementosTri.ok)
           ? _suplementos
           : (suplementosTri?.datos ?? _suplementos);
+      // 20×20 T3 · S03-22: con la relectura fallida el
+      // historial NO queda «completo» — antes se marcaba
+      // completo igual y la guarda impedía reintentarlo:
+      // la muestra de 20 se afirmaba como el todo.
+      final completoDeVerdad =
+          suplementosTri == null || suplementosTri.ok;
       if (!mounted || genAlEntrar != _cargaGen) return;
       setState(() {
         _pagos = pagos;
         _suplementos = suplementos;
-        _historialCompleto = true;
+        _historialCompleto = completoDeVerdad;
         _entradasCache = _construirEntradas();
       });
     } catch (e) {
@@ -5985,6 +6003,20 @@ class _FichaScreenState extends State<FichaScreen> {
                               ),
                             ),
                             ),
+                          ),
+                        ),
+                      // 20×20 T3 · S03-14: la reserva no
+                      // se pudo comprobar — se dice, en
+                      // vez de pintar su ausencia como un
+                      // «no hay reserva» verificado.
+                      if (_reservaDesconocida)
+                        const Padding(
+                          padding: EdgeInsets.only(
+                              bottom: AppEspacio.sm),
+                          child: Text(
+                            'La reserva de este cliente no '
+                            'se pudo comprobar en esta carga.',
+                            style: AppTexto.secundario,
                           ),
                         ),
                       // 1.32 (Oleada 2, Fase 3 — Momento
