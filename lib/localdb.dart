@@ -290,7 +290,10 @@ class LocalDb {
   /// repartida (v26 creó tres; el de metodo llegó por
   /// _crearTablasBloque3 en v43/v70) y ningún paso la aseguraba
   /// entera a una BD que hubiera perdido un índice.
-  static const int versionActual = 80;
+  /// v81 (1.53, enjambre de sync D5-4): columna creado_por en
+  /// comprobantes_pago (sello de autor local, ver la migración
+  /// en onUpgrade y _crearTablaComprobantes).
+  static const int versionActual = 81;
 
   /// v37: marcas de información pública pendiente de republicar,
   /// UNA FILA POR CLAVE (compartido entre onCreate y la migración
@@ -759,6 +762,15 @@ class LocalDb {
         // sync): la purga de subidos se mide desde la
         // SUBIDA, no desde la creación. Idempotente.
         await _addColumnIfMissing(db, 'comprobantes_pago', 'subido_en', 'TEXT');
+        // 1.53 (migración v81, enjambre de sync D5-4):
+        // creado_por en comprobantes_pago (tabla LOCAL):
+        // sello de autor (nombre de sesión) que encolar
+        // estampa desde la 1.53, para que el entrenador vea
+        // SUS comprobantes fallidos en su Cola. Las filas
+        // viejas quedan sin sello (NULL): no se les acredita
+        // autor y solo las ve el dueño, como hasta hoy.
+        // Idempotente, como la v79.
+        await _addColumnIfMissing(db, 'comprobantes_pago', 'creado_por', 'TEXT');
         // v2: espejo de gastos (cierre de caja del admin).
         if (oldV < 2) {
           await db.execute(
@@ -4343,7 +4355,11 @@ class LocalDb {
         // P-GES-11 (1.48): instante de la SUBIDA efectiva —
         // la purga de subidos se mide desde aquí, no desde
         // la creación (migración v79).
-        'subido_en TEXT)');
+        'subido_en TEXT, '
+        // 1.53 (migración v81, D5-4): sello de autor local
+        // (nombre de sesión de quien adjuntó el comprobante);
+        // NULL en filas sin sesión o anteriores a la 1.53.
+        'creado_por TEXT)');
   }
 
   /// 1.23 (W7): tabla LOCAL (no espejo ni sync): visitas de

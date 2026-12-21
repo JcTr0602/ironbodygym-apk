@@ -25,6 +25,7 @@ import 'package:sqflite/sqflite.dart';
 import 'package:uuid/uuid.dart';
 
 import 'app_log.dart';
+import 'auth.dart';
 import 'localdb.dart';
 import 'sync.dart'
     show SyncEngine, EstadoSubida, CorteManifiesto, TokenCancelacionSubidaFoto;
@@ -312,6 +313,20 @@ class ComprobantesService {
     // aún sin fila sellada. La compresión queda fuera (larga).
     final db = await LocalDb.instance.db;
     final stagingListo = staging;
+    // 1.53 (enjambre de sync, D5-4 pieza 2): sello de autor
+    // de la fila — el nombre de sesión de quien adjunta el
+    // comprobante (el mismo que la Cola compara como
+    // _miActor), para que el entrenador vea SUS comprobantes
+    // fallidos y no solo el dueño vea todos. Sin sesión no
+    // hay sello (NULL): la fila queda no acreditable y solo
+    // la ve el dueño, la regla honesta de ASYNC-06 para lo
+    // que no se puede atribuir. Un fallo leyendo la sesión
+    // jamás tumba el encolado: se va sin sello.
+    String? selloAutor;
+    try {
+      final auth = AuthService();
+      if (auth.userId != null) selloAutor = auth.displayName;
+    } catch (_) {}
     await _conCandadoMutaciones(() async {
       await stagingListo.rename(rutaLocal);
       // Auditoría Definitiva (A-5): cada encolado SUBE la
@@ -344,6 +359,11 @@ class ComprobantesService {
             'estado': 'pendiente',
             'creado_en': isoHabana(ahoraHabana()),
             'generacion': generacion,
+            // 1.53 (D5-4): el sello calculado arriba; en un
+            // re-encolado la fila nueva lleva el autor de
+            // ESTA encarnación, como manda el CAS por
+            // generación para el resto de campos.
+            'creado_por': selloAutor,
           },
           conflictAlgorithm: ConflictAlgorithm.replace,
         );

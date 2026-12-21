@@ -173,9 +173,32 @@ void main() {
           reason: 'sin nombre de sesión no se acredita');
     });
 
-    test('comprobante: sin sello en su tabla, solo el dueño', () {
-      expect(comprobanteVisibleParaActor({}, esDueno: true), isTrue);
-      expect(comprobanteVisibleParaActor({}, esDueno: false), isFalse);
+    test('comprobante: dueño todo; no-dueño solo su sello '
+        '(1.53, D5-4 pieza 2)', () {
+      expect(
+          comprobanteVisibleParaActor({},
+              esDueno: true, miActor: 'Duany'),
+          isTrue);
+      expect(
+          comprobanteVisibleParaActor({'creado_por': 'Duany'},
+              esDueno: false, miActor: 'Duany'),
+          isTrue,
+          reason: 'el entrenador SÍ ve su comprobante fallido');
+      expect(
+          comprobanteVisibleParaActor({'creado_por': 'Jc'},
+              esDueno: false, miActor: 'Duany'),
+          isFalse);
+      expect(
+          comprobanteVisibleParaActor({},
+              esDueno: false, miActor: 'Duany'),
+          isFalse,
+          reason: 'sin sello (fila previa a la 1.53) no se '
+              'acredita: solo la ve el dueño, como antes');
+      expect(
+          comprobanteVisibleParaActor({'creado_por': 'Duany'},
+              esDueno: false, miActor: null),
+          isFalse,
+          reason: 'sin nombre de sesión no se acredita');
     });
   });
 
