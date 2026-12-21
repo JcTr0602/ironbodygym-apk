@@ -592,8 +592,8 @@ class _InscribirScreenState extends State<InscribirScreen> {
   /// diálogo de confirmación salen de aquí (antes el
   /// resumen sumaba con sumarDiasIso y la confirmación
   /// con previewHastaDias: dos vías para el mismo dato).
-  String _validoHastaInscripcion(int dias) =>
-      previewHastaDias(null, dias, fechaPago: _inicioIso);
+  String _validoHastaInscripcion(int dias, {String? desdeIso}) =>
+      previewHastaDias(null, dias, fechaPago: desdeIso ?? _inicioIso);
 
   int _diasPeriodo() {
     if (_periodo == 'semanal') return 7;
@@ -1024,6 +1024,12 @@ class _InscribirScreenState extends State<InscribirScreen> {
         telefono: tel,
         carnet: carnet,
         fotoPath: _foto?.path,
+        // 20×20 T4 · S04-13: el payload de la Casa SÍ
+        // envía menor, acceso y notas — la confirmación
+        // los enumera, no se confirma a ciegas.
+        esMenor: _esMenor,
+        crearAccesoApp: _crearAccesoApp,
+        notas: _notas.text.trim(),
       );
       if (okCasa != true || !mounted) return;
       setState(() => _confirmandoGuardado = true);
@@ -1128,11 +1134,18 @@ class _InscribirScreenState extends State<InscribirScreen> {
     final precios = await _precios();
     final monto = _montoPeriodo(precios);
     final dias = _diasPeriodo();
+    // 20×20 T4 · S04-18: la fecha de inicio se captura
+    // UNA vez para todo el cierre — el diálogo la anuncia
+    // y el payload graba ESTA misma (antes el anuncio
+    // recalculaba hoyHabanaIso() y el payload leía
+    // _inicioIso: dos fuentes que divergen si el
+    // formulario cruza la medianoche habanera).
+    final inicioIso = _inicioIso;
     // 1.35 (CAMPO-8): la cobertura corre desde la fecha
     // de inicio efectiva (la cadena del servidor apila
     // desde la fecha del pago, que será esta misma).
     // 136-690: por la función única de la pantalla.
-    final hasta = _validoHastaInscripcion(dias);
+    final hasta = _validoHastaInscripcion(dias, desdeIso: inicioIso);
     if (!mounted) return;
     // v1.3.5: diálogo rediseñado (widget dedicado, luz verde de Argón).
     final ok = await DialogoConfirmarInscripcion.mostrar(
@@ -1148,11 +1161,16 @@ class _InscribirScreenState extends State<InscribirScreen> {
       metodoPago: _metodoPago,
       validoHastaTxt: fmtFecha(hasta),
       desdeTxt: _inicioEsExcepcion
-          ? 'Desde el ${fmtFecha(_inicioIso)}'
-          : 'Desde hoy, ${fmtFecha(hoyHabanaIso())}',
+          ? 'Desde el ${fmtFecha(inicioIso)}'
+          : 'Desde hoy, ${fmtFecha(inicioIso)}',
       telefono: tel,
       carnet: carnet,
       fotoPath: _foto?.path,
+      // 20×20 T4 · S04-13: menor, acceso y notas también
+      // se confirman a la vista (van en el payload).
+      esMenor: _esMenor,
+      crearAccesoApp: _crearAccesoApp,
+      notas: _notas.text.trim(),
     );
     if (ok != true || !mounted) return;
 
@@ -1180,7 +1198,9 @@ class _InscribirScreenState extends State<InscribirScreen> {
         // hoy por defecto (el pago se asienta hoy); si se
         // eligió otra en «Comenzó el», el servidor asienta
         // el pago en ese día y la cobertura corre desde él.
-        'fecha': _inicioIso,
+        // 20×20 T4 · S04-18: la capturada UNA vez arriba —
+        // la misma que el diálogo anunció.
+        'fecha': inicioIso,
         // v1.3.9 (Bug 2): método de pago elegido (antes hardcodeado a 'efectivo').
         'metodo_pago': _metodoPago,
         // v1.2.2: guardar si es menor y el precio aplicado (histórico)

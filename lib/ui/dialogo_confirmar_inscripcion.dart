@@ -45,6 +45,12 @@ class DialogoConfirmarInscripcion extends StatelessWidget {
   // línea «Desde hoy, …» junto a la vigencia.
   final String? desgloseTxt;
   final String? desdeTxt;
+  // 20×20 T4 · S04-13: lo que el payload SÍ envía y la
+  // confirmación no enseñaba — menor, acceso a la app y
+  // notas: el dueño confirma VIÉNDOLO, no a ciegas.
+  final bool esMenor;
+  final bool crearAccesoApp;
+  final String notas;
 
   const DialogoConfirmarInscripcion({
     super.key,
@@ -60,6 +66,9 @@ class DialogoConfirmarInscripcion extends StatelessWidget {
     this.sexo = '',
     this.desgloseTxt,
     this.desdeTxt,
+    this.esMenor = false,
+    this.crearAccesoApp = false,
+    this.notas = '',
   });
 
   /// Alto ÚNICO de cabecera con y sin foto (1.36 H-B3 136-713:
@@ -298,6 +307,18 @@ class DialogoConfirmarInscripcion extends StatelessWidget {
                   formatoTelefonoPresentacion(telefono)),
             if (esCasa && sexo.isNotEmpty)
               _filaDato(context, Icons.person_rounded, 'Sexo', sexo),
+            // 20×20 T4 · S04-13: menor, acceso y notas —
+            // filas solo cuando aplican (la casa: filas en
+            // cero no aparecen).
+            if (esMenor)
+              _filaDato(context, Icons.child_care_rounded, 'Menor',
+                  'Sí · precio de menores'),
+            if (crearAccesoApp)
+              _filaDato(context, Icons.smartphone_rounded,
+                  'Acceso a la app', 'Se crea con la inscripción'),
+            if (notas.trim().isNotEmpty)
+              _filaDato(context, Icons.notes_rounded, 'Notas',
+                  notas.trim()),
             // Vigencia como pastilla (la Casa no tiene).
             // 1.36 H-B3 (136-713): sin fecha no hay pastilla.
             if (!esCasa && validoHastaTxt.trim().isNotEmpty)
@@ -394,6 +415,9 @@ class DialogoConfirmarInscripcion extends StatelessWidget {
     String sexo = '',
     String? desgloseTxt,
     String? desdeTxt,
+    bool esMenor = false,
+    bool crearAccesoApp = false,
+    String notas = '',
   }) async {
     final ok = await showDialog<bool>(
       context: context,
@@ -410,6 +434,9 @@ class DialogoConfirmarInscripcion extends StatelessWidget {
         sexo: sexo,
         desgloseTxt: desgloseTxt,
         desdeTxt: desdeTxt,
+        esMenor: esMenor,
+        crearAccesoApp: crearAccesoApp,
+        notas: notas,
       ),
     );
     return ok == true;
