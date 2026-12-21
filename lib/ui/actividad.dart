@@ -1518,7 +1518,13 @@ class _ActividadScreenState extends State<ActividadScreen>
         if (p.estado != 'rechazada') {
           pendientesCarga.add(p.claveFina);
         }
-        if (p.estado == 'rechazada') continue;
+        // ACT-153 P-06: la rechazada YA NO se salta: gana
+        // fila propia con su estado terminal pintado
+        // («Rechazada», bloqueo en error). Sigue sin dejar
+        // llave de pendiente (A-03, justo encima) y sin
+        // sumar a ningún total (P-09 la excluye por su
+        // estado). Antes desaparecía de la lista sin dejar
+        // rastro en esta pantalla.
         try {
           final op = p.op;
           final tipo = p.tipo;
@@ -3284,6 +3290,12 @@ class _ActividadScreenState extends State<ActividadScreen>
   /// ACT-IMPL-5: estado de una op en cola en la vista
   /// honesta del entrenador, con su nombre: lo que la fila
   /// le pide a ÉL (subir, revisar, corregir).
+  /// ACT-153 P-06: la jerarquía de alarma se corrige —
+  /// «Enviada» ya subió: es rutina y va en secundario, no
+  /// en el ámbar de lo que espera acción; y entra el estado
+  /// terminal «Rechazada» (bloqueo + error): la op rechazada
+  /// tiene fila propia en la fusión desde esta pieza, ya no
+  /// se salta en silencio.
   Widget _indicadorEstadoCola(Map<String, dynamic> a) {
     final estado = '${a['_estado_op'] ?? 'pendiente'}';
     final (icono, color, texto) = switch (estado) {
@@ -3292,12 +3304,21 @@ class _ActividadScreenState extends State<ActividadScreen>
           AppColores.error,
           'Error al subir'
         ),
+      'rechazada' => (
+          Icons.block_rounded,
+          AppColores.error,
+          'Rechazada'
+        ),
       'necesita_revision' => (
           Icons.warning_amber_rounded,
           AppColores.alerta,
           'A revisar'
         ),
-      'enviada' => (Icons.schedule_rounded, AppColores.alerta, 'Enviada'),
+      'enviada' => (
+          Icons.schedule_rounded,
+          AppColores.textoSecundario(context),
+          'Enviada'
+        ),
       _ => (Icons.schedule_rounded, AppColores.alerta, 'Pendiente de subir'),
     };
     return Semantics(
