@@ -13,7 +13,6 @@ import '../comprobantes.dart';
 import '../diario_sync.dart';
 import '../fotos_cola.dart';
 import '../errores_sync.dart';
-import '../fotos_qos.dart';
 import '../bloque3.dart';
 import '../app_log.dart';
 import '../auth.dart';
@@ -1493,47 +1492,11 @@ class _ColaScreenState extends State<ColaScreen> {
   // monto), memoizados al cargar como los títulos.
   Map<String, String> _contextosOp = {};
   bool _sincronizando = false;
-  // SL-8 (G08-4): los bloques auxiliares de la Cola
-  // (estadísticas, resumen, bloqueadas, fotos…) nacen
-  // PLEGADOS tras el control «Resumen y detalle»; la
-  // lista de operaciones es el contenido que manda.
-  bool _auxAbierto = false;
 
   // 1.54 (P-06): «Ya subidas» nace plegado; un toque en
   // su cabecera despliega el historial reciente.
   bool _yaSubidasAbierto = false;
 
-  /// G08-4: la línea que resume el estado de los bloques
-  /// plegados en su control — el estado del héroe y las
-  /// cifras que piden atención, para que plegar no oculte
-  /// nada que haya que atender.
-  String _resumenAuxiliares({
-    required String tituloHeroe,
-    required int totalPendiente,
-    // 1.39 (GD-03): las bloqueadas que se quedan DENTRO
-    // del pliegue (las que «Qué falló» no nombra) se
-    // nombran en el subtítulo: plegar no oculta lo que
-    // hay que atender.
-    int bloqueadasDentro = 0,
-  }) {
-    // Cierre del lote 1.35: el subtítulo NO repite las
-    // cifras de error — la sync se dice una sola vez
-    // (contrato SP-06): el error de ops lo vocean sus
-    // filas y el de fotos, su pastilla. Aquí quedan el
-    // estado del héroe, el flujo y lo por subir.
-    // 1.37 (CAMPO-G4): fuera también las flechas con
-    // conteos de este subtítulo («Atención requerida ·
-    // ↓ 0 · ↑ 3» se leía como trabajo por subir cuando los
-    // 3 ya habían subido): quedan el estado del héroe y lo
-    // por subir, sin cifras de corrida.
-    return [
-      tituloHeroe,
-      if (totalPendiente > 0) '$totalPendiente por subir',
-      if (bloqueadasDentro > 0)
-        '$bloqueadasDentro '
-            '${bloqueadasDentro == 1 ? 'requiere' : 'requieren'} revisión',
-    ].join(' · ');
-  }
 
   // v1.4.0: progreso visible de la sincronización manual.
   SyncProgress? _progresoSync;
@@ -2637,304 +2600,6 @@ class _ColaScreenState extends State<ColaScreen> {
     if (mounted) _mostrarResumen(resultado);
   }
 
-  /// F3B-43: los grupos fijos por desenlace con su
-  /// conteo, en el orden de trabajo de la cola. Cada grupo
-  /// se pinta siempre (también en cero: el panel es fijo),
-  /// con icono+palabra — el estado nunca va solo por color.
-  Widget _panelDesenlacesCola({
-    required int conError,
-    required int esperando,
-    required int enRevision,
-    required int recientes,
-  }) {
-    Widget grupo(IconData icono, String nombre, int conteo, Color color) {
-      return Expanded(
-        child: Column(
-          children: [
-            Icon(icono, size: 20, color: color),
-            const SizedBox(height: 4),
-            Text('$conteo',
-                style: AppTexto.subtitulo.copyWith(
-                  fontWeight: FontWeight.w800,
-                  fontFeatures: const [FontFeature.tabularFigures()],
-                )),
-            // 1.50 (B4c-04, MATIZADA): las etiquetas del
-            // panel van a UNA línea (el nombre corto
-            // «Pendientes» sustituye al de dos líneas).
-            Text(nombre,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                textAlign: TextAlign.center,
-                style: AppTexto.minuscula.copyWith(
-                    color: AppColores.textoSecundario(context))),
-          ],
-        ),
-      );
-    }
-
-    return Tarjeta(
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          grupo(Icons.warning_amber_rounded, 'Con error', conError,
-              AppColores.error),
-          grupo(Icons.schedule_rounded, 'Pendientes', esperando,
-              AppColores.alerta),
-          grupo(Icons.rate_review_rounded, 'En revisión', enRevision,
-              AppColores.alerta),
-          grupo(Icons.history_rounded, 'Recientes', recientes,
-              AppColores.textoSecundario(context)),
-        ],
-      ),
-    );
-  }
-
-  /// v1.12.0 (E1): resumen de la cola en palabras claras.
-  Widget _tarjetaColaEnSencillo() {
-    if (_totalPendientes == 0) {
-      // 1.33 (coherencia de sync, §7.1 de la investigación):
-      // esta tarjeta solo sabe de la SUBIDA — su condición
-      // es la cola de operaciones — y su frase se
-      // re-etiqueta a esa verdad parcial: el «Todo está al
-      // día» global desaparece de aquí (solo lo puede
-      // afirmar quien componga el estado entero, como el
-      // héroe o la Salud). Y si el detalle trae un error de
-      // corrida vigente — la bajada rota con la subida sana
-      // del caso de Jc — la tarjeta lo dice y pierde el
-      // verde triunfal. 1.38: lo que dice es el ESTADO (la
-      // pierna no está al día), no la causa: la causa se
-      // pinta una sola vez, en la banda de alerta del
-      // panel (ver la línea «Ojo:» de abajo).
-      final errorVigente = _textoErrorVisible;
-      // Fase 1 (SYNC-08): el aviso nombra la pierna REAL del
-      // error vigente (la trae detalle()): con un error de
-      // subida o de sesión, acusar a «la descarga» era decir
-      // lo contrario de lo que pasó. Sin pierna conocida
-      // (legado), la frase neutra no acusa a nadie.
-      final avisoPierna = switch (_det.errorPierna) {
-        'subida' => 'la subida no está al día',
-        'bajada' || 'incidencias' => 'la descarga no está al día',
-        'sesion' => 'la sesión no está al día',
-        _ => 'la sincronización no está al día',
-      };
-      return Container(
-        width: double.infinity,
-        padding: const EdgeInsets.all(AppEspacio.md),
-        decoration: BoxDecoration(
-          // Corte B de Argón (B-1): con error vigente la
-          // tarjeta va en la superficie de ALERTA resuelta
-          // por tema (con su borde), no en avisoFondo
-          // sólido: sobre #92400E el texto de cuerpo en los
-          // temas claros (claro/Sol) caía a 2,18:1, ilegible.
-          color: errorVigente == null
-              ? AppColores.exito.withValues(alpha: 0.10)
-              : AppColores.alertaSuperficie(context),
-          border: errorVigente == null
-              ? null
-              : Border.all(color: AppColores.alertaBorde(context)),
-          borderRadius: BorderRadius.circular(AppRadio.md),
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            // F2F-17 (109-05): un solo sistema de iconos
-            // (Material) en esta tarjeta — fuera la mezcla
-            // ✅📷🧾⚠️ de emojis con los iconos de la app.
-            const Row(
-              children: [
-                Icon(Icons.check_circle_rounded,
-                    size: 18, color: AppColores.exito),
-                SizedBox(width: 6),
-                Expanded(
-                  child: Text(
-                    'No tienes operaciones por subir.',
-                    style: AppTexto.cuerpo,
-                  ),
-                ),
-              ],
-            ),
-            // 1.35 (SP-04): con 0 operaciones pero fotos en
-            // la cola, el resumen NO declara vacío total:
-            // nombra las fotos (por foto, SP-05).
-            if (_fotosPendientes + _fotosSubiendo > 0) ...[
-              const SizedBox(height: 4),
-              Row(
-                children: [
-                  const Icon(Icons.photo_camera_rounded,
-                      size: 18, color: AppColores.info),
-                  const SizedBox(width: 6),
-                  Expanded(
-                    child: Text(
-                      // (1.36 H-B4 136-914) plural real.
-                      'Además, ${_fotosPendientes + _fotosSubiendo} '
-                      '${(_fotosPendientes + _fotosSubiendo) == 1 ? 'foto' : 'fotos'} por subir.',
-                      style: AppTexto.cuerpo,
-                    ),
-                  ),
-                ],
-              ),
-            ],
-            // UI136-12: los comprobantes de transferencia
-            // también se nombran — el héroe los suma a su
-            // total y esta tarjeta no los mencionaba: con
-            // 0 operaciones y 1 comprobante, el héroe
-            // anunciaba 1 y aquí no se decía de qué.
-            if (_esDueno && _compPendientes > 0) ...[
-              const SizedBox(height: 4),
-              Row(
-                children: [
-                  const Icon(Icons.receipt_long_rounded,
-                      size: 18, color: AppColores.info),
-                  const SizedBox(width: 6),
-                  Expanded(
-                    child: Text(
-                      'Además, $_compPendientes '
-                      '${_compPendientes == 1 ? 'comprobante' : 'comprobantes'} '
-                      'de transferencia por subir.',
-                      style: AppTexto.cuerpo,
-                    ),
-                  ),
-                ],
-              ),
-            ],
-            if (_fotosError > 0) ...[
-              const SizedBox(height: 4),
-              Row(
-                children: [
-                  const Icon(Icons.warning_amber_rounded,
-                      size: 18, color: AppColores.error),
-                  const SizedBox(width: 6),
-                  Expanded(
-                    child: Text(
-                      // 1.39 (GD-07): la referencia direccional
-                      // decía «en «Fotos», aquí abajo» cuando la
-                      // tarjeta de Fotos está ARRIBA de este
-                      // pliegue; y desde GD-07 las fotos en error
-                      // viven en «Qué falló», que también está
-                      // arriba.
-                      '$_fotosError '
-                      '${_fotosError == 1 ? 'foto falló' : 'fotos fallaron'} al subir — '
-                      'míralas en «Qué falló», aquí arriba.',
-                      style: AppTexto.cuerpo,
-                    ),
-                  ),
-                ],
-              ),
-            ],
-            if (errorVigente != null) ...[
-              const SizedBox(height: 4),
-              Text(
-                // 1.38 (campo 2026-11-20, «Aquí se repite»):
-                // aquí va SOLO el estado — la pierna no está
-                // al día — SIN el texto de la causa. La causa
-                // la dice UNA sola vez la banda de alerta de
-                // este mismo panel (la tarjeta roja de abajo),
-                // que pinta el mismo _textoErrorVisible:
-                // repetirla aquí dejaba dos tarjetas
-                // adyacentes con el mismo texto palabra por
-                // palabra y la misma hora.
-                '⚠️ Ojo: $avisoPierna.',
-                style: AppTexto.cuerpo,
-              ),
-            ],
-          ],
-        ),
-      );
-    }
-    // 1.15: desglose por tipo de LO PENDIENTE, contado en la BD
-    // (mismo conjunto que _totalPendientes). Antes se agrupaba
-    // la lista reciente (30 ops de cualquier estado) y el
-    // desglose no cuadraba con el encabezado.
-    final porTipo = <String, int>{};
-    for (final e in _desglosePendientes.entries) {
-      final t = describirTipoOp(e.key);
-      porTipo[t] = (porTipo[t] ?? 0) + e.value;
-    }
-    final desglose = porTipo.entries
-        .map((e) => '${e.value} ${e.key.toLowerCase()}')
-        .join(', ');
-    final masAntigua =
-        _masAntiguaIso != null ? parseFecha(_masAntiguaIso) : null;
-    // E3 (mismo umbral que Mi nómina, 6 h): si la operación más
-    // antigua lleva 6 horas o más sin subir, aviso ámbar aquí
-    // también, que es donde el entrenador viene a subir.
-    final horasSinSubir = horasSinSubirDesde(_masAntiguaIso, ahoraHabana());
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.all(AppEspacio.md),
-      decoration: BoxDecoration(
-        color: AppColores.alerta.withValues(alpha: 0.10),
-        borderRadius: BorderRadius.circular(AppRadio.md),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            // ARGON-138 P4-B1 (corrección cazada por el 4.º
-            // caso): el plural salía «operaciónes» — la base
-            // con tilde más el sufijo «es». La palabra entera
-            // por número: operación / operaciones.
-            'Tienes $_totalPendientes '
-            '${_totalPendientes == 1 ? 'operación' : 'operaciones'} por subir'
-            '${masAntigua != null ? ' · la más antigua es de ${hace(masAntigua)}' : ''}.',
-            style: AppTexto.cuerpo.copyWith(fontWeight: FontWeight.w600),
-          ),
-          // 1.29 (Oleada 6, FA-06): el desglose por autor
-          // junto a la cifra global (solo dueño: en su
-          // vista el total es el de TODAS las cuentas del
-          // teléfono; el de un entrenador ya viene
-          // recortado a lo suyo y no llevaría esta línea).
-          if (_esDueno) ...[
-            const SizedBox(height: 4),
-            Text(
-              // 1.35 (SP-03 + SP-11): desglose y total sobre
-              // el mismo conjunto (mias + deOtros + sinAutor
-              // == total) y las legadas sin firma en su clase.
-              '$_totalPendientes pendientes · $_pendientesMias tuyas · '
-              '$_pendientesDeOtros de otros'
-              '${_pendientesSinAutor > 0 ? ' · $_pendientesSinAutor sin autor conocido' : ''}',
-              style: AppTexto.secundario,
-            ),
-          ],
-          if (desglose.isNotEmpty) ...[
-            const SizedBox(height: 4),
-            Text(desglose, style: AppTexto.secundario),
-          ],
-          if (horasSinSubir != null &&
-              horasSinSubir >= kHorasAvisoSinSubir) ...[
-            const SizedBox(height: 4),
-            Text(
-              '⚠ Llevas ${horasSinSubir.toStringAsFixed(0)} horas sin subir '
-              'operaciones. Toca «Sincronizar ahora» cuando tengas conexión.',
-              style: AppTexto.cuerpo.copyWith(
-                  color: AppColores.alerta, fontWeight: FontWeight.w600),
-            ),
-          ],
-          if (_retenidas > 0) ...[
-            const SizedBox(height: 4),
-            Text(
-              '$_retenidas recién '
-              '${_retenidas == 1 ? 'creada' : 'creadas'} en ventana de edición: '
-              'suben solas en unos segundos, o toca «Subir ahora».',
-              style: AppTexto.secundario,
-            ),
-          ],
-          if (_fotosPendientes + _fotosSubiendo > 0) ...[
-            const SizedBox(height: 4),
-            Text(
-              // 1.35 (SP-04/SP-05): «por subir» cuenta las
-              // fotos pendientes Y las que están subiendo,
-              // por foto (no por variante).
-              'Además, ${_fotosPendientes + _fotosSubiendo} '
-              '${(_fotosPendientes + _fotosSubiendo) == 1 ? 'foto' : 'fotos'} por subir.',
-              style: AppTexto.secundario,
-            ),
-          ],
-        ],
-      ),
-    );
-  }
-
   /// 1.54 (P-03): el bloque de bloqueadas que vivía
   /// en el pliegue «Resumen y detalle», extraído a
   /// método: su sitio es la sección «Requiere
@@ -2990,7 +2655,7 @@ class _ColaScreenState extends State<ColaScreen> {
               _filaFallidaOp(context, b),
           ],
         ),
-      ),
+      );
   }
 
 
@@ -5621,6 +5286,16 @@ class _ColaScreenState extends State<ColaScreen> {
         errorReciente.isNotEmpty;
     final bandaErrorFuera =
         !heroeMuestraError && _det.error != null && _det.error!.isNotEmpty;
+    // 1.54 (P-01): el atraso de bajada SIN atasco baja a
+    // una línea discreta DENTRO del héroe (Bloque 1 de
+    // Neon): la tarjeta aparte de «la tabla más
+    // atrasada» desaparece; solo el atasco real conserva
+    // su banda (_tarjetaBajada).
+    final lineaBajadaHeroe =
+        (_atasco.nombre == null && _tablaAtrasada != null)
+            ? 'Faltan datos del gimnasio por actualizar '
+                '($_tablaAtrasada)'
+            : null;
     // v1.0.14: tres estados claros en vez de binario ok/error
     // v1.1: icono Material en vez de emoji
     // v1.2.9+46: cinco estados (error, limbo, error reciente, pendiente, ok)
@@ -5693,6 +5368,32 @@ class _ColaScreenState extends State<ColaScreen> {
       // desde el código, con su pierna, sus tablas y su
       // hora, y el matiz A4-D2 aplicado dentro.
       subtitulo = _textoErrorVisible!;
+    } else if (_hayInternet == false && totalPendiente > 0) {
+      // 1.54 (P-01): estado «Sin conexión» — la pantalla
+      // por fin PINTA lo que ya sabía (H-16): sin señal,
+      // lo pendiente no es un fallo rojo ni un verde
+      // mentiroso: está guardado aquí y sube solo al
+      // volver la señal. La composición (registros y/o
+      // fotos) se dice con sus números.
+      estadoSync = 'sin_conexion';
+      colorEstado = AppColores.alerta;
+      fondoEstado = AppColores.avisoFondo;
+      cifraHeroe = totalPendiente;
+      iconoEstado = Icons.wifi_off_rounded;
+      titulo = 'Sin conexión · $totalPendiente por subir';
+      final fotosPorSubirH = _fotosPendientes + _fotosSubiendo;
+      final registrosPorSubirH = totalPendiente - fotosPorSubirH;
+      subtitulo = registrosPorSubirH > 0 && fotosPorSubirH > 0
+          ? '$registrosPorSubirH '
+              '${registrosPorSubirH == 1 ? 'registro' : 'registros'} y '
+              '$fotosPorSubirH '
+              '${fotosPorSubirH == 1 ? 'foto' : 'fotos'} guardados '
+              'aquí. Suben solos al volver la señal.'
+          : registrosPorSubirH > 0
+              ? 'Guardados en este teléfono. Suben solos al '
+                  'volver la señal.'
+              : 'Tus cobros y registros ya subieron. Las fotos '
+                  'suben al volver la señal.';
     } else if (_totalPendientes == 0 &&
         (_esDueno ? _compPendientes : 0) == 0 &&
         (_fotosPendientes + _fotosSubiendo) > 0) {
@@ -5758,6 +5459,19 @@ class _ColaScreenState extends State<ColaScreen> {
           // (GD-07) y puede no estar en pantalla.
           : 'Alguna lectura de la cola falló en esta carga: '
               'desliza para reintentar';
+    } else if (_hayInternet == false && _det.ultimaSyncOk != null) {
+      // 1.54 (P-01): sin conexión y sin pendientes — el
+      // verde «Sincronizado» sería mentira: el teléfono
+      // no sabe cómo está el servidor (H-17). Ámbar
+      // honesto con la última hora confirmada.
+      estadoSync = 'sin_conexion';
+      colorEstado = AppColores.alerta;
+      fondoEstado = AppColores.avisoFondo;
+      cifraHeroe = null;
+      iconoEstado = Icons.wifi_off_rounded;
+      titulo = 'Sin conexión';
+      subtitulo = 'Todo lo de este teléfono ya subió · '
+          'Última sincronización: ${_hora(_det.ultimaSyncOk)}';
     } else {
       estadoSync = 'ok';
       colorEstado = AppColores.exito;
@@ -5845,58 +5559,94 @@ class _ColaScreenState extends State<ColaScreen> {
                       Container(width: 4, color: colorEstado),
                       Expanded(
                         child: Padding(
-                          // 1.38 (DES-BU-04): con fallos el
-                          // héroe se compacta (12 en vez de
-                          // 20): la sección «Qué falló» ya
-                          // explica el qué y el cómo, y la
-                          // lista de trabajo gana aire.
-                          padding:
-                              EdgeInsets.all(estadoSync == 'error' ? 12 : 20),
+                          // 1.54 (P-01): héroe compacto —
+                          // un solo padding (14) para todos
+                          // los estados (fuera el split
+                          // 12/20 de H-17) y la anatomía en
+                          // FILA: icono compacto sobre su
+                          // *Fondo, la cifra protagonista
+                          // al lado y título/subtítulo en
+                          // columna. La gramática de la
+                          // casa se conserva (franja de
+                          // 4 dp, icono sobre *Fondo, cifra
+                          // en display); lo que cae es el
+                          // aire vertical y el párrafo guía
+                          // (la ayuda no es protagonista).
+                          padding: const EdgeInsets.all(14),
                           child: Column(
+                            crossAxisAlignment:
+                                CrossAxisAlignment.start,
                             children: [
-                              Container(
-                                padding: const EdgeInsets.all(AppEspacio.md),
-                                decoration: BoxDecoration(
-                                  color: fondoEstado,
-                                  shape: BoxShape.circle,
-                                ),
-                                child: Icon(
-                                  iconoEstado,
-                                  size: 34,
-                                  // F2F-18 (110-03): el icono va con el
-                                  // color del estado sobre su fondo
-                                  // *Fondo claro — blanco fijo se perdía
-                                  // a pleno sol sobre errorFondo/
-                                  // avisoFondo.
-                                  color: colorEstado,
-                                ),
+                              Row(
+                                crossAxisAlignment:
+                                    CrossAxisAlignment.center,
+                                children: [
+                                  Container(
+                                    padding:
+                                        const EdgeInsets.all(8),
+                                    decoration: BoxDecoration(
+                                      color: fondoEstado,
+                                      shape: BoxShape.circle,
+                                    ),
+                                    child: Icon(
+                                      iconoEstado,
+                                      size: 20,
+                                      // F2F-18 (110-03): el
+                                      // icono va con el color
+                                      // del estado sobre su
+                                      // fondo *Fondo claro.
+                                      color: colorEstado,
+                                    ),
+                                  ),
+                                  const SizedBox(width: 12),
+                                  if (cifraHeroe != null) ...[
+                                    Text('$cifraHeroe',
+                                        style: AppTexto.display),
+                                    const SizedBox(width: 12),
+                                  ],
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Text(
+                                          titulo,
+                                          style: AppTexto.titulo,
+                                        ),
+                                        const SizedBox(height: 2),
+                                        Text(
+                                          subtitulo,
+                                          style: AppTexto.secundario
+                                              .copyWith(
+                                                  color: AppColores
+                                                      .textoSecundario(
+                                                          context)),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ],
                               ),
-                              if (cifraHeroe != null) ...[
-                                const SizedBox(height: 8),
-                                Text('$cifraHeroe', style: AppTexto.display),
-                              ],
-                              const SizedBox(height: 8),
-                              Text(
-                                titulo,
-                                style: AppTexto.displayPequeno,
-                              ),
-                              const SizedBox(height: 4),
-                              Text(
-                                subtitulo,
-                                style: AppTexto.cuerpo.copyWith(
-                                    color: AppColores.textoSecundario(context)),
-                                textAlign: TextAlign.center,
-                              ),
-                              // v1.0.14: guía contextual según el estado
-                              if (estadoSync == 'pendiente') ...[
-                                const SizedBox(height: 12),
-                                Text(
-                                  'Se subirán automáticamente cuando haya conexión. '
-                                  'Puedes seguir trabajando sin internet.',
-                                  style: AppTexto.metadato.copyWith(
-                                      color:
-                                          AppColores.textoSecundario(context)),
-                                  textAlign: TextAlign.center,
+                              if (lineaBajadaHeroe != null) ...[
+                                const SizedBox(height: 10),
+                                Row(
+                                  children: [
+                                    Icon(Icons.download_rounded,
+                                        size: 14,
+                                        color: AppColores
+                                            .textoSecundario(context)),
+                                    const SizedBox(width: 6),
+                                    Expanded(
+                                      child: Text(
+                                        lineaBajadaHeroe,
+                                        style: AppTexto.metadato
+                                            .copyWith(
+                                                color: AppColores
+                                                    .textoSecundario(
+                                                        context)),
+                                      ),
+                                    ),
+                                  ],
                                 ),
                               ],
                               // 1.38 (DES-BU-04): fuera el texto
@@ -5921,6 +5671,24 @@ class _ColaScreenState extends State<ColaScreen> {
                                   backgroundColor:
                                       colorEstado.withValues(alpha: 0.15),
                                 ),
+                                // 1.54 (P-01): el mensaje de
+                                // progreso vive aquí, con la
+                                // barra (fuera la copia suelta
+                                // bajo el botón).
+                                if (_progresoSync != null) ...[
+                                  const SizedBox(height: 6),
+                                  Semantics(
+                                    liveRegion: true,
+                                    child: Text(
+                                      _progresoSync!.mensaje,
+                                      style: AppTexto.secundario
+                                          .copyWith(
+                                              color: AppColores
+                                                  .textoSecundario(
+                                                      context)),
+                                    ),
+                                  ),
+                                ],
                               ],
                             ],
                           ),
@@ -5932,62 +5700,38 @@ class _ColaScreenState extends State<ColaScreen> {
               ),
             ),
             const SizedBox(height: 16),
-            // F3B-43: el panel manda POR DESENLACE — los
-            // cuatro grupos fijos con su conteo, en el orden
-            // en que se trabaja la cola (errores primero,
-            // como el héroe; «Qué falló» queda anclado como
-            // primer grupo de la lista, debajo).
-            _panelDesenlacesCola(
-              conError: totalError,
-              esperando: totalPendiente,
-              enRevision: _fallidas
-                  .where((o) => '${o['estado']}' == 'necesita_revision')
-                  .length,
-              recientes: recientes.length,
-            ),
-            const SizedBox(height: 16),
-            // Botón sincronizar
-            BotonPrimario(
-              texto: _sincronizando ? 'Sincronizando…' : 'Sincronizar ahora',
-              icono: Icons.sync_rounded,
-              onPressed: _sincronizando ? null : _sincronizar,
-            ),
-            // v1.12.0 (E2): «Subir ahora» libera lo retenido por
-            // retenerHasta. Solo se muestra si hay retenidas; el
-            // toque pide confirmación explícita y luego corre la
-            // sincronización normal (cuyo resumen dice lo que
-            // realmente subió, nunca «Subida completada» en
-            // silencio).
-            if (_retenidas > 0 && !_sincronizando) ...[
-              const SizedBox(height: 8),
+            // 1.54 (P-02): fuera el panel de desenlaces —
+            // repetía los conteos del héroe y de las
+            // secciones (H-03). La pantalla empieza en
+            // el héroe y sigue en el trabajo.
+            // Botón sincronizar.
+            // 1.54 (P-01): sin conexión el botón no promete
+            // a todo color un éxito imposible (H-16): pasa
+            // a contorno «Intentar sincronizar» — tocable
+            // por si la señal volvió antes de que el sensor
+            // lo detecte. El botón suelto «Subir ahora (N
+            // retenidas)» desaparece de aquí: vive como
+            // franja inline dentro de «Por subir». Y el
+            // mensaje de progreso se fue al héroe, con su
+            // barra.
+            if (_hayInternet == false)
               SizedBox(
                 width: double.infinity,
                 child: OutlinedButton.icon(
-                  icon: const Icon(Icons.rocket_launch_rounded, size: 18),
-                  label: Text('Subir ahora ($_retenidas retenidas)'),
-                  onPressed: _subirAhora,
+                  icon: const Icon(Icons.sync_rounded, size: 18),
+                  label: Text(_sincronizando
+                      ? 'Sincronizando…'
+                      : 'Intentar sincronizar'),
+                  onPressed: _sincronizando ? null : _sincronizar,
                 ),
+              )
+            else
+              BotonPrimario(
+                texto:
+                    _sincronizando ? 'Sincronizando…' : 'Sincronizar ahora',
+                icono: Icons.sync_rounded,
+                onPressed: _sincronizando ? null : _sincronizar,
               ),
-            ],
-            // v1.4.0: el mensaje de progreso bajo el botón
-            // (dentro del botón se truncaría).
-            // 1.39 (GD-08): fuera la barra indeterminada
-            // que vivía aquí — al sincronizar se pintaban
-            // DOS barras (esta y la determinista del
-            // héroe). Queda una sola: la del héroe, con su
-            // valor; aquí solo el mensaje.
-            if (_sincronizando && _progresoSync != null) ...[
-              const SizedBox(height: 12),
-              Semantics(
-                liveRegion: true,
-                child: Text(
-                  _progresoSync!.mensaje,
-                  textAlign: TextAlign.center,
-                  style: AppTexto.secundario
-                      .copyWith(color: AppColores.textoSecundario(context)),
-                ),
-              ),
-            ],
             // 1.37 (CAMPO-G4): la única línea de estado al
             // pie de la cabecera, en comprensible — cuándo
             // fue la última sincronización buena y si queda
@@ -6027,7 +5771,10 @@ class _ColaScreenState extends State<ColaScreen> {
             // creyéndolo fresco. La banda solo sale cuando
             // el héroe no está ya diciendo ese error como
             // su subtítulo (bandaErrorFuera).
-            if (_atasco.nombre != null || _tablaAtrasada != null) ...[
+            // 1.54 (P-01): la tarjeta de bajada solo sale
+            // con ATASCO real; el atraso normal ya vive
+            // como línea dentro del héroe.
+            if (_atasco.nombre != null) ...[
               const SizedBox(height: 16),
               _tarjetaBajada(),
             ],
@@ -6249,6 +5996,33 @@ class _ColaScreenState extends State<ColaScreen> {
                     ],
                   ),
                   const SizedBox(height: 8),
+                  // 1.54 (P-01): la franja de retenidas —
+                  // el antiguo botón suelto «Subir ahora»,
+                  // ahora inline donde vive lo retenido.
+                  if (_retenidas > 0 && !_sincronizando) ...[
+                    Row(
+                      children: [
+                        Icon(Icons.schedule_rounded,
+                            size: 16,
+                            color:
+                                AppColores.textoSecundario(context)),
+                        const SizedBox(width: 6),
+                        Expanded(
+                          child: Text(
+                            '$_retenidas recién '
+                            '${_retenidas == 1 ? 'creada' : 'creadas'} · '
+                            'salen en unos segundos',
+                            style: AppTexto.secundario,
+                          ),
+                        ),
+                        TextButton(
+                          onPressed: _subirAhora,
+                          child: const Text('Subir ya'),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: AppEspacio.sm),
+                  ],
                   for (final op in porSubirMias)
                     _filaOpReciente(context, op),
                   if (porSubirAjenas.isNotEmpty) ...[
@@ -6383,136 +6157,13 @@ class _ColaScreenState extends State<ColaScreen> {
                   ),
                   const SizedBox(height: 16),
                 ],
-                // Cura vista sync (2026-12-21): la tarjeta
-                // de FOTOS ya no vive aquí, tras todo el
-                // historial — subió a la sección «Por
-                // subir», integrada tras el héroe (defecto
-                // (b) del incidente). Su condición de salida
-                // (GD-07: solo con fotos por subir o sin
-                // verificar) la guarda aquella sección.
-                // SL-8 (G08-4, VIS aprobada por Jc): la LISTA de
-                // la cola manda — estadísticas, resumen en
-                // sencillo, bajada, banda de error, bloqueadas y
-                // la tarjeta de comprobantes van PLEGADOS tras
-                // este único control, que resume su estado
-                // (regla anti-regueros). Nacen plegados; ninguna
-                // función se pierde: todo sigue a un toque, y la
-                // puerta al Centro y el botón de sincronizar
-                // quedan fuera, accesibles. La cola de FOTOS va
-                // fuera del pliegue (cierre del lote: contrato
-                // SP-04…SP-09).
-                Tarjeta(
-                  padding: EdgeInsets.zero,
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      InkWell(
-                        onTap: () => setState(() => _auxAbierto = !_auxAbierto),
-                        child: Padding(
-                          padding: const EdgeInsets.all(AppEspacio.lg),
-                          child: Row(
-                            children: [
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    const Text('Resumen y detalle',
-                                        style: AppTexto.subtitulo),
-                                    Text(
-                                      _resumenAuxiliares(
-                                          tituloHeroe: titulo,
-                                          // G41 (C1): el mismo
-                                          // descuento que la línea
-                                          // de última sync — este
-                                          // subtítulo también dice
-                                          // «N por subir» y tampoco
-                                          // puede contar las ya
-                                          // enviadas.
-                                          totalPendiente: totalPendiente -
-                                              (_esDueno ? enLimbo : 0),
-                                          // 1.39 (GD-03): las
-                                          // bloqueadas que se
-                                          // quedan dentro se
-                                          // nombran fuera.
-                                          // 1.54 (P-03): las
-                                          // bloqueadas ya no
-                                          // viven dentro del
-                                          // pliegue (están en
-                                          // «Requiere
-                                          // atención»).
-                                          bloqueadasDentro: 0,
-                                      style: AppTexto.minuscula.copyWith(
-                                          color: AppColores.textoSecundario(
-                                              context)),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                              Icon(
-                                  _auxAbierto
-                                      ? Icons.expand_less_rounded
-                                      : Icons.expand_more_rounded,
-                                  color: AppColores.textoSecundario(context)),
-                            ],
-                          ),
-                        ),
-                      ),
-                      ClipRect(
-                        child: Align(
-                          key: const ValueKey('sl8-auxiliares'),
-                          alignment: Alignment.topCenter,
-                          heightFactor: _auxAbierto ? 1.0 : 0.0,
-                          // 1.49 (A10-03·e): con el pliegue
-                          // cerrado el contenido NO se
-                          // construye (antes se construía
-                          // entero — tarjetas, bloqueadas,
-                          // listas — y quedaba recortado a
-                          // altura 0 por el Align). Cerrado
-                          // pinta exactamente lo mismo: nada,
-                          // a altura 0.
-                          child: _auxAbierto
-                              ? Padding(
-                            padding: const EdgeInsets.fromLTRB(
-                                AppEspacio.lg, 0, AppEspacio.lg, AppEspacio.lg),
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.stretch,
-                              children: [
-                                // 1.37 (CAMPO-G4): fuera las tarjetas de
-                                // estadísticas «Bajados/Subidos · Total: …» —
-                                // conteos de diagnóstico en jerga («Total:
-                                // 1286» no dice 1286 qué) que además se
-                                // contradecían con el resto de la pantalla.
-                                // No se reponen en ninguna zona nueva; el
-                                // estado se dice una sola vez y en comprensible
-                                // (la línea «Última sincronización: …» bajo el
-                                // botón de sincronizar, textoLineaUltimaSync).
-                                // v1.12.0 (E1): la cola en sencillo — cuántas, de qué
-                                // y desde cuándo (totales reales, no solo la lista
-                                // visible que tiene límite). Sin operaciones, lo dice.
-                                _tarjetaColaEnSencillo(),
-                                // 1.39 (GD-03): la tarjeta de bajada (Yunque B,
-                                // YB-SYNC-01/02) y la banda del error de corrida
-                                // salieron de este pliegue al primer nivel, bajo
-                                // el botón de sincronizar: aquí dentro eran
-                                // invisibles con el pliegue cerrado.
-                                // 1.54 (P-03): el bloque de
-                                // bloqueadas salió de este pliegue
-                                // a la sección «Requiere atención».
-                                // 1.39 (GD-07): fuera la tarjeta de
-                                // comprobantes en error de este pliegue:
-                                // duplicaba las filas de «Qué falló».
-                                // 1.39 (GD-08): y fuera el espaciador que la
-                                // seguía, ya sin bloque al que separar: eran
-                                // 16 px muertos al pie del pliegue.
-                              ],
-                            ),
-                          )
-                              : const SizedBox.shrink(),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
+                // 1.54 (P-02): fuera el pliegue «Resumen y
+                // detalle» — todo lo que guardaba ya vive
+                // en su sección: las bloqueadas en
+                // «Requiere atención» (P-03), la edad de
+                // la más antigua en la cabecera de «Por
+                // subir» (P-06) y el detalle técnico, en
+                // el Centro de Sincronización.
               ],
             ),
             // 1.32 (O2F2S, Pieza 2): puerta al Centro de
