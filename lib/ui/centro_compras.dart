@@ -66,11 +66,17 @@ bool filaEnPeriodoExtracto(
       final lunes = sumarDiasIso(hoyIso, -(hoy.weekday - 1));
       return f.compareTo(lunes) >= 0 && f.compareTo(hoyIso) <= 0;
     case 'mes':
+      // 20×20 T2 · m045-03: el mes tampoco admite fechas
+      // futuras (la semana ya cerraba en hoy): una compra
+      // fechada mañana no entra en el total de este mes.
       return hoyIso.length >= 7 &&
           f.length >= 7 &&
-          f.substring(0, 7) == hoyIso.substring(0, 7);
+          f.substring(0, 7) == hoyIso.substring(0, 7) &&
+          f.compareTo(hoyIso) <= 0;
     default:
-      return true;
+      // 20×20 T2 · m045-02: un período desconocido no
+      // mezcla todo el histórico: no casa con nada.
+      return false;
   }
 }
 
@@ -152,7 +158,10 @@ class _CentroComprasScreenState extends State<CentroComprasScreen> {
   // totales de la cabecera son LOS DEL PERÍODO (antes
   // «Total general» mezclaba todo el histórico y no
   // servía para cuadrar ningún período).
-  var _periodo = 'todo'; // hoy | semana | mes | todo
+  // 20×20 T2 · m045-01: la pantalla abre en el mes en
+  // curso (el período que se cuadra), no en «Todo» con
+  // los totales históricos primero.
+  var _periodo = 'mes'; // hoy | semana | mes | todo
   // DES-TI-04 (aprobada por Jc 2026-11-21): las reglas de
   // cálculo de la cabecera nacen plegadas tras «Cómo se
   // calcula» (regla de la casa: lo ocasional va plegado).
@@ -627,6 +636,16 @@ class _CentroComprasScreenState extends State<CentroComprasScreen> {
     // en cada acceso y abajo se tocaba hasta 4 veces por
     // build (condición, total y los dos subtotales).
     final resumen = _resumenPeriodo;
+    // 20×20 T2 · m048-03: con un filtro de tipo activo,
+    // el TITULAR es el subtotal de ese tipo (el conteo
+    // sigue al filtro activo); el total del período baja
+    // a la línea de contexto con el otro subtotal.
+    final subFiltro = _filtro == 'suplemento'
+        ? resumen.suplementos
+        : _filtro == 'servicio'
+            ? resumen.servicios
+            : null;
+    final titular = subFiltro ?? resumen.total;
     return Container(
         width: double.infinity,
         padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
@@ -639,18 +658,27 @@ class _CentroComprasScreenState extends State<CentroComprasScreen> {
             // «0 CUP» sobre el EstadoVacio «Sin compras»; patrón
             // DES-TI-02 de Historial de ventas). El resumen es
             // cero si ningún monto de ninguna moneda suma.
-            if (resumen.total.values.any((v) => v != 0)) ...[
+            if (titular.values.any((v) => v != 0)) ...[
               Text(
-                  _periodo == 'todo'
-                      ? 'Total general: ${textoMontosPorMoneda(resumen.total)}'
-                      : 'Total $_nombrePeriodo: ${textoMontosPorMoneda(resumen.total)}',
+                  subFiltro != null
+                      ? 'Total $_nombrePeriodo en '
+                          '${_filtro == 'suplemento' ? 'Suplementos' : 'Servicios'}: '
+                          '${textoMontosPorMoneda(subFiltro)}'
+                      : _periodo == 'todo'
+                          ? 'Total general: ${textoMontosPorMoneda(resumen.total)}'
+                          : 'Total $_nombrePeriodo: ${textoMontosPorMoneda(resumen.total)}',
                   style: AppTexto.titulo),
               const SizedBox(height: 4),
               Text(
-                  'Subtotal Suplementos: '
-                  '${textoMontosPorMoneda(resumen.suplementos)} · '
-                  'Subtotal Servicios: '
-                  '${textoMontosPorMoneda(resumen.servicios)}',
+                  subFiltro != null
+                      ? '${_periodo == 'todo' ? 'Total general' : 'Total $_nombrePeriodo'}: '
+                          '${textoMontosPorMoneda(resumen.total)} · '
+                          'Subtotal ${_filtro == 'suplemento' ? 'Servicios' : 'Suplementos'}: '
+                          '${textoMontosPorMoneda(_filtro == 'suplemento' ? resumen.servicios : resumen.suplementos)}'
+                      : 'Subtotal Suplementos: '
+                          '${textoMontosPorMoneda(resumen.suplementos)} · '
+                          'Subtotal Servicios: '
+                          '${textoMontosPorMoneda(resumen.servicios)}',
                   style: AppTexto.cuerpo),
             ],
             // DES-TI-04: el párrafo de reglas (3 líneas
@@ -682,8 +710,9 @@ class _CentroComprasScreenState extends State<CentroComprasScreen> {
                 padding: EdgeInsets.only(top: 4),
                 child: Text(
                   'Las anuladas no suman. Los totales son del período '
-                  'elegido (el filtro de tipo y la búsqueda solo '
-                  'recortan la lista). Las ventas del turno aparecen '
+                  'elegido; con un filtro de tipo, el titular es el '
+                  'subtotal de ese tipo (la búsqueda solo recorta '
+                  'la lista). Las ventas del turno aparecen '
                   'solas; desde aquí solo se registran compras fuera '
                   'del turno.',
                   style: AppTexto.secundario,
