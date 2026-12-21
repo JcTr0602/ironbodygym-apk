@@ -31,7 +31,11 @@ void main() {
 
   test('m062b-01/h6-01: al marcar Casa, vendedor = titular del pomo',
       () {
-    expect(servicios.contains('vendedorSel = titularPomoTid!;'), isTrue);
+    // El literal perdió el «!» cuando el análisis de
+    // flujo promovió titularPomoTid a no-nulo en la
+    // rama (tramo 5, grupos 12-14): la asignación al
+    // marcar Casa es la misma.
+    expect(servicios.contains('vendedorSel = titularPomoTid;'), isTrue);
   });
 
   test('m062aa-02/m074ba-03: la Casa va plegada en ambas ventas', () {
