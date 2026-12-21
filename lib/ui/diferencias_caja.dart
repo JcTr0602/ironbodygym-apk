@@ -107,6 +107,11 @@ class _DialogoResolverDiferenciaState
   var _resolviendo = false;
   String? _errorResolver;
 
+  /// 20×20 T2 · S06-69: la nota solo es obligatoria en
+  /// «Otro»; para las demás resoluciones va plegada tras
+  /// «Añadir nota» en vez de ocupar su campo permanente.
+  var _notaAbierta = false;
+
   @override
   void dispose() {
     _notaCtrl.dispose();
@@ -176,18 +181,35 @@ class _DialogoResolverDiferenciaState
                   ],
                 ),
                 const SizedBox(height: AppEspacio.lg),
-                CampoTexto(
-                  controller: _notaCtrl,
-                  etiqueta: notaObligatoria
-                      ? 'Nota (obligatoria)'
-                      : 'Nota (opcional)',
-                  maxLineas: 3,
-                  onChanged: (_) {
-                    if (_errorNota) {
-                      setState(() => _errorNota = false);
-                    }
-                  },
-                ),
+                // S06-69: obligatoria («Otro») → campo
+                // desplegado; opcional → plegada tras
+                // «Añadir nota» (si ya hay texto o un error
+                // que enseñar, el campo se queda visible).
+                if (notaObligatoria || _notaAbierta || _errorNota)
+                  CampoTexto(
+                    controller: _notaCtrl,
+                    etiqueta: notaObligatoria
+                        ? 'Nota (obligatoria)'
+                        : 'Nota (opcional)',
+                    maxLineas: 3,
+                    onChanged: (_) {
+                      if (_errorNota) {
+                        setState(() => _errorNota = false);
+                      }
+                    },
+                  )
+                else
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: TextButton.icon(
+                      icon: const Icon(Icons.note_add_rounded,
+                          size: 18),
+                      label: const Text('Añadir nota'),
+                      onPressed: _resolviendo
+                          ? null
+                          : () => setState(() => _notaAbierta = true),
+                    ),
+                  ),
                 // 136-660: los errores del diálogo entran
                 // con AnimatedSize, no de golpe.
                 AnimatedSize(
