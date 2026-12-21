@@ -358,12 +358,17 @@ Future<bool> revertirVentaServicioUI(
       pomoId: pomoId,
       cantidad: (v['cantidad'] as num?)?.toInt(),
     );
-    aviso('Reverso registrado');
-    return true;
   } catch (e) {
-    aviso(limpio(e), error: true);
+    if (context.mounted) aviso(limpio(e), error: true);
     return false;
   }
+  // 20×20 T3 · m085-03: el aviso va FUERA del try del
+  // reverso y con el contexto revalidado — antes un
+  // aviso sobre un contexto muerto lanzaba y el catch
+  // reportaba un error falso tras un reverso YA
+  // registrado.
+  if (context.mounted) aviso('Reverso registrado');
+  return true;
 }
 
 /// La venta original de un reverso, por PK (sin escanear el
