@@ -640,7 +640,16 @@ class _MiTurnoScreenState extends State<MiTurnoScreen> {
           topePomosAgua: agua.saldo, actorEsDueno: _auth.isOwner);
       if (!mounted) return;
       mostrarSnack(context, 'Venta repetida: ${_etiquetaUltimaVenta()}');
-      await _cargar();
+      // 20×20 T3 · m022-01: la recarga va AISLADA — la
+      // venta ya se registró y se anunció; un fallo al
+      // recargar no puede caer en el catch del flujo y
+      // leerse como si el cobro hubiera fallado.
+      try {
+        await _cargar();
+      } catch (e) {
+        AppLog.error('mi_turno', 'recarga_tras_repetir_fallo',
+            d: '$e');
+      }
     } catch (e) {
       if (!mounted) return;
       mostrarSnack(context, mensajeErrorAmable(e));
