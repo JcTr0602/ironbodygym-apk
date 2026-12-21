@@ -388,7 +388,19 @@ Future<Map<String, dynamic>?> pagoDialogo(
   final tipos = await getTiposPago(paraMenor: menor);
   if (!context.mounted) return null;
   if (tipos.isEmpty) {
-    mostrarSnack(context, 'No hay tipos de pago configurados', significado: SignificadoChip.alerta);
+    // 20×20 T3 · S05-45: un bloqueo del cobro no va en
+    // un snack que caduca — diálogo persistente con la
+    // recuperación nombrada.
+    await DialogoApp.confirmar(
+      context,
+      titulo: 'No se puede cobrar',
+      mensaje: 'No hay tipos de pago configurados. '
+          'Configúralos en Administración → Tipos de pago '
+          'y vuelve a abrir el cobro.',
+      aceptar: 'Entendido',
+      cancelar: '',
+      icono: Icons.block_rounded,
+    );
     return null;
   }
 
@@ -415,6 +427,26 @@ Future<Map<String, dynamic>?> pagoDialogo(
   // 1.15 (C4): id ya convertido y reutilizado en todo el flujo
   // (antes el payload hacía un cast directo a int? sin bloqueo).
   final clienteId = idClienteCobro(cliente);
+  // 20×20 T3 · S05-50: la guarda del id va AQUÍ, antes
+  // del Paso 1 — antes vivía tras el paso y abortaba en
+  // silencio con el cobro ya tecleado: el flujo se
+  // desvanecía sin decir por qué.
+  if (clienteId <= 0) {
+    if (context.mounted) {
+      await DialogoApp.confirmar(
+        context,
+        titulo: 'No se puede cobrar',
+        mensaje: 'Este cliente no tiene un identificador '
+            'válido en este teléfono: no se puede cobrar '
+            'sin saber a quién. Sincroniza y vuelve a '
+            'intentarlo.',
+        aceptar: 'Entendido',
+        cancelar: '',
+        icono: Icons.block_rounded,
+      );
+    }
+    return null;
+  }
   var filasEspecial = <Map<String, dynamic>>[];
   var especialSinVerificar = false;
   if (clienteId > 0) {
@@ -446,12 +478,18 @@ Future<Map<String, dynamic>?> pagoDialogo(
     // lectura de tarifas verificada NO se abre el cobro:
     // cobrar la estándar «por si acaso» es cobrar de más en
     // silencio. Se reintenta al reabrir el diálogo.
-    mostrarSnack(
-        context,
-        'No se pudo comprobar la tarifa especial de este '
-        'cliente: no se cobra hasta verificarla. Cierra y '
-        'vuelve a abrir el cobro.',
-        significado: SignificadoChip.error);
+    // 20×20 T3 · S05-45: y el bloqueo se dice en diálogo
+    // persistente, no en un snack largo que caduca.
+    await DialogoApp.confirmar(
+      context,
+      titulo: 'No se puede cobrar todavía',
+      mensaje: 'No se pudo comprobar la tarifa especial '
+          'de este cliente: no se cobra hasta verificarla. '
+          'Cierra y vuelve a abrir el cobro.',
+      aceptar: 'Entendido',
+      cancelar: '',
+      icono: Icons.block_rounded,
+    );
     return null;
   }
   // P-GES-02 (1.48): el mapa de precios se arma SOLO con lo
@@ -499,10 +537,18 @@ Future<Map<String, dynamic>?> pagoDialogo(
     }
     if (falta != null) {
       if (context.mounted) {
-        mostrarSnack(context,
-            'Falta la tarifa «$falta» en los ajustes: no se puede '
-            'cobrar sin un precio vigente. Configúrala en Administración.',
-            significado: SignificadoChip.error);
+        // 20×20 T3 · S05-45: bloqueo en diálogo
+        // persistente con su recuperación.
+        await DialogoApp.confirmar(
+          context,
+          titulo: 'No se puede cobrar',
+          mensaje: 'Falta la tarifa «$falta» en los '
+              'ajustes: no se puede cobrar sin un precio '
+              'vigente. Configúrala en Administración.',
+          aceptar: 'Entendido',
+          cancelar: '',
+          icono: Icons.block_rounded,
+        );
       }
       return null;
     }
@@ -610,10 +656,8 @@ Future<Map<String, dynamic>?> pagoDialogo(
   // (cobrarConPreviewYRecibo), que muestra cliente, monto,
   // método, período y vencimiento. La vista previa obligatoria
   // NO se quita: queda como único paso.
-  // 1.15 (C4): detener el flujo antes de cobrar si el id no es
-  // válido (0 o no interpretable): nunca se encola un cobro
-  // sin cliente.
-  if (clienteId <= 0) return null;
+  // 1.15 (C4): el id ya se validó ANTES del Paso 1
+  // (S05-50): nunca se encola un cobro sin cliente.
   final s = paso1.sel;
   // 1.23 (Delta Argón 5ª#1): lectura DEFENSIVA del dueño para
   // la marca 'entregado' de abajo — el getter de sesión toca
