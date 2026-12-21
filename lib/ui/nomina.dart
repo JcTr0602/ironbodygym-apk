@@ -339,7 +339,13 @@ class _NominaScreenState extends State<NominaScreen> {
       {List<Map<String, dynamic>>? espejoPre,
       List<Map<String, dynamic>>? opsPre}) async {
     final tidPersona = persona.telegramId;
-    if (tidPersona == null) return 0;
+    // 20×20 T2 · S08-01: sin telegramId no hay atribución
+    // posible de la cola (las ops se atribuyen por
+    // telegramId): eso es «no comprobado», no «cero» —
+    // el 0 que devolvía aquí convertía lo no comprobable
+    // en «cero pendientes» contra el contrato de arriba,
+    // y liquidar procedía como si se hubiera comprobado.
+    if (tidPersona == null) return null;
     try {
       // 1.49 (A9e-02): la carga precarga espejo y cola UNA
       // vez y los pasa (antes se releían enteros por cada
