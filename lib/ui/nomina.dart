@@ -615,6 +615,29 @@ class _NominaScreenState extends State<NominaScreen> {
   // y un fallo a mitad de la preparación escapaba sin red.
   bool _preparandoFotoCierre = false;
 
+  /// 20×20 T3 · S08-03: el salto «Solo …» desde la vista
+  /// conjunta — la conjunta aún sostiene la guarda
+  /// mientras se cierra, así que se ESPERA a que la
+  /// libere (acotado) antes de pedir la individual. La
+  /// llamada inmediata de antes caía en la guarda y la
+  /// foto individual moría en silencio.
+  Future<void> _mostrarFotoCierreTrasCierre(String solo) async {
+    var esperas = 0;
+    while (_preparandoFotoCierre && esperas < 40) {
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      esperas++;
+    }
+    if (!mounted) return;
+    if (_preparandoFotoCierre) {
+      mostrarSnack(context,
+          'La foto del cierre aún se está preparando: '
+          'inténtalo en un momento.',
+          significado: SignificadoChip.alerta);
+      return;
+    }
+    await _mostrarFotoCierre(solo: solo);
+  }
+
   Future<void> _mostrarFotoCierre({String? solo}) async {
     if (_preparandoFotoCierre) return;
     _preparandoFotoCierre = true;
@@ -786,7 +809,10 @@ class _NominaScreenState extends State<NominaScreen> {
               ),
               onSelected: (k) {
                 Navigator.of(ctx).pop();
-                _mostrarFotoCierre(solo: k);
+                // 20×20 T3 · S08-03: por la vía que
+                // espera a que la conjunta libere la
+                // guarda (ver _mostrarFotoCierreTrasCierre).
+                _mostrarFotoCierreTrasCierre(k);
               },
               itemBuilder: (ctx) => [
                 for (final e in porEnt.entries)
