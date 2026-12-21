@@ -9834,11 +9834,14 @@ String fraseConfirmacionEntrega({
     return 'Vas a confirmar la entrega de TODOS los '
         'entrenadores ($nEntrenadores): ${fmtMonto(totalCup)} '
         'CUP$usd ($cobros). El pendiente de todos pasa de '
-        '${fmtMonto(totalCup)} CUP a 0.';
+        // 20×20 T3 · M07-05: el antes→después también
+        // nombra el USD cuando lo hay — antes prometía
+        // solo «CUP a 0» con el USD sumado en el importe.
+        '${fmtMonto(totalCup)} CUP$usd a 0.';
   }
   return 'Vas a confirmar la entrega de $nombre: '
       '${fmtMonto(totalCup)} CUP$usd ($cobros). Su pendiente '
-      'pasa de ${fmtMonto(totalCup)} CUP a 0.';
+      'pasa de ${fmtMonto(totalCup)} CUP$usd a 0.';
 }
 
 /// Ids pendientes de entrega por categoría (extraído de
