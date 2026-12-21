@@ -1531,6 +1531,28 @@ class _InvitadosScreenState extends State<InvitadosScreen> {
             significado: SignificadoChip.alerta);
         return;
       }
+      // 20×20 T4 · S04-60: la rama EN LÍNEA comprueba la
+      // conversión local previa como la rama sin conexión
+      // (M6-03 arriba): sin esta puerta, la preparación del
+      // servidor podía nacer otra distinta para el mismo
+      // invitado y pisar la viva de este teléfono.
+      final previaEnLinea =
+          await ConversionInvitadoStore().leer(detalle.id);
+      if (!mounted) return;
+      if (previaEnLinea != null &&
+          (previaEnLinea.estado == EstadoConversion.preparada ||
+              previaEnLinea.estado == EstadoConversion.opEncolada)) {
+        setState(() {
+          _locales = {..._locales, detalle.id: previaEnLinea};
+        });
+        mostrarSnack(
+            context,
+            'Ya hay una conversión de ${detalle.nombre} preparada '
+            'en este teléfono: ábrela para reanudar la '
+            'inscripción.',
+            significado: SignificadoChip.alerta);
+        return;
+      }
       final datos = await _svc.prepararConversion(detalle);
       if (!mounted) return;
       await Navigator.of(context).push(RutaIron(
@@ -4047,6 +4069,15 @@ class _InvitadoDetalleScreenState extends State<InvitadoDetalleScreen> {
   // ya la tenía; el detalle solo miraba mounted y una carga
   // vieja podía pintar sobre la nueva).
   int _cargaGen = 0;
+  // 20×20 T4 · S04-80: época de la conversión local
+  // FRESCA — la carga desde caché captura la época al
+  // salir y solo publica su lectura si la época no se
+  // movió; la vía fresca la avanza al publicar la suya
+  // (reconciliada). Sin esto, ambas compartían solo la
+  // generación de carga y la lectura de caché, iniciada
+  // antes de reconciliar, aterrizaba después y resucitaba
+  // la conversión anterior.
+  int _localEpoch = 0;
   // G142 · D19·HD10: la línea de tiempo única va plegada a
   // los últimos 3 eventos hasta que se pide completa.
   bool _verHistorialCompleto = false;
@@ -4197,6 +4228,11 @@ class _InvitadoDetalleScreenState extends State<InvitadoDetalleScreen> {
       if (!mounted || gen != _cargaGen) return;
       setState(() {
         _d = d;
+        // 20×20 T4 · S04-80: esta es la conversión
+        // RECONCILIADA — la época avanza con su
+        // publicación y toda lectura de caché aún en
+        // vuelo queda invalidada.
+        _localEpoch++;
         _local = local;
         _estadoConvertido = estadoConvertido;
         _eliminadoEn = eliminadoEn;
@@ -4290,6 +4326,11 @@ class _InvitadoDetalleScreenState extends State<InvitadoDetalleScreen> {
   /// y el conteo de visitas no se pintaba.
   Future<void> _cargarLocalYVisitasCache(
       InvitadoDetalle d, int gen) async {
+    // 20×20 T4 · S04-80: la época se captura AL SALIR —
+    // si la vía fresca publica la suya (reconciliada)
+    // mientras esta lectura viaja, la época se mueve y
+    // esta lectura ya no pisa nada.
+    final epoch = _localEpoch;
     ConversionInvitado? local;
     try {
       local = await ConversionInvitadoStore().leer(widget.invitadoId);
@@ -4299,7 +4340,9 @@ class _InvitadoDetalleScreenState extends State<InvitadoDetalleScreen> {
       AppLog.error('invitados', 'local_detalle_cache_fallo',
           d: '$e');
     }
-    if (!mounted || gen != _cargaGen) return;
+    if (!mounted || gen != _cargaGen || epoch != _localEpoch) {
+      return;
+    }
     if (local != null) setState(() => _local = local);
     _cargarVisitas(d);
   }
@@ -4780,8 +4823,14 @@ class _InvitadoDetalleScreenState extends State<InvitadoDetalleScreen> {
           // v1.12.0 (D6): tarjeta separada del dueño. El gate exterior
           // incluye admins: Ajustar acceso es de admin (no solo del
           // dueño); Eliminar sigue gated por isOwner dentro.
+          // 20×20 T4 · S04-85: en modo CACHÉ la tarjeta se
+          // oculta entera, como Acciones (§8.2) — sus dos
+          // acciones son escritura sin vía offline y sus
+          // handlers ya se negaban tras el toque; la
+          // presentación no promete lo que la banda veda.
           if ((AuthService().isOwner || AuthService().isAdmin) &&
-              !d.convertido) ...[
+              !d.convertido &&
+              !_offlineCache) ...[
             const SizedBox(height: AppEspacio.md),
             _tarjetaAccionesDueno(d),
           ],
@@ -5162,13 +5211,27 @@ class _InvitadoDetalleScreenState extends State<InvitadoDetalleScreen> {
               BotonPrimario(
                 texto: 'Reanudar inscripción',
                 icono: Icons.play_arrow_rounded,
-                onPressed: _actuando ? null : _reanudar,
+                // 20×20 T4 · S04-85: en caché solo se
+                // ofrece accionable lo que el handler
+                // aceptaría — reanudar exige la conversión
+                // nacida offline (136-708).
+                onPressed: (_actuando ||
+                        (_offlineCache &&
+                            !(_local?.nacidaOffline ?? false)))
+                    ? null
+                    : _reanudar,
               ),
               const SizedBox(height: AppEspacio.sm),
               OutlinedButton.icon(
                 icon: const Icon(Icons.cancel_rounded),
                 label: const Text('Cancelar conversión'),
-                onPressed: _actuando ? null : _cancelarConversion,
+                // 20×20 T4 · S04-85: cancelar en caché
+                // solo la nacida offline (136-699).
+                onPressed: (_actuando ||
+                        (_offlineCache &&
+                            !(_local?.nacidaOffline ?? false)))
+                    ? null
+                    : _cancelarConversion,
               ),
             ],
           ),
@@ -5222,7 +5285,12 @@ class _InvitadoDetalleScreenState extends State<InvitadoDetalleScreen> {
               BotonPrimario(
                 texto: 'Sincronizar / verificar ahora',
                 icono: Icons.sync_rounded,
-                onPressed: _actuando ? null : _sincronizarAhora,
+                // 20×20 T4 · S04-85: en caché (la red
+                // acaba de fallar) sincronizar no puede
+                // cumplir: se pinta deshabilitado, no
+                // accionable.
+                onPressed:
+                    (_actuando || _offlineCache) ? null : _sincronizarAhora,
               ),
             ],
           ),
@@ -5279,7 +5347,14 @@ class _InvitadoDetalleScreenState extends State<InvitadoDetalleScreen> {
               OutlinedButton.icon(
                 icon: const Icon(Icons.cancel_rounded),
                 label: const Text('Cancelar conversión'),
-                onPressed: _actuando ? null : _cancelarConversion,
+                // 20×20 T4 · S04-85: como en la tarjeta de
+                // preparada — en caché, solo la nacida
+                // offline se puede cancelar.
+                onPressed: (_actuando ||
+                        (_offlineCache &&
+                            !(_local?.nacidaOffline ?? false)))
+                    ? null
+                    : _cancelarConversion,
               ),
             ],
           ),
