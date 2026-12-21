@@ -9130,7 +9130,9 @@ class SyncEngine {
   /// ('pendiente'/'enviada'/'error', la guarda M1-A1), y
   /// transitorio/auth solo al agotar [maxIntentosTransitorio]
   /// (la BD bloqueada un instante cuenta como transitorio,
-  /// GS-08); todo lo demás es revisión directa.
+  /// GS-08); todo lo demás es revisión directa. 1.53 (D7-2):
+  /// el fallo de transporte sin contacto con el servidor
+  /// nunca es revisión (el intento no se quema).
   Future<bool> _bumpDejaraEnRevision(String uuid, Object error,
       {int? httpStatus}) async {
     final estado = await _db.estadoOp(uuid);
@@ -9138,6 +9140,13 @@ class SyncEngine {
       return false;
     }
     final ec = clasificarError(error, httpStatus: httpStatus);
+    // 1.53 (D7-2): réplica de la regla nueva de bumpOp — sin
+    // contacto con el servidor el intento no se quema y la op
+    // NUNCA va a revisión por este bump: no hay limpieza que
+    // correr ni reflejo que revertir.
+    if (falloSinContactoServidor(ec, httpStatus: httpStatus)) {
+      return false;
+    }
     final intentos = (await _db.intentosOp(uuid) ?? 0) + 1;
     if (ec.tipo == TipoErrorSync.transitorio || ec.codigo == 'bd_bloqueada') {
       return intentos >= maxIntentosTransitorio;

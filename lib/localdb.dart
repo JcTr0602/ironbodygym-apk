@@ -14163,6 +14163,12 @@ class LocalDb {
   ///   [maxIntentosTransitorio] intentos -> 'necesita_revision'.
   /// - Permanente/validación -> 'necesita_revision' directo (no reintenta).
   /// - Auth -> estado 'error' sin backoff (lo maneja el flujo de sesión).
+  /// - 1.53 (enjambre de sync, D7-2): un fallo de transporte SIN
+  ///   contacto con el servidor ([falloSinContactoServidor]) NO
+  ///   quema el contador: la op queda en 'error' con su backoff y
+  ///   espera a que vuelva la red, sin acercarse a la muerte local
+  ///   ni revertir su reflejo optimista. El contador solo avanza
+  ///   cuando el servidor respondió o el fallo es de otra clase.
   /// Retorna el código de error clasificado.
   Future<String> bumpOp(String opUuid, Object error, {int? httpStatus}) async {
     final d = await db;
@@ -14174,10 +14180,23 @@ class LocalDb {
     return d.transaction((txn) async {
     final rows = await txn.query('ops_queue',
         columns: ['intentos'], where: 'op_uuid=?', whereArgs: [opUuid]);
-    final intentos =
-        rows.isEmpty ? 0 : ((rows.first['intentos'] as int?) ?? 0) + 1;
+    final intentosGuardados =
+        rows.isEmpty ? 0 : ((rows.first['intentos'] as int?) ?? 0);
+    // 1.53 (D7-2): sin contacto con el servidor el intento NO
+    // se quema — [intentos] (el contador tras este bump, el
+    // que decide la muerte) solo crece si la op fue juzgada.
+    final sinContacto = falloSinContactoServidor(ec, httpStatus: httpStatus);
+    final intentos = sinContacto ? intentosGuardados : intentosGuardados + 1;
     String estado;
     String? proximo;
+    if (sinContacto) {
+      // No muere por esta vía jamás: 'error' con el backoff
+      // que le toca por sus intentos REALES, a la espera de
+      // que vuelva la red (el ciclo la reintentará al vencer).
+      estado = 'error';
+      proximo = isoHabana(ahoraHabana().add(backoffReintento(intentos)));
+    } else if (ec.tipo == TipoErrorSync.transitorio ||
+        ec.codigo == 'bd_bloqueada') {
     // 1.39 (Argón GSYNC-TOTAL GS-08, pata 2): la BD
     // bloqueada un instante (bd_bloqueada: SQLITE_BUSY /
     // database is locked) es reintentable con backoff como
@@ -14187,7 +14206,6 @@ class LocalDb {
     // _bumpConReversion deshacía su reflejo optimista. El
     // resto de TipoErrorSync.local (disco lleno, BD
     // corrupta) NO es reintentable: no se cura esperando.
-    if (ec.tipo == TipoErrorSync.transitorio || ec.codigo == 'bd_bloqueada') {
       if (intentos >= maxIntentosTransitorio) {
         estado = 'necesita_revision';
       } else {
@@ -14222,8 +14240,12 @@ class LocalDb {
     // la guarda, un ciclo zombi que perdió el lock podía
     // «re-fallar» una op que el dueño nuevo ya confirmó
     // 'aplicada' y devolverla a error/necesita_revision.
+    // 1.53 (D7-2): el incremento va en el propio SQL solo
+    // cuando el intento CUENTA; sin contacto la columna no
+    // se toca (la op conserva sus intentos reales).
     await txn.rawUpdate(
-        'UPDATE ops_queue SET intentos=intentos+1, estado=?, error=?, '
+        'UPDATE ops_queue SET ${sinContacto ? '' : 'intentos=intentos+1, '}'
+        'estado=?, error=?, '
         'codigo_error=?, proximo_reintento=?, '
         'resultado_servidor=NULL WHERE op_uuid=? '
         "AND estado IN ('pendiente', 'enviada', 'error')",
@@ -14350,6 +14372,24 @@ class LocalDb {
         where: "estado='necesita_revision' AND user_id = ?",
         whereArgs: [userId],
         orderBy: 'creada_ts ASC');
+  }
+
+  /// 1.53 (enjambre de sync, D7-1 + D10-9): cuántas ops están
+  /// en 'necesita_revision' SIN veredicto del servidor
+  /// guardado — las que murieron LOCALMENTE en este teléfono
+  /// (bumpOp borra el resultado al fallar, AT-10; las
+  /// aparcadas por el servidor lo conservan). Esas ops son
+  /// invisibles para el dueño: su pantalla de incidencias lee
+  /// solo la tabla remota. Este conteo es el que viaja en la
+  /// huella del dispositivo (M5) para que el dueño las vea
+  /// sin abrir el teléfono del entrenador.
+  Future<int> contarOpsEnRevisionLocal() async {
+    final d = await db;
+    final r = await d.rawQuery(
+        "SELECT COUNT(*) c FROM ops_queue "
+        "WHERE estado = 'necesita_revision' "
+        'AND resultado_servidor IS NULL');
+    return (r.first['c'] as int?) ?? 0;
   }
 
   /// v1.2.5 (D14): pendientes listas para enviar. Respeta el backoff salvo

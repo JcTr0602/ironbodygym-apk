@@ -62,6 +62,19 @@ typedef TransporteHuella = Future<int> Function(
 /// resucita contenido viejo). Nombre fijado por el diseño M5-T.
 const metaReportePendiente = 'sync_reporte_pendiente';
 
+/// 1.53 (enjambre de sync, D7-1 + D10-9): clave del conteo de
+/// ops en revisión LOCAL dentro del JSON `conteos` de la
+/// huella. NO es una tabla del espejo: es la cola de este
+/// teléfono (ops en 'necesita_revision' sin veredicto del
+/// servidor, las que murieron aquí y el dueño no ve en su
+/// pantalla de incidencias, que lee solo la tabla remota).
+/// Viaja en `conteos` porque la fila de sync_dispositivos
+/// tiene columnas fijas: el JSON es el único hueco libre, y
+/// el contrato SYNC-12 ya admite claves ausentes («sin
+/// leer») — si el conteo falla, la clave no va, nunca un 0
+/// inventado.
+const claveConteoRevisionLocal = 'ops_en_revision_local';
+
 /// Meta: época (s) del último reporte confirmado por el servidor.
 const metaHuellaUltimoOkEpoch = 'huella_ultimo_ok_epoch';
 
@@ -313,9 +326,24 @@ class HuellaSync {
       if (procede) {
         // Los conteos se calculan SOLO aquí: si el freno no
         // deja emitir, ni se paga su coste (M5-R2).
-        final conteos = obtenerConteos == null
+        var conteos = obtenerConteos == null
             ? const <String, int?>{}
             : await obtenerConteos();
+        // 1.53 (D7-1 + D10-9): el conteo de ops en revisión
+        // local se suma a la foto bajo su clave propia. Un
+        // fallo de lectura deja la clave AUSENTE («sin
+        // leer», SYNC-12) y no tumba la emisión: la huella
+        // es fuego y olvido.
+        try {
+          conteos = {
+            ...conteos,
+            claveConteoRevisionLocal:
+                await _db.contarOpsEnRevisionLocal(),
+          };
+        } catch (e) {
+          AppLog.error('sync', 'huella_conteo_revision_fallo',
+              d: '$e');
+        }
         aEnviar = filaHuellaDispositivo(
           userId: userId,
           deviceTag: deviceTag,
