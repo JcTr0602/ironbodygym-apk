@@ -6208,6 +6208,15 @@ class InfoPublicaScreen extends StatefulWidget {
 class _InfoPublicaScreenState extends State<InfoPublicaScreen> {
   final _svc = InvitadosService();
   final Map<String, TextEditingController> _ctrls = {};
+  // 20×20 T3 · S04-104: foco y llave por campo, para que el
+  // diálogo de una clave pendiente pueda llevar al campo
+  // exacto a corregir (cerrar, desplazar y dar foco).
+  final Map<String, FocusNode> _focosInfo = {};
+  final Map<String, GlobalKey> _llavesCampoInfo = {};
+  // 20×20 T3 · S04-102: generación de carga — una carga
+  // vieja que termina tarde NO pisa _originales ni lo
+  // tecleado en los controladores.
+  int _genCargaInfo = 0;
   Map<String, String> _originales = {};
   bool _cargando = true;
   bool _guardando = false;
@@ -6234,6 +6243,8 @@ class _InfoPublicaScreenState extends State<InfoPublicaScreen> {
       // lectores ya lo saltaban con su continue.
       if (c.clave == 'horario_texto') continue;
       _ctrls[c.clave] = TextEditingController();
+      _focosInfo[c.clave] = FocusNode();
+      _llavesCampoInfo[c.clave] = GlobalKey();
       // P-GES-49: listener por controlador — _hayCambiosInfo
       // deja de depender de que algo fuerce un rebuild: cada
       // tecla reevalúa el estado (y el PopScope de salida).
@@ -6267,10 +6278,16 @@ class _InfoPublicaScreenState extends State<InfoPublicaScreen> {
       c.removeListener(_alEditarInfo);
       c.dispose();
     }
+    for (final f in _focosInfo.values) {
+      f.dispose();
+    }
     super.dispose();
   }
 
   Future<void> _cargar() async {
+    // 20×20 T3 · S04-102: cada carga lleva su generación;
+    // solo la ÚLTIMA puede aplicar su resultado.
+    final gen = ++_genCargaInfo;
     setState(() {
       _cargando = true;
       _error = null;
@@ -6294,7 +6311,10 @@ class _InfoPublicaScreenState extends State<InfoPublicaScreen> {
             d: '$e');
         pendientesDurables = {};
       }
-      if (!mounted) return;
+      // 20×20 T3 · S04-102: si una carga más nueva ya
+      // arrancó, esta NO aplica nada (ni originales ni
+      // controladores): lo tecleado manda.
+      if (!mounted || gen != _genCargaInfo) return;
       // A9c-07: rellenar no es «editar»: los listeners no
       // refrescan durante la carga (el setState de abajo
       // ya pinta el resultado).
@@ -6312,7 +6332,7 @@ class _InfoPublicaScreenState extends State<InfoPublicaScreen> {
       });
       _cargandoInfoPublica = false;
     } catch (e) {
-      if (!mounted) return;
+      if (!mounted || gen != _genCargaInfo) return;
       setState(() {
         _error = e is InvitadoError
             ? e.mensaje
@@ -6483,6 +6503,19 @@ class _InfoPublicaScreenState extends State<InfoPublicaScreen> {
             onPressed: () => Navigator.of(ctx).pop(),
             child: const Text('Cerrar'),
           ),
+          // 20×20 T3 · S04-104: corregir el VALOR, no solo
+          // reintentar publicar el mismo texto: cierra el
+          // diálogo, desplaza hasta el campo de la clave y
+          // le da el foco (solo si la clave tiene campo
+          // editable en esta pantalla).
+          if (_ctrls.containsKey(clave))
+            TextButton(
+              onPressed: () {
+                Navigator.of(ctx).pop();
+                _irAlCampoInfo(clave);
+              },
+              child: const Text('Corregir el valor'),
+            ),
           FilledButton(
             onPressed: () {
               Navigator.of(ctx).pop();
@@ -6493,6 +6526,23 @@ class _InfoPublicaScreenState extends State<InfoPublicaScreen> {
         ],
       ),
     );
+  }
+
+  /// 20×20 T3 · S04-104: lleva al campo de [clave] en el
+  /// formulario (desplaza y da foco) tras cerrar el diálogo
+  /// de ajuste de la clave pendiente.
+  void _irAlCampoInfo(String clave) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final ctxCampo = _llavesCampoInfo[clave]?.currentContext;
+      if (ctxCampo != null) {
+        Scrollable.ensureVisible(ctxCampo,
+            duration: const Duration(milliseconds: 300),
+            curve: Curves.easeOut,
+            alignment: 0.2);
+      }
+      _focosInfo[clave]?.requestFocus();
+    });
   }
 
   /// 1.25 T89: ¿hay texto tecleado sin guardar? Mismo
@@ -6678,6 +6728,11 @@ class _InfoPublicaScreenState extends State<InfoPublicaScreen> {
             _tarjetaHorarioSistema()
           else
             CampoTexto(
+              // 20×20 T3 · S04-104: llave y foco por clave
+              // para poder llevar al campo desde el diálogo
+              // de clave pendiente.
+              key: _llavesCampoInfo[c.clave],
+              focusNode: _focosInfo[c.clave],
               controller: _ctrls[c.clave],
               etiqueta: c.etiqueta,
               hint: c.ayuda,
