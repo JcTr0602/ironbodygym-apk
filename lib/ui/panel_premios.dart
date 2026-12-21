@@ -300,14 +300,20 @@ class _PremiosPanelScreenState extends State<PremiosPanelScreen> {
   /// de la casa: queueOpYMarcarEliminado. La lectura del
   /// espejo se hace FUERA: dentro de la transacción no
   /// se lee por LocalDb.db (regla anti-deadlock).
-  Future<void> _aprobarReal(ValePendiente v) async {
+  Future<void> _aprobarReal(ValePendiente v,
+      {String? nuevoHastaConfirmado}) async {
     final opUuid = const Uuid().v4();
     final cli =
         await LocalDb.instance.mirrorPorIds('clientes', [v.clienteId]);
     final hastaActual = cli.isNotEmpty
         ? cli.first['pagado_hasta'] as String?
         : v.pagadoHasta;
-    final nuevoHasta = previewHastaDias(hastaActual, v.premioDias);
+    // 20×20 T5 · P-04: se aplica el nuevoHasta que el
+    // dueño CONFIRMÓ en el diálogo — recalcularlo aquí
+    // contra un espejo que pudo moverse aplicaba unos
+    // días distintos de los confirmados.
+    final nuevoHasta = nuevoHastaConfirmado ??
+        previewHastaDias(hastaActual, v.premioDias);
     final d = await LocalDb.instance.db;
     await d.transaction((txn) async {
       // Ajuste Argón 1.28 (hallazgo #1): dentro de la
@@ -499,7 +505,9 @@ class _PremiosPanelScreenState extends State<PremiosPanelScreen> {
             significado: SignificadoChip.error);
         return;
       }
-      await (widget.aprobarVale ?? _aprobarReal)(v);
+      await (widget.aprobarVale ??
+              (x) => _aprobarReal(x,
+                  nuevoHastaConfirmado: nuevoHasta))(v);
       if (!mounted) return;
       // 1.28 (M5-A4/C-R2M5-H3): resolver invalida la
       // carga en vuelo: su foto vieja (sin este vale en

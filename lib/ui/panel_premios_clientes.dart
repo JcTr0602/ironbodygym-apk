@@ -95,8 +95,13 @@ class _PremiosClientesTabState extends State<PremiosClientesTab> {
   // comprobar el resultado, NO se concede en definitivo:
   // la intención queda VISIBLE aquí y se resuelve al
   // verificar (ver _verificarIntencionPendiente).
-  ({int clienteId, String logroId, int dias, String nota})?
-      _intencionPendiente;
+  // 20×20 T5 · PC-07: las intenciones se guardan POR
+  // CLIENTE — una sola global hacía que conceder a un
+  // segundo cliente pisara la intención pendiente del
+  // primero (quedaba sin verificar y sin rastro).
+  final Map<int,
+          ({int clienteId, String logroId, int dias, String nota})>
+      _intencionesPendientes = {};
   bool _cargandoDetalle = false;
   bool _falloDetalle = false;
   String? _pagadoHasta;
@@ -512,7 +517,7 @@ class _PremiosClientesTabState extends State<PremiosClientesTab> {
   /// disponible.
   void _registrarIntencionPendiente(
       int clienteId, String logroId, int dias, String nota) {
-    _intencionPendiente = (
+    _intencionesPendientes[clienteId] = (
       clienteId: clienteId,
       logroId: logroId,
       dias: dias,
@@ -527,7 +532,9 @@ class _PremiosClientesTabState extends State<PremiosClientesTab> {
   /// vía verificada; si ni el detalle carga, la
   /// intención sigue pendiente y visible.
   Future<void> _verificarIntencionPendiente() async {
-    final intencion = _intencionPendiente;
+    final intencion = _seleccionadoId == null
+        ? null
+        : _intencionesPendientes[_seleccionadoId];
     if (intencion == null) return;
     try {
       final json = await (widget.cargarDetalle ?? _detalleReal)(
@@ -548,7 +555,7 @@ class _PremiosClientesTabState extends State<PremiosClientesTab> {
           v.estado == 'reclamado');
       if (yaExiste) {
         if (mounted) {
-          setState(() => _intencionPendiente = null);
+          setState(() => _intencionesPendientes.remove(intencion.clienteId));
           mostrarSnack(context,
               'Verificado: el vale ya estaba creado. '
               'Concesión cerrada.',
@@ -561,7 +568,7 @@ class _PremiosClientesTabState extends State<PremiosClientesTab> {
           intencion.logroId, intencion.dias, intencion.nota);
       if (!mounted) return;
       if (res['ok'] == true) {
-        setState(() => _intencionPendiente = null);
+        setState(() => _intencionesPendientes.remove(intencion.clienteId));
         mostrarSnack(context,
             'Vale concedido al verificar: está en la '
             'Bandeja.',
@@ -569,7 +576,7 @@ class _PremiosClientesTabState extends State<PremiosClientesTab> {
         premiosAvisosExternos.value++;
         await _recargarDetalle();
       } else if (res['sin_confirmar'] != true) {
-        setState(() => _intencionPendiente = null);
+        setState(() => _intencionesPendientes.remove(intencion.clienteId));
         mostrarSnack(context,
             '${res['mensaje'] ?? 'No se pudo conceder.'}',
             significado: SignificadoChip.error);
@@ -913,8 +920,7 @@ class _PremiosClientesTabState extends State<PremiosClientesTab> {
       children: [
         // A10-19·m: la intención pendiente de verificar
         // se VE aquí, con su salida (verificar ahora).
-        if (_intencionPendiente != null &&
-            _intencionPendiente!.clienteId == _seleccionadoId) ...[
+        if (_intencionesPendientes[_seleccionadoId] != null) ...[
           Tarjeta(
             child: Row(
               children: [
@@ -924,8 +930,8 @@ class _PremiosClientesTabState extends State<PremiosClientesTab> {
                 Expanded(
                   child: Text(
                     'Concesión pendiente de verificar: '
-                    '${_intencionPendiente!.dias} días '
-                    '(${_intencionPendiente!.logroId}). No se '
+                    '${_intencionesPendientes[_seleccionadoId]!.dias} días '
+                    '(${_intencionesPendientes[_seleccionadoId]!.logroId}). No se '
                     'ha concedido en definitivo.',
                     style: AppTexto.secundario,
                   ),
@@ -1220,6 +1226,16 @@ class _DialogoConcederValeState extends State<_DialogoConcederVale> {
     super.dispose();
   }
 
+  /// 20×20 T5 · PC10-01: el logro elegido trae premio
+  /// predefinido (y no es el vale manual libre).
+  bool get _logroConPremioFijado {
+    if (_logroId == 'manual') return false;
+    final entrada = widget.catalogo
+        .where((e) => e.logroId == _logroId)
+        .firstOrNull;
+    return entrada != null && entrada.premioDias > 0;
+  }
+
   Future<void> _enviar() async {
     final dias = int.tryParse(_diasCtrl.text.trim());
     final nota = _notaCtrl.text.trim();
@@ -1335,9 +1351,19 @@ class _DialogoConcederValeState extends State<_DialogoConcederVale> {
                     },
             ),
           const SizedBox(height: 8),
+          // 20×20 T5 · PC10-01: con un logro de premio
+          // PREDEFINIDO los días son LOS DEL LOGRO y el
+          // campo va en solo lectura — antes se podían
+          // editar y el vale quedaba atribuido a ese
+          // logro con una cantidad distinta de la suya.
+          // El vale libre es el logro «manual» (o uno sin
+          // premio fijado): ahí sí se teclea.
           CampoTexto(
               controller: _diasCtrl,
-              etiqueta: 'Días de mensualidad gratis',
+              soloLectura: _logroConPremioFijado,
+              etiqueta: _logroConPremioFijado
+                  ? 'Días de mensualidad gratis (los del logro)'
+                  : 'Días de mensualidad gratis',
               teclado: TextInputType.number),
           const SizedBox(height: 8),
           CampoTexto(
