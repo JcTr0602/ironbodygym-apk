@@ -219,9 +219,15 @@ class _HojaRevertirVentaState extends State<HojaRevertirVenta> {
               value: _polvoPerdido,
               contentPadding: EdgeInsets.zero,
               title: const Text('El polvo se perdió físicamente'),
-              subtitle: const Text(
-                  'La reversión anula cobro y comisión y la '
-                  'pérdida queda como salida no vendida.'),
+              // 20×20 T2 · m085-01: la explicación de dos
+              // líneas solo se despliega AL MARCARLO — sin
+              // marcar, el control ocasional ocupaba ~3
+              // líneas permanentes de la hoja.
+              subtitle: _polvoPerdido
+                  ? const Text(
+                      'La reversión anula cobro y comisión y la '
+                      'pérdida queda como salida no vendida.')
+                  : null,
               onChanged: (x) =>
                   setState(() => _polvoPerdido = x ?? false),
             ),
