@@ -875,6 +875,48 @@ class _VentaSuplementoScreenState
     );
     final oficialRef = oficialConvertido;
 
+    // 20×20 T3 · m035-03: el sondeo de duplicado (T16)
+    // corre ANTES de la vista previa y su aviso se PLIEGA
+    // en ella: una sola confirmación con todo a la vista
+    // (antes salían dos diálogos seguidos — previa y
+    // duplicado — para la misma venta). El caso «no se
+    // pudo comprobar» conserva su propio diálogo ANTES
+    // de la previa: es otra decisión (continuar sin
+    // comprobar) y no se pliega.
+    final centavosUnit = (precio * 100).round();
+    final descripcionDuplicado = 'una venta de '
+        '${widget.suplemento['nombre']} x$_cantidad';
+    final sondeo = await sondearDuplicado(
+      tipo: 'venta_suplemento',
+      coincide: (p) => huellaVentaSuplementoCoincide(
+        p,
+        suplementoId: sid,
+        cantidad: _cantidad,
+        precioVentaCentavos: centavosUnit,
+        clienteId: _tipoComprador == 'cliente' ? _clienteId : null,
+        metodoPago: esFiadoAhora ? null : _metodoPago,
+        esFiado: esFiadoAhora,
+      ),
+      descripcion: descripcionDuplicado,
+    );
+    if (!mounted) return;
+    if (sondeo.estado == EstadoParecida.noVerificable) {
+      final sigueSinComprobar = await DialogoApp.confirmar(
+        context,
+        titulo: 'No se pudo comprobar',
+        mensaje: 'No se pudo comprobar si ya existe una '
+            'operación igual a esta ($descripcionDuplicado): '
+            '${sondeo.motivoNoVerificable == 'payload_ilegible' ? 'hay registros recientes que no se pudieron leer' : 'la cola no se pudo leer'}.\n\n'
+            'Si sigues y ya existía, quedará duplicada. Si fue '
+            'un doble toque o un reintento, cancela.',
+        aceptar: 'Continuar sin comprobar',
+        cancelar: 'Cancelar',
+        icono: Icons.help_outline_rounded,
+        peligro: true,
+      );
+      if (!sigueSinComprobar) return;
+    }
+
     // v1.8.1 (pedido de Jc tras la venta duplicada del 2026-10-23):
     // la confirmación es la VISTA PREVIA del comprobante completo,
     // tal cual saldrá por WhatsApp. Antes el resumen era genérico y
@@ -887,31 +929,11 @@ class _VentaSuplementoScreenState
       precio: precio,
       difiere: difiere,
       oficialRef: oficialRef,
+      avisoDuplicado: sondeo.aviso,
     );
     if (!ok) {
       return;
     }
-
-    // T16 (1.20): aviso si ya hay una venta igual en la cola
-    // (la vista previa ya evitó el caso de 2026-10-23; esto
-    // cubre el doble toque y el reintento con mala conexión).
-    final centavosUnit = (precio * 100).round();
-    final sigueVenta = await confirmarSiPareceDuplicado(
-      context,
-      tipo: 'venta_suplemento',
-      coincide: (p) => huellaVentaSuplementoCoincide(
-        p,
-        suplementoId: sid,
-        cantidad: _cantidad,
-        precioVentaCentavos: centavosUnit,
-        clienteId: _tipoComprador == 'cliente' ? _clienteId : null,
-        metodoPago: esFiadoAhora ? null : _metodoPago,
-        esFiado: esFiadoAhora,
-      ),
-      descripcion: 'una venta de '
-          '${widget.suplemento['nombre']} x$_cantidad',
-    );
-    if (!sigueVenta) return;
 
     // v1.3.1 (Argón regresión 1): activar _guardando solo aquí, después de
     // validaciones y confirmación. El finally lo restaura siempre.
@@ -1066,6 +1088,8 @@ class _VentaSuplementoScreenState
     required double precio,
     required bool difiere,
     required double oficialRef,
+    // 20×20 T3 · m035-03: aviso de duplicado plegado.
+    String? avisoDuplicado,
   }) async {
     final c = await _construirComprobante(
       nombreComprador: nombreComprador,
@@ -1085,6 +1109,7 @@ class _VentaSuplementoScreenState
           ? 'Precio distinto al oficial '
               '(${fmtMonto(oficialRef)} $_moneda).'
           : null,
+      avisoDuplicado: avisoDuplicado,
     );
   }
 

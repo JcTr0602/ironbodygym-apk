@@ -50,6 +50,57 @@ bool huellaVentaSuplementoCoincide(
   return fiado == esFiado;
 }
 
+/// 20×20 T3 · m035-03: el SONDEO del duplicado sin
+/// diálogo — para flujos que ya tienen su propia
+/// confirmación (la vista previa de la venta completa)
+/// y quieren PLEGAR el aviso en ella en vez de abrir un
+/// segundo diálogo. Devuelve el estado triestado; con
+/// `parecida`, [aviso] trae el texto listo para enseñar
+/// dentro de la otra confirmación; con `noVerificable`,
+/// el llamador decide con su propio diálogo (es otra
+/// decisión: continuar sin comprobar).
+Future<
+    ({
+      EstadoParecida estado,
+      String? aviso,
+      String? motivoNoVerificable
+    })> sondearDuplicado({
+  required String tipo,
+  required bool Function(Map<String, dynamic> payload) coincide,
+  required String descripcion,
+}) async {
+  final r =
+      await buscarOpRecienteParecida(tipo: tipo, coincide: coincide);
+  if (r.estado == EstadoParecida.sinParecida) {
+    return (
+      estado: r.estado,
+      aviso: null,
+      motivoNoVerificable: null
+    );
+  }
+  if (r.estado == EstadoParecida.noVerificable) {
+    return (
+      estado: r.estado,
+      aviso: null,
+      motivoNoVerificable: r.motivoNoVerificable
+    );
+  }
+  final op = r.op!;
+  final creada = DateTime.tryParse('${op['creada_ts'] ?? ''}');
+  final haceTxt = haceTextoDuplicado(creada, ahoraHabana());
+  final resumen =
+      r.payload == null ? '' : resumenCoincidenciaParecida(r.payload!);
+  return (
+    estado: r.estado,
+    aviso: 'Ojo: hace pocos minutos se registró una '
+        'operación muy parecida: $descripcion$haceTxt.'
+        '${resumen.isEmpty ? '' : ' Coincide en: $resumen.'} '
+        'Si fue un doble toque o un reintento, cancela; si '
+        'es una operación distinta y legítima, confirma.',
+    motivoNoVerificable: null
+  );
+}
+
 /// T16 (1.20): si en la cola hay una operación casi
 /// idéntica de hace pocos minutos, avisa y pide confirmar
 /// antes de registrar otra igual. Devuelve true si se

@@ -7205,6 +7205,9 @@ Future<bool> confirmarVentaConVistaPrevia(
   BuildContext context, {
   required String textoComprobante,
   required String? avisoPrecioDistinto,
+  // 20×20 T3 · m035-03: aviso de posible duplicado,
+  // plegado en esta misma confirmación.
+  String? avisoDuplicado,
 }) async {
   final r = await showDialog<bool>(
     context: context,
@@ -7244,6 +7247,15 @@ Future<bool> confirmarVentaConVistaPrevia(
               avisoPrecioDistinto,
               style: AppTexto.cuerpo
                   .copyWith(color: AppColores.errorTexto(context)),
+            ),
+          ],
+          if (avisoDuplicado != null) ...[
+            const SizedBox(height: 12),
+            Text(
+              avisoDuplicado,
+              style: AppTexto.cuerpo.copyWith(
+                  color: AppColores.errorTexto(context),
+                  fontWeight: FontWeight.w700),
             ),
           ],
         ],
