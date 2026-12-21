@@ -607,6 +607,35 @@ class _DialogoAgregarGastoState extends State<DialogoAgregarGasto> {
                 }
               }),
           const SizedBox(height: 8),
+          // 20×20 T2 · S06-134: el MONTO sube tras el
+          // concepto (antes iba tras Categoría y Método):
+          // el importe es el protagonista del gasto y los
+          // dos selectores son su clasificación, no su
+          // antesala. La validación no cambia.
+          // 1.32 (O2F2, Pieza 4): el monto del gasto se
+          // teclea con el pad del mostrador. La validación
+          // de _guardar (incluida la guarda de ambigüedad
+          // «1.500») queda intacta.
+          CampoMontoPad(
+            etiqueta: 'Monto (CUP)',
+            valor: _montoCtrl.text,
+            sufijo: 'CUP',
+            onTap: () async {
+              setState(() => _errorMonto = null);
+              await _editarMontoConPad();
+            },
+          ),
+          if (_errorMonto != null)
+            Padding(
+              padding: const EdgeInsets.only(top: AppEspacio.xs),
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: Text(_errorMonto!,
+                    style: AppTexto.metadato.copyWith(
+                        color: AppColores.errorTexto(context))),
+              ),
+            ),
+          const SizedBox(height: 8),
           // 1.44 (G-01/G-09): categoría de la lista
           // cerrada y método de pago.
           SelectorIron<String>(
@@ -632,30 +661,6 @@ class _DialogoAgregarGastoState extends State<DialogoAgregarGasto> {
             alCambiar: (v) =>
                 setState(() => _metodo = v ?? 'efectivo'),
           ),
-          const SizedBox(height: 8),
-          // 1.32 (O2F2, Pieza 4): el monto del gasto se
-          // teclea con el pad del mostrador. La validación
-          // de _guardar (incluida la guarda de ambigüedad
-          // «1.500») queda intacta.
-          CampoMontoPad(
-            etiqueta: 'Monto (CUP)',
-            valor: _montoCtrl.text,
-            sufijo: 'CUP',
-            onTap: () async {
-              setState(() => _errorMonto = null);
-              await _editarMontoConPad();
-            },
-          ),
-          if (_errorMonto != null)
-            Padding(
-              padding: const EdgeInsets.only(top: AppEspacio.xs),
-              child: Align(
-                alignment: Alignment.centerLeft,
-                child: Text(_errorMonto!,
-                    style: AppTexto.metadato.copyWith(
-                        color: AppColores.errorTexto(context))),
-              ),
-            ),
           const SizedBox(height: 8),
           CampoTexto(
               controller: _notaCtrl,
