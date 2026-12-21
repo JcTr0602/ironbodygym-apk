@@ -1526,6 +1526,28 @@ class _MiNominaScreenState extends State<MiNominaScreen> {
                                     SignificadoChip.neutral),
                       ),
                   const SizedBox(height: AppEspacio.sm),
+                  // 20×20 T2 · S08-52: el CTA «Pedir
+                  // adelanto» sube AQUÍ, tras la lista de
+                  // adelantos y ANTES del historial de
+                  // solicitudes — al fondo de la tarjeta
+                  // exigía hacer scroll por todas las
+                  // resueltas y rechazadas para pedir.
+                  // 1.41 (G41): en un mes pasado (solo
+                  // lectura) no se pide adelanto: el pedido
+                  // nace contra el presente.
+                  if (!_soloLectura) ...[
+                    const SizedBox(height: AppEspacio.xs),
+                    BotonPrimario(
+                      texto: 'Pedir adelanto',
+                      icono: Icons.request_page_rounded,
+                      // 1.36 H-B3 (136-803): el botón enseña
+                      // el envío en curso (cargando), no solo
+                      // se deshabilita en silencio.
+                      cargando: _pidiendo,
+                      onPressed: _pidiendo ? null : _pedirAdelanto,
+                    ),
+                    const SizedBox(height: AppEspacio.md),
+                  ],
                   // 19/25: pedidos aún sin subir (op en cola): el
                   // entrenador los ve desde que los toca, no solo
                   // cuando bajan del servidor.
@@ -1591,73 +1613,78 @@ class _MiNominaScreenState extends State<MiNominaScreen> {
                           _chipSolicitud(s),
                         ),
                       ),
-                  // v1.12.0 (F3 destino): solicitudes resueltas con
-                  // su destino, cuando el dato llega del espejo.
-                  // P-GES-33 (GES-196 A-03/B-03): «rechazada»
-                  // (el servidor no aceptó el PEDIDO) NO es
-                  // una resuelta del dueño: sale de esta
-                  // lista y tiene su propio bloque debajo.
-                  if (_solicitudes
-                      .where((s) =>
-                          !s.pendiente &&
+                  // 20×20 T2 · S08-52: el HISTORIAL de
+                  // solicitudes (resueltas y no aceptadas)
+                  // va PLEGADO en un ExpansionTile — es
+                  // consulta ocasional, no el trabajo del
+                  // día; las pendientes y las por-enviar
+                  // siguen a la vista arriba, sin pliegue.
+                  if (_solicitudes.any((s) =>
+                      (!s.pendiente &&
                           s.estado != 'por_enviar' &&
-                          s.estado != 'rechazada')
-                      .isNotEmpty) ...[
-                    const SizedBox(height: AppEspacio.sm),
-                    const Text('Solicitudes resueltas',
-                        style: AppTexto.secundario),
-                    for (final s in _solicitudes.where((s) =>
-                        !s.pendiente &&
-                        s.estado != 'por_enviar' &&
-                        s.estado != 'rechazada'))
-                      InkWell(
-                        onTap: () => _detalleSolicitud(s),
-                        child: _filaConChip(
-                          '· ${fmtMonto(s.monto)} CUP · ${s.motivo}'
-                          '${s.destinoEtiqueta != null ? ' · destino: ${s.destinoEtiqueta}' : ''}'
-                          '${s.estado == 'rechazado' && (s.motivoResolucion ?? '').isNotEmpty ? ' · «${s.motivoResolucion}»' : ''}',
-                          _chipSolicitud(s),
-                        ),
-                      ),
-                  ],
-                  // 1.39 (Argón M6-02) → P-GES-33: el pedido
-                  // que el servidor no aceptó al subirlo se
-                  // enseña con su motivo en su propio bloque
-                  // — antes desaparecía de «mías» en silencio
-                  // o se colaba entre las resueltas.
-                  if (_solicitudes
-                      .where((s) => s.estado == 'rechazada')
-                      .isNotEmpty) ...[
-                    const SizedBox(height: AppEspacio.sm),
-                    const Text('No aceptadas por el servidor',
-                        style: AppTexto.secundario),
-                    for (final s in _solicitudes
-                        .where((s) => s.estado == 'rechazada'))
-                      InkWell(
-                        onTap: () => _detalleSolicitud(s),
-                        child: _filaConChip(
-                          '· ${fmtMonto(s.monto)} CUP · ${s.motivo}'
-                          ' · el servidor no lo aceptó'
-                          '${(s.motivoResolucion ?? '').isNotEmpty ? ': ${s.motivoResolucion}' : ''}',
-                          _chipSolicitud(s),
-                        ),
-                      ),
-                  ],
-                  // 1.41 (G41): en un mes pasado (solo
-                  // lectura) no se pide adelanto: el pedido
-                  // nace contra el presente.
-                  if (!_soloLectura) ...[
-                    const SizedBox(height: AppEspacio.md),
-                    BotonPrimario(
-                      texto: 'Pedir adelanto',
-                      icono: Icons.request_page_rounded,
-                      // 1.36 H-B3 (136-803): el botón enseña
-                      // el envío en curso (cargando), no solo
-                      // se deshabilita en silencio.
-                      cargando: _pidiendo,
-                      onPressed: _pidiendo ? null : _pedirAdelanto,
+                          s.estado != 'rechazada') ||
+                      s.estado == 'rechazada'))
+                    ExpansionTile(
+                      tilePadding: EdgeInsets.zero,
+                      childrenPadding: EdgeInsets.zero,
+                      title: const Text('Historial de solicitudes',
+                          style: AppTexto.secundario),
+                      children: [
+                        // v1.12.0 (F3 destino): solicitudes resueltas con
+                        // su destino, cuando el dato llega del espejo.
+                        // P-GES-33 (GES-196 A-03/B-03): «rechazada»
+                        // (el servidor no aceptó el PEDIDO) NO es
+                        // una resuelta del dueño: sale de esta
+                        // lista y tiene su propio bloque debajo.
+                        if (_solicitudes
+                            .where((s) =>
+                                !s.pendiente &&
+                                s.estado != 'por_enviar' &&
+                                s.estado != 'rechazada')
+                            .isNotEmpty) ...[
+                          const Text('Solicitudes resueltas',
+                              style: AppTexto.secundario),
+                          for (final s in _solicitudes.where((s) =>
+                              !s.pendiente &&
+                              s.estado != 'por_enviar' &&
+                              s.estado != 'rechazada'))
+                            InkWell(
+                              onTap: () => _detalleSolicitud(s),
+                              child: _filaConChip(
+                                '· ${fmtMonto(s.monto)} CUP · ${s.motivo}'
+                                '${s.destinoEtiqueta != null ? ' · destino: ${s.destinoEtiqueta}' : ''}'
+                                '${s.estado == 'rechazado' && (s.motivoResolucion ?? '').isNotEmpty ? ' · «${s.motivoResolucion}»' : ''}',
+                                _chipSolicitud(s),
+                              ),
+                            ),
+                        ],
+                        // 1.39 (Argón M6-02) → P-GES-33: el pedido
+                        // que el servidor no aceptó al subirlo se
+                        // enseña con su motivo en su propio bloque
+                        // — antes desaparecía de «mías» en silencio
+                        // o se colaba entre las resueltas.
+                        if (_solicitudes
+                            .where((s) => s.estado == 'rechazada')
+                            .isNotEmpty) ...[
+                          const SizedBox(height: AppEspacio.sm),
+                          const Text('No aceptadas por el servidor',
+                              style: AppTexto.secundario),
+                          for (final s in _solicitudes
+                              .where((s) => s.estado == 'rechazada'))
+                            InkWell(
+                              onTap: () => _detalleSolicitud(s),
+                              child: _filaConChip(
+                                '· ${fmtMonto(s.monto)} CUP · ${s.motivo}'
+                                ' · el servidor no lo aceptó'
+                                '${(s.motivoResolucion ?? '').isNotEmpty ? ': ${s.motivoResolucion}' : ''}',
+                                _chipSolicitud(s),
+                              ),
+                            ),
+                        ],
+                      ],
                     ),
-                  ],
+                  // (S08-52: el botón «Pedir adelanto» ya
+                  // no vive aquí — subió sobre el historial.)
                 ],
               ),
             ),
