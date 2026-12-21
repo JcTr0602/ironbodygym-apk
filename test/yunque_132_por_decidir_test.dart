@@ -58,6 +58,13 @@ void main() {
         remotasEfectivas: const ConteosRemotosPorDecidir(
             vales: 0, plus: 0, comunidad: 0),
         remotasVerificadasAhora: true,
+        // 1.53 (cadena): S01-223 hizo obligatorias las tres
+        // fuentes del titular; el arnés las declara en su
+        // estado verificado para no cambiar el sentido
+        // de cada caso.
+        localesOk: true,
+        arqueos: 0,
+        incidenciasVerificadas: true,
       );
       expect(t.todoAlDia, isTrue);
       expect(t.titular, contains('Todo al día'));
@@ -68,6 +75,13 @@ void main() {
         locales: 0,
         remotasEfectivas: const ConteosRemotosPorDecidir(),
         remotasVerificadasAhora: false,
+        // 1.53 (cadena): S01-223 hizo obligatorias las tres
+        // fuentes del titular; el arnés las declara en su
+        // estado verificado para no cambiar el sentido
+        // de cada caso.
+        localesOk: true,
+        arqueos: 0,
+        incidenciasVerificadas: true,
       );
       expect(t.todoAlDia, isFalse);
       expect(t.titular, isNot(contains('Todo al día')));
@@ -80,6 +94,13 @@ void main() {
         remotasEfectivas: const ConteosRemotosPorDecidir(
             vales: 1, plus: 0, comunidad: 0),
         remotasVerificadasAhora: true,
+        // 1.53 (cadena): S01-223 hizo obligatorias las tres
+        // fuentes del titular; el arnés las declara en su
+        // estado verificado para no cambiar el sentido
+        // de cada caso.
+        localesOk: true,
+        arqueos: 0,
+        incidenciasVerificadas: true,
       );
       expect(t.todoAlDia, isFalse);
       expect(t.titular, '3 decisiones pendientes');
@@ -142,7 +163,13 @@ void main() {
       )));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 100));
-      expect(find.text('2 decisiones pendientes'), findsOneWidget);
+      // 1.53 (cadena): con una fuente sin verificar, el titular
+      // cualifica el conteo — «Al menos N» (F2G-27, reforzado
+      // por S01-225): la cifra exacta solo se afirma verificada.
+      // El sentido del caso no cambia: el conteo de locales
+      // manda aunque la red caiga.
+      expect(find.text('Al menos 2 decisiones pendientes'),
+          findsOneWidget);
       expect(
           find.text('Bandejas sin verificar — sin conexión'),
           findsOneWidget);
